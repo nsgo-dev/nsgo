@@ -347,6 +347,66 @@ func TestScrollbackWheelStepsLinesByMultiplier(t *testing.T) {
 	}
 }
 
+func TestScrollbackPassesNotchesPastItsEdgesToThePage(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("models discrete wheel notches")
+	}
+	term, err := New(Options{Conn: newRecordingConn()})
+	if err != nil {
+		if !vt.Supported {
+			t.Skip(err)
+		}
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { term.Close() })
+	ref := &Ref{}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.Scroll{TestID: "page", Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}, Children: []core.Node{
+			core.View{Style: core.Style{Height: core.Pt(200)}},
+			View{Terminal: term, Ref: ref, TestID: "terminal", Style: core.Style{Width: core.Pct(100), Height: core.Pt(240)}},
+			core.View{Style: core.Style{Height: core.Pt(400)}},
+		}}
+	}, nsgotest.Size(640, 320), nsgotest.Environment(core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop}))
+	term.Feed([]byte(strings.Repeat("line\r\n", 200)))
+	app.WaitUntil(5*time.Second, func() bool { return ref.v != nil && ref.v.rows > 0 && ref.v.content.GetUntracked() > 400 })
+	app.Settle()
+	offset := func() int {
+		term.mu.Lock()
+		defer term.mu.Unlock()
+		return int(term.term.Scrollbar().Offset)
+	}
+	page := func() core.Points { return app.Find("id:page").Offset.Y }
+	bottom := offset()
+
+	// At the screen, a notch down goes on to the page.
+	app.Wheel("id:terminal-screen", core.Point{Y: -99}, core.Modifiers{})
+	app.Settle()
+	if offset() != bottom || page() <= 0 {
+		t.Fatalf("a notch down at the screen left the scrollback at row %d (from %d) and the page at %v; want the page to scroll", offset(), bottom, page())
+	}
+	below := page()
+
+	// A notch up the scrollback takes, leaving the page.
+	app.Wheel("id:terminal-screen", core.Point{Y: 99}, core.Modifiers{})
+	app.WaitUntil(5*time.Second, func() bool { return offset() != bottom })
+	app.Settle()
+	if page() != below {
+		t.Fatalf("a notch the scrollback took moved the page from %v to %v", below, page())
+	}
+
+	// At the scrollback's top, a notch up goes on to the page.
+	term.mu.Lock()
+	term.term.ScrollToTop()
+	term.redraw()
+	term.mu.Unlock()
+	app.Settle()
+	app.Wheel("id:terminal-screen", core.Point{Y: 99}, core.Modifiers{})
+	app.Settle()
+	if offset() != 0 || page() >= below {
+		t.Fatalf("a notch up at the scrollback's top left it at row %d and the page at %v (from %v); want the page to scroll up", offset(), page(), below)
+	}
+}
+
 func TestWheelStepsPreserveFractionAndDirection(t *testing.T) {
 	var pending float64
 	for _, tc := range []struct {

@@ -436,7 +436,7 @@ func (v *view) measured(b core.Bounds) {
 // wheel pans and zooms: a touchpad's two fingers pan unless Control or
 // Command is held, which zooms as a pinch does; a wheel zooms, except a
 // sideways wheel, which pans across.
-func (v *view) wheel(e core.WheelEvent) {
+func (v *view) wheel(e core.WheelEvent) bool {
 	modified := e.Modifiers.Control || e.Modifiers.Platform
 	switch {
 	case e.Phase == core.GestureEnded || e.Phase == core.GestureCancelled:
@@ -452,6 +452,7 @@ func (v *view) wheel(e core.WheelEvent) {
 		}
 		v.zoomAt(float64(e.Position.X), float64(e.Position.Y), math.Exp(float64(e.Delta.Y)*math.Log(1.5)/distance), false)
 	}
+	return true
 }
 
 // glide carries a pan let go at a velocity on, slowing as a scroll view's

@@ -92,6 +92,7 @@ type engineWaitKind uint8
 const (
 	engineWaitInvalid engineWaitKind = iota
 	engineWaitKeyDown
+	engineWaitWheel
 	engineWaitFlush
 	engineWaitShutdown
 )
@@ -104,6 +105,8 @@ func (k engineWaitKind) String() string {
 	switch k {
 	case engineWaitKeyDown:
 		return "keydown"
+	case engineWaitWheel:
+		return "wheel"
 	case engineWaitFlush:
 		return "flush"
 	case engineWaitShutdown:

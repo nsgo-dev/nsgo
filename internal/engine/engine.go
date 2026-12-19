@@ -577,8 +577,8 @@ const (
 	keyDownAborted
 )
 
-// keyDownRequest is a key down a platform waits on (DispatchKeyDown /
-// DispatchKeyDownContext): done hears once whether the view consumed it, false
+// keyDownRequest is a key down or a wheel event a platform waits on (DispatchKeyDown /
+// DispatchKeyDownContext, DispatchWheel): done hears once whether the view consumed it, false
 // when the engine ends first. state coordinates atomic cancellation so a
 // timed-out key down is never executed later.
 type keyDownRequest struct {
@@ -1321,7 +1321,12 @@ func (e *Engine) run(p Platform, app App, opts Options, tokens Tokens) {
 					continue
 				}
 				// The platform waits for the answer, not for the commit.
-				consumed := t.KeyDown(req.event)
+				var consumed bool
+				if req.event.Kind == driver.EventWheel {
+					consumed = t.Wheel(req.event)
+				} else {
+					consumed = t.KeyDown(req.event)
+				}
 				taken[i].keyDown = nil
 				e.recordKeyDownWait(time.Since(req.enqueuedAt))
 				req.done <- consumed
@@ -1713,6 +1718,25 @@ func (e *Engine) DispatchKeyDownAsync(ev driver.Event) <-chan bool {
 		return done
 	}
 	return req.done
+}
+
+// DispatchWheel reports EventWheel ev and waits at most timeout for the view's OnWheel answer, returning whether it used the event: one it declines, or one the engine does not answer in time, the platform passes on to the scroll views around the view, as though it had no OnWheel. A wheel event that cannot be declined, such as the rest of a touchpad gesture its first event decided, goes through Dispatch. It must not be called from the engine goroutine.
+func (e *Engine) DispatchWheel(ev driver.Event, timeout time.Duration) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	consumed, _ := e.DispatchWheelContext(ctx, ev)
+	return consumed
+}
+
+// DispatchWheelContext is DispatchWheel waiting until ctx ends, for a platform that bounds its waits on the engine itself. A request ctx ends before the engine starts is skipped.
+func (e *Engine) DispatchWheelContext(ctx context.Context, ev driver.Event) (bool, error) {
+	consumed, _, err := e.dispatchKeyDown(ctx, ev)
+	return consumed, err
+}
+
+// DispatchWheelAsync queues EventWheel ev and returns the buffered OnWheel answer, as DispatchKeyDownAsync does for a key down.
+func (e *Engine) DispatchWheelAsync(ev driver.Event) <-chan bool {
+	return e.DispatchKeyDownAsync(ev)
 }
 
 func (e *Engine) enqueueKeyDown(ev driver.Event) *keyDownRequest {

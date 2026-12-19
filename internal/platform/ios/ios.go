@@ -134,7 +134,9 @@ type view struct {
 	// scrolls and notches are its scroll-only pans while it takes the
 	// wheel: a trackpad's two fingers and a mouse wheel's turns.
 	scrolls, notches objc.ID
-	hand             *handScroll // its hand off to its ScrollTarget
+	// wheelAsked is the one of them whose first event OnWheel answered as it began (wheelAnswer).
+	wheelAsked objc.ID
+	hand       *handScroll // its hand off to its ScrollTarget
 
 	// A text's content, spans and selection, whether a view is an area,
 	// and the long press that selects in it.

@@ -45,14 +45,14 @@ func TestWindowPointerModesRouteNativeEvents(t *testing.T) {
 		cx.SetShutdownMode(core.ShutdownOnExplicit)
 		cx.OpenWindow(core.WindowOptions{Title: lowerTitle, Width: 600, Height: 400, NoShadow: true}, func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{FlexGrow: 1, Background: core.RGB(0x44aa44)},
-				OnPress: func(core.PressEvent) { lower.press.Add(1) }, OnWheel: func(core.WheelEvent) { lower.wheel.Add(1) },
+				OnPress: func(core.PressEvent) { lower.press.Add(1) }, OnWheel: func(core.WheelEvent) bool { lower.wheel.Add(1); return true },
 				OnMouseEnter: func(core.MouseEvent) { lower.enter.Add(1) }}
 		})
 		cx.OpenWindow(core.WindowOptions{Title: upperTitle, Width: 600, Height: 400, NoShadow: true}, func(cx *core.Scope) core.Node {
 			ready <- cx
 			return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 				core.View{Style: abs(100, 100, 200, 200, core.RGB(0x2244aa)),
-					OnPress: func(core.PressEvent) { upper.press.Add(1) }, OnWheel: func(core.WheelEvent) { upper.wheel.Add(1) },
+					OnPress: func(core.PressEvent) { upper.press.Add(1) }, OnWheel: func(core.WheelEvent) bool { upper.wheel.Add(1); return true },
 					OnMouseEnter: func(core.MouseEvent) { upper.enter.Add(1) }, OnContextMenu: func(core.ContextMenuEvent) { upper.context.Add(1) },
 					Children: []core.Node{core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 						Style: abs(0, 0, 200, 40, 0), OnPress: func(core.PressEvent) { upper.press.Add(1) }, Children: []core.Node{

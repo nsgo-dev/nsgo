@@ -179,3 +179,48 @@ func TestAKeyUpFollowsItsSynchronousDown(t *testing.T) {
 		t.Fatalf("the view heard %v, want %v", heard, want)
 	}
 }
+
+func TestDispatchWheelAnswersWhetherOnWheelUsedTheEvent(t *testing.T) {
+	p := &recorder{}
+	var seen []core.Points
+	e := Start(p, func(cx *core.Scope) core.Node {
+		return core.View{OnWheel: func(w core.WheelEvent) bool {
+			seen = append(seen, w.Delta.Y)
+			return w.Delta.Y > 0
+		}}
+	}, Options{Size: driver.Size{Width: 100, Height: 100}})
+	t.Cleanup(e.Close)
+	e.Sync()
+	var id driver.NodeID
+	p.mu.Lock()
+	for _, b := range p.batches {
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemEvents && it.Events.Has(driver.EventWheel) {
+				id = it.ID
+			}
+		}
+	}
+	p.mu.Unlock()
+	if id == 0 {
+		t.Fatal("no view takes the wheel")
+	}
+	wheel := func(dy core.Points) bool {
+		return e.DispatchWheel(driver.Event{Kind: driver.EventWheel, ID: id, Phase: driver.GestureChanged, Delta: driver.Point{Y: dy}}, 5*time.Second)
+	}
+	if !wheel(40) {
+		t.Fatal("a notch OnWheel used was declined")
+	}
+	if wheel(-40) {
+		t.Fatal("a notch OnWheel declined was taken")
+	}
+	if e.DispatchWheel(driver.Event{Kind: driver.EventWheel, ID: id + 100, Delta: driver.Point{Y: 40}}, 5*time.Second) {
+		t.Fatal("a view the tree does not have took a notch")
+	}
+	if len(seen) != 2 || seen[0] != 40 || seen[1] != -40 {
+		t.Fatalf("OnWheel saw %v, want [40 -40]", seen)
+	}
+	e.Close()
+	if wheel(40) {
+		t.Fatal("an exited engine took a notch")
+	}
+}

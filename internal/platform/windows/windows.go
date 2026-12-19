@@ -25,6 +25,7 @@ package windows
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -2702,39 +2703,45 @@ func (w *window) moveOffset(v *view, offset driver.Point) {
 	w.reportScroll(driver.Event{Kind: driver.EventScroll, ID: v.id, Point: v.clampOffset(offset, false), Value: v.zoomValue(), Count: v.applied})
 }
 
-// wheelTarget returns the innermost view with OnWheel under p unless a scroll view lies inside it, passing over views that take only notches when precise.
-func wheelTarget(root *view, p driver.Point, precise bool) *view {
+// wheelTargets returns the views with OnWheel under p from the innermost out to the first scroll view around them, passing over views that take only notches when precise.
+func wheelTargets(root *view, p driver.Point, precise bool) []*view {
 	under, _ := viewsAt(root, p, func(v *view) bool {
 		return v.kind == driver.KindScroll || driver.TakesWheel(v.events, v.viewProps(), precise)
 	}, nil)
-	if len(under) == 0 {
-		return nil
+	var out []*view
+	for i := len(under) - 1; i >= 0 && under[i].kind != driver.KindScroll; i-- {
+		out = append(out, under[i])
 	}
-	v := under[len(under)-1]
-	if v.kind == driver.KindScroll {
-		return nil
-	}
-	return v
+	return out
 }
 
-// wheelTaken sends a wheel's turn of delta at p to the innermost view with
-// OnWheel under it, unless a scroll view inside it is there, and reports
-// whether one took it. A precision touchpad's scrolls are turns of less
-// than a notch; Windows sends its momentum on as more of them.
+// wheelAnswer reports wheel event ev to view v and waits for its OnWheel's answer, whether it used the event; one it declines, or does not answer in time, goes on to the views around v.
+func (w *window) wheelAnswer(v *view, ev driver.Event) bool {
+	if w.destroying || w.destroyed {
+		return false
+	}
+	ev.ID = v.id
+	consumed, status := dispatchKeyDownBounded(w.closed, windowsKeyDownWait, func(ctx context.Context) (bool, error) {
+		return w.engine.DispatchWheelContext(ctx, ev)
+	})
+	return status == winWaitCompleted && consumed
+}
+
+// wheelTaken sends a wheel's turn of delta at p to the innermost view with OnWheel under it, unless a scroll view inside it is there, and reports whether one took it: one that declines passes it on to the views around it, as though it had no OnWheel. A precision touchpad's scrolls are turns of less than a notch; Windows sends its momentum on as more of them.
 func (w *window) wheelTaken(p driver.Point, delta int16, tilt bool, wParam uintptr) bool {
 	root := w.view(w.root)
 	if root == nil {
 		return false
 	}
 	evDelta, precise, mods := wheelEventValues(delta, tilt, wParam, modifiers())
-	v := wheelTarget(root, p, precise)
-	if v == nil {
-		return false
+	for _, v := range wheelTargets(root, p, precise) {
+		ev := driver.Event{Kind: driver.EventWheel, Phase: driver.GestureChanged, Point: v.surfacePoint(p),
+			Page: p, Delta: evDelta, Modifiers: mods, Precise: precise}
+		if w.wheelAnswer(v, ev) {
+			return true
+		}
 	}
-	ev := driver.Event{Kind: driver.EventWheel, ID: v.id, Phase: driver.GestureChanged, Point: v.surfacePoint(p),
-		Page: p, Delta: evDelta, Modifiers: mods, Precise: precise}
-	w.engine.Dispatch(ev)
-	return true
+	return false
 }
 
 // wheel scrolls the innermost scroll view under at that can still move
@@ -2850,7 +2857,7 @@ type preciseScroll struct {
 	web      bool  // scrollable WebView2 under the pointer took the gesture
 }
 
-// beginPreciseScroll starts a precise touchpad-style scroll gesture at at. An OnWheel view under at (not covered by a scroll view or scrollable WebView) claims the gesture and receives GestureBegan with Precise set.
+// beginPreciseScroll starts a precise touchpad-style scroll gesture at at. An OnWheel view under at (not covered by a scroll view or scrollable WebView) that takes its GestureBegan, with Precise set, claims the gesture.
 func (w *window) beginPreciseScroll(at driver.Point) preciseScroll {
 	w.applyBatches()
 	if len(w.webs) > 0 && w.scale > 0 {
@@ -2862,9 +2869,11 @@ func (w *window) beginPreciseScroll(at driver.Point) preciseScroll {
 	if root == nil {
 		return preciseScroll{}
 	}
-	if v := wheelTarget(root, at, true); v != nil {
-		w.engine.Dispatch(preciseWheelEvent(v.id, driver.GestureBegan, v.surfacePoint(at), at, driver.Point{}, modifiers()))
-		return preciseScroll{wheel: v}
+	// The gesture's first event asks: the view that takes it keeps the rest, and one that declines leaves it to those around it.
+	for _, v := range wheelTargets(root, at, true) {
+		if w.wheelAnswer(v, preciseWheelEvent(v.id, driver.GestureBegan, v.surfacePoint(at), at, driver.Point{}, modifiers())) {
+			return preciseScroll{wheel: v}
+		}
 	}
 	w.stopWheelScrolls(scrollsAt(root, at, nil), nil)
 	return preciseScroll{}

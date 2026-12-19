@@ -94,10 +94,11 @@ func TestCoalescingDoesNotCrossDiscreteEventBarrier(t *testing.T) {
 	e := Start(p, func(cx *core.Scope) core.Node {
 		return core.View{
 			TestID: "target",
-			OnWheel: func(ev core.WheelEvent) {
+			OnWheel: func(ev core.WheelEvent) bool {
 				mu.Lock()
 				order = append(order, "wheel:"+strconv.Itoa(int(ev.Delta.Y)))
 				mu.Unlock()
+				return true
 			},
 			OnPress: func(core.PressEvent) {
 				mu.Lock()

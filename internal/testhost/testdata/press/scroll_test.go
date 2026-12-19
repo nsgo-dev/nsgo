@@ -3,6 +3,7 @@ package press_test
 import (
 	"math"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -15,7 +16,7 @@ func TestTouchpadScrollUsesPointDistances(t *testing.T) {
 	app := nsgotest.Start(t, func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Gap: 20}, Children: []core.Node{
 			core.View{TestID: "wheel", Style: core.Style{Width: core.Pt(200), Height: core.Pt(100)},
-				OnWheel: func(e core.WheelEvent) { moved.X += e.Delta.X; moved.Y += e.Delta.Y }},
+				OnWheel: func(e core.WheelEvent) bool { moved.X += e.Delta.X; moved.Y += e.Delta.Y; return true }},
 			core.Scroll{TestID: "scroll", Style: core.Style{Width: core.Pt(200), Height: core.Pt(100)},
 				Children: []core.Node{core.View{Style: core.Style{Height: core.Pt(1000)}}}},
 		}}
@@ -40,8 +41,9 @@ func TestMouseWheelDeliversNonPreciseEvent(t *testing.T) {
 				core.View{
 					TestID: "stage",
 					Style:  core.Style{Width: core.Pt(200), Height: core.Pt(120)},
-					OnWheel: func(e core.WheelEvent) {
+					OnWheel: func(e core.WheelEvent) bool {
 						events = append(events, e)
+						return true
 					},
 				},
 			},
@@ -199,5 +201,23 @@ func TestScrollIntoViewNestedAndAlreadyVisible(t *testing.T) {
 	app.Press("id:inner-bottom")
 	if innerPressed != 1 {
 		t.Fatalf("innerPressed = %d, want 1", innerPressed)
+	}
+}
+
+// A wheel's notch an OnWheel declines must scroll the view around it, as though the view had no OnWheel.
+func TestMouseWheelDeclinedByOnWheelScrollsThePage(t *testing.T) {
+	heard := 0
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return core.Scroll{TestID: "page", Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}, Children: []core.Node{
+			core.View{Style: core.Style{Height: core.Pt(1200)}, Children: []core.Node{
+				core.View{TestID: "declines", Style: core.Style{Width: core.Pt(200), Height: core.Pt(120)},
+					OnWheel: func(core.WheelEvent) bool { heard++; return false }},
+			}},
+		}}
+	}, nsgotest.Size(300, 240))
+	app.Wheel("id:declines", core.Point{Y: -120}, core.Modifiers{})
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:page").Offset.Y > 0 })
+	if heard == 0 {
+		t.Fatal("OnWheel was not asked about the notch")
 	}
 }

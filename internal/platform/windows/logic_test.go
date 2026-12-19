@@ -10,6 +10,7 @@ import (
 	"image/gif"
 	"math"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -1908,6 +1909,48 @@ func (noopPreparedText) Measure(driver.Points) driver.Size    { return driver.Si
 func (noopPreparedText) Layout(driver.Size) driver.TextLayout { return noopPreparedText{} }
 func (noopPreparedText) Release()                             {}
 
+// wheelPlatform is noopPlatform recording the view that takes the wheel.
+type wheelPlatform struct {
+	noopPlatform
+	id atomic.Uint32
+}
+
+func (p *wheelPlatform) Mount(b *driver.MountBatch) {
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemEvents && it.Events.Has(driver.EventWheel) {
+			p.id.Store(uint32(it.ID))
+		}
+	}
+}
+
+// startWheelEngine starts an engine whose app is one view whose OnWheel uses every event, as a test's made-up view taking the wheel needs the engine to answer, and returns that view's node ID, which the test's view takes.
+func startWheelEngine(t *testing.T, opts engine.Options) (*engine.Engine, driver.NodeID) {
+	t.Helper()
+	p := &wheelPlatform{}
+	eng := engine.Start(p, func(*core.Scope) core.Node {
+		return core.View{OnWheel: func(core.WheelEvent) bool { return true }}
+	}, opts)
+	t.Cleanup(eng.Close)
+	eng.Sync()
+	id := driver.NodeID(p.id.Load())
+	if id == 0 {
+		t.Fatal("no view takes the wheel")
+	}
+	return eng, id
+}
+
+// placeViews returns the views indexed by their IDs, as a window keeps them.
+func placeViews(vs ...*view) []*view {
+	var out []*view
+	for _, v := range vs {
+		for len(out) <= int(v.id) {
+			out = append(out, nil)
+		}
+		out[v.id] = v
+	}
+	return out
+}
+
 type noopPlatform struct{}
 
 func (noopPlatform) Prepare(*driver.AttributedText) driver.PreparedText { return noopPreparedText{} }
@@ -2252,25 +2295,24 @@ func TestBackdropTransformAndTarget(t *testing.T) {
 
 func TestPreciseScrollDeliversTouchpadPhasesToOnWheel(t *testing.T) {
 	var events []driver.Event
-	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+	eng, wheelID := startWheelEngine(t, engine.Options{
 		Event: func(_ uint32, ev driver.Event) { events = append(events, ev) },
 	})
-	t.Cleanup(eng.Close)
 
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 300}}}
+	root := &view{id: wheelID + 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 300}}}
 	outerScroll := &view{
-		id: 2, kind: driver.KindScroll, parent: root, style: new(visible),
+		id: wheelID + 2, kind: driver.KindScroll, parent: root, style: new(visible),
 		frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 300}},
 		size:  driver.Size{Width: 300, Height: 1000},
 	}
 	wheelView := &view{
-		id: 3, kind: driver.KindView, parent: outerScroll, style: new(visible),
+		id: wheelID, kind: driver.KindView, parent: outerScroll, style: new(visible),
 		frame:  driver.Bounds{Origin: driver.Point{X: 20, Y: 30}, Size: driver.Size{Width: 200, Height: 160}},
 		events: 1 << driver.EventWheel,
 	}
 	innerScroll := &view{
-		id: 4, kind: driver.KindScroll, parent: wheelView, style: new(visible),
+		id: wheelID + 3, kind: driver.KindScroll, parent: wheelView, style: new(visible),
 		frame: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 80, Height: 80}},
 		size:  driver.Size{Width: 80, Height: 400},
 	}
@@ -2281,7 +2323,7 @@ func TestPreciseScrollDeliversTouchpadPhasesToOnWheel(t *testing.T) {
 	w := &window{
 		engine:   eng,
 		root:     root.id,
-		views:    []*view{nil, root, outerScroll, wheelView, innerScroll},
+		views:    placeViews(root, outerScroll, wheelView, innerScroll),
 		scale:    1.5,
 		animator: driver.NewAnimator(func(driver.Event) {}),
 		ticking:  true,

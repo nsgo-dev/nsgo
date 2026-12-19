@@ -438,10 +438,10 @@ func PropOnPinch(fn func(GestureEvent)) ElementProp { return ElementProp{kind: e
 func PropOnRotation(fn func(GestureEvent)) ElementProp {
 	return ElementProp{kind: epOnRotation, val: fn}
 }
-func PropOnWheel(fn func(WheelEvent)) ElementProp  { return ElementProp{kind: epOnWheel, val: fn} }
-func PropOnFileDrop(fn func([]string)) ElementProp { return ElementProp{kind: epOnFileDrop, val: fn} }
-func PropOnFileDragEnter(fn func()) ElementProp    { return ElementProp{kind: epOnFileDragEnter, val: fn} }
-func PropOnFileDragLeave(fn func()) ElementProp    { return ElementProp{kind: epOnFileDragLeave, val: fn} }
+func PropOnWheel(fn func(WheelEvent) bool) ElementProp { return ElementProp{kind: epOnWheel, val: fn} }
+func PropOnFileDrop(fn func([]string)) ElementProp     { return ElementProp{kind: epOnFileDrop, val: fn} }
+func PropOnFileDragEnter(fn func()) ElementProp        { return ElementProp{kind: epOnFileDragEnter, val: fn} }
+func PropOnFileDragLeave(fn func()) ElementProp        { return ElementProp{kind: epOnFileDragLeave, val: fn} }
 func PropOnTextSelection(fn func(TextSelection)) ElementProp {
 	return ElementProp{kind: epOnTextSelection, val: fn}
 }
@@ -1690,7 +1690,7 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 		n.syncGestureFlags()
 		return d
 	case epOnWheel:
-		fn, _ := prop.val.(func(WheelEvent))
+		fn, _ := prop.val.(func(WheelEvent) bool)
 		return setHandler(n, fn == nil, func(h *handlers) { h.wheel = fn })
 	case epOnFileDrop:
 		fn, _ := prop.val.(func([]string))

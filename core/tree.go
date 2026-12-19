@@ -644,7 +644,7 @@ type handlers struct {
 	loadError                            func(error)
 	pan                                  func(PanEvent)
 	pinch, rotation                      func(GestureEvent)
-	wheel                                func(WheelEvent)
+	wheel                                func(WheelEvent) bool
 	fileEnter, fileLeave                 func()
 	fileDrop                             func([]string)
 	dragFilesEnd                         func(DragOperation)
@@ -3743,12 +3743,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			})
 		}
 	case driver.EventWheel:
-		if h.wheel != nil {
-			t.within(n.owner, func() {
-				h.wheel(WheelEvent{Position: ev.Point, Delta: ev.Delta, Modifiers: ev.Modifiers, Touchpad: ev.Precise,
-					Phase: ev.Phase, Velocity: ev.Velocity})
-			})
-		}
+		t.wheel(n, ev)
 	case driver.EventContextMenu:
 		if in := n.input; in != nil {
 			in.edits = EditAction(ev.Count)
@@ -4045,6 +4040,30 @@ func (t *Tree) KeyDown(ev driver.Event) bool {
 		}
 	}
 	return t.keyDown(ev)
+}
+
+// Wheel runs OnWheel of view ev.ID for EventWheel ev, as Dispatch does, and reports whether it used the event, for a platform that passes a declined one on to the scroll views around the view (engine.Engine.DispatchWheel). A view gone or without OnWheel declines it.
+func (t *Tree) Wheel(ev driver.Event) bool {
+	if devtools.Available {
+		if f := t.follower; f != nil {
+			f.Event(ev)
+		}
+	}
+	n := t.node(ev.ID)
+	if n == nil {
+		return false
+	}
+	return t.wheel(n, ev)
+}
+
+// wheel runs n's OnWheel for EventWheel ev and reports whether it used it.
+func (t *Tree) wheel(n *node, ev driver.Event) bool {
+	fn := n.h.wheel
+	if fn == nil {
+		return false
+	}
+	e := WheelEvent{Position: ev.Point, Delta: ev.Delta, Modifiers: ev.Modifiers, Touchpad: ev.Precise, Phase: ev.Phase, Velocity: ev.Velocity}
+	return t.within2(n, func() bool { return fn(e) })
 }
 
 func (t *Tree) keyDown(ev driver.Event) bool {

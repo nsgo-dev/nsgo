@@ -1294,8 +1294,9 @@ func TestTargetWheelRoutesToSurfaceAndSkipsWithoutMouse(t *testing.T) {
 		return core.View{
 			TestID: "stage",
 			Style:  core.Style{Width: core.Pt(100), Height: core.Pt(60)},
-			OnWheel: func(e core.WheelEvent) {
+			OnWheel: func(e core.WheelEvent) bool {
 				headlessEvents = append(headlessEvents, e)
+				return true
 			},
 		}
 	}

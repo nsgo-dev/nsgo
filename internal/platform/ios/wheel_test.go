@@ -29,7 +29,7 @@ func TestWheelAndPinchRecognizersOnIOS(t *testing.T) {
 						core.View{
 							TestID:  "canvas",
 							Style:   core.Style{Width: core.Pt(240), Height: core.Pt(200)},
-							OnWheel: func(core.WheelEvent) {},
+							OnWheel: func(core.WheelEvent) bool { return true },
 							OnPinch: func(core.GestureEvent) {},
 							Children: []core.Node{
 								core.Scroll{

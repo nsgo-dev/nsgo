@@ -216,7 +216,44 @@ func wheelShouldBegin(self objc.ID, _ objc.SEL, r objc.ID) bool {
 			return false
 		}
 	}
+	return v.wheelAnswer(self, r)
+}
+
+// wheelAnswer asks v's OnWheel whether it takes the scroll r is about to begin, by its translation so far, and reports whether it did. One it declines fails r, so the scroll views around v, whose pans wait for r to fail (wheelHoldsBack), take the scroll, as though v had no OnWheel. The event asked is the gesture's first: wheeled reports the rest.
+func (v *view) wheelAnswer(self, r objc.ID) bool {
+	ev, ok := v.wheelEvent(self, r, stateBegan)
+	if !ok {
+		return true
+	}
+	ev.ID = v.id
+	if !v.surface.engine.DispatchWheel(ev, apple.KeyDownWait) {
+		return false
+	}
+	v.wheelAsked = r
 	return true
+}
+
+// wheelEvent is the EventWheel scroll-only pan r of v's native view self reports in state, taking the translation it moved by since.
+func (v *view) wheelEvent(self, r objc.ID, state int) (driver.Event, bool) {
+	at := objc.Send[apple.CGPoint](r, selLocationInView, self)
+	page := objc.Send[apple.CGPoint](r, selLocationInView, v.surface.native)
+	t := objc.Send[apple.CGPoint](r, sel("translationInView:"), self)
+	r.Send(sel("setTranslation:inView:"), apple.CGPoint{}, self)
+	continuous := r == v.scrolls
+	var vel driver.Point
+	if continuous && state == stateEnded {
+		raw := objc.Send[apple.CGPoint](r, sel("velocityInView:"), self)
+		vel = driver.Point{X: driver.Points(raw.X), Y: driver.Points(raw.Y)}
+	}
+	return wheelGestureEvent(
+		state,
+		continuous,
+		driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)},
+		driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
+		driver.Point{X: driver.Points(t.X), Y: driver.Points(t.Y)},
+		vel,
+		apple.Modifiers(objc.Send[uint](r, sel("modifierFlags"))),
+	)
 }
 
 // wheelHoldsBack holds back ancestor UIScrollViews' pan recognizers while a
@@ -514,26 +551,14 @@ func wheeled(self objc.ID, _ objc.SEL, r objc.ID) {
 	if v == nil {
 		return
 	}
-	at := objc.Send[apple.CGPoint](r, selLocationInView, self)
-	page := objc.Send[apple.CGPoint](r, selLocationInView, v.surface.native)
-	t := objc.Send[apple.CGPoint](r, sel("translationInView:"), self)
-	r.Send(sel("setTranslation:inView:"), apple.CGPoint{}, self)
 	state := objc.Send[int](r, selState)
-	continuous := r == v.scrolls
-	var vel driver.Point
-	if continuous && state == stateEnded {
-		raw := objc.Send[apple.CGPoint](r, sel("velocityInView:"), self)
-		vel = driver.Point{X: driver.Points(raw.X), Y: driver.Points(raw.Y)}
+	ev, ok := v.wheelEvent(self, r, state)
+	if state == stateBegan && v.wheelAsked == r {
+		// wheelAnswer reported the gesture's first event: what moved since is more of it.
+		v.wheelAsked = 0
+		ev.Phase = driver.GestureChanged
+		ok = ok && (ev.Delta.X != 0 || ev.Delta.Y != 0)
 	}
-	ev, ok := wheelGestureEvent(
-		state,
-		continuous,
-		driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)},
-		driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
-		driver.Point{X: driver.Points(t.X), Y: driver.Points(t.Y)},
-		vel,
-		apple.Modifiers(objc.Send[uint](r, sel("modifierFlags"))),
-	)
 	if !ok {
 		return
 	}

@@ -35,9 +35,10 @@ type swipe struct {
 	last  time.Time
 }
 
-func (s *swipe) wheel(e core.WheelEvent) {
+// wheel follows a touchpad's swipe and leaves a wheel's notches to what is around the ring.
+func (s *swipe) wheel(e core.WheelEvent) bool {
 	if !e.Touchpad {
-		return
+		return false
 	}
 	switch e.Phase {
 	case core.GestureBegan:
@@ -45,17 +46,17 @@ func (s *swipe) wheel(e core.WheelEvent) {
 		s.r.grab()
 	case core.GestureChanged:
 		if !s.live || s.along {
-			return
+			return true
 		}
 		if !s.across {
 			s.lock.X += e.Delta.X
 			s.lock.Y += e.Delta.Y
 			if math.Hypot(float64(s.lock.X), float64(s.lock.Y)) < axisLock {
-				return
+				return true
 			}
 			if math.Abs(float64(s.lock.Y)) > math.Abs(float64(s.lock.X)) {
 				s.along = true
-				return
+				return true
 			}
 			s.across = true
 			e.Delta.X = s.lock.X
@@ -71,11 +72,11 @@ func (s *swipe) wheel(e core.WheelEvent) {
 		s.r.front.Set(facing(at))
 	case core.GestureEnded, core.GestureCancelled:
 		if !s.live {
-			return
+			return true
 		}
 		s.live = false
 		if !s.across {
-			return
+			return true
 		}
 		speed := float64(e.Velocity.X)
 		if speed == 0 && s.r.cx.Now().Sub(s.last) < 80*time.Millisecond {
@@ -84,4 +85,5 @@ func (s *swipe) wheel(e core.WheelEvent) {
 		speed = max(min(speed, maxSpeed), -maxSpeed)
 		s.r.fling(s.r.base+float64(s.moved.X)*dragRate, speed*dragRate)
 	}
+	return true
 }

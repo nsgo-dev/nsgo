@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -156,8 +157,48 @@ func (a *App) Wheel(selector string, delta driver.Point, mods driver.Modifiers) 
 		a.done()
 		return
 	}
-	at, _ := v.center()
-	a.dispatch(driver.Event{Kind: driver.EventWheel, ID: v.ID, Phase: driver.GestureChanged, Point: at, Delta: delta, Modifiers: mods})
+	_, page := v.center()
+	if a.wheelTaker(v, page, driver.Event{Kind: driver.EventWheel, Phase: driver.GestureChanged, Delta: delta, Modifiers: mods}) == nil {
+		a.wheelScroll(v, delta)
+	}
+}
+
+// wheelTaker asks the views with OnWheel from v out to the first scroll view around it for wheel event ev at page point page, as a platform does, and returns the one that used it, nil when none did: one that declines passes it on. A touchpad's passes over views that take only notches.
+func (a *App) wheelTaker(v *View, page driver.Point, ev driver.Event) *View {
+	for p := v; p != nil && p.Kind != KindScroll; p = p.Parent {
+		if !p.Events.Has(driver.EventWheel) || ev.Precise && p.Props.WheelNotchesOnly {
+			continue
+		}
+		ev.ID, ev.Point = p.ID, p.localPoint(page)
+		used := a.tree.Wheel(ev)
+		a.Settle()
+		if used {
+			return p
+		}
+	}
+	return nil
+}
+
+// wheelScroll moves the innermost scroll view around v that can move along its axis by a wheel's delta, which moves the content, as a wheel no view takes scrolls the page; it reports whether one moved.
+func (a *App) wheelScroll(v *View, delta driver.Point) bool {
+	for p := v; p != nil; p = p.Parent {
+		if p.Kind != KindScroll || p.Scroll.Behavior.NoScroll {
+			continue
+		}
+		off := p.Offset
+		if p.Scroll.Horizontal {
+			off.X = min(max(off.X-delta.X, 0), p.scrollEnd())
+		} else {
+			off.Y = min(max(off.Y-delta.Y, 0), p.scrollEnd())
+		}
+		if math.Abs(float64(off.X-p.Offset.X)) < 0.5 && math.Abs(float64(off.Y-p.Offset.Y)) < 0.5 {
+			continue
+		}
+		a.scrollView(p, off)
+		a.settle(p)
+		return true
+	}
+	return false
 }
 
 // TouchpadScroll scrolls two fingers on a touchpad over the middle of the
@@ -168,7 +209,7 @@ func (a *App) Wheel(selector string, delta driver.Point, mods driver.Modifiers) 
 func (a *App) TouchpadScroll(selector string, velocity driver.Point, deltas ...driver.Point) {
 	a.t.Helper()
 	v := a.gestureView(selector, driver.EventWheel)
-	at, page := v.center()
+	_, page := v.center()
 	if a.target != nil {
 		// The platform's trackpad gesture, by the deltas' sum, its offset
 		// against the content's way.
@@ -181,8 +222,17 @@ func (a *App) TouchpadScroll(selector string, velocity driver.Point, deltas ...d
 		a.done()
 		return
 	}
-	ev := driver.Event{Kind: driver.EventWheel, ID: v.ID, Point: at, Precise: true, Phase: driver.GestureBegan}
-	a.dispatch(ev)
+	// The gesture's first event decides who takes it, the rest following it.
+	taker := a.wheelTaker(v, page, driver.Event{Kind: driver.EventWheel, Precise: true, Phase: driver.GestureBegan})
+	if taker == nil {
+		var sum driver.Point
+		for _, d := range deltas {
+			sum.X, sum.Y = sum.X+d.X, sum.Y+d.Y
+		}
+		a.wheelScroll(v, sum)
+		return
+	}
+	ev := driver.Event{Kind: driver.EventWheel, ID: taker.ID, Point: taker.localPoint(page), Precise: true}
 	for _, d := range deltas {
 		ev.Phase, ev.Delta = driver.GestureChanged, d
 		a.dispatch(ev)

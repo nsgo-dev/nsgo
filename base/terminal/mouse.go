@@ -283,11 +283,12 @@ func (v *view) reportMotion(e core.MouseEvent) {
 	}
 }
 
-func (v *view) wheel(e core.WheelEvent) {
+// wheel follows a wheel's turn or a touchpad's scroll over the screen and reports whether it used it: the scrollback declines what it cannot move by, a horizontal turn or one past its top or bottom, so the scroll views around the terminal take it, as nested native scroll views chain.
+func (v *view) wheel(e core.WheelEvent) bool {
 	enabled := v.mouseEnabled()
 	t := v.t
 	if t == nil {
-		return
+		return false
 	}
 	var dropped bool
 	defer func() {
@@ -298,6 +299,10 @@ func (v *view) wheel(e core.WheelEvent) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	mode := v.wheelTarget(enabled)
+	if mode == wheelScrollback && !v.scrollbackMoves(e.Delta.Y) {
+		v.wheelX, v.wheelY = 0, 0
+		return false
+	}
 	if e.Phase == core.GestureBegan {
 		v.wheelX, v.wheelY = 0, 0
 	}
@@ -322,7 +327,7 @@ func (v *view) wheel(e core.WheelEvent) {
 			t.term.ScrollBy(y)
 			t.redraw()
 		}
-		return
+		return true
 	}
 	t.term.SetSelection(nil)
 	if mode == wheelMouse {
@@ -362,6 +367,21 @@ func (v *view) wheel(e core.WheelEvent) {
 		}
 	}
 	t.redraw()
+	return true
+}
+
+// scrollbackMoves reports whether the scrollback can move by a wheel's vertical delta dy, which moves the content: down, toward its top, for a positive one, while rows are above the viewport, and up toward the screen for a negative one while it shows the scrollback; a horizontal turn moves nothing. It is called with the terminal's lock held.
+func (v *view) scrollbackMoves(dy core.Points) bool {
+	term := v.t.term
+	switch {
+	case term == nil:
+		return false
+	case dy > 0:
+		return term.Scrollbar().Offset > 0
+	case dy < 0:
+		return !term.AtBottom()
+	}
+	return false
 }
 
 // wheelNotch is how far a mouse wheel's notch moves content on os: a line of UIKit's and AppKit's 40 points on Apple's systems, which Ghostty's multiplier counts, and elsewhere a notch, which Ghostty counts: browsers' 100 points, and three 33-point lines on Windows, Linux and Android.

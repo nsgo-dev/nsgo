@@ -10,6 +10,7 @@ import (
 	"image/gif"
 	"math"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -1455,6 +1456,48 @@ func (noopPreparedText) Measure(driver.Points) driver.Size    { return driver.Si
 func (noopPreparedText) Layout(driver.Size) driver.TextLayout { return noopPreparedText{} }
 func (noopPreparedText) Release()                             {}
 
+// wheelPlatform is noopPlatform recording the view that takes the wheel.
+type wheelPlatform struct {
+	noopPlatform
+	id atomic.Uint32
+}
+
+func (p *wheelPlatform) Mount(b *driver.MountBatch) {
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemEvents && it.Events.Has(driver.EventWheel) {
+			p.id.Store(uint32(it.ID))
+		}
+	}
+}
+
+// startWheelEngine starts an engine whose app is one view whose OnWheel uses every event, as a test's made-up view taking the wheel needs the engine to answer, and returns that view's node ID, which the test's view takes.
+func startWheelEngine(t *testing.T, opts engine.Options) (*engine.Engine, driver.NodeID) {
+	t.Helper()
+	p := &wheelPlatform{}
+	eng := engine.Start(p, func(*core.Scope) core.Node {
+		return core.View{OnWheel: func(core.WheelEvent) bool { return true }}
+	}, opts)
+	t.Cleanup(eng.Close)
+	eng.Sync()
+	id := driver.NodeID(p.id.Load())
+	if id == 0 {
+		t.Fatal("no view takes the wheel")
+	}
+	return eng, id
+}
+
+// placeViews returns the views indexed by their IDs, as a window keeps them.
+func placeViews(vs ...*view) []*view {
+	var out []*view
+	for _, v := range vs {
+		for len(out) <= int(v.id) {
+			out = append(out, nil)
+		}
+		out[v.id] = v
+	}
+	return out
+}
+
 type noopPlatform struct{}
 
 func (noopPlatform) Prepare(*driver.AttributedText) driver.PreparedText { return noopPreparedText{} }
@@ -1819,15 +1862,14 @@ func TestShieldedTouchpadScrollGlidesAndInterrupts(t *testing.T) {
 
 func TestShieldedTouchpadScrollOnWheelAndCleanup(t *testing.T) {
 	var events []driver.Event
-	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+	eng, wheelID := startWheelEngine(t, engine.Options{
 		Event: func(_ uint32, ev driver.Event) { events = append(events, ev) },
 	})
-	t.Cleanup(eng.Close)
 
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
+	root := &view{id: wheelID + 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 400}}}
 	taker := &view{
-		id:     2,
+		id:     wheelID,
 		style:  new(visible),
 		kind:   driver.KindView,
 		parent: root,
@@ -1838,7 +1880,7 @@ func TestShieldedTouchpadScrollOnWheelAndCleanup(t *testing.T) {
 	w := &window{
 		engine:   eng,
 		root:     root.id,
-		views:    []*view{nil, root, taker},
+		views:    placeViews(root, taker),
 		animator: driver.NewAnimator(func(driver.Event) {}),
 		ticking:  true,
 	}
@@ -2770,25 +2812,24 @@ func TestWheelTurnsSidewaysRow(t *testing.T) {
 // across unrelated views or resurrect expired latches, and is not stolen
 // by an OnWheel view sliding under the pointer.
 func TestWheelLatchLifecycle(t *testing.T) {
-	eng := engine.Start(noopPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
-	t.Cleanup(eng.Close)
+	eng, wheelID := startWheelEngine(t, engine.Options{})
 	visible := driver.ViewStyle{Opacity: 1}
-	root := &view{id: 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 600, Height: 400}}}
+	root := &view{id: wheelID + 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 600, Height: 400}}}
 	left := &view{
-		id: 2, kind: driver.KindScroll, style: new(visible), parent: root,
+		id: wheelID + 2, kind: driver.KindScroll, style: new(visible), parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 300, Height: 400}},
 		size:  driver.Size{Width: 300, Height: 1200},
 	}
 	right := &view{
-		id: 3, kind: driver.KindScroll, style: new(visible), parent: root,
+		id: wheelID + 3, kind: driver.KindScroll, style: new(visible), parent: root,
 		frame: driver.Bounds{Origin: driver.Point{X: 300, Y: 0}, Size: driver.Size{Width: 300, Height: 400}},
 		size:  driver.Size{Width: 300, Height: 1200},
 	}
 	root.children = []*view{left, right}
 	w := &window{
 		engine:   eng,
-		root:     1,
-		views:    []*view{nil, root, left, right},
+		root:     root.id,
+		views:    placeViews(root, left, right),
 		animator: driver.NewAnimator(func(driver.Event) {}),
 		ticking:  true,
 	}
@@ -2846,11 +2887,11 @@ func TestWheelLatchLifecycle(t *testing.T) {
 	// 4. An OnWheel child sliding under the pointer does not steal an active
 	// touchpad gesture on right, while Ctrl+wheel still reaches OnWheel.
 	onWheel := &view{
-		id: 4, kind: driver.KindView, style: new(visible), parent: right,
+		id: wheelID, kind: driver.KindView, style: new(visible), parent: right,
 		events: 1 << driver.EventWheel,
 		frame:  driver.Bounds{Size: driver.Size{Width: 300, Height: 400}},
 	}
-	w.views = append(w.views, onWheel)
+	w.views[onWheel.id] = onWheel
 	w.wheelBegin()
 	w.wheel(atRight, 0, 10, false) // right owns the gesture before onWheel appears
 	right.children = []*view{onWheel}

@@ -492,51 +492,66 @@ type thumbDrag struct {
 	from driver.Point // where it was grabbed, in the view
 }
 
-// wheelTaken sends a wheel or trackpad event to the view with OnWheel
-// under the pointer, unless a scroll view inside it is there, and reports
-// whether one took it. A trackpad gesture and the system's momentum after
-// it stay on the view it began on.
+// wheelTaken sends a wheel or trackpad event to the view with OnWheel under the pointer, unless a scroll view inside it is there, and reports whether one took it. A notch, and a trackpad gesture's first event, ask the views with OnWheel from the innermost out for their answers, and one that declines passes the event on, as though it had no OnWheel; the rest of a gesture and the system's momentum after it stay on the view that took its first event, or go on with the scroll views when none did.
 func (s *surface) wheelTaken(event objc.ID) bool {
 	phase, momentum := objc.Send[uint](event, sel("phase")), objc.Send[uint](event, sel("momentumPhase"))
 	w := &s.wheels
+	precise := phase != 0 || momentum != 0
 	if momentum == 0 && (phase == 0 || phase&(phaseBegan|phaseMayBegin) != 0) {
 		w.taker = nil
 		for _, v := range s.viewsAt(event) {
 			if v.sc != nil {
 				break
 			}
-			if driver.TakesWheel(v.events, v.viewProps(), phase != 0 || momentum != 0) {
+			if !driver.TakesWheel(v.events, v.viewProps(), precise) {
+				continue
+			}
+			if phase&phaseMayBegin != 0 {
+				// Resting fingers move nothing: the gesture's first move asks again, and a lift without one ends here.
 				w.taker = v
-				break
+				return true
+			}
+			ev := s.wheelEventOf(v, event, phase, momentum)
+			ev.ID = v.id
+			if s.engine.DispatchWheel(ev, apple.KeyDownWait) {
+				if phase != 0 {
+					w.taker = v
+				}
+				return true
 			}
 		}
+		return false
 	}
 	v := w.taker
 	if v == nil || int(v.id) >= len(s.views) || s.views[v.id] != v {
 		w.taker = nil
 		return false
 	}
+	ev := s.wheelEventOf(v, event, phase, momentum)
+	if momentum&(phaseEnded|phaseCancelled) != 0 {
+		w.taker = nil
+	}
+	v.report(ev)
+	return true
+}
+
+// wheelEventOf is the EventWheel a wheel or trackpad event of the phases makes over v.
+func (s *surface) wheelEventOf(v *view, event objc.ID, phase, momentum uint) driver.Event {
 	ev := v.pointer(driver.EventWheel, event)
 	// AppKit's deltas move the content, as the event's do. Only touch surfaces report phases.
 	ev.Delta.X, ev.Delta.Y = wheelPoints(driver.Points(objc.Send[float64](event, sel("scrollingDeltaX"))),
 		driver.Points(objc.Send[float64](event, sel("scrollingDeltaY"))), objc.Send[bool](event, sel("hasPreciseScrollingDeltas")))
 	ev.Precise = phase != 0 || momentum != 0
 	switch {
-	case phase&phaseMayBegin != 0:
-		return true
 	case phase&phaseBegan != 0:
 		ev.Phase = driver.GestureBegan
-	case momentum&(phaseEnded|phaseCancelled) != 0:
-		ev.Phase = driver.GestureEnded
-		w.taker = nil
-	case phase&(phaseEnded|phaseCancelled) != 0:
-		// The view keeps the momentum that may follow.
+	case momentum&(phaseEnded|phaseCancelled) != 0, phase&(phaseEnded|phaseCancelled) != 0:
+		// A gesture's end keeps its view for the momentum that may follow.
 		ev.Phase = driver.GestureEnded
 	default:
 		ev.Phase = driver.GestureChanged
 	}
-	v.report(ev)
-	return true
+	return ev
 }
 
 // viewsAt returns the views under a mouse event, innermost first.

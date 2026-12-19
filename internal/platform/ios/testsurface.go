@@ -912,9 +912,7 @@ func (t *testSurface) Wheel(driver.Point, driver.Point, driver.Modifiers) error 
 	return testhost.ErrNoMouse
 }
 
-// scrollDevice moves the innermost UIScrollView under at that can scroll toward
-// delta, or dispatches EventWheel to the innermost view listening for wheel
-// input if it sits inside any enclosing scroll view.
+// scrollDevice moves the innermost UIScrollView under at that can scroll toward delta, or dispatches EventWheel to the innermost view listening for wheel input inside any enclosing scroll view, passing what its OnWheel declines on to the views around it.
 func (t *testSurface) scrollDevice(w objc.ID, at, delta driver.Point) error {
 	scriptedMainSync(func() {
 		if w == 0 || t.s == nil || t.s.engine == nil {
@@ -928,14 +926,18 @@ func (t *testSurface) scrollDevice(w objc.ID, at, delta driver.Point) error {
 		for n := hit; n != 0; n = n.Send(selSuperview) {
 			if v := views[n]; firstScroll == 0 && v != nil && v.surface == t.s && v.id != 0 && v.events.Has(driver.EventWheel) {
 				local, page := t.viewPointAndPage(w, v, at)
-				v.report(driver.Event{
+				// One OnWheel declines goes on to the views around it.
+				if t.s.engine.DispatchWheel(driver.Event{
 					Kind:  driver.EventWheel,
+					ID:    v.id,
 					Phase: driver.GestureChanged,
 					Point: driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
 					Page:  driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
 					Delta: driver.Point{X: -delta.X, Y: -delta.Y},
-				})
-				return
+				}, apple.KeyDownWait) {
+					return
+				}
+				continue
 			}
 			if !objc.Send[bool](n, selIsKindOf, scrollClass) || !objc.Send[bool](n, sel("isScrollEnabled")) {
 				continue

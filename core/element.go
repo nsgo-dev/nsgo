@@ -165,12 +165,10 @@ type View struct {
 	// OnRotation a two-finger rotation.
 	OnPinch    func(GestureEvent)
 	OnRotation func(GestureEvent)
-	// OnWheel takes the mouse wheel's turns and touchpads' scrolls over
-	// the view, before the scroll views around it, for what pans and
-	// zooms itself, such as a canvas; content that scrolls takes a
-	// Scroll. A scroll view inside the view takes its own first. Turns
-	// with Control held stay pinches where the platform makes them one.
-	OnWheel func(WheelEvent)
+	// OnWheel takes the mouse wheel's turns and touchpads' scrolls over the view, before the scroll views around it, for what pans and zooms itself, such as a canvas; content that scrolls takes a Scroll. A scroll view inside the view takes its own first. Turns with Control held stay pinches where the platform makes them one.
+	//
+	// It returns whether it used the event. One it declines goes on to the views with OnWheel and the scroll views around the view, and past the window's content to its host, as though the view had no OnWheel, as native scroll views chain at their edges: a scrollback at its top passes a notch up to the page around it. A touchpad's gesture follows the answer to its first event, GestureBegan where the platform reports phases, and its momentum the gesture; the answers to the rest are not asked for.
+	OnWheel func(WheelEvent) bool
 	// WheelNotchesOnly gives OnWheel only a mouse wheel's notches: a touchpad's scrolls pass on to the scroll views around the view, keeping their native feel and glide, as a terminal's scrollback steps lines for a wheel but follows the fingers.
 	WheelNotchesOnly bool
 	// PanValues are animated values a drag on the view moves on the

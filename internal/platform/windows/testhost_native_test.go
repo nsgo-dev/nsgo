@@ -386,10 +386,11 @@ func TestTestHostPreciseScroll(t *testing.T) {
 			Children: []core.Node{
 				core.View{
 					Style: core.Style{Width: driver.Pt(280), Height: driver.Pt(100)},
-					OnWheel: func(e core.WheelEvent) {
+					OnWheel: func(e core.WheelEvent) bool {
 						mu.Lock()
 						wheelEvents = append(wheelEvents, e)
 						mu.Unlock()
+						return true
 					},
 				},
 				core.Scroll{

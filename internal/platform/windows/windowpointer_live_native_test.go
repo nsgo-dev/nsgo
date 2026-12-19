@@ -53,14 +53,14 @@ func livePointerModes(t *testing.T, material core.WindowMaterial) {
 		cx.SetShutdownMode(core.ShutdownOnExplicit)
 		cx.OpenWindow(core.WindowOptions{Title: lowerTitle, Width: 600, Height: 400}, func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{FlexGrow: 1, Background: driver.RGB(0x44aa44)},
-				OnPress: func(core.PressEvent) { lower.press.Add(1) }, OnWheel: func(core.WheelEvent) { lower.wheel.Add(1) },
+				OnPress: func(core.PressEvent) { lower.press.Add(1) }, OnWheel: func(core.WheelEvent) bool { lower.wheel.Add(1); return true },
 				OnMouseEnter: func(core.MouseEvent) { lower.enter.Add(1) }}
 		})
 		cx.OpenWindow(core.WindowOptions{Title: upperTitle, Width: 600, Height: 400, Material: material}, func(cx *core.Scope) core.Node {
 			ready <- cx
 			return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 				core.View{Style: at(100, 100, 200, 200, 0x2244aa),
-					OnPress: func(core.PressEvent) { upper.press.Add(1) }, OnWheel: func(core.WheelEvent) { upper.wheel.Add(1) },
+					OnPress: func(core.PressEvent) { upper.press.Add(1) }, OnWheel: func(core.WheelEvent) bool { upper.wheel.Add(1); return true },
 					OnMouseEnter: func(core.MouseEvent) { upper.enter.Add(1) }, OnContextMenu: func(core.ContextMenuEvent) { upper.context.Add(1) },
 					Children: []core.Node{core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 						Style: at(0, 0, 200, 40, 0), OnPress: func(core.PressEvent) { upper.press.Add(1) }, Children: []core.Node{

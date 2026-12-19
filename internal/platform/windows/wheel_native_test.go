@@ -38,10 +38,11 @@ func TestWheelAndPinchPositionNative(t *testing.T) {
 						core.View{
 							TestID: "wheel-box",
 							Style:  core.Style{Position: core.Absolute, Left: driver.Pt(30), Top: driver.Pt(40), Width: driver.Pt(180), Height: driver.Pt(140)},
-							OnWheel: func(e core.WheelEvent) {
+							OnWheel: func(e core.WheelEvent) bool {
 								mu.Lock()
 								wheels = append(wheels, e)
 								mu.Unlock()
+								return true
 							},
 							Children: []core.Node{
 								core.Scroll{
@@ -72,10 +73,11 @@ func TestWheelAndPinchPositionNative(t *testing.T) {
 								Height:    driver.Pt(80),
 								Transform: core.Transform{ScaleX: 2, ScaleY: 2},
 							},
-							OnWheel: func(e core.WheelEvent) {
+							OnWheel: func(e core.WheelEvent) bool {
 								mu.Lock()
 								scaledWheels = append(scaledWheels, e)
 								mu.Unlock()
+								return true
 							},
 						},
 					},

@@ -267,11 +267,7 @@ func (s *surface) ownEnd(v *view) {
 	s.scrollEvent(v, driver.EventScrollEnd)
 }
 
-// wheelTaken sends a wheel or touchpad event of (dx, dy) to the view with
-// OnWheel under it, unless a scroll view inside it is, and reports whether
-// one took it. Browsers give scrolls no device or phases: one of pixels
-// smaller than a notch is a touchpad's, whose momentum the browser sends
-// on where the system has it.
+// wheelTaken sends a wheel or touchpad event of (dx, dy) to the view with OnWheel under it, unless a scroll view inside it is, and reports whether one took it. Browsers give scrolls no device or phases: one of pixels smaller than a notch is a touchpad's, whose momentum the browser sends on where the system has it. The views with OnWheel are asked from the innermost out, and one that declines passes the event on, as though it had no OnWheel, so the scroll views around it or the browser take it; once the browser scrolls for a sequence its events cannot be cancelled, and no view is asked for them.
 func (s *surface) wheelTaken(e js.Value, dx, dy float64) bool {
 	for el := e.Get("target"); el.Truthy() && !el.Equal(s.host); el = el.Get("parentElement") {
 		v := s.viewOf(el)
@@ -282,16 +278,32 @@ func (s *surface) wheelTaken(e js.Value, dx, dy float64) bool {
 			return false
 		}
 		precise := e.Get("deltaMode").Int() == 0 && max(math.Abs(dx), math.Abs(dy)) < wheelNotch
-		if !driver.TakesWheel(v.events, v.viewProps(), precise) {
+		if !driver.TakesWheel(v.events, v.viewProps(), precise) || !e.Get("cancelable").Bool() {
 			continue
 		}
-		e.Call("preventDefault")
 		ev := s.pointer(v, driver.EventWheel, e)
+		ev.ID = v.id
 		ev.Phase = driver.GestureChanged
 		ev.Delta = driver.Point{X: driver.Points(-dx), Y: driver.Points(-dy)}
 		ev.Precise = precise
-		s.send(v, ev)
-		return true
+		if s.wheelAnswer(ev) {
+			e.Call("preventDefault")
+			return true
+		}
 	}
 	return false
+}
+
+// wheelAnswer reports wheel event ev and waits for its view's OnWheel answer, which the browser needs in this callback, and reports whether the view used it. While the engine waits for IndexedDB, which answers only once this callback returns, the view takes it.
+func (s *surface) wheelAnswer(ev driver.Event) bool {
+	var waiting <-chan struct{}
+	if s.indexedStorage != nil {
+		waiting = s.indexedStorage.waiting()
+	}
+	select {
+	case used := <-s.engine.DispatchWheelAsync(ev):
+		return used
+	case <-waiting:
+		return true
+	}
 }

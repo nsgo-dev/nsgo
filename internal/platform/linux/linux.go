@@ -399,8 +399,9 @@ type window struct {
 	bars         []*view  // the scroll views under the pointer, which show their bars
 	barDrag      *barDrag // the bar the pointer drags
 	pinching     *twoFinger
-	// wheelTaker is the view with OnWheel a touchpad scroll goes to.
+	// wheelTaker is the view with OnWheel a touchpad scroll goes to, and wheelDeclined says every view with OnWheel declined the scroll's first event, which leaves the rest to the scroll views.
 	wheelTaker         *view
+	wheelDeclined      bool
 	rotating           *twoFinger
 	closing            atomic.Bool
 	watchingTimeZone   bool

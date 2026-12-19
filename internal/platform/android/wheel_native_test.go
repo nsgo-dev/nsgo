@@ -23,10 +23,11 @@ func wheelAndTouchpadMomentumNative(t *testing.T) {
 				core.View{
 					TestID: "wheel-box",
 					Style:  core.Style{Position: core.Absolute, Left: core.Pt(40), Top: core.Pt(60), Width: core.Pt(240), Height: core.Pt(200)},
-					OnWheel: func(e core.WheelEvent) {
+					OnWheel: func(e core.WheelEvent) bool {
 						mu.Lock()
 						events = append(events, e)
 						mu.Unlock()
+						return true
 					},
 				},
 			},
