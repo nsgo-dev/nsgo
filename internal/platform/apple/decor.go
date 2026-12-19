@@ -61,6 +61,9 @@ type decor struct {
 	shadows   []objc.ID
 	gradients []objc.ID
 	mask      objc.ID
+	// clipPath cuts the layer, over the other masks, to the style's clip
+	// path (driver.ClipPath).
+	clipPath objc.ID
 	// keyframes is the animation the layer runs, made for a box of
 	// keyframedAt and base opacity keyframedOpacity.
 	keyframes        driver.KeyframeAnimation
@@ -97,6 +100,7 @@ var (
 	selSetType           = sel("setType:")
 	selAddObject         = sel("addObject:")
 	selRemoveAnimation   = sel("removeAnimationForKey:")
+	selMask              = sel("mask")
 	selSetDoubleSided    = sel("setDoubleSided:")
 	selSetSublayerXform  = sel("setSublayerTransform:")
 	selSetCompositing    = sel("setCompositingFilter:")
@@ -248,6 +252,7 @@ func ForgetDecor(layer objc.ID) {
 	if d := decors[layer]; d != nil {
 		release(&d.clip)
 		release(&d.mask)
+		release(&d.clipPath)
 	}
 	delete(decors, layer)
 	ForgetBorders(layer)
@@ -280,7 +285,9 @@ func (d *decor) layout(layer objc.ID) {
 		d.layoutGradients(layer, e.Gradients, w, h, radii)
 		d.layoutStroke(layer, w, h, radii)
 		d.layoutOutline(layer, w, h, radii)
-		d.layoutMask(layer, e.Mask, w, h)
+		d.layoutMask(e.Mask, w, h)
+		d.layoutClipPath(e.ClipPath, w, h)
+		d.chainMasks(layer)
 		d.layoutFilters(layer, e.Filters)
 		layer.Send(selSetDoubleSided, !vs.BackfaceHidden)
 		layer.Send(selSetCompositing, blendFilter(vs.BlendMode))
@@ -303,11 +310,8 @@ func (d *decor) follow(at CGPoint) {
 	if dx == 0 && dy == 0 {
 		return
 	}
-	// The clip is in the gradient mask's coordinates when there is one.
-	m := d.mask
-	if m == 0 {
-		m = d.clip
-	}
+	// The masks under the top one are in its coordinates.
+	m := d.topMask()
 	ls := append([]objc.ID{d.fill, d.cover, d.insets, d.stroke, d.outline, m}, d.gradients...)
 	for _, l := range d.shadows {
 		// Inset shadows in the holder move with it.
@@ -408,12 +412,7 @@ func (d *decor) layoutShape(layer objc.ID, w, h float64, radii driver.Corners) {
 	vs := &d.vs
 	if !d.shaped {
 		drop(&d.fill)
-		if d.clip != 0 {
-			if d.mask == 0 {
-				layer.Send(selSetMask, objc.ID(0))
-			}
-			release(&d.clip)
-		}
+		d.dropClip(layer)
 		r, masked := cornersOf(radii)
 		setCorners(layer, r, masked, vs.ContinuousCorners, w, h)
 		rim, inset, rimmed := vs.Rim()
@@ -477,15 +476,79 @@ func (d *decor) layoutShape(layer objc.ID, w, h float64, radii driver.Corners) {
 		}
 		d.clip.Send(selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
 		d.clip.Send(selSetPath, path)
-		if d.mask == 0 {
-			layer.Send(selSetMask, d.clip)
-		}
-	} else if d.clip != 0 {
-		if d.mask == 0 {
-			layer.Send(selSetMask, objc.ID(0))
-		}
-		release(&d.clip)
+	} else {
+		d.dropClip(layer)
 	}
+}
+
+// dropClip lets go of the clip shape, off layer's masks.
+func (d *decor) dropClip(layer objc.ID) {
+	if d.clip == 0 {
+		return
+	}
+	if layer.Send(selMask) == d.clip {
+		layer.Send(selSetMask, objc.ID(0))
+	}
+	for _, m := range []objc.ID{d.clipPath, d.mask} {
+		if m != 0 && m.Send(selMask) == d.clip {
+			m.Send(selSetMask, objc.ID(0))
+		}
+	}
+	release(&d.clip)
+}
+
+// topMask is the mask d gives its layer: the clip path, over the
+// gradient mask, over the clip shape, whichever it has first.
+func (d *decor) topMask() objc.ID {
+	for _, m := range []objc.ID{d.clipPath, d.mask, d.clip} {
+		if m != 0 {
+			return m
+		}
+	}
+	return 0
+}
+
+// chainMasks masks layer by d's masks, each one masked by the next.
+func (d *decor) chainMasks(layer objc.ID) {
+	var chain []objc.ID
+	for _, m := range []objc.ID{d.clipPath, d.mask, d.clip} {
+		if m != 0 {
+			chain = append(chain, m)
+		}
+	}
+	var top objc.ID
+	if len(chain) > 0 {
+		top = chain[0]
+	}
+	if layer.Send(selMask) != top {
+		layer.Send(selSetMask, top)
+	}
+	for i, m := range chain {
+		var next objc.ID
+		if i+1 < len(chain) {
+			next = chain[i+1]
+		}
+		if m.Send(selMask) != next {
+			m.Send(selSetMask, next)
+		}
+	}
+}
+
+// layoutClipPath shapes the clip path's mask for a box of w by h, or lets
+// it go without one.
+func (d *decor) layoutClipPath(p *driver.ClipPath, w, h float64) {
+	if p == nil {
+		release(&d.clipPath)
+		return
+	}
+	if d.clipPath == 0 {
+		d.clipPath = objc.ID(Class("CAShapeLayer")).Send(selNew)
+	}
+	d.clipPath.Send(selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
+	r, radii := p.Rect(driver.Size{Width: driver.Points(w), Height: driver.Points(h)})
+	path := boxPath(float64(r.Origin.X), float64(r.Origin.Y), float64(r.Size.Width), float64(r.Size.Height), radii, false)
+	d.clipPath.Send(selSetPath, path)
+	Release(path)
 }
 
 // paintCover colors the cover layer.
@@ -787,12 +850,9 @@ func (d *decor) layoutOutline(layer objc.ID, w, h float64, radii driver.Corners)
 
 // layoutMask masks the layer by a gradient's alpha, within the clip shape
 // when there is one.
-func (d *decor) layoutMask(layer objc.ID, p *driver.GradientPaint, w, h float64) {
+func (d *decor) layoutMask(p *driver.GradientPaint, w, h float64) {
 	if p == nil {
-		if d.mask != 0 {
-			layer.Send(selSetMask, d.clip)
-			release(&d.mask)
-		}
+		release(&d.mask)
 		return
 	}
 	if d.mask == 0 {
@@ -800,8 +860,6 @@ func (d *decor) layoutMask(layer objc.ID, p *driver.GradientPaint, w, h float64)
 	}
 	d.mask.Send(selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
 	paintGradient(d.mask, p, w, h)
-	d.mask.Send(selSetMask, d.clip)
-	layer.Send(selSetMask, d.mask)
 }
 
 // layoutFilters gives the layer Core Image filters: Core Animation draws
