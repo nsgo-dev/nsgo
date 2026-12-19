@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -1541,11 +1542,8 @@ func makePNGBytes(t *testing.T, w, h int, sixteenBit bool) []byte {
 	return buf.Bytes()
 }
 
-// TestImageViewZeroBoundsDeferral verifies that Start defers decoding when the
-// view has {0, 0} bounds and MaxPixels == 0 (avoiding a full-resolution decode
-// under DisplayNone or before layout), starts at the sized dimensions once
-// Layout arrives, and still honors explicit MaxPixels > 0 at {0, 0} bounds.
-func TestImageViewZeroBoundsDeferral(t *testing.T) {
+// TestImageViewZeroBoundsProbe checks that a view with no size, as an unsized image measures until OnLoad reports its size, still loads: it reports the source's size without decoding all of it, decodes it again at its first sized Layout, and honors an explicit MaxPixels at no size.
+func TestImageViewZeroBoundsProbe(t *testing.T) {
 	savedLimit := decodedCache.limit
 	decodedCache.clear()
 	t.Cleanup(func() {
@@ -1560,35 +1558,55 @@ func TestImageViewZeroBoundsDeferral(t *testing.T) {
 	defer iv.Close()
 
 	var events []driver.EventKind
-	iv.Dispatch = func(ev driver.Event) { events = append(events, ev.Kind) }
-
-	// Zero bounds + MaxPixels == 0: Start must defer instead of decoding at 512x512.
-	iv.Configure(&driver.ImageConfig{Source: driver.ImageSource{Data: pngData}, ResizeMode: driver.Contain})
-	iv.Start(2)
-	time.Sleep(25 * time.Millisecond)
-	runMain()
-	if !iv.pending {
-		t.Fatal("Start at {0, 0} bounds with MaxPixels == 0 cleared pending instead of deferring")
+	var loaded driver.Size
+	iv.Dispatch = func(ev driver.Event) {
+		events = append(events, ev.Kind)
+		if ev.Kind == driver.EventLoad {
+			loaded = ev.Size
+		}
 	}
-	if iv.cancel != nil || iv.image != 0 || len(events) != 0 {
-		t.Fatalf("Start at {0, 0} bounds started decode: cancel=%v image=%#x events=%v", iv.cancel != nil, iv.image, events)
-	}
-
-	// Once Layout provides non-zero bounds, Start decodes at the view's pixel size (48x48).
-	iv.Layout(CGSize{Width: 24, Height: 24})
-	iv.Start(2)
-	deadline := time.Now().Add(5 * time.Second)
-	for iv.image == 0 {
-		runMain()
-		if iv.image == 0 {
+	waitFor := func(what string, done func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for runMain(); !done(); runMain() {
 			if time.Now().After(deadline) {
-				t.Fatal("timed out waiting for deferred decode after Layout")
+				t.Fatalf("timed out waiting for %s", what)
 			}
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if gotW := cgImageGetWidth(iv.image); gotW != 48 {
-		t.Fatalf("decoded width after Layout(24x24 @2x) = %d, want 48", gotW)
+
+	// At {0, 0} bounds the load finishes, reporting the source's size, from a probe far smaller than the source.
+	iv.Configure(&driver.ImageConfig{Source: driver.ImageSource{Data: pngData}, ResizeMode: driver.Contain})
+	iv.Start(2)
+	waitFor("the load at {0, 0} bounds", func() bool { return len(events) > 0 && events[len(events)-1] == driver.EventLoadEnd })
+	if want := []driver.EventKind{driver.EventLoadStart, driver.EventLoad, driver.EventLoadEnd}; !slices.Equal(events, want) {
+		t.Fatalf("events at {0, 0} bounds = %v, want %v", events, want)
+	}
+	if loaded != (driver.Size{Width: 512, Height: 512}) {
+		t.Fatalf("OnLoad size at {0, 0} bounds = %v, want 512x512", loaded)
+	}
+	if gotW := cgImageGetWidth(iv.image); gotW != 1 {
+		t.Fatalf("decoded width at {0, 0} bounds = %d, want the 1-pixel probe", gotW)
+	}
+
+	// Its first sized Layout decodes the source again, quietly, at the view's pixel size (48x48).
+	iv.Layout(CGSize{Width: 24, Height: 24})
+	if !iv.pending || !iv.quiet {
+		t.Fatalf("Layout after the probe: pending=%v quiet=%v, want a quiet redecode", iv.pending, iv.quiet)
+	}
+	iv.Start(2)
+	waitFor("the redecode after Layout", func() bool { return cgImageGetWidth(iv.image) == 48 })
+	if len(events) != 3 {
+		t.Fatalf("the redecode after Layout dispatched events: %v", events[3:])
+	}
+
+	// A quiet redecode for a view that shrinks to no size waits for a sized Layout, keeping what it shows.
+	iv.Layout(CGSize{})
+	iv.pending, iv.quiet = true, true
+	iv.Start(2)
+	if !iv.pending || iv.cancel != nil || cgImageGetWidth(iv.image) != 48 {
+		t.Fatalf("quiet Start at {0, 0} bounds: pending=%v cancel=%v width=%d", iv.pending, iv.cancel != nil, cgImageGetWidth(iv.image))
 	}
 
 	// Explicit MaxPixels > 0 still decodes immediately even at {0, 0} bounds, capped to MaxPixels.
@@ -1602,7 +1620,7 @@ func TestImageViewZeroBoundsDeferral(t *testing.T) {
 	}
 	ivCap.Configure(&driver.ImageConfig{Source: driver.ImageSource{Data: pngData}, ResizeMode: driver.Contain, MaxPixels: 64})
 	ivCap.Start(2)
-	deadline = time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for !capLoaded {
 		runMain()
 		if !capLoaded {
@@ -1617,10 +1635,7 @@ func TestImageViewZeroBoundsDeferral(t *testing.T) {
 	}
 }
 
-// TestImageViewInitialLoadOutgrownRedecode verifies that when Layout resizes
-// an ImageView while its initial (!quiet) fetch is in flight, landing that
-// initial fetch detects iv.bounds != r.view && iv.outgrown() and triggers a
-// quiet redecode at the new size (both growing and shrinking).
+// TestImageViewInitialLoadOutgrownRedecode verifies that when Layout resizes an ImageView while its initial (!quiet) fetch is in flight, landing that initial fetch detects iv.bounds != r.view && iv.outgrown() and triggers a quiet redecode at the new size (both growing and shrinking).
 func TestImageViewInitialLoadOutgrownRedecode(t *testing.T) {
 	savedLimit := decodedCache.limit
 	decodedCache.clear()
@@ -1673,10 +1688,7 @@ func TestImageViewInitialLoadOutgrownRedecode(t *testing.T) {
 	waitForWidth(t, ivShrink, 24)
 }
 
-// TestImageViewDataSourceCacheDeduplication verifies that multiple ImageViews
-// displaying the same in-memory Data source (including a 16-bit RGBA PNG icon)
-// decode down to the view's pixel size and share a single CGImageRef, both when
-// mounted simultaneously on a cold cache and when mounted later on a warm cache.
+// TestImageViewDataSourceCacheDeduplication verifies that multiple ImageViews displaying the same in-memory Data source (including a 16-bit RGBA PNG icon) decode down to the view's pixel size and share a single CGImageRef, both when mounted simultaneously on a cold cache and when mounted later on a warm cache.
 func TestImageViewDataSourceCacheDeduplication(t *testing.T) {
 	savedLimit := decodedCache.limit
 	SetImageCacheLimit(driver.DefaultImageCacheLimit)

@@ -4,6 +4,7 @@ package apple
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math"
@@ -971,6 +972,21 @@ type ImageView struct {
 	redecoding bool
 	space      uintptr // the screen's CGColorSpace (SetScreenSpace), retained
 	closed     bool
+
+	hashed []byte   // the source data hash was computed from (dataHash)
+	hash   [32]byte // hashed's SHA-256
+}
+
+// dataHash returns the SHA-256 of data, a source's Data, hashing it only when it differs from the data hashed last, or nil for no data.
+func (iv *ImageView) dataHash(data []byte) *[32]byte {
+	if len(data) == 0 {
+		iv.hashed = nil
+		return nil
+	}
+	if len(iv.hashed) != len(data) || &iv.hashed[0] != &data[0] {
+		iv.hashed, iv.hash = data, sha256.Sum256(data)
+	}
+	return &iv.hash
 }
 
 // NewDrawnImage is an ImageView with no layer, for a backend that draws
@@ -1111,19 +1127,14 @@ func (iv *ImageView) Start(ratio float64) {
 		ratio = 1
 	}
 	iv.ratio = ratio
-	if src := iv.config.Source; hasSource(src) && src.Pixels == nil && src.Offscreen == nil && src.Compressed == nil &&
-		iv.config.MaxPixels <= 0 && (iv.bounds.Width <= 0 || iv.bounds.Height <= 0) {
-		// Defer decoding until Layout provides non-zero bounds (e.g. while
-		// DisplayNone or before a layout motion places the view). Starting at
-		// {0, 0} makes pointsPerPixel return 0 and decodes at full resolution.
+	// A view with no size, hidden or not yet placed, would decode all of its source: it decodes a one-pixel probe instead, which still reports the source's size to OnLoad, and outgrows it at its first sized Layout. A quiet decode at no size waits for that Layout.
+	src := iv.config.Source
+	probe := hasSource(src) && src.Pixels == nil && src.Offscreen == nil && src.Compressed == nil &&
+		iv.config.MaxPixels <= 0 && (iv.bounds.Width <= 0 || iv.bounds.Height <= 0)
+	if probe && iv.quiet {
 		if iv.cancel != nil {
 			iv.cancel()
 			iv.cancel = nil
-		}
-		if !iv.quiet {
-			iv.load++
-			iv.redecoding = false
-			iv.show(decoded{}, false, 0)
 		}
 		return
 	}
@@ -1175,30 +1186,36 @@ func (iv *ImageView) Start(ratio float64) {
 	}
 	c := iv.config
 	r := iv.request(ratio)
+	if probe {
+		r.limit = 1
+	}
 	alpha := iv.testsAlpha()
 	quiet := iv.quiet
 	iv.quiet = false
 	n := iv.load
-	if !alpha && hasSource(c.Source) {
-		if key, ok := makeDecodedKey(c.Source, r); ok {
-			if hit, found := decodedCache.get(key); found {
-				iv.cancel = nil
-				if !quiet && iv.Dispatch != nil {
-					iv.Dispatch(driver.Event{Kind: driver.EventLoadStart})
-				}
-				iv.show(hit, true, 0)
-				if !quiet && iv.Dispatch != nil {
-					size := driver.Size{Width: driver.Points(hit.width), Height: driver.Points(hit.height)}
-					OnMain(func() {
-						if iv.load != n || iv.closed {
-							return
-						}
-						iv.Dispatch(driver.Event{Kind: driver.EventLoad, Size: size})
-						iv.Dispatch(driver.Event{Kind: driver.EventLoadEnd})
-					})
-				}
-				return
+	var key decodedCacheKey
+	keyed := false
+	if hasSource(c.Source) {
+		key, keyed = makeDecodedKeyHashed(c.Source, r, iv.dataHash(c.Source.Data))
+	}
+	if !alpha && keyed {
+		if hit, found := decodedCache.get(key); found {
+			iv.cancel = nil
+			if !quiet && iv.Dispatch != nil {
+				iv.Dispatch(driver.Event{Kind: driver.EventLoadStart})
 			}
+			iv.show(hit, true, 0)
+			if !quiet && iv.Dispatch != nil {
+				size := driver.Size{Width: driver.Points(hit.width), Height: driver.Points(hit.height)}
+				OnMain(func() {
+					if iv.load != n || iv.closed {
+						return
+					}
+					iv.Dispatch(driver.Event{Kind: driver.EventLoad, Size: size})
+					iv.Dispatch(driver.Event{Kind: driver.EventLoadEnd})
+				})
+			}
+			return
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1209,7 +1226,7 @@ func (iv *ImageView) Start(ratio float64) {
 			pr := r
 			pr.scale = uriScale(c.Placeholder.URI)
 			Retain(pr.space)
-			go iv.fetch(ctx, n, c.Placeholder, pr, false, true, alpha)
+			go iv.fetch(ctx, n, c.Placeholder, pr, false, decodedCacheKey{}, false, true, alpha)
 		}
 	}
 	if !hasSource(c.Source) {
@@ -1220,13 +1237,13 @@ func (iv *ImageView) Start(ratio float64) {
 	}
 	iv.redecoding = quiet
 	Retain(r.space)
-	go iv.fetch(ctx, n, c.Source, r, true, quiet, alpha)
+	go iv.fetch(ctx, n, c.Source, r, true, key, keyed, quiet, alpha)
 }
 
 // fetch loads and decodes src on a goroutine of its own, then shows it on
 // the main thread unless a later load replaced this one, numbered n. It
 // releases r.space, which its caller retained.
-func (iv *ImageView) fetch(ctx context.Context, n int, src driver.ImageSource, r request, source, quiet, alpha bool) {
+func (iv *ImageView) fetch(ctx context.Context, n int, src driver.ImageSource, r request, source bool, key decodedCacheKey, keyed, quiet, alpha bool) {
 	if r.space != 0 {
 		defer WithPool(func() { Release(r.space) })
 	}

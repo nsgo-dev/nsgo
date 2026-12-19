@@ -217,19 +217,14 @@ func WithPool(fn func()) {
 	fn()
 }
 
-// CommitPool pairs an Objective-C autorelease pool with runtime.LockOSThread
-// across separate Begin/End calls on the same goroutine (such as an engine
-// surface's BeginCommit and EndCommit). Begin locks the OS thread before
-// pushing the pool, and End pops the pool before unlocking the OS thread so
-// push and pop always run on the same thread.
+// CommitPool pairs an Objective-C autorelease pool with runtime.LockOSThread across separate Begin/End calls on the same goroutine (such as an engine surface's BeginCommit and EndCommit). Begin locks the OS thread before pushing the pool, and End pops the pool before unlocking the OS thread so push and pop always run on the same thread.
 type CommitPool struct {
 	depth int
 	pool0 uintptr
 	extra []uintptr
 }
 
-// Begin locks the calling goroutine to its OS thread and pushes an
-// autorelease pool. Every Begin must be paired with End on the same goroutine.
+// Begin locks the calling goroutine to its OS thread and pushes an autorelease pool. Every Begin must be paired with End on the same goroutine.
 func (p *CommitPool) Begin() {
 	runtime.LockOSThread()
 	pool := poolPush()
@@ -241,8 +236,7 @@ func (p *CommitPool) Begin() {
 	p.depth++
 }
 
-// End pops the autorelease pool pushed by the matching Begin and unlocks the
-// OS thread.
+// End pops the autorelease pool pushed by the matching Begin and unlocks the OS thread.
 func (p *CommitPool) End() {
 	if p.depth == 0 {
 		return

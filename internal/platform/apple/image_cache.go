@@ -63,9 +63,7 @@ func newDecodedImageCache(limit int64) *decodedImageCache {
 
 var decodedCache = newDecodedImageCache(driver.DefaultImageCacheLimit)
 
-// bucketPixels rounds points*ratio up to a step that stays within redecode's
-// [0.75, 1.25] tolerance band across all sizes, so views of different icon
-// sizes (e.g. 14 pt vs 24 pt) neither share a blurry decode nor redecode-loop.
+// bucketPixels rounds points*ratio up to a step that stays within redecode's [0.75, 1.25] tolerance band across all sizes, so views of different icon sizes (e.g. 14 pt vs 24 pt) neither share a blurry decode nor redecode-loop.
 func bucketPixels(points, ratio float64) int {
 	px := points * max(ratio, 1)
 	if px <= 0 {
@@ -90,6 +88,11 @@ func bucketPixels(points, ratio float64) int {
 }
 
 func makeDecodedKey(src driver.ImageSource, r request) (decodedCacheKey, bool) {
+	return makeDecodedKeyHashed(src, r, nil)
+}
+
+// makeDecodedKeyHashed is makeDecodedKey with the SHA-256 of src.Data already computed, or nil to hash it.
+func makeDecodedKeyHashed(src driver.ImageSource, r request, sum *[32]byte) (decodedCacheKey, bool) {
 	if (src.URI == "" && len(src.Data) == 0) || src.Compressed != nil || src.Pixels != nil || src.Offscreen != nil || driver.ImageSourceCheck(src) != nil {
 		return decodedCacheKey{}, false
 	}
@@ -109,7 +112,11 @@ func makeDecodedKey(src driver.ImageSource, r request) (decodedCacheKey, bool) {
 	}
 	if len(src.Data) > 0 {
 		key.hasData = true
-		key.dataHash = sha256.Sum256(src.Data)
+		if sum != nil {
+			key.dataHash = *sum
+		} else {
+			key.dataHash = sha256.Sum256(src.Data)
+		}
 	} else {
 		key.uri = src.URI
 		if driver.HasSchemePrefix(src.URI, "http") || driver.HasSchemePrefix(src.URI, "https") {
@@ -195,9 +202,7 @@ func decodedBytes(img uintptr) int64 {
 	return sz
 }
 
-// share caches d under key or, when a matching entry was already cached by a
-// concurrent decode, releases d and returns a retained reference to the cached
-// CGImage so views loading the same asset simultaneously share one backing store.
+// share caches d under key or, when a matching entry was already cached by a concurrent decode, releases d and returns a retained reference to the cached CGImage so views loading the same asset simultaneously share one backing store.
 func (c *decodedImageCache) share(key decodedCacheKey, d decoded, lf imageload.LocalFile, isLocal bool) decoded {
 	if d.image == 0 || len(d.frames) > 1 {
 		return d

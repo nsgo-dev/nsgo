@@ -297,9 +297,7 @@ func TestFFIObjCBlockCallbackLifecycleUnderGC(t *testing.T) {
 	wg.Wait()
 }
 
-// TestCommitPoolOSThreadAffinityAndDrain verifies that CommitPool locks the
-// calling goroutine to one OS thread from Begin until End, supports nesting,
-// ignores extra End calls, and drains autoreleased objects on End.
+// TestCommitPoolOSThreadAffinityAndDrain verifies that CommitPool locks the calling goroutine to one OS thread from Begin until End, supports nesting, ignores extra End calls, and drains autoreleased objects on End.
 func TestCommitPoolOSThreadAffinityAndDrain(t *testing.T) {
 	lib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_LAZY)
 	if err != nil {
@@ -312,8 +310,7 @@ func TestCommitPoolOSThreadAffinityAndDrain(t *testing.T) {
 	// Extra End on an empty pool is a safe no-op.
 	cp.End()
 
-	// Lock the test goroutine inside an outer pool so we can inspect the
-	// thread's autorelease pool stack pointer before and after CommitPool.
+	// Lock the test goroutine inside an outer pool so we can inspect the thread's autorelease pool stack pointer before and after CommitPool.
 	done := make(chan error, 1)
 	go func() {
 		runtime.LockOSThread()
@@ -362,11 +359,7 @@ func TestCommitPoolOSThreadAffinityAndDrain(t *testing.T) {
 	}
 }
 
-// TestOffMainThreadCoreTextAndTokenizerDrainAutoreleasePool verifies that
-// off-main-thread CoreText (CJK text with kCTLanguageAttributeName, one-line
-// and multi-line framesetter, lazy Layout.laid, caret/line queries) and
-// CFStringTokenizer calls drain their own autorelease pools and leave zero
-// autoreleased objects in the calling OS thread's pool.
+// TestOffMainThreadCoreTextAndTokenizerDrainAutoreleasePool verifies that off-main-thread CoreText (CJK text with kCTLanguageAttributeName, one-line and multi-line framesetter, lazy Layout.laid, caret/line queries) and CFStringTokenizer calls drain their own autorelease pools and leave zero autoreleased objects in the calling OS thread's pool.
 func TestOffMainThreadCoreTextAndTokenizerDrainAutoreleasePool(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
@@ -382,8 +375,7 @@ func TestOffMainThreadCoreTextAndTokenizerDrainAutoreleasePool(t *testing.T) {
 			return p
 		}
 
-		// Positive control: verify our stack probe detects an unwrapped
-		// autoreleased object on this OS thread.
+		// Positive control: verify our stack probe detects an unwrapped autoreleased object on this OS thread.
 		ctrl := poolPush()
 		cBefore := probe()
 		_ = NSString("positive-control-autorelease")
@@ -394,8 +386,7 @@ func TestOffMainThreadCoreTextAndTokenizerDrainAutoreleasePool(t *testing.T) {
 			return
 		}
 
-		// Warm up one-time font/attribute caches so the loop checks steady-state
-		// CoreText and CFStringTokenizer calls.
+		// Warm up one-time font/attribute caches so the loop checks steady-state CoreText and CFStringTokenizer calls.
 		eng := TextEngine{}
 		sample := &driver.AttributedText{
 			Text: "你好世界，这是一段测试中英文混排 CoreText 自动换行与分词的文本。Hello World!",
