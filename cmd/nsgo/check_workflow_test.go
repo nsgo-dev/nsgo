@@ -55,7 +55,7 @@ func TestCheckWorkflowVetsEveryTargetOnce(t *testing.T) {
 	}
 }
 
-// Test binaries never build with nsgo_noupdates (noUpdatesBuild), so the updater's _none.go files and the tests constrained to !nsgo_noupdates are vetted only by a check.yml step whose GOFLAGS sets the tag, for macOS, where some of them are darwin's alone, and for a target that is not darwin.
+// Test binaries never build with nsgo_noupdates (noUpdatesBuild), so the updater's _none.go files and the tests constrained to !nsgo_noupdates are vetted only by a check.yml step whose GOFLAGS sets the tag, for each platform that has them.
 func TestCheckWorkflowVetsNoUpdatesBuild(t *testing.T) {
 	data, err := os.ReadFile("../../.github/workflows/check.yml")
 	if err != nil {
@@ -86,7 +86,7 @@ func TestCheckWorkflowVetsNoUpdatesBuild(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"macos_arm64", "linux_x64"} {
+	for _, name := range []string{"macos_arm64", "linux_x64", "windows_x64", "android_arm64"} {
 		if !vetted[name] {
 			t.Errorf("no check.yml step vets %s with GOFLAGS -tags=%s; vetted %v", name, noUpdatesBuildTag, vetted)
 		}
