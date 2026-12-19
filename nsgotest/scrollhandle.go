@@ -21,6 +21,7 @@ func (v *View) scrollHandle() driver.ScrollHandle {
 		Content:    v.Content,
 		Offset:     v.Offset,
 		Inset:      v.Scroll.Behavior.ContentInset,
+		BarInset:   v.Scroll.Behavior.BarInset(),
 	}
 }
 

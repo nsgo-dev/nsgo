@@ -844,15 +844,17 @@ func TestWriteEditingEncodesPadding(t *testing.T) {
 }
 
 // TestWriteScrollConfigEncodesEdges checks that writeScrollConfig appends the
-// four scroll edge effects (top, right, bottom, left) after HeaderInset in the
-// order Scrolling.Config.read decodes them (#1608).
+// four scroll edge effects (top, right, bottom, left) after HeaderInset, and
+// the scroll bar's inset after them, in the order Scrolling.Config.read
+// decodes them (#1608).
 func TestWriteScrollConfigEncodesEdges(t *testing.T) {
 	topTint, topLine := driver.RGB(0xfafafa), driver.RGBA(0x000000, 0.1)
 	botTint, botLine := driver.RGB(0x111111), driver.RGBA(0xffffff, 0.07)
 	cfg := &driver.ScrollConfig{
 		Behavior: driver.ScrollBehavior{
-			SnapToOffsets: []driver.Points{100, 200},
-			ContentInset:  driver.Edges{Top: 95, Bottom: 34},
+			SnapToOffsets:  []driver.Points{100, 200},
+			ContentInset:   driver.Edges{Top: 95, Bottom: 34},
+			ScrollbarInset: driver.Edges{Top: 60, Right: -4, Bottom: 83, Left: 2},
 		},
 		MinZoomScale: 1,
 		MaxZoomScale: 1,
@@ -906,6 +908,10 @@ func TestWriteScrollConfigEncodesEdges(t *testing.T) {
 	// Left: none (0)
 	if mode := r.byte(); mode != 0 {
 		t.Fatalf("left edge mode = %d, want 0", mode)
+	}
+	// The scroll bar's inset, none below 0.
+	if bar, want := (driver.Edges{Top: r.points(), Right: r.points(), Bottom: r.points(), Left: r.points()}), (driver.Edges{Top: 60, Bottom: 83, Left: 2}); bar != want {
+		t.Fatalf("bar inset = %+v, want %+v", bar, want)
 	}
 	if len(r.buf) != 0 {
 		t.Fatalf("%d unexpected trailing bytes", len(r.buf))

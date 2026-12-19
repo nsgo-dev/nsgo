@@ -157,3 +157,30 @@ func TestScrollHandleVerticalAndHorizontal(t *testing.T) {
 		t.Fatalf("tiny viewport: ok=%v travel=%v, want positive travel", ok, tinyTravel)
 	}
 }
+
+// A handle keeps within its BarInset, clear of bars floating over the
+// content, and so does its grab strip.
+func TestScrollHandleKeepsWithinItsInset(t *testing.T) {
+	h := ScrollHandle{Frame: Size{Width: 390, Height: 800}, Content: Size{Width: 390, Height: 2000},
+		BarInset: Edges{Top: 60, Right: 10, Bottom: 80}}
+	rect, _, ok := h.Rect()
+	if !ok || rect.Origin.X != 390-10-ScrollHandleInset-ScrollHandleThickness || rect.Origin.Y != 60+ScrollHandleMargin {
+		t.Fatalf("rect = %+v %v, want within the inset", rect, ok)
+	}
+	grab, _ := h.GrabRect()
+	if grab.Origin.X+grab.Size.Width != 380 || grab.Size.Width != ScrollHandleGrabThickness || grab.Origin.Y < 60 {
+		t.Fatalf("grab = %+v, want against the inset right edge", grab)
+	}
+	h.Offset.Y = 1200
+	if rect, _, _ := h.Rect(); rect.Origin.Y+rect.Size.Height != 800-80-ScrollHandleMargin {
+		t.Fatalf("rect at the end ends at %v, want %v", rect.Origin.Y+rect.Size.Height, 800-80-ScrollHandleMargin)
+	}
+	if grab, _ := h.GrabRect(); grab.Origin.Y+grab.Size.Height > 720 {
+		t.Fatalf("grab at the end = %+v, reaches under the bottom bar", grab)
+	}
+	hz := ScrollHandle{Horizontal: true, Frame: Size{Width: 390, Height: 200}, Content: Size{Width: 1200, Height: 200},
+		BarInset: Edges{Bottom: 34, Left: 16}}
+	if rect, _, _ := hz.Rect(); rect.Origin.X != 16+ScrollHandleMargin || rect.Origin.Y != 200-34-ScrollHandleInset-ScrollHandleThickness {
+		t.Fatalf("horizontal rect = %+v, want within the inset", rect)
+	}
+}

@@ -94,6 +94,12 @@ final class Scrolling {
         float refreshIndicator;
         /** Drawn scroll edge effects for top, right, bottom, left; null entries draw nothing. */
         final Edge[] edges = new Edge[4];
+        /** ScrollbarInset, in points, none below 0: how far the scroll bar keeps from each edge. */
+        float barTop, barRight, barBottom, barLeft;
+
+        boolean barInset() {
+            return barTop != 0 || barRight != 0 || barBottom != 0 || barLeft != 0;
+        }
 
         /** One side's drawn scroll edge effect, colors in ARGB. */
         static final class Edge {
@@ -166,6 +172,10 @@ final class Scrolling {
                     c.edges[i] = e;
                 }
             }
+            c.barTop = in.readFloat();
+            c.barRight = in.readFloat();
+            c.barBottom = in.readFloat();
+            c.barLeft = in.readFloat();
             return c;
         }
     }
@@ -409,6 +419,61 @@ final class Scrolling {
                 handle = null;
             }
             showSpinner(false);
+        }
+
+        /**
+         * Moves the platform's scroll bar from the track its paddings leave (the content inset and the keyboard's
+         * room) to the one ScrollbarInset leaves, by mapping the canvas along the bar's axis and shifting it across,
+         * so the bar keeps the platform's look. Returns the save count to restore after drawing the bars, or -1 when
+         * the tracks are the same. The mapping scales the thumb's ends too; the inset is small next to the track.
+         */
+        int insetBars(Canvas canvas) {
+            Config c = config;
+            if (!c.barInset()) return -1;
+            int barTop = Math.round(c.barTop * density), barRight = Math.round(c.barRight * density);
+            int barBottom = Math.round(c.barBottom * density), barLeft = Math.round(c.barLeft * density);
+            int padStart = horizontal ? view.getPaddingLeft() : view.getPaddingTop();
+            int padEnd = horizontal ? view.getPaddingRight() : view.getPaddingBottom();
+            int start = horizontal ? barLeft : barTop;
+            int end = horizontal ? barRight : barBottom + keyboardPad;
+            // How far to move the bar across, towards the content: the horizontal bar sits at the bottom, the
+            // vertical one on the side the platform puts it (the left in a right-to-left layout).
+            int shift;
+            if (horizontal) {
+                shift = view.getPaddingBottom() - (barBottom + keyboardPad);
+            } else if (barOnLeft(view)) {
+                shift = barLeft - view.getPaddingLeft();
+            } else {
+                shift = view.getPaddingRight() - barRight;
+            }
+            if (padStart == start && padEnd == end && shift == 0) return -1;
+            int length = horizontal ? view.getWidth() : view.getHeight();
+            float from = length - padStart - padEnd, to = length - start - end;
+            int save = canvas.save();
+            if (from <= 0 || to <= 0) {
+                canvas.clipRect(0, 0, 0, 0); // no room for it between the insets
+                return save;
+            }
+            float k = to / from;
+            if (horizontal) {
+                int x = view.getScrollX();
+                canvas.translate(x + start, shift);
+                canvas.scale(k, 1);
+                canvas.translate(-(x + padStart), 0);
+            } else {
+                int y = view.getScrollY();
+                canvas.translate(shift, y + start);
+                canvas.scale(1, k);
+                canvas.translate(0, -(y + padStart));
+            }
+            return save;
+        }
+
+        /** Whether the platform draws v's vertical scroll bar on its left, as it does by default when RTL. */
+        private static boolean barOnLeft(View v) {
+            int position = v.getVerticalScrollbarPosition();
+            if (position == View.SCROLLBAR_POSITION_DEFAULT) return v.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            return position == View.SCROLLBAR_POSITION_LEFT;
         }
 
         private void pad() {
@@ -761,31 +826,39 @@ final class Scrolling {
             int span = d.range();
             float viewport = d.horizontal ? w : h;
             float margin = HANDLE_MARGIN * d.density;
-            if (span <= 0 || viewport <= 2f * margin + d.density) return 0f;
+            Config c = d.config;
+            float barTop = c.barTop * d.density, barRight = c.barRight * d.density;
+            float barBottom = c.barBottom * d.density, barLeft = c.barLeft * d.density;
+            float before = d.horizontal ? barLeft : barTop, after = d.horizontal ? barRight : barBottom;
+            float room = viewport - before - after;
+            if (span <= 0 || room <= 2f * margin + d.density) return 0f;
             float total = viewport + span;
-            float track = viewport - 2f * margin;
+            float track = room - 2f * margin;
             float minLen = Math.min(HANDLE_MIN_LENGTH * d.density, track / 2f);
             float length = Math.min(Math.max(track * viewport / total, minLen), track);
             float travel = Math.max(track - length, 0f);
             if (travel <= 0f) return 0f;
             float t = Math.min(Math.max(d.pos() / (float) span, 0f), 1f);
-            float start = margin + travel * t;
+            float start = before + margin + travel * t;
             float thickness = (active ? HANDLE_ACTIVE_THICKNESS : HANDLE_THICKNESS) * d.density;
             float inset = HANDLE_INSET * d.density;
             float grabThickness = HANDLE_GRAB_THICKNESS * d.density;
             float grabSlop = HANDLE_GRAB_SLOP * d.density;
+            // The edge the handle runs along, moved in by the bar's inset.
             if (d.horizontal) {
-                float top = Math.max(h - inset - thickness, 0f);
-                visual.set(start, top, start + length, Math.min(top + thickness, h));
-                float gx0 = Math.max(start - grabSlop, 0f);
-                float gx1 = Math.min(start + length + grabSlop, w);
-                grab.set(gx0, Math.max(h - grabThickness, 0f), gx1, h);
+                float bottom = Math.max(h - barBottom, 0f);
+                float top = Math.max(bottom - inset - thickness, 0f);
+                visual.set(start, top, start + length, Math.min(top + thickness, bottom));
+                float gx0 = Math.max(start - grabSlop, barLeft);
+                float gx1 = Math.min(start + length + grabSlop, w - barRight);
+                grab.set(gx0, Math.max(bottom - grabThickness, 0f), gx1, bottom);
             } else {
-                float left = Math.max(w - inset - thickness, 0f);
-                visual.set(left, start, Math.min(left + thickness, w), start + length);
-                float gy0 = Math.max(start - grabSlop, 0f);
-                float gy1 = Math.min(start + length + grabSlop, h);
-                grab.set(Math.max(w - grabThickness, 0f), gy0, w, gy1);
+                float right = Math.max(w - barRight, 0f);
+                float left = Math.max(right - inset - thickness, 0f);
+                visual.set(left, start, Math.min(left + thickness, right), start + length);
+                float gy0 = Math.max(start - grabSlop, barTop);
+                float gy1 = Math.min(start + length + grabSlop, h - barBottom);
+                grab.set(Math.max(right - grabThickness, 0f), gy0, right, gy1);
             }
             return travel;
         }
@@ -882,6 +955,13 @@ final class Scrolling {
         @Override
         protected void dispatchDraw(Canvas canvas) {
             backdrop.dispatch(this, () -> super.dispatchDraw(canvas));
+        }
+
+        @Override
+        public void onDrawForeground(Canvas canvas) {
+            int save = d.insetBars(canvas);
+            super.onDrawForeground(canvas);
+            if (save >= 0) canvas.restoreToCount(save);
         }
 
         @Override
@@ -1001,6 +1081,13 @@ final class Scrolling {
         @Override
         protected void dispatchDraw(Canvas canvas) {
             backdrop.dispatch(this, () -> super.dispatchDraw(canvas));
+        }
+
+        @Override
+        public void onDrawForeground(Canvas canvas) {
+            int save = d.insetBars(canvas);
+            super.onDrawForeground(canvas);
+            if (save >= 0) canvas.restoreToCount(save);
         }
 
         @Override

@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` cuộn ngang.
 - `MinZoomScale` và `MaxZoomScale` cho phép phóng to bằng hai ngón.
 - `HideIndicator` ẩn thanh cuộn; `Bar` vẽ thanh cuộn riêng.
+- `Behavior.ScrollbarInset` giữ thanh cuộn tránh các thanh nổi trên nội dung, còn nội dung vẫn cuộn bên dưới.
 
 ## Kéo để làm mới
 

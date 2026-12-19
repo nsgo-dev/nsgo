@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` desplaza en horizontal.
 - `MinZoomScale` y `MaxZoomScale` permiten el zoom con pellizco.
 - `HideIndicator` oculta la barra; `Bar` dibuja la tuya.
+- `Behavior.ScrollbarInset` aparta la barra de las barras que flotan sobre el contenido, que sigue desplazándose por debajo.
 
 ## Tirar para actualizar
 

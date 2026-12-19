@@ -937,12 +937,15 @@ func clampOffset(v *view, p driver.Point) driver.Point {
 	return driver.Point{X: min(max(p.X, 0), maxX), Y: min(max(p.Y, 0), maxY)}
 }
 
-// sendScroll sends a scroll view's direction, indicator and content.
+// sendScroll sends a scroll view's direction, indicator, content and the
+// indicator's inset (top, left, bottom, right).
 func (s *surface) sendScroll(v *view) {
 	s.w.op(opScroll, v.hostID)
 	s.w.flag(v.scroll.Horizontal)
 	s.w.flag(!v.scroll.HideIndicator)
 	s.w.f64(float64(v.content.Width), float64(v.content.Height))
+	bar := v.scroll.Behavior.BarInset()
+	s.w.f64(float64(bar.Top), float64(bar.Left), float64(bar.Bottom), float64(bar.Right))
 }
 
 // sendAccess sends v's accessibility state to the host when it changes.

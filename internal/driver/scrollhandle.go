@@ -46,6 +46,18 @@ type ScrollHandle struct {
 	Content    Size
 	Offset     Point
 	Inset      Edges
+	// BarInset keeps the handle this far from each edge
+	// (ScrollBehavior.BarInset).
+	BarInset Edges
+}
+
+// ends returns how far the handle's track keeps from the start and the
+// end of its axis: BarInset along it.
+func (h ScrollHandle) ends() (before, after Points) {
+	if h.Horizontal {
+		return h.BarInset.Left, h.BarInset.Right
+	}
+	return h.BarInset.Top, h.BarInset.Bottom
 }
 
 // along returns the viewport length, total scrollable content length (insets
@@ -62,10 +74,12 @@ func (h ScrollHandle) along() (viewport, total, offset, lead Points) {
 
 func (h ScrollHandle) rectWith(thickness Points) (rect Bounds, travel Points, ok bool) {
 	viewport, total, offset, _ := h.along()
-	if total <= viewport+0.5 || viewport <= 2*ScrollHandleMargin+1 {
+	before, after := h.ends()
+	room := viewport - before - after
+	if total <= viewport+0.5 || room <= 2*ScrollHandleMargin+1 {
 		return Bounds{}, 0, false
 	}
-	track := viewport - 2*ScrollHandleMargin
+	track := room - 2*ScrollHandleMargin
 	span := total - viewport
 	var over Points
 	if offset < 0 {
@@ -77,15 +91,16 @@ func (h ScrollHandle) rectWith(thickness Points) (rect Bounds, travel Points, ok
 	length := min(max(track*viewport/total-over, minLen), track)
 	travel = max(track-length, 0)
 	t := min(max(offset/span, 0), 1)
-	start := ScrollHandleMargin + travel*t
+	start := before + ScrollHandleMargin + travel*t
+	in := h.BarInset
 	if h.Horizontal {
 		rect = Bounds{
-			Origin: Point{X: start, Y: max(h.Frame.Height-ScrollHandleInset-thickness, 0)},
+			Origin: Point{X: start, Y: max(h.Frame.Height-in.Bottom-ScrollHandleInset-thickness, 0)},
 			Size:   Size{Width: length, Height: min(thickness, h.Frame.Height)},
 		}
 	} else {
 		rect = Bounds{
-			Origin: Point{X: max(h.Frame.Width-ScrollHandleInset-thickness, 0), Y: start},
+			Origin: Point{X: max(h.Frame.Width-in.Right-ScrollHandleInset-thickness, 0), Y: start},
 			Size:   Size{Width: min(thickness, h.Frame.Width), Height: length},
 		}
 	}
@@ -113,16 +128,19 @@ func (h ScrollHandle) GrabRect() (Bounds, bool) {
 	if !ok {
 		return Bounds{}, false
 	}
+	in := h.BarInset
 	if h.Horizontal {
-		y := max(h.Frame.Height-ScrollHandleGrabThickness, 0)
-		x0 := max(rect.Origin.X-ScrollHandleGrabSlop, 0)
-		x1 := min(rect.Origin.X+rect.Size.Width+ScrollHandleGrabSlop, h.Frame.Width)
-		return Bounds{Origin: Point{X: x0, Y: y}, Size: Size{Width: max(x1-x0, 0), Height: h.Frame.Height - y}}, true
+		bottom := max(h.Frame.Height-in.Bottom, 0)
+		y := max(bottom-ScrollHandleGrabThickness, 0)
+		x0 := max(rect.Origin.X-ScrollHandleGrabSlop, in.Left)
+		x1 := min(rect.Origin.X+rect.Size.Width+ScrollHandleGrabSlop, h.Frame.Width-in.Right)
+		return Bounds{Origin: Point{X: x0, Y: y}, Size: Size{Width: max(x1-x0, 0), Height: bottom - y}}, true
 	}
-	x := max(h.Frame.Width-ScrollHandleGrabThickness, 0)
-	y0 := max(rect.Origin.Y-ScrollHandleGrabSlop, 0)
-	y1 := min(rect.Origin.Y+rect.Size.Height+ScrollHandleGrabSlop, h.Frame.Height)
-	return Bounds{Origin: Point{X: x, Y: y0}, Size: Size{Width: h.Frame.Width - x, Height: max(y1-y0, 0)}}, true
+	right := max(h.Frame.Width-in.Right, 0)
+	x := max(right-ScrollHandleGrabThickness, 0)
+	y0 := max(rect.Origin.Y-ScrollHandleGrabSlop, in.Top)
+	y1 := min(rect.Origin.Y+rect.Size.Height+ScrollHandleGrabSlop, h.Frame.Height-in.Bottom)
+	return Bounds{Origin: Point{X: x, Y: y0}, Size: Size{Width: right - x, Height: max(y1-y0, 0)}}, true
 }
 
 // Contains reports whether p (in scroll view viewport coordinates) hits the

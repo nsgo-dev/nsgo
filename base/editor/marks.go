@@ -263,9 +263,14 @@ func (e *ed) overviewRuler() core.Node {
 	}, func(a, b []rulerMark) bool { return false })
 	shown := core.NewMemo(e.cx, func() bool { return len(marks.Get()) > 0 })
 	return core.Show{When: shown.Get, Then: func(cx *core.Scope) core.Node {
+		// The vertical scroll bar's track: within the editor's
+		// ScrollbarInset, as the bar is.
 		return core.View{Class: e.p.Classes.OverviewRuler, PointerEvents: core.PointerEventsNone,
-			Style:     core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(0), Width: core.Pt(rulerWidth)},
-			StyleFunc: func() core.Style { return e.styles().OverviewRuler },
+			Style: core.Style{Position: core.Absolute, Width: core.Pt(rulerWidth)},
+			StyleFunc: func() core.Style {
+				in := e.barInset()
+				return core.Style{Top: core.Pt(in.Top), Bottom: core.Pt(in.Bottom), Right: core.Pt(in.Right)}.Merge(e.styles().OverviewRuler)
+			},
 			Children: []core.Node{core.Each(marks.Get, func(m rulerMark) *Decoration { return m.deco }, func(cx *core.Scope, m func() rulerMark, _ func() int) core.Node {
 				deco := m().deco
 				return core.View{Class: deco.OverviewRuler.Class, PointerEvents: core.PointerEventsNone,
@@ -274,7 +279,8 @@ func (e *ed) overviewRuler() core.Node {
 						r := m()
 						topY := e.rowTop(r.first)
 						spanH := max(e.rowTop(r.end)-topY, e.rowHeight(r.first))
-						top, height := rulerPlaceY(topY, spanH, e.contentHeight(), float32(e.viewport.Get().Height))
+						in := e.barInset()
+						top, height := rulerPlaceY(topY, spanH, e.contentHeight(), float32(max(e.viewport.Get().Height-in.Top-in.Bottom, 0)))
 						before, share := rulerLane(deco.OverviewRuler.Lane)
 						return merge(core.Style{Position: core.Absolute, Left: core.Pct(before), Width: core.Pct(share), Top: core.Pt(core.Points(top)), Height: core.Pt(core.Points(height))},
 							deco.OverviewRuler.Style)

@@ -106,10 +106,18 @@ func IndicatorAlpha(since time.Duration) float32 {
 // how long it is, or false when everything fits. Pulled past an edge, it
 // shrinks, as on iOS.
 func Indicator(viewport, total, offset driver.Points) (start, length driver.Points, ok bool) {
-	if total <= viewport+0.5 || viewport <= 4*IndicatorMargin {
+	return IndicatorWithin(viewport, total, offset, 0, 0)
+}
+
+// IndicatorWithin is Indicator along a track that keeps before points
+// from the viewport's start and after from its end (BarInset along the
+// axis), false also when they leave it no room.
+func IndicatorWithin(viewport, total, offset, before, after driver.Points) (start, length driver.Points, ok bool) {
+	room := viewport - before - after
+	if total <= viewport+0.5 || room <= 4*IndicatorMargin {
 		return 0, 0, false
 	}
-	track := viewport - 2*IndicatorMargin
+	track := room - 2*IndicatorMargin
 	end := total - viewport
 	var over driver.Points
 	if offset < 0 {
@@ -119,7 +127,7 @@ func Indicator(viewport, total, offset driver.Points) (start, length driver.Poin
 	}
 	length = min(max(track*viewport/total-over, indicatorMin), track)
 	t := min(max(offset/end, 0), 1)
-	return IndicatorMargin + (track-length)*t, length, true
+	return before + IndicatorMargin + (track-length)*t, length, true
 }
 
 // revealMargin is the room kept around a view scrolled into view.

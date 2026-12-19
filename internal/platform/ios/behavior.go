@@ -192,6 +192,8 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 		}
 		n.Send(sel("setContentOffset:"), at)
 		s.at = driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)}
+	} else if b.ScrollbarInset != old.Behavior.ScrollbarInset {
+		v.setBarInset()
 	}
 	n.Send(sel("setKeyboardDismissMode:"), int(b.KeyboardDismissMode))
 	own := b.RefreshIndicator > 0
@@ -220,9 +222,19 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 func (v *view) setInset(in driver.Edges) {
 	v.native.Send(sel("setContentInset:"), edgeInsets{Top: float64(in.Top + v.sc.room), Left: float64(in.Left),
 		Bottom: float64(in.Bottom + v.sc.keyboard), Right: float64(in.Right)})
+	v.setBarInset()
 	if v.showEdges() {
 		v.fadeContent()
 	}
+}
+
+// setBarInset keeps the scroll indicators within the behavior's
+// ScrollbarInset, and above the keyboard.
+func (v *view) setBarInset() {
+	bar := v.sc.config.Behavior.BarInset()
+	in := edgeInsets{Top: float64(bar.Top), Left: float64(bar.Left), Bottom: float64(bar.Bottom + v.sc.keyboard), Right: float64(bar.Right)}
+	v.native.Send(sel("setVerticalScrollIndicatorInsets:"), in)
+	v.native.Send(sel("setHorizontalScrollIndicatorInsets:"), in)
 }
 
 // setRoom keeps the room of the app's own refresh indicator above the

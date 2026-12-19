@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` 横向滚动。
 - `MinZoomScale` 和 `MaxZoomScale` 允许双指缩放。
 - `HideIndicator` 隐藏滚动条；`Bar` 绘制自己的滚动条。
+- `Behavior.ScrollbarInset` 让滚动条避开浮在内容上方的栏，内容仍从栏下滚过。
 
 ## 下拉刷新
 

@@ -650,7 +650,7 @@ type barDrag struct {
 // bar returns a scroll view's scroll bar.
 func (v *view) bar() scrollbar.Bar {
 	b := scrollbar.Bar{Horizontal: v.scrollConfig().Horizontal, RTL: v.win != nil && v.win.dir == gtkTextDirRTL, Frame: v.frame.Size, Content: v.size, Offset: v.offset,
-		Inset: v.scrollConfig().Behavior.ContentInset, VirtualTotal: v.scrollConfig().VirtualTotal, VirtualOrigin: v.scrollConfig().VirtualOrigin}
+		Inset: v.scrollConfig().Behavior.ContentInset, BarInset: v.scrollConfig().Behavior.BarInset(), VirtualTotal: v.scrollConfig().VirtualTotal, VirtualOrigin: v.scrollConfig().VirtualOrigin}
 	if v.win != nil && v.win.barDrag != nil && v.win.barDrag.v == v && v.win.barDrag.virtual {
 		b.VirtualAt, b.HasVirtualAt = v.win.barDrag.virtualAt, true
 	}

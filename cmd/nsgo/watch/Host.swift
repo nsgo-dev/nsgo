@@ -554,6 +554,8 @@ struct Symbol: Equatable {
 	// A scroll view's.
 	var horizontal = false
 	var indicator = true
+	/// barInset keeps the indicator clear of bars floating over the content (ScrollBehavior.ScrollbarInset).
+	var barInset = EdgeInsets()
 	var content = CGSize.zero
 	var locked = false
 	var position = ScrollPosition()
@@ -713,11 +715,13 @@ struct Alert: Identifiable {
 				case .scroll:
 					let id = try r.u32(), horizontal = try r.u8() != 0, indicator = try r.u8() != 0
 					let content = try CGSize(width: r.f64(), height: r.f64())
+					let barInset = try EdgeInsets(top: r.f64(), leading: r.f64(), bottom: r.f64(), trailing: r.f64())
 					guard let n = nodes[id] else { continue }
 					let axisChanged = n.horizontal != horizontal
 					if axisChanged { n.horizontal = horizontal }
 					if n.indicator != indicator { n.indicator = indicator }
 					if n.content != content { n.content = content }
+					if n.barInset != barInset { n.barInset = barInset }
 					if axisChanged && !n.stickyCells.isEmpty { pinSticky(n) }
 				case .scrollTo:
 					let id = try r.u32(), x = try r.f64(), y = try r.f64(), animated = try r.u8() != 0
@@ -1207,6 +1211,7 @@ struct ScrollNode: View {
 		.scrollPosition($node.position)
 		.scrollDisabled(node.locked)
 		.contentMargins(0, for: .scrollContent)
+		.contentMargins(.all, node.barInset, for: .scrollIndicators)
 		// A scroll view that starts within the top of the screen that is not safe extends up to the screen's edge and insets its content by as much, which leaves the content where Go put it: report where it is from there, as ScrollPosition measures it, so it rests at zero (#814).
 		.onScrollGeometryChange(for: CGPoint.self) { CGPoint(x: $0.contentOffset.x + $0.contentInsets.leading, y: $0.contentOffset.y + $0.contentInsets.top) } action: { _, at in
 			node.offset = at

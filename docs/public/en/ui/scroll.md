@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` scrolls across.
 - `MinZoomScale` and `MaxZoomScale` allow pinch zoom.
 - `HideIndicator` hides the scroll bar; `Bar` draws your own.
+- `Behavior.ScrollbarInset` keeps the scroll bar clear of bars floating over the content, which still scrolls under them.
 
 ## Pull to refresh
 

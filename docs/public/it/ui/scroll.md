@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` scorre in orizzontale.
 - `MinZoomScale` e `MaxZoomScale` permettono lo zoom con due dita.
 - `HideIndicator` nasconde la barra di scorrimento; `Bar` disegna la tua.
+- `Behavior.ScrollbarInset` tiene la barra di scorrimento lontana dalle barre che fluttuano sul contenuto, che continua a scorrere sotto.
 
 ## Trascina per aggiornare
 

@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` yatay kaydırır.
 - `MinZoomScale` ve `MaxZoomScale` iki parmakla yakınlaştırmaya izin verir.
 - `HideIndicator` kaydırma çubuğunu gizler; `Bar` kendi çubuğunuzu çizer.
+- `Behavior.ScrollbarInset` kaydırma çubuğunu içeriğin üzerinde yüzen çubuklardan uzak tutar; içerik altlarında kaymaya devam eder.
 
 ## Yenilemek için çekme
 

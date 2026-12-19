@@ -1250,7 +1250,7 @@ func (v *view) bar() scrollbar.Bar {
 	s := v.sc
 	z := driver.Points(s.zoom)
 	b := scrollbar.Bar{Horizontal: s.config.Horizontal, RTL: v.scrollRTL(), Frame: v.frame.Size,
-		Content: driver.Size{Width: s.content.Width * z, Height: s.content.Height * z}, Offset: s.at, Inset: s.config.Behavior.ContentInset,
+		Content: driver.Size{Width: s.content.Width * z, Height: s.content.Height * z}, Offset: s.at, Inset: s.config.Behavior.ContentInset, BarInset: s.config.Behavior.BarInset(),
 		VirtualTotal: s.config.VirtualTotal, VirtualOrigin: s.config.VirtualOrigin}
 	if s.phase.kind == onThumb && s.phase.virtual {
 		b.VirtualAt, b.HasVirtualAt = s.phase.virtualAt, true

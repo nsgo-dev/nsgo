@@ -550,6 +550,15 @@ type Editor struct {
 	// ScrollBeyondLastLine is the rows the text scrolls on past its last
 	// line: a screen when 0, none when negative.
 	ScrollBeyondLastLine int
+	// ScrollbarInset keeps the scroll bars this far from each edge of the
+	// editor, as a scroll view's core.ScrollBehavior.ScrollbarInset: clear
+	// of a rounded container's corners or of bars floating over the
+	// editor, the text still scrolling under them. The vertical bar and
+	// the overview ruler keep within its top, bottom and right; the
+	// horizontal one, without SoftWrap, within its left, right and bottom.
+	// ScrollbarInsetFunc replaces it and follows what it reads.
+	ScrollbarInset     core.Edges
+	ScrollbarInsetFunc func() core.Edges
 	// CursorSurroundingLines is the rows kept in view around the caret as
 	// it moves: 1 when 0.
 	CursorSurroundingLines int

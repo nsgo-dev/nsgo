@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` scrollt quer.
 - `MinZoomScale` und `MaxZoomScale` erlauben Zoomen mit zwei Fingern.
 - `HideIndicator` blendet die Scrollleiste aus; `Bar` zeichnet deine eigene.
+- `Behavior.ScrollbarInset` hält die Scrollleiste von Leisten fern, die über dem Inhalt schweben; der Inhalt scrollt weiter darunter.
 
 ## Ziehen zum Aktualisieren
 

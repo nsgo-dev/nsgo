@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` で横にスクロールします。
 - `MinZoomScale` と `MaxZoomScale` でピンチズームを許可します。
 - `HideIndicator` でスクロールバーを隠し、`Bar` で自前のものを描きます。
+- `Behavior.ScrollbarInset` はスクロールバーをコンテンツの上に浮かぶバーから離します。コンテンツはその下をスクロールし続けます。
 
 ## 引っ張って更新
 

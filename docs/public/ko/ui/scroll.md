@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal`은 가로로 스크롤합니다.
 - `MinZoomScale`과 `MaxZoomScale`은 핀치 줌을 허용합니다.
 - `HideIndicator`는 스크롤바를 숨기고, `Bar`는 직접 그립니다.
+- `Behavior.ScrollbarInset`은 스크롤바를 콘텐츠 위에 떠 있는 바와 겹치지 않게 하며, 콘텐츠는 그 아래로 계속 스크롤됩니다.
 
 ## 당겨서 새로고침
 

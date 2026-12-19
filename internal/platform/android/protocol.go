@@ -1328,7 +1328,8 @@ func writeEditing(w *writer, in *driver.InputConfig) {
 // scroll behavior, insets, zoom limits, header inset, and each side's drawn
 // scroll edge effect (top, right, bottom, left): 0 for none, 1 for soft and 2
 // for hard, followed when drawn by the bar's extent in points and its tint and
-// hairline colors (RGBA).
+// hairline colors (RGBA), then the scroll bar's inset (top, right, bottom,
+// left; ScrollBehavior.BarInset).
 func writeScrollConfig(w *writer, c *driver.ScrollConfig) {
 	b := &c.Behavior
 	w.flags(c.Horizontal, c.HideIndicator)
@@ -1369,6 +1370,11 @@ func writeScrollConfig(w *writer, c *driver.ScrollConfig) {
 		w.u32(uint32(e.Tint))
 		w.u32(uint32(e.Line))
 	}
+	bar := b.BarInset()
+	w.points(bar.Top)
+	w.points(bar.Right)
+	w.points(bar.Bottom)
+	w.points(bar.Left)
 }
 
 // readPaste reads the paste an EventPaste carries in its data: lines of "html\t" and UTF-8 HTML in base64, "uri\t" and a file: URL, or "file\t", a MIME type, a tab and the bytes in base64.

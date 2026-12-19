@@ -56,7 +56,14 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 	e := newEd(cx, p)
 	text := e.textArea()
 	if !p.SoftWrap {
+		// Where the text area starts in the editor (past the gutter): the
+		// editor's ScrollbarInset counts from the editor's left.
+		left := core.NewSignal(cx, core.Points(0))
 		text = core.Scroll{Horizontal: true, Ref: e.hs, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)},
+			BehaviorFunc: func() core.ScrollBehavior {
+				return core.ScrollBehavior{ScrollbarInset: textBarInset(e.barInset(), left.Get())}
+			},
+			OnLayout: func(b core.Bounds) { left.Set(b.Origin.X) },
 			OnScroll: func(ev core.ScrollEvent) { e.scrollX.Set(ev.Offset.X) }, Children: []core.Node{text}}
 	} else {
 		text = core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}, Children: []core.Node{text}}
@@ -81,9 +88,10 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 		Children: []core.Node{
 			core.Scroll{
 				Ref: e.vs, TestID: "editor-scroll",
-				Style:    core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
-				OnScroll: func(ev core.ScrollEvent) { e.scrollY.Set(ev.Offset.Y) },
-				OnLayout: func(b core.Bounds) { e.viewport.Set(b.Size) },
+				Style:        core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
+				BehaviorFunc: func() core.ScrollBehavior { return core.ScrollBehavior{ScrollbarInset: e.barInset()} },
+				OnScroll:     func(ev core.ScrollEvent) { e.scrollY.Set(ev.Offset.Y) },
+				OnLayout:     func(b core.Bounds) { e.viewport.Set(b.Size) },
 				Children: []core.Node{core.View{
 					Style: core.Style{Direction: core.Row},
 					StyleFunc: func() core.Style {
@@ -110,6 +118,24 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 			}},
 		},
 	}
+}
+
+// barInset is the editor's ScrollbarInset, none below 0.
+func (e *ed) barInset() core.Edges {
+	in := e.p.ScrollbarInset
+	if e.p.ScrollbarInsetFunc != nil {
+		in = e.p.ScrollbarInsetFunc()
+	}
+	return core.Edges{Top: max(in.Top, 0), Right: max(in.Right, 0), Bottom: max(in.Bottom, 0), Left: max(in.Left, 0)}
+}
+
+// textBarInset is the horizontal scroll view's ScrollbarInset: the
+// editor's in, measured from the editor's edges, for a text area starting
+// left past the editor's left (the gutter's width). Its bar runs along the
+// bottom between the ends, so the top is the vertical bar's alone, and
+// the gutter already keeps the bar that far from the left.
+func textBarInset(in core.Edges, left core.Points) core.Edges {
+	return core.Edges{Right: in.Right, Bottom: in.Bottom, Left: max(in.Left-left, 0)}
 }
 
 // rowSlots recycles a pool of row views over a sliding display-row window.

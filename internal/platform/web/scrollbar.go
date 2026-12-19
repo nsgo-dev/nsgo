@@ -80,6 +80,7 @@ func (s *surface) barGeometry(v *view) (scrollbar.Bar, bool) {
 			Offset:        driver.Point{X: driver.Points(v.el.Get("scrollLeft").Float()), Y: driver.Points(v.el.Get("scrollTop").Float())},
 			VirtualTotal:  sc.config.VirtualTotal,
 			VirtualOrigin: sc.config.VirtualOrigin,
+			BarInset:      sc.config.Behavior.BarInset(),
 		}
 		if v.bar != nil && v.bar.drag != nil && v.bar.drag.virtual {
 			geom.VirtualAt, geom.HasVirtualAt = v.bar.drag.vAt, true
@@ -174,19 +175,19 @@ func (s *surface) placeBar(v *view) bool {
 		})
 	}
 	// The grab box: GrabWidth across from the edge, the thumb and barSlop
-	// each way along it, within the viewport.
-	f, across := geom.Frame, geom.GrabWidth()
+	// each way along it, within the viewport, less the bar's inset.
+	f, across, in := geom.Frame, geom.GrabWidth(), geom.BarInset
 	var grab driver.Bounds
 	if geom.Horizontal {
-		x := max(thumb.Origin.X-barSlop, 0)
-		grab = driver.Bounds{Origin: driver.Point{X: x, Y: f.Height - across},
-			Size: driver.Size{Width: min(thumb.Origin.X+thumb.Size.Width+barSlop, f.Width) - x, Height: across}}
+		x := max(thumb.Origin.X-barSlop, in.Left)
+		grab = driver.Bounds{Origin: driver.Point{X: x, Y: f.Height - in.Bottom - across},
+			Size: driver.Size{Width: min(thumb.Origin.X+thumb.Size.Width+barSlop, f.Width-in.Right) - x, Height: across}}
 	} else {
-		y := max(thumb.Origin.Y-barSlop, 0)
-		grab = driver.Bounds{Origin: driver.Point{X: f.Width - across, Y: y},
-			Size: driver.Size{Width: across, Height: min(thumb.Origin.Y+thumb.Size.Height+barSlop, f.Height) - y}}
+		y := max(thumb.Origin.Y-barSlop, in.Top)
+		grab = driver.Bounds{Origin: driver.Point{X: f.Width - in.Right - across, Y: y},
+			Size: driver.Size{Width: across, Height: min(thumb.Origin.Y+thumb.Size.Height+barSlop, f.Height-in.Bottom) - y}}
 		if geom.RTL {
-			grab.Origin.X = 0
+			grab.Origin.X = in.Left
 		}
 	}
 	if grab != b.grabAt {

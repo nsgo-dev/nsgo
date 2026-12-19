@@ -31,7 +31,6 @@ What NSH added that NSGo has not, in the order to build it. A probe of NSGo's ow
 
 | Item | NSH reference | Done when |
 | --- | --- | --- |
-| Scroll bars clear of floating bars | #2403, #2458, #3170 | `core.Scroll`, `core.List` and `base/editor` take an inset that keeps the scroll bar clear of bars floating over the content, on every backend |
 | Update downloads that recover | #2800, #3190 | Linux's and Android's direct downloads (`internal/platform/updatedownload`) retry transient failures, time out a stalled body and fetch a patch from the previous version; they resume with HTTP Range already, as NSH's #2489 does |
 | Editor snippets and scrolling | #3790, #3171 | A `base/editor` completion expands a snippet and Tab walks its placeholders, and `Editor` reports its scrolling; `CompletionItem` inserts plain text now |
 | Rich editor's menu on a right click | #4697 | A right click in a `RichEditor` opens the edit menu |

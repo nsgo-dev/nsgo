@@ -31,6 +31,10 @@ type ScrollBehavior struct {
 	NoBounces bool
 	// ContentInset is room around the content that scrolls with it.
 	ContentInset Edges
+	// ScrollbarInset keeps the scroll bar this far from each edge, clear
+	// of bars floating over the content, which still scrolls under them
+	// (UIKit's scrollIndicatorInsets). Negative values count as 0.
+	ScrollbarInset Edges
 	// KeyboardDismissMode is whether dragging dismisses the software
 	// keyboard.
 	KeyboardDismissMode KeyboardDismissMode
@@ -68,6 +72,12 @@ func (b *ScrollBehavior) RefreshInset() Points {
 		return b.RefreshIndicator
 	}
 	return RefreshSpace
+}
+
+// BarInset is ScrollbarInset with no edge below 0.
+func (b *ScrollBehavior) BarInset() Edges {
+	in := b.ScrollbarInset
+	return Edges{Top: max(in.Top, 0), Right: max(in.Right, 0), Bottom: max(in.Bottom, 0), Left: max(in.Left, 0)}
 }
 
 // Deceleration rates, as UIKit's.
@@ -231,6 +241,7 @@ func (b *ScrollBehavior) Equal(o *ScrollBehavior) bool {
 		slices.Equal(b.SnapToOffsets, o.SnapToOffsets) && b.SnapToAlignment == o.SnapToAlignment &&
 		b.DisableIntervalMomentum == o.DisableIntervalMomentum && b.DecelerationRate == o.DecelerationRate &&
 		b.NoScroll == o.NoScroll && b.NoBounces == o.NoBounces && b.ContentInset == o.ContentInset &&
+		b.ScrollbarInset == o.ScrollbarInset &&
 		b.KeyboardDismissMode == o.KeyboardDismissMode && b.KeyboardShouldPersistTaps == o.KeyboardShouldPersistTaps &&
 		b.RefreshIndicator == o.RefreshIndicator
 }

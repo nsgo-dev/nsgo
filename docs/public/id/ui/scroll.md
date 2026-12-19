@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` menggulir mendatar.
 - `MinZoomScale` dan `MaxZoomScale` memungkinkan zoom cubit.
 - `HideIndicator` menyembunyikan bilah gulir; `Bar` menggambar milik Anda sendiri.
+- `Behavior.ScrollbarInset` menjauhkan bilah gulir dari bilah yang mengambang di atas konten, yang tetap bergulir di bawahnya.
 
 ## Tarik untuk menyegarkan
 

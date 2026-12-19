@@ -49,6 +49,7 @@ func (v *view) scrollHandle() driver.ScrollHandle {
 		Content:    driver.Size{Width: driver.Points(content.Width), Height: driver.Points(content.Height)},
 		Offset:     driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)},
 		Inset:      in,
+		BarInset:   v.sc.config.Behavior.BarInset(),
 	}
 }
 

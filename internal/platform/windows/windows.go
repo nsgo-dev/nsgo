@@ -2953,7 +2953,7 @@ func (v *view) bar() scrollbar.Bar {
 		return v.field.bar()
 	}
 	b := scrollbar.Bar{Horizontal: v.scrollConfig().Horizontal, RTL: v.window != nil && v.window.rtl, Frame: v.frame.Size, Content: v.size, Offset: v.offset,
-		Inset: v.scrollConfig().Behavior.ContentInset, VirtualTotal: v.scrollConfig().VirtualTotal, VirtualOrigin: v.scrollConfig().VirtualOrigin}
+		Inset: v.scrollConfig().Behavior.ContentInset, BarInset: v.scrollConfig().Behavior.BarInset(), VirtualTotal: v.scrollConfig().VirtualTotal, VirtualOrigin: v.scrollConfig().VirtualOrigin}
 	if v.window != nil && v.window.barDrag != nil && v.window.barDrag.v == v && v.window.barDrag.virtual {
 		b.VirtualAt, b.HasVirtualAt = v.window.barDrag.virtualAt, true
 	}

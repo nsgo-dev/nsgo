@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` défile en travers.
 - `MinZoomScale` et `MaxZoomScale` permettent le zoom par pincement.
 - `HideIndicator` cache la barre de défilement ; `Bar` dessine la vôtre.
+- `Behavior.ScrollbarInset` écarte la barre de défilement des barres qui flottent sur le contenu, qui défile toujours dessous.
 
 ## Tirer pour actualiser
 

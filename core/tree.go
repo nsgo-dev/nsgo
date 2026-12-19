@@ -1033,7 +1033,7 @@ type scrollNode struct {
 	hideIndicator bool
 	barHost       *node
 	bar           *Signal[ScrollbarMaker]
-	barSize       *Signal[Size]
+	barBox        *Signal[Bounds]
 	// sent and sentContent are the config and content size last sent.
 	sent        driver.ScrollConfig
 	sentContent Size

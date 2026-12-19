@@ -6,7 +6,8 @@ import "slices"
 // ScrollbarMaker draws a scroll view's bar in place of the platform's
 // indicator. The bar is a child of the scroll view, last so it draws over
 // the content and what comes later goes before it, as large as the
-// viewport and pinned over it by a sticky range across the whole content,
+// viewport less the behavior's ScrollbarInset and pinned over it by a
+// sticky range across the whole content,
 // which the platforms apply on the main thread, so it keeps up with a
 // scroll that waits for no commit.
 
@@ -149,15 +150,15 @@ func (t *Tree) mountBarHost(n *node) {
 	sc := n.scroll
 	cx := n.owner
 	sc.bar = NewSignal[ScrollbarMaker](cx, nil)
-	sc.barSize = NewSignal(cx, n.frame.Size)
+	sc.barBox = NewSignal(cx, barBox(n))
 	if n.ref == nil {
 		t.setRef(n, new(Ref))
 	}
 	barRef := &Ref{t: t, n: n, virtualBar: true}
 	host := View{PointerEvents: PointerEventsBoxNone,
 		StyleFunc: func() Style {
-			size := sc.barSize.Get()
-			return Style{Position: Absolute, Left: Pt(0), Top: Pt(0), Width: Pt(size.Width), Height: Pt(size.Height)}
+			box := sc.barBox.Get()
+			return Style{Position: Absolute, Left: Pt(box.Origin.X), Top: Pt(box.Origin.Y), Width: Pt(box.Size.Width), Height: Pt(box.Size.Height)}
 		},
 		Children: []Node{Dynamic(func(cx *Scope) Node {
 			m := sc.bar.Get()
@@ -179,16 +180,26 @@ func (t *Tree) mountBarHost(n *node) {
 	t.sticky[sc.barHost] = true
 }
 
-// sizeBars keeps each bar as large as its viewport.
+// sizeBars keeps each bar as large as its viewport, within its
+// ScrollbarInset.
 func (t *Tree) sizeBars() {
 	for n := range t.sticky {
 		if n.deleted {
 			continue
 		}
 		if p := n.parent; p != nil && p.scroll != nil && p.scroll.barHost == n {
-			p.scroll.barSize.Set(p.frame.Size)
+			p.scroll.barBox.Set(barBox(p))
 		}
 	}
+}
+
+// barBox is where scroll view n's bar lies in its viewport: all of it less
+// the behavior's ScrollbarInset, clear of bars floating over the content.
+func barBox(n *node) Bounds {
+	in := n.scroll.config.Behavior.BarInset()
+	size := n.frame.Size
+	return Bounds{Origin: Point{X: in.Left, Y: in.Top},
+		Size: Size{Width: max(size.Width-in.Left-in.Right, 0), Height: max(size.Height-in.Top-in.Bottom, 0)}}
 }
 
 // addChild puts n last among parent's children, before a scroll view's

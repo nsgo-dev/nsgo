@@ -33,6 +33,7 @@ core.Scroll{
 - `Horizontal` rola na horizontal.
 - `MinZoomScale` e `MaxZoomScale` permitem zoom com pinça.
 - `HideIndicator` esconde a barra de rolagem; `Bar` desenha a sua.
+- `Behavior.ScrollbarInset` afasta a barra de rolagem das barras que flutuam sobre o conteúdo, que continua rolando por baixo.
 
 ## Puxar para atualizar
 
