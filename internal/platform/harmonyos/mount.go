@@ -554,6 +554,9 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 		}
 	case driver.ItemDiskSpace:
 		m.s.engine.Dispatch(driver.Event{Kind: driver.EventDiskSpace, Count: it.Count, Data: driver.DiskSpaceResult{Err: driver.ErrDiskSpaceUnavailable}})
+	case driver.ItemPopupMenu:
+		// HarmonyOS reads as Android, whose popup menu the core now asks for, but no menu backs it here: it closes at once, so base.MenuButton's OnClose and desktop.PopupMenu's closed still run.
+		m.s.dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: it.Count})
 	case driver.ItemReadClipboard:
 		m.s.bridge.Call("clipread", int(it.Clipboard), int(it.Count))
 	case driver.ItemSetClipboard:

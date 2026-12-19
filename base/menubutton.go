@@ -2,22 +2,11 @@ package base
 
 import "github.com/nsgo-dev/nsgo/core"
 
-// MenuButton is a button whose press opens the system's menu of Items
-// below it, the system drawing, placing and animating it: UIMenu on iOS,
-// from a button over the content that takes its taps
-// (core.IOSViewProps.Menu), listed top to bottom in the items' order even
-// when it opens upward; the popup menu on Android and the context menu on
-// macOS, Windows and Linux (core.Scope.PopupMenu), from the button's
-// bottom-left corner. The web and other targets show no system menu, so
-// a press there opens nothing: give them a Menu. Its look is the style and
-// children the app gives it.
+// MenuButton is a button whose press opens the system's menu of Items below it, the system drawing, placing and animating it: UIMenu on iOS, from a button over the content that takes its taps (core.IOSViewProps.Menu), listed top to bottom in the items' order even when it opens upward; the popup menu on Android and the context menu on macOS, Windows and Linux (core.Scope.PopupMenu), from the button's bottom-left corner. The web and other targets show no system menu, so a press there opens nothing: give them a Menu. Its look is the style and children the app gives it.
 type MenuButton struct {
-	// Items are the menu's, in order: OnSelect runs once one is chosen.
-	// Read when the menu opens, and on iOS tracked, so the menu follows
-	// what they read.
+	// Items are the menu's, in order: OnSelect runs once one is chosen. Read when the menu opens, and on iOS tracked, so the menu follows what they read.
 	Items func() []core.MenuItem
-	// OnClose runs once the menu closes, after the OnSelect of an item
-	// chosen, on Android and the desktops; iOS does not report it.
+	// OnClose runs once the menu closes, after the OnSelect of an item chosen, on Android and the desktops; iOS does not report it.
 	OnClose func()
 	// Disabled stops presses and is reported to assistive technology.
 	Disabled func() bool

@@ -808,7 +808,7 @@ domains:
       harmonyos:
         status: unsupported
         notes: HarmonyOS target currently runs a single ArkUI window without desktop multi-window, tray, or menu bar APIs.
-        fallback: Desktop window/menu/tray/quit items are dropped cleanly as no-ops.
+        fallback: Desktop window/menu/tray/quit items are dropped cleanly as no-ops, and ItemPopupMenu answers closed at once.
 
   system_services:
     summary: Native alerts, URL opening, runtime permissions, notifications and badges, biometrics, location/motion sensors, power assertions, disk space, LAN discovery, updates, auth sessions, sign-in providers, in-app purchases, age signals, store reviews, and package installation.

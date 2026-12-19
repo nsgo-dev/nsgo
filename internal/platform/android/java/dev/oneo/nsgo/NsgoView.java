@@ -7607,10 +7607,6 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
     }
 
-    /**
-     * Shows an alert without waiting for it and answers with the index of
-     * the action chosen, or, when dismissed, of the cancel action or -1.
-     */
     /** An entry of a menu ITEM_POPUP_MENU shows, as writeMenuEntries writes it. */
     private static final class MenuEntry {
         int id;
@@ -7636,7 +7632,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         return out;
     }
 
-    /** The popup menu ITEM_POPUP_MENU shows, the view it drops from, and the Count it answers EVENT_MENU_CLOSED with. */
+    /** The popup menu ITEM_POPUP_MENU shows and the view it drops from, null while none shows. */
     private android.widget.PopupMenu popup;
     private View popupAnchor;
 
@@ -7716,6 +7712,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
     }
 
+    /** Shows an alert without waiting for it and answers with the index of the action chosen, or, when dismissed, of the cancel action or -1. */
     private void alert(DataInputStream in) throws IOException {
         int id = in.readInt();
         String title = Protocol.readString(in), message = Protocol.readString(in);

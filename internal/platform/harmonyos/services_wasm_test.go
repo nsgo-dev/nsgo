@@ -67,3 +67,13 @@ func TestAuthSessionAnswersUnavailable(t *testing.T) {
 		t.Errorf("open and cancel dispatched %v, want nothing", got)
 	}
 }
+
+// TestPopupMenuClosesAtOnce feeds a popup menu through the mounter: HarmonyOS reads as Android, so the core sends one for base.MenuButton, and with no menu to show it must close at once or its closed callback never runs.
+func TestPopupMenuClosesAtOnce(t *testing.T) {
+	var got []driver.Event
+	m := &mounter{s: &surface{dispatchFn: func(ev driver.Event) { got = append(got, ev) }}, views: map[driver.NodeID]*view{}}
+	m.item(&driver.MountBatch{}, &driver.MountItem{Kind: driver.ItemPopupMenu, Count: 5})
+	if len(got) != 1 || got[0].Kind != driver.EventMenuClosed || got[0].Count != 5 {
+		t.Fatalf("popup menu dispatched %v, want one EventMenuClosed for 5", got)
+	}
+}

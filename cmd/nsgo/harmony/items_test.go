@@ -35,7 +35,7 @@ var unsupportedItems = map[string]string{
 		ItemShaderTransition ItemGPU`,
 	"accessibility":            `ItemAccessibilityFocus`,
 	"notifications and badges": `ItemBadge ItemCloseNotification ItemHaptic`,
-	"desktop only": `ItemAppIcon ItemDock ItemMenu ItemPopupMenu ItemLaunchAtLogin
+	"desktop only": `ItemAppIcon ItemDock ItemMenu ItemLaunchAtLogin
 		ItemSetLaunchAtLogin ItemOpenSurface ItemQuit ItemTray ItemTrayMenu
 		ItemWindow ItemHotKeys ItemQuitResponse ItemDockMenu ItemRecentFile
 		ItemQuickLook ItemCursorPoint ItemIdleTime ItemPointerLock ItemWatchPointer
@@ -72,7 +72,7 @@ var unsupportedEvents = map[string]string{
 		EventAnimation EventBuffer EventVideoPause EventVideoPlay`,
 	"overlays, navigation and windows": `EventRequestClose EventModalSize
 		EventScreenHeader EventScreenSearch EventOverlayArea EventOverlayPlaced
-		EventMenu EventMenuClosed
+		EventMenu
 		EventBackStarted EventBackProgress EventBackCancelled EventWindowClose
 		EventWindowHidden EventReopen EventOpenFiles
 		EventFullScreenError EventOrientationError`,
