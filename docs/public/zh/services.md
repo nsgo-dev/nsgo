@@ -24,6 +24,21 @@ cx.ShowAlert(core.AlertConfig{
 })
 ```
 
+`Input` 给提醒框加一个文本框，操作表不能加：macOS、iOS、Android 和 Web 显示系统自己的文本框并让它获得焦点，其他平台显示不带文本框的提醒框。`done` 运行前，`Input.Value` 是用户留在框里的文字。`SelectAll` 选中初始文字，`Required` 在文本框为空时禁用取消以外的所有操作。测试用 `App.AnswerInput` 往里输入：
+
+```go
+name := &core.AlertInput{Value: "旅行", SelectAll: true, Required: true}
+cx.ShowAlert(core.AlertConfig{
+	Title:   "重命名",
+	Input:   name,
+	Actions: []core.AlertAction{{Label: "取消", Role: core.AlertCancel}, {Label: "重命名"}},
+}, func(index int) {
+	if index == 1 {
+		rename(name.Value)
+	}
+})
+```
+
 读写剪贴板；读取是异步应答的：
 
 ```go

@@ -116,7 +116,7 @@ base.Select{
 }
 ```
 
-同一 `Group` 的条目共用一个标题；`SearchField` 添加搜索；`Cleanable` 添加清除按钮。
+同一 `Group` 的条目共用一个标题；`Searchable` 添加搜索框，`OnQueryChange` 报告其中的文字，`Query` 让应用掌管它；`Cleanable` 添加清除按钮。
 
 ## Tabs
 
@@ -130,6 +130,8 @@ base.Tabs{Label: "分区", IndicatorStyle: core.Style{Height: core.Pt(2), Backgr
 		OnPress: func(core.PressEvent) { section.Set("activity") }, Children: []core.Node{core.Text{Content: "动态"}}},
 }}
 ```
+
+方向键在标签之间移动。`Axis` 只取其中一对：横排用左右键，竖排用上下键，另一对留给页面，比如包着标签列表的滚动视图：`Axis: new(base.Horizontal)`。
 
 ## Dialog
 
@@ -148,6 +150,8 @@ base.ShowAlertDialog(cx, base.AlertDialog{
 	}
 })
 ```
+
+它的 `Input` 和 `cx.ShowAlert` 的一样，用来请用户输入文字（[服务](../services.md#提醒框与剪贴板)）。
 
 ## Menu
 

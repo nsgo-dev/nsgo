@@ -24,6 +24,21 @@ cx.ShowAlert(core.AlertConfig{
 })
 ```
 
+`Input` adds a text field to an alert, never an action sheet: macOS, iOS, Android and the web show the system's own, focused, and elsewhere the alert shows without it. Before `done` runs, `Input.Value` holds the text the user left there. `SelectAll` selects the starting text, and `Required` disables every action but the cancel ones while the field is empty. A test types into it with `App.AnswerInput`:
+
+```go
+name := &core.AlertInput{Value: "Trip", SelectAll: true, Required: true}
+cx.ShowAlert(core.AlertConfig{
+	Title:   "Rename",
+	Input:   name,
+	Actions: []core.AlertAction{{Label: "Cancel", Role: core.AlertCancel}, {Label: "Rename"}},
+}, func(index int) {
+	if index == 1 {
+		rename(name.Value)
+	}
+})
+```
+
 Read and write the clipboard; reads answer asynchronously:
 
 ```go

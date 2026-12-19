@@ -62,7 +62,7 @@ func TestMain(m *testing.M) {
 - **按下与输入**：`Press`、`DoublePress`、`LongPress`、`Type`、`Clear`、`Key("mod+a")`。
 - **指针**：`Hover`、`RightClick`、`Drag`、`DragTo`、`Touch`、`TouchWith`（带压力和倾斜的笔）、`Pan`、`Pinch`、`Wheel`、`Scroll`、`ScrollIntoView`。
 - **焦点**：`Focus`，然后 `Key("Return")`。
-- **菜单与提醒框**：`ChooseMenu`、`ChoosePopup`；`Alerts()` 列出提醒框，`Answer` 选择操作。未回答的提醒框会得到它的取消操作。
+- **菜单与提醒框**：`ChooseMenu`、`ChoosePopup`；`Alerts()` 列出提醒框，`Answer` 选择操作，`AnswerInput` 先往提醒框的文本框里输入。未回答的提醒框会得到它的取消操作。
 - **窗口**：`Surfaces()` 列出窗口、面板和托盘图标；`Surface("title:Settings")` 操作其中一个。`CloseWindow` 和 `RequestQuit` 测试关闭。
 - **系统**：`OpenLinks`、`ReceiveShare`、`DropFiles`、`DragFilesOut`，以及应用发出的请求，比如 `app.Shares`。
 - **保存文件**：在无窗口测试和 macOS、Windows、Linux 原生测试中，让 `app.SaveFile` 返回 `t.TempDir()` 下的路径。回调为 `nil` 或返回空路径时取消保存。即使应用拒绝了保存位置，`app.Saves` 也会记录请求。等操作完成后再检查写入的字节。

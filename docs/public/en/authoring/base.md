@@ -118,7 +118,7 @@ base.Select{
 
 By default, the popup aligns the selected row over the trigger. Set `Placement: core.PlaceBottom` to prefer opening below the trigger. The popup can flip above it when space is limited.
 
-Items with the same `Group` share a header; `SearchField` adds search; `Cleanable` adds a clear button.
+Items with the same `Group` share a header; `Searchable` adds a search field, whose text `OnQueryChange` reports and `Query` makes the app's; `Cleanable` adds a clear button.
 
 ## Tabs
 
@@ -132,6 +132,8 @@ base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Back
 		OnPress: func(core.PressEvent) { section.Set("activity") }, Children: []core.Node{core.Text{Content: "Activity"}}},
 }}
 ```
+
+The arrow keys move between tabs. `Axis` picks one pair, Left and Right for a row or Up and Down for a column, and leaves the other to the page, such as a scroll view around the list: `Axis: new(base.Horizontal)`.
 
 ## Dialog
 
@@ -150,6 +152,8 @@ base.ShowAlertDialog(cx, base.AlertDialog{
 	}
 })
 ```
+
+Its `Input` asks for text, as `cx.ShowAlert`'s does ([services](../services.md#alerts-and-the-clipboard)).
 
 ## Menu
 
