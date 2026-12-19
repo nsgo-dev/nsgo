@@ -3,6 +3,7 @@
 package ios
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -19,6 +20,9 @@ import (
 // The services UIKit performs: the pasteboard's images and files,
 // opening URLs and files, the photo picker, the document picker for
 // files and saves, the share sheet, and the app's appearance.
+
+// errNoPasteboard is how tvOS, which has no pasteboard, refuses a clipboard write.
+var errNoPasteboard = errors.New("UIPasteboard is unavailable on tvOS")
 
 func generalPasteboard() objc.ID {
 	if onTV() {

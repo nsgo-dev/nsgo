@@ -34,6 +34,9 @@ func TestBuildEnvironmentWatchOSCapabilities(t *testing.T) {
 	if !env.Speak {
 		t.Errorf("watchOS Speak = false, want true")
 	}
+	if !env.ClipboardWriteResult {
+		t.Errorf("watchOS ClipboardWriteResult = false, want true (it refuses every write, having no clipboard)")
+	}
 	// watchOS has no audio playback, speech recognition, camera, code scanner, WebKit, StoreKit/Apple sign-in bridge, scheduled notifications, or custom cursors.
 	if env.Audio || env.Speech || env.Camera || env.ScanCode ||
 		env.HasWebView || env.SignInWithApple || env.Purchases || env.ScheduledNotifications ||

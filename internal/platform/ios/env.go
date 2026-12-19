@@ -28,6 +28,8 @@ func applyCapabilities(env *driver.Environment, idiom driver.Idiom, c capabiliti
 	env.AudioSchedule = !tv && c.audio
 	env.AudioPlaybackControls = !tv && c.audio
 	env.NowPlaying = true
+	// tvOS has no pasteboard, so it answers every write as refused; iOS's pasteboard does not say whether it took one.
+	env.ClipboardWriteResult = tv
 	env.GPU = !tv && c.gpu // tvOS waits for its own verification (docs/architecture/gpu.md)
 	env.Camera = !tv && c.camera
 	env.ScanCode = !tv && c.camera

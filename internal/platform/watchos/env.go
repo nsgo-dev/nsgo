@@ -29,6 +29,8 @@ func buildEnvironment(scale float64, safe driver.Edges, flags uint32, locale str
 		Idiom:                     driver.IdiomWatch,
 		Lifecycle:                 lifecycle,
 		Speak:                     true,
+		// watchOS has no clipboard, so it answers every write as refused.
+		ClipboardWriteResult: true,
 	}
 }
 

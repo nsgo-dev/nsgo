@@ -11,6 +11,7 @@ package watchos
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -549,6 +550,11 @@ func (s *surface) apply(b *driver.MountBatch) {
 				(*fn)(it.RenderDrawing(), it.Count, s.engine.Dispatch)
 			} else {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: it.Count, Text: driver.NoDrawingRenderer})
+			}
+			continue
+		case driver.ItemSetClipboard:
+			if it.Count != 0 {
+				s.engine.Dispatch(driver.Event{Kind: driver.EventClipboard, Count: it.Count, Data: driver.ClipboardResult{Err: errors.New(errUnsupported)}})
 			}
 			continue
 		case driver.ItemReadClipboard, driver.ItemPickImages, driver.ItemTakePhoto, driver.ItemPickFiles,

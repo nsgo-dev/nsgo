@@ -80,9 +80,7 @@ func (s *surface) clearClipboard(text string) {
 	}, ignore)
 }
 
-// copyByCommand copies text through a selected text area, for pages
-// without the Clipboard API, such as ones served over plain http, and
-// reports whether the browser ran the copy.
+// copyByCommand copies text through a selected text area, for pages without the Clipboard API, such as ones served over plain http, and reports whether the browser ran the copy.
 func (s *surface) copyByCommand(text string) bool {
 	focus := s.doc.Get("activeElement")
 	area := s.doc.Call("createElement", "textarea")

@@ -203,7 +203,7 @@ const (
 	ClipboardRequested ClipboardWrite = iota
 	// ClipboardWritten means the system's clipboard took the text: macOS, Windows and the web say so.
 	ClipboardWritten
-	// ClipboardFailed means the text did not reach the clipboard: the system refused it, Access refused the clipboard, or the scope has no window to write through.
+	// ClipboardFailed means the text did not reach the clipboard: the system refused it, the device has none (tvOS and watchOS), Access refused the clipboard, or the scope has no window to write through.
 	ClipboardFailed
 )
 

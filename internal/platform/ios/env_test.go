@@ -39,6 +39,9 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 	if tv.ScanCode {
 		t.Error("tvOS: ScanCode = true, want false")
 	}
+	if !tv.ClipboardWriteResult {
+		t.Error("tvOS: ClipboardWriteResult = false, want true (it refuses every write, having no pasteboard)")
+	}
 	if tv.HasWebView {
 		t.Error("tvOS: HasWebView = true, want false (tvOS has no WebKit)")
 	}
@@ -77,6 +80,9 @@ func TestApplyCapabilitiesTVOSAndIOS(t *testing.T) {
 		!phone.HasWebView || !phone.HasIsolatedWebDataStore || !phone.SignInWithApple || !phone.Purchases || !phone.AgeRange || !phone.ScheduledNotifications || !phone.NotificationIcon || !phone.NotificationImage ||
 		!phone.GPU || !phone.AudioPlaybackControls || !phone.NowPlaying || !phone.CanSendInput {
 		t.Errorf("iOS phone capabilities = %+v, want all probed iOS capabilities true", phone)
+	}
+	if phone.ClipboardWriteResult {
+		t.Error("iOS phone: ClipboardWriteResult = true, want false (UIPasteboard does not say whether it took a write)")
 	}
 	wantFullWeb := driver.WebViewCapabilities{
 		IsolatedDataStore:    true,
