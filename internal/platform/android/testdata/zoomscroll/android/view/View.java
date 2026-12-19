@@ -14,6 +14,9 @@ public class View {
     public static final int SCROLL_AXIS_VERTICAL = 2;
     public static final int VISIBLE = 0;
     public static final int GONE = 8;
+    public static final int SCROLLBAR_POSITION_DEFAULT = 0;
+    public static final int SCROLLBAR_POSITION_LEFT = 1;
+    public static final int LAYOUT_DIRECTION_RTL = 1;
 
     public interface OnLayoutChangeListener {
         void onLayoutChange(View v, int left, int top, int right, int bottom, int oldLeft, int oldTop, int oldRight, int oldBottom);
@@ -278,4 +281,14 @@ public class View {
     public void bringToFront() {}
 
     protected void onDraw(Canvas canvas) {}
+
+    public void onDrawForeground(Canvas canvas) {}
+
+    public int getVerticalScrollbarPosition() {
+        return SCROLLBAR_POSITION_DEFAULT;
+    }
+
+    public int getLayoutDirection() {
+        return 0;
+    }
 }

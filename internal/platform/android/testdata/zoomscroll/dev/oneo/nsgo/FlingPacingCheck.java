@@ -9,13 +9,15 @@ import java.util.List;
 
 /**
  * Checks Android list fling pacing, variable-height scrollBy carry during an
- * active glide, mid-fling braking and immediate direction reversal, and
- * HandleView invalidation coalescing on unchanged layout passes.
+ * active glide, mid-fling braking and immediate direction reversal,
+ * HandleView invalidation coalescing on unchanged layout passes, and the
+ * handle keeping within the scroll bar's inset.
  */
 public final class FlingPacingCheck {
     public static void main(String[] args) {
         testFlingCarryAndReversal();
         testHandleInvalidationCoalescing();
+        testHandleKeepsWithinTheBarInset();
     }
 
     private static void testFlingCarryAndReversal() {
@@ -141,6 +143,46 @@ public final class FlingPacingCheck {
         content.fireLayoutChange();
         check(handle.getInvalidateCount() == 1,
                 "range change must invalidate HandleView once, got " + handle.getInvalidateCount());
+    }
+
+    private static void testHandleKeepsWithinTheBarInset() {
+        Context ctx = new Context();
+        FrameLayout frame = new FrameLayout(ctx);
+        frame.setSize(400, 800);
+        View content = new View(ctx);
+        content.setSize(400, 4000);
+        Scrolling.Host host = new Scrolling.Host() {
+            @Override public void scrollEvent(int kind, float x, float y, float zoom) {}
+            @Override public void scrolled(float x, float y, float zoom) {}
+            @Override public boolean dismissKeyboard() { return false; }
+            @Override public boolean onInput(float rawX, float rawY) { return false; }
+            @Override public boolean handlesTap(float rawX, float rawY) { return false; }
+        };
+        Scrolling.VScroll scroll = new Scrolling.VScroll(ctx, host, 2f, content, frame);
+        scroll.setSize(400, 800);
+        scroll.addView(content);
+        frame.addView(scroll);
+        // 60, 10 and 80 points: 120, 20 and 160 pixels at 2x.
+        Scrolling.Config c = new Scrolling.Config();
+        c.barTop = 60;
+        c.barRight = 10;
+        c.barBottom = 80;
+        scroll.configure(c);
+        Scrolling.HandleView handle = null;
+        for (int i = 0; i < frame.getChildCount(); i++) {
+            if (frame.getChildAt(i) instanceof Scrolling.HandleView) handle = (Scrolling.HandleView) frame.getChildAt(i);
+        }
+        check(handle != null, "expected HandleView overlay to be attached");
+        // Under the right bar, and above the top inset, the handle takes nothing.
+        check(!handle.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 390f, 140f, 1L)),
+                "a press under the right bar must not grab the handle");
+        check(!handle.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 370f, 60f, 2L)),
+                "a press under the top bar must not grab the handle");
+        // The handle starts a margin below the top inset, left of the right one.
+        check(handle.onTouchEvent(new MotionEvent(MotionEvent.ACTION_DOWN, 370f, 140f, 3L)),
+                "a press on the handle within the inset must grab it");
+        check(handle.dragging, "the grabbed handle must drag");
+        handle.onTouchEvent(new MotionEvent(MotionEvent.ACTION_CANCEL, 370f, 140f, 4L));
     }
 
     private static void check(boolean cond, String msg) {

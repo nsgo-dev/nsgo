@@ -396,6 +396,21 @@ do {
 	check(sBadSticky.nodes[7]?.stickyCells.isEmpty == true, "corrupt opStickyCells count must not mutate")
 }
 
+// 3b. opScroll decodes the axis, indicator, content and the indicator's inset (top, leading, bottom, trailing).
+do {
+	let store = Store()
+	var w = Writer()
+	w.op(.create, 8); w.u8(Kind.scroll.rawValue)
+	w.op(.scroll, 8); w.u8(0); w.u8(1); w.f64(184); w.f64(900)
+	w.f64(30); w.f64(0); w.f64(44); w.f64(2)
+	w.op(.crown); w.u8(1)
+	apply(store, w.buf)
+	guard let n8 = store.nodes[8] else { fail("scroll node 8 missing") }
+	check(n8.indicator && n8.content == CGSize(width: 184, height: 900), "n8 scroll = \(n8.indicator) \(n8.content)")
+	check(n8.barInset == EdgeInsets(top: 30, leading: 0, bottom: 44, trailing: 2), "n8.barInset = \(n8.barInset)")
+	check(store.crownMode == 1, "ops after opScroll were lost: crownMode = \(store.crownMode)")
+}
+
 // 4. opAlert with 300 actions (> 255) decodes all actions and preserves trailing ops.
 do {
 	let store = Store()
