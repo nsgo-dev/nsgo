@@ -9,7 +9,7 @@ func allowedPublicDriverType(name string) bool {
 		"AccessibilityAction", "AccessibilityDocument", "AccessibilityPosition", "AccessibilityValue", "Accessible", "Affinity",
 		"AgeDeclaration", "AgeRange", "AgeSupervision",
 		"UpdateAction", "UpdateNotes", "UpdateOrigin", "UpdateOriginKind", "UpdatePatch",
-		"AlertAction", "AlertConfig", "AlertRole", "AndroidEventMapper",
+		"AlertAction", "AlertConfig", "AlertInput", "AlertRole", "AndroidEventMapper",
 		"AndroidPropMapper", "AndroidViewProp", "AnimatedArg", "AnimatedProp",
 		"AnimatedPropSetter", "Animation", "AnimationKind",
 		"Appearance", "AtlasSprite", "AtlasSprites", "AtlasTransform", "Attester", "AttributedText", "AudioSession", "AutoCapitalize",
