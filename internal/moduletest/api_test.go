@@ -306,7 +306,7 @@ base.Combobox.ClearButtonLabel
 base.DatePicker.ClearButtonLabel base.DatePicker.TimeFieldLabel
 base.NumberInput.IncrementLabel base.NumberInput.DecrementLabel
 base.Pagination.NextLabel base.Pagination.PreviousLabel base.ResizablePanelGroup.HandleLabel
-base.Select.ClearButtonLabel
+base.Select.ClearButtonLabel base.SplitView.HandleLabel
 ui.Carousel.PreviousLabel ui.Carousel.NextLabel ui.Combobox.Empty
 ui.DatePicker.TimeLabel ui.DockArea.HandleLabel ui.DockTabLabel.CloseLabel
 ui.HoldToConfirm.ConfirmedText ui.ImageCompare.BeforeLabel ui.ImageCompare.AfterLabel
