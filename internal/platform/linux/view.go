@@ -34,6 +34,7 @@ type view struct {
 	style        *driver.ViewStyle
 	pickNatives  int32 // native targets v and its subtree hold (canTarget)
 	nativeTarget bool  // v holds a native widget that takes its own pointer events
+	pickCover    bool  // v is drawn over a native target, so GTK's picking must stop at it (syncPickCovers)
 	events       driver.EventMask
 	props        *driver.ViewProps
 	overflow     driver.Bounds // where its children reach outside it (ItemOverflow)

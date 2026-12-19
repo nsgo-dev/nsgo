@@ -714,6 +714,106 @@ func (w *window) setNativeTarget(v *view, on bool) {
 		return
 	}
 	v.nativeTarget = on
+	w.pickCoversStale = true
+	if on {
+		if w.nativeTargets == nil {
+			w.nativeTargets = map[*view]struct{}{}
+		}
+		w.nativeTargets[v] = struct{}{}
+		w.addPickNatives(v, 1)
+	} else {
+		delete(w.nativeTargets, v)
+		w.addPickNatives(v, -1)
+	}
+}
+
+// syncPickCovers makes the views drawn over a native target targets for
+// GTK's picking too. Only views on the way to a native widget are targets
+// otherwise (canTarget), so GTK's picking would pass through a plain view
+// drawn over an editor, say an overlay's button, and give the editor the
+// pointer: it would show its I-beam and take the press. A view that takes
+// the pointer itself and overlaps a native target, drawn after it, stops
+// GTK's picking at its own widget, so the surface hit tests it as usual.
+func (w *window) syncPickCovers() {
+	w.pickCoversStale = false
+	var next map[*view]struct{}
+	for n := range w.nativeTargets {
+		if n.deleted {
+			continue
+		}
+		b, shown := w.surfaceBounds(n)
+		if !shown || b.Size.Width <= 0 || b.Size.Height <= 0 {
+			continue
+		}
+		for c := n; c.parent != nil; c = c.parent {
+			kids := c.parent.children
+			i := slices.Index(kids, c)
+			if i < 0 {
+				continue
+			}
+			for _, s := range kids[i+1:] {
+				next = w.collectPickCovers(s, b, next)
+			}
+		}
+	}
+	for v := range w.pickCovers {
+		if _, ok := next[v]; !ok {
+			if v.deleted {
+				// Its widget is gone, and its ancestors forgot its count as it left them.
+				v.pickCover = false
+				continue
+			}
+			w.setPickCover(v, false)
+		}
+	}
+	for v := range next {
+		w.setPickCover(v, true)
+	}
+	w.pickCovers = next
+}
+
+// collectPickCovers adds v and the views in its subtree that take the
+// pointer themselves and overlap b, in surface coordinates, to covers. A
+// view that clips its children and misses b holds none.
+func (w *window) collectPickCovers(v *view, b driver.Bounds, covers map[*view]struct{}) map[*view]struct{} {
+	if v.deleted || v.viewStyle().Hidden || v.viewStyle().Opacity <= 0 || v.viewProps().PointerEvents == driver.PointerEventsNone {
+		return covers
+	}
+	vb, _ := w.surfaceBounds(v)
+	over := boundsOverlap(vb, b)
+	clips := v.viewStyle().Clip || v.kind == driver.KindScroll
+	if !over && clips {
+		return covers
+	}
+	if over && v.viewProps().PointerEvents != driver.PointerEventsBoxNone {
+		if covers == nil {
+			covers = map[*view]struct{}{}
+		}
+		covers[v] = struct{}{}
+		if clips {
+			// Its own widget takes the pick everywhere its children show.
+			return covers
+		}
+	}
+	for _, c := range v.children {
+		covers = w.collectPickCovers(c, b, covers)
+	}
+	return covers
+}
+
+// boundsOverlap reports whether a and b share any area.
+func boundsOverlap(a, b driver.Bounds) bool {
+	return a.Origin.X < b.Origin.X+b.Size.Width && b.Origin.X < a.Origin.X+a.Size.Width &&
+		a.Origin.Y < b.Origin.Y+b.Size.Height && b.Origin.Y < a.Origin.Y+a.Size.Height
+}
+
+// setPickCover records whether v is drawn over a native target, making v
+// and its ancestors targets for GTK's picking while it is.
+func (w *window) setPickCover(v *view, on bool) {
+	if v.pickCover == on {
+		return
+	}
+	v.pickCover = on
 	if on {
 		w.addPickNatives(v, 1)
 	} else {

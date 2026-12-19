@@ -306,7 +306,10 @@ type window struct {
 	backdropClockHandler uint64
 	entries              map[uintptr]*view
 	caret                caretState
-	natives              map[uintptr]*view // by the objects of hosted widgets
+	natives              map[uintptr]*view  // by the objects of hosted widgets
+	nativeTargets        map[*view]struct{} // views holding a native widget that takes its own pointer events
+	pickCovers           map[*view]struct{} // views drawn over a native target (syncPickCovers)
+	pickCoversStale      bool               // a native target came or went since syncPickCovers
 	appID                string
 	keys                 []driver.KeyBinding
 	keyMatcher           driver.KeyMatcher
@@ -2595,6 +2598,9 @@ func (w *window) apply(b *driver.MountBatch) {
 	if pointerTargetsDirty {
 		w.hoverViews()
 	}
+	if pointerTargetsDirty || w.pickCoversStale {
+		w.syncPickCovers()
+	}
 	if cursorDirty || w.cursorStale {
 		w.cursorStale = false
 		w.updatePointerCursor()
@@ -2889,6 +2895,9 @@ func (w *window) scrollTo(v *view, offset driver.Point) bool {
 // moveOffset puts v's content at offset, unclamped, and reports it.
 func (w *window) moveOffset(v *view, offset driver.Point) {
 	v.offset = offset
+	if len(w.nativeTargets) > 0 {
+		w.syncPickCovers()
+	}
 	if v.widget != 0 {
 		w.queueAllocate(v.widget)
 		gtkWidgetQueueDraw(v.widget)
