@@ -140,9 +140,9 @@ type QueueStats struct {
 	WaitTime QueueLatencyStat
 	// CommitLatency summarizes engine commit durations for passes that committed.
 	CommitLatency QueueLatencyStat
-	// KeyDownWait summarizes synchronous and asynchronous DispatchKeyDown wait durations.
+	// KeyDownWait summarizes synchronous and asynchronous DispatchKeyDown and DispatchWheel wait durations: how long a platform waited for an answer.
 	KeyDownWait QueueLatencyStat
-	// KeyDownCancelled counts DispatchKeyDownContext/DispatchKeyDownTimeout calls whose context ended before receiving an answer.
+	// KeyDownCancelled counts DispatchKeyDownContext/DispatchKeyDownTimeout and DispatchWheel/DispatchWheelContext calls whose context ended before receiving an answer.
 	KeyDownCancelled uint64
 }
 

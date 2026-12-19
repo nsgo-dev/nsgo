@@ -87,7 +87,8 @@ type gestures struct {
 	two      *twoFinger
 	wheel    *wheelPinch
 	wheelEnd js.Func
-	scroll   *wheelLock // a wheel scroll's view
+	scroll   *wheelLock  // a wheel scroll's view
+	answer   *wheelLatch // the answer a touchpad's scroll follows
 }
 
 // listenGestures follows the host's pointers for gestures. Wheel and

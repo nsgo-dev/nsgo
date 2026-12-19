@@ -267,31 +267,74 @@ func (s *surface) ownEnd(v *view) {
 	s.scrollEvent(v, driver.EventScrollEnd)
 }
 
-// wheelTaken sends a wheel or touchpad event of (dx, dy) to the view with OnWheel under it, unless a scroll view inside it is, and reports whether one took it. Browsers give scrolls no device or phases: one of pixels smaller than a notch is a touchpad's, whose momentum the browser sends on where the system has it. The views with OnWheel are asked from the innermost out, and one that declines passes the event on, as though it had no OnWheel, so the scroll views around it or the browser take it; once the browser scrolls for a sequence its events cannot be cancelled, and no view is asked for them.
+// wheelTaken sends a wheel or touchpad event of (dx, dy) to the view with OnWheel under it, unless a scroll view inside it is, and reports whether one took it. Browsers give scrolls no device or phases: one of pixels smaller than a notch is a touchpad's, whose momentum the browser sends on where the system has it. The views with OnWheel are asked from the innermost out, and one that declines passes the event on, as though it had no OnWheel, so the scroll views around it or the browser take it; once the browser scrolls for a sequence its events cannot be cancelled, and no view is asked for them. A touchpad's scroll follows its first event's answer while its events keep coming over the same view (wheelLatch).
 func (s *surface) wheelTaken(e js.Value, dx, dy float64) bool {
+	precise := e.Get("deltaMode").Int() == 0 && max(math.Abs(dx), math.Abs(dy)) < wheelNotch
+	var under []*view
 	for el := e.Get("target"); el.Truthy() && !el.Equal(s.host); el = el.Get("parentElement") {
 		v := s.viewOf(el)
 		if v == nil {
 			continue
 		}
 		if v.kind == driver.KindScroll {
-			return false
+			break
 		}
-		precise := e.Get("deltaMode").Int() == 0 && max(math.Abs(dx), math.Abs(dy)) < wheelNotch
-		if !driver.TakesWheel(v.events, v.viewProps(), precise) || !e.Get("cancelable").Bool() {
-			continue
-		}
-		ev := s.pointer(v, driver.EventWheel, e)
-		ev.ID = v.id
-		ev.Phase = driver.GestureChanged
-		ev.Delta = driver.Point{X: driver.Points(-dx), Y: driver.Points(-dy)}
-		ev.Precise = precise
-		if s.wheelAnswer(ev) {
-			e.Call("preventDefault")
-			return true
+		if driver.TakesWheel(v.events, v.viewProps(), precise) {
+			under = append(under, v)
 		}
 	}
-	return false
+	var first *view
+	if len(under) > 0 {
+		first = under[0]
+	}
+	g := &s.gestures
+	if !precise {
+		g.answer = nil
+	} else if l := g.answer; l != nil && l.under == first && now()-l.t <= wheelLockGap {
+		l.t = now()
+		v := l.v
+		if v == nil || s.view(v.id) != v {
+			l.v = nil
+			return false
+		}
+		if !e.Get("cancelable").Bool() {
+			return false
+		}
+		e.Call("preventDefault")
+		s.send(v, s.wheelEvent(v, e, dx, dy, precise))
+		return true
+	}
+	var taker *view
+	if e.Get("cancelable").Bool() {
+		for _, v := range under {
+			if s.wheelAnswer(s.wheelEvent(v, e, dx, dy, precise)) {
+				e.Call("preventDefault")
+				taker = v
+				break
+			}
+		}
+	}
+	if precise {
+		g.answer = &wheelLatch{under: first, v: taker, t: now()}
+	}
+	return taker != nil
+}
+
+// wheelLatch is the answer a touchpad's scroll follows: its first event asks the views with OnWheel, and the rest of it and its momentum, which come while the pointer stays over the same view, go to the view that took that event unasked, or to the scroll views around and the browser when none did, as native scroll views latch a gesture; so they are not waited on and the engine adds them up.
+type wheelLatch struct {
+	under *view   // the innermost view with OnWheel under the scroll's first event
+	v     *view   // the view that took the scroll, nil when none did
+	t     float64 // when its last event came
+}
+
+// wheelEvent is the EventWheel a wheel or touchpad event e of (dx, dy) makes over v.
+func (s *surface) wheelEvent(v *view, e js.Value, dx, dy float64, precise bool) driver.Event {
+	ev := s.pointer(v, driver.EventWheel, e)
+	ev.ID = v.id
+	ev.Phase = driver.GestureChanged
+	ev.Delta = driver.Point{X: driver.Points(-dx), Y: driver.Points(-dy)}
+	ev.Precise = precise
+	return ev
 }
 
 // wheelAnswer reports wheel event ev and waits for its view's OnWheel answer, which the browser needs in this callback, and reports whether the view used it. While the engine waits for IndexedDB, which answers only once this callback returns, the view takes it.

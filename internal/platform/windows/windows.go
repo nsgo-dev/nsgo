@@ -452,6 +452,7 @@ type window struct {
 	saves        driver.SavePreflights
 	devFrame     devWindowFrame
 	devGeometry  driver.GeometryObserver
+	wheelLatch   wheelLatch // the answer a precision touchpad's scroll follows
 
 	powerNotification         uintptr
 	batteryNotification       uintptr
@@ -2727,21 +2728,56 @@ func (w *window) wheelAnswer(v *view, ev driver.Event) bool {
 	return status == winWaitCompleted && consumed
 }
 
-// wheelTaken sends a wheel's turn of delta at p to the innermost view with OnWheel under it, unless a scroll view inside it is there, and reports whether one took it: one that declines passes it on to the views around it, as though it had no OnWheel. A precision touchpad's scrolls are turns of less than a notch; Windows sends its momentum on as more of them.
+// wheelTaken sends a wheel's turn of delta at p to the innermost view with OnWheel under it, unless a scroll view inside it is there, and reports whether one took it: one that declines passes it on to the views around it, as though it had no OnWheel. A precision touchpad's scrolls are turns of less than a notch; Windows sends its momentum on as more of them, which follow their first turn's answer (wheelLatch).
 func (w *window) wheelTaken(p driver.Point, delta int16, tilt bool, wParam uintptr) bool {
 	root := w.view(w.root)
 	if root == nil {
 		return false
 	}
 	evDelta, precise, mods := wheelEventValues(delta, tilt, wParam, modifiers())
-	for _, v := range wheelTargets(root, p, precise) {
+	under := wheelTargets(root, p, precise)
+	var first *view
+	if len(under) > 0 {
+		first = under[0]
+	}
+	l := &w.wheelLatch
+	if !precise {
+		*l = wheelLatch{}
+	} else if l.asked && l.under == first && time.Since(l.at) <= wheelLatchGap {
+		l.at = time.Now()
+		v := l.v
+		if v == nil || w.view(v.id) != v {
+			l.v = nil
+			return false
+		}
+		w.engine.Dispatch(driver.Event{Kind: driver.EventWheel, ID: v.id, Phase: driver.GestureChanged, Point: v.surfacePoint(p),
+			Page: p, Delta: evDelta, Modifiers: mods, Precise: precise})
+		return true
+	}
+	var taker *view
+	for _, v := range under {
 		ev := driver.Event{Kind: driver.EventWheel, Phase: driver.GestureChanged, Point: v.surfacePoint(p),
 			Page: p, Delta: evDelta, Modifiers: mods, Precise: precise}
 		if w.wheelAnswer(v, ev) {
-			return true
+			taker = v
+			break
 		}
 	}
-	return false
+	if precise {
+		*l = wheelLatch{under: first, v: taker, at: time.Now(), asked: true}
+	}
+	return taker != nil
+}
+
+// wheelLatchGap is how long a precision touchpad's turns, which Windows sends with no phases, may pause and still be one scroll, as the web's wheelLockGap.
+const wheelLatchGap = 200 * time.Millisecond
+
+// wheelLatch is the answer a precision touchpad's scroll follows: its first turn asks the views with OnWheel, and the rest of it and its momentum, which come while the pointer stays over the same view, go to the view that took that turn unasked, or to the scroll views around when none did, as native scroll views latch a gesture; so they are not waited on and the engine adds them up.
+type wheelLatch struct {
+	under *view     // the innermost view with OnWheel under the scroll's first turn
+	v     *view     // the view that took the scroll, nil when none did
+	at    time.Time // when its last turn came
+	asked bool      // a scroll is latched
 }
 
 // wheel scrolls the innermost scroll view under at that can still move

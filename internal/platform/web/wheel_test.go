@@ -444,3 +444,62 @@ func TestWheelDeclinedByOnWheelScrollsTheViewAround(t *testing.T) {
 		t.Errorf("OnWheel was asked about an event the page cannot cancel")
 	}
 }
+
+// A touchpad's scroll follows its first event's answer while its events keep coming: the rest go to the view that took it unasked, or past one that declined it, and a notch asks again.
+func TestTouchpadScrollFollowsItsFirstAnswer(t *testing.T) {
+	var mu sync.Mutex
+	var heard int
+	take := true
+	s, mount := mountTestApp(t, "nsgo-wheel-latch-test", 400, 400, func(*core.Scope) core.Node {
+		return core.View{TestID: "pans", Style: core.Style{Width: core.Pt(200), Height: core.Pt(200)}, OnWheel: func(core.WheelEvent) bool {
+			mu.Lock()
+			defer mu.Unlock()
+			heard++
+			return take
+		}}
+	})
+	pans := waitViewByTestID(t, s, mount, "pans")
+	r := pans.el.Call("getBoundingClientRect")
+	turn := func(dy float64) bool {
+		return dispatchWheel(pans.el, map[string]any{"clientX": r.Get("left").Float() + 50, "clientY": r.Get("top").Float() + 50, "deltaX": 0, "deltaY": dy, "deltaMode": 0}).Get("defaultPrevented").Bool()
+	}
+	set := func(v bool) {
+		mu.Lock()
+		take = v
+		mu.Unlock()
+	}
+	if !turn(10) {
+		t.Fatal("the view declined a touchpad's first event it took")
+	}
+	set(false)
+	if !turn(10) || !turn(5) {
+		t.Fatal("the rest of a touchpad scroll its view took went past it")
+	}
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		mu.Lock()
+		n := heard
+		mu.Unlock()
+		if n >= 3 {
+			break
+		}
+	}
+	mu.Lock()
+	if heard != 3 {
+		t.Errorf("OnWheel heard %d events, want 3", heard)
+	}
+	heard = 0
+	mu.Unlock()
+
+	if turn(100) || turn(10) {
+		t.Fatal("the view took a notch or a touchpad's first event it declined")
+	}
+	set(true)
+	if turn(10) {
+		t.Fatal("the rest of a touchpad scroll its view declined went to it")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if heard != 2 {
+		t.Errorf("OnWheel was asked %d times, want 2: the notch and the scroll's first event", heard)
+	}
+}

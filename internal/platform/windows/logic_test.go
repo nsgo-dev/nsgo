@@ -1926,9 +1926,15 @@ func (p *wheelPlatform) Mount(b *driver.MountBatch) {
 // startWheelEngine starts an engine whose app is one view whose OnWheel uses every event, as a test's made-up view taking the wheel needs the engine to answer, and returns that view's node ID, which the test's view takes.
 func startWheelEngine(t *testing.T, opts engine.Options) (*engine.Engine, driver.NodeID) {
 	t.Helper()
+	return startWheelEngineWith(t, opts, func(core.WheelEvent) bool { return true })
+}
+
+// startWheelEngineWith is startWheelEngine with onWheel the view's OnWheel.
+func startWheelEngineWith(t *testing.T, opts engine.Options, onWheel func(core.WheelEvent) bool) (*engine.Engine, driver.NodeID) {
+	t.Helper()
 	p := &wheelPlatform{}
 	eng := engine.Start(p, func(*core.Scope) core.Node {
-		return core.View{OnWheel: func(core.WheelEvent) bool { return true }}
+		return core.View{OnWheel: onWheel}
 	}, opts)
 	t.Cleanup(eng.Close)
 	eng.Sync()
@@ -2401,6 +2407,57 @@ func TestPreciseScrollDeliversTouchpadPhasesToOnWheel(t *testing.T) {
 	}
 	if len(events) != 1 || events[0].Phase != driver.GestureChanged || events[0].Precise || events[0].Delta != (driver.Point{Y: wheelStep(false)}) {
 		t.Fatalf("real wheelTaken event = %+v, want GestureChanged Precise:false Delta:{0 %v}", events, wheelStep(false))
+	}
+}
+
+// A precision touchpad's turns, which come with no phases, follow their first turn's answer while they keep coming, so the rest are neither waited on nor asked about; a notch asks again.
+func TestTouchpadTurnsFollowTheirFirstAnswer(t *testing.T) {
+	var take atomic.Bool
+	var asked atomic.Int32
+	eng, wheelID := startWheelEngineWith(t, engine.Options{}, func(core.WheelEvent) bool {
+		asked.Add(1)
+		return take.Load()
+	})
+	visible := driver.ViewStyle{Opacity: 1}
+	root := &view{id: wheelID + 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 300}}}
+	wheelView := &view{id: wheelID, kind: driver.KindView, parent: root, style: new(visible),
+		frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 300}}, events: 1 << driver.EventWheel}
+	root.children = []*view{wheelView}
+	w := &window{engine: eng, root: root.id, views: placeViews(root, wheelView), scale: 1,
+		animator: driver.NewAnimator(func(driver.Event) {}), ticking: true}
+	at := driver.Point{X: 100, Y: 100}
+
+	take.Store(true)
+	if !w.wheelTaken(at, 30, false, 0) {
+		t.Fatal("the view declined a touchpad's first turn it took")
+	}
+	take.Store(false)
+	if !w.wheelTaken(at, 30, false, 0) || !w.wheelTaken(at, 15, false, 0) {
+		t.Fatal("the rest of a touchpad scroll its view took went past it")
+	}
+	eng.Sync()
+	if n := asked.Load(); n != 3 {
+		t.Fatalf("OnWheel heard %d turns, want 3", n)
+	}
+
+	asked.Store(0)
+	if w.wheelTaken(at, 120, false, 0) {
+		t.Fatal("the view took a notch it declined")
+	}
+	if w.wheelTaken(at, 30, false, 0) {
+		t.Fatal("the view took a touchpad's first turn it declined")
+	}
+	take.Store(true)
+	if w.wheelTaken(at, 30, false, 0) {
+		t.Fatal("the rest of a touchpad scroll its view declined went to it")
+	}
+	if n := asked.Load(); n != 2 {
+		t.Fatalf("OnWheel was asked %d times, want 2: the notch and the scroll's first turn", n)
+	}
+
+	w.wheelLatch.at = time.Now().Add(-2 * wheelLatchGap)
+	if !w.wheelTaken(at, 30, false, 0) {
+		t.Fatal("a touchpad scroll after a pause did not ask again")
 	}
 }
 
