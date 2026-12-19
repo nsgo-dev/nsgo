@@ -1256,6 +1256,8 @@ final class Protocol {
     static final int TRANSITION_TRANSFORM = 4;
     static final int TRANSITION_BORDER = 8;
     static final int TRANSITION_SHADOW = 16;
+    static final int TRANSITION_FILTER = 64;
+    static final int TRANSITION_CLIP_PATH = 128;
 
     // Status bar styles, as in core/statusbar.go; Auto is 1.
     static final int STATUS_BAR_DARK = 2;

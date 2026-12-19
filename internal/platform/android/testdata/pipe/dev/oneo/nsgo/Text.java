@@ -61,7 +61,7 @@ final class Text {
         final Shadow shadow;
 
         Prepared(String text, Style style, int maxLines, int ellipsize, Shadow shadow,
-                List<Span> spans, List<Attachment> attachments) {
+                List<Span> spans, List<Attachment> attachments, float indent) {
             this.text = text;
             this.style = style;
             this.maxLines = maxLines;

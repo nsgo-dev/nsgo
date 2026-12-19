@@ -50,6 +50,13 @@ import java.util.function.Supplier;
  * they change. Named parts are virtual views for assistive technology.
  */
 class CanvasNode extends View {
+    /** A touch going down where the clip path cuts the view away reaches neither it nor its children. */
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && Box.cutsOut(this, e.getX(), e.getY())) return false;
+        return super.dispatchTouchEvent(e);
+    }
+
     private FrameVisibility deferred;
 
     private void requestPatch() {

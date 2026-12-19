@@ -51,6 +51,12 @@ final class Look {
     Shadow dropShadow;
     /** The blend mode, as driver.BlendMode numbers them. */
     int blend;
+    /**
+     * The clip path (driver.ClipPath): how far its top, right, bottom and left edges move in, in pixels, then as
+     * fractions of the box's height or width, then its corners' radii in pixels (top left, top right, bottom right,
+     * bottom left); null for none.
+     */
+    float[] clipPath;
 
     /** One box shadow, in pixels. */
     static final class Shadow {
@@ -108,6 +114,7 @@ final class Look {
         blur = src.blur;
         dropShadow = src.dropShadow;
         blend = src.blend;
+        clipPath = src.clipPath;
     }
 
     /** Whether this look and o draw the same Box background, border, shadows, gradients and outline. */
@@ -133,7 +140,7 @@ final class Look {
         }
         if (shadows != o.shadows && (shadows.length != 0 || o.shadows.length != 0)) return false;
         if (gradients != o.gradients && (gradients.length != 0 || o.gradients.length != 0)) return false;
-        return true;
+        return clipPath == o.clipPath || java.util.Arrays.equals(clipPath, o.clipPath);
     }
 
     /** Whether this look and o apply the same RenderEffect / hardware-layer filter and blend mode. */
@@ -181,6 +188,19 @@ final class Look {
             l.scaleX = mix(a.scaleX, b.scaleX, t);
             l.scaleY = mix(a.scaleY, b.scaleY, t);
             l.rotation = mix(a.rotation, b.rotation, t);
+        }
+        // Only a blur, or none, moves its radius; other filters change at once.
+        if (has(mask, Protocol.TRANSITION_FILTER) && a.colorMatrix == null && b.colorMatrix == null
+                && a.dropShadow == null && b.dropShadow == null) {
+            l.blur = Math.max(0, mix(a.blur, b.blur, t));
+        }
+        // To or from none, the clip path changes at once.
+        if (has(mask, Protocol.TRANSITION_CLIP_PATH) && a.clipPath != null && b.clipPath != null
+                && !java.util.Arrays.equals(a.clipPath, b.clipPath)) {
+            float[] c = new float[12];
+            for (int i = 0; i < 12; i++) c[i] = mix(a.clipPath[i], b.clipPath[i], t);
+            for (int i = 8; i < 12; i++) c[i] = Math.max(0, c[i]);
+            l.clipPath = c;
         }
         return l;
     }

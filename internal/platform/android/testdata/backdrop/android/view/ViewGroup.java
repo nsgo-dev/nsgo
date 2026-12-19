@@ -18,6 +18,8 @@ public class ViewGroup extends View {
         onViewAdded(child);
     }
 
+    public boolean dispatchTouchEvent(MotionEvent e) { return false; }
+
     public void onViewAdded(View child) {}
     public void onViewRemoved(View child) {}
     public void onDescendantInvalidated(View child, View target) {}

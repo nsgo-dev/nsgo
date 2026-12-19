@@ -27,6 +27,13 @@ import java.util.function.Consumer;
  * to the unblurred translucent gradient scrim and hairline.
  */
 final class ScrollEdges extends FrameLayout {
+    /** A touch going down where the clip path cuts the view away reaches neither it nor its children. */
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && Box.cutsOut(this, e.getX(), e.getY())) return false;
+        return super.dispatchTouchEvent(e);
+    }
+
     private final float density;
     private final Scrolling.Config.Edge[] edges = new Scrolling.Config.Edge[4];
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);

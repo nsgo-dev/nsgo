@@ -8,6 +8,13 @@ import java.util.HashSet;
 
 /** HWUI clips every child to its own bounds or none of them. Only enable it when that preserves visible overflow and the group's own bounds contain the result. */
 abstract class BoundedLayout extends FrameLayout {
+    /** A touch going down where the clip path cuts the view away reaches neither it nor its children. */
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && Box.cutsOut(this, e.getX(), e.getY())) return false;
+        return super.dispatchTouchEvent(e);
+    }
+
     private final RectF frame = new RectF();
     private HashSet<View> outside;
 

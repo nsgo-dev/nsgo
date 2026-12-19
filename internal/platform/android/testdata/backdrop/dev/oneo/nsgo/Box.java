@@ -25,6 +25,8 @@ final class Box {
 
     static boolean clips(View view) { return clipping.contains(view); }
 
+    static boolean cutsOut(View view, float x, float y) { return false; }
+
     float[] glassCorners(int width, int height) { return new float[4]; }
 
     static int begin(Canvas canvas, View view) {

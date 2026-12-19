@@ -138,3 +138,24 @@ func TestTextPrepareAppendsHiddenFlags(t *testing.T) {
 		t.Errorf("trailing surface ID = %v, want %v", got, want)
 	}
 }
+
+// TestTextPrepareAppendsIndent checks that TEXT_PREPARE sends a first-line indent after the hidden flags and before the surface ID, and nothing for text without one.
+func TestTextPrepareAppendsIndent(t *testing.T) {
+	plain := driver.AttributedText{Text: "one", Style: driver.TextStyle{Font: driver.Font{Size: 16, Weight: 400}}}
+	indented := plain
+	indented.Style.Indent = 12
+	var old, now writer
+	writeTextPrepare(&old, &plain, 7)
+	writeTextPrepare(&now, &indented, 7)
+	const surface = 4
+	if len(now.buf) != len(old.buf)+4 || !slices.Equal(now.buf[:len(old.buf)-surface], old.buf[:len(old.buf)-surface]) {
+		t.Fatalf("an indent changed the payload before its trailing points")
+	}
+	r := reader{now.buf[len(old.buf)-surface:]}
+	if got := r.points(); got != 12 {
+		t.Errorf("indent = %v, want 12", got)
+	}
+	if got := r.u32(); got != 7 {
+		t.Errorf("surface ID = %d, want 7", got)
+	}
+}

@@ -33,6 +33,7 @@ final class Box extends GradientDrawable {
     private final int[] colorBuf = new int[4];
     private final Path clipPath = new Path();
     private final Path childClip = new Path();
+    private final Path cutPath = new Path();
     private boolean decorated;
     private boolean hasOuter, hasInset, hasBorder, hasBody, hasOutline;
     private Look appliedLook;
@@ -96,7 +97,7 @@ final class Box extends GradientDrawable {
      */
     static boolean covers(View view) {
         Box box = background(view);
-        return box != null && view.getAlpha() >= 1f && !box.filtered()
+        return box != null && view.getAlpha() >= 1f && !box.filtered() && box.look.clipPath == null
                 && view.getLayerType() == View.LAYER_TYPE_NONE
                 && (box.look.background >>> 24) == 0xff && !box.look.rounded();
     }
@@ -130,9 +131,16 @@ final class Box extends GradientDrawable {
     /** Draws the outer shadows and clips the following View.draw to the body's corners. */
     static int begin(Canvas canvas, View view) {
         Box box = background(view);
-        if (box == null || !box.clip) return -1;
-        // View.draw normally updates these bounds, after begin has run.
+        if (box == null) return -1;
         int w = view.getWidth(), h = view.getHeight();
+        if (box.look.clipPath != null) {
+            // The clip path cuts all the view draws, its outer shadows and outline too: end restores it after them.
+            canvas.save();
+            canvas.clipPath(box.cut(w, h));
+            if (!box.clip) return canvas.save();
+        }
+        if (!box.clip) return -1;
+        // View.draw normally updates these bounds, after begin has run.
         box.setBounds(0, 0, w, h);
         if (box.hasOuter) box.draw(canvas, OUTER);
         int save = canvas.save();
@@ -172,7 +180,41 @@ final class Box extends GradientDrawable {
         if (save < 0) return;
         canvas.restoreToCount(save);
         Box box = background(view);
-        if (box != null && box.hasOutline) box.draw(canvas, OUTLINE);
+        if (box == null) return;
+        if (box.clip && box.hasOutline) box.draw(canvas, OUTLINE);
+        // begin saved the clip path just before.
+        if (box.look.clipPath != null) canvas.restoreToCount(save - 1);
+    }
+
+    /** Writes the clip path for a w by h box to cutPath and returns it. */
+    private Path cut(float w, float h) {
+        float[] c = look.clipPath;
+        float top = c[0] + c[4] * h, right = c[1] + c[5] * w, bottom = c[2] + c[6] * h, left = c[3] + c[7] * w;
+        float cw = Math.max(w - left - right, 0), ch = Math.max(h - top - bottom, 0);
+        box(cutPath, left, top, cw, ch, Shape.fit(new float[] {c[8], c[9], c[10], c[11]}, cw, ch), false);
+        return cutPath;
+    }
+
+    /** Whether view's clip path, if it has one, cuts away x, y in its pixels: no touch reaches it or its children there. */
+    static boolean cutsOut(View view, float x, float y) {
+        Box box = background(view);
+        if (box == null || box.look.clipPath == null) return false;
+        float[] c = box.look.clipPath;
+        float w = view.getWidth(), h = view.getHeight();
+        float top = c[0] + c[4] * h, right = c[1] + c[5] * w, bottom = c[2] + c[6] * h, left = c[3] + c[7] * w;
+        float cw = Math.max(w - left - right, 0), ch = Math.max(h - top - bottom, 0);
+        x -= left;
+        y -= top;
+        if (!(x >= 0 && y >= 0 && x < cw && y < ch)) return true;
+        float[] r = Shape.fit(new float[] {c[8], c[9], c[10], c[11]}, cw, ch);
+        // The corner whose quarter x, y falls in: top left, top right, bottom right, bottom left.
+        int i = y < ch / 2 ? (x < cw / 2 ? 0 : 1) : (x < cw / 2 ? 3 : 2);
+        float cx = i == 0 || i == 3 ? r[i] : cw - r[i], cy = i < 2 ? r[i] : ch - r[i];
+        boolean outside = i == 0 || i == 3 ? x < cx : x > cx;
+        boolean beyond = i < 2 ? y < cy : y > cy;
+        if (r[i] <= 0 || !outside || !beyond) return false;
+        float dx = x - cx, dy = y - cy;
+        return dx * dx + dy * dy > r[i] * r[i];
     }
 
     /** Draws look: its background, corners, borders, shadows, gradients and outline, in pixels. */

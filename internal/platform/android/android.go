@@ -3447,6 +3447,17 @@ func writeDecor(w *writer, v *driver.ViewStyle) {
 		w.points(sh.Blur)
 		w.u32(uint32(sh.Color))
 	}
+	// The clip path: its edges' insets and fractions, then its radii.
+	if c := e.ClipPath; c != nil {
+		w.byte(1)
+		for _, p := range [...]driver.Points{c.Insets.Top, c.Insets.Right, c.Insets.Bottom, c.Insets.Left,
+			c.Fractions.Top, c.Fractions.Right, c.Fractions.Bottom, c.Fractions.Left,
+			c.Radii.TopLeft, c.Radii.TopRight, c.Radii.BottomRight, c.Radii.BottomLeft} {
+			w.points(p)
+		}
+	} else {
+		w.byte(0)
+	}
 	writeKeyframes(w, v.Animation)
 }
 
