@@ -355,10 +355,12 @@ final class Protocol {
     static final long FEAT_ASSET_PACKS = 1L << 12;
     /** Reads ITEM_POPUP_MENU's fields, shows the popup menu and reports EVENT_MENU and EVENT_MENU_CLOSED (featPopupMenu in handshake.go). */
     static final long FEAT_POPUP_MENU = 1L << 13;
+    /** Reads ITEM_COMMIT_COMPOSITION in mount batches (featCommitComposition in handshake.go). */
+    static final long FEAT_COMMIT_COMPOSITION = 1L << 14;
     static final long SUPPORTED_FEATURES = FEAT_EXTENDED_MESSAGES | FEAT_BULK_TRANSFER | FEAT_MULTI_SURFACE
             | FEAT_GENERATION_FENCING | FEAT_PROCESS_CHANNEL | FEAT_NATIVE_CHECKPOINT | FEAT_TEXT_BATCH | FEAT_CLIPBOARD
             | FEAT_APP_SHORTCUTS | FEAT_VIDEO_FRAMES | FEAT_INSERT_TEXT | FEAT_EDIT_COMMAND | FEAT_ASSET_PACKS
-            | FEAT_POPUP_MENU;
+            | FEAT_POPUP_MENU | FEAT_COMMIT_COMPOSITION;
 
     /** Decoded Go reply to ENGINE_HANDSHAKE (EXT_ENGINE_HANDSHAKE payload after the sub-kind byte). */
     static final class HandshakeReply {
@@ -928,6 +930,7 @@ final class Protocol {
     static final int ITEM_SAVE_PHOTO = 136;
     static final int ITEM_INSERT_TEXT = 144;
     static final int ITEM_EDIT_COMMAND = 147;
+    static final int ITEM_COMMIT_COMPOSITION = 150;
 
     // Bitmask carried in ITEM_EDIT_MENU, EVENT_EDIT_ACTION, ITEM_EDIT_COMMAND and an input's EVENT_CONTEXT_MENU, as driver.EditAction.
     static final int EDIT_CUT = 1;

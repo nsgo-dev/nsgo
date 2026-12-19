@@ -5008,6 +5008,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (n != null && n.field != null) n.field.editCommand(action);
                 break;
             }
+            case Protocol.ITEM_COMMIT_COMPOSITION: {
+                if (n != null && n.field != null) n.field.commitComposition();
+                break;
+            }
             case Protocol.ITEM_EDIT_MENU: {
                 float x = in.readFloat(), y = in.readFloat(), w = in.readFloat(), h = in.readFloat();
                 int actions = in.readInt();

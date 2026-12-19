@@ -157,6 +157,31 @@ public final class InputFieldCheck {
             expectText("held-fresh", f.field, "fresh");
         }
 
+        // 3b. commitComposition keeps what was composed, applies a value held for the composition's end
+        // without waiting for the keyboard, and does nothing without a composition.
+        {
+            Fixture f = new Fixture(false);
+            f.ic.setComposingText("ni", 1);
+            f.field.commitComposition();
+            f.field.flushPosted();
+            expect("commit-composition", f.events, "focus", "comp:ni", "change:ni", "comp:end");
+            expectText("commit-composition", f.field, "ni");
+            if (BaseInputConnection.getComposingSpanStart(f.field.getText()) >= 0) {
+                throw new AssertionError("commit-composition: the composing span stayed");
+            }
+            f.field.commitComposition();
+            expect("commit-composition-again", f.events, "focus", "comp:ni", "change:ni", "comp:end");
+        }
+        {
+            Fixture f = new Fixture(true);
+            f.ic.setComposingText("hao", 1);
+            f.field.setValue("", f.field.count);
+            f.field.commitComposition();
+            f.field.flushPosted();
+            expect("commit-composition-held", f.events, "focus", "comp:hao", "change:hao", "comp:end");
+            expectText("commit-composition-held", f.field, "");
+        }
+
         // 4. Blur without an active composition only reports blur.
         {
             Fixture f = new Fixture(false);

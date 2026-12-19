@@ -76,6 +76,7 @@ func TestJavaHandshakeConstantsMatchGo(t *testing.T) {
 	checkBit("FEAT_INSERT_TEXT", featInsertText)
 	checkBit("FEAT_EDIT_COMMAND", featEditCommand)
 	checkBit("FEAT_ASSET_PACKS", featAssetPacks)
+	checkBit("FEAT_COMMIT_COMPOSITION", featCommitComposition)
 	checkInt("ASSET_PACKS_WATCH", assetPacksWatch)
 	checkInt("ASSET_PACKS_FETCH", assetPacksFetch)
 }

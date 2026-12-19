@@ -503,6 +503,20 @@ final class InputField extends EditText {
      * Ends an active IME composition, keeping its text and reporting any
      * unreported text change before the composition's end.
      */
+    /**
+     * ItemCommitComposition: the keyboard's composition ends as the user's
+     * commit would, the text it composed staying as committed text, which
+     * the engine already knows; the end applies the value the app set during
+     * it ({@link #syncComposition}). The keyboard restarts, so it drops the
+     * word it was composing rather than editing it on.
+     */
+    void commitComposition() {
+        if (!inComposition) return;
+        endComposition();
+        InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.restartInput(this);
+    }
+
     private void endComposition() {
         clearComposingText();
         Editable text = getText();
