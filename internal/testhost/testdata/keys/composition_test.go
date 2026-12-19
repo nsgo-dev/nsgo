@@ -1,4 +1,4 @@
-package nsgotest_test
+package keys_test
 
 import (
 	"testing"
