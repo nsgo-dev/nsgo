@@ -24,6 +24,7 @@ tvOS và mini program không có web view: ở đó `cx.Env().HasWebView()` là 
 
 - **Camera và micro**: đặt `Media` thành `core.WebCamera`, `core.WebMicrophone` hoặc cả hai, và khai báo quyền trong `nsgo.yaml` ([quyền](permissions.md)). Trên web chỉ trang của trang web khác mới ghi được, không phải HTML, vốn tải mà không có nguồn gốc.
 - **Trang được tải gì**: `Subresources` hạn chế script, ảnh và yêu cầu, như `&core.WebSubresources{Schemes: []string{"data"}}` cho HTML không do bạn viết.
+- **Trang được đi đâu**: `AllowNavigation` giới hạn một view trong các host như `[]string{"example.com", "*.example.com"}`: nguồn của nó, `Ref.Load` và các trang nó điều hướng tới ở cấp cao nhất. Trong một phạm vi có `Access`, nó thu hẹp các host mà phạm vi cấp và không bao giờ nới rộng; danh sách rỗng từ chối mọi trang web. HTML mất URL gốc mà danh sách bỏ ra, và ở nơi `WebViewCapabilities().FilterNavigation` là false (web), nguồn URL thất bại an toàn với `core.ErrWebRestrictionUnsupported` trừ khi danh sách là `"*"`.
 - **Popup**: `OnOpenWindow` nhận yêu cầu mở cửa sổ mới; tự mở URL hoặc bỏ qua.
 - **Tải xuống**: `OnDownload` lưu tệp vào thư mục dữ liệu của ứng dụng; thiếu nó, việc tải xuống bị hủy.
 - **Âm thanh**: `Muted` tắt tiếng trang.

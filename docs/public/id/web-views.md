@@ -24,6 +24,7 @@ tvOS dan mini program tidak punya tampilan web: di sana `cx.Env().HasWebView()` 
 
 - **Kamera dan mikrofon**: atur `Media` ke `core.WebCamera`, `core.WebMicrophone`, atau keduanya, lalu deklarasikan izinnya di `nsgo.yaml` ([izin](permissions.md)). Di web hanya halaman dari situs lain yang dapat merekam, bukan HTML, yang dimuat tanpa origin.
 - **Apa yang boleh dimuat halaman**: `Subresources` membatasi skrip, gambar, dan permintaan, seperti `&core.WebSubresources{Schemes: []string{"data"}}` untuk HTML yang tidak Anda tulis.
+- **Ke mana halaman boleh pergi**: `AllowNavigation` membatasi satu tampilan pada host seperti `[]string{"example.com", "*.example.com"}`: sumbernya, `Ref.Load`, dan halaman yang dituju navigasi tingkat atasnya. Dalam cakupan dengan `Access`, ia mempersempit host yang diberikan cakupan dan tidak pernah memperluasnya; daftar kosong menolak setiap halaman web. HTML kehilangan URL dasar yang tidak ada di daftar, dan di target dengan `WebViewCapabilities().FilterNavigation` bernilai false (web), sumber URL gagal tertutup dengan `core.ErrWebRestrictionUnsupported` kecuali daftarnya `"*"`.
 - **Popup**: `OnOpenWindow` menerima permintaan jendela baru; buka URL sendiri atau abaikan.
 - **Unduhan**: `OnDownload` menyimpan file ke folder data aplikasi; tanpanya, unduhan dibatalkan.
 - **Suara**: `Muted` membisukan halaman.

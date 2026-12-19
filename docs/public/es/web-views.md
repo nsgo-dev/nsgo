@@ -24,6 +24,7 @@ tvOS y los miniprogramas no tienen vista web: allí `cx.Env().HasWebView()` es f
 
 - **Cámara y micrófono**: pon `Media` en `core.WebCamera`, `core.WebMicrophone` o ambos, y declara los permisos en `nsgo.yaml` ([permisos](permissions.md)). En la web solo puede capturar una página de otro sitio, no el HTML, que se carga sin origen.
 - **Qué puede cargar una página**: `Subresources` restringe scripts, imágenes y peticiones, como `&core.WebSubresources{Schemes: []string{"data"}}` para HTML que no escribiste.
+- **Adónde puede ir una página**: `AllowNavigation` limita una vista a hosts como `[]string{"example.com", "*.example.com"}`: su origen, `Ref.Load` y las páginas a las que navega en el nivel superior. En un ámbito con `Access`, reduce los hosts que concede el ámbito y nunca los amplía; una lista vacía rechaza cualquier página web. El HTML pierde una URL base que la lista no incluya, y donde `WebViewCapabilities().FilterNavigation` es false (la web), un origen URL falla de forma cerrada con `core.ErrWebRestrictionUnsupported` salvo que la lista sea `"*"`.
 - **Ventanas emergentes**: `OnOpenWindow` recibe las peticiones de ventana nueva; abre la URL tú mismo o ignórala.
 - **Descargas**: `OnDownload` guarda archivos en la carpeta de datos de la app; sin él, las descargas se cancelan.
 - **Sonido**: `Muted` silencia la página.

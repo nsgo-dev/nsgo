@@ -24,6 +24,7 @@ tvOS ve mini programlarda web görünümü yoktur: orada `cx.Env().HasWebView()`
 
 - **Kamera ve mikrofon**: `Media`'yı `core.WebCamera`, `core.WebMicrophone` veya ikisine ayarlayın ve izinleri `nsgo.yaml`'da bildirin ([izinler](permissions.md)). Web’de yalnızca başka bir sitenin sayfası yakalayabilir; kaynaksız yüklenen HTML yakalayamaz.
 - **Sayfanın ne yükleyebileceği**: `Subresources` betikleri, görselleri ve istekleri kısıtlar; örneğin sizin yazmadığınız HTML için `&core.WebSubresources{Schemes: []string{"data"}}`.
+- **Sayfanın nereye gidebileceği**: `AllowNavigation` bir görünümü `[]string{"example.com", "*.example.com"}` gibi ana bilgisayarlarla sınırlar: kaynağını, `Ref.Load` çağrısını ve üst düzeyde gittiği sayfaları. `Access` içeren bir kapsamda, kapsamın verdiği ana bilgisayarları daraltır, asla genişletmez; boş liste her web sayfasını reddeder. HTML, listenin dışarıda bıraktığı temel URL'yi kaybeder ve `WebViewCapabilities().FilterNavigation` değerinin false olduğu yerlerde (web), liste `"*"` olmadıkça URL kaynağı `core.ErrWebRestrictionUnsupported` ile güvenli biçimde başarısız olur.
 - **Açılır pencereler**: `OnOpenWindow` yeni pencere isteklerini alır; URL'yi kendiniz açın veya yok sayın.
 - **İndirmeler**: `OnDownload` dosyaları uygulamanın veri klasörüne kaydeder; o olmadan indirmeler iptal edilir.
 - **Ses**: `Muted` sayfayı sessize alır.

@@ -24,6 +24,7 @@ tvOS und Miniprogramme haben keine Webansicht: `cx.Env().HasWebView()` ist dort 
 
 - **Kamera und Mikrofon**: Setze `Media` auf `core.WebCamera`, `core.WebMicrophone` oder beides und deklariere die Berechtigungen in `nsgo.yaml` ([Berechtigungen](permissions.md)). Im Web kann nur eine Seite einer anderen Website aufnehmen, kein HTML, das ohne Ursprung lädt.
 - **Was eine Seite laden darf**: `Subresources` beschränkt Skripte, Bilder und Anfragen, etwa `&core.WebSubresources{Schemes: []string{"data"}}` für HTML, das du nicht geschrieben hast.
+- **Wohin eine Seite darf**: `AllowNavigation` hält eine Ansicht auf Hosts wie `[]string{"example.com", "*.example.com"}`: ihre Quelle, `Ref.Load` und die Seiten, zu denen sie auf oberster Ebene navigiert. In einem Bereich mit `Access` schränkt es die Hosts ein, die der Bereich gewährt, und erweitert sie nie; eine leere Liste verweigert jede Webseite. HTML verliert eine Basis-URL, die die Liste auslässt, und wo `WebViewCapabilities().FilterNavigation` false ist (im Web), schlägt eine URL-Quelle mit `core.ErrWebRestrictionUnsupported` sicher fehl, außer die Liste ist `"*"`.
 - **Popups**: `OnOpenWindow` erhält Anfragen nach neuen Fenstern; öffne die URL selbst oder ignoriere sie.
 - **Downloads**: `OnDownload` speichert Dateien im Datenordner der App; ohne es werden Downloads abgebrochen.
 - **Ton**: `Muted` schaltet die Seite stumm.

@@ -24,6 +24,7 @@ tvOS とミニプログラムには Web ビューがありません。そこで�
 
 - **カメラとマイク**：`Media` を `core.WebCamera`、`core.WebMicrophone` またはその両方にし、`nsgo.yaml` で権限を宣言します（[権限](permissions.md)）。Web では別サイトのページだけが取り込めます。HTML はオリジンなしで読み込まれるため取り込めません。
 - **ページが読み込めるもの**：`Subresources` はスクリプト、画像、リクエストを制限します。自分で書いていない HTML には `&core.WebSubresources{Schemes: []string{"data"}}` など。
+- **ページが移動できる先**：`AllowNavigation` は 1 つのビューを `[]string{"example.com", "*.example.com"}` のようなホストに制限します。対象はソース、`Ref.Load`、トップレベルで移動するページです。`Access` のあるスコープでは、スコープが許可するホストを狭めるだけで広げることはありません。空のリストはすべての Web ページを拒否します。リストにないベース URL は HTML から外れ、`WebViewCapabilities().FilterNavigation` が false のターゲット（Web）では、リストが `"*"` でない限り URL ソースは `core.ErrWebRestrictionUnsupported` で安全側に失敗します。
 - **ポップアップ**：`OnOpenWindow` が新しいウィンドウの要求を受け取ります。URL を自分で開くか無視します。
 - **ダウンロード**：`OnDownload` はアプリのデータフォルダにファイルを保存します。なければダウンロードは取り消されます。
 - **音**：`Muted` はページを消音します。

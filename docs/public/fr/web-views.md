@@ -24,6 +24,7 @@ tvOS et les mini-programmes n'ont pas de vue web : `cx.Env().HasWebView()` y vau
 
 - **Caméra et micro** : mettez `Media` à `core.WebCamera`, `core.WebMicrophone` ou les deux, et déclarez les autorisations dans `nsgo.yaml` ([autorisations](permissions.md)). Sur le web, seule une page d’un autre site peut capturer, pas du HTML, qui se charge sans origine.
 - **Ce qu'une page peut charger** : `Subresources` restreint scripts, images et requêtes, comme `&core.WebSubresources{Schemes: []string{"data"}}` pour du HTML que vous n'avez pas écrit.
+- **Où une page peut aller** : `AllowNavigation` limite une vue à des hôtes comme `[]string{"example.com", "*.example.com"}` : sa source, `Ref.Load` et les pages vers lesquelles elle navigue au niveau supérieur. Dans une portée avec `Access`, il restreint les hôtes que la portée accorde sans jamais les élargir ; une liste vide refuse toute page web. Le HTML perd une URL de base que la liste exclut, et là où `WebViewCapabilities().FilterNavigation` vaut false (le web), une source URL échoue de façon fermée avec `core.ErrWebRestrictionUnsupported`, sauf si la liste est `"*"`.
 - **Popups** : `OnOpenWindow` reçoit les demandes de nouvelle fenêtre ; ouvrez l'URL vous-même ou ignorez-la.
 - **Téléchargements** : `OnDownload` enregistre les fichiers dans le dossier de données de l'application ; sans lui, ils sont annulés.
 - **Son** : `Muted` coupe le son de la page.

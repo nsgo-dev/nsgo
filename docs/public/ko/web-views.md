@@ -24,6 +24,7 @@ tvOS와 미니 프로그램에는 웹 뷰가 없습니다. 거기서는 `cx.Env(
 
 - **카메라와 마이크**: `Media`를 `core.WebCamera`, `core.WebMicrophone` 또는 둘 다로 하고 `nsgo.yaml`에 권한을 선언합니다([권한](permissions.md)). 웹에서는 다른 사이트의 페이지만 캡처할 수 있으며, 출처 없이 로드되는 HTML은 캡처할 수 없습니다.
 - **페이지가 불러올 수 있는 것**: `Subresources`는 스크립트, 이미지, 요청을 제한합니다. 직접 쓰지 않은 HTML에는 `&core.WebSubresources{Schemes: []string{"data"}}` 등.
+- **페이지가 갈 수 있는 곳**: `AllowNavigation`은 뷰 하나를 `[]string{"example.com", "*.example.com"}` 같은 호스트로 제한합니다. 대상은 소스, `Ref.Load`, 최상위에서 이동하는 페이지입니다. `Access`가 있는 범위에서는 범위가 허용하는 호스트를 좁힐 뿐 넓히지 않으며, 빈 목록은 모든 웹 페이지를 거부합니다. 목록에 없는 기본 URL은 HTML에서 빠지고, `WebViewCapabilities().FilterNavigation`이 false인 대상(웹)에서는 목록이 `"*"`가 아니면 URL 소스가 `core.ErrWebRestrictionUnsupported`로 안전하게 실패합니다.
 - **팝업**: `OnOpenWindow`가 새 창 요청을 받습니다. URL을 직접 열거나 무시합니다.
 - **다운로드**: `OnDownload`는 앱 데이터 폴더에 파일을 저장하며, 없으면 다운로드가 취소됩니다.
 - **소리**: `Muted`는 페이지를 음소거합니다.

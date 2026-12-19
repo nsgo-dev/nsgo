@@ -24,6 +24,7 @@ tvOS 和小程式沒有網頁檢視：那裡 `cx.Env().HasWebView()` 為 false�
 
 - **相機和麥克風**：把 `Media` 設為 `core.WebCamera`、`core.WebMicrophone` 或兩者，並在 `nsgo.yaml` 中宣告權限（[系統權限](permissions.md)）。在 Web 上只有其他網站的頁面能擷取，HTML 沒有來源，不能擷取。
 - **頁面能載入什麼**：`Subresources` 限制指令碼、圖片和請求，比如對不是你寫的 HTML 用 `&core.WebSubresources{Schemes: []string{"data"}}`。
+- **頁面能去哪裡**：`AllowNavigation` 把一個視圖限制在 `[]string{"example.com", "*.example.com"}` 這樣的主機上：它的來源、`Ref.Load` 以及頂層導覽到的頁面。在有 `Access` 的作用域中，它收窄作用域授予的主機，從不放寬；空清單拒絕所有網頁。清單未包含的基礎 URL 會從 HTML 中去掉；在 `WebViewCapabilities().FilterNavigation` 為 false 的目標（Web）上，除非清單是 `"*"`，URL 來源會以 `core.ErrWebRestrictionUnsupported` 失敗關閉。
 - **彈窗**：`OnOpenWindow` 接收新視窗請求，由你開啟 URL 或忽略。
 - **下載**：`OnDownload` 把檔案儲存到應用程式的資料目錄；沒有它時下載會被取消。
 - **聲音**：`Muted` 讓頁面靜音。
