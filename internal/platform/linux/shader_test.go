@@ -45,6 +45,37 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	})
 }
 
+// TestShaderRenderScaleStretchesItsFrame draws a shader at half its view's
+// pixels a side, into a framebuffer of its own blitted over the area: its
+// halves stay where they are, and its frame fills the view.
+func TestShaderRenderScaleStretchesItsFrame(t *testing.T) {
+	if testing.Short() {
+		t.Skip("opens a window")
+	}
+	prog := core.MustCompileShader(`package main
+
+func Fragment(dst vec4, pos vec2) vec4 {
+	if pos.x < rectSize().x/2 {
+		return vec4(0, 1, 0, 1)
+	}
+	return vec4(0, 0, 1, 1)
+}
+`)
+	title := "nsgo-native-" + t.Name()
+	app := func(cx *core.Scope) core.Node {
+		cx.SetTitle(title)
+		return core.View{Style: core.Style{Width: driver.Pt(200), Height: driver.Pt(100), Background: driver.RGB(0xffffff)},
+			Children: []core.Node{core.Shader{Program: prog, RenderScale: 0.5,
+				Style: core.Style{Width: driver.Pt(200), Height: driver.Pt(100)}}}}
+	}
+	w := startTestWindow(t, app, Options{Title: title, Width: 200, Height: 100})
+	waitForTitle(t, w, title)
+	waitPixels(t, w, "the shader's green left half and blue right half, to its far corner", func(p pixels) bool {
+		left, right, corner := p.at(40, 50), p.at(160, 50), p.at(198, 98)
+		return left[1] > 0xf0 && left[2] < 0x10 && right[0] > 0xf0 && right[1] < 0x10 && corner[0] > 0xf0 && corner[1] < 0x10
+	})
+}
+
 // TestShadersReadImages draws an image stretched over a shader view:
 // red on its left half, blue on its right.
 func TestShadersReadImages(t *testing.T) {
