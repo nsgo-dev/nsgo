@@ -606,6 +606,9 @@ var mouseButtons = [5]uint32{gdkButton1, gdkButton3, gdkButton2}
 // mouseMoved reports the pointer's move to the views under it that
 // follow moves, innermost first.
 func (w *window) mouseMoved(state uint32) {
+	// The samples belong to the move that brought them: a modifier key's resent move has none.
+	samples := w.deviceSamples
+	w.deviceSamples = nil
 	root := w.view(w.root)
 	if root == nil {
 		return
@@ -614,7 +617,7 @@ func (w *window) mouseMoved(state uint32) {
 	for _, v := range slices.Backward(under) {
 		local := v.surfacePoint(w.lastPointer)
 		w.engine.Dispatch(driver.Event{Kind: driver.EventMouseMove, ID: v.id, Point: local, Page: w.lastPointer,
-			Modifiers: modifiers(state), Button: hover.Pressed(state, mouseButtons), PointerState: w.device, Coalesced: w.deviceSamples})
+			Modifiers: modifiers(state), Button: hover.Pressed(state, mouseButtons), PointerState: w.device, Coalesced: samples})
 	}
 }
 

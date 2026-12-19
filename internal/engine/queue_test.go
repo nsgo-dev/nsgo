@@ -1165,3 +1165,28 @@ func TestMergedMovesKeepWhatTheyReplacedAsCoalescedSamples(t *testing.T) {
 		t.Fatalf("a burst kept %d samples", len(c))
 	}
 }
+
+func TestMergingMovesLeavesSharedSamplesAlone(t *testing.T) {
+	e := &Engine{runner: &runner{wake: make(chan struct{}, 1), maxBatchMessages: -1, softLimit: -1}}
+	// A backend hands one slice, with room to grow, to every view under the pointer.
+	shared := make([]driver.PointerSample, 2, 8)
+	shared[0].PagePosition.X, shared[1].PagePosition.X = 1, 2
+	for _, id := range []driver.NodeID{1, 2} {
+		e.enqueue(message{event: driver.Event{Kind: driver.EventMouseMove, ID: id, Page: driver.Point{X: 3}, Coalesced: shared}})
+	}
+	for _, id := range []driver.NodeID{1, 2} {
+		e.enqueue(message{event: driver.Event{Kind: driver.EventMouseMove, ID: id, Page: driver.Point{X: 4 + driver.Points(id)}}})
+	}
+	got := e.take()
+	if len(got) != 2 {
+		t.Fatalf("took %d messages, want a move for each view", len(got))
+	}
+	for _, m := range got {
+		if c := m.event.Coalesced; len(c) != 3 || c[0].PagePosition.X != 1 || c[1].PagePosition.X != 2 || c[2].PagePosition.X != 3 {
+			t.Fatalf("view %d's move kept %+v", m.event.ID, c)
+		}
+	}
+	if full := shared[:cap(shared)]; full[2] != (driver.PointerSample{}) {
+		t.Fatalf("merging wrote past the shared samples: %+v", full[2])
+	}
+}

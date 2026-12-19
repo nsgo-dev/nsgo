@@ -415,8 +415,22 @@ func touchDefaults(e *TouchEvent) {
 		if p.Pointer == PointerUnknown {
 			p.Pointer = PointerTouch
 			p.Pressure = driver.DefaultPressure(!lifted || !p.Changed)
+			// The samples merged into a move were taken down.
+			p.SetCoalesced(pressSamples(p.Coalesced(), driver.DefaultPressure(true)))
 		}
 	}
+}
+
+// pressSamples returns samples of a device that senses no pressure at pressure, the default its event reports.
+func pressSamples(samples []PointerSample, pressure float32) []PointerSample {
+	if len(samples) == 0 {
+		return nil
+	}
+	out := slices.Clone(samples)
+	for i := range out {
+		out[i].Pressure = pressure
+	}
+	return out
 }
 
 // touchPosition uses the same native presentation snapshot for capture, bubbling, claims and responder callbacks, including a responder outside the changed finger's path. Older reports retain the static-layout fallback.

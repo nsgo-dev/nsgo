@@ -446,3 +446,38 @@ func TestTouchesCarryTheirDevicesStateAndMergedSamples(t *testing.T) {
 		t.Fatalf("fingers = %+v", touches)
 	}
 }
+
+func TestUnnamedDevicesSamplesTakeTheDefaultPressure(t *testing.T) {
+	var touches []Touch
+	var moves []MouseEvent
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{TestID: "pad", Style: Style{Height: Pt(100)},
+			OnTouch:     func(e TouchEvent) { touches = append(touches, e.Touches...) },
+			OnMouseMove: func(e MouseEvent) { moves = append(moves, e) }}
+	})
+	h.commit()
+	n := h.find("pad")
+	// The engine's queue keeps a merged move's position, at the raw pressure of a device the platform left unnamed.
+	merged := []PointerSample{{PagePosition: Point{X: 32, Y: 40}, Time: 10 * time.Millisecond}}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventTouch, Phase: GestureBegan, Touches: []Touch{{ID: 1, PagePosition: Point{X: 30, Y: 40}, Changed: true}}})
+	moved := Touch{ID: 1, PagePosition: Point{X: 34, Y: 40}, Changed: true}
+	moved.SetCoalesced(merged)
+	h.tree.Dispatch(driver.Event{Kind: driver.EventTouch, Phase: GestureChanged, Time: 20 * time.Millisecond, Touches: []Touch{moved}})
+	if len(touches) != 2 || len(touches[1].Coalesced()) != 1 || touches[1].Coalesced()[0].Pressure != 0.5 || touches[1].Pressure != 0.5 {
+		t.Fatalf("an unnamed finger's merged moves = %+v", touches)
+	}
+	if merged[0].Pressure != 0 {
+		t.Fatal("the platform's samples were changed in place")
+	}
+	for _, c := range []struct {
+		button MouseButton
+		want   float32
+	}{{MouseButtonLeft, 0.5}, {MouseButtonNone, 0}} {
+		moves = nil
+		h.tree.Dispatch(driver.Event{Kind: driver.EventMouseMove, ID: n.id, Point: Point{X: 34, Y: 40}, Page: Point{X: 34, Y: 40}, Button: c.button,
+			Coalesced: []PointerSample{{PagePosition: Point{X: 32, Y: 40}, Pressure: 0.9}}})
+		if len(moves) != 1 || len(moves[0].Coalesced()) != 1 || moves[0].Coalesced()[0].Pressure != c.want {
+			t.Fatalf("an unnamed mouse's merged moves with %v held = %+v", c.button, moves)
+		}
+	}
+}

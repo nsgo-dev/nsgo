@@ -71,8 +71,8 @@ type MouseButtonEvent struct {
 	// Clicks counts consecutive clicks of the button at the same place:
 	// 1 for a click, 2 for a double click, and 0 when a held button is
 	// released because the window lost focus.
-	Clicks int // PointerState is the device: the mouse, or a pen, with its
-	// pressure, tilt and buttons where the platform reports them.
+	Clicks int
+	// PointerState is the device: the mouse, or a pen, with its pressure, tilt and buttons where the platform reports them.
 	PointerState
 }
 
@@ -169,9 +169,13 @@ func pressOf(e driver.Event) PressEvent {
 }
 
 func mouseOf(e driver.Event) MouseEvent {
+	samples := e.Coalesced
+	if e.Pointer == PointerUnknown {
+		samples = pressSamples(samples, driver.DefaultPressure(e.Button != MouseButtonNone))
+	}
 	return MouseEvent{Position: e.Point, PagePosition: e.Page, Modifiers: e.Modifiers, PressedButton: e.Button,
 		PointerState: mouseDefaults(e.PointerState, e.Button != MouseButtonNone),
-		coalesced:    driver.SamplesRef(placeSamples(e.Coalesced, e.Point, e.Page))}
+		coalesced:    driver.SamplesRef(placeSamples(samples, e.Point, e.Page))}
 }
 
 func mouseButtonOf(e driver.Event, down bool) MouseButtonEvent {

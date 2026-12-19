@@ -474,17 +474,14 @@ const maxCoalesced = 256
 // changed fingers', before the samples m already has.
 func coalesceSamples(m *driver.Event, earlier driver.Event) {
 	keep := func(old []driver.PointerSample, s driver.PointerSample, own []driver.PointerSample) []driver.PointerSample {
-		// old belongs to the replaced move, so its array grows in place
-		// over a burst of merges. A finger only carried along by a merge
-		// stays where its last sample was, which is kept once.
-		out := old
+		// old may share its array with other events, such as a backend's samples handed to every view under the pointer, so it is clipped to copy on append and trimmed by reslicing, never written in place. A finger only carried along by a merge stays where its last sample was, which is kept once.
+		out := slices.Clip(old)
 		if n := len(old); n == 0 || !sameSample(old[n-1], s) {
 			out = append(out, s)
 		}
 		out = append(out, own...)
 		if n := len(out); n > maxCoalesced {
-			copy(out, out[n-maxCoalesced:])
-			out = out[:maxCoalesced]
+			out = out[n-maxCoalesced:]
 		}
 		return out
 	}

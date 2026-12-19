@@ -3193,6 +3193,9 @@ func (w *window) mouseMoved() {
 // reportMouseMove sends a move to where the mouse is to the views under it
 // that hear moves, innermost first.
 func (w *window) reportMouseMove() {
+	// The samples belong to the move that brought them: a modifier key's resent move has none.
+	samples := w.deviceSamples
+	w.deviceSamples = nil
 	root := w.view(w.root)
 	under, _ := viewsAt(root, w.pointer, func(v *view) bool { return v.events.Has(driver.EventMouseMove) }, nil)
 	if len(under) == 0 {
@@ -3202,7 +3205,7 @@ func (w *window) reportMouseMove() {
 	for _, v := range slices.Backward(under) {
 		local := v.surfacePoint(w.pointer)
 		w.engine.Dispatch(driver.Event{Kind: driver.EventMouseMove, ID: v.id, Point: local, Page: w.pointer, Modifiers: mods, Button: button,
-			PointerState: w.device, Coalesced: w.deviceSamples})
+			PointerState: w.device, Coalesced: samples})
 	}
 }
 
