@@ -138,7 +138,7 @@ func desktopNativeInputs(ctx context.Context, p *project, system, arch string) (
 			}
 		}
 	} else {
-		env := []string{"GOOS=" + system, "GOARCH=" + arch, "CGO_ENABLED=0"}
+		env := []string{"GOOS=" + system, "GOARCH=" + arch, cgoEnvValue(p.targetCgoEnabled(system + "_" + goArchName(arch)))}
 		tags, err := goTags(ctx, p, env)
 		if err != nil {
 			return "", err
@@ -394,7 +394,11 @@ func updateLinuxDevBinary(ctx context.Context, p *project, dir, arch string) err
 	tmp.Close()
 	defer os.Remove(tmpPath)
 
-	if err := goBuildWith(ctx, p, tmpPath, []string{"GOOS=linux", "GOARCH=" + arch, "CGO_ENABLED=0"}, buildExtra{target: "linux_" + goArchName(arch)}); err != nil {
+	env, err := desktopEnv(ctx, p, "linux", arch)
+	if err != nil {
+		return err
+	}
+	if err := goBuildWith(ctx, p, tmpPath, env, buildExtra{target: "linux_" + goArchName(arch)}); err != nil {
 		return err
 	}
 	if err := os.Chmod(tmpPath, 0o755); err != nil {

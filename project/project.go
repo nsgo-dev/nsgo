@@ -985,17 +985,18 @@ type Signing struct {
 
 // BuildConfig is nsgo.yaml's build section.
 type BuildConfig struct {
-	Output           string   `yaml:"output"`
-	Targets          []string `yaml:"targets"`
-	LDFlags          []string `yaml:"ldflags"`
-	Tags             []string `yaml:"tags"`
-	ReleaseTags      []string `yaml:"release_tags"`
-	Open             *bool    `yaml:"open"`
-	FPS              any      `yaml:"fps"`
-	Installers       *bool    `yaml:"installers"`
-	SkipInstallers   []string `yaml:"skip_installers"`
-	Jobs             int      `yaml:"jobs"`
-	HarmonyosBundles string   `yaml:"harmonyos_bundles"`
+	Output           string         `yaml:"output"`
+	Targets          []string       `yaml:"targets"`
+	LDFlags          []string       `yaml:"ldflags"`
+	Tags             []string       `yaml:"tags"`
+	ReleaseTags      []string       `yaml:"release_tags"`
+	Cgo              BuildCgoConfig `yaml:"cgo"`
+	Open             *bool          `yaml:"open"`
+	FPS              any            `yaml:"fps"`
+	Installers       *bool          `yaml:"installers"`
+	SkipInstallers   []string       `yaml:"skip_installers"`
+	Jobs             int            `yaml:"jobs"`
+	HarmonyosBundles string         `yaml:"harmonyos_bundles"`
 
 	// AllowResources lists exact project-relative files and dot-directories
 	// to include despite the default resource packaging checks.
@@ -1322,6 +1323,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}
 	c.Build.Targets = expanded
+	if err := c.validateBuildCgo(); err != nil {
+		return fmt.Errorf("nsgo.yaml: %w", err)
+	}
 	if err := c.resolveIcons(); err != nil {
 		return fmt.Errorf("nsgo.yaml: %w", err)
 	}

@@ -32,7 +32,7 @@ func collectProjectLicenses(ctx context.Context, p *project, target string) erro
 	if target == "macos_universal" {
 		p.noticeArchitectures = []string{"arm64", "amd64"}
 	}
-	env, err := vetEnv(ctx, target)
+	env, err := vetEnvFor(ctx, p, target)
 	if err != nil {
 		return err
 	}

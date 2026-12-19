@@ -88,7 +88,10 @@ func addLinuxKeyboard(ctx context.Context, p *project, dir, arch string) error {
 	binName := linuxKeyboardBinaryName(p)
 	if p.Keyboard.Main != "." {
 		out := filepath.Join(dir, binName)
-		env := []string{"GOOS=linux", "GOARCH=" + arch, "CGO_ENABLED=0"}
+		env, err := desktopEnv(ctx, p, "linux", arch)
+		if err != nil {
+			return err
+		}
 		tags, err := goTags(ctx, p, env)
 		if err != nil {
 			return err

@@ -60,7 +60,7 @@ func linkedDir(ctx context.Context, p *project, env []string, pkg string, extra 
 // its Contents/Frameworks, signed ad hoc as the app is; the app's own
 // signature then seals them.
 func addMacLibraries(ctx context.Context, p *project, app, arch string) error {
-	dir, err := linkedDir(ctx, p, []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0"}, ghosttyPackage)
+	dir, err := linkedDir(ctx, p, []string{"GOOS=darwin", "GOARCH=" + arch, cgoEnvValue(p.targetCgoEnabled("macos_" + goArchName(arch)))}, ghosttyPackage)
 	if err != nil {
 		return err
 	}
@@ -160,12 +160,12 @@ func copyLibrary(src, dst string) error {
 
 // addDesktopLibraries places terminal and package-declared libraries beside the executable before signing and installer assembly.
 func addDesktopLibraries(ctx context.Context, p *project, dir, system, arch string) error {
-	env := []string{"GOOS=" + system, "GOARCH=" + arch, "CGO_ENABLED=0"}
+	target := system + "_" + goArchName(arch)
+	env := []string{"GOOS=" + system, "GOARCH=" + arch, cgoEnvValue(p.targetCgoEnabled(target))}
 	source, err := linkedDir(ctx, p, env, ghosttyPackage)
 	if err != nil {
 		return err
 	}
-	target := system + "_" + goArchName(arch)
 	if source != "" {
 		name := "libghostty-vt.so"
 		if system == "windows" {

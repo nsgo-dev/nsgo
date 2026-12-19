@@ -6,11 +6,140 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 const mattnSQLite = "github.com/mattn/go-sqlite3"
+
+// targetCgoEnabled reports whether p enables cgo for target.
+func (p *project) targetCgoEnabled(target string) bool {
+	if p == nil {
+		var zero projectcfg.Config
+		return zero.CgoEnabled(target)
+	}
+	return p.Config.CgoEnabled(target)
+}
+
+func cgoEnvValue(enabled bool) string {
+	if enabled {
+		return "CGO_ENABLED=1"
+	}
+	return "CGO_ENABLED=0"
+}
+
+// quoteToolArg quotes s for Go's CC/CXX environment variables when it contains
+// whitespace or shell-significant quote characters.
+func quoteToolArg(s string) string {
+	if !strings.ContainsAny(s, " \t\n'\"\\") {
+		return s
+	}
+	return strconv.Quote(s)
+}
+
+// macOSEnv builds the Go build environment for macos_<arch>. With build.cgo
+// disabled it returns CGO_ENABLED=0; with cgo enabled it configures Xcode's
+// clang/clang++ with -isysroot, -arch and -mmacosx-version-min while
+// preserving user-supplied CC, CXX and CGO_* flags.
+func macOSEnv(ctx context.Context, p *project, arch, minimum string) ([]string, error) {
+	return macOSEnvForTarget(ctx, p, "macos_"+goArchName(arch), arch, minimum)
+}
+
+func macOSEnvForTarget(ctx context.Context, p *project, target, arch, minimum string) ([]string, error) {
+	if !p.targetCgoEnabled(target) {
+		return []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0"}, nil
+	}
+	if minimum == "" {
+		if p != nil {
+			var err error
+			minimum, err = p.appleMinimum(nil)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			minimum = macOSRuntimeMinimum
+		}
+	}
+	env := []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=1"}
+	needCC := os.Getenv("CC") == ""
+	needCXX := os.Getenv("CXX") == ""
+	if !needCC && !needCXX {
+		return env, nil
+	}
+	if runtime.GOOS != "darwin" && !hasCustomRunner(ctx) {
+		if !needCC {
+			return env, nil
+		}
+		return nil, fmt.Errorf("%s with build.cgo needs Xcode on macOS (or CC set in the environment)", target)
+	}
+	sdk, err := output(ctx, "xcrun", "--sdk", "macosx", "--show-sdk-path")
+	if err != nil {
+		return nil, fmt.Errorf("the macOS SDK needs Xcode: %w", err)
+	}
+	carch := arch
+	if carch == "amd64" {
+		carch = "x86_64"
+	}
+	flags := "-isysroot " + quoteToolArg(sdk) + " -arch " + carch + " -mmacosx-version-min=" + minimum
+	if needCC {
+		clang, err := output(ctx, "xcrun", "--sdk", "macosx", "-f", "clang")
+		if err != nil {
+			return nil, err
+		}
+		env = append(env, "CC="+quoteToolArg(clang)+" "+flags)
+	}
+	if needCXX {
+		clangxx, err := output(ctx, "xcrun", "--sdk", "macosx", "-f", "clang++")
+		if err != nil {
+			return nil, err
+		}
+		env = append(env, "CXX="+quoteToolArg(clangxx)+" "+flags)
+	}
+	return env, nil
+}
+
+// desktopEnv builds the Go build environment for a desktop target (macos, windows or linux).
+func desktopEnv(ctx context.Context, p *project, system, arch string) ([]string, error) {
+	if system == "darwin" || system == "macos" {
+		return macOSEnv(ctx, p, arch, "")
+	}
+	target := system + "_" + goArchName(arch)
+	return []string{"GOOS=" + system, "GOARCH=" + arch, cgoEnvValue(p.targetCgoEnabled(target))}, nil
+}
+
+// androidEnv builds the Go build environment for android_<arch>.
+func androidEnv(p *project, goarch string) ([]string, error) {
+	target := "android_" + goArchName(goarch)
+	if !p.targetCgoEnabled(target) {
+		return []string{"GOOS=android", "GOARCH=" + goarch, "CGO_ENABLED=0"}, nil
+	}
+	cc, err := androidClang(goarch)
+	if err != nil {
+		return nil, err
+	}
+	env := []string{"GOOS=android", "GOARCH=" + goarch, "CGO_ENABLED=1", "CC=" + cc}
+	if os.Getenv("CXX") == "" {
+		if cxx := androidClangXX(cc); cxx != "" {
+			env = append(env, "CXX="+cxx)
+		}
+	}
+	return env, nil
+}
+
+func androidClangXX(cc string) string {
+	cxx := cc + "++"
+	if base, ok := strings.CutSuffix(cc, ".cmd"); ok {
+		cxx = base + "++.cmd"
+	}
+	if info, err := os.Stat(cxx); err == nil && !info.IsDir() {
+		return cxx
+	}
+	return ""
+}
 
 // checksCgo reports whether NSGo deliberately disables cgo on this native build.
 // Do not change how Go selects packages on cgo-enabled or WebAssembly targets.
@@ -140,7 +269,7 @@ func cgoDiagnostics(selected map[string]bool, enabled []licensePackage) []cgoDia
 	_, stub := selected[mattnSQLite]
 	if stub {
 		ds = append(ds, cgoDiagnostic{
-			reason: mattnSQLite + " is a runtime stub without cgo; use pure-Go github.com/ncruces/go-sqlite3 (for GORM, use github.com/ncruces/go-sqlite3/gormlite instead of gorm.io/driver/sqlite)",
+			reason: mattnSQLite + " is a runtime stub without cgo; use pure-Go github.com/ncruces/go-sqlite3 (for GORM, use github.com/ncruces/go-sqlite3/gormlite instead of gorm.io/driver/sqlite), or opt in to cgo with build.cgo in nsgo.yaml",
 			refuse: true,
 		})
 	}
@@ -159,11 +288,11 @@ func cgoDiagnostics(selected map[string]bool, enabled []licensePackage) []cgoDia
 				pkg.CgoFiles[i] = filepath.Join(pkg.Dir, file)
 			}
 			ds = append(ds, cgoDiagnostic{
-				reason: fmt.Sprintf("app package %s contains cgo files %s; use purego and nsgo-natives.yaml for native code", path, strings.Join(pkg.CgoFiles, ", ")),
+				reason: fmt.Sprintf("app package %s contains cgo files %s; use purego and nsgo-natives.yaml for native code, or opt in to cgo with build.cgo in nsgo.yaml", path, strings.Join(pkg.CgoFiles, ", ")),
 				refuse: true,
 			})
 		} else if _, ok := selected[path]; ok {
-			ds = append(ds, cgoDiagnostic{reason: "dependency " + path + " builds without its cgo files; verify its pure-Go fallback"})
+			ds = append(ds, cgoDiagnostic{reason: "dependency " + path + " builds without its cgo files; verify its pure-Go fallback, or opt in to cgo with build.cgo in nsgo.yaml"})
 		}
 	}
 	return ds

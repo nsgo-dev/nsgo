@@ -234,7 +234,11 @@ func updateMacAppBinary(ctx context.Context, p *project, app, arch string) error
 	tmp.Close()
 	defer os.Remove(tmpPath)
 
-	if err := goBuildWith(ctx, p, tmpPath, []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0"}, buildExtra{target: "macos_" + goArchName(arch)}, "-macos="+minimum); err != nil {
+	env, err := macOSEnv(ctx, p, arch, minimum)
+	if err != nil {
+		return err
+	}
+	if err := goBuildWith(ctx, p, tmpPath, env, buildExtra{target: "macos_" + goArchName(arch)}, "-macos="+minimum); err != nil {
 		return err
 	}
 	if err := os.Chmod(tmpPath, 0o755); err != nil {
@@ -309,7 +313,7 @@ func macNativeInputs(ctx context.Context, p *project, arch string) (string, erro
 			}
 		}
 	} else {
-		env := []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0"}
+		env := []string{"GOOS=darwin", "GOARCH=" + arch, cgoEnvValue(p.targetCgoEnabled("macos_" + goArchName(arch)))}
 		tags, err := goTags(ctx, p, env)
 		if err != nil {
 			return "", err

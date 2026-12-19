@@ -69,9 +69,13 @@ func check(ctx context.Context, p *project, target string, jobs int) error {
 // checkHost vets p for the host and, in NSGo's own repository, the dev client.
 func checkHost(ctx context.Context, p *project, jobs int) error {
 	s := begin("vetting")
+	var hostEnv []string
 	if target := hostTargetName(); target != "" && !p.bare {
-		env, err := vetEnv(ctx, target)
+		env, err := vetEnvFor(ctx, p, target)
 		if err == nil {
+			if p.targetCgoEnabled(target) {
+				hostEnv = env
+			}
 			var warnings []string
 			warnings, err = checkTargetCgo(ctx, p, target, env)
 			for _, w := range warnings {
@@ -83,13 +87,13 @@ func checkHost(ctx context.Context, p *project, jobs int) error {
 			return err
 		}
 	}
-	if err := vetVariants(ctx, p, nil, nil, compileWorkers(1)); err != nil {
+	if err := vetVariants(ctx, p, hostEnv, nil, compileWorkers(1)); err != nil {
 		s.fail()
 		return err
 	}
 	s.done("vetted", "")
 	if target := hostTargetName(); target != "" {
-		for _, w := range checkLinkedModuleTargets(ctx, p, target, nil, nil) {
+		for _, w := range checkLinkedModuleTargets(ctx, p, target, hostEnv, nil) {
 			warn("%s", w)
 		}
 	}
@@ -315,12 +319,18 @@ func vetVariants(ctx context.Context, p *project, env, extra []string, jobs int,
 // checkTargetCgo uses the same package patterns and tag variants as vet, but
 // still probes both slices of a universal build even when vet runs only once.
 func checkTargetCgo(ctx context.Context, p *project, target string, env []string) ([]string, error) {
-	if !checksCgo(env) {
-		return nil, nil
-	}
-	envs := [][]string{env}
+	var envs [][]string
 	if target == "macos_universal" {
-		envs = append(envs, slices.Concat(env, []string{"GOARCH=amd64"}))
+		for _, arch := range []string{"arm64", "amd64"} {
+			if !p.targetCgoEnabled("macos_" + goArchName(arch)) {
+				envs = append(envs, []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0"})
+			}
+		}
+	} else if checksCgo(env) {
+		envs = [][]string{env}
+	}
+	if len(envs) == 0 {
+		return nil, nil
 	}
 	var warnings []string
 	var errs []error
@@ -430,7 +440,7 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 		if baseName == "" {
 			return []string{"./..."}, true
 		}
-		baseEnv, bErr := vetEnv(ctx, baseName)
+		baseEnv, bErr := vetEnvFor(ctx, p, baseName)
 		if bErr != nil || !slices.Equal(baseEnv, env) {
 			return []string{"./..."}, true
 		}
@@ -465,7 +475,7 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 		sets := []map[string]bool{idx.affectedSet(baseEval, overlayEval)}
 		if baseRunsOverlay {
 			if baseName := vetBaseTarget(name, activeNames); baseName != "" {
-				if baseEnv, bErr := vetEnv(ctx, baseName); bErr == nil && slices.Equal(baseEnv, env) {
+				if baseEnv, bErr := vetEnvFor(ctx, p, baseName); bErr == nil && slices.Equal(baseEnv, env) {
 					if baseOverlayTags, btErr := goTags(ctx, p, baseEnv, slices.Concat(targetTags(baseName), extraTags)...); btErr == nil {
 						baseOverlayEval := idx.eval(baseEnv, baseOverlayTags)
 						sets = append(sets, idx.affectedSet(baseOverlayEval, overlayEval))
@@ -545,7 +555,7 @@ func checkTargets(ctx context.Context, p *project, target string, jobs int) erro
 		}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			env, err := vetEnv(ctx, name)
+			env, err := vetEnvFor(ctx, p, name)
 			if err != nil && optional && ctx.Err() == nil {
 				outcomes[i].why = err.Error()
 				return
@@ -802,20 +812,27 @@ func targetSupportsAutomation(name string) bool {
 	return false
 }
 
-// vetEnv is the environment go vets a target's build in, as the target's build sets it; the tags its build adds are targetTags'.
+// vetEnv is the environment go vets a target's build in, using the default
+// (cgo-disabled) policy for opt-in native targets.
 func vetEnv(ctx context.Context, target string) ([]string, error) {
+	return vetEnvFor(ctx, nil, target)
+}
+
+// vetEnvFor is the environment go vets p's build for target in, honoring p's
+// build.cgo setting; the tags its build adds are targetTags'.
+func vetEnvFor(ctx context.Context, p *project, target string) ([]string, error) {
 	os, arch, _ := strings.Cut(target, "_")
 	switch os {
 	case "tui":
-		return tuiEnv(target)
+		return tuiEnvFor(ctx, p, target)
 	case "macos":
 		if target == "macos_universal" {
 			// The universal package builds the same Go source for both architectures and joins the binaries, so vet it once as arm64.
 			arch = "arm64"
 		}
-		return []string{"GOOS=darwin", "GOARCH=" + goArch(arch), "CGO_ENABLED=0"}, nil
+		return macOSEnv(ctx, p, goArch(arch), "")
 	case "windows", "linux":
-		return []string{"GOOS=" + os, "GOARCH=" + goArch(arch), "CGO_ENABLED=0"}, nil
+		return desktopEnv(ctx, p, os, goArch(arch))
 	case "web", "miniprogram", "minigame":
 		return []string{"GOOS=js", "GOARCH=wasm"}, nil
 	case "harmonyos":
@@ -826,14 +843,7 @@ func vetEnv(ctx context.Context, target string) ([]string, error) {
 	case "watchos":
 		return iosEnv(ctx, watchOS, arch == "simulator")
 	case "android":
-		if arch == "arm64" {
-			return []string{"GOOS=android", "GOARCH=arm64", "CGO_ENABLED=0"}, nil
-		}
-		cc, err := androidClang(goArch(arch))
-		if err != nil {
-			return nil, err
-		}
-		return []string{"GOOS=android", "GOARCH=" + goArch(arch), "CGO_ENABLED=1", "CC=" + cc}, nil
+		return androidEnv(p, goArch(arch))
 	}
 	return nil, fmt.Errorf("unknown target %q", target)
 }

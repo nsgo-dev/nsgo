@@ -24,7 +24,7 @@ A Go library that uses only pure-Go packages builds for every target, so prefer 
 
 ## Platform code
 
-Put each platform's code in files its build tags select, such as `cast_darwin.go` and `cast_windows.go`, behind one Go API. App code cannot use cgo.
+Put each platform's code in files its build tags select, such as `cast_darwin.go` and `cast_windows.go`, behind one Go API. App code builds without cgo by default; opt in per target with [`build.cgo`](building/configuration.md#flags-tags-and-linker-flags) in `nsgo.yaml` when a C library or binding requires it.
 
 Main-thread-only APIs go in a native component: register it with `nsgo.Run(root, nsgo.Component(name, factory))` and show it with `core.Native`. `Props` reach `SetProp`, `Ref.Command` reaches `Command`, and `NativeContext.Emit` reaches `OnEvent`. The gallery's [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) build one slider on each platform.
 

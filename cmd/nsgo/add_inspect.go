@@ -14,13 +14,16 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
-// addAppConfig is what nsgo add reads from the app's nsgo.yaml (or defaults when there is no nsgo.yaml): the expanded build targets, the app's build tags and its license policy.
+// addAppConfig is what nsgo add reads from the app's nsgo.yaml (or defaults when there is no nsgo.yaml): the expanded build targets, the app's build tags, its build.cgo setting and its license policy.
 type addAppConfig struct {
 	targets    []string // targets to inspect (Build.Targets, or hostTarget() without nsgo.yaml)
 	appTargets []string // Build.Targets from nsgo.yaml, nil when no nsgo.yaml exists
 	tags       []string
+	cgo        projectcfg.BuildCgoConfig
 	licenses   licensePolicy
 }
 
@@ -42,6 +45,7 @@ func loadAddAppConfig(cwd, modDir string) (*addAppConfig, error) {
 			targets:    p.Build.Targets,
 			appTargets: p.Build.Targets,
 			tags:       p.Build.Tags,
+			cgo:        p.Build.Cgo,
 			licenses:   p.Licenses,
 		}, nil
 	}
@@ -64,47 +68,50 @@ type addTargetSlice struct {
 	tags         []string
 }
 
-// addTargetSlices returns the listing slices for an expanded NSGo target without needing Xcode or an Android NDK, matching what nsgo build lists for that target.
+// addTargetSlices returns the listing slices for an expanded NSGo target without needing Xcode or an Android NDK, matching what nsgo build lists for that target under default cgo settings.
 func addTargetSlices(target string) ([]addTargetSlice, error) {
+	return addTargetSlicesFor(projectcfg.BuildCgoConfig{}, target)
+}
+
+// addTargetSlicesFor returns the listing slices for an expanded NSGo target without needing Xcode or an Android NDK, honoring cgo from nsgo.yaml's build.cgo.
+func addTargetSlicesFor(cgo projectcfg.BuildCgoConfig, target string) ([]addTargetSlice, error) {
+	cfg := projectcfg.Config{Build: projectcfg.BuildConfig{Cgo: cgo}}
+	cgoEnabled := cfg.CgoEnabled
 	switch target {
 	case "macos_universal":
 		return []addTargetSlice{
-			{nativeTarget: "macos_arm64", env: []string{"GOOS=darwin", "GOARCH=arm64", "CGO_ENABLED=0"}},
-			{nativeTarget: "macos_x64", env: []string{"GOOS=darwin", "GOARCH=amd64", "CGO_ENABLED=0"}},
+			{nativeTarget: "macos_arm64", env: []string{"GOOS=darwin", "GOARCH=arm64", cgoEnvValue(cgoEnabled("macos_arm64"))}},
+			{nativeTarget: "macos_x64", env: []string{"GOOS=darwin", "GOARCH=amd64", cgoEnvValue(cgoEnabled("macos_x64"))}},
 		}, nil
 	case "android_universal":
 		return []addTargetSlice{
-			{env: []string{"GOOS=android", "GOARCH=arm64", "CGO_ENABLED=0"}},
-			{env: []string{"GOOS=android", "GOARCH=amd64", "CGO_ENABLED=1"}},
+			{env: []string{"GOOS=android", "GOARCH=arm64", cgoEnvValue(cgoEnabled("android_arm64"))}},
+			{env: []string{"GOOS=android", "GOARCH=amd64", cgoEnvValue(cgoEnabled("android_x64"))}},
 		}, nil
 	}
 	sys, arch, _ := strings.Cut(target, "_")
 	switch sys {
 	case "tui":
-		env, err := tuiEnv(target)
+		env, err := tuiListEnv(cgoEnabled, target)
 		if err != nil {
 			return nil, err
 		}
 		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: env, tags: targetTags(target)}}, nil
 	case "macos":
-		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: []string{"GOOS=darwin", "GOARCH=" + goArch(arch), "CGO_ENABLED=0"}}}, nil
+		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: []string{"GOOS=darwin", "GOARCH=" + goArch(arch), cgoEnvValue(cgoEnabled(target))}}}, nil
 	case "windows", "linux":
-		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: []string{"GOOS=" + sys, "GOARCH=" + goArch(arch), "CGO_ENABLED=0"}}}, nil
+		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: []string{"GOOS=" + sys, "GOARCH=" + goArch(arch), cgoEnvValue(cgoEnabled(target))}}}, nil
 	case "web", "miniprogram", "minigame", "harmonyos":
 		return []addTargetSlice{{env: []string{"GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"}, tags: targetTags(target)}}, nil
 	case "ios", "tvos", "watchos":
 		goarch, _ := appleArch(runtime.GOARCH, arch == "simulator")
 		return []addTargetSlice{{nativeTarget: nativeTarget(target), env: []string{"GOOS=ios", "GOARCH=" + goarch, "CGO_ENABLED=1"}, tags: targetTags(target)}}, nil
 	case "android":
-		cgo := "0"
-		if arch != "arm64" {
-			cgo = "1"
-		}
-		return []addTargetSlice{{env: []string{"GOOS=android", "GOARCH=" + goArch(arch), "CGO_ENABLED=" + cgo}}}, nil
+		return []addTargetSlice{{env: []string{"GOOS=android", "GOARCH=" + goArch(arch), cgoEnvValue(cgoEnabled(target))}}}, nil
 	default:
 		// Fallback for a non-standard host OS when no nsgo.yaml exists.
 		if target == hostTarget() {
-			return []addTargetSlice{{env: []string{"GOOS=" + runtime.GOOS, "GOARCH=" + runtime.GOARCH, "CGO_ENABLED=0"}}}, nil
+			return []addTargetSlice{{env: []string{"GOOS=" + runtime.GOOS, "GOARCH=" + runtime.GOARCH, cgoEnvValue(cgoEnabled(target))}}}, nil
 		}
 		return nil, fmt.Errorf("unknown target %q", target)
 	}
@@ -262,7 +269,7 @@ func (p *addPlan) inspectItem(ctx context.Context, overlay string, item *addItem
 	var jobKeys []sliceKey
 	if len(pkgs) > 0 {
 		for i, target := range p.app.targets {
-			slicesForTarget, err := addTargetSlices(target)
+			slicesForTarget, err := addTargetSlicesFor(p.app.cgo, target)
 			if err != nil {
 				return nil, err
 			}

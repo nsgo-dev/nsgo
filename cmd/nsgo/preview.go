@@ -168,7 +168,7 @@ func (ps *previewSession) writeHost(ctx context.Context, p *project, initialLoca
 	} else if target == "android" {
 		target = "android_arm64"
 	}
-	env, err := vetEnv(ctx, target)
+	env, err := vetEnvFor(ctx, p, target)
 	if err != nil {
 		return err
 	}

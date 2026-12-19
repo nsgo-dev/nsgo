@@ -50,7 +50,7 @@ const copyStagingPrefix = ".nsgo-copy-"
 
 // copyVetEnv resolves the build environment for vetting a target; tests replace
 // it to simulate a host lacking a target's toolchain.
-var copyVetEnv = vetEnv
+var copyVetEnv = vetEnvFor
 
 // copyAppConfig holds the app-level settings loaded from nsgo.yaml when present.
 type copyAppConfig struct {
@@ -2205,7 +2205,7 @@ func (p *copyPlan) vetCopies(ctx context.Context) error {
 				p.vet.notVetted = append(p.vet.notVetted, struct{ target, reason string }{target, "needs macOS with Xcode"})
 				continue
 			}
-			tEnv, err := copyVetEnv(ctx, target)
+			tEnv, err := copyVetEnv(ctx, p.app.proj, target)
 			if err != nil {
 				if ctx.Err() != nil {
 					return ctx.Err()

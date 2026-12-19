@@ -61,15 +61,9 @@ func buildAndroidBinary(ctx context.Context, p *project, tmp, goarch string, ext
 		return nil, "", err
 	}
 	binary := filepath.Join(tmp, "libnsgo-"+goarch+".so")
-	env := []string{"GOOS=android", "GOARCH=" + goarch}
-	if goarch == "arm64" {
-		env = append(env, "CGO_ENABLED=0")
-	} else {
-		cc, err := androidClang(goarch)
-		if err != nil {
-			return nil, "", err
-		}
-		env = append(env, "CGO_ENABLED=1", "CC="+cc)
+	env, err := androidEnv(p, goarch)
+	if err != nil {
+		return nil, "", err
 	}
 	if err := goBuild(ctx, p, binary, env, extraLdflags...); err != nil {
 		return nil, "", err
@@ -371,11 +365,11 @@ const nsgoInternal = "github.com/nsgo-dev/nsgo/internal/"
 
 // androidGhosttyLibrary returns the prebuilt libghostty-vt for an app that links base/terminal. Android's loader searches the APK's ABI directory, so the library is a sibling of libnsgo.so rather than a Go-embedded payload.
 func androidGhosttyLibrary(ctx context.Context, p *project, goarch, abi string) (apk.File, error) {
-	// Only arm64 has a prebuild, and only arm64 builds without cgo: listing android/amd64 with CGO_ENABLED=0 fails, as it must link externally.
+	// Only arm64 has a prebuild.
 	if goarch != "arm64" {
 		return apk.File{}, nil
 	}
-	dir, err := linkedDir(ctx, p, []string{"GOOS=android", "GOARCH=" + goarch, "CGO_ENABLED=0"}, ghosttyPackage)
+	dir, err := linkedDir(ctx, p, []string{"GOOS=android", "GOARCH=" + goarch, cgoEnvValue(p.targetCgoEnabled("android_" + goArchName(goarch)))}, ghosttyPackage)
 	if err != nil {
 		return apk.File{}, err
 	}
@@ -405,10 +399,7 @@ func androidLibraries(ctx context.Context, p *project, goarch string, app []byte
 	if !bytes.Contains(app, []byte(geometryReader)) {
 		return nil, nil
 	}
-	cgo := "CGO_ENABLED=0"
-	if goarch != "arm64" {
-		cgo = "CGO_ENABLED=1"
-	}
+	cgo := cgoEnvValue(p.targetCgoEnabled("android_" + goArchName(goarch)))
 	reads, err := selectsGeometry(ctx, p, []string{"GOOS=android", "GOARCH=" + goarch, cgo})
 	if err != nil || !reads {
 		return nil, err
@@ -761,12 +752,17 @@ func androidABI(goarch string) (string, error) {
 	return "", fmt.Errorf("Android packages support arm64 and amd64, not %s", goarch)
 }
 
+var errNoNDK = errors.New("the x86_64 emulator target needs an Android NDK: install one with sdkmanager \"ndk;27.2.12479018\" and set ANDROID_NDK_HOME; arm64 devices and emulators need none")
+
 // androidClang finds the NDK's clang for one architecture. Go links
 // android/amd64 only with cgo, so the emulator target needs it; arm64
-// builds with Go alone.
+// builds with Go alone unless build.cgo opts in.
 func androidClang(goarch string) (string, error) {
 	ndk, err := findNDK()
 	if err != nil {
+		if goarch == "arm64" && errors.Is(err, errNoNDK) {
+			return "", errors.New("android_arm64 with build.cgo needs an Android NDK: install one with sdkmanager \"ndk;27.2.12479018\" and set ANDROID_NDK_HOME")
+		}
 		return "", err
 	}
 	name := androidTriple(goarch) + strconv.Itoa(androidAPI) + "-clang"
@@ -844,7 +840,7 @@ func findNDK() (string, error) {
 			}
 		}
 	}
-	return "", errors.New("the x86_64 emulator target needs an Android NDK: install one with sdkmanager \"ndk;27.2.12479018\" and set ANDROID_NDK_HOME; arm64 devices and emulators need none")
+	return "", errNoNDK
 }
 
 // isNDK reports whether dir holds the NDK's toolchain layout.

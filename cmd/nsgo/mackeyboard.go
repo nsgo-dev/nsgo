@@ -124,7 +124,10 @@ func addMacKeyboard(ctx context.Context, p *project, app, arch string) error {
 }
 
 func (p *project) buildMacKeyboard(ctx context.Context, arch, minimum, out string) error {
-	env := []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0"}
+	env, err := macOSEnv(ctx, p, arch, minimum)
+	if err != nil {
+		return err
+	}
 	tags, err := goTags(ctx, p, env)
 	if err != nil {
 		return err

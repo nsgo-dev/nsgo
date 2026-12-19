@@ -1126,7 +1126,7 @@ func listedPackagesUseThirdPartyNotices(pkgs []licensePackage, overlayFiles map[
 		if !slices.Contains(pkg.Imports, corePath) {
 			continue
 		}
-		for _, name := range pkg.GoFiles {
+		for _, name := range slices.Concat(pkg.GoFiles, pkg.CgoFiles) {
 			path := filepath.Join(pkg.Dir, name)
 			if !pkg.DepOnly {
 				if mapped, ok := overlayFiles[name]; ok {
@@ -1470,7 +1470,7 @@ func listedPackagesCoreFeatures(pkgs []licensePackage, overlayFiles map[string]s
 		checkWebView := !inFramework
 		checkGlass := !inFramework
 		checkImg := !inFramework
-		for _, name := range pkg.GoFiles {
+		for _, name := range slices.Concat(pkg.GoFiles, pkg.CgoFiles) {
 			fSel := checkSel
 			if p == nsgoModule+"/ui" && name == "textview.go" {
 				fSel = false
@@ -1764,7 +1764,11 @@ func buildMacApp(ctx context.Context, p *project, dir, arch string) (string, err
 	}
 	app := filepath.Join(dir, p.Name+".app")
 	bin := filepath.Join(app, "Contents", "MacOS", p.Name)
-	if err := goBuildWith(ctx, p, bin, []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0"}, buildExtra{target: "macos_" + goArchName(arch)}, "-macos="+minimum); err != nil {
+	env, err := macOSEnv(ctx, p, arch, minimum)
+	if err != nil {
+		return "", err
+	}
+	if err := goBuildWith(ctx, p, bin, env, buildExtra{target: "macos_" + goArchName(arch)}, "-macos="+minimum); err != nil {
 		return "", err
 	}
 	stage(ctx, "bundling the app")
@@ -1831,8 +1835,12 @@ func compileWindowsExe(ctx context.Context, p *project, dir, arch string) ([]byt
 	if err != nil {
 		return nil, err
 	}
+	env, err := desktopEnv(ctx, p, "windows", arch)
+	if err != nil {
+		return nil, err
+	}
 	err = goBuildWith(ctx, p, filepath.Join(dir, p.Name+".exe"),
-		[]string{"GOOS=windows", "GOARCH=" + arch, "CGO_ENABLED=0"},
+		env,
 		buildExtra{target: target, files: files}, "-H=windowsgui")
 	return syso, err
 }
@@ -1863,8 +1871,12 @@ func buildWindows(ctx context.Context, p *project, dir, arch string) error {
 
 // buildLinux writes <dir>/<name> with the resources, icon and the app's commands beside it.
 func buildLinux(ctx context.Context, p *project, dir, arch string) error {
+	env, err := desktopEnv(ctx, p, "linux", arch)
+	if err != nil {
+		return err
+	}
 	if err := goBuildWith(ctx, p, filepath.Join(dir, p.Name),
-		[]string{"GOOS=linux", "GOARCH=" + arch, "CGO_ENABLED=0"}, buildExtra{target: "linux_" + goArchName(arch)}); err != nil {
+		env, buildExtra{target: "linux_" + goArchName(arch)}); err != nil {
 		return err
 	}
 	stage(ctx, "copying resources")

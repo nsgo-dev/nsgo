@@ -336,6 +336,12 @@ var hostBackends = []string{
 func goListFor(ctx context.Context, p *project, target string, args ...string) ([]byte, error) {
 	var env []string
 	if target != "" {
+		switch target {
+		case "macos", "windows", "linux":
+			target = target + "_" + goArchName(runtime.GOARCH)
+		case "tui":
+			target = tuiTarget(runtime.GOOS, runtime.GOARCH)
+		}
 		goos, arch, _ := strings.Cut(target, "_")
 		switch goos {
 		case "ios", "tvos", "watchos":
@@ -343,10 +349,27 @@ func goListFor(ctx context.Context, p *project, target string, args ...string) (
 			goarch, _ := appleArch(runtime.GOARCH, arch == "simulator")
 			env = []string{"GOOS=ios", "GOARCH=" + goarch, "CGO_ENABLED=1"}
 		case "android":
-			env = []string{"GOOS=android", "GOARCH=arm64", "CGO_ENABLED=0"}
+			goarch := "arm64"
+			if arch != "" {
+				goarch = goArch(arch)
+			}
+			env = []string{"GOOS=android", "GOARCH=" + goarch, cgoEnvValue(p.targetCgoEnabled("android_" + goArchName(goarch)))}
+		case "macos":
+			goarch := goArch(arch)
+			if target == "macos_universal" {
+				goarch = "arm64"
+			}
+			env = []string{"GOOS=darwin", "GOARCH=" + goarch, cgoEnvValue(p.targetCgoEnabled("macos_" + goArchName(goarch)))}
+		case "windows", "linux":
+			env = []string{"GOOS=" + goos, "GOARCH=" + goArch(arch), cgoEnvValue(p.targetCgoEnabled(target))}
+		case "tui":
+			var err error
+			if env, err = tuiListEnv(p.targetCgoEnabled, target); err != nil {
+				return nil, err
+			}
 		default:
 			var err error
-			if env, err = vetEnv(ctx, target); err != nil {
+			if env, err = vetEnvFor(ctx, p, target); err != nil {
 				return nil, err
 			}
 		}

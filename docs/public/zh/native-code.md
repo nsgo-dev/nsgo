@@ -24,7 +24,7 @@ order: 58
 
 ## 平台代码
 
-把各平台的代码放在由构建标签选择的文件中，比如 `cast_darwin.go` 和 `cast_windows.go`，对外提供同一个 Go API。应用代码不能使用 cgo。
+把各平台的代码放在由构建标签选择的文件中，比如 `cast_darwin.go` 和 `cast_windows.go`，对外提供同一个 Go API。应用代码默认关闭 cgo；如 C 库或原生绑定确实需要，可在 `nsgo.yaml` 中用 [`build.cgo`](building/configuration.md#参数标签与链接器参数) 按目标启用。
 
 只能在主线程调用的 API 放进原生组件：用 `nsgo.Run(root, nsgo.Component(name, factory))` 注册，用 `core.Native` 显示。`Props` 传给 `SetProp`，`Ref.Command` 传给 `Command`，`NativeContext.Emit` 传给 `OnEvent`。在线体验的 [`components_*.go`](https://github.com/nsgo-dev/nsgo/tree/main/examples/gallery) 在每个平台上实现了同一个滑块。
 

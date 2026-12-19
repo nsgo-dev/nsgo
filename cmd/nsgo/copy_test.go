@@ -437,11 +437,11 @@ build:
 `,
 	})
 	prevVetEnv := copyVetEnv
-	copyVetEnv = func(ctx context.Context, target string) ([]string, error) {
+	copyVetEnv = func(ctx context.Context, proj *project, target string) ([]string, error) {
 		if target == "ios_simulator" {
 			return nil, errors.New("needs macOS with Xcode")
 		}
-		return prevVetEnv(ctx, target)
+		return prevVetEnv(ctx, proj, target)
 	}
 	t.Cleanup(func() { copyVetEnv = prevVetEnv })
 

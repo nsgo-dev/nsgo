@@ -159,7 +159,10 @@ func (ext quickLookExtension) add(ctx context.Context, p *project, app, arch, mi
 }
 
 func (p *project) buildQuickLook(ctx context.Context, ext quickLookExtension, arch, minimum, out string) error {
-	env := []string{"GOOS=darwin", "GOARCH=" + arch, "CGO_ENABLED=0"}
+	env, err := macOSEnv(ctx, p, arch, minimum)
+	if err != nil {
+		return err
+	}
 	tags, err := goTags(ctx, p, env)
 	if err != nil {
 		return err

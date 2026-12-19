@@ -89,14 +89,30 @@ func (p *project) addCommands(ctx context.Context, target, dir string) error {
 	return nil
 }
 
-// buildCommand builds c's Go package for target into out, as the app is built: with CGO_ENABLED=0 and the app's build tags, stripped and without file paths for a release.
+// buildCommand builds c's Go package for target into out, as the app is built: with the target's cgo setting and the app's build tags, stripped and without file paths for a release.
 func (p *project) buildCommand(ctx context.Context, c command, target, out string) error {
 	system, arch, _ := strings.Cut(target, "_")
-	goos := system
-	if goos == "macos" {
-		goos = "darwin"
+	var (
+		env     []string
+		ldflags []string
+		err     error
+	)
+	if system == "macos" {
+		minimum, minErr := p.appleMinimum(nil)
+		if minErr != nil {
+			return minErr
+		}
+		env, err = macOSEnv(ctx, p, goArch(arch), minimum)
+		if err != nil {
+			return err
+		}
+		ldflags = append(ldflags, "-macos="+minimum)
+	} else {
+		env, err = desktopEnv(ctx, p, system, goArch(arch))
+		if err != nil {
+			return err
+		}
 	}
-	env := []string{"GOOS=" + goos, "GOARCH=" + goArch(arch), "CGO_ENABLED=0"}
 	tags, err := goTags(ctx, p, env)
 	if err != nil {
 		return err
@@ -105,17 +121,9 @@ func (p *project) buildCommand(ctx context.Context, c command, target, out strin
 		return fmt.Errorf("commands: %s's package %s: %w", c.Name, c.Package, err)
 	}
 	args := append([]string{"build"}, tagsArgs(tags)...)
-	var ldflags []string
 	if p.Release {
 		args = append(args, "-trimpath", "-buildvcs=false")
 		ldflags = append(ldflags, "-s", "-w")
-	}
-	if system == "macos" {
-		minimum, err := p.appleMinimum(nil)
-		if err != nil {
-			return err
-		}
-		ldflags = append(ldflags, "-macos="+minimum)
 	}
 	args = append(args, "-ldflags", p.commandLdflags(c, ldflags...))
 	if err := goTool(ctx, p.Dir, env, append(args, "-o", out, "--", c.Package)...); err != nil {

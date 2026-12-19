@@ -22,24 +22,51 @@ func tuiTarget(goos, arch string) string {
 	return "tui_" + goos + "_" + goArchName(arch)
 }
 func tuiEnv(target string) ([]string, error) {
+	return tuiEnvFor(context.Background(), nil, target)
+}
+
+func tuiTargetSpec(target string) (canonical, goos, goarch string, err error) {
 	if target == "tui" {
 		target = tuiTarget(runtime.GOOS, runtime.GOARCH)
 	}
 	parts := strings.Split(target, "_")
 	if len(parts) != 3 || parts[0] != "tui" {
-		return nil, fmt.Errorf("invalid terminal target %q", target)
+		return "", "", "", fmt.Errorf("invalid terminal target %q", target)
 	}
 	osname := parts[1]
 	if osname == "macos" {
 		osname = "darwin"
 	}
 	if osname != "darwin" && osname != "linux" && osname != "windows" {
-		return nil, fmt.Errorf("invalid terminal OS %q", parts[1])
+		return "", "", "", fmt.Errorf("invalid terminal OS %q", parts[1])
 	}
 	if parts[2] != "arm64" && parts[2] != "x64" {
-		return nil, fmt.Errorf("invalid terminal architecture %q", parts[2])
+		return "", "", "", fmt.Errorf("invalid terminal architecture %q", parts[2])
 	}
-	return []string{"GOOS=" + osname, "GOARCH=" + goArch(parts[2]), "CGO_ENABLED=0"}, nil
+	return target, osname, goArch(parts[2]), nil
+}
+
+func tuiEnvFor(ctx context.Context, p *project, target string) ([]string, error) {
+	canonical, osname, arch, err := tuiTargetSpec(target)
+	if err != nil {
+		return nil, err
+	}
+	if osname == "darwin" {
+		return macOSEnvForTarget(ctx, p, canonical, arch, "")
+	}
+	return []string{"GOOS=" + osname, "GOARCH=" + arch, cgoEnvValue(p.targetCgoEnabled(canonical))}, nil
+}
+
+func tuiListEnv(cgoEnabled func(string) bool, target string) ([]string, error) {
+	canonical, osname, arch, err := tuiTargetSpec(target)
+	if err != nil {
+		return nil, err
+	}
+	enabled := false
+	if cgoEnabled != nil {
+		enabled = cgoEnabled(canonical)
+	}
+	return []string{"GOOS=" + osname, "GOARCH=" + arch, cgoEnvValue(enabled)}, nil
 }
 func tuiBinary(p *project, dir, target string) string {
 	extension := ""
@@ -52,7 +79,7 @@ func tuiBinary(p *project, dir, target string) string {
 // buildTUI makes a console executable and its resources, with no GUI
 // subsystem, platform toolkit, window metadata or installer.
 func buildTUI(ctx context.Context, p *project, dir, target string) error {
-	env, err := tuiEnv(target)
+	env, err := tuiEnvFor(ctx, p, target)
 	if err != nil {
 		return err
 	}

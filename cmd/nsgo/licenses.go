@@ -268,7 +268,7 @@ func (p *project) collectLicenseNoticesWith(ctx context.Context, target string, 
 // listLicensePackages runs go list -deps with goCmd in dir using fullEnv, tags, flags and overlay over pkgs, returning the decoded packages.
 func listLicensePackages(ctx context.Context, goCmd, dir string, fullEnv, tags, flags []string, overlay string, pkgs []string) ([]licensePackage, error) {
 	return listLinkedPackages(ctx, goCmd, dir, fullEnv, tags, flags, overlay, pkgs,
-		"ImportPath,Dir,Root,DepOnly,Standard,Module,Imports,GoFiles,EmbedFiles,Error", "for license notices")
+		"ImportPath,Dir,Root,DepOnly,Standard,Module,Imports,GoFiles,CgoFiles,EmbedFiles,Error", "for license notices")
 }
 
 func listLinkedPackages(ctx context.Context, goCmd, dir string, fullEnv, tags, flags []string, overlay string, pkgs []string, fields, purpose string) ([]licensePackage, error) {

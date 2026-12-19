@@ -27,6 +27,7 @@ build:
 
 - `build.tags`：每次构建、测试和检查都使用的 Go 构建标签。
 - `build.release_tags`：`nsgo build -release` 和商店构建额外使用的标签。
+- `build.cgo`：在 C 库或原生绑定确实需要时按目标启用 cgo（`CGO_ENABLED=1`）。设为 `true` 会为所有支持 cgo 的原生目标启用（不影响 `web` 等 WebAssembly 目标），设为 `false` 或省略则保持默认 `CGO_ENABLED=0`，也可写成目标或目标组列表（如 `[macos]` 或 `[macos_arm64, linux_x64]`）。启用后 macOS 使用 Xcode 的 `clang`，`android_arm64` 需要 Android NDK（`ANDROID_NDK_HOME`），Windows/Linux 使用本机或已配置的 `CC`/`CXX`/`CGO_*` 工具链。
 - `build.ldflags`：你的链接器参数，比如 `-X main.releaseDate=2026-11-17`。命令行上的 `-ldflags` 会追加到其后。
 
 `-h` 列出所有命令行参数。每个构建也接受 NSGo 的[运行时参数](../debugging.md#所有构建都接受的参数)。
@@ -145,6 +146,7 @@ build:
   output: dist
   tags: []              # 应用每次构建、测试和检查都使用的 Go 构建标签，例如 timetzdata
   release_tags: [release]  # 发布构建额外使用的 Go 构建标签
+  # cgo: false          # true 为所有原生目标启用 cgo，或列出目标/目标组，例如 [macos, linux_x64]
   ldflags: []           # 应用自己的链接器参数，例如 -X main.releaseDate=2026-11-17
   open: false           # true 时构建后打开输出目录
   installers: true      # false 时不生成磁盘映像、Windows 安装程序和 Linux 软件包
