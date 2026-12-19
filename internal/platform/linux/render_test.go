@@ -589,6 +589,25 @@ func TestAttachmentsPastTheLineLimitAreCut(t *testing.T) {
 	}
 }
 
+// TestMaxLinesCountsEveryParagraph caps a text of several paragraphs at
+// its line limit in all, not per paragraph as Pango's own limit does.
+func TestMaxLinesCountsEveryParagraph(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	w := &window{}
+	one := layoutText(t, w, &driver.AttributedText{Text: "aa", Style: textStyle}, 60).height
+	for _, text := range []string{"aa\nbb\ncc\ndd", "aaaa bbbb cccc dddd\nee\nff", "aa\nbbbb cccc dddd eeee\nff"} {
+		l := layoutText(t, w, &driver.AttributedText{Text: text, Style: textStyle, MaxLines: 2}, 60)
+		if lines := l.TextLines(); len(lines) != 2 {
+			t.Errorf("%q: %d lines, want 2", text, len(lines))
+		}
+		if l.height != 2*one {
+			t.Errorf("%q: height %v, want %v", text, l.height, 2*one)
+		}
+	}
+}
+
 // TestTextEllipsizesJustifiesAndReportsLines checks the ellipsis modes,
 // clipping, justified lines and the lines OnTextLayout reports.
 func TestTextEllipsizesJustifiesAndReportsLines(t *testing.T) {

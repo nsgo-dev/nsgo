@@ -492,8 +492,30 @@ func applyLayout(l uintptr, s *textSource, width driver.Points, drawn bool) {
 			mode = pangoEllipsizeMiddle
 		}
 		pangoLayoutSetEllipsize(l, mode)
-		pangoLayoutSetHeight(l, -int32(s.maxLines))
+		limitLines(l, s)
 	}
+}
+
+// limitLines caps l at s.maxLines lines in all. Pango counts a negative
+// height per paragraph, so a text of several paragraphs would keep that
+// many lines of each; past the limit, a positive height ending halfway
+// into the line after the last kept one cuts the layout as a whole, and
+// Pango ellipsizes the last line that fits. It runs again whenever l's
+// width changes, as the lines it keeps depend on it.
+func limitLines(l uintptr, s *textSource) {
+	n := int32(s.maxLines)
+	pangoLayoutSetHeight(l, -n)
+	if pangoLayoutGetLineCount(l) <= n {
+		return
+	}
+	iter := pangoLayoutGetIter(l)
+	defer pangoLayoutIterFree(iter)
+	var ink, logical pangoRectangle
+	for range n - 1 {
+		pangoLayoutIterNextLine(iter)
+	}
+	pangoLayoutIterGetLineExtents(iter, &ink, &logical)
+	pangoLayoutSetHeight(l, logical.Y+logical.Height+logical.Height/2)
 }
 
 // pangoWidth is the width Pango wraps and ellipsizes s at: none for a
@@ -671,6 +693,9 @@ func (p *preparedText) measureLocked(width driver.Points) driver.Size {
 		p.layout = newLayout(p.w.measureContext(p.style.RTL), &p.textSource, width)
 	} else {
 		pangoLayoutSetWidth(p.layout, limit)
+		if p.maxLines > 0 {
+			limitLines(p.layout, &p.textSource)
+		}
 	}
 	alignRuns(p.layout, &p.textSource)
 	var w, h int32
