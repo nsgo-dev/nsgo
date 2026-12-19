@@ -407,11 +407,20 @@ type Options struct {
 	Perf bool
 	// Updates is how the app updates (updates.go).
 	Updates updates.Config
+	// StrictSingleInstance claims an exclusive lock in NSGO_DATA_DIR before starting the app and refuses to start if another process holds it or the lock cannot be taken (nsgo.yaml's single_instance: strict).
+	StrictSingleInstance bool
 }
 
 // Run serves app to the Java runtime over standard input and output until
 // the runtime closes them. Call it from main.
 func Run(app engine.App, opts Options) {
+	if opts.StrictSingleInstance {
+		lock, ok := claimStrictInstance(os.Getenv("NSGO_DATA_DIR"))
+		if !ok {
+			return
+		}
+		defer lock.Close()
+	}
 	updateConfig = opts.Updates
 	s := connect(opts)
 	setLiveSurface(s)

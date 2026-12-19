@@ -149,7 +149,7 @@ var layers = []struct {
 	{"internal/platform/vkgpu", []string{"internal/driver", "internal/purego", "internal/shaderir/"}},
 	// The WebGL 2 GPU backend the web's GPU views fall back to and mini games draw with.
 	{"internal/platform/webgl", []string{"internal/driver", "internal/shaderir/"}},
-	{"internal/platform/", append([]string{"internal/driver", "internal/engine", "internal/testhost", "desktop/locales", "mobile/locales"}, platformShared...)},
+	{"internal/platform/", append([]string{"internal/driver", "internal/engine", "internal/filelock", "internal/testhost", "desktop/locales", "mobile/locales"}, platformShared...)},
 	// System keyboard extension types, session proxy and options; nsgo.RunKeyboard runs them on macOS, iOS and Linux.
 	{"keyboard", []string{"core", "internal/driver"}},
 	// Headless browser tests reuse the browser asset reader. Windowless rendering and text measurement reuse the host's native canvas and text player without starting a platform host; core still imports no backend.

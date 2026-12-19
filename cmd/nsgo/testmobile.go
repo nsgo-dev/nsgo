@@ -678,7 +678,7 @@ func newAndroidTestRunner(ctx context.Context, d device, id string, timeout time
 				cmd.Wait()
 				stop(context.Background())
 			}()
-			if err := d.run(runCtx, "shell", "am", "start", "-S", "-n", id+androidComponent,
+			if err := d.run(runCtx, "shell", "am", "start", "-S", "--activity-clear-task", "-n", id+androidComponent,
 				"--es", "nsgo.test", base64.StdEncoding.EncodeToString(payload)); err != nil {
 				if runCtx.Err() != nil {
 					cmd.Process.Kill()

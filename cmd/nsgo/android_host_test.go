@@ -269,7 +269,7 @@ func TestAndroidHostSessionFastReloadOverADB(t *testing.T) {
 
 func TestAndroidHostStartArgs(t *testing.T) {
 	plain := androidHostStartArgs("dev.example.demo", devOptions{})
-	wantPlain := []string{"shell", "am", "start", "-W", "-S", "-n", "dev.example.demo" + androidComponent}
+	wantPlain := []string{"shell", "am", "start", "-W", "-S", "--activity-clear-task", "-n", "dev.example.demo" + androidComponent}
 	if !slices.Equal(plain, wantPlain) {
 		t.Fatalf("plain args = %v, want %v", plain, wantPlain)
 	}

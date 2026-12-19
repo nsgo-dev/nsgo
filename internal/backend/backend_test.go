@@ -89,4 +89,11 @@ func TestDesktopBackendsSkipSingleInstanceInDev(t *testing.T) {
 			t.Errorf("%s does not pass StrictSingleInstance: strictInstance()", file)
 		}
 	}
+	data, err := os.ReadFile("run_androidruntime.go")
+	if err != nil {
+		t.Fatalf("read run_androidruntime.go: %v", err)
+	}
+	if !strings.Contains(string(data), "StrictSingleInstance: strictInstance()") {
+		t.Error("run_androidruntime.go does not pass StrictSingleInstance: strictInstance()")
+	}
 }

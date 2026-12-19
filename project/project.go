@@ -108,7 +108,7 @@ type Config struct {
 	// URLSchemes are the schemes of the app's own links, which its desktop, iOS
 	// and Android packages register.
 	URLSchemes []string `yaml:"url_schemes"`
-	// SingleInstance is "strict" for an app whose data two of its processes must never share, such as a database: on macOS, Windows and Linux its dev builds claim the single-instance lock too, quitting rather than handing their launch to a running copy, a lock it cannot take keeps it from starting, and nsgo dev stops the old process before it starts a reloaded one. Empty keeps the default, where dev builds run beside any copy.
+	// SingleInstance is "strict" for an app whose data two of its processes must never share, such as a database: on macOS, Windows and Linux its dev builds claim the single-instance lock too, quitting rather than handing their launch to a running copy, a lock it cannot take keeps it from starting, and nsgo dev stops the old process before it starts a reloaded one. On Android the app's process locks a file in NSGO_DATA_DIR and does not start while another process holds it. Empty keeps the default, where dev builds run beside any copy.
 	SingleInstance string `yaml:"single_instance"`
 	// AppLinks are the HTTPS hosts associated with the full app on iOS and
 	// Android; the app's server supplies their association files.

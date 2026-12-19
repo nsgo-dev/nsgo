@@ -31,6 +31,8 @@ public class NsgoActivity extends Activity {
      * The view of an activity that ended while the app's overlays over other apps or its background location streams kept its process running, as when the user removes the app's task, or that the system relaunches, which the next activity shows again: the engine serves the one view that first attached to it, so the view moves to the new activity, its context wrapping that one. Null otherwise.
      */
     private static NsgoView kept;
+    /** The live standalone NsgoActivity holding a view, so a replacing activity can hand off or stop its engine before starting another. */
+    private static NsgoActivity active;
 
     private NsgoView view;
     private AndroidHostDev devHost;
@@ -66,12 +68,24 @@ public class NsgoActivity extends Activity {
         boolean share = isShare(intent.getAction());
         NsgoView again = kept;
         kept = null;
+        if (active != null && active != this) {
+            NsgoActivity previous = active;
+            active = null;
+            if (again == null) {
+                again = previous.handOffForReplacement();
+            } else {
+                previous.stopForReplacement();
+            }
+        }
+        active = this;
         if (again != null && again.keptOffScreen()) {
             ((MutableContextWrapper) again.getContext()).setBaseContext(this);
             view = again;
+            view.setStandalone(true);
             view.showAgain();
         } else {
             view = new NsgoView(new MutableContextWrapper(this));
+            view.setStandalone(true);
             if (!share) {
                 view.setFlags(intent.getExtras());
                 view.setTest(intent.getStringExtra(TestAgent.EXTRA));
@@ -269,19 +283,47 @@ public class NsgoActivity extends Activity {
         if (view != null) view.onUserLeaveHint();
     }
 
+    /** Hands off a view kept alive by a foreground keeper to a replacing NsgoActivity, or stops its engine and finishes this activity first. */
+    private NsgoView handOffForReplacement() {
+        NsgoView current = view;
+        if (current != null && current.keepOffScreen()) {
+            view = null;
+            if (current.getParent() instanceof ViewGroup) {
+                ((ViewGroup) current.getParent()).removeView(current);
+            }
+            ((MutableContextWrapper) current.getContext()).setBaseContext(new ContextThemeWrapper(getApplicationContext(), theme));
+            if (!isFinishing()) finish();
+            return current;
+        }
+        stopForReplacement();
+        return null;
+    }
+
+    /** Stops this activity's view and engine before a replacing NsgoActivity starts another. */
+    private void stopForReplacement() {
+        NsgoView current = view;
+        view = null;
+        if (current != null) current.stop();
+        if (!isFinishing()) finish();
+    }
+
     /** Ends the app with the activity unless the system relaunches the activity, or an overlay, a background location stream or a recording keeps the app running for the next one. */
     @Override
     protected void onDestroy() {
+        if (active == this) active = null;
         if (devHost != null) {
             devHost.close();
             if (view != null) view.stopHostView();
-        } else if (isChangingConfigurations() && view.keepForRelaunch() || view.keepOffScreen()) {
-            ((ViewGroup) view.getParent()).removeView(view);
+        } else if (view != null && (isChangingConfigurations() && view.keepForRelaunch() || view.keepOffScreen())) {
+            if (view.getParent() instanceof ViewGroup) {
+                ((ViewGroup) view.getParent()).removeView(view);
+            }
             ((MutableContextWrapper) view.getContext()).setBaseContext(new ContextThemeWrapper(getApplicationContext(), theme));
             kept = view;
-        } else {
+        } else if (view != null) {
             view.stop();
         }
+        view = null;
         super.onDestroy();
     }
 }

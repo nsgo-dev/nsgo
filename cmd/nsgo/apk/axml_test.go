@@ -122,6 +122,20 @@ func TestEncodeManifest(t *testing.T) {
 	}
 }
 
+func TestEncodeManifestDefaultLaunchMode(t *testing.T) {
+	if !bytes.Contains(androidruntime.Manifest, []byte(`android:launchMode="singleTask"`)) {
+		t.Fatal("runtime AndroidManifest.xml does not declare android:launchMode=\"singleTask\"")
+	}
+	data, err := EncodeManifest(androidruntime.Manifest, Manifest{Package: "dev.oneo.nsgo.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	activity := decodeXML(t, data).root.child(t, "application").child(t, "activity")
+	if attr := activity.attr(t, "launchMode"); attr.kind != typeInt || attr.data != 2 {
+		t.Fatalf("default launchMode = %+v, want singleTask (2) as an integer", attr)
+	}
+}
+
 func TestEncodeManifestURLSchemes(t *testing.T) {
 	manifest := Manifest{Package: "dev.oneo.nsgo.test"}
 	for _, schemes := range [][]string{nil, {"myapp", "myapp-dev"}} {
@@ -142,16 +156,11 @@ func TestEncodeManifestURLSchemes(t *testing.T) {
 			launcher.child(t, "category").string(t, "name") != "android.intent.category.LAUNCHER" {
 			t.Fatal("the launcher filter changed")
 		}
-		if len(schemes) == 0 {
-			for _, attr := range activity.attrs {
-				if attr.id == androidAttrs["launchMode"].id {
-					t.Fatal("an app without URL schemes changes the default launch mode")
-				}
-			}
-			continue
-		}
 		if attr := activity.attr(t, "launchMode"); attr.kind != typeInt || attr.data != 2 {
 			t.Fatalf("launchMode = %+v, want singleTask as an integer", attr)
+		}
+		if len(schemes) == 0 {
+			continue
 		}
 		for i, scheme := range schemes {
 			filter := activity.kids[i+1]

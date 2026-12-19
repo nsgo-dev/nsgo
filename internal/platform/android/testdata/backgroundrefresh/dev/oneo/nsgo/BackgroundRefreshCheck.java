@@ -77,6 +77,7 @@ public final class BackgroundRefreshCheck {
         // A view takes over the engine a run started: the run ends without ending it.
         BackgroundRefreshService service = new BackgroundRefreshService();
         NsgoEngine engine = start(service);
+        expect(engine.exclusive, "background refresh did not start its headless engine exclusively");
         expect(engine.served, "the engine serves no messages without a view");
         expect(engine.hasProcessHandler(), "the headless engine has no ProcessHandler for Secrets");
         expect(BackgroundRefreshService.adopt() == engine, "the view did not get the running engine");

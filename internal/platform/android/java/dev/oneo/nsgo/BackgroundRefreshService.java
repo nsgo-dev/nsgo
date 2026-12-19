@@ -113,28 +113,31 @@ public final class BackgroundRefreshService extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters params) {
-        NsgoEngine engine = NsgoEngine.running();
-        boolean started = false;
-        if (engine == null) {
-            engine = new NsgoEngine(getApplicationContext());
-            engine.setProcessHandler(NsgoView.createProcessHandler(engine));
-            try {
-                engine.start(NsgoView.processBuilder(this, Collections.emptyList(), null));
-            } catch (IOException | RuntimeException e) {
-                Log.w(TAG, "cannot start the app for a background refresh", e);
-                engine.destroy();
-                return false;
-            }
-            engine.serveWithoutSurface();
-            started = true;
-        }
+        NsgoEngine engine;
         Run run;
-        synchronized (BackgroundRefreshService.class) {
-            if (started) headless = engine;
-            // A run keeps an engine whose last run just ended.
-            if (engine == headless) headlessEnding = false;
-            run = new Run(++nextRun, this, params, engine);
-            runs.put(run.id, run);
+        synchronized (NsgoEngine.startLock) {
+            engine = NsgoEngine.running();
+            boolean started = false;
+            if (engine == null) {
+                engine = new NsgoEngine(getApplicationContext());
+                engine.setProcessHandler(NsgoView.createProcessHandler(engine));
+                try {
+                    engine.startExclusive(NsgoView.processBuilder(this, Collections.emptyList(), null));
+                } catch (IOException | RuntimeException e) {
+                    Log.w(TAG, "cannot start the app for a background refresh", e);
+                    engine.destroy();
+                    return false;
+                }
+                engine.serveWithoutSurface();
+                started = true;
+            }
+            synchronized (BackgroundRefreshService.class) {
+                if (started) headless = engine;
+                // A run keeps an engine whose last run just ended.
+                if (engine == headless) headlessEnding = false;
+                run = new Run(++nextRun, this, params, engine);
+                runs.put(run.id, run);
+            }
         }
         String kind = params != null && params.getJobId() == PROCESSING_JOB_ID ? "processing" : "refresh";
         if (!engine.write(Protocol.BACKGROUND_REFRESH, report(new JSONObjectBuilder().put("op", "run").put("run", run.id).put("kind", kind)))) {
