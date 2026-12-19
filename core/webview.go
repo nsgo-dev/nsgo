@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -71,7 +70,7 @@ type WebView struct {
 	Media WebMedia
 	// Subresources, when set, are the only subresources the pages may load, refused by the platform as they start: scripts, stylesheets, images, fonts, media, fetch and XMLHttpRequest, WebSockets and frames, whatever page the view shows. The top-level page is not one; Access holds where it goes. An empty WebSubresources lets a page load nothing; nil keeps the platform's own behavior. It is read when the native view is first made, as Incognito is. Platforms differ in what they hold to it: Windows and Android always load data: and blob: URLs, which WebView2 and Android WebView raise no request for, and Android WebSockets (docs/architecture/native-views.md#subresources).
 	Subresources *WebSubresources
-	// AllowNavigation, when not nil, narrows for this view alone the hosts its pages may show and navigate to at the top level, the source and Ref.Load included: patterns as Access.WebHosts writes them ("*", "*.example.com" or a host), which the platform holds the view to as it holds a scope's, intersected with what the scope's Access grants, never widening it. An empty list refuses every http and https page; a pattern that does not read is dropped with a warning. Without an Access the view is held as a scope's would be with every page scheme allowed: about:, blob: and data: pages and the schemes the app serves load, and file: pages, which no host names, do not. It is read as the view is made.
+	// AllowNavigation, when not nil, narrows for this view alone the hosts its pages may show and navigate to at the top level, the source and Ref.Load included, whose HTML loses a base URL it leaves out: patterns as Access.WebHosts writes them ("*", "*.example.com" or a host), which the platform holds the view to as it holds a scope's, intersected with what the scope's Access grants, never widening it. An empty list refuses every http and https page. Where Env.WebViewCapabilities().FilterNavigation is false, as on the web, a URL source of a view narrowed to anything but "*" fails closed with ErrWebRestrictionUnsupported. A pattern that does not read is dropped with a warning. Without an Access the view is held as a scope's would be with every page scheme allowed: about:, blob: and data: pages and the schemes the app serves load, and file: pages, which no host names, do not. It is read as the view is made.
 	AllowNavigation []string
 	// PreserveState opts into checkpointing and restoring non-sensitive navigation history across native view detach and reattach on Android (such as Activity recreation). Ignored when Incognito is true; form inputs and private page data are never persisted, and a failed restore falls back to loading Source. Defaults to false.
 	PreserveState bool
@@ -192,27 +191,19 @@ func (wn *webNode) navigationHosts(a Access) string {
 	return strings.Join(hosts, " ")
 }
 
-// narrowedOut reports whether AllowNavigation keeps wn from loading src: an http or https URL of a host hosts, space-separated, leave out.
-func (wn *webNode) narrowedOut(hosts, src string) bool {
-	if wn.hosts == nil {
-		return false
-	}
-	u, err := url.Parse(src)
-	if err != nil {
-		return false
-	}
-	switch strings.ToLower(u.Scheme) {
-	case "http", "https":
-		return !driver.AllowsHost(strings.Fields(hosts), u.Hostname())
-	}
-	return false
+// narrowedOut reports whether AllowNavigation keeps wn from starting the app's own load of rawURL under c, its config narrowed: one SourceNavigable refuses, which a URL that does not parse and a file: one are. Core asks it itself, as Android does not hold the app's own loads to the config.
+func (wn *webNode) narrowedOut(c *driver.WebConfig, rawURL string) bool {
+	return wn.hosts != nil && rawURL != "" && !c.SourceNavigable(rawURL)
 }
 
-// narrowWeb empties c's source when AllowNavigation leaves out its host, as an Access refusing it would, reporting OnError once for each source refused.
+// narrowWeb empties c's source when AllowNavigation leaves it out, as an Access refusing it would, reporting OnError once for each source refused, and drops a base URL it leaves out, as an Access does.
 func (t *Tree) narrowWeb(n *node, c *driver.WebConfig) {
 	wn := n.web
+	if wn.narrowedOut(c, c.Source.BaseURL) {
+		c.Source.BaseURL = ""
+	}
 	src := c.Source.Src
-	if !wn.narrowedOut(c.Hosts, src) {
+	if !wn.narrowedOut(c, src) {
 		return
 	}
 	c.Source.Src = ""
@@ -232,9 +223,11 @@ func narrowedError(src string) *WebError {
 func allowNavigation(patterns []string) []string {
 	out := make([]string, 0, len(patterns))
 	for _, p := range patterns {
+		// "*" stands alone: the trailing dot is trimmed only from a pattern that is not, so "*." does not read as it.
+		wild := p == "*"
 		host := strings.ToLower(strings.TrimSuffix(p, "."))
 		rest := strings.TrimPrefix(host, "*.")
-		if host != "*" && (rest == "" || strings.ContainsAny(rest, "* \t\n\r/\\@?#")) {
+		if !wild && (rest == "" || strings.ContainsAny(rest, "* \t\n\r/\\@?#")) {
 			logging.Warnf("nsgo: WebView.AllowNavigation: %q is no host pattern, such as example.com or *.example.com", p)
 			continue
 		}
@@ -552,7 +545,10 @@ func (r *Ref) Load(src WebSource) {
 			eff.Schemes = strings.Join(webSchemes(a), " ")
 		}
 	}
-	if wn.narrowedOut(eff.Hosts, src.Src) {
+	if wn.narrowedOut(&eff, src.BaseURL) {
+		src.BaseURL = ""
+	}
+	if wn.narrowedOut(&eff, src.Src) {
 		r.t.reportWebError(r.n, narrowedError(src.Src))
 		return
 	}

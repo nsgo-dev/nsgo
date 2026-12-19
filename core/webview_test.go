@@ -942,3 +942,51 @@ func TestEmptyAllowNavigationRefusesEveryWebPage(t *testing.T) {
 		t.Fatalf("a web page loaded: %v", b.Items)
 	}
 }
+
+// TestAllowNavigationRefusesWhatItCannotRead refuses, without an Access, a source and a Ref.Load that do not parse or whose scheme names no host, such as file:, as Android loads the app's own sources unchecked, and drops a base URL the list leaves out.
+func TestAllowNavigationRefusesWhatItCannotRead(t *testing.T) {
+	for _, src := range []string{`https://evil.io\@ok.com/`, " https://evil.io/", "\thttps://evil.io/", "file:///etc/hosts", "evil.io/page"} {
+		var ref Ref
+		var failures []error
+		h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+			return WebView{Ref: &ref, Source: WebSrc(src), AllowNavigation: []string{"ok.com"},
+				OnError: func(err error) { failures = append(failures, err) }}
+		})
+		if web := sentWeb(h.commit()); web == nil || web.Source.Src != "about:blank" {
+			t.Fatalf("source %q is sent %+v", src, web)
+		}
+		h.drain()
+		if len(failures) != 1 {
+			t.Fatalf("source %q: OnError heard %v, want one refusal", src, failures)
+		}
+		ref.Load(WebSrc(src))
+		if b := h.commit(); len(b.Items) != 0 {
+			t.Fatalf("Ref.Load(%q) sent %v", src, b.Items)
+		}
+	}
+
+	var ref Ref
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		cx.ProvideAccess(hostsAccess{hosts: []string{"*.example.com"}})
+		return WebView{Ref: &ref, Source: WebHTML("<p>", "https://other.example.com/"), AllowNavigation: []string{"api.example.com"}}
+	})
+	if web := sentWeb(h.commit()); web == nil || web.Source.HTML != "<p>" || web.Source.BaseURL != "" {
+		t.Fatalf("HTML with a base URL the list leaves out is sent %+v", web)
+	}
+	ref.Load(WebHTML("<p>", "https://other.example.com/"))
+	b := h.commit()
+	if len(b.Items) != 1 || b.Items[0].WebCommand != driver.WebLoad || b.Items[0].Payload.(*WebSource).BaseURL != "" {
+		t.Fatalf("Ref.Load of HTML with a base URL the list leaves out sent %v", b.Items)
+	}
+	ref.Load(WebHTML("<p>", "https://api.example.com/"))
+	if b := h.commit(); len(b.Items) != 1 || b.Items[0].Payload.(*WebSource).BaseURL != "https://api.example.com/" {
+		t.Fatalf("Ref.Load of HTML with an allowed base URL sent %v", b.Items)
+	}
+}
+
+// TestAllowNavigationDropsATrailingDotWildcard drops "*.", which names no host, rather than reading it as "*".
+func TestAllowNavigationDropsATrailingDotWildcard(t *testing.T) {
+	if got := allowNavigation([]string{"*.", ".", "*", "Example.com."}); !slices.Equal(got, []string{"*", "example.com"}) {
+		t.Fatalf("allowNavigation = %q", got)
+	}
+}

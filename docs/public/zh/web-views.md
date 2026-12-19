@@ -24,7 +24,7 @@ tvOS 和小程序没有网页视图：那里 `cx.Env().HasWebView()` 为 false�
 
 - **摄像头和麦克风**：把 `Media` 设为 `core.WebCamera`、`core.WebMicrophone` 或两者，并在 `nsgo.yaml` 中声明权限（[系统权限](permissions.md)）。在 Web 上只有其他网站的页面能采集，HTML 没有来源，不能采集。
 - **页面能加载什么**：`Subresources` 限制脚本、图片和请求，比如对不是你写的 HTML 用 `&core.WebSubresources{Schemes: []string{"data"}}`。
-- **页面能去哪里**：`AllowNavigation` 把一个视图限制在 `[]string{"example.com", "*.example.com"}` 这样的主机上：它的来源、`Ref.Load` 以及顶层导航到的页面。在有 `Access` 的作用域中，它收窄作用域授予的主机，从不放宽；空列表拒绝所有网页。
+- **页面能去哪里**：`AllowNavigation` 把一个视图限制在 `[]string{"example.com", "*.example.com"}` 这样的主机上：它的来源、`Ref.Load` 以及顶层导航到的页面。在有 `Access` 的作用域中，它收窄作用域授予的主机，从不放宽；空列表拒绝所有网页。列表未包含的基础 URL 会从 HTML 中去掉；在 `WebViewCapabilities().FilterNavigation` 为 false 的目标（Web）上，除非列表是 `"*"`，URL 来源会以 `core.ErrWebRestrictionUnsupported` 失败关闭。
 - **弹窗**：`OnOpenWindow` 接收新窗口请求，由你打开 URL 或忽略。
 - **下载**：`OnDownload` 把文件保存到应用的数据目录；没有它时下载会被取消。
 - **声音**：`Muted` 让页面静音。
