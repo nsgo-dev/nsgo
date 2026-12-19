@@ -581,3 +581,23 @@ echo "pacman $@" >> '`+mgrLog+`'
 		t.Fatalf("AppImage mode = %v, %v", info.Mode(), err)
 	}
 }
+
+// A patch applies only to the AppImage the update replaces, as the files dpkg or pacman installed are no package.
+func TestPatchBaseIsTheAppImageTheUpdateReplaces(t *testing.T) {
+	image := driver.UpdateOrigin{Kind: driver.UpdateOriginAppImage, Path: "/home/me/Hello.AppImage", Writable: true}
+	useConfig(t, "1.0", image, driver.UpdateActionReplace)
+	if got := linuxPatchBase(driver.Update{Download: "https://example.com/Hello-2.0.AppImage"}); got != image.Path {
+		t.Errorf("the AppImage's base is %q", got)
+	}
+	if got := linuxPatchBase(driver.Update{Download: "https://example.com/hello_2.0_amd64.deb"}); got != "" {
+		t.Errorf("a package's base is %q", got)
+	}
+	useConfig(t, "1.0", image, driver.UpdateActionPage)
+	if got := linuxPatchBase(driver.Update{Download: "https://example.com/Hello-2.0.AppImage"}); got != "" {
+		t.Errorf("an AppImage the update does not replace has base %q", got)
+	}
+	useConfig(t, "1.0", driver.UpdateOrigin{Kind: driver.UpdateOriginPackage, Manager: "dpkg", Package: "hello", Path: "/usr/bin/hello"}, driver.UpdateActionPackage)
+	if got := linuxPatchBase(driver.Update{Download: "https://example.com/hello_2.0_amd64.deb"}); got != "" {
+		t.Errorf("dpkg's copy has base %q", got)
+	}
+}
