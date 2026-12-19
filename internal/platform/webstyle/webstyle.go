@@ -90,6 +90,8 @@ var transitionProperties = []struct {
 	{driver.TransitionTransform, []string{"transform"}},
 	{driver.TransitionBorder, []string{"border-width", "border-color", "border-radius", "outline-color", "outline-width", "outline-offset"}},
 	{driver.TransitionShadow, []string{"box-shadow"}},
+	{driver.TransitionFilter, []string{"filter"}},
+	{driver.TransitionClipPath, []string{"clip-path"}},
 }
 
 // Transition animates the listed properties from what the view shows to
@@ -313,6 +315,30 @@ func Filter(filters []driver.Filter) string {
 		}
 	}
 	return strings.Join(parts, " ")
+}
+
+// ClipPath is p as CSS's clip-path inset(), its edges' points and
+// fractions summed by calc(), which the browser interpolates; "" for
+// none.
+func ClipPath(p *driver.ClipPath) string {
+	if p == nil {
+		return ""
+	}
+	edge := func(pt, fraction driver.Points) string {
+		switch {
+		case fraction == 0:
+			return Px(pt)
+		case pt == 0:
+			return strconv.FormatFloat(float64(fraction*100), 'g', -1, 32) + "%"
+		}
+		return "calc(" + Px(pt) + " + " + strconv.FormatFloat(float64(fraction*100), 'g', -1, 32) + "%)"
+	}
+	in, f := p.Insets, p.Fractions
+	s := "inset(" + edge(in.Top, f.Top) + " " + edge(in.Right, f.Right) + " " + edge(in.Bottom, f.Bottom) + " " + edge(in.Left, f.Left)
+	if r := p.Radii; r != (driver.Corners{}) {
+		s += " round " + Px(max(r.TopLeft, 0)) + " " + Px(max(r.TopRight, 0)) + " " + Px(max(r.BottomRight, 0)) + " " + Px(max(r.BottomLeft, 0))
+	}
+	return s + ")"
 }
 
 // TextShadow is the CSS of a text shadow.
