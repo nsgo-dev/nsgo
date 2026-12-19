@@ -697,18 +697,19 @@ type textFitState struct {
 
 type textNode struct {
 	// fonts is the tree's fonts it was prepared with.
-	fonts     uint32
+	fonts uint32
+	// minScale is the least fit shrinks the text to.
+	minScale  float32
 	content   string
 	maxLines  int
 	ellipsize EllipsizeMode
 	// noScale and maxScale limit the user's text size setting.
-	noScale  bool
-	maxScale float32
+	noScale bool
 	// fit shrinks the text into its box, down to minScale.
 	fit      bool
-	minScale float32
-	lines    func([]TextLine) // OnTextLayout
 	alignV   TextAlignVertical
+	maxScale float32
+	lines    func([]TextLine) // OnTextLayout
 	spans    []spanNode
 	text     driver.AttributedText // what was prepared
 	prepared driver.PreparedText
