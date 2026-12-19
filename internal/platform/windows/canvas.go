@@ -1047,7 +1047,7 @@ func (c *canvasPlayer) text(op *driver.DrawOp) {
 	outlined := !fill || op.TextRendering == driver.TextRenderingGeometricPrecision
 	if outlined {
 		// Stroked glyphs, and geometric-precision filled ones, are their outlines: a window's ClearType and DirectWrite's rendering modes put glyphs on whole or half pixels even with D2D1_DRAW_TEXT_OPTIONS_NO_SNAP.
-		runs, color = glyphOutlines(c.p.g.factory, layout, line.baseline)
+		runs, color = glyphOutlines(c.p.g.factory, layout, line.baseline, fill)
 		defer func() {
 			for _, r := range runs {
 				r.release()
