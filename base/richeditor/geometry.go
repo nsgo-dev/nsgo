@@ -562,21 +562,9 @@ func (v *rv) applyReveal() {
 		top += float64(cf.Origin.Y)
 	}
 	cur := v.scrollY.GetUntracked()
-	y := float64(cur)
-	const margin = 4
-	to := y
-	switch {
-	case center:
-		to = top + r.Height/2 - height/2
-	case top-margin < y:
-		to = top - margin
-	case top+r.Height+margin > y+height:
-		if r.Height+2*margin > height {
-			to = top - margin
-		} else {
-			to = top + r.Height + margin - height
-		}
-	default:
+	m := v.p.ScrollMargin
+	to, ok := revealOffset(float64(cur), height, top, r.Height, center, float64(m.Top), float64(m.Bottom))
+	if !ok {
 		return
 	}
 	if haveContent {
@@ -589,6 +577,37 @@ func (v *rv) applyReveal() {
 	}
 	v.vs.ScrollTo(core.Point{Y: target}, false)
 	v.scrollY.Set(target)
+}
+
+// revealOffset is where a viewport height tall at y scrolls to show the box
+// from top, h tall: to its middle when center is true, else to the nearest
+// edge, four points clear of it, with marginTop and marginBottom kept clear
+// on top of that. Margins larger than the room the box leaves shrink in
+// proportion. ok is false when the box is in view already.
+func revealOffset(y, height, top, h float64, center bool, marginTop, marginBottom float64) (to float64, ok bool) {
+	mt, mb := max(marginTop, 0), max(marginBottom, 0)
+	if room := max(height-h, 0); mt+mb > room {
+		scale := room / (mt + mb)
+		mt, mb = mt*scale, mb*scale
+	}
+	// Within the margins, as with none.
+	y, height = y+mt, height-mt-mb
+	const margin = 4
+	switch {
+	case center:
+		to = top + h/2 - height/2
+	case top-margin < y:
+		to = top - margin
+	case top+h+margin > y+height:
+		if h+2*margin > height {
+			to = top - margin
+		} else {
+			to = top + h + margin - height
+		}
+	default:
+		return 0, false
+	}
+	return to - mt, true
 }
 
 // eachBlock calls f on every block under b in document order, until f

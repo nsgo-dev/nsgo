@@ -480,3 +480,36 @@ func TestRevealPositionPreservesSelectionFocusUndoAndComposition(t *testing.T) {
 		t.Fatalf("committing IME composition after RevealPosition produced %q", s.Text()[:min(30, len(s.Text()))])
 	}
 }
+
+func TestRevealPositionKeepsTheScrollMargin(t *testing.T) {
+	const header = 80
+	s := session(t, longMarkdown(40))
+	var ref richeditor.Ref
+	app := nsgotest.Start(t, view(s, func(v *richeditor.View) {
+		v.Ref = &ref
+		v.ScrollMargin = core.Edges{Top: header}
+		v.Styles.Content = core.Style{Padding: core.Symmetric(12, 16), Gap: 8}
+	}), desktop())
+	app.Settle()
+	app.ScrollTo("id:rich-editor-scroll", core.Point{Y: 500})
+	app.Settle()
+	vpTop := float64(app.Find("id:rich-editor-scroll").Bounds().Origin.Y)
+
+	// A paragraph in view but under the header scrolls clear of it.
+	var under int
+	for i := range s.State().Doc.ChildCount() {
+		_, inside := blockPositions(s.State().Doc, i)
+		if top := float64(pageBounds(app, &ref, inside).Origin.Y); top >= vpTop+4 && top < vpTop+header/2 {
+			under = inside
+			break
+		}
+	}
+	if under == 0 {
+		t.Fatal("failed to find a paragraph under the header")
+	}
+	app.Post(func() { ref.RevealPosition(under, false) })
+	app.Settle()
+	if top := float64(pageBounds(app, &ref, under).Origin.Y); math.Abs(top-(vpTop+header+4)) > 1.5 {
+		t.Fatalf("revealed paragraph's top = %v, want %v, %d points below the viewport's top", top, vpTop+header+4, header+4)
+	}
+}

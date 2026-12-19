@@ -106,6 +106,12 @@ type View struct {
 	OnSelectionChange func(s Selection)
 	// OnPasteFiles receives pasted files and images, which insert nothing.
 	OnPasteFiles func(paths []string)
+	// ScrollMargin keeps a revealed selection or position this far clear
+	// of the viewport's edges, such as below a header floating over the
+	// editor, as ProseMirror's scrollMargin; it never moves the content.
+	// Only Top and Bottom count, as the editor scrolls vertically, and
+	// margins larger than the room left shrink in proportion.
+	ScrollMargin core.Edges
 	OnFocus      func()
 	OnBlur       func()
 	AutoFocus    bool
