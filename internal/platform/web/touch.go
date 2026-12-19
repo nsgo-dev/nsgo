@@ -141,7 +141,8 @@ func (s *surface) finger(e js.Value) {
 	var phase driver.GesturePhase
 	switch e.Get("type").String() {
 	case "pointerdown":
-		if i >= 0 || e.Get("button").Int() != 0 || !s.listensTouches() {
+		// A pen touches with its tip (button 0) or its eraser end (5).
+		if b := e.Get("button").Int(); i >= 0 || (b != 0 && b != domEraserButton) || !s.listensTouches() {
 			return
 		}
 		phase = driver.GestureBegan
@@ -161,12 +162,15 @@ func (s *surface) finger(e js.Value) {
 		return
 	}
 	r := s.host.Call("getBoundingClientRect")
-	f.down[i].PagePosition = driver.Point{
-		X: driver.Points(e.Get("clientX").Float() - r.Get("left").Float() - s.host.Get("clientLeft").Float()),
-		Y: driver.Points(e.Get("clientY").Float() - r.Get("top").Float() - s.host.Get("clientTop").Float()),
-	}
+	ox := r.Get("left").Float() + s.host.Get("clientLeft").Float()
+	oy := r.Get("top").Float() + s.host.Get("clientTop").Float()
+	f.down[i].PagePosition = driver.Point{X: driver.Points(e.Get("clientX").Float() - ox), Y: driver.Points(e.Get("clientY").Float() - oy)}
+	f.down[i].PointerState = pointerStateOf(e)
 	touches := slices.Clone(f.down)
 	touches[i].Changed = true
+	if phase == driver.GestureChanged {
+		touches[i].SetCoalesced(coalescedOf(e, ox, oy))
+	}
 	if phase == driver.GestureEnded || phase == driver.GestureCancelled {
 		f.down = slices.Delete(f.down, i, i+1)
 	}
@@ -215,6 +219,63 @@ func (s *surface) captureTouches(e *driver.Event) {
 		lx, ly := v.localPoint(x+float64(p.X), y+float64(p.Y))
 		return driver.Point{X: driver.Points(lx), Y: driver.Points(ly)}, true
 	})
+}
+
+// domEraserButton is the DOM's button for a pen's eraser end (buttons bit
+// 32), and domBarrelButtons the buttons bit of its barrel button.
+const (
+	domEraserButton  = 5
+	domEraserButtons = 32
+	domBarrelButtons = 2
+)
+
+// pointerStateOf is the device of DOM pointer event e: its pointerType,
+// pressure and tilt, and a pen's eraser and barrel buttons. A MouseEvent
+// that is not a PointerEvent is the mouse's.
+func pointerStateOf(e js.Value) driver.PointerState {
+	kind := e.Get("pointerType")
+	if kind.Type() != js.TypeString {
+		pressure := float32(0)
+		if b := e.Get("buttons"); b.Type() == js.TypeNumber && b.Int() != 0 {
+			pressure = 0.5
+		}
+		return driver.PointerState{Pointer: driver.PointerMouse, Pressure: pressure}
+	}
+	st := driver.PointerState{Pointer: pointerKindOf(kind.String()), Pressure: float32(e.Get("pressure").Float())}
+	if st.Pointer == driver.PointerUnknown {
+		// A device the DOM names but NSGo does not, such as a future one.
+		st.Pointer = driver.PointerTouch
+	}
+	if st.Pointer == driver.PointerPen {
+		st.TiltX, st.TiltY = float32(e.Get("tiltX").Float()), float32(e.Get("tiltY").Float())
+		buttons := e.Get("buttons").Int()
+		st.Eraser = buttons&domEraserButtons != 0 || e.Get("button").Int() == domEraserButton
+		st.Barrel = buttons&domBarrelButtons != 0
+	}
+	return st
+}
+
+// coalescedOf is the samples the browser merged into pointer move e
+// (getCoalescedEvents, without the last, which is e), with their page
+// positions less the surface's client origin (ox, oy).
+func coalescedOf(e js.Value, ox, oy float64) []driver.PointerSample {
+	fn := e.Get("getCoalescedEvents")
+	if fn.Type() != js.TypeFunction {
+		return nil
+	}
+	list := e.Call("getCoalescedEvents")
+	n := list.Length() - 1
+	if n <= 0 {
+		return nil
+	}
+	out := make([]driver.PointerSample, n)
+	for i := range n {
+		c := list.Index(i)
+		st := pointerStateOf(c)
+		out[i] = st.Sample(driver.Point{X: driver.Points(c.Get("clientX").Float() - ox), Y: driver.Points(c.Get("clientY").Float() - oy)},
+			time.Duration(c.Get("timeStamp").Float()*float64(time.Millisecond)))
+	}
+	return out
 }
 
 // listensTouches reports whether a view listens to touches.

@@ -202,8 +202,15 @@ type (
 	Idiom = driver.Idiom
 	// Pointer is the precision of the primary pointing device, matching CSS's pointer media feature: Env.Pointer.
 	Pointer = driver.Pointer
-	// PointerKind is the kind of pointing device that started a gesture.
+	// PointerKind is the kind of pointing device behind an event.
 	PointerKind = driver.PointerKind
+	// PointerState is what a pointing device reports beside where it is:
+	// its kind, how hard it presses, a pen's tilt, eraser end and barrel
+	// button, as the DOM's PointerEvent does.
+	PointerState = driver.PointerState
+	// PointerSample is one sample a platform merged into a later move
+	// (Touch.Coalesced, MouseEvent.Coalesced).
+	PointerSample = driver.PointerSample
 	// Lifecycle is whether the app is in use: Env.Lifecycle.
 	Lifecycle = driver.Lifecycle
 	// ThermalState is the thermal pressure the system reports.

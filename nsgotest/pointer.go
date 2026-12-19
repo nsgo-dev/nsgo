@@ -43,6 +43,7 @@ type finger struct {
 	view            *View // the pan's or scroll view's
 	id              int   // its Touch.ID: 0 for Drag's, as a mouse's
 	pointer         driver.PointerKind
+	device          driver.PointerState     // what Touch reports, zero for a finger the core names
 	t0              time.Duration           // when it went down, which reports count from
 	downAt          time.Time               // when it went down, on the clock
 	from            driver.Point            // the scroll view's offset when it took the drag
@@ -175,13 +176,24 @@ func (g *Finger) ID() int { return g.f.id }
 // until lifted or cancelled.
 func (a *App) Touch(selector string, at driver.Point) *Finger {
 	a.t.Helper()
-	a.step("touch(%s, %v)", selector, at)
+	return a.TouchWith(selector, at, core.PointerState{})
+}
+
+// TouchWith puts a finger down as Touch does, reported as device: a pen
+// with its pressure, tilt, eraser end and barrel button, say. Its pans
+// name device's pointer. SetDevice changes it as the finger moves.
+func (a *App) TouchWith(selector string, at driver.Point, device core.PointerState) *Finger {
+	a.t.Helper()
+	a.step("touch(%s, %v, %+v)", selector, at, device)
 	v := a.pick(selector, "view", func(m *View) (*View, bool) { return m, true })
 	start := v.pagePoint(at)
 	a.inputBy(driver.ModalityPointer)
 	a.nextFingerID++
 	f := &finger{start: start, at: start, last: start, reporting: a.listensToTouches(), id: a.nextFingerID, pointer: driver.PointerTouch, downAt: a.Clock.Now(),
-		t0: a.Clock.Now().Sub(a.start)}
+		t0: a.Clock.Now().Sub(a.start), device: device}
+	if device.Pointer != driver.PointerUnknown {
+		f.pointer = device.Pointer
+	}
 	for p := a.viewAt(start, func(*View) bool { return true }); p != nil; p = p.Parent {
 		f.chain = append(f.chain, p)
 	}
@@ -206,6 +218,12 @@ func (a *App) Touch(selector string, at driver.Point) *Finger {
 	}
 	a.done()
 	return &Finger{a: a, f: f, view: v, matrix: v.pageMatrix()}
+}
+
+// SetDevice changes what the finger's next reports say of its device, as
+// a pen pressing harder, tilting or holding its barrel button does.
+func (g *Finger) SetDevice(device core.PointerState) {
+	g.f.device = device
 }
 
 // Move moves the finger to at, in the coordinates of the view it went
@@ -310,10 +328,18 @@ func (a *App) touchFinger(f *finger, phase driver.GesturePhase, target driver.No
 				ID:           cur.id,
 				PagePosition: cur.at,
 				Changed:      cur == f,
+				PointerState: cur.device,
 			}
 		}
 	} else {
-		touches = []driver.Touch{{ID: f.id, PagePosition: f.at, Changed: true}}
+		touches = []driver.Touch{{ID: f.id, PagePosition: f.at, Changed: true, PointerState: f.device}}
+	}
+	if phase == driver.GestureEnded || phase == driver.GestureCancelled {
+		for i := range touches {
+			if touches[i].Changed && touches[i].Pointer != driver.PointerUnknown {
+				touches[i].Pressure = 0
+			}
+		}
 	}
 	elapsed := f.t0 + f.elapsed
 	if f.id != 0 {
@@ -475,7 +501,7 @@ func (a *App) pan(f *finger, phase driver.GesturePhase, t driver.Point) {
 		PagePosition:   f.at,
 		ScreenPosition: a.screenPoint(f.at),
 		Velocity:       f.velocity(a.frameInterval()),
-		PointerKind:    f.pointer,
+		Pointer:        f.pointer,
 	}
 	// A platform moves bound values before it reports the move.
 	a.anim.Gesture(&ev)

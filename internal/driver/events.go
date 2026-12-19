@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"math"
 	"time"
 )
 
@@ -526,8 +527,13 @@ type Event struct {
 	Phase    GesturePhase
 	Velocity Point
 	Value    float32
-	// PointerKind is the kind of pointing device that started a pan (EventPan).
-	PointerKind PointerKind
+	// PointerState is the device behind a pointer event: the kind that
+	// started a pan (EventPan), and the kind, pressure, tilt and pen
+	// buttons of a mouse event's pointer (EventMouse*).
+	PointerState
+	// Coalesced are the samples a platform merged into EventMouseMove,
+	// oldest first, before Page.
+	Coalesced []PointerSample
 	// Position, PagePosition and ScreenPosition are the current point of a
 	// pan in its view, page and desktop screen coordinates (primary screen's
 	// top left, y growing down, matching WindowFrame). Point remains the
@@ -773,7 +779,8 @@ func abs(v Points) Points {
 	return v
 }
 
-// Touch is one finger of a TouchEvent.
+// Touch is one finger of a TouchEvent, or a pen or the mouse a platform
+// reports as one.
 type Touch struct {
 	// ID tells the finger while it is down.
 	ID int
@@ -784,6 +791,115 @@ type Touch struct {
 	// Changed says the event is about this finger: it went down, moved
 	// or lifted.
 	Changed bool
+	// PointerState is the device: a finger, a pen or the mouse, how hard
+	// it presses, a pen's tilt and its buttons.
+	PointerState
+	// coalesced are Coalesced's samples, held by pointer so touches stay
+	// comparable.
+	coalesced *[]PointerSample
+}
+
+// Coalesced returns the samples the platform merged into this move, oldest
+// first, before PagePosition: a pen moves at 120–240 Hz, and a slow frame
+// hands over only its latest position. Empty when nothing was merged.
+func (t Touch) Coalesced() []PointerSample { return SamplesOf(t.coalesced) }
+
+// SetCoalesced sets what Coalesced returns; a platform reports merged
+// samples with it.
+func (t *Touch) SetCoalesced(samples []PointerSample) { t.coalesced = SamplesRef(samples) }
+
+// SamplesOf is the samples ref holds, nil for none.
+func SamplesOf(ref *[]PointerSample) []PointerSample {
+	if ref == nil {
+		return nil
+	}
+	return *ref
+}
+
+// SamplesRef holds samples for an event that stays comparable, nil for
+// none.
+func SamplesRef(samples []PointerSample) *[]PointerSample {
+	if len(samples) == 0 {
+		return nil
+	}
+	return &samples
+}
+
+// PointerState is what a pointing device reports beside where it is, as
+// the DOM's PointerEvent does.
+type PointerState struct {
+	// Pointer is the kind of device; PointerUnknown when the platform did
+	// not say.
+	Pointer PointerKind
+	// Pressure is how hard it presses, from 0 to 1, as the DOM's
+	// PointerEvent.pressure: a device that does not sense pressure
+	// reports 0.5 while it is down and 0 once it is up.
+	Pressure float32
+	// TiltX and TiltY are a pen's tilt toward the right and the bottom of
+	// the surface, in degrees from -90 to 90 (the DOM's tiltX and tiltY);
+	// 0 for a finger, the mouse, or a pen that does not report them.
+	TiltX, TiltY float32
+	// Eraser is a pen used with its eraser end, or in the platform's
+	// eraser mode; Pointer stays PointerPen.
+	Eraser bool
+	// Barrel is a pen's barrel (side) button held.
+	Barrel bool
+}
+
+// PointerSample is one sample of a pointer a platform merged into a later
+// event (Touch.Coalesced, a mouse move's Coalesced).
+type PointerSample struct {
+	// Position is in the view hearing the event, PagePosition in its
+	// page.
+	Position, PagePosition Point
+	// Pressure, TiltX and TiltY are as PointerState's.
+	Pressure     float32
+	TiltX, TiltY float32
+	// Time is when the device took the sample, in the clock of the
+	// event's time; zero where the platform does not time it.
+	Time time.Duration
+}
+
+// DefaultPressure is the pressure of a device that does not sense it, as
+// the DOM gives it: 0.5 while down and 0 once up.
+func DefaultPressure(down bool) float32 {
+	if down {
+		return 0.5
+	}
+	return 0
+}
+
+// Sample is s at page point page and time t; the core places its
+// Position in the view hearing it.
+func (s PointerState) Sample(page Point, t time.Duration) PointerSample {
+	return PointerSample{PagePosition: page, Pressure: s.Pressure, TiltX: s.TiltX, TiltY: s.TiltY, Time: t}
+}
+
+// TiltFromAngles converts a pen's altitude (radians from the surface, π/2
+// upright) and azimuth (radians clockwise from the surface's right, with y
+// growing down) to the DOM's tiltX and tiltY in degrees.
+func TiltFromAngles(altitude, azimuth float64) (tiltX, tiltY float32) {
+	if altitude >= math.Pi/2-1e-6 {
+		return 0, 0
+	}
+	if altitude <= 1e-6 {
+		// Flat on the surface: the tilt is ±90 along the nearest axis.
+		c, s := math.Cos(azimuth), math.Sin(azimuth)
+		deg := func(v float64) float32 {
+			switch {
+			case v > 1e-6:
+				return 90
+			case v < -1e-6:
+				return -90
+			}
+			return 0
+		}
+		return deg(c), deg(s)
+	}
+	t := math.Tan(altitude)
+	x := math.Atan(math.Cos(azimuth)/t) * 180 / math.Pi
+	y := math.Atan(math.Sin(azimuth)/t) * 180 / math.Pi
+	return float32(x), float32(y)
 }
 
 // PasteEvent is what the user pasted into an input, read from the clipboard as they pasted: its HTML when the clipboard holds it, its plain text (empty without any), files with their bytes, such as an image copied in another app, and the file: URLs of local files copied in a file manager.

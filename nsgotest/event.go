@@ -31,8 +31,13 @@ type Event struct {
 	Phase    core.GesturePhase
 	Velocity core.Point
 	Value    float32
-	// PointerKind is the kind of pointing device that started a pan (EventPan).
-	PointerKind core.PointerKind
+	// PointerState is the device behind a pointer event: the kind that
+	// started a pan (EventPan), and a mouse event's kind, pressure, tilt
+	// and pen buttons.
+	core.PointerState
+	// Coalesced are the samples merged into EventMouseMove, oldest first;
+	// a touch's are its SetCoalesced.
+	Coalesced []core.PointerSample
 	// Position, PagePosition and ScreenPosition are the current point of a
 	// pan in its view, page and desktop screen coordinates. Point remains
 	// the pan's translation.
@@ -120,7 +125,8 @@ func (e Event) driverEvent() driver.Event {
 		Phase:          e.Phase,
 		Velocity:       e.Velocity,
 		Value:          e.Value,
-		PointerKind:    e.PointerKind,
+		PointerState:   e.PointerState,
+		Coalesced:      slices.Clone(e.Coalesced),
 		Position:       e.Position,
 		PagePosition:   e.PagePosition,
 		ScreenPosition: e.ScreenPosition,

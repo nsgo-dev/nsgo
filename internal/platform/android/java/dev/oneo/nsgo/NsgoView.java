@@ -4359,10 +4359,24 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 return;
         }
         StringBuilder b = new StringBuilder();
+        int history = phase == 2 ? e.getHistorySize() : 0;
         for (int i = 0; i < e.getPointerCount(); i++) {
             if (i > 0) b.append(';');
+            // id x y changed, then the device as the Go side reads it: tool, pressure, tilt and orientation
+            // (radians), button state, and the samples merged into a move (time x y pressure tilt orientation).
             b.append(e.getPointerId(i)).append(' ').append(e.getX(i) / density).append(' ')
-                    .append(e.getY(i) / density).append(' ').append(changed < 0 || changed == i ? 1 : 0);
+                    .append(e.getY(i) / density).append(' ').append(changed < 0 || changed == i ? 1 : 0)
+                    .append(' ').append(e.getToolType(i)).append(' ').append(e.getPressure(i))
+                    .append(' ').append(e.getAxisValue(MotionEvent.AXIS_TILT, i))
+                    .append(' ').append(e.getAxisValue(MotionEvent.AXIS_ORIENTATION, i))
+                    .append(' ').append(e.getButtonState());
+            for (int k = 0; k < history; k++) {
+                b.append(' ').append(e.getHistoricalEventTime(k))
+                        .append(' ').append(e.getHistoricalX(i, k) / density).append(' ').append(e.getHistoricalY(i, k) / density)
+                        .append(' ').append(e.getHistoricalPressure(i, k))
+                        .append(' ').append(e.getHistoricalAxisValue(MotionEvent.AXIS_TILT, i, k))
+                        .append(' ').append(e.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, i, k));
+            }
         }
         fingers = b.toString();
         StringBuilder targets = new StringBuilder();
@@ -4397,7 +4411,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         cancelViewDragLift();
         touching = false;
         event(Protocol.EVENT_TOUCH, 0, 0, 0, 0, "", 0, 0, 0, 4, 0, 0, 0, null, android.os.SystemClock.uptimeMillis(), 0,
-                false, touchGeometry(fingers.replaceAll(" [01](;|$)", " 1$1"), ""), false);
+                false, touchGeometry(fingers.replaceAll("(^|;)(\\S+ \\S+ \\S+) [01]", "$1$2 1"), ""), false);
         touchViews.clear();
     }
 

@@ -45,7 +45,16 @@ type MouseEvent struct {
 	Modifiers    Modifiers
 	// PressedButton is the button held down, none as the mouse hovers.
 	PressedButton MouseButton
+	// PointerState is the device: the mouse, or a pen over a tablet,
+	// with its pressure, tilt and buttons where the platform reports
+	// them.
+	PointerState
+	coalesced *[]PointerSample
 }
+
+// Coalesced returns the samples merged into a move, oldest first, before
+// Position.
+func (e MouseEvent) Coalesced() []PointerSample { return driver.SamplesOf(e.coalesced) }
 
 // MouseButtonEvent is a mouse button going down on a view (View.OnMouseDown)
 // or coming up after going down there (View.OnMouseUp).
@@ -62,7 +71,9 @@ type MouseButtonEvent struct {
 	// Clicks counts consecutive clicks of the button at the same place:
 	// 1 for a click, 2 for a double click, and 0 when a held button is
 	// released because the window lost focus.
-	Clicks int
+	Clicks int // PointerState is the device: the mouse, or a pen, with its
+	// pressure, tilt and buttons where the platform reports them.
+	PointerState
 }
 
 // MouseButtonsDown returns the mouse buttons currently held on cx's window, in
@@ -158,7 +169,9 @@ func pressOf(e driver.Event) PressEvent {
 }
 
 func mouseOf(e driver.Event) MouseEvent {
-	return MouseEvent{Position: e.Point, PagePosition: e.Page, Modifiers: e.Modifiers, PressedButton: e.Button}
+	return MouseEvent{Position: e.Point, PagePosition: e.Page, Modifiers: e.Modifiers, PressedButton: e.Button,
+		PointerState: mouseDefaults(e.PointerState, e.Button != MouseButtonNone),
+		coalesced:    driver.SamplesRef(placeSamples(e.Coalesced, e.Point, e.Page))}
 }
 
 func mouseButtonOf(e driver.Event, down bool) MouseButtonEvent {
@@ -166,7 +179,19 @@ func mouseButtonOf(e driver.Event, down bool) MouseButtonEvent {
 	if down {
 		clicks = max(clicks, 1)
 	}
-	return MouseButtonEvent{Position: e.Point, PagePosition: e.Page, Modifiers: e.Modifiers, Button: e.Button, Clicks: clicks}
+	return MouseButtonEvent{Position: e.Point, PagePosition: e.Page, Modifiers: e.Modifiers, Button: e.Button, Clicks: clicks,
+		PointerState: mouseDefaults(e.PointerState, down)}
+}
+
+// mouseDefaults fills what a platform that did not name a mouse event's
+// device leaves out: the mouse, at the DOM's default pressure with a
+// button down or not.
+func mouseDefaults(s PointerState, down bool) PointerState {
+	if s.Pointer == PointerUnknown {
+		s.Pointer = PointerMouse
+		s.Pressure = driver.DefaultPressure(down)
+	}
+	return s
 }
 
 // overflowArea returns the area n's children cover outside its bounds, in its own coordinates and holding them, or zero Bounds when they stay inside or n clips them: UIKit, AppKit and Android look for a touch's target only inside a view's bounds, so platforms look in the children of a view with an area too. Their own areas count by layout frames; transformed reports a child, or one of theirs, drawn transformed, which may show anywhere.

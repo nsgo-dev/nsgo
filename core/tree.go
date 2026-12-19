@@ -3723,7 +3723,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 				t.setState(n, statePressed, false) // the pan took the press
 			}
 			t.within(n.owner, func() {
-				h.pan(PanEvent{Phase: ev.Phase, Translation: ev.Point, Velocity: ev.Velocity, Position: ev.Position, PagePosition: ev.PagePosition, ScreenPosition: ev.ScreenPosition, Values: ev.Values, Pointer: ev.PointerKind})
+				h.pan(PanEvent{Phase: ev.Phase, Translation: ev.Point, Velocity: ev.Velocity, Position: ev.Position, PagePosition: ev.PagePosition, ScreenPosition: ev.ScreenPosition, Values: ev.Values, Pointer: ev.Pointer})
 			})
 		}
 		if ev.Phase == GestureEnded || ev.Phase == GestureCancelled {

@@ -109,7 +109,7 @@ func (a *App) Pan(selector string, translations ...driver.Point) {
 		ev.Position = driver.Point{X: at.X + t.X, Y: at.Y + t.Y}
 		ev.PagePosition = p
 		ev.ScreenPosition = a.screenPoint(p)
-		ev.PointerKind = pointer
+		ev.Pointer = pointer
 	})
 }
 

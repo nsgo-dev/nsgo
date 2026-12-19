@@ -185,23 +185,25 @@ func (w *window) mouseButtonDown(btn driver.MouseButton, at driver.Point, clicks
 	if v != nil {
 		w.mouseHeld[btn] = heldMouseButton{id: v.id, v: v, clicks: clicks}
 		w.engine.Dispatch(driver.Event{
-			Kind:      driver.EventMouseDown,
-			ID:        v.id,
-			Point:     v.surfacePoint(at),
-			Page:      at,
-			Modifiers: mods,
-			Button:    btn,
-			Count:     clicks,
+			Kind:         driver.EventMouseDown,
+			ID:           v.id,
+			Point:        v.surfacePoint(at),
+			Page:         at,
+			Modifiers:    mods,
+			Button:       btn,
+			Count:        clicks,
+			PointerState: w.device,
 		})
 		return true
 	}
 	w.mouseHeld[btn] = heldMouseButton{clicks: clicks}
 	w.engine.Dispatch(driver.Event{
-		Kind:      driver.EventMouseDown,
-		Page:      at,
-		Modifiers: mods,
-		Button:    btn,
-		Count:     clicks,
+		Kind:         driver.EventMouseDown,
+		Page:         at,
+		Modifiers:    mods,
+		Button:       btn,
+		Count:        clicks,
+		PointerState: w.device,
 	})
 	return false
 }
@@ -215,12 +217,13 @@ func (w *window) mouseButtonUp(btn driver.MouseButton, at driver.Point) {
 	if h, ok := w.mouseHeld[btn]; ok {
 		delete(w.mouseHeld, btn)
 		ev := driver.Event{
-			Kind:      driver.EventMouseUp,
-			ID:        h.id,
-			Page:      at,
-			Modifiers: mods,
-			Button:    btn,
-			Count:     h.clicks,
+			Kind:         driver.EventMouseUp,
+			ID:           h.id,
+			Page:         at,
+			Modifiers:    mods,
+			Button:       btn,
+			Count:        h.clicks,
+			PointerState: w.releasedDevice(),
 		}
 		if h.v != nil && !h.v.deleted {
 			ev.Point = h.v.surfacePoint(at)
@@ -230,13 +233,14 @@ func (w *window) mouseButtonUp(btn driver.MouseButton, at driver.Point) {
 	}
 	if v := w.mouseViewAt(at); v != nil {
 		w.engine.Dispatch(driver.Event{
-			Kind:      driver.EventMouseUp,
-			ID:        v.id,
-			Point:     v.surfacePoint(at),
-			Page:      at,
-			Modifiers: mods,
-			Button:    btn,
-			Count:     1,
+			Kind:         driver.EventMouseUp,
+			ID:           v.id,
+			Point:        v.surfacePoint(at),
+			Page:         at,
+			Modifiers:    mods,
+			Button:       btn,
+			Count:        1,
+			PointerState: w.releasedDevice(),
 		})
 	}
 }

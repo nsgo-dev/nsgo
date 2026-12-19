@@ -29,7 +29,6 @@ What NSH added that NSGo has not, in the order to build it. A probe of NSGo's ow
 
 | Item | NSH reference | Done when |
 | --- | --- | --- |
-| Pens | #2142, #3355 | Pointer and touch events carry a pen's pressure, tilt, eraser, barrel button and coalesced samples, and name the device that made them, on every platform that reports them; only `PanEvent.Pointer` names the device now |
 | Container queries | #4842 | Class styles take `@container`, `@md:` and `@[480px]:`, so a component styles itself by the width its container gives it, never by device |
 | Scroll bars clear of floating bars | #2403, #2458, #3170 | `core.Scroll`, `core.List` and `base/editor` take an inset that keeps the scroll bar clear of bars floating over the content, on every backend |
 | Images freed in the background on Apple's platforms | #4991, #5088, #5117, #6033 | macOS and iOS drop their decoded image caches and release shader picture canvases when the app goes to the background, trimming each surface's caches before the shared ones, as Android does on `TRIM_MEMORY_UI_HIDDEN`; they drop them now only when the app lowers the cache's limit or the system reports memory pressure |

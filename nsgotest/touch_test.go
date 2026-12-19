@@ -217,3 +217,50 @@ func TestTouchReportsPointerModalityAfterKey(t *testing.T) {
 		t.Fatalf("drag OnPress = %+v, want Keyboard == false", pressEvents)
 	}
 }
+
+func TestTouchWithAPenReportsItsDevice(t *testing.T) {
+	var states []core.PointerState
+	var pans []core.PointerKind
+	app := Start(t, func(*core.Scope) core.Node {
+		return core.View{
+			TestID: "canvas",
+			Style:  core.Style{Width: core.Pt(200), Height: core.Pt(120)},
+			OnTouch: func(e core.TouchEvent) {
+				for _, p := range e.Touches {
+					if p.Changed {
+						states = append(states, p.PointerState)
+					}
+				}
+			},
+			OnPan: func(e core.PanEvent) { pans = append(pans, e.Pointer) },
+		}
+	})
+	pen := core.PointerState{Pointer: core.PointerPen, Pressure: 0.3, TiltX: 20, TiltY: -10}
+	f := app.TouchWith("id:canvas", core.Point{X: 20, Y: 20}, pen)
+	f.Move(core.Point{X: 40, Y: 20})
+	eraser := core.PointerState{Pointer: core.PointerPen, Pressure: 0.8, Eraser: true, Barrel: true}
+	f.SetDevice(eraser)
+	f.Move(core.Point{X: 60, Y: 20})
+	f.Lift()
+	lifted := eraser
+	lifted.Pressure = 0
+	want := []core.PointerState{pen, pen, eraser, lifted}
+	if len(states) != len(want) {
+		t.Fatalf("states = %+v, want %+v", states, want)
+	}
+	for i := range want {
+		if states[i] != want[i] {
+			t.Fatalf("states = %+v, want %+v", states, want)
+		}
+	}
+	if len(pans) == 0 || pans[0] != core.PointerPen {
+		t.Fatalf("pans named %v, want the pen", pans)
+	}
+	// A finger Touch puts down is a finger at the DOM's pressure.
+	states = nil
+	app.Touch("id:canvas", core.Point{X: 10, Y: 10}).Lift()
+	if len(states) != 2 || states[0] != (core.PointerState{Pointer: core.PointerTouch, Pressure: 0.5}) ||
+		states[1] != (core.PointerState{Pointer: core.PointerTouch}) {
+		t.Fatalf("a finger = %+v", states)
+	}
+}

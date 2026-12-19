@@ -614,7 +614,7 @@ func (w *window) mouseMoved(state uint32) {
 	for _, v := range slices.Backward(under) {
 		local := v.surfacePoint(w.lastPointer)
 		w.engine.Dispatch(driver.Event{Kind: driver.EventMouseMove, ID: v.id, Point: local, Page: w.lastPointer,
-			Modifiers: modifiers(state), Button: hover.Pressed(state, mouseButtons)})
+			Modifiers: modifiers(state), Button: hover.Pressed(state, mouseButtons), PointerState: w.device, Coalesced: w.deviceSamples})
 	}
 }
 

@@ -361,7 +361,7 @@ func (g *panGate) report(phase driver.GesturePhase, velocity driver.Point) {
 		PagePosition:   g.page,
 		ScreenPosition: g.screen,
 		Velocity:       velocity,
-		PointerKind:    g.pointer,
+		Pointer:        g.pointer,
 	})
 }
 

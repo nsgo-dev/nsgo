@@ -459,9 +459,71 @@ func mergeMessage(q *message, m message, kind coalesceKind) {
 		m.event.Delta.Y += q.event.Delta.Y
 		*q = m
 	default:
+		coalesceSamples(&m.event, q.event)
 		*q = m
 	}
 	q.enqueuedAt = enqueuedAt
+}
+
+// maxCoalesced bounds the samples a move keeps of the moves merged into it,
+// keeping the latest, as a stalled engine turn must not grow them without end.
+const maxCoalesced = 256
+
+// coalesceSamples keeps what earlier, the move a later move m replaces,
+// as m's coalesced samples: a mouse move's position, a touch move's
+// changed fingers', before the samples m already has.
+func coalesceSamples(m *driver.Event, earlier driver.Event) {
+	keep := func(old []driver.PointerSample, s driver.PointerSample, own []driver.PointerSample) []driver.PointerSample {
+		// old belongs to the replaced move, so its array grows in place
+		// over a burst of merges. A finger only carried along by a merge
+		// stays where its last sample was, which is kept once.
+		out := old
+		if n := len(old); n == 0 || !sameSample(old[n-1], s) {
+			out = append(out, s)
+		}
+		out = append(out, own...)
+		if n := len(out); n > maxCoalesced {
+			copy(out, out[n-maxCoalesced:])
+			out = out[:maxCoalesced]
+		}
+		return out
+	}
+	switch m.Kind {
+	case driver.EventMouseMove:
+		if earlier.Kind == driver.EventMouseMove {
+			m.Coalesced = keep(earlier.Coalesced, earlier.PointerState.Sample(earlier.Page, earlier.Time), m.Coalesced)
+		}
+	case driver.EventTouch:
+		if earlier.Kind != driver.EventTouch || m.Phase != driver.GestureChanged || earlier.Phase != driver.GestureChanged {
+			return
+		}
+		touches := m.Touches
+		cloned := false
+		for _, e := range earlier.Touches {
+			if !e.Changed {
+				continue
+			}
+			for i := range touches {
+				if touches[i].ID != e.ID {
+					continue
+				}
+				if !cloned {
+					// The platform's slice may be shared; m owns the copy.
+					touches = slices.Clone(touches)
+					cloned = true
+				}
+				touches[i].SetCoalesced(keep(e.Coalesced(), e.PointerState.Sample(e.PagePosition, earlier.Time), touches[i].Coalesced()))
+				touches[i].Changed = true
+			}
+		}
+		m.Touches = touches
+	}
+}
+
+// sameSample reports whether a and b differ only in time.
+func sameSample(a, b driver.PointerSample) bool {
+	a.Time = b.Time
+	return a == b
 }
 
 // lockQueue acquires r.mu and reports whether the acquisition contended with another goroutine.

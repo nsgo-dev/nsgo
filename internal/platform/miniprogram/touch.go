@@ -447,7 +447,7 @@ func (m *mounter) panEvent(p *pointer, phase driver.GesturePhase) driver.Event {
 	ev.PagePosition = p.at
 	ev.ScreenPosition = p.at
 	ev.Velocity = driver.Point{X: driver.Points(vx), Y: driver.Points(vy)}
-	ev.PointerKind = driver.PointerTouch
+	ev.Pointer = driver.PointerTouch
 	return ev
 }
 

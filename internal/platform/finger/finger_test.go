@@ -127,3 +127,25 @@ func TestTouchesUnreportedWhileNoViewListens(t *testing.T) {
 		t.Fatalf("restarted touch = %+v", ev)
 	}
 }
+
+func TestTheMouseFingerCarriesItsDevice(t *testing.T) {
+	var f Fingers
+	ev, _ := f.Down(true, driver.Point{})
+	if got := ev.Touches[0].PointerState; got != (driver.PointerState{Pointer: driver.PointerMouse, Pressure: 0.5}) {
+		t.Fatalf("a mouse button down = %+v", got)
+	}
+	pen := driver.PointerState{Pointer: driver.PointerPen, Pressure: 0.3, TiltX: 20, Barrel: true}
+	f.Mouse = pen
+	f.Samples = []driver.PointerSample{{PagePosition: driver.Point{X: 1}, Pressure: 0.2}}
+	ev, _ = f.Move(driver.Point{X: 2})
+	if got := ev.Touches[0]; got.PointerState != pen || len(got.Coalesced()) != 1 || got.Coalesced()[0].Pressure != 0.2 {
+		t.Fatalf("a pen's move = %+v with %+v", got.PointerState, got.Coalesced())
+	}
+	if f.Samples != nil {
+		t.Fatal("the move left its samples for the next")
+	}
+	ev, _ = f.Up(driver.Point{X: 2})
+	if got := ev.Touches[0].PointerState; got.Pointer != driver.PointerPen || got.Pressure != 0 || !got.Barrel {
+		t.Fatalf("the pen lifting = %+v", got)
+	}
+}

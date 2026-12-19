@@ -3062,11 +3062,11 @@ func (s *surface) setEvents(v *view, m driver.EventMask) {
 		v.listeners.on(v.el, "pointerleave", func(e js.Value) { s.send(v, s.mouseEvent(v, driver.EventMouseLeave, e)) })
 	}
 	// Moves bubble, so each view under the pointer hears them, innermost
-	// first. Touches and pens never hover.
+	// first. Touches never hover; a pen over a tablet does, as the mouse.
 	if !v.moves && m.Has(driver.EventMouseMove) {
 		v.moves = true
 		v.listeners.on(v.el, "pointermove", func(e js.Value) {
-			if e.Get("pointerType").String() == "mouse" && v.events.Has(driver.EventMouseMove) {
+			if k := e.Get("pointerType").String(); (k == "mouse" || k == "pen") && v.events.Has(driver.EventMouseMove) {
 				s.send(v, s.mouseEvent(v, driver.EventMouseMove, e))
 			}
 		})
@@ -3276,12 +3276,21 @@ func (s *surface) mouseEvent(v *view, kind driver.EventKind, e js.Value) driver.
 // e holds.
 func (s *surface) pointerAt(v *view, kind driver.EventKind, x, y float64, e js.Value) driver.Event {
 	lx, ly := v.localPoint(x, y)
-	return driver.Event{Kind: kind,
+	ev := driver.Event{Kind: kind,
 		Point: driver.Point{X: driver.Points(lx), Y: driver.Points(ly)},
 		Page:  s.pagePoint(v, x, y),
 		Modifiers: driver.Modifiers{Control: e.Get("ctrlKey").Bool(), Alt: e.Get("altKey").Bool(),
 			Shift: e.Get("shiftKey").Bool(), Platform: e.Get("metaKey").Bool()},
 	}
+	if e.Get("clientX").Type() == js.TypeNumber {
+		ev.PointerState = pointerStateOf(e)
+		if kind == driver.EventMouseMove {
+			// The page's offset from the client is the same for each sample.
+			px, py := float64(ev.Page.X)-x, float64(ev.Page.Y)-y
+			ev.Coalesced = coalescedOf(e, -px, -py)
+		}
+	}
+	return ev
 }
 
 // pagePoint is the client point (x, y) in v's page: the modal v is in, else the surface.

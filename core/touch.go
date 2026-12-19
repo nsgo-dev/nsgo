@@ -118,7 +118,15 @@ type ResponderEvent struct {
 	PagePosition Point
 	Time         time.Duration
 	Gesture      PanGesture
+	// PointerState is the finger's device: its kind, pressure, and a
+	// pen's tilt and buttons.
+	PointerState
+	coalesced *[]PointerSample
 }
+
+// Coalesced returns the finger's samples merged into this move, oldest
+// first, positioned in the view hearing it.
+func (e ResponderEvent) Coalesced() []PointerSample { return driver.SamplesOf(e.coalesced) }
 
 // TouchClaim is when a view asks to become the touch responder.
 type TouchClaim struct {
@@ -218,6 +226,7 @@ func touchPhase(p GesturePhase) TouchPhase {
 func (t *Tree) touched(ev driver.Event) {
 	s := &t.touches
 	e := TouchEvent{Phase: touchPhase(ev.Phase), Time: ev.Time, Touches: ev.Touches, geometry: ev.TouchGeometry}
+	touchDefaults(&e)
 	lifted := e.Phase == TouchEnd || e.Phase == TouchCancel
 	if e.Phase == TouchStart {
 		if s.paths == nil {
@@ -360,6 +369,7 @@ func (t *Tree) localTouches(n *node, e *TouchEvent) TouchEvent {
 	for i := range local.Touches {
 		p := &local.Touches[i]
 		p.Position = touchPosition(n, *p, e)
+		p.SetCoalesced(placeSamples(p.Coalesced(), p.Position, p.PagePosition))
 	}
 	return local
 }
@@ -378,8 +388,35 @@ func (t *Tree) forgetLifted(e *TouchEvent) {
 
 // responderEvent returns what n hears about finger about.
 func (t *Tree) responderEvent(n *node, about Touch, e *TouchEvent) ResponderEvent {
-	return ResponderEvent{Position: touchPosition(n, about, e),
-		PagePosition: about.PagePosition, Time: e.Time, Gesture: t.touches.gesture}
+	at := touchPosition(n, about, e)
+	return ResponderEvent{Position: at, PagePosition: about.PagePosition, Time: e.Time, Gesture: t.touches.gesture,
+		PointerState: about.PointerState, coalesced: driver.SamplesRef(placeSamples(about.Coalesced(), at, about.PagePosition))}
+}
+
+// placeSamples returns samples with their Position in the view where the
+// point at page is at: the view's offset from the page is the same.
+func placeSamples(samples []PointerSample, at, page Point) []PointerSample {
+	if len(samples) == 0 {
+		return nil
+	}
+	out := slices.Clone(samples)
+	for i := range out {
+		out[i].Position = Point{X: out[i].PagePosition.X + at.X - page.X, Y: out[i].PagePosition.Y + at.Y - page.Y}
+	}
+	return out
+}
+
+// touchDefaults fills what a platform that did not name a touch's device
+// leaves out: a finger, at the DOM's default pressure.
+func touchDefaults(e *TouchEvent) {
+	lifted := e.Phase == TouchEnd || e.Phase == TouchCancel
+	for i := range e.Touches {
+		p := &e.Touches[i]
+		if p.Pointer == PointerUnknown {
+			p.Pointer = PointerTouch
+			p.Pressure = driver.DefaultPressure(!lifted || !p.Changed)
+		}
+	}
 }
 
 // touchPosition uses the same native presentation snapshot for capture, bubbling, claims and responder callbacks, including a responder outside the changed finger's path. Older reports retain the static-layout fallback.

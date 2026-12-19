@@ -757,6 +757,12 @@ type window struct {
 	pressFrom *view
 	// fingers are the views' touches: the mouse as finger 0, a touchscreen's from 1 (touch.go).
 	fingers finger.Fingers
+	// pen is the pen the last pointer messages were about, and device and
+	// deviceSamples the device behind the mouse message being handled and
+	// the samples merged into its move (pen.go).
+	pen           penState
+	device        driver.PointerState
+	deviceSamples []driver.PointerSample
 	// pressing is the left button's press on a view, as it happens.
 	pressing *pressing
 
@@ -3150,7 +3156,8 @@ func (w *window) reportMouseMove() {
 	mods, button := modifiers(), hover.Pressed(uint32(w.held), mouseButtons)
 	for _, v := range slices.Backward(under) {
 		local := v.surfacePoint(w.pointer)
-		w.engine.Dispatch(driver.Event{Kind: driver.EventMouseMove, ID: v.id, Point: local, Page: w.pointer, Modifiers: mods, Button: button})
+		w.engine.Dispatch(driver.Event{Kind: driver.EventMouseMove, ID: v.id, Point: local, Page: w.pointer, Modifiers: mods, Button: button,
+			PointerState: w.device, Coalesced: w.deviceSamples})
 	}
 }
 
@@ -3394,6 +3401,13 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				return 0
 			}
 		}
+	}
+	switch message {
+	case wmMouseMove, wmLButtonDown, wmLButtonUp, wmRButtonDown, wmRButtonUp, wmMButtonDown, wmMButtonUp,
+		wmXButtonDown, wmXButtonUp:
+		w.mouseMessage(message, wParam)
+	case wmPointerDown, wmPointerUpdate, wmPointerUp:
+		w.penPointer(message, wParam)
 	}
 	if message == wmMouseMove {
 		if w.opts.test != nil && w.kind == driver.SurfacePanel {

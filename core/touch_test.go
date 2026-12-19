@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -406,5 +407,42 @@ func TestPanClaimAfterEndedTouchAndOnPanFinishDoesNotStick(t *testing.T) {
 	}
 	if want := []string{"grant", "terminate"}; !slices.Equal(log, want) {
 		t.Fatalf("log after GestureCancelled = %v, want %v", log, want)
+	}
+}
+
+func TestTouchesCarryTheirDevicesStateAndMergedSamples(t *testing.T) {
+	var touches []Touch
+	var responder []ResponderEvent
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{Style: Style{Padding: All(20)}, Children: []Node{View{TestID: "pad", Style: Style{Height: Pt(100)},
+			OnTouch:   func(e TouchEvent) { touches = append(touches, e.Touches...) },
+			Responder: &Responder{Claims: []TouchClaim{{}}, OnMove: func(e ResponderEvent) { responder = append(responder, e) }}}}}
+	})
+	h.commit()
+	pen := PointerState{Pointer: PointerPen, Pressure: 0.75, TiltX: -40, TiltY: 10, Barrel: true}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventTouch, Phase: GestureBegan,
+		Touches: []Touch{{ID: 1, PagePosition: Point{X: 30, Y: 40}, Changed: true, PointerState: pen}}})
+	moved := Touch{ID: 1, PagePosition: Point{X: 34, Y: 40}, Changed: true, PointerState: pen}
+	moved.SetCoalesced([]PointerSample{{PagePosition: Point{X: 32, Y: 40}, Pressure: 0.5, TiltX: -38, Time: 10 * time.Millisecond}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventTouch, Phase: GestureChanged, Time: 20 * time.Millisecond,
+		Touches: []Touch{moved}})
+	if len(touches) != 2 || touches[1].PointerState != pen {
+		t.Fatalf("touches = %+v", touches)
+	}
+	sample := PointerSample{Position: Point{X: 12, Y: 20}, PagePosition: Point{X: 32, Y: 40}, Pressure: 0.5, TiltX: -38, Time: 10 * time.Millisecond}
+	if !reflect.DeepEqual(touches[1].Coalesced(), []PointerSample{sample}) {
+		t.Fatalf("coalesced = %+v, want %+v", touches[1].Coalesced(), sample)
+	}
+	if len(responder) != 1 || responder[0].PointerState != pen || !reflect.DeepEqual(responder[0].Coalesced(), []PointerSample{sample}) {
+		t.Fatalf("responder heard %+v", responder)
+	}
+	// A platform that names no device reports a finger at the DOM's
+	// pressure: 0.5 while down, 0 for the finger that lifted.
+	touches = nil
+	h.tree.Dispatch(finger(GestureBegan, Point{X: 30, Y: 40}, 30))
+	h.tree.Dispatch(finger(GestureEnded, Point{X: 30, Y: 40}, 40))
+	if len(touches) != 2 || touches[0].PointerState != (PointerState{Pointer: PointerTouch, Pressure: 0.5}) ||
+		touches[1].PointerState != (PointerState{Pointer: PointerTouch}) {
+		t.Fatalf("fingers = %+v", touches)
 	}
 }

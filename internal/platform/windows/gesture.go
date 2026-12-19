@@ -193,7 +193,7 @@ func (w *window) panMove(p driver.Point) {
 			screen := w.screenPoint(p)
 			g.last, g.lastTime, g.lastPage, g.lastScreen = d, now, p, screen
 			w.pressCancel() // the pan took the press
-			w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(p), PagePosition: p, ScreenPosition: screen, PointerKind: g.pointer})
+			w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureBegan, Point: d, Position: g.v.local(p), PagePosition: p, ScreenPosition: screen, Pointer: g.pointer})
 		case -1:
 			w.endPan()
 		}
@@ -206,7 +206,7 @@ func (w *window) panMove(p driver.Point) {
 	screen := w.screenPoint(p)
 	g.last, g.lastTime = d, now
 	g.lastPage, g.lastScreen = p, screen
-	w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureChanged, Point: d, Position: g.v.local(p), PagePosition: p, ScreenPosition: screen, Velocity: g.velocity, PointerKind: g.pointer})
+	w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureChanged, Point: d, Position: g.v.local(p), PagePosition: p, ScreenPosition: screen, Velocity: g.velocity, Pointer: g.pointer})
 }
 
 // panUp ends the drag at p and reports whether an active pan took it,
@@ -226,7 +226,7 @@ func (w *window) panUp(p driver.Point) bool {
 		velocity = driver.Point{} // the pointer stopped before it let go
 	}
 	screen := w.screenPoint(p)
-	w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureEnded, Point: d, Position: g.v.local(p), PagePosition: p, ScreenPosition: screen, Velocity: velocity, PointerKind: g.pointer})
+	w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureEnded, Point: d, Position: g.v.local(p), PagePosition: p, ScreenPosition: screen, Velocity: velocity, Pointer: g.pointer})
 	return true
 }
 
@@ -238,7 +238,7 @@ func (w *window) panLost() {
 	}
 	w.pan = nil
 	if g.active && !g.v.deleted {
-		w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureCancelled, Point: g.last, Position: g.v.local(g.lastPage), PagePosition: g.lastPage, ScreenPosition: g.lastScreen, PointerKind: g.pointer})
+		w.gestured(driver.Event{Kind: driver.EventPan, ID: g.v.id, Phase: driver.GestureCancelled, Point: g.last, Position: g.v.local(g.lastPage), PagePosition: g.lastPage, ScreenPosition: g.lastScreen, Pointer: g.pointer})
 	}
 }
 

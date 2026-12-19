@@ -11,7 +11,13 @@ import (
 // Fingers follows one mouse's primary button and a touchscreen's touches. A touch is known by the platform's key for it while it is down: a pointer ID on Windows, an event sequence on Linux.
 type Fingers struct {
 	driver.TouchTracker
-	origin time.Time
+	// Mouse is the device behind the mouse's messages, which a backend
+	// that tells sets before Down, Move, Up or Cancel, such as a pen's
+	// pressure and tilt; zero is the mouse. Samples are what the platform
+	// merged into the next Move, which takes them.
+	Mouse   driver.PointerState
+	Samples []driver.PointerSample
+	origin  time.Time
 	// down are the fingers down and reported, in the order they went down.
 	down []finger
 }
@@ -125,12 +131,26 @@ func (f *Fingers) change(i int, phase driver.GesturePhase, p driver.Point) (driv
 
 // report returns the event about the finger at i, now at p, with every finger down.
 func (f *Fingers) report(i int, phase driver.GesturePhase, p driver.Point) driver.Event {
-	f.down[i].touch.PagePosition = p
+	d := &f.down[i]
+	d.touch.PagePosition = p
+	if d.mouse {
+		d.touch.PointerState = f.Mouse
+		if f.Mouse.Pointer == driver.PointerUnknown {
+			d.touch.PointerState = driver.PointerState{Pointer: driver.PointerMouse, Pressure: driver.DefaultPressure(true)}
+		}
+	}
 	touches := make([]driver.Touch, len(f.down))
 	for j, d := range f.down {
 		touches[j] = d.touch
 	}
 	touches[i].Changed = true
+	if phase == driver.GestureEnded || phase == driver.GestureCancelled {
+		touches[i].Pressure = 0
+	}
+	if d.mouse && phase == driver.GestureChanged {
+		touches[i].SetCoalesced(f.Samples)
+		f.Samples = nil
+	}
 	return f.event(phase, touches)
 }
 

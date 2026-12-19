@@ -730,7 +730,7 @@ func (s *surface) serve(app engine.App, opts Options, test *testOpen) {
 				break
 			}
 			if ev.Kind == driver.EventTouch {
-				ev.Touches, ev.TouchGeometry = readTouchEvent(data)
+				ev.Touches, ev.TouchGeometry = readTouchEvent(data, ev.Phase)
 			}
 			switch ev.Kind {
 			case driver.EventOpenLinks:

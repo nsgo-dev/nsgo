@@ -35,7 +35,7 @@ func registerTouches() {
 		return func(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
 			apple.Super(self, cmd, touches, event)
 			if v := views[self.Send(sel("view"))]; v != nil {
-				v.surface.touched(phase, touches)
+				v.surface.touched(phase, touches, event)
 			}
 			if phase == driver.GestureEnded || phase == driver.GestureCancelled {
 				failLifted(self, event)
@@ -89,7 +89,7 @@ func (s *surface) addTracker() {
 
 // touched reports the touches of phase that changed, with the others
 // down, while a view listens.
-func (s *surface) touched(phase driver.GesturePhase, touches objc.ID) {
+func (s *surface) touched(phase driver.GesturePhase, touches, event objc.ID) {
 	f := &s.fingers
 	if s.engine == nil {
 		return
@@ -114,8 +114,14 @@ func (s *surface) touched(phase driver.GesturePhase, touches objc.ID) {
 		for i, t := range f.down {
 			p := objc.Send[apple.CGPoint](t, selLocationInView, s.native)
 			at = objc.Send[float64](t, sel("timestamp"))
-			out = append(out, driver.Touch{ID: f.ids[i], PagePosition: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
-				Changed: slices.Contains(changed, t)})
+			c := slices.Contains(changed, t)
+			lifted := c && (phase == driver.GestureEnded || phase == driver.GestureCancelled)
+			touch := driver.Touch{ID: f.ids[i], PagePosition: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
+				Changed: c, PointerState: s.touchState(t, !lifted)}
+			if c && phase == driver.GestureChanged && event != 0 {
+				touch.SetCoalesced(s.coalescedTouches(event, t))
+			}
+			out = append(out, touch)
 		}
 		ev := driver.Event{Kind: driver.EventTouch, Phase: phase, Touches: out,
 			Time: time.Duration(at * float64(time.Second))}
@@ -142,7 +148,7 @@ func (s *surface) touchesTaken() {
 	for i, t := range f.down {
 		p := objc.Send[apple.CGPoint](t, selLocationInView, s.native)
 		out = append(out, driver.Touch{ID: f.ids[i], PagePosition: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
-			Changed: true})
+			Changed: true, PointerState: s.touchState(t, false)})
 	}
 	f.touching = false
 	ev := driver.Event{Kind: driver.EventTouch, Phase: driver.GestureCancelled, Touches: out}
@@ -224,4 +230,50 @@ func (s *surface) listensTouches() bool {
 		}
 	}
 	return false
+}
+
+// touchState is UITouch t's device: its type, its force as pressure, and
+// an Apple Pencil's tilt from its altitude and azimuth. Pencils have no
+// eraser end or barrel button UIKit reports as either.
+func (s *surface) touchState(t objc.ID, down bool) driver.PointerState {
+	st := driver.PointerState{Pointer: touchPointerKind(objc.Send[int](t, selType))}
+	st.Pressure = touchPressure(objc.Send[float64](t, sel("force")), objc.Send[float64](t, sel("maximumPossibleForce")), down)
+	if st.Pointer == driver.PointerPen {
+		st.TiltX, st.TiltY = driver.TiltFromAngles(objc.Send[float64](t, sel("altitudeAngle")),
+			objc.Send[float64](t, sel("azimuthAngleInView:"), s.native))
+	}
+	return st
+}
+
+// touchPressure is a UITouch's force out of its maximum, from 0 to 1; a
+// screen that senses no force reports the DOM's default.
+func touchPressure(force, maxForce float64, down bool) float32 {
+	if !down {
+		return 0
+	}
+	if maxForce <= 0 {
+		return driver.DefaultPressure(true)
+	}
+	return float32(min(max(force/maxForce, 0), 1))
+}
+
+// coalescedTouches is what UIKit merged into t's move (the event's
+// coalescedTouchesForTouch:, without the last, which is t).
+func (s *surface) coalescedTouches(event, t objc.ID) []driver.PointerSample {
+	list := event.Send(sel("coalescedTouchesForTouch:"), t)
+	if list == 0 {
+		return nil
+	}
+	n := objc.Send[int](list, sel("count")) - 1
+	if n <= 0 {
+		return nil
+	}
+	out := make([]driver.PointerSample, n)
+	for i := range n {
+		c := list.Send(sel("objectAtIndex:"), i)
+		p := objc.Send[apple.CGPoint](c, selLocationInView, s.native)
+		out[i] = s.touchState(c, true).Sample(driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
+			time.Duration(objc.Send[float64](c, sel("timestamp"))*float64(time.Second)))
+	}
+	return out
 }

@@ -836,7 +836,7 @@ func (t *testSurface) dragDevice(w objc.ID, path []driver.Point) error {
 							Position:       driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
 							PagePosition:   driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
 							ScreenPosition: pt,
-							PointerKind:    driver.PointerTouch,
+							Pointer:        driver.PointerTouch,
 						})
 					case -1:
 						panView = nil
@@ -856,7 +856,7 @@ func (t *testSurface) dragDevice(w objc.ID, path []driver.Point) error {
 						PagePosition:   driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
 						ScreenPosition: pt,
 						Velocity:       vel,
-						PointerKind:    driver.PointerTouch,
+						Pointer:        driver.PointerTouch,
 					})
 				}
 			}
@@ -882,7 +882,7 @@ func (t *testSurface) dragDevice(w objc.ID, path []driver.Point) error {
 				Position:       driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)},
 				PagePosition:   driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
 				ScreenPosition: last,
-				PointerKind:    driver.PointerTouch,
+				Pointer:        driver.PointerTouch,
 			})
 		}
 	})

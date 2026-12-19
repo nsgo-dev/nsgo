@@ -35,6 +35,7 @@ var (
 func bindTouchScroll() {
 	purego.RegisterLibFunc(&gdkDeviceGetSource, gtkLib, "gdk_device_get_source")
 	purego.RegisterLibFunc(&gActionActivate, gioLib, "g_action_activate")
+	bindPen()
 }
 
 // touchScroll is the touch that may drag a scroll view: the views under

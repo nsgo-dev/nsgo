@@ -305,7 +305,7 @@ func (s *surface) panEvent(p *pointer, phase driver.GesturePhase) driver.Event {
 	return driver.Event{Kind: driver.EventPan, Phase: phase,
 		Point:    driver.Point{X: driver.Points(p.x - p.startX), Y: driver.Points(p.y - p.startY)},
 		Position: driver.Point{X: driver.Points(lx), Y: driver.Points(ly)}, PagePosition: page, ScreenPosition: screen,
-		Velocity: driver.Point{X: driver.Points(vx), Y: driver.Points(vy)}, PointerKind: p.kind}
+		Velocity: driver.Point{X: driver.Points(vx), Y: driver.Points(vy)}, Pointer: p.kind}
 }
 
 func pointerKindOf(kind string) driver.PointerKind {

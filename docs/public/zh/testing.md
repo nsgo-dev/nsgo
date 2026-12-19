@@ -60,7 +60,7 @@ func TestMain(m *testing.M) {
 ## 步骤
 
 - **按下与输入**：`Press`、`DoublePress`、`LongPress`、`Type`、`Clear`、`Key("mod+a")`。
-- **指针**：`Hover`、`RightClick`、`Drag`、`DragTo`、`Pan`、`Pinch`、`Wheel`、`Scroll`、`ScrollIntoView`。
+- **指针**：`Hover`、`RightClick`、`Drag`、`DragTo`、`Touch`、`TouchWith`（带压力和倾斜的笔）、`Pan`、`Pinch`、`Wheel`、`Scroll`、`ScrollIntoView`。
 - **焦点**：`Focus`，然后 `Key("Return")`。
 - **菜单与提醒框**：`ChooseMenu`、`ChoosePopup`；`Alerts()` 列出提醒框，`Answer` 选择操作。未回答的提醒框会得到它的取消操作。
 - **窗口**：`Surfaces()` 列出窗口、面板和托盘图标；`Surface("title:Settings")` 操作其中一个。`CloseWindow` 和 `RequestQuit` 测试关闭。

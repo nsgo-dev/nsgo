@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -1110,4 +1111,56 @@ func BenchmarkMixedMultiWindowStress(b *testing.B) {
 	b.ReportMetric(float64(stats.WaitTime.P99.Nanoseconds()), "p99-wait-ns")
 	b.ReportMetric(float64(stats.CommitLatency.P95.Nanoseconds()), "p95-commit-ns")
 	b.ReportMetric(float64(stats.CommitLatency.P99.Nanoseconds()), "p99-commit-ns")
+}
+
+func TestMergedMovesKeepWhatTheyReplacedAsCoalescedSamples(t *testing.T) {
+	e := &Engine{runner: &runner{wake: make(chan struct{}, 1), maxBatchMessages: -1, softLimit: -1}}
+	pen := func(x, pressure float32) driver.PointerState {
+		return driver.PointerState{Pointer: driver.PointerPen, Pressure: pressure, TiltX: x}
+	}
+	at := func(ms int) time.Duration { return time.Duration(ms) * time.Millisecond }
+	for i := range 3 {
+		x := driver.Points(10 * (i + 1))
+		e.enqueue(message{event: driver.Event{Kind: driver.EventMouseMove, ID: 1, Page: driver.Point{X: x}, Time: at(i),
+			PointerState: pen(float32(x), 0.1*float32(i+1))}})
+	}
+	finger := func(id int, x driver.Points, changed bool) driver.Touch {
+		return driver.Touch{ID: id, PagePosition: driver.Point{X: x}, Changed: changed, PointerState: pen(float32(x), 0.5)}
+	}
+	e.enqueue(message{event: driver.Event{Kind: driver.EventTouch, Phase: driver.GestureChanged, Time: at(5),
+		Touches: []driver.Touch{finger(1, 1, true), finger(2, 100, false)}}})
+	later := []driver.Touch{finger(1, 1, false), finger(2, 102, true)}
+	e.enqueue(message{event: driver.Event{Kind: driver.EventTouch, Phase: driver.GestureChanged, Time: at(6), Touches: later}})
+	e.enqueue(message{event: driver.Event{Kind: driver.EventTouch, Phase: driver.GestureChanged, Time: at(7),
+		Touches: []driver.Touch{finger(1, 3, true), finger(2, 104, true)}}})
+	got := e.take()
+	if len(got) != 2 {
+		t.Fatalf("took %d messages, want a mouse move and a touch move", len(got))
+	}
+	move := got[0].event
+	want := []driver.PointerSample{
+		{PagePosition: driver.Point{X: 10}, Pressure: 0.1, TiltX: 10, Time: at(0)},
+		{PagePosition: driver.Point{X: 20}, Pressure: 0.2, TiltX: 20, Time: at(1)},
+	}
+	if move.Page.X != 30 || !reflect.DeepEqual(move.Coalesced, want) {
+		t.Fatalf("mouse move at %v with %+v, want 30 with %+v", move.Page, move.Coalesced, want)
+	}
+	touches := got[1].event.Touches
+	if len(touches[0].Coalesced()) != 1 || touches[0].Coalesced()[0].PagePosition.X != 1 || touches[0].Coalesced()[0].Time != at(5) {
+		t.Fatalf("finger 1 kept %+v, want its move at 5 ms", touches[0].Coalesced())
+	}
+	if len(touches[1].Coalesced()) != 1 || touches[1].Coalesced()[0].PagePosition.X != 102 || touches[1].Coalesced()[0].Time != at(6) {
+		t.Fatalf("finger 2 kept %+v, want its move at 6 ms", touches[1].Coalesced())
+	}
+	if later[1].Coalesced() != nil {
+		t.Fatal("merging wrote into the platform's touches")
+	}
+	// A burst keeps only the latest samples.
+	for i := range 2 * maxCoalesced {
+		e.enqueue(message{event: driver.Event{Kind: driver.EventMouseMove, ID: 1, Page: driver.Point{X: driver.Points(i)}}})
+	}
+	got = e.take()
+	if c := got[0].event.Coalesced; len(c) != maxCoalesced || c[len(c)-1].PagePosition.X != driver.Points(2*maxCoalesced-2) {
+		t.Fatalf("a burst kept %d samples", len(c))
+	}
 }

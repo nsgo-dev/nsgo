@@ -353,6 +353,8 @@ type surface struct {
 	overlayAreaSent bool
 	// mouse is finger 0 of the views' touches; touched is the last NSEvent reported, which AppKit passes up the views.
 	mouse finger.Fingers
+	// device is the pen or mouse behind the mouse button event being reported (pen.go).
+	device driver.PointerState
 	// clicks is restartClicks': the view the window's last left mouse down hit, and how many of the window server's count of that click came before it.
 	clicks struct {
 		view    objc.ID
@@ -580,6 +582,7 @@ func loadAppKit() {
 		{Cmd: sel("quickLookWithEvent:"), Fn: quickLookWithEvent},
 		{Cmd: sel("mouseEntered:"), Fn: mouseEntered},
 		{Cmd: sel("mouseMoved:"), Fn: mouseMoved},
+		{Cmd: sel("tabletProximity:"), Fn: func(_ objc.ID, _ objc.SEL, event objc.ID) { tabletProximity(event) }},
 		{Cmd: sel("mouseExited:"), Fn: mouseExited},
 		{Cmd: sel("cursorUpdate:"), Fn: cursorUpdate},
 		// A click on an inactive window is the app's, as NSH's views take
@@ -2355,6 +2358,8 @@ func (s *surface) mouseButtonDown(btn driver.MouseButton, event objc.ID) bool {
 	loc := eventLocation(event)
 	mods := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
 	clicks := uint32(max(objc.Send[int](event, sel("clickCount")), 1))
+	s.device = eventDevice(event)
+	defer func() { s.device = driver.PointerState{} }()
 	return s.mouseButtonDownAt(btn, loc, mods, clicks)
 }
 
@@ -2377,22 +2382,24 @@ func (s *surface) mouseButtonDownAt(btn driver.MouseButton, loc apple.CGPoint, m
 		s.mouseHeld[btn] = heldMouseButton{id: v.id, v: v}
 		p := v.windowPoint(loc)
 		v.report(driver.Event{
-			Kind:      driver.EventMouseDown,
-			Point:     driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
-			Page:      v.page(loc),
-			Modifiers: mods,
-			Button:    btn,
-			Count:     clicks,
+			Kind:         driver.EventMouseDown,
+			Point:        driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
+			Page:         v.page(loc),
+			Modifiers:    mods,
+			Button:       btn,
+			Count:        clicks,
+			PointerState: s.device,
 		})
 		return true
 	}
 	s.mouseHeld[btn] = heldMouseButton{}
 	s.engine.Dispatch(driver.Event{
-		Kind:      driver.EventMouseDown,
-		Page:      s.surfacePagePointAt(loc),
-		Modifiers: mods,
-		Button:    btn,
-		Count:     clicks,
+		Kind:         driver.EventMouseDown,
+		Page:         s.surfacePagePointAt(loc),
+		Modifiers:    mods,
+		Button:       btn,
+		Count:        clicks,
+		PointerState: s.device,
 	})
 	return false
 }
@@ -2402,6 +2409,8 @@ func (s *surface) mouseButtonUp(btn driver.MouseButton, event objc.ID) {
 	loc := eventLocation(event)
 	mods := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
 	clicks := uint32(max(objc.Send[int](event, sel("clickCount")), 1))
+	s.device = released(eventDevice(event))
+	defer func() { s.device = driver.PointerState{} }()
 	s.mouseButtonUpAt(btn, loc, mods, clicks)
 }
 
@@ -2415,34 +2424,37 @@ func (s *surface) mouseButtonUpAt(btn driver.MouseButton, loc apple.CGPoint, mod
 		if h.v != nil && views[h.v.native] == h.v && h.v.native.Send(selWindow) != 0 {
 			p := h.v.windowPoint(loc)
 			h.v.report(driver.Event{
-				Kind:      driver.EventMouseUp,
-				Point:     driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
-				Page:      h.v.page(loc),
-				Modifiers: mods,
-				Button:    btn,
-				Count:     clicks,
+				Kind:         driver.EventMouseUp,
+				Point:        driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
+				Page:         h.v.page(loc),
+				Modifiers:    mods,
+				Button:       btn,
+				Count:        clicks,
+				PointerState: s.device,
 			})
 			return
 		}
 		s.engine.Dispatch(driver.Event{
-			Kind:      driver.EventMouseUp,
-			ID:        h.id,
-			Page:      s.surfacePagePointAt(loc),
-			Modifiers: mods,
-			Button:    btn,
-			Count:     clicks,
+			Kind:         driver.EventMouseUp,
+			ID:           h.id,
+			Page:         s.surfacePagePointAt(loc),
+			Modifiers:    mods,
+			Button:       btn,
+			Count:        clicks,
+			PointerState: s.device,
 		})
 		return
 	}
 	if v := s.mouseViewAt(loc); v != nil {
 		p := v.windowPoint(loc)
 		v.report(driver.Event{
-			Kind:      driver.EventMouseUp,
-			Point:     driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
-			Page:      v.page(loc),
-			Modifiers: mods,
-			Button:    btn,
-			Count:     clicks,
+			Kind:         driver.EventMouseUp,
+			Point:        driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
+			Page:         v.page(loc),
+			Modifiers:    mods,
+			Button:       btn,
+			Count:        clicks,
+			PointerState: s.device,
 		})
 	}
 }
@@ -3914,8 +3926,12 @@ func (v *view) pointer(kind driver.EventKind, event objc.ID) driver.Event {
 		loc = objc.Send[apple.CGPoint](v.surface.window, sel("convertPointFromScreen:"), loc)
 	}
 	p := v.windowPoint(loc)
-	return driver.Event{Kind: kind, Point: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, Page: v.page(loc),
+	ev := driver.Event{Kind: kind, Point: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, Page: v.page(loc),
 		Modifiers: apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))}
+	if kind == driver.EventMouseMove {
+		ev.PointerState = eventDevice(event)
+	}
+	return ev
 }
 
 // page converts a window point to the root view v is in: the modal
@@ -4014,6 +4030,7 @@ func (s *surface) touch(event objc.ID, report func(*surface, driver.Point) (driv
 	s.touched = seen
 	loc := eventLocation(event)
 	p := objc.Send[apple.CGPoint](s.native, selConvertPoint, loc, objc.ID(0))
+	s.mouse.Mouse = eventDevice(event)
 	if ev, ok := report(s, driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}); ok {
 		s.captureTouches(&ev)
 		s.engine.Dispatch(ev)
