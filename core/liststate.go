@@ -141,6 +141,7 @@ type listBlocks struct{ header, body, footer, total Points }
 // list follows it as estimated sizes become real ones.
 type listPin struct {
 	end          bool // ScrollToEnd; else ScrollToIndex
+	nearest      bool // RevealIndex: the least scroll that shows the row
 	index        int
 	viewPosition float32
 	viewOffset   Points
@@ -874,7 +875,22 @@ func (s *listState) targetOffset(p *listPin) Points {
 	if p.end {
 		return s.endOffset()
 	}
+	if p.nearest {
+		return s.nearestOffset(p.index)
+	}
 	return s.offsetForIndex(p.index, p.viewPosition, p.viewOffset)
+}
+
+// nearestOffset is the offset nearest the list's that shows item index
+// whole, as Reveal's ScrollAlignNearest: the list's own while it does,
+// and the one showing the item's start when it is longer than the
+// viewport.
+func (s *listState) nearestOffset(index int) Points {
+	start, end := s.offsetForIndex(index, 0, 0), s.offsetForIndex(index, 1, 0)
+	if s.rowSize(s.rowOf(min(index, max(s.count-1, 0)))) > s.viewport {
+		return start
+	}
+	return min(max(s.offset, min(start, end)), max(start, end))
 }
 
 // movedTo records the offset the platform reports, with every scroll the

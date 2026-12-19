@@ -226,3 +226,55 @@ func TestListAnimatedScrollKeepsVisibleTrailingCells(t *testing.T) {
 		t.Fatalf("non-animated ScrollToIndexAt offset = %v, want %v", got, want)
 	}
 }
+
+// RevealIndex scrolls the least that shows a row whole, not at all while
+// it does, and to the start of a row taller than the viewport.
+func TestListRevealIndexScrollsTheLeast(t *testing.T) {
+	const viewport = 400
+	sizes := func(i int) Points {
+		if i == 10 || i == 11 {
+			return 1000
+		}
+		return 50
+	}
+	ref := &Ref{}
+	h := newHost(t, Size{Width: 300, Height: viewport}, func(cx *Scope) Node {
+		return List{
+			Ref:           ref,
+			TestID:        "list",
+			Style:         Style{FlexGrow: 1},
+			Count:         func() int { return 40 },
+			EstimatedSize: 50,
+			Row: func(cx *Scope, r ListRow) Node {
+				return View{StyleFunc: func() Style { return Style{Height: Pt(sizes(r.Index()))} }}
+			},
+		}
+	})
+	h.commit()
+	list := h.find("list")
+	at := func(i int) Points {
+		var y Points
+		for j := range i {
+			y += sizes(j)
+		}
+		return y
+	}
+	for _, c := range []struct {
+		row  int
+		want Points
+	}{
+		{3, 0},                  // whole already
+		{9, at(10) - viewport},  // below: its end at the viewport's
+		{10, at(10)},            // taller: its start
+		{11, at(11)},            // the next taller one: its start
+		{12, at(13) - viewport}, // below again: its end at the viewport's
+		{11, at(11)},            // above, taller: its start
+		{2, at(2)},              // above: its start at the viewport's
+	} {
+		ref.RevealIndex(c.row, false)
+		h.commit()
+		if got := list.scroll.Offset.Y; got != c.want {
+			t.Fatalf("RevealIndex(%d): offset %v, want %v", c.row, got, c.want)
+		}
+	}
+}

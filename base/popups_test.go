@@ -474,6 +474,36 @@ func commandApp(t *testing.T, c base.Command) *nsgotest.App {
 	return nsgotest.Start(t, func(*core.Scope) core.Node { return c })
 }
 
+// Arrow keys reach every row, and show the start of rows taller than the
+// list, as they move past them.
+func TestCommandKeysRevealRowsTallerThanTheList(t *testing.T) {
+	var items []base.CommandItem
+	for i := range 8 {
+		items = append(items, base.CommandItem{ID: string(rune('a' + i)), Label: "Item " + string(rune('A'+i))})
+	}
+	app := commandApp(t, base.Command{AutoFocus: true,
+		Items: func() []base.CommandItem { return items },
+		RenderItem: func(e base.CommandEntry) core.Node {
+			h := core.Points(40)
+			if e.ID == "c" || e.ID == "d" {
+				h = 600
+			}
+			return core.View{Style: core.Style{Height: core.Pt(h)}, Children: []core.Node{core.Text{Content: e.Label}}}
+		}})
+	list := app.Find("role:listbox").Bounds()
+	for i := 1; i < len(items); i++ {
+		app.Key("down")
+		row := app.Find("role:option " + items[i].Label).Bounds()
+		top, bottom := row.Origin.Y, row.Origin.Y+row.Size.Height
+		if top < list.Origin.Y-1 || top > list.Origin.Y+list.Size.Height-1 {
+			t.Fatalf("%s starts at %v, out of the list %v", items[i].Label, top, list)
+		}
+		if row.Size.Height < list.Size.Height && bottom > list.Origin.Y+list.Size.Height+1 {
+			t.Fatalf("%s ends at %v, past the list %v", items[i].Label, bottom, list)
+		}
+	}
+}
+
 func TestCommandFilterNoFilterAndKeepsTheFieldWhileComposing(t *testing.T) {
 	var ran []string
 	var queries []string

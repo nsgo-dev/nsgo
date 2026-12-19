@@ -1252,6 +1252,18 @@ func (r *Ref) ScrollToIndexAt(index int, viewPosition float32, viewOffset Points
 		animated: animated})
 }
 
+// RevealIndex scrolls the element, a List, the least that shows row index
+// whole, as Reveal's ScrollAlignNearest: not at all while it shows whole,
+// and to its start when it is longer than the viewport. The list follows
+// the row as ScrollToIndexAt's does.
+func (r *Ref) RevealIndex(index int, animated bool) {
+	if !r.placed() || r.n.list == nil {
+		return
+	}
+	r.dropScrollBy()
+	r.t.listCommand(r.n.list, listCommand{pin: &listPin{index: max(index, 0), nearest: true}, animated: animated})
+}
+
 // Blur takes keyboard focus away from the element.
 func (r *Ref) Blur() {
 	if r.placed() {

@@ -375,15 +375,16 @@ type palette struct {
 	// highlighted is the highlighted item's ID.
 	highlighted *string
 	first, last int
-	known       bool
-	reveal      int
-	list        *core.Ref
-	listboxRef  *core.Ref
-	rowRefs     map[int]*core.Ref
-	rowRefsRev  *core.Signal[int]
-	pointer     *core.Point
-	ahead       typeahead
-	a11y        *core.Signal[int]
+	// known: rows show whole, first to last; placed: the list said so.
+	known, placed bool
+	reveal        int
+	list          *core.Ref
+	listboxRef    *core.Ref
+	rowRefs       map[int]*core.Ref
+	rowRefsRev    *core.Signal[int]
+	pointer       *core.Point
+	ahead         typeahead
+	a11y          *core.Signal[int]
 }
 
 func (p *palette) registerRow(item int, ref *core.Ref) {
@@ -475,34 +476,34 @@ func (p *palette) page() int {
 
 func (p *palette) revealItem(item int) {
 	row := p.shown.GetUntracked().rowOf(item)
-	switch {
-	case row < 0:
-	case p.known:
-		p.scrollTo(row)
-	default:
+	if row < 0 {
+		return
+	}
+	if !p.placed {
+		// The list may not be placed yet: again once it shows rows.
 		p.reveal = row
 	}
+	p.scrollTo(row)
 }
 
+// scrollTo scrolls the least that shows row whole, or its start when it
+// is taller than the list, with its group's heading when it is the
+// first of its group.
 func (p *palette) scrollTo(row int) {
-	switch {
-	case row >= p.first && row <= p.last:
-	case row < p.first:
-		if rows := p.shown.GetUntracked().rows; row > 0 && rows[row-1].kind == commandHeaderRow {
-			row--
-		}
-		p.list.ScrollToIndexAt(row, 0, 0, false)
-	default:
-		p.list.ScrollToIndexAt(row, 1, 0, false)
+	if p.known && row >= p.first && row <= p.last {
+		return
 	}
+	if rows := p.shown.GetUntracked().rows; row > 0 && rows[row-1].kind == commandHeaderRow {
+		p.list.RevealIndex(row-1, false)
+	}
+	p.list.RevealIndex(row, false)
 }
 
 func (p *palette) viewable(v core.ViewableItems) {
-	p.known = len(v.Viewable) > 0
-	if !p.known {
-		return
+	p.placed = true
+	if p.known = len(v.Viewable) > 0; p.known {
+		p.first, p.last = v.Viewable[0].Index, v.Viewable[len(v.Viewable)-1].Index
 	}
-	p.first, p.last = v.Viewable[0].Index, v.Viewable[len(v.Viewable)-1].Index
 	if r := p.reveal; r >= 0 {
 		p.reveal = -1
 		p.scrollTo(r)

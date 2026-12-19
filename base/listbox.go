@@ -330,16 +330,17 @@ type listbox struct {
 	highlighted *string
 	open        bool
 	openedSig   *core.Signal[bool]
-	// first and last are the rows in view, known once the list said.
-	first, last int
-	known       bool
-	reveal      int
-	list        *core.Ref
-	listboxRef  *core.Ref
-	rowRefs     map[int]*core.Ref
-	rowRefsRev  *core.Signal[int]
-	pointer     *core.Point
-	ahead       typeahead
+	// first and last are the rows in view whole, known once the list
+	// said; placed once it said anything since it opened.
+	first, last   int
+	known, placed bool
+	reveal        int
+	list          *core.Ref
+	listboxRef    *core.Ref
+	rowRefs       map[int]*core.Ref
+	rowRefsRev    *core.Signal[int]
+	pointer       *core.Point
+	ahead         typeahead
 	// a11y is the item whose row takes the screen reader's focus.
 	a11y *core.Signal[int]
 	// announce has screen readers hear how many items match as the query
@@ -532,7 +533,7 @@ func (lb *listbox) activeDescendant() *core.Ref {
 // the item initial picks.
 func (lb *listbox) opened(initial func(s *listShown, items []SelectItem) int) {
 	lb.own.Set(lb.defaultQuery())
-	lb.open, lb.pointer, lb.known, lb.reveal = true, nil, false, -1
+	lb.open, lb.pointer, lb.known, lb.placed, lb.reveal = true, nil, false, false, -1
 	lb.openedSig.Set(true)
 	lb.a11y.Set(-1)
 	lb.ahead.clear()
@@ -578,40 +579,38 @@ func (lb *listbox) highlightFirst() {
 	lb.setHighlight(lb.shown.GetUntracked().step(-1, listMove{kind: moveFirst}), true)
 }
 
-// revealItem brings item into view, once, when it is not wholly there.
+// revealItem brings item into view when it is not wholly there.
 func (lb *listbox) revealItem(item int) {
 	row := lb.shown.GetUntracked().rowOf(item)
-	switch {
-	case row < 0:
-	case lb.known:
-		lb.scrollTo(row)
-	default:
+	if row < 0 {
+		return
+	}
+	if !lb.placed {
+		// The list may not be placed yet: again once it shows rows.
 		lb.reveal = row
 	}
+	lb.scrollTo(row)
 }
 
+// scrollTo scrolls the least that shows row whole, or its start when it
+// is taller than the list, with its section's header when it is the
+// first of its section.
 func (lb *listbox) scrollTo(row int) {
-	switch {
-	case row >= lb.first && row <= lb.last:
-	case row < lb.first:
-		// Up to the item, with its section's header when it is the first
-		// of its section.
-		if rows := lb.shown.GetUntracked().rows; row > 0 && rows[row-1].header {
-			row--
-		}
-		lb.list.ScrollToIndexAt(row, 0, 0, false)
-	default:
-		lb.list.ScrollToIndexAt(row, 1, 0, false)
+	if lb.known && row >= lb.first && row <= lb.last {
+		return
 	}
+	if rows := lb.shown.GetUntracked().rows; row > 0 && rows[row-1].header {
+		lb.list.RevealIndex(row-1, false)
+	}
+	lb.list.RevealIndex(row, false)
 }
 
 // viewable hears which rows are in view.
 func (lb *listbox) viewable(v core.ViewableItems) {
-	lb.known = len(v.Viewable) > 0
-	if !lb.known {
-		return
+	lb.placed = true
+	if lb.known = len(v.Viewable) > 0; lb.known {
+		lb.first, lb.last = v.Viewable[0].Index, v.Viewable[len(v.Viewable)-1].Index
 	}
-	lb.first, lb.last = v.Viewable[0].Index, v.Viewable[len(v.Viewable)-1].Index
 	if r := lb.reveal; r >= 0 {
 		lb.reveal = -1
 		lb.scrollTo(r)
