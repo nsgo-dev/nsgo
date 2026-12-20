@@ -54,6 +54,11 @@ const (
 // within its parent's bounds, where the platforms give it its cursor and
 // track the pointer over it.
 func handleBandNode(h handleBandSpec) core.Node {
+	// Screen readers hear the axis the band moves along, as a slider's.
+	orientation := core.AccessibilityVertical
+	if h.horizontal {
+		orientation = core.AccessibilityHorizontal
+	}
 	zero := core.Pt(0)
 	band := core.Style{Group: handleGroup, ZIndex: 1, FlexShrink: core.NoShrink,
 		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
@@ -185,7 +190,7 @@ func handleBandNode(h handleBandSpec) core.Node {
 			}
 		},
 		NoFocus: true,
-		Role:    core.RoleAdjustable, Label: h.label, TestID: h.testID,
+		Role:    core.RoleAdjustable, Label: h.label, TestID: h.testID, AccessibilityOrientation: orientation,
 		AccessibilityActions: handleActions, OnAccessibilityAction: h.onStep, AccessibilityValue: h.value,
 		Children: parts,
 	}

@@ -47,6 +47,10 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 	space, channel := c.ColorSpace, resolveChannel(c.ColorSpace, c.Channel)
 	spec := colorSpecOf(space, channel)
 	vertical := c.Axis == Vertical
+	orientation := core.AccessibilityHorizontal
+	if vertical {
+		orientation = core.AccessibilityVertical
+	}
 	env := cx.Env()
 	mirrored := func() bool { return !vertical && env.RTL() }
 	disabled := func() bool { return is(c.Disabled) || picker.isDisabled() }
@@ -196,7 +200,7 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 			return s
 		},
 		PartStates: func() core.PartStates { return dragStates(dragging.Get()) },
-		Disabled:   disabled, Invalid: invalid, Accessible: true, Role: core.RoleAdjustable, Label: c.Label,
+		Disabled:   disabled, Invalid: invalid, Accessible: true, Role: core.RoleAdjustable, Label: c.Label, AccessibilityOrientation: orientation,
 		AccessibilityValue: func() core.AccessibilityValue {
 			now := value()
 			return core.AccessibilityValue{Max: float32(spec.max), Now: float32(now), Text: spec.format(now)}

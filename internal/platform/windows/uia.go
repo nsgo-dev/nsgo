@@ -1382,7 +1382,7 @@ func (w *window) uiaHeld(v *view) []uiaShown {
 	return held
 }
 
-// uiaChanged raises a property-changed event for each property clients hear change that changed on the elements held: the name, the description, the toggle state, the range's value, the expanded state and whether it is selected.
+// uiaChanged raises a property-changed event for each property clients hear change that changed on the elements held: the name, the description, the toggle state, the range's value, the expanded state, whether it is selected and the orientation.
 func (w *window) uiaChanged(held []uiaShown) {
 	for _, h := range held {
 		v, ok := h.e.alive()
@@ -1441,6 +1441,12 @@ func (w *window) uiaChanged(held []uiaShown) {
 				b.setInt(int32(now.level))
 			}
 			h.e.raise(propLevel, &a, &b)
+		}
+		if was.orientation != now.orientation {
+			var a, b variant
+			a.setInt(was.orientation)
+			b.setInt(now.orientation)
+			h.e.raise(propOrientation, &a, &b)
 		}
 		for _, c := range [...]struct {
 			prop     int32

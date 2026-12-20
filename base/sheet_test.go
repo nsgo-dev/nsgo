@@ -118,6 +118,9 @@ func TestSheetGrabberMovesBetweenDetents(t *testing.T) {
 		Grabber: true, GrabberLabel: "Sheet size", GrabberStyle: core.Style{Height: core.Pt(20)},
 		GrabberContent: []core.Node{core.View{TestID: "handle", Style: core.Style{Width: core.Pt(36), Height: core.Pt(5)}}}})
 	grabber := app.Find("role:adjustable Sheet size")
+	if grabber.Props.Orientation != core.AccessibilityVertical {
+		t.Errorf("the grabber reports orientation %v, want vertical", grabber.Props.Orientation)
+	}
 	if panel := app.Find("id:sheet"); !app.Exists("id:handle") || grabber.Parent.ID != panel.ID || panel.Children[0].ID != grabber.ID {
 		t.Fatal("the grabber is not at the top of the panel with its content")
 	}

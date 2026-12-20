@@ -40,3 +40,20 @@ func TestImageCompare(t *testing.T) {
 		}
 	})
 }
+
+// TestImageCompareReportsItsAxis tells screen readers the axis the divider moves along.
+func TestImageCompareReportsItsAxis(t *testing.T) {
+	for _, vertical := range []bool{false, true} {
+		app, _ := start(t, core.Environment{}, func(cx *core.Scope) core.Node {
+			return ImageCompare{TestID: "compare", Label: "Divider", Vertical: vertical,
+				Before: core.View{Style: core.Style{FlexGrow: 1}}, After: core.View{Style: core.Style{FlexGrow: 1}}}
+		})
+		want := core.AccessibilityHorizontal
+		if vertical {
+			want = core.AccessibilityVertical
+		}
+		if got := app.Find("compare").Props.Orientation; got != want {
+			t.Errorf("vertical %v: orientation %v, want %v", vertical, got, want)
+		}
+	}
+}

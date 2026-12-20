@@ -134,7 +134,11 @@ func (p ImageCompare) Render(cx *core.Scope) core.Node {
 	if p.Vertical {
 		activation = core.PanActivation{ActiveOffsetY: 2, FailOffsetX: 12}
 	}
-	return core.View{TestID: p.TestID, Role: core.RoleAdjustable, Label: p.Label, Accessible: true,
+	orientation := core.AccessibilityHorizontal
+	if p.Vertical {
+		orientation = core.AccessibilityVertical
+	}
+	return core.View{TestID: p.TestID, Role: core.RoleAdjustable, Label: p.Label, Accessible: true, AccessibilityOrientation: orientation,
 		Style: core.Style{AspectRatio: ratio, Overflow: core.Hidden, CornerRadius: RadiusCard, Cursor: cursor,
 			MinWidth: core.Pt(80), MinHeight: core.Pt(80)}.Merge(p.Style),
 		StyleFunc: Filled(ColorsOf(cx).Inset),

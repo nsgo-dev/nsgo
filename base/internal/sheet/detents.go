@@ -343,7 +343,7 @@ func (d *detents) opacity(fadeFrom, fadeSpan *core.AnimatedValue) core.AnimatedN
 // grabber is the grabber's view; d is nil for a sheet without detents.
 func grabber(g *Grabber, d *detents) core.Node {
 	v := core.View{Class: g.Part.Class, Style: g.Part.Style, StyleFunc: g.Part.Fn, Label: g.Label, LabelFunc: g.LabelFunc, Accessible: true,
-		Role: core.RoleAdjustable, Children: g.Content, NoFocus: true}
+		Role: core.RoleAdjustable, AccessibilityOrientation: core.AccessibilityVertical, Children: g.Content, NoFocus: true}
 	if d == nil {
 		return v
 	}
