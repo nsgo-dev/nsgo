@@ -50,7 +50,7 @@ err := locales.Catalog.Merge(cx, "fr", map[string]string{
 
 ## Weeks, times and measures
 
-`i18n.Regional(cx)` gives the user's first day of the week, short date pattern, 12- or 24-hour clock, and units. Date pickers and time fields follow the week and clock settings. `cx.Env().LocaleSettings().ShortDatePattern` is a Unicode date pattern such as `M/d/yy`, or empty when unavailable. `i18n.Regional(cx).ShortDatePattern` falls back to the locale's CLDR pattern. `i18n.RegionalOf(lang)` gives a language's defaults.
+`i18n.Regional(cx)` gives the user's first day of the week, short date pattern, 12- or 24-hour clock, and units. Date pickers and time fields follow the week and clock settings. `cx.Env().LocaleSettings().ShortDatePattern` is a Unicode date pattern such as `M/d/yy`, or empty when unavailable. `i18n.Regional(cx).ShortDatePattern` falls back to the locale's CLDR pattern. `i18n.RegionalOf(lang)` gives a language's defaults. `i18n.FormatNumberWith` formats numbers with explicit fraction or significant digits, rounding priority, `StripIfInteger`, and `SignDisplay`.
 
 ## NSGo's own words
 
