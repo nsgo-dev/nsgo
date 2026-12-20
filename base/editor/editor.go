@@ -79,23 +79,23 @@ type ed struct {
 	textRev, editRev, selRev, hlRev, marksRev, matchRev, compRev *core.Signal[int]
 	slotRevs                                                     map[int]*core.Signal[int]
 	// slotRefs are the row slots' texts, which the accessibility document places its rows on.
-	slotRefs map[int]*core.Ref
-	winRange                                                     *core.Memo[[2]int]
-	rowSlots                                                     rowSlots
-	scrollX, scrollY                                             *core.Signal[core.Points]
-	viewport                                                     *core.Signal[core.Size]
-	focused                                                      *core.Signal[bool]
-	composing                                                    *core.Signal[string]
-	sink                                                         *core.Signal[string]
-	typed                                                        string // the sink's text the editor has
-	link                                                         *core.Signal[span]
-	hasLink                                                      *core.Signal[bool]
-	sinkRef, vs, hs, box                                         *core.Ref
-	win                                                          *window.Rows
-	font                                                         core.Font
-	charW, lh                                                    float32
-	widest                                                       int
-	widestPx                                                     float32
+	slotRefs             map[int]*core.Ref
+	winRange             *core.Memo[[2]int]
+	rowSlots             rowSlots
+	scrollX, scrollY     *core.Signal[core.Points]
+	viewport             *core.Signal[core.Size]
+	focused              *core.Signal[bool]
+	composing            *core.Signal[string]
+	sink                 *core.Signal[string]
+	typed                string // the sink's text the editor has
+	link                 *core.Signal[span]
+	hasLink              *core.Signal[bool]
+	sinkRef, vs, hs, box *core.Ref
+	win                  *window.Rows
+	font                 core.Font
+	charW, lh            float32
+	widest               int
+	widestPx             float32
 	// The last text OnChange/Value synced, to know its echo when Value != nil.
 	reported        string
 	reportedVersion int
