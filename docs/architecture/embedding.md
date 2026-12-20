@@ -18,6 +18,8 @@ A view is one surface and one engine; `nsgo.Run` runs one engine with its loop, 
 
 The engine waits for its place so that the host's settings made before are in the app's first frame: `engine.HostSettings` keeps them until it starts. Once the engine stops, the backend destroys the native components still showing, since a stopped app deletes nothing: Android's runtime calls `NsgoComponent.destroy` as the process ends, and the Go process closes its own components when the pipe closes. A repeated `View.Close` does nothing on every desktop backend. On macOS the `NSView` is the host's until `View.Close` releases it: an engine that ends on a fault only stops the surface and takes the view out of its superview, and `Handle` returns 0 once the view is released. On Linux `View.Close` also takes the surface out of the process-wide registries and observers and releases its tree, text contexts and native references, leaving the widget in its parent for the host to remove.
 
+Under `nsgo dev` a host's views connect to the server as `nsgo.Run`'s windows do: `backend.NewView` starts its client and wraps the app in its overlay of build and render failures, with Command or Control+R reloading (#5151). `-embed` frameworks and AARs are never dev builds.
+
 Linux checks GDK's default display after `gtk_init_check` in both standalone startup and `NewView`: GTK's initialization flag may stay true after opening its display failed. Repeated attempts with no display return their usual no-display error. An embedding host may later supply a valid GDK display and create a view; NSGo does not cache the earlier failure. Native subprocess tests cover repeated and mixed startup paths and a host-supplied X11 display.
 
 The host owns the window around a view:
@@ -91,7 +93,7 @@ A host keeps an `NsgoEngine` in its `Application` or a foreground service so tha
 | A Swift module and a C ABI | A header declaring classes Go registers, and one cgo export | NSGo writes no C or Swift; purego reaches the runtime |
 | A dropped `HostReply` rejects the call | An unanswered call fails at its timeout | Go has no destructors |
 | One engine thread per Android view, over JNI | A process per view, over pipes | Android runs NSGo apps as processes |
-| Native modules, `EngineContext`, limits, cache options, dev server sessions | Not ported | Go hosts call the app's Go directly and give each view its values |
+| Native modules, `EngineContext`, limits, cache options, `connect_dev_server` | Not ported; a Go host `nsgo dev` runs connects its views itself | Go hosts call the app's Go directly and give each view its values; the app is compiled into its host |
 | A web page's host has only `call`; `nsh test` runs the host module | The page's host also takes posts and URLs; tests play the host with `nsgotest.Host` | NSGo's channel has posts and the URL handler, and Go tests run without a JS engine |
 
 Capabilities stay an [open question](../../ARCHITECTURE.md#open-questions): the host's handlers are its own code, which any app it embeds may call.

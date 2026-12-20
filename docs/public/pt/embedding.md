@@ -134,6 +134,8 @@ view.SetAppearance(core.AppearanceDark)
 handle := view.Handle() // an NSView, GtkWidget or child window
 ```
 
+Com o host rodando em `nsgo dev`, suas views mostram as falhas de build e de renderização do app e recarregam com Command ou Control+R, como as janelas de um app.
+
 ## Web
 
 Uma página monta o app em um elemento e atua como seu host:

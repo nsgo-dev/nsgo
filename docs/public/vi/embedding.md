@@ -134,6 +134,8 @@ view.SetAppearance(core.AppearanceDark)
 handle := view.Handle() // an NSView, GtkWidget or child window
 ```
 
+Khi chạy host bằng `nsgo dev`, các view của nó hiện lỗi build và lỗi hiển thị của ứng dụng và tải lại bằng Command hoặc Control+R, như cửa sổ của ứng dụng.
+
 ## Web
 
 Một trang gắn ứng dụng vào một phần tử và đóng vai host của nó:

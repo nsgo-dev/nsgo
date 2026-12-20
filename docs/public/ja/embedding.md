@@ -134,6 +134,8 @@ view.SetAppearance(core.AppearanceDark)
 handle := view.Handle() // an NSView, GtkWidget or child window
 ```
 
+ホストを `nsgo dev` で実行すると、各ビューはアプリのウインドウと同じく、ビルドや描画の失敗を表示し、Command または Control+R で再読み込みします。
+
 ## Web
 
 ページは要素にアプリをマウントし、そのホストになります。

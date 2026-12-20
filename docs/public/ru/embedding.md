@@ -134,6 +134,8 @@ view.SetAppearance(core.AppearanceDark)
 handle := view.Handle() // an NSView, GtkWidget or child window
 ```
 
+Если хост запущен через `nsgo dev`, его представления показывают ошибки сборки и отрисовки приложения и перезагружаются по Command или Control+R, как окна приложения.
+
 ## Web
 
 Страница монтирует приложение в элемент и служит его хостом:

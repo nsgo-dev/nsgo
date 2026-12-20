@@ -134,6 +134,8 @@ view.SetAppearance(core.AppearanceDark)
 handle := view.Handle() // an NSView, GtkWidget or child window
 ```
 
+Jalankan host dengan `nsgo dev`, maka view-nya menampilkan kegagalan build dan render aplikasi serta memuat ulang dengan Command atau Control+R, seperti jendela aplikasi.
+
 ## Web
 
 Halaman memasang aplikasi di sebuah elemen dan bertindak sebagai host-nya:

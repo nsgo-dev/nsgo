@@ -135,6 +135,8 @@ view.SetAppearance(core.AppearanceDark)
 handle := view.Handle() // NSView、GtkWidget 或子窗口
 ```
 
+用 `nsgo dev` 运行宿主时，它的视图会像应用的窗口一样显示构建和渲染失败，并可用 Command 或 Control+R 重新加载。
+
 ## Web
 
 页面把应用挂载到一个元素中，并充当它的宿主：

@@ -134,6 +134,8 @@ view.SetAppearance(core.AppearanceDark)
 handle := view.Handle() // an NSView, GtkWidget or child window
 ```
 
+호스트를 `nsgo dev`로 실행하면 각 뷰가 앱의 창처럼 빌드와 렌더링 실패를 보여 주고 Command 또는 Control+R로 다시 불러옵니다.
+
 ## Web
 
 페이지는 요소에 앱을 마운트하고 그 호스트가 됩니다.

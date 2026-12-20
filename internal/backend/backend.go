@@ -130,9 +130,10 @@ type View interface {
 }
 
 // NewView makes the platform's view showing app, for a host that runs the event loop itself.
+// Under nsgo dev the view shows build and render failures and reloads as Run's windows do.
 func NewView(app engine.App, o Options, h engine.HostOptions) View {
 	dev.Start()
-	return newView(app, o, h)
+	return newView(dev.Wrap(app), o, h)
 }
 
 // appOf returns the app's function of what Run runs: app, or one showing

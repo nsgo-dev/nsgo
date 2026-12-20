@@ -134,6 +134,8 @@ view.SetAppearance(core.AppearanceDark)
 handle := view.Handle() // an NSView, GtkWidget or child window
 ```
 
+Ana uygulama `nsgo dev` ile çalışınca görünümleri, bir uygulamanın pencereleri gibi, derleme ve çizim hatalarını gösterir ve Command ya da Control+R ile yeniden yüklenir.
+
 ## Web
 
 Bir sayfa uygulamayı bir öğeye bağlar ve onun ana makinesi olur:
