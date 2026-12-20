@@ -66,7 +66,8 @@ func portalSecretKey(bus uintptr, appID string) ([]byte, error) {
 		gVariantUnref(options)
 		return nil, fmt.Errorf("secret portal: creating the secret pipe: %w", err)
 	}
-	defer syscall.Close(int(pipe[0]))
+	readFile := os.NewFile(uintptr(pipe[0]), "portal-secret")
+	defer readFile.Close()
 
 	fdList := gUnixFDListNew()
 	if fdList == 0 {
@@ -74,7 +75,13 @@ func portalSecretKey(bus uintptr, appID string) ([]byte, error) {
 		gVariantUnref(options)
 		return nil, errors.New("secret portal: could not make a file descriptor list")
 	}
-	defer gObjectUnref(fdList)
+	releaseFDList := func() {
+		if fdList != 0 {
+			gObjectUnref(fdList)
+			fdList = 0
+		}
+	}
+	defer releaseFDList()
 	var idxErr uintptr
 	idx := gUnixFDListAppend(fdList, int32(pipe[1]), &idxErr)
 	// The fd list holds its own reference to the write end.
@@ -110,6 +117,7 @@ func portalSecretKey(bus uintptr, appID string) ([]byte, error) {
 	sub := gDBusConnectionSignalSubscribe(bus, cstr(globalShortcutName), cstr(portalRequestIface), cstr("Response"),
 		cstr(awaited), nil, 0, portalSecretResponseCB(), 0, 0)
 	if sub == 0 {
+		gVariantUnref(gVariantTakeRef(params))
 		return nil, errors.New("secret portal: could not subscribe to the response")
 	}
 
@@ -117,6 +125,8 @@ func portalSecretKey(bus uintptr, appID string) ([]byte, error) {
 	var gerr uintptr
 	reply := gDBusConnectionCallWithUnixFDListSync(bus, cstr(globalShortcutName), cstr(portalSecretPath),
 		cstr(portalSecretIface), cstr("RetrieveSecret"), params, 0, 0, -1, fdList, nil, 0, &gerr)
+	// Release our dup of the write end now so ReadAll sees EOF once the portal closes its copy.
+	releaseFDList()
 	if gerr != 0 {
 		gDBusConnectionSignalUnsubscribe(bus, sub)
 		defer gErrorFree(gerr)
@@ -153,7 +163,7 @@ func portalSecretKey(bus uintptr, appID string) ([]byte, error) {
 		return nil, fmt.Errorf("secret portal: RetrieveSecret response code %d", code)
 	}
 
-	secret, err := io.ReadAll(os.NewFile(uintptr(pipe[0]), "portal-secret"))
+	secret, err := io.ReadAll(readFile)
 	if err != nil {
 		return nil, err
 	}
