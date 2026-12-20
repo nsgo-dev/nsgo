@@ -4,6 +4,7 @@ package ios
 
 import (
 	"structs"
+	"sync"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -48,6 +49,8 @@ type tabBar struct {
 	marks []objc.ID
 	// selected is the selected tab's index, kept for props in any order.
 	selected int
+	// labelsHidden hides visible tab titles while keeping accessibility labels.
+	labelsHidden bool
 }
 
 var (
@@ -62,6 +65,7 @@ var (
 func registerTabBar() {
 	recheck := func(self objc.ID) {
 		if t := tabBars[self]; t != nil {
+			t.placeItemImages()
 			t.measure()
 		}
 	}
@@ -360,6 +364,10 @@ func (t *tabBar) styleRailButtons() {
 		if i < len(t.specs) {
 			title = t.specs[i].title
 		}
+		shownTitle := title
+		if t.labelsHidden {
+			shownTitle = ""
+		}
 		// The rail shows the image its UITabBarItem resolved, an SF Symbol or the SVG's template image.
 		var image objc.ID
 		if i < len(t.items) {
@@ -368,7 +376,7 @@ func (t *tabBar) styleRailButtons() {
 		fg := t.railForeground(selected)
 		if cfgClass != 0 && objc.Send[bool](btn, sel("respondsToSelector:"), sel("setConfiguration:")) {
 			cfg := objc.ID(cfgClass).Send(sel("plainButtonConfiguration"))
-			cfg.Send(sel("setTitle:"), apple.NSString(title))
+			cfg.Send(sel("setTitle:"), nsOrNil(shownTitle))
 			cfg.Send(sel("setImage:"), image)
 			const (
 				directionalEdgeTop = 1
@@ -381,7 +389,7 @@ func (t *tabBar) styleRailButtons() {
 			cfg.Send(sel("setBaseForegroundColor:"), fg)
 			btn.Send(sel("setConfiguration:"), cfg)
 		} else {
-			btn.Send(sel("setTitle:forState:"), apple.NSString(title), uint(0))
+			btn.Send(sel("setTitle:forState:"), nsOrNil(shownTitle), uint(0))
 			btn.Send(sel("setImage:forState:"), image, uint(0))
 			btn.Send(sel("setTitleColor:forState:"), fg, uint(0))
 			btn.Send(sel("setTintColor:"), fg)
@@ -470,6 +478,13 @@ func (t *tabBar) SetProp(name string, value any) {
 		i, _ := value.(float64)
 		t.selected = int(i)
 		t.showSelected()
+	case "labelVisibility":
+		hidden := value == "hidden"
+		if hidden == t.labelsHidden {
+			return
+		}
+		t.labelsHidden = hidden
+		t.applyLabelVisibility()
 	case "tint":
 		// The bar draws its selected item in its tintColor; none restores
 		// the inherited one.
@@ -524,6 +539,69 @@ func svgTabBarImage(d *driver.Drawing, scale float64) objc.ID {
 	return img.Send(sel("imageWithRenderingMode:"), uiImageRenderingModeAlwaysTemplate)
 }
 
+// classicTabBar reports whether UIKit draws its classic tab bar: before iOS 26
+// or with UIDesignRequiresCompatibility in Info.plist.
+var classicTabBar = sync.OnceValue(func() bool {
+	if !hasGlass() {
+		return true
+	}
+	bundle := objc.ID(apple.Class("NSBundle")).Send(sel("mainBundle"))
+	if bundle == 0 {
+		return false
+	}
+	compat := bundle.Send(sel("objectForInfoDictionaryKey:"), apple.NSString("UIDesignRequiresCompatibility"))
+	return compat != 0 && objc.Send[bool](compat, sel("boolValue"))
+})
+
+// applyTabItemTitle sets item's visible title (nil when hidden so UIKit centers
+// the icon) while keeping title on accessibilityLabel for VoiceOver.
+func applyTabItemTitle(item objc.ID, title string, hidden bool) {
+	shown := title
+	if hidden {
+		shown = ""
+	}
+	if apple.GoString(item.Send(sel("title"))) != shown {
+		item.Send(sel("setTitle:"), nsOrNil(shown))
+	}
+	if apple.GoString(item.Send(sel("accessibilityLabel"))) != title {
+		item.Send(sel("setAccessibilityLabel:"), nsOrNil(title))
+	}
+}
+
+func (t *tabBar) placeItemImages() {
+	compact := false
+	if t.bar != 0 {
+		if tc := t.bar.Send(sel("traitCollection")); tc != 0 {
+			const uiUserInterfaceSizeClassCompact = 1
+			compact = objc.Send[int](tc, sel("horizontalSizeClass")) == uiUserInterfaceSizeClassCompact
+		}
+	}
+	drop := tabBarClassicImageDrop(t.labelsHidden, classicTabBar(), compact)
+	insets := edgeInsets{Top: drop, Bottom: -drop}
+	for _, item := range t.items {
+		if objc.Send[edgeInsets](item, sel("imageInsets")) != insets {
+			item.Send(sel("setImageInsets:"), insets)
+		}
+	}
+}
+
+func (t *tabBar) applyLabelVisibility() {
+	for i, item := range t.items {
+		title := ""
+		if i < len(t.specs) {
+			title = t.specs[i].title
+		}
+		applyTabItemTitle(item, title, t.labelsHidden)
+	}
+	t.placeItemImages()
+	if t.bar != 0 {
+		t.bar.Send(selSetNeedsLayout)
+	}
+	if len(t.buttons) > 0 {
+		t.styleRailButtons()
+	}
+}
+
 // setItems updates title changes on the current UIKit items, preserving
 // selection and VoiceOver's item identity.
 func (t *tabBar) setItems(list []any) {
@@ -531,18 +609,13 @@ func (t *tabBar) setItems(list []any) {
 	scale := t.displayScale()
 	if tabBarIconsEqual(t.specs, specs) && (!tabBarHasDrawings(specs) || t.scale == scale) {
 		for i, item := range t.items {
-			title := specs[i].title
-			if apple.GoString(item.Send(sel("title"))) != title {
-				item.Send(sel("setTitle:"), apple.NSString(title))
-			}
-			if apple.GoString(item.Send(sel("accessibilityLabel"))) != title {
-				item.Send(sel("setAccessibilityLabel:"), nsOrNil(title))
-			}
+			applyTabItemTitle(item, specs[i].title, t.labelsHidden)
 			if apple.GoString(item.Send(sel("accessibilityIdentifier"))) != specs[i].testID {
 				item.Send(selSetAccessibilityIdentifier, nsOrNil(specs[i].testID))
 			}
 		}
 		t.specs = specs
+		t.placeItemImages()
 		if len(t.buttons) > 0 {
 			t.styleRailButtons()
 		}
@@ -562,8 +635,8 @@ func (t *tabBar) setItems(list []any) {
 	for i, spec := range specs {
 		image := objc.ID(resolveTabBarImage(spec, systemImage, svgImage))
 		item := objc.ID(apple.Class("UITabBarItem")).Send(selAlloc).
-			Send(sel("initWithTitle:image:tag:"), apple.NSString(spec.title), image, i)
-		item.Send(sel("setAccessibilityLabel:"), nsOrNil(spec.title))
+			Send(sel("initWithTitle:image:tag:"), objc.ID(0), image, i)
+		applyTabItemTitle(item, spec.title, t.labelsHidden)
 		if spec.testID != "" {
 			item.Send(selSetAccessibilityIdentifier, nsOrNil(spec.testID))
 		}
@@ -571,6 +644,7 @@ func (t *tabBar) setItems(list []any) {
 		array.Send(sel("addObject:"), item)
 		item.Send(selRelease)
 	}
+	t.placeItemImages()
 	if t.bar != 0 {
 		t.bar.Send(sel("setItems:animated:"), array, false)
 	}

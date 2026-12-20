@@ -2440,7 +2440,7 @@ func (t *Tree) partStates(n *node, p PartStates) {
 	} else if !p.Focused && n.part.Focused {
 		t.forgetFocusPart(n)
 	}
-	if !p.Checked && !p.Indeterminate && !p.Selected && !p.Disabled && !p.Invalid && !p.Focused && len(p.Data) == 0 {
+	if !p.Checked && !p.Indeterminate && !p.Selected && !p.Disabled && !p.Invalid && !p.Focused && !p.Hovered && len(p.Data) == 0 {
 		if n.nodeExtra != &zeroExtra {
 			n.nodeExtra.part = PartStates{}
 		}
@@ -2459,15 +2459,20 @@ func (t *Tree) forgetFocusPart(n *node) {
 }
 
 // shownInteraction is n's interaction states with those its part shows:
-// a part focused shows the focus too while the focus shows.
+// a part hovered or focused shows those states as its control does.
 func (t *Tree) shownInteraction(n *node) uint8 {
+	s := n.states
+	if n.part.Hovered {
+		s |= stateHovered
+	}
 	if n.part.Focused {
 		if t.focusVisibleOn != nil {
-			return n.states | stateFocused | stateFocusVisible
+			s |= stateFocused | stateFocusVisible
+		} else {
+			s |= stateFocused
 		}
-		return n.states | stateFocused
 	}
-	return n.states
+	return s
 }
 
 // updateFocusWithin puts stateFocusWithin on the focus and the nodes

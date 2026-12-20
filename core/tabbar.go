@@ -47,6 +47,27 @@ func (e TabBarEdge) Resolve(env *Env) TabBarEdge {
 	return TabBarBottom
 }
 
+// TabLabelVisibility is whether a TabBar's tabs show their labels (each tab's
+// Title) under their icons. Apps name it mobile.TabLabelVisibility.
+type TabLabelVisibility uint8
+
+const (
+	// TabLabelVisible shows each tab's title under its icon (default).
+	TabLabelVisible TabLabelVisibility = iota
+	// TabLabelHidden hides the visible labels so the bar shows centered icons
+	// alone; each tab's Title is still read by VoiceOver and TalkBack, and the
+	// bar keeps its height.
+	TabLabelHidden
+)
+
+// String returns the visibility's name: "visible" or "hidden".
+func (v TabLabelVisibility) String() string {
+	if v == TabLabelHidden {
+		return "hidden"
+	}
+	return "visible"
+}
+
 // TabBar is the core's part of mobile.TabBar, which apps use: the
 // system's tab bar, a native component iOS and Android register. The
 // selected tab takes the theme's accent. Android also reads palette
@@ -63,6 +84,12 @@ type TabBar struct {
 	// Env.VerticalBarEdge (TabBarAutomatic). EdgeFunc binds it reactively.
 	Edge     TabBarEdge
 	EdgeFunc func() TabBarEdge
+	// LabelVisibility controls whether each tab shows its Title under its icon
+	// (TabLabelVisible by default, or TabLabelHidden for centered icons alone
+	// while keeping each Title for VoiceOver and TalkBack). LabelVisibilityFunc
+	// binds it reactively.
+	LabelVisibility     TabLabelVisibility
+	LabelVisibilityFunc func() TabLabelVisibility
 	// Label names the bar as a group for assistive technology.
 	Label     string
 	LabelFunc func() string
@@ -131,9 +158,13 @@ func (b TabBar) native(cx *Scope) Node {
 			if b.EdgeFunc != nil {
 				edge = b.EdgeFunc()
 			}
+			labelVis := b.LabelVisibility
+			if b.LabelVisibilityFunc != nil {
+				labelVis = b.LabelVisibilityFunc()
+			}
 			// Zero clears a custom color and restores the native fallback.
 			p := cx.Palette()
-			props := map[string]any{"items": list, "selectedIndex": float64(selected), "edge": edge.Resolve(cx.Env()).String(), "tint": float64(p.Accent),
+			props := map[string]any{"items": list, "selectedIndex": float64(selected), "edge": edge.Resolve(cx.Env()).String(), "labelVisibility": labelVis.String(), "tint": float64(p.Accent),
 				"background": float64(0), "inactive": float64(0), "indicator": float64(0), "activeContent": float64(0)}
 			if b.Label != "" || b.LabelFunc != nil {
 				props["label"] = readText(b.Label, b.LabelFunc)

@@ -218,7 +218,13 @@ func baseSwitchForm(cx *core.Scope, checked, disabled *core.Signal[bool]) Form {
 			TrackStyleFunc: func() core.Style {
 				return core.Style{Background: colors.Line(), Checked: &core.Style{Background: colors.Text(), AlignItems: core.AlignEnd}}
 			},
-			ThumbStyle: core.Style{Width: core.Pt(16), Height: core.Pt(16), CornerRadius: 8}, ThumbStyleFunc: ui.Filled(colors.Surface)}
+			ThumbStyle: core.Style{Width: core.Pt(16), Height: core.Pt(16), CornerRadius: 8, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			ThumbStyleFunc: func() core.Style {
+				return core.Style{Background: colors.Surface(), Hover: &core.Style{Opacity: core.Alpha(0.85)}}
+			},
+			Thumb: core.Show{When: checked.Get, Then: func(*core.Scope) core.Node {
+				return ui.Text("✓", 10, ui.Semibold, colors.Text)
+			}}}
 	}}
 }
 
@@ -416,7 +422,7 @@ func baseProgressForm(cx *core.Scope, value *core.Signal[float64], indeterminate
 	}}
 }
 
-func baseToastForm(cx *core.Scope, last *core.Signal[string], swipe *core.Signal[toast.SwipeDirection]) Form {
+func baseToastForm(cx *core.Scope, last *core.Signal[string], swipe *core.Signal[toast.SwipeDirection], role *core.Signal[core.Role]) Form {
 	tr := locales.For(cx)
 	shown := core.NewSignal(cx, false)
 	return Form{Name: "toast.Toast", Stage: func() core.Node {
@@ -424,7 +430,7 @@ func baseToastForm(cx *core.Scope, last *core.Signal[string], swipe *core.Signal
 		return core.View{Style: core.Style{Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
 			bareButton(cx, tr.KitShow(), func() { shown.Set(true) }),
 			core.Show{When: shown.Get, Then: func(cx *core.Scope) core.Node {
-				return toast.Toast{Label: tr.LibChangesSaved(), SwipeDirection: direction, OnDismissRequest: func() { shown.Set(false); last.Set(tr.OverlayToastGone()) },
+				return toast.Toast{Label: tr.LibChangesSaved(), SwipeDirection: direction, RoleFunc: role.Get, OnDismissRequest: func() { shown.Set(false); last.Set(tr.OverlayToastGone()) },
 					Style: barePanel, StyleFunc: barePopup(cx), Children: []core.Node{bareText(cx, tr.LibChangesSaved())}}
 			}},
 		}}

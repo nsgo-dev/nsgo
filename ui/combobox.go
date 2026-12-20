@@ -15,11 +15,25 @@ import (
 // with Multiple several that a choice toggles. The list marks what is chosen
 // with its rows' selected face. Options' Icon and Content go unused.
 type Combobox[T comparable] struct {
+	Ref         *base.ComboboxRef
 	Options     []Option[T]
+	OptionsFunc func() []Option[T]
 	Multiple    bool
 	Value       func() []T
 	OnChange    func(value []T)
-	Placeholder string
+	// AutoFocus moves the keyboard focus to the input once it mounts.
+	AutoFocus bool
+	// NoFilter skips built-in title filtering and shows Options as given, for
+	// server-backed or custom search via OnQueryChange.
+	NoFilter bool
+	// Loading marks the listbox busy for assistive technology and hides Empty
+	// while a search is under way.
+	Loading func() bool
+	// Query, DefaultQuery and OnQueryChange are the search's, as base.Combobox's.
+	Query         func() *string
+	DefaultQuery  string
+	OnQueryChange func(query string)
+	Placeholder   string
 	// Empty shows while none matches.
 	Empty    string
 	Disabled func() bool
@@ -44,11 +58,18 @@ func (c Combobox[T]) render(cx *core.Scope, compact bool) core.Node {
 	if present != base.PresentSheet {
 		end = popupFaded
 	}
+	options := func() []Option[T] {
+		if c.OptionsFunc != nil {
+			return c.OptionsFunc()
+		}
+		return c.Options
+	}
 	indexes := core.NewMemoFunc(cx, func() []string {
 		var out []string
+		opts := options()
 		if c.Value != nil {
 			for _, v := range c.Value() {
-				if i := slices.IndexFunc(c.Options, func(o Option[T]) bool { return o.Value == v }); i >= 0 {
+				if i := slices.IndexFunc(opts, func(o Option[T]) bool { return o.Value == v }); i >= 0 {
 					out = append(out, strconv.Itoa(i))
 				}
 			}
@@ -59,15 +80,18 @@ func (c Combobox[T]) render(cx *core.Scope, compact bool) core.Node {
 	if empty == "" {
 		empty = locales.ListNothingFound(cx)
 	}
-	return base.Combobox{Items: optionItems(c.Options), Multiple: c.Multiple, Value: indexes.Get, Disabled: c.Disabled, Presentation: present, Placeholder: c.Placeholder,
+	return base.Combobox{Ref: c.Ref, Items: optionItemsFunc(options), Multiple: c.Multiple, Value: indexes.Get, Disabled: c.Disabled,
+		AutoFocus: c.AutoFocus, NoFilter: c.NoFilter, Loading: c.Loading, Query: c.Query, DefaultQuery: c.DefaultQuery, OnQueryChange: c.OnQueryChange,
+		Presentation: present, Placeholder: c.Placeholder,
 		OnChange: func(v []string) {
 			if c.OnChange == nil {
 				return
 			}
+			opts := core.Untracked(cx, options)
 			out := make([]T, 0, len(v))
 			for _, s := range v {
-				if i, err := strconv.Atoi(s); err == nil {
-					out = append(out, c.Options[i].Value)
+				if i, err := strconv.Atoi(s); err == nil && i >= 0 && i < len(opts) {
+					out = append(out, opts[i].Value)
 				}
 			}
 			c.OnChange(out)
@@ -83,6 +107,10 @@ func (c Combobox[T]) render(cx *core.Scope, compact bool) core.Node {
 		PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end, ListStyle: core.Style{MaxHeight: core.Pt(320)}, Empty: emptyList(cx, empty),
 		ItemStyle: row, ItemStyleFunc: look, GroupStyle: group, GroupStyleFunc: groupLook,
 		RenderItem: func(e base.SelectEntry) core.Node {
-			return optionRow(cx, c.Options[e.Index], c.Options[e.Index].TestID)
+			opts := core.Untracked(cx, options)
+			if e.Index < 0 || e.Index >= len(opts) {
+				return nil
+			}
+			return optionRow(cx, opts[e.Index], opts[e.Index].TestID)
 		}}
 }

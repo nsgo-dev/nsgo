@@ -9,6 +9,20 @@ import (
 // tabBarIconPoints is the logical square size of a tab bar SVG icon, matching core.TabBar.
 const tabBarIconPoints = 24
 
+// classicUntitledImageDrop is how far UIKit's classic compact tab bar leaves an
+// untitled item's image above the middle of its tab (14 px at 3x).
+const classicUntitledImageDrop = 14.0 / 3.0
+
+// tabBarClassicImageDrop returns the vertical image inset drop that centers an
+// untitled UITabBarItem's icon on UIKit's classic compact tab bar; regular
+// width (inline layout) and Liquid Glass center untitled icons already.
+func tabBarClassicImageDrop(labelsHidden, classicBar, compactWidth bool) float64 {
+	if labelsHidden && classicBar && compactWidth {
+		return classicUntitledImageDrop
+	}
+	return 0
+}
+
 type tabBarItemSpec struct {
 	title   string
 	icon    string

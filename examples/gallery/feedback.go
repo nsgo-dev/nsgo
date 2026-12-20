@@ -82,13 +82,14 @@ func toastPlayground(cx *core.Scope) core.Node {
 	seconds := core.NewSignal(cx, 5.0)
 	description, action, sticky := core.NewSignal(cx, true), core.NewSignal(cx, false), core.NewSignal(cx, false)
 	swipe := core.NewSignal(cx, toast.SwipeRight)
+	role := core.NewSignal(cx, core.RoleAlert)
 	limit := core.NewSignal(cx, float64(shell.toasts.Limit))
 	if limit.GetUntracked() == 0 {
 		limit.Set(3)
 	}
 	cx.Effect(func() { shell.toasts.Limit = int(limit.Get()) })
 	show := func() {
-		c := ui.ToastContent{Type: kind.GetUntracked(), Title: tr.LibChangesSaved()}
+		c := ui.ToastContent{Type: kind.GetUntracked(), Role: role.GetUntracked(), Title: tr.LibChangesSaved()}
 		if description.GetUntracked() {
 			c.Description = tr.LibThreeFiles()
 		}
@@ -110,13 +111,14 @@ func toastPlayground(cx *core.Scope) core.Node {
 		}
 		shell.toasts.Show(c)
 	}
-	return Playground{Title: "Toasts · ToastContent", Event: last.Get, Base: baseToastForm(cx, last, swipe), Stage: func() core.Node {
+	return Playground{Title: "Toasts · ToastContent", Event: last.Get, Base: baseToastForm(cx, last, swipe, role), Stage: func() core.Node {
 		return ui.HStack{Gap: 8, Children: []core.Node{
 			ui.Button{Text: tr.KitShow(), TestID: "toast-show", OnPress: show},
 			ui.Button{Text: tr.OverlayDismissAll(), Variant: ui.ButtonOutline, OnPress: shell.toasts.DismissAll},
 		}}
 	}, BaseKnobs: []core.Node{
 		choiceKnob("SwipeDirection", swipe, options([]toast.SwipeDirection{toast.SwipeRight, toast.SwipeLeft, toast.SwipeOff}, "Right", "Left", "Off")...),
+		choiceKnob("Role", role, options([]core.Role{core.RoleAlert, core.RoleStatus}, "Alert", "Status")...),
 	}, Knobs: []core.Node{
 		choiceKnob("Placement", shell.toastPlacement, options([]ui.ToastPlacement{ui.ToastTopStart, ui.ToastTop, ui.ToastTopEnd, ui.ToastStart, ui.ToastEnd,
 			ui.ToastBottomStart, ui.ToastBottom, ui.ToastBottomEnd}, "TopStart", "Top", "TopEnd", "Start", "End", "BottomStart", "Bottom", "BottomEnd")...),

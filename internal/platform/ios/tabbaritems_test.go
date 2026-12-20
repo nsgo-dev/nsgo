@@ -124,3 +124,21 @@ func TestTabBarIconsEqual(t *testing.T) {
 		t.Fatal("tabBarHasDrawings reported true when no item has a drawing")
 	}
 }
+
+func TestTabBarClassicImageDrop(t *testing.T) {
+	if got := tabBarClassicImageDrop(true, true, true); got != classicUntitledImageDrop {
+		t.Fatalf("classic compact hidden drop = %v, want %v", got, classicUntitledImageDrop)
+	}
+	for _, tc := range []struct {
+		name                             string
+		hidden, classicBar, compactWidth bool
+	}{
+		{"visible", false, true, true},
+		{"liquid glass", true, false, true},
+		{"regular width", true, true, false},
+	} {
+		if got := tabBarClassicImageDrop(tc.hidden, tc.classicBar, tc.compactWidth); got != 0 {
+			t.Errorf("%s: drop = %v, want 0", tc.name, got)
+		}
+	}
+}

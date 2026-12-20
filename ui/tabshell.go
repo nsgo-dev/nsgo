@@ -69,6 +69,12 @@ type TabShell struct {
 	SidebarFooter []core.Node
 	// BarHidden hides the system or drawn bar, or the sidebar, while it reports true, and restores the section's safe area and TabBarInset.
 	BarHidden func() bool
+	// LabelVisibility controls whether bar tabs show their labels under their
+	// icons (mobile.TabLabelVisible by default, or mobile.TabLabelHidden for
+	// centered icon-only tabs whose titles remain for assistive technology).
+	// LabelVisibilityFunc binds it reactively.
+	LabelVisibility     mobile.TabLabelVisibility
+	LabelVisibilityFunc func() mobile.TabLabelVisibility
 	// Label names the bar for assistive technology.
 	Label     string
 	LabelFunc func() string
@@ -277,9 +283,15 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), for
 	if s.LabelFunc != nil {
 		label = ""
 	}
+	labelVis := func() mobile.TabLabelVisibility {
+		if s.LabelVisibilityFunc != nil {
+			return s.LabelVisibilityFunc()
+		}
+		return s.LabelVisibility
+	}
 	nativeBar := func(*core.Scope) core.Node {
 		return mobile.TabBar{ItemsFunc: s.systemItems,
-			Selected: selected, OnChange: change, EdgeFunc: resolvedEdge, Label: label, LabelFunc: s.LabelFunc,
+			Selected: selected, OnChange: change, EdgeFunc: resolvedEdge, LabelVisibilityFunc: labelVis, Label: label, LabelFunc: s.LabelFunc,
 			Style: core.Style{FlexGrow: 1}, TestID: "tab-bar"}
 	}
 	drawnBar := func(cx *core.Scope) core.Node {
@@ -298,9 +310,9 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), for
 			if hasText || tab.Icon == nil {
 				caption := core.Text{Content: text, ContentFunc: tab.TextFunc,
 					Style: TypeCaption.Merge(core.Style{FontWeight: Medium}), MaxLines: 1}
-				if tab.TextFunc != nil && tab.Icon != nil {
+				if tab.Icon != nil {
 					caption.StyleFunc = func() core.Style {
-						if tab.TextFunc() == "" {
+						if labelVis() == mobile.TabLabelHidden || (tab.TextFunc != nil && tab.TextFunc() == "") {
 							return core.Style{Display: core.DisplayNone}
 						}
 						return core.Style{}

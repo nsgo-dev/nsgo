@@ -85,3 +85,48 @@ func TestTabBarRetitleAccessibilityLabelNative(t *testing.T) {
 		})
 	}
 }
+
+func TestTabBarLabelVisibilityNative(t *testing.T) {
+	if nsgotest.Target() == "tvos_simulator" {
+		t.Skip("requires the iOS tab bar")
+	}
+	var setVis func(mobile.TabLabelVisibility)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		vis := core.NewSignal(cx, mobile.TabLabelVisible)
+		setVis = vis.Set
+		return mobile.TabBar{
+			TestID:              "bar",
+			LabelVisibilityFunc: vis.Get,
+			Items: []mobile.TabBarItem{
+				{Title: "Chat", Icon: "bubble.left"},
+				{Title: "Me", Icon: "person"},
+			},
+		}
+	})
+	app.WaitFor("id:bar", 5*time.Second)
+	var items [2]uintptr
+	for _, step := range []struct {
+		vis        mobile.TabLabelVisibility
+		wantTitles [2]string
+	}{
+		{mobile.TabLabelVisible, [2]string{"Chat", "Me"}},
+		{mobile.TabLabelHidden, [2]string{"", ""}},
+		{mobile.TabLabelVisible, [2]string{"Chat", "Me"}},
+	} {
+		app.Post(func() { setVis(step.vis) })
+		app.WaitUntil(5*time.Second, func() bool {
+			wantLabels := [2]string{"Chat", "Me"}
+			for i := range wantLabels {
+				id, gotTitle, gotLabel, _ := ios.TabItemForTest(i)
+				if id == 0 || gotTitle != step.wantTitles[i] || gotLabel != wantLabels[i] {
+					return false
+				}
+				if items[i] != 0 && items[i] != id {
+					t.Fatalf("labelVisibility update recreated UITabBarItem %d: %x to %x", i, items[i], id)
+				}
+				items[i] = id
+			}
+			return true
+		})
+	}
+}

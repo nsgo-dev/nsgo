@@ -8,12 +8,26 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
+// ComboboxRef is a Combobox's ref.
+type ComboboxRef struct {
+	focus func()
+}
+
+// Focus moves the keyboard focus to the combobox's input without opening the
+// list. A disabled or already focused combobox is left as it is.
+func (r *ComboboxRef) Focus() {
+	if r != nil && r.focus != nil {
+		r.focus()
+	}
+}
+
 // Combobox is a text input over the same list as Select's: typing opens
 // the list and filters it, and a press chooses. It holds one value that a
 // choice replaces, closing the list, or with Multiple several that a choice
 // toggles, leaving it open. OnConfirm reports the value on every close;
 // Mod+Return closes it as it is. It has no look.
 type Combobox struct {
+	Ref *ComboboxRef
 	// Invalid is core.View.Invalid, for accessibility and aria-invalid styles.
 	Invalid      func() bool
 	Items        func() []SelectItem
@@ -23,6 +37,14 @@ type Combobox struct {
 	Open         func() bool
 	DefaultOpen  bool
 	Disabled     func() bool
+	// AutoFocus moves the keyboard focus to the input once it mounts.
+	AutoFocus bool
+	// NoFilter skips built-in title filtering and shows Items as given, for
+	// server-backed or custom search via OnQueryChange.
+	NoFilter bool
+	// Loading marks the listbox busy for assistive technology and hides Empty
+	// while a search is under way.
+	Loading func() bool
 	// Query makes the typed text the app's, nil for the field's own, which
 	// each opening starts at DefaultQuery.
 	Query        func() *string
@@ -115,6 +137,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 	searching := func() bool { return true }
 	lb := newListbox(cx, c.Items, searching, listQuery{controlled: c.Query, def: func() string { return c.DefaultQuery }})
 	lb.announce = true
+	lb.noFilter = c.NoFilter
 	anchor, field, panel := new(core.Ref), new(core.Ref), new(core.Ref)
 	st.focusBack(cx, field, panel)
 	// typed: something was typed since the list opened, so the input shows
@@ -126,6 +149,17 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 	focused := core.NewSignal(cx, false)
 	how := openedByPress
 	disabled := func() bool { return is(c.Disabled) }
+	var byApp bool
+	if c.Ref != nil {
+		c.Ref.focus = func() {
+			if core.Untracked(cx, disabled) || focused.GetUntracked() {
+				return
+			}
+			byApp = true
+			field.Focus()
+		}
+		cx.Cleanup(func() { c.Ref.focus = nil })
+	}
 	change := func(next bool, r Reason) {
 		if next && core.Untracked(cx, disabled) || core.Untracked(cx, st.open) == next {
 			return
@@ -246,7 +280,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 			backdrop: parts.Part{Class: c.BackdropClass, Style: c.BackdropStyle}},
 		list: part{Class: c.ListClass, Style: c.ListStyle}, item: parts.Of(c.ItemClass, c.ItemStyle, c.ItemStyleFunc),
 		group: parts.Of(c.GroupClass, c.GroupStyle, c.GroupStyleFunc), renderItem: c.RenderItem, renderGroup: c.RenderGroup, empty: c.Empty,
-		footer: &listFooter{content: c.Footer, class: c.FooterClass, style: c.FooterStyle}}
+		footer: &listFooter{content: c.Footer, class: c.FooterClass, style: c.FooterStyle}, loading: c.Loading}
 	chosenTitle := func() string {
 		v := current.Get()
 		if len(v) == 0 {
@@ -259,7 +293,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		}
 		return ""
 	}
-	text := core.Input{Ref: field, Placeholder: c.Placeholder, NoAutoCorrect: true, ReadonlyFunc: disabled, Disabled: c.Disabled,
+	text := core.Input{Ref: field, Placeholder: c.Placeholder, AutoFocus: c.AutoFocus, NoAutoCorrect: true, ReadonlyFunc: disabled, Disabled: c.Disabled,
 		Role: core.RoleCombobox, Invalid: c.Invalid, Label: c.Label, Expanded: st.open, Class: c.InputClass, Style: c.InputStyle,
 		ActiveDescendantFunc: lb.activeDescendant, Controls: []*core.Ref{lb.listboxRef},
 		Value: func() string {
@@ -271,9 +305,12 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		AccessibilityValue: func() core.AccessibilityValue { return selectedTitles(c.Items(), current.Get()) },
 		OnFocus: func() {
 			focused.Set(true)
+			programmatic := byApp
+			byApp = false
 			// Without a hardware keyboard, focusing the input opens the list
-			// so a tap reveals choices; with one, typing or the arrow keys do.
-			if !core.Untracked(cx, cx.Env().HardwareKeyboard) && !core.Untracked(cx, st.open) && !core.Untracked(cx, disabled) {
+			// so a tap reveals choices; programmatic Focus and hardware keyboards
+			// leave the list closed.
+			if !programmatic && !core.Untracked(cx, cx.Env().HardwareKeyboard) && !core.Untracked(cx, st.open) && !core.Untracked(cx, disabled) {
 				how = openedByPress
 				change(true, ReasonTriggerPress)
 			}
@@ -284,7 +321,10 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 				}
 			}
 		},
-		OnBlur: func() { focused.Set(false) },
+		OnBlur: func() {
+			byApp = false
+			focused.Set(false)
+		},
 		OnChange: func(text string) {
 			// Typed after the chosen title, the caret at its end: what was
 			// typed replaces it, as it would the selection.
@@ -325,7 +365,9 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 			Class: c.ClearButtonClass, Style: c.ClearButtonStyle,
 			OnPress: func(core.PressEvent) {
 				report(nil)
-				field.Focus()
+				if core.Untracked(cx, cx.Env().HardwareKeyboard) {
+					field.Focus()
+				}
 			},
 			Children: []core.Node{c.ClearButton}}
 	}})

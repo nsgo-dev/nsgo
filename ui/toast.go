@@ -43,6 +43,8 @@ type ToastContent struct {
 	OnPress func()
 	// NoClose omits this toast's close button. Swipe, Escape and its timeout still dismiss it.
 	NoClose bool
+	// Role overrides the toast root's accessibility role when non-zero, such as core.RoleStatus.
+	Role    core.Role
 	OnClose func()
 	// Priority orders waiting toasts: PriorityDefault (zero) gives an
 	// error or a toast that stays until it is dismissed PriorityHigh and
@@ -473,6 +475,7 @@ func (ts Toasts) item(cx *core.Scope, e func() toastEntry) core.Node {
 	}
 	return toast.Toast{TestID: id, SwipeDirection: swipe,
 		PoliteFunc:       func() bool { return ts.Polite && content.Get().Type != ToastError },
+		RoleFunc:         func() core.Role { return content.Get().Role },
 		LabelFunc:        label,
 		Status:           func() toast.Status { return e().Status },
 		OnDismissRequest: func() { t.Dismiss(id) },

@@ -101,6 +101,11 @@ type Toast struct {
 	// PoliteFunc is Polite when it changes while the toast shows, as when
 	// a toast replaces it; it wins over Polite.
 	PoliteFunc func() bool
+	// Role overrides the toast root's accessibility role (core.RoleAlert by
+	// default, core.RoleStatus with Polite, or core.RoleButton with OnPress).
+	Role core.Role
+	// RoleFunc is Role when it changes while the toast shows; it wins over Role.
+	RoleFunc func() core.Role
 	// OnDismissRequest: the user swiped it away; dismiss it. It stays
 	// where the swipe took it.
 	OnDismissRequest func()
@@ -128,7 +133,23 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 		}
 		return t.Polite
 	})
-	statusRegion := func() bool { return polite.Get() && t.OnPress == nil }
+	resolvedRole := core.NewMemo(cx, func() core.Role {
+		r := t.Role
+		if t.RoleFunc != nil {
+			r = t.RoleFunc()
+		}
+		if r != core.RoleNone {
+			return r
+		}
+		if t.OnPress != nil {
+			return core.RoleButton
+		}
+		if polite.Get() {
+			return core.RoleStatus
+		}
+		return core.RoleAlert
+	})
+	statusRegion := func() bool { return resolvedRole.Get() == core.RoleStatus }
 	label := t.Label
 	if t.LabelFunc != nil {
 		label = core.Untracked(cx, t.LabelFunc)
@@ -138,7 +159,7 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 		cx.Announce(label)
 		said = label
 	}
-	if t.LabelFunc != nil || t.PoliteFunc != nil {
+	if t.LabelFunc != nil || t.PoliteFunc != nil || t.RoleFunc != nil {
 		cx.Effect(func() {
 			l := t.Label
 			if t.LabelFunc != nil {
@@ -211,14 +232,7 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 	if t.OnPress != nil {
 		onPress = func(core.PressEvent) { t.OnPress() }
 	}
-	makeRoot := func(isPolite bool) core.Node {
-		role := core.RoleAlert
-		if isPolite {
-			role = core.RoleStatus
-		}
-		if t.OnPress != nil {
-			role = core.RoleButton
-		}
+	makeRoot := func(role core.Role) core.Node {
 		return core.View{Role: role, Label: rootLabel, LabelFunc: t.LabelFunc, TestID: t.TestID, Tooltip: t.Tooltip, Class: t.Class, OnPress: onPress,
 			// The state's classes win over Class and Style, as its styles do
 			// and as CSS's state selectors do by their specificity.
@@ -290,10 +304,10 @@ func (t Toast) Render(cx *core.Scope) core.Node {
 		}
 	}
 	var child core.Node
-	if t.PoliteFunc != nil {
-		child = core.Dynamic(func(*core.Scope) core.Node { return makeRoot(polite.Get()) })
+	if t.PoliteFunc != nil || t.RoleFunc != nil {
+		child = core.Dynamic(func(*core.Scope) core.Node { return makeRoot(resolvedRole.Get()) })
 	} else {
-		child = makeRoot(t.Polite)
+		child = makeRoot(resolvedRole.GetUntracked())
 	}
 	return core.View{Style: core.Style{Animated: &core.AnimatedStyle{TranslateX: x, TranslateY: y}}, Children: []core.Node{child}}
 }

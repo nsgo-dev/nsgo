@@ -52,6 +52,8 @@ public final class TabBar extends LinearLayout {
     private int selected;
     private JSONArray renderedItems = new JSONArray();
     private String label = "";
+    /** When true, tabs show centered icons alone while keeping titles on contentDescription for TalkBack. */
+    private boolean labelsHidden;
     /** The theme's accent as ARGB (0: none): the selected tab's icon, label and indicator. */
     private int tint;
     private int background;
@@ -174,6 +176,22 @@ public final class TabBar extends LinearLayout {
         restyle();
     }
 
+    /** Hides or shows each tab's label while keeping the bar's height and TalkBack titles. */
+    public void setLabelVisibility(String visibility) {
+        boolean hidden = "hidden".equals(visibility);
+        if (hidden == labelsHidden) return;
+        labelsHidden = hidden;
+        for (int i = 0; i < getChildCount(); i++) {
+            applyTabLabelVisibility((LinearLayout) getChildAt(i));
+        }
+    }
+
+    private void applyTabLabelVisibility(LinearLayout item) {
+        TextView titleView = (TextView) item.getChildAt(1);
+        titleView.setVisibility(labelsHidden ? GONE : VISIBLE);
+        item.setPadding(0, labelsHidden ? 0 : dp(12), 0, labelsHidden ? 0 : dp(16));
+    }
+
     /** Takes the theme's accent as ARGB, 0 for Material's colors. */
     public void setTint(long argb) {
         tint = (int) argb;
@@ -278,6 +296,7 @@ public final class TabBar extends LinearLayout {
         LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(4);
         item.addView(label, lp);
+        applyTabLabelVisibility(item);
         item.setContentDescription(title);
         applyTestID(item, testID);
         item.setClickable(true);

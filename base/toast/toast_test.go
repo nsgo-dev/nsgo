@@ -285,3 +285,40 @@ func TestToastStack(t *testing.T) {
 		t.Errorf("a drag across the swipe dismissed %v", dismissed)
 	}
 }
+
+func TestToastRoleAndRoleFunc(t *testing.T) {
+	var role *core.Signal[core.Role]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		role = core.NewSignal(cx, core.RoleNone)
+		return core.View{Children: []core.Node{
+			toast.Toast{TestID: "default", Label: "Saved", Style: core.Style{Height: core.Pt(30)}},
+			toast.Toast{TestID: "static-status", Label: "Synced", Role: core.RoleStatus, Style: core.Style{Height: core.Pt(30)}},
+			toast.Toast{TestID: "reactive", Label: "Notice", RoleFunc: role.Get, Style: core.Style{Height: core.Pt(30)}},
+		}}
+	})
+	if v := app.Find("id:default"); v.Props.Role != core.RoleAlert {
+		t.Errorf("default role = %v, want RoleAlert", v.Props.Role)
+	}
+	if v := app.Find("id:static-status"); v.Props.Role != core.RoleStatus || v.Props.LiveRegion != core.LiveRegionPolite {
+		t.Errorf("static status toast: role=%v live=%v, want RoleStatus + LiveRegionPolite", v.Props.Role, v.Props.LiveRegion)
+	}
+	if slices.Contains(app.Announced, "Synced") {
+		t.Errorf("RoleStatus toast triggered duplicate Announce: %v", app.Announced)
+	}
+	if !slices.Contains(app.Announced, "Saved") {
+		t.Errorf("RoleAlert toast did not announce: %v", app.Announced)
+	}
+	if v := app.Find("id:reactive"); v.Props.Role != core.RoleAlert {
+		t.Errorf("initial reactive role = %v, want RoleAlert", v.Props.Role)
+	}
+	app.Post(func() { role.Set(core.RoleStatus) })
+	app.Settle()
+	if v := app.Find("id:reactive"); v.Props.Role != core.RoleStatus || v.Props.LiveRegion != core.LiveRegionPolite {
+		t.Errorf("reactive status role=%v live=%v, want RoleStatus + LiveRegionPolite", v.Props.Role, v.Props.LiveRegion)
+	}
+	app.Post(func() { role.Set(core.RoleAlert) })
+	app.Settle()
+	if v := app.Find("id:reactive"); v.Props.Role != core.RoleAlert {
+		t.Errorf("reactive restored role = %v, want RoleAlert", v.Props.Role)
+	}
+}

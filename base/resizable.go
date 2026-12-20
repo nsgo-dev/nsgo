@@ -64,8 +64,8 @@ const (
 type ResizablePanelGroup struct {
 	Axis   Axis
 	Panels []ResizablePanel
-	// OnResize receives every visible panel's size after a drag, a
-	// screen reader's step or a double click on a handle changed them,
+	// OnResize receives every visible panel's size after a drag, a keyboard
+	// step, a screen reader's step or a double click on a handle changed them,
 	// never after the group resized.
 	OnResize func(sizes []core.Points)
 	// OnDrag follows a handle drag as it moves, with every visible panel's
@@ -414,6 +414,10 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 		}
 	})
 
+	// On Windows, Linux and desktop web, enabled automatic dividers are Tab
+	// stops moved by axis arrow keys; native macOS keeps AppKit's Tab order.
+	desktopKeys := core.Untracked(cx, cx.Env().Desktop) && core.Untracked(cx, cx.Env().OS) != core.OSMacOS
+
 	// handle is the handle before panel i.
 	handle := func(cx *core.Scope, i int) core.Node {
 		at := func() int { return slices.Index(shown.GetUntracked(), i) - 1 }
@@ -477,21 +481,21 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 				emitDrag(h, core.GestureChanged, to.sizes)
 			}
 		}
-		step := func(name string) {
+		stepBy := func(d core.Points) {
 			h := at()
 			if disabled() || h < 0 {
 				return
 			}
-			d := handleStep
-			switch name {
-			case core.ActionIncrement:
-			case core.ActionDecrement:
-				d = -d
-			default:
-				return
-			}
 			from := start()
 			report(from, resize(from, from, h, d))
+		}
+		step := func(name string) {
+			switch name {
+			case core.ActionIncrement:
+				stepBy(handleStep)
+			case core.ActionDecrement:
+				stepBy(-handleStep)
+			}
 		}
 		value := func() core.AccessibilityValue {
 			vis := shown.Get()
@@ -518,10 +522,29 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 				return g.RenderHandle(cx, ResizeHandleContext{Index: slices.Index(shown.Get(), i) - 1, Axis: g.Axis, State: state.Get()})
 			})
 		}
-		return handleBandNode(handleBandSpec{horizontal: horizontal, thickness: parts.HandleBand, line: parts.Of(g.HandleClass, g.HandleStyle, g.HandleStyleFunc),
+		spec := handleBandSpec{horizontal: horizontal, thickness: parts.HandleBand, line: parts.Of(g.HandleClass, g.HandleStyle, g.HandleStyleFunc),
 			thumb: parts.Of(g.HandleThumbClass, g.HandleThumbStyle, g.HandleThumbStyleFunc), label: g.HandleLabel, testID: testID,
 			disabled: g.Disabled, onPan: pan, onStep: step, value: value, touch: !core.Untracked(cx, cx.Env().Desktop),
-			onDoublePress: func() { reset(at()) }, state: state, content: content})
+			onDoublePress: func() { reset(at()) }, state: state, content: content}
+		if !desktopKeys {
+			return handleBandNode(spec)
+		}
+		focused := core.NewSignal(cx, false)
+		spec.focusable = func() bool { return !disabled() }
+		spec.onFocus = func() { focused.Set(true) }
+		spec.onBlur = func() { focused.Set(false) }
+		active := func() bool { return focused.Get() && !disabled() && !state.Get().Active() }
+		var keys core.Node
+		if horizontal {
+			keys = bindWhile(active, core.KeyNotEditing, true,
+				controlKey{"left", true, func() { stepBy(-handleStep) }},
+				controlKey{"right", true, func() { stepBy(handleStep) }})
+		} else {
+			keys = bindWhile(active, core.KeyNotEditing, false,
+				controlKey{"up", true, func() { stepBy(-handleStep) }},
+				controlKey{"down", true, func() { stepBy(handleStep) }})
+		}
+		return core.Group{handleBandNode(spec), keys}
 	}
 
 	children := make([]core.Node, 0, 2*n+1)

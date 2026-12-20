@@ -344,6 +344,8 @@ type listbox struct {
 	// changes, and announced counts the changes.
 	announce  bool
 	announced int
+	// noFilter skips built-in title filtering so the app supplies the shown items.
+	noFilter bool
 }
 
 func newListbox(cx *core.Scope, items func() []SelectItem, searchable func() bool, query listQuery) *listbox {
@@ -359,7 +361,16 @@ func newListbox(cx *core.Scope, items func() []SelectItem, searchable func() boo
 	var lastQuery string
 	var lastMatches []int
 	lb.shown = core.NewMemoFunc(cx, func() *listShown {
-		x, q := lb.index.Get(), strings.ToLower(lb.queryNow())
+		x := lb.index.Get()
+		if lb.noFilter {
+			all := make([]int, len(x.items))
+			for i := range all {
+				all[i] = i
+			}
+			lastIndex, lastQuery, lastMatches = x, "", nil
+			return newListShown(x, all)
+		}
+		q := strings.ToLower(lb.queryNow())
 		var among []int
 		if x == lastIndex && lastQuery != "" && strings.Contains(q, lastQuery) {
 			among = lastMatches
@@ -705,6 +716,8 @@ type listParts struct {
 	listLabel     string
 	listLabelFunc func() string
 	keyboardTaps  core.KeyboardTaps
+	// loading marks the listbox busy and hides empty while a search runs.
+	loading func() bool
 }
 
 // listHooks are what the list asks of its component.
@@ -753,10 +766,10 @@ func (lb *listbox) content(onSheet, fit bool, p listParts, h listHooks) []core.N
 		ViewabilityConfig:     core.ViewabilityConfig{ItemVisiblePercentThreshold: listInView},
 		OnViewableItemsChange: lb.viewable}
 	listStyle := core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}.Merge(p.list.Style)
-	nodes = append(nodes, core.Scroll{Ref: lb.listboxRef, Role: core.RoleListbox, Label: p.listLabel, LabelFunc: p.listLabelFunc, Behavior: core.ScrollBehavior{KeyboardShouldPersistTaps: p.keyboardTaps},
+	nodes = append(nodes, core.Scroll{Ref: lb.listboxRef, Role: core.RoleListbox, Label: p.listLabel, LabelFunc: p.listLabelFunc, Busy: p.loading, Behavior: core.ScrollBehavior{KeyboardShouldPersistTaps: p.keyboardTaps},
 		Class: p.list.Class, Style: listStyle, StyleFunc: p.list.Fn, Children: []core.Node{rows}})
 	if p.empty != nil {
-		nodes = append(nodes, core.Show{When: func() bool { return len(lb.shown.Get().rows) == 0 },
+		nodes = append(nodes, core.Show{When: func() bool { return len(lb.shown.Get().rows) == 0 && !is(p.loading) },
 			Then: func(*core.Scope) core.Node { return p.empty }})
 	}
 	if f := p.footer; f != nil && f.content != nil {

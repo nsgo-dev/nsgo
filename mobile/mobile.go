@@ -34,6 +34,8 @@ type (
 	TabBarItem = core.TabBarItem
 	// TabBarEdge is the edge along which a TabBar lays out its tabs.
 	TabBarEdge = core.TabBarEdge
+	// TabLabelVisibility controls whether a TabBar's tabs show their labels under their icons.
+	TabLabelVisibility = core.TabLabelVisibility
 	// TabBadge shows text or a dot on a tab. The zero value clears it.
 	TabBadge = core.TabBadge
 	// InputAccessoryView is a bar that rides above the software keyboard
@@ -50,6 +52,14 @@ const (
 	TabBarLeading   = core.TabBarLeading
 	TabBarTrailing  = core.TabBarTrailing
 	TabBarAutomatic = core.TabBarAutomatic
+)
+
+// Whether a TabBar's tabs show their labels under their icons: visible by
+// default, or hidden for centered icon-only tabs whose titles remain for
+// VoiceOver and TalkBack.
+const (
+	TabLabelVisible = core.TabLabelVisible
+	TabLabelHidden  = core.TabLabelHidden
 )
 
 // Haptic is feedback the device plays under the user's finger, from

@@ -41,7 +41,7 @@ func (*tabBar) ViewProps(name string, value any) []driver.AndroidViewProp {
 			return nil
 		}
 		return []driver.AndroidViewProp{{Name: "items", Value: string(data)}}
-	case "label":
+	case "label", "labelVisibility":
 		return []driver.AndroidViewProp{{Name: name, Value: value}}
 	case "badges":
 		badges, _ := value.(driver.TabBadges)

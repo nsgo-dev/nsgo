@@ -355,7 +355,7 @@ func (v View) Render(*Scope) Node { return v }
 
 func (v View) mountIn(t *Tree, cx *Scope, parent *node) { t.mountView(cx, parent, v) }
 
-// PartStates are the states a part of a control is styled in: its Style's Checked, Indeterminate, Selected, Disabled and Invalid merge in while they hold.
+// PartStates are the states a part of a control is styled in: its Style's Checked, Indeterminate, Selected, Disabled, Invalid, Focused and Hover merge in while they hold.
 type PartStates struct {
 	Checked, Indeterminate, Selected, Disabled bool
 	// Invalid applies aria-invalid styles without reporting a separate accessible state.
@@ -363,6 +363,9 @@ type PartStates struct {
 	// Focused styles the part as focused while the keyboard is on the
 	// control around it: a tree's row, a code input's cell.
 	Focused bool
+	// Hovered styles the part as hovered while the pointer is over the
+	// control around it: a switch's track and thumb.
+	Hovered bool
 	// Data are the data-* attributes the part shows, without their
 	// prefix, as a calendar's day shows range-start: its data-*: classes
 	// and data styles read them, and those of views inside it when it is

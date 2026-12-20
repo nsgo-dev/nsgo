@@ -16,16 +16,16 @@ import (
 
 func comboboxPlayground(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	multiple := core.NewSignal(cx, false)
+	multiple, noFilter, loading := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
 	value := core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string])
 	choices := []ui.Option[string]{{Value: "apple", Label: tr.LibApple()}, {Value: "banana", Label: tr.LibBanana()}, {Value: "cherry", Label: tr.LibCherry()}}
-	return Playground{Title: "Combobox", Adapt: adaptTouch | adaptCompact, Base: baseComboboxForm(cx, value, multiple), Stage: func() core.Node {
+	return Playground{Title: "Combobox", Adapt: adaptTouch | adaptCompact, Base: baseComboboxForm(cx, value, multiple, noFilter, loading), Stage: func() core.Node {
 		return core.Dynamic(func(*core.Scope) core.Node {
-			return ui.Combobox[string]{Options: choices, Multiple: multiple.Get(), Value: value.Get, Placeholder: tr.LibPickFruit(), Label: tr.LibFruit(),
+			return ui.Combobox[string]{Options: choices, Multiple: multiple.Get(), NoFilter: noFilter.Get(), Loading: loading.Get, Value: value.Get, Placeholder: tr.LibPickFruit(), Label: tr.LibFruit(),
 				Style:    core.Style{Width: core.Pt(240)},
 				OnChange: value.Set}
 		})
-	}, BaseKnobs: []core.Node{boolKnob("Multiple", multiple)}}
+	}, BaseKnobs: []core.Node{boolKnob("Multiple", multiple), boolKnob("NoFilter", noFilter), boolKnob("Loading", loading)}}
 }
 
 func commandPlayground(cx *core.Scope) core.Node {
@@ -224,11 +224,11 @@ func baseSelectForm(cx *core.Scope, value *core.Signal[string], searchable, clea
 	}}
 }
 
-func baseComboboxForm(cx *core.Scope, value *core.Signal[[]string], multiple *core.Signal[bool]) Form {
+func baseComboboxForm(cx *core.Scope, value *core.Signal[[]string], multiple, noFilter, loading *core.Signal[bool]) Form {
 	tr := locales.For(cx)
 	return Form{Name: "base.Combobox", Fill: true, Stage: func() core.Node {
 		return core.Dynamic(func(*core.Scope) core.Node {
-			return base.Combobox{Items: fruits(tr), Multiple: multiple.Get(), Value: value.Get, Placeholder: tr.LibPickFruit(), Label: tr.LibFruit(), Offset: 4, Margin: 8,
+			return base.Combobox{Items: fruits(tr), Multiple: multiple.Get(), NoFilter: noFilter.Get(), Loading: loading.Get, Value: value.Get, Placeholder: tr.LibPickFruit(), Label: tr.LibFruit(), Offset: 4, Margin: 8,
 				Style: bareBox, StyleFunc: bareField(cx), InputStyle: core.Style{FlexGrow: 1},
 				PopupStyle: barePanel, PopupStyleFunc: barePopup(cx), ItemClass: bareRows, BackdropStyle: bareBackdrop,
 				Empty:    bareText(cx, tr.PickerNothingFound()),

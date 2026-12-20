@@ -416,3 +416,136 @@ func TestResizableDoubleClickSharesTheRoomBetweenUnsizedPanels(t *testing.T) {
 		t.Errorf("reports %v", reports)
 	}
 }
+
+func TestResizableKeyboardDividerTabOrderAndSteps(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		os   core.OS
+		axis base.Axis
+		rtl  bool
+	}{
+		{"macos-horizontal", core.OSMacOS, base.Horizontal, false},
+		{"windows-horizontal", core.OSWindows, base.Horizontal, false},
+		{"linux-horizontal", core.OSLinux, base.Horizontal, false},
+		{"web-horizontal", core.OSWeb, base.Horizontal, false},
+		{"windows-vertical", core.OSWindows, base.Vertical, false},
+		{"windows-horizontal-rtl", core.OSWindows, base.Horizontal, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var reports int
+			var lastFocus string
+			var locked *core.Signal[bool]
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				locked = core.NewSignal(cx, false)
+				stop := func(id string) core.Node {
+					return core.View{
+						TestID:    id,
+						Focusable: func() bool { return true },
+						OnFocus:   func() { lastFocus = id },
+						Style:     core.Style{Width: core.Pt(80), Height: core.Pt(24)},
+						Children:  []core.Node{core.Text{Content: id}},
+					}
+				}
+				return core.View{Style: core.Style{Width: core.Pt(260), Height: core.Pt(260)}, Children: []core.Node{
+					stop("before"),
+					base.ResizablePanelGroup{
+						TestID:      "group",
+						Axis:        tc.axis,
+						Disabled:    locked.Get,
+						HandleLabel: "Resize panels",
+						OnResize:    func([]core.Points) { reports++ },
+						Style:       core.Style{Width: core.Pt(240), Height: core.Pt(200)},
+						Panels: []base.ResizablePanel{
+							{TestID: "first", Size: func() core.Points { return 100 }, MinSize: 70, MaxSize: 115},
+							{TestID: "second", MinSize: 35},
+						},
+					},
+					stop("after"),
+				}}
+			}, nsgotest.Environment(core.Environment{OS: tc.os, Idiom: core.IdiomDesktop, RTL: tc.rtl}), nsgotest.Size(320, 320))
+
+			extent := func() core.Points {
+				s := app.Find("id:first").Frame.Size
+				if tc.axis == base.Vertical {
+					return s.Height
+				}
+				return s.Width
+			}
+			inc, dec, other := "right", "left", "down"
+			if tc.axis == base.Vertical {
+				inc, dec, other = "down", "up", "right"
+			} else if tc.rtl {
+				inc, dec = "left", "right"
+			}
+
+			app.Key("tab")
+			if lastFocus != "before" {
+				t.Fatalf("first Tab focused %q, want before", lastFocus)
+			}
+			app.Key("tab")
+			if tc.os == core.OSMacOS {
+				if lastFocus != "after" {
+					t.Fatalf("macOS second Tab focused %q, want after", lastFocus)
+				}
+				app.Key(inc)
+				if extent() != 100 || reports != 0 {
+					t.Fatalf("macOS arrow resized panel: extent=%v reports=%d", extent(), reports)
+				}
+				app.Key("shift+tab")
+				if lastFocus != "before" {
+					t.Fatalf("macOS Shift+Tab focused %q, want before", lastFocus)
+				}
+				return
+			}
+
+			if !app.Find("id:group-handle-0").Focused {
+				t.Fatal("second Tab did not focus the enabled divider")
+			}
+			app.Key(inc)
+			if extent() != 110 || reports != 1 {
+				t.Fatalf("after first step: extent=%v reports=%d, want 110 and 1", extent(), reports)
+			}
+			app.Key(other)
+			if extent() != 110 || reports != 1 {
+				t.Fatalf("off-axis key changed panel: extent=%v reports=%d", extent(), reports)
+			}
+			app.Key(inc)
+			if extent() != 115 || reports != 2 {
+				t.Fatalf("after clamped step: extent=%v reports=%d, want 115 and 2", extent(), reports)
+			}
+			app.Key(inc)
+			if extent() != 115 || reports != 2 {
+				t.Fatalf("step at max limit emitted extra report: extent=%v reports=%d", extent(), reports)
+			}
+			app.Key(dec)
+			if extent() != 105 || reports != 3 {
+				t.Fatalf("after decrease step: extent=%v reports=%d, want 105 and 3", extent(), reports)
+			}
+			app.Key("tab")
+			if lastFocus != "after" {
+				t.Fatalf("Tab off divider focused %q, want after", lastFocus)
+			}
+			app.Key(inc)
+			if extent() != 105 || reports != 3 {
+				t.Fatalf("arrow while unfocused resized panel: extent=%v reports=%d", extent(), reports)
+			}
+			app.Key("shift+tab")
+			if !app.Find("id:group-handle-0").Focused {
+				t.Fatal("Shift+Tab from after did not return to divider")
+			}
+			app.Key(dec)
+			if extent() != 95 || reports != 4 {
+				t.Fatalf("after Shift+Tab decrease: extent=%v reports=%d, want 95 and 4", extent(), reports)
+			}
+
+			// Disabled group skips the divider in Tab order.
+			app.Post(func() { locked.Set(true) })
+			app.Settle()
+			app.Focus("id:before")
+			app.Key("tab")
+			if lastFocus != "after" {
+				t.Fatalf("Tab across disabled divider focused %q, want after", lastFocus)
+			}
+		})
+	}
+}

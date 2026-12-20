@@ -221,3 +221,47 @@ func TestTabBarCarriesItemTestID(t *testing.T) {
 		})
 	}
 }
+
+func TestTabBarLabelVisibility(t *testing.T) {
+	if got := core.TabLabelVisible.String(); got != "visible" {
+		t.Errorf("TabLabelVisible.String() = %q", got)
+	}
+	if got := core.TabLabelHidden.String(); got != "hidden" {
+		t.Errorf("TabLabelHidden.String() = %q", got)
+	}
+	for _, os := range []core.OS{core.OSIOS, core.OSAndroid} {
+		t.Run(string(os), func(t *testing.T) {
+			var setVis func(core.TabLabelVisibility)
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				vis := core.NewSignal(cx, core.TabLabelVisible)
+				setVis = vis.Set
+				return core.TabBar{
+					TestID:              "bar",
+					LabelVisibilityFunc: vis.Get,
+					Items: []core.TabBarItem{
+						{Title: "Records", Icon: "list.bullet"},
+						{Title: "Settings", Icon: "gear"},
+					},
+				}
+			}, nsgotest.Environment(driver.Environment{OS: os, Idiom: driver.IdiomPhone}))
+			props := func() map[string]any { return app.FindMounted("id:bar").NativeProps }
+			if got := props()["labelVisibility"]; got != "visible" {
+				t.Fatalf("default labelVisibility = %v, want visible", got)
+			}
+			app.Post(func() { setVis(core.TabLabelHidden) })
+			app.Settle()
+			if got := props()["labelVisibility"]; got != "hidden" {
+				t.Fatalf("hidden labelVisibility = %v, want hidden", got)
+			}
+			items := props()["items"].([]any)
+			if items[0].(map[string]any)["title"] != "Records" {
+				t.Fatalf("tab item lost its title when hidden: %+v", items[0])
+			}
+			app.Post(func() { setVis(core.TabLabelVisible) })
+			app.Settle()
+			if got := props()["labelVisibility"]; got != "visible" {
+				t.Fatalf("restored labelVisibility = %v, want visible", got)
+			}
+		})
+	}
+}

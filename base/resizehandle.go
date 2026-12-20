@@ -30,8 +30,11 @@ type handleBandSpec struct {
 	touch       bool
 	// state follows the pointer's progression with the band; content is
 	// the app's, inside the line.
-	state   *core.Signal[ResizeHandleState]
-	content core.Node
+	state     *core.Signal[ResizeHandleState]
+	content   core.Node
+	focusable func() bool
+	onFocus   func()
+	onBlur    func()
 }
 
 // HandleEdge is where a ResizeHandle sits on its container.
@@ -147,7 +150,7 @@ func handleBandNode(h handleBandSpec) core.Node {
 		}
 		h.onPan(e)
 	}
-	return core.View{
+	v := core.View{
 		Style: band, Disabled: h.disabled, HitSlop: slop,
 		OnPan: pan, PanActivation: activation,
 		OnMouseEnter: func(core.MouseEvent) {
@@ -189,11 +192,12 @@ func handleBandNode(h handleBandSpec) core.Node {
 				h.onDoublePress()
 			}
 		},
-		NoFocus: true,
-		Role:    core.RoleAdjustable, Label: h.label, TestID: h.testID, AccessibilityOrientation: orientation,
+		NoFocus: h.focusable == nil, Focusable: h.focusable, OnFocus: h.onFocus, OnBlur: h.onBlur,
+		Role: core.RoleAdjustable, Label: h.label, TestID: h.testID, AccessibilityOrientation: orientation,
 		AccessibilityActions: handleActions, OnAccessibilityAction: h.onStep, AccessibilityValue: h.value,
 		Children: parts,
 	}
+	return v
 }
 
 // handleActions are what assistive technology moves a handle with.
