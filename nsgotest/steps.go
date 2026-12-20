@@ -384,7 +384,7 @@ func (a *App) viewAt(p driver.Point, ok func(*View) bool) *View {
 		if s.Hidden || v.Node != nil {
 			return nil
 		}
-		local, mapped := driver.IntoView(v.Frame, v.pointerMatrix(), at)
+		local, mapped := driver.IntoView(v.placed(), v.pointerMatrix(), at)
 		if !mapped {
 			return nil
 		}

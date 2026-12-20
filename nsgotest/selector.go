@@ -224,7 +224,7 @@ func (a *App) shownWith(unsized bool) []*View {
 			// Shown past the window in a popup window of its own, which the window does not clip.
 			c = clip{all: true}
 		}
-		b := v.Frame
+		b := v.placed()
 		b.Origin.X = b.Origin.X*scale + origin.X
 		b.Origin.Y = b.Origin.Y*scale + origin.Y
 		b.Size.Width *= scale

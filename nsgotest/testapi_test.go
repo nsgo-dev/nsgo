@@ -1,6 +1,7 @@
 package nsgotest
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -139,5 +140,39 @@ func TestAnOverlayShownBeyondItsWindowIsOnScreen(t *testing.T) {
 	}
 	if !app.Exists("id:tip") || !slices.Contains(app.Texts(), "Copy the id") {
 		t.Errorf("the tip past the window is not on screen: texts %q", app.Texts())
+	}
+}
+
+// A List's sticky cells pin headless as on the platforms: after a scroll a sticky row stays at the list's top, for frames, queries and presses, and a press there reaches it rather than the row scrolled under it.
+func TestAListsStickyCellsPin(t *testing.T) {
+	var pressed []int
+	app := Start(t, func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Height: core.Pt(300)}, Children: []core.Node{core.List{
+			TestID: "list", Style: core.Style{Height: core.Pt(200), Width: core.Pt(200)},
+			Count: func() int { return 40 }, StickyHeaderIndices: []int{0},
+			Row: func(_ *core.Scope, row core.ListRow) core.Node {
+				i := row.Index()
+				return core.View{TestID: fmt.Sprintf("row%d", i), Style: core.Style{Height: core.Pt(40)},
+					OnPress:  func(core.PressEvent) { pressed = append(pressed, i) },
+					Children: []core.Node{core.Text{Content: fmt.Sprintf("Row %d", i)}}}
+			},
+		}}}
+	})
+	app.Scroll("id:list", 200)
+	list := app.Find("id:list").Bounds()
+	if got := app.Find("id:row0").Bounds().Origin.Y; got != list.Origin.Y {
+		t.Errorf("the sticky row is at %v after a scroll, want the list's top %v", got, list.Origin.Y)
+	}
+	if !slices.Contains(app.Texts(), "Row 0") {
+		t.Errorf("the sticky row's text is not on screen: %q", app.Texts())
+	}
+	app.Press("id:row0")
+	app.PressAt("id:list", driver.Point{X: 100, Y: 20})
+	app.Press("id:row6")
+	if want := []int{0, 0, 6}; !slices.Equal(pressed, want) {
+		t.Errorf("presses reached rows %v, want %v", pressed, want)
+	}
+	if got := app.Find("id:row6").Bounds().Origin.Y; got != list.Origin.Y+40 {
+		t.Errorf("row 6 is at %v, want 40 below the list's top %v", got, list.Origin.Y)
 	}
 }

@@ -141,6 +141,19 @@ func (v *View) clamp(p driver.Point) driver.Point {
 	return p
 }
 
+// placed is v's frame where it shows: its layout frame, moved along its scroll view's main axis while it is a sticky cell pinned there, as the platforms move it.
+func (v *View) placed() driver.Bounds {
+	b := v.Frame
+	if p := v.Parent; p != nil && p.Kind == KindScroll && len(p.Sticky) > 0 {
+		if shift := p.StickyShift(v.ID); p.Scroll.Horizontal {
+			b.Origin.X += shift
+		} else {
+			b.Origin.Y += shift
+		}
+	}
+	return b
+}
+
 // StickyShift is how far the sticky cell id of scroll view v moves from
 // its frame at v's offset, as a platform moves it.
 func (v *View) StickyShift(id driver.NodeID) driver.Points {
@@ -2501,7 +2514,8 @@ func (v *View) pointerMatrix() driver.Matrix3D {
 	if p := v.Parent; p != nil {
 		ps := p.Animated.Apply(p.Style)
 		z := p.contentScale()
-		at := driver.Point{X: v.Frame.Origin.X*z - p.Offset.X, Y: v.Frame.Origin.Y*z - p.Offset.Y}
+		o := v.placed().Origin
+		at := driver.Point{X: o.X*z - p.Offset.X, Y: o.Y*z - p.Offset.Y}
 		perspective := driver.ChildPerspective(ps.ChildPerspective, p.Frame.Size, at)
 		if z != 1 && ps.ChildPerspective > 0 {
 			// Parent perspective is in viewport points, after content zoom.
@@ -2525,7 +2539,7 @@ func (v *View) localPoint(p driver.Point) driver.Point {
 		p = parent.localPoint(p)
 		p = parent.intoContent(p)
 	}
-	local, ok := driver.IntoView(v.Frame, v.pointerMatrix(), p)
+	local, ok := driver.IntoView(v.placed(), v.pointerMatrix(), p)
 	if !ok {
 		return driver.Point{X: driver.Points(math.Inf(1)), Y: driver.Points(math.Inf(1))}
 	}
@@ -2586,10 +2600,11 @@ func (v *View) localBoundsIn(ancestor *View) driver.Bounds {
 // surfaceFrame is v's frame in surface points, as its ancestors and their
 // scroll offsets place it; a modal's views are placed over the window.
 func (v *View) surfaceFrame() driver.Bounds {
-	b := v.Frame
+	b := v.placed()
 	for p := v.Parent; p != nil; p = p.Parent {
-		b.Origin.X += p.Frame.Origin.X - p.Offset.X
-		b.Origin.Y += p.Frame.Origin.Y - p.Offset.Y
+		o := p.placed().Origin
+		b.Origin.X += o.X - p.Offset.X
+		b.Origin.Y += o.Y - p.Offset.Y
 	}
 	return b
 }
@@ -2626,11 +2641,12 @@ func (v *View) contentMatrix() driver.Matrix3D {
 
 // zoomedFrame is the viewport geometry for revealing a view, including ancestor content zoom while leaving style transforms aside. Bounds keeps the layout geometry Ref.Bounds reports.
 func (v *View) zoomedFrame() driver.Bounds {
-	b := v.Frame
+	b := v.placed()
 	for p := v.Parent; p != nil; p = p.Parent {
 		z := p.contentScale()
-		b.Origin.X = b.Origin.X*z + p.Frame.Origin.X - p.Offset.X
-		b.Origin.Y = b.Origin.Y*z + p.Frame.Origin.Y - p.Offset.Y
+		o := p.placed().Origin
+		b.Origin.X = b.Origin.X*z + o.X - p.Offset.X
+		b.Origin.Y = b.Origin.Y*z + o.Y - p.Offset.Y
 		b.Size.Width *= z
 		b.Size.Height *= z
 	}
@@ -2638,7 +2654,8 @@ func (v *View) zoomedFrame() driver.Bounds {
 }
 
 func (v *View) pageMatrix() driver.Matrix3D {
-	m := driver.Translate3D(float64(v.Frame.Origin.X), float64(v.Frame.Origin.Y), 0).Mul(v.pointerMatrix())
+	o := v.placed().Origin
+	m := driver.Translate3D(float64(o.X), float64(o.Y), 0).Mul(v.pointerMatrix())
 	if parent := v.Parent; parent != nil {
 		m = parent.pageMatrix().Mul(parent.contentMatrix()).Mul(m)
 	}
