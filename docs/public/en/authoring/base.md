@@ -45,7 +45,7 @@ base.Checkbox{
 
 ## Switch
 
-A track and a thumb, then the label:
+A track and a thumb (with optional `Thumb` content inside it), then the label; `checked:`, `disabled:`, `hover:` and `aria-invalid:` classes on both parts follow the switch:
 
 ```go
 base.Switch{

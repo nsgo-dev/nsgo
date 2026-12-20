@@ -67,7 +67,7 @@ ui.TabShell{
 }
 ```
 
-`mobile.TabBar` is just the system tab bar on iOS and Android; elsewhere it takes no room. Set `TabBarItem.TestID` to assign an identifier to each native item.
+`mobile.TabBar` is just the system tab bar on iOS and Android; elsewhere it takes no room. Set `TabBarItem.TestID` to assign an identifier to each native item, and `LabelVisibility: mobile.TabLabelHidden` (also on `ui.TabShell`) to show centered icons alone while keeping each tab's `Title` for VoiceOver and TalkBack.
 
 See [Navigation](../navigation.md#tabs).
 
