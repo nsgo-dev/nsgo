@@ -440,8 +440,11 @@ func editorAccess() []objc.MethodDef {
 			return t
 		}},
 		{Cmd: sel("accessibilityValue"), Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
-			own := apple.SendSuper[objc.ID](self, cmd)
 			v := views[self]
+			if d := v.editorDocument(); d != nil {
+				return apple.NSString(d.Text)
+			}
+			own := apple.SendSuper[objc.ID](self, cmd)
 			if v == nil {
 				return own
 			}

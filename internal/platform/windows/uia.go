@@ -717,6 +717,11 @@ func (e *uiaElement) screenBounds() uiaRect {
 		size := w.point(r.Right-r.Left, r.Bottom-r.Top)
 		b.Size = driver.Size{Width: size.X, Height: size.Y}
 	}
+	return w.screenRect(b)
+}
+
+// screenRect is b, in the surface's points, in screen pixels.
+func (w *window) screenRect(b driver.Bounds) uiaRect {
 	origin := point{}
 	clientToScreen.Call(w.hwnd, uintptr(unsafe.Pointer(&origin)))
 	s := w.scale

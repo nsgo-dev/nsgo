@@ -86,13 +86,50 @@ func (v *view) editorParameter(name string, arg objc.ID) objc.ID {
 			return 0
 		}
 		parent := v.up.native
-		box := objc.Send[apple.CGRect](parent, sel("bounds"))
-		if int(r.Location) == d.Selection.Start && int(r.Location+r.Length) == d.Selection.End && d.SelectionBounds.Size.Height > 0 {
-			box = apple.BoundsRect(d.SelectionBounds)
+		rect, ok := v.documentRect(d, driver.TextRange{Start: int(r.Location), End: int(r.Location + r.Length)})
+		if !ok {
+			rect = objc.Send[apple.CGRect](parent, sel("convertRect:toView:"), objc.Send[apple.CGRect](parent, sel("bounds")), objc.ID(0))
 		}
-		rect := objc.Send[apple.CGRect](parent, sel("convertRect:toView:"), box, objc.ID(0))
 		screen := objc.Send[apple.CGRect](parent.Send(selWindow), sel("convertRectToScreen:"), rect)
 		return objc.ID(apple.Class("NSValue")).Send(sel("valueWithRect:"), screen)
 	}
 	return 0
+}
+
+// documentRect is the union of where the document's range r shows, in the window's coordinates; false when no run of the document shows it.
+func (v *view) documentRect(d *driver.AccessibilityDocument, r driver.TextRange) (apple.CGRect, bool) {
+	var out apple.CGRect
+	found := false
+	for _, p := range d.Pieces(r) {
+		if v.surface == nil || int(p.View) >= len(v.surface.views) {
+			continue
+		}
+		t := v.surface.views[p.View]
+		if t == nil || t.native == 0 {
+			continue
+		}
+		var boxes []apple.CGRect
+		if t.layout != nil {
+			for _, b := range driver.PieceRects(t.layout, t.box, p) {
+				boxes = append(boxes, apple.BoundsRect(b))
+			}
+		} else {
+			boxes = append(boxes, objc.Send[apple.CGRect](t.native, sel("bounds")))
+		}
+		for _, b := range boxes {
+			w := objc.Send[apple.CGRect](t.native, sel("convertRect:toView:"), b, objc.ID(0))
+			if !found {
+				out, found = w, true
+				continue
+			}
+			out = unionRect(out, w)
+		}
+	}
+	return out, found
+}
+
+func unionRect(a, b apple.CGRect) apple.CGRect {
+	x0, y0 := min(a.Origin.X, b.Origin.X), min(a.Origin.Y, b.Origin.Y)
+	x1, y1 := max(a.Origin.X+a.Size.Width, b.Origin.X+b.Size.Width), max(a.Origin.Y+a.Size.Height, b.Origin.Y+b.Size.Height)
+	return apple.Rect(x0, y0, x1-x0, y1-y0)
 }

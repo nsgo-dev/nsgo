@@ -3061,8 +3061,8 @@ func (t *Tree) mountInput(cx *Scope, parent *node, v Input) {
 	t.bindAccessibility(cx, n, a11y{labelFunc: v.LabelFunc, descriptionFunc: v.AccessibilityDescriptionFunc, value: v.AccessibilityValue, actions: v.AccessibilityActions, actionsFunc: v.AccessibilityActionsFunc, expanded: v.Expanded})
 	if v.AccessibilityDocument != nil && !v.Masked {
 		cx.renderEffect(func() {
-			doc := v.AccessibilityDocument()
-			if old := n.props.Document; old == nil || *old != doc {
+			doc := v.AccessibilityDocument().native()
+			if !n.props.Document.Equal(&doc) {
 				n.ownProps().Document = &doc
 				t.touch(n)
 			}

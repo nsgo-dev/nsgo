@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"slices"
 	"unicode/utf16"
 )
 
@@ -10,11 +11,82 @@ type TextRange struct {
 	Start, End int
 }
 
-// AccessibilityDocument lets a custom editor use a native input for typing while reporting its displayed document to assistive technology. Selection is in UTF-16 units of Text. SelectionBounds is relative to the field's parent.
+// AccessibilityDocument lets a custom editor use a native input for typing while reporting its displayed document to assistive technology. Selection is in UTF-16 units of Text. Runs say which views show Text, in its order, so backends measure any range where it is drawn.
 type AccessibilityDocument struct {
-	Text            string
-	Selection       TextRange
-	SelectionBounds Bounds
+	Text      string
+	Selection TextRange
+	Runs      []AccessibilityRun
+}
+
+// AccessibilityRun is a part of a document, Text's UTF-16 units Start to End, shown by View. When View is a text, the run is its UTF-16 units From to To, one for one when both are as long, else the whole of them; any other view shows the run as a whole.
+type AccessibilityRun struct {
+	Start, End int
+	View       NodeID
+	From, To   int
+}
+
+// Equal reports whether d and o report the same document.
+func (d *AccessibilityDocument) Equal(o *AccessibilityDocument) bool {
+	if d == nil || o == nil {
+		return d == o
+	}
+	return d.Text == o.Text && d.Selection == o.Selection && slices.Equal(d.Runs, o.Runs)
+}
+
+// AccessibilityPiece is where a part of a document's range shows: units From to To of View's text, a caret when they are equal, or the whole view when it is no text.
+type AccessibilityPiece struct {
+	View     NodeID
+	From, To int
+}
+
+// Pieces returns where the document's range r shows, in order. An empty r gives the caret's one piece, in the run after it when it stands between two. A range shown by no run, such as a line break between blocks, gives none.
+func (d *AccessibilityDocument) Pieces(r TextRange) []AccessibilityPiece {
+	if r.Start > r.End {
+		r.Start, r.End = r.End, r.Start
+	}
+	at := func(run AccessibilityRun, offset int) int {
+		if run.End-run.Start == run.To-run.From {
+			return run.From + offset - run.Start
+		}
+		if offset > run.Start {
+			return run.To
+		}
+		return run.From
+	}
+	if r.Start == r.End {
+		found := -1
+		for i, run := range d.Runs {
+			if run.Start <= r.Start && r.Start < run.End {
+				found = i
+				break
+			}
+			if run.Start <= r.Start && r.Start == run.End {
+				found = i
+			}
+		}
+		if found < 0 {
+			return nil
+		}
+		run := d.Runs[found]
+		o := at(run, r.Start)
+		return []AccessibilityPiece{{View: run.View, From: o, To: o}}
+	}
+	var out []AccessibilityPiece
+	for _, run := range d.Runs {
+		if run.Start >= r.End || run.End <= r.Start {
+			continue
+		}
+		from, to := run.From, run.To
+		if run.End-run.Start == run.To-run.From {
+			from, to = at(run, max(r.Start, run.Start)), at(run, min(r.End, run.End))
+		}
+		if n := len(out); n > 0 && out[n-1].View == run.View && out[n-1].To == from {
+			out[n-1].To = to
+			continue
+		}
+		out = append(out, AccessibilityPiece{View: run.View, From: from, To: to})
+	}
+	return out
 }
 
 // CompositionClause is a part of an input method's composition that the
@@ -363,4 +435,23 @@ func (c *InputConfig) Caret() Color {
 		return c.CaretColor
 	}
 	return c.SelectionColor
+}
+
+// PieceRects returns the boxes a piece shows in, in its text's view: the caret's, a point wide, for an empty piece, else its lines', each moved by content, the text's content box in its view. A text that does not hit-test gives none.
+func PieceRects(l TextLayout, content Bounds, p AccessibilityPiece) []Bounds {
+	var out []Bounds
+	if p.From == p.To {
+		if b, ok := CaretRect(l, Caret{Offset: p.From}); ok {
+			// Screen readers skip empty boxes.
+			b.Size.Width = max(b.Size.Width, 1)
+			out = append(out, b)
+		}
+	} else {
+		out = RangeRects(l, p.From, p.To, nil)
+	}
+	for i := range out {
+		out[i].Origin.X += content.Origin.X
+		out[i].Origin.Y += content.Origin.Y
+	}
+	return out
 }

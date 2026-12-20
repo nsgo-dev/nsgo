@@ -56,3 +56,37 @@ func TestTitledScreenAccessibility(t *testing.T) {
 	app.Post(func() { labelNote("") })
 	check("note", "", false)
 }
+
+// A custom editor's field reads, to VoiceOver, as its document: the document's text and selection, and any range's boxes where the text that shows it is.
+func TestCustomEditorDocumentAccessibility(t *testing.T) {
+	text := new(core.Ref)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.Edges{Top: 80, Left: 20}}, Children: []core.Node{
+			core.Text{Ref: text, TestID: "shown", Content: "hello world", Style: core.Style{FontSize: 17}},
+			core.Input{TestID: "sink", Label: "Doc", Style: core.Style{Width: core.Pt(1), Height: core.Pt(20)},
+				AccessibilityDocument: func() core.AccessibilityDocument {
+					return core.AccessibilityDocument{Text: "say: world", Selection: core.TextRange{Start: 6, End: 8},
+						Runs: []core.AccessibilityRun{{Start: 5, End: 10, Ref: text, From: 6, To: 11}}}
+				}},
+		}}
+	})
+	app.Settle()
+	value, selection, rects, shown, ok := ios.DocumentAccessForTest("sink", "shown", 5, 10)
+	if !ok {
+		t.Fatal("no field or text")
+	}
+	if value != "say: world" || selection != [2]int{6, 8} {
+		t.Fatalf("value %q, selection %v", value, selection)
+	}
+	if len(rects) != 1 {
+		t.Fatalf("world's boxes %v", rects)
+	}
+	r := rects[0]
+	// The text stretches across its parent: "world" starts past "hello " and is only a word wide.
+	if r[0] <= shown[0]+10 || r[2] <= 10 || r[2] >= shown[2]/2 || r[1] < shown[1]-1 || r[1]+r[3] > shown[1]+shown[3]+1 {
+		t.Errorf("world at %v in a text at %v", r, shown)
+	}
+	if _, _, rects, _, _ := ios.DocumentAccessForTest("sink", "shown", 0, 4); len(rects) != 0 {
+		t.Errorf("a range no text shows has boxes %v", rects)
+	}
+}

@@ -1,9 +1,11 @@
 package richeditor
 
 import (
-	"github.com/nsgo-dev/nsgo/core"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
 )
 
 // The native input only holds an editable window around the caret. The spoken document instead keeps every displayed line and maps the editor's positions through inline objects such as mentions.
@@ -93,13 +95,39 @@ func (d *spokenDocument) offset(pos int) int {
 func (v *rv) accessibleDocument() core.AccessibilityDocument {
 	v.rev.Get()
 	v.geo.Get()
-	scroll := v.scrollY.Get()
 	s := v.s.State()
 	d := v.access
 	d.read(s.Doc)
-	out := core.AccessibilityDocument{Text: d.text, Selection: core.TextRange{Start: d.offset(s.Selection.From()), End: d.offset(s.Selection.To())}}
-	if r, ok := v.SelectionRect(); ok {
-		out.SelectionBounds = core.Bounds{Origin: core.Point{X: core.Points(r.X), Y: core.Points(r.Y) - scroll}, Size: core.Size{Width: core.Points(r.Width), Height: core.Points(r.Height)}}
+	return core.AccessibilityDocument{Text: d.text, Selection: core.TextRange{Start: d.offset(s.Selection.From()), End: d.offset(s.Selection.To())}, Runs: v.spokenRuns(d)}
+}
+
+// spokenRuns places the spoken document on the texts and leaves that show it, in the document's order.
+func (v *rv) spokenRuns(d *spokenDocument) []core.AccessibilityRun {
+	var out []core.AccessibilityRun
+	add := func(ref *core.Ref, pos, end, from, to int) {
+		start, stop := d.offset(pos), d.offset(end)
+		if ref == nil || stop < start || stop == start && pos != end {
+			return
+		}
+		out = append(out, core.AccessibilityRun{Start: start, End: stop, Ref: ref, From: from, To: to})
 	}
+	for _, b := range v.textblocks {
+		start := b.pos + 1
+		before := len(out)
+		for _, r := range b.runs {
+			if r.docLen > 0 {
+				add(b.ref, start+r.docAt, start+r.docAt+r.docLen, r.textAt, r.textAt+r.textLen)
+			}
+		}
+		if len(out) == before {
+			// An empty line still holds the caret.
+			at := b.textOf(0)
+			add(b.ref, start, start, at, at)
+		}
+	}
+	for _, l := range v.leaves {
+		add(l.ref, l.pos, l.pos+l.nowNode.NodeSize(), 0, 0)
+	}
+	slices.SortStableFunc(out, func(a, b core.AccessibilityRun) int { return a.Start - b.Start })
 	return out
 }

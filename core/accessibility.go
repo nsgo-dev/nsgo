@@ -320,3 +320,34 @@ func (tn *textNode) attachmentLabels() []string {
 	}
 	return labels
 }
+
+// AccessibilityDocument is a custom editor's displayed document, which its hidden Input reports to screen readers (Input.AccessibilityDocument): its Text, the Selection in UTF-16 units of it, and Runs saying which elements show which parts, so a screen reader finds any range on screen.
+type AccessibilityDocument struct {
+	Text      string
+	Selection TextRange
+	Runs      []AccessibilityRun
+}
+
+// AccessibilityRun is the part of a document's Text from UTF-16 unit Start to End, shown by Ref's element. When it is a Text, the run is its UTF-16 units From to To, one for one when both are as long (typed text) and else as a whole (a mention drawn as a chip); any other element shows the run as a whole.
+type AccessibilityRun struct {
+	Start, End int
+	Ref        *Ref
+	From, To   int
+}
+
+// native is d as the platforms read it, with each run on its element's node. Runs whose element is not mounted are left out.
+func (d AccessibilityDocument) native() driver.AccessibilityDocument {
+	out := driver.AccessibilityDocument{Text: d.Text, Selection: d.Selection}
+	for _, r := range d.Runs {
+		if r.Ref == nil || r.Ref.n == nil || r.Ref.n.deleted {
+			continue
+		}
+		n := r.Ref.n
+		from, to := r.From, r.To
+		if tn := n.text; tn != nil {
+			from, to = tn.paddingOffset(from, true, false), tn.paddingOffset(to, true, true)
+		}
+		out.Runs = append(out.Runs, driver.AccessibilityRun{Start: r.Start, End: r.End, View: n.id, From: from, To: to})
+	}
+	return out
+}

@@ -2682,6 +2682,7 @@ func (s *surface) delete(v *view, kept bool) {
 	}
 	if v.input != nil {
 		v.input.closeEditMenu()
+		v.input.dropMirror()
 	}
 	v.dropMenu()
 	if v.tsel != nil {

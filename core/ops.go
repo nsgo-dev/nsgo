@@ -589,7 +589,7 @@ func (t *Tree) setInput(n *node, v Input) {
 		p.Value = v.AccessibilityValue()
 	}
 	if v.AccessibilityDocument != nil && !v.Masked {
-		doc := v.AccessibilityDocument()
+		doc := v.AccessibilityDocument().native()
 		p.Document = &doc
 	}
 	if v.Expanded != nil {

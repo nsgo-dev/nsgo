@@ -58,6 +58,8 @@ type ViewProps struct {
 	Position core.AccessibilityPosition
 	// Value is a range's or a textual element's value.
 	Value core.AccessibilityValue
+	// Document is the displayed document a custom editor's field reports (core.Input.AccessibilityDocument), with its runs on the views that show it, nil for none. The model owns a copy.
+	Document *driver.AccessibilityDocument
 	// Accessible makes the view one element, or none.
 	Accessible core.Accessible
 	// ElementsHidden hides the view and its subtree from assistive
@@ -168,6 +170,12 @@ func viewProps(p driver.ViewProps) ViewProps {
 		files := slices.Clone(*p.DragFiles)
 		dragFiles = &files
 	}
+	var document *driver.AccessibilityDocument
+	if p.Document != nil {
+		d := *p.Document
+		d.Runs = slices.Clone(d.Runs)
+		document = &d
+	}
 	var dropValueTypes *[]string
 	if p.DropValueTypes != nil {
 		types := slices.Clone(*p.DropValueTypes)
@@ -199,6 +207,7 @@ func viewProps(p driver.ViewProps) ViewProps {
 		Current:          p.Current,
 		Position:         p.Position,
 		Value:            p.Value,
+		Document:         document,
 		Accessible:       p.Accessible,
 		ElementsHidden:   p.ElementsHidden,
 		LiveRegion:       p.LiveRegion,
@@ -259,6 +268,7 @@ func (p ViewProps) driverProps() driver.ViewProps {
 		Current:          p.Current,
 		Position:         p.Position,
 		Value:            p.Value,
+		Document:         p.Document,
 		Accessible:       p.Accessible,
 		ElementsHidden:   p.ElementsHidden,
 		LiveRegion:       p.LiveRegion,

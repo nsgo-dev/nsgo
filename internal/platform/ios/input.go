@@ -3,6 +3,7 @@
 package ios
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -52,6 +53,9 @@ type input struct {
 	editMenuGen     uint
 	editMenuRect    apple.CGRect
 	editInteraction objc.ID
+	// mirror is the hidden text view VoiceOver reads a custom editor's document through, holding mirrored (documentMirror).
+	mirror   objc.ID
+	mirrored string
 }
 
 var classField, classTextView objc.Class
@@ -153,8 +157,8 @@ func registerInput() {
 	floating := floatingCursorMethods()
 	textCmdAction := objc.MethodDef{Cmd: sel("nsgoTextCommand:"), Fn: invokeEditorTextCommand}
 	classField = register("NsgoField", apple.Class("UITextField"), nil,
-		append(append(append([]objc.MethodDef{caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction}, pasteMethods()...), editorAccess()...), floating...))
-	classTextView = register("NsgoTextView", apple.Class("UITextView"), nil, append(append(append(pasteMethods(), editorAccess()...), floating...), caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction,
+		slices.Concat([]objc.MethodDef{caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction}, pasteMethods(), editorAccess(), documentAccess(), floating))
+	classTextView = register("NsgoTextView", apple.Class("UITextView"), nil, append(slices.Concat(pasteMethods(), editorAccess(), documentAccess(), floating), caretRect, deleteBackward, editorPress, returnEnd, returnCancel, editorKeys, textCmdAction,
 		objc.MethodDef{Cmd: sel("nsgoInsertLineBreak:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
 			if in := inputOf(self); in != nil {
 				in.lineBreak = true

@@ -184,16 +184,14 @@ func uiaTextBounds(r *uiaTextRange, out *uintptr) uintptr {
 	if in == nil {
 		return uiaElementGone
 	}
-	box := r.el.screenBounds()
+	boxes := []uiaRect{r.el.screenBounds()}
 	if doc := in.v.viewProps().Document; doc != nil && in.v.parent != nil {
-		box = r.el.w.element(in.v.parent.id, 0).screenBounds()
-		if r.span == doc.Selection && doc.SelectionBounds.Size.Height > 0 {
-			b := doc.SelectionBounds
-			scale := r.el.w.scale
-			box = uiaRect{box.left + float64(b.Origin.X)*scale, box.top + float64(b.Origin.Y)*scale, float64(b.Size.Width) * scale, float64(b.Size.Height) * scale}
+		boxes = r.el.w.documentRects(doc, r.span)
+		if len(boxes) == 0 {
+			boxes = []uiaRect{r.el.w.element(in.v.parent.id, 0).screenBounds()}
 		}
 	}
-	arr, _, _ := safeArrayCreateVector.Call(vtR8, 0, 4)
+	arr, _, _ := safeArrayCreateVector.Call(vtR8, 0, uintptr(4*len(boxes)))
 	if arr == 0 {
 		return eOutOfMemory
 	}
@@ -202,10 +200,34 @@ func uiaTextBounds(r *uiaTextRange, out *uintptr) uintptr {
 		safeArrayDestroy.Call(arr)
 		return hr
 	}
-	*data = box
+	copy(unsafe.Slice(data, len(boxes)), boxes)
 	safeArrayUnaccessData.Call(arr)
 	*out = arr
 	return sOK
+}
+
+// documentRects are the screen boxes where a custom editor's document shows its range r: each line of each text showing it, or the whole of another view; none when no run shows it.
+func (w *window) documentRects(doc *driver.AccessibilityDocument, r driver.TextRange) []uiaRect {
+	var out []uiaRect
+	for _, p := range doc.Pieces(r) {
+		t := w.view(p.View)
+		if t == nil || t.deleted {
+			continue
+		}
+		at, _ := w.surfaceBounds(t)
+		var boxes []driver.Bounds
+		if t.kind == driver.KindText && t.text != nil {
+			boxes = driver.PieceRects(t.text, t.content, p)
+		} else {
+			boxes = []driver.Bounds{{Size: at.Size}}
+		}
+		for _, b := range boxes {
+			b.Origin.X += at.Origin.X
+			b.Origin.Y += at.Origin.Y
+			out = append(out, w.screenRect(b))
+		}
+	}
+	return out
 }
 
 func uiaTextEnclosing(r *uiaTextRange, out *unsafe.Pointer) uintptr {

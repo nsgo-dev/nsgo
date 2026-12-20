@@ -81,3 +81,65 @@ func TestUIATextDocumentAndSelection(t *testing.T) {
 		t.Fatal("an old range read the deleted field")
 	}
 }
+
+var safeArrayGetUBound = oleaut32.NewProc("SafeArrayGetUBound")
+
+// monoText lays a line out ten points a character, for range boxes.
+type monoText struct{}
+
+func (monoText) Release()                                                  {}
+func (monoText) inkBounds(driver.Bounds) rectF                             { return rectF{} }
+func (monoText) drawBackgrounds(*painter, float32, float32, *driver.Color) {}
+func (monoText) draw(*painter, float32, float32)                           {}
+func (monoText) HitTest(driver.Point) driver.Caret                         { return driver.Caret{} }
+func (monoText) CaretRect(c driver.Caret) (driver.Bounds, bool) {
+	return driver.Bounds{Origin: driver.Point{X: driver.Points(10 * c.Offset)}, Size: driver.Size{Height: 20}}, true
+}
+func (monoText) RangeRects(start, end int, out []driver.Bounds) []driver.Bounds {
+	return append(out, driver.Bounds{Origin: driver.Point{X: driver.Points(10 * start)}, Size: driver.Size{Width: driver.Points(10 * (end - start)), Height: 20}})
+}
+
+// A custom editor's ranges report where their text shows, each text's lines, and the editor's box only where no text shows them.
+func TestUIATextDocumentRangeBounds(t *testing.T) {
+	parent := &view{id: 1, kind: driver.KindView, frame: driver.Bounds{Size: driver.Size{Width: 300, Height: 100}}}
+	v := &view{id: 2, kind: driver.KindInput, parent: parent}
+	text := &view{id: 3, kind: driver.KindText, parent: parent, text: monoText{}, frame: driver.Bounds{Origin: driver.Point{X: 40, Y: 50}, Size: driver.Size{Width: 200, Height: 20}}, content: driver.Bounds{Origin: driver.Point{X: 4}}}
+	parent.children = []*view{v, text}
+	w := &window{views: []*view{nil, parent, v, text}, scale: 2}
+	v.field = &textInput{v: v, w: w}
+	v.ownProps().Document = &driver.AccessibilityDocument{Text: "say: world", Runs: []driver.AccessibilityRun{{Start: 5, End: 10, View: 3, From: 6, To: 11}}}
+	el := w.element(v.id, 0)
+	origin := w.screenRect(driver.Bounds{})
+	bounds := func(r driver.TextRange) []uiaRect {
+		t.Helper()
+		tr := newTextRange(el, r)
+		defer uiaTextRelease(tr)
+		var arr uintptr
+		if hr := uiaTextBounds(tr, &arr); hr != sOK {
+			t.Fatalf("bounds %#x", hr)
+		}
+		defer safeArrayDestroy.Call(arr)
+		var data *uiaRect
+		safeArrayAccessData.Call(arr, uintptr(unsafe.Pointer(&data)))
+		defer safeArrayUnaccessData.Call(arr)
+		var upper int32
+		safeArrayGetUBound.Call(arr, 1, uintptr(unsafe.Pointer(&upper)))
+		out := make([]uiaRect, (int(upper)+1)/4)
+		copy(out, unsafe.Slice(data, len(out)))
+		for i := range out {
+			out[i].left -= origin.left
+			out[i].top -= origin.top
+		}
+		return out
+	}
+	// "orl" is the text's 7..10: 44 + 70 points in, 30 wide, at 2 pixels a point.
+	if got := bounds(driver.TextRange{Start: 6, End: 9}); len(got) != 1 || got[0] != (uiaRect{228, 100, 60, 40}) {
+		t.Errorf("range bounds %+v", got)
+	}
+	if got := bounds(driver.TextRange{Start: 10, End: 10}); len(got) != 1 || got[0] != (uiaRect{2 * (44 + 110), 100, 2, 40}) {
+		t.Errorf("caret bounds %+v", got)
+	}
+	if got := bounds(driver.TextRange{Start: 0, End: 4}); len(got) != 1 || got[0] != (uiaRect{0, 0, 600, 200}) {
+		t.Errorf("a range no text shows has %+v, want the editor's box", got)
+	}
+}

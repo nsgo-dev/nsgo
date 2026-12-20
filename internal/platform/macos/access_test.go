@@ -881,3 +881,50 @@ func accessibilityOrientation(t *testing.T) {
 		}
 	}
 }
+
+// TestDocumentRectFollowsRuns checks that a custom editor's document places any range, not only its selection, on the text that shows it, and a caret as a point-wide box.
+func TestDocumentRectFollowsRuns(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+		defer pool.Send(sel("drain"))
+		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
+		defer s.native.Send(selRelease)
+		text := s.create(driver.KindText, 2)
+		s.views = []*view{nil, nil, text}
+		defer s.delete(text, false)
+		prepared := apple.TextEngine{}.Prepare(&driver.AttributedText{Text: "hello world", Style: driver.TextStyle{Font: driver.Font{Size: 14}, Color: driver.RGB(0)}})
+		size := prepared.Measure(driver.Auto)
+		text.layout = prepared.Layout(size).(*apple.Layout)
+		prepared.Release()
+		text.box = driver.Bounds{Size: size}
+		text.frame = driver.Bounds{Origin: driver.Point{X: 20, Y: 30}, Size: size}
+		text.native.Send(selSetFrame, apple.Rect(20, 30, float64(size.Width), float64(size.Height)))
+		s.native.Send(selAddSubview, text.native)
+		v := &view{surface: s}
+		// "say: " is no run, "world" (6..11) is the document's 5..10.
+		doc := &driver.AccessibilityDocument{Text: "say: world", Runs: []driver.AccessibilityRun{{Start: 5, End: 10, View: 2, From: 6, To: 11}}}
+		world, ok := v.documentRect(doc, driver.TextRange{Start: 5, End: 10})
+		if !ok {
+			t.Fatal("no rect for a run's range")
+		}
+		whole, _ := v.documentRect(doc, driver.TextRange{Start: 0, End: 10})
+		if world.Origin.X <= 20+float64(size.Width)/3 || world.Size.Width <= 0 || world.Size.Width >= float64(size.Width)*0.6 {
+			t.Errorf("world at %+v in a text %v wide at x 20", world, size.Width)
+		}
+		if whole != world {
+			t.Errorf("a range past the runs is %+v, want the runs' %+v", whole, world)
+		}
+		o, ok := v.documentRect(doc, driver.TextRange{Start: 6, End: 7})
+		if !ok || o.Origin.X <= world.Origin.X || o.Size.Width >= world.Size.Width {
+			t.Errorf("one letter at %+v, the word at %+v", o, world)
+		}
+		caret, ok := v.documentRect(doc, driver.TextRange{Start: 10, End: 10})
+		if !ok || caret.Size.Width != 1 || caret.Origin.X < world.Origin.X+world.Size.Width-1 {
+			t.Errorf("caret at the end %+v, the word %+v", caret, world)
+		}
+		if _, ok := v.documentRect(doc, driver.TextRange{Start: 0, End: 4}); ok {
+			t.Error("a range no run shows has a rect")
+		}
+	})
+}
