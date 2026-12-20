@@ -545,6 +545,13 @@ func (p *webPage) do(op webOp, data *any) error {
 			}
 			x, y = to.X, to.Y
 		}
+		// Rest before the release, as a hand does, so a browser drag has the page's last dragover answer when it drops.
+		for range 6 {
+			if err := p.mouse("mouseMoved", x, y, "left", 1, 0); err != nil {
+				return err
+			}
+			time.Sleep(16 * time.Millisecond)
+		}
 		return p.mouse("mouseReleased", x, y, "left", 0, 1)
 	case "pinch":
 		return p.pinch(op)
