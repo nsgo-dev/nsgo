@@ -223,6 +223,50 @@ func TestRichEditNativeEditingUndoMaskingScrollAndDraw(t *testing.T) {
 // between two simultaneously mounted windowless RichEdit inputs hands off
 // UI-activation, focus, and IME context cleanly without losing input on the
 // second field (#3411).
+// UI Automation measures a field's ranges where RichEdit lays them out, a box a line.
+func TestRichEditRangeRects(t *testing.T) {
+	const title = "nsgo-richedit-ranges"
+	app := func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.Edges{Top: 10, Left: 10}, Gap: 8}, Children: []core.Node{
+			core.Input{TestID: "plain", DefaultValue: "hello", Style: core.Style{Width: driver.Pt(300), Height: driver.Pt(32), FontSize: 16}},
+			core.Input{TestID: "multi", DefaultValue: "one\ntwo", Multiline: true, Style: core.Style{Width: driver.Pt(300), Height: driver.Pt(80), FontSize: 16}},
+		}}
+	}
+	hwnd := startApp(t, title, app, 340, 200)
+	var plain, multi *textInput
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		onMain(t, hwnd, func(w *window) {
+			for _, v := range w.views {
+				if v != nil && v.field != nil && v.field.model.text != "" {
+					switch v.viewProps().TestID {
+					case "plain":
+						plain = v.field
+					case "multi":
+						multi = v.field
+					}
+				}
+			}
+		})
+		if plain != nil && multi != nil {
+			break
+		}
+	}
+	onMain(t, hwnd, func(w *window) {
+		if plain == nil || multi == nil || plain.ensureRichEdit() == nil || multi.ensureRichEdit() == nil {
+			t.Fatal("the fields have no RichEdit")
+		}
+		word, part, caret := plain.re.rangeRects(0, 5), plain.re.rangeRects(1, 3), plain.re.rangeRects(5, 5)
+		if len(word) != 1 || len(part) != 1 || len(caret) != 1 || word[0].Size.Width <= part[0].Size.Width || part[0].Origin.X <= word[0].Origin.X ||
+			part[0].Origin.X+part[0].Size.Width >= word[0].Origin.X+word[0].Size.Width || caret[0].Size.Width != 1 || caret[0].Origin.X < word[0].Origin.X+word[0].Size.Width-1 {
+			t.Errorf("hello %+v, el %+v, its end %+v", word, part, caret)
+		}
+		lines := multi.re.rangeRects(0, 7)
+		if len(lines) != 2 || lines[1].Origin.Y <= lines[0].Origin.Y || lines[0].Size.Width <= 0 {
+			t.Errorf("two lines %+v", lines)
+		}
+	})
+}
+
 func TestRichEditMultiInputFocusAndIMEHandoff(t *testing.T) {
 	if testing.Short() {
 		t.Skip("opens a window")

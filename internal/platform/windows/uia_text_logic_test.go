@@ -142,4 +142,8 @@ func TestUIATextDocumentRangeBounds(t *testing.T) {
 	if got := bounds(driver.TextRange{Start: 0, End: 4}); len(got) != 1 || got[0] != (uiaRect{0, 0, 600, 200}) {
 		t.Errorf("a range no text shows has %+v, want the editor's box", got)
 	}
+	var box uiaRect
+	if uiaBoundingRectangle(&el.fragment, &box); box != w.element(parent.id, 0).screenBounds() {
+		t.Errorf("the field's box %+v, want the editor's", box)
+	}
 }

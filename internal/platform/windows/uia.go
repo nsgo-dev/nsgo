@@ -941,6 +941,10 @@ func uiaBoundingRectangle(i *uiaIface, out *uiaRect) uintptr {
 		return uiaElementGone
 	} else if v == nil {
 		return sOK // the host provider's
+	} else if v.field != nil && v.parent != nil && i.el.part == 0 && v.viewProps().Document != nil && !v.field.masked() {
+		// A custom editor's field is as large as the editor it types into.
+		*out = i.el.w.element(v.parent.id, 0).screenBounds()
+		return sOK
 	}
 	*out = i.el.screenBounds()
 	return sOK

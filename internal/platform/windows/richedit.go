@@ -599,6 +599,52 @@ func (h *richEditHost) caretRect() (x, y, height float32, ok bool) {
 	return 0, h.yOffset, max(float32(h.in.config.Style.Font.Size)*1.25, 12), true
 }
 
+// rangeRects returns the boxes of the UTF-16 units from to to in the content box's DIPs, one a line, or a point-wide caret's when they are equal.
+func (h *richEditHost) rangeRects(from, to int) []driver.Bounds {
+	if h == nil || h.ts2 == nil || from > to {
+		return nil
+	}
+	scale := float32(h.scale())
+	lineH := float32(h.in.config.Style.LineHeight)
+	if lineH <= 0 {
+		lineH = max(float32(h.in.config.Style.Font.Size)*1.25, 12)
+	}
+	at := func(i int) (point, bool) {
+		var pt point
+		_, sent := h.sendMessage(emPosFromChar, uintptr(unsafe.Pointer(&pt)), uintptr(i))
+		return pt, sent
+	}
+	box := func(a point, w float32) driver.Bounds {
+		return driver.Bounds{Origin: driver.Point{X: driver.Points(float32(a.X) / scale), Y: driver.Points(float32(a.Y)/scale + h.yOffset)},
+			Size: driver.Size{Width: driver.Points(max(w, 1)), Height: driver.Points(lineH)}}
+	}
+	if from == to {
+		if a, ok := at(from); ok {
+			return []driver.Bounds{box(a, 1)}
+		}
+		return nil
+	}
+	var out []driver.Bounds
+	for start := from; start < to; {
+		line, _ := h.sendMessage(emExLineFromChar, 0, uintptr(start))
+		end := to
+		if next, _ := h.sendMessage(emLineIndex, line+1, 0); int(int32(next)) > start && int(int32(next)) < to {
+			end = int(int32(next))
+		}
+		a, ok := at(start)
+		if !ok {
+			return out
+		}
+		right := h.width
+		if b, ok := at(end); ok && b.Y == a.Y {
+			right = float32(b.X) / scale
+		}
+		out = append(out, box(a, right-float32(a.X)/scale))
+		start = end
+	}
+	return out
+}
+
 // vScrollMetrics returns the vertical scroll offset and total content height in DIPs. The offset is EM_GETSCROLLPOS's. Windowless RichEdit keeps no scroll range of its own unless it shows a scroll bar through the host, which NSGo draws itself, so TxGetVScroll and TxSetScrollRange report none (as on Windows 11 26300): the content height is measured from where the text ends instead, unless TxGetVScroll does report a range.
 func (h *richEditHost) vScrollMetrics() (pos, contentHeight float32, ok bool) {
 	if h == nil || h.ts2 == nil {

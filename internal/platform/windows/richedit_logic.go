@@ -191,6 +191,7 @@ const (
 	emCharFromPos     uint32 = wmUser + 39
 	emScrollCaret     uint32 = wmUser + 49
 	emExGetSel        uint32 = wmUser + 52
+	emExLineFromChar  uint32 = wmUser + 54
 	emExLimitText     uint32 = wmUser + 53
 	emExSetSel        uint32 = wmUser + 55
 	emGetCharFormat   uint32 = wmUser + 58

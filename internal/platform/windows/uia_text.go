@@ -190,6 +190,16 @@ func uiaTextBounds(r *uiaTextRange, out *uintptr) uintptr {
 		if len(boxes) == 0 {
 			boxes = []uiaRect{r.el.w.element(in.v.parent.id, 0).screenBounds()}
 		}
+	} else if rects := in.re.rangeRects(r.span.Start, r.span.End); len(rects) > 0 {
+		// The field's own text, where RichEdit lays it out.
+		at, _ := r.el.w.surfaceBounds(in.v)
+		c := in.config.Content.Origin
+		boxes = boxes[:0]
+		for _, b := range rects {
+			b.Origin.X += at.Origin.X + c.X
+			b.Origin.Y += at.Origin.Y + c.Y
+			boxes = append(boxes, r.el.w.screenRect(b))
+		}
 	}
 	arr, _, _ := safeArrayCreateVector.Call(vtR8, 0, uintptr(4*len(boxes)))
 	if arr == 0 {
