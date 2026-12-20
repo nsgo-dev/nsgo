@@ -114,15 +114,9 @@ func startWinSystemAudio(excludeSelf bool, onAudio func(AudioFrame), stopCh <-ch
 		if !ensureWinMTA() {
 			return
 		}
-		var (
-			client     *winCOM
-			waveFmt    *winWaveFormatEx
-			freeFormat bool
-			streamFlag uintptr
-		)
+		started := false
 		if excludeSelf {
 			if c := openWinProcessLoopbackClient(); c != nil {
-				client = c
 				wf := winWaveFormatEx{
 					formatTag:      winWaveFormatIEEEFloat,
 					channels:       winAudioChannels,
@@ -131,25 +125,20 @@ func startWinSystemAudio(excludeSelf bool, onAudio func(AudioFrame), stopCh <-ch
 					blockAlign:     winAudioChannels * 4,
 					bitsPerSample:  32,
 				}
-				waveFmt = &wf
-				streamFlag = audclntStreamFlagsLoopback | audclntStreamFlagsEventCallback | audclntStreamFlagsAutoConvertPCM | audclntStreamFlagsSRCDefault
+				flags := uintptr(audclntStreamFlagsLoopback | audclntStreamFlagsEventCallback | audclntStreamFlagsAutoConvertPCM | audclntStreamFlagsSRCDefault)
+				started = runWinWASAPILoop(c, &wf, flags, onAudio, stopCh)
+				c.release()
 			}
 		}
-		if client == nil {
+		if !started {
 			c, fmtPtr := openWinDefaultLoopbackClient()
 			if c == nil || fmtPtr == nil {
 				return
 			}
-			client = c
-			waveFmt = (*winWaveFormatEx)(fmtPtr)
-			freeFormat = true
-			streamFlag = audclntStreamFlagsLoopback | audclntStreamFlagsEventCallback
+			defer c.release()
+			defer procCoTaskMemFree.Call(uintptr(fmtPtr))
+			runWinWASAPILoop(c, (*winWaveFormatEx)(fmtPtr), audclntStreamFlagsLoopback|audclntStreamFlagsEventCallback, onAudio, stopCh)
 		}
-		defer client.release()
-		if freeFormat {
-			defer procCoTaskMemFree.Call(uintptr(unsafe.Pointer(waveFmt)))
-		}
-		runWinWASAPILoop(client, waveFmt, streamFlag, onAudio, stopCh)
 	}()
 	return done
 }
@@ -182,6 +171,11 @@ func openWinProcessLoopbackClient() *winCOM {
 	if err != nil {
 		return nil
 	}
+	defer func() {
+		runtime.KeepAlive(devPath)
+		runtime.KeepAlive(&params)
+		runtime.KeepAlive(&prop)
+	}()
 	var op *winCOM
 	hr, _, _ := procActivateAudioInterfaceAsync.Call(
 		uintptr(unsafe.Pointer(devPath)),
@@ -190,9 +184,6 @@ func openWinProcessLoopbackClient() *winCOM {
 		handler.ptr(),
 		uintptr(unsafe.Pointer(&op)),
 	)
-	runtime.KeepAlive(devPath)
-	runtime.KeepAlive(params)
-	runtime.KeepAlive(prop)
 	if winFailed(hr) || op == nil {
 		return nil
 	}
@@ -244,12 +235,26 @@ func openWinDefaultLoopbackClient() (*winCOM, unsafe.Pointer) {
 	return client, format
 }
 
-func runWinWASAPILoop(client *winCOM, wfx *winWaveFormatEx, streamFlags uintptr, onAudio func(AudioFrame), stopCh <-chan struct{}) {
+func decodeWinPCMSamples(raw []byte, total int, isFloat bool) []float32 {
+	out := make([]float32, total)
+	if isFloat {
+		for i := range total {
+			out[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
+		}
+		return out
+	}
+	for i := range total {
+		out[i] = float32(int16(binary.LittleEndian.Uint16(raw[i*2:]))) / 32768
+	}
+	return out
+}
+
+func runWinWASAPILoop(client *winCOM, wfx *winWaveFormatEx, streamFlags uintptr, onAudio func(AudioFrame), stopCh <-chan struct{}) bool {
 	ch := int(wfx.channels)
 	sampleRate := int(wfx.samplesPerSec)
 	bits := int(wfx.bitsPerSample)
 	if ch <= 0 || sampleRate <= 0 || bits <= 0 {
-		return
+		return false
 	}
 	isFloat := wfx.formatTag == winWaveFormatIEEEFloat && bits == 32
 	isInt16 := wfx.formatTag == winWaveFormatPCM && bits == 16
@@ -259,34 +264,34 @@ func runWinWASAPILoop(client *winCOM, wfx *winWaveFormatEx, streamFlags uintptr,
 		isInt16 = sub == ksdataformatSubTypePCM && bits == 16
 	}
 	if !isFloat && !isInt16 {
-		return
+		return false
 	}
 
 	audioEvent, _, _ := procCreateEventW.Call(0, 0, 0, 0)
 	if audioEvent == 0 {
-		return
+		return false
 	}
 	defer procCloseHandle.Call(audioEvent)
 
 	stopEvent, _, _ := procCreateEventW.Call(0, 1, 0, 0)
 	if stopEvent == 0 {
-		return
+		return false
 	}
 	defer procCloseHandle.Call(stopEvent)
 
 	if hr := client.call(acInitialize, audclntShareModeShared, streamFlags, uintptr(winAudioBufferHns), 0, uintptr(unsafe.Pointer(wfx)), 0); winFailed(hr) {
-		return
+		return false
 	}
 	if hr := client.call(acSetEventHandle, audioEvent); winFailed(hr) {
-		return
+		return false
 	}
 	var capture *winCOM
 	if hr := client.call(acGetService, uintptr(unsafe.Pointer(&iidIAudioCaptureClient)), uintptr(unsafe.Pointer(&capture))); winFailed(hr) || capture == nil {
-		return
+		return false
 	}
 	defer capture.release()
 	if hr := client.call(acStart); winFailed(hr) {
-		return
+		return false
 	}
 	defer client.call(acStop)
 
@@ -305,7 +310,7 @@ func runWinWASAPILoop(client *winCOM, wfx *winWaveFormatEx, streamFlags uintptr,
 	for {
 		r, _, _ := procWaitForMultipleObjects.Call(2, uintptr(unsafe.Pointer(&handles[0])), 0, 100)
 		if r == winWaitObject0 {
-			return
+			return true
 		}
 		for {
 			var packetFrames uint32
@@ -320,23 +325,19 @@ func runWinWASAPILoop(client *winCOM, wfx *winWaveFormatEx, streamFlags uintptr,
 				qpcPos    uint64
 			)
 			if hr := capture.call(ccGetBuffer, uintptr(unsafe.Pointer(&data)), uintptr(unsafe.Pointer(&numFrames)), uintptr(unsafe.Pointer(&flags)), uintptr(unsafe.Pointer(&devPos)), uintptr(unsafe.Pointer(&qpcPos))); winFailed(hr) {
-				return
+				return true
 			}
 			if numFrames > 0 {
 				total := int(numFrames) * ch
-				out := make([]float32, total)
+				var out []float32
 				if flags&audclntBufferFlagsSilent == 0 && data != nil {
 					if isFloat {
-						raw := unsafe.Slice(data, total*4)
-						for i := range total {
-							out[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
-						}
+						out = decodeWinPCMSamples(unsafe.Slice(data, total*4), total, true)
 					} else {
-						raw := unsafe.Slice(data, total*2)
-						for i := range total {
-							out[i] = float32(int16(binary.LittleEndian.Uint16(raw[i*2:]))) / 32768
-						}
+						out = decodeWinPCMSamples(unsafe.Slice(data, total*2), total, false)
 					}
+				} else {
+					out = make([]float32, total)
 				}
 				now := time.Now()
 				var ts time.Duration

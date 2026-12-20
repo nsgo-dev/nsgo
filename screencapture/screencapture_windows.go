@@ -847,11 +847,17 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), audio 
 				if o.Audio && audio != nil {
 					audioDone = startWinSystemAudio(o.ExcludeSelf, audio, audioStop)
 				}
-				runWinCaptureSession(item, 1, image.Rectangle{}, o.Width, o.Height, o.FPS, o.Cursor, frame, done, stopCh)
-				close(audioStop)
-				if audioDone != nil {
-					<-audioDone
-				}
+				stopAudio := sync.OnceFunc(func() {
+					close(audioStop)
+					if audioDone != nil {
+						<-audioDone
+					}
+				})
+				runWinCaptureSession(item, 1, image.Rectangle{}, o.Width, o.Height, o.FPS, o.Cursor, frame, func(err error) {
+					stopAudio()
+					done(err)
+				}, stopCh)
+				stopAudio()
 				return
 			case winAsyncCanceled:
 				done(ErrCancelled)
