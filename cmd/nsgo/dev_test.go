@@ -272,3 +272,34 @@ func TestDevGraphSnapshotReuse(t *testing.T) {
 		t.Fatal("adding a new Go file should invalidate dev graph snapshot")
 	}
 }
+
+// TestDevAppArguments hands the arguments after -- to a native or terminal app after the engine's flags, and refuses them for targets dev does not start as a process here.
+func TestDevAppArguments(t *testing.T) {
+	devArgs, appArgs := splitAppArgs([]string{"-fps", "app", "--", "a b", "--port", "42", "--"})
+	if !slices.Equal(devArgs, []string{"-fps", "app"}) || !slices.Equal(appArgs, []string{"a b", "--port", "42", "--"}) {
+		t.Fatalf("split = %q, %q", devArgs, appArgs)
+	}
+	if devArgs, appArgs := splitAppArgs([]string{"app"}); !slices.Equal(devArgs, []string{"app"}) || appArgs != nil {
+		t.Fatalf("without -- the split = %q, %q; want no app arguments", devArgs, appArgs)
+	}
+	if _, appArgs := splitAppArgs([]string{"--"}); appArgs == nil || len(appArgs) != 0 {
+		t.Fatalf("a bare -- gives %#v; want empty app arguments", appArgs)
+	}
+	opts := devOptions{fps: true, lang: "de", appArgs: appArgs}
+	if got, want := opts.processArgs(), []string{"--nsgo-fps", "--nsgo-lang=de", "a b", "--port", "42", "--"}; !slices.Equal(got, want) {
+		t.Fatalf("processArgs = %q, want %q", got, want)
+	}
+	if got := opts.appFlags(); !slices.Equal(got, []string{"--nsgo-fps", "--nsgo-lang=de"}) {
+		t.Fatalf("appFlags = %q, want the engine's flags alone", got)
+	}
+	for target, ok := range map[string]bool{"native": true, "tui": true, "web": false, "ios_simulator": false, "android": false} {
+		p := &project{}
+		p.Dev.Target = target
+		if err := checkDevAppArgs(p, opts); (err == nil) != ok {
+			t.Errorf("-target %s with app arguments: %v", target, err)
+		}
+		if err := checkDevAppArgs(p, devOptions{}); err != nil {
+			t.Errorf("-target %s without app arguments: %v", target, err)
+		}
+	}
+}

@@ -29,7 +29,7 @@ In a terminal, `nsgo` shows starter commands or, beside `nsgo.yaml`, commands fo
 ```sh
 nsgo init -module example.com/hello hello   # app.go, app_test.go, nsgo.yaml, .gitignore, go.mod pinning this nsgo; -template server-todolist for a to-do list with a gin + GORM + Postgres server deployed apart, -template notes for an offline notes app kept on the device; -template tabs for a phone app's tab bar with a page stack per tab and settings kept across launches; -template fetch for a GitHub search over net/http with loading, empty, error and retry states and tests that never touch the network; -template desktop for a sidebar, detail pane, application menu and second window; NSGo's module templates at this nsgo's version
 cd hello
-nsgo dev           # hot reload; -target web, ios_simulator, android, tvos_simulator, watchos_simulator
+nsgo dev           # hot reload; -target web, ios_simulator, android, tvos_simulator, watchos_simulator; -- args go to a desktop or terminal app
 nsgo doctor        # which targets this machine builds and runs, and what it lacks
 ```
 

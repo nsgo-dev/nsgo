@@ -214,7 +214,7 @@ func tuiSessionWithBuilder(opts devOptions, builder func(context.Context, *proje
 			out.Unlock()
 			var once sync.Once
 			restore := func() { once.Do(func() { out.Lock(); out.terminalLog = nil; out.Unlock(); log.Close() }) }
-			cmd := exec.Command(tuiBinary(p, dir, target), opts.appFlags()...)
+			cmd := exec.Command(tuiBinary(p, dir, target), opts.processArgs()...)
 			cmd.Dir = p.Dir
 			cmd.Env = append(os.Environ(), devEnv(opts)...)
 			cmd.Stdin = os.Stdin

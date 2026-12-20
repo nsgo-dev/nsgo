@@ -76,6 +76,7 @@ type devOptions struct {
 	nativeDir  string // the native desktop session's window state and Windows build directories
 	services   bool   // whether to run nsgo.yaml's dev.services and give the apps dev.env, -services
 	preview    *previewSession
+	appArgs    []string // the arguments after --, which the app starts with after its engine flags
 }
 
 // automationSupported reports whether nsgo dev -automation drives target on hostOS.
@@ -514,6 +515,28 @@ func (o devOptions) appFlags() []string {
 		flags = append(flags, "--nsgo-lang="+o.lang)
 	}
 	return flags
+}
+
+// processArgs are the arguments dev starts a desktop or terminal app's process with: the engine's flags, then the app's own after --.
+func (o devOptions) processArgs() []string {
+	return append(o.appFlags(), o.appArgs...)
+}
+
+// splitAppArgs splits dev's arguments at the first --: what comes before is dev's flags and directory, and what follows, nil without a --, the app's own arguments.
+func splitAppArgs(args []string) (devArgs, appArgs []string) {
+	i := slices.Index(args, "--")
+	if i < 0 {
+		return args, nil
+	}
+	return args[:i], append([]string{}, args[i+1:]...)
+}
+
+// checkDevAppArgs refuses app arguments for a target whose app dev does not start as a process on this machine.
+func checkDevAppArgs(p *project, opts devOptions) error {
+	if opts.appArgs == nil || p.Dev.Target == "native" || p.Dev.Target == "tui" {
+		return nil
+	}
+	return fmt.Errorf("dev: arguments after -- go to apps of -target native or tui, not %s", p.Dev.Target)
 }
 
 // waitForChange returns a reload trigger and a nil error once dev should build

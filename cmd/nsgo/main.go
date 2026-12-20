@@ -2,7 +2,7 @@
 //
 //	nsgo init  [-template go|module[@version][#name]] [-name N] [-module M] [-list] [dir]
 //	                                                      write a new app
-//	nsgo dev   [-target T] [-hot-reload=false] [-trace] [-automation] [-plugin P.S=V] [-preview PKG] [flags] [dir]
+//	nsgo dev   [-target T] [-hot-reload=false] [-trace] [-automation] [-plugin P.S=V] [-preview PKG] [flags] [dir] [-- app args]
 //	                                                      run the app and rebuild it on changes
 //	nsgo mcp   [dev flags] [dir]                         serve MCP on standard input and output to drive the
 //	                                                      app nsgo dev -automation runs, started if none does
@@ -216,10 +216,14 @@ func runDevCommand(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("dev", flag.ExitOnError)
 	f := bindDevFlags(fs)
 	preview := fs.String("preview", "", "preview an importable Go component package from this `directory`")
+	args, appArgs := splitAppArgs(args)
 	if err := parseCommand(fs, args, 1); err != nil {
 		return err
 	}
 	if *preview != "" {
+		if appArgs != nil {
+			return errors.New("dev: -preview takes no app arguments after --")
+		}
 		return devPreview(ctx, f, *preview, fs.Arg(0))
 	}
 	p, err := load(fs.Arg(0))
@@ -229,7 +233,12 @@ func runDevCommand(ctx context.Context, args []string) error {
 	if err := f.apply(p); err != nil {
 		return err
 	}
-	return dev(ctx, p, f.options())
+	opts := f.options()
+	opts.appArgs = appArgs
+	if err := checkDevAppArgs(p, opts); err != nil {
+		return err
+	}
+	return dev(ctx, p, opts)
 }
 
 func runMCPCommand(ctx context.Context, args []string) error {
