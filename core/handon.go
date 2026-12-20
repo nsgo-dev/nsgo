@@ -1,6 +1,10 @@
 package core
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/nsgo-dev/nsgo/internal/driver"
+)
 
 // A Dynamic that runs again hands the views it built before on to what it
 // builds now: a new node in the place of an old one of the same kind takes
@@ -121,11 +125,20 @@ func (t *Tree) takeView(o, n *node) {
 	t.free = append(t.free, id)
 	n.id = o.id
 	t.nodes[n.id] = n
-	for i := range t.commands {
-		if t.commands[i].ID == id {
-			t.commands[i].ID = n.id
+	// What mounting n asked of its view goes to the one it takes, but
+	// where a scroll view starts: the kept one has started.
+	kept := t.commands[:0]
+	for _, it := range t.commands {
+		if it.ID == id {
+			if n.scroll != nil && (it.Kind == driver.ItemScrollTo || it.Kind == driver.ItemScrollBy) {
+				continue
+			}
+			it.ID = n.id
 		}
+		kept = append(kept, it)
 	}
+	clear(t.commands[len(kept):])
+	t.commands = kept
 	n.created = true
 	n.sent = o.sent
 	n.sent.children = slices.Clone(o.sent.children)
@@ -136,7 +149,6 @@ func (t *Tree) takeView(o, n *node) {
 	if os, ns := o.scroll, n.scroll; os != nil && ns != nil {
 		ns.sent, ns.sentContent, ns.sentFitted = os.sent, os.sentContent, os.sentFitted
 		ns.Tracker, ns.zoom, ns.latest, ns.reported = os.Tracker, os.zoom, os.latest, os.reported
-		ns.deferredScroll, ns.deferredZoom = false, nil
 	}
 	o.flags |= flagHandedOn
 	n.childrenDirty = true

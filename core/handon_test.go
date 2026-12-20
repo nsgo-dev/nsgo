@@ -22,7 +22,7 @@ func TestDynamicRunAgainKeepsItsViews(t *testing.T) {
 				}
 				return View{Children: []Node{
 					label,
-					Scroll{TestID: "scroll", Style: Style{Height: Pt(50)}, Children: []Node{
+					Scroll{TestID: "scroll", ContentOffset: Point{Y: 10}, Style: Style{Height: Pt(50)}, Children: []Node{
 						View{Style: Style{Height: Pt(500)}},
 					}},
 				}}
@@ -33,7 +33,7 @@ func TestDynamicRunAgainKeepsItsViews(t *testing.T) {
 	h.commit()
 	scroll, label := h.find("scroll"), h.find("label")
 	scrollID, labelID := scroll.id, label.id
-	h.tree.Dispatch(driver.Event{Kind: driver.EventScroll, ID: scrollID, Point: Point{Y: 120}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventScroll, ID: scrollID, Point: Point{Y: 120}, Count: 1}) // after the ContentOffset sent
 	h.commit()
 
 	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: h.find("press").id})
@@ -49,7 +49,7 @@ func TestDynamicRunAgainKeepsItsViews(t *testing.T) {
 		t.Fatalf("scroll offset %v, want 120", now.scroll.Offset)
 	}
 	k := kinds(batch)
-	if k[driver.ItemCreate] != 0 || k[driver.ItemDelete] != 0 || k[driver.ItemRemove] != 0 || k[driver.ItemInsert] != 0 {
+	if k[driver.ItemCreate] != 0 || k[driver.ItemDelete] != 0 || k[driver.ItemRemove] != 0 || k[driver.ItemInsert] != 0 || k[driver.ItemScrollTo] != 0 {
 		t.Fatalf("a run that changed a text made or moved views: %v", k)
 	}
 	if k[driver.ItemText] == 0 {
