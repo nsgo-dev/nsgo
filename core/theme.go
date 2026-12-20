@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core/internal/parse"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // Palette is a theme's colors in one appearance. Its roles are NSGo's;
@@ -81,6 +82,91 @@ func (p *Palette) Color(name string) (Color, bool) {
 	}
 	c, ok := p.Colors[name]
 	return c, ok
+}
+
+// roleColor returns the concrete Color for a built-in ColorRole.
+func (p *Palette) roleColor(r ColorRole) Color {
+	switch r {
+	case ColorBackground:
+		return p.Background
+	case ColorSurface:
+		return p.Surface
+	case ColorSurfaceHover:
+		return p.SurfaceHover
+	case ColorSurfacePressed:
+		return p.SurfacePressed
+	case ColorBorder:
+		return p.Border
+	case ColorText:
+		return p.Text
+	case ColorTextMuted:
+		return p.TextMuted
+	case ColorAccent:
+		return p.Accent
+	case ColorAccentHover:
+		return p.AccentHover
+	case ColorAccentPressed:
+		return p.AccentPressed
+	case ColorAccentText:
+		return p.AccentText
+	case ColorDanger:
+		return p.Danger
+	case ColorWarning:
+		return p.Warning
+	case ColorSuccess:
+		return p.Success
+	case ColorSelection:
+		return p.Selection
+	case ColorFocus:
+		return p.Focus
+	case ColorScrollbar:
+		return p.Scrollbar
+	}
+	return 0
+}
+
+// paletteLookup adapts *Palette to driver.ColorLookup without adding an
+// internal lookup method to Palette's public API.
+type paletteLookup Palette
+
+func (p *paletteLookup) LookupColorRole(role ColorRole, name string) Color {
+	if p == nil {
+		return 0
+	}
+	pal := (*Palette)(p)
+	if role != 0 {
+		return pal.roleColor(role)
+	}
+	if name != "" {
+		if c, ok := pal.Color(name); ok {
+			return c
+		}
+	}
+	return 0
+}
+
+func (p *Palette) lookup() driver.ColorLookup {
+	if p == nil {
+		return nil
+	}
+	return (*paletteLookup)(p)
+}
+
+func samePalette(a, b *Palette) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Background == b.Background && a.Surface == b.Surface &&
+		a.SurfaceHover == b.SurfaceHover && a.SurfacePressed == b.SurfacePressed &&
+		a.Border == b.Border && a.Text == b.Text && a.TextMuted == b.TextMuted &&
+		a.Accent == b.Accent && a.AccentHover == b.AccentHover &&
+		a.AccentPressed == b.AccentPressed && a.AccentText == b.AccentText &&
+		a.Danger == b.Danger && a.Warning == b.Warning && a.Success == b.Success &&
+		a.Selection == b.Selection && a.Focus == b.Focus && a.Scrollbar == b.Scrollbar &&
+		maps.Equal(a.Colors, b.Colors)
 }
 
 // ColorNames are the names Color takes: the roles' and Colors', sorted.
@@ -508,6 +594,9 @@ func (cx *Scope) SetTheme(t *Theme) {
 	if o.parent != nil {
 		o.rt.subtreeTheme = true
 	}
+	if fn := o.rt.onPaletteScope; fn != nil {
+		fn(o)
+	}
 }
 
 // SetSubtreeAppearance shows cx and everything it builds from now on
@@ -526,6 +615,9 @@ func (cx *Scope) SetSubtreeAppearance(a Appearance) {
 	}
 	o.values[scopeAppearance{}] = NewSignal(o, a)
 	o.rt.subtreeAppearance = true
+	if fn := o.rt.onPaletteScope; fn != nil {
+		fn(o)
+	}
 }
 
 // Theme returns the theme of cx's subtree: the nearest SetTheme's, else
@@ -653,49 +745,16 @@ func (t *Tree) paletteScope(owner *Scope) *Scope {
 	return t.root
 }
 
-// textColorBinding shares one palette subscription among a palette scope's views. Only views that start a palette scope need resolving when that ink changes; their descendants inherit it during resolve.
+// textColorBinding shares one palette subscription among a palette scope's views.
+// Views inheriting default text ink subscribe in nodes (only at the start of a
+// palette scope; descendants inherit during resolve), while views referencing
+// semantic palette roles subscribe in paletteNodes so theme and appearance
+// changes re-style them without per-node StyleFunc closures.
 type textColorBinding struct {
-	color Color
-	nodes map[*node]struct{}
-}
-
-func (t *Tree) paletteText(n *node, owner *Scope) Color {
-	if owner == nil {
-		owner = n.owner
-	}
-	b := t.textColors[owner]
-	if b == nil {
-		if t.textColors == nil {
-			t.textColors = make(map[*Scope]*textColorBinding)
-		}
-		b = &textColorBinding{nodes: make(map[*node]struct{})}
-		t.textColors[owner] = b
-		t.within(owner, func() {
-			owner.addCleanup(func() { delete(t.textColors, owner) })
-			owner.renderEffect(func() {
-				color := owner.Palette().Text
-				if color == 0 {
-					p := t.rt.defaultTheme().Light
-					if owner.Dark() {
-						p = t.rt.defaultTheme().Dark
-					}
-					color = p.Text
-				}
-				if b.color != color {
-					b.color = color
-					for n := range b.nodes {
-						t.markResolve(n)
-					}
-				}
-			})
-		})
-	}
-	if n.ink != nil && n.ink != b {
-		delete(n.ink.nodes, n)
-	}
-	b.nodes[n] = struct{}{}
-	n.ink = b
-	return b.color
+	color        Color
+	palette      *Palette
+	nodes        map[*node]struct{}
+	paletteNodes map[*node]struct{}
 }
 
 func (rt *runtime) defaultTheme() *Theme {

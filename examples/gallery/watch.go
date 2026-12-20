@@ -170,9 +170,9 @@ func watchToggles(cx *core.Scope) core.Node {
 	}
 	return watchScroll("demo-scroll",
 		watchSection(cx, "Checkbox", ui.Checkbox{Text: tr.LibStarred(), Checked: starred.Get, OnChange: starred.Set, TestID: "checkbox"}),
-		watchSection(cx, "Switch", ui.HStack{Gap: 8, Children: []core.Node{
+		watchSection(cx, "Switch", core.HStack(
 			ui.Switch{Label: tr.LibStarred(), Checked: on.Get, OnChange: on.Set, TestID: "switch"},
-			ui.Text(tr.LibStarred(), 14, ui.Regular, ui.ColorsOf(cx).Text)}}),
+			ui.Text(tr.LibStarred(), 14, ui.Regular, ui.ColorsOf(cx).Text)).Gap(8)),
 		watchSection(cx, "RadioGroup", ui.RadioGroup{Label: tr.LibFruit(), Children: radios}),
 	)
 }

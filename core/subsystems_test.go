@@ -211,6 +211,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"animated.go":               subReconciler,
 	"commit.go":                 subReconciler,
 	"element.go":                subReconciler,
+	"fluent.go":                 subReconciler,
 	"focus.go":                  subReconciler,
 	"follow.go":                 subReconciler,
 	"history.go":                subReconciler,

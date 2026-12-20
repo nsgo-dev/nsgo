@@ -7,21 +7,23 @@ order: 21
 
 ## Boxes
 
-Every element is a box in a flexbox, a column by default, as in React Native.
+Every element is a box in a flexbox, a column by default, as in React Native. Use the fluent stack and text helpers (`core.HStack`, `core.VStack`, `core.ZStack`, `core.Spacer`, `core.Label`, `core.Labelf`) or plain `core.View` and `core.Text` literals interchangeably:
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "One"},
-		core.Text{Content: "Two"},
-	},
-}
+core.HStack().Gap(12).Padding(16).Bg(core.ColorSurface).Rounded(12).Add(
+	core.VStack(
+		core.Label("One").Size(16).Semibold().Color(core.ColorText),
+		core.Label("Two").Size(13).Color(core.ColorTextMuted),
+	).Gap(4).AlignStart(),
+	core.Spacer(),
+)
 ```
 
-- `Direction`: `Column`, `Row` or their `Reverse` forms; `Wrap` flows children onto more lines.
-- `JustifyContent` places children along the axis, `AlignItems` across it, `AlignSelf` for one child.
-- `Gap` separates them. `Padding` and `Margin` take `core.All`, `core.Symmetric` or `core.Edges`.
+- `core.HStack` lays children in a vertically centered row; `core.VStack` stacks them in a column; `core.ZStack` overlays children in one cell sized to the largest child, honoring alignment modifiers (`Center`, `AlignStart`/`AlignEnd`, `JustifyStart`/`JustifyEnd`, and child `AlignSelf`); `core.Spacer` takes remaining flex space (`FlexGrow: 1`).
+- Pass children inline to short containers (`core.HStack(icon, label).Gap(6)`), or chain `.Add(children...)` on multi-line containers so layout and visual styles read at the top and children below. `.Add` skips `nil` nodes and can be called repeatedly.
+- Constructors return `*core.View`, `*core.Text`, and `*core.Icon` (`core.Glyph`, `core.GlyphFunc`), so chainable modifiers mutate the pointer in place and custom helpers returning them inherit every modifier automatically. Use `BorderTop`/`BorderBottom`/`BorderLeft`/`BorderRight`, `RoundedContinuous`, `AlignBaseline`, `Hover`/`Active`/`SelectedStyle`/`FocusVisible`, and `With`, `WithStyleFunc`, `WithClass`, `WithRole`, `WithLabel`, `WithSelected`, `WithExpanded`, `WithOnPress`, and `WithTestID` to combine with full `core.Style`, Tailwind classes, accessibility, and events.
+- `core.Label` accepts a `string`, `*core.Signal[string]`, or `func() string`; `core.Labelf` formats reactive signals and memos automatically.
+- On `core.Style` directly: `Direction` (`Column`, `Row`, `Reverse`), `Wrap`, `JustifyContent`, `AlignItems`, `AlignSelf`, `Gap`, `Padding` and `Margin` (`core.All`, `core.Symmetric`, `core.Edges`).
 
 ## Sizes
 

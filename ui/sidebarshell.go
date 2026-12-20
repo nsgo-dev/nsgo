@@ -192,7 +192,7 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 
 	sidebar := []core.Node{
 		shellHeader(cx, "sidebar-header", func() core.Points { return reserve() - margin() }, false, func() core.Color { return 0 },
-			append([]core.Node{Spacer{}}, s.SidebarActions...)),
+			append([]core.Node{core.Spacer()}, s.SidebarActions...)),
 		clearOfSides(FillRest, func() core.EnvEdges { return core.EnvEdges{Left: core.EnvSafeArea} }, core.View{Style: FillRest, Children: s.Sidebar}),
 	}
 	if s.SidebarFooter != nil {

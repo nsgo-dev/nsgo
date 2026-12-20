@@ -588,10 +588,11 @@ func (t *Tree) commitFastTexts() bool {
 		}
 		tn.engine, tn.measures = t.text, &t.measures
 		scale := tn.fontMultiplier(t.fontScale)
-		ts := scaleText(inherited.textStyle(), scale)
+		pal := n.palette()
+		ts := scaleText(inherited.textStyleWithPalette(pal), scale)
 		ts.RTL = n.textRTL(inherited, tn.content)
 		ts.Align = sidedAlign(ts.Align, ts.RTL)
-		shadow := inherited.textShadow()
+		shadow := inherited.textShadowWithPalette(pal)
 		fontChanged := tn.fonts != t.fonts || tn.fontStale
 		if tn.stale || tn.prepared == nil || fontChanged || !ts.Equal(tn.text.Style) || shadow != tn.text.Shadow {
 			lines, ellipsize := n.textLimits()
@@ -693,22 +694,37 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 	// A region resolves anew only as it is made or moves, with what it
 	// holds.
 	kids := force || self && n.kind == 0
+	var pal driver.ColorLookup
 	if n.kind != 0 {
+		var ps *Scope
+		var b *textColorBinding
 		if inherited.Color == 0 || inherited.paletteColor {
-			ps := t.paletteScope(n.owner)
+			ps = t.paletteScope(n.owner)
 			if inherited.Color == 0 || inheritedPS != ps {
-				inherited.Color = t.paletteText(n, ps)
+				b = t.ensurePaletteBinding(ps)
+				inherited.Color = b.color
 				inherited.paletteColor = true
 				inheritedPS = ps
+				t.subInk(n, b)
 			} else if n.ink != nil {
-				delete(n.ink.nodes, n)
-				n.ink = nil
+				t.unsubInk(n)
 			}
 		} else if n.ink != nil {
-			delete(n.ink.nodes, n)
-			n.ink = nil
+			t.unsubInk(n)
 		}
-		inherited = n.style.inherit(inherited)
+		if n.usesPalette(inherited) {
+			if b == nil {
+				if ps == nil {
+					ps = t.paletteScope(n.owner)
+				}
+				b = t.ensurePaletteBinding(ps)
+			}
+			t.subPalette(n, b)
+			pal = b.palette.lookup()
+		} else if n.hasFlag(flagPaletteSub) {
+			t.unsubPalette(n)
+		}
+		inherited = n.style.inheritWithPalette(inherited, pal)
 		if n.style.Color != 0 || (n.style.DeferredColors != nil && n.style.DeferredColors.Color.IsSet() && !n.style.DeferredColors.Color.IsCurrentColor()) {
 			inherited.paletteColor = false
 			inheritedPS = nil
@@ -777,7 +793,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 		// A symbol stands for a character of its text.
 		t.inheritSymbol(n, t.scaled(inherited.textStyle()))
 	case n.canvas != nil:
-		t.resolvePaint(n, &inherited)
+		t.resolvePaint(n, &inherited, pal)
 		if em := n.canvas.em; em != nil {
 			// An Em canvas follows its font as text does, in an attachment as far as the text's own scaling goes.
 			scale := t.fontScale
@@ -803,7 +819,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 				sel = SelectableOff
 			}
 		}
-		selColor := inherited.resolveSelectionColor()
+		selColor := inherited.resolveSelectionColor(pal)
 		if n.props.SelectionColor != selColor || n.props.Selectable != sel {
 			p := n.ownProps()
 			p.SelectionColor = selColor
@@ -826,11 +842,11 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 			tn.resent = true
 		}
 		scale := tn.fontMultiplier(t.fontScale)
-		ts := scaleText(inherited.textStyle(), scale)
+		ts := scaleText(inherited.textStyleWithPalette(pal), scale)
 		ts.RTL = n.textRTL(inherited, tn.content)
 		ts.Align = sidedAlign(ts.Align, ts.RTL)
 		sized := tn.attachments > 0 && t.sizeAttachments(n, inherited, scale, kids)
-		shadow := inherited.textShadow()
+		shadow := inherited.textShadowWithPalette(pal)
 		fontChanged := tn.fonts != t.fonts || tn.fontStale
 		if tn.stale || sized || tn.prepared == nil || fontChanged || !ts.Equal(tn.text.Style) || shadow != tn.text.Shadow {
 			lines, ellipsize := n.textLimits()
@@ -863,7 +879,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 					if sp.style.Hover != nil && tn.mouse != nil && k == tn.mouse.hovered-1 {
 						sp.style = sp.style.Merge(*sp.style.Hover)
 					}
-					own := sp.style.inherit(inherited)
+					own := sp.style.inheritWithPalette(inherited, pal)
 					text := own.TextTransform.Apply(sp.content)
 					pad := func(width Points) {
 						at.Attachments = append(at.Attachments, driver.TextAttachment{Offset: b.Len(), Size: Size{Width: width}, Spacer: true})
@@ -882,13 +898,13 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 						b.WriteString(driver.PaddingGlue)
 						pad(right)
 					}
-					spanStyle := scaleText(own.textStyle(), scale)
+					spanStyle := scaleText(own.textStyleWithPalette(pal), scale)
 					spanStyle.BaselineShift = spanBaselineShift(sp.style, ts.Font.Size, spanStyle)
 					spanStyle.RTL = ts.RTL
 					spanStyle.Align = sidedAlign(spanStyle.Align, ts.RTL)
 					span := driver.TextSpan{Start: start, End: b.Len(), Style: spanStyle, Padded: b.Len()-start > len(text), Cursor: sp.style.Cursor, Link: sp.press != nil, TestID: sp.testID,
 						Background: driver.TextBackground{
-							Color: sp.style.resolveBackground(spanStyle.Color), Radius: sp.style.CornerRadius,
+							Color: sp.style.resolveBackground(spanStyle.Color, pal), Radius: sp.style.CornerRadius,
 							Top: sp.style.BackgroundInsetTop, Bottom: sp.style.BackgroundInsetBottom,
 						}}
 					if o := sp.style.Opacity.Value(); o < 1 {
@@ -928,9 +944,9 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 		}
 	case n.input != nil:
 		in := n.input
-		in.config.PlaceholderColor = inherited.resolvePlaceholderColor()
-		in.config.SelectionColor = inherited.resolveSelectionColor()
-		in.config.CaretColor = n.style.resolveCaretColor(inherited.Color)
+		in.config.PlaceholderColor = inherited.resolvePlaceholderColor(pal)
+		in.config.SelectionColor = inherited.resolveSelectionColor(pal)
+		in.config.CaretColor = n.style.resolveCaretColor(inherited.Color, pal)
 		in.config.AccentColor = in.themeCaret
 		if in.config.SelectionColor == 0 {
 			in.config.SelectionColor = in.themeSelection
@@ -938,7 +954,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 				in.config.CaretColor = in.themeCaret
 			}
 		}
-		ts := scaleText(inherited.textStyle(), fontMultiplier(t.fontScale, in.noScale, in.maxScale))
+		ts := scaleText(inherited.textStyleWithPalette(pal), fontMultiplier(t.fontScale, in.noScale, in.maxScale))
 		ts.RTL = n.textRTL(inherited, in.value)
 		ts.Align = sidedAlign(ts.Align, ts.RTL)
 		if !ts.Equal(in.config.Style) || in.lineH == 0 {
@@ -1780,7 +1796,7 @@ func spanBaselineShift(style Style, parent Points, run driver.TextStyle) Points 
 }
 
 func (n *node) viewStyle() driver.ViewStyle {
-	vs := n.style.viewStyle(n.frame.Size, n.color, n.rtl)
+	vs := n.style.viewStyleWithPalette(n.frame.Size, n.color, n.rtl, n.palette())
 	// A confined owner's frame clips what it shows (Scope.Confine).
 	vs.Clip = vs.Clip || n.confines
 	if vs.Material == 0 {

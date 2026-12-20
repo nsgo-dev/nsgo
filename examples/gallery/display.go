@@ -126,8 +126,8 @@ func listCard(cx *core.Scope) core.Node {
 				RowLabel:   func(i int) string { return demoPeople[i] },
 				OnActivate: func(i int) { last.Set("List: " + demoPeople[i]) },
 				Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					return ui.HStack{Gap: 8, Children: []core.Node{ui.Avatar{Name: demoPeople[core.Untracked(cx, row.Index)], Size: 22},
-						ui.Textf(func() string { return demoPeople[row.Index()] }, 13, ui.Regular, colors.Text)}}
+					return core.HStack(ui.Avatar{Name: demoPeople[core.Untracked(cx, row.Index)], Size: 22},
+						ui.Textf(func() string { return demoPeople[row.Index()] }, 13, ui.Regular, colors.Text)).Gap(8)
 				},
 				Style: core.Style{Height: core.Pt(180)}}
 		})
@@ -177,7 +177,7 @@ func masonryPlayground(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Gap: 10, Padding: core.All(12), CornerRadius: ui.RadiusControl, BorderWidth: 1, BorderCurve: core.BorderCurveContinuous},
 			StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
 			Children: []core.Node{
-				ui.HStack{Gap: 8, Children: []core.Node{ui.Avatar{Name: name, Size: 22}, ui.Text(name, 13, ui.Medium, colors.Text)}},
+				core.HStack(ui.Avatar{Name: name, Size: 22}, ui.Text(name, 13, ui.Medium, colors.Text)).Gap(8),
 				ui.Skeleton{Lines: 1 + len(name)%4},
 			}}
 	}
@@ -287,14 +287,14 @@ func treeCard(cx *core.Scope) core.Node {
 			OnActivate: func(k any) { last.Set(fmt.Sprintf("Tree: %v", k)) },
 			RowLabel:   func(k any) string { return k.(string) },
 			Row: func(cx *core.Scope, item ui.TreeItem) core.Node {
-				return ui.HStack{Gap: 6, Children: []core.Node{
+				return core.HStack(
 					ui.IconOf(func() *core.SVG {
 						if item.Branch() {
 							return lucide.Folder()
 						}
 						return lucide.File()
 					}, 14, colors.Muted),
-					ui.Textf(func() string { return fmt.Sprint(item.Key()) }, 13, ui.Regular, colors.Text)}}
+					ui.Textf(func() string { return fmt.Sprint(item.Key()) }, 13, ui.Regular, colors.Text)).Gap(6)
 			},
 			Style: core.Style{Height: core.Pt(220)}}
 	}}

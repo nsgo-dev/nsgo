@@ -16,6 +16,27 @@ type Colors struct{ cx *core.Scope }
 // ColorsOf is ui's colors where cx is.
 func ColorsOf(cx *core.Scope) Colors { return Colors{cx} }
 
+// Extended semantic theme colors backed by core.DefaultTheme's Palette.Colors
+// entries. Pass them to fluent color methods (.Bg, .Color, .Border) or Style
+// helpers (.WithBg, .WithColor, .WithBorder) so views follow light/dark and
+// theme changes automatically without StyleFunc closures.
+var (
+	ColorInset       = core.NamedColorRole("inset")
+	ColorRaised      = core.NamedColorRole("raised")
+	ColorField       = core.NamedColorRole("field")
+	ColorFieldBorder = core.NamedColorRole("fieldBorder")
+	ColorLine        = core.NamedColorRole("line")
+	ColorFaint       = core.NamedColorRole("faint")
+	ColorAccentFill  = core.NamedColorRole("accentFill")
+	ColorLight       = core.NamedColorRole("light")
+	ColorOnLight     = core.NamedColorRole("onLight")
+	ColorTrack       = core.NamedColorRole("track")
+	ColorKnob        = core.NamedColorRole("knob")
+	ColorCode        = core.NamedColorRole("code")
+	ColorInfo        = core.NamedColorRole("info")
+	ColorDown        = core.NamedColorRole("down")
+)
+
 func (c Colors) role(name string) core.Color { return c.cx.Palette().Colors[name] }
 
 // Background is the page behind the cards; Surface a card; Inset a

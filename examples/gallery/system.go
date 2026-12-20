@@ -94,7 +94,7 @@ func environmentCard(cx *core.Scope) core.Node {
 		}},
 		core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)},
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 16}, Children: []core.Node{
-			Legend{Color: colors.Info, Label: tr.SystemSafeArea()}, Legend{Color: colors.Warn, Label: tr.SystemKeyboard()}, ui.Spacer{},
+			Legend{Color: colors.Info, Label: tr.SystemSafeArea()}, Legend{Color: colors.Warn, Label: tr.SystemKeyboard()}, core.Spacer(),
 			ui.Badge{TextFunc: func() string {
 				if env.Dark() {
 					return tr.SystemDarkScheme()
@@ -419,7 +419,7 @@ func shortcuts(cx *core.Scope) core.Node {
 			}),
 			core.View{Style: fill, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
 				ui.Textf(func() string { return tr.SystemCounted(n.Get()) }, 13, ui.Regular, colors.Muted),
-				ui.Spacer{},
+				core.Spacer(),
 				ui.Textf(func() string {
 					if l := last.Get(); l != "" {
 						return cx.KeyLabel(l)

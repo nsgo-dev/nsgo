@@ -27,7 +27,7 @@ func dialogCard(cx *core.Scope) core.Node {
 			OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 			Children:     []core.Node{ui.Text(tr.ControlsDeployedToProduction(), 13, ui.Regular, colors.Text)}}
 		if footer.Get() {
-			d.Footer = []core.Node{ui.Spacer{}, ui.Button{Text: tr.OverlayDone(), OnPress: close}}
+			d.Footer = []core.Node{core.Spacer(), ui.Button{Text: tr.OverlayDone(), OnPress: close}}
 		} else {
 			d.Children = append(d.Children, ui.Button{Text: tr.OverlayDone(), OnPress: close})
 		}

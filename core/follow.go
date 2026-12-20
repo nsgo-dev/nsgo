@@ -23,11 +23,12 @@ type following struct {
 }
 
 // bindFollow makes n a follower of what v names.
-func (t *Tree) bindFollow(cx *Scope, n *node, v View) {
+func (t *Tree) bindFollow(cx *Scope, n *node, v *View) {
 	n.ownExtra().follow = &following{transition: v.FollowTransition}
 	t.followers = append(t.followers, n)
+	follow := v.Follow
 	cx.renderEffect(func() {
-		n.follow.target = v.Follow()
+		n.follow.target = follow()
 		t.followMoved = true
 		t.changed = true
 	})

@@ -21,7 +21,8 @@ func (n *node) interactionLook(current driver.ViewStyle) *driver.InteractionLook
 	if n.states&(stateHovered|statePressed) != 0 {
 		restStyle = n.resolveWithoutHoverActive(&p)
 	}
-	restVS := restStyle.viewStyle(n.frame.Size, n.color, n.rtl)
+	pal := n.palette()
+	restVS := restStyle.viewStyleWithPalette(n.frame.Size, n.color, n.rtl, pal)
 	restVS.Clip = restVS.Clip || n.confines
 	if restVS.Material == 0 {
 		restVS.Material = n.material
@@ -34,10 +35,10 @@ func (n *node) interactionLook(current driver.ViewStyle) *driver.InteractionLook
 
 	var hoverPatch, activePatch *driver.VisualPatch
 	if hasHover {
-		hoverPatch = diffVisualPatch(restStyle, s.Hover, restVS, n.frame.Size, n.color, n.rtl)
+		hoverPatch = diffVisualPatch(restStyle, s.Hover, restVS, n.frame.Size, n.color, n.rtl, pal)
 	}
 	if hasActive {
-		activePatch = diffVisualPatch(restStyle, s.Active, restVS, n.frame.Size, n.color, n.rtl)
+		activePatch = diffVisualPatch(restStyle, s.Active, restVS, n.frame.Size, n.color, n.rtl, pal)
 	}
 	if hoverPatch == nil && activePatch == nil {
 		return nil
@@ -76,7 +77,7 @@ func (n *node) resolveWithoutHoverActive(p *driver.ViewProps) Style {
 // diffVisualPatch returns a VisualPatch when stateStyle only sets main-thread-safe
 // visual properties (background, border color, opacity, transform) with no layout,
 // text, backdrop, cursor or effect changes.
-func diffVisualPatch(restStyle Style, stateStyle *Style, restVS driver.ViewStyle, size Size, color Color, rtl bool) *driver.VisualPatch {
+func diffVisualPatch(restStyle Style, stateStyle *Style, restVS driver.ViewStyle, size Size, color Color, rtl bool, pal driver.ColorLookup) *driver.VisualPatch {
 	if stateStyle == nil {
 		return nil
 	}
@@ -105,7 +106,7 @@ func diffVisualPatch(restStyle Style, stateStyle *Style, restVS driver.ViewStyle
 	if merged.hasZeroSentinel() {
 		merged = merged.unzeroed()
 	}
-	targetVS := merged.viewStyle(size, color, rtl)
+	targetVS := merged.viewStyleWithPalette(size, color, rtl, pal)
 	targetVS.Clip = restVS.Clip
 	targetVS.Material, targetVS.Elevation = restVS.Material, restVS.Elevation
 	targetVS.Hidden = restVS.Hidden

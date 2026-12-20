@@ -164,7 +164,7 @@ func (f flowCard) Render(cx *core.Scope) core.Node {
 		header := core.Group{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
 				ui.Icon(icon, 12, color), ui.Text(label, 11, ui.Medium, color)}},
-			ui.Spacer{},
+			core.Spacer(),
 		}
 		if step.experiment > 0 {
 			header = append(header, ui.Text(tr.FlowExperiment(step.experiment), 11, ui.Regular, colors.Muted))

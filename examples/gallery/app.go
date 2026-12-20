@@ -718,7 +718,7 @@ func (g *gallery) desktopLayout(cx *core.Scope) core.Node {
 	}
 	tr := locales.For(cx)
 	// The shell keeps its sidebar, footer and content clear of the side safe area itself.
-	return ui.SidebarShell{TestID: "shell", SidebarActions: []core.Node{g.sidebarTabs(tr)}, Sidebar: append([]core.Node{g.searchButton(tr)}, g.sidebar(tr)...), SidebarFooter: []core.Node{g.settingsButton(cx), ui.Spacer{}, themeMenu(cx)},
+	return ui.SidebarShell{TestID: "shell", SidebarActions: []core.Node{g.sidebarTabs(tr)}, Sidebar: append([]core.Node{g.searchButton(tr)}, g.sidebar(tr)...), SidebarFooter: []core.Node{g.settingsButton(cx), core.Spacer(), themeMenu(cx)},
 		Open: g.sidebarOpen.Get, OnOpenChange: g.sidebarOpen.Set, ToggleLabel: tr.AppToggleSidebar(),
 		Width: g.sidebarWidth.Get, OnWidthChange: g.sidebarWidth.Set, DefaultWidth: sidebarWidth, MinWidth: 212, MaxWidth: 360,
 		ResizeLabel: tr.AppResizeSidebar(),
@@ -785,7 +785,7 @@ func (g *gallery) demoTitle() core.Node {
 			group.MaxLines = 1
 			title := ui.Text(d.title(tr), 13, ui.Bold, colors.Text)
 			title.MaxLines, title.Role, title.TestID, title.Style.FlexShrink = 1, core.RoleHeader, "title", core.Shrink(1)
-			return ui.HStack{Gap: 4, Children: []core.Node{group, ui.Text("/", 13, ui.Bold, colors.Text), title}}
+			return core.HStack(group, ui.Text("/", 13, ui.Bold, colors.Text), title).Gap(4)
 		})
 	})
 }

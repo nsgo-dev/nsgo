@@ -48,7 +48,7 @@ type Icon struct {
 func (i Icon) Render(*Scope) Node { return i }
 
 var (
-	iconMountHook atomic.Pointer[func(*Tree, *Scope, *node, Icon)]
+	iconMountHook atomic.Pointer[func(*Tree, *Scope, *node, *Icon)]
 	iconMountImpl = (*Tree).mountIcon
 )
 
@@ -57,9 +57,16 @@ func enableIconMount() {
 }
 
 func (i Icon) mountIn(t *Tree, cx *Scope, parent *node) {
+	i.mountPtr(t, cx, parent)
+}
+
+func (i *Icon) mountPtr(t *Tree, cx *Scope, parent *node) {
+	if i == nil {
+		return
+	}
 	if i.Symbol != nil || i.SymbolFunc != nil {
 		if p := t.symbols(); p != nil && !i.documentSize {
-			t.mountSymbolIcon(cx, parent, i, p)
+			t.mountSymbolIcon(cx, parent, *i, p)
 			return
 		}
 	}
@@ -85,20 +92,20 @@ func (i Icon) mountIn(t *Tree, cx *Scope, parent *node) {
 	t.mountEmptyIcon(cx, parent, i)
 }
 
-func (t *Tree) mountEmptyIcon(cx *Scope, parent *node, i Icon) {
+func (t *Tree) mountEmptyIcon(cx *Scope, parent *node, i *Icon) {
 	// No SVG has been parsed in this process: mount an empty view so nil-SVG
 	// placeholders keep their layout and accessibility props without linking
 	// canvas or SVG rendering into apps that never call ParseSVG.
 	n := t.newNode(driver.KindView, parent, cx)
 	t.setClasses(n, i.Class)
-	t.bindStyle(cx, n, i.Style, i.StyleFunc)
+	t.bindStylePtr(cx, n, &i.Style, i.StyleFunc)
 	t.setRef(n, i.Ref)
 	n.setHandlers(handlers{press: i.OnPress, layout: i.OnLayout})
 	n.setProps(driver.ViewProps{Label: i.Label, TestID: i.TestID})
 	t.bindIllustrationLabel(cx, n, i.LabelFunc)
 }
 
-func (t *Tree) mountPendingIcon(cx *Scope, parent *node, i Icon) {
+func (t *Tree) mountPendingIcon(cx *Scope, parent *node, i *Icon) {
 	owner := cx.current()
 	region := t.newRegion(parent, owner)
 	var placeholder *Scope
@@ -210,13 +217,13 @@ func (in *iconNode) naturalSize() Size {
 	return Size{Width: w, Height: h}
 }
 
-func (t *Tree) mountIcon(cx *Scope, parent *node, v Icon) {
+func (t *Tree) mountIcon(cx *Scope, parent *node, v *Icon) {
 	// Icons draw through the canvas protocol: the engine records the shapes
 	// and a platform plays them, as canvases do.
 	t.enableCanvas()
 	n := t.newNode(driver.KindCanvas, parent, cx)
 	t.setClasses(n, v.Class)
-	t.bindStyle(cx, n, v.Style, v.StyleFunc)
+	t.bindStylePtr(cx, n, &v.Style, v.StyleFunc)
 	t.setRef(n, v.Ref)
 	n.setHandlers(handlers{press: v.OnPress, layout: v.OnLayout})
 	n.setProps(driver.ViewProps{Label: v.Label, TestID: v.TestID})
@@ -286,4 +293,71 @@ func MustParseSVG(data []byte) *SVG {
 		panic(err)
 	}
 	return s
+}
+
+// Glyph returns a pointer-chainable *Icon showing svg.
+func Glyph(svg *SVG) *Icon {
+	return &Icon{SVG: svg}
+}
+
+// GlyphFunc returns a pointer-chainable *Icon whose SVG follows fn.
+func GlyphFunc(fn func() *SVG) *Icon {
+	return &Icon{SVGFunc: fn}
+}
+
+// Size sets both width and height of the icon in points.
+func (i *Icon) Size(pt Points) *Icon {
+	i.Style.Width, i.Style.Height = Pt(pt), Pt(pt)
+	return i
+}
+
+// Color sets the icon's foreground color from a literal Color, ColorRole, or
+// DeferredColor.
+func (i *Icon) Color(c ColorSource) *Icon {
+	if lit, ok := c.(Color); ok && i.Style.DeferredColors == nil {
+		i.Style.Color = lit
+		return i
+	}
+	i.Style.setTextColorSource(c)
+	return i
+}
+
+// With merges s over the icon's Style.
+func (i *Icon) With(s Style) *Icon {
+	i.Style = i.Style.Merge(s)
+	return i
+}
+
+// WithStyleFunc sets the icon's reactive StyleFunc.
+func (i *Icon) WithStyleFunc(fn func() Style) *Icon {
+	i.StyleFunc = fn
+	return i
+}
+
+// WithClass sets or appends Tailwind classes on the icon.
+func (i *Icon) WithClass(c string) *Icon {
+	if i.Class == "" {
+		i.Class = c
+	} else if c != "" {
+		i.Class += " " + c
+	}
+	return i
+}
+
+// WithLabel sets the icon's accessibility Label.
+func (i *Icon) WithLabel(label string) *Icon {
+	i.Label = label
+	return i
+}
+
+// WithOnPress sets the icon's OnPress handler.
+func (i *Icon) WithOnPress(fn func(PressEvent)) *Icon {
+	i.OnPress = fn
+	return i
+}
+
+// WithTestID sets the icon's TestID.
+func (i *Icon) WithTestID(id string) *Icon {
+	i.TestID = id
+	return i
 }

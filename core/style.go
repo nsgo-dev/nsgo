@@ -370,6 +370,88 @@ func (d *DeferredColors) isZero() bool {
 			!d.SelectionColor.IsSet() && !d.CaretColor.IsSet() && !d.PlaceholderColor.IsSet()
 }
 
+func (d *DeferredColors) usesPalette() bool {
+	return d != nil && (d.Background.UsesPalette() || d.BorderColor.UsesPalette() ||
+		d.BorderColors.Top.UsesPalette() || d.BorderColors.Right.UsesPalette() ||
+		d.BorderColors.Bottom.UsesPalette() || d.BorderColors.Left.UsesPalette() ||
+		d.OutlineColor.UsesPalette() || d.ShadowColor.UsesPalette() || d.TintColor.UsesPalette() ||
+		d.Color.UsesPalette() || d.TextDecorationColor.UsesPalette() || d.TextShadowColor.UsesPalette() ||
+		d.SelectionColor.UsesPalette() || d.CaretColor.UsesPalette() || d.PlaceholderColor.UsesPalette())
+}
+
+type borderSide uint8
+
+const (
+	borderSideTop borderSide = iota
+	borderSideRight
+	borderSideBottom
+	borderSideLeft
+)
+
+var (
+	roleDeferredBg         [ColorScrollbar + 1]DeferredColors
+	roleDeferredColor      [ColorScrollbar + 1]DeferredColors
+	roleDeferredBorder     [ColorScrollbar + 1]DeferredColors
+	roleDeferredBorderSide [4][ColorScrollbar + 1]DeferredColors
+)
+
+func init() {
+	for r := ColorBackground; r <= ColorScrollbar; r++ {
+		d := r.Deferred()
+		roleDeferredBg[r] = DeferredColors{Background: d}
+		roleDeferredColor[r] = DeferredColors{Color: d}
+		roleDeferredBorder[r] = DeferredColors{BorderColor: d}
+		roleDeferredBorderSide[borderSideTop][r] = DeferredColors{BorderColors: DeferredEdgeColors{Top: d}}
+		roleDeferredBorderSide[borderSideRight][r] = DeferredColors{BorderColors: DeferredEdgeColors{Right: d}}
+		roleDeferredBorderSide[borderSideBottom][r] = DeferredColors{BorderColors: DeferredEdgeColors{Bottom: d}}
+		roleDeferredBorderSide[borderSideLeft][r] = DeferredColors{BorderColors: DeferredEdgeColors{Left: d}}
+	}
+}
+
+func (s *Style) usesPalette() bool {
+	if s == nil {
+		return false
+	}
+	if s.DeferredColors.usesPalette() || s.Fill.UsesPalette() || s.Stroke.UsesPalette() {
+		return true
+	}
+	for _, sh := range s.Shadows {
+		if sh.DeferredColor.UsesPalette() {
+			return true
+		}
+	}
+	for _, g := range s.Gradients {
+		for _, st := range g.Stops {
+			if st.DeferredColor.UsesPalette() {
+				return true
+			}
+		}
+	}
+	for _, f := range s.Filters {
+		if f.Shadow.DeferredColor.UsesPalette() {
+			return true
+		}
+	}
+	for _, f := range s.BackdropFilters {
+		if f.Shadow.DeferredColor.UsesPalette() {
+			return true
+		}
+	}
+	if s.Mask != nil {
+		for _, st := range s.Mask.Stops {
+			if st.DeferredColor.UsesPalette() {
+				return true
+			}
+		}
+	}
+	for _, sp := range s.states().slots {
+		if *sp != nil && (*sp).usesPalette() {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Style) deferred() DeferredColors {
 	if s.DeferredColors == nil {
 		return DeferredColors{}
@@ -426,9 +508,9 @@ func (s *Style) hasDeferredEffects() bool {
 	return false
 }
 
-func resolveColorPair(lit Color, def DeferredColor, current Color) Color {
+func resolveColorPair(lit Color, def DeferredColor, current Color, pal driver.ColorLookup) Color {
 	if def.IsSet() {
-		return def.Resolve(current)
+		return driver.ResolveDeferredColor(def, current, pal)
 	}
 	return lit
 }
@@ -443,12 +525,278 @@ func mergeColorField(dstLit *Color, dstDef *DeferredColor, srcLit Color, srcDef 
 	}
 }
 
-func (s *Style) resolveBackground(color Color) Color {
-	return resolveColorPair(s.Background, s.deferred().Background, color)
+func (s *Style) resolveBackground(color Color, pal driver.ColorLookup) Color {
+	return resolveColorPair(s.Background, s.deferred().Background, color, pal)
 }
 
-func (s *Style) resolveCaretColor(color Color) Color {
-	return resolveColorPair(s.CaretColor, s.deferred().CaretColor, color)
+func (s *Style) resolveCaretColor(color Color, pal driver.ColorLookup) Color {
+	return resolveColorPair(s.CaretColor, s.deferred().CaretColor, color, pal)
+}
+
+func (s *Style) clearDeferredBg() {
+	if s.DeferredColors != nil && s.DeferredColors.Background.IsSet() {
+		s.ownDeferred().Background = DeferredColor{}
+		s.pruneDeferred()
+	}
+}
+
+func (s *Style) setBgRole(c ColorRole) {
+	s.Background = 0
+	if c.Valid() {
+		if s.DeferredColors == nil {
+			s.DeferredColors = &roleDeferredBg[c]
+		} else {
+			s.ownDeferred().Background = c.Deferred()
+		}
+		return
+	}
+	s.clearDeferredBg()
+}
+
+func (s *Style) setBgDeferred(c DeferredColor) {
+	s.Background = 0
+	if c.IsSet() {
+		s.ownDeferred().Background = c
+		return
+	}
+	s.clearDeferredBg()
+}
+
+func (s *Style) clearDeferredTextColor() {
+	if s.DeferredColors != nil && s.DeferredColors.Color.IsSet() {
+		s.ownDeferred().Color = DeferredColor{}
+		s.pruneDeferred()
+	}
+}
+
+func (s *Style) setTextColorRole(c ColorRole) {
+	s.Color = 0
+	if c.Valid() {
+		if s.DeferredColors == nil {
+			s.DeferredColors = &roleDeferredColor[c]
+		} else {
+			s.ownDeferred().Color = c.Deferred()
+		}
+		return
+	}
+	s.clearDeferredTextColor()
+}
+
+func (s *Style) setTextColorDeferred(c DeferredColor) {
+	s.Color = 0
+	if c.IsSet() {
+		s.ownDeferred().Color = c
+		return
+	}
+	s.clearDeferredTextColor()
+}
+
+func (s *Style) clearDeferredBorderColor() {
+	if s.DeferredColors != nil && s.DeferredColors.BorderColor.IsSet() {
+		s.ownDeferred().BorderColor = DeferredColor{}
+		s.pruneDeferred()
+	}
+}
+
+func (s *Style) setBorderColorRole(c ColorRole) {
+	s.BorderColor = 0
+	if c.Valid() {
+		if s.DeferredColors == nil {
+			s.DeferredColors = &roleDeferredBorder[c]
+		} else {
+			s.ownDeferred().BorderColor = c.Deferred()
+		}
+		return
+	}
+	s.clearDeferredBorderColor()
+}
+
+func (s *Style) setBorderColorDeferred(c DeferredColor) {
+	s.BorderColor = 0
+	if c.IsSet() {
+		s.ownDeferred().BorderColor = c
+		return
+	}
+	s.clearDeferredBorderColor()
+}
+
+func (s *Style) setBgSource(c ColorSource) {
+	switch c := c.(type) {
+	case Color:
+		s.Background = c
+		if s.DeferredColors != nil {
+			s.clearDeferredBg()
+		}
+	case ColorRole:
+		s.setBgRole(c)
+	case DeferredColor:
+		s.setBgDeferred(c)
+	case nil:
+		s.Background = 0
+		if s.DeferredColors != nil {
+			s.clearDeferredBg()
+		}
+	}
+}
+
+func (s *Style) setTextColorSource(c ColorSource) {
+	switch c := c.(type) {
+	case Color:
+		s.Color = c
+		if s.DeferredColors != nil {
+			s.clearDeferredTextColor()
+		}
+	case ColorRole:
+		s.setTextColorRole(c)
+	case DeferredColor:
+		s.setTextColorDeferred(c)
+	case nil:
+		s.Color = 0
+		if s.DeferredColors != nil {
+			s.clearDeferredTextColor()
+		}
+	}
+}
+
+func (s *Style) borderSideColorPtr(side borderSide) *Color {
+	switch side {
+	case borderSideTop:
+		return &s.BorderColors.Top
+	case borderSideRight:
+		return &s.BorderColors.Right
+	case borderSideBottom:
+		return &s.BorderColors.Bottom
+	default:
+		return &s.BorderColors.Left
+	}
+}
+
+func deferredBorderSidePtr(dc *DeferredColors, side borderSide) *DeferredColor {
+	switch side {
+	case borderSideTop:
+		return &dc.BorderColors.Top
+	case borderSideRight:
+		return &dc.BorderColors.Right
+	case borderSideBottom:
+		return &dc.BorderColors.Bottom
+	default:
+		return &dc.BorderColors.Left
+	}
+}
+
+func (s *Style) clearDeferredBorderSide(side borderSide) {
+	if s.DeferredColors != nil && deferredBorderSidePtr(s.DeferredColors, side).IsSet() {
+		*deferredBorderSidePtr(s.ownDeferred(), side) = DeferredColor{}
+		s.pruneDeferred()
+	}
+}
+
+func (s *Style) setBorderSideSource(side borderSide, c ColorSource) {
+	litDst := s.borderSideColorPtr(side)
+	switch c := c.(type) {
+	case Color:
+		*litDst = c
+		if s.DeferredColors != nil {
+			s.clearDeferredBorderSide(side)
+		}
+	case ColorRole:
+		*litDst = 0
+		if c.Valid() {
+			if s.DeferredColors == nil {
+				s.DeferredColors = &roleDeferredBorderSide[side][c]
+			} else {
+				*deferredBorderSidePtr(s.ownDeferred(), side) = c.Deferred()
+			}
+		} else {
+			s.clearDeferredBorderSide(side)
+		}
+	case DeferredColor:
+		*litDst = 0
+		if c.IsSet() {
+			*deferredBorderSidePtr(s.ownDeferred(), side) = c
+		} else {
+			s.clearDeferredBorderSide(side)
+		}
+	case nil:
+		*litDst = 0
+		if s.DeferredColors != nil {
+			s.clearDeferredBorderSide(side)
+		}
+	}
+}
+
+func (s *Style) setBorderColorSource(c ColorSource) {
+	switch c := c.(type) {
+	case Color:
+		s.BorderColor = c
+		if s.DeferredColors != nil {
+			s.clearDeferredBorderColor()
+		}
+	case ColorRole:
+		s.setBorderColorRole(c)
+	case DeferredColor:
+		s.setBorderColorDeferred(c)
+	case nil:
+		s.BorderColor = 0
+		if s.DeferredColors != nil {
+			s.clearDeferredBorderColor()
+		}
+	}
+}
+
+// WithBg returns a copy of s with its background set to c (a literal Color,
+// ColorRole, or DeferredColor). Useful in Hover and StyleFunc styles.
+func (s Style) WithBg(c ColorSource) Style {
+	if lit, ok := c.(Color); ok && s.DeferredColors == nil {
+		s.Background = lit
+		return s
+	}
+	s.setBgSource(c)
+	return s
+}
+
+// WithColor returns a copy of s with its text color set to c (a literal Color,
+// ColorRole, or DeferredColor). Useful in Hover and StyleFunc styles.
+func (s Style) WithColor(c ColorSource) Style {
+	if lit, ok := c.(Color); ok && s.DeferredColors == nil {
+		s.Color = lit
+		return s
+	}
+	s.setTextColorSource(c)
+	return s
+}
+
+// WithBorder returns a copy of s with its border width and color set.
+func (s Style) WithBorder(width Points, c ColorSource) Style {
+	s.BorderWidth = width
+	if lit, ok := c.(Color); ok && s.DeferredColors == nil {
+		s.BorderColor = lit
+		return s
+	}
+	s.setBorderColorSource(c)
+	return s
+}
+
+// WithBorderColor returns a copy of s with its border color set to c.
+func (s Style) WithBorderColor(c ColorSource) Style {
+	if lit, ok := c.(Color); ok && s.DeferredColors == nil {
+		s.BorderColor = lit
+		return s
+	}
+	s.setBorderColorSource(c)
+	return s
+}
+
+// WithOutlineColor returns a copy of s with its outline color set to c.
+func (s Style) WithOutlineColor(c ColorSource) Style {
+	s.setColorField(&s.OutlineColor, func(d *DeferredColors) *DeferredColor { return &d.OutlineColor }, driver.ColorSourceValue(c))
+	return s
+}
+
+// WithTintColor returns a copy of s with its tint color set to c.
+func (s Style) WithTintColor(c ColorSource) Style {
+	s.setColorField(&s.TintColor, func(d *DeferredColors) *DeferredColor { return &d.TintColor }, driver.ColorSourceValue(c))
+	return s
 }
 
 func (s *Style) backgroundColorValue() ColorValue {
@@ -561,6 +909,9 @@ const (
 	// DisplayBlock stacks children as CSS block boxes, collapsing their
 	// vertical margins.
 	DisplayBlock
+	// DisplayOverlay stacks direct children into one shared cell sized to
+	// the largest child, honoring alignment (used by ZStack).
+	DisplayOverlay
 )
 
 // BoxSizing is the CSS box-sizing property.
@@ -951,20 +1302,11 @@ func (s Style) Merge(o Style) Style {
 	set(&s.GridAutoFlow, o.GridAutoFlow)
 	set(&s.GridRow, o.GridRow)
 	set(&s.GridColumn, o.GridColumn)
-	if s.DeferredColors == nil && o.DeferredColors == nil {
-		set(&s.Background, o.Background)
-		set(&s.BackgroundInsetTop, o.BackgroundInsetTop)
-		set(&s.BackgroundInsetBottom, o.BackgroundInsetBottom)
-		setSlice(&s.Gradients, o.Gradients)
-		set(&s.CornerRadius, o.CornerRadius)
-		set(&s.CornerRadii, o.CornerRadii)
-		set(&s.BorderCurve, o.BorderCurve)
-		set(&s.BorderWidth, o.BorderWidth)
-		set(&s.Borders, o.Borders)
-		set(&s.BorderColor, o.BorderColor)
-		set(&s.BorderColors, o.BorderColors)
-	} else {
-		dc, odc := s.deferred(), o.deferred()
+	origS, origO := s.DeferredColors, o.DeferredColors
+	hasDeferred := origS != nil || origO != nil
+	var dc, odc DeferredColors
+	if hasDeferred {
+		dc, odc = s.deferred(), o.deferred()
 		mergeColorField(&s.Background, &dc.Background, o.Background, odc.Background)
 		set(&s.BackgroundInsetTop, o.BackgroundInsetTop)
 		set(&s.BackgroundInsetBottom, o.BackgroundInsetBottom)
@@ -983,11 +1325,18 @@ func (s Style) Merge(o Style) Style {
 			mergeColorField(&s.BorderColors.Bottom, &dc.BorderColors.Bottom, o.BorderColors.Bottom, odc.BorderColors.Bottom)
 			mergeColorField(&s.BorderColors.Left, &dc.BorderColors.Left, o.BorderColors.Left, odc.BorderColors.Left)
 		}
-		if dc.isZero() {
-			s.DeferredColors = nil
-		} else {
-			s.DeferredColors = &dc
-		}
+	} else {
+		set(&s.Background, o.Background)
+		set(&s.BackgroundInsetTop, o.BackgroundInsetTop)
+		set(&s.BackgroundInsetBottom, o.BackgroundInsetBottom)
+		setSlice(&s.Gradients, o.Gradients)
+		set(&s.CornerRadius, o.CornerRadius)
+		set(&s.CornerRadii, o.CornerRadii)
+		set(&s.BorderCurve, o.BorderCurve)
+		set(&s.BorderWidth, o.BorderWidth)
+		set(&s.Borders, o.Borders)
+		set(&s.BorderColor, o.BorderColor)
+		set(&s.BorderColors, o.BorderColors)
 	}
 	s.RowByDefault = s.RowByDefault || o.RowByDefault
 	s.PhysicalEdges.Margin |= o.PhysicalEdges.Margin
@@ -999,16 +1348,10 @@ func (s Style) Merge(o Style) Style {
 	set(&s.BorderStyle, o.BorderStyle)
 	set(&s.OutlineWidth, o.OutlineWidth)
 	set(&s.OutlineOffset, o.OutlineOffset)
-	if s.DeferredColors == nil && o.DeferredColors == nil {
-		set(&s.OutlineColor, o.OutlineColor)
-	} else {
-		dc, odc := s.deferred(), o.deferred()
+	if hasDeferred {
 		mergeColorField(&s.OutlineColor, &dc.OutlineColor, o.OutlineColor, odc.OutlineColor)
-		if dc.isZero() {
-			s.DeferredColors = nil
-		} else {
-			s.DeferredColors = &dc
-		}
+	} else {
+		set(&s.OutlineColor, o.OutlineColor)
 	}
 	set(&s.OutlineStyle, o.OutlineStyle)
 	set(&s.Opacity, o.Opacity)
@@ -1016,16 +1359,10 @@ func (s Style) Merge(o Style) Style {
 	set(&s.Overflow, o.Overflow)
 	set(&s.OverflowX, o.OverflowX)
 	set(&s.OverflowY, o.OverflowY)
-	if s.DeferredColors == nil && o.DeferredColors == nil {
-		set(&s.ShadowColor, o.ShadowColor)
-	} else {
-		dc, odc := s.deferred(), o.deferred()
+	if hasDeferred {
 		mergeColorField(&s.ShadowColor, &dc.ShadowColor, o.ShadowColor, odc.ShadowColor)
-		if dc.isZero() {
-			s.DeferredColors = nil
-		} else {
-			s.DeferredColors = &dc
-		}
+	} else {
+		set(&s.ShadowColor, o.ShadowColor)
 	}
 	set(&s.ShadowOffset, o.ShadowOffset)
 	set(&s.ShadowRadius, o.ShadowRadius)
@@ -1038,16 +1375,11 @@ func (s Style) Merge(o Style) Style {
 	set(&s.Mask, o.Mask)
 	set(&s.ClipPath, o.ClipPath)
 	set(&s.BlendMode, o.BlendMode)
-	if s.DeferredColors == nil && o.DeferredColors == nil {
-		set(&s.TintColor, o.TintColor)
-	} else {
-		dc, odc := s.deferred(), o.deferred()
+	if hasDeferred {
 		mergeColorField(&s.TintColor, &dc.TintColor, o.TintColor, odc.TintColor)
-		if dc.isZero() {
-			s.DeferredColors = nil
-		} else {
-			s.DeferredColors = &dc
-		}
+		assignDeferredColors(&s, origS, origO, dc)
+	} else {
+		set(&s.TintColor, o.TintColor)
 	}
 	set(&s.Cursor, o.Cursor)
 	if o.CursorImage != nil {
@@ -1171,8 +1503,27 @@ func (s Style) withStates(own, group shownStates) Style {
 	return out
 }
 
+func assignDeferredColors(s *Style, origS, origO *DeferredColors, dc DeferredColors) {
+	if dc.isZero() {
+		s.DeferredColors = nil
+		return
+	}
+	if origS != nil && *origS == dc {
+		s.DeferredColors = origS
+		return
+	}
+	if origO != nil && *origO == dc {
+		s.DeferredColors = origO
+		return
+	}
+	d := new(DeferredColors)
+	*d = dc
+	s.DeferredColors = d
+}
+
 func (s *Style) mergeText(o Style) {
-	hasDeferred := s.DeferredColors != nil || o.DeferredColors != nil
+	origS, origO := s.DeferredColors, o.DeferredColors
+	hasDeferred := origS != nil || origO != nil
 	var dc, odc DeferredColors
 	if hasDeferred {
 		dc, odc = s.deferred(), o.deferred()
@@ -1219,11 +1570,7 @@ func (s *Style) mergeText(o Style) {
 		mergeColorField(&s.SelectionColor, &dc.SelectionColor, o.SelectionColor, odc.SelectionColor)
 		mergeColorField(&s.CaretColor, &dc.CaretColor, o.CaretColor, odc.CaretColor)
 		mergeColorField(&s.PlaceholderColor, &dc.PlaceholderColor, o.PlaceholderColor, odc.PlaceholderColor)
-		if dc.isZero() {
-			s.DeferredColors = nil
-		} else {
-			s.DeferredColors = &dc
-		}
+		assignDeferredColors(s, origS, origO, dc)
 	} else {
 		set(&s.SelectionColor, o.SelectionColor)
 		set(&s.CaretColor, o.CaretColor)
@@ -1316,11 +1663,15 @@ type textFields struct {
 // inherit returns s's text fields, falling back to parent's. A line
 // height in em becomes a length where it is set.
 func (s *Style) inherit(parent textFields) textFields {
+	return s.inheritWithPalette(parent, nil)
+}
+
+func (s *Style) inheritWithPalette(parent textFields, pal driver.ColorLookup) textFields {
 	t := parent
 	dc := s.deferred()
 	if dc.Color.IsSet() {
 		if !dc.Color.IsCurrentColor() {
-			t.Color = SetColor(dc.Color.Resolve(parent.Color))
+			t.Color = SetColor(driver.ResolveDeferredColor(dc.Color, parent.Color, pal))
 		}
 	} else {
 		set(&t.Color, s.Color)
@@ -1404,20 +1755,32 @@ func (s *textFields) paint() driver.PaintStyle {
 	return p
 }
 
-func (s *textFields) resolveSelectionColor() Color {
-	return resolveColorPair(s.SelectionColor, s.SelectionColorDeferred, s.Color)
+func (s *textFields) usesPalette() bool {
+	return s.SelectionColorDeferred.UsesPalette() ||
+		s.TextDecorationColorDeferred.UsesPalette() ||
+		s.TextShadowColorDeferred.UsesPalette() ||
+		s.PlaceholderColorDeferred.UsesPalette() ||
+		s.Fill.UsesPalette() || s.Stroke.UsesPalette()
 }
 
-func (s *textFields) resolvePlaceholderColor() Color {
-	return resolveColorPair(s.PlaceholderColor, s.PlaceholderColorDeferred, s.Color)
+func (s *textFields) resolveSelectionColor(pal driver.ColorLookup) Color {
+	return resolveColorPair(s.SelectionColor, s.SelectionColorDeferred, s.Color, pal)
+}
+
+func (s *textFields) resolvePlaceholderColor(pal driver.ColorLookup) Color {
+	return resolveColorPair(s.PlaceholderColor, s.PlaceholderColorDeferred, s.Color, pal)
 }
 
 // textShadow is the shadow the text fields describe, if any.
 func (s *textFields) textShadow() driver.TextShadow {
+	return s.textShadowWithPalette(nil)
+}
+
+func (s *textFields) textShadowWithPalette(pal driver.ColorLookup) driver.TextShadow {
 	if s.TextShadowColor == 0 && !s.TextShadowColorDeferred.IsSet() && s.TextShadowOffset == (Point{}) && s.TextShadowRadius == 0 {
 		return driver.TextShadow{}
 	}
-	c := resolveColorPair(s.TextShadowColor, s.TextShadowColorDeferred, cmpOr(s.Color, RGB(0)))
+	c := resolveColorPair(s.TextShadowColor, s.TextShadowColorDeferred, cmpOr(s.Color, RGB(0)), pal)
 	if c == 0 && !s.TextShadowColorDeferred.IsSet() {
 		c = Color(0x00000055)
 	}
@@ -1429,6 +1792,10 @@ func (s *textFields) textShadow() driver.TextShadow {
 
 // textStyle resolves inherited text fields into what a text engine needs.
 func (s *textFields) textStyle() driver.TextStyle {
+	return s.textStyleWithPalette(nil)
+}
+
+func (s *textFields) textStyleWithPalette(pal driver.ColorLookup) driver.TextStyle {
 	t := driver.TextStyle{
 		Transform: uint8(s.TextTransform),
 		Font: Font{
@@ -1454,7 +1821,7 @@ func (s *textFields) textStyle() driver.TextStyle {
 		if s.TextDecorationStyle > DecorationSolid {
 			t.DecorationStyle = s.TextDecorationStyle
 		}
-		t.DecorationColor = resolveColorPair(s.TextDecorationColor, s.TextDecorationColorDeferred, s.Color)
+		t.DecorationColor = resolveColorPair(s.TextDecorationColor, s.TextDecorationColorDeferred, s.Color, pal)
 	}
 	if t.Font.Size == 0 {
 		t.Font.Size = DefaultFontSize
@@ -1497,10 +1864,14 @@ func (s *textFields) textStyle() driver.TextStyle {
 // viewStyle is what platforms draw for a view of size whose text color
 // is color, laid out right to left when rtl.
 func (s *Style) viewStyle(size Size, color Color, rtl bool) driver.ViewStyle {
+	return s.viewStyleWithPalette(size, color, rtl, nil)
+}
+
+func (s *Style) viewStyleWithPalette(size Size, color Color, rtl bool, pal driver.ColorLookup) driver.ViewStyle {
 	dc := s.deferred()
 	border := func(c Color, d DeferredColor, width Points) Color {
 		if d.IsSet() {
-			return d.Resolve(color)
+			return driver.ResolveDeferredColor(d, color, pal)
 		}
 		if c == 0 && width > 0 {
 			return color
@@ -1508,17 +1879,17 @@ func (s *Style) viewStyle(size Size, color Color, rtl bool) driver.ViewStyle {
 		return c
 	}
 	v := driver.ViewStyle{
-		Background:        resolveColorPair(s.Background, dc.Background, color),
+		Background:        resolveColorPair(s.Background, dc.Background, color, pal),
 		CornerRadius:      s.CornerRadius,
 		ContinuousCorners: s.BorderCurve == BorderCurveContinuous,
 		BorderWidth:       s.BorderWidth,
 		BorderColor:       border(s.BorderColor, dc.BorderColor, s.BorderWidth),
 		Opacity:           s.Opacity.Value(),
 		Clip:              s.clips(),
-		ShadowColor:       resolveColorPair(s.ShadowColor, dc.ShadowColor, color),
+		ShadowColor:       resolveColorPair(s.ShadowColor, dc.ShadowColor, color, pal),
 		ShadowOffset:      s.ShadowOffset,
 		ShadowRadius:      s.ShadowRadius,
-		TintColor:         resolveColorPair(s.TintColor, dc.TintColor, color),
+		TintColor:         resolveColorPair(s.TintColor, dc.TintColor, color, pal),
 		Cursor:            s.Cursor,
 		BackfaceHidden:    s.BackfaceHidden,
 		ChildPerspective:  max(s.Perspective, 0),
@@ -1558,7 +1929,7 @@ func (s *Style) viewStyle(size Size, color Color, rtl bool) driver.ViewStyle {
 		w := s.borders()
 		sideColor := func(sideLit Color, sideDef DeferredColor, width Points) Color {
 			if sideDef.IsSet() {
-				return sideDef.Resolve(color)
+				return driver.ResolveDeferredColor(sideDef, color, pal)
 			}
 			if sideLit != 0 {
 				return sideLit
@@ -1590,7 +1961,7 @@ func (s *Style) viewStyle(size Size, color Color, rtl bool) driver.ViewStyle {
 	if s.OutlineWidth > 0 {
 		oc := s.OutlineColor
 		if dc.OutlineColor.IsSet() {
-			oc = dc.OutlineColor.Resolve(color)
+			oc = driver.ResolveDeferredColor(dc.OutlineColor, color, pal)
 		} else if oc == 0 {
 			oc = color
 		}
@@ -1608,7 +1979,7 @@ func (s *Style) viewStyle(size Size, color Color, rtl bool) driver.ViewStyle {
 	}
 	v.OriginZ = s.TransformOriginZ
 	if s.Shadows != nil || s.Gradients != nil || s.Filters != nil || s.BackdropFilters != nil || s.Mask != nil || s.ClipPath != nil {
-		v.Effects = s.effects(size, color)
+		v.Effects = s.effectsWithPalette(size, color, pal)
 	}
 	return v
 }
@@ -1641,13 +2012,17 @@ func mirroredOr[T any](left, right, none T, keep Sides) (l, r T) {
 // effects resolves the effects s draws on a view of size, nil when it
 // draws none.
 func (s *Style) effects(size Size, color Color) *driver.Effects {
+	return s.effectsWithPalette(size, color, nil)
+}
+
+func (s *Style) effectsWithPalette(size Size, color Color, pal driver.ColorLookup) *driver.Effects {
 	if s.Shadows == nil && s.Gradients == nil && s.Filters == nil && s.BackdropFilters == nil && s.Mask == nil && s.ClipPath == nil {
 		return nil
 	}
 	e := &driver.Effects{}
 	for _, sh := range s.Shadows {
 		if sh.DeferredColor.IsSet() {
-			sh.Color = sh.DeferredColor.Resolve(color)
+			sh.Color = driver.ResolveDeferredColor(sh.DeferredColor, color, pal)
 			sh.DeferredColor = DeferredColor{}
 		}
 		if sh.Color&0xff != 0 {
@@ -1657,7 +2032,7 @@ func (s *Style) effects(size Size, color Color) *driver.Effects {
 	// An animated background replaces the gradients, as a state's does.
 	if s.Animated == nil || s.Animated.Background == nil {
 		for i := range s.Gradients {
-			g := currentStops(s.Gradients[i], color)
+			g := currentStops(s.Gradients[i], color, pal)
 			if p, ok := g.Paint(size); ok {
 				e.Gradients = append(e.Gradients, p)
 			}
@@ -1669,14 +2044,14 @@ func (s *Style) effects(size Size, color Color) *driver.Effects {
 	}{{s.Filters, &e.Filters}, {s.BackdropFilters, &e.BackdropFilters}} {
 		for _, f := range list.in {
 			if f.Shadow.DeferredColor.IsSet() {
-				f.Shadow.Color = f.Shadow.DeferredColor.Resolve(color)
+				f.Shadow.Color = driver.ResolveDeferredColor(f.Shadow.DeferredColor, color, pal)
 				f.Shadow.DeferredColor = DeferredColor{}
 			}
 			*list.out = append(*list.out, f)
 		}
 	}
 	if s.Mask != nil {
-		g := currentStops(*s.Mask, color)
+		g := currentStops(*s.Mask, color, pal)
 		if p, ok := g.Paint(size); ok {
 			e.Mask = &p
 		}
@@ -1691,15 +2066,15 @@ func (s *Style) effects(size Size, color Color) *driver.Effects {
 }
 
 // currentStops returns g with any deferred stop colors resolved against
-// color, the same gradient when none are deferred.
-func currentStops(g Gradient, color Color) Gradient {
+// color and pal, the same gradient when none are deferred.
+func currentStops(g Gradient, color Color, pal driver.ColorLookup) Gradient {
 	var stops []ColorStop
 	for i, st := range g.Stops {
 		if st.DeferredColor.IsSet() {
 			if stops == nil {
 				stops = slices.Clone(g.Stops)
 			}
-			stops[i].Color = st.DeferredColor.Resolve(color)
+			stops[i].Color = driver.ResolveDeferredColor(st.DeferredColor, color, pal)
 			stops[i].DeferredColor = DeferredColor{}
 		}
 	}

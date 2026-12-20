@@ -88,7 +88,16 @@ cx.SetTheme(theme)
 
 ## 组件中的颜色
 
-在 `StyleFunc` 里读取颜色，主题或外观变化时它会重新运行：
+在任何接受 `core.ColorSource` 的位置（包括 `.Bg(...)`、`.Border(...)`、`.BorderTop/Bottom/Left/Right(...)`、文本和 `core.Glyph` 图标上的 `.Color(...)`，以及用于 `Hover`、`Active`、`SelectedStyle`、`FocusVisible` 和 `StyleFunc` 的 `core.Style{}.WithBg(...)` / `WithColor(...)` / `WithBorder(...)`），可以直接传入语义颜色角色 `core.ColorRole`（如 `core.ColorBackground`、`core.ColorSurface`、`core.ColorSurfaceHover`、`core.ColorBorder`、`core.ColorText`、`core.ColorTextMuted`、`core.ColorAccent`、`core.ColorDanger`、`core.ColorWarning`、`core.ColorSuccess`）、`ui` 导出的扩展语义角色（`ui.ColorInset`、`ui.ColorRaised`、`ui.ColorField`、`ui.ColorFieldBorder`、`ui.ColorLine`、`ui.ColorFaint`、`ui.ColorAccentFill`、`ui.ColorLight`、`ui.ColorOnLight`、`ui.ColorTrack`、`ui.ColorKnob`、`ui.ColorCode`、`ui.ColorInfo`、`ui.ColorDown`）或自定义角色的 `core.NamedColorRole("name")`。语义颜色在提交时按当前子树的调色板解析，浅色/深色外观或主题切换时会自动原地重绘，无需编写 `StyleFunc` 闭包：
+
+```go
+core.HStack(
+	core.Label("你好").Size(15).Color(core.ColorText),
+).Padding(12, 16).Bg(core.ColorSurface).Border(1, core.ColorBorder).Rounded(8).
+	Hover(core.Style{}.WithBg(core.ColorSurfaceHover))
+```
+
+需要动态计算混合色或半透明填充时，在 `StyleFunc` 里读取颜色，主题或外观变化时它会重新运行：
 
 ```go
 colors := ui.ColorsOf(cx)

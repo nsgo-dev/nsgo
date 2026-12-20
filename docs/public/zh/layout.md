@@ -7,21 +7,23 @@ order: 21
 
 ## 盒子
 
-每个元素都是 flexbox 中的一个盒子，默认纵向排列，与 React Native 相同。
+每个元素都是 flexbox 中的一个盒子，默认纵向排列，与 React Native 相同。可以使用链式布局与文本辅助函数（`core.HStack`、`core.VStack`、`core.ZStack`、`core.Spacer`、`core.Label`、`core.Labelf`），也可以与 `core.View`、`core.Text` 字面量自由混用：
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "一"},
-		core.Text{Content: "二"},
-	},
-}
+core.HStack().Gap(12).Padding(16).Bg(core.ColorSurface).Rounded(12).Add(
+	core.VStack(
+		core.Label("一").Size(16).Semibold().Color(core.ColorText),
+		core.Label("二").Size(13).Color(core.ColorTextMuted),
+	).Gap(4).AlignStart(),
+	core.Spacer(),
+)
 ```
 
-- `Direction`：`Column`、`Row` 或它们的 `Reverse` 形式；`Wrap` 让子元素换行。
-- `JustifyContent` 沿主轴排列子元素，`AlignItems` 沿交叉轴排列，`AlignSelf` 作用于单个子元素。
-- `Gap` 设置间距。`Padding` 和 `Margin` 接受 `core.All`、`core.Symmetric` 或 `core.Edges`。
+- `core.HStack` 横向排列并沿交叉轴居中；`core.VStack` 纵向排列；`core.ZStack` 将子元素叠放在同一单元格中，容器尺寸取最大子元素并支持对齐修饰符（`Center`、`AlignStart`/`AlignEnd`、`JustifyStart`/`JustifyEnd` 及子元素的 `AlignSelf`）；`core.Spacer` 占满剩余弹性空间（`FlexGrow: 1`）。
+- 简短容器可以直接把子元素传给构造函数（`core.HStack(icon, label).Gap(6)`）；多行或复杂容器可以先链式写布局与外观修饰，再用 `.Add(children...)` 挂子元素，让样式在上、子树在下。`.Add` 会自动忽略 `nil` 节点，也支持多次追加。
+- 构造函数返回 `*core.View`、`*core.Text` 和 `*core.Icon`（`core.Glyph`、`core.GlyphFunc`），链式方法直接在指针上修改字段，返回它们的自定义辅助函数会自动继承所有链式方法。通过 `BorderTop`/`BorderBottom`/`BorderLeft`/`BorderRight`、`RoundedContinuous`、`AlignBaseline`、`Hover`/`Active`/`SelectedStyle`/`FocusVisible`，以及 `With`、`WithStyleFunc`、`WithClass`、`WithRole`、`WithLabel`、`WithSelected`、`WithExpanded`、`WithOnPress` 和 `WithTestID` 可与完整的 `core.Style`、Tailwind 类名、无障碍属性和事件组合。
+- `core.Label` 接受 `string`、`*core.Signal[string]` 或 `func() string`；`core.Labelf` 会自动绑定参数中的 signal 和 memo。
+- 直接使用 `core.Style` 时：`Direction`（`Column`、`Row` 及 `Reverse`）、`Wrap`、`JustifyContent`、`AlignItems`、`AlignSelf`、`Gap`，以及接受 `core.All`、`core.Symmetric` 或 `core.Edges` 的 `Padding` 和 `Margin`。
 
 ## 尺寸
 

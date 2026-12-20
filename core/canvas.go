@@ -216,14 +216,14 @@ type canvasPaintKey struct {
 // resolvePaint takes the paint properties canvas node n inherits, and its
 // own background, and has its drawing sent again when they change what it
 // paints.
-func (t *Tree) resolvePaint(n *node, inherited *textFields) {
+func (t *Tree) resolvePaint(n *node, inherited *textFields, pal driver.ColorLookup) {
 	cn := n.canvas
-	bg := n.style.resolveBackground(n.color)
+	bg := n.style.resolveBackground(n.color, pal)
 	grads := n.style.Gradients
 	if len(grads) > 0 {
 		var resolved []Gradient
 		for i := range grads {
-			g := currentStops(grads[i], n.color)
+			g := currentStops(grads[i], n.color, pal)
 			if resolved != nil {
 				resolved[i] = g
 			} else if !gradientEqual(g, grads[i]) {
@@ -235,14 +235,18 @@ func (t *Tree) resolvePaint(n *node, inherited *textFields) {
 			grads = resolved
 		}
 	}
-	k := canvasPaintKey{inherited.Fill, inherited.Stroke, inherited.StrokeWidth, inherited.StrokeDash, n.color, bg}
+	fill := driver.ResolvePaintPalette(inherited.Fill, n.color, pal)
+	stroke := driver.ResolvePaintPalette(inherited.Stroke, n.color, pal)
+	k := canvasPaintKey{fill, stroke, inherited.StrokeWidth, inherited.StrokeDash, n.color, bg}
 	if k.fill.Equal(cn.paintKey.fill) && k.stroke.Equal(cn.paintKey.stroke) &&
 		k.width == cn.paintKey.width && k.dash == cn.paintKey.dash &&
 		k.color == cn.paintKey.color && k.background == cn.paintKey.background &&
 		slices.EqualFunc(grads, cn.paint.Gradients, sameGradient) {
 		return
 	}
-	cn.paintKey, cn.paint, cn.color = k, inherited.paint(), n.color
+	paint := inherited.paint()
+	paint.Fill, paint.Stroke = fill, stroke
+	cn.paintKey, cn.paint, cn.color = k, paint, n.color
 	cn.paint.Background, cn.paint.Gradients = bg, grads
 	if cn.drawing != nil && len(cn.drawing.ViewPaints) > 0 {
 		cn.fresh = true

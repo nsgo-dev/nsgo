@@ -353,7 +353,13 @@ const (
 // Render implements Node.
 func (v View) Render(*Scope) Node { return v }
 
-func (v View) mountIn(t *Tree, cx *Scope, parent *node) { t.mountView(cx, parent, v) }
+func (v View) mountIn(t *Tree, cx *Scope, parent *node) { t.mountView(cx, parent, &v) }
+
+func (v *View) mountPtr(t *Tree, cx *Scope, parent *node) {
+	if v != nil {
+		t.mountView(cx, parent, v)
+	}
+}
 
 // PartStates are the states a part of a control is styled in: its Style's Checked, Indeterminate, Selected, Disabled and Invalid merge in while they hold.
 type PartStates struct {
@@ -435,7 +441,13 @@ type Text struct {
 // Render implements Node.
 func (t Text) Render(*Scope) Node { return t }
 
-func (x Text) mountIn(t *Tree, cx *Scope, parent *node) { t.mountText(cx, parent, x) }
+func (x Text) mountIn(t *Tree, cx *Scope, parent *node) { t.mountText(cx, parent, &x) }
+
+func (x *Text) mountPtr(t *Tree, cx *Scope, parent *node) {
+	if x != nil {
+		t.mountText(cx, parent, x)
+	}
+}
 
 // Span is a run of a Text with a style of its own.
 type Span struct {

@@ -107,10 +107,10 @@ func TestPopupSurfaceOpaqueElsewhereAndMenuGlassOnMacOS(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			app, palette := start(t, tc.env, func(*core.Scope) core.Node {
-				return HStack{Gap: 8, Children: []core.Node{
+				return core.HStack(
 					Menu{TestID: "menu", Trigger: Button{Text: "Menu"}, Children: []core.Node{MenuItem{Text: "Copy"}}},
 					Popover{TestID: "pop", Trigger: Button{Text: "Pop"}, Children: []core.Node{core.Text{Content: "Body"}}},
-				}}
+				).Gap(8)
 			})
 			check := func(kind, selector string) {
 				t.Helper()

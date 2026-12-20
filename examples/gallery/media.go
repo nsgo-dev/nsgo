@@ -285,7 +285,7 @@ func site(cx *core.Scope) core.Node {
 			navButton(cx, true, func() bool { return state.Get().CanGoBack }, tr.MediaBack(), ref.GoBack),
 			navButton(cx, false, func() bool { return state.Get().CanGoForward }, tr.MediaForward(), ref.GoForward),
 			ui.Button{Text: tr.MediaHome(), Variant: ui.ButtonSecondary, OnPress: func() { ref.Load(core.WebSrc(docsHome(cx))) }},
-			ui.Spacer{},
+			core.Spacer(),
 			ui.Button{Text: tr.MediaReload(), Variant: ui.ButtonSecondary, OnPress: ref.Reload},
 		}},
 	}}

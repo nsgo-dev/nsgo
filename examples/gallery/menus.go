@@ -378,10 +378,10 @@ func menusDemo(cx *core.Scope) core.Node {
 		}
 		if desktop.IsAvailable(cx) && cx.Env().OS() != core.OSMacOS {
 			children = append(children, Note{Text: tr.MenusSetmenubarHidesTheBarWindows()},
-				ui.HStack{Gap: 8, Children: []core.Node{
+				core.HStack(
 					ui.Button{Text: tr.MenusAlwaysShown(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { desktop.SetMenuBar(cx, desktop.MenuBarShown) }},
 					ui.Button{Text: tr.MenusAutoHide(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { desktop.SetMenuBar(cx, desktop.MenuBarAutoHide) }},
-				}})
+				).Gap(8))
 		}
 		return Card{Title: tr.MenusTheApplicationMenu(), Description: tr.MenusTheSystemSMenuBar(), Actions: []core.Node{ui.Badge{Text: tr.MenusNative2(), Variant: ui.BadgeAccent}}, Children: children}
 	}

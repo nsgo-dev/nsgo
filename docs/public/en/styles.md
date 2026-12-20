@@ -89,7 +89,16 @@ cx.SetTheme(theme)
 
 ## Colors in components
 
-Read colors in a `StyleFunc`, which reruns when the theme or appearance changes:
+Pass semantic `core.ColorRole` values (`core.ColorBackground`, `core.ColorSurface`, `core.ColorSurfaceHover`, `core.ColorBorder`, `core.ColorText`, `core.ColorTextMuted`, `core.ColorAccent`, `core.ColorDanger`, `core.ColorWarning`, `core.ColorSuccess`, and more), `ui`'s extended semantic roles (`ui.ColorInset`, `ui.ColorRaised`, `ui.ColorField`, `ui.ColorFieldBorder`, `ui.ColorLine`, `ui.ColorFaint`, `ui.ColorAccentFill`, `ui.ColorLight`, `ui.ColorOnLight`, `ui.ColorTrack`, `ui.ColorKnob`, `ui.ColorCode`, `ui.ColorInfo`, `ui.ColorDown`), or `core.NamedColorRole("name")` for custom `Palette.Colors` entries anywhere a `core.ColorSource` is accepted — including `.Bg(...)`, `.Border(...)`, `.BorderTop/Bottom/Left/Right(...)`, `.Color(...)` on text and `core.Glyph` icons, and `core.Style{}.WithBg(...)` / `WithColor(...)` / `WithBorder(...)` for `Hover`, `Active`, `SelectedStyle`, `FocusVisible`, and `StyleFunc`. Semantic roles resolve against the active subtree palette at commit time and restyle automatically when light/dark appearance or theme changes without needing `StyleFunc` closures:
+
+```go
+core.HStack(
+	core.Label("Hello").Size(15).Color(core.ColorText),
+).Padding(12, 16).Bg(core.ColorSurface).Border(1, core.ColorBorder).Rounded(8).
+	Hover(core.Style{}.WithBg(core.ColorSurfaceHover))
+```
+
+When computing derived colors dynamically (such as mixes or tints), read colors inside a `StyleFunc`, which reruns when the theme or appearance changes:
 
 ```go
 colors := ui.ColorsOf(cx)

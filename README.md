@@ -45,10 +45,10 @@ import (
 
 func Root(cx *core.Scope) core.Node {
 	count := core.NewSignal(cx, 0)
-	return core.Box("gap-3 p-6",
-		ui.TextSignal(count, "Clicks: %d", 20, ui.Semibold, ui.ColorsOf(cx).Text),
+	return core.VStack(
+		core.Labelf("Clicks: %d", count).Size(20).Semibold().Color(core.ColorText),
 		ui.Button{Text: "Click me", OnPress: func() { count.Set(count.Get() + 1) }},
-	)
+	).Gap(12).Padding(24)
 }
 
 func main() { nsgo.Run(Root) }

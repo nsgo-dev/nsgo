@@ -1937,6 +1937,21 @@ func (p Paint) Color(current Color) Color {
 	return 0
 }
 
+// UsesPalette reports whether p carries a deferred color that depends on the
+// active theme Palette.
+func (p Paint) UsesPalette() bool {
+	return p.kind == deferredPaint && p.deferred.UsesPalette()
+}
+
+// ResolvePaintPalette returns p with any palette-dependent deferred color
+// resolved to a concrete PaintColor against current and pal.
+func ResolvePaintPalette(p Paint, current Color, pal ColorLookup) Paint {
+	if p.kind == deferredPaint && p.deferred.UsesPalette() {
+		return PaintColor(ResolveDeferredColor(p.deferred, current, pal))
+	}
+	return p
+}
+
 // PaintStyle is the SVG paint properties a canvas view inherits.
 type PaintStyle struct {
 	Fill, Stroke Paint

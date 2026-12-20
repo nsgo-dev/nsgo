@@ -547,9 +547,10 @@ func (t *Tree) screenConfig(n *node) driver.ScreenConfig {
 	s := sn.screen
 	header := sn.headerClass.Merge(sn.headerStyle)
 	hdc := header.deferred()
+	pal := n.palette()
 	titleColor := header.Color
 	if hdc.Color.IsSet() {
-		titleColor = hdc.Color.Resolve(n.color)
+		titleColor = driver.ResolveDeferredColor(hdc.Color, n.color, pal)
 	}
 	ink := cmpOr(titleColor, n.color)
 	c := driver.ScreenConfig{
@@ -561,9 +562,9 @@ func (t *Tree) screenConfig(n *node) driver.ScreenConfig {
 		OwnBackTitle:      s.HeaderBackTitle,
 		NoPopOnSwipe:      s.NoPopOnSwipe,
 		NoPopOnBack:       s.NoPopOnBack,
-		Background:        resolveColorPair(header.Background, hdc.Background, ink),
+		Background:        resolveColorPair(header.Background, hdc.Background, ink, pal),
 		TitleColor:        titleColor,
-		TintColor:         resolveColorPair(header.TintColor, hdc.TintColor, ink),
+		TintColor:         resolveColorPair(header.TintColor, hdc.TintColor, ink, pal),
 		Animation:         s.Animation,
 		Left:              headerID(sn.left),
 		Right:             headerID(sn.right),

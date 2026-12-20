@@ -388,6 +388,7 @@ const (
 	flagElement
 	flagClassShared
 	flagClassEnvBound
+	flagPaletteSub
 )
 
 // nodeExtra holds rare per-node element payloads and feature state, allocated
@@ -541,6 +542,156 @@ func (n *node) ownExtra() *nodeExtra {
 }
 
 func (n *node) hasFlag(f nodeFlags) bool { return n.flags&f != 0 }
+
+func (n *node) palette() driver.ColorLookup {
+	if n.ink != nil && n.ink.palette != nil {
+		return (*paletteLookup)(n.ink.palette)
+	}
+	return nil
+}
+
+func (t *Tree) ensurePaletteBinding(owner *Scope) *textColorBinding {
+	if owner == nil {
+		owner = t.root
+	}
+	b := t.textColors[owner]
+	if b != nil {
+		return b
+	}
+	if t.textColors == nil {
+		t.textColors = make(map[*Scope]*textColorBinding)
+	}
+	b = &textColorBinding{nodes: make(map[*node]struct{})}
+	t.textColors[owner] = b
+	t.within(owner, func() {
+		owner.addCleanup(func() { delete(t.textColors, owner) })
+		owner.renderEffect(func() {
+			p := owner.palettePtr()
+			color := p.Text
+			if color == 0 {
+				dp := t.rt.defaultTheme().Light
+				if owner.Dark() {
+					dp = t.rt.defaultTheme().Dark
+				}
+				color = dp.Text
+			}
+			if b.color != color {
+				b.color = color
+				for n := range b.nodes {
+					t.markResolve(n)
+				}
+			}
+			if !samePalette(b.palette, p) {
+				b.palette = p
+				for n := range b.paletteNodes {
+					n.flags |= flagPartsDirty
+					t.markResolve(n)
+				}
+			}
+		})
+	})
+	return b
+}
+
+func (t *Tree) subInk(n *node, b *textColorBinding) {
+	if n.ink != nil && n.ink != b {
+		delete(n.ink.nodes, n)
+		if n.hasFlag(flagPaletteSub) {
+			delete(n.ink.paletteNodes, n)
+			if b.paletteNodes == nil {
+				b.paletteNodes = make(map[*node]struct{})
+			}
+			b.paletteNodes[n] = struct{}{}
+		}
+	}
+	b.nodes[n] = struct{}{}
+	n.ink = b
+}
+
+func (t *Tree) unsubInk(n *node) {
+	if n.ink == nil {
+		return
+	}
+	delete(n.ink.nodes, n)
+	if !n.hasFlag(flagPaletteSub) {
+		n.ink = nil
+	}
+}
+
+func (t *Tree) subPalette(n *node, b *textColorBinding) {
+	if n.ink != nil && n.ink != b {
+		delete(n.ink.paletteNodes, n)
+		if _, hasInk := n.ink.nodes[n]; hasInk {
+			delete(n.ink.nodes, n)
+			b.nodes[n] = struct{}{}
+		}
+	}
+	n.ink = b
+	if !n.hasFlag(flagPaletteSub) {
+		if b.paletteNodes == nil {
+			b.paletteNodes = make(map[*node]struct{})
+		}
+		b.paletteNodes[n] = struct{}{}
+		n.flags |= flagPaletteSub
+	}
+}
+
+func (t *Tree) unsubPalette(n *node) {
+	if !n.hasFlag(flagPaletteSub) {
+		return
+	}
+	n.flags &^= flagPaletteSub
+	if n.ink != nil {
+		delete(n.ink.paletteNodes, n)
+		if _, hasInk := n.ink.nodes[n]; !hasInk {
+			n.ink = nil
+		}
+	}
+}
+
+func scopeContains(anc, s *Scope) bool {
+	for ; s != nil; s = s.parent {
+		if s == anc {
+			return true
+		}
+	}
+	return false
+}
+
+// markScopePalettes marks nodes subscribed to an ancestor's palette binding
+// when scope installs a new theme or subtree appearance override after mount.
+func (t *Tree) markScopePalettes(scope *Scope) {
+	for _, b := range t.textColors {
+		for n := range b.nodes {
+			if scopeContains(scope, n.owner) {
+				t.markResolve(n)
+			}
+		}
+		for n := range b.paletteNodes {
+			if scopeContains(scope, n.owner) {
+				n.flags |= flagPartsDirty
+				t.markResolve(n)
+			}
+		}
+	}
+}
+
+func (n *node) usesPalette(inherited textFields) bool {
+	if n.style.usesPalette() || inherited.usesPalette() {
+		return true
+	}
+	if n.text != nil {
+		for i := range n.text.spans {
+			if n.text.spans[i].style.usesPalette() {
+				return true
+			}
+		}
+	}
+	if n.screen != nil && (n.screen.headerStyle.usesPalette() || n.screen.headerClass.usesPalette()) {
+		return true
+	}
+	return false
+}
 
 func cloneCursorHeaders(ci *CustomCursor) *CustomCursor {
 	if ci == nil || (len(ci.Image.Headers) == 0 && len(ci.Image2x.Headers) == 0) {
@@ -1156,6 +1307,13 @@ func newTree(root *Scope, text driver.TextEngine, id uint32) *Tree {
 		t.textBatcher = tb
 	}
 	t.anim.t = t
+	if root.rt.onPaletteScope == nil {
+		root.rt.onPaletteScope = func(o *Scope) {
+			if tr := o.tree(); tr != nil && len(tr.textColors) > 0 {
+				tr.markScopePalettes(o)
+			}
+		}
+	}
 	if root.rt.tree != nil {
 		root.surf = t
 	}
@@ -1742,6 +1900,10 @@ func (t *Tree) discard(n *node) {
 	}
 	if n.ink != nil {
 		delete(n.ink.nodes, n)
+		if n.hasFlag(flagPaletteSub) {
+			delete(n.ink.paletteNodes, n)
+			n.flags &^= flagPaletteSub
+		}
 	}
 	if n.kind == 0 {
 		delete(t.regions, n)
@@ -1845,7 +2007,7 @@ func (n *node) releaseMemory() {
 		clear(n.flat)
 	}
 	n.flat = nil
-	n.flags &^= flagFlatOwned | flagFlatDirty | flagChildrenQueued | flagPeerQueued | flagClassKidsQueued
+	n.flags &^= flagFlatOwned | flagFlatDirty | flagChildrenQueued | flagPeerQueued | flagClassKidsQueued | flagPaletteSub
 	clear(n.sent.children)
 	n.sent.children = nil
 	n.parent = nil
@@ -1900,6 +2062,8 @@ func (t *Tree) mount(cx *Scope, parent *node, el Node) {
 	t.checkTwins(el)
 	switch el := el.(type) {
 	case nil:
+	case ptrMounter:
+		el.mountPtr(t, cx, parent)
 	case mounter:
 		el.mountIn(t, cx, parent)
 	case Group:
@@ -1927,6 +2091,12 @@ func (t *Tree) mount(cx *Scope, parent *node, el Node) {
 	}
 }
 
+// ptrMounter is implemented by pointer element types (*View, *Text, *Icon) so
+// fluent constructors mount directly by pointer without copying the struct.
+type ptrMounter interface {
+	mountPtr(t *Tree, cx *Scope, parent *node)
+}
+
 // mounter is an element the tree mounts: each element's own method,
 // rather than a case here, links its mounting only into apps that make
 // one.
@@ -1940,7 +2110,11 @@ type regionMounter interface {
 
 // bindStyle sets n's style, binding StyleFunc when there is one.
 func (t *Tree) bindStyle(cx *Scope, n *node, base Style, fn func() Style) {
-	n.setBase(t, &base)
+	t.bindStylePtr(cx, n, &base, fn)
+}
+
+func (t *Tree) bindStylePtr(cx *Scope, n *node, base *Style, fn func() Style) {
+	n.setBase(t, base)
 	t.restyle(n)
 	t.syncPosition(n)
 	if fn == nil {
@@ -2150,6 +2324,11 @@ func (t *Tree) finishRestyle(n *node, z int, sticky bool, lines int, overflow El
 	}
 	if (n.style.Display != display || n.style.Visibility != visibility) && n.hasFlag(flagHasTooltip) {
 		t.tooltipsDirty = true
+	}
+	if n.style.Display != display && (n.style.Display == DisplayOverlay || display == DisplayOverlay) {
+		for _, c := range n.flatChildren() {
+			c.lstyle = nil
+		}
 	}
 	// Roots are placed by style the layout leaves out of theirs.
 	if n.lstyle != nil && !n.isRoot && n.hoist == nil {
@@ -2589,10 +2768,10 @@ func (t *Tree) bindBool(cx *Scope, n *node, fn func() bool, dst *bool) {
 	})
 }
 
-func (t *Tree) mountView(cx *Scope, parent *node, v View) {
+func (t *Tree) mountView(cx *Scope, parent *node, v *View) {
 	n := t.newNode(driver.KindView, parent, cx)
 	t.bindClasses(cx, n, v.Class, v.ClassFunc)
-	t.bindStyle(cx, n, v.Style, v.StyleFunc)
+	t.bindStylePtr(cx, n, &v.Style, v.StyleFunc)
 	t.setViewParts(n, v)
 	t.bindActiveDescendant(cx, n, v.ActiveDescendant, v.ActiveDescendantFunc)
 	t.bindControls(cx, n, v.Controls, v.ControlsFunc)
@@ -2719,9 +2898,9 @@ func liveRegion(role Role, live LiveRegion) LiveRegion {
 // setViewParts sets the parts of view n that v gives as values: its
 // handlers and props, before the accessibility and states bound over
 // them.
-func (t *Tree) setViewParts(n *node, v View) {
+func (t *Tree) setViewParts(n *node, v *View) {
 	if v.DragValue != nil || v.OnDrop != nil || n.drop != nil {
-		t.setViewDrag(n, &v)
+		t.setViewDrag(n, v)
 	}
 	t.setLabels(n, v.LabelFor, v.LabelledBy)
 	t.setDescribedBy(n, v.DescribedBy)
@@ -2785,11 +2964,11 @@ func (t *Tree) setViewParts(n *node, v View) {
 	t.setRef(n, v.Ref)
 }
 
-func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
+func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 	n := t.newNode(driver.KindText, parent, cx)
 	t.setLabels(n, v.LabelFor, v.LabelledBy)
 	t.bindClasses(cx, n, v.Class, v.ClassFunc)
-	t.bindStyle(cx, n, v.Style, v.StyleFunc)
+	t.bindStylePtr(cx, n, &v.Style, v.StyleFunc)
 	n.setHandlers(handlers{press: v.OnPress, longPress: v.OnLongPress, layout: v.OnLayout})
 	role := v.Role
 	if role == RoleNone {

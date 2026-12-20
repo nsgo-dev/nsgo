@@ -576,7 +576,7 @@ func chatDemo(cx *core.Scope) core.Node {
 			Footer: func(cx *core.Scope) core.Node {
 				return core.Group{
 					core.Show{When: func() bool { return m().waiting }, Then: func(cx *core.Scope) core.Node {
-						return ui.HStack{Gap: 6, Children: []core.Node{ui.Spinner{Size: 12}, ui.Text(tr.ChatWaitingForAConnection(), 12, ui.Regular, colors.Muted)}}
+						return core.HStack(ui.Spinner{Size: 12}, ui.Text(tr.ChatWaitingForAConnection(), 12, ui.Regular, colors.Muted)).Gap(6)
 					}},
 					core.Show{When: func() bool { return status.Get() == chat.Failed }, Then: func(cx *core.Scope) core.Node {
 						return errorRow(cx, func() string {

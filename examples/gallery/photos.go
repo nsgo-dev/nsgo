@@ -73,13 +73,13 @@ func photoRow(cx *core.Scope, p func() photo) core.Node {
 func photoByline(cx *core.Scope, p func() photo, size core.Points) core.Node {
 	tr := locales.For(cx)
 	colors := ui.ColorsOf(cx)
-	return ui.HStack{Gap: 6, Children: []core.Node{
+	return core.HStack(
 		core.View{StyleFunc: func() core.Style {
 			return core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: p().tone.Color(cx)}
 		}},
 		core.Text{ContentFunc: func() string { return p().author }, Style: core.Style{FontSize: size}, StyleFunc: ui.Colored(colors.Muted)},
 		core.Text{ContentFunc: func() string { return "· " + tr.PhotosViews(compact(p().views)) }, Style: core.Style{FontSize: size}, StyleFunc: ui.Colored(colors.Faint)},
-	}}
+	).Gap(6)
 }
 
 // photoTile is a photo in the desktop layout's grid: the picture over its

@@ -214,7 +214,7 @@ func avoidingPage(cx *core.Scope) base.NavPage {
 					ui.Tabs[bool]{Equal: true, Options: []ui.Option[bool]{{Value: false, Label: "padding"}, {Value: true, Label: "margin"}}, Value: margin.Get, OnChange: margin.Set},
 					core.Text{Content: note, Style: core.Style{FontSize: 13, LineHeight: 20}, StyleFunc: ui.Colored(colors.Muted)},
 				}},
-				ui.Spacer{},
+				core.Spacer(),
 				ui.Input{Placeholder: tr.CompTypeHere()},
 			}},
 		}}
@@ -245,7 +245,7 @@ func modalOptions(cx *core.Scope) core.Node {
 						core.Text{Content: tr.CompADialog(), Style: core.Style{FontSize: 28, FontWeight: ui.Bold, LetterSpacing: -0.5}, StyleFunc: ui.Colored(colors.Text)},
 						core.Text{Content: map[bool]string{true: tr.CompOliveUnder(), false: tr.CompOliveBelow()}[t],
 							Style: core.Style{FontSize: 13, LineHeight: 21}, StyleFunc: ui.Colored(colors.Muted)},
-						ui.Spacer{},
+						core.Spacer(),
 						ui.Button{Text: tr.CompClose(), OnPress: func() { visible.Set(false) }},
 					}},
 				}}}}

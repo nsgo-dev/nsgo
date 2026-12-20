@@ -98,10 +98,10 @@ func customHeaderPage(cx *core.Scope) base.NavPage {
 			Style: core.Style{FontSize: 15, FontWeight: ui.Medium}, StyleFunc: ui.Colored(colors.OnAccent)}
 	}
 	center := func() core.Node {
-		return ui.HStack{Gap: 7, Children: []core.Node{
+		return core.HStack(
 			core.View{Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5}, StyleFunc: ui.Filled(colors.OnAccent)},
 			ui.Text(tr.NavCustomTitle(), 15, ui.Bold, colors.OnAccent),
-		}}
+		).Gap(7)
 	}
 	right := func() core.Node {
 		return core.View{OnPress: func(core.PressEvent) { likes.Update(func(n int) int { return n + 1 }) }, Role: core.RoleButton, Label: tr.NavStar(), HitSlop: core.All(10),
@@ -196,7 +196,7 @@ func headerlessPage(cx *core.Scope) base.NavPage {
 					Style: core.Style{FontSize: 13, LineHeight: 21}, StyleFunc: ui.Colored(colors.Muted)},
 			}}}},
 			Appear{Index: 1, Children: []core.Node{Section{Title: tr.NavSafeArea(), Note: "PaddingEnv: EnvSafeArea", Children: []core.Node{insetsRow(cx)}}}},
-			ui.Spacer{},
+			core.Spacer(),
 			ui.Button{Text: tr.NavBack(), OnPress: func() { shell.nav.Pop(1) }},
 		}},
 	}}}}
@@ -257,7 +257,7 @@ func modalBody(cx *core.Scope, title, noteText func() string, body func() string
 				core.Text{ContentFunc: body, Style: core.Style{FontSize: 13, LineHeight: 21}, StyleFunc: ui.Colored(colors.Muted)},
 			}},
 			Section{Title: tr.NavSafeArea(), Note: tr.NavTheModalS(), Children: []core.Node{insetsRow(cx)}},
-			ui.Spacer{},
+			core.Spacer(),
 			ui.Button{Text: tr.NavClose(), OnPress: onClose},
 		}},
 	}}
