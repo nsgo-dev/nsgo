@@ -99,6 +99,10 @@ func words(s string) []string {
 	return out
 }
 
+func isFinite32(v float32) bool {
+	return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0)
+}
+
 func cssNumber(s string) (float64, bool) {
 	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
 	return f, err == nil && !math.IsInf(f, 0) && !math.IsNaN(f)
@@ -117,14 +121,19 @@ func cssLength(s string) (Points, bool) {
 		s, scale = s[:len(s)-3], 16
 	}
 	f, ok := cssNumber(s)
-	return Points(f * scale), ok
+	if !ok {
+		return 0, false
+	}
+	p := Points(f * scale)
+	return p, isFinite32(float32(p))
 }
 
 // cssLengthOrPercent reads a length or a percentage.
 func cssLengthOrPercent(s string) (Length, bool) {
 	if p, ok := strings.CutSuffix(strings.TrimSpace(s), "%"); ok {
 		f, ok := cssNumber(p)
-		return Pct(float32(f)), ok
+		v := float32(f)
+		return Pct(v), ok && isFinite32(v)
 	}
 	l, ok := cssLength(s)
 	return Pt(l), ok
@@ -139,7 +148,8 @@ func cssAngle(s string) (float32, bool) {
 	}{{"deg", 1}, {"grad", 0.9}, {"rad", 180 / math.Pi}, {"turn", 360}} {
 		if n, ok := strings.CutSuffix(s, u.suffix); ok {
 			f, ok := cssNumber(n)
-			return float32(f * u.scale), ok
+			v := float32(f * u.scale)
+			return v, ok && isFinite32(v)
 		}
 	}
 	f, ok := cssNumber(s)
@@ -150,10 +160,12 @@ func cssAngle(s string) (float32, bool) {
 func cssAmount(s string) (float32, bool) {
 	if p, ok := strings.CutSuffix(strings.TrimSpace(s), "%"); ok {
 		f, ok := cssNumber(p)
-		return float32(f / 100), ok
+		v := float32(f / 100)
+		return v, ok && isFinite32(v)
 	}
 	f, ok := cssNumber(s)
-	return float32(f), ok
+	v := float32(f)
+	return v, ok && isFinite32(v)
 }
 
 func cssColor(s string) (ColorValue, bool) {
@@ -163,13 +175,23 @@ func cssColor(s string) (ColorValue, bool) {
 
 // cssShadows reads a box-shadow list; none is empty.
 func cssShadows(s string) ([]BoxShadow, bool) {
+	return cssShadowList(s, true)
+}
+
+// cssDropShadows reads a drop-shadow list; none is empty. inset and a
+// fourth spread length are rejected, matching CSS Filter Effects 1 §5.4.
+func cssDropShadows(s string) ([]BoxShadow, bool) {
+	return cssShadowList(s, false)
+}
+
+func cssShadowList(s string, allowInsetSpread bool) ([]BoxShadow, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" || s == "none" {
 		return nil, true
 	}
 	var out []BoxShadow
 	for _, part := range splitTop(s, ',') {
-		sh, ok := cssShadow(part)
+		sh, ok := cssShadow(part, allowInsetSpread)
 		if !ok {
 			return nil, false
 		}
@@ -178,13 +200,19 @@ func cssShadows(s string) ([]BoxShadow, bool) {
 	return out, true
 }
 
-// cssShadow reads [inset] <x> <y> [<blur> [<spread>]] [<color>].
-func cssShadow(s string) (BoxShadow, bool) {
+// cssShadow reads [inset] <x> <y> [<blur> [<spread>]] [<color>]. When
+// allowInsetSpread is false (drop-shadow()), inset and a fourth spread
+// length are rejected. Negative blur radii and duplicate inset are always
+// rejected.
+func cssShadow(s string, allowInsetSpread bool) (BoxShadow, bool) {
 	sh := BoxShadow{DeferredColor: CurrentColor}
 	var lengths []Points
 	colorSeen := false
 	for _, w := range words(s) {
 		if w == "inset" {
+			if !allowInsetSpread || sh.Inset {
+				return sh, false
+			}
 			sh.Inset = true
 		} else if l, ok := cssLength(w); ok {
 			lengths = append(lengths, l)
@@ -196,15 +224,25 @@ func cssShadow(s string) (BoxShadow, bool) {
 	}
 	switch len(lengths) {
 	case 4:
+		if !allowInsetSpread || lengths[2] < 0 {
+			return sh, false
+		}
+		sh.Offset = Point{X: lengths[0], Y: lengths[1]}
+		sh.Blur = lengths[2]
 		sh.Spread = lengths[3]
-		fallthrough
 	case 3:
-		sh.Blur = max(lengths[2], 0)
-		fallthrough
+		if lengths[2] < 0 {
+			return sh, false
+		}
+		sh.Offset = Point{X: lengths[0], Y: lengths[1]}
+		sh.Blur = lengths[2]
 	case 2:
 		sh.Offset = Point{X: lengths[0], Y: lengths[1]}
 	default:
 		return sh, false
+	}
+	if sh.Blur == 0 {
+		sh.Blur = 0
 	}
 	return sh, true
 }
@@ -269,6 +307,9 @@ func cssGradient(s string) (Gradient, bool) {
 		var geometry []string
 		for i := 0; i < len(first); i++ {
 			if first[i] == "in" && i+1 < len(first) {
+				if explicit {
+					return g, false
+				}
 				space, ok := colorSpaceOf(first[i+1])
 				if !ok {
 					return g, false
@@ -357,7 +398,7 @@ func stopPosition(s string, conic bool) (Length, bool) {
 }
 
 // configureGradient reads a gradient's geometry argument; false when it
-// is a color stop.
+// is a color stop or invalid. Does not mutate g on failure.
 func configureGradient(g *Gradient, w []string) bool {
 	if len(w) == 0 {
 		return true
@@ -369,12 +410,24 @@ func configureGradient(g *Gradient, w []string) bool {
 			for _, side := range w[1:] {
 				switch side {
 				case "top":
+					if v != 0 {
+						return false
+					}
 					v = -1
 				case "bottom":
+					if v != 0 {
+						return false
+					}
 					v = 1
 				case "left":
+					if h != 0 {
+						return false
+					}
 					h = -1
 				case "right":
+					if h != 0 {
+						return false
+					}
 					h = 1
 				default:
 					return false
@@ -397,61 +450,108 @@ func configureGradient(g *Gradient, w []string) bool {
 			}
 			return true
 		}
+		if len(w) != 1 {
+			return false
+		}
 		a, ok := cssAngle(w[0])
 		if ok {
 			g.Angle = a
 		}
 		return ok
 	case GradientRadial:
-		any := false
+		var hasCircle, circle bool
+		var hasExtent bool
+		var extent GradientExtent
+		var hasCenter bool
+		var center ObjectPosition
 		for i := range w {
 			switch w[i] {
 			case "circle":
-				g.Circle = true
-			case "ellipse":
-				g.Circle = false
-			case "closest-side":
-				g.Extent = ExtentClosestSide
-			case "closest-corner":
-				g.Extent = ExtentClosestCorner
-			case "farthest-side":
-				g.Extent = ExtentFarthestSide
-			case "farthest-corner":
-				g.Extent = ExtentFarthestCorner
-			case "at":
-				p, ok := cssObjectPosition(strings.Join(w[i+1:], " "))
-				g.Center = p
-				return ok
-			default:
-				return any
-			}
-			any = true
-		}
-		return any
-	default:
-		any := false
-		for i := 0; i < len(w); i++ {
-			switch w[i] {
-			case "from":
-				if i+1 >= len(w) {
+				if hasCircle {
 					return false
 				}
-				a, ok := cssAngle(w[i+1])
+				hasCircle, circle = true, true
+			case "ellipse":
+				if hasCircle {
+					return false
+				}
+				hasCircle, circle = true, false
+			case "closest-side":
+				if hasExtent {
+					return false
+				}
+				hasExtent, extent = true, ExtentClosestSide
+			case "closest-corner":
+				if hasExtent {
+					return false
+				}
+				hasExtent, extent = true, ExtentClosestCorner
+			case "farthest-side":
+				if hasExtent {
+					return false
+				}
+				hasExtent, extent = true, ExtentFarthestSide
+			case "farthest-corner":
+				if hasExtent {
+					return false
+				}
+				hasExtent, extent = true, ExtentFarthestCorner
+			case "at":
+				p, ok := cssObjectPosition(strings.Join(w[i+1:], " "))
 				if !ok {
 					return false
 				}
-				g.Angle = a
-				i++
-			case "at":
-				p, ok := cssObjectPosition(strings.Join(w[i+1:], " "))
-				g.Center = p
-				return ok
+				hasCenter, center = true, p
+				goto radialDone
 			default:
-				return any
+				return false
 			}
-			any = true
 		}
-		return any
+	radialDone:
+		if hasCircle {
+			g.Circle = circle
+		}
+		if hasExtent {
+			g.Extent = extent
+		}
+		if hasCenter {
+			g.Center = center
+		}
+		return true
+	default:
+		rest := w
+		var hasAngle bool
+		var angle float32
+		if len(rest) >= 1 && rest[0] == "from" {
+			if len(rest) < 2 {
+				return false
+			}
+			a, ok := cssAngle(rest[1])
+			if !ok {
+				return false
+			}
+			hasAngle, angle = true, a
+			rest = rest[2:]
+		}
+		var hasCenter bool
+		var center ObjectPosition
+		if len(rest) > 0 {
+			if rest[0] != "at" {
+				return false
+			}
+			p, ok := cssObjectPosition(strings.Join(rest[1:], " "))
+			if !ok {
+				return false
+			}
+			hasCenter, center = true, p
+		}
+		if hasAngle {
+			g.Angle = angle
+		}
+		if hasCenter {
+			g.Center = center
+		}
+		return true
 	}
 }
 
@@ -577,10 +677,13 @@ func cssFilter(s string) (Filter, bool) {
 			return 1, true
 		}
 		f, ok := cssAmount(a)
-		if clamp {
-			f = min(max(f, 0), 1)
+		if !ok || f < 0 {
+			return 0, false
 		}
-		return f, ok
+		if clamp {
+			f = min(f, 1)
+		}
+		return f, true
 	}
 	switch name {
 	case "blur":
@@ -588,7 +691,10 @@ func cssFilter(s string) (Filter, bool) {
 			return Blur(0), true
 		}
 		l, ok := cssLength(a)
-		return Blur(l), ok
+		if !ok || l < 0 {
+			return Filter{}, false
+		}
+		return Blur(l), true
 	case "brightness":
 		f, ok := factor(false)
 		return Brightness(f), ok
@@ -617,7 +723,7 @@ func cssFilter(s string) (Filter, bool) {
 		d, ok := cssAngle(a)
 		return HueRotate(d), ok
 	case "drop-shadow":
-		sh, ok := cssShadow(a)
+		sh, ok := cssShadow(a, false)
 		return Filter{Kind: FilterDropShadow, Shadow: BoxShadow{Offset: sh.Offset, Blur: sh.Blur, Color: sh.Color, DeferredColor: sh.DeferredColor}}, ok
 	}
 	return Filter{}, false

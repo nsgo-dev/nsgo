@@ -152,8 +152,8 @@ func (t *tailwindTheme) extend(root map[string]any) error {
 				"dropShadow": t.dropShadows}[key]
 			err = twEntries(v, key, func(name string, v any) error {
 				s, _ := v.(string)
-				list, err := ParseBoxShadows(s)
-				if err != nil || s == "" {
+				list, ok := cssShadowList(s, key != "dropShadow")
+				if !ok || s == "" {
 					return fmt.Errorf("%s %s must be a CSS box-shadow", key, name)
 				}
 				if key == "insetShadow" {
@@ -231,7 +231,11 @@ func twNumber[T ~float32](v any, what string) (T, error) {
 	case int:
 		return T(n), nil
 	case float64:
-		return T(n), nil
+		res := T(n)
+		if !isFinite32(float32(res)) {
+			return 0, fmt.Errorf("%s must be a finite number", what)
+		}
+		return res, nil
 	}
 	return 0, fmt.Errorf("%s must be a number", what)
 }

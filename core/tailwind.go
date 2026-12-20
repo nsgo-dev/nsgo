@@ -1139,7 +1139,11 @@ func (t *tailwindTheme) length(s string) (Points, bool) {
 	if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
 		return 0, false
 	}
-	return Points(f * scale), true
+	p := Points(f * scale)
+	if !isFinite32(float32(p)) {
+		return 0, false
+	}
+	return p, true
 }
 
 // matches reports whether cond's environment holds in env.

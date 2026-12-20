@@ -105,7 +105,7 @@ func cssChannel(v string, scale float64) (float64, bool) {
 		v = v[:len(v)-1]
 	}
 	n, err := strconv.ParseFloat(v, 64)
-	if err != nil || n != n {
+	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
 		return 0, false
 	}
 	if pct {
@@ -252,29 +252,70 @@ func ParseColorValue(s string) (ColorValue, error) {
 
 // cssOklab reads oklab(L a b [/ alpha]) or oklch(L C H [/ alpha]): L a
 // number from 0 to 1 or a percentage, a and b or C numbers (a percentage
-// of 0.4), H in degrees.
+// of 0.4), H an angle (deg, rad, grad, turn), bare number, or none.
 func cssOklab(args []string, space ColorSpace) (Color, bool, error) {
 	if len(args) != 3 && len(args) != 4 {
 		return 0, false, nil
 	}
-	var v [3]float64
-	for i := range 3 {
-		a := strings.TrimSuffix(args[i], "deg")
-		pct := strings.HasSuffix(a, "%")
-		n, err := strconv.ParseFloat(strings.TrimSuffix(a, "%"), 64)
-		if err != nil {
-			if a == "none" {
-				continue
-			}
-			return 0, false, nil
+	parseComponent := func(raw string, pctScale float64) (float64, bool) {
+		if raw == "none" {
+			return 0, true
+		}
+		num, pct := strings.CutSuffix(raw, "%")
+		n, err := strconv.ParseFloat(num, 64)
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+			return 0, false
 		}
 		if pct {
-			n /= 100
-			if i > 0 {
-				n *= 0.4
+			n = n / 100 * pctScale
+		}
+		return n, !math.IsInf(n, 0) && !math.IsNaN(n)
+	}
+	parseHue := func(raw string) (float64, bool) {
+		if raw == "none" {
+			return 0, true
+		}
+		scale := 1.0
+		num := raw
+		for _, u := range []struct {
+			suffix string
+			scale  float64
+		}{{"deg", 1}, {"grad", 0.9}, {"rad", 180 / math.Pi}, {"turn", 360}} {
+			if cut, ok := strings.CutSuffix(raw, u.suffix); ok {
+				num, scale = cut, u.scale
+				break
 			}
 		}
-		v[i] = n
+		n, err := strconv.ParseFloat(num, 64)
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+			return 0, false
+		}
+		deg := n * scale
+		return deg, !math.IsInf(deg, 0) && !math.IsNaN(deg)
+	}
+	var v [3]float64
+	l, ok := parseComponent(args[0], 1)
+	if !ok {
+		return 0, false, nil
+	}
+	v[0] = l
+	c, ok := parseComponent(args[1], 0.4)
+	if !ok {
+		return 0, false, nil
+	}
+	v[1] = c
+	if space == ColorSpaceOklch {
+		h, ok := parseHue(args[2])
+		if !ok {
+			return 0, false, nil
+		}
+		v[2] = h
+	} else {
+		b, ok := parseComponent(args[2], 0.4)
+		if !ok {
+			return 0, false, nil
+		}
+		v[2] = b
 	}
 	alpha := 1.0
 	if len(args) == 4 {

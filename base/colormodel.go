@@ -327,13 +327,10 @@ func parseColorText(m colorModel, text string) (colorModel, bool) {
 			return m.follow(c), true
 		}
 	}
-	args, ok := strings.CutPrefix(text, "hsb(")
-	if !ok {
+	if len(text) < 5 || !strings.EqualFold(text[:4], "hsb(") || text[len(text)-1] != ')' {
 		return m, false
 	}
-	if args, ok = strings.CutSuffix(args, ")"); !ok {
-		return m, false
-	}
+	args := text[4 : len(text)-1]
 	channels, alphaText, hasAlpha := strings.Cut(args, "/")
 	fields := strings.FieldsFunc(channels, func(r rune) bool { return r == ' ' || r == ',' })
 	if len(fields) != 3 {

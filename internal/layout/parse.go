@@ -239,6 +239,32 @@ func lengthFrom(tok cssToken) (Length, bool) {
 	return Length{}, false
 }
 
+// isNonNegativeFinite32 reports whether v is a finite non-negative float32.
+func isNonNegativeFinite32(v float32) bool {
+	return !math.IsNaN(float64(v)) && !math.IsInf(float64(v), 0) && v >= 0
+}
+
+func canonicalNonNeg32(v float32) float32 {
+	if v == 0 {
+		return 0
+	}
+	return v
+}
+
+// trackLengthFrom parses a non-negative finite px dimension, percentage, or
+// unitless 0 for grid track sizes and fit-content().
+func trackLengthFrom(tok cssToken) (Length, bool) {
+	switch {
+	case tok.kind == cssPercentage && isNonNegativeFinite32(tok.value):
+		return Percent(canonicalNonNeg32(tok.value)), true
+	case tok.kind == cssDimension && tok.ident == "px" && isNonNegativeFinite32(tok.value):
+		return Px(canonicalNonNeg32(tok.value)), true
+	case tok.kind == cssNumber && tok.value == 0:
+		return Px(0), true
+	}
+	return Length{}, false
+}
+
 // fitContentFrom parses fit-content(<length-percentage>).
 func fitContentFrom(tok cssToken) (Length, bool) {
 	if tok.kind != cssFunction || tok.ident != "fit-content" || len(tok.block) != 1 {
@@ -246,23 +272,25 @@ func fitContentFrom(tok cssToken) (Length, bool) {
 	}
 	arg := tok.block[0]
 	switch {
-	case arg.kind == cssPercentage:
-		return FitContentPercent(arg.value), true
-	case arg.kind == cssDimension && arg.ident == "px":
-		return FitContentPx(arg.value), true
+	case arg.kind == cssPercentage && isNonNegativeFinite32(arg.value):
+		return FitContentPercent(canonicalNonNeg32(arg.value)), true
+	case arg.kind == cssDimension && arg.ident == "px" && isNonNegativeFinite32(arg.value):
+		return FitContentPx(canonicalNonNeg32(arg.value)), true
+	case arg.kind == cssNumber && arg.value == 0:
+		return FitContentPx(0), true
 	}
 	return Length{}, false
 }
 
 // maxTrackFrom parses a max track sizing function.
 func maxTrackFrom(tok cssToken) (Length, bool) {
-	if l, ok := lengthFrom(tok); ok {
+	if l, ok := trackLengthFrom(tok); ok {
 		return l, true
 	}
 	switch tok.kind {
 	case cssDimension:
-		if tok.ident == "fr" && !math.Signbit(float64(tok.value)) {
-			return Fr(tok.value), true
+		if tok.ident == "fr" && isNonNegativeFinite32(tok.value) {
+			return Fr(canonicalNonNeg32(tok.value)), true
 		}
 	case cssIdent:
 		switch tok.ident {
@@ -281,7 +309,7 @@ func maxTrackFrom(tok cssToken) (Length, bool) {
 
 // minTrackFrom parses a min track sizing function.
 func minTrackFrom(tok cssToken) (Length, bool) {
-	if l, ok := lengthFrom(tok); ok {
+	if l, ok := trackLengthFrom(tok); ok {
 		return l, true
 	}
 	if tok.kind == cssIdent {

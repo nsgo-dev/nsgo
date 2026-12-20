@@ -608,7 +608,7 @@ func initUtilityFamilies() {
 			if !ok {
 				r, ok = ratio(v)
 			}
-			if !ok {
+			if !ok || !isFinite32(r) || r <= 0 {
 				return nil, false
 			}
 			return set1(func(s *Style) { s.AspectRatio = r }), false
@@ -624,13 +624,19 @@ func initUtilityFamilies() {
 				grow, ok1 := cssNumber(f[0])
 				shrink, ok2 := cssNumber(f[1])
 				basis, ok3 := cssLengthOrPercent(f[2])
-				if !ok1 || !ok2 || !ok3 {
+				if !ok1 || !ok2 || !ok3 || grow < 0 || shrink < 0 || !isFinite32(float32(grow)) || !isFinite32(float32(shrink)) {
+					return nil, false
+				}
+				if p, isPt := basis.Points(); isPt && (p < 0 || !isFinite32(float32(p))) {
+					return nil, false
+				}
+				if pct, isPct := basis.Percent(); isPct && (pct < 0 || !isFinite32(pct)) {
 					return nil, false
 				}
 				return set1(func(s *Style) { s.FlexGrow, s.FlexShrink, s.FlexBasis = float32(grow), Shrink(float32(shrink)), basis }), false
 			}
 			n, ok := number(v)
-			if !ok {
+			if !ok || n < 0 || !isFinite32(n) {
 				return nil, false
 			}
 			return set1(func(s *Style) { s.FlexGrow, s.FlexShrink, s.FlexBasis = n, Shrink(1), Pct(0) }), false
@@ -848,7 +854,7 @@ func initUtilityFamilies() {
 				return nil, false
 			}
 			rest := strings.TrimPrefix(v, "-")
-			if list, alpha, ok := t.layers(rest, t.shadows); ok {
+			if list, alpha, ok := t.layers(rest, t.shadows, true); ok {
 				return func(_ *Style, p *classProps, _ *classEnv) {
 					p.shadows, p.hasShadow, p.shadowAlpha = list, true, alpha
 				}, false
@@ -873,32 +879,14 @@ func initUtilityFamilies() {
 			if neg && !strings.HasPrefix(v, "hue-rotate-") {
 				return nil, false
 			}
-			d, ok := t.filterDecl(v, true)
-			if ok && neg {
-				inner := d
-				d = func(s *Style, p *classProps, env *classEnv) {
-					inner(s, p, env)
-					f := &p.backdrop[len(p.backdrop)-1]
-					f.amount = -f.amount
-				}
-			}
-			return d, ok
+			return t.filterDecl(v, true, neg)
 		}},
 		{"", true, func(t *tailwindTheme, v string, neg bool) (classDecl, bool) {
 			// Filters: blur-md, brightness-50, hue-rotate-90 (negative).
 			if neg && !strings.HasPrefix(v, "hue-rotate-") {
 				return nil, false
 			}
-			d, ok := t.filterDecl(v, false)
-			if ok && neg {
-				inner := d
-				d = func(s *Style, p *classProps, env *classEnv) {
-					inner(s, p, env)
-					f := &p.filters[len(p.filters)-1]
-					f.amount = -f.amount
-				}
-			}
-			return d, ok
+			return t.filterDecl(v, false, neg)
 		}},
 		// Transforms.
 		{"scale-x-", true, scale(func(t *Transform, f float32) { t.ScaleX = f })},
@@ -939,7 +927,14 @@ func initUtilityFamilies() {
 		{"duration-", false, millis(func(tr *Transition, d time.Duration) { tr.Duration = d })},
 		{"delay-", false, millis(func(tr *Transition, d time.Duration) { tr.Delay = d })},
 		{"ease-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
-			c, ok := t.ease[v]
+			if c, ok := t.ease[v]; ok {
+				return set1(func(s *Style) { s.Transition.Easing = c }), false
+			}
+			a, ok := arbitrary(v)
+			if !ok {
+				return nil, false
+			}
+			c, ok := parseCubicBezier(a)
 			if !ok {
 				return nil, false
 			}
@@ -958,7 +953,7 @@ func initUtilityFamilies() {
 			return t.colorDecl(v, func(s *Style, c ColorValue) { s.Fill = paintFromValue(c) })
 		}},
 		{"stroke-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
-			if n, ok := number(v); ok {
+			if n, ok := number(v); ok && n >= 0 && isFinite32(n) {
 				return set1(func(s *Style) { s.StrokeWidth = Points(n) }), false
 			}
 			if a, ok := arbitrary(v); ok {
@@ -1086,7 +1081,8 @@ func (t *tailwindTheme) signedSpacing(v string) (Points, bool) {
 	if !ok || math.Mod(float64(n)*4, 1) != 0 {
 		return 0, false
 	}
-	return Points(n) * t.spacing, true
+	p := Points(n) * t.spacing
+	return p, isFinite32(float32(p))
 }
 
 // size reads a size value: spacing, a fraction, full, auto or an
@@ -1120,8 +1116,9 @@ func (t *tailwindTheme) sizeOf(v string, neg, signed bool) (Length, bool) {
 	}
 	if a, ok := arbitrary(v); ok {
 		if p, ok := strings.CutSuffix(a, "%"); ok {
-			f, err := strconv.ParseFloat(p, 32)
-			return Pct(sign * float32(f)), err == nil && (signed || f >= 0)
+			f, err := strconv.ParseFloat(strings.TrimSpace(p), 32)
+			val := float32(f)
+			return Pct(sign * val), err == nil && isFinite32(val) && (signed || val >= 0)
 		}
 	}
 	spacing := t.spacingValue
@@ -1199,15 +1196,18 @@ func integer(v string) (int, bool) {
 // percent reads 50 or [0.5] as 0.5: a whole percentage bare.
 func percent(v string) (float32, bool) {
 	if a, ok := arbitrary(v); ok {
-		if p, ok := strings.CutSuffix(a, "%"); ok {
-			f, err := strconv.ParseFloat(p, 32)
-			return float32(f / 100), err == nil
+		if p, ok := strings.CutSuffix(strings.TrimSpace(a), "%"); ok {
+			f, err := strconv.ParseFloat(strings.TrimSpace(p), 32)
+			val := float32(f / 100)
+			return val, err == nil && isFinite32(val)
 		}
-		f, err := strconv.ParseFloat(a, 32)
-		return float32(f), err == nil
+		f, err := strconv.ParseFloat(strings.TrimSpace(a), 32)
+		val := float32(f)
+		return val, err == nil && isFinite32(val)
 	}
 	n, ok := integer(v)
-	return float32(n) / 100, ok
+	val := float32(n) / 100
+	return val, ok && isFinite32(val)
 }
 
 // fraction reads an opacity: 50, 2.5 or [0.5], as 0.5, 0.025 and 0.5.
@@ -1216,20 +1216,69 @@ func fraction(v string) (float32, bool) {
 		return percent(v)
 	}
 	f, ok := number(v)
-	return f / 100, ok
+	val := f / 100
+	return val, ok && isFinite32(val)
 }
 
 func ratio(v string) (float32, bool) {
 	if a, ok := arbitrary(v); ok {
 		v = strings.ReplaceAll(a, " ", "")
+		if n, d, cut := strings.Cut(v, "/"); cut {
+			nf, ok1 := cssNumber(n)
+			df, ok2 := cssNumber(d)
+			if !ok1 || !ok2 || nf <= 0 || df <= 0 {
+				return 0, false
+			}
+			r := float32(nf / df)
+			return r, isFinite32(r) && r > 0
+		}
+		f, ok := cssNumber(v)
+		r := float32(f)
+		return r, ok && isFinite32(r) && r > 0
 	}
-	a, b, ok := strings.Cut(v, "/")
+	if n, d, cut := strings.Cut(v, "/"); cut {
+		if !bareNumber(n) || !bareNumber(d) {
+			return 0, false
+		}
+		nf, ok1 := cssNumber(n)
+		df, ok2 := cssNumber(d)
+		if !ok1 || !ok2 || nf <= 0 || df <= 0 {
+			return 0, false
+		}
+		r := float32(nf / df)
+		return r, isFinite32(r) && r > 0
+	}
+	r, ok := number(v)
+	return r, ok && isFinite32(r) && r > 0
+}
+
+// parseCubicBezier reads cubic-bezier(x1, y1, x2, y2): four finite numbers
+// with x1 and x2 in [0, 1] (y1 and y2 may overshoot).
+func parseCubicBezier(s string) (Curve, bool) {
+	args, ok := strings.CutPrefix(strings.TrimSpace(s), "cubic-bezier(")
 	if !ok {
-		return number(v)
+		return Curve{}, false
 	}
-	n, err1 := strconv.ParseFloat(a, 32)
-	d, err2 := strconv.ParseFloat(b, 32)
-	return float32(n / d), err1 == nil && err2 == nil && d != 0
+	args, ok = strings.CutSuffix(args, ")")
+	if !ok {
+		return Curve{}, false
+	}
+	parts := strings.Split(args, ",")
+	if len(parts) != 4 {
+		return Curve{}, false
+	}
+	var n [4]float32
+	for i, part := range parts {
+		f, ok := cssNumber(part)
+		if !ok || !isFinite32(float32(f)) {
+			return Curve{}, false
+		}
+		n[i] = float32(f)
+	}
+	if n[0] < 0 || n[0] > 1 || n[2] < 0 || n[2] > 1 {
+		return Curve{}, false
+	}
+	return Curve{X1: n[0], Y1: n[1], X2: n[2], Y2: n[3]}, true
 }
 
 // angle reads degrees: a whole number bare, or an angle in brackets.
@@ -1289,7 +1338,7 @@ func numeric(set func(s *Style, n float32)) func(*tailwindTheme, string, bool) (
 		if _, arb := arbitrary(v); !arb && !digits(v) {
 			ok = false
 		}
-		if !ok {
+		if !ok || n < 0 || !isFinite32(n) {
 			return nil, false
 		}
 		return set1(func(s *Style) { set(s, n) }), false
@@ -2090,8 +2139,9 @@ func border(setWidth func(s *Style, w Points), setColor func(s *Style, c ColorVa
 }
 
 // layers reads a shadow size, theme's or arbitrary, with an alpha
-// modifier: md, xl/20, [0_35px_35px_red]/20.
-func (t *tailwindTheme) layers(v string, theme map[string][]BoxShadow) ([]BoxShadow, float32, bool) {
+// modifier: md, xl/20, [0_35px_35px_red]/20. When allowInsetSpread is
+// false (drop-shadow), inset and a fourth spread length are rejected.
+func (t *tailwindTheme) layers(v string, theme map[string][]BoxShadow, allowInsetSpread bool) ([]BoxShadow, float32, bool) {
 	name, mod, hasMod := cutModifier(v)
 	list, ok := theme[name]
 	if !ok {
@@ -2099,8 +2149,8 @@ func (t *tailwindTheme) layers(v string, theme map[string][]BoxShadow) ([]BoxSha
 		if !isArb {
 			return nil, 0, false
 		}
-		l, err := ParseBoxShadows(t.css(a))
-		if err != nil {
+		l, parsed := cssShadowList(t.css(a), allowInsetSpread)
+		if !parsed {
 			return nil, 0, false
 		}
 		list = l
@@ -2297,36 +2347,57 @@ func withAlphaValue(c ColorValue, a float32) ColorValue {
 
 // filterDecl parses a filter: blur-md, brightness-50, drop-shadow-lg,
 // on the view or, backdrop, behind it.
-func (t *tailwindTheme) filterDecl(v string, backdrop bool) (classDecl, bool) {
+func (t *tailwindTheme) filterDecl(v string, backdrop, neg bool) (classDecl, bool) {
 	add := func(kind FilterKind, amount float32) (classDecl, bool) {
 		return func(_ *Style, p *classProps, _ *classEnv) { p.filter(kind, amount, backdrop) }, false
 	}
-	if size, ok := strings.CutPrefix(v, "blur"); ok {
-		size = strings.TrimPrefix(size, "-")
+	if rest, ok := strings.CutPrefix(v, "blur"); ok && (rest == "" || rest[0] == '-') {
+		size := strings.TrimPrefix(rest, "-")
 		r, ok := t.blur[size]
 		if !ok {
+			if size == "none" {
+				return add(FilterBlur, 0)
+			}
 			if a, isArb := arbitrary(size); isArb {
 				r, ok = t.length(a)
 			}
 		}
-		if !ok {
+		if !ok || !isFinite32(float32(r)) || r < 0 {
 			return nil, false
 		}
 		return add(FilterBlur, float32(r))
 	}
-	percents := map[string]FilterKind{"brightness-": FilterBrightness, "contrast-": FilterContrast,
-		"saturate-": FilterSaturate, "grayscale-": FilterGrayscale, "invert-": FilterInvert,
-		"sepia-": FilterSepia, "opacity-": FilterOpacity}
-	for prefix, kind := range percents {
-		if n, ok := strings.CutPrefix(v, prefix); ok {
+	for _, spec := range []struct {
+		prefix string
+		kind   FilterKind
+		clamp  bool
+	}{
+		{"brightness-", FilterBrightness, false},
+		{"contrast-", FilterContrast, false},
+		{"saturate-", FilterSaturate, false},
+		{"grayscale-", FilterGrayscale, true},
+		{"invert-", FilterInvert, true},
+		{"sepia-", FilterSepia, true},
+	} {
+		if n, ok := strings.CutPrefix(v, spec.prefix); ok {
 			f, ok := percent(n)
-			if !ok {
+			if !ok || !isFinite32(f) || f < 0 {
 				return nil, false
 			}
-			return add(kind, f)
+			if spec.clamp {
+				f = min(f, 1)
+			}
+			return add(spec.kind, f)
 		}
 	}
 	if backdrop {
+		if n, ok := strings.CutPrefix(v, "opacity-"); ok {
+			f, ok := fraction(n)
+			if !ok || !isFinite32(f) || f < 0 {
+				return nil, false
+			}
+			return add(FilterOpacity, min(f, 1))
+		}
 		switch v {
 		case "grayscale":
 			return add(FilterGrayscale, 1)
@@ -2338,8 +2409,11 @@ func (t *tailwindTheme) filterDecl(v string, backdrop bool) (classDecl, bool) {
 	}
 	if n, ok := strings.CutPrefix(v, "hue-rotate-"); ok {
 		d, ok := angle(n)
-		if !ok {
+		if !ok || !isFinite32(d) {
 			return nil, false
+		}
+		if neg {
+			d = -d
 		}
 		return add(FilterHueRotate, d)
 	}
@@ -2364,7 +2438,7 @@ func (t *tailwindTheme) filterDecl(v string, backdrop bool) (classDecl, bool) {
 				}
 			}, false
 		}
-		if list, alpha, ok := t.layers(rest, t.dropShadows); ok {
+		if list, alpha, ok := t.layers(rest, t.dropShadows, false); ok {
 			return func(_ *Style, p *classProps, _ *classEnv) { drop(p, list); p.dropAlpha = alpha }, false
 		}
 		return t.colorDecl(rest, nil, func(p *classProps, c ColorValue) { p.dropColor = c })

@@ -347,7 +347,9 @@ func (n *node) layoutStyle() layout.Style {
 	case WrapReverse:
 		l.FlexWrap = layout.WrapReverse
 	}
-	l.FlexGrow = s.FlexGrow
+	if s.FlexGrow > 0 && isFinite32(s.FlexGrow) {
+		l.FlexGrow = s.FlexGrow
+	}
 	l.FlexShrink = layout.Some(n.defaultFlexShrink())
 	l.FlexBasis = sizeLayout(s.FlexBasis)
 
@@ -355,7 +357,7 @@ func (n *node) layoutStyle() layout.Style {
 	// Yoga has no automatic minimum size: an unset minimum is 0.
 	l.MinSize = layout.Size[layout.Length]{Width: lengthMinLayout(s.MinWidth), Height: lengthMinLayout(s.MinHeight)}
 	l.MaxSize = layout.Size[layout.Length]{Width: sizeLayout(s.MaxWidth), Height: sizeLayout(s.MaxHeight)}
-	if s.AspectRatio > 0 {
+	if s.AspectRatio > 0 && isFinite32(s.AspectRatio) {
 		l.AspectRatio = layout.Some(s.AspectRatio)
 	}
 	if s.BoxSizing == ContentBox {
@@ -521,7 +523,9 @@ func lengthLayout(l Length) layout.Length {
 	return layout.Auto
 }
 
-// sizeLayout maps a size, which may be intrinsic.
+// sizeLayout maps a size (width, height, min/max sizes, flex-basis), which
+// may be intrinsic. Negative or non-finite values are dropped as unset, as
+// CSS drops them.
 func sizeLayout(l Length) layout.Length {
 	switch l {
 	case MinContent:
@@ -531,16 +535,34 @@ func sizeLayout(l Length) layout.Length {
 	case FitContent:
 		return layout.FitContent
 	}
-	return lengthLayout(l)
+	if p, ok := l.Points(); ok {
+		if p < 0 || !isFinite32(float32(p)) {
+			return layout.Auto
+		}
+		return layout.Px(float32(p))
+	}
+	if pct, ok := l.Percent(); ok {
+		if pct < 0 || !isFinite32(pct) {
+			return layout.Auto
+		}
+		return layout.Percent(pct / 100)
+	}
+	return layout.Auto
 }
 
-// lengthMinLayout maps a minimum size: unset is 0, as in Yoga, and
-// AutoMinimum CSS's automatic minimum.
+// lengthMinLayout maps a minimum size: unset (and invalid negative/non-finite
+// values) is 0, as in Yoga, and AutoMinimum is CSS's automatic minimum.
 func lengthMinLayout(l Length) layout.Length {
 	if l.IsAuto() {
 		return layout.Px(0)
 	}
-	return sizeLayout(l)
+	if l == AutoMinimum {
+		return layout.Auto
+	}
+	if res := sizeLayout(l); res != layout.Auto {
+		return res
+	}
+	return layout.Px(0)
 }
 
 func edgesLayout(e Edges, percent Sides) layout.Rect[layout.Length] {
@@ -1004,7 +1026,7 @@ func syncScrollAxes(n *node) uint8 {
 // else defaults to 0.
 func (n *node) defaultFlexShrink() float32 {
 	s := n.style
-	if s.FlexShrink.set {
+	if s.FlexShrink.set && isFinite32(s.FlexShrink.value) && s.FlexShrink.value >= 0 {
 		return s.FlexShrink.value
 	}
 	p := n.nativeParent()
@@ -1013,7 +1035,7 @@ func (n *node) defaultFlexShrink() float32 {
 			return 0
 		}
 	}
-	if s.FlexGrow > 0 {
+	if s.FlexGrow > 0 && isFinite32(s.FlexGrow) {
 		return 1
 	}
 	if p == nil {

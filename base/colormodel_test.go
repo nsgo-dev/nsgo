@@ -50,7 +50,9 @@ func TestGraysKeepTheirHue(t *testing.T) {
 func TestParseColorText(t *testing.T) {
 	m := colorModelOf(0x000000ff)
 	for text, want := range map[string]core.Color{
-		"lime": 0x00ff00ff, "ff0000": 0xff0000ff, "#00f": 0x0000ffff, "hsb(0 100% 100%)": 0xff0000ff, "hsb(0 100 100 / 50%)": 0xff000080,
+		"lime": 0x00ff00ff, "ff0000": 0xff0000ff, "#00f": 0x0000ffff,
+		"hsb(0 100% 100%)": 0xff0000ff, "hsb(0 100 100 / 50%)": 0xff000080,
+		"HSB(0 100% 100%)": 0xff0000ff, "Hsb(0 100 100 / 50%)": 0xff000080, "hSb(120 100% 100%)": 0x00ff00ff,
 	} {
 		next, ok := parseColorText(m, text)
 		if !ok || next.color() != want {
@@ -62,6 +64,8 @@ func TestParseColorText(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"hsb(nan 50% 50%)",
+		"HSB(nan 50% 50%)",
+		"Hsb(10 50 50 / inf)",
 		"hsb(inf 50% 50%)",
 		"hsb(-inf 50% 50%)",
 		"hsb(Infinity 50% 50%)",

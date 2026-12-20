@@ -41,6 +41,68 @@ func TestModernCSSColors(t *testing.T) {
 	}
 }
 
+func TestOKLCHAndOKLabValidation(t *testing.T) {
+	for _, bad := range []string{
+		"oklch(0.7 0.1 banana)",
+		"oklch(0.7 0.1 30foo)",
+		"oklch(0.7 0.1 45%)",
+		"oklch(0.7 0.1 NaN)",
+		"oklch(0.7 0.1 Inf)",
+		"oklch(0.7 0.1 1e308turn)",
+		"oklch(0.7deg 0.1 120)",
+		"oklch(0.7 0.1deg 120)",
+		"oklch(0.7 0.1 nonedeg)",
+		"oklch(Inf 0.1 120)",
+		"oklch(0.7 NaN 120)",
+		"oklch(0.7 0.1 120 / Inf)",
+		"oklab(0.6deg 0.1 0.1)",
+		"oklab(0.6 0.1deg 0.1)",
+		"oklab(0.6 0.1 0.1deg)",
+		"oklab(NaN 0.1 0.1)",
+		"oklab(0.6 Inf 0.1)",
+		"rgb(Inf 0 0)",
+		"rgb(255 0 0 / Inf)",
+	} {
+		if got, err := ParseColor(bad); err == nil {
+			t.Errorf("ParseColor(%q) = %#x, nil; want error", bad, got)
+		}
+	}
+
+	// Angle units (deg, rad, grad, turn), bare numbers and case-insensitive none stay valid.
+	zeroHue, err := ParseColor("oklch(0.7 0.1 0)")
+	if err != nil {
+		t.Fatalf("oklch(0.7 0.1 0): %v", err)
+	}
+	for _, eq := range []string{
+		"oklch(0.7 0.1 none)",
+		"oklch(0.7 0.1 NONE)",
+		"oklch(0.7 0.1 0deg)",
+		"oklch(0.7 0.1 0rad)",
+		"oklch(0.7 0.1 0grad)",
+		"oklch(0.7 0.1 0turn)",
+	} {
+		got, err := ParseColor(eq)
+		if err != nil || got != zeroHue {
+			t.Errorf("ParseColor(%q) = (%#x, %v), want (%#x, nil)", eq, got, err, zeroHue)
+		}
+	}
+	halfTurn, err := ParseColor("oklch(0.7 0.1 180deg)")
+	if err != nil {
+		t.Fatalf("oklch(0.7 0.1 180deg): %v", err)
+	}
+	for _, eq := range []string{
+		"oklch(0.7 0.1 0.5turn)",
+		"oklch(0.7 0.1 200grad)",
+		"oklch(0.7 0.1 3.141592653589793rad)",
+		"oklch(0.7 0.1 180)",
+	} {
+		got, err := ParseColor(eq)
+		if err != nil || colorDistance(got, halfTurn) > 1 {
+			t.Errorf("ParseColor(%q) = (%#x, %v), want ~%#x", eq, got, err, halfTurn)
+		}
+	}
+}
+
 func TestParseColorValueDeferred(t *testing.T) {
 	lit, err := ParseColorValue("#010203")
 	if err != nil || lit.IsDeferred() || lit.Color != 0x010203ff {

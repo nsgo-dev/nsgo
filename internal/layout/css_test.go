@@ -121,8 +121,14 @@ func parseGridAutoFlow(s string) (GridAutoFlow, error) {
 		}
 		switch tok.ident {
 		case "row", "column":
+			if axis != "" {
+				return 0, fmt.Errorf("bad grid-auto-flow %q", s)
+			}
 			axis = tok.ident
 		case "dense":
+			if dense {
+				return 0, fmt.Errorf("bad grid-auto-flow %q", s)
+			}
 			dense = true
 		default:
 			return 0, fmt.Errorf("bad grid-auto-flow %q", s)
