@@ -1526,7 +1526,7 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 	case epTooltip:
 		tip, _ := prop.val.(Node)
 		if tip == nil {
-			t.clearTooltip(n)
+			t.removeTooltip(n)
 			return 0
 		}
 		t.clearTooltip(n)

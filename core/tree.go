@@ -125,6 +125,8 @@ type Tree struct {
 	tooltips, described []*node
 	dirtyTooltips       []*node
 	tooltipsDirty       bool
+	// tipHovered holds the views with a tooltip the mouse is over, outermost first; only the innermost one's tooltip shows (hoverTip).
+	tipHovered []*node
 	headerViews         []*node
 	inputBars           []*node
 	status              statusBars
@@ -4112,13 +4114,13 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		t.setState(n, stateHovered, true)
 		mouse(h.mouseEnter)
 		if n.tip != nil {
-			call(n.tip.show)
+			t.hoverTip(n, true)
 		}
 	case driver.EventMouseLeave:
 		t.setState(n, stateHovered, false)
 		mouse(h.mouseLeave)
 		if n.tip != nil {
-			call(n.tip.hide)
+			t.hoverTip(n, false)
 		}
 		if n.text != nil {
 			t.hoverSpan(n, ev, true)

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -68,6 +69,77 @@ func (t *Tree) mountTooltip(cx *Scope, n *node, tip Node) {
 			return nil
 		}},
 	})
+}
+
+// hoverTip notes the mouse coming onto (on) or leaving view n, which has
+// a tooltip, and shows only the tooltip of the innermost such view the
+// mouse is over: a view inside another with a tooltip, as a pill in a
+// row, hides the outer one's while the mouse is on it, and the outer one's
+// shows again, after the delay, as the mouse leaves it for the outer view.
+func (t *Tree) hoverTip(n *node, on bool) {
+	prev := t.innermostTip()
+	live := t.tipHovered[:0]
+	for _, h := range t.tipHovered {
+		if h != n && h.alive() && h.tip != nil {
+			live = append(live, h)
+		}
+	}
+	clear(t.tipHovered[len(live):])
+	t.tipHovered = live
+	if on {
+		t.tipHovered = append(t.tipHovered, n)
+	} else {
+		t.within(n.owner, n.tip.hide)
+	}
+	next := t.innermostTip()
+	if next == prev && !(on && next == n) {
+		return
+	}
+	if prev != nil && prev != n && prev != next && prev.alive() && prev.tip != nil {
+		t.within(prev.owner, prev.tip.hide)
+	}
+	if next != nil {
+		t.within(next.owner, next.tip.show)
+	}
+}
+
+// removeTooltip takes n's tooltip away for good, and shows the one of the
+// view around it when the mouse is on both.
+func (t *Tree) removeTooltip(n *node) {
+	inner := t.innermostTip() == n
+	t.clearTooltip(n)
+	t.tipHovered = slices.DeleteFunc(t.tipHovered, func(h *node) bool { return h == n })
+	if !inner {
+		return
+	}
+	if next := t.innermostTip(); next != nil {
+		t.within(next.owner, next.tip.show)
+	}
+}
+
+// innermostTip returns the hovered view with a tooltip that no other
+// hovered one is inside, nil with none.
+func (t *Tree) innermostTip() *node {
+	var in *node
+	for _, h := range t.tipHovered {
+		if !h.alive() || h.tip == nil {
+			continue
+		}
+		if in == nil || isAncestorOf(in, h) {
+			in = h
+		}
+	}
+	return in
+}
+
+// isAncestorOf reports whether a is a logical ancestor of n.
+func isAncestorOf(a, n *node) bool {
+	for p := n.parent; p != nil; p = p.parent {
+		if p == a {
+			return true
+		}
+	}
+	return false
 }
 
 // spanTooltip shows the Tooltip of the span of a text the mouse rests

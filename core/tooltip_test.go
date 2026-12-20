@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	goruntime "runtime"
+	"strconv"
 	"testing"
 	"weak"
 
@@ -235,4 +236,146 @@ func TestTooltipDescriptionsDirtyTracking(t *testing.T) {
 	if got := trigger.sent.props.Description; got != "Second hint" {
 		t.Fatalf("restored description = %q, want %q", got, "Second hint")
 	}
+}
+
+// TestTooltipDescriptionFollowsAControlBetweenTooltips moves a control
+// between two views with tooltips, each way, so that the view it leaves is
+// updated both before and after the one it joins.
+func TestTooltipDescriptionFollowsAControlBetweenTooltips(t *testing.T) {
+	var first, second, control *Element
+	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
+		root := NewElement(cx, View{})
+		first = NewElement(cx, View{Tooltip: Text{Content: "first"}})
+		second = NewElement(cx, View{Tooltip: Text{Content: "second"}})
+		control = NewElement(cx, Input{Label: "Name"})
+		root.Insert(first, nil)
+		root.Insert(second, nil)
+		first.Insert(control, nil)
+		return root
+	})
+	h.commit()
+	for range 2 {
+		for _, to := range []struct {
+			box  *Element
+			want string
+		}{{second, "second"}, {first, "first"}} {
+			// Dirty the box it joins first, and the one it leaves after.
+			to.box.Insert(control, nil)
+			h.commit()
+			if got := control.n.sent.props.Description; got != to.want {
+				t.Fatalf("description = %q, want %q", got, to.want)
+			}
+		}
+	}
+}
+
+// TestTooltipDescriptionsForgetRemovedControls rebuilds views with tooltips
+// many times, as scrolled rows are, and checks the tree holds on to few of
+// the removed ones.
+func TestTooltipDescriptionsForgetRemovedControls(t *testing.T) {
+	var gen *Signal[int]
+	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
+		gen = NewSignal(cx, 0)
+		return Dynamic(func(*Scope) Node {
+			// A TestID of its own keeps each run from handing its views on.
+			id := strconv.Itoa(gen.Get())
+			return View{TestID: "box" + id, Children: []Node{
+				View{TestID: "row" + id, Tooltip: Text{Content: "row"}, OnPress: func(PressEvent) {}},
+			}}
+		})
+	})
+	h.commit()
+	for i := range 1000 {
+		gen.Set(i + 1)
+		h.commit()
+	}
+	if n := len(h.tree.described) + len(h.tree.tooltips); n > 600 {
+		t.Fatalf("the tree keeps %d described views and tooltips for one row", n)
+	}
+}
+
+// TestClearedTooltipGivesWayToTheOuterOne clears the tooltip of a hovered
+// view inside another with one: the outer's shows, as the mouse is on it too.
+func TestClearedTooltipGivesWayToTheOuterOne(t *testing.T) {
+	var outer, inner *Element
+	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
+		outer = NewElement(cx, View{Tooltip: Text{Content: "row", TestID: "outer-tip"}})
+		inner = NewElement(cx, View{Tooltip: Text{Content: "pill"}})
+		outer.Insert(inner, nil)
+		return outer
+	})
+	h.tree.SetEnvironment(Environment{Idiom: IdiomDesktop})
+	h.commit()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMouseEnter, ID: outer.n.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMouseEnter, ID: inner.n.id})
+	h.clock.Advance(tooltipDelay)
+	h.drain()
+	h.commit()
+	inner.SetProps(PropTooltip(nil))
+	h.clock.Advance(tooltipDelay)
+	h.drain()
+	h.commit()
+	for p := h.find("outer-tip"); p != nil; p = p.parent {
+		if p.style.Display == DisplayNone {
+			t.Fatal("the outer tooltip stays hidden once the inner one is cleared")
+		}
+	}
+}
+
+func TestNestedTooltipShowsOnlyTheInnermost(t *testing.T) {
+	h := newHost(t, Size{Width: 300, Height: 300}, func(*Scope) Node {
+		return View{TestID: "outer", Tooltip: Text{Content: "row", TestID: "outer-tip"}, Children: []Node{
+			View{TestID: "inner", Tooltip: Text{Content: "pill", TestID: "inner-tip"}},
+		}}
+	})
+	h.tree.SetEnvironment(Environment{Idiom: IdiomDesktop})
+	h.commit()
+	shown := func(id string) bool {
+		if !h.exists(id) {
+			return false
+		}
+		for p := h.find(id); p != nil; p = p.parent {
+			if p.style.Display == DisplayNone {
+				return false
+			}
+		}
+		return true
+	}
+	rest := func() {
+		h.clock.Advance(tooltipDelay)
+		h.drain()
+		h.commit()
+	}
+	outer, inner := h.find("outer"), h.find("inner")
+	check := func(step string, wantOuter, wantInner bool) {
+		t.Helper()
+		if got := shown("outer-tip"); got != wantOuter {
+			t.Fatalf("%s: outer tooltip shown = %v, want %v", step, got, wantOuter)
+		}
+		if got := shown("inner-tip"); got != wantInner {
+			t.Fatalf("%s: inner tooltip shown = %v, want %v", step, got, wantInner)
+		}
+	}
+
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMouseEnter, ID: outer.id})
+	rest()
+	check("on the outer view", true, false)
+
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMouseEnter, ID: inner.id})
+	rest()
+	check("on the inner view", false, true)
+
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMouseLeave, ID: inner.id})
+	rest()
+	check("back on the outer view", true, false)
+
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMouseLeave, ID: outer.id})
+	rest()
+	check("off both", false, false)
+
+	// A platform may report the inner view's enter before its ancestor's.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMouseEnter, ID: inner.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventMouseEnter, ID: outer.id})
+	rest()
+	check("entered inner first", false, true)
 }
