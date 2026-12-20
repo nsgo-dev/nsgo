@@ -385,8 +385,30 @@ func (t *tree) contextMenu(p driver.Point, mods driver.Modifiers) {
 		t.overlayPointer(p, true, false)
 		return
 	}
-	if v := t.hit(p, func(v *view) bool { return enabled(v) && v.events.Has(driver.EventContextMenu) }); v != nil {
-		t.emit(driver.Event{Kind: driver.EventContextMenu, ID: v.id, Page: p, Point: t.local(v, p), Modifiers: mods})
+	idx := 0
+	v := t.hit(p, func(v *view) bool {
+		if !enabled(v) || !v.events.Has(driver.EventContextMenu) {
+			return false
+		}
+		if v.kind == driver.KindText && v.text != nil {
+			i := -1
+			if l, ok := v.text.Layout.(*textLayout); ok {
+				local := t.local(v, p)
+				i = l.indexAt(driver.Point{X: local.X - v.text.Content.Origin.X, Y: local.Y - v.text.Content.Origin.Y})
+			}
+			if !driver.ContextMenuAt(v.text.Spans, i) {
+				return false
+			}
+			idx = i
+		}
+		return true
+	})
+	if v != nil {
+		ev := driver.Event{Kind: driver.EventContextMenu, ID: v.id, Page: p, Point: t.local(v, p), Modifiers: mods}
+		if v.kind == driver.KindText {
+			ev.Index = idx
+		}
+		t.emit(ev)
 	}
 }
 

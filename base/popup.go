@@ -280,6 +280,9 @@ func (m *popupMotion) styled(fn func() core.Style, starting, ending core.Style) 
 func (m *popupMotion) overlay(o core.Overlay, popup part) core.Overlay {
 	o.Class, o.ClassFunc, o.Style, o.StyleFunc = popup.Class, m.class, popup.Style, m.style(popup.Fn)
 	o.OnTransitionEnd = m.transitionEnd
+	if o.Closing == nil {
+		o.Closing = m.closing.Get
+	}
 	return o
 }
 

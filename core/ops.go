@@ -470,6 +470,7 @@ func (t *Tree) clearTextSpans(n *node, tn *textNode) {
 }
 
 func (t *Tree) setTextSpans(cx *Scope, n *node, tn *textNode, spans []Span) {
+	hadCtx := tn.hasSpanContextMenu()
 	t.clearTextSpans(n, tn)
 	for _, sp := range spans {
 		style := sp.Style
@@ -500,6 +501,9 @@ func (t *Tree) setTextSpans(cx *Scope, n *node, tn *textNode, spans []Span) {
 		style, cls := t.spanStyle(n, sp.Class, style)
 		tn.spans = append(tn.spans, textSpan(sp, s, style, cls))
 		t.listenForSpan(cx, n, &tn.spans[len(tn.spans)-1])
+	}
+	if n.created && hadCtx != tn.hasSpanContextMenu() {
+		t.mark(n)
 	}
 }
 

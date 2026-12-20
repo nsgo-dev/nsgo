@@ -9,12 +9,14 @@ import (
 // finger resting on it asks: at the pointer, or as a sheet in the touch
 // form (SetAdapt).
 type ContextMenu struct {
-	Open         func() bool
-	OnOpenChange func(open bool, reason base.Reason)
-	Disabled     bool
-	Trigger      core.Node
-	Children     []core.Node
-	TestID       string
+	Open                  func() bool
+	OnOpenChange          func(open bool, reason base.Reason)
+	OnCancel              func()
+	Disabled              bool
+	NoCloseOnPressOutside bool
+	Trigger               core.Node
+	Children              []core.Node
+	TestID                string
 	// Style is the trigger's.
 	Style core.Style
 }
@@ -31,7 +33,7 @@ func (m ContextMenu) render(cx *core.Scope, compact bool) core.Node {
 	if !sheet {
 		end = popupFaded
 	}
-	return base.ContextMenu{Open: m.Open, OnOpenChange: m.OnOpenChange, Disabled: m.Disabled, Presentation: present,
+	return base.ContextMenu{Open: m.Open, OnOpenChange: m.OnOpenChange, OnCancel: m.OnCancel, Disabled: m.Disabled, NoCloseOnPressOutside: m.NoCloseOnPressOutside, Presentation: present,
 		Offset: 2, Margin: 8,
 		Style: m.Style, PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end,
 		Trigger: m.Trigger, Children: m.Children, TestID: m.TestID}

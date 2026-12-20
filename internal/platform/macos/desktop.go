@@ -699,6 +699,9 @@ func (s *surface) dockSubmenu(title string, items []driver.MenuEntry) objc.ID {
 			it.Send(sel("setState:"), state)
 		}
 		applyMenuIcon(it, e.Icon)
+		if e.Subtitle != "" && len(e.Items) == 0 && objc.Send[bool](it, sel("respondsToSelector:"), sel("setSubtitle:")) {
+			it.Send(sel("setSubtitle:"), apple.NSString(e.Subtitle))
+		}
 		if len(e.Items) > 0 {
 			sub := s.dockSubmenu(e.Label, e.Items)
 			it.Send(sel("setSubmenu:"), sub)
@@ -804,6 +807,11 @@ func syncMenuItem(it, next objc.ID) {
 	if objc.Send[bool](it, sel("respondsToSelector:"), sel("setPreferredImageVisibility:")) {
 		if v := objc.Send[int](next, sel("preferredImageVisibility")); objc.Send[int](it, sel("preferredImageVisibility")) != v {
 			it.Send(sel("setPreferredImageVisibility:"), v)
+		}
+	}
+	if objc.Send[bool](it, sel("respondsToSelector:"), sel("setSubtitle:")) {
+		if v := next.Send(sel("subtitle")); apple.GoString(it.Send(sel("subtitle"))) != apple.GoString(v) {
+			it.Send(sel("setSubtitle:"), v)
 		}
 	}
 	if sub := next.Send(sel("submenu")); sub != 0 {
@@ -1021,6 +1029,9 @@ func (s *surface) item(e driver.MenuEntry) objc.ID {
 		it.Send(sel("setState:"), state)
 	}
 	applyMenuIcon(it, e.Icon)
+	if e.Subtitle != "" && objc.Send[bool](it, sel("respondsToSelector:"), sel("setSubtitle:")) {
+		it.Send(sel("setSubtitle:"), apple.NSString(e.Subtitle))
+	}
 	return it
 }
 

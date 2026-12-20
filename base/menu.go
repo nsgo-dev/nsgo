@@ -83,10 +83,14 @@ type menuParts struct {
 	offset, margin  core.Points
 	popup, backdrop part
 	// starting and ending are the desktop popup's phases (popupMotion).
-	starting, ending part
-	label, testID    string
-	onPosition       func(core.OverlayPosition)
-	presentation     Presentation
+	starting, ending      part
+	label, testID         string
+	onPosition            func(core.OverlayPosition)
+	presentation          Presentation
+	noCloseOnPressOutside bool
+	// reset, when bumped, closes open submenus of a popup or returns a sheet
+	// to its top level (reopening an already-open ContextMenu at a new point).
+	reset *core.Signal[int]
 }
 
 // menuSurface is a menu while it is open: its popup at anchor, or at
@@ -101,6 +105,18 @@ func menuSurface(cx *core.Scope, st *popup, anchor *core.Ref, point *core.Signal
 	ctx := &menuContext{close: func(r Reason) { st.set(false, r) }, sheet: onSheet, path: path, openSub: openSub,
 		next: &next, keyed: map[string]int{}, popup: p.popup, starting: p.starting, ending: p.ending, open: st.open}
 	dismiss := func(r Reason) { st.cancel(r, false) }
+	if p.reset != nil {
+		last := p.reset.GetUntracked()
+		cx.Effect(func() {
+			if gen := p.reset.Get(); gen != last {
+				last = gen
+				cx.Untrack(func() {
+					openSub.Set(0)
+					path.Set(nil)
+				})
+			}
+		})
+	}
 	// Escape and back leave the innermost submenu of a sheet first.
 	cancel := func() {
 		if open := path.GetUntracked(); len(open) > 0 {
@@ -137,7 +153,7 @@ func menuSurface(cx *core.Scope, st *popup, anchor *core.Ref, point *core.Signal
 		o, popup := heldToRoom(core.Overlay{
 			Anchor: anchor, AnchorContent: anchor != nil, Placement: p.placement, Align: p.align, Offset: p.offset, Margin: p.margin,
 			Children: items, Role: core.RoleMenu, Label: p.label, TestID: p.testID, OnPosition: p.onPosition, Ref: level.panel,
-			OnPressOutside: func(core.Point) { dismiss(ReasonPressOutside) },
+			OnPressOutside: func(core.Point) { st.cancel(ReasonPressOutside, p.noCloseOnPressOutside) },
 			OnCancel:       cancel,
 		}, p.popup, level)
 		o = m.overlay(o, popup)
@@ -170,6 +186,10 @@ type Menu struct {
 	Placement      core.Placement
 	Align          core.Align
 	Offset, Margin core.Points
+	// NoCloseOnPressOutside keeps a popup menu open on presses outside;
+	// OnCancel still hears them. A menu presented as a sheet still closes on
+	// backdrop presses.
+	NoCloseOnPressOutside bool
 
 	Class     string // the trigger's
 	Style     core.Style
@@ -222,11 +242,12 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 			OnMouseEnter: barMenu(cx, around, st),
 			Children:     []core.Node{m.Trigger}}),
 		menuSurface(cx, st, anchor, nil, menuParts{placement: m.Placement, align: align, offset: m.Offset, margin: m.Margin, onPosition: m.OnPosition,
-			presentation: m.Presentation,
-			popup:        parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),
-			backdrop:     parts.Of(m.BackdropClass, m.BackdropStyle, m.BackdropStyleFunc),
-			starting:     parts.Part{Class: m.StartingClass, Style: m.StartingStyle},
-			ending:       parts.Part{Class: m.EndingClass, Style: m.EndingStyle}}, level, m.Children),
+			presentation:          m.Presentation,
+			noCloseOnPressOutside: m.NoCloseOnPressOutside,
+			popup:                 parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),
+			backdrop:              parts.Of(m.BackdropClass, m.BackdropStyle, m.BackdropStyleFunc),
+			starting:              parts.Part{Class: m.StartingClass, Style: m.StartingStyle},
+			ending:                parts.Part{Class: m.EndingClass, Style: m.EndingStyle}}, level, m.Children),
 	}
 }
 

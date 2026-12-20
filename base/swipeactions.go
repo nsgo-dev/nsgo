@@ -960,38 +960,13 @@ func (s SwipeActions) Render(cx *core.Scope) core.Node {
 			menuPoint.Set(at)
 			menuState.set(true, r)
 		}
-		var stopHold func() bool
-		var holdAt core.Point
-		endHold := func() {
-			if stopHold != nil {
-				stopHold()
-				stopHold = nil
-			}
-		}
+		var hold touchHold
 		onContextMenu = func(e core.ContextMenuEvent) { openMenu(e.PagePosition, ReasonContextMenu) }
 		onTouch = func(e core.TouchEvent) {
-			if core.Untracked(cx, env.Desktop) || len(e.Touches) == 0 {
+			if core.Untracked(cx, env.Desktop) {
 				return
 			}
-			at := e.Touches[0].PagePosition
-			switch e.Phase {
-			case core.TouchStart:
-				endHold()
-				if len(e.Touches) != 1 {
-					return
-				}
-				holdAt = at
-				stopHold = cx.AfterFunc(menuHold, func() {
-					stopHold = nil
-					openMenu(holdAt, ReasonLongPress)
-				})
-			case core.TouchMove:
-				if dx, dy := at.X-holdAt.X, at.Y-holdAt.Y; dx*dx+dy*dy > menuSlopSquared {
-					endHold()
-				}
-			default:
-				endHold()
-			}
+			hold.handle(cx, e, func(at core.Point) { openMenu(at, ReasonLongPress) })
 		}
 		itemsNode := core.Dynamic(func(cx *core.Scope) core.Node {
 			var nodes []core.Node

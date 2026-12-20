@@ -897,7 +897,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 					spanStyle.BaselineShift = spanBaselineShift(sp.style, ts.Font.Size, spanStyle)
 					spanStyle.RTL = ts.RTL
 					spanStyle.Align = sidedAlign(spanStyle.Align, ts.RTL)
-					span := driver.TextSpan{Start: start, End: b.Len(), Style: spanStyle, Padded: b.Len()-start > len(text), Cursor: sp.style.Cursor, Link: sp.press != nil, TestID: sp.testID,
+					span := driver.TextSpan{Start: start, End: b.Len(), Style: spanStyle, Padded: b.Len()-start > len(text), Cursor: sp.style.Cursor, Link: sp.press != nil, ContextMenu: n.h.contextMenu == nil && sp.contextMenu != nil, TestID: sp.testID,
 						Background: driver.TextBackground{
 							Color: sp.style.resolveBackground(spanStyle.Color), Radius: sp.style.CornerRadius,
 							Top: sp.style.BackgroundInsetTop, Bottom: sp.style.BackgroundInsetBottom,
@@ -907,7 +907,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 					}
 					if sp.style.Visibility == VisibilityHidden {
 						// In place: laid out, skipped as the engine draws, no link.
-						span.Hidden, span.Link, span.Background = true, false, driver.TextBackground{}
+						span.Hidden, span.Link, span.ContextMenu, span.Background = true, false, false, driver.TextBackground{}
 					}
 					at.Spans = append(at.Spans, span)
 				}

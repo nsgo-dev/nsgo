@@ -2196,3 +2196,321 @@ func TestContextMenuLongPressSuppressesTriggerOnPress(t *testing.T) {
 		}
 	})
 }
+
+func TestContextMenuLongPressOpensOnLateRelease(t *testing.T) {
+	phoneEnv := nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone})
+	start := func(t *testing.T, onOpen *[]base.Reason) *nsgotest.App {
+		t.Helper()
+		return nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+				base.ContextMenu{
+					TestID:     "area",
+					Style:      core.Style{Height: core.Pt(120)},
+					PopupStyle: core.Style{Width: core.Pt(100)},
+					OnOpenChange: func(open bool, r base.Reason) {
+						if open {
+							*onOpen = append(*onOpen, r)
+						}
+					},
+					Trigger: core.Text{Content: "Hold"},
+					Children: []core.Node{
+						base.MenuItem{Label: "Inspect", TestID: "inspect", Style: core.Style{Height: core.Pt(28)}, Children: []core.Node{core.Text{Content: "Inspect"}}},
+					},
+				},
+			}}
+		}, phoneEnv)
+	}
+	touch := func(app *nsgotest.App, phase core.GesturePhase, at core.Point, tm time.Duration) {
+		app.Report(nsgotest.Event{
+			Kind:    nsgotest.EventTouch,
+			Phase:   phase,
+			Time:    tm,
+			Touches: []core.Touch{{ID: 1, PagePosition: at, Changed: true}},
+		})
+	}
+	pt := core.Point{X: 40, Y: 40}
+
+	t.Run("release past hold deadline opens before timer runs", func(t *testing.T) {
+		var opened []base.Reason
+		app := start(t, &opened)
+		touch(app, core.GestureBegan, pt, 100*time.Millisecond)
+		// Release arrives stamped 420 ms after start while the manual clock has not reached 400 ms.
+		touch(app, core.GestureEnded, pt, 520*time.Millisecond)
+		if !app.Exists("id:inspect") || !slices.Equal(opened, []base.Reason{base.ReasonLongPress}) {
+			t.Fatalf("late release did not open menu: exists=%v opened=%v", app.Exists("id:inspect"), opened)
+		}
+		// Advancing past the timer must not open a second time.
+		app.Advance(500 * time.Millisecond)
+		if len(opened) != 1 {
+			t.Fatalf("opened %d times after timer elapsed, want 1", len(opened))
+		}
+	})
+
+	t.Run("short release does not open", func(t *testing.T) {
+		var opened []base.Reason
+		app := start(t, &opened)
+		touch(app, core.GestureBegan, pt, 100*time.Millisecond)
+		touch(app, core.GestureEnded, pt, 300*time.Millisecond)
+		app.Advance(500 * time.Millisecond)
+		if app.Exists("id:inspect") || len(opened) != 0 {
+			t.Fatalf("short release opened menu: %v", opened)
+		}
+	})
+
+	t.Run("move past slop cancels even if release is past deadline", func(t *testing.T) {
+		var opened []base.Reason
+		app := start(t, &opened)
+		touch(app, core.GestureBegan, pt, 100*time.Millisecond)
+		touch(app, core.GestureChanged, core.Point{X: 40, Y: 60}, 200*time.Millisecond)
+		touch(app, core.GestureEnded, core.Point{X: 40, Y: 60}, 600*time.Millisecond)
+		app.Advance(500 * time.Millisecond)
+		if app.Exists("id:inspect") || len(opened) != 0 {
+			t.Fatalf("moved touch opened menu: %v", opened)
+		}
+	})
+
+	t.Run("touch cancel never opens even past deadline", func(t *testing.T) {
+		var opened []base.Reason
+		app := start(t, &opened)
+		touch(app, core.GestureBegan, pt, 100*time.Millisecond)
+		touch(app, core.GestureCancelled, pt, 600*time.Millisecond)
+		app.Advance(500 * time.Millisecond)
+		if app.Exists("id:inspect") || len(opened) != 0 {
+			t.Fatalf("cancelled touch opened menu: %v", opened)
+		}
+	})
+
+	t.Run("zero timestamps still rely on timer", func(t *testing.T) {
+		var opened []base.Reason
+		app := start(t, &opened)
+		touch(app, core.GestureBegan, pt, 0)
+		touch(app, core.GestureEnded, pt, 0)
+		app.Advance(500 * time.Millisecond)
+		if app.Exists("id:inspect") || len(opened) != 0 {
+			t.Fatalf("zero-timestamp tap opened menu: %v", opened)
+		}
+	})
+}
+
+func TestMenuAndContextMenuNoCloseOnPressOutside(t *testing.T) {
+	t.Run("Menu popup stays open and reports OnCancel", func(t *testing.T) {
+		var cancels int
+		var changes []base.Reason
+		app := startDesktop(t, func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{FlexGrow: 1, Gap: 10}, Children: []core.Node{
+				base.Menu{
+					Label:                 "Filter",
+					NoCloseOnPressOutside: true,
+					OnCancel:              func() { cancels++ },
+					OnOpenChange:          func(_ bool, r base.Reason) { changes = append(changes, r) },
+					Trigger:               core.Text{Content: "Filter"},
+					Children:              []core.Node{base.MenuItem{Label: "Active", Children: []core.Node{core.Text{Content: "Active"}}}},
+				},
+				core.View{TestID: "outside", Style: core.Style{Height: core.Pt(80)}, OnPress: func(core.PressEvent) {}},
+			}}
+		})
+		app.Press("label:Filter")
+		if !app.Exists("text:Active") {
+			t.Fatal("menu did not open")
+		}
+		app.Press("id:outside")
+		if !app.Exists("text:Active") {
+			t.Fatal("menu with NoCloseOnPressOutside closed on press outside")
+		}
+		if cancels != 1 || !slices.Equal(changes, []base.Reason{base.ReasonTriggerPress}) {
+			t.Fatalf("cancels=%d changes=%v, want 1 and [triggerPress]", cancels, changes)
+		}
+	})
+
+	t.Run("Menu sheet backdrop still closes with NoCloseOnPressOutside", func(t *testing.T) {
+		app := nsgotest.Start(t, func(*core.Scope) core.Node {
+			return base.Menu{
+				Label:                 "Filter",
+				Presentation:          base.PresentSheet,
+				NoCloseOnPressOutside: true,
+				Trigger:               core.Text{Content: "Filter"},
+				BackdropStyle:         core.Style{Background: core.RGBA(0, 0.3)},
+				PopupStyle:            core.Style{Height: core.Pt(120)},
+				Children:              []core.Node{base.MenuItem{Label: "Active", Children: []core.Node{core.Text{Content: "Active"}}}},
+			}
+		})
+		app.Press("label:Filter")
+		app.Advance(300 * time.Millisecond)
+		if !app.Exists("text:Active") {
+			t.Fatal("sheet menu did not open")
+		}
+		// Sheet's backdrop is the first child of the overlay layer.
+		app.PressAt("role:menu", core.Point{X: 10, Y: -40})
+		app.Advance(300 * time.Millisecond)
+		if app.Exists("text:Active") {
+			t.Fatal("sheet menu did not close on backdrop press")
+		}
+	})
+
+	t.Run("ContextMenu single-open coordination and submenu reset", func(t *testing.T) {
+		var aOpen *core.Signal[bool]
+		var aReasons []string
+		var aCancels int
+		app := startDesktop(t, func(cx *core.Scope) core.Node {
+			aOpen = core.NewSignal(cx, false)
+			return core.View{Style: core.Style{FlexGrow: 1, Gap: 8}, Children: []core.Node{
+				base.ContextMenu{
+					TestID:                "rowA",
+					Style:                 core.Style{Height: core.Pt(60)},
+					Open:                  aOpen.Get,
+					NoCloseOnPressOutside: true,
+					OnCancel:              func() { aCancels++ },
+					OnOpenChange: func(open bool, r base.Reason) {
+						aReasons = append(aReasons, fmt.Sprintf("%v:%s", open, r))
+						aOpen.Set(open)
+					},
+					PopupStyle: core.Style{Width: core.Pt(120)},
+					Trigger:    core.Text{Content: "Row A"},
+					Children: []core.Node{
+						base.MenuItem{Label: "Rename A", Children: []core.Node{core.Text{Content: "Rename A"}}},
+						base.Submenu{
+							Label:   "More A",
+							Trigger: core.Text{Content: "More A"},
+							Children: []core.Node{
+								base.MenuItem{Label: "Sub A", Children: []core.Node{core.Text{Content: "Sub A"}}},
+							},
+						},
+					},
+				},
+				base.ContextMenu{
+					TestID:                "rowB",
+					Style:                 core.Style{Height: core.Pt(60)},
+					NoCloseOnPressOutside: true,
+					PopupStyle:            core.Style{Width: core.Pt(120)},
+					Trigger:               core.Text{Content: "Row B"},
+					Children: []core.Node{
+						base.MenuItem{Label: "Rename B", Children: []core.Node{core.Text{Content: "Rename B"}}},
+					},
+				},
+				base.ContextMenu{
+					TestID:   "rowDisabled",
+					Disabled: true,
+					Style:    core.Style{Height: core.Pt(40)},
+					Trigger:  core.Text{Content: "Disabled"},
+					Children: []core.Node{
+						base.MenuItem{Label: "Nope", Children: []core.Node{core.Text{Content: "Nope"}}},
+					},
+				},
+				core.View{TestID: "blank", Style: core.Style{Height: core.Pt(40)}, OnPress: func(core.PressEvent) {}},
+			}}
+		})
+
+		// Open A and open its submenu.
+		app.RightClickAt("id:rowA", core.Point{X: 10, Y: 10})
+		if !app.Exists("text:Rename A") {
+			t.Fatal("rowA context menu did not open")
+		}
+		app.Press("label:More A")
+		if !app.Exists("text:Sub A") {
+			t.Fatal("rowA submenu did not open")
+		}
+
+		// Primary press outside keeps A open and reports OnCancel.
+		app.Press("id:blank")
+		if !app.Exists("text:Rename A") || aCancels != 1 {
+			t.Fatalf("press outside closed A or missed OnCancel: exists=%v cancels=%d", app.Exists("text:Rename A"), aCancels)
+		}
+
+		// Right-clicking elsewhere on A's trigger moves A and closes its open submenu.
+		app.RightClickAt("id:rowA", core.Point{X: 80, Y: 30})
+		if !app.Exists("text:Rename A") {
+			t.Fatal("rowA closed when right-clicked again on its own trigger")
+		}
+		if app.Exists("text:Sub A") {
+			t.Fatal("reopening rowA on its trigger left its submenu open")
+		}
+
+		// Right-clicking a disabled ContextMenu leaves A open.
+		app.RightClick("id:rowDisabled")
+		if !app.Exists("text:Rename A") || app.Exists("text:Nope") {
+			t.Fatal("disabled trigger closed A or opened itself")
+		}
+
+		// Right-clicking B closes A with ReasonPressOutside and opens B in one click.
+		app.RightClick("id:rowB")
+		if app.Exists("text:Rename A") || !app.Exists("text:Rename B") {
+			t.Fatalf("switching to B failed: A=%v B=%v", app.Exists("text:Rename A"), app.Exists("text:Rename B"))
+		}
+		if !slices.Contains(aReasons, "false:pressOutside") {
+			t.Fatalf("rowA reasons = %v, want false:pressOutside", aReasons)
+		}
+	})
+}
+
+func TestPopoverTouchBackdropAccessibilityAndNoCloseOnPressOutside(t *testing.T) {
+	// Default touch popover hides its backdrop from assistive technology.
+	app := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return base.Popover{Trigger: core.Text{Content: "Pop"}, Label: "Pop", DefaultOpen: true,
+			Children: []core.Node{core.Text{Content: "inside"}}}
+	})
+	root := app.Find("label:Pop").Parent
+	backdrop := root.Children[1]
+	if !backdrop.Props.ElementsHidden {
+		t.Fatal("touch popover backdrop is exposed to assistive technology")
+	}
+
+	// With NoCloseOnPressOutside on touch, no press-blocking backdrop is mounted.
+	app2 := nsgotest.Start(t, func(*core.Scope) core.Node {
+		return base.Popover{Trigger: core.Text{Content: "Pop"}, Label: "Pop", DefaultOpen: true, NoCloseOnPressOutside: true,
+			Children: []core.Node{core.Text{Content: "inside"}}}
+	})
+	root2 := app2.Find("label:Pop").Parent
+	if len(root2.Children) != 2 {
+		t.Fatalf("touch popover with NoCloseOnPressOutside mounted %d children (want trigger + popup, no backdrop)", len(root2.Children))
+	}
+	if !app2.Exists("text:inside") {
+		t.Fatal("popover content missing")
+	}
+}
+
+func TestExitingPopupPassesEscapeAndPressOutsideThrough(t *testing.T) {
+	var outerCancel, innerCancel int
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.Overlay{
+				TestID:   "outer",
+				Style:    core.Style{Width: core.Pt(100), Height: core.Pt(40)},
+				OnCancel: func() { outerCancel++ },
+			},
+			base.Popover{
+				Trigger:     core.Text{Content: "Pop"},
+				Label:       "Pop",
+				OnCancel:    func() { innerCancel++ },
+				PopupClass:  "transition-opacity duration-200",
+				EndingClass: "opacity-0",
+				Children:    []core.Node{core.Text{Content: "inside"}},
+			},
+			core.View{TestID: "outside", Style: core.Style{Height: core.Pt(60)}, OnPress: func(core.PressEvent) {}},
+		}}
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop}), nsgotest.ManualFrames())
+
+	app.Press("label:Pop")
+	app.Advance(60 * time.Millisecond)
+	if !app.Exists("text:inside") {
+		t.Fatal("popover did not open")
+	}
+	// First Escape starts closing the popover; it stays mounted for 200 ms.
+	app.Key("escape")
+	if !app.Exists("text:inside") || innerCancel != 1 || outerCancel != 0 {
+		t.Fatalf("after first Escape: exists=%v innerCancel=%d outerCancel=%d", app.Exists("text:inside"), innerCancel, outerCancel)
+	}
+	// Second Escape while closing passes through to the outer overlay.
+	app.Key("escape")
+	if outerCancel != 1 || innerCancel != 1 {
+		t.Fatalf("Escape while closing did not pass through: innerCancel=%d outerCancel=%d", innerCancel, outerCancel)
+	}
+	// Press outside while closing does not fire innerCancel again.
+	app.Press("id:outside")
+	if innerCancel != 1 {
+		t.Fatalf("press outside while closing fired innerCancel=%d, want 1", innerCancel)
+	}
+	app.Advance(250 * time.Millisecond)
+	if app.Exists("text:inside") {
+		t.Fatal("popover did not unmount after exit transition")
+	}
+}

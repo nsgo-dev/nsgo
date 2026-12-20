@@ -30,8 +30,10 @@ type View struct {
 	Text       string // a text view's text or a field's value
 	// TextStyle and Spans are a text view's resolved style and its
 	// spans', which SpanStyle reads.
-	TextStyle driver.TextStyle
-	Spans     []driver.TextSpan
+	TextStyle  driver.TextStyle
+	Spans      []driver.TextSpan
+	textLayout driver.TextLayout
+	textBox    driver.Bounds
 	// TextShadow is drawn behind a text's glyphs; MaxLines and Ellipsize
 	// cut its lines.
 	TextShadow driver.TextShadow
@@ -808,6 +810,7 @@ func (a *App) apply(b *driver.MountBatch) {
 		case driver.ItemText:
 			v.Text, v.TextStyle, v.Spans, v.TextShadow = it.Text.Text, it.Text.Style, it.Text.Spans, it.Text.Shadow
 			v.MaxLines, v.Ellipsize = it.Text.MaxLines, it.Text.Ellipsize
+			v.textLayout, v.textBox = it.Text.Layout, it.Text.Content
 		case driver.ItemInput:
 			next := inputConfig(*it.Input())
 			if a.target == nil && v.Focused && v.Composing != "" && !v.Input.Disabled && !v.Input.Readonly && (next.Disabled || next.Readonly) {
@@ -2591,6 +2594,31 @@ func (v *View) localPoint(p driver.Point) driver.Point {
 		return driver.Point{X: driver.Points(math.Inf(1)), Y: driver.Points(math.Inf(1))}
 	}
 	return local
+}
+
+// textIndexAt returns the UTF-8 byte offset of the visible span at surface
+// point page in text view v, or -1 outside its spans.
+func (v *View) textIndexAt(page driver.Point) int {
+	if v.textLayout == nil {
+		return -1
+	}
+	local := v.localPoint(page)
+	p := driver.Point{X: local.X - v.textBox.Origin.X, Y: local.Y - v.textBox.Origin.Y}
+	at := driver.UTF16Offset(v.Text, driver.HitTest(v.textLayout, p).Offset)
+	for _, sp := range v.Spans {
+		if sp.Hidden || at < sp.Start || at > sp.End {
+			continue
+		}
+		for _, b := range driver.RangeRects(v.textLayout, driver.UTF16Units(v.Text, sp.Start), driver.UTF16Units(v.Text, sp.End), nil) {
+			if b.Contains(p) {
+				if at == sp.End && sp.End > sp.Start {
+					return sp.End - 1
+				}
+				return at
+			}
+		}
+	}
+	return -1
 }
 
 // TabBadge returns the badge of a tab in a native tab bar, by index. An absent tab or badge returns the zero value.

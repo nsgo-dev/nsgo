@@ -440,6 +440,36 @@ func TestTextPressesOnlyOnLinks(t *testing.T) {
 	}
 }
 
+func TestTextContextMenuOnlyOnContextMenuSpans(t *testing.T) {
+	spans := []TextSpan{
+		{Start: 0, End: 4},
+		{Start: 4, End: 9, ContextMenu: true},
+		{Start: 9, End: 13, ContextMenu: true, Hidden: true},
+	}
+	for _, c := range []struct {
+		spans []TextSpan
+		at    int
+		want  bool
+	}{
+		{nil, -1, true},
+		{spans[:1], 2, true},
+		{spans, 5, true},
+		{spans, 2, false},
+		{spans, 9, false},
+		{spans, 10, false},
+		{spans, -1, false},
+	} {
+		if got := ContextMenuAt(c.spans, c.at); got != c.want {
+			t.Errorf("ContextMenuAt(%v, %d) = %v, want %v", c.spans, c.at, got, c.want)
+		}
+	}
+	a := TextSpan{Start: 0, End: 4}
+	b := TextSpan{Start: 0, End: 4, ContextMenu: true}
+	if a.Equal(b) {
+		t.Error("TextSpan.Equal ignored ContextMenu")
+	}
+}
+
 // spannedTexts are fakeTexts that tell their spans.
 type spannedTexts struct {
 	*fakeTexts

@@ -41,6 +41,10 @@ type TextSpan struct {
 	// Link marks a span with a press handler: a press on it reports
 	// EventPress with Index set to a byte offset inside it.
 	Link bool
+	// ContextMenu marks a span with a context-menu handler when its text view
+	// has no view-level OnContextMenu: a secondary click on it reports
+	// EventContextMenu with Index set to a byte offset inside it.
+	ContextMenu bool
 	// Hidden hides the span in place, as CSS's visibility: hidden on an inline element: its characters lay out as visible ones, but each engine skips its glyphs, decoration lines and shadow as it draws, they take no press, and copies and screen readers leave them out. It changes no line.
 	Hidden bool
 	// Padded marks a span whose leading or trailing attachment is a spacer joined to its text.
@@ -89,6 +93,23 @@ func PressesAt(spans []TextSpan, i int) bool {
 		}
 	}
 	return !linked
+}
+
+// ContextMenuAt reports whether a text view listening for EventContextMenu
+// takes a secondary click on byte offset i (-1 off its glyphs): a text with
+// context-menu spans takes only clicks on those spans, while a text with no
+// context-menu spans (view-level OnContextMenu) takes clicks anywhere on it.
+func ContextMenuAt(spans []TextSpan, i int) bool {
+	has := false
+	for _, sp := range spans {
+		if sp.ContextMenu {
+			if !sp.Hidden && i >= sp.Start && i < sp.End {
+				return true
+			}
+			has = true
+		}
+	}
+	return !has
 }
 
 // TextBackground is the background of a span. It changes only drawing.
@@ -370,7 +391,7 @@ func (a *AttributedText) Equal(b *AttributedText) bool {
 // Equal reports whether a and b describe the same styled text span.
 func (a TextSpan) Equal(b TextSpan) bool {
 	return a.Start == b.Start && a.End == b.End && a.Style.Equal(b.Style) &&
-		a.Cursor == b.Cursor && a.Link == b.Link && a.Hidden == b.Hidden && a.Padded == b.Padded &&
+		a.Cursor == b.Cursor && a.Link == b.Link && a.ContextMenu == b.ContextMenu && a.Hidden == b.Hidden && a.Padded == b.Padded &&
 		a.Background == b.Background && a.Copy == b.Copy &&
 		ClipboardItemEqual(a.CopyItem, b.CopyItem)
 }

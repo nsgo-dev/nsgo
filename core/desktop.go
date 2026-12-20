@@ -624,6 +624,10 @@ func (cx *Scope) SetWindowExcludedFromCapture(on bool) {
 // desktop.MenuItem.
 type MenuItem struct {
 	Label string
+	// Subtitle is an optional second line shown under an action item's Label
+	// in the system's secondary text on iOS and macOS 14.4+; ignored on
+	// submenus, separators and other targets.
+	Subtitle string
 	// Icon is an optional icon shown beside the item in native menus on macOS, Windows and Linux.
 	Icon MenuIcon
 	// Shortcut is in OnKey's form, such as "mod+n".
@@ -728,7 +732,7 @@ func sameMenu(a, b []driver.MenuEntry) bool {
 	}
 	for i := range a {
 		x, y := &a[i], &b[i]
-		if (x.ID == 0) != (y.ID == 0) || x.Label != y.Label || x.Shortcut != y.Shortcut || x.Role != y.Role ||
+		if (x.ID == 0) != (y.ID == 0) || x.Label != y.Label || x.Subtitle != y.Subtitle || x.Shortcut != y.Shortcut || x.Role != y.Role ||
 			x.Disabled != y.Disabled || x.Checkable != y.Checkable || x.Checked != y.Checked || x.Radio != y.Radio ||
 			x.Separator != y.Separator || x.NotInText != y.NotInText || !x.Icon.Equal(y.Icon) || !sameMenu(x.Items, y.Items) {
 			return false
@@ -963,6 +967,9 @@ func (t *Tree) viewMenuEntries(items []MenuItem, owner *Scope, actions map[uint3
 	for _, it := range items {
 		e := driver.MenuEntry{Label: it.Label, Role: it.Role, Disabled: it.Disabled,
 			Checkable: it.Checkable || it.Checked || it.Radio, Checked: it.Checked, Radio: it.Radio, Separator: it.Separator}
+		if len(it.Items) == 0 && !it.Separator && !it.Role.HoldsMenu() {
+			e.Subtitle = it.Subtitle
+		}
 		if e.Label == "" {
 			e.Label = it.Role.Label()
 		}
@@ -992,6 +999,9 @@ func (t *Tree) menuEntries(items []MenuItem, owner *Scope, actions map[uint32]me
 		}
 		e := driver.MenuEntry{Label: it.Label, Icon: icon, Shortcut: it.Shortcut, Role: it.Role, Disabled: it.Disabled,
 			Checkable: it.Checkable || it.Checked || it.Radio, Checked: it.Checked, Radio: it.Radio, Separator: it.Separator}
+		if len(it.Items) == 0 && !it.Separator && !it.Role.HoldsMenu() {
+			e.Subtitle = it.Subtitle
+		}
 		if e.Label == "" {
 			e.Label = it.Role.Label()
 		}

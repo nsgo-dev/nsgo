@@ -74,3 +74,37 @@ func TestMenuButtonDisabledOpensNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestMenuButtonCarriesItemSubtitle(t *testing.T) {
+	appFn := func(*core.Scope) core.Node {
+		return MenuButton{
+			TestID: "arrange", Label: "Arrange",
+			Style: core.Style{Width: core.Pt(80), Height: core.Pt(30)},
+			Items: func() []core.MenuItem {
+				return []core.MenuItem{
+					{Label: "Share", Subtitle: "AirDrop, Messages, Mail", OnSelect: func() {}},
+					{Label: "More", Subtitle: "ignored", Items: []core.MenuItem{
+						{Label: "Export", Subtitle: "PDF", OnSelect: func() {}},
+					}},
+				}
+			},
+		}
+	}
+	mac := nsgotest.Start(t, appFn, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
+	mac.Press("id:arrange")
+	if got := mac.PopupMenu[0].Subtitle; got != "AirDrop, Messages, Mail" {
+		t.Fatalf("macOS PopupMenu[0].Subtitle = %q", got)
+	}
+	if got := mac.PopupMenu[1].Subtitle; got != "" {
+		t.Fatalf("macOS submenu kept Subtitle = %q", got)
+	}
+	if got := mac.PopupMenu[1].Items[0].Subtitle; got != "PDF" {
+		t.Fatalf("macOS nested action Subtitle = %q", got)
+	}
+
+	ios := nsgotest.Start(t, appFn, nsgotest.Environment(core.Environment{OS: core.OSIOS}))
+	b := ios.Find("id:arrange")
+	if got := b.Menu[0].Subtitle; got != "AirDrop, Messages, Mail" || b.Menu[1].Subtitle != "" || b.Menu[1].Items[0].Subtitle != "PDF" {
+		t.Fatalf("iOS view menu subtitles = %+v", b.Menu)
+	}
+}

@@ -48,6 +48,9 @@ type hoistNode struct {
 	// beyond is set while an overlay shows past the window
 	// (ViewProps.BeyondWindow).
 	beyond *beyondState
+	// closing is true while Overlay.Closing returns true: presses outside,
+	// Escape and Android back pass through to what is under the overlay.
+	closing bool
 }
 
 // overlayAnchorSample holds the native animated translations sampled for an
@@ -396,6 +399,15 @@ func (t *Tree) mountOverlay(cx *Scope, parent *node, o Overlay) {
 	n.setHandlers(handlers{pressOutside: o.OnPressOutside, cancel: o.OnCancel, transitionEnd: o.OnTransitionEnd,
 		mouseEnter: o.OnMouseEnter, mouseLeave: o.OnMouseLeave, focus: o.OnFocus, blur: o.OnBlur,
 		focusIn: o.OnFocusIn, focusOut: o.OnFocusOut, keyDown: o.OnKeyDown})
+	if closingFn := o.Closing; closingFn != nil {
+		cx.renderEffect(func() {
+			if closing := closingFn(); closing != h.closing {
+				h.closing = closing
+				t.pointerStyled, t.pointersMoved = true, true
+				t.mark(n)
+			}
+		})
+	}
 	n.setProps(driver.ViewProps{Role: o.Role, Label: o.Label, Description: o.AccessibilityDescription, TestID: o.TestID, PointerEvents: o.PointerEvents})
 	t.setDescribedBy(n, o.DescribedBy)
 	t.bindAccessibility(cx, n, a11y{labelFunc: o.LabelFunc, descriptionFunc: o.AccessibilityDescriptionFunc, hidden: o.AccessibilityElementsHidden})
@@ -1500,14 +1512,16 @@ func (t *Tree) shownIn(n *node) *node {
 	return nil
 }
 
-// listensForCancel reports whether overlay n hears back: it is shown and listens, and the focus is within its owner if Confine confined it.
+// listensForCancel reports whether overlay n hears back: it is shown, not
+// closing, and listens, and the focus is within its owner if Confine confined it.
 func (t *Tree) listensForCancel(n *node) bool {
-	return !n.deleted && n.h.cancel != nil && !hiddenIn(n) && t.focusWithin(confinement(n.owner))
+	return !n.deleted && n.h.cancel != nil && !hiddenIn(n) && (n.hoist == nil || !n.hoist.closing) && t.focusWithin(confinement(n.owner))
 }
 
-// pressOutside reports a press outside overlay n unless it landed on its anchor or on what takes presses in an overlay above it.
+// pressOutside reports a press outside overlay n unless it is closing, or the
+// press landed on its anchor or on what takes presses in a non-closing overlay above it.
 func (t *Tree) pressOutside(n *node, at Point) {
-	if n.h.pressOutside == nil || hiddenIn(n) {
+	if n.h.pressOutside == nil || hiddenIn(n) || n.hoist.closing {
 		return
 	}
 	// Its anchor's whole box, what a press on it reaches.
@@ -1522,7 +1536,7 @@ func (t *Tree) pressOutside(n *node, at Point) {
 				above = true
 				continue
 			}
-			if above && !o.deleted && !o.hidden && t.takes(o, at) {
+			if above && !o.deleted && !o.hidden && !o.hoist.closing && t.takes(o, at) {
 				return
 			}
 		}

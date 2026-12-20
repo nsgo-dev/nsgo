@@ -811,6 +811,17 @@ func (w *window) pressOutside(at driver.Point) {
 	}
 }
 
+// contextIndexAt returns the UTF-8 byte offset of the glyph under surface
+// point at in text view v, or -1 outside its glyphs.
+func (v *view) contextIndexAt(at driver.Point) int {
+	l, ok := v.text.(*textLayout)
+	if !ok || l == nil {
+		return -1
+	}
+	local := v.surfacePoint(at)
+	return l.glyphAt(local.X-v.content.Origin.X, local.Y-v.content.Origin.Y)
+}
+
 // contextMenu reports a secondary click at p to the view under it that
 // asks for it, at p in the view's coordinates.
 func (w *window) contextMenu(at driver.Point) {
@@ -818,9 +829,27 @@ func (w *window) contextMenu(at driver.Point) {
 	if root == nil || w.inputMenuAt(at, w.down.Modifiers) {
 		return
 	}
-	if v := viewAt(root, at, func(v *view) bool { return v.events.Has(driver.EventContextMenu) }); v != nil {
-		w.engine.Dispatch(driver.Event{Kind: driver.EventContextMenu, ID: v.id,
-			Point: v.surfacePoint(at), Page: at, Modifiers: w.down.Modifiers})
+	idx := 0
+	v := viewAt(root, at, func(v *view) bool {
+		if !v.events.Has(driver.EventContextMenu) {
+			return false
+		}
+		if v.kind == driver.KindText {
+			i := v.contextIndexAt(at)
+			if !driver.ContextMenuAt(v.spans, i) {
+				return false
+			}
+			idx = i
+		}
+		return true
+	})
+	if v != nil {
+		ev := driver.Event{Kind: driver.EventContextMenu, ID: v.id,
+			Point: v.surfacePoint(at), Page: at, Modifiers: w.down.Modifiers}
+		if v.kind == driver.KindText {
+			ev.Index = idx
+		}
+		w.engine.Dispatch(ev)
 	}
 }
 

@@ -14,8 +14,10 @@ import (
 // Trigger's look and content draw. Pressing the trigger opens and closes
 // it; pressing outside or Escape closes it.
 type Popover struct {
-	Open         func() bool
-	OnOpenChange func(open bool, reason base.Reason)
+	Open                  func() bool
+	OnOpenChange          func(open bool, reason base.Reason)
+	OnCancel              func()
+	NoCloseOnPressOutside bool
 	// Trigger is the trigger's look and content, and its Disabled the
 	// trigger's, as base.Popover's; its OnPress goes unused for Popover's.
 	Trigger Button
@@ -38,7 +40,7 @@ type Popover struct {
 func (p Popover) Render(cx *core.Scope) core.Node {
 	style, focus, face := p.Trigger.parts(cx)
 	label, labelFunc := triggerLabel(p.Label, p.LabelFunc, p.Trigger)
-	return base.Popover{Open: p.Open, OnOpenChange: p.OnOpenChange, Disabled: p.Trigger.Disabled, OnPress: p.OnPress,
+	return base.Popover{Open: p.Open, OnOpenChange: p.OnOpenChange, OnCancel: p.OnCancel, NoCloseOnPressOutside: p.NoCloseOnPressOutside, Disabled: p.Trigger.Disabled, OnPress: p.OnPress,
 		Placement: p.Placement, Align: p.Align, Offset: 4, Margin: 8,
 		Style: style, StyleFunc: focus, Trigger: face,
 		PopupStyle: core.Style{Padding: core.All(12), Gap: 8, MinWidth: core.Pt(200), MaxWidth: core.Pt(360), Transition: popupPop},

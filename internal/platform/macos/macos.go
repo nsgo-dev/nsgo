@@ -4383,27 +4383,45 @@ func (v *view) indexAt(p apple.CGPoint) int {
 // context menus, and passes it on otherwise.
 func rightMouseDown(self objc.ID, cmd objc.SEL, event objc.ID) {
 	var target *view
+	var idx int
 	if v := views[self]; v != nil {
-		target = v.surface.contextView(event)
+		target, idx = v.surface.contextViewAt(event)
 	}
 	if target == nil {
 		apple.Super(self, cmd, event)
 		return
 	}
-	target.report(target.pointer(driver.EventContextMenu, event))
+	ev := target.pointer(driver.EventContextMenu, event)
+	if target.kind == driver.KindText {
+		ev.Index = idx
+	}
+	target.report(ev)
 }
 
 // contextView is the nearest view around the point of event that listens
 // for context menus. The hit test gives AppKit a pressable view, which may
 // hold the one listening, as a list's row holds its content.
 func (s *surface) contextView(event objc.ID) *view {
+	v, _ := s.contextViewAt(event)
+	return v
+}
+
+func (s *surface) contextViewAt(event objc.ID) (*view, int) {
+	loc := eventLocation(event)
 	stop := objc.ID(apple.Msg(s.native, selSuperview))
-	for n := s.hitAt(eventLocation(event)); n != 0 && n != stop; n = objc.ID(apple.Msg(n, selSuperview)) {
+	for n := s.hitAt(loc); n != 0 && n != stop; n = objc.ID(apple.Msg(n, selSuperview)) {
 		if v := views[n]; v != nil && v.native == n && v.events.Has(driver.EventContextMenu) {
-			return v
+			if v.kind == driver.KindText {
+				idx := v.indexAt(v.windowPoint(loc))
+				if !driver.ContextMenuAt(v.spans, idx) {
+					continue
+				}
+				return v, idx
+			}
+			return v, 0
 		}
 	}
-	return nil
+	return nil, -1
 }
 
 // cursorUpdate sets the cursor of the view under the mouse, which

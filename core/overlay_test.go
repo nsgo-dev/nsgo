@@ -801,3 +801,71 @@ func TestOverlayCoverAlignsWiderPopup(t *testing.T) {
 		})
 	}
 }
+
+func TestOverlayClosingPassesPressOutsideAndCancelThrough(t *testing.T) {
+	var closing *Signal[bool]
+	var lowerCancel, upperCancel, lowerOutside, upperOutside int
+	h := newHost(t, Size{Width: 400, Height: 300}, func(cx *Scope) Node {
+		closing = NewSignal(cx, false)
+		return View{Style: Style{Width: Pt(400), Height: Pt(300)}, Children: []Node{
+			Overlay{
+				TestID:         "lower",
+				Style:          Style{Position: Absolute, Left: Pt(10), Top: Pt(10), Width: Pt(80), Height: Pt(40)},
+				OnCancel:       func() { lowerCancel++ },
+				OnPressOutside: func(Point) { lowerOutside++ },
+			},
+			Overlay{
+				TestID:         "upper",
+				Closing:        closing.Get,
+				Style:          Style{Position: Absolute, Left: Pt(120), Top: Pt(10), Width: Pt(80), Height: Pt(40)},
+				OnCancel:       func() { upperCancel++ },
+				OnPressOutside: func(Point) { upperOutside++ },
+			},
+		}}
+	})
+	h.commit()
+	lower, upper := h.find("lower"), h.find("upper")
+	if !upper.events().Has(driver.EventPressOutside) {
+		t.Fatal("open overlay does not subscribe to EventPressOutside")
+	}
+	// While open: Escape hits upper, and a press inside upper does not count as outside lower.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBack})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressOutside, ID: lower.id, Point: Point{X: 150, Y: 20}})
+	if upperCancel != 1 || lowerCancel != 0 || lowerOutside != 0 {
+		t.Fatalf("while open: upperCancel=%d lowerCancel=%d lowerOutside=%d", upperCancel, lowerCancel, lowerOutside)
+	}
+
+	// While closing: PointerEventsNone passes presses through, EventPressOutside drops,
+	// Escape goes to lower, queued PressOutside is ignored, and presses inside upper's
+	// box pass through to lower's OnPressOutside.
+	closing.Set(true)
+	h.commit()
+	if upper.props.PointerEvents != PointerEventsNone {
+		t.Fatalf("closing overlay PointerEvents = %v, want PointerEventsNone", upper.props.PointerEvents)
+	}
+	if upper.events().Has(driver.EventPressOutside) {
+		t.Fatal("closing overlay still subscribes to EventPressOutside")
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBack})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressOutside, ID: upper.id, Point: Point{X: 300, Y: 200}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressOutside, ID: lower.id, Point: Point{X: 150, Y: 20}})
+	if upperCancel != 1 || lowerCancel != 1 || upperOutside != 0 || lowerOutside != 1 {
+		t.Fatalf("while closing: upperCancel=%d lowerCancel=%d upperOutside=%d lowerOutside=%d",
+			upperCancel, lowerCancel, upperOutside, lowerOutside)
+	}
+
+	// Clearing closing restores both.
+	closing.Set(false)
+	h.commit()
+	if upper.props.PointerEvents != PointerEventsAuto {
+		t.Fatalf("reopened overlay PointerEvents = %v, want PointerEventsAuto", upper.props.PointerEvents)
+	}
+	if !upper.events().Has(driver.EventPressOutside) {
+		t.Fatal("reopened overlay did not restore EventPressOutside")
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventBack})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressOutside, ID: upper.id, Point: Point{X: 300, Y: 200}})
+	if upperCancel != 2 || upperOutside != 1 {
+		t.Fatalf("after clearing closing: upperCancel=%d upperOutside=%d", upperCancel, upperOutside)
+	}
+}

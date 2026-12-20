@@ -1013,17 +1013,18 @@ func fontMultiplier(scale float32, noScale bool, maxScale float32) float32 {
 }
 
 type spanNode struct {
-	content  string
-	copyItem *driver.ClipboardItem
-	testID   string
-	style    Style
-	press    func(PressEvent)
-	long     func(PressEvent)
-	enter    func(MouseEvent)
-	leave    func(MouseEvent)
-	tip      Node
-	attach   *node        // the view of an attachment
-	cls      *spanClasses // its classes, when it has any
+	content     string
+	copyItem    *driver.ClipboardItem
+	testID      string
+	style       Style
+	press       func(PressEvent)
+	long        func(PressEvent)
+	contextMenu func(ContextMenuEvent)
+	enter       func(MouseEvent)
+	leave       func(MouseEvent)
+	tip         Node
+	attach      *node        // the view of an attachment
+	cls         *spanClasses // its classes, when it has any
 	// made is, for an attachment a SpansFunc mounted, the span its view was made of, which the spans that follow keep the view for when they hold the same; scope owns that view.
 	made  *Span
 	scope *Scope
@@ -2553,6 +2554,10 @@ func (t *Tree) updatePointerEvents() {
 	}
 	var mark func(n *node, none bool) bool
 	mark = func(n *node, none bool) bool {
+		if n.hoist != nil && n.hoist.closing {
+			n.pointerNone, n.pointerTarget = true, false
+			return false
+		}
 		own := cmpOr(n.style.PointerEvents, n.ownPointer)
 		switch own {
 		case PointerEventsNone:
@@ -2574,6 +2579,13 @@ func (t *Tree) updatePointerEvents() {
 	}
 	var apply func(n *node, covered bool)
 	apply = func(n *node, covered bool) {
+		if n.hoist != nil && n.hoist.closing {
+			if n.props.PointerEvents != PointerEventsNone {
+				n.ownProps().PointerEvents = PointerEventsNone
+				t.touch(n)
+			}
+			return
+		}
 		v := cmpOr(n.style.PointerEvents, n.ownPointer)
 		switch {
 		case n.pointerNone && n.pointerTarget:
@@ -2845,7 +2857,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 	t.setLabels(n, v.LabelFor, v.LabelledBy)
 	t.bindClasses(cx, n, v.Class, v.ClassFunc)
 	t.bindStyle(cx, n, v.Style, v.StyleFunc)
-	n.setHandlers(handlers{press: v.OnPress, longPress: v.OnLongPress, layout: v.OnLayout})
+	n.setHandlers(handlers{press: v.OnPress, longPress: v.OnLongPress, contextMenu: v.OnContextMenu, layout: v.OnLayout})
 	role := v.Role
 	if role == RoleNone {
 		role = RoleText
@@ -2940,6 +2952,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 					(old.cls == nil || old.cls.list.class == spans[i].Class) && reflect.DeepEqual(spans[i].Style, own) &&
 					(spans[i].OnPress == nil) == (old.press == nil) &&
 					(spans[i].OnLongPress == nil) == (old.long == nil) &&
+					(spans[i].OnContextMenu == nil) == (old.contextMenu == nil) &&
 					(spans[i].OnMouseEnter == nil) == (old.enter == nil) &&
 					(spans[i].OnMouseLeave == nil) == (old.leave == nil) &&
 					(spans[i].Tooltip == nil) == (old.tip == nil)
@@ -2949,12 +2962,13 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 				for i, sp := range spans {
 					if sp.Attachment == nil {
 						old := &n.text.spans[i]
-						old.press, old.long, old.enter, old.leave, old.tip = sp.OnPress, sp.OnLongPress, sp.OnMouseEnter, sp.OnMouseLeave, sp.Tooltip
+						old.press, old.long, old.contextMenu, old.enter, old.leave, old.tip = sp.OnPress, sp.OnLongPress, sp.OnContextMenu, sp.OnMouseEnter, sp.OnMouseLeave, sp.Tooltip
 						t.listenForSpan(cx, n, old)
 					}
 				}
 				return
 			}
+			hadCtx := n.text.hasSpanContextMenu()
 			// Each attachment the spans still hold keeps its view, whatever text lies around it and wherever it moves; the others go, and the new ones are made, each in a scope of its own.
 			var olds []spanNode
 			for _, sp := range n.text.spans {
@@ -3014,6 +3028,9 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 				t.childrenChanged(n)
 			}
 			t.followSpanClasses(n)
+			if n.created && hadCtx != n.text.hasSpanContextMenu() {
+				t.mark(n)
+			}
 			n.text.stale = true
 			t.markResolve(n)
 		})
@@ -3874,8 +3891,16 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		if in := n.input; in != nil {
 			in.edits = EditAction(ev.Count)
 		}
-		if h.contextMenu != nil && !n.labelProps().Disabled {
-			t.within(n.owner, func() { h.contextMenu(ContextMenuEvent{ev.Point, ev.Page, ev.Modifiers}) })
+		if !n.labelProps().Disabled {
+			if tn := n.text; tn != nil && len(tn.spans) > 0 {
+				if sp := tn.spanAt(ev.Index); sp != nil && sp.contextMenu != nil && sp.style.Visibility != VisibilityHidden {
+					t.within(n.owner, func() { sp.contextMenu(ContextMenuEvent{ev.Point, ev.Page, ev.Modifiers}) })
+					break
+				}
+			}
+			if h.contextMenu != nil {
+				t.within(n.owner, func() { h.contextMenu(ContextMenuEvent{ev.Point, ev.Page, ev.Modifiers}) })
+			}
 		}
 	case driver.EventPressOutside:
 		if n.hoist != nil && t.overlayOps != nil {
@@ -3999,7 +4024,19 @@ func (t *Tree) Dispatch(ev driver.Event) {
 // styled style.
 func textSpan(sp Span, content string, style Style, cls *spanClasses) spanNode {
 	return spanNode{content: content, testID: sp.TestID, style: style, press: sp.OnPress, long: sp.OnLongPress,
-		enter: sp.OnMouseEnter, leave: sp.OnMouseLeave, tip: sp.Tooltip, cls: cls}
+		contextMenu: sp.OnContextMenu, enter: sp.OnMouseEnter, leave: sp.OnMouseLeave, tip: sp.Tooltip, cls: cls}
+}
+
+func (tn *textNode) hasSpanContextMenu() bool {
+	if tn == nil {
+		return false
+	}
+	for i := range tn.spans {
+		if tn.spans[i].attach == nil && tn.spans[i].contextMenu != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // spanMouse is where the mouse is on the spans of a text.
@@ -4544,7 +4581,7 @@ func (n *node) events() driver.EventMask {
 	h, s := n.h, n.style
 	if h == &noHandlers && n.cls == nil && n.nodeExtra == &zeroExtra &&
 		!n.panning && !n.pinching && !n.rotating && !n.props.Focusable && n.props.DragFiles == nil &&
-		n.kind != driver.KindInput && n.kind != driver.KindWeb &&
+		n.kind != driver.KindInput && n.kind != driver.KindWeb && !n.text.hasSpanContextMenu() &&
 		s.Group == "" && s.Hover == nil && s.Focus == nil && s.FocusVisible == nil && s.Active == nil {
 		return 0
 	}
@@ -4587,8 +4624,8 @@ func (n *node) events() driver.EventMask {
 	bit(driver.EventKeyDown, h.keyDown != nil || h.keyUp != nil)
 	bit(driver.EventSubmitEditing, h.submit != nil)
 	bit(driver.EventScroll, h.scroll != nil)
-	bit(driver.EventPressOutside, h.pressOutside != nil)
-	bit(driver.EventContextMenu, h.contextMenu != nil)
+	bit(driver.EventPressOutside, h.pressOutside != nil && (n.hoist == nil || !n.hoist.closing))
+	bit(driver.EventContextMenu, h.contextMenu != nil || n.text.hasSpanContextMenu())
 	bit(driver.EventLoadStart, h.loadStart != nil)
 	bit(driver.EventProgress, h.progress != nil)
 	bit(driver.EventLoad, h.load != nil)

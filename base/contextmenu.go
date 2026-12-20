@@ -1,9 +1,106 @@
 package base
 
 import (
+	"sync"
+	"time"
+
 	"github.com/nsgo-dev/nsgo/base/internal/parts"
 	"github.com/nsgo-dev/nsgo/core"
 )
+
+// activeContextMenus tracks the single open drawn ContextMenu per core.Env so
+// opening another ContextMenu closes the previous one with ReasonPressOutside.
+// Entries are removed when closed or disposed, keeping no state across engines.
+type activeContextMenu struct {
+	token *int
+	close func()
+}
+
+var (
+	activeContextMenusMu sync.Mutex
+	activeContextMenus   = map[*core.Env]activeContextMenu{}
+)
+
+func claimActiveContextMenu(env *core.Env, token *int, closeFn func()) {
+	activeContextMenusMu.Lock()
+	prev := activeContextMenus[env]
+	activeContextMenus[env] = activeContextMenu{token: token, close: closeFn}
+	activeContextMenusMu.Unlock()
+	if prev.token != nil && prev.token != token && prev.close != nil {
+		prev.close()
+	}
+}
+
+func closeOtherContextMenu(env *core.Env, token *int) {
+	activeContextMenusMu.Lock()
+	prev := activeContextMenus[env]
+	if prev.token != nil && prev.token != token {
+		delete(activeContextMenus, env)
+	}
+	activeContextMenusMu.Unlock()
+	if prev.token != nil && prev.token != token && prev.close != nil {
+		prev.close()
+	}
+}
+
+func releaseActiveContextMenu(env *core.Env, token *int) {
+	activeContextMenusMu.Lock()
+	if cur := activeContextMenus[env]; cur.token == token {
+		delete(activeContextMenus, env)
+	}
+	activeContextMenusMu.Unlock()
+}
+
+// touchHold tracks a single-finger long-press hold: it arms menuHold on
+// TouchStart, cancels on movement past menuSlop or TouchCancel, and opens
+// immediately on TouchEnd if the touch duration has already reached menuHold
+// before the timer fired (longbridge/nsh#5968).
+type touchHold struct {
+	stop  func() bool
+	at    core.Point
+	start time.Duration
+}
+
+func (h *touchHold) cancel() {
+	if h.stop != nil {
+		h.stop()
+		h.stop = nil
+	}
+}
+
+func (h *touchHold) handle(cx *core.Scope, e core.TouchEvent, open func(core.Point)) {
+	if len(e.Touches) == 0 {
+		return
+	}
+	at := e.Touches[0].PagePosition
+	switch e.Phase {
+	case core.TouchStart:
+		h.cancel()
+		if len(e.Touches) != 1 {
+			return
+		}
+		h.at = at
+		h.start = e.Time
+		h.stop = cx.AfterFunc(menuHold, func() {
+			h.stop = nil
+			open(h.at)
+		})
+	case core.TouchMove:
+		if dx, dy := at.X-h.at.X, at.Y-h.at.Y; dx*dx+dy*dy > menuSlopSquared {
+			h.cancel()
+		}
+	case core.TouchEnd:
+		if h.stop != nil && e.Time >= h.start && e.Time-h.start >= menuHold {
+			at := h.at
+			h.cancel()
+			open(at)
+			return
+		}
+		h.cancel()
+	default:
+		h.cancel()
+	}
+}
 
 // ContextMenu opens a menu of MenuItems about its trigger, at the pointer
 // or as a sheet as Presentation says: a secondary click opens it, and on
@@ -22,6 +119,12 @@ type ContextMenu struct {
 	Disabled   bool
 	// Presentation is a popup at the pointer, or a sheet.
 	Presentation Presentation
+	// NoCloseOnPressOutside keeps a popup context menu open on presses outside;
+	// OnCancel still hears them. Secondary-clicking another ContextMenu's trigger
+	// still closes this one with ReasonPressOutside so only one drawn context
+	// menu stays open at a time. A menu presented as a sheet still closes on
+	// backdrop presses.
+	NoCloseOnPressOutside bool
 
 	// Offset and Margin place the popup beside the pointer.
 	Offset, Margin core.Points
@@ -52,53 +155,45 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 	st := newPopup(cx, m.Open, false, m.OnOpenChange, m.OnOpen, m.OnClose)
 	st.onCancel = m.OnCancel
 	point := core.NewSignal(cx, core.Point{})
+	reset := core.NewSignal(cx, 0)
 	triggerRef := new(core.Ref)
+	env := cx.Env()
+	token := new(int)
+	closeSelf := func() { st.set(false, ReasonPressOutside) }
+	cx.Effect(func() {
+		if st.open() {
+			cx.Untrack(func() { claimActiveContextMenu(env, token, closeSelf) })
+		} else {
+			releaseActiveContextMenu(env, token)
+		}
+	})
+	cx.Cleanup(func() { releaseActiveContextMenu(env, token) })
 	open := func(at core.Point, r Reason) {
 		if m.Disabled {
 			return
 		}
+		closeOtherContextMenu(env, token)
 		if r == ReasonLongPress {
 			triggerRef.CancelPress()
 		}
+		wasOpen := core.Untracked(cx, st.open)
 		point.Set(at)
+		if wasOpen {
+			reset.Set(reset.GetUntracked() + 1)
+		}
 		st.set(true, r)
 	}
-	var stopHold func() bool
-	var holdAt core.Point
-	endHold := func() {
-		if stopHold != nil {
-			stopHold()
-			stopHold = nil
-		}
-	}
+	var hold touchHold
 	return core.Group{
 		core.View{Ref: triggerRef, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, TestID: m.TestID, OnLayout: m.OnLayout, Tooltip: m.Tooltip,
 			OnContextMenu: func(e core.ContextMenuEvent) { open(e.PagePosition, ReasonContextMenu) },
 			// Observed, never claimed: shorter taps and scroll views go on,
 			// while a hold that opens the menu cancels the trigger's press.
 			OnTouch: func(e core.TouchEvent) {
-				if cx.Env().Desktop() || len(e.Touches) == 0 {
+				if core.Untracked(cx, env.Desktop) {
 					return
 				}
-				at := e.Touches[0].PagePosition
-				switch e.Phase {
-				case core.TouchStart:
-					endHold()
-					if len(e.Touches) != 1 {
-						return
-					}
-					holdAt = at
-					stopHold = cx.AfterFunc(menuHold, func() {
-						stopHold = nil
-						open(holdAt, ReasonLongPress)
-					})
-				case core.TouchMove:
-					if dx, dy := at.X-holdAt.X, at.Y-holdAt.Y; dx*dx+dy*dy > menuSlopSquared {
-						endHold()
-					}
-				default:
-					endHold()
-				}
+				hold.handle(cx, e, func(at core.Point) { open(at, ReasonLongPress) })
 			},
 			Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 				// The inputs in the trigger open this menu in place of the platform's.
@@ -108,8 +203,10 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 				return m.Trigger
 			})}},
 		menuSurface(cx, st, nil, point, menuParts{placement: core.PlaceBottom, align: core.AlignStart, onPosition: m.OnPosition,
-			presentation: m.Presentation,
-			offset:       m.Offset, margin: m.Margin, popup: parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),
+			presentation:          m.Presentation,
+			noCloseOnPressOutside: m.NoCloseOnPressOutside,
+			reset:                 reset,
+			offset:                m.Offset, margin: m.Margin, popup: parts.Of(m.PopupClass, m.PopupStyle, m.PopupStyleFunc),
 			backdrop: parts.Of(m.BackdropClass, m.BackdropStyle, m.BackdropStyleFunc),
 			starting: parts.Part{Class: m.StartingClass, Style: m.StartingStyle},
 			ending:   parts.Part{Class: m.EndingClass, Style: m.EndingStyle}}, newMenuLevel(cx), m.Children),

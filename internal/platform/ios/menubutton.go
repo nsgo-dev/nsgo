@@ -114,6 +114,9 @@ func (s *surface) menuSection(entries []driver.MenuEntry) objc.ID {
 		action := objc.ID(apple.Class("UIAction")).Send(sel("actionWithTitle:image:identifier:handler:"),
 			apple.NSString(e.Label), objc.ID(0), objc.ID(0), handler)
 		handler.Release()
+		if e.Subtitle != "" {
+			action.Send(sel("setSubtitle:"), apple.NSString(e.Subtitle))
+		}
 		if e.Disabled || id == 0 {
 			action.Send(sel("setAttributes:"), menuElementAttributeDisabled)
 		}

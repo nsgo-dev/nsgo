@@ -424,8 +424,24 @@ func (a *App) half(selector string, kind driver.EventKind) {
 	a.t.Helper()
 	a.step("%s(%s)", map[driver.EventKind]string{driver.EventPressDown: "pressDown", driver.EventPressUp: "pressUp",
 		driver.EventContextMenu: "rightClick"}[kind], selector)
+	var match *View
+	var index int
 	v := a.pick(selector, "view hearing it", func(m *View) (*View, bool) {
-		t := m.upTo(func(v *View) bool { return v.Events.Has(kind) })
+		match = m
+		index = 0
+		t := m.upTo(func(v *View) bool {
+			if !v.Events.Has(kind) {
+				return false
+			}
+			if kind == driver.EventContextMenu && v == m && v.Kind == KindText && len(v.Spans) > 0 {
+				i := a.charsAt(selector, v)
+				if !driver.ContextMenuAt(v.Spans, i) {
+					return false
+				}
+				index = i
+			}
+			return true
+		})
 		return t, t != nil && (kind == driver.EventContextMenu || !m.disabled(t))
 	})
 	_, at := v.center()
@@ -434,6 +450,9 @@ func (a *App) half(selector string, kind driver.EventKind) {
 	ev.Kind = kind
 	if kind == driver.EventContextMenu {
 		ev.Count = 0
+		if v == match && v.Kind == KindText {
+			ev.Index = index
+		}
 		if v.Kind == KindInput {
 			ev.Count = uint32(a.inputEdits(v))
 		}
@@ -572,9 +591,22 @@ func (a *App) RightClick(selector string) {
 func (a *App) RightClickAt(selector string, at driver.Point) {
 	a.t.Helper()
 	a.step("rightClickAt(%s, %v, %v)", selector, at.X, at.Y)
-	hears := func(v *View) bool { return v.Events.Has(driver.EventContextMenu) }
 	m := a.pick(selector, "view", func(m *View) (*View, bool) { return m, true })
 	page := m.pagePoint(at)
+	idx := 0
+	hears := func(v *View) bool {
+		if !v.Events.Has(driver.EventContextMenu) {
+			return false
+		}
+		if v.Kind == KindText && len(v.Spans) > 0 {
+			i := v.textIndexAt(page)
+			if !driver.ContextMenuAt(v.Spans, i) {
+				return false
+			}
+			idx = i
+		}
+		return true
+	}
 	v := a.viewAt(page, hears)
 	if v == nil {
 		v = m.upTo(hears)
@@ -592,6 +624,9 @@ func (a *App) RightClickAt(selector string, at driver.Point) {
 	ev := a.pressEvent(v, page)
 	ev.Kind = driver.EventContextMenu
 	ev.Count = 0
+	if v.Kind == KindText && len(v.Spans) > 0 {
+		ev.Index = idx
+	}
 	if v.Kind == KindInput {
 		ev.Count = uint32(a.inputEdits(v))
 	}

@@ -911,11 +911,12 @@ type richText struct {
 
 // span is a styled run of the text, from byte start to byte end.
 type span struct {
-	start, end int
-	style      map[string]string
-	language   string
-	link       bool
-	cursor     driver.Cursor
+	start, end  int
+	style       map[string]string
+	language    string
+	link        bool
+	contextMenu bool
+	cursor      driver.Cursor
 	// hidden marks a hidden span's element with data-hidden, which copySelection leaves out as the browser's copy does.
 	hidden bool
 }
@@ -1097,7 +1098,7 @@ func (s *surface) Prepare(t *driver.AttributedText) driver.PreparedText {
 			// and screen readers too.
 			css["visibility"] = "hidden"
 		}
-		spans = append(spans, span{start: start, end: end, style: css, language: sp.Style.Font.Language, link: sp.Link, cursor: sp.Cursor, hidden: sp.Hidden})
+		spans = append(spans, span{start: start, end: end, style: css, language: sp.Style.Font.Language, link: sp.Link, contextMenu: sp.ContextMenu, cursor: sp.Cursor, hidden: sp.Hidden})
 		at = end
 	}
 	var copies []string
@@ -4081,11 +4082,35 @@ func (s *surface) contextMenu(e js.Value) {
 			}
 			return
 		case v.events.Has(driver.EventContextMenu):
+			if v.kind == driver.KindText && v.layout != nil {
+				idx := s.textIndex(v, e)
+				if !webContextMenuAt(v.layout.spans, idx) {
+					continue
+				}
+				e.Call("preventDefault")
+				ev := s.pointer(v, driver.EventContextMenu, e)
+				ev.Index = idx
+				s.send(v, ev)
+				return
+			}
 			e.Call("preventDefault")
 			s.send(v, s.pointer(v, driver.EventContextMenu, e))
 			return
 		}
 	}
+}
+
+func webContextMenuAt(spans []span, i int) bool {
+	has := false
+	for _, sp := range spans {
+		if sp.contextMenu {
+			if !sp.hidden && i >= sp.start && i < sp.end {
+				return true
+			}
+			has = true
+		}
+	}
+	return !has
 }
 
 // keyDown presses a focused pressable view with Enter or Space.

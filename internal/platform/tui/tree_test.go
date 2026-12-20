@@ -324,3 +324,34 @@ func TestTreeApplyWindowDestroyInvokesQuit(t *testing.T) {
 		t.Fatalf("WindowDestroy triggered quit %d times, want 1", quits)
 	}
 }
+
+func TestCellContextMenuHitsInlineLinkAndBubblesOutside(t *testing.T) {
+	tr, events := fixture()
+	tr.views[1].events |= 1 << driver.EventContextMenu
+	at := driver.AttributedText{
+		Text:  "see docs now",
+		Spans: []driver.TextSpan{{Start: 0, End: 4}, {Start: 4, End: 8, ContextMenu: true}, {Start: 8, End: 12}},
+	}
+	layout := (textEngine{}).Prepare(&at).Layout(driver.Size{Width: 160, Height: 16})
+	tr.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 4, View: driver.KindText},
+		{Kind: driver.ItemInsert, ID: 4, Parent: 1},
+		{Kind: driver.ItemFrame, ID: 4, Frame: driver.Bounds{Origin: driver.Point{X: 0, Y: 0}, Size: driver.Size{Width: 160, Height: 16}}},
+		{Kind: driver.ItemEvents, ID: 4, Events: 1 << driver.EventContextMenu},
+		{Kind: driver.ItemText, ID: 4, Text: &driver.TextContent{Text: at.Text, Spans: at.Spans, Layout: layout, Content: driver.Bounds{Size: driver.Size{Width: 160, Height: 16}}}},
+	}})
+	*events = nil
+	// "docs" starts at cell 4 (x = 4*8 = 32..64).
+	tr.contextMenu(driver.Point{X: 36, Y: 4}, driver.Modifiers{})
+	// "see " is cells 0..3 (x = 4): non-link span must bubble to root view (ID 1).
+	tr.contextMenu(driver.Point{X: 4, Y: 4}, driver.Modifiers{})
+	if len(*events) != 2 {
+		t.Fatalf("events = %+v, want 2", *events)
+	}
+	if (*events)[0].Kind != driver.EventContextMenu || (*events)[0].ID != 4 || (*events)[0].Index != 4 {
+		t.Fatalf("link context menu = %+v, want ID=4 Index=4", (*events)[0])
+	}
+	if (*events)[1].Kind != driver.EventContextMenu || (*events)[1].ID != 1 {
+		t.Fatalf("plain text context menu = %+v, want bubbled to ID=1", (*events)[1])
+	}
+}

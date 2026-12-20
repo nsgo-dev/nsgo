@@ -114,6 +114,11 @@ func (s Submenu) Render(cx *core.Scope) core.Node {
 		}
 	}
 	isOpen := func() bool { return menu.openSub.Get() == id }
+	cx.Effect(func() {
+		if !isOpen() {
+			cx.Untrack(func() { inner.openSub.Set(0) })
+		}
+	})
 	// Its level's keys, and its trigger among its menu's items: Right
 	// opens it with the focus on its first item, and Left closes it with
 	// the focus back on the trigger.

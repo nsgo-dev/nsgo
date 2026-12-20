@@ -457,6 +457,6 @@ func (l Layer) Node() core.Node {
 			}
 		}
 		return core.Overlay{Class: l.Layer.Class, Style: parts.Cover.Merge(l.Layer.Style), StyleFunc: l.Layer.Fn,
-			PointerEvents: core.PointerEventsBoxNone, OnCancel: l.Cancel, Children: []core.Node{backdrop, panel}}
+			PointerEvents: core.PointerEventsBoxNone, OnCancel: l.Cancel, Closing: m.closing.Get, Children: []core.Node{backdrop, panel}}
 	}}
 }

@@ -413,7 +413,10 @@ type Text struct {
 	// OnLongPress runs when the text is held, after DelayLongPress's
 	// 500 ms.
 	OnLongPress func(PressEvent)
-	OnLayout    func(Bounds)
+	// OnContextMenu receives a secondary click in the text, when no span under
+	// the pointer handles it itself.
+	OnContextMenu func(ContextMenuEvent)
+	OnLayout      func(Bounds)
 	// OnTextLayout receives the text's lines each time it is laid out
 	// anew, after the commit.
 	OnTextLayout func(lines []TextLine)
@@ -453,6 +456,9 @@ type Span struct {
 	// over the Text's.
 	OnPress     func(PressEvent)
 	OnLongPress func(PressEvent)
+	// OnContextMenu receives a secondary click on the span's characters, over
+	// the Text's and enclosing views'.
+	OnContextMenu func(ContextMenuEvent)
 	// OnMouseEnter and OnMouseLeave follow the mouse onto the span's
 	// characters and off them, as one run across its lines.
 	OnMouseEnter, OnMouseLeave func(MouseEvent)
@@ -1267,6 +1273,10 @@ type Overlay struct {
 	// OnCancel receives Escape or back while it is the topmost overlay
 	// that listens.
 	OnCancel func()
+	// Closing, while it returns true (as an overlay stays mounted during its
+	// exit animation), passes presses outside, Escape and Android back through
+	// to what is under the overlay as if it were gone.
+	Closing func() bool
 	// OnMouseEnter and OnMouseLeave are View's.
 	OnMouseEnter, OnMouseLeave func(MouseEvent)
 	// Focusable, OnFocus, OnBlur, OnFocusIn, OnFocusOut and OnKeyDown are View's, for a popup that takes the focus itself.

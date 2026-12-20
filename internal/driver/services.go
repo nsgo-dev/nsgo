@@ -922,8 +922,11 @@ func (m MenuIcon) Clone() MenuIcon {
 // shortcut normalized and its role's label filled in. A role item without
 // a shortcut takes its role's, which the platform fills in.
 type MenuEntry struct {
-	ID        uint32
-	Label     string
+	ID    uint32
+	Label string
+	// Subtitle is an optional second line shown under an action item's Label
+	// on iOS and macOS 14.4+; ignored on submenus, separators and other targets.
+	Subtitle  string
 	Icon      MenuIcon
 	Shortcut  string
 	Role      MenuRole

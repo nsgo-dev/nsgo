@@ -310,3 +310,31 @@ func TestTheCurrentItemIsQueried(t *testing.T) {
 		t.Errorf("state:current found %d views after the page moved", len(got))
 	}
 }
+
+func TestRightClickHitsInlineLinkSpanAndBubblesOutside(t *testing.T) {
+	var hits []string
+	app := Start(t, func(*core.Scope) core.Node {
+		return core.View{
+			TestID:        "outer",
+			Style:         core.Style{Width: core.Pt(240), Height: core.Pt(40)},
+			OnContextMenu: func(core.ContextMenuEvent) { hits = append(hits, "outer") },
+			Children: []core.Node{
+				core.Text{
+					TestID: "para",
+					Spans: []core.Span{
+						{Content: "see "},
+						{Content: "docs", OnContextMenu: func(core.ContextMenuEvent) { hits = append(hits, "docs") }},
+						{Content: " here"},
+					},
+				},
+			},
+		}
+	}, Environment(driver.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	app.RightClick("text:docs")
+	app.RightClick("text:see ")
+	app.RightClickAt("id:para", driver.Point{X: 1, Y: 5})
+	if !slices.Equal(hits, []string{"docs", "outer", "outer"}) {
+		t.Fatalf("hits = %v, want [docs outer outer]", hits)
+	}
+}

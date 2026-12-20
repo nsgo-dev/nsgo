@@ -212,3 +212,26 @@ func (p *preparedText) lay(width driver.Points) (*textLayout, bool) {
 	}
 	return l, truncated
 }
+
+// indexAt returns the byte offset of the visible glyph covering p in the
+// text's content coordinates, or -1 outside all glyphs.
+func (l *textLayout) indexAt(p driver.Point) int {
+	if l == nil {
+		return -1
+	}
+	for _, line := range l.lines {
+		if p.Y < line.Bounds.Origin.Y || p.Y >= line.Bounds.Origin.Y+line.Bounds.Size.Height {
+			continue
+		}
+		for _, g := range l.glyphs {
+			if g.hidden || g.y != line.Bounds.Origin.Y {
+				continue
+			}
+			if p.X >= g.x && p.X < g.x+driver.Points(g.width)*cellWidth {
+				return g.start
+			}
+		}
+		return -1
+	}
+	return -1
+}
