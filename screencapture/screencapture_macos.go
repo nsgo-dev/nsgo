@@ -24,10 +24,10 @@ import (
 )
 
 const (
-	pixelFormatBGRA        = uint32(0x42475241) // kCVPixelFormatType_32BGRA
-	scStreamOutputScreen   = 0
-	scStreamOutputAudio    = 1
-	scFrameStatusComplete  = 0
+	pixelFormatBGRA       = uint32(0x42475241) // kCVPixelFormatType_32BGRA
+	scStreamOutputScreen  = 0
+	scStreamOutputAudio   = 1
+	scFrameStatusComplete = 0
 
 	cmSampleFlagAssure16ByteAlign = uint32(1)
 	audioFormatLinearPCM          = uint32(0x6c70636d) // 'lpcm'
@@ -36,12 +36,12 @@ const (
 	linearPCMFlagIsNonInterleaved = uint32(1 << 5)
 	macAudioSampleRate            = 48000
 	macAudioChannels              = 2
-	scFrameStatusStarted   = 4
-	scErrUserDeclined      = -3801
-	cvPixelBufferReadOnly  = 1
-	scPickerModeWindow     = uint(1 << 0)
-	scPickerModeDisplay    = uint(1 << 4)
-	scShareableStyleWindow = 1
+	scFrameStatusStarted          = 4
+	scErrUserDeclined             = -3801
+	cvPixelBufferReadOnly         = 1
+	scPickerModeWindow            = uint(1 << 0)
+	scPickerModeDisplay           = uint(1 << 4)
+	scShareableStyleWindow        = 1
 )
 
 type cgPoint struct {
@@ -553,6 +553,7 @@ type macCaptureSession struct {
 	stream           objc.ID
 	delegate         objc.ID
 	queue            uintptr
+	audioQueue       uintptr
 	writer           *macVideoWriter
 	hasFirstPTS      bool
 	firstPTS         time.Duration
@@ -714,20 +715,21 @@ func (s *macCaptureSession) startWithFilter(filter objc.ID, targetW, targetH, sc
 		s.deliverDone(Recording{}, addErr)
 		return
 	}
+	var audioQueue uintptr
 	if wantAudio {
-		var audioErr objc.ID
-		if ok := objc.Send[bool](stream, sel("addStreamOutput:type:sampleHandlerQueue:error:"), delegate, scStreamOutputAudio, queue, unsafe.Pointer(&audioErr)); !ok || audioErr != 0 {
-			stream.Send(selRelease)
-			delegate.Send(selRelease)
-			if queue != 0 {
-				mac.releaseQueue(queue)
+		audioQueue = mac.newQueue("dev.nsgo.screencapture.audio", 0)
+		if audioQueue != 0 {
+			var audioErr objc.ID
+			if ok := objc.Send[bool](stream, sel("addStreamOutput:type:sampleHandlerQueue:error:"), delegate, scStreamOutputAudio, audioQueue, unsafe.Pointer(&audioErr)); !ok || audioErr != 0 {
+				mac.releaseQueue(audioQueue)
+				audioQueue = 0
 			}
-			addErr := mapSCError(audioErr, nil)
-			if writer != nil {
-				_, _ = writer.finalize(addErr)
-			}
-			s.deliverDone(Recording{}, addErr)
-			return
+		}
+		if audioQueue == 0 {
+			s.mu.Lock()
+			s.captureAudio = false
+			s.onAudio = nil
+			s.mu.Unlock()
 		}
 	}
 
@@ -749,6 +751,9 @@ func (s *macCaptureSession) startWithFilter(filter objc.ID, targetW, targetH, sc
 		if queue != 0 {
 			mac.releaseQueue(queue)
 		}
+		if audioQueue != 0 {
+			mac.releaseQueue(audioQueue)
+		}
 		if writer != nil {
 			_, _ = writer.finalize(nil)
 		}
@@ -758,6 +763,7 @@ func (s *macCaptureSession) startWithFilter(filter objc.ID, targetW, targetH, sc
 	s.stream = stream
 	s.delegate = delegate
 	s.queue = queue
+	s.audioQueue = audioQueue
 	s.writer = writer
 	s.mu.Unlock()
 
@@ -962,7 +968,7 @@ func copyMacAudioFrame(sampleBuffer uintptr, ts time.Duration) (AudioFrame, bool
 	}
 	bufListPtr := unsafe.Pointer(&words[0])
 	count := int(*(*uint32)(bufListPtr))
-	if count <= 0 {
+	if count <= 0 || needed < 8+uintptr(count)*unsafe.Sizeof(macAudioBuffer{}) {
 		return AudioFrame{}, false
 	}
 	bufs := unsafe.Slice((*macAudioBuffer)(unsafe.Add(bufListPtr, 8)), count)
@@ -1134,8 +1140,9 @@ func (s *macCaptureSession) teardown(cause error, stopStream bool) {
 	stream := s.stream
 	delegate := s.delegate
 	queue := s.queue
+	audioQueue := s.audioQueue
 	writer := s.writer
-	s.stream, s.delegate, s.queue, s.writer = 0, 0, 0, nil
+	s.stream, s.delegate, s.queue, s.audioQueue, s.writer = 0, 0, 0, 0, nil
 	s.mu.Unlock()
 
 	if stream != 0 && stopStream {
@@ -1175,6 +1182,9 @@ func (s *macCaptureSession) teardown(cause error, stopStream bool) {
 	})
 	if queue != 0 {
 		mac.releaseQueue(queue)
+	}
+	if audioQueue != 0 {
+		mac.releaseQueue(audioQueue)
 	}
 
 	s.deliverDone(rec, finalErr)
