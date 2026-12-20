@@ -6,5 +6,5 @@ final class Text {
         LineHeight(int height) { this.height = height; }
     }
 
-    static int argb(int rgba) { return rgba; }
+    static int argb(int rgba) { return (rgba >>> 8) | (rgba << 24); }
 }

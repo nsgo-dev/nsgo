@@ -1,6 +1,8 @@
 package android
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
 	"go/ast"
 	"go/build"
@@ -814,7 +816,7 @@ func TestWriteEditingEncodesPadding(t *testing.T) {
 		Padding:          pad,
 	}
 	var w writer
-	writeEditing(&w, in)
+	writeEditing(&w, in, true)
 	r := reader{w.buf}
 	if flags := r.byte(); flags != 1 {
 		t.Fatalf("multiline flags = %d, want 1", flags)
@@ -838,8 +840,17 @@ func TestWriteEditingEncodesPadding(t *testing.T) {
 		t.Fatalf("paste = %d, want %d", paste, driver.PasteReport)
 	}
 	got := driver.Edges{Top: r.points(), Right: r.points(), Bottom: r.points(), Left: r.points()}
-	if got != pad || len(r.buf) != 0 {
-		t.Fatalf("padding = %+v (%d bytes left), want %+v", got, len(r.buf), pad)
+	if got != pad {
+		t.Fatalf("padding = %+v, want %+v", got, pad)
+	}
+	// The opaque selection color is a tint, apart from the caret.
+	if hl := driver.Color(r.u32()); hl != driver.RGB(0x112233).Faded(0.33) || len(r.buf) != 0 {
+		t.Fatalf("highlight = %08x (%d bytes left), want %08x", uint32(hl), len(r.buf), uint32(driver.RGB(0x112233).Faded(0.33)))
+	}
+	var legacy writer
+	writeEditing(&legacy, in, false)
+	if len(legacy.buf) != len(w.buf)-4 {
+		t.Fatalf("a runtime without featSelectionHighlight got %d bytes, want %d", len(legacy.buf), len(w.buf)-4)
 	}
 }
 
@@ -1376,6 +1387,23 @@ func TestWriteDrawingMarksGeometricText(t *testing.T) {
 		trailer := w.buf[len(w.buf)-1]
 		if got, want := trailer&2 != 0, r == driver.TextRenderingGeometricPrecision; got != want {
 			t.Errorf("text rendering %v: drawing's CPU raster flag = %v, want %v", r, got, want)
+		}
+	}
+}
+
+// TestWriteViewPropsSendsTheHighlight checks that a text's selection color
+// reaches the runtime as its highlight: an opaque one as a tint, a
+// translucent one as written.
+func TestWriteViewPropsSendsTheHighlight(t *testing.T) {
+	be := func(c driver.Color) []byte { return binary.BigEndian.AppendUint32(nil, uint32(c)) }
+	for _, c := range []struct{ set, want driver.Color }{
+		{driver.RGB(0x123456), driver.RGB(0x123456).Faded(0.33)},
+		{driver.RGBA(0x123456, 0.2), driver.RGBA(0x123456, 0.2)},
+	} {
+		var w writer
+		writeViewProps(&w, &driver.ViewProps{Selectable: driver.SelectableOn, SelectionColor: c.set})
+		if !bytes.Contains(w.buf, be(c.want)) || c.set != c.want && bytes.Contains(w.buf, be(c.set)) {
+			t.Errorf("props of %08x do not send its highlight %08x", uint32(c.set), uint32(c.want))
 		}
 	}
 }

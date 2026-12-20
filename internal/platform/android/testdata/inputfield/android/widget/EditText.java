@@ -126,7 +126,15 @@ public class EditText extends View {
     public void setHintTextColor(int color) {}
     public void setCursorVisible(boolean visible) {}
     public void setTextCursorDrawable(Drawable drawable) {}
-    public void setHighlightColor(int color) {}
+    public int highlightColor;
+    public void setHighlightColor(int color) { highlightColor = color; }
+    private Drawable handle = new Drawable(), handleLeft = new Drawable(), handleRight = new Drawable();
+    public Drawable getTextSelectHandle() { return handle; }
+    public Drawable getTextSelectHandleLeft() { return handleLeft; }
+    public Drawable getTextSelectHandleRight() { return handleRight; }
+    public void setTextSelectHandle(Drawable d) { handle = d; }
+    public void setTextSelectHandleLeft(Drawable d) { handleLeft = d; }
+    public void setTextSelectHandleRight(Drawable d) { handleRight = d; }
     public void setHint(CharSequence hint) {}
     public void setOnEditorActionListener(OnEditorActionListener l) {}
     public void addTextChangedListener(TextWatcher watcher) { watchers.add(watcher); }

@@ -45,5 +45,5 @@ func inputTintColor(c driver.InputConfig) driver.Color {
 	if col&0xff == 0 {
 		return 0
 	}
-	return col | 0xff
+	return col.SelectionHandle()
 }

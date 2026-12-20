@@ -254,13 +254,13 @@ func (s *selection) newHandle(h int) objc.ID {
 	return handle
 }
 
-// handleColor is the handles' color: the selection's color, opaque, as
-// UIKit draws a text view's handles in the tint its highlight fades;
-// else the area's tint.
+// handleColor is the handles' color: the selection's color's handles
+// (driver.Color.SelectionHandle), as UIKit draws a text view's handles in
+// the tint its highlight fades; else the area's tint.
 func (s *selection) handleColor() objc.ID {
 	for _, v := range s.texts {
 		if v.selColor != 0 {
-			return uiColor(v.selColor).Send(sel("colorWithAlphaComponent:"), 1.0)
+			return uiColor(v.selColor.SelectionHandle())
 		}
 	}
 	return s.area.native.Send(sel("tintColor"))
@@ -827,6 +827,10 @@ func controllerSelectionAction(self objc.ID, _ objc.SEL, sender objc.ID) {
 	}
 }
 
+// highlightTint is the opacity a selection area draws an opaque selection
+// color, or the tint, at, near UIKit's own highlight of its tint.
+const highlightTint float32 = 0.2
+
 // updateSelectionLayer keeps v's selection highlight CAShapeLayer in sync
 // with its selected range without dirtying its text contentLayer.
 func (v *view) updateSelectionLayer() {
@@ -836,10 +840,10 @@ func (v *view) updateSelectionLayer() {
 	}
 	var color uintptr
 	if v.selColor != 0 {
-		color = apple.CGColor(v.selColor)
+		color = apple.CGColor(v.selColor.SelectionHighlight(highlightTint))
 		defer apple.Release(color)
 	} else {
-		tint := v.native.Send(sel("tintColor")).Send(sel("colorWithAlphaComponent:"), 0.2)
+		tint := v.native.Send(sel("tintColor")).Send(sel("colorWithAlphaComponent:"), float64(highlightTint))
 		color = objc.Send[uintptr](tint, sel("CGColor"))
 	}
 	rects := v.layout.SelectionRects(v.selStart, v.selEnd, boxRect(v.box))

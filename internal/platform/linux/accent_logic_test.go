@@ -72,15 +72,21 @@ func TestResolveLinuxAccent(t *testing.T) {
 	}
 }
 
-func TestDefaultSelectionColor(t *testing.T) {
+func TestTextSelectionColor(t *testing.T) {
 	orange := driver.RGB(0xed5b00)
-	if got, want := defaultSelectionColor(orange, false), orange.Faded(0.3); got != want {
+	if got, want := textSelectionColor(driver.RGB(0x2563eb), orange, false), driver.RGB(0x2563eb).Faded(0.3); got != want {
+		t.Fatalf("opaque selection = %08x, want %08x", got, want)
+	}
+	if got, want := textSelectionColor(driver.RGBA(0x2563eb, 0.2), orange, false), driver.RGBA(0x2563eb, 0.2); got != want {
+		t.Fatalf("translucent selection = %08x, want %08x", got, want)
+	}
+	if got, want := textSelectionColor(0, orange, false), orange.Faded(0.3); got != want {
 		t.Fatalf("accent selection = %08x, want %08x", got, want)
 	}
-	if got, want := defaultSelectionColor(0, false), driver.RGBA(0x007aff, 0.22); got != want {
+	if got, want := textSelectionColor(0, 0, false), driver.RGBA(0x007aff, 0.22); got != want {
 		t.Fatalf("light fallback selection = %08x, want %08x", got, want)
 	}
-	if got, want := defaultSelectionColor(0, true), driver.RGBA(0x0a84ff, 0.24); got != want {
+	if got, want := textSelectionColor(0, 0, true), driver.RGBA(0x0a84ff, 0.24); got != want {
 		t.Fatalf("dark fallback selection = %08x, want %08x", got, want)
 	}
 	if got := schemeSelectionHex(orange); got != "#ed5b00" {

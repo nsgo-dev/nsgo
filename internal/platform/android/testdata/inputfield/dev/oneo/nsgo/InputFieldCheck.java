@@ -79,6 +79,10 @@ public final class InputFieldCheck {
         }
 
         void configure(boolean multiline, int maxLength, boolean readonly, boolean disabled) throws IOException {
+            configure(multiline, maxLength, readonly, disabled, 0);
+        }
+
+        void configure(boolean multiline, int maxLength, boolean readonly, boolean disabled, int highlight) throws IOException {
             ByteArrayOutputStream buf = new ByteArrayOutputStream();
             DataOutputStream out = new DataOutputStream(buf);
             out.writeByte(multiline ? 1 : 0);
@@ -89,12 +93,13 @@ public final class InputFieldCheck {
             out.writeByte(0); // flags
             out.writeInt(0);  // autofill length
             out.writeInt(0);  // placeholderColor
-            out.writeInt(0);  // selectionColor
+            out.writeInt(0);  // caretColor
             out.writeByte(0); // pasteReport
             out.writeFloat(0);
             out.writeFloat(0);
             out.writeFloat(0);
             out.writeFloat(0);
+            out.writeInt(highlight);
             field.configure(new DataInputStream(new ByteArrayInputStream(buf.toByteArray())),
                     0, false, readonly, disabled, 1f);
         }
@@ -659,6 +664,24 @@ public final class InputFieldCheck {
             f.events.clear();
             f.field.showContextMenu();
             expect("readonly-menu", f.events, "menu:" + (Protocol.EDIT_COPY | Protocol.EDIT_SELECT_ALL));
+        }
+
+        // The highlight is the one Go sends, and the handles its color made
+        // opaque, apart from the caret.
+        {
+            Fixture f = new Fixture(false);
+            f.configure(false, 0, false, false, 0x2563eb33);
+            if (f.field.highlightColor != 0x332563eb) {
+                throw new AssertionError("highlight = " + Integer.toHexString(f.field.highlightColor));
+            }
+            if (f.field.getTextSelectHandle().tint != 0xff2563eb || f.field.getTextSelectHandleLeft().tint != 0xff2563eb
+                    || f.field.getTextSelectHandleRight().tint != 0xff2563eb) {
+                throw new AssertionError("handles = " + Integer.toHexString(f.field.getTextSelectHandle().tint));
+            }
+            f.configure(false, 0, false, false, 0x2563eb00);
+            if (f.field.getTextSelectHandleLeft().tint != 0x002563eb) {
+                throw new AssertionError("a transparent color's handles = " + Integer.toHexString(f.field.getTextSelectHandleLeft().tint));
+            }
         }
     }
 }

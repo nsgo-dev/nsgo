@@ -154,6 +154,11 @@ class TextNode extends BoundedLayout {
         return y;
     }
 
+    /** The ARGB color the selection is highlighted in, 0 for the theme's. */
+    int selectionColor() {
+        return selectionColor;
+    }
+
     void selectable(int selectable, int color) {
         this.selectable = selectable;
         selectionColor = color;

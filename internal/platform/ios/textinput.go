@@ -462,10 +462,10 @@ func (v *view) updateOwnSelection() {
 	}
 	if v.tsel != nil {
 		// UIKit draws the handles in the tint and fades it for the
-		// highlight.
+		// highlight, so the tint is the color's handles'.
 		var tint objc.ID
 		if v.selColor != 0 {
-			tint = uiColor(v.selColor).Send(sel("colorWithAlphaComponent:"), 1.0)
+			tint = uiColor(v.selColor.SelectionHandle())
 		}
 		v.native.Send(sel("setTintColor:"), tint)
 	}

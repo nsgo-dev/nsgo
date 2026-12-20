@@ -10,6 +10,7 @@ final class TextNode extends View {
     int selectable = Protocol.SELECTABLE_ON;
     TextCopy copy = TextCopy.EMPTY;
     int from, to;
+    int selectionColor;
 
     TextNode(Context context, String text, int x, int y, int width, int height) {
         super(context, x, y);
@@ -17,6 +18,8 @@ final class TextNode extends View {
     }
 
     Layout layout() { return text; }
+
+    int selectionColor() { return selectionColor; }
 
     int textX() { return 0; }
 

@@ -19,10 +19,16 @@ func TestWindowsAccentFromABGR(t *testing.T) {
 
 func TestWindowsSelectionColor(t *testing.T) {
 	orange := driver.RGB(0xed5b00)
-	if got, want := windowsSelectionColor(orange), orange.Faded(0.35); got != want {
+	if got, want := windowsSelectionColor(driver.RGB(0x2563eb), orange), driver.RGB(0x2563eb).Faded(0.3); got != want {
+		t.Fatalf("an opaque SelectionColor highlights at %08x, want %08x", got, want)
+	}
+	if got, want := windowsSelectionColor(driver.RGBA(0x2563eb, 0.2), orange), driver.RGBA(0x2563eb, 0.2); got != want {
+		t.Fatalf("a translucent SelectionColor highlights at %08x, want %08x", got, want)
+	}
+	if got, want := windowsSelectionColor(0, orange), orange.Faded(0.3); got != want {
 		t.Fatalf("windowsSelectionColor(orange) = %08x, want %08x", got, want)
 	}
-	if got := windowsSelectionColor(0); got != defaultSelection {
+	if got := windowsSelectionColor(0, 0); got != defaultSelection {
 		t.Fatalf("windowsSelectionColor(0) = %08x, want %08x", got, defaultSelection)
 	}
 }

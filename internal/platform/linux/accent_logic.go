@@ -67,13 +67,16 @@ func resolveLinuxAccent(portal, gnome driver.Color) driver.Color {
 	return gnome
 }
 
-// defaultSelectionColor returns the text selection highlight for a text view
-// with no explicit SelectionColor: the system accent at 30% opacity (matching
-// GTK/Adwaita labels) when known, else DefaultTheme's blue selection tint for
-// the current appearance.
-func defaultSelectionColor(accent driver.Color, dark bool) driver.Color {
+// textSelectionColor returns the highlight a text view draws its selection
+// in: its SelectionColor's highlight, else the system accent's (30%, as
+// GTK/Adwaita labels draw it) when known, else DefaultTheme's blue selection
+// tint for the current appearance.
+func textSelectionColor(selection, accent driver.Color, dark bool) driver.Color {
+	if selection != 0 {
+		return selection.SelectionHighlight(driver.HighlightTint)
+	}
 	if accent != 0 {
-		return accent.Faded(0.3)
+		return accent.SelectionHighlight(driver.HighlightTint)
 	}
 	if dark {
 		return driver.RGBA(0x0a84ff, 0.24)

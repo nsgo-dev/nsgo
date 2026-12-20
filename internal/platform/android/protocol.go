@@ -456,10 +456,11 @@ func writeViewPropsFull(w *writer, p *driver.ViewProps, sendScrollTarget, sendPa
 	} else {
 		w.byte(0)
 	}
-	// Selections run on the UI thread (Selection.java).
+	// Selections run on the UI thread (Selection.java), highlighted in the
+	// selection color's highlight, whose handles are its own.
 	w.flags(p.SelectionArea)
 	w.byte(byte(p.Selectable))
-	w.u32(uint32(p.SelectionColor))
+	w.u32(uint32(p.SelectionColor.SelectionHighlight(highlightTint)))
 	// WheelNotchesOnly takes the byte's free bit 2, which a runtime that predates it ignores, taking a touchpad's scrolls as before.
 	w.flags(p.Invalid, p.LabelPress, p.WheelNotchesOnly)
 	w.u32(uint32(p.LabelFor))
@@ -1344,9 +1345,11 @@ var autofillHints = map[driver.AutoComplete]string{
 // writeEditing appends ItemInput's editing props, which the runtime's
 // InputField reads after the accessory: multiline, maxLength, what Return
 // does (InputConfig.Submit), the return key, capitalization, flags (no
-// autocorrection, no caret), the autofill hint, the placeholder and
-// selection colors (RGBA, 0 for the platform's) and the PasteBehavior.
-func writeEditing(w *writer, in *driver.InputConfig) {
+// autocorrection, no caret), the autofill hint, the placeholder and caret
+// colors (RGBA, 0 for the platform's), the PasteBehavior, the padding and,
+// for a runtime that reads it (featSelectionHighlight), the highlight
+// color, whose handles are its own.
+func writeEditing(w *writer, in *driver.InputConfig, sendHighlight bool) {
 	w.flags(in.Multiline)
 	w.u32(uint32(max(in.MaxLength, 0)))
 	w.byte(byte(in.Submit()))
@@ -1367,7 +1370,14 @@ func writeEditing(w *writer, in *driver.InputConfig) {
 	w.points(in.Padding.Right)
 	w.points(in.Padding.Bottom)
 	w.points(in.Padding.Left)
+	if sendHighlight {
+		w.u32(uint32(in.SelectionColor.SelectionHighlight(highlightTint)))
+	}
 }
+
+// highlightTint is the opacity Android draws an opaque selection color at,
+// as its text views' highlight of the theme's accent.
+const highlightTint float32 = 0.33
 
 // writeScrollConfig writes ItemScrollConfig as Scrolling.Config.read reads it:
 // scroll behavior, insets, zoom limits, header inset, and each side's drawn

@@ -272,7 +272,10 @@ type Style struct {
 	TextAlignVertical TextAlignVertical
 	// SelectionColor is the highlight of selected text, and an input's
 	// caret without a CaretColor; 0 is the platform's, but for an input,
-	// which takes its theme's Selection and Accent.
+	// which takes its theme's Selection and Accent. A translucent color
+	// highlights as written and an opaque one as a tint at the platform's
+	// highlight opacity; touch handles take it opaque, but for a
+	// transparent one, which hides the selection.
 	SelectionColor Color
 	// CaretColor is an input's caret, as CSS's caret-color, but for the
 	// inputs inside the view: it is not inherited. iOS tints the selection

@@ -2255,7 +2255,7 @@ func (s *surface) mount(v *treeView, b *driver.MountBatch) error {
 		}
 		err := s.sendBatch(frames, func(w *writer) {
 			w.u32(v.id)
-			encodeBatchFull(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
+			encodeBatchFull(w, sent, first, s.scrollTargetCap.Load(), s.panScrollHandoffCap.Load(), s.activeDescendantCap.Load(), s.nativeCheckpointCap.Load(), s.imageStillCap.Load(), s.deviceCredentialCap.Load(), s.headerSearchCap.Load(), s.protocolFeatures.Load()&featSelectionHighlight != 0, s.eventIDs.Load(), v.language, requests, nativeItems, shaderItems, canvasesMap)
 		})
 		if err != nil {
 			sendErr = err
@@ -2837,10 +2837,10 @@ func encodeBatch(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendC
 }
 
 func encodeBatchWith(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
-	encodeBatchFull(w, b, first, sendScrollTarget, sendPanScrollHandoff, false, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, ids, lang, requests, nativeItems, shaderItems, canvasesMap)
+	encodeBatchFull(w, b, first, sendScrollTarget, sendPanScrollHandoff, false, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, true, ids, lang, requests, nativeItems, shaderItems, canvasesMap)
 }
 
-func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
+func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, sendPanScrollHandoff, sendActiveDescendant, sendCheckpoint, sendImageStill, sendDeviceCredential, sendHeaderSearch, sendSelectionHighlight bool, ids *eventIDs, lang string, requests []uint32, nativeItems []nativeItem, shaderItems []shaderItem, canvasesMap map[int][]string) {
 	w.u32(uint32(b.Root))
 	writeLayoutAnimation(w, b.LayoutAnimation)
 	w.flags(first)
@@ -2899,7 +2899,7 @@ func encodeBatchFull(w *writer, b *driver.MountBatch, first, sendScrollTarget, s
 			w.flags(in.Masked, in.Readonly, in.Disabled)
 			w.bounds(in.Content)
 			w.u32(uint32(in.Accessory))
-			writeEditing(w, in)
+			writeEditing(w, in, sendSelectionHighlight)
 		case driver.ItemInputValue:
 			w.str(it.Value)
 			w.u32(it.Count)

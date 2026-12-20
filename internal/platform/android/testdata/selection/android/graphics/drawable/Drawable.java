@@ -4,4 +4,12 @@ public final class Drawable {
     public int getIntrinsicWidth() { return 10; }
 
     public int getIntrinsicHeight() { return 10; }
+
+    public int tint;
+
+    public Drawable mutate() { return this; }
+
+    public void setTint(int tint) { this.tint = tint; }
+
+    public void setTintList(Object tint) { this.tint = 0; }
 }

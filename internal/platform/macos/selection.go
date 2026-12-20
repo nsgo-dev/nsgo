@@ -837,11 +837,12 @@ func retargetSubmenu(sub, target objc.ID) {
 	}
 }
 
-// selectionColor returns the CGColor text v highlights in, the text's
-// SelectionColor or the system's, and whether the caller releases it.
+// selectionColor returns the CGColor text v highlights in, its
+// SelectionColor's highlight or the system's, and whether the caller
+// releases it.
 func (v *view) selectionColor() (color uintptr, owned bool) {
 	if v.selColor != 0 {
-		return apple.CGColor(v.selColor), true
+		return apple.CGColor(v.selColor.SelectionHighlight(driver.HighlightTint)), true
 	}
 	ns := objc.ID(apple.Class("NSColor")).Send(sel("selectedTextBackgroundColor"))
 	return objc.Send[uintptr](ns, sel("CGColor")), false

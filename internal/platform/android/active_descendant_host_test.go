@@ -24,8 +24,8 @@ func TestEncodeBatchDefaultsAndItemActiveDescendantGated(t *testing.T) {
 	}
 
 	var prevBatch, modernBatch writer
-	encodeBatchFull(&prevBatch, batch, true, true, true, false, false, false, false, false, nil, "", nil, nil, nil, nil)
-	encodeBatchFull(&modernBatch, batch, true, true, true, true, false, false, false, false, nil, "", nil, nil, nil, nil)
+	encodeBatchFull(&prevBatch, batch, true, true, true, false, false, false, false, false, true, nil, "", nil, nil, nil, nil)
+	encodeBatchFull(&modernBatch, batch, true, true, true, true, false, false, false, false, true, nil, "", nil, nil, nil, nil)
 
 	// Defaults ViewProps gains 8 bytes (activeDescendant=0, controls len=0); ItemViewProps gains 16 bytes.
 	if len(modernBatch.buf) != len(prevBatch.buf)+24 {

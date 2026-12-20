@@ -17,7 +17,7 @@ import (
 // disable or read-only (#1563), in-place focused setValue, and native
 // Editable.replace selection replacement (InputField.insertText, #4599).
 func TestInputFieldCompositionEndsBeforeBlur(t *testing.T) {
-	runJavaAlgorithm(t, "inputfield", "InputFieldCheck", nil, "Protocol", "InputField")
+	runJavaAlgorithm(t, "inputfield", "InputFieldCheck", nil, "Protocol", "InputField", "SelectionColors")
 }
 
 // TestInsertTextProtocolMatchesDriver verifies that Protocol.java's

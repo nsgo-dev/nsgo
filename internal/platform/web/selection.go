@@ -39,7 +39,7 @@ func (s *surface) setSelection(v *view, p *driver.ViewProps) {
 				v.inner.Get("classList").Call("remove", "nsgo-selection")
 			} else {
 				v.inner.Get("classList").Call("add", "nsgo-selection")
-				v.textCSS.set1("--nsgo-selection", webstyle.Color(p.SelectionColor))
+				v.textCSS.set1("--nsgo-selection", webstyle.Color(p.SelectionColor.SelectionHighlight(driver.HighlightTint)))
 			}
 		}
 	}

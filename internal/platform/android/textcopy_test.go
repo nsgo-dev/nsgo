@@ -47,7 +47,7 @@ func TestSelectionCopiesAttachmentsAndHiddenSpans(t *testing.T) {
 			}
 		}
 	}
-	out := runJavaAlgorithm(t, "selection", "CopySelectionCheck", wire.buf, "Selection", "Protocol", "TextCopy")
+	out := runJavaAlgorithm(t, "selection", "CopySelectionCheck", wire.buf, "Selection", "Protocol", "TextCopy", "SelectionColors")
 	r := reader{out}
 	for i, answer := range answers {
 		if copied, report := r.str(), r.str(); copied != answer.want || report != answer.want {

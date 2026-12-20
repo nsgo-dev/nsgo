@@ -45,6 +45,8 @@ const (
 	featPopupMenu uint64 = 1 << 13
 	// featCommitComposition marks a runtime that reads ITEM_COMMIT_COMPOSITION in mount batches (InputField.commitComposition).
 	featCommitComposition uint64 = 1 << 14
+	// featSelectionHighlight marks a runtime that reads an input's highlight color after its padding (InputField.configure), apart from its caret color.
+	featSelectionHighlight uint64 = 1 << 15
 
 	supportedProtocolFeatures uint64 = featExtendedMessages |
 		featBulkTransfer |
@@ -60,7 +62,8 @@ const (
 		featEditCommand |
 		featAssetPacks |
 		featPopupMenu |
-		featCommitComposition
+		featCommitComposition |
+		featSelectionHighlight
 )
 
 // errIncompatibleProtocol wraps protocol version negotiation failures so callers
@@ -187,8 +190,8 @@ func negotiateHandshake(localVersion, localMinVersion uint32, localFeatures uint
 	negotiated := min(localVersion, req.ProtocolVersion)
 	features := localFeatures & req.Features
 	if negotiated < 2 {
-		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch, clipboard, app shortcuts, video frame, insert-text, edit-command, asset-pack, popup-menu or commit-composition extensions.
-		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition
+		// Legacy v1 protocol does not negotiate v2 multi-surface, checkpoint, text batch, clipboard, app shortcuts, video frame, insert-text, edit-command, asset-pack, popup-menu, commit-composition or selection-highlight extensions.
+		features &^= featMultiSurface | featGenerationFencing | featProcessChannel | featNativeCheckpoint | featTextBatch | featClipboard | featAppShortcuts | featVideoFrames | featInsertText | featEditCommand | featAssetPacks | featPopupMenu | featCommitComposition | featSelectionHighlight
 	}
 	reply.Status = handshakeAccepted
 	reply.NegotiatedVersion = negotiated

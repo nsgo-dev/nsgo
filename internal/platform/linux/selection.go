@@ -288,12 +288,8 @@ func snapshotSelection(w *window, v *view, l *textLayout, snap uintptr, x, y dri
 	if v.selEnd <= v.selStart {
 		return
 	}
-	c := v.viewProps().SelectionColor
-	if c == 0 {
-		env := driver.Pinned(w.env, w.envPin)
-		c = defaultSelectionColor(env.AccentColor, env.Dark)
-	}
-	color := rgba(c)
+	env := driver.Pinned(w.env, w.envPin)
+	color := rgba(textSelectionColor(v.viewProps().SelectionColor, env.AccentColor, env.Dark))
 	for _, r := range l.RangeRects(v.selStart, v.selEnd, nil) {
 		g := grapheneRect{float32(x + r.Origin.X), float32(y + r.Origin.Y), float32(r.Size.Width), float32(r.Size.Height)}
 		gtkSnapshotAppendColor(snap, &color, &g)

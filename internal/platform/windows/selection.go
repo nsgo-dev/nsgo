@@ -294,10 +294,7 @@ func (p *painter) drawSelection(v *view, x, y float32) {
 	if !ok || v.selEnd <= v.selStart {
 		return
 	}
-	c := v.viewProps().SelectionColor
-	if c == 0 {
-		c = windowsSelectionColor(driver.Pinned(p.w.env, p.w.envPin).AccentColor)
-	}
+	c := windowsSelectionColor(v.viewProps().SelectionColor, driver.Pinned(p.w.env, p.w.envPin).AccentColor)
 	for _, r := range l.RangeRects(v.selStart, v.selEnd, nil) {
 		left, top := x+float32(r.Origin.X), y+float32(r.Origin.Y)
 		p.fillRect(rectF{left, top, left + float32(r.Size.Width), top + float32(r.Size.Height)}, c)

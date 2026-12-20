@@ -261,7 +261,7 @@ func (m *mounter) sendHighlight(v *view, start, end int) {
 		}
 		return
 	}
-	c := v.props.SelectionColor
+	c := v.props.SelectionColor.SelectionHighlight(driver.HighlightTint)
 	if c == 0 {
 		c = defaultSelectionColor
 	}
@@ -348,14 +348,15 @@ func (m *mounter) sendHandles() {
 	}
 }
 
-// selectionHandleColor returns the opaque accent color for selection handles.
+// selectionHandleColor returns the color of a selection's handles: its
+// first text's SelectionColor's handles, else the default highlight's.
 func (m *mounter) selectionHandleColor(sl *textselect.Selection) driver.Color {
 	for _, t := range sl.Texts {
 		if v := m.view(t.ID); v != nil && v.props.SelectionColor != 0 {
-			return v.props.SelectionColor | 0xff
+			return v.props.SelectionColor.SelectionHandle()
 		}
 	}
-	return defaultSelectionColor | 0xff
+	return defaultSelectionColor.SelectionHandle()
 }
 
 // tellSelection reports EventSelectionChange to the selection area when the

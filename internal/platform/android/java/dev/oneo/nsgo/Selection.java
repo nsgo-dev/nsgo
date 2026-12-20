@@ -336,15 +336,25 @@ final class Selection {
         return new float[] {b.left + l.getPrimaryHorizontal(p.offset), b.top + l.getLineTop(line), b.top + l.getLineBottom(line)};
     }
 
-    /** Puts the system's handles under the ends, their points at the carets. */
+    /**
+     * Puts the system's handles under the ends, their points at the carets,
+     * in the start text's highlight made opaque (SelectionColors.handle), or
+     * the theme's.
+     */
     private void placeHandles() {
         if (start == null) return;
+        int color = startText != null ? startText.selectionColor() : 0;
         for (int h = 0; h < 2; h++) {
             if (handles[h] == null) {
                 handles[h] = handle(h);
                 host.addView(handles[h]);
             }
             Drawable d = handles[h].getDrawable();
+            if (color != 0) {
+                d.setTint(SelectionColors.handle(color));
+            } else {
+                d.setTintList(null);
+            }
             float[] c = caret(h == 0 ? start : end);
             // As TextView places them: the start's point three quarters
             // across, the end's a quarter.
@@ -361,7 +371,7 @@ final class Selection {
         Context context = host.getContext();
         TypedArray a = context.obtainStyledAttributes(new int[] {
             h == 0 ? android.R.attr.textSelectHandleLeft : android.R.attr.textSelectHandleRight});
-        Drawable d = a.getDrawable(0);
+        Drawable d = a.getDrawable(0).mutate();
         a.recycle();
         ImageView v = new ImageView(context);
         v.setImageDrawable(d);

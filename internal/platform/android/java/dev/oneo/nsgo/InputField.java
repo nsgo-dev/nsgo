@@ -4,6 +4,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputFilter;
@@ -100,6 +101,8 @@ final class InputField extends EditText {
     private Text.LineHeight lineHeight;
     /** Padding in points, carried on the field while a multiline ScrollHost fills the padding box. */
     private float padTop, padRight, padBottom, padLeft;
+    /** The ARGB color the selection handles were tinted, 0 for the theme's. */
+    private int handleTint;
     /** The ScrollView hosting a multiline field inside its padding box, or null when single-line. */
     private ScrollView host;
     private boolean hideIndicator;
@@ -537,12 +540,13 @@ final class InputField extends EditText {
         boolean noAutoCorrect = Protocol.flag(flags, 0), hideCaret = Protocol.flag(flags, 1);
         boolean hideIndicator = Protocol.flag(flags, 2);
         String autofill = Protocol.readString(in);
-        int placeholderColor = in.readInt(), selectionColor = in.readInt();
+        int placeholderColor = in.readInt(), caretColor = in.readInt();
         pasteReport = in.readUnsignedByte() == 1;
         padTop = in.readFloat();
         padRight = in.readFloat();
         padBottom = in.readFloat();
         padLeft = in.readFloat();
+        int highlight = in.readInt();
 
         boolean restart = configured && multiline && this.submit != submit;
         boolean lineModeChanged = this.multiline != multiline;
@@ -613,17 +617,18 @@ final class InputField extends EditText {
         setEnabled(!disabled);
         if (placeholderColor != 0) setHintTextColor(Text.argb(placeholderColor));
         setCursorVisible(!hideCaret);
-        if (selectionColor != 0) {
-            int c = Text.argb(selectionColor);
-            if (Build.VERSION.SDK_INT >= 29) {
-                setTextCursorDrawable(new ColorDrawable(c) {
-                    @Override
-                    public int getIntrinsicWidth() {
-                        return Math.round(2 * density);
-                    }
-                });
-            }
-            setHighlightColor((c & 0x00ffffff) | 0x4d000000);
+        if (caretColor != 0 && Build.VERSION.SDK_INT >= 29) {
+            setTextCursorDrawable(new ColorDrawable(Text.argb(caretColor)) {
+                @Override
+                public int getIntrinsicWidth() {
+                    return Math.round(2 * density);
+                }
+            });
+        }
+        if (highlight != 0) {
+            int c = Text.argb(highlight);
+            setHighlightColor(c);
+            tintHandles(SelectionColors.handle(c));
         }
         if (Build.VERSION.SDK_INT >= 26) {
             if (autofill == null || autofill.equals("-")) {
@@ -640,6 +645,28 @@ final class InputField extends EditText {
         if (restart && hasFocus()) {
             InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.restartInput(this);
+        }
+    }
+
+    /** Tints the selection handles argb (SelectionColors.handle), where Android lets an app set them. */
+    private void tintHandles(int argb) {
+        if (argb == handleTint || Build.VERSION.SDK_INT < 29) return;
+        handleTint = argb;
+        Drawable middle = getTextSelectHandle(), left = getTextSelectHandleLeft(), right = getTextSelectHandleRight();
+        if (middle != null) {
+            middle = middle.mutate();
+            middle.setTint(argb);
+            setTextSelectHandle(middle);
+        }
+        if (left != null) {
+            left = left.mutate();
+            left.setTint(argb);
+            setTextSelectHandleLeft(left);
+        }
+        if (right != null) {
+            right = right.mutate();
+            right.setTint(argb);
+            setTextSelectHandleRight(right);
         }
     }
 

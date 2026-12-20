@@ -152,3 +152,38 @@ func TestStandaloneSelectableTextAndBatchRefresh(t *testing.T) {
 		t.Fatal("selection remained after deleting area")
 	}
 }
+
+func TestSelectionTintsAnOpaqueColorAndKeepsATransparentOnesHandles(t *testing.T) {
+	for _, c := range []struct {
+		color      driver.Color
+		hl, handle string
+	}{
+		{driver.RGB(0x00ff00), `"c":"rgba(0,255,0,0.3`, `"c":"rgba(0,255,0,1)"`},
+		{driver.Color(0x00ff0000), `"c":"rgba(0,255,0,0)"`, `"c":"rgba(0,255,0,0)"`},
+	} {
+		h := &fakeHost{}
+		m := newMounter(h)
+		at := plain("hello world")
+		l := NewTextEngine(&approx{}).Prepare(at).Layout(driver.Size{Width: 200, Height: 12})
+		m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+			{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+			{Kind: driver.ItemCreate, ID: 2, View: driver.KindView},
+			{Kind: driver.ItemCreate, ID: 3, View: driver.KindText},
+			{Kind: driver.ItemInsert, ID: 2, Parent: 1},
+			{Kind: driver.ItemInsert, ID: 3, Parent: 2},
+			frame(1, 0, 0, 300, 300),
+			frame(2, 10, 20, 250, 120),
+			frame(3, 0, 0, 200, 12),
+			{Kind: driver.ItemViewProps, ID: 2, ViewProps: &driver.ViewProps{SelectionArea: true}},
+			{Kind: driver.ItemViewProps, ID: 3, ViewProps: &driver.ViewProps{SelectionColor: c.color}},
+			{Kind: driver.ItemText, ID: 3, Text: &driver.TextContent{Text: at.Text, Layout: l, Content: driver.Bounds{Size: driver.Size{Width: 200, Height: 12}}}},
+		}})
+		m.press(2, driver.EventLongPress, driver.Point{X: 20, Y: 26})
+		if hl := h.ops("hl"); len(hl) == 0 || !strings.Contains(hl[len(hl)-1], c.hl) {
+			t.Errorf("%08x: hl ops = %v, want %s", uint32(c.color), hl, c.hl)
+		}
+		if sh := h.ops("sh"); len(sh) == 0 || !strings.Contains(sh[len(sh)-1], c.handle) {
+			t.Errorf("%08x: sh ops = %v, want %s", uint32(c.color), sh, c.handle)
+		}
+	}
+}
