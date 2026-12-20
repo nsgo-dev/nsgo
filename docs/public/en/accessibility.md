@@ -37,6 +37,7 @@ core.View{Accessible: true, Label: "Apples, $1.20 a kilo", Children: []core.Node
 - `AccessibilityValue` gives a value, such as a slider's number.
 - `AccessibilityOrientation` says which way a control runs, such as a vertical slider; `base.Slider` sets it.
 - `Checked`, `Selected`, `Expanded`, `Busy` and `Invalid` report a control's state.
+- `AccessibilityCurrent` marks the current item of a set, such as a pagination's page; so far only the web reports it (`aria-current`).
 
 ## Visible labels
 

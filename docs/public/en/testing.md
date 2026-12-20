@@ -57,7 +57,7 @@ An app started with a function, `nsgo.Run(func(app *core.Scope) {...})`, is test
 | `label:Delete` | An accessible label |
 | `id:list >> text:Milk` | A match inside another |
 
-`app.Find` returns the one match, `app.Exists` checks, and `app.Texts` lists text.
+`app.Find` returns the one match, `app.Exists` checks, and `app.Texts` lists text. `app.LayoutTree` returns every view as a tree, with its frame and whether it is hidden or clipped, and `app.SpanStyle("id:price")` reads the span whose `TestID` is `price`.
 
 ## Steps
 
