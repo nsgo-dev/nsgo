@@ -66,6 +66,8 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - Container queries: `@container` makes a view a container, and `@md:`, `@max-md:` and `@[480px]:` follow its width rather than the window's.
 - Arbitrary selectors such as `[&_svg]:size-4` and `has-[>svg]:px-3` match NSGo elements.
 - Palette roles work as colors: `bg-accent`, `text-text-muted/70`.
+- Theme step tokens override named scales: `radius-<step>` drives `rounded-<step>` (bare `rounded` reads `radius-sm`), `text-<step>` and `text-<step>--line-height` drive `text-<step>` (a unit sets points, a unitless value a multiple), and `font-(number:--font-weight-*)` reads numeric weight tokens.
+- Arbitrary transition property lists work: `transition-[transform,box-shadow]`, `transition-[clip-path]`, `transition-[filter]`, `transition-[none]`.
 
 ## Themes
 
@@ -79,7 +81,7 @@ cx.SetTheme(theme)
 ```
 
 - `cx.SetTheme` themes a scope and everything under it, so a sidebar can have its own.
-- `core.ParseTheme` reads a YAML theme file, or a shadcn/ui theme's CSS variables.
+- `core.ParseTheme` reads a YAML theme file or a shadcn/ui theme's CSS variables, including `calc()`, `min()`, `max()`, `clamp()`, `font-weight-*` numbers and a `syntax` group (`comment`, `keyword`, `string`, `number`, `title`, `attribute`, `type`, `operator`) that colors `TextView` code blocks, `Editor` and `DiffView`.
 - `ui.WarmDuskTheme()` is a ready-made warm theme.
 - `core.SystemFonts()` lists the installed font families with whether each is monospace on Apple platforms, Linux and Windows; elsewhere it returns nil.
 - Without an explicit `cx.SetTheme`, `core.DefaultTheme` adopts the system accent on Linux, macOS, Windows, iOS, Android 12 and later, and browsers that expose CSS `AccentColor`. `cx.Env().AccentColor()` reports the color, or `0` when unavailable. The default theme keeps its blue in that case.
