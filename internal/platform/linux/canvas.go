@@ -69,7 +69,44 @@ var (
 	cairoPopGroup                func(cr uintptr) uintptr
 	cairoImageSurfaceCreateFor   func(data unsafe.Pointer, format, w, h, stride int32) uintptr
 	pangoCairoLayoutPath         func(cr, layout uintptr)
+	pangoCairoGlyphStringPath    func(cr, font, glyphs uintptr)
+	pangoFontGetHBFont           func(font uintptr) uintptr
 )
+
+// hbColor holds the HarfBuzz OpenType color-glyph inspection functions, bound
+// lazily so apps that never fill canvas text as a path pay nothing for them.
+var hbColor struct {
+	once           sync.Once
+	fontGetFace    func(font uintptr) uintptr
+	hasPNG         func(face uintptr) int32
+	hasLayers      func(face uintptr) int32
+	hasPaint       func(face uintptr) int32
+	hasSVG         func(face uintptr) int32
+	glyphGetLayers func(face uintptr, glyph, start uint32, count *uint32, layers uintptr) uint32
+	glyphHasPaint  func(face uintptr, glyph uint32) int32
+	glyphRefSVG    func(face uintptr, glyph uint32) uintptr
+	blobGetLength  func(blob uintptr) uint32
+	blobDestroy    func(blob uintptr)
+}
+
+func bindHarfBuzzColor() {
+	hbColor.once.Do(func() {
+		lib, err := loadSharedLib("HarfBuzz", "libharfbuzz.so.0", "libharfbuzz.so")
+		if err != nil {
+			return
+		}
+		bindOptional(&hbColor.fontGetFace, lib, "hb_font_get_face")
+		bindOptional(&hbColor.hasPNG, lib, "hb_ot_color_has_png")
+		bindOptional(&hbColor.hasLayers, lib, "hb_ot_color_has_layers")
+		bindOptional(&hbColor.hasPaint, lib, "hb_ot_color_has_paint")
+		bindOptional(&hbColor.hasSVG, lib, "hb_ot_color_has_svg")
+		bindOptional(&hbColor.glyphGetLayers, lib, "hb_ot_color_glyph_get_layers")
+		bindOptional(&hbColor.glyphHasPaint, lib, "hb_ot_color_glyph_has_paint")
+		bindOptional(&hbColor.glyphRefSVG, lib, "hb_ot_color_glyph_reference_svg")
+		bindOptional(&hbColor.blobGetLength, lib, "hb_blob_get_length")
+		bindOptional(&hbColor.blobDestroy, lib, "hb_blob_destroy")
+	})
+}
 
 // What TextRenderingGeometricPrecision sets on a text's Pango context.
 var (
@@ -134,6 +171,8 @@ func bindCanvas(cairoLib, pangocairoLib uintptr) {
 	reg(&cairoPopGroup, cairoLib, "cairo_pop_group")
 	reg(&cairoImageSurfaceCreateFor, cairoLib, "cairo_image_surface_create_for_data")
 	reg(&pangoCairoLayoutPath, pangocairoLib, "pango_cairo_layout_path")
+	reg(&pangoCairoGlyphStringPath, pangocairoLib, "pango_cairo_glyph_string_path")
+	bindOptional(&pangoFontGetHBFont, pangoLib, "pango_font_get_hb_font")
 	bindSyscall(&pangoContextGetFontMap, pangoLib, "pango_context_get_font_map")
 	bindSyscall(&pangoContextGetBaseDir, pangoLib, "pango_context_get_base_dir")
 	bindSyscall(&pangoCairoContextSetFontOptions, pangocairoLib, "pango_cairo_context_set_font_options")
@@ -427,11 +466,16 @@ func (p *canvasPlayer) lineStyle(cr uintptr) {
 // source sets c, or g when not nil, as cr's source under the global
 // alpha.
 func (p *canvasPlayer) source(cr uintptr, c driver.Color, g *driver.CanvasGradient) {
+	p.sourceWithAlpha(cr, c, g, p.st.alpha)
+}
+
+// sourceWithAlpha sets c, or g when not nil, as cr's source under alpha.
+func (p *canvasPlayer) sourceWithAlpha(cr uintptr, c driver.Color, g *driver.CanvasGradient, alpha float64) {
 	if g == nil {
-		setColorAlpha(cr, c, p.st.alpha)
+		setColorAlpha(cr, c, alpha)
 		return
 	}
-	pat := gradientPattern(g, p.st.alpha, math.Hypot(p.size.w, p.size.h))
+	pat := gradientPattern(g, alpha, math.Hypot(p.size.w, p.size.h))
 	cairoSetSource(cr, pat)
 	cairoPatternDestroy(pat)
 }
@@ -641,6 +685,13 @@ func (p *canvasPlayer) text(op *driver.DrawOp) {
 		pangoCairoShowLayout(cr, l)
 		return
 	}
+	if !stroke {
+		var runBuf [8]textRun
+		if runs, hasColor := layoutTextRuns(l, x, y, runBuf[:0]); hasColor {
+			p.fillMixedTextRuns(l, runs)
+			return
+		}
+	}
 	cairoMoveTo(cr, x, y)
 	pangoCairoLayoutPath(cr, l)
 	p.shadowed(func(cr uintptr) {
@@ -652,6 +703,150 @@ func (p *canvasPlayer) text(op *driver.DrawOp) {
 		}
 		p.source(cr, p.st.fill, p.st.fillGrad)
 		cairoFillPreserve(cr)
+	})
+}
+
+// textRun holds one PangoGlyphItem from a canvas text layout and its baseline
+// origin in user space.
+type textRun struct {
+	run    uintptr
+	font   uintptr
+	glyphs uintptr
+	x, y   float64
+	color  bool
+}
+
+// layoutTextRuns walks l's runs, computing each run's baseline origin from the
+// layout's top-left (x, y) and whether the run carries OpenType color glyphs.
+func layoutTextRuns(l uintptr, x, y float64, out []textRun) ([]textRun, bool) {
+	iter := pangoLayoutGetIter(l)
+	defer pangoLayoutIterFree(iter)
+	hasColor := false
+	for {
+		if run := pangoLayoutIterGetRun(iter); run != 0 {
+			gi := (*pangoGlyphItem)(cPointer(run))
+			if gi.item != nil && gi.glyphs != nil && gi.item.analysis.font != 0 {
+				var logical pangoRectangle
+				pangoLayoutIterGetRunExtents(iter, nil, &logical)
+				rb := pangoLayoutIterGetRunBaseline(iter)
+				c := runHasColorGlyphs(gi)
+				hasColor = hasColor || c
+				out = append(out, textRun{
+					run:    run,
+					font:   gi.item.analysis.font,
+					glyphs: uintptr(unsafe.Pointer(gi.glyphs)),
+					x:      x + float64(logical.X)/pangoScale,
+					y:      y + float64(rb)/pangoScale,
+					color:  c,
+				})
+			}
+		}
+		if pangoLayoutIterNextRun(iter) == 0 {
+			break
+		}
+	}
+	return out, hasColor
+}
+
+// runHasColorGlyphs reports whether any glyph in gi has an OpenType color
+// representation (COLR v0 layers, COLR v1 paint, CBDT/sbix PNG, or SVG).
+// Path extraction via pango_cairo_layout_path loses those layers and bitmaps.
+func runHasColorGlyphs(gi *pangoGlyphItem) bool {
+	if gi == nil || gi.item == nil || gi.glyphs == nil || gi.glyphs.numGlyphs <= 0 || gi.glyphs.glyphs == nil {
+		return false
+	}
+	font := gi.item.analysis.font
+	if font == 0 || pangoFontGetHBFont == nil {
+		return false
+	}
+	hbFont := pangoFontGetHBFont(font)
+	if hbFont == 0 {
+		return false
+	}
+	bindHarfBuzzColor()
+	if hbColor.fontGetFace == nil {
+		return false
+	}
+	face := hbColor.fontGetFace(hbFont)
+	if face == 0 {
+		return false
+	}
+	if hbColor.hasPNG != nil && hbColor.hasPNG(face) != 0 {
+		// CBDT/CBLC and sbix bitmap color fonts have no vector outlines for
+		// pango_cairo_glyph_string_path, so always render their runs as glyphs.
+		return true
+	}
+	hasLayers := hbColor.hasLayers != nil && hbColor.hasLayers(face) != 0
+	hasPaint := hbColor.hasPaint != nil && hbColor.hasPaint(face) != 0
+	hasSVG := hbColor.hasSVG != nil && hbColor.hasSVG(face) != 0
+	if !hasLayers && !hasPaint && !hasSVG {
+		return false
+	}
+	glyphs := unsafe.Slice(gi.glyphs.glyphs, int(gi.glyphs.numGlyphs))
+	for i := range glyphs {
+		gid := glyphs[i].glyph
+		// Skip Pango's empty, unknown, and invalid placeholder glyph IDs.
+		if gid >= 0x0fffffff {
+			continue
+		}
+		if hasLayers && hbColor.glyphGetLayers != nil && hbColor.glyphGetLayers(face, gid, 0, nil, 0) > 0 {
+			return true
+		}
+		if hasPaint && hbColor.glyphHasPaint != nil && hbColor.glyphHasPaint(face, gid) != 0 {
+			return true
+		}
+		if hasSVG && hbColor.glyphRefSVG != nil && hbColor.blobGetLength != nil && hbColor.blobDestroy != nil {
+			if blob := hbColor.glyphRefSVG(face, gid); blob != 0 {
+				n := hbColor.blobGetLength(blob)
+				hbColor.blobDestroy(blob)
+				if n > 0 {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// fillMixedTextRuns fills monochrome runs as outlines (keeping geometric
+// precision and canvas-space gradients) while rendering color-glyph runs via
+// pango_cairo_show_glyph_item so emoji and COLR/SVG glyphs keep their colors
+// and still cast shadows.
+func (p *canvasPlayer) fillMixedTextRuns(l uintptr, runs []textRun) {
+	cr := p.cr
+	hasPath := false
+	for _, r := range runs {
+		if !r.color {
+			cairoMoveTo(cr, r.x, r.y)
+			pangoCairoGlyphStringPath(cr, r.font, r.glyphs)
+			hasPath = true
+		}
+	}
+	cText := pangoLayoutGetText(l)
+	p.shadowed(func(cr uintptr) {
+		if hasPath {
+			p.source(cr, p.st.fill, p.st.fillGrad)
+			cairoFill(cr)
+		}
+		for _, r := range runs {
+			if !r.color {
+				continue
+			}
+			if p.st.alpha < 1 {
+				cairoPushGroup(cr)
+				cairoMoveTo(cr, r.x, r.y)
+				p.sourceWithAlpha(cr, p.st.fill, p.st.fillGrad, 1)
+				pangoCairoShowGlyphItem(cr, cText, r.run)
+				pat := cairoPopGroup(cr)
+				cairoSetSource(cr, pat)
+				cairoPaintWithAlpha(cr, p.st.alpha)
+				cairoPatternDestroy(pat)
+			} else {
+				cairoMoveTo(cr, r.x, r.y)
+				p.source(cr, p.st.fill, p.st.fillGrad)
+				pangoCairoShowGlyphItem(cr, cText, r.run)
+			}
+		}
 	})
 }
 
