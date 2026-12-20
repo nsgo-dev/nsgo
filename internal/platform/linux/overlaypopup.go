@@ -219,6 +219,15 @@ func (w *window) popupOf(v *view) *overlayPopup {
 	return nil
 }
 
+// popupShowing returns the popup showing overlay v, nil for any other view
+// or while it shows in the window; it costs nothing while none is open.
+func (w *window) popupShowing(v *view) *overlayPopup {
+	if v == nil || len(w.overlayPopups) == 0 {
+		return nil
+	}
+	return w.popupOf(v)
+}
+
 // tellOverlayRoom gives the root view the size of its window's monitor, or
 // none while its overlays stay in it.
 func (w *window) tellOverlayRoom(root *view, enabled bool) {

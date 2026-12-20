@@ -629,6 +629,16 @@ func (w *window) inSight(v *view) bool {
 		if !ok || ref.scrollContent {
 			continue
 		}
+		// An overlay shown past the window draws in a popup of its own:
+		// its frame and the room around it show, not the window.
+		if p := w.popupShowing(ref.v); p != nil {
+			var b grapheneRect
+			if gtkWidgetComputeBounds(v.widget, a, &b) == 0 {
+				return true
+			}
+			aw, ah := float32(gtkWidgetGetWidth(a)), float32(gtkWidgetGetHeight(a))
+			return b.x < aw+p.marginX && b.y < ah+p.marginY && b.x+b.w > -p.marginX && b.y+b.h > -p.marginY
+		}
 		root := ref.v == nil // the surface: the window's bounds
 		if !root && !clips(ref.v) {
 			continue
