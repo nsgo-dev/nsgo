@@ -6,8 +6,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"sync"
 	"time"
 
@@ -26,8 +26,7 @@ func mapBlueZErr(err error) error {
 	if err == nil {
 		return nil
 	}
-	var de dbus.Error
-	if errors.As(err, &de) {
+	if de, ok := errors.AsType[dbus.Error](err); ok {
 		switch de.Name {
 		case "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner":
 			return fmt.Errorf("%w: %v", ErrUnsupported, err)
@@ -53,7 +52,7 @@ func (b *linuxBackend) bluezAdapter() (bluezAdapterInfo, error) {
 			paths = append(paths, path)
 		}
 	}
-	sort.Slice(paths, func(i, j int) bool { return paths[i] < paths[j] })
+	slices.Sort(paths)
 	if len(paths) == 0 {
 		return bluezAdapterInfo{}, ErrUnsupported
 	}
@@ -415,9 +414,7 @@ func (om *linuxObjectManager) GetManagedObjects() (map[dbus.ObjectPath]map[strin
 		obj := make(map[string]map[string]dbus.Variant, len(ifaces))
 		for iface, props := range ifaces {
 			copied := make(map[string]dbus.Variant, len(props))
-			for k, v := range props {
-				copied[k] = v
-			}
+			maps.Copy(copied, props)
 			obj[iface] = copied
 		}
 		out[path] = obj

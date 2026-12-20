@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -119,8 +119,7 @@ func adapterStateFromErr(err error) AdapterState {
 	if err == nil {
 		return AdapterUnknown
 	}
-	var de dbus.Error
-	if errors.As(err, &de) {
+	if de, ok := errors.AsType[dbus.Error](err); ok {
 		switch de.Name {
 		case "org.freedesktop.DBus.Error.AccessDenied", "org.freedesktop.DBus.Error.AuthFailed":
 			return AdapterUnauthorized
@@ -295,8 +294,7 @@ func mapBackendErr(err error) error {
 	if errors.Is(err, bluetooth.ErrServiceNotFound) || errors.Is(err, bluetooth.ErrCharacteristicNotFound) {
 		return fmt.Errorf("%w: %v", ErrNotFound, err)
 	}
-	var de dbus.Error
-	if errors.As(err, &de) {
+	if de, ok := errors.AsType[dbus.Error](err); ok {
 		switch de.Name {
 		case "org.freedesktop.DBus.Error.AccessDenied", "org.freedesktop.DBus.Error.AuthFailed":
 			return fmt.Errorf("%w: %v", ErrDenied, err)
@@ -511,7 +509,7 @@ func collectObjectPaths(objects map[dbus.ObjectPath]map[string]map[string]dbus.V
 			out = append(out, path)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	slices.Sort(out)
 	return out
 }
 
@@ -583,8 +581,7 @@ func connectBearer(bus *dbus.Conn, path dbus.ObjectPath, transport Transport, ti
 	if ctx.Err() == context.DeadlineExceeded {
 		return ErrTimeout
 	}
-	var de dbus.Error
-	if errors.As(err, &de) {
+	if de, ok := errors.AsType[dbus.Error](err); ok {
 		switch de.Name {
 		case "org.freedesktop.DBus.Error.UnknownInterface",
 			"org.freedesktop.DBus.Error.UnknownMethod",

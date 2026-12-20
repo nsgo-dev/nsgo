@@ -3,6 +3,7 @@
 package ble
 
 import (
+	"maps"
 	"strings"
 	"sync"
 
@@ -101,9 +102,7 @@ func classicScanResult(props map[string]dbus.Variant) (ScanResult, bool) {
 
 func cloneDeviceProps(props map[string]dbus.Variant) map[string]dbus.Variant {
 	out := make(map[string]dbus.Variant, len(props))
-	for k, v := range props {
-		out[k] = v
-	}
+	maps.Copy(out, props)
 	return out
 }
 
@@ -230,9 +229,7 @@ func (s *linuxClassicScan) run(onResult func(ScanResult), onEnded func(error)) {
 				if !ok {
 					continue
 				}
-				for k, v := range changes {
-					props[k] = v
-				}
+				maps.Copy(props, changes)
 				if isClassicDevice(props) {
 					emit(props)
 				}
