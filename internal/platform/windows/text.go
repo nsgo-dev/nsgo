@@ -1137,6 +1137,16 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 			Origin: driver.Point{X: driver.Points(x), Y: driver.Points(l.lines[line].baseline - a.top)}, Size: a.size}}
 	}
 	thin := float32(1 / pt.w.textScale())
+	// An underline clears the descenders of the fonts its runs are drawn
+	// in, fallback fonts included, read once a layout has one.
+	var drawn []runDescent
+	read := false
+	faces := func() []runDescent {
+		if !read {
+			drawn, read = runFontDescents(layout), true
+		}
+		return drawn
+	}
 	for _, r := range pt.runs {
 		if r.hidden {
 			l.hidden = append(l.hidden, textRange{r.start, r.end - r.start})
@@ -1175,8 +1185,8 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 			if deco == 0 {
 				continue
 			}
-			from := max(r.start, b.start)
-			x0, x1 := spanEdges(layout, from, min(r.end, b.end-b.newline))
+			from, to := max(r.start, b.start), min(r.end, b.end-b.newline)
+			x0, x1 := spanEdges(layout, from, to)
 			x0, x1 = l.unindentRange(i, from, x0, x1)
 			if x1 <= x0 {
 				continue
@@ -1188,7 +1198,7 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 				}
 				y := b.baseline - float32(r.style.BaselineShift)
 				if under {
-					top := r.style.UnderlineTop(float64(-position*size-t/2), float64(t), float64(m.descent*size))
+					top := r.style.UnderlineTop(float64(-position*size-t/2), float64(t), float64(runsDescent(faces(), from, to, m.descent*size)))
 					y += float32(top) + t/2
 				} else {
 					y -= position * size
@@ -1221,6 +1231,21 @@ func (pt *preparedText) Release() {
 		inlineRelease(o)
 	}
 	pt.inlines = nil
+}
+
+// runsDescent returns the deepest descent of the fonts runs draws the
+// units from start to end in, or fallback when none of them is drawn.
+func runsDescent(runs []runDescent, start, end uint32, fallback float32) float32 {
+	deepest, found := float32(0), false
+	for _, r := range runs {
+		if r.start < end && start < r.end {
+			deepest, found = max(deepest, r.descent), true
+		}
+	}
+	if !found {
+		return fallback
+	}
+	return deepest
 }
 
 // colorRange is a span's color, set as a drawing effect.
@@ -1501,6 +1526,8 @@ func (l *textLayout) inkBounds(box driver.Bounds) rectF {
 	if !textBox.empty() {
 		drawn = union(drawn, textBox)
 	}
+	// The decorations of the lines a clip shows are drawn whole.
+	decorated := noArea
 	for _, d := range l.decorations {
 		dr := rectF{x + d.r.left, y + d.r.top, x + d.r.right, y + d.r.bottom}
 		t := dr.bottom - dr.top
@@ -1511,7 +1538,7 @@ func (l *textLayout) inkBounds(box driver.Bounds) rectF {
 		case driver.DecorationWavy:
 			pad = max(t, 1)
 		}
-		drawn = union(drawn, rectF{dr.left, dr.top - pad, dr.right, dr.bottom + pad})
+		decorated = union(decorated, rectF{dr.left, dr.top - pad, dr.right, dr.bottom + pad})
 	}
 	if visible(l.shadow.Color) && !textBox.empty() {
 		// drawShadow blurs by standardDeviation = Radius/2; 2*Radius is 4 sigma.
@@ -1523,8 +1550,10 @@ func (l *textLayout) inkBounds(box driver.Bounds) rectF {
 	if !l.clip.empty() && !drawn.empty() {
 		drawn = drawn.intersect(rectF{x + l.clip.left, y + l.clip.top, x + l.clip.right, y + l.clip.bottom})
 	}
-	if !drawn.empty() {
-		r = union(r, drawn)
+	for _, a := range [2]rectF{drawn, decorated} {
+		if !a.empty() {
+			r = union(r, a)
+		}
 	}
 	return r
 }
@@ -1574,11 +1603,13 @@ func (l *textLayout) draw(p *painter, x, y float32) {
 			p.pop()
 		}
 	}
-	for _, d := range l.decorations {
-		d.draw(p, x, y)
-	}
 	if !l.clip.empty() {
 		p.pop()
+	}
+	// The lines shown keep their decorations whole: an underline below
+	// the last one's descenders reaches past the clip.
+	for _, d := range l.decorations {
+		d.draw(p, x, y)
 	}
 	runtime.KeepAlive(l)
 }

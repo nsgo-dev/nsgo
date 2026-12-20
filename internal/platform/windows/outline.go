@@ -23,6 +23,39 @@ type outliner struct {
 	fill     bool
 	runs     []*comObject
 	color    bool
+	// faces, when set, collects each run's font descent instead of its
+	// outlines (runFontDescents).
+	faces *[]runDescent
+}
+
+// runDescent is how far below the baseline the font a run of a layout's
+// text units from start to end is drawn in reaches, in points.
+type runDescent struct {
+	start, end uint32
+	descent    float32
+}
+
+// runFontDescents returns the descent of each run's font as DirectWrite
+// draws layout, fallback fonts included, in drawing order.
+func runFontDescents(layout *comObject) []runDescent {
+	var faces []runDescent
+	o := &outliner{vtbl: &outlinerVtbl, layout: layout, faces: &faces}
+	layout.callF(layoutDraw, 0b1100, 0, uintptr(unsafe.Pointer(o)), f32(0), f32(0))
+	runtime.KeepAlive(o)
+	return faces
+}
+
+// fontFaceGetMetrics is IDWriteFontFace::GetMetrics.
+const fontFaceGetMetrics = 8
+
+// fontDescent returns the descent of run's font face at its size.
+func fontDescent(run *glyphRun) float32 {
+	var fm fontMetrics
+	run.fontFace.call(fontFaceGetMetrics, uintptr(unsafe.Pointer(&fm)))
+	if fm.designUnitsPerEm == 0 {
+		return 0
+	}
+	return float32(fm.descent) / float32(fm.designUnitsPerEm) * run.emSize
 }
 
 // glyphRun is DWRITE_GLYPH_RUN.
@@ -85,6 +118,12 @@ func outlinerPixelsPerDip(_ *outliner, _ uintptr, ppd *float32) uintptr {
 // glyphRun outlines a run, moved to its origin in the layout so one brush space serves every run. Callbacks cannot read the baseline origin, which DirectWrite passes as floats, so the run's x is where the layout places its first character and its y the line's baseline.
 func (o *outliner) glyphRun(run *glyphRun, desc *glyphRunDescription) uintptr {
 	if run == nil || run.count == 0 || run.fontFace == nil {
+		return sOK
+	}
+	if o.faces != nil {
+		if desc != nil {
+			*o.faces = append(*o.faces, runDescent{desc.position, desc.position + desc.length, fontDescent(run)})
+		}
 		return sOK
 	}
 	if o.color {
