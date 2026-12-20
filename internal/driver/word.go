@@ -46,12 +46,12 @@ func WordRangeWith(text string, offset int, tokenAt func(segment string, localUT
 	b := byteOffset(text, offset)
 
 	// At a line's or the text's end: probe the character before, unless the line is empty.
-	if b >= len(text) || isLineBreak(firstRune(text[b:])) {
+	if b >= len(text) || MandatoryBreak(firstRune(text[b:])) {
 		if b == 0 {
 			return offset, offset
 		}
 		prev, sz := utf8.DecodeLastRuneInString(text[:b])
-		if isLineBreak(prev) {
+		if MandatoryBreak(prev) {
 			return offset, offset
 		}
 		b -= sz
@@ -149,7 +149,7 @@ func NextWordWith(text string, offset int, dir int, eachToken func(segment strin
 	b, u := 0, 0
 	for b < len(text) {
 		r, sz := utf8.DecodeRuneInString(text[b:])
-		if isLineBreak(r) {
+		if MandatoryBreak(r) {
 			b += sz
 			u += utf16.RuneLen(r)
 			continue
@@ -295,16 +295,12 @@ func firstRune(s string) rune {
 	return r
 }
 
-func isLineBreak(r rune) bool {
-	return r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029'
-}
-
 func isHardWordDelimiter(r rune) bool {
-	return isLineBreak(r) || r == AttachmentRune
+	return MandatoryBreak(r) || r == AttachmentRune
 }
 
 func isHorizontalSpace(r rune) bool {
-	return unicode.IsSpace(r) && !isLineBreak(r)
+	return unicode.IsSpace(r) && !MandatoryBreak(r)
 }
 
 // isWordToken reports whether a word move stops at s: letters, digits,

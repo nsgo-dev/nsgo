@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 // ltrLine is a line of 10-point characters from start to end, at y.
@@ -111,5 +112,60 @@ func TestLazyCaretsDetachedReadOvertakenByDrop(t *testing.T) {
 	}
 	if got := l.Lines(); got != nil {
 		t.Fatalf("dropped carets read %d lines", len(got))
+	}
+}
+
+// A line's boundary is the same however an engine reports its separator: in
+// the line it ends, between it and the next line, or in neither.
+func TestLineBoundariesAgreeWhereverEnginesPutSeparators(t *testing.T) {
+	cluster := func(a, b int) CaretCluster { return CaretCluster{Start: a, End: b} }
+	for _, sep := range []string{"\n", "\r", "\r\n", "\v", "\f", "\u0085", "\u2028", "\u2029"} {
+		n := len(utf16.Encode([]rune(sep)))
+		// "😀 ⏎⏎xy", "xy" wrapped after x: 😀 is two units, then a space.
+		second := 3 + n
+		third := second + n
+		for included := 0; included <= n; included++ {
+			lines := CaretLayout{
+				{Start: 0, End: 3 + included, Clusters: []CaretCluster{cluster(0, 2), cluster(2, 3)}},
+				{Start: second, End: second + included},
+				{Start: third, End: third + 1, Clusters: []CaretCluster{cluster(third, third+1)}},
+				{Start: third + 1, End: third + 2, Clusters: []CaretCluster{cluster(third+1, third+2)}},
+			}
+			want := []LineBoundary{
+				{Start: Caret{Offset: 0}, End: Caret{Offset: 3, Affinity: Upstream}, Break: LineHard, Separator: n},
+				{Start: Caret{Offset: second}, End: Caret{Offset: second}, Break: LineHard, Separator: n},
+				{Start: Caret{Offset: third}, End: Caret{Offset: third + 1, Affinity: Upstream}, Break: LineSoft},
+				{Start: Caret{Offset: third + 1}, End: Caret{Offset: third + 2, Affinity: Upstream}, Break: LineEnd},
+			}
+			for i, w := range want {
+				if got, ok := lines.Boundary(i); !ok || got != w {
+					t.Errorf("%q with %d units in its lines: line %d = %+v, %v; want %+v", sep, included, i, got, ok, w)
+				}
+			}
+			if _, ok := lines.Boundary(len(lines)); ok {
+				t.Errorf("%q: a boundary past the lines", sep)
+			}
+		}
+	}
+	// The last line ending in its separator, and an empty text.
+	last := CaretLayout{{Start: 0, End: 2, Clusters: []CaretCluster{cluster(0, 1)}}}
+	if got, _ := last.Boundary(0); got.Break != LineHard || got.Separator != 1 || got.End != (Caret{Offset: 1, Affinity: Upstream}) {
+		t.Errorf("a last line with its separator = %+v", got)
+	}
+	if got, ok := (CaretLayout{{}}).Boundary(0); !ok || got != (LineBoundary{Break: LineEnd}) {
+		t.Errorf("an empty text = %+v, %v", got, ok)
+	}
+}
+
+func TestMandatoryBreaks(t *testing.T) {
+	for _, r := range "\n\r\v\f\u0085\u2028\u2029" {
+		if !MandatoryBreak(r) {
+			t.Errorf("%U does not break", r)
+		}
+	}
+	for _, r := range " \ta\u200b\u00a0" {
+		if MandatoryBreak(r) {
+			t.Errorf("%U breaks", r)
+		}
 	}
 }

@@ -644,15 +644,6 @@ func runAttributes(st driver.TextStyle, keys, values []uintptr, noLanguage, noFo
 // default-ignorable, so the line draws as it did.
 const emptyLinePad = '\u200b'
 
-// isLineBreak reports whether r ends a line.
-func isLineBreak(r rune) bool {
-	switch r {
-	case '\n', '\r', '\v', '\f', '\u0085', '\u2028', '\u2029':
-		return true
-	}
-	return false
-}
-
 // utf16Offsets returns text as CoreText lays it out, with emptyLinePad
 // opening each empty line and invalid UTF-8 bytes replaced by U+FFFD so
 // CFStringCreateWithBytes never fails, and maps text's UTF-8 byte offsets to
@@ -675,7 +666,7 @@ func utf16Offsets(text string) (laid string, toUTF16, toUTF8, pads []int) {
 	prev := rune(-1)
 	for i := 0; i < len(text); {
 		r, w := utf8.DecodeRuneInString(text[i:])
-		if isLineBreak(r) && isLineBreak(prev) && (prev != '\r' || r != '\n') {
+		if driver.MandatoryBreak(r) && driver.MandatoryBreak(prev) && (prev != '\r' || r != '\n') {
 			startRewrite(i)
 			b.WriteRune(emptyLinePad)
 			toUTF8 = append(toUTF8, i)
@@ -1036,7 +1027,7 @@ func isASCIILine(s string) bool {
 // isSingleLine reports whether s has no line breaks or tabs.
 func isSingleLine(s string) bool {
 	for _, r := range s {
-		if r == '\t' || isLineBreak(r) {
+		if r == '\t' || driver.MandatoryBreak(r) {
 			return false
 		}
 	}
@@ -1306,11 +1297,8 @@ func (p *prepared) limitedSize(frame, lines uintptr, maxWidth driver.Points) dri
 	if !maxWidth.IsAuto() && p.ellipsize != driver.EllipsizeClip {
 		r := ctLineGetStringRange(last)
 		p.ensureOffsets()
-		c, _ := utf8.DecodeLastRuneInString(p.text[:p.toUTF8[r.Location+r.Length]])
-		switch c {
-		case '\n', '\r', '\v', '\f', '\u0085', '\u2028', '\u2029':
-			// A forced break alone does not make the text wider.
-		default:
+		// A forced break alone does not make the text wider.
+		if c, _ := utf8.DecodeLastRuneInString(p.text[:p.toUTF8[r.Location+r.Length]]); !driver.MandatoryBreak(c) {
 			// The ellipsis can follow characters past the word wrap, so keep the width that lets those characters be drawn.
 			return driver.Size{Width: maxWidth, Height: h}
 		}
@@ -1840,7 +1828,7 @@ func (l *Layout) breaksAt(i int) bool {
 		return false
 	}
 	r, _ := utf8.DecodeRuneInString(l.text[l.byteAt(i):])
-	return isLineBreak(r)
+	return driver.MandatoryBreak(r)
 }
 
 // SelectionRects returns the boxes of the UTF-16 range from start to end

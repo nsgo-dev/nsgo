@@ -1670,7 +1670,7 @@ func (c *TextMetricsCache) advanceLine(engine TextEngine, text string, font Font
 		return 0
 	}
 	last, _ := utf8.DecodeLastRuneInString(text)
-	if !unicode.IsSpace(last) || lineBreak(last) {
+	if !unicode.IsSpace(last) || MandatoryBreak(last) {
 		return float32(line.Bounds.Size.Width)
 	}
 	w := float32(c.firstLine(engine, text+widthMark, font).Bounds.Size.Width) - c.markWidth(engine, font, fk)
@@ -1696,15 +1696,6 @@ func (c *TextMetricsCache) markWidth(engine TextEngine, font Font, fk FontKey) f
 		c.marks[fk] = w
 	}
 	return w
-}
-
-// lineBreak says whether r is one of Unicode's mandatory line breaks.
-func lineBreak(r rune) bool {
-	switch r {
-	case '\n', '\r', '\v', '\f', 0x85, 0x2028, 0x2029:
-		return true
-	}
-	return false
 }
 
 // firstLine lays text out unwrapped in font and returns its first line;

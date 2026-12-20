@@ -123,6 +123,72 @@ func (c *CaretCluster) trailing() Points {
 // every engine answers as the others do.
 type CaretLayout []CaretLine
 
+// MandatoryBreak reports whether r forces a line break: Unicode's BK, CR,
+// LF and NL classes, the rule every text backend shares.
+func MandatoryBreak(r rune) bool {
+	switch r {
+	case '\n', '\r', '\v', '\f', 0x85, 0x2028, 0x2029:
+		return true
+	}
+	return false
+}
+
+// LineBreak is what ends a visual line.
+type LineBreak uint8
+
+const (
+	// LineSoft is a wrap: the next line goes on at the same offset.
+	LineSoft LineBreak = iota
+	// LineHard is a mandatory separator.
+	LineHard
+	// LineEnd is the text's end, with no separator.
+	LineEnd
+)
+
+// LineBoundary is where carets stand at the edges of a visual line, in
+// UTF-16 offsets, and what ends it.
+type LineBoundary struct {
+	// Start is its first caret and End its last, before a separator,
+	// trailing spaces kept: Upstream, unless the line is empty and End is
+	// Start.
+	Start, End Caret
+	Break      LineBreak
+	// Separator is a hard break's length in UTF-16 units, two for CRLF.
+	Separator int
+}
+
+// Boundary returns the boundary of line i, or false past the lines. Engines
+// report a separator in the line it ends, between it and the next line or
+// in neither (`a\r\nb`'s first line may end at 3, 2 or 1); the boundary is
+// the same for each, as a line's clusters leave its separator out.
+func (cl CaretLayout) Boundary(i int) (LineBoundary, bool) {
+	if i < 0 || i >= len(cl) {
+		return LineBoundary{}, false
+	}
+	l := &cl[i]
+	end := l.Start
+	for k := range l.Clusters {
+		end = max(end, l.Clusters[k].End)
+	}
+	after := max(l.End, end)
+	if i+1 < len(cl) {
+		after = max(cl[i+1].Start, end)
+	}
+	b := LineBoundary{Start: Caret{Offset: l.Start}, End: Caret{Offset: end}}
+	switch {
+	case after > end:
+		b.Break, b.Separator = LineHard, after-end
+	case i+1 < len(cl):
+		b.Break = LineSoft
+	default:
+		b.Break = LineEnd
+	}
+	if end > l.Start {
+		b.End.Affinity = Upstream
+	}
+	return b, true
+}
+
 // line returns the index of the line the caret at c is on: the line
 // holding the offset, the earlier of two for Upstream at a line's end;
 // past every line, the last starting at or before it; -1 without lines.
@@ -151,13 +217,14 @@ func (cl CaretLayout) HitTest(p Point) Caret {
 	if len(cl) == 0 {
 		return Caret{}
 	}
-	l := &cl[len(cl)-1]
+	at := len(cl) - 1
 	for i := range cl {
 		if p.Y < cl[i].Box.Origin.Y+cl[i].Box.Size.Height {
-			l = &cl[i]
+			at = i
 			break
 		}
 	}
+	l := &cl[at]
 	if len(l.Clusters) == 0 {
 		return Caret{Offset: l.Start}
 	}
@@ -174,8 +241,8 @@ func (cl CaretLayout) HitTest(p Point) Caret {
 		}
 	}
 	// The end of a line that wraps is the end of that line.
-	if last := l.Clusters[len(l.Clusters)-1].End; offset == last && last == l.End {
-		return Caret{Offset: offset, Affinity: Upstream}
+	if b, _ := cl.Boundary(at); b.Break != LineHard && offset == b.End.Offset {
+		return b.End
 	}
 	return Caret{Offset: offset}
 }
