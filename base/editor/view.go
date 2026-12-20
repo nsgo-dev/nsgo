@@ -413,9 +413,17 @@ func (e *ed) textArea() core.Node {
 				e.slotRevs = make(map[int]*core.Signal[int], 128)
 			}
 			e.slotRevs[sidx] = rev
+			text := new(core.Ref)
+			if e.slotRefs == nil {
+				e.slotRefs = make(map[int]*core.Ref, 128)
+			}
+			e.slotRefs[sidx] = text
 			cx.Cleanup(func() {
 				if e.slotRevs[sidx] == rev {
 					delete(e.slotRevs, sidx)
+				}
+				if e.slotRefs[sidx] == text {
+					delete(e.slotRefs, sidx)
 				}
 			})
 			textRow := core.NewMemo(cx, func() int {
@@ -442,6 +450,7 @@ func (e *ed) textArea() core.Node {
 						Top: core.Pt(core.Points(e.rowTop(r))), Height: core.Pt(core.Points(e.rowHeight(r)))}, s().Line)
 				},
 				Children: []core.Node{core.Text{
+					Ref:      text,
 					MaxLines: 1,
 					SpansFunc: func() []core.Span {
 						rev.Get()
@@ -724,7 +733,13 @@ func (e *ed) caretRects() []rect {
 
 // rowSpans is row's text in runs of one style: the highlighting's kind,
 // the decorations' and the diagnostics' over it, tabs as spaces.
-func (e *ed) rowSpans(row int) []core.Span {
+func (e *ed) rowSpans(row int) []core.Span { return e.rowSpansRuns(row, nil) }
+
+// rowRun is a part of a row's line, bytes a to b, that its text shows as UTF-16 units from to to.
+type rowRun struct{ a, b, from, to int }
+
+// rowSpansRuns is rowSpans, appending to runs, when not nil, which bytes of the line each span shows.
+func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 	e.textRev.Get()
 	e.hlRev.Get()
 	e.marksRev.Get()
@@ -803,6 +818,15 @@ func (e *ed) rowSpans(row int) []core.Span {
 	slices.Sort(cuts)
 	cuts = slices.Compact(cuts)
 	var out []core.Span
+	units := 0
+	emit := func(sp core.Span, a, b int) {
+		out = append(out, sp)
+		n := utf16Len(sp.Content)
+		if runs != nil && a < b {
+			*runs = append(*runs, rowRun{a, b, units, units + n})
+		}
+		units += n
+	}
 	col := colOf(l, shapes, inlays, e.st.tab, d.start, edgeStart)
 	// Each inlay's columns, as spaces its view draws over.
 	ii := 0
@@ -815,7 +839,7 @@ func (e *ed) rowSpans(row int) []core.Span {
 			w += inlays[ii].cols
 		}
 		if w > 0 {
-			out = append(out, core.Span{Content: strings.Repeat(" ", w)})
+			emit(core.Span{Content: strings.Repeat(" ", w)}, 0, 0)
 			col += w
 		}
 	}
@@ -839,7 +863,7 @@ func (e *ed) rowSpans(row int) []core.Span {
 				w += n
 			}
 			if w > 0 {
-				out = append(out, core.Span{Content: strings.Repeat(" ", w)})
+				emit(core.Span{Content: strings.Repeat(" ", w)}, a, b)
 			}
 			continue
 		}
@@ -872,26 +896,38 @@ func (e *ed) rowSpans(row int) []core.Span {
 				}
 			}
 		}
-		// Tabs to the next stop, as spaces.
+		// Tabs to the next stop, as spaces, each a run of its own.
 		var text strings.Builder
-		for _, c := range l[a:b] {
-			if c == '\t' {
-				n := e.st.tab - col%e.st.tab
-				text.WriteString(strings.Repeat(" ", n))
-				col += n
+		plain, shown := a, units
+		for i, c := range l[a:b] {
+			if c != '\t' {
+				text.WriteRune(c)
+				col += runeCols(c, col, e.st.tab)
 				continue
 			}
-			text.WriteRune(c)
-			col += runeCols(c, col, e.st.tab)
+			n := e.st.tab - col%e.st.tab
+			if runs != nil {
+				at := units + utf16Len(text.String())
+				if plain < a+i {
+					*runs = append(*runs, rowRun{plain, a + i, shown, at})
+				}
+				*runs = append(*runs, rowRun{a + i, a + i + 1, at, at + n})
+				plain, shown = a+i+1, at+n
+			}
+			text.WriteString(strings.Repeat(" ", n))
+			col += n
 		}
-		out = append(out, core.Span{Content: text.String(), Class: class, Style: style})
+		if runs != nil && plain < b {
+			*runs = append(*runs, rowRun{plain, b, shown, units + utf16Len(text.String())})
+		}
+		emit(core.Span{Content: text.String(), Class: class, Style: style}, 0, 0)
 	}
 	if len(inlays) > 0 && e.ownsEnd(row) {
 		inlaysAt(d.end)
 	}
 	if folded := slices.ContainsFunc(e.st.folded, func(f foldRange) bool { return f.start == d.line && f.end > f.start }) &&
 		d.end == len(l); folded {
-		out = append(out, core.Span{Content: " ⋯ ", Class: e.p.Classes.FoldPlaceholder, Style: e.styles().FoldPlaceholder})
+		emit(core.Span{Content: " ⋯ ", Class: e.p.Classes.FoldPlaceholder, Style: e.styles().FoldPlaceholder}, 0, 0)
 	}
 	if len(out) == 0 {
 		out = append(out, core.Span{Content: ""})
@@ -953,16 +989,21 @@ func (e *ed) caretPage() core.Bounds {
 func (e *ed) sinkView() core.Node {
 	// Not RGBA(0, 0), which is the unset color: the text would show.
 	clear := core.RGBA(0xffffff, 0)
+	var document func() core.AccessibilityDocument
+	if readsDocument(core.Untracked(e.cx, e.cx.Env().OS)) {
+		document = e.accessibleDocument
+	}
 	return core.Input{
-		Ref:            e.sinkRef,
-		Label:          e.p.Label,
-		Readonly:       e.p.ReadOnly,
-		AutoFocus:      e.p.AutoFocus,
-		Value:          e.sink.Get,
-		HideCaret:      true,
-		NoAutoCorrect:  true,
-		AutoCapitalize: core.AutoCapitalizeNone,
-		PasteBehavior:  core.PasteReport,
+		Ref:                   e.sinkRef,
+		AccessibilityDocument: document,
+		Label:                 e.p.Label,
+		Readonly:              e.p.ReadOnly,
+		AutoFocus:             e.p.AutoFocus,
+		Value:                 e.sink.Get,
+		HideCaret:             true,
+		NoAutoCorrect:         true,
+		AutoCapitalize:        core.AutoCapitalizeNone,
+		PasteBehavior:         core.PasteReport,
 		OnPaste: func(p core.PasteEvent) {
 			if p.Text != "" {
 				e.edit(func() []change {

@@ -40,7 +40,7 @@ Markdown uses an `inlineImage` leaf when the schema defines it and an image shar
 
 ## The view
 
-On macOS and Windows the input speaks the whole document through `Input.AccessibilityDocument`. The scroll content stays out of the accessibility tree. `accessibility.go` maps each run's document positions to the UTF-16 text a reader hears, including a mention's rendered name, a break and an image's alternative text. Selection changes reuse the mapping until the document changes.
+On macOS, iOS and Windows the input speaks the whole document through `Input.AccessibilityDocument`. The scroll content stays out of the accessibility tree. `accessibility.go` maps each run's document positions to the UTF-16 text a reader hears, including a mention's rendered name, a break and an image's alternative text, and places each textblock run, and each block leaf, on the text or view that shows it, so readers find any range on screen. Selection changes reuse the mapping until the document changes.
 
 - Blocks are views keyed by id (`block`): a block keeps its id while it is the same node, else the node at its index with its type, so a change rebuilds only what changed. A table's cells are its children, since rows have no view, placed in a grid at their map's slots.
 - A textblock is one `Text` of spans, split at its marks and decorations. `textRun`s map document offsets to text offsets: a mention's `@name` is one position however long, and a composition and a widget decoration's view, a span's attachment, take none. A widget with `Side` below zero shows before a cursor at its place, the others and the composition after it.

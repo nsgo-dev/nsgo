@@ -122,7 +122,7 @@ search.Open()
 
 ## Rich text editing
 
-On macOS and Windows a screen reader can query the rich editor's full text and selection, including mentions as displayed. An editor built around a hidden `core.Input` can supply its own `AccessibilityDocument`, with the selection in UTF-16 units and its bounds relative to the input's parent. Masked inputs ignore the override.
+On macOS, iOS and Windows a screen reader reads the rich editor's and the code editor's full text and selection, including mentions as displayed, and finds any range where it shows. An editor built around a hidden `core.Input` can supply its own `AccessibilityDocument`: the selection in UTF-16 units, and `Runs` placing each part of the text on the `core.Text` (by its `Ref`) that shows it. Masked inputs ignore the override.
 
 `ui/richeditor.View` edits rich text with the theme's look; `base/richeditor` has the unstyled form. On phones, a long press selects and the system's edit menu offers Copy, Cut and Paste. On macOS, Windows and Linux a right click opens the same edit menu at the pointer, keeping a selection it falls inside; a `base.ContextMenu` around the editor opens its own menu instead. Set `AutoCapitalize` (such as `core.AutoCapitalizeNone` for literal or source text) and `NoAutoCorrect` on `View` to control the editor's hidden input; their zero values match `core.Input`.
 

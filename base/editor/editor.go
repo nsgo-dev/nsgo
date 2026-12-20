@@ -78,6 +78,8 @@ type ed struct {
 	// row-local edits.
 	textRev, editRev, selRev, hlRev, marksRev, matchRev, compRev *core.Signal[int]
 	slotRevs                                                     map[int]*core.Signal[int]
+	// slotRefs are the row slots' texts, which the accessibility document places its rows on.
+	slotRefs map[int]*core.Ref
 	winRange                                                     *core.Memo[[2]int]
 	rowSlots                                                     rowSlots
 	scrollX, scrollY                                             *core.Signal[core.Points]
