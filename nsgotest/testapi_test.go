@@ -210,3 +210,28 @@ func TestSpansAreFoundByTestIDBeforeText(t *testing.T) {
 		t.Errorf("two spans named alike fail with %q", msg)
 	}
 }
+
+// Shift+F10 opens a focused field's context menu on Windows and Linux, as their fields do, at the field's bottom-start corner; macOS has no such key.
+func TestShiftF10OpensAFocusedFieldsContextMenu(t *testing.T) {
+	for system, want := range map[core.OS]int{core.OSWindows: 1, core.OSLinux: 1, core.OSMacOS: 0} {
+		t.Run(string(system), func(t *testing.T) {
+			var menus []core.ContextMenuEvent
+			app := Start(t, func(*core.Scope) core.Node {
+				return core.View{Children: []core.Node{core.Input{TestID: "field", Style: core.Style{Width: core.Pt(200), Height: core.Pt(30)},
+					OnContextMenu: func(e core.ContextMenuEvent) { menus = append(menus, e) }}}}
+			}, Environment(driver.Environment{OS: system, Idiom: core.IdiomDesktop}))
+			app.Focus("id:field")
+			app.Key("shift+f10")
+			if len(menus) != want {
+				t.Fatalf("Shift+F10 opened %d context menus, want %d", len(menus), want)
+			}
+			if want == 1 && (menus[0].Position != core.Point{Y: 30} || !menus[0].Modifiers.Shift) {
+				t.Errorf("the menu opened with %+v, want at the field's bottom-start with Shift", menus[0])
+			}
+			app.Key("f10")
+			if len(menus) != want {
+				t.Errorf("F10 alone opened a context menu")
+			}
+		})
+	}
+}

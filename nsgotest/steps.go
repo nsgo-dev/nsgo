@@ -1320,6 +1320,17 @@ func (a *App) press(key, code string) {
 			}
 		}
 	}
+	// Shift+F10 opens the focused field's context menu at its bottom-start corner, on Windows and Linux, when the field asks for its menus.
+	if k == "shift+f10" && a.env != nil && (a.env.OS == driver.OSWindows || a.env.OS == driver.OSLinux) {
+		for _, v := range a.views {
+			if v.Focused && v.Kind == KindInput && !v.Input.Disabled && v.Events.Has(driver.EventContextMenu) {
+				local := driver.Point{Y: v.Frame.Size.Height}
+				a.send(v, driver.Event{Kind: driver.EventContextMenu, Point: local, Page: v.pagePoint(local),
+					Modifiers: a.keyModifiers(keyMods), Count: uint32(a.inputEdits(v))})
+				return
+			}
+		}
+	}
 	// The focused field takes the keys that edit it, a character shifted
 	// as the US layout shifts it.
 	shift := len(keyMods) == 1 && keyMods[0] == "shift"
