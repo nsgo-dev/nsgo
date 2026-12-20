@@ -77,3 +77,27 @@ func TestClippedTextKeepsItsLastLinesUnderline(t *testing.T) {
 		t.Errorf("ink bounds end at %v, above the underline's %v past the clip at %v", ink.bottom, under.bottom, l.clip.bottom)
 	}
 }
+
+// A shifted span's underline moves with it, below its own descenders, and
+// one shifted within a shifted line moves by its own shift.
+func TestUnderlineFollowsBaselineShifts(t *testing.T) {
+	w := testWindow()
+	st := driver.TextStyle{Font: driver.Font{Family: "Segoe UI", Size: 20, Weight: 400}, Color: driver.RGB(0),
+		Decoration: driver.TextDecorationUnderline}
+	up, down := st, st
+	up.BaselineShift, down.BaselineShift = 6, -4
+	text := "ab cd ef"
+	p := w.Prepare(&driver.AttributedText{Text: text, Style: st, Spans: []driver.TextSpan{
+		{Start: 0, End: 3, Style: st}, {Start: 3, End: 6, Style: up}, {Start: 6, End: 8, Style: down},
+	}})
+	defer p.Release()
+	l := p.Layout(p.Measure(driver.Auto)).(*textLayout)
+	defer l.Release()
+	if len(l.decorations) != 3 {
+		t.Fatalf("%d decorations, want one a span", len(l.decorations))
+	}
+	plain, raised, lowered := l.decorations[0].r.top, l.decorations[1].r.top, l.decorations[2].r.top
+	if math.Abs(float64(plain-raised-6)) > 0.01 || math.Abs(float64(lowered-plain-4)) > 0.01 {
+		t.Errorf("underline tops %v, %v, %v; want the shifted ones 6 above and 4 below", plain, raised, lowered)
+	}
+}
