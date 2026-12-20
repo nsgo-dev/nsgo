@@ -39,10 +39,11 @@ func tabsCard(cx *core.Scope) core.Node {
 
 // countedTab is a tab's content: its label and a quiet count.
 func countedTab(cx *core.Scope, label string, count func() int) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5}, Children: []core.Node{
+	return core.HStack(
+		core.Style{Gap: 5},
 		core.Text{Content: label, MaxLines: 1},
-		ui.Textf(func() string { return fmt.Sprint(count()) }, 12, ui.Regular, ui.ColorsOf(cx).Faint),
-	}}
+		core.Text{ContentFunc: func() string { return fmt.Sprint(count()) }, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+	)
 }
 
 func stepperPlayground(cx *core.Scope) core.Node {
@@ -58,8 +59,11 @@ func stepperPlayground(cx *core.Scope) core.Node {
 			CurrentDescription: describe.Get(), CompleteLabel: tr.LibOrderPlaced(), StatusText: stepStatus(tr),
 			OnSelect: func(i int) { current.Set(float64(i)) }}
 	}, Knobs: []core.Node{
-		numberKnob("Current", current, 0, 4, 1), boolKnob("Vertical", vertical), boolKnob("Compact", compact),
-		boolKnob("CurrentDescription", describe), boolKnob("Error", failed),
+		numberKnob("Current", current, 0, 4, 1),
+		boolKnob("Vertical", vertical),
+		boolKnob("Compact", compact),
+		boolKnob("CurrentDescription", describe),
+		boolKnob("Error", failed),
 	}}
 }
 
@@ -68,18 +72,19 @@ func breadcrumbsCard(cx *core.Scope) core.Node {
 	width := core.NewSignal(cx, 480.0)
 	path := []string{tr.ControlsApps(), tr.ControlsPhotos(), "2026", "Lisbon", "IMG_0042.heic"}
 	return Playground{Title: "Breadcrumbs", UIOnly: true, Stage: func() core.Node {
-		return core.View{Style: core.Style{Width: core.Pt(core.Points(width.Get())), MaxWidth: core.Pct(100)}, Children: []core.Node{
-			ui.Breadcrumbs{Items: path, OnSelect: func(int) {}}}}
+		return core.VStack(
+			core.Style{Width: core.Pt(core.Points(width.Get())), MaxWidth: core.Pct(100)},
+			ui.Breadcrumbs{Items: path, OnSelect: func(int) {}},
+		)
 	}, Knobs: []core.Node{numberKnob("Width", width, 120, 480, 20)}}
 }
 
 func accordionCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	open := core.NewSignalFunc(cx, map[int]bool{0: true}, func(a, b map[int]bool) bool { return false })
 	multiple, disabled := core.NewSignal(cx, true), core.NewSignal(cx, false)
 	section := func(text, body string, off func() bool) ui.AccordionItem {
-		return ui.AccordionItem{Text: text, Disabled: off, Content: ui.Text(body, 13, ui.Regular, colors.Text)}
+		return ui.AccordionItem{Text: text, Disabled: off, Content: core.Text{Content: body, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}}
 	}
 	return Playground{Title: "Accordion", Fill: true, Base: baseAccordionForm(cx, multiple, disabled), Stage: func() core.Node {
 		return ui.Accordion{Open: func(i int) bool { return open.Get()[i] },
@@ -102,21 +107,19 @@ func accordionCard(cx *core.Scope) core.Node {
 
 func collapsiblePlayground(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	open, disabled := core.NewSignal(cx, true), core.NewSignal(cx, false)
 	return Playground{Title: "Collapsible", Fill: true, Base: baseCollapsibleForm(cx, open, disabled), Stage: func() core.Node {
 		collapsible := func(variant ui.CollapsibleVariant) core.Node {
 			return ui.Collapsible{Variant: variant, Text: tr.ControlsActivity(), Open: open.Get, Disabled: disabled.Get,
 				OnOpenChange: open.Set,
-				Content:      ui.Text(tr.ControlsDeployedToProduction(), 13, ui.Regular, colors.Text)}
+				Content:      core.Text{Content: tr.ControlsDeployedToProduction(), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}}
 		}
-		return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{collapsible(ui.CollapsibleArrowRight), collapsible(ui.CollapsibleArrowLeft)}}
+		return core.VStack(core.Style{Gap: 12}, collapsible(ui.CollapsibleArrowRight), collapsible(ui.CollapsibleArrowLeft))
 	}, BaseKnobs: []core.Node{boolKnob("Open", open), boolKnob("Disabled", disabled)}}
 }
 
 func sidebarCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	selected := core.NewSignal(cx, tr.ControlsOverview())
 	var items []ui.SidebarItem
 	for _, name := range demoSections(tr) {
@@ -125,17 +128,19 @@ func sidebarCard(cx *core.Scope) core.Node {
 	// The buttons above the items: a search field, and an action selected
 	// while what it opens shows, as no item is.
 	const added = "new"
-	buttons := core.View{Style: core.Style{Padding: core.Edges{Right: 10, Bottom: 8, Left: 10}, Gap: 2}, Children: []core.Node{
+	buttons := core.VStack(
+		core.Style{Padding: core.Edges{Right: 10, Bottom: 8, Left: 10}, Gap: 2},
 		ui.SidebarButton{Variant: ui.SidebarButtonField, Icon: lucide.Search, Text: tr.AnimSearch(), Shortcut: "mod+k"},
 		ui.SidebarButton{Icon: lucide.SquarePen, Text: tr.MenusNewDocument(), Shortcut: "mod+n",
 			Selected: func() bool { return selected.Get() == added }, OnPress: func() { selected.Set(added) }},
-	}}
+	)
 	return Playground{Title: "Sidebar", UIOnly: true, Stage: func() core.Node {
-		return core.View{Style: core.Style{Height: core.Pt(230), Width: core.Pt(220)}, Children: []core.Node{
+		return core.VStack(
+			core.Style{Width: core.Pt(220), Height: core.Pt(230)},
 			buttons,
 			ui.Sidebar{Selected: selected.Get, OnSelect: selected.Set,
 				Sections: []ui.SidebarSection{{Title: tr.ControlsApps(), Collapsible: true, Items: items,
-					Trailing: ui.Text(fmt.Sprint(len(items)), 11, ui.Regular, colors.Muted)}}},
-		}}
+					Trailing: core.Text{Content: fmt.Sprint(len(items)), Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)}}}},
+		)
 	}}
 }

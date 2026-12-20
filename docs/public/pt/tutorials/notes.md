@@ -109,7 +109,7 @@ func Root(cx *core.Scope) core.Node {
 		}
 		return ui.NavPage(cx, base.NavPage{
 			TitleFunc: func() string { return find(id).title() },
-			Children: []core.Node{core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(16)}, Children: []core.Node{
+			Children: []core.Node{core.VStack(core.Style{FlexGrow: 1, Padding: core.All(16)},
 				ui.Input{
 					Multiline:   true,
 					Value:       func() string { return find(id).Text },
@@ -118,7 +118,7 @@ func Root(cx *core.Scope) core.Node {
 					TestID:      "editor",
 					Style:       core.Style{FlexGrow: 1},
 				},
-			}}},
+			)},
 		}, ui.NavHeader{
 			OnBack:    func() { nav.Pop(1) },
 			BackLabel: "Notes",
@@ -129,7 +129,6 @@ func Root(cx *core.Scope) core.Node {
 }
 
 func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) base.NavPage {
-	colors := ui.ColorsOf(cx)
 	return ui.NavPage(cx, base.NavPage{
 		Title: "Notes",
 		Children: []core.Node{core.List{
@@ -137,19 +136,18 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 			Key:           func(i int) any { return notes()[i].ID },
 			EstimatedSize: 48,
 			Style:         core.Style{FlexGrow: 1},
-			Empty: core.View{Style: core.Style{Padding: core.All(16)}, Children: []core.Node{
-				ui.Text("No notes yet.", 13, ui.Regular, colors.Muted),
-			}},
+			Empty: core.VStack(core.Style{Padding: core.All(16)},
+				core.Text{Content: "No notes yet.", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			),
 			Row: func(cx *core.Scope, row core.ListRow) core.Node {
 				current := func() note { return notes()[row.Index()] }
 				return core.View{
 					Role:    core.RoleButton,
 					OnPress: func(core.PressEvent) { open(current().ID) },
-					Style:   core.Style{Padding: core.Symmetric(12, 16), Borders: core.Edges{Bottom: 1}},
-					StyleFunc: func() core.Style {
-						return core.Style{BorderColor: colors.Border()}
+					Style:   core.Style{Padding: core.Symmetric(12, 16)}.WithBorderBottom(1, core.ColorBorder),
+					Children: []core.Node{
+						core.Text{ContentFunc: func() string { return current().title() }, Style: core.Style{FontSize: 15}},
 					},
-					Children: []core.Node{ui.Textf(func() string { return current().title() }, 15, ui.Regular, colors.Text)},
 				}
 			},
 		}},

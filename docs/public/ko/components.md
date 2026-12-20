@@ -10,12 +10,9 @@ order: 20
 화면은 요소의 트리이며, 요소는 평범한 Go 구조체입니다. `core`에는 `View`, `Text`, `Image`, `Scroll`, `Input` 같은 기본 요소가 있고, `ui`에는 `Button`, `Select` 같은 스타일 있는 컨트롤이 있습니다.
 
 ```go
-core.View{
-	Style: core.Style{Padding: core.All(24), Gap: 12},
-	Children: []core.Node{
-		core.Text{Content: "Hello"},
-	},
-}
+core.VStack(core.Style{Padding: core.All(24), Gap: 12},
+	core.Text{Content: "Hello"},
+)
 ```
 
 다른 요소로 [웹 페이지, 비디오, 카메라](web-views.md)를 표시할 수 있습니다.

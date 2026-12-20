@@ -33,9 +33,9 @@ func (p Pagination) Render(cx *core.Scope) core.Node {
 	item := func(i base.PaginationItem) core.Node {
 		switch i.Kind {
 		case base.PaginationPrevious:
-			return Icon(lucide.ChevronLeft, iconSize, Inherited)
+			return core.Icon{SVGFunc: lucide.ChevronLeft, Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)}}
 		case base.PaginationNext:
-			return Icon(lucide.ChevronRight, iconSize, Inherited)
+			return core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)}}
 		case base.PaginationEllipsis:
 			return core.Text{Content: "…", Style: TypeBody}
 		}

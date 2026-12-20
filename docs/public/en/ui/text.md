@@ -5,14 +5,14 @@ group: Components
 order: 42
 ---
 
-`ui.Text`, `ui.Textf` and `ui.TextSignal` make a line of text in `ui`'s type, from a string, a function or one signal with a format.
+`core.Text` draws a line or paragraph of text; `core.Format` formats signals and getters into `ContentFunc`, and semantic colors follow the theme.
 
 ```go preview=text/basic
-ui.Text("Settings", 20, ui.Bold, colors.Text)
-ui.TextSignal(n, "%d files", 13, ui.Regular, colors.Muted)
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
 ```
 
-They return a `core.Text`, which takes `Style` and `Spans` too:
+`core.Text` also takes `MaxLines`, `EllipsizeMode` and `Spans`:
 
 ```go
 core.Text{ContentFunc: func() string {

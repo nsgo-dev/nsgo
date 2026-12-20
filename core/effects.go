@@ -28,10 +28,13 @@ type (
 	ColorSpace = driver.ColorSpace
 	// ColorStop is a color at a place along a gradient.
 	ColorStop = driver.ColorStop
-	// DeferredColor is a CSS color expression resolved against a view's
-	// inherited text color (CSS currentColor), carried separately from
-	// literal 32-bit RGBA Color values.
+	// DeferredColor is a CSS or semantic color expression resolved against a
+	// view's inherited text color (CSS currentColor) or active Palette, carried
+	// separately from literal 32-bit RGBA Color values.
 	DeferredColor = driver.DeferredColor
+	// ColorSource is a color value accepted by Style color helpers: either a
+	// literal 32-bit RGBA Color or a DeferredColor.
+	ColorSource = driver.ColorSource
 	// ColorValue is either a literal 32-bit RGBA Color or a DeferredColor.
 	ColorValue = driver.ColorValue
 	// Filter is one of CSS's filter functions; Blur, Brightness and the
@@ -181,6 +184,33 @@ var AutoMinimum = driver.AutoMinimum
 // Style.DeferredColors, BoxShadow.DeferredColor or ColorStop.DeferredColor so
 // it never aliases a literal 32-bit RGBA Color.
 var CurrentColor = driver.CurrentColor
+
+// Built-in semantic theme colors resolved against the active Palette.
+var (
+	ColorBackground     = driver.ColorBackground
+	ColorSurface        = driver.ColorSurface
+	ColorSurfaceHover   = driver.ColorSurfaceHover
+	ColorSurfacePressed = driver.ColorSurfacePressed
+	ColorBorder         = driver.ColorBorder
+	ColorText           = driver.ColorText
+	ColorTextMuted      = driver.ColorTextMuted
+	ColorAccent         = driver.ColorAccent
+	ColorAccentHover    = driver.ColorAccentHover
+	ColorAccentPressed  = driver.ColorAccentPressed
+	ColorAccentText     = driver.ColorAccentText
+	ColorDanger         = driver.ColorDanger
+	ColorWarning        = driver.ColorWarning
+	ColorSuccess        = driver.ColorSuccess
+	ColorSelection      = driver.ColorSelection
+	ColorFocus          = driver.ColorFocus
+	ColorScrollbar      = driver.ColorScrollbar
+)
+
+// ThemeColor returns a semantic DeferredColor that resolves name against the
+// active Palette (built-in role names in camelCase or kebab-case, or any entry
+// in Palette.Colors such as ui's "inset" or shadcn tokens like "card" and
+// "muted-foreground").
+func ThemeColor(name string) DeferredColor { return driver.ThemeColor(name) }
 
 // Transparent is a color that draws nothing but, unlike 0, is set: a
 // border Transparent colors draws none, where one left 0 draws in the

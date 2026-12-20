@@ -5,14 +5,14 @@ group: コンポーネント
 order: 42
 ---
 
-`ui.Text` と `ui.Textf` は文字列か関数から `ui` の書体のテキストを 1 行作ります。
+`core.Text` は 1 行または段落のテキストを描画します。`core.Format` はシグナルやゲッターを `ContentFunc` 向けにフォーマットし、セマンティックカラーはテーマに従います。
 
 ```go preview=text/basic
-ui.Text("Settings", 20, ui.Bold, colors.Text)
-ui.Textf(func() string { return fmt.Sprintf("%d files", n.Get()) }, 13, ui.Regular, colors.Muted)
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
 ```
 
-どちらも `core.Text` を返すので、`Style` と `Spans` も使えます。
+`core.Text` は `MaxLines`、`EllipsizeMode`、`Spans` も受け取ります。
 
 ```go
 core.Text{ContentFunc: func() string {

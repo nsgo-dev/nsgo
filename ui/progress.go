@@ -70,8 +70,7 @@ func (p Progress) Render(cx *core.Scope) core.Node {
 		cx.AfterFunc(0, tick)
 	}
 	return base.Progress{Value: p.Value, Indeterminate: p.Indeterminate, Axis: p.Axis, Inverted: p.Inverted, Label: p.Label, LabelFunc: p.LabelFunc, TestID: p.TestID, Style: p.Style,
-		TrackStyle:     thick.Merge(core.Style{CornerRadius: RadiusFull, BorderWidth: 0, Overflow: core.Hidden}),
-		TrackStyleFunc: Filled(colors.Inset),
+		TrackStyle: thick.Merge(core.Style{CornerRadius: RadiusFull, BorderWidth: 0, Overflow: core.Hidden}).WithBg(ColorInset),
 		IndicatorStyleFunc: func() core.Style {
 			if !is(p.Indeterminate) {
 				return bar().Merge(core.Style{Transition: core.Transition{Duration: 200 * time.Millisecond, Easing: core.EaseOut, Properties: core.TransitionLayout}})

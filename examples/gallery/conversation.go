@@ -54,11 +54,12 @@ func conversationDemo(cx *core.Scope) core.Node {
 			if s.file != nil {
 				files = append(files, chat.Attachment{Label: s.file.name, Detail: s.file.size})
 			}
-			text := core.Text{Content: s.prompt, Selectable: core.SelectableOn, Style: core.Style{FontSize: 13, LineHeight: 19}}
+			text := core.Text{Content: s.prompt, Style: core.Style{FontSize: 13, LineHeight: 19}}
+			text.Selectable = core.SelectableOn
 			if files == nil {
 				return text
 			}
-			return core.Group{core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: files}, text}
+			return core.Group{core.HStack(core.Style{AlignItems: core.AlignStretch, Wrap: core.Wrap, Gap: 6}, files...), text}
 		}
 	}
 	markdown := func(md string) chat.View {
@@ -68,7 +69,11 @@ func conversationDemo(cx *core.Scope) core.Node {
 	}
 	thought := func(seconds int, text string) chat.Activity {
 		return chat.Activity{ID: "think", Icon: lucide.Brain, Action: tr.ChatThoughtFor(seconds), Status: chat.Completed,
-			Content: func(*core.Scope) core.Node { return core.Text{Content: text, Selectable: core.SelectableOn} }}
+			Content: func(*core.Scope) core.Node {
+				t := core.Text{Content: text}
+				t.Selectable = core.SelectableOn
+				return t
+			}}
 	}
 	activity := func(t chatTool, st toolState, status chat.Status) chat.Activity {
 		t.state = st
@@ -110,7 +115,9 @@ func conversationDemo(cx *core.Scope) core.Node {
 		return t
 	}
 	note := func(text string) chat.View {
-		return func(*core.Scope) core.Node { return ui.Text(text, 13, ui.Regular, colors.Faint) }
+		return func(*core.Scope) core.Node {
+			return core.Text{Content: text, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)}
+		}
 	}
 
 	guide, guideSay, _, _ := script("guide")
@@ -150,7 +157,8 @@ func conversationDemo(cx *core.Scope) core.Node {
 		{ID: "budget", Label: "budget.csv", Detail: "8 KB"},
 		{ID: "timeline", Label: "timeline.png", Detail: "164 KB"},
 	}
-	transcript := core.View{Selectable: true, Style: core.Style{Gap: 48, MinWidth: core.Pt(0)}, Children: []core.Node{
+	transcript := core.VStack(
+		core.Style{Gap: 48, MinWidth: core.Pt(0)},
 		dateSeparator(cx, func() string { return "Today" }),
 		turn(chat.Completed, guide, nil, guideSay, nil),
 		turn(chat.Completed, vision, nil, visionSay, nil),
@@ -167,7 +175,8 @@ func conversationDemo(cx *core.Scope) core.Node {
 		turn(chat.Waiting, offline, nil, "", note(tr.ChatWaitingForAConnection())),
 		turn(chat.Running, search, append(work(tr.ChatWebSearch(), activity(searchTool, toolRunning, chat.Running)),
 			chat.Step{ID: "reply", Message: func(*core.Scope) core.Node { return chatMarkdown(reply.Get, func() bool { return true }) }}), "", nil),
-	}}
+	)
+	transcript.Selectable = true
 
 	attachments := func(*core.Scope) core.Node {
 		return core.Group{
@@ -180,12 +189,17 @@ func conversationDemo(cx *core.Scope) core.Node {
 		}
 	}
 	modelRow := func(name chatModel) core.Node {
-		return core.View{OnPress: func(core.PressEvent) { model.Set(name); modelOpen.Set(false) }, Role: core.RoleButton, Label: string(name), Selected: func() bool { return model.Get() == name },
-			StyleFunc: func() core.Style {
-				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: ui.RadiusControl,
-					Hover: &core.Style{Background: colors.Pressed()}, Selected: &core.Style{Background: colors.Pressed()}}
+		return core.View{
+			OnPress:  func(core.PressEvent) { model.Set(name); modelOpen.Set(false) },
+			Role:     core.RoleButton,
+			Label:    string(name),
+			Selected: func() bool { return model.Get() == name },
+			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: ui.RadiusControl}.WithHover(core.Style{}.WithBg(core.ColorSurfacePressed)).WithSelected(core.Style{}.WithBg(core.ColorSurfacePressed)),
+			Children: []core.Node{
+				core.Text{Content: string(name), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+				core.Text{Content: chatTokens(chatWindows[name]), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
 			},
-			Children: []core.Node{ui.Text(string(name), 13, ui.Regular, colors.Text), ui.Text(chatTokens(chatWindows[name]), 12, ui.Regular, colors.Muted)}}
+		}
 	}
 	accessory := func(*core.Scope) core.Node {
 		label := tr.ChatChooseModel()
@@ -194,9 +208,9 @@ func conversationDemo(cx *core.Scope) core.Node {
 		tiers := []chat.Option{{ID: "standard", Label: tr.ChatTierStandard()}, {ID: "fast", Label: tr.ChatTierFast()}}
 		nodes := core.Group{
 			chat.ChipPopover{Chip: chat.Chip{TextFunc: func() string { return string(model.Get()) }, Icon: lucide.Sparkles, Caret: true, Yield: true}, Open: modelOpen.Get, OnOpenChange: modelOpen.Set,
-				Label: label, Width: 240, TestID: "conversation-model", Children: []core.Node{core.View{Style: core.Style{Padding: core.All(8), Gap: 1}, Children: []core.Node{
-					modelRow("Swift"), modelRow("Deep"), modelRow("Vision"),
-				}}}},
+				Label: label, Width: 240, TestID: "conversation-model", Children: []core.Node{
+					core.VStack(core.Style{Padding: core.All(8), Gap: 1}, modelRow("Swift"), modelRow("Deep"), modelRow("Vision")),
+				}},
 			chat.EffortPicker{Label: tr.ChatEffort(), Icon: lucide.Brain, Levels: levels, Selected: effort.Get, OnChange: effort.Set, Off: true},
 		}
 		// A phone's row has no room for a third choice.
@@ -220,7 +234,9 @@ func conversationDemo(cx *core.Scope) core.Node {
 	}
 	quota := chat.Quota{ID: "demo", Title: tr.ChatQuotaAccount(), RefreshLabel: tr.ChatQuotaRefresh(), OpenLabel: tr.ChatQuotaOpen(),
 		Countdown: func() string { return "04:32" },
-		Leading:   func(_ *core.Scope, size core.Points) core.Node { return ui.Icon(lucide.Gauge, size, colors.Muted) },
+		Leading: func(_ *core.Scope, size core.Points) core.Node {
+			return core.Icon{SVGFunc: lucide.Gauge, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}.WithColor(core.ColorTextMuted)}
+		},
 		Rows: func() []chat.QuotaRow {
 			return []chat.QuotaRow{
 				{Label: tr.ChatQuotaFiveHour(), Detail: tr.ChatQuotaFiveHourReset(), Value: tr.ChatQuotaLeft(63), Fraction: 0.63, Pace: 0.4},
@@ -239,10 +255,11 @@ func conversationDemo(cx *core.Scope) core.Node {
 			chat.Picker{Label: branch.Get, Icon: lucide.GitBranch, Options: branches, Selected: branch.Get, OnChange: branch.Set,
 				SearchLabel: tr.ChatSearchBranches(), EmptyText: tr.ChatNoResults(), Searchable: 2})
 		if wide {
-			nodes = append(nodes, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Margin: core.Edges{Left: 7}}, Children: []core.Node{
+			nodes = append(nodes, core.HStack(
+				core.Style{Gap: 6, Margin: core.Edges{Left: 7}},
 				ui.Switch{Checked: worktree.Get, OnChange: worktree.Set, Label: tr.ChatWorktree(), Size: ui.SizeSmall},
-				ui.Text(tr.ChatWorktree(), 12.5, ui.Regular, colors.Muted),
-			}})
+				core.Text{Content: tr.ChatWorktree(), Style: core.Style{FontSize: 12.5}.WithColor(core.ColorTextMuted)},
+			))
 		}
 		nodes = append(nodes, core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}})
 		if wide {
@@ -254,21 +271,28 @@ func conversationDemo(cx *core.Scope) core.Node {
 		return append(nodes, chat.QuotaSummary{Label: tr.ChatUsageLimits(), Tooltip: func() string { return quota.Title + "\n" + first().Label + " · " + first().Value },
 			Row: first, Quotas: []chat.Quota{quota}})
 	}
-	composer := core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-		chat.GlassPanel{TestID: "conversation-panel", Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-			ui.Icon(lucide.CircleAlert, 14, colors.Danger), ui.Text(tr.ChatYourMessageSendsWhenThe(), 12.5, ui.Regular, colors.Danger),
-		}}}},
+	composer := core.VStack(
+		core.Style{Gap: 6},
+		chat.GlassPanel{TestID: "conversation-panel", Children: []core.Node{
+			core.HStack(
+				core.Style{Gap: 8},
+				core.Icon{SVGFunc: lucide.CircleAlert, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorDanger)},
+				core.Text{Content: tr.ChatYourMessageSendsWhenThe(), Style: core.Style{FontSize: 12.5}.WithColor(core.ColorDanger)},
+			),
+		}},
 		chat.Composer{Draft: draft.Get, OnDraftChange: draft.Set, Label: tr.ChatMessage(), Placeholder: tr.ChatPlaceholder(), SendLabel: tr.ChatSend(), StopLabel: tr.ChatStop(),
 			Running: writing.Get, OnSend: func() {
 				cx.Batch(func() { draft.Set(""); photo.Set(false); file.Set(false); writing.Set(true) })
 				streamReply()
 			}, OnStop: func() { writing.Set(false) }, Glass: true, State: state,
 			Accessory: accessory, Trailing: trailing, Footer: footer, Attachments: attachments, HasAttachments: func() bool { return photo.Get() || file.Get() }},
-	}}
+	)
 
-	return core.View{StyleFunc: func() core.Style { return fillPage.Merge(core.Style{Background: colors.Background()}) }, Children: []core.Node{
-		core.View{Style: fillPage.Merge(core.Style{PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}}), Children: []core.Node{
+	return core.VStack(
+		fillPage.WithBg(core.ColorBackground),
+		core.VStack(
+			fillPage.Merge(core.Style{PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}}),
 			chat.FloatingConversation{State: state, JumpLabel: tr.ChatJumpToTheLatestMessage(), ContentWidth: chatWidth, TestID: "conversation", Children: []core.Node{transcript}, Composer: []core.Node{composer}},
-		}},
-	}}
+		),
+	)
 }

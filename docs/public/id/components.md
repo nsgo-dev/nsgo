@@ -10,12 +10,9 @@ order: 20
 Layar adalah pohon elemen, yaitu struct Go biasa. `core` memiliki elemen dasar, seperti `View`, `Text`, `Image`, `Scroll`, dan `Input`. `ui` memiliki kontrol bergaya, seperti `Button` dan `Select`.
 
 ```go
-core.View{
-	Style: core.Style{Padding: core.All(24), Gap: 12},
-	Children: []core.Node{
-		core.Text{Content: "Hello"},
-	},
-}
+core.VStack(core.Style{Padding: core.All(24), Gap: 12},
+	core.Text{Content: "Hello"},
+)
 ```
 
 Elemen lain menampilkan [halaman web, video, dan kamera](web-views.md).

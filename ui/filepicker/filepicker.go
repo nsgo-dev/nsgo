@@ -293,7 +293,7 @@ func (p Dialog) Render(cx *core.Scope) core.Node {
 			children := []core.Node{p.header(cx, closeIt), divider(cx),
 				core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 					core.View{Style: core.Style{Width: core.Pt(s.width.GetUntracked()), FlexShrink: core.NoShrink, Height: core.Pct(100)}, Children: []core.Node{p.places(cx)}},
-					core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pct(100), FlexShrink: core.NoShrink}, StyleFunc: ui.Filled(ui.ColorsOf(cx).Border)},
+					core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pct(100), FlexShrink: core.NoShrink}.WithBg(core.ColorBorder)},
 					p.content(cx, choose),
 				}}}
 			if p.Choose != nil {
@@ -306,16 +306,13 @@ func (p Dialog) Render(cx *core.Scope) core.Node {
 		})}}
 }
 
-func divider(cx *core.Scope) core.Node {
-	return core.View{Style: core.Style{Height: core.Pt(1), FlexShrink: core.NoShrink}, StyleFunc: ui.Filled(ui.ColorsOf(cx).Border)}
+func divider(*core.Scope) core.Node {
+	return core.View{Style: core.Style{Height: core.Pt(1), FlexShrink: core.NoShrink}.WithBg(core.ColorBorder)}
 }
 
 // footer shows the hint beside Cancel and Choose.
 func (p Dialog) footer(cx *core.Scope, closeIt func(), choose func(string)) core.Node {
-	colors := ui.ColorsOf(cx)
-	hint := ui.Text(p.Hint, 12, ui.Regular, colors.Muted)
-	hint.MaxLines = 1
-	hint.Style.FlexGrow, hint.Style.FlexShrink, hint.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
+	hint := core.Text{Content: p.Hint, MaxLines: 1, Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.WithColor(core.ColorTextMuted)}
 	return core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(12, 16), Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
 		hint,
 		ui.Button{Text: p.Labels.Cancel, Variant: ui.ButtonSecondary, OnPress: closeIt},
@@ -371,16 +368,13 @@ func (p Dialog) crumbs(cx *core.Scope) core.Node {
 		var nodes []core.Node
 		add := func(name string, open func()) {
 			if len(nodes) > 0 {
-				nodes = append(nodes, ui.Text("/", 12, ui.Regular, colors.Faint))
+				nodes = append(nodes, core.Text{Content: "/", Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)})
 			}
 			if open == nil {
-				t := ui.Text(name, 12, ui.Medium, colors.Text)
-				t.MaxLines = 1
-				nodes = append(nodes, t)
+				nodes = append(nodes, core.Text{Content: name, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Medium}.WithColor(core.ColorText)})
 				return
 			}
-			t := ui.Text(name, 12, ui.Regular, colors.Muted)
-			t.MaxLines = 1
+			t := core.Text{Content: name, MaxLines: 1, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)}
 			nodes = append(nodes, base.Button{Label: name, OnPress: func(core.PressEvent) { open() }, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{t}})
 		}
 		if p.Device != "" {
@@ -448,15 +442,14 @@ func (p Dialog) sidebar(list []Section) core.Node {
 }
 
 // message is text centered in the content.
-func message(text string, color func() core.Color) core.Node {
-	t := ui.Text(text, 13, ui.Regular, color)
+func message(text string, color core.ColorSource) core.Node {
+	t := core.Text{Content: text, Style: core.Style{FontSize: 13}.WithColor(color)}
 	return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(24), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter}, Children: []core.Node{t}}
 }
 
 // content shows the folder's entries in the chosen view.
 func (p Dialog) content(cx *core.Scope, choose func(string)) core.Node {
 	s := p.State
-	colors := ui.ColorsOf(cx)
 	activate := func(e Entry) {
 		switch {
 		case e.Dir:
@@ -472,9 +465,9 @@ func (p Dialog) content(cx *core.Scope, choose func(string)) core.Node {
 		case s.loading.Get():
 			return core.View{Style: core.Style{FlexGrow: 1, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter}, Children: []core.Node{ui.Spinner{}}}
 		case failure != "":
-			return message(failure, colors.Danger)
+			return message(failure, core.ColorDanger)
 		case len(entries) == 0:
-			return message(p.Labels.Empty, colors.Muted)
+			return message(p.Labels.Empty, core.ColorTextMuted)
 		case s.view.Get() == List:
 			return p.listView(cx, entries, activate)
 		}
@@ -524,7 +517,6 @@ func (p Dialog) entryList(cx *core.Scope, entries []Entry, activate func(Entry),
 
 // listView shows entries as rows under column headings.
 func (p Dialog) listView(cx *core.Scope, entries []Entry, activate func(Entry)) core.Node {
-	colors := ui.ColorsOf(cx)
 	row := func(name, date, size core.Node) []core.Node {
 		return []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{name}},
@@ -532,7 +524,9 @@ func (p Dialog) listView(cx *core.Scope, entries []Entry, activate func(Entry)) 
 			core.View{Style: core.Style{Width: core.Pt(80), FlexShrink: core.NoShrink, AlignItems: core.AlignEnd}, Children: []core.Node{size}},
 		}
 	}
-	head := func(s string) core.Node { return ui.Text(s, 11.5, ui.Regular, colors.Muted) }
+	head := func(s string) core.Node {
+		return core.Text{Content: s, Style: core.Style{FontSize: 11.5}.WithColor(core.ColorTextMuted)}
+	}
 	entry := func(e Entry) core.Node {
 		date, size := "", ""
 		if !e.Modified.IsZero() {
@@ -541,12 +535,11 @@ func (p Dialog) listView(cx *core.Scope, entries []Entry, activate func(Entry)) 
 		if !e.Dir {
 			size = p.formatSize(e.Size)
 		}
-		name := ui.Text(e.Name, 13, ui.Regular, colors.Text)
-		name.MaxLines = 1
+		name := core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}
 		return core.View{TestID: "filepicker-entry-" + e.Name,
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexGrow: 1, MinWidth: core.Pt(0)}.Merge(p.entryDim(e)),
 			Children: row(core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter, MinWidth: core.Pt(0)}, Children: []core.Node{p.icon(cx, e, 18), name}},
-				ui.Text(date, 12, ui.Regular, colors.Muted), ui.Text(size, 12, ui.Regular, colors.Muted))}
+				core.Text{Content: date, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)}, core.Text{Content: size, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)})}
 	}
 	return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Symmetric(8, 20), FlexShrink: core.NoShrink}, Children: row(head(p.Labels.Name), head(p.Labels.Modified), head(p.Labels.Size))},
@@ -560,12 +553,9 @@ const iconCell = 96
 // iconView shows entries as a grid of large icons over their names, as
 // many across as fit.
 func (p Dialog) iconView(cx *core.Scope, entries []Entry, activate func(Entry)) core.Node {
-	colors := ui.ColorsOf(cx)
 	columns := core.NewSignal(cx, 1)
 	entry := func(e Entry) core.Node {
-		name := ui.Text(e.Name, 12, ui.Regular, colors.Text)
-		name.MaxLines = 2
-		name.Style.TextAlign = core.TextAlignCenter
+		name := core.Text{Content: e.Name, MaxLines: 2, Style: core.Style{FontSize: 12, TextAlign: core.TextAlignCenter}.WithColor(core.ColorText)}
 		return core.View{TestID: "filepicker-entry-" + e.Name,
 			Style:    core.Style{Height: core.Pt(88), Gap: 6, AlignItems: core.AlignCenter, FlexGrow: 1, MinWidth: core.Pt(0)}.Merge(p.entryDim(e)),
 			Children: []core.Node{p.icon(cx, e, 44), name}}
@@ -581,11 +571,10 @@ func (p Dialog) icon(cx *core.Scope, e Entry, size core.Points) core.Node {
 	if p.Icon != nil {
 		return p.Icon(cx, e, size)
 	}
-	colors := ui.ColorsOf(cx)
 	if e.Dir {
-		return ui.Icon(lucide.Folder, size, colors.Accent)
+		return core.Icon{SVGFunc: lucide.Folder, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}.WithColor(core.ColorAccent)}
 	}
-	return ui.Icon(lucide.File, size, colors.Muted)
+	return core.Icon{SVGFunc: lucide.File, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}.WithColor(core.ColorTextMuted)}
 }
 
 func (p Dialog) formatTime(at time.Time) string {

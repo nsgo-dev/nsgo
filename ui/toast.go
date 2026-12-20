@@ -415,9 +415,11 @@ func (ts Toasts) item(cx *core.Scope, e func() toastEntry) core.Node {
 	}
 	textBody := core.Dynamic(func(*core.Scope) core.Node {
 		c := content.Get()
-		texts := []core.Node{core.Text{Content: c.Title, Style: TypeLabel, StyleFunc: Colored(titleColor)}}
+		texts := []core.Node{core.Text{Content: c.Title, Style: TypeLabel,
+			StyleFunc: func() core.Style { return core.Style{Color: titleColor()} }}}
 		if c.Description != "" {
-			texts = append(texts, core.Text{Content: c.Description, Style: TypeCaption, StyleFunc: Colored(detailColor)})
+			texts = append(texts, core.Text{Content: c.Description, Style: TypeCaption,
+				StyleFunc: func() core.Style { return core.Style{Color: detailColor()} }})
 		}
 		// The text keeps at least toastTextShare of the row: an action that needs more than the rest moves under it (body).
 		return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pct(toastTextShare), MinWidth: core.Pt(0), Gap: 2}, Children: texts}
@@ -512,21 +514,19 @@ func toastLeading(c ToastContent) core.Node {
 		return c.Leading
 	}
 	var name func() *core.SVG
-	var tint func(Colors) func() core.Color
+	var tint core.DeferredColor
 	switch c.Type {
 	case ToastInfo:
-		name, tint = lucide.Info, func(c Colors) func() core.Color { return c.Accent }
+		name, tint = lucide.Info, core.ColorAccent
 	case ToastSuccess:
-		name, tint = lucide.CircleCheck, func(c Colors) func() core.Color { return c.Up }
+		name, tint = lucide.CircleCheck, core.ColorSuccess
 	case ToastWarning:
-		name, tint = lucide.TriangleAlert, func(c Colors) func() core.Color { return c.Warn }
+		name, tint = lucide.TriangleAlert, core.ColorWarning
 	case ToastError:
-		name, tint = lucide.CircleX, func(c Colors) func() core.Color { return c.Danger }
+		name, tint = lucide.CircleX, core.ColorDanger
 	default:
 		return nil
 	}
-	return core.Func(func(cx *core.Scope) core.Node {
-		return core.View{Style: core.Style{Height: core.Pt(18), JustifyContent: core.JustifyCenter},
-			Children: []core.Node{Icon(name, 18, tint(ColorsOf(cx)))}}
-	})
+	return core.View{Style: core.Style{Height: core.Pt(18), JustifyContent: core.JustifyCenter},
+		Children: []core.Node{core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}.WithColor(tint)}}}
 }

@@ -42,19 +42,15 @@ func init() {
 	})
 	add("menu/context", func(cx *core.Scope) core.Node {
 		tr := words(cx)
-		colors := ui.ColorsOf(cx)
 		l := newLog(cx)
 		open, remove := l.says(tr("Opened report.pdf", "已打开 report.pdf")), l.says(tr("Deleted report.pdf", "已删除 report.pdf"))
-		fileRow := core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 14), CornerRadius: 8, BorderWidth: 1},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
-			},
-			Children: []core.Node{
-				core.Icon{SVG: lucide.FileText(), Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}},
-				ui.Text(tr("report.pdf · right-click or long-press", "report.pdf · 右键或长按"), 13, ui.Regular, colors.Text),
-			},
-		}
+		fileRow := core.HStack(
+			core.Style{Gap: 8, Padding: core.Symmetric(10, 14), CornerRadius: 8}.
+				WithBg(core.ColorSurface).
+				WithBorder(1, core.ColorBorder),
+			core.Icon{SVGFunc: lucide.FileText, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}},
+			core.Text{Content: tr("report.pdf · right-click or long-press", "report.pdf · 右键或长按"), Style: textBody},
+		)
 		return column(
 			ui.ContextMenu{Trigger: fileRow, Children: []core.Node{
 				ui.MenuItem{Text: tr("Open", "打开"), OnSelect: open},

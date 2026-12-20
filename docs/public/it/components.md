@@ -10,12 +10,9 @@ order: 20
 Lo schermo è un albero di elementi, che sono semplici struct Go. `core` ha le primitive, come `View`, `Text`, `Image`, `Scroll` e `Input`. `ui` ha i controlli stilizzati, come `Button` e `Select`.
 
 ```go
-core.View{
-	Style: core.Style{Padding: core.All(24), Gap: 12},
-	Children: []core.Node{
-		core.Text{Content: "Hello"},
-	},
-}
+core.VStack(core.Style{Padding: core.All(24), Gap: 12},
+	core.Text{Content: "Hello"},
+)
 ```
 
 Altri elementi mostrano [pagine web, video e fotocamera](web-views.md).

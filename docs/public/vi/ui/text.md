@@ -5,14 +5,14 @@ group: Thành phần
 order: 42
 ---
 
-`ui.Text` và `ui.Textf` tạo một dòng văn bản theo kiểu chữ của `ui`, từ chuỗi hoặc hàm.
+`core.Text` vẽ một dòng hoặc đoạn văn bản; `core.Format` định dạng signal và hàm lấy giá trị cho `ContentFunc`, còn màu ngữ nghĩa theo chủ đề.
 
 ```go preview=text/basic
-ui.Text("Settings", 20, ui.Bold, colors.Text)
-ui.Textf(func() string { return fmt.Sprintf("%d files", n.Get()) }, 13, ui.Regular, colors.Muted)
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
 ```
 
-Chúng trả về `core.Text`, cũng nhận `Style` và `Spans`:
+`core.Text` cũng nhận `MaxLines`, `EllipsizeMode` và `Spans`:
 
 ```go
 core.Text{ContentFunc: func() string {

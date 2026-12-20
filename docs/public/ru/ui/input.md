@@ -68,7 +68,7 @@ email.Focus()
 
 ```go preview=input/validation
 err := core.NewSignal(cx, "")
-core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+core.VStack(core.Style{Gap: 4},
 	ui.Input{Value: email.Get, OnChange: email.Set, Label: "Email",
 		OnSubmit: func(string) {
 			if !strings.Contains(email.Get(), "@") {
@@ -77,8 +77,8 @@ core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 				err.Set("")
 			}
 		}},
-	ui.Textf(err.Get, 12, ui.Regular, colors.Danger),
-}}
+	core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12}.WithColor(core.ColorDanger)},
+)
 ```
 
 ## Доступность

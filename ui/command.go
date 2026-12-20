@@ -90,7 +90,7 @@ func (c Command) Render(cx *core.Scope) core.Node {
 		OnCancel: c.OnCancel, ExpandOnSearch: c.ExpandOnSearch, ExpandedStyle: expanded, Loading: c.Loading, Error: c.Error,
 		InputSource: c.InputSource, KeepInputSource: c.KeepInputSource, Label: label, TestID: c.TestID, Style: style,
 		SearchBarStyle: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.All(18), FlexShrink: core.NoShrink},
-		Header:         c.Header, Footer: c.Footer, SearchPrefix: Icon(lucide.Search, 20, colors.Muted), SearchSuffix: c.SearchSuffix,
+		Header:         c.Header, Footer: c.Footer, SearchPrefix: core.Icon{SVGFunc: lucide.Search, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20)}.WithColor(core.ColorTextMuted)}, SearchSuffix: c.SearchSuffix,
 		SearchField: func(in core.Input) core.Node {
 			in.Style = in.Style.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 15, Padding: core.All(0), BorderWidth: 0, Background: core.Transparent})
 			in.StyleFunc = func() core.Style {
@@ -110,26 +110,25 @@ func (c Command) Render(cx *core.Scope) core.Node {
 }
 
 // commandMessage is what shows in a palette's rows' place.
-func commandMessage(cx *core.Scope, text string, textFunc func() string) core.Node {
+func commandMessage(_ *core.Scope, text string, textFunc func() string) core.Node {
 	return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.All(16), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-		Children: []core.Node{core.Text{Content: text, ContentFunc: textFunc, LiveRegion: core.LiveRegionPolite, Style: TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}),
-			StyleFunc: Colored(ColorsOf(cx).Muted)}}}
+		Children: []core.Node{core.Text{Content: text, ContentFunc: textFunc, LiveRegion: core.LiveRegionPolite,
+			Style: TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}).WithColor(core.ColorTextMuted)}}}
 }
 
 // CommandRow draws what a Command's row shows: the entry's icon or Leading, its label over its description, then its Trailing and shortcut. A RenderItem can wrap it or put it beside what it adds.
 func CommandRow(cx *core.Scope, e base.CommandEntry) core.Node {
-	colors := ColorsOf(cx)
 	var children []core.Node
 	switch {
 	case e.Leading != nil:
 		children = append(children, core.View{Style: core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 			Children: []core.Node{e.Leading}})
 	case e.Icon != nil:
-		children = append(children, core.Icon{SVG: e.Icon, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink}, StyleFunc: Colored(colors.Text)})
+		children = append(children, core.Icon{SVG: e.Icon, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink}.WithColor(core.ColorText)})
 	}
-	text := []core.Node{core.Text{Content: e.Label, MaxLines: 1, Style: TypeBody, StyleFunc: Colored(colors.Text)}}
+	text := []core.Node{core.Text{Content: e.Label, MaxLines: 1, Style: TypeBody.WithColor(core.ColorText)}}
 	if e.Description != "" {
-		text = append(text, core.Text{Content: e.Description, MaxLines: 1, Style: TypeCaption, StyleFunc: Colored(colors.Muted)})
+		text = append(text, core.Text{Content: e.Description, MaxLines: 1, Style: TypeCaption.WithColor(core.ColorTextMuted)})
 	}
 	children = append(children, core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: text})
 	if e.Trailing != nil {
@@ -139,7 +138,7 @@ func CommandRow(cx *core.Scope, e base.CommandEntry) core.Node {
 		children = append(children, core.Show{
 			When: func() bool { return showShortcuts(cx) },
 			Then: func(*core.Scope) core.Node {
-				return core.Text{Content: e.ShortcutLabel, MaxLines: 1, Style: TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: Colored(colors.Muted)}
+				return core.Text{Content: e.ShortcutLabel, MaxLines: 1, Style: TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}).WithColor(core.ColorTextMuted)}
 			},
 		})
 	}
@@ -185,7 +184,7 @@ func commandRow(cx *core.Scope, row base.CommandRow) core.Node {
 	text := core.View{
 		Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			core.Text{ContentFunc: label.Get, MaxLines: 1, Style: TypeBody, StyleFunc: Colored(colors.Text)},
+			core.Text{ContentFunc: label.Get, MaxLines: 1, Style: TypeBody.WithColor(core.ColorText)},
 			core.Text{
 				ContentFunc: desc.Get,
 				MaxLines:    1,
@@ -258,8 +257,16 @@ func classifyCommandSlot(n core.Node) commandSlot {
 }
 
 func recyclableCommandText(n core.Node) (core.Text, bool) {
-	t, ok := n.(core.Text)
-	if !ok {
+	var t core.Text
+	switch v := n.(type) {
+	case core.Text:
+		t = v
+	case *core.Text:
+		if v == nil {
+			return core.Text{}, false
+		}
+		t = *v
+	default:
 		return core.Text{}, false
 	}
 	rest := t
@@ -276,8 +283,16 @@ func recyclableCommandText(n core.Node) (core.Text, bool) {
 }
 
 func recyclableCommandIcon(n core.Node) (core.Icon, bool) {
-	ic, ok := n.(core.Icon)
-	if !ok {
+	var ic core.Icon
+	switch v := n.(type) {
+	case core.Icon:
+		ic = v
+	case *core.Icon:
+		if v == nil {
+			return core.Icon{}, false
+		}
+		ic = *v
+	default:
 		return core.Icon{}, false
 	}
 	rest := ic
@@ -291,8 +306,16 @@ func recyclableCommandIcon(n core.Node) (core.Icon, bool) {
 }
 
 func recyclableCommandView(n core.Node) (core.View, bool) {
-	v, ok := n.(core.View)
-	if !ok {
+	var v core.View
+	switch x := n.(type) {
+	case core.View:
+		v = x
+	case *core.View:
+		if x == nil {
+			return core.View{}, false
+		}
+		v = *x
+	default:
 		return core.View{}, false
 	}
 	rest := v
@@ -457,25 +480,29 @@ func commandSlotNodes(cx *core.Scope, colors Colors, read func() core.Node) []co
 			return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}.Merge(s.badge.Style)
 		},
 		Children: []core.Node{
-			Textf(func() string {
-				s := slot.Get()
-				if s.kind != commandSlotBadge {
-					return ""
-				}
-				if s.badge.TextFunc != nil {
-					return s.badge.TextFunc()
-				}
-				return s.badge.Text
-			}, 11, Medium, func() core.Color {
-				s := slot.Get()
-				if s.kind != commandSlotBadge {
-					return colors.Text()
-				}
-				if tint, ok := badgeVariant(s.badge).tint(colors); ok {
-					return Mix(tint, colors.Text(), 0.3)
-				}
-				return colors.Text()
-			}),
+			core.Text{
+				ContentFunc: func() string {
+					s := slot.Get()
+					if s.kind != commandSlotBadge {
+						return ""
+					}
+					if s.badge.TextFunc != nil {
+						return s.badge.TextFunc()
+					}
+					return s.badge.Text
+				},
+				Style: core.Style{FontSize: 11, FontWeight: Medium},
+				StyleFunc: func() core.Style {
+					s := slot.Get()
+					if s.kind != commandSlotBadge {
+						return core.Style{}.WithColor(core.ColorText)
+					}
+					if tint, ok := badgeVariant(s.badge).tint(colors); ok {
+						return core.Style{Color: Mix(tint, colors.Text(), 0.3)}
+					}
+					return core.Style{}.WithColor(core.ColorText)
+				},
+			},
 		},
 	}
 

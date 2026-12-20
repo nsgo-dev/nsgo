@@ -5,14 +5,14 @@ group: Компоненты
 order: 42
 ---
 
-`ui.Text` и `ui.Textf` создают строку текста в типографике `ui` из строки или функции.
+`core.Text` отображает строку или абзац текста; `core.Format` форматирует сигналы и геттеры для `ContentFunc`, а семантические цвета следуют за темой.
 
 ```go preview=text/basic
-ui.Text("Settings", 20, ui.Bold, colors.Text)
-ui.Textf(func() string { return fmt.Sprintf("%d files", n.Get()) }, 13, ui.Regular, colors.Muted)
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
 ```
 
-Они возвращают `core.Text`, который принимает и `Style`, и `Spans`:
+`core.Text` также принимает `MaxLines`, `EllipsizeMode` и `Spans`:
 
 ```go
 core.Text{ContentFunc: func() string {

@@ -47,10 +47,7 @@ type Badge struct {
 // Render implements core.Node.
 func (b Badge) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
-	label := b.TextFunc
-	if label == nil {
-		label = constant(b.Text)
-	}
+	txt, txtFn := textPair(b.Text, b.TextFunc)
 	variant := b.VariantFunc
 	if variant == nil {
 		variant = func() BadgeVariant { return b.Variant }
@@ -70,5 +67,10 @@ func (b Badge) Render(cx *core.Scope) core.Node {
 				return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}.Merge(b.Style)
 			}
 			return core.Style{Background: Mix(colors.Background(), tint, 0.12), BorderColor: Mix(colors.Background(), tint, 0.3)}.Merge(b.Style)
-		}, Children: []core.Node{Textf(label, 11, Medium, fg)}}
+		}, Children: []core.Node{core.Text{
+			Content:     txt,
+			ContentFunc: txtFn,
+			Style:       core.Style{FontSize: 11, FontWeight: Medium},
+			StyleFunc:   func() core.Style { return core.Style{Color: fg()} },
+		}}}
 }

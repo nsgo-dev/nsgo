@@ -221,19 +221,18 @@ func messaging(cx *core.Scope) core.Node {
 
 // navButton is a round icon button, 44 pt.
 func navButton(cx *core.Scope, flip bool, enabled func() bool, label string, onPress func()) core.Node {
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
-	s := func() core.Style {
-		s := fin.Raised().Over(core.Style{Width: core.Pt(44), Height: core.Pt(44), CornerRadius: 22, Background: colors.Raised(), BorderWidth: 1, BorderColor: colors.Border(),
-			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter})
-		if flip {
-			s.Transform.Rotate = 180
-		}
-		return s
+	btn := core.View{
+		Style:     core.Style{Width: core.Pt(44), Height: core.Pt(44), CornerRadius: 22, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+		StyleFunc: func() core.Style { return fin.Raised().Style() },
+		Children: []core.Node{
+			core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}.WithColor(core.ColorText)},
+		},
 	}
-	return ui.Press{OnPress: onPress, Disabled: func() bool { return !enabled() }, Label: label, HitSlop: 4, Children: []core.Node{
-		core.View{StyleFunc: s, Children: []core.Node{ui.Icon(lucide.ChevronRight, 18, colors.Text)}},
-	}}
+	if flip {
+		btn.Style.Transform.Rotate = 180
+	}
+	return ui.Press{OnPress: onPress, Disabled: func() bool { return !enabled() }, Label: label, HitSlop: 4, Children: []core.Node{btn}}
 }
 
 // docsHome is NSGo's docs on nsgo.dev, in the language the gallery shows.
@@ -261,40 +260,46 @@ func site(cx *core.Scope) core.Node {
 		}
 		return u
 	}
-	return Card{Title: tr.MediaAWebSite(), Description: tr.MediaNavigationStateBackAndForward(), Actions: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-		if state.Get().Loading {
-			return ui.Badge{Text: tr.MediaLoading(), Variant: ui.BadgeWarn}
-		}
-		return ui.Badge{Text: tr.MediaLoaded(), Variant: ui.BadgeSuccess}
-	})}, Children: []core.Node{
-		core.View{StyleFunc: func() core.Style {
-			return fin.Track().Over(core.Style{Height: core.Pt(40), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 14),
-				CornerRadius: 20, Background: colors.Inset(), BorderWidth: 1, BorderColor: colors.Border()})
-		}, Children: []core.Node{
-			core.View{StyleFunc: func() core.Style {
-				c := colors.Up
-				if state.Get().Loading {
-					c = colors.Warn
-				}
-				return core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, Background: c()}
-			}},
-			core.Text{ContentFunc: host, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-		}},
+	hostLbl := core.Text{ContentFunc: host, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorTextMuted)}
+	return Card{Title: tr.MediaAWebSite(), Description: tr.MediaNavigationStateBackAndForward(), Actions: []core.Node{
+		core.Dynamic(func(*core.Scope) core.Node {
+			if state.Get().Loading {
+				return ui.Badge{Text: tr.MediaLoading(), Variant: ui.BadgeWarn}
+			}
+			return ui.Badge{Text: tr.MediaLoaded(), Variant: ui.BadgeSuccess}
+		}),
+	}, Children: []core.Node{
+		core.View{
+			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(40), Gap: 8, Padding: core.Symmetric(0, 14), CornerRadius: 20}.WithBg(ui.ColorInset).WithBorder(1, core.ColorBorder),
+			StyleFunc: func() core.Style { return fin.Track().Style() },
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5},
+					StyleFunc: func() core.Style {
+						if state.Get().Loading {
+							return core.Style{}.WithBg(core.ColorWarning)
+						}
+						return core.Style{}.WithBg(core.ColorSuccess)
+					},
+				},
+				hostLbl,
+			},
+		},
 		core.WebView{Ref: ref, SourceFunc: func() core.WebSource { return core.WebSrc(docsHome(cx)) }, TestID: "site", StyleFunc: func() core.Style { return mediaFrame(cx, 340, colors.Inset()) }, OnNavigationStateChange: state.Set},
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
+		core.HStack(
+			core.Style{Gap: 10},
 			navButton(cx, true, func() bool { return state.Get().CanGoBack }, tr.MediaBack(), ref.GoBack),
 			navButton(cx, false, func() bool { return state.Get().CanGoForward }, tr.MediaForward(), ref.GoForward),
 			ui.Button{Text: tr.MediaHome(), Variant: ui.ButtonSecondary, OnPress: func() { ref.Load(core.WebSrc(docsHome(cx))) }},
-			ui.Spacer{},
+			core.Spacer(),
 			ui.Button{Text: tr.MediaReload(), Variant: ui.ButtonSecondary, OnPress: ref.Reload},
-		}},
+		),
 	}}
 }
 
 // cookieStore sets an HttpOnly cookie for NSGo's docs in the store every web view shares, which the site's next load sends and its scripts cannot read, lists the store's cookies for the site and clears the store, as the platform keeps it whether or not a web view shows.
 func cookieStore(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	cookies := core.NewSignalFunc(cx, []core.WebCookie{}, slices.Equal)
 	failure := core.NewSignal(cx, "")
 	answer := func(err error) bool {
@@ -328,24 +333,32 @@ func cookieStore(cx *core.Scope) core.Node {
 		})
 	}
 	row := func(cx *core.Scope, c func() core.WebCookie, _ func() int) core.Node {
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-			core.Text{ContentFunc: func() string { return c().Name + "=" + c().Value }, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
-			core.Text{ContentFunc: func() string { return c().Domain + c().CookiePath() }, MaxLines: 1, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		name := core.Text{ContentFunc: func() string { return c().Name + "=" + c().Value }, MaxLines: 1, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1)}.WithColor(core.ColorText)}
+		name.EllipsizeMode = core.EllipsizeMiddle
+		return core.HStack(
+			core.Style{Gap: 8},
+			name,
+			core.Text{ContentFunc: func() string { return c().Domain + c().CookiePath() }, MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorTextMuted)},
 			core.Show{When: func() bool { return c().HTTPOnly }, Then: func(*core.Scope) core.Node { return ui.Badge{Text: "HttpOnly"} }},
-		}}
+		)
 	}
 	return Card{Title: tr.MediaCookies(), Description: tr.MediaTheStoreEveryWebView(), Actions: []core.Node{
 		ui.Badge{TextFunc: func() string { return tr.MediaCookieCount(len(cookies.Get())) }, Variant: ui.BadgeAccent},
 	}, Children: []core.Node{
-		core.View{TestID: "cookies", Style: core.Style{Gap: 6}, Children: []core.Node{
-			core.Each(cookies.Get, func(c core.WebCookie) string { return c.Name + " " + c.Domain + c.CookiePath() }, row),
-		}},
+		core.View{
+			TestID: "cookies",
+			Style:  core.Style{Gap: 6},
+			Children: []core.Node{
+				core.Each(cookies.Get, func(c core.WebCookie) string { return c.Name + " " + c.Domain + c.CookiePath() }, row),
+			},
+		},
 		core.Show{When: func() bool { return failure.Get() != "" }, Then: func(*core.Scope) core.Node { return Note{TextFunc: failure.Get} }},
-		core.View{Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap}, Children: []core.Node{
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch, Gap: 8, Wrap: core.Wrap},
 			ui.Button{Text: tr.MediaSetACookie(), Variant: ui.ButtonSecondary, OnPress: set},
 			ui.Button{Text: tr.MediaList(), Variant: ui.ButtonSecondary, OnPress: list},
 			ui.Button{Text: tr.MediaClearWebsiteData(), Variant: ui.ButtonOutline, OnPress: clear},
-		}},
+		),
 	}}
 }
 
@@ -360,23 +373,24 @@ const flowerClip = "https://interactive-examples.mdn.mozilla.net/media/cc0-video
 
 func player(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	controls := core.NewSignal(cx, "own")
 	paused, buffering, failed := core.NewSignal(cx, true), core.NewSignal(cx, false), core.NewSignal(cx, false)
 	pos, dur := core.NewSignal(cx, time.Duration(0)), core.NewSignal(cx, time.Duration(0))
 	fit := core.NewSignal(cx, core.Contain)
 	ref := &core.Ref{}
-	return Card{Title: tr.MediaVideo(), Description: tr.MediaThePlatformSPlayer(), Actions: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-		switch {
-		case failed.Get():
-			return ui.Badge{Text: tr.MediaError(), Variant: ui.BadgeDanger}
-		case buffering.Get():
-			return ui.Badge{Text: tr.MediaBuffering(), Variant: ui.BadgeWarn}
-		case paused.Get():
-			return ui.Badge{Text: tr.MediaPaused()}
-		}
-		return ui.Badge{Text: tr.MediaPlaying(), Variant: ui.BadgeAccent}
-	})}, Children: []core.Node{
+	return Card{Title: tr.MediaVideo(), Description: tr.MediaThePlatformSPlayer(), Actions: []core.Node{
+		core.Dynamic(func(*core.Scope) core.Node {
+			switch {
+			case failed.Get():
+				return ui.Badge{Text: tr.MediaError(), Variant: ui.BadgeDanger}
+			case buffering.Get():
+				return ui.Badge{Text: tr.MediaBuffering(), Variant: ui.BadgeWarn}
+			case paused.Get():
+				return ui.Badge{Text: tr.MediaPaused()}
+			}
+			return ui.Badge{Text: tr.MediaPlaying(), Variant: ui.BadgeAccent}
+		}),
+	}, Children: []core.Node{
 		core.Dynamic(func(*core.Scope) core.Node {
 			// The platform's controls are fixed as the player mounts.
 			sys := controls.Get() == "system"
@@ -388,27 +402,30 @@ func player(cx *core.Scope) core.Node {
 				OnProgress: func(p, d time.Duration) { pos.Set(p); dur.Set(d) }}
 		}),
 		core.Show{When: func() bool { return controls.Get() == "own" }, Then: func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
+			return core.HStack(
+				core.Style{Gap: 12},
 				core.Dynamic(func(*core.Scope) core.Node {
 					if paused.Get() {
 						return ui.IconButton{Variant: ui.IconButtonPrimary, Icon: lucide.Play, Label: tr.MediaPlay(), OnPress: func() { paused.Set(false) }}
 					}
 					return ui.IconButton{Variant: ui.IconButtonPrimary, Icon: lucide.Pause, Label: tr.MediaPause(), OnPress: func() { paused.Set(true) }}
 				}),
-				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 8}, Children: []core.Node{
+				core.VStack(
+					core.Style{FlexGrow: 1, Gap: 8},
 					ui.Meter{Value: func() float64 {
 						if d := dur.Get(); d > 0 {
 							return float64(pos.Get()) / float64(d)
 						}
 						return 0
 					}, Variant: ui.MeterAccent},
-					core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
-						core.Text{ContentFunc: func() string { return clockText(pos.Get()) }, Style: core.Style{FlexGrow: 1, FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-						ui.Textf(func() string { return clockText(dur.Get()) }, 13, ui.Regular, colors.Faint),
-					}},
-				}},
+					core.HStack(
+						core.Style{AlignItems: core.AlignStretch},
+						core.Text{ContentFunc: func() string { return clockText(pos.Get()) }, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorTextMuted)},
+						core.Text{ContentFunc: func() string { return clockText(dur.Get()) }, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+					),
+				),
 				ui.Button{Text: tr.MediaRestart(), Variant: ui.ButtonSecondary, OnPress: func() { ref.Seek(0) }},
-			}}
+			)
 		}},
 		ui.Tabs[string]{Equal: true, Options: []ui.Option[string]{{Value: "own", Label: tr.MediaOwnControls()}, {Value: "system", Label: tr.MediaSystemControls()}}, Value: controls.Get, OnChange: controls.Set},
 		ui.Tabs[core.ResizeMode]{Equal: true, Options: []ui.Option[core.ResizeMode]{{Value: core.Contain, Label: "Contain"}, {Value: core.Cover, Label: "Cover"}, {Value: core.Stretch, Label: "Stretch"}}, Value: fit.Get, OnChange: fit.Set},
@@ -437,10 +454,11 @@ func nativeView(cx *core.Scope) core.Node {
 			Style: core.Style{AlignSelf: core.AlignStretch, MinWidth: core.Pt(200), MinHeight: core.Pt(28)}},
 		Note{Text: noteText},
 		Caption{Label: tr.MediaValue(), Note: func() string { return fmt.Sprintf("%.2f", value.Get()) }},
-		core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch, Gap: 8},
 			ui.Cell{Child: ui.Button{Text: tr.MediaSet08(), Variant: ui.ButtonSecondary, OnPress: func() { value.Set(0.8) }}},
 			ui.Cell{Child: ui.Button{Text: tr.MediaResetCommand(), Variant: ui.ButtonSecondary, OnPress: func() { slider.Command("reset", nil) }}},
-		}},
+		),
 	}}
 }
 

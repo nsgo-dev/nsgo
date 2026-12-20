@@ -17,9 +17,9 @@ order: 103
 base.Button{
 	Label:   "保存",
 	OnPress: func(core.PressEvent) { save() },
-	Style: core.Style{Background: core.RGB(0x007aff), Padding: core.Symmetric(8, 14), CornerRadius: 8, AlignSelf: core.AlignStart,
-		Active: &core.Style{Opacity: core.Alpha(0.85)}},
-	Children: []core.Node{core.Text{Content: "保存", Style: core.Style{Color: core.RGB(0xffffff)}}},
+	Style: core.Style{Padding: core.Symmetric(8, 14), CornerRadius: 8, AlignSelf: core.AlignStart,
+		Active: &core.Style{Opacity: core.Alpha(0.85)}}.WithBg(core.ColorAccent),
+	Children: []core.Node{core.Text{Content: "保存", Style: core.Style{}.WithColor(core.ColorAccentText)}},
 }
 ```
 
@@ -36,7 +36,7 @@ base.Checkbox{
 	Label:          "记住我",
 	Style:          core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 	IndicatorStyle: core.Style{Width: core.Pt(18), Height: core.Pt(18), BorderWidth: 1, CornerRadius: 5},
-	Indicator:      core.Icon{SVG: lucide.Check(), Style: core.Style{FontSize: 14}},
+	Indicator:      core.Icon{SVGFunc: lucide.Check, Style: core.Style{FontSize: 14}},
 	Children:       []core.Node{core.Text{Content: "记住我"}},
 }
 ```
@@ -123,7 +123,7 @@ base.Select{
 `base.Tabs` 包含 `base.Tab`，用 `IndicatorStyle` 绘制指示器：
 
 ```go
-base.Tabs{Label: "分区", IndicatorStyle: core.Style{Height: core.Pt(2), Background: core.RGB(0x007aff)}, Children: []core.Node{
+base.Tabs{Label: "分区", IndicatorStyle: core.Style{Height: core.Pt(2)}.WithBg(core.ColorAccent), Children: []core.Node{
 	base.Tab{Label: "概览", Selected: func() bool { return section.Get() == "overview" },
 		OnPress: func(core.PressEvent) { section.Set("overview") }, Children: []core.Node{core.Text{Content: "概览"}}},
 	base.Tab{Label: "动态", Selected: func() bool { return section.Get() == "activity" },

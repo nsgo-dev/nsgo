@@ -5,14 +5,14 @@ group: Komponenten
 order: 42
 ---
 
-`ui.Text` und `ui.Textf` erzeugen eine Textzeile in der Typografie von `ui`, aus einem String oder einer Funktion.
+`core.Text` zeichnet eine Zeile oder einen Absatz Text; `core.Format` formatiert Signale und Getter für `ContentFunc`, und semantische Farben folgen dem Theme.
 
 ```go preview=text/basic
-ui.Text("Settings", 20, ui.Bold, colors.Text)
-ui.Textf(func() string { return fmt.Sprintf("%d files", n.Get()) }, 13, ui.Regular, colors.Muted)
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
 ```
 
-Sie geben einen `core.Text` zurück, der auch `Style` und `Spans` nimmt:
+`core.Text` nimmt auch `MaxLines`, `EllipsizeMode` und `Spans`:
 
 ```go
 core.Text{ContentFunc: func() string {

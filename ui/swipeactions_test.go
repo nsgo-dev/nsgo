@@ -16,7 +16,6 @@ func TestSwipeActionsStyledAndContextMenu(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		items = core.NewSignalFunc(cx, []string{"invoice.pdf", "slides.key", "video.mp4"}, slices.Equal)
 		group := ui.NewSwipeActionsGroup()
-		colors := ui.ColorsOf(cx)
 		return core.List{
 			Style:         core.Style{Height: core.Pt(240)},
 			EstimatedSize: 48,
@@ -63,7 +62,7 @@ func TestSwipeActionsStyledAndContextMenu(t *testing.T) {
 					},
 					Child: core.View{
 						Style:    core.Style{Height: core.Pt(48), Padding: core.Symmetric(0, 14), JustifyContent: core.JustifyCenter},
-						Children: []core.Node{ui.Textf(name, 13, ui.Regular, colors.Text)},
+						Children: []core.Node{core.Text{ContentFunc: name, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}},
 					},
 				}
 			},

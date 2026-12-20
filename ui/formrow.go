@@ -72,13 +72,13 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 		children = append(children, core.View{Style: core.Style{Width: core.Pt(width), FlexShrink: core.NoShrink,
 			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{r.Leading}})
 	} else if r.Icon != nil {
-		fill := colors.AccentFill
+		fill := ColorAccentFill
 		if r.Variant == FormRowDanger {
-			fill = colors.Danger
+			fill = core.ColorDanger
 		}
 		children = append(children, core.View{Style: core.Style{Width: core.Pt(width), Height: core.Pt(width), FlexShrink: core.NoShrink,
-			CornerRadius: width / 4, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			StyleFunc: Filled(fill), Children: []core.Node{Icon(r.Icon, width*14/formIconTile, colors.OnAccent)}})
+			CornerRadius: width / 4, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(fill),
+			Children: []core.Node{core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(width * 14 / formIconTile), Height: core.Pt(width * 14 / formIconTile)}.WithColor(core.ColorAccentText)}}})
 	}
 	texts := []core.Node{core.Text{Content: r.Title, ContentFunc: r.TitleFunc, MaxLines: r.TitleMaxLines, Style: TypeBody.Merge(r.TitleStyle),
 		StyleFunc: func() core.Style { return core.Style{Color: cmp.Or(r.TitleStyle.Color, tint())} }}}
@@ -94,15 +94,17 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 	}
 	children = append(children, core.View{Style: core.Style{Gap: 1, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: texts})
 	if r.Value != nil {
-		value := Textf(r.Value, 13, Regular, colors.Muted)
-		value.MaxLines, value.Style.FlexShrink, value.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
-		children = append(children, value)
+		children = append(children, core.Text{
+			ContentFunc: r.Value,
+			MaxLines:    1,
+			Style:       core.Style{FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.WithColor(core.ColorTextMuted),
+		})
 	}
 	if r.Control != nil {
 		children = append(children, core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{r.Control}})
 	}
 	if r.OnPress != nil && r.Role != core.RoleRadio && r.Variant == FormRowDefault {
-		children = append(children, Icon(lucide.ChevronRight, 13, colors.Faint))
+		children = append(children, core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13)}.WithColor(ColorFaint)})
 	}
 	style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: formRowGap, MinHeight: core.Pt(cmp.Or(r.MinHeight, formRowHeightFor(cx))),
 		Padding: core.Symmetric(6, formRowPad)}

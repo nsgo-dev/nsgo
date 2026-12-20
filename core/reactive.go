@@ -529,6 +529,7 @@ type runtime struct {
 	hostThemeID       uint64
 	subtreeTheme      bool
 	subtreeAppearance bool
+	onPaletteScope    func(*Scope)
 	// confined is set once a scope is confined (Scope.Confine), as apps without one skip finding its frames and its owners (confinement).
 	confined bool
 	// devKeep holds per-graph dev-restart state counters in nsgodev builds (empty in release builds).
@@ -2186,6 +2187,19 @@ func (s *Signal[T]) Update(fn func(T) T) { s.rt.check(); s.set(fn(s.value)) }
 func (s *Signal[T]) readers() *subscribers { return &s.subs }
 func (s *Signal[T]) refresh()              {}
 func (s *Signal[T]) comp() *computation    { return nil }
+func (s *Signal[T]) getAny() any {
+	if s == nil {
+		var zero T
+		return zero
+	}
+	return s.Get()
+}
+
+// reactiveAny is implemented by *Signal[T], *Memo[T], and *LinkedSignal[T] so
+// Format can bind any reactive argument without reflection.
+type reactiveAny interface {
+	getAny() any
+}
 
 // Memo caches a computed value and notifies its readers only when the
 // value changes.
@@ -2249,6 +2263,14 @@ func (m *Memo[T]) Get() T {
 		return m.value
 	}
 	return m.readValueSlow(true)
+}
+
+func (m *Memo[T]) getAny() any {
+	if m == nil {
+		var zero T
+		return zero
+	}
+	return m.Get()
 }
 
 // GetUntracked returns the up-to-date value without subscribing.

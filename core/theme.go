@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core/internal/parse"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 // Palette is a theme's colors in one appearance. Its roles are NSGo's;
@@ -29,50 +30,55 @@ type Palette struct {
 	Colors map[string]Color
 }
 
-// paletteRole returns the Palette field pointer for a role name in lower camel case, or nil.
-func (p *Palette) rolePtr(name string) *Color {
-	switch name {
-	case "background":
+// rolePtrByID returns the Palette field pointer for a built-in driver palette
+// role ID, or nil.
+func (p *Palette) rolePtrByID(r uint8) *Color {
+	switch r {
+	case driver.PaletteRoleBackground:
 		return &p.Background
-	case "surface":
+	case driver.PaletteRoleSurface:
 		return &p.Surface
-	case "surfaceHover":
+	case driver.PaletteRoleSurfaceHover:
 		return &p.SurfaceHover
-	case "surfacePressed":
+	case driver.PaletteRoleSurfacePressed:
 		return &p.SurfacePressed
-	case "border":
+	case driver.PaletteRoleBorder:
 		return &p.Border
-	case "text":
+	case driver.PaletteRoleText:
 		return &p.Text
-	case "textMuted":
+	case driver.PaletteRoleTextMuted:
 		return &p.TextMuted
-	case "accent":
+	case driver.PaletteRoleAccent:
 		return &p.Accent
-	case "accentHover":
+	case driver.PaletteRoleAccentHover:
 		return &p.AccentHover
-	case "accentPressed":
+	case driver.PaletteRoleAccentPressed:
 		return &p.AccentPressed
-	case "accentText":
+	case driver.PaletteRoleAccentText:
 		return &p.AccentText
-	case "danger":
+	case driver.PaletteRoleDanger:
 		return &p.Danger
-	case "warning":
+	case driver.PaletteRoleWarning:
 		return &p.Warning
-	case "success":
+	case driver.PaletteRoleSuccess:
 		return &p.Success
-	case "selection":
+	case driver.PaletteRoleSelection:
 		return &p.Selection
-	case "focus":
+	case driver.PaletteRoleFocus:
 		return &p.Focus
-	case "scrollbar":
+	case driver.PaletteRoleScrollbar:
 		return &p.Scrollbar
 	}
 	return nil
 }
 
+// rolePtr returns the Palette field pointer for a role name in lower camel case, or nil.
+func (p *Palette) rolePtr(name string) *Color {
+	return p.rolePtrByID(driver.PaletteRoleByName(name))
+}
+
 func isPaletteRole(name string) bool {
-	var zero Palette
-	return zero.rolePtr(name) != nil
+	return driver.PaletteRoleByName(name) != 0
 }
 
 // Color returns the role named name: a field's name in lower camel case
@@ -85,14 +91,56 @@ func (p *Palette) Color(name string) (Color, bool) {
 	return c, ok
 }
 
+// paletteLookup adapts *Palette to driver.ColorLookup without adding an
+// internal lookup method to Palette's public API.
+type paletteLookup Palette
+
+func (p *paletteLookup) LookupColorRole(role uint8, name string) Color {
+	if p == nil {
+		return 0
+	}
+	pal := (*Palette)(p)
+	if role != 0 {
+		if ptr := pal.rolePtrByID(role); ptr != nil {
+			return *ptr
+		}
+		return 0
+	}
+	if name != "" {
+		if c, ok := pal.Color(name); ok {
+			return c
+		}
+	}
+	return 0
+}
+
+func (p *Palette) lookup() driver.ColorLookup {
+	if p == nil {
+		return nil
+	}
+	return (*paletteLookup)(p)
+}
+
+func samePalette(a, b *Palette) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Background == b.Background && a.Surface == b.Surface &&
+		a.SurfaceHover == b.SurfaceHover && a.SurfacePressed == b.SurfacePressed &&
+		a.Border == b.Border && a.Text == b.Text && a.TextMuted == b.TextMuted &&
+		a.Accent == b.Accent && a.AccentHover == b.AccentHover &&
+		a.AccentPressed == b.AccentPressed && a.AccentText == b.AccentText &&
+		a.Danger == b.Danger && a.Warning == b.Warning && a.Success == b.Success &&
+		a.Selection == b.Selection && a.Focus == b.Focus && a.Scrollbar == b.Scrollbar &&
+		maps.Equal(a.Colors, b.Colors)
+}
+
 // ColorNames are the names Color takes: the roles' and Colors', sorted.
 func (p *Palette) ColorNames() []string {
-	names := []string{
-		"accent", "accentHover", "accentPressed", "accentText",
-		"background", "border", "danger", "focus", "scrollbar",
-		"selection", "success", "surface", "surfaceHover",
-		"surfacePressed", "text", "textMuted", "warning",
-	}
+	names := driver.PaletteRoleNames()
 	for n := range p.Colors {
 		if !isPaletteRole(n) {
 			names = append(names, n)
@@ -1214,6 +1262,9 @@ func (cx *Scope) SetTheme(t *Theme) {
 	if o.parent != nil {
 		o.rt.subtreeTheme = true
 	}
+	if fn := o.rt.onPaletteScope; fn != nil {
+		fn(o)
+	}
 }
 
 // SetSubtreeAppearance shows cx and everything it builds from now on
@@ -1232,6 +1283,9 @@ func (cx *Scope) SetSubtreeAppearance(a Appearance) {
 	}
 	o.values[scopeAppearance{}] = NewSignal(o, a)
 	o.rt.subtreeAppearance = true
+	if fn := o.rt.onPaletteScope; fn != nil {
+		fn(o)
+	}
 }
 
 // Theme returns the theme of cx's subtree: the nearest SetTheme's, else
@@ -1401,49 +1455,17 @@ func (t *Tree) paletteScope(owner *Scope) *Scope {
 	return t.root
 }
 
-// textColorBinding shares one palette subscription among a palette scope's views. Only views that start a palette scope need resolving when that ink changes; their descendants inherit it during resolve.
+// textColorBinding shares one palette subscription among a palette scope's views.
+// Views inheriting default text ink subscribe in nodes (only at the start of a
+// palette scope; descendants inherit during resolve), while views referencing
+// semantic palette roles subscribe in paletteNodes so theme and appearance
+// changes re-style them without per-node StyleFunc closures.
 type textColorBinding struct {
-	color Color
-	nodes map[*node]struct{}
-}
-
-func (t *Tree) paletteText(n *node, owner *Scope) Color {
-	if owner == nil {
-		owner = n.owner
-	}
-	b := t.textColors[owner]
-	if b == nil {
-		if t.textColors == nil {
-			t.textColors = make(map[*Scope]*textColorBinding)
-		}
-		b = &textColorBinding{nodes: make(map[*node]struct{})}
-		t.textColors[owner] = b
-		t.within(owner, func() {
-			owner.addCleanup(func() { delete(t.textColors, owner) })
-			owner.renderEffect(func() {
-				color := owner.Palette().Text
-				if color == 0 {
-					p := t.rt.defaultTheme().Light
-					if owner.Dark() {
-						p = t.rt.defaultTheme().Dark
-					}
-					color = p.Text
-				}
-				if b.color != color {
-					b.color = color
-					for n := range b.nodes {
-						t.markResolve(n)
-					}
-				}
-			})
-		})
-	}
-	if n.ink != nil && n.ink != b {
-		delete(n.ink.nodes, n)
-	}
-	b.nodes[n] = struct{}{}
-	n.ink = b
-	return b.color
+	color        Color
+	palette      *Palette
+	rebind       *Signal[uint64]
+	nodes        map[*node]struct{}
+	paletteNodes map[*node]struct{}
 }
 
 func (rt *runtime) defaultTheme() *Theme {

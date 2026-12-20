@@ -74,6 +74,5 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 			return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder(),
 				Focus: &core.Style{BorderColor: colors.Accent()}}
 		},
-		CaretStyle:     core.Style{Width: core.Pt(1.5), Height: core.Pt(caretHeight)},
-		CaretStyleFunc: Filled(colors.Accent)}
+		CaretStyle: core.Style{Width: core.Pt(1.5), Height: core.Pt(caretHeight)}.WithBg(core.ColorAccent)}
 }

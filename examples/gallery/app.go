@@ -425,7 +425,6 @@ func Root(cx *core.Scope) core.Node {
 		i18n.Language(cx)
 		// What the layout builds mounts untracked, outside this function.
 		return core.Func(func(cx *core.Scope) core.Node {
-			colors := ui.ColorsOf(cx)
 			var children []core.Node
 			switch {
 			case idiom == core.IdiomWatch:
@@ -437,9 +436,7 @@ func Root(cx *core.Scope) core.Node {
 			default:
 				children = []core.Node{g.phone(cx), g.searchDialog(cx), g.toastView(wide)}
 			}
-			return core.View{StyleFunc: func() core.Style {
-				return fillPage.Merge(core.Style{Background: ui.Chrome(cx), Color: colors.Text()})
-			}, Children: children}
+			return core.View{Style: fillPage.WithColor(core.ColorText), StyleFunc: func() core.Style { return core.Style{}.WithBg(ui.Chrome(cx)) }, Children: children}
 		})
 	})
 }
@@ -574,8 +571,9 @@ func demoScreen(cx *core.Scope, name string) base.NavPage {
 	p := base.NavPage{Title: d.title(tr), TestID: "screen-" + d.name, HeaderStyleFunc: headerStyle(cx),
 		Header:    pageHeader(cx, pageHeaderProps{title: d.title(tr)}),
 		StyleFunc: pageStyle(cx),
-		Children: []core.Node{core.View{Style: fillPage, StyleFunc: style,
-			Children: []core.Node{core.Func(func(cx *core.Scope) core.Node { return d.screen(cx) })}}}}
+		Children: []core.Node{
+			core.View{Style: fillPage, StyleFunc: style, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node { return d.screen(cx) })}},
+		}}
 	if fixedDemos[d.name] {
 		return p
 	}
@@ -642,7 +640,6 @@ func largeTitle(cx *core.Scope, p base.NavPage) base.NavPage {
 // home is tab i's index of the demos by group.
 func (g *gallery) home(cx *core.Scope, i int) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	var nodes []core.Node
 	for n, grp := range tabs[i].groups {
 		var rows []core.Node
@@ -650,46 +647,48 @@ func (g *gallery) home(cx *core.Scope, i int) core.Node {
 			rows = append(rows, demoRow(cx, d, j == 0, func() { g.nav.Push(route{demo: d.name}) }))
 		}
 		parts := []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Padding: core.Symmetric(0, 4)}, Children: []core.Node{
-				core.Text{Content: grp.title(tr), Role: core.RoleHeader, Style: core.Style{FlexGrow: 1, FontSize: 13, FontWeight: ui.Semibold,
-					LetterSpacing: 0.4, TextTransform: core.TextTransformUppercase}, StyleFunc: ui.Colored(colors.Muted)},
-				core.Text{Content: itoa(len(grp.demos)), Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Faint)},
-			}},
-			core.View{Style: core.Style{CornerRadius: ui.RadiusCard, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1, Overflow: core.Hidden},
-				StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Border()} }, Children: rows},
+			core.HStack(
+				core.Style{AlignItems: core.AlignBaseline, Padding: core.Symmetric(0, 4)},
+				core.Text{Content: grp.title(tr), Role: core.RoleHeader, Style: core.Style{FlexGrow: 1, FontSize: 13, FontWeight: core.FontWeightSemibold, LetterSpacing: 0.4, TextTransform: core.TextTransformUppercase}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: itoa(len(grp.demos)), Style: core.Style{FontSize: 12, FontFamily: ui.Mono}.WithColor(ui.ColorFaint)},
+			),
+			core.VStack(
+				core.Style{CornerRadius: ui.RadiusCard, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden}.WithBorder(1, core.ColorBorder).WithBg(core.ColorSurface),
+				rows...,
+			),
 		}
-		nodes = append(nodes, Appear{Index: n + 1, Children: []core.Node{core.View{TestID: "group-" + grp.name, Style: core.Style{Gap: 8}, Children: parts}}})
+		nodes = append(nodes, Appear{Index: n + 1, Children: []core.Node{
+			core.View{TestID: "group-" + grp.name, Style: core.Style{Gap: 8}, Children: parts},
+		}})
 	}
 	return core.Scroll{TestID: "home", Style: fillPage, StyleFunc: pageStyle(cx), Children: []core.Node{
-		core.View{Style: core.Style{Gap: 20}, Children: nodes, StyleFunc: func() core.Style {
-			return core.Style{Padding: core.Edges{Top: 16, Right: 16, Bottom: 16 + ui.TabBarInset(cx), Left: 16}}
-		}},
+		core.View{
+			Style: core.Style{Gap: 20},
+			StyleFunc: func() core.Style {
+				return core.Style{Padding: core.Edges{Top: 16, Right: 16, Bottom: 16 + ui.TabBarInset(cx), Left: 16}}
+			},
+			Children: nodes,
+		},
 	}}
 }
 
 // demoRow is a demo in the phone layout's index.
 func demoRow(cx *core.Scope, d demo, first bool, open func()) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
-	s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14, Padding: core.All(12)}
+	row := core.HStack(
+		core.Style{Gap: 14, Padding: core.All(12)},
+		IconTile{Icon: d.icon, Size: 38},
+		core.VStack(
+			core.Style{FlexGrow: 1, Gap: 2},
+			core.Text{Content: d.title(tr), Style: core.Style{FontSize: 16, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
+			core.Text{Content: d.detail(tr), MaxLines: 2, Style: core.Style{FontSize: 13, LineHeight: 18}.WithColor(core.ColorTextMuted)},
+		),
+		core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}.WithColor(ui.ColorFaint)},
+	)
 	if !first {
-		s.Borders = core.Edges{Top: 1}
+		row.Style = row.Style.WithBorderTop(1, ui.ColorLine)
 	}
-	return core.View{OnPress: func(core.PressEvent) { open() }, Role: core.RoleButton, Label: d.title(tr), TestID: "nav-" + d.name, Children: []core.Node{
-		core.View{Style: s, StyleFunc: func() core.Style {
-			if first {
-				return core.Style{}
-			}
-			return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
-		}, Children: []core.Node{
-			IconTile{Icon: d.icon, Size: 38},
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2}, Children: []core.Node{
-				ui.Text(d.title(tr), 16, ui.Medium, colors.Text),
-				core.Text{Content: d.detail(tr), MaxLines: 2, Style: core.Style{FontSize: 13, LineHeight: 18}, StyleFunc: ui.Colored(colors.Muted)},
-			}},
-			ui.Icon(lucide.ChevronRight, 16, colors.Faint),
-		}},
-	}}
+	return core.View{OnPress: func(core.PressEvent) { open() }, Role: core.RoleButton, Label: d.title(tr), TestID: "nav-" + d.name, Children: []core.Node{row}}
 }
 
 // desktopLayout is a sidebar of the demos and the selected one beside it,
@@ -718,17 +717,19 @@ func (g *gallery) desktopLayout(cx *core.Scope) core.Node {
 	}
 	tr := locales.For(cx)
 	// The shell keeps its sidebar, footer and content clear of the side safe area itself.
-	return ui.SidebarShell{TestID: "shell", SidebarActions: []core.Node{g.sidebarTabs(tr)}, Sidebar: append([]core.Node{g.searchButton(tr)}, g.sidebar(tr)...), SidebarFooter: []core.Node{g.settingsButton(cx), ui.Spacer{}, themeMenu(cx)},
+	return ui.SidebarShell{TestID: "shell", SidebarActions: []core.Node{g.sidebarTabs(tr)}, Sidebar: append([]core.Node{g.searchButton(tr)}, g.sidebar(tr)...), SidebarFooter: []core.Node{g.settingsButton(cx), core.Spacer(), themeMenu(cx)},
 		Open: g.sidebarOpen.Get, OnOpenChange: g.sidebarOpen.Set, ToggleLabel: tr.AppToggleSidebar(),
 		Width: g.sidebarWidth.Get, OnWidthChange: g.sidebarWidth.Set, DefaultWidth: sidebarWidth, MinWidth: 212, MaxWidth: 360,
 		ResizeLabel: tr.AppResizeSidebar(),
 		Header:      []core.Node{g.demoTitle()},
-		Content: []core.Node{g.nav.Stack(fillPage, func(cx *core.Scope, r route, _ func() int) base.NavPage {
-			if r.page != nil {
-				return r.page(cx)
-			}
-			return base.NavPage{HeaderHidden: true, Children: []core.Node{g.demoPane()}}
-		})}}
+		Content: []core.Node{
+			g.nav.Stack(fillPage, func(cx *core.Scope, r route, _ func() int) base.NavPage {
+				if r.page != nil {
+					return r.page(cx)
+				}
+				return base.NavPage{HeaderHidden: true, Children: []core.Node{g.demoPane()}}
+			}),
+		}}
 }
 
 // sidebarTabs are the desktop layout's small tabs, at the end of the
@@ -740,7 +741,7 @@ func (g *gallery) sidebarTabs(tr locales.Messages) core.Node {
 		title := t.title(tr)
 		options = append(options, ui.Option[int]{Value: i, Label: title, TestID: "tab-" + t.id,
 			Content: core.Func(func(*core.Scope) core.Node {
-				return ui.Tooltip{Text: title, Trigger: ui.Icon(t.icon, 14, ui.Inherited)}
+				return ui.Tooltip{Text: title, Trigger: core.Icon{SVGFunc: t.icon, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}}}
 			})})
 	}
 	return ui.Tabs[int]{Size: ui.SizeSmall, Options: options, Value: g.tab.Get, OnChange: func(i int) { g.selectDemo(g.picked[i]) }, Label: tr.AppSections(),
@@ -760,16 +761,18 @@ func (g *gallery) sidebar(tr locales.Messages) []core.Node {
 			}
 			sections = append(sections, ui.SidebarSection{Title: grp.title(tr), Collapsible: true, Items: entries, TestID: "nav-group-" + grp.name})
 		}
-		lists = append(lists, core.View{Children: []core.Node{ui.Sidebar{TestID: "sidebar", Sections: sections, Selected: g.selected.Get, OnSelect: g.selectDemo}},
+		lists = append(lists, core.View{
+			Style: ui.FillRest,
 			StyleFunc: func() core.Style {
-				s := ui.FillRest
 				if g.tab.Get() != i {
-					s.Display = core.DisplayNone
+					return core.Style{Display: core.DisplayNone}
 				}
-				return s
-			}})
+				return core.Style{}
+			},
+			Children: []core.Node{ui.Sidebar{TestID: "sidebar", Sections: sections, Selected: g.selected.Get, OnSelect: g.selectDemo}},
+		})
 	}
-	return []core.Node{core.View{Style: ui.FillRest, Children: lists}}
+	return []core.Node{core.VStack(ui.FillRest, lists...)}
 }
 
 // demoTitle is the selected demo's group and name, as a path, in the
@@ -779,13 +782,15 @@ func (g *gallery) demoTitle() core.Node {
 		name := g.selected.Get()
 		d, _ := findDemo(name)
 		return core.Func(func(cx *core.Scope) core.Node {
-			colors := ui.ColorsOf(cx)
 			tr := locales.For(cx)
-			group := ui.Text(groupOf(tr, name), 13, ui.Bold, colors.Text)
-			group.MaxLines = 1
-			title := ui.Text(d.title(tr), 13, ui.Bold, colors.Text)
-			title.MaxLines, title.Role, title.TestID, title.Style.FlexShrink = 1, core.RoleHeader, "title", core.Shrink(1)
-			return ui.HStack{Gap: 4, Children: []core.Node{group, ui.Text("/", 13, ui.Bold, colors.Text), title}}
+			group := core.Text{Content: groupOf(tr, name), MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
+			title := core.Text{Content: d.title(tr), MaxLines: 1, Role: core.RoleHeader, TestID: "title", Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold, FlexShrink: core.Shrink(1)}.WithColor(core.ColorText)}
+			return core.HStack(
+				core.Style{Gap: 4},
+				group,
+				core.Text{Content: "/", Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)},
+				title,
+			)
 		})
 	})
 }

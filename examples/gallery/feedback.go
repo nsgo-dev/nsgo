@@ -24,8 +24,12 @@ func progressCard(cx *core.Scope) core.Node {
 		return alongAxis(axis.Get(), func(style core.Style) core.Node {
 			return ui.Progress{Label: tr.LibProgress(), Value: percent, Indeterminate: indeterminate.Get, Axis: axis.Get(), Inverted: inverted.Get(), Style: style}
 		})
-	}, BaseKnobs: []core.Node{numberKnob("Value", value, 0, 100, 1), boolKnob("Indeterminate", indeterminate),
-		axisKnob(axis), boolKnob("Inverted", inverted)}}
+	}, BaseKnobs: []core.Node{
+		numberKnob("Value", value, 0, 100, 1),
+		boolKnob("Indeterminate", indeterminate),
+		axisKnob(axis),
+		boolKnob("Inverted", inverted),
+	}}
 }
 
 func progressRingCard(cx *core.Scope) core.Node {
@@ -35,8 +39,13 @@ func progressRingCard(cx *core.Scope) core.Node {
 	return Playground{Title: "ProgressRing", Stage: func() core.Node {
 		return ui.ProgressRing{Label: tr.LibProgress(), Size: core.Points(size.Get()), Indeterminate: indeterminate.Get,
 			StartAngle: float32(angle.Get()), CounterClockwise: counter.Get(), Value: func() float32 { return float32(value.Get()) }}
-	}, Knobs: []core.Node{numberKnob("Value", value, 0, 100, 1), numberKnob("Size", size, 20, 72, 4), numberKnob("StartAngle", angle, 0, 345, 15),
-		boolKnob("CounterClockwise", counter), boolKnob("Indeterminate", indeterminate)}}
+	}, Knobs: []core.Node{
+		numberKnob("Value", value, 0, 100, 1),
+		numberKnob("Size", size, 20, 72, 4),
+		numberKnob("StartAngle", angle, 0, 345, 15),
+		boolKnob("CounterClockwise", counter),
+		boolKnob("Indeterminate", indeterminate),
+	}}
 }
 
 func spinnerPlayground(cx *core.Scope) core.Node {
@@ -54,19 +63,21 @@ func meterCard(cx *core.Scope) core.Node {
 	return Playground{Title: "Meter", UIOnly: true, Fill: true, Stage: func() core.Node {
 		return ui.Meter{Value: value.Get, Variant: variant.Get(), Marker: marker.Get()}
 	}, Knobs: []core.Node{
-		numberKnob("Value", value, 0, 1, 0.05), numberKnob("Marker", marker, 0, 1, 0.05),
+		numberKnob("Value", value, 0, 1, 0.05),
+		numberKnob("Marker", marker, 0, 1, 0.05),
 		choiceKnob("Variant", variant, options([]ui.MeterVariant{ui.MeterAccent, ui.MeterInfo, ui.MeterWarn, ui.MeterDanger}, "Accent", "Info", "Warn", "Danger")...),
 	}}
 }
 
 func skeletonCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	lines := core.NewSignal(cx, 3.0)
 	avatar, loading := core.NewSignal(cx, true), core.NewSignal(cx, true)
 	return Playground{Title: "SkeletonContent · Skeleton", UIOnly: true, Fill: true, Stage: func() core.Node {
 		return ui.SkeletonContent{Loading: loading.Get, Placeholder: ui.Skeleton{Lines: int(lines.Get()), Avatar: avatar.Get(), Label: tr.LibLoading()},
-			Children: []core.Node{ui.Text(tr.ControlsDeployedToProduction(), 13, ui.Regular, colors.Text)}}
+			Children: []core.Node{
+				core.Text{Content: tr.ControlsDeployedToProduction(), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+			}}
 	}, Knobs: []core.Node{numberKnob("Lines", lines, 1, 6, 1), boolKnob("Avatar", avatar), boolKnob("Loading", loading)}}
 }
 
@@ -112,10 +123,11 @@ func toastPlayground(cx *core.Scope) core.Node {
 		shell.toasts.Show(c)
 	}
 	return Playground{Title: "Toasts · ToastContent", Event: last.Get, Base: baseToastForm(cx, last, swipe, role), Stage: func() core.Node {
-		return ui.HStack{Gap: 8, Children: []core.Node{
+		return core.HStack(
+			core.Style{Gap: 8},
 			ui.Button{Text: tr.KitShow(), TestID: "toast-show", OnPress: show},
 			ui.Button{Text: tr.OverlayDismissAll(), Variant: ui.ButtonOutline, OnPress: shell.toasts.DismissAll},
-		}}
+		)
 	}, BaseKnobs: []core.Node{
 		choiceKnob("SwipeDirection", swipe, options([]toast.SwipeDirection{toast.SwipeRight, toast.SwipeLeft, toast.SwipeOff}, "Right", "Left", "Off")...),
 		choiceKnob("Role", role, options([]core.Role{core.RoleAlert, core.RoleStatus}, "Alert", "Status")...),
@@ -129,6 +141,8 @@ func toastPlayground(cx *core.Scope) core.Node {
 		choiceKnob("Type", kind, options([]ui.ToastType{ui.ToastPlain, ui.ToastInfo, ui.ToastSuccess, ui.ToastWarning, ui.ToastError},
 			"Plain", "Info", "Success", "Warning", "Error")...),
 		numberKnob("Duration", seconds, 1, 15, 1),
-		boolKnob("Duration < 0", sticky), boolKnob("Description", description), boolKnob("Action", action),
+		boolKnob("Duration < 0", sticky),
+		boolKnob("Description", description),
+		boolKnob("Action", action),
 	}}
 }

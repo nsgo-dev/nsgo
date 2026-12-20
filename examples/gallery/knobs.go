@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -38,10 +37,12 @@ func (k Knob) Render(cx *core.Scope) core.Node {
 	if k.Tight {
 		align = core.AlignEnd
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(28)}, Children: []core.Node{
-		core.View{Style: core.Style{FlexShrink: core.NoShrink, MinWidth: core.Pt(88)}, Children: []core.Node{API{Text: k.Name}}},
-		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: align}, Children: []core.Node{k.Control}},
-	}}
+	ctrl := core.VStack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0), AlignItems: align}, k.Control)
+	return core.HStack(
+		core.Style{Gap: 12, MinHeight: core.Pt(28)},
+		core.VStack(core.Style{FlexShrink: core.NoShrink, MinWidth: core.Pt(88)}, API{Text: k.Name}),
+		ctrl,
+	)
 }
 
 // boolKnob sets a boolean prop.
@@ -63,13 +64,11 @@ func choiceKnob[T comparable](name string, s *core.Signal[T], options ...ui.Opti
 // slider at the row's end.
 func numberKnob(name string, s *core.Signal[float64], lo, hi, step float64) core.Node {
 	return Knob{Name: name, Tight: true, Control: core.Func(func(cx *core.Scope) core.Node {
-		value := ui.Textf(func() string { return fmt.Sprintf("%.4g", s.Get()) }, 12, ui.Regular, ui.ColorsOf(cx).Muted)
-		value.Style.MinWidth = core.Pt(32)
-		value.Style.TextAlign = core.TextAlignEnd
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MaxWidth: core.Pct(100)}, Children: []core.Node{
-			ui.Tabular(value),
+		return core.HStack(
+			core.Style{Gap: 8, MaxWidth: core.Pct(100)},
+			core.Text{ContentFunc: core.Format("%.4g", s), Style: core.Style{FontSize: 12, TextAlign: core.TextAlignEnd, FontVariant: core.FontTabularNums, MinWidth: core.Pt(32)}.WithColor(core.ColorTextMuted)},
 			ui.Slider{Label: name, Min: lo, Max: hi, Step: step, Value: s.Get, OnChange: s.Set, Style: core.Style{Width: core.Pt(knobSliderWidth), FlexShrink: core.Shrink(1)}},
-		}}
+		)
 	})}
 }
 
@@ -90,7 +89,7 @@ func alongAxis(axis base.Axis, track func(core.Style) core.Node) core.Node {
 }
 
 func stageRow(variants ...core.Node) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12}, Children: variants}
+	return core.HStack(core.Style{Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 12}, variants...)
 }
 
 // stageRows stacks what is a row wide itself, such as a group of tabs, each
@@ -100,7 +99,7 @@ func stageRows(forms ...core.Node) core.Node {
 	for i, f := range forms {
 		rows[i] = stageRow(f)
 	}
-	return core.View{Style: core.Style{Gap: 12}, Children: rows}
+	return core.VStack(core.Style{Gap: 12}, rows...)
 }
 
 // sizes are a component's sizes, small to large, each labeled by its name.
@@ -205,33 +204,36 @@ func (p *Playground) adapt(cx *core.Scope) {
 // Render implements core.Node.
 func (p Playground) Render(cx *core.Scope) core.Node {
 	p.adapt(cx)
-	colors := ui.ColorsOf(cx)
-	hairline := core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)}
+	hairline := core.View{Style: core.Style{Height: core.Pt(1)}.WithBg(ui.ColorLine)}
 	form := Form{Name: p.Title, Fill: p.Fill, Start: p.Start, Stage: p.Stage, Sizes: p.Sizes}
 	stages := []core.Node{form.stage("")}
 	var actions []core.Node
 	if p.Base.Stage != nil {
 		base := core.NewSignal(cx, false)
-		actions = []core.Node{ui.Tabs[bool]{Size: ui.SizeSmall, Label: p.Title + " package", TestID: "package-" + p.Title,
-			Options: []ui.Option[bool]{{Value: false, Label: locales.For(cx).Styled()}, {Value: true, Label: "Base"}}, Value: base.Get, OnChange: base.Set}}
-		stages = []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-			if base.Get() {
-				return p.Base.stage("")
-			}
-			return form.stage("")
-		})}
+		actions = []core.Node{
+			ui.Tabs[bool]{Size: ui.SizeSmall, Label: p.Title + " package", TestID: "package-" + p.Title,
+				Options: []ui.Option[bool]{{Value: false, Label: locales.For(cx).Styled()}, {Value: true, Label: "Base"}}, Value: base.Get, OnChange: base.Set},
+		}
+		stages = []core.Node{
+			core.Dynamic(func(*core.Scope) core.Node {
+				if base.Get() {
+					return p.Base.stage("")
+				}
+				return form.stage("")
+			}),
+		}
 	}
 	if p.Event != nil {
 		stages = append(stages, hairline, eventLine(cx, p.Event))
 	}
 	knobs := slices.Clone(p.BaseKnobs)
 	if len(knobs) > 0 && len(p.Knobs) > 0 {
-		knobs = append(knobs, core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Symmetric(4, 0)}, StyleFunc: ui.Filled(colors.Line)})
+		knobs = append(knobs, core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Symmetric(4, 0)}.WithBg(ui.ColorLine)})
 	}
 	knobs = append(knobs, p.Knobs...)
 	var footer []core.Node
 	if len(knobs) > 0 {
-		footer = []core.Node{core.View{Style: core.Style{Gap: 2}, Children: knobs}}
+		footer = []core.Node{core.VStack(core.Style{Gap: 2}, knobs...)}
 	}
 	return Card{Title: p.Title, Description: p.Note, UIOnly: p.UIOnly, Actions: actions, Flush: true, Children: stages, Footer: footer}
 }
@@ -256,8 +258,9 @@ func (f Form) stage(caption string) core.Node {
 	children := []core.Node{core.View{TestID: "form-" + f.Name, Style: box, Children: rows}}
 	if caption != "" {
 		s.Padding.Top = 30
-		children = append(children, core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(8), Left: core.Pt(14)},
-			Children: []core.Node{API{Text: caption}}})
+		cap := core.VStack(core.Style{Position: core.Absolute, Top: core.Pt(8), Left: core.Pt(14)}, API{Text: caption})
+		cap.PointerEvents = core.PointerEventsNone
+		children = append(children, cap)
 	}
 	return PixelGrid{TestID: "stage-" + f.Name, Style: s, Children: children}
 }
@@ -265,26 +268,26 @@ func (f Form) stage(caption string) core.Node {
 // panelStage is the form's stage in a stagePage's panel, bordered as a
 // card's stages are by their card.
 func (f Form) panelStage(cx *core.Scope, caption string) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{Style: core.Style{BorderWidth: 1, CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden},
-		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} },
-		Children:  []core.Node{f.stage(caption)}}
+	return core.VStack(
+		core.Style{CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden}.WithBorder(1, core.ColorBorder),
+		f.stage(caption),
+	)
 }
 
 // eventLine is the last event a playground's forms reported, a dash until
 // there is one.
 func eventLine(cx *core.Scope, last func() string) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 16)}, Children: []core.Node{
-		ui.Text(tr.LastEvent(), 12, ui.Regular, colors.Muted),
-		core.Text{TestID: "last-event", MaxLines: 1, ContentFunc: func() string {
+	return core.HStack(
+		core.Style{Gap: 8, Padding: core.Symmetric(8, 16)},
+		core.Text{Content: tr.LastEvent(), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: func() string {
 			if e := last(); e != "" {
 				return e
 			}
 			return "—"
-		}, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 12, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Text)},
-	}}
+		}, TestID: "last-event", MaxLines: 1, Style: core.Style{FontSize: 12, FontFamily: ui.Mono, FlexShrink: core.Shrink(1)}.WithColor(core.ColorText)},
+	)
 }
 
 // wideStage reports whether the pane fits a stagePage's panel beside its
@@ -300,38 +303,44 @@ func (g *gallery) wideStage() bool {
 // panel, which scrolls on its own, sets its options, beside it where the
 // pane is wide enough and under it where not.
 func stagePage(cx *core.Scope, stage core.Node, panel ...core.Node) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{StyleFunc: func() core.Style {
-		direction := core.Column
-		if shell.wideStage() {
-			direction = core.Row
-		}
-		return fillPage.Merge(core.Style{Direction: direction, Background: colors.Background()})
-	}, Children: []core.Node{
-		core.View{TestID: "stage", StyleFunc: func() core.Style {
-			// The panel beside it scrolls to the page's edge, so only the
-			// stage keeps the page's margin there.
-			margin := core.Edges{Top: 16, Right: 16, Left: 16}
+	return core.View{
+		Style: fillPage.WithBg(core.ColorBackground),
+		StyleFunc: func() core.Style {
 			if shell.wideStage() {
-				margin = core.Edges{Top: 16, Bottom: 16, Left: 16}
+				return core.Style{Direction: core.Row}
 			}
-			return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(240), MinWidth: core.Pt(0), Margin: margin}
-		}, Children: []core.Node{stage}},
-		core.Scroll{TestID: "stage-panel", StyleFunc: func() core.Style {
-			if shell.wideStage() {
-				return core.Style{Width: core.Pt(332), FlexShrink: core.NoShrink}
-			}
-			return core.Style{MaxHeight: core.Pt(312), FlexShrink: core.NoShrink}
-		}, Children: []core.Node{core.View{Style: core.Style{Padding: core.All(16), Gap: 12}, Children: panel}}},
-	}}
+			return core.Style{Direction: core.Column}
+		},
+		Children: []core.Node{
+			core.View{
+				TestID: "stage",
+				Style:  core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinHeight: core.Pt(240), MinWidth: core.Pt(0)},
+				StyleFunc: func() core.Style {
+					// The panel beside it scrolls to the page's edge, so only the
+					// stage keeps the page's margin there.
+					margin := core.Edges{Top: 16, Right: 16, Left: 16}
+					if shell.wideStage() {
+						margin = core.Edges{Top: 16, Bottom: 16, Left: 16}
+					}
+					return core.Style{Margin: margin}
+				},
+				Children: []core.Node{stage},
+			},
+			core.Scroll{TestID: "stage-panel", StyleFunc: func() core.Style {
+				if shell.wideStage() {
+					return core.Style{Width: core.Pt(332), FlexShrink: core.NoShrink}
+				}
+				return core.Style{MaxHeight: core.Pt(312), FlexShrink: core.NoShrink}
+			}, Children: []core.Node{core.VStack(core.Style{Padding: core.All(16), Gap: 12}, panel...)}},
+		},
+	}
 }
 
 // statusLine is a value a page reads back, after its label.
 func statusLine(cx *core.Scope, label, id string, value func() string) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{Style: core.Style{Direction: core.Row, Gap: 8, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
-		ui.Text(label, 12, ui.Regular, colors.Muted),
-		core.Text{ContentFunc: value, TestID: id, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 12, FontFamily: ui.Mono, TextAlign: core.TextAlignEnd},
-			StyleFunc: ui.Colored(colors.Text)},
-	}}
+	return core.HStack(
+		core.Style{AlignItems: core.AlignStretch, Gap: 8, Padding: core.Symmetric(4, 0)},
+		core.Text{Content: label, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: value, TestID: id, Style: core.Style{FlexGrow: 1, FontSize: 12, FontFamily: ui.Mono, TextAlign: core.TextAlignEnd}.WithColor(core.ColorText)},
+	)
 }

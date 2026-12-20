@@ -134,11 +134,10 @@ type MenuItem struct {
 
 // Render implements core.Node.
 func (i MenuItem) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	style, look := menuRow(cx, base.OnSheet(cx))
-	fg := colors.Text
+	fg := core.ColorText
 	if i.Variant == MenuItemDanger {
-		fg = colors.Danger
+		fg = core.ColorDanger
 	}
 	children := menuLeading(cx, i.Icon, i.Checked)
 	if i.Leading != nil {
@@ -148,14 +147,14 @@ func (i MenuItem) Render(cx *core.Scope) core.Node {
 	if i.TextFunc != nil {
 		text = ""
 	}
-	children = append(children, core.Text{Content: text, ContentFunc: i.TextFunc, MaxLines: 1, Style: TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}),
-		StyleFunc: Colored(fg)})
+	children = append(children, core.Text{Content: text, ContentFunc: i.TextFunc, MaxLines: 1,
+		Style: TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}).WithColor(fg)})
 	if i.Shortcut != "" && !base.OnSheet(cx) {
 		children = append(children, core.Show{
 			When: func() bool { return showShortcuts(cx) },
 			Then: func(cx *core.Scope) core.Node {
 				return core.Text{ContentFunc: func() string { return cx.KeyLabel(i.Shortcut) }, MaxLines: 1,
-					Style: TypeCaption.Merge(core.Style{Margin: core.Edges{Left: 16}}), StyleFunc: Colored(colors.Muted)}
+					Style: TypeCaption.Merge(core.Style{Margin: core.Edges{Left: 16}}).WithColor(core.ColorTextMuted)}
 			},
 		})
 	}
@@ -170,8 +169,8 @@ func (i MenuItem) Render(cx *core.Scope) core.Node {
 type MenuSeparator struct{}
 
 // Render implements core.Node.
-func (MenuSeparator) Render(cx *core.Scope) core.Node {
-	return base.MenuSeparator{Style: core.Style{Height: core.Pt(1), Margin: core.Symmetric(4, 8)}, StyleFunc: Filled(ColorsOf(cx).Line)}
+func (MenuSeparator) Render(*core.Scope) core.Node {
+	return base.MenuSeparator{Style: core.Style{Height: core.Pt(1), Margin: core.Symmetric(4, 8)}.WithBg(ColorLine)}
 }
 
 // menuRowHeight and sheetRowHeight are the height of a row in a popup and
@@ -208,7 +207,6 @@ func menuRow(cx *core.Scope, sheet bool) (core.Style, func() core.Style) {
 // menuLeading is what goes before an item's text: its check, its icon,
 // or nothing.
 func menuLeading(cx *core.Scope, icon func() *core.SVG, checked func() bool) []core.Node {
-	colors := ColorsOf(cx)
 	size := menuIconSize(cx)
 	var out []core.Node
 	if checked != nil {
@@ -217,10 +215,10 @@ func menuLeading(cx *core.Scope, icon func() *core.SVG, checked func() bool) []c
 				return core.Style{Opacity: core.Alpha(0)}
 			}
 			return core.Style{}
-		}, Children: []core.Node{Icon(lucide.Check, size, colors.Text)}})
+		}, Children: []core.Node{core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}.WithColor(core.ColorText)}}})
 	}
 	if icon != nil {
-		out = append(out, Icon(icon, size, colors.Muted))
+		out = append(out, core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}.WithColor(core.ColorTextMuted)})
 	}
 	return out
 }
@@ -229,8 +227,9 @@ func menuLeading(cx *core.Scope, icon func() *core.SVG, checked func() bool) []c
 type MenuLabel struct{ Text string }
 
 // Render implements core.Node.
-func (l MenuLabel) Render(cx *core.Scope) core.Node {
-	t := Text(l.Text, 11.5, Medium, ColorsOf(cx).Muted)
-	t.Style.Padding = core.Edges{Top: 6, Right: 8, Bottom: 3, Left: 8}
-	return t
+func (l MenuLabel) Render(*core.Scope) core.Node {
+	return core.Text{
+		Content: l.Text,
+		Style:   core.Style{FontSize: 11.5, FontWeight: Medium, Padding: core.Edges{Top: 6, Right: 8, Bottom: 3, Left: 8}}.WithColor(core.ColorTextMuted),
+	}
 }

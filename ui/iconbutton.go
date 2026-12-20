@@ -78,7 +78,11 @@ func (b IconButton) Render(cx *core.Scope) core.Node {
 			return core.Style{Selected: &core.Style{Background: Alpha(colors.Text(), 0.1)}, Hover: &core.Style{Background: Alpha(colors.Text(), hover)},
 				Active: &core.Style{Background: Alpha(colors.Text(), press)}, FocusVisible: FocusRing(cx, -2)}
 		},
-		Children: []core.Node{IconOf(b.Icon, b.glyph(size, 0.6), tint)}}
+		Children: []core.Node{core.Icon{
+			SVGFunc:   b.Icon,
+			Style:     core.Style{Width: core.Pt(b.glyph(size, 0.6)), Height: core.Pt(b.glyph(size, 0.6))},
+			StyleFunc: func() core.Style { return core.Style{Color: tint()} },
+		}}}
 }
 
 // circle is the round looks: a face that sinks under the finger.
@@ -120,7 +124,11 @@ func (b IconButton) circle(cx *core.Scope) core.Node {
 	}
 	return Press{OnPress: b.OnPress, Scale: 0.96, Label: b.Label, LabelFunc: b.LabelFunc, Selected: b.Selected, Disabled: b.Disabled, TestID: b.TestID,
 		HitSlop: max(0, (44-size)/2), Style: core.Style{Group: "button"}, Tooltip: b.tooltip(cx),
-		Children: []core.Node{core.View{StyleFunc: face, Children: []core.Node{IconOf(b.Icon, b.glyph(size, 0.45), tint)}}}}
+		Children: []core.Node{core.View{StyleFunc: face, Children: []core.Node{core.Icon{
+			SVGFunc:   b.Icon,
+			Style:     core.Style{Width: core.Pt(b.glyph(size, 0.45)), Height: core.Pt(b.glyph(size, 0.45))},
+			StyleFunc: func() core.Style { return core.Style{Color: tint()} },
+		}}}}}
 }
 
 // tooltip is the bubble that shows as the pointer rests on the button: Tooltip, else the label, and none while that is empty.

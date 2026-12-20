@@ -10,28 +10,27 @@ order: 21
 Jedes Element ist eine Box in einer Flexbox, standardmäßig eine Spalte, wie in React Native.
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "One"},
-		core.Text{Content: "Two"},
-	},
-}
+core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+	core.Text{Content: "One"},
+	core.Spacer(),
+	core.Text{Content: "Two"},
+)
 ```
 
-- `Direction`: `Column`, `Row` oder ihre `Reverse`-Formen; `Wrap` verteilt Kinder auf mehrere Zeilen.
+- `VStack` stapelt Kinder in einer Spalte, `HStack` in einer zentrierten Zeile und `ZStack` in einer Zelle in Größe des größten Kindes; nutze `View` für Events, Refs oder weitere Felder.
+- `Direction` (`Column`, `Row` oder ihre `Reverse`-Formen) legt die Achse fest; `Wrap` verteilt Kinder auf mehrere Zeilen.
 - `JustifyContent` platziert Kinder entlang der Achse, `AlignItems` quer dazu, `AlignSelf` für ein einzelnes Kind.
-- `Gap` trennt sie. `Padding` und `Margin` nehmen `core.All`, `core.Symmetric` oder `core.Edges`.
+- `Gap` trennt sie, und `Spacer()` nimmt den freien Platz. `Padding` und `Margin` nehmen `core.All`, `core.Symmetric` oder `core.Edges`.
 
 ## Größen
 
 `Width`, `Height` und ihre `Min`- und `Max`-Varianten nehmen `core.Pt` für Punkte oder `core.Pct` für einen Prozentsatz des Elternelements. `FlexGrow` nimmt den freien Platz.
 
 ```go
-core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
+core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 16},
 	core.View{Style: core.Style{Width: core.Pt(220)}},
-	core.View{Style: core.Style{FlexGrow: 1}},
-}}
+	core.Spacer(),
+)
 ```
 
 - Ohne Größe nimmt eine Box die ihres Inhalts.
@@ -88,10 +87,13 @@ Auf Foldables listet `cx.Env().Geometry()` die Bereiche, in die ein Falz das Fen
 
 ## Tailwind-Klassen
 
-`Class` nimmt Tailwind-Klassen, mit Breakpoints, die dem Fenster folgen:
+`core.Box` ist eine `View` mit `Class` und Kindern; Breakpoints folgen dem Fenster:
 
 ```go
-core.View{Class: "flex flex-col gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse"}
+core.Box("gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse",
+	core.Text{Content: "One"},
+	core.Text{Content: "Two"},
+)
 ```
 
 `sm:` bis `2xl:` gelten ab 40 bis 96 rem Breite. `dark:`, `rtl:`, `portrait:`, `ios:`, `android:`, `web:` und andere folgen der Umgebung. Klassen werden unter `Style` zusammengeführt.

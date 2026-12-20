@@ -25,7 +25,6 @@ func Root(cx *core.Scope) core.Node {
 	todos := core.NewResource[struct{}](cx, nil, func(ctx context.Context, _ struct{}, _ core.ResourceInfo) ([]api.Todo, error) {
 		return listTodos(ctx)
 	})
-	colors := ui.ColorsOf(cx)
 	list := func() []api.Todo {
 		l, _ := todos.Get()
 		return l
@@ -91,58 +90,52 @@ func Root(cx *core.Scope) core.Node {
 
 	row := func(cx *core.Scope, t func() api.Todo, _ func() int) core.Node {
 		id := t().ID
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
-			core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+		return core.HStack(core.Style{Gap: 8, Padding: core.Symmetric(4, 0)},
+			core.VStack(core.Style{FlexGrow: 1},
 				ui.Checkbox{Checked: func() bool { return t().Done }, TextFunc: func() string { return t().Title },
 					OnChange: func(done bool) { check(id, done) }, TestID: fmt.Sprint("todo-", id)},
-			}},
+			),
 			ui.Button{Text: "Delete", Variant: ui.ButtonGhost, TestID: fmt.Sprint("delete-", id),
 				OnPress: func() { send(func(ctx context.Context) error { return deleteTodo(ctx, id) }, nil) }},
-		}}
+		)
 	}
-	muted := func() core.Style { return core.Style{Color: colors.Muted()} }
-	danger := func() core.Style { return core.Style{Color: colors.Danger()} }
-	return core.View{
-		StyleFunc: func() core.Style {
-			return core.Style{FlexGrow: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea), Background: cx.Palette().Background, Color: colors.Text()}
-		},
-		Children: []core.Node{
-			core.View{Style: core.Style{Padding: core.All(24), Gap: 16}, Children: []core.Node{
-				core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-					core.Text{Content: "{{.Name}}", Style: ui.TypeHeading.Merge(core.Style{FontSize: 28, LineHeight: 34})},
-					core.Show{When: func() bool { _, ok := todos.Get(); return ok }, Then: func(*core.Scope) core.Node {
-						return core.Text{ContentFunc: func() string { return fmt.Sprintf("%d left", remaining()) }, TestID: "remaining", StyleFunc: muted}
-					}},
+	return core.VStack(
+		core.Style{FlexGrow: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea)}.WithBg(core.ColorBackground).WithColor(core.ColorText),
+		core.VStack(core.Style{Padding: core.All(24), Gap: 16},
+			core.VStack(core.Style{Gap: 4},
+				core.Text{Content: "{{.Name}}", Style: core.Style{FontSize: 28, LineHeight: 34, FontWeight: ui.Semibold}},
+				core.Show{When: func() bool { _, ok := todos.Get(); return ok }, Then: func(*core.Scope) core.Node {
+					return core.Text{ContentFunc: core.Format("%d left", remaining), Style: core.Style{}.WithColor(core.ColorTextMuted), TestID: "remaining"}
 				}},
-				core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
-					core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-						ui.Input{Value: draft.Get, OnChange: draft.Set, OnSubmit: func(string) { add() }, Placeholder: "What needs doing?",
-							MaxLength: api.MaxTitleLength, TestID: "draft"},
-					}},
-					ui.Button{Text: "Add", OnPress: add, TestID: "add", Disabled: func() bool { return !canAdd() }},
-				}},
-				core.Show{When: func() bool { return failure.Get() != "" }, Then: func(*core.Scope) core.Node {
-					return core.Text{ContentFunc: failure.Get, TestID: "problem", StyleFunc: danger}
-				}},
+			),
+			core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8},
+				core.VStack(core.Style{FlexGrow: 1},
+					ui.Input{Value: draft.Get, OnChange: draft.Set, OnSubmit: func(string) { add() }, Placeholder: "What needs doing?",
+						MaxLength: api.MaxTitleLength, TestID: "draft"},
+				),
+				ui.Button{Text: "Add", OnPress: add, TestID: "add", Disabled: func() bool { return !canAdd() }},
+			),
+			core.Show{When: func() bool { return failure.Get() != "" }, Then: func(*core.Scope) core.Node {
+				return core.Text{ContentFunc: failure.Get, Style: core.Style{}.WithColor(core.ColorDanger), TestID: "problem"}
 			}},
-			// The list scrolls against the window's edges, its padding inside.
-			core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-				core.View{Style: core.Style{Padding: core.Edges{Right: 24, Bottom: 24, Left: 24}}, Children: []core.Node{
-					core.Show{When: func() bool { return todos.Err() != nil }, Then: func(*core.Scope) core.Node {
-						return core.View{Style: core.Style{Gap: 8, AlignItems: core.AlignStart}, Children: []core.Node{
-							core.Text{ContentFunc: func() string { return "Cannot reach the server: " + todos.Err().Error() }, TestID: "unreachable", StyleFunc: danger},
-							ui.Button{Text: "Retry", Variant: ui.ButtonOutline, OnPress: todos.Refetch, TestID: "retry"},
-						}}
-					}},
-					core.Show{When: func() bool { _, ok := todos.Get(); return !ok && todos.Loading() }, Then: func(*core.Scope) core.Node {
-						return core.Text{Content: "Loading…", TestID: "loading", StyleFunc: muted}
-					}},
-					core.Show{When: func() bool { l, ok := todos.Get(); return ok && len(l) == 0 && todos.Err() == nil }, Then: func(*core.Scope) core.Node {
-						return core.Text{Content: "Nothing to do.", TestID: "empty", StyleFunc: muted}
-					}},
-					core.Each(list, func(t api.Todo) uint { return t.ID }, row),
+		),
+		// The list scrolls against the window's edges, its padding inside.
+		core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.VStack(core.Style{Padding: core.Edges{Right: 24, Bottom: 24, Left: 24}},
+				core.Show{When: func() bool { return todos.Err() != nil }, Then: func(*core.Scope) core.Node {
+					return core.VStack(core.Style{Gap: 8, AlignItems: core.AlignStart},
+						core.Text{ContentFunc: func() string { return "Cannot reach the server: " + todos.Err().Error() }, Style: core.Style{}.WithColor(core.ColorDanger), TestID: "unreachable"},
+						ui.Button{Text: "Retry", Variant: ui.ButtonOutline, OnPress: todos.Refetch, TestID: "retry"},
+					)
 				}},
-			}},
-		},
-	}
+				core.Show{When: func() bool { _, ok := todos.Get(); return !ok && todos.Loading() }, Then: func(*core.Scope) core.Node {
+					return core.Text{Content: "Loading…", Style: core.Style{}.WithColor(core.ColorTextMuted), TestID: "loading"}
+				}},
+				core.Show{When: func() bool { l, ok := todos.Get(); return ok && len(l) == 0 && todos.Err() == nil }, Then: func(*core.Scope) core.Node {
+					return core.Text{Content: "Nothing to do.", Style: core.Style{}.WithColor(core.ColorTextMuted), TestID: "empty"}
+				}},
+				core.Each(list, func(t api.Todo) uint { return t.ID }, row),
+			),
+		}},
+	)
 }

@@ -29,7 +29,6 @@ var richKeys = []string{"ArrowUp", "ArrowDown", "Enter", "Tab"}
 
 func richEditorDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	exts := append(richeditor.StarterKit(richeditor.StarterOptions{Link: richeditor.LinkOptions{Open: func(href string) { cx.OpenURL(href, nil) }}}),
 		richeditor.TableKit(richeditor.TableOptions{}),
 		richeditor.Mention(richeditor.MentionOptions{Suggestion: richeditor.SuggestionOptions{CaptureKeys: richKeys}}),
@@ -136,19 +135,26 @@ func richEditorDemo(cx *core.Scope) core.Node {
 				}
 				return core.Bounds{}
 			},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Surface(), BorderWidth: 1, BorderColor: colors.Border(), CornerRadius: ui.RadiusControl, Padding: core.All(4), Width: core.Pt(220)}
-			},
-			Children: []core.Node{core.Each(matches, func(s string) string { return s }, func(cx *core.Scope, name func() string, i func() int) core.Node {
-				return core.View{Role: core.RoleMenuItem, NoFocus: true, OnPress: func(core.PressEvent) { insert(name()) },
-					StyleFunc: func() core.Style {
-						st := core.Style{Padding: core.Symmetric(4, 8), CornerRadius: ui.RadiusControl - 2}
-						if i() == picked.Get() {
-							st.Background = ui.Alpha(colors.Accent(), 0.15)
-						}
-						return st
-					}, Children: []core.Node{core.Text{ContentFunc: name, Style: ui.TypeBody}}}
-			})}}
+			Style: core.Style{CornerRadius: ui.RadiusControl, Padding: core.All(4), Width: core.Pt(220)}.
+				WithBg(core.ColorSurface).WithBorder(1, core.ColorBorder),
+			Children: []core.Node{
+				core.Each(matches, func(s string) string { return s }, func(cx *core.Scope, name func() string, i func() int) core.Node {
+					item := core.View{
+						Role:    core.RoleMenuItem,
+						OnPress: func(core.PressEvent) { insert(name()) },
+						Style:   core.Style{Padding: core.Symmetric(4, 8), CornerRadius: ui.RadiusControl - 2},
+						StyleFunc: func() core.Style {
+							if i() == picked.Get() {
+								return core.Style{}.WithBg(core.ColorAccent.Faded(0.15))
+							}
+							return core.Style{}
+						},
+						Children: []core.Node{core.Text{ContentFunc: name, Style: ui.TypeBody}},
+					}
+					item.NoFocus = true
+					return item
+				}),
+			}}
 	}}
 	editor := uirich.View{Editor: session, Ref: ref, TestID: "rich", Label: tr.DemoRichEditor(), Placeholder: tr.RichPlaceholder(), Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 		BubbleMenuPlacement: core.PlaceTop, BubbleMenuOffset: 6,
@@ -175,6 +181,22 @@ func richEditorDemo(cx *core.Scope) core.Node {
 			}
 			return from
 		}
+		grip := core.View{
+			Label: tr.RichDragBlock(),
+			Role:  core.RoleButton,
+			Style: core.Style{Width: core.Pt(14), Height: core.Pt(20), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			Children: []core.Node{
+				core.Icon{SVGFunc: lucide.GripVertical, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)},
+			},
+		}
+		grip.NoFocus = true
+		grip.Responder = &core.Responder{Claims: []core.TouchClaim{{OnMove: true}}, Keep: true,
+			OnGrant: func(e core.ResponderEvent) {
+				session.DragBlock(session.State().Selection.From(), float64(e.PagePosition.X), float64(e.PagePosition.Y))
+			},
+			OnMove:      func(e core.ResponderEvent) { session.DragTo(float64(e.PagePosition.X), float64(e.PagePosition.Y)) },
+			OnRelease:   func(core.ResponderEvent) { session.EndDrag() },
+			OnTerminate: func(core.ResponderEvent) { session.DragTo(-1, -1e6); session.EndDrag() }}
 		return core.Overlay{Placement: core.PlaceLeft, Offset: 2, TestID: "rich-drag-handle",
 			AnchorBounds: func() core.Bounds {
 				if pos := at(); pos >= 0 {
@@ -182,34 +204,32 @@ func richEditorDemo(cx *core.Scope) core.Node {
 				}
 				return core.Bounds{}
 			},
-			Children: []core.Node{core.View{Label: tr.RichDragBlock(), Role: core.RoleButton, NoFocus: true,
-				Style: core.Style{Width: core.Pt(14), Height: core.Pt(20), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-				Responder: &core.Responder{Claims: []core.TouchClaim{{OnMove: true}}, Keep: true,
-					OnGrant: func(e core.ResponderEvent) {
-						session.DragBlock(session.State().Selection.From(), float64(e.PagePosition.X), float64(e.PagePosition.Y))
-					},
-					OnMove:      func(e core.ResponderEvent) { session.DragTo(float64(e.PagePosition.X), float64(e.PagePosition.Y)) },
-					OnRelease:   func(core.ResponderEvent) { session.EndDrag() },
-					OnTerminate: func(core.ResponderEvent) { session.DragTo(-1, -1e6); session.EndDrag() }},
-				Children: []core.Node{core.Icon{SVG: lucide.GripVertical(), Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}, StyleFunc: ui.Colored(colors.Muted)}}}}}
+			Children: []core.Node{grip}}
 	}}
 	source := core.Show{When: func() bool { return mode.Get() == "markdown" }, Then: func(*core.Scope) core.Node {
-		return core.Scroll{Style: core.Style{FlexBasis: core.Pt(180), FlexShrink: core.NoShrink, BorderWidth: 1}, StyleFunc: func() core.Style {
-			return core.Style{BorderColor: colors.Border(), CornerRadius: ui.RadiusControl}
-		}, Children: []core.Node{core.Text{Selectable: core.SelectableOn, Style: ui.TypeCode.Merge(core.Style{Padding: core.All(12)}),
-			StyleFunc: ui.Colored(colors.Text), ContentFunc: func() string { rev.Get(); return session.Markdown() }}}}
+		md := core.Text{ContentFunc: func() string { rev.Get(); return session.Markdown() }, Style: ui.TypeCode.Merge(core.Style{Padding: core.All(12)}).WithColor(core.ColorText)}
+		md.Selectable = core.SelectableOn
+		return core.Scroll{
+			Style:    core.Style{FlexBasis: core.Pt(180), FlexShrink: core.NoShrink, CornerRadius: ui.RadiusControl}.WithBorder(1, core.ColorBorder),
+			Children: []core.Node{md},
+		}
 	}}
-	status := core.Text{Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Muted), ContentFunc: func() string {
+	status := core.Text{ContentFunc: func() string {
 		rev.Get()
 		return tr.RichCount(richeditor.Words(session.State()), richeditor.Characters(session.State(), false))
-	}}
-	return stagePage(cx, core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: 8}, Children: []core.Node{
+	}, Style: ui.TypeBody.WithColor(core.ColorTextMuted)}
+	return stagePage(cx, core.VStack(
+		core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: 8},
 		bar,
-		core.View{StyleFunc: func() core.Style {
-			return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, BorderWidth: 1, BorderColor: colors.Border(), Background: colors.Surface(), Overflow: core.Hidden}
-		}, Children: []core.Node{editor}},
-		mentions, handle, source,
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
+		core.VStack(
+			core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden}.WithBorder(1, core.ColorBorder).WithBg(core.ColorSurface),
+			editor,
+		),
+		mentions,
+		handle,
+		source,
+		core.HStack(
+			core.Style{JustifyContent: core.JustifySpaceBetween},
 			status,
 			ui.Button{Text: tr.RichMarkdown(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() {
 				if mode.GetUntracked() == "rich" {
@@ -218,6 +238,6 @@ func richEditorDemo(cx *core.Scope) core.Node {
 					mode.Set("rich")
 				}
 			}},
-		}},
-	}})
+		),
+	))
 }

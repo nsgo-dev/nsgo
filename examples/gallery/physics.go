@@ -137,66 +137,86 @@ func physicsDemo(cx *core.Scope) core.Node {
 		}}
 
 	body := func(short bool) core.Node {
-		st := func() core.Style {
-			st := fin.Inset().Over(core.Style{Overflow: core.Hidden, CornerRadius: ui.RadiusCard, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1, BorderColor: colors.Border(),
-				Background: colors.Inset(), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter})
-			if short {
-				st.Height = core.Pt(shortStage)
-			} else {
-				st.FlexGrow, st.FlexShrink, st.MinHeight = 1, core.Shrink(1), core.Pt(0)
+		stage := core.View{
+			Style:     core.Style{Overflow: core.Hidden, CornerRadius: ui.RadiusCard, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorInset),
+			StyleFunc: func() core.Style { return fin.Inset().Style() },
+		}
+		if short {
+			stage.Style.Height = core.Pt(shortStage)
+		} else {
+			stage.Style.FlexGrow, stage.Style.MinHeight = 1, core.Pt(0)
+		}
+		stage.OnLayout = func(b core.Bounds) { stageSize.Set(b.Size) }
+
+		halo := core.View{
+			Style: core.Style{Width: core.Pt(physicsCard), Height: core.Pt(physicsCard), CornerRadius: 30},
+			StyleFunc: func() core.Style {
+				return core.Style{Position: core.Absolute, Background: tints.Accent(),
+					Animated: &core.AnimatedStyle{Opacity: lift, TranslateX: x, TranslateY: y, Scale: ui.Lerp(lift, 1, 1.32)}}
+			},
+		}
+		halo.PointerEvents = core.PointerEventsNone
+
+		card := core.View{
+			TestID:  "physics-card",
+			Role:    core.RoleButton,
+			Label:   tr.PhysicsDraggableCard(),
+			OnPress: func(core.PressEvent) { pulse() },
+			Style:   core.Style{Width: core.Pt(physicsCard), Height: core.Pt(physicsCard), CornerRadius: 30, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8}.WithBg(ui.ColorAccentFill),
+			StyleFunc: func() core.Style {
+				return core.Style{
+					// The accent's highlight and glow; the color itself
+					// animates.
+					Shadows: fin.Accent().Shadows,
+					Animated: &core.AnimatedStyle{
+						Background: core.Interpolate(pressed, core.Interpolation{Input: []float64{0, 1}, Colors: []core.Color{colors.AccentFill(), colors.Info()}}),
+						TranslateX: x, TranslateY: y,
+						Scale:  core.Mul(ui.Lerp(pressed, 1, 1.12), ui.Lerp(lift, 1, 1.06)),
+						Rotate: core.Interpolate(x, core.Interpolation{Input: []float64{-200, 200}, Output: []float64{-14, 14}}),
+					},
+				}
+			},
+			Children: []core.Node{
+				core.Icon{SVGFunc: lucide.Hand, Style: core.Style{Width: core.Pt(28), Height: core.Pt(28)}.WithColor(core.ColorAccentText)},
+				core.Text{Content: tr.PhysicsDragMe(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold}.WithColor(core.ColorAccentText)},
+			},
+		}
+		card.PanValues = core.AnimatedXY{X: x, Y: y}
+		card.OnPan = func(e core.PanEvent) {
+			switch e.Phase {
+			case core.GestureBegan:
+				ui.Spring(cx, lift, 1, core.SpringConfig{Stiffness: 400, Damping: 26})
+			case core.GestureEnded, core.GestureCancelled:
+				release(e)
 			}
-			return st
 		}
-		outer := core.Style{Padding: core.All(16), Gap: 12}
-		var page func() core.Style
+		card.OnLongPress = func(core.PressEvent) { reset() }
+
+		stage.Children = []core.Node{tether, halo, card}
+		outerStyle := core.Style{Padding: core.All(16), Gap: 12}
 		if !short {
-			outer = fillPage.Merge(outer)
-			page = pageStyle(cx)
+			outerStyle = outerStyle.Merge(fillPage).WithBg(core.ColorBackground)
 		}
-		return core.View{Style: outer, StyleFunc: page, Children: []core.Node{
-			Appear{Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
-				IconTile{Icon: lucide.Atom, Size: 40},
-				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2}, Children: []core.Node{
-					ui.Text(tr.PhysicsDragAndRelease(), 15, ui.Semibold, colors.Text),
-					core.Text{Content: Hint(cx, tr.PhysicsTapToPulseLongPress(), tr.PhysicsClickToPulsePressAnd()), MaxLines: 1, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-				}},
-				ui.Badge{Text: tr.PhysicsUiThread(), Variant: ui.BadgeAccent},
-			}}}},
-			core.View{OnLayout: func(b core.Bounds) { stageSize.Set(b.Size) }, StyleFunc: st, Children: []core.Node{
-				tether,
-				core.View{PointerEvents: core.PointerEventsNone, StyleFunc: func() core.Style {
-					return core.Style{Position: core.Absolute, Width: core.Pt(physicsCard), Height: core.Pt(physicsCard), CornerRadius: 30,
-						Background: tints.Accent(), Animated: &core.AnimatedStyle{Opacity: lift, TranslateX: x, TranslateY: y, Scale: ui.Lerp(lift, 1, 1.32)}}
-				}},
-				core.View{PanValues: core.AnimatedXY{X: x, Y: y}, TestID: "physics-card",
-					OnPan: func(e core.PanEvent) {
-						switch e.Phase {
-						case core.GestureBegan:
-							ui.Spring(cx, lift, 1, core.SpringConfig{Stiffness: 400, Damping: 26})
-						case core.GestureEnded, core.GestureCancelled:
-							release(e)
-						}
-					},
-					OnPress: func(core.PressEvent) { pulse() }, OnLongPress: func(core.PressEvent) { reset() }, Role: core.RoleButton, Label: tr.PhysicsDraggableCard(),
-					StyleFunc: func() core.Style {
-						return core.Style{Width: core.Pt(physicsCard), Height: core.Pt(physicsCard), CornerRadius: 30, BorderCurve: core.BorderCurveContinuous,
-							AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Background: colors.AccentFill(),
-							// The accent's highlight and glow; the color itself
-							// animates.
-							Shadows: fin.Accent().Shadows,
-							Animated: &core.AnimatedStyle{
-								Background: core.Interpolate(pressed, core.Interpolation{Input: []float64{0, 1}, Colors: []core.Color{colors.AccentFill(), colors.Info()}}),
-								TranslateX: x, TranslateY: y,
-								Scale:  core.Mul(ui.Lerp(pressed, 1, 1.12), ui.Lerp(lift, 1, 1.06)),
-								Rotate: core.Interpolate(x, core.Interpolation{Input: []float64{-200, 200}, Output: []float64{-14, 14}}),
-							}}
-					},
-					Children: []core.Node{ui.Icon(lucide.Hand, 28, colors.OnAccent), ui.Text(tr.PhysicsDragMe(), 13, ui.Bold, colors.OnAccent)}},
+		return core.VStack(outerStyle,
+			Appear{Children: []core.Node{
+				core.HStack(
+					core.Style{Gap: 12},
+					IconTile{Icon: lucide.Atom, Size: 40},
+					core.VStack(
+						core.Style{FlexGrow: 1, Gap: 2},
+						core.Text{Content: tr.PhysicsDragAndRelease(), Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+						core.Text{Content: Hint(cx, tr.PhysicsTapToPulseLongPress(), tr.PhysicsClickToPulsePressAnd()), MaxLines: 1, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+					),
+					ui.Badge{Text: tr.PhysicsUiThread(), Variant: ui.BadgeAccent},
+				),
 			}},
-			core.View{StyleFunc: func() core.Style { return ui.CardStyle(cx).Merge(core.Style{Padding: core.All(12), Gap: 12}) }, Children: []core.Node{
+			stage,
+			core.VStack(
+				core.Style{CornerRadius: ui.RadiusCard, BorderCurve: core.BorderCurveContinuous, Padding: core.All(12), Gap: 12}.WithBg(core.ColorSurface).WithBorder(1, core.ColorBorder),
 				ui.Tabs[string]{Equal: true, Options: []ui.Option[string]{{Value: "spring", Label: tr.PhysicsSpring()}, {Value: "coast", Label: tr.PhysicsCoast()}, {Value: "snap", Label: tr.PhysicsSnap()}}, Value: mode.Get, OnChange: mode.Set},
 				ui.Tabs[string]{Equal: true, Options: []ui.Option[string]{{Value: "soft", Label: tr.PhysicsSoft()}, {Value: "bouncy", Label: tr.PhysicsBouncy()}, {Value: "firm", Label: tr.PhysicsFirm()}}, Value: feel.Get, OnChange: feel.Set},
-				core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(0, 4)}, Children: []core.Node{
+				core.HStack(
+					core.Style{AlignItems: core.AlignStretch, Padding: core.Symmetric(0, 4)},
 					Stat{Label: tr.PhysicsReleases(), Value: func() string { return itoa(releases.Get()) }, Width: core.Pct(30)},
 					core.Dynamic(func(*core.Scope) core.Node {
 						t := ToneNeutral
@@ -211,8 +231,9 @@ func physicsDemo(cx *core.Scope) core.Node {
 						}
 						return Stat{Label: tr.PhysicsSpring(), Value: func() string { f := feels[feel.Get()]; return fmt.Sprintf("%.0f / %.0f", f.Stiffness, f.Damping) }, Width: core.Pct(36)}
 					}),
-				}},
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8, Padding: core.Symmetric(0, 4)}, Children: []core.Node{
+				),
+				core.HStack(
+					core.Style{AlignItems: core.AlignBaseline, Gap: 8, Padding: core.Symmetric(0, 4)},
 					core.Text{ContentFunc: func() string {
 						switch mode.Get() {
 						case "coast":
@@ -221,23 +242,22 @@ func physicsDemo(cx *core.Scope) core.Node {
 							return tr.PhysicsSpringsToTheCornerThe()
 						}
 						return tr.PhysicsSpringsHomeWithTheRelease()
-					}, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+					}, Style: core.Style{FontSize: 13, FlexGrow: 1}.WithColor(core.ColorTextMuted)},
 					core.Text{ContentFunc: func() string {
 						if mode.Get() == "coast" {
 							return tr.PhysicsDecay()
 						}
 						return tr.PhysicsSpring()
-					}, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Faint)},
-				}},
-			}},
-		}}
+					}, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}.WithColor(ui.ColorFaint)},
+				),
+			),
+		)
 	}
 	// Short windows scroll, with a stage of fixed height; the rest fills.
 	short := core.NewMemo(cx, func() bool { return env.Window().Height < shortWindow })
 	return core.Dynamic(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
 		if short.Get() {
-			return core.Scroll{Style: core.Style{FlexGrow: 1}, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{body(true)}}
+			return core.Scroll{Style: core.Style{FlexGrow: 1}.WithBg(core.ColorBackground), Children: []core.Node{body(true)}}
 		}
 		return body(false)
 	})

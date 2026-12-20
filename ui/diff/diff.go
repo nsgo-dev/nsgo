@@ -67,7 +67,7 @@ func separator(cx *core.Scope, s diff.Separator, ref *diff.Ref) core.Node {
 	place := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, AlignSelf: core.AlignStretch, Padding: core.Symmetric(0, 8)}
 	if s.Lines == 0 {
 		return core.View{Style: place, Children: []core.Node{core.Text{Content: s.Header, MaxLines: 1,
-			Style: core.Style{FontFamily: ui.Mono, FontSize: 11, FlexShrink: core.Shrink(1)}, StyleFunc: ui.Colored(colors.Muted)}}}
+			Style: core.Style{FontFamily: ui.Mono, FontSize: 11, FlexShrink: core.Shrink(1)}.WithColor(core.ColorTextMuted)}}}
 	}
 	icon := lucide.ChevronsUpDown
 	switch {
@@ -83,8 +83,8 @@ func separator(cx *core.Scope, s diff.Separator, ref *diff.Ref) core.Node {
 			return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.08)}, Active: &core.Style{Background: ui.Alpha(colors.Text(), 0.14)},
 				FocusVisible: ui.FocusRing(cx, -2)}
 		},
-		Children: []core.Node{ui.IconOf(icon, 14, colors.Muted),
-			core.Text{Content: locales.DiffUnchangedLines(cx, s.Lines), MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)}}}
+		Children: []core.Node{core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)},
+			core.Text{Content: locales.DiffUnchangedLines(cx, s.Lines), MaxLines: 1, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)}}}
 }
 
 // RegionActions are the actions on a diff.Region, for RenderRegionActions:
@@ -116,7 +116,7 @@ func regionAction(cx *core.Scope, label string, press func()) core.Node {
 			return core.Style{Background: colors.Raised(), BorderColor: colors.Border(), Hover: &core.Style{Background: colors.Hover()},
 				Active: &core.Style{Background: colors.Pressed()}, FocusVisible: ui.FocusRing(cx, -2)}
 		},
-		Children: []core.Node{core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Text)}}}
+		Children: []core.Node{core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11}.WithColor(core.ColorText)}}}
 }
 
 // Styles are View's styles where cx is, for a diff.DiffView the app styles

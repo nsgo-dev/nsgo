@@ -176,17 +176,22 @@ func candlesCard(cx *core.Scope) core.Node {
 	// The hovered day's band on the plot the pointer is not over.
 	mark := func(which string) core.Node {
 		return core.Show{When: func() bool { return hover.Get() >= 0 && over.Get() != which }, Then: func(*core.Scope) core.Node {
-			return core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0)}, StyleFunc: func() core.Style {
-				n := len(rows.Get())
-				start, _, _ := bandAt(max(hover.Get(), 0), n, candleInner, candleOuter)
-				_, width, _ := bandAt(0, n, candleInner, candleOuter)
-				return core.Style{Left: core.Pct(float32(start * 100)), Width: core.Pct(float32(width * 100)), Background: ui.Alpha(colors.Text(), 0.06)}
-			}}
+			v := core.View{
+				Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0)}.WithBg(core.ColorText.Faded(0.06)),
+				StyleFunc: func() core.Style {
+					n := len(rows.Get())
+					start, _, _ := bandAt(max(hover.Get(), 0), n, candleInner, candleOuter)
+					_, width, _ := bandAt(0, n, candleInner, candleOuter)
+					return core.Style{Left: core.Pct(float32(start * 100)), Width: core.Pct(float32(width * 100))}
+				},
+			}
+			v.PointerEvents = core.PointerEventsNone
+			return v
 		}}
 	}
 	ohlc := func(label string, v func() float64) core.Node {
-		return core.Text{Spans: []core.Span{{Content: label + " "}, {ContentFunc: func() string { return fixed(v(), 2) }, StyleFunc: ui.Colored(colors.Text)}},
-			StyleFunc: axisStyle(cx, core.Style{})}
+		return core.Text{Spans: []core.Span{{Content: label + " "}, {ContentFunc: func() string { return fixed(v(), 2) }, Style: core.Style{}.WithColor(core.ColorText)}},
+			Style: axisText(cx)}
 	}
 	motion := chartMotion(ms(800), 0, true)
 	values := func(f func(dayCandle) float64) func() []float64 {
@@ -197,22 +202,27 @@ func candlesCard(cx *core.Scope) core.Node {
 		return plot.BandScale(plot.Band{PaddingInner: candleInner, PaddingOuter: candleOuter})
 	}
 	return Card{TestID: "card-candles", Title: tr.ChartsCandles(), Description: tr.ChartsCandlesNote(), Children: []core.Node{
-		core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-				core.Text{Content: "NSHL", Style: core.Style{FontSize: 13, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Muted)},
+		core.VStack(
+			core.Style{Gap: 4},
+			core.HStack(
+				core.Style{Gap: 8},
+				core.Text{Content: "NSHL", Style: core.Style{FontSize: 13, FontFamily: ui.Mono}.WithColor(core.ColorTextMuted)},
 				tipTitleText(cx, func() string { return upper(shown().date) }),
-			}},
+			),
 			baseline(10, headline(cx, func() string { return fixed(shown().close, 2) }, nil),
-				core.Text{ContentFunc: func() string { return sign(change(), 2) + "  " + pct(change()/before(shown())*100, 2) },
-					Style: core.Style{FontSize: 12, FontWeight: ui.Medium, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(tone)}),
-			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, ColumnGap: 12, RowGap: 2}, Children: []core.Node{
-				ohlc("O", func() float64 { return shown().open }), ohlc("H", func() float64 { return shown().high }),
-				ohlc("L", func() float64 { return shown().low }), ohlc("C", func() float64 { return shown().close }),
-				core.Text{Spans: []core.Span{{Content: "VOL "}, {ContentFunc: func() string { return fixed(shown().volume, 1) + "M" }, StyleFunc: ui.Colored(colors.Text)}},
-					StyleFunc: axisStyle(cx, core.Style{})},
-			}},
-		}},
-		core.View{Style: core.Style{Margin: core.Edges{Top: chartGap()}, Gap: 6}, Children: []core.Node{
+				core.Text{ContentFunc: func() string { return sign(change(), 2) + "  " + pct(change()/before(shown())*100, 2) }, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums}, StyleFunc: func() core.Style { return core.Style{}.WithColor(tone()) }}),
+			core.HStack(
+				core.Style{AlignItems: core.AlignStretch, Wrap: core.Wrap, RowGap: 2, ColumnGap: 12},
+				ohlc("O", func() float64 { return shown().open }),
+				ohlc("H", func() float64 { return shown().high }),
+				ohlc("L", func() float64 { return shown().low }),
+				ohlc("C", func() float64 { return shown().close }),
+				core.Text{Spans: []core.Span{{Content: "VOL "}, {ContentFunc: func() string { return fixed(shown().volume, 1) + "M" }, Style: core.Style{}.WithColor(core.ColorText)}},
+					Style: axisText(cx)},
+			),
+		),
+		core.VStack(
+			core.Style{Margin: core.Edges{Top: chartGap()}, Gap: 6},
 			plot.Plot{
 				TestID: "candles-plot",
 				Count:  func() int { return len(rows.Get()) },
@@ -309,7 +319,7 @@ func candlesCard(cx *core.Scope) core.Node {
 					}, LabelStyleFunc: belowStyle(cx)},
 				},
 			},
-		}},
+		),
 		chartFigures(cx, chartGap()+4,
 			chartFigure(cx, tr.ChartsHigh(), func() string {
 				return fixed(slices.Max(column(rows.Get(), func(c dayCandle) float64 { return c.high })), 2)
@@ -424,14 +434,17 @@ func shares(m float64) string {
 }
 
 // axisTitle is a scale's title over its axis.
-func axisTitle(cx *core.Scope, text string) core.Node {
-	return core.Text{Content: upper(text), Style: core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Faint)}
+func axisTitle(_ *core.Scope, text string) core.Node {
+	return core.Text{Content: upper(text), Style: core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8}.WithColor(ui.ColorFaint)}
 }
 
 // axisTitles are each scale's title over its own axis.
 func axisTitles(cx *core.Scope, left, right string) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Margin: core.Edges{Top: chartGap() + 2, Bottom: 6}},
-		Children: []core.Node{axisTitle(cx, left), axisTitle(cx, right)}}
+	return core.HStack(
+		core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceBetween, Margin: core.Edges{Top: chartGap() + 2, Bottom: 6}},
+		axisTitle(cx, left),
+		axisTitle(cx, right),
+	)
 }
 
 // volumeCard is volume and price on two y scales: a bar of the shares
@@ -496,19 +509,21 @@ func volumeCard(cx *core.Scope) core.Node {
 		return colors.Down()
 	}
 	return Card{TestID: "card-volume-price", Title: tr.ChartsVolumePrice(), Description: tr.ChartsVolumePriceNote(), Children: []core.Node{
-		core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-				core.Text{Content: "ORBX", Style: core.Style{FontSize: 13, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Muted)},
+		core.VStack(
+			core.Style{Gap: 4},
+			core.HStack(
+				core.Style{Gap: 8},
+				core.Text{Content: "ORBX", Style: core.Style{FontSize: 13, FontFamily: ui.Mono}.WithColor(core.ColorTextMuted)},
 				tipTitleText(cx, func() string { return upper(title(shown())) }),
-			}},
+			),
 			baseline(10, headline(cx, func() string { return "$" + fixed(shown().close, 2) }, nil),
-				core.Text{ContentFunc: func() string { return pct(change(), 2) }, Style: core.Style{FontSize: 12, FontWeight: ui.Medium, FontVariant: core.FontTabularNums},
-					StyleFunc: func() core.Style { return core.Style{Color: upDown(change()).Color(cx)} }}),
-			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, ColumnGap: 16, RowGap: 4, Margin: core.Edges{Top: 4}}, Children: []core.Node{
+				core.Text{ContentFunc: func() string { return pct(change(), 2) }, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums}, StyleFunc: func() core.Style { return core.Style{}.WithColor(upDown(change()).Color(cx)) }}),
+			core.HStack(
+				core.Style{Wrap: core.Wrap, Margin: core.Edges{Top: 4}, RowGap: 4, ColumnGap: 16},
 				chartLegend(cx, func() core.Color { return ui.Alpha(shownTone(), 0.6) }, constant(tr.ChartsVolume()), func() string { return shares(shown().volume) }),
 				lineKey(cx, chartSeriesColor(cx, 0), tr.ChartsClose(), func() string { return "$" + fixed(shown().close, 2) }),
-			}},
-		}},
+			),
+		),
 		axisTitles(cx, tr.ChartsShares(), "USD"),
 		plot.Plot{
 			TestID: "volume-price-plot",
@@ -624,13 +639,15 @@ func marginsCard(cx *core.Scope) core.Node {
 	}
 	series := func(i int) func() core.Color { return chartSeriesColor(cx, i) }
 	return Card{TestID: "card-margins", Title: tr.ChartsMargins(), Description: tr.ChartsMarginsNote(), Children: []core.Node{
-		core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+		core.VStack(
+			core.Style{Gap: 4},
 			tipTitleText(cx, func() string { return upper(strings.Replace(quarterNames[at()], " ", " 20", 1)) }),
-			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, ColumnGap: 16, RowGap: 4, Margin: core.Edges{Top: 2}}, Children: []core.Node{
+			core.HStack(
+				core.Style{Wrap: core.Wrap, Margin: core.Edges{Top: 2}, RowGap: 4, ColumnGap: 16},
 				chartLegend(cx, func() core.Color { return ui.Alpha(series(1)(), 0.5) }, constant(tr.ChartsRevenueStep()), func() string { return "$" + fixed(revenue()[at()], 1) + "B" }),
 				lineKey(cx, series(0), tr.ChartsNetMargin(), func() string { return pct(margins()[at()], 1) }),
-			}},
-		}},
+			),
+		),
 		axisTitles(cx, "USD", tr.ChartsMargin()),
 		plot.Plot{
 			TestID: "margins-plot",

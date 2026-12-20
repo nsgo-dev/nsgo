@@ -10,12 +10,9 @@ order: 20
 画面は要素のツリーで、要素は普通の Go の構造体です。`core` には `View`、`Text`、`Image`、`Scroll`、`Input` などの基本要素があり、`ui` には `Button` や `Select` などのスタイル付きコントロールがあります。
 
 ```go
-core.View{
-	Style: core.Style{Padding: core.All(24), Gap: 12},
-	Children: []core.Node{
-		core.Text{Content: "Hello"},
-	},
-}
+core.VStack(core.Style{Padding: core.All(24), Gap: 12},
+	core.Text{Content: "Hello"},
+)
 ```
 
 ほかの要素で[Web ページ、動画、カメラ](web-views.md)を表示できます。

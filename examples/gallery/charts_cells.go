@@ -171,37 +171,9 @@ func correlationCard(cx *core.Scope) core.Node {
 	// The negatives in the warning tone, apart from the accent's positives.
 	scale := func() []core.Color { return []core.Color{colors.Warn(), colors.Line(), chartSeries(cx)[0]} }
 	band := func() plot.Scale { return plot.BandScale(plot.Band{Domain: pairTickers, PaddingInner: 0.06}) }
-	return Card{TestID: "card-correlation", Title: tr.ChartsCorrelation(), Description: tr.ChartsCorrelationNote(), Children: []core.Node{
-		readout(cx,
-			func() string {
-				if p, ok := shown(); ok {
-					return p.a + " × " + p.b
-				}
-				return upper(tr.ChartsHoldings(itoa(len(pairTickers)))) + " · " + lookback.Get()
-			},
-			func() string {
-				if p, ok := shown(); ok {
-					return minus(p.r, 2)
-				}
-				return minus(mean(), 2)
-			}, nil,
-			func() string {
-				if p, ok := shown(); ok {
-					return kinship(p)
-				}
-				return tr.ChartsMeanOfPairs(itoa(len(pairs())))
-			},
-			note(cx, func() string {
-				switch _, ok := shown(); {
-				case !ok:
-					return tr.ChartsTheLower()
-				case lookback.Get() == "1Y":
-					return tr.ChartsDailyOverAYear()
-				}
-				return tr.ChartsDailyOverThreeYears()
-			}, colors.Faint)),
-		ramp(cx, scale, constant3("−1", "0", "+1"), core.Style{Margin: core.Edges{Top: 10}}),
-		core.View{Style: core.Style{Margin: core.Edges{Top: chartGap() + 4}}, OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) }, Children: []core.Node{plot.Plot{
+	corrWrap := core.VStack(
+		core.Style{Margin: core.Edges{Top: chartGap() + 4}},
+		plot.Plot{
 			TestID:           "correlation-plot",
 			Count:            func() int { return len(cells()) },
 			XScale:           band,
@@ -244,7 +216,40 @@ func correlationCard(cx *core.Scope) core.Node {
 					return tick().Merge(core.Style{Width: core.Pt(gutter()), Padding: core.Edges{Right: 8}, TextAlign: core.TextAlignEnd})
 				}},
 			},
-		}}},
+		},
+	)
+	corrWrap.OnLayout = func(b core.Bounds) { width.Set(b.Size.Width) }
+	return Card{TestID: "card-correlation", Title: tr.ChartsCorrelation(), Description: tr.ChartsCorrelationNote(), Children: []core.Node{
+		readout(cx,
+			func() string {
+				if p, ok := shown(); ok {
+					return p.a + " × " + p.b
+				}
+				return upper(tr.ChartsHoldings(itoa(len(pairTickers)))) + " · " + lookback.Get()
+			},
+			func() string {
+				if p, ok := shown(); ok {
+					return minus(p.r, 2)
+				}
+				return minus(mean(), 2)
+			}, nil,
+			func() string {
+				if p, ok := shown(); ok {
+					return kinship(p)
+				}
+				return tr.ChartsMeanOfPairs(itoa(len(pairs())))
+			},
+			note(cx, func() string {
+				switch _, ok := shown(); {
+				case !ok:
+					return tr.ChartsTheLower()
+				case lookback.Get() == "1Y":
+					return tr.ChartsDailyOverAYear()
+				}
+				return tr.ChartsDailyOverThreeYears()
+			}, colors.Faint)),
+		ramp(cx, scale, constant3("−1", "0", "+1"), core.Style{Margin: core.Edges{Top: 10}}),
+		corrWrap,
 		chartFigures(cx, chartGap()+4,
 			chartFigure(cx, tr.ChartsClosest(), func() string { c := closest(); return c.a + "·" + c.b + " " + minus(c.r, 2) }, nil),
 			chartFigure(cx, tr.ChartsBestHedge(), func() string { h := hedge(); return h.a + "·" + h.b + " " + minus(h.r, 2) }, func() Tone {
@@ -410,41 +415,9 @@ func seasonalityCard(cx *core.Scope) core.Node {
 	}
 	scale := func() []core.Color { return []core.Color{colors.Down(), colors.Line(), colors.Up()} }
 	month := func(r monthReturn) string { return r.month + " " + r.year }
-	return Card{TestID: "card-seasonality", Title: tr.ChartsSeasonality(), Description: tr.ChartsSeasonalityNote(), Children: []core.Node{
-		readout(cx,
-			func() string {
-				if r, ok := shown(); ok {
-					return upper(month(r))
-				}
-				return upper(name()) + " · 2020–2026"
-			},
-			func() string {
-				if r, ok := shown(); ok {
-					return pct(r.ret, 1)
-				}
-				return pct(total(), 1)
-			},
-			func() core.Color {
-				r, ok := shown()
-				switch {
-				case !ok:
-					return colors.Text()
-				case r.ret >= 0:
-					return colors.Up()
-				}
-				return colors.Down()
-			},
-			func() string {
-				if r, ok := shown(); ok {
-					return name() + " · " + r.year + " " + pct(yearReturn(rows(), r.year), 1)
-				}
-				return tr.ChartsTotalReturn()
-			}),
-		core.Dynamic(func(cx *core.Scope) core.Node {
-			return ramp(cx, scale, func() []string { return []string{"−" + fixed(reach(), 1) + "%", "0", "+" + fixed(reach(), 1) + "%"} },
-				core.Style{Margin: core.Edges{Top: 10, Left: gutter(), Right: totals()}})
-		}),
-		core.View{Style: core.Style{Margin: core.Edges{Top: chartGap() + 4}}, OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) }, Children: []core.Node{plot.Plot{
+	seasonWrap := core.VStack(
+		core.Style{Margin: core.Edges{Top: chartGap() + 4}},
+		plot.Plot{
 			TestID: "seasonality-plot",
 			Count:  func() int { return len(rows()) },
 			XScale: func() plot.Scale { return plot.BandScale(plot.Band{Domain: months, PaddingInner: 0.1}) },
@@ -496,10 +469,47 @@ func seasonalityCard(cx *core.Scope) core.Node {
 				}},
 				plot.Axis{Placement: plot.AxisRight, Format: func(v float64, _ int) string { return pct(yearReturn(rows(), calYears[int(v)]), 1) },
 					LabelStyleFunc: func() core.Style {
-						return tick().Merge(core.Style{Width: core.Pt(totals()), Padding: core.Edges{Left: 8}, TextAlign: core.TextAlignEnd, Color: colors.Muted()})
+						return tick().Merge(core.Style{Width: core.Pt(totals()), Padding: core.Edges{Left: 8}, TextAlign: core.TextAlignEnd}).WithColor(core.ColorTextMuted)
 					}},
 			},
-		}}},
+		},
+	)
+	seasonWrap.OnLayout = func(b core.Bounds) { width.Set(b.Size.Width) }
+	return Card{TestID: "card-seasonality", Title: tr.ChartsSeasonality(), Description: tr.ChartsSeasonalityNote(), Children: []core.Node{
+		readout(cx,
+			func() string {
+				if r, ok := shown(); ok {
+					return upper(month(r))
+				}
+				return upper(name()) + " · 2020–2026"
+			},
+			func() string {
+				if r, ok := shown(); ok {
+					return pct(r.ret, 1)
+				}
+				return pct(total(), 1)
+			},
+			func() core.Color {
+				r, ok := shown()
+				switch {
+				case !ok:
+					return colors.Text()
+				case r.ret >= 0:
+					return colors.Up()
+				}
+				return colors.Down()
+			},
+			func() string {
+				if r, ok := shown(); ok {
+					return name() + " · " + r.year + " " + pct(yearReturn(rows(), r.year), 1)
+				}
+				return tr.ChartsTotalReturn()
+			}),
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			return ramp(cx, scale, func() []string { return []string{"−" + fixed(reach(), 1) + "%", "0", "+" + fixed(reach(), 1) + "%"} },
+				core.Style{Margin: core.Edges{Top: 10, Left: gutter(), Right: totals()}})
+		}),
+		seasonWrap,
 		chartFigures(cx, chartGap()+4,
 			chartFigure(cx, tr.ChartsBestMonth(), func() string { return month(best()) + " " + pct(best().ret, 1) }, fixedTone(ToneUp)),
 			chartFigure(cx, tr.ChartsWorstMonth(), func() string { return month(worst()) + " " + pct(worst().ret, 1) }, fixedTone(ToneDown)),
@@ -629,36 +639,9 @@ func activityCard(cx *core.Scope) core.Node {
 		return axisText(cx).Merge(core.Style{FontSize: size})
 	}
 	scale := func() []core.Color { return []core.Color{colors.Line(), chartSeries(cx)[0]} }
-	return Card{TestID: "card-activity", Title: tr.ChartsActivity(), Description: tr.ChartsActivityNote(), Children: []core.Node{
-		readout(cx,
-			func() string {
-				if h, ok := shown(); ok {
-					return upper(h.day) + " " + h.slot + "–" + slotEnd(h.slot)
-				}
-				return market.Get() + " · " + upper(tr.ChartsTradesPerHalfHour())
-			},
-			func() string {
-				if h, ok := shown(); ok {
-					return thousandsOf(h.trades)
-				}
-				return thousandsOf(perDay())
-			}, nil,
-			func() string {
-				if h, ok := shown(); ok {
-					return tr.ChartsTradesOfDay(fixed(h.trades/dayTotal(h.day)*100, 1)+"%", h.day)
-				}
-				return tr.ChartsTradesADay()
-			},
-			note(cx, func() string {
-				if market.Get() == "HK" {
-					return tr.ChartsHoursHK()
-				}
-				return tr.ChartsHoursUS()
-			}, colors.Faint)),
-		ramp(cx, scale, func() []string {
-			return []string{tr.ChartsQuietest(thousandsOf(quietest().trades)), tr.ChartsBusiest(thousandsOf(busiest().trades))}
-		}, core.Style{Margin: core.Edges{Top: 10, Left: 36}}),
-		core.View{Style: core.Style{Margin: core.Edges{Top: chartGap() + 4}}, OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) }, Children: []core.Node{plot.Plot{
+	actWrap := core.VStack(
+		core.Style{Margin: core.Edges{Top: chartGap() + 4}},
+		plot.Plot{
 			TestID:           "activity-plot",
 			Count:            func() int { return len(rows()) },
 			XScale:           func() plot.Scale { return plot.BandScale(plot.Band{Domain: slots, PaddingInner: 0.14}) },
@@ -703,7 +686,39 @@ func activityCard(cx *core.Scope) core.Node {
 					return tick().Merge(core.Style{Width: core.Pt(36), Padding: core.Edges{Right: 8}, TextAlign: core.TextAlignEnd})
 				}},
 			},
-		}}},
+		},
+	)
+	actWrap.OnLayout = func(b core.Bounds) { width.Set(b.Size.Width) }
+	return Card{TestID: "card-activity", Title: tr.ChartsActivity(), Description: tr.ChartsActivityNote(), Children: []core.Node{
+		readout(cx,
+			func() string {
+				if h, ok := shown(); ok {
+					return upper(h.day) + " " + h.slot + "–" + slotEnd(h.slot)
+				}
+				return market.Get() + " · " + upper(tr.ChartsTradesPerHalfHour())
+			},
+			func() string {
+				if h, ok := shown(); ok {
+					return thousandsOf(h.trades)
+				}
+				return thousandsOf(perDay())
+			}, nil,
+			func() string {
+				if h, ok := shown(); ok {
+					return tr.ChartsTradesOfDay(fixed(h.trades/dayTotal(h.day)*100, 1)+"%", h.day)
+				}
+				return tr.ChartsTradesADay()
+			},
+			note(cx, func() string {
+				if market.Get() == "HK" {
+					return tr.ChartsHoursHK()
+				}
+				return tr.ChartsHoursUS()
+			}, colors.Faint)),
+		ramp(cx, scale, func() []string {
+			return []string{tr.ChartsQuietest(thousandsOf(quietest().trades)), tr.ChartsBusiest(thousandsOf(busiest().trades))}
+		}, core.Style{Margin: core.Edges{Top: 10, Left: 36}}),
+		actWrap,
 		chartFigures(cx, chartGap()+4,
 			chartFigure(cx, tr.ChartsBusiestFigure(), func() string { b := busiest(); return b.day + " " + b.slot }, nil),
 			chartFigure(cx, tr.ChartsQuietestFigure(), func() string { q := quietest(); return q.day + " " + q.slot }, nil),

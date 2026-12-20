@@ -17,7 +17,10 @@ func dimmed(fade func() bool, icon core.Icon, text core.Text) []core.Node {
 
 func fading(fade func() bool, style func() core.Style) func() core.Style {
 	return func() core.Style {
-		s := style()
+		var s core.Style
+		if style != nil {
+			s = style()
+		}
 		if fade() {
 			s.Opacity = core.Alpha(dimmedOpacity)
 		}

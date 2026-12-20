@@ -24,7 +24,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	if out.MenuItemLeading == nil {
 		out.MenuItemLeading = func(cx *core.Scope, a terminal.Action) core.Node {
 			if a == terminal.CopyToClipboard {
-				return ui.Icon(lucide.Copy, 14, ui.ColorsOf(cx).Muted)
+				return core.Icon{SVGFunc: lucide.Copy, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)}
 			}
 			return nil
 		}

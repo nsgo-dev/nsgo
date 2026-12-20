@@ -115,52 +115,54 @@ func depthBlock(cx *core.Scope, m *market, s *stock) core.Node {
 	}
 	return block(cx, tr.StocksDepth(), label(tr.StocksTicksCumulative(depthSpan)), nil, false,
 		core.Canvas{Style: core.Style{Height: core.Pt(120)}, Draw: draw, Label: tr.StocksDepthChart()},
-		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, ColumnGap: 16, RowGap: 6}, Children: []core.Node{
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch, Wrap: core.Wrap, RowGap: 6, ColumnGap: 16},
 			Legend{Color: colors.Up, Label: tr.StocksBids(), Value: func() string { b, _, _ := totals(); return compactNumber(b) }},
 			Legend{Color: colors.Down, Label: tr.StocksAsks(), Value: func() string { _, a, _ := totals(); return compactNumber(a) }},
 			Legend{Color: colors.Border, Label: tr.StocksImbalance(), Value: func() string { _, _, i := totals(); return signed(i*100, 0) + "%" }},
-		}},
+		),
 	)
 }
 
 // levelRow is one level: its label, price, size and running total, over
 // a bar of the running total from the right edge (a depth ladder).
 func levelRow(cx *core.Scope, s *stock, lvl func() (level, bool), total func() float64, bid bool, n func() int, most func() float64) core.Node {
-	colors := ui.ColorsOf(cx)
-	tint := func() core.Color {
-		if bid {
-			return ui.Alpha(colors.Up(), 0.1)
-		}
-		return ui.Alpha(colors.Down(), 0.1)
+	tint := ui.ColorDown.Faded(0.1)
+	if bid {
+		tint = core.ColorSuccess.Faded(0.1)
 	}
-	return core.View{Style: core.Style{Height: core.Pt(bookRow), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
-		core.View{StyleFunc: func() core.Style {
-			share := math.Min(1, total()/most())
-			return core.Style{Position: core.Absolute, Right: core.Pt(0), Top: core.Pt(1), Bottom: core.Pt(1), Width: core.Pct(float32(share * 100)), Background: tint()}
-		}},
+	return core.HStack(
+		core.Style{Height: core.Pt(bookRow), Gap: 10},
+		core.View{
+			Style: core.Style{}.WithBg(tint),
+			StyleFunc: func() core.Style {
+				share := math.Min(1, total()/most())
+				return core.Style{Position: core.Absolute, Right: core.Pt(0), Top: core.Pt(1), Bottom: core.Pt(1), Width: core.Pct(float32(share * 100))}
+			},
+		},
 		core.Text{ContentFunc: func() string {
 			if bid {
 				return fmt.Sprintf("B%d", n())
 			}
 			return fmt.Sprintf("A%d", n())
-		}, Style: core.Style{Width: core.Pt(28), FontSize: 12, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Faint)},
+		}, Style: core.Style{Width: core.Pt(28), FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(ui.ColorFaint)},
 		core.Text{ContentFunc: func() string {
 			if l, ok := lvl(); ok {
 				return priceText(l.price, s)
 			}
 			return "–"
-		}, StyleFunc: func() core.Style {
+		}, Style: core.Style{FlexGrow: 1, FontSize: 13, FontVariant: core.FontTabularNums}, StyleFunc: func() core.Style {
 			l, _ := lvl()
-			return core.Style{FlexGrow: 1, FontSize: 13, FontVariant: core.FontTabularNums, Color: toneOf(cx, l.price-s.quote.Get().prevClose)}
+			return core.Style{}.WithColor(toneOf(cx, l.price-s.quote.Get().prevClose))
 		}},
 		core.Text{ContentFunc: func() string {
 			if l, ok := lvl(); ok {
 				return compactNumber(l.size)
 			}
 			return ""
-		}, Style: core.Style{Width: core.Pt(64), TextAlign: core.TextAlignEnd, FontSize: 13, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Text)},
-		core.Text{ContentFunc: func() string { return compactNumber(total()) }, Style: core.Style{Width: core.Pt(64), Padding: core.Edges{Right: 6}, TextAlign: core.TextAlignEnd, FontSize: 12, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Faint)},
-	}}
+		}, Style: core.Style{Width: core.Pt(64), TextAlign: core.TextAlignEnd, FontSize: 13, FontVariant: core.FontTabularNums}.WithColor(core.ColorText)},
+		core.Text{ContentFunc: func() string { return compactNumber(total()) }, Style: core.Style{Width: core.Pt(64), Padding: core.Edges{Right: 6}, TextAlign: core.TextAlignEnd, FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(ui.ColorFaint)},
+	)
 }
 
 // orderBookBlock is asks above bids, five levels or ten (the change
@@ -226,37 +228,49 @@ func orderBookBlock(cx *core.Scope, m *market, s *stock) core.Node {
 		return out
 	}
 	return block(cx, tr.StocksOrderBook(), nil, ui.Press{OnPress: toggle, HitSlop: 8, Label: tr.StocksLevels(), Children: []core.Node{
-		core.View{Style: core.Style{Height: core.Pt(30), Padding: core.Symmetric(0, 12), CornerRadius: ui.RadiusControl, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.Raised),
-			Children: []core.Node{ui.Tabular(ui.Textf(func() string {
+		core.VStack(
+			core.Style{Height: core.Pt(30), Padding: core.Symmetric(0, 12), CornerRadius: ui.RadiusControl, JustifyContent: core.JustifyCenter}.WithBg(ui.ColorRaised),
+			core.Text{ContentFunc: func() string {
 				if depth.Get() == 5 {
 					return "5 → 10"
 				}
 				return "10 → 5"
-			}, 12, ui.Semibold, colors.Text))}},
+			}, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums}.WithColor(core.ColorText)},
+		),
 	}}, false,
-		core.View{Style: core.Style{Gap: 5}, Children: []core.Node{
-			core.View{Style: core.Style{Height: core.Pt(6), CornerRadius: 3, Overflow: core.Hidden}, StyleFunc: ui.Filled(colors.Down), Children: []core.Node{springBar(share, colors.Up, false, 6, 0)}},
-			core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
-				core.Text{ContentFunc: func() string { return tr.StocksBidShare(share()) }, Style: core.Style{FlexGrow: 1, FontSize: 12, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Up)},
-				ui.Tabular(ui.Textf(func() string { return tr.StocksSpread() + priceText(spread(), s) }, 12, ui.Regular, colors.Faint)),
-				core.Text{ContentFunc: func() string { return tr.StocksAskShare(1 - share()) }, Style: core.Style{FlexGrow: 1, TextAlign: core.TextAlignEnd, FontSize: 12, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Down)},
-			}},
-		}},
-		core.View{Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, Gap: 10, Padding: core.Edges{Bottom: 4}}, Children: []core.Node{
-				head(cx, tr.StocksLvl(), 28, 0, core.TextAlignStart), head(cx, tr.StocksPrice(), 0, 1, core.TextAlignStart), head(cx, tr.StocksSize(), 64, 0, core.TextAlignEnd), head(cx, tr.StocksTotal(), 64, 0, core.TextAlignEnd),
-			}},
+		core.VStack(
+			core.Style{Gap: 5},
+			core.VStack(
+				core.Style{Height: core.Pt(6), CornerRadius: 3, Overflow: core.Hidden}.WithBg(ui.ColorDown),
+				springBar(share, colors.Up, false, 6, 0),
+			),
+			core.HStack(
+				core.Style{AlignItems: core.AlignStretch},
+				core.Text{ContentFunc: func() string { return tr.StocksBidShare(share()) }, Style: core.Style{FlexGrow: 1, FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(core.ColorSuccess)},
+				core.Text{ContentFunc: func() string { return tr.StocksSpread() + priceText(spread(), s) }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(ui.ColorFaint)},
+				core.Text{ContentFunc: func() string { return tr.StocksAskShare(1 - share()) }, Style: core.Style{FlexGrow: 1, TextAlign: core.TextAlignEnd, FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(ui.ColorDown)},
+			),
+		),
+		core.VStack(
+			core.Style{},
+			core.HStack(
+				core.Style{AlignItems: core.AlignStretch, Gap: 10, Padding: core.Edges{Bottom: 4}},
+				head(cx, tr.StocksLvl(), 28, 0, core.TextAlignStart),
+				head(cx, tr.StocksPrice(), 0, 1, core.TextAlignStart),
+				head(cx, tr.StocksSize(), 64, 0, core.TextAlignEnd),
+				head(cx, tr.StocksTotal(), 64, 0, core.TextAlignEnd),
+			),
 			core.Each(indices, func(i int) int { return i }, func(cx *core.Scope, i func() int, _ func() int) core.Node {
 				k := func() int { return depth.Get() - 1 - i() }
 				return levelRow(cx, s, lvl(func() []level { return m.book.Get().asks }, k), func() float64 { return at(sm.Get().asks, k()) }, false,
 					func() int { return depth.Get() - i() }, most.Get)
 			}),
-			core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Symmetric(3, 0)}, StyleFunc: ui.Filled(colors.Border)},
+			core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Symmetric(3, 0)}.WithBg(core.ColorBorder)},
 			core.Each(indices, func(i int) int { return i }, func(cx *core.Scope, i func() int, _ func() int) core.Node {
 				return levelRow(cx, s, lvl(func() []level { return m.book.Get().bids }, i), func() float64 { return at(sm.Get().bids, i()) }, true,
 					func() int { return i() + 1 }, most.Get)
 			}),
-		}},
+		),
 	)
 }
 
@@ -347,14 +361,18 @@ func tapeBlock(cx *core.Scope, m *market, s *stock) core.Node {
 		d.Restore()
 	}
 	return block(cx, tr.StocksTimeSales(), label(tr.StocksBlocks()+compactNumber(blockSize)), nil, false,
-		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, ColumnGap: 16, RowGap: 6}, Children: []core.Node{
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch, Wrap: core.Wrap, RowGap: 6, ColumnGap: 16},
 			Legend{Color: colors.Up, Label: tr.StocksAtAsk(), Value: func() string { b, _, _ := stats(); return compactNumber(b) }},
 			Legend{Color: colors.Down, Label: tr.StocksAtBid(), Value: func() string { _, sl, _ := stats(); return compactNumber(sl) }},
 			Legend{Color: colors.Accent, Label: tr.StocksBlocks2(), Value: func() string { _, _, n := stats(); return itoa(n) }},
-		}},
-		core.View{Style: core.Style{Direction: core.Row, Gap: 10, Padding: core.Symmetric(0, 8)}, Children: []core.Node{
-			head(cx, tr.StocksTime(), 80, 0, core.TextAlignStart), head(cx, tr.StocksPrice(), 0, 1, core.TextAlignStart), head(cx, tr.StocksSize(), 0, 0, core.TextAlignEnd),
-		}},
+		),
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch, Gap: 10, Padding: core.Symmetric(0, 8)},
+			head(cx, tr.StocksTime(), 80, 0, core.TextAlignStart),
+			head(cx, tr.StocksPrice(), 0, 1, core.TextAlignStart),
+			head(cx, tr.StocksSize(), 0, 0, core.TextAlignEnd),
+		),
 		core.Canvas{Style: core.Style{Height: core.Pt(tapeShown * tapeRow)}, Draw: draw, Label: tr.StocksRecentTrades(), TestID: "tape"},
 	)
 }
@@ -385,32 +403,35 @@ func flowBlock(cx *core.Scope, m *market) core.Node {
 	for i, b := range flowBuckets {
 		buy := func() float64 { return m.flow.Get().buy[i] }
 		sell := func() float64 { return m.flow.Get().sell[i] }
-		rows = append(rows, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
-				core.Text{Spans: []core.Span{{Content: b.label(locales.For(cx))}, {Content: " " + b.note, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Faint)}},
-					Style: core.Style{FlexGrow: 1, FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
-				ui.Textf(func() string { return compactNumber(sell()) }, 12, ui.Regular, colors.Down),
-				ui.Text("/", 12, ui.Regular, colors.Faint),
-				ui.Textf(func() string { return compactNumber(buy()) }, 12, ui.Regular, colors.Up),
-			}},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{
-				core.View{Style: fill, Children: []core.Node{springBar(func() float64 { return sell() / most() }, colors.Down, true, 10, 3)}},
-				core.View{Style: core.Style{Width: core.Pt(2), Height: core.Pt(18), Margin: core.Symmetric(0, 2), CornerRadius: 1}, StyleFunc: ui.Filled(colors.Border)},
-				core.View{Style: fill, Children: []core.Node{springBar(func() float64 { return buy() / most() }, colors.Up, false, 10, 3)}},
-			}},
-		}})
+		rows = append(rows, core.VStack(
+			core.Style{Gap: 4},
+			core.HStack(
+				core.Style{AlignItems: core.AlignBaseline, Gap: 8},
+				core.Text{Spans: []core.Span{{Content: b.label(locales.For(cx))}, {Content: " " + b.note, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)}},
+					Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
+				core.Text{ContentFunc: func() string { return compactNumber(sell()) }, Style: core.Style{FontSize: 12}.WithColor(ui.ColorDown)},
+				core.Text{Content: "/", Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+				core.Text{ContentFunc: func() string { return compactNumber(buy()) }, Style: core.Style{FontSize: 12}.WithColor(core.ColorSuccess)},
+			),
+			core.HStack(
+				core.Style{},
+				core.VStack(fill, springBar(func() float64 { return sell() / most() }, colors.Down, true, 10, 3)),
+				core.View{Style: core.Style{Width: core.Pt(2), Height: core.Pt(18), Margin: core.Symmetric(0, 2), CornerRadius: 1}.WithBg(core.ColorBorder)},
+				core.VStack(fill, springBar(func() float64 { return buy() / most() }, colors.Up, false, 10, 3)),
+			),
+		))
 	}
 	return block(cx, tr.StocksTradeFlow(), label(tr.StocksSoldBought()), nil, false,
 		core.Text{Spans: []core.Span{
 			{ContentFunc: func() string { return plus(net()) }},
 			{ContentFunc: func() string { return tr.StocksNet() + plus(big()) + tr.StocksLargeOrders() }, Style: core.Style{FontSize: 13, FontWeight: ui.Regular},
-				StyleFunc: ui.Colored(func() core.Color {
+				StyleFunc: func() core.Style {
 					if big() < 0 {
-						return colors.Down()
+						return core.Style{}.WithColor(ui.ColorDown)
 					}
-					return colors.Up()
-				})},
-		}, Style: core.Style{FontSize: 22, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
-		core.View{Style: core.Style{Gap: 10}, Children: rows},
+					return core.Style{}.WithColor(core.ColorSuccess)
+				}},
+		}, Style: core.Style{FontSize: 22, FontWeight: ui.Semibold}.WithColor(core.ColorText)},
+		core.VStack(core.Style{Gap: 10}, rows...),
 	)
 }

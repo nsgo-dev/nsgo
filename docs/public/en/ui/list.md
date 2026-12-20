@@ -13,7 +13,7 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return items[row.Index()].Title }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```
@@ -22,7 +22,7 @@ ui.List{
 
 `Count` gives the row count. Use a stable item ID as the `Key` when rows can move.
 
-`Row` builds each cell once. When the list reuses a cell, the function passed to `ui.Textf` reads `row.Index()` again and returns the new title.
+`Row` builds each cell once. When the list reuses a cell, `ContentFunc` reads `row.Index()` again and returns the new title.
 
 Rows may differ in height; `EstimatedSize` is a guess for the ones not built yet.
 
@@ -42,7 +42,7 @@ ui.List{
 	OnActivate: func(i int) { open(items[i]) },
 	RowLabel:   rowTitle,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return rowTitle(row.Index()) }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```
@@ -63,10 +63,10 @@ ui.List{
 ui.ListRow{
 	Icon:             lucide.Folder,
 	Title:            task.Title,
-	Trailing:         ui.Text(task.Age, 11, ui.Regular, colors.Muted),
+	Trailing:         core.Text{Content: task.Age, Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
 	SubtitleIcon:     lucide.GitBranch,
 	Subtitle:         task.Branch,
-	SubtitleTrailing: ui.Text(task.Status, 11, ui.Regular, colors.Muted),
+	SubtitleTrailing: core.Text{Content: task.Status, Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
 	Dimmed:           task.Done.Get,
 }
 ```

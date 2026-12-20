@@ -29,8 +29,7 @@ func (b SkeletonBlock) Render(cx *core.Scope) core.Node {
 	if !ReduceMotion(cx) {
 		s.Animation = core.KeyframeAnimation{Keyframes: core.KeyframesPulse, Delay: time.Duration(b.Index) * skeletonStagger}
 	}
-	colors := ColorsOf(cx)
-	return core.View{Style: s.Merge(b.Style), StyleFunc: Filled(colors.Border)}
+	return core.View{Style: s.WithBg(core.ColorBorder).Merge(b.Style)}
 }
 
 // Skeleton is a placeholder for text still loading: Lines bars (3 when 0,

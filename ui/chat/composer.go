@@ -367,7 +367,7 @@ func (m Composer) Render(cx *core.Scope) core.Node {
 			},
 			Leading: func(_ base.SuggestItem, i int) core.Node {
 				if i < len(shown) && shown[i].Icon != nil {
-					return ui.IconOf(shown[i].Icon, 15, colors.Muted)
+					return core.Icon{SVGFunc: shown[i].Icon, Style: core.Style{Width: core.Pt(15), Height: core.Pt(15)}.WithColor(core.ColorTextMuted)}
 				}
 				return nil
 			},
@@ -467,11 +467,9 @@ func defaultTokenChip(cx *core.Scope, token Token, selected bool) core.Node {
 	colors := tonesOf(cx)
 	var inner []core.Node
 	if icon := tokenKindIcon(token.Kind); icon != nil {
-		inner = append(inner, ui.Icon(icon, 11, colors.Accent))
+		inner = append(inner, core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(11), Height: core.Pt(11)}.WithColor(core.ColorAccent)})
 	}
-	label := ui.Text(token.Label, 12, ui.Medium, colors.Accent)
-	label.MaxLines = 1
-	inner = append(inner, label)
+	inner = append(inner, core.Text{Content: token.Label, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Medium}.WithColor(core.ColorAccent)})
 	return core.View{
 		ImportantForAccessibility: core.ImportantNoHideDescendants,
 		Style: core.Style{
@@ -533,7 +531,11 @@ func (p chatPill) Render(cx *core.Scope) core.Node {
 		StyleFunc: func() core.Style {
 			return core.Style{Background: p.Background(), Hover: &core.Style{Opacity: core.Alpha(0.9)}, Active: &core.Style{Opacity: core.Alpha(0.8)}, FocusVisible: ui.FocusRing(cx, 2)}
 		},
-		Children: []core.Node{ui.Text(p.Label, 12.5, ui.Semibold, p.Foreground)}}
+		Children: []core.Node{core.Text{
+			Content:   p.Label,
+			Style:     core.Style{FontSize: 12.5, FontWeight: ui.Semibold},
+			StyleFunc: func() core.Style { return core.Style{Color: p.Foreground()} },
+		}}}
 }
 
 // IconAction is a named icon button with a tooltip, for a turn's
@@ -576,6 +578,6 @@ func (a IconAction) Render(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{core.View{StyleFunc: func() core.Style {
 			return core.Style{Color: tint(), GroupStyle: &core.GroupStyle{Name: "chat-action", Hover: &core.Style{Color: colors.Text()}}}
-		}, Children: []core.Node{ui.IconOf(name, 14, ui.Inherited)}}}}
+		}, Children: []core.Node{core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}}}}}}
 	return ui.Tooltip{Text: a.Label, TextFunc: a.LabelFunc, Trigger: button}
 }

@@ -12,32 +12,36 @@ import (
 // direction and block layout. NSH's gallery has no page of its own for
 // it; this one is in its look.
 func layoutDemo(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	tints := ui.TintsOf(cx)
 	fin := ui.FinOf(cx)
 	// paintedBox is a box of style, its colors fill's (raised when nil).
 	paintedBox := func(label string, style core.Style, fill func() core.Style) core.Node {
-		return core.View{StyleFunc: func() core.Style {
-			s := fin.Raised().Over(core.Style{Background: colors.Raised(), BorderWidth: 1, BorderColor: colors.Border(), CornerRadius: 8,
-				Padding: core.Symmetric(8, 12), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}).Merge(style)
-			// A box of another color drops the raised gradient over it.
-			if fill != nil {
-				s = s.Merge(fill())
+		sf := func() core.Style { return fin.Raised().Style() }
+		if fill != nil {
+			sf = func() core.Style {
+				s := fin.Raised().Over(core.Style{}).Merge(fill())
 				s.Gradients = nil
+				return s
 			}
-			return s
-		}, Children: []core.Node{ui.Text(label, 13, ui.Medium, colors.Text)}}
+		}
+		return core.View{
+			Style:     core.Style{CornerRadius: 8, Padding: core.Symmetric(8, 12), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder).Merge(style),
+			StyleFunc: sf,
+			Children: []core.Node{
+				core.Text{Content: label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
+			},
+		}
 	}
 	box := func(label string, style core.Style) core.Node { return paintedBox(label, style, nil) }
 	tinted := func() core.Style {
-		return core.Style{Background: tints.Accent(), BorderColor: ui.Alpha(colors.Accent(), 0.4)}
+		return core.Style{Background: tints.Accent()}.WithBorderColor(core.ColorAccent.Faded(0.4))
 	}
 	tintedBox := func(label string, style core.Style) core.Node { return paintedBox(label, style, tinted) }
 	frame := func(style core.Style, children ...core.Node) core.Node {
-		return core.View{StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface(), BorderWidth: 1, BorderColor: colors.Line(), CornerRadius: 10,
-				Padding: core.All(8), Gap: 8}.Merge(style)
-		}, Children: children}
+		return core.VStack(
+			core.Style{CornerRadius: 10, Padding: core.All(8), Gap: 8}.WithBg(core.ColorSurface).WithBorder(1, ui.ColorLine).Merge(style),
+			children...,
+		)
 	}
 
 	rows := func(cx *core.Scope) core.Node {
@@ -78,16 +82,16 @@ func layoutDemo(cx *core.Scope) core.Node {
 
 	absolute := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		return Section{Title: tr.LayoutAbsolutePositioning(), Note: "Position: Absolute", Children: []core.Node{
 			frame(core.Style{Height: core.Pt(120)},
 				box(tr.LayoutTopLeft(), core.Style{Position: core.Absolute, Top: core.Pt(8), Left: core.Pt(8)}),
 				box(tr.LayoutBottomRight(), core.Style{Position: core.Absolute, Bottom: core.Pt(8), Right: core.Pt(8)}),
 				tintedBox(tr.LayoutCentered(), core.Style{Position: core.Absolute, Top: core.Pct(50), Left: core.Pct(50),
 					Transform: core.Transform{TranslateXPercent: -50, TranslateYPercent: -50}}),
-				core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(-6), Right: core.Pt(-6), Width: core.Pt(20), Height: core.Pt(20),
-					CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(colors.Danger),
-					Children: []core.Node{ui.Text("3", 11, ui.Bold, ui.Fixed(core.RGB(0xffffff)))}},
+				core.VStack(
+					core.Style{Width: core.Pt(20), Height: core.Pt(20), CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Position: core.Absolute, Top: core.Pt(-6), Right: core.Pt(-6)}.WithBg(core.ColorDanger),
+					core.Text{Content: "3", Style: core.Style{FontSize: 11, FontWeight: core.FontWeightBold}.WithColor(core.RGB(0xffffff))},
+				),
 			),
 		}}
 	}
@@ -100,12 +104,19 @@ func layoutDemo(cx *core.Scope) core.Node {
 		}
 		return Section{Title: tr.LayoutGrid(), Note: "DisplayGrid", Children: []core.Node{
 			API{Text: `GridTemplateColumns: "repeat(3, 1fr)"`},
-			core.View{Style: core.Style{Display: core.DisplayGrid, GridTemplateColumns: "repeat(3, 1fr)", GridAutoRows: "44px", Gap: 8}, Children: []core.Node{
-				tintedBox(tr.LayoutSpan2(), core.Style{GridColumn: core.GridLines{Start: core.GridSpan(2)}}),
-				box("B", core.Style{}), box("C", core.Style{}),
-				tintedBox(tr.Layout2Rows(), core.Style{GridRow: core.GridLines{Start: core.GridSpan(2)}}),
-				box("E", core.Style{}), box("F", core.Style{}), box("G", core.Style{}), box("H", core.Style{}),
-			}},
+			core.View{
+				Style: core.Style{Display: core.DisplayGrid, GridTemplateColumns: "repeat(3, 1fr)", GridAutoRows: "44px", Gap: 8},
+				Children: []core.Node{
+					tintedBox(tr.LayoutSpan2(), core.Style{GridColumn: core.GridLines{Start: core.GridSpan(2)}}),
+					box("B", core.Style{}),
+					box("C", core.Style{}),
+					tintedBox(tr.Layout2Rows(), core.Style{GridRow: core.GridLines{Start: core.GridSpan(2)}}),
+					box("E", core.Style{}),
+					box("F", core.Style{}),
+					box("G", core.Style{}),
+					box("H", core.Style{}),
+				},
+			},
 			API{Text: `"repeat(auto-fill, minmax(80px, 1fr))"`},
 			core.View{Style: core.Style{Display: core.DisplayGrid, GridTemplateColumns: "repeat(auto-fill, minmax(80px, 1fr))", Gap: 8}, Children: cells},
 		}}
@@ -113,38 +124,41 @@ func layoutDemo(cx *core.Scope) core.Node {
 
 	positions := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		fin := ui.FinOf(cx)
 		// Each group holds its rows, so its header stops at the group's
 		// end.
 		var groups []core.Node
 		for _, name := range []string{tr.LayoutFruit(), tr.LayoutVegetables(), tr.LayoutGrains()} {
-			g := []core.Node{core.View{StyleFunc: func() core.Style {
-				return core.Style{Position: core.Sticky, Top: core.Pt(0), Background: colors.Raised(), Padding: core.Symmetric(6, 10),
-					Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-			},
-				Children: []core.Node{ui.Text(name, 13, ui.Semibold, colors.Accent)}}}
-			for i := 1; i <= 4; i++ {
-				g = append(g, core.Text{Content: name + " " + itoa(i), Style: core.Style{Padding: core.Symmetric(7, 10), FontSize: 13}, StyleFunc: ui.Colored(colors.Text)})
+			g := []core.Node{
+				core.VStack(
+					core.Style{Padding: core.Symmetric(6, 10), Position: core.Sticky, Top: core.Pt(0)}.WithBg(ui.ColorRaised).WithBorderBottom(1, ui.ColorLine),
+					core.Text{Content: name, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorAccent)},
+				),
 			}
-			groups = append(groups, core.View{Children: g})
+			for i := 1; i <= 4; i++ {
+				g = append(g, core.Text{Content: name + " " + itoa(i), Style: core.Style{Padding: core.Symmetric(7, 10), FontSize: 13}.WithColor(core.ColorText)})
+			}
+			groups = append(groups, core.VStack(core.Style{}, g...))
 		}
 		shown := core.NewSignal(cx, false)
 		return Section{Title: tr.LayoutStaticStickyAndFixed(), Note: "Position", Children: []core.Node{
 			Note{Text: tr.LayoutStaticIgnoresInsetsAndLets()},
 			frame(core.Style{Height: core.Pt(80)},
-				core.View{Style: core.Style{Position: core.Static, Top: core.Pt(40), Padding: core.All(4)}, Children: []core.Node{
+				core.VStack(
+					core.Style{Padding: core.All(4), Position: core.Static, Top: core.Pt(40)},
 					box(tr.LayoutAbsoluteInTheFrame(), core.Style{Position: core.Absolute, Bottom: core.Pt(4), Right: core.Pt(4)}),
-				}},
+				),
 			),
 			core.Scroll{Style: surfaceBox(cx, 160).Merge(core.Style{Overflow: core.Hidden}), StyleFunc: surfaceInk(cx), Children: groups},
 			ui.Button{Text: tr.LayoutShowAFixedNote(), Variant: ui.ButtonSecondary, OnPress: func() { toggled(shown) }},
 			core.Show{When: shown.Get, Then: func(*core.Scope) core.Node {
-				return core.View{StyleFunc: func() core.Style {
-					return core.Style{Position: core.Fixed, Right: core.Pt(24), Bottom: core.Pt(24), Padding: core.Symmetric(10, 14),
-						Background: colors.Light(), CornerRadius: ui.RadiusControl, ZIndex: 10, Shadows: fin.Light().Shadows}
-				},
-					Children: []core.Node{ui.Text(tr.LayoutFixedToTheWindow(), 13, ui.Medium, colors.OnLight)}}
+				return core.View{
+					Style:     core.Style{Padding: core.Symmetric(10, 14), CornerRadius: ui.RadiusControl, Position: core.Fixed, Right: core.Pt(24), Bottom: core.Pt(24), ZIndex: 10}.WithBg(ui.ColorLight),
+					StyleFunc: func() core.Style { return core.Style{Shadows: fin.Light().Shadows} },
+					Children: []core.Node{
+						core.Text{Content: tr.LayoutFixedToTheWindow(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(ui.ColorOnLight)},
+					},
+				}
 			}},
 		}}
 	}
@@ -162,24 +176,22 @@ func layoutDemo(cx *core.Scope) core.Node {
 
 	stacking := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		return Section{Title: tr.LayoutStacking(), Note: "ZIndex", Children: []core.Node{
 			frame(core.Style{Direction: core.Row, Height: core.Pt(90)},
 				tintedBox("ZIndex 2", core.Style{Width: core.Pt(100), Height: core.Pt(60), ZIndex: 2}),
 				box("0", core.Style{Width: core.Pt(100), Height: core.Pt(60), Margin: core.Edges{Left: -30, Top: 20}}),
-				paintedBox("ZIndex 1", core.Style{Width: core.Pt(100), Height: core.Pt(60), Margin: core.Edges{Left: -30}, ZIndex: 1}, ui.Filled(colors.Inset)),
+				paintedBox("ZIndex 1", core.Style{Width: core.Pt(100), Height: core.Pt(60), Margin: core.Edges{Left: -30}, ZIndex: 1}, func() core.Style { return core.Style{}.WithBg(ui.ColorInset) }),
 			),
 		}}
 	}
 
 	direction := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		return Section{Title: tr.LayoutDirection(), Note: "LayoutDirection · WritingDirection", Children: []core.Node{
 			frame(core.Style{Direction: core.Row, LayoutDirection: core.DirectionRTL}, box("first", core.Style{}), box("second", core.Style{}), box("third", core.Style{})),
 			frame(core.Style{},
-				core.Text{Content: "שלום עולם, hello world", Style: core.Style{WritingDirection: core.WritingAuto, FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
-				core.Text{Content: "Hello world, שלום עולם", Style: core.Style{WritingDirection: core.WritingAuto, FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
+				core.Text{Content: "שלום עולם, hello world", Style: core.Style{FontSize: 13, WritingDirection: core.WritingAuto}.WithColor(core.ColorText)},
+				core.Text{Content: "Hello world, שלום עולם", Style: core.Style{FontSize: 13, WritingDirection: core.WritingAuto}.WithColor(core.ColorText)},
 			),
 		}}
 	}

@@ -156,7 +156,8 @@ func dial(cx *core.Scope) core.Node {
 	return Card{Title: tr.CanvasTurbine3Load(), Description: tr.CanvasNeedleAndSweepOnOne(), Children: []core.Node{
 		core.Canvas{Style: core.Style{Height: core.Pt(230)}, Draw: draw, Label: tr.CanvasLoadDial(), TestID: "dial"},
 		ui.Tabs[string]{Equal: true, Options: opts, Value: preset.Get, OnChange: choose},
-		core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch},
 			core.Dynamic(func(*core.Scope) core.Node {
 				z := zone()
 				name := map[Tone]string{ToneDanger: tr.CanvasRedline(), ToneWarn: tr.CanvasHigh(), ToneUp: tr.CanvasNominal()}[z]
@@ -164,7 +165,7 @@ func dial(cx *core.Scope) core.Node {
 			}),
 			Stat{Label: tr.CanvasSpool(), Value: func() string { return thousands(int(load()*128)) + tr.CanvasRpm() }, Width: core.Pct(33)},
 			Stat{Label: tr.CanvasLimit(), Value: label("85 %"), Tone: ToneDanger, Width: core.Pct(33)},
-		}},
+		),
 	}}
 }
 
@@ -260,10 +261,12 @@ func areaChart(cx *core.Scope) core.Node {
 		d.SetFillColor(c.Raised).BeginPath().RoundRect(w0-right-lw, y(mean)-9, lw, 18, 9).Fill()
 		d.SetFillColor(c.Text).SetTextBaseline(core.BaselineMiddle).FillText(l, w0-right-lw+6, y(mean), f)
 	}
-	return Card{Title: tr.CanvasRelayThroughput(), Description: tr.CanvasAreaAverageHatching(), Actions: []core.Node{ui.Button{Text: tr.CanvasNew(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() {
-		data.Set(freshData(func() float64 { return float64(time.Now().UnixNano()%1000) / 1000 }))
-		replay()
-	}}}, Children: []core.Node{
+	return Card{Title: tr.CanvasRelayThroughput(), Description: tr.CanvasAreaAverageHatching(), Actions: []core.Node{
+		ui.Button{Text: tr.CanvasNew(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() {
+			data.Set(freshData(func() float64 { return float64(time.Now().UnixNano()%1000) / 1000 }))
+			replay()
+		}},
+	}, Children: []core.Node{
 		core.Dynamic(func(*core.Scope) core.Node {
 			l, a := last(), avg()
 			t, sign := ToneUp, "+"
@@ -273,9 +276,12 @@ func areaChart(cx *core.Scope) core.Node {
 			return Figure{Value: label(fmt.Sprintf("%d.%d", l, (l*7)%10)), Unit: "k/s", Note: label(tr.CanvasVsAverage(fmt.Sprintf("%s%d", sign, max(l-a, a-l)))), Tone: t}
 		}),
 		core.Canvas{Style: core.Style{Height: core.Pt(180)}, Draw: draw, Label: tr.CanvasThroughputChart()},
-		core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
-			Legend{Color: colors.Accent, Label: tr.CanvasMessages()}, Legend{Color: colors.Muted, Label: tr.CanvasAverage()}, Legend{Color: colors.Warn, Label: tr.CanvasDeploy()},
-		}},
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch, Gap: 16},
+			Legend{Color: colors.Accent, Label: tr.CanvasMessages()},
+			Legend{Color: colors.Muted, Label: tr.CanvasAverage()},
+			Legend{Color: colors.Warn, Label: tr.CanvasDeploy()},
+		),
 	}}
 }
 
@@ -356,7 +362,11 @@ func ridgeline(cx *core.Scope) core.Node {
 	return Card{Title: tr.CanvasFootfallByHour(), Description: tr.CanvasRidgelineOneCurveADay(), Actions: []core.Node{ui.Button{Text: tr.CanvasReplay(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: replay}}, Children: []core.Node{
 		Caption{Label: tr.CanvasGateBLastWeek(), Note: label(tr.CanvasPeak12001400())},
 		core.Canvas{Style: core.Style{Height: core.Pt(210)}, Draw: draw, Label: tr.CanvasFootfallRidgeline()},
-		core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{Legend{Color: colors.Accent, Label: tr.CanvasWeekday()}, Legend{Color: colors.Info, Label: tr.CanvasWeekend()}}},
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch, Gap: 16},
+			Legend{Color: colors.Accent, Label: tr.CanvasWeekday()},
+			Legend{Color: colors.Info, Label: tr.CanvasWeekend()},
+		),
 	}}
 }
 
@@ -401,14 +411,19 @@ func dotMatrix(cx *core.Scope) core.Node {
 	}
 	var swatches []core.Node
 	for i := range len(levels(cx)) {
-		swatches = append(swatches, core.View{Style: core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 2.5},
-			StyleFunc: ui.Filled(func() core.Color { return levels(cx)[i] })})
+		swatches = append(swatches, core.View{
+			Style:     core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 2.5},
+			StyleFunc: func() core.Style { return core.Style{}.WithBg(levels(cx)[i]) },
+		})
 	}
 	return Card{Title: tr.CanvasBeaconUptime(), Description: tr.CanvasDotMatrixOneColumnA(), Children: []core.Node{
 		Figure{Value: label("99.94"), Unit: "%", Note: label(tr.Canvas3Incidents()), Tone: ToneDanger},
 		core.Canvas{Style: core.Style{Height: core.Pt(96)}, Draw: draw, Label: tr.CanvasUptimeMatrix()},
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: append(append([]core.Node{ui.Text(tr.CanvasLess(), 13, ui.Regular, colors.Muted)}, swatches...),
-			core.Text{Content: tr.CanvasMore(), Style: core.Style{FlexGrow: 1, FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)}, Legend{Color: colors.Danger, Label: tr.CanvasIncident()})},
+		core.HStack(
+			core.Style{Gap: 6},
+			append(append([]core.Node{core.Text{Content: tr.CanvasLess(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}}, swatches...),
+				core.Text{Content: tr.CanvasMore(), Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorTextMuted)}, Legend{Color: colors.Danger, Label: tr.CanvasIncident()})...,
+		),
 	}}
 }
 
@@ -464,9 +479,12 @@ func dumbbell(cx *core.Scope) core.Node {
 	}
 	return Card{Title: tr.CanvasRouteLatency(), Description: tr.CanvasDumbbellBeforeAfter(), Actions: []core.Node{ui.Button{Text: tr.CanvasReplay(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: replay}}, Children: []core.Node{
 		core.Canvas{Style: core.Style{Height: core.Pt(core.Points(30*len(routesLatency) + 24))}, Draw: draw, Label: tr.CanvasRouteLatency()},
-		core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
-			Legend{Color: colors.Muted, Label: tr.CanvasBefore()}, Legend{Color: colors.Accent, Label: tr.CanvasAfter()}, Legend{Color: colors.Danger, Label: tr.CanvasRegressed()},
-		}},
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch, Gap: 16},
+			Legend{Color: colors.Muted, Label: tr.CanvasBefore()},
+			Legend{Color: colors.Accent, Label: tr.CanvasAfter()},
+			Legend{Color: colors.Danger, Label: tr.CanvasRegressed()},
+		),
 	}}
 }
 
@@ -500,12 +518,16 @@ func clock(cx *core.Scope) core.Node {
 		d.SetFillColor(c.Accent).BeginPath().Arc(0, 0, 4, 0, tau, false).Fill()
 	}
 	return Card{Title: tr.CanvasTransforms(), Description: tr.CanvasTranslateRotateSaveRestore(), Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 16}, Children: []core.Node{
+		core.HStack(
+			core.Style{Gap: 16},
 			core.Canvas{Style: core.Style{Width: core.Pt(150), Height: core.Pt(150)}, Draw: draw, Label: tr.CanvasClock()},
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 8}, Children: []core.Node{
-				Caption{Label: tr.CanvasTicks(), Note: label(tr.Canvas60Rotations())}, Caption{Label: tr.CanvasHands(), Note: label(tr.CanvasSaveRestore())}, Caption{Label: tr.CanvasSecondHand(), Note: label(tr.CanvasALoop())},
-			}},
-		}},
+			core.VStack(
+				core.Style{FlexGrow: 1, Gap: 8},
+				Caption{Label: tr.CanvasTicks(), Note: label(tr.Canvas60Rotations())},
+				Caption{Label: tr.CanvasHands(), Note: label(tr.CanvasSaveRestore())},
+				Caption{Label: tr.CanvasSecondHand(), Note: label(tr.CanvasALoop())},
+			),
+		),
 	}}
 }
 
@@ -524,31 +546,32 @@ var pathGlyphs = []struct {
 // paths are SVG path data, parsed by core.
 func paths(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
 	var tiles []core.Node
 	for _, g := range pathGlyphs {
 		p := core.MustParsePath(g.d)
-		tiles = append(tiles, core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-			core.View{StyleFunc: func() core.Style {
-				return fin.Raised().Over(core.Style{Width: core.Pt(60), Height: core.Pt(60), CornerRadius: 18, BorderCurve: core.BorderCurveContinuous, Background: colors.Raised(),
-					BorderWidth: 1, BorderColor: colors.Border(), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter})
-			}, Children: []core.Node{
-				core.Canvas{Style: core.Style{Width: core.Pt(30), Height: core.Pt(30)}, Label: g.name(locales.For(cx)), Draw: func(d *core.Drawing, _ core.Size) {
-					c := g.tone.Color(cx)
-					d.Scale(30.0/24, 30.0/24)
-					if g.stroke {
-						d.SetStrokeColor(c).SetLineWidth(2.5).SetLineCap(core.CapRound).SetLineJoin(core.JoinRound).StrokePath(p)
-					} else {
-						d.SetFillColor(c).FillPath(p, core.NonZero)
-					}
-				}},
-			}},
-			ui.Text(g.name(locales.For(cx)), 13, ui.Regular, colors.Muted),
-		}})
+		tiles = append(tiles, core.VStack(
+			core.Style{AlignItems: core.AlignCenter, Gap: 8},
+			core.View{
+				Style:     core.Style{Width: core.Pt(60), Height: core.Pt(60), CornerRadius: 18, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+				StyleFunc: func() core.Style { return fin.Raised().Style() },
+				Children: []core.Node{
+					core.Canvas{Style: core.Style{Width: core.Pt(30), Height: core.Pt(30)}, Label: g.name(locales.For(cx)), Draw: func(d *core.Drawing, _ core.Size) {
+						c := g.tone.Color(cx)
+						d.Scale(30.0/24, 30.0/24)
+						if g.stroke {
+							d.SetStrokeColor(c).SetLineWidth(2.5).SetLineCap(core.CapRound).SetLineJoin(core.JoinRound).StrokePath(p)
+						} else {
+							d.SetFillColor(c).FillPath(p, core.NonZero)
+						}
+					}},
+				},
+			},
+			core.Text{Content: g.name(locales.For(cx)), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		))
 	}
 	return Card{Title: tr.CanvasPaths(), Description: tr.CanvasSvgPathDataParsedBy(), Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween}, Children: tiles},
+		core.HStack(core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceBetween}, tiles...),
 	}}
 }
 
@@ -584,9 +607,12 @@ func compositing(cx *core.Scope) core.Node {
 	}
 	return Card{Title: tr.CanvasCompositing(), Description: tr.CanvasClipShadowDestinationoutDashes(), Children: []core.Node{
 		core.Canvas{Style: core.Style{Height: core.Pt(120)}, Draw: draw, Label: tr.CanvasCompositing()},
-		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
-			ui.Text(tr.CanvasClippedImage(), 13, ui.Regular, colors.Muted), ui.Text(tr.CanvasCutOut(), 13, ui.Regular, colors.Muted), ui.Text(tr.CanvasRadialGradient(), 13, ui.Regular, colors.Muted),
-		}},
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceBetween},
+			core.Text{Content: tr.CanvasClippedImage(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			core.Text{Content: tr.CanvasCutOut(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			core.Text{Content: tr.CanvasRadialGradient(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		),
 	}}
 }
 
@@ -622,21 +648,25 @@ func sketch(cx *core.Scope) core.Node {
 			d.Stroke()
 		}
 	}
-	return Card{Title: tr.CanvasSketch(), Description: Hint(cx, tr.CanvasTouchDrawFromTheEngine(), tr.CanvasDragDrawFromTheEngine()), Actions: []core.Node{ui.Button{Text: tr.CanvasClear(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, Disabled: func() bool { return len(strokes.Get()) == 0 }, OnPress: func() { strokes.Set(nil) }}}, Children: []core.Node{
-		core.View{TestID: "sketch", Responder: &core.Responder{Claims: []core.TouchClaim{{}}, Keep: true,
-			OnGrant: func(e core.ResponderEvent) {
-				strokes.Update(func(s [][]core.Point) [][]core.Point { return append(s, []core.Point{e.Position}) })
-			},
-			OnMove: func(e core.ResponderEvent) {
-				strokes.Update(func(s [][]core.Point) [][]core.Point {
-					if len(s) == 0 {
-						return s
-					}
-					s[len(s)-1] = append(s[len(s)-1], e.Position)
+	sketchPad := core.View{TestID: "sketch", Children: []core.Node{core.Canvas{Style: core.Style{Height: core.Pt(200)}, Draw: draw, Label: tr.CanvasSketchPad()}}}
+	sketchPad.Responder = &core.Responder{Claims: []core.TouchClaim{{}}, Keep: true,
+		OnGrant: func(e core.ResponderEvent) {
+			strokes.Update(func(s [][]core.Point) [][]core.Point { return append(s, []core.Point{e.Position}) })
+		},
+		OnMove: func(e core.ResponderEvent) {
+			strokes.Update(func(s [][]core.Point) [][]core.Point {
+				if len(s) == 0 {
 					return s
-				})
-			},
-		}, Children: []core.Node{core.Canvas{Style: core.Style{Height: core.Pt(200)}, Draw: draw, Label: tr.CanvasSketchPad()}}},
+				}
+				s[len(s)-1] = append(s[len(s)-1], e.Position)
+				return s
+			})
+		},
+	}
+	return Card{Title: tr.CanvasSketch(), Description: Hint(cx, tr.CanvasTouchDrawFromTheEngine(), tr.CanvasDragDrawFromTheEngine()), Actions: []core.Node{
+		ui.Button{Text: tr.CanvasClear(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, Disabled: func() bool { return len(strokes.Get()) == 0 }, OnPress: func() { strokes.Set(nil) }},
+	}, Children: []core.Node{
+		sketchPad,
 		Caption{Label: tr.CanvasStrokes(), Note: func() string {
 			n := 0
 			for _, s := range strokes.Get() {

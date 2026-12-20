@@ -35,7 +35,6 @@ type collapsingRow struct {
 // after it lies past its full length.
 func collapsingDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	var rows []collapsingRow
 	var weeks []int
 	for week := 1; week <= 20; week++ {
@@ -53,67 +52,63 @@ func collapsingDemo(cx *core.Scope) core.Node {
 		return core.Interpolate(in, core.Interpolation{Input: from[:], Output: to[:], Extrapolate: core.ExtrapolateClamp})
 	}
 	fill := func(top, left, size core.Points, right bool, opacity float32) core.Node {
-		s := core.Style{Position: core.Absolute, Top: core.Pt(top), Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2,
-			Opacity: core.Alpha(opacity)}
+		s := core.Style{Position: core.Absolute, Top: core.Pt(top)}
 		if right {
 			s.Right = core.Pt(left)
 		} else {
 			s.Left = core.Pt(left)
 		}
-		return core.View{Style: s, StyleFunc: ui.Filled(colors.OnAccent)}
+		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, Opacity: core.Alpha(opacity)}.WithBg(core.ColorAccentText).Merge(s)}
 	}
-	header := core.View{TestID: "header", Style: core.Style{Position: core.Sticky, Top: core.Pt(-collapsingRange), Height: core.Pt(collapsingOpen),
-		Overflow: core.Hidden}, StyleFunc: ui.Filled(colors.AccentFill), Children: []core.Node{
-		core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(collapsingOpen),
-			TransformOrigin: core.ObjectPosition{X: core.PositionCenter, Y: core.PositionEnd},
-			Animated: &core.AnimatedStyle{
-				TranslateY: lerp(scroll, [2]float64{0, collapsingRange}, [2]float64{0, collapsingRange / 2}),
-				Scale:      lerp(scroll, [2]float64{-collapsingOpen, 0}, [2]float64{2, 1}),
-			}}, Children: []core.Node{
-			fill(24, 36, 120, false, 0.14),
-			fill(70, 48, 72, true, 0.1),
-		}},
-		core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Animated: &core.AnimatedStyle{Opacity: collapsed}}, StyleFunc: ui.Filled(colors.AccentFill)},
-		// Shown while open, above the bar's strip: it fades as the header
-		// collapses.
-		core.Text{Content: tr.Collapsing160EntriesByWeek(), Style: core.Style{Position: core.Absolute, Left: core.Pt(16), Bottom: core.Pt(collapsingBar - 4), FontSize: 13, Animated: &core.AnimatedStyle{Opacity: lerp(collapsed, [2]float64{0, 0.5}, [2]float64{0.8, 0})}}, StyleFunc: ui.Colored(colors.OnAccent)},
-		// The title, centered in the header's last bar's height: the bar it
-		// collapses to. It shrinks to the bar's size around its left edge.
-		core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(16), Right: core.Pt(16), Bottom: core.Pt(0), Height: core.Pt(collapsingBar),
-			JustifyContent: core.JustifyCenter}, Children: []core.Node{
-			core.Text{Content: tr.CollapsingRecent(), Style: core.Style{AlignSelf: core.AlignStart, FontSize: 30, FontWeight: ui.Bold,
-				TransformOrigin: core.ObjectPosition{X: core.PositionStart, Y: core.PositionCenter},
-				Animated:        &core.AnimatedStyle{Scale: lerp(collapsed, [2]float64{0, 1}, [2]float64{1, 0.62})}}, StyleFunc: ui.Colored(colors.OnAccent)},
-		}},
-	}}
+	header := core.View{
+		TestID: "header",
+		Style:  core.Style{Height: core.Pt(collapsingOpen), Overflow: core.Hidden, Position: core.Sticky, Top: core.Pt(-collapsingRange)}.WithBg(ui.ColorAccentFill),
+		Children: []core.Node{
+			core.VStack(
+				core.Style{Height: core.Pt(collapsingOpen), Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), TransformOrigin: core.ObjectPosition{X: core.PositionCenter, Y: core.PositionEnd}, Animated: &core.AnimatedStyle{
+					TranslateY: lerp(scroll, [2]float64{0, collapsingRange}, [2]float64{0, collapsingRange / 2}),
+					Scale:      lerp(scroll, [2]float64{-collapsingOpen, 0}, [2]float64{2, 1}),
+				}},
+				fill(24, 36, 120, false, 0.14),
+				fill(70, 48, 72, true, 0.1),
+			),
+			core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Animated: &core.AnimatedStyle{Opacity: collapsed}}.WithBg(ui.ColorAccentFill)},
+			core.Text{Content: tr.Collapsing160EntriesByWeek(), Style: core.Style{FontSize: 13, Position: core.Absolute, Left: core.Pt(16), Bottom: core.Pt(collapsingBar - 4), Animated: &core.AnimatedStyle{Opacity: lerp(collapsed, [2]float64{0, 0.5}, [2]float64{0.8, 0})}}.WithColor(core.ColorAccentText)},
+			core.VStack(
+				core.Style{Height: core.Pt(collapsingBar), JustifyContent: core.JustifyCenter, Position: core.Absolute, Left: core.Pt(16), Right: core.Pt(16), Bottom: core.Pt(0)},
+				core.Text{Content: tr.CollapsingRecent(), Style: core.Style{FontSize: 30, FontWeight: core.FontWeightBold, AlignSelf: core.AlignStart, TransformOrigin: core.ObjectPosition{X: core.PositionStart, Y: core.PositionCenter}, Animated: &core.AnimatedStyle{Scale: lerp(collapsed, [2]float64{0, 1}, [2]float64{1, 0.62})}}.WithColor(core.ColorAccentText)},
+			),
+		},
+	}
 	list := core.List{Viewport: core.ListViewportParent, Count: func() int { return len(rows) }, EstimatedSize: 52,
 		StickyHeaderIndices: weeks, StickyHeaderOffset: collapsingBar,
 		Row: func(cx *core.Scope, r core.ListRow) core.Node {
-			colors := ui.ColorsOf(cx)
 			row := func() collapsingRow { return rows[r.Index()] }
 			// A cell shows a heading now and an entry later: Show switches
 			// with the row it shows.
 			return core.Show{When: func() bool { return row().week > 0 },
 				Then: func(*core.Scope) core.Node {
-					return core.View{Style: core.Style{Height: core.Pt(34), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, 16)}, StyleFunc: ui.Filled(colors.Inset),
-						Children: []core.Node{ui.Textf(func() string { return tr.ListsWeek(row().week) }, 13, ui.Bold, colors.Accent)}}
+					return core.VStack(
+						core.Style{Height: core.Pt(34), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, 16)}.WithBg(ui.ColorInset),
+						core.Text{ContentFunc: func() string { return tr.ListsWeek(row().week) }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold}.WithColor(core.ColorAccent)},
+					)
 				},
 				Else: func(*core.Scope) core.Node {
-					return core.View{StyleFunc: func() core.Style {
-						return core.Style{Height: core.Pt(52), Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 16),
-							Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-					}, Children: []core.Node{
-						core.Text{ContentFunc: func() string { return row().title }, Style: core.Style{FlexGrow: 1, FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
-						core.Text{ContentFunc: func() string { return row().detail }, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-					}}
+					return core.HStack(
+						core.Style{Height: core.Pt(52), Padding: core.Symmetric(0, 16)}.WithBorderBottom(1, ui.ColorLine),
+						core.Text{ContentFunc: func() string { return row().title }, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
+						core.Text{ContentFunc: func() string { return row().detail }, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+					)
 				}}
 		}}
-	footer := core.View{TestID: "footer", Style: core.Style{AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Top: 32, Right: 16, Bottom: 48, Left: 16}},
+	footer := core.View{
+		TestID: "footer",
+		Style:  core.Style{AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Top: 32, Right: 16, Bottom: 48, Left: 16}},
 		Children: []core.Node{
-			ui.Text(tr.CollapsingThatSAll160Entries(), 13, ui.Semibold, colors.Text),
-			core.Text{Content: tr.CollapsingAFooterAfterTheList(),
-				Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}, StyleFunc: ui.Colored(colors.Muted)},
-		}}
-	return core.Scroll{TestID: "page", OffsetValues: core.AnimatedXY{Y: scroll}, Style: core.Style{FlexGrow: 1}, StyleFunc: ui.Filled(colors.Background),
+			core.Text{Content: tr.CollapsingThatSAll160Entries(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+			core.Text{Content: tr.CollapsingAFooterAfterTheList(), Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}.WithColor(core.ColorTextMuted)},
+		},
+	}
+	return core.Scroll{TestID: "page", OffsetValues: core.AnimatedXY{Y: scroll}, Style: core.Style{FlexGrow: 1}.WithBg(core.ColorBackground),
 		Children: []core.Node{header, list, footer}}
 }

@@ -85,13 +85,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 	if d.Title != "" || d.TitleFunc != nil || d.Description != "" || d.DescriptionFunc != nil {
 		var head []core.Node
 		if d.Title != "" || d.TitleFunc != nil {
-			title := core.Text{Content: d.Title, ContentFunc: d.TitleFunc, Role: core.RoleHeader, Style: TypeTitle.Merge(d.TitleStyle), StyleFunc: func() core.Style {
-				s := Colored(colors.Text)()
-				if d.TitleStyleFunc != nil {
-					s = s.Merge(d.TitleStyleFunc())
-				}
-				return s
-			}}
+			title := core.Text{Content: d.Title, ContentFunc: d.TitleFunc, Role: core.RoleHeader, Style: TypeTitle.WithColor(core.ColorText).Merge(d.TitleStyle), StyleFunc: d.TitleStyleFunc}
 			if d.Leading != nil || d.Trailing != nil {
 				// Two sides that grow alike keep the title in the middle; the title shrinks and wraps between them.
 				side := func(id string, justify core.Justify, children []core.Node) core.Node {
@@ -106,7 +100,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 			}
 		}
 		if d.Description != "" || d.DescriptionFunc != nil {
-			head = append(head, core.Text{Content: d.Description, ContentFunc: d.DescriptionFunc, Style: TypeBody, StyleFunc: Colored(colors.Muted)})
+			head = append(head, core.Text{Content: d.Description, ContentFunc: d.DescriptionFunc, Style: TypeBody.WithColor(core.ColorTextMuted)})
 		}
 		body = append(body, core.View{Style: core.Style{Gap: 4}, Children: head})
 	}

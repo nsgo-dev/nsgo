@@ -145,13 +145,14 @@ func chartCategories(cx *core.Scope) []core.Color {
 
 // axisText is the values on the axes: small, monospaced, tabular and
 // faint, so the marks lead.
-func axisText(cx *core.Scope) core.Style {
-	return core.Style{FontSize: 10.5, FontFamily: ui.Mono, Color: ui.ColorsOf(cx).Faint(), FontVariant: core.FontTabularNums}
+func axisText(_ *core.Scope) core.Style {
+	return core.Style{FontSize: 10.5, FontFamily: ui.Mono, FontVariant: core.FontTabularNums}.WithColor(ui.ColorFaint)
 }
 
 // axisStyle is axisText over s, read where it is drawn.
 func axisStyle(cx *core.Scope, s core.Style) func() core.Style {
-	return func() core.Style { return axisText(cx).Merge(s) }
+	merged := axisText(cx).Merge(s)
+	return func() core.Style { return merged }
 }
 
 // axisColored is axisStyle in color, read where it is drawn.
@@ -176,27 +177,29 @@ func gutterStyle(cx *core.Scope, width core.Points, right bool) func() core.Styl
 
 // tipTitle is a tooltip's title over its values, and a readout's: a
 // small, monospaced, muted caps label.
-func tipTitle(cx *core.Scope) core.Style {
-	return core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8, Color: ui.ColorsOf(cx).Muted()}
+func tipTitle(_ *core.Scope) core.Style {
+	return core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8}.WithColor(core.ColorTextMuted)
 }
 
 // tipTitleText is a tipTitle of text.
 func tipTitleText(cx *core.Scope, text func() string) core.Node {
-	return core.Text{ContentFunc: text, StyleFunc: func() core.Style { return tipTitle(cx) }}
+	return core.Text{ContentFunc: text, Style: tipTitle(cx)}
 }
 
 // tipCard is a floating tooltip's card: the menu's surface, 10-point
 // corners.
 func tipCard(cx *core.Scope, children ...core.Node) core.Node {
 	fin := ui.FinOf(cx)
-	return core.View{StyleFunc: func() core.Style {
-		return fin.Menu().Over(core.Style{BorderWidth: 1, CornerRadius: 10, Padding: core.Symmetric(8, 10), Gap: 6})
-	}, Children: children}
+	return core.View{
+		Style:     core.Style{CornerRadius: 10, Padding: core.Symmetric(8, 10), Gap: 6, BorderWidth: 1},
+		StyleFunc: func() core.Style { return fin.Menu().Style() },
+		Children:  children,
+	}
 }
 
 // tipValue is a tooltip's value under its title.
 func tipValue(cx *core.Scope, text func() string) core.Node {
-	return ui.Tabular(ui.Textf(text, 13, ui.Medium, ui.ColorsOf(cx).Text))
+	return core.Text{ContentFunc: text, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums}.WithColor(core.ColorText)}
 }
 
 // wash is a wash under a line: c at top opacity fading out to the
@@ -229,18 +232,16 @@ func referenceStyle(cx *core.Scope) func() core.Style {
 
 // crossLine is the line under the pointer over a line or an area: a
 // hairline of the text's color at 22%.
-func crossLine(cx *core.Scope) func() core.Style {
-	colors := ui.ColorsOf(cx)
-	return func() core.Style { return core.Style{Width: core.Pt(1), Background: ui.Alpha(colors.Text(), 0.22)} }
+func crossLine(_ *core.Scope) func() core.Style {
+	s := core.Style{Width: core.Pt(1)}.WithBg(core.ColorText.Faded(0.22))
+	return func() core.Style { return s }
 }
 
 // crossBand is the band under the pointer over bars or cells: a faint
 // band of the text's color the width of a band.
-func crossBand(cx *core.Scope, a float32, radius core.Points) func() core.Style {
-	colors := ui.ColorsOf(cx)
-	return func() core.Style {
-		return core.Style{Width: core.Pct(100), Height: core.Pct(100), Background: ui.Alpha(colors.Text(), a), CornerRadius: radius}
-	}
+func crossBand(_ *core.Scope, a float32, radius core.Points) func() core.Style {
+	s := core.Style{Width: core.Pct(100), Height: core.Pct(100), CornerRadius: radius}.WithBg(core.ColorText.Faded(a))
+	return func() core.Style { return s }
 }
 
 // hoverDotShape is the hover's dot: 10 points, ringed.
@@ -248,9 +249,8 @@ var hoverDotShape = core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRa
 
 // hoverDot is the hover's dot on a line: its series' color, ringed in the
 // inset's, so it cuts out of the line.
-func hoverDot(cx *core.Scope, color func() core.Color) func() core.Style {
-	colors := ui.ColorsOf(cx)
-	return func() core.Style { return core.Style{Background: color(), BorderColor: colors.Inset()} }
+func hoverDot(_ *core.Scope, color func() core.Color) func() core.Style {
+	return func() core.Style { return core.Style{Background: color()}.WithBorderColor(ui.ColorInset) }
 }
 
 // hidden hides a mark's hover dot.
@@ -283,47 +283,45 @@ func chartMotion(appear, update time.Duration, still bool) plot.Motion {
 }
 
 // headline is a card's large figure, in color or the text's.
-func headline(cx *core.Scope, text func() string, color func() core.Color) core.Node {
-	colors := ui.ColorsOf(cx)
+func headline(_ *core.Scope, text func() string, color func() core.Color) core.Node {
+	t := core.Text{ContentFunc: text, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, LetterSpacing: -0.4}}
 	if color == nil {
-		color = colors.Text
+		t.Style = t.Style.WithColor(core.ColorText)
+		return t
 	}
-	return core.Text{ContentFunc: text, Style: core.Style{FontSize: 22, FontWeight: ui.Semibold, LetterSpacing: -0.4, FontVariant: core.FontTabularNums},
-		StyleFunc: func() core.Style { return core.Style{Color: color()} }}
+	t.StyleFunc = func() core.Style { return core.Style{}.WithColor(color()) }
+	return t
 }
 
 // note is a quieter line beside or under a headline, in color.
-func note(cx *core.Scope, text func() string, color func() core.Color) core.Node {
-	t := core.Text{ContentFunc: text, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1), FontVariant: core.FontTabularNums},
-		StyleFunc: func() core.Style { return core.Style{Color: color()} }}
-	return t
+func note(_ *core.Scope, text func() string, color func() core.Color) core.Node {
+	return core.Text{ContentFunc: text, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{}.WithColor(color()) }}
 }
 
 // baseline lays its children on a row along their text's baseline.
 func baseline(gap core.Points, children ...core.Node) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: gap}, Children: children}
+	return core.HStack(core.Style{AlignItems: core.AlignBaseline, Gap: gap}, children...)
 }
 
 // readout is a title over a headline and a note, a card's head.
 func readout(cx *core.Scope, title func() string, value func() string, valueColor func() core.Color, aside func() string, extra ...core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	children := []core.Node{tipTitleText(cx, title), baseline(10, headline(cx, value, valueColor), note(cx, aside, colors.Muted))}
-	return core.View{Style: core.Style{Gap: 4}, Children: append(children, extra...)}
+	return core.VStack(core.Style{Gap: 4}, append(children, extra...)...)
 }
 
 // chartFigure is a label over its value, in a row of figures under a
 // chart.
 func chartFigure(cx *core.Scope, label string, value func() string, tone func() Tone) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Gap: 4}, Children: []core.Node{
-		core.Text{Content: upper(label), Style: core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8, NumberOfLines: 1}, StyleFunc: ui.Colored(colors.Faint)},
-		core.Text{ContentFunc: value, Style: core.Style{FontSize: 14, FontWeight: ui.Medium, FontVariant: core.FontTabularNums, NumberOfLines: 1}, StyleFunc: func() core.Style {
-			if tone == nil {
-				return core.Style{Color: colors.Text()}
-			}
-			return core.Style{Color: tone().Foreground(cx)()}
-		}},
-	}}
+	val := core.Text{ContentFunc: value, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums}.WithColor(core.ColorText)}
+	if tone != nil {
+		val.StyleFunc = func() core.Style { return core.Style{}.WithColor(tone().TextRole()) }
+	}
+	return core.VStack(
+		core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), Gap: 4},
+		core.Text{Content: upper(label), MaxLines: 1, Style: core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8}.WithColor(ui.ColorFaint)},
+		val,
+	)
 }
 
 // fixedTone is a tone a figure takes always.
@@ -331,10 +329,11 @@ func fixedTone(t Tone) func() Tone { return func() Tone { return t } }
 
 // chartFigures lays figures in a row over a hairline, Top under what is
 // above.
-func chartFigures(cx *core.Scope, top core.Points, figures ...core.Node) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Edges{Top: 12}, Borders: core.Edges{Top: 1}, Margin: core.Edges{Top: top}},
-		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}} }, Children: figures}
+func chartFigures(_ *core.Scope, top core.Points, figures ...core.Node) core.Node {
+	return core.HStack(
+		core.Style{AlignItems: core.AlignStretch, Gap: 12, Padding: core.Edges{Top: 12}, Margin: core.Edges{Top: top}}.WithBorderTop(1, ui.ColorLine),
+		figures...,
+	)
 }
 
 // chartSwitch is a card's segments: small tabs width wide at the start
@@ -349,77 +348,88 @@ func chartSwitch[T comparable](label string, width core.Points, value func() T, 
 		tabs.Equal = true
 	}
 	tabs.Style = core.Style{Width: core.Pct(100)}
-	return core.View{Style: s, Children: []core.Node{tabs}}
+	return core.VStack(s, tabs)
 }
 
 // chartLegend is a colored square and a label with an optional value.
 func chartLegend(cx *core.Scope, color func() core.Color, label func() string, value func() string) core.Node {
-	colors := ui.ColorsOf(cx)
 	spans := []core.Span{{ContentFunc: label}}
 	if value != nil {
-		spans = append(spans, core.Span{ContentFunc: func() string { return " " + value() }, Style: core.Style{FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Text)})
+		spans = append(spans, core.Span{ContentFunc: func() string { return " " + value() }, Style: core.Style{FontVariant: core.FontTabularNums}.WithColor(core.ColorText)})
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 2.5}, StyleFunc: ui.Filled(color)},
-		core.Text{Spans: spans, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-	}}
+	return core.HStack(
+		core.Style{Gap: 6},
+		core.View{Style: core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 2.5}, StyleFunc: func() core.Style { return core.Style{}.WithBg(color()) }},
+		core.Text{Spans: spans, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+	)
 }
 
 // lineKey is a line's swatch in a legend, a short stroke with a dot on
 // it, and its label with an optional value.
 func lineKey(cx *core.Scope, color func() core.Color, label string, value func() string) core.Node {
-	colors := ui.ColorsOf(cx)
 	spans := []core.Span{{Content: label}}
 	if value != nil {
-		spans = append(spans, core.Span{ContentFunc: func() string { return " " + value() }, Style: core.Style{FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Text)})
+		spans = append(spans, core.Span{ContentFunc: func() string { return " " + value() }, Style: core.Style{FontVariant: core.FontTabularNums}.WithColor(core.ColorText)})
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(14), Height: core.Pt(2), CornerRadius: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: ui.Filled(color),
-			Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3}, StyleFunc: ui.Filled(color)}}},
-		core.Text{Spans: spans, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-	}}
+	return core.HStack(
+		core.Style{Gap: 6},
+		core.View{
+			Style:     core.Style{Width: core.Pt(14), Height: core.Pt(2), CornerRadius: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			StyleFunc: func() core.Style { return core.Style{}.WithBg(color()) },
+			Children: []core.Node{
+				core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3}, StyleFunc: func() core.Style { return core.Style{}.WithBg(color()) }},
+			},
+		},
+		core.Text{Spans: spans, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+	)
 }
 
 // dotKey is a round key of a legend, a dot of color or a ring of it when
 // hollow, and its label.
 func dotKey(cx *core.Scope, color func() core.Color, label string, hollow bool, size core.Points) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2}, StyleFunc: func() core.Style {
-			if hollow {
-				return core.Style{BorderWidth: 1.5, BorderColor: color()}
-			}
-			return core.Style{Background: color()}
-		}},
-		ui.Text(label, 12, ui.Regular, colors.Muted),
-	}}
+	return core.HStack(
+		core.Style{Gap: 6},
+		core.View{
+			Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2},
+			StyleFunc: func() core.Style {
+				if hollow {
+					return core.Style{BorderWidth: 1.5, BorderColor: color()}
+				}
+				return core.Style{Background: color()}
+			},
+		},
+		core.Text{Content: label, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+	)
 }
 
 // keys lays legend keys in a row that wraps, top under what is above.
 func keys(top core.Points, children ...core.Node) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, ColumnGap: 14, RowGap: 6, Margin: core.Edges{Top: top}},
-		Children: children}
+	return core.HStack(core.Style{Wrap: core.Wrap, Margin: core.Edges{Top: top}, RowGap: 6, ColumnGap: 14}, children...)
 }
 
 // ramp is a color ramp's key: its colors left to right over the labels
 // of its ends (and middle).
 func ramp(cx *core.Scope, colors func() []core.Color, labels func() []string, s core.Style) core.Node {
-	return core.View{Style: core.Style{Gap: 4}.Merge(s), Children: []core.Node{
-		core.View{Style: core.Style{Height: core.Pt(6), CornerRadius: 3}, StyleFunc: func() core.Style {
-			var stops []core.ColorStop
-			for _, c := range colors() {
-				stops = append(stops, core.ColorStop{Color: c})
-			}
-			return core.Style{Gradients: []core.Gradient{{Angle: 90, Stops: stops}}}
-		}},
+	return core.VStack(
+		core.Style{Gap: 4}.Merge(s),
+		core.View{
+			Style: core.Style{Height: core.Pt(6), CornerRadius: 3},
+			StyleFunc: func() core.Style {
+				var stops []core.ColorStop
+				for _, c := range colors() {
+					stops = append(stops, core.ColorStop{Color: c})
+				}
+				return core.Style{Gradients: []core.Gradient{{Angle: 90, Stops: stops}}}
+			},
+		},
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			var texts []core.Node
 			for _, l := range labels() {
-				texts = append(texts, core.Text{Content: l, StyleFunc: axisStyle(cx, core.Style{FontSize: 10})})
+				texts = append(texts, core.Text{Content: l, Style: axisText(cx).Merge(core.Style{FontSize: 10})})
 			}
-			return core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween}, Children: texts}
+			return core.HStack(core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceBetween}, texts...)
 		}),
-	}}
+	)
 }
 
 // upper is s in capitals, for caps labels.
@@ -427,5 +437,5 @@ func upper(s string) string { return strings.ToUpper(s) }
 
 // spaced puts top's room above a node.
 func spaced(top core.Points, children ...core.Node) core.Node {
-	return core.View{Style: core.Style{Margin: core.Edges{Top: top}}, Children: children}
+	return core.VStack(core.Style{Margin: core.Edges{Top: top}}, children...)
 }

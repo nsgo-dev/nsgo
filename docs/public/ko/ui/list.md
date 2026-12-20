@@ -13,7 +13,7 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return items[row.Index()].Title }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```
@@ -22,7 +22,7 @@ ui.List{
 
 `Count`는 행 수를 반환합니다. 행이 이동할 수 있다면 항목의 고유한 ID를 `Key`로 사용하세요.
 
-`Row`는 셀마다 한 번만 호출됩니다. 스크롤할 때 셀이 다른 항목을 표시하면 `ui.Textf`가 `row.Index()`를 다시 읽어 현재 제목을 표시합니다.
+`Row`는 셀마다 한 번만 호출됩니다. 스크롤할 때 셀이 다른 항목을 표시하면 `ContentFunc`가 `row.Index()`를 다시 읽어 현재 제목을 표시합니다.
 
 행 높이는 달라도 됩니다. `EstimatedSize`는 아직 만들지 않은 행의 추정치입니다.
 
@@ -42,7 +42,7 @@ ui.List{
 	OnActivate: func(i int) { open(items[i]) },
 	RowLabel:   rowTitle,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return rowTitle(row.Index()) }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```

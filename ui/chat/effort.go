@@ -114,7 +114,11 @@ func (p EffortPicker) Render(cx *core.Scope) core.Node {
 		return c
 	}
 	chip := Chip{TextFunc: level, Caret: true, Active: open.Get, Leading: func(cx *core.Scope, size core.Points) core.Node {
-		children := []core.Node{ui.Icon(p.Icon, 12, ink)}
+		children := []core.Node{core.Icon{
+			SVGFunc:   p.Icon,
+			Style:     core.Style{Width: core.Pt(12), Height: core.Pt(12)},
+			StyleFunc: func() core.Style { return core.Style{Color: ink()} },
+		}}
 		if iconProg != nil {
 			children = []core.Node{
 				core.Shader{Program: iconProg, Style: core.Style{Position: core.Absolute, Top: core.Pt(-8), Left: core.Pt(-8), Width: core.Pt(30), Height: core.Pt(30)},
@@ -255,17 +259,22 @@ func (p EffortPicker) panel(cx *core.Scope, motion *chatEffortMotion, selected f
 		}
 		control.Children = []core.Node{fallback, slider}
 	}
-	label := ui.Text(p.Label, 12.5, ui.Regular, colors.Text)
-	label.MaxLines = 1
-	label.Style.FlexGrow, label.Style.FlexShrink, label.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
-	value := ui.Textf(func() string { return p.Levels[selected()].Label }, 12.5, ui.Semibold, func() core.Color {
-		s := float32(chatEffortStrength(selected(), n, p.Off))
-		if p.Off && selected() == 0 {
-			return colors.Muted()
-		}
-		return chatEffortInk(cx, s)
-	})
-	value.Style.FlexShrink = core.NoShrink
+	label := core.Text{
+		Content:  p.Label,
+		MaxLines: 1,
+		Style:    core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.WithColor(core.ColorText),
+	}
+	value := core.Text{
+		ContentFunc: func() string { return p.Levels[selected()].Label },
+		Style:       core.Style{FontSize: 12.5, FontWeight: ui.Semibold, FlexShrink: core.NoShrink},
+		StyleFunc: func() core.Style {
+			s := float32(chatEffortStrength(selected(), n, p.Off))
+			if p.Off && selected() == 0 {
+				return core.Style{}.WithColor(core.ColorTextMuted)
+			}
+			return core.Style{Color: chatEffortInk(cx, s)}
+		},
+	}
 	header := core.View{Style: core.Style{Direction: core.Row, MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{label, value}}
 	children := []core.Node{header, control}
 	if panelProg != nil && motion != nil {

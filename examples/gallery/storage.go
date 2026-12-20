@@ -70,7 +70,6 @@ func storageDemo(cx *core.Scope) core.Node {
 
 	launchesCard := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		return Card{Title: tr.StorageLaunches(), Description: tr.StorageCountedEachTimeThisDemo(), Actions: []core.Node{ui.Badge{Text: tr.StorageKept(), Variant: ui.BadgeSuccess}}, Children: []core.Node{
 			Figure{Value: func() string { return strconv.Itoa(shown.Get()) }, Note: func() string {
 				if shown.Get() == 1 {
@@ -78,33 +77,33 @@ func storageDemo(cx *core.Scope) core.Node {
 				}
 				return "openings"
 			}},
-			core.Text{ContentFunc: func() string { return fmt.Sprintf("SetItem(%q, %q)", launchesKey, strconv.Itoa(shown.Get())) },
-				Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{ContentFunc: func() string { return fmt.Sprintf("SetItem(%q, %q)", launchesKey, strconv.Itoa(shown.Get())) }, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}.WithColor(core.ColorTextMuted)},
 		}}
 	}
 
 	noteCard := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		return Card{Title: tr.StorageNote(), Description: tr.StorageSavedAsYouTypeBack(), Children: []core.Node{
 			ui.Field{Multiline: true, Value: note, OnChange: write, Placeholder: tr.StorageWriteSomethingThenComeBack(),
 				Label: tr.StorageNote(), TestID: "note", Style: core.Style{Height: core.Pt(120), Padding: core.Edges{Top: 12, Right: 14, Bottom: 12, Left: 14}}},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinHeight: core.Pt(16)}, Children: []core.Node{
-				core.Show{When: func() bool { return saved.Get() == "saved" }, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.Check, 14, colors.Up) }},
+			core.HStack(
+				core.Style{Gap: 6, MinHeight: core.Pt(16)},
+				core.Show{When: func() bool { return saved.Get() == "saved" }, Then: func(*core.Scope) core.Node {
+					return core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorSuccess)}
+				}},
 				core.Text{ContentFunc: func() string {
 					return map[string]string{"": "", "saved": tr.StorageSaved(), "failed": tr.StorageNotSaved()}[saved.Get()]
-				}, StyleFunc: func() core.Style {
-					c := colors.Faint()
+				}, Style: core.Style{FlexGrow: 1, FontSize: 12}, StyleFunc: func() core.Style {
 					switch saved.Get() {
 					case "failed":
-						c = colors.Danger()
+						return core.Style{}.WithColor(core.ColorDanger)
 					case "saved":
-						c = colors.Up()
+						return core.Style{}.WithColor(core.ColorSuccess)
 					}
-					return core.Style{FlexGrow: 1, FontSize: 12, Color: c}
+					return core.Style{}.WithColor(ui.ColorFaint)
 				}},
-				core.Text{ContentFunc: func() string { return tr.StorageChars(len([]rune(note()))) }, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Faint)},
-			}},
+				core.Text{ContentFunc: func() string { return tr.StorageChars(len([]rune(note()))) }, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+			),
 		}}
 	}
 
@@ -122,7 +121,6 @@ func storageDemo(cx *core.Scope) core.Node {
 	}
 	keysCard := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		total := func() int {
 			n := 0
 			for _, e := range entries() {
@@ -133,21 +131,22 @@ func storageDemo(cx *core.Scope) core.Node {
 		return Card{Title: tr.StorageStoredKeys(), Description: tr.StorageKeysAndEachValueS(), Children: []core.Node{
 			core.Show{When: func() bool { return len(store.Keys()) > 0 }, Else: func(*core.Scope) core.Node { return Caption{Label: tr.StorageNothingStored()} },
 				Then: func(*core.Scope) core.Node {
-					return core.View{Children: []core.Node{core.Each(entries, func(e entry) string { return e.key },
-						func(cx *core.Scope, e func() entry, i func() int) core.Node {
-							colors := ui.ColorsOf(cx)
-							return core.Dynamic(func(*core.Scope) core.Node {
-								return Row{First: i() == 0, Children: []core.Node{
-									core.Text{ContentFunc: func() string { return e().key }, MaxLines: 1, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Text)},
-									core.Text{ContentFunc: func() string { return tr.StorageChars(e().length) }, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-								}}
-							})
-						})}}
+					return core.VStack(
+						core.Style{},
+						core.Each(entries, func(e entry) string { return e.key },
+							func(cx *core.Scope, e func() entry, i func() int) core.Node {
+								return core.Dynamic(func(*core.Scope) core.Node {
+									return Row{First: i() == 0, Children: []core.Node{
+										core.Text{ContentFunc: func() string { return e().key }, MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 13, FontFamily: ui.Mono}.WithColor(core.ColorText)},
+										core.Text{ContentFunc: func() string { return tr.StorageChars(e().length) }, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+									}}
+								})
+							}),
+					)
 				}},
-			core.Text{ContentFunc: func() string { return tr.StorageKeysChars(len(store.Keys()), total()) },
-				Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Faint)},
+			core.Text{ContentFunc: func() string { return tr.StorageKeysChars(len(store.Keys()), total()) }, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
 			ui.Button{Text: tr.StorageClearAll(), Variant: ui.ButtonSecondary, Disabled: func() bool { return len(store.Keys()) == 0 }, OnPress: clearAll},
-			ui.Text(tr.StorageTheDataStaysOnThis(), 12, ui.Regular, colors.Faint),
+			core.Text{Content: tr.StorageTheDataStaysOnThis(), Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
 		}}
 	}
 
@@ -160,9 +159,12 @@ func storageDemo(cx *core.Scope) core.Node {
 			return d
 		}
 		return Card{Title: tr.StorageAppDirectories(), Description: tr.StorageDatadirCachedirAndLogsdirNamedBy(), Children: []core.Node{
-			Caption{Label: tr.StorageData()}, Code{Text: dir(cx.DataDir())},
-			Caption{Label: tr.StorageCache()}, Code{Text: dir(cx.CacheDir())},
-			Caption{Label: tr.StorageLogs()}, Code{Text: dir(cx.LogsDir())},
+			Caption{Label: tr.StorageData()},
+			Code{Text: dir(cx.DataDir())},
+			Caption{Label: tr.StorageCache()},
+			Code{Text: dir(cx.CacheDir())},
+			Caption{Label: tr.StorageLogs()},
+			Code{Text: dir(cx.LogsDir())},
 		}}
 	}
 

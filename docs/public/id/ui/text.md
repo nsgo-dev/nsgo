@@ -5,14 +5,14 @@ group: Komponen
 order: 42
 ---
 
-`ui.Text` dan `ui.Textf` membuat satu baris teks dengan tipografi `ui`, dari string atau fungsi.
+`core.Text` menggambar satu baris atau paragraf teks; `core.Format` memformat signal dan getter ke `ContentFunc`, dan warna semantik mengikuti tema.
 
 ```go preview=text/basic
-ui.Text("Settings", 20, ui.Bold, colors.Text)
-ui.Textf(func() string { return fmt.Sprintf("%d files", n.Get()) }, 13, ui.Regular, colors.Muted)
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
 ```
 
-Keduanya mengembalikan `core.Text`, yang juga menerima `Style` dan `Spans`:
+`core.Text` juga menerima `MaxLines`, `EllipsizeMode`, dan `Spans`:
 
 ```go
 core.Text{ContentFunc: func() string {

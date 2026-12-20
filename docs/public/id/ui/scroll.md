@@ -9,7 +9,7 @@ order: 49
 
 ```go preview=scroll/basic height=240
 core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-	core.View{Style: core.Style{Padding: core.All(16), Gap: 12}, Children: rows},
+	core.VStack(core.Style{Padding: core.All(16), Gap: 12}, rows...),
 }}
 ```
 

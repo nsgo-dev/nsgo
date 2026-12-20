@@ -66,12 +66,15 @@ func (c Collapsible) Render(cx *core.Scope) core.Node {
 // disclosure takes to open.
 func disclosureArrow(cx *core.Scope, open func() bool) core.Node {
 	env := cx.Env()
-	icon := IconOf(func() *core.SVG {
-		if env.RTL() {
-			return lucide.ChevronLeft()
-		}
-		return lucide.ChevronRight()
-	}, iconSize, ColorsOf(cx).Muted)
+	icon := core.Icon{
+		SVGFunc: func() *core.SVG {
+			if env.RTL() {
+				return lucide.ChevronLeft()
+			}
+			return lucide.ChevronRight()
+		},
+		Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)}.WithColor(core.ColorTextMuted),
+	}
 	s := core.Style{FlexShrink: core.NoShrink}
 	if !ReduceMotion(cx) {
 		s.Transition = core.Transition{Duration: 200 * time.Millisecond, Easing: core.EaseOut, Properties: core.TransitionTransform}

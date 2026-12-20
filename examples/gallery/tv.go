@@ -35,25 +35,27 @@ func (g *gallery) tv(cx *core.Scope) core.Node {
 	// The demos lay themselves out in paneWidth, the window's width less the sidebar's.
 	g.sidebarOpen.Set(true)
 	g.sidebarWidth.Set(tvSidebarWidth)
-	colors := ui.ColorsOf(cx)
 	env := cx.Env()
-	return core.View{Style: fillPage.Merge(core.Style{Direction: core.Row}), Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(tvSidebarWidth), FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}}, StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Right: colors.Line()}}
-		}, Children: []core.Node{g.tvSidebar(cx)}},
-		// The demo keeps clear of the screen's right edge, which a TV may not show.
-		core.View{Style: fillPage, StyleFunc: func() core.Style {
-			return core.Style{Padding: core.Edges{Right: env.SafeArea().Right}, Background: colors.Background()}
-		}, Children: []core.Node{
-			g.tvTitle(),
-			g.nav.Stack(fillPage, func(cx *core.Scope, r route, _ func() int) base.NavPage {
-				if r.page != nil {
-					return r.page(cx)
-				}
-				return base.NavPage{HeaderHidden: true, Children: []core.Node{g.demoPane()}}
-			}),
-		}},
-	}}
+	return core.HStack(
+		core.Style{AlignItems: core.AlignStretch}.Merge(fillPage),
+		core.VStack(
+			core.Style{Width: core.Pt(tvSidebarWidth), FlexShrink: core.NoShrink}.WithBg(core.ColorSurface).WithBorderRight(1, ui.ColorLine),
+			g.tvSidebar(cx),
+		),
+		core.View{
+			Style:     fillPage.WithBg(core.ColorBackground),
+			StyleFunc: func() core.Style { return core.Style{Padding: core.Edges{Right: env.SafeArea().Right}} },
+			Children: []core.Node{
+				g.tvTitle(),
+				g.nav.Stack(fillPage, func(cx *core.Scope, r route, _ func() int) base.NavPage {
+					if r.page != nil {
+						return r.page(cx)
+					}
+					return base.NavPage{HeaderHidden: true, Children: []core.Node{g.demoPane()}}
+				}),
+			},
+		},
+	)
 }
 
 // tvDemos are the demos a TV shows, in the index's order.
@@ -70,37 +72,49 @@ func tvDemos() []demo {
 // tvSidebar is every demo a TV shows, by group, the one shown selected.
 func (g *gallery) tvSidebar(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
-	nodes := []core.Node{core.Text{Content: tr.AppGallery(), Role: core.RoleHeader, Style: core.Style{FontSize: 38, FontWeight: ui.Bold, Padding: core.Edges{Left: 16, Bottom: 8}}, StyleFunc: ui.Colored(colors.Text)}}
+	focus := core.Style{Transform: core.Transform{Scale: 1.04}}.WithBg(core.ColorAccent).WithColor(core.ColorAccentText)
+	nodes := []core.Node{
+		core.Text{Content: tr.AppGallery(), Role: core.RoleHeader, Style: core.Style{FontSize: 38, FontWeight: core.FontWeightBold, Padding: core.Edges{Bottom: 8, Left: 16}}.WithColor(core.ColorText)},
+	}
 	for _, grp := range allGroups() {
 		var rows []core.Node
 		for _, d := range grp.demos {
 			if tvLeftOut[d.name] {
 				continue
 			}
-			rows = append(rows, core.View{OnPress: func(core.PressEvent) { g.selectDemo(d.name) }, Role: core.RoleButton, Label: d.title(tr), TestID: "nav-" + d.name,
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 16, Height: core.Pt(64), Padding: core.Symmetric(0, 16), CornerRadius: 14},
+			rows = append(rows, core.View{
+				Role:    core.RoleButton,
+				Label:   d.title(tr),
+				TestID:  "nav-" + d.name,
+				OnPress: func(core.PressEvent) { g.selectDemo(d.name) },
+				Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 16, Height: core.Pt(64), Padding: core.Symmetric(0, 16), CornerRadius: 14}.Merge(core.Style{Focus: &focus}.WithColor(core.ColorText)),
 				StyleFunc: func() core.Style {
-					s := core.Style{Color: colors.Text(), Focus: &core.Style{Background: colors.Accent(), Color: colors.OnAccent(), Transform: core.Transform{Scale: 1.04}}}
 					if g.selected.Get() == d.name {
-						s.Background = colors.Pressed()
+						return core.Style{}.WithBg(core.ColorSurfacePressed)
 					}
-					return s
+					return core.Style{}
 				},
-				Children: []core.Node{ui.Icon(d.icon, 28, ui.Inherited), core.Text{Content: d.title(tr), MaxLines: 1, Style: core.Style{FontSize: 28, FontWeight: ui.Medium, FlexShrink: core.Shrink(1)}}}})
+				Children: []core.Node{
+					core.Icon{SVGFunc: d.icon, Style: core.Style{Width: core.Pt(28), Height: core.Pt(28)}},
+					core.Text{Content: d.title(tr), MaxLines: 1, Style: core.Style{FontSize: 28, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)}},
+				},
+			})
 		}
 		if len(rows) == 0 {
 			continue
 		}
-		heading := core.Text{Content: grp.title(tr), Role: core.RoleHeader, Style: core.Style{FontSize: 22, FontWeight: ui.Semibold, Padding: core.Edges{Top: 24, Left: 16, Bottom: 4}}, StyleFunc: ui.Colored(colors.Muted)}
+		heading := core.Text{Content: grp.title(tr), Role: core.RoleHeader, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, Padding: core.Edges{Top: 24, Bottom: 4, Left: 16}}.WithColor(core.ColorTextMuted)}
 		nodes = append(nodes, heading, core.View{TestID: "nav-group-" + grp.name, Style: core.Style{Gap: 4}, Children: rows})
 	}
 	env := cx.Env()
 	return core.Scroll{TestID: "sidebar", Style: fillPage, Children: []core.Node{
-		core.View{StyleFunc: func() core.Style {
-			safe := env.SafeArea()
-			return core.Style{Padding: core.Edges{Top: 60, Right: 24, Bottom: max(safe.Bottom, 24), Left: max(safe.Left-16, 24)}}
-		}, Children: nodes},
+		core.View{
+			StyleFunc: func() core.Style {
+				safe := env.SafeArea()
+				return core.Style{Padding: core.Edges{Top: 60, Right: 24, Bottom: max(safe.Bottom, 24), Left: max(safe.Left-16, 24)}}
+			},
+			Children: nodes,
+		},
 	}}
 }
 
@@ -110,13 +124,12 @@ func (g *gallery) tvTitle() core.Node {
 		name := g.selected.Get()
 		d, _ := findDemo(name)
 		return core.Func(func(cx *core.Scope) core.Node {
-			colors := ui.ColorsOf(cx)
 			tr := locales.For(cx)
-			title := ui.Text(d.title(tr), 48, ui.Bold, colors.Text)
-			title.MaxLines, title.Role, title.TestID = 1, core.RoleHeader, "title"
-			return core.View{Style: core.Style{Gap: 4, Padding: core.Edges{Top: 60, Right: 32, Bottom: 16, Left: 48}}, StyleFunc: pageStyle(cx), Children: []core.Node{
-				ui.Text(groupOf(tr, name), 24, ui.Semibold, colors.Muted), title,
-			}}
+			return core.VStack(
+				core.Style{Gap: 4, Padding: core.Edges{Top: 60, Right: 32, Bottom: 16, Left: 48}}.WithBg(core.ColorBackground),
+				core.Text{Content: groupOf(tr, name), Style: core.Style{FontSize: 24, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: d.title(tr), MaxLines: 1, Role: core.RoleHeader, TestID: "title", Style: core.Style{FontSize: 48, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)},
+			)
 		})
 	})
 }

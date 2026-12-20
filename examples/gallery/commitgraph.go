@@ -91,18 +91,20 @@ func graphCommits(commits []uigraph.Commit) []commitgraph.Commit {
 // the panel.
 func commitGraphDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
 	last := core.NewSignal(cx, "—")
 	commits := demoHistory()
 	selection := ui.NewSelection(cx, false)
 	return stagePage(cx,
-		core.View{StyleFunc: func() core.Style {
-			return fin.Card().Over(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset,
-				BorderWidth: 1, BorderColor: colors.Border(), Background: colors.Surface(), Overflow: core.Hidden})
-		}, Children: []core.Node{uigraph.View{Label: tr.CommitGraphHistory(), TestID: "commits", Selection: selection,
-			Commits:    func() []uigraph.Commit { return commits },
-			OnActivate: func(c uigraph.Commit) { last.Set(c.Subject) }}}},
+		core.View{
+			Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, FlexShrink: core.Shrink(1)}.WithBorder(1, core.ColorBorder).WithBg(core.ColorSurface),
+			StyleFunc: func() core.Style { return fin.Card().Style() },
+			Children: []core.Node{
+				uigraph.View{Label: tr.CommitGraphHistory(), TestID: "commits", Selection: selection,
+					Commits:    func() []uigraph.Commit { return commits },
+					OnActivate: func(c uigraph.Commit) { last.Set(c.Subject) }},
+			},
+		},
 		statusLine(cx, tr.CommitGraphActivated(), "commit-activated", last.Get),
 		baseCommitGraphForm(cx, last).panelStage(cx, "base"))
 }

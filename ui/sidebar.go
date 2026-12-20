@@ -229,21 +229,24 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 				} else if tint == nil {
 					tint = colors.Accent
 				}
-				var icon core.Icon
+				icon := core.Icon{Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)}}
 				switch {
 				case dynamic:
-					icon = IconOf(func() *core.SVG {
+					icon.SVGFunc = func() *core.SVG {
 						if ic := now().Icon; ic != nil {
 							return ic()
 						}
 						return nil
-					}, iconSize, tint).(core.Icon)
+					}
 				case first.Icon != nil:
-					icon = IconOf(first.Icon, iconSize, tint).(core.Icon)
-				default:
-					icon = Icon(nil, iconSize, tint).(core.Icon)
+					icon.SVGFunc = first.Icon
 				}
-				label := textNode(labelText, labelFunc, 13, Regular, colors.Text)
+				if dynamic || first.IconTint != nil {
+					icon.StyleFunc = func() core.Style { return core.Style{Color: tint()} }
+				} else {
+					icon.Style = icon.Style.WithColor(core.ColorAccent)
+				}
+				label := textNode(labelText, labelFunc, 13, Regular, core.ColorText)
 				label.MaxLines, label.Style.FlexGrow, label.Style.FlexShrink, label.Style.MinWidth = 1, 1, core.Shrink(1), core.Pt(0)
 				children = dimmed(dimmedFn, icon, label)
 			} else {
@@ -343,10 +346,12 @@ func (s Sidebar) Render(cx *core.Scope) core.Node {
 		trailing := follow(func(sec SidebarSection) core.Node { return sec.Trailing })
 		var heading core.Node
 		if sec.Title != "" {
-			title := Text(sec.Title, 11, Bold, colors.Muted)
-			title.Role, title.MaxLines = core.RoleHeader, 1
-			title.Style.Padding = core.Symmetric(3, 8)
-			title.Style.FlexGrow, title.Style.FlexShrink = 1, core.Shrink(1)
+			title := core.Text{
+				Content:  sec.Title,
+				MaxLines: 1,
+				Role:     core.RoleHeader,
+				Style:    core.Style{FontSize: 11, FontWeight: Bold, Padding: core.Symmetric(3, 8), FlexGrow: 1, FlexShrink: core.Shrink(1)}.WithColor(core.ColorTextMuted),
+			}
 			heading = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				Children: []core.Node{title, sidebarTrailing(cx, trailing, nil)}}
 			if sec.Collapsible {

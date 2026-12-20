@@ -13,7 +13,7 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return items[row.Index()].Title }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```
@@ -22,7 +22,7 @@ ui.List{
 
 `Count` 傳回列數。列的位置可能改變時，使用項目的固定 ID 作為 `Key`。
 
-每個儲存格只會呼叫一次 `Row`。捲動到其他項目時，`ui.Textf` 會重新讀取 `row.Index()`，顯示目前的標題。
+每個儲存格只會呼叫一次 `Row`。捲動到其他項目時，`ContentFunc` 會重新讀取 `row.Index()`，顯示目前的標題。
 
 行高可以不同；`EstimatedSize` 是對尚未建置的行的估計。
 
@@ -42,7 +42,7 @@ ui.List{
 	OnActivate: func(i int) { open(items[i]) },
 	RowLabel:   rowTitle,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return rowTitle(row.Index()) }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```

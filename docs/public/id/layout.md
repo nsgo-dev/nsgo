@@ -10,28 +10,27 @@ order: 21
 Setiap elemen adalah kotak dalam flexbox, secara bawaan berupa kolom, seperti di React Native.
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "One"},
-		core.Text{Content: "Two"},
-	},
-}
+core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+	core.Text{Content: "One"},
+	core.Spacer(),
+	core.Text{Content: "Two"},
+)
 ```
 
-- `Direction`: `Column`, `Row`, atau bentuk `Reverse`-nya; `Wrap` mengalirkan anak ke baris berikutnya.
-- `JustifyContent` menempatkan anak di sepanjang sumbu, `AlignItems` melintang, `AlignSelf` untuk satu anak.
-- `Gap` memberi jarak. `Padding` dan `Margin` menerima `core.All`, `core.Symmetric`, atau `core.Edges`.
+- `VStack` menumpuk anak dalam kolom, `HStack` dalam baris terpusat, dan `ZStack` dalam satu sel seukuran anak terbesar; gunakan `View` saat mengatur event, ref, atau field lain.
+- `Direction` (`Column`, `Row`, atau bentuk `Reverse`-nya) menetapkan sumbu; `Wrap` mengalirkan anak ke baris berikutnya.
+- `JustifyContent` menempatkan anak sepanjang sumbu, `AlignItems` melintangnya, `AlignSelf` untuk satu anak.
+- `Gap` memisahkannya, dan `Spacer()` mengambil ruang bebas. `Padding` dan `Margin` menerima `core.All`, `core.Symmetric`, atau `core.Edges`.
 
 ## Ukuran
 
 `Width`, `Height`, serta `Min` dan `Max`-nya menerima `core.Pt` untuk poin atau `core.Pct` untuk persentase induk. `FlexGrow` mengambil ruang kosong.
 
 ```go
-core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
+core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 16},
 	core.View{Style: core.Style{Width: core.Pt(220)}},
-	core.View{Style: core.Style{FlexGrow: 1}},
-}}
+	core.Spacer(),
+)
 ```
 
 - Tanpa ukuran, kotak mengambil ukuran isinya.
@@ -88,10 +87,13 @@ Di perangkat lipat, `cx.Env().Geometry()` mendaftar area yang dibagi lipatan pad
 
 ## Kelas Tailwind
 
-`Class` menerima kelas Tailwind, dengan breakpoint yang mengikuti jendela:
+`core.Box` adalah `View` dengan `Class` dan anak-anaknya; breakpoint mengikuti jendela:
 
 ```go
-core.View{Class: "flex flex-col gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse"}
+core.Box("gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse",
+	core.Text{Content: "One"},
+	core.Text{Content: "Two"},
+)
 ```
 
 `sm:` hingga `2xl:` berlaku mulai lebar 40 hingga 96 rem. `dark:`, `rtl:`, `portrait:`, `ios:`, `android:`, `web:`, dan lainnya mengikuti lingkungan. Kelas digabung di bawah `Style`.

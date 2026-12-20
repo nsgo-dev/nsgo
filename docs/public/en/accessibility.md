@@ -20,7 +20,7 @@ core.View{
 	Label: "Add to cart",
 	Hint:  "Adds the item and opens the cart",
 	OnPress: add,
-	Children: []core.Node{core.Icon{SVG: lucide.ShoppingCart}},
+	Children: []core.Node{core.Icon{SVGFunc: lucide.ShoppingCart}},
 }
 ```
 

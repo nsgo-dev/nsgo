@@ -5,14 +5,14 @@ group: Bileşenler
 order: 42
 ---
 
-`ui.Text` ve `ui.Textf`, bir dizeden veya fonksiyondan `ui` tipografisinde bir metin satırı oluşturur.
+`core.Text` bir satır veya paragraf metin çizer; `core.Format` sinyalleri ve alıcıları `ContentFunc` için biçimlendirir ve anlamsal renkler temayı izler.
 
 ```go preview=text/basic
-ui.Text("Settings", 20, ui.Bold, colors.Text)
-ui.Textf(func() string { return fmt.Sprintf("%d files", n.Get()) }, 13, ui.Regular, colors.Muted)
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
 ```
 
-`Style` ve `Spans` de alan bir `core.Text` döndürürler:
+`core.Text` ayrıca `MaxLines`, `EllipsizeMode` ve `Spans` alır:
 
 ```go
 core.Text{ContentFunc: func() string {

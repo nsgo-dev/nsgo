@@ -5,14 +5,14 @@ group: 컴포넌트
 order: 42
 ---
 
-`ui.Text`와 `ui.Textf`는 문자열이나 함수로 `ui` 서체의 텍스트 한 줄을 만듭니다.
+`core.Text`는 한 줄이나 문단의 텍스트를 그립니다. `core.Format`은 시그널과 게터를 `ContentFunc`로 형식화하고, 시맨틱 색상은 테마를 따릅니다.
 
 ```go preview=text/basic
-ui.Text("Settings", 20, ui.Bold, colors.Text)
-ui.Textf(func() string { return fmt.Sprintf("%d files", n.Get()) }, 13, ui.Regular, colors.Muted)
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
 ```
 
-둘 다 `core.Text`를 반환하므로 `Style`과 `Spans`도 씁니다.
+`core.Text`는 `MaxLines`, `EllipsizeMode`, `Spans`도 받습니다.
 
 ```go
 core.Text{ContentFunc: func() string {

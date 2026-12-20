@@ -27,25 +27,21 @@ type ToggleButton struct {
 func (b ToggleButton) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
 	label, labelFunc := textBinding(b.Label, b.LabelFunc, b.Text, b.TextFunc)
-	ink := func() core.Color {
+	inkStyle := func() core.Style {
 		if is(b.On) {
-			return colors.OnAccent()
+			return core.Style{}.WithColor(core.ColorAccentText)
 		}
-		return colors.Text()
+		return core.Style{}.WithColor(core.ColorText)
 	}
 	var children []core.Node
 	if b.Icon != nil {
-		children = append(children, Icon(b.Icon, 14, ink))
+		children = append(children, core.Icon{SVGFunc: b.Icon, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}, StyleFunc: inkStyle})
 	}
 	hasText := b.Text != "" || b.TextFunc != nil
 	if hasText || b.Icon == nil {
-		var t core.Text
-		if b.TextFunc != nil {
-			t = Textf(b.TextFunc, 13, Regular, ink)
-		} else {
-			t = Text(b.Text, 13, Regular, ink)
-		}
+		t := textNode(b.Text, b.TextFunc, 13, Regular, nil)
 		t.MaxLines = 1
+		t.StyleFunc = inkStyle
 		children = append(children, t)
 	}
 	shape := core.Style{Height: core.Pt(ButtonHeight), Padding: core.Symmetric(0, 14)}

@@ -34,7 +34,10 @@ func (g PixelGrid) Render(cx *core.Scope) core.Node {
 		}
 		d.SetStrokeColor(ui.Alpha(colors.Text(), 0.07)).SetLineWidth(1).Stroke()
 	}
-	grid := core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), Overflow: core.Hidden},
-		Children: []core.Node{core.Canvas{Style: core.Style{FlexGrow: 1}, Draw: draw}}}
-	return core.View{TestID: g.TestID, Style: g.Style, StyleFunc: ui.Filled(colors.Background), Children: append([]core.Node{grid}, g.Children...)}
+	grid := core.VStack(
+		core.Style{Overflow: core.Hidden, Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0)},
+		core.Canvas{Style: core.Style{FlexGrow: 1}, Draw: draw},
+	)
+	grid.PointerEvents = core.PointerEventsNone
+	return core.View{TestID: g.TestID, Style: g.Style.WithBg(core.ColorBackground), Children: append([]core.Node{grid}, g.Children...)}
 }

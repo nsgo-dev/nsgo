@@ -11,7 +11,7 @@ order: 26
 
 ```go
 core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-	core.View{Style: core.Style{Padding: core.All(16), Gap: 12}, Children: rows},
+	core.VStack(core.Style{Padding: core.All(16), Gap: 12}, rows...),
 }}
 ```
 
@@ -44,9 +44,9 @@ core.List{
 	Key:           func(i int) any { return items.Get()[i].ID },
 	EstimatedSize: 56,
 	Row: func(cx *core.Scope, r core.ListRow) core.Node {
-		return core.View{Style: core.Style{Padding: core.All(12)}, Children: []core.Node{
+		return core.VStack(core.Style{Padding: core.All(12)},
 			core.Text{ContentFunc: func() string { return items.Get()[r.Index()].Title }},
-		}}
+		)
 	},
 }
 ```

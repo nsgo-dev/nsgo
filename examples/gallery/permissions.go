@@ -61,7 +61,6 @@ func permissionTitle(tr locales.Messages, p core.Permission) string {
 // permissionsCard is the system's permissions: each one's status, asking for it, its settings and, on desktops, the guide to them. Those the platform has not collapse into one note.
 func permissionsCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	env := cx.Env()
 	statuses := map[core.Permission]*core.Signal[core.PermissionStatus]{}
 	for _, p := range core.Permissions() {
@@ -108,14 +107,13 @@ func permissionsCard(cx *core.Scope) core.Node {
 				Then: func(*core.Scope) core.Node { return small(tr.SystemStopGuide(), "stop-guide", func() { stopGuide() }) }})
 		}
 		return core.Show{When: func() bool { return st.Get() != core.PermissionUnavailable }, Then: func(*core.Scope) core.Node {
-			label := ui.Textf(func() string { return permissionTitle(tr, p) }, 13, ui.Regular, colors.Muted)
-			label.Style.FlexGrow, label.Style.FlexShrink = 1, core.Shrink(1)
-			status := core.Text{ContentFunc: func() string { return st.Get().String() }, TestID: "permission-" + key,
-				Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Faint)}
-			return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{label, status}},
+			label := core.Text{ContentFunc: func() string { return permissionTitle(tr, p) }, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1)}.WithColor(core.ColorTextMuted)}
+			status := core.Text{ContentFunc: func() string { return st.Get().String() }, TestID: "permission-" + key, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)}
+			return core.VStack(
+				core.Style{Gap: 6},
+				core.HStack(core.Style{AlignItems: core.AlignBaseline, Gap: 8}, label, status),
 				ui.Wrap{Children: buttons},
-			}}
+			)
 		}}
 	}
 	children := []core.Node{}

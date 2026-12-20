@@ -34,7 +34,7 @@ func findBar(s *ConversationState, inset core.Points, bottom func() core.Points)
 				return core.Style{Background: colors.Surface(), BorderWidth: 1, BorderColor: colors.Border(), Shadows: []core.BoxShadow{ui.Shadow(0, 3, 12, 0, ui.Black(0.16))}}
 			}, OnLayout: func(frame core.Bounds) { height.Set(frame.Size.Height) }, Children: []core.Node{
 				ui.Input{Value: search.Query, OnChange: search.SetQuery, Label: locales.Find(cx), Placeholder: locales.Find(cx), AutoFocus: true, TestID: "chat-find-input", Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(80), Height: core.Pt(28)}},
-				core.Text{ContentFunc: count, Style: core.Style{MinWidth: core.Pt(78), TextAlign: core.TextAlignCenter, FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)},
+				core.Text{ContentFunc: count, Style: core.Style{MinWidth: core.Pt(78), TextAlign: core.TextAlignCenter, FontSize: 12}.WithColor(core.ColorTextMuted)},
 				ui.IconButton{Icon: lucide.ChevronUp, LabelFunc: func() string { return locales.Previous(cx) }, OnPress: search.Previous, TestID: "chat-find-previous"},
 				ui.IconButton{Icon: lucide.ChevronDown, LabelFunc: func() string { return locales.Next(cx) }, OnPress: search.Next, TestID: "chat-find-next"},
 				ui.IconButton{Icon: lucide.X, LabelFunc: func() string { return locales.Close(cx) }, OnPress: s.CloseSearch, TestID: "chat-find-close"},

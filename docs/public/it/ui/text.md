@@ -5,14 +5,14 @@ group: Componenti
 order: 42
 ---
 
-`ui.Text` e `ui.Textf` creano una riga di testo nella tipografia di `ui`, da una stringa o da una funzione.
+`core.Text` disegna una riga o un paragrafo di testo; `core.Format` formatta segnali e getter in `ContentFunc`, e i colori semantici seguono il tema.
 
 ```go preview=text/basic
-ui.Text("Settings", 20, ui.Bold, colors.Text)
-ui.Textf(func() string { return fmt.Sprintf("%d files", n.Get()) }, 13, ui.Regular, colors.Muted)
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
 ```
 
-Restituiscono un `core.Text`, che accetta anche `Style` e `Spans`:
+`core.Text` accetta anche `MaxLines`, `EllipsizeMode` e `Spans`:
 
 ```go
 core.Text{ContentFunc: func() string {

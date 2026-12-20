@@ -18,12 +18,12 @@ func showcase(cx *core.Scope) core.Node {
 	sel := NewSelection(cx, false)
 	rows := []string{"One", "Two", "Three"}
 	return core.Scroll{TestID: "showcase", Style: core.Style{FlexGrow: 1}, Children: []core.Node{core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
-		HStack{Gap: 8, Children: []core.Node{
+		core.HStack(core.Style{Gap: 8},
 			Button{Text: "Primary"}, Button{Text: "Secondary", Variant: ButtonSecondary}, Button{Icon: lucide.Plus, Label: "Add", Variant: ButtonOutline},
 			IconButton{Variant: IconButtonPrimary, Icon: lucide.Play, Label: "Play"}, IconButton{Icon: lucide.Search, Label: "Search", Selected: on.Get},
 			Badge{Text: "New", Variant: BadgeAccent}, Avatar{Name: "Ada Lovelace", Status: AvatarOnline},
 			AvatarGroup{Members: []AvatarGroupMember{{Name: "Ada"}, {Name: "Alan"}, {Name: "Grace"}}, Max: 2},
-		}},
+		),
 		core.View{Style: core.Style{Gap: 12, Padding: core.All(14)}, StyleFunc: func() core.Style { return CardStyle(cx) }, Children: []core.Node{
 			Checkbox{Text: "Checked", Checked: on.Get, OnChange: on.Set},
 			RadioGroup{Children: []core.Node{Radio{Text: "Radio", Checked: on.Get}}},
@@ -34,19 +34,19 @@ func showcase(cx *core.Scope) core.Node {
 			Input{Label: "Name", Placeholder: "Name"},
 			NumberInput{Label: "Count", Value: value.Get, OnChange: value.Set, LeadingText: "W"},
 			TagInput{Label: "Tags", Tags: tags.Get, OnChange: tags.Set}, Rating{Label: "Rating", Value: func() int { return 3 }},
-			HStack{Gap: 8, Children: []core.Node{
+			core.HStack(core.Style{Gap: 8},
 				ToggleButton{Text: "Bold", On: on.Get, OnChange: on.Set}, ToggleButton{Icon: lucide.Star, Label: "Star"},
 				HoldToConfirm{Text: "Hold", Variant: HoldDanger}, HoldToConfirm{Text: "Done", ConfirmedText: "Done", Confirmed: on.Get},
-			}},
+			),
 			Stepper{Current: func() int { return 1 }, OnSelect: func(int) {},
 				Steps: []StepperStep{{Label: "One"}, {Label: "Two", Description: "Now"}, {Label: "Three", Error: "Failed"}}},
 			Stepper{Current: func() int { return 1 }, Vertical: true, Steps: []StepperStep{{Label: "One"}, {Label: "Two"}}},
 			Slider{Label: "Level", Value: func() float64 { return 30 }, Step: 10},
 			Slider{Label: "Range", Value: func() float64 { return 20 }, High: func() float64 { return 70 }},
-			HStack{Gap: 8, Children: []core.Node{
+			core.HStack(core.Style{Gap: 8},
 				ProgressRing{Value: func() float32 { return 60 }}, Spinner{}, Spinner{Variant: SpinnerSpokes},
 				Select[int]{Placeholder: "Pick", Options: []Option[int]{{Value: 1, Label: "One"}}},
-			}},
+			),
 		}},
 		Accordion{Items: []AccordionItem{{Text: "Open", Content: core.Text{Content: "Body"}}, {Text: "Closed"}},
 			Open: func(i int) bool { return i == 0 }},
@@ -68,7 +68,7 @@ func showcase(cx *core.Scope) core.Node {
 				return core.Text{ContentFunc: func() string { return rows[r.Index()] }}
 			}, Style: core.Style{Height: core.Pt(120)}},
 		ListRow{Icon: lucide.Folder, Title: "Row title", SubtitleIcon: lucide.GitBranch, Subtitle: "Row subtitle",
-			Trailing: Text("2m", 11, Regular, ColorsOf(cx).Muted), SubtitleTrailing: Text("Done", 11, Regular, ColorsOf(cx).Muted),
+			Trailing: core.Text{Content: "2m", Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)}, SubtitleTrailing: core.Text{Content: "Done", Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
 			Selected: on.Get, Dimmed: func() bool { return false }, OnPress: func() {}},
 		TextView{Markdown: "# Title\n\nSome `code`, a [link](https://example.com) and\n\n> a quote.\n"},
 		ResizablePanelGroup{HandleLabel: "Resize", Style: core.Style{Height: core.Pt(60)},
@@ -191,5 +191,72 @@ func TestAppearanceRestylesInPlace(t *testing.T) {
 				t.Fatalf("%v: view %d after the switch:\n%s\nin a dark build:\n%s", e.Idiom, i, got[i], want[i])
 			}
 		}
+	}
+}
+
+func TestExtendedSemanticColorRolesMatchColorsOf(t *testing.T) {
+	headless(t)
+	roles := []struct {
+		id    string
+		color core.DeferredColor
+		want  func(Colors) core.Color
+	}{
+		{"inset", ColorInset, Colors.Inset},
+		{"raised", ColorRaised, Colors.Raised},
+		{"field", ColorField, Colors.Field},
+		{"fieldBorder", ColorFieldBorder, Colors.FieldBorder},
+		{"line", ColorLine, Colors.Line},
+		{"faint", ColorFaint, Colors.Faint},
+		{"accentFill", ColorAccentFill, Colors.AccentFill},
+		{"light", ColorLight, Colors.Light},
+		{"onLight", ColorOnLight, Colors.OnLight},
+		{"track", ColorTrack, Colors.Track},
+		{"knob", ColorKnob, Colors.Knob},
+		{"code", ColorCode, Colors.Code},
+		{"info", ColorInfo, Colors.Info},
+		{"down", ColorDown, Colors.Down},
+	}
+
+	for _, tc := range []struct {
+		name  string
+		theme *core.Theme
+	}{
+		{"default", core.DefaultTheme()},
+		{"warm-dusk", WarmDuskTheme()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var scope *core.Scope
+			app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
+				cx.SetTheme(tc.theme)
+				scope = cx
+				children := make([]core.Node, 0, len(roles))
+				for _, r := range roles {
+					children = append(children, core.View{TestID: r.id, Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}.WithBg(r.color)})
+				}
+				return core.VStack(core.Style{}, children...)
+			})
+
+			check := func(mode string) {
+				t.Helper()
+				colors := ColorsOf(scope)
+				for _, r := range roles {
+					v := app.Find(r.id)
+					if v == nil {
+						t.Fatalf("%s: missing view %q", mode, r.id)
+					}
+					want := r.want(colors)
+					if got := v.Style.Background; got != want {
+						t.Errorf("%s %s: Background = %v, want %v", mode, r.id, got, want)
+					}
+				}
+			}
+
+			check("light")
+			dark := desktopEnv
+			dark.Dark = true
+			app.SetEnvironment(dark)
+			app.FastForward(time.Second)
+			check("dark")
+		})
 	}
 }

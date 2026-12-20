@@ -113,8 +113,8 @@ func colorTools(cx *core.Scope) core.Node {
 		base.ColorNotationMenu{Draw: func(parts base.ColorMenuParts) core.Node {
 			return Menu{Label: parts.Label, Trigger: Button{Variant: ButtonGhost}, Align: core.AlignStart, Children: items(parts),
 				Face: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 8), Height: core.Pt(ButtonHeight)}, Children: []core.Node{
-					core.Text{ContentFunc: parts.Current, MaxLines: 1, Style: TypeBody, StyleFunc: Colored(colors.Text)},
-					Icon(lucide.ChevronDown, 12, colors.Muted)}}}
+					core.Text{ContentFunc: parts.Current, MaxLines: 1, Style: TypeBody.WithColor(core.ColorText)},
+					core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}.WithColor(core.ColorTextMuted)}}}}
 		}},
 		core.View{Style: core.Style{FlexGrow: 1}},
 		core.Show{When: env.CanPickScreenColor, Then: func(cx *core.Scope) core.Node {
@@ -124,7 +124,7 @@ func colorTools(cx *core.Scope) core.Node {
 				StyleFunc: func() core.Style {
 					return core.Style{Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}, FocusVisible: FocusRing(cx, -2)}
 				},
-				Children: []core.Node{Icon(lucide.Pipette, 14, colors.Muted)}}
+				Children: []core.Node{core.Icon{SVGFunc: lucide.Pipette, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)}}}
 		}},
 		base.ColorCopyMenu{Draw: func(parts base.ColorMenuParts) core.Node {
 			return Menu{Label: parts.Label, Trigger: Button{Variant: ButtonGhost, Icon: lucide.Copy, Side: colorTool, IconSize: 14, Tint: colors.Muted}, Align: core.AlignEnd, Children: items(parts)}
@@ -143,7 +143,7 @@ func colorHexField(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			core.View{Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(ButtonHeight - 6), Padding: core.Edges{Left: 8}},
-				Children: []core.Node{core.Text{Content: "#", MaxLines: 1, Style: TypeLabel, StyleFunc: Colored(colors.Muted)}}},
+				Children: []core.Node{core.Text{Content: "#", MaxLines: 1, Style: TypeLabel.WithColor(core.ColorTextMuted)}}},
 			base.ColorField{Digits: true, Label: locales.ColorHex(cx), Field: func(in core.Input) core.Node {
 				in.Style = TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(32), Padding: core.Edges{Left: 4, Right: 10}})
 				in.StyleFunc = func() core.Style {

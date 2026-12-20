@@ -39,7 +39,6 @@ var (
 // the plane.
 func cameraDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
 	cam, chart := &camera.State{}, &uiflow.State{}
 	cameraShown, cameraChart = cam, chart
@@ -57,8 +56,16 @@ func cameraDemo(cx *core.Scope) core.Node {
 	}
 	// item is an item of the board under its name.
 	item := func(id, name string, body core.Node) core.Node {
-		return core.View{TestID: "board-" + id, OnLayout: frame(id), Style: core.Style{Gap: 10}, Children: []core.Node{
-			ui.Text(name, 13, ui.Semibold, colors.Muted), body}}
+		v := core.View{
+			TestID: "board-" + id,
+			Style:  core.Style{Gap: 10},
+			Children: []core.Node{
+				core.Text{Content: name, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorTextMuted)},
+				body,
+			},
+		}
+		v.OnLayout = frame(id)
+		return v
 	}
 	screen := func(s cameraScreen) core.Node {
 		var lines []core.Node
@@ -67,19 +74,21 @@ func cameraDemo(cx *core.Scope) core.Node {
 			if i == 0 {
 				weight = ui.Semibold
 			}
-			lines = append(lines, core.View{Style: core.Style{Padding: core.Symmetric(10, 12), CornerRadius: 10},
-				StyleFunc: ui.Filled(colors.Inset), Children: []core.Node{ui.Text(l(tr), 13, weight, colors.Text)}})
+			lines = append(lines, core.VStack(
+				core.Style{Padding: core.Symmetric(10, 12), CornerRadius: 10}.WithBg(ui.ColorInset),
+				core.Text{Content: l(tr), Style: core.Style{FontSize: 13, FontWeight: weight}.WithColor(core.ColorText)},
+			))
 		}
-		return item(s.id, s.name(tr), core.View{Style: core.Style{Width: core.Pt(240), Height: core.Pt(420), Padding: core.All(16), Gap: 10,
-			CornerRadius: 28, BorderWidth: 1, BorderCurve: core.BorderCurveContinuous},
+		return item(s.id, s.name(tr), core.View{
+			Style: core.Style{Width: core.Pt(240), Height: core.Pt(420), Padding: core.All(16), Gap: 10, CornerRadius: 28, BorderCurve: core.BorderCurveContinuous}.WithBg(core.ColorSurface).WithBorder(1, core.ColorBorder),
 			StyleFunc: func() core.Style {
-				border := colors.Border()
 				if selected.Get() == s.id {
-					border = colors.Accent()
+					return core.Style{}.WithBorderColor(core.ColorAccent)
 				}
-				return core.Style{Background: colors.Surface(), BorderColor: border}
+				return core.Style{}
 			},
-			Children: lines})
+			Children: lines,
+		})
 	}
 	data := uiflow.Data{
 		Nodes: []uiflow.Node{
@@ -95,11 +104,17 @@ func cameraDemo(cx *core.Scope) core.Node {
 		f := frames["flow"]
 		return core.Point{X: f.Origin.X, Y: f.Origin.Y + nameRoom}
 	}
-	board := core.View{TestID: "board", Style: core.Style{Direction: core.Row, Gap: 64, AlignItems: core.AlignStart}, Children: []core.Node{
-		screen(cameraScreens[0]), screen(cameraScreens[1]), screen(cameraScreens[2]),
-		item("flow", tr.CameraCheckout(), uiflow.Diagram{State: chart, Camera: cam, Origin: origin, Data: func() uiflow.Data { return data },
-			Selected: node.Get, OnSelect: node.Set}),
-	}}
+	board := core.View{
+		TestID: "board",
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 64},
+		Children: []core.Node{
+			screen(cameraScreens[0]),
+			screen(cameraScreens[1]),
+			screen(cameraScreens[2]),
+			item("flow", tr.CameraCheckout(), uiflow.Diagram{State: chart, Camera: cam, Origin: origin, Data: func() uiflow.Data { return data },
+				Selected: node.Get, OnSelect: node.Set}),
+		},
+	}
 	// at is the item of the board at a point of it.
 	at := func(p core.Point) string {
 		for id, b := range frames {
@@ -139,11 +154,9 @@ func cameraDemo(cx *core.Scope) core.Node {
 	tool := func(icon func() *core.SVG, label string, enabled func() bool, press func()) core.Node {
 		return ui.IconButton{Icon: icon, Label: label, OnPress: press, Disabled: func() bool { return enabled != nil && !enabled() }}
 	}
-	toolbar := core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(8), Right: core.Pt(8), Direction: core.Row, Gap: 2,
-		Padding: core.All(4), CornerRadius: ui.RadiusControl + 4, BorderWidth: 1},
-		StyleFunc: func() core.Style {
-			return fin.Raised().Over(core.Style{Background: colors.Surface(), BorderColor: colors.Border()})
-		},
+	toolbar := core.View{
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Gap: 2, Padding: core.All(4), CornerRadius: ui.RadiusControl + 4, Position: core.Absolute, Top: core.Pt(8), Right: core.Pt(8)}.WithBg(core.ColorSurface).WithBorder(1, core.ColorBorder),
+		StyleFunc: func() core.Style { return fin.Raised().Style() },
 		Children: []core.Node{
 			tool(lucide.ZoomOut, tr.FlowZoomOut(), nil, cam.ZoomOut),
 			tool(lucide.ZoomIn, tr.FlowZoomIn(), nil, cam.ZoomIn),
@@ -153,7 +166,8 @@ func cameraDemo(cx *core.Scope) core.Node {
 					cam.FitBounds(b)
 				}
 			}),
-		}}
+		},
+	}
 	plane := camera.View{TestID: "camera", State: cam, Content: board, OnPress: press, OnHover: hover, Label: tr.CameraLabel(),
 		Cursor: func() core.Cursor {
 			if chart.Hovered() != "" {
@@ -163,10 +177,11 @@ func cameraDemo(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{toolbar}}
 	return stagePage(cx,
-		core.View{StyleFunc: func() core.Style {
-			return fin.Card().Over(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset,
-				BorderWidth: 1, BorderColor: colors.Border(), Background: colors.Background(), Overflow: core.Hidden})
-		}, Children: []core.Node{PixelGrid{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{plane}}}},
+		core.View{
+			Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, FlexShrink: core.Shrink(1)}.WithBorder(1, core.ColorBorder).WithBg(core.ColorBackground),
+			StyleFunc: func() core.Style { return fin.Card().Style() },
+			Children:  []core.Node{PixelGrid{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{plane}}},
+		},
 		Section{Title: tr.TerminalStatus(), Note: "camera.State", Children: []core.Node{
 			statusLine(cx, tr.CameraZoom(), "camera-zoom", func() string { return fmt.Sprintf("%.0f%%", cam.Zoom()*100) }),
 			statusLine(cx, tr.FlowSelected(), "camera-selected", dashIfEmpty(func() string {

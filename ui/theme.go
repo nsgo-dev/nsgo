@@ -16,6 +16,27 @@ type Colors struct{ cx *core.Scope }
 // ColorsOf is ui's colors where cx is.
 func ColorsOf(cx *core.Scope) Colors { return Colors{cx} }
 
+// Extended semantic theme colors backed by core.DefaultTheme's Palette.Colors
+// entries. Pass them to fluent color methods (.Bg, .Color, .Border) or Style
+// helpers (.WithBg, .WithColor, .WithBorder) so views follow light/dark and
+// theme changes automatically without StyleFunc closures.
+var (
+	ColorInset       = core.ThemeColor("inset")
+	ColorRaised      = core.ThemeColor("raised")
+	ColorField       = core.ThemeColor("field")
+	ColorFieldBorder = core.ThemeColor("fieldBorder")
+	ColorLine        = core.ThemeColor("line")
+	ColorFaint       = core.ThemeColor("faint")
+	ColorAccentFill  = core.ThemeColor("accentFill")
+	ColorLight       = core.ThemeColor("light")
+	ColorOnLight     = core.ThemeColor("onLight")
+	ColorTrack       = core.ThemeColor("track")
+	ColorKnob        = core.ThemeColor("knob")
+	ColorCode        = core.ThemeColor("code")
+	ColorInfo        = core.ThemeColor("info")
+	ColorDown        = core.ThemeColor("down")
+)
+
 func (c Colors) role(name string) core.Color { return c.cx.Palette().Colors[name] }
 
 // Background is the page behind the cards; Surface a card; Inset a
@@ -64,16 +85,6 @@ func (c Colors) Danger() core.Color { return c.cx.Palette().Danger }
 func (c Colors) Up() core.Color     { return c.cx.Palette().Success }
 func (c Colors) Down() core.Color   { return c.role("down") }
 
-// Colored is a StyleFunc that colors text and icons c.
-func Colored(c func() core.Color) func() core.Style {
-	return func() core.Style { return core.Style{Color: c()} }
-}
-
-// Filled is a StyleFunc that fills a view with c.
-func Filled(c func() core.Color) func() core.Style {
-	return func() core.Style { return core.Style{Background: c()} }
-}
-
 // Palette is ui's colors at one moment, for code that reads
 // many at once, such as a Draw.
 type Palette struct {
@@ -107,9 +118,6 @@ func (c Colors) Now() Palette {
 func Themed[T any](cx *core.Scope, build func() T) func() T {
 	return core.NewMemoFunc(cx, build, nil).Get
 }
-
-// Fixed is c as a color to hand to what takes one that may change.
-func Fixed(c core.Color) func() core.Color { return func() core.Color { return c } }
 
 // Tints are translucent tints of the tones where a scope is, for fills
 // behind text, read as ColorsOf's are.

@@ -122,52 +122,56 @@ type flowCard struct {
 // Render implements core.Node.
 func (f flowCard) Render(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	step := f.step
-	tile, icon := colors.Accent, lucide.ListChecks
+	tile, icon := core.ColorAccent, lucide.ListChecks
 	switch step.kind {
 	case flowExperiment:
-		tile, icon = colors.Warn, lucide.FlaskConical
+		tile, icon = core.ColorWarning, lucide.FlaskConical
 	case flowFinding:
-		tile, icon = colors.Up, lucide.Lightbulb
+		tile, icon = core.ColorSuccess, lucide.Lightbulb
 	}
 	if step.id == "goal" {
 		icon = lucide.Target
 	}
 	card := uiflow.Card{Title: f.title, Description: f.detail,
-		Leading: core.View{Style: core.Style{Width: core.Pt(30), Height: core.Pt(30), CornerRadius: 8, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			StyleFunc: func() core.Style { return core.Style{Background: tile().Faded(.16)} },
-			Children:  []core.Node{ui.Icon(icon, 16, tile)}}}
+		Leading: core.VStack(
+			core.Style{Width: core.Pt(30), Height: core.Pt(30), CornerRadius: 8, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(tile.Faded(.16)),
+			core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}.WithColor(tile)},
+		)}
 	if step.checks > 0 {
 		card.Body = core.Group{
-			core.Text{Content: f.title, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FontWeight: ui.Semibold}), StyleFunc: ui.Colored(colors.Text)},
-			core.Text{Content: f.detail, MaxLines: 1, Style: core.Style{FontSize: 11, LineHeight: 15}, StyleFunc: ui.Colored(colors.Muted)},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 6}}, Children: []core.Node{
+			core.Text{Content: f.title, MaxLines: 1, Style: ui.TypeBody.Merge(core.Style{FontWeight: core.FontWeightSemibold}).WithColor(core.ColorText)},
+			core.Text{Content: f.detail, MaxLines: 1, Style: core.Style{FontSize: 11, LineHeight: 15}.WithColor(core.ColorTextMuted)},
+			core.HStack(
+				core.Style{Gap: 8, Padding: core.Edges{Top: 6}},
 				ui.Progress{Value: func() float32 { return 100 * float32(step.checked) / float32(step.checks) }, Style: core.Style{FlexGrow: 1}},
-				ui.Text(fmt.Sprintf("%d/%d", step.checked, step.checks), 10, ui.Regular, colors.Muted),
-			}},
+				core.Text{ContentFunc: core.Format("%d/%d", step.checked, step.checks), Style: core.Style{FontSize: 10}.WithColor(core.ColorTextMuted)},
+			),
 		}
 	}
 	if step.status == flowRunning {
 		card.Variant = uiflow.CardAccent
 	}
 	if step.status != flowNoStatus {
-		color, icon, label := colors.Up, lucide.CircleCheck, tr.FlowDone()
+		color, icon, label := core.ColorSuccess, lucide.CircleCheck, tr.FlowDone()
 		switch step.status {
 		case flowRunning:
-			color, icon, label = colors.Accent, lucide.LoaderCircle, tr.FlowRunning()
+			color, icon, label = core.ColorAccent, lucide.LoaderCircle, tr.FlowRunning()
 		case flowPlanned:
-			color, icon, label = colors.Muted, lucide.CircleDashed, tr.FlowPlanned()
+			color, icon, label = core.ColorTextMuted, lucide.CircleDashed, tr.FlowPlanned()
 		case flowWaiting:
-			color, icon, label = colors.Warn, lucide.Clock, tr.FlowWaiting()
+			color, icon, label = core.ColorWarning, lucide.Clock, tr.FlowWaiting()
 		}
 		header := core.Group{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
-				ui.Icon(icon, 12, color), ui.Text(label, 11, ui.Medium, color)}},
-			ui.Spacer{},
+			core.HStack(
+				core.Style{Gap: 4},
+				core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}.WithColor(color)},
+				core.Text{Content: label, Style: core.Style{FontSize: 11, FontWeight: core.FontWeightMedium}.WithColor(color)},
+			),
+			core.Spacer(),
 		}
 		if step.experiment > 0 {
-			header = append(header, ui.Text(tr.FlowExperiment(step.experiment), 11, ui.Regular, colors.Muted))
+			header = append(header, core.Text{Content: tr.FlowExperiment(step.experiment), Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)})
 		}
 		card.Header = header
 	}
@@ -175,8 +179,11 @@ func (f flowCard) Render(cx *core.Scope) core.Node {
 		var counts core.Group
 		count := func(icon func() *core.SVG, n int) {
 			if n > 0 {
-				counts = append(counts, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
-					ui.Icon(icon, 12, colors.Muted), ui.Text(strconv.Itoa(n), 11, ui.Regular, colors.Muted)}})
+				counts = append(counts, core.HStack(
+					core.Style{Gap: 4},
+					core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}.WithColor(core.ColorTextMuted)},
+					core.Text{Content: strconv.Itoa(n), Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
+				))
 			}
 		}
 		count(lucide.MessageSquare, step.notes)
@@ -193,7 +200,6 @@ var flowShown *camera.State
 // options, what it reports and its base form in the panel.
 func flowDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
 	cam := &camera.State{}
 	flowShown = cam
@@ -216,10 +222,9 @@ func flowDemo(cx *core.Scope) core.Node {
 		return ui.IconButton{Icon: icon, Label: label, OnPress: press, Disabled: func() bool { return enabled != nil && !enabled() }}
 	}
 	full := func() bool { return !empty.Get() }
-	toolbar := core.View{Style: core.Style{Direction: core.Row, Gap: 2, Padding: core.All(4), CornerRadius: ui.RadiusControl + 4, BorderWidth: 1},
-		StyleFunc: func() core.Style {
-			return fin.Raised().Over(core.Style{Background: colors.Surface(), BorderColor: colors.Border()})
-		},
+	toolbar := core.View{
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Gap: 2, Padding: core.All(4), CornerRadius: ui.RadiusControl + 4}.WithBorder(1, core.ColorBorder).WithBg(core.ColorSurface),
+		StyleFunc: func() core.Style { return fin.Raised().Style() },
 		Children: []core.Node{
 			tool(lucide.Plus, tr.FlowAdd(), full, func() {
 				// A step follows the selected one, or the previous addition.
@@ -244,17 +249,23 @@ func flowDemo(cx *core.Scope) core.Node {
 			tool(lucide.ZoomOut, tr.FlowZoomOut(), full, cam.ZoomOut),
 			tool(lucide.ZoomIn, tr.FlowZoomIn(), full, cam.ZoomIn),
 			tool(lucide.Scan, tr.FlowFit(), full, cam.Fit),
-		}}
+		},
+	}
 	return stagePage(cx,
-		core.View{StyleFunc: func() core.Style {
-			return fin.Card().Over(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset,
-				BorderWidth: 1, BorderColor: colors.Border(), Background: colors.Background(), Overflow: core.Hidden})
-		}, Children: []core.Node{PixelGrid{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{uiflow.View{TestID: "flow", Camera: cam, Data: data, Direction: direction,
-			LabelFunc: func() string {
-				d := data()
-				return tr.FlowLabel(len(d.Nodes), len(d.Edges))
+		core.View{
+			Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden}.WithBorder(1, core.ColorBorder).WithBg(core.ColorBackground),
+			StyleFunc: func() core.Style { return fin.Card().Style() },
+			Children: []core.Node{
+				PixelGrid{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+					uiflow.View{TestID: "flow", Camera: cam, Data: data, Direction: direction,
+						LabelFunc: func() string {
+							d := data()
+							return tr.FlowLabel(len(d.Nodes), len(d.Edges))
+						},
+						EmptyText: tr.FlowEmpty(), Selected: selected.Get, OnSelect: selected.Set, OnOpen: opened.Set, Overlay: toolbar},
+				}},
 			},
-			EmptyText: tr.FlowEmpty(), Selected: selected.Get, OnSelect: selected.Set, OnOpen: opened.Set, Overlay: toolbar}}}}},
+		},
 		Section{Title: tr.TerminalOptions(), Note: "flow.View", Children: []core.Node{
 			SwitchRow{Label: tr.FlowLeftToRight(), Code: "LeftToRight", Checked: leftToRight.Get, OnChange: leftToRight.Set},
 			SwitchRow{Label: tr.FlowEmptyState(), Code: "Empty", Checked: empty.Get, OnChange: empty.Set},
@@ -279,11 +290,11 @@ func dashIfEmpty(fn func() string) func() string {
 // baseFlowForm is base's diagram in its simplest form, plain boxes in the
 // text's color and grays, on a camera that hands it the pointer.
 func baseFlowForm(cx *core.Scope) Form {
-	colors := ui.ColorsOf(cx)
 	box := func(title string) core.Node {
-		return core.View{Style: core.Style{Padding: core.Symmetric(8, 12), BorderWidth: 1, CornerRadius: 6},
-			StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border(), Background: colors.Surface()} },
-			Children:  []core.Node{bareText(cx, title)}}
+		return core.VStack(
+			core.Style{Padding: core.Symmetric(8, 12), CornerRadius: 6}.WithBorder(1, core.ColorBorder).WithBg(core.ColorSurface),
+			bareText(cx, title),
+		)
 	}
 	data := baseflow.Data{
 		Nodes: []baseflow.Node{{ID: "survey", Label: "Survey", Content: box("Survey")}, {ID: "design", Label: "Design", Content: box("Design")},

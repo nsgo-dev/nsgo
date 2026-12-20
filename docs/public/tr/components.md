@@ -10,12 +10,9 @@ order: 20
 Ekran, düz Go yapıları olan öğelerden oluşan bir ağaçtır. `core`, `View`, `Text`, `Image`, `Scroll` ve `Input` gibi temel öğeleri içerir. `ui`, `Button` ve `Select` gibi stilli denetimleri içerir.
 
 ```go
-core.View{
-	Style: core.Style{Padding: core.All(24), Gap: 12},
-	Children: []core.Node{
-		core.Text{Content: "Hello"},
-	},
-}
+core.VStack(core.Style{Padding: core.All(24), Gap: 12},
+	core.Text{Content: "Hello"},
+)
 ```
 
 Diğer öğeler [web sayfalarını, videoyu ve kamerayı](web-views.md) gösterir.

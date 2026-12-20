@@ -328,6 +328,42 @@ func Box(class string, children ...Node) View {
 	return View{Class: class, Children: children}
 }
 
+// HStack is a row View with s as its style (defaulting AlignItems to
+// AlignCenter) and children. Use a View literal when setting events or other
+// fields.
+func HStack(s Style, children ...Node) View {
+	if s.Direction == 0 {
+		s.Direction = Row
+	}
+	if s.AlignItems == 0 {
+		s.AlignItems = AlignCenter
+	}
+	return View{Style: s, Children: children}
+}
+
+// VStack is a column View with s as its style and children. Use a View
+// literal when setting events or other fields.
+func VStack(s Style, children ...Node) View {
+	if s.Direction == 0 {
+		s.Direction = Column
+	}
+	return View{Style: s, Children: children}
+}
+
+// ZStack is an overlay View that stacks children in a single cell sized to
+// its largest child, honoring alignment on s and AlignSelf on each child.
+func ZStack(s Style, children ...Node) View {
+	if s.Display == 0 {
+		s.Display = DisplayOverlay
+	}
+	return View{Style: s, Children: children}
+}
+
+// Spacer is a View that takes the free space of its enclosing flex container.
+func Spacer() View {
+	return View{Style: Style{FlexGrow: 1}}
+}
+
 // A HintTooltip is a View's Tooltip that decides itself when it shows,
 // as base.Tooltip does: Hint mounts it against the view anchor names,
 // and change tells it what the pointer and the keyboard's focus did.
@@ -353,7 +389,13 @@ const (
 // Render implements Node.
 func (v View) Render(*Scope) Node { return v }
 
-func (v View) mountIn(t *Tree, cx *Scope, parent *node) { t.mountView(cx, parent, v) }
+func (v View) mountIn(t *Tree, cx *Scope, parent *node) { t.mountView(cx, parent, &v) }
+
+func (v *View) mountPtr(t *Tree, cx *Scope, parent *node) {
+	if v != nil {
+		t.mountView(cx, parent, v)
+	}
+}
 
 // PartStates are the states a part of a control is styled in: its Style's Checked, Indeterminate, Selected, Disabled, Invalid, Focused and Hover merge in while they hold.
 type PartStates struct {
@@ -441,7 +483,13 @@ type Text struct {
 // Render implements Node.
 func (t Text) Render(*Scope) Node { return t }
 
-func (x Text) mountIn(t *Tree, cx *Scope, parent *node) { t.mountText(cx, parent, x) }
+func (x Text) mountIn(t *Tree, cx *Scope, parent *node) { t.mountText(cx, parent, &x) }
+
+func (x *Text) mountPtr(t *Tree, cx *Scope, parent *node) {
+	if x != nil {
+		t.mountText(cx, parent, x)
+	}
+}
 
 // Span is a run of a Text with a style of its own.
 type Span struct {

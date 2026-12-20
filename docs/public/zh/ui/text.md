@@ -5,14 +5,14 @@ group: 组件
 order: 42
 ---
 
-`ui.Text`、`ui.Textf` 和 `ui.TextSignal` 用字符串、函数或一个带格式的 signal 生成一行 `ui` 字体的文字。
+`core.Text` 绘制单行或段落文字；`core.Format` 将 signal 和读取函数格式化给 `ContentFunc`，语义颜色自动跟随主题。
 
 ```go preview=text/basic
-ui.Text("设置", 20, ui.Bold, colors.Text)
-ui.TextSignal(n, "%d 个文件", 13, ui.Regular, colors.Muted)
+core.Text{Content: "设置", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
+core.Text{ContentFunc: core.Format("%d 个文件", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
 ```
 
-它们返回 `core.Text`，同样接受 `Style` 和 `Spans`：
+`core.Text` 还接受 `MaxLines`、`EllipsizeMode` 和 `Spans`：
 
 ```go
 core.Text{ContentFunc: func() string {

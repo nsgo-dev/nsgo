@@ -80,7 +80,7 @@ func (in TagInput) Render(cx *core.Scope) core.Node {
 			OnPress: func(core.PressEvent) {
 				gone := core.Untracked(cx, tag)
 				set(slices.DeleteFunc(slices.Clone(core.Untracked(cx, tags)), func(s string) bool { return s == gone }))
-			}, Children: []core.Node{Icon(lucide.X, TypeCaption.FontSize, Inherited)}}
+			}, Children: []core.Node{core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(TypeCaption.FontSize), Height: core.Pt(TypeCaption.FontSize)}}}}
 		return core.View{Style: TypeBody.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Height: core.Pt(chipSize),
 			Padding: core.Edges{Left: 8, Right: 2}, CornerRadius: RadiusSmall, BorderWidth: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Cursor: core.CursorDefault}),
 			StyleFunc: func() core.Style {

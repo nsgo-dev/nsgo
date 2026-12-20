@@ -67,7 +67,7 @@ func (p ImageCompare) Render(cx *core.Scope) core.Node {
 	knobView := core.View{Style: core.Style{Width: core.Pt(knob), Height: core.Pt(knob), FlexShrink: core.NoShrink, CornerRadius: knob / 2,
 		Background: white, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 		Shadows: []core.BoxShadow{{Offset: core.Point{Y: 1}, Blur: 4, Color: Black(0.3)}}},
-		Children: []core.Node{Icon(chevrons, knob/2, Fixed(core.RGB(0x262626)))}}
+		Children: []core.Node{core.Icon{SVGFunc: chevrons, Style: core.Style{Width: core.Pt(knob / 2), Height: core.Pt(knob / 2), Color: core.RGB(0x262626)}}}}
 	cursor := core.CursorColResize
 	if p.Vertical {
 		cursor = core.CursorRowResize
@@ -140,8 +140,7 @@ func (p ImageCompare) Render(cx *core.Scope) core.Node {
 	}
 	return core.View{TestID: p.TestID, Role: core.RoleAdjustable, Label: p.Label, Accessible: true, AccessibilityOrientation: orientation,
 		Style: core.Style{AspectRatio: ratio, Overflow: core.Hidden, CornerRadius: RadiusCard, Cursor: cursor,
-			MinWidth: core.Pt(80), MinHeight: core.Pt(80)}.Merge(p.Style),
-		StyleFunc: Filled(ColorsOf(cx).Inset),
+			MinWidth: core.Pt(80), MinHeight: core.Pt(80)}.WithBg(ColorInset).Merge(p.Style),
 		AccessibilityValue: func() core.AccessibilityValue {
 			return core.AccessibilityValue{Min: 0, Max: 100, Now: at(), Text: strconv.Itoa(int(math.Round(float64(at())))) + "%"}
 		},

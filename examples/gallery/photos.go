@@ -48,64 +48,71 @@ func compact(n int) string {
 // photoRow is a photo in the phone layout's list.
 func photoRow(cx *core.Scope, p func() photo) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
-	return core.View{Role: core.RoleButton, Label: tr.PhotosPhoto(), Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(0, 16), Height: core.Pt(76)}, Children: []core.Node{
-			core.Image{SourceFunc: func() core.ImageSource { return core.Src(fmt.Sprintf("https://picsum.photos/seed/%d/112/112", p().id)) },
-				StyleFunc: func() core.Style {
-					return fin.Raised().Over(core.Style{Width: core.Pt(56), Height: core.Pt(56), CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous,
-						BorderWidth: 1, BorderColor: colors.Border(), Background: colors.Raised()})
-				}},
-			core.View{StyleFunc: func() core.Style {
-				return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 4, AlignSelf: core.AlignStretch, JustifyContent: core.JustifyCenter,
-					Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-			}, Children: []core.Node{
-				core.Text{ContentFunc: func() string { return p().title }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
-				photoByline(cx, p, 13),
-			}},
-			ui.Textf(func() string { return fmt.Sprintf("#%d", p().id) }, 13, ui.Regular, colors.Faint),
-		}},
-	}}
+	return core.View{
+		Role:  core.RoleButton,
+		Label: tr.PhotosPhoto(),
+		Children: []core.Node{
+			core.HStack(
+				core.Style{Gap: 12, Padding: core.Symmetric(0, 16), Height: core.Pt(76)},
+				core.Image{SourceFunc: func() core.ImageSource { return core.Src(fmt.Sprintf("https://picsum.photos/seed/%d/112/112", p().id)) },
+					Style: core.Style{Width: core.Pt(56), Height: core.Pt(56), CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous}.
+						WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+					StyleFunc: func() core.Style { return fin.Raised().Style() }},
+				core.VStack(
+					core.Style{FlexGrow: 1, Gap: 4, AlignSelf: core.AlignStretch, JustifyContent: core.JustifyCenter}.WithBorderBottom(1, ui.ColorLine),
+					core.Text{ContentFunc: func() string { return p().title }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+					photoByline(cx, p, 13),
+				),
+				core.Text{ContentFunc: func() string { return fmt.Sprintf("#%d", p().id) }, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+			),
+		},
+	}
 }
 
 // photoByline is a photo's tone dot, author and views.
 func photoByline(cx *core.Scope, p func() photo, size core.Points) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
-	return ui.HStack{Gap: 6, Children: []core.Node{
-		core.View{StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: p().tone.Color(cx)}
-		}},
-		core.Text{ContentFunc: func() string { return p().author }, Style: core.Style{FontSize: size}, StyleFunc: ui.Colored(colors.Muted)},
-		core.Text{ContentFunc: func() string { return "· " + tr.PhotosViews(compact(p().views)) }, Style: core.Style{FontSize: size}, StyleFunc: ui.Colored(colors.Faint)},
-	}}
+	return core.HStack(
+		core.Style{Gap: 6},
+		core.View{
+			Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3},
+			StyleFunc: func() core.Style {
+				return core.Style{}.WithBg(p().tone.Role())
+			},
+		},
+		core.Text{ContentFunc: func() string { return p().author }, Style: core.Style{FontSize: size}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: func() string { return "· " + tr.PhotosViews(compact(p().views)) }, Style: core.Style{FontSize: size}.WithColor(ui.ColorFaint)},
+	)
 }
 
 // photoTile is a photo in the desktop layout's grid: the picture over its
 // title and author, a fill under the pointer.
 func photoTile(cx *core.Scope, p func() photo) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
-	return core.View{Role: core.RoleButton, Label: tr.PhotosPhoto(), Children: []core.Node{
-		core.View{StyleFunc: func() core.Style {
-			return core.Style{Padding: core.All(6), Gap: 8, CornerRadius: ui.RadiusCard, BorderCurve: core.BorderCurveContinuous}
-		}, Children: []core.Node{
-			core.Image{SourceFunc: func() core.ImageSource { return core.Src(fmt.Sprintf("https://picsum.photos/seed/%d/480/360", p().id)) },
-				StyleFunc: func() core.Style {
-					return fin.Raised().Over(core.Style{Width: core.Pct(100), AspectRatio: 4.0 / 3, CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous,
-						BorderWidth: 1, BorderColor: colors.Border(), Background: colors.Raised()})
-				}},
-			core.View{Style: core.Style{Gap: 3, Padding: core.Edges{Right: 4, Bottom: 4, Left: 4}}, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
-					core.Text{ContentFunc: func() string { return p().title }, MaxLines: 1, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
-					ui.Textf(func() string { return fmt.Sprintf("#%d", p().id) }, 12, ui.Regular, colors.Faint),
-				}},
-				photoByline(cx, p, 12),
-			}},
-		}},
-	}}
+	return core.View{
+		Role:  core.RoleButton,
+		Label: tr.PhotosPhoto(),
+		Children: []core.Node{
+			core.VStack(
+				core.Style{Padding: core.All(6), Gap: 8, CornerRadius: ui.RadiusCard, BorderCurve: core.BorderCurveContinuous},
+				core.Image{SourceFunc: func() core.ImageSource { return core.Src(fmt.Sprintf("https://picsum.photos/seed/%d/480/360", p().id)) },
+					Style: core.Style{Width: core.Pct(100), AspectRatio: 4.0 / 3, CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous}.
+						WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+					StyleFunc: func() core.Style { return fin.Raised().Style() }},
+				core.VStack(
+					core.Style{Gap: 3, Padding: core.Edges{Right: 4, Bottom: 4, Left: 4}},
+					core.HStack(
+						core.Style{AlignItems: core.AlignBaseline, Gap: 8},
+						core.Text{ContentFunc: func() string { return p().title }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)}.WithColor(core.ColorText)},
+						core.Text{ContentFunc: func() string { return fmt.Sprintf("#%d", p().id) }, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+					),
+					photoByline(cx, p, 12),
+				),
+			),
+		},
+	}
 }
 
 const (
@@ -122,7 +129,6 @@ const (
 // Collapsing header demo's does, so the scroll bar runs past it.
 func photosDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
 	wide := shell.desktop()
 	photos := core.NewSignalFunc(cx, makePhotos(1, 1000), func(a, b []photo) bool { return false })
@@ -160,31 +166,26 @@ func photosDemo(cx *core.Scope) core.Node {
 
 	// The header sticks with a negative Top: it scrolls until its last
 	// bar's height shows, where the title has shrunk to, and stays.
-	header := core.View{TestID: "photos-header", Style: core.Style{Position: core.Sticky, Top: core.Pt(-photosRange), Height: core.Pt(photosOpen),
-		ZIndex: 1, Overflow: core.Hidden}, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{
-		// Shown while open, above the bar: it fades as the header
-		// collapses.
-		core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(gutter), Right: core.Pt(gutter), Bottom: core.Pt(photosBar),
-			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Animated: &core.AnimatedStyle{Opacity: lerp(collapsed, [2]float64{0, 0.5}, [2]float64{1, 0})}},
-			Children: []core.Node{
-				core.Text{Content: tr.PhotosARecycledListOfRemote(), MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+	header := core.View{
+		TestID: "photos-header",
+		Style:  core.Style{Height: core.Pt(photosOpen), Overflow: core.Hidden, Position: core.Sticky, Top: core.Pt(-photosRange), ZIndex: 1}.WithBg(core.ColorBackground),
+		Children: []core.Node{
+			core.HStack(
+				core.Style{Gap: 8, Position: core.Absolute, Left: core.Pt(gutter), Right: core.Pt(gutter), Bottom: core.Pt(photosBar), Animated: &core.AnimatedStyle{Opacity: lerp(collapsed, [2]float64{0, 0.5}, [2]float64{1, 0})}},
+				core.Text{Content: tr.PhotosARecycledListOfRemote(), MaxLines: 1, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1)}.WithColor(core.ColorTextMuted)},
 				ui.Badge{Text: tr.PhotosRemote(), Variant: ui.BadgeAccent},
-			}},
-		// The bar: the title, which shrinks into it around its left edge,
-		// and the count, which fades in.
-		core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(gutter), Right: core.Pt(gutter), Bottom: core.Pt(0), Height: core.Pt(photosBar),
-			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-			core.Text{Content: tr.PhotosPhotoStream(), Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 26, FontWeight: ui.Bold,
-				TransformOrigin: core.ObjectPosition{X: core.PositionStart, Y: core.PositionCenter},
-				Animated:        &core.AnimatedStyle{Scale: lerp(collapsed, [2]float64{0, 1}, [2]float64{1, 0.58})}}, StyleFunc: ui.Colored(colors.Text)},
-			core.View{Style: core.Style{Animated: &core.AnimatedStyle{Opacity: lerp(collapsed, [2]float64{0.6, 1}, [2]float64{0, 1})}}, Children: []core.Node{
-				ui.Tabular(ui.Textf(func() string { return thousands(len(photos.Get())) + tr.PhotosPhotos() }, 13, ui.Regular, colors.Muted)),
-			}},
-		}},
-		// The bar's hairline, once collapsed.
-		core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Height: core.Pt(1),
-			Animated: &core.AnimatedStyle{Opacity: lerp(collapsed, [2]float64{0.8, 1}, [2]float64{0, 1})}}, StyleFunc: ui.Filled(colors.Line)},
-	}}
+			),
+			core.HStack(
+				core.Style{Height: core.Pt(photosBar), Gap: 8, Position: core.Absolute, Left: core.Pt(gutter), Right: core.Pt(gutter), Bottom: core.Pt(0)},
+				core.Text{Content: tr.PhotosPhotoStream(), Role: core.RoleHeader, MaxLines: 1, Style: core.Style{FontSize: 26, FontWeight: core.FontWeightBold, FlexGrow: 1, FlexShrink: core.Shrink(1), TransformOrigin: core.ObjectPosition{X: core.PositionStart, Y: core.PositionCenter}, Animated: &core.AnimatedStyle{Scale: lerp(collapsed, [2]float64{0, 1}, [2]float64{1, 0.58})}}.WithColor(core.ColorText)},
+				core.VStack(
+					core.Style{Animated: &core.AnimatedStyle{Opacity: lerp(collapsed, [2]float64{0.6, 1}, [2]float64{0, 1})}},
+					core.Text{ContentFunc: func() string { return thousands(len(photos.Get())) + tr.PhotosPhotos() }, Style: core.Style{FontSize: 13, FontVariant: core.FontTabularNums}.WithColor(core.ColorTextMuted)},
+				),
+			),
+			core.View{Style: core.Style{Height: core.Pt(1), Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Animated: &core.AnimatedStyle{Opacity: lerp(collapsed, [2]float64{0.8, 1}, [2]float64{0, 1})}}.WithBg(ui.ColorLine)},
+		},
+	}
 
 	hero := func() core.Node {
 		hintText := tr.PhotosPullToRefresh(photoPage)
@@ -194,7 +195,10 @@ func photosDemo(cx *core.Scope) core.Node {
 				hintText = refreshKey + tr.PhotosRefreshes() + hintText
 			}
 		}
-		foot := []core.Node{ui.Icon(lucide.ArrowDown, 14, colors.Faint), core.Text{Content: hintText, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Faint)}}
+		foot := []core.Node{
+			core.Icon{SVGFunc: lucide.ArrowDown, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(ui.ColorFaint)},
+			core.Text{Content: hintText, Style: core.Style{FontSize: 13, FlexGrow: 1}.WithColor(ui.ColorFaint)},
+		}
 		// The mouse does not pull scroll views down: desktops refresh here.
 		if desktopIdiom {
 			foot = append(foot, core.Dynamic(func(*core.Scope) core.Node {
@@ -205,27 +209,29 @@ func photosDemo(cx *core.Scope) core.Node {
 				return ui.Button{Text: label, Variant: ui.ButtonSecondary, Disabled: refreshing.Get, OnPress: refresh}
 			}))
 		}
-		return core.View{Style: core.Style{Padding: core.Edges{Top: 8, Right: gutter, Bottom: 16, Left: gutter}, Animated: &core.AnimatedStyle{
-			Opacity: lerp(scrollY, [2]float64{photosRange, photosRange + 150}, [2]float64{1, 0}),
-			// Moves at half speed once the header has collapsed: the list
-			// slides over it.
-			TranslateY: core.Interpolate(scrollY, core.Interpolation{Input: []float64{photosRange, photosRange + 300}, Output: []float64{0, 150}, Extrapolate: core.ExtrapolateClamp}),
-		}}, Children: []core.Node{
-			core.View{StyleFunc: func() core.Style { return ui.CardStyle(cx).Merge(core.Style{Padding: core.All(16), Gap: 12}) }, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
-					core.View{StyleFunc: func() core.Style {
-						return fin.Raised().Over(core.Style{Width: core.Pt(40), Height: core.Pt(40), CornerRadius: 12, BorderCurve: core.BorderCurveContinuous,
-							Background: colors.Raised(), BorderWidth: 1, BorderColor: colors.Border(), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter})
+		return core.VStack(
+			core.Style{Padding: core.Edges{Top: 8, Right: gutter, Bottom: 16, Left: gutter}, Animated: &core.AnimatedStyle{
+				Opacity: lerp(scrollY, [2]float64{photosRange, photosRange + 150}, [2]float64{1, 0}),
+				// Moves at half speed once the header has collapsed: the list
+				// slides over it.
+				TranslateY: core.Interpolate(scrollY, core.Interpolation{Input: []float64{photosRange, photosRange + 300}, Output: []float64{0, 150}, Extrapolate: core.ExtrapolateClamp}),
+			}},
+			core.VStack(
+				core.Style{CornerRadius: ui.RadiusCard, BorderCurve: core.BorderCurveContinuous, Padding: core.All(16), Gap: 12}.WithBg(core.ColorSurface).WithBorder(1, core.ColorBorder),
+				core.HStack(
+					core.Style{Gap: 12},
+					core.View{
+						Style:     core.Style{Width: core.Pt(40), Height: core.Pt(40), CornerRadius: 12, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+						StyleFunc: func() core.Style { return fin.Raised().Style() },
+						Children:  []core.Node{logo(cx, 24)},
 					},
-						Children: []core.Node{logo(cx, 24)}},
 					core.Text{Spans: []core.Span{
 						{ContentFunc: func() string { return thousands(len(photos.Get())) }},
-						{Content: tr.PhotosPhotos(), Style: core.Style{FontSize: 13, FontWeight: ui.Medium}, StyleFunc: ui.Colored(colors.Accent)},
-					}, Style: core.Style{FontSize: 40, FontWeight: ui.Semibold, LetterSpacing: -1}, StyleFunc: ui.Colored(colors.Text)},
-				}},
-				core.View{StyleFunc: func() core.Style {
-					return core.Style{Direction: core.Row, Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: colors.Line()}, Padding: core.Edges{Top: 10}}
-				}, Children: []core.Node{
+						{Content: tr.PhotosPhotos(), Style: core.Style{FontSize: 13, FontWeight: ui.Medium}.WithColor(core.ColorAccent)},
+					}, Style: core.Style{FontSize: 40, FontWeight: ui.Semibold, LetterSpacing: -1}.WithColor(core.ColorText)},
+				),
+				core.HStack(
+					core.Style{AlignItems: core.AlignStretch, Padding: core.Edges{Top: 10}}.WithBorderTop(1, ui.ColorLine),
 					Stat{Label: tr.PhotosPages(), Value: func() string { return itoa((len(photos.Get()) + photoPage - 1) / photoPage) }, Width: core.Pct(33)},
 					Stat{Label: tr.PhotosPerPage(), Value: label(itoa(photoPage)), Width: core.Pct(33)},
 					core.Dynamic(func(*core.Scope) core.Node {
@@ -235,12 +241,12 @@ func photosDemo(cx *core.Scope) core.Node {
 						}
 						return Stat{Label: tr.PhotosRefreshes2(), Value: func() string { return itoa(refreshes.Get()) }, Tone: t, Width: core.Pct(33)}
 					}),
-				}},
-			}},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 12}}, Children: foot},
-		}}
+				),
+			),
+			core.HStack(core.Style{Gap: 8, Padding: core.Edges{Top: 12}}, foot...),
+		)
 	}
-	footer := core.Text{Content: tr.PhotosLoadingMore(photoPage), Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 13, Padding: core.Edges{Top: 16, Right: 16, Bottom: 40, Left: 16}}, StyleFunc: ui.Colored(colors.Faint)}
+	footer := core.Text{Content: tr.PhotosLoadingMore(photoPage), Style: core.Style{TextAlign: core.TextAlignCenter, FontSize: 13, Padding: core.Edges{Top: 16, Right: 16, Bottom: 40, Left: 16}}.WithColor(ui.ColorFaint)}
 	at := func(r core.ListRow) func() photo {
 		return func() photo {
 			ps := photos.Get()
@@ -273,6 +279,6 @@ func photosDemo(cx *core.Scope) core.Node {
 		})
 	}
 	return core.Scroll{TestID: "photos-page", OffsetValues: core.AnimatedXY{Y: scrollY}, Refreshing: refreshing.Get, OnRefresh: refresh,
-		StyleFunc: func() core.Style { return fillPage.Merge(core.Style{Background: colors.Background()}) },
-		Children:  []core.Node{header, hero(), body, footer}}
+		Style:    fillPage.WithBg(core.ColorBackground),
+		Children: []core.Node{header, hero(), body, footer}}
 }

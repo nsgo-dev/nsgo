@@ -17,7 +17,6 @@ var aligns = options([]core.Align{core.AlignStart, core.AlignCenter, core.AlignE
 
 func dialogCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
 	noEscape, noBackdrop, footer := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, true)
 	close := func() { open.Set(false) }
@@ -25,9 +24,11 @@ func dialogCard(cx *core.Scope) core.Node {
 		d := ui.Dialog{Open: open.Get, Title: tr.KitDialogTitle(), Description: tr.KitDialogNote(), Label: tr.KitDialogTitle(), TestID: "ui-dialog",
 			NoCloseOnEscape: noEscape.Get(), NoCloseOnBackdropPress: noBackdrop.Get(),
 			OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
-			Children:     []core.Node{ui.Text(tr.ControlsDeployedToProduction(), 13, ui.Regular, colors.Text)}}
+			Children: []core.Node{
+				core.Text{Content: tr.ControlsDeployedToProduction(), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+			}}
 		if footer.Get() {
-			d.Footer = []core.Node{ui.Spacer{}, ui.Button{Text: tr.OverlayDone(), OnPress: close}}
+			d.Footer = []core.Node{core.Spacer(), ui.Button{Text: tr.OverlayDone(), OnPress: close}}
 		} else {
 			d.Children = append(d.Children, ui.Button{Text: tr.OverlayDone(), OnPress: close})
 		}
@@ -47,18 +48,21 @@ func alertDialogCard(cx *core.Scope) core.Node {
 				OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 				Actions:      []ui.AlertAction{{Text: tr.KitCancel(), Variant: ui.ButtonOutline, OnPress: func() { open.Set(false) }}, confirm}},
 		}
-	}, Knobs: []core.Node{choiceKnob("Variant", variant, options([]ui.ButtonVariant{ui.ButtonPrimary, ui.ButtonDanger}, "Primary", "Danger")...)}}
+	}, Knobs: []core.Node{
+		choiceKnob("Variant", variant, options([]ui.ButtonVariant{ui.ButtonPrimary, ui.ButtonDanger}, "Primary", "Danger")...),
+	}}
 }
 
 func popoverPlayground(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	placement := core.NewSignal(cx, core.PlaceBottom)
 	align := core.NewSignal(cx, core.AlignCenter)
 	return Playground{Title: "Popover", Adapt: adaptTouch, Base: basePopoverForm(cx, placement, align), Stage: func() core.Node {
 		return ui.Popover{Trigger: ui.Button{Text: tr.OverlayShowThePopover(), Variant: ui.ButtonSecondary}, Placement: placement.Get(), Align: align.Get(),
-			Label:    tr.OverlayPopover(),
-			Children: []core.Node{ui.Text(tr.OverlayAPressOutsideEscapeOr(), 13, ui.Regular, colors.Muted)}}
+			Label: tr.OverlayPopover(),
+			Children: []core.Node{
+				core.Text{Content: tr.OverlayAPressOutsideEscapeOr(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			}}
 	}, BaseKnobs: []core.Node{choiceKnob("Placement", placement, placements...), choiceKnob("Align", align, aligns...)}}
 }
 
@@ -103,11 +107,12 @@ func menuPlayground(cx *core.Scope) core.Node {
 func contextMenuCard(cx *core.Scope) core.Node {
 	last := core.NewSignal(cx, "")
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	checked, off, disabled := core.NewSignal(cx, true), core.NewSignal(cx, false), core.NewSignal(cx, true)
 	return Playground{Title: "ContextMenu", Adapt: adaptCompact, Event: last.Get, Fill: true, Base: baseContextMenuForm(cx, last, off), Stage: func() core.Node {
 		return ui.ContextMenu{Disabled: off.Get(), Children: menuItems(cx, last, checked, disabled),
-			Trigger: core.View{Style: core.Style{Height: core.Pt(64), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-				Children: []core.Node{ui.Text(Hint(cx, tr.KitLongPressHere(), tr.KitRightClickHere()), 13, ui.Regular, colors.Muted)}}}
+			Trigger: core.VStack(
+				core.Style{Height: core.Pt(64), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				core.Text{Content: Hint(cx, tr.KitLongPressHere(), tr.KitRightClickHere()), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			)}
 	}, BaseKnobs: []core.Node{boolKnob("Disabled", off)}}
 }

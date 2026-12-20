@@ -10,12 +10,9 @@ order: 20
 The screen is a tree of elements, which are plain Go structs. `core` has the primitives, such as `View`, `Text`, `Image`, `Scroll` and `Input`. `ui` has the styled controls, such as `Button` and `Select`.
 
 ```go
-core.View{
-	Style: core.Style{Padding: core.All(24), Gap: 12},
-	Children: []core.Node{
-		core.Text{Content: "Hello"},
-	},
-}
+core.VStack(core.Style{Padding: core.All(24), Gap: 12},
+	core.Text{Content: "Hello"},
+)
 ```
 
 Other elements show [web pages, video and the camera](web-views.md).
@@ -89,7 +86,7 @@ More state built on signals:
 ```go
 total := core.NewMemo(cx, func() int { return price.Get() * qty.Get() })
 
-core.Text{ContentFunc: func() string { return fmt.Sprintf("Total: $%d", total.Get()) }}
+core.Text{ContentFunc: core.Format("Total: $%d", total)}
 ```
 
 `core.NewLinkedSignal` (`core.NewLinkedSignalFunc` with a custom equality function) is a memo you can also set: it follows its function, a `Set` or `Update` holds until the function's sources change, and then the function's value replaces it. Use it for a value seeded from another that the user edits, instead of an effect copying one signal into another:

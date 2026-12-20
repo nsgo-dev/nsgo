@@ -53,10 +53,12 @@ func commandPlayground(cx *core.Scope) core.Node {
 				open.Set(false)
 				last.Set("CommandDialog: " + id)
 			}
-			return core.View{Style: core.Style{Gap: 12, AlignItems: core.AlignStart}, Children: []core.Node{
-				core.View{Style: core.Style{AlignSelf: core.AlignStretch}, Children: []core.Node{inline}},
+			return core.VStack(
+				core.Style{Gap: 12, AlignItems: core.AlignStart},
+				core.VStack(core.Style{AlignSelf: core.AlignStretch}, inline),
 				ui.Button{Text: tr.PickerOpenCommandDialog(), Variant: ui.ButtonSecondary, TestID: "open-command-dialog", OnPress: func() { open.Set(true) }},
-				ui.CommandDialog{TestID: "command-dialog", Open: open.Get, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) }, Command: dialog}}}
+				ui.CommandDialog{TestID: "command-dialog", Open: open.Get, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) }, Command: dialog},
+			)
 		})
 	}, Knobs: []core.Node{boolKnob("ExpandOnSearch", expand), boolKnob("Loading", loading), boolKnob("Error", failing)}}
 }
@@ -76,7 +78,7 @@ func emojiPickerPlayground(cx *core.Scope) core.Node {
 			return base.EmojiPicker{
 				Disabled: disabled.Get, Recent: recent.Get, OnSelect: choose,
 				Style:         core.Style{Width: core.Pct(100), Height: core.Pt(360)},
-				SearchStyle:   core.Style{Height: core.Pt(28), BorderWidth: 1, Padding: core.Symmetric(0, 6)},
+				SearchStyle:   core.Style{Height: core.Pt(28), Padding: core.Symmetric(0, 6)}.WithColor(core.ColorText).WithBorder(1, core.ColorBorder),
 				CategoryStyle: core.Style{FlexGrow: 1, Height: core.Pt(28), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 				SectionStyle:  core.Style{Padding: core.All(4)},
 				ItemStyle:     core.Style{Height: core.Pt(32), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
@@ -84,9 +86,6 @@ func emojiPickerPlayground(cx *core.Scope) core.Node {
 				ItemClass:     "selected:bg-black/10 dark:selected:bg-white/10",
 				CategoryClass: "selected:bg-black/10 dark:selected:bg-white/10",
 				SkinToneClass: "selected:bg-black/10 dark:selected:bg-white/10",
-				SearchStyleFunc: func() core.Style {
-					return core.Style{Color: ui.ColorsOf(cx).Text(), BorderColor: ui.ColorsOf(cx).Border()}
-				},
 			}
 		}},
 		Stage: func() core.Node {
@@ -116,7 +115,7 @@ func hoverCardPlayground(cx *core.Scope) core.Node {
 	return Playground{Title: "HoverCard", Base: baseHoverCardForm(cx, placement), Stage: func() core.Node {
 		return ui.HoverCard{Placement: placement.Get(),
 			Trigger:  ui.Button{Text: tr.DemoHoverCard()},
-			Children: []core.Node{ui.Text(tr.DemoHoverCardDetail(), 13, ui.Regular, ui.ColorsOf(cx).Text)}}
+			Children: []core.Node{core.Text{Content: tr.DemoHoverCardDetail(), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}}}
 	}, BaseKnobs: []core.Node{choiceKnob("Placement", placement, placements...)}}
 }
 
@@ -246,8 +245,11 @@ func baseCommandForm(cx *core.Scope, last *core.Signal[string]) Form {
 			GroupStyle: core.Style{Padding: core.Symmetric(4, 8), Opacity: core.Alpha(0.6)}, SeparatorStyle: core.Style{Height: core.Pt(8)},
 			Empty: bareText(cx, tr.PickerNothingFound()),
 			RenderItem: func(e base.CommandEntry) core.Node {
-				return core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
-					bareText(cx, e.Label), bareText(cx, e.ShortcutLabel)}}
+				return core.HStack(
+					core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceBetween},
+					bareText(cx, e.Label),
+					bareText(cx, e.ShortcutLabel),
+				)
 			},
 			OnSelect: func(id string) { last.Set("base.Command: " + id) }}
 	}}
@@ -342,14 +344,15 @@ func baseColorPickerForm(cx *core.Scope, color *core.Signal[core.Color], disable
 				base.ColorArea{Class: "h-[140px]", PanelClass: "rounded-lg", ThumbClass: thumb, FillThumb: true, Label: tr.DemoColorPicker()},
 				base.ColorSlider{Class: slider, Channel: base.ChannelHue, TrackClass: track, ThumbClass: thumb, FillThumb: true, Label: "Hue"},
 				base.ColorSlider{Class: slider, Channel: base.ChannelAlpha, TrackClass: track, ThumbClass: thumb, Label: "Alpha", CheckerboardColor: 0xccccccff, CheckerboardSize: 5},
-				core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
+				core.HStack(
+					core.Style{Gap: 8},
 					base.ColorSwatch{Class: "w-[32px] h-[32px] rounded-md", CheckerboardColor: 0xccccccff, CheckerboardSize: 6},
 					base.ColorField{Label: "Hex", Style: core.Style{FlexGrow: 1, Height: core.Pt(32)}},
 					base.ColorEyeDropper{Label: tr.DemoColorPicker(), Style: bareBox, StyleFunc: bareInk(cx), Children: []core.Node{bareText(cx, "⌖")}},
-				}},
+				),
 				base.ColorChannels{Style: core.Style{Direction: core.Row, Gap: 8},
 					Number: func(in base.NumberInput) core.Node { in.Class = "flex-1 h-[32px]"; return in }},
-				core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{base.ColorNotationMenu{}, base.ColorCopyMenu{}}},
+				core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8}, base.ColorNotationMenu{}, base.ColorCopyMenu{}),
 			}}
 	}}
 }

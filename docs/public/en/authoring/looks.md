@@ -9,7 +9,7 @@ A styled component wraps an unstyled one, in its own package such as `chipsui`, 
 
 ## Colors from the theme
 
-Read colors inside a `StyleFunc`, which reruns when the theme or appearance changes. Never hard-code a color: it breaks in dark mode.
+Use semantic theme colors (`core.ColorAccent`, `ui.ColorInset`, `core.ThemeColor`), or read `ui.ColorsOf(cx)` inside a `StyleFunc`, so colors follow theme and appearance changes. Never hard-code a color: it breaks in dark mode.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -19,25 +19,24 @@ type Toggle struct {
 	Label    string
 }
 
-func (t Toggle) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
+func (t Toggle) Render(*core.Scope) core.Node {
 	on := func() bool { return t.On != nil && t.On() }
 	return chips.Toggle{On: t.On, OnChange: t.OnChange, Label: t.Label,
 		Class: "flex-row items-center gap-2 rounded-full px-3 py-1",
 		StyleFunc: func() core.Style {
 			if on() {
-				return core.Style{Background: colors.Accent()}
+				return core.Style{}.WithBg(core.ColorAccent)
 			}
-			return core.Style{Background: colors.Inset()}
+			return core.Style{}.WithBg(ui.ColorInset)
 		},
 		DotClass: "size-2 rounded-full",
 		DotStyleFunc: func() core.Style {
 			if on() {
-				return core.Style{Background: colors.OnAccent()}
+				return core.Style{}.WithBg(core.ColorAccentText)
 			}
-			return core.Style{Background: colors.Faint()}
+			return core.Style{}.WithBg(ui.ColorFaint)
 		},
-		Children: []core.Node{ui.Text(t.Label, 13, ui.Medium, colors.Text)},
+		Children: []core.Node{core.Text{Content: t.Label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}}},
 	}
 }
 ```
@@ -53,7 +52,7 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-Read it with `cx.Palette().Color("chip")`, which says whether the theme has it, so you can fall back to a role.
+Reference it semantically with `core.ThemeColor("chip")`, or read it directly with `cx.Palette().Color("chip")`, which says whether the theme has it so you can fall back to a role.
 
 ## Variants
 

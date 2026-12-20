@@ -13,7 +13,7 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return items[row.Index()].Title }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```
@@ -22,7 +22,7 @@ ui.List{
 
 `Count` は行数を返します。行が移動する場合は、項目ごとに変わらない ID を `Key` に使います。
 
-`Row` はセルごとに一度だけ呼ばれます。スクロールでセルが別の項目を表示するとき、`ui.Textf` が `row.Index()` を読み直して現在のタイトルを表示します。
+`Row` はセルごとに一度だけ呼ばれます。スクロールでセルが別の項目を表示するとき、`ContentFunc` が `row.Index()` を読み直して現在のタイトルを表示します。
 
 行の高さはばらばらでもかまいません。`EstimatedSize` はまだ作られていない行の見積もりです。
 
@@ -42,7 +42,7 @@ ui.List{
 	OnActivate: func(i int) { open(items[i]) },
 	RowLabel:   rowTitle,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return rowTitle(row.Index()) }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```

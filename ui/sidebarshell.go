@@ -192,7 +192,7 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 
 	sidebar := []core.Node{
 		shellHeader(cx, "sidebar-header", func() core.Points { return reserve() - margin() }, false, func() core.Color { return 0 },
-			append([]core.Node{Spacer{}}, s.SidebarActions...)),
+			append([]core.Node{core.Spacer()}, s.SidebarActions...)),
 		clearOfSides(FillRest, func() core.EnvEdges { return core.EnvEdges{Left: core.EnvSafeArea} }, core.View{Style: FillRest, Children: s.Sidebar}),
 	}
 	if s.SidebarFooter != nil {
@@ -220,7 +220,11 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 	if inset {
 		headerFill = func() core.Color { return 0 }
 	}
-	var content core.Node = core.View{TestID: "content", Style: FillRest.Merge(core.Style{Overflow: core.Hidden}), StyleFunc: Filled(colors.Background), Children: []core.Node{
+	contentStyle := FillRest.Merge(core.Style{Overflow: core.Hidden})
+	if !inset {
+		contentStyle = contentStyle.WithBg(core.ColorBackground)
+	}
+	var content core.Node = core.View{TestID: "content", Style: contentStyle, Children: []core.Node{
 		shellHeader(cx, "content-header", func() core.Points {
 			// The title keeps clear of the toggle: a display frame at a time
 			// in the inset variant, moving with the content until it meets

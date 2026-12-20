@@ -138,17 +138,17 @@ func factorsCard(cx *core.Scope) core.Node {
 		} else if sin < -0.01 {
 			align = core.TextAlignEnd
 		}
-		children = append(children, core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute,
-			Left: core.Pct(float32(50 + labelAt*sin)), Top: core.Pct(float32(50 - labelAt*cos)), Width: core.Pt(0), Height: core.Pt(0),
-			AlignItems: away(sin), JustifyContent: core.Justify(away(-cos))}, Children: []core.Node{
-			core.Text{Content: f.name, Style: core.Style{Width: core.Pt(64), NumberOfLines: 1, FontSize: 10.5, FontFamily: ui.Mono, TextAlign: align},
-				StyleFunc: func() core.Style {
-					if hover.Get() == i {
-						return core.Style{Color: accent()}
-					}
-					return core.Style{Color: colors.Faint()}
-				}},
-		}})
+		v := core.VStack(
+			core.Style{Width: core.Pt(0), Height: core.Pt(0), Position: core.Absolute, Left: core.Pct(float32(50 + labelAt*sin)), Top: core.Pct(float32(50 - labelAt*cos)), AlignItems: away(sin), JustifyContent: core.Justify(away(-cos))},
+			core.Text{Content: f.name, Style: core.Style{Width: core.Pt(64), FontSize: 10.5, FontFamily: ui.Mono, NumberOfLines: 1, TextAlign: align}.WithColor(ui.ColorFaint), StyleFunc: func() core.Style {
+				if hover.Get() == i {
+					return core.Style{}.WithColor(accent())
+				}
+				return core.Style{}
+			}},
+		)
+		v.PointerEvents = core.PointerEventsNone
+		children = append(children, v)
 	}
 	layout := core.Style{Wrap: core.Wrap, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 12}
 	panel := core.Style{AlignSelf: core.AlignStretch, FlexGrow: 1, JustifyContent: core.JustifyCenter, Gap: 12}
@@ -158,7 +158,8 @@ func factorsCard(cx *core.Scope) core.Node {
 	return Card{TestID: "card-factors", Title: tr.ChartsFactors(), Description: tr.ChartsFactorsNote(), Children: []core.Node{
 		// The readout beside the radar where the card has room for it, below
 		// where it has not.
-		core.View{Style: layout, Children: []core.Node{
+		core.VStack(
+			layout,
 			plot.Plot{
 				TestID:           "factors-plot",
 				Count:            func() int { return len(factors) },
@@ -182,8 +183,10 @@ func factorsCard(cx *core.Scope) core.Node {
 				Style:         core.Style{Width: core.Pt(side), Height: core.Pt(side), Margin: core.Symmetric(10, 40)},
 				Children:      children,
 			},
-			core.View{Style: panel, Children: []core.Node{
-				core.View{Style: core.Style{Gap: 2}, Children: []core.Node{
+			core.VStack(
+				panel,
+				core.VStack(
+					core.Style{Gap: 2},
 					tipTitleText(cx, func() string {
 						if f, ok := shown(); ok {
 							return upper(f.name)
@@ -191,24 +194,24 @@ func factorsCard(cx *core.Scope) core.Node {
 						return upper(tr.ChartsAllSixFactors())
 					}),
 					baseline(8,
-						core.Text{ContentFunc: func() string { return fixed(ours(), 1) }, Style: core.Style{FontSize: 26, FontWeight: ui.Semibold, LetterSpacing: -0.6, FontVariant: core.FontTabularNums},
-							StyleFunc: ui.Colored(colors.Text)},
-						ui.Textf(func() string {
+						core.Text{ContentFunc: func() string { return fixed(ours(), 1) }, Style: core.Style{FontSize: 26, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, LetterSpacing: -0.6}.WithColor(core.ColorText)},
+						core.Text{ContentFunc: func() string {
 							if _, ok := shown(); ok {
 								return tr.ChartsScore()
 							}
 							return tr.ChartsMeanScore()
-						}, 12, ui.Regular, colors.Muted)),
-				}},
-				core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+						}, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)}),
+				),
+				core.VStack(
+					core.Style{Gap: 6},
 					chartLegend(cx, accent, constant(tr.ChartsPortfolio()), func() string { return fixed(ours(), 1) }),
 					chartLegend(cx, colors.Muted, benchName, func() string { return fixed(theirs(), 1) }),
-				}},
+				),
 				chartFigures(cx, 0,
 					chartFigure(cx, tr.ChartsSpread(), func() string { return sign(spread(), 1) }, func() Tone { return upDown(spread()) }),
 					chartFigure(cx, tr.ChartsLead(), constant(factorLead.name), nil)),
-			}},
-		}},
+			),
+		),
 		chartSwitch(tr.ChartsBenchmark(), 220, peers.Get, peers.Set,
 			ui.Option[bool]{Value: false, Label: tr.ChartsVsIndex()}, ui.Option[bool]{Value: true, Label: tr.ChartsVsPeers()}),
 	}}
@@ -288,12 +291,9 @@ func flowsCard(cx *core.Scope) core.Node {
 		}
 		return out
 	}
-	return Card{TestID: "card-flows", Title: tr.ChartsFlows(), Description: tr.ChartsFlowsNote(), Children: []core.Node{
-		readout(cx,
-			func() string { return upper(accounts[shown()]) },
-			func() string { return billions(through(quarter.Get(), shown())) }, nil,
-			func() string { return tr.ChartsOfQuarterRevenue(margin(shown()), quarter.Get()) }),
-		core.View{Style: core.Style{Margin: core.Edges{Bottom: 6}}, OnLayout: func(b core.Bounds) { column.Set((b.Size.Width - flowLeft - flowRight - 3) / 4) }, Children: []core.Node{plot.Plot{
+	flowsWrap := core.VStack(
+		core.Style{Margin: core.Edges{Bottom: 6}},
+		plot.Plot{
 			TestID:           "flows-plot",
 			Count:            func() int { return len(accounts) },
 			AppearGeneration: func() any { return 1 },
@@ -321,25 +321,35 @@ func flowsCard(cx *core.Scope) core.Node {
 				}
 				return core.Style{Height: core.Pt(height), Margin: core.Edges{Top: chartGap() + 18, Left: flowLeft, Right: flowRight}}
 			}(),
-			Children: []core.Node{plot.Sankey{Links: links, NodeAlign: plot.SankeyLeft, NodeWidth: 3, NodePadding: 20, NodeCornerRadius: 1.5, HoverDim: 0.7,
-				NodeStyleOf: func(row int) core.Style { return core.Style{Fill: core.PaintColor(shade(row))} },
-				LinkBackgroundStyleOf: func(link int) core.Style {
-					p := flowPairs[link]
-					return core.Style{Gradients: []core.Gradient{{Angle: 90, Stops: []core.ColorStop{{Color: ui.Alpha(shade(p[0]), 0.3)}, {Color: ui.Alpha(shade(p[1]), 0.3)}}}}}
+			Children: []core.Node{
+				plot.Sankey{Links: links, NodeAlign: plot.SankeyLeft, NodeWidth: 3, NodePadding: 20, NodeCornerRadius: 1.5, HoverDim: 0.7,
+					NodeStyleOf: func(row int) core.Style { return core.Style{Fill: core.PaintColor(shade(row))} },
+					LinkBackgroundStyleOf: func(link int) core.Style {
+						p := flowPairs[link]
+						return core.Style{Gradients: []core.Gradient{{Angle: 90, Stops: []core.ColorStop{{Color: ui.Alpha(shade(p[0]), 0.3)}, {Color: ui.Alpha(shade(p[1]), 0.3)}}}}}
+					},
+					NodeLabel: func() []string {
+						if column.Get() >= flowNarrow {
+							return accounts
+						}
+						out := make([]string, len(accounts))
+						for i, a := range accounts {
+							out[i] = strings.Replace(a, " ", "\n", 1)
+						}
+						return out
+					},
+					NodeLabelStyleFunc: axisColored(cx, core.Style{Padding: core.All(5), NumberOfLines: 2}, colors.Muted),
 				},
-				NodeLabel: func() []string {
-					if column.Get() >= flowNarrow {
-						return accounts
-					}
-					out := make([]string, len(accounts))
-					for i, a := range accounts {
-						out[i] = strings.Replace(a, " ", "\n", 1)
-					}
-					return out
-				},
-				NodeLabelStyleFunc: axisColored(cx, core.Style{Padding: core.All(5), NumberOfLines: 2}, colors.Muted),
-			}},
-		}}},
+			},
+		},
+	)
+	flowsWrap.OnLayout = func(b core.Bounds) { column.Set((b.Size.Width - flowLeft - flowRight - 3) / 4) }
+	return Card{TestID: "card-flows", Title: tr.ChartsFlows(), Description: tr.ChartsFlowsNote(), Children: []core.Node{
+		readout(cx,
+			func() string { return upper(accounts[shown()]) },
+			func() string { return billions(through(quarter.Get(), shown())) }, nil,
+			func() string { return tr.ChartsOfQuarterRevenue(margin(shown()), quarter.Get()) }),
+		flowsWrap,
 		chartFigures(cx, chartGap()+4,
 			chartFigure(cx, tr.ChartsRevenueStep(), func() string { return billions(revenue()) }, nil),
 			chartFigure(cx, tr.ChartsGrossMargin(), func() string { return margin(3) }, nil),
@@ -534,31 +544,37 @@ func marketCard(cx *core.Scope) core.Node {
 			},
 			OnHoverChange: hover.Set,
 			Style:         core.Style{Height: core.Pt(height), Margin: core.Edges{Top: chartGap() + 4}},
-			Children: []core.Node{plot.Treemap{
-				ID:           func() []string { return dirs(rows.Get(), func(r mapRow) string { return r.id }) },
-				Parent:       func() []string { return dirs(rows.Get(), func(r mapRow) string { return r.parent }) },
-				Value:        func() []float64 { return column(rows.Get(), func(r mapRow) float64 { return r.cap }) },
-				ColorValue:   func() []float64 { return column(rows.Get(), func(r mapRow) float64 { return r.chg }) },
-				PaddingInner: []core.Points{3, 1}, PaddingTop: []core.Points{18}, Corners: plot.AllCorners(2), Stagger: 0.4, HoverDim: 0.65,
-				Label:           func() []string { return dirs(rows.Get(), func(r mapRow) string { return r.id }) },
-				ValueLabel:      func(row int, _ float64) string { return pct(rows.Get()[row].chg, 2) },
-				LabelPlacement:  plot.TreemapLabelCenter,
-				LabelStyle:      core.Style{Padding: core.All(4), FontSize: 11.5, FontWeight: ui.Semibold, LetterSpacing: 0.2},
-				ValueLabelStyle: core.Style{FontSize: 10, FontWeight: ui.Regular, Opacity: core.Alpha(0.85), FontVariant: core.FontTabularNums},
-				DarkLabelStyle:  core.Style{Color: core.RGB(0xffffff)},
-				GroupLabel:      func() []string { return dirs(rows.Get(), func(r mapRow) string { return r.name }) },
-				GroupLabelStyle: core.Style{FontSize: 10.5, FontFamily: ui.Mono, LineHeight: 18, LetterSpacing: 0.6, Padding: core.Symmetric(0, 4)},
-				HoverStyleFunc: func() core.Style {
-					return core.Style{CornerRadius: 2, OutlineWidth: 2, OutlineColor: colors.Text()}
+			Children: []core.Node{
+				plot.Treemap{
+					ID:           func() []string { return dirs(rows.Get(), func(r mapRow) string { return r.id }) },
+					Parent:       func() []string { return dirs(rows.Get(), func(r mapRow) string { return r.parent }) },
+					Value:        func() []float64 { return column(rows.Get(), func(r mapRow) float64 { return r.cap }) },
+					ColorValue:   func() []float64 { return column(rows.Get(), func(r mapRow) float64 { return r.chg }) },
+					PaddingInner: []core.Points{3, 1}, PaddingTop: []core.Points{18}, Corners: plot.AllCorners(2), Stagger: 0.4, HoverDim: 0.65,
+					Label:           func() []string { return dirs(rows.Get(), func(r mapRow) string { return r.id }) },
+					ValueLabel:      func(row int, _ float64) string { return pct(rows.Get()[row].chg, 2) },
+					LabelPlacement:  plot.TreemapLabelCenter,
+					LabelStyle:      core.Style{Padding: core.All(4), FontSize: 11.5, FontWeight: ui.Semibold, LetterSpacing: 0.2},
+					ValueLabelStyle: core.Style{FontSize: 10, FontWeight: ui.Regular, Opacity: core.Alpha(0.85), FontVariant: core.FontTabularNums},
+					DarkLabelStyle:  core.Style{Color: core.RGB(0xffffff)},
+					GroupLabel:      func() []string { return dirs(rows.Get(), func(r mapRow) string { return r.name }) },
+					GroupLabelStyle: core.Style{FontSize: 10.5, FontFamily: ui.Mono, LineHeight: 18, LetterSpacing: 0.6, Padding: core.Symmetric(0, 4)},
+					HoverStyleFunc: func() core.Style {
+						return core.Style{CornerRadius: 2, OutlineWidth: 2, OutlineColor: colors.Text()}
+					},
 				},
-			}},
+			},
 		},
 		// The color's key: the period's range, from its full loss to its full
 		// gain.
-		core.View{Style: keyStyle, Children: []core.Node{
-			core.View{Style: core.Style{Height: core.Pt(8), CornerRadius: 4}, StyleFunc: func() core.Style {
-				return core.Style{Gradients: []core.Gradient{{Angle: 90, Stops: []core.ColorStop{{Color: colors.Down()}, {Color: colors.Inset()}, {Color: colors.Up()}}}}}
-			}},
+		core.VStack(
+			keyStyle,
+			core.View{
+				Style: core.Style{Height: core.Pt(8), CornerRadius: 4},
+				StyleFunc: func() core.Style {
+					return core.Style{Gradients: []core.Gradient{{Angle: 90, Stops: []core.ColorStop{{Color: colors.Down()}, {Color: colors.Inset()}, {Color: colors.Up()}}}}}
+				},
+			},
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				r := mapRange[period.Get()]
 				var texts []core.Node
@@ -571,11 +587,11 @@ func marketCard(cx *core.Scope) core.Node {
 						}
 						text = pct(v, digits)
 					}
-					texts = append(texts, core.Text{Content: text, StyleFunc: axisStyle(cx, core.Style{})})
+					texts = append(texts, core.Text{Content: text, Style: axisText(cx)})
 				}
-				return core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween}, Children: texts}
+				return core.HStack(core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceBetween}, texts...)
 			}),
-		}},
+		),
 		chartSwitch(tr.ChartsPeriod(), 220, period.Get, period.Set,
 			ui.Option[int]{Value: 0, Label: tr.ChartsDayPeriod()}, ui.Option[int]{Value: 1, Label: tr.ChartsWeekPeriod()}, ui.Option[int]{Value: 2, Label: tr.ChartsMonthPeriod()}),
 	}}
@@ -724,8 +740,8 @@ func allocationCard(cx *core.Scope) core.Node {
 					}
 					return s.id + " · " + upper(s.class)
 				}),
-				ui.Textf(func() string { return shown().name }, 13, ui.Medium, colors.Text),
-				ui.Tabular(ui.Textf(func() string { return tr.ChartsOfThePortfolio(kUSD(valueOf(shown())), weight(valueOf(shown()))) }, 12, ui.Regular, colors.Muted))),
+				core.Text{ContentFunc: func() string { return shown().name }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
+				core.Text{ContentFunc: func() string { return tr.ChartsOfThePortfolio(kUSD(valueOf(shown())), weight(valueOf(shown()))) }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(core.ColorTextMuted)}),
 			LabelFunc: func() string { return tr.ChartsAllocationLabel(kUSD(total()), itoa(len(assetClasses))) },
 			AccessibilityValue: func() core.AccessibilityValue {
 				s := shown()
@@ -737,25 +753,27 @@ func allocationCard(cx *core.Scope) core.Node {
 				}
 			},
 			Style: core.Style{Height: core.Pt(height), Margin: core.Edges{Top: chartGap() + 4}},
-			Children: []core.Node{plot.Treemap{
-				ID:           func() []string { return dirs(rows.Get(), func(r allocationRow) string { return r.id }) },
-				Parent:       func() []string { return dirs(rows.Get(), func(r allocationRow) string { return r.parent }) },
-				Value:        func() []float64 { return column(rows.Get(), func(r allocationRow) float64 { return r.value }) },
-				Color:        func() []string { return dirs(rows.Get(), func(r allocationRow) string { return r.class }) },
-				PaddingInner: []core.Points{6, 2}, PaddingOuter: []core.Points{3}, PaddingTop: []core.Points{20}, Corners: plot.AllCorners(4), HoverDim: 0.6,
-				// The groups in their class's color, a wash under their positions.
-				GroupClass:      "opacity-15",
-				Label:           func() []string { return dirs(rows.Get(), func(r allocationRow) string { return r.id }) },
-				ValueLabel:      func(_ int, v float64) string { return weight(v) },
-				LabelStyle:      core.Style{Padding: core.Symmetric(6, 8), FontSize: 12, FontWeight: ui.Semibold},
-				ValueLabelStyle: core.Style{FontSize: 11, FontWeight: ui.Regular, Opacity: core.Alpha(0.8), FontVariant: core.FontTabularNums},
-				DarkLabelStyle:  core.Style{Color: core.RGB(0xffffff)},
-				GroupLabel:      func() []string { return dirs(rows.Get(), func(r allocationRow) string { return r.name }) },
-				GroupLabelStyle: core.Style{Padding: core.Symmetric(0, 8), FontSize: 11, FontWeight: ui.Medium, LineHeight: 20},
-				HoverStyleFunc: func() core.Style {
-					return core.Style{CornerRadius: 6, OutlineWidth: 2, OutlineColor: colors.Text()}
+			Children: []core.Node{
+				plot.Treemap{
+					ID:           func() []string { return dirs(rows.Get(), func(r allocationRow) string { return r.id }) },
+					Parent:       func() []string { return dirs(rows.Get(), func(r allocationRow) string { return r.parent }) },
+					Value:        func() []float64 { return column(rows.Get(), func(r allocationRow) float64 { return r.value }) },
+					Color:        func() []string { return dirs(rows.Get(), func(r allocationRow) string { return r.class }) },
+					PaddingInner: []core.Points{6, 2}, PaddingOuter: []core.Points{3}, PaddingTop: []core.Points{20}, Corners: plot.AllCorners(4), HoverDim: 0.6,
+					// The groups in their class's color, a wash under their positions.
+					GroupClass:      "opacity-15",
+					Label:           func() []string { return dirs(rows.Get(), func(r allocationRow) string { return r.id }) },
+					ValueLabel:      func(_ int, v float64) string { return weight(v) },
+					LabelStyle:      core.Style{Padding: core.Symmetric(6, 8), FontSize: 12, FontWeight: ui.Semibold},
+					ValueLabelStyle: core.Style{FontSize: 11, FontWeight: ui.Regular, Opacity: core.Alpha(0.8), FontVariant: core.FontTabularNums},
+					DarkLabelStyle:  core.Style{Color: core.RGB(0xffffff)},
+					GroupLabel:      func() []string { return dirs(rows.Get(), func(r allocationRow) string { return r.name }) },
+					GroupLabelStyle: core.Style{Padding: core.Symmetric(0, 8), FontSize: 11, FontWeight: ui.Medium, LineHeight: 20},
+					HoverStyleFunc: func() core.Style {
+						return core.Style{CornerRadius: 6, OutlineWidth: 2, OutlineColor: colors.Text()}
+					},
 				},
-			}},
+			},
 		},
 		chartSwitch(tr.ChartsView(), 220, lastYear.Get, lastYear.Set,
 			ui.Option[bool]{Value: false, Label: tr.ChartsToday()}, ui.Option[bool]{Value: true, Label: tr.ChartsAYearAgo()}),
@@ -828,20 +846,22 @@ func watchlistCard(cx *core.Scope) core.Node {
 		options = append(options, ui.Option[int]{Value: i, Label: s.name})
 	}
 	return Card{TestID: "card-watchlist", Title: tr.ChartsWatchlist(), Description: tr.ChartsWatchlistNote(), Children: []core.Node{
-		plot.AppearScope{ID: func() any { return "watchlist" }, Children: []core.Node{core.List{TestID: "watchlist", Count: func() int { return len(watchlist) },
-			Key: func(i int) any { return watchlist[i].symbol }, EstimatedSize: watchRow, Style: core.Style{Height: core.Pt(watchRow * 5)},
-			Row: func(cx *core.Scope, r core.ListRow) core.Node {
-				colors := ui.ColorsOf(cx)
-				w := func() watched { return watchlist[r.Index()] }
-				closes := func() []float64 { return w().closes[span.Get()] }
-				change := func() float64 { c := closes(); return (c[len(c)-1]/c[0] - 1) * 100 }
-				tone := func() core.Color { return upDown(change()).Color(cx) }
-				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Height: core.Pt(watchRow), Borders: core.Edges{Bottom: 1}},
-					StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} }, Children: []core.Node{
-						core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2}, Children: []core.Node{
-							core.Text{ContentFunc: func() string { return w().symbol }, Style: core.Style{FontSize: 13, FontWeight: ui.Semibold, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Text)},
-							core.Text{ContentFunc: func() string { return w().name }, Style: core.Style{NumberOfLines: 1, FontSize: 11.5}, StyleFunc: ui.Colored(colors.Faint)},
-						}},
+		plot.AppearScope{ID: func() any { return "watchlist" }, Children: []core.Node{
+			core.List{TestID: "watchlist", Count: func() int { return len(watchlist) },
+				Key: func(i int) any { return watchlist[i].symbol }, EstimatedSize: watchRow, Style: core.Style{Height: core.Pt(watchRow * 5)},
+				Row: func(cx *core.Scope, r core.ListRow) core.Node {
+					colors := ui.ColorsOf(cx)
+					w := func() watched { return watchlist[r.Index()] }
+					closes := func() []float64 { return w().closes[span.Get()] }
+					change := func() float64 { c := closes(); return (c[len(c)-1]/c[0] - 1) * 100 }
+					tone := func() core.Color { return upDown(change()).Color(cx) }
+					return core.HStack(
+						core.Style{Gap: 12, Height: core.Pt(watchRow)}.WithBorderBottom(1, ui.ColorLine),
+						core.VStack(
+							core.Style{FlexGrow: 1, Gap: 2},
+							core.Text{ContentFunc: func() string { return w().symbol }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FontFamily: ui.Mono}.WithColor(core.ColorText)},
+							core.Text{ContentFunc: func() string { return w().name }, MaxLines: 1, Style: core.Style{FontSize: 11.5}.WithColor(ui.ColorFaint)},
+						),
 						plot.Plot{
 							Y:                closes,
 							NoHover:          true,
@@ -857,13 +877,14 @@ func watchlistCard(cx *core.Scope) core.Node {
 								plot.Line{StyleFunc: func() core.Style { return core.Style{Stroke: core.PaintColor(tone()), StrokeWidth: 1.5} }},
 							},
 						},
-						core.View{Style: core.Style{Width: core.Pt(72), AlignItems: core.AlignEnd, Gap: 2}, Children: []core.Node{
-							core.Text{ContentFunc: func() string { return fixed(w().last, 2) }, Style: core.Style{FontSize: 13, FontWeight: ui.Medium, FontVariant: core.FontTabularNums},
-								StyleFunc: ui.Colored(colors.Text)},
-							core.Text{ContentFunc: func() string { return pct(change(), 2) }, Style: core.Style{FontSize: 11.5, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(tone)},
-						}},
-					}}
-			}}}},
+						core.VStack(
+							core.Style{Width: core.Pt(72), AlignItems: core.AlignEnd, Gap: 2},
+							core.Text{ContentFunc: func() string { return fixed(w().last, 2) }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums}.WithColor(core.ColorText)},
+							core.Text{ContentFunc: func() string { return pct(change(), 2) }, Style: core.Style{FontSize: 11.5, FontVariant: core.FontTabularNums}, StyleFunc: func() core.Style { return core.Style{}.WithColor(tone()) }},
+						),
+					)
+				}},
+		}},
 		chartSwitch(tr.ChartsPeriod(), 180, span.Get, span.Set, options...),
 	}}
 }

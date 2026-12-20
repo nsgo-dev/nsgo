@@ -115,62 +115,86 @@ func imageViewer(cx *core.Scope, image func() textview.Image, onClose func()) co
 			}
 		},
 		PopupStyle: core.Style{FlexGrow: 1, AlignSelf: core.AlignStretch},
-		Children: []core.Node{core.View{TestID: "image-viewer", NoFocus: true,
-			OnPress:    func(core.PressEvent) { onClose() },
-			OnLayout:   func(b core.Bounds) { viewport.Set(b.Size) },
-			PinchValue: scale, PanValues: core.AnimatedXY{X: x, Y: y},
-			OnPinch: func(e core.GestureEvent) {
-				if e.Phase == core.GestureEnded || e.Phase == core.GestureCancelled {
-					scale.Read(cx, func(s float64) { settle(place{scale: s, x: at.x, y: at.y}) })
-				}
-			},
-			OnPan: func(e core.PanEvent) {
-				if e.Phase != core.GestureEnded && e.Phase != core.GestureCancelled {
-					return
-				}
-				if dy := float64(e.Values.Y) - at.y; at.scale <= 1.01 && (dy > viewerSwipeClose || e.Velocity.Y > 1200) {
-					onClose()
-					return
-				}
-				settle(place{scale: at.scale, x: float64(e.Values.X), y: float64(e.Values.Y)})
-			},
-			Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: ui.Black(0.92)},
-			Children: []core.Node{
-				core.View{Role: core.RoleImage, OnPress: pressImage, NoFocus: true,
-					LabelFunc: func() string {
-						if alt := shown.Get().Alt; alt != "" {
-							return alt
+		Children: []core.Node{
+			core.View{
+				TestID:     "image-viewer",
+				NoFocus:    true,
+				OnPress:    func(core.PressEvent) { onClose() },
+				OnLayout:   func(b core.Bounds) { viewport.Set(b.Size) },
+				PinchValue: scale,
+				PanValues:  core.AnimatedXY{X: x, Y: y},
+				OnPinch: func(e core.GestureEvent) {
+					if e.Phase == core.GestureEnded || e.Phase == core.GestureCancelled {
+						scale.Read(cx, func(s float64) { settle(place{scale: s, x: at.x, y: at.y}) })
+					}
+				},
+				OnPan: func(e core.PanEvent) {
+					if e.Phase != core.GestureEnded && e.Phase != core.GestureCancelled {
+						return
+					}
+					if dy := float64(e.Values.Y) - at.y; at.scale <= 1.01 && (dy > viewerSwipeClose || e.Velocity.Y > 1200) {
+						onClose()
+						return
+					}
+					settle(place{scale: at.scale, x: float64(e.Values.X), y: float64(e.Values.Y)})
+				},
+				Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: ui.Black(0.92)},
+				Children: []core.Node{
+					core.View{
+						Role:    core.RoleImage,
+						OnPress: pressImage,
+						NoFocus: true,
+						LabelFunc: func() string {
+							if alt := shown.Get().Alt; alt != "" {
+								return alt
+							}
+							return tr.ViewerImage()
+						},
+						StyleFunc: func() core.Style {
+							b := box()
+							return core.Style{Width: core.Pt(b.Width), Height: core.Pt(b.Height),
+								Animated: &core.AnimatedStyle{Opacity: enter, TranslateX: x, TranslateY: y, Scale: core.Mul(scale, grow)}}
+						},
+						Children: []core.Node{
+							core.Image{SourceFunc: func() core.ImageSource { return core.Src(shown.Get().Src) }, ResizeMode: core.Contain,
+								OnLoad: natural.Set, Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}},
+						},
+					},
+					core.Show{When: func() bool { return shown.Get().Alt != "" }, Then: func(*core.Scope) core.Node {
+						v := core.View{
+							StyleFunc: func() core.Style {
+								return core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0),
+									Padding: core.Edges{Left: 24, Right: 24, Top: 32, Bottom: env.SafeArea().Bottom + 20}}
+							},
+							Children: []core.Node{
+								core.Text{ContentFunc: func() string { return shown.Get().Alt }, Style: core.Style{FontSize: 13, LineHeight: 20, TextAlign: core.TextAlignCenter}.WithColor(ui.White(0.85))},
+							},
 						}
-						return tr.ViewerImage()
+						v.PointerEvents = core.PointerEventsNone
+						return v
+					}},
+					core.View{
+						StyleFunc: func() core.Style {
+							a := env.SafeArea()
+							return core.Style{Position: core.Absolute, Top: core.Pt(a.Top + 12), Right: core.Pt(a.Right + 12)}
+						},
+						Children: []core.Node{
+							ui.Press{OnPress: onClose, Label: tr.ViewerClose(), Scale: 0.9, HitSlop: 8, Children: []core.Node{
+								core.VStack(
+									core.Style{Width: core.Pt(36), Height: core.Pt(36), CornerRadius: 18, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(ui.White(0.16)),
+									viewerBar(45),
+									viewerBar(-45),
+								),
+							}},
+						},
 					},
-					StyleFunc: func() core.Style {
-						b := box()
-						return core.Style{Width: core.Pt(b.Width), Height: core.Pt(b.Height),
-							Animated: &core.AnimatedStyle{Opacity: enter, TranslateX: x, TranslateY: y, Scale: core.Mul(scale, grow)}}
-					},
-					Children: []core.Node{core.Image{SourceFunc: func() core.ImageSource { return core.Src(shown.Get().Src) }, ResizeMode: core.Contain,
-						OnLoad: natural.Set, Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}}}},
-				core.Show{When: func() bool { return shown.Get().Alt != "" }, Then: func(*core.Scope) core.Node {
-					return core.View{PointerEvents: core.PointerEventsNone, StyleFunc: func() core.Style {
-						return core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0),
-							Padding: core.Edges{Left: 24, Right: 24, Top: 32, Bottom: env.SafeArea().Bottom + 20}}
-					}, Children: []core.Node{core.Text{ContentFunc: func() string { return shown.Get().Alt },
-						Style: core.Style{FontSize: 13, LineHeight: 20, TextAlign: core.TextAlignCenter, Color: ui.White(0.85)}}}}
-				}},
-				core.View{StyleFunc: func() core.Style {
-					a := env.SafeArea()
-					return core.Style{Position: core.Absolute, Top: core.Pt(a.Top + 12), Right: core.Pt(a.Right + 12)}
-				}, Children: []core.Node{ui.Press{OnPress: onClose, Label: tr.ViewerClose(), Scale: 0.9, HitSlop: 8, Children: []core.Node{
-					core.View{Style: core.Style{Width: core.Pt(36), Height: core.Pt(36), CornerRadius: 18, Background: ui.White(0.16),
-						AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-						Children: []core.Node{viewerBar(45), viewerBar(-45)}},
-				}}}},
-			}}},
+				},
+			},
+		},
 	}
 }
 
 // viewerBar is a stroke of the close button's cross, turned degrees.
 func viewerBar(degrees float32) core.Node {
-	return core.View{Style: core.Style{Position: core.Absolute, Width: core.Pt(16), Height: core.Pt(2), CornerRadius: 1,
-		Background: core.RGB(0xffffff), Transform: core.Transform{Rotate: degrees}}}
+	return core.View{Style: core.Style{Width: core.Pt(16), Height: core.Pt(2), CornerRadius: 1, Position: core.Absolute, Transform: core.Transform{Rotate: degrees}}.WithBg(core.RGB(0xffffff))}
 }

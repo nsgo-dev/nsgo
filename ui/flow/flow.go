@@ -56,7 +56,7 @@ func (d Diagram) Render(cx *core.Scope) core.Node {
 		if text == "" {
 			text = "—"
 		}
-		empty = core.Text{Content: text, Style: ui.TypeBody, StyleFunc: ui.Colored(colors.Muted)}
+		empty = core.Text{Content: text, Style: ui.TypeBody.WithColor(core.ColorTextMuted)}
 	}
 	return baseflow.View{Data: d.Data, Direction: d.Direction, NodeGap: d.NodeGap, RankGap: d.RankGap,
 		Selected: d.Selected, OnSelect: d.OnSelect, OnOpen: d.OnOpen, State: d.State, Camera: d.Camera, Origin: d.Origin, Empty: empty,

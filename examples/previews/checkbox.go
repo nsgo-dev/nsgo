@@ -34,7 +34,7 @@ func init() {
 			Text:          tr("Select all", "全选"),
 		}}
 		for _, f := range files {
-			children = append(children, core.View{Style: core.Style{Padding: core.Edges{Left: 24}}, Children: []core.Node{
+			children = append(children, core.VStack(core.Style{Padding: core.Edges{Left: 24}},
 				ui.Checkbox{Checked: func() bool { return picked.Get()[f] }, Text: f, OnChange: func(on bool) {
 					picked.Update(func(m map[string]bool) map[string]bool {
 						next := map[string]bool{}
@@ -47,8 +47,8 @@ func init() {
 						return next
 					})
 				}},
-			}})
+			))
 		}
-		return core.View{Style: core.Style{Gap: 8}, Children: children}
+		return core.VStack(core.Style{Gap: 8}, children...)
 	})
 }

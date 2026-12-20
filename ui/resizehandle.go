@@ -26,11 +26,13 @@ func HandleThumbColor(cx *core.Scope) func() core.Style {
 	if !Touch(cx) {
 		return nil
 	}
-	return Filled(ColorsOf(cx).Muted)
+	return func() core.Style { return core.Style{}.WithBg(core.ColorTextMuted) }
 }
 
 // HandleLine is a handle's line, which stays as it is. It is a StyleFunc.
-func HandleLine(cx *core.Scope) func() core.Style { return Filled(ColorsOf(cx).Border) }
+func HandleLine(*core.Scope) func() core.Style {
+	return func() core.Style { return core.Style{}.WithBg(core.ColorBorder) }
+}
 
 // ResizeHandle is base.ResizeHandle with ui's line.
 type ResizeHandle base.ResizeHandle

@@ -184,7 +184,8 @@ func (t Tabs[T]) Render(cx *core.Scope) core.Node {
 		if o.Content == nil {
 			children = nil
 			if o.Icon != nil {
-				children = append(children, Icon(o.Icon, t.Size.mark(), Inherited))
+				sz := t.Size.mark()
+				children = append(children, core.Icon{SVGFunc: o.Icon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}})
 			}
 			if t.OptionsFunc != nil || o.LabelFunc != nil || o.Label != "" {
 				children = append(children, core.Text{ContentFunc: label, MaxLines: 1,

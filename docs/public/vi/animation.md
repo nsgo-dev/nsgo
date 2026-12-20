@@ -13,12 +13,10 @@ Hoạt ảnh đơn giản nhất: `Transition` tạo hoạt ảnh cho kiểu dá
 
 ```go
 core.View{Style: core.Style{
-	Background:  core.RGB(0xffffff),
 	CornerRadius: 12,
-	Transition:  core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionBackground | core.TransitionTransform},
-	Transform:   core.Transform{Scale: 1},
-	Hover:       &core.Style{Transform: core.Transform{Scale: 1.02}, Background: core.RGB(0xf5f5f5)},
-}}
+	Transition:   core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionBackground | core.TransitionTransform},
+	Transform:    core.Transform{Scale: 1},
+}.WithBg(core.ColorSurface).WithHover(core.Style{Transform: core.Transform{Scale: 1.02}}.WithBg(core.ColorSurfaceHover))}
 ```
 
 `Properties` cho biết gì sẽ chuyển động; 0 nghĩa là mọi thứ trừ kích thước và vị trí.
@@ -72,7 +70,7 @@ angle := core.Interpolate(scroll, core.Interpolation{
 freed := core.NewSignal(cx, 0.0)
 cx.Tween(0, 18.7, core.TimingConfig{Duration: 600 * time.Millisecond, Easing: core.BezierEasing(core.EaseOut)}, freed.Set, nil)
 
-core.Text{ContentFunc: func() string { return fmt.Sprintf("%.1f GB can be freed", freed.Get()) }}
+core.Text{ContentFunc: core.Format("%.1f GB can be freed", freed)}
 ```
 
 `cx.RequestAnimationFrame` chạy hàm ở khung hình kế tiếp, cho vòng lặp game; `cx.SetPreferredFrameRate` đặt nhịp.

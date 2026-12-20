@@ -25,9 +25,9 @@ func init() {
 		return column(row(
 			ui.Button{Text: tr("Delete", "删除"), Variant: ui.ButtonOutline, OnPress: remove},
 			ui.Button{Text: tr("Continue", "继续"), Size: ui.SizeLarge, OnPress: next},
-		), core.View{Style: core.Style{Direction: core.Row, Width: core.Pt(240)}, Children: []core.Node{
+		), core.HStack(core.Style{AlignItems: core.AlignStretch, Width: core.Pt(240)},
 			ui.Button{Text: tr("Save", "保存"), Icon: lucide.Check, Flex: 1, OnPress: save},
-		}}, l)
+		), l)
 	})
 	add("button/busy", func(cx *core.Scope) core.Node {
 		tr := words(cx)

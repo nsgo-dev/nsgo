@@ -217,7 +217,7 @@ func chatJumpButton(cx *core.Scope, s *ConversationState, label string, bottom f
 			st.Background = colors.Hover()
 			return st
 		},
-		Children: []core.Node{ui.Icon(lucide.ArrowDown, 16, colors.Text)}}
+		Children: []core.Node{core.Icon{SVGFunc: lucide.ArrowDown, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}.WithColor(core.ColorText)}}}
 	return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), AlignItems: core.AlignCenter},
 		StyleFunc: func() core.Style { return core.Style{Bottom: core.Pt(bottom())} },
 		Children:  []core.Node{ui.Tooltip{Text: label, Trigger: button}}}

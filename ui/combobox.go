@@ -101,7 +101,7 @@ func (c Combobox[T]) render(cx *core.Scope, compact bool) core.Node {
 			in.Style = in.Style.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Padding: core.Edges{Left: 10, Right: 28}})
 			return Input(in)
 		},
-		TriggerButton: Icon(lucide.ChevronDown, iconSize-2, ColorsOf(cx).Muted),
+		TriggerButton: core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(iconSize - 2), Height: core.Pt(iconSize - 2)}.WithColor(core.ColorTextMuted)},
 		TriggerButtonStyle: core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(0), Width: core.Pt(28),
 			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 		PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end, ListStyle: core.Style{MaxHeight: core.Pt(320)}, Empty: emptyList(cx, empty),

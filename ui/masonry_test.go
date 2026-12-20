@@ -143,7 +143,10 @@ func TestMasonryHeightChangeAndChildState(t *testing.T) {
 								return core.Style{Height: core.Pt(h())}
 							},
 							Children: []core.Node{
-								Textf(func() string { return id + ":" + string(rune('0'+clicks.Get())) }, 12, Regular, ColorsOf(cx).Text),
+								core.Text{
+									ContentFunc: func() string { return id + ":" + string(rune('0'+clicks.Get())) },
+									Style:       core.Style{FontSize: 12}.WithColor(core.ColorText),
+								},
 							},
 						}
 					},

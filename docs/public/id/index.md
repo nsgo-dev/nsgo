@@ -9,7 +9,7 @@ NSGo adalah framework antarmuka native lintas platform yang ditulis dalam Go. An
 ```go
 func Root(cx *core.Scope) core.Node {
 	count := core.NewSignal(cx, 0)
-	return core.View{Style: core.Style{Padding: core.All(24), Gap: 12}, Children: []core.Node{
+	return core.VStack(core.Style{Padding: core.All(24), Gap: 12},
 		core.Text{TestID: "presses", ContentFunc: func() string {
 			n := count.Get()
 			if n == 1 {
@@ -18,7 +18,7 @@ func Root(cx *core.Scope) core.Node {
 			return fmt.Sprintf("Pressed %d times", n)
 		}},
 		ui.Button{Text: "Press me", OnPress: func() { count.Update(func(n int) int { return n + 1 }) }},
-	}}
+	)
 }
 ```
 

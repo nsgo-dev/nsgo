@@ -175,7 +175,7 @@ func (tr Tree) Render(cx *core.Scope) core.Node {
 				shown, wasExpanded = id, expanded
 				return s
 			},
-			Children: []core.Node{Icon(lucide.ChevronRight, iconSize-3, Inherited)}}
+			Children: []core.Node{core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(iconSize - 3), Height: core.Pt(iconSize - 3)}}}}
 		content := []core.Node{chevron}
 		if tr.Row != nil {
 			content = append(content, tr.Row(cx, item))

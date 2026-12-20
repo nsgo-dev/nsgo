@@ -29,19 +29,20 @@ func livePulse(cx *core.Scope, running func() bool) *core.AnimatedValue {
 
 // liveDot is a dot with a ring that pulses while the market runs.
 func liveDot(cx *core.Scope, running func() bool, size core.Points) core.Node {
-	colors := ui.ColorsOf(cx)
 	p := livePulse(cx, running)
-	return core.View{Style: core.Style{Width: core.Pt(size * 2.5), Height: core.Pt(size * 2.5), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{
-		core.View{Style: core.Style{Position: core.Absolute, Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2,
-			Animated: &core.AnimatedStyle{Opacity: ui.Lerp(p, 0.55, 0), Scale: ui.Lerp(p, 1, 2.5)}}, StyleFunc: ui.Filled(colors.Accent)},
-		core.View{StyleFunc: func() core.Style {
-			c := colors.Faint
-			if running() {
-				c = colors.Accent
-			}
-			return core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, Background: c()}
-		}},
-	}}
+	return core.VStack(
+		core.Style{Width: core.Pt(size * 2.5), Height: core.Pt(size * 2.5), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+		core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, Position: core.Absolute, Animated: &core.AnimatedStyle{Opacity: ui.Lerp(p, 0.55, 0), Scale: ui.Lerp(p, 1, 2.5)}}.WithBg(core.ColorAccent)},
+		core.View{
+			Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2},
+			StyleFunc: func() core.Style {
+				if running() {
+					return core.Style{}.WithBg(core.ColorAccent)
+				}
+				return core.Style{}.WithBg(ui.ColorFaint)
+			},
+		},
+	)
 }
 
 // scrubbing makes a view a chart that scrubs horizontally: the platform
@@ -122,11 +123,15 @@ func springBar(share func() float64, c func() core.Color, fromRight bool, height
 		if radius < 0 {
 			radius = height / 2
 		}
-		return core.View{OnLayout: func(b core.Bounds) { width = b.Size.Width; place() },
-			Style: core.Style{Height: core.Pt(height), Overflow: core.Hidden, CornerRadius: radius}, Children: []core.Node{
-				core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), CornerRadius: radius,
-					Animated: &core.AnimatedStyle{TranslateX: x}}, StyleFunc: ui.Filled(c)},
-			}}
+		track := core.VStack(
+			core.Style{Height: core.Pt(height), Overflow: core.Hidden, CornerRadius: radius},
+			core.View{
+				Style:     core.Style{CornerRadius: radius, Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Animated: &core.AnimatedStyle{TranslateX: x}},
+				StyleFunc: func() core.Style { return core.Style{}.WithBg(c()) },
+			},
+		)
+		track.OnLayout = func(b core.Bounds) { width = b.Size.Width; place() }
+		return track
 	})
 }
 
@@ -162,32 +167,32 @@ func (c *calmRange) reset() { c.set = false }
 // control) on the right, the content below, a hairline above all but the
 // first.
 func block(cx *core.Scope, title string, noteFn func() string, right core.Node, first bool, children ...core.Node) core.Node {
-	colors := ui.ColorsOf(cx)
-	s := core.Style{Padding: core.Symmetric(14, 16), Gap: 10}
+	v := core.View{Style: core.Style{Padding: core.Symmetric(14, 16), Gap: 10}}
 	if !first {
-		s.Borders = core.Edges{Top: 1}
+		v.Style = v.Style.WithBorderTop(1, ui.ColorLine)
 	}
-	var nodes []core.Node
 	if title != "" {
-		head := []core.Node{core.Text{Content: title, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)}}
+		row := core.HStack(
+			core.Style{Gap: 8, MinHeight: core.Pt(22)},
+			core.Text{Content: title, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexGrow: 1}.WithColor(core.ColorText)},
+		)
 		if noteFn != nil {
-			head = append(head, ui.Textf(noteFn, 12, ui.Regular, colors.Faint))
+			row.Children = append(row.Children, core.Text{ContentFunc: noteFn, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)})
 		}
 		if right != nil {
-			head = append(head, right)
+			row.Children = append(row.Children, right)
 		}
-		nodes = append(nodes, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(22)}, Children: head})
+		v.Children = append(v.Children, row)
 	}
-	return core.View{Style: s, StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}} },
-		Children: append(nodes, children...)}
+	v.Children = append(v.Children, children...)
+	return v
 }
 
 // head is a quiet header for columns: SYMBOL, LAST.
 func head(cx *core.Scope, label string, width core.Points, grow float32, align core.TextAlign) core.Node {
-	colors := ui.ColorsOf(cx)
-	s := core.Style{FlexGrow: grow, FlexShrink: core.Shrink(grow), TextAlign: align, FontSize: 11, LetterSpacing: 0.6}
+	t := core.Text{Content: label, Style: core.Style{FontSize: 11, FlexGrow: grow, FlexShrink: core.Shrink(grow), TextAlign: align, LetterSpacing: 0.6}.WithColor(ui.ColorFaint)}
 	if width > 0 {
-		s.Width = core.Pt(width)
+		t.Style.Width = core.Pt(width)
 	}
-	return core.Text{Content: label, Style: s, StyleFunc: ui.Colored(colors.Faint)}
+	return t
 }

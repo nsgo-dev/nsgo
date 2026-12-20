@@ -142,14 +142,18 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 	}
 	var children []core.Node
 	if b.Icon != nil {
-		glyph, tint := b.IconSize, b.Tint
-		if glyph == 0 {
-			glyph = b.Size.glyph()
+		size, tint := b.IconSize, b.Tint
+		if size == 0 {
+			size = b.Size.glyph()
 		}
 		if tint == nil {
 			tint = fg
 		}
-		children = append(children, IconOf(b.Icon, glyph, tint))
+		children = append(children, core.Icon{
+			SVGFunc:   b.Icon,
+			Style:     core.Style{Width: core.Pt(size), Height: core.Pt(size)},
+			StyleFunc: func() core.Style { return core.Style{Color: tint()} },
+		})
 	}
 	textStyle := core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular}
 	if touch {

@@ -212,10 +212,10 @@ func TestSidebarSectionsChange(t *testing.T) {
 		sections := func() []SidebarSection {
 			var list []SidebarItem
 			for _, id := range items.Get() {
-				list = append(list, SidebarItem{ID: id, Text: id, Content: Text("row "+id, 13, Regular, Inherited), TestID: id})
+				list = append(list, SidebarItem{ID: id, Text: id, Content: core.Text{Content: "row " + id, Style: core.Style{FontSize: 13}}, TestID: id})
 			}
 			return []SidebarSection{{Items: list}, {Title: "Later", Collapsible: true, Items: []SidebarItem{{ID: "z", Text: "z", TestID: "z"}},
-				Trailing: Text(strconv.Itoa(len(list)), 11, Regular, Inherited)}}
+				Trailing: core.Text{Content: strconv.Itoa(len(list)), Style: core.Style{FontSize: 11}}}}
 		}
 		return core.View{Style: core.Style{Height: core.Pt(400)}, Children: []core.Node{
 			Sidebar{Selected: selected.Get, OnSelect: selected.Set, SectionsFunc: sections}}}
@@ -246,7 +246,7 @@ func TestSidebarSectionsChange(t *testing.T) {
 func TestSidebarTrailing(t *testing.T) {
 	app, _ := start(t, desktopEnv, func(*core.Scope) core.Node {
 		sections := sidebarSections(nil, nil)
-		sections[1].Trailing = Text("2", 11, Regular, Inherited)
+		sections[1].Trailing = core.Text{Content: "2", Style: core.Style{FontSize: 11}}
 		return core.View{Style: core.Style{Width: core.Pt(220), Height: core.Pt(400)}, Children: []core.Node{Sidebar{Sections: sections}}}
 	})
 	title := app.Find("role:button Projects")
@@ -278,7 +278,7 @@ func TestSidebarTrailing(t *testing.T) {
 func TestSidebarTitleHoldsItsArrow(t *testing.T) {
 	app, _ := start(t, desktopEnv, func(*core.Scope) core.Node {
 		sections := sidebarSections(nil, nil)
-		sections[1].Trailing = Text("2", 11, Regular, Inherited)
+		sections[1].Trailing = core.Text{Content: "2", Style: core.Style{FontSize: 11}}
 		return core.View{Style: core.Style{Width: core.Pt(220), Height: core.Pt(400)}, Children: []core.Node{Sidebar{Sections: sections}}}
 	})
 	app.Press("role:button Projects")
@@ -330,7 +330,6 @@ func TestSidebarTwoLineItem(t *testing.T) {
 	var selected *core.Signal[string]
 	var done *core.Signal[bool]
 	app, p := start(t, desktopEnv, func(cx *core.Scope) core.Node {
-		colors := ColorsOf(cx)
 		selected = core.NewSignal(cx, "t1")
 		done = core.NewSignal(cx, true)
 		return core.View{Style: core.Style{Width: core.Pt(220), Height: core.Pt(400)}, Children: []core.Node{
@@ -345,10 +344,10 @@ func TestSidebarTwoLineItem(t *testing.T) {
 							TestID:           "t1",
 							Icon:             lucide.Folder,
 							Text:             "Implement masonry layout and compact two-line row",
-							Trailing:         core.View{TestID: "t1-trail", Style: core.Style{Width: core.Pt(24), Height: core.Pt(12)}, Children: []core.Node{Text("2m", 11, Regular, colors.Muted)}},
+							Trailing:         core.View{TestID: "t1-trail", Style: core.Style{Width: core.Pt(24), Height: core.Pt(12)}, Children: []core.Node{core.Text{Content: "2m", Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)}}},
 							SubtitleIcon:     lucide.GitBranch,
 							Subtitle:         "nsgo-dev/nsgo · heron/add-masonry-two-line-row",
-							SubtitleTrailing: core.View{TestID: "t1-sub-trail", Style: core.Style{Width: core.Pt(36), Height: core.Pt(12)}, Children: []core.Node{Text("Open", 11, Regular, colors.Muted)}},
+							SubtitleTrailing: core.View{TestID: "t1-sub-trail", Style: core.Style{Width: core.Pt(36), Height: core.Pt(12)}, Children: []core.Node{core.Text{Content: "Open", Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)}}},
 						},
 						{
 							ID:           "t2",

@@ -25,28 +25,29 @@ import (
 // safeAreaDiagram is the window drawn to scale, with the safe area and
 // the keyboard shaded.
 func safeAreaDiagram(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	tints := ui.TintsOf(cx)
 	fin := ui.FinOf(cx)
 	env := cx.Env()
 	const width = 76
 	scale := func() core.Points { return width / max(1, env.Window().Width) }
 	band := func(pt core.Points) core.Length { return core.Pt(max(0, core.Points(int(pt*scale()+0.5)))) }
-	return core.View{StyleFunc: func() core.Style {
-		hl := ui.Inner(0, 1, 0, core.RGB(0xffffff))
-		if cx.Dark() {
-			hl = ui.Inner(0, 1, 0, ui.White(0.06))
-		}
-		return core.Style{Width: core.Pt(width), Height: core.Pt(core.Points(int(env.Window().Height*scale() + 0.5))), CornerRadius: 14, BorderCurve: core.BorderCurveContinuous,
-			BorderWidth: 1.5, BorderColor: colors.Border(), Background: colors.Surface(), Gradients: fin.Card().Gradients, Shadows: []core.BoxShadow{hl}, Overflow: core.Hidden}
-	}, Children: []core.Node{
-		core.View{StyleFunc: func() core.Style { return core.Style{Height: band(env.SafeArea().Top), Background: tints.Info()} }},
-		core.View{StyleFunc: func() core.Style {
-			return core.Style{FlexGrow: 1, Margin: core.All(6), CornerRadius: 6, BorderWidth: 1, BorderColor: colors.Line(), BorderStyle: core.BorderDashed}
-		}},
-		core.View{StyleFunc: func() core.Style { return core.Style{Height: band(env.KeyboardHeight()), Background: tints.Warn()} }},
-		core.View{StyleFunc: func() core.Style { return core.Style{Height: band(env.SafeArea().Bottom), Background: tints.Info()} }},
-	}}
+	return core.View{
+		Style: core.Style{Width: core.Pt(width), CornerRadius: 14, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden}.WithBorder(1.5, core.ColorBorder).WithBg(core.ColorSurface),
+		StyleFunc: func() core.Style {
+			hl := ui.Inner(0, 1, 0, core.RGB(0xffffff))
+			if cx.Dark() {
+				hl = ui.Inner(0, 1, 0, ui.White(0.06))
+			}
+			return core.Style{Height: core.Pt(core.Points(int(env.Window().Height*scale() + 0.5))),
+				Gradients: fin.Card().Gradients, Shadows: []core.BoxShadow{hl}}
+		},
+		Children: []core.Node{
+			core.View{StyleFunc: func() core.Style { return core.Style{Height: band(env.SafeArea().Top), Background: tints.Info()} }},
+			core.View{Style: core.Style{FlexGrow: 1, Margin: core.All(6), CornerRadius: 6, BorderStyle: core.BorderDashed}.WithBorder(1, ui.ColorLine)},
+			core.View{StyleFunc: func() core.Style { return core.Style{Height: band(env.KeyboardHeight()), Background: tints.Warn()} }},
+			core.View{StyleFunc: func() core.Style { return core.Style{Height: band(env.SafeArea().Bottom), Background: tints.Info()} }},
+		},
+	}
 }
 
 func environmentCard(cx *core.Scope) core.Node {
@@ -57,13 +58,17 @@ func environmentCard(cx *core.Scope) core.Node {
 		return func() string { return itoa(int(f(env.SafeArea()) + 0.5)) }
 	}
 	return Card{Title: tr.SystemEnvironment(), Description: tr.SystemUpdatesWhenTheWindowInsets(), Actions: []core.Node{ui.Badge{Text: tr.SystemLive(), Variant: ui.BadgeSuccess}}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, Gap: 16, AlignItems: core.AlignCenter}, Children: []core.Node{
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 12}, Children: []core.Node{
-				core.View{Style: core.Style{Gap: 2}, Children: []core.Node{
-					ui.Text(tr.SystemWindow(), 12, ui.Regular, colors.Muted),
+		core.HStack(
+			core.Style{Gap: 16},
+			core.VStack(
+				core.Style{FlexGrow: 1, Gap: 12},
+				core.VStack(
+					core.Style{Gap: 2},
+					core.Text{Content: tr.SystemWindow(), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
 					Figure{Value: func() string { w := env.Window(); return fmt.Sprintf("%d × %d", int(w.Width+0.5), int(w.Height+0.5)) }, Unit: "pt"},
-				}},
-				core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
+				),
+				core.HStack(
+					core.Style{AlignItems: core.AlignStretch},
 					core.Dynamic(func(*core.Scope) core.Node {
 						t := ToneNeutral
 						if env.KeyboardHeight() > 0 {
@@ -78,23 +83,28 @@ func environmentCard(cx *core.Scope) core.Node {
 						}
 						return fmt.Sprintf("%.2f×", s)
 					}, Width: core.Pct(50)},
-				}},
-			}},
+				),
+			),
 			safeAreaDiagram(cx),
-		}},
-		core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)},
-		core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+		),
+		core.View{Style: core.Style{Height: core.Pt(1)}.WithBg(ui.ColorLine)},
+		core.VStack(
+			core.Style{Gap: 4},
 			Caption{Label: tr.SystemSafeAreaInsets(), Note: label("pt")},
-			core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
+			core.HStack(
+				core.Style{AlignItems: core.AlignStretch},
 				Stat{Label: tr.SystemTop(), Value: inset(func(e core.Edges) core.Points { return e.Top }), Width: core.Pct(25)},
 				Stat{Label: tr.SystemRight(), Value: inset(func(e core.Edges) core.Points { return e.Right }), Width: core.Pct(25)},
 				Stat{Label: tr.SystemBottom(), Value: inset(func(e core.Edges) core.Points { return e.Bottom }), Width: core.Pct(25)},
 				Stat{Label: tr.SystemLeft(), Value: inset(func(e core.Edges) core.Points { return e.Left }), Width: core.Pct(25)},
-			}},
-		}},
-		core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)},
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 16}, Children: []core.Node{
-			Legend{Color: colors.Info, Label: tr.SystemSafeArea()}, Legend{Color: colors.Warn, Label: tr.SystemKeyboard()}, ui.Spacer{},
+			),
+		),
+		core.View{Style: core.Style{Height: core.Pt(1)}.WithBg(ui.ColorLine)},
+		core.HStack(
+			core.Style{Gap: 16},
+			Legend{Color: colors.Info, Label: tr.SystemSafeArea()},
+			Legend{Color: colors.Warn, Label: tr.SystemKeyboard()},
+			core.Spacer(),
 			ui.Badge{TextFunc: func() string {
 				if env.Dark() {
 					return tr.SystemDarkScheme()
@@ -106,14 +116,13 @@ func environmentCard(cx *core.Scope) core.Node {
 				}
 				return ui.BadgeWarn
 			}},
-		}},
+		),
 	}}
 }
 
 // batteryCard shows the device's charge and charging state, as the system reports them.
 func batteryCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	battery := cx.Env().Battery
 	percent := func() float32 {
 		if b := battery(); b.State != core.BatteryUnknown && b.Level >= 0 {
@@ -133,26 +142,25 @@ func batteryCard(cx *core.Scope) core.Node {
 		return tr.SystemBatteryUnknown()
 	}
 	return Card{Title: tr.SystemBattery(), Description: tr.SystemBatteryDescription(), Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, Gap: 16, AlignItems: core.AlignCenter}, Children: []core.Node{
+		core.HStack(
+			core.Style{Gap: 16},
 			ui.ProgressRing{Value: percent, Size: 48, LabelFunc: state},
-			core.View{Style: core.Style{Gap: 2}, Children: []core.Node{
+			core.VStack(
+				core.Style{Gap: 2},
 				Figure{Value: func() string {
 					if b := battery(); b.State == core.BatteryUnknown || b.Level < 0 {
 						return "—"
 					}
 					return fmt.Sprintf("%d%%", int(percent()+0.5))
 				}},
-				core.Text{ContentFunc: state, StyleFunc: func() core.Style {
-					return core.Style{FontSize: 12, FontWeight: ui.Regular, Color: colors.Muted()}
-				}},
-			}},
-		}},
+				core.Text{ContentFunc: state, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+			),
+		),
 	}}
 }
 
 func statusBarCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	// Until one is picked, the content follows the appearance: light
 	// content on the dark page.
 	picked, chosen := core.NewSignal(cx, false), core.NewSignal(cx, core.StatusBarDark)
@@ -171,10 +179,11 @@ func statusBarCard(cx *core.Scope) core.Node {
 	return Card{Title: tr.SystemStatusBar(), Description: tr.SystemADialogSStatusbarOver(), Children: []core.Node{
 		ui.Tabs[core.StatusBarStyle]{Equal: true, Options: []ui.Option[core.StatusBarStyle]{{Value: core.StatusBarLight, Label: tr.SystemLight()}, {Value: core.StatusBarDark, Label: tr.SystemDark()}, {Value: core.StatusBarAuto, Label: tr.SystemAuto()}}, Value: foreground, OnChange: pick},
 		Row{Children: []core.Node{
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2}, Children: []core.Node{
-				ui.Text(tr.SystemHidden(), 13, ui.Regular, colors.Text),
-				core.Text{ContentFunc: func() string { return fmt.Sprintf("Foreground: %s", names[foreground()]) }, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Muted)},
-			}},
+			core.VStack(
+				core.Style{FlexGrow: 1, Gap: 2},
+				core.Text{Content: tr.SystemHidden(), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+				core.Text{ContentFunc: func() string { return fmt.Sprintf("Foreground: %s", names[foreground()]) }, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}.WithColor(core.ColorTextMuted)},
+			),
 			ui.Switch{Checked: hidden.Get, OnChange: hidden.Set, Label: tr.SystemHideTheStatusBar()},
 		}},
 		ui.Button{Text: tr.SystemPreview(), Icon: lucide.Smartphone, OnPress: func() { open.Set(true) }},
@@ -187,47 +196,61 @@ func statusBarCard(cx *core.Scope) core.Node {
 				return core.StatusBarSetting{Foreground: foreground(), Hidden: h, Animated: core.ToggleOn}
 			},
 			PopupStyle: core.Style{FlexGrow: 1, AlignSelf: core.AlignStretch},
-			Children: []core.Node{core.View{StyleFunc: func() core.Style {
-				// The preview's background: the one its content is for.
-				bg := colors.Background()
-				switch foreground() {
-				case core.StatusBarLight:
-					bg = cx.Theme().Dark.Background
-				case core.StatusBarDark:
-					bg = cx.Theme().Light.Background
-				}
-				return core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 16, Background: bg}
-			}, Children: []core.Node{
-				core.Text{ContentFunc: func() string {
-					return fmt.Sprintf("StatusBar: {Foreground: %s, Hidden: %v}", names[foreground()], hidden.Get())
-				}, StyleFunc: func() core.Style {
-					c := cx.Theme().Light.Text
-					if foreground() == core.StatusBarLight {
-						c = core.RGB(0xffffff)
-					}
-					return core.Style{FontSize: 13, Color: c, FontFamily: ui.Mono}
-				}},
-				ui.Button{Text: tr.SystemClose(), OnPress: func() { open.Set(false) }},
-			}}}},
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 16},
+					StyleFunc: func() core.Style {
+						// The preview's background: the one its content is for.
+						switch foreground() {
+						case core.StatusBarLight:
+							return core.Style{}.WithBg(cx.Theme().Dark.Background)
+						case core.StatusBarDark:
+							return core.Style{}.WithBg(cx.Theme().Light.Background)
+						}
+						return core.Style{}.WithBg(core.ColorBackground)
+					},
+					Children: []core.Node{
+						core.Text{ContentFunc: func() string {
+							return fmt.Sprintf("StatusBar: {Foreground: %s, Hidden: %v}", names[foreground()], hidden.Get())
+						}, Style: core.Style{FontSize: 13, FontFamily: ui.Mono}, StyleFunc: func() core.Style {
+							if foreground() == core.StatusBarLight {
+								return core.Style{}.WithColor(core.RGB(0xffffff))
+							}
+							return core.Style{}.WithColor(cx.Theme().Light.Text)
+						}},
+						ui.Button{Text: tr.SystemClose(), OnPress: func() { open.Set(false) }},
+					},
+				},
+			}},
 	}}
 }
 
 // actionRow is a pressable row with an icon tile, a title, a detail and
 // a chevron.
 func actionRow(cx *core.Scope, first bool, name func() *core.SVG, tint func() core.Color, title, detail string, onPress func()) core.Node {
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
-	return core.View{OnPress: func(core.PressEvent) { onPress() }, Role: core.RoleButton, Label: title, Children: []core.Node{
-		Row{First: first, Children: []core.Node{
-			core.View{StyleFunc: func() core.Style {
-				return fin.Raised().Over(core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 10, BorderWidth: 1, BorderColor: colors.Border(), Background: colors.Raised(),
-					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter})
-			}, Children: []core.Node{ui.Icon(name, 17, tint)}},
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 1, Padding: core.Symmetric(8, 0)}, Children: []core.Node{
-				ui.Text(title, 13, ui.Regular, colors.Text), ui.Text(detail, 12, ui.Regular, colors.Muted)}},
-			ui.Icon(lucide.ChevronRight, 14, colors.Faint),
-		}},
-	}}
+	return core.View{
+		OnPress: func(core.PressEvent) { onPress() },
+		Role:    core.RoleButton,
+		Label:   title,
+		Children: []core.Node{
+			Row{First: first, Children: []core.Node{
+				core.View{
+					Style:     core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorRaised),
+					StyleFunc: func() core.Style { return fin.Raised().Style() },
+					Children: []core.Node{
+						core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(17), Height: core.Pt(17)}, StyleFunc: func() core.Style { return core.Style{}.WithColor(tint()) }},
+					},
+				},
+				core.VStack(
+					core.Style{FlexGrow: 1, Gap: 1, Padding: core.Symmetric(8, 0)},
+					core.Text{Content: title, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+					core.Text{Content: detail, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+				),
+				core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(ui.ColorFaint)},
+			}},
+		},
+	}
 }
 
 func dialogsCard(cx *core.Scope) core.Node {
@@ -295,22 +318,22 @@ func dialogsCard(cx *core.Scope) core.Node {
 				shell.toasts.Show(ui.ToastContent{Title: tr.SystemHelloFromAToast(), Description: tr.SystemBaseSToastmanagerStyledBy()})
 			}),
 		}},
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Edges{Top: 12, Right: 11, Bottom: 11, Left: 11}, MinHeight: core.Pt(44)}, Children: []core.Node{
-			core.Text{Content: tr.SystemAnswer(), Style: core.Style{FlexGrow: 1, FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		core.HStack(
+			core.Style{Gap: 10, Padding: core.Edges{Top: 12, Right: 11, Bottom: 11, Left: 11}, MinHeight: core.Pt(44)},
+			core.Text{Content: tr.SystemAnswer(), Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorTextMuted)},
 			core.Dynamic(func(*core.Scope) core.Node {
 				a := ans.Get()
 				if a.text == "" {
-					return ui.Text(tr.SystemNoneYet(), 13, ui.Regular, colors.Faint)
+					return core.Text{Content: tr.SystemNoneYet(), Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)}
 				}
-				return core.View{Style: core.Style{Animated: &core.AnimatedStyle{Scale: pop}}, Children: []core.Node{ui.Badge{Text: a.text, Variant: a.tone.Badge()}}}
+				return core.VStack(core.Style{Animated: &core.AnimatedStyle{Scale: pop}}, ui.Badge{Text: a.text, Variant: a.tone.Badge()})
 			}),
-		}},
+		),
 	}}
 }
 
 func framesAndTimers(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fps, running, ticks := core.NewSignal(cx, 0), core.NewSignal(cx, false), core.NewSignal(cx, 0)
 	// The beat dot flashes once per tick; the fade runs on the platform.
 	beat := core.NewAnimatedValue(cx, 0)
@@ -349,27 +372,31 @@ func framesAndTimers(cx *core.Scope) core.Node {
 		ui.Timing(cx, beat, 0, core.TimingConfig{Duration: ms(700), Easing: ease(core.EasingQuad, core.EaseModeOut)})
 	})
 	return Card{Title: tr.SystemFramesAndTimers(), Description: tr.SystemRequestanimationframeAfterfunc(), Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, Gap: 12}, Children: []core.Node{
-			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Gap: 2}, Children: []core.Node{
-				ui.Text(tr.SystemFrameRate(), 12, ui.Regular, colors.Muted),
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch, Gap: 12},
+			core.VStack(
+				core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), Gap: 2},
+				core.Text{Content: tr.SystemFrameRate(), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
 				core.Dynamic(func(*core.Scope) core.Node {
 					if running.Get() {
 						return Figure{Value: func() string { return itoa(fps.Get()) }, Unit: "fps", Note: label("live"), Tone: ToneUp}
 					}
 					return Figure{Value: label("–"), Unit: "fps", Note: label("stopped")}
 				}),
-			}},
-			core.View{Style: core.Style{Width: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)},
-			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Gap: 2}, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-					ui.Text(tr.SystemIntervalTicks(), 12, ui.Regular, colors.Muted),
-					core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5,
-						Animated: &core.AnimatedStyle{Opacity: ui.Lerp(beat, 0.25, 1), Scale: ui.Lerp(beat, 1, 1.6)}}, StyleFunc: ui.Filled(colors.Accent)},
-				}},
+			),
+			core.View{Style: core.Style{Width: core.Pt(1)}.WithBg(ui.ColorLine)},
+			core.VStack(
+				core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), Gap: 2},
+				core.HStack(
+					core.Style{Gap: 6},
+					core.Text{Content: tr.SystemIntervalTicks(), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+					core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, Animated: &core.AnimatedStyle{Opacity: ui.Lerp(beat, 0.25, 1), Scale: ui.Lerp(beat, 1, 1.6)}}.WithBg(core.ColorAccent)},
+				),
 				Figure{Value: func() string { return itoa(ticks.Get()) }, Note: label(tr.SystemEvery1S()), Tone: ToneAccent},
-			}},
-		}},
-		core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
+			),
+		),
+		core.VStack(
+			core.Style{Gap: 8},
 			Caption{Label: tr.SystemShareOf120Fps(), Note: func() string {
 				if !running.Get() {
 					return "–"
@@ -382,7 +409,7 @@ func framesAndTimers(cx *core.Scope) core.Node {
 				}
 				return float64(fps.Get()) / 120
 			}, Variant: ui.MeterUp, Marker: 0.5},
-		}},
+		),
 		core.Dynamic(func(*core.Scope) core.Node {
 			if running.Get() {
 				return ui.Button{Text: tr.SystemStopCountingFrames(), Icon: lucide.Pause, OnPress: toggle}
@@ -395,7 +422,6 @@ func framesAndTimers(cx *core.Scope) core.Node {
 // shortcuts are app-level shortcuts, bound while the demo shows.
 func shortcuts(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	n, on, last := core.NewSignal(cx, 0), core.NewSignal(cx, false), core.NewSignal(cx, "")
 	cx.OnKey("mod+k", func() { n.Update(func(c int) int { return c + 1 }); last.Set("mod+k") })
 	cx.OnKey("mod+shift+l", func() { toggled(on); last.Set("mod+shift+l") })
@@ -404,30 +430,35 @@ func shortcuts(cx *core.Scope) core.Node {
 	var rows []core.Node
 	for i, k := range keys {
 		rows = append(rows, Row{First: i == 0, Children: []core.Node{
-			core.Text{Content: k[0], Style: core.Style{Width: core.Pt(120), FontSize: 13, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Accent)},
-			core.Text{Content: k[1], Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Content: k[0], Style: core.Style{Width: core.Pt(120), FontSize: 13, FontFamily: ui.Mono}.WithColor(core.ColorAccent)},
+			core.Text{Content: k[1], Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
 		}})
 	}
 	return Card{Title: tr.SystemKeyboardShortcuts(), Description: tr.SystemScopeOnkeyDesktopsAndHardware(), Children: []core.Node{
-		core.View{Children: rows},
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+		core.VStack(core.Style{}, rows...),
+		core.HStack(
+			core.Style{Gap: 8},
 			core.Dynamic(func(*core.Scope) core.Node {
 				if on.Get() {
 					return ui.Badge{Text: tr.SystemLightOn(), Variant: ui.BadgeSuccess}
 				}
 				return ui.Badge{Text: tr.SystemLightOff()}
 			}),
-			core.View{Style: fill, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
-				ui.Textf(func() string { return tr.SystemCounted(n.Get()) }, 13, ui.Regular, colors.Muted),
-				ui.Spacer{},
-				ui.Textf(func() string {
-					if l := last.Get(); l != "" {
-						return cx.KeyLabel(l)
-					}
-					return "–"
-				}, 13, ui.Regular, colors.Faint),
-			}}}},
-		}},
+			core.VStack(
+				fill,
+				core.HStack(
+					core.Style{AlignItems: core.AlignBaseline, Gap: 8},
+					core.Text{ContentFunc: func() string { return tr.SystemCounted(n.Get()) }, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+					core.Spacer(),
+					core.Text{ContentFunc: func() string {
+						if l := last.Get(); l != "" {
+							return cx.KeyLabel(l)
+						}
+						return "–"
+					}, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+				),
+			),
+		),
 	}}
 }
 
@@ -438,7 +469,6 @@ type jsonPost struct {
 
 func networkCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	type result struct {
 		posts []jsonPost
 		line  string
@@ -485,12 +515,14 @@ func networkCard(cx *core.Scope) core.Node {
 			}
 			var rows []core.Node
 			for i, p := range ps {
-				rows = append(rows, Appear{Index: i, Children: []core.Node{Row{First: i == 0, Children: []core.Node{
-					ui.Text(fmt.Sprintf("#%d", p.ID), 13, ui.Regular, colors.Accent),
-					core.Text{Content: p.Title, MaxLines: 1, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
-				}}}})
+				rows = append(rows, Appear{Index: i, Children: []core.Node{
+					Row{First: i == 0, Children: []core.Node{
+						core.Text{ContentFunc: core.Format("#%d", p.ID), Style: core.Style{FontSize: 13}.WithColor(core.ColorAccent)},
+						core.Text{Content: p.Title, MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
+					}},
+				}})
 			}
-			return core.View{Children: rows}
+			return core.VStack(core.Style{}, rows...)
 		}),
 		core.Dynamic(func(*core.Scope) core.Node {
 			line, t := res.Get().line, res.Get().t
@@ -500,12 +532,14 @@ func networkCard(cx *core.Scope) core.Node {
 			if line == "" {
 				return core.Group{}
 			}
-			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5}, StyleFunc: ui.Filled(t.Shade(cx))},
-				core.Text{Content: line, MaxLines: 2, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(t.Shade(cx))},
-			}}
+			return core.HStack(
+				core.Style{Gap: 8},
+				core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5}.WithBg(t.Role())},
+				core.Text{Content: line, MaxLines: 2, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(t.Role())},
+			)
 		}),
-		core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+		core.HStack(
+			core.Style{AlignItems: core.AlignStretch, Gap: 8},
 			ui.Cell{Child: core.Dynamic(func(*core.Scope) core.Node {
 				l := "http.Get"
 				if loading.Get() {
@@ -516,8 +550,8 @@ func networkCard(cx *core.Scope) core.Node {
 			ui.Cell{Child: ui.Button{Text: "log.Printf", Variant: ui.ButtonSecondary, OnPress: func() {
 				log.Printf("hello from the gallery at %s", time.Now().Format(time.RFC3339))
 			}}},
-		}},
-		ui.Text(tr.SystemLogPrintfShowsInThe(), 12, ui.Regular, colors.Faint),
+		),
+		core.Text{Content: tr.SystemLogPrintfShowsInThe(), Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
 	}}
 }
 
@@ -525,7 +559,6 @@ func networkCard(cx *core.Scope) core.Node {
 // level; phones and the web have no window to command.
 func windowCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	env := cx.Env()
 	small := func(l string, fn func()) core.Node {
 		return ui.Button{Text: l, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: fn}
@@ -535,6 +568,14 @@ func windowCard(cx *core.Scope) core.Node {
 			Note{Text: tr.SystemWindowCommandsNeedADesktop()},
 		}}
 	}
+	noDrag := core.VStack(core.Style{}, small(tr.SystemStillPressable(), func() {}))
+	noDrag.Desktop = core.DesktopViewProps{WindowDrag: core.WindowDragOff}
+	dragBar := core.HStack(
+		core.Style{Height: core.Pt(52), CornerRadius: ui.RadiusControl, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(0, 14)}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+		core.Text{Content: tr.SystemDragTheWindowFromHere(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		noDrag,
+	)
+	dragBar.Desktop = core.DesktopViewProps{WindowDrag: core.WindowDragOn}
 	return Card{Title: tr.SystemWindow(), Description: tr.SystemTitleBarCommandsFrameAnd(), Actions: []core.Node{ui.Badge{Text: tr.SystemNsgo()}}, Children: []core.Node{
 		Caption{Label: tr.SystemTitleBar(), Note: func() string {
 			tb := desktop.TitleBar(cx)
@@ -568,8 +609,12 @@ func windowCard(cx *core.Scope) core.Node {
 			small(tr.SystemHud(), func() { desktop.SetWindowMaterial(cx, desktop.WindowMaterialHUD) }),
 		}},
 		Caption{Label: tr.SystemCommands()},
-		ui.Wrap{Children: []core.Node{small(tr.SystemMinimize(), cx.MinimizeWindow), small(tr.SystemZoom(), cx.ToggleMaximize), small(tr.SystemFullScreen(), cx.ToggleFullScreen),
-			small(tr.SystemAwayFor2S(), func() { desktop.MinimizeWindow(cx); cx.AfterFunc(2*time.Second, func() { desktop.OrderFront(cx) }) })}},
+		ui.Wrap{Children: []core.Node{
+			small(tr.SystemMinimize(), cx.MinimizeWindow),
+			small(tr.SystemZoom(), cx.ToggleMaximize),
+			small(tr.SystemFullScreen(), cx.ToggleFullScreen),
+			small(tr.SystemAwayFor2S(), func() { desktop.MinimizeWindow(cx); cx.AfterFunc(2*time.Second, func() { desktop.OrderFront(cx) }) }),
+		}},
 		Caption{Label: tr.SystemFrameAndLevel()},
 		ui.Wrap{Children: []core.Node{
 			small("640 × 480", func() { desktop.SetWindowFrame(cx, desktop.WindowFrame{Width: 640, Height: 480}) }),
@@ -593,13 +638,7 @@ func windowCard(cx *core.Scope) core.Node {
 			small(tr.SystemFloating(), func() { desktop.SetWindowLevel(cx, desktop.WindowLevelFloating) }),
 			small(tr.SystemDesktop(), func() { desktop.SetWindowLevel(cx, desktop.WindowLevelDesktop) }),
 		}},
-		core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn}, StyleFunc: func() core.Style {
-			return core.Style{Height: core.Pt(52), CornerRadius: ui.RadiusControl, Background: colors.Raised(), BorderWidth: 1, BorderColor: colors.Border(),
-				Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(0, 14)}
-		}, Children: []core.Node{
-			ui.Text(tr.SystemDragTheWindowFromHere(), 13, ui.Regular, colors.Muted),
-			core.View{Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff}, Children: []core.Node{small(tr.SystemStillPressable(), func() {})}},
-		}},
+		dragBar,
 		ui.Button{Text: tr.SystemQuit(), Variant: ui.ButtonDanger, OnPress: cx.Quit},
 	}}
 }
@@ -607,7 +646,6 @@ func windowCard(cx *core.Scope) core.Node {
 // clipboardCard is text, images and files on the clipboard.
 func clipboardCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	clip := core.NewSignal(cx, tr.SystemHelloFromNsgo())
 	status := core.NewSignal(cx, tr.SystemNothingReadYet())
 	image := core.NewSignalFunc(cx, (*core.ClipboardImage)(nil), func(a, b *core.ClipboardImage) bool { return a == b })
@@ -651,7 +689,7 @@ func clipboardCard(cx *core.Scope) core.Node {
 				})
 			}),
 		}},
-		core.Text{ContentFunc: status.Get, TestID: "clipboard-status", Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		core.Text{ContentFunc: status.Get, TestID: "clipboard-status", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 		core.Show{When: func() bool { return image.Get() != nil }, Then: func(*core.Scope) core.Node {
 			return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: image.Get().PNG} }, ResizeMode: core.Contain, Label: tr.SystemPastedImage(), TestID: "pasted-image",
 				Style: imageFrame(cx, core.Style{Width: core.Pt(120), Height: core.Pt(120)}), StyleFunc: frameInk(cx)}
@@ -663,7 +701,6 @@ func clipboardCard(cx *core.Scope) core.Node {
 // appearance.
 func servicesCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	env := cx.Env()
 	opened := core.NewSignal(cx, tr.SystemNothingOpenedYet())
 	open := func(u string) func() {
@@ -705,17 +742,22 @@ func servicesCard(cx *core.Scope) core.Node {
 	names := map[core.Appearance]string{core.AppearanceSystem: tr.SystemTheSystemS(), core.AppearanceLight: "light", core.AppearanceDark: "dark"}
 	return Card{Title: tr.SystemLinksPhotosAndAppearance(), Description: tr.SystemOpenurlPickimagesSetappearance(), Actions: []core.Node{ui.Badge{Text: tr.SystemNsgo()}}, Children: []core.Node{
 		Caption{Label: "OpenURL"},
-		ui.Wrap{Children: []core.Node{small(tr.SystemTheWebsite(), open("https://github.com/nsgo-dev/nsgo")), small(tr.SystemAnEmail(), open("mailto:hello@example.com?subject=Hello%20from%20NSGo")),
-			small(tr.SystemRefusedUrl(), open("javascript:alert(1)"))}},
-		core.Text{ContentFunc: opened.Get, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-		core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)},
+		ui.Wrap{Children: []core.Node{
+			small(tr.SystemTheWebsite(), open("https://github.com/nsgo-dev/nsgo")),
+			small(tr.SystemAnEmail(), open("mailto:hello@example.com?subject=Hello%20from%20NSGo")),
+			small(tr.SystemRefusedUrl(), open("javascript:alert(1)")),
+		}},
+		core.Text{ContentFunc: opened.Get, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		core.View{Style: core.Style{Height: core.Pt(1)}.WithBg(ui.ColorLine)},
 		Caption{Label: "PickImages"},
-		ui.Wrap{Children: []core.Node{small(tr.SystemPickAPhoto(), pick(core.PickOptions{})), small(tr.SystemUpTo4800Px(), pick(core.PickOptions{Multiple: true, Limit: 4, MaxDimension: 800})),
+		ui.Wrap{Children: []core.Node{
+			small(tr.SystemPickAPhoto(), pick(core.PickOptions{})),
+			small(tr.SystemUpTo4800Px(), pick(core.PickOptions{Multiple: true, Limit: 4, MaxDimension: 800})),
 			ui.Button{Text: tr.SystemTakeAPhoto(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: takePhoto, TestID: "take-photo",
-				Disabled: func() bool { return !env.CanTakePhoto() }}}},
+				Disabled: func() bool { return !env.CanTakePhoto() }},
+		}},
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			tr := locales.For(cx)
-			colors := ui.ColorsOf(cx)
 			files := picked.Get()
 			if len(files) == 0 {
 				if why := failed.Get(); why != "" {
@@ -728,26 +770,29 @@ func servicesCard(cx *core.Scope) core.Node {
 			}
 			var tiles []core.Node
 			for i, f := range files {
-				tiles = append(tiles, core.View{Style: core.Style{Gap: 4, Width: core.Pt(100)}, Children: []core.Node{
+				tiles = append(tiles, core.VStack(
+					core.Style{Gap: 4, Width: core.Pt(100)},
 					core.Image{Source: core.ImageSource{Data: f.Data}, ResizeMode: core.Cover, Label: f.Name, TestID: fmt.Sprintf("picked-%d", i),
 						Style: imageFrame(cx, core.Style{Width: core.Pt(100), Height: core.Pt(76)}), StyleFunc: frameInk(cx)},
-					core.Text{Content: f.Name, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Text)},
-					ui.Text(fmt.Sprintf("%.0f × %.0f, %d KB", f.Size.Width, f.Size.Height, (len(f.Data)+512)/1024), 12, ui.Regular, colors.Muted),
-				}})
+					core.Text{Content: f.Name, MaxLines: 1, Style: core.Style{FontSize: 12}.WithColor(core.ColorText)},
+					core.Text{ContentFunc: core.Format("%.0f × %.0f, %d KB", f.Size.Width, f.Size.Height, (len(f.Data)+512)/1024), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+				))
 			}
 			return ui.Wrap{Children: tiles}
 		}),
-		core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)},
+		core.View{Style: core.Style{Height: core.Pt(1)}.WithBg(ui.ColorLine)},
 		Caption{Label: tr.SystemSetappearance(), Note: func() string { return tr.SystemForced() + names[env.Appearance()] }},
-		ui.Wrap{Children: []core.Node{small(tr.SystemSystem(), func() { cx.SetAppearance(core.AppearanceSystem) }), small(tr.SystemLight(), func() { cx.SetAppearance(core.AppearanceLight) }),
-			small(tr.SystemDark(), func() { cx.SetAppearance(core.AppearanceDark) })}},
+		ui.Wrap{Children: []core.Node{
+			small(tr.SystemSystem(), func() { cx.SetAppearance(core.AppearanceSystem) }),
+			small(tr.SystemLight(), func() { cx.SetAppearance(core.AppearanceLight) }),
+			small(tr.SystemDark(), func() { cx.SetAppearance(core.AppearanceDark) }),
+		}},
 	}}
 }
 
 // speechCard is dictation and whether the app is in use.
 func speechCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	env := cx.Env()
 	heard := core.NewSignal(cx, "")
 	status := core.NewSignal(cx, tr.SystemSayAnything())
@@ -773,7 +818,7 @@ func speechCard(cx *core.Scope) core.Node {
 	}
 	return Card{Title: tr.SystemSpeechAndLifecycle(), Description: tr.SystemStartspeechLifecycle(), Actions: []core.Node{ui.Badge{Text: tr.SystemNsgo()}}, Children: []core.Node{
 		Caption{Label: tr.SystemLifecycle(), Note: func() string { return env.Lifecycle().String() }},
-		core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)},
+		core.View{Style: core.Style{Height: core.Pt(1)}.WithBg(ui.ColorLine)},
 		Caption{Label: "StartSpeech"},
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			if !env.CanRecognizeSpeech() {
@@ -784,15 +829,14 @@ func speechCard(cx *core.Scope) core.Node {
 				ui.Button{Text: tr.SystemStopDictating(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: stop, TestID: "stop-dictating"},
 			}}
 		}),
-		core.Text{ContentFunc: heard.Get, TestID: "heard", Style: core.Style{FontSize: 15}, StyleFunc: ui.Colored(colors.Text)},
-		core.Text{ContentFunc: status.Get, TestID: "speech-status", Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		core.Text{ContentFunc: heard.Get, TestID: "heard", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+		core.Text{ContentFunc: status.Get, TestID: "speech-status", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 	}}
 }
 
 // speakCard speaks a sentence in English and one in Japanese, and counts the voices installed for each.
 func speakCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	env := cx.Env()
 	status := core.NewSignal(cx, "")
 	voices := core.NewSignal(cx, "")
@@ -834,15 +878,14 @@ func speakCard(cx *core.Scope) core.Node {
 				ui.Button{Text: tr.SystemStopSpeaking(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: cx.StopSpeaking, TestID: "stop-speaking"},
 			}}
 		}),
-		core.Text{ContentFunc: status.Get, TestID: "speak-status", Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-		core.Text{ContentFunc: voices.Get, TestID: "voice-count", Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		core.Text{ContentFunc: status.Get, TestID: "speak-status", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: voices.Get, TestID: "voice-count", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 	}}
 }
 
 // filesCard is the system's file picker and save dialog.
 func filesCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	picked := core.NewSignalFunc(cx, []core.File(nil), func(a, b []core.File) bool { return false })
 	status := core.NewSignal(cx, tr.SystemFilesArriveOnDiskCopied())
 	pick := func(o core.PickFilesOptions) func() {
@@ -949,59 +992,69 @@ func filesCard(cx *core.Scope) core.Node {
 	small := func(l string, fn func()) core.Node {
 		return ui.Button{Text: l, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: fn}
 	}
+	shareWrap := core.VStack(
+		core.Style{},
+		small(tr.SystemShareATextFile(), func() {
+			if f, ok := note(); ok {
+				share(f)
+			}
+		}),
+	)
+	shareWrap.Ref = &shareButton
 	return Card{Title: tr.SystemFiles2(), Description: tr.SystemPickfilesSavefile(), Actions: []core.Node{ui.Badge{Text: tr.SystemNsgo()}}, Children: []core.Node{
 		Caption{Label: "PickFiles"},
-		ui.Wrap{Children: []core.Node{small(tr.SystemPickAFile(), pick(core.PickFilesOptions{})),
-			small(tr.SystemPdfsAndImages(), pick(core.PickFilesOptions{Multiple: true, Types: []string{"application/pdf", "image/*"}}))}},
+		ui.Wrap{Children: []core.Node{
+			small(tr.SystemPickAFile(), pick(core.PickFilesOptions{})),
+			small(tr.SystemPdfsAndImages(), pick(core.PickFilesOptions{Multiple: true, Types: []string{"application/pdf", "image/*"}})),
+		}},
 		core.Dynamic(func(cx *core.Scope) core.Node {
-			colors := ui.ColorsOf(cx)
 			var rows []core.Node
 			for i, f := range picked.Get() {
-				rows = append(rows, core.Text{Content: fmt.Sprintf("%s · %s · %d KB", f.Name, f.MIME, (f.Size+512)/1024),
-					TestID: fmt.Sprintf("picked-file-%d", i), MaxLines: 1, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Text)})
+				rows = append(rows, core.Text{ContentFunc: core.Format("%s · %s · %d KB", f.Name, f.MIME, (f.Size+512)/1024), TestID: fmt.Sprintf("picked-file-%d", i), MaxLines: 1, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)})
 			}
-			return core.View{Style: core.Style{Gap: 4}, Children: rows}
+			return core.VStack(core.Style{Gap: 4}, rows...)
 		}),
 		Caption{Label: "PickDirectories"},
 		ui.Wrap{Children: []core.Node{small(tr.SystemPickAFolder(), pickFolders)}},
 		core.Dynamic(func(cx *core.Scope) core.Node {
-			colors := ui.ColorsOf(cx)
 			var rows []core.Node
 			for i, row := range folders.Get() {
-				rows = append(rows, core.Text{Content: row,
-					TestID: fmt.Sprintf("picked-folder-%d", i), MaxLines: 1, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Text)})
+				rows = append(rows, core.Text{Content: row, TestID: fmt.Sprintf("picked-folder-%d", i), MaxLines: 1, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)})
 			}
-			return core.View{Style: core.Style{Gap: 4}, Children: rows}
+			return core.VStack(core.Style{Gap: 4}, rows...)
 		}),
-		core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)},
+		core.View{Style: core.Style{Height: core.Pt(1)}.WithBg(ui.ColorLine)},
 		Caption{Label: "SaveFile"},
-		ui.Wrap{Children: []core.Node{small(tr.SystemSaveATextFile(), func() {
-			save(core.SaveOptions{Name: "Hello from NSGo.txt", Data: []byte("Hello from NSGo\n")})
-		}), small(tr.SystemSaveTheFilePicked(), func() {
-			if files := picked.Get(); len(files) > 0 && files[0].Path != "" {
-				save(core.SaveOptions{Name: files[0].Name, Path: files[0].Path})
-			} else {
-				status.Set(tr.SystemPickAFileFirst())
-			}
-		})}},
-		core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)},
+		ui.Wrap{Children: []core.Node{
+			small(tr.SystemSaveATextFile(), func() {
+				save(core.SaveOptions{Name: "Hello from NSGo.txt", Data: []byte("Hello from NSGo\n")})
+			}),
+			small(tr.SystemSaveTheFilePicked(), func() {
+				if files := picked.Get(); len(files) > 0 && files[0].Path != "" {
+					save(core.SaveOptions{Name: files[0].Name, Path: files[0].Path})
+				} else {
+					status.Set(tr.SystemPickAFileFirst())
+				}
+			}),
+		}},
+		core.View{Style: core.Style{Height: core.Pt(1)}.WithBg(ui.ColorLine)},
 		Caption{Label: "OpenFile · Share"},
-		ui.Wrap{Children: []core.Node{small(tr.SystemOpenATextFile(), func() {
-			if f, ok := note(); ok {
-				open(f)
-			}
-		}), core.View{Ref: &shareButton, Children: []core.Node{small(tr.SystemShareATextFile(), func() {
-			if f, ok := note(); ok {
-				share(f)
-			}
-		})}}, small(tr.SystemShareTheFilePicked(), func() {
-			if files := picked.Get(); len(files) > 0 && files[0].Path != "" {
-				share(core.SharedFile{Path: files[0].Path, Name: files[0].Name, MIME: files[0].MIME})
-			} else {
-				status.Set(tr.SystemPickAFileFirst())
-			}
-		})}},
-		core.Text{ContentFunc: status.Get, TestID: "files-status", Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		ui.Wrap{Children: []core.Node{
+			small(tr.SystemOpenATextFile(), func() {
+				if f, ok := note(); ok {
+					open(f)
+				}
+			}),
+			shareWrap,
+			small(tr.SystemShareTheFilePicked(), func() {
+				if files := picked.Get(); len(files) > 0 && files[0].Path != "" {
+					share(core.SharedFile{Path: files[0].Path, Name: files[0].Name, MIME: files[0].MIME})
+				} else {
+					status.Set(tr.SystemPickAFileFirst())
+				}
+			}),
+		}},
+		core.Text{ContentFunc: status.Get, TestID: "files-status", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 	}}
 }
 
@@ -1021,7 +1074,6 @@ func yesNo(tr locales.Messages, yes bool) string {
 // notificationsCard is system notifications, the app's badge, a task's progress on its icon and haptics.
 func notificationsCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	permission := core.NewSignal(cx, "—")
 	shown := core.NewSignal(cx, "")
 	pressed := core.NewSignal(cx, tr.SystemNothingPressed())
@@ -1044,7 +1096,7 @@ func notificationsCard(cx *core.Scope) core.Node {
 		return small(l, "", func() { mobile.PlayHaptic(cx, h) })
 	}
 	line := func() core.Node {
-		return core.View{Style: core.Style{Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)}
+		return core.View{Style: core.Style{Height: core.Pt(1)}.WithBg(ui.ColorLine)}
 	}
 	return Card{Title: tr.SystemNotificationsAndHaptics(), Description: tr.SystemNotificationsHapticsSummary(),
 		Actions: []core.Node{ui.Badge{Text: tr.SystemNsgo()}}, Children: []core.Node{
@@ -1057,8 +1109,8 @@ func notificationsCard(cx *core.Scope) core.Node {
 				small(tr.SystemShowInAMinute(), "schedule-notification", func() { show(false, cx.WallTime().Add(time.Minute)) }),
 				small(tr.SystemCloseNotification(), "close-notification", func() { cx.CloseNotification("gallery") }),
 			}},
-			core.Text{ContentFunc: shown.Get, TestID: "notification-shown", Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-			core.Text{ContentFunc: pressed.Get, TestID: "notification-pressed", Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{ContentFunc: shown.Get, TestID: "notification-shown", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			core.Text{ContentFunc: pressed.Get, TestID: "notification-pressed", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 			line(),
 			Caption{Label: tr.SystemBadge(), Note: func() string { return fmt.Sprint(badge.Get()) }},
 			ui.Wrap{Children: []core.Node{
@@ -1081,9 +1133,12 @@ func notificationsCard(cx *core.Scope) core.Node {
 					return Note{Text: locales.For(cx).SystemNoHapticsHere()}
 				}
 				return ui.Wrap{Children: []core.Node{
-					haptic(tr.SystemSelection(), mobile.HapticSelection), haptic(tr.SystemLightImpact(), mobile.HapticLight),
-					haptic(tr.SystemHeavyImpact(), mobile.HapticHeavy), haptic(tr.SystemSuccess(), mobile.HapticSuccess),
-					haptic(tr.SystemWarning(), mobile.HapticWarning), haptic(tr.SystemError(), mobile.HapticError),
+					haptic(tr.SystemSelection(), mobile.HapticSelection),
+					haptic(tr.SystemLightImpact(), mobile.HapticLight),
+					haptic(tr.SystemHeavyImpact(), mobile.HapticHeavy),
+					haptic(tr.SystemSuccess(), mobile.HapticSuccess),
+					haptic(tr.SystemWarning(), mobile.HapticWarning),
+					haptic(tr.SystemError(), mobile.HapticError),
 				}}
 			}),
 		}}
@@ -1092,7 +1147,6 @@ func notificationsCard(cx *core.Scope) core.Node {
 // authSessionCard signs in through the system's authentication session. Its provider is the redirect itself, which hands a code straight back, so the demo needs no account: desktops open it in the browser and serve it on loopback, and the web in a popup.
 func authSessionCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	result := core.NewSignal(cx, tr.SystemNoneYet())
 	cancel := func() {}
 	signIn := func() {
@@ -1116,14 +1170,13 @@ func authSessionCard(cx *core.Scope) core.Node {
 			ui.Button{Text: tr.SystemSignIn(), Size: ui.SizeSmall, TestID: "auth-sign-in", OnPress: signIn},
 			ui.Button{Text: tr.SystemCancel(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "auth-cancel", OnPress: func() { cancel() }},
 		}},
-		core.Text{ContentFunc: result.Get, TestID: "auth-result", Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		core.Text{ContentFunc: result.Get, TestID: "auth-result", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 	}}
 }
 
 // signInWithAppleCard signs in with Apple, asking for the name and email with a fresh nonce, and checks the state of the credential it gave.
 func signInWithAppleCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	user := core.NewSignal(cx, "")
 	state := core.NewSignal(cx, tr.SystemNoneYet())
 	result := core.NewSignal(cx, tr.SystemNoneYet())
@@ -1168,14 +1221,13 @@ func signInWithAppleCard(cx *core.Scope) core.Node {
 			ui.Button{Text: tr.SystemSignIn(), Size: ui.SizeSmall, TestID: "apple-sign-in", OnPress: signIn},
 			ui.Button{Text: tr.SystemCheck(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "apple-credential-state", OnPress: check},
 		}},
-		core.Text{ContentFunc: result.Get, TestID: "apple-sign-in-result", Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		core.Text{ContentFunc: result.Get, TestID: "apple-sign-in-result", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 	}}
 }
 
 // purchasesCard looks up the gallery's products in the store, buys the first one, finishing it at once as the gallery has no server to verify it, restores what the user owns and shows the transactions the store updates outside a purchase.
 func purchasesCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	// loaded are the products the last lookup found, which Buy buys the first of.
 	var loaded []core.Product
 	listed := core.NewSignal(cx, tr.SystemNoneYet())
@@ -1249,7 +1301,7 @@ func purchasesCard(cx *core.Scope) core.Node {
 			ui.Button{Text: tr.SystemBuy(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "purchase-buy", OnPress: buy},
 			ui.Button{Text: tr.SystemRestore(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "purchase-restore", OnPress: restore},
 		}},
-		core.Text{ContentFunc: result.Get, TestID: "purchase-result", Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		core.Text{ContentFunc: result.Get, TestID: "purchase-result", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 	}}
 }
 
@@ -1259,7 +1311,6 @@ const galleryProduct = "dev.oneo.nsgo.gallery"
 // secretsCard keeps, reads and deletes a value in the platform's secure store, off the engine's goroutine, as the system may ask the user first.
 func secretsCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	result := core.NewSignal(cx, tr.SystemNoneYet())
 	secrets := cx.Secrets()
 	const account = "gallery-demo"
@@ -1297,14 +1348,13 @@ func secretsCard(cx *core.Scope) core.Node {
 			ui.Button{Text: tr.SystemSecretRead(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "secret-read", OnPress: read},
 			ui.Button{Text: tr.SystemSecretDelete(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "secret-delete", OnPress: remove},
 		}},
-		core.Text{ContentFunc: result.Get, TestID: "secret-result", Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		core.Text{ContentFunc: result.Get, TestID: "secret-result", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 	}}
 }
 
 // biometricsCard is the system's enrolled biometric and authentication prompt.
 func biometricsCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	kind := core.NewSignal(cx, tr.SystemNone())
 	result := core.NewSignal(cx, tr.SystemNoneYet())
 	availability := func() {
@@ -1338,6 +1388,6 @@ func biometricsCard(cx *core.Scope) core.Node {
 				})
 			}},
 		}},
-		core.Text{ContentFunc: result.Get, TestID: "biometric-result", Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		core.Text{ContentFunc: result.Get, TestID: "biometric-result", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 	}}
 }

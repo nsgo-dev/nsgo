@@ -163,12 +163,10 @@ func streamingCard(cx *core.Scope) core.Node {
 	return Card{Title: tr.TextviewStreaming(), Description: tr.TextviewAReplyAsAnAi(), Children: []core.Node{
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			tr := locales.For(cx)
-			colors := ui.ColorsOf(cx)
 			on := streaming.Get()
 			var caret core.Node
 			if on {
-				caret = core.View{Style: core.Style{Margin: core.Edges{Left: 2}, Width: core.Pt(8), Height: core.Pt(16), CornerRadius: 2,
-					Animation: core.KeyframeAnimation{Keyframes: core.KeyframesPulse}}, StyleFunc: ui.Filled(colors.Accent)}
+				caret = core.View{Style: core.Style{Margin: core.Edges{Left: 2}, Width: core.Pt(8), Height: core.Pt(16), CornerRadius: 2, Animation: core.KeyframeAnimation{Keyframes: core.KeyframesPulse}}.WithBg(core.ColorAccent)}
 			}
 			return textview.TextView{MarkdownFunc: streamed.Get, StyleOf: readingStyles(cx), Options: textview.Options{Streaming: on}, StreamingCaret: caret,
 				Selectable: true, Highlighter: highlight.New(cx), CodeBlockActions: []textview.CodeAction{{ID: textview.CopyAction, Label: tr.TextviewCopyCode()}}, RenderCodeBlockAction: copyAction, TestID: "streamed"}
@@ -207,7 +205,6 @@ func htmlCard(cx *core.Scope) core.Node {
 
 // chartBlock is a tiny bar chart of a ```chart block's lines ("Mon 12").
 func chartBlock(cx *core.Scope, source string) core.Node {
-	colors := ui.ColorsOf(cx)
 	type bar struct {
 		label string
 		value float64
@@ -230,15 +227,16 @@ func chartBlock(cx *core.Scope, source string) core.Node {
 	}
 	var cols []core.Node
 	for _, b := range bars {
-		cols = append(cols, core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
-			core.View{Style: core.Style{Width: core.Pct(100), CornerRadius: 6, Height: core.Pt(core.Points(b.value / most * 64))}, StyleFunc: ui.Filled(colors.Accent)},
-			ui.Text(b.label, 11, ui.Regular, colors.Muted),
-		}})
+		cols = append(cols, core.VStack(
+			core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), AlignItems: core.AlignCenter, Gap: 4},
+			core.View{Style: core.Style{Width: core.Pct(100), CornerRadius: 6, Height: core.Pt(core.Points(b.value / most * 64))}.WithBg(core.ColorAccent)},
+			core.Text{Content: b.label, Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
+		))
 	}
-	return core.View{StyleFunc: func() core.Style {
-		return core.Style{Height: core.Pt(112), Direction: core.Row, AlignItems: core.AlignEnd, Gap: 8, CornerRadius: 12, BorderWidth: 1, BorderColor: colors.Border(),
-			Background: colors.Inset(), Padding: core.All(12)}
-	}, Children: cols}
+	return core.HStack(
+		core.Style{AlignItems: core.AlignEnd, Height: core.Pt(112), Gap: 8, CornerRadius: 12, Padding: core.All(12)}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorInset),
+		cols...,
+	)
 }
 
 func extensionsCard(cx *core.Scope) core.Node {
@@ -266,26 +264,37 @@ func extensionsCard(cx *core.Scope) core.Node {
 			RenderCustom: func(cx *core.Scope, node textview.Custom) core.Node {
 				switch node.Name {
 				case "mention":
-					return core.View{Style: core.Style{CornerRadius: 10, Padding: core.Symmetric(0, 8), Transform: core.Transform{TranslateY: 4}},
-						StyleFunc: ui.Filled(func() core.Color { return ui.Alpha(sky(), 0.15) }), Children: []core.Node{ui.Text("@"+node.Attributes["1"], 13, ui.Medium, sky)}}
+					return core.View{
+						Style:     core.Style{CornerRadius: 10, Padding: core.Symmetric(0, 8), Transform: core.Transform{TranslateY: 4}},
+						StyleFunc: func() core.Style { return core.Style{}.WithBg(ui.Alpha(sky(), 0.15)) },
+						Children: []core.Node{
+							core.Text{Content: "@" + node.Attributes["1"], Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style { return core.Style{}.WithColor(sky()) }},
+						},
+					}
 				case "chart":
 					return chartBlock(cx, node.Text)
 				case "callout":
-					return core.View{Style: core.Style{Direction: core.Row, Gap: 12, CornerRadius: 12, Padding: core.All(12)},
-						StyleFunc: ui.Filled(func() core.Color { return ui.Alpha(emerald(), 0.1) }), Children: []core.Node{
-							ui.Text("✦", 13, ui.Regular, emerald),
-							core.View{Style: fill, Children: []core.Node{textview.TextView{Document: textview.Document{Blocks: node.Children}, StyleOf: readingStyles(cx)}}},
-						}}
+					return core.View{
+						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Gap: 12, CornerRadius: 12, Padding: core.All(12)},
+						StyleFunc: func() core.Style { return core.Style{}.WithBg(ui.Alpha(emerald(), 0.1)) },
+						Children: []core.Node{
+							core.Text{Content: "✦", Style: core.Style{FontSize: 13}, StyleFunc: func() core.Style { return core.Style{}.WithColor(emerald()) }},
+							core.VStack(fill, textview.TextView{Document: textview.Document{Blocks: node.Children}, StyleOf: readingStyles(cx)}),
+						},
+					}
 				}
 				lbl := node.Attributes["label"]
 				if lbl == "" {
 					lbl = node.Name
 				}
-				return core.View{Style: core.Style{Gap: 4, CornerRadius: 12, BorderWidth: 1, Padding: core.All(12)},
-					StyleFunc: func() core.Style { return core.Style{BorderColor: ui.Alpha(sky(), 0.4)} }, Children: []core.Node{
-						core.Text{Content: lbl, Style: core.Style{FontSize: 12, FontWeight: ui.Semibold, TextTransform: core.TextTransformUppercase, LetterSpacing: 0.6}, StyleFunc: ui.Colored(sky)},
+				return core.View{
+					Style:     core.Style{Gap: 4, CornerRadius: 12, Padding: core.All(12), BorderWidth: 1},
+					StyleFunc: func() core.Style { return core.Style{BorderColor: ui.Alpha(sky(), 0.4)} },
+					Children: []core.Node{
+						core.Text{Content: lbl, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, LetterSpacing: 0.6, TextTransform: core.TextTransformUppercase}, StyleFunc: func() core.Style { return core.Style{}.WithColor(sky()) }},
 						textview.TextView{Document: textview.Document{Blocks: node.Children}, StyleOf: readingStyles(cx)},
-					}}
+					},
+				}
 			}},
 	}}
 }
@@ -299,16 +308,21 @@ const (
 // around a label that stays out.
 func selectionAreaCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
+	noSel := core.Text{Content: tr.TextviewNotSelectable(), Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)}
+	noSel.Selectable = core.SelectableOff
+	selView := core.VStack(
+		core.Style{Gap: 12},
+		textview.TextView{Markdown: tvQuestion, StyleOf: readingStyles(cx)},
+		textview.TextView{Markdown: tvAnswer, StyleOf: readingStyles(cx)},
+		core.HStack(
+			core.Style{AlignItems: core.AlignBaseline, Gap: 8},
+			noSel,
+			core.Text{Content: tr.TextviewAPlainTextJoinsThe(), Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
+		),
+	)
+	selView.Selectable = true
 	return Card{Title: tr.TextviewSelectableView(), Description: tr.TextviewOneSelectionAcrossTextsAnd(), Children: []core.Node{
-		core.View{Selectable: true, Style: core.Style{Gap: 12}, Children: []core.Node{
-			textview.TextView{Markdown: tvQuestion, StyleOf: readingStyles(cx)},
-			textview.TextView{Markdown: tvAnswer, StyleOf: readingStyles(cx)},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
-				core.Text{Content: tr.TextviewNotSelectable(), Selectable: core.SelectableOff, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Faint)},
-				core.Text{Content: tr.TextviewAPlainTextJoinsThe(), Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
-			}},
-		}},
+		selView,
 		Caption{Label: Hint(cx, tr.TextviewLongPressThenMoveThe(), tr.TextviewDragFromTheQuestionInto())},
 	}}
 }

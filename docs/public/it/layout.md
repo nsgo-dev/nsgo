@@ -10,28 +10,27 @@ order: 21
 Ogni elemento è un riquadro in un flexbox, in colonna per impostazione predefinita, come in React Native.
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "One"},
-		core.Text{Content: "Two"},
-	},
-}
+core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+	core.Text{Content: "One"},
+	core.Spacer(),
+	core.Text{Content: "Two"},
+)
 ```
 
-- `Direction`: `Column`, `Row` o le loro forme `Reverse`; `Wrap` distribuisce i figli su più righe.
-- `JustifyContent` posiziona i figli lungo l'asse, `AlignItems` di traverso, `AlignSelf` per un solo figlio.
-- `Gap` li separa. `Padding` e `Margin` accettano `core.All`, `core.Symmetric` o `core.Edges`.
+- `VStack` impila i figli in colonna, `HStack` in riga centrata e `ZStack` in una cella grande quanto il figlio più grande; usa `View` per eventi, ref o altri campi.
+- `Direction` (`Column`, `Row` o le forme `Reverse`) imposta l'asse; `Wrap` manda a capo i figli su più righe.
+- `JustifyContent` dispone i figli lungo l'asse, `AlignItems` trasversalmente, `AlignSelf` per un solo figlio.
+- `Gap` li separa e `Spacer()` occupa lo spazio libero. `Padding` e `Margin` accettano `core.All`, `core.Symmetric` o `core.Edges`.
 
 ## Dimensioni
 
 `Width`, `Height` e i loro `Min` e `Max` accettano `core.Pt` per i punti o `core.Pct` per una percentuale del genitore. `FlexGrow` prende lo spazio libero.
 
 ```go
-core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
+core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 16},
 	core.View{Style: core.Style{Width: core.Pt(220)}},
-	core.View{Style: core.Style{FlexGrow: 1}},
-}}
+	core.Spacer(),
+)
 ```
 
 - Senza dimensioni, un riquadro prende quelle del contenuto.
@@ -88,10 +87,13 @@ Sui pieghevoli, `cx.Env().Geometry()` elenca le regioni in cui una piega divide 
 
 ## Classi Tailwind
 
-`Class` accetta classi Tailwind, con breakpoint che seguono la finestra:
+`core.Box` è una `View` con `Class` e figli; i breakpoint seguono la finestra:
 
 ```go
-core.View{Class: "flex flex-col gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse"}
+core.Box("gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse",
+	core.Text{Content: "One"},
+	core.Text{Content: "Two"},
+)
 ```
 
 Da `sm:` a `2xl:` valgono da 40 a 96 rem di larghezza. `dark:`, `rtl:`, `portrait:`, `ios:`, `android:`, `web:` e altre seguono l'ambiente. Le classi si fondono sotto `Style`.

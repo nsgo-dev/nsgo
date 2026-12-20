@@ -10,12 +10,9 @@ order: 20
 Der Bildschirm ist ein Baum aus Elementen, einfachen Go-Structs. `core` hat die Grundbausteine wie `View`, `Text`, `Image`, `Scroll` und `Input`. `ui` hat die gestylten Steuerelemente wie `Button` und `Select`.
 
 ```go
-core.View{
-	Style: core.Style{Padding: core.All(24), Gap: 12},
-	Children: []core.Node{
-		core.Text{Content: "Hello"},
-	},
-}
+core.VStack(core.Style{Padding: core.All(24), Gap: 12},
+	core.Text{Content: "Hello"},
+)
 ```
 
 Andere Elemente zeigen [Webseiten, Video und die Kamera](web-views.md).

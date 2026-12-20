@@ -150,7 +150,6 @@ rename to store_test.go
 // their lines staged and discarded, and a patch of several files.
 func diffDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
 	oldText, newText := core.NewSignal(cx, diffOld), core.NewSignal(cx, diffNew)
 	unified, patch, wrap := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
@@ -164,60 +163,61 @@ func diffDemo(cx *core.Scope) core.Node {
 	modes := []ui.Option[diff.Inline]{{Value: diff.InlineWordAlt, Label: tr.DiffWords()}, {Value: diff.InlineWord, Label: tr.DiffEachWord()},
 		{Value: diff.InlineChar, Label: tr.DiffCharacters()}, {Value: diff.InlineNone, Label: tr.DiffNone()}}
 	return stagePage(cx,
-		core.View{StyleFunc: func() core.Style {
-			return fin.Card().Over(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset,
-				BorderWidth: 1, BorderColor: colors.Border(), Background: colors.Surface(), Overflow: core.Hidden})
-		}, Children: []core.Node{
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				d := uidiff.View{
-					Ref: ref, TestID: "diff", Language: "go", Unified: unified.Get(), Inline: inline.Get(), SoftWrap: wrap.Get(),
-					RenderRegionActions: func(cx *core.Scope, r diff.Region) core.Node {
-						tr := locales.For(cx)
-						return uidiff.RegionActions{
-							OnStage: func() { ref.AcceptRegion(r); last.Set(tr.DiffStaged()) },
-							OnDiscard: func() {
-								base.ShowAlertDialog(cx, base.AlertDialog{Title: tr.DiffDiscardTheseChanges(), Actions: []core.AlertAction{
-									{Label: tr.DiffCancel(), Role: core.AlertCancel},
-									{Label: tr.DiffDiscard(), Role: core.AlertDestructive},
-								}}, func(label string) {
-									if label == tr.DiffDiscard() {
-										ref.RevertRegion(r)
-										last.Set(tr.DiffDiscarded())
-									}
-								})
-							},
-						}
-					},
-					OnLineSelectionChange: func(r *diff.LineRange) {
-						if r != nil {
-							last.Set(tr.DiffLinesSelected(r.Start+1, r.End+1))
-						}
-					},
-					OnStatsChange: stats.Set,
-					OnChange:      func(c diff.Change) { oldText.Set(c.OldValue); newText.Set(c.NewValue) },
-					OnLineNumberPress: func(l diff.Line) {
-						last.Set(map[diff.Side]string{diff.Old: tr.DiffLineOfOld(l.Line), diff.New: tr.DiffLineOfNew(l.Line)}[l.Side])
-					},
-					OnFileToggle: func(f diff.File) { last.Set(tr.DiffCollapsed(f.Path, onOff(tr, f.Collapsed))) },
-					Style:        core.Style{FlexGrow: 1},
-				}
-				if patch.Get() {
-					d.Language = ""
-					d.RenderRegionActions = nil
-					d.Patch = func() string { return diffPatch }
-					d.RenderSeparator = func(cx *core.Scope, s diff.Separator) core.Node {
-						label := tr.DiffLines(s.Lines)
-						if s.Header != "" {
-							label = "@@ " + strings.TrimSpace(s.Header)
-						}
-						return core.Text{Content: label, MaxLines: 1, Style: core.Style{FontFamily: ui.Mono, FontSize: 11}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Muted)}
+		core.View{
+			Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden}.WithBorder(1, core.ColorBorder).WithBg(core.ColorSurface),
+			StyleFunc: func() core.Style { return fin.Card().Style() },
+			Children: []core.Node{
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					d := uidiff.View{
+						Ref: ref, TestID: "diff", Language: "go", Unified: unified.Get(), Inline: inline.Get(), SoftWrap: wrap.Get(),
+						RenderRegionActions: func(cx *core.Scope, r diff.Region) core.Node {
+							tr := locales.For(cx)
+							return uidiff.RegionActions{
+								OnStage: func() { ref.AcceptRegion(r); last.Set(tr.DiffStaged()) },
+								OnDiscard: func() {
+									base.ShowAlertDialog(cx, base.AlertDialog{Title: tr.DiffDiscardTheseChanges(), Actions: []core.AlertAction{
+										{Label: tr.DiffCancel(), Role: core.AlertCancel},
+										{Label: tr.DiffDiscard(), Role: core.AlertDestructive},
+									}}, func(label string) {
+										if label == tr.DiffDiscard() {
+											ref.RevertRegion(r)
+											last.Set(tr.DiffDiscarded())
+										}
+									})
+								},
+							}
+						},
+						OnLineSelectionChange: func(r *diff.LineRange) {
+							if r != nil {
+								last.Set(tr.DiffLinesSelected(r.Start+1, r.End+1))
+							}
+						},
+						OnStatsChange: stats.Set,
+						OnChange:      func(c diff.Change) { oldText.Set(c.OldValue); newText.Set(c.NewValue) },
+						OnLineNumberPress: func(l diff.Line) {
+							last.Set(map[diff.Side]string{diff.Old: tr.DiffLineOfOld(l.Line), diff.New: tr.DiffLineOfNew(l.Line)}[l.Side])
+						},
+						OnFileToggle: func(f diff.File) { last.Set(tr.DiffCollapsed(f.Path, onOff(tr, f.Collapsed))) },
+						Style:        core.Style{FlexGrow: 1},
 					}
-				} else {
-					d.OldValue, d.NewValue = oldText.Get, newText.Get
-				}
-				return d
-			}),
-		}},
+					if patch.Get() {
+						d.Language = ""
+						d.RenderRegionActions = nil
+						d.Patch = func() string { return diffPatch }
+						d.RenderSeparator = func(cx *core.Scope, s diff.Separator) core.Node {
+							label := tr.DiffLines(s.Lines)
+							if s.Header != "" {
+								label = "@@ " + strings.TrimSpace(s.Header)
+							}
+							return core.Text{Content: label, MaxLines: 1, Style: core.Style{FontFamily: ui.Mono, FontSize: 11}.WithColor(core.ColorTextMuted)}
+						}
+					} else {
+						d.OldValue, d.NewValue = oldText.Get, newText.Get
+					}
+					return d
+				}),
+			},
+		},
 		Section{Title: tr.TerminalOptions(), Note: "diff.View", Children: []core.Node{
 			SwitchRow{Label: tr.DiffShowAPatch(), Code: "Patch", Checked: patch.Get, OnChange: patch.Set},
 			SwitchRow{Label: tr.DiffOneColumn(), Code: "Unified", Checked: unified.Get, OnChange: unified.Set},
@@ -242,10 +242,13 @@ func diffDemo(cx *core.Scope) core.Node {
 		Section{Title: tr.TerminalStatus(), Note: "OnStatsChange", Children: []core.Node{
 			core.Text{Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, SpansFunc: func() []core.Span {
 				s := stats.Get()
-				return []core.Span{{Content: fmt.Sprintf("+%d", s.Added), StyleFunc: ui.Colored(colors.Up)},
-					{Content: " "}, {Content: fmt.Sprintf("−%d", s.Deleted), StyleFunc: ui.Colored(colors.Down)},
-					{Content: " · " + tr.DiffChanges(s.Hunks), StyleFunc: ui.Colored(colors.Muted)}}
+				return []core.Span{
+					{Content: fmt.Sprintf("+%d", s.Added), Style: core.Style{}.WithColor(core.ColorSuccess)},
+					{Content: " "},
+					{Content: fmt.Sprintf("−%d", s.Deleted), Style: core.Style{}.WithColor(ui.ColorDown)},
+					{Content: " · " + tr.DiffChanges(s.Hunks), Style: core.Style{}.WithColor(core.ColorTextMuted)},
+				}
 			}},
-			core.Text{ContentFunc: last.Get, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{ContentFunc: last.Get, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}.WithColor(core.ColorTextMuted)},
 		}})
 }

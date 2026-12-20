@@ -38,7 +38,6 @@ const (
 // the figures beside, in the rings' colors.
 func capacityCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	period := core.NewSignal(cx, 0)
 	periods := []string{tr.ChartsNowPeriod(), tr.ChartsDayPeak(), tr.ChartsWeekPeak()}
 	share := func(r resource) float64 { return r.used[period.Get()] / r.total }
@@ -63,25 +62,27 @@ func capacityCard(cx *core.Scope) core.Node {
 			StyleFunc: func() core.Style { return core.Style{Fill: core.PaintColor(ui.Alpha(color(), 0.13))} }})
 		loads = append(loads, plot.Arc{StartAngle: func() float32 { return 0 }, EndAngle: func() float32 { return float32(share(r) * 2 * math.Pi) }, InnerRadius: in, OuterRadius: out,
 			CornerRadius: ringWidth / 2, StyleFunc: func() core.Style { return core.Style{Fill: core.PaintColor(color())} }})
-		rows = append(rows, core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: ui.Filled(color)},
-				core.Text{Content: r.name, Style: core.Style{FlexGrow: 1, FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
-				core.Text{ContentFunc: func() string { return fixed(share(r)*100, 0) + "%" }, Style: core.Style{FontSize: 15, FontWeight: ui.Semibold, FontVariant: core.FontTabularNums},
-					StyleFunc: ui.Colored(colors.Text)},
-			}},
+		rows = append(rows, core.VStack(
+			core.Style{Gap: 6},
+			core.HStack(
+				core.Style{Gap: 8},
+				core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: func() core.Style { return core.Style{}.WithBg(color()) }},
+				core.Text{Content: r.name, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
+				core.Text{ContentFunc: func() string { return fixed(share(r)*100, 0) + "%" }, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums}.WithColor(core.ColorText)},
+			),
 			core.Text{ContentFunc: func() string {
 				return trimFloat(r.used[period.Get()]) + " / " + trimFloat(r.total) + " " + r.unit
-			}, StyleFunc: axisStyle(cx, core.Style{Margin: core.Edges{Left: 16}})},
-		}})
+			}, Style: axisText(cx).Merge(core.Style{Margin: core.Edges{Left: 16}})},
+		))
 	}
+	centerLabel := core.VStack(
+		core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 2, Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
+		core.Text{ContentFunc: func() string { return fixed(average()*100, 0) + "%" }, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, LetterSpacing: -0.4}.WithColor(core.ColorText)},
+		core.Text{Content: upper(tr.ChartsAvgLoad()), Style: core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8}.WithColor(ui.ColorFaint)},
+	)
+	centerLabel.PointerEvents = core.PointerEventsNone
 	children := append(tracks, loads...)
-	children = append(children, core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0),
-		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 2}, Children: []core.Node{
-		core.Text{ContentFunc: func() string { return fixed(average()*100, 0) + "%" }, Style: core.Style{FontSize: 22, FontWeight: ui.Semibold, LetterSpacing: -0.4, FontVariant: core.FontTabularNums},
-			StyleFunc: ui.Colored(colors.Text)},
-		core.Text{Content: upper(tr.ChartsAvgLoad()), Style: core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8}, StyleFunc: ui.Colored(colors.Faint)},
-	}})
+	children = append(children, centerLabel)
 	layout := core.Style{AlignItems: core.AlignCenter, Gap: 16}
 	figures := core.Style{AlignSelf: core.AlignStretch, JustifyContent: core.JustifyCenter, Gap: 14}
 	if chartPointer() {
@@ -92,7 +93,8 @@ func capacityCard(cx *core.Scope) core.Node {
 		options = append(options, ui.Option[int]{Value: i, Label: p})
 	}
 	return Card{TestID: "card-capacity", Title: tr.ChartsCapacity(), Description: tr.ChartsCapacityNote(), Children: []core.Node{
-		core.View{Style: layout, Children: []core.Node{
+		core.VStack(
+			layout,
 			plot.Plot{
 				TestID:           "capacity-plot",
 				Count:            func() int { return len(resources) },
@@ -109,8 +111,8 @@ func capacityCard(cx *core.Scope) core.Node {
 				Style:    core.Style{Width: core.Pt(size), Height: core.Pt(size)},
 				Children: children,
 			},
-			core.View{Style: figures, Children: rows},
-		}},
+			core.VStack(figures, rows...),
+		),
 		chartSwitch(tr.ChartsPeriod(), 260, period.Get, period.Set, options...),
 	}}
 }
@@ -158,7 +160,6 @@ func portion(k float64) string { return fixed(k/regionsTotal*100, 1) + "%" }
 // outside at the ends of leader lines in the slices' colors.
 func revenueCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	hover := core.NewSignal(cx, -1)
 	donut := core.NewSignal(cx, true)
 	// The ring's size, its rim 8 points in (room for the lift), the gaps
@@ -190,22 +191,27 @@ func revenueCard(cx *core.Scope) core.Node {
 		if chartPointer() {
 			height = 30
 		}
-		legend = append(legend, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(height), Padding: core.Symmetric(0, 8), CornerRadius: 6,
-			Transition: core.Transition{Duration: ms(150), Properties: core.TransitionOpacity | core.TransitionBackground}},
+		legend = append(legend, core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(height), Padding: core.Symmetric(0, 8), CornerRadius: 6, Transition: core.Transition{Duration: ms(150), Properties: core.TransitionOpacity | core.TransitionBackground}},
 			StyleFunc: func() core.Style {
 				s := core.Style{Opacity: core.Alpha(1)}
 				if h := hover.Get(); h == i {
-					s.Background = ui.Alpha(colors.Text(), 0.05)
+					s = s.WithBg(core.ColorText.Faded(0.05))
 				} else if h >= 0 {
 					s.Opacity = core.Alpha(0.45)
 				}
 				return s
-			}, Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 2}, StyleFunc: ui.Filled(chartSeriesColor(cx, i))},
-				core.Text{Content: r.name, Style: core.Style{NumberOfLines: 1, FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
-				core.Text{Content: money(r.revenue), Style: core.Style{FontSize: 13, FontVariant: core.FontTabularNums, TextAlign: core.TextAlignEnd}, StyleFunc: ui.Colored(colors.Text)},
-				core.Text{Content: portion(r.revenue), Style: core.Style{Width: core.Pt(48), FontSize: 13, FontVariant: core.FontTabularNums, TextAlign: core.TextAlignEnd}, StyleFunc: ui.Colored(colors.Muted)},
-			}})
+			},
+			Children: []core.Node{
+				core.View{
+					Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 2},
+					StyleFunc: func() core.Style { return core.Style{}.WithBg(chartSeriesColor(cx, i)()) },
+				},
+				core.Text{Content: r.name, MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
+				core.Text{Content: money(r.revenue), Style: core.Style{FontSize: 13, FontVariant: core.FontTabularNums, TextAlign: core.TextAlignEnd}.WithColor(core.ColorText)},
+				core.Text{Content: portion(r.revenue), Style: core.Style{Width: core.Pt(48), FontSize: 13, FontVariant: core.FontTabularNums, TextAlign: core.TextAlignEnd}.WithColor(core.ColorTextMuted)},
+			},
+		})
 	}
 	layout := core.Style{Wrap: core.Wrap, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 16}
 	legendStyle := core.Style{AlignSelf: core.AlignStretch, FlexGrow: 1, JustifyContent: core.JustifyCenter, Gap: 2}
@@ -217,10 +223,35 @@ func revenueCard(cx *core.Scope) core.Node {
 	if chartPointer() {
 		button.AlignSelf, flex = core.AlignStart, 0
 	}
+	holeLabel := core.View{
+		Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 2, Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Transition: core.Transition{Duration: ms(300), Properties: core.TransitionOpacity}},
+		StyleFunc: func() core.Style {
+			if donut.Get() {
+				return core.Style{Opacity: core.Alpha(1)}
+			}
+			return core.Style{Opacity: core.Alpha(0)}
+		},
+		Children: []core.Node{
+			core.Text{ContentFunc: func() string {
+				if r, ok := shown(); ok {
+					return upper(r.name)
+				}
+				return upper(tr.ChartsTotal())
+			}, Style: core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8}.WithColor(ui.ColorFaint)},
+			core.Text{ContentFunc: func() string {
+				if r, ok := shown(); ok {
+					return money(r.revenue)
+				}
+				return money(regionsTotal)
+			}, Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, LetterSpacing: -0.4}.WithColor(core.ColorText)},
+		},
+	}
+	holeLabel.PointerEvents = core.PointerEventsNone
 	return Card{TestID: "card-revenue", Title: tr.ChartsRevenue(), Description: tr.ChartsRevenueNote(), Children: []core.Node{
 		// The legend sits beside the ring where the card has room for its
 		// names and below it where it has not, never cutting a name short.
-		core.View{Style: layout, Children: []core.Node{
+		core.VStack(
+			layout,
 			plot.Plot{
 				TestID: "revenue-plot",
 				Y:      func() []float64 { return column(regions, func(r region) float64 { return r.revenue }) },
@@ -271,53 +302,36 @@ func revenueCard(cx *core.Scope) core.Node {
 						},
 						LabelGap: 10,
 						LabelStyleFunc: func() core.Style {
-							return core.Style{Padding: core.Symmetric(0, 4), FontSize: 11, FontFamily: ui.Mono, Color: colors.Muted(), FontVariant: core.FontTabularNums}
+							return core.Style{Padding: core.Symmetric(0, 4), FontSize: 11, FontFamily: ui.Mono, FontVariant: core.FontTabularNums}.WithColor(core.ColorTextMuted)
 						},
 						LabelLineStyleOf: func(row int) core.Style {
 							return core.Style{Stroke: core.PaintColor(chartSeries(cx)[row%5]), StrokeWidth: 1}
 						},
 					},
 					// The total in the hole fades as it opens and closes.
-					core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0),
-						AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 2, Transition: core.Transition{Duration: ms(300), Properties: core.TransitionOpacity}},
-						StyleFunc: func() core.Style {
-							if donut.Get() {
-								return core.Style{Opacity: core.Alpha(1)}
-							}
-							return core.Style{Opacity: core.Alpha(0)}
-						}, Children: []core.Node{
-							core.Text{ContentFunc: func() string {
-								if r, ok := shown(); ok {
-									return upper(r.name)
-								}
-								return upper(tr.ChartsTotal())
-							}, Style: core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8}, StyleFunc: ui.Colored(colors.Faint)},
-							core.Text{ContentFunc: func() string {
-								if r, ok := shown(); ok {
-									return money(r.revenue)
-								}
-								return money(regionsTotal)
-							}, Style: core.Style{FontSize: 20, FontWeight: ui.Semibold, LetterSpacing: -0.4, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Text)},
-						}},
+					holeLabel,
 				},
 			},
-			core.View{Style: legendStyle, Children: legend},
-		}},
-		core.View{Style: button, Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-			text := tr.ChartsShowAsPie()
-			if !donut.Get() {
-				text = tr.ChartsShowAsDonut()
-			}
-			size := ui.SizeSmall
-			if !chartPointer() {
-				size = ui.SizeDefault
-			}
-			return ui.Button{Text: text, Variant: ui.ButtonSecondary, Size: size, Flex: flex, OnPress: func() {
-				cx.Batch(func() {
-					donut.Set(!donut.GetUntracked())
-					hover.Set(-1)
-				})
-			}}
-		})}},
+			core.VStack(legendStyle, legend...),
+		),
+		core.VStack(
+			button,
+			core.Dynamic(func(*core.Scope) core.Node {
+				text := tr.ChartsShowAsPie()
+				if !donut.Get() {
+					text = tr.ChartsShowAsDonut()
+				}
+				size := ui.SizeSmall
+				if !chartPointer() {
+					size = ui.SizeDefault
+				}
+				return ui.Button{Text: text, Variant: ui.ButtonSecondary, Size: size, Flex: flex, OnPress: func() {
+					cx.Batch(func() {
+						donut.Set(!donut.GetUntracked())
+						hover.Set(-1)
+					})
+				}}
+			}),
+		),
 	}}
 }

@@ -499,14 +499,14 @@ func TestCommandFilterRecyclesRowsWithoutWarning(t *testing.T) {
 					item.Leading = core.Text{Content: "★"}
 					item.Trailing = Badge{Text: fmt.Sprintf("Tag %02d", i)}
 				case 1:
-					item.Leading = Icon(lucide.Check, 14, colors.Muted)
+					item.Leading = core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)}
 					item.Trailing = core.Text{Content: fmt.Sprintf("#%02d", i)}
 				case 2:
 					item.Leading = core.View{TestID: fmt.Sprintf("dot-%02d", i), Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, Background: colors.Accent()}}
-					item.Trailing = Icon(lucide.ArrowRight, 14, colors.Muted)
+					item.Trailing = core.Icon{SVGFunc: lucide.ArrowRight, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)}
 				default:
 					// Keeps Icon visible (Leading == nil) with a text trailing label.
-					item.Trailing = Text(fmt.Sprintf("End %02d", i), 11, Regular, colors.Muted)
+					item.Trailing = core.Text{Content: fmt.Sprintf("End %02d", i), Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)}
 				}
 				items = append(items, item)
 			}
@@ -537,7 +537,7 @@ func TestCommandFilterRecyclesRowsWithoutWarning(t *testing.T) {
 			app.Find(want)
 		}
 
-		// Clear and filter to case 3 (Icon without Leading + ui.Text trailing).
+		// Clear and filter to case 3 (Icon without Leading + core.Label trailing).
 		app.Key("escape")
 		app.Settle()
 		app.Type("role:textbox", "5")

@@ -10,14 +10,9 @@ order: 22
 `core.Style` はボックスのレイアウト、見た目、テキストを 1 つの Go の値にまとめます。設定しないフィールドは未設定のままなので、スタイルは重ねられます。`Merge` は後のスタイルが設定したものだけを取り、子はテキストのフィールドを継承します。
 
 ```go
-card := core.Style{
-	Background: core.RGB(0xffffff),
-	CornerRadius: 12,
-	Padding: core.All(16),
-	Gap: 12,
-	BorderWidth: 1,
-	BorderColor: core.RGBA(0x000000, 0.1),
-}
+card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
+	WithBg(core.ColorSurface).
+	WithBorder(1, core.ColorBorder)
 ```
 
 - **色**：`core.RGB`、`core.RGBA`、`core.ParseColor`。`core.Transparent` で消します。
@@ -65,7 +60,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - 環境のバリアント：`dark:`、`rtl:`、`pointer-fine:`、`pointer-coarse:`。
 - コンテナクエリ：`@container` でビューがコンテナになり、`@md:`、`@max-md:`、`@[480px]:` はウィンドウではなくその幅に従います。
 - `[&_svg]:size-4` や `has-[>svg]:px-3` などの任意セレクタは NSGo の要素に一致します。
-- パレットのロールを色として使えます：`bg-accent`、`text-text-muted/70`。
+- パレットのロールを色として使えます：`bg-surface`、`hover:bg-surface-hover`、`bg-accent`、`text-text-muted/70`。
 
 ## テーマ
 
@@ -87,16 +82,22 @@ cx.SetTheme(theme)
 
 ## コンポーネントの色
 
-色は `StyleFunc` の中で読みます。テーマや外観が変わると再実行されます。
+セマンティックカラーを `Style` のヘルパー（`WithBg`、`WithColor`、`WithBorder`、`WithBorderColor`、`WithHover`、`WithActive`、`WithSelected`、`WithFocusVisible`）に渡すと、`StyleFunc` なしでテーマや外観の変化に追従します。
 
 ```go
-colors := ui.ColorsOf(cx)
-core.Text{Content: "Hello", StyleFunc: func() core.Style {
-	return core.Style{Color: colors.Text(), FontSize: 15}
-}}
+row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
+	WithBg(core.ColorSurface).
+	WithBorder(1, core.ColorBorder).
+	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+
+core.HStack(row,
+	core.Text{Content: "Hello", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+)
 ```
 
-`ui.ColorsOf(cx)` は `ui` の色ロールを、`ui.TintsOf(cx)` はその半透明の塗りを返します。
+- `core.Color*`（`ColorBackground`、`ColorSurface`、`ColorText`、`ColorTextMuted`、`ColorBorder`、`ColorAccent`、`ColorDanger` など）と `ui.Color*`（`ColorInset`、`ColorRaised`、`ColorLine`、`ColorFaint`、`ColorCode` など）はコミット時にスコープのパレットから解決され、`StyleFunc` なしでライト・ダーク・カスタムテーマに追従します。
+- `core.ThemeColor("card")` は任意の `Palette.Colors` トークン（shadcn/ui 名を含む）を参照し、`.Faded(0.15)` は色のアルファを倍率調整します。
+- 動的な混色やシグナル連動の色には、`StyleFunc` 内で `ui.ColorsOf(cx)`（および `ui.TintsOf(cx)`）を読み取ります。
 
 ## カーソル
 

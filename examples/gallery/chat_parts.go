@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -17,19 +16,21 @@ import (
 
 // caret is the streaming caret: a thin bar in the accent's color, as tall
 // as the line's letters and centered on them, that pulses on the platform.
-func caret(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{Style: core.Style{Width: core.Pt(2), Height: core.Pt(16), Margin: core.Edges{Left: 3}, CornerRadius: 1, VerticalAlign: core.VerticalAlignMiddle,
-		Animation: core.KeyframeAnimation{Keyframes: core.KeyframesPulse, Duration: ms(1000)}}, StyleFunc: ui.Filled(colors.Accent)}
+func caret(_ *core.Scope) core.Node {
+	return core.View{Style: core.Style{Width: core.Pt(2), Height: core.Pt(16), Margin: core.Edges{Left: 3}, CornerRadius: 1, VerticalAlign: core.VerticalAlignMiddle, Animation: core.KeyframeAnimation{Keyframes: core.KeyframesPulse, Duration: ms(1000)}}.WithBg(core.ColorAccent)}
 }
 
 // dateSeparator is a row between days.
-func dateSeparator(cx *core.Scope, lbl func() string) core.Node {
-	colors := ui.ColorsOf(cx)
-	line := core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(12, 16)}, Children: []core.Node{
-		line, ui.Textf(lbl, 12, ui.Medium, colors.Faint), line,
-	}}
+func dateSeparator(_ *core.Scope, lbl func() string) core.Node {
+	line := func() core.Node {
+		return core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1)}.WithBg(ui.ColorLine)}
+	}
+	return core.HStack(
+		core.Style{Gap: 12, Padding: core.Symmetric(12, 16)},
+		line(),
+		core.Text{ContentFunc: lbl, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium}.WithColor(ui.ColorFaint)},
+		line(),
+	)
 }
 
 // fileKind is the extension of a file's name, "file" without one.
@@ -50,43 +51,53 @@ func toolBody(cx *core.Scope, t func() chatTool) core.Node {
 		return core.Show{When: done, Then: func(*core.Scope) core.Node {
 			var rows []core.Node
 			for i, s := range t().sources {
-				rows = append(rows, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Height: core.Pt(48)}, Children: []core.Node{
-					core.View{Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-						StyleFunc: ui.Filled(func() core.Color { return s.tone.Tint(cx) }),
-						Children:  []core.Node{ui.Text(strings.ToUpper(s.site[:1]), 12, ui.Bold, s.tone.Shade(cx))}},
-					core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 1}, Children: []core.Node{
-						core.Text{Content: s.title, MaxLines: 1, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
-						ui.Text(s.site, 12, ui.Regular, colors.Faint),
-					}},
-					ui.Text(itoa(i+1), 12, ui.Regular, colors.Faint),
-				}})
+				rows = append(rows, core.HStack(
+					core.Style{Gap: 12, Height: core.Pt(48)},
+					core.View{
+						Style:     core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+						StyleFunc: func() core.Style { return core.Style{}.WithBg(s.tone.Tint(cx)) },
+						Children: []core.Node{
+							core.Text{Content: strings.ToUpper(s.site[:1]), Style: core.Style{FontSize: 12, FontWeight: core.FontWeightBold}.WithColor(s.tone.Role())},
+						},
+					},
+					core.VStack(
+						core.Style{FlexGrow: 1, Gap: 1},
+						core.Text{Content: s.title, MaxLines: 1, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+						core.Text{Content: s.site, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+					),
+					core.Text{Content: itoa(i + 1), Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+				))
 			}
-			return core.View{Children: rows}
+			return core.VStack(core.Style{}, rows...)
 		}}
 	case "weather":
 		return core.Show{When: done, Then: func(*core.Scope) core.Node {
 			w := t()
 			var bars []core.Node
 			for i, temp := range w.hours {
-				c := colors.Raised
+				c := ui.ColorRaised
 				if i == 0 {
-					c = colors.Warn
+					c = core.ColorWarning
 				}
-				bars = append(bars, core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
-					core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pt(core.Points(6 + (temp-w.low)*3)), CornerRadius: 3}, StyleFunc: ui.Filled(c)},
-					ui.Text(fmt.Sprintf("%dh", (17+i)%24), 11, ui.Regular, colors.Faint),
-				}})
+				bars = append(bars, core.VStack(
+					core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), AlignItems: core.AlignCenter, Gap: 4},
+					core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pt(core.Points(6 + (temp-w.low)*3)), CornerRadius: 3}.WithBg(c)},
+					core.Text{ContentFunc: core.Format("%dh", (17+i)%24), Style: core.Style{FontSize: 11}.WithColor(ui.ColorFaint)},
+				))
 			}
-			return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 12}, Children: []core.Node{
-					core.Text{Content: fmt.Sprintf("%d°", w.temp), Style: core.Style{FontSize: 40, FontWeight: ui.Semibold, LetterSpacing: -1}, StyleFunc: ui.Colored(colors.Text)},
-					core.View{Style: core.Style{FlexGrow: 1, Padding: core.Edges{Bottom: 7}, Gap: 2}, Children: []core.Node{
-						ui.Text(w.condition, 13, ui.Regular, colors.Text),
-						ui.Text(fmt.Sprintf("H %d°  L %d°", w.high, w.low), 13, ui.Regular, colors.Muted),
-					}},
-				}},
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 6, Height: core.Pt(44)}, Children: bars},
-			}}
+			return core.VStack(
+				core.Style{Gap: 12},
+				core.HStack(
+					core.Style{AlignItems: core.AlignEnd, Gap: 12},
+					core.Text{ContentFunc: core.Format("%d°", w.temp), Style: core.Style{FontSize: 40, FontWeight: core.FontWeightSemibold, LetterSpacing: -1}.WithColor(core.ColorText)},
+					core.VStack(
+						core.Style{FlexGrow: 1, Padding: core.Edges{Bottom: 7}, Gap: 2},
+						core.Text{Content: w.condition, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+						core.Text{ContentFunc: core.Format("H %d°  L %d°", w.high, w.low), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+					),
+				),
+				core.HStack(core.Style{AlignItems: core.AlignEnd, Gap: 6, Height: core.Pt(44)}, bars...),
+			)
 		}}
 	}
 	codeColor := func() core.Color {
@@ -95,42 +106,47 @@ func toolBody(cx *core.Scope, t func() chatTool) core.Node {
 		}
 		return colors.Code()
 	}
-	return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-		core.View{Style: core.Style{Padding: core.All(12)}, StyleFunc: ui.Filled(colors.Inset), Children: []core.Node{
-			core.Text{Content: t().code, Selectable: core.SelectableOn, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, LineHeight: 18}, StyleFunc: ui.Colored(codeColor)},
-		}},
+	codeText := core.Text{Content: t().code, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, LineHeight: 18}, StyleFunc: func() core.Style { return core.Style{}.WithColor(codeColor()) }}
+	codeText.Selectable = core.SelectableOn
+	return core.VStack(
+		core.Style{Gap: 8},
+		core.VStack(core.Style{Padding: core.All(12)}.WithBg(ui.ColorInset), codeText),
 		core.Show{When: done, Then: func(*core.Scope) core.Node {
 			c := t()
-			return core.View{StyleFunc: func() core.Style {
-				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(0, 12), Height: core.Pt(44),
-					Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: colors.Line()}}
-			}, Children: []core.Node{
-				ui.Text(tr.ChatOutput(), 13, ui.Regular, colors.Muted),
-				core.Text{Content: c.output, Selectable: core.SelectableOn, Style: core.Style{FlexGrow: 1, FontFamily: ui.Mono, FontSize: 13}, StyleFunc: ui.Colored(colors.Up)},
-				ui.Text(fmt.Sprintf("exit 0 · %d ms", c.ms), 12, ui.Regular, colors.Faint),
-			}}
+			outText := core.Text{Content: c.output, Style: core.Style{FlexGrow: 1, FontFamily: ui.Mono, FontSize: 13}.WithColor(core.ColorSuccess)}
+			outText.Selectable = core.SelectableOn
+			return core.HStack(
+				core.Style{Gap: 10, Padding: core.Symmetric(0, 12), Height: core.Pt(44)}.WithBorderTop(1, ui.ColorLine),
+				core.Text{Content: tr.ChatOutput(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+				outText,
+				core.Text{ContentFunc: core.Format("exit 0 · %d ms", c.ms), Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+			)
 		}},
-	}}
+	)
 }
 
 // errorRow is the reply's error: what went wrong and a Retry button.
 func errorRow(cx *core.Scope, message func() string, onRetry func()) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
-	return core.View{StyleFunc: func() core.Style {
-		return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.All(12), CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous,
-			Background: ToneDanger.Tint(cx), BorderWidth: 1, BorderColor: ui.Alpha(colors.Danger(), 0.32)}
-	}, Children: []core.Node{
-		ui.Icon(lucide.CircleAlert, 18, colors.Danger),
-		core.Text{ContentFunc: message, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13, LineHeight: 19}, StyleFunc: ui.Colored(colors.Text)},
-		ui.Press{OnPress: onRetry, Label: tr.ChatRetry(), Children: []core.Node{core.View{StyleFunc: func() core.Style {
-			return fin.Light().Over(core.Style{Height: core.Pt(36), Padding: core.Symmetric(0, 14), CornerRadius: 18,
-				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Background: colors.Light()})
-		}, Children: []core.Node{
-			ui.Icon(lucide.RefreshCw, 14, colors.OnLight), ui.Text(tr.ChatRetry(), 13, ui.Semibold, colors.OnLight),
-		}}}},
-	}}
+	return core.View{
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.All(12), CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous}.WithBorder(1, core.ColorDanger.Faded(0.32)),
+		StyleFunc: func() core.Style { return core.Style{}.WithBg(ToneDanger.Tint(cx)) },
+		Children: []core.Node{
+			core.Icon{SVGFunc: lucide.CircleAlert, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}.WithColor(core.ColorDanger)},
+			core.Text{ContentFunc: message, Style: core.Style{FlexGrow: 1, FontSize: 13, LineHeight: 19}.WithColor(core.ColorText)},
+			ui.Press{OnPress: onRetry, Label: tr.ChatRetry(), Children: []core.Node{
+				core.View{
+					Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(36), Padding: core.Symmetric(0, 14), CornerRadius: 18, Gap: 6}.WithBg(ui.ColorLight),
+					StyleFunc: func() core.Style { return fin.Light().Style() },
+					Children: []core.Node{
+						core.Icon{SVGFunc: lucide.RefreshCw, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(ui.ColorOnLight)},
+						core.Text{Content: tr.ChatRetry(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(ui.ColorOnLight)},
+					},
+				},
+			}},
+		},
+	}
 }
 
 // chatStyles is a reply's typography at a chat's scale: tighter than a
@@ -138,7 +154,7 @@ func errorRow(cx *core.Scope, message func() string, onRetry func()) core.Node {
 func chatStyles(cx *core.Scope) func(textview.Part) core.Style {
 	return partStyles(cx, func() textview.Styles {
 		s := readingParts(cx)
-		s[textview.PartRoot] = core.Style{Gap: 12, FontSize: 13, LineHeight: 22, Color: ui.ColorsOf(cx).Text()}
+		s[textview.PartRoot] = core.Style{Gap: 12, FontSize: 13, LineHeight: 22}.WithColor(core.ColorText)
 		s[textview.PartHeading1] = core.Style{FontSize: 20, LineHeight: 26}
 		s[textview.PartHeading2] = core.Style{FontSize: 15, LineHeight: 22}
 		s[textview.PartHeading3] = core.Style{FontSize: 13, LineHeight: 22}
@@ -161,7 +177,8 @@ func chatMarkdown(md func() string, streaming func() bool) core.Node {
 		// The viewer is made on the first press, and kept for its fade out.
 		used := core.NewSignal(cx, false)
 		hl := highlight.New(cx)
-		return core.View{Children: []core.Node{
+		return core.VStack(
+			core.Style{},
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				tr := locales.For(cx)
 				on := streaming()
@@ -177,6 +194,6 @@ func chatMarkdown(md func() string, streaming func() bool) core.Node {
 			core.Show{When: used.Get, Then: func(cx *core.Scope) core.Node {
 				return imageViewer(cx, viewing.Get, func() { viewing.Set(textview.Image{}) })
 			}},
-		}}
+		)
 	})
 }

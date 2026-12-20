@@ -262,7 +262,7 @@ func TestDeferredColorMergeCacheAndInteractionLook(t *testing.T) {
 	}
 	hoverOnly := styled(t, "bg-white hover:bg-current/50")
 	restVS := hoverOnly.viewStyle(Size{Width: 20, Height: 20}, RGB(0x0000ff), false)
-	patch := diffVisualPatch(hoverOnly, hoverOnly.Hover, restVS, Size{Width: 20, Height: 20}, RGB(0x0000ff), false)
+	patch := diffVisualPatch(hoverOnly, hoverOnly.Hover, restVS, Size{Width: 20, Height: 20}, RGB(0x0000ff), false, nil)
 	if patch == nil || !patch.HasBackground || patch.Background != RGB(0x0000ff).Faded(0.5) {
 		t.Fatalf("diffVisualPatch(hover:bg-current/50) = %+v", patch)
 	}

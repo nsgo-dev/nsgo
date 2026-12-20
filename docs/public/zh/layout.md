@@ -10,28 +10,27 @@ order: 21
 每个元素都是 flexbox 中的一个盒子，默认纵向排列，与 React Native 相同。
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "一"},
-		core.Text{Content: "二"},
-	},
-}
+core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+	core.Text{Content: "一"},
+	core.Spacer(),
+	core.Text{Content: "二"},
+)
 ```
 
-- `Direction`：`Column`、`Row` 或它们的 `Reverse` 形式；`Wrap` 让子元素换行。
+- `VStack` 纵向排列子元素，`HStack` 按居中行排列，`ZStack` 在单个单元格中叠放并按最大子元素定尺寸；需要事件、ref 或其他字段时使用 `View`。
+- `Direction`（`Column`、`Row` 或它们的 `Reverse` 形式）设置主轴；`Wrap` 让子元素换行。
 - `JustifyContent` 沿主轴排列子元素，`AlignItems` 沿交叉轴排列，`AlignSelf` 作用于单个子元素。
-- `Gap` 设置间距。`Padding` 和 `Margin` 接受 `core.All`、`core.Symmetric` 或 `core.Edges`。
+- `Gap` 设置间距，`Spacer()` 占用剩余空间。`Padding` 和 `Margin` 接受 `core.All`、`core.Symmetric` 或 `core.Edges`。
 
 ## 尺寸
 
 `Width`、`Height` 及其 `Min`、`Max` 接受 `core.Pt`（点）或 `core.Pct`（父元素的百分比）。`FlexGrow` 占用剩余空间。
 
 ```go
-core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
+core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 16},
 	core.View{Style: core.Style{Width: core.Pt(220)}},
-	core.View{Style: core.Style{FlexGrow: 1}},
-}}
+	core.Spacer(),
+)
 ```
 
 - 不设尺寸时，盒子取内容的尺寸。
@@ -88,10 +87,13 @@ core.View{Style: core.Style{
 
 ## Tailwind 类名
 
-`Class` 接受 Tailwind 类名，断点跟随窗口宽度：
+`core.Box` 是带 `Class` 和子元素的 `View`，断点跟随窗口宽度：
 
 ```go
-core.View{Class: "flex flex-col gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse"}
+core.Box("gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse",
+	core.Text{Content: "一"},
+	core.Text{Content: "二"},
+)
 ```
 
 `sm:` 到 `2xl:` 在 40 到 96 rem 宽时生效。`dark:`、`rtl:`、`portrait:`、`ios:`、`android:`、`web:` 等跟随环境。类名合并在 `Style` 之下。

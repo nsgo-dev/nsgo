@@ -366,32 +366,32 @@ func widgetsDemo(cx *core.Scope) core.Node {
 
 	contentCard := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		return Card{Title: tr.WidgetsContent(), Description: tr.WidgetsContentDetail(), Children: []core.Node{
 			numberKnob(tr.WidgetsStepsKnob(), steps, 0, 20000, 10),
 			numberKnob(tr.WidgetsGoalKnob(), goal, 1000, 20000, 500),
 			choiceKnob(tr.WidgetsAccentKnob(), accent, options([]int{0, 1, 2, 3}, tr.WidgetsBlue(), tr.WidgetsGreen(), tr.WidgetsOrange(), tr.WidgetsPink())...),
 			boolKnob(tr.WidgetsTimelineKnob(), timeline),
-			core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+			core.HStack(
+				core.Style{AlignItems: core.AlignStretch, Gap: 8},
 				ui.Button{Text: tr.WidgetsUpdateNow(), TestID: "widgets-update", OnPress: func() { s := state(); updates.show(tr, &s, time.Now()) }},
 				ui.Button{Text: tr.WidgetsShowPlaceholders(), Variant: ui.ButtonSecondary, TestID: "widgets-placeholder", OnPress: func() { updates.show(tr, nil, time.Now()) }},
-			}},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+			),
+			core.HStack(
+				core.Style{Gap: 6},
 				core.Dynamic(func(*core.Scope) core.Node {
 					if failed.Get() {
-						return ui.Icon(lucide.CircleAlert, 14, colors.Danger)
+						return core.Icon{SVGFunc: lucide.CircleAlert, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorDanger)}
 					}
-					return ui.Icon(lucide.Check, 14, colors.Up)
+					return core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorSuccess)}
 				}),
-				core.Text{ContentFunc: status.Get, TestID: "widgets-status", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)},
-			}},
-			ui.Text(tr.WidgetsHowToAdd(), 12, ui.Regular, colors.Faint),
+				core.Text{ContentFunc: status.Get, TestID: "widgets-status", Style: core.Style{FlexGrow: 1, FontSize: 12}.WithColor(core.ColorTextMuted)},
+			),
+			core.Text{Content: tr.WidgetsHowToAdd(), Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
 		}}
 	}
 
 	familiesCard := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		families := []struct {
 			kind, family string
 			detail       func() string
@@ -408,12 +408,15 @@ func widgetsDemo(cx *core.Scope) core.Node {
 		rows := make([]core.Node, len(families))
 		for i, f := range families {
 			rows[i] = Row{First: i == 0, Children: []core.Node{
-				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2}, Children: []core.Node{
-					core.View{Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
-						ui.Text(f.kind, 13, ui.Medium, colors.Text), Code{Text: f.family},
-					}},
-					ui.Text(f.detail(), 12, ui.Regular, colors.Muted),
-				}},
+				core.VStack(
+					core.Style{FlexGrow: 1, Gap: 2},
+					core.HStack(
+						core.Style{Gap: 6},
+						core.Text{Content: f.kind, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
+						Code{Text: f.family},
+					),
+					core.Text{Content: f.detail(), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+				),
 			}}
 		}
 		return Card{Title: tr.WidgetsFamilies(), Description: tr.WidgetsFamiliesDetail(), Children: rows}

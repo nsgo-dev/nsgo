@@ -40,7 +40,9 @@ const (
 // Render implements core.Node.
 func (b Breadcrumbs) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
-	sep := func() core.Node { return Icon(lucide.ChevronRight, breadcrumbSeparator, colors.Faint) }
+	sep := func() core.Node {
+		return core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(breadcrumbSeparator), Height: core.Pt(breadcrumbSeparator)}.WithColor(ColorFaint)}
+	}
 	choose := func(i int) {
 		if b.OnSelect != nil {
 			b.OnSelect(i)
@@ -79,7 +81,7 @@ func (b Breadcrumbs) Render(cx *core.Scope) core.Node {
 				}
 				if i == len(b.Items)-1 {
 					out = append(out, core.Text{Content: b.Items[i], MaxLines: 1,
-						Style: TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), Padding: core.Symmetric(2, breadcrumbInset)}), StyleFunc: Colored(colors.Text)})
+						Style: TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), Padding: core.Symmetric(2, breadcrumbInset)}).WithColor(core.ColorText)})
 					continue
 				}
 				out = append(out, crumb(i))

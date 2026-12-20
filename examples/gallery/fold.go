@@ -17,7 +17,6 @@ func foldDemo(cx *core.Scope) core.Node {
 
 func foldPage(cx *core.Scope, geometry func() core.Geometry) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	ref := &core.Ref{}
 	viewport := core.NewSignal(cx, core.Bounds{})
 	counts := core.NewSignalFunc(cx, map[int]int{}, maps.Equal)
@@ -49,33 +48,40 @@ func foldPage(cx *core.Scope, geometry func() core.Geometry) core.Node {
 		_ = cx.Env().SafeArea()
 		measure()
 	})
-	return core.View{Ref: ref, TestID: "fold-page", Style: fill,
-		OnLayout: func(core.Bounds) { measure() },
-		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
-			var panes []core.Node
-			for i, frame := range frames.Get() {
-				panes = append(panes, core.Scroll{TestID: fmt.Sprintf("fold-pane-%d", i),
-					Style: core.Style{Position: core.Absolute, Left: core.Pt(frame.Origin.X), Top: core.Pt(frame.Origin.Y),
-						Width: core.Pt(frame.Size.Width), Height: core.Pt(frame.Size.Height)},
-					StyleFunc: ui.Filled(colors.Surface), Children: []core.Node{core.View{
-						Style: core.Style{Padding: core.All(16), Gap: 12}, Children: []core.Node{
-							ui.Text(tr.FoldPane(i+1), 22, ui.Semibold, colors.Text),
-							ui.Text(tr.DemoFoldDetail(), 14, ui.Regular, colors.Muted),
-							core.Text{TestID: fmt.Sprintf("fold-state-%d", i), ContentFunc: state,
-								Style: core.Style{FontSize: 14, FontWeight: ui.Medium}, StyleFunc: ui.Colored(colors.Text)},
-							ui.Button{Text: tr.FoldAdd(), TestID: fmt.Sprintf("fold-add-%d", i), OnPress: func() {
-								counts.Update(func(previous map[int]int) map[int]int {
-									next := maps.Clone(previous)
-									next[i]++
-									return next
-								})
-							}},
-							core.Text{TestID: fmt.Sprintf("fold-count-%d", i), ContentFunc: func() string { return tr.FoldCount(counts.Get()[i]) },
-								Style: core.Style{FontSize: 14}, StyleFunc: ui.Colored(colors.Text)},
-						}}}})
-			}
-			return core.Group(panes)
-		})}}
+	page := core.View{
+		TestID: "fold-page",
+		Style:  fill,
+		Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				var panes []core.Node
+				for i, frame := range frames.Get() {
+					panes = append(panes, core.Scroll{TestID: fmt.Sprintf("fold-pane-%d", i),
+						Style: core.Style{Position: core.Absolute, Left: core.Pt(frame.Origin.X), Top: core.Pt(frame.Origin.Y),
+							Width: core.Pt(frame.Size.Width), Height: core.Pt(frame.Size.Height)}.WithBg(core.ColorSurface),
+						Children: []core.Node{
+							core.VStack(
+								core.Style{Padding: core.All(16), Gap: 12},
+								core.Text{Content: tr.FoldPane(i + 1), Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+								core.Text{Content: tr.DemoFoldDetail(), Style: core.Style{FontSize: 14}.WithColor(core.ColorTextMuted)},
+								core.Text{ContentFunc: state, TestID: fmt.Sprintf("fold-state-%d", i), Style: core.Style{FontSize: 14, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
+								ui.Button{Text: tr.FoldAdd(), TestID: fmt.Sprintf("fold-add-%d", i), OnPress: func() {
+									counts.Update(func(previous map[int]int) map[int]int {
+										next := maps.Clone(previous)
+										next[i]++
+										return next
+									})
+								}},
+								core.Text{ContentFunc: func() string { return tr.FoldCount(counts.Get()[i]) }, TestID: fmt.Sprintf("fold-count-%d", i), Style: core.Style{FontSize: 14}.WithColor(core.ColorText)},
+							),
+						}})
+				}
+				return core.Group(panes)
+			}),
+		},
+	}
+	page.Ref = ref
+	page.OnLayout = func(core.Bounds) { measure() }
+	return page
 }
 
 // foldPaneFrames maps surface regions into the page, keeping its content clear of each region's safe area and reserved rectangle. A reserved rectangle that does not split the surface leaves the largest clear part.

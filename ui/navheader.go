@@ -69,7 +69,7 @@ func (h NavHeader) Render(cx *core.Scope) core.Node {
 	}
 	children = append(children, h.Leading...)
 	children = append(children, core.Text{Content: h.Title, ContentFunc: h.TitleFunc, MaxLines: 1, Role: core.RoleHeader,
-		Style: TypeTitle.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}), StyleFunc: Colored(colors.Text)})
+		Style: TypeTitle.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}).WithColor(core.ColorText)})
 	var scopeRow core.Node
 	if h.Search != nil {
 		fieldNode, scopesNode := renderNavHeaderSearch(cx, colors, *h.Search)
@@ -176,7 +176,7 @@ func renderNavHeaderSearch(cx *core.Scope, colors Colors, hs core.HeaderSearch) 
 		},
 		Children: []core.Node{
 			escapeKey,
-			Icon(lucide.Search, 14, colors.Muted),
+			core.Icon{SVGFunc: lucide.Search, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)},
 			core.Input{
 				Ref:             fieldRef,
 				Value:           getText,

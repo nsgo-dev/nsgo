@@ -159,7 +159,7 @@ func (r commitRow) Render(cx *core.Scope) core.Node {
 						return s
 					}},
 				core.Show{When: func() bool { return r.commit().More }, Then: func(cx *core.Scope) core.Node {
-					return ui.Icon(lucide.CornerDownLeft, 12, colors.Faint)
+					return core.Icon{SVGFunc: lucide.CornerDownLeft, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}.WithColor(ui.ColorFaint)}
 				}},
 			}},
 			core.Show{When: r.wide, Then: func(cx *core.Scope) core.Node { return r.details(cx) },
@@ -183,16 +183,15 @@ func (r commitRow) avatar(cx *core.Scope) core.Node {
 
 // details is a wide row's author, hash and date.
 func (r commitRow) details(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	muted := func(fn func() string, width core.Points, style core.Style) core.Node {
-		return core.Text{ContentFunc: fn, MaxLines: 1, StyleFunc: ui.Colored(colors.Muted),
-			Style: core.Style{FontSize: 12, Width: core.Pt(width), FlexShrink: core.NoShrink}.Merge(style)}
+		return core.Text{ContentFunc: fn, MaxLines: 1,
+			Style: core.Style{FontSize: 12, Width: core.Pt(width), FlexShrink: core.NoShrink}.Merge(style).WithColor(core.ColorTextMuted)}
 	}
 	return core.Group{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Width: core.Pt(140), FlexShrink: core.NoShrink, Gap: 6}, Children: []core.Node{
 			r.avatar(cx),
-			core.Text{ContentFunc: func() string { return r.commit().Author }, MaxLines: 1, StyleFunc: ui.Colored(colors.Muted),
-				Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
+			core.Text{ContentFunc: func() string { return r.commit().Author }, MaxLines: 1,
+				Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.WithColor(core.ColorTextMuted)},
 		}},
 		muted(func() string { return shortHash(r.commit()) }, 76, core.Style{FontFamily: ui.Mono}),
 		muted(func() string { return commitgraph.FormatDate(cx, r.commit().Date) }, 124, core.Style{TextAlign: core.TextAlignEnd, FontVariant: core.FontTabularNums}),
@@ -217,7 +216,6 @@ type refPills struct {
 
 // Render implements core.Node.
 func (p refPills) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	pills := make([]core.Node, len(p.refs))
 	for i, ref := range p.refs {
 		weight := ui.Regular
@@ -233,7 +231,10 @@ func (p refPills) Render(cx *core.Scope) core.Node {
 				}
 				return core.Style{BorderColor: border, Background: background}
 			},
-			Children: []core.Node{ui.Icon(refIcon(ref.Kind), 11, colors.Text), ui.Text(ref.Name, 11, weight, colors.Text)}}
+			Children: []core.Node{
+				core.Icon{SVGFunc: refIcon(ref.Kind), Style: core.Style{Width: core.Pt(11), Height: core.Pt(11)}.WithColor(core.ColorText)},
+				core.Text{Content: ref.Name, Style: core.Style{FontSize: 11, FontWeight: weight}.WithColor(core.ColorText)},
+			}}
 	}
 	return core.View{Children: pills, Style: core.Style{Direction: core.Row, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(320), Gap: 4, Overflow: core.Hidden}}
 }

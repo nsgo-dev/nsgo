@@ -305,7 +305,7 @@ func (s TabShell) bar(cx *core.Scope, selected func() int, change func(int), for
 			hasText := tab.Text != "" || tab.TextFunc != nil
 			var content []core.Node
 			if tab.Icon != nil {
-				content = append(content, shellTabBadge(Icon(tab.Icon, 22, Inherited), tab.Badge, colors.Danger))
+				content = append(content, shellTabBadge(core.Icon{SVGFunc: tab.Icon, Style: core.Style{Width: core.Pt(22), Height: core.Pt(22)}}, tab.Badge, colors.Danger))
 			}
 			if hasText || tab.Icon == nil {
 				caption := core.Text{Content: text, ContentFunc: tab.TextFunc,
@@ -434,20 +434,20 @@ func (s TabShell) sidebar(cx *core.Scope, selected func() int, change func(int),
 	var rows []core.Node
 	for i, tab := range s.Tabs {
 		accent := tab.Variant == ShellTabAccent
-		ink, iconInk := colors.Text, colors.Accent
+		ink, iconInk := core.ColorText, core.ColorAccent
 		if accent {
-			ink, iconInk = colors.OnAccent, colors.OnAccent
+			ink, iconInk = core.ColorAccentText, core.ColorAccentText
 		}
 		var content []core.Node
 		if tab.Icon != nil {
-			content = append(content, IconOf(tab.Icon, 16, iconInk))
+			content = append(content, core.Icon{SVGFunc: tab.Icon, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}.WithColor(iconInk)})
 		}
 		text := tab.Text
 		if tab.TextFunc != nil {
 			text = ""
 		}
 		caption := core.Text{Content: text, ContentFunc: tab.TextFunc, MaxLines: 1,
-			Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: Colored(ink)}
+			Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1)}.WithColor(ink)}
 		content = append(content, caption)
 		if tab.Badge != nil {
 			content = append(content, shellRowBadge(tab.Badge, colors.Danger))

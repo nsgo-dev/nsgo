@@ -263,7 +263,7 @@ func (s Stepper) connector(cx *core.Scope, i int, current func() int, delay func
 	track.CornerRadius, track.Overflow = stepTrack/2, core.Hidden
 	fill.Position, fill.Left, fill.Right, fill.Top, fill.Bottom = core.Absolute, core.Pt(0), core.Pt(0), core.Pt(0), core.Pt(0)
 	vertical := s.Vertical
-	return core.View{PointerEvents: core.PointerEventsNone, Style: track, StyleFunc: Filled(colors.Border), Children: []core.Node{
+	return core.View{PointerEvents: core.PointerEventsNone, Style: track.WithBg(core.ColorBorder), Children: []core.Node{
 		core.View{Style: fill, StyleFunc: func() core.Style {
 			// A scale of 0 is unset, so an empty track scales to almost none.
 			scale := float32(0.0001)
@@ -314,8 +314,9 @@ func (s Stepper) marker(cx *core.Scope, i int, current func() int, delay func(in
 		}
 		return colors.Muted()
 	}
-	number := Tabular(core.Text{Content: strconv.Itoa(i + 1), Style: core.Style{FontSize: 12, FontWeight: Medium}, StyleFunc: Colored(ink)})
-	alert := core.Text{Content: "!", Style: core.Style{FontSize: 14, FontWeight: Bold}, StyleFunc: Colored(ink)}
+	inkStyle := func() core.Style { return core.Style{Color: ink()} }
+	number := core.Text{Content: strconv.Itoa(i + 1), Style: core.Style{FontSize: 12, FontWeight: Medium, FontVariant: core.FontTabularNums}, StyleFunc: inkStyle}
+	alert := core.Text{Content: "!", Style: core.Style{FontSize: 14, FontWeight: Bold}, StyleFunc: inkStyle}
 	ring := core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(-stepHalo), Top: core.Pt(-stepHalo),
 		Width: core.Pt(stepMarker + 2*stepHalo), Height: core.Pt(stepMarker + 2*stepHalo), CornerRadius: RadiusFull},
 		StyleFunc: func() core.Style {
@@ -347,7 +348,7 @@ func (s Stepper) marker(cx *core.Scope, i int, current func() int, delay func(in
 		Children: []core.Node{
 			core.View{Style: layer, StyleFunc: func() core.Style { return shown(glyph(StepCurrent), 0.5, delay(i)) }, Children: []core.Node{number}},
 			core.View{Style: layer, StyleFunc: func() core.Style { return shown(glyph(StepComplete), 0.5, delay(i)) },
-				Children: []core.Node{Icon(lucide.Check, 14, ink)}},
+				Children: []core.Node{core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}, StyleFunc: inkStyle}}},
 			core.View{Style: layer, StyleFunc: func() core.Style { return shown(glyph(StepFailed), 0.5, delay(i)) }, Children: []core.Node{alert}},
 		}}
 	return core.View{Style: core.Style{Width: core.Pt(stepMarker), Height: core.Pt(stepMarker), FlexShrink: core.NoShrink}, Children: []core.Node{ring, disc}}
@@ -363,7 +364,7 @@ func (s Stepper) caption(cx *core.Scope, current func() int) core.Node {
 		}
 		return StepperStep{}, false
 	}
-	title := core.Text{Style: TypeLabel, StyleFunc: Colored(colors.Text), ContentFunc: func() string {
+	title := core.Text{Style: TypeLabel.WithColor(core.ColorText), ContentFunc: func() string {
 		if st, ok := step(); ok {
 			return st.Label
 		}

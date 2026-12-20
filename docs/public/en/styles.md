@@ -10,14 +10,9 @@ order: 22
 `core.Style` holds a box's layout, look and text in one Go value. Unset fields stay unset, so styles combine: `Merge` takes only what the later style sets, and children inherit text fields.
 
 ```go
-card := core.Style{
-	Background: core.RGB(0xffffff),
-	CornerRadius: 12,
-	Padding: core.All(16),
-	Gap: 12,
-	BorderWidth: 1,
-	BorderColor: core.RGBA(0x000000, 0.1),
-}
+card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
+	WithBg(core.ColorSurface).
+	WithBorder(1, core.ColorBorder)
 ```
 
 - **Colors**: `core.RGB`, `core.RGBA`, `core.ParseColor` (or `core.ParseColorValue` for `currentColor` and deferred `color-mix()`); `core.Transparent` clears one, and deferred colors such as `core.CurrentColor` go in `Style.DeferredColors`.
@@ -65,7 +60,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - Environment variants: `dark:`, `rtl:`, `pointer-fine:`, `pointer-coarse:`.
 - Container queries: `@container` makes a view a container, and `@md:`, `@max-md:` and `@[480px]:` follow its width rather than the window's.
 - Arbitrary selectors such as `[&_svg]:size-4` and `has-[>svg]:px-3` match NSGo elements.
-- Palette roles work as colors: `bg-accent`, `text-text-muted/70`.
+- Palette roles work as colors: `bg-surface`, `hover:bg-surface-hover`, `bg-accent`, `text-text-muted/70`.
 - Theme step tokens override named scales: `radius-<step>` drives `rounded-<step>` (bare `rounded` reads `radius-sm`), `text-<step>` and `text-<step>--line-height` drive `text-<step>` (a unit sets points, a unitless value a multiple), and `font-(number:--font-weight-*)` reads numeric weight tokens.
 - Arbitrary transition property lists work: `transition-[transform,box-shadow]`, `transition-[clip-path]`, `transition-[filter]`, `transition-[none]`.
 
@@ -91,16 +86,22 @@ cx.SetTheme(theme)
 
 ## Colors in components
 
-Read colors in a `StyleFunc`, which reruns when the theme or appearance changes:
+Pass semantic colors to `Style` helpers (`WithBg`, `WithColor`, `WithBorder`, `WithBorderColor`, `WithHover`, `WithActive`, `WithSelected`, `WithFocusVisible`) so views follow theme and appearance changes without `StyleFunc`:
 
 ```go
-colors := ui.ColorsOf(cx)
-core.Text{Content: "Hello", StyleFunc: func() core.Style {
-	return core.Style{Color: colors.Text(), FontSize: 15}
-}}
+row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
+	WithBg(core.ColorSurface).
+	WithBorder(1, core.ColorBorder).
+	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+
+core.HStack(row,
+	core.Text{Content: "Hello", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+)
 ```
 
-`ui.ColorsOf(cx)` gives `ui`'s color roles, and `ui.TintsOf(cx)` their translucent fills.
+- `core.Color*` (`ColorBackground`, `ColorSurface`, `ColorText`, `ColorTextMuted`, `ColorBorder`, `ColorAccent`, `ColorDanger` and others) and `ui.Color*` (`ColorInset`, `ColorRaised`, `ColorLine`, `ColorFaint`, `ColorCode` and others) resolve from the scope's palette at commit time and follow light, dark and custom themes without `StyleFunc`.
+- `core.ThemeColor("card")` looks up any `Palette.Colors` token (including shadcn/ui names), and `.Faded(0.15)` scales a color's alpha.
+- For dynamic mixes or signal-driven colors, read `ui.ColorsOf(cx)` (and `ui.TintsOf(cx)`) inside `StyleFunc`.
 
 ## Cursors
 

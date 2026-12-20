@@ -10,28 +10,27 @@ order: 21
 Mỗi phần tử là một hộp trong flexbox, mặc định là cột, như trong React Native.
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "One"},
-		core.Text{Content: "Two"},
-	},
-}
+core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+	core.Text{Content: "One"},
+	core.Spacer(),
+	core.Text{Content: "Two"},
+)
 ```
 
-- `Direction`: `Column`, `Row` hoặc dạng `Reverse` của chúng; `Wrap` cho con xuống nhiều dòng.
+- `VStack` xếp con theo cột, `HStack` theo hàng căn giữa, và `ZStack` chồng trong một ô theo kích thước con lớn nhất; dùng `View` khi đặt sự kiện, ref hoặc trường khác.
+- `Direction` (`Column`, `Row` hoặc dạng `Reverse` của chúng) đặt trục; `Wrap` cho con xuống nhiều dòng.
 - `JustifyContent` đặt con dọc theo trục, `AlignItems` theo chiều ngang trục, `AlignSelf` cho một con.
-- `Gap` tách chúng ra. `Padding` và `Margin` nhận `core.All`, `core.Symmetric` hoặc `core.Edges`.
+- `Gap` tách chúng ra và `Spacer()` chiếm khoảng trống. `Padding` và `Margin` nhận `core.All`, `core.Symmetric` hoặc `core.Edges`.
 
 ## Kích thước
 
 `Width`, `Height` cùng `Min` và `Max` của chúng nhận `core.Pt` cho point hoặc `core.Pct` cho phần trăm của cha. `FlexGrow` lấy phần trống.
 
 ```go
-core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
+core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 16},
 	core.View{Style: core.Style{Width: core.Pt(220)}},
-	core.View{Style: core.Style{FlexGrow: 1}},
-}}
+	core.Spacer(),
+)
 ```
 
 - Không có kích thước, hộp lấy kích thước của nội dung.
@@ -88,10 +87,13 @@ Trên máy gập, `cx.Env().Geometry()` liệt kê các vùng mà nếp gập ch
 
 ## Class Tailwind
 
-`Class` nhận class Tailwind, với breakpoint theo cửa sổ:
+`core.Box` là một `View` có `Class` và các con; breakpoint theo cửa sổ:
 
 ```go
-core.View{Class: "flex flex-col gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse"}
+core.Box("gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse",
+	core.Text{Content: "One"},
+	core.Text{Content: "Two"},
+)
 ```
 
 `sm:` đến `2xl:` áp dụng từ 40 đến 96 rem chiều rộng. `dark:`, `rtl:`, `portrait:`, `ios:`, `android:`, `web:` và các biến thể khác theo môi trường. Class được hợp nhất bên dưới `Style`.

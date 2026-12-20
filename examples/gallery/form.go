@@ -24,30 +24,29 @@ type fieldProps struct {
 // note above it.
 func formField(p fieldProps, in base.Input) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
 		if p.next != nil {
 			in.ReturnKeyType = core.ReturnKeyNext
 			in.OnSubmit = func(string) { p.next.Focus() }
 		} else if in.ReturnKeyType == 0 {
 			in.ReturnKeyType = core.ReturnKeyDone
 		}
-		head := []core.Node{core.Text{Content: p.label, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13, FontWeight: ui.Medium}, StyleFunc: ui.Colored(colors.Muted)}}
+		head := core.HStack(
+			core.Style{AlignItems: core.AlignBaseline, Gap: 8},
+			core.Text{Content: p.label, Style: core.Style{FlexGrow: 1, FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorTextMuted)},
+		)
 		if p.api != "" {
-			head = append(head, API{Text: p.api})
+			head.Children = append(head.Children, API{Text: p.api})
 		}
 		if p.hint != nil {
-			head = append(head, ui.Textf(p.hint, 13, ui.Regular, colors.Faint))
+			head.Children = append(head.Children, core.Text{ContentFunc: p.hint, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)})
 		}
-		return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: head},
-			ui.Input(in),
-		}}
+		return core.VStack(core.Style{Gap: 6}, head, ui.Input(in))
 	})
 }
 
 // pair is two nodes side by side, equal widths.
 func pair(a, b core.Node) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{ui.Cell{Child: a}, ui.Cell{Child: b}}}
+	return core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8}, ui.Cell{Child: a}, ui.Cell{Child: b})
 }
 
 // keepOnly is an OnChange that holds value to what filter keeps of the
@@ -133,12 +132,13 @@ func autoGrow() core.Node {
 func plainTitle() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+		return core.VStack(
+			core.Style{Gap: 6},
 			APILine{Label: tr.FormPlainTitle(), Names: "ui.Field, core.Zero"},
 			ui.Field{TestID: "plain-title", DefaultValue: tr.FormUntitledDocument(), Placeholder: tr.FormUntitledDocument(), ReturnKeyType: core.ReturnKeyDone,
 				Style: core.Style{Height: core.Pt(36), FontSize: 24, FontWeight: ui.Bold, LetterSpacing: -0.4,
 					Background: core.Transparent, BorderWidth: core.Zero}},
-		}}
+		)
 	})
 }
 
@@ -221,12 +221,13 @@ func textCard(cx *core.Scope) core.Node {
 		formField(fieldProps{label: tr.FormCustomColors(), api: "PlaceholderColor, SelectionColor", next: refs[2]},
 			base.Input{Ref: refs[1], Placeholder: tr.FormABluePlaceholderAnAmber(),
 				StyleFunc: func() core.Style { return core.Style{PlaceholderColor: colors.Info(), SelectionColor: colors.Warn()} }}),
-		core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
+		core.VStack(
+			core.Style{Gap: 8},
 			formField(fieldProps{label: tr.FormNotes(), hint: func() string { return fmt.Sprintf("%d/280", len([]rune(notes.Get()))) }},
 				base.Input{Ref: refs[2], Multiline: true, MaxLength: 280, Value: notes.Get, OnChange: notes.Set, Placeholder: tr.FormReturnAddsALine(),
 					Style: core.Style{Height: core.Pt(100)}}),
 			ui.Meter{Value: func() float64 { return float64(len([]rune(notes.Get()))) / 280 }, Variant: ui.MeterAccent},
-		}},
+		),
 		autoGrow(),
 		formField(fieldProps{label: tr.FormNoCaret(), api: "HideCaret"}, base.Input{HideCaret: true, DefaultValue: tr.FormNoCaretHere()}),
 		formField(fieldProps{label: tr.FormNoPadding(), api: "core.Zero"},
@@ -246,7 +247,6 @@ func inputSelectionCard(cx *core.Scope) core.Node {
 func selectionDemo() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		fin := ui.FinOf(cx)
 		value := core.NewSignal(cx, tr.FormSelectPartOfThisText())
 		rng := core.NewSignal(cx, core.TextRange{})
@@ -264,7 +264,8 @@ func selectionDemo() core.Node {
 			}
 			return string(u[r.Start:r.End])
 		}
-		return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
+		return core.VStack(
+			core.Style{Gap: 12},
 			formField(fieldProps{label: tr.FormText(), hint: func() string { r := rng.Get(); return fmt.Sprintf("%d–%d", r.Start, r.End) }},
 				base.Input{Ref: input, Value: value.Get, OnChange: value.Set, SelectedRange: sel.Get, OnSelectionChange: rng.Set, TestID: "selection",
 					OnKeyPress: func(k string) {
@@ -274,26 +275,27 @@ func selectionDemo() core.Node {
 						})
 					}, AutoComplete: core.AutoCompleteOff}),
 			Caption{Label: tr.FormSelected(), Note: func() string { return fmt.Sprintf("%q", selected()) }},
-			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6, MinHeight: core.Pt(28)}, Children: []core.Node{
+			core.HStack(
+				core.Style{Wrap: core.Wrap, Gap: 6, MinHeight: core.Pt(28)},
 				core.Dynamic(func(*core.Scope) core.Node {
 					ks := keys.Get()
 					if len(ks) == 0 {
-						return ui.Text(tr.FormKeysYouPressShowHere(), 13, ui.Regular, colors.Faint)
+						return core.Text{Content: tr.FormKeysYouPressShowHere(), Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)}
 					}
 					var chips []core.Node
 					for _, k := range ks {
 						if k == " " {
 							k = "␣"
 						}
-						chips = append(chips, core.View{StyleFunc: func() core.Style {
-							return fin.Raised().Over(core.Style{MinWidth: core.Pt(28), Height: core.Pt(28), Padding: core.Symmetric(0, 8), CornerRadius: 7,
-								AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: colors.Raised(), BorderWidth: 1, BorderColor: colors.Border()})
-						},
-							Children: []core.Node{ui.Text(k, 13, ui.Regular, colors.Text)}})
+						chips = append(chips, core.View{
+							Style:     core.Style{MinWidth: core.Pt(28), Height: core.Pt(28), Padding: core.Symmetric(0, 8), CornerRadius: 7, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+							StyleFunc: func() core.Style { return fin.Raised().Style() },
+							Children:  []core.Node{core.Text{Content: k, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}},
+						})
 					}
 					return core.Group(chips)
 				}),
-			}},
+			),
 			pair(
 				ui.Button{Text: tr.FormSelectAll(), OnPress: func() {
 					input.Focus()
@@ -304,7 +306,7 @@ func selectionDemo() core.Node {
 					input.SetSelection(0, 0)
 				}},
 			),
-		}}
+		)
 	})
 }
 
@@ -316,7 +318,12 @@ func inputPlayground(cx *core.Scope) core.Node {
 	return Playground{Title: "Input", Adapt: adaptTouch, Fill: true, Base: baseInputForm(cx, value, multiline, masked, readonly, disabled), Stage: func() core.Node {
 		return ui.Input{Value: value.Get, OnChange: value.Set, Placeholder: tr.CompTypeHere(), Multiline: multiline.Get(), Masked: masked.Get(),
 			ReadonlyFunc: readonly.Get, Disabled: disabled.Get}
-	}, BaseKnobs: []core.Node{boolKnob("Multiline", multiline), boolKnob("Masked", masked), boolKnob("Readonly", readonly), boolKnob("Disabled", disabled)}}
+	}, BaseKnobs: []core.Node{
+		boolKnob("Multiline", multiline),
+		boolKnob("Masked", masked),
+		boolKnob("Readonly", readonly),
+		boolKnob("Disabled", disabled),
+	}}
 }
 
 // numberInputCard is ui.NumberInput under its base form, with their props to

@@ -154,9 +154,9 @@ func NewElement(cx *Scope, props Node) *Element {
 	switch props.(type) {
 	case nil:
 		kind = ElementRegion
-	case View:
+	case View, *View:
 		kind = ElementView
-	case Text:
+	case Text, *Text:
 		kind = ElementText
 	case Scroll:
 		kind = ElementScroll
@@ -190,12 +190,23 @@ func (e *Element) Set(props Node) {
 	t.within(e.owner, func() {
 		switch v := props.(type) {
 		case View:
-			t.setView(n, v)
+			t.setView(n, &v)
 			if v.Tooltip != nil && n.tip == nil {
 				t.mountTooltip(e.owner, n, v.Tooltip)
 			}
+		case *View:
+			if v != nil {
+				t.setView(n, v)
+				if v.Tooltip != nil && n.tip == nil {
+					t.mountTooltip(e.owner, n, v.Tooltip)
+				}
+			}
 		case Text:
 			t.setText(e.owner, n, v)
+		case *Text:
+			if v != nil {
+				t.setText(e.owner, n, *v)
+			}
 		case Scroll:
 			t.setScroll(n, v)
 		case Input:
@@ -326,7 +337,7 @@ func (t *Tree) detach(n *node) {
 }
 
 // setView sets view n's parts from v, reading its functions once.
-func (t *Tree) setView(n *node, v View) {
+func (t *Tree) setView(n *node, v *View) {
 	base := v.Style
 	if v.StyleFunc != nil {
 		base = base.Merge(v.StyleFunc())

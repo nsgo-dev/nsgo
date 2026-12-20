@@ -94,7 +94,6 @@ func walkPressed(p widget.ActivityPress) {
 // steps, goal and accent while it runs.
 func liveActivityCard(cx *core.Scope, steps, goal *core.Signal[float64], accent *core.Signal[int], state func() widgetState) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	lang := i18n.Language(cx)
 	var running *widget.Activity
 	for _, a := range widget.Activities() {
@@ -153,19 +152,21 @@ func liveActivityCard(cx *core.Scope, steps, goal *core.Signal[float64], accent 
 			if activity.Get() != nil {
 				text, variant = tr.WidgetsEndActivity(), ui.ButtonSecondary
 			}
-			return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
+			return core.HStack(
+				core.Style{AlignItems: core.AlignStretch},
 				ui.Button{Text: text, Variant: variant, TestID: "activity-toggle", OnPress: toggle},
-			}}
+			)
 		}),
 		core.Dynamic(func(*core.Scope) core.Node {
 			if status.Get() == "" {
 				return nil
 			}
-			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-				ui.Icon(lucide.CircleAlert, 14, colors.Danger),
-				core.Text{ContentFunc: status.Get, TestID: "activity-status", Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)},
-			}}
+			return core.HStack(
+				core.Style{Gap: 6},
+				core.Icon{SVGFunc: lucide.CircleAlert, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorDanger)},
+				core.Text{ContentFunc: status.Get, TestID: "activity-status", Style: core.Style{FlexGrow: 1, FontSize: 12}.WithColor(core.ColorTextMuted)},
+			)
 		}),
-		ui.Text(tr.WidgetsLiveActivityHow(), 12, ui.Regular, colors.Faint),
+		core.Text{Content: tr.WidgetsLiveActivityHow(), Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
 	}}
 }

@@ -128,7 +128,7 @@ func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 		TimeStyle: core.Style{Margin: core.Edges{Top: 8}}, TimeFieldStyle: box, TimeFieldStyleFunc: look,
 		SegmentStyle: segment, SegmentStyleFunc: segmentLook, SeparatorStyle: TypeBody, TimeFieldLabel: d.TimeLabel}
 	if d.TimeLabel != "" {
-		b.TimeLabel = core.Text{Content: d.TimeLabel, Style: TypeBody, StyleFunc: Colored(colors.Muted)}
+		b.TimeLabel = core.Text{Content: d.TimeLabel, Style: TypeBody.WithColor(core.ColorTextMuted)}
 	}
 	if d.Cleanable {
 		b.ClearButton, b.ClearButtonStyle, b.ClearButtonLabel = clearMark(cx), clearStyle, locales.ListClear(cx)

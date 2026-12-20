@@ -43,7 +43,6 @@ func languageName(cx *core.Scope, lang string) string {
 // one of its catalogs', each named in itself. Its button shows the choice;
 // base's components follow it.
 func (g *gallery) languageSelect(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	item := func(lang string) core.Node {
 		return ui.MenuItem{Text: languageName(cx, lang), Checked: func() bool { return g.language.Get() == lang }, OnSelect: func() { g.setLanguage(cx, lang) }}
 	}
@@ -51,18 +50,12 @@ func (g *gallery) languageSelect(cx *core.Scope) core.Node {
 	for _, lang := range locales.Catalog.Languages() {
 		items = append(items, item(lang))
 	}
-	name := ui.Textf(func() string { return languageName(cx, g.language.Get()) }, 13, ui.Medium, colors.Text)
-	name.MaxLines = 1
+	name := core.Text{ContentFunc: func() string { return languageName(cx, g.language.Get()) }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)}
 	return ui.Menu{Align: core.AlignEnd, Label: locales.Language(cx), TestID: "language",
-		Face: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(32), MinWidth: core.Pt(140),
-			Padding: core.Symmetric(0, 10), CornerRadius: 8, BorderWidth: 1},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Raised(), BorderColor: colors.Border(), Hover: &core.Style{Background: colors.Hover()},
-					Active: &core.Style{Background: colors.Pressed()}}
-			},
-			Children: []core.Node{
-				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{name}},
-				ui.Icon(lucide.ChevronDown, 14, colors.Faint),
-			}},
+		Face: core.HStack(
+			core.Style{Gap: 6, Height: core.Pt(32), MinWidth: core.Pt(140), Padding: core.Symmetric(0, 10), CornerRadius: 8}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorRaised).WithHover(core.Style{}.WithBg(core.ColorSurfaceHover)).WithActive(core.Style{}.WithBg(core.ColorSurfacePressed)),
+			core.VStack(core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, name),
+			core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(ui.ColorFaint)},
+		),
 		Children: items}
 }

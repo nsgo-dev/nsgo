@@ -35,11 +35,10 @@ func Root(cx *core.Scope) core.Node {
 // filling it.
 func stage(id string) func(cx *core.Scope) core.Node {
 	return func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
 		demo, ok := demos[id]
 		if !ok {
 			demo = func(*core.Scope) core.Node {
-				return ui.Text("No preview "+id, 13, ui.Regular, colors.Muted)
+				return core.Text{Content: "No preview " + id, Style: textMuted}
 			}
 		}
 		style := core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Padding: core.All(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
@@ -62,18 +61,13 @@ func picker(cx *core.Scope) core.Node {
 		options[i] = ui.Option[string]{Value: id, Label: id}
 	}
 	picked := core.NewSignal(cx, ids[0])
-	colors := ui.ColorsOf(cx)
-	return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), PaddingEnv: core.EnvAll(core.EnvSafeArea)},
-		StyleFunc: func() core.Style { return core.Style{Background: colors.Background()} },
-		Children: []core.Node{
-			core.View{Style: core.Style{Padding: core.All(12), Borders: core.Edges{Bottom: 1}},
-				StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} },
-				Children: []core.Node{
-					ui.Select[string]{Options: options, Value: picked.Get, OnChange: picked.Set, Searchable: true, Label: "Preview"},
-				}},
-			core.Dynamic(func(*core.Scope) core.Node { return core.Func(stage(picked.Get())) }),
-		},
-	}
+	return core.VStack(
+		core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), PaddingEnv: core.EnvAll(core.EnvSafeArea)}.WithBg(core.ColorBackground),
+		core.VStack(core.Style{Padding: core.All(12)}.WithBorderBottom(1, core.ColorBorder),
+			ui.Select[string]{Options: options, Value: picked.Get, OnChange: picked.Set, Searchable: true, Label: "Preview"},
+		),
+		core.Dynamic(func(*core.Scope) core.Node { return core.Func(stage(picked.Get())) }),
+	)
 }
 
 // add registers the demo id; a demo of a list or a scroll view fills the
@@ -85,18 +79,23 @@ func add(id string, demo func(cx *core.Scope) core.Node) {
 	}
 }
 
+var (
+	textBody  = core.Style{FontSize: 13}.WithColor(core.ColorText)
+	textMuted = core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)
+)
+
 // row and column lay out a demo's controls.
 func row(children ...core.Node) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: children}
+	return core.HStack(core.Style{Wrap: core.Wrap, Gap: 8, JustifyContent: core.JustifyCenter}, children...)
 }
 
 func column(children ...core.Node) core.Node {
-	return core.View{Style: core.Style{Gap: 12, AlignItems: core.AlignCenter}, Children: children}
+	return core.VStack(core.Style{Gap: 12, AlignItems: core.AlignCenter}, children...)
 }
 
 // form is a column of controls of one width.
 func form(children ...core.Node) core.Node {
-	return core.View{Style: core.Style{Gap: 12, Width: core.Pt(280), MaxWidth: core.Pct(100)}, Children: children}
+	return core.VStack(core.Style{Gap: 12, Width: core.Pt(280), MaxWidth: core.Pct(100)}, children...)
 }
 
 // log shows what a demo's controls last did.
@@ -107,8 +106,8 @@ func newLog(cx *core.Scope) log { return log{core.NewSignal(cx, "")} }
 // says returns a press that shows text.
 func (l log) says(text string) func() { return func() { l.text.Set(text) } }
 
-func (l log) Render(cx *core.Scope) core.Node {
-	return ui.Textf(l.text.Get, 13, ui.Regular, ui.ColorsOf(cx).Muted)
+func (l log) Render(*core.Scope) core.Node {
+	return core.Text{ContentFunc: l.text.Get, Style: textMuted}
 }
 
 // words returns what picks a demo's words in the app's language: Chinese

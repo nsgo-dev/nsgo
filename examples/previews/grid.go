@@ -34,5 +34,5 @@ func (g grid) Render(cx *core.Scope) core.Node {
 	lines := core.View{PointerEvents: core.PointerEventsNone,
 		Style:    core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0), Overflow: core.Hidden},
 		Children: []core.Node{core.Canvas{Style: core.Style{FlexGrow: 1}, Draw: draw}}}
-	return core.View{Style: g.style, StyleFunc: ui.Filled(colors.Background), Children: append([]core.Node{lines}, g.children...)}
+	return core.View{Style: g.style.WithBg(core.ColorBackground), Children: append([]core.Node{lines}, g.children...)}
 }

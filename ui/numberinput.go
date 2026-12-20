@@ -149,8 +149,7 @@ func (n NumberInput) look(cx *core.Scope, in base.NumberInput) base.NumberInput 
 	}
 	if in.Scrub != nil {
 		in.ScrubStyle = TypeLabel.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(ButtonHeight - 6),
-			Padding: core.Edges{Left: 8}, Cursor: core.CursorColResize})
-		in.ScrubStyleFunc = Colored(colors.Muted)
+			Padding: core.Edges{Left: 8}, Cursor: core.CursorColResize}).WithColor(core.ColorTextMuted)
 		in.InputStyle.Padding.Left = 4
 	}
 	if !n.HideSteppers {
@@ -177,12 +176,11 @@ func (n NumberInput) minWidth(cx *core.Scope, handle bool) core.Points {
 }
 
 // handle is what the leading handle shows.
-func (n NumberInput) handle(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
+func (n NumberInput) handle(_ *core.Scope) core.Node {
 	if n.Leading != nil {
-		return Icon(n.Leading, iconSize-2, colors.Muted)
+		return core.Icon{SVGFunc: n.Leading, Style: core.Style{Width: core.Pt(iconSize - 2), Height: core.Pt(iconSize - 2)}.WithColor(core.ColorTextMuted)}
 	}
-	return core.Text{Content: n.LeadingText, MaxLines: 1, Style: TypeLabel, StyleFunc: Colored(colors.Muted)}
+	return core.Text{Content: n.LeadingText, MaxLines: 1, Style: TypeLabel.WithColor(core.ColorTextMuted)}
 }
 
 // steppers draws in's buttons: stacked chevrons, or a minus and a plus in
@@ -197,7 +195,7 @@ func (n NumberInput) steppers(cx *core.Scope, in *base.NumberInput) {
 			Hover: &core.Style{Background: c.Hover, Color: c.Text}, Active: &core.Style{Background: c.Pressed},
 			FocusVisible: FocusRing(cx, -2), Disabled: &core.Style{Color: c.Faint, Background: transparent}}
 	}
-	icon := func(svg func() *core.SVG) core.Node { return Icon(svg, iconSize-4, Inherited) }
+	icon := func(svg func() *core.SVG) core.Node { return glyph(svg, iconSize-4) }
 	if !touchForm(cx) {
 		half := face.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Width: core.Pt(22)})
 		in.IncrementButton, in.DecrementButton = icon(lucide.ChevronUp), icon(lucide.ChevronDown)

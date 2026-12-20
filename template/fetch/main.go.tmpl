@@ -54,55 +54,54 @@ func Root(cx *core.Scope) core.Node {
 		}
 		query.Set(q)
 	}
-	colors := ui.ColorsOf(cx)
-	muted := func() core.Style { return core.Style{Color: colors.Muted()} }
-
+	repoTitle := ui.TypeTitle
+	repoTitle.FlexShrink = core.Shrink(1)
 	row := func(cx *core.Scope, r func() Repo, _ func() int) core.Node {
-		return core.View{TestID: fmt.Sprint("repo-", r().ID), Style: core.Style{Padding: core.Symmetric(10, 0), Gap: 2}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-				core.Text{ContentFunc: func() string { return r().FullName }, Style: ui.TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1)}), MaxLines: 1},
-				core.Text{ContentFunc: func() string { return "★ " + compact(r().Stars) }, Style: ui.TypeBody, StyleFunc: muted},
-			}},
-			core.Show{When: func() bool { return r().Description != "" }, Then: func(*core.Scope) core.Node {
-				return core.Text{ContentFunc: func() string { return r().Description }, Style: ui.TypeBody, StyleFunc: muted, MaxLines: 2}
-			}},
-		}}
+		return core.View{
+			TestID: fmt.Sprint("repo-", r().ID),
+			Style:  core.Style{Padding: core.Symmetric(10, 0), Gap: 2},
+			Children: []core.Node{
+				core.HStack(core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+					core.Text{ContentFunc: func() string { return r().FullName }, Style: repoTitle, MaxLines: 1},
+					core.Text{ContentFunc: func() string { return "★ " + compact(r().Stars) }, Style: ui.TypeBody.WithColor(core.ColorTextMuted)},
+				),
+				core.Show{When: func() bool { return r().Description != "" }, Then: func(*core.Scope) core.Node {
+					return core.Text{ContentFunc: func() string { return r().Description }, Style: ui.TypeBody.WithColor(core.ColorTextMuted), MaxLines: 2}
+				}},
+			},
+		}
 	}
-	return core.View{
-		StyleFunc: func() core.Style {
-			return core.Style{FlexGrow: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea), Background: colors.Background(), Color: colors.Text()}
-		},
-		Children: []core.Node{
-			core.View{Style: core.Style{Padding: core.All(24), Gap: 16}, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
-					core.Text{Content: "{{.Name}}", Style: ui.TypeHeading.Merge(core.Style{FontSize: 28, LineHeight: 34})},
-					core.Show{When: repos.Loading, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 20, Label: "Searching", TestID: "loading"} }},
-				}},
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-					core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-						ui.Input{Value: draft.Get, OnChange: draft.Set, OnSubmit: func(string) { search() }, Placeholder: "Search repositories",
-							ReturnKeyType: core.ReturnKeySearch, AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, TestID: "query"},
-					}},
-					ui.Button{Text: "Search", OnPress: search, TestID: "search", Disabled: func() bool { return !canSearch() }},
-				}},
-				core.Show{When: func() bool { return repos.State() == core.ResourceErrored }, Then: func(*core.Scope) core.Node {
-					return core.View{Style: core.Style{Gap: 8, AlignItems: core.AlignStart}, Children: []core.Node{
-						core.Text{ContentFunc: func() string { return repos.Err().Error() }, TestID: "problem", StyleFunc: func() core.Style { return core.Style{Color: colors.Danger()} }},
-						ui.Button{Text: "Retry", Variant: ui.ButtonOutline, OnPress: repos.Refetch, TestID: "retry"},
-					}}
-				}},
+	return core.VStack(
+		core.Style{FlexGrow: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea)}.WithBg(core.ColorBackground).WithColor(core.ColorText),
+		core.VStack(core.Style{Padding: core.All(24), Gap: 16},
+			core.HStack(core.Style{Gap: 12},
+				core.Text{Content: "{{.Name}}", Style: core.Style{FontSize: 28, LineHeight: 34, FontWeight: ui.Semibold}},
+				core.Show{When: repos.Loading, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 20, Label: "Searching", TestID: "loading"} }},
+			),
+			core.HStack(core.Style{Gap: 8},
+				core.VStack(core.Style{FlexGrow: 1},
+					ui.Input{Value: draft.Get, OnChange: draft.Set, OnSubmit: func(string) { search() }, Placeholder: "Search repositories",
+						ReturnKeyType: core.ReturnKeySearch, AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, TestID: "query"},
+				),
+				ui.Button{Text: "Search", OnPress: search, TestID: "search", Disabled: func() bool { return !canSearch() }},
+			),
+			core.Show{When: func() bool { return repos.State() == core.ResourceErrored }, Then: func(*core.Scope) core.Node {
+				return core.VStack(core.Style{Gap: 8, AlignItems: core.AlignStart},
+					core.Text{ContentFunc: func() string { return repos.Err().Error() }, Style: core.Style{}.WithColor(core.ColorDanger), TestID: "problem"},
+					ui.Button{Text: "Retry", Variant: ui.ButtonOutline, OnPress: repos.Refetch, TestID: "retry"},
+				)
 			}},
-			// The list scrolls against the window's edges, its padding inside.
-			core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-				core.View{Style: core.Style{Padding: core.Edges{Right: 24, Bottom: 24, Left: 24}}, Children: []core.Node{
-					core.Show{When: func() bool { return repos.State() == core.ResourceReady && len(list()) == 0 }, Then: func(*core.Scope) core.Node {
-						return core.Text{Content: "No repositories match.", TestID: "empty", StyleFunc: muted}
-					}},
-					core.Each(list, func(r Repo) int64 { return r.ID }, row),
+		),
+		// The list scrolls against the window's edges, its padding inside.
+		core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			core.VStack(core.Style{Padding: core.Edges{Right: 24, Bottom: 24, Left: 24}},
+				core.Show{When: func() bool { return repos.State() == core.ResourceReady && len(list()) == 0 }, Then: func(*core.Scope) core.Node {
+					return core.Text{Content: "No repositories match.", Style: core.Style{}.WithColor(core.ColorTextMuted), TestID: "empty"}
 				}},
-			}},
-		},
-	}
+				core.Each(list, func(r Repo) int64 { return r.ID }, row),
+			),
+		}},
+	)
 }
 
 // compact writes a count of stars as GitHub does: 950, 1.2k, 130k.

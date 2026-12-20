@@ -63,7 +63,7 @@ type protoButtonTwin struct {
 }
 
 func (p protoTextTwin) mountIn(t *Tree, cx *Scope, parent *node) {
-	t.mountText(cx, parent, Text{
+	t.mountText(cx, parent, &Text{
 		Class:       p.Class,
 		ClassFunc:   p.ClassFunc,
 		Content:     p.Content,
@@ -82,7 +82,7 @@ func (p protoTextTwin) mountIn(t *Tree, cx *Scope, parent *node) {
 func (p protoTextTwin) Render(*Scope) Node { return p }
 
 func (p protoViewTwin) mountIn(t *Tree, cx *Scope, parent *node) {
-	t.mountView(cx, parent, View{
+	t.mountView(cx, parent, &View{
 		Class:      p.Class,
 		ClassFunc:  p.ClassFunc,
 		Style:      p.Style,
@@ -174,7 +174,7 @@ type protoButtonValue struct {
 }
 
 func (p protoTextValue) mountIn(t *Tree, cx *Scope, parent *node) {
-	t.mountText(cx, parent, Text{
+	t.mountText(cx, parent, &Text{
 		Class:       p.Class.base,
 		ClassFunc:   p.Class.dyn,
 		Content:     p.Content.static,
@@ -193,7 +193,7 @@ func (p protoTextValue) mountIn(t *Tree, cx *Scope, parent *node) {
 func (p protoTextValue) Render(*Scope) Node { return p }
 
 func (p protoViewValue) mountIn(t *Tree, cx *Scope, parent *node) {
-	t.mountView(cx, parent, View{
+	t.mountView(cx, parent, &View{
 		Class:      p.Class.base,
 		ClassFunc:  p.Class.dyn,
 		Style:      p.Style.base,
@@ -326,7 +326,7 @@ func (p protoTextProp) mountIn(t *Tree, cx *Scope, parent *node) {
 	lbl, lblFn := unpackProp(p.Label)
 	hnt, hntFn := unpackProp(p.Hint)
 	tid, tidFn := unpackProp(p.TestID)
-	t.mountText(cx, parent, Text{
+	t.mountText(cx, parent, &Text{
 		Class:       cls,
 		ClassFunc:   clsFn,
 		Content:     cnt,
@@ -350,7 +350,7 @@ func (p protoViewProp) mountIn(t *Tree, cx *Scope, parent *node) {
 	lbl, lblFn := unpackProp(p.Label)
 	hnt, hntFn := unpackProp(p.Hint)
 	tid, tidFn := unpackProp(p.TestID)
-	t.mountView(cx, parent, View{
+	t.mountView(cx, parent, &View{
 		Class:      cls,
 		ClassFunc:  clsFn,
 		Style:      sty,

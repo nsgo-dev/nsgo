@@ -86,13 +86,13 @@ func optionItemsFunc[T comparable](options func() []Option[T]) func() []base.Sel
 }
 
 // optionRow draws an option of a list.
-func optionRow[T comparable](cx *core.Scope, o Option[T], id string) core.Node {
-	colors := ColorsOf(cx)
+func optionRow[T comparable](_ *core.Scope, o Option[T], id string) core.Node {
 	var children []core.Node
 	if o.Leading != nil {
 		children = append(children, o.Leading)
 	}
-	children = append(children, core.Text{ContentFunc: o.label, MaxLines: 1, Style: TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}), StyleFunc: Colored(colors.Text)})
+	children = append(children, core.Text{ContentFunc: o.label, MaxLines: 1,
+		Style: TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}).WithColor(core.ColorText)})
 	if o.Trailing != nil {
 		children = append(children, o.Trailing)
 	}

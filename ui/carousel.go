@@ -106,7 +106,7 @@ func (c Carousel) Render(cx *core.Scope) core.Node {
 					FocusVisible: FocusRing(cx, 2)}
 			}})
 	}
-	arrow := func(icon func() *core.SVG) core.Node { return Icon(icon, iconSize, Inherited) }
+	arrow := func(icon func() *core.SVG) core.Node { return glyph(icon, iconSize) }
 	face := core.Style{Width: core.Pt(ButtonHeight), Height: core.Pt(ButtonHeight), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 		CornerRadius: RadiusControl, Transition: quick, Disabled: Dimmed()}
 	look := func() core.Style {

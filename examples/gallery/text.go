@@ -14,51 +14,58 @@ const lorem = "Native text, typeset once on the engine with the platform's text 
 // bodyStyle is body text's type; bodyInk its color, for a StyleFunc.
 var bodyStyle = core.Style{FontSize: 15, LineHeight: 22}
 
-func bodyInk(cx *core.Scope) func() core.Style { return ui.Colored(ui.ColorsOf(cx).Text) }
+func bodyInk(cx *core.Scope) func() core.Style {
+	return func() core.Style { return core.Style{}.WithColor(core.ColorText) }
+}
 
 // linkStyle is a link's look, for a span's StyleFunc.
 func linkStyle(cx *core.Scope) func() core.Style {
-	colors := ui.ColorsOf(cx)
 	return func() core.Style {
-		return core.Style{Color: colors.Accent(), TextDecoration: core.TextDecorationUnderline, TextDecorationColor: ui.Alpha(colors.Accent(), 0.5)}
+		return core.Style{
+			TextDecoration: core.TextDecorationUnderline,
+			DeferredColors: &core.DeferredColors{Color: core.ColorAccent, TextDecorationColor: core.ColorAccent.Faded(0.5)},
+		}
 	}
 }
 
 // specimenRow is a labeled specimen: a quiet label (and the property it
 // shows, in code) above the text.
 func specimenRow(cx *core.Scope, lbl, codeText string, first bool, children ...core.Node) core.Node {
-	colors := ui.ColorsOf(cx)
 	s := core.Style{Gap: 8}
 	if !first {
-		s.Padding, s.Borders = core.Edges{Top: 12}, core.Edges{Top: 1}
+		s = s.Merge(core.Style{Padding: core.Edges{Top: 12}}).WithBorderTop(1, ui.ColorLine)
 	}
-	head := []core.Node{core.Text{Content: lbl, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)}}
+	head := core.HStack(
+		core.Style{AlignItems: core.AlignBaseline, Gap: 8},
+		core.Text{Content: lbl, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorTextMuted)},
+	)
 	if codeText != "" {
-		head = append(head, core.Text{Content: codeText, MaxLines: 1, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Faint)})
+		head.Children = append(head.Children, core.Text{Content: codeText, MaxLines: 1, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}.WithColor(ui.ColorFaint)})
 	}
-	var line func() core.Style
-	if !first {
-		line = func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}} }
-	}
-	return core.View{Style: s, StyleFunc: line,
-		Children: append([]core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: head}}, children...)}
+	return core.VStack(s, append([]core.Node{head}, children...)...)
 }
 
 func linksCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	tapped := core.NewSignal(cx, tr.TextNothingYet())
 	set := func(s string) func(core.PressEvent) { return func(core.PressEvent) { tapped.Set(s) } }
-	b := bodyStyle
+	b := bodyStyle.WithColor(core.ColorText)
 	b.FontSize, b.LineHeight = 16, 25
+	link := core.Style{
+		TextDecoration: core.TextDecorationUnderline,
+		DeferredColors: &core.DeferredColors{Color: core.ColorAccent, TextDecorationColor: core.ColorAccent.Faded(0.5)},
+	}
+	boldLink := link
+	boldLink.FontWeight = ui.Bold
 	return Card{Title: tr.TextSpansAndLinks(), Description: tr.TextSpansWithPressesOfTheir(), Children: []core.Node{
-		core.Text{OnPress: set(tr.TextTheSentenceNotALink()), Style: b, StyleFunc: bodyInk(cx), TestID: "links", Spans: []core.Span{
+		core.Text{OnPress: set(tr.TextTheSentenceNotALink()), Style: b, TestID: "links", Spans: []core.Span{
 			{Content: tr.TextByContinuingYouAgreeTo()},
-			{Content: tr.TextTermsOfService(), StyleFunc: linkStyle(cx), OnPress: set(tr.TextTermsOfService())},
+			{Content: tr.TextTermsOfService(), Style: link, OnPress: set(tr.TextTermsOfService())},
 			{Content: tr.TextAndThe()},
-			{Content: tr.TextPrivacyPolicy(), StyleFunc: linkStyle(cx), OnPress: set(tr.TextPrivacyPolicy())},
+			{Content: tr.TextPrivacyPolicy(), Style: link, OnPress: set(tr.TextPrivacyPolicy())},
 			{Content: tr.TextWhichMention()},
 			{Content: tr.TextBold(), Style: core.Style{FontWeight: ui.Bold}},
-			{Content: "links", Style: core.Style{FontWeight: ui.Bold}, StyleFunc: linkStyle(cx), OnPress: set(tr.TextALinkInsideBoldText())},
+			{Content: "links", Style: boldLink, OnPress: set(tr.TextALinkInsideBoldText())},
 			{Content: tr.TextToo(), Style: core.Style{FontWeight: ui.Bold}},
 			{Content: "."},
 		}},
@@ -69,31 +76,33 @@ func linksCard(cx *core.Scope) core.Node {
 
 func inlineCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	tints := ui.TintsOf(cx)
 	fin := ui.FinOf(cx)
 	likes := core.NewSignal(cx, 3)
-	b := bodyStyle
+	b := bodyStyle.WithColor(core.ColorText)
 	b.FontSize, b.LineHeight = 16, 28
 	return Card{Title: tr.TextInlineViewsAndImages(), Description: tr.TextTheyWrapWithTheLine(), Children: []core.Node{
-		core.Text{Style: b, StyleFunc: bodyInk(cx), Spans: []core.Span{
+		core.Text{Style: b, Spans: []core.Span{
 			{Content: tr.TextMadeWith()},
 			{Attachment: core.Image{Source: core.ImageSource{Data: logoPNG}, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), CornerRadius: 5}}},
 			{Content: tr.TextNsgoStatus()},
-			{Attachment: core.View{StyleFunc: func() core.Style {
-				return core.Style{Background: tints.Up(), CornerRadius: 9, Padding: core.Symmetric(0, 8), Height: core.Pt(18), Direction: core.Row,
-					AlignItems: core.AlignCenter, Gap: 4}
-			}, Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3}, StyleFunc: ui.Filled(colors.Up)},
-				core.Text{Content: tr.TextLive(), Style: core.Style{FontSize: 11, FontWeight: ui.Bold, LetterSpacing: 0.5}, StyleFunc: ui.Colored(colors.Up)},
-			}}},
+			{Attachment: core.View{
+				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, CornerRadius: 9, Padding: core.Symmetric(0, 8), Height: core.Pt(18), Gap: 4},
+				StyleFunc: func() core.Style { return core.Style{}.WithBg(tints.Up()) },
+				Children: []core.Node{
+					core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3}.WithBg(core.ColorSuccess)},
+					core.Text{Content: tr.TextLive(), Style: core.Style{FontSize: 11, FontWeight: core.FontWeightBold, LetterSpacing: 0.5}.WithColor(core.ColorSuccess)},
+				},
+			}},
 			{Content: tr.TextAndAButtonInsideThe()},
 			{Attachment: ui.Press{OnPress: func() { likes.Update(func(n int) int { return n + 1 }) }, Scale: 0.9, Label: tr.TextLike(), HitSlop: 10, Children: []core.Node{
-				core.View{StyleFunc: func() core.Style {
-					return fin.Raised().Over(core.Style{Background: colors.Raised(), CornerRadius: 11, Padding: core.Symmetric(0, 9), Height: core.Pt(22),
-						JustifyContent: core.JustifyCenter, BorderWidth: 1, BorderColor: colors.Border()})
+				core.View{
+					Style:     core.Style{CornerRadius: 11, Padding: core.Symmetric(0, 9), Height: core.Pt(22), JustifyContent: core.JustifyCenter}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+					StyleFunc: func() core.Style { return fin.Raised().Style() },
+					Children: []core.Node{
+						core.Text{ContentFunc: core.Format("♥ %d", likes), Style: core.Style{FontSize: 13}.WithColor(core.ColorAccent)},
+					},
 				},
-					Children: []core.Node{ui.Textf(func() string { return fmt.Sprintf("♥ %d", likes.Get()) }, 13, ui.Regular, colors.Accent)}},
 			}}},
 			{Content: tr.TextThatTakesPressesOfIts()},
 		}},
@@ -118,81 +127,92 @@ func fontsCard(cx *core.Scope) core.Node {
 	}
 	return Card{Title: tr.TextType(), Description: tr.TextCustomFontsWeightsStylesSpacing(), Children: []core.Node{
 		specimenRow(cx, tr.TextCustomFonts(), "nsgo.Fonts", true,
-			core.Text{Content: tr.TextCustomFonts(), Style: core.Style{FontFamily: "Pacifico", FontSize: 34, LineHeight: 52}, StyleFunc: ui.Colored(colors.Accent)},
+			core.Text{Content: tr.TextCustomFonts(), Style: core.Style{FontFamily: "Pacifico", FontSize: 34, LineHeight: 52}.WithColor(core.ColorAccent)},
 			core.Text{Spans: []core.Span{{Content: "Go Smallcaps "}, {Content: "and its italic", Style: core.Style{FontStyle: core.FontStyleItalic}}},
-				TestID: "app-font", Style: core.Style{FontFamily: "Go Smallcaps", FontSize: 20}, StyleFunc: ui.Colored(colors.Text)},
+				TestID: "app-font", Style: core.Style{FontFamily: "Go Smallcaps", FontSize: 20}.WithColor(core.ColorText)},
 		),
 		specimenRow(cx, tr.TextWeightStyleSpacing(), "FontWeight, FontStyle", false,
-			core.Text{Style: core.Style{FontSize: 17}, StyleFunc: ui.Colored(colors.Text), Spans: []core.Span{
+			core.Text{Style: core.Style{FontSize: 17}.WithColor(core.ColorText), Spans: []core.Span{
 				{Content: tr.TextLight(), Style: core.Style{FontWeight: core.FontWeightLight}},
 				{Content: tr.TextBold2(), Style: core.Style{FontWeight: ui.Bold}},
 				{Content: tr.TextItalic(), Style: core.Style{FontStyle: core.FontStyleItalic}},
 				{Content: tr.TextBoth(), Style: core.Style{FontWeight: ui.Bold, FontStyle: core.FontStyleItalic}},
-				{Content: tr.TextSpaced(), Style: core.Style{LetterSpacing: 4}, StyleFunc: ui.Colored(colors.Muted)},
+				{Content: tr.TextSpaced(), Style: core.Style{LetterSpacing: 4}.WithColor(core.ColorTextMuted)},
 			}}),
 		specimenRow(cx, tr.TextDecorations(), "TextDecoration", false,
-			core.Text{Style: core.Style{FontSize: 17}, StyleFunc: ui.Colored(colors.Text), Spans: []core.Span{
+			core.Text{Style: core.Style{FontSize: 17}.WithColor(core.ColorText), Spans: []core.Span{
 				{Content: tr.TextUnderline(), Style: core.Style{TextDecoration: core.TextDecorationUnderline}},
 				{Content: " "},
-				{Content: tr.TextStrikethrough(), StyleFunc: func() core.Style {
-					return core.Style{TextDecoration: core.TextDecorationLineThrough, TextDecorationColor: colors.Danger(), Color: colors.Muted()}
+				{Content: tr.TextStrikethrough(), Style: core.Style{
+					TextDecoration: core.TextDecorationLineThrough,
+					DeferredColors: &core.DeferredColors{Color: core.ColorTextMuted, TextDecorationColor: core.ColorDanger},
 				}},
 				{Content: " "},
-				{Content: tr.TextWavy(), StyleFunc: func() core.Style {
-					return core.Style{TextDecoration: core.TextDecorationUnderline, TextDecorationStyle: core.DecorationWavy, TextDecorationColor: colors.Info(), Color: colors.Info()}
+				{Content: tr.TextWavy(), Style: core.Style{
+					TextDecoration:      core.TextDecorationUnderline,
+					TextDecorationStyle: core.DecorationWavy,
+					DeferredColors:      &core.DeferredColors{Color: ui.ColorInfo, TextDecorationColor: ui.ColorInfo},
 				}},
 			}}),
 		specimenRow(cx, tr.TextTransforms(), "TextTransform", false,
-			core.Text{Style: core.Style{FontSize: 17}, StyleFunc: ui.Colored(colors.Text), Spans: []core.Span{
+			core.Text{Style: core.Style{FontSize: 17}.WithColor(core.ColorText), Spans: []core.Span{
 				{Content: "uppercase ", Style: core.Style{TextTransform: core.TextTransformUppercase}},
-				{Content: "capitalized words here", Style: core.Style{TextTransform: core.TextTransformCapitalize}, StyleFunc: ui.Colored(colors.Muted)},
+				{Content: "capitalized words here", Style: core.Style{TextTransform: core.TextTransformCapitalize}.WithColor(core.ColorTextMuted)},
 			}}),
 		specimenRow(cx, tr.TextShadows(), "TextShadow…", false,
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
-				core.Text{Content: tr.TextGlow(), Style: core.Style{FontSize: 26, FontWeight: core.FontWeight(800), TextShadowRadius: 5},
-					StyleFunc: func() core.Style { return core.Style{Color: colors.Accent(), TextShadowColor: glow()} }},
-				core.View{StyleFunc: func() core.Style {
-					return fin.Raised().Over(core.Style{Height: core.Pt(48), Padding: core.Symmetric(0, 14), JustifyContent: core.JustifyCenter, CornerRadius: ui.RadiusControl,
-						BorderCurve: core.BorderCurveContinuous, Background: colors.Raised(), BorderWidth: 1, BorderColor: colors.Border()})
-				}, Children: []core.Node{
-					core.Text{Content: tr.TextDropShadow(), Style: core.Style{FontSize: 26, FontWeight: core.FontWeight(800),
-						TextShadowOffset: core.Point{X: 2, Y: 3}, TextShadowRadius: 1.5}, StyleFunc: func() core.Style { return core.Style{Color: colors.Info(), TextShadowColor: drop()} }},
-				}},
-			}}),
+			core.HStack(
+				core.Style{Gap: 12},
+				core.Text{Content: tr.TextGlow(), Style: core.Style{FontSize: 26, FontWeight: core.FontWeight(800), TextShadowRadius: 5}.WithColor(core.ColorAccent), StyleFunc: func() core.Style { return core.Style{TextShadowColor: glow()} }},
+				core.View{
+					Style:     core.Style{Height: core.Pt(48), Padding: core.Symmetric(0, 14), JustifyContent: core.JustifyCenter, CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+					StyleFunc: func() core.Style { return fin.Raised().Style() },
+					Children: []core.Node{
+						core.Text{Content: tr.TextDropShadow(), Style: core.Style{FontSize: 26, FontWeight: core.FontWeight(800), TextShadowOffset: core.Point{X: 2, Y: 3}, TextShadowRadius: 1.5}.WithColor(ui.ColorInfo), StyleFunc: func() core.Style { return core.Style{TextShadowColor: drop()} }},
+					},
+				},
+			)),
 	}}
 }
 
 func scalingCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	env := cx.Env()
-	b := bodyStyle
+	b := bodyStyle.WithColor(core.ColorText)
 	b.FontSize = 17
-	return Card{Title: tr.TextSystemTextSize(), Description: tr.TextEnvFontscaleAndItsLimits(), Actions: []core.Node{ui.Textf(func() string {
-		s := env.FontScale()
-		if s == 0 {
-			s = 1
-		}
-		return fmt.Sprintf("%.2f×", s)
-	}, 15, ui.Medium, colors.Accent)}, Children: []core.Node{
-		specimenRow(cx, tr.TextDefault(), "", true, core.Text{Content: tr.TextScalesWithTheSystemSetting(), Style: b, StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextFixed(), "NoFontScaling", false, core.Text{Content: tr.TextFixedSize(), NoFontScaling: true, Style: b, StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextCapped(), "MaxFontSizeMultiplier: 1.2", false, core.Text{Content: tr.TextAtMost12(), MaxFontSizeMultiplier: 1.2, Style: b, StyleFunc: bodyInk(cx)}),
+	fixed := core.Text{Content: tr.TextFixedSize(), Style: b}
+	fixed.NoFontScaling = true
+	capped := core.Text{Content: tr.TextAtMost12(), Style: b}
+	capped.MaxFontSizeMultiplier = 1.2
+	return Card{Title: tr.TextSystemTextSize(), Description: tr.TextEnvFontscaleAndItsLimits(), Actions: []core.Node{
+		core.Text{ContentFunc: func() string {
+			s := env.FontScale()
+			if s == 0 {
+				s = 1
+			}
+			return fmt.Sprintf("%.2f×", s)
+		}, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightMedium}.WithColor(core.ColorAccent)},
+	}, Children: []core.Node{
+		specimenRow(cx, tr.TextDefault(), "", true, core.Text{Content: tr.TextScalesWithTheSystemSetting(), Style: b}),
+		specimenRow(cx, tr.TextFixed(), "NoFontScaling", false, fixed),
+		specimenRow(cx, tr.TextCapped(), "MaxFontSizeMultiplier: 1.2", false, capped),
 	}}
 }
 
 func truncationCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
-	b := bodyStyle
-	centered := b
-	centered.TextAlign = core.TextAlignCenter
+	b := bodyStyle.WithColor(core.ColorText)
+	head := core.Text{Content: lorem, MaxLines: 1, Style: b}
+	head.EllipsizeMode = core.EllipsizeHead
+	mid := core.Text{Content: lorem, MaxLines: 1, Style: b}
+	mid.EllipsizeMode = core.EllipsizeMiddle
+	clip := core.Text{Content: lorem, MaxLines: 1, Style: b}
+	clip.EllipsizeMode = core.EllipsizeClip
 	return Card{Title: tr.TextTruncation(), Description: tr.TextMaxlinesAndEllipsizemode(), Children: []core.Node{
-		specimenRow(cx, tr.TextTwoLinesTail(), "MaxLines: 2", true, core.Text{Content: lorem, MaxLines: 2, Style: b, StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextOneLineHead(), "EllipsizeHead", false, core.Text{Content: lorem, MaxLines: 1, EllipsizeMode: core.EllipsizeHead, Style: b, StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextOneLineMiddle(), "EllipsizeMiddle", false, core.Text{Content: lorem, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: b, StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextOneLineClip(), "EllipsizeClip", false, core.Text{Content: lorem, MaxLines: 1, EllipsizeMode: core.EllipsizeClip, Style: b, StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextCenteredThreeLines(), "TextAlignCenter", false, core.Text{Content: lorem + " " + lorem, MaxLines: 3, Style: centered, StyleFunc: ui.Colored(colors.Muted)}),
+		specimenRow(cx, tr.TextTwoLinesTail(), "MaxLines: 2", true, core.Text{Content: lorem, MaxLines: 2, Style: b}),
+		specimenRow(cx, tr.TextOneLineHead(), "EllipsizeHead", false, head),
+		specimenRow(cx, tr.TextOneLineMiddle(), "EllipsizeMiddle", false, mid),
+		specimenRow(cx, tr.TextOneLineClip(), "EllipsizeClip", false, clip),
+		specimenRow(cx, tr.TextCenteredThreeLines(), "TextAlignCenter", false, core.Text{Content: lorem + " " + lorem, MaxLines: 3, Style: bodyStyle.Merge(core.Style{TextAlign: core.TextAlignCenter}).WithColor(core.ColorTextMuted)}),
 	}}
 }
 
@@ -204,25 +224,27 @@ const (
 
 func cjkCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	b := bodyStyle
+	b := bodyStyle.WithColor(core.ColorText)
+	mid := core.Text{Content: japaneseText, MaxLines: 1, Style: b}
+	mid.EllipsizeMode = core.EllipsizeMiddle
 	return Card{Title: tr.TextChineseAndJapanese(), Description: tr.TextLinesBreakBetweenCharactersNever(), Children: []core.Node{
-		specimenRow(cx, tr.TextChineseParagraph(), "", true, core.Text{Content: chineseText, Style: b, StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextJapaneseKanaKanjiAndLatin(), "", false, core.Text{Content: japaneseText, Style: b, StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextTwoLinesTail(), "MaxLines: 2", false, core.Text{Content: chineseText, MaxLines: 2, Style: b, StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextOneLineMiddle(), "EllipsizeMiddle", false, core.Text{Content: japaneseText, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: b, StyleFunc: bodyInk(cx)}),
+		specimenRow(cx, tr.TextChineseParagraph(), "", true, core.Text{Content: chineseText, Style: b}),
+		specimenRow(cx, tr.TextJapaneseKanaKanjiAndLatin(), "", false, core.Text{Content: japaneseText, Style: b}),
+		specimenRow(cx, tr.TextTwoLinesTail(), "MaxLines: 2", false, core.Text{Content: chineseText, MaxLines: 2, Style: b}),
+		specimenRow(cx, tr.TextOneLineMiddle(), "EllipsizeMiddle", false, mid),
 	}}
 }
 
 func rtlTextCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	b := bodyStyle
+	b := bodyStyle.WithColor(core.ColorText)
 	rtl := b
 	rtl.WritingDirection = core.WritingRTL
 	return Card{Title: tr.TextRightToLeft(), Description: tr.TextArabicAndHebrewMixedWith(), Children: []core.Node{
-		specimenRow(cx, tr.TextArabicParagraph(), "WritingRTL", true, core.Text{Content: arabicText, Style: rtl, StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextArabicEnglishAndNumbersIn(), "", false, core.Text{Content: "تم شحن الطلب رقم 4521 عبر DHL في 12 مارس، والتسليم خلال 3 أيام.", Style: b, StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextHebrew(), "", false, core.Text{Content: "שלום! הגרסה 2.0 של NSGo זמינה עכשיו (גם ב-Linux).", Style: b, StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextOneLineTail(), "MaxLines: 1", false, core.Text{Content: arabicText, MaxLines: 1, Style: b, StyleFunc: bodyInk(cx)}),
+		specimenRow(cx, tr.TextArabicParagraph(), "WritingRTL", true, core.Text{Content: arabicText, Style: rtl}),
+		specimenRow(cx, tr.TextArabicEnglishAndNumbersIn(), "", false, core.Text{Content: "تم شحن الطلب رقم 4521 عبر DHL في 12 مارس، والتسليم خلال 3 أيام.", Style: b}),
+		specimenRow(cx, tr.TextHebrew(), "", false, core.Text{Content: "שלום! הגרסה 2.0 של NSGo זמינה עכשיו (גם ב-Linux).", Style: b}),
+		specimenRow(cx, tr.TextOneLineTail(), "MaxLines: 1", false, core.Text{Content: arabicText, MaxLines: 1, Style: b}),
 	}}
 }
 
@@ -230,33 +252,35 @@ func alignmentCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	const sentence = "Short, aligned in its box"
 	const paragraph = "Justified text spreads the spaces of every line across the box, except on the last line of a paragraph, which stays at its start."
-	aligned := func(a core.TextAlign) core.Style { s := bodyStyle; s.TextAlign = a; return s }
+	aligned := func(a core.TextAlign) core.Style { s := bodyStyle.WithColor(core.ColorText); s.TextAlign = a; return s }
 	return Card{Title: tr.TextAlignment(), Description: tr.TextTextalignInLeftToRight(), Children: []core.Node{
-		specimenRow(cx, tr.TextStart(), "TextAlignStart", true, core.Text{Content: sentence, Style: aligned(core.TextAlignStart), StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextCenter(), "TextAlignCenter", false, core.Text{Content: sentence, Style: aligned(core.TextAlignCenter), StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextEnd(), "TextAlignEnd", false, core.Text{Content: sentence, Style: aligned(core.TextAlignEnd), StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextJustify(), "TextAlignJustify", false, core.Text{Content: paragraph, Style: aligned(core.TextAlignJustify), StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextJustifyChinese(), "TextAlignJustify", false, core.Text{Content: chineseText, Style: aligned(core.TextAlignJustify), StyleFunc: bodyInk(cx)}),
-		specimenRow(cx, tr.TextStartInArabic(), "TextAlignStart", false, core.Text{Content: arabicText, Style: aligned(core.TextAlignStart), StyleFunc: bodyInk(cx)}),
+		specimenRow(cx, tr.TextStart(), "TextAlignStart", true, core.Text{Content: sentence, Style: aligned(core.TextAlignStart)}),
+		specimenRow(cx, tr.TextCenter(), "TextAlignCenter", false, core.Text{Content: sentence, Style: aligned(core.TextAlignCenter)}),
+		specimenRow(cx, tr.TextEnd(), "TextAlignEnd", false, core.Text{Content: sentence, Style: aligned(core.TextAlignEnd)}),
+		specimenRow(cx, tr.TextJustify(), "TextAlignJustify", false, core.Text{Content: paragraph, Style: aligned(core.TextAlignJustify)}),
+		specimenRow(cx, tr.TextJustifyChinese(), "TextAlignJustify", false, core.Text{Content: chineseText, Style: aligned(core.TextAlignJustify)}),
+		specimenRow(cx, tr.TextStartInArabic(), "TextAlignStart", false, core.Text{Content: arabicText, Style: aligned(core.TextAlignStart)}),
 	}}
 }
 
 func selectionCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	b := bodyStyle
-	ink := func() core.Style {
-		return core.Style{Color: colors.Text(), SelectionColor: ui.Alpha(colors.Accent(), 0.35)}
-	}
+	b.DeferredColors = &core.DeferredColors{Color: core.ColorText, SelectionColor: core.ColorAccent.Faded(0.35)}
+	own := core.Text{Content: tr.TextThisTextSelectsOnIts(), Style: b}
+	own.Selectable = core.SelectableOn
+	out := core.Text{Content: tr.TextThisOneStaysOutOf(), Style: b.WithColor(ui.ColorFaint)}
+	out.Selectable = core.SelectableOff
+	across := core.VStack(
+		core.Style{Gap: 8},
+		core.Text{Content: tr.TextASelectableViewSelectsAcross(), Style: b},
+		core.Text{Content: tr.TextStartInOneEndIn(), Style: b},
+		out,
+	)
+	across.Selectable = true
 	return Card{Title: tr.TextSelection(), Description: Hint(cx, tr.TextLongPressToSelect(), tr.TextDragOrDoubleOrTriple()), Actions: []core.Node{ui.Badge{Text: "NSGo"}}, Children: []core.Node{
-		specimenRow(cx, tr.TextOnItsOwn(), "SelectableOn", true, core.Text{Content: tr.TextThisTextSelectsOnIts(), Selectable: core.SelectableOn, Style: b, StyleFunc: ink}),
-		specimenRow(cx, tr.TextAcrossTexts(), "View.Selectable", false,
-			core.View{Selectable: true, Style: core.Style{Gap: 8}, Children: []core.Node{
-				core.Text{Content: tr.TextASelectableViewSelectsAcross(), Style: b, StyleFunc: ink},
-				core.Text{Content: tr.TextStartInOneEndIn(), Style: b, StyleFunc: ink},
-				core.Text{Content: tr.TextThisOneStaysOutOf(), Selectable: core.SelectableOff, Style: b,
-					StyleFunc: func() core.Style { return ink().Merge(core.Style{Color: colors.Faint()}) }},
-			}}),
+		specimenRow(cx, tr.TextOnItsOwn(), "SelectableOn", true, own),
+		specimenRow(cx, tr.TextAcrossTexts(), "View.Selectable", false, across),
 	}}
 }
 

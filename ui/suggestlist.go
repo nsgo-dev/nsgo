@@ -30,16 +30,15 @@ const (
 
 // Render implements core.Node.
 func (l SuggestList) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	row, look := listRowStyle(cx, base.PresentPopup)
 	popup, _ := pickerSurface(cx, base.PresentPopup)
 	return base.SuggestList{Suggest: l.Suggest, Items: l.Items, OnAccept: l.OnAccept, Placement: l.Placement, Align: core.AlignStart, Offset: 4, Margin: 8,
 		PopupStyle: core.Style{Width: core.Pt(suggestWidth), MaxHeight: core.Pt(suggestHeight)}, PopupStyleFunc: popup,
 		ItemStyle: row, ItemStyleFunc: look, OnOpen: l.OnOpen, OnClose: l.OnClose, Label: l.Label, LabelFunc: l.LabelFunc, TestID: l.TestID,
 		RenderItem: func(item base.SuggestItem, index int) core.Node {
-			text := []core.Node{core.Text{Content: item.Label, MaxLines: 1, Style: TypeBody, StyleFunc: Colored(colors.Text)}}
+			text := []core.Node{core.Text{Content: item.Label, MaxLines: 1, Style: TypeBody.WithColor(core.ColorText)}}
 			if item.Detail != "" {
-				text = append(text, core.Text{Content: item.Detail, MaxLines: 1, Style: TypeCaption, StyleFunc: Colored(colors.Muted)})
+				text = append(text, core.Text{Content: item.Detail, MaxLines: 1, Style: TypeCaption.WithColor(core.ColorTextMuted)})
 			}
 			children := []core.Node{}
 			if l.Leading != nil {

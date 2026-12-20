@@ -1,41 +1,10 @@
 package ui
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
-
-// Text is a line in ui's type: size, weight and a color it
-// follows.
-func Text(content string, size core.Points, weight core.FontWeight, c func() core.Color) core.Text {
-	return core.Text{Content: content, Style: core.Style{FontSize: size, FontWeight: weight},
-		StyleFunc: func() core.Style { return core.Style{Color: c()} }}
-}
-
-// Tabular returns t with figures of one width, for values that change.
-func Tabular(t core.Text) core.Text {
-	t.Style.FontVariant = core.FontTabularNums
-	return t
-}
-
-// Textf is a line whose content follows fn.
-func Textf(fn func() string, size core.Points, weight core.FontWeight, c func() core.Color) core.Text {
-	t := Text("", size, weight, c)
-	t.ContentFunc = fn
-	return t
-}
-
-// TextSignal is a line whose content is format applied to s's value,
-// following s as it changes. format must contain the verbs for that one
-// value, as fmt.Sprintf expects; derived or multi-signal text stays Textf.
-func TextSignal[T any](s *core.Signal[T], format string, size core.Points,
-	weight core.FontWeight, c func() core.Color) core.Text {
-	return Textf(func() string {
-		return fmt.Sprintf(format, s.Get())
-	}, size, weight, c)
-}
 
 // Weights, short.
 const (
@@ -174,8 +143,15 @@ func sheetContent(cx *core.Scope, side core.Placement, children []core.Node, noG
 	var out []core.Node
 	if side == core.PlaceBottom && !noGrabber {
 		pad.Top = 8
-		out = append(out, core.View{Style: core.Style{AlignSelf: core.AlignCenter, Width: core.Pt(36), Height: core.Pt(5),
-			CornerRadius: 3, Margin: core.Edges{Bottom: 8}}, StyleFunc: Filled(ColorsOf(cx).Border)})
+		out = append(out, core.View{
+			Style: core.Style{
+				AlignSelf:    core.AlignCenter,
+				Width:        core.Pt(36),
+				Height:       core.Pt(5),
+				CornerRadius: 3,
+				Margin:       core.Edges{Bottom: 8},
+			}.WithBg(core.ColorBorder),
+		})
 	}
 	safe := core.EnvEdges{Bottom: core.EnvSafeArea}
 	switch side {
@@ -198,24 +174,22 @@ func tooltipBubble(cx *core.Scope, content string, contentFunc func() string) co
 }
 
 func tooltipBubbleShortcut(cx *core.Scope, content string, contentFunc func() string, shortcut string) core.Node {
-	colors := ColorsOf(cx)
-	label := core.Text{Content: content, ContentFunc: contentFunc, Style: TypeCaption, StyleFunc: Colored(colors.Background)}
+	label := core.Text{Content: content, ContentFunc: contentFunc, Style: TypeCaption.WithColor(core.ColorBackground)}
 	if shortcut == "" {
-		return core.View{Style: core.Style{CornerRadius: RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280)},
+		return core.View{Style: core.Style{CornerRadius: RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280)}.WithBg(core.ColorText),
 			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Text(), Shadows: FinOf(cx).Raised().Shadows}
+				return core.Style{Shadows: FinOf(cx).Raised().Shadows}
 			},
 			Children: []core.Node{label}}
 	}
-	label.Style = TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})
+	label.Style = TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).WithColor(core.ColorBackground)
 	key := core.Show{
 		When: func() bool { return showShortcuts(cx) },
 		Then: func(cx *core.Scope) core.Node {
 			return core.Text{
 				ContentFunc: func() string { return cx.KeyLabel(shortcut) },
 				MaxLines:    1,
-				Style:       TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}),
-				StyleFunc:   func() core.Style { return core.Style{Color: Alpha(colors.Background(), 0.6)} },
+				Style:       TypeCaption.Merge(core.Style{FlexShrink: core.NoShrink}).WithColor(core.ColorBackground.Faded(0.6)),
 			}
 		},
 	}
@@ -223,33 +197,17 @@ func tooltipBubbleShortcut(cx *core.Scope, content string, contentFunc func() st
 		Style: core.Style{
 			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
 			CornerRadius: RadiusSmall, Padding: core.Symmetric(4, 8), MaxWidth: core.Pt(280),
-		},
+		}.WithBg(core.ColorText),
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Text(), Shadows: FinOf(cx).Raised().Shadows}
+			return core.Style{Shadows: FinOf(cx).Raised().Shadows}
 		},
 		Children: []core.Node{label, key},
 	}
 }
 
-// Inherited is no color, for an icon in the color of the text it is in.
-func Inherited() core.Color { return 0 }
-
-// Icon draws a Lucide glyph size points square in the tint, which it
-// follows; nothing for nil.
-func Icon(svg func() *core.SVG, size core.Points, tint func() core.Color) core.Node {
-	i := core.Icon{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)},
-		StyleFunc: func() core.Style { return core.Style{Color: tint()} }}
-	if svg != nil {
-		i.SVG = svg()
-	}
-	return i
-}
-
-// IconOf draws the glyph svg returns, which it follows.
-func IconOf(svg func() *core.SVG, size core.Points, tint func() core.Color) core.Node {
-	i := Icon(nil, size, tint).(core.Icon)
-	i.SVGFunc = svg
-	return i
+// glyph returns an Icon sized to size points for a possibly-nil Lucide accessor.
+func glyph(svg func() *core.SVG, size core.Points) core.Icon {
+	return core.Icon{SVGFunc: svg, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}}
 }
 
 // CardStyle is a card's surface, flat, read in a

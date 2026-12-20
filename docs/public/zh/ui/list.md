@@ -13,7 +13,7 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return items[row.Index()].Title }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```
@@ -22,7 +22,7 @@ ui.List{
 
 `Count` 返回行数。行的位置可能变化时，用条目的稳定 ID 作为 `Key`。
 
-每个单元格只调用一次 `Row`。滚动到其他条目时，`ui.Textf` 会重新读取 `row.Index()`，显示当前标题。
+每个单元格只调用一次 `Row`。滚动到其他条目时，`ContentFunc` 会重新读取 `row.Index()`，显示当前标题。
 
 行高可以不同；`EstimatedSize` 是对尚未构建的行的估计。
 
@@ -42,7 +42,7 @@ ui.List{
 	OnActivate: func(i int) { open(items[i]) },
 	RowLabel:   rowTitle,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return rowTitle(row.Index()) }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```
@@ -63,10 +63,10 @@ ui.List{
 ui.ListRow{
 	Icon:             lucide.Folder,
 	Title:            task.Title,
-	Trailing:         ui.Text(task.Age, 11, ui.Regular, colors.Muted),
+	Trailing:         core.Text{Content: task.Age, Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
 	SubtitleIcon:     lucide.GitBranch,
 	Subtitle:         task.Branch,
-	SubtitleTrailing: ui.Text(task.Status, 11, ui.Regular, colors.Muted),
+	SubtitleTrailing: core.Text{Content: task.Status, Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
 	Dimmed:           task.Done.Get,
 }
 ```

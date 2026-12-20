@@ -10,28 +10,27 @@ order: 21
 Каждый элемент — блок во flexbox, по умолчанию колонка, как в React Native.
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "One"},
-		core.Text{Content: "Two"},
-	},
-}
+core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+	core.Text{Content: "One"},
+	core.Spacer(),
+	core.Text{Content: "Two"},
+)
 ```
 
-- `Direction`: `Column`, `Row` или их формы `Reverse`; `Wrap` переносит детей на новые строки.
-- `JustifyContent` размещает детей вдоль оси, `AlignItems` — поперёк, `AlignSelf` — для одного ребёнка.
-- `Gap` разделяет их. `Padding` и `Margin` принимают `core.All`, `core.Symmetric` или `core.Edges`.
+- `VStack` складывает дочерние элементы в столбец, `HStack` — в центрированную строку, а `ZStack` — в одну ячейку по размеру наибольшего; для событий, ref и прочих полей используйте `View`.
+- `Direction` (`Column`, `Row` или их варианты `Reverse`) задаёт ось; `Wrap` переносит элементы на следующие строки.
+- `JustifyContent` расставляет элементы вдоль оси, `AlignItems` — поперёк, `AlignSelf` — для одного элемента.
+- `Gap` задаёт промежуток, а `Spacer()` занимает свободное место. `Padding` и `Margin` принимают `core.All`, `core.Symmetric` или `core.Edges`.
 
 ## Размеры
 
 `Width`, `Height` и их `Min` и `Max` принимают `core.Pt` в точках или `core.Pct` в процентах от родителя. `FlexGrow` забирает свободное место.
 
 ```go
-core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
+core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 16},
 	core.View{Style: core.Style{Width: core.Pt(220)}},
-	core.View{Style: core.Style{FlexGrow: 1}},
-}}
+	core.Spacer(),
+)
 ```
 
 - Без размера блок берёт размер содержимого.
@@ -88,10 +87,13 @@ core.View{Style: core.Style{
 
 ## Классы Tailwind
 
-`Class` принимает классы Tailwind с точками останова, которые следуют окну:
+`core.Box` — это `View` с `Class` и дочерними элементами; контрольные точки следуют за окном:
 
 ```go
-core.View{Class: "flex flex-col gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse"}
+core.Box("gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse",
+	core.Text{Content: "One"},
+	core.Text{Content: "Two"},
+)
 ```
 
 `sm:`–`2xl:` действуют при ширине от 40 до 96 rem. `dark:`, `rtl:`, `portrait:`, `ios:`, `android:`, `web:` и другие следуют окружению. Классы сливаются под `Style`.

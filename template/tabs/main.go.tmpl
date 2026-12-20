@@ -77,10 +77,16 @@ func page(cx *core.Scope, title, testID string, back func(), children ...core.No
 	var scroll core.Ref
 	return ui.NavPage(cx, base.NavPage{Title: title, TestID: testID, Children: []core.Node{
 		core.Scroll{Ref: &scroll, Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-			core.View{Children: children, StyleFunc: func() core.Style {
-				return core.Style{Gap: 16, Padding: core.Edges{Top: 16, Right: 16, Bottom: 16 + ui.TabBarInset(cx), Left: 16},
-					PaddingEnv: core.EnvEdges{Right: core.EnvSafeArea, Left: core.EnvSafeArea}}
-			}},
+			core.View{
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Gap:        16,
+						Padding:    core.Edges{Top: 16, Right: 16, Bottom: 16 + ui.TabBarInset(cx), Left: 16},
+						PaddingEnv: core.EnvEdges{Right: core.EnvSafeArea, Left: core.EnvSafeArea},
+					}
+				},
+				Children: children,
+			},
 		}},
 	}}, ui.NavHeader{OnBack: back, BackLabel: "Back", Scroll: &scroll})
 }

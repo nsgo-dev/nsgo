@@ -47,7 +47,6 @@ var paces = []pace{
 
 // Root is the app: the header over the conversation.
 func Root(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	reply := core.NewSignal(cx, "")
 	running := core.NewSignal(cx, false)
 	paceAt := core.NewSignal(cx, 1)
@@ -93,31 +92,26 @@ func Root(cx *core.Scope) core.Node {
 		paceButtons[i] = ui.ToggleButton{Text: p.Name, TestID: "pace-" + strings.ToLower(p.Name),
 			On: func() bool { return paceAt.Get() == i }, OnChange: func(bool) { paceAt.Set(i) }}
 	}
-	header := core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 16, Padding: core.Symmetric(12, 20), Borders: core.Edges{Bottom: 1}},
-		StyleFunc: func() core.Style {
-			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-		},
-		Children: []core.Node{
-			core.Text{Content: "Markdown Stream", Style: ui.TypeTitle, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-			core.View{Style: core.Style{FlexGrow: 1}},
-			ui.ToggleGroup{Label: "Pace", Children: paceButtons},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-				core.Text{Content: "Fade in", Style: ui.TypeBody, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-				ui.Switch{Label: "Fade in", Checked: fading.Get, OnChange: fading.Set, TestID: "fade"},
-			}},
-			ui.Button{TextFunc: func() string {
-				if running.Get() {
-					return "Restart"
-				}
-				return "Replay"
-			}, OnPress: play, TestID: "replay"},
-		},
-	}
+	header := core.HStack(
+		core.Style{Gap: 16, Padding: core.Symmetric(12, 20)}.WithBorderBottom(1, ui.ColorLine),
+		core.Text{Content: "Markdown Stream", Style: ui.TypeTitle.WithColor(core.ColorText)},
+		core.Spacer(),
+		ui.ToggleGroup{Label: "Pace", Children: paceButtons},
+		core.HStack(core.Style{Gap: 8},
+			core.Text{Content: "Fade in", Style: ui.TypeBody.WithColor(core.ColorText)},
+			ui.Switch{Label: "Fade in", Checked: fading.Get, OnChange: fading.Set, TestID: "fade"},
+		),
+		ui.Button{TextFunc: func() string {
+			if running.Get() {
+				return "Restart"
+			}
+			return "Replay"
+		}, OnPress: play, TestID: "replay"},
+	)
 
-	prompt := core.View{Style: core.Style{AlignSelf: core.AlignEnd}, Children: []core.Node{
+	prompt := core.VStack(core.Style{AlignSelf: core.AlignEnd},
 		chat.Bubble{Children: []core.Node{core.Text{Content: question}}},
-	}}
+	)
 	answerView := core.Dynamic(func(cx *core.Scope) core.Node {
 		var d time.Duration
 		if fading.Get() {
@@ -129,10 +123,10 @@ func Root(cx *core.Scope) core.Node {
 			Highlighter: hl, NoCodeBlockScrollbar: true, TestID: "reply",
 			CodeBlockActions: []textview.CodeAction{{ID: textview.CopyAction, Label: "Copy"}}}
 	})
-	return core.View{Style: ui.FillRest, StyleFunc: ui.Filled(colors.Background), Children: []core.Node{
+	return core.VStack(ui.FillRest.WithBg(core.ColorBackground),
 		header,
 		chat.Conversation{State: state, JumpLabel: "Jump to the latest", ContentWidth: 680, Children: []core.Node{prompt, answerView}},
-	}}
+	)
 }
 
 // tokenize splits text as a model's tokenizer roughly does: words with

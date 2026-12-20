@@ -10,12 +10,9 @@ order: 20
 Экран — это дерево элементов, обычных структур Go. В `core` есть примитивы, такие как `View`, `Text`, `Image`, `Scroll` и `Input`. В `ui` — стилизованные элементы управления, такие как `Button` и `Select`.
 
 ```go
-core.View{
-	Style: core.Style{Padding: core.All(24), Gap: 12},
-	Children: []core.Node{
-		core.Text{Content: "Hello"},
-	},
-}
+core.VStack(core.Style{Padding: core.All(24), Gap: 12},
+	core.Text{Content: "Hello"},
+)
 ```
 
 Другие элементы показывают [веб-страницы, видео и камеру](web-views.md).

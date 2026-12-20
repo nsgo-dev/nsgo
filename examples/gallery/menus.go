@@ -19,18 +19,17 @@ func label(s string) func() string { return func() string { return s } }
 
 // chip is a pressable that opens a menu.
 func chip(cx *core.Scope, label func() string, name func() *core.SVG) core.Node {
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
-	children := []core.Node{}
+	var children []core.Node
 	if name != nil {
-		children = append(children, ui.Icon(name, 14, colors.Muted))
+		children = append(children, core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)})
 	}
-	children = append(children, ui.Textf(label, 13, ui.Medium, colors.Text))
-	return core.View{StyleFunc: func() core.Style {
-		return fin.Raised().Over(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, AlignSelf: core.AlignStart,
-			Padding: core.Symmetric(0, 12), Height: core.Pt(34), JustifyContent: core.JustifyCenter, CornerRadius: ui.RadiusControl, Background: colors.Raised(),
-			Active: &core.Style{Background: colors.Border()}, Hover: &core.Style{Background: colors.Border()}})
-	}, Children: children}
+	children = append(children, core.Text{ContentFunc: label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)})
+	return core.View{
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, AlignSelf: core.AlignStart, Padding: core.Symmetric(0, 12), Height: core.Pt(34), JustifyContent: core.JustifyCenter, CornerRadius: ui.RadiusControl}.WithBg(ui.ColorRaised).WithHover(core.Style{}.WithBg(core.ColorBorder)).WithActive(core.Style{}.WithBg(core.ColorBorder)),
+		StyleFunc: func() core.Style { return fin.Raised().Style() },
+		Children:  children,
+	}
 }
 
 var zones = []string{
@@ -238,35 +237,44 @@ func menusDemo(cx *core.Scope) core.Node {
 		return Card{Title: tr.MenusOnTheRowsOfA(), Description: Hint(cx, tr.MenusHoldAFingerOnA(), tr.MenusRightClickARowOr()), Children: []core.Node{
 			core.Show{When: func() bool { return len(files.Get()) > 0 }, Else: func(*core.Scope) core.Node { return Caption{Label: tr.MenusNoFilesLeft()} },
 				Then: func(*core.Scope) core.Node {
-					return core.View{Children: []core.Node{core.Each(files.Get, func(f menuFile) int { return f.id },
-						func(cx *core.Scope, file func() menuFile, i func() int) core.Node {
-							tr := locales.For(cx)
-							colors := ui.ColorsOf(cx)
-							id := core.Untracked(cx, file).id
-							starred := func() bool { return file().starred }
-							return ui.ContextMenu{OnOpenChange: changed(core.Untracked(cx, file).name),
-								Trigger: core.View{StyleFunc: func() core.Style {
-									s := core.Style{MinHeight: core.Pt(48), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}
-									if i() != 0 {
-										s.Borders, s.BorderColors = core.Edges{Top: 1}, core.EdgeColors{Top: colors.Line()}
-									}
-									return s
-								}, Children: []core.Node{
-									core.Dynamic(func(*core.Scope) core.Node {
-										if starred() {
-											return ui.Icon(lucide.Star, 16, colors.Accent)
-										}
-										return ui.Icon(lucide.Type, 16, colors.Muted)
-									}),
-									core.Text{ContentFunc: func() string { return file().name }, MaxLines: 1, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
-									ui.Menu{Align: core.AlignEnd, Label: tr.MenusActionsFor() + core.Untracked(cx, file).name,
-										Face: core.View{Tooltip: core.Text{Content: tr.MenusMoreActions()}, HitSlop: core.All(8),
-											Style:    core.Style{Padding: core.Symmetric(0, 8), Height: core.Pt(28), JustifyContent: core.JustifyCenter, Active: &core.Style{Opacity: core.Alpha(0.5)}},
-											Children: []core.Node{ui.Text("⋯", 18, ui.Regular, colors.Muted)}},
-										Children: actions(id)},
-								}},
-								Children: actions(id)}
-						})}}
+					return core.VStack(
+						core.Style{},
+						core.Each(files.Get, func(f menuFile) int { return f.id },
+							func(cx *core.Scope, file func() menuFile, i func() int) core.Node {
+								tr := locales.For(cx)
+								id := core.Untracked(cx, file).id
+								starred := func() bool { return file().starred }
+								face := core.VStack(
+									core.Style{Padding: core.Symmetric(0, 8), Height: core.Pt(28), JustifyContent: core.JustifyCenter}.WithActive(core.Style{Opacity: core.Alpha(0.5)}),
+									core.Text{Content: "⋯", Style: core.Style{FontSize: 18}.WithColor(core.ColorTextMuted)},
+								)
+								face.Tooltip = core.Text{Content: tr.MenusMoreActions()}
+								face.HitSlop = core.All(8)
+								return ui.ContextMenu{OnOpenChange: changed(core.Untracked(cx, file).name),
+									Trigger: core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(48), Gap: 12},
+										StyleFunc: func() core.Style {
+											if i() != 0 {
+												return core.Style{Borders: core.Edges{Top: 1}}.WithBorderColor(ui.ColorLine)
+											}
+											return core.Style{}
+										},
+										Children: []core.Node{
+											core.Dynamic(func(*core.Scope) core.Node {
+												if starred() {
+													return core.Icon{SVGFunc: lucide.Star, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}.WithColor(core.ColorAccent)}
+												}
+												return core.Icon{SVGFunc: lucide.Type, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}.WithColor(core.ColorTextMuted)}
+											}),
+											core.Text{ContentFunc: func() string { return file().name }, MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
+											ui.Menu{Align: core.AlignEnd, Label: tr.MenusActionsFor() + core.Untracked(cx, file).name,
+												Face:     face,
+												Children: actions(id)},
+										},
+									},
+									Children: actions(id)}
+							}),
+					)
 				}},
 		}}
 	}
@@ -330,13 +338,13 @@ func menusDemo(cx *core.Scope) core.Node {
 			changed("commands")(next, reason)
 		}
 		return Card{Title: tr.MenusOpenedByTheApp(), Description: tr.MenusAControlledMenuAButton(), Actions: []core.Node{right}, Children: []core.Node{
-			m, ui.Button{Text: tr.MenusOpenTheCommands(), Variant: ui.ButtonSecondary, OnPress: func() { open.Set(true) }},
+			m,
+			ui.Button{Text: tr.MenusOpenTheCommands(), Variant: ui.ButtonSecondary, OnPress: func() { open.Set(true) }},
 		}}
 	}
 
 	native := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		chosen := core.NewSignal(cx, tr.MenusNothingChosenYet())
 		items := func() []desktop.MenuItem {
 			choose := func(s string) func() { return func() { chosen.Set(tr.MenusChose2() + s); log(tr.MenusNative() + s) } }
@@ -350,22 +358,24 @@ func menusDemo(cx *core.Scope) core.Node {
 			}
 		}
 		show := func(at core.Point) { desktop.PopupMenu(cx, items(), at, nil) }
+		pressedBg := core.Style{}.WithBg(core.ColorSurfacePressed)
+		popup := core.View{
+			TestID:  "popup-area",
+			Role:    core.RoleButton,
+			Label:   tr.MenusShowTheNativeMenu(),
+			OnPress: func(e core.PressEvent) { show(e.PagePosition) },
+			Style:   core.Style{Height: core.Pt(72), CornerRadius: ui.RadiusInset, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder).WithActive(pressedBg),
+			Children: []core.Node{
+				core.Text{Content: Hint(cx, tr.MenusPressHere(), tr.MenusRightClickOrPressHere()), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			},
+		}
+		popup.OnContextMenu = func(e core.ContextMenuEvent) { show(e.PagePosition) }
 		return Card{Title: tr.MenusThePlatformSMenu(), Description: tr.MenusPopupmenuShowsTheSystemS(), Actions: []core.Node{ui.Badge{Text: tr.MenusNative2(), Variant: ui.BadgeAccent}}, Children: []core.Node{
-			core.View{TestID: "popup-area", Role: core.RoleButton, Label: tr.MenusShowTheNativeMenu(),
-				StyleFunc: func() core.Style {
-					return core.Style{Height: core.Pt(72), CornerRadius: ui.RadiusInset, Background: colors.Raised(), BorderWidth: 1, BorderColor: colors.Border(),
-						AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Active: &core.Style{Background: colors.Pressed()}}
-				},
-				OnPress:       func(e core.PressEvent) { show(e.PagePosition) },
-				OnContextMenu: func(e core.ContextMenuEvent) { show(e.PagePosition) },
-				Children:      []core.Node{ui.Text(Hint(cx, tr.MenusPressHere(), tr.MenusRightClickOrPressHere()), 13, ui.Regular, colors.Muted)}},
+			popup,
 			base.MenuButton{TestID: "menu-button", Label: tr.MenusShowTheNativeMenu(), Items: items,
-				StyleFunc: func() core.Style {
-					return core.Style{AlignSelf: core.AlignStart, Height: core.Pt(32), Padding: core.Symmetric(0, 12), CornerRadius: ui.RadiusInset,
-						Background: colors.Raised(), BorderWidth: 1, BorderColor: colors.Border(), JustifyContent: core.JustifyCenter,
-						Active: &core.Style{Background: colors.Pressed()}}
-				},
-				Children: []core.Node{ui.Text(tr.MenusShowTheNativeMenu(), 13, ui.Regular, colors.Text)}},
+				Style: core.Style{AlignSelf: core.AlignStart, Height: core.Pt(32), Padding: core.Symmetric(0, 12), CornerRadius: ui.RadiusInset,
+					JustifyContent: core.JustifyCenter, Active: &pressedBg}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+				Children: []core.Node{core.Text{Content: tr.MenusShowTheNativeMenu(), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}}},
 			Caption{LabelFunc: chosen.Get},
 		}}
 	}
@@ -378,31 +388,34 @@ func menusDemo(cx *core.Scope) core.Node {
 		}
 		if desktop.IsAvailable(cx) && cx.Env().OS() != core.OSMacOS {
 			children = append(children, Note{Text: tr.MenusSetmenubarHidesTheBarWindows()},
-				ui.HStack{Gap: 8, Children: []core.Node{
+				core.HStack(
+					core.Style{Gap: 8},
 					ui.Button{Text: tr.MenusAlwaysShown(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { desktop.SetMenuBar(cx, desktop.MenuBarShown) }},
 					ui.Button{Text: tr.MenusAutoHide(), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { desktop.SetMenuBar(cx, desktop.MenuBarAutoHide) }},
-				}})
+				))
 		}
 		return Card{Title: tr.MenusTheApplicationMenu(), Description: tr.MenusTheSystemSMenuBar(), Actions: []core.Node{ui.Badge{Text: tr.MenusNative2(), Variant: ui.BadgeAccent}}, Children: children}
 	}
 
 	eventsCard := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		return Card{Title: tr.MenusEvents(), Description: tr.MenusOnopenchangeWithItsReasonAnd(), Children: []core.Node{
 			core.Show{When: func() bool { return len(events.Get()) > 0 }, Else: func(*core.Scope) core.Node { return Caption{Label: tr.MenusOpenAMenu()} },
 				Then: func(*core.Scope) core.Node {
-					return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-						var lines []core.Node
-						for i, e := range events.Get() {
-							c := colors.Faint
-							if i == 0 {
-								c = colors.Text
+					return core.VStack(
+						core.Style{Gap: 4},
+						core.Dynamic(func(*core.Scope) core.Node {
+							var lines []core.Node
+							for i, e := range events.Get() {
+								var c core.ColorSource = ui.ColorFaint
+								if i == 0 {
+									c = core.ColorText
+								}
+								lines = append(lines, core.Text{Content: e, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}.WithColor(c)})
 							}
-							lines = append(lines, core.Text{Content: e, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: ui.Colored(c)})
-						}
-						return core.View{Style: core.Style{Gap: 4}, Children: lines}
-					})}}
+							return core.VStack(core.Style{Gap: 4}, lines...)
+						}),
+					)
 				}},
 		}}
 	}

@@ -63,13 +63,16 @@ func (h HoldToConfirm) Render(cx *core.Scope) core.Node {
 	width := core.NewSignal[core.Points](cx, 0)
 	still := ReduceMotion(cx)
 
-	ink, fillColor, onFill, border := colors.Text, colors.AccentFill, colors.OnAccent, colors.Border
+	ink, fillColor, onFill, border := core.ColorText, ColorAccentFill, core.ColorAccentText, colors.Border
+	fillRGB := colors.AccentFill
 	switch h.Variant {
 	case HoldDanger:
-		ink, fillColor, onFill = colors.Danger, colors.Danger, colors.Background
+		ink, fillColor, onFill = core.ColorDanger, core.ColorDanger, core.ColorBackground
+		fillRGB = colors.Danger
 		border = func() core.Color { return Mix(colors.Border(), colors.Danger(), 0.32) }
 	case HoldNeutral:
-		fillColor, onFill = colors.Text, colors.Background
+		fillColor, onFill = core.ColorText, core.ColorBackground
+		fillRGB = colors.Text
 	}
 	text := func() string {
 		if confirmed() {
@@ -77,17 +80,18 @@ func (h HoldToConfirm) Render(cx *core.Scope) core.Node {
 		}
 		return h.Text
 	}
-	glyph := func() *core.SVG {
+	svg := func() *core.SVG {
 		if confirmed() {
 			return lucide.Check()
 		}
 		return icon()
 	}
-	face := func(c func() core.Color) core.Node {
-		t := Textf(text, 13, Regular, c)
-		t.MaxLines = 1
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8,
-			Height: core.Pt(ButtonHeight - 2), Padding: core.Symmetric(0, 13)}, Children: []core.Node{IconOf(glyph, 14, c), t}}
+	face := func(c core.ColorSource) core.Node {
+		return core.HStack(
+			core.Style{JustifyContent: core.JustifyCenter, Gap: 8, Height: core.Pt(ButtonHeight - 2), Padding: core.Symmetric(0, 13)},
+			core.Icon{SVGFunc: svg, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(c)},
+			core.Text{ContentFunc: text, MaxLines: 1, Style: core.Style{FontSize: 13}.WithColor(c)},
+		)
 	}
 	content := func(fill *core.AnimatedValue) []core.Node {
 		// A second face in the fill's colors shows through it, so the text
@@ -111,10 +115,9 @@ func (h HoldToConfirm) Render(cx *core.Scope) core.Node {
 			},
 			OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
 			// The fill clips its face, which stays where the button's is.
-			Children: []core.Node{core.View{Style: fullSize.Merge(core.Style{Overflow: core.Hidden}), StyleFunc: func() core.Style {
-				return core.Style{Background: fillColor()}.Merge(slide(1)())
-			}, Children: []core.Node{core.View{Style: fullSize.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
-				StyleFunc: slide(-1), Children: []core.Node{face(onFill)}}}}}}
+			Children: []core.Node{core.View{Style: fullSize.Merge(core.Style{Overflow: core.Hidden}).WithBg(fillColor), StyleFunc: slide(1),
+				Children: []core.Node{core.View{Style: fullSize.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}),
+					StyleFunc: slide(-1), Children: []core.Node{face(onFill)}}}}}}
 
 		return []core.Node{face(ink), inverse}
 	}
@@ -200,7 +203,7 @@ func (h HoldToConfirm) Render(cx *core.Scope) core.Node {
 		StyleFunc: func() core.Style {
 			s := core.Style{Background: colors.Surface(), BorderColor: border(), FocusVisible: FocusRing(cx, 2)}
 			if !confirmed() {
-				s.Hover = &core.Style{Background: Mix(colors.Surface(), fillColor(), 0.06)}
+				s.Hover = &core.Style{Background: Mix(colors.Surface(), fillRGB(), 0.06)}
 			}
 			return s
 		},

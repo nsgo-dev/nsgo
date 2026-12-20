@@ -42,11 +42,11 @@ email.Focus()
 İçeriği `core.EnvKeyboard` ile telefon klavyesinin üstünde tutun; klavyenin animasyonuyla birlikte hareket eder:
 
 ```go
-core.View{Style: core.Style{
+core.VStack(core.Style{
 	Padding:    core.All(16),
 	PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard},
 	Gap:        12,
-}, Children: form}
+}, form...)
 ```
 
 Bir kaydırma görünümü sürüklerken klavyeyi gizleyebilir:
@@ -100,8 +100,7 @@ Kurallar uygulamaya aittir: hatayı bir sinyalde tutun, `OnSubmit` veya `OnBlur`
 ```go
 address := core.NewSignal(cx, "")
 err := core.NewSignal(cx, "")
-colors := ui.ColorsOf(cx)
-core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+core.VStack(core.Style{Gap: 4},
 	ui.Input{
 		Value:    address.Get,
 		OnChange: func(v string) { address.Set(v); err.Set("") },
@@ -114,9 +113,11 @@ core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 	},
 	core.Show{
 		When: func() bool { return err.Get() != "" },
-		Then: func(*core.Scope) core.Node { return ui.Textf(err.Get, 12, ui.Regular, colors.Danger) },
+		Then: func(*core.Scope) core.Node {
+			return core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12}.WithColor(core.ColorDanger)}
+		},
 	},
-}}
+)
 ```
 
 `cx.AnimateLayout` mesajın girişini canlandırır.

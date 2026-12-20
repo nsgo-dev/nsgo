@@ -10,14 +10,9 @@ order: 22
 `core.Style` 用一個 Go 值描述盒子的版面配置、外觀和文字。未設定的欄位保持未設定，所以樣式可以疊加：`Merge` 只取後一個樣式設定了的欄位，子元素繼承文字相關的欄位。
 
 ```go
-card := core.Style{
-	Background: core.RGB(0xffffff),
-	CornerRadius: 12,
-	Padding: core.All(16),
-	Gap: 12,
-	BorderWidth: 1,
-	BorderColor: core.RGBA(0x000000, 0.1),
-}
+card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
+	WithBg(core.ColorSurface).
+	WithBorder(1, core.ColorBorder)
 ```
 
 - **顏色**：`core.RGB`、`core.RGBA`、`core.ParseColor`；`core.Transparent` 清除顏色。
@@ -65,7 +60,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - 環境變體：`dark:`、`rtl:`、`pointer-fine:`、`pointer-coarse:`。
 - 容器查詢：`@container` 讓視圖成為容器，`@md:`、`@max-md:` 和 `@[480px]:` 跟隨它的寬度而不是視窗的。
 - `[&_svg]:size-4`、`has-[>svg]:px-3` 等任意選擇器匹配 NSGo 的元素。
-- 調色盤角色可以當顏色用：`bg-accent`、`text-text-muted/70`。
+- 調色盤角色可以當顏色用：`bg-surface`、`hover:bg-surface-hover`、`bg-accent`、`text-text-muted/70`。
 
 ## 主題
 
@@ -87,16 +82,22 @@ cx.SetTheme(theme)
 
 ## 元件中的顏色
 
-在 `StyleFunc` 裡讀取顏色，主題或外觀變化時它會重新執行：
+把語義顏色傳給 `Style` 輔助方法（`WithBg`、`WithColor`、`WithBorder`、`WithBorderColor`、`WithHover`、`WithActive`、`WithSelected`、`WithFocusVisible`），檢視無需 `StyleFunc` 就能自動跟隨主題和外觀變化：
 
 ```go
-colors := ui.ColorsOf(cx)
-core.Text{Content: "你好", StyleFunc: func() core.Style {
-	return core.Style{Color: colors.Text(), FontSize: 15}
-}}
+row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
+	WithBg(core.ColorSurface).
+	WithBorder(1, core.ColorBorder).
+	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+
+core.HStack(row,
+	core.Text{Content: "你好", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+)
 ```
 
-`ui.ColorsOf(cx)` 給出 `ui` 的顏色角色，`ui.TintsOf(cx)` 給出它們的半透明填充。
+- `core.Color*`（`ColorBackground`、`ColorSurface`、`ColorText`、`ColorTextMuted`、`ColorBorder`、`ColorAccent`、`ColorDanger` 等）和 `ui.Color*`（`ColorInset`、`ColorRaised`、`ColorLine`、`ColorFaint`、`ColorCode` 等）在提交時按當前 scope 的調色板解析，無需 `StyleFunc` 即可跟隨淺色、深色和自訂主題。
+- `core.ThemeColor("card")` 查找任意 `Palette.Colors` 權杖（包括 shadcn/ui 名稱），`.Faded(0.15)` 縮放顏色的透明度。
+- 需要動態混色或由 signal 驅動顏色時，在 `StyleFunc` 中讀取 `ui.ColorsOf(cx)`（和 `ui.TintsOf(cx)`）。
 
 ## 指標
 

@@ -10,28 +10,27 @@ order: 21
 Every element is a box in a flexbox, a column by default, as in React Native.
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "One"},
-		core.Text{Content: "Two"},
-	},
-}
+core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+	core.Text{Content: "One"},
+	core.Spacer(),
+	core.Text{Content: "Two"},
+)
 ```
 
-- `Direction`: `Column`, `Row` or their `Reverse` forms; `Wrap` flows children onto more lines.
+- `VStack` stacks children in a column, `HStack` in a centered row, and `ZStack` in one cell sized to the largest child; use `View` when setting events, refs or other fields.
+- `Direction` (`Column`, `Row` or their `Reverse` forms) sets the axis; `Wrap` flows children onto more lines.
 - `JustifyContent` places children along the axis, `AlignItems` across it, `AlignSelf` for one child.
-- `Gap` separates them. `Padding` and `Margin` take `core.All`, `core.Symmetric` or `core.Edges`.
+- `Gap` separates them, and `Spacer()` takes the free space. `Padding` and `Margin` take `core.All`, `core.Symmetric` or `core.Edges`.
 
 ## Sizes
 
 `Width`, `Height` and their `Min` and `Max` take `core.Pt` for points or `core.Pct` for a percentage of the parent. `FlexGrow` takes the free space.
 
 ```go
-core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
+core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 16},
 	core.View{Style: core.Style{Width: core.Pt(220)}},
-	core.View{Style: core.Style{FlexGrow: 1}},
-}}
+	core.Spacer(),
+)
 ```
 
 - Without a size, a box takes its content's.
@@ -88,10 +87,13 @@ On foldables, `cx.Env().Geometry()` lists the regions a fold divides the window 
 
 ## Tailwind classes
 
-`Class` takes Tailwind classes, with breakpoints that follow the window:
+`core.Box` is a `View` with `Class` and children; breakpoints follow the window:
 
 ```go
-core.View{Class: "flex flex-col gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse"}
+core.Box("gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse",
+	core.Text{Content: "One"},
+	core.Text{Content: "Two"},
+)
 ```
 
 `sm:` to `2xl:` apply from 40 to 96 rems wide. `dark:`, `rtl:`, `portrait:`, `ios:`, `android:`, `web:` and others follow the environment. Classes merge under `Style`.

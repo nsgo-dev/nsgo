@@ -10,28 +10,27 @@ order: 21
 모든 요소는 flexbox 안의 박스이며, React Native처럼 기본은 세로 배치입니다.
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "One"},
-		core.Text{Content: "Two"},
-	},
-}
+core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+	core.Text{Content: "One"},
+	core.Spacer(),
+	core.Text{Content: "Two"},
+)
 ```
 
-- `Direction`: `Column`, `Row` 또는 `Reverse` 형태. `Wrap`은 자식을 줄바꿈합니다.
-- `JustifyContent`는 주축, `AlignItems`는 교차축으로 자식을 배치하고, `AlignSelf`는 자식 하나에 적용됩니다.
-- `Gap`으로 간격을 둡니다. `Padding`과 `Margin`은 `core.All`, `core.Symmetric`, `core.Edges`를 받습니다.
+- `VStack`은 자식을 세로로, `HStack`은 가운데 정렬된 가로로, `ZStack`은 가장 큰 자식 크기의 한 셀에 겹쳐 배치합니다. 이벤트나 ref 등 다른 필드가 필요하면 `View`를 씁니다.
+- `Direction`(`Column`, `Row` 또는 각각의 `Reverse`)이 축을 정하고, `Wrap`이 자식을 여러 줄로 넘깁니다.
+- `JustifyContent`는 축 방향, `AlignItems`는 교차 방향, `AlignSelf`는 자식 하나의 정렬을 정합니다.
+- `Gap`이 간격을 두고 `Spacer()`가 남은 공간을 차지합니다. `Padding`과 `Margin`은 `core.All`, `core.Symmetric` 또는 `core.Edges`를 받습니다.
 
 ## 크기
 
 `Width`, `Height`와 그 `Min`, `Max`는 포인트인 `core.Pt`나 부모에 대한 비율인 `core.Pct`를 받습니다. `FlexGrow`는 남는 공간을 차지합니다.
 
 ```go
-core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
+core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 16},
 	core.View{Style: core.Style{Width: core.Pt(220)}},
-	core.View{Style: core.Style{FlexGrow: 1}},
-}}
+	core.Spacer(),
+)
 ```
 
 - 크기가 없으면 박스는 내용의 크기를 따릅니다.
@@ -88,10 +87,13 @@ core.View{Style: core.Style{
 
 ## Tailwind 클래스
 
-`Class`는 Tailwind 클래스를 받으며, 브레이크포인트는 창 너비를 따릅니다.
+`core.Box`는 `Class`와 자식을 받는 `View`이며, 브레이크포인트는 창 너비를 따릅니다.
 
 ```go
-core.View{Class: "flex flex-col gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse"}
+core.Box("gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse",
+	core.Text{Content: "One"},
+	core.Text{Content: "Two"},
+)
 ```
 
 `sm:`부터 `2xl:`까지는 너비 40~96 rem부터 적용됩니다. `dark:`, `rtl:`, `portrait:`, `ios:`, `android:`, `web:` 등은 환경을 따릅니다. 클래스는 `Style` 아래에 합쳐집니다.

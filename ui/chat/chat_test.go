@@ -46,8 +46,7 @@ func start(t *testing.T, e core.Environment, content func(cx *core.Scope) core.N
 	}
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(core.DefaultTheme())
-		colors := ui.ColorsOf(cx)
-		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 12}, StyleFunc: ui.Filled(colors.Background),
+		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 12}.WithBg(core.ColorBackground),
 			Children: []core.Node{core.Func(content)}}
 	}, append([]nsgotest.Option{size, nsgotest.Environment(e)}, opts...)...)
 }

@@ -10,28 +10,27 @@ order: 21
 Todo elemento é uma caixa em um flexbox, uma coluna por padrão, como no React Native.
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "One"},
-		core.Text{Content: "Two"},
-	},
-}
+core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+	core.Text{Content: "One"},
+	core.Spacer(),
+	core.Text{Content: "Two"},
+)
 ```
 
-- `Direction`: `Column`, `Row` ou suas formas `Reverse`; `Wrap` distribui os filhos em mais linhas.
-- `JustifyContent` posiciona os filhos ao longo do eixo, `AlignItems` no eixo cruzado, `AlignSelf` para um filho só.
-- `Gap` os separa. `Padding` e `Margin` aceitam `core.All`, `core.Symmetric` ou `core.Edges`.
+- `VStack` empilha filhos em coluna, `HStack` em linha centralizada e `ZStack` em uma célula do tamanho do maior filho; use `View` para eventos, refs ou outros campos.
+- `Direction` (`Column`, `Row` ou suas formas `Reverse`) define o eixo; `Wrap` distribui os filhos em mais linhas.
+- `JustifyContent` posiciona os filhos ao longo do eixo, `AlignItems` no eixo cruzado, `AlignSelf` para um filho.
+- `Gap` os separa, e `Spacer()` ocupa o espaço livre. `Padding` e `Margin` aceitam `core.All`, `core.Symmetric` ou `core.Edges`.
 
 ## Tamanhos
 
 `Width`, `Height` e seus `Min` e `Max` aceitam `core.Pt` para pontos ou `core.Pct` para uma porcentagem do pai. `FlexGrow` ocupa o espaço livre.
 
 ```go
-core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
+core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 16},
 	core.View{Style: core.Style{Width: core.Pt(220)}},
-	core.View{Style: core.Style{FlexGrow: 1}},
-}}
+	core.Spacer(),
+)
 ```
 
 - Sem tamanho, uma caixa assume o do seu conteúdo.
@@ -88,10 +87,13 @@ Em dobráveis, `cx.Env().Geometry()` lista as regiões em que uma dobra divide a
 
 ## Classes Tailwind
 
-`Class` aceita classes Tailwind, com breakpoints que seguem a janela:
+`core.Box` é uma `View` com `Class` e filhos; os breakpoints seguem a janela:
 
 ```go
-core.View{Class: "flex flex-col gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse"}
+core.Box("gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse",
+	core.Text{Content: "One"},
+	core.Text{Content: "Two"},
+)
 ```
 
 `sm:` a `2xl:` valem a partir de 40 a 96 rems de largura. `dark:`, `rtl:`, `portrait:`, `ios:`, `android:`, `web:` e outras seguem o ambiente. As classes se mesclam por baixo de `Style`.

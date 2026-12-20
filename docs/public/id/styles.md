@@ -10,14 +10,9 @@ order: 22
 `core.Style` memuat tata letak, tampilan, dan teks sebuah kotak dalam satu nilai Go. Field yang tidak diatur tetap kosong, sehingga gaya bisa digabung: `Merge` hanya mengambil yang diatur gaya berikutnya, dan anak mewarisi field teks.
 
 ```go
-card := core.Style{
-	Background: core.RGB(0xffffff),
-	CornerRadius: 12,
-	Padding: core.All(16),
-	Gap: 12,
-	BorderWidth: 1,
-	BorderColor: core.RGBA(0x000000, 0.1),
-}
+card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
+	WithBg(core.ColorSurface).
+	WithBorder(1, core.ColorBorder)
 ```
 
 - **Warna**: `core.RGB`, `core.RGBA`, `core.ParseColor`; `core.Transparent` menghapusnya.
@@ -65,7 +60,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - Varian lingkungan: `dark:`, `rtl:`, `pointer-fine:`, `pointer-coarse:`.
 - Kueri kontainer: `@container` menjadikan view sebuah kontainer, dan `@md:`, `@max-md:` serta `@[480px]:` mengikuti lebarnya, bukan lebar jendela.
 - Selektor bebas seperti `[&_svg]:size-4` dan `has-[>svg]:px-3` cocok dengan elemen NSGo.
-- Peran palet bisa dipakai sebagai warna: `bg-accent`, `text-text-muted/70`.
+- Peran palet bisa dipakai sebagai warna: `bg-surface`, `hover:bg-surface-hover`, `bg-accent`, `text-text-muted/70`.
 
 ## Tema
 
@@ -87,16 +82,22 @@ cx.SetTheme(theme)
 
 ## Warna di komponen
 
-Baca warna di `StyleFunc`, yang berjalan lagi saat tema atau mode tampilan berubah:
+Berikan warna semantik ke helper `Style` (`WithBg`, `WithColor`, `WithBorder`, `WithBorderColor`, `WithHover`, `WithActive`, `WithSelected`, `WithFocusVisible`) agar view mengikuti perubahan tema dan tampilan tanpa `StyleFunc`:
 
 ```go
-colors := ui.ColorsOf(cx)
-core.Text{Content: "Hello", StyleFunc: func() core.Style {
-	return core.Style{Color: colors.Text(), FontSize: 15}
-}}
+row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
+	WithBg(core.ColorSurface).
+	WithBorder(1, core.ColorBorder).
+	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+
+core.HStack(row,
+	core.Text{Content: "Hello", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+)
 ```
 
-`ui.ColorsOf(cx)` memberi peran warna `ui`, dan `ui.TintsOf(cx)` isian tembus pandangnya.
+- `core.Color*` (`ColorBackground`, `ColorSurface`, `ColorText`, `ColorTextMuted`, `ColorBorder`, `ColorAccent`, `ColorDanger` dan lainnya) serta `ui.Color*` (`ColorInset`, `ColorRaised`, `ColorLine`, `ColorFaint`, `ColorCode` dan lainnya) diselesaikan dari palet scope saat commit dan mengikuti tema terang, gelap, dan kustom tanpa `StyleFunc`.
+- `core.ThemeColor("card")` mencari token `Palette.Colors` apa pun (termasuk nama shadcn/ui), dan `.Faded(0.15)` menskalakan alfa warna.
+- Untuk campuran dinamis atau warna berbasis sinyal, baca `ui.ColorsOf(cx)` (dan `ui.TintsOf(cx)`) di dalam `StyleFunc`.
 
 ## Kursor
 

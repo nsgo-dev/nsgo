@@ -84,28 +84,27 @@ func calendarConfig(cx *core.Scope, months, firstDay int, disabled func(time.Tim
 
 // calendarItem is what an item of a calendar says.
 func calendarItem(cx *core.Scope, e base.CalendarEntry, titled bool) core.Node {
-	colors := ColorsOf(cx)
-	text := func(s string, style core.Style, color func() core.Color) core.Node {
-		return core.Text{Content: s, MaxLines: 1, Style: TypeBody.Merge(style), StyleFunc: Colored(color)}
+	text := func(s string, style core.Style, color core.ColorSource) core.Node {
+		return core.Text{Content: s, MaxLines: 1, Style: TypeBody.Merge(style).WithColor(color)}
 	}
 	day := func(month int) time.Time {
 		return time.Date(e.Year, time.Month(max(month, 1)), 1, 0, 0, 0, 0, time.UTC)
 	}
 	switch e.Kind {
 	case base.CalendarPrevious:
-		return Icon(lucide.ChevronLeft, iconSize, colors.Muted)
+		return core.Icon{SVGFunc: lucide.ChevronLeft, Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)}.WithColor(core.ColorTextMuted)}
 	case base.CalendarNext:
-		return Icon(lucide.ChevronRight, iconSize, colors.Muted)
+		return core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)}.WithColor(core.ColorTextMuted)}
 	case base.CalendarMonthToggle:
 		if titled {
-			return text(locales.CalendarMonth(cx, day(e.Month)), core.Style{FontWeight: Medium}, colors.Text)
+			return text(locales.CalendarMonth(cx, day(e.Month)), core.Style{FontWeight: Medium}, core.ColorText)
 		}
-		return text(locales.CalendarMonthName(cx, day(e.Month)), core.Style{FontWeight: Medium}, colors.Text)
+		return text(locales.CalendarMonthName(cx, day(e.Month)), core.Style{FontWeight: Medium}, core.ColorText)
 	case base.CalendarYearToggle:
-		return text(strconv.Itoa(e.Value), core.Style{FontWeight: Medium}, colors.Text)
+		return text(strconv.Itoa(e.Value), core.Style{FontWeight: Medium}, core.ColorText)
 	case base.CalendarWeekday:
 		// 2023-01-01 is a Sunday.
-		return text(locales.CalendarWeekday(cx, time.Date(2023, 1, 1+e.Value, 0, 0, 0, 0, time.UTC)), TypeCaption, colors.Muted)
+		return text(locales.CalendarWeekday(cx, time.Date(2023, 1, 1+e.Value, 0, 0, 0, 0, time.UTC)), TypeCaption, core.ColorTextMuted)
 	case base.CalendarMonth:
 		return core.Text{Content: locales.CalendarMonthName(cx, day(e.Value)), Style: TypeBody}
 	case base.CalendarYear:

@@ -48,7 +48,7 @@ type Icon struct {
 func (i Icon) Render(*Scope) Node { return i }
 
 var (
-	iconMountHook atomic.Pointer[func(*Tree, *Scope, *node, Icon)]
+	iconMountHook atomic.Pointer[func(*Tree, *Scope, *node, *Icon)]
 	iconMountImpl = (*Tree).mountIcon
 )
 
@@ -57,9 +57,16 @@ func enableIconMount() {
 }
 
 func (i Icon) mountIn(t *Tree, cx *Scope, parent *node) {
+	i.mountPtr(t, cx, parent)
+}
+
+func (i *Icon) mountPtr(t *Tree, cx *Scope, parent *node) {
+	if i == nil {
+		return
+	}
 	if i.Symbol != nil || i.SymbolFunc != nil {
 		if p := t.symbols(); p != nil && !i.documentSize {
-			t.mountSymbolIcon(cx, parent, i, p)
+			t.mountSymbolIcon(cx, parent, *i, p)
 			return
 		}
 	}
@@ -85,33 +92,34 @@ func (i Icon) mountIn(t *Tree, cx *Scope, parent *node) {
 	t.mountEmptyIcon(cx, parent, i)
 }
 
-func (t *Tree) mountEmptyIcon(cx *Scope, parent *node, i Icon) {
+func (t *Tree) mountEmptyIcon(cx *Scope, parent *node, i *Icon) {
 	// No SVG has been parsed in this process: mount an empty view so nil-SVG
 	// placeholders keep their layout and accessibility props without linking
 	// canvas or SVG rendering into apps that never call ParseSVG.
 	n := t.newNode(driver.KindView, parent, cx)
 	t.setClasses(n, i.Class)
-	t.bindStyle(cx, n, i.Style, i.StyleFunc)
+	t.bindStylePtr(cx, n, &i.Style, i.StyleFunc)
 	t.setRef(n, i.Ref)
 	n.setHandlers(handlers{press: i.OnPress, layout: i.OnLayout})
 	n.setProps(driver.ViewProps{Label: i.Label, TestID: i.TestID})
 	t.bindIllustrationLabel(cx, n, i.LabelFunc)
 }
 
-func (t *Tree) mountPendingIcon(cx *Scope, parent *node, i Icon) {
+func (t *Tree) mountPendingIcon(cx *Scope, parent *node, i *Icon) {
+	ic := *i
 	owner := cx.current()
 	region := t.newRegion(parent, owner)
 	var placeholder *Scope
 	var watch *computation
 	watch = cx.renderEffect(func() {
-		_ = i.SVGFunc()
+		_ = ic.SVGFunc()
 		if fn := iconMountHook.Load(); fn != nil {
 			if placeholder != nil {
 				placeholder.Dispose()
 				placeholder = nil
 				t.clear(region)
 			}
-			t.within(owner, func() { (*fn)(t, owner, region, i) })
+			t.within(owner, func() { (*fn)(t, owner, region, &ic) })
 			if watch != nil {
 				watch.Dispose()
 			}
@@ -120,7 +128,7 @@ func (t *Tree) mountPendingIcon(cx *Scope, parent *node, i Icon) {
 		if placeholder == nil {
 			placeholder = &Scope{}
 			owner.adopt(placeholder)
-			t.within(placeholder, func() { t.mountEmptyIcon(placeholder, region, i) })
+			t.within(placeholder, func() { t.mountEmptyIcon(placeholder, region, &ic) })
 		}
 	})
 	if iconMountHook.Load() != nil {
@@ -210,13 +218,13 @@ func (in *iconNode) naturalSize() Size {
 	return Size{Width: w, Height: h}
 }
 
-func (t *Tree) mountIcon(cx *Scope, parent *node, v Icon) {
+func (t *Tree) mountIcon(cx *Scope, parent *node, v *Icon) {
 	// Icons draw through the canvas protocol: the engine records the shapes
 	// and a platform plays them, as canvases do.
 	t.enableCanvas()
 	n := t.newNode(driver.KindCanvas, parent, cx)
 	t.setClasses(n, v.Class)
-	t.bindStyle(cx, n, v.Style, v.StyleFunc)
+	t.bindStylePtr(cx, n, &v.Style, v.StyleFunc)
 	t.setRef(n, v.Ref)
 	n.setHandlers(handlers{press: v.OnPress, layout: v.OnLayout})
 	n.setProps(driver.ViewProps{Label: v.Label, TestID: v.TestID})
@@ -226,11 +234,19 @@ func (t *Tree) mountIcon(cx *Scope, parent *node, v Icon) {
 	ex := n.ownExtra()
 	ex.icon, ex.canvas = in, cn
 	t.canvases = append(t.canvases, n)
-	if v.SVGFunc != nil {
-		in.svg = NewSignal(cx, v.SVG)
-		cx.renderEffect(func() {
-			svg := v.SVGFunc()
-			if svg == in.svg.Get() {
+	if svgFunc := v.SVGFunc; svgFunc != nil {
+		owner := cx.current()
+		c := cx.renderEffect(func() {
+			svg := svgFunc()
+			if in.svg == nil {
+				if obs := owner.rt.observer; obs == nil || len(obs.sources) == 0 {
+					in.staticSVG = svg
+					return
+				}
+				in.svg = NewSignal(owner, svg)
+				return
+			}
+			if svg == in.svg.GetUntracked() {
 				return
 			}
 			oldW, oldH := in.svg.GetUntracked().Size()
@@ -239,6 +255,11 @@ func (t *Tree) mountIcon(cx *Scope, parent *node, v Icon) {
 				t.relayout(n)
 			}
 		})
+		if c != prunedComp && in.svg == nil {
+			// svgFunc suspended or spawned child work before returning; allocate
+			// in.svg now so cn.effect subscribes to it on its first run.
+			in.svg = NewSignal(owner, in.staticSVG)
+		}
 	}
 	cn.effect = cx.renderEffect(func() {
 		size := cn.size.Get()

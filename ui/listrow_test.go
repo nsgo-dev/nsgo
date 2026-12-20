@@ -23,16 +23,15 @@ func absX(v *nsgotest.View) driver.Points {
 // subtitle align on their leading edge.
 func TestListRowTwoLineAlignment(t *testing.T) {
 	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
-		colors := ColorsOf(cx)
 		return core.View{Style: core.Style{Width: core.Pt(240), Height: core.Pt(200)}, Children: []core.Node{
 			ListRow{
 				TestID:           "row",
 				Icon:             lucide.Folder,
 				Title:            "Build native masonry layout",
-				Trailing:         Text("2m", 11, Regular, colors.Muted),
+				Trailing:         core.Text{Content: "2m", Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
 				SubtitleIcon:     lucide.GitBranch,
 				Subtitle:         "nsgo-dev/nsgo",
-				SubtitleTrailing: Text("Running", 11, Regular, colors.Muted),
+				SubtitleTrailing: core.Text{Content: "Running", Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
 				Selected:         func() bool { return false },
 				OnPress:          func() {},
 			},
@@ -94,7 +93,6 @@ func TestListRowSubtitleWithoutSubIconStillAligns(t *testing.T) {
 // unshrunk and within the row's right edge.
 func TestListRowTruncationKeepsTrailing(t *testing.T) {
 	app, _ := start(t, desktopEnv, func(cx *core.Scope) core.Node {
-		colors := ColorsOf(cx)
 		return core.View{Style: core.Style{Width: core.Pt(160), Height: core.Pt(120)}, Children: []core.Node{
 			ListRow{
 				TestID:           "row",
@@ -103,7 +101,7 @@ func TestListRowTruncationKeepsTrailing(t *testing.T) {
 				Trailing:         core.View{TestID: "t1", Style: core.Style{Width: core.Pt(32), Height: core.Pt(14)}},
 				SubtitleIcon:     lucide.GitBranch,
 				Subtitle:         "organization/repository-with-a-very-long-name-that-truncates",
-				SubtitleTrailing: core.View{TestID: "t2", Style: core.Style{Width: core.Pt(40), Height: core.Pt(14)}, Children: []core.Node{Text("OK", 11, Regular, colors.Muted)}},
+				SubtitleTrailing: core.View{TestID: "t2", Style: core.Style{Width: core.Pt(40), Height: core.Pt(14)}, Children: []core.Node{core.Text{Content: "OK", Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)}}},
 				Selected:         func() bool { return false },
 				OnPress:          func() {},
 			},

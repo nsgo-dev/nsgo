@@ -43,7 +43,7 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 ```go
 core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
 	{Content: "用 "},
-	{Attachment: core.Icon{SVG: lucide.Search, Style: core.Style{FontSize: 17}}},
+	{Attachment: core.Icon{SVGFunc: lucide.Search, Style: core.Style{FontSize: 17}}},
 	{Content: " 搜索 NSGo"},
 }}
 ```

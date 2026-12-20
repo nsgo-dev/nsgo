@@ -10,12 +10,9 @@ order: 20
 屏幕是一棵元素树，元素就是普通的 Go 结构体。`core` 提供基础元素，比如 `View`、`Text`、`Image`、`Scroll` 和 `Input`；`ui` 提供带样式的控件，比如 `Button` 和 `Select`。
 
 ```go
-core.View{
-	Style: core.Style{Padding: core.All(24), Gap: 12},
-	Children: []core.Node{
-		core.Text{Content: "Hello"},
-	},
-}
+core.VStack(core.Style{Padding: core.All(24), Gap: 12},
+	core.Text{Content: "Hello"},
+)
 ```
 
 其他元素可以显示[网页、视频和摄像头画面](web-views.md)。

@@ -10,28 +10,27 @@ order: 21
 Her öğe, React Native'deki gibi varsayılan olarak sütun olan bir flexbox içindeki bir kutudur.
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "One"},
-		core.Text{Content: "Two"},
-	},
-}
+core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+	core.Text{Content: "One"},
+	core.Spacer(),
+	core.Text{Content: "Two"},
+)
 ```
 
-- `Direction`: `Column`, `Row` veya bunların `Reverse` biçimleri; `Wrap` çocukları birden çok satıra dağıtır.
+- `VStack` çocukları sütunda, `HStack` ortalanmış satırda, `ZStack` ise en büyük çocuk boyutunda tek hücrede üst üste dizeler; olaylar, ref veya diğer alanlar için `View` kullanın.
+- `Direction` (`Column`, `Row` veya `Reverse` biçimleri) ekseni belirler; `Wrap` çocukları birden fazla satıra dağıtır.
 - `JustifyContent` çocukları eksen boyunca, `AlignItems` eksene dik olarak, `AlignSelf` tek bir çocuk için yerleştirir.
-- `Gap` onları ayırır. `Padding` ve `Margin`, `core.All`, `core.Symmetric` veya `core.Edges` alır.
+- `Gap` onları ayırır, `Spacer()` boş alanı alır. `Padding` ve `Margin`, `core.All`, `core.Symmetric` veya `core.Edges` alır.
 
 ## Boyutlar
 
 `Width`, `Height` ve bunların `Min` ve `Max` biçimleri, nokta için `core.Pt` veya üst öğenin yüzdesi için `core.Pct` alır. `FlexGrow` boş alanı alır.
 
 ```go
-core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
+core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 16},
 	core.View{Style: core.Style{Width: core.Pt(220)}},
-	core.View{Style: core.Style{FlexGrow: 1}},
-}}
+	core.Spacer(),
+)
 ```
 
 - Boyut verilmezse kutu içeriğinin boyutunu alır.
@@ -88,10 +87,13 @@ Katlanabilir cihazlarda `cx.Env().Geometry()`, bir katlamanın pencereyi böldü
 
 ## Tailwind sınıfları
 
-`Class`, pencereyi izleyen kesme noktalarıyla Tailwind sınıfları alır:
+`core.Box`, `Class` ve çocukları alan bir `View`'dır; kesme noktaları pencereyi izler:
 
 ```go
-core.View{Class: "flex flex-col gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse"}
+core.Box("gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse",
+	core.Text{Content: "One"},
+	core.Text{Content: "Two"},
+)
 ```
 
 `sm:` ile `2xl:` arası 40 ile 96 rem genişlikten itibaren geçerlidir. `dark:`, `rtl:`, `portrait:`, `ios:`, `android:`, `web:` ve diğerleri ortamı izler. Sınıflar `Style`'ın altında birleştirilir.

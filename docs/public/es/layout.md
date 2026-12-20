@@ -10,28 +10,27 @@ order: 21
 Cada elemento es una caja en un flexbox, en columna por defecto, como en React Native.
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "One"},
-		core.Text{Content: "Two"},
-	},
-}
+core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+	core.Text{Content: "One"},
+	core.Spacer(),
+	core.Text{Content: "Two"},
+)
 ```
 
-- `Direction`: `Column`, `Row` o sus formas `Reverse`; `Wrap` hace que los hijos pasen a más líneas.
+- `VStack` apila hijos en una columna, `HStack` en una fila centrada y `ZStack` en una sola celda del tamaño del hijo mayor; usa `View` para eventos, refs u otros campos.
+- `Direction` (`Column`, `Row` o sus formas `Reverse`) fija el eje; `Wrap` hace que los hijos pasen a más líneas.
 - `JustifyContent` coloca a los hijos a lo largo del eje, `AlignItems` a lo ancho, `AlignSelf` para un hijo.
-- `Gap` los separa. `Padding` y `Margin` aceptan `core.All`, `core.Symmetric` o `core.Edges`.
+- `Gap` los separa, y `Spacer()` toma el espacio libre. `Padding` y `Margin` aceptan `core.All`, `core.Symmetric` o `core.Edges`.
 
 ## Tamaños
 
 `Width`, `Height` y sus `Min` y `Max` aceptan `core.Pt` en puntos o `core.Pct` en porcentaje del padre. `FlexGrow` toma el espacio libre.
 
 ```go
-core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
+core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 16},
 	core.View{Style: core.Style{Width: core.Pt(220)}},
-	core.View{Style: core.Style{FlexGrow: 1}},
-}}
+	core.Spacer(),
+)
 ```
 
 - Sin tamaño, una caja toma el de su contenido.
@@ -88,10 +87,13 @@ En plegables, `cx.Env().Geometry()` lista las regiones en que un pliegue divide 
 
 ## Clases de Tailwind
 
-`Class` acepta clases de Tailwind, con puntos de corte que siguen la ventana:
+`core.Box` es una `View` con `Class` e hijos; los puntos de corte siguen la ventana:
 
 ```go
-core.View{Class: "flex flex-col gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse"}
+core.Box("gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse",
+	core.Text{Content: "One"},
+	core.Text{Content: "Two"},
+)
 ```
 
 `sm:` a `2xl:` se aplican desde 40 hasta 96 rem de ancho. `dark:`, `rtl:`, `portrait:`, `ios:`, `android:`, `web:` y otras siguen al entorno. Las clases se combinan por debajo de `Style`.

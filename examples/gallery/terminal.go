@@ -26,7 +26,6 @@ var terminalThemes = []string{"Catppuccin Mocha", "Catppuccin Latte", "Dracula",
 
 func terminalDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
 	theme := core.NewSignal(cx, "")
 	family := core.NewSignal(cx, "")
@@ -68,8 +67,10 @@ func terminalDemo(cx *core.Scope) core.Node {
 		}
 		t, err := terminal.New(opts)
 		if err != nil {
-			return core.View{Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24)},
-				Children: []core.Node{ui.Text(tr.TerminalUnavailable(err.Error()), 13, ui.Regular, colors.Muted)}}
+			return core.VStack(
+				core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.All(24)},
+				core.Text{Content: tr.TerminalUnavailable(err.Error()), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			)
 		}
 		term = t
 		cx.Cleanup(func() { t.Close() })
@@ -92,12 +93,15 @@ func terminalDemo(cx *core.Scope) core.Node {
 	})
 
 	option := func(label, api string, control core.Node) core.Node {
-		return core.View{Style: core.Style{Gap: 6, Padding: core.Symmetric(6, 0)}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
-				ui.Text(label, 13, ui.Medium, colors.Text), API{Text: api},
-			}},
+		return core.VStack(
+			core.Style{Gap: 6, Padding: core.Symmetric(6, 0)},
+			core.HStack(
+				core.Style{AlignItems: core.AlignBaseline, Gap: 8},
+				core.Text{Content: label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
+				API{Text: api},
+			),
 			control,
-		}}
+		)
 	}
 	number := func(label string, s *core.Signal[float64], lo, hi float64) core.Node {
 		return ui.NumberInput{Label: label, Value: s.Get, OnChange: s.Set, Min: lo, Max: hi, Step: 1, Style: core.Style{FlexGrow: 1}}
@@ -109,13 +113,13 @@ func terminalDemo(cx *core.Scope) core.Node {
 			label = tr.TerminalAutomatic()
 		}
 		themeRows = append(themeRows, Row{First: i == 0, OnPress: func() { theme.Set(name) }, Children: []core.Node{
-			core.Text{Content: label, Style: core.Style{FlexGrow: 1, FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Content: label, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
 			core.Text{ContentFunc: func() string {
 				if theme.Get() == name {
 					return "✓"
 				}
 				return ""
-			}, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Accent)},
+			}, Style: core.Style{FontSize: 13}.WithColor(core.ColorAccent)},
 		}})
 	}
 	// Phones have the demo's session alone.
@@ -131,13 +135,14 @@ func terminalDemo(cx *core.Scope) core.Node {
 			},
 			Options: []ui.Option[bool]{{Value: false, Label: tr.TerminalLocalShell()}, {Value: true, Label: tr.TerminalDemoSession()}}})
 	}
-	return stagePage(cx, core.View{StyleFunc: func() core.Style {
-		return fin.Card().Over(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset,
-			BorderWidth: 1, BorderColor: colors.Border(), Overflow: core.Hidden})
-	}, Children: []core.Node{screen}},
+	return stagePage(cx, core.View{
+		Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden}.WithBorder(1, core.ColorBorder),
+		StyleFunc: func() core.Style { return fin.Card().Style() },
+		Children:  []core.Node{screen},
+	},
 		Section{Title: tr.TerminalOptions(), Note: "terminal.View", Children: []core.Node{
 			sessionOption,
-			option(tr.TerminalTheme(), "Theme · DarkTheme", core.View{Children: themeRows}),
+			option(tr.TerminalTheme(), "Theme · DarkTheme", core.VStack(core.Style{}, themeRows...)),
 			option(tr.TerminalFont(), "Font.Family", ui.Tabs[string]{Equal: true, Value: family.Get, OnChange: family.Set,
 				Options: []ui.Option[string]{{Value: "", Label: tr.TerminalMonospace()}, {Value: "Menlo", Label: "Menlo"}, {Value: "Courier New", Label: "Courier"}}}),
 			option(tr.TerminalFontSize(), "Font.Size", number(tr.TerminalFontSize(), size, 8, 32)),

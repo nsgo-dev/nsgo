@@ -114,19 +114,15 @@ func (a Author) shown() bool { return a.Name != "" || hasImage(a.Image) || a.Ico
 // chatAuthor is an author's row: the avatar leads it, or trails it at the
 // trailing edge for an outgoing message.
 func chatAuthor(cx *core.Scope, a Author, outgoing bool) core.Node {
-	colors := tonesOf(cx)
 	var mark core.Node
 	if a.Icon != nil && !hasImage(a.Image) {
-		mark = core.View{Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 14, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Accent(), 0.14)} },
-			Children:  []core.Node{ui.Icon(a.Icon, 16, colors.Accent)}}
+		mark = core.View{Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 14, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(core.ColorAccent.Faded(0.14)),
+			Children: []core.Node{core.Icon{SVGFunc: a.Icon, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}.WithColor(core.ColorAccent)}}}
 	} else {
 		mark = ui.Avatar{Name: a.Name, Image: a.Image, Size: 28}
 	}
 	mark = core.View{ImportantForAccessibility: core.ImportantNoHideDescendants, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{mark}}
-	name := ui.Text(a.Name, 13, ui.Semibold, colors.Text)
-	name.MaxLines = 1
-	name.Style.MinWidth, name.Style.FlexShrink = core.Pt(0), core.Shrink(1)
+	name := core.Text{Content: a.Name, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Semibold, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}.WithColor(core.ColorText)}
 	children := []core.Node{mark, name}
 	s := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0), Height: core.Pt(28)}
 	if outgoing {
@@ -232,9 +228,8 @@ func (t Turn) Render(cx *core.Scope) core.Node {
 
 // chatFoldRow is the divider-centered summary of a completed turn.
 func chatFoldRow(cx *core.Scope, summary func() string, open func() bool, toggle func()) core.Node {
-	colors := tonesOf(cx)
 	divider := func() core.Node {
-		return core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Border)}
+		return core.View{Style: core.Style{FlexGrow: 1, Height: core.Pt(1)}.WithBg(core.ColorBorder)}
 	}
 	label := func() string {
 		if summary != nil {
@@ -251,8 +246,8 @@ func chatFoldRow(cx *core.Scope, summary func() string, open func() bool, toggle
 				CornerRadius: ui.RadiusControl},
 			StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} },
 			Children: []core.Node{
-				ui.Textf(label, 13.5, ui.Medium, colors.Muted),
-				ui.IconOf(chatDisclosure(open), 11.5, colors.Muted),
+				core.Text{ContentFunc: label, Style: core.Style{FontSize: 13.5, FontWeight: ui.Medium}.WithColor(core.ColorTextMuted)},
+				core.Icon{SVGFunc: chatDisclosure(open), Style: core.Style{Width: core.Pt(11.5), Height: core.Pt(11.5)}.WithColor(core.ColorTextMuted)},
 			}},
 		divider(),
 	}}
@@ -270,10 +265,9 @@ func chatDisclosure(open func() bool) func() *core.SVG {
 
 // chatWorkingRow shows pulsing dots and the live elapsed label.
 func chatWorkingRow(cx *core.Scope, label func() string) core.Node {
-	colors := tonesOf(cx)
 	children := []core.Node{chatWaveDots(cx)}
 	if label != nil {
-		children = append(children, ui.Textf(label, 13.5, ui.Medium, colors.Muted))
+		children = append(children, core.Text{ContentFunc: label, Style: core.Style{FontSize: 13.5, FontWeight: ui.Medium}.WithColor(core.ColorTextMuted)})
 	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(22), Gap: 8}, Children: children}
 }
@@ -294,18 +288,17 @@ func chatWave(count int, wave func(phase float64) float64) []core.KeyframeStop {
 
 // chatWaveDots are three dots a wave of opacity crosses every 1.2 s.
 func chatWaveDots(cx *core.Scope) core.Node {
-	colors := tonesOf(cx)
 	reduced := ui.ReduceMotion(cx)
 	dots := make([]core.Node, 0, 3)
 	for i := range 3 {
-		s := core.Style{Width: core.Pt(4), Height: core.Pt(4), CornerRadius: 2, Opacity: core.Alpha(0.35)}
+		s := core.Style{Width: core.Pt(4), Height: core.Pt(4), CornerRadius: 2, Opacity: core.Alpha(0.35)}.WithBg(core.ColorTextMuted)
 		if !reduced {
 			v := core.NewAnimatedValue(cx, 0.35)
 			cx.StartAnimation(core.AtFrameRate(core.ValueKeyframes(v, core.KeyframeTiming{Duration: 1200 * time.Millisecond, Iterations: core.Forever},
 				chatWave(24, func(p float64) float64 { return 0.35 + 0.65*max(0, math.Sin((p-float64(i)*0.15)*2*math.Pi)) })...), chatWaveRate), nil)
 			s.Animated = &core.AnimatedStyle{Opacity: v}
 		}
-		dots = append(dots, core.View{Style: s, StyleFunc: ui.Filled(colors.Muted)})
+		dots = append(dots, core.View{Style: s})
 	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Width: core.Pt(18), Height: core.Pt(6), FlexShrink: core.NoShrink}, Children: dots}
 }
@@ -313,14 +306,14 @@ func chatWaveDots(cx *core.Scope) core.Node {
 // chatPulseDot is the accent's dot of a running activity, breathing once a
 // second.
 func chatPulseDot(cx *core.Scope) core.Node {
-	s := core.Style{Width: core.Pt(5), Height: core.Pt(5), CornerRadius: 2.5, FlexShrink: core.NoShrink}
+	s := core.Style{Width: core.Pt(5), Height: core.Pt(5), CornerRadius: 2.5, FlexShrink: core.NoShrink}.WithBg(core.ColorAccent)
 	if !ui.ReduceMotion(cx) {
 		v := core.NewAnimatedValue(cx, 1)
 		cx.StartAnimation(core.AtFrameRate(core.ValueKeyframes(v, core.KeyframeTiming{Duration: time.Second, Iterations: core.Forever},
 			chatWave(12, func(p float64) float64 { return 0.45 + 0.55*(1+math.Sin(p*2*math.Pi))/2 })...), chatWaveRate), nil)
 		s.Animated = &core.AnimatedStyle{Opacity: v}
 	}
-	return core.View{Style: s, StyleFunc: ui.Filled(tonesOf(cx).Accent)}
+	return core.View{Style: s}
 }
 
 // chatStep is a step: its prose, then its activity group.
@@ -361,7 +354,7 @@ func chatActivityGroup(cx *core.Scope, s func() Step, live func() bool, conversa
 				core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: ui.Medium, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style {
 					return core.Style{Color: colors.chatSecondary(), GroupStyle: &core.GroupStyle{Name: "chat-group", Hover: &core.Style{Color: colors.Text()}, Focus: &core.Style{Color: colors.Text()}}}
 				}},
-				ui.IconOf(chatDisclosure(open), 10, colors.Muted),
+				core.Icon{SVGFunc: chatDisclosure(open), Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}.WithColor(core.ColorTextMuted)},
 			}},
 		core.Show{When: open, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{MinWidth: core.Pt(0), Margin: core.Edges{Left: 6}, Padding: core.Edges{Bottom: 2, Left: 12}, Borders: core.Edges{Left: 1}, Gap: 8},
@@ -388,18 +381,26 @@ func (r ActivityRow) Render(cx *core.Scope) core.Node {
 	expanded := core.NewSignal(cx, false)
 	detail := core.NewMemo(cx, func() bool { return a().Content != nil })
 	open := func() bool { return detail.Get() && expanded.Get() }
+	secondaryStyle := func() core.Style { return core.Style{Color: colors.chatSecondary()} }
 	header := []core.Node{
-		ui.IconOf(func() *core.SVG {
-			if icon := a().Icon; icon != nil {
-				return icon()
-			}
-			return lucide.Wrench()
-		}, 12, colors.Muted),
-		core.Text{ContentFunc: func() string { return a().Action }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: ui.Semibold, FlexShrink: core.NoShrink}, StyleFunc: ui.Colored(colors.chatSecondary)},
-		core.Text{ContentFunc: func() string { return a().Detail }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.chatSecondary)},
-		core.Show{When: func() bool { return a().Status == Failed }, Then: func(*core.Scope) core.Node { return ui.Icon(lucide.X, 10, colors.Danger) }},
+		core.Icon{
+			SVGFunc: func() *core.SVG {
+				if icon := a().Icon; icon != nil {
+					return icon()
+				}
+				return lucide.Wrench()
+			},
+			Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}.WithColor(core.ColorTextMuted),
+		},
+		core.Text{ContentFunc: func() string { return a().Action }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: ui.Semibold, FlexShrink: core.NoShrink}, StyleFunc: secondaryStyle},
+		core.Text{ContentFunc: func() string { return a().Detail }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: secondaryStyle},
+		core.Show{When: func() bool { return a().Status == Failed }, Then: func(*core.Scope) core.Node {
+			return core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}.WithColor(core.ColorDanger)}
+		}},
 		core.Show{When: func() bool { return a().Status == Running && !detail.Get() }, Then: func(cx *core.Scope) core.Node { return chatPulseDot(cx) }},
-		core.Show{When: detail.Get, Then: func(*core.Scope) core.Node { return ui.IconOf(chatDisclosure(open), 10, colors.Muted) }},
+		core.Show{When: detail.Get, Then: func(*core.Scope) core.Node {
+			return core.Icon{SVGFunc: chatDisclosure(open), Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}.WithColor(core.ColorTextMuted)}
+		}},
 	}
 	shape := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(28), Padding: core.Symmetric(0, 8), Gap: 8, MinWidth: core.Pt(0)}
 	return core.View{Style: core.Style{MinWidth: core.Pt(0), CornerRadius: 9, BorderWidth: 1, Overflow: core.Hidden}, StyleFunc: func() core.Style {

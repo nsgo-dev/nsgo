@@ -1423,7 +1423,7 @@ Style.Box Node
 Style.Box View
 Style.Box View.Children
 Style.Box View.Style
-Style.effects AnimatedStyle.Background
+Style.effectsWithPalette AnimatedStyle.Background
 Tree.SetDevGeometrySource Tree
 Tree.SetDevGeometrySource Tree.devDrawn
 Tree.SetDevGeometrySource Tree.devNative
@@ -1763,14 +1763,6 @@ Tree.onlyDevItems Tree.nodes
 Tree.paletteScope Tree
 Tree.paletteScope Tree.root
 Tree.paletteScope Tree.rt
-Tree.paletteText Tree
-Tree.paletteText Tree.markResolve
-Tree.paletteText Tree.rt
-Tree.paletteText Tree.textColors
-Tree.paletteText Tree.within
-Tree.paletteText node
-Tree.paletteText node.ink
-Tree.paletteText node.owner
 Tree.pickIn Tree
 Tree.pickIn Tree.highlights
 Tree.pickIn Tree.node
@@ -1878,6 +1870,7 @@ Tree.scrolledOver Tree
 Tree.scrolledOver node
 Tree.scrolledOver node.color
 Tree.scrolledOver node.nativeParent
+Tree.scrolledOver node.palette
 Tree.scrolledOver node.style
 Tree.selectorStates Tree
 Tree.selectorStates Tree.sharedStates
@@ -2210,6 +2203,7 @@ node.interactionLook node.color
 node.interactionLook node.confines
 node.interactionLook node.frame
 node.interactionLook node.labelProps
+node.interactionLook node.palette
 node.interactionLook node.rtl
 node.interactionLook node.states
 node.interactionLook node.style
@@ -2227,6 +2221,7 @@ node.layoutStyle node
 node.layoutStyle node.covered
 node.layoutStyle node.headerView
 node.layoutStyle node.isRoot
+node.layoutStyle node.nativeParent
 node.layoutStyle node.owner
 node.layoutStyle node.parent
 node.layoutStyle node.rtl

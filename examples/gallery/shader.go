@@ -113,8 +113,6 @@ func (f signalField) Render(cx *core.Scope) core.Node {
 		return max(fn(), 0.01)
 	}
 
-	style := f.Style
-	style.Overflow = core.Hidden
 	shader := core.Shader{
 		Program: signalProgram,
 		Style:   core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0)},
@@ -136,22 +134,21 @@ func (f signalField) Render(cx *core.Scope) core.Node {
 				"Tint": f.Tint(), "Accent": f.Accent()}
 		},
 	}
-	return core.View{Style: style, StyleFunc: f.StyleFunc,
-		// The field only listens: presses still reach its children.
-		OnMouseMove:  func(e core.MouseEvent) { follow(e.Position) },
-		OnMouseLeave: func(core.MouseEvent) { leave() },
-		OnTouch: func(e core.TouchEvent) {
-			if e.Phase != core.TouchStart {
-				return
+	v := core.View{Style: f.Style.Merge(core.Style{Overflow: core.Hidden}), StyleFunc: f.StyleFunc, Children: append([]core.Node{shader}, f.Children...)}
+	// The field only listens: presses still reach its children.
+	v.OnMouseMove = func(e core.MouseEvent) { follow(e.Position) }
+	v.OnMouseLeave = func(core.MouseEvent) { leave() }
+	v.OnTouch = func(e core.TouchEvent) {
+		if e.Phase != core.TouchStart {
+			return
+		}
+		for _, t := range e.Touches {
+			if t.Changed {
+				press(t.Position)
 			}
-			for _, t := range e.Touches {
-				if t.Changed {
-					press(t.Position)
-				}
-			}
-		},
-		Children: append([]core.Node{shader}, f.Children...),
+		}
 	}
+	return v
 }
 
 // shaderDemo is core.Shader: fragment shaders written in Go's syntax,
@@ -177,24 +174,24 @@ func shaderDemo(cx *core.Scope) core.Node {
 		}
 		field := signalField{
 			Tint: colors.Muted, Accent: colors.Accent, Scale: scale.Get, Intensity: intensity.Get,
-			StyleFunc: func() core.Style {
-				return core.Style{Height: core.Pt(320), CornerRadius: ui.RadiusControl, Background: colors.Background(), BorderWidth: 1, BorderColor: colors.Line(),
-					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12, Padding: core.All(16)}
-			},
+			Style: core.Style{
+				Height: core.Pt(320), CornerRadius: ui.RadiusControl,
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12, Padding: core.All(16),
+			}.WithBg(core.ColorBackground).WithBorder(1, ui.ColorLine),
 			Children: []core.Node{
-				core.Text{Content: tr.ShaderSignalField(), Role: core.RoleHeader, Style: core.Style{FontSize: 22, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
-				core.Text{Content: Hint(cx, tr.ShaderPressAnywhereOnTheField(), tr.ShaderMoveThePointerOverThe()),
-					Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}, StyleFunc: ui.Colored(colors.Muted)},
+				core.Text{Content: tr.ShaderSignalField(), Role: core.RoleHeader, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+				core.Text{Content: Hint(cx, tr.ShaderPressAnywhereOnTheField(), tr.ShaderMoveThePointerOverThe()), Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}.WithColor(core.ColorTextMuted)},
 				ui.Button{Text: tr.ShaderStart(), Variant: ui.ButtonPrimary, OnPress: func() { presses.Update(func(n int) int { return n + 1 }) }},
-				ui.Textf(func() string { return tr.ShaderStartPressed(presses.Get()) }, 13, ui.Regular, colors.Faint),
+				core.Text{ContentFunc: func() string { return tr.ShaderStartPressed(presses.Get()) }, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
 			},
 		}
 		return Card{Title: tr.ShaderBackground(), Description: tr.ShaderAClockAndRipplesThe(), Children: []core.Node{
 			field,
-			core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+			core.HStack(
+				core.Style{AlignItems: core.AlignStretch, Gap: 8},
 				ui.Cell{Child: ui.Button{Text: tr.ShaderScale(), Variant: ui.ButtonSecondary, OnPress: cycle(scale, 1, 1.5, 0.75)}},
 				ui.Cell{Child: ui.Button{Text: tr.ShaderIntensity(), Variant: ui.ButtonSecondary, OnPress: cycle(intensity, 1, 2, 0.5)}},
-			}},
+			),
 			Caption{Label: tr.ShaderUniforms(), Note: func() string {
 				return tr.ShaderScaleIntensity(fmt.Sprintf("%.2g", scale.Get()), fmt.Sprintf("%.2g", intensity.Get()))
 			}},
@@ -209,20 +206,21 @@ func shaderDemo(cx *core.Scope) core.Node {
 		run := cx.StartAnimation(core.Loop(core.Timing(wave, 2*3.14159265, core.TimingConfig{Duration: 2 * time.Second}), 0), nil)
 		cx.Cleanup(run.Stop)
 		return Card{Title: tr.ShaderImages(), Description: tr.ShaderWhatImage0atToImage3atRead(), Children: []core.Node{
-			core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 0)}, Children: []core.Node{
+			core.VStack(
+				core.Style{AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 0)},
 				core.Shader{Program: rippleProgram, Images: []core.ImageSource{{Data: logoPNG}}, Uniforms: core.Uniforms{"Phase": wave},
 					Label: tr.ShaderRipplingLogo(), TestID: "image-shader",
 					Style: core.Style{Width: core.Pt(160), Height: core.Pt(160), CornerRadius: 12, Overflow: core.Hidden}},
-			}},
+			),
 			APILine{Label: tr.ShaderItsRowsWaveWithA(), Names: "Shader.Images"},
 		}}
 	}
 	source := func(cx *core.Scope) core.Node {
 		tr := locales.For(cx)
-		colors := ui.ColorsOf(cx)
 		return Card{Title: tr.ShaderTheSource(), Description: tr.ShaderGoSSyntaxCheckedAnd(), Children: []core.Node{
-			core.Scroll{Horizontal: true, Children: []core.Node{core.Text{Content: rippleSource,
-				Style: core.Style{FontFamily: ui.Mono, FontSize: 12, LineHeight: 18}, StyleFunc: ui.Colored(colors.Code)}}},
+			core.Scroll{Horizontal: true, Children: []core.Node{
+				core.Text{Content: rippleSource, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, LineHeight: 18}.WithColor(ui.ColorCode)},
+			}},
 			APILine{Label: tr.ShaderCompiledOnceAsTheProgram(), Names: "MustCompileShader"},
 		}}
 	}
@@ -233,21 +231,18 @@ func shaderDemo(cx *core.Scope) core.Node {
 // still takes presses under it.
 func wgslEffect(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	presses := core.NewSignal(cx, 0)
 	return Card{Title: tr.ShaderEffect(), Description: tr.ShaderEffectDetail(), Children: []core.Node{
 		core.ShaderEffect{Program: waveProgram, MaxSampleOffset: 8, TestID: "wave-effect",
 			Style: core.Style{AlignSelf: core.AlignCenter}, Children: []core.Node{
-				core.View{StyleFunc: func() core.Style {
-					return core.Style{Width: core.Pt(280), Padding: core.All(20), Gap: 10, CornerRadius: 12, AlignItems: core.AlignCenter,
-						Background: colors.Accent(), BorderWidth: 1, BorderColor: colors.Line()}
-				}, Children: []core.Node{
-					core.Text{Content: tr.ShaderThroughAWave(), Style: core.Style{FontSize: 20, FontWeight: ui.Semibold, Color: core.RGB(0xffffff)}},
-					core.Text{Content: tr.ShaderTheCardStillTakesPresses(), Style: core.Style{FontSize: 13, Color: core.RGB(0xffffff)}},
+				core.VStack(
+					core.Style{Width: core.Pt(280), Padding: core.All(20), Gap: 10, CornerRadius: 12, AlignItems: core.AlignCenter}.WithBg(core.ColorAccent).WithBorder(1, ui.ColorLine),
+					core.Text{Content: tr.ShaderThroughAWave(), Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold}.WithColor(core.RGB(0xffffff))},
+					core.Text{Content: tr.ShaderTheCardStillTakesPresses(), Style: core.Style{FontSize: 13}.WithColor(core.RGB(0xffffff))},
 					ui.Button{Text: tr.ShaderStart(), Variant: ui.ButtonSecondary, TestID: "wave-button",
 						OnPress: func() { presses.Update(func(n int) int { return n + 1 }) }},
-					ui.Textf(func() string { return tr.ShaderStartPressed(presses.Get()) }, 13, ui.Regular, func() core.Color { return core.RGB(0xffffff) }),
-				}},
+					core.Text{ContentFunc: func() string { return tr.ShaderStartPressed(presses.Get()) }, Style: core.Style{FontSize: 13}.WithColor(core.RGB(0xffffff))},
+				),
 			}},
 		APILine{Label: tr.ShaderWavesRunThroughTheChildren(), Names: "ShaderEffect, CompileWGSL"},
 	}}
@@ -256,24 +251,24 @@ func wgslEffect(cx *core.Scope) core.Node {
 // wgslTransition is core.ShaderTransition: a dissolve between two panels.
 func wgslTransition(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	second := core.NewSignal(cx, false)
-	panel := func(title string, bg func() core.Color) core.Node {
-		return core.View{StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(280), Height: core.Pt(120), CornerRadius: 12, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-				Background: bg()}
-		}, Children: []core.Node{core.Text{Content: title, Style: core.Style{FontSize: 18, FontWeight: ui.Semibold, Color: core.RGB(0xffffff)}}}}
+	panel := func(title string, bg core.ColorSource) core.Node {
+		return core.VStack(
+			core.Style{Width: core.Pt(280), Height: core.Pt(120), CornerRadius: 12, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(bg),
+			core.Text{Content: title, Style: core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold}.WithColor(core.RGB(0xffffff))},
+		)
 	}
 	return Card{Title: tr.ShaderTransition(), Description: tr.ShaderTransitionDetail(), Children: []core.Node{
-		core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
+		core.VStack(
+			core.Style{AlignItems: core.AlignCenter, Gap: 12},
 			core.ShaderTransition{Program: dissolveProgram, Duration: 700 * time.Millisecond, TestID: "dissolve",
 				Value: func() any { return second.Get() }, Children: []core.Node{
-					core.Show{When: second.Get, Then: func(*core.Scope) core.Node { return panel(tr.ShaderSecondPanel(), colors.Accent) },
-						Else: func(*core.Scope) core.Node { return panel(tr.ShaderFirstPanel(), colors.Muted) }},
+					core.Show{When: second.Get, Then: func(*core.Scope) core.Node { return panel(tr.ShaderSecondPanel(), core.ColorAccent) },
+						Else: func(*core.Scope) core.Node { return panel(tr.ShaderFirstPanel(), core.ColorTextMuted) }},
 				}},
 			ui.Button{Text: tr.ShaderNext(), Variant: ui.ButtonSecondary, TestID: "dissolve-next",
 				OnPress: func() { second.Set(!second.GetUntracked()) }},
-		}},
+		),
 		APILine{Label: tr.ShaderValueRunsIt(), Names: "ShaderTransition.Value"},
 	}}
 }
@@ -282,25 +277,21 @@ func wgslTransition(cx *core.Scope) core.Node {
 // over its stack and closes it as it pops.
 func wgslPages(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	nav := base.NewNav(cx, "home")
 	shader := &core.TransitionShader{Program: circleProgram, Duration: 500 * time.Millisecond}
 	return Card{Title: tr.ShaderPages(), Description: tr.ShaderPagesDetail(), Children: []core.Node{
-		core.View{StyleFunc: func() core.Style {
-			return core.Style{Height: core.Pt(180), CornerRadius: 12, Overflow: core.Hidden, BorderWidth: 1, BorderColor: colors.Line()}
-		}, Children: []core.Node{
+		core.VStack(
+			core.Style{Height: core.Pt(180), CornerRadius: 12, Overflow: core.Hidden}.WithBorder(1, ui.ColorLine),
 			nav.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, route string, _ func() int) base.NavPage {
 				home := route == "home"
-				bg, title, label := colors.Background, tr.ShaderHome(), tr.ShaderOpenAPage()
+				bg, title, label := core.ColorBackground, tr.ShaderHome(), tr.ShaderOpenAPage()
 				if !home {
-					bg, title, label = colors.Accent, tr.ShaderAPage(), tr.ShaderBack()
+					bg, title, label = core.ColorAccent, tr.ShaderAPage(), tr.ShaderBack()
 				}
 				return base.NavPage{Title: title, TransitionShader: shader, HeaderHidden: true,
-					StyleFunc: func() core.Style {
-						return core.Style{Background: bg(), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12}
-					},
+					Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 12}.WithBg(bg),
 					Children: []core.Node{
-						core.Text{Content: title, Style: core.Style{FontSize: 18, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
+						core.Text{Content: title, Style: core.Style{FontSize: 18, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
 						ui.Button{Text: label, Variant: ui.ButtonSecondary, TestID: "page-" + route, OnPress: func() {
 							if home {
 								nav.Push("page")
@@ -310,7 +301,7 @@ func wgslPages(cx *core.Scope) core.Node {
 						}},
 					}}
 			}),
-		}},
+		),
 		APILine{Label: tr.ShaderPushedAndPoppedThrough(), Names: "NavPage.TransitionShader"},
 	}}
 }

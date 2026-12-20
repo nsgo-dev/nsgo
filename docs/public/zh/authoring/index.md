@@ -23,9 +23,9 @@ type Chip struct {
 
 // Render implements core.Node.
 func (c Chip) Render(*core.Scope) core.Node {
-	return core.View{Class: "self-start rounded-full px-3 py-1", Children: []core.Node{
+	return core.Box("self-start rounded-full bg-surface px-3 py-1",
 		core.Text{Content: c.Text, Class: "text-sm"},
-	}}
+	)
 }
 ```
 

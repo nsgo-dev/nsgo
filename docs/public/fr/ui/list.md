@@ -13,7 +13,7 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return items[row.Index()].Title }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```
@@ -22,7 +22,7 @@ ui.List{
 
 `Count` donne le nombre de lignes. Si elles peuvent changer de position, utilisez un identifiant stable de l’élément comme `Key`.
 
-`Row` construit chaque cellule une seule fois. Quand le défilement lui attribue un autre élément, `ui.Textf` relit `row.Index()` pour afficher le titre actuel.
+`Row` construit chaque cellule une seule fois. Quand le défilement lui attribue un autre élément, `ContentFunc` relit `row.Index()` pour afficher le titre actuel.
 
 Les lignes peuvent avoir des hauteurs différentes ; `EstimatedSize` est une estimation pour celles pas encore construites.
 
@@ -42,7 +42,7 @@ ui.List{
 	OnActivate: func(i int) { open(items[i]) },
 	RowLabel:   rowTitle,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return rowTitle(row.Index()) }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```

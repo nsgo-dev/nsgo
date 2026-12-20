@@ -34,8 +34,7 @@ func (f FormField) Render(cx *core.Scope) core.Node {
 	in.StyleFunc = func() core.Style {
 		return core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Accent()}
 	}
-	title := Text(f.Title, 13, Regular, colors.Text)
-	title.Style.FlexShrink = core.NoShrink
+	title := core.Text{Content: f.Title, Style: core.Style{FontSize: 13, FlexShrink: core.NoShrink}.WithColor(core.ColorText)}
 	return core.View{TestID: f.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: formRowGap,
 		MinHeight: core.Pt(row), Padding: core.Symmetric(pad, formRowPad)},
 		Children: []core.Node{title, in}}

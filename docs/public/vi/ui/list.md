@@ -13,7 +13,7 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return items[row.Index()].Title }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```
@@ -22,7 +22,7 @@ ui.List{
 
 `Count` cho biết số dòng. Nếu dòng có thể đổi vị trí, hãy dùng ID cố định của mục làm `Key`.
 
-`Row` chỉ tạo mỗi ô một lần. Khi cuộn đến mục khác, `ui.Textf` đọc lại `row.Index()` để hiện đúng tiêu đề của mục đó.
+`Row` chỉ tạo mỗi ô một lần. Khi cuộn đến mục khác, `ContentFunc` đọc lại `row.Index()` để hiện đúng tiêu đề của mục đó.
 
 Dòng có thể cao khác nhau; `EstimatedSize` là ước lượng cho các dòng chưa dựng.
 
@@ -42,7 +42,7 @@ ui.List{
 	OnActivate: func(i int) { open(items[i]) },
 	RowLabel:   rowTitle,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return rowTitle(row.Index()) }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```

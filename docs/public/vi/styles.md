@@ -10,14 +10,9 @@ order: 22
 `core.Style` gói bố cục, diện mạo và văn bản của hộp trong một giá trị Go. Trường không đặt vẫn để trống, nên kiểu dáng kết hợp được: `Merge` chỉ lấy những gì kiểu sau đặt, và con thừa kế các trường văn bản.
 
 ```go
-card := core.Style{
-	Background: core.RGB(0xffffff),
-	CornerRadius: 12,
-	Padding: core.All(16),
-	Gap: 12,
-	BorderWidth: 1,
-	BorderColor: core.RGBA(0x000000, 0.1),
-}
+card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
+	WithBg(core.ColorSurface).
+	WithBorder(1, core.ColorBorder)
 ```
 
 - **Màu**: `core.RGB`, `core.RGBA`, `core.ParseColor`; `core.Transparent` xóa màu.
@@ -65,7 +60,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - Biến thể môi trường: `dark:`, `rtl:`, `pointer-fine:`, `pointer-coarse:`.
 - Truy vấn vùng chứa: `@container` biến một view thành vùng chứa, và `@md:`, `@max-md:` và `@[480px]:` theo chiều rộng của nó thay vì của cửa sổ.
 - Selector tùy ý như `[&_svg]:size-4` và `has-[>svg]:px-3` khớp với phần tử NSGo.
-- Vai trò trong bảng màu dùng được như màu: `bg-accent`, `text-text-muted/70`.
+- Vai trò trong bảng màu dùng được như màu: `bg-surface`, `hover:bg-surface-hover`, `bg-accent`, `text-text-muted/70`.
 
 ## Chủ đề
 
@@ -87,16 +82,22 @@ cx.SetTheme(theme)
 
 ## Màu trong thành phần
 
-Đọc màu trong `StyleFunc`, hàm chạy lại khi chủ đề hoặc chế độ hiển thị đổi:
+Truyền màu ngữ nghĩa vào các hàm trợ giúp của `Style` (`WithBg`, `WithColor`, `WithBorder`, `WithBorderColor`, `WithHover`, `WithActive`, `WithSelected`, `WithFocusVisible`) để view tự theo đổi chủ đề và giao diện mà không cần `StyleFunc`:
 
 ```go
-colors := ui.ColorsOf(cx)
-core.Text{Content: "Hello", StyleFunc: func() core.Style {
-	return core.Style{Color: colors.Text(), FontSize: 15}
-}}
+row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
+	WithBg(core.ColorSurface).
+	WithBorder(1, core.ColorBorder).
+	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+
+core.HStack(row,
+	core.Text{Content: "Hello", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+)
 ```
 
-`ui.ColorsOf(cx)` cho các vai trò màu của `ui`, và `ui.TintsOf(cx)` cho các lớp tô bán trong suốt của chúng.
+- `core.Color*` (`ColorBackground`, `ColorSurface`, `ColorText`, `ColorTextMuted`, `ColorBorder`, `ColorAccent`, `ColorDanger` và các màu khác) cùng `ui.Color*` (`ColorInset`, `ColorRaised`, `ColorLine`, `ColorFaint`, `ColorCode` và các màu khác) được phân giải từ bảng màu của scope khi commit và theo chủ đề sáng, tối, tùy chỉnh mà không cần `StyleFunc`.
+- `core.ThemeColor("card")` tra cứu mọi token trong `Palette.Colors` (gồm cả tên shadcn/ui), và `.Faded(0.15)` nhân độ mờ của màu.
+- Với màu pha trộn động hoặc theo tín hiệu, hãy đọc `ui.ColorsOf(cx)` (và `ui.TintsOf(cx)`) trong `StyleFunc`.
 
 ## Con trỏ
 

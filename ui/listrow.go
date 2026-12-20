@@ -88,7 +88,12 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 	if hasLeading {
 		lead := r.Leading
 		if lead == nil {
-			lead = IconOf(r.Icon, min(iconSize, slotW), iconTint)
+			sz := min(iconSize, slotW)
+			if r.IconTint != nil {
+				lead = core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}, StyleFunc: func() core.Style { return core.Style{Color: iconTint()} }}
+			} else {
+				lead = core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}.WithColor(core.ColorAccent)}
+			}
 		}
 		line1Children = append(line1Children, core.View{
 			Style: core.Style{
@@ -105,8 +110,7 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 		Content:     titleText,
 		ContentFunc: titleFunc,
 		MaxLines:    1,
-		Style:       TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}),
-		StyleFunc:   Colored(colors.Text),
+		Style:       TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).WithColor(core.ColorText),
 	})
 	if r.Trailing != nil {
 		line1Children = append(line1Children, core.View{
@@ -140,7 +144,12 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 			if r.SubtitleLeading != nil {
 				slotChildren = []core.Node{r.SubtitleLeading}
 			} else if r.SubtitleIcon != nil {
-				slotChildren = []core.Node{IconOf(r.SubtitleIcon, min(listRowSubIconSize, subSlotW), subTint)}
+				sz := min(listRowSubIconSize, subSlotW)
+				if r.SubtitleIconTint != nil {
+					slotChildren = []core.Node{core.Icon{SVGFunc: r.SubtitleIcon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}, StyleFunc: func() core.Style { return core.Style{Color: subTint()} }}}
+				} else {
+					slotChildren = []core.Node{core.Icon{SVGFunc: r.SubtitleIcon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}.WithColor(core.ColorTextMuted)}}
+				}
 			}
 			line2Children = append(line2Children, core.View{
 				Style:    slotStyle,
@@ -152,8 +161,7 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 			Content:     subText,
 			ContentFunc: subFunc,
 			MaxLines:    1,
-			Style:       core.Style{FontSize: 11.5, FontWeight: Regular, LineHeight: 15, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-			StyleFunc:   Colored(colors.Muted),
+			Style:       core.Style{FontSize: 11.5, FontWeight: Regular, LineHeight: 15, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.WithColor(core.ColorTextMuted),
 		})
 		if r.SubtitleTrailing != nil {
 			line2Children = append(line2Children, core.View{

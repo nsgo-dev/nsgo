@@ -235,7 +235,6 @@ func tableParts(cx *core.Scope) datatable.Styles {
 // moved.
 func dataTableDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	mode := core.NewSignal(cx, "row")
 	sort := core.NewSignal(cx, datatable.Sort{})
 	page := core.NewSignalFunc(cx, stockPageRows{}, func(a, b stockPageRows) bool { return false })
@@ -329,13 +328,12 @@ func dataTableDemo(cx *core.Scope) core.Node {
 	// The columns color their rises and falls in the palette shown, which
 	// the table follows without resetting their widths or order.
 	columnsNow := func() []datatable.Column {
-		up, down := colors.Up(), colors.Down()
 		titled := stockColumns(tr)
 		columns := make([]datatable.Column, len(titled))
 		for i, c := range titled {
 			c.FitPadding = 16
 			if toned(c.Key) {
-				c.PositiveStyle, c.NegativeStyle = core.Style{Color: up}, core.Style{Color: down}
+				c.PositiveStyle, c.NegativeStyle = core.Style{}.WithColor(core.ColorSuccess), core.Style{}.WithColor(ui.ColorDown)
 			}
 			columns[i] = c
 		}
@@ -354,10 +352,11 @@ func dataTableDemo(cx *core.Scope) core.Node {
 		}
 		return tr.TableNothingSelected()
 	}
-	status := func(fn func() string, c func() core.Color) core.Node {
-		return core.Text{ContentFunc: fn, Style: core.Style{FontFamily: ui.Mono, FontSize: 12}, StyleFunc: ui.Colored(c)}
+	status := func(fn func() string, c core.ColorSource) core.Node {
+		return core.Text{ContentFunc: fn, Style: core.Style{FontFamily: ui.Mono, FontSize: 12}.WithColor(c)}
 	}
-	return stagePage(cx, core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)}, Children: []core.Node{
+	return stagePage(cx, core.VStack(
+		core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 		datatable.DataTable{
 			Ref: table, TestID: "table", Label: tr.TableStocks(),
 			Columns:  columnsNow,
@@ -375,10 +374,8 @@ func dataTableDemo(cx *core.Scope) core.Node {
 			CellRangeSelect: true,
 			Sort:            sort.Get,
 			StylesFunc:      tableStyles(cx),
-			StyleFunc: func() core.Style {
-				return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), CornerRadius: 8, BorderWidth: 1,
-					BorderColor: colors.Border(), Background: colors.Background(), Color: colors.Text()}
-			},
+			Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), CornerRadius: 8}.
+				WithBorder(1, core.ColorBorder).WithBg(core.ColorBackground).WithColor(core.ColorText),
 			OnSortChange: func(next datatable.Sort) {
 				sort.Set(next)
 				clear(quotes)
@@ -391,7 +388,7 @@ func dataTableDemo(cx *core.Scope) core.Node {
 				follow()
 			},
 		},
-	}},
+	),
 		Section{Title: tr.TerminalOptions(), Note: "datatable.DataTable", Children: []core.Node{
 			choiceKnob("CellSelect", mode, ui.Option[string]{Value: "row", Label: tr.TableRows()}, ui.Option[string]{Value: "cell", Label: tr.TableCells()}),
 			SwitchRow{Label: tr.TableStripes(), Code: "Stripe", Checked: stripe.Get, OnChange: stripe.Set},
@@ -404,12 +401,12 @@ func dataTableDemo(cx *core.Scope) core.Node {
 			}},
 		}},
 		Section{Title: tr.TerminalStatus(), Note: "OnVisibleRowsChange", Children: []core.Node{
-			status(describe, colors.Text),
+			status(describe, core.ColorText),
 			status(func() string {
 				v := visible.Get()
 				return tr.TableRowsOf(itoa(v[0]+1), itoa(v[1]), thousands(int(stockRows)))
-			}, colors.Muted),
-			status(func() string { return tr.TableColumnsTick(len(columns), ticks.Get()) }, colors.Muted),
+			}, core.ColorTextMuted),
+			status(func() string { return tr.TableColumnsTick(len(columns), ticks.Get()) }, core.ColorTextMuted),
 		}})
 }
 
@@ -418,12 +415,10 @@ func dataTableDemo(cx *core.Scope) core.Node {
 // look.
 func tableCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	invoices := [][4]string{{"INV001", tr.TablePaid(), tr.TableCard(), "$250.00"}, {"INV002", tr.TablePending(), tr.TableTransfer(), "$150.00"},
 		{"INV003", tr.TableUnpaid(), tr.TableCard(), "$350.00"}, {"INV004", tr.TablePaid(), tr.TableCash(), "$450.00"}}
 	widths := []core.Length{core.Pt(84), {}, core.Pt(84), core.Pt(84)}
-	line := core.Style{Borders: core.Edges{Bottom: 1}}
-	lineColor := func() core.Style { return core.Style{BorderColor: colors.Line()} }
+	line := core.Style{Borders: core.Edges{Bottom: 1}}.WithBorderColor(ui.ColorLine)
 	cell := func(i int, head, end bool, s string) core.Node {
 		st := core.Style{Padding: core.Symmetric(10, 12)}
 		if i == 1 {
@@ -431,15 +426,15 @@ func tableCard(cx *core.Scope) core.Node {
 		} else {
 			st.Width = widths[i]
 		}
-		align := core.TextAlignStart
-		if end {
-			align = core.TextAlignEnd
-		}
-		c, w := colors.Text, ui.Regular
+		lbl := core.Text{Content: s, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}
 		if head {
-			c, w = colors.Muted, ui.Medium
+			lbl.Style.FontWeight = core.FontWeightMedium
+			lbl.Style = lbl.Style.WithColor(core.ColorTextMuted)
 		}
-		content := []core.Node{core.Text{Content: s, Style: core.Style{FontSize: 13, FontWeight: w, TextAlign: align}, StyleFunc: ui.Colored(c)}}
+		if end {
+			lbl.Style.TextAlign = core.TextAlignEnd
+		}
+		content := []core.Node{lbl}
 		if head {
 			return base.TableHead{Style: st, Children: content}
 		}
@@ -447,8 +442,11 @@ func tableCard(cx *core.Scope) core.Node {
 	}
 	var body []core.Node
 	for _, inv := range invoices {
-		body = append(body, base.TableRow{Style: line, StyleFunc: lineColor, Children: []core.Node{
-			cell(0, false, false, inv[0]), cell(1, false, false, inv[1]), cell(2, false, false, inv[2]), cell(3, false, true, inv[3]),
+		body = append(body, base.TableRow{Style: line, Children: []core.Node{
+			cell(0, false, false, inv[0]),
+			cell(1, false, false, inv[1]),
+			cell(2, false, false, inv[2]),
+			cell(3, false, true, inv[3]),
 		}})
 	}
 	var head []core.Node
@@ -457,13 +455,18 @@ func tableCard(cx *core.Scope) core.Node {
 	}
 	return Playground{Title: "Table", Note: tr.TableAFewRowsTheApp(), Fill: true, Stage: func() core.Node {
 		return base.Table{Label: tr.TableRecentInvoices(), Children: []core.Node{
-			base.TableHeader{Children: []core.Node{base.TableRow{Style: line, StyleFunc: lineColor, Children: head}}},
+			base.TableHeader{Children: []core.Node{base.TableRow{Style: line, Children: head}}},
 			base.TableBody{Children: body},
-			base.TableFooter{Children: []core.Node{base.TableRow{Children: []core.Node{
-				cell(0, true, false, tr.TableTotal()), cell(1, false, false, ""), cell(2, false, false, ""), cell(3, false, true, "$1,200.00"),
-			}}}},
+			base.TableFooter{Children: []core.Node{
+				base.TableRow{Children: []core.Node{
+					cell(0, true, false, tr.TableTotal()),
+					cell(1, false, false, ""),
+					cell(2, false, false, ""),
+					cell(3, false, true, "$1,200.00"),
+				}},
+			}},
 			base.TableCaption{Style: core.Style{Padding: core.Symmetric(8, 12)}, Children: []core.Node{
-				core.Text{Content: tr.TableAListOfYourRecent(), Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+				core.Text{Content: tr.TableAListOfYourRecent(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 			}},
 		}}
 	}}

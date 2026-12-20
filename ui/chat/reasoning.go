@@ -145,7 +145,7 @@ func (r Reasoning) Render(cx *core.Scope) core.Node {
 						return core.Style{Color: colors.chatSecondary(), GroupStyle: &core.GroupStyle{Name: "chat-reasoning",
 							Hover: &core.Style{Color: colors.Text()}, Focus: &core.Style{Color: colors.Text()}}}
 					}},
-				ui.IconOf(chatDisclosure(open.Get), 10, colors.Muted),
+				core.Icon{SVGFunc: chatDisclosure(open.Get), Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}.WithColor(core.ColorTextMuted)},
 			}},
 	}}
 	detail := core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {

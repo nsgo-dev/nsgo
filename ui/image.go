@@ -31,7 +31,6 @@ type Image struct {
 
 // Render implements core.Node.
 func (i Image) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	src := i.Source
 	pixReady := validPixels(src.Pixels)
 	if !pixReady {
@@ -67,12 +66,15 @@ func (i Image) Render(cx *core.Scope) core.Node {
 		if i.Placeholder != nil {
 			return i.Placeholder
 		}
-		return IconOf(func() *core.SVG {
-			if failed.Get() {
-				return lucide.ImageOff()
-			}
-			return lucide.Image()
-		}, ButtonHeight, colors.Faint)
+		return core.Icon{
+			SVGFunc: func() *core.SVG {
+				if failed.Get() {
+					return lucide.ImageOff()
+				}
+				return lucide.Image()
+			},
+			Style: core.Style{Width: core.Pt(ButtonHeight), Height: core.Pt(ButtonHeight)}.WithColor(ColorFaint),
+		}
 	}
 	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0)}
 	children := []core.Node{
@@ -98,8 +100,8 @@ func (i Image) Render(cx *core.Scope) core.Node {
 				}}
 		}})
 	}
-	return core.View{Style: core.Style{AspectRatio: ratio, Overflow: core.Hidden, CornerRadius: RadiusControl}.Merge(i.Style),
-		StyleFunc: Filled(colors.Inset), Children: children}
+	return core.View{Style: core.Style{AspectRatio: ratio, Overflow: core.Hidden, CornerRadius: RadiusControl}.WithBg(ColorInset).Merge(i.Style),
+		Children: children}
 }
 
 // validPixels reports whether p has positive bounds and enough backing bytes

@@ -48,7 +48,6 @@ func clamp(v, lo, hi float64) float64 { return math.Min(math.Max(v, lo), hi) }
 // themeMenu chooses the appearance from the sidebar: the system's, light
 // or dark. Its icon shows the choice.
 func themeMenu(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	item := func(a core.Appearance, text string) core.Node {
 		return ui.MenuItem{Text: text, Checked: func() bool { return cx.Env().Appearance() == a }, OnSelect: func() { setAppearance(cx, a) }}
 	}
@@ -61,11 +60,13 @@ func themeMenu(cx *core.Scope) core.Node {
 		}
 		return lucide.Monitor()
 	}
+	hoverBg := core.Style{}.WithBg(core.ColorSurfaceHover)
+	activeBg := core.Style{}.WithBg(core.ColorSurfacePressed)
 	return ui.Menu{Placement: core.PlaceTop, Align: core.AlignEnd, Label: locales.Theme(cx), TestID: "theme-menu",
-		Face: core.View{StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(30), Height: core.Pt(30), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 8,
-				GroupStyle: &core.GroupStyle{Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}, Expanded: &core.Style{Background: colors.Hover()}}}
-		}, Children: []core.Node{ui.IconOf(icon, 18, colors.Muted)}},
+		Face: core.VStack(
+			core.Style{Width: core.Pt(30), Height: core.Pt(30), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 8, GroupStyle: &core.GroupStyle{Hover: &hoverBg, Active: &activeBg, Expanded: &hoverBg}},
+			core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}.WithColor(core.ColorTextMuted)},
+		),
 		Children: []core.Node{
 			item(core.AppearanceSystem, locales.ThemeSystem(cx)),
 			ui.MenuSeparator{},
@@ -119,7 +120,6 @@ type pageProps struct {
 // cards are dealt left to right into as many columns as fit the pane (at
 // least 320 pt each), on 16 pt gutters.
 func demoPage(cx *core.Scope, p pageProps, cards ...cardFunc) core.Node {
-	colors := ui.ColorsOf(cx)
 	build := func(i int, c cardFunc) core.Node {
 		node := core.Func(func(cx *core.Scope) core.Node { return c(cx) })
 		if p.still {
@@ -142,13 +142,13 @@ func demoPage(cx *core.Scope, p pageProps, cards ...cardFunc) core.Node {
 		for i, c := range cards {
 			nodes = append(nodes, build(i, c))
 		}
-		body = core.View{Style: core.Style{Gap: 20}, Children: nodes}
+		body = core.VStack(core.Style{Gap: 20}, nodes...)
 	case !shell.desktop():
 		var nodes []core.Node
 		for i, c := range cards {
 			nodes = append(nodes, build(i, c))
 		}
-		body = core.View{Style: core.Style{Padding: core.Edges{Top: 12, Right: 12, Bottom: bottom, Left: 12}, Gap: 20}, Children: nodes}
+		body = core.VStack(core.Style{Padding: core.Edges{Top: 12, Right: 12, Bottom: bottom, Left: 12}, Gap: 20}, nodes...)
 	default:
 		// The cards are built once and move between the columns, which
 		// are built again when their number changes.
@@ -168,17 +168,21 @@ func demoPage(cx *core.Scope, p pageProps, cards ...cardFunc) core.Node {
 							nodes = append(nodes, h.Place())
 						}
 					}
-					cols = append(cols, core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 20}, Children: nodes})
+					cols = append(cols, core.VStack(
+						core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 20},
+						nodes...,
+					))
 				}
-				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 12,
-					Padding: core.Edges{Top: 16, Right: 16, Bottom: 32, Left: 16}, Width: core.Pct(100),
-					MaxWidth: core.Pt(core.Points(n)*560 + 32), AlignSelf: core.AlignCenter}, Children: cols}
+				return core.HStack(
+					core.Style{AlignItems: core.AlignStart, Gap: 12, Padding: core.Edges{Top: 16, Right: 16, Bottom: 32, Left: 16}, Width: core.Pct(100), MaxWidth: core.Pt(core.Points(n)*560 + 32), AlignSelf: core.AlignCenter},
+					cols...,
+				)
 			})
 		})
 	}
-	return core.Scroll{Ref: p.ref, TestID: "demo-scroll", Behavior: p.behavior, BehaviorFunc: p.behaviorFunc, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)},
-		StyleFunc: func() core.Style { return core.Style{Background: colors.Background()} },
-		Children:  append([]core.Node{body}, p.after...)}
+	return core.Scroll{Ref: p.ref, TestID: "demo-scroll", Behavior: p.behavior, BehaviorFunc: p.behaviorFunc,
+		Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}.WithBg(core.ColorBackground),
+		Children: append([]core.Node{body}, p.after...)}
 }
 
 // pageHeaderProps are a page header's options.
@@ -232,7 +236,9 @@ func pageHeader(cx *core.Scope, p pageHeaderProps) core.Node {
 		children = append(children, p.left)
 	}
 	children = append(children, core.Show{When: back, Then: func(*core.Scope) core.Node {
-		return core.View{
+		btn := core.View{
+			Role:  core.RoleButton,
+			Label: tr.UiBack(),
 			OnPress: func(core.PressEvent) {
 				if p.onBack != nil {
 					p.onBack()
@@ -240,32 +246,34 @@ func pageHeader(cx *core.Scope, p pageHeaderProps) core.Node {
 					shell.nav.Pop(1)
 				}
 			},
-			Role: core.RoleButton, Label: tr.UiBack(), HitSlop: core.All(6),
-			Style: core.Style{Height: core.Pt(32), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2,
-				Padding: core.Edges{Left: 4, Right: 10}, CornerRadius: ui.RadiusControl},
-			StyleFunc: func() core.Style {
-				return core.Style{Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(32), Gap: 2, Padding: core.Edges{Right: 10, Left: 4}, CornerRadius: ui.RadiusControl}.WithHover(core.Style{}.WithBg(core.ColorSurfaceHover)).WithActive(core.Style{}.WithBg(core.ColorSurfacePressed)),
+			Children: []core.Node{
+				core.Icon{SVGFunc: lucide.ChevronLeft, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}, StyleFunc: func() core.Style { return core.Style{}.WithColor(tint()) }},
+				core.Text{Content: tr.UiBack(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style { return core.Style{}.WithColor(tint()) }},
 			},
-			Children: []core.Node{ui.Icon(lucide.ChevronLeft, 18, tint), ui.Text(tr.UiBack(), 13, ui.Medium, tint)},
 		}
+		btn.HitSlop = core.All(6)
+		return btn
 	}})
 	center := p.center
 	if center == nil {
-		title := ui.Text(p.title, 15, ui.Semibold, colors.Text)
-		title.MaxLines, title.Role, title.Style.FlexGrow, title.Style.FlexShrink = 1, core.RoleHeader, 1, core.Shrink(1)
-		center = title
+		center = core.Text{Content: p.title, MaxLines: 1, Role: core.RoleHeader, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)}.WithColor(core.ColorText)}
 	}
-	children = append(children, core.View{StyleFunc: func() core.Style {
-		var pad core.Points = 4
-		if back() || p.left != nil {
-			pad = 0
-		}
-		return core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(0, pad)}
-	}, Children: []core.Node{center}})
+	children = append(children, core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1},
+		StyleFunc: func() core.Style {
+			var pad core.Points = 4
+			if back() || p.left != nil {
+				pad = 0
+			}
+			return core.Style{Padding: core.Symmetric(0, pad)}
+		},
+		Children: []core.Node{center},
+	})
 	if p.right != nil {
 		children = append(children, p.right)
 	}
-	header := core.View{StyleFunc: style, Children: children}
+	header := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, StyleFunc: style, Children: children}
 	if !shell.desktop() {
 		header.Desktop = core.DesktopViewProps{WindowDrag: core.WindowDragOn}
 	}
@@ -283,7 +291,7 @@ func headerStyle(cx *core.Scope) func() core.Style {
 
 // pageStyle is a page's background, for a StyleFunc.
 func pageStyle(cx *core.Scope) func() core.Style {
-	return func() core.Style { return core.Style{Background: ui.ColorsOf(cx).Background()} }
+	return func() core.Style { return core.Style{}.WithBg(core.ColorBackground) }
 }
 
 // screen is a page a demo pushes: the system header on phones, the app's
@@ -354,15 +362,18 @@ var fillPage = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: co
 
 // clearSides keeps children clear of the left and right safe area (core.EnvSafeArea), such as the vertical status bar beside a foldable's outer display or an iPhone's camera in landscape. It takes both insets away from what the children keep clear of (core.Insets), so a page that pads by the safe area itself does not pad twice. Its own padding shows the background of the page around it. The desktop layout's ui.SidebarShell does the same for its panes itself.
 func clearSides(children ...core.Node) core.Node {
-	return core.View{Style: fillPage.Merge(core.Style{PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea, Right: core.EnvSafeArea}}), Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
-		outer := core.InsetsFunc(cx)
-		core.ProvideInsets(cx, func() core.Edges {
-			in := outer()
-			in.Left, in.Right = 0, 0
-			return in
-		})
-		return core.View{Style: fillPage, Children: children}
-	})}}
+	return core.VStack(
+		fillPage.Merge(core.Style{PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea, Right: core.EnvSafeArea}}),
+		core.Func(func(cx *core.Scope) core.Node {
+			outer := core.InsetsFunc(cx)
+			core.ProvideInsets(cx, func() core.Edges {
+				in := outer()
+				in.Left, in.Right = 0, 0
+				return in
+			})
+			return core.VStack(fillPage, children...)
+		}),
+	)
 }
 
 // clearPageSides keeps page p's content clear of the left and right safe area (clearSides).

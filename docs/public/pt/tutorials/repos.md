@@ -80,45 +80,41 @@ func Root(cx *core.Scope) core.Node {
 		}
 		return ""
 	}
-	colors := ui.ColorsOf(cx)
 
-	return core.View{
-		Style:     core.Style{FlexGrow: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea)},
-		StyleFunc: func() core.Style { return core.Style{Background: colors.Background()} },
-		Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.All(16)}, Children: []core.Node{
-				ui.Text("Popular Go repositories", 22, ui.Bold, colors.Text),
-				core.Show{When: repos.Loading, Then: func(*core.Scope) core.Node { return ui.Spinner{Label: "Loading"} }},
-			}},
-			core.Show{
-				When: func() bool { return repos.State() == core.ResourceErrored },
-				Then: func(*core.Scope) core.Node {
-					return core.View{Style: core.Style{Padding: core.All(16), Gap: 12, AlignItems: core.AlignStart}, Children: []core.Node{
-						ui.Textf(failure, 14, ui.Regular, colors.Muted),
-						ui.Button{Text: "Try again", OnPress: repos.Refetch},
-					}}
-				},
-				Else: func(*core.Scope) core.Node {
-					return core.List{
-						Count:         func() int { return len(list()) },
-						Key:           func(i int) any { return list()[i].Name },
-						EstimatedSize: 64,
-						Style:         core.Style{FlexGrow: 1},
-						Row: func(cx *core.Scope, row core.ListRow) core.Node {
-							current := func() repo { return list()[row.Index()] }
-							return core.View{Style: core.Style{Padding: core.Symmetric(10, 16), Gap: 2}, Children: []core.Node{
-								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween, Gap: 8}, Children: []core.Node{
-									ui.Textf(func() string { return current().Name }, 15, ui.Medium, colors.Text),
-									ui.Textf(func() string { return fmt.Sprintf("★ %d", current().Stars) }, 13, ui.Regular, colors.Muted),
-								}},
-								ui.Textf(func() string { return current().Description }, 13, ui.Regular, colors.Muted),
-							}}
-						},
-					}
-				},
+	return core.VStack(
+		core.Style{FlexGrow: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea)}.WithBg(core.ColorBackground),
+		core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+			core.Text{Content: "Popular Go repositories", Style: core.Style{FontSize: 22, FontWeight: core.FontWeightBold}},
+			core.Show{When: repos.Loading, Then: func(*core.Scope) core.Node { return ui.Spinner{Label: "Loading"} }},
+		),
+		core.Show{
+			When: func() bool { return repos.State() == core.ResourceErrored },
+			Then: func(*core.Scope) core.Node {
+				return core.VStack(core.Style{Padding: core.All(16), Gap: 12, AlignItems: core.AlignStart},
+					core.Text{ContentFunc: failure, Style: core.Style{FontSize: 14}.WithColor(core.ColorTextMuted)},
+					ui.Button{Text: "Try again", OnPress: repos.Refetch},
+				)
+			},
+			Else: func(*core.Scope) core.Node {
+				return core.List{
+					Count:         func() int { return len(list()) },
+					Key:           func(i int) any { return list()[i].Name },
+					EstimatedSize: 64,
+					Style:         core.Style{FlexGrow: 1},
+					Row: func(cx *core.Scope, row core.ListRow) core.Node {
+						current := func() repo { return list()[row.Index()] }
+						return core.VStack(core.Style{Padding: core.Symmetric(10, 16), Gap: 2},
+							core.HStack(core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceBetween, Gap: 8},
+								core.Text{ContentFunc: func() string { return current().Name }, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightMedium}},
+								core.Text{ContentFunc: func() string { return fmt.Sprintf("★ %d", current().Stars) }, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+							),
+							core.Text{ContentFunc: func() string { return current().Description }, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+						)
+					},
+				}
 			},
 		},
-	}
+	)
 }
 ```
 

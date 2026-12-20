@@ -44,7 +44,6 @@ func Root(cx *core.Scope) core.Node {
 	items := core.NewSignalFunc(cx, []todo{}, nil)
 	draft := core.NewSignal(cx, "")
 	nextID := core.NewSignal(cx, 1)
-	colors := ui.ColorsOf(cx)
 
 	add := func() {
 		text := strings.TrimSpace(draft.Get())
@@ -90,45 +89,40 @@ func Root(cx *core.Scope) core.Node {
 		return n
 	}
 
-	return core.View{
-		Style: core.Style{FlexGrow: 1, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Background()}
-		},
-		Children: []core.Node{
-			ui.Text("待办", 28, ui.Bold, colors.Text),
-			core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
-				ui.Input{Value: draft.Get, OnChange: draft.Set, Placeholder: "要做什么？",
-					OnSubmit: func(string) { add() }, TestID: "draft", Style: core.Style{FlexGrow: 1}},
-				ui.Button{Text: "添加", Icon: lucide.Plus, OnPress: add, TestID: "add"},
-			}},
-			ui.Textf(func() string { return fmt.Sprintf("%d 项未完成", left()) }, 13, ui.Regular, colors.Muted),
-			core.List{
-				Count:         func() int { return len(items.Get()) },
-				Key:           func(i int) any { return items.Get()[i].id },
-				EstimatedSize: 44,
-				Style:         core.Style{FlexGrow: 1},
-				Empty:         ui.Text("还没有待办，在上方添加一项。", 13, ui.Regular, colors.Muted),
-				Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					current := func() todo { return items.Get()[row.Index()] }
-					return core.View{
-						TestIDFunc: func() string { return fmt.Sprintf("todo-%d", current().id) },
-						Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
-						Children: []core.Node{
-							ui.Checkbox{
-								Checked:  func() bool { return current().done },
-								OnChange: func(done bool) { setDone(current().id, done) },
-								TextFunc: func() string { return current().text },
-								Style:    core.Style{FlexGrow: 1},
-							},
-							ui.IconButton{Icon: lucide.Trash, Label: "删除", Variant: ui.IconButtonGhost,
-								OnPress: func() { remove(current().id) }},
+	return core.VStack(
+		core.Style{FlexGrow: 1, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16}.WithBg(core.ColorBackground),
+		core.Text{Content: "待办", Style: core.Style{FontSize: 28, FontWeight: core.FontWeightBold}},
+		core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8},
+			ui.Input{Value: draft.Get, OnChange: draft.Set, Placeholder: "要做什么？",
+				OnSubmit: func(string) { add() }, TestID: "draft", Style: core.Style{FlexGrow: 1}},
+			ui.Button{Text: "添加", Icon: lucide.Plus, OnPress: add, TestID: "add"},
+		),
+		core.Text{ContentFunc: core.Format("%d 项未完成", left), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		core.List{
+			Count:         func() int { return len(items.Get()) },
+			Key:           func(i int) any { return items.Get()[i].id },
+			EstimatedSize: 44,
+			Style:         core.Style{FlexGrow: 1},
+			Empty:         core.Text{Content: "还没有待办，在上方添加一项。", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			Row: func(cx *core.Scope, row core.ListRow) core.Node {
+				current := func() todo { return items.Get()[row.Index()] }
+				return core.View{
+					TestIDFunc: func() string { return fmt.Sprintf("todo-%d", current().id) },
+					Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
+					Children: []core.Node{
+						ui.Checkbox{
+							Checked:  func() bool { return current().done },
+							OnChange: func(done bool) { setDone(current().id, done) },
+							TextFunc: func() string { return current().text },
+							Style:    core.Style{FlexGrow: 1},
 						},
-					}
-				},
+						ui.IconButton{Icon: lucide.Trash, Label: "删除", Variant: ui.IconButtonGhost,
+							OnPress: func() { remove(current().id) }},
+					},
+				}
 			},
 		},
-	}
+	)
 }
 ```
 
@@ -138,10 +132,10 @@ func Root(cx *core.Scope) core.Node {
 
 - **状态放在 signal 里**：`items`、`draft` 和 `nextID` 都是 signal。某个 signal 变化时，只有读取它的地方会更新。切片要用 `core.NewSignalFunc`，因为 `core.NewSignal` 用 `==` 比较。
 - 增删待办时，`Key` 用每项的 `id` 标识它。
-- **视图按 flexbox 布局**：根 `core.View` 用 `FlexGrow: 1` 填满窗口；输入行设置 `Direction: core.Row`。
+- **视图按 flexbox 布局**：根 `core.VStack` 用 `FlexGrow: 1` 填满窗口；输入行用 `core.HStack` 横向排列。
 - **输入框是受控的**：`draft.Get` 是它的值，`draft.Set` 接收每次变化。按回车时 `OnSubmit` 添加任务。
 - `core.List` 会复用单元格。文字、勾选状态、测试 ID 和操作都通过 `current()` 读取当前待办。列表为空时显示 `Empty`。
-- **外观来自 `ui`**：它的控件跟随主题的浅色或深色。`ui.ColorsOf(cx)` 给应用自己绘制的部分提供同样的颜色。
+- **外观来自 `ui`**：它的控件跟随主题的浅色或深色。`core.ColorBackground`、`core.ColorText` 等语义颜色也会自动跟随主题。
 
 ## 测试
 

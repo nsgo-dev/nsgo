@@ -17,9 +17,9 @@ order: 103
 base.Button{
 	Label:   "Save",
 	OnPress: func(core.PressEvent) { save() },
-	Style: core.Style{Background: core.RGB(0x007aff), Padding: core.Symmetric(8, 14), CornerRadius: 8, AlignSelf: core.AlignStart,
-		Active: &core.Style{Opacity: core.Alpha(0.85)}},
-	Children: []core.Node{core.Text{Content: "Save", Style: core.Style{Color: core.RGB(0xffffff)}}},
+	Style: core.Style{Padding: core.Symmetric(8, 14), CornerRadius: 8, AlignSelf: core.AlignStart,
+		Active: &core.Style{Opacity: core.Alpha(0.85)}}.WithBg(core.ColorAccent),
+	Children: []core.Node{core.Text{Content: "Save", Style: core.Style{}.WithColor(core.ColorAccentText)}},
 }
 ```
 
@@ -36,7 +36,7 @@ base.Checkbox{
 	Label:          "Remember me",
 	Style:          core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 	IndicatorStyle: core.Style{Width: core.Pt(18), Height: core.Pt(18), BorderWidth: 1, CornerRadius: 5},
-	Indicator:      core.Icon{SVG: lucide.Check(), Style: core.Style{FontSize: 14}},
+	Indicator:      core.Icon{SVGFunc: lucide.Check, Style: core.Style{FontSize: 14}},
 	Children:       []core.Node{core.Text{Content: "Remember me"}},
 }
 ```
@@ -123,7 +123,7 @@ Các mục cùng `Group` dùng chung tiêu đề; `SearchField` thêm tìm kiế
 `base.Tabs` chứa các `base.Tab` và vẽ chỉ báo từ `IndicatorStyle`:
 
 ```go
-base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Background: core.RGB(0x007aff)}, Children: []core.Node{
+base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2)}.WithBg(core.ColorAccent), Children: []core.Node{
 	base.Tab{Label: "Overview", Selected: func() bool { return section.Get() == "overview" },
 		OnPress: func(core.PressEvent) { section.Set("overview") }, Children: []core.Node{core.Text{Content: "Overview"}}},
 	base.Tab{Label: "Activity", Selected: func() bool { return section.Get() == "activity" },

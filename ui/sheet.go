@@ -50,8 +50,7 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 			}
 			return style
 		},
-		Children: append([]core.Node{core.View{Style: core.Style{Width: core.Pt(36), Height: core.Pt(5), CornerRadius: 3, AlignSelf: core.AlignCenter},
-			StyleFunc: Filled(colors.Border)}}, s.Children...),
+		Children: append([]core.Node{core.View{Style: core.Style{Width: core.Pt(36), Height: core.Pt(5), CornerRadius: 3, AlignSelf: core.AlignCenter}.WithBg(core.ColorBorder)}}, s.Children...),
 	}
 }
 

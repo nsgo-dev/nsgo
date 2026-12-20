@@ -11,7 +11,6 @@ import (
 
 func sensorsCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	location := core.NewSignal(cx, tr.SystemSensorsIdle())
 	motion := core.NewSignal(cx, tr.SystemSensorsIdle())
 	var tracking, moving *core.SensorStream
@@ -49,7 +48,7 @@ func sensorsCard(cx *core.Scope) core.Node {
 			button(tr.SystemSensorsBackground(), "sensor-background", func() { startLocation(true) }),
 			button(tr.SystemSensorsStop(), "sensor-stop", func() { tracking.Stop(); moving.Stop() }),
 		}},
-		core.Text{TestID: "sensor-location", ContentFunc: location.Get, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		core.Text{ContentFunc: location.Get, TestID: "sensor-location", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 		ui.Wrap{Children: []core.Node{
 			button(tr.SystemSensorsAccelerometer(), "sensor-accelerometer", func() {
 				moving.Stop()
@@ -70,6 +69,6 @@ func sensorsCard(cx *core.Scope) core.Node {
 				fail(err)
 			}),
 		}},
-		core.Text{TestID: "sensor-motion", ContentFunc: motion.Get, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+		core.Text{ContentFunc: motion.Get, TestID: "sensor-motion", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
 	}}
 }

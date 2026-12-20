@@ -173,7 +173,7 @@ func soundsCard(cx *core.Scope) core.Node {
 	children := []core.Node{noAudio(cx)}
 	if cx.Env().CanPlayAudio() {
 		children = []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap}, Children: buttons},
+			core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8, Wrap: core.Wrap}, buttons...),
 			ui.Tabs[float32]{Equal: true, Options: []ui.Option[float32]{{Value: -1, Label: tr.AudioLeft()}, {Value: 0, Label: tr.AudioCenter()}, {Value: 1, Label: tr.AudioRight()}}, Value: pan.Get, OnChange: pan.Set},
 			ui.Switch{Checked: mono.Get, Label: tr.AudioMonoOutput(), OnChange: func(on bool) {
 				mono.Set(on)
@@ -188,7 +188,6 @@ func soundsCard(cx *core.Scope) core.Node {
 // playerCard plays a long track with its position, pausing, seeking, looping and a rate.
 func playerCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	if !cx.Env().CanPlayAudio() {
 		return Card{Title: tr.AudioPlayer(), Description: tr.AudioLongAudioWithItsPosition(), Children: []core.Node{noAudio(cx)}}
 	}
@@ -210,40 +209,45 @@ func playerCard(cx *core.Scope) core.Node {
 		state.Set(audio.PlayerLoading)
 		p.Play(func(err error) { state.Set(p.State()) })
 	}
-	return Card{Title: tr.AudioPlayer(), Description: tr.AudioLongAudioWithItsPosition(), TestID: "audio-player", Actions: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
-		switch {
-		case state.Get() == audio.PlayerFailed:
-			return ui.Badge{Text: tr.MediaError(), Variant: ui.BadgeDanger}
-		case state.Get() == audio.PlayerLoading:
-			return ui.Badge{Text: tr.AudioLoading()}
-		case buffering.Get():
-			return ui.Badge{Text: tr.MediaBuffering(), Variant: ui.BadgeWarn}
-		case state.Get() == audio.PlayerPlaying:
-			return ui.Badge{Text: tr.MediaPlaying(), Variant: ui.BadgeAccent}
-		}
-		return ui.Badge{Text: tr.MediaPaused()}
-	})}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
+	return Card{Title: tr.AudioPlayer(), Description: tr.AudioLongAudioWithItsPosition(), TestID: "audio-player", Actions: []core.Node{
+		core.Dynamic(func(*core.Scope) core.Node {
+			switch {
+			case state.Get() == audio.PlayerFailed:
+				return ui.Badge{Text: tr.MediaError(), Variant: ui.BadgeDanger}
+			case state.Get() == audio.PlayerLoading:
+				return ui.Badge{Text: tr.AudioLoading()}
+			case buffering.Get():
+				return ui.Badge{Text: tr.MediaBuffering(), Variant: ui.BadgeWarn}
+			case state.Get() == audio.PlayerPlaying:
+				return ui.Badge{Text: tr.MediaPlaying(), Variant: ui.BadgeAccent}
+			}
+			return ui.Badge{Text: tr.MediaPaused()}
+		}),
+	}, Children: []core.Node{
+		core.HStack(
+			core.Style{Gap: 12},
 			core.Dynamic(func(*core.Scope) core.Node {
 				if state.Get() == audio.PlayerPlaying || state.Get() == audio.PlayerLoading {
 					return ui.IconButton{Variant: ui.IconButtonPrimary, Icon: lucide.Pause, Label: tr.MediaPause(), OnPress: p.Pause}
 				}
 				return ui.IconButton{Variant: ui.IconButtonPrimary, Icon: lucide.Play, Label: tr.MediaPlay(), OnPress: play}
 			}),
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 8}, Children: []core.Node{
+			core.VStack(
+				core.Style{FlexGrow: 1, Gap: 8},
 				ui.Meter{Value: func() float64 {
 					if d := dur.Get(); d > 0 {
 						return float64(pos.Get()) / float64(d)
 					}
 					return 0
 				}, Variant: ui.MeterAccent},
-				core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
-					core.Text{ContentFunc: func() string { return clockText(pos.Get()) }, Style: core.Style{FlexGrow: 1, FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-					ui.Textf(func() string { return clockText(dur.Get()) }, 13, ui.Regular, colors.Faint),
-				}},
-			}},
+				core.HStack(
+					core.Style{AlignItems: core.AlignStretch},
+					core.Text{ContentFunc: func() string { return clockText(pos.Get()) }, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorTextMuted)},
+					core.Text{ContentFunc: func() string { return clockText(dur.Get()) }, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+				),
+			),
 			ui.Button{Text: tr.MediaRestart(), Variant: ui.ButtonSecondary, OnPress: func() { p.Seek(0); pos.Set(0) }},
-		}},
+		),
 		ui.Tabs[float32]{Equal: true, Options: []ui.Option[float32]{{Value: 0.5, Label: "0.5×"}, {Value: 1, Label: "1×"}, {Value: 1.5, Label: "1.5×"}, {Value: 2, Label: "2×"}}, Value: rate.Get, OnChange: func(r float32) {
 			rate.Set(r)
 			p.SetRate(r)

@@ -44,7 +44,6 @@ func Root(cx *core.Scope) core.Node {
 	items := core.NewSignalFunc(cx, []todo{}, nil)
 	draft := core.NewSignal(cx, "")
 	nextID := core.NewSignal(cx, 1)
-	colors := ui.ColorsOf(cx)
 
 	add := func() {
 		text := strings.TrimSpace(draft.Get())
@@ -90,45 +89,40 @@ func Root(cx *core.Scope) core.Node {
 		return n
 	}
 
-	return core.View{
-		Style: core.Style{FlexGrow: 1, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Background()}
-		},
-		Children: []core.Node{
-			ui.Text("待辦", 28, ui.Bold, colors.Text),
-			core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
-				ui.Input{Value: draft.Get, OnChange: draft.Set, Placeholder: "要做什麼？",
-					OnSubmit: func(string) { add() }, TestID: "draft", Style: core.Style{FlexGrow: 1}},
-				ui.Button{Text: "新增", Icon: lucide.Plus, OnPress: add, TestID: "add"},
-			}},
-			ui.Textf(func() string { return fmt.Sprintf("%d 項未完成", left()) }, 13, ui.Regular, colors.Muted),
-			core.List{
-				Count:         func() int { return len(items.Get()) },
-				Key:           func(i int) any { return items.Get()[i].id },
-				EstimatedSize: 44,
-				Style:         core.Style{FlexGrow: 1},
-				Empty:         ui.Text("還沒有待辦，在上方新增一項。", 13, ui.Regular, colors.Muted),
-				Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					current := func() todo { return items.Get()[row.Index()] }
-					return core.View{
-						TestIDFunc: func() string { return fmt.Sprintf("todo-%d", current().id) },
-						Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
-						Children: []core.Node{
-							ui.Checkbox{
-								Checked:  func() bool { return current().done },
-								OnChange: func(done bool) { setDone(current().id, done) },
-								TextFunc: func() string { return current().text },
-								Style:    core.Style{FlexGrow: 1},
-							},
-							ui.IconButton{Icon: lucide.Trash, Label: "刪除", Variant: ui.IconButtonGhost,
-								OnPress: func() { remove(current().id) }},
+	return core.VStack(
+		core.Style{FlexGrow: 1, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16}.WithBg(core.ColorBackground),
+		core.Text{Content: "待辦", Style: core.Style{FontSize: 28, FontWeight: core.FontWeightBold}},
+		core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8},
+			ui.Input{Value: draft.Get, OnChange: draft.Set, Placeholder: "要做什麼？",
+				OnSubmit: func(string) { add() }, TestID: "draft", Style: core.Style{FlexGrow: 1}},
+			ui.Button{Text: "新增", Icon: lucide.Plus, OnPress: add, TestID: "add"},
+		),
+		core.Text{ContentFunc: core.Format("%d 項未完成", left), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		core.List{
+			Count:         func() int { return len(items.Get()) },
+			Key:           func(i int) any { return items.Get()[i].id },
+			EstimatedSize: 44,
+			Style:         core.Style{FlexGrow: 1},
+			Empty:         core.Text{Content: "還沒有待辦，在上方新增一項。", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			Row: func(cx *core.Scope, row core.ListRow) core.Node {
+				current := func() todo { return items.Get()[row.Index()] }
+				return core.View{
+					TestIDFunc: func() string { return fmt.Sprintf("todo-%d", current().id) },
+					Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
+					Children: []core.Node{
+						ui.Checkbox{
+							Checked:  func() bool { return current().done },
+							OnChange: func(done bool) { setDone(current().id, done) },
+							TextFunc: func() string { return current().text },
+							Style:    core.Style{FlexGrow: 1},
 						},
-					}
-				},
+						ui.IconButton{Icon: lucide.Trash, Label: "刪除", Variant: ui.IconButtonGhost,
+							OnPress: func() { remove(current().id) }},
+					},
+				}
 			},
 		},
-	}
+	)
 }
 ```
 

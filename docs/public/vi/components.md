@@ -10,12 +10,9 @@ order: 20
 Màn hình là một cây phần tử, vốn là các struct Go thông thường. `core` có các phần tử cơ bản như `View`, `Text`, `Image`, `Scroll` và `Input`. `ui` có các điều khiển có kiểu dáng như `Button` và `Select`.
 
 ```go
-core.View{
-	Style: core.Style{Padding: core.All(24), Gap: 12},
-	Children: []core.Node{
-		core.Text{Content: "Hello"},
-	},
-}
+core.VStack(core.Style{Padding: core.All(24), Gap: 12},
+	core.Text{Content: "Hello"},
+)
 ```
 
 Các phần tử khác hiển thị [trang web, video và camera](web-views.md).

@@ -10,20 +10,15 @@ order: 22
 `core.Style` 用一个 Go 值描述盒子的布局、外观和文字。未设置的字段保持未设置，所以样式可以叠加：`Merge` 只取后一个样式设置了的字段，子元素继承文字相关的字段。
 
 ```go
-card := core.Style{
-	Background: core.RGB(0xffffff),
-	CornerRadius: 12,
-	Padding: core.All(16),
-	Gap: 12,
-	BorderWidth: 1,
-	BorderColor: core.RGBA(0x000000, 0.1),
-}
+card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
+	WithBg(core.ColorSurface).
+	WithBorder(1, core.ColorBorder)
 ```
 
-- **颜色**：`core.RGB`、`core.RGBA`、`core.ParseColor`；`core.Transparent` 清除颜色。
+- **颜色**：`core.RGB`、`core.RGBA`、`core.ParseColor`（`currentColor` 和延迟 `color-mix()` 用 `core.ParseColorValue`）；`core.Transparent` 清除颜色，`core.CurrentColor` 等延迟颜色放在 `Style.DeferredColors` 中。
 - **形状**：圆角、边框、描边、阴影和渐变，与 CSS 相同。`BorderCurveContinuous` 像 iOS 那样圆滑过渡。
 - **效果**：滤镜、遮罩、混合模式、3D 变换和过渡。
-- **背景效果**：`BackdropFilters` 模糊视图后面的内容；`BackdropMaterial` 选择 iOS 或 macOS 的系统材质（在 macOS 的透明窗口、面板和锚定浮层面板中会与窗口后方内容混合）。`GlassEffect` 在 macOS 和 iOS 26 上绘制液态玻璃，其他平台模仿同样的效果。
+- **背景效果**：`BackdropFilters` 模糊视图后面的内容；`BackdropMaterial` 选择 iOS 或 macOS 的系统材质（在 macOS 的透明窗口、面板和锚定浮层面板中会与窗口后方内容混合）。`GlassEffect` 在 macOS 和 iOS 26 上绘制液态玻璃，在 Android 13 及以上使用折射着色器。`GlassRegular` 比 `GlassClear` 扩散更多背景。设置 `GlassInteractive` 可在 macOS 27、iOS 26 和 Android 13 及以上获得按压反馈；Android 12 可在 `BackdropFilters` 中提供模糊作为回退。
 - `core.Zero` 把长度设为零，覆盖之前样式给出的值。
 
 ```go
@@ -65,7 +60,7 @@ core.View{Class: "flex items-center gap-3 rounded-xl border border-zinc-200 bg-w
 - 环境变体：`dark:`、`rtl:`、`pointer-fine:`、`pointer-coarse:`。
 - 容器查询：`@container` 让视图成为容器，`@md:`、`@max-md:` 和 `@[480px]:` 跟随它的宽度而不是窗口的。
 - `[&_svg]:size-4`、`has-[>svg]:px-3` 等任意选择器匹配 NSGo 的元素。
-- 调色板角色可以当颜色用：`bg-accent`、`text-text-muted/70`。
+- 调色板角色可以当颜色用：`bg-surface`、`hover:bg-surface-hover`、`bg-accent`、`text-text-muted/70`。
 
 ## 主题
 
@@ -82,22 +77,29 @@ cx.SetTheme(theme)
 - `core.ParseTheme` 读取 YAML 主题文件，或 shadcn/ui 主题的 CSS 变量。
 - `ui.WarmDuskTheme()` 是现成的暖色主题。
 - `core.SystemFonts()` 在 Apple 平台、Linux 和 Windows 上列出系统已安装的字体族以及每个是否为等宽字体；其它平台返回 nil。
+- 未显式调用 `cx.SetTheme` 时，`core.DefaultTheme` 在 Linux、macOS、Windows、iOS、Android 12 及以上和暴露 CSS `AccentColor` 的浏览器上会自动采用系统强调色。`cx.Env().AccentColor()` 返回该颜色，不可用时返回 `0`，默认主题此时保留蓝色。
 - `theme.Dynamic = true` 让主题在设备有动态配色时使用系统的动态配色（Android 12 及以上的 Material You），换壁纸后原地更新；`cx.Env().DynamicColors()` 读取其中的 Material 3 角色。
 - `theme.Mapped(s)` 让主题的每个颜色经过一个 `core.ColorMap`，用一套调色板写的颜色就能显示成另一套：`core.NewAnchorScheme` 把选定的颜色映射到对应颜色并插值其余颜色，`core.OKLCHScheme` 和 `core.HCTScheme` 平移明度、色相和彩度。`s.Map(c)` 映射单个颜色。
 - `cx.SetAppearance` 强制浅色或深色；`core.AppearanceSystem` 跟随系统。`cx.Dark()` 说明当前显示哪种。
 
 ## 组件中的颜色
 
-在 `StyleFunc` 里读取颜色，主题或外观变化时它会重新运行：
+把语义颜色传给 `Style` 辅助方法（`WithBg`、`WithColor`、`WithBorder`、`WithBorderColor`、`WithHover`、`WithActive`、`WithSelected`、`WithFocusVisible`），视图无需 `StyleFunc` 就能自动跟随主题和外观变化：
 
 ```go
-colors := ui.ColorsOf(cx)
-core.Text{Content: "你好", StyleFunc: func() core.Style {
-	return core.Style{Color: colors.Text(), FontSize: 15}
-}}
+row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
+	WithBg(core.ColorSurface).
+	WithBorder(1, core.ColorBorder).
+	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+
+core.HStack(row,
+	core.Text{Content: "你好", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+)
 ```
 
-`ui.ColorsOf(cx)` 给出 `ui` 的颜色角色，`ui.TintsOf(cx)` 给出它们的半透明填充。
+- `core.Color*`（`ColorBackground`、`ColorSurface`、`ColorText`、`ColorTextMuted`、`ColorBorder`、`ColorAccent`、`ColorDanger` 等）和 `ui.Color*`（`ColorInset`、`ColorRaised`、`ColorLine`、`ColorFaint`、`ColorCode` 等）在提交时按当前 scope 的调色板解析，无需 `StyleFunc` 即可跟随浅色、深色和自定义主题。
+- `core.ThemeColor("card")` 查找任意 `Palette.Colors` 令牌（包括 shadcn/ui 名称），`.Faded(0.15)` 缩放颜色的透明度。
+- 需要动态混色或由 signal 驱动颜色时，在 `StyleFunc` 中读取 `ui.ColorsOf(cx)`（和 `ui.TintsOf(cx)`）。
 
 ## 指针
 

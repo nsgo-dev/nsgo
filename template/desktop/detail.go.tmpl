@@ -11,18 +11,17 @@ type Detail struct {
 }
 
 // Render implements core.Node.
-func (d Detail) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
+func (d Detail) Render(*core.Scope) core.Node {
 	children := []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
-			core.Icon{SVG: d.Item.Icon(), Style: core.Style{Width: core.Pt(22), Height: core.Pt(22)}, StyleFunc: ui.Colored(colors.Accent)},
-			core.Text{TestID: "detail-title", Content: d.Item.Title, Role: core.RoleHeader, Style: ui.TypeHeading},
-		}},
+		core.HStack(core.Style{Gap: 10},
+			core.Icon{SVGFunc: d.Item.Icon, Style: core.Style{Width: core.Pt(22), Height: core.Pt(22)}.WithColor(core.ColorAccent)},
+			core.Text{Content: d.Item.Title, Style: ui.TypeHeading, Role: core.RoleHeader, TestID: "detail-title"},
+		),
 	}
 	for _, p := range d.Item.Body {
 		children = append(children, core.Text{Content: p, Style: ui.TypeBody})
 	}
 	return core.Scroll{Style: ui.FillRest, Children: []core.Node{
-		core.View{Style: core.Style{Padding: core.All(24), Gap: 12, MaxWidth: core.Pt(640)}, Children: children},
+		core.VStack(core.Style{Padding: core.All(24), Gap: 12, MaxWidth: core.Pt(640)}, children...),
 	}}
 }

@@ -58,6 +58,14 @@ func NewLinkedSignalFunc[T any](cx *Scope, fn func() T, equal func(a, b T) bool)
 // Must be called on the graph's goroutine.
 func (l *LinkedSignal[T]) Get() T { return l.value.Get() }
 
+func (l *LinkedSignal[T]) getAny() any {
+	if l == nil {
+		var zero T
+		return zero
+	}
+	return l.Get()
+}
+
 // GetUntracked returns the value without subscribing.
 // Must be called on the graph's goroutine.
 func (l *LinkedSignal[T]) GetUntracked() T { return l.value.GetUntracked() }

@@ -10,12 +10,9 @@ order: 20
 A tela é uma árvore de elementos, que são structs Go simples. `core` tem as primitivas, como `View`, `Text`, `Image`, `Scroll` e `Input`. `ui` tem os controles estilizados, como `Button` e `Select`.
 
 ```go
-core.View{
-	Style: core.Style{Padding: core.All(24), Gap: 12},
-	Children: []core.Node{
-		core.Text{Content: "Hello"},
-	},
-}
+core.VStack(core.Style{Padding: core.All(24), Gap: 12},
+	core.Text{Content: "Hello"},
+)
 ```
 
 Outros elementos mostram [páginas web, vídeo e a câmera](web-views.md).

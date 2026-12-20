@@ -10,28 +10,27 @@ order: 21
 すべての要素は flexbox の中のボックスで、React Native と同じく既定は縦並びです。
 
 ```go
-core.View{
-	Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.All(16), AlignItems: core.AlignCenter},
-	Children: []core.Node{
-		core.Text{Content: "One"},
-		core.Text{Content: "Two"},
-	},
-}
+core.HStack(core.Style{Gap: 12, Padding: core.All(16)},
+	core.Text{Content: "One"},
+	core.Spacer(),
+	core.Text{Content: "Two"},
+)
 ```
 
-- `Direction`：`Column`、`Row`、またはその `Reverse` 形。`Wrap` で子を折り返します。
-- `JustifyContent` は主軸方向、`AlignItems` は交差軸方向に子を配置し、`AlignSelf` は 1 つの子に効きます。
-- `Gap` で間隔をあけます。`Padding` と `Margin` は `core.All`、`core.Symmetric`、`core.Edges` を取ります。
+- `VStack` は子を縦に、`HStack` は中央揃えの横に、`ZStack` は最大の子に合わせた1セルに重ねて並べます。イベントや ref などのフィールドには `View` を使います。
+- `Direction`（`Column`、`Row`、またはそれらの `Reverse`）で軸を決め、`Wrap` で複数行に折り返します。
+- `JustifyContent` で軸方向、`AlignItems` で交差方向、`AlignSelf` で個別の子の配置を決めます。
+- `Gap` で間隔を空け、`Spacer()` が残りの余白を取ります。`Padding` と `Margin` は `core.All`、`core.Symmetric`、`core.Edges` を取ります。
 
 ## サイズ
 
 `Width`、`Height` とその `Min`、`Max` は、ポイントの `core.Pt` か親に対する割合の `core.Pct` を取ります。`FlexGrow` は余った空間を使います。
 
 ```go
-core.View{Style: core.Style{Direction: core.Row, Gap: 16}, Children: []core.Node{
+core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 16},
 	core.View{Style: core.Style{Width: core.Pt(220)}},
-	core.View{Style: core.Style{FlexGrow: 1}},
-}}
+	core.Spacer(),
+)
 ```
 
 - サイズを指定しなければ、ボックスは内容のサイズになります。
@@ -88,10 +87,13 @@ core.View{Style: core.Style{
 
 ## Tailwind のクラス
 
-`Class` は Tailwind のクラスを取り、ブレークポイントはウィンドウ幅に従います。
+`core.Box` は `Class` と子を持つ `View` で、ブレークポイントはウィンドウ幅に従います。
 
 ```go
-core.View{Class: "flex flex-col gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse"}
+core.Box("gap-3 p-4 md:flex-row md:gap-6 dark:bg-zinc-900 rtl:flex-row-reverse",
+	core.Text{Content: "One"},
+	core.Text{Content: "Two"},
+)
 ```
 
 `sm:` から `2xl:` は幅 40〜96 rem から効きます。`dark:`、`rtl:`、`portrait:`、`ios:`、`android:`、`web:` などは環境に従います。クラスは `Style` の下に合成されます。

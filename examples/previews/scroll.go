@@ -4,33 +4,28 @@ import (
 	"fmt"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/ui"
 )
 
 func init() {
 	add("scroll/basic", func(cx *core.Scope) core.Node {
 		tr := words(cx)
-		colors := ui.ColorsOf(cx)
 		var rows []core.Node
 		for i := range 30 {
-			rows = append(rows, ui.Text(fmt.Sprintf(tr("Row %d", "第 %d 行"), i+1), 13, ui.Regular, colors.Text))
+			rows = append(rows, core.Text{Content: fmt.Sprintf(tr("Row %d", "第 %d 行"), i+1), Style: textBody})
 		}
 		return core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-			core.View{Style: core.Style{Padding: core.All(16), Gap: 12}, Children: rows},
+			core.VStack(core.Style{Padding: core.All(16), Gap: 12}, rows...),
 		}}
 	})
 	add("scroll/paging", func(cx *core.Scope) core.Node {
 		tr := words(cx)
-		colors := ui.ColorsOf(cx)
 		var pages []core.Node
 		for i := range 4 {
-			pages = append(pages, core.View{
-				Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-				Children: []core.Node{
-					ui.Text(fmt.Sprintf(tr("Page %d of 4", "第 %d 页，共 4 页"), i+1), 20, ui.Bold, colors.Text),
-					ui.Text(tr("Swipe or scroll up for the next.", "滑动或向上滚动看下一页。"), 13, ui.Regular, colors.Muted),
-				},
-			})
+			pages = append(pages, core.VStack(
+				core.Style{Width: core.Pct(100), Height: core.Pct(100), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+				core.Text{Content: fmt.Sprintf(tr("Page %d of 4", "第 %d 页，共 4 页"), i+1), Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)},
+				core.Text{Content: tr("Swipe or scroll up for the next.", "滑动或向上滚动看下一页。"), Style: textMuted},
+			))
 		}
 		return core.Scroll{
 			Behavior: core.ScrollBehavior{

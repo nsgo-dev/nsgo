@@ -59,18 +59,18 @@ type SwipeAction struct {
 	TestID   string
 }
 
-func (v SwipeActionVariant) colors(c Colors) (bg, fg func() core.Color) {
+func (v SwipeActionVariant) colors(c Colors) (bg func() core.Color, fg core.ColorSource) {
 	switch v {
 	case SwipeActionAccent:
-		return c.AccentFill, c.OnAccent
+		return c.AccentFill, core.ColorAccentText
 	case SwipeActionSuccess:
-		return c.Up, c.Background
+		return c.Up, core.ColorBackground
 	case SwipeActionWarn:
-		return c.Warn, c.Background
+		return c.Warn, core.ColorBackground
 	case SwipeActionDanger:
-		return c.Danger, c.Background
+		return c.Danger, core.ColorBackground
 	default:
-		return c.Inset, c.Text
+		return c.Inset, core.ColorText
 	}
 }
 
@@ -135,16 +135,12 @@ func (s SwipeActions) render(cx *core.Scope, compact bool) core.Node {
 			}
 			var kids []core.Node
 			if a.Icon != nil {
-				kids = append(kids, IconOf(a.Icon, 16, fg))
+				kids = append(kids, core.Icon{SVGFunc: a.Icon, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}.WithColor(fg)})
 			}
 			if a.LabelFunc != nil {
-				t := Textf(a.LabelFunc, 11, Medium, fg)
-				t.MaxLines = 1
-				kids = append(kids, t)
+				kids = append(kids, core.Text{ContentFunc: a.LabelFunc, MaxLines: 1, Style: core.Style{FontSize: 11, FontWeight: Medium}.WithColor(fg)})
 			} else if a.Label != "" {
-				t := Text(a.Label, 11, Medium, fg)
-				t.MaxLines = 1
-				kids = append(kids, t)
+				kids = append(kids, core.Text{Content: a.Label, MaxLines: 1, Style: core.Style{FontSize: 11, FontWeight: Medium}.WithColor(fg)})
 			}
 			out[i] = base.SwipeAction{
 				Name:      a.Name,

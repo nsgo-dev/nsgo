@@ -17,15 +17,17 @@ func sections(tr func(en, zh string) string) []ui.Option[string] {
 // shown is the section a tab demo shows below its tabs.
 func shown(cx *core.Scope, section *core.Signal[string]) core.Node {
 	tr := words(cx)
-	colors := ui.ColorsOf(cx)
-	return ui.Textf(func() string {
-		for _, t := range sections(tr) {
-			if t.Value == section.Get() {
-				return t.Label + tr(" shows here.", "显示在这里。")
+	return core.Text{
+		ContentFunc: func() string {
+			for _, t := range sections(tr) {
+				if t.Value == section.Get() {
+					return t.Label + tr(" shows here.", "显示在这里。")
+				}
 			}
-		}
-		return ""
-	}, 13, ui.Regular, colors.Muted)
+			return ""
+		},
+		Style: textMuted,
+	}
 }
 
 func init() {

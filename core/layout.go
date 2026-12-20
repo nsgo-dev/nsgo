@@ -299,6 +299,13 @@ func (t *Tree) layoutOrigin(n *node) (layout.Point[float32], bool) {
 	return o, false
 }
 
+var overlayTracks = []layout.GridTemplateComponent{{Track: layout.Track(layout.Auto)}}
+
+var overlayLine = layout.Line[layout.GridPlacement]{
+	Start: layout.GridPlacement{Kind: layout.PlacementLine, Line: 1},
+	End:   layout.GridPlacement{Kind: layout.PlacementLine, Line: 2},
+}
+
 // layoutStyle maps n's style onto a CSS style with React Native's
 // defaults, as NSH does.
 func (n *node) layoutStyle() layout.Style {
@@ -311,7 +318,7 @@ func (n *node) layoutStyle() layout.Style {
 		if !n.covered {
 			l.Display = layout.DisplayNone
 		}
-	case DisplayGrid:
+	case DisplayGrid, DisplayOverlay:
 		l.Display = layout.DisplayGrid
 	case DisplayBlock:
 		l.Display = layout.DisplayBlock
@@ -404,6 +411,23 @@ func (n *node) layoutStyle() layout.Style {
 	l.JustifySelf = s.JustifySelf.items()
 	l.AlignContent = s.AlignContent.content()
 	l.JustifyContent = s.JustifyContent.layout()
+	if s.Display == DisplayOverlay {
+		// ZStack maps horizontal JustifyContent onto JustifyItems when
+		// JustifyItems is unset so .Center(), .JustifyStart(), .JustifyEnd()
+		// align children within the shared cell while the single auto track
+		// still stretches to fill an explicit container size.
+		if s.JustifyItems == 0 && s.JustifyContent != 0 {
+			switch s.JustifyContent {
+			case JustifyStart:
+				l.JustifyItems = AlignStart.items()
+			case JustifyCenter:
+				l.JustifyItems = AlignCenter.items()
+			case JustifyEnd:
+				l.JustifyItems = AlignEnd.items()
+			}
+			l.JustifyContent.Keyword = layout.ContentNormal
+		}
+	}
 	// An unset align-content is React Native's flex-start outside grids,
 	// where CSS's normal would stretch wrapped lines; grids keep normal, so
 	// their auto tracks stretch.
@@ -427,11 +451,15 @@ func (n *node) layoutStyle() layout.Style {
 		if g, err := n.owner.rt.parseTemplate(t); err == nil {
 			l.GridTemplateColumns, l.GridTemplateColumnNames = g.tracks, g.names
 		}
+	} else if s.Display == DisplayOverlay {
+		l.GridTemplateColumns = overlayTracks
 	}
 	if t := s.GridTemplateRows; t != "" {
 		if g, err := n.owner.rt.parseTemplate(t); err == nil {
 			l.GridTemplateRows, l.GridTemplateRowNames = g.tracks, g.names
 		}
+	} else if s.Display == DisplayOverlay {
+		l.GridTemplateRows = overlayTracks
 	}
 	if t := s.GridAutoColumns; t != "" {
 		if g, err := n.owner.rt.parseTemplate(t); err == nil {
@@ -453,6 +481,14 @@ func (n *node) layoutStyle() layout.Style {
 	}
 	l.GridRow = layout.Line[layout.GridPlacement]{Start: s.GridRow.Start.layout(), End: s.GridRow.End.layout()}
 	l.GridColumn = layout.Line[layout.GridPlacement]{Start: s.GridColumn.Start.layout(), End: s.GridColumn.End.layout()}
+	if p := n.nativeParent(); p != nil && p.style.Display == DisplayOverlay {
+		if s.GridRow == (GridLines{}) {
+			l.GridRow = overlayLine
+		}
+		if s.GridColumn == (GridLines{}) {
+			l.GridColumn = overlayLine
+		}
+	}
 
 	// A scroll view's content may overflow along its axis; a horizontal one
 	// lays its content out in a row.

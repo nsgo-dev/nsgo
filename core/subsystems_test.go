@@ -134,6 +134,7 @@ var coreFileSubsystem = map[string]coreSubsystem{
 	"doc.go":            subReactive,
 	"errors.go":         subReactive,
 	"flow.go":           subReactive,
+	"format.go":         subReactive,
 	"from.go":           subReactive,
 	"linked.go":         subReactive,
 	"reactive.go":       subReactive,

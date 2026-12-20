@@ -13,7 +13,7 @@ ui.List{
 	Key:           func(i int) any { return items[i].ID },
 	EstimatedSize: 44,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return items[row.Index()].Title }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return items[row.Index()].Title }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```
@@ -22,7 +22,7 @@ ui.List{
 
 `Count` gibt die Zeilenzahl an. Wenn Zeilen ihre Position ändern können, verwende eine stabile ID des Eintrags als `Key`.
 
-`Row` baut jede Zelle einmal. Zeigt sie beim Scrollen einen anderen Eintrag, liest `ui.Textf` erneut `row.Index()` für den aktuellen Titel.
+`Row` baut jede Zelle einmal. Zeigt sie beim Scrollen einen anderen Eintrag, liest `ContentFunc` erneut `row.Index()` für den aktuellen Titel.
 
 Zeilen dürfen unterschiedlich hoch sein; `EstimatedSize` ist eine Schätzung für noch nicht gebaute.
 
@@ -42,7 +42,7 @@ ui.List{
 	OnActivate: func(i int) { open(items[i]) },
 	RowLabel:   rowTitle,
 	Row: func(cx *core.Scope, row core.ListRow) core.Node {
-		return ui.Textf(func() string { return rowTitle(row.Index()) }, 13, ui.Regular, colors.Text)
+		return core.Text{ContentFunc: func() string { return rowTitle(row.Index()) }, Style: core.Style{FontSize: 13}}
 	},
 }
 ```
