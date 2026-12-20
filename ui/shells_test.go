@@ -674,13 +674,21 @@ func TestTabShellSafeArea(t *testing.T) {
 		t.Fatalf("a page's left inset = %v after the safe area changed, want 20", in.Left)
 	}
 	check(app, "drawn bar, safe area changed", 0)
+	e.KeyboardHeight = 20
+	app.SetEnvironment(e)
+	check(app, "partial keyboard over the bar", 14)
 	e.KeyboardHeight = 300
 	app.SetEnvironment(e)
-	check(app, "keyboard over the bar", 34)
+	check(app, "keyboard over the bar", 0)
 
 	android := e
 	android.OS, android.Idiom, android.KeyboardHeight, android.SafeArea = core.OSAndroid, core.IdiomPhone, 0, core.Edges{Top: 47, Bottom: 34}
-	check(run(android, "", nil), "Android", 0)
+	androidApp := run(android, "", nil)
+	check(androidApp, "Android", 0)
+	android.KeyboardHeight = 300
+	androidApp.SetEnvironment(android)
+	check(androidApp, "Android keyboard over the bar", 0)
+	android.KeyboardHeight = 0
 	ios := android
 	ios.OS = core.OSIOS
 	check(run(ios, "", nil), "iOS drawn bar", 0)
@@ -971,12 +979,14 @@ func TestTabShellVerticalDrawnBar(t *testing.T) {
 			if sectionInsets != want {
 				t.Fatalf("section insets = %+v, want %+v", sectionInsets, want)
 			}
-			// A vertical bar stays while the software keyboard shows.
+			// A vertical bar stays while the software keyboard shows; the keyboard covers the bottom safe area.
 			keyboard := env
 			keyboard.KeyboardHeight = 300
 			app.SetEnvironment(keyboard)
-			if !app.Exists("id:tab-bar") || sectionInsets != want {
-				t.Fatalf("with the keyboard, bar shown %v and section insets = %+v, want the bar and %+v", app.Exists("id:tab-bar"), sectionInsets, want)
+			wantKeyboard := want
+			wantKeyboard.Bottom = 0
+			if !app.Exists("id:tab-bar") || sectionInsets != wantKeyboard {
+				t.Fatalf("with the keyboard, bar shown %v and section insets = %+v, want the bar and %+v", app.Exists("id:tab-bar"), sectionInsets, wantKeyboard)
 			}
 			app.SetEnvironment(env)
 			// Hiding the bar restores the cleared side safe area.
@@ -1335,8 +1345,10 @@ func TestTabShellSidebar(t *testing.T) {
 	keyboard := env
 	keyboard.KeyboardHeight = 300
 	app.SetEnvironment(keyboard)
-	if !app.Exists("id:tab-sidebar") || sectionInsets != want {
-		t.Fatalf("with the keyboard, sidebar shown %v and section insets = %+v, want the sidebar and %+v", app.Exists("id:tab-sidebar"), sectionInsets, want)
+	wantKeyboard := want
+	wantKeyboard.Bottom = 0
+	if !app.Exists("id:tab-sidebar") || sectionInsets != wantKeyboard {
+		t.Fatalf("with the keyboard, sidebar shown %v and section insets = %+v, want the sidebar and %+v", app.Exists("id:tab-sidebar"), sectionInsets, wantKeyboard)
 	}
 	if got := app.Find("id:body").Bounds(); got.Origin.X != body.Origin.X {
 		t.Fatalf("the section moved from x %v to %v as the keyboard showed", body.Origin.X, got.Origin.X)

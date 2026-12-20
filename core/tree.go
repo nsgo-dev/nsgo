@@ -1943,7 +1943,7 @@ func (t *Tree) bindStyle(cx *Scope, n *node, base Style, fn func() Style) {
 	t.restyle(n)
 	t.syncPosition(n)
 	if fn == nil {
-		if safe, keyboard := n.base.envUses(); safe || keyboard {
+		if safe, _, keyboard := n.base.envUses(); safe || keyboard {
 			cx.renderEffect(func() {
 				t.readEnv(cx, n, n.base)
 				if t.restyle(n) {

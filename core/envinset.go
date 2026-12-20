@@ -8,7 +8,7 @@ type EnvInset uint8
 
 const (
 	EnvNone EnvInset = iota
-	// EnvSafeArea is the inset on the edge of the root view the node renders in (Insets): the surface's safe area, a dialog's, a page's below its header, or a tab section's above a drawn tab bar.
+	// EnvSafeArea is the inset on the edge of the root view the node renders in (Insets): the surface's safe area, a dialog's, a page's below its header, or a tab section's above a drawn tab bar, with the bottom edge reduced by any software keyboard covering it.
 	EnvSafeArea
 	// EnvKeyboard is the software keyboard's height over the surface, 0
 	// while it is hidden or on a hardware keyboard. As a view's bottom
@@ -36,10 +36,11 @@ type envValues struct {
 
 // envUses reports which of the environment's values s and its state
 // styles add to a padding or margin.
-func (s *Style) envUses() (safe, keyboard bool) {
+func (s *Style) envUses() (safe, safeBottom, keyboard bool) {
 	check := func(s *Style) {
 		if s != nil {
 			safe = safe || s.PaddingEnv.has(EnvSafeArea) || s.MarginEnv.has(EnvSafeArea)
+			safeBottom = safeBottom || s.PaddingEnv.Bottom == EnvSafeArea || s.MarginEnv.Bottom == EnvSafeArea
 			keyboard = keyboard || s.PaddingEnv.has(EnvKeyboard) || s.MarginEnv.has(EnvKeyboard)
 		}
 	}
@@ -59,11 +60,11 @@ func (s *Style) envUses() (safe, keyboard bool) {
 // readEnv reads, tracked, the values n's styles add, and animates a move
 // of the keyboard with it.
 func (t *Tree) readEnv(cx *Scope, n *node, styles ...*Style) {
-	var safe, keyboard bool
+	var safe, safeBottom, keyboard bool
 	for _, s := range styles {
 		if s != nil {
-			sa, kb := s.envUses()
-			safe, keyboard = safe || sa, keyboard || kb
+			sa, sb, kb := s.envUses()
+			safe, safeBottom, keyboard = safe || sa, safeBottom || sb, keyboard || kb
 		}
 	}
 	if !safe && !keyboard {
@@ -75,12 +76,18 @@ func (t *Tree) readEnv(cx *Scope, n *node, styles ...*Style) {
 	if n.env == nil {
 		n.ownExtra().env = &envValues{keyboard: -1}
 	}
+	prevBottom := n.env.insets.Bottom
 	if safe {
 		n.env.insets = Insets(cx)
 	}
-	if keyboard {
-		k := cx.Env().KeyboardHeight()
-		if was := n.env.keyboard; was >= 0 && was != k {
+	if keyboard || safeBottom {
+		var k Points
+		if keyboard {
+			k = cx.Env().KeyboardHeight()
+		} else {
+			k = Untracked(cx, cx.Env().KeyboardHeight)
+		}
+		if was := n.env.keyboard; was >= 0 && was != k && (keyboard || n.env.insets.Bottom != prevBottom) {
 			d := Untracked(cx, cx.Env().KeyboardDuration)
 			cx.AnimateLayout(LayoutAnimation{Update: &LayoutTransition{Curve: LayoutKeyboard, Duration: d}})
 		}

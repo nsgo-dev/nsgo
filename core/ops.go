@@ -712,7 +712,7 @@ func (t *Tree) followEnvTerms(n *node) {
 		t.readEnv(n.owner, n, n.base)
 		return
 	}
-	if sa, kb := n.base.envUses(); !sa && !kb {
+	if sa, _, kb := n.base.envUses(); !sa && !kb {
 		if n.nodeExtra != &zeroExtra {
 			n.nodeExtra.env = nil
 		}

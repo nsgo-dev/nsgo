@@ -39,7 +39,7 @@ ui.Input{Ref: email, Placeholder: "you@example.com"}
 email.Focus()
 ```
 
-用 `core.EnvKeyboard` 让内容停在手机键盘上方，并随键盘动画移动：
+用 `core.EnvKeyboard` 让内容停在手机键盘上方，并随键盘动画移动；它与 `core.EnvSafeArea` 组合使用时不会在键盘上方重复叠加底部安全区空隙：
 
 ```go
 core.View{Style: core.Style{

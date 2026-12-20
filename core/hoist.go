@@ -445,13 +445,18 @@ func (t *Tree) mountModal(cx *Scope, parent *node, m Modal) {
 		cx.Cleanup(func() { t.navShader(host, ts, true) })
 	}
 	// What a modal's content keeps clear of is the surface's safe area, or
-	// what the platform reported of a modal it sized.
+	// what the platform reported of a modal it sized, less any software
+	// keyboard covering the bottom edge.
 	inner := cx.Child()
+	env := cx.Env()
 	insets := func() Edges {
+		var in Edges
 		if r := n.hoist.reported.Get(); r != nil {
-			return r.insets
+			in = r.insets
+		} else {
+			in = t.modalArea(n, env.SafeArea(), env.OS()).insets
 		}
-		return t.modalArea(n, cx.Env().SafeArea(), cx.Env().OS()).insets
+		return subtractKeyboard(in, env.KeyboardHeight())
 	}
 	// Provided while inner runs, so it is inner's own.
 	t.within(inner, func() {

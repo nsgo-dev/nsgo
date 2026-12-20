@@ -78,7 +78,7 @@ core.View{Style: core.Style{
 }}
 ```
 
-`core.EnvAll(core.EnvSafeArea)` covers every side. `cx.Env().SafeArea()` and `cx.Env().KeyboardHeight()` read the values in code.
+`core.EnvAll(core.EnvSafeArea)` covers every side. `EnvSafeArea` (and `core.Insets(cx)`) subtracts the software keyboard height from the bottom edge, so combining `EnvSafeArea` with `EnvKeyboard` leaves no extra gap above the keyboard. `cx.Env().SafeArea()` and `cx.Env().KeyboardHeight()` read the raw physical values in code.
 
 On foldables, `cx.Env().Geometry()` lists the regions a fold divides the window into, and how far the device is open. Nothing changes on its own: the app chooses its panes.
 

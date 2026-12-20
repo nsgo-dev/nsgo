@@ -41,7 +41,7 @@ ui.Input{Ref: email, Placeholder: "you@example.com"}
 email.Focus()
 ```
 
-Keep content above the phone keyboard with `core.EnvKeyboard`; it moves with the keyboard's animation:
+Keep content above the phone keyboard with `core.EnvKeyboard`; it moves with the keyboard's animation, and combines cleanly with `core.EnvSafeArea` without adding an extra bottom safe-area gap:
 
 ```go
 core.View{Style: core.Style{

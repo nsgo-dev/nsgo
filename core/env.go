@@ -1299,7 +1299,23 @@ func (e *Env) Desktop() bool { return e.idiom.Get() == IdiomDesktop }
 // insetsKey is provided by screens, modals and what keeps part of the safe area clear itself, such as ui.TabShell's tab bar: the insets their content keeps clear of.
 var insetsKey = NewKey[func() Edges]("insets", nil)
 
-// Insets returns what content under cx must keep clear of: the insets of the nearest screen, modal or ProvideInsets, or the surface's safe area.
+// subtractKeyboard reduces the bottom inset by the software keyboard height
+// covering the bottom edge, so content combining EnvSafeArea and EnvKeyboard
+// does not add SafeArea.Bottom again above the keyboard.
+func subtractKeyboard(in Edges, kb Points) Edges {
+	if kb > 0 {
+		in.Bottom = max(in.Bottom-kb, 0)
+	}
+	return in
+}
+
+func (e *Env) contentInsets() Edges {
+	return subtractKeyboard(e.SafeArea(), e.KeyboardHeight())
+}
+
+// Insets returns what content under cx must keep clear of: the insets of the
+// nearest screen, modal or ProvideInsets, or the surface's safe area less any
+// software keyboard height covering the bottom edge.
 func Insets(cx *Scope) Edges { return InsetsFunc(cx)() }
 
 // InsetsFunc returns what reads Insets of cx's place, found now and
@@ -1308,8 +1324,7 @@ func InsetsFunc(cx *Scope) func() Edges {
 	if f := insetsKey.Use(cx); f != nil {
 		return f
 	}
-	env := cx.Env()
-	return env.SafeArea
+	return cx.Env().contentInsets
 }
 
 // ProvideInsets makes insets, read tracked, what content built under cx keeps clear of (Insets, EnvSafeArea), screens below it included: a component that keeps its own part of the safe area clear, such as ui.TabShell's drawn tab bar, takes that part away from its content.

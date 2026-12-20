@@ -329,6 +329,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             environment();
         }
     };
+    private int rawSafeTop, rawSafeRight, rawSafeBottom, rawSafeLeft, rawKeyboard;
     private int safeTop, safeRight, safeBottom, safeLeft, keyboard;
     private byte[] environment;
     private DisplayManager displayManager;
@@ -782,6 +783,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         if (hostStopped) return;
+        if (updateInsets()) {
+            updateAccessory();
+            reportAllScreenInsets();
+        }
         updateGestureRects();
         if (primary != null) {
             // An overlay's size goes with its environment.
@@ -2363,6 +2368,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (!environmentHeld) return;
         environmentHeld = false;
         getViewTreeObserver().removeOnPreDrawListener(heldEnvironment);
+        if (updateInsets()) {
+            updateAccessory();
+            reportAllScreenInsets();
+        }
         environment();
     }
 
@@ -2942,11 +2951,12 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private void insets(WindowInsets insets) {
         if (Build.VERSION.SDK_INT >= 30) {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            safeTop = bars.top;
-            safeRight = bars.right;
-            safeBottom = bars.bottom;
-            safeLeft = bars.left;
-            keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            rawSafeTop = bars.top;
+            rawSafeRight = bars.right;
+            rawSafeBottom = bars.bottom;
+            rawSafeLeft = bars.left;
+            rawKeyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            updateInsets();
             return;
         }
         // Before API 30 the bottom inset grows by the keyboard while it
@@ -2955,18 +2965,58 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         WindowInsets root = getRootWindowInsets();
         int bottom = insets.getSystemWindowInsetBottom();
         int stable = (root != null ? root : insets).getStableInsetBottom();
-        safeTop = insets.getSystemWindowInsetTop();
-        safeRight = insets.getSystemWindowInsetRight();
-        safeBottom = Math.min(bottom, stable);
-        safeLeft = insets.getSystemWindowInsetLeft();
-        keyboard = bottom > stable ? bottom : 0;
+        rawSafeTop = insets.getSystemWindowInsetTop();
+        rawSafeRight = insets.getSystemWindowInsetRight();
+        rawSafeBottom = Math.min(bottom, stable);
+        rawSafeLeft = insets.getSystemWindowInsetLeft();
+        rawKeyboard = bottom > stable ? bottom : 0;
         DisplayCutout cutout = insets.getDisplayCutout();
         if (cutout != null) {
-            safeTop = Math.max(safeTop, cutout.getSafeInsetTop());
-            safeRight = Math.max(safeRight, cutout.getSafeInsetRight());
-            safeBottom = Math.max(safeBottom, cutout.getSafeInsetBottom());
-            safeLeft = Math.max(safeLeft, cutout.getSafeInsetLeft());
+            rawSafeTop = Math.max(rawSafeTop, cutout.getSafeInsetTop());
+            rawSafeRight = Math.max(rawSafeRight, cutout.getSafeInsetRight());
+            rawSafeBottom = Math.max(rawSafeBottom, cutout.getSafeInsetBottom());
+            rawSafeLeft = Math.max(rawSafeLeft, cutout.getSafeInsetLeft());
         }
+        updateInsets();
+    }
+
+    /**
+     * Clips the last window insets against this view's bounds in its root
+     * window so an embedded or adjustResize view never reports system-bar or
+     * keyboard insets outside its own edges. Reports whether any inset changed.
+     */
+    private boolean updateInsets() {
+        int top, right, bottom, left, kb;
+        View window = getRootView();
+        if (window == null || window == this) {
+            top = rawSafeTop;
+            right = rawSafeRight;
+            bottom = rawSafeBottom;
+            left = rawSafeLeft;
+            kb = rawKeyboard > 0 && getHeight() > 0 ? Math.min(getHeight(), rawKeyboard) : Math.max(0, rawKeyboard);
+        } else {
+            int[] at = new int[2], rootAt = new int[2];
+            getLocationInWindow(at);
+            window.getLocationInWindow(rootAt);
+            int[] clipped = WindowInsetsClip.clip(
+                    rawSafeTop, rawSafeRight, rawSafeBottom, rawSafeLeft, rawKeyboard,
+                    at, getWidth(), getHeight(),
+                    rootAt, window.getWidth(), window.getHeight());
+            top = clipped[0];
+            right = clipped[1];
+            bottom = clipped[2];
+            left = clipped[3];
+            kb = clipped[4];
+        }
+        if (top == safeTop && right == safeRight && bottom == safeBottom && left == safeLeft && kb == keyboard) {
+            return false;
+        }
+        safeTop = top;
+        safeRight = right;
+        safeBottom = bottom;
+        safeLeft = left;
+        keyboard = kb;
+        return true;
     }
 
     /**
@@ -3439,6 +3489,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
+        if (updateInsets()) {
+            updateAccessory();
+            reportAllScreenInsets();
+            if (!environmentHeld && !startHeld) environment();
+        }
         // onSizeChanged has sent a new size with the folds already.
         if (!foldsPending) return;
         foldsPending = false;
@@ -3455,6 +3510,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         startHeld = false;
         removeCallbacks(startUnheld);
         if (attached || !(engine.canStart() || adoptedEngine)) return;
+        updateInsets();
         start();
         environment();
         foldsPending = false;

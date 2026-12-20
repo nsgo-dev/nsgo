@@ -86,7 +86,6 @@ func messageBar(cx *core.Scope) base.NavPage {
 	tr := locales.For(cx)
 	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
-	env := cx.Env()
 	messages := core.NewSignalFunc(cx, []message{
 		{false, tr.FormTheBarBelowSitsOutside()},
 		{false, tr.FormBottomPaddingOfEnvkeyboardLifts()},
@@ -110,23 +109,20 @@ func messageBar(cx *core.Scope) base.NavPage {
 				}),
 			}},
 		}},
-		core.View{StyleFunc: func() core.Style {
-			bottom := core.Points(8)
-			// Above the home indicator, unless the keyboard covers it.
-			if env.KeyboardHeight() == 0 {
-				bottom += env.SafeArea().Bottom
-			}
-			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 8, Right: 16, Bottom: bottom, Left: 16},
-				Background: colors.Surface(), Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: colors.Border()}}
-		}, Children: []core.Node{
-			base.Input{Value: draft.Get, OnChange: draft.Set, OnSubmit: func(string) { send() }, SubmitBehavior: core.SubmitBehaviorSubmit,
-				Placeholder: tr.FormMessage(), ReturnKeyType: core.ReturnKeySend, TestID: "message",
-				StyleFunc: func() core.Style {
-					return fin.Inset().Over(core.Style{PlaceholderColor: colors.Faint(), SelectionColor: colors.Accent(), FlexGrow: 1, FlexShrink: core.Shrink(1), Height: core.Pt(44),
-						Padding: core.Symmetric(0, 16), FontSize: 13, Color: colors.Text(), Background: colors.Inset(), BorderWidth: 1, BorderColor: colors.Border(), CornerRadius: 22})
-				}},
-			ui.IconButton{Variant: ui.IconButtonPrimary, Icon: lucide.ArrowUp, Label: tr.FormSend(), OnPress: send},
-		}},
+		core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 16),
+				PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Borders: core.Edges{Top: 1}},
+			StyleFunc: func() core.Style {
+				return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Top: colors.Border()}}
+			}, Children: []core.Node{
+				base.Input{Value: draft.Get, OnChange: draft.Set, OnSubmit: func(string) { send() }, SubmitBehavior: core.SubmitBehaviorSubmit,
+					Placeholder: tr.FormMessage(), ReturnKeyType: core.ReturnKeySend, TestID: "message",
+					StyleFunc: func() core.Style {
+						return fin.Inset().Over(core.Style{PlaceholderColor: colors.Faint(), SelectionColor: colors.Accent(), FlexGrow: 1, FlexShrink: core.Shrink(1), Height: core.Pt(44),
+							Padding: core.Symmetric(0, 16), FontSize: 13, Color: colors.Text(), Background: colors.Inset(), BorderWidth: 1, BorderColor: colors.Border(), CornerRadius: 22})
+					}},
+				ui.IconButton{Variant: ui.IconButtonPrimary, Icon: lucide.ArrowUp, Label: tr.FormSend(), OnPress: send},
+			}},
 	}})
 }
 

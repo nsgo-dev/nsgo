@@ -299,17 +299,6 @@ func (l Layer) Node() core.Node {
 		}
 		env := cx.Env()
 		bottom := isBottom(l.Side)
-		if bottom {
-			// The software keyboard covers the bottom edge and its home-indicator safe area; reduce provided bottom insets by the keyboard height so content padded with EnvSafeArea does not add SafeArea.Bottom again.
-			outer := core.InsetsFunc(cx)
-			core.ProvideInsets(cx, func() core.Edges {
-				in := outer()
-				if kb := max(env.KeyboardHeight(), 0); kb > 0 {
-					in.Bottom = max(in.Bottom-kb, 0)
-				}
-				return in
-			})
-		}
 		var d *detents
 		if bottom && l.Detents != nil {
 			d = &detents{cx: cx, l: l, m: m, viewport: core.NewSignal[core.Points](cx, 0), laid: core.NewSignal[core.Points](cx, 0)}

@@ -231,7 +231,7 @@ func (t *Tree) mountScreen(cx *Scope, parent *node, s Screen) {
 	outer := InsetsFunc(cx)
 	insets := func() Edges {
 		if r := sn.reported.Get(); r != nil {
-			return *r
+			return subtractKeyboard(*r, env.KeyboardHeight())
 		}
 		in := outer()
 		switch {

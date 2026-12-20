@@ -78,7 +78,7 @@ core.View{Style: core.Style{
 }}
 ```
 
-`core.EnvAll(core.EnvSafeArea)` 覆盖所有边。`cx.Env().SafeArea()` 和 `cx.Env().KeyboardHeight()` 在代码中读取这些值。
+`core.EnvAll(core.EnvSafeArea)` 覆盖所有边。`EnvSafeArea`（以及 `core.Insets(cx)`）会从底边扣除软键盘高度，因此同时使用 `EnvSafeArea` 和 `EnvKeyboard` 不会在键盘上方留出多余空隙。`cx.Env().SafeArea()` 和 `cx.Env().KeyboardHeight()` 在代码中读取原始物理值。
 
 在折叠屏上，`cx.Env().Geometry()` 列出折痕把窗口分成的区域，以及设备展开的程度。不会自动改变任何布局：由应用自己决定分栏。
 

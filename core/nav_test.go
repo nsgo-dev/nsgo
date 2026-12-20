@@ -798,6 +798,25 @@ func TestScreenInsetsEventOverridesDerived(t *testing.T) {
 	if insets != want {
 		t.Fatalf("reported insets = %+v, want %+v", insets, want)
 	}
+	// Keyboard height reduces the reported bottom inset without dropping the other edges.
+	kbEnv := phone
+	kbEnv.KeyboardHeight = 20
+	h.tree.SetEnvironment(kbEnv)
+	h.commit()
+	if wantPartial := (Edges{Top: 92, Right: 12, Bottom: 14, Left: 12}); insets != wantPartial {
+		t.Fatalf("reported insets with partial keyboard = %+v, want %+v", insets, wantPartial)
+	}
+	kbEnv.KeyboardHeight = 300
+	h.tree.SetEnvironment(kbEnv)
+	h.commit()
+	if wantFull := (Edges{Top: 92, Right: 12, Bottom: 0, Left: 12}); insets != wantFull {
+		t.Fatalf("reported insets with full keyboard = %+v, want %+v", insets, wantFull)
+	}
+	h.tree.SetEnvironment(phone)
+	h.commit()
+	if insets != want {
+		t.Fatalf("reported insets after keyboard closed = %+v, want %+v", insets, want)
+	}
 }
 
 func TestScreenHeaderTitleFillsRoom(t *testing.T) {
