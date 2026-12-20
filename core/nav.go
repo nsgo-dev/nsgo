@@ -26,6 +26,9 @@ type screenNode struct {
 	// peek lays the screen out under the top one while a back gesture
 	// may uncover it (EventBackStarted, until it pops or is cancelled).
 	peek bool
+	// under keeps the screen shown under one pushed over it until that
+	// one's slide or fade ends (pageMotion.under).
+	under bool
 	// A successful interactive pop already moved the pages.
 	gesturePopped     bool
 	transitionRequest uint32
@@ -647,7 +650,7 @@ func (t *Tree) showTop(n *node) {
 		if c.screen == nil {
 			continue
 		}
-		if hidden := c != top && !c.screen.peek; hidden != c.screen.hidden {
+		if hidden := c != top && !c.screen.peek && !c.screen.under; hidden != c.screen.hidden {
 			c.screen.hidden = hidden
 			if t.restyle(c) {
 				t.markLayout(c)

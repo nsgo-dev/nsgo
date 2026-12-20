@@ -281,3 +281,111 @@ func TestScreenFadeLeavesANativeIOSPageToUIKit(t *testing.T) {
 		t.Fatal("the core faded a page that UIKit already fades")
 	}
 }
+
+// firstFrame reports the values each view bound in b shows before the first frame advances.
+func firstFrame(b *driver.MountBatch) map[NodeID]driver.AnimatedValues {
+	clock := driver.NewAnimator(func(driver.Event) {})
+	for _, item := range b.Items {
+		clock.Apply(item.Animation())
+	}
+	clock.Step(0)
+	out := map[NodeID]driver.AnimatedValues{}
+	clock.Changed(func(id NodeID, values driver.AnimatedValues) { out[id] = values })
+	return out
+}
+
+func TestScreenDefaultSlidesAPushedPageOverTheOneUnder(t *testing.T) {
+	for _, animation := range []ScreenAnimation{ScreenDefault, ScreenSlide} {
+		h, pushed, events := motionStack(t, Environment{OS: OSWindows}, animation)
+		pushed.Set(true)
+		b := h.commit()
+		page, main := h.find("detail"), h.find("main")
+		if page.anim == nil || page.anim.page == nil || page.anim.page.TranslateX == nil || page.anim.page.Opacity != nil {
+			t.Fatalf("%v: the pushed page did not slide", animation)
+		}
+		if main.screen.hidden {
+			t.Fatalf("%v: the page underneath hid before the slide ended", animation)
+		}
+		first := firstFrame(b)
+		if got := first[page.id].TranslateX; got != 300 {
+			t.Fatalf("%v: the pushed page starts at %v, want the stack's width, 300", animation, got)
+		}
+		if got := first[main.id].TranslateX; got != 0 {
+			t.Fatalf("%v: the page underneath starts at %v, want 0", animation, got)
+		}
+		finishPage(t, h, b)
+		if !main.screen.hidden || page.anim.page != nil || main.anim.page != nil || len(h.tree.pageMotions) != 0 {
+			t.Fatalf("%v: the slide did not let go of the pages when it ended", animation)
+		}
+		if !slices.Equal(*events, []string{"start", "end"}) {
+			t.Fatalf("%v: %v", animation, *events)
+		}
+		// A pop has removed the page leaving, so the one it uncovers shows at once.
+		pushed.Set(false)
+		h.commit()
+		if !slices.Equal(*events, []string{"start", "end", "pop start", "pop end"}) || len(h.tree.pageMotions) != 0 {
+			t.Fatalf("%v: pop %v", animation, *events)
+		}
+	}
+}
+
+func TestScreenSlideComesFromTheLeftInRightToLeft(t *testing.T) {
+	var pushed *Signal[bool]
+	h := newPhone(t, Environment{OS: OSAndroid}, func(cx *Scope) Node {
+		pushed = NewSignal(cx, false)
+		return Stack{Style: Style{FlexGrow: 1, LayoutDirection: DirectionRTL}, Children: []Node{
+			Screen{TestID: "main"},
+			Show{When: pushed.Get, Then: func(*Scope) Node { return Screen{TestID: "detail"} }},
+		}}
+	})
+	h.commit()
+	pushed.Set(true)
+	first := firstFrame(h.commit())
+	if got := first[h.find("detail").id].TranslateX; got != -300 {
+		t.Fatalf("the pushed page starts at %v, want -300", got)
+	}
+	if got := first[h.find("main").id].TranslateX; got != 0 {
+		t.Fatalf("the page underneath starts at %v, want 0", got)
+	}
+}
+
+func TestScreenSlideLeavesIOSToUIKitAndReducedMotion(t *testing.T) {
+	for _, env := range []Environment{phone, {OS: OSIOS}, {OS: OSWindows, ReduceMotion: true}} {
+		h, pushed, events := motionStack(t, env, ScreenDefault)
+		pushed.Set(true)
+		h.commit()
+		if page := h.find("detail"); page.anim != nil && page.anim.page != nil {
+			t.Fatalf("%v: the core slid a page", env.OS)
+		}
+		if !h.find("main").screen.hidden {
+			t.Fatalf("%v: the page underneath stayed", env.OS)
+		}
+		// UIKit reports the end of its own slide.
+		if env.OS != OSIOS && !slices.Equal(*events, []string{"start", "end"}) {
+			t.Fatalf("%v: the push did not end at once: %v", env.OS, *events)
+		}
+	}
+}
+
+func TestAPushedFadeCrossFadesOverThePageUnder(t *testing.T) {
+	for _, animation := range []ScreenAnimation{ScreenFade, ScreenShared} {
+		h, pushed, _ := motionStack(t, Environment{OS: OSLinux}, animation)
+		pushed.Set(true)
+		b := h.commit()
+		main, source := h.find("main"), h.find("source")
+		if main.screen.hidden {
+			t.Fatalf("%v: the page underneath hid before the fade ended", animation)
+		}
+		if main.anim != nil && main.anim.page != nil {
+			t.Fatalf("%v: the page underneath moved", animation)
+		}
+		hidden := source.anim != nil && source.anim.page != nil && source.anim.page.Opacity != nil
+		if hidden != (animation == ScreenShared) {
+			t.Fatalf("%v: the source under the page hid: %v", animation, hidden)
+		}
+		finishPage(t, h, b)
+		if !main.screen.hidden || (source.anim != nil && source.anim.page != nil) {
+			t.Fatalf("%v: the fade did not let go of the page underneath", animation)
+		}
+	}
+}
