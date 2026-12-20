@@ -2348,11 +2348,8 @@ func (a *App) spanByTestID(sel *selector, id string) (driver.TextSpan, bool) {
 	} else {
 		within := a.resolve(&selector{parts: sel.parts[:len(sel.parts)-1], source: sel.source})
 		for _, v := range a.byLayer() {
-			for _, w := range within {
-				if v.within(w) {
-					texts = append(texts, v)
-					break
-				}
+			if slices.ContainsFunc(within, v.within) {
+				texts = append(texts, v)
 			}
 		}
 	}
