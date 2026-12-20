@@ -539,7 +539,7 @@ func TestSelectionShowsAboveOpaqueSpanBackground(t *testing.T) {
 					if absDiff(r, 0xF2) <= 8 && absDiff(g, 0xF2) <= 8 && absDiff(bl, 0xF5) <= 8 {
 						pillPx++
 					}
-					if absDiff(r, 0x33) <= 16 && absDiff(g, 0x66) <= 16 && absDiff(bl, 0xFF) <= 16 {
+					if absDiff(r, int(tintedSelection>>24)) <= 16 && absDiff(g, int(tintedSelection>>16&0xff)) <= 16 && absDiff(bl, int(tintedSelection>>8&0xff)) <= 16 {
 						selPx++
 					}
 					if bl-r > 40 {
@@ -763,7 +763,7 @@ func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 					if absDiff(r, 0xF2) <= 8 && absDiff(g, 0xF2) <= 8 && absDiff(bl, 0xF5) <= 8 {
 						pillPx++
 					}
-					if absDiff(r, 0x33) <= 16 && absDiff(g, 0x66) <= 16 && absDiff(bl, 0xFF) <= 16 {
+					if absDiff(r, int(tintedSelection>>24)) <= 16 && absDiff(g, int(tintedSelection>>16&0xff)) <= 16 && absDiff(bl, int(tintedSelection>>8&0xff)) <= 16 {
 						selPx++
 					}
 					if r < 60 && g < 60 && bl < 60 {
@@ -820,3 +820,7 @@ func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 		}
 	})
 }
+
+// tintedSelection is how an opaque #3366FF selection shows over the
+// tests' #F2F2F5 pill: as a tint (driver.Color.SelectionHighlight).
+var tintedSelection = driver.RGB(0x3366FF).SelectionHighlight(driver.HighlightTint).Over(driver.RGB(0xF2F2F5))
