@@ -84,6 +84,8 @@ const (
 	AccessAudio = "audio"
 	// AccessGamepad is reading connected game controllers and their per-frame input (package gamepad).
 	AccessGamepad = "gamepad"
+	// AccessBluetooth is Bluetooth Low Energy scanning, connections and GATT operations (package ble).
+	AccessBluetooth = "bluetooth"
 	// AccessAuthSession is signing in through the system's authentication session (AuthSession).
 	AccessAuthSession = "authSession"
 	// AccessMiniProgramSignIn permits requesting a mini program host login code.
