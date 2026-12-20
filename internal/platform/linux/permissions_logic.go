@@ -127,6 +127,15 @@ func detectLinuxSandbox(flatpakData []byte, hasFlatpak bool, snap, snapName, fal
 	}
 }
 
+// desktopAppID returns the ID used for desktop entries, icons, and window
+// matching: Flatpak's Application.name when running in Flatpak, else fallbackAppID.
+func (sb linuxSandbox) desktopAppID(fallbackAppID string) string {
+	if sb.kind == linuxSandboxFlatpak {
+		return sb.appID
+	}
+	return fallbackAppID
+}
+
 // permissionStoreResult represents a lookup in org.freedesktop.impl.portal.PermissionStore.
 type permissionStoreResult uint8
 

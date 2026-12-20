@@ -82,6 +82,13 @@ func currentLinuxSandbox(fallbackAppID string) linuxSandbox {
 	return detectLinuxSandbox(data, hasFlatpak, os.Getenv("SNAP"), os.Getenv("SNAP_NAME"), fallbackAppID)
 }
 
+// desktopAppID returns the Flatpak application ID from /.flatpak-info when
+// running in Flatpak, matching its desktop entry, icons, and Wayland app ID.
+// Outside Flatpak it returns fallbackAppID.
+func desktopAppID(fallbackAppID string) string {
+	return currentLinuxSandbox(fallbackAppID).desktopAppID(fallbackAppID)
+}
+
 func getLinuxPermissionController(appID string) *linuxPermissionController {
 	sb := currentLinuxSandbox(appID)
 	linuxPermCtrlMu.Lock()

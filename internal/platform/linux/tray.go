@@ -386,7 +386,7 @@ func trayGetProperty(conn, sender, path, iface, property uintptr, err, data uint
 	var tr *linuxTray
 	id := ""
 	if w := windowOf(data); w != nil {
-		tr, id = w.trayOn(conn), w.opts.ID
+		tr, id = w.trayOn(conn), desktopAppID(w.opts.ID)
 	}
 	if tr == nil {
 		// GDBus asks only for declared properties and needs a value or an error for each.

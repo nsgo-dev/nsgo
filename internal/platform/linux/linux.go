@@ -633,7 +633,7 @@ func start(app engine.App, opts Options) (*window, error) {
 	if err := openLibs(); err != nil {
 		return nil, fmt.Errorf("the Linux backend needs GTK 4, Pango and Cairo: %w", err)
 	}
-	setProgramIdentity(opts.ID)
+	setProgramIdentity(desktopAppID(opts.ID))
 	runtime.LockOSThread()
 	markGtkThread()
 	registerFonts(opts.Fonts)

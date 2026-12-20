@@ -70,6 +70,45 @@ filesystems=xdg-run/pipewire-0;
 	}
 }
 
+func TestDesktopAppID(t *testing.T) {
+	cases := []struct {
+		name     string
+		sandbox  linuxSandbox
+		fallback string
+		want     string
+	}{
+		{
+			name:     "flatpak uses Application.name",
+			sandbox:  detectLinuxSandbox([]byte("[Application]\nname=moe.crychic.crychic\n"), true, "", "", "crychic.moe"),
+			fallback: "crychic.moe",
+			want:     "moe.crychic.crychic",
+		},
+		{
+			name:     "flatpak without Application.name falls back",
+			sandbox:  detectLinuxSandbox(nil, true, "", "", "crychic.moe"),
+			fallback: "crychic.moe",
+			want:     "crychic.moe",
+		},
+		{
+			name:     "snap keeps fallback",
+			sandbox:  detectLinuxSandbox(nil, false, "/snap/crychic/1", "crychic", "crychic.moe"),
+			fallback: "crychic.moe",
+			want:     "crychic.moe",
+		},
+		{
+			name:     "unsandboxed keeps fallback",
+			sandbox:  detectLinuxSandbox(nil, false, "", "", "crychic.moe"),
+			fallback: "crychic.moe",
+			want:     "crychic.moe",
+		},
+	}
+	for _, tc := range cases {
+		if got := tc.sandbox.desktopAppID(tc.fallback); got != tc.want {
+			t.Errorf("%s: desktopAppID(%q) = %q, want %q", tc.name, tc.fallback, got, tc.want)
+		}
+	}
+}
+
 func TestParsePermissionStoreValuesAndErrors(t *testing.T) {
 	cases := []struct {
 		in   []string

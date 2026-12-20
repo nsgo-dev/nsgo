@@ -30,7 +30,7 @@ func (w *window) setupDock() {
 		return
 	}
 	w.dockLayer = true
-	name := w.appID
+	name := desktopAppID(w.appID)
 	if name == "" {
 		name = "nsgo"
 	}

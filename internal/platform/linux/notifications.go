@@ -203,7 +203,7 @@ func (w *window) notify(it *driver.MountItem) {
 		}
 	}
 	notices.mu.Unlock()
-	item, e, appID := *it, w.engine, w.opts.ID
+	item, e, appID := *it, w.engine, desktopAppID(w.opts.ID)
 	switch item.Kind {
 	case driver.ItemBadge:
 		count := item.Count

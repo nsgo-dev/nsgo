@@ -12,6 +12,7 @@ import (
 // launcherMenu is the app's quicklist on the same connection that emits its LauncherEntry updates. The root surface owns its export, while owner is the surface whose tree must hear EventDockMenu.
 type launcherMenu struct {
 	bus          uintptr
+	appID        string
 	path         string
 	registration uint32
 	watch        uint32
@@ -65,7 +66,8 @@ func (w *window) setDockMenu(entries []driver.MenuEntry) {
 		if trayNodeInfo == 0 {
 			return
 		}
-		m := &launcherMenu{bus: bus, path: fmt.Sprintf("%s/Quicklist%d", launcherEntryPath(root.opts.ID), root.handle)}
+		appID := desktopAppID(root.opts.ID)
+		m := &launcherMenu{bus: bus, appID: appID, path: fmt.Sprintf("%s/Quicklist%d", launcherEntryPath(appID), root.handle)}
 		info := gDBusNodeInfoLookupInterface(trayNodeInfo, cstr(trayMenuInterface))
 		m.registration = gDBusConnectionRegisterObject(bus, cstr(m.path), info, &launcherMenuVTable, root.handle, 0, &err)
 		if err != 0 {
@@ -82,7 +84,7 @@ func (w *window) setDockMenu(entries []driver.MenuEntry) {
 	m := root.dockMenu
 	m.owner = w
 	m.menu.set(entries)
-	m.publish(root.opts.ID)
+	m.publish()
 	m.layoutChanged()
 }
 
@@ -95,12 +97,12 @@ func (m *launcherMenu) layoutChanged() {
 	}
 }
 
-func (m *launcherMenu) publish(appID string) {
-	params := []uintptr{gVariantNewString(cstr(launcherEntryURI(appID))), menuDict([]uintptr{
+func (m *launcherMenu) publish() {
+	params := []uintptr{gVariantNewString(cstr(launcherEntryURI(m.appID))), menuDict([]uintptr{
 		menuDictEntry("quicklist", gVariantNewString(cstr(m.path))),
 	})}
 	var err uintptr
-	gDBusConnectionEmitSignal(m.bus, nil, cstr(launcherEntryPath(appID)), cstr("com.canonical.Unity.LauncherEntry"),
+	gDBusConnectionEmitSignal(m.bus, nil, cstr(launcherEntryPath(m.appID)), cstr("com.canonical.Unity.LauncherEntry"),
 		cstr("Update"), gVariantNewTuple(&params[0], 2), &err)
 	if err != 0 {
 		gErrorFree(err)
@@ -109,7 +111,7 @@ func (m *launcherMenu) publish(appID string) {
 
 func launcherChanged(conn, sender, path, iface, signal, params, data uintptr) {
 	if root := windowOf(data); root != nil && !root.closing.Load() && root.dockMenu != nil && variantString(params, 2) != "" {
-		root.dockMenu.publish(root.opts.ID)
+		root.dockMenu.publish()
 	}
 }
 
@@ -129,7 +131,7 @@ func (w *window) closeDockMenu() {
 	}
 	// libunity advertises an empty string when there is no quicklist.
 	m.path = ""
-	m.publish(root.opts.ID)
+	m.publish()
 	gDBusConnectionSignalUnsubscribe(m.bus, m.watch)
 	gDBusConnectionUnregisterObject(m.bus, m.registration)
 	root.dockMenu = nil
