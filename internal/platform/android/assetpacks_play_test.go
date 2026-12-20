@@ -116,3 +116,40 @@ func TestAssetPacksJava(t *testing.T) {
 		t.Fatalf("asset packs: %v\n%s", err, out)
 	}
 }
+
+// TestAssetPacksProguardKeepRules checks that runtime/play-review.pro keeps every Play Asset Delivery class and reflected method AssetPacks.java calls.
+func TestAssetPacksProguardKeepRules(t *testing.T) {
+	javaSrc, err := os.ReadFile("java/dev/oneo/nsgo/AssetPacks.java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proSrc, err := os.ReadFile("runtime/play-review.pro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	javaText, proText := string(javaSrc), string(proSrc)
+	for _, want := range []struct {
+		javaRef string
+		proRule string
+	}{
+		{`Class.forName("com.google.android.play.core.assetpacks.AssetPackManagerFactory")`, `com.google.android.play.core.assetpacks.AssetPackManagerFactory`},
+		{`getMethod("getInstance", Context.class)`, `getInstance(android.content.Context);`},
+		{`Class.forName("com.google.android.play.core.assetpacks.AssetPackManager")`, `com.google.android.play.core.assetpacks.AssetPackManager`},
+		{`getMethod("getPackLocations")`, `getPackLocations();`},
+		{`getMethod("registerListener", listener)`, `registerListener(com.google.android.play.core.assetpacks.AssetPackStateUpdateListener);`},
+		{`getMethod("fetch", java.util.List.class)`, `fetch(java.util.List);`},
+		{`Class.forName("com.google.android.play.core.assetpacks.AssetPackLocation")`, `com.google.android.play.core.assetpacks.AssetPackLocation`},
+		{`Class.forName("com.google.android.play.core.assetpacks.AssetPackState")`, `com.google.android.play.core.assetpacks.AssetPackState`},
+		{`getMethod("status")`, `public int status();`},
+		{`getMethod("name")`, `public java.lang.String name();`},
+		{`Class.forName("com.google.android.play.core.assetpacks.AssetPackStateUpdateListener")`, `com.google.android.play.core.assetpacks.AssetPackStateUpdateListener`},
+		{`case "onStateUpdate":`, `public void onStateUpdate(...);`},
+	} {
+		if !strings.Contains(javaText, want.javaRef) {
+			t.Errorf("AssetPacks.java missing expected reflection call %q", want.javaRef)
+		}
+		if !strings.Contains(proText, want.proRule) {
+			t.Errorf("runtime/play-review.pro missing keep rule %q for %q", want.proRule, want.javaRef)
+		}
+	}
+}

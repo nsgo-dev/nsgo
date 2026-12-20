@@ -34,8 +34,14 @@
     public *** fetch(java.util.List);
 }
 -keep class com.google.android.play.core.assetpacks.AssetPackLocation { public *; }
--keep class com.google.android.play.core.assetpacks.AssetPackState { public int status(); }
+-keep class com.google.android.play.core.assetpacks.AssetPackState {
+    public int status();
+    public java.lang.String name();
+}
 -keep interface com.google.android.play.core.assetpacks.AssetPackStateUpdateListener { *; }
+-keep interface com.google.android.play.core.listener.StateUpdatedListener {
+    public void onStateUpdate(...);
+}
 -keep class com.google.android.gms.tasks.Task { public *; }
 -keep interface com.google.android.gms.tasks.OnCompleteListener { *; }
 # Parcel instantiates these fields by name when values cross a Binder call.
