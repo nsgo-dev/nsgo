@@ -139,6 +139,7 @@ core.Shader{
 }
 ```
 
+- `RenderScale` dibuja los fotogramas con una fracción de los píxeles de la vista por lado, de más de 0 a 1, estirados sobre la caja: un fondo suave, como un degradado o nubes, se ve igual con la mitad de píxeles por una cuarta parte del trabajo de la GPU.
 - Un lienzo también puede sombrear: `d.DrawShader` sombrea un rectángulo, y `d.SetShader` sombrea las imágenes dibujadas después, como glifos de un atlas de campo de distancia:
 
 ```go

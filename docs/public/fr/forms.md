@@ -65,7 +65,7 @@ core.Scroll{Behavior: core.ScrollBehavior{
 - `ui.RadioGroup` et `ui.Radio` : un parmi quelques-uns.
 - `ui.Select` : un parmi beaucoup, dans une liste déroulante ou une feuille.
 - `ui.NumberInput` : un nombre avec `Min`, `Max`, `Step` et `Precision`.
-- `ui.DatePicker`, `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` et `ui.OtpInput`.
+- `ui.DatePicker` (`DefaultMonth` est le mois sur lequel s'ouvre un sélecteur vide), `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` et `ui.OtpInput` (`Validation: base.OtpInputAlphanumeric` accepte des lettres en plus des chiffres).
 
 ```go
 notifications := core.NewSignal(cx, true)

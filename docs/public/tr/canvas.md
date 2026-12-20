@@ -139,6 +139,7 @@ core.Shader{
 }
 ```
 
+- `RenderScale` kareleri görünümün piksellerinin kenar başına bir payıyla, 0'ın üstünden 1'e kadar çizer ve kutuya gerer: gradyan ya da bulutlar gibi yumuşak bir arka plan, GPU işinin dörtte biriyle yarı piksellerde aynı görünür.
 - Bir tuval de gölgelendirebilir: `d.DrawShader` bir dikdörtgeni gölgelendirir, `d.SetShader` ise ondan sonra çizilen görselleri, örneğin bir mesafe alanı atlasından glifleri gölgelendirir:
 
 ```go

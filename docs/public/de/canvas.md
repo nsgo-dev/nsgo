@@ -139,6 +139,7 @@ core.Shader{
 }
 ```
 
+- `RenderScale` zeichnet die Frames mit einem Anteil der Pixel der Ansicht je Seite, über 0 bis 1, über die Box gestreckt: Ein weicher Hintergrund, etwa ein Verlauf oder Wolken, sieht mit halb so vielen Pixeln gleich aus, für ein Viertel der GPU-Arbeit.
 - Auch eine Leinwand kann schattieren: `d.DrawShader` schattiert ein Rechteck, und `d.SetShader` schattiert die danach gezeichneten Bilder, etwa Glyphen aus einem Distanzfeld-Atlas:
 
 ```go

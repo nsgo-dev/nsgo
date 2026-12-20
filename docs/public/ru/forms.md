@@ -65,7 +65,7 @@ core.Scroll{Behavior: core.ScrollBehavior{
 - `ui.RadioGroup` и `ui.Radio`: один из нескольких вариантов.
 - `ui.Select`: один из многих, в выпадающем списке или листе.
 - `ui.NumberInput`: число с `Min`, `Max`, `Step` и `Precision`.
-- `ui.DatePicker`, `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` и `ui.OtpInput`.
+- `ui.DatePicker` (`DefaultMonth` — месяц, на котором открывается пустой), `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` и `ui.OtpInput` (`Validation: base.OtpInputAlphanumeric` принимает буквы наряду с цифрами).
 
 ```go
 notifications := core.NewSignal(cx, true)

@@ -139,6 +139,7 @@ core.Shader{
 }
 ```
 
+- `RenderScale` disegna i fotogrammi con una frazione dei pixel della vista per lato, da oltre 0 a 1, stirati sul riquadro: uno sfondo morbido, come un gradiente o delle nuvole, appare uguale con metà dei pixel per un quarto del lavoro della GPU.
 - Anche un canvas può applicare shader: `d.DrawShader` ombreggia un rettangolo, e `d.SetShader` le immagini disegnate dopo, come i glifi di un atlante a campo di distanza:
 
 ```go

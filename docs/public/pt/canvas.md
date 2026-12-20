@@ -139,6 +139,7 @@ core.Shader{
 }
 ```
 
+- `RenderScale` desenha os quadros com uma fração dos pixels da view por lado, de acima de 0 a 1, esticados sobre a caixa: um fundo suave, como um degradê ou nuvens, fica igual com metade dos pixels por um quarto do trabalho da GPU.
 - Um canvas também pode sombrear: `d.DrawShader` sombreia um retângulo, e `d.SetShader` sombreia as imagens desenhadas depois, como glifos de um atlas de campo de distância:
 
 ```go

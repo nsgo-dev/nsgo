@@ -65,7 +65,7 @@ core.Scroll{Behavior: core.ScrollBehavior{
 - `ui.RadioGroup` và `ui.Radio`: một trong vài lựa chọn.
 - `ui.Select`: một trong nhiều lựa chọn, trong menu thả xuống hoặc sheet.
 - `ui.NumberInput`: một số với `Min`, `Max`, `Step` và `Precision`.
-- `ui.DatePicker`, `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` và `ui.OtpInput`.
+- `ui.DatePicker` (`DefaultMonth` là tháng mở ra khi chưa có giá trị), `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` và `ui.OtpInput` (`Validation: base.OtpInputAlphanumeric` nhận cả chữ cái lẫn chữ số).
 
 ```go
 notifications := core.NewSignal(cx, true)

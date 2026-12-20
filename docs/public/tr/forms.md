@@ -65,7 +65,7 @@ core.Scroll{Behavior: core.ScrollBehavior{
 - `ui.RadioGroup` ve `ui.Radio`: birkaç seçenekten biri.
 - `ui.Select`: açılır menüde veya sayfada birçok seçenekten biri.
 - `ui.NumberInput`: `Min`, `Max`, `Step` ve `Precision` içeren bir sayı.
-- `ui.DatePicker`, `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` ve `ui.OtpInput`.
+- `ui.DatePicker` (`DefaultMonth` boşken açıldığı aydır), `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` ve `ui.OtpInput` (`Validation: base.OtpInputAlphanumeric` rakamların yanında harfleri de alır).
 
 ```go
 notifications := core.NewSignal(cx, true)

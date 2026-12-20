@@ -139,6 +139,7 @@ core.Shader{
 }
 ```
 
+- `RenderScale` vẽ khung hình với một phần số điểm ảnh của view mỗi chiều, từ trên 0 đến 1, kéo giãn lên hộp: một nền mềm, như dải màu hay mây, trông vẫn vậy với một nửa điểm ảnh mà GPU chỉ làm một phần tư công việc.
 - Canvas cũng dùng shader được: `d.DrawShader` tô một hình chữ nhật, và `d.SetShader` tô các ảnh vẽ sau đó, như glyph từ atlas trường khoảng cách:
 
 ```go

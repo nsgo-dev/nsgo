@@ -65,7 +65,7 @@ core.Scroll{Behavior: core.ScrollBehavior{
 - `ui.RadioGroup` dan `ui.Radio`: satu dari beberapa.
 - `ui.Select`: satu dari banyak, dalam dropdown atau sheet.
 - `ui.NumberInput`: angka dengan `Min`, `Max`, `Step`, dan `Precision`.
-- `ui.DatePicker`, `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput`, dan `ui.OtpInput`.
+- `ui.DatePicker` (`DefaultMonth` adalah bulan yang dibuka saat kosong), `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput`, dan `ui.OtpInput` (`Validation: base.OtpInputAlphanumeric` menerima huruf selain angka).
 
 ```go
 notifications := core.NewSignal(cx, true)

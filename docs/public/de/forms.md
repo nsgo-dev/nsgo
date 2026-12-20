@@ -65,7 +65,7 @@ core.Scroll{Behavior: core.ScrollBehavior{
 - `ui.RadioGroup` und `ui.Radio`: eins von wenigen.
 - `ui.Select`: eins von vielen, in einem Dropdown oder Sheet.
 - `ui.NumberInput`: eine Zahl mit `Min`, `Max`, `Step` und `Precision`.
-- `ui.DatePicker`, `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` und `ui.OtpInput`.
+- `ui.DatePicker` (`DefaultMonth` ist der Monat, mit dem ein leerer öffnet), `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput` und `ui.OtpInput` (`Validation: base.OtpInputAlphanumeric` nimmt Buchstaben wie Ziffern).
 
 ```go
 notifications := core.NewSignal(cx, true)

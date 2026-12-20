@@ -407,7 +407,11 @@ func inputPurpose(in *driver.InputConfig) (purpose, hints int32) {
 	case driver.AutoCompletePassword, driver.AutoCompleteNewPassword:
 		purpose = purposePassword
 	case driver.AutoCompleteOneTimeCode:
-		purpose = purposePIN
+		// GTK's PIN is digits only, so a code of letters too is free form.
+		purpose = purposeFreeForm
+		if in.KeyboardType == driver.KeyboardNumber {
+			purpose = purposePIN
+		}
 	default:
 		purpose = map[driver.KeyboardType]int32{driver.KeyboardEmail: purposeEmail, driver.KeyboardNumber: purposeDigits,
 			driver.KeyboardDecimal: purposeNumber, driver.KeyboardPhone: purposePhone, driver.KeyboardURL: purposeURL}[in.KeyboardType]

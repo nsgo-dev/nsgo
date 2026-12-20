@@ -139,6 +139,7 @@ core.Shader{
 }
 ```
 
+- `RenderScale` dessine les images à une part des pixels de la vue par côté, de plus de 0 à 1, étirées sur la boîte : un fond doux, comme un dégradé ou des nuages, a le même aspect avec deux fois moins de pixels par côté pour un quart du travail du GPU.
 - Un canevas peut aussi ombrer : `d.DrawShader` ombre un rectangle, et `d.SetShader` ombre les images dessinées ensuite, comme les glyphes d'un atlas en champ de distance :
 
 ```go

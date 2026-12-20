@@ -65,7 +65,7 @@ core.Scroll{Behavior: core.ScrollBehavior{
 - `ui.RadioGroup`과 `ui.Radio`: 몇 개 중 하나.
 - `ui.Select`: 많은 것 중 하나, 드롭다운이나 시트로.
 - `ui.NumberInput`: `Min`, `Max`, `Step`, `Precision`이 있는 숫자.
-- `ui.DatePicker`, `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput`, `ui.OtpInput`.
+- `ui.DatePicker`(`DefaultMonth`는 비어 있을 때 여는 달), `ui.TimeField`, `ui.ColorPicker`, `ui.TagInput`, `ui.OtpInput`(`Validation: base.OtpInputAlphanumeric`은 숫자와 함께 문자도 받습니다).
 
 ```go
 notifications := core.NewSignal(cx, true)

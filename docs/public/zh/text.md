@@ -73,6 +73,8 @@ core.Text{Spans: []core.Span{
 
 文本跟随用户的文字大小，除非设置了 `NoFontScaling`；`MaxFontSizeMultiplier` 限制放大倍数。
 
+`FontSmoothing: core.FontSmoothingAntialiased` 或 `antialiased` 类在 macOS 和 Web 上以灰度抗锯齿绘制更细的字形，如同 CSS 的 `-webkit-font-smoothing: antialiased`，但 macOS 的输入框保持系统的渲染；文本会继承它，`FontSmoothingAuto`（`subpixel-antialiased`）恢复平台的渲染。
+
 ## 选择
 
 `SelectableOn` 让用户选择和复制一段文本。设置了 `Selectable` 的 `View` 会让其中的文本像网页一样一起选择。`OnTextSelection` 以纯文本、Markdown 和 HTML 报告选区。

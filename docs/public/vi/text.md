@@ -73,6 +73,8 @@ core.Text{Spans: []core.Span{
 
 Văn bản theo cỡ chữ của người dùng trừ khi đặt `NoFontScaling`; `MaxFontSizeMultiplier` giới hạn nó.
 
+`FontSmoothing: core.FontSmoothingAntialiased`, hoặc lớp `antialiased`, vẽ glyph nhạt hơn với khử răng cưa thang xám trên macOS và web, như `-webkit-font-smoothing: antialiased` của CSS, dù ô nhập trên macOS vẫn giữ cách vẽ của hệ thống; văn bản kế thừa nó, và `FontSmoothingAuto` (`subpixel-antialiased`) trả lại cách vẽ của nền tảng.
+
 ## Vùng chọn
 
 `SelectableOn` cho người dùng chọn và sao chép văn bản. `View` có `Selectable` chọn các văn bản bên trong cùng lúc, như trang web. `OnTextSelection` báo vùng chọn dạng văn bản, Markdown và HTML.

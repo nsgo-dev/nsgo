@@ -73,6 +73,8 @@ core.Text{Spans: []core.Span{
 
 Metin, `NoFontScaling` ayarlanmadıkça kullanıcının metin boyutunu izler; `MaxFontSizeMultiplier` onu sınırlar.
 
+`FontSmoothing: core.FontSmoothingAntialiased` ya da `antialiased` sınıfı, CSS'in `-webkit-font-smoothing: antialiased` gibi, macOS'ta ve web'de gri tonlamalı kenar yumuşatmayla daha ince glifler çizer, ancak macOS'taki giriş alanları sistemin çizimini korur; metin bunu miras alır ve `FontSmoothingAuto` (`subpixel-antialiased`) platformun çizimine döner.
+
 ## Seçim
 
 `SelectableOn`, kullanıcının bir metni seçip kopyalamasına izin verir. `Selectable` içeren bir `View`, bir web sayfası gibi metinlerini birlikte seçer. `OnTextSelection` seçimi metin, Markdown ve HTML olarak bildirir.

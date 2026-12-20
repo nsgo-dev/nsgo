@@ -73,6 +73,8 @@ core.Text{Spans: []core.Span{
 
 Текст следует размеру текста пользователя, если не задан `NoFontScaling`; `MaxFontSizeMultiplier` его ограничивает.
 
+`FontSmoothing: core.FontSmoothingAntialiased` или класс `antialiased` рисует более светлые глифы со сглаживанием в оттенках серого на macOS и в вебе, как `-webkit-font-smoothing: antialiased` в CSS, хотя поля ввода на macOS сохраняют отрисовку системы; текст наследует его, а `FontSmoothingAuto` (`subpixel-antialiased`) возвращает отрисовку платформы.
+
 ## Выделение
 
 `SelectableOn` позволяет пользователю выделять и копировать текст. `View` с `Selectable` выделяет свои тексты вместе, как веб-страница. `OnTextSelection` сообщает выделение как текст, Markdown и HTML.

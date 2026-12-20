@@ -139,6 +139,7 @@ core.Shader{
 }
 ```
 
+- `RenderScale` menggambar frame dengan sebagian piksel tampilan per sisi, dari di atas 0 sampai 1, yang direntangkan di atas kotaknya: latar lembut, seperti gradien atau awan, terlihat sama dengan separuh piksel untuk seperempat kerja GPU.
 - Kanvas juga bisa memakai shader: `d.DrawShader` mewarnai persegi panjang, dan `d.SetShader` mewarnai gambar yang digambar setelahnya, seperti glyph dari atlas distance field:
 
 ```go

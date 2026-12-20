@@ -4,6 +4,7 @@ package apple
 
 import (
 	"math"
+	"runtime"
 	"slices"
 	"strings"
 	"structs"
@@ -1992,9 +1993,11 @@ func (l *Layout) drawGlyphs(ctx uintptr, viewHeight float64, box CGRect) {
 	}
 }
 
-// antialiased reports whether t or a span of it draws its glyphs without
-// font smoothing.
+// antialiased reports whether t or a span of it draws its glyphs without font smoothing. Only macOS smooths fonts, so iOS and tvOS keep their faster frame and direct paths.
 func antialiased(t *driver.AttributedText) bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
 	if t.Style.Antialiased {
 		return true
 	}

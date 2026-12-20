@@ -77,7 +77,7 @@ core.Text{Spans: []core.Span{
 
 Text follows the user's text size unless `NoFontScaling` is set; `MaxFontSizeMultiplier` caps it.
 
-`FontSmoothing: core.FontSmoothingAntialiased`, or the `antialiased` class, draws lighter grayscale-antialiased glyphs on macOS and the web, as CSS's `-webkit-font-smoothing: antialiased`; text inherits it, and `FontSmoothingAuto` (`subpixel-antialiased`) restores the platform's rendering.
+`FontSmoothing: core.FontSmoothingAntialiased`, or the `antialiased` class, draws lighter grayscale-antialiased glyphs on macOS and the web, as CSS's `-webkit-font-smoothing: antialiased`, though macOS's inputs keep the system's rendering; text inherits it, and `FontSmoothingAuto` (`subpixel-antialiased`) restores the platform's rendering.
 
 ## Selection
 

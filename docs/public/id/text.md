@@ -73,6 +73,8 @@ core.Text{Spans: []core.Span{
 
 Teks mengikuti ukuran teks pengguna kecuali `NoFontScaling` diatur; `MaxFontSizeMultiplier` membatasinya.
 
+`FontSmoothing: core.FontSmoothingAntialiased`, atau kelas `antialiased`, menggambar glyph yang lebih ringan dengan antialiasing skala abu-abu di macOS dan web, seperti `-webkit-font-smoothing: antialiased` di CSS, meski input di macOS tetap memakai rendering sistem; teks mewarisinya, dan `FontSmoothingAuto` (`subpixel-antialiased`) mengembalikan rendering platform.
+
 ## Seleksi
 
 `SelectableOn` memungkinkan pengguna memilih dan menyalin teks. `View` dengan `Selectable` memilih teks-teksnya bersama, seperti halaman web. `OnTextSelection` melaporkan seleksi sebagai teks, Markdown, dan HTML.

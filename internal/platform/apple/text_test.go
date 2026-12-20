@@ -1422,6 +1422,9 @@ func TestUTF16OffsetsValidAndInvalidUTF8(t *testing.T) {
 // darkens the stems, so it inks less, and an antialiased span only its own
 // glyphs.
 func TestAntialiasedTextDrawsWithoutFontSmoothing(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only macOS smooths fonts")
+	}
 	initCGBitmap()
 	var allows func(ctx uintptr, allow bool)
 	purego.RegisterLibFunc(&allows, load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"), "CGContextSetAllowsFontSmoothing")

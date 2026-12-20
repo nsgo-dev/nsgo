@@ -65,7 +65,7 @@ core.Scroll{Behavior: core.ScrollBehavior{
 - `ui.RadioGroup` と `ui.Radio`：いくつかから 1 つ。
 - `ui.Select`：多くから 1 つ、ドロップダウンかシートで。
 - `ui.NumberInput`：`Min`、`Max`、`Step`、`Precision` つきの数値。
-- `ui.DatePicker`、`ui.TimeField`、`ui.ColorPicker`、`ui.TagInput`、`ui.OtpInput`。
+- `ui.DatePicker`（`DefaultMonth` は空のときに開く月）、`ui.TimeField`、`ui.ColorPicker`、`ui.TagInput`、`ui.OtpInput`（`Validation: base.OtpInputAlphanumeric` で数字に加えて英字も受け付けます）。
 
 ```go
 notifications := core.NewSignal(cx, true)

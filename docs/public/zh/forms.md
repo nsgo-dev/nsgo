@@ -65,7 +65,7 @@ core.Scroll{Behavior: core.ScrollBehavior{
 - `ui.RadioGroup` 和 `ui.Radio`：几项中选一项。
 - `ui.Select`：多项中选一项，用下拉菜单或底部面板。
 - `ui.NumberInput`：数字，带 `Min`、`Max`、`Step` 和 `Precision`。
-- `ui.DatePicker`、`ui.TimeField`、`ui.ColorPicker`、`ui.TagInput` 和 `ui.OtpInput`。
+- `ui.DatePicker`（`DefaultMonth` 是为空时打开的月份）、`ui.TimeField`、`ui.ColorPicker`、`ui.TagInput` 和 `ui.OtpInput`（`Validation: base.OtpInputAlphanumeric` 除数字外也接受字母）。
 
 ```go
 notifications := core.NewSignal(cx, true)

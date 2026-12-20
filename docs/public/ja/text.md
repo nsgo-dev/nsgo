@@ -73,6 +73,8 @@ core.Text{Spans: []core.Span{
 
 テキストはユーザーの文字サイズに従います（`NoFontScaling` を除く）。`MaxFontSizeMultiplier` で上限を設けます。
 
+`FontSmoothing: core.FontSmoothingAntialiased` または `antialiased` クラスは、CSS の `-webkit-font-smoothing: antialiased` と同じく、macOS と Web でグレースケールのアンチエイリアスによる細めのグリフを描きます（macOS の入力欄はシステムの描画のままです）。テキストはこれを継承し、`FontSmoothingAuto`（`subpixel-antialiased`）でプラットフォームの描画に戻ります。
+
 ## 選択
 
 `SelectableOn` でテキストを選択・コピーできるようにします。`Selectable` を付けた `View` は、Web ページのように中のテキストをまとめて選択します。`OnTextSelection` は選択範囲をテキスト、Markdown、HTML で報告します。

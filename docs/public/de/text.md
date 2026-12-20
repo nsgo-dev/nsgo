@@ -73,6 +73,8 @@ core.Text{Spans: []core.Span{
 
 Text folgt der Textgröße des Nutzers, außer mit `NoFontScaling`; `MaxFontSizeMultiplier` begrenzt sie.
 
+`FontSmoothing: core.FontSmoothingAntialiased` oder die Klasse `antialiased` zeichnet hellere, graustufen-geglättete Glyphen auf macOS und im Web, wie CSS' `-webkit-font-smoothing: antialiased`, wobei Eingabefelder auf macOS die Darstellung des Systems behalten; Text erbt es, und `FontSmoothingAuto` (`subpixel-antialiased`) stellt die Darstellung der Plattform wieder her.
+
 ## Auswahl
 
 `SelectableOn` lässt den Nutzer einen Text auswählen und kopieren. Eine `View` mit `Selectable` wählt ihre Texte gemeinsam aus, wie eine Webseite. `OnTextSelection` meldet die Auswahl als Text, Markdown und HTML.
