@@ -110,7 +110,7 @@ func (t *Tree) beginPageMotion(stack, last, top, page *node, closing, shader boo
 	t.pageMotions[stack] = m
 	if !closing && !native && (shared || fade || slide) && !last.deleted && last.screen != nil {
 		m.under = last
-		last.screen.under = true
+		t.setUnder(last, true)
 	}
 	if shared {
 		// Save the source before the next layout hides it. The destination is read after layout, including on a pop to an already mounted page.
@@ -244,7 +244,7 @@ func (t *Tree) endPageMotion(stack *node, m *pageMotion, notify bool) {
 		}
 	}
 	if u := m.under; u != nil && u.screen != nil {
-		u.screen.under = false
+		t.setUnder(u, false)
 		if !stack.deleted {
 			t.showTop(stack)
 		}
@@ -258,5 +258,14 @@ func (t *Tree) endPageMotion(stack *node, m *pageMotion, notify bool) {
 		} else {
 			t.within(stack.owner, m.done)
 		}
+	}
+}
+
+// setUnder keeps page n shown under a push, without input, or lets it go.
+func (t *Tree) setUnder(n *node, under bool) {
+	n.screen.under = under
+	t.keysChanged = true
+	if !n.deleted {
+		t.restyle(n)
 	}
 }

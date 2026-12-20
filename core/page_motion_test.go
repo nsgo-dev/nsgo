@@ -389,3 +389,17 @@ func TestAPushedFadeCrossFadesOverThePageUnder(t *testing.T) {
 		}
 	}
 }
+
+func TestThePageUnderAPushTakesNoInput(t *testing.T) {
+	h, pushed, _ := motionStack(t, Environment{OS: OSWindows}, ScreenDefault)
+	pushed.Set(true)
+	b := h.commit()
+	main := h.find("main")
+	if main.screen.hidden || main.style.PointerEvents != PointerEventsNone {
+		t.Fatalf("the page underneath shows %v with pointer events %v, want shown without them", !main.screen.hidden, main.style.PointerEvents)
+	}
+	finishPage(t, h, b)
+	if main.style.PointerEvents == PointerEventsNone {
+		t.Fatal("the page underneath kept its pointer events off after the slide")
+	}
+}

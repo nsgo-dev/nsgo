@@ -279,7 +279,7 @@ type KeyOptions struct {
 //
 // A single-stroke binding fires once while the key is held, and not while the view with the keyboard focus uses the key itself, a text input its editing keys, a button Return and Space, a slider or a tab bar its arrows (KeyAuto); for a sequence, KeyWhen applies to its first stroke. OnKeyWith says else. A control that binds its own keys while it has the focus binds them with KeyNotEditing, or the focus it holds would keep them from it.
 //
-// What the owner shows are the views of the nearest owner at or above it that has any. The binding rests while none of them shows: in a Holder's content no place shows, under a DisplayNone view such as a navigation stack's screen below the top, in a dismissed modal. While a modal is shown it rests too if any of them is outside the topmost modal, as the page under a dialog is, unless KeyOptions.OverModals. It fires again once they show, without binding it again.
+// What the owner shows are the views of the nearest owner at or above it that has any. The binding rests while none of them shows: in a Holder's content no place shows, under a DisplayNone view such as a navigation stack's screen below the top, on a page a push is covering, in a dismissed modal. While a modal is shown it rests too if any of them is outside the topmost modal, as the page under a dialog is, unless KeyOptions.OverModals. It fires again once they show, without binding it again.
 func (cx *Scope) OnKey(key string, fn func()) { cx.OnKeyWith(key, KeyOptions{}, fn) }
 
 // OnKeyWith is OnKey firing as opts say.
@@ -854,7 +854,7 @@ func (t *Tree) keyPlacesOf(round uint64) *keyPlaces {
 	p.modal = len(hosts) > 1
 	var walk func(n *node, above bool)
 	walk = func(n *node, above bool) {
-		if n.deleted || n.style.Display == DisplayNone || n.hoist != nil && n.hoist.dismissed {
+		if n.deleted || n.style.Display == DisplayNone || n.hoist != nil && n.hoist.dismissed || n.screen != nil && n.screen.under {
 			return
 		}
 		if n == top || n.hoist != nil && n.hoist.topmost() && slices.Contains(hosts, n.hoist.host) {

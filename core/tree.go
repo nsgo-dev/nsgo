@@ -2021,7 +2021,7 @@ func (t *Tree) restyle(n *node) bool {
 	// Fast path: static view sharing its interned base style directly, or a
 	// classed view with no inline style sharing its resolved normal class style.
 	if n.dyn == nil && !n.hasFlag(flagBaseOwned) && n.env == nil &&
-		(n.screen == nil || !n.screen.hidden) && len(t.suspended) == 0 && !n.hasParentSpacing() {
+		(n.screen == nil || !n.screen.hidden && !n.screen.under) && len(t.suspended) == 0 && !n.hasParentSpacing() {
 		var shared *Style
 		switch {
 		case n.cls == nil:
@@ -2096,6 +2096,10 @@ func (t *Tree) restyle(n *node) bool {
 	n.covered = n.screen != nil && n.screen.hidden && t.sscratch.Display != DisplayNone
 	if n.covered {
 		t.sscratch.Display = DisplayNone
+	}
+	if n.screen != nil && n.screen.under {
+		// A page a push covers shows until the motion ends but takes no input.
+		t.sscratch.PointerEvents = PointerEventsNone
 	}
 	if len(t.suspended) > 0 && t.suspendedIn(n) {
 		t.sscratch.Display = DisplayNone
