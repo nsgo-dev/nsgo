@@ -34,49 +34,126 @@ func Cardinal(lang string, n float64) Category { return cardinalCategory(lang, n
 // other in English (1st, 2nd, 3rd, 4th).
 func Ordinal(lang string, n float64) Category { return ordinalCategory(lang, n) }
 
-func formatDecimal(lang string, n float64, minFrac, maxFrac int, group, percent bool) string {
-	return cldr.FormatNumber(lang, n, cldr.NumberOptions{MinFraction: minFrac, MaxFraction: maxFrac, NoGroup: !group, Percent: percent})
-}
+// SignDisplay controls when FormatNumberWith writes a sign.
+type SignDisplay = cldr.SignDisplay
+
+const (
+	// SignAuto writes a minus sign for negative non-zero numbers; zero
+	// (including negative zero after rounding) and NaN are unsigned.
+	SignAuto = cldr.SignAuto
+	// SignAlways writes a sign for every number, including zero and NaN.
+	SignAlways = cldr.SignAlways
+	// SignExceptZero writes a sign for non-zero numbers (including
+	// infinities), leaving zero and NaN unsigned.
+	SignExceptZero = cldr.SignExceptZero
+	// SignNever writes no sign.
+	SignNever = cldr.SignNever
+)
+
+// RoundingPriority chooses between fraction-digit and significant-digit
+// rounding when both are configured in NumberOptions.
+type RoundingPriority = cldr.RoundingPriority
+
+const (
+	// RoundingAuto uses significant digits when set, otherwise fraction digits.
+	RoundingAuto = cldr.RoundingAuto
+	// RoundingMorePrecision picks whichever of fraction-digit and
+	// significant-digit rounding keeps more precision (smaller rounding
+	// magnitude; significant digits win on a tie).
+	RoundingMorePrecision = cldr.RoundingMorePrecision
+	// RoundingLessPrecision picks whichever of fraction-digit and
+	// significant-digit rounding keeps less precision (larger rounding
+	// magnitude; fraction digits win on a tie).
+	RoundingLessPrecision = cldr.RoundingLessPrecision
+)
+
+// NumberOptions configures FormatNumberWith.
+// Its zero value formats up to three fraction digits, grouped, with SignAuto.
+type NumberOptions = cldr.NumberOptions
 
 // FormatNumber writes n in lang's way, with up to three fraction digits
 // and grouped, in the digits, symbols and grouping of its default
 // numbering system by CLDR: 1,234.5 in English, 1.234,5 in German,
 // ١٬٢٣٤٫٥ in Egyptian Arabic, −2 in Swedish.
-func FormatNumber(lang string, n float64) string { return formatDecimal(lang, n, 0, 3, true, false) }
+func FormatNumber(lang string, n float64) string {
+	return cldr.FormatNumber(lang, n, cldr.NumberOptions{})
+}
+
+// FormatNumberWith writes n in lang's way according to o: fraction digits,
+// significant digits, rounding priority, sign display, grouping and percent.
+func FormatNumberWith(lang string, n float64, o NumberOptions) string {
+	return cldr.FormatNumber(lang, n, o)
+}
 
 // FormatInteger writes n rounded to an integer in lang's way.
-func FormatInteger(lang string, n float64) string { return formatDecimal(lang, n, 0, 0, true, false) }
+func FormatInteger(lang string, n float64) string {
+	return cldr.FormatNumber(lang, n, cldr.NumberOptions{Integer: true})
+}
 
 // FormatPercent writes n, a fraction, as a percentage in lang's way: 25%
 // in English for 0.25, 25 % in German.
-func FormatPercent(lang string, n float64) string { return formatDecimal(lang, n, 0, 0, true, true) }
+func FormatPercent(lang string, n float64) string {
+	return cldr.FormatNumber(lang, n, cldr.NumberOptions{Percent: true})
+}
 
 // FormatNumberSkeleton writes n in lang's way by an ICU number skeleton,
-// as a message's {n, number, ::.00} does: of its stems percent, integer,
-// the fraction digits (.00 two, .0# one or two) and group-off.
+// as a message's {n, number, ::.00} does: percent, integer, fraction digits
+// (.00 two, .0# one or two), significant digits (@@@ three, @@# two or three,
+// @@+ at least two), sign display (sign-auto, sign-always, sign-except-zero,
+// sign-never) and group-off.
 func FormatNumberSkeleton(lang string, n float64, skeleton string) string {
-	percent := false
-	group := true
-	minFrac, maxFrac := 0, 3
-	setFrac := false
+	var o cldr.NumberOptions
 	for stem := range strings.FieldsSeq(skeleton) {
 		switch {
 		case stem == "percent":
-			percent = true
-			if !setFrac {
-				maxFrac = 0
-			}
+			o.Percent = true
 		case stem == "integer", stem == "precision-integer":
-			minFrac, maxFrac, setFrac = 0, 0, true
+			o.Integer = true
+			o.MinFraction, o.MaxFraction = 0, 0
 		case stem == "group-off":
-			group = false
+			o.NoGroup = true
+		case stem == "sign-auto":
+			o.SignDisplay = SignAuto
+		case stem == "sign-always":
+			o.SignDisplay = SignAlways
+		case stem == "sign-except-zero":
+			o.SignDisplay = SignExceptZero
+		case stem == "sign-never":
+			o.SignDisplay = SignNever
 		case strings.HasPrefix(stem, "."):
-			minFrac = strings.Count(stem, "0")
-			maxFrac = len(stem) - 1
-			setFrac = true
+			minFrac := strings.Count(stem[1:], "0")
+			maxFrac := len(stem) - 1
+			if maxFrac == 0 {
+				o.Integer = true
+				o.MinFraction, o.MaxFraction = 0, 0
+			} else {
+				o.Integer = false
+				o.MinFraction, o.MaxFraction = minFrac, maxFrac
+			}
+		case strings.HasPrefix(stem, "@"):
+			if minSig, maxSig, ok := parseSignificantStem(stem); ok {
+				o.MinSignificant, o.MaxSignificant = minSig, maxSig
+			}
 		}
 	}
-	return formatDecimal(lang, n, minFrac, maxFrac, group, percent)
+	return cldr.FormatNumber(lang, n, o)
+}
+
+func parseSignificantStem(stem string) (minSig, maxSig int, ok bool) {
+	rest := strings.TrimLeft(stem, "@")
+	minSig = len(stem) - len(rest)
+	if minSig == 0 {
+		return 0, 0, false
+	}
+	switch {
+	case rest == "+":
+		return minSig, 21, minSig <= 21
+	case strings.TrimLeft(rest, "#") == "":
+		maxSig = len(stem)
+		return minSig, maxSig, maxSig <= 21
+	default:
+		return 0, 0, false
+	}
 }
 
 // Style is the length of a date or a time as CLDR's patterns write it.

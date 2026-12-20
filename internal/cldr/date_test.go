@@ -216,3 +216,29 @@ func TestYearFields(t *testing.T) {
 		}
 	}
 }
+
+// TestTraditionalChineseHourSuffix confirms zh-TW, zh-HK and zh-MO write
+// standalone hours with Traditional 時 while zh-CN and zh-SG keep Simplified 时.
+func TestTraditionalChineseHourSuffix(t *testing.T) {
+	at := time.Date(2026, 1, 5, 15, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		locale string
+		o      DateOptions
+		want   string
+	}{
+		{"zh-TW", DateOptions{Skeleton: "H"}, "15時"},
+		{"zh-HK", DateOptions{Skeleton: "H"}, "15時"},
+		{"zh-MO", DateOptions{Skeleton: "H"}, "15時"},
+		{"zh-Hant", DateOptions{Skeleton: "H"}, "15時"},
+		{"zh-TW-u-hc-h23", DateOptions{Skeleton: "j"}, "15時"},
+		{"zh-HK-u-hc-h23", DateOptions{Skeleton: "j"}, "15時"},
+		{"zh-MO-u-hc-h23", DateOptions{Skeleton: "j"}, "15時"},
+		{"zh-CN", DateOptions{Skeleton: "H"}, "15时"},
+		{"zh-SG", DateOptions{Skeleton: "H"}, "15时"},
+		{"zh-Hans", DateOptions{Skeleton: "H"}, "15时"},
+	} {
+		if got := FormatDate(c.locale, at, c.o); got != c.want {
+			t.Errorf("FormatDate(%q, %+v) = %q, want %q", c.locale, c.o, got, c.want)
+		}
+	}
+}

@@ -64,6 +64,11 @@ func TestArgsPercentSkeleton(t *testing.T) {
 		{"{rate, number, ::.00}", false},
 		{"{rate, number, ::integer}", false},
 		{"{rate, number, ::group-off .0#}", false},
+		{"{rate, number, ::sign-always .00}", false},
+		{"{rate, number, ::sign-except-zero @@@}", false},
+		{"{rate, number, ::sign-never @@#}", false},
+		{"{rate, number, ::sign-auto @@+}", false},
+		{"{rate, number, ::percent sign-always}", true},
 	} {
 		parts, err := Parse(tc.msg)
 		if err != nil {
@@ -76,6 +81,16 @@ func TestArgsPercentSkeleton(t *testing.T) {
 		}
 		if (got&UsePercent != 0) != tc.wantPercent {
 			t.Errorf("%q: UsePercent = %v, want %v (uses=%v)", tc.msg, got&UsePercent != 0, tc.wantPercent, got)
+		}
+	}
+	for _, bad := range []string{
+		"{n, number, ::#@}",
+		"{n, number, ::@@+#}",
+		"{n, number, ::@@@@@@@@@@@@@@@@@@@@@@}",
+		"{n, number, ::sign-unknown}",
+	} {
+		if _, err := Parse(bad); err == nil {
+			t.Errorf("Parse(%q) succeeded, want error", bad)
 		}
 	}
 }

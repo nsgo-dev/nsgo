@@ -355,8 +355,8 @@ func numberFormats(files map[string][]byte, locales []string, parentOf func(stri
 		if minGroup == "" {
 			minGroup = "1"
 		}
-		f := fmt.Sprintf("%q, %q, %q, %q, %q, %q, %d, %d, %s, %q, %q, %q, %q, %d, %d",
-			digits, sym["decimal"], sym["group"], sym["minusSign"], sym["nan"], sym["infinity"],
+		f := fmt.Sprintf("%q, %q, %q, %q, %q, %q, %q, %d, %d, %s, %q, %q, %q, %q, %d, %d",
+			digits, sym["decimal"], sym["group"], sym["minusSign"], sym["plusSign"], sym["nan"], sym["infinity"],
 			d.primary, d.secondary, minGroup, p.prefix, p.suffix, p.negPrefix, p.negSuffix, p.primary, p.secondary)
 		at, ok := seen[f]
 		if !ok {

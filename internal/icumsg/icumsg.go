@@ -218,13 +218,27 @@ func checkNumberStyle(style string) error {
 	}
 	for stem := range strings.FieldsSeq(skel) {
 		switch {
-		case stem == "integer", stem == "precision-integer", stem == "percent", stem == "group-off":
+		case stem == "integer", stem == "precision-integer", stem == "percent", stem == "group-off",
+			stem == "sign-auto", stem == "sign-always", stem == "sign-except-zero", stem == "sign-never":
 		case len(stem) > 1 && stem[0] == '.' && strings.Trim(stem[1:], "0#") == "":
+		case isSignificantStem(stem):
 		default:
-			return fmt.Errorf("number skeleton stem %q is not supported: use percent, integer, .00, .0# or group-off", stem)
+			return fmt.Errorf("number skeleton stem %q is not supported: use percent, integer, .00, .0#, @@@, sign-always or group-off", stem)
 		}
 	}
 	return nil
+}
+
+func isSignificantStem(stem string) bool {
+	if !strings.HasPrefix(stem, "@") {
+		return false
+	}
+	rest := strings.TrimLeft(stem, "@")
+	minSig := len(stem) - len(rest)
+	if rest == "+" {
+		return minSig >= 1 && minSig <= 21
+	}
+	return strings.TrimLeft(rest, "#") == "" && len(stem) <= 21
 }
 
 // checkDateStyle checks a date or time argument's style: short, medium,
