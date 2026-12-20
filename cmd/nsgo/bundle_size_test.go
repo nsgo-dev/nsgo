@@ -90,6 +90,53 @@ func TestListedPackagesCoreFeatures(t *testing.T) {
 	}
 }
 
+func TestListedPackagesCoreFeaturesScansInternalMainPackage(t *testing.T) {
+	mainDir := t.TempDir()
+	depDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(mainDir, "main.go"), []byte("package main\nimport \"github.com/nsgo-dev/nsgo/core\"\nvar _ = core.Notification{Icon: core.ImageSource{}, Image: core.ImageSource{}}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(depDir, "dep.go"), []byte("package dep\nimport \"github.com/nsgo-dev/nsgo/core\"\nvar _ = core.Image{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A dependency under nsgo/internal/ must still be skipped so framework internals do not trigger optional features.
+	plainDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(plainDir, "main.go"), []byte("package main\nimport \"github.com/nsgo-dev/nsgo/core\"\nvar _ = core.Text{Content: \"hi\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gotDep := listedPackagesCoreFeatures([]licensePackage{
+		{
+			ImportPath: "example.com/app",
+			Dir:        plainDir,
+			GoFiles:    []string{"main.go"},
+			Imports:    []string{corePath},
+		},
+		{
+			ImportPath: nsgoModule + "/internal/platform/windows",
+			Dir:        depDir,
+			GoFiles:    []string{"dep.go"},
+			Imports:    []string{corePath},
+			DepOnly:    true,
+		},
+	}, nil)
+	if gotDep.imageDecode {
+		t.Fatalf("internal dependency triggered imageDecode (%+v)", gotDep)
+	}
+
+	// A non-dependency main package under nsgo/internal/ (such as internal/testhost/testdata fixtures) must have its own feature usage scanned.
+	gotMain := listedPackagesCoreFeatures([]licensePackage{
+		{
+			ImportPath: nsgoModule + "/internal/testhost/testdata/notificationpictures",
+			Dir:        mainDir,
+			GoFiles:    []string{"main.go"},
+			Imports:    []string{corePath},
+		},
+	}, nil)
+	if !gotMain.imageDecode {
+		t.Fatalf("internal main package missed imageDecode (%+v)", gotMain)
+	}
+}
+
 func TestListedPackagesCoreFeaturesEffortPicker(t *testing.T) {
 	chatDir, err := filepath.Abs(filepath.Join("..", "..", "ui", "chat"))
 	if err != nil {
