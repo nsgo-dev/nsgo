@@ -2902,6 +2902,7 @@ func setViewProps(v *view, p *driver.ViewProps) {
 	setAttr(el, "aria-pressed", flag(p.Pressed))
 	setAttr(el, "aria-busy", flag(p.Busy))
 	setAttr(el, "aria-invalid", flag(p.Invalid))
+	setAttr(el, "aria-current", p.Current.String())
 	expanded := ""
 	if p.Expandable {
 		expanded = strconv.FormatBool(p.Expanded)

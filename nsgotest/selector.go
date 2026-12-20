@@ -520,6 +520,8 @@ func (v *View) matchesState(want string) bool {
 		return false
 	case "busy":
 		return v.Props.Busy
+	case "current":
+		return v.Props.Current != driver.AccessibilityCurrentNone
 	}
 	return false
 }

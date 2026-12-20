@@ -52,6 +52,8 @@ type ViewProps struct {
 	Invalid    bool
 	Expandable bool
 	Expanded   bool
+	// Current marks the current item of a set (aria-current), which "state:current" finds.
+	Current core.AccessibilityCurrent
 	// Position is where the view is among the rows or items around it.
 	Position core.AccessibilityPosition
 	// Value is a range's or a textual element's value.
@@ -194,6 +196,7 @@ func viewProps(p driver.ViewProps) ViewProps {
 		Invalid:          p.Invalid,
 		Expandable:       p.Expandable,
 		Expanded:         p.Expanded,
+		Current:          p.Current,
 		Position:         p.Position,
 		Value:            p.Value,
 		Accessible:       p.Accessible,
@@ -253,6 +256,7 @@ func (p ViewProps) driverProps() driver.ViewProps {
 		Invalid:          p.Invalid,
 		Expandable:       p.Expandable,
 		Expanded:         p.Expanded,
+		Current:          p.Current,
 		Position:         p.Position,
 		Value:            p.Value,
 		Accessible:       p.Accessible,

@@ -292,6 +292,8 @@ type (
 	// AccessibilityOrientation is the axis an element runs along for screen
 	// readers (aria-orientation), as a slider's track.
 	AccessibilityOrientation = driver.AccessibilityOrientation
+	// AccessibilityCurrent marks the current item of a set for screen readers (ARIA's aria-current): a pagination's page, a wizard's step.
+	AccessibilityCurrent = driver.AccessibilityCurrent
 	// LiveRegion says how screen readers announce changes of a view's label and
 	// text (accessibilityLiveRegion).
 	LiveRegion = driver.LiveRegion
@@ -976,6 +978,16 @@ const (
 	AccessibilityOrientationNone = driver.AccessibilityOrientationNone
 	AccessibilityHorizontal      = driver.AccessibilityHorizontal
 	AccessibilityVertical        = driver.AccessibilityVertical
+)
+
+const (
+	AccessibilityCurrentNone     = driver.AccessibilityCurrentNone
+	AccessibilityCurrentTrue     = driver.AccessibilityCurrentTrue
+	AccessibilityCurrentPage     = driver.AccessibilityCurrentPage
+	AccessibilityCurrentStep     = driver.AccessibilityCurrentStep
+	AccessibilityCurrentLocation = driver.AccessibilityCurrentLocation
+	AccessibilityCurrentDate     = driver.AccessibilityCurrentDate
+	AccessibilityCurrentTime     = driver.AccessibilityCurrentTime
 )
 
 const (

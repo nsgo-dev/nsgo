@@ -279,3 +279,34 @@ func TestLayoutTreeReadsTheViewsAsATree(t *testing.T) {
 		t.Errorf("title is a %v", byID["title"].View.Kind)
 	}
 }
+
+// A view's AccessibilityCurrent reaches its props, as a pagination moves its current page, and "state:current" finds the current item.
+func TestTheCurrentItemIsQueried(t *testing.T) {
+	var page *core.Signal[int]
+	app := Start(t, func(cx *core.Scope) core.Node {
+		page = core.NewSignal(cx, 1)
+		var pages []core.Node
+		for i := 1; i <= 3; i++ {
+			pages = append(pages, core.View{TestID: fmt.Sprintf("page%d", i), Role: core.RoleButton, OnPress: func(core.PressEvent) {},
+				Style: core.Style{Height: core.Pt(20)},
+				AccessibilityCurrent: func() core.AccessibilityCurrent {
+					if page.Get() == i {
+						return core.AccessibilityCurrentPage
+					}
+					return core.AccessibilityCurrentNone
+				}})
+		}
+		return core.View{Children: pages}
+	})
+	if got := app.Find("state:current").Props.TestID; got != "page1" {
+		t.Errorf("state:current found %q, want page1", got)
+	}
+	page.Set(3)
+	app.Settle()
+	if got := app.Find("role:button >> nth=2").Props.Current; got != core.AccessibilityCurrentPage || got.String() != "page" {
+		t.Errorf("the third page's current is %v (%q)", got, got.String())
+	}
+	if got := app.Query("state:current"); len(got) != 1 || got[0].Props.TestID != "page3" {
+		t.Errorf("state:current found %d views after the page moved", len(got))
+	}
+}

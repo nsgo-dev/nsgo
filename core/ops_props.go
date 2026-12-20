@@ -51,6 +51,7 @@ const (
 	epAccessibilityElementsHidden
 	epLiveRegion
 	epAccessibilityOrientation
+	epAccessibilityCurrent
 	epLabelFor
 	epLabelledBy
 	epDescribedBy
@@ -294,6 +295,9 @@ func PropAccessibilityElementsHidden(hidden bool) ElementProp {
 func PropLiveRegion(r LiveRegion) ElementProp { return ElementProp{kind: epLiveRegion, num: uint64(r)} }
 func PropAccessibilityOrientation(o AccessibilityOrientation) ElementProp {
 	return ElementProp{kind: epAccessibilityOrientation, num: uint64(o)}
+}
+func PropAccessibilityCurrent(c AccessibilityCurrent) ElementProp {
+	return ElementProp{kind: epAccessibilityCurrent, num: uint64(c)}
 }
 func PropLabelFor(ref *Ref) ElementProp       { return ElementProp{kind: epLabelFor, val: ref} }
 func PropLabelledBy(refs []*Ref) ElementProp  { return ElementProp{kind: epLabelledBy, val: refs} }
@@ -1227,6 +1231,13 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 			return 0
 		}
 		n.ownProps().LiveRegion = lr
+		return edTouch
+	case epAccessibilityCurrent:
+		c := AccessibilityCurrent(prop.num)
+		if n.props.Current == c {
+			return 0
+		}
+		n.ownProps().Current = c
 		return edTouch
 	case epAccessibilityOrientation:
 		o := AccessibilityOrientation(prop.num)

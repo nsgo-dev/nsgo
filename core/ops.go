@@ -374,6 +374,9 @@ func (t *Tree) setView(n *node, v View) {
 	if v.AccessibilityLevel != nil {
 		p.Level = v.AccessibilityLevel()
 	}
+	if v.AccessibilityCurrent != nil {
+		p.Current = v.AccessibilityCurrent()
+	}
 	if v.AccessibilityPosition != nil {
 		p.Position = v.AccessibilityPosition()
 	}

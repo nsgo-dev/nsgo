@@ -175,6 +175,44 @@ const (
 	AccessibilityVertical
 )
 
+// AccessibilityCurrent marks the current item of a set for screen readers (ARIA's aria-current): a pagination's page, a wizard's step. The zero value marks none.
+type AccessibilityCurrent uint8
+
+const (
+	AccessibilityCurrentNone AccessibilityCurrent = iota
+	// AccessibilityCurrentTrue is the current item of a set of no particular kind.
+	AccessibilityCurrentTrue
+	// AccessibilityCurrentPage is the current page: a pagination's, a breadcrumb's last link.
+	AccessibilityCurrentPage
+	// AccessibilityCurrentStep is the current step of a process.
+	AccessibilityCurrentStep
+	// AccessibilityCurrentLocation is the current place in a map or a flow chart.
+	AccessibilityCurrentLocation
+	// AccessibilityCurrentDate is a calendar's current date.
+	AccessibilityCurrentDate
+	// AccessibilityCurrentTime is a timetable's current time.
+	AccessibilityCurrentTime
+)
+
+// String returns c's aria-current token, such as "page", or "" for none.
+func (c AccessibilityCurrent) String() string {
+	switch c {
+	case AccessibilityCurrentTrue:
+		return "true"
+	case AccessibilityCurrentPage:
+		return "page"
+	case AccessibilityCurrentStep:
+		return "step"
+	case AccessibilityCurrentLocation:
+		return "location"
+	case AccessibilityCurrentDate:
+		return "date"
+	case AccessibilityCurrentTime:
+		return "time"
+	}
+	return ""
+}
+
 // HasAction reports whether p offers the action named name.
 func (p *ViewProps) HasAction(name string) bool {
 	for _, a := range p.ActionList() {

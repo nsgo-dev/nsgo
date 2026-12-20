@@ -2662,6 +2662,15 @@ func (t *Tree) mountView(cx *Scope, parent *node, v View) {
 			}
 		})
 	}
+	if current := v.AccessibilityCurrent; current != nil {
+		p := n.ownProps()
+		cx.renderEffect(func() {
+			if c := current(); c != p.Current {
+				p.Current = c
+				t.touch(n)
+			}
+		})
+	}
 	if pos := v.AccessibilityPosition; pos != nil {
 		p := n.ownProps()
 		cx.renderEffect(func() {

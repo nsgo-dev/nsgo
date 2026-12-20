@@ -1432,6 +1432,8 @@ type ViewProps struct {
 	Invalid    bool
 	Expandable bool
 	Expanded   bool
+	// Current marks the current item of a set (aria-current).
+	Current AccessibilityCurrent
 	// Position is where the view is among the rows or items around it.
 	Position AccessibilityPosition
 	// Value is a range's or a textual element's value.
