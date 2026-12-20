@@ -7,7 +7,7 @@ order: 23
 
 ## A text
 
-`core.Text` is one paragraph, laid out by the platform's text engine. It wraps inside its box.
+`core.Text` is one paragraph, laid out by the platform's text engine. It wraps inside its box. A text whose box takes its width from its content, such as an absolutely positioned label, stays as wide as its longest word, as CSS's fit-content does.
 
 ```go
 core.Text{Content: "Hello from NSGo", Style: core.Style{
@@ -38,11 +38,11 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 ```
 
 - Set a span's `VerticalAlign` to `core.VerticalAlignSub` or `core.VerticalAlignSuper` (`align-sub`, `align-super`) for subscripts and superscripts. Set its font size separately. For an exact position use `BaselineShift: core.Pt(3)` to raise it three points or `core.Pct(-20)` to lower it by a fifth of its line height.
-- Horizontal `Padding` on a text span stays with its text as it wraps. Native underlines clear descenders unless you set `TextUnderlineOffset`; on Apple and Android they measure each run's font in a mixed-font line, and Android keeps the underline of a line cut by `MaxLines` with `EllipsizeClip`.
+- Horizontal `Padding` on a text span stays with its text as it wraps. Native underlines clear the descenders of each run's font in a mixed-font line unless you set `TextUnderlineOffset`, and keep the underline of a line cut by `MaxLines` with `EllipsizeClip` whole.
 - `SpansFunc` rebuilds spans as signals change, updating only what differs.
 - A span's `Background` and `CornerRadius` draw a box behind its words.
 - A span's `Style.Hover`, `OnMouseEnter`, `OnMouseLeave` and `Tooltip` follow the mouse on its words, as one run across the lines it wraps onto.
-- `Attachment` puts a view, such as an icon or chip, inside the line. Set `Style.VerticalAlign` (or `align-baseline`, `align-text-top`, `align-text-bottom`, `align-middle`, `align-center`) to position it against the surrounding font; `core.VerticalAlignCenter` centers fixed-height chips on the font's ascent/descent box rather than CSS `middle`'s x-height midpoint (the web approximates `VerticalAlignCenter` as CSS `middle`):
+- `Attachment` puts a view, such as an icon or chip, inside the line. It lays out in the text's width, as a CSS `inline-block` does: the span's percentage `Width` is of that width, and wider content wraps in it. Set `Style.VerticalAlign` (or `align-baseline`, `align-text-top`, `align-text-bottom`, `align-middle`, `align-center`) to position it against the surrounding font; `core.VerticalAlignCenter` centers fixed-height chips on the font's ascent/descent box rather than CSS `middle`'s x-height midpoint (the web approximates `VerticalAlignCenter` as CSS `middle`):
 
 ```go
 core.Text{Style: core.Style{FontSize: 17, LineHeight: 24}, Spans: []core.Span{
