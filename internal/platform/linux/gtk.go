@@ -377,6 +377,8 @@ var (
 	pangoAttrFontFeaturesNew           func(*byte) uintptr
 	pangoContextGetMetrics             func(context, desc, language uintptr) uintptr
 	pangoFontMetricsUnref              func(uintptr)
+	pangoFontGetMetrics                func(font, language uintptr) uintptr
+	pangoFontMetricsDescent            func(uintptr) int32
 	pangoFontMetricsUnderlinePos       func(uintptr) int32
 	pangoFontMetricsUnderlineThick     func(uintptr) int32
 	pangoFontMetricsStrikePos          func(uintptr) int32
@@ -837,6 +839,8 @@ func bindCanvasLibs() {
 	bindSyscall(&pangoAttrFontFeaturesNew, pangoLib, "pango_attr_font_features_new")
 	bindSyscall(&pangoContextGetMetrics, pangoLib, "pango_context_get_metrics")
 	bindSyscall(&pangoFontMetricsUnref, pangoLib, "pango_font_metrics_unref")
+	bindSyscall(&pangoFontGetMetrics, pangoLib, "pango_font_get_metrics")
+	bindSyscall(&pangoFontMetricsDescent, pangoLib, "pango_font_metrics_get_descent")
 	bindSyscall(&pangoFontMetricsUnderlinePos, pangoLib, "pango_font_metrics_get_underline_position")
 	bindSyscall(&pangoFontMetricsUnderlineThick, pangoLib, "pango_font_metrics_get_underline_thickness")
 	bindSyscall(&pangoFontMetricsStrikePos, pangoLib, "pango_font_metrics_get_strikethrough_position")

@@ -1378,6 +1378,9 @@ func (p *preparedText) placeDecorations(l *textLayout) {
 	if len(runs) == 0 || p.text == "" {
 		return
 	}
+	// A clipped text keeps the decorations of the lines it shows whole,
+	// and none of those it cuts.
+	clipped := p.maxLines > 0 && p.ellipsize == driver.EllipsizeClip
 	iter := pangoLayoutGetIter(p.layout)
 	defer pangoLayoutIterFree(iter)
 	for {
@@ -1385,6 +1388,14 @@ func (p *preparedText) placeDecorations(l *textLayout) {
 		from := int(*(*int32)(unsafe.Add(cPointer(line), 8)))
 		to := from + int(*(*int32)(unsafe.Add(cPointer(line), 12)))
 		baseline := float64(fromPango(pangoLayoutIterGetBaseline(iter)))
+		if clipped {
+			var ink, logical pangoRectangle
+			pangoLayoutIterGetLineExtents(iter, &ink, &logical)
+			if fromPango(logical.Y) >= l.height {
+				break
+			}
+		}
+		fonts := lineRunDescents(line)
 		var pieces []decoPiece
 		for ri, r := range runs {
 			a, b := max(r.start, from), min(r.end, to, len(p.text))
@@ -1410,7 +1421,7 @@ func (p *preparedText) placeDecorations(l *textLayout) {
 			runBaseline := baseline - float64(st.BaselineShift)
 			if st.Decoration&driver.TextDecorationUnderline != 0 {
 				t := thick(m.underlineThickness)
-				descent := p.w.fontExtentLocked(st.Font, p.ui).Descent
+				descent := runsDescent(fonts, a, b, p.w.fontExtentLocked(st.Font, p.ui).Descent)
 				top := runBaseline + st.UnderlineTop(-float64(m.underline), t, float64(descent))
 				placed = append(placed, decorationLine{y: top, t: t, color: color, style: st.DecorationStyle})
 			}
@@ -1778,13 +1789,10 @@ func (l *textLayout) buildLayoutNode(x, y driver.Points) uintptr {
 		gtkSnapshotPushClip(snap, &box)
 	}
 	if l.hasHidden() {
-		// Draw visible runs and decorations through Cairo, skipping hidden runs so their glyphs, color emoji and shadow are never drawn.
+		// Draw visible runs through Cairo, skipping hidden runs so their glyphs, color emoji and shadow are never drawn.
 		bounds := l.contentBounds(float32(x), float32(y), float32(l.width), float32(l.height))
 		cr := gtkSnapshotAppendCairo(snap, &bounds)
 		l.drawRuns(cr, x, y)
-		for _, d := range l.over {
-			d.draw(cr, float64(x), float64(y))
-		}
 		cairoDestroy(cr)
 	} else {
 		if x != 0 || y != 0 {
@@ -1798,16 +1806,18 @@ func (l *textLayout) buildLayoutNode(x, y driver.Points) uintptr {
 		if x != 0 || y != 0 {
 			gtkSnapshotRestore(snap)
 		}
-		if bounds, ok := l.decorationBounds(x, y); ok {
-			cr := gtkSnapshotAppendCairo(snap, &bounds)
-			for _, d := range l.over {
-				d.draw(cr, float64(x), float64(y))
-			}
-			cairoDestroy(cr)
-		}
 	}
 	if clip {
 		gtkSnapshotPop(snap)
+	}
+	// The lines shown keep their decorations whole: an underline below the
+	// last one's descenders reaches past the clip.
+	if bounds, ok := l.decorationBounds(x, y); ok {
+		cr := gtkSnapshotAppendCairo(snap, &bounds)
+		for _, d := range l.over {
+			d.draw(cr, float64(x), float64(y))
+		}
+		cairoDestroy(cr)
 	}
 	return gtkSnapshotFreeToNode(snap)
 }
@@ -1871,11 +1881,12 @@ func (l *textLayout) draw(cr uintptr, x, y driver.Points) {
 		cairoMoveTo(cr, float64(x), float64(y))
 		pangoCairoShowLayout(cr, l.layout)
 	}
-	for _, d := range l.over {
-		d.draw(cr, float64(x), float64(y))
-	}
 	if clip {
 		cairoRestore(cr)
+	}
+	// The lines shown keep their decorations whole.
+	for _, d := range l.over {
+		d.draw(cr, float64(x), float64(y))
 	}
 }
 
