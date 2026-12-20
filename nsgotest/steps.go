@@ -437,6 +437,8 @@ func (a *App) half(selector string, kind driver.EventKind) {
 		if v.Kind == KindInput {
 			ev.Count = uint32(a.inputEdits(v))
 		}
+		// A secondary press outside an open overlay closes it, as the desktops and the browser report it, and goes on to the view under it.
+		a.pressOutside(v, at)
 	}
 	a.send(v, ev)
 	a.done()
@@ -586,6 +588,7 @@ func (a *App) RightClickAt(selector string, at driver.Point) {
 		return
 	}
 	a.inputBy(driver.ModalityPointer)
+	a.pressOutside(v, page)
 	ev := a.pressEvent(v, page)
 	ev.Kind = driver.EventContextMenu
 	ev.Count = 0
