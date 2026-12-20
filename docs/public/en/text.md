@@ -42,6 +42,7 @@ core.Text{Style: core.Style{FontSize: 15}, Spans: []core.Span{
 - `SpansFunc` rebuilds spans as signals change, updating only what differs.
 - A span's `Background` and `CornerRadius` draw a box behind its words.
 - A span's `Style.Hover`, `OnMouseEnter`, `OnMouseLeave` and `Tooltip` follow the mouse on its words, as one run across the lines it wraps onto.
+- A span's `OnContextMenu` (or `Text.OnContextMenu` for the whole paragraph) handles secondary clicks on those words without swallowing enclosing context menus on surrounding text.
 - `Attachment` puts a view, such as an icon or chip, inside the line. It lays out in the text's width, as a CSS `inline-block` does: the span's percentage `Width` is of that width, and wider content wraps in it. Set `Style.VerticalAlign` (or `align-baseline`, `align-text-top`, `align-text-bottom`, `align-middle`, `align-center`) to position it against the surrounding font; `core.VerticalAlignCenter` centers fixed-height chips on the font's ascent/descent box rather than CSS `middle`'s x-height midpoint (the web approximates `VerticalAlignCenter` as CSS `middle`):
 
 ```go

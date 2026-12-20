@@ -157,7 +157,7 @@ Its `Input` asks for text, as `cx.ShowAlert`'s does ([services](../services.md#a
 
 ## Menu
 
-`base.Menu` opens items from your trigger, and `base.ContextMenu` at the pointer. `Checked` makes an item checkable, and `Indicator` draws its mark:
+`base.Menu` opens items from your trigger, and `base.ContextMenu` at the pointer (keeping only one drawn context menu open per environment). Set `NoCloseOnPressOutside` on `Menu`, `ContextMenu` or `Popover` to keep a popup open on presses outside while still reporting `OnCancel` on desktops. `Checked` makes an item checkable, and `Indicator` draws its mark:
 
 ```go
 base.Menu{Trigger: core.Text{Content: "Actions"}, Children: []core.Node{
