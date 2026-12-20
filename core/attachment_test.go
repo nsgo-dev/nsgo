@@ -527,3 +527,86 @@ func TestAttachmentsBesidePositionalClasses(t *testing.T) {
 		t.Errorf("attachment origin = %v, want 6,0", got)
 	}
 }
+
+// An attachment lays out in its text's content width, as an inline-block in
+// its containing block: its percentages are of that width and its content
+// wraps in it, laid out again when the text's width changes, and the text
+// is sent once a commit with its attachments' final sizes.
+func TestAttachmentsLayOutInTheirTextsWidth(t *testing.T) {
+	var width *Signal[Points]
+	h := newHost(t, Size{Width: 400, Height: 400}, func(cx *Scope) Node {
+		width = NewSignal[Points](cx, 100)
+		return View{Style: Style{FontSize: 10, AlignItems: AlignStart}, Children: []Node{
+			View{StyleFunc: func() Style { return Style{Width: Pt(width.Get())} }, Children: []Node{
+				Text{TestID: "text", Spans: []Span{
+					{Content: "ab "},
+					{Style: Style{Width: Pct(50)}, Attachment: View{TestID: "half", Style: Style{Height: Pt(6)}}},
+					{Attachment: View{TestID: "card", Children: []Node{
+						Text{Content: "one two three four five six seven eight nine ten"},
+					}}},
+					{Attachment: View{TestID: "badge", Style: Style{Width: Pt(10), Height: Pt(6)}}},
+				}},
+			}},
+		}}
+	})
+	sent := func(b *driver.MountBatch, id NodeID) int {
+		n := 0
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemText && it.ID == id {
+				n++
+			}
+		}
+		return n
+	}
+	check := func(b *driver.MountBatch, w Points) {
+		t.Helper()
+		text := h.find("text")
+		if n := sent(b, text.id); n != 1 {
+			t.Errorf("width %v: the text was sent %d times, want once", w, n)
+		}
+		if got := h.find("half").parent.frame.Size.Width; got != w/2 {
+			t.Errorf("width %v: a 50%% attachment is %v wide, want %v", w, got, w/2)
+		}
+		card := h.find("card").frame.Size
+		if card.Width > w || card.Height <= 12 {
+			t.Errorf("width %v: the card is %v, want it wrapped within the text's width", w, card)
+		}
+		if got := h.find("badge").frame.Size.Width; got != 10 {
+			t.Errorf("width %v: a fixed attachment is %v wide, want 10", w, got)
+		}
+		at := text.text.text.Attachments
+		if len(at) != 3 || at[0].Size.Width != w/2 || at[1].Size != card {
+			t.Errorf("width %v: the text was prepared with %+v", w, at)
+		}
+	}
+	check(h.commit(), 100)
+	width.Set(60)
+	check(h.commit(), 60)
+}
+
+// A text sized by its content whose attachment is sized by the text's width
+// settles at one width, kept as the text changes.
+func TestAttachmentSizedByItsContentSizedTextSettles(t *testing.T) {
+	var tail *Signal[string]
+	h := newHost(t, Size{Width: 400, Height: 400}, func(cx *Scope) Node {
+		tail = NewSignal(cx, "a")
+		return View{Style: Style{FontSize: 10, AlignItems: AlignStart}, Children: []Node{
+			Text{TestID: "text", SpansFunc: func() []Span {
+				return []Span{
+					{Content: "abcd "},
+					{Style: Style{Width: Pct(100)}, Attachment: View{TestID: "full", Style: Style{Height: Pt(6)}}},
+					{Content: tail.Get()},
+				}
+			}},
+		}}
+	})
+	h.commit()
+	first := h.find("text").frame.Size.Width
+	for _, s := range []string{"b", "c", "d"} {
+		tail.Set(s)
+		h.commit()
+		if got := h.find("text").frame.Size.Width; got != first {
+			t.Fatalf("after %q the text is %v wide, want %v as before", s, got, first)
+		}
+	}
+}

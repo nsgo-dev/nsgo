@@ -34,7 +34,7 @@ func (t *Tree) fitAttachmentTexts(n *node) {
 						continue
 					}
 					f := newFittedAttachmentNode(span.attach, scale)
-					layout.Compute(f, layout.Size[layout.AvailableSpace]{Width: layout.Definite(attachmentSpace), Height: layout.Definite(attachmentSpace)})
+					layout.Compute(f, tn.attachmentAvailable())
 					layout.Round(f, t.ratio)
 					i = nextViewAttachment(at, i)
 					trees = append(trees, f)

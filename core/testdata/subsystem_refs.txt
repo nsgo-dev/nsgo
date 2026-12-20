@@ -1231,7 +1231,6 @@ Tree.fitAttachmentTexts Tree.ratio
 Tree.fitAttachmentTexts Tree.text
 Tree.fitAttachmentTexts attachNode.fitScale
 Tree.fitAttachmentTexts attachNode.fitSize
-Tree.fitAttachmentTexts attachmentSpace
 Tree.fitAttachmentTexts fitText
 Tree.fitAttachmentTexts makeTextContent
 Tree.fitAttachmentTexts node
@@ -1247,6 +1246,7 @@ Tree.fitAttachmentTexts textFitState.fitText
 Tree.fitAttachmentTexts textFitState.fitTrees
 Tree.fitAttachmentTexts textFitState.fitted
 Tree.fitAttachmentTexts textNode.alignV
+Tree.fitAttachmentTexts textNode.attachmentAvailable
 Tree.fitAttachmentTexts textNode.attachments
 Tree.fitAttachmentTexts textNode.box
 Tree.fitAttachmentTexts textNode.dropTextLayout
@@ -1926,6 +1926,7 @@ Tree.syncContainers node.deleted
 Tree.syncContainers node.hidden
 Tree.syncContainers node.layoutContentBox
 Tree.syncContent Tree
+Tree.syncContent Tree.attachRefit
 Tree.syncContent Tree.mark
 Tree.syncContent inputNode.config
 Tree.syncContent inputNode.platformScroll
@@ -1937,6 +1938,7 @@ Tree.syncContent nodeExtra.scroll
 Tree.syncContent scrollNode.config
 Tree.syncContent scrollNode.content
 Tree.syncContent scrollNode.contentEnd
+Tree.syncContent textNode.attachments
 Tree.syncContent textNode.box
 Tree.syncContent textNode.dropTextLayout
 Tree.syncDevDrawn Tree
@@ -2160,6 +2162,7 @@ node.Measure nodeExtra.icon
 node.Measure nodeExtra.image
 node.Measure nodeExtra.input
 node.Measure nodeExtra.native
+node.Measure textNode.fitContent
 node.Measure textNode.minContent
 node.Measure textNode.noWrap
 node.Measure textNode.prepared

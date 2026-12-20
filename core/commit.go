@@ -60,6 +60,7 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		t.shrinkItems(t.lastItems)
 	}
 	t.items = t.items[:0]
+	clear(t.attachFitted)
 	firstFull := t.commits == 0 && t.full
 	prevNodes := len(t.nodes)
 	t.layoutRuns = 0
@@ -443,6 +444,16 @@ func (t *Tree) commitRound() {
 			t.tooltipsDirty = true
 			t.resolve(t.view, textFields{Language: lang}, false)
 		}
+		t.timeLayout()
+		t.layoutContainers(lang)
+	}
+	// Attachments take their texts' new widths: a text whose attachments
+	// change size is built and laid out again before it is sent.
+	for range 2 {
+		if len(t.attachRefit) == 0 || !t.fitAttachments() {
+			break
+		}
+		t.resolve(t.view, textFields{Language: lang}, false)
 		t.timeLayout()
 		t.layoutContainers(lang)
 	}
@@ -1004,11 +1015,66 @@ func (n *node) textRTL(inherited textFields, content string) bool {
 	return n.rtl
 }
 
-// attachmentSpace is the space attachments are laid out in: they take
-// their content size.
+// attachmentSpace is the space attachments are laid out in on an axis
+// their text gives them no size on: they take their content's.
 const attachmentSpace = 1 << 20
 
-// sizeAttachments resolves and lays out the attachments of text n, each a layout root at its content size, with scale the user's text size setting as far as the text takes it, and reports whether a size or where one sits in its line changed.
+// fitAttachments lays the attachments of the texts whose content width
+// changed out again in it, and reports whether one of them changed size:
+// those texts are then resolved again, with their attachments' new sizes,
+// for the caller to lay out again before they are sent. A text fitted
+// once in a commit that takes another width from them (sized by its
+// content, they by its width, a cyclic percentage) keeps them at their
+// size, so later layouts at that width do not fit and widen it again.
+func (t *Tree) fitAttachments() bool {
+	resized := false
+	for _, n := range t.attachRefit {
+		tn := n.text
+		if n.deleted || tn == nil || tn.attachments == 0 || n.hidden {
+			continue
+		}
+		width := tn.box.Size.Width
+		if _, fitted := t.attachFitted[n]; fitted {
+			tn.settledWidth = width
+			continue
+		}
+		if tn.attachLaid && (tn.attachWidth == width || tn.settledWidth == width) {
+			continue
+		}
+		tn.attachWidth, tn.settledWidth, tn.attachLaid = width, -1, true
+		if t.attachFitted == nil {
+			t.attachFitted = make(map[*node]struct{})
+		}
+		t.attachFitted[n] = struct{}{}
+		changed := false
+		for _, sp := range tn.spans {
+			w := sp.attach
+			if w == nil {
+				continue
+			}
+			t.layoutRoot(w, tn.attachmentSpace(), false)
+			t.syncFrames(w)
+			l := w.roundedLayout()
+			if size := (Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}); size != w.attach.size {
+				w.attach.size = size
+				changed = true
+			}
+		}
+		if changed {
+			if tn.fitState != nil {
+				tn.fitState.fitStale = true
+			}
+			tn.stale = true
+			t.markResolve(n)
+			resized = true
+		}
+	}
+	clear(t.attachRefit)
+	t.attachRefit = t.attachRefit[:0]
+	return resized
+}
+
+// sizeAttachments resolves and lays out the attachments of text n, each a layout root in the text's width (attachmentSpace), with scale the user's text size setting as far as the text takes it, and reports whether a size or where one sits in its line changed.
 func (t *Tree) sizeAttachments(n *node, inherited textFields, scale float32, force bool) bool {
 	changed := false
 	inherited.attachScale = scale
@@ -1026,7 +1092,7 @@ func (t *Tree) sizeAttachments(n *node, inherited textFields, scale float32, for
 			if n.text.fitState != nil {
 				n.text.fitState.fitStale = true
 			}
-			t.layoutRoot(w, Size{Width: attachmentSpace, Height: attachmentSpace}, false)
+			t.layoutRoot(w, n.text.attachmentSpace(), false)
 			t.syncFrames(w)
 			l := w.roundedLayout()
 			if size := (Size{Width: Points(l.Size.Width), Height: Points(l.Size.Height)}); size != w.attach.size {

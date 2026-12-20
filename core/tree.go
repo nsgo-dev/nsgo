@@ -125,9 +125,14 @@ type Tree struct {
 	inputBars           []*node
 	status              statusBars
 	// topBackground is the color WindowSetBackground last gave the window's default title bar (emitWindowBackground).
-	topBackground     Color
-	topBgDirty        bool
-	hasAttachments    bool
+	topBackground  Color
+	topBgDirty     bool
+	hasAttachments bool
+	// attachRefit lists the texts with attachments whose content width
+	// changed in a layout, and attachFitted those whose attachments were
+	// fitted to their width in this commit (fitAttachments).
+	attachRefit       []*node
+	attachFitted      map[*node]struct{}
 	hasStacked        bool
 	hasGroups         bool
 	fastTexts         []*node
@@ -739,6 +744,13 @@ type textNode struct {
 	selectable Selectable
 	// noWrap keeps the lines unwrapped (WhiteSpaceNoWrap).
 	noWrap bool
+	// attachWidth is the content width its attachments are laid out in,
+	// its box's in its last layout, once attachLaid says it has one; until
+	// then they take their max-content width. settledWidth is the width a
+	// text sized by its content took from attachments sized by its width,
+	// which fits them no more.
+	attachWidth, settledWidth Points
+	attachLaid                bool
 	// engine measures the words of minContent, whose width minWidth
 	// caches while it is not negative.
 	engine   driver.TextEngine
@@ -763,6 +775,23 @@ func (tn *textNode) size(width Points) Size {
 		return tn.prepared.Measure(width)
 	}
 	return tn.measures.Size(tn.hash, tn.prepared, width)
+}
+
+// attachmentSpace is the space its attachments are laid out in, as CSS
+// lays out an inline-block in its containing block: the text's content
+// width, which their percentages are of and which they shrink to fit, and
+// their content's height. Before the text has a width, their max-content.
+func (tn *textNode) attachmentSpace() Size {
+	if tn.attachLaid {
+		return Size{Width: tn.attachWidth, Height: attachmentSpace}
+	}
+	return Size{Width: maxContentWidth, Height: attachmentSpace}
+}
+
+// attachmentAvailable is attachmentSpace as layout takes it.
+func (tn *textNode) attachmentAvailable() layout.Size[layout.AvailableSpace] {
+	space := tn.attachmentSpace()
+	return layout.Size[layout.AvailableSpace]{Width: rootWidth(space.Width), Height: layout.Definite(float32(space.Height))}
 }
 
 // fitContent returns the width a wrapping text whose box takes its width

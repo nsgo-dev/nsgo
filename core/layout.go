@@ -692,12 +692,26 @@ func (t *Tree) layoutRoot(root *node, space Size, fill bool) {
 		root.invalidateLayout()
 	}
 	syncScrollAxes(root)
-	t.batchMeasureTexts(root, space, fill)
+	if space.Width != maxContentWidth {
+		t.batchMeasureTexts(root, space, fill)
+	}
 	layout.Compute(root, layout.Size[layout.AvailableSpace]{
-		Width:  layout.Definite(float32(space.Width)),
+		Width:  rootWidth(space.Width),
 		Height: layout.Definite(float32(space.Height)),
 	})
 	layout.Round(root, t.ratio)
+}
+
+// maxContentWidth lays a root out at its max-content width, as nothing
+// gives it one: its percentages are then of nothing.
+const maxContentWidth Points = -1
+
+// rootWidth is the width a root is laid out in.
+func rootWidth(p Points) layout.AvailableSpace {
+	if p == maxContentWidth {
+		return layout.MaxContentSpace
+	}
+	return layout.Definite(float32(p))
 }
 
 // syncFrames sets the frames of n's children from their layouts, and
@@ -790,6 +804,9 @@ func (t *Tree) syncContent(n *node) bool {
 	switch {
 	case n.text != nil:
 		if b := contentBox(l); b != n.text.box {
+			if n.text.attachments > 0 && b.Size.Width != n.text.box.Size.Width {
+				t.attachRefit = append(t.attachRefit, n)
+			}
 			n.text.box = b
 			n.text.dropTextLayout()
 			t.mark(n)
