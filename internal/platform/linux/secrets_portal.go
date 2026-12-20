@@ -84,24 +84,39 @@ func portalSecretKey(bus uintptr, appID string) ([]byte, error) {
 		gVariantUnref(options)
 		return nil, errors.New("secret portal: could not pass the secret pipe")
 	}
+	// g_variant_new_tuple sinks floating references; take a reference to each
+	// argument first, as the other portal calls do, and release them after.
 	args := []uintptr{gVariantNewHandle(idx), options}
+	ok := true
+	for i, arg := range args {
+		if arg == 0 {
+			ok = false
+			continue
+		}
+		args[i] = gVariantTakeRef(arg)
+	}
+	defer func() {
+		for _, arg := range args {
+			gVariantUnrefNonZero(arg)
+		}
+	}()
+	if !ok {
+		return nil, errors.New("secret portal: could not build the RetrieveSecret arguments")
+	}
 	params := gVariantNewTuple(&args[0], uintptr(len(args)))
-	gVariantUnref(options)
-	gVariantUnref(args[0])
 
 	// Subscribe before calling so a fast portal answer cannot be missed.
 	awaited := portalRequestPathForSender(goString(gDBusConnectionGetUniqueName(bus)), token)
 	sub := gDBusConnectionSignalSubscribe(bus, cstr(globalShortcutName), cstr(portalRequestIface), cstr("Response"),
 		cstr(awaited), nil, 0, portalSecretResponseCB(), 0, 0)
 	if sub == 0 {
-		gVariantUnref(params)
 		return nil, errors.New("secret portal: could not subscribe to the response")
 	}
 
+	// The D-Bus call takes ownership of the floating tuple; do not unref it.
 	var gerr uintptr
 	reply := gDBusConnectionCallWithUnixFDListSync(bus, cstr(globalShortcutName), cstr(portalSecretPath),
 		cstr(portalSecretIface), cstr("RetrieveSecret"), params, 0, 0, -1, fdList, nil, 0, &gerr)
-	gVariantUnref(params)
 	if gerr != 0 {
 		gDBusConnectionSignalUnsubscribe(bus, sub)
 		defer gErrorFree(gerr)
