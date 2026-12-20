@@ -485,7 +485,7 @@ func (t *Tree) setTextSpans(cx *Scope, n *node, tn *textNode, spans []Span) {
 			if sp.ContentFunc != nil {
 				copied = sp.ContentFunc()
 			}
-			tn.spans = append(tn.spans, spanNode{content: copied, copyItem: driver.CloneClipboardItem(sp.CopyItem), attach: w})
+			tn.spans = append(tn.spans, spanNode{content: copied, copyItem: driver.CloneClipboardItem(sp.CopyItem), testID: sp.TestID, attach: w})
 			tn.attachments++
 			t.hasAttachments = true
 			continue

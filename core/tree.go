@@ -965,6 +965,7 @@ func fontMultiplier(scale float32, noScale bool, maxScale float32) float32 {
 type spanNode struct {
 	content  string
 	copyItem *driver.ClipboardItem
+	testID   string
 	style    Style
 	press    func(PressEvent)
 	long     func(PressEvent)
@@ -2815,7 +2816,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 			t.setClasses(w, sp.Class)
 			t.bindStyle(cx, w, sp.Style, sp.StyleFunc)
 			t.mount(cx, w, sp.Attachment)
-			n.text.spans = append(n.text.spans, spanNode{content: sp.Content, copyItem: driver.CloneClipboardItem(sp.CopyItem), attach: w})
+			n.text.spans = append(n.text.spans, spanNode{content: sp.Content, copyItem: driver.CloneClipboardItem(sp.CopyItem), testID: sp.TestID, attach: w})
 			n.text.attachments++
 			t.hasAttachments = true
 		} else {
@@ -2926,7 +2927,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v Text) {
 					t.bindStyle(s, w, sp.Style, nil)
 					t.within(s, func() { t.mount(s, w, sp.Attachment) })
 					made := sp
-					n.text.spans = append(n.text.spans, spanNode{content: sp.Content, copyItem: driver.CloneClipboardItem(sp.CopyItem), attach: w, made: &made, scope: s})
+					n.text.spans = append(n.text.spans, spanNode{content: sp.Content, copyItem: driver.CloneClipboardItem(sp.CopyItem), testID: sp.TestID, attach: w, made: &made, scope: s})
 				}
 				moved = moved || k >= len(olds) || j != k
 				k++
@@ -3909,7 +3910,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 // textSpan returns the node of span sp, no attachment, showing content
 // styled style.
 func textSpan(sp Span, content string, style Style, cls *spanClasses) spanNode {
-	return spanNode{content: content, style: style, press: sp.OnPress, long: sp.OnLongPress,
+	return spanNode{content: content, testID: sp.TestID, style: style, press: sp.OnPress, long: sp.OnLongPress,
 		enter: sp.OnMouseEnter, leave: sp.OnMouseLeave, tip: sp.Tooltip, cls: cls}
 }
 

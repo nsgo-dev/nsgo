@@ -857,7 +857,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 								copyItem = &item
 							}
 						}
-						at.Spans = append(at.Spans, driver.TextSpan{Start: start, End: b.Len(), Style: ts, Cursor: sp.style.Cursor, Copy: sp.content, CopyItem: copyItem})
+						at.Spans = append(at.Spans, driver.TextSpan{Start: start, End: b.Len(), Style: ts, Cursor: sp.style.Cursor, Copy: sp.content, CopyItem: copyItem, TestID: sp.testID})
 						continue
 					}
 					if sp.style.Hover != nil && tn.mouse != nil && k == tn.mouse.hovered-1 {
@@ -886,7 +886,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 					spanStyle.BaselineShift = spanBaselineShift(sp.style, ts.Font.Size, spanStyle)
 					spanStyle.RTL = ts.RTL
 					spanStyle.Align = sidedAlign(spanStyle.Align, ts.RTL)
-					span := driver.TextSpan{Start: start, End: b.Len(), Style: spanStyle, Padded: b.Len()-start > len(text), Cursor: sp.style.Cursor, Link: sp.press != nil,
+					span := driver.TextSpan{Start: start, End: b.Len(), Style: spanStyle, Padded: b.Len()-start > len(text), Cursor: sp.style.Cursor, Link: sp.press != nil, TestID: sp.testID,
 						Background: driver.TextBackground{
 							Color: sp.style.resolveBackground(spanStyle.Color), Radius: sp.style.CornerRadius,
 							Top: sp.style.BackgroundInsetTop, Bottom: sp.style.BackgroundInsetBottom,

@@ -45,7 +45,7 @@ func TestCheckboxChangeEventKeepsThePress(t *testing.T) {
 	mods := core.Modifiers{Shift: true, Control: true, Alt: true, Platform: true}
 	app.PressWith("id:label", mods)
 	check(true, mods, false, 1) // Indeterminate asks for checked.
-	app.Press("id:check")
+	app.Press("id:label") // where the last press was, so a double click
 	check(false, core.Modifiers{}, false, 2)
 	app.Focus("id:check")
 	for _, key := range []string{"shift+space", "ctrl+space", "alt+space", "mod+space", "meta+space", "enter"} {

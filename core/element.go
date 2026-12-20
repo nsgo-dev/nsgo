@@ -460,6 +460,8 @@ type Span struct {
 	Attachment Node
 	// CopyItem supplies extra clipboard representations (such as application/mathml+xml and text/x-tex) when a selection copies this single attachment; Content still supplies its plain text.
 	CopyItem *ClipboardItem
+	// TestID names the span's characters for tests, as a View's names the view: nsgotest's App.Span finds them by it before it looks for text.
+	TestID string
 }
 
 // Input is the platform's text field, a single line unless Multiline:

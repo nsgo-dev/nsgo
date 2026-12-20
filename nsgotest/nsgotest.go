@@ -2294,7 +2294,10 @@ func (a *App) SpanStyle(selector string) driver.TextStyle {
 
 // Span returns the span of the characters selector names in a text, as
 // SpanStyle finds them: its style and what it draws behind them; the
-// text's own style where no span sets one.
+// text's own style where no span sets one. "id:<id>" names the span whose
+// core.Span.TestID it is, and a bare selector does too, before it falls
+// back to a text: across every text in scope, so a span's test ID wins
+// over another text's characters wherever they are.
 func (a *App) Span(selector string) driver.TextSpan {
 	a.t.Helper()
 	sel, err := parseSelector(selector)
@@ -2302,7 +2305,18 @@ func (a *App) Span(selector string) driver.TextSpan {
 		a.t.Fatalf("nsgotest: %v", err)
 	}
 	last := sel.parts[len(sel.parts)-1]
+	if last.kind == "id" || last.kind == "" {
+		if sp, ok := a.spanByTestID(sel, last.text.want); ok {
+			return sp
+		}
+		if last.kind == "id" && !a.Exists(selector) {
+			a.failWithDumpf("nsgotest: no span or view matches %q", selector)
+		}
+	}
 	v := a.Find(selector)
+	if last.kind == "" {
+		last.kind = "text"
+	}
 	if v.Kind != KindText || last.kind != "text" {
 		a.t.Fatalf("nsgotest: %q names no characters of a text; end it in text:", selector)
 	}
@@ -2323,6 +2337,47 @@ func (a *App) Span(selector string) driver.TextSpan {
 		}
 	}
 	return driver.TextSpan{Start: 0, End: len(v.Text), Style: v.TextStyle}
+}
+
+// spanByTestID finds the span whose test ID is id in the texts the selector's parts before its last scope, or in every text shown when it has one part, and whether one has it.
+func (a *App) spanByTestID(sel *selector, id string) (driver.TextSpan, bool) {
+	a.t.Helper()
+	var texts []*View
+	if len(sel.parts) == 1 {
+		texts = a.byLayer()
+	} else {
+		within := a.resolve(&selector{parts: sel.parts[:len(sel.parts)-1], source: sel.source})
+		for _, v := range a.byLayer() {
+			for _, w := range within {
+				if v.within(w) {
+					texts = append(texts, v)
+					break
+				}
+			}
+		}
+	}
+	var found []driver.TextSpan
+	for _, v := range texts {
+		if v.Kind != KindText {
+			continue
+		}
+		for _, sp := range v.Spans {
+			if sp.TestID != "" && sp.TestID == id {
+				found = append(found, sp)
+			}
+		}
+	}
+	switch len(found) {
+	case 0:
+		return driver.TextSpan{}, false
+	case 1:
+		if found[0].Start == found[0].End {
+			a.t.Fatalf("nsgotest: the span %q names has no characters", sel.source)
+		}
+		return found[0], true
+	}
+	a.t.Fatalf("nsgotest: %d spans match %q", len(found), sel.source)
+	return driver.TextSpan{}, false
 }
 
 // checkForUpdates records a check for a newer version and answers it as

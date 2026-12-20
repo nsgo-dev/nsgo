@@ -51,6 +51,8 @@ type TextSpan struct {
 	Copy string
 	// CopyItem holds extra clipboard representations offered alongside Copy when a selection copies this single attachment, such as a formula's MathML and text/x-tex source.
 	CopyItem *ClipboardItem
+	// TestID is the span's (core.Span.TestID), for tests; backends ignore it.
+	TestID string
 }
 
 // SpanCursor returns the cursor a span names over byte offset i (-1 off the text's glyphs), and false where none does.

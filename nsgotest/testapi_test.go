@@ -176,3 +176,37 @@ func TestAListsStickyCellsPin(t *testing.T) {
 		t.Errorf("row 6 is at %v, want 40 below the list's top %v", got, list.Origin.Y)
 	}
 }
+
+// A span's TestID names its characters: id: and a bare selector find the span by it across every text in scope, whichever text comes first, before a bare selector falls back to text.
+func TestSpansAreFoundByTestIDBeforeText(t *testing.T) {
+	red, blue := core.RGB(0xff0000), core.RGB(0x0000ff)
+	app := Start(t, func(*core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			// A text showing the test ID as characters comes before the span named by it.
+			core.Text{TestID: "first", Spans: []core.Span{{Content: "price", Style: core.Style{Color: blue}}}},
+			core.Text{TestID: "second", Spans: []core.Span{
+				{Content: "Total: "},
+				{Content: "42", TestID: "price", Style: core.Style{Color: red}},
+			}},
+			core.Text{TestID: "third", Spans: []core.Span{{Content: "Save", Style: core.Style{Color: blue}}}},
+		}}
+	})
+	for _, selector := range []string{"id:price", "price", "id:second >> price", "id:second >> id:price"} {
+		if got := app.SpanStyle(selector).Color; got != red {
+			t.Errorf("SpanStyle(%q) is %v, want the span named price's red", selector, got)
+		}
+	}
+	if got := app.SpanStyle("Save").Color; got != blue {
+		t.Errorf("a bare selector no span's test ID names falls back to the text: %v", got)
+	}
+	if msg := fails(t, func(tb testing.TB) {
+		Start(tb, func(*core.Scope) core.Node {
+			return core.View{Children: []core.Node{
+				core.Text{Spans: []core.Span{{Content: "a", TestID: "x"}}},
+				core.Text{Spans: []core.Span{{Content: "b", TestID: "x"}}},
+			}}
+		}).Span("id:x")
+	}); !strings.Contains(msg, "2 spans match") {
+		t.Errorf("two spans named alike fail with %q", msg)
+	}
+}
