@@ -5,13 +5,14 @@ import "sync"
 // ScreenCaptureTest holds per-root hooks for package screencapture during
 // headless nsgotest runs, keeping package screencapture's public API free of
 // test-only types while allowing parallel tests to stay isolated.
-type ScreenCaptureTest[Display, Window, Options, PickOptions, Frame, Recording any] struct {
-	Supported  func() bool
-	Displays   func(done func([]Display, error))
-	Windows    func(done func([]Window, error))
-	Frames     func(o Options, frame func(Frame), done func(error)) (stop func())
-	PickFrames func(o PickOptions, frame func(Frame), done func(error)) (stop func())
-	Record     func(name string, o Options, done func(Recording, error)) (stop func())
+type ScreenCaptureTest[Display, Window, Options, PickOptions, Frame, AudioFrame, Recording any] struct {
+	Supported      func() bool
+	AudioSupported func() bool
+	Displays       func(done func([]Display, error))
+	Windows        func(done func([]Window, error))
+	Frames         func(o Options, frame func(Frame), done func(error)) (stop func())
+	PickFrames     func(o PickOptions, frame func(Frame), audio func(AudioFrame), done func(error)) (stop func())
+	Record         func(name string, o Options, done func(Recording, error)) (stop func())
 }
 
 var boundScreenCaptures sync.Map // map[any]any

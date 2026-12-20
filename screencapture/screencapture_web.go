@@ -3,6 +3,7 @@
 package screencapture
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 	"sync"
@@ -11,6 +12,10 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 )
+
+func platformAudioSupported() bool {
+	return platformSupported()
+}
 
 func platformSupported() bool {
 	nav := js.Global().Get("navigator")
@@ -67,7 +72,7 @@ func buildWebDisplayMediaConstraints(o PickOptions) map[string]any {
 	}
 
 	constraints := map[string]any{
-		"audio": false,
+		"audio": o.Audio,
 		"video": video,
 	}
 	if o.ExcludeSelf {
@@ -162,27 +167,37 @@ func (c *webCaptureCanvas) drawAndReadBGRA(source js.Value, outW, outH int) ([]b
 type webCaptureSession struct {
 	opts    PickOptions
 	onFrame func(Frame)
+	onAudio func(AudioFrame)
 	done    func(error)
 
-	mu         sync.Mutex
-	stopped    bool
-	finished   bool
-	stream     js.Value
-	track      js.Value
-	reader     js.Value
-	videoEl    js.Value
-	intervalID js.Value
-	onEnded    js.Func
-	onTick     js.Func
-	canvas     *webCaptureCanvas
+	mu          sync.Mutex
+	stopped     bool
+	finished    bool
+	stream      js.Value
+	track       js.Value
+	reader      js.Value
+	audioTrack  js.Value
+	audioReader js.Value
+	audioCtx    js.Value
+	audioSource js.Value
+	audioProc   js.Value
+	audioGain   js.Value
+	onAudioProc js.Func
+	videoEl     js.Value
+	intervalID  js.Value
+	onEnded     js.Func
+	onTick      js.Func
+	canvas      *webCaptureCanvas
 
-	minStep      time.Duration
-	hasFirstTime bool
-	firstTime    time.Time
-	lastEmit     time.Time
+	minStep           time.Duration
+	hasFirstTime      bool
+	firstTime         time.Time
+	hasFirstAudioTime bool
+	firstAudioTime    time.Time
+	lastEmit          time.Time
 }
 
-func platformPickFrames(_ *core.Scope, o PickOptions, frame func(Frame), done func(error)) (stop func()) {
+func platformPickFrames(_ *core.Scope, o PickOptions, frame func(Frame), audio func(AudioFrame), done func(error)) (stop func()) {
 	if !platformSupported() {
 		done(ErrUnsupported)
 		return func() {}
@@ -194,6 +209,7 @@ func platformPickFrames(_ *core.Scope, o PickOptions, frame func(Frame), done fu
 	s := &webCaptureSession{
 		opts:    o,
 		onFrame: frame,
+		onAudio: audio,
 		done:    done,
 		minStep: time.Second / time.Duration(fps),
 	}
@@ -280,7 +296,20 @@ func (s *webCaptureSession) onStream(stream js.Value) {
 		return nil
 	})
 	track.Call("addEventListener", "ended", s.onEnded)
+	wantAudio := s.opts.Audio && s.onAudio != nil
+	var audioTrack js.Value
+	if wantAudio {
+		audioTracks := stream.Call("getAudioTracks")
+		if audioTracks.Truthy() && audioTracks.Length() > 0 {
+			audioTrack = audioTracks.Index(0)
+			s.audioTrack = audioTrack
+		}
+	}
 	s.mu.Unlock()
+
+	if audioTrack.Truthy() {
+		s.startAudioCapture(audioTrack)
+	}
 
 	// Prefer MediaStreamTrackProcessor when the browser provides it.
 	if procCtor := js.Global().Get("MediaStreamTrackProcessor"); procCtor.Type() == js.TypeFunction {
@@ -547,6 +576,225 @@ func (s *webCaptureSession) captureVideoElementFrame() {
 	}
 }
 
+func (s *webCaptureSession) startAudioCapture(audioTrack js.Value) {
+	if procCtor := js.Global().Get("MediaStreamTrackProcessor"); procCtor.Type() == js.TypeFunction {
+		if s.startAudioTrackProcessor(procCtor, audioTrack) {
+			return
+		}
+	}
+	s.startAudioContextFallback(audioTrack)
+}
+
+func (s *webCaptureSession) startAudioTrackProcessor(procCtor, track js.Value) bool {
+	var ok bool
+	func() {
+		defer func() {
+			if recover() != nil {
+				ok = false
+			}
+		}()
+		proc := procCtor.New(map[string]any{"track": track})
+		readable := proc.Get("readable")
+		if !readable.Truthy() {
+			return
+		}
+		reader := readable.Call("getReader")
+		if !reader.Truthy() {
+			return
+		}
+		s.mu.Lock()
+		if s.stopped || s.finished {
+			s.mu.Unlock()
+			cancelWebReader(reader)
+			ok = true
+			return
+		}
+		s.audioReader = reader
+		s.mu.Unlock()
+		s.readNextAudioFrame(reader)
+		ok = true
+	}()
+	return ok
+}
+
+func (s *webCaptureSession) readNextAudioFrame(reader js.Value) {
+	s.mu.Lock()
+	if s.stopped || s.finished {
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+
+	var onRead, onErr js.Func
+	onRead = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		onRead.Release()
+		onErr.Release()
+		if len(args) == 0 || !args[0].Truthy() {
+			return nil
+		}
+		res := args[0]
+		if res.Get("done").Bool() {
+			return nil
+		}
+		ad := res.Get("value")
+		if ad.Truthy() {
+			s.handleAudioData(ad)
+		}
+		s.readNextAudioFrame(reader)
+		return nil
+	})
+	onErr = js.FuncOf(func(_ js.Value, _ []js.Value) any {
+		onRead.Release()
+		onErr.Release()
+		return nil
+	})
+	reader.Call("read").Call("then", onRead, onErr)
+}
+
+func (s *webCaptureSession) handleAudioData(ad js.Value) {
+	defer func() {
+		if ad.Truthy() && ad.Get("close").Type() == js.TypeFunction {
+			ad.Call("close")
+		}
+	}()
+	s.mu.Lock()
+	if s.stopped || s.finished {
+		s.mu.Unlock()
+		return
+	}
+	onAudio := s.onAudio
+	now := time.Now()
+	var ts time.Duration
+	if !s.hasFirstAudioTime {
+		s.hasFirstAudioTime = true
+		s.firstAudioTime = now
+	} else {
+		ts = now.Sub(s.firstAudioTime)
+	}
+	s.mu.Unlock()
+	if onAudio == nil {
+		return
+	}
+	ch := ad.Get("numberOfChannels").Int()
+	frames := ad.Get("numberOfFrames").Int()
+	sampleRate := ad.Get("sampleRate").Int()
+	if ch <= 0 || frames <= 0 || sampleRate <= 0 {
+		return
+	}
+	out := make([]float32, frames*ch)
+	raw := make([]byte, frames*4)
+	u8 := js.Global().Get("Uint8Array").New(len(raw))
+	for c := range ch {
+		ad.Call("copyTo", u8, map[string]any{"planeIndex": c, "format": "f32-planar"})
+		js.CopyBytesToGo(raw, u8)
+		for i := range frames {
+			out[i*ch+c] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
+		}
+	}
+	onAudio(AudioFrame{
+		Samples:    out,
+		SampleRate: sampleRate,
+		Channels:   ch,
+		Timestamp:  ts,
+	})
+}
+
+func (s *webCaptureSession) startAudioContextFallback(audioTrack js.Value) {
+	ctxCtor := js.Global().Get("AudioContext")
+	if ctxCtor.Type() != js.TypeFunction {
+		ctxCtor = js.Global().Get("webkitAudioContext")
+	}
+	streamCtor := js.Global().Get("MediaStream")
+	if ctxCtor.Type() != js.TypeFunction || streamCtor.Type() != js.TypeFunction {
+		return
+	}
+	defer func() { _ = recover() }()
+	ctx := ctxCtor.New()
+	if ctx.Get("createScriptProcessor").Type() != js.TypeFunction {
+		swallowWebPromise(ctx.Call("close"))
+		return
+	}
+	audioStream := streamCtor.New([]any{audioTrack})
+	src := ctx.Call("createMediaStreamSource", audioStream)
+	proc := ctx.Call("createScriptProcessor", 2048, 2, 2)
+	gain := ctx.Call("createGain")
+	gain.Get("gain").Set("value", 0)
+
+	onProc := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 || !args[0].Truthy() {
+			return nil
+		}
+		s.mu.Lock()
+		if s.stopped || s.finished {
+			s.mu.Unlock()
+			return nil
+		}
+		onAudio := s.onAudio
+		now := time.Now()
+		var ts time.Duration
+		if !s.hasFirstAudioTime {
+			s.hasFirstAudioTime = true
+			s.firstAudioTime = now
+		} else {
+			ts = now.Sub(s.firstAudioTime)
+		}
+		s.mu.Unlock()
+		if onAudio == nil {
+			return nil
+		}
+		buf := args[0].Get("inputBuffer")
+		if !buf.Truthy() {
+			return nil
+		}
+		ch := buf.Get("numberOfChannels").Int()
+		frames := buf.Get("length").Int()
+		sampleRate := int(math.Round(buf.Get("sampleRate").Float()))
+		if ch <= 0 || frames <= 0 || sampleRate <= 0 {
+			return nil
+		}
+		out := make([]float32, frames*ch)
+		raw := make([]byte, frames*4)
+		for c := range ch {
+			f32 := buf.Call("getChannelData", c)
+			u8 := js.Global().Get("Uint8Array").New(f32.Get("buffer"), f32.Get("byteOffset"), frames*4)
+			js.CopyBytesToGo(raw, u8)
+			for i := range frames {
+				out[i*ch+c] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
+			}
+		}
+		onAudio(AudioFrame{
+			Samples:    out,
+			SampleRate: sampleRate,
+			Channels:   ch,
+			Timestamp:  ts,
+		})
+		return nil
+	})
+
+	proc.Set("onaudioprocess", onProc)
+	src.Call("connect", proc)
+	proc.Call("connect", gain)
+	gain.Call("connect", ctx.Get("destination"))
+
+	s.mu.Lock()
+	if s.stopped || s.finished {
+		s.mu.Unlock()
+		proc.Set("onaudioprocess", js.Null())
+		onProc.Release()
+		src.Call("disconnect")
+		proc.Call("disconnect")
+		gain.Call("disconnect")
+		swallowWebPromise(ctx.Call("close"))
+		return
+	}
+	s.audioCtx = ctx
+	s.audioSource = src
+	s.audioProc = proc
+	s.audioGain = gain
+	s.onAudioProc = onProc
+	s.mu.Unlock()
+}
+
 func (s *webCaptureSession) stop() {
 	s.mu.Lock()
 	s.stopped = true
@@ -564,6 +812,12 @@ func (s *webCaptureSession) finish(err error) {
 	stream := s.stream
 	track := s.track
 	reader := s.reader
+	audioReader := s.audioReader
+	audioCtx := s.audioCtx
+	audioSource := s.audioSource
+	audioProc := s.audioProc
+	audioGain := s.audioGain
+	onAudioProc := s.onAudioProc
 	videoEl := s.videoEl
 	intervalID := s.intervalID
 	onEnded := s.onEnded
@@ -571,6 +825,13 @@ func (s *webCaptureSession) finish(err error) {
 	s.stream = js.Undefined()
 	s.track = js.Undefined()
 	s.reader = js.Undefined()
+	s.audioTrack = js.Undefined()
+	s.audioReader = js.Undefined()
+	s.audioCtx = js.Undefined()
+	s.audioSource = js.Undefined()
+	s.audioProc = js.Undefined()
+	s.audioGain = js.Undefined()
+	s.onAudioProc = js.Func{}
 	s.videoEl = js.Undefined()
 	s.intervalID = js.Undefined()
 	s.onEnded = js.Func{}
@@ -593,6 +854,25 @@ func (s *webCaptureSession) finish(err error) {
 	}
 	if reader.Truthy() {
 		cancelWebReader(reader)
+	}
+	if audioReader.Truthy() {
+		cancelWebReader(audioReader)
+	}
+	if audioProc.Truthy() {
+		audioProc.Set("onaudioprocess", js.Null())
+		audioProc.Call("disconnect")
+	}
+	if onAudioProc.Truthy() {
+		onAudioProc.Release()
+	}
+	if audioSource.Truthy() {
+		audioSource.Call("disconnect")
+	}
+	if audioGain.Truthy() {
+		audioGain.Call("disconnect")
+	}
+	if audioCtx.Truthy() {
+		swallowWebPromise(audioCtx.Call("close"))
 	}
 	if videoEl.Truthy() {
 		videoEl.Call("pause")

@@ -424,6 +424,64 @@ func TestScreenCapturePickFramesLifecycleAndErrors(t *testing.T) {
 	}
 }
 
+func TestScreenCapturePickStreamAudio(t *testing.T) {
+	t.Parallel()
+	var (
+		scope        *core.Scope
+		stop         func()
+		audioCount   atomic.Int32
+		lastRate     atomic.Int32
+		lastChannels atomic.Int32
+		wantAudio    = true
+	)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx
+		return core.View{Children: []core.Node{
+			core.View{TestID: "start", Style: core.Style{Width: core.Pt(80), Height: core.Pt(40)}, OnPress: func(core.PressEvent) {
+				stop = screencapture.PickStream(cx, screencapture.PickOptions{
+					Sources: screencapture.SourceDisplay,
+					Audio:   wantAudio,
+				}, func(screencapture.Frame) {}, func(af screencapture.AudioFrame) {
+					audioCount.Add(1)
+					lastRate.Store(int32(af.SampleRate))
+					lastChannels.Store(int32(af.Channels))
+				}, func(error) {})
+			}},
+			core.View{TestID: "stop", Style: core.Style{Width: core.Pt(80), Height: core.Pt(40)}, OnPress: func(core.PressEvent) {
+				if stop != nil {
+					stop()
+				}
+			}},
+		}}
+	})
+	if !screencapture.AudioSupported(scope) {
+		t.Fatal("expected AudioSupported == true by default in nsgotest")
+	}
+	app.SetScreenCaptureAudioSupported(false)
+	if screencapture.AudioSupported(scope) {
+		t.Fatal("expected AudioSupported == false after disabling")
+	}
+	app.SetScreenCaptureAudioSupported(true)
+
+	app.Press("id:start")
+	if got, ok := app.ScreenCapturePickOptions(); !ok || !got.Audio {
+		t.Fatalf("ScreenCapturePickOptions() = (%+v, %t), want Audio=true", got, ok)
+	}
+	app.EmitScreenAudio(screencapture.AudioFrame{Samples: make([]float32, 960)})
+	if audioCount.Load() != 1 || lastRate.Load() != 48000 || lastChannels.Load() != 2 {
+		t.Fatalf("audioCount=%d rate=%d ch=%d, want 1, 48000, 2", audioCount.Load(), lastRate.Load(), lastChannels.Load())
+	}
+	app.Press("id:stop")
+
+	wantAudio = false
+	app.Press("id:start")
+	app.EmitScreenAudio(screencapture.AudioFrame{Samples: make([]float32, 960)})
+	if audioCount.Load() != 1 {
+		t.Fatalf("audioCount=%d with Audio=false, want 1", audioCount.Load())
+	}
+	app.Press("id:stop")
+}
+
 func TestScreenCapturePickFramesScopeDisposalStopsStream(t *testing.T) {
 	t.Parallel()
 	var (

@@ -33,7 +33,10 @@ func TestBuildWebDisplayMediaConstraints(t *testing.T) {
 		t.Fatalf("cursor = %v, want always", video["cursor"])
 	}
 
-	cWin := buildWebDisplayMediaConstraints(PickOptions{Sources: SourceWindow})
+	cWin := buildWebDisplayMediaConstraints(PickOptions{Sources: SourceWindow, Audio: true})
+	if cWin["audio"] != true {
+		t.Fatalf("audio = %v, want true", cWin["audio"])
+	}
 	videoWin := cWin["video"].(map[string]any)
 	if videoWin["displaySurface"] != "window" {
 		t.Fatalf("window displaySurface = %v, want window", videoWin["displaySurface"])

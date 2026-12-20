@@ -168,6 +168,9 @@ type PickOptions struct {
 	FPS         int
 	Cursor      bool
 	ExcludeSelf bool
+	// Audio requests system or source audio alongside video when using
+	// PickStream on a platform that supports it.
+	Audio bool
 }
 
 // Frame is one captured 32-bit BGRA frame delivered by Frames or PickFrames.
@@ -182,6 +185,18 @@ type Frame struct {
 	Timestamp time.Duration
 }
 
+// AudioFrame is one chunk of captured 32-bit float interleaved PCM audio
+// delivered alongside video frames by PickStream.
+//
+// Samples holds interleaved floats in [-1, 1] with Channels samples per audio
+// frame. The slice is owned by the caller once delivered.
+type AudioFrame struct {
+	Samples    []float32
+	SampleRate int
+	Channels   int
+	Timestamp  time.Duration
+}
+
 // Recording describes a video file written by Record.
 type Recording struct {
 	Path     string
@@ -191,7 +206,7 @@ type Recording struct {
 	Duration time.Duration
 }
 
-type testHost = driver.ScreenCaptureTest[Display, Window, Options, PickOptions, Frame, Recording]
+type testHost = driver.ScreenCaptureTest[Display, Window, Options, PickOptions, Frame, AudioFrame, Recording]
 
 const defaultFPS = 30
 
@@ -205,6 +220,22 @@ func Supported(cx *core.Scope) bool {
 		return true
 	}
 	return platformSupported()
+}
+
+// AudioSupported reports whether interactive screen capture can also deliver
+// audio frames on this platform (or in the headless nsgotest environment bound
+// to cx).
+func AudioSupported(cx *core.Scope) bool {
+	if h := boundHost(cx); h != nil {
+		if h.AudioSupported != nil {
+			return h.AudioSupported()
+		}
+		if h.Supported != nil {
+			return h.Supported()
+		}
+		return true
+	}
+	return platformAudioSupported()
 }
 
 // Displays lists the displays available for capture and calls done on cx's
@@ -385,6 +416,17 @@ func Frames(cx *core.Scope, o Options, frame func(Frame), done func(error)) (sto
 // triggers done(nil) on cx's engine goroutine. Disposing cx also stops an
 // active picker or stream.
 func PickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done func(error)) (stop func()) {
+	return PickStream(cx, o, frame, nil, done)
+}
+
+// PickStream opens the platform's interactive capture picker and streams BGRA
+// video frames and, when o.Audio is true and the platform and chosen source
+// provide audio, interleaved float32 PCM audio frames.
+//
+// Both frame and audio run on capture goroutines (not the engine goroutine);
+// hop with cx.Post before touching reactive signals. audio may be nil when
+// o.Audio is false.
+func PickStream(cx *core.Scope, o PickOptions, frame func(Frame), audio func(AudioFrame), done func(error)) (stop func()) {
 	if cx != nil && cx.Disposed() {
 		return func() {}
 	}
@@ -416,7 +458,7 @@ func PickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done func(erro
 			return func() {}
 		}
 		lc = newCaptureLifecycle(cx)
-		lc.bind(h.PickFrames(o, frame, finish))
+		lc.bind(h.PickFrames(o, frame, audio, finish))
 		return lc.stop
 	}
 	if !platformSupported() {
@@ -424,7 +466,7 @@ func PickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done func(erro
 		return func() {}
 	}
 	lc = newCaptureLifecycle(cx)
-	lc.bind(platformPickFrames(cx, o, frame, finish))
+	lc.bind(platformPickFrames(cx, o, frame, audio, finish))
 	return lc.stop
 }
 

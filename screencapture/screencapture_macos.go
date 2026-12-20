@@ -26,7 +26,16 @@ import (
 const (
 	pixelFormatBGRA        = uint32(0x42475241) // kCVPixelFormatType_32BGRA
 	scStreamOutputScreen   = 0
+	scStreamOutputAudio    = 1
 	scFrameStatusComplete  = 0
+
+	cmSampleFlagAssure16ByteAlign = uint32(1)
+	audioFormatLinearPCM          = uint32(0x6c70636d) // 'lpcm'
+	linearPCMFlagIsFloat          = uint32(1)
+	linearPCMFlagIsSignedInt      = uint32(1 << 2)
+	linearPCMFlagIsNonInterleaved = uint32(1 << 5)
+	macAudioSampleRate            = 48000
+	macAudioChannels              = 2
 	scFrameStatusStarted   = 4
 	scErrUserDeclined      = -3801
 	cvPixelBufferReadOnly  = 1
@@ -119,9 +128,13 @@ var mac struct {
 	cvPixelHeight func(uintptr) int
 
 	// CoreMedia
-	cmSampleImageBuffer func(uintptr) uintptr
-	cmSamplePTS         func(uintptr) cmTime
-	cmSampleAttachments func(uintptr, bool) uintptr
+	cmSampleImageBuffer   func(uintptr) uintptr
+	cmSamplePTS           func(uintptr) cmTime
+	cmSampleAttachments   func(uintptr, bool) uintptr
+	cmSampleNumSamples    func(uintptr) int
+	cmSampleFormatDesc    func(uintptr) uintptr
+	cmAudioFormatDescASBD func(uintptr) *audioStreamBasicDesc
+	cmSampleAudioBufList  func(sbuf uintptr, sizeNeeded *uintptr, listOut unsafe.Pointer, listSize, blockAlloc, memAlloc uintptr, flags uint32, blockOut *uintptr) int32
 
 	// ScreenCaptureKit & AVFoundation string constants
 	scFrameInfoStatus          objc.ID
@@ -209,6 +222,10 @@ func loadMacFrameworks() bool {
 		purego.RegisterLibFunc(&mac.cmSampleImageBuffer, cm, "CMSampleBufferGetImageBuffer")
 		purego.RegisterLibFunc(&mac.cmSamplePTS, cm, "CMSampleBufferGetPresentationTimeStamp")
 		purego.RegisterLibFunc(&mac.cmSampleAttachments, cm, "CMSampleBufferGetSampleAttachmentsArray")
+		registerOptionalSym(&mac.cmSampleNumSamples, cm, "CMSampleBufferGetNumSamples")
+		registerOptionalSym(&mac.cmSampleFormatDesc, cm, "CMSampleBufferGetFormatDescription")
+		registerOptionalSym(&mac.cmAudioFormatDescASBD, cm, "CMAudioFormatDescriptionGetStreamBasicDescription")
+		registerOptionalSym(&mac.cmSampleAudioBufList, cm, "CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer")
 
 		mac.scFrameInfoStatus = globalID(sck, "SCStreamFrameInfoStatus")
 		mac.avFileTypeQuickTimeMovie = globalID(avf, "AVFileTypeQuickTimeMovie")
@@ -229,6 +246,32 @@ func loadMacFrameworks() bool {
 		mac.supported = mac.delegateClass != 0
 	})
 	return mac.supported
+}
+
+type audioStreamBasicDesc struct {
+	_                structs.HostLayout
+	sampleRate       float64
+	formatID         uint32
+	formatFlags      uint32
+	bytesPerPacket   uint32
+	framesPerPacket  uint32
+	bytesPerFrame    uint32
+	channelsPerFrame uint32
+	bitsPerChannel   uint32
+	reserved         uint32
+}
+
+type macAudioBuffer struct {
+	_        structs.HostLayout
+	channels uint32
+	bytes    uint32
+	data     unsafe.Pointer
+}
+
+func registerOptionalSym(fn any, lib uintptr, name string) {
+	if sym, err := purego.Dlsym(lib, name); err == nil && sym != 0 {
+		purego.RegisterFunc(fn, sym)
+	}
 }
 
 func globalID(lib uintptr, name string) objc.ID {
@@ -307,6 +350,14 @@ func screenRecordingAllowed() bool {
 
 func platformSupported() bool {
 	return loadMacFrameworks()
+}
+
+func platformAudioSupported() bool {
+	return loadMacFrameworks() &&
+		mac.cmSampleNumSamples != nil &&
+		mac.cmSampleFormatDesc != nil &&
+		mac.cmAudioFormatDescASBD != nil &&
+		mac.cmSampleAudioBufList != nil
 }
 
 func displayScale(displayID uint32) float32 {
@@ -452,13 +503,18 @@ func registerStreamDelegateClass() objc.Class {
 		{
 			Cmd: sel("stream:didOutputSampleBuffer:ofType:"),
 			Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, sampleBuffer uintptr, outputType int) {
-				if outputType != scStreamOutputScreen || sampleBuffer == 0 {
+				if sampleBuffer == 0 || (outputType != scStreamOutputScreen && outputType != scStreamOutputAudio) {
 					return
 				}
 				activeSessions.mu.RLock()
 				s := activeSessions.byID[self]
 				activeSessions.mu.RUnlock()
-				if s != nil {
+				if s == nil {
+					return
+				}
+				if outputType == scStreamOutputAudio {
+					s.handleAudioSampleBuffer(sampleBuffer)
+				} else {
 					s.handleSampleBuffer(sampleBuffer)
 				}
 			},
@@ -482,22 +538,26 @@ func registerStreamDelegateClass() objc.Class {
 }
 
 type macCaptureSession struct {
-	opts      Options
-	recordOut string // non-empty for Record; empty for Frames
-	onFrame   func(Frame)
-	doneFrame func(error)
-	doneRec   func(Recording, error)
+	opts         Options
+	recordOut    string // non-empty for Record; empty for Frames
+	captureAudio bool
+	onFrame      func(Frame)
+	onAudio      func(AudioFrame)
+	doneFrame    func(error)
+	doneRec      func(Recording, error)
 
-	mu          sync.Mutex
-	stopped     bool
-	started     bool
-	finished    bool
-	stream      objc.ID
-	delegate    objc.ID
-	queue       uintptr
-	writer      *macVideoWriter
-	hasFirstPTS bool
-	firstPTS    time.Duration
+	mu               sync.Mutex
+	stopped          bool
+	started          bool
+	finished         bool
+	stream           objc.ID
+	delegate         objc.ID
+	queue            uintptr
+	writer           *macVideoWriter
+	hasFirstPTS      bool
+	firstPTS         time.Duration
+	hasFirstAudioPTS bool
+	firstAudioPTS    time.Duration
 }
 
 func platformFrames(o Options, frame func(Frame), done func(error)) (stop func()) {
@@ -592,7 +652,17 @@ func (s *macCaptureSession) startWithFilter(filter objc.ID, targetW, targetH, sc
 	config.Send(sel("setShowsCursor:"), s.opts.Cursor)
 	config.Send(sel("setScalesToFit:"), true)
 	config.Send(sel("setQueueDepth:"), int(6))
-	config.Send(sel("setCapturesAudio:"), false)
+	wantAudio := s.captureAudio && s.onAudio != nil && platformAudioSupported()
+	if wantAudio {
+		config.Send(sel("setCapturesAudio:"), true)
+		if s.opts.ExcludeSelf {
+			config.Send(sel("setExcludesCurrentProcessAudio:"), true)
+		}
+		config.Send(sel("setSampleRate:"), int(macAudioSampleRate))
+		config.Send(sel("setChannelCount:"), int(macAudioChannels))
+	} else {
+		config.Send(sel("setCapturesAudio:"), false)
+	}
 	if isWindow {
 		config.Send(sel("setIgnoreShadowsSingleWindow:"), true)
 	}
@@ -643,6 +713,22 @@ func (s *macCaptureSession) startWithFilter(filter objc.ID, targetW, targetH, sc
 		}
 		s.deliverDone(Recording{}, addErr)
 		return
+	}
+	if wantAudio {
+		var audioErr objc.ID
+		if ok := objc.Send[bool](stream, sel("addStreamOutput:type:sampleHandlerQueue:error:"), delegate, scStreamOutputAudio, queue, unsafe.Pointer(&audioErr)); !ok || audioErr != 0 {
+			stream.Send(selRelease)
+			delegate.Send(selRelease)
+			if queue != 0 {
+				mac.releaseQueue(queue)
+			}
+			addErr := mapSCError(audioErr, nil)
+			if writer != nil {
+				_, _ = writer.finalize(addErr)
+			}
+			s.deliverDone(Recording{}, addErr)
+			return
+		}
 	}
 
 	activeSessions.mu.Lock()
@@ -820,6 +906,147 @@ func (s *macCaptureSession) handleSampleBuffer(sampleBuffer uintptr) {
 			}
 		}
 	})
+}
+
+func (s *macCaptureSession) handleAudioSampleBuffer(sampleBuffer uintptr) {
+	withAutoreleasePool(func() {
+		pts := mac.cmSamplePTS(sampleBuffer).duration()
+		s.mu.Lock()
+		if s.stopped || s.finished {
+			s.mu.Unlock()
+			return
+		}
+		onAudio := s.onAudio
+		var rel time.Duration
+		if !s.hasFirstAudioPTS {
+			s.hasFirstAudioPTS = true
+			s.firstAudioPTS = pts
+		} else if pts > s.firstAudioPTS {
+			rel = pts - s.firstAudioPTS
+		}
+		s.mu.Unlock()
+
+		if onAudio == nil {
+			return
+		}
+		if f, ok := copyMacAudioFrame(sampleBuffer, rel); ok {
+			onAudio(f)
+		}
+	})
+}
+
+func copyMacAudioFrame(sampleBuffer uintptr, ts time.Duration) (AudioFrame, bool) {
+	numSamples := mac.cmSampleNumSamples(sampleBuffer)
+	if numSamples <= 0 {
+		return AudioFrame{}, false
+	}
+	fd := mac.cmSampleFormatDesc(sampleBuffer)
+	if fd == 0 {
+		return AudioFrame{}, false
+	}
+	asbd := mac.cmAudioFormatDescASBD(fd)
+	if asbd == nil || asbd.formatID != audioFormatLinearPCM || asbd.sampleRate <= 0 || asbd.channelsPerFrame == 0 {
+		return AudioFrame{}, false
+	}
+	var needed uintptr
+	if status := mac.cmSampleAudioBufList(sampleBuffer, &needed, nil, 0, 0, 0, cmSampleFlagAssure16ByteAlign, nil); status != 0 || needed < 8 {
+		return AudioFrame{}, false
+	}
+	words := make([]uint64, (needed+7)/8)
+	var blockBuf uintptr
+	if status := mac.cmSampleAudioBufList(sampleBuffer, nil, unsafe.Pointer(&words[0]), needed, 0, 0, cmSampleFlagAssure16ByteAlign, &blockBuf); status != 0 {
+		return AudioFrame{}, false
+	}
+	if blockBuf != 0 {
+		defer mac.cfRelease(blockBuf)
+	}
+	bufListPtr := unsafe.Pointer(&words[0])
+	count := int(*(*uint32)(bufListPtr))
+	if count <= 0 {
+		return AudioFrame{}, false
+	}
+	bufs := unsafe.Slice((*macAudioBuffer)(unsafe.Add(bufListPtr, 8)), count)
+	ch := int(asbd.channelsPerFrame)
+	isFloat := asbd.formatFlags&linearPCMFlagIsFloat != 0 && asbd.bitsPerChannel == 32
+	isInt16 := asbd.formatFlags&linearPCMFlagIsSignedInt != 0 && asbd.bitsPerChannel == 16
+	isInt32 := asbd.formatFlags&linearPCMFlagIsSignedInt != 0 && asbd.bitsPerChannel == 32
+	if !isFloat && !isInt16 && !isInt32 {
+		return AudioFrame{}, false
+	}
+	nonInterleaved := asbd.formatFlags&linearPCMFlagIsNonInterleaved != 0
+	out := make([]float32, numSamples*ch)
+	if nonInterleaved {
+		if count < ch {
+			return AudioFrame{}, false
+		}
+		for c := range ch {
+			b := bufs[c]
+			if b.data == nil {
+				return AudioFrame{}, false
+			}
+			switch {
+			case isFloat:
+				if int(b.bytes) < numSamples*4 {
+					return AudioFrame{}, false
+				}
+				src := unsafe.Slice((*float32)(b.data), numSamples)
+				for i := range numSamples {
+					out[i*ch+c] = src[i]
+				}
+			case isInt16:
+				if int(b.bytes) < numSamples*2 {
+					return AudioFrame{}, false
+				}
+				src := unsafe.Slice((*int16)(b.data), numSamples)
+				for i := range numSamples {
+					out[i*ch+c] = float32(src[i]) / 32768
+				}
+			case isInt32:
+				if int(b.bytes) < numSamples*4 {
+					return AudioFrame{}, false
+				}
+				src := unsafe.Slice((*int32)(b.data), numSamples)
+				for i := range numSamples {
+					out[i*ch+c] = float32(src[i]) / 2147483648
+				}
+			}
+		}
+	} else {
+		b := bufs[0]
+		if b.data == nil {
+			return AudioFrame{}, false
+		}
+		total := numSamples * ch
+		switch {
+		case isFloat:
+			if int(b.bytes) < total*4 {
+				return AudioFrame{}, false
+			}
+			copy(out, unsafe.Slice((*float32)(b.data), total))
+		case isInt16:
+			if int(b.bytes) < total*2 {
+				return AudioFrame{}, false
+			}
+			src := unsafe.Slice((*int16)(b.data), total)
+			for i := range total {
+				out[i] = float32(src[i]) / 32768
+			}
+		case isInt32:
+			if int(b.bytes) < total*4 {
+				return AudioFrame{}, false
+			}
+			src := unsafe.Slice((*int32)(b.data), total)
+			for i := range total {
+				out[i] = float32(src[i]) / 2147483648
+			}
+		}
+	}
+	return AudioFrame{
+		Samples:    out,
+		SampleRate: int(math.Round(asbd.sampleRate)),
+		Channels:   ch,
+		Timestamp:  ts,
+	}, true
 }
 
 func sampleFrameDeliverable(sampleBuffer uintptr) bool {
@@ -1047,6 +1274,7 @@ func runOnMacMain(fn func()) {
 type macPickerSession struct {
 	opts      PickOptions
 	onFrame   func(Frame)
+	onAudio   func(AudioFrame)
 	doneFrame func(error)
 
 	mu            sync.Mutex
@@ -1056,7 +1284,7 @@ type macPickerSession struct {
 	streamSession *macCaptureSession
 }
 
-func platformPickFrames(_ *core.Scope, o PickOptions, frame func(Frame), done func(error)) (stop func()) {
+func platformPickFrames(_ *core.Scope, o PickOptions, frame func(Frame), audio func(AudioFrame), done func(error)) (stop func()) {
 	if !loadMacFrameworks() || mac.pickerObserverClass == 0 || objc.GetClass("SCContentSharingPicker") == 0 {
 		done(ErrUnsupported)
 		return func() {}
@@ -1064,6 +1292,7 @@ func platformPickFrames(_ *core.Scope, o PickOptions, frame func(Frame), done fu
 	p := &macPickerSession{
 		opts:      o,
 		onFrame:   frame,
+		onAudio:   audio,
 		doneFrame: done,
 	}
 	p.start()
@@ -1190,8 +1419,10 @@ func (p *macPickerSession) handlePicked(filter objc.ID) {
 				Cursor:      p.opts.Cursor,
 				ExcludeSelf: p.opts.ExcludeSelf,
 			},
-			onFrame:   p.onFrame,
-			doneFrame: p.doneFrame,
+			captureAudio: p.opts.Audio,
+			onFrame:      p.onFrame,
+			onAudio:      p.onAudio,
+			doneFrame:    p.doneFrame,
 		}
 
 		p.mu.Lock()

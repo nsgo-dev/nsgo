@@ -636,6 +636,8 @@ func platformSupported() bool {
 	return winWGCSupported()
 }
 
+func platformAudioSupported() bool { return false }
+
 func platformDisplays(done func([]Display, error)) {
 	if !winWGCSupported() {
 		done(nil, ErrUnsupported)
@@ -749,7 +751,7 @@ func platformFrames(o Options, frame func(Frame), done func(error)) (stop func()
 	return stop
 }
 
-func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done func(error)) (stop func()) {
+func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), _ func(AudioFrame), done func(error)) (stop func()) {
 	if !winWGCSupported() {
 		done(ErrUnsupported)
 		return func() {}

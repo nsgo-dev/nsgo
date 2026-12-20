@@ -27,6 +27,7 @@ type fakeScreenSession struct {
 	frames    int
 	lastTS    time.Duration
 	onFrame   func(screencapture.Frame)
+	onAudio   func(screencapture.AudioFrame)
 	doneFrame func(error)
 	doneRec   func(screencapture.Recording, error)
 	closed    bool
@@ -35,36 +36,39 @@ type fakeScreenSession struct {
 type fakeScreenCapture struct {
 	t testing.TB
 
-	mu           sync.Mutex
-	supported    bool
-	denied       bool
-	pickErr      error
-	displays     []screencapture.Display
-	windows      []screencapture.Window
-	dir          string
-	active       *fakeScreenSession
-	hasOpts      bool
-	lastOpts     screencapture.Options
-	hasPickOpts  bool
-	lastPickOpts screencapture.PickOptions
-	recordings   []screencapture.Recording
+	mu             sync.Mutex
+	supported      bool
+	audioSupported bool
+	denied         bool
+	pickErr        error
+	displays       []screencapture.Display
+	windows        []screencapture.Window
+	dir            string
+	active         *fakeScreenSession
+	hasOpts        bool
+	lastOpts       screencapture.Options
+	hasPickOpts    bool
+	lastPickOpts   screencapture.PickOptions
+	recordings     []screencapture.Recording
 }
 
 func newFakeScreenCapture(t testing.TB) *fakeScreenCapture {
 	return &fakeScreenCapture{
-		t:         t,
-		supported: true,
+		t:              t,
+		supported:      true,
+		audioSupported: true,
 	}
 }
 
-func (f *fakeScreenCapture) host() *driver.ScreenCaptureTest[screencapture.Display, screencapture.Window, screencapture.Options, screencapture.PickOptions, screencapture.Frame, screencapture.Recording] {
-	return &driver.ScreenCaptureTest[screencapture.Display, screencapture.Window, screencapture.Options, screencapture.PickOptions, screencapture.Frame, screencapture.Recording]{
-		Supported:  f.isSupported,
-		Displays:   f.listDisplays,
-		Windows:    f.listWindows,
-		Frames:     f.startFrames,
-		PickFrames: f.startPickFrames,
-		Record:     f.startRecord,
+func (f *fakeScreenCapture) host() *driver.ScreenCaptureTest[screencapture.Display, screencapture.Window, screencapture.Options, screencapture.PickOptions, screencapture.Frame, screencapture.AudioFrame, screencapture.Recording] {
+	return &driver.ScreenCaptureTest[screencapture.Display, screencapture.Window, screencapture.Options, screencapture.PickOptions, screencapture.Frame, screencapture.AudioFrame, screencapture.Recording]{
+		Supported:      f.isSupported,
+		AudioSupported: f.isAudioSupported,
+		Displays:       f.listDisplays,
+		Windows:        f.listWindows,
+		Frames:         f.startFrames,
+		PickFrames:     f.startPickFrames,
+		Record:         f.startRecord,
 	}
 }
 
@@ -72,6 +76,12 @@ func (f *fakeScreenCapture) isSupported() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.supported
+}
+
+func (f *fakeScreenCapture) isAudioSupported() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.supported && f.audioSupported
 }
 
 func (f *fakeScreenCapture) listDisplays(done func([]screencapture.Display, error)) {
@@ -236,7 +246,7 @@ func (f *fakeScreenCapture) resolvePickSizeLocked(o screencapture.PickOptions) (
 	return 1280, 720
 }
 
-func (f *fakeScreenCapture) startPickFrames(o screencapture.PickOptions, frame func(screencapture.Frame), done func(error)) (stop func()) {
+func (f *fakeScreenCapture) startPickFrames(o screencapture.PickOptions, frame func(screencapture.Frame), audio func(screencapture.AudioFrame), done func(error)) (stop func()) {
 	f.mu.Lock()
 	if !f.supported {
 		f.mu.Unlock()
@@ -261,11 +271,16 @@ func (f *fakeScreenCapture) startPickFrames(o screencapture.PickOptions, frame f
 	if fps <= 0 {
 		fps = 30
 	}
+	var onAudio func(screencapture.AudioFrame)
+	if o.Audio {
+		onAudio = audio
+	}
 	s := &fakeScreenSession{
 		width:     outW,
 		height:    outH,
 		frameStep: time.Second / time.Duration(fps),
 		onFrame:   frame,
+		onAudio:   onAudio,
 		doneFrame: done,
 	}
 	f.active = s
@@ -432,6 +447,24 @@ func (f *fakeScreenCapture) emitFrame(frame screencapture.Frame) {
 	}
 }
 
+func (f *fakeScreenCapture) emitAudio(frame screencapture.AudioFrame) {
+	f.mu.Lock()
+	s := f.active
+	if s == nil || s.closed || s.onAudio == nil {
+		f.mu.Unlock()
+		return
+	}
+	if frame.SampleRate <= 0 {
+		frame.SampleRate = 48000
+	}
+	if frame.Channels <= 0 {
+		frame.Channels = 2
+	}
+	onAudio := s.onAudio
+	f.mu.Unlock()
+	onAudio(frame)
+}
+
 func (f *fakeScreenCapture) interrupt(err error) {
 	if err == nil {
 		err = screencapture.ErrInterrupted
@@ -459,6 +492,16 @@ func (a *App) SetScreenCaptureSupported(supported bool) {
 	r := a.screenCaptureRoot()
 	r.screenCapture.mu.Lock()
 	r.screenCapture.supported = supported
+	r.screenCapture.mu.Unlock()
+}
+
+// SetScreenCaptureAudioSupported controls whether this app's fake screen
+// capture backend reports audio capture support (true by default in headless
+// tests).
+func (a *App) SetScreenCaptureAudioSupported(supported bool) {
+	r := a.screenCaptureRoot()
+	r.screenCapture.mu.Lock()
+	r.screenCapture.audioSupported = supported
 	r.screenCapture.mu.Unlock()
 }
 
@@ -508,6 +551,16 @@ func (a *App) EmitScreenFrame(frame screencapture.Frame) {
 	a.t.Helper()
 	r := a.screenCaptureRoot()
 	r.screenCapture.emitFrame(frame)
+	a.Settle()
+}
+
+// EmitScreenAudio delivers an audio chunk to this app's active
+// screencapture.PickStream session when audio was requested, then settles.
+// Zero SampleRate and Channels default to 48000 Hz stereo.
+func (a *App) EmitScreenAudio(frame screencapture.AudioFrame) {
+	a.t.Helper()
+	r := a.screenCaptureRoot()
+	r.screenCapture.emitAudio(frame)
 	a.Settle()
 }
 
