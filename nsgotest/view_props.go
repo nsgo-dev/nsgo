@@ -8,6 +8,15 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+// AccessibilityDocument is what a custom editor's field reports to screen readers (ViewProps.Document): its text, its selection, and runs placing parts of the text on the views that show them, which Pieces finds for a range.
+type AccessibilityDocument = driver.AccessibilityDocument
+
+// AccessibilityRun is a part of an AccessibilityDocument's text on the view that shows it.
+type AccessibilityRun = driver.AccessibilityRun
+
+// AccessibilityPiece is where a part of an AccessibilityDocument's range shows: a range of a text view's text, or a whole view.
+type AccessibilityPiece = driver.AccessibilityPiece
+
 // ViewProps records a mounted view's identity, accessibility and interaction settings.
 type ViewProps struct {
 	Role core.Role
@@ -59,7 +68,7 @@ type ViewProps struct {
 	// Value is a range's or a textual element's value.
 	Value core.AccessibilityValue
 	// Document is the displayed document a custom editor's field reports (core.Input.AccessibilityDocument), with its runs on the views that show it, nil for none. The model owns a copy.
-	Document *driver.AccessibilityDocument
+	Document *AccessibilityDocument
 	// Accessible makes the view one element, or none.
 	Accessible core.Accessible
 	// ElementsHidden hides the view and its subtree from assistive
@@ -170,7 +179,7 @@ func viewProps(p driver.ViewProps) ViewProps {
 		files := slices.Clone(*p.DragFiles)
 		dragFiles = &files
 	}
-	var document *driver.AccessibilityDocument
+	var document *AccessibilityDocument
 	if p.Document != nil {
 		d := *p.Document
 		d.Runs = slices.Clone(d.Runs)

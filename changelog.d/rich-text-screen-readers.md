@@ -6,4 +6,4 @@
 
 ### Changed
 
-- Breaking: Replace `AccessibilityDocument.SelectionBounds` with `Runs`, which place each part of the text on its `core.Text`. (#4813)
+- Breaking: Replace `AccessibilityDocument.SelectionBounds` with `Runs`, placing its text on the `core.Text` showing it. (#4813)
