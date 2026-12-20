@@ -104,6 +104,12 @@ func leafAvailable(available AvailableSpace, known, nodeSize, min, max Opt, inse
 	available = available.maybeSet(known).maybeSet(nodeSize)
 	if available.isDefinite() {
 		available.Value = fclamp(available.Value, min, max) - inset
+		if !known.Valid && !nodeSize.Valid {
+			available.Fit = true
+			if max.Valid {
+				available.Max = Some(fmax(max.Value-inset, 0))
+			}
+		}
 	}
 	return available
 }

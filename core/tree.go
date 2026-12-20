@@ -765,6 +765,25 @@ func (tn *textNode) size(width Points) Size {
 	return tn.measures.Size(tn.hash, tn.prepared, width)
 }
 
+// fitContent returns the width a wrapping text whose box takes its width
+// from its content breaks its lines in, given room points: CSS's
+// fit-content. Its words stay whole in less room than its longest one,
+// which then sets its width, unless its box's maximum width, limit, is
+// narrower still, and it breaks its words in that. A text that fits in
+// room unbroken has its words left unmeasured.
+func (tn *textNode) fitContent(room Points, limit layout.Opt) Points {
+	if tn.prepared == nil || tn.size(Auto).Width <= room {
+		return room
+	}
+	// Rounded up as a measured width is: in exactly its natural width, a
+	// word laid out in its line could come out a hair wider and break.
+	longest := ceil(tn.minContent(), tn.ratio)
+	if limit.Valid {
+		longest = min(longest, Points(limit.Value))
+	}
+	return max(room, longest)
+}
+
 // minContent returns the text's min-content width: its widest word,
 // measured alone.
 func (tn *textNode) minContent() Points {

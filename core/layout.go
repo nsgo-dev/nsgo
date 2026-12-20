@@ -111,6 +111,9 @@ func (n *node) Measure(known layout.Size[layout.Opt], available layout.Size[layo
 		case n.text.noWrap:
 		case available.Width.Kind == layout.SpaceDefinite:
 			width = Points(available.Width.Value)
+			if available.Width.Fit && !known.Width.Valid {
+				width = n.text.fitContent(width, available.Width.Max)
+			}
 		case known.Width.Valid:
 			width = Points(known.Width.Value)
 		case available.Width.Kind == layout.SpaceMinContent:

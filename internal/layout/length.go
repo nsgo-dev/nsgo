@@ -204,6 +204,13 @@ func rectIsAuto(r Rect[Length]) Rect[bool] {
 type AvailableSpace struct {
 	Value float32
 	Kind  SpaceKind
+	// Fit marks a leaf's definite space on an axis its box takes its size
+	// on from its content rather than being given it, as an absolutely
+	// positioned label or an item aligned to a side of its column does:
+	// CSS's fit-content, where a text keeps its longest word whole in less
+	// room. Max is then the content box's maximum size there, if any.
+	Fit bool
+	Max Opt
 }
 
 // SpaceKind is the kind of an AvailableSpace.
