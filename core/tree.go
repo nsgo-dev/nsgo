@@ -3268,6 +3268,9 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	if ev.Kind >= driver.EventWindowClose && t.surfaceEvent(ev) {
 		return
 	}
+	if t.dropCancelledPress(ev) {
+		return
+	}
 	switch ev.Kind {
 	case driver.EventKeyDown:
 		t.keyDown(ev)

@@ -7,10 +7,10 @@ import (
 
 // ContextMenu opens a menu of MenuItems about its trigger, at the pointer
 // or as a sheet as Presentation says: a secondary click opens it, and on
-// touch screens a finger resting 400 ms on the trigger, while the
-// trigger's own presses and the scroll views around it go on. Text inputs
-// in the trigger open it in place of the platform's menu, as their
-// OnContextMenu would (core.ProvideInputContextMenu).
+// touch screens a finger resting 400 ms on the trigger, cancelling any
+// in-progress press on the trigger while shorter taps and scroll views
+// around it go on. Text inputs in the trigger open it in place of the
+// platform's menu, as their OnContextMenu would (core.ProvideInputContextMenu).
 type ContextMenu struct {
 	Open         func() bool
 	OnOpenChange func(open bool, reason Reason)
@@ -52,9 +52,13 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 	st := newPopup(cx, m.Open, false, m.OnOpenChange, m.OnOpen, m.OnClose)
 	st.onCancel = m.OnCancel
 	point := core.NewSignal(cx, core.Point{})
+	triggerRef := new(core.Ref)
 	open := func(at core.Point, r Reason) {
 		if m.Disabled {
 			return
+		}
+		if r == ReasonLongPress {
+			triggerRef.CancelPress()
 		}
 		point.Set(at)
 		st.set(true, r)
@@ -68,9 +72,10 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 		}
 	}
 	return core.Group{
-		core.View{Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, TestID: m.TestID, OnLayout: m.OnLayout, Tooltip: m.Tooltip,
+		core.View{Ref: triggerRef, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, TestID: m.TestID, OnLayout: m.OnLayout, Tooltip: m.Tooltip,
 			OnContextMenu: func(e core.ContextMenuEvent) { open(e.PagePosition, ReasonContextMenu) },
-			// Observed, never claimed: the trigger's presses go on.
+			// Observed, never claimed: shorter taps and scroll views go on,
+			// while a hold that opens the menu cancels the trigger's press.
 			OnTouch: func(e core.TouchEvent) {
 				if cx.Env().Desktop() || len(e.Touches) == 0 {
 					return

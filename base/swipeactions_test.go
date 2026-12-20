@@ -523,3 +523,58 @@ func TestSwipeActionsDragAndVerticalScrollCoexistence(t *testing.T) {
 		t.Fatal("vertical drag did not scroll the list")
 	}
 }
+
+func TestSwipeActionsLongPressSuppressesChildOnPress(t *testing.T) {
+	var rowPresses, archived int
+	var disabled *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		disabled = core.NewSignal(cx, false)
+		return base.SwipeActions{
+			TestID:   "swipe",
+			Disabled: disabled.Get,
+			Trailing: []base.SwipeAction{{
+				Label:   "Archive",
+				OnPress: func() { archived++ },
+			}},
+			Child: core.View{
+				TestID:   "row",
+				Style:    core.Style{Height: core.Pt(64)},
+				OnPress:  func(core.PressEvent) { rowPresses++ },
+				Children: []core.Node{core.Text{Content: "Message"}},
+			},
+		}
+	}, nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}))
+
+	// Short tap presses the row and does not open the menu.
+	f := app.Touch("id:row", core.Point{X: 40, Y: 32})
+	f.Hold(50 * time.Millisecond)
+	f.Lift()
+	if rowPresses != 1 || app.Exists("role:menuitem") {
+		t.Fatalf("after short tap: rowPresses=%d menu=%v", rowPresses, app.Exists("role:menuitem"))
+	}
+
+	// Long-pressing 400 ms opens the menu and suppresses the row's OnPress on release.
+	f = app.Touch("id:row", core.Point{X: 40, Y: 32})
+	f.Hold(400 * time.Millisecond)
+	if !app.Exists("role:menuitem") {
+		t.Fatal("400 ms hold did not open SwipeActions context menu")
+	}
+	f.Lift()
+	if rowPresses != 1 {
+		t.Fatalf("row OnPress fired on long-press release: rowPresses=%d, want 1", rowPresses)
+	}
+	app.Press("role:menuitem")
+	if archived != 1 || app.Exists("role:menuitem") {
+		t.Fatalf("after menu item press: archived=%d menu=%v", archived, app.Exists("role:menuitem"))
+	}
+
+	// Disabled SwipeActions does not open the menu or suppress row OnPress.
+	disabled.Set(true)
+	app.Settle()
+	f = app.Touch("id:row", core.Point{X: 40, Y: 32})
+	f.Hold(400 * time.Millisecond)
+	f.Lift()
+	if app.Exists("role:menuitem") || rowPresses != 2 {
+		t.Fatalf("disabled SwipeActions: menu=%v rowPresses=%d, want false/2", app.Exists("role:menuitem"), rowPresses)
+	}
+}

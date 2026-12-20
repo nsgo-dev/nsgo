@@ -481,3 +481,215 @@ func TestUnnamedDevicesSamplesTakeTheDefaultPressure(t *testing.T) {
 		}
 	}
 }
+
+func TestCancelPressResetsActiveAndDropsRelease(t *testing.T) {
+	var wrapperRef Ref
+	var log []string
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{
+			Ref:    &wrapperRef,
+			TestID: "wrapper",
+			Style:  Style{Height: Pt(80)},
+			Children: []Node{
+				View{
+					TestID: "trigger",
+					Style: Style{
+						Height:     Pt(80),
+						Background: RGB(0xffffff),
+						Active:     &Style{Background: RGB(0xe4e4e7)},
+					},
+					OnPressDown: func(PressEvent) { log = append(log, "down") },
+					OnPressUp:   func(PressEvent) { log = append(log, "up") },
+					OnPress:     func(PressEvent) { log = append(log, "press") },
+					OnLongPress: func(PressEvent) { log = append(log, "long") },
+				},
+			},
+		}
+	})
+	h.commit()
+	trigger := h.find("trigger")
+
+	// Pressing down activates the trigger's active style.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressDown, ID: trigger.id})
+	if trigger.states&statePressed == 0 {
+		t.Fatal("trigger did not enter statePressed on EventPressDown")
+	}
+	h.commit()
+
+	// CancelPress clears statePressed immediately without emitting any wire command.
+	wrapperRef.CancelPress()
+	if trigger.states&statePressed != 0 {
+		t.Fatal("CancelPress left statePressed on descendant trigger")
+	}
+	b := h.commit()
+	for _, it := range b.Items {
+		if it.Kind == driver.ItemBlockNative {
+			t.Fatalf("unexpected ItemBlockNative from CancelPress: %+v", it)
+		}
+	}
+	if trigger.style.Background != RGB(0xffffff) {
+		t.Fatalf("background after CancelPress = %v, want white", trigger.style.Background)
+	}
+
+	// Trailing long-press, press-up, and press events are all dropped.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventLongPress, ID: trigger.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressUp, ID: trigger.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: trigger.id})
+	if !slices.Equal(log, []string{"down"}) {
+		t.Fatalf("log after cancelled release = %v, want [down]", log)
+	}
+
+	// The next press runs normally.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressDown, ID: trigger.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressUp, ID: trigger.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: trigger.id})
+	if !slices.Equal(log, []string{"down", "down", "up", "press"}) {
+		t.Fatalf("log after next press = %v, want [down down up press]", log)
+	}
+}
+
+func TestCancelPressCancelsEnclosingPressableAndLeavesSiblingsAlone(t *testing.T) {
+	var innerRef Ref
+	var log []string
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		return View{
+			Children: []Node{
+				View{
+					TestID: "row",
+					Style: Style{
+						Height:     Pt(60),
+						Background: RGB(0xffffff),
+						Active:     &Style{Background: RGB(0xe4e4e7)},
+					},
+					OnPressDown: func(PressEvent) { log = append(log, "row-down") },
+					OnPressUp:   func(PressEvent) { log = append(log, "row-up") },
+					OnPress:     func(PressEvent) { log = append(log, "row-press") },
+					Children: []Node{
+						View{Ref: &innerRef, TestID: "inner", Style: Style{Height: Pt(60)}},
+					},
+				},
+				View{
+					TestID:  "sibling",
+					Style:   Style{Height: Pt(60)},
+					OnPress: func(PressEvent) { log = append(log, "sibling-press") },
+				},
+			},
+		}
+	})
+	h.commit()
+	row, sibling := h.find("row"), h.find("sibling")
+
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressDown, ID: row.id})
+	if row.states&statePressed == 0 {
+		t.Fatal("row did not enter statePressed")
+	}
+	innerRef.CancelPress()
+	if row.states&statePressed != 0 {
+		t.Fatal("CancelPress on child did not clear statePressed on enclosing pressable row")
+	}
+	// Sibling press is unaffected even while cancellation is pending.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: sibling.id})
+	// Enclosing row's release is still dropped.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressUp, ID: row.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: row.id})
+	if !slices.Equal(log, []string{"row-down", "sibling-press"}) {
+		t.Fatalf("log = %v, want [row-down sibling-press]", log)
+	}
+}
+
+func TestCancelPressLifecycleAcrossMultiTouchNewTouchKeyboardAndDiscard(t *testing.T) {
+	var show *Signal[bool]
+	var ref Ref
+	presses, pressUps := 0, 0
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		show = NewSignal(cx, true)
+		return Show{
+			When: show.Get,
+			Then: func(*Scope) Node {
+				return View{
+					Ref:       &ref,
+					TestID:    "btn",
+					Style:     Style{Height: Pt(80)},
+					OnTouch:   func(TouchEvent) {},
+					OnPressUp: func(PressEvent) { pressUps++ },
+					OnPress:   func(PressEvent) { presses++ },
+				}
+			},
+		}
+	})
+	h.commit()
+	btn := h.find("btn")
+
+	// A second finger going down while the first stays held does not clear cancellation.
+	h.tree.Dispatch(driver.Event{Kind: driver.EventTouch, Phase: GestureBegan,
+		Touches: []Touch{{ID: 1, PagePosition: Point{X: 20, Y: 20}, Changed: true}}})
+	ref.CancelPress()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventTouch, Phase: GestureBegan,
+		Touches: []Touch{
+			{ID: 1, PagePosition: Point{X: 20, Y: 20}, Changed: false},
+			{ID: 2, PagePosition: Point{X: 40, Y: 20}, Changed: true},
+		}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: btn.id})
+	if presses != 0 {
+		t.Fatalf("second finger cleared CancelPress; presses = %d, want 0", presses)
+	}
+
+	// Lifting outside (no EventPress) followed by a new touch sequence clears cancellation.
+	ref.CancelPress()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventTouch, Phase: GestureEnded,
+		Touches: []Touch{{ID: 1, PagePosition: Point{X: 200, Y: 200}, Changed: true}}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventTouch, Phase: GestureBegan,
+		Touches: []Touch{{ID: 3, PagePosition: Point{X: 20, Y: 20}, Changed: true}}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: btn.id})
+	if presses != 1 {
+		t.Fatalf("new touch sequence did not clear CancelPress; presses = %d, want 1", presses)
+	}
+
+	// Switching to keyboard modality clears cancellation when a view only listens to EventPress.
+	ref.CancelPress()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventInputModality, Count: driver.ModalityKeyboard})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: btn.id})
+	if presses != 2 {
+		t.Fatalf("keyboard modality did not clear CancelPress; presses = %d, want 2", presses)
+	}
+
+	// GestureCancelled arrives before a view's trailing EventPressUp on Android/iOS,
+	// so it must keep dropping EventPressUp until the next GestureBegan or EventPressDown.
+	ref.CancelPress()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventTouch, Phase: GestureCancelled,
+		Touches: []Touch{{ID: 4, PagePosition: Point{X: 20, Y: 20}, Changed: true}}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressUp, ID: btn.id})
+	if pressUps != 0 {
+		t.Fatalf("EventPressUp leaked after GestureCancelled; pressUps = %d, want 0", pressUps)
+	}
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressDown, ID: btn.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressUp, ID: btn.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: btn.id})
+	if pressUps != 1 || presses != 3 {
+		t.Fatalf("next press after GestureCancelled: pressUps=%d presses=%d, want 1/3", pressUps, presses)
+	}
+
+	// Likewise, a new GestureBegan after GestureCancelled clears cancellation.
+	ref.CancelPress()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventTouch, Phase: GestureCancelled,
+		Touches: []Touch{{ID: 5, PagePosition: Point{X: 20, Y: 20}, Changed: true}}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressUp, ID: btn.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventTouch, Phase: GestureBegan,
+		Touches: []Touch{{ID: 6, PagePosition: Point{X: 20, Y: 20}, Changed: true}}})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressUp, ID: btn.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: btn.id})
+	if pressUps != 2 || presses != 4 {
+		t.Fatalf("new GestureBegan after GestureCancelled: pressUps=%d presses=%d, want 2/4", pressUps, presses)
+	}
+
+	// Discarding the cancelled node clears touchState.cancelled.
+	ref.CancelPress()
+	if h.tree.touches.cancelled == nil {
+		t.Fatal("expected touches.cancelled to be set")
+	}
+	show.Set(false)
+	h.commit()
+	if h.tree.touches.cancelled != nil {
+		t.Fatal("discarding cancelled node did not clear touches.cancelled")
+	}
+}

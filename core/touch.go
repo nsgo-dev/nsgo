@@ -198,6 +198,10 @@ type touchState struct {
 	// for a pan the platform activates between them.
 	last  TouchEvent
 	about Touch
+	// cancelled is the view whose in-progress press (on it, inside it, or
+	// enclosing it) was cancelled by Ref.CancelPress: its trailing release
+	// and long-press events are dropped until the next press begins.
+	cancelled *node
 }
 
 // hearsTouches reports whether n listens to touches.
@@ -673,6 +677,9 @@ func (t *Tree) discardTouch(n *node) {
 	if s.blocking == n {
 		t.blockNative(nil)
 	}
+	if s.cancelled == n {
+		s.cancelled = nil
+	}
 	if len(s.paths) == 0 {
 		return
 	}
@@ -701,6 +708,81 @@ func (t *Tree) blockNative(n *node) {
 	}
 	t.commands = append(t.commands, it)
 	t.changed = true
+}
+
+// cancelPress ends an in-progress press on n, inside n, or enclosing n
+// without its release: trailing EventPressUp, EventPress and EventLongPress
+// for that press are dropped until the next press begins, and active styles
+// reset immediately.
+func (t *Tree) cancelPress(n *node) {
+	if !n.alive() {
+		return
+	}
+	t.touches.cancelled = n
+	var clearDown func(*node)
+	clearDown = func(cur *node) {
+		if cur.states&statePressed != 0 {
+			t.setState(cur, statePressed, false)
+		}
+		for _, c := range cur.children {
+			if c.hoist != nil {
+				continue
+			}
+			clearDown(c)
+		}
+	}
+	clearDown(n)
+	for p := n.nativeParent(); p != nil; p = p.nativeParent() {
+		if p.states&statePressed != 0 {
+			t.setState(p, statePressed, false)
+		}
+	}
+}
+
+// pressCancelled reports whether n's in-progress press was cancelled by
+// cancelPress: n is the cancelled view, inside it, or enclosing it.
+func (t *Tree) pressCancelled(n *node) bool {
+	c := t.touches.cancelled
+	return c != nil && n != nil && (n.within(c) || c.within(n))
+}
+
+// dropCancelledPress drops the release and long-press events of a press
+// cancelled by cancelPress, and clears the cancellation once a new touch
+// sequence, press, or keyboard input begins, or the cancelled press ends.
+func (t *Tree) dropCancelledPress(ev driver.Event) bool {
+	if t.touches.cancelled == nil {
+		return false
+	}
+	switch ev.Kind {
+	case driver.EventTouch:
+		if ev.Phase == driver.GestureBegan && len(ev.Touches) > 0 &&
+			!slices.ContainsFunc(ev.Touches, func(p Touch) bool { return !p.Changed }) {
+			t.touches.cancelled = nil
+		}
+		return false
+	case driver.EventPressDown:
+		t.touches.cancelled = nil
+		return false
+	case driver.EventInputModality:
+		if ev.Count == driver.ModalityKeyboard {
+			t.touches.cancelled = nil
+		}
+		return false
+	case driver.EventPress, driver.EventPressUp, driver.EventLongPress:
+		n := t.node(ev.ID)
+		if !t.pressCancelled(n) {
+			return false
+		}
+		if n.states&statePressed != 0 {
+			t.setState(n, statePressed, false)
+		}
+		if ev.Kind == driver.EventPress {
+			t.touches.cancelled = nil
+		}
+		return true
+	default:
+		return false
+	}
 }
 
 // Gestures the platform recognizes on a view and reports as they happen:

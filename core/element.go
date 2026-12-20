@@ -1144,6 +1144,15 @@ func (r *Ref) Blur() {
 	}
 }
 
+// CancelPress ends an in-progress press on the element, inside it, or
+// enclosing it without its release: no OnPressUp, OnPress or OnLongPress
+// follow until the next press begins, and active styles reset at once.
+func (r *Ref) CancelPress() {
+	if r.placed() {
+		r.t.cancelPress(r.n)
+	}
+}
+
 // Image shows a picture the platform loads, decodes and caches. Layout
 // knows only the size Source declares: one dimension derives the other,
 // and an image without one is 0 by 0 until its style sizes it.

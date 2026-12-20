@@ -943,13 +943,18 @@ func (s SwipeActions) Render(cx *core.Scope) core.Node {
 	var menuNode core.Node
 	var onContextMenu func(core.ContextMenuEvent)
 	var onTouch func(core.TouchEvent)
+	var rootRef *core.Ref
 	if !s.NoContextMenu {
+		rootRef = new(core.Ref)
 		menuOpen := core.NewSignal(cx, false)
 		menuState := newPopup(cx, menuOpen.Get, false, func(open bool, _ Reason) { menuOpen.Set(open) }, nil, nil)
 		menuPoint := core.NewSignal(cx, core.Point{})
 		openMenu := func(at core.Point, r Reason) {
 			if is(s.Disabled) || len(core.Untracked(cx, a11yActions)) == 0 {
 				return
+			}
+			if r == ReasonLongPress {
+				rootRef.CancelPress()
 			}
 			closeRow(false)
 			menuPoint.Set(at)
@@ -1036,6 +1041,7 @@ func (s SwipeActions) Render(cx *core.Scope) core.Node {
 
 	hasAny := len(s.Leading) > 0 || s.LeadingFunc != nil || len(s.Trailing) > 0 || s.TrailingFunc != nil
 	root := core.View{
+		Ref:                      rootRef,
 		TestID:                   s.TestID,
 		Label:                    s.Label,
 		LabelFunc:                s.LabelFunc,

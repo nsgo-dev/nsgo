@@ -1973,3 +1973,226 @@ func TestInputsKeepThePlatformsMenu(t *testing.T) {
 		t.Fatal("an input asks for its context menus with no OnContextMenu")
 	}
 }
+
+// Long-pressing a pressable ContextMenu trigger on a touch screen opens the
+// menu and suppresses the trigger's OnPress, OnPressUp and OnLongPress on
+// release, while shorter taps still press the trigger (#5144).
+func TestContextMenuLongPressSuppressesTriggerOnPress(t *testing.T) {
+	androidPhone := nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone})
+
+	t.Run("pressable trigger inside ContextMenu", func(t *testing.T) {
+		var presses, pressUps, longPresses, selects int
+		var reasons []base.Reason
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+				base.ContextMenu{
+					TestID:       "ctx",
+					Style:        core.Style{Height: core.Pt(80)},
+					OnOpenChange: func(_ bool, r base.Reason) { reasons = append(reasons, r) },
+					PopupStyle:   core.Style{Width: core.Pt(120)},
+					Trigger: core.View{
+						TestID: "trigger",
+						Style: core.Style{
+							Height:     core.Pt(80),
+							Background: core.RGB(0xffffff),
+							Active:     &core.Style{Background: core.RGB(0xe4e4e7)},
+						},
+						OnPress:     func(core.PressEvent) { presses++ },
+						OnPressUp:   func(core.PressEvent) { pressUps++ },
+						OnLongPress: func(core.PressEvent) { longPresses++ },
+						Children:    []core.Node{core.Text{Content: "Row"}},
+					},
+					Children: []core.Node{
+						base.MenuItem{
+							Label:    "Inspect",
+							TestID:   "inspect",
+							Style:    core.Style{Height: core.Pt(32)},
+							OnSelect: func() { selects++ },
+							Children: []core.Node{core.Text{Content: "Inspect"}},
+						},
+					},
+				},
+			}}
+		}, androidPhone)
+
+		// 1. Short tap presses the trigger without opening the menu.
+		f := app.Touch("id:trigger", core.Point{X: 40, Y: 40})
+		f.Hold(100 * time.Millisecond)
+		f.Lift()
+		if presses != 1 || pressUps != 1 || app.Exists("id:inspect") {
+			t.Fatalf("after short tap: presses=%d pressUps=%d menu=%v", presses, pressUps, app.Exists("id:inspect"))
+		}
+
+		// 2. Holding 400 ms opens the menu, resets active styles, and suppresses release press.
+		f = app.Touch("id:trigger", core.Point{X: 40, Y: 40})
+		if got := app.Find("id:trigger").Style.Background; got != core.RGB(0xe4e4e7) {
+			t.Fatalf("background while pressed = %v, want active color", got)
+		}
+		f.Hold(400 * time.Millisecond)
+		if !app.Exists("id:inspect") {
+			t.Fatal("400 ms hold did not open ContextMenu")
+		}
+		if got := app.Find("id:trigger").Style.Background; got != core.RGB(0xffffff) {
+			t.Fatalf("background after ContextMenu opened = %v, want rest color", got)
+		}
+		f.Lift()
+		if presses != 1 || pressUps != 1 || longPresses != 0 {
+			t.Fatalf("after 400 ms hold lift: presses=%d pressUps=%d longPresses=%d, want 1/1/0", presses, pressUps, longPresses)
+		}
+		if len(reasons) != 1 || reasons[0] != base.ReasonLongPress {
+			t.Fatalf("open reasons = %v, want [longPress]", reasons)
+		}
+
+		// 3. Selecting a menu item works and closes the menu.
+		app.Press("id:inspect")
+		if selects != 1 || app.Exists("id:inspect") {
+			t.Fatalf("after selecting item: selects=%d menu=%v", selects, app.Exists("id:inspect"))
+		}
+
+		// 4. Holding past 500 ms also suppresses the trigger's own OnLongPress.
+		f = app.Touch("id:trigger", core.Point{X: 40, Y: 40})
+		f.Hold(550 * time.Millisecond)
+		if !app.Exists("id:inspect") {
+			t.Fatal("550 ms hold did not open ContextMenu")
+		}
+		f.Lift()
+		if presses != 1 || pressUps != 1 || longPresses != 0 {
+			t.Fatalf("after 550 ms hold lift: presses=%d pressUps=%d longPresses=%d, want 1/1/0", presses, pressUps, longPresses)
+		}
+		app.Back()
+		if app.Exists("id:inspect") {
+			t.Fatal("Back did not close ContextMenu")
+		}
+
+		// 5. After lifting outside the trigger, closing the menu, a subsequent tap still fires OnPress.
+		f = app.Touch("id:trigger", core.Point{X: 40, Y: 40})
+		f.Hold(400 * time.Millisecond)
+		f.Move(core.Point{X: 40, Y: 200})
+		f.Lift()
+		if presses != 1 {
+			t.Fatalf("lift outside fired press: presses=%d", presses)
+		}
+		app.Back()
+		f = app.Touch("id:trigger", core.Point{X: 40, Y: 40})
+		f.Hold(50 * time.Millisecond)
+		f.Lift()
+		if presses != 2 {
+			t.Fatalf("tap after dismissed long-press did not fire OnPress: presses=%d, want 2", presses)
+		}
+	})
+
+	t.Run("pressable trigger with OnPress only", func(t *testing.T) {
+		presses := 0
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+				base.ContextMenu{
+					TestID:     "ctx",
+					Style:      core.Style{Height: core.Pt(80)},
+					PopupStyle: core.Style{Width: core.Pt(120)},
+					Trigger: core.View{
+						TestID:   "trigger",
+						Style:    core.Style{Height: core.Pt(80)},
+						OnPress:  func(core.PressEvent) { presses++ },
+						Children: []core.Node{core.Text{Content: "Plain"}},
+					},
+					Children: []core.Node{
+						base.MenuItem{
+							Label:    "Copy",
+							TestID:   "copy",
+							Style:    core.Style{Height: core.Pt(32)},
+							Children: []core.Node{core.Text{Content: "Copy"}},
+						},
+					},
+				},
+			}}
+		}, androidPhone)
+
+		f := app.Touch("id:trigger", core.Point{X: 40, Y: 40})
+		f.Hold(400 * time.Millisecond)
+		if !app.Exists("id:copy") {
+			t.Fatal("400 ms hold did not open ContextMenu")
+		}
+		f.Lift()
+		if presses != 0 {
+			t.Fatalf("OnPress fired %d times on long-press release, want 0", presses)
+		}
+		app.Back()
+		app.Press("id:trigger")
+		if presses != 1 {
+			t.Fatalf("OnPress fired %d times on subsequent tap, want 1", presses)
+		}
+	})
+
+	t.Run("disabled ContextMenu keeps trigger press", func(t *testing.T) {
+		presses := 0
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return base.ContextMenu{
+				Disabled: true,
+				Style:    core.Style{Height: core.Pt(80)},
+				Trigger: core.View{
+					TestID:   "trigger",
+					Style:    core.Style{Height: core.Pt(80)},
+					OnPress:  func(core.PressEvent) { presses++ },
+					Children: []core.Node{core.Text{Content: "Row"}},
+				},
+				Children: []core.Node{
+					base.MenuItem{Label: "Copy", TestID: "copy", Style: core.Style{Height: core.Pt(32)}},
+				},
+			}
+		}, androidPhone)
+
+		f := app.Touch("id:trigger", core.Point{X: 40, Y: 40})
+		f.Hold(400 * time.Millisecond)
+		f.Lift()
+		if app.Exists("id:copy") || presses != 1 {
+			t.Fatalf("disabled ContextMenu: menu=%v presses=%d, want false/1", app.Exists("id:copy"), presses)
+		}
+	})
+
+	t.Run("ContextMenu nested inside pressable row", func(t *testing.T) {
+		presses := 0
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{FlexGrow: 1},
+				Children: []core.Node{
+					core.View{
+						TestID:  "row",
+						Style:   core.Style{Height: core.Pt(80)},
+						OnPress: func(core.PressEvent) { presses++ },
+						Children: []core.Node{
+							base.ContextMenu{
+								TestID:     "ctx",
+								Style:      core.Style{Height: core.Pt(80)},
+								PopupStyle: core.Style{Width: core.Pt(120)},
+								Trigger:    core.Text{Content: "Row"},
+								Children: []core.Node{
+									base.MenuItem{
+										Label:    "Pin",
+										TestID:   "pin",
+										Style:    core.Style{Height: core.Pt(32)},
+										Children: []core.Node{core.Text{Content: "Pin"}},
+									},
+								},
+							},
+						},
+					},
+				},
+			}
+		}, androidPhone)
+
+		f := app.Touch("id:ctx", core.Point{X: 40, Y: 40})
+		f.Hold(400 * time.Millisecond)
+		if !app.Exists("id:pin") {
+			t.Fatal("400 ms hold did not open nested ContextMenu")
+		}
+		f.Lift()
+		if presses != 0 {
+			t.Fatalf("enclosing row OnPress fired %d times on long-press release, want 0", presses)
+		}
+		app.Back()
+		app.Press("id:row")
+		if presses != 1 {
+			t.Fatalf("enclosing row OnPress fired %d times on tap, want 1", presses)
+		}
+	})
+}

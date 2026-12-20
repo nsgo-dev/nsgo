@@ -176,6 +176,7 @@ func (t *Tree) nativeViewDrag(ev driver.Event) {
 }
 
 func (t *Tree) beginViewDrag(n *node, at Point) {
+	t.cancelPress(n)
 	t.finishViewDrag(false)
 	d := &viewDrag{source: n, value: n.drop.value, point: NewSignal(n.owner, at), at: at, checked: make(map[*node]bool)}
 	t.drag = d

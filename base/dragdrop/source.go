@@ -114,6 +114,10 @@ func (p Source) Render(cx *core.Scope) core.Node {
 		}
 	}
 	view.Children = append(append([]core.Node(nil), view.Children...), a.preview(s))
+	if view.Ref == nil {
+		view.Ref = new(core.Ref)
+	}
+	sourceRef := view.Ref
 	view.Responder = &core.Responder{Keep: true, Claims: []core.TouchClaim{{OnMove: true, Ask: func(e core.ResponderEvent) bool {
 		if s.disabled() || e.Gesture.Touches != 1 {
 			return false
@@ -123,7 +127,10 @@ func (p Source) Render(cx *core.Scope) core.Node {
 		}
 		delta := e.Gesture.Delta
 		return delta.X*delta.X+delta.Y*delta.Y >= threshold*threshold
-	}}}, OnGrant: func(e core.ResponderEvent) { a.begin(s, e.PagePosition) }, OnMove: func(e core.ResponderEvent) {
+	}}}, OnGrant: func(e core.ResponderEvent) {
+		sourceRef.CancelPress()
+		a.begin(s, e.PagePosition)
+	}, OnMove: func(e core.ResponderEvent) {
 		if e.Gesture.Touches != 1 {
 			a.finish(false)
 			return
