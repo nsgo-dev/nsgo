@@ -1860,14 +1860,16 @@ func TestTextInkBoundsAndDamageExtent(t *testing.T) {
 		t.Fatalf("shadow inkBounds = %+v, want right >= 82 and bottom >= 40", sg)
 	}
 
-	// EllipsizeClip bounds the drawn ink to l.clip.
+	// EllipsizeClip bounds the glyphs' ink to l.clip, and the shown lines
+	// keep their decorations whole.
 	clipped := &textLayout{
 		lines:       []lineBox{{top: 0, height: 18}},
 		decorations: []decoration{{r: rectF{0, 26, 60, 29}, color: driver.RGB(0xff0000), style: driver.DecorationSolid}},
+		shadow:      driver.TextShadow{Color: driver.RGB(0x00ff00), Offset: driver.Point{Y: 10}, Radius: 4},
 		clip:        rectF{0, 0, 60, 18},
 	}
-	if cg := clipped.inkBounds(box); cg.bottom > 4+18 {
-		t.Fatalf("clipped inkBounds = %+v, want bottom <= 22", cg)
+	if cg := clipped.inkBounds(box); cg.bottom != 4+29 {
+		t.Fatalf("clipped inkBounds = %+v, want bottom 33, the underline's and not the shadow's", cg)
 	}
 
 	// viewExtent includes text ink only when the view does not clip, and

@@ -78,11 +78,18 @@ func TestClippedTextKeepsItsLastLinesUnderline(t *testing.T) {
 	st.DecorationStyle = driver.DecorationWavy
 	l := layoutText(t, w, &driver.AttributedText{Text: "gypq gypq gypq gypq", Style: st, MaxLines: 1,
 		Ellipsize: driver.EllipsizeClip}, 60)
-	if len(l.over) != 1 {
-		t.Fatalf("%d decorations, want the shown line's alone", len(l.over))
+	if len(l.over) == 0 {
+		t.Fatal("no underline")
 	}
-	d := l.over[0]
-	_, _, _, bottom := d.bounds()
+	// The pieces of the shown line's underline, none of the lines cut.
+	bottom := 0.0
+	for _, d := range l.over {
+		if d.y != l.over[0].y {
+			t.Fatalf("decorations %+v in a box %v high, want the shown line's alone", l.over, l.height)
+		}
+		_, _, _, b := d.bounds()
+		bottom = max(bottom, b)
+	}
 	if bottom <= float64(l.height) {
 		t.Skipf("the underline ends at %v, inside the clip's %v", bottom, l.height)
 	}
