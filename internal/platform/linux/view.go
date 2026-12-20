@@ -524,7 +524,9 @@ func (w *window) updatePointerCursor() {
 	var custom *driver.CustomCursor
 	var text *view
 	if root != nil {
-		top := hit(root, w.lastPointer, func(*view) bool { return true })
+		// The view the pointer hovers and presses, along the frontmost path:
+		// a fully transparent view, as a list waiting to show, gives none.
+		top := viewAt(root, w.lastPointer, func(*view) bool { return true })
 		if top != nil && top.kind == driver.KindText {
 			text = top
 		}

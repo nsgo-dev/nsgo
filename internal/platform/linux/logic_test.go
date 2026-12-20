@@ -1319,6 +1319,16 @@ func TestSelectableTextCursorFollowsGlyphs(t *testing.T) {
 		t.Fatalf("SelectableOff text: surface=%q cursorText=%v, want empty", cursors[w.surface], w.cursorText)
 	}
 
+	// 7b. Text that is fully transparent, as a list waiting to show, is
+	// not under the pointer: no I-beam over its glyphs.
+	text.ownStyle().Opacity = 0
+	w.lastPointer = driver.Point{X: 45, Y: 25}
+	w.updatePointerCursor()
+	if cursors[w.surface] != "" || w.cursorText != nil {
+		t.Fatalf("transparent text: surface=%q cursorText=%v, want empty", cursors[w.surface], w.cursorText)
+	}
+	text.ownStyle().Opacity = 1
+
 	// 8. areaAt marks onLink only over link glyphs, not plain text, trailing space, or attachments.
 	if gotArea, onLink := w.areaAt(driver.Point{X: 45, Y: 25}); gotArea != area || onLink {
 		t.Fatalf("areaAt over plain glyphs = (%v, %v), want (area, false)", gotArea, onLink)
