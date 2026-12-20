@@ -117,3 +117,27 @@ func TestARightClickOutsideAnOpenOverlayClosesIt(t *testing.T) {
 		})
 	}
 }
+
+// An overlay a desktop shows past its window, as a tooltip above a view at the window's top edge, is on screen past the window's edges: queries find it and its text, as presses and hovers already reach it.
+func TestAnOverlayShownBeyondItsWindowIsOnScreen(t *testing.T) {
+	app := Start(t, func(*core.Scope) core.Node {
+		var anchor core.Ref
+		return core.View{Children: []core.Node{
+			core.View{Ref: &anchor, TestID: "anchor", Style: core.Style{Width: core.Pt(60), Height: core.Pt(20)}},
+			core.Overlay{Anchor: &anchor, Placement: core.PlaceTop, TestID: "tip",
+				Style:    core.Style{Width: core.Pt(90), Height: core.Pt(25)},
+				Children: []core.Node{core.Text{Content: "Copy the id"}}},
+		}}
+	}, Environment(driver.Environment{OS: core.OSMacOS}))
+	// A work area around the window, which starts 100 points from its left and 50 from its top.
+	app.dispatch(driver.Event{Kind: driver.EventOverlayArea, Index: driver.OverlayArea,
+		Point: driver.Point{X: -100, Y: -50}, Size: driver.Size{Width: 1280, Height: 800}})
+	app.Settle()
+	tip := app.FindMounted("id:tip")
+	if !tip.Props.BeyondWindow || tip.Frame.Origin.Y >= 0 {
+		t.Fatalf("the tip is at %v (past the window: %v), want it above the window's top", tip.Frame, tip.Props.BeyondWindow)
+	}
+	if !app.Exists("id:tip") || !slices.Contains(app.Texts(), "Copy the id") {
+		t.Errorf("the tip past the window is not on screen: texts %q", app.Texts())
+	}
+}

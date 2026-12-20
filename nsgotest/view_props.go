@@ -98,6 +98,8 @@ type ViewProps struct {
 	TabAfter core.NodeID
 	// Topmost marks a Topmost overlay hoisted above modals on its host.
 	Topmost bool
+	// BeyondWindow marks an anchored overlay a desktop shows past the window, in a popup window of its own: it shows wherever the work area lets it, the window's edges aside.
+	BeyondWindow bool
 	// Appearance is the one its subtree forces (core.Scope.SetSubtreeAppearance),
 	// for the platform's views in it; AppearanceSystem follows the window.
 	Appearance core.Appearance
@@ -213,6 +215,7 @@ func viewProps(p driver.ViewProps) ViewProps {
 		FocusScope:       p.FocusScope,
 		TabAfter:         p.TabAfter,
 		Topmost:          p.Topmost,
+		BeyondWindow:     p.BeyondWindow,
 		Appearance:       p.Appearance,
 		PointerEvents:    p.PointerEvents,
 		HitSlop:          p.HitSlop,
@@ -271,6 +274,7 @@ func (p ViewProps) driverProps() driver.ViewProps {
 		FocusScope:       p.FocusScope,
 		TabAfter:         p.TabAfter,
 		Topmost:          p.Topmost,
+		BeyondWindow:     p.BeyondWindow,
 		Appearance:       p.Appearance,
 		PointerEvents:    p.PointerEvents,
 		HitSlop:          p.HitSlop,

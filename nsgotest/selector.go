@@ -197,7 +197,7 @@ func (c clip) within(b driver.Bounds) clip {
 // shown returns the views a user sees, in tree order, as Playwright
 // decides visibility: those with an area that nothing around them hides
 // or clips away (Style.Clip, a scroll view the user cannot scroll, the
-// window). A scroll view the user can scroll shows all of its content
+// window, but not for an overlay a desktop shows past it). A scroll view the user can scroll shows all of its content
 // after its start, which scrolling brings in; a modal shows over the
 // window wherever it is in the tree. Header views and the bar above the
 // keyboard show where the platform puts them. Opacity and transforms do
@@ -219,6 +219,10 @@ func (a *App) shownWith(unsized bool) []*View {
 		}
 		if v.Kind == KindModal {
 			origin, scale, c, placed = driver.Point{}, 1, window, true
+		}
+		if v.Props.BeyondWindow {
+			// Shown past the window in a popup window of its own, which the window does not clip.
+			c = clip{all: true}
 		}
 		b := v.Frame
 		b.Origin.X = b.Origin.X*scale + origin.X
