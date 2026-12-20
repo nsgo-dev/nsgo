@@ -673,7 +673,7 @@ function start(page, host = mpHost()) {
     stopSpeaking: (id) => speaker.stop(id),
     voices: () => speaker.voices(),
     updates: updateManager(['none', 'steam'].includes(config.env?.NSGO_UPDATE_CHANNEL) ? null : host.api),
-    pixelImages: config.platform === 'wechat' && typeof host.api.createSelectorQuery === 'function',
+    pixelImages: !!(host.api && typeof host.api.createSelectorQuery === 'function'),
     pixelBuffer: pixels.buffer,
     showPixels: pixels.show,
     releasePixels: pixels.release,

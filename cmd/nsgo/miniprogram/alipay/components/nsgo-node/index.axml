@@ -133,6 +133,9 @@
   onTouchEnd="onTouch"
   onTouchCancel="onTouch"
 >
+  <view a:if="{{node.px}}" class="fill pixel-clip">
+    <canvas id="nsgo-px-{{node.id}}" class="pixel-canvas" type="2d" style="{{node.px}}" onReady="onPixelReady" />
+  </view>
   <image a:if="{{node.k === 'image' && node.im}}" class="{{node.im.t ? 'fill tint-source' : 'fill'}}" style="{{node.im.s}}" src="{{node.im.src}}" mode="{{node.im.mode}}" onLoad="onLoad" onError="onError" />
   <view a:if="{{node.k === 'image' && node.im && node.im.t}}" class="fill tint-mask" style="{{node.im.t}}" />
   <video a:if="{{node.k === 'video' && node.vd}}" id="nsgo-vd-{{node.id}}" class="fill" src="{{node.vd.src}}" autoplay="{{node.vd.ap}}" loop="{{node.vd.loop}}" muted="{{node.vd.muted}}" controls="{{node.vd.ctrl}}" object-fit="{{node.vd.fit}}" show-center-play-btn="{{node.vd.ctrl}}" show-play-btn="{{node.vd.ctrl}}" show-progress="{{node.vd.ctrl}}" show-fullscreen-btn="{{node.vd.ctrl}}" onPlay="onVideoPlay" onPause="onVideoPause" onEnded="onVideoEnd" onTimeUpdate="onVideoTime" onLoading="onVideoWait" onError="onVideoError" />
@@ -178,6 +181,9 @@
   onTouchEnd="onTouch"
   onTouchCancel="onTouch"
 >
+  <view a:if="{{node.px}}" class="fill pixel-clip">
+    <canvas id="nsgo-px-{{node.id}}" class="pixel-canvas" type="2d" style="{{node.px}}" onReady="onPixelReady" />
+  </view>
   <image a:if="{{node.k === 'image' && node.im}}" class="{{node.im.t ? 'fill tint-source' : 'fill'}}" style="{{node.im.s}}" src="{{node.im.src}}" mode="{{node.im.mode}}" onLoad="onLoad" onError="onError" />
   <view a:if="{{node.k === 'image' && node.im && node.im.t}}" class="fill tint-mask" style="{{node.im.t}}" />
   <video a:if="{{node.k === 'video' && node.vd}}" id="nsgo-vd-{{node.id}}" class="fill" src="{{node.vd.src}}" autoplay="{{node.vd.ap}}" loop="{{node.vd.loop}}" muted="{{node.vd.muted}}" controls="{{node.vd.ctrl}}" object-fit="{{node.vd.fit}}" show-center-play-btn="{{node.vd.ctrl}}" show-play-btn="{{node.vd.ctrl}}" show-progress="{{node.vd.ctrl}}" show-fullscreen-btn="{{node.vd.ctrl}}" onPlay="onVideoPlay" onPause="onVideoPause" onEnded="onVideoEnd" onTimeUpdate="onVideoTime" onLoading="onVideoWait" onError="onVideoError" />

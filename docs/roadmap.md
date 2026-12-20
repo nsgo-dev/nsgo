@@ -14,7 +14,6 @@ What NSH added between 0.4.0 and 0.5.0 that NSGo has not, in the order to build 
 
 | Item | NSH reference | Done when |
 | --- | --- | --- |
-| Pixel buffers in QQ, Douyin and Alipay | [#4964](https://github.com/nsgo-dev/nsgo/issues/4964), [Pixel buffers](architecture/images.md#pixel-buffers) | Give their image views a canvas binding, as WeChat has, and check that one shows each version of a buffer rewritten each frame |
 | Geometric-precision canvas text everywhere | [#4963](https://github.com/nsgo-dev/nsgo/issues/4963), [canvas](architecture/canvas.md) | `TextRenderingGeometricPrecision` moves text smoothly on HarmonyOS once its host shears the run (#4963) and in mini programs, whose canvases may ignore `textRendering`; Linux keeps color glyphs, such as emoji, in color when it fills text as a path (geometric precision, gradients, shadows), as Apple and Windows do; check Firefox, an Android phone and a Linux desktop on screen |
 
 ## From 0.9.0 to 0.10.0

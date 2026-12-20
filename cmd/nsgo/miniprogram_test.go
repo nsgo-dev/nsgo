@@ -402,6 +402,494 @@ equal(painted[4], "0,255,0,255");
 	}
 }
 
+// TestMiniProgramPixelImageBindings checks that WeChat, QQ, Douyin and Alipay
+// all emit pixel-image canvas markup/styles, enable bridge.pixelImages when
+// createSelectorQuery is present, bind each host's 2D canvas node (including
+// Douyin's tt.createSelectorQuery().in(this).node() and Alipay's onReady +
+// #nsgo-px-<id> + my.createSelectorQuery().node()), and paint every rewritten
+// version of a pixel buffer in order.
+func TestMiniProgramPixelImageBindings(t *testing.T) {
+	// 1. All four platforms write pixel-canvas markup and styles.
+	for _, mp := range miniProgramPlatforms {
+		t.Run("project_"+mp.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := &project{Dir: t.TempDir(), Name: "Demo", ID: "dev.demo"}
+			if err := writeMiniProgram(p, mp, dir, []byte("module")); err != nil {
+				t.Fatal(err)
+			}
+			markupBytes, err := os.ReadFile(filepath.Join(dir, "components", "nsgo-node", "index."+mp.markup))
+			if err != nil {
+				t.Fatal(err)
+			}
+			markup := string(markupBytes)
+			styleBytes, err := os.ReadFile(filepath.Join(dir, "components", "nsgo-node", "index."+mp.style))
+			if err != nil {
+				t.Fatal(err)
+			}
+			style := string(styleBytes)
+			for _, cls := range []string{".pixel-clip", ".pixel-canvas"} {
+				if !strings.Contains(style, cls) {
+					t.Errorf("%s style missing %s", mp.name, cls)
+				}
+			}
+			if mp.name == "alipay" {
+				wantTag := `<canvas id="nsgo-px-{{node.id}}" class="pixel-canvas" type="2d" style="{{node.px}}" onReady="onPixelReady" />`
+				if got := strings.Count(markup, wantTag); got != 2 {
+					t.Errorf("alipay markup has %d pixel canvas bindings, want 2 (touch-capturing and default view branches)", got)
+				}
+				if got := strings.Count(markup, `<view a:if="{{node.px}}" class="fill pixel-clip">`); got != 2 {
+					t.Errorf("alipay markup has %d pixel-clip wrappers, want 2", got)
+				}
+			} else {
+				wantCond := `<view ` + mp.prefix + `if="{{node.px}}" class="fill pixel-clip">`
+				if !strings.Contains(markup, wantCond) {
+					t.Errorf("%s markup missing %s", mp.name, wantCond)
+				}
+				wantCanvas := `<canvas id="pixels" class="pixel-canvas" type="2d" style="{{node.px}}" />`
+				if !strings.Contains(markup, wantCanvas) {
+					t.Errorf("%s markup missing %s", mp.name, wantCanvas)
+				}
+			}
+		})
+	}
+
+	// 2. runtime.js enables bridge.pixelImages on all four platforms when createSelectorQuery exists.
+	rtSrc, err := miniprogramRuntime.ReadFile("miniprogram/common/nsgo/runtime.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mp := range miniProgramPlatforms {
+		t.Run("runtime_"+mp.name, func(t *testing.T) {
+			for _, hasQuery := range []bool{true, false} {
+				vm := jsvm.New()
+				rtMod := vm.NewObject()
+				vm.Set("module", rtMod)
+				vm.Set("console", map[string]any{"log": func() {}, "warn": func() {}, "error": func() {}})
+				atlas, err := vm.RunString("(function () {\n" + string(atlasJS) + "\nreturn drawAtlas;\n})()")
+				if err != nil {
+					t.Fatal(err)
+				}
+				vm.Set("require", func(call jsvm.FunctionCall) jsvm.Value {
+					switch call.Argument(0).String() {
+					case "./config.js":
+						return vm.ToValue(map[string]any{"platform": mp.name, "wasm": "/nsgo-app/app.wasm.br", "subpackage": "nsgo-app"})
+					case "./tree.js":
+						v, _ := vm.RunString(`({ Tree: class { add() {} take() { return {} } typed() {} scrolled() {} } })`)
+						return v
+					case "./pixels.js":
+						return vm.ToValue(map[string]any{"buffer": func() {}, "show": func() {}, "release": func() {}, "offscreen": func() {}, "clear": func() {}})
+					case "./canvases.js":
+						return vm.ToValue(map[string]any{"listen": func() {}, "clear": func() {}, "node": func() any { return nil }})
+					case "./signin.js":
+						return vm.ToValue(map[string]any{"available": func() bool { return false }, "signIn": func() {}})
+					case "./host.js":
+						return vm.ToValue(map[string]any{"createHost": func() any { return map[string]any{"apis": 0} }})
+					case "./speak.js":
+						return vm.ToValue(map[string]any{"createSpeaker": func() any {
+							return map[string]any{"available": false, "voices": func() []any { return nil }, "start": func() {}, "stop": func() {}, "close": func() {}}
+						}})
+					case "./updates.js":
+						return vm.ToValue(map[string]any{"updateManager": func() any { return nil }})
+					case "./api.js":
+						return vm.ToValue(map[string]any{"globalOf": func() any { return nil }, "apiOf": func() any { return nil }})
+					case "./atlas.js":
+						return atlas
+					case "./random.js":
+						return randomModule(t, vm)
+					case "./wasm_exec.js":
+						v, _ := vm.RunString(`(function (g) {
+							g.Go = function () {
+								this.importObject = {}
+								this.run = function () {
+									globalThis.__pixelImages = g.nsgoMP.pixelImages
+									g.nsgoMP.ready()
+									return new Promise(function () {})
+								}
+							}
+						})`)
+						return v
+					}
+					return jsvm.Undefined()
+				})
+				if _, err := vm.RunString(string(rtSrc)); err != nil {
+					t.Fatal(err)
+				}
+				apiObj := `{}`
+				if hasQuery {
+					apiObj = `{ createSelectorQuery() {} }`
+				}
+				if _, err := vm.RunString(`
+var err = null, done = false
+var host = {
+  api: ` + apiObj + `,
+  random: function (n) { return Promise.resolve(new Uint8Array(n).fill(1)) },
+  loadSubpackage: function () { return Promise.resolve() },
+  instantiate: function () { return Promise.resolve({ instance: {} }) },
+  device: function () { return { width: 375, height: 812 } },
+  measure: function () { return 0 },
+  setTimeout: function () { return 1 },
+  clearTimeout: function () {},
+  on: function () {},
+}
+module.exports.start({ setData() {} }, host).then(function (app) { app.stop(); done = true }).catch(function (e) { err = e })
+`); err != nil {
+					t.Fatal(err)
+				}
+				got, err := vm.RunString(`if (err) throw err; if (!done) throw new Error('not settled'); globalThis.__pixelImages`)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.ToBoolean() != hasQuery {
+					t.Errorf("%s (hasQuery=%v): bridge.pixelImages = %v, want %v", mp.name, hasQuery, got.ToBoolean(), hasQuery)
+				}
+			}
+		})
+	}
+
+	pixelsSrc, err := miniprogramRuntime.ReadFile("miniprogram/common/nsgo/pixels.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiSrc, err := miniprogramRuntime.ReadFile("miniprogram/common/nsgo/api.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wechatCompSrc, err := miniprogramRuntime.ReadFile("miniprogram/wechat/components/nsgo-node/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alipayCompSrc, err := miniprogramRuntime.ReadFile("miniprogram/alipay/components/nsgo-node/index.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. WeChat/QQ/Douyin component binds pixels via this.createSelectorQuery().fields()
+	//    or fallback tt/qq.createSelectorQuery().in(this).node() and paints every version.
+	for _, tc := range []struct {
+		name     string
+		platform string
+		script   string
+	}{
+		{
+			name:     "qq_component_fields",
+			platform: "qq",
+			script: `
+const frames = [];
+let allocs = 0;
+const canvas = {
+  getContext() {
+    return {
+      createImageData(w, h) { allocs++; return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
+      putImageData(d) { frames.push(Array.from(d.data).join(',')); },
+    };
+  },
+};
+const buf = pixels.buffer(7, 4);
+buf.set([1, 2, 3, 255]);
+pixels.show(7, 1, 1);
+let selected = '';
+const comp = Object.assign({
+  data: { node: { id: 7, px: 'left:0px;top:0px;width:10px;height:10px' } },
+  createSelectorQuery() {
+    return {
+      select(sel) {
+        selected = sel;
+        return {
+          fields(opts) {
+            if (!opts || !opts.node) throw new Error('missing node:true');
+            return { exec(cb) { cb([{ node: canvas }]); } };
+          },
+        };
+      },
+    };
+  },
+}, compDef.methods);
+compDef.lifetimes.ready.call(comp);
+if (selected !== '#pixels') throw new Error('selected = ' + selected);
+if (frames.length !== 1 || frames[0] !== '1,2,3,255') throw new Error('initial frame = ' + JSON.stringify(frames));
+for (let v = 1; v <= 60; v++) {
+  pixels.buffer(7, 4).set([v, 255 - v, v * 2, 255]);
+  pixels.show(7, 1, 1);
+}
+if (frames.length !== 61) throw new Error('frame count = ' + frames.length);
+if (frames[60] !== '60,195,120,255') throw new Error('last frame = ' + frames[60]);
+if (allocs !== 1) throw new Error('allocs = ' + allocs);
+// Clearing px detaches so subsequent versions do not paint.
+comp.data.node = { id: 7, px: '' };
+compDef.observers['node.px'].call(comp);
+pixels.buffer(7, 4).set([9, 9, 9, 255]);
+pixels.show(7, 1, 1);
+if (frames.length !== 61) throw new Error('painted after px cleared');
+// Detached component ignores a late async query result.
+let pendingCb = null;
+const comp2 = Object.assign({
+  data: { node: { id: 8, px: 'left:0px;top:0px;width:4px;height:4px' } },
+  createSelectorQuery() {
+    return { select() { return { fields() { return { exec(cb) { pendingCb = cb; } }; } }; } };
+  },
+}, compDef.methods);
+pixels.buffer(8, 4).set([5, 6, 7, 255]);
+pixels.show(8, 1, 1);
+compDef.lifetimes.ready.call(comp2);
+compDef.lifetimes.detached.call(comp2);
+pendingCb([{ node: canvas }]);
+if (frames.length !== 61) throw new Error('attached after detach');
+`,
+		},
+		{
+			name:     "douyin_fallback_in_this_node",
+			platform: "douyin",
+			script: `
+const frames = [];
+let allocs = 0;
+let scopedComp = null;
+let selected = '';
+const canvas = {
+  getContext() {
+    return {
+      createImageData(w, h) { allocs++; return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
+      putImageData(d) { frames.push(Array.from(d.data).join(',')); },
+    };
+  },
+};
+globalThis.tt = {
+  createSelectorQuery() {
+    return {
+      in(c) {
+        scopedComp = c;
+        return {
+          select(sel) {
+            selected = sel;
+            return {
+              node() {
+                return { exec(cb) { cb([{ node: canvas }]); } };
+              },
+            };
+          },
+        };
+      },
+    };
+  },
+};
+const buf = pixels.buffer(12, 4);
+buf.set([10, 20, 30, 255]);
+pixels.show(12, 1, 1);
+const comp = Object.assign({
+  data: { node: { id: 12, px: 'left:0px;top:0px;width:16px;height:16px' } },
+}, compDef.methods);
+compDef.lifetimes.ready.call(comp);
+if (scopedComp !== comp) throw new Error('tt.createSelectorQuery().in() did not receive component');
+if (selected !== '#pixels') throw new Error('selected = ' + selected);
+if (frames.length !== 1 || frames[0] !== '10,20,30,255') throw new Error('initial frame = ' + JSON.stringify(frames));
+for (let v = 1; v <= 60; v++) {
+  pixels.buffer(12, 4).set([v, v + 1, v + 2, 255]);
+  pixels.show(12, 1, 1);
+}
+if (frames.length !== 61 || frames[60] !== '60,61,62,255') throw new Error('frames = ' + frames.length + ' last=' + frames[60]);
+if (allocs !== 1) throw new Error('allocs = ' + allocs);
+compDef.lifetimes.detached.call(comp);
+pixels.buffer(12, 4).set([99, 99, 99, 255]);
+pixels.show(12, 1, 1);
+if (frames.length !== 61) throw new Error('painted after detach');
+`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vm := jsvm.New()
+			loadMod := func(src []byte) jsvm.Value {
+				m := vm.NewObject()
+				m.Set("exports", vm.NewObject())
+				fn, err := vm.RunString("(function (module, exports) {\n" + string(src) + "\n})")
+				if err != nil {
+					t.Fatal(err)
+				}
+				call, ok := jsvm.AssertFunction(fn)
+				if !ok {
+					t.Fatal("module wrapper is not a function")
+				}
+				if _, err := call(jsvm.Undefined(), m, m.Get("exports")); err != nil {
+					t.Fatal(err)
+				}
+				return m.Get("exports")
+			}
+			pixelsExp := loadMod(pixelsSrc)
+			apiExp := loadMod(apiSrc)
+			vm.Set("pixels", pixelsExp)
+			vm.Set("require", func(call jsvm.FunctionCall) jsvm.Value {
+				switch call.Argument(0).String() {
+				case "../../nsgo/pixels.js":
+					return pixelsExp
+				case "../../nsgo/api.js":
+					return apiExp
+				case "../../nsgo/config.js":
+					return vm.ToValue(map[string]any{"platform": tc.platform})
+				default:
+					return vm.ToValue(map[string]any{"attach": func() {}, "detach": func() {}, "run": func() {}})
+				}
+			})
+			if _, err := vm.RunString("var compDef; function Component(d) { compDef = d }"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := vm.RunString(string(wechatCompSrc)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := vm.RunString(tc.script); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
+	// 4. Alipay component binds via onReady, unique #nsgo-px-<id>, .node(),
+	//    my.createSelectorQuery fallback, branch switch (tc), and paints every version.
+	t.Run("alipay_component_binding", func(t *testing.T) {
+		vm := jsvm.New()
+		loadMod := func(src []byte) jsvm.Value {
+			m := vm.NewObject()
+			m.Set("exports", vm.NewObject())
+			fn, err := vm.RunString("(function (module, exports) {\n" + string(src) + "\n})")
+			if err != nil {
+				t.Fatal(err)
+			}
+			call, ok := jsvm.AssertFunction(fn)
+			if !ok {
+				t.Fatal("module wrapper is not a function")
+			}
+			if _, err := call(jsvm.Undefined(), m, m.Get("exports")); err != nil {
+				t.Fatal(err)
+			}
+			return m.Get("exports")
+		}
+		pixelsExp := loadMod(pixelsSrc)
+		vm.Set("pixels", pixelsExp)
+		vm.Set("require", func(call jsvm.FunctionCall) jsvm.Value {
+			switch call.Argument(0).String() {
+			case "../../nsgo/pixels.js":
+				return pixelsExp
+			default:
+				return vm.ToValue(map[string]any{"run": func() {}})
+			}
+		})
+		if _, err := vm.RunString("var compDef; function Component(d) { compDef = d }"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := vm.RunString(string(alipayCompSrc)); err != nil {
+			t.Fatal(err)
+		}
+		const script = `
+function makeCanvas(log) {
+  let allocs = 0;
+  return {
+    allocs: () => allocs,
+    getContext() {
+      return {
+        createImageData(w, h) { allocs++; return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
+        putImageData(d) { log.push(Array.from(d.data).join(',')); },
+      };
+    },
+  };
+}
+const frames1 = [];
+const canvas1 = makeCanvas(frames1);
+const frames2 = [];
+const canvas2 = makeCanvas(frames2);
+let activeCanvas = null;
+const selectors = [];
+const comp = Object.assign({
+  data: { kaStyle: '' },
+  props: { node: { id: 9, tc: false, px: 'left:0px;top:0px;width:20px;height:20px' }, onNsgo() {} },
+  setData() {},
+  createSelectorQuery() {
+    return {
+      select(sel) {
+        selectors.push(sel);
+        return {
+          node() {
+            return { exec(cb) { cb(activeCanvas ? [{ node: activeCanvas }] : [null]); } };
+          },
+        };
+      },
+    };
+  },
+}, compDef.methods);
+comp.didMount = compDef.didMount;
+comp.didUpdate = compDef.didUpdate;
+comp.didUnmount = compDef.didUnmount;
+
+pixels.buffer(9, 4).set([4, 5, 6, 255]);
+pixels.show(9, 1, 1);
+// 1. didMount before <canvas onReady> gets null and does not crash.
+comp.didMount();
+if (selectors[0] !== '#nsgo-px-9') throw new Error('selector = ' + selectors[0]);
+if (frames1.length !== 0) throw new Error('painted before canvas ready');
+
+// 2. onPixelReady binds canvas1 and paints frame 0 immediately.
+activeCanvas = canvas1;
+comp.onPixelReady();
+if (frames1.length !== 1 || frames1[0] !== '4,5,6,255') throw new Error('frame 0 = ' + JSON.stringify(frames1));
+
+// 3. Rewriting the buffer 60 times paints every version without reallocating ImageData.
+for (let v = 1; v <= 60; v++) {
+  pixels.buffer(9, 4).set([v, 100 + v, 200 - v, 255]);
+  pixels.show(9, 1, 1);
+}
+if (frames1.length !== 61 || frames1[60] !== '60,160,140,255') throw new Error('frames1 = ' + frames1.length + ' last=' + frames1[60]);
+if (canvas1.allocs() !== 1) throw new Error('canvas1 allocs = ' + canvas1.allocs());
+
+// 4. Duplicate onPixelReady for the same canvas keeps it attached with no extra repaint.
+comp.onPixelReady();
+if (frames1.length !== 61 || canvas1.allocs() !== 1) throw new Error('duplicate onPixelReady repainted');
+
+// 5. Switching node.tc (AXML branch swap) unbinds canvas1 and binds canvas2 on onPixelReady.
+activeCanvas = null;
+comp.props = { node: { id: 9, tc: true, px: 'left:0px;top:0px;width:20px;height:20px' }, onNsgo() {} };
+comp.didUpdate();
+pixels.buffer(9, 4).set([77, 88, 99, 255]);
+pixels.show(9, 1, 1);
+if (frames1.length !== 61) throw new Error('old canvas1 painted after tc branch switch');
+activeCanvas = canvas2;
+comp.onPixelReady();
+if (frames2.length !== 1 || frames2[0] !== '77,88,99,255') throw new Error('canvas2 frame = ' + JSON.stringify(frames2));
+
+// 6. Unmounting detaches canvas2.
+comp.didUnmount();
+pixels.buffer(9, 4).set([1, 1, 1, 255]);
+pixels.show(9, 1, 1);
+if (frames2.length !== 1) throw new Error('canvas2 painted after unmount');
+
+// 7. Global my.createSelectorQuery fallback when this.createSelectorQuery is absent.
+const frames3 = [];
+const canvas3 = makeCanvas(frames3);
+let globalSel = '';
+globalThis.my = {
+  createSelectorQuery() {
+    return {
+      select(sel) {
+        globalSel = sel;
+        return { node() { return { exec(cb) { cb([{ node: canvas3 }]); } }; } };
+      },
+    };
+  },
+};
+const comp3 = Object.assign({
+  data: { kaStyle: '' },
+  props: { node: { id: 11, tc: false, px: 'left:0px;top:0px;width:8px;height:8px' }, onNsgo() {} },
+  setData() {},
+}, compDef.methods);
+comp3.didMount = compDef.didMount;
+comp3.didUnmount = compDef.didUnmount;
+pixels.buffer(11, 4).set([12, 34, 56, 255]);
+pixels.show(11, 1, 1);
+comp3.didMount();
+if (globalSel !== '#nsgo-px-11') throw new Error('global selector = ' + globalSel);
+if (frames3.length !== 1 || frames3[0] !== '12,34,56,255') throw new Error('frames3 = ' + JSON.stringify(frames3));
+comp3.didUnmount();
+`
+		if _, err := vm.RunString(script); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 // TestMiniProgramCanvasNodesReachGo checks that a canvas view's node, handed over by WeChat's component, is what Go draws on: the runtime hears each arrival, a component's old node leaving after its new one arrived stays put, and the template mounts the node only for a canvas that draws on one.
 func TestMiniProgramCanvasNodesReachGo(t *testing.T) {
 	vm := runMiniProgramModule(t, "canvases.js")

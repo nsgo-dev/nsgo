@@ -8,8 +8,14 @@
 // scrolling starts along their scroll axis.
 
 // The phases of a touch event, as Go numbers them.
+const pixels = require('../../nsgo/pixels.js')
 const video = require('../../nsgo/video.js')
 const PHASES = { touchstart: 0, touchmove: 1, touchend: 2, touchcancel: 3 }
+
+function alipayAPI() {
+  /* global my */
+  return typeof my !== 'undefined' ? my : null
+}
 const DRAG_SLOP = 4
 const FRAME_MS = 16
 
@@ -88,15 +94,18 @@ Component({
   didMount() {
     const n = this.props.node
     if (n && n.ka) this.keyframes(n.ka)
+    if (n && n.px) this.bindPixels()
     if (n && n.vc) this.videoCommand(n.vc)
   },
   didUpdate() {
     const n = this.props.node
     this.keyframes(n ? n.ka : null)
+    this.syncPixels(n)
     if (n && n.vc) this.videoCommand(n.vc)
   },
   didUnmount() {
     this.isDetached = true
+    this.unbindPixels()
     this.stopKeyframes(false)
     this.touchDown = false
     this.dragOrigin = null
@@ -119,6 +128,60 @@ Component({
     }
   },
   methods: {
+    syncPixels(n) {
+      if (!n || !n.px) {
+        this.unbindPixels()
+        return
+      }
+      const tc = !!n.tc
+      if (this.pixelBinding && this.pixelBinding.id === n.id && this.pixelBinding.tc === tc) return
+      this.bindPixels(true)
+    },
+    onPixelReady() {
+      const n = this.props.node
+      if (!n || !n.px || this.isDetached) return
+      this.bindPixels(true)
+    },
+    bindPixels(force) {
+      const n = this.props.node || {}
+      const { id, px } = n
+      const tc = !!n.tc
+      if (!px || this.isDetached) {
+        this.unbindPixels()
+        return
+      }
+      if (!force && this.pixelBinding && this.pixelBinding.id === id && this.pixelBinding.tc === tc) return
+      const prev = this.pixelBinding
+      if (prev && (prev.id !== id || prev.tc !== tc)) this.unbindPixels()
+      const kept = this.pixelBinding && this.pixelBinding.id === id && this.pixelBinding.tc === tc ? this.pixelBinding.canvas : null
+      const binding = { id, tc, canvas: kept }
+      this.pixelBinding = binding
+      const queried =
+        typeof pixels.queryCanvas === 'function' &&
+        pixels.queryCanvas(this, '#nsgo-px-' + id, alipayAPI(), true, (canvas) => {
+          if (this.isDetached || this.pixelBinding !== binding) return
+          if (canvas) {
+            if (binding.canvas !== canvas) {
+              if (binding.canvas && typeof pixels.detach === 'function') pixels.detach(id, binding.canvas)
+              if (pixels.attach(id, canvas)) binding.canvas = canvas
+              else {
+                binding.canvas = null
+                this.pixelBinding = null
+              }
+            }
+          } else if (!binding.canvas) {
+            this.pixelBinding = null
+          }
+        })
+      if (!queried && !binding.canvas) this.pixelBinding = null
+    },
+    unbindPixels() {
+      const binding = this.pixelBinding
+      if (binding && binding.canvas && typeof pixels.detach === 'function') {
+        pixels.detach(binding.id, binding.canvas)
+      }
+      this.pixelBinding = null
+    },
     send(...detail) {
       this.props.onNsgo(detail)
     },

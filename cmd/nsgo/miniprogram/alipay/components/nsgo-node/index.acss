@@ -34,6 +34,13 @@
   width: 100%;
   height: 100%;
 }
+.pixel-clip {
+  overflow: hidden;
+  border-radius: inherit;
+}
+.pixel-canvas {
+  position: absolute;
+}
 .tint-source {
   opacity: 0;
   pointer-events: none;
