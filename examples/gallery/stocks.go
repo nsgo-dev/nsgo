@@ -17,34 +17,32 @@ import (
 func sectorBar(cx *core.Scope, lbl string, change func() float64, scale func() float64) core.Node {
 	colors := ui.ColorsOf(cx)
 	share := func() float64 { return math.Min(1, math.Abs(change())/scale()) }
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(22)}, Children: []core.Node{
-		core.Text{Content: lbl, MaxLines: 1, Style: core.Style{Width: core.Pt(84), FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{
-			core.View{Style: fill, Children: []core.Node{springBar(func() float64 {
+	return core.HStack().Gap(10).Height(22).Add(
+		core.Label(lbl).Width(84).Size(13).Color(core.ColorTextMuted).Lines(1),
+		core.HStack().Grow().Add(
+			core.VStack().With(fill).Add(springBar(func() float64 {
 				if change() < 0 {
 					return share()
 				}
 				return 0
-			}, colors.Down, true, 8, 2)}},
-			core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(14)}, StyleFunc: ui.Filled(colors.Border)},
-			core.View{Style: fill, Children: []core.Node{springBar(func() float64 {
+			}, colors.Down, true, 8, 2)),
+			core.VStack().Size(1, 14).Bg(core.ColorBorder),
+			core.VStack().With(fill).Add(springBar(func() float64 {
 				if change() > 0 {
 					return share()
 				}
 				return 0
-			}, colors.Up, false, 8, 2)}},
-		}},
-		core.Text{ContentFunc: func() string { return signed(change(), 2) + "%" }, StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(56), TextAlign: core.TextAlignEnd, FontSize: 12, FontVariant: core.FontTabularNums, Color: toneOf(cx, change())}
-		}},
-	}}
+			}, colors.Up, false, 8, 2)),
+		),
+		core.Label(func() string { return signed(change(), 2) + "%" }).Width(56).Size(12).AlignEnd().Tabular().
+			WithStyleFunc(func() core.Style { return core.Style{Color: toneOf(cx, change())} }),
+	)
 }
 
 // breadthPanel is advancers against decliners across the composite and
 // the sectors' moves: what the strip opens to.
 func breadthPanel(cx *core.Scope, m *market) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	b := m.breadth.Get
 	means := core.NewMemoFunc(cx, func() []float64 {
 		m.pulse.Get()
@@ -72,22 +70,24 @@ func breadthPanel(cx *core.Scope, m *market) core.Node {
 	for i, sc := range sectors {
 		bars = append(bars, sectorBar(cx, sc.label(locales.For(cx)), func() float64 { return means.Get()[i] }, scale))
 	}
-	segment := func(n func() int, c func() core.Color) core.Node {
-		return core.View{StyleFunc: func() core.Style { return core.Style{FlexGrow: float32(n()), Background: c()} }}
+	segment := func(n func() int, c core.ColorSource) core.Node {
+		return core.VStack().Bg(c).WithStyleFunc(func() core.Style { return core.Style{FlexGrow: float32(n())} })
 	}
-	return core.View{Style: core.Style{Padding: core.Edges{Right: 16, Bottom: 14, Left: 16}, Gap: 10}, Children: []core.Node{
-		core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, Height: core.Pt(6), CornerRadius: 3, Overflow: core.Hidden, Gap: 2}, Children: []core.Node{
-				segment(func() int { return b().up }, colors.Up), segment(func() int { return b().flat }, colors.Faint), segment(func() int { return b().down }, colors.Down),
-			}},
-			core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
-				core.Text{ContentFunc: func() string { return fmt.Sprintf("%d up", b().up) }, Style: core.Style{FlexGrow: 1, FontSize: 12, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Up)},
-				ui.Tabular(ui.Textf(func() string { return tr.StocksFlatIssues(b().flat, issues) }, 12, ui.Regular, colors.Faint)),
-				core.Text{ContentFunc: func() string { return tr.StocksDownCount(b().down) }, Style: core.Style{FlexGrow: 1, TextAlign: core.TextAlignEnd, FontSize: 12, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Down)},
-			}},
-		}},
-		core.View{Style: core.Style{Gap: 2}, Children: bars},
-	}}
+	return core.VStack().Padding(0, 16, 14).Gap(10).Add(
+		core.VStack().Gap(6).Add(
+			core.HStack().AlignStretch().Height(6).Rounded(3).Clip().Gap(2).Add(
+				segment(func() int { return b().up }, core.ColorSuccess),
+				segment(func() int { return b().flat }, ui.ColorFaint),
+				segment(func() int { return b().down }, ui.ColorDown),
+			),
+			core.HStack().AlignStretch().Add(
+				core.Labelf("%d up", func() int { return b().up }).Size(12).Tabular().Color(core.ColorSuccess).Grow(),
+				core.Label(func() string { return tr.StocksFlatIssues(b().flat, issues) }).Size(12).Tabular().Color(ui.ColorFaint),
+				core.Label(func() string { return tr.StocksDownCount(b().down) }).Size(12).AlignEnd().Tabular().Color(ui.ColorDown).Grow(),
+			),
+		),
+		core.VStack(bars...).Gap(2),
+	)
 }
 
 // marketStrip is the market in one line, on the 16 pt gutters: the
@@ -95,7 +95,6 @@ func breadthPanel(cx *core.Scope, m *market) core.Node {
 // and sectors with a layout animation; the chevron turns on the platform.
 func marketStrip(cx *core.Scope, m *market) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	opened := core.NewSignal(cx, false)
 	turn := core.NewAnimatedValue(cx, 0)
 	change := func() float64 { return (m.composite.Get() - indexBase) / indexBase * 100 }
@@ -108,22 +107,24 @@ func marketStrip(cx *core.Scope, m *market) core.Node {
 		}
 		ui.Spring(cx, turn, to, ui.SettleSpring)
 	}
-	return core.View{Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(0, 16), Height: core.Pt(56)}, Children: []core.Node{
-			core.View{OnPress: func(core.PressEvent) { toggle() }, Role: core.RoleButton, Label: tr.StocksBreadth(), Expanded: opened.Get,
-				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(56)}, Children: []core.Node{
-					core.Text{Content: tr.StocksComposite(), MaxLines: 1, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-					core.Text{ContentFunc: func() string { return grouped(m.composite.Get(), 2) }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Text)},
-					core.Text{ContentFunc: func() string { return signed(change(), 2) + "%" }, StyleFunc: func() core.Style {
-						return core.Style{FontSize: 13, FontWeight: ui.Medium, FontVariant: core.FontTabularNums, Color: toneOf(cx, change())}
-					}},
-					core.View{Style: core.Style{Animated: &core.AnimatedStyle{Rotate: ui.Lerp(turn, 90, -90)}}, Children: []core.Node{ui.Icon(lucide.ChevronRight, 12, colors.Faint)}},
-				}},
-			ui.Tabular(ui.Textf(func() string { return marketTime(float64(m.clock.Get()), true) }, 12, ui.Regular, colors.Faint)),
+	return core.VStack(
+		core.HStack().Gap(12).Padding(0, 16).Height(56).Add(
+			core.HStack().Grow().Gap(8).Height(56).
+				WithRole(core.RoleButton).WithLabel(tr.StocksBreadth()).WithExpanded(opened.Get).
+				WithOnPress(func(core.PressEvent) { toggle() }).
+				Add(
+					core.Label(tr.StocksComposite()).Size(13).Color(core.ColorTextMuted).Lines(1),
+					core.Label(func() string { return grouped(m.composite.Get(), 2) }).Size(13).Semibold().Tabular().Color(core.ColorText).Lines(1),
+					core.Label(func() string { return signed(change(), 2) + "%" }).Size(13).Medium().Tabular().
+						WithStyleFunc(func() core.Style { return core.Style{Color: toneOf(cx, change())} }),
+					core.VStack(core.Glyph(lucide.ChevronRight()).Size(12).Color(ui.ColorFaint)).
+						With(core.Style{Animated: &core.AnimatedStyle{Rotate: ui.Lerp(turn, 90, -90)}}),
+				),
+			core.Label(func() string { return marketTime(float64(m.clock.Get()), true) }).Size(12).Tabular().Color(ui.ColorFaint),
 			marketControl(cx, m),
-		}},
+		),
 		core.Show{When: opened.Get, Then: func(cx *core.Scope) core.Node { return breadthPanel(cx, m) }},
-	}}
+	)
 }
 
 const (
@@ -248,36 +249,36 @@ func sparkline(cx *core.Scope, s *stock) core.Node {
 // the one shown beside the list on a rounded fill; on phones hairlines
 // divide them.
 func stockRow(cx *core.Scope, s *stock, first func() bool, onPress func(), wide bool, active func() bool) core.Node {
-	colors := ui.ColorsOf(cx)
 	q := s.quote.Get
 	change := func() float64 { return percentOf(q()) }
-	st := core.Style{Height: core.Pt(64), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Padding: core.Symmetric(0, 16)}
-	var states func() core.Style
 	var divider core.Node
-	if wide {
-		st.Height, st.Margin, st.Padding = core.Pt(60), core.Symmetric(1, 8), core.Symmetric(0, 8)
-		st.CornerRadius, st.BorderCurve = 10, core.BorderCurveContinuous
-		states = func() core.Style { return core.Style{Selected: &core.Style{Background: ui.Alpha(colors.Text(), 0.1)}} }
-	} else {
+	if !wide {
 		divider = core.Show{When: func() bool { return !first() }, Then: func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(16), Right: core.Pt(0), Height: core.Pt(1)}, StyleFunc: ui.Filled(colors.Line)}
+			return core.VStack().Height(1).Bg(ui.ColorLine).
+				With(core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(16), Right: core.Pt(0)})
 		}}
 	}
-	return core.View{OnPress: func(core.PressEvent) { onPress() }, Role: core.RoleButton, Label: s.name, Selected: active, TestID: "stock-" + s.code,
-		Style: st, StyleFunc: states, Children: []core.Node{
-			divider,
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 3}, Children: []core.Node{
-				core.Text{Content: s.code, MaxLines: 1, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
-				core.Text{Content: s.name, MaxLines: 1, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-			}},
-			sparkline(cx, s),
-			core.View{Style: core.Style{Width: core.Pt(84), AlignItems: core.AlignEnd, Gap: 3}, Children: []core.Node{
-				core.Text{ContentFunc: func() string { return priceText(q().last, s) }, MaxLines: 1, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Text)},
-				core.Text{ContentFunc: func() string { return signed(change(), 2) + "%" }, MaxLines: 1, StyleFunc: func() core.Style {
-					return core.Style{FontSize: 13, FontWeight: ui.Medium, FontVariant: core.FontTabularNums, Color: toneOf(cx, change())}
-				}},
-			}},
-		}}
+	row := core.HStack().Gap(12).Height(64).Padding(0, 16).
+		WithRole(core.RoleButton).WithLabel(s.name).WithSelected(active).
+		WithOnPress(func(core.PressEvent) { onPress() }).
+		WithTestID("stock-" + s.code)
+	if wide {
+		row.Height(60).Margin(1, 8).Padding(0, 8).RoundedContinuous(10).
+			SelectedStyle(core.Style{}.WithBg(core.ColorText.Faded(0.1)))
+	}
+	return row.Add(
+		divider,
+		core.VStack().Grow().Gap(3).Add(
+			core.Label(s.code).Size(16).Semibold().Color(core.ColorText).Lines(1),
+			core.Label(s.name).Size(13).Color(core.ColorTextMuted).Lines(1),
+		),
+		sparkline(cx, s),
+		core.VStack().Width(84).AlignEnd().Gap(3).Add(
+			core.Label(func() string { return priceText(q().last, s) }).Size(16).Semibold().Tabular().Color(core.ColorText).Lines(1),
+			core.Label(func() string { return signed(change(), 2) + "%" }).Size(13).Medium().Tabular().Lines(1).
+				WithStyleFunc(func() core.Style { return core.Style{Color: toneOf(cx, change())} }),
+		),
+	)
 }
 
 // watchlistWidth is the watchlist's width beside the stock in the
@@ -290,7 +291,6 @@ const watchlistWidth = 380
 // the list on desktops; leaving the demo stops the market.
 func stocksDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	wide := shell.desktop()
 	m := newMarket(cx)
 	m.start()
@@ -360,11 +360,11 @@ func stocksDemo(cx *core.Scope) core.Node {
 	}
 	// Desktop: the stock beside the list.
 	shown := core.NewSignal(cx, m.stocks[0])
-	watchlist := core.View{StyleFunc: func() core.Style { return fillPage.Merge(core.Style{Background: colors.Background()}) }, Children: []core.Node{
+	watchlist := core.VStack().With(fillPage).Bg(core.ColorBackground).Add(
 		marketStrip(cx, m),
-		core.View{Style: core.Style{Padding: core.Edges{Right: 16, Bottom: 6, Left: 16}}, Children: []core.Node{ui.Tabs[string]{Equal: true, Options: options, Value: filter.Get, OnChange: filter.Set}}},
+		core.VStack(ui.Tabs[string]{Equal: true, Options: options, Value: filter.Get, OnChange: filter.Set}).Padding(0, 16, 6),
 		core.Scroll{Style: core.Style{FlexGrow: 1}, TestID: "watchlist", Children: []core.Node{
-			core.View{Children: []core.Node{
+			core.VStack(
 				core.Each(rows.Get, func(s *stock) string { return s.code }, func(cx *core.Scope, s func() *stock, i func() int) core.Node {
 					st := core.Untracked(cx, s)
 					return stockRow(cx, st, func() bool { return i() == 0 }, func() {
@@ -376,32 +376,28 @@ func stocksDemo(cx *core.Scope) core.Node {
 					}, wide, func() bool { return wide && shown.Get() == st })
 				}),
 				core.Show{When: func() bool { return len(rows.Get()) == 0 }, Then: func(*core.Scope) core.Node {
-					return core.Text{Content: tr.StocksNothingHereRightNow(), Style: core.Style{Padding: core.Symmetric(32, 0), TextAlign: core.TextAlignCenter, FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)}
+					return core.Label(tr.StocksNothingHereRightNow()).Size(13).AlignCenter().Padding(32, 0).Color(core.ColorTextMuted)
 				}},
-			}},
-			core.Text{ContentFunc: func() string {
+			),
+			core.Label(func() string {
 				st := m.stats.Get()
 				return tr.StocksSimulatedFooter(fmt.Sprintf("%d ms", tickRate.Milliseconds()), fmt.Sprintf("%.2f", st[0]), fmt.Sprintf("%.0f", st[1]))
-			}, Style: core.Style{Padding: core.Edges{Top: 16, Right: 16, Bottom: 40, Left: 16}, FontSize: 12, LineHeight: 17, FontVariant: core.FontTabularNums}, StyleFunc: ui.Colored(colors.Faint)},
+			}).Size(12).LineHeight(17).Tabular().Padding(16, 16, 40, 16).Color(ui.ColorFaint),
 		}},
-	}}
+	)
 	if !wide {
 		return watchlist
 	}
 	// The book and the tape go beside the chart when the stock has the
 	// room.
 	split := core.NewMemo(cx, func() bool { return shell.paneWidth()-watchlistWidth >= 860 })
-	return core.View{StyleFunc: func() core.Style {
-		return fillPage.Merge(core.Style{Direction: core.Row, Background: colors.Background()})
-	}, Children: []core.Node{
-		core.View{StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(watchlistWidth), Borders: core.Edges{Right: 1}, BorderColors: core.EdgeColors{Right: colors.Line()}}
-		}, Children: []core.Node{watchlist}},
-		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+	return core.HStack().AlignStretch().With(fillPage).Bg(core.ColorBackground).Add(
+		core.VStack(watchlist).Width(watchlistWidth).BorderRight(1, ui.ColorLine),
+		core.VStack().Grow().MinWidth(0).Add(core.Dynamic(func(cx *core.Scope) core.Node {
 			st := shown.Get()
 			return core.Func(func(cx *core.Scope) core.Node { return stockView(cx, m, st, true, split.Get) })
-		})}},
-	}}
+		})),
+	)
 }
 
 func cmpFloat(a, b float64) int {

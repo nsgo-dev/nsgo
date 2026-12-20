@@ -80,9 +80,9 @@ func imagePlayground(cx *core.Scope) core.Node {
 
 // swatch is a slide or a side of a comparison: a tinted tile around text.
 func swatch(cx *core.Scope, t Tone, text string) core.Node {
-	return core.View{StyleFunc: func() core.Style {
-		return core.Style{FlexGrow: 1, MinHeight: core.Pt(120), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: ui.RadiusInset, Background: t.Tint(cx)}
-	}, Children: []core.Node{ui.Text(text, 15, ui.Semibold, t.Shade(cx))}}
+	return core.VStack().Grow().MinHeight(120).Center().Rounded(ui.RadiusInset).
+		WithStyleFunc(func() core.Style { return core.Style{Background: t.Tint(cx)} }).
+		Add(ui.Text(text, 15, ui.Semibold, t.Shade(cx)))
 }
 
 func imageCompareCard(cx *core.Scope) core.Node {
@@ -115,7 +115,6 @@ func carouselCard(cx *core.Scope) core.Node {
 func listCard(cx *core.Scope) core.Node {
 	last := core.NewSignal(cx, "")
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	multiple := core.NewSignal(cx, false)
 	return Playground{Title: "List", Event: last.Get, Fill: true, Base: baseListForm(cx, last), Stage: func() core.Node {
 		many := multiple.Get()
@@ -126,8 +125,10 @@ func listCard(cx *core.Scope) core.Node {
 				RowLabel:   func(i int) string { return demoPeople[i] },
 				OnActivate: func(i int) { last.Set("List: " + demoPeople[i]) },
 				Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					return core.HStack(ui.Avatar{Name: demoPeople[core.Untracked(cx, row.Index)], Size: 22},
-						ui.Textf(func() string { return demoPeople[row.Index()] }, 13, ui.Regular, colors.Text)).Gap(8)
+					return core.HStack(
+						ui.Avatar{Name: demoPeople[core.Untracked(cx, row.Index)], Size: 22},
+						core.Label(func() string { return demoPeople[row.Index()] }).Size(13).Color(core.ColorText),
+					).Gap(8)
 				},
 				Style: core.Style{Height: core.Pt(180)}}
 		})
@@ -137,7 +138,6 @@ func listCard(cx *core.Scope) core.Node {
 // listRowPlayground shows compact two-line rows with aligned leading and
 // subtitle icons, trailing text and a dimmed state.
 func listRowPlayground(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	selected := core.NewSignal(cx, 0)
 	dimmed := core.NewSignal(cx, false)
 	rows := []struct {
@@ -155,31 +155,28 @@ func listRowPlayground(cx *core.Scope) core.Node {
 			nodes[i] = ui.ListRow{
 				Icon:             r.icon,
 				Title:            r.title,
-				Trailing:         ui.Text(r.time, 11, ui.Regular, colors.Muted),
+				Trailing:         core.Label(r.time).Size(11).Color(core.ColorTextMuted),
 				SubtitleIcon:     r.subIcon,
 				Subtitle:         r.sub,
-				SubtitleTrailing: ui.Text(r.status, 11, ui.Regular, colors.Muted),
+				SubtitleTrailing: core.Label(r.status).Size(11).Color(core.ColorTextMuted),
 				Selected:         func() bool { return selected.Get() == idx },
 				Dimmed:           func() bool { return dimmed.Get() || idx == 2 },
 				OnPress:          func() { selected.Set(idx) },
 			}
 		}
-		return core.View{Style: core.Style{Width: core.Pt(280), Gap: 2}, Children: nodes}
+		return core.VStack(nodes...).Width(280).Gap(2)
 	}, Knobs: []core.Node{boolKnob("Dimmed", dimmed)}}
 }
 
 // masonryPlayground lays cards of people's notes, of as many lines as
 // each name has letters past ten, out in columns.
 func masonryPlayground(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	width, gap := core.NewSignal(cx, 160.0), core.NewSignal(cx, 12.0)
 	card := func(name string) core.Node {
-		return core.View{Style: core.Style{Gap: 10, Padding: core.All(12), CornerRadius: ui.RadiusControl, BorderWidth: 1, BorderCurve: core.BorderCurveContinuous},
-			StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
-			Children: []core.Node{
-				core.HStack(ui.Avatar{Name: name, Size: 22}, ui.Text(name, 13, ui.Medium, colors.Text)).Gap(8),
-				ui.Skeleton{Lines: 1 + len(name)%4},
-			}}
+		return core.VStack().Gap(10).Padding(12).RoundedContinuous(ui.RadiusControl).Border(1, ui.ColorLine).Add(
+			core.HStack(ui.Avatar{Name: name, Size: 22}, core.Label(name).Size(13).Medium().Color(core.ColorText)).Gap(8),
+			ui.Skeleton{Lines: 1 + len(name)%4},
+		)
 	}
 	return Playground{Title: "Masonry", UIOnly: true, Fill: true, Stage: func() core.Node {
 		return ui.Masonry{MinColumnWidth: core.Points(width.Get()), Gap: core.Points(gap.Get()),
@@ -192,11 +189,10 @@ func masonryPlayground(cx *core.Scope) core.Node {
 func swipeActionsCard(cx *core.Scope) core.Node {
 	last := core.NewSignal(cx, "")
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	items := core.NewSignalFunc(cx, slices.Clone(demoPeople[:4]), slices.Equal)
 	group := ui.NewSwipeActionsGroup()
 	return Playground{Title: "SwipeActions", Event: last.Get, Fill: true, Base: baseSwipeActionsForm(cx, last), Stage: func() core.Node {
-		return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
+		return core.VStack().Gap(8).Add(
 			core.List{
 				Style:         core.Style{Height: core.Pt(184)},
 				EstimatedSize: 44,
@@ -244,12 +240,7 @@ func swipeActionsCard(cx *core.Scope) core.Node {
 								},
 							}}
 						},
-						Child: core.View{
-							Style: core.Style{Height: core.Pt(44), Padding: core.Symmetric(0, 12), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-							Children: []core.Node{
-								ui.Textf(name, 13, ui.Regular, colors.Text),
-							},
-						},
+						Child: core.HStack(core.Label(name).Size(13).Color(core.ColorText)).Height(44).Padding(0, 12).Gap(8),
 					}
 				},
 			},
@@ -260,7 +251,7 @@ func swipeActionsCard(cx *core.Scope) core.Node {
 						OnPress: func() { items.Set(slices.Clone(demoPeople[:4])) }}
 				},
 			},
-		}}
+		)
 	}}
 }
 
@@ -270,7 +261,6 @@ var fileTree = map[any][]any{"source": {"source/app", "source/lib"}, "source/app
 func treeCard(cx *core.Scope) core.Node {
 	last := core.NewSignal(cx, "")
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	open := core.NewSignalFunc(cx, []string{"source"}, slices.Equal)
 	selection := ui.NewSelection(cx, false)
 	return Playground{Title: "Tree", Event: last.Get, Fill: true, Base: baseTreeForm(cx, last), Stage: func() core.Node {
@@ -287,14 +277,15 @@ func treeCard(cx *core.Scope) core.Node {
 			OnActivate: func(k any) { last.Set(fmt.Sprintf("Tree: %v", k)) },
 			RowLabel:   func(k any) string { return k.(string) },
 			Row: func(cx *core.Scope, item ui.TreeItem) core.Node {
-				return core.HStack(
-					ui.IconOf(func() *core.SVG {
+				return core.HStack().Gap(6).Add(
+					core.GlyphFunc(func() *core.SVG {
 						if item.Branch() {
 							return lucide.Folder()
 						}
 						return lucide.File()
-					}, 14, colors.Muted),
-					ui.Textf(func() string { return fmt.Sprint(item.Key()) }, 13, ui.Regular, colors.Text)).Gap(6)
+					}).Size(14).Color(core.ColorTextMuted),
+					core.Label(func() string { return fmt.Sprint(item.Key()) }).Size(13).Color(core.ColorText),
+				)
 			},
 			Style: core.Style{Height: core.Pt(220)}}
 	}}

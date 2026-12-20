@@ -21,24 +21,20 @@ type Note struct {
 }
 
 // Render implements core.Node.
-func (n Note) Render(cx *core.Scope) core.Node {
-	fn := n.TextFunc
-	if fn == nil {
-		fn = constant(n.Text)
+func (n Note) Render(*core.Scope) core.Node {
+	t := core.Label(n.Text)
+	if n.TextFunc != nil {
+		t = core.Label(n.TextFunc)
 	}
-	t := ui.Textf(fn, 12, ui.Regular, ui.ColorsOf(cx).Muted)
-	t.Style.LineHeight = 17
-	return t
+	return t.Size(12).LineHeight(17).Color(core.ColorTextMuted)
 }
 
 // Code is a monospaced line, for API names and values.
 type Code struct{ Text string }
 
 // Render implements core.Node.
-func (c Code) Render(cx *core.Scope) core.Node {
-	t := ui.Text(c.Text, 12, ui.Regular, ui.ColorsOf(cx).Code)
-	t.Style.FontFamily = ui.Mono
-	return t
+func (c Code) Render(*core.Scope) core.Node {
+	return core.Label(c.Text).Size(12).FontFamily(ui.Mono).Color(ui.ColorCode)
 }
 
 // Inset is the recessed surface inside a card.
@@ -48,12 +44,9 @@ type Inset struct {
 }
 
 // Render implements core.Node.
-func (in Inset) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{StyleFunc: func() core.Style {
-		return core.Style{Background: colors.Inset(), CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous,
-			Padding: core.All(12), Gap: in.Gap}
-	}, Children: in.Children}
+func (in Inset) Render(*core.Scope) core.Node {
+	return core.VStack().Bg(ui.ColorInset).RoundedContinuous(ui.RadiusInset).Padding(12).Gap(in.Gap).
+		Add(in.Children...)
 }
 
 // panelMotion eases a pressable panel between its states.
@@ -77,44 +70,42 @@ type Panel struct {
 }
 
 // Render implements core.Node.
-func (p Panel) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
+func (p Panel) Render(*core.Scope) core.Node {
 	const inner = ui.RadiusCard - 1
-	var parts []core.Node
+	surface := core.VStack().Bg(core.ColorSurface).RoundedContinuous(ui.RadiusCard).Border(1, core.ColorBorder)
 	if len(p.Children) > 0 {
-		body := core.Style{Gap: 12, Padding: core.All(14)}
+		body := core.VStack()
 		if p.Flush {
 			r := core.Corners{TopLeft: inner, TopRight: inner}
 			if len(p.Footer) == 0 {
 				r.BottomLeft, r.BottomRight = inner, inner
 			}
-			body = core.Style{Overflow: core.Hidden, CornerRadii: r, BorderCurve: core.BorderCurveContinuous}
+			body.Clip().With(core.Style{CornerRadii: r, BorderCurve: core.BorderCurveContinuous})
+		} else {
+			body.Gap(12).Padding(14)
 		}
-		parts = append(parts, core.View{Style: body, Children: p.Children})
+		surface.Add(body.Add(p.Children...))
 	}
 	if len(p.Footer) > 0 {
-		s := core.Style{Gap: 6, Padding: core.Symmetric(10, 14)}
-		if len(parts) > 0 {
-			s.Borders = core.Edges{Top: 1}
+		footer := core.VStack().Gap(6).Padding(10, 14)
+		if len(p.Children) > 0 {
+			footer.BorderTop(1, ui.ColorLine)
 		}
-		parts = append(parts, core.View{Style: s,
-			StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}} }, Children: p.Footer})
+		surface.Add(footer.Add(p.Footer...))
 	}
-	surface := core.View{StyleFunc: func() core.Style { return ui.CardStyle(cx).Merge(p.Style) }, Children: parts}
 	if p.OnPress != nil {
-		surface.Role, surface.Label, surface.OnPress = core.RoleButton, p.Label, func(core.PressEvent) { p.OnPress() }
-		surface.Style = core.Style{Transition: panelMotion}
-		surface.StyleFunc = func() core.Style {
-			colors := ui.ColorsOf(cx)
-			return ui.CardStyle(cx).Merge(core.Style{Hover: &core.Style{BorderColor: colors.FieldBorder()},
-				Active: &core.Style{Background: colors.Raised()}, FocusVisible: ui.FocusRing(cx, 2)}).Merge(p.Style)
-		}
+		surface.WithRole(core.RoleButton).WithLabel(p.Label).
+			WithOnPress(func(core.PressEvent) { p.OnPress() }).
+			Hover(core.Style{}.WithBorderColor(ui.ColorFieldBorder)).
+			Active(core.Style{}.WithBg(ui.ColorRaised)).
+			FocusVisible(core.Style{OutlineWidth: 2, OutlineOffset: 2}.WithOutlineColor(ui.ColorInfo)).
+			With(core.Style{Transition: panelMotion})
 	}
+	surface.With(p.Style)
 	if p.Head == nil {
-		surface.TestID = p.TestID
-		return surface
+		return surface.WithTestID(p.TestID)
 	}
-	return core.View{TestID: p.TestID, Style: core.Style{Gap: 8}, Children: []core.Node{p.Head, surface}}
+	return core.VStack(p.Head, surface).Gap(8).WithTestID(p.TestID)
 }
 
 // Card is a demo's titled card: a bold Title with a Description, then
@@ -139,23 +130,20 @@ type Card struct {
 
 // Render implements core.Node.
 func (c Card) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	var head core.Node
 	if c.Title != "" {
-		title := ui.Text(c.Title, 13, ui.Bold, colors.Text)
-		title.Role = core.RoleHeader
-		titles := []core.Node{title}
+		titles := core.VStack().Grow().Gap(2).Add(
+			core.Label(c.Title).Size(13).Bold().Color(core.ColorText).WithRole(core.RoleHeader),
+		)
 		if c.Description != "" {
-			description := ui.Text(c.Description, 12, ui.Regular, colors.Muted)
-			description.MaxLines = 2
-			titles = append(titles, description)
+			titles.Add(core.Label(c.Description).Size(12).Color(core.ColorTextMuted).Lines(2))
 		}
-		nodes := []core.Node{core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2}, Children: titles}}
+		row := core.HStack().AlignEnd().Gap(10).Padding(0, 2).Add(titles)
 		if c.UIOnly {
-			nodes = append(nodes, core.View{TestID: "ui-only-" + c.Title, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
-				ui.Badge{Text: locales.For(cx).UiOnly(), Variant: ui.BadgeNeutral}}})
+			row.Add(core.VStack(ui.Badge{Text: locales.For(cx).UiOnly(), Variant: ui.BadgeNeutral}).
+				NoShrink().WithTestID("ui-only-" + c.Title))
 		}
-		head = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 10, Padding: core.Symmetric(0, 2)}, Children: append(nodes, c.Actions...)}
+		head = row.Add(c.Actions...)
 	}
 	label := c.Label
 	if label == "" {
@@ -178,11 +166,11 @@ func (a Appear) Render(cx *core.Scope) core.Node {
 	c := ui.EnterTiming
 	c.Delay = time.Duration(min(8, a.Index)) * 40 * time.Millisecond
 	ui.Timing(cx, t, 1, c)
-	s := core.Style{Animated: &core.AnimatedStyle{Opacity: t, TranslateY: ui.Lerp(t, 14, 0)}}
+	v := core.VStack(a.Children...).With(core.Style{Animated: &core.AnimatedStyle{Opacity: t, TranslateY: ui.Lerp(t, 14, 0)}})
 	if a.Flex {
-		s = core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), MinWidth: core.Pt(0)}.Merge(s)
+		v.Grow().MinWidth(0).MinHeight(0)
 	}
-	return core.View{Style: s, Children: a.Children}
+	return v
 }
 
 // IconTile is a rounded tile Size points square around an icon.
@@ -192,16 +180,14 @@ type IconTile struct {
 }
 
 // Render implements core.Node.
-func (t IconTile) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
-	size := t.Size
-	return core.View{StyleFunc: func() core.Style {
-		return core.Style{
-			Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size * 0.25, BorderCurve: core.BorderCurveContinuous,
-			BorderWidth: 1, BorderColor: colors.Border(), Background: colors.Raised(),
-			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-		}
-	}, Children: []core.Node{ui.Icon(t.Icon, size*0.5, colors.Accent)}}
+func (t IconTile) Render(*core.Scope) core.Node {
+	var svg *core.SVG
+	if t.Icon != nil {
+		svg = t.Icon()
+	}
+	return core.VStack().Size(t.Size, t.Size).RoundedContinuous(t.Size*0.25).
+		Border(1, core.ColorBorder).Bg(ui.ColorRaised).Center().
+		Add(core.Glyph(svg).Size(t.Size * 0.5).Color(core.ColorAccent))
 }
 
 // Section is a titled card of controls, the demos' sections: a bold
@@ -214,16 +200,15 @@ type Section struct {
 }
 
 // Render implements core.Node.
-func (s Section) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
-	note := s.NoteFunc
-	if note == nil {
-		note = constant(s.Note)
+func (s Section) Render(*core.Scope) core.Node {
+	note := core.Label(s.Note)
+	if s.NoteFunc != nil {
+		note = core.Label(s.NoteFunc)
 	}
-	heading := ui.Text(s.Title, 13, ui.Bold, colors.Text)
-	heading.Role, heading.Style.FlexGrow, heading.Style.FlexShrink = core.RoleHeader, 1, core.Shrink(1)
-	head := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8, Padding: core.Symmetric(0, 2)},
-		Children: []core.Node{heading, ui.Textf(note, 12, ui.Regular, colors.Faint)}}
+	head := core.HStack(
+		core.Label(s.Title).Size(13).Bold().Color(core.ColorText).Grow().WithRole(core.RoleHeader),
+		note.Size(12).Color(ui.ColorFaint),
+	).AlignBaseline().Gap(8).Padding(0, 2)
 	return Panel{TestID: "section-" + s.Title, Head: head, Children: s.Children}
 }
 
@@ -236,22 +221,20 @@ type Caption struct {
 }
 
 // Render implements core.Node.
-func (c Caption) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
-	label := c.LabelFunc
-	if label == nil {
-		label = constant(c.Label)
+func (c Caption) Render(*core.Scope) core.Node {
+	l := core.Label(c.Label)
+	if c.LabelFunc != nil {
+		l = core.Label(c.LabelFunc)
 	}
-	l := ui.Textf(label, 13, ui.Regular, colors.Muted)
+	l.Size(13).Color(core.ColorTextMuted)
 	if c.Note == nil && c.LabelFunc != nil {
 		return l
 	}
-	l.Style.FlexGrow, l.Style.FlexShrink = 1, core.Shrink(1)
-	children := []core.Node{l}
+	row := core.HStack().AlignBaseline().Gap(8).Add(l.Grow())
 	if c.Note != nil {
-		children = append(children, ui.Textf(c.Note, 12, ui.Regular, colors.Faint))
+		row.Add(core.Label(c.Note).Size(12).Color(ui.ColorFaint))
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: children}
+	return row
 }
 
 // Figure is a large figure with a Unit and a Note in its Tone after it.
@@ -264,17 +247,15 @@ type Figure struct {
 
 // Render implements core.Node.
 func (f Figure) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	spans := []core.Span{{ContentFunc: f.Value}}
 	if f.Unit != "" {
-		spans = append(spans, core.Span{Content: " " + f.Unit, Style: core.Style{FontSize: 17, FontWeight: ui.Regular}, StyleFunc: ui.Colored(colors.Muted)})
+		spans = append(spans, core.Span{Content: " " + f.Unit, Style: core.Style{FontSize: 17, FontWeight: ui.Regular}.WithColor(core.ColorTextMuted)})
 	}
 	if f.Note != nil {
 		spans = append(spans, core.Span{ContentFunc: func() string { return " " + f.Note() }, Style: core.Style{FontSize: 15, FontWeight: ui.Medium},
 			StyleFunc: ui.Colored(f.Tone.Shade(cx))})
 	}
-	return core.Text{Spans: spans, Style: core.Style{FontSize: 32, FontWeight: ui.Semibold, LetterSpacing: -0.5},
-		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
+	return core.Text{Spans: spans, Style: core.Style{FontSize: 32, FontWeight: ui.Semibold, LetterSpacing: -0.5}.WithColor(core.ColorText)}
 }
 
 // Stat is a label above a value in its Tone, for grids of figures.
@@ -287,10 +268,10 @@ type Stat struct {
 
 // Render implements core.Node.
 func (s Stat) Render(cx *core.Scope) core.Node {
-	return core.View{Style: core.Style{Width: s.Width, Gap: 3, Padding: core.Symmetric(4, 0)}, Children: []core.Node{
-		ui.Text(s.Label, 12, ui.Regular, ui.ColorsOf(cx).Muted),
+	return core.VStack().Gap(3).Padding(4, 0).With(core.Style{Width: s.Width}).Add(
+		core.Label(s.Label).Size(12).Color(core.ColorTextMuted),
 		ui.Textf(s.Value, 14, ui.Medium, s.Tone.Foreground(cx)),
-	}}
+	)
 }
 
 // Legend is a colored square and a label with an optional value, for
@@ -302,16 +283,15 @@ type Legend struct {
 }
 
 // Render implements core.Node.
-func (l Legend) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
+func (l Legend) Render(*core.Scope) core.Node {
 	spans := []core.Span{{Content: l.Label}}
 	if l.Value != nil {
-		spans = append(spans, core.Span{ContentFunc: func() string { return " " + l.Value() }, StyleFunc: ui.Colored(colors.Text)})
+		spans = append(spans, core.Span{ContentFunc: func() string { return " " + l.Value() }, Style: core.Style{}.WithColor(core.ColorText)})
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 2.5}, StyleFunc: ui.Filled(l.Color)},
-		core.Text{Spans: spans, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
-	}}
+	return core.HStack(
+		core.VStack().Size(9, 9).Rounded(2.5).WithStyleFunc(ui.Filled(l.Color)),
+		core.Text{Spans: spans, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+	).Gap(6)
 }
 
 // Row is a row inside an inset, with a hairline above all but the First.
@@ -322,18 +302,13 @@ type Row struct {
 }
 
 // Render implements core.Node.
-func (r Row) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
-	v := core.View{Style: core.Style{MinHeight: core.Pt(ui.RowHeight), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
-		StyleFunc: func() core.Style {
-			var s core.Style
-			if !r.First {
-				s.Borders, s.BorderColors = core.Edges{Top: 1}, core.EdgeColors{Top: colors.Line()}
-			}
-			return s
-		}, Children: r.Children}
+func (r Row) Render(*core.Scope) core.Node {
+	v := core.HStack(r.Children...).MinHeight(ui.RowHeight).Gap(10)
+	if !r.First {
+		v.BorderTop(1, ui.ColorLine)
+	}
 	if r.OnPress != nil {
-		v.OnPress = func(core.PressEvent) { r.OnPress() }
+		v.WithOnPress(func(core.PressEvent) { r.OnPress() })
 	}
 	return v
 }
@@ -363,8 +338,8 @@ func BindRefresh(cx *core.Scope, refresh func()) string {
 type API struct{ Text string }
 
 // Render implements core.Node.
-func (a API) Render(cx *core.Scope) core.Node {
-	return core.Text{Content: a.Text, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Faint)}
+func (a API) Render(*core.Scope) core.Node {
+	return core.Label(a.Text).Size(12).FontFamily(ui.Mono).Color(ui.ColorFaint)
 }
 
 // APILine is what a demo shows on the left and the API's Names on the
@@ -372,12 +347,11 @@ func (a API) Render(cx *core.Scope) core.Node {
 type APILine struct{ Label, Names string }
 
 // Render implements core.Node.
-func (a APILine) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 8}, Children: []core.Node{
-		core.Text{Content: a.Label, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FontSize: 13}, StyleFunc: ui.Colored(colors.Muted)},
+func (a APILine) Render(*core.Scope) core.Node {
+	return core.HStack(
+		core.Label(a.Label).Size(13).Color(core.ColorTextMuted).Grow(),
 		API{Text: a.Names},
-	}}
+	).AlignBaseline().Gap(8)
 }
 
 // SwitchRow is a setting: a Label with its API's Code and a Note under
@@ -389,19 +363,16 @@ type SwitchRow struct {
 }
 
 // Render implements core.Node.
-func (r SwitchRow) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
-	titles := []core.Node{ui.Text(r.Label, 13, ui.Regular, colors.Text)}
+func (r SwitchRow) Render(*core.Scope) core.Node {
+	titles := core.VStack().Grow().Gap(2).Add(core.Label(r.Label).Size(13).Color(core.ColorText))
 	if r.Code != "" {
-		titles = append(titles, API{Text: r.Code})
+		titles.Add(API{Text: r.Code})
 	}
 	if r.Note != "" {
-		titles = append(titles, ui.Text(r.Note, 12, ui.Regular, colors.Muted))
+		titles.Add(core.Label(r.Note).Size(12).Color(core.ColorTextMuted))
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(ui.RowHeight)}, Children: []core.Node{
-		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2}, Children: titles},
-		ui.Switch{Checked: r.Checked, OnChange: r.OnChange, Label: r.Label},
-	}}
+	return core.HStack(titles, ui.Switch{Checked: r.Checked, OnChange: r.OnChange, Label: r.Label}).
+		Gap(12).MinHeight(ui.RowHeight)
 }
 
 // LinkRow is a row that opens a page: an icon tile, a Title and the
@@ -414,23 +385,21 @@ type LinkRow struct {
 }
 
 // Render implements core.Node.
-func (r LinkRow) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
-	row := core.View{OnPress: func(core.PressEvent) { r.OnPress() }, Role: core.RoleButton, Label: r.Title, Children: []core.Node{
-		core.View{Style: core.Style{MinHeight: core.Pt(44), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(6, 8), CornerRadius: ui.RadiusControl},
-			Children: []core.Node{
+func (r LinkRow) Render(*core.Scope) core.Node {
+	row := core.VStack().WithRole(core.RoleButton).WithLabel(r.Title).
+		WithOnPress(func(core.PressEvent) { r.OnPress() }).
+		Add(
+			core.HStack().MinHeight(44).Gap(10).Padding(6, 8).Rounded(ui.RadiusControl).Add(
 				IconTile{Icon: r.Icon, Size: 28},
-				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Gap: 2}, Children: []core.Node{
-					ui.Text(r.Title, 13, ui.Medium, colors.Text),
-					core.Text{Content: r.Note, MaxLines: 1, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: ui.Colored(colors.Faint)},
-				}},
-				ui.Icon(lucide.ChevronRight, 14, colors.Faint),
-			}},
-	}}
+				core.VStack().Grow().Gap(2).Add(
+					core.Label(r.Title).Size(13).Medium().Color(core.ColorText),
+					core.Label(r.Note).Size(12).FontFamily(ui.Mono).Color(ui.ColorFaint).Lines(1),
+				),
+				core.Glyph(lucide.ChevronRight()).Size(14).Color(ui.ColorFaint),
+			),
+		)
 	if !r.Divided {
 		return row
 	}
-	return core.View{StyleFunc: func() core.Style {
-		return core.Style{Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: colors.Line()}}
-	}, Children: []core.Node{row}}
+	return core.VStack(row).BorderTop(1, ui.ColorLine)
 }
