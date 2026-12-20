@@ -99,8 +99,10 @@ type Tree struct {
 	// textColors shares default ink bindings among each owner's views.
 	textColors map[*Scope]*textColorBinding
 	// matchGone and matchNew are the views with a MatchID the round
-	// deletes and creates, which emitMatches pairs.
-	matchGone, matchNew []*node
+	// deletes, with the layout root each was in, and creates, which
+	// emitMatches pairs.
+	matchGone []matchGone
+	matchNew  []*node
 	// pictured are the nodes whose shaders read pictures; shaderStarts
 	// the transitions starting in the next batch, which come first in it;
 	// navTops each stack's top screen as the last commit showed it.
@@ -1808,7 +1810,7 @@ func (t *Tree) discard(n *node) {
 		}
 		t.deleted = append(t.deleted, n.id)
 		if n.created && n.match != "" {
-			t.matchGone = append(t.matchGone, n)
+			t.matchGone = append(t.matchGone, matchGone{n, matchRoot(n)})
 		}
 	}
 	if n.text != nil {

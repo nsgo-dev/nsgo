@@ -1867,19 +1867,41 @@ func (n *node) viewStyle() driver.ViewStyle {
 	return vs
 }
 
+// matchGone is a deleted view with a MatchID and the layout root it was in.
+type matchGone struct{ n, root *node }
+
+// matchRoot is the layout root n is in: the nearest overlay or modal, which
+// its platform or the core places apart, or nil for the window's root view.
+// A page is not one, as its stack lays pages out where they show.
+func matchRoot(n *node) *node {
+	for p := n.parent; p != nil; p = p.parent {
+		if p.hoist != nil {
+			return p
+		}
+	}
+	return nil
+}
+
 // emitMatches sends ItemMatch for each view the round creates with the
-// MatchID of one it deletes, after the inserts, so the backend has both
-// in place, and before the deletes. Only a layout animation's Update
+// MatchID of one it deletes in the same layout root (matchRoot), after
+// the inserts, so the backend has both in place, and before the deletes.
+// Frames in different roots are not in the same space, so a view in a
+// dialog never pairs with one under it. Only a layout animation's Update
 // moves it; otherwise the views come and go as any.
 func (t *Tree) emitMatches() {
 	if a := t.layoutAnim; a != nil && a.Update != nil && len(t.matchGone) > 0 && len(t.matchNew) > 0 {
-		gone := make(map[string]*node, len(t.matchGone))
-		for _, n := range t.matchGone {
-			gone[n.match] = n
+		type key struct {
+			match string
+			root  *node
+		}
+		gone := make(map[key]*node, len(t.matchGone))
+		for _, g := range t.matchGone {
+			gone[key{g.n.match, g.root}] = g.n
 		}
 		for _, n := range t.matchNew {
-			if g := gone[n.match]; g != nil && !n.deleted {
-				delete(gone, n.match)
+			k := key{n.match, matchRoot(n)}
+			if g := gone[k]; g != nil && !n.deleted {
+				delete(gone, k)
 				t.items = append(t.items, driver.MountItem{Kind: driver.ItemMatch, ID: n.id, Before: g.id})
 			}
 		}

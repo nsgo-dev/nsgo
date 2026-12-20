@@ -430,3 +430,47 @@ func TestMatchedViewsCountAsOne(t *testing.T) {
 		t.Fatalf("matches %+v, want the hero taking thumb %d's place", m, thumb)
 	}
 }
+
+func TestMatchedViewsPairOnlyWithinOneLayoutRoot(t *testing.T) {
+	var open *Signal[bool]
+	var cx0 *Scope
+	h := newHost(t, Size{Width: 300, Height: 300}, func(cx *Scope) Node {
+		cx0 = cx
+		open = NewSignal(cx, false)
+		return View{Children: []Node{
+			Show{When: open.Get,
+				Then: func(cx *Scope) Node {
+					return Modal{Children: []Node{
+						View{TestID: "dialog-hero", MatchID: "photo", Style: Style{Width: Pt(200), Height: Pt(200)}},
+					}}
+				},
+				Else: func(cx *Scope) Node {
+					return View{TestID: "thumb", MatchID: "photo", Style: Style{Width: Pt(40), Height: Pt(40)}}
+				},
+			},
+			Modal{Children: []Node{
+				Show{When: open.Get,
+					Then: func(cx *Scope) Node {
+						return View{TestID: "big", MatchID: "card", Style: Style{Width: Pt(200), Height: Pt(100)}}
+					},
+					Else: func(cx *Scope) Node {
+						return View{TestID: "small", MatchID: "card", Style: Style{Width: Pt(40), Height: Pt(40)}}
+					},
+				},
+			}},
+		}}
+	})
+	h.commit()
+	small := h.find("small").id
+	cx0.AnimateLayout(LayoutEaseInEaseOutPreset)
+	open.Set(true)
+	var m []driver.MountItem
+	for _, it := range h.commit().Items {
+		if it.Kind == driver.ItemMatch {
+			m = append(m, it)
+		}
+	}
+	if len(m) != 1 || m[0].ID != h.find("big").id || m[0].Before != small {
+		t.Fatalf("matches %+v, want only the card inside the dialog, not the photo across it", m)
+	}
+}
