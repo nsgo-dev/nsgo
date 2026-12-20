@@ -3,7 +3,9 @@
 package screencapture
 
 import (
+	"encoding/binary"
 	"errors"
+	"math"
 	"path/filepath"
 	"testing"
 )
@@ -27,6 +29,29 @@ func TestLinuxPortalOptionMapping(t *testing.T) {
 	}
 	if _, ok := linuxPortalCursorMode(true, linuxCursorHidden); ok {
 		t.Fatal("cursor true when only hidden available returned ok=true")
+	}
+}
+
+func TestLinuxAudioHelpers(t *testing.T) {
+	if got := linuxMonitorDeviceName("alsa_output.pci"); got != "alsa_output.pci.monitor" {
+		t.Fatalf("monitor = %q", got)
+	}
+	if got := linuxMonitorDeviceName(""); got != "" {
+		t.Fatalf("empty monitor = %q", got)
+	}
+	raw := make([]byte, 16)
+	want := []float32{0.25, -0.5, 0.75, -1.0}
+	for i, v := range want {
+		binary.LittleEndian.PutUint32(raw[i*4:], math.Float32bits(v))
+	}
+	samples, ok := decodeLinuxPCMF32LE(raw, 2)
+	if !ok || len(samples) != len(want) {
+		t.Fatalf("decode = (%v, %t)", samples, ok)
+	}
+	for i := range want {
+		if samples[i] != want[i] {
+			t.Fatalf("sample[%d] = %v, want %v", i, samples[i], want[i])
+		}
 	}
 }
 

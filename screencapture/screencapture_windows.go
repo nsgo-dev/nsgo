@@ -636,8 +636,6 @@ func platformSupported() bool {
 	return winWGCSupported()
 }
 
-func platformAudioSupported() bool { return false }
-
 func platformDisplays(done func([]Display, error)) {
 	if !winWGCSupported() {
 		done(nil, ErrUnsupported)
@@ -751,7 +749,7 @@ func platformFrames(o Options, frame func(Frame), done func(error)) (stop func()
 	return stop
 }
 
-func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), _ func(AudioFrame), done func(error)) (stop func()) {
+func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), audio func(AudioFrame), done func(error)) (stop func()) {
 	if !winWGCSupported() {
 		done(ErrUnsupported)
 		return func() {}
@@ -844,7 +842,16 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), _ func
 					return
 				}
 				defer item.release()
+				var audioDone <-chan struct{}
+				audioStop := make(chan struct{})
+				if o.Audio && audio != nil {
+					audioDone = startWinSystemAudio(o.ExcludeSelf, audio, audioStop)
+				}
 				runWinCaptureSession(item, 1, image.Rectangle{}, o.Width, o.Height, o.FPS, o.Cursor, frame, done, stopCh)
+				close(audioStop)
+				if audioDone != nil {
+					<-audioDone
+				}
 				return
 			case winAsyncCanceled:
 				done(ErrCancelled)

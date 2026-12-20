@@ -762,7 +762,7 @@ func platformSupported() bool {
 	return loadLinuxCapture()
 }
 
-func platformAudioSupported() bool { return false }
+func platformAudioSupported() bool { return loadLinuxAudioCapture() }
 
 func platformDisplays(done func([]Display, error)) {
 	done(nil, ErrUnsupported)
@@ -782,7 +782,7 @@ func platformRecord(_ string, _ Options, done func(Recording, error)) (stop func
 	return func() {}
 }
 
-func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), _ func(AudioFrame), done func(error)) (stop func()) {
+func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), audio func(AudioFrame), done func(error)) (stop func()) {
 	if !loadLinuxCapture() {
 		done(ErrUnsupported)
 		return func() {}
@@ -999,8 +999,16 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), _ func
 			return
 		}
 
-		// 5. Run GStreamer PipeWire pipeline and extract BGRA frames.
+		// 5. Run GStreamer PipeWire pipeline and optional system audio capture.
+		var audioDone <-chan struct{}
+		if o.Audio && audio != nil {
+			audioDone = startLinuxSystemAudio(audio, stopCh, sessionClosedCh)
+		}
 		runErr := runLinuxPipeWireStream(pwFD, nodeID, o, mainCtx, frame, stopCh, sessionClosedCh)
+		if audioDone != nil {
+			stop()
+			<-audioDone
+		}
 		_ = syscall.Close(int(pwFD))
 		done(runErr)
 	}()
