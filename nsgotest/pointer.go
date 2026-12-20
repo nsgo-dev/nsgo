@@ -71,6 +71,23 @@ func (a *App) Drag(selector string, path ...driver.Point) {
 	a.drag(v, start, path)
 }
 
+// LongPressDrag drags as Drag does after the finger rests on the middle
+// of what selector names for a long press (700 ms), as a person starts a
+// platform's own drag and drop. In the browser this starts its drag of a
+// view with a DragValue; the iOS and Android targets' touches stay in the
+// app, which the system's drag does not follow, so the source's responder
+// takes them. Desktop targets have no held drag and fail the test.
+func (a *App) LongPressDrag(selector string, path ...driver.Point) {
+	a.t.Helper()
+	a.step("longPressDrag(%s, %v)", selector, path)
+	v := a.pick(selector, "view", func(m *View) (*View, bool) { return m, true })
+	_, start := v.center()
+	if a.target != nil {
+		start = a.target.reveal(v)
+	}
+	a.dragAfter(v, start, path, defaultLongPress+200*time.Millisecond)
+}
+
 // DragTo drags the middle of source onto the middle of target, using the same
 // touch sequence as Drag. Both views must fit in the visible window; the step
 // does not synthesize a drop callback or scroll while the drag is held.
@@ -106,12 +123,22 @@ func (a *App) DragAt(selector string, at driver.Point, path ...driver.Point) {
 // through path, offsets from start.
 func (a *App) drag(v *View, start driver.Point, path []driver.Point) {
 	a.t.Helper()
+	a.dragAfter(v, start, path, landing)
+}
+
+// dragAfter drags as drag does, the finger resting hold before it moves.
+func (a *App) dragAfter(v *View, start driver.Point, path []driver.Point, hold time.Duration) {
+	a.t.Helper()
 	points := make([]driver.Point, len(path))
 	for i, d := range path {
 		points[i] = driver.Point{X: start.X + d.X, Y: start.Y + d.Y}
 	}
 	if a.target != nil {
-		a.target.drag(start, points)
+		if hold == landing {
+			a.target.drag(start, points)
+		} else {
+			a.target.heldDrag(start, points, hold)
+		}
 		a.done()
 		return
 	}
@@ -137,7 +164,7 @@ func (a *App) drag(v *View, start driver.Point, path []driver.Point) {
 			a.pressIn(f)
 		}
 	}
-	for f.elapsed+a.frameInterval() <= landing {
+	for f.elapsed+a.frameInterval() <= hold {
 		a.frame(f)
 	}
 	a.pressIn(f)

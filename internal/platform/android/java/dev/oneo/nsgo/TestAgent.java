@@ -290,7 +290,7 @@ final class TestAgent {
                     points.add(window(p.getDouble("X"), p.getDouble("Y")));
                 }
                 float stepPts = (float) Math.max(op.optDouble("step", 10), 1);
-                finger(id, points, op.getString("op").equals("drag"), stepPts);
+                finger(id, points, op.getString("op").equals("drag"), stepPts, Math.max(op.optLong("hold", 100), 100));
                 return;
             }
             case "scroll-ready": {
@@ -331,7 +331,7 @@ final class TestAgent {
                 List<float[]> points = new ArrayList<>();
                 points.add(from);
                 points.add(to);
-                finger(id, points, true, 10f);
+                finger(id, points, true, 10f, 100);
                 return;
             }
             case "wheel": {
@@ -715,9 +715,9 @@ final class TestAgent {
     }
 
     /**
-     * A finger along points: it rests where it lands, moves stepPts points a frame, and rests still before it lifts when rest is set. Drags rest, so they end without a fling; swipes lift while moving, so they fling.
+     * A finger along points: it rests hold ms where it lands, moves stepPts points a frame, and rests still before it lifts when rest is set. Drags rest, so they end without a fling; swipes lift while moving, so they fling.
      */
-    private void finger(int id, List<float[]> points, boolean rest, float stepPts) {
+    private void finger(int id, List<float[]> points, boolean rest, float stepPts, long hold) {
         if (points.isEmpty()) {
             view.testReply(id, "an empty drag", "");
             return;
@@ -736,7 +736,7 @@ final class TestAgent {
         float[] last = points.get(points.size() - 1);
         if (rest) for (int i = 0; i < 6; i++) moves.add(last);
         touch(down, MotionEvent.ACTION_DOWN, points.get(0));
-        long at = 100;
+        long at = hold;
         for (float[] p : moves) {
             long time = down + at;
             ui.postDelayed(() -> touch(down, time, MotionEvent.ACTION_MOVE, p), at);

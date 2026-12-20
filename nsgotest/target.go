@@ -1148,12 +1148,18 @@ func (t *target) advance(d time.Duration, run bool) {
 		// Drive the pending display frame and wait for the engine's commit so
 		// timers, frame callbacks and layout motions advance deterministically
 		// with the manual clock, matching headless elapse.
-		t.stepFrame()
-		t.syncSurface()
-		t.drain()
-		t.a.stepAllLayoutMotions()
+		t.stepFrameAt()
 	}
 	t.settle()
+}
+
+// stepFrameAt drives the pending display frame at the clock's time and
+// waits for the engine's commit.
+func (t *target) stepFrameAt() {
+	t.stepFrame()
+	t.syncSurface()
+	t.drain()
+	t.a.stepAllLayoutMotions()
 }
 
 func (a *App) environmentPin() testhost.EnvironmentPin {
@@ -1438,6 +1444,31 @@ func (t *target) blurWindow() {
 
 func (t *target) drag(start driver.Point, path []driver.Point) {
 	t.check(t.surface.Drag(append([]driver.Point{start}, path...)))
+}
+
+func (t *target) heldDrag(start driver.Point, path []driver.Point, hold time.Duration) {
+	s, ok := t.surface.(testhost.HeldDragSurface)
+	if !ok {
+		t.a.t.Fatalf("nsgotest: %s cannot hold a drag before it moves", Target())
+	}
+	// The clock goes on with the platform's a frame at a time, for what
+	// the drag runs each frame, such as scrolling at an edge, without
+	// waiting for the platform's events to stop as a settle does.
+	done := make(chan error, 1)
+	go func() { done <- s.HeldDrag(append([]driver.Point{start}, path...), hold) }()
+	frame := t.a.frameInterval()
+	tick := time.NewTicker(frame)
+	defer tick.Stop()
+	for {
+		select {
+		case err := <-done:
+			t.check(err)
+			return
+		case <-tick.C:
+			t.a.Clock.Advance(frame)
+			t.stepFrameAt()
+		}
+	}
 }
 
 // scroll drags v's content by d along its axis, starting from its middle.

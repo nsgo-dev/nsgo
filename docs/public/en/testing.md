@@ -62,7 +62,7 @@ An app started with a function, `nsgo.Run(func(app *core.Scope) {...})`, is test
 ## Steps
 
 - **Press and type**: `Press`, `DoublePress`, `LongPress`, `Type`, `Clear`, `Key("mod+a")`, `DragCaret`.
-- **Pointer**: `Hover`, `RightClick`, `RightClickAt`, `Drag`, `DragTo`, `Touch`, `TouchWith` (a pen with its pressure and tilt), `Pan`, `SwipeAction`, `Pinch`, `Wheel`, `Scroll`, `Fling`, `ScrollIntoView`.
+- **Pointer**: `Hover`, `RightClick`, `RightClickAt`, `Drag`, `DragTo`, `LongPressDrag`, `Touch`, `TouchWith` (a pen with its pressure and tilt), `Pan`, `SwipeAction`, `Pinch`, `Wheel`, `Scroll`, `Fling`, `ScrollIntoView`.
 - **Focus**: `Focus`, then `Key("Return")`.
 - **Menus and alerts**: `ChooseMenu`, `ChoosePopup`; under an iOS `Environment`, `Press` on a `base.MenuButton` opens its menu (`View.Menu`) as `app.PopupMenu` for `ChoosePopup`; `Alerts()` lists alerts, `Answer` picks an action and `AnswerInput` types into an alert's field first, which an environment of Windows, Linux or a watch does not show. An unanswered alert gets its cancel action.
 - **Navigation and back gestures**: `Back`, `HeaderBack`, `SwipeClose`, and headless predictive back `StartBack(edge, progress)` (`Progress`, `Cancel`, `Finish`, and `BackPreview()`).

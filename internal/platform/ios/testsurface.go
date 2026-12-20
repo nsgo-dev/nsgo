@@ -631,10 +631,10 @@ func (t *testSurface) RightClick(driver.Point) error {
 
 // fingerAlong moves a finger along path in window w, 10 points a frame, then rests
 // still reporting where it is before it lifts, so it ends without a
-// fling.
-func fingerAlong(w objc.ID, path []driver.Point) {
+// fling. It rests hold where it lands first, 100 ms at least.
+func fingerAlong(w objc.ID, path []driver.Point, hold time.Duration) {
 	touch(w, path[0], down)
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(max(hold, 100*time.Millisecond))
 	at := path[0]
 	for _, to := range path[1:] {
 		n := int(math.Max(math.Abs(float64(to.X-at.X)), math.Abs(float64(to.Y-at.Y)))/10) + 1
@@ -661,10 +661,29 @@ func (t *testSurface) Drag(path []driver.Point) error {
 		return err
 	}
 	if t.useSimulatorHID() {
-		fingerAlong(w, path)
+		fingerAlong(w, path, 0)
 		return nil
 	}
 	return t.dragDevice(w, path)
+}
+
+// HeldDrag implements testhost.HeldDragSurface with the simulator's
+// touches. They begin a UIDragInteraction's lift but stay in the app, so
+// the system never starts its session and the source's responder takes
+// the drag. A physical device's scripted touches reach NSGo's views only.
+func (t *testSurface) HeldDrag(path []driver.Point, hold time.Duration) error {
+	if len(path) == 0 {
+		return errors.New("an empty drag")
+	}
+	if !t.useSimulatorHID() {
+		return errors.New("a held drag needs the simulator's touches")
+	}
+	w, err := t.window()
+	if err != nil {
+		return err
+	}
+	fingerAlong(w, path, hold)
+	return nil
 }
 
 func (t *touchTestSurface) Pinch(at driver.Point, scales []float32) error {
@@ -901,7 +920,7 @@ func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
 		return err
 	}
 	if t.useSimulatorHID() {
-		fingerAlong(w, []driver.Point{at, {X: at.X - delta.X, Y: at.Y - delta.Y}})
+		fingerAlong(w, []driver.Point{at, {X: at.X - delta.X, Y: at.Y - delta.Y}}, 0)
 		return nil
 	}
 	return t.scrollDevice(w, at, delta)

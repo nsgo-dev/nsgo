@@ -533,7 +533,7 @@ func (p *webPage) do(op webOp, data *any) error {
 		if err := p.mouse("mousePressed", x, y, "left", 1, 1); err != nil {
 			return err
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(time.Duration(max(op.Hold, 100)) * time.Millisecond)
 		for _, to := range op.Path[1:] {
 			n := int(math.Max(math.Abs(to.X-x), math.Abs(to.Y-y))/10) + 1
 			for i := 1; i <= n; i++ {

@@ -291,6 +291,13 @@ type TraySurface interface {
 	ClickTray(id uint32, button driver.MouseButton) error
 }
 
+// HeldDragSurface rests a finger or the primary button at path[0] for hold
+// before it moves through the rest of path and lifts, so a platform's own
+// drag and drop starts as it does after a long press.
+type HeldDragSurface interface {
+	HeldDrag(path []driver.Point, hold time.Duration) error
+}
+
 // SwipeSurface delivers a fast touch swipe along path at step points per frame
 // (lifting while moving, without resting before release) so touch scroll views
 // enter native fling momentum.

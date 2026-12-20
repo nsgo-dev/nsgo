@@ -33,7 +33,6 @@ Each of NSH's pull requests was compared with NSGo's `main` at `c67303ec0` (2026
 
 | Item | NSH reference | Done when |
 | --- | --- | --- |
-| Drag and drop on views | #5474, `api-naming.md` (Renames), NSGo's [#4811](https://github.com/nsgo-dev/nsgo/issues/4811) | Verify same-window drags from [#4831](https://github.com/nsgo-dev/nsgo/pull/4831) with native gestures on iOS, Android and the web. Check the preview, target acceptance and highlighting, edge scrolling, cancellation and delivery of exactly one drop |
 | Rich text for screen readers | #5999, #6026, #6116, #5295, #6004, #6027, #5504 | Verify the Windows Text pattern with Narrator on inputs and rich editors and the macOS rich editor with VoiceOver (#4813). Report arbitrary range bounds, expose the rich editor's text and selection on iOS and report the code editor's selection. |
 | Extension packages | #5515, `extensions.md` | Apps take add-ons built against their own API, which `nsgo` packages and updates, as NSH's extension packages do; `docs/architecture/native-extensions.md` covers in-process native code, a different feature |
 | Embedded apps | #6153, #6299, #6265, #5846, `embedding.md` | An embedding host zooms the app it shows, screens and modals take their insets in the app's points at that zoom, sets the app's appearance and connects it to a development server on every native backend, and events it drained while the app quit stay queued for the next app; `View.SetAppearance` sets the appearance now and no zoom or dev-server connection exists |

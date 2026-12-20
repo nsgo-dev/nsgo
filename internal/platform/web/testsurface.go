@@ -140,12 +140,15 @@ func (t *testSurface) BlurWindow() error {
 	return t.do(map[string]any{"op": "blurWindow"})
 }
 
-func (t *testSurface) Drag(path []driver.Point) error {
+func (t *testSurface) Drag(path []driver.Point) error { return t.HeldDrag(path, 0) }
+
+// HeldDrag implements testhost.HeldDragSurface: the button rests for hold before the first move.
+func (t *testSurface) HeldDrag(path []driver.Point, hold time.Duration) error {
 	var pts []map[string]any
 	for _, p := range path {
 		pts = append(pts, t.page(p))
 	}
-	return t.do(map[string]any{"op": "drag", "path": pts})
+	return t.do(map[string]any{"op": "drag", "path": pts, "hold": hold.Milliseconds()})
 }
 
 func (t *testSurface) Pinch(at driver.Point, scales []float32) error {

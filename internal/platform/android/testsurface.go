@@ -121,6 +121,11 @@ func (t *testSurface) Drag(path []driver.Point) error {
 	return t.do(map[string]any{"op": "drag", "path": path})
 }
 
+// HeldDrag implements testhost.HeldDragSurface: the finger rests for hold before the first move.
+func (t *testSurface) HeldDrag(path []driver.Point, hold time.Duration) error {
+	return t.do(map[string]any{"op": "drag", "path": path, "hold": hold.Milliseconds()})
+}
+
 func (t *testSurface) Swipe(path []driver.Point, step driver.Points) error {
 	op := map[string]any{"op": "swipe", "path": path}
 	if step > 0 {
