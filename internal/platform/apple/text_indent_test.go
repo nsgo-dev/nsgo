@@ -5,6 +5,7 @@ package apple
 import (
 	"math"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
@@ -68,5 +69,21 @@ func TestTextIndentStartsParagraphsIn(t *testing.T) {
 	cut := driver.AttributedText{Text: "word word word word word word word word", Style: style(20), MaxLines: 1, Ellipsize: driver.EllipsizeTail}
 	if x := caretX(&cut, 100, 0); !near(x, 20) {
 		t.Errorf("a cut line's caret = %v, want the indent", x)
+	}
+}
+
+// TestTextIndentFollowsCoreTextParagraphs checks that the lines the measured width counts as indented are those CoreText starts at the indent, after a paragraph separator but not after a line separator.
+func TestTextIndentFollowsCoreTextParagraphs(t *testing.T) {
+	for _, sep := range []string{"\n", "\r", "\r\n", "\u2029", "\u2028", "\u0085", "\v", "\f"} {
+		at := driver.AttributedText{Text: "a" + sep + "b", Style: driver.TextStyle{Font: driver.Font{Size: 13, Weight: 400}, Color: driver.RGB(0), Indent: 20}}
+		p := TextEngine{}.Prepare(&at)
+		l := p.Layout(p.Measure(driver.Auto))
+		lines := l.(interface{ TextLines() []driver.TextLine }).TextLines()
+		starts := p.(*prepared).startsParagraph(len(utf16.Encode([]rune(at.Text))) - 1)
+		if want := map[bool]float64{true: 20, false: 0}[starts]; len(lines) != 2 || math.Abs(float64(lines[1].Bounds.Origin.X)-want) > 0.5 {
+			t.Errorf("%q: lines %+v, but startsParagraph says %t", sep, lines, starts)
+		}
+		l.Release()
+		p.Release()
 	}
 }

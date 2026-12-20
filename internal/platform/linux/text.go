@@ -675,9 +675,9 @@ func (p *preparedText) measureLocked(width driver.Points) driver.Size {
 	return pangoMeasuredSize(w, h, width, limit)
 }
 
-// indentedWidth returns, in Pango units, the width the measuring layout's lines take with the indent Pango gives the first line of each paragraph, which it leaves out of the layout's size but counts when it breaks lines. It is no wider than limit.
+// indentedWidth returns, in Pango units, the width the measuring layout's lines take with the indent Pango gives the first line of each paragraph, which it leaves out of the layout's size but counts when it breaks lines. It is no wider than limit. Pango neither breaks nor draws centered text with the indent, so that keeps its width.
 func (p *preparedText) indentedWidth(limit int32) int32 {
-	if !(p.style.Indent > 0) {
+	if !(p.style.Indent > 0) || p.style.Align == driver.TextAlignCenter {
 		return 0
 	}
 	indent := int32(math.Round(float64(p.style.Indent) * pangoScale))

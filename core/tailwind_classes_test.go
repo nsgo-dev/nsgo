@@ -380,6 +380,9 @@ func TestTransitionsAndAnimations(t *testing.T) {
 	want(t, "transition", styled(t, "transition").Transition.Duration, 150*time.Millisecond)
 	want(t, "transition leaves layout", styled(t, "transition").Transition.Properties&TransitionLayout != 0, false)
 	want(t, "transition-all moves layout", styled(t, "transition-all").Transition.Properties&TransitionLayout != 0, true)
+	want(t, "transition moves filters", styled(t, "transition").Transition.Properties&TransitionFilter != 0, true)
+	want(t, "transition leaves clip paths", styled(t, "transition").Transition.Properties&TransitionClipPath != 0, false)
+	want(t, "transition-all moves filters and clip paths", styled(t, "transition-all").Transition.Properties&(TransitionFilter|TransitionClipPath), TransitionFilter|TransitionClipPath)
 	want(t, "animate-spin", styled(t, "animate-spin").Animation.Keyframes, KeyframesSpin)
 }
 

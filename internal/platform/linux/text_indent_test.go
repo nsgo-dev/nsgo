@@ -43,3 +43,22 @@ func TestTextIndentsEachParagraph(t *testing.T) {
 		}
 	}
 }
+
+// TestCenteredTextKeepsItsWidth checks that centered text, which Pango lays out and draws without the indent, measures as wide as it does without one.
+func TestCenteredTextKeepsItsWidth(t *testing.T) {
+	if err := openLibs(); err != nil {
+		t.Skip(err)
+	}
+	w := &window{}
+	plain := driver.AttributedText{Text: "One\nTwo", Style: driver.TextStyle{Font: driver.Font{Size: 16, Weight: 400}, Align: driver.TextAlignCenter}}
+	indented := plain
+	indented.Style.Indent = 24
+	measure := func(text *driver.AttributedText) driver.Size {
+		p := w.Prepare(text)
+		defer p.Release()
+		return p.Measure(driver.Auto)
+	}
+	if a, b := measure(&plain), measure(&indented); a != b {
+		t.Errorf("centered indented size %+v, want %+v", b, a)
+	}
+}

@@ -22,6 +22,7 @@ public final class BoxCheck {
         checkDraw();
         checkCoversAndBleeds();
         checkFadeKeepsOuterShadows();
+        checkCornersCut();
         DataInputStream in = new DataInputStream(new BufferedInputStream(System.in));
         try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(System.out))) {
             int cases = in.readInt();
@@ -240,6 +241,15 @@ public final class BoxCheck {
     }
 
     /** A view that draws outside its bounds fades each draw while its opacity moves, as a layer of its bounds would cut that off, and through the layer at a steady opacity. */
+    /** Checks that a clip path's corner cuts what it draws away even past its box's middle, where a large radius beside a small one reaches. */
+    private static void checkCornersCut() {
+        float[] r = {80, 0, 0, 0};
+        check(Box.cutByCorner(r, 100, 100, 55, 1), "a top-left radius of 80 cuts 55, 1 away from a 100 by 100 box");
+        check(!Box.cutByCorner(r, 100, 100, 55, 30), "a top-left radius of 80 keeps 55, 30 of a 100 by 100 box");
+        check(Box.cutByCorner(new float[] {10, 10, 10, 10}, 100, 100, 1, 1), "a radius of 10 cuts its corner's tip");
+        check(!Box.cutByCorner(new float[] {10, 10, 10, 10}, 100, 100, 50, 50), "rounded corners keep the box's middle");
+    }
+
     private static void checkFadeKeepsOuterShadows() {
         View v = new View();
         Box box = new Box();

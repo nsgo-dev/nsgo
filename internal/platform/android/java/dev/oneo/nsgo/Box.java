@@ -207,14 +207,21 @@ final class Box extends GradientDrawable {
         y -= top;
         if (!(x >= 0 && y >= 0 && x < cw && y < ch)) return true;
         float[] r = Shape.fit(new float[] {c[8], c[9], c[10], c[11]}, cw, ch);
-        // The corner whose quarter x, y falls in: top left, top right, bottom right, bottom left.
-        int i = y < ch / 2 ? (x < cw / 2 ? 0 : 1) : (x < cw / 2 ? 3 : 2);
-        float cx = i == 0 || i == 3 ? r[i] : cw - r[i], cy = i < 2 ? r[i] : ch - r[i];
-        boolean outside = i == 0 || i == 3 ? x < cx : x > cx;
-        boolean beyond = i < 2 ? y < cy : y > cy;
-        if (r[i] <= 0 || !outside || !beyond) return false;
-        float dx = x - cx, dy = y - cy;
-        return dx * dx + dy * dy > r[i] * r[i];
+        return cutByCorner(r, cw, ch, x, y);
+    }
+
+    /** Whether a corner of radii r, top left, top right, bottom right and bottom left, cuts x, y away from a cw by ch box: every corner whose square holds the point is tested, as a radius may pass half a side when its neighbor is small. */
+    static boolean cutByCorner(float[] r, float cw, float ch, float x, float y) {
+        for (int i = 0; i < 4; i++) {
+            if (r[i] <= 0) continue;
+            float cx = i == 0 || i == 3 ? r[i] : cw - r[i], cy = i < 2 ? r[i] : ch - r[i];
+            boolean outside = i == 0 || i == 3 ? x < cx : x > cx;
+            boolean beyond = i < 2 ? y < cy : y > cy;
+            if (!outside || !beyond) continue;
+            float dx = x - cx, dy = y - cy;
+            if (dx * dx + dy * dy > r[i] * r[i]) return true;
+        }
+        return false;
     }
 
     /** Draws look: its background, corners, borders, shadows, gradients and outline, in pixels. */

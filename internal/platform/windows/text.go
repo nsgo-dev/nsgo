@@ -1157,10 +1157,12 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 		}
 		m := metricsOf(r.style.Font)
 		size := float32(r.style.Font.Size)
-		for _, b := range l.lines {
+		for i, b := range l.lines {
 			if bg {
 				// Hanging spaces at the line's end are not painted.
-				if x0, x1 := inkWidth(layout, max(r.start, b.start), min(r.end, b.end-b.trailing-b.newline)); x1 > x0 {
+				from := max(r.start, b.start)
+				x0, x1 := inkWidth(layout, from, min(r.end, b.end-b.trailing-b.newline))
+				if x0, x1 = l.unindentRange(i, from, x0, x1); x1 > x0 {
 					top, bottom := r.bg.VerticalBounds(driver.Points((m.ascent + m.descent) * size))
 					if bottom > top {
 						y := b.baseline - m.ascent*size - float32(r.style.BaselineShift)
@@ -1173,7 +1175,9 @@ func (pt *preparedText) Layout(size driver.Size) driver.TextLayout {
 			if deco == 0 {
 				continue
 			}
-			x0, x1 := spanEdges(layout, max(r.start, b.start), min(r.end, b.end-b.newline))
+			from := max(r.start, b.start)
+			x0, x1 := spanEdges(layout, from, min(r.end, b.end-b.newline))
+			x0, x1 = l.unindentRange(i, from, x0, x1)
 			if x1 <= x0 {
 				continue
 			}
@@ -1380,12 +1384,33 @@ func (l *textLayout) caretLines() driver.CaretLayout {
 			pos = end
 		}
 		cl.RTL = l.style.RTL
-		if indent > 0 && (i == 0 || l.lines[i-1].newline > 0) {
+		if l.opensParagraph(i) {
 			unindent(&cl, indent)
 		}
 		out = append(out, cl)
 	}
 	return out
+}
+
+// opensParagraph says whether line i opens a paragraph with an indent, which DirectWrite counts as leading spacing in the box of the line's first character.
+func (l *textLayout) opensParagraph(i int) bool {
+	return l.style.Indent > 0 && (i == 0 || l.lines[i-1].newline > 0)
+}
+
+// unindentRange takes the indent out of the edges left and right of the units from start on line i when start is the first character of a paragraph, whose box holds the indent, so its backgrounds, decorations and bounds start past it.
+func (l *textLayout) unindentRange(i int, start uint32, left, right float32) (float32, float32) {
+	indent := float32(l.style.Indent)
+	if !l.opensParagraph(i) || start != l.lines[i].start || right-left <= indent {
+		return left, right
+	}
+	var x, y float32
+	var m hitTestMetrics
+	l.layout.call(layoutHitTestTextPosition, uintptr(start), 0, uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y)),
+		uintptr(unsafe.Pointer(&m)))
+	if m.bidiLevel&1 != 0 {
+		return left, right - indent
+	}
+	return left + indent, right
 }
 
 // unindent takes the indent a paragraph's first line opens with, which
@@ -1629,10 +1654,11 @@ func (l *textLayout) fonts(i uint32) (faceMetrics, float32) {
 func (l *textLayout) TextLines() []driver.TextLine {
 	out := make([]driver.TextLine, 0, len(l.lines))
 	end := len(l.offsets) - 1
-	for _, b := range l.lines {
+	for i, b := range l.lines {
 		left, right := float32(0), float32(0)
 		if l.layout != nil {
 			left, right = spanEdges(l.layout, b.start, b.end-b.trailing-b.newline)
+			left, right = l.unindentRange(i, b.start, left, right)
 		}
 		m, size := l.fonts(b.start)
 		out = append(out, driver.TextLine{
@@ -1652,7 +1678,7 @@ func (l *textLayout) indexAt(x, y float32) int {
 	if l.layout == nil {
 		return -1
 	}
-	for _, b := range l.lines {
+	for i, b := range l.lines {
 		if y < b.top || y >= b.top+b.height {
 			continue
 		}
@@ -1662,6 +1688,12 @@ func (l *textLayout) indexAt(x, y float32) int {
 			uintptr(unsafe.Pointer(&inside)), uintptr(unsafe.Pointer(&m)))
 		if inside == 0 || int(m.position) >= len(l.offsets) {
 			return -1
+		}
+		// The indent in a paragraph's first character's box is blank.
+		if indent := float32(l.style.Indent); m.position == b.start && l.opensParagraph(i) {
+			if m.bidiLevel&1 != 0 && x > m.left+m.width-indent || m.bidiLevel&1 == 0 && x < m.left+indent {
+				return -1
+			}
 		}
 		return l.offsets[m.position]
 	}

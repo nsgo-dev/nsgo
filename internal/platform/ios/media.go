@@ -318,6 +318,15 @@ func (v *view) restyle() { v.restyleWith(false) }
 // restyleWith draws v's style with its animated values and layout appearance animation. When transition is true (from ItemViewStyle), unbound properties run v.style.Transition.
 func (v *view) restyleWith(transition bool) { v.restyleAt(transition, v.surface.clock()) }
 
+// shownClipPath is the clip path v shows now, which a running clip path transition moves ahead of its style, so a press hits what is drawn.
+func (v *view) shownClipPath() *driver.ClipPath {
+	if v.effectTr != nil && v.surface != nil {
+		shown, _ := v.effectTr.At(v.surface.clock())
+		return shown.ClipPath()
+	}
+	return v.viewStyle().ClipPath()
+}
+
 func (v *view) restyleAt(transition bool, now time.Duration) {
 	style := v.viewStyle()
 	bound := v.animated.Set

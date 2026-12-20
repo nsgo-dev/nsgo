@@ -92,8 +92,8 @@ func (t *tailwindTheme) keyword(u string) (classDecl, bool) {
 	case "transition", "transition-all", "transition-colors", "transition-opacity", "transition-shadow",
 		"transition-transform":
 		props := map[string]TransitionProperty{
-			"transition":           TransitionOpacity | TransitionBackground | TransitionTransform | TransitionBorder | TransitionShadow,
-			"transition-all":       TransitionOpacity | TransitionBackground | TransitionTransform | TransitionBorder | TransitionShadow | TransitionLayout,
+			"transition":           TransitionOpacity | TransitionBackground | TransitionTransform | TransitionBorder | TransitionShadow | TransitionFilter,
+			"transition-all":       TransitionOpacity | TransitionBackground | TransitionTransform | TransitionBorder | TransitionShadow | TransitionFilter | TransitionClipPath | TransitionLayout,
 			"transition-colors":    TransitionBackground | TransitionBorder,
 			"transition-opacity":   TransitionOpacity,
 			"transition-shadow":    TransitionShadow,

@@ -983,8 +983,7 @@ func (TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 	return p
 }
 
-// startsParagraph reports whether UTF-16 offset i of the laid text starts
-// a paragraph: the text's start or just after a line break.
+// startsParagraph reports whether UTF-16 offset i of the laid text starts a paragraph, as CoreText gives its first line the indent: the text's start or just after a paragraph separator, which a line separator such as U+2028 is not.
 func (p *prepared) startsParagraph(i int) bool {
 	p.ensureOffsets()
 	if i <= 0 || i >= len(p.toUTF8) {
@@ -995,7 +994,16 @@ func (p *prepared) startsParagraph(i int) bool {
 		return b <= 0
 	}
 	r, _ := utf8.DecodeLastRuneInString(p.text[:b])
-	return isLineBreak(r)
+	return isParagraphBreak(r)
+}
+
+// isParagraphBreak reports whether r ends a paragraph for CoreText's paragraph styles; the other line breaks, NEL included, end only a line.
+func isParagraphBreak(r rune) bool {
+	switch r {
+	case '\n', '\r', '\u2029':
+		return true
+	}
+	return false
 }
 
 // ensureOffsets populates the UTF-8/UTF-16 offset tables lazily for plain
