@@ -16,10 +16,18 @@ import (
 // PanActivation activates it, two fingers pinch and rotate it, and views
 // that ask for EventTouch get the fingers as they are.
 
-// finger is a touch the render layer reports.
+// finger is a touch the render layer reports: its force is the touch
+// object's, from 0 to 1, and 0 where the screen senses none.
 type finger struct {
-	id   int
-	page driver.Point
+	id    int
+	page  driver.Point
+	force float64
+}
+
+// state is f's device: mini programs name none but a finger, whose force
+// is its pressure.
+func (f finger) state(down bool) driver.PointerState {
+	return driver.PointerState{Pointer: driver.PointerTouch, Pressure: driver.SensedPressure(f.force, down)}
 }
 
 // velocityWindow is how far back a finger's velocity is measured.
@@ -231,10 +239,12 @@ func (m *mounter) reportTouches(phase driver.GesturePhase, changed, all []finger
 	}
 	touches := make([]driver.Touch, 0, len(down))
 	anyChanged := false
+	lifted := phase == driver.GestureEnded || phase == driver.GestureCancelled
 	for _, f := range down {
 		c := changedID[f.id]
 		anyChanged = anyChanged || c
-		touches = append(touches, driver.Touch{ID: f.id, Position: f.page, PagePosition: f.page, Changed: c})
+		touches = append(touches, driver.Touch{ID: f.id, Position: f.page, PagePosition: f.page, Changed: c,
+			PointerState: f.state(!lifted || !c)})
 	}
 	if !anyChanged {
 		return

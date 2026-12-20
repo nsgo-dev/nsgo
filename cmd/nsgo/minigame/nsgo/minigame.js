@@ -249,12 +249,12 @@ function gameDevice(api, network) {
   return snapshot
 }
 
-/** A touch event's fingers as Go reads them: [id, x, y] each, in screen points. */
+/** A touch event's fingers as Go reads them: [id, x, y, force] each, in screen points, force 0 where the screen senses none. */
 function fingers(list) {
   const out = []
   for (let i = 0; list && i < list.length; i++) {
     const t = list[i]
-    out.push([t.identifier, t.clientX != null ? t.clientX : t.pageX, t.clientY != null ? t.clientY : t.pageY])
+    out.push([t.identifier, t.clientX != null ? t.clientX : t.pageX, t.clientY != null ? t.clientY : t.pageY, t.force > 0 ? t.force : 0])
   }
   return out
 }

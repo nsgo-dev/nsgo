@@ -869,6 +869,19 @@ func DefaultPressure(down bool) float32 {
 	return 0
 }
 
+// SensedPressure is a pressure a platform reports from 0 to 1, clamped,
+// where 0 or less while down means the device senses none and reports
+// DefaultPressure; 0 once up.
+func SensedPressure(pressure float64, down bool) float32 {
+	if !down {
+		return 0
+	}
+	if !(pressure > 0) {
+		return DefaultPressure(true)
+	}
+	return float32(min(pressure, 1))
+}
+
 // Sample is s at page point page and time t; the core places its
 // Position in the view hearing it.
 func (s PointerState) Sample(page Point, t time.Duration) PointerSample {

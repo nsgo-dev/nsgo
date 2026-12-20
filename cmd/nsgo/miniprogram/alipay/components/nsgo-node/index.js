@@ -30,11 +30,14 @@ function flushPendingTouchMove() {
   }
 }
 
+// A touch event's fingers as Go reads them: [id, x, y, force] each, in page
+// points, force 0 where the screen senses none.
 const fingers = (list) =>
   Array.prototype.map.call(list || [], (t) => [
     t.identifier,
     t.pageX != null ? t.pageX : t.clientX,
     t.pageY != null ? t.pageY : t.clientY,
+    t.force > 0 ? t.force : 0,
   ])
 
 // The time of the event of each kind a view kept last, so the views it

@@ -480,6 +480,11 @@ assert(outer.sent.length === 0, 'outer received bubbled touchend')
 assert(inner.sent.length === 4, 'expected start, move1, coalesced move4, end; got ' + JSON.stringify(inner.sent))
 assert(inner.sent[2][3] === 1 && inner.sent[2][4][0][1] === 18, 'coalesced move = ' + JSON.stringify(inner.sent[2]))
 assert(inner.sent[3][3] === 2, 'touchend phase = ' + JSON.stringify(inner.sent[3]))
+assert(JSON.stringify(inner.sent[0][4]) === '[[1,10,10,0]]', 'a finger without force = ' + JSON.stringify(inner.sent[0][4]))
+var pressed = touch('touchstart', 120, 5, 6)
+pressed.changedTouches[0].force = 0.25
+inner.onTouch(pressed)
+assert(JSON.stringify(inner.sent[4][4]) === '[[1,5,6,0.25]]', 'force = ' + JSON.stringify(inner.sent[4]))
 
 // 3. Detached component drops pending scroll without firing after unmount.
 var doomed = mountNode({ id: 30 })

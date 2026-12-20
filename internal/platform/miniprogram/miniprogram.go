@@ -373,6 +373,9 @@ func fingers(list js.Value) []finger {
 	for i := range out {
 		f := list.Index(i)
 		out[i] = finger{id: f.Index(0).Int(), page: driver.Point{X: driver.Points(f.Index(1).Float()), Y: driver.Points(f.Index(2).Float())}}
+		if force := f.Index(3); force.Type() == js.TypeNumber {
+			out[i].force = force.Float()
+		}
 	}
 	return out
 }

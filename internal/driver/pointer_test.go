@@ -44,6 +44,21 @@ func TestTouchesStayComparableWithTheirSamples(t *testing.T) {
 	}
 }
 
+func TestSensedPressureDefaultsWhatIsNotSensed(t *testing.T) {
+	for _, c := range []struct {
+		in   float64
+		down bool
+		want float32
+	}{
+		{0.25, true, 0.25}, {1.7, true, 1}, {0, true, 0.5}, {-1, true, 0.5},
+		{math.NaN(), true, 0.5}, {0.25, false, 0},
+	} {
+		if got := SensedPressure(c.in, c.down); got != c.want {
+			t.Errorf("SensedPressure(%v, %v) = %v, want %v", c.in, c.down, got, c.want)
+		}
+	}
+}
+
 func TestUnprojectFindsTheDrawnPlane(t *testing.T) {
 	for _, tr := range []Transform{
 		{TranslateY: -100}, {ScaleX: -2, ScaleY: .5, Rotate: 37},

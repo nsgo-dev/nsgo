@@ -27,14 +27,6 @@ What NSH added between 0.4.0 and 0.5.0 that NSGo has not, in the order to build 
 | Pixel buffers in QQ, Douyin and Alipay | [#4964](https://github.com/nsgo-dev/nsgo/issues/4964), [Pixel buffers](architecture/images.md#pixel-buffers) | Give their image views a canvas binding, as WeChat has, and check that one shows each version of a buffer rewritten each frame |
 | Geometric-precision canvas text everywhere | [#4963](https://github.com/nsgo-dev/nsgo/issues/4963), [canvas](architecture/canvas.md) | `TextRenderingGeometricPrecision` moves text smoothly on HarmonyOS once its host shears the run (#4963) and in mini programs, whose canvases may ignore `textRendering`; Linux keeps color glyphs, such as emoji, in color when it fills text as a path (geometric precision, gradients, shadows), as Apple and Windows do; check Firefox, an Android phone and a Linux desktop on screen |
 
-## From 0.6.0 to 0.9.0
-
-What NSH added that NSGo has not, in the order to build it. A probe of NSGo's own or a reading of its code found each one absent on `main` (2026-12-14); what NSGo already has of NSH's newer work, such as shared-element moves (`View.MatchID`), a terminal's function keys and Android's predictive back preview, is left out. Fixes NSH 0.10.0 made to these features sit in their rows.
-
-| Item | NSH reference | Done when |
-| --- | --- | --- |
-| Pens on HarmonyOS and mini programs | #2142, #3355 | HarmonyOS's touches name a pen and carry its pressure and tilt from the touch object's source tool, pressure and tilt, and mini programs' carry `force` as pressure; both report every touch as a finger at the default pressure now |
-
 ## From 0.9.0 to 0.10.0
 
 Each of NSH's pull requests was compared with NSGo's `main` at `c67303ec0` (2026-12-17), and each gap was checked again in NSGo's code; what NSGo already has is left out, and fixes to features NSGo lacks sit in the feature's row.

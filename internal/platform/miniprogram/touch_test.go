@@ -166,3 +166,39 @@ func TestTouchesReportFingersOutsideTheListeningView(t *testing.T) {
 		t.Fatalf("touches = %+v, want finger 1 unchanged and finger 2 changed", touches)
 	}
 }
+
+func TestTouchesCarryTheirForceAsPressure(t *testing.T) {
+	h := &fakeHost{}
+	m := newMounter(h)
+	m.mount(&driver.MountBatch{Root: 1, Items: []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		frame(1, 0, 0, 400, 300),
+		{Kind: driver.ItemEvents, ID: 1, Events: 1 << driver.EventTouch},
+	}})
+
+	hard := finger{id: 1, page: driver.Point{X: 50, Y: 50}, force: 0.8}
+	plain := finger{id: 2, page: driver.Point{X: 90, Y: 50}}
+	m.touch(1, 1, driver.GestureBegan, []finger{hard, plain}, []finger{hard, plain}, 10*time.Millisecond)
+	if len(h.events) != 1 {
+		t.Fatalf("events = %+v, want one", h.events)
+	}
+	want := []driver.PointerState{{Pointer: driver.PointerTouch, Pressure: 0.8}, {Pointer: driver.PointerTouch, Pressure: 0.5}}
+	for i, tc := range h.events[0].Touches {
+		if tc.PointerState != want[i] {
+			t.Errorf("touch %d down = %+v, want %+v", tc.ID, tc.PointerState, want[i])
+		}
+	}
+
+	// The hard finger lifts: it reports no pressure, and the other keeps
+	// the default.
+	h.events = nil
+	m.touch(1, 2, driver.GestureEnded, []finger{hard}, []finger{plain}, 20*time.Millisecond)
+	if len(h.events) != 1 {
+		t.Fatalf("events = %+v, want one", h.events)
+	}
+	for _, tc := range h.events[0].Touches {
+		if want := map[int]float32{1: 0, 2: 0.5}[tc.ID]; tc.Pointer != driver.PointerTouch || tc.Pressure != want {
+			t.Errorf("touch %d after the lift = %+v, want a finger at %v", tc.ID, tc.PointerState, want)
+		}
+	}
+}

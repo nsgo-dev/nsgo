@@ -57,6 +57,8 @@ type surface struct {
 	display  driver.DisplayClock
 	lastPerf time.Time
 	dirty    bool
+	// devices is each touch's device while it is down.
+	devices touchDevices
 	// dispatchFn and submitFn override engine.Dispatch and bridge.submit in
 	// unit tests that exercise surface without a running engine or ArkTS host.
 	dispatchFn func(driver.Event)
@@ -167,26 +169,26 @@ func (s *surface) install() {
 	}))
 }
 
-// touches reads what the page reported about the fingers on the surface: the phase, the time in milliseconds and each finger's id, position and whether the event is about it, then snapshots the current presentation targets and local coordinates before dispatching to the engine.
+// touches reads what the page reported about the fingers on the surface: the phase, the time in milliseconds and each finger's id, position, whether the event is about it and, if so, its device (pen.go), then snapshots the current presentation targets and local coordinates before dispatching to the engine.
 func (s *surface) touches(args []js.Value) {
 	if len(args) < 3 {
 		return
 	}
-	var fingers []struct {
-		ID      int     `json:"i"`
-		X       float64 `json:"x"`
-		Y       float64 `json:"y"`
-		Changed bool    `json:"c"`
-	}
+	var fingers []reportedTouch
 	if err := json.Unmarshal([]byte(args[2].String()), &fingers); err != nil {
 		logging.Errorf("nsgo harmony: touches: %v", err)
 		return
 	}
 	ev := driver.Event{Kind: driver.EventTouch, Phase: driver.GesturePhase(args[0].Int()),
 		Time: time.Duration(args[1].Float() * float64(time.Millisecond))}
+	lifted := ev.Phase == driver.GestureEnded || ev.Phase == driver.GestureCancelled
+	if s.devices == nil {
+		s.devices = touchDevices{}
+	}
 	for _, f := range fingers {
 		p := driver.Point{X: driver.Points(f.X), Y: driver.Points(f.Y)}
-		ev.Touches = append(ev.Touches, driver.Touch{ID: f.ID, Position: p, PagePosition: p, Changed: f.Changed})
+		ev.Touches = append(ev.Touches, driver.Touch{ID: f.ID, Position: p, PagePosition: p, Changed: f.Changed,
+			PointerState: s.devices.state(f, lifted)})
 	}
 	s.m.captureTouches(&ev)
 	s.dispatch(ev)

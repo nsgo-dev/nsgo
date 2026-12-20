@@ -295,7 +295,7 @@ check(bridge.assetSubpackage('a.png') === null, 'the main package is pending')
 // The bar is drawn empty, at half the module's bytes (150 of 400), at the whole module's (300 of 400), and full once both loaded: 192 points at 3x is 576 pixels.
 check(painted.join() === '0,216,432,576', 'loader painted ' + painted.join())
 bridge.event = function () { events.push(JSON.stringify(Array.prototype.slice.call(arguments))) }
-handlers.onTouchStart({ changedTouches: [{ identifier: 4, clientX: 10, clientY: 20 }], touches: [{ identifier: 4, clientX: 10, clientY: 20 }] })
+handlers.onTouchStart({ changedTouches: [{ identifier: 4, clientX: 10, clientY: 20, force: 0.6 }], touches: [{ identifier: 4, clientX: 10, clientY: 20, force: 0.6 }] })
 handlers.onTouchEnd({ changedTouches: [{ identifier: 4, clientX: 11, clientY: 21 }], touches: [] })
 handlers.onKeyboardInput({ value: 'hi' })
 handlers.onHide()
@@ -303,7 +303,7 @@ bridge.tick(); bridge.tick()
 check(frames.length === 1, 'ticks asked for ' + frames.length + ' frames')
 frames[0](0)
 // The keyboard's events reach Go once the host's call that fired them has returned.
-check(events.join('|') === '["gtouch",0,0,[[4,10,20]],[[4,10,20]]]|["gtouch",0,2,[[4,11,21]],[]]|["lifecycle",0,false]|["frame",0]', 'events ' + events.join('|'))`)
+check(events.join('|') === '["gtouch",0,0,[[4,10,20,0.6]],[[4,10,20,0.6]]]|["gtouch",0,2,[[4,11,21,0]],[]]|["lifecycle",0,false]|["frame",0]', 'events ' + events.join('|'))`)
 	runJS(t, vm, `check(events[events.length - 1] === '["kbinput",0,"hi"]', 'events ' + events.join('|'))
 game.stop()
 bridge.tick()
