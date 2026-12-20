@@ -323,6 +323,9 @@ func (w *window) dropWidget(v *view) {
 // unparentWidget takes widget from its parent, which places its
 // children again.
 func (w *window) unparentWidget(widget uintptr) {
+	if widget == 0 {
+		return
+	}
 	if parent := gtkWidgetGetParent(widget); parent != 0 {
 		gtkWidgetUnparent(widget)
 		w.queueAllocate(parent)

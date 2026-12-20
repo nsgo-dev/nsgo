@@ -305,6 +305,41 @@ func (v *view) detach() {
 	}
 }
 
+// compactDetached drops detached children (c.parent != p) in one pass,
+// keeping scrollContentSplit, blendingChildren and p's keyframe state accurate.
+func (p *view) compactDetached() {
+	if p.deleted {
+		return
+	}
+	oldLen := len(p.children)
+	oldSplit := p.scrollContentSplit
+	newSplit := 0
+	blending := 0
+	n := 0
+	for i, c := range p.children {
+		if c.parent != p {
+			continue
+		}
+		if p.scrollContent != 0 && i < oldSplit {
+			newSplit++
+		}
+		if c.viewStyle().BlendMode != driver.BlendNormal {
+			blending++
+		}
+		p.children[n] = c
+		n++
+	}
+	clear(p.children[n:])
+	p.children = p.children[:n]
+	if p.scrollContent != 0 {
+		p.scrollContentSplit = newSplit
+	}
+	p.blendingChildren = blending
+	if n != oldLen && p.win != nil {
+		p.win.keyframeChanged(p)
+	}
+}
+
 // chrome is the desktop window's title bar and application menu.
 type chrome struct {
 	titleBar driver.TitleBarStyle

@@ -3276,3 +3276,73 @@ func TestAccessibilityOrientation(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyCoalescesInvalidateRect(t *testing.T) {
+	origInvalidate := invalidateRectFn
+	t.Cleanup(func() { invalidateRectFn = origInvalidate })
+
+	var invalidations int
+	invalidateRectFn = func(hwnd uintptr) {
+		if hwnd == 0 {
+			t.Error("invalidateRectFn called with zero hwnd")
+		}
+		invalidations++
+	}
+
+	w := &window{
+		hwnd:     0x1234,
+		animator: driver.NewAnimator(func(driver.Event) {}),
+	}
+
+	// Build a multi-item batch creating, inserting, framing, and styling 20 children.
+	items := []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+		{Kind: driver.ItemFrame, ID: 1, Frame: driver.Bounds{Size: driver.Size{Width: 400, Height: 400}}},
+	}
+	for id := driver.NodeID(2); id <= 21; id++ {
+		style := driver.DefaultViewStyle
+		style.Background = 0x112233ff
+		items = append(items,
+			driver.MountItem{Kind: driver.ItemCreate, ID: id, View: driver.KindView},
+			driver.MountItem{Kind: driver.ItemInsert, ID: id, Parent: 1},
+			driver.MountItem{Kind: driver.ItemFrame, ID: id, Frame: driver.Bounds{
+				Origin: driver.Point{Y: driver.Points((id - 2) * 20)},
+				Size:   driver.Size{Width: 400, Height: 20},
+			}},
+			driver.MountItem{Kind: driver.ItemViewStyle, ID: id, ViewStyle: &style},
+		)
+	}
+	w.apply(&driver.MountBatch{Root: 1, Items: items})
+	if invalidations != 1 {
+		t.Fatalf("multi-item apply invoked invalidateRectFn %d times, want 1", invalidations)
+	}
+	if w.damage.deferRedraws != 0 || w.damage.redrawDeferred {
+		t.Fatalf("batch redraw state leaked after apply: defer=%d pending=%v", w.damage.deferRedraws, w.damage.redrawDeferred)
+	}
+
+	// An empty batch with the same root does not request a redraw.
+	w.apply(&driver.MountBatch{Root: 1})
+	if invalidations != 1 {
+		t.Fatalf("no-op apply invoked invalidateRectFn (%d total, want 1)", invalidations)
+	}
+
+	// Direct redrawView outside apply invokes invalidateRectFn immediately.
+	w.damage.whole = false
+	w.redrawView(w.view(2))
+	if invalidations != 2 {
+		t.Fatalf("direct redrawView outside apply invoked invalidateRectFn %d times total, want 2", invalidations)
+	}
+
+	// Bulk deleting all 20 children in one batch coalesces to a single invalidation.
+	deletes := make([]driver.MountItem, 0, 20)
+	for id := driver.NodeID(2); id <= 21; id++ {
+		deletes = append(deletes, driver.MountItem{Kind: driver.ItemDelete, ID: id})
+	}
+	w.apply(&driver.MountBatch{Root: 1, Items: deletes})
+	if invalidations != 3 {
+		t.Fatalf("bulk-delete apply invoked invalidateRectFn %d times total, want 3", invalidations)
+	}
+	if len(w.view(1).children) != 0 {
+		t.Fatalf("root still has %d children after bulk delete", len(w.view(1).children))
+	}
+}

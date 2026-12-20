@@ -1797,6 +1797,13 @@ func (w *window) view(id driver.NodeID) *view {
 func (w *window) apply(b *driver.MountBatch) {
 	w.devGeometry.Begin(b.GeometryVersion)
 	defer func() { w.devGeometry.End(); w.reportGeometry() }()
+	w.beginBatchRedraw()
+	flushedRedraws := false
+	defer func() {
+		if !flushedRedraws {
+			w.endBatchRedraw()
+		}
+	}()
 	w.batch++
 	var rescroll, loads, gpuConfigured, gpuResized, activeChanged []*view
 	var batchAnnounced map[string]bool
@@ -2524,6 +2531,8 @@ func (w *window) apply(b *driver.MountBatch) {
 	for _, v := range activeChanged {
 		w.uiaAnnounceActiveDescendant(v, batchAnnounced)
 	}
+	w.endBatchRedraw()
+	flushedRedraws = true
 	if w.showFirst.consume(w.destroying) {
 		w.presentFirst()
 	}
@@ -4257,6 +4266,14 @@ func (w *window) onDestroy(hwnd uintptr) {
 		g.releaseAll(w)
 	}
 	// Its views let go of what they draw with, shaders' textures among it, and the window of its swap chain.
+	// Clear parent pointers first so destroying views in NodeID order does not
+	// linearly scan parent.children when a child is visited before its parent;
+	// keep children and leaving intact so retired subtrees are still destroyed.
+	for _, v := range w.views {
+		if v != nil {
+			v.parent = nil
+		}
+	}
 	for _, v := range w.views {
 		if v != nil {
 			w.destroy(v)

@@ -3,6 +3,7 @@ package miniprogram
 import (
 	"errors"
 	"image"
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -299,9 +300,18 @@ func (m *mounter) mount(b *driver.MountBatch) {
 	if b.LayoutAnimation != nil && !m.reduce {
 		lb = b.LayoutAnimation
 	}
-	for i := range b.Items {
-		m.item(b, &b.Items[i], lb)
+	var detached driver.DetachBatch[view]
+	compact := func(p *view) {
+		p.children = slices.DeleteFunc(p.children, func(c *view) bool { return c.parent != p })
 	}
+	for i := range b.Items {
+		it := &b.Items[i]
+		if it.Kind != driver.ItemRemove && it.Kind != driver.ItemDelete {
+			detached.Flush(compact)
+		}
+		m.item(b, it, lb, &detached)
+	}
+	detached.Flush(compact)
 	m.applyAnimated()
 	m.refreshSelection()
 	if m.emitOps {
@@ -328,7 +338,7 @@ func (m *mounter) flush() {
 	}
 }
 
-func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.LayoutAnimation) {
+func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.LayoutAnimation, detached *driver.DetachBatch[view]) {
 	switch it.Kind {
 	case driver.ItemAnimation:
 		m.animator.Apply(it.Animation())
@@ -443,7 +453,8 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 			m.appear(v, lb.Create)
 		}
 	case driver.ItemRemove:
-		m.detach(v)
+		m.detachModal(v)
+		detached.Detach(&v.parent)
 		if m.emitOps {
 			m.o.op("r", v.id)
 		} else {
@@ -459,10 +470,12 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem, lb *driver.La
 		}
 		isModal := v.kind == driver.KindModal
 		delete(m.presenting, v.id)
-		m.detach(v)
+		m.detachModal(v)
+		detached.Detach(&v.parent)
 		for _, c := range v.children {
 			c.parent = nil
 		}
+		v.children = nil
 		m.views[it.ID] = nil
 		if m.blocking == v {
 			m.blocking = nil
@@ -951,16 +964,21 @@ func (m *mounter) placePixelImage(v *view) {
 	}
 }
 
-// detach takes v out of its parent's children.
-func (m *mounter) detach(v *view) {
-	if v.kind == driver.KindModal {
-		for k, modal := range m.modals {
-			if modal == v {
-				m.modals = append(m.modals[:k], m.modals[k+1:]...)
-				break
-			}
+func (m *mounter) detachModal(v *view) {
+	if v.kind != driver.KindModal {
+		return
+	}
+	for k, modal := range m.modals {
+		if modal == v {
+			m.modals = append(m.modals[:k], m.modals[k+1:]...)
+			break
 		}
 	}
+}
+
+// detach takes v out of its parent's children.
+func (m *mounter) detach(v *view) {
+	m.detachModal(v)
 	p := v.parent
 	if p == nil {
 		return

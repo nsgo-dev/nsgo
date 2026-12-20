@@ -768,3 +768,85 @@ func TestCustomKeyframesAndReduceMotion(t *testing.T) {
 		t.Fatal("custom keyframe animation started under reduced motion")
 	}
 }
+
+func TestBulkDetachPreservesOrder(t *testing.T) {
+	t0 := time.Unix(200, 0)
+	var tr watchTree
+	tr.epoch = t0
+
+	root := tr.createNode(driver.KindView, 1)
+	tr.setRootNode(1)
+	for id := driver.NodeID(2); id <= 8; id++ {
+		n := tr.createNode(driver.KindView, id)
+		tr.insertNode(n, root, nil, nil)
+	}
+	subParent := tr.createNode(driver.KindView, 9)
+	tr.insertNode(subParent, root, nil, nil)
+	subChild1 := tr.createNode(driver.KindView, 10)
+	subChild2 := tr.createNode(driver.KindView, 11)
+	tr.insertNode(subChild1, subParent, nil, nil)
+	tr.insertNode(subChild2, subParent, nil, nil)
+	extra := tr.createNode(driver.KindView, 12)
+	takeOps(t, &tr)
+
+	// Bulk remove/delete without layout delete animation, including child-before-parent
+	// deletion, followed by flush before insertNode.
+	var detached driver.DetachBatch[watchNode]
+	tr.removeNodeBatched(tr.node(2), &detached)
+	tr.deleteNodeBatched(tr.node(3), nil, &detached, nil, nil)
+	tr.deleteNodeBatched(tr.node(5), nil, &detached, nil, nil)
+	tr.removeNodeBatched(tr.node(6), &detached)
+	tr.deleteNodeBatched(subChild1, nil, &detached, nil, nil)
+	tr.deleteNodeBatched(subChild2, nil, &detached, nil, nil)
+	tr.deleteNodeBatched(subParent, nil, &detached, nil, nil)
+	tr.flushDetaches(&detached)
+	tr.insertNode(extra, root, tr.node(8), nil)
+
+	wantIDs := []driver.NodeID{4, 7, 12, 8}
+	gotIDs := make([]driver.NodeID, len(root.children))
+	for i, c := range root.children {
+		gotIDs[i] = c.id
+		if c.parent != root {
+			t.Errorf("child %d parent = %v, want root", c.id, c.parent)
+		}
+	}
+	if !slices.Equal(gotIDs, wantIDs) {
+		t.Fatalf("root.children = %v, want %v", gotIDs, wantIDs)
+	}
+	for _, id := range []driver.NodeID{2, 6} {
+		n := tr.node(id)
+		if n == nil || n.parent != nil || n.deleted {
+			t.Errorf("removed node %d: n=%v parent=%v deleted=%v", id, n, n.parent, n.deleted)
+		}
+	}
+	for _, id := range []driver.NodeID{3, 5, 9, 10, 11} {
+		if tr.node(id) != nil {
+			t.Errorf("deleted node %d still in tr.views", id)
+		}
+	}
+
+	// Trailing bulk delete with exit animation flushes pending detaches before retiring.
+	tr.setNodeFrame(root, rectBounds(0, 0, 100, 100), nil, t0)
+	tr.setNodeFrame(tr.node(4), rectBounds(0, 0, 40, 20), nil, t0)
+	tr.setNodeFrame(tr.node(7), rectBounds(0, 20, 40, 20), nil, t0)
+	lb := tr.newLayoutBatch(&driver.LayoutAnimation{
+		Delete: &driver.LayoutTransition{Duration: 200 * time.Millisecond},
+	}, t0, false)
+	tr.removeNodeBatched(tr.node(12), &detached)
+	if !tr.deleteNodeBatched(tr.node(4), lb, &detached, nil, nil) {
+		t.Fatal("expected node 4 to retire as leaving ghost under Delete layout animation")
+	}
+	tr.flushDetaches(&detached)
+
+	wantAfter := []driver.NodeID{7, 8}
+	gotAfter := make([]driver.NodeID, len(root.children))
+	for i, c := range root.children {
+		gotAfter[i] = c.id
+	}
+	if !slices.Equal(gotAfter, wantAfter) {
+		t.Fatalf("root.children after leaving delete = %v, want %v", gotAfter, wantAfter)
+	}
+	if len(root.leaving) != 1 || root.leaving[0].id != 4 {
+		t.Fatalf("root.leaving = %v, want [4]", root.leaving)
+	}
+}

@@ -357,3 +357,87 @@ func TestEmbeddedViewOnDestroyDestroysOwnSecondariesAndKeepsPrimary(t *testing.T
 		t.Fatalf("embedded teardown posted WM_QUIT %d times", postQuitCalls)
 	}
 }
+
+func TestOnDestroyOutOfOrderViewsReleasesAll(t *testing.T) {
+	origWindows := windows
+	origPostQuit := postQuitMessageFn
+	origUIADisconnect := uiaDisconnectHwndFn
+	origDisconnectProvider := disconnectUIAProvider
+	origOleUninit := callOleUninitialize
+	origMainGfx := mainGfx
+	origGen := gfxGeneration
+	t.Cleanup(func() {
+		windows = origWindows
+		postQuitMessageFn = origPostQuit
+		uiaDisconnectHwndFn = origUIADisconnect
+		disconnectUIAProvider = origDisconnectProvider
+		callOleUninitialize = origOleUninit
+		mainGfx = origMainGfx
+		gfxGeneration = origGen
+	})
+
+	windows = map[uintptr]*window{}
+	mainGfx = nil
+	postQuitMessageFn = func(uintptr) {}
+	uiaDisconnectHwndFn = func(uintptr) {}
+	disconnectUIAProvider = func(*uiaElement) {}
+	callOleUninitialize = func() {}
+
+	// Place the parent at a higher NodeID (50) than its children (1..30) to
+	// exercise out-of-order teardown (e.g. after NodeID reuse/reparenting),
+	// plus a retired leaving child and its retired grandchild (not in w.views).
+	w := &window{
+		hwnd:    300,
+		primary: true,
+		views:   make([]*view, 62),
+		damage:  damage{backdrops: map[*view][]backdropArea{}},
+	}
+	windows[w.hwnd] = w
+
+	parent := &view{id: 50, kind: driver.KindView}
+	w.views[50] = parent
+	w.damage.backdrops[parent] = []backdropArea{{}}
+
+	children := make([]*view, 30)
+	for i := range children {
+		c := &view{id: driver.NodeID(i + 1), kind: driver.KindView, parent: parent}
+		children[i] = c
+		w.views[c.id] = c
+		parent.children = append(parent.children, c)
+		w.damage.backdrops[c] = []backdropArea{{}}
+	}
+
+	retiredGrandchild := &view{id: 61, kind: driver.KindView, retired: true}
+	retiredChild := &view{
+		id:       60,
+		kind:     driver.KindView,
+		retired:  true,
+		leftFrom: parent,
+		children: []*view{retiredGrandchild},
+	}
+	retiredGrandchild.parent = retiredChild
+	parent.leaving = []leaving{{v: retiredChild}}
+	w.damage.backdrops[retiredChild] = []backdropArea{{}}
+	w.damage.backdrops[retiredGrandchild] = []backdropArea{{}}
+
+	w.onDestroy(w.hwnd)
+
+	if !parent.deleted || len(parent.children) != 0 || len(parent.leaving) != 0 || w.views[50] != nil {
+		t.Fatalf("parent not fully destroyed: deleted=%v children=%d leaving=%d slot=%v",
+			parent.deleted, len(parent.children), len(parent.leaving), w.views[50])
+	}
+	for _, c := range children {
+		if !c.deleted || c.parent != nil || w.views[c.id] != nil {
+			t.Errorf("child %d not fully destroyed: deleted=%v parent=%v slot=%v", c.id, c.deleted, c.parent, w.views[c.id])
+		}
+	}
+	if !retiredChild.deleted || retiredChild.retired || retiredChild.leftFrom != nil || len(retiredChild.children) != 0 {
+		t.Fatalf("retired child not fully destroyed: %+v", retiredChild)
+	}
+	if !retiredGrandchild.deleted || retiredGrandchild.retired || retiredGrandchild.parent != nil {
+		t.Fatalf("retired grandchild not fully destroyed: %+v", retiredGrandchild)
+	}
+	if len(w.damage.backdrops) != 0 {
+		t.Fatalf("damage.backdrops still has %d entries after onDestroy", len(w.damage.backdrops))
+	}
+}

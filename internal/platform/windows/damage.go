@@ -53,6 +53,10 @@ type backdropArea struct {
 // damage is what the next frame draws again.
 type damage struct {
 	whole bool
+	// deferRedraws coalesces redrawPending calls while a MountBatch is being
+	// applied so Win32 InvalidateRect (or tray redraw) fires at most once per batch.
+	deferRedraws   int
+	redrawDeferred bool
 	// old are the areas, in the window's points, the queued views and
 	// those taken out painted in the last frame, and those redrawArea
 	// draws again.
@@ -109,12 +113,31 @@ func (w *window) redrawAll() {
 
 // redrawPending has a frame draw what was queued.
 func (w *window) redrawPending() {
+	if w.damage.deferRedraws > 0 {
+		w.damage.redrawDeferred = true
+		return
+	}
 	if w.kind == driver.SurfaceTrayIcon && w.hostWindow != nil {
 		w.queueTrayDraw()
 		return
 	}
 	if w.hwnd != 0 {
 		invalidateRectFn(w.hwnd)
+	}
+}
+
+func (w *window) beginBatchRedraw() {
+	w.damage.deferRedraws++
+}
+
+func (w *window) endBatchRedraw() {
+	if w.damage.deferRedraws == 0 {
+		return
+	}
+	w.damage.deferRedraws--
+	if w.damage.deferRedraws == 0 && w.damage.redrawDeferred {
+		w.damage.redrawDeferred = false
+		w.redrawPending()
 	}
 }
 

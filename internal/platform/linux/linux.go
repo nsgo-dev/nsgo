@@ -1664,8 +1664,12 @@ func (w *window) apply(b *driver.MountBatch) {
 	var selections map[*view]bool
 	lb := w.newLayoutBatch(b)
 	w.prepareRoles(b)
+	var detached driver.DetachBatch[view]
 	for i := range b.Items {
 		it := &b.Items[i]
+		if it.Kind != driver.ItemRemove && it.Kind != driver.ItemDelete {
+			detached.Flush((*view).compactDetached)
+		}
 		switch it.Kind {
 		case driver.ItemCreate:
 			w.create(it.ID, it.View)
@@ -2047,7 +2051,10 @@ func (w *window) apply(b *driver.MountBatch) {
 			}
 		case driver.ItemRemove:
 			oldParent := v.parent
-			v.detach()
+			detached.Detach(&v.parent)
+			if oldParent != nil {
+				w.keyframeChanged(v)
+			}
 			w.unparentWidget(v.widget)
 			v.allocated = false
 			if oldParent != nil && oldParent.kind == driver.KindScroll && (len(oldParent.sticky) > 0 || v.viewStyle().BlendMode != driver.BlendNormal || oldParent.scrollContent == 0) {
@@ -2070,11 +2077,19 @@ func (w *window) apply(b *driver.MountBatch) {
 			deletedIDs[id] = true
 			switch {
 			case v.parent != nil && v.parent.dying:
+				detached.Flush((*view).compactDetached)
 				w.retireInner(v)
 			case w.retiring(v, lb):
+				detached.Flush((*view).compactDetached)
 				w.retire(v, lb)
 			default:
-				w.delete(v)
+				if v.fx != nil {
+					detached.Flush((*view).compactDetached)
+					w.delete(v)
+				} else {
+					detached.Detach(&v.parent)
+					w.delete(v)
+				}
 			}
 			if oldParent != nil && !oldParent.deleted && oldParent.kind == driver.KindScroll && (len(oldParent.sticky) > 0 || hadBlend || oldParent.scrollContent == 0) {
 				queueScrollSync(oldParent)
@@ -2377,6 +2392,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 		}
 	}
+	detached.Flush((*view).compactDetached)
 	oldRoot := w.view(w.root)
 	w.setRoot(b.Root)
 	if oldRoot != w.view(w.root) {

@@ -1210,3 +1210,91 @@ func TestMountedByteImagesSurviveOverBudgetWriteRemountAndDelete(t *testing.T) {
 		t.Fatalf("mounted view 11 path %q was unexpectedly unlinked", pathB)
 	}
 }
+
+func TestBulkDetachPreservesOrderAndModals(t *testing.T) {
+	h := &fakeHost{}
+	m := newMounter(h)
+
+	// Mount root (1), 6 children (2..7), a modal (8), and a subtree (parent 9 with children 10, 11).
+	initItems := []driver.MountItem{
+		{Kind: driver.ItemCreate, ID: 1, View: driver.KindView},
+	}
+	for id := driver.NodeID(2); id <= 7; id++ {
+		initItems = append(initItems,
+			driver.MountItem{Kind: driver.ItemCreate, ID: id, View: driver.KindView},
+			driver.MountItem{Kind: driver.ItemInsert, ID: id, Parent: 1},
+		)
+	}
+	initItems = append(initItems,
+		driver.MountItem{Kind: driver.ItemCreate, ID: 8, View: driver.KindModal},
+		driver.MountItem{Kind: driver.ItemInsert, ID: 8, Parent: 1},
+		driver.MountItem{Kind: driver.ItemCreate, ID: 9, View: driver.KindView},
+		driver.MountItem{Kind: driver.ItemInsert, ID: 9, Parent: 1},
+		driver.MountItem{Kind: driver.ItemCreate, ID: 10, View: driver.KindView},
+		driver.MountItem{Kind: driver.ItemInsert, ID: 10, Parent: 9},
+		driver.MountItem{Kind: driver.ItemCreate, ID: 11, View: driver.KindView},
+		driver.MountItem{Kind: driver.ItemInsert, ID: 11, Parent: 9},
+		driver.MountItem{Kind: driver.ItemCreate, ID: 12, View: driver.KindView},
+	)
+	m.mount(&driver.MountBatch{Root: 1, Items: initItems})
+	if len(m.modals) != 1 || m.modals[0].id != 8 {
+		t.Fatalf("modals after init = %v, want [8]", m.modals)
+	}
+
+	// Bulk remove/delete: remove 2, delete 3, delete 5, remove 6, delete modal 8,
+	// delete child-before-parent 10, 11, 9, then insert 12 before 7.
+	m.mount(&driver.MountBatch{
+		Root: 1,
+		Items: []driver.MountItem{
+			{Kind: driver.ItemRemove, ID: 2},
+			{Kind: driver.ItemDelete, ID: 3},
+			{Kind: driver.ItemDelete, ID: 5},
+			{Kind: driver.ItemRemove, ID: 6},
+			{Kind: driver.ItemDelete, ID: 8},
+			{Kind: driver.ItemDelete, ID: 10},
+			{Kind: driver.ItemDelete, ID: 11},
+			{Kind: driver.ItemDelete, ID: 9},
+			{Kind: driver.ItemInsert, ID: 12, Parent: 1, Before: 7},
+		},
+	})
+
+	root := m.view(1)
+	wantIDs := []driver.NodeID{4, 12, 7}
+	gotIDs := make([]driver.NodeID, len(root.children))
+	for i, c := range root.children {
+		gotIDs[i] = c.id
+		if c.parent != root {
+			t.Errorf("child %d parent = %v, want root", c.id, c.parent)
+		}
+	}
+	if !slices.Equal(gotIDs, wantIDs) {
+		t.Fatalf("root.children = %v, want %v", gotIDs, wantIDs)
+	}
+	if len(m.modals) != 0 {
+		t.Fatalf("modals after bulk delete = %v, want empty", m.modals)
+	}
+	for _, id := range []driver.NodeID{2, 6} {
+		v := m.view(id)
+		if v == nil || v.parent != nil {
+			t.Errorf("removed view %d: v=%v parent=%v", id, v, v.parent)
+		}
+	}
+	for _, id := range []driver.NodeID{3, 5, 8, 9, 10, 11} {
+		if m.view(id) != nil {
+			t.Errorf("deleted view %d still in m.views", id)
+		}
+	}
+
+	// Trailing bulk delete at end of batch must flush cleanly.
+	m.mount(&driver.MountBatch{
+		Root: 1,
+		Items: []driver.MountItem{
+			{Kind: driver.ItemDelete, ID: 4},
+			{Kind: driver.ItemDelete, ID: 12},
+			{Kind: driver.ItemDelete, ID: 7},
+		},
+	})
+	if len(root.children) != 0 {
+		t.Fatalf("root.children after clearing = %d, want 0", len(root.children))
+	}
+}

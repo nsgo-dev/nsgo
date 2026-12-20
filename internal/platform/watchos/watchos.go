@@ -450,8 +450,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 	s.batch++
 	now := time.Now()
 	lb := s.newLayoutBatch(b.LayoutAnimation, now, s.motionReduced())
+	var detached driver.DetachBatch[watchNode]
 	for i := range b.Items {
 		it := &b.Items[i]
+		if it.Kind != driver.ItemRemove && (it.Kind != driver.ItemDelete || lb != nil && lb.anim.Delete != nil) {
+			s.flushDetaches(&detached)
+		}
 		switch it.Kind {
 		case driver.ItemCreate:
 			v := s.create(it.View, it.ID)
@@ -573,12 +577,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemDelete:
 			isModal := v.kind == driver.KindModal
 			id := v.id
-			s.deleteView(v, lb)
+			s.deleteView(v, lb, &detached)
 			if isModal {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: id})
 			}
 		case driver.ItemRemove:
-			s.removeNode(v.watchNode)
+			s.removeNodeBatched(v.watchNode, &detached)
 		case driver.ItemInsert:
 			p := s.view(it.Parent)
 			if p == nil {
@@ -685,6 +689,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 			}
 		}
 	}
+	s.flushDetaches(&detached)
 	s.setRootNode(b.Root)
 	for _, n := range s.views {
 		if v := viewOf(n); v != nil && v.image != nil {
@@ -762,8 +767,8 @@ func (s *surface) destroyPayload(n *watchNode) {
 	v.frozenOps = nil
 }
 
-func (s *surface) deleteView(v *view, lb *layoutBatch) {
-	if s.deleteNode(v.watchNode, lb, s.retirePayload, s.destroyPayload) {
+func (s *surface) deleteView(v *view, lb *layoutBatch, detached *driver.DetachBatch[watchNode]) {
+	if s.deleteNodeBatched(v.watchNode, lb, detached, s.retirePayload, s.destroyPayload) {
 		s.tick(true)
 	}
 }

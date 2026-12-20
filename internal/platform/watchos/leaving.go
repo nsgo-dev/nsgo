@@ -347,6 +347,29 @@ func (t *watchTree) detachNode(n *watchNode) {
 	}
 }
 
+func compactWatchChildren(p *watchNode) {
+	p.children = slices.DeleteFunc(p.children, func(c *watchNode) bool { return c.parent != p })
+}
+
+func (t *watchTree) flushDetaches(detached *driver.DetachBatch[watchNode]) {
+	detached.Flush(compactWatchChildren)
+}
+
+func (t *watchTree) removeNodeBatched(n *watchNode, detached *driver.DetachBatch[watchNode]) {
+	detached.Detach(&n.parent)
+	t.w.op(opRemove, n.hostID)
+}
+
+func (t *watchTree) deleteNodeBatched(n *watchNode, lb *layoutBatch, detached *driver.DetachBatch[watchNode], onRetire, onDestroy func(*watchNode)) bool {
+	if (lb != nil && lb.anim.Delete != nil) || (n.parent != nil && n.parent.retired) || len(n.leaving) > 0 || n.leftFrom != nil {
+		t.flushDetaches(detached)
+		return t.deleteNode(n, lb, onRetire, onDestroy)
+	}
+	detached.Detach(&n.parent)
+	t.destroyNode(n, onRetire, onDestroy)
+	return false
+}
+
 func (t *watchTree) insertNode(n, p, before *watchNode, lb *layoutBatch) {
 	t.detachNode(n)
 	at := len(p.children)
@@ -633,13 +656,14 @@ func (t *watchTree) destroyNode(n *watchNode, onRetire, onDestroy func(*watchNod
 	}
 	n.leaving = nil
 
-	for _, c := range append([]*watchNode(nil), n.children...) {
+	children := n.children
+	n.children = nil
+	for _, c := range children {
 		c.parent = nil
 		if c.retired {
 			t.destroyNode(c, onRetire, onDestroy)
 		}
 	}
-	n.children = nil
 
 	if p := n.leftFrom; p != nil {
 		if i := slices.Index(p.leaving, n); i >= 0 {
@@ -647,8 +671,10 @@ func (t *watchTree) destroyNode(n *watchNode, onRetire, onDestroy func(*watchNod
 		}
 		n.leftFrom = nil
 	}
-	if i := slices.Index(t.leaving, n); i >= 0 {
-		t.leaving = slices.Delete(t.leaving, i, i+1)
+	if n.retired {
+		if i := slices.Index(t.leaving, n); i >= 0 {
+			t.leaving = slices.Delete(t.leaving, i, i+1)
+		}
 	}
 	t.detachNode(n)
 
