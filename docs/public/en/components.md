@@ -190,6 +190,8 @@ func session(owner *core.Scope) string {
 
 `Run` tracks no reads: if the key holds a signal, call its `Get` after `Run` returns so the caller updates when it changes.
 
+A node one view makes and another shows, such as a page pushed on a `base.Nav` of nodes, renders under the scope where it shows. Make it with `cx.Carry(node)` to have `Use` under it also find what `cx` provides, for the keys where it shows provides none.
+
 ## Styles
 
 `core.Style` follows CSS: flexbox and grid, padding, corners, borders, shadows and more. Elements also take Tailwind classes:

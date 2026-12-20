@@ -96,6 +96,8 @@ func session(owner *core.Scope) string {
 
 `Run` 不追踪读取：key 存的是 signal 时，在 `Run` 返回后再调用它的 `Get`，调用方才会随它的变化更新。
 
+一个视图创建、由另一处显示的节点（比如推入以节点为路由的 `base.Nav` 的页面），在它显示处的 scope 下渲染。用 `cx.Carry(node)` 创建它，其下的 `Use` 在显示处没有提供某个 key 时，还会找到 `cx` 提供的值。
+
 ## 样式
 
 `core.Style` 参照 CSS：flexbox 和 grid、内边距、圆角、边框、阴影等。元素也接受 Tailwind 类名：

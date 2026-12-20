@@ -1215,13 +1215,42 @@ func (k *Key[T]) Provide(cx *Scope, v T) {
 // To look up from cx even under another owner, call Use inside [Scope.Run]
 // on cx. Run is untracked; if the key holds a signal, read the signal after
 // Run returns to track it in the caller.
+//
+// Under a node made with [Scope.Carry], what the place it shows in does not
+// provide is looked up from where it was made.
 func (k *Key[T]) Use(cx *Scope) T {
-	for s := cx.current(); s != nil; s = s.parent {
-		if v, ok := s.values[k]; ok {
-			return v.(T)
-		}
+	if v, ok := provided(cx.current(), k); ok {
+		return v.(T)
 	}
 	return k.def
+}
+
+// carriedKey holds, in the scope a node made with Scope.Carry is made
+// under, where it was carried from.
+type carriedKey struct{}
+
+// provided returns the value of k nearest from, then from where each node
+// carried between them was made, the nearest first.
+func provided(from *Scope, k any) (any, bool) {
+	var made []*Scope
+	for s := from; s != nil; s = s.parent {
+		if s.values == nil {
+			continue
+		}
+		if v, ok := s.values[k]; ok {
+			return v, true
+		}
+		if m, ok := s.values[carriedKey{}].(*Scope); ok && !m.Disposed() {
+			made = append(made, m)
+		}
+	}
+	// Each was made before what carries it, so this ends.
+	for _, m := range made {
+		if v, ok := provided(m, k); ok {
+			return v, true
+		}
+	}
+	return nil, false
 }
 
 // Computations.
