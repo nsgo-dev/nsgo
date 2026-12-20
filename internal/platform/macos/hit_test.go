@@ -268,3 +268,86 @@ func TestGoPickMapsScrollContentThroughOffsetAndZoom(t *testing.T) {
 		}
 	})
 }
+
+func TestCanReleasePressGuardsDisabledHiddenNonInteractiveAndDetached(t *testing.T) {
+	s := &surface{root: 1}
+	visible := func() *driver.ViewStyle { return &driver.ViewStyle{Opacity: 1} }
+	root := &view{id: 1, surface: s, style: visible()}
+	parent := &view{id: 2, surface: s, up: root, style: visible(), props: &driver.ViewProps{}}
+	btn := &view{id: 3, surface: s, up: parent, style: visible(), props: &driver.ViewProps{}}
+	modal := &view{id: 4, kind: driver.KindModal, surface: s, up: root, style: visible(), props: &driver.ViewProps{}}
+	modalBtn := &view{id: 5, surface: s, up: modal, style: visible(), props: &driver.ViewProps{}}
+	s.views = []*view{nil, root, parent, btn, modal, modalBtn}
+
+	if !btn.canReleasePress() {
+		t.Fatal("eligible view was rejected")
+	}
+
+	// PointerEventsBoxNone on the pressed view itself stays eligible for bubbled presses.
+	btn.props.PointerEvents = driver.PointerEventsBoxNone
+	if !btn.canReleasePress() {
+		t.Fatal("PointerEventsBoxNone on pressed view itself was rejected")
+	}
+	btn.props.PointerEvents = driver.PointerEventsAuto
+
+	// Self disabled and ancestor disabled.
+	btn.disabled = true
+	if btn.canReleasePress() {
+		t.Fatal("disabled view was allowed to complete press")
+	}
+	btn.disabled = false
+	parent.disabled = true
+	if btn.canReleasePress() {
+		t.Fatal("view inside disabled ancestor was allowed to complete press")
+	}
+	parent.disabled = false
+
+	// Hidden via style or nsHidden on self or ancestor.
+	btn.style.Hidden = true
+	if btn.canReleasePress() {
+		t.Fatal("style-hidden view was allowed to complete press")
+	}
+	btn.style.Hidden = false
+	parent.nsHidden = true
+	if btn.canReleasePress() {
+		t.Fatal("view inside nsHidden ancestor was allowed to complete press")
+	}
+	parent.nsHidden = false
+
+	// PointerEventsNone on self/ancestor, PointerEventsBoxOnly on ancestor.
+	btn.props.PointerEvents = driver.PointerEventsNone
+	if btn.canReleasePress() {
+		t.Fatal("PointerEventsNone view was allowed to complete press")
+	}
+	btn.props.PointerEvents = driver.PointerEventsAuto
+	parent.props.PointerEvents = driver.PointerEventsNone
+	if btn.canReleasePress() {
+		t.Fatal("view inside PointerEventsNone ancestor was allowed to complete press")
+	}
+	parent.props.PointerEvents = driver.PointerEventsBoxOnly
+	if btn.canReleasePress() {
+		t.Fatal("view inside PointerEventsBoxOnly ancestor was allowed to complete press")
+	}
+	parent.props.PointerEvents = driver.PointerEventsAuto
+
+	// Modal covers btn, while modalBtn inside the modal remains eligible.
+	s.modals = []*view{modal}
+	if btn.canReleasePress() {
+		t.Fatal("view covered by a modal was allowed to complete press")
+	}
+	if !modalBtn.canReleasePress() {
+		t.Fatal("view inside active modal was rejected")
+	}
+	s.modals = nil
+
+	// Detached from parent chain or removed from surface views.
+	btn.up = nil
+	if btn.canReleasePress() {
+		t.Fatal("detached view was allowed to complete press")
+	}
+	btn.up = parent
+	s.views[btn.id] = nil
+	if btn.canReleasePress() {
+		t.Fatal("deleted view was allowed to complete press")
+	}
+}

@@ -99,7 +99,7 @@ func TestKeyNamesMatchOnKeys(t *testing.T) {
 	}{
 		{'A', "a"}, {'Z', "z"}, {'0', "0"}, {'9', "9"},
 		{0x60, "0"}, {0x69, "9"}, {0x70, "f1"}, {0x87, "f24"},
-		{0x1B, "escape"}, {0x0D, "enter"}, {0x20, "space"},
+		{0x1B, "escape"}, {0x0D, "enter"}, {0x20, "space"}, {0x2C, "printscreen"},
 		{0x10, ""}, {0x11, ""}, {0x12, ""},
 	} {
 		if got := keyName(c.vk); got != c.want {
@@ -111,6 +111,25 @@ func TestKeyNamesMatchOnKeys(t *testing.T) {
 func TestKeyMessageAltUsesSystemKeyContext(t *testing.T) {
 	if !keyMessageAlt(1 << 29) {
 		t.Fatal("a system-key message with Alt context did not report Alt")
+	}
+}
+
+func TestIsComposingKey(t *testing.T) {
+	w := &window{}
+	if w.isComposingKey('A') {
+		t.Fatal("plain key without focus reported composing")
+	}
+	if !w.isComposingKey(0xe5) {
+		t.Fatal("VK_PROCESSKEY did not report composing")
+	}
+	in := &textInput{}
+	w.focus = in
+	if w.isComposingKey('A') {
+		t.Fatal("focused field without preedit reported composing")
+	}
+	in.model.composition = &imeText{text: "ni"}
+	if !w.isComposingKey('A') {
+		t.Fatal("focused field with active preedit did not report composing")
 	}
 }
 
@@ -127,6 +146,7 @@ func TestGlobalHotKey(t *testing.T) {
 		{"shift++", modShift, 0x6B, true},
 		{"ctrl+", 0, 0, false},
 		{"pageup", 0, 0x21, true},
+		{"ctrl+shift+printscreen", modControl | modShift, 0x2C, true},
 		{"unknown+a", 0, 0, false},
 		{"shift", 0, 0, false},
 	} {
@@ -148,6 +168,7 @@ func TestShortcutLabelsUseWindowsNames(t *testing.T) {
 		{"a", "A"},
 		{"mod++", "Ctrl++"},
 		{"+", "+"},
+		{"ctrl+shift+printscreen", "Ctrl+Shift+PrtSc"},
 	} {
 		if got := shortcutLabel(c.key); got != c.want {
 			t.Errorf("shortcutLabel(%q) = %q, want %q", c.key, got, c.want)
@@ -3346,5 +3367,93 @@ func TestApplyCoalescesInvalidateRect(t *testing.T) {
 	}
 	if len(w.view(1).children) != 0 {
 		t.Fatalf("root still has %d children after bulk delete", len(w.view(1).children))
+	}
+}
+
+func TestCanReleasePressGuardsDisabledHiddenNonInteractiveAndDetached(t *testing.T) {
+	w := &window{root: 1}
+	visible := func() *driver.ViewStyle { return &driver.ViewStyle{Opacity: 1} }
+	root := &view{id: 1, window: w, style: visible(), frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}}
+	parent := &view{id: 2, window: w, parent: root, style: visible(), props: &driver.ViewProps{}, frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}}
+	btn := &view{id: 3, window: w, parent: parent, style: visible(), props: &driver.ViewProps{}, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 40}},
+		events: 1<<driver.EventPress | 1<<driver.EventPressDown | 1<<driver.EventPressUp}
+	parent.children = []*view{btn}
+	root.children = []*view{parent}
+	w.views = []*view{nil, root, parent, btn}
+
+	if !w.canReleasePress(btn) {
+		t.Fatal("eligible view was rejected")
+	}
+
+	// PointerEventsBoxNone on the pressed view itself stays eligible for bubbled presses.
+	btn.props.PointerEvents = driver.PointerEventsBoxNone
+	if !w.canReleasePress(btn) {
+		t.Fatal("PointerEventsBoxNone on pressed view itself was rejected")
+	}
+	btn.props.PointerEvents = driver.PointerEventsAuto
+
+	// Disabled on self and ancestor.
+	btn.props.Disabled = true
+	if w.canReleasePress(btn) {
+		t.Fatal("disabled view was allowed to complete press")
+	}
+	btn.props.Disabled = false
+	parent.props.Disabled = true
+	if w.canReleasePress(btn) {
+		t.Fatal("view inside disabled ancestor was allowed to complete press")
+	}
+	parent.props.Disabled = false
+
+	// Hidden and zero opacity on self and ancestor.
+	btn.style.Hidden = true
+	if w.canReleasePress(btn) {
+		t.Fatal("hidden view was allowed to complete press")
+	}
+	btn.style.Hidden = false
+	parent.style.Opacity = 0
+	if w.canReleasePress(btn) {
+		t.Fatal("view inside transparent ancestor was allowed to complete press")
+	}
+	parent.style.Opacity = 1
+
+	// PointerEventsNone on self/ancestor, PointerEventsBoxOnly on ancestor.
+	btn.props.PointerEvents = driver.PointerEventsNone
+	if w.canReleasePress(btn) {
+		t.Fatal("PointerEventsNone view was allowed to complete press")
+	}
+	btn.props.PointerEvents = driver.PointerEventsAuto
+	parent.props.PointerEvents = driver.PointerEventsNone
+	if w.canReleasePress(btn) {
+		t.Fatal("view inside PointerEventsNone ancestor was allowed to complete press")
+	}
+	parent.props.PointerEvents = driver.PointerEventsBoxOnly
+	if w.canReleasePress(btn) {
+		t.Fatal("view inside PointerEventsBoxOnly ancestor was allowed to complete press")
+	}
+	parent.props.PointerEvents = driver.PointerEventsAuto
+
+	// Modal covers btn while a view inside the modal stays eligible.
+	modal := &view{id: 4, kind: driver.KindModal, window: w, parent: root, style: visible(), props: &driver.ViewProps{}}
+	modalBtn := &view{id: 5, window: w, parent: modal, style: visible(), props: &driver.ViewProps{}}
+	modal.children = []*view{modalBtn}
+	root.children = append(root.children, modal)
+	w.views = append(w.views, modal, modalBtn)
+	if w.canReleasePress(btn) {
+		t.Fatal("view covered by a modal was allowed to complete press")
+	}
+	if !w.canReleasePress(modalBtn) {
+		t.Fatal("view inside active modal was rejected")
+	}
+	root.children = []*view{parent}
+
+	// Detached or deleted view.
+	btn.parent = nil
+	if w.canReleasePress(btn) {
+		t.Fatal("detached view was allowed to complete press")
+	}
+	btn.parent = parent
+	btn.deleted = true
+	if w.canReleasePress(btn) {
+		t.Fatal("deleted view was allowed to complete press")
 	}
 }

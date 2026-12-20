@@ -111,3 +111,37 @@ func (w *window) pressCancel() {
 		w.pressUp()
 	}
 }
+
+// canReleasePress reports whether v may still complete a press on pointer
+// release: it must remain attached to the active root (and topmost modal when
+// open), enabled, visible, and reachable through its ancestors' pointerEvents
+// (PointerEventsBoxNone on v itself stays eligible for bubbled presses).
+func (w *window) canReleasePress(v *view) bool {
+	if v == nil || v.deleted {
+		return false
+	}
+	root := w.view(w.root)
+	if root == nil {
+		return false
+	}
+	scope := w.focusScope()
+	inScope := scope == nil || scope == root
+	reachedRoot := false
+	for cur := v; cur != nil; cur = cur.parent {
+		if cur.deleted || cur.viewProps().Disabled || cur.viewStyle().Hidden || cur.viewStyle().Opacity <= 0 {
+			return false
+		}
+		pe := cur.viewProps().PointerEvents
+		if pe == driver.PointerEventsNone || (cur != v && pe == driver.PointerEventsBoxOnly) {
+			return false
+		}
+		if cur == scope || cur.viewProps().Topmost {
+			inScope = true
+		}
+		if cur == root {
+			reachedRoot = true
+			break
+		}
+	}
+	return reachedRoot && inScope
+}

@@ -3868,7 +3868,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		consumed := w.pressUp()
 		// A release over another view than the press's, such as after dragging a scroll bar's thumb, clicks neither, as on the other desktops.
 		if !w.panUp(at) && !consumed {
-			if v := w.pressTarget(at); v != nil && v == from {
+			if v := w.pressTarget(at); v != nil && v == from && w.canReleasePress(v) {
 				w.pressOn(v, at)
 			}
 		}

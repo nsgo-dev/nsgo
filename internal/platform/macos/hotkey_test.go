@@ -20,6 +20,12 @@ func TestLiteralPlusKeyEquivalentAndHotKey(t *testing.T) {
 	if code, mods, ok := carbonKey("mod++"); !ok || code != 69 || mods != carbonCmd {
 		t.Errorf("mod++ hot key = (%d, %#x, %v), want Command and keypad plus", code, mods, ok)
 	}
+	if name, mods := keyEquivalent("ctrl+shift+printscreen"); name != "\uF738" || mods != flagControl|flagShift {
+		t.Errorf("ctrl+shift+printscreen key equivalent = (%q, %#x), want NSPrintScreenFunctionKey", name, mods)
+	}
+	if code, mods, ok := carbonKey("ctrl+shift+printscreen"); !ok || code != 105 || mods != carbonControl|carbonShift {
+		t.Errorf("ctrl+shift+printscreen hot key = (%d, %#x, %v), want F13 (105) with Ctrl+Shift", code, mods, ok)
+	}
 }
 
 // TestHotKeyRegistrationAnswers registers global shortcuts with Carbon and checks each one's answer: a combination registers, the same one again is taken, a key without a virtual key code is unsupported, and the combination registers again once the set that held it is gone.

@@ -3122,6 +3122,7 @@ func (s *surface) pressKeys(presses objc.ID) bool {
 	if v != nil {
 		deadline = time.Now().Add(apple.KeyDownWait)
 	}
+	composing := s.composing()
 	consumed := false
 	apple.ForEach(presses, func(press objc.ID) {
 		key := press.Send(sel("key"))
@@ -3137,9 +3138,9 @@ func (s *surface) pressKeys(presses objc.ID) bool {
 		if held, ok := s.keysHeld[code]; ok {
 			// Its up never came: report it before the key goes down again.
 			delete(s.keysHeld, code)
-			s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.USBKeyCode(uint16(code)), Modifiers: withModifier(mods, held.name, false)})
+			s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.USBKeyCode(uint16(code)), Modifiers: withModifier(mods, held.name, false), Composing: composing})
 		}
-		ev := driver.Event{Kind: driver.EventKeyDown, Text: name, KeyCode: driver.USBKeyCode(uint16(code)), Modifiers: withModifier(mods, name, true)}
+		ev := driver.Event{Kind: driver.EventKeyDown, Text: name, KeyCode: driver.USBKeyCode(uint16(code)), Modifiers: withModifier(mods, name, true), Composing: composing}
 		if v == nil {
 			s.engine.Dispatch(ev)
 		} else {
@@ -3180,7 +3181,7 @@ func (s *surface) releasePresses(presses, event objc.ID) {
 			flags = objc.Send[uint](event, sel("modifierFlags"))
 		}
 		mods := withModifier(s.heldModifiers(apple.Modifiers(flags)), held.name, s.holds(held.name))
-		s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.USBKeyCode(uint16(code)), Modifiers: mods})
+		s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.USBKeyCode(uint16(code)), Modifiers: mods, Composing: s.composing()})
 	})
 }
 
@@ -3300,6 +3301,18 @@ func (s *surface) editing() bool {
 	for _, v := range s.views {
 		if v != nil && v.input != nil && v.input.focused {
 			return true
+		}
+	}
+	return false
+}
+
+// composing reports whether a focused text input has active IME marked text.
+func (s *surface) composing() bool {
+	for _, v := range s.views {
+		if v != nil && v.input != nil && v.input.focused {
+			if _, ok := v.input.markedText(); ok {
+				return true
+			}
 		}
 	}
 	return false

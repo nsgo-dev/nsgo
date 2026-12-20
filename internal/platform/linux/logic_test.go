@@ -34,11 +34,11 @@ func TestKeyNamesMatchOnKeys(t *testing.T) {
 		{'a', false, "a"}, {'A', false, "a"}, {'Z', false, "z"}, {'0', false, "0"}, {'9', false, "9"},
 		{gdkF1, false, "f1"}, {gdkF1 + 23, false, "f24"},
 		{gdkEscape, false, "escape"}, {gdkReturn, false, "enter"}, {gdkSpace, false, "space"},
-		{gdkPageUp, false, "pageup"}, {gdkDown, false, "down"},
+		{gdkPageUp, false, "pageup"}, {gdkDown, false, "down"}, {gdkPrint, false, "printscreen"},
 		{'?', true, "/"}, {'+', true, "="}, {'_', true, "-"},
 		{0, false, ""},
-		// Modifiers, Caps Lock, Print and Menu: keyvals that are no characters.
-		{0xffe1, false, ""}, {0xffe5, false, ""}, {0xff61, false, ""}, {0xff67, false, ""},
+		// Modifiers, Caps Lock and Menu: keyvals that are no characters.
+		{0xffe1, false, ""}, {0xffe5, false, ""}, {0xff67, false, ""},
 	} {
 		if got := keyName(c.keyval, c.shift); got != c.want {
 			t.Errorf("keyName(0x%X, %v) = %q, want %q", c.keyval, c.shift, got, c.want)
@@ -59,6 +59,7 @@ func TestPortalTriggersUseXDGNames(t *testing.T) {
 		{"shift++", "SHIFT+plus", true},
 		{"ctrl+", "", false},
 		{"pageup", "Page_Up", true},
+		{"ctrl+shift+printscreen", "CTRL+SHIFT+Print", true},
 		{"unknown+a", "", false},
 		{"shift", "", false},
 	} {
@@ -120,6 +121,26 @@ func TestUnshiftedFindsTheTypingKey(t *testing.T) {
 	}
 	if got := unshifted('A'); got != 'A' {
 		t.Fatalf("a letter stayed %q", got)
+	}
+}
+
+func TestWindowIsComposingFollowsFocusedPreedit(t *testing.T) {
+	w := &window{}
+	if w.isComposing() {
+		t.Fatal("window without focused field reported composing")
+	}
+	v := &view{kind: driver.KindInput}
+	w.focus = v
+	if w.isComposing() {
+		t.Fatal("focused field without preedit reported composing")
+	}
+	v.preedit.Changed("ni", true)
+	if !w.isComposing() {
+		t.Fatal("focused field with active preedit did not report composing")
+	}
+	v.preedit.Reset()
+	if w.isComposing() {
+		t.Fatal("cleared preedit still reported composing")
 	}
 }
 
@@ -3097,5 +3118,73 @@ func TestBulkDetachPreservesOrderSplitAndBlending(t *testing.T) {
 	})
 	if len(root.children) != 0 || root.scrollContentSplit != 0 || root.blendingChildren != 0 {
 		t.Fatalf("after clearing root: children=%d split=%d blending=%d, want 0/0/0", len(root.children), root.scrollContentSplit, root.blendingChildren)
+	}
+}
+
+func TestCanReleasePressGuardsDisabledHiddenNonInteractiveAndDetached(t *testing.T) {
+	var events []driver.EventKind
+	e := engine.Start(portalTestPlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
+		CheckCommits: true,
+		Event:        func(_ uint32, ev driver.Event) { events = append(events, ev.Kind) },
+	})
+	t.Cleanup(e.Close)
+
+	w := &window{root: 1, engine: e}
+	visible := func() *driver.ViewStyle { return &driver.ViewStyle{Opacity: 1} }
+	root := &view{id: 1, win: w, style: visible(), frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}}
+	parent := &view{id: 2, win: w, parent: root, style: visible(), props: &driver.ViewProps{}, frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}}
+	btn := &view{id: 3, win: w, parent: parent, style: visible(), props: &driver.ViewProps{}, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 40}},
+		events: 1<<driver.EventPress | 1<<driver.EventPressDown | 1<<driver.EventPressUp}
+	parent.children = []*view{btn}
+	root.children = []*view{parent}
+	w.views = []*view{nil, root, parent, btn}
+
+	if !w.canReleasePress(btn) {
+		t.Fatal("eligible view was rejected")
+	}
+
+	// PointerEventsBoxNone on the pressed view itself stays eligible for bubbled presses.
+	btn.props.PointerEvents = driver.PointerEventsBoxNone
+	if !w.canReleasePress(btn) {
+		t.Fatal("PointerEventsBoxNone on pressed view itself was rejected")
+	}
+	btn.props.PointerEvents = driver.PointerEventsAuto
+
+	at := driver.Point{X: 20, Y: 20}
+	checkSuppressed := func(name string, mutate, restore func()) {
+		t.Helper()
+		events = nil
+		w.pointerDown(at, 1, 0, 0, 1)
+		mutate()
+		w.pointerUp(at)
+		restore()
+		if !slices.Contains(events, driver.EventPressUp) {
+			t.Fatalf("%s: expected EventPressUp to pair with EventPressDown, got %v", name, events)
+		}
+		if slices.Contains(events, driver.EventPress) {
+			t.Fatalf("%s: EventPress fired after target became ineligible, got %v", name, events)
+		}
+	}
+
+	checkSuppressed("disabled self", func() { btn.props.Disabled = true }, func() { btn.props.Disabled = false })
+	checkSuppressed("disabled ancestor", func() { parent.props.Disabled = true }, func() { parent.props.Disabled = false })
+	checkSuppressed("hidden self", func() { btn.style.Hidden = true }, func() { btn.style.Hidden = false })
+	checkSuppressed("hidden ancestor", func() { parent.style.Hidden = true }, func() { parent.style.Hidden = false })
+	checkSuppressed("pointer-events none self", func() { btn.props.PointerEvents = driver.PointerEventsNone }, func() { btn.props.PointerEvents = driver.PointerEventsAuto })
+	checkSuppressed("pointer-events box-only ancestor", func() { parent.props.PointerEvents = driver.PointerEventsBoxOnly }, func() { parent.props.PointerEvents = driver.PointerEventsAuto })
+	checkSuppressed("detached", func() { btn.parent = nil; parent.children = nil }, func() { btn.parent = parent; parent.children = []*view{btn} })
+
+	// Covered by a modal while inside-modal stays eligible.
+	modal := &view{id: 4, kind: driver.KindModal, win: w, parent: root, style: visible(), props: &driver.ViewProps{}}
+	modalBtn := &view{id: 5, win: w, parent: modal, style: visible(), props: &driver.ViewProps{}}
+	modal.children = []*view{modalBtn}
+	root.children = append(root.children, modal)
+	w.views = append(w.views, modal, modalBtn)
+	w.invalidateFocusScope()
+	if w.canReleasePress(btn) {
+		t.Fatal("view covered by a modal was allowed to complete press")
+	}
+	if !w.canReleasePress(modalBtn) {
+		t.Fatal("view inside active modal was rejected")
 	}
 }

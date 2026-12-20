@@ -572,10 +572,16 @@ func TestKeyLabelsFollowThePlatform(t *testing.T) {
 		{"shift++", OSWindows, false, "Shift++"},
 		{"+", OSLinux, false, "+"},
 		{"mod++ shift++", OSMacOS, true, "⌘+ ⇧+"},
+		{"ctrl+print", OSWindows, false, "Ctrl+PrtSc"},
+		{"ctrl+shift+prtsc", OSLinux, false, "Ctrl+Shift+PrtSc"},
+		{"ctrl+shift+printscreen", OSMacOS, true, "⌃⇧PrtSc"},
 	} {
 		if got := KeyLabel(c.key, c.os, c.apple, ""); got != c.want {
 			t.Errorf("KeyLabel(%q, %s) = %q, want %q", c.key, c.os, got, c.want)
 		}
+	}
+	if EditsText("printscreen") || EditsText("ctrl+printscreen") {
+		t.Error("EditsText treated printscreen as editing text")
 	}
 }
 
@@ -1298,6 +1304,31 @@ func TestAKeyUpReachesTheViewItsDownWentTo(t *testing.T) {
 	}
 	if len(h.tree.held) != 0 {
 		t.Fatalf("keys held after every up: %v", h.tree.held)
+	}
+}
+
+func TestKeyEventReportsIsComposing(t *testing.T) {
+	var downs, ups []KeyEvent
+	h := newHost(t, Size{Width: 200, Height: 100}, func(*Scope) Node {
+		return View{
+			TestID:    "target",
+			Focusable: func() bool { return true },
+			OnKeyDown: func(e KeyEvent) bool { downs = append(downs, e); return false },
+			OnKeyUp:   func(e KeyEvent) { ups = append(ups, e) },
+		}
+	})
+	h.commit()
+	target := h.find("target")
+	h.tree.KeyDown(driver.Event{Kind: driver.EventKeyDown, ID: target.id, Text: "a", Composing: false})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: target.id, Text: "a", Composing: false})
+	h.tree.KeyDown(driver.Event{Kind: driver.EventKeyDown, ID: target.id, Text: "a", Composing: true})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: target.id, Text: "a", Composing: true})
+	want := []KeyEvent{{Key: "a", IsComposing: false}, {Key: "a", IsComposing: true}}
+	if !slices.Equal(downs, want) {
+		t.Fatalf("downs = %+v, want %+v", downs, want)
+	}
+	if !slices.Equal(ups, want) {
+		t.Fatalf("ups = %+v, want %+v", ups, want)
 	}
 }
 

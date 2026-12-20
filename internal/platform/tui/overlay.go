@@ -361,7 +361,9 @@ func shortcutLabel(s string) string {
 			parts = append(parts, "Meta")
 		}
 	}
-	if key != "" {
+	if key == "printscreen" {
+		key = "PrtSc"
+	} else if key != "" {
 		key = strings.ToUpper(key[:1]) + key[1:]
 	}
 	return strings.Join(append(parts, key), "+")

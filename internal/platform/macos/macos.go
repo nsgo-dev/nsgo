@@ -2302,7 +2302,8 @@ func (s *surface) keyDown(code uint16, name string, event objc.ID, repeat bool) 
 		s.keyUp(code, mods)
 		held = false
 	}
-	ev := driver.Event{Kind: driver.EventKeyDown, Text: name, KeyCode: driver.AppKitKeyCode(code), Modifiers: mods, Repeat: repeat}
+	composing := s.composing()
+	ev := driver.Event{Kind: driver.EventKeyDown, Text: name, KeyCode: driver.AppKitKeyCode(code), Modifiers: mods, Repeat: repeat, Composing: composing}
 	consumed := false
 	if v == nil {
 		if held {
@@ -2335,7 +2336,7 @@ func (s *surface) keyUp(code uint16, mods driver.Modifiers) {
 		return
 	}
 	delete(s.keysHeld, code)
-	s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.AppKitKeyCode(code), Modifiers: mods})
+	s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.AppKitKeyCode(code), Modifiers: mods, Composing: s.composing()})
 }
 
 // heldMouseButton is a mouse button whose down was reported: the view it went to (0/nil for none).
@@ -2538,7 +2539,7 @@ func (s *surface) releaseNonModifierKeys(mods driver.Modifiers) {
 	for _, code := range codes {
 		held := s.keysHeld[code]
 		delete(s.keysHeld, code)
-		s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.AppKitKeyCode(code), Modifiers: mods})
+		s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: driver.AppKitKeyCode(code), Modifiers: mods, Composing: s.composing()})
 	}
 }
 
@@ -4155,6 +4156,51 @@ func (v *view) within(p apple.CGPoint, b apple.CGRect) bool {
 		p.Y < b.Size.Height+float64(s.Bottom)
 }
 
+// canReleasePress reports whether v may still complete a press on pointer
+// release: it must remain mounted in its surface's active root (and topmost
+// modal when open), enabled, visible, and reachable through its ancestors'
+// pointerEvents (PointerEventsBoxNone on v itself stays eligible for bubbled
+// presses).
+func (v *view) canReleasePress() bool {
+	if v == nil || v.surface == nil {
+		return false
+	}
+	s := v.surface
+	if s.closed || int(v.id) >= len(s.views) || s.views[v.id] != v {
+		return false
+	}
+	root := s.views[s.root]
+	if root == nil {
+		return false
+	}
+	var modal *view
+	if n := len(s.modals); n > 0 {
+		modal = s.modals[n-1]
+	}
+	inModal := modal == nil
+	reachedRoot := false
+	for cur := v; cur != nil; cur = cur.up {
+		if int(cur.id) >= len(s.views) || s.views[cur.id] != cur {
+			return false
+		}
+		if cur.disabled || cur.viewProps().Disabled || cur.viewStyle().Hidden || cur.nsHidden {
+			return false
+		}
+		pe := cur.viewProps().PointerEvents
+		if pe == driver.PointerEventsNone || (cur != v && pe == driver.PointerEventsBoxOnly) {
+			return false
+		}
+		if modal != nil && (cur == modal || cur.viewProps().Topmost) {
+			inModal = true
+		}
+		if cur == root {
+			reachedRoot = true
+			break
+		}
+	}
+	return reachedRoot && inModal
+}
+
 // longPressDelay is how long a press on v is held to be a long press.
 func (v *view) longPressDelay() time.Duration {
 	if d := v.viewProps().DelayLongPress; d > 0 {
@@ -4314,7 +4360,7 @@ func mouseUp(self objc.ID, cmd objc.SEL, event objc.ID) {
 		v.restyleWith(true)
 	}
 	v.pressed(driver.EventPressUp)
-	if pressed && !v.longFired.Load() && v.within(p, b) && v.pressAt != nil {
+	if pressed && !v.longFired.Load() && v.within(p, b) && v.pressAt != nil && v.canReleasePress() {
 		e := *v.pressAt
 		e.Kind, e.Index = driver.EventPress, v.indexAt(p)
 		v.report(e)

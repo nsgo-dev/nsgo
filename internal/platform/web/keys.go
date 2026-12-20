@@ -141,17 +141,18 @@ func (s *surface) focusKeyDown(e js.Value) bool {
 	if physical == "Unidentified" {
 		physical = ""
 	}
+	composing := e.Get("isComposing").Bool()
 	if held, ok := s.keysHeld[code]; !ok || !repeat {
 		if ok {
 			// A key that goes down again without repeating lost its up, which is reported first.
-			s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: held.code, Modifiers: mods})
+			s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: held.code, Modifiers: mods, Composing: composing})
 		}
 		if s.keysHeld == nil {
 			s.keysHeld = map[string]heldKey{}
 		}
 		s.keysHeld[code] = heldKey{id: id, name: name, code: physical}
 	}
-	ev := driver.Event{Kind: driver.EventKeyDown, ID: id, Text: name, KeyCode: physical, Modifiers: mods, Repeat: repeat}
+	ev := driver.Event{Kind: driver.EventKeyDown, ID: id, Text: name, KeyCode: physical, Modifiers: mods, Repeat: repeat, Composing: composing}
 	if !hears {
 		// No view can consume it, so it goes without the engine's answer, as a binding's press does: with neither an ID nor a Count.
 		s.engine.Dispatch(ev)
@@ -184,7 +185,7 @@ func (s *surface) focusKeyUp(e js.Value) {
 	mods, code := keyModifiers(e), keyCode(e)
 	if held, ok := s.keysHeld[code]; ok {
 		delete(s.keysHeld, code)
-		s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: held.code, Modifiers: mods})
+		s.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: held.id, Text: held.name, KeyCode: held.code, Modifiers: mods, Composing: e.Get("isComposing").Bool()})
 	}
 	switch e.Get("key").String() {
 	case "Meta", "OS":

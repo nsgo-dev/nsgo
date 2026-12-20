@@ -799,7 +799,8 @@ func portalKeyName(name string) (string, bool) {
 var portalSpecialKeys = map[string]string{
 	"backspace": "BackSpace", "tab": "Tab", "enter": "Return", "escape": "Escape", "space": "space",
 	"insert": "Insert", "delete": "Delete", "home": "Home", "end": "End", "pageup": "Page_Up", "pagedown": "Page_Down",
-	"left": "Left", "up": "Up", "right": "Right", "down": "Down",
+	"printscreen": "Print",
+	"left":        "Left", "up": "Up", "right": "Right", "down": "Down",
 	";": "semicolon", "=": "equal", ",": "comma", "-": "minus", "minus": "minus", ".": "period", "/": "slash",
 	"`": "grave", "[": "bracketleft", "\\": "backslash", "]": "bracketright", "'": "apostrophe",
 	"plus": "plus",

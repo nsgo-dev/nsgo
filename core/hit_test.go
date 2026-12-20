@@ -108,3 +108,34 @@ func TestRefHitTestTracksScrollAndRejectsOtherSurfacesAndDeadRefs(t *testing.T) 
 		t.Fatal("removed reference received a hit")
 	}
 }
+
+func TestDisabledAncestorSuppressesPressAndLongPress(t *testing.T) {
+	var disabled *Signal[bool]
+	presses, longPresses, pressUps := 0, 0, 0
+	h := newHost(t, Size{Width: 200, Height: 100}, func(cx *Scope) Node {
+		disabled = NewSignal(cx, false)
+		return View{Disabled: disabled.Get, Children: []Node{
+			View{
+				TestID:      "btn",
+				OnPress:     func(PressEvent) { presses++ },
+				OnLongPress: func(PressEvent) { longPresses++ },
+				OnPressUp:   func(PressEvent) { pressUps++ },
+			},
+		}}
+	})
+	h.commit()
+	btn := h.find("btn")
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: btn.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventLongPress, ID: btn.id})
+	if presses != 1 || longPresses != 1 {
+		t.Fatalf("enabled ancestor: presses=%d longPresses=%d, want 1/1", presses, longPresses)
+	}
+	disabled.Set(true)
+	h.commit()
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPressUp, ID: btn.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventPress, ID: btn.id})
+	h.tree.Dispatch(driver.Event{Kind: driver.EventLongPress, ID: btn.id})
+	if presses != 1 || longPresses != 1 || pressUps != 1 {
+		t.Fatalf("disabled ancestor: presses=%d longPresses=%d pressUps=%d, want 1/1/1", presses, longPresses, pressUps)
+	}
+}

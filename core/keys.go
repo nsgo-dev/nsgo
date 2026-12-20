@@ -21,6 +21,8 @@ type KeyEvent struct {
 	Modifiers Modifiers
 	// Repeat is whether the press is a held key's auto-repeat, which iOS never reports; it is false for a key coming up.
 	Repeat bool
+	// IsComposing is whether an input method is actively composing text when the key event fired (matching W3C KeyboardEvent.isComposing).
+	IsComposing bool
 }
 
 // KeyCodesDown returns the physical positions held on cx's window, sorted. It omits unknown positions and updates in the same batch as KeysDown.
@@ -904,6 +906,8 @@ func EditsText(key string) bool {
 	mods, name := driver.SplitKeyStroke(driver.KeyFirstStroke(key))
 	command := slices.Contains(mods, "mod") || slices.Contains(mods, "ctrl") || slices.Contains(mods, "meta")
 	switch {
+	case name == "printscreen":
+		return false
 	case len(name) > 1 && name[0] == 'f' && name[1] >= '1' && name[1] <= '9':
 		return false
 	case len(name) == 1:
@@ -1063,6 +1067,8 @@ func keyWord(name, lang string) string {
 		fallback = "PgDn"
 	case "space":
 		fallback = "Space"
+	case "printscreen":
+		fallback = "PrtSc"
 	default:
 		return ""
 	}

@@ -23,6 +23,7 @@ const (
 	gdkBackspace = 0xff08
 	gdkTab       = 0xff09
 	gdkDelete    = 0xffff
+	gdkPrint     = 0xff61
 	gdkInsert    = 0xff63
 	gdkHome      = 0xff50
 	gdkEnd       = 0xff57
@@ -191,7 +192,7 @@ func (w *window) pointerDown(at driver.Point, button uint32, device uintptr, sta
 
 func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, state uint32, clicks int, fromPopup bool) {
 	w.shieldScroll.reset()
-	w.lastPointer, w.pressConsumed, w.pressedDown, w.windowMove = at, false, false, nil
+	w.lastPointer, w.pressConsumed, w.pressedDown, w.pressDownView, w.windowMove = at, false, false, nil, nil
 	w.pressFrom = w.pressTarget(at)
 	// Only this press may drag files out: panDown notes its view, and a press that returns before it (a braked touch, a scroll bar, a text selection) leaves none.
 	w.dragOut.from = nil
@@ -308,16 +309,30 @@ func (w *window) keepsFocusOnPress(at driver.Point) bool {
 }
 
 // pressEdge reports kind, a press going down or up at at, to the innermost
-// view there that takes presses, if it hears kind.
+// view there that takes presses, if it hears kind. EventPressUp pairs with the
+// view that received EventPressDown even if it became disabled, hidden or
+// non-interactive before release.
 func (w *window) pressEdge(kind driver.EventKind, at driver.Point) {
-	root := w.view(w.root)
-	if root == nil {
-		return
+	var v *view
+	if kind == driver.EventPressUp && w.pressDownView != nil {
+		v = w.pressDownView
+		w.pressDownView = nil
+		if v.deleted {
+			return
+		}
+	} else {
+		root := w.view(w.root)
+		if root == nil {
+			return
+		}
+		v = viewAt(root, at, func(v *view) bool {
+			m := v.events
+			return m.Has(driver.EventPress) || m.Has(driver.EventLongPress) || m.Has(driver.EventPressDown) || m.Has(driver.EventPressUp)
+		})
+		if kind == driver.EventPressDown {
+			w.pressDownView = v
+		}
 	}
-	v := viewAt(root, at, func(v *view) bool {
-		m := v.events
-		return m.Has(driver.EventPress) || m.Has(driver.EventLongPress) || m.Has(driver.EventPressDown) || m.Has(driver.EventPressUp)
-	})
 	if v == nil || !v.events.Has(kind) {
 		return
 	}
@@ -327,6 +342,40 @@ func (w *window) pressEdge(kind driver.EventKind, at driver.Point) {
 		ev.Point = v.surfacePoint(at)
 	}
 	w.engine.Dispatch(ev)
+}
+
+// canReleasePress reports whether v may still complete a press on pointer
+// release: it must remain attached to the active root (and topmost modal when
+// open), enabled, visible, and reachable through its ancestors' pointerEvents
+// (PointerEventsBoxNone on v itself stays eligible for bubbled presses).
+func (w *window) canReleasePress(v *view) bool {
+	if v == nil || v.deleted {
+		return false
+	}
+	root := w.view(w.root)
+	if root == nil {
+		return false
+	}
+	scope := w.focusScope()
+	inScope := scope == nil || scope == root
+	reachedRoot := false
+	for cur := v; cur != nil; cur = cur.parent {
+		if cur.deleted || cur.viewProps().Disabled || cur.viewStyle().Hidden || cur.viewStyle().Opacity <= 0 {
+			return false
+		}
+		pe := cur.viewProps().PointerEvents
+		if pe == driver.PointerEventsNone || (cur != v && pe == driver.PointerEventsBoxOnly) {
+			return false
+		}
+		if cur == scope || cur.viewProps().Topmost {
+			inScope = true
+		}
+		if cur == root {
+			reachedRoot = true
+			break
+		}
+	}
+	return reachedRoot && inScope
 }
 
 func clickReleasedCallback(gesture uintptr, n int32, x, y float64, data uintptr) {
@@ -360,7 +409,7 @@ func (w *window) pointerUp(at driver.Point) {
 		return
 	}
 	// A release over another view than the press's, such as after dragging a scroll bar's thumb, clicks neither, as on the other desktops.
-	if v := w.pressTarget(at); v != nil && v == from {
+	if v := w.pressTarget(at); v != nil && v == from && w.canReleasePress(v) {
 		w.pressOn(v, at)
 	}
 }
@@ -1419,6 +1468,11 @@ func (w *window) keyEvent(keycode, keyval, state uint32, down bool) (name string
 	return name, modifiers(state), modifier
 }
 
+// isComposing reports whether the focused text input has an active IME preedit.
+func (w *window) isComposing() bool {
+	return w.focus != nil && w.focus.preedit.Active()
+}
+
 // keyDown reports a key going down, before the keymap and the view's own keys: to the focused view that hears keys (View.OnKeyDown), reporting whether it consumed the key, or, when no focused view hears keys and the app follows every key held (heldKeys), to no view (ID 0), which consumes nothing. Keys pressed while a field or a web view has the focus, the only places an input method composes, are not reported. The first report of the key at keycode records the view and the name its up reports (keyUp), even for a repeat of a key pressed while a field had the focus. A modifier alone is reported but never consumed, as no binding takes one.
 func (w *window) keyDown(keycode, keyval, state uint32, repeat bool) bool {
 	if w.focus != nil || w.focusedWeb() != nil {
@@ -1442,7 +1496,7 @@ func (w *window) keyDown(keycode, keyval, state uint32, repeat bool) bool {
 		k.id, k.name, k.reported = id, name, true
 		w.held[keycode] = k
 	}
-	ev := driver.Event{Kind: driver.EventKeyDown, ID: id, Text: name, KeyCode: position, Modifiers: mods, Repeat: repeat}
+	ev := driver.Event{Kind: driver.EventKeyDown, ID: id, Text: name, KeyCode: position, Modifiers: mods, Repeat: repeat, Composing: w.isComposing()}
 	if !hears {
 		// A down no view hears is only followed, so it goes without holding up the main loop.
 		w.engine.Dispatch(ev)
@@ -1481,7 +1535,7 @@ func (w *window) keyUp(keycode, keyval, state uint32) {
 		return
 	}
 	_, mods, _ := w.keyEvent(keycode, keyval, state, false)
-	w.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: k.id, Text: k.name, KeyCode: keyCode(keycode), Modifiers: mods})
+	w.engine.Dispatch(driver.Event{Kind: driver.EventKeyUp, ID: k.id, Text: k.name, KeyCode: keyCode(keycode), Modifiers: mods, Composing: w.isComposing()})
 }
 
 // releaseKeys reports every key held whose down was reported as coming up, with no modifiers, and forgets every key held, as the window loses the keyboard: their releases go to another window, and a key pressed again on return is a new press, not a repeat.
@@ -1758,6 +1812,8 @@ func keyName(keyval uint32, shifted bool) string {
 		return "delete"
 	case keyval == gdkInsert:
 		return "insert"
+	case keyval == gdkPrint:
+		return "printscreen"
 	case keyval == gdkHome:
 		return "home"
 	case keyval == gdkEnd:

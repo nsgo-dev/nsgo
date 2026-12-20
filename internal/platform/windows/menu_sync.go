@@ -265,6 +265,8 @@ func shortcutPartLabel(part string) string {
 		return "Del"
 	case "escape":
 		return "Esc"
+	case "printscreen":
+		return "PrtSc"
 	case "":
 		return ""
 	default:

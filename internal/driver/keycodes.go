@@ -272,6 +272,7 @@ var domKeyNames = map[string]string{
 	"Enter": "enter", "Escape": "escape", "Tab": "tab", " ": "space", "Backspace": "backspace",
 	"Delete": "delete", "ArrowUp": "up", "ArrowDown": "down", "ArrowLeft": "left", "ArrowRight": "right",
 	"Home": "home", "End": "end", "PageUp": "pageup", "PageDown": "pagedown",
+	"PrintScreen": "printscreen",
 }
 
 // DOMKeyName returns the normalized name of a DOM KeyboardEvent's key and code

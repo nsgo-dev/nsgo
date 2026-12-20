@@ -3332,6 +3332,16 @@ func (t *Tree) mountCatch(cx *Scope, parent *node, c Catch) {
 
 // Events.
 
+// disabledInTree reports whether n or any of its ancestors is disabled.
+func (n *node) disabledInTree() bool {
+	for p := n; p != nil; p = p.parent {
+		if p.labelProps().Disabled {
+			return true
+		}
+	}
+	return false
+}
+
 // Dispatch handles a platform event.
 func (t *Tree) Dispatch(ev driver.Event) {
 	if devtools.Available {
@@ -3593,7 +3603,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 	switch ev.Kind {
 	case driver.EventPress:
 		t.setState(n, statePressed, false)
-		if n.labelProps().Disabled {
+		if n.disabledInTree() {
 			break
 		}
 		// A span's own press, else the text's.
@@ -3610,7 +3620,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		press(h.press)
 		t.pressLabel(n, ev)
 	case driver.EventLongPress:
-		if n.labelProps().Disabled {
+		if n.disabledInTree() {
 			break
 		}
 		if tn := n.text; tn != nil && len(tn.spans) > 0 {
@@ -4186,7 +4196,7 @@ func (t *Tree) keyDown(ev driver.Event) bool {
 	if n == nil || n.h.keyDown == nil {
 		return false
 	}
-	fn, e := n.h.keyDown, KeyEvent{Key: ev.Text, Code: ev.KeyCode, Modifiers: ev.Modifiers, Repeat: ev.Repeat}
+	fn, e := n.h.keyDown, KeyEvent{Key: ev.Text, Code: ev.KeyCode, Modifiers: ev.Modifiers, Repeat: ev.Repeat, IsComposing: ev.Composing}
 	return t.within2(n, func() bool { return fn(e) })
 }
 
@@ -4197,7 +4207,7 @@ func (t *Tree) keyUp(ev driver.Event) {
 	if n == nil || n.h.keyUp == nil {
 		return
 	}
-	fn, e := n.h.keyUp, KeyEvent{Key: ev.Text, Code: ev.KeyCode, Modifiers: ev.Modifiers}
+	fn, e := n.h.keyUp, KeyEvent{Key: ev.Text, Code: ev.KeyCode, Modifiers: ev.Modifiers, IsComposing: ev.Composing}
 	t.within(n.owner, func() { fn(e) })
 }
 
