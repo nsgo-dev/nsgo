@@ -132,8 +132,12 @@ type overlayPopup struct {
 	side         uint8
 	appliedSide  uint8
 	flipAdjusted bool
-	size         driver.Size
-	placedOnce   bool
+	// unplaced is the compositor's flip on its way to the side it chose:
+	// laid out with the offset of the side asked, the popup draws nothing
+	// until it is placed again there, rather than a frame off its anchor.
+	unplaced   bool
+	size       driver.Size
+	placedOnce bool
 	// want is where the core put the overlay as it was last placed.
 	want driver.Point
 	// told is where the core was last told the popup went.
@@ -614,6 +618,7 @@ func (p *overlayPopup) placed(surface uintptr) {
 		flipped := side
 		p.appliedSide = flipped
 		p.flipAdjusted = true
+		p.setUnplaced(true)
 		h := p.handle
 		w.post(func() {
 			if q := overlayPopups[h]; q != nil && q.side == wantSide && q.request == req && q.size == size && q.appliedSide == flipped {
@@ -623,6 +628,7 @@ func (p *overlayPopup) placed(surface uintptr) {
 		})
 		return
 	}
+	p.setUnplaced(false)
 	// The compositor shrinks a popup the screen has no room for: the
 	// frame's share of what it gave is the overlay's room there. The
 	// popover lays the painter out from the surface's start whichever side
@@ -848,6 +854,17 @@ func placedSide(wantSide uint8, rectAnchor int32, req driver.Bounds, x, y float3
 	}
 }
 
+// setUnplaced hides or shows what p draws while a flip is on its way.
+func (p *overlayPopup) setUnplaced(on bool) {
+	if p.unplaced == on {
+		return
+	}
+	p.unplaced = on
+	if p.painter != 0 && gtkWidgetQueueDraw != nil {
+		gtkWidgetQueueDraw(p.painter)
+	}
+}
+
 // shouldFlipReapply reports whether a compositor flip to side requires one
 // placement re-application to mirror the shadow margin offset.
 func (p *overlayPopup) shouldFlipReapply(side uint8) bool {
@@ -923,7 +940,7 @@ func popupLayoutCallback(surface uintptr, width, height int32, data uintptr) {
 
 func painterSnapshotCallback(widget, snapshot uintptr) {
 	r, ok := lookupWidget(widget)
-	if !ok || r.popup == nil || r.popup.node == 0 {
+	if !ok || r.popup == nil || r.popup.node == 0 || r.popup.unplaced {
 		return
 	}
 	p := r.popup
