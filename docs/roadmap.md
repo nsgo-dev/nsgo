@@ -8,14 +8,6 @@ Platform and feature priority follows [Support tiers](architecture/support-tiers
 
 References are files in `nsh/docs/dev/` unless they give a path from `nsh/`, NSH's checkout beside the repository, with the section to read in brackets, or NSH's pull requests (#931) where no page describes the work. [Reading NSH's releases](architecture/nsh.md#reading-nshs-releases) says how to turn NSH's next release into issues.
 
-## Performance against NSH's baselines
-
-NSH records what its hot paths cost (`data-table.md` (Performance), `performance.md`, `web.md`), and NSH's prebuilt `nsh` on the same machine is the measure: the gallery's scenarios (`examples/gallery/perf_test.go`) run the same steps as an `nsh test` file there ([performance](architecture/performance.md#keeping-frames-cheap) says how and lists the readings of 2026-11-09). Headless, in headless Chrome, on macOS for the DataTable and the stack, and in the iOS simulator, NSGo costs what NSH does or less. Linux's desktop was measured against 0.9.0 (2026-12-14), and headless runs were not. Every row is measured again against 0.10.0 before it closes, as 0.10.0 changed the hot paths it measures (`performance.md`). Against 0.9.0 on Linux, `nsgo test -fps` and `nsh test --fps` time different spans of a frame, so only CPU and frame rates compare there. What is left:
-
-| Item | NSH reference | Done when |
-| --- | --- | --- |
-| Animated layers on macOS | `performance.md` (The performance monitor), [#1327](https://github.com/nsgo-dev/nsgo/issues/1327) | The gallery's Animations page costs on macOS what NSH's does, measured at 120 Hz on a Mac whose screen is unlocked and nothing else runs: against 0.5.0, with another workspace's simulator busy, the monitors read 6–15% of a core and 0.3–0.8 ms a frame against 10–14% and 0.6 ms (2026-11-12), against 0.4.0 13–15% and 1.1–1.5 ms against 8% and 0.5 ms (2026-11-09); on a busy Mac, 6–9% and 0.28–0.55 ms against 5–6% and 0.17–0.25 ms (2026-11-24). AppKit's window layout pass has left NSGo's samples, and animated layers now take cached Go bounds/anchor geometry and zero-alloc `setTransform:` dispatch (`apple.TransformGeometry`, taking `TestPerfAnimations` from 0.23–0.35 ms to 0.18–0.19 ms); a quiet-machine 120 Hz comparison against NSH 0.10.0 remains |
-
 ## Services and components since 0.4.0
 
 What NSH added between 0.4.0 and 0.5.0 that NSGo has not, in the order to build it.
