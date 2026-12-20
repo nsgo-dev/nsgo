@@ -2469,6 +2469,53 @@ func (v *View) detach() {
 	}
 }
 
+// LayoutNode is a view of App.LayoutTree: the view, where it is and whether a user sees it.
+type LayoutNode struct {
+	View *View
+	// Frame is the view's frame in surface points, as Bounds gives it: where its ancestors and their scroll offsets place it, with a sticky cell pinned, before transforms.
+	Frame core.Bounds
+	// Hidden says the view or a view around it is hidden (Style.Hidden).
+	Hidden bool
+	// Clipped says a view around it that clips its content, with Style.Clip or as a scroll view does, cuts part or all of it off.
+	Clipped bool
+	// Children are its children, in the order the view holds them.
+	Children []*LayoutNode
+}
+
+// LayoutTree returns the views of the surface as a tree from its root, with their frames and whether they are hidden or clipped: what a test reads to check a layout as a whole, as XCUITest's snapshots and Flutter's render tree dumps are read. Styles stay with Find and SpanStyle. A modal shows over the window wherever it is in the tree, so no view around it clips it.
+func (a *App) LayoutTree() *LayoutNode {
+	a.t.Helper()
+	root := a.views[a.rootID]
+	if root == nil {
+		return nil
+	}
+	var build func(v *View, hidden bool, clipped *driver.Bounds) *LayoutNode
+	build = func(v *View, hidden bool, clipped *driver.Bounds) *LayoutNode {
+		if v.Kind == KindModal {
+			clipped = nil
+		}
+		f := v.surfaceFrame()
+		n := &LayoutNode{View: v, Frame: f, Hidden: hidden || v.Style.Hidden}
+		if clipped != nil {
+			in := clip{area: *clipped}.within(f).area
+			n.Clipped = in.Size != f.Size
+		}
+		inner := clipped
+		if v != root && (v.Style.Clip || v.Kind == KindScroll) {
+			c := f
+			if clipped != nil {
+				c = clip{area: *clipped}.within(f).area
+			}
+			inner = &c
+		}
+		for _, k := range v.Children {
+			n.Children = append(n.Children, build(k, n.Hidden, inner))
+		}
+		return n
+	}
+	return build(root, false, nil)
+}
+
 // Dump returns the visible views as an indented outline, for failure
 // messages and golden files.
 func (a *App) Dump() string {

@@ -235,3 +235,47 @@ func TestShiftF10OpensAFocusedFieldsContextMenu(t *testing.T) {
 		})
 	}
 }
+
+// LayoutTree gives the surface's views as a tree in their children's order, with frames in surface points and whether a view around them hides or clips them.
+func TestLayoutTreeReadsTheViewsAsATree(t *testing.T) {
+	app := Start(t, func(*core.Scope) core.Node {
+		return core.View{Style: core.Style{Padding: core.Edges{Top: 10, Left: 20}}, Children: []core.Node{
+			core.View{TestID: "card", Style: core.Style{Width: core.Pt(100), Height: core.Pt(50), Overflow: core.Hidden}, Children: []core.Node{
+				core.View{TestID: "wide", Style: core.Style{Width: core.Pt(150), Height: core.Pt(20)}},
+				core.Text{TestID: "title", Content: "Title"},
+			}},
+			core.View{TestID: "gone", Style: core.Style{Visibility: core.VisibilityHidden, Height: core.Pt(20)}, Children: []core.Node{
+				core.View{TestID: "inside", Style: core.Style{Height: core.Pt(10)}},
+			}},
+		}}
+	})
+	tree := app.LayoutTree()
+	byID := map[string]*LayoutNode{}
+	var ids []string
+	var walk func(n *LayoutNode)
+	walk = func(n *LayoutNode) {
+		if id := n.View.Props.TestID; id != "" {
+			byID[id] = n
+			ids = append(ids, id)
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(tree)
+	if want := []string{"card", "wide", "title", "gone", "inside"}; !slices.Equal(ids, want) {
+		t.Fatalf("the tree holds %v, want %v in order", ids, want)
+	}
+	if got := byID["wide"].Frame; got != (core.Bounds{Origin: core.Point{X: 20, Y: 10}, Size: core.Size{Width: 150, Height: 20}}) {
+		t.Errorf("wide's frame is %v", got)
+	}
+	if !byID["wide"].Clipped || byID["title"].Clipped || byID["card"].Clipped {
+		t.Errorf("clipped: wide %v, title %v, card %v; want only wide", byID["wide"].Clipped, byID["title"].Clipped, byID["card"].Clipped)
+	}
+	if !byID["gone"].Hidden || !byID["inside"].Hidden || byID["card"].Hidden {
+		t.Errorf("hidden: gone %v, inside %v, card %v; want gone and inside", byID["gone"].Hidden, byID["inside"].Hidden, byID["card"].Hidden)
+	}
+	if byID["title"].View.Kind != KindText {
+		t.Errorf("title is a %v", byID["title"].View.Kind)
+	}
+}
