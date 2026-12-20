@@ -97,8 +97,14 @@ func parseText(s string, whole bool, source string) (textMatch, error) {
 
 func parseSelector(s string) (*selector, error) {
 	sel := &selector{source: s}
+	if strings.TrimSpace(s) == "" {
+		return nil, fmt.Errorf("%q: an empty selector", s)
+	}
 	for piece := range strings.SplitSeq(s, " >> ") {
 		piece = strings.TrimSpace(piece)
+		if piece == "" {
+			return nil, fmt.Errorf("%q: an empty selector part", s)
+		}
 		if n, ok := strings.CutPrefix(piece, "nth="); ok {
 			at, err := strconv.Atoi(n)
 			if err != nil || at < 0 {
@@ -158,9 +164,6 @@ func parseSelector(s string) (*selector, error) {
 			return nil, err
 		}
 		sel.parts = append(sel.parts, p)
-	}
-	if len(sel.parts) == 0 {
-		return nil, fmt.Errorf("%q: an empty selector", s)
 	}
 	return sel, nil
 }
@@ -549,11 +552,14 @@ func (v *View) textWithin() string {
 	var b strings.Builder
 	var walk func(*View)
 	walk = func(v *View) {
+		// Blank texts, such as a counter showing nothing, add nothing to the name, not a space.
 		if v.Kind == KindText {
-			if b.Len() > 0 {
-				b.WriteByte(' ')
+			if text := strings.TrimSpace(driver.VisibleText(v.Text, v.Spans)); text != "" {
+				if b.Len() > 0 {
+					b.WriteByte(' ')
+				}
+				b.WriteString(text)
 			}
-			b.WriteString(strings.TrimSpace(driver.VisibleText(v.Text, v.Spans)))
 		}
 		for _, c := range v.Children {
 			walk(c)

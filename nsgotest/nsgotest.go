@@ -795,11 +795,11 @@ type App struct {
 	watchingPointer bool
 	// textEngine measures text; core.ApproxTextEngine when nil.
 	textEngine driver.TextEngine
-	// lastPress and lastPressAt are the view pressed last and when;
-	// clicks counts the presses of it in a row.
-	lastPress   driver.NodeID
-	lastPressAt time.Time
-	clicks      uint32
+	// lastPress, lastPressAt and lastPressPage are the view pressed last, when and where in the surface; clicks counts the presses of it in a row.
+	lastPress     driver.NodeID
+	lastPressAt   time.Time
+	lastPressPage driver.Point
+	clicks        uint32
 	// noGPU disables Env.SupportsGPU() in headless mode (NoGPU).
 	noGPU bool
 	// noGPUCompute disables compute shaders and storage buffers (NoGPUCompute).

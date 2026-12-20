@@ -1,6 +1,7 @@
 package nsgotest
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -246,7 +247,7 @@ func (a *App) pressAt(v *View, at driver.Point, index int, mods driver.Modifiers
 	if a.openViewMenu(v) {
 		return
 	}
-	a.countClick(v)
+	a.countClick(v, at)
 	a.inputBy(driver.ModalityPointer)
 	a.keyMatcher.Reset()
 	a.touchAt(driver.GestureBegan, at, 0)
@@ -278,20 +279,30 @@ func (a *App) pressEvent(v *View, at driver.Point) driver.Event {
 	return driver.Event{ID: v.ID, Point: v.localPoint(at), Page: at, Count: 1}
 }
 
-// clickInterval is how soon a press follows the last one to count up.
-const clickInterval = 500 * time.Millisecond
+// clickInterval is how soon a press follows the last one to count up,
+// and clickDistance how near it lands along each axis, as Linux and
+// Windows count double clicks by default.
+const (
+	clickInterval = 500 * time.Millisecond
+	clickDistance = 4
+)
 
-// countClick counts a press of v: a press of the view pressed last,
-// within clickInterval of the clock, counts up, as platforms count double
-// clicks.
-func (a *App) countClick(v *View) {
+// nearClick reports whether a press at at lands near enough to the last one, at last, to count up.
+func nearClick(at, last driver.Point) bool {
+	return math.Abs(float64(at.X-last.X)) <= clickDistance && math.Abs(float64(at.Y-last.Y)) <= clickDistance
+}
+
+// countClick counts a press of v at the surface point at: a press of the
+// view pressed last, within clickInterval of the clock and clickDistance
+// of where it was pressed, counts up, as platforms count double clicks.
+func (a *App) countClick(v *View, at driver.Point) {
 	now := a.Clock.Now()
-	if v.ID == a.lastPress && now.Sub(a.lastPressAt) <= clickInterval {
+	if v.ID == a.lastPress && now.Sub(a.lastPressAt) <= clickInterval && nearClick(at, a.lastPressPage) {
 		a.clicks++
 	} else {
 		a.clicks = 1
 	}
-	a.lastPress, a.lastPressAt = v.ID, now
+	a.lastPress, a.lastPressAt, a.lastPressPage = v.ID, now, at
 }
 
 // pressOutside reports a press at at to the overlays that listen and do

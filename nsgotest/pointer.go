@@ -648,7 +648,7 @@ func (a *App) fingerLifted(f *finger) {
 		}
 		// A finger that lifts where it landed taps, and taps count up as
 		// presses do.
-		a.countClick(f.press)
+		a.countClick(f.press, f.start)
 		ev := a.pressEvent(f.press, f.start)
 		ev.Kind, ev.Count = driver.EventPressUp, a.clicks
 		a.send(f.press, ev)
@@ -716,6 +716,7 @@ type heldMouseButton struct {
 type mouseClickState struct {
 	view  driver.NodeID
 	at    time.Time
+	page  driver.Point
 	count uint32
 }
 
@@ -844,7 +845,7 @@ func (a *App) mouseButton(selector string, local *driver.Point, button driver.Mo
 		if target != nil {
 			targetID = target.ID
 		}
-		clicks := a.countMouseClick(button, targetID)
+		clicks := a.countMouseClick(button, targetID, at)
 		entry := heldMouseButton{clicks: clicks}
 		switch {
 		case target != nil:
@@ -888,20 +889,20 @@ func (a *App) mouseButton(selector string, local *driver.Point, button driver.Mo
 	a.done()
 }
 
-// countMouseClick counts consecutive clicks of button on targetID within 500 ms.
-func (a *App) countMouseClick(button driver.MouseButton, targetID driver.NodeID) uint32 {
+// countMouseClick counts consecutive clicks of button on targetID, each within clickInterval and clickDistance of the last, at the surface point at.
+func (a *App) countMouseClick(button driver.MouseButton, targetID driver.NodeID, at driver.Point) uint32 {
 	now := a.Clock.Now()
 	if a.mouseClicks == nil {
 		a.mouseClicks = map[driver.MouseButton]mouseClickState{}
 	}
 	st := a.mouseClicks[button]
-	if st.view == targetID && !st.at.IsZero() && now.Sub(st.at) <= 500*time.Millisecond {
+	if st.view == targetID && !st.at.IsZero() && now.Sub(st.at) <= clickInterval && nearClick(at, st.page) {
 		st.count++
 	} else {
 		st.view = targetID
 		st.count = 1
 	}
-	st.at = now
+	st.at, st.page = now, at
 	a.mouseClicks[button] = st
 	return st.count
 }
