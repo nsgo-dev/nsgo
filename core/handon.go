@@ -142,6 +142,8 @@ func (t *Tree) takeView(o, n *node) {
 	n.created = true
 	n.sent = o.sent
 	n.sent.children = slices.Clone(o.sent.children)
+	// Its frame goes again, a frame no view has, so its OnLayout hears it.
+	n.sent.frame = Bounds{Size: Size{Width: -1}}
 	if o.hasFlag(flagSentVSOwned) {
 		n.flags |= flagSentVSOwned
 	}

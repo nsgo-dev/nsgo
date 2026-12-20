@@ -100,3 +100,23 @@ func TestDynamicHandsViewsOnByKindAndTestID(t *testing.T) {
 		t.Fatalf("batch %v", k)
 	}
 }
+
+func TestDynamicKeptViewReportsItsLayout(t *testing.T) {
+	var run *Signal[int]
+	var heard []Bounds
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		run = NewSignal(cx, 0)
+		return View{Children: []Node{Dynamic(func(cx *Scope) Node {
+			run.Get()
+			return View{TestID: "v", Style: Style{Width: Pt(40), Height: Pt(20)}, OnLayout: func(b Bounds) { heard = append(heard, b) }}
+		})}}
+	})
+	defer h.root.Dispose()
+	h.commit()
+	id := h.find("v").id
+	run.Set(1)
+	h.commit()
+	if h.find("v").id != id || len(heard) != 2 || heard[1].Size != (Size{Width: 40, Height: 20}) {
+		t.Fatalf("the kept view's OnLayout heard %v", heard)
+	}
+}
