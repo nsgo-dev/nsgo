@@ -743,7 +743,7 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 	e.textRev.Get()
 	e.hlRev.Get()
 	e.marksRev.Get()
-	dark := e.cx.Dark()
+	palette := syntax.Palette(e.cx)
 	r := e.st.r()
 	if row < 0 || row >= e.st.disp.count() {
 		return nil
@@ -755,10 +755,6 @@ func (e *ed) rowSpansRuns(row int, runs *[]rowRun) []core.Span {
 	l := r.line(d.line)
 	if d.end > len(l) {
 		d.end = len(l)
-	}
-	palette := &syntax.Light
-	if dark {
-		palette = &syntax.Dark
 	}
 	// The cuts: token bounds, line spans, marks' bounds and shapes' bounds
 	// within the row.

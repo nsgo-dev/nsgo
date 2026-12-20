@@ -18,10 +18,12 @@ import (
 // themeReaders are what reads the app's theme, which no base component may (docs/architecture/themes.md): the scope's methods and core's functions, by name.
 var themeReaders = []string{"Scope.Palette", "Scope.Theme", "DefaultTheme"}
 
-// appearanceAware are the base packages that follow the appearance their subtree shows, cx.Dark(), as themes.md documents: the editor's, the diff's and highlighting's colors change between light and dark.
-var appearanceAware = []string{"base/editor/", "base/diff/", "base/textview/highlight/"}
+// syntaxThemeAware is the one base package that reads the subtree's appearance
+// and theme syntax group (docs/architecture/themes.md): code highlighting in
+// Editor, DiffView and TextView's highlight package shares its palette.
+var syntaxThemeAware = []string{"base/internal/syntax/"}
 
-// TestBaseComponentsDoNotReadTheme fails when a package under base/ reads the theme, or reads cx.Dark() outside appearanceAware. It resolves calls by their types, so neither a scope named otherwise nor a method value escapes it.
+// TestBaseComponentsDoNotReadTheme fails when a package under base/ reads the theme or cx.Dark() outside syntaxThemeAware. It resolves calls by their types, so neither a scope named otherwise nor a method value escapes it.
 func TestBaseComponentsDoNotReadTheme(t *testing.T) {
 	if testing.Short() {
 		t.Skip("type-checks every base package")
@@ -83,12 +85,15 @@ func TestBaseComponentsDoNotReadTheme(t *testing.T) {
 		if _, err := (&types.Config{Importer: imp}).Check(p.ImportPath, files, parsed, info); err != nil {
 			t.Fatalf("type-check %s: %v", p.ImportPath, err)
 		}
-		mayDark := matchesAny(rel, appearanceAware)
+		maySyntaxTheme := matchesAny(rel, syntaxThemeAware)
 		for id, obj := range info.Uses {
 			if what, ok := forbidden[obj]; ok {
+				if maySyntaxTheme && (what == "cx.Theme" || what == "cx.Palette") {
+					continue
+				}
 				t.Errorf("%s: base component reads %s; base has no look, so the themed look belongs in ui", files.Position(id.Pos()), what)
-			} else if obj == dark && !mayDark {
-				t.Errorf("%s: base component reads cx.Dark outside the appearance-aware packages themes.md documents (%v)", files.Position(id.Pos()), appearanceAware)
+			} else if obj == dark && !maySyntaxTheme {
+				t.Errorf("%s: base component reads cx.Dark outside the syntax-highlighting package themes.md documents (%v)", files.Position(id.Pos()), syntaxThemeAware)
 			}
 		}
 	}

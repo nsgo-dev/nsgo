@@ -33,7 +33,7 @@ func New(cx *core.Scope) textview.Highlighter {
 	ready := core.NewSignal(cx, 0)
 	var pending sync.Map
 	return func(c textview.CodeBlock) []textview.Highlight {
-		dark := cx.Dark()
+		palette := syntax.Palette(cx)
 		ready.Get()
 		entry, ok := cachedEntry(c.Language, c.Code)
 		switch {
@@ -54,7 +54,7 @@ func New(cx *core.Scope) textview.Highlighter {
 		if entry == nil {
 			return nil
 		}
-		return entry.highlights(dark)
+		return entry.highlights(palette)
 	}
 }
 
@@ -91,16 +91,19 @@ type cacheEntry struct {
 	dark  []textview.Highlight
 }
 
-func (e *cacheEntry) highlights(dark bool) []textview.Highlight {
+func (e *cacheEntry) highlights(palette *[syntax.Kinds]core.Style) []textview.Highlight {
 	if len(e.toks) == 0 {
 		return nil
 	}
-	if dark {
+	if palette == &syntax.Dark {
 		e.onceD.Do(func() { e.dark = colorTokens(e.toks, &syntax.Dark) })
 		return e.dark
 	}
-	e.onceL.Do(func() { e.light = colorTokens(e.toks, &syntax.Light) })
-	return e.light
+	if palette == &syntax.Light {
+		e.onceL.Do(func() { e.light = colorTokens(e.toks, &syntax.Light) })
+		return e.light
+	}
+	return colorTokens(e.toks, palette)
 }
 
 func colorTokens(toks []token, palette *[syntax.Kinds]core.Style) []textview.Highlight {

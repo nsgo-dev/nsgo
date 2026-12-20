@@ -1785,11 +1785,7 @@ func (v *dv) number(side Side, at int) int {
 // state, tabs as four spaces.
 func (v *dv) spans(r row, isOld bool, line, from, to int) []core.Span {
 	v.hlRev.Get()
-	dark := v.cx.Dark()
-	palette := &syntax.Light
-	if dark {
-		palette = &syntax.Dark
-	}
+	palette := syntax.Palette(v.cx)
 	text, toks, word := v.lineText(isOld, line), []syntax.Tok(nil), v.styles().WordDeleted
 	if isOld {
 		if line < len(v.hlOld) {

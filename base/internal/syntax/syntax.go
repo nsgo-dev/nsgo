@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/alecthomas/chroma/v2"
@@ -31,6 +32,7 @@ const (
 	Deletion
 	Bold
 	Italic
+	Operator
 	Kinds
 )
 
@@ -42,14 +44,101 @@ var (
 		Keyword: color(0x8250df), String: color(0x116329), Number: color(0x953800), Title: color(0x0550ae),
 		Attr: color(0x7d4e00), Built: color(0x0a7285), Deletion: color(0xcf222e),
 		Bold: {FontWeight: core.FontWeightBold}, Italic: {FontStyle: core.FontStyleItalic},
+		Operator: color(0x8250df),
 	}
 	Dark = [Kinds]core.Style{
 		Comment: {Color: core.RGB(0x7d7a72), FontStyle: core.FontStyleItalic},
 		Keyword: color(0xc4a7ff), String: color(0x9fd68a), Number: color(0xf5b27a), Title: color(0x82b8ff),
 		Attr: color(0xf0c674), Built: color(0x6fd3d8), Deletion: color(0xf87171),
 		Bold: {FontWeight: core.FontWeightBold}, Italic: {FontStyle: core.FontStyleItalic},
+		Operator: color(0xc4a7ff),
 	}
 )
+
+// syntaxKeys are the GPUI Kit / NSH syntax group keys mapped onto Kind.
+var syntaxKeys = [...]string{"comment", "keyword", "string", "number", "title", "attribute", "type", "operator"}
+
+// Palette returns the syntax highlighting styles for cx's subtree: the theme's
+// syntax group tokens (syntax-<key>, syntax-<key>-italic, syntax-<key>-font-weight)
+// over the built-in Light or Dark reading palette. Reading it tracks appearance,
+// theme and host token changes. When no syntax token is set, it returns &Light
+// or &Dark directly without allocating.
+func Palette(cx *core.Scope) *[Kinds]core.Style {
+	if cx == nil {
+		return &Light
+	}
+	dark := cx.Dark()
+	theme := cx.Theme()
+	pal := cx.Palette()
+	base := &Light
+	if dark {
+		base = &Dark
+	}
+	if !hasSyntaxOverrides(&pal, theme) {
+		return base
+	}
+	out := *base
+	apply := func(k Kind, names ...string) {
+		for _, name := range names {
+			if c, ok := pal.Color("syntax-" + name); ok && c != 0 {
+				out[k].Color = c
+				break
+			}
+		}
+		if theme != nil && len(theme.Tokens) > 0 {
+			for _, name := range names {
+				if raw, ok := theme.Tokens["syntax-"+name+"-italic"]; ok {
+					if v, err := strconv.ParseFloat(strings.TrimSpace(raw), 32); err == nil {
+						if v > 0 {
+							out[k].FontStyle = core.FontStyleItalic
+						} else {
+							out[k].FontStyle = core.FontStyleNormal
+						}
+						break
+					}
+				}
+			}
+			for _, name := range names {
+				if raw, ok := theme.Tokens["syntax-"+name+"-font-weight"]; ok {
+					if v, err := strconv.ParseFloat(strings.TrimSpace(raw), 32); err == nil && v > 0 {
+						out[k].FontWeight = core.FontWeight(min(max(v, 1), 1000))
+						break
+					}
+				}
+			}
+		}
+	}
+	apply(Comment, "comment")
+	apply(Keyword, "keyword")
+	apply(String, "string")
+	apply(Number, "number")
+	apply(Title, "title")
+	apply(Attr, "attribute")
+	apply(Built, "type")
+	apply(Operator, "operator", "keyword")
+	return &out
+}
+
+func hasSyntaxOverrides(pal *core.Palette, theme *core.Theme) bool {
+	if pal != nil && len(pal.Colors) > 0 {
+		for _, k := range syntaxKeys {
+			if c, ok := pal.Colors["syntax-"+k]; ok && c != 0 {
+				return true
+			}
+		}
+	}
+	if theme != nil && len(theme.Tokens) > 0 {
+		for _, k := range syntaxKeys {
+			if _, ok := theme.Tokens["syntax-"+k+"-italic"]; ok {
+				return true
+			}
+			if _, ok := theme.Tokens["syntax-"+k+"-font-weight"]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // KindOf maps chroma's token types to the palette's Kinds.
 func KindOf(t chroma.TokenType) Kind {
@@ -58,7 +147,9 @@ func KindOf(t chroma.TokenType) Kind {
 		return Built
 	case chroma.KeywordConstant, chroma.NameConstant:
 		return Number
-	case chroma.OperatorWord, chroma.GenericHeading, chroma.GenericSubheading:
+	case chroma.OperatorWord:
+		return Operator
+	case chroma.GenericHeading, chroma.GenericSubheading:
 		return Keyword
 	case chroma.NameFunction, chroma.NameClass, chroma.NameException, chroma.NameDecorator, chroma.NameNamespace:
 		return Title
@@ -240,6 +331,8 @@ func KindNamed(name string) Kind {
 		return Built
 	case "deletion":
 		return Deletion
+	case "operator":
+		return Operator
 	}
 	return Plain
 }
