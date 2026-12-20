@@ -905,6 +905,18 @@ func popupRealizeCallback(widget, data uintptr) {
 
 func popupLayoutCallback(surface uintptr, width, height int32, data uintptr) {
 	if p := overlayPopups[data]; p != nil {
+		if p.v.viewProps().PointerEvents == driver.PointerEventsNone {
+			// GTK has just given the popover its whole surface for input, as
+			// it does on every allocation; one the pointer passes through
+			// takes none of it in this same frame, before placed's posted
+			// region. Its surface, motion room included, covers the edge of
+			// its anchor: the pointer there would cross into it and out
+			// again, leaving the window, and so the anchor, whose tooltip
+			// the popup is, which would close again.
+			region := cairoRegionCreate()
+			gdkSurfaceSetInputRegion(surface, region)
+			cairoRegionDestroy(region)
+		}
 		p.placed(surface)
 	}
 }
