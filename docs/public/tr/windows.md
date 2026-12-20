@@ -25,7 +25,7 @@ func App(app *core.Scope) {
 - `desktop.SetWindowConstraints` boyutu sınırlar ve yeniden boyutlandırmayı, simge durumuna küçültmeyi veya büyütmeyi kapatır.
 - `desktop.SetWindowFrame` bir pencereyi taşır ve boyutlandırır; `desktop.Frame` onu okur. Wayland pencereleri kendisi yerleştirir, bu yüzden `desktop.CanPlaceWindows`'u kontrol edin.
 - `desktop.SetMaximized` büyütür; `nsgo.WindowMaximized()` ana pencereyi bu şekilde açar.
-- `desktop.SetWindowLevel` bir pencereyi diğerlerinin üstünde yüzdürür; `desktop.SetWindowWorkspaces` onu, bir zamanlayıcıda olduğu gibi her çalışma alanında tutar.
+- `desktop.SetWindowLevel` bir pencereyi diğerlerinin üstünde, `WindowLevelScreenSaver` ile ekran görüntüsü katmanının gerektirdiği gibi diğer uygulamaların açık menülerinin de üstünde yüzdürür; `desktop.SetWindowWorkspaces` onu, bir zamanlayıcıda olduğu gibi her çalışma alanında tutar.
 - `WindowOptions.Parent`, üst penceresiyle birlikte kapanan bir alt pencere oluşturur.
 
 Ana pencereyi kullanıcının bıraktığı yerde yeniden açmak için çerçevesini kaydedin ve pencere görünmeden önce geri yükleyin:

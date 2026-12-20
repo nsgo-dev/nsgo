@@ -25,7 +25,7 @@ func App(app *core.Scope) {
 - `desktop.SetWindowConstraints` 限制尺寸，並可禁止調整大小、最小化或最大化。
 - `desktop.SetWindowFrame` 移動和調整視窗；`desktop.Frame` 讀取它。Wayland 自己放置視窗，請檢查 `desktop.CanPlaceWindows`。
 - `desktop.SetMaximized` 最大化；`nsgo.WindowMaximized()` 讓主視窗以最大化開啟。
-- `desktop.SetWindowLevel` 讓視窗浮在其他視窗之上；`desktop.SetWindowWorkspaces` 讓它出現在每個工作區，比如計時器。
+- `desktop.SetWindowLevel` 讓視窗浮在其他視窗之上，用 `WindowLevelScreenSaver` 還能蓋過其他應用程式已開啟的選單，適合截圖遮罩；`desktop.SetWindowWorkspaces` 讓它出現在每個工作區，比如計時器。
 - `WindowOptions.Parent` 建立隨父視窗關閉的子視窗。
 
 要在使用者上次離開的位置重新開啟主視窗，儲存它的位置和大小，並在視窗顯示前恢復：

@@ -25,7 +25,7 @@ func App(app *core.Scope) {
 - `desktop.SetWindowConstraints` membatasi ukuran dan mematikan pengubahan ukuran, minimalkan, atau maksimalkan.
 - `desktop.SetWindowFrame` memindahkan dan mengubah ukuran jendela; `desktop.Frame` membacanya. Wayland menempatkan jendela sendiri, jadi periksa `desktop.CanPlaceWindows`.
 - `desktop.SetMaximized` memaksimalkan; `nsgo.WindowMaximized()` membuka jendela utama dengan cara itu.
-- `desktop.SetWindowLevel` mengapungkan jendela di atas yang lain; `desktop.SetWindowWorkspaces` menjaganya di setiap workspace, seperti untuk timer.
+- `desktop.SetWindowLevel` mengapungkan jendela di atas yang lain, atau dengan `WindowLevelScreenSaver` juga di atas menu aplikasi lain yang terbuka, seperti untuk lapisan tangkapan layar; `desktop.SetWindowWorkspaces` menjaganya di setiap workspace, seperti untuk timer.
 - `WindowOptions.Parent` membuat jendela anak yang tertutup bersama induknya.
 
 Untuk membuka ulang jendela utama di tempat pengguna meninggalkannya, simpan frame-nya dan pulihkan sebelum jendela tampil:

@@ -26,7 +26,7 @@ nsgo dev -target android            # on a connected device or emulator, over ad
 nsgo dev -target miniprogram_wechat # in WeChat DevTools (also _qq, _alipay, _douyin)
 ```
 
-`-h` her bayrağı listeler. `-host 127.0.0.1` geliştirme sunucusunu ağın dışında tutar.
+`-h` her bayrağı listeler. `-host 127.0.0.1` geliştirme sunucusunu ağın dışında tutar. `--` sonrasındaki argümanlar, masaüstü veya terminal uygulamasına her başlatılışta motorun bayraklarından sonra verilir: `nsgo dev -- notes.md --port 42`.
 
 Daha hızlı döngüler için: iOS simülatörü yeniden derlemesi yalnızca yürütülebilir dosyayı değiştirir ve `-target android -android-host`, arayüz telefonda çalışırken Go'yu makinenizde çalıştırır.
 

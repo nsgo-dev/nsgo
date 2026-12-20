@@ -26,7 +26,7 @@ nsgo dev -target android            # on a connected device or emulator, over ad
 nsgo dev -target miniprogram_wechat # in WeChat DevTools (also _qq, _alipay, _douyin)
 ```
 
-`-h` lista todas las opciones. `-host 127.0.0.1` mantiene el servidor de desarrollo fuera de la red.
+`-h` lista todas las opciones. `-host 127.0.0.1` mantiene el servidor de desarrollo fuera de la red. Los argumentos tras `--` llegan a una app de escritorio o de terminal en cada arranque, tras las opciones del motor: `nsgo dev -- notes.md --port 42`.
 
 Para ciclos más rápidos: una recompilación en el simulador de iOS solo sustituye el ejecutable, y `-target android -android-host` ejecuta Go en tu máquina mientras la interfaz corre en el teléfono.
 

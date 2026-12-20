@@ -26,7 +26,7 @@ nsgo dev -target android            # on a connected device or emulator, over ad
 nsgo dev -target miniprogram_wechat # in WeChat DevTools (also _qq, _alipay, _douyin)
 ```
 
-`-h` mendaftar semua flag. `-host 127.0.0.1` menjaga server dev di luar jaringan.
+`-h` mendaftar semua flag. `-host 127.0.0.1` menjaga server dev di luar jaringan. Argumen setelah `--` diteruskan ke aplikasi desktop atau terminal setiap kali dimulai, setelah flag engine: `nsgo dev -- notes.md --port 42`.
 
 Untuk siklus lebih cepat: build ulang simulator iOS hanya mengganti executable, dan `-target android -android-host` menjalankan Go di mesin Anda sementara antarmuka berjalan di ponsel.
 

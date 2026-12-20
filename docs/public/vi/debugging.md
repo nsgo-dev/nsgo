@@ -26,7 +26,7 @@ nsgo dev -target android            # on a connected device or emulator, over ad
 nsgo dev -target miniprogram_wechat # in WeChat DevTools (also _qq, _alipay, _douyin)
 ```
 
-`-h` liệt kê mọi cờ. `-host 127.0.0.1` giữ dev server ngoài mạng.
+`-h` liệt kê mọi cờ. `-host 127.0.0.1` giữ dev server ngoài mạng. Các đối số sau `--` được chuyển cho ứng dụng desktop hoặc terminal mỗi lần khởi động, sau các cờ của engine: `nsgo dev -- notes.md --port 42`.
 
 Để vòng lặp nhanh hơn: build lại cho trình giả lập iOS chỉ thay tệp thực thi, và `-target android -android-host` chạy Go trên máy bạn trong khi giao diện chạy trên điện thoại.
 

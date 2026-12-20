@@ -25,7 +25,7 @@ func App(app *core.Scope) {
 - `desktop.SetWindowConstraints` はサイズを制限し、サイズ変更、最小化、最大化を止められます。
 - `desktop.SetWindowFrame` はウィンドウを移動・サイズ変更し、`desktop.Frame` で読みます。Wayland は自分で配置するので `desktop.CanPlaceWindows` を確かめてください。
 - `desktop.SetMaximized` で最大化し、`nsgo.WindowMaximized()` でメインウィンドウを最大化して開きます。
-- `desktop.SetWindowLevel` はウィンドウを最前面に浮かせ、`desktop.SetWindowWorkspaces` はタイマーのようにすべてのワークスペースに出します。
+- `desktop.SetWindowLevel` はウィンドウを最前面に浮かせ（`WindowLevelScreenSaver` ならスクリーンショット用オーバーレイのように他のアプリが開いたメニューよりも上に）、`desktop.SetWindowWorkspaces` はタイマーのようにすべてのワークスペースに出します。
 - `WindowOptions.Parent` は親と一緒に閉じる子ウィンドウを作ります。
 
 メインウィンドウをユーザーが離れた位置で開き直すには、フレームを保存し、ウィンドウが出る前に戻します。

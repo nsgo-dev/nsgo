@@ -25,7 +25,7 @@ func App(app *core.Scope) {
 - `desktop.SetWindowConstraints` ограничивает размер и отключает изменение размера, сворачивание или разворачивание.
 - `desktop.SetWindowFrame` перемещает окно и меняет его размер; `desktop.Frame` читает их. Wayland размещает окна сам, поэтому проверяйте `desktop.CanPlaceWindows`.
 - `desktop.SetMaximized` разворачивает; `nsgo.WindowMaximized()` открывает главное окно развёрнутым.
-- `desktop.SetWindowLevel` держит окно поверх других; `desktop.SetWindowWorkspaces` показывает его на всех рабочих столах, например для таймера.
+- `desktop.SetWindowLevel` держит окно поверх других, а с `WindowLevelScreenSaver` и поверх открытых меню других приложений, как нужно оверлею для снимков экрана; `desktop.SetWindowWorkspaces` показывает его на всех рабочих столах, например для таймера.
 - `WindowOptions.Parent` создаёт дочернее окно, которое закрывается вместе с родителем.
 
 Чтобы снова открыть главное окно там, где его оставил пользователь, сохраните его рамку и восстановите её до показа окна:

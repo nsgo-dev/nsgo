@@ -25,7 +25,7 @@ func App(app *core.Scope) {
 - `desktop.SetWindowConstraints`는 크기를 제한하고 크기 조절, 최소화, 최대화를 막을 수 있습니다.
 - `desktop.SetWindowFrame`은 창을 옮기고 크기를 바꾸며, `desktop.Frame`으로 읽습니다. Wayland는 직접 배치하므로 `desktop.CanPlaceWindows`를 확인하세요.
 - `desktop.SetMaximized`는 최대화하고, `nsgo.WindowMaximized()`는 메인 창을 최대화로 엽니다.
-- `desktop.SetWindowLevel`은 창을 다른 창 위에 띄우고, `desktop.SetWindowWorkspaces`는 타이머처럼 모든 작업 공간에 둡니다.
+- `desktop.SetWindowLevel`은 창을 다른 창 위에 띄우고(`WindowLevelScreenSaver`는 스크린샷 오버레이처럼 다른 앱이 연 메뉴 위에도), `desktop.SetWindowWorkspaces`는 타이머처럼 모든 작업 공간에 둡니다.
 - `WindowOptions.Parent`는 부모와 함께 닫히는 자식 창을 만듭니다.
 
 메인 창을 사용자가 떠난 위치에서 다시 열려면 프레임을 저장해 두었다가 창이 보이기 전에 복원합니다.

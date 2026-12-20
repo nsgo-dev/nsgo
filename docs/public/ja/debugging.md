@@ -26,7 +26,7 @@ nsgo dev -target android            # on a connected device or emulator, over ad
 nsgo dev -target miniprogram_wechat # in WeChat DevTools (also _qq, _alipay, _douyin)
 ```
 
-`-h` ですべてのフラグを表示します。`-host 127.0.0.1` で開発サーバーをネットワークに公開しません。
+`-h` ですべてのフラグを表示します。`-host 127.0.0.1` で開発サーバーをネットワークに公開しません。`--` の後の引数は、デスクトップアプリや端末アプリが起動するたびにエンジンのフラグの後に渡されます：`nsgo dev -- notes.md --port 42`。
 
 より速いループ：iOS シミュレータの再ビルドは実行ファイルだけを置き換え、`-target android -android-host` は UI をスマートフォンに表示したまま Go を手元のマシンで動かします。
 

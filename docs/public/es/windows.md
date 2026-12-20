@@ -25,7 +25,7 @@ func App(app *core.Scope) {
 - `desktop.SetWindowConstraints` limita el tamaño y desactiva redimensionar, minimizar o maximizar.
 - `desktop.SetWindowFrame` mueve y dimensiona una ventana; `desktop.Frame` la lee. Wayland coloca las ventanas por sí mismo, así que comprueba `desktop.CanPlaceWindows`.
 - `desktop.SetMaximized` maximiza; `nsgo.WindowMaximized()` abre así la ventana principal.
-- `desktop.SetWindowLevel` hace flotar una ventana sobre las demás; `desktop.SetWindowWorkspaces` la mantiene en todos los escritorios, como un temporizador.
+- `desktop.SetWindowLevel` hace flotar una ventana sobre las demás, o con `WindowLevelScreenSaver` también sobre los menús abiertos de otras apps, como necesita una capa de captura; `desktop.SetWindowWorkspaces` la mantiene en todos los escritorios, como un temporizador.
 - `WindowOptions.Parent` crea una ventana hija que se cierra con su madre.
 
 Para reabrir la ventana principal donde la dejó el usuario, guarda su marco y restáuralo antes de que se muestre:

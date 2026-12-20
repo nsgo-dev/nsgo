@@ -26,7 +26,7 @@ nsgo dev -target android            # on a connected device or emulator, over ad
 nsgo dev -target miniprogram_wechat # in WeChat DevTools (also _qq, _alipay, _douyin)
 ```
 
-`-h`는 모든 플래그를 보여 줍니다. `-host 127.0.0.1`은 개발 서버를 네트워크에 열지 않습니다.
+`-h`는 모든 플래그를 보여 줍니다. `-host 127.0.0.1`은 개발 서버를 네트워크에 열지 않습니다. `--` 뒤의 인수는 데스크톱 앱이나 터미널 앱이 시작될 때마다 엔진 플래그 뒤에 전달됩니다: `nsgo dev -- notes.md --port 42`.
 
 더 빠른 반복: iOS 시뮬레이터는 다시 빌드할 때 실행 파일만 바꾸고, `-target android -android-host`는 UI는 휴대폰에 두고 Go는 여러분의 기기에서 실행합니다.
 

@@ -25,7 +25,7 @@ func App(app *core.Scope) {
 - `desktop.SetWindowConstraints` giới hạn kích thước và tắt đổi cỡ, thu nhỏ hoặc phóng to.
 - `desktop.SetWindowFrame` di chuyển và đổi cỡ cửa sổ; `desktop.Frame` đọc nó. Wayland tự đặt cửa sổ, nên hãy kiểm tra `desktop.CanPlaceWindows`.
 - `desktop.SetMaximized` phóng to; `nsgo.WindowMaximized()` mở cửa sổ chính như vậy.
-- `desktop.SetWindowLevel` cho cửa sổ nổi trên các cửa sổ khác; `desktop.SetWindowWorkspaces` giữ nó trên mọi không gian làm việc, như cho đồng hồ hẹn giờ.
+- `desktop.SetWindowLevel` cho cửa sổ nổi trên các cửa sổ khác, hoặc với `WindowLevelScreenSaver` nổi cả trên menu đang mở của ứng dụng khác, như lớp phủ chụp màn hình cần; `desktop.SetWindowWorkspaces` giữ nó trên mọi không gian làm việc, như cho đồng hồ hẹn giờ.
 - `WindowOptions.Parent` tạo cửa sổ con đóng cùng cửa sổ cha.
 
 Để mở lại cửa sổ chính ở nơi người dùng để lại, hãy lưu khung của nó và khôi phục trước khi cửa sổ hiện:

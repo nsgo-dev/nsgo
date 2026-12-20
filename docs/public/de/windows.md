@@ -25,7 +25,7 @@ func App(app *core.Scope) {
 - `desktop.SetWindowConstraints` begrenzt die Größe und schaltet Größenänderung, Minimieren oder Maximieren ab.
 - `desktop.SetWindowFrame` verschiebt ein Fenster und ändert seine Größe; `desktop.Frame` liest sie. Wayland platziert Fenster selbst, prüfe also `desktop.CanPlaceWindows`.
 - `desktop.SetMaximized` maximiert; `nsgo.WindowMaximized()` öffnet das Hauptfenster so.
-- `desktop.SetWindowLevel` lässt ein Fenster über anderen schweben; `desktop.SetWindowWorkspaces` hält es auf jedem Arbeitsbereich, etwa für einen Timer.
+- `desktop.SetWindowLevel` lässt ein Fenster über anderen schweben, mit `WindowLevelScreenSaver` auch über geöffneten Menüs anderer Apps, wie es ein Screenshot-Overlay braucht; `desktop.SetWindowWorkspaces` hält es auf jedem Arbeitsbereich, etwa für einen Timer.
 - `WindowOptions.Parent` erzeugt ein Kindfenster, das mit seinem Elternfenster schließt.
 
 Um das Hauptfenster dort wieder zu öffnen, wo der Nutzer es verlassen hat, sichere seinen Rahmen und stelle ihn wieder her, bevor das Fenster erscheint:
