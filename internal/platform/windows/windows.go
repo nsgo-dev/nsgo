@@ -2542,7 +2542,8 @@ func (w *window) apply(b *driver.MountBatch) {
 	w.updateDrop()
 	for _, v := range rescroll {
 		// Late commits retain the refresh room even after its animation ends.
-		if !v.deleted {
+		// A view hidden with its ancestor keeps its offset.
+		if !v.deleted && !scrollbar.Unlaid(v.frame.Size) {
 			if to := v.clampOffset(v.offset, v.refreshing); to != v.offset {
 				w.moveOffset(v, to)
 			}

@@ -33,6 +33,12 @@ func RestInset(c *driver.ScrollConfig, refreshing bool) driver.Edges {
 	return in
 }
 
+// Unlaid reports whether a scroll view's viewport of size frame has no area,
+// as under an ancestor with Display: None: its content is laid out at no
+// size either, so a clamp there would scroll it to its start. Its offset
+// stays until it is laid out again.
+func Unlaid(frame driver.Size) bool { return frame.Width <= 0 || frame.Height <= 0 }
+
 // ClampRefreshing clamps a resting offset after a configuration or layout change, retaining the refresh room. Explicit scroll commands and reports to the engine use Clamp's ordinary content bounds instead.
 func ClampRefreshing(c *driver.ScrollConfig, frame, content driver.Size, offset driver.Point, refreshing bool) driver.Point {
 	p := Clamp(c, frame, content, offset)
