@@ -1573,7 +1573,7 @@ func (w *window) setLevel(level driver.WindowLevel) {
 	const flags = swpNoMove | swpNoSize | swpNoActivate
 	w.level = level
 	switch level {
-	case driver.WindowLevelFloating:
+	case driver.WindowLevelFloating, driver.WindowLevelScreenSaver:
 		setWindowPos.Call(w.hwnd, hwndTopmost, 0, 0, 0, 0, flags)
 	case driver.WindowLevelDesktop:
 		setWindowPos.Call(w.hwnd, hwndNoTopmost, 0, 0, 0, 0, flags)
@@ -1587,7 +1587,7 @@ func (w *window) setLevel(level driver.WindowLevel) {
 // top of the topmost windows: a panel floats there, above the ordinary
 // windows, unless the app set another level for it (setLevel).
 func (w *window) raisesTopmost() bool {
-	return w.kind == driver.SurfacePanel && w.level == driver.WindowLevelFloating
+	return w.kind == driver.SurfacePanel && (w.level == driver.WindowLevelFloating || w.level == driver.WindowLevelScreenSaver)
 }
 
 // raiseTopmost puts the window at the top of the topmost windows, without

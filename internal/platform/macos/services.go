@@ -708,7 +708,8 @@ func usableScreens() []driver.Bounds {
 // The window levels and the collection behaviors of applySpaces.
 const (
 	levelNormal, levelFloating = 0, 3
-	desktopIconLevelKey        = 18 // kCGDesktopIconWindowLevelKey
+	levelScreenSaver           = 1000 // NSScreenSaverWindowLevel, above NSPopUpMenuWindowLevel (101)
+	desktopIconLevelKey        = 18   // kCGDesktopIconWindowLevelKey
 	joinAllSpaces              = 1 << 0
 	moveToActiveSpace          = 1 << 1
 	stationary                 = 1 << 4
@@ -723,6 +724,8 @@ func (s *surface) setLevel(level driver.WindowLevel) {
 	switch level {
 	case driver.WindowLevelFloating:
 		w.Send(sel("setLevel:"), levelFloating)
+	case driver.WindowLevelScreenSaver:
+		w.Send(sel("setLevel:"), levelScreenSaver)
 	case driver.WindowLevelDesktop:
 		if cgWindowLevelForKey == nil {
 			cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW)

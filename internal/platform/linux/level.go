@@ -104,7 +104,7 @@ func (w *window) applyLevel() {
 		x11SendEvent(display, root, 0, x11SubstructureRedirectMask|x11SubstructureNotifyMask, &ev)
 	}
 	switch w.level {
-	case driver.WindowLevelFloating:
+	case driver.WindowLevelFloating, driver.WindowLevelScreenSaver:
 		send(netWMStateRemove, below, 0)
 		send(netWMStateAdd, above, 0)
 	case driver.WindowLevelDesktop:

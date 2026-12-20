@@ -54,3 +54,29 @@ func windowWorkspacesOutliveTheLevel(t *testing.T) {
 		t.Fatalf("on one workspace the behavior is %#x; want only NoMaximize's %#x", got, uint(fullScreenNone))
 	}
 }
+
+// TestScreenSaverLevelAbovePopupMenus raises a window at the screen saver's level above other apps' open popup menus (NSPopUpMenuWindowLevel, 101), keeping the workspaces it was on, and back to the normal level.
+func TestScreenSaverLevelAbovePopupMenus(t *testing.T) {
+	onMain(func() {
+		loadAppKit()
+		win := objc.ID(apple.Class("NSWindow")).Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"),
+			apple.Rect(0, 0, 200, 100), uint(0), uint(2), false)
+		win.Send(sel("setReleasedWhenClosed:"), false)
+		defer win.Send(selRelease)
+		s := &surface{window: win}
+		level := func() int { return objc.Send[int](win, sel("level")) }
+		const popUpMenuLevel = 101 // NSPopUpMenuWindowLevel
+		s.setWorkspaces(driver.WindowWorkspacesAll)
+		s.setLevel(driver.WindowLevelScreenSaver)
+		if got := level(); got <= popUpMenuLevel {
+			t.Fatalf("at the screen saver's level the window is at %d; want above popup menus' %d", got, popUpMenuLevel)
+		}
+		if got := objc.Send[uint](win, sel("collectionBehavior")) & joinAllSpaces; got == 0 {
+			t.Error("at the screen saver's level the window left every workspace")
+		}
+		s.setLevel(driver.WindowLevelNormal)
+		if got := level(); got != levelNormal {
+			t.Fatalf("back at the normal level the window is at %d; want %d", got, levelNormal)
+		}
+	})
+}

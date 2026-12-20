@@ -587,6 +587,8 @@ const (
 	WindowLevelFloating
 	// WindowLevelDesktop sits with the desktop's icons on macOS, on every space and out of Mission Control; Windows puts the window at the bottom of the others, where activating it raises it again, and X11 below the others (_NET_WM_STATE_BELOW).
 	WindowLevelDesktop
+	// WindowLevelScreenSaver stays above every other window, other apps' open popup menus and the Dock included, as a full screen screenshot or selection overlay needs: NSScreenSaverWindowLevel on macOS; Windows and X11, which have no finer level, keep it topmost as the floating level does.
+	WindowLevelScreenSaver
 )
 
 // WindowWorkspaces are the workspaces a window shows on: macOS's Spaces, the virtual desktops of Windows and Linux.

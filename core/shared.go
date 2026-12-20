@@ -611,9 +611,10 @@ const (
 )
 
 const (
-	WindowLevelNormal   = driver.WindowLevelNormal
-	WindowLevelFloating = driver.WindowLevelFloating
-	WindowLevelDesktop  = driver.WindowLevelDesktop
+	WindowLevelNormal      = driver.WindowLevelNormal
+	WindowLevelFloating    = driver.WindowLevelFloating
+	WindowLevelDesktop     = driver.WindowLevelDesktop
+	WindowLevelScreenSaver = driver.WindowLevelScreenSaver
 )
 
 const (

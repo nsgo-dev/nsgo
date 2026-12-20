@@ -56,9 +56,10 @@ const (
 )
 
 const (
-	WindowLevelNormal   = core.WindowLevelNormal
-	WindowLevelFloating = core.WindowLevelFloating
-	WindowLevelDesktop  = core.WindowLevelDesktop
+	WindowLevelNormal      = core.WindowLevelNormal
+	WindowLevelFloating    = core.WindowLevelFloating
+	WindowLevelDesktop     = core.WindowLevelDesktop
+	WindowLevelScreenSaver = core.WindowLevelScreenSaver
 )
 
 const (
@@ -267,7 +268,7 @@ func CloseWindow(cx *core.Scope) { cx.CloseWindow() }
 // SetWindowFrame moves and sizes the window: f's top left corner is in points from the main screen's top left on every platform, and fields it leaves out keep their values, so a window given only a new height keeps its top edge. Animated eases visible panels on macOS and Windows unless reduced motion is on; other macOS windows use AppKit's resize animation. Linux sets the size GTK keeps for the window and positions it on X11; a Wayland compositor places an ordinary toplevel itself; CanPlaceWindows says whether the position moves the window.
 func SetWindowFrame(cx *core.Scope, f WindowFrame) { cx.SetWindowFrame(f) }
 
-// SetWindowLevel puts the window at level among the others. macOS floats it at NSFloatingWindowLevel, or sinks it to the desktop's icons on every space; Windows makes it topmost, or puts it at the bottom of the z-order; Linux on X11 asks the window manager for _NET_WM_STATE_ABOVE or _NET_WM_STATE_BELOW, again each time the window shows. A Wayland compositor stacks its windows itself, and where CanSetWindowLevel is false the level does nothing.
+// SetWindowLevel puts the window at level among the others. macOS floats it at NSFloatingWindowLevel, raises it above other apps' popup menus at NSScreenSaverWindowLevel (WindowLevelScreenSaver), or sinks it to the desktop's icons on every space; Windows makes it topmost, or puts it at the bottom of the z-order; Linux on X11 asks the window manager for _NET_WM_STATE_ABOVE or _NET_WM_STATE_BELOW, again each time the window shows. A Wayland compositor stacks its windows itself, and where CanSetWindowLevel is false the level does nothing.
 func SetWindowLevel(cx *core.Scope, level WindowLevel) { cx.SetWindowLevel(level) }
 
 // CanSetWindowLevel reports whether SetWindowLevel stacks the scope's window: on macOS, Windows and Linux on X11, but not for a view a host embeds, the app's own scope or a tray icon's, which show in no window, a Linux panel no window manager manages, or on Wayland. To check before opening a window, or from the app or a tray scope, read Capabilities(cx).Level.
