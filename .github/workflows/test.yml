@@ -47,7 +47,8 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 90
+    # At most 38 minutes over 65 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
+    timeout-minutes: 60
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -328,7 +329,8 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 45
+    # At most 21 minutes over 62 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
+    timeout-minutes: 30
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -492,7 +494,8 @@ jobs:
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-    timeout-minutes: 30
+    # At most 10 minutes over 21 to 23 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
+    timeout-minutes: 20
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -537,7 +540,8 @@ jobs:
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-    timeout-minutes: 30
+    # At most 10 minutes over 21 to 23 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
+    timeout-minutes: 20
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -581,7 +585,8 @@ jobs:
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-    timeout-minutes: 30
+    # At most 10 minutes over 21 to 23 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
+    timeout-minutes: 20
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -641,7 +646,8 @@ jobs:
     # Skips a pull request that cannot affect Apple's targets (changes.yml) unless all-jobs is set; a failed changes job runs it. The tests that need a live window session run in apple-window instead: some of this pool's instances come up in the first-boot Setup Assistant, which holds activation (#2771).
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) && (inputs.all-jobs || needs.changes.outputs.apple != 'false') }}
     runs-on: macos-26
-    timeout-minutes: 60
+    # At most 25 minutes over 63 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
+    timeout-minutes: 40
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -801,7 +807,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
     runs-on: macos-15
-    timeout-minutes: 30
+    # At most 5 minutes over 18 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
+    timeout-minutes: 15
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -845,7 +852,8 @@ jobs:
     # Never on a pull request: a stress loop on a macOS runner, which the organization's repositories share. Runs in the merge queue, by hand and for a release, and skips a change that cannot affect Apple's targets (changes.yml); a failed changes job runs it.
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
     runs-on: macos-26
-    timeout-minutes: 30
+    # At most 12 minutes over 44 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
+    timeout-minutes: 20
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -915,7 +923,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (inputs.all-jobs || (github.event_name != 'pull_request' && needs.changes.outputs.apple != 'false')) }}
     runs-on: macos-15
-    timeout-minutes: 40
+    # At most 20 minutes over 15 runs (pull requests, manual and daily runs and releases, 2026-11-16 to 12-20).
+    timeout-minutes: 30
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
