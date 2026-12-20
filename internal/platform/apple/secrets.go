@@ -563,6 +563,20 @@ func (s *keychainStore) cleanupLegacyAccount(service, account string) {
 	}
 }
 
+func (s *keychainStore) DescribeSecretBackend(item driver.SecretItem) driver.SecretBackend {
+	_, _, dp := s.resolveGroup(item)
+	detail := "Login Keychain"
+	if !s.onMac || dp {
+		detail = "Data Protection Keychain"
+	}
+	return driver.SecretBackend{
+		Kind:      driver.SecretBackendAppleKeychain,
+		Name:      "Apple Keychain",
+		Detail:    detail,
+		Available: true,
+	}
+}
+
 func (s *keychainStore) ReadSecret(item driver.SecretItem) (string, bool, error) {
 	group, useDefault, dp := s.resolveGroup(item)
 	migrated := true
@@ -845,4 +859,16 @@ func (Keychain) DeleteSecret(item driver.SecretItem) error {
 		return err
 	}
 	return s.DeleteSecret(item)
+}
+
+func (Keychain) DescribeSecretBackend(item driver.SecretItem) driver.SecretBackend {
+	s, err := currentKeychainStore()
+	if err != nil {
+		return driver.SecretBackend{
+			Kind:      driver.SecretBackendAppleKeychain,
+			Name:      "Apple Keychain",
+			Available: false,
+		}
+	}
+	return s.DescribeSecretBackend(item)
 }

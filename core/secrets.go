@@ -12,11 +12,23 @@ import (
 // ErrSecretsUnavailable is what Secrets fails with where the platform has no secure store, such as the web, or a Linux session without a Secret Service or a default keyring: NSGo never keeps a secret in plain storage instead.
 var ErrSecretsUnavailable = &Error{Code: CodeUnavailable, Message: "core: the platform has no secure store for secrets", Err: driver.ErrNoSecretStore}
 
-// SecretItem names a secret in the platform's secure store, SecretStore is where a platform keeps secrets (RootOptions.Secrets), and MemorySecrets is one in memory, which tests keep theirs in (nsgotest.App.Secrets).
+// SecretItem names a secret in the platform's secure store, SecretStore is where a platform keeps secrets (RootOptions.Secrets), MemorySecrets is one in memory, which tests keep theirs in (nsgotest.App.Secrets), and SecretBackend describes the active backend.
 type (
-	SecretItem    = driver.SecretItem
-	SecretStore   = driver.SecretStore
-	MemorySecrets = driver.MemorySecrets
+	SecretItem        = driver.SecretItem
+	SecretStore       = driver.SecretStore
+	MemorySecrets     = driver.MemorySecrets
+	SecretBackend     = driver.SecretBackend
+	SecretBackendKind = driver.SecretBackendKind
+)
+
+const (
+	SecretBackendUnavailable              = driver.SecretBackendUnavailable
+	SecretBackendAppleKeychain            = driver.SecretBackendAppleKeychain
+	SecretBackendWindowsCredentialManager = driver.SecretBackendWindowsCredentialManager
+	SecretBackendFreedesktopSecretService = driver.SecretBackendFreedesktopSecretService
+	SecretBackendAndroidKeystore          = driver.SecretBackendAndroidKeystore
+	SecretBackendMiniprogramStorage       = driver.SecretBackendMiniprogramStorage
+	SecretBackendMemory                   = driver.SecretBackendMemory
 )
 
 // SecretAccessible says when Apple platforms let the app read a secret, Apple's kSecAttrAccessible; the zero value leaves it to the system, which reads it only while the device is unlocked. Other platforms ignore it.
@@ -198,4 +210,24 @@ func (s Secrets) Delete(account string) error {
 		return err
 	}
 	return secretFailure(s.store.DeleteSecret(item))
+}
+
+// Backend reports which platform secure store backs s without reading any
+// secret or prompting the user. When the scope denies AccessSecrets or the
+// platform has no secure store, Available is false.
+func (s Secrets) Backend() SecretBackend {
+	if s.refused != nil || s.store == nil {
+		return SecretBackend{}
+	}
+	if s.part != "" && (s.Service != s.part || s.AccessGroup != "") {
+		return SecretBackend{}
+	}
+	if d, ok := s.store.(driver.SecretBackendDescriber); ok {
+		return d.DescribeSecretBackend(driver.SecretItem{
+			Service:     s.Service,
+			AccessGroup: s.AccessGroup,
+			Accessible:  s.Accessible,
+		})
+	}
+	return SecretBackend{}
 }

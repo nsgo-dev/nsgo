@@ -50,7 +50,7 @@ func allowedPublicDriverType(name string) bool {
 		"PreparedText", "Product", "ProductType", "PromotionalOffer",
 		"Region", "RenewalState", "ResizeMode", "ReturnKeyType", "Ripple",
 		"Role", "SVG", "ScannedCode", "ScreenAnimation",
-		"ScrollBehavior", "ScrollEdge", "SecretAccessible", "SecretItem",
+		"ScrollBehavior", "ScrollEdge", "SecretAccessible", "SecretBackend", "SecretBackendKind", "SecretItem",
 		"SecretStore", "Selectable", "SelectionAction", "SensorNumber", "SensorQuaternion",
 		"SensorVector", "ShaderNode", "ShaderPaint", "ShaderRole", "SharedFile",
 		"Size", "SnapAlignment", "SpringConfig", "StatusBarStyle",

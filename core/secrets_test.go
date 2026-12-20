@@ -103,6 +103,9 @@ func TestSecretsUnavailable(t *testing.T) {
 		if err := s.Delete("a"); !errors.Is(err, core.ErrSecretsUnavailable) {
 			t.Errorf("%s: Delete: %v", name, err)
 		}
+		if b := s.Backend(); b.Available {
+			t.Errorf("%s: Backend() = %+v, want unavailable", name, b)
+		}
 		cx.Dispose()
 	}
 }
@@ -111,23 +114,35 @@ func TestSecretsUnavailable(t *testing.T) {
 func TestSecretsMadeToFail(t *testing.T) {
 	var scope *core.Scope
 	var first error
+	var firstBackend core.SecretBackend
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		if scope == nil {
 			scope = cx
-			_, _, first = cx.Secrets().Get("a")
+			s := cx.Secrets()
+			firstBackend = s.Backend()
+			_, _, first = s.Get("a")
 		}
 		return core.View{}
 	}, func(a *nsgotest.App) { a.Secrets.Fail(core.ErrSecretsUnavailable) })
 	if !errors.Is(first, core.ErrSecretsUnavailable) {
 		t.Fatalf("the first build read: %v", first)
 	}
+	if firstBackend.Available {
+		t.Fatalf("the first build Backend() = %+v, want unavailable", firstBackend)
+	}
 	s := scope.Secrets()
 	app.Secrets.Fail(nil)
+	if !s.Backend().Available {
+		t.Fatalf("restored Backend() = %+v, want available", s.Backend())
+	}
 	if err := s.Set("a", "v"); err != nil {
 		t.Fatal(err)
 	}
 	locked := errors.New("the keychain is locked")
 	app.Secrets.Fail(locked)
+	if !s.Backend().Available {
+		t.Errorf("locked Backend() = %+v, want available", s.Backend())
+	}
 	if v, ok, err := s.Get("a"); v != "" || ok || !errors.Is(err, locked) {
 		t.Errorf("Get: %q %v %v", v, ok, err)
 	}
@@ -140,6 +155,62 @@ func TestSecretsMadeToFail(t *testing.T) {
 	app.Secrets.Fail(nil)
 	if v, ok, err := s.Get("a"); v != "v" || !ok || err != nil {
 		t.Errorf("afterwards: %q %v %v", v, ok, err)
+	}
+}
+
+type describedSecrets struct {
+	driver.MemorySecrets
+	backend driver.SecretBackend
+	last    driver.SecretItem
+}
+
+func (d *describedSecrets) DescribeSecretBackend(item driver.SecretItem) driver.SecretBackend {
+	d.last = item
+	return d.backend
+}
+
+func TestSecretsBackend(t *testing.T) {
+	store := &describedSecrets{
+		backend: driver.SecretBackend{
+			Kind:      driver.SecretBackendAppleKeychain,
+			Name:      "Apple Keychain",
+			Detail:    "Data Protection Keychain",
+			Available: true,
+		},
+	}
+	root := core.NewRoot(core.RootOptions{Secrets: store})
+	defer root.Dispose()
+
+	s := root.Secrets()
+	s.Service = "crychic.moe"
+	s.AccessGroup = "TEAM.crychic"
+	got := s.Backend()
+	if got != store.backend {
+		t.Fatalf("Backend() = %+v, want %+v", got, store.backend)
+	}
+	if store.last.Service != "crychic.moe" || store.last.AccessGroup != "TEAM.crychic" {
+		t.Fatalf("DescribeSecretBackend saw %+v", store.last)
+	}
+
+	denied := root.Child()
+	denied.ProvideAccess(denyAll{})
+	if b := denied.Secrets().Backend(); b.Available {
+		t.Fatalf("denied scope Backend() = %+v, want unavailable", b)
+	}
+
+	part := root.Child()
+	part.ProvideAccess(secretsOnly{})
+	part.ProvideSecrets("plugin")
+	escaped := part.Secrets()
+	escaped.AccessGroup = "TEAM.shared"
+	if b := escaped.Backend(); b.Available {
+		t.Fatalf("escaped partition Backend() = %+v, want unavailable", b)
+	}
+
+	memRoot := core.NewRoot(core.RootOptions{Secrets: &driver.MemorySecrets{}})
+	defer memRoot.Dispose()
+	if b := memRoot.Secrets().Backend(); !b.Available || b.Kind != core.SecretBackendMemory {
+		t.Fatalf("MemorySecrets Backend() = %+v", b)
 	}
 }
 

@@ -122,3 +122,11 @@ func (k keystore) DeleteSecret(item driver.SecretItem) error {
 	_, err := k.askSecret(secretDelete, item, "")
 	return err
 }
+
+func (keystore) DescribeSecretBackend(driver.SecretItem) driver.SecretBackend {
+	return driver.SecretBackend{
+		Kind:      driver.SecretBackendAndroidKeystore,
+		Name:      "Android Keystore",
+		Available: true,
+	}
+}

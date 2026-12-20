@@ -104,3 +104,11 @@ func (credentials) DeleteSecret(item driver.SecretItem) error {
 	}
 	return nil
 }
+
+func (credentials) DescribeSecretBackend(driver.SecretItem) driver.SecretBackend {
+	return driver.SecretBackend{
+		Kind:      driver.SecretBackendWindowsCredentialManager,
+		Name:      "Windows Credential Manager",
+		Available: true,
+	}
+}

@@ -59,6 +59,14 @@ func canIUse(api js.Value, schema string) bool {
 
 type encryptedStorage struct{ s *surface }
 
+func (*encryptedStorage) DescribeSecretBackend(driver.SecretItem) driver.SecretBackend {
+	return driver.SecretBackend{
+		Kind:      driver.SecretBackendMiniprogramStorage,
+		Name:      "Encrypted Storage",
+		Available: true,
+	}
+}
+
 type secretCallResult struct {
 	res js.Value
 	ok  bool

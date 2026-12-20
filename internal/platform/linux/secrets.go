@@ -5,6 +5,9 @@ package linux
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +30,8 @@ const (
 	secretPromptIface     = "org.freedesktop.Secret.Prompt"
 	// secretPromptWait is how long a prompt may wait for the user.
 	secretPromptWait = 2 * time.Minute
+	// secretProbeTimeout bounds read-only backend discovery calls in milliseconds.
+	secretProbeTimeout = 1500
 )
 
 var (
@@ -357,4 +362,206 @@ func (secretService) DeleteSecret(item driver.SecretItem) error {
 		}
 		return nil
 	})
+}
+
+func secretProbeCall(bus uintptr, dest, path, iface, method string, args ...uintptr) (uintptr, error) {
+	var params uintptr
+	if len(args) > 0 {
+		params = gVariantNewTuple(&args[0], uintptr(len(args)))
+	}
+	var gerr uintptr
+	reply := gDBusConnectionCallSync(bus, cstr(dest), cstr(path), cstr(iface), cstr(method), params, 0, 0, secretProbeTimeout, 0, &gerr)
+	if gerr != 0 {
+		defer gErrorFree(gerr)
+		return 0, errors.New(goString((*gError)(cPointer(gerr)).message))
+	}
+	if reply == 0 {
+		return 0, errors.New("empty reply")
+	}
+	return reply, nil
+}
+
+func secretChildString(tuple uintptr, i int) string {
+	child := gVariantGetChildValue(tuple, uintptr(i))
+	defer gVariantUnref(child)
+	if goString(gVariantGetTypeString(child)) != "s" {
+		return ""
+	}
+	return goString(gVariantGetString(child, 0))
+}
+
+func secretDBusNameOwner(bus uintptr, name string) string {
+	reply, err := secretProbeCall(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", gVariantNewString(cstr(name)))
+	if err != nil {
+		return ""
+	}
+	defer gVariantUnref(reply)
+	return secretChildString(reply, 0)
+}
+
+func secretOwnerProcess(bus uintptr, owner string) (comm, exe string) {
+	reply, err := secretProbeCall(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID", gVariantNewString(cstr(owner)))
+	if err != nil {
+		return "", ""
+	}
+	defer gVariantUnref(reply)
+	child := gVariantGetChildValue(reply, 0)
+	defer gVariantUnref(child)
+	if goString(gVariantGetTypeString(child)) != "u" {
+		return "", ""
+	}
+	pid := gVariantGetUint32(child)
+	if pid == 0 {
+		return "", ""
+	}
+	procDir := "/proc/" + strconv.FormatUint(uint64(pid), 10)
+	if raw, err := os.ReadFile(procDir + "/comm"); err == nil {
+		comm = strings.TrimSpace(string(raw))
+	}
+	if target, err := os.Readlink(procDir + "/exe"); err == nil {
+		exe = target
+	}
+	return comm, exe
+}
+
+func secretOwnerKnownBusNames(bus uintptr, owner string) []string {
+	reply, err := secretProbeCall(bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames")
+	if err != nil {
+		return nil
+	}
+	defer gVariantUnref(reply)
+	names := gVariantGetChildValue(reply, 0)
+	defer gVariantUnref(names)
+	var matched []string
+	for i := range gVariantNChildren(names) {
+		entry := gVariantGetChildValue(names, i)
+		name := goString(gVariantGetString(entry, 0))
+		gVariantUnref(entry)
+		if !isCandidateSecretBusName(name) {
+			continue
+		}
+		if secretDBusNameOwner(bus, name) == owner {
+			matched = append(matched, name)
+		}
+	}
+	return matched
+}
+
+func isCandidateSecretBusName(name string) bool {
+	if name == "" || strings.HasPrefix(name, ":") || name == secretName {
+		return false
+	}
+	lower := strings.ToLower(name)
+	for _, hint := range []string{"keyring", "kwallet", "keepass", "oo7", "bitwarden", "1password", "secret"} {
+		if strings.Contains(lower, hint) {
+			return true
+		}
+	}
+	return false
+}
+
+func secretCollectionLabel(bus uintptr, path string) string {
+	reply, err := secretProbeCall(bus, secretName, path, dbusPropertiesIface, "Get",
+		gVariantNewString(cstr(secretCollectionIface)), gVariantNewString(cstr("Label")))
+	if err != nil {
+		return ""
+	}
+	defer gVariantUnref(reply)
+	boxed := gVariantGetChildValue(reply, 0)
+	defer gVariantUnref(boxed)
+	v := gVariantGetVariant(boxed)
+	defer gVariantUnref(v)
+	if goString(gVariantGetTypeString(v)) != "s" {
+		return ""
+	}
+	return goString(gVariantGetString(v, 0))
+}
+
+func normalizeSecretProcessName(name string) string {
+	name = strings.TrimSpace(name)
+	name = strings.TrimSuffix(name, "-wrapped")
+	name = strings.TrimPrefix(name, ".")
+	return strings.TrimSpace(name)
+}
+
+func identifySecretServiceProvider(comm, exe string, busNames []string) string {
+	match := func(s string) string {
+		lower := strings.ToLower(s)
+		switch {
+		case strings.Contains(lower, "gnome-keyring") || strings.Contains(lower, "org.gnome.keyring"):
+			return "GNOME Keyring"
+		case strings.Contains(lower, "kwallet"):
+			return "KDE KWallet"
+		case strings.Contains(lower, "keepassxc"):
+			return "KeePassXC"
+		case strings.Contains(lower, "keepass"):
+			return "KeePass"
+		case strings.Contains(lower, "oo7"):
+			return "oo7"
+		case strings.Contains(lower, "1password"):
+			return "1Password"
+		case strings.Contains(lower, "bitwarden"):
+			return "Bitwarden"
+		case strings.Contains(lower, "pass-secret") || strings.Contains(lower, "pass_secret"):
+			return "pass-secret-service"
+		default:
+			return ""
+		}
+	}
+	for _, name := range busNames {
+		if provider := match(name); provider != "" {
+			return provider
+		}
+	}
+	exeBase := ""
+	if exe != "" {
+		exeBase = normalizeSecretProcessName(filepath.Base(exe))
+		if provider := match(exeBase); provider != "" {
+			return provider
+		}
+	}
+	commName := normalizeSecretProcessName(comm)
+	if commName != "" {
+		if provider := match(commName); provider != "" {
+			return provider
+		}
+	}
+	if exeBase != "" {
+		return exeBase
+	}
+	if commName != "" {
+		return commName
+	}
+	return "Secret Service"
+}
+
+// DescribeSecretBackend identifies the active Secret Service provider and
+// default collection without unlocking or prompting the user.
+func (secretService) DescribeSecretBackend(driver.SecretItem) driver.SecretBackend {
+	bindSecrets()
+	backend := driver.SecretBackend{
+		Kind: driver.SecretBackendFreedesktopSecretService,
+		Name: "Secret Service",
+	}
+	bus := sessionBus()
+	if bus == 0 {
+		return backend
+	}
+	var defaultPath string
+	if reply, err := secretProbeCall(bus, secretName, secretPath, secretServiceIface, "ReadAlias", gVariantNewString(cstr("default"))); err == nil {
+		defaultPath = secretChildPath(reply, 0)
+		gVariantUnref(reply)
+	}
+	owner := secretDBusNameOwner(bus, secretName)
+	if owner == "" {
+		return backend
+	}
+	comm, exe := secretOwnerProcess(bus, owner)
+	busNames := secretOwnerKnownBusNames(bus, owner)
+	backend.Name = identifySecretServiceProvider(comm, exe, busNames)
+	if defaultPath != "" && defaultPath != "/" {
+		backend.Available = true
+		backend.Detail = secretCollectionLabel(bus, defaultPath)
+	}
+	return backend
 }
