@@ -583,6 +583,9 @@ type classList struct {
 	// appearance, the window, the direction, the platform, the pointer,
 	// the motion or contrast setting or the theme's colors.
 	env bool
+	// stepTokens is set when the rules include a named radius or text step
+	// (rounded-md, text-sm) that reads theme/host tokens when present.
+	stepTokens bool
 	// positional is set when they depend on the node's place among its
 	// siblings.
 	positional bool
@@ -800,7 +803,10 @@ func (t *tailwindTheme) parseToken(l *classList, token string) bool {
 	if ignoredUtility(utility) {
 		return true
 	}
+	t.sawStep = false
 	decls, env := t.utility(utility)
+	step := t.sawStep
+	t.sawStep = false
 	if decls == nil {
 		return false
 	}
@@ -838,6 +844,7 @@ func (t *tailwindTheme) parseToken(l *classList, token string) bool {
 	}
 	l.env = l.env || env || cond.dark != either || cond.landscape != either || cond.rtl != either ||
 		cond.reduceMotion != either || cond.increaseContrast != either || cond.minWidth != 0 || cond.maxWidth != 0 || cond.platform != "" || cond.pointer != 0
+	l.stepTokens = l.stepTokens || step
 	l.positional = l.positional || cond.position != 0
 	l.container = l.container || cond.hasContainer || slices.ContainsFunc(relations, func(r classRelation) bool { return r.condition.hasContainer })
 	l.peerDependent = l.peerDependent || len(cond.peers) > 0

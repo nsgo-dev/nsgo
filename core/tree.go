@@ -375,7 +375,7 @@ type report struct {
 func (t *Tree) after(n *node, fn func()) { t.reports = append(t.reports, report{n, fn}) }
 
 // nodeFlags holds copy-on-write ownership and dirty bits for node state.
-type nodeFlags uint16
+type nodeFlags uint32
 
 const (
 	flagBaseOwned nodeFlags = 1 << iota
@@ -393,6 +393,7 @@ const (
 	flagElement
 	flagClassShared
 	flagClassEnvBound
+	flagClassThemeBound
 	flagHandedOn // its view went to the node that took its place (handOn)
 )
 

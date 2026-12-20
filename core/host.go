@@ -32,11 +32,13 @@ type Host struct {
 	attach func(*runtime) *hostApp
 }
 
-// Tokens are colors an embedding host themes the app with, by the role
-// names of Palette.Color ("accent", "inset"), written as CSS writes them.
-// They go over every theme's palette (Scope.Palette): Values in both
-// appearances, and Dark's over them where a subtree shows dark. A value
-// that is no color is dropped.
+// Tokens are colors and design tokens (lengths, numbers and font families) an
+// embedding host themes the app with, by the role names of Palette.Color
+// ("accent", "inset") or theme token names ("radius-md", "text-sm",
+// "syntax-keyword"), written as CSS writes them. Colors go over every theme's
+// palette (Scope.Palette): Values in both appearances, and Dark's over them
+// where a subtree shows dark. Non-color tokens overlay Theme.Tokens. Unreadable
+// values are dropped.
 type Tokens struct {
 	Values, Dark map[string]string
 }

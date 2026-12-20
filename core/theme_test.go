@@ -258,3 +258,158 @@ func TestShadcnThemesNameTokens(t *testing.T) {
 		t.Errorf("classes %#x %#x %#x", s.Background, s.Color, s.BorderColor)
 	}
 }
+
+func TestThemeNumberTokensCalcMinMaxClampAndFontWeights(t *testing.T) {
+	th, err := ParseTheme([]byte(`{ "cssVars": { "theme": {
+		"radius": "0.625rem",
+		"radius-sm": "calc(var(--radius) - 4px)",
+		"radius-md": "calc(var(--radius) - 2px)",
+		"radius-xs": "calc(max(var(--radius) - 12px, 0px))",
+		"radius-floor": "clamp(0px, var(--radius) - 16px, 4px)",
+		"radius-crossed": "clamp(10px, 6px, 4px)",
+		"radius-min": "min(20px, var(--radius) + 2px, 14px)",
+		"scale-active": "0.97",
+		"scale-active-sm": "calc(min(max(1 - (1 - var(--scale-active)) / 0.3, 0.8), 1))",
+		"text-sm": "13px",
+		"text-sm--line-height": "calc(1.25 / 0.875)",
+		"text-lg--line-height": "calc(20px / 16px)",
+		"text-xl--line-height": "1.25rem",
+		"mixed-len": "calc(4px + 1)",
+		"font-sans": "Inter, sans-serif",
+		"font-display": "Newsreader",
+		"font-weight-medium": "500",
+		"font-weight-bold": 700,
+		"label-font-weight": "calc(var(--font-weight-medium) + 100)",
+		"fallback-num": "var(--missing, calc(4px + 2px))"
+	} } }`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th.Radius != 10 {
+		t.Errorf("Radius = %v, want 10", th.Radius)
+	}
+	if th.Sans != "Inter, sans-serif" || th.Tokens["font-display"] != "Newsreader" {
+		t.Errorf("fonts = %q / %q", th.Sans, th.Tokens["font-display"])
+	}
+	checkNum := func(name string, wantVal float32, wantUnitless bool) {
+		t.Helper()
+		raw, ok := th.Tokens[name]
+		if !ok {
+			t.Fatalf("missing token %q", name)
+		}
+		n, ok := evalTokenNumber(raw, 16, th.tokenLookup(nil))
+		if !ok {
+			t.Fatalf("token %q = %q did not evaluate", name, raw)
+		}
+		diff := n.value - wantVal
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff > 1e-4 || n.isUnitless() != wantUnitless {
+			t.Errorf("token %q (%q) = (%v, unitless=%v), want (%v, unitless=%v)", name, raw, n.value, n.isUnitless(), wantVal, wantUnitless)
+		}
+	}
+	checkNum("radius", 10, false)
+	checkNum("radius-sm", 6, false)
+	checkNum("radius-md", 8, false)
+	checkNum("radius-xs", 0, false)
+	checkNum("radius-floor", 0, false)
+	checkNum("radius-crossed", 10, false) // CSS: min wins when bounds cross
+	checkNum("radius-min", 12, false)
+	checkNum("scale-active-sm", 0.9, true)
+	checkNum("text-sm", 13, false)
+	checkNum("text-sm--line-height", 1.25/0.875, true)
+	checkNum("text-lg--line-height", 1.25, true) // length / length is unitless
+	checkNum("text-xl--line-height", 20, false)
+	checkNum("mixed-len", 5, false) // invalid CSS mix stays length
+	checkNum("font-weight-medium", 500, true)
+	checkNum("font-weight-bold", 700, true)
+	checkNum("label-font-weight", 600, true)
+	checkNum("fallback-num", 6, false)
+
+	for _, bad := range []string{
+		`{ "cssVars": { "theme": { "r": "min()" } } }`,
+		`{ "cssVars": { "theme": { "r": "max(4px,)" } } }`,
+		`{ "cssVars": { "theme": { "r": "min(4px 8px)" } } }`,
+		`{ "cssVars": { "theme": { "r": "clamp(1px, 2px)" } } }`,
+		`{ "cssVars": { "theme": { "r": "clamp(1px, 2px, 3px, 4px)" } } }`,
+		`{ "cssVars": { "theme": { "r": "calc(10px / 0)" } } }`,
+		`{ "cssVars": { "theme": { "r": "calc(10px+2px)" } } }`,
+		`{ "cssVars": { "theme": { "r": "calc(10em + 2px)" } } }`,
+		`{ "cssVars": { "theme": { "font-weight-bad": "bold" } } }`,
+		`{ "cssVars": { "theme": { "a": "var(--b)", "b": "var(--a)" } } }`,
+	} {
+		if _, err := ParseTheme([]byte(bad)); err == nil {
+			t.Errorf("expected error for %s", bad)
+		}
+	}
+}
+
+func TestThemeSyntaxGroupParsing(t *testing.T) {
+	th, err := ParseTheme([]byte(`{ "cssVars": {
+		"theme": {
+			"font-weight-semibold": "600",
+			"brand-kw": "#d73a49",
+			"syntax": {
+				"keyword": { "color": "var(--brand-kw)", "font_weight": "var(--font-weight-semibold)" },
+				"comment": { "color": "#6a737d", "font_style": "italic" },
+				"operator": { "color": "#005cc5" }
+			}
+		},
+		"dark": {
+			"syntax": {
+				"keyword": { "color": "#ff7b72" },
+				"comment": { "font_style": "normal" }
+			}
+		}
+	} }`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := th.Light.Color("syntax-keyword"); c != RGB(0xd73a49) {
+		t.Errorf("light syntax-keyword = %#x", c)
+	}
+	if c, _ := th.Dark.Color("syntax-keyword"); c != RGB(0xff7b72) {
+		t.Errorf("dark syntax-keyword = %#x", c)
+	}
+	if th.Tokens["syntax-keyword-font-weight"] != "600" {
+		t.Errorf("syntax-keyword-font-weight = %q", th.Tokens["syntax-keyword-font-weight"])
+	}
+	// Non-color style tokens: dark overrides theme.
+	if th.Tokens["syntax-comment-italic"] != "0" {
+		t.Errorf("syntax-comment-italic = %q, want 0", th.Tokens["syntax-comment-italic"])
+	}
+	// Syntax colors work as Tailwind classes too.
+	env := classEnv{palette: &th.Light, theme: th, tw: th.tailwind()}
+	s, _, _ := th.tailwind().parseFor("text-syntax-keyword text-syntax-operator", th, hostColors{}).resolve(&env)
+	if s.Color != RGB(0x005cc5) {
+		t.Errorf("text-syntax-operator = %#x", s.Color)
+	}
+
+	// YAML syntax group works as well.
+	yth, err := ParseTheme([]byte("light:\n  syntax:\n    keyword:\n      color: \"#112233\"\n      font_weight: 700\ndark:\n  syntax:\n    keyword:\n      color: \"#aabbcc\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := yth.Light.Color("syntax-keyword"); c != RGB(0x112233) {
+		t.Errorf("yaml light syntax-keyword = %#x", c)
+	}
+	if c, _ := yth.Dark.Color("syntax-keyword"); c != RGB(0xaabbcc) {
+		t.Errorf("yaml dark syntax-keyword = %#x", c)
+	}
+	if yth.Tokens["syntax-keyword-font-weight"] != "700" {
+		t.Errorf("yaml syntax-keyword-font-weight = %q", yth.Tokens["syntax-keyword-font-weight"])
+	}
+
+	for _, bad := range []string{
+		`{ "cssVars": { "light": { "syntax": { "tag": { "color": "red" } } } } }`,
+		`{ "cssVars": { "light": { "syntax": { "string": { "color": "red", "font_style": "oblique" } } } } }`,
+		`{ "cssVars": { "light": { "syntax": { "string": { "font_weight": 0 } } } } }`,
+		`{ "cssVars": { "light": { "syntax": { "string": { "unknown": "x" } } } } }`,
+		`{ "cssVars": { "light": { "syntax": { "string": { "color": "not-a-color" } } } } }`,
+	} {
+		if _, err := ParseTheme([]byte(bad)); err == nil {
+			t.Errorf("expected error for %s", bad)
+		}
+	}
+}

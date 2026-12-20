@@ -522,8 +522,11 @@ type runtime struct {
 	accentColor Color
 	accentTheme *Theme
 	// dynamicThemes are the themes asking for dynamic colors in dynamicColors, by the theme set (Scope.Theme).
-	dynamicThemes     map[*Theme]*Theme
-	dynamicColors     DynamicColors
+	dynamicThemes map[*Theme]*Theme
+	dynamicColors DynamicColors
+	// hostThemes are the themes overlaid with host non-color tokens for hostThemeID (Scope.Theme).
+	hostThemes        map[*Theme]*Theme
+	hostThemeID       uint64
 	subtreeTheme      bool
 	subtreeAppearance bool
 	// confined is set once a scope is confined (Scope.Confine), as apps without one skip finding its frames and its owners (confinement).

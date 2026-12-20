@@ -935,6 +935,7 @@ func initUtilityFamilies() {
 			return set1(func(s *Style) { s.Perspective = p }), false
 		}},
 		// Transitions and animation.
+		{"transition-", false, (*tailwindTheme).transitionDecl},
 		{"duration-", false, millis(func(tr *Transition, d time.Duration) { tr.Duration = d })},
 		{"delay-", false, millis(func(tr *Transition, d time.Duration) { tr.Delay = d })},
 		{"ease-", false, func(t *tailwindTheme, v string, _ bool) (classDecl, bool) {
@@ -1484,6 +1485,79 @@ func millis(set func(tr *Transition, d time.Duration)) func(*tailwindTheme, stri
 	}
 }
 
+// transitionDecl parses arbitrary transition-[...] CSS property lists.
+func (t *tailwindTheme) transitionDecl(v string, _ bool) (classDecl, bool) {
+	a, ok := arbitrary(v)
+	if !ok {
+		return nil, false
+	}
+	props, ok := parseTransitionProperties(a)
+	if !ok {
+		return nil, false
+	}
+	if props == 0 {
+		return set1(func(s *Style) { s.Transition = Transition{} }), false
+	}
+	return set1(func(s *Style) {
+		s.Transition.Properties = props
+		if s.Transition.Duration == 0 {
+			s.Transition.Duration = t.duration
+		}
+		if s.Transition.Easing == (Curve{}) {
+			s.Transition.Easing = t.curve
+		}
+	}), false
+}
+
+// parseTransitionProperties maps a comma-separated CSS transition-property list
+// to NSGo's TransitionProperty bitmask. Empty or unknown names return false.
+func parseTransitionProperties(s string) (TransitionProperty, bool) {
+	var bits TransitionProperty
+	count := 0
+	for raw := range strings.SplitSeq(s, ",") {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			return 0, false
+		}
+		count++
+		switch name {
+		case "all":
+			bits |= TransitionOpacity | TransitionBackground | TransitionTransform | TransitionBorder | TransitionShadow | TransitionFilter | TransitionClipPath | TransitionLayout
+		case "none":
+			// Clears transitions when alone.
+		case "background-color", "backgroundColor", "background":
+			bits |= TransitionBackground
+		case "color", "colors", "text-decoration-color", "fill", "stroke",
+			"--tw-gradient-from", "--tw-gradient-via", "--tw-gradient-to":
+			bits |= TransitionBackground | TransitionBorder
+		case "border-color", "borderColor", "outline-color", "outlineColor",
+			"border-radius", "borderRadius", "border-width", "borderWidth",
+			"outline-width", "outlineWidth", "outline-offset", "outlineOffset":
+			bits |= TransitionBorder
+		case "opacity":
+			bits |= TransitionOpacity
+		case "transform", "translate", "scale", "rotate":
+			bits |= TransitionTransform
+		case "box-shadow", "boxShadow", "shadow":
+			bits |= TransitionShadow
+		case "filter":
+			bits |= TransitionFilter
+		case "clip-path", "clipPath":
+			bits |= TransitionClipPath
+		case "width", "height", "min-width", "minWidth", "max-width", "maxWidth",
+			"min-height", "minHeight", "max-height", "maxHeight",
+			"top", "right", "bottom", "left", "inset", "margin", "padding", "gap":
+			bits |= TransitionLayout
+		case "mask-image", "maskImage", "-webkit-mask-image", "mask",
+			"backdrop-filter", "display", "visibility", "content-visibility", "overlay", "pointer-events":
+			// Recognized CSS properties that do not animate natively.
+		default:
+			return 0, false
+		}
+	}
+	return bits, count > 0
+}
+
 func objectFitOf(v string) (ResizeMode, bool) {
 	switch v {
 	case "contain":
@@ -1576,12 +1650,24 @@ func blendModeOf(v string) (BlendMode, bool) {
 	return 0, false
 }
 
-// font parses font-*: a weight, a family, or an arbitrary one of them.
+// font parses font-*: a weight, a family, a theme token or an arbitrary one of them.
 func (t *tailwindTheme) font(v string, _ bool) (classDecl, bool) {
 	if w, ok := t.weights[v]; ok {
 		return set1(func(s *Style) { s.FontWeight = w }), false
 	}
 	if f, ok := t.fonts[v]; ok {
+		if v == "sans" || v == "mono" {
+			t.sawStep = true
+			tokName := "font-" + v
+			reads := t.hasFontToken(tokName)
+			return func(s *Style, _ *classProps, env *classEnv) {
+				if tf, ok := t.tokenFont(env, tokName); ok {
+					s.FontFamily = tf
+					return
+				}
+				s.FontFamily = f
+			}, reads
+		}
 		return set1(func(s *Style) { s.FontFamily = f }), false
 	}
 	if a, ok := arbitrary(v); ok {
@@ -1592,20 +1678,33 @@ func (t *tailwindTheme) font(v string, _ bool) (classDecl, bool) {
 		a = strings.TrimPrefix(a, "family-name:")
 		return set1(func(s *Style) { s.FontFamily = strings.Trim(a, `'"`) }), false
 	}
-	if name, ok := token(strings.Replace(v, "family-name:", "", 1)); ok {
-		return func(s *Style, _ *classProps, env *classEnv) {
-			if env.theme == nil {
-				return
-			}
-			switch f, ok := env.theme.Tokens[name]; {
-			case ok:
-				s.FontFamily = f
-			case name == "font-sans" && env.theme.Sans != "":
-				s.FontFamily = env.theme.Sans
-			case name == "font-mono" && env.theme.Mono != "":
-				s.FontFamily = env.theme.Mono
-			}
-		}, true
+	if hint, name, ok := typedToken(v); ok {
+		switch hint {
+		case "number", "weight":
+			return func(s *Style, _ *classProps, env *classEnv) {
+				if n, ok := t.tokenNumber(env, name); ok && n.value > 0 {
+					s.FontWeight = FontWeight(min(max(n.value, 1), 1000))
+				}
+			}, true
+		case "family-name":
+			return func(s *Style, _ *classProps, env *classEnv) {
+				if f, ok := t.tokenFont(env, name); ok {
+					s.FontFamily = f
+				}
+			}, true
+		case "":
+			return func(s *Style, _ *classProps, env *classEnv) {
+				if strings.HasPrefix(name, "font-weight-") || (!isFontFamilyToken(name) && t.hasTokenNumberInEnv(env, name)) {
+					if n, ok := t.tokenNumber(env, name); ok && n.value > 0 {
+						s.FontWeight = FontWeight(min(max(n.value, 1), 1000))
+					}
+					return
+				}
+				if f, ok := t.tokenFont(env, name); ok {
+					s.FontFamily = f
+				}
+			}, true
+		}
 	}
 	return nil, false
 }
@@ -1627,14 +1726,32 @@ func (t *tailwindTheme) textDecl(v string, _ bool) (classDecl, bool) {
 				return nil, false
 			}
 		}
-		return func(s *Style, p *classProps, _ *classEnv) {
-			s.FontSize = sz.size
-			// A size's own line height gives way to leading-*; one its
-			// modifier gives is the size's.
-			if hasLead || !p.leading {
-				s.LineHeight, s.LineHeightMultiple, s.LineHeightEm = exact, multiple, em
+		t.sawStep = true
+		sizeToken := "text-" + name
+		lhToken := "text-" + name + "--line-height"
+		reads := t.hasTokenNumber(sizeToken) || (!hasLead && t.hasTokenNumber(lhToken))
+		return func(s *Style, p *classProps, env *classEnv) {
+			size := sz.size
+			if n, ok := t.tokenNumber(env, sizeToken); ok && n.value >= 0 {
+				size = Points(n.value)
 			}
-		}, false
+			s.FontSize = size
+			// A size's own line height (or its theme token) gives way to
+			// leading-*; one its modifier gives is the size's.
+			if hasLead {
+				s.LineHeight, s.LineHeightMultiple, s.LineHeightEm = exact, multiple, em
+			} else if !p.leading {
+				if lh, ok := t.tokenNumber(env, lhToken); ok && lh.value >= 0 {
+					if lh.isUnitless() {
+						s.LineHeight, s.LineHeightMultiple, s.LineHeightEm = 0, lh.value, 0
+					} else {
+						s.LineHeight, s.LineHeightMultiple, s.LineHeightEm = Points(lh.value), 0, 0
+					}
+				} else {
+					s.LineHeight, s.LineHeightMultiple, s.LineHeightEm = exact, multiple, em
+				}
+			}
+		}, reads
 	}
 	if a, ok := arbitrary(v); ok {
 		if p, ok := t.length(strings.TrimPrefix(a, "length:")); ok {
@@ -1736,27 +1853,127 @@ func (t *tailwindTheme) trackingDecl(v string, neg bool) (classDecl, bool) {
 	return func(_ *Style, p *classProps, _ *classEnv) { p.trackingEm, p.hasTracking = em, true }, false
 }
 
+// typedToken reads a theme token variable with an optional CSS type hint:
+// (--name), (length:--name), (number:--name), (weight:--name), (family-name:--name).
+func typedToken(v string) (hint, name string, ok bool) {
+	inner, ok := strings.CutPrefix(v, "(")
+	if !ok || !strings.HasSuffix(inner, ")") {
+		return "", "", false
+	}
+	inner = strings.TrimSuffix(inner, ")")
+	if n, has := strings.CutPrefix(inner, "--"); has && n != "" {
+		return "", n, true
+	}
+	h, rest, has := strings.Cut(inner, ":")
+	if !has {
+		return "", "", false
+	}
+	n, has := strings.CutPrefix(rest, "--")
+	if !has || n == "" {
+		return "", "", false
+	}
+	return h, n, true
+}
+
 // token is a length the theme names, as a class names it: (--radius),
 // (length:--font-size). Theme.Radius is --radius when Tokens has none.
 func token(v string) (string, bool) {
-	name, ok := strings.CutPrefix(v, "(")
-	if !ok || !strings.HasSuffix(name, ")") {
+	hint, name, ok := typedToken(v)
+	if !ok || (hint != "" && hint != "length") {
 		return "", false
 	}
-	name = strings.TrimPrefix(strings.TrimSuffix(name, ")"), "length:")
-	return strings.CutPrefix(name, "--")
+	return name, true
+}
+
+// tokenLookup returns the raw non-color token value for name from host over theme.
+func tokenRaw(theme *Theme, host hostColors, name string) (string, bool) {
+	if host.tokens != nil {
+		if v, ok := host.tokens[name]; ok {
+			return v, true
+		}
+	}
+	if theme != nil && theme.Tokens != nil {
+		if v, ok := theme.Tokens[name]; ok {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// hasTokenNumber reports whether the parsed subtree's theme or host tokens
+// define a non-negative number for name.
+func (t *tailwindTheme) hasTokenNumber(name string) bool {
+	raw, ok := tokenRaw(t.palette, t.hostColors, name)
+	if !ok {
+		return false
+	}
+	n, ok := evalTokenNumber(raw, t.rem, t.palette.tokenLookup(t.hostColors.tokens))
+	return ok && n.value >= 0
+}
+
+func (t *tailwindTheme) hasTokenNumberInEnv(env *classEnv, name string) bool {
+	if env == nil {
+		return false
+	}
+	_, ok := t.tokenNumber(env, name)
+	return ok
+}
+
+// tokenNumber resolves a numeric/length token name in env (host over theme).
+func (t *tailwindTheme) tokenNumber(env *classEnv, name string) (tokenNumber, bool) {
+	if env == nil {
+		return tokenNumber{}, false
+	}
+	raw, ok := tokenRaw(env.theme, env.hostColors, name)
+	if !ok {
+		return tokenNumber{}, false
+	}
+	return evalTokenNumber(raw, t.rem, env.theme.tokenLookup(env.hostColors.tokens))
+}
+
+func (t *tailwindTheme) hasFontToken(name string) bool {
+	if _, ok := tokenRaw(t.palette, t.hostColors, name); ok {
+		return true
+	}
+	if t.palette != nil {
+		if name == "font-sans" && t.palette.Sans != "" {
+			return true
+		}
+		if name == "font-mono" && t.palette.Mono != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *tailwindTheme) tokenFont(env *classEnv, name string) (string, bool) {
+	if env == nil || !isFontFamilyToken(name) && strings.HasPrefix(name, "font-weight-") {
+		return "", false
+	}
+	if f, ok := tokenRaw(env.theme, env.hostColors, name); ok && f != "" {
+		return f, true
+	}
+	if env.theme != nil {
+		if name == "font-sans" && env.theme.Sans != "" {
+			return env.theme.Sans, true
+		}
+		if name == "font-mono" && env.theme.Mono != "" {
+			return env.theme.Mono, true
+		}
+	}
+	return "", false
 }
 
 // tokenLength resolves token name in env, false when the theme has no
 // such length.
 func (t *tailwindTheme) tokenLength(env *classEnv, name string) (Points, bool) {
-	if env.theme == nil {
+	if env == nil {
 		return 0, false
 	}
-	if v, ok := env.theme.Tokens[name]; ok {
-		return t.length(v)
+	if n, ok := t.tokenNumber(env, name); ok {
+		return Points(n.value), true
 	}
-	if name == "radius" {
+	if name == "radius" && env.theme != nil {
 		return env.theme.Radius, true
 	}
 	return 0, false
@@ -1767,57 +1984,72 @@ func (t *tailwindTheme) rounded(v string, _ bool) (classDecl, bool) {
 	corners := map[string][]int{"": {0, 1, 2, 3}, "-t": {0, 1}, "-r": {1, 2}, "-b": {2, 3}, "-l": {0, 3},
 		"-s": {0, 3}, "-e": {1, 2}, "-tl": {0}, "-tr": {1}, "-br": {2}, "-bl": {3}, "-ss": {0}, "-se": {1},
 		"-ee": {2}, "-es": {3}}
-	side, size := v, ""
+	side, size := "", ""
+	matchedSide := false
 	for s := range corners {
 		if s == "" {
 			continue
 		}
 		if v == s || strings.HasPrefix(v, s+"-") {
-			if len(s) > len(side) || side == v {
-				side, size = s, strings.TrimPrefix(strings.TrimPrefix(v, s), "-")
+			if !matchedSide || len(s) > len(side) {
+				side, size, matchedSide = s, strings.TrimPrefix(strings.TrimPrefix(v, s), "-"), true
 			}
 		}
 	}
-	if side == v {
-		side, size = "", strings.TrimPrefix(v, "-")
+	if !matchedSide {
 		if v != "" && v[0] != '-' {
 			return nil, false
 		}
+		side, size = "", strings.TrimPrefix(v, "-")
 	}
 	which := corners[side]
+	physical := side != "" && !strings.ContainsAny(side[1:2], "se")
 	if name, ok := token(size); ok {
-		physical := side != "" && !strings.ContainsAny(side[1:2], "se")
 		return func(s *Style, _ *classProps, env *classEnv) {
 			if r, ok := t.tokenLength(env, name); ok {
 				setCorners(s, which, r, physical && env.rtl)
 			}
 		}, true
 	}
-	var r Points
 	switch size {
-	case "":
-		r = t.radius["sm"]
 	case "none":
-		r = 0
+		return roundedStatic(which, physical, 0)
 	case "full":
-		r = 9999
-	default:
-		var ok bool
-		if r, ok = t.radius[size]; !ok {
-			a, isArb := arbitrary(size)
-			if !isArb {
-				return nil, false
-			}
-			if r, ok = t.length(a); !ok || r < 0 {
-				return nil, false
-			}
-		}
+		return roundedStatic(which, physical, 9999)
 	}
+	step := size
+	if step == "" {
+		step = "sm"
+	}
+	if defR, ok := t.radius[step]; ok {
+		t.sawStep = true
+		tokName := "radius-" + step
+		reads := t.hasTokenNumber(tokName)
+		return func(s *Style, _ *classProps, env *classEnv) {
+			r := defR
+			if n, ok := t.tokenNumber(env, tokName); ok && n.value >= 0 {
+				r = Points(n.value)
+			}
+			setCorners(s, which, r, physical && env.rtl)
+		}, reads || physical
+	}
+	a, isArb := arbitrary(size)
+	if !isArb {
+		return nil, false
+	}
+	r, ok := t.length(a)
+	if !ok || r < 0 {
+		return nil, false
+	}
+	return roundedStatic(which, physical, r)
+}
+
+func roundedStatic(which []int, physical bool, r Points) (classDecl, bool) {
 	if len(which) == 4 {
 		return set1(func(s *Style) { s.CornerRadius, s.CornerRadii = r, Corners{} }), false
 	}
 	// Physical corners swap right to left, as layout swaps them back.
-	if side != "" && !strings.ContainsAny(side[1:2], "se") {
+	if physical {
 		return func(s *Style, _ *classProps, env *classEnv) { setCorners(s, which, r, env.rtl) }, true
 	}
 	return set1(func(s *Style) { setCorners(s, which, r, false) }), false

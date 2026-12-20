@@ -930,3 +930,182 @@ func TestFontSmoothingClassesAreInherited(t *testing.T) {
 	want(t, "subpixel-antialiased under antialiased", antialiased(styled(t, "subpixel-antialiased"), inherited), false)
 	want(t, "default", antialiased(Style{}, textFields{}), false)
 }
+
+func TestNamedStepsReadThemeTokensAndLineHeights(t *testing.T) {
+	// Bare `radius` alone does not affect `rounded` or `rounded-md` and keeps env false.
+	base := DefaultTheme().Clone()
+	base.Tokens = map[string]string{"radius": "10px"}
+	for _, cls := range []string{"rounded-md", "rounded", "text-sm", "text-sm/6"} {
+		if l := defaultTailwindTheme().parseFor(cls, base, hostColors{}); l.env {
+			t.Errorf("%q unexpectedly marked env=true without step token", cls)
+		}
+	}
+	baseEnv := twEnv()
+	baseEnv.theme = base
+	want(t, "default rounded-md", styled(t, "rounded-md", baseEnv).CornerRadius, Points(6))
+	want(t, "default rounded", styled(t, "rounded", baseEnv).CornerRadius, Points(4))
+	want(t, "default text-sm", styled(t, "text-sm", baseEnv).FontSize, Points(14))
+
+	// Theme with radius-<step>, text-<step>, text-<step>--line-height and font-weight-*.
+	th, err := ParseTheme([]byte(`{ "cssVars": { "theme": {
+		"radius": "0.625rem",
+		"radius-sm": "calc(var(--radius) - 4px)",
+		"radius-md": "calc(var(--radius) - 2px)",
+		"radius-card": "20px",
+		"text-sm": "13px",
+		"text-sm--line-height": "18px",
+		"text-base--line-height": "1.6",
+		"text-lg": "17px",
+		"text-lg--line-height": "calc(25.5px / 17px)",
+		"text-ui": "15px",
+		"font-weight-medium": "500",
+		"font-display": "Newsreader"
+	} } }`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := twEnv()
+	env.theme = th
+	env.palette = &th.Light
+	// Non-step tokens do not invent new step classes.
+	want(t, "non-step unknown", len(th.tailwind().parseFor("rounded-card text-ui", th, hostColors{}).unknown), 2)
+	// Step tokens mark env=true when active.
+	for _, cls := range []string{"rounded-md", "rounded", "text-sm", "text-base"} {
+		if l := th.tailwind().parseFor(cls, th, hostColors{}); !l.env {
+			t.Errorf("%q did not mark env=true with active step token", cls)
+		}
+	}
+	want(t, "rounded-md", styled(t, "rounded-md", env).CornerRadius, Points(8))
+	want(t, "rounded (bare -> sm)", styled(t, "rounded", env).CornerRadius, Points(6))
+	want(t, "rounded-t (bare -> sm)", styled(t, "rounded-t", env).CornerRadii, Corners{TopLeft: 6, TopRight: 6})
+	want(t, "rounded-tl-md", styled(t, "rounded-tl-md", env).CornerRadii, Corners{TopLeft: 8})
+	want(t, "rounded-b-md", styled(t, "rounded-b-md", env).CornerRadii, Corners{BottomRight: 8, BottomLeft: 8})
+	want(t, "rounded-lg unset stays default", styled(t, "rounded-lg", env).CornerRadius, Points(8))
+	want(t, "rounded-none unchanged", styled(t, "rounded-none", env).CornerRadius, Points(0))
+	want(t, "rounded-full unchanged", styled(t, "rounded-full", env).CornerRadius, Points(9999))
+
+	// Text size and line-height tokens (length vs unitless).
+	sm := styled(t, "text-sm", env)
+	want(t, "text-sm size", sm.FontSize, Points(13))
+	want(t, "text-sm exact line height", [2]any{sm.LineHeight, sm.LineHeightMultiple}, [2]any{Points(18), float32(0)})
+	smMod := styled(t, "text-sm/6", env)
+	want(t, "text-sm/6 modifier wins", [2]any{smMod.FontSize, smMod.LineHeight}, [2]any{Points(13), Points(24)})
+	smLeadBefore := styled(t, "leading-tight text-sm", env)
+	want(t, "leading-tight before text-sm wins", [3]any{smLeadBefore.FontSize, smLeadBefore.LineHeightMultiple, smLeadBefore.LineHeight}, [3]any{Points(13), float32(1.25), Points(0)})
+	smLeadAfter := styled(t, "text-sm leading-7", env)
+	want(t, "leading-7 after text-sm wins", smLeadAfter.LineHeight, Points(28))
+
+	// Line-height token alone (without text-base token) keeps default size and uses multiple.
+	tb := styled(t, "text-base", env)
+	want(t, "text-base default size + unitless lh", [3]any{tb.FontSize, tb.LineHeight, tb.LineHeightMultiple}, [3]any{Points(16), Points(0), float32(1.6)})
+	// length / length yields unitless multiple.
+	tl := styled(t, "text-lg", env)
+	want(t, "text-lg size + ratio lh", [3]any{tl.FontSize, tl.LineHeight, tl.LineHeightMultiple}, [3]any{Points(17), Points(0), float32(1.5)})
+
+	// Font weight and font family variable tokens.
+	want(t, "font-(number:--font-weight-medium)", styled(t, "font-(number:--font-weight-medium)", env).FontWeight, FontWeight(500))
+	want(t, "font-(weight:--font-weight-medium)", styled(t, "font-(weight:--font-weight-medium)", env).FontWeight, FontWeight(500))
+	want(t, "font-(--font-weight-medium)", styled(t, "font-(--font-weight-medium)", env).FontWeight, FontWeight(500))
+	want(t, "font-(family-name:--font-display)", styled(t, "font-(family-name:--font-display)", env).FontFamily, "Newsreader")
+	want(t, "font-(--font-display)", styled(t, "font-(--font-display)", env).FontFamily, "Newsreader")
+
+	// Precedence: theme token > Theme.Tailwind step > Tailwind default.
+	ext, err := ParseTailwind([]byte(`{ "radius": { "md": 11, "card": 14 }, "fontSize": { "sm": [15, 1.4], "ui": [12, 1.2] } }`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	extTh := th.Clone()
+	extTh.Tailwind = ext
+	extEnv := twEnv()
+	extEnv.tw = ext.t
+	extEnv.theme = extTh
+	extEnv.palette = &extTh.Light
+	want(t, "token wins over Theme.Tailwind radius-md", styled(t, "rounded-md", extEnv).CornerRadius, Points(8))
+	want(t, "token wins over Theme.Tailwind radius-card", styled(t, "rounded-card", extEnv).CornerRadius, Points(20))
+	want(t, "token wins over Theme.Tailwind text-sm", styled(t, "text-sm", extEnv).FontSize, Points(13))
+	want(t, "token wins over Theme.Tailwind text-ui", styled(t, "text-ui", extEnv).FontSize, Points(15))
+
+	// Runtime SetTheme and host SetTokens updates on mounted nodes that started with DefaultTheme.
+	var rootScope *Scope
+	h := newHost(t, Size{Width: 390, Height: 844}, func(cx *Scope) Node {
+		rootScope = cx
+		cx.SetTheme(nil)
+		return View{TestID: "box", Class: "rounded-md", Children: []Node{
+			Text{TestID: "txt", Class: "text-sm", Content: "hi"},
+		}}
+	})
+	h.commit()
+	want(t, "initial rounded-md", h.find("box").style.CornerRadius, Points(6))
+	want(t, "initial text-sm size", h.find("txt").style.FontSize, Points(14))
+
+	rootScope.SetTheme(th)
+	h.commit()
+	want(t, "after SetTheme rounded-md", h.find("box").style.CornerRadius, Points(8))
+	want(t, "after SetTheme text-sm size", h.find("txt").style.FontSize, Points(13))
+	want(t, "after SetTheme text-sm lh", h.find("txt").style.LineHeight, Points(18))
+
+	// Flipping line height from length (18px) to unitless (1.5) re-resolves.
+	thUnitless := th.Clone()
+	thUnitless.Tokens["text-sm--line-height"] = "1.5"
+	rootScope.SetTheme(thUnitless)
+	h.commit()
+	want(t, "flipped unitless lh", [2]any{h.find("txt").style.LineHeight, h.find("txt").style.LineHeightMultiple}, [2]any{Points(0), float32(1.5)})
+
+	// Host token overrides win over theme tokens.
+	h.tree.SetTokens(Tokens{Values: map[string]string{
+		"radius-md":            "12px",
+		"text-sm":              "15px",
+		"text-sm--line-height": "22px",
+	}})
+	h.drain()
+	h.commit()
+	want(t, "host rounded-md", h.find("box").style.CornerRadius, Points(12))
+	want(t, "host text-sm", [2]any{h.find("txt").style.FontSize, h.find("txt").style.LineHeight}, [2]any{Points(15), Points(22)})
+
+	// Clearing host tokens and theme restores Tailwind defaults.
+	h.tree.SetTokens(Tokens{})
+	rootScope.SetTheme(nil)
+	h.drain()
+	h.commit()
+	want(t, "restored rounded-md", h.find("box").style.CornerRadius, Points(6))
+	want(t, "restored text-sm", h.find("txt").style.FontSize, Points(14))
+}
+
+func TestArbitraryTransitionProperties(t *testing.T) {
+	tr := styled(t, "transition-[transform,box-shadow]").Transition
+	want(t, "default duration", tr.Duration, 150*time.Millisecond)
+	want(t, "transform|shadow", tr.Properties, TransitionTransform|TransitionShadow)
+
+	tr = styled(t, "transition-[transform,_box-shadow] duration-200 ease-out delay-50").Transition
+	want(t, "duration", tr.Duration, 200*time.Millisecond)
+	want(t, "delay", tr.Delay, 50*time.Millisecond)
+	want(t, "easing", tr.Easing, Curve{X1: 0, Y1: 0, X2: 0.2, Y2: 1})
+	want(t, "props", tr.Properties, TransitionTransform|TransitionShadow)
+
+	want(t, "clip-path", styled(t, "transition-[clip-path]").Transition.Properties, TransitionClipPath)
+	want(t, "filter", styled(t, "transition-[filter]").Transition.Properties, TransitionFilter)
+	want(t, "border-radius,opacity", styled(t, "transition-[border-radius,opacity]").Transition.Properties, TransitionBorder|TransitionOpacity)
+	want(t, "width,height", styled(t, "transition-[width,height]").Transition.Properties, TransitionLayout)
+
+	// Later arbitrary utility overrides earlier transition-all.
+	want(t, "override transition-all", styled(t, "transition-all transition-[transform,box-shadow]").Transition.Properties, TransitionTransform|TransitionShadow)
+
+	// none or non-animatable properties clear the transition.
+	want(t, "transition-[none]", styled(t, "transition-all transition-[none]").Transition, Transition{})
+	want(t, "transition-[pointer-events]", styled(t, "transition-all transition-[pointer-events]").Transition, Transition{})
+	want(t, "transition-[mask-image]", styled(t, "transition-all transition-[mask-image]").Transition, Transition{})
+	want(t, "transition-none after arbitrary", styled(t, "transition-[transform,box-shadow] transition-none").Transition, Transition{})
+
+	for _, bad := range []string{
+		"transition-[]",
+		"transition-[bogus]",
+		"transition-[transform,bogus]",
+		"transition-[transform,]",
+		"-transition-[transform]",
+		"transition-foo",
+	} {
+		if got := unknownOf(defaultTailwindTheme(), bad); !slices.Equal(got, []string{bad}) {
+			t.Errorf("%q: unknown = %v, want [%s]", bad, got, bad)
+		}
+	}
+}

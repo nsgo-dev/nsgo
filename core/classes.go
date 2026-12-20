@@ -133,7 +133,7 @@ func (t *Tree) setClasses(n *node, class string) {
 	if class == "" {
 		// A node that follows the environment keeps following it, with
 		// no classes, so classes set again do not follow it twice.
-		if n.cls == nil || !n.hasFlag(flagClassEnvBound) {
+		if n.cls == nil || (!n.hasFlag(flagClassEnvBound) && !n.hasFlag(flagClassThemeBound)) {
 			n.cls = nil
 			n.flags &^= flagClassShared
 			t.trackClassRelations(n)
@@ -166,6 +166,9 @@ func (t *Tree) setClasses(n *node, class string) {
 		if (l.env || len(l.unknown) > 0 || hasEnvSpans(n)) && !n.hasFlag(flagClassEnvBound) {
 			n.flags |= flagClassEnvBound
 			t.followEnv(n)
+		} else if (l.stepTokens || hasStepSpans(n)) && !n.hasFlag(flagClassEnvBound) && !n.hasFlag(flagClassThemeBound) {
+			n.flags |= flagClassThemeBound
+			t.followTheme(n)
 		}
 		return
 	}
@@ -200,10 +203,13 @@ func (t *Tree) setClasses(n *node, class string) {
 	if (!deferPositional && !deferPeer) || c.related {
 		t.resolveClasses(n)
 	}
-	// A replacement theme may define a previously unknown color.
+	// A replacement theme may define a previously unknown color or step token.
 	if (l.env || len(l.unknown) > 0 || hasEnvSpans(n)) && !n.hasFlag(flagClassEnvBound) {
 		n.flags |= flagClassEnvBound
 		t.followEnv(n)
+	} else if (l.stepTokens || hasStepSpans(n)) && !n.hasFlag(flagClassEnvBound) && !n.hasFlag(flagClassThemeBound) {
+		n.flags |= flagClassThemeBound
+		t.followTheme(n)
 	}
 }
 
@@ -245,7 +251,9 @@ func (t *Tree) followSpanClasses(n *node) {
 	if !tailwindEnabled {
 		return
 	}
-	if !hasEnvSpans(n) {
+	envSpans := hasEnvSpans(n)
+	stepSpans := !envSpans && hasStepSpans(n)
+	if !envSpans && !stepSpans {
 		return
 	}
 	if n.cls == nil {
@@ -253,10 +261,38 @@ func (t *Tree) followSpanClasses(n *node) {
 		n.cls = t.resolveSharedClasses(t.rt.parseClasses(&env, " "), &env)
 		n.flags |= flagClassShared
 	}
-	if !n.hasFlag(flagClassEnvBound) {
+	if envSpans && !n.hasFlag(flagClassEnvBound) {
 		n.flags |= flagClassEnvBound
 		t.followEnv(n)
+	} else if stepSpans && !n.hasFlag(flagClassEnvBound) && !n.hasFlag(flagClassThemeBound) {
+		n.flags |= flagClassThemeBound
+		t.followTheme(n)
 	}
+}
+
+// followTheme resolves n's classes again only when its subtree theme or host
+// tokens change, so named radius/text steps follow SetTheme and SetTokens
+// without subscribing to window resizes or appearance switches.
+func (t *Tree) followTheme(n *node) {
+	if !tailwindEnabled {
+		return
+	}
+	first := true
+	t.within(n.owner, func() {
+		n.owner.renderEffect(func() {
+			o := n.owner
+			_ = o.Theme()
+			_ = o.Env().tokens.Get()
+			if first {
+				first = false
+				return
+			}
+			if n.hasFlag(flagClassEnvBound) {
+				return
+			}
+			t.reapplyEnvClasses(n, t.classEnvUntracked(n))
+		})
+	})
 }
 
 // followEnv resolves n's classes again whenever the environment they
@@ -275,44 +311,48 @@ func (t *Tree) followEnv(n *node) {
 				first = false
 				return
 			}
-			c := n.cls
-			if c == nil || n.deleted {
-				return
-			}
-			if n.created {
-				env.rtl = n.rtl
-			}
-			if n.hasFlag(flagClassShared) {
-				l := c.list
-				reparsed := false
-				if !l.parsedFor(&env) {
-					l = t.rt.parseClasses(&env, l.class)
-					t.rt.reportUnknown(l)
-					reparsed = true
-				}
-				n.cls = t.resolveSharedClasses(l, &env)
-				if reparsed {
-					t.trackClassRelations(n)
-				}
-				if l.spacing {
-					t.queueClassKids(n)
-				}
-			} else {
-				c.env = env
-				if !c.list.parsedFor(&env) {
-					c.list = t.rt.parseClasses(&env, c.list.class)
-					t.rt.reportUnknown(c.list)
-					t.trackClassRelations(n)
-				}
-				t.resolveClasses(n)
-			}
-			t.resolveSpanClasses(n)
-			if t.restyle(n) {
-				t.markLayout(n)
-			}
-			t.restyleGroup(n)
+			t.reapplyEnvClasses(n, env)
 		})
 	})
+}
+
+func (t *Tree) reapplyEnvClasses(n *node, env classEnv) {
+	c := n.cls
+	if c == nil || n.deleted {
+		return
+	}
+	if n.created {
+		env.rtl = n.rtl
+	}
+	if n.hasFlag(flagClassShared) {
+		l := c.list
+		reparsed := false
+		if !l.parsedFor(&env) {
+			l = t.rt.parseClasses(&env, l.class)
+			t.rt.reportUnknown(l)
+			reparsed = true
+		}
+		n.cls = t.resolveSharedClasses(l, &env)
+		if reparsed {
+			t.trackClassRelations(n)
+		}
+		if l.spacing {
+			t.queueClassKids(n)
+		}
+	} else {
+		c.env = env
+		if !c.list.parsedFor(&env) {
+			c.list = t.rt.parseClasses(&env, c.list.class)
+			t.rt.reportUnknown(c.list)
+			t.trackClassRelations(n)
+		}
+		t.resolveClasses(n)
+	}
+	t.resolveSpanClasses(n)
+	if t.restyle(n) {
+		t.markLayout(n)
+	}
+	t.restyleGroup(n)
 }
 
 // classEnvUntracked reads classEnv without tracking signals or allocating a closure.
@@ -627,6 +667,18 @@ func hasEnvSpans(n *node) bool {
 	}
 	for _, sp := range n.text.spans {
 		if sp.cls != nil && (sp.cls.list.env || len(sp.cls.list.unknown) > 0) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasStepSpans(n *node) bool {
+	if n.text == nil {
+		return false
+	}
+	for _, sp := range n.text.spans {
+		if sp.cls != nil && sp.cls.list.stepTokens {
 			return true
 		}
 	}

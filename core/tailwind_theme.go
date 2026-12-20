@@ -8,9 +8,10 @@ import (
 // tailwindTheme is what classes resolve against: Tailwind CSS 4's default
 // theme (theme.css), as NSH's tailwind/theme.rs has it, in points.
 type tailwindTheme struct {
-	// palette and hostColors are set only on a parser's local copy, never on the shared Tailwind theme. They supply the current subtree's color names.
+	// palette, hostColors and sawStep are set only on a parser's local copy, never on the shared Tailwind theme. They supply the current subtree's color and token names.
 	palette     *Theme
 	hostColors  hostColors
+	sawStep     bool
 	spacing     Points // one spacing step: p-1
 	rem         Points
 	colors      map[string]Color

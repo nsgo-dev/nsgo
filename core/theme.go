@@ -3,7 +3,9 @@ package core
 import (
 	"fmt"
 	"maps"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core/internal/parse"
@@ -142,8 +144,8 @@ type Theme struct {
 	Radius      Points
 	Sans, Mono  string
 	// Tokens are the theme's design tokens that are no colors, by name:
-	// lengths ("12px") and font families, as a shadcn/ui theme file's
-	// theme section names them.
+	// lengths ("12px"), numbers ("500", "1.5") and font families, as a
+	// shadcn/ui theme file's theme section names them.
 	Tokens map[string]string
 	// Tailwind is the Tailwind theme the subtree's classes resolve
 	// against; nil is Tailwind's default.
@@ -306,15 +308,43 @@ func ParseTheme(data []byte) (*Theme, error) {
 			t.Mono = s
 		}
 	}
+	if rawSyntax := root["syntax"]; rawSyntax != nil {
+		group, ok := rawSyntax.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("core: theme: syntax must be a map")
+		}
+		flat := map[string]string{}
+		if err := readSyntaxGroup("syntax", group, flat); err != nil {
+			return nil, fmt.Errorf("core: theme: %w", err)
+		}
+		if err := t.readVars(flat, nil, nil); err != nil {
+			return nil, err
+		}
+	}
 	for _, m := range []struct {
 		p    *Palette
 		name string
 	}{{&t.Light, "light"}, {&t.Dark, "dark"}} {
-		colors, err := parse.StringMap(root[m.name], m.name)
+		if root[m.name] == nil {
+			continue
+		}
+		sec, err := readThemeSection(root[m.name], m.name)
 		if err != nil {
 			return nil, fmt.Errorf("core: theme: %w", err)
 		}
-		for name, v := range colors {
+		for _, name := range slices.Sorted(maps.Keys(sec)) {
+			v := sec[name]
+			if isSyntaxStyleToken(name) {
+				n, ok := evalTokenNumber(v, 16, nil)
+				if !ok {
+					return nil, fmt.Errorf("core: theme: %s.%s: invalid number %q", m.name, name, v)
+				}
+				if t.Tokens == nil {
+					t.Tokens = map[string]string{}
+				}
+				t.Tokens[name] = formatTokenNumber(n)
+				continue
+			}
 			c, err := ParseColor(v)
 			if err != nil {
 				return nil, fmt.Errorf("core: theme: %s.%s: %w", m.name, name, err)
@@ -327,15 +357,15 @@ func ParseTheme(data []byte) (*Theme, error) {
 		if !ok {
 			return nil, fmt.Errorf("core: theme: cssVars must be a map")
 		}
-		themeVars, err := parse.StringMap(vars["theme"], "cssVars.theme")
+		themeVars, err := readThemeSection(vars["theme"], "cssVars.theme")
 		if err != nil {
 			return nil, fmt.Errorf("core: theme: %w", err)
 		}
-		lightVars, err := parse.StringMap(vars["light"], "cssVars.light")
+		lightVars, err := readThemeSection(vars["light"], "cssVars.light")
 		if err != nil {
 			return nil, fmt.Errorf("core: theme: %w", err)
 		}
-		darkVars, err := parse.StringMap(vars["dark"], "cssVars.dark")
+		darkVars, err := readThemeSection(vars["dark"], "cssVars.dark")
 		if err != nil {
 			return nil, fmt.Errorf("core: theme: %w", err)
 		}
@@ -348,6 +378,143 @@ func ParseTheme(data []byte) (*Theme, error) {
 	return t, nil
 }
 
+// isFontFamilyToken reports whether a theme token name is a font family rather
+// than a font weight: Tailwind 4 splits --font-* (families) and --font-weight-* (numbers).
+func isFontFamilyToken(name string) bool {
+	return strings.HasPrefix(name, "font-") && !strings.HasPrefix(name, "font-weight-")
+}
+
+// isSyntaxKey reports whether key is one of GPUI Kit / NSH's syntax highlight keys.
+func isSyntaxKey(key string) bool {
+	switch key {
+	case "comment", "keyword", "string", "number", "title", "attribute", "type", "operator":
+		return true
+	}
+	return false
+}
+
+func isSyntaxColorToken(name string) bool {
+	k, ok := strings.CutPrefix(name, "syntax-")
+	return ok && isSyntaxKey(k)
+}
+
+func isSyntaxStyleToken(name string) bool {
+	rest, ok := strings.CutPrefix(name, "syntax-")
+	if !ok {
+		return false
+	}
+	if k, ok := strings.CutSuffix(rest, "-italic"); ok {
+		return isSyntaxKey(k)
+	}
+	if k, ok := strings.CutSuffix(rest, "-font-weight"); ok {
+		return isSyntaxKey(k)
+	}
+	return false
+}
+
+// readThemeSection reads a theme or cssVars section map, flattening an optional
+// syntax group into syntax-<key>, syntax-<key>-italic and syntax-<key>-font-weight tokens.
+func readThemeSection(v any, section string) (map[string]string, error) {
+	if v == nil {
+		return nil, nil
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%s must be a map", section)
+	}
+	out := make(map[string]string, len(m))
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		val := m[k]
+		if k == "syntax" {
+			if val == nil {
+				continue
+			}
+			group, ok := val.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("%s.syntax must be a map", section)
+			}
+			if err := readSyntaxGroup(section+".syntax", group, out); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if val == nil {
+			out[k] = ""
+			continue
+		}
+		switch s := val.(type) {
+		case string:
+			out[k] = s
+		case int, float64, bool:
+			out[k] = fmt.Sprint(s)
+		default:
+			return nil, fmt.Errorf("%s.%s must be a string", section, k)
+		}
+	}
+	return out, nil
+}
+
+// readSyntaxGroup flattens a theme's syntax group into flat CSS token entries.
+func readSyntaxGroup(at string, group map[string]any, out map[string]string) error {
+	for _, key := range slices.Sorted(maps.Keys(group)) {
+		if !isSyntaxKey(key) {
+			return fmt.Errorf("%s.%s: unknown syntax key", at, key)
+		}
+		raw := group[key]
+		if raw == nil {
+			continue
+		}
+		fields, ok := raw.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%s.%s must be a map", at, key)
+		}
+		for _, field := range slices.Sorted(maps.Keys(fields)) {
+			fv := fields[field]
+			if fv == nil {
+				continue
+			}
+			switch field {
+			case "color":
+				s, ok := fv.(string)
+				if !ok {
+					return fmt.Errorf("%s.%s.color must be a string", at, key)
+				}
+				out["syntax-"+key] = s
+			case "font_style":
+				s, ok := fv.(string)
+				if !ok || (s != "italic" && s != "normal") {
+					return fmt.Errorf("%s.%s.font_style must be \"italic\" or \"normal\"", at, key)
+				}
+				if s == "italic" {
+					out["syntax-"+key+"-italic"] = "1"
+				} else {
+					out["syntax-"+key+"-italic"] = "0"
+				}
+			case "font_weight":
+				switch w := fv.(type) {
+				case int:
+					if w < 1 || w > 1000 {
+						return fmt.Errorf("%s.%s.font_weight out of range: %d", at, key, w)
+					}
+					out["syntax-"+key+"-font-weight"] = strconv.Itoa(w)
+				case float64:
+					if math.IsNaN(w) || math.IsInf(w, 0) || w < 1 || w > 1000 {
+						return fmt.Errorf("%s.%s.font_weight out of range: %v", at, key, w)
+					}
+					out["syntax-"+key+"-font-weight"] = strconv.FormatFloat(w, 'f', -1, 64)
+				case string:
+					out["syntax-"+key+"-font-weight"] = w
+				default:
+					return fmt.Errorf("%s.%s.font_weight must be a number", at, key)
+				}
+			default:
+				return fmt.Errorf("%s.%s.%s: unknown syntax field", at, key, field)
+			}
+		}
+	}
+	return nil
+}
+
 // readVars sets t from a shadcn/ui theme's CSS variables.
 func (t *Theme) readVars(theme, light, dark map[string]string) error {
 	lightVars := maps.Clone(theme)
@@ -357,11 +524,64 @@ func (t *Theme) readVars(theme, light, dark map[string]string) error {
 	maps.Copy(lightVars, light)
 	darkVars := maps.Clone(lightVars)
 	maps.Copy(darkVars, dark)
+	baseLookup := func(vars map[string]string) func(string) (string, bool) {
+		return func(name string) (string, bool) {
+			if v, ok := vars[name]; ok {
+				return v, true
+			}
+			if t.Tokens != nil {
+				if v, ok := t.Tokens[name]; ok {
+					return v, true
+				}
+			}
+			if name == "radius" {
+				return formatTokenNumber(tokenNumber{value: float32(t.Radius), kind: tokenNumberLength}), true
+			}
+			return "", false
+		}
+	}
 	for _, a := range []struct {
 		p    *Palette
 		vars map[string]string
 	}{{&t.Light, lightVars}, {&t.Dark, darkVars}} {
-		for name := range a.vars {
+		lookup := baseLookup(a.vars)
+		for _, name := range slices.Sorted(maps.Keys(a.vars)) {
+			raw := a.vars[name]
+			if isFontFamilyToken(name) {
+				v, err := resolveVar(a.vars, name, 0)
+				if err != nil {
+					return fmt.Errorf("core: theme: --%s: %w", name, err)
+				}
+				if t.Tokens == nil {
+					t.Tokens = map[string]string{}
+				}
+				t.Tokens[name] = v
+				continue
+			}
+			if isSyntaxStyleToken(name) || strings.HasPrefix(name, "font-weight-") {
+				n, ok := evalTokenNumber(raw, 16, lookup)
+				if !ok {
+					return fmt.Errorf("core: theme: --%s: invalid number %q", name, raw)
+				}
+				if t.Tokens == nil {
+					t.Tokens = map[string]string{}
+				}
+				t.Tokens[name] = formatTokenNumber(n)
+				continue
+			}
+			if n, ok := evalTokenNumber(raw, 16, lookup); ok {
+				if isSyntaxColorToken(name) {
+					return fmt.Errorf("core: theme: --%s: expected a CSS color, got %q", name, raw)
+				}
+				if t.Tokens == nil {
+					t.Tokens = map[string]string{}
+				}
+				t.Tokens[name] = formatTokenNumber(n)
+				continue
+			}
+			if isNumberExpr(raw) {
+				return fmt.Errorf("core: theme: --%s: invalid number expression %q", name, raw)
+			}
 			v, err := resolveVar(a.vars, name, 0)
 			if err != nil {
 				return fmt.Errorf("core: theme: --%s: %w", name, err)
@@ -370,18 +590,18 @@ func (t *Theme) readVars(theme, light, dark map[string]string) error {
 				a.p.SetColor(name, c)
 				continue
 			}
-			if a.p == &t.Light {
-				if t.Tokens == nil {
-					t.Tokens = map[string]string{}
-				}
-				t.Tokens[name] = v
+			if isSyntaxColorToken(name) {
+				return fmt.Errorf("core: theme: --%s: invalid color %q", name, v)
 			}
+			if t.Tokens == nil {
+				t.Tokens = map[string]string{}
+			}
+			t.Tokens[name] = v
 		}
 	}
 	if r, ok := t.Tokens["radius"]; ok {
-		var px float32
-		if _, err := fmt.Sscanf(strings.TrimSuffix(r, "px"), "%g", &px); err == nil {
-			t.Radius = Points(px)
+		if n, ok := evalTokenNumber(r, 16, t.tokenLookup(nil)); ok && n.value >= 0 {
+			t.Radius = Points(n.value)
 		}
 	}
 	if s, ok := t.Tokens["font-sans"]; ok {
@@ -391,6 +611,452 @@ func (t *Theme) readVars(theme, light, dark map[string]string) error {
 		t.Mono = m
 	}
 	return nil
+}
+
+// tokenNumberKind distinguishes CSS lengths ("20px", "1.25rem") from unitless
+// numbers ("1.4286", "500") so text-<step>--line-height can apply exact points
+// or a font-size multiple; mixed expressions (like calc(4px + 1)) stay lengths.
+type tokenNumberKind uint8
+
+const (
+	tokenNumberUnitless tokenNumberKind = iota
+	tokenNumberLength
+	tokenNumberMixed
+)
+
+type tokenNumber struct {
+	value float32
+	kind  tokenNumberKind
+}
+
+func (n tokenNumber) isUnitless() bool { return n.kind == tokenNumberUnitless }
+
+func (a tokenNumberKind) same(b tokenNumberKind) tokenNumberKind {
+	if a == b && (a == tokenNumberLength || a == tokenNumberUnitless) {
+		return a
+	}
+	return tokenNumberMixed
+}
+
+func (a tokenNumberKind) mulDiv(b tokenNumberKind, div bool) tokenNumberKind {
+	if !div {
+		switch {
+		case a == tokenNumberUnitless && b == tokenNumberUnitless:
+			return tokenNumberUnitless
+		case (a == tokenNumberLength && b == tokenNumberUnitless) || (a == tokenNumberUnitless && b == tokenNumberLength):
+			return tokenNumberLength
+		default:
+			return tokenNumberMixed
+		}
+	}
+	switch {
+	case a == tokenNumberUnitless && b == tokenNumberUnitless:
+		return tokenNumberUnitless
+	case a == tokenNumberLength && b == tokenNumberUnitless:
+		return tokenNumberLength
+	case a == tokenNumberLength && b == tokenNumberLength:
+		return tokenNumberUnitless
+	default:
+		return tokenNumberMixed
+	}
+}
+
+func formatTokenNumber(n tokenNumber) string {
+	s := strconv.FormatFloat(float64(n.value), 'f', -1, 32)
+	if s == "-0" {
+		s = "0"
+	}
+	if n.isUnitless() {
+		return s
+	}
+	return s + "px"
+}
+
+func isNumberExpr(s string) bool {
+	s = strings.TrimSpace(s)
+	for _, prefix := range []string{"calc(", "min(", "max(", "clamp("} {
+		if len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+const maxTokenExprDepth = 16
+
+// evalTokenNumber evaluates a CSS number or length token: literals (px, rem,
+// pt or unitless), var(--name[, fallback]), calc(), min(), max() and clamp().
+func evalTokenNumber(input string, rem Points, lookup func(name string) (string, bool)) (tokenNumber, bool) {
+	if rem <= 0 {
+		rem = 16
+	}
+	p := tokenNumberParser{
+		input:  input,
+		rem:    rem,
+		lookup: lookup,
+	}
+	return p.parseValue()
+}
+
+type tokenNumberParser struct {
+	input  string
+	pos    int
+	rem    Points
+	lookup func(name string) (string, bool)
+	seen   map[string]bool
+	depth  int
+}
+
+func (p *tokenNumberParser) skipWS() {
+	for p.pos < len(p.input) && isCSSSpace(p.input[p.pos]) {
+		p.pos++
+	}
+}
+
+func (p *tokenNumberParser) hasPrefixCI(prefix string) bool {
+	return len(p.input)-p.pos >= len(prefix) && strings.EqualFold(p.input[p.pos:p.pos+len(prefix)], prefix)
+}
+
+func (p *tokenNumberParser) parseValue() (tokenNumber, bool) {
+	p.skipWS()
+	var n tokenNumber
+	var ok bool
+	switch {
+	case p.hasPrefixCI("calc("):
+		n, ok = p.parseGroup(len("calc("))
+	case p.hasPrefixCI("min("):
+		n, ok = p.parseComparison("min", len("min("))
+	case p.hasPrefixCI("max("):
+		n, ok = p.parseComparison("max", len("max("))
+	case p.hasPrefixCI("clamp("):
+		n, ok = p.parseComparison("clamp", len("clamp("))
+	case p.hasPrefixCI("var("):
+		n, ok = p.parseVar()
+	default:
+		n, ok = p.parseSignedLiteral()
+	}
+	if !ok {
+		return tokenNumber{}, false
+	}
+	p.skipWS()
+	return n, p.pos == len(p.input)
+}
+
+func (p *tokenNumberParser) parseGroup(openLen int) (tokenNumber, bool) {
+	if p.depth >= maxTokenExprDepth {
+		return tokenNumber{}, false
+	}
+	p.pos += openLen
+	p.depth++
+	n, ok := p.parseAddSub()
+	p.depth--
+	if !ok {
+		return tokenNumber{}, false
+	}
+	p.skipWS()
+	if p.pos >= len(p.input) || p.input[p.pos] != ')' {
+		return tokenNumber{}, false
+	}
+	p.pos++
+	return n, true
+}
+
+func (p *tokenNumberParser) parseAddSub() (tokenNumber, bool) {
+	acc, ok := p.parseMulDiv()
+	if !ok {
+		return tokenNumber{}, false
+	}
+	for {
+		beforeWS := p.pos
+		p.skipWS()
+		if p.pos >= len(p.input) || (p.input[p.pos] != '+' && p.input[p.pos] != '-') {
+			p.pos = beforeWS
+			break
+		}
+		// CSS calc() requires whitespace on both sides of binary + and -.
+		if p.pos == beforeWS {
+			return tokenNumber{}, false
+		}
+		op := p.input[p.pos]
+		p.pos++
+		afterOp := p.pos
+		p.skipWS()
+		if p.pos == afterOp {
+			return tokenNumber{}, false
+		}
+		rhs, ok := p.parseMulDiv()
+		if !ok {
+			return tokenNumber{}, false
+		}
+		var next float64
+		if op == '+' {
+			next = float64(acc.value) + float64(rhs.value)
+		} else {
+			next = float64(acc.value) - float64(rhs.value)
+		}
+		if math.IsNaN(next) || math.IsInf(next, 0) {
+			return tokenNumber{}, false
+		}
+		acc = tokenNumber{value: float32(next), kind: acc.kind.same(rhs.kind)}
+	}
+	return acc, true
+}
+
+func (p *tokenNumberParser) parseMulDiv() (tokenNumber, bool) {
+	acc, ok := p.parsePrimary()
+	if !ok {
+		return tokenNumber{}, false
+	}
+	for {
+		saved := p.pos
+		p.skipWS()
+		if p.pos >= len(p.input) || (p.input[p.pos] != '*' && p.input[p.pos] != '/') {
+			p.pos = saved
+			break
+		}
+		op := p.input[p.pos]
+		p.pos++
+		rhs, ok := p.parsePrimary()
+		if !ok {
+			return tokenNumber{}, false
+		}
+		if op == '/' && rhs.value == 0 {
+			return tokenNumber{}, false
+		}
+		var next float64
+		if op == '*' {
+			next = float64(acc.value) * float64(rhs.value)
+		} else {
+			next = float64(acc.value) / float64(rhs.value)
+		}
+		if math.IsNaN(next) || math.IsInf(next, 0) {
+			return tokenNumber{}, false
+		}
+		acc = tokenNumber{value: float32(next), kind: acc.kind.mulDiv(rhs.kind, op == '/')}
+	}
+	return acc, true
+}
+
+func (p *tokenNumberParser) parsePrimary() (tokenNumber, bool) {
+	p.skipWS()
+	switch {
+	case p.hasPrefixCI("calc("):
+		return p.parseGroup(len("calc("))
+	case p.hasPrefixCI("min("):
+		return p.parseComparison("min", len("min("))
+	case p.hasPrefixCI("max("):
+		return p.parseComparison("max", len("max("))
+	case p.hasPrefixCI("clamp("):
+		return p.parseComparison("clamp", len("clamp("))
+	case p.hasPrefixCI("var("):
+		return p.parseVar()
+	case p.pos < len(p.input) && p.input[p.pos] == '(':
+		return p.parseGroup(1)
+	default:
+		return p.parseSignedLiteral()
+	}
+}
+
+func (p *tokenNumberParser) parseComparison(fn string, openLen int) (tokenNumber, bool) {
+	if p.depth >= maxTokenExprDepth {
+		return tokenNumber{}, false
+	}
+	p.pos += openLen
+	p.depth++
+	var args []tokenNumber
+	ok := false
+	for {
+		arg, argOK := p.parseAddSub()
+		if !argOK {
+			break
+		}
+		args = append(args, arg)
+		p.skipWS()
+		if p.pos >= len(p.input) {
+			break
+		}
+		if p.input[p.pos] == ',' {
+			p.pos++
+			continue
+		}
+		if p.input[p.pos] == ')' {
+			p.pos++
+			ok = true
+			break
+		}
+		break
+	}
+	p.depth--
+	if !ok || len(args) == 0 {
+		return tokenNumber{}, false
+	}
+	kind := args[0].kind
+	for _, a := range args[1:] {
+		kind = kind.same(a.kind)
+	}
+	switch fn {
+	case "min":
+		v := args[0].value
+		for _, a := range args[1:] {
+			v = min(v, a.value)
+		}
+		return tokenNumber{value: v, kind: kind}, true
+	case "max":
+		v := args[0].value
+		for _, a := range args[1:] {
+			v = max(v, a.value)
+		}
+		return tokenNumber{value: v, kind: kind}, true
+	case "clamp":
+		if len(args) != 3 {
+			return tokenNumber{}, false
+		}
+		// CSS: the minimum wins when the bounds cross.
+		v := max(args[0].value, min(args[1].value, args[2].value))
+		return tokenNumber{value: v, kind: kind}, true
+	}
+	return tokenNumber{}, false
+}
+
+func (p *tokenNumberParser) parseVar() (tokenNumber, bool) {
+	if p.depth >= maxTokenExprDepth {
+		return tokenNumber{}, false
+	}
+	start := p.pos + len("var(")
+	for start < len(p.input) && isCSSSpace(p.input[start]) {
+		start++
+	}
+	if !strings.HasPrefix(p.input[start:], "--") {
+		return tokenNumber{}, false
+	}
+	end, name, fallback, ok := varCallAt(p.input, start+2)
+	if !ok {
+		return tokenNumber{}, false
+	}
+	p.pos = end
+	if isFontFamilyToken(name) {
+		return tokenNumber{}, false
+	}
+	if p.lookup != nil {
+		if raw, found := p.lookup(name); found {
+			if p.seen[name] {
+				return tokenNumber{}, false
+			}
+			if p.seen == nil {
+				p.seen = map[string]bool{}
+			}
+			p.seen[name] = true
+			sub := tokenNumberParser{
+				input:  raw,
+				rem:    p.rem,
+				lookup: p.lookup,
+				seen:   p.seen,
+				depth:  p.depth + 1,
+			}
+			n, ok := sub.parseValue()
+			delete(p.seen, name)
+			return n, ok
+		}
+	}
+	if fallback == "" {
+		return tokenNumber{}, false
+	}
+	sub := tokenNumberParser{
+		input:  fallback,
+		rem:    p.rem,
+		lookup: p.lookup,
+		seen:   p.seen,
+		depth:  p.depth + 1,
+	}
+	return sub.parseValue()
+}
+
+func (p *tokenNumberParser) parseSignedLiteral() (tokenNumber, bool) {
+	p.skipWS()
+	start := p.pos
+	if p.pos < len(p.input) && (p.input[p.pos] == '+' || p.input[p.pos] == '-') {
+		p.pos++
+	}
+	digitsStart := p.pos
+	hasDigits := false
+	for p.pos < len(p.input) && '0' <= p.input[p.pos] && p.input[p.pos] <= '9' {
+		p.pos++
+		hasDigits = true
+	}
+	if p.pos < len(p.input) && p.input[p.pos] == '.' {
+		dot := p.pos
+		p.pos++
+		frac := false
+		for p.pos < len(p.input) && '0' <= p.input[p.pos] && p.input[p.pos] <= '9' {
+			p.pos++
+			frac = true
+		}
+		if !frac {
+			p.pos = dot
+		} else {
+			hasDigits = true
+		}
+	}
+	if !hasDigits || p.pos == digitsStart {
+		return tokenNumber{}, false
+	}
+	if p.pos < len(p.input) && (p.input[p.pos] == 'e' || p.input[p.pos] == 'E') {
+		expPos := p.pos
+		p.pos++
+		if p.pos < len(p.input) && (p.input[p.pos] == '+' || p.input[p.pos] == '-') {
+			p.pos++
+		}
+		expDigits := false
+		for p.pos < len(p.input) && '0' <= p.input[p.pos] && p.input[p.pos] <= '9' {
+			p.pos++
+			expDigits = true
+		}
+		if !expDigits {
+			p.pos = expPos
+		}
+	}
+	f, err := strconv.ParseFloat(p.input[start:p.pos], 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return tokenNumber{}, false
+	}
+	unitStart := p.pos
+	for p.pos < len(p.input) && (isWordByte(p.input[p.pos]) || p.input[p.pos] == '%') {
+		p.pos++
+	}
+	unit := p.input[unitStart:p.pos]
+	switch strings.ToLower(unit) {
+	case "":
+		return tokenNumber{value: float32(f), kind: tokenNumberUnitless}, true
+	case "px":
+		return tokenNumber{value: float32(f), kind: tokenNumberLength}, true
+	case "rem":
+		return tokenNumber{value: float32(f * float64(p.rem)), kind: tokenNumberLength}, true
+	case "pt":
+		return tokenNumber{value: float32(f * (4.0 / 3.0)), kind: tokenNumberLength}, true
+	default:
+		return tokenNumber{}, false
+	}
+}
+
+// tokenLookup looks up a non-color token by name in host over t, falling back to
+// t.Radius for "radius".
+func (t *Theme) tokenLookup(host map[string]string) func(string) (string, bool) {
+	return func(name string) (string, bool) {
+		if host != nil {
+			if v, ok := host[name]; ok {
+				return v, true
+			}
+		}
+		if t != nil {
+			if v, ok := t.Tokens[name]; ok {
+				return v, true
+			}
+			if name == "radius" {
+				return formatTokenNumber(tokenNumber{value: float32(t.Radius), kind: tokenNumberLength}), true
+			}
+		}
+		return "", false
+	}
 }
 
 // replaceVarRefs returns v with each var(--name) and var(--name,
@@ -451,6 +1117,46 @@ func varRefAt(v string, i int) (end int, name, fallback string, ok bool) {
 		return 0, "", "", false
 	}
 	return k + close + 1, name, v[k : k+close], true
+}
+
+// varCallAt is varRefAt allowing balanced parentheses in the fallback
+// (such as var(--missing, calc(4px + 2px))), used by tokenNumberParser.
+func varCallAt(v string, i int) (end int, name, fallback string, ok bool) {
+	j := i
+	for j < len(v) && (isWordByte(v[j]) || v[j] == '-') {
+		j++
+	}
+	if j == i {
+		return 0, "", "", false
+	}
+	name = v[i:j]
+	if j < len(v) && v[j] == ')' {
+		return j + 1, name, "", true
+	}
+	k := j
+	for k < len(v) && isCSSSpace(v[k]) {
+		k++
+	}
+	if k == len(v) || v[k] != ',' {
+		return 0, "", "", false
+	}
+	k++
+	for k < len(v) && isCSSSpace(v[k]) {
+		k++
+	}
+	depth := 0
+	for end := k; end < len(v); end++ {
+		switch v[end] {
+		case '(':
+			depth++
+		case ')':
+			if depth == 0 {
+				return end + 1, name, strings.TrimSpace(v[k:end]), true
+			}
+			depth--
+		}
+	}
+	return 0, "", "", false
 }
 
 // isWordByte reports whether c is a letter, a digit or an underscore.
@@ -529,18 +1235,60 @@ func (cx *Scope) SetSubtreeAppearance(a Appearance) {
 }
 
 // Theme returns the theme of cx's subtree: the nearest SetTheme's, else
-// DefaultTheme (adopting Env.AccentColor when the platform reports one). Host
-// tokens reach its colors through Palette. A binding that reads it runs again
-// when it changes.
+// DefaultTheme (adopting Env.AccentColor when the platform reports one), with
+// any host non-color tokens overlaid. Host color tokens reach its colors
+// through Palette. A binding that reads it runs again when it changes.
 func (cx *Scope) Theme() *Theme {
+	var base *Theme
 	for s := cx.current(); s != nil; s = s.parent {
 		if sig, ok := s.values[scopeTheme{}].(*Signal[*Theme]); ok {
 			if t := sig.Get(); t != nil {
-				return cx.dynamicTheme(t)
+				base = cx.dynamicTheme(t)
+				break
 			}
 		}
 	}
-	return cx.systemDefaultTheme()
+	if base == nil {
+		base = cx.systemDefaultTheme()
+	}
+	return cx.hostTheme(base)
+}
+
+// hostTheme overlays the embedding host's non-color tokens onto t, cached per
+// host token set so repeated reads share one *Theme pointer.
+func (cx *Scope) hostTheme(t *Theme) *Theme {
+	tok := cx.Env().tokens.Get()
+	if len(tok.tokens) == 0 {
+		return t
+	}
+	rt := cx.rt
+	if rt.hostThemeID != tok.id || len(rt.hostThemes) >= 16 {
+		rt.hostThemeID, rt.hostThemes = tok.id, nil
+	}
+	if h := rt.hostThemes[t]; h != nil {
+		return h
+	}
+	h := t.Clone()
+	if h.Tokens == nil {
+		h.Tokens = make(map[string]string, len(tok.tokens))
+	}
+	maps.Copy(h.Tokens, tok.tokens)
+	if r, ok := h.Tokens["radius"]; ok {
+		if n, ok := evalTokenNumber(r, 16, h.tokenLookup(nil)); ok && n.value >= 0 {
+			h.Radius = Points(n.value)
+		}
+	}
+	if s, ok := h.Tokens["font-sans"]; ok {
+		h.Sans = s
+	}
+	if m, ok := h.Tokens["font-mono"]; ok {
+		h.Mono = m
+	}
+	if rt.hostThemes == nil {
+		rt.hostThemes = map[*Theme]*Theme{}
+	}
+	rt.hostThemes[t] = h
+	return h
 }
 
 // systemDefaultTheme returns DefaultTheme, with its accent family derived from
@@ -705,13 +1453,15 @@ func (rt *runtime) defaultTheme() *Theme {
 	return rt.theme
 }
 
-// hostColors are a host's Tokens read as colors. id tells one set from another, for the classes parsed with it; the zero set has id 0.
+// hostColors are a host's Tokens read as colors and non-color tokens. id tells
+// one set from another, for the classes parsed with it; the zero set has id 0.
 type hostColors struct {
 	id           uint64
 	values, dark map[string]Color
+	tokens       map[string]string
 }
 
-func (h hostColors) any() bool { return len(h.values) > 0 || len(h.dark) > 0 }
+func (h hostColors) any() bool { return len(h.values) > 0 || len(h.dark) > 0 || len(h.tokens) > 0 }
 
 // has reports whether the tokens name a color in either appearance.
 func (h hostColors) has(name string) bool {
@@ -731,21 +1481,54 @@ func (h hostColors) apply(p *Palette, dark bool) {
 	}
 }
 
-// parseTokens reads t's colors; a value that is no color is dropped.
+// parseTokens reads t's colors and non-color tokens (lengths, numbers and font
+// families); unreadable values are dropped.
 func parseTokens(t Tokens) hostColors {
-	read := func(m map[string]string) map[string]Color {
-		var out map[string]Color
+	var values, dark map[string]Color
+	var tokens map[string]string
+	combined := maps.Clone(t.Values)
+	if combined == nil {
+		combined = map[string]string{}
+	}
+	maps.Copy(combined, t.Dark)
+	lookup := func(name string) (string, bool) {
+		v, ok := combined[name]
+		return v, ok
+	}
+	readColors := func(m map[string]string, dst *map[string]Color) {
 		for name, v := range m {
-			c, err := ParseColor(v)
-			if err != nil {
+			if isFontFamilyToken(name) {
+				if tokens == nil {
+					tokens = map[string]string{}
+				}
+				tokens[name] = v
 				continue
 			}
-			if out == nil {
-				out = map[string]Color{}
+			if c, err := ParseColor(v); err == nil {
+				if *dst == nil {
+					*dst = map[string]Color{}
+				}
+				(*dst)[name] = c
+				continue
 			}
-			out[name] = c
+			if n, ok := evalTokenNumber(v, 16, lookup); ok {
+				if tokens == nil {
+					tokens = map[string]string{}
+				}
+				tokens[name] = formatTokenNumber(n)
+				continue
+			}
+			// Keep calc()/min()/max()/clamp()/var() expressions that may reference
+			// a token defined by the app's own theme.
+			if isNumberExpr(v) || strings.HasPrefix(strings.TrimSpace(v), "var(") {
+				if tokens == nil {
+					tokens = map[string]string{}
+				}
+				tokens[name] = v
+			}
 		}
-		return out
 	}
-	return hostColors{values: read(t.Values), dark: read(t.Dark)}
+	readColors(t.Values, &values)
+	readColors(t.Dark, &dark)
+	return hostColors{values: values, dark: dark, tokens: tokens}
 }
