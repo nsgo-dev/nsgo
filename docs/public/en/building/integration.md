@@ -31,7 +31,7 @@ file_types:
     # mime: [application/json]     # existing MIME types; otherwise inferred on Linux
     # platforms: [macos]           # the platforms that register it, of macos, ios, windows and linux; all by default
   # - name: Project Folder
-  #   folders: true                # opens folders (macOS public.folder with Alternate rank; Linux inode/directory)
+  #   folders: true                # opens folders (macOS public.folder with Alternate rank; Linux inode/directory; a Windows installer's "Open with" on folders)
 ```
 
 The app hears them with `desktop.OnOpenFiles`, also when it is already running:
@@ -43,7 +43,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - On macOS, Windows and Linux, existing file and folder paths (and local `file://` URLs) among the launch arguments open (including direct executable starts on macOS, which hand off to an already-running instance); `nsgo.LaunchFiles(parse)` lets a command-line app decide which arguments are files.
 - To forward custom CLI flags or actions (such as `--new-tab --working-directory=/path`) to the running desktop instance as well as on first launch, pass `nsgo.LaunchData(parse)` to `nsgo.Run` and receive the bytes with `desktop.OnLaunchData(cx, fn)`. Returning an error from `parse` prints it to stderr and exits non-zero without handing off; returning non-empty bytes delivers them before `desktop.OnOpenFiles` and `desktop.OnOpenLinks` and suppresses the default `desktop.OnReopen`. In headless tests, `app.Launch` simulates a desktop handoff.
 - iOS copies documents into temporary files; move them to `cx.DataDir()` to keep them.
-- `desktop.AddRecentFile` adds to Open Recent and the Jump List. For project folders, declare an entry with `folders: true` so macOS records them in File › Open Recent and the Dock menu (`LSHandlerRank: Alternate` keeps Finder from claiming folders) and Linux adds `inode/directory` to the desktop entry so folders opened from the file manager or passed as launch arguments reach `desktop.OnOpenFiles`; Linux `GtkRecentManager` already records folders, while Windows Jump Lists show folders only for apps registered as folder handlers.
+- `desktop.AddRecentFile` adds to Open Recent and the Jump List. For project folders, declare an entry with `folders: true` so macOS records them in File › Open Recent and the Dock menu (`LSHandlerRank: Alternate` keeps Finder from claiming folders) Linux adds `inode/directory` to the desktop entry, and the Windows installer adds "Open with" the app to Explorer's menu of every folder, which upgrades and the uninstaller remove, so folders opened from the file manager or passed as launch arguments reach `desktop.OnOpenFiles`; Linux `GtkRecentManager` already records folders, while Windows Jump Lists show folders only for apps registered as folder handlers.
 - `desktop.SetDockMenu` sets actions on the app's Dock or taskbar icon.
 - `desktop.SetAppIcon` changes the running app's icon in the Dock or on its windows' taskbar buttons, and `nil` restores the packaged one; it lasts until the app quits, so set it again at launch, and `desktop.CanSetAppIcon` is false on Linux.
 

@@ -188,7 +188,7 @@ func Run(m Manifest) int {
 			if err := RemoveLegacyUpdater(dir, m); err != nil {
 				return err
 			}
-			if err := registerDeclarations(m, dir); err != nil {
+			if err := registerDeclarations(m, dir, openWithLabel(m, uint16(language))); err != nil {
 				return err
 			}
 			if err := shortcuts(m, dir, desktop, false); err != nil {

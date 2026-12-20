@@ -109,7 +109,7 @@ func main() {
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	openAssociation(t, prog, path)
+	openAssociation(t, prog, "open", path)
 	got, err := os.ReadFile(result)
 	if err != nil {
 		t.Fatal(err)
@@ -180,8 +180,8 @@ func main() {
 	}
 }
 
-// openAssociation uses Explorer's class selection without changing the user's default handler or showing an Open With chooser.
-func openAssociation(t *testing.T, progID, file string) {
+// openAssociation runs verb of a class, as Explorer's menu does, without changing the user's default handler or showing an Open With chooser.
+func openAssociation(t *testing.T, progID, verb, file string) {
 	t.Helper()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -203,7 +203,7 @@ func openAssociation(t *testing.T, progID, file string) {
 		HotKey                            uint32
 		Icon, Process                     windows.Handle
 	}
-	info := shellExecuteInfo{Mask: 0x541, Show: 0, File: windows.StringToUTF16Ptr(file), Class: windows.StringToUTF16Ptr(progID), Verb: windows.StringToUTF16Ptr("open")}
+	info := shellExecuteInfo{Mask: 0x541, Show: 0, File: windows.StringToUTF16Ptr(file), Class: windows.StringToUTF16Ptr(progID), Verb: windows.StringToUTF16Ptr(verb)}
 	info.Size = uint32(unsafe.Sizeof(info))
 	ok, _, err := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW").Call(uintptr(unsafe.Pointer(&info)))
 	if ok == 0 {
@@ -213,6 +213,116 @@ func openAssociation(t *testing.T, progID, file string) {
 	if state, err := windows.WaitForSingleObject(info.Process, 10000); err != nil || state != windows.WAIT_OBJECT_0 {
 		windows.TerminateProcess(info.Process, 1)
 		t.Fatalf("document app did not exit: %d, %v", state, err)
+	}
+}
+
+// TestWindowsFolderVerbNative installs an app whose file type opens folders, opens a spaced/Unicode folder through the verb Explorer's folder menu shows, and checks that an upgrade without the type and the uninstaller remove the verb, but not another copy's.
+func TestWindowsFolderVerbNative(t *testing.T) {
+	if os.Getenv("NSGO_FILE_ASSOCIATIONS") == "" {
+		t.Skip("set NSGO_FILE_ASSOCIATIONS=1 to test Windows install and uninstall")
+	}
+	t.Parallel()
+	dir, pkg, installed := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "installed app")
+	result := filepath.Join(t.TempDir(), "opened")
+	id := fmt.Sprintf("dev.nsgo.folders.%d", time.Now().UnixNano())
+	p := &project{Dir: dir, Name: "Folder App", ID: id, Version: "1.0.0", Release: true}
+	p.FileTypes = []fileType{{Name: "Project Folder", ID: "public.folder", Folders: true}}
+	writeFiles(t, dir, map[string]string{
+		"go.mod": "module folderverbtest\n\ngo 1.27.5\n",
+		"main.go": fmt.Sprintf(`package main
+import ("fmt"; "os"; "strings")
+func main() {
+  if len(os.Args) < 2 || strings.HasPrefix(os.Args[1], "--nsgo-") { return }
+  f, err := os.Create(%q); if err != nil { panic(err) }; defer f.Close()
+  for _, arg := range os.Args[1:] { fmt.Fprintln(f, arg) }
+}
+`, result),
+	})
+	if err := goBuild(t.Context(), p, filepath.Join(pkg, p.Name+".exe"), []string{"CGO_ENABLED=0"}); err != nil {
+		t.Fatal(err)
+	}
+	verb := `Software\Classes\Directory\shell\` + id
+	meta := `Software\Microsoft\Windows\CurrentVersion\Uninstall\` + id
+	t.Cleanup(func() {
+		for _, key := range []string{meta, verb} {
+			exec.Command("reg", "delete", `HKCU\`+key, "/f").Run()
+		}
+	})
+	read := func(key, name string) (string, error) {
+		k, err := registry.OpenKey(registry.CURRENT_USER, key, registry.QUERY_VALUE)
+		if err != nil {
+			return "", err
+		}
+		defer k.Close()
+		value, _, err := k.GetStringValue(name)
+		return value, err
+	}
+	install := func() {
+		t.Helper()
+		setup, err := buildWindowsInstaller(t.Context(), p, pkg, "x64")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(t.Context(), setup)
+		cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + setup + `" /S /LANG=1033 /D=` + installed}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("install: %v\n%s", err, out)
+		}
+	}
+	install()
+	if got, err := read(verb, ""); err != nil || got != "Open with Folder App" {
+		t.Fatalf("the folder verb is labelled %q, %v; want %q", got, err, "Open with Folder App")
+	}
+	folder := filepath.Join(t.TempDir(), "日本語 project")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	openAssociation(t, "Directory", id, folder)
+	got, err := os.ReadFile(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Split(strings.TrimSuffix(string(got), "\n"), "\n")
+	wantInfo, wantErr := os.Stat(folder)
+	gotInfo, gotErr := os.Stat(args[0])
+	if len(args) != 1 || wantErr != nil || gotErr != nil || !os.SameFile(wantInfo, gotInfo) {
+		t.Fatalf("the folder verb opened %q instead of %q: %v, %v", args, folder, gotErr, wantErr)
+	}
+	// An upgrade that no longer opens folders takes the verb away.
+	p.FileTypes = nil
+	install()
+	if _, err := read(verb+`\command`, ""); err == nil {
+		t.Fatal("an upgrade without folder types kept the folder verb")
+	}
+	// Another copy's verb, here a changed command, survives the uninstaller.
+	p.FileTypes = []fileType{{Name: "Project Folder", ID: "public.folder", Folders: true}}
+	install()
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, verb+`\command`, registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = k.SetStringValue("", `"foreign.exe" "%1"`)
+	k.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.CommandContext(t.Context(), filepath.Join(installed, "Uninstall.exe"), "/S").CombinedOutput(); err != nil {
+		t.Fatalf("uninstall: %v\n%s", err, out)
+	}
+	// The uninstaller's self-copy finishes after the launched one exits: wait for it to remove the uninstall entry.
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(25 * time.Millisecond) {
+		k, err := registry.OpenKey(registry.CURRENT_USER, meta, registry.READ)
+		if err != nil {
+			break
+		}
+		k.Close()
+	}
+	if k, err := registry.OpenKey(registry.CURRENT_USER, meta, registry.READ); err == nil {
+		k.Close()
+		t.Fatal("uninstall kept its entry")
+	}
+	if got, err := read(verb+`\command`, ""); err != nil || !strings.Contains(got, "foreign.exe") {
+		t.Errorf("uninstall removed another program's folder verb: %q, %v", got, err)
 	}
 }
 

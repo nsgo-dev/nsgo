@@ -53,6 +53,7 @@ func buildWindowsInstaller(ctx context.Context, p *project, dir, arch string) (s
 type windowsInstallerData struct {
 	Name, Version, Exe, Output, UninstallKey, Publisher string
 	ARM64, Command                                      bool
+	Folders                                             bool // a file type opens folders: Explorer's folder menu gets the app's verb
 	Files, Dirs, Excludes                               []string
 	FileTypes                                           []windowsInstallerFileType
 	URLSchemes                                          []string
@@ -80,6 +81,9 @@ func windowsInstallerPlan(_ context.Context, p *project, dir, arch string) (*win
 	}
 	d.URLSchemes = p.URLSchemes
 	for _, f := range p.FileTypes {
+		if f.Folders && f.On("windows") {
+			d.Folders = true
+		}
 		if f.Folders || !f.On("windows") {
 			continue
 		}

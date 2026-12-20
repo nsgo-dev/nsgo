@@ -31,7 +31,7 @@ file_types:
     # mime: [application/json]     # 已有的 MIME 类型；省略时 Linux 自行推断
     # platforms: [macos]           # 注册它的平台，可选 macos、ios、windows、linux；默认全部
   # - name: Project Folder
-  #   folders: true                # 支持打开文件夹（macOS 注册 Alternate 级别的 public.folder；Linux 添加 inode/directory）
+  #   folders: true                # 支持打开文件夹（macOS 注册 Alternate 级别的 public.folder；Linux 添加 inode/directory；Windows 安装程序在文件夹菜单加入“用…打开”）
 ```
 
 应用通过 `desktop.OnOpenFiles` 接收它们，应用已在运行时也一样：
@@ -43,7 +43,7 @@ desktop.OnOpenFiles(cx, func(paths []string) { open(paths[0]) })
 - 在 macOS、Windows 和 Linux 上，启动参数中的文件和文件夹路径（以及本地 `file://` URL）会被打开（包括 macOS 上直接启动可执行文件时的单实例转交）；`nsgo.LaunchFiles(parse)` 让命令行应用自己决定哪些参数是文件。
 - 要将自定义命令行参数或动作（如 `--new-tab --working-directory=/path`）在首次启动和二次启动时转交给运行中的桌面实例，可在 `nsgo.Run` 中传入 `nsgo.LaunchData(parse)`，并用 `desktop.OnLaunchData(cx, fn)` 接收字节载荷。`parse` 返回错误时会打印到 stderr 并以非零状态退出而不转交；返回非空字节时，载荷会先于 `desktop.OnOpenFiles` 和 `desktop.OnOpenLinks` 投递，并抑制默认的 `desktop.OnReopen`。在无头测试中可用 `app.Launch` 模拟桌面启动转交。
 - iOS 会把文档复制成临时文件；要保留请移到 `cx.DataDir()`。
-- `desktop.AddRecentFile` 加入"最近打开"和跳转列表。若应用以文件夹作为项目单位，请在 `file_types` 中声明 `folders: true`，让 macOS 在"最近打开"与程序坞菜单中保留文件夹（`LSHandlerRank: Alternate`，不会抢占访达默认打开方式）并在 Linux 的桌面条目中加入 `inode/directory`；Linux 的 `GtkRecentManager` 本身支持记录文件夹，而 Windows 跳转列表仅对注册了文件夹关联的应用显示文件夹。
+- `desktop.AddRecentFile` 加入"最近打开"和跳转列表。若应用以文件夹作为项目单位，请在 `file_types` 中声明 `folders: true`，让 macOS 在"最近打开"与程序坞菜单中保留文件夹（`LSHandlerRank: Alternate`，不会抢占访达默认打开方式）在 Linux 的桌面条目中加入 `inode/directory`，并由 Windows 安装程序在资源管理器每个文件夹的菜单中加入“用 <应用> 打开”（升级与卸载时移除），让从文件管理器打开或作为启动参数传入的文件夹到达 `desktop.OnOpenFiles`；Linux 的 `GtkRecentManager` 本身支持记录文件夹，而 Windows 跳转列表仅对注册了文件夹关联的应用显示文件夹。
 - `desktop.SetDockMenu` 设置程序坞或任务栏图标上的操作。
 - `desktop.SetAppIcon` 在运行时更换程序坞或窗口任务栏按钮上的应用图标，传 `nil` 恢复打包的图标；更换只到应用退出为止，要保留就在启动时再设一次，Linux 上 `desktop.CanSetAppIcon` 为 false。
 

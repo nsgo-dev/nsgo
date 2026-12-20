@@ -231,12 +231,39 @@ func removeDeclarations(m Manifest) error {
 		}
 	}
 	deleteEmptyKey(meta + `\URLSchemes`)
+	if expected := readString(meta, folderVerbValue); expected != "" {
+		if strings.EqualFold(expected, readString(m.FolderVerbKey()+`\command`, "")) {
+			if err := deleteTree(m.FolderVerbKey()); err != nil {
+				return err
+			}
+		}
+		if err := deleteValue(meta, folderVerbValue); err != nil {
+			return err
+		}
+	}
 	shell32.NewProc("SHChangeNotify").Call(0x08000000, 0, 0, 0)
 	return nil
 }
 
-// A class left after ownership cleanup was changed by somebody else. An upgrade must not immediately reclaim the same key it just chose to preserve.
-func foreignDeclaration(key, command string) (bool, error) {
+// folderVerbValue is the uninstall entry's value holding the command of the folder verb an installation wrote (Manifest.FolderVerbKey), so an upgrade that drops folders and the uninstaller remove the verb while it is still the app's.
+const folderVerbValue = "NsgoFolderVerb"
+
+// registerFolderVerb adds the app to Explorer's menu of every folder, as label, opening the folder with command, unless another installation's verb holds the key.
+func registerFolderVerb(m Manifest, executable, command, label string) error {
+	key := m.FolderVerbKey()
+	if foreign, err := foreignDeclaration(key, `command`, command); err != nil || foreign {
+		return err
+	}
+	for _, entry := range []struct{ key, name, value string }{{key, "", label}, {key, "Icon", `"` + executable + `",0`}, {key + `\command`, "", command}, {m.UninstallKey(), folderVerbValue, command}} {
+		if err := writeString(entry.key, entry.name, entry.value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A class or verb left after ownership cleanup was changed by somebody else, its command, under the key's sub, not command. An upgrade must not immediately reclaim the same key it just chose to preserve.
+func foreignDeclaration(key, sub, command string) (bool, error) {
 	handle, err := openKey(key, false)
 	if errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) {
 		return false, nil
@@ -245,17 +272,22 @@ func foreignDeclaration(key, command string) (bool, error) {
 		return false, err
 	}
 	closeKey(handle)
-	return !strings.EqualFold(readString(key+`\shell\open\command`, ""), command), nil
+	return !strings.EqualFold(readString(key+`\`+sub, ""), command), nil
 }
-func registerDeclarations(m Manifest, dir string) error {
+func registerDeclarations(m Manifest, dir, folderLabel string) error {
 	if err := removeDeclarations(m); err != nil {
 		return err
 	}
 	executable := filepath.Join(dir, m.Exe)
 	command := `"` + executable + `" "%1"`
+	if m.Folders {
+		if err := registerFolderVerb(m, executable, command, folderLabel); err != nil {
+			return err
+		}
+	}
 	for _, typ := range m.FileTypes {
 		key := `Software\Classes\` + typ.ProgID
-		foreign, err := foreignDeclaration(key, command)
+		foreign, err := foreignDeclaration(key, `shell\open\command`, command)
 		if err != nil {
 			return err
 		}
@@ -280,7 +312,7 @@ func registerDeclarations(m Manifest, dir string) error {
 	command = `"` + executable + `" -- "%1"`
 	for _, scheme := range m.URLSchemes {
 		key := `Software\Classes\` + scheme
-		foreign, err := foreignDeclaration(key, command)
+		foreign, err := foreignDeclaration(key, `shell\open\command`, command)
 		if err != nil {
 			return err
 		}

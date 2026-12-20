@@ -13,6 +13,7 @@ import (
 type Manifest struct {
 	ID, Name, Version, Exe, Publisher string
 	ARM64, Command, Uninstall         bool
+	Folders                           bool // Explorer's folder menu opens folders in the app (FolderVerbKey)
 	Files, Dirs                       []string
 	BeforeUninstall                   []string // arguments the uninstaller runs Exe with before removing anything
 	RemoveOnUninstall                 []string // relative to the application's roaming data directory
@@ -31,6 +32,11 @@ type FileType struct {
 type Name struct {
 	Language uint16
 	Text     string
+}
+
+// FolderVerbKey is the verb Explorer's menu of every folder shows for an app whose file types open folders, under HKCU.
+func (m Manifest) FolderVerbKey() string {
+	return `Software\Classes\Directory\shell\` + m.ID
 }
 
 // UninstallKey is compatible with earlier NSIS installations of this app.

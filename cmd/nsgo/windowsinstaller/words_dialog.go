@@ -1,5 +1,7 @@
 package windowsinstaller
 
+import "fmt"
+
 // Dialog buttons are bundled too: an explicit /LANG choice must not leave Cancel and Close in the operating system's unrelated display language.
 type dialogWords struct {
 	words
@@ -46,4 +48,23 @@ func displayName(m Manifest, language uint16) string {
 		}
 	}
 	return m.Name
+}
+
+// openWithTranslations label the folder verb (Manifest.FolderVerbKey) in the languages words.go translates, by primary language.
+var openWithTranslations = map[uint16]string{
+	0x04: "用 %s 打开", 0x07: "Mit %s öffnen", 0x0a: "Abrir con %s", 0x0c: "Ouvrir avec %s", 0x10: "Apri con %s",
+	0x11: "%s で開く", 0x12: "%s(으)로 열기", 0x16: "Abrir com %s", 0x19: "Открыть с помощью %s",
+}
+
+// openWithLabel is the folder verb's label, "Open with" the app's name, in the installer's language where words.go translates it and the app has a name in it, else in English.
+func openWithLabel(m Manifest, language uint16) string {
+	format := "Open with %s"
+	if catalogWords(m, language) != english {
+		if language == 0x0404 || language == 0x0c04 || language == 0x1404 {
+			format = "以 %s 開啟"
+		} else if f, ok := openWithTranslations[language&0x3ff]; ok {
+			format = f
+		}
+	}
+	return fmt.Sprintf(format, displayName(m, language))
 }

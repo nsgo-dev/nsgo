@@ -188,13 +188,17 @@ file_types:
 		t.Errorf("linuxFileTypes = (%v, %q), want ([inode/directory], empty)", types, defs)
 	}
 
-	// Windows installer skips folder entries cleanly.
+	// The Windows installer gives Explorer's folders a verb for the app instead of a ProgID.
 	plan, err := windowsInstallerPlan(t.Context(), p, t.TempDir(), "amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.FileTypes) != 0 {
-		t.Errorf("windows installer FileTypes = %+v, want empty", plan.FileTypes)
+	if len(plan.FileTypes) != 0 || !plan.Folders {
+		t.Errorf("windows installer FileTypes = %+v, Folders = %v; want no ProgID and the folder verb", plan.FileTypes, plan.Folders)
+	}
+	p.FileTypes[0].Platforms = []string{"macos", "linux"}
+	if plan, err := windowsInstallerPlan(t.Context(), p, t.TempDir(), "amd64"); err != nil || plan.Folders {
+		t.Errorf("a folder type for macOS and Linux alone gave Windows the folder verb: %v", err)
 	}
 }
 
