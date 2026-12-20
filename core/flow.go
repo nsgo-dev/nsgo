@@ -10,7 +10,7 @@ import (
 // Regions are spans of their parent's children that change: each owns
 // the scope its nodes were built under and disposes it when they go.
 
-// Dynamic builds its nodes again whenever what fn read changes. The nodes it built before go first, so their bindings never run against what replaced them.
+// Dynamic builds its nodes again whenever what fn read changes. The nodes it built before go with their bindings, which never run against what replaced them, but a node built in the place of one of the same kind keeps that one's native view: a view with a TestID takes the place of the one with its TestID, any other that of the next one of its kind. A scroll view so stays scrolled and keeps its ID; an input, a list, an animated view and a hosted or placed one are made again.
 type Dynamic func(cx *Scope) Node
 
 // Render implements Node.

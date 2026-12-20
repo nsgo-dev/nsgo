@@ -388,6 +388,7 @@ const (
 	flagElement
 	flagClassShared
 	flagClassEnvBound
+	flagHandedOn // its view went to the node that took its place (handOn)
 )
 
 // nodeExtra holds rare per-node element payloads and feature state, allocated
@@ -1805,7 +1806,7 @@ func (t *Tree) discard(n *node) {
 	if n.accessory != nil {
 		t.markAll() // the inputs naming it
 	}
-	if n.kind != 0 {
+	if n.kind != 0 && !n.hasFlag(flagHandedOn) {
 		if devtools.Available && t.highlights != nil && n.created && !t.highlights.owns(n) {
 			t.appDeleted = true
 		}
@@ -1830,7 +1831,7 @@ func (t *Tree) discard(n *node) {
 	for _, c := range n.children {
 		t.discard(c)
 	}
-	if n.kind == 0 {
+	if n.kind == 0 || n.hasFlag(flagHandedOn) {
 		n.releaseMemory()
 	}
 	t.changed = true
@@ -3211,9 +3212,22 @@ func (t *Tree) branch(owner *Scope, region *node, fn func(cx *Scope) Node) *Scop
 func (t *Tree) mountDynamic(cx *Scope, parent *node, d Dynamic) {
 	region := t.newRegion(parent, cx)
 	var b *Scope
+	var old []*node
 	cx.renderEffect(func() {
 		if b != nil {
-			t.clear(region)
+			// What ran before goes once what replaces it took its views,
+			// or with nothing replacing it if this run fails.
+			old = append(old[:0], region.children...)
+			clear(region.children)
+			region.children = region.children[:0]
+			t.childrenChanged(region)
+			defer func() {
+				for _, c := range old {
+					t.discard(c)
+				}
+				clear(old)
+				old = old[:0]
+			}()
 		}
 		b = &Scope{}
 		cx.current().adopt(b)
@@ -3225,6 +3239,7 @@ func (t *Tree) mountDynamic(cx *Scope, parent *node, d Dynamic) {
 		rt.guard(b, func() { el = d(b) })
 		rt.owner = prevOwner
 		t.within(b, func() { t.mount(b, region, el) })
+		t.handOn(region, old)
 	})
 }
 
