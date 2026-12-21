@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // MenuButtonForTest describes the menu button over the view testID names: its menu's titles in order, "-" between sections, whether a tap opens the menu, whether the menu keeps its order wherever it opens, and whether the button is frontmost over the view's content; ok is false when the view has no menu button.
@@ -21,26 +22,26 @@ func MenuButtonForTest(testID string) (titles []string, primary, fixed, front, o
 			}
 			b := v.menuButton
 			ok = true
-			primary = objc.Send[bool](b, sel("showsMenuAsPrimaryAction"))
-			fixed = objc.Send[int](b, sel("preferredMenuElementOrder")) == menuElementOrderFixed
-			subviews := b.Send(sel("superview")).Send(sel("subviews"))
-			n := objc.Send[uint](subviews, sel("count"))
-			front = n > 0 && subviews.Send(sel("objectAtIndex:"), n-1) == b
+			primary = ffi.GetBool(b, sel("showsMenuAsPrimaryAction"))
+			fixed = ffi.GetInt(b, sel("preferredMenuElementOrder")) == menuElementOrderFixed
+			subviews := ffi.GetID(ffi.GetID(b, sel("superview")), sel("subviews"))
+			n := ffi.GetUint(subviews, sel("count"))
+			front = n > 0 && ffi.GetIDOfUint(subviews, sel("objectAtIndex:"), n-1) == b
 			var walk func(menu objc.ID)
 			walk = func(menu objc.ID) {
-				apple.ForEach(menu.Send(sel("children")), func(el objc.ID) {
-					if objc.Send[bool](el, sel("isKindOfClass:"), apple.Class("UIMenu")) &&
-						objc.Send[uint](el, sel("options"))&menuOptionsDisplayInline != 0 {
+				apple.ForEach(ffi.GetID(menu, sel("children")), func(el objc.ID) {
+					if ffi.GetBoolOfClass(el, sel("isKindOfClass:"), apple.Class("UIMenu")) &&
+						ffi.GetUint(el, sel("options"))&menuOptionsDisplayInline != 0 {
 						if len(titles) > 0 {
 							titles = append(titles, "-")
 						}
 						walk(el)
 						return
 					}
-					titles = append(titles, apple.GoString(el.Send(sel("title"))))
+					titles = append(titles, apple.GoString(ffi.GetID(el, sel("title"))))
 				})
 			}
-			walk(b.Send(sel("menu")))
+			walk(ffi.GetID(b, sel("menu")))
 			return
 		}
 	})
@@ -57,20 +58,20 @@ func ShownMenuLabelsForTest() []string {
 	onMainSync(func() {
 		var visit func(objc.ID, bool)
 		visit = func(view objc.ID, menu bool) {
-			if objc.Send[bool](view, sel("isHidden")) || objc.Send[float64](view, sel("alpha")) <= 0 {
+			if ffi.GetBool(view, sel("isHidden")) || ffi.GetFloat(view, sel("alpha")) <= 0 {
 				return
 			}
-			menu = menu || strings.Contains(apple.GoString(objc.ID(view.Class()).Send(sel("description"))), "ContextMenu")
-			if menu && objc.Send[bool](view, sel("isKindOfClass:"), apple.Class("UILabel")) {
-				if text := apple.GoString(view.Send(sel("text"))); text != "" {
-					at := objc.Send[apple.CGRect](view, sel("convertRect:toView:"), objc.Send[apple.CGRect](view, selBounds), objc.ID(0))
+			menu = menu || strings.Contains(apple.GoString(ffi.GetID(objc.ID(view.Class()), sel("description"))), "ContextMenu")
+			if menu && ffi.GetBoolOfClass(view, sel("isKindOfClass:"), apple.Class("UILabel")) {
+				if text := apple.GoString(ffi.GetID(view, sel("text"))); text != "" {
+					at := ffi.GetRectOfRectID(view, sel("convertRect:toView:"), ffi.GetRect(view, selBounds), objc.ID(0))
 					found = append(found, label{text, float64(at.Origin.Y)})
 				}
 			}
-			apple.ForEach(view.Send(sel("subviews")), func(child objc.ID) { visit(child, menu) })
+			apple.ForEach(ffi.GetID(view, sel("subviews")), func(child objc.ID) { visit(child, menu) })
 		}
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-		apple.ForEach(app.Send(sel("windows")), func(window objc.ID) { visit(window, false) })
+		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+		apple.ForEach(ffi.GetID(app, sel("windows")), func(window objc.ID) { visit(window, false) })
 	})
 	slices.SortStableFunc(found, func(a, b label) int { return cmp.Compare(a.y, b.y) })
 	out := make([]string, len(found))

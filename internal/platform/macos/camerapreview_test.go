@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestCameraPreviewWithoutUsageDescriptionShowsNothing mounts core.CameraPreview's component as the backend does: its view hosts an AVCaptureVideoPreviewLayer that fits the picture as "resizeMode" says, and an app that declares no NSCameraUsageDescription, as a test binary, is never prompted, as macOS would abort it, but shows no session and reports "denied", again for each device it is given, opening once for the props of one turn.
@@ -34,14 +35,14 @@ func TestCameraPreviewWithoutUsageDescriptionShowsNothing(t *testing.T) {
 		p.SetProp("mirrored", true)
 		p.SetProp("resizeMode", "contain")
 		view := nativeView(p.View())
-		if view.Send(sel("layer")) != p.layer || !objc.Send[bool](p.layer, sel("isKindOfClass:"), objc.ID(apple.Class("AVCaptureVideoPreviewLayer"))) {
+		if ffi.GetID(view, sel("layer")) != p.layer || !ffi.GetBoolOfID(p.layer, sel("isKindOfClass:"), objc.ID(apple.Class("AVCaptureVideoPreviewLayer"))) {
 			t.Fatal("the view does not host an AVCaptureVideoPreviewLayer")
 		}
-		if got := apple.GoString(p.layer.Send(sel("videoGravity"))); got != "AVLayerVideoGravityResizeAspect" {
+		if got := apple.GoString(ffi.GetID(p.layer, sel("videoGravity"))); got != "AVLayerVideoGravityResizeAspect" {
 			t.Errorf("contain: gravity %s", got)
 		}
 		p.SetProp("resizeMode", "cover")
-		if got := apple.GoString(p.layer.Send(sel("videoGravity"))); got != "AVLayerVideoGravityResizeAspectFill" {
+		if got := apple.GoString(ffi.GetID(p.layer, sel("videoGravity"))); got != "AVLayerVideoGravityResizeAspectFill" {
 			t.Errorf("cover: gravity %s", got)
 		}
 	})
@@ -59,7 +60,7 @@ func TestCameraPreviewWithoutUsageDescriptionShowsNothing(t *testing.T) {
 		t.Fatalf("error %+v, want denied", e)
 	}
 	onMain(func() {
-		if p.opened != 1 || p.stop != nil || p.layer.Send(sel("session")) != 0 {
+		if p.opened != 1 || p.stop != nil || ffi.GetID(p.layer, sel("session")) != 0 {
 			t.Errorf("opened %d times with a session %v, want once with none", p.opened, p.stop != nil)
 		}
 		p.SetProp("device", "elsewhere")
@@ -78,8 +79,8 @@ func TestCameraPreviewWithoutUsageDescriptionShowsNothing(t *testing.T) {
 // TestCamerasListTheDefaultCamera checks AVFoundation's discovery against its default device: a Mac with a camera lists it, by the ID CameraPreview's "device" opens, and one without lists none.
 func TestCamerasListTheDefaultCamera(t *testing.T) {
 	onMain(func() {
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		cameras := apple.Cameras()
 		def := apple.ScanCamera()
 		if def == 0 {
@@ -88,7 +89,7 @@ func TestCamerasListTheDefaultCamera(t *testing.T) {
 			}
 			return
 		}
-		id := apple.GoString(def.Send(sel("uniqueID")))
+		id := apple.GoString(ffi.GetID(def, sel("uniqueID")))
 		found := false
 		for _, c := range cameras {
 			found = found || c.ID == id && c.Name != ""
@@ -156,7 +157,7 @@ func TestCameraPreviewRefusedShowsNothingAndFollowsDevices(t *testing.T) {
 		t.Fatalf("refused: error %+v, want denied", e)
 	}
 	onMain(func() {
-		if p.stop != nil || p.layer.Send(sel("session")) != 0 {
+		if p.stop != nil || ffi.GetID(p.layer, sel("session")) != 0 {
 			t.Error("a refused preview has a session")
 		}
 		devices()
@@ -182,11 +183,11 @@ func TestCameraPreviewRefusedShowsNothingAndFollowsDevices(t *testing.T) {
 		if p.pending {
 			t.Error("a device change reopened a preview whose camera is still missing")
 		}
-		other := objc.ID(apple.Class("NSObject")).Send(selNew)
+		other := ffi.GetID(objc.ID(apple.Class("NSObject")), selNew)
 		failed(other)
-		other.Send(selRelease)
+		ffi.Send(other, selRelease)
 		// Shown as if a camera that is now unplugged: a device change reopens.
-		p.shown = objc.ID(apple.Class("NSObject")).Send(selNew)
+		p.shown = ffi.GetID(objc.ID(apple.Class("NSObject")), selNew)
 		devices()
 		if !p.pending {
 			t.Error("a device change did not reopen a preview whose camera went away")
@@ -196,8 +197,8 @@ func TestCameraPreviewRefusedShowsNothingAndFollowsDevices(t *testing.T) {
 	onMain(func() { p.Close() })
 	late(driver.PermissionGranted)
 	onMain(func() {
-		until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.2)
-		objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+		until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.2)
+		ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
 	})
 	select {
 	case e := <-errs:

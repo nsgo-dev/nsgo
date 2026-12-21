@@ -3,10 +3,8 @@
 package ios
 
 import (
-	"github.com/ebitengine/purego/objc"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TVScrollState reports the native tvOS remote-surface scrolling state of a
@@ -32,13 +30,13 @@ func TVScrollStateForTest(testID string) (TVScrollState, bool) {
 		ok = true
 		st.OnTV = onTV()
 		st.IndirectPan = v.sc.indirectPan
-		st.CanBecomeFocused = objc.Send[bool](v.native, selCanBecomeFocused)
-		if pan := v.native.Send(selPanRecognizer); pan != 0 {
-			if types := pan.Send(selAllowedTouchTypes); types != 0 {
-				st.HasIndirectTouch = objc.Send[bool](types, sel("containsObject:"), indirectTouchTypeNumber())
+		st.CanBecomeFocused = ffi.GetBool(v.native, selCanBecomeFocused)
+		if pan := ffi.GetID(v.native, selPanRecognizer); pan != 0 {
+			if types := ffi.GetID(pan, selAllowedTouchTypes); types != 0 {
+				st.HasIndirectTouch = ffi.GetBoolOfID(types, sel("containsObject:"), indirectTouchTypeNumber())
 			}
 		}
-		o := objc.Send[apple.CGPoint](v.native, selContentOffset)
+		o := ffi.GetPoint(v.native, selContentOffset)
 		st.Offset = driver.Point{X: driver.Points(o.X), Y: driver.Points(o.Y)}
 	})
 	return st, ok

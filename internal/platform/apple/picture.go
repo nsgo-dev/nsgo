@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Picture is what a shader effect or transition reads of views: a layer
@@ -28,11 +29,11 @@ func (p *Picture) Take(layer objc.ID, x, y, w, h, scale float64, hide objc.ID) b
 	dev, _ := retainMetalDevice()
 	if pw <= 0 || ph <= 0 || layer == 0 || dev == 0 {
 		if dev != 0 {
-			dev.Send(selRelease)
+			ffi.Send(dev, selRelease)
 		}
 		return false
 	}
-	defer dev.Send(selRelease)
+	defer ffi.Send(dev, selRelease)
 	pw, ph = min(pw, maxPictureSide), min(ph, maxPictureSide)
 	if pw != p.w || ph != p.h || p.ctx == 0 {
 		p.Release()
@@ -42,9 +43,8 @@ func (p *Picture) Take(layer objc.ID, x, y, w, h, scale float64, hide objc.ID) b
 		if p.ctx == 0 {
 			return false
 		}
-		desc := objc.ID(Class("MTLTextureDescriptor")).Send(
-			sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(pw), uint(ph), false)
-		p.tex = dev.Send(sel("newTextureWithDescriptor:"), desc)
+		desc := ffi.GetIDOfUintUintUintBool(objc.ID(Class("MTLTextureDescriptor")), sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(pw), uint(ph), false)
+		p.tex = ffi.GetIDOfID(dev, sel("newTextureWithDescriptor:"), desc)
 		p.w, p.h = pw, ph
 	}
 	ctx := p.ctx
@@ -54,27 +54,26 @@ func (p *Picture) Take(layer objc.ID, x, y, w, h, scale float64, hide objc.ID) b
 	cgContextTranslateCTM(ctx, 0, float64(ph))
 	cgContextScaleCTM(ctx, scale, -scale)
 	cgContextTranslateCTM(ctx, -x, -y)
-	mask := layer.Send(sel("mask"))
+	mask := ffi.GetID(layer, sel("mask"))
 	WithoutAnimation(func() {
 		if mask != 0 {
-			mask.Send(sel("retain"))
-			layer.Send(sel("setMask:"), objc.ID(0))
+			ffi.Send(mask, sel("retain"))
+			ffi.SendID(layer, sel("setMask:"), objc.ID(0))
 		}
 		if hide != 0 {
-			hide.Send(sel("setHidden:"), true)
+			ffi.SendBool(hide, sel("setHidden:"), true)
 		}
-		layer.Send(sel("renderInContext:"), ctx)
+		ffi.SendUintptr(layer, sel("renderInContext:"), ctx)
 		if hide != 0 {
-			hide.Send(sel("setHidden:"), false)
+			ffi.SendBool(hide, sel("setHidden:"), false)
 		}
 		if mask != 0 {
-			layer.Send(sel("setMask:"), mask)
-			mask.Send(selRelease)
+			ffi.SendID(layer, sel("setMask:"), mask)
+			ffi.Send(mask, selRelease)
 		}
 	})
 	cgContextRestoreGState(ctx)
-	p.tex.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(pw), H: uint(ph), D: 1}, uint(0),
-		cgBitmapContextGetData(ctx), uint(pw*4))
+	sendMtlRegionUintUintptrUint(p.tex, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(pw), H: uint(ph), D: 1}, uint(0), cgBitmapContextGetData(ctx), uint(pw*4))
 	return true
 }
 
@@ -92,7 +91,7 @@ func (p *Picture) Release() {
 		p.ctx = 0
 	}
 	if p.tex != 0 {
-		p.tex.Send(selRelease)
+		ffi.Send(p.tex, selRelease)
 		p.tex = 0
 	}
 	p.w, p.h = 0, 0

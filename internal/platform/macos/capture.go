@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -42,7 +43,7 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 			answer(nil, errors.New("macos: capture has no surface"))
 			return
 		}
-		w := s.native.Send(sel("window"))
+		w := ffi.GetID(s.native, sel("window"))
 		if w == 0 {
 			answer(nil, errors.New("macos: capture has no window"))
 			return
@@ -52,38 +53,38 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 			answer(nil, errExcludedFromCapture)
 			return
 		}
-		nativeBounds := objc.Send[apple.CGRect](s.native, selBounds)
+		nativeBounds := ffi.GetRect(s.native, selBounds)
 		localRegion := nativeBounds
 		var targetView objc.ID
 		if id != 0 {
 			v := s.views[id]
-			if v == nil || v.native.Send(sel("window")) != w {
+			if v == nil || ffi.GetID(v.native, sel("window")) != w {
 				answer(nil, errors.New("macos: capture view is outside the surface"))
 				return
 			}
 			targetView = v.native
-			r := objc.Send[apple.CGRect](targetView, sel("convertRect:toView:"), objc.Send[apple.CGRect](targetView, selBounds), s.native)
+			r := ffi.GetRectOfRectID(targetView, sel("convertRect:toView:"), ffi.GetRect(targetView, selBounds), s.native)
 			localRegion = apple.IntersectRects(nativeBounds, r)
 		}
 		if localRegion.Size.Width <= 0 || localRegion.Size.Height <= 0 {
 			answer(nil, errors.New("macos: capture has no visible pixels"))
 			return
 		}
-		scale := objc.Send[float64](w, sel("backingScaleFactor"))
+		scale := ffi.GetFloat(w, sel("backingScaleFactor"))
 		if scale <= 0 {
 			scale = 1
 		}
-		frame := objc.Send[apple.CGRect](w, sel("frame"))
-		number := objc.Send[int](w, sel("windowNumber"))
-		onScreen := number > 0 && objc.Send[bool](w, sel("isVisible")) && objc.Send[bool](w, sel("isOnActiveSpace")) && windowIntersectsScreens(frame)
+		frame := ffi.GetRect(w, sel("frame"))
+		number := ffi.GetInt(w, sel("windowNumber"))
+		onScreen := number > 0 && ffi.GetBool(w, sel("isVisible")) && ffi.GetBool(w, sel("isOnActiveSpace")) && windowIntersectsScreens(frame)
 		if !onScreen {
 			// Hidden windows and panels placed off screen (such as a NoActivate panel used to render a view to PNG in the background) have no WindowServer display stream, so render the layer tree directly (#3664).
 			s.captureLayer(localRegion, scale, answer)
 			return
 		}
 		screenRect := func(v objc.ID) apple.CGRect {
-			r := objc.Send[apple.CGRect](v, sel("convertRect:toView:"), objc.Send[apple.CGRect](v, selBounds), objc.ID(0))
-			return objc.Send[apple.CGRect](w, sel("convertRectToScreen:"), r)
+			r := ffi.GetRectOfRectID(v, sel("convertRect:toView:"), ffi.GetRect(v, selBounds), objc.ID(0))
+			return ffi.GetRectOfRect(w, sel("convertRectToScreen:"), r)
 		}
 		region := screenRect(s.native)
 		if targetView != 0 {
@@ -106,9 +107,9 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 				s.captureLayer(localRegion, scale, answer)
 			})
 		}
-		screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-		main := screens.Send(sel("firstObject"))
-		height := objc.Send[apple.CGRect](main, sel("frame")).Size.Height
+		screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+		main := ffi.GetID(screens, sel("firstObject"))
+		height := ffi.GetRect(main, sel("frame")).Size.Height
 		regionTop := height - region.Origin.Y - region.Size.Height
 		loadCapture()
 		onSC := func(data []byte, err error) {
@@ -153,10 +154,10 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 }
 
 func windowIntersectsScreens(frame apple.CGRect) bool {
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-	for i := range objc.Send[uint](screens, sel("count")) {
-		sc := screens.Send(sel("objectAtIndex:"), i)
-		hit := apple.IntersectRects(frame, objc.Send[apple.CGRect](sc, sel("frame")))
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+	for i := range ffi.GetUint(screens, sel("count")) {
+		sc := ffi.GetIDOfUint(screens, sel("objectAtIndex:"), i)
+		hit := apple.IntersectRects(frame, ffi.GetRect(sc, sel("frame")))
 		if hit.Size.Width > 0 && hit.Size.Height > 0 {
 			return true
 		}
@@ -170,11 +171,11 @@ func (s *surface) captureLayer(localRegion apple.CGRect, scale float64, answer f
 		answer(nil, errors.New("macos: capture has no surface"))
 		return
 	}
-	s.native.Send(sel("retain"))
-	defer s.native.Send(selRelease)
+	ffi.Send(s.native, sel("retain"))
+	defer ffi.Send(s.native, selRelease)
 	if w := s.window; w != 0 {
-		w.Send(sel("retain"))
-		defer w.Send(selRelease)
+		ffi.Send(w, sel("retain"))
+		defer ffi.Send(w, selRelease)
 	}
 	s.commitPending()
 	if s.closed {
@@ -182,15 +183,15 @@ func (s *surface) captureLayer(localRegion apple.CGRect, scale float64, answer f
 		return
 	}
 	if w := s.window; w != 0 {
-		w.Send(sel("displayIfNeeded"))
+		ffi.Send(w, sel("displayIfNeeded"))
 	}
-	objc.ID(apple.Class("CATransaction")).Send(sel("flush"))
+	ffi.Send(objc.ID(apple.Class("CATransaction")), sel("flush"))
 	if s.closed {
 		answer(nil, errors.New("macos: capture has no surface"))
 		return
 	}
-	bounds := objc.Send[apple.CGRect](s.native, selBounds)
-	img := apple.LayerImage(s.native.Send(selLayer), bounds.Size.Width, bounds.Size.Height, scale)
+	bounds := ffi.GetRect(s.native, selBounds)
+	img := apple.LayerImage(ffi.GetID(s.native, selLayer), bounds.Size.Width, bounds.Size.Height, scale)
 	if img == 0 {
 		answer(nil, errors.New("macos: the surface drew no pixels"))
 		return
@@ -219,7 +220,7 @@ func captureOwnWindow(number uint32, frame, region apple.CGRect, scale float64, 
 	content := objc.ID(apple.Class("SCShareableContent"))
 	manager := objc.ID(apple.Class("SCScreenshotManager"))
 	current := sel("getCurrentProcessShareableContentWithCompletionHandler:")
-	if content == 0 || manager == 0 || !objc.Send[bool](content, sel("respondsToSelector:"), current) {
+	if content == 0 || manager == 0 || !ffi.GetBoolOfSel(content, sel("respondsToSelector:"), current) {
 		return false
 	}
 	ready := objcblock.New(func(_ objc.Block, list, failure objc.ID) {
@@ -227,34 +228,34 @@ func captureOwnWindow(number uint32, frame, region apple.CGRect, scale float64, 
 			answer(nil, errors.New("macos: cannot enumerate this app's windows"))
 			return
 		}
-		windows := list.Send(sel("windows"))
-		for i := range objc.Send[uint](windows, sel("count")) {
-			w := windows.Send(sel("objectAtIndex:"), i)
-			if objc.Send[uint32](w, sel("windowID")) == number {
+		windows := ffi.GetID(list, sel("windows"))
+		for i := range ffi.GetUint(windows, sel("count")) {
+			w := ffi.GetIDOfUint(windows, sel("objectAtIndex:"), i)
+			if uint32(ffi.GetUint(w, sel("windowID"))) == number {
 				captureSCWindow(manager, w, frame, region, scale, answer)
 				return
 			}
 		}
 		answer(nil, errors.New("macos: this app's window is unavailable for capture"))
 	})
-	content.Send(current, ready)
+	ffi.SendBlock(content, current, ready)
 	ready.Release()
 	return true
 }
 
 func captureSCWindow(manager, window objc.ID, frame, region apple.CGRect, scale float64, answer func([]byte, error)) {
-	filter := objc.ID(apple.Class("SCContentFilter")).Send(sel("alloc")).Send(sel("initWithDesktopIndependentWindow:"), window)
-	config := objc.ID(apple.Class("SCStreamConfiguration")).Send(sel("new"))
-	config.Send(sel("setWidth:"), int(math.Round(frame.Size.Width*scale)))
-	config.Send(sel("setHeight:"), int(math.Round(frame.Size.Height*scale)))
-	config.Send(sel("setShowsCursor:"), false)
-	config.Send(sel("setIgnoreShadowsSingleWindow:"), true)
+	filter := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("SCContentFilter")), sel("alloc")), sel("initWithDesktopIndependentWindow:"), window)
+	config := ffi.GetID(objc.ID(apple.Class("SCStreamConfiguration")), sel("new"))
+	ffi.SendInt(config, sel("setWidth:"), int(math.Round(frame.Size.Width*scale)))
+	ffi.SendInt(config, sel("setHeight:"), int(math.Round(frame.Size.Height*scale)))
+	ffi.SendBool(config, sel("setShowsCursor:"), false)
+	ffi.SendBool(config, sel("setIgnoreShadowsSingleWindow:"), true)
 	x := math.Floor((region.Origin.X - frame.Origin.X) * scale)
 	y := math.Floor((frame.Origin.Y + frame.Size.Height - region.Origin.Y - region.Size.Height) * scale)
 	crop := apple.Rect(x, y, math.Ceil(region.Size.Width*scale), math.Ceil(region.Size.Height*scale))
 	finished := objcblock.New(func(_ objc.Block, img uintptr, failure objc.ID) {
 		if failure != 0 {
-			answer(nil, errors.New("macos: "+apple.GoString(failure.Send(sel("localizedDescription")))))
+			answer(nil, errors.New("macos: "+apple.GoString(ffi.GetID(failure, sel("localizedDescription")))))
 			return
 		}
 		if img == 0 {
@@ -274,8 +275,8 @@ func captureSCWindow(manager, window objc.ID, frame, region apple.CGRect, scale 
 			answer(data, err)
 		}()
 	})
-	manager.Send(sel("captureImageWithFilter:configuration:completionHandler:"), filter, config, finished)
+	ffi.SendIDIDBlock(manager, sel("captureImageWithFilter:configuration:completionHandler:"), filter, config, finished)
 	finished.Release()
-	config.Send(selRelease)
-	filter.Send(selRelease)
+	ffi.Send(config, selRelease)
+	ffi.Send(filter, selRelease)
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // NeedsClipHolder reports whether a view that clips draws outside where it clips its children: an outer shadow, a React Native shadow, an outline or a border, which the children stay inside of (driver.ViewStyle.ClipBox). Core Animation clips those with the children when a layer sets masksToBounds or a mask, so the backends clip such a view's children in a holder view of their own and leave the styled layer unclipped, as CSS keeps a box's own shadows and outline outside its overflow clip and clips inside its border.
@@ -58,7 +59,7 @@ func ClipHolder(layer objc.ID, vs *driver.ViewStyle, scrolls bool) {
 	}
 	WithoutAnimation(func() {
 		m := holderMasks[layer]
-		b := objc.Send[CGRect](layer, selBounds)
+		b := ffi.GetRect(layer, selBounds)
 		w, h := b.Size.Width, b.Size.Height
 		if !scrolls {
 			// The view's perspective reaches only its own sublayer, the holder, which is flat: the holder gives it to the children. A scroll view's container moves its children with its sublayer transform.
@@ -70,8 +71,8 @@ func ClipHolder(layer objc.ID, vs *driver.ViewStyle, scrolls bool) {
 		}
 		if vs == nil || !vs.Clip {
 			dropHolderMask(layer, m)
-			layer.Send(selSetCornerRadius, 0.0)
-			layer.Send(selSetMasksToBounds, scrolls)
+			ffi.SendFloat(layer, selSetCornerRadius, 0.0)
+			ffi.SendBool(layer, selSetMasksToBounds, scrolls)
 			return
 		}
 		size := driver.Size{Width: driver.Points(w), Height: driver.Points(h)}
@@ -81,20 +82,20 @@ func ClipHolder(layer objc.ID, vs *driver.ViewStyle, scrolls bool) {
 			dropHolderMask(layer, m)
 			r, masked := cornersOf(radii)
 			setCorners(layer, r, masked, vs.ContinuousCorners, w, h)
-			layer.Send(selSetMasksToBounds, true)
+			ffi.SendBool(layer, selSetMasksToBounds, true)
 			return
 		}
-		layer.Send(selSetCornerRadius, 0.0)
-		layer.Send(selSetMasksToBounds, false)
+		ffi.SendFloat(layer, selSetCornerRadius, 0.0)
+		ffi.SendBool(layer, selSetMasksToBounds, false)
 		if m == 0 {
-			m = objc.ID(Class("CAShapeLayer")).Send(selNew)
+			m = ffi.GetID(objc.ID(Class("CAShapeLayer")), selNew)
 			holderMasks[layer] = m
 			// The corners take the place of the content's fade.
-			if cur := layer.Send(sel("mask")); cur == 0 || cur == fadeMask(layer) {
-				layer.Send(selSetMask, m)
+			if cur := ffi.GetID(layer, sel("mask")); cur == 0 || cur == fadeMask(layer) {
+				ffi.SendID(layer, selSetMask, m)
 			}
 		}
-		m.Send(selSetFrame, CGRect{Origin: b.Origin, Size: b.Size})
+		ffi.SendRect(m, selSetFrame, CGRect{Origin: b.Origin, Size: b.Size})
 		var path uintptr
 		if bordered {
 			// Inside the border, as CSS clips overflow to the padding box.
@@ -103,7 +104,7 @@ func ClipHolder(layer objc.ID, vs *driver.ViewStyle, scrolls bool) {
 		} else {
 			path = boxPath(0, 0, w, h, radii, vs.ContinuousCorners)
 		}
-		m.Send(selSetPath, path)
+		ffi.SendUintptr(m, selSetPath, path)
 		Release(path)
 	})
 }
@@ -113,10 +114,10 @@ func dropHolderMask(layer, m objc.ID) {
 	if m == 0 {
 		return
 	}
-	if layer.Send(sel("mask")) == m {
-		layer.Send(selSetMask, fadeMask(layer))
+	if ffi.GetID(layer, sel("mask")) == m {
+		ffi.SendID(layer, selSetMask, fadeMask(layer))
 	}
-	m.Send(selRelease)
+	ffi.Send(m, selRelease)
 	delete(holderMasks, layer)
 }
 
@@ -152,24 +153,24 @@ func FadeHolder(layer objc.ID, stops []driver.GradientStop, horizontal bool, b C
 	if stops == nil {
 		if f != nil {
 			WithoutAnimation(func() {
-				if layer.Send(sel("mask")) == f.g {
-					layer.Send(selSetMask, objc.ID(0))
+				if ffi.GetID(layer, sel("mask")) == f.g {
+					ffi.SendID(layer, selSetMask, objc.ID(0))
 				}
 			})
-			f.g.Send(selRelease)
+			ffi.Send(f.g, selRelease)
 			delete(holderFades, layer)
 		}
 		return
 	}
 	WithoutAnimation(func() {
 		if f == nil {
-			f = &holderFade{g: objc.ID(Class("CAGradientLayer")).Send(selNew)}
+			f = &holderFade{g: ffi.GetID(objc.ID(Class("CAGradientLayer")), selNew)}
 			holderFades[layer] = f
 		}
-		if layer.Send(sel("mask")) == 0 {
-			layer.Send(selSetMask, f.g)
+		if ffi.GetID(layer, sel("mask")) == 0 {
+			ffi.SendID(layer, selSetMask, f.g)
 		}
-		f.g.Send(selSetFrame, b)
+		ffi.SendRect(f.g, selSetFrame, b)
 		if f.horizontal == horizontal && slices.Equal(f.stops, stops) {
 			return
 		}
@@ -185,18 +186,18 @@ func FadeHolder(layer objc.ID, stops []driver.GradientStop, horizontal bool, b C
 // MoveFade keeps layer's fade, if FadeHolder gave it one, over b as the container's translation moves its content, and so its mask, between commits of its bounds.
 func MoveFade(layer objc.ID, b CGRect) {
 	if f := holderFades[layer]; f != nil {
-		WithoutAnimation(func() { f.g.Send(selSetFrame, b) })
+		WithoutAnimation(func() { ffi.SendRect(f.g, selSetFrame, b) })
 	}
 }
 
 // ForgetHolder releases what ClipHolder and FadeHolder made for a holder going away.
 func ForgetHolder(layer objc.ID) {
 	if m := holderMasks[layer]; m != 0 {
-		m.Send(selRelease)
+		ffi.Send(m, selRelease)
 		delete(holderMasks, layer)
 	}
 	if f := holderFades[layer]; f != nil {
-		f.g.Send(selRelease)
+		ffi.Send(f.g, selRelease)
 		delete(holderFades, layer)
 	}
 }

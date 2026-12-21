@@ -13,13 +13,14 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestPanelShowAtAlignAndReportedFrameNative(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		all := displays()
 		if len(all) == 0 {
 			t.Skip("no native display")
@@ -94,7 +95,7 @@ func TestPanelShowAtAlignAndReportedFrameNative(t *testing.T) {
 				real := screenWindowFrame(panelSurf.window)
 				in := reportedInside.Load().(core.WindowFrame)
 				win := reportedWindow.Load().(core.WindowFrame)
-				return objc.Send[bool](panelSurf.window, sel("isVisible")) &&
+				return ffi.GetBool(panelSurf.window, sel("isVisible")) &&
 					approx(real, want) && approx(in, real) && approx(win, real)
 			}, 3*time.Second) {
 				real := screenWindowFrame(panelSurf.window)

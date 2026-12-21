@@ -6,6 +6,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // WheelRecognizersState reports the native scroll-only pan and pinch recognizers
@@ -34,16 +35,16 @@ func WheelRecognizersForTest(testID, outerScrollID, innerScrollID string) (Wheel
 		ok = true
 		if v.scrolls != 0 {
 			st.HasContinuous = true
-			st.ContinuousMask = objc.Send[int](v.scrolls, sel("allowedScrollTypesMask"))
+			st.ContinuousMask = ffi.GetInt(v.scrolls, sel("allowedScrollTypesMask"))
 		}
 		if v.notches != 0 {
 			st.HasDiscrete = true
-			st.DiscreteMask = objc.Send[int](v.notches, sel("allowedScrollTypesMask"))
+			st.DiscreteMask = ffi.GetInt(v.notches, sel("allowedScrollTypesMask"))
 		}
 		st.HasPinch = v.pinch != 0
 		if outerScrollID != "" && v.scrolls != 0 {
 			if outer := viewByTestID(outerScrollID); outer != nil && outer.native != 0 {
-				pan := outer.native.Send(selPanRecognizer)
+				pan := ffi.GetID(outer.native, selPanRecognizer)
 				st.HoldsOuterScroll = wheelHoldsBack(v.native, 0, v.scrolls, pan)
 			}
 		}
@@ -51,13 +52,13 @@ func WheelRecognizersForTest(testID, outerScrollID, innerScrollID string) (Wheel
 			if inner := viewByTestID(innerScrollID); inner != nil && inner.native != 0 {
 				// Simulate a hit landing inside innerScroll: check wheelShouldBegin
 				// against a synthetic point inside inner's frame.
-				bounds := objc.Send[apple.CGRect](inner.native, selBounds)
+				bounds := ffi.GetRect(inner.native, selBounds)
 				mid := apple.CGPoint{X: bounds.Size.Width / 2, Y: bounds.Size.Height / 2}
-				inView := objc.Send[apple.CGPoint](v.native, sel("convertPoint:fromView:"), mid, inner.native)
-				hit := v.native.Send(sel("hitTest:withEvent:"), inView, objc.ID(0))
+				inView := ffi.GetPointOfPointID(v.native, sel("convertPoint:fromView:"), mid, inner.native)
+				hit := ffi.GetIDOfPointID(v.native, sel("hitTest:withEvent:"), inView, objc.ID(0))
 				scrollClass := apple.Class("UIScrollView")
-				for n := hit; n != 0 && n != v.native; n = n.Send(selSuperview) {
-					if objc.Send[bool](n, selIsKindOf, scrollClass) && objc.Send[bool](n, sel("isScrollEnabled")) {
+				for n := hit; n != 0 && n != v.native; n = ffi.GetID(n, selSuperview) {
+					if ffi.GetBoolOfClass(n, selIsKindOf, scrollClass) && ffi.GetBool(n, sel("isScrollEnabled")) {
 						st.DefersInnerScroll = true
 						break
 					}
@@ -73,7 +74,7 @@ func viewByTestID(testID string) *view {
 		if v == nil || v.native == 0 {
 			continue
 		}
-		id := v.native.Send(sel("accessibilityIdentifier"))
+		id := ffi.GetID(v.native, sel("accessibilityIdentifier"))
 		if id != 0 && apple.GoString(id) == testID {
 			return v
 		}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
@@ -146,7 +147,7 @@ type indicatorLook struct {
 func mediaTime() time.Duration { return apple.MediaTime() }
 
 func eventTime(event objc.ID) time.Duration {
-	return time.Duration(objc.Send[float64](event, selTimestamp) * float64(time.Second))
+	return time.Duration(ffi.GetFloat(event, selTimestamp) * float64(time.Second))
 }
 
 // newScroll makes scroll view v's container, where its children go. The
@@ -162,11 +163,11 @@ var (
 func (v *view) newScroll() {
 	v.sc = &scrollState{zoom: 1, zoomed: 1}
 	v.hover = trackingArea(v.native, true)
-	v.content = objc.ID(apple.Msg(objc.ID(classContainer), selNew))
-	apple.Msg(v.content, selSetWantsLayer, 1)
-	apple.Msg(objc.ID(apple.Msg(v.content, selLayer)), selSetMasksToBounds, 1)
-	apple.Msg(v.native, selAddSubview, uintptr(v.content))
-	apple.Msg(v.content, selRelease)
+	v.content = ffi.GetID(objc.ID(classContainer), selNew)
+	ffi.SendUintptr(v.content, selSetWantsLayer, 1)
+	ffi.SendUintptr(ffi.GetID(v.content, selLayer), selSetMasksToBounds, 1)
+	ffi.SendID(v.native, selAddSubview, v.content)
+	ffi.Send(v.content, selRelease)
 }
 
 // main returns p along the view's axis.
@@ -332,7 +333,7 @@ func (v *view) placeZoom(at driver.Point, z float64, showIndicator bool) {
 		sf.revisit()
 	}
 	sf.contentMoved(true)
-	if apple.Msg(v.native, selWindow) != 0 {
+	if ffi.GetUintptr(v.native, selWindow) != 0 {
 		v.tickOn()
 	} else {
 		v.reportScroll() // no frames come out of a window
@@ -353,7 +354,7 @@ func (v *view) applyOffset() {
 	shift := driver.Point{X: (s.committed.X - s.at.X) / z, Y: (s.committed.Y - s.at.Y) / z}
 	if shift != s.shift {
 		s.shift = shift
-		layer := objc.ID(apple.Msg(v.content, selLayer))
+		layer := ffi.GetID(v.content, selLayer)
 		apple.SetSublayerTranslation(layer, float64(shift.X), float64(shift.Y))
 		apple.MoveFade(layer, v.fadeBounds())
 	}
@@ -379,7 +380,7 @@ func (v *view) drawInputsInSight() {
 		if !ok {
 			continue
 		}
-		drawn := objc.Send[apple.CGRect](in.native, selVisibleRect)
+		drawn := ffi.GetRect(in.native, selVisibleRect)
 		if !holds(drawn, part) {
 			v.commit()
 			return
@@ -474,12 +475,12 @@ func (v *view) commit() {
 		moved := s.committed != s.at || s.zoomed != s.zoom
 		if moved {
 			s.committed, s.zoomed = s.at, s.zoom
-			apple.MsgRect(v.content, selSetBounds, v.contentBounds())
+			ffi.SendRect(v.content, selSetBounds, v.contentBounds())
 			v.followScrollClip()
 		}
 		if s.shift != (driver.Point{}) {
 			s.shift = driver.Point{}
-			apple.SetSublayerTranslation(objc.ID(apple.Msg(v.content, selLayer)), 0, 0)
+			apple.SetSublayerTranslation(ffi.GetID(v.content, selLayer), 0, 0)
 		}
 		if moved {
 			v.fadeContent()
@@ -510,15 +511,15 @@ func (v *view) sizeScroll() {
 	s := v.sc
 	w, h := float64(v.frame.Size.Width), float64(v.frame.Size.Height)
 	apple.WithoutAnimation(func() {
-		apple.MsgRect(v.content, selSetFrame, apple.Rect(0, 0, w, h))
-		if b := v.contentBounds(); objc.Send[apple.CGRect](v.content, selBounds) != b {
-			apple.MsgRect(v.content, selSetBounds, b)
+		ffi.SendRect(v.content, selSetFrame, apple.Rect(0, 0, w, h))
+		if b := v.contentBounds(); ffi.GetRect(v.content, selBounds) != b {
+			ffi.SendRect(v.content, selSetBounds, b)
 		}
 		v.followScrollClip()
 		// AppKit lays the layer out again.
-		apple.SetSublayerTranslation(objc.ID(apple.Msg(v.content, selLayer)), float64(s.shift.X), float64(s.shift.Y))
+		apple.SetSublayerTranslation(ffi.GetID(v.content, selLayer), float64(s.shift.X), float64(s.shift.Y))
 		if s.overlay != 0 {
-			apple.MsgRect(s.overlay, selSetFrame, apple.Rect(0, 0, w, h))
+			ffi.SendRect(s.overlay, selSetFrame, apple.Rect(0, 0, w, h))
 		}
 	})
 	v.updateOverlay()
@@ -746,7 +747,7 @@ func (v *view) goal() driver.Points {
 // feed records that a trackpad event at at put the offset at pos, shown
 // from the next frame on.
 func (v *view) feed(pos driver.Points, at time.Duration) {
-	if apple.Msg(v.native, selWindow) == 0 {
+	if ffi.GetUintptr(v.native, selWindow) == 0 {
 		v.moveTo(pos)
 		return
 	}
@@ -982,10 +983,10 @@ func (v *view) reveal() {
 	// show yet.
 	var moved driver.Point
 	for n := v.up; n != nil; n = n.up {
-		if !s.alive(n) || apple.Msg(n.native, selWindow) == 0 {
+		if !s.alive(n) || ffi.GetUintptr(n.native, selWindow) == 0 {
 			continue
 		}
-		r := objc.Send[apple.CGRect](v.native, sel("convertRect:toView:"), objc.Send[apple.CGRect](v.native, selBounds), n.native)
+		r := ffi.GetRectOfRectID(v.native, sel("convertRect:toView:"), ffi.GetRect(v.native, selBounds), n.native)
 		start := driver.Points(r.Origin.Y) - moved.Y
 		length := driver.Points(r.Size.Height)
 		if n.sc.config.Horizontal {
@@ -1358,8 +1359,8 @@ func (v *view) hovered(loc apple.CGPoint) {
 		return
 	}
 	if time.Since(whenScrolling.read) > time.Second {
-		defaults := objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
-		whenScrolling.on = apple.GoString(defaults.Send(sel("stringForKey:"), apple.NSString("AppleShowScrollBars"))) == "WhenScrolling"
+		defaults := ffi.GetID(objc.ID(apple.Class("NSUserDefaults")), sel("standardUserDefaults"))
+		whenScrolling.on = apple.GoString(ffi.GetIDOfID(defaults, sel("stringForKey:"), apple.NSString("AppleShowScrollBars"))) == "WhenScrolling"
 		whenScrolling.read = time.Now()
 	}
 	if whenScrolling.on {
@@ -1403,16 +1404,15 @@ func gray(level, alpha float64) uintptr {
 func (v *view) overlayLayer() objc.ID {
 	s := v.sc
 	if s.overlay == 0 {
-		s.overlay = objc.ID(classOverlay).Send(selAlloc).Send(sel("initWithFrame:"),
-			apple.Rect(0, 0, float64(v.frame.Size.Width), float64(v.frame.Size.Height)))
-		s.overlay.Send(selSetWantsLayer, true)
-		v.native.Send(selAddSubview, s.overlay)
-		s.overlay.Send(selRelease)
+		s.overlay = ffi.GetIDOfRect(ffi.GetID(objc.ID(classOverlay), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, float64(v.frame.Size.Width), float64(v.frame.Size.Height)))
+		ffi.SendBool(s.overlay, selSetWantsLayer, true)
+		ffi.SendID(v.native, selAddSubview, s.overlay)
+		ffi.Send(s.overlay, selRelease)
 	}
-	layer := objc.ID(apple.Class("CALayer")).Send(selNew)
-	layer.Send(sel("setAnchorPoint:"), apple.CGPoint{})
-	s.overlay.Send(selLayer).Send(sel("addSublayer:"), layer)
-	layer.Send(selRelease)
+	layer := ffi.GetID(objc.ID(apple.Class("CALayer")), selNew)
+	ffi.SendPoint(layer, sel("setAnchorPoint:"), apple.CGPoint{})
+	ffi.SendID(ffi.GetID(s.overlay, selLayer), sel("addSublayer:"), layer)
+	ffi.Send(layer, selRelease)
 	return layer
 }
 
@@ -1437,28 +1437,28 @@ func (v *view) updateOverlay() {
 			old := s.drawn
 			if s.thumb == 0 {
 				s.thumb = v.overlayLayer()
-				apple.MsgSetFloat64(s.thumb, selSetCornerRadius, float64(scrollbar.Thickness)/2)
+				ffi.SendFloat(s.thumb, selSetCornerRadius, float64(scrollbar.Thickness)/2)
 				old = indicatorLook{alpha: -1, dark: !look.dark, hidden: true}
 			}
 			f := look.frame
 			if !look.hidden && f.Size != old.frame.Size {
-				apple.MsgRect(s.thumb, selSetBounds, apple.Rect(0, 0, float64(f.Size.Width), float64(f.Size.Height)))
+				ffi.SendRect(s.thumb, selSetBounds, apple.Rect(0, 0, float64(f.Size.Width), float64(f.Size.Height)))
 			}
 			if !look.hidden && f.Origin != old.frame.Origin {
-				apple.MsgSetPoint(s.thumb, selSetPosition, apple.CGPoint{X: float64(f.Origin.X), Y: float64(f.Origin.Y)})
+				ffi.SendPoint(s.thumb, selSetPosition, apple.CGPoint{X: float64(f.Origin.X), Y: float64(f.Origin.Y)})
 			}
 			if !look.hidden && look.dark != old.dark {
 				color := gray(0, 0.45)
 				if look.dark {
 					color = gray(1, 0.55)
 				}
-				apple.Msg(s.thumb, selSetBackgroundColor, color)
+				ffi.SendUintptr(s.thumb, selSetBackgroundColor, color)
 			}
 			if !look.hidden && look.alpha != old.alpha {
-				apple.MsgSetFloat32(s.thumb, selSetOpacity, look.alpha)
+				ffi.SendFloat32(s.thumb, selSetOpacity, look.alpha)
 			}
 			if look.hidden != old.hidden {
-				apple.Msg(s.thumb, selSetHidden, boolArg(look.hidden))
+				ffi.SendUintptr(s.thumb, selSetHidden, boolArg(look.hidden))
 			}
 			if look.hidden {
 				look.frame, look.alpha, look.dark = old.frame, old.alpha, old.dark
@@ -1485,22 +1485,22 @@ func (v *view) updateSpinner() {
 	b := &s.config.Behavior
 	if s.config.Horizontal || pos >= start || !s.refreshing && !s.config.Refreshable || b.RefreshIndicator > 0 {
 		if s.spinner != 0 {
-			s.spinner.Send(selSetHidden, true)
+			ffi.SendBool(s.spinner, selSetHidden, true)
 		}
 		return
 	}
 	if s.spinner == 0 {
 		s.spinner = v.overlayLayer()
 		for i := range refreshSpokes {
-			spoke := objc.ID(apple.Class("CALayer")).Send(selNew)
-			spoke.Send(sel("setBounds:"), apple.Rect(0, 0, 2.5, 5.5))
-			spoke.Send(sel("setCornerRadius:"), 1.25)
+			spoke := ffi.GetID(objc.ID(apple.Class("CALayer")), selNew)
+			ffi.SendRect(spoke, sel("setBounds:"), apple.Rect(0, 0, 2.5, 5.5))
+			ffi.SendFloat(spoke, sel("setCornerRadius:"), 1.25)
 			// Each 7.25 points from the center, pointing outwards.
 			angle := float64(i) * 2 * math.Pi / refreshSpokes
-			spoke.Send(sel("setPosition:"), apple.CGPoint{X: math.Sin(angle) * 7.25, Y: -math.Cos(angle) * 7.25})
+			ffi.SendPoint(spoke, sel("setPosition:"), apple.CGPoint{X: math.Sin(angle) * 7.25, Y: -math.Cos(angle) * 7.25})
 			apple.RotateLayer(spoke, angle)
-			s.spinner.Send(sel("addSublayer:"), spoke)
-			spoke.Send(selRelease)
+			ffi.SendID(s.spinner, sel("addSublayer:"), spoke)
+			ffi.Send(spoke, selRelease)
 			s.spokes[i] = spoke
 		}
 	}
@@ -1508,8 +1508,8 @@ func (v *view) updateSpinner() {
 	if !s.refreshing {
 		progress = min(float64(start-pos)/float64(b.RefreshThreshold()), 1)
 	}
-	s.spinner.Send(selSetHidden, false)
-	s.spinner.Send(sel("setPosition:"), apple.CGPoint{X: float64(v.frame.Size.Width) / 2, Y: float64(-pos - b.RefreshInset()/2)})
+	ffi.SendBool(s.spinner, selSetHidden, false)
+	ffi.SendPoint(s.spinner, sel("setPosition:"), apple.CGPoint{X: float64(v.frame.Size.Width) / 2, Y: float64(-pos - b.RefreshInset()/2)})
 	shown := min(int(math.Ceil(progress*refreshSpokes)), refreshSpokes)
 	step := 2 * math.Pi / refreshSpokes
 	lead := int(s.spin/step) % refreshSpokes
@@ -1522,8 +1522,8 @@ func (v *view) updateSpinner() {
 		if progress >= 1 {
 			fade = 1 - float64((lead+refreshSpokes-i)%refreshSpokes)/refreshSpokes*0.85
 		}
-		spoke.Send(sel("setBackgroundColor:"), gray(level, fade))
-		spoke.Send(selSetHidden, i >= shown)
+		ffi.SendUintptr(spoke, sel("setBackgroundColor:"), gray(level, fade))
+		ffi.SendBool(spoke, selSetHidden, i >= shown)
 	}
 }
 

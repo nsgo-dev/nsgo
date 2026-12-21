@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestCanvasResolutionScale draws a canvas's content layer at its
@@ -17,12 +18,12 @@ import (
 func TestCanvasResolutionScale(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		s.env.PixelRatio = 2
 		s.EnableCanvas()
 		v := s.create(driver.KindCanvas, 1)
-		defer v.native.Send(selRelease)
+		defer ffi.Send(v.native, selRelease)
 		defer delete(views, v.native)
 		v.frame.Size = driver.Size{Width: 8, Height: 8}
 		s.views, s.root = []*view{nil, v}, 1
@@ -33,10 +34,10 @@ func TestCanvasResolutionScale(t *testing.T) {
 		layer := v.drawLayer()
 		check := func(scale float64, filter string) {
 			t.Helper()
-			if got := objc.Send[float64](layer, sel("contentsScale")); got != scale {
+			if got := ffi.GetFloat(layer, sel("contentsScale")); got != scale {
 				t.Errorf("contents scale %v, want %v", got, scale)
 			}
-			if got := apple.GoString(layer.Send(sel("magnificationFilter"))); got != filter {
+			if got := apple.GoString(ffi.GetID(layer, sel("magnificationFilter"))); got != filter {
 				t.Errorf("magnification filter %q, want %q", got, filter)
 			}
 		}

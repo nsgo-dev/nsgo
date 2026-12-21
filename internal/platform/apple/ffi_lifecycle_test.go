@@ -16,6 +16,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -79,18 +80,18 @@ func TestABIStructLayouts(t *testing.T) {
 	WithPool(func() {
 		load("/System/Library/Frameworks/Foundation.framework/Foundation")
 		wantRange := NSRange{Location: 7, Length: 4}
-		val := objc.Send[objc.ID](objc.ID(Class("NSValue")), Sel("valueWithRange:"), wantRange)
+		val := ffi.GetIDOfRange(objc.ID(Class("NSValue")), Sel("valueWithRange:"), wantRange)
 		if val == 0 {
 			t.Fatal("NSValue valueWithRange: returned nil")
 		}
-		roundTrip := objc.Send[NSRange](val, Sel("rangeValue"))
+		roundTrip := ffi.GetRange(val, Sel("rangeValue"))
 		if roundTrip != wantRange {
 			t.Fatalf("NSValue rangeValue = %+v, want %+v", roundTrip, wantRange)
 		}
 
 		haystack := NSString("hello, nsgo ffi")
 		needle := NSString("nsgo")
-		found := objc.Send[NSRange](haystack, Sel("rangeOfString:"), needle)
+		found := ffi.GetRangeOfID(haystack, Sel("rangeOfString:"), needle)
 		if found != wantRange {
 			t.Fatalf("NSString rangeOfString: = %+v, want %+v", found, wantRange)
 		}
@@ -285,7 +286,7 @@ func TestFFIObjCBlockCallbackLifecycleUnderGC(t *testing.T) {
 					if i%8 == 0 {
 						runtime.GC()
 					}
-					text.Send(Sel("enumerateLinesUsingBlock:"), block)
+					ffi.SendBlock(text, Sel("enumerateLinesUsingBlock:"), block)
 
 					if len(seen) != 2 || seen[0] != "alpha" || seen[1] != "beta" {
 						t.Errorf("worker %d iter %d: enumerated %v, want [alpha beta]", w, i, seen)

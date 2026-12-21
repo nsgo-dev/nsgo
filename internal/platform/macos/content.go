@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Text and canvas views draw into a content layer of their own: a plain
@@ -49,13 +50,13 @@ func registerContent() {
 		Cmd: sel("drawLayer:inContext:"),
 		Fn:  drawContent,
 	}})
-	contentDrawer = objc.ID(drawer).Send(selNew)
-	null := objc.ID(apple.Class("NSNull")).Send(sel("null"))
+	contentDrawer = ffi.GetID(objc.ID(drawer), selNew)
+	null := ffi.GetID(objc.ID(apple.Class("NSNull")), sel("null"))
 	keys := []string{"contents", "bounds", "position", "frame", "hidden", "contentsScale",
 		"onOrderIn", "onOrderOut", "sublayers", "path", "fillColor"}
-	dict := objc.ID(apple.Class("NSMutableDictionary")).Send(selNew)
+	dict := ffi.GetID(objc.ID(apple.Class("NSMutableDictionary")), selNew)
 	for _, k := range keys {
-		dict.Send(sel("setObject:forKey:"), null, apple.NSString(k))
+		ffi.SendIDID(dict, sel("setObject:forKey:"), null, apple.NSString(k))
 	}
 	contentActions = dict
 }
@@ -119,7 +120,7 @@ func (v *view) redrawAnimated() {
 	case whole:
 		v.display()
 	case area.Size.Width > 0:
-		apple.MsgRect(v.drawLayer(), selSetNeedsDisplayInRect, area)
+		ffi.SendRect(v.drawLayer(), selSetNeedsDisplayInRect, area)
 	}
 }
 
@@ -319,7 +320,7 @@ func (v *view) display() {
 		v.surface.content.SetClipped(v, clipped)
 		if target != v.laidFrame {
 			v.laidFrame = target
-			apple.MsgRect(layer, selSetFrame, target)
+			ffi.SendRect(layer, selSetFrame, target)
 		}
 	}
 	if v.surface.content.MarkDisplayed(v) {
@@ -381,15 +382,15 @@ func (s *surface) rescale() {
 			continue
 		}
 		if v.selectionLayer != 0 {
-			v.selectionLayer.Send(selSetContentsScale, v.contentScale())
+			ffi.SendFloat(v.selectionLayer, selSetContentsScale, v.contentScale())
 		}
 		for _, l := range v.bgLayers {
-			l.Send(selSetContentsScale, v.contentScale())
+			ffi.SendFloat(l, selSetContentsScale, v.contentScale())
 		}
 		if v.contentLayer == 0 {
 			continue
 		}
-		v.contentLayer.Send(selSetContentsScale, v.contentScale())
+		ffi.SendFloat(v.contentLayer, selSetContentsScale, v.contentScale())
 		v.sizeContent()
 		v.redraw()
 	}

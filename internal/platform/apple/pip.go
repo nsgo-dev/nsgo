@@ -8,9 +8,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // PictureInPicture owns AVKit's session and its source layer. Only the
@@ -61,7 +63,7 @@ func pictureInPictureSupported() bool {
 		return false
 	}
 	cls := Class("AVPictureInPictureController")
-	return cls != 0 && objc.Send[bool](objc.ID(cls), sel("isPictureInPictureSupported"))
+	return cls != 0 && ffi.GetBool(objc.ID(cls), sel("isPictureInPictureSupported"))
 }
 
 // NewPictureInPicture creates a player-layer session. A nil layer creates
@@ -79,32 +81,32 @@ func NewPictureInPicture(layer objc.ID, dispatch func(driver.Event)) *PictureInP
 		p.report()
 		return p
 	}
-	bundle := objc.ID(Class("NSBundle")).Send(sel("mainBundle"))
-	modes := bundle.Send(sel("objectForInfoDictionaryKey:"), NSString("UIBackgroundModes"))
-	if runtime.GOOS == "ios" && (modes == 0 || !objc.Send[bool](modes, sel("containsObject:"), NSString("audio"))) {
+	bundle := ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle"))
+	modes := ffi.GetIDOfID(bundle, sel("objectForInfoDictionaryKey:"), NSString("UIBackgroundModes"))
+	if runtime.GOOS == "ios" && (modes == 0 || !ffi.GetBoolOfID(modes, sel("containsObject:"), NSString("audio"))) {
 		p.fail("Picture in Picture requires apple.info.UIBackgroundModes: [audio]")
 		return p
 	}
 	registerPiPDelegate()
-	p.delegate = objc.ID(pipDelegateClass).Send(sel("new"))
+	p.delegate = ffi.GetID(objc.ID(pipDelegateClass), sel("new"))
 	pipDelegates.Store(p.delegate, p)
 	cls := objc.ID(Class("AVPictureInPictureController"))
 	if p.custom {
-		p.layer = objc.ID(Class("AVSampleBufferDisplayLayer")).Send(sel("new"))
-		source := objc.ID(Class("AVPictureInPictureControllerContentSource")).Send(sel("alloc")).Send(sel("initWithSampleBufferDisplayLayer:playbackDelegate:"), p.layer, p.delegate)
-		p.controller = cls.Send(sel("alloc")).Send(sel("initWithContentSource:"), source)
-		source.Send(sel("release"))
+		p.layer = ffi.GetID(objc.ID(Class("AVSampleBufferDisplayLayer")), sel("new"))
+		source := ffi.GetIDOfIDID(ffi.GetID(objc.ID(Class("AVPictureInPictureControllerContentSource")), sel("alloc")), sel("initWithSampleBufferDisplayLayer:playbackDelegate:"), p.layer, p.delegate)
+		p.controller = ffi.GetIDOfID(ffi.GetID(cls, sel("alloc")), sel("initWithContentSource:"), source)
+		ffi.Send(source, sel("release"))
 	} else {
-		p.layer = layer.Send(sel("retain"))
-		p.controller = cls.Send(sel("alloc")).Send(sel("initWithPlayerLayer:"), layer)
+		p.layer = ffi.GetID(layer, sel("retain"))
+		p.controller = ffi.GetIDOfID(ffi.GetID(cls, sel("alloc")), sel("initWithPlayerLayer:"), layer)
 	}
 	if p.controller == 0 {
 		p.fail("the system could not create a Picture in Picture controller")
 		p.release()
 		return p
 	}
-	p.controller.Send(sel("setDelegate:"), p.delegate)
-	p.controller.Send(sel("addObserver:forKeyPath:options:context:"), p.delegate, NSString("pictureInPicturePossible"), uint(1), uintptr(0))
+	ffi.SendID(p.controller, sel("setDelegate:"), p.delegate)
+	ffi.SendIDIDUintUintptr(p.controller, sel("addObserver:forKeyPath:options:context:"), p.delegate, NSString("pictureInPicturePossible"), uint(1), uintptr(0))
 	p.observing = true
 	// Keep playback active while PiP prepares or pauses, too. The audio coordinator restores the host's category after the last owner leaves.
 	p.HoldAudio(driver.AudioSessionPlayback)
@@ -137,7 +139,7 @@ func (p *PictureInPicture) update() {
 	if p.controller == 0 || p.closing {
 		return
 	}
-	possible := objc.Send[bool](p.controller, sel("isPictureInPicturePossible"))
+	possible := ffi.GetBool(p.controller, sel("isPictureInPicturePossible"))
 	if p.state.Possible != possible {
 		p.state.Possible = possible
 		p.report()
@@ -149,10 +151,10 @@ func (p *PictureInPicture) ContinuesInBackground() bool {
 	if p.controller == 0 || p.closing {
 		return false
 	}
-	if p.state.Active || p.starting || objc.Send[bool](p.controller, sel("isPictureInPictureActive")) {
+	if p.state.Active || p.starting || ffi.GetBool(p.controller, sel("isPictureInPictureActive")) {
 		return true
 	}
-	return p.automatic && !p.backgroundStopped && objc.Send[bool](p.controller, sel("isPictureInPicturePossible"))
+	return p.automatic && !p.backgroundStopped && ffi.GetBool(p.controller, sel("isPictureInPicturePossible"))
 }
 
 // ResetBackgroundStop re-arms automatic background continuation after the app returns to the foreground.
@@ -184,13 +186,13 @@ func (p *PictureInPicture) Configure(c driver.PictureInPictureConfig) {
 		// This public selector belongs to iOS; tvOS and macOS have no
 		// automatic-inline-entry API, even if the controller supports PiP.
 		auto := sel("setCanStartPictureInPictureAutomaticallyFromInline:")
-		if runtime.GOOS == "ios" && !television() && objc.Send[bool](p.controller, sel("respondsToSelector:"), auto) {
-			p.controller.Send(auto, c.Automatically)
+		if runtime.GOOS == "ios" && !television() && ffi.GetBoolOfSel(p.controller, sel("respondsToSelector:"), auto) {
+			ffi.SendBool(p.controller, auto, c.Automatically)
 			p.automatic = c.Automatically
 		}
 		if p.custom {
 			p.configureTimebase(c)
-			p.controller.Send(sel("invalidatePlaybackState"))
+			ffi.Send(p.controller, sel("invalidatePlaybackState"))
 		}
 	}
 	p.update()
@@ -231,10 +233,10 @@ func (p *PictureInPicture) Command(command uint32) {
 		p.state.Error = ""
 		p.backgroundStopped = false
 		p.starting = true
-		p.controller.Send(sel("startPictureInPicture"))
+		ffi.Send(p.controller, sel("startPictureInPicture"))
 	case driver.PictureInPictureStop:
 		if p.controller != 0 && (p.state.Active || p.starting) {
-			p.controller.Send(sel("stopPictureInPicture"))
+			ffi.Send(p.controller, sel("stopPictureInPicture"))
 		}
 	}
 }
@@ -253,7 +255,7 @@ func (p *PictureInPicture) Close(done func()) {
 	}
 	p.restoreTokens = nil
 	if p.controller != 0 && (p.starting || p.state.Active) {
-		p.controller.Send(sel("stopPictureInPicture"))
+		ffi.Send(p.controller, sel("stopPictureInPicture"))
 		return
 	}
 	p.release()
@@ -262,23 +264,23 @@ func (p *PictureInPicture) release() {
 	audioPlaying(p, driver.AudioSessionDefault, false)
 	if p.controller != 0 {
 		if p.observing {
-			p.controller.Send(sel("removeObserver:forKeyPath:"), p.delegate, NSString("pictureInPicturePossible"))
+			ffi.SendIDID(p.controller, sel("removeObserver:forKeyPath:"), p.delegate, NSString("pictureInPicturePossible"))
 			p.observing = false
 		}
-		p.controller.Send(sel("setDelegate:"), objc.ID(0))
-		p.controller.Send(sel("release"))
+		ffi.SendID(p.controller, sel("setDelegate:"), objc.ID(0))
+		ffi.Send(p.controller, sel("release"))
 		p.controller = 0
 	}
 	if p.delegate != 0 {
 		pipDelegates.Delete(p.delegate)
-		p.delegate.Send(sel("release"))
+		ffi.Send(p.delegate, sel("release"))
 		p.delegate = 0
 	}
 	if p.layer != 0 {
 		if p.custom {
-			p.layer.Send(sel("removeFromSuperlayer"))
+			ffi.Send(p.layer, sel("removeFromSuperlayer"))
 		}
-		p.layer.Send(sel("release"))
+		ffi.Send(p.layer, sel("release"))
 		p.layer = 0
 	}
 	if p.timebase != 0 {
@@ -302,7 +304,7 @@ func registerPiPDelegate() {
 	}
 	var protocols []*objc.Protocol
 	for _, name := range []string{"AVPictureInPictureControllerDelegate", "AVPictureInPictureSampleBufferPlaybackDelegate"} {
-		if protocol := objc.GetProtocol(name); protocol != nil {
+		if protocol := ffi.GetProtocol(name); protocol != nil {
 			protocols = append(protocols, protocol)
 		}
 	}
@@ -321,7 +323,7 @@ func registerPiPDelegate() {
 				p.backgroundStopped = false
 				p.starting = true
 				if p.closing {
-					p.controller.Send(sel("stopPictureInPicture"))
+					ffi.Send(p.controller, sel("stopPictureInPicture"))
 				} else if p.custom {
 					p.wake()
 				}
@@ -334,7 +336,7 @@ func registerPiPDelegate() {
 				p.state.Active = true
 				p.state.Error = ""
 				if p.closing {
-					p.controller.Send(sel("stopPictureInPicture"))
+					ffi.Send(p.controller, sel("stopPictureInPicture"))
 				} else {
 					if p.custom {
 						p.Dirty()
@@ -359,7 +361,7 @@ func registerPiPDelegate() {
 		}},
 		{Cmd: sel("pictureInPictureController:failedToStartPictureInPictureWithError:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, err objc.ID) {
 			if p := pipFor(self); p != nil {
-				p.fail(GoString(err.Send(sel("localizedDescription"))))
+				p.fail(GoString(ffi.GetID(err, sel("localizedDescription"))))
 				if p.closing {
 					p.release()
 				}
@@ -473,4 +475,26 @@ func PictureInPictureRestoreCompletion(token uint32) func() {
 		return func() {}
 	}
 	return func() { callPiPBoolBlock(block, true); block.Release() }
+}
+
+func getBoolOfCmTimeRangeIDCmTimePtr(id objc.ID, sel objc.SEL, a0 cmTimeRange, a1 objc.ID, a2 cmTime, a3 unsafe.Pointer) bool {
+	return ffi.GetBoolOfShapeQIIQQIIQIDShapeQIIQPtr(id, sel, *(*ffi.ShapeQIIQQIIQ)(unsafe.Pointer(&a0)), a1, *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a2)), a3)
+}
+
+func getCmTimeRange(id objc.ID, sel objc.SEL) cmTimeRange {
+	r := ffi.GetShapeQIIQQIIQ(id, sel)
+	return *(*cmTimeRange)(unsafe.Pointer(&r))
+}
+
+func getCmTimeRangeOfID(id objc.ID, sel objc.SEL, a0 objc.ID) cmTimeRange {
+	r := ffi.GetShapeQIIQQIIQOfID(id, sel, a0)
+	return *(*cmTimeRange)(unsafe.Pointer(&r))
+}
+
+func getIDOfIDIDCmTimeRangeInt(id objc.ID, sel objc.SEL, a0 objc.ID, a1 objc.ID, a2 cmTimeRange, a3 int) objc.ID {
+	return ffi.GetIDOfIDIDShapeQIIQQIIQInt(id, sel, a0, a1, *(*ffi.ShapeQIIQQIIQ)(unsafe.Pointer(&a2)), a3)
+}
+
+func sendIDCmVideoDimensions(id objc.ID, sel objc.SEL, a0 objc.ID, a1 cmVideoDimensions) {
+	ffi.SendIDShapeII(id, sel, a0, *(*ffi.ShapeII)(unsafe.Pointer(&a1)))
 }

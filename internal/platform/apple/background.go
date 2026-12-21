@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // BackgroundRefreshStorage supplies the app's data directory, shared *core.Store
@@ -34,7 +35,7 @@ const backgroundProcessingSuffix = ".processing"
 
 // backgroundRefreshID is the identifier of the app's background refresh, "" outside a bundle.
 func backgroundRefreshID() string {
-	id := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("bundleIdentifier")))
+	id := GoString(ffi.GetID(ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle")), sel("bundleIdentifier")))
 	if id == "" {
 		return ""
 	}
@@ -43,7 +44,7 @@ func backgroundRefreshID() string {
 
 // backgroundProcessingID is the identifier of the app's background processing task, "" outside a bundle.
 func backgroundProcessingID() string {
-	id := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("bundleIdentifier")))
+	id := GoString(ffi.GetID(ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle")), sel("bundleIdentifier")))
 	if id == "" {
 		return ""
 	}

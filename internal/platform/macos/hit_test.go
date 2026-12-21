@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestGoPickFollowsPointerEventsAndPressThrough tests the single Go pick a
@@ -19,19 +20,19 @@ func TestGoPickFollowsPointerEventsAndPressThrough(t *testing.T) {
 		loadAppKit()
 		s := &surface{}
 		makeView := func(parent *view, f driver.Bounds) *view {
-			n := objc.ID(classView).Send(selNew)
-			n.Send(selSetWantsLayer, true)
+			n := ffi.GetID(objc.ID(classView), selNew)
+			ffi.SendBool(n, selSetWantsLayer, true)
 			v := &view{kind: driver.KindView, native: n, content: n, surface: s, up: parent,
 				frame: f, framed: true, style: &driver.ViewStyle{Opacity: 1}}
 			views[n] = v
-			n.Send(selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y), float64(f.Size.Width), float64(f.Size.Height)))
+			ffi.SendRect(n, selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y), float64(f.Size.Width), float64(f.Size.Height)))
 			if parent != nil {
-				parent.childHost().Send(selAddSubview, n)
+				ffi.SendID(parent.childHost(), selAddSubview, n)
 			}
 			t.Cleanup(func() {
 				onMain(func() {
 					delete(views, n)
-					n.Send(selRelease)
+					ffi.Send(n, selRelease)
 				})
 			})
 			return v
@@ -98,23 +99,23 @@ func TestSurfaceRootHitTestPicksInGo(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		s := &surface{}
-		host := objc.ID(apple.Class("NSView")).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 400, 400))
-		native := objc.ID(classSurface).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 400, 400))
-		host.Send(selAddSubview, native)
+		host := ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("NSView")), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 400, 400))
+		native := ffi.GetIDOfRect(ffi.GetID(objc.ID(classSurface), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 400, 400))
+		ffi.SendID(host, selAddSubview, native)
 		s.native = native
 		views[native] = &view{surface: s}
 		var made []objc.ID
 		makeView := func(parent *view, f driver.Bounds) *view {
-			n := objc.ID(classView).Send(selNew)
-			n.Send(selSetWantsLayer, true)
+			n := ffi.GetID(objc.ID(classView), selNew)
+			ffi.SendBool(n, selSetWantsLayer, true)
 			v := &view{kind: driver.KindView, native: n, content: n, surface: s, up: parent,
 				frame: f, framed: true, style: &driver.ViewStyle{Opacity: 1}}
 			views[n] = v
-			n.Send(selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y), float64(f.Size.Width), float64(f.Size.Height)))
+			ffi.SendRect(n, selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y), float64(f.Size.Width), float64(f.Size.Height)))
 			if parent == nil {
-				native.Send(selAddSubview, n)
+				ffi.SendID(native, selAddSubview, n)
 			} else {
-				parent.childHost().Send(selAddSubview, n)
+				ffi.SendID(parent.childHost(), selAddSubview, n)
 			}
 			made = append(made, n)
 			return v
@@ -122,17 +123,17 @@ func TestSurfaceRootHitTestPicksInGo(t *testing.T) {
 		defer func() {
 			for _, n := range made {
 				delete(views, n)
-				n.Send(selRelease)
+				ffi.Send(n, selRelease)
 			}
 			delete(views, native)
-			native.Send(selRelease)
-			host.Send(selRelease)
+			ffi.Send(native, selRelease)
+			ffi.Send(host, selRelease)
 		}()
 		// hit takes a point in native's own flipped coordinates and passes the
 		// superview's point to hitTest:, as AppKit does.
 		hit := func(x, y float64) objc.ID {
-			p := objc.Send[apple.CGPoint](native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, host)
-			return native.Send(sel("hitTest:"), p)
+			p := ffi.GetPointOfPointID(native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, host)
+			return ffi.GetIDOfPoint(native, sel("hitTest:"), p)
 		}
 		root := makeView(nil, driver.Bounds{Size: driver.Size{Width: 400, Height: 400}})
 		button := makeView(root, driver.Bounds{Origin: driver.Point{X: 100, Y: 100}, Size: driver.Size{Width: 100, Height: 50}})
@@ -157,11 +158,11 @@ func TestSurfaceRootHitTestPicksInGo(t *testing.T) {
 		if got := hit(450, 200); got != 0 {
 			t.Errorf("root hitTest past the root's frame = %v, want nil", got)
 		}
-		native.Send(sel("setHidden:"), true)
+		ffi.SendBool(native, sel("setHidden:"), true)
 		if got := hit(200, 200); got != 0 {
 			t.Errorf("root hitTest on a hidden root = %v, want nil", got)
 		}
-		native.Send(sel("setHidden:"), false)
+		ffi.SendBool(native, sel("setHidden:"), false)
 	})
 }
 
@@ -173,22 +174,22 @@ func TestOverlayHostHitTestPicksInGo(t *testing.T) {
 		loadAppKit()
 		registerOverlayPanels()
 		s := &surface{}
-		host := objc.ID(classOverlayHost).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 200, 200))
-		v := &view{kind: driver.KindView, native: objc.ID(classView).Send(selNew), surface: s,
+		host := ffi.GetIDOfRect(ffi.GetID(objc.ID(classOverlayHost), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 200, 200))
+		v := &view{kind: driver.KindView, native: ffi.GetID(objc.ID(classView), selNew), surface: s,
 			frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}, framed: true, style: &driver.ViewStyle{Opacity: 1}}
 		v.content = v.native
 		views[v.native] = v
-		host.Send(selAddSubview, v.native)
+		ffi.SendID(host, selAddSubview, v.native)
 		p := &overlayPanel{s: s, v: v, host: host}
 		overlayPanels = append(overlayPanels, p)
 		var made []*view
 		makeView := func(f driver.Bounds) *view {
-			n := objc.ID(classView).Send(selNew)
+			n := ffi.GetID(objc.ID(classView), selNew)
 			c := &view{kind: driver.KindView, native: n, content: n, surface: s, up: v,
 				frame: f, framed: true, style: &driver.ViewStyle{Opacity: 1}}
 			views[n] = c
-			n.Send(selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y), float64(f.Size.Width), float64(f.Size.Height)))
-			v.native.Send(selAddSubview, n)
+			ffi.SendRect(n, selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y), float64(f.Size.Width), float64(f.Size.Height)))
+			ffi.SendID(v.native, selAddSubview, n)
 			made = append(made, c)
 			return c
 		}
@@ -201,27 +202,27 @@ func TestOverlayHostHitTestPicksInGo(t *testing.T) {
 			}
 			for _, c := range made {
 				delete(views, c.native)
-				c.native.Send(selRelease)
+				ffi.Send(c.native, selRelease)
 			}
 			delete(views, v.native)
-			v.native.Send(selRelease)
-			host.Send(selRelease)
+			ffi.Send(v.native, selRelease)
+			ffi.Send(host, selRelease)
 		}()
 		slop := makeView(driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 40, Height: 40}})
 		slop.props = &driver.ViewProps{HitSlop: driver.Edges{Top: 20}}
 		slop.events = 1 << driver.EventPress
-		if got := host.Send(sel("hitTest:"), apple.CGPoint{X: 20, Y: 0}); got != slop.native {
+		if got := ffi.GetIDOfPoint(host, sel("hitTest:"), apple.CGPoint{X: 20, Y: 0}); got != slop.native {
 			t.Errorf("overlay host hitTest in hit slop = %v, want %v", got, slop.native)
 		}
 		back := makeView(driver.Bounds{Origin: driver.Point{X: 100, Y: 100}, Size: driver.Size{Width: 50, Height: 50}})
 		back.events = 1 << driver.EventPress
 		front := makeView(driver.Bounds{Size: driver.Size{Width: 200, Height: 200}})
 		front.props = &driver.ViewProps{PointerEvents: driver.PointerEventsNone}
-		if got := host.Send(sel("hitTest:"), apple.CGPoint{X: 110, Y: 110}); got != back.native {
+		if got := ffi.GetIDOfPoint(host, sel("hitTest:"), apple.CGPoint{X: 110, Y: 110}); got != back.native {
 			t.Errorf("overlay host hitTest through pointer-events:none = %v, want %v", got, back.native)
 		}
 		v.props = &driver.ViewProps{PointerEvents: driver.PointerEventsNone}
-		if got := host.Send(sel("hitTest:"), apple.CGPoint{X: 50, Y: 50}); got != host {
+		if got := ffi.GetIDOfPoint(host, sel("hitTest:"), apple.CGPoint{X: 50, Y: 50}); got != host {
 			t.Errorf("overlay host hitTest with empty pick = %v, want the host %v", got, host)
 		}
 	})
@@ -234,17 +235,17 @@ func TestGoPickMapsScrollContentThroughOffsetAndZoom(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		s := &surface{}
-		scrollNative := objc.ID(classView).Send(selNew)
-		scrollNative.Send(selSetWantsLayer, true)
-		container := objc.ID(classView).Send(selNew)
-		scrollNative.Send(selAddSubview, container)
-		container.Send(selRelease)
+		scrollNative := ffi.GetID(objc.ID(classView), selNew)
+		ffi.SendBool(scrollNative, selSetWantsLayer, true)
+		container := ffi.GetID(objc.ID(classView), selNew)
+		ffi.SendID(scrollNative, selAddSubview, container)
+		ffi.Send(container, selRelease)
 		scroll := &view{kind: driver.KindScroll, native: scrollNative, content: container, surface: s,
 			frame: driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}, framed: true,
 			style: &driver.ViewStyle{Opacity: 1}, sc: &scrollState{committed: driver.Point{X: 100}, zoomed: 2}}
 		views[scrollNative] = scroll
-		childNative := objc.ID(classView).Send(selNew)
-		container.Send(selAddSubview, childNative)
+		childNative := ffi.GetID(objc.ID(classView), selNew)
+		ffi.SendID(container, selAddSubview, childNative)
 		child := &view{kind: driver.KindView, native: childNative, content: childNative, surface: s, up: scroll,
 			frame: driver.Bounds{Origin: driver.Point{X: 60, Y: 10}, Size: driver.Size{Width: 20, Height: 20}}, framed: true,
 			style: &driver.ViewStyle{Opacity: 1}, events: 1 << driver.EventPress}
@@ -253,8 +254,8 @@ func TestGoPickMapsScrollContentThroughOffsetAndZoom(t *testing.T) {
 			onMain(func() {
 				delete(views, childNative)
 				delete(views, scrollNative)
-				childNative.Send(selRelease)
-				scrollNative.Send(selRelease)
+				ffi.Send(childNative, selRelease)
+				ffi.Send(scrollNative, selRelease)
 			})
 		})
 

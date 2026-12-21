@@ -15,6 +15,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -53,13 +54,13 @@ func loadMediaPlayer() mediaPlayer {
 				}
 				return **(**objc.ID)(unsafe.Pointer(&addr))
 			}
-			info := objc.ID(Class("MPNowPlayingInfoCenter")).Send(sel("defaultCenter"))
-			commands := objc.ID(Class("MPRemoteCommandCenter")).Send(sel("sharedCommandCenter"))
+			info := ffi.GetID(objc.ID(Class("MPNowPlayingInfoCenter")), sel("defaultCenter"))
+			commands := ffi.GetID(objc.ID(Class("MPRemoteCommandCenter")), sel("sharedCommandCenter"))
 			return mediaPlayer{
 				info:             info,
 				commands:         commands,
 				artworkClass:     objc.ID(Class("MPMediaItemArtwork")),
-				hasPlaybackState: info != 0 && objc.Send[bool](info, sel("respondsToSelector:"), sel("setPlaybackState:")),
+				hasPlaybackState: info != 0 && ffi.GetBoolOfSel(info, sel("respondsToSelector:"), sel("setPlaybackState:")),
 				key: nowPlayingKeys{
 					title:    key("MPMediaItemPropertyTitle"),
 					artist:   key("MPMediaItemPropertyArtist"),
@@ -145,7 +146,7 @@ func SetNowPlaying(owner any, revision uint32, update *driver.NowPlayingUpdate, 
 			control.token = addMediaTarget(control.command, control.kind, input)
 			enabled = control.token != 0
 		}
-		control.command.Send(sel("setEnabled:"), enabled)
+		ffi.SendBool(control.command, sel("setEnabled:"), enabled)
 	}
 	if sameMedia {
 		return
@@ -184,13 +185,13 @@ func ClearNowPlaying(owner any) {
 	}
 	nowPlaying.removeTargets()
 	for _, control := range nowPlaying.controls {
-		control.command.Send(sel("setEnabled:"), control.wasEnabled)
+		ffi.SendBool(control.command, sel("setEnabled:"), control.wasEnabled)
 	}
 	p := loadMediaPlayer()
 	if p.info != 0 {
-		p.info.Send(sel("setNowPlayingInfo:"), objc.ID(0))
+		ffi.SendID(p.info, sel("setNowPlayingInfo:"), objc.ID(0))
 		if p.hasPlaybackState {
-			p.info.Send(sel("setPlaybackState:"), uint(playbackStopped))
+			ffi.SendUint(p.info, sel("setPlaybackState:"), uint(playbackStopped))
 		}
 	}
 	nowPlaying.releaseArtwork()
@@ -238,8 +239,8 @@ func (n *nowPlayingState) removeTargets() {
 	for i := range n.controls {
 		control := &n.controls[i]
 		if control.token != 0 {
-			control.command.Send(sel("removeTarget:"), control.token)
-			control.token.Send(selRelease)
+			ffi.SendID(control.command, sel("removeTarget:"), control.token)
+			ffi.Send(control.token, selRelease)
 			control.token = 0
 		}
 	}
@@ -251,7 +252,7 @@ func (n *nowPlayingState) releaseArtwork() {
 		n.cancel = nil
 	}
 	if n.artwork != 0 {
-		n.artwork.Send(selRelease)
+		ffi.Send(n.artwork, selRelease)
 		n.artwork = 0
 	}
 }
@@ -287,12 +288,12 @@ func (p mediaPlayer) mediaControls() []mediaControl {
 		{"bookmarkCommand", 0},
 	} {
 		s := sel(entry.name)
-		if !objc.Send[bool](p.commands, sel("respondsToSelector:"), s) {
+		if !ffi.GetBoolOfSel(p.commands, sel("respondsToSelector:"), s) {
 			continue
 		}
-		if command := p.commands.Send(s); command != 0 {
+		if command := ffi.GetID(p.commands, s); command != 0 {
 			controls = append(controls, mediaControl{
-				kind: entry.kind, command: command, wasEnabled: objc.Send[bool](command, sel("isEnabled")),
+				kind: entry.kind, command: command, wasEnabled: ffi.GetBool(command, sel("isEnabled")),
 			})
 		}
 	}
@@ -304,7 +305,7 @@ func addMediaTarget(command objc.ID, kind driver.MediaCommandKind, input *mediaI
 	block := objcblock.New(func(_ objc.Block, event objc.ID) int {
 		request := driver.MediaCommand{Kind: kind}
 		if kind == driver.MediaSeek {
-			seconds := objc.Send[float64](event, sel("positionTime"))
+			seconds := ffi.GetFloat(event, sel("positionTime"))
 			if math.IsNaN(seconds) || seconds < 0 || seconds >= float64(math.MaxInt64)/float64(time.Second) {
 				return commandFailed
 			}
@@ -316,19 +317,19 @@ func addMediaTarget(command objc.ID, kind driver.MediaCommandKind, input *mediaI
 		return commandFailed
 	})
 	defer block.Release()
-	return command.Send(sel("addTargetWithHandler:"), block).Send(sel("retain"))
+	return ffi.GetID(ffi.GetIDOfBlock(command, sel("addTargetWithHandler:"), block), sel("retain"))
 }
 
 func (p mediaPlayer) publish(update *driver.NowPlayingUpdate, artwork objc.ID) {
 	m := update.Info
-	dict := objc.ID(Class("NSMutableDictionary")).Send(sel("dictionary"))
+	dict := ffi.GetID(objc.ID(Class("NSMutableDictionary")), sel("dictionary"))
 	set := func(key, value objc.ID) {
 		if key != 0 && value != 0 {
-			dict.Send(sel("setObject:forKey:"), value, key)
+			ffi.SendIDID(dict, sel("setObject:forKey:"), value, key)
 		}
 	}
 	number := func(n float64) objc.ID {
-		return objc.ID(Class("NSNumber")).Send(sel("numberWithDouble:"), n)
+		return ffi.GetIDOfFloat(objc.ID(Class("NSNumber")), sel("numberWithDouble:"), n)
 	}
 	set(p.key.title, NSString(m.Title))
 	set(p.key.artist, NSString(m.Artist))
@@ -338,17 +339,17 @@ func (p mediaPlayer) publish(update *driver.NowPlayingUpdate, artwork objc.ID) {
 	if m.Duration > 0 {
 		set(p.key.duration, number(m.Duration.Seconds()))
 	} else {
-		set(p.key.live, objc.ID(Class("NSNumber")).Send(sel("numberWithBool:"), true))
+		set(p.key.live, ffi.GetIDOfBool(objc.ID(Class("NSNumber")), sel("numberWithBool:"), true))
 	}
 	set(p.key.elapsed, number(elapsed))
 	set(p.key.rate, number(float64(m.Rate)))
-	p.info.Send(sel("setNowPlayingInfo:"), dict)
+	ffi.SendID(p.info, sel("setNowPlayingInfo:"), dict)
 	if p.hasPlaybackState {
 		state := playbackPaused
 		if m.Rate != 0 {
 			state = playbackPlaying
 		}
-		p.info.Send(sel("setPlaybackState:"), uint(state))
+		ffi.SendUint(p.info, sel("setPlaybackState:"), uint(state))
 	}
 }
 
@@ -363,5 +364,5 @@ func (p mediaPlayer) newArtwork(image uintptr, size CGSize) objc.ID {
 		return artworkImage(image, size, requested)
 	}, func() { Release(image) })
 	defer block.Release()
-	return p.artworkClass.Send(sel("alloc")).Send(sel("initWithBoundsSize:requestHandler:"), size, block)
+	return ffi.GetIDOfSizeBlock(ffi.GetID(p.artworkClass, sel("alloc")), sel("initWithBoundsSize:requestHandler:"), size, block)
 }

@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -48,7 +49,7 @@ var (
 // so text layers do not promote to 16-bit half-float on wide-gamut/XDR displays.
 func SetContentsFormatRGBA8(layer objc.ID) {
 	if layer != 0 && contentsFormatRGBA8 != 0 {
-		Msg(layer, selSetContentsFormat, contentsFormatRGBA8)
+		ffi.SendUintptr(layer, selSetContentsFormat, contentsFormatRGBA8)
 	}
 }
 
@@ -59,11 +60,11 @@ func InsertSublayerOrdered(host, layer objc.ID) {
 	if host == 0 || layer == 0 {
 		return
 	}
-	z := MsgFloat64(layer, selZPosition)
-	subs := objc.ID(Msg(host, selSublayers))
+	z := ffi.GetFloat(layer, selZPosition)
+	subs := ffi.GetID(host, selSublayers)
 	var n uint
 	if subs != 0 {
-		n = uint(Msg(subs, selCount))
+		n = ffi.GetUint(subs, selCount)
 	}
 	var buf [16]float64
 	zs := buf[:0]
@@ -72,19 +73,19 @@ func InsertSublayerOrdered(host, layer objc.ID) {
 	}
 	skipIdx := -1
 	for i := range n {
-		sub := objc.ID(Msg(subs, selObjectAtIndex, uintptr(i)))
+		sub := ffi.GetIDOfUint(subs, selObjectAtIndex, i)
 		if sub == layer {
 			skipIdx = int(i)
 			zs = append(zs, 0)
 			continue
 		}
-		zs = append(zs, MsgFloat64(sub, selZPosition))
+		zs = append(zs, ffi.GetFloat(sub, selZPosition))
 	}
 	idx := SublayerInsertIndex(zs, skipIdx, z)
 	if skipIdx >= 0 && uint32(skipIdx) == idx {
 		return
 	}
-	host.Send(selInsertSublayer, layer, idx)
+	ffi.SendIDUint(host, selInsertSublayer, layer, uint(idx))
 }
 
 // StyleLayer draws vs with a view's CALayer. An NSView whose layer it
@@ -105,22 +106,22 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 	var keys []string
 	var from []objc.ID
 	if tr.Duration > 0 {
-		shown := layer.Send(sel("presentationLayer"))
+		shown := ffi.GetID(layer, sel("presentationLayer"))
 		if shown == 0 {
 			shown = layer
 		}
 		keys = transitionKeys(tr.Properties, bound)
 		for _, k := range keys {
-			value := shown.Send(selValueForKey, NSString(k))
+			value := ffi.GetIDOfID(shown, selValueForKey, NSString(k))
 			if value != 0 {
-				value = value.Send(sel("retain"))
+				value = ffi.GetID(value, sel("retain"))
 			}
 			from = append(from, value)
 		}
 		defer func() {
 			for _, value := range from {
 				if value != 0 {
-					value.Send(selRelease)
+					ffi.Send(value, selRelease)
 				}
 			}
 		}()
@@ -129,23 +130,23 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 		setLayerColor(layer, selSetBackgroundColor, vs.Background)
 	}
 	if was == nil || vs.CornerRadius != was.CornerRadius {
-		MsgSetFloat64(layer, selSetCornerRadius, float64(vs.CornerRadius))
+		ffi.SendFloat(layer, selSetCornerRadius, float64(vs.CornerRadius))
 	}
 	if was == nil || vs.BorderWidth != was.BorderWidth {
-		MsgSetFloat64(layer, selSetBorderWidth, float64(vs.BorderWidth))
+		ffi.SendFloat(layer, selSetBorderWidth, float64(vs.BorderWidth))
 	}
 	if was == nil || vs.BorderColor != was.BorderColor {
 		setLayerColor(layer, selSetBorderColor, vs.BorderColor)
 	}
 	if was == nil || vs.Opacity != was.Opacity {
-		MsgSetFloat32(layer, selSetOpacity, vs.Opacity)
+		ffi.SendFloat32(layer, selSetOpacity, vs.Opacity)
 	}
 	if was == nil || vs.Clip != was.Clip {
 		var clip uintptr
 		if vs.Clip {
 			clip = 1
 		}
-		Msg(layer, selSetMasksToBounds, clip)
+		ffi.SendUintptr(layer, selSetMasksToBounds, clip)
 	}
 	opaque := isLayerOpaque(vs)
 	if (was == nil && opaque) || (was != nil && opaque != isLayerOpaque(was)) {
@@ -153,7 +154,7 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 		if opaque {
 			op = 1
 		}
-		Msg(layer, selSetOpaque, op)
+		ffi.SendUintptr(layer, selSetOpaque, op)
 	}
 	sh := layerShadow(vs)
 	switch {
@@ -162,12 +163,12 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 			setViewShadow(view, sh)
 		}
 	case sh.Color == 0:
-		MsgSetFloat32(layer, selSetShadowOpacity, 0)
+		ffi.SendFloat32(layer, selSetShadowOpacity, 0)
 	default:
 		setLayerColor(layer, selSetShadowColor, sh.Color)
-		MsgSetSize(layer, selSetShadowOffset, CGSize{Width: float64(sh.Offset.X), Height: float64(sh.Offset.Y)})
-		MsgSetFloat64(layer, selSetShadowRadius, float64(sh.Blur)/2)
-		MsgSetFloat32(layer, selSetShadowOpacity, 1)
+		ffi.SendSize(layer, selSetShadowOffset, CGSize{Width: float64(sh.Offset.X), Height: float64(sh.Offset.Y)})
+		ffi.SendFloat(layer, selSetShadowRadius, float64(sh.Blur)/2)
+		ffi.SendFloat32(layer, selSetShadowOpacity, 1)
 	}
 	setBorders(layer, vs, &tr, bound)
 	applyDecor(layer, vs, bound)
@@ -178,35 +179,35 @@ func styleLayerBound(layer objc.ID, was, vs *driver.ViewStyle, view objc.ID, bou
 		if view != 0 {
 			rate = ScreenRate(view)
 		} else {
-			rate = ScreenRate(layer.Send(sel("delegate")))
+			rate = ScreenRate(ffi.GetID(layer, sel("delegate")))
 		}
 	}
 	for i, k := range keys {
-		to := layer.Send(selValueForKey, NSString(k))
-		if from[i] == to || (from[i] != 0 && objc.Send[bool](from[i], sel("isEqual:"), to)) {
+		to := ffi.GetIDOfID(layer, selValueForKey, NSString(k))
+		if from[i] == to || (from[i] != 0 && ffi.GetBoolOfID(from[i], sel("isEqual:"), to)) {
 			continue
 		}
 		start := from[i]
 		if start == 0 && strings.HasSuffix(k, "Color") {
 			clear := CGColor(0)
-			start = objc.ID(clear).Send(sel("autorelease"))
+			start = ffi.GetID(objc.ID(clear), sel("autorelease"))
 		}
 		var anim objc.ID
 		if k == "transform" {
 			anim = moveAnimation(layer, was, vs, geom)
 		}
 		if anim == 0 {
-			anim = objc.ID(Class("CABasicAnimation")).Send(sel("animationWithKeyPath:"), NSString(k))
-			anim.Send(sel("setFromValue:"), start)
+			anim = ffi.GetIDOfID(objc.ID(Class("CABasicAnimation")), sel("animationWithKeyPath:"), NSString(k))
+			ffi.SendID(anim, sel("setFromValue:"), start)
 		}
-		anim.Send(sel("setDuration:"), tr.Duration.Seconds())
-		anim.Send(sel("setTimingFunction:"), timing(tr.Easing))
+		ffi.SendFloat(anim, sel("setDuration:"), tr.Duration.Seconds())
+		ffi.SendID(anim, sel("setTimingFunction:"), timing(tr.Easing))
 		SetAnimationFrameRate(anim, rate)
 		if tr.Delay > 0 {
-			anim.Send(sel("setBeginTime:"), caCurrentMediaTime()+tr.Delay.Seconds())
-			anim.Send(sel("setFillMode:"), NSString("backwards"))
+			ffi.SendFloat(anim, sel("setBeginTime:"), caCurrentMediaTime()+tr.Delay.Seconds())
+			ffi.SendID(anim, sel("setFillMode:"), NSString("backwards"))
 		}
-		layer.Send(selAddAnimation, anim, NSString("nsgo."+k))
+		ffi.SendIDID(layer, selAddAnimation, anim, NSString("nsgo."+k))
 	}
 }
 
@@ -225,7 +226,7 @@ func ClearBoundAnimations(layer objc.ID, bound uint16) {
 		return
 	}
 	remove := func(k string) {
-		layer.Send(selRemoveAnimation, NSString("nsgo."+k))
+		ffi.SendID(layer, selRemoveAnimation, NSString("nsgo."+k))
 	}
 	if bound&(1<<driver.PropOpacity) != 0 {
 		remove("opacity")
@@ -233,7 +234,7 @@ func ClearBoundAnimations(layer objc.ID, bound uint16) {
 	if bound&(1<<driver.PropBackground) != 0 {
 		remove("backgroundColor")
 		if d := decors[layer]; d != nil && d.cover != 0 {
-			d.cover.Send(selRemoveAnimation, NSString("nsgo.backgroundColor"))
+			ffi.SendID(d.cover, selRemoveAnimation, NSString("nsgo.backgroundColor"))
 		}
 	}
 	if bound&driver.AnimatedTransformMask != 0 {
@@ -245,7 +246,7 @@ func ClearBoundAnimations(layer objc.ID, bound uint16) {
 		if r := rings[layer]; r != nil {
 			for _, side := range r.sides {
 				if side != 0 {
-					side.Send(selRemoveAnimation, NSString("nsgo.fillColor"))
+					ffi.SendID(side, selRemoveAnimation, NSString("nsgo.fillColor"))
 				}
 			}
 		}
@@ -334,11 +335,11 @@ func onlyMovesOrRecolors(a, b *driver.ViewStyle) bool {
 
 func setLayerColor(layer objc.ID, s objc.SEL, c driver.Color) {
 	if c == 0 {
-		Msg(layer, s, 0)
+		ffi.SendUintptr(layer, s, 0)
 		return
 	}
 	ref := CGColor(c)
-	Msg(layer, s, ref)
+	ffi.SendUintptr(layer, s, ref)
 	Release(ref)
 }
 
@@ -385,17 +386,17 @@ func layerShadow(vs *driver.ViewStyle) driver.BoxShadow {
 // as its shadow radius.
 func setViewShadow(view objc.ID, sh driver.BoxShadow) {
 	if sh.Color == 0 {
-		view.Send(selSetShadow, objc.ID(0))
+		ffi.SendID(view, selSetShadow, objc.ID(0))
 		return
 	}
-	ns := objc.ID(Class("NSShadow")).Send(selNew)
+	ns := ffi.GetID(objc.ID(Class("NSShadow")), selNew)
 	ref := CGColor(sh.Color)
-	ns.Send(sel("setShadowColor:"), objc.ID(Class("NSColor")).Send(sel("colorWithCGColor:"), ref))
+	ffi.SendID(ns, sel("setShadowColor:"), ffi.GetIDOfUintptr(objc.ID(Class("NSColor")), sel("colorWithCGColor:"), ref))
 	Release(ref)
-	ns.Send(sel("setShadowOffset:"), CGSize{Width: float64(sh.Offset.X), Height: float64(sh.Offset.Y)})
-	ns.Send(sel("setShadowBlurRadius:"), float64(sh.Blur)/2)
-	view.Send(selSetShadow, ns)
-	ns.Send(selRelease)
+	ffi.SendSize(ns, sel("setShadowOffset:"), CGSize{Width: float64(sh.Offset.X), Height: float64(sh.Offset.Y)})
+	ffi.SendFloat(ns, sel("setShadowBlurRadius:"), float64(sh.Blur)/2)
+	ffi.SendID(view, selSetShadow, ns)
+	ffi.Send(ns, selRelease)
 }
 
 // keyBound reports whether CALayer property k is currently driven by bound (AnimatedValues.Set).
@@ -445,9 +446,9 @@ func transitionKeys(p driver.TransitionProperty, bound uint16) []string {
 func timing(c driver.Curve) objc.ID {
 	fn := objc.ID(Class("CAMediaTimingFunction"))
 	if c == (driver.Curve{}) {
-		return fn.Send(sel("functionWithName:"), NSString("linear"))
+		return ffi.GetIDOfID(fn, sel("functionWithName:"), NSString("linear"))
 	}
-	return fn.Send(sel("functionWithControlPoints::::"), c.X1, c.Y1, c.X2, c.Y2)
+	return ffi.GetIDOfFloat32Float32Float32Float32(fn, sel("functionWithControlPoints::::"), c.X1, c.Y1, c.X2, c.Y2)
 }
 
 // transform3D is CATransform3D, which multiplies row vectors.
@@ -579,15 +580,15 @@ func PointerMatrix(layer objc.ID) driver.Matrix3D {
 	if layer == 0 {
 		return driver.Identity3D
 	}
-	shown := layer.Send(sel("presentationLayer"))
+	shown := ffi.GetID(layer, sel("presentationLayer"))
 	if shown == 0 {
 		shown = layer
 	}
-	t := objc.Send[transform3D](shown, sel("transform"))
+	t := ffi.GetTransform3D(shown, sel("transform"))
 	m := driver.Matrix3D{t.M11, t.M12, t.M13, t.M14, t.M21, t.M22, t.M23, t.M24,
 		t.M31, t.M32, t.M33, t.M34, t.M41, t.M42, t.M43, t.M44}
-	b := objc.Send[CGRect](shown, selBounds)
-	a := objc.Send[CGPoint](shown, sel("anchorPoint"))
+	b := ffi.GetRect(shown, selBounds)
+	a := ffi.GetPoint(shown, sel("anchorPoint"))
 	x, y := a.X*b.Size.Width, a.Y*b.Size.Height
 	return driver.Translate3D(x, y, 0).Mul(m).Mul(driver.Translate3D(-x, -y, 0))
 }
@@ -624,7 +625,7 @@ func bindTransforms() {
 // setLayerOpacity sets layer's opacity without boxing float32 into
 // ID.Send's variadic interface slice.
 func setLayerOpacity(layer objc.ID, opacity float32) {
-	ffi.SendSetFloat32(uintptr(layer), uintptr(selSetOpacity), opacity)
+	ffi.SendFloat32(layer, selSetOpacity, opacity)
 }
 
 // setLayerTransform sets layer's transform to m. On a layer of an NSGo
@@ -693,17 +694,17 @@ func moveAnimation(layer objc.ID, was, vs *driver.ViewStyle, geom *TransformGeom
 	}
 	tr := vs.Transition
 	moves[layer] = &move{from: from, to: *vs, begin: now + tr.Delay.Seconds(), duration: tr.Duration.Seconds(), curve: tr.Easing}
-	values := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	values := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	size, anchor := resolveTransformGeometry(layer, geom)
 	_, radius := transformForGeometry(size, anchor, vs.Transform, vs.Origin, float64(vs.OriginZ))
 	n := max(int(math.Ceil(turned(from.Transform, vs.Transform)/turnStep(radius))), 1)
 	for i := range n + 1 {
 		s := driver.MixStyles(from, *vs, float64(i)/float64(n), driver.TransitionTransform)
 		m, _ := transformForGeometry(size, anchor, s.Transform, s.Origin, float64(vs.OriginZ))
-		values.Send(selAddObject, objc.ID(Class("NSValue")).Send(sel("valueWithCATransform3D:"), m))
+		ffi.SendID(values, selAddObject, ffi.GetIDOfTransform3D(objc.ID(Class("NSValue")), sel("valueWithCATransform3D:"), m))
 	}
-	anim := objc.ID(Class("CAKeyframeAnimation")).Send(selAnimationWithPath, NSString("transform"))
-	anim.Send(sel("setValues:"), values)
+	anim := ffi.GetIDOfID(objc.ID(Class("CAKeyframeAnimation")), selAnimationWithPath, NSString("transform"))
+	ffi.SendID(anim, sel("setValues:"), values)
 	return anim
 }
 
@@ -738,14 +739,14 @@ func HeldTransformMethods() []objc.MethodDef {
 			if h, ok := held[self]; ok {
 				m = h
 			}
-			Super(self, cmd, m)
+			SuperTransform3D(self, cmd, m)
 		}},
 		{Cmd: sel("setAffineTransform:"), Fn: func(self objc.ID, cmd objc.SEL, m affine) {
 			if h, ok := held[self]; ok {
-				Super(self, sel("setTransform:"), h)
+				SuperTransform3D(self, sel("setTransform:"), h)
 				return
 			}
-			Super(self, cmd, m)
+			superAffine(self, cmd, m)
 		}},
 	}
 }
@@ -762,13 +763,13 @@ func ForgetTransform(layer objc.ID) {
 func SetSublayerTranslation(layer objc.ID, dx, dy float64) {
 	bindTransforms()
 	m := transform3D{M11: 1, M22: 1, M33: 1, M44: 1, M41: dx, M42: dy}
-	ffi.SendSetTransform(uintptr(layer), uintptr(selSetSublayerTransform), m)
+	ffi.SendTransform3D(layer, selSetSublayerTransform, m)
 }
 
 // RotateLayer turns layer by radians around its anchor point.
 func RotateLayer(layer objc.ID, radians float64) {
 	c, s := math.Cos(radians), math.Sin(radians)
-	layer.Send(sel("setTransform:"), transform3D{M11: c, M12: s, M21: -s, M22: c, M33: 1, M44: 1})
+	ffi.SendTransform3D(layer, sel("setTransform:"), transform3D{M11: c, M12: s, M21: -s, M22: c, M33: 1, M44: 1})
 }
 
 // MediaTime returns Core Animation's clock: the time since the system
@@ -787,43 +788,6 @@ func (r CAFrameRateRange) Clamped(screen float32) CAFrameRateRange {
 		Preferred: min(max(1, r.Preferred), screen)}
 }
 
-// MsgFloat64 sends a zero-argument Objective-C message returning float64.
-// It and the Msg helpers below go through c0 (c0.go), with no reflection
-// and no allocation, where objc.Send works each call out again.
-func MsgFloat64(id objc.ID, sel objc.SEL) float64 {
-	return ffi.SendFloat64(uintptr(id), uintptr(sel))
-}
-
-// MsgSetFloat64 sends a message that takes a float64 and returns nothing.
-func MsgSetFloat64(id objc.ID, sel objc.SEL, v float64) {
-	ffi.SendSetFloat64(uintptr(id), uintptr(sel), v)
-}
-
-// MsgSetFloat32 sends a message that takes a float32 and returns nothing.
-func MsgSetFloat32(id objc.ID, sel objc.SEL, v float32) {
-	ffi.SendSetFloat32(uintptr(id), uintptr(sel), v)
-}
-
-// MsgSetSize sends a message that takes a CGSize and returns nothing.
-func MsgSetSize(id objc.ID, sel objc.SEL, v CGSize) {
-	ffi.SendSetSize(uintptr(id), uintptr(sel), v)
-}
-
-// MsgRect sends a message that takes a CGRect and returns nothing.
-func MsgRect(id objc.ID, sel objc.SEL, r CGRect) {
-	ffi.SendSetRect(uintptr(id), uintptr(sel), r)
-}
-
-// MsgSetPoint sends a message that takes a CGPoint and returns nothing.
-func MsgSetPoint(id objc.ID, sel objc.SEL, p CGPoint) {
-	ffi.SendSetPoint(uintptr(id), uintptr(sel), p)
-}
-
-// MsgPointID sends a message that takes a CGPoint and returns an objc.ID.
-func MsgPointID(id objc.ID, sel objc.SEL, p CGPoint) objc.ID {
-	return objc.ID(ffi.SendPointID(uintptr(id), uintptr(sel), p))
-}
-
 // FrameRateRange is the range that keeps motion smooth on a screen whose highest rate is maximum, in Hz: at least 80 Hz, as ProMotion needs, up to the screen's highest.
 func FrameRateRange(maximum float32) CAFrameRateRange {
 	return CAFrameRateRange{Minimum: min(maximum, 80), Maximum: maximum, Preferred: maximum}
@@ -831,30 +795,40 @@ func FrameRateRange(maximum float32) CAFrameRateRange {
 
 // ScreenRate is the highest refresh rate, in Hz, of the screen view's window is on (an NSView's or a UIView's), or 0 when it has none yet.
 func ScreenRate(view objc.ID) int {
-	if view == 0 || !objc.Send[bool](view, sel("respondsToSelector:"), selWindow) {
+	if view == 0 || !ffi.GetBoolOfSel(view, sel("respondsToSelector:"), selWindow) {
 		return 0
 	}
-	window := view.Send(selWindow)
+	window := ffi.GetID(view, selWindow)
 	if window == 0 {
 		return 0
 	}
-	screen := window.Send(sel("screen"))
-	if screen == 0 || !objc.Send[bool](screen, sel("respondsToSelector:"), selMaximumFramesPerSecond) {
+	screen := ffi.GetID(window, sel("screen"))
+	if screen == 0 || !ffi.GetBoolOfSel(screen, sel("respondsToSelector:"), selMaximumFramesPerSecond) {
 		return 0
 	}
-	return max(objc.Send[int](screen, selMaximumFramesPerSecond), 0)
+	return max(ffi.GetInt(screen, selMaximumFramesPerSecond), 0)
 }
 
 // SetAnimationFrameRate asks Core Animation to run anim at up to rate, a screen's highest refresh rate in Hz (FrameRateRange), as ProMotion displays otherwise may run it at 60 Hz or lower. A rate of 0, an unknown screen, leaves the system's choice.
 func SetAnimationFrameRate(anim objc.ID, rate int) {
-	if anim == 0 || rate <= 0 || !objc.Send[bool](anim, sel("respondsToSelector:"), selSetPreferredFrameRateRange) {
+	if anim == 0 || rate <= 0 || !ffi.GetBoolOfSel(anim, sel("respondsToSelector:"), selSetPreferredFrameRateRange) {
 		return
 	}
-	anim.Send(selSetPreferredFrameRateRange, FrameRateRange(float32(rate)))
+	SendCAFrameRateRange(anim, selSetPreferredFrameRateRange, FrameRateRange(float32(rate)))
 }
 
 // LinkFrameTime returns when the frame of a display link (a CADisplayLink, or the one an NSView makes) will show, its targetTimestamp, on time.Now's base: a frame's time for engine.Engine.FrameAt, from within the link's callback.
 func LinkFrameTime(link objc.ID) time.Time {
-	target := time.Duration(MsgFloat64(link, selTargetTimestamp) * float64(time.Second))
+	target := time.Duration(ffi.GetFloat(link, selTargetTimestamp) * float64(time.Second))
 	return driver.DisplayTime(target, MediaTime())
+}
+
+// GetCAFrameRateRange and SendCAFrameRateRange send messages that return and take a CAFrameRateRange.
+func GetCAFrameRateRange(id objc.ID, sel objc.SEL) CAFrameRateRange {
+	r := ffi.GetFloats3(id, sel)
+	return *(*CAFrameRateRange)(unsafe.Pointer(&r))
+}
+
+func SendCAFrameRateRange(id objc.ID, sel objc.SEL, a0 CAFrameRateRange) {
+	ffi.SendFloats3(id, sel, *(*ffi.Floats3)(unsafe.Pointer(&a0)))
 }

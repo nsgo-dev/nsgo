@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Event types and modifier flags, from NSEvent.h.
@@ -25,7 +26,7 @@ const (
 )
 
 func uptime() float64 {
-	return objc.Send[float64](objc.ID(apple.Class("NSProcessInfo")).Send(sel("processInfo")), sel("systemUptime"))
+	return ffi.GetFloat(ffi.GetID(objc.ID(apple.Class("NSProcessInfo")), sel("processInfo")), sel("systemUptime"))
 }
 
 // keyCodes are the virtual key codes of the US layout's keys by what
@@ -131,24 +132,23 @@ func mouseButtonOf(b driver.MouseButton) mouseButton {
 
 // webScale is how many of web's points a CSS pixel is, at the page's zoom and magnification.
 func webScale(web objc.ID) float64 {
-	return objc.Send[float64](web, sel("pageZoom")) * objc.Send[float64](web, sel("magnification"))
+	return ffi.GetFloat(web, sel("pageZoom")) * ffi.GetFloat(web, sel("magnification"))
 }
 
 // sendWebInput gives web, a WKWebView, input as the user's own: AppKit
 // events handed to it, whose page events are trusted. It takes the
 // keyboard focus first, as a click would.
 func sendWebInput(web objc.ID, in driver.WebInput) {
-	window := web.Send(sel("window"))
+	window := ffi.GetID(web, sel("window"))
 	if window == 0 {
 		return
 	}
-	if window.Send(sel("firstResponder")) != web {
-		window.Send(sel("makeFirstResponder:"), web)
+	if ffi.GetID(window, sel("firstResponder")) != web {
+		ffi.SendID(window, sel("makeFirstResponder:"), web)
 	}
-	number := objc.Send[int](window, sel("windowNumber"))
+	number := ffi.GetInt(window, sel("windowNumber"))
 	scale := webScale(web)
-	at := objc.Send[apple.CGPoint](web, sel("convertPoint:toView:"),
-		apple.CGPoint{X: float64(in.Point.X) * scale, Y: float64(in.Point.Y) * scale}, objc.ID(0))
+	at := ffi.GetPointOfPointID(web, sel("convertPoint:toView:"), apple.CGPoint{X: float64(in.Point.X) * scale, Y: float64(in.Point.Y) * scale}, objc.ID(0))
 	flags := webModifierFlags(in.Modifiers)
 	button := mouseButtonOf(in.Button)
 	mouse := func(kind uint, method string, clicks int, pressure float32) {
@@ -212,28 +212,24 @@ func sendWebInput(web objc.ID, in driver.WebInput) {
 
 // webMouse hands web a mouse event of kind at, a point in its window, through method.
 func webMouse(web objc.ID, window int, at apple.CGPoint, kind uint, method string, flags uint, clicks int, pressure float32) {
-	ev := objc.ID(apple.Class("NSEvent")).Send(
-		sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-		kind, at, flags, uptime(), window, objc.ID(0), 0, clicks, pressure)
-	web.Send(sel(method), ev)
+	ev := ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(objc.ID(apple.Class("NSEvent")), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), kind, at, flags, uptime(), window, objc.ID(0), 0, clicks, pressure)
+	ffi.SendID(web, sel(method), ev)
 }
 
 // webHover hands a pointer move with no button held to the owners of web's tracking areas, which take a WKWebView's moves, as AppKit does: the web view itself ignores them.
 func webHover(web objc.ID, window int, at apple.CGPoint, flags uint) {
-	ev := objc.ID(apple.Class("NSEvent")).Send(
-		sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-		uint(evMoved), at, flags, uptime(), window, objc.ID(0), 0, 0, float32(0))
-	areas := web.Send(sel("trackingAreas"))
+	ev := ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(objc.ID(apple.Class("NSEvent")), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), uint(evMoved), at, flags, uptime(), window, objc.ID(0), 0, 0, float32(0))
+	areas := ffi.GetID(web, sel("trackingAreas"))
 	delivered := false
-	for i, n := uint(0), objc.Send[uint](areas, sel("count")); i < n; i++ {
-		owner := areas.Send(sel("objectAtIndex:"), i).Send(sel("owner"))
-		if owner != 0 && owner != web && objc.Send[bool](owner, sel("respondsToSelector:"), sel("mouseMoved:")) {
-			owner.Send(sel("mouseMoved:"), ev)
+	for i, n := uint(0), ffi.GetUint(areas, sel("count")); i < n; i++ {
+		owner := ffi.GetID(ffi.GetIDOfUint(areas, sel("objectAtIndex:"), i), sel("owner"))
+		if owner != 0 && owner != web && ffi.GetBoolOfSel(owner, sel("respondsToSelector:"), sel("mouseMoved:")) {
+			ffi.SendID(owner, sel("mouseMoved:"), ev)
 			delivered = true
 		}
 	}
 	if !delivered {
-		web.Send(sel("mouseMoved:"), ev)
+		ffi.SendID(web, sel("mouseMoved:"), ev)
 	}
 }
 
@@ -291,19 +287,19 @@ func eventFromCG(ev uintptr, window objc.ID, at apple.CGPoint, flags uint) objc.
 	cg := eventCG()
 	// kCGMouseEventWindowUnderMousePointer(ThatCanHandleThisEvent) from CGEventTypes.h.
 	const fieldWindow, fieldWindowHandling = 91, 92
-	number := int64(objc.Send[int](window, sel("windowNumber")))
+	number := int64(ffi.GetInt(window, sel("windowNumber")))
 	cg.setField(ev, fieldWindow, number)
 	cg.setField(ev, fieldWindowHandling, number)
 	cg.setFlags(ev, uint64(flags))
 	// CoreGraphics' screen points start at the top left of the main screen, AppKit's at its bottom left.
-	main := objc.ID(apple.Class("NSScreen")).Send(sel("screens")).Send(sel("objectAtIndex:"), uint(0))
-	height := objc.Send[apple.CGRect](main, sel("frame")).Size.Height
-	screen := objc.Send[apple.CGPoint](window, sel("convertPointToScreen:"), at)
+	main := ffi.GetIDOfUint(ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens")), sel("objectAtIndex:"), uint(0))
+	height := ffi.GetRect(main, sel("frame")).Size.Height
+	screen := ffi.GetPointOfPoint(window, sel("convertPointToScreen:"), at)
 	cg.setLocation(ev, apple.CGPoint{X: screen.X, Y: height - screen.Y})
-	ns := objc.ID(apple.Class("NSEvent")).Send(sel("eventWithCGEvent:"), ev)
-	if ns.Send(sel("window")) == 0 {
+	ns := ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), ev)
+	if ffi.GetID(ns, sel("window")) == 0 {
 		cg.setLocation(ev, apple.CGPoint{X: at.X, Y: height - at.Y})
-		ns = objc.ID(apple.Class("NSEvent")).Send(sel("eventWithCGEvent:"), ev)
+		ns = ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), ev)
 	}
 	return ns
 }
@@ -322,7 +318,7 @@ func webOtherMouse(web, window objc.ID, at apple.CGPoint, kind uint, method stri
 	}
 	defer apple.Release(ev)
 	cg.setField(ev, fieldClickState, int64(clicks))
-	web.Send(sel(method), eventFromCG(ev, window, at, flags))
+	ffi.SendID(web, sel(method), eventFromCG(ev, window, at, flags))
 }
 
 // webWheel hands web a continuous scroll of dx, dy points at at, a point in window, as a trackpad gives it: AppKit makes scroll wheel events only from CoreGraphics'.
@@ -339,7 +335,7 @@ func webWheel(web, window objc.ID, at apple.CGPoint, dx, dy float64, flags uint)
 	}
 	defer apple.Release(ev)
 	cg.setField(ev, fieldContinuous, 1)
-	web.Send(sel("scrollWheel:"), eventFromCG(ev, window, at, flags))
+	ffi.SendID(web, sel("scrollWheel:"), eventFromCG(ev, window, at, flags))
 }
 
 // webKey hands web a key's down and up typing chars, plain without modifiers. A Command key goes down as a key equivalent, as AppKit sends it, so the page sees it before the menu does.
@@ -348,10 +344,10 @@ func webKey(web objc.ID, window int, chars, plain string, code uint16, flags uin
 		ev := apple.KeyEvent(kind, flags, uptime(), window, chars, plain, false, code)
 		switch {
 		case kind == evKeyUp:
-			web.Send(sel("keyUp:"), ev)
-		case flags&flagCommand != 0 && objc.Send[bool](web, sel("performKeyEquivalent:"), ev):
+			ffi.SendID(web, sel("keyUp:"), ev)
+		case flags&flagCommand != 0 && ffi.GetBoolOfID(web, sel("performKeyEquivalent:"), ev):
 		default:
-			web.Send(sel("keyDown:"), ev)
+			ffi.SendID(web, sel("keyDown:"), ev)
 		}
 	}
 }

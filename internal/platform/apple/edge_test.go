@@ -11,31 +11,32 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestBackdropFilters(t *testing.T) {
 	// A pool belongs to the thread that made it, so the test stays on it until the drain.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	pool := objc.ID(Class("NSAutoreleasePool")).Send(selNew)
-	defer pool.Send(sel("drain"))
+	pool := ffi.GetID(objc.ID(Class("NSAutoreleasePool")), selNew)
+	defer ffi.Send(pool, sel("drain"))
 
 	count := func(arr objc.ID) uint {
-		return objc.Send[uint](arr, sel("count"))
+		return ffi.GetUint(arr, sel("count"))
 	}
 	at := func(arr objc.ID, i uint) objc.ID {
-		return arr.Send(sel("objectAtIndex:"), i)
+		return ffi.GetIDOfUint(arr, sel("objectAtIndex:"), i)
 	}
 	filterType := func(f objc.ID) string {
-		return GoString(f.Send(sel("type")))
+		return GoString(ffi.GetID(f, sel("type")))
 	}
 	readMatrix := func(f objc.ID) driver.ColorMatrix {
-		v := f.Send(selValueForKey, NSString("inputColorMatrix"))
+		v := ffi.GetIDOfID(f, selValueForKey, NSString("inputColorMatrix"))
 		if v == 0 {
 			t.Fatal("colorMatrix CAFilter missing inputColorMatrix value")
 		}
 		var got driver.ColorMatrix
-		v.Send(sel("getValue:"), unsafe.Pointer(&got))
+		ffi.SendPtr(v, sel("getValue:"), unsafe.Pointer(&got))
 		return got
 	}
 	assertMatrixEqual := func(t *testing.T, got, want driver.ColorMatrix) {
@@ -102,10 +103,10 @@ func TestBackdropFilters(t *testing.T) {
 		if got := filterType(f); got != "gaussianBlur" {
 			t.Fatalf("filter type = %q, want gaussianBlur", got)
 		}
-		if r := objc.Send[float64](f.Send(selValueForKey, NSString("inputRadius")), sel("doubleValue")); r != 14 {
+		if r := ffi.GetFloat(ffi.GetIDOfID(f, selValueForKey, NSString("inputRadius")), sel("doubleValue")); r != 14 {
 			t.Fatalf("inputRadius = %v, want 14", r)
 		}
-		if norm := objc.Send[bool](f.Send(selValueForKey, NSString("inputNormalizeEdges")), sel("boolValue")); !norm {
+		if norm := ffi.GetBool(ffi.GetIDOfID(f, selValueForKey, NSString("inputNormalizeEdges")), sel("boolValue")); !norm {
 			t.Fatal("inputNormalizeEdges = false, want true")
 		}
 	})
@@ -130,7 +131,7 @@ func TestBackdropFilters(t *testing.T) {
 		if got := filterType(blurFilter); got != "gaussianBlur" {
 			t.Fatalf("first filter type = %q, want gaussianBlur", got)
 		}
-		if r := objc.Send[float64](blurFilter.Send(selValueForKey, NSString("inputRadius")), sel("doubleValue")); r != float64(wantBlur) {
+		if r := ffi.GetFloat(ffi.GetIDOfID(blurFilter, selValueForKey, NSString("inputRadius")), sel("doubleValue")); r != float64(wantBlur) {
 			t.Fatalf("inputRadius = %v, want %v", r, wantBlur)
 		}
 		if got := filterType(colorFilter); got != "colorMatrix" {

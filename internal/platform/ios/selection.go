@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A selection area (a view with SelectionArea) selects across its texts
@@ -98,13 +99,13 @@ func (s *selection) list() {
 	s.texts, s.frames = s.texts[:0], s.frames[:0]
 	var walk func(n objc.ID)
 	walk = func(n objc.ID) {
-		if objc.Send[bool](n, sel("isHidden")) {
+		if ffi.GetBool(n, sel("isHidden")) {
 			return
 		}
 		v := views[n]
 		if v != nil && v.native == n && v.kind == driver.KindText {
 			if v.layout != nil && v.selectable != driver.SelectableOff {
-				r := objc.Send[apple.CGRect](s.area.native, sel("convertRect:fromView:"), boxRect(v.box), n)
+				r := ffi.GetRectOfRectID(s.area.native, sel("convertRect:fromView:"), boxRect(v.box), n)
 				s.texts = append(s.texts, v)
 				s.frames = append(s.frames, driver.Bounds{
 					Origin: driver.Point{X: driver.Points(r.Origin.X), Y: driver.Points(r.Origin.Y)},
@@ -200,7 +201,7 @@ func (s *selection) placeHandles() {
 		x, top, height, ok := s.caret(driver.SelectionHandle(h))
 		if !ok || s.model.IsEmpty() {
 			if s.handles[h] != 0 {
-				s.handles[h].Send(sel("removeFromSuperview"))
+				ffi.Send(s.handles[h], sel("removeFromSuperview"))
 				s.handles[h] = 0
 			}
 			continue
@@ -208,49 +209,48 @@ func (s *selection) placeHandles() {
 		if s.handles[h] == 0 {
 			s.handles[h] = s.newHandle(h)
 		}
-		knob := s.handles[h].Send(sel("subviews")).Send(sel("lastObject"))
-		bar := s.handles[h].Send(sel("subviews")).Send(sel("firstObject"))
+		knob := ffi.GetID(ffi.GetID(s.handles[h], sel("subviews")), sel("lastObject"))
+		bar := ffi.GetID(ffi.GetID(s.handles[h], sel("subviews")), sel("firstObject"))
 		// The handle's view reaches handleSlop around the bar; the start's
 		// knob sits on the bar's top, the end's under its bottom.
-		s.handles[h].Send(selSetFrame, apple.Rect(x-handleSlop, top-handleSlop, 2*handleSlop, height+2*handleSlop))
-		bar.Send(selSetFrame, apple.Rect(handleSlop-handleBar/2, handleSlop, handleBar, height))
+		ffi.SendRect(s.handles[h], selSetFrame, apple.Rect(x-handleSlop, top-handleSlop, 2*handleSlop, height+2*handleSlop))
+		ffi.SendRect(bar, selSetFrame, apple.Rect(handleSlop-handleBar/2, handleSlop, handleBar, height))
 		knobY := handleSlop - handleKnob + 1.0
 		if h == int(driver.HandleEnd) {
 			knobY = handleSlop + height - 1
 		}
-		knob.Send(selSetFrame, apple.Rect(handleSlop-handleKnob/2, knobY, handleKnob, handleKnob))
-		s.area.native.Send(sel("bringSubviewToFront:"), s.handles[h])
+		ffi.SendRect(knob, selSetFrame, apple.Rect(handleSlop-handleKnob/2, knobY, handleKnob, handleKnob))
+		ffi.SendID(s.area.native, sel("bringSubviewToFront:"), s.handles[h])
 	}
 }
 
 // newHandle makes handle h's view in the area: a bar and a knob in the
 // handles' color, which a pan drags.
 func (s *selection) newHandle(h int) objc.ID {
-	view := func() objc.ID { return objc.ID(apple.Class("UIView")).Send(selNew) }
+	view := func() objc.ID { return ffi.GetID(objc.ID(apple.Class("UIView")), selNew) }
 	handle := view()
-	handle.Send(sel("setTag:"), h)
+	ffi.SendInt(handle, sel("setTag:"), h)
 	color := s.handleColor()
 	for _, round := range []bool{false, true} {
 		part := view()
-		part.Send(sel("setUserInteractionEnabled:"), false)
-		part.Send(sel("setBackgroundColor:"), color)
+		ffi.SendBool(part, sel("setUserInteractionEnabled:"), false)
+		ffi.SendID(part, sel("setBackgroundColor:"), color)
 		if round {
-			layer := part.Send(sel("layer"))
-			layer.Send(sel("setCornerRadius:"), float64(handleKnob)/2)
-			layer.Send(sel("setShadowOpacity:"), float32(0.2))
-			layer.Send(sel("setShadowRadius:"), 1.5)
-			layer.Send(sel("setShadowOffset:"), apple.CGSize{Height: 0.5})
+			layer := ffi.GetID(part, sel("layer"))
+			ffi.SendFloat(layer, sel("setCornerRadius:"), float64(handleKnob)/2)
+			ffi.SendFloat32(layer, sel("setShadowOpacity:"), float32(0.2))
+			ffi.SendFloat(layer, sel("setShadowRadius:"), 1.5)
+			ffi.SendSize(layer, sel("setShadowOffset:"), apple.CGSize{Height: 0.5})
 		}
-		handle.Send(selAddSubview, part)
-		part.Send(selRelease)
+		ffi.SendID(handle, selAddSubview, part)
+		ffi.Send(part, selRelease)
 	}
-	pan := objc.ID(apple.Class("UIPanGestureRecognizer")).Send(selAlloc).Send(
-		sel("initWithTarget:action:"), selector, selHandleAction)
-	pan.Send(selSetDeleg, selector)
-	handle.Send(sel("addGestureRecognizer:"), pan)
-	pan.Send(selRelease)
-	s.area.native.Send(selAddSubview, handle)
-	handle.Send(selRelease)
+	pan := ffi.GetIDOfIDSel(ffi.GetID(objc.ID(apple.Class("UIPanGestureRecognizer")), selAlloc), sel("initWithTarget:action:"), selector, selHandleAction)
+	ffi.SendID(pan, selSetDeleg, selector)
+	ffi.SendID(handle, sel("addGestureRecognizer:"), pan)
+	ffi.Send(pan, selRelease)
+	ffi.SendID(s.area.native, selAddSubview, handle)
+	ffi.Send(handle, selRelease)
 	return handle
 }
 
@@ -263,21 +263,21 @@ func (s *selection) handleColor() objc.ID {
 			return uiColor(v.selColor.SelectionHandle())
 		}
 	}
-	return s.area.native.Send(sel("tintColor"))
+	return ffi.GetID(s.area.native, sel("tintColor"))
 }
 
 // selectHandle follows a handle's drag: its end follows the finger, and
 // the menu comes back as it lifts. Dragged past the other end, the ends
 // swap, and so do the handles.
 func selectHandle(_ objc.ID, _ objc.SEL, r objc.ID) {
-	sl := selectingAt(r.Send(selView))
+	sl := selectingAt(ffi.GetID(r, selView))
 	if sl == nil {
 		return
 	}
 	p := sl.point(r)
-	switch objc.Send[int](r, selState) {
+	switch ffi.GetInt(r, selState) {
 	case stateBegan:
-		h := driver.SelectionHandle(objc.Send[int](r.Send(selView), sel("tag")))
+		h := driver.SelectionHandle(ffi.GetInt(ffi.GetID(r, selView), sel("tag")))
 		x, top, height, ok := sl.caret(h)
 		if !ok {
 			return
@@ -299,7 +299,7 @@ func selectHandle(_ objc.ID, _ objc.SEL, r objc.ID) {
 				sl.handles[0], sl.handles[1] = sl.handles[1], sl.handles[0]
 				for i, h := range sl.handles {
 					if h != 0 {
-						h.Send(sel("setTag:"), i)
+						ffi.SendInt(h, sel("setTag:"), i)
 					}
 				}
 			}
@@ -336,7 +336,7 @@ var (
 func registerSelection() {
 	var protocols []*objc.Protocol
 	for _, name := range []string{"UIGestureRecognizerDelegate", "UIEditMenuInteractionDelegate"} {
-		if p := objc.GetProtocol(name); p != nil {
+		if p := ffi.GetProtocol(name); p != nil {
 			protocols = append(protocols, p)
 		}
 	}
@@ -352,16 +352,16 @@ func registerSelection() {
 		}},
 		// The scroll views around wait for a handle's drag to fail.
 		{Cmd: sel("gestureRecognizer:shouldBeRequiredToFailByGestureRecognizer:"), Fn: func(_ objc.ID, _ objc.SEL, r, other objc.ID) bool {
-			v := other.Send(selView)
-			return onHandle(r.Send(selView)) && v != 0 && objc.Send[bool](v, sel("isKindOfClass:"), apple.Class("UIScrollView"))
+			v := ffi.GetID(other, selView)
+			return onHandle(ffi.GetID(r, selView)) && v != 0 && ffi.GetBoolOfClass(v, sel("isKindOfClass:"), apple.Class("UIScrollView"))
 		}},
 		// The menu keeps clear of the selection (an input's edit menu, or a selection area's).
 		{Cmd: sel("editMenuInteraction:menuForConfiguration:suggestedActions:"), Fn: selectEditMenu},
 		{Cmd: sel("editMenuInteraction:targetRectForConfiguration:"), Fn: func(_ objc.ID, _ objc.SEL, m, _ objc.ID) apple.CGRect {
-			if in := inputOf(m.Send(selView)); in != nil && in.editMenu != 0 {
+			if in := inputOf(ffi.GetID(m, selView)); in != nil && in.editMenu != 0 {
 				return in.editMenuRect
 			}
-			if sl := selectingAt(m.Send(selView)); sl != nil {
+			if sl := selectingAt(ffi.GetID(m, selView)); sl != nil {
 				if r, ok := sl.selectionRect(); ok {
 					return r
 				}
@@ -369,27 +369,27 @@ func registerSelection() {
 			return apple.CGRect{}
 		}},
 		{Cmd: sel("editMenuInteraction:willPresentMenuForConfiguration:animator:"), Fn: func(_ objc.ID, _ objc.SEL, m, _, _ objc.ID) {
-			if sl := selectingAt(m.Send(selView)); sl != nil && sl.menu == m {
+			if sl := selectingAt(ffi.GetID(m, selView)); sl != nil && sl.menu == m {
 				sl.shown = true
 			}
 		}},
 		{Cmd: sel("editMenuInteraction:willDismissMenuForConfiguration:animator:"), Fn: func(_ objc.ID, _ objc.SEL, m, cfg, _ objc.ID) {
-			if in := inputOf(m.Send(selView)); in != nil && in.editInteraction == m && cfg != 0 {
-				if ident := cfg.Send(sel("identifier")); ident != 0 && objc.Send[uint](ident, sel("unsignedIntegerValue")) == in.editMenuGen {
+			if in := inputOf(ffi.GetID(m, selView)); in != nil && in.editInteraction == m && cfg != 0 {
+				if ident := ffi.GetID(cfg, sel("identifier")); ident != 0 && ffi.GetUint(ident, sel("unsignedIntegerValue")) == in.editMenuGen {
 					in.editMenu = 0
 				}
 			}
-			if sl := selectingAt(m.Send(selView)); sl != nil && sl.menu == m {
+			if sl := selectingAt(ffi.GetID(m, selView)); sl != nil && sl.menu == m {
 				sl.shown = false
 			}
 		}},
 	})
-	selector = objc.ID(classSelector).Send(selNew)
+	selector = ffi.GetID(objc.ID(classSelector), selNew)
 }
 
 // selectingAt is the selection of the surface n shows in, n a view of the surface's, a handle in one or anything inside them: each scene of a standalone app selects in its own.
 func selectingAt(n objc.ID) *selection {
-	for ; n != 0; n = n.Send(selSuperview) {
+	for ; n != 0; n = ffi.GetID(n, selSuperview) {
 		if v := views[n]; v != nil {
 			return v.surface.selecting
 		}
@@ -399,7 +399,7 @@ func selectingAt(n objc.ID) *selection {
 
 // isTap reports whether r is an area's tap.
 func isTap(r objc.ID) bool {
-	v := views[r.Send(selView)]
+	v := views[ffi.GetID(r, selView)]
 	return v != nil && v.selTap == r
 }
 
@@ -410,7 +410,7 @@ func onHandle(n objc.ID) bool {
 		return false
 	}
 	for _, h := range sl.handles {
-		if h != 0 && (n == h || objc.Send[bool](n, sel("isDescendantOfView:"), h)) {
+		if h != 0 && (n == h || ffi.GetBoolOfID(n, sel("isDescendantOfView:"), h)) {
 			return true
 		}
 	}
@@ -420,11 +420,11 @@ func onHandle(n objc.ID) bool {
 // selectShouldBegin begins an area's tap only while it holds a
 // selection, and a handle's drag only while there is one.
 func selectShouldBegin(_ objc.ID, _ objc.SEL, r objc.ID) bool {
-	sl := selectingAt(r.Send(selView))
+	sl := selectingAt(ffi.GetID(r, selView))
 	switch {
 	case isTap(r):
-		return sl != nil && sl.area.native == r.Send(selView) && !sl.model.IsEmpty()
-	case onHandle(r.Send(selView)):
+		return sl != nil && sl.area.native == ffi.GetID(r, selView) && !sl.model.IsEmpty()
+	case onHandle(ffi.GetID(r, selView)):
 		return sl != nil && !sl.model.IsEmpty()
 	}
 	return true
@@ -437,21 +437,19 @@ func (v *view) setSelectable() {
 	want := v.area
 	switch {
 	case want && v.longPress == 0:
-		v.longPress = objc.ID(apple.Class("UILongPressGestureRecognizer")).Send(selAlloc).Send(
-			sel("initWithTarget:action:"), selector, selSelectAction)
-		v.selTap = objc.ID(apple.Class("UITapGestureRecognizer")).Send(selAlloc).Send(
-			sel("initWithTarget:action:"), selector, selTapAction)
-		v.selTap.Send(sel("setCancelsTouchesInView:"), false)
+		v.longPress = ffi.GetIDOfIDSel(ffi.GetID(objc.ID(apple.Class("UILongPressGestureRecognizer")), selAlloc), sel("initWithTarget:action:"), selector, selSelectAction)
+		v.selTap = ffi.GetIDOfIDSel(ffi.GetID(objc.ID(apple.Class("UITapGestureRecognizer")), selAlloc), sel("initWithTarget:action:"), selector, selTapAction)
+		ffi.SendBool(v.selTap, sel("setCancelsTouchesInView:"), false)
 		// A long press that selects is no tap.
-		v.selTap.Send(sel("requireGestureRecognizerToFail:"), v.longPress)
+		ffi.SendID(v.selTap, sel("requireGestureRecognizerToFail:"), v.longPress)
 		for _, r := range []objc.ID{v.longPress, v.selTap} {
-			r.Send(selSetDeleg, selector)
-			v.native.Send(sel("addGestureRecognizer:"), r)
-			r.Send(selRelease)
+			ffi.SendID(r, selSetDeleg, selector)
+			ffi.SendID(v.native, sel("addGestureRecognizer:"), r)
+			ffi.Send(r, selRelease)
 		}
 	case !want && v.longPress != 0:
-		v.native.Send(sel("removeGestureRecognizer:"), v.longPress)
-		v.native.Send(sel("removeGestureRecognizer:"), v.selTap)
+		ffi.SendID(v.native, sel("removeGestureRecognizer:"), v.longPress)
+		ffi.SendID(v.native, sel("removeGestureRecognizer:"), v.selTap)
 		v.longPress, v.selTap = 0, 0
 	}
 }
@@ -460,7 +458,7 @@ func (v *view) setSelectable() {
 // area around it, or v.
 func outermost(v *view) *view {
 	area := v
-	for n := v.native.Send(selSuperview); n != 0; n = n.Send(selSuperview) {
+	for n := ffi.GetID(v.native, selSuperview); n != 0; n = ffi.GetID(n, selSuperview) {
 		if a := views[n]; a != nil && a.native == n && a.area {
 			area = a
 		}
@@ -473,17 +471,17 @@ func outermost(v *view) *view {
 // inside the area takes, or a view's own long press; a long press on a
 // button or a link selects, as NSH's does.
 func selectReceives(_ objc.ID, _ objc.SEL, r, touch objc.ID) bool {
-	stop := r.Send(selView)
+	stop := ffi.GetID(r, selView)
 	if onHandle(stop) {
 		return true // a handle's drag
 	}
-	if onHandle(touch.Send(selView)) {
+	if onHandle(ffi.GetID(touch, selView)) {
 		return false
 	}
 	if sl := selectingAt(stop); sl != nil && isTap(r) {
 		sl.shownAtTap = sl.shown
 	}
-	for n := touch.Send(selView); n != 0 && n != stop; n = n.Send(selSuperview) {
+	for n := ffi.GetID(touch, selView); n != 0 && n != stop; n = ffi.GetID(n, selSuperview) {
 		if v := views[n]; v != nil && v.native == n && (v.kind == driver.KindInput || v.kind == driver.KindWeb || v.pan != 0 ||
 			v.events.Has(driver.EventLongPress)) {
 			return false
@@ -495,12 +493,12 @@ func selectReceives(_ objc.ID, _ objc.SEL, r, touch objc.ID) bool {
 // selectLongPress selects the word under a long press and follows its
 // drag by words, then shows the edit menu.
 func selectLongPress(_ objc.ID, _ objc.SEL, r objc.ID) {
-	v := views[r.Send(selView)]
+	v := views[ffi.GetID(r, selView)]
 	if v == nil {
 		return
 	}
 	s := v.surface
-	switch objc.Send[int](r, selState) {
+	switch ffi.GetInt(r, selState) {
 	case stateBegan:
 		if t := s.firstText(); t != nil {
 			t.resignText()
@@ -531,15 +529,15 @@ func selectLongPress(_ objc.ID, _ objc.SEL, r objc.ID) {
 
 // point returns where recognizer r is in the area.
 func (s *selection) point(r objc.ID) driver.Point {
-	p := objc.Send[apple.CGPoint](r, selLocationInView, s.area.native)
+	p := ffi.GetPointOfID(r, selLocationInView, s.area.native)
 	return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
 }
 
 // selectTap answers a tap in the area as a text view does: on the
 // selection it shows or hides the menu, off it it clears the selection.
 func selectTap(_ objc.ID, _ objc.SEL, r objc.ID) {
-	sl := selectingAt(r.Send(selView))
-	if sl == nil || objc.Send[int](r, selState) != stateEnded {
+	sl := selectingAt(ffi.GetID(r, selView))
+	if sl == nil || ffi.GetInt(r, selState) != stateEnded {
 		return
 	}
 	sl.list()
@@ -593,26 +591,25 @@ func (s *selection) showMenu() {
 	}
 	if class := apple.Class("UIEditMenuInteraction"); class != 0 {
 		if s.menu == 0 {
-			s.menu = objc.ID(class).Send(selAlloc).Send(sel("initWithDelegate:"), selector)
-			s.area.native.Send(sel("addInteraction:"), s.menu)
-			s.menu.Send(selRelease)
+			s.menu = ffi.GetIDOfID(ffi.GetID(objc.ID(class), selAlloc), sel("initWithDelegate:"), selector)
+			ffi.SendID(s.area.native, sel("addInteraction:"), s.menu)
+			ffi.Send(s.menu, selRelease)
 		}
 		at := apple.CGPoint{X: r.Origin.X + r.Size.Width/2, Y: r.Origin.Y}
-		config := objc.ID(apple.Class("UIEditMenuConfiguration")).Send(
-			sel("configurationWithIdentifier:sourcePoint:"), objc.ID(0), at)
-		s.menu.Send(sel("presentEditMenuWithConfiguration:"), config)
+		config := ffi.GetIDOfIDPoint(objc.ID(apple.Class("UIEditMenuConfiguration")), sel("configurationWithIdentifier:sourcePoint:"), objc.ID(0), at)
+		ffi.SendID(s.menu, sel("presentEditMenuWithConfiguration:"), config)
 		return
 	}
-	menu := objc.ID(apple.Class("UIMenuController")).Send(sel("sharedMenuController"))
-	menu.Send(sel("showMenuFromView:rect:"), s.area.native, r)
+	menu := ffi.GetID(objc.ID(apple.Class("UIMenuController")), sel("sharedMenuController"))
+	ffi.SendIDRect(menu, sel("showMenuFromView:rect:"), s.area.native, r)
 }
 
 // hideMenu hides the edit menu.
 func (s *selection) hideMenu() {
 	if s.menu != 0 {
-		s.menu.Send(sel("dismissMenu"))
+		ffi.Send(s.menu, sel("dismissMenu"))
 	} else if apple.Class("UIEditMenuInteraction") == 0 {
-		objc.ID(apple.Class("UIMenuController")).Send(sel("sharedMenuController")).Send(sel("hideMenuFromView:"), s.area.native)
+		ffi.SendID(ffi.GetID(objc.ID(apple.Class("UIMenuController")), sel("sharedMenuController")), sel("hideMenuFromView:"), s.area.native)
 	}
 	s.shown = false
 }
@@ -624,8 +621,8 @@ func (s *surface) clearTouched(touch objc.ID) {
 	if sl == nil {
 		return
 	}
-	hit := touch.Send(selView)
-	if hit != 0 && (hit == sl.area.native || objc.Send[bool](hit, sel("isDescendantOfView:"), sl.area.native)) {
+	hit := ffi.GetID(touch, selView)
+	if hit != 0 && (hit == sl.area.native || ffi.GetBoolOfID(hit, sel("isDescendantOfView:"), sl.area.native)) {
 		return
 	}
 	s.clearSelection()
@@ -638,7 +635,7 @@ func (s *surface) refreshSelection() {
 	if sl == nil {
 		return
 	}
-	if s.views[sl.area.id] != sl.area || sl.area.native.Send(sel("window")) == 0 {
+	if s.views[sl.area.id] != sl.area || ffi.GetID(sl.area.native, sel("window")) == 0 {
 		s.clearSelection()
 		return
 	}
@@ -658,12 +655,12 @@ func (s *surface) clearSelection() {
 	sl.tell(driver.Bounds{})
 	for _, h := range sl.handles {
 		if h != 0 {
-			h.Send(sel("removeFromSuperview"))
+			ffi.Send(h, sel("removeFromSuperview"))
 		}
 	}
 	if sl.menu != 0 && s.views[sl.area.id] == sl.area {
-		sl.menu.Send(sel("dismissMenu"))
-		sl.area.native.Send(sel("removeInteraction:"), sl.menu)
+		ffi.Send(sl.menu, sel("dismissMenu"))
+		ffi.SendID(sl.area.native, sel("removeInteraction:"), sl.menu)
 	}
 	s.selecting = nil
 }
@@ -683,11 +680,11 @@ func controllerCopy(self objc.ID, _ objc.SEL, _ objc.ID) {
 	if item, ok := sl.model.ClipboardItem(sl); ok && writePasteboardItem(pb, item) {
 		return
 	}
-	pb.Send(sel("setString:"), apple.NSString(sl.model.Text(sl)))
+	ffi.SendID(pb, sel("setString:"), apple.NSString(sl.model.Text(sl)))
 }
 
 func writePasteboardItem(pb objc.ID, item driver.ClipboardItem) bool {
-	dict := objc.ID(apple.Class("NSMutableDictionary")).Send(sel("dictionary"))
+	dict := ffi.GetID(objc.ID(apple.Class("NSMutableDictionary")), sel("dictionary"))
 	seen := make(map[string]bool, len(item.Representations))
 	wrote := false
 	for _, rep := range item.Representations {
@@ -702,15 +699,15 @@ func writePasteboardItem(pb objc.ID, item driver.ClipboardItem) bool {
 			} else {
 				val = apple.NSData(rep.Data)
 			}
-			dict.Send(sel("setObject:forKey:"), val, apple.NSString(t))
+			ffi.SendIDID(dict, sel("setObject:forKey:"), val, apple.NSString(t))
 			wrote = true
 		}
 	}
 	if !wrote {
 		return false
 	}
-	list := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), dict)
-	pb.Send(sel("setItems:"), list)
+	list := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), dict)
+	ffi.SendID(pb, sel("setItems:"), list)
 	return true
 }
 
@@ -741,55 +738,46 @@ func controllerCanPerform(self objc.ID, cmd objc.SEL, action objc.SEL, sender ob
 		sl := controllerSurface(self).selecting
 		return sl != nil && !sl.model.IsEmpty()
 	}
-	return apple.SendSuper[bool](self, cmd, action, sender)
+	return apple.SuperGetBoolOfSelID(self, cmd, action, sender)
 }
 
 func selectEditMenu(_ objc.ID, _ objc.SEL, m, _, suggested objc.ID) objc.ID {
-	sl := selectingAt(m.Send(selView))
+	sl := selectingAt(ffi.GetID(m, selView))
 	if sl == nil || sl.menu != m || sl.area == nil || len(sl.area.selActions) == 0 {
 		return 0
 	}
-	custom := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	custom := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	for _, a := range sl.area.selActions {
 		if a.Name == "" || a.Label == "" {
 			continue
 		}
-		cmd := objc.ID(apple.Class("UICommand")).Send(
-			sel("commandWithTitle:image:action:propertyList:"),
-			apple.NSString(a.Label), objc.ID(0), sel("nsgoSelectionAction:"), apple.NSString(a.Name),
-		)
-		custom.Send(sel("addObject:"), cmd)
+		cmd := ffi.GetIDOfIDIDSelID(objc.ID(apple.Class("UICommand")), sel("commandWithTitle:image:action:propertyList:"), apple.NSString(a.Label), objc.ID(0), sel("nsgoSelectionAction:"), apple.NSString(a.Name))
+		ffi.SendID(custom, sel("addObject:"), cmd)
 	}
-	if objc.Send[uint](custom, sel("count")) == 0 {
+	if ffi.GetUint(custom, sel("count")) == 0 {
 		return 0
 	}
 	const menuDisplayInline uint = 1 << 0 // UIMenuOptionsDisplayInline
-	customMenu := objc.ID(apple.Class("UIMenu")).Send(
-		sel("menuWithTitle:image:identifier:options:children:"),
-		apple.NSString(""), objc.ID(0), objc.ID(0), menuDisplayInline, custom,
-	)
-	items := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	customMenu := ffi.GetIDOfIDIDIDUintID(objc.ID(apple.Class("UIMenu")), sel("menuWithTitle:image:identifier:options:children:"), apple.NSString(""), objc.ID(0), objc.ID(0), menuDisplayInline, custom)
+	items := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	inserted := false
 	stdEdit := apple.Global(uikitPath, "UIMenuStandardEdit")
 	if suggested != 0 {
 		menuClass := apple.Class("UIMenu")
 		apple.ForEach(suggested, func(el objc.ID) {
-			items.Send(sel("addObject:"), el)
-			if !inserted && stdEdit != 0 && objc.Send[bool](el, sel("isKindOfClass:"), menuClass) {
-				if ident := el.Send(sel("identifier")); ident != 0 && objc.Send[bool](ident, sel("isEqualToString:"), stdEdit) {
-					items.Send(sel("addObject:"), customMenu)
+			ffi.SendID(items, sel("addObject:"), el)
+			if !inserted && stdEdit != 0 && ffi.GetBoolOfClass(el, sel("isKindOfClass:"), menuClass) {
+				if ident := ffi.GetID(el, sel("identifier")); ident != 0 && ffi.GetBoolOfID(ident, sel("isEqualToString:"), stdEdit) {
+					ffi.SendID(items, sel("addObject:"), customMenu)
 					inserted = true
 				}
 			}
 		})
 	}
 	if !inserted {
-		items.Send(sel("addObject:"), customMenu)
+		ffi.SendID(items, sel("addObject:"), customMenu)
 	}
-	return objc.ID(apple.Class("UIMenu")).Send(
-		sel("menuWithTitle:image:identifier:options:children:"),
-		apple.NSString(""), objc.ID(0), objc.ID(0), uint(0), items,
-	)
+	return ffi.GetIDOfIDIDIDUintID(objc.ID(apple.Class("UIMenu")), sel("menuWithTitle:image:identifier:options:children:"), apple.NSString(""), objc.ID(0), objc.ID(0), uint(0), items)
 }
 
 // selectionActionName is the name of the area's action sender, a UICommand from selectEditMenu, chooses, or "" when the area no longer offers it.
@@ -797,11 +785,11 @@ func (s *surface) selectionActionName(sender objc.ID) string {
 	if s == nil || s.selecting == nil || s.selecting.model.IsEmpty() || s.selecting.area == nil {
 		return ""
 	}
-	if sender == 0 || !objc.Send[bool](sender, sel("isKindOfClass:"), apple.Class("UICommand")) {
+	if sender == 0 || !ffi.GetBoolOfClass(sender, sel("isKindOfClass:"), apple.Class("UICommand")) {
 		return ""
 	}
-	prop := sender.Send(sel("propertyList"))
-	if prop == 0 || !objc.Send[bool](prop, sel("isKindOfClass:"), apple.Class("NSString")) {
+	prop := ffi.GetID(sender, sel("propertyList"))
+	if prop == 0 || !ffi.GetBoolOfClass(prop, sel("isKindOfClass:"), apple.Class("NSString")) {
 		return ""
 	}
 	if name := apple.GoString(prop); driver.OffersSelectionAction(s.selecting.area.selActions, name) {
@@ -814,7 +802,7 @@ func (s *surface) canPerformSelectionAction(sender objc.ID) bool {
 	if s == nil || s.selecting == nil || s.selecting.model.IsEmpty() || s.selecting.area == nil {
 		return false
 	}
-	if sender == 0 || !objc.Send[bool](sender, sel("isKindOfClass:"), apple.Class("UICommand")) {
+	if sender == 0 || !ffi.GetBoolOfClass(sender, sel("isKindOfClass:"), apple.Class("UICommand")) {
 		return len(s.selecting.area.selActions) > 0
 	}
 	return s.selectionActionName(sender) != ""
@@ -843,8 +831,8 @@ func (v *view) updateSelectionLayer() {
 		color = apple.CGColor(v.selColor.SelectionHighlight(highlightTint))
 		defer apple.Release(color)
 	} else {
-		tint := v.native.Send(sel("tintColor")).Send(sel("colorWithAlphaComponent:"), float64(highlightTint))
-		color = objc.Send[uintptr](tint, sel("CGColor"))
+		tint := ffi.GetIDOfFloat(ffi.GetID(v.native, sel("tintColor")), sel("colorWithAlphaComponent:"), float64(highlightTint))
+		color = ffi.GetUintptr(tint, sel("CGColor"))
 	}
 	rects := v.layout.SelectionRects(v.selStart, v.selEnd, boxRect(v.box))
 	apple.UpdateSelectionLayer(&v.selectionLayer, v.attachContentLayer, contentActions, selectionZ, v.contentScale(), rects, color)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/engine"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Closing a surface stops its performance HUD, which would otherwise keep sampling and hold the surface.
@@ -15,13 +16,13 @@ func TestClosingASurfaceStopsItsHud(t *testing.T) {
 		s := newSurface(Options{Width: 200, Height: 100}, false)
 		defer func() {
 			delete(views, s.native)
-			s.native.Send(selRelease)
+			ffi.Send(s.native, selRelease)
 		}()
 		s.perf = engine.NewPerfMonitor()
 		s.hud = newHud(s, s.perf)
 		h := s.hud
-		h.panel.Send(sel("retain"))
-		defer h.panel.Send(selRelease)
+		ffi.Send(h.panel, sel("retain"))
+		defer ffi.Send(h.panel, selRelease)
 		s.close()
 		select {
 		case <-h.done:
@@ -31,7 +32,7 @@ func TestClosingASurfaceStopsItsHud(t *testing.T) {
 		if _, ok := perfTraces[h.trace]; ok {
 			t.Error("a closed surface's HUD stays among the traces")
 		}
-		if h.panel.Send(selSuperview) != 0 {
+		if ffi.GetID(h.panel, selSuperview) != 0 {
 			t.Error("a closed surface keeps its HUD's panel")
 		}
 		if s.hud != nil || s.perf != nil {

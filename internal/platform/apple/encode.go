@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Encoding images with ImageIO, for the clipboard's PNGs and the photos
@@ -47,21 +48,21 @@ func Bytes(data objc.ID) []byte {
 	if data == 0 {
 		return nil
 	}
-	n := objc.Send[uint](data, sel("length"))
+	n := ffi.GetUint(data, sel("length"))
 	if n == 0 {
 		return nil
 	}
 	b := make([]byte, n)
-	copy(b, unsafe.Slice(objc.Send[*byte](data, sel("bytes")), n))
+	copy(b, unsafe.Slice((*byte)(ffi.GetPtr(data, sel("bytes"))), n))
 	return b
 }
 
 // NSData returns an autoreleased NSData holding a copy of b.
 func NSData(b []byte) objc.ID {
 	if len(b) == 0 {
-		return objc.ID(Class("NSData")).Send(sel("data"))
+		return ffi.GetID(objc.ID(Class("NSData")), sel("data"))
 	}
-	return objc.ID(Class("NSData")).Send(sel("dataWithBytes:length:"), unsafe.Pointer(&b[0]), uint(len(b)))
+	return ffi.GetIDOfPtrUint(objc.ID(Class("NSData")), sel("dataWithBytes:length:"), unsafe.Pointer(&b[0]), uint(len(b)))
 }
 
 // Encode decodes data upright, scales it so its longer side has at most

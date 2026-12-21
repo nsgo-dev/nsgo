@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestSymbolsMeasureOffTheMainThread(t *testing.T) {
@@ -44,25 +45,25 @@ func TestSymbolViewShowsItsConfig(t *testing.T) {
 		config := driver.SymbolConfig{Name: "speaker.wave.3.fill", Mode: driver.SymbolPalette,
 			Colors: []driver.Color{red, driver.RGB(0x0000ff)}, Size: 24, Weight: driver.FontWeightBold, Variable: true, Value: 0.5}
 		c.SetProp("symbol", config)
-		img := view.Send(sel("image"))
+		img := ffi.GetID(view, sel("image"))
 		if img == 0 {
 			t.Fatal("no image shown")
 		}
-		if view.Send(sel("symbolConfiguration")) == 0 {
+		if ffi.GetID(view, sel("symbolConfiguration")) == 0 {
 			t.Error("no symbol configuration")
 		}
-		if tint := view.Send(sel("contentTintColor")); tint == 0 || objc.Send[float64](tint, sel("redComponent")) < 0.99 {
+		if tint := ffi.GetID(view, sel("contentTintColor")); tint == 0 || ffi.GetFloat(tint, sel("redComponent")) < 0.99 {
 			t.Error("the tint is not the first color")
 		}
 		config.Name, config.Effect = "speaker.slash.fill", driver.SymbolPulse
 		c.SetProp("symbol", config)
-		if next := view.Send(sel("image")); next == 0 || next == img {
+		if next := ffi.GetID(view, sel("image")); next == 0 || next == img {
 			t.Error("the new name did not replace the image")
 		}
 		c.Command("play", driver.SymbolBounce)
 		config.Effect = driver.SymbolNoEffect
 		c.SetProp("symbol", config)
-		if desc := apple.GoString(view.Send(sel("image")).Send(sel("description"))); desc == "" {
+		if desc := apple.GoString(ffi.GetID(ffi.GetID(view, sel("image")), sel("description"))); desc == "" {
 			t.Error("no image after removing the effect")
 		}
 	})

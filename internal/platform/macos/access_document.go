@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func (v *view) editorDocument() *driver.AccessibilityDocument {
@@ -18,12 +19,12 @@ func (v *view) editorDocument() *driver.AccessibilityDocument {
 }
 
 func axDocumentRange(start, end int) objc.ID {
-	return objc.ID(apple.Class("NSValue")).Send(sel("valueWithRange:"), apple.NSRange{Location: uint(start), Length: uint(end - start)})
+	return ffi.GetIDOfRange(objc.ID(apple.Class("NSValue")), sel("valueWithRange:"), apple.NSRange{Location: uint(start), Length: uint(end - start)})
 }
 
 func documentAttribute(d *driver.AccessibilityDocument, name string) (objc.ID, bool) {
 	t := apple.NSString(d.Text)
-	length := int(t.Send(sel("length")))
+	length := int(ffi.GetID(t, sel("length")))
 	start := min(max(d.Selection.Start, 0), length)
 	end := min(max(d.Selection.End, start), length)
 	switch name {
@@ -43,7 +44,7 @@ func documentAttribute(d *driver.AccessibilityDocument, name string) (objc.ID, b
 	case "AXSelectedTextRanges":
 		return nsArray([]objc.ID{axDocumentRange(start, end)}), true
 	case "AXSelectedText":
-		return t.Send(sel("substringWithRange:"), apple.NSRange{Location: uint(start), Length: uint(end - start)}), true
+		return ffi.GetIDOfRange(t, sel("substringWithRange:"), apple.NSRange{Location: uint(start), Length: uint(end - start)}), true
 	case "AXInsertionPointLineNumber":
 		return nsNumber(float64(strings.Count(d.Text[:driver.UTF16Offset(d.Text, start)], "\n"))), true
 	}
@@ -54,13 +55,13 @@ func (v *view) editorParameter(name string, arg objc.ID) objc.ID {
 	d := v.editorDocument()
 	switch name {
 	case "AXLineForIndex":
-		index := int(arg.Send(sel("integerValue")))
+		index := int(ffi.GetID(arg, sel("integerValue")))
 		if index < 0 || index > driver.UTF16Len(d.Text) {
 			return 0
 		}
 		return nsNumber(float64(strings.Count(d.Text[:driver.UTF16Offset(d.Text, index)], "\n")))
 	case "AXRangeForLine":
-		index := int(arg.Send(sel("integerValue")))
+		index := int(ffi.GetID(arg, sel("integerValue")))
 		start := 0
 		for line := range strings.SplitSeq(d.Text, "\n") {
 			end := start + driver.UTF16Len(line)
@@ -74,18 +75,18 @@ func (v *view) editorParameter(name string, arg objc.ID) objc.ID {
 		if arg == 0 {
 			return 0
 		}
-		r := objc.Send[apple.NSRange](arg, sel("rangeValue"))
+		r := ffi.GetRange(arg, sel("rangeValue"))
 		text := apple.NSString(d.Text)
-		size := uint(text.Send(sel("length")))
+		size := uint(ffi.GetID(text, sel("length")))
 		if r.Location > size || r.Length > size-r.Location {
 			return 0
 		}
 		if name == "AXStringForRange" {
-			return text.Send(sel("substringWithRange:"), r)
+			return ffi.GetIDOfRange(text, sel("substringWithRange:"), r)
 		}
 		if name == "AXAttributedStringForRange" {
-			s := text.Send(sel("substringWithRange:"), r)
-			return objc.ID(apple.Class("NSAttributedString")).Send(selAlloc).Send(sel("initWithString:"), s).Send(sel("autorelease"))
+			s := ffi.GetIDOfRange(text, sel("substringWithRange:"), r)
+			return ffi.GetID(ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSAttributedString")), selAlloc), sel("initWithString:"), s), sel("autorelease"))
 		}
 		if v.up == nil || v.up.native == 0 {
 			return 0
@@ -93,10 +94,10 @@ func (v *view) editorParameter(name string, arg objc.ID) objc.ID {
 		parent := v.up.native
 		rect, ok := v.documentRect(d, driver.TextRange{Start: int(r.Location), End: int(r.Location + r.Length)})
 		if !ok {
-			rect = objc.Send[apple.CGRect](parent, sel("convertRect:toView:"), objc.Send[apple.CGRect](parent, sel("bounds")), objc.ID(0))
+			rect = ffi.GetRectOfRectID(parent, sel("convertRect:toView:"), ffi.GetRect(parent, sel("bounds")), objc.ID(0))
 		}
-		screen := objc.Send[apple.CGRect](parent.Send(selWindow), sel("convertRectToScreen:"), rect)
-		return objc.ID(apple.Class("NSValue")).Send(sel("valueWithRect:"), screen)
+		screen := ffi.GetRectOfRect(ffi.GetID(parent, selWindow), sel("convertRectToScreen:"), rect)
+		return ffi.GetIDOfRect(objc.ID(apple.Class("NSValue")), sel("valueWithRect:"), screen)
 	}
 	return 0
 }
@@ -119,10 +120,10 @@ func (v *view) documentRect(d *driver.AccessibilityDocument, r driver.TextRange)
 				boxes = append(boxes, apple.BoundsRect(b))
 			}
 		} else {
-			boxes = append(boxes, objc.Send[apple.CGRect](t.native, sel("bounds")))
+			boxes = append(boxes, ffi.GetRect(t.native, sel("bounds")))
 		}
 		for _, b := range boxes {
-			w := objc.Send[apple.CGRect](t.native, sel("convertRect:toView:"), b, objc.ID(0))
+			w := ffi.GetRectOfRectID(t.native, sel("convertRect:toView:"), b, objc.ID(0))
 			if !found {
 				out, found = w, true
 				continue

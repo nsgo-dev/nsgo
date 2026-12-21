@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func keyCommandMethods() []objc.MethodDef {
@@ -22,7 +23,7 @@ func keyCommandMethods() []objc.MethodDef {
 }
 
 func responderKeyCommands(self objc.ID, cmd objc.SEL) objc.ID {
-	inherited := apple.SendSuper[objc.ID](self, cmd)
+	inherited := apple.SuperGetID(self, cmd)
 	s := pressSurface(self)
 	if s == nil || onTV() {
 		return inherited
@@ -31,13 +32,13 @@ func responderKeyCommands(self objc.ID, cmd objc.SEL) objc.ID {
 	if len(keys) == 0 {
 		return inherited
 	}
-	commands := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	commands := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	if inherited != 0 {
-		commands.Send(sel("addObjectsFromArray:"), inherited)
+		ffi.SendID(commands, sel("addObjectsFromArray:"), inherited)
 	}
 	for _, b := range keys {
 		if command := makeKeyCommand(b); command != 0 {
-			commands.Send(sel("addObject:"), command)
+			ffi.SendID(commands, sel("addObject:"), command)
 		}
 	}
 	return commands
@@ -117,14 +118,12 @@ func makeKeyCommand(b driver.KeyBinding) objc.ID {
 	if input == 0 {
 		return 0
 	}
-	id := objc.ID(apple.Class("NSNumber")).Send(sel("numberWithUnsignedInt:"), b.ID)
-	command := objc.ID(apple.Class("UIKeyCommand")).Send(
-		sel("commandWithTitle:image:action:input:modifierFlags:propertyList:"),
-		title, objc.ID(0), sel("nsgoKeyCommand:"), input, flags, id)
-	command.Send(sel("setDiscoverabilityTitle:"), title)
-	command.Send(sel("setWantsPriorityOverSystemBehavior:"), b.Priority)
-	command.Send(sel("setAllowsAutomaticLocalization:"), false)
-	command.Send(sel("setAllowsAutomaticMirroring:"), false)
+	id := ffi.GetIDOfUint(objc.ID(apple.Class("NSNumber")), sel("numberWithUnsignedInt:"), uint(b.ID))
+	command := ffi.GetIDOfIDIDSelIDUintID(objc.ID(apple.Class("UIKeyCommand")), sel("commandWithTitle:image:action:input:modifierFlags:propertyList:"), title, objc.ID(0), sel("nsgoKeyCommand:"), input, flags, id)
+	ffi.SendID(command, sel("setDiscoverabilityTitle:"), title)
+	ffi.SendBool(command, sel("setWantsPriorityOverSystemBehavior:"), b.Priority)
+	ffi.SendBool(command, sel("setAllowsAutomaticLocalization:"), false)
+	ffi.SendBool(command, sel("setAllowsAutomaticMirroring:"), false)
 	return command
 }
 
@@ -132,10 +131,10 @@ func makeKeyCommand(b driver.KeyBinding) objc.ID {
 // during a batch still holds a command from the previous keymap.
 func (s *surface) keyCommandID(command objc.ID) uint32 {
 	if s == nil || s.engine == nil || command == 0 ||
-		!objc.Send[bool](command, sel("isKindOfClass:"), apple.Class("UIKeyCommand")) {
+		!ffi.GetBoolOfClass(command, sel("isKindOfClass:"), apple.Class("UIKeyCommand")) {
 		return 0
 	}
-	id := objc.Send[uint32](command.Send(sel("propertyList")), sel("unsignedIntValue"))
+	id := uint32(ffi.GetUint(ffi.GetID(command, sel("propertyList")), sel("unsignedIntValue")))
 	i := slices.IndexFunc(s.keys, func(b driver.KeyBinding) bool { return b.ID == id })
 	if i < 0 || s.keys[i].Title == "" {
 		return 0
@@ -151,7 +150,7 @@ func invokeKeyCommand(self objc.ID, _ objc.SEL, command objc.ID) {
 	s := pressSurface(self)
 	if id := s.keyCommandID(command); id != 0 {
 		s.keyMatcher.Reset()
-		if !apple.Modifiers(objc.Send[uint](command, sel("modifierFlags"))).HoldsShortcut(false) {
+		if !apple.Modifiers(ffi.GetUint(command, sel("modifierFlags"))).HoldsShortcut(false) {
 			s.engine.InputModality(driver.ModalityKeyboard)
 		}
 		s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
@@ -176,17 +175,17 @@ func (s *surface) refreshKeyCommands() {
 	next := s.availableKeyCommands()
 	if !slices.Equal(next, s.commandMenuKeys) {
 		s.commandMenuKeys = next
-		objc.ID(apple.Class("UIMenuSystem")).Send(sel("mainSystem")).Send(sel("setNeedsRebuild"))
+		ffi.Send(ffi.GetID(objc.ID(apple.Class("UIMenuSystem")), sel("mainSystem")), sel("setNeedsRebuild"))
 	}
 }
 
 // UIKit builds its main menu through the application delegate, separate
 // from the responder chain that owns the key commands.
 func buildKeyMenus(self objc.ID, cmd objc.SEL, builder objc.ID) {
-	apple.Super(self, cmd, builder)
+	apple.SuperID(self, cmd, builder)
 	s := keyMenuSurface()
 	if s == nil || onTV() || s.env.Idiom != driver.IdiomTablet || s.env.OSVersion.Major < 26 ||
-		builder.Send(sel("system")) != objc.ID(apple.Class("UIMenuSystem")).Send(sel("mainSystem")) {
+		ffi.GetID(builder, sel("system")) != ffi.GetID(objc.ID(apple.Class("UIMenuSystem")), sel("mainSystem")) {
 		return
 	}
 	menus := s.keyCommandMenus()
@@ -195,7 +194,7 @@ func buildKeyMenus(self objc.ID, cmd objc.SEL, builder objc.ID) {
 	}
 	root := apple.Global(uikitPath, "UIMenuRoot")
 	for _, menu := range menus {
-		builder.Send(sel("insertChildMenu:atEndOfMenuForIdentifier:"), menu, root)
+		ffi.SendIDID(builder, sel("insertChildMenu:atEndOfMenuForIdentifier:"), menu, root)
 	}
 }
 
@@ -216,7 +215,7 @@ func rebuildKeyMenus(objc.ID, objc.SEL, objc.ID) {
 	if onTV() || !slices.ContainsFunc(scenes, func(s *surface) bool { return len(s.commandMenuKeys) > 0 }) {
 		return
 	}
-	objc.ID(apple.Class("UIMenuSystem")).Send(sel("mainSystem")).Send(sel("setNeedsRebuild"))
+	ffi.Send(ffi.GetID(objc.ID(apple.Class("UIMenuSystem")), sel("mainSystem")), sel("setNeedsRebuild"))
 }
 
 func (s *surface) keyCommandMenus() []objc.ID {
@@ -228,19 +227,18 @@ func (s *surface) keyCommandMenus() []objc.ID {
 		}
 		commands := children[b.Group]
 		if commands == 0 {
-			commands = objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+			commands = ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 			children[b.Group] = commands
 			groups = append(groups, b.Group)
 		}
 		if command := makeKeyCommand(b); command != 0 {
-			commands.Send(sel("addObject:"), command)
+			ffi.SendID(commands, sel("addObject:"), command)
 		}
 	}
 	var menus []objc.ID
 	for i, group := range groups {
 		id := apple.NSString(fmt.Sprintf("dev.oneo.nsgo.keyCommands.%d", i))
-		menu := objc.ID(apple.Class("UIMenu")).Send(sel("menuWithTitle:image:identifier:options:children:"),
-			apple.NSString(group), objc.ID(0), id, uint(0), children[group])
+		menu := ffi.GetIDOfIDIDIDUintID(objc.ID(apple.Class("UIMenu")), sel("menuWithTitle:image:identifier:options:children:"), apple.NSString(group), objc.ID(0), id, uint(0), children[group])
 		menus = append(menus, menu)
 	}
 	return menus

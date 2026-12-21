@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // An app's main goroutine lives in the platform's callbacks and never
@@ -74,13 +75,12 @@ func YieldFrame() {
 	}
 	if yieldTarget == 0 {
 		class := RegisterClass("NsgoYield", Class("NSObject"), nil, []objc.MethodDef{{Cmd: selYield, Fn: yieldTick}})
-		yieldTarget = objc.ID(class).Send(sel("new"))
+		yieldTarget = ffi.GetID(objc.ID(class), sel("new"))
 	}
 	// In the common modes, so it keeps running while a menu tracks or a
 	// scroll view scrolls.
-	yieldTimer = objc.ID(Class("NSTimer")).Send(sel("timerWithTimeInterval:target:selector:userInfo:repeats:"),
-		yieldEvery.Seconds(), yieldTarget, selYield, objc.ID(0), true).Send(sel("retain"))
-	objc.ID(Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("addTimer:forMode:"), yieldTimer, CommonModes())
+	yieldTimer = ffi.GetID(ffi.GetIDOfFloatIDSelIDBool(objc.ID(Class("NSTimer")), sel("timerWithTimeInterval:target:selector:userInfo:repeats:"), yieldEvery.Seconds(), yieldTarget, selYield, objc.ID(0), true), sel("retain"))
+	ffi.SendIDID(ffi.GetID(objc.ID(Class("NSRunLoop")), sel("mainRunLoop")), sel("addTimer:forMode:"), yieldTimer, CommonModes())
 }
 
 // yieldTick is the timer's pass through the scheduler.
@@ -93,8 +93,8 @@ func yieldTick(objc.ID, objc.SEL, objc.ID) {
 
 func stopYielding() {
 	if yieldTimer != 0 {
-		yieldTimer.Send(sel("invalidate"))
-		yieldTimer.Send(sel("release"))
+		ffi.Send(yieldTimer, sel("invalidate"))
+		ffi.Send(yieldTimer, sel("release"))
 		yieldTimer = 0
 	}
 }

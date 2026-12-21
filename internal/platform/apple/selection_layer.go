@@ -8,6 +8,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -75,28 +76,28 @@ func UpdateSelectionLayer(layer *objc.ID, attach func(objc.ID), actions objc.ID,
 	defer Release(path)
 	l := *layer
 	if l == 0 {
-		l = objc.ID(Class("CAShapeLayer")).Send(selNew)
+		l = ffi.GetID(objc.ID(Class("CAShapeLayer")), selNew)
 		if actions != 0 {
-			Msg(l, selSetActions, uintptr(actions))
+			ffi.SendID(l, selSetActions, actions)
 		}
-		MsgSetFloat64(l, selSetContentsScale, scale)
-		MsgSetFloat64(l, selSetZPos, Z(z))
+		ffi.SendFloat(l, selSetContentsScale, scale)
+		ffi.SendFloat(l, selSetZPos, Z(z))
 		attach(l)
-		Msg(l, selRelease)
+		ffi.Send(l, selRelease)
 		*layer = l
 	} else {
-		MsgSetFloat64(l, selSetContentsScale, scale)
+		ffi.SendFloat(l, selSetContentsScale, scale)
 	}
-	MsgRect(l, selSetFrame, bounds)
-	Msg(l, selSetPath, path)
-	Msg(l, selSetFill, color)
+	ffi.SendRect(l, selSetFrame, bounds)
+	ffi.SendUintptr(l, selSetPath, path)
+	ffi.SendUintptr(l, selSetFill, color)
 }
 
 // DropSelectionLayer removes a selection highlight CAShapeLayer from its
 // superlayer and clears *layer.
 func DropSelectionLayer(layer *objc.ID) {
 	if *layer != 0 {
-		Msg(*layer, selRemoveFromSuper)
+		ffi.Send(*layer, selRemoveFromSuper)
 		*layer = 0
 	}
 }

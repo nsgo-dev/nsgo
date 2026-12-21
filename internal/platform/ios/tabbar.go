@@ -5,11 +5,13 @@ package ios
 import (
 	"structs"
 	"sync"
+	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/mobile/locales"
 )
 
@@ -83,12 +85,12 @@ func registerTabBar() {
 			recheck(self)
 		}},
 		{Cmd: sel("traitCollectionDidChange:"), Fn: func(self objc.ID, cmd objc.SEL, previous objc.ID) {
-			apple.Super(self, cmd, previous)
+			apple.SuperID(self, cmd, previous)
 			recheck(self)
 		}},
 	})
 	class := register("NsgoTabBarDelegate", apple.Class("NSObject"),
-		[]*objc.Protocol{objc.GetProtocol("UITabBarDelegate")}, []objc.MethodDef{
+		[]*objc.Protocol{ffi.GetProtocol("UITabBarDelegate")}, []objc.MethodDef{
 			{Cmd: sel("tabBar:didSelectItem:"), Fn: func(_ objc.ID, _ objc.SEL, bar, item objc.ID) {
 				t := tabBars[bar]
 				if t == nil {
@@ -116,7 +118,7 @@ func registerTabBar() {
 				}
 			}},
 		})
-	tabBarDelegate = objc.ID(class).Send(selNew)
+	tabBarDelegate = ffi.GetID(objc.ID(class), selNew)
 	classTabBarHost = register("NsgoTabBarContainer", apple.Class("UIView"), nil, []objc.MethodDef{
 		{Cmd: sel("layoutSubviews"), Fn: func(self objc.ID, cmd objc.SEL) {
 			apple.Super(self, cmd)
@@ -140,11 +142,11 @@ func newTabBar(cx *driver.NativeContext) driver.NativeComponent {
 	}
 	t := &tabBar{
 		cx:        cx,
-		container: objc.ID(classTabBarHost).Send(selNew),
-		bar:       objc.ID(tabBarClass).Send(selNew),
+		container: ffi.GetID(objc.ID(classTabBarHost), selNew),
+		bar:       ffi.GetID(objc.ID(tabBarClass), selNew),
 	}
-	t.bar.Send(selSetDeleg, tabBarDelegate)
-	t.container.Send(selAddSubview, t.bar)
+	ffi.SendID(t.bar, selSetDeleg, tabBarDelegate)
+	ffi.SendID(t.container, selAddSubview, t.bar)
 	tabBars[t.bar] = t
 	tabBarContainers[t.container] = t
 	t.measure()
@@ -157,10 +159,10 @@ func (t *tabBar) rtl() bool {
 	if host == 0 {
 		host = t.bar
 	}
-	if host == 0 || !objc.Send[bool](host, sel("respondsToSelector:"), sel("effectiveUserInterfaceLayoutDirection")) {
+	if host == 0 || !ffi.GetBoolOfSel(host, sel("respondsToSelector:"), sel("effectiveUserInterfaceLayoutDirection")) {
 		return false
 	}
-	return objc.Send[int](host, sel("effectiveUserInterfaceLayoutDirection")) == rightToLeft
+	return ffi.GetInt(host, sel("effectiveUserInterfaceLayoutDirection")) == rightToLeft
 }
 
 func (t *tabBar) safeInsets() edgeInsets {
@@ -168,12 +170,12 @@ func (t *tabBar) safeInsets() edgeInsets {
 	if host == 0 {
 		host = t.bar
 	}
-	if host != 0 && objc.Send[objc.ID](host, sel("window")) != 0 {
-		return objc.Send[edgeInsets](host, sel("safeAreaInsets"))
+	if host != 0 && ffi.GetID(host, sel("window")) != 0 {
+		return getEdgeInsets(host, sel("safeAreaInsets"))
 	}
-	app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-	if window := objc.Send[objc.ID](app, sel("keyWindow")); window != 0 {
-		return objc.Send[edgeInsets](window, sel("safeAreaInsets"))
+	app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+	if window := ffi.GetID(app, sel("keyWindow")); window != 0 {
+		return getEdgeInsets(window, sel("safeAreaInsets"))
 	}
 	return edgeInsets{}
 }
@@ -190,8 +192,8 @@ func (t *tabBar) measure() {
 		t.cx.SetSize(tabBarNaturalSize(t.edge, 0, t.rtl(), in.Left, in.Right, 0))
 		return
 	}
-	attached := objc.Send[objc.ID](t.bar, sel("window")) != 0
-	bounds := objc.Send[apple.CGRect](t.bar, selBounds)
+	attached := ffi.GetID(t.bar, sel("window")) != 0
+	bounds := ffi.GetRect(t.bar, selBounds)
 	width, ok := t.metrics.measureWidth(attached, bounds.Size.Width, bounds.Size.Height)
 	if !ok && t.metrics.hasReported {
 		return
@@ -200,7 +202,7 @@ func (t *tabBar) measure() {
 		// Just back from a vertical edge, the bar has no bottom frame yet; report its detached height so layout gives it one.
 		width = defaultTabBarWidth
 	}
-	fit := objc.Send[apple.CGSize](t.bar, sel("sizeThatFits:"), apple.CGSize{Width: width})
+	fit := ffi.GetSizeOfSize(t.bar, sel("sizeThatFits:"), apple.CGSize{Width: width})
 	if h, changed := t.metrics.update(fit.Height); changed {
 		t.cx.SetSize(driver.Size{Height: h})
 	}
@@ -217,35 +219,35 @@ func (t *tabBar) layoutSubviews() {
 	if t.container == 0 {
 		return
 	}
-	bounds := objc.Send[apple.CGRect](t.container, selBounds)
+	bounds := ffi.GetRect(t.container, selBounds)
 	vertical := t.edge == tabBarEdgeLeading || t.edge == tabBarEdgeTrailing
 	if t.bar != 0 {
-		t.bar.Send(selSetHidden, vertical)
+		ffi.SendBool(t.bar, selSetHidden, vertical)
 		if !vertical {
-			t.bar.Send(selSetFrame, bounds)
+			ffi.SendRect(t.bar, selSetFrame, bounds)
 		}
 	}
 	if !vertical {
 		if t.rail != 0 {
-			t.rail.Send(selSetHidden, true)
+			ffi.SendBool(t.rail, selSetHidden, true)
 		}
 		return
 	}
 	t.ensureRail()
-	t.rail.Send(selSetHidden, false)
-	t.rail.Send(selSetFrame, bounds)
-	t.backdrop.Send(selSetFrame, bounds)
+	ffi.SendBool(t.rail, selSetHidden, false)
+	ffi.SendRect(t.rail, selSetFrame, bounds)
+	ffi.SendRect(t.backdrop, selSetFrame, bounds)
 	sepX := verticalBarSeparatorX(t.edge, t.rtl(), bounds.Size.Width)
-	t.separator.Send(selSetFrame, apple.Rect(sepX, 0, 1, bounds.Size.Height))
-	in := objc.Send[edgeInsets](t.container, sel("safeAreaInsets"))
+	ffi.SendRect(t.separator, selSetFrame, apple.Rect(sepX, 0, 1, bounds.Size.Height))
+	in := getEdgeInsets(t.container, sel("safeAreaInsets"))
 	left := in.Left + 4
 	right := in.Right + 4
 	top := in.Top + 8
 	bottom := in.Bottom + 8
 	w := max(bounds.Size.Width-left-right, 0)
 	h := max(bounds.Size.Height-top-bottom, 0)
-	t.stack.Send(selSetFrame, apple.Rect(left, top, w, h))
-	t.stack.Send(sel("layoutIfNeeded"))
+	ffi.SendRect(t.stack, selSetFrame, apple.Rect(left, top, w, h))
+	ffi.Send(t.stack, sel("layoutIfNeeded"))
 	t.placeMarks()
 }
 
@@ -255,44 +257,44 @@ func (t *tabBar) ensureRail() {
 	if t.rail != 0 || t.container == 0 {
 		return
 	}
-	t.rail = objc.ID(apple.Class("UIView")).Send(selNew)
-	t.rail.Send(selSetAccessibilityTraits, traits["TabBar"])
-	t.rail.Send(sel("setAccessibilityLabel:"), nsOrNil(t.label))
+	t.rail = ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
+	ffi.SendUint(t.rail, selSetAccessibilityTraits, uint(traits["TabBar"]))
+	ffi.SendID(t.rail, sel("setAccessibilityLabel:"), nsOrNil(t.label))
 
 	var effect objc.ID
 	if hasGlass() {
-		effect = objc.ID(apple.Class("UIGlassEffect")).Send(sel("effectWithStyle:"), 0)
+		effect = ffi.GetIDOfInt(objc.ID(apple.Class("UIGlassEffect")), sel("effectWithStyle:"), 0)
 	} else {
 		const systemChromeMaterial = 10
-		effect = objc.ID(apple.Class("UIBlurEffect")).Send(sel("effectWithStyle:"), systemChromeMaterial)
+		effect = ffi.GetIDOfInt(objc.ID(apple.Class("UIBlurEffect")), sel("effectWithStyle:"), systemChromeMaterial)
 	}
-	t.backdrop = objc.ID(apple.Class("UIVisualEffectView")).Send(selAlloc).Send(sel("initWithEffect:"), effect)
-	t.rail.Send(selAddSubview, t.backdrop)
+	t.backdrop = ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("UIVisualEffectView")), selAlloc), sel("initWithEffect:"), effect)
+	ffi.SendID(t.rail, selAddSubview, t.backdrop)
 
-	t.separator = objc.ID(apple.Class("UIView")).Send(selNew)
+	t.separator = ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
 	uiColorClass := objc.ID(apple.Class("UIColor"))
 	var sepColor objc.ID
-	if objc.Send[bool](uiColorClass, sel("respondsToSelector:"), sel("separatorColor")) {
-		sepColor = uiColorClass.Send(sel("separatorColor"))
+	if ffi.GetBoolOfSel(uiColorClass, sel("respondsToSelector:"), sel("separatorColor")) {
+		sepColor = ffi.GetID(uiColorClass, sel("separatorColor"))
 	} else {
-		sepColor = uiColorClass.Send(sel("grayColor"))
+		sepColor = ffi.GetID(uiColorClass, sel("grayColor"))
 	}
-	t.separator.Send(sel("setBackgroundColor:"), sepColor)
-	t.rail.Send(selAddSubview, t.separator)
+	ffi.SendID(t.separator, sel("setBackgroundColor:"), sepColor)
+	ffi.SendID(t.rail, selAddSubview, t.separator)
 
-	t.stack = objc.ID(apple.Class("UIStackView")).Send(selNew)
+	t.stack = ffi.GetID(objc.ID(apple.Class("UIStackView")), selNew)
 	const (
 		axisVertical            = 1
 		alignmentFill           = 0
 		distributionFillEqually = 1
 	)
-	t.stack.Send(sel("setAxis:"), axisVertical)
-	t.stack.Send(sel("setAlignment:"), alignmentFill)
-	t.stack.Send(sel("setDistribution:"), distributionFillEqually)
-	t.stack.Send(sel("setSpacing:"), float64(4))
-	t.rail.Send(selAddSubview, t.stack)
+	ffi.SendInt(t.stack, sel("setAxis:"), axisVertical)
+	ffi.SendInt(t.stack, sel("setAlignment:"), alignmentFill)
+	ffi.SendInt(t.stack, sel("setDistribution:"), distributionFillEqually)
+	ffi.SendFloat(t.stack, sel("setSpacing:"), float64(4))
+	ffi.SendID(t.rail, selAddSubview, t.stack)
 
-	t.container.Send(selAddSubview, t.rail)
+	ffi.SendID(t.container, selAddSubview, t.rail)
 	t.rebuildRailButtons()
 	t.showSelected()
 }
@@ -301,13 +303,13 @@ func (t *tabBar) clearRailButtons() {
 	for _, b := range t.buttons {
 		delete(tabBarButtons, b)
 		if t.stack != 0 {
-			t.stack.Send(sel("removeArrangedSubview:"), b)
+			ffi.SendID(t.stack, sel("removeArrangedSubview:"), b)
 		}
-		b.Send(selRemoveFromSuperview)
-		b.Send(selRelease)
+		ffi.Send(b, selRemoveFromSuperview)
+		ffi.Send(b, selRelease)
 	}
 	for _, m := range t.marks {
-		m.Send(selRelease)
+		ffi.Send(m, selRelease)
 	}
 	t.buttons, t.marks = t.buttons[:0], t.marks[:0]
 }
@@ -319,20 +321,20 @@ func (t *tabBar) rebuildRailButtons() {
 	t.clearRailButtons()
 	const touchUpInside = 1 << 6
 	for range t.specs {
-		btn := objc.ID(apple.Class("UIButton")).Send(selNew)
-		btn.Send(sel("addTarget:action:forControlEvents:"), tabBarDelegate, sel("nsgoTabBarButtonTapped:"), uint(touchUpInside))
+		btn := ffi.GetID(objc.ID(apple.Class("UIButton")), selNew)
+		ffi.SendIDSelUint(btn, sel("addTarget:action:forControlEvents:"), tabBarDelegate, sel("nsgoTabBarButtonTapped:"), uint(touchUpInside))
 		t.buttons = append(t.buttons, btn)
 		tabBarButtons[btn] = t
-		t.stack.Send(sel("addArrangedSubview:"), btn)
-		mark := objc.ID(apple.Class("UILabel")).Send(selNew)
-		mark.Send(sel("setUserInteractionEnabled:"), false)
-		mark.Send(selSetFont, objc.ID(apple.Class("UIFont")).Send(sel("systemFontOfSize:weight:"), 11.0, 0.23))
-		mark.Send(selSetTextColor, objc.ID(apple.Class("UIColor")).Send(sel("whiteColor")))
-		mark.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("UIColor")).Send(sel("systemRedColor")))
-		mark.Send(selSetTextAlignment, 1)
-		mark.Send(sel("setClipsToBounds:"), true)
-		mark.Send(selSetHidden, true)
-		btn.Send(selAddSubview, mark)
+		ffi.SendID(t.stack, sel("addArrangedSubview:"), btn)
+		mark := ffi.GetID(objc.ID(apple.Class("UILabel")), selNew)
+		ffi.SendBool(mark, sel("setUserInteractionEnabled:"), false)
+		ffi.SendID(mark, selSetFont, ffi.GetIDOfFloatFloat(objc.ID(apple.Class("UIFont")), sel("systemFontOfSize:weight:"), 11.0, 0.23))
+		ffi.SendID(mark, selSetTextColor, ffi.GetID(objc.ID(apple.Class("UIColor")), sel("whiteColor")))
+		ffi.SendID(mark, sel("setBackgroundColor:"), ffi.GetID(objc.ID(apple.Class("UIColor")), sel("systemRedColor")))
+		ffi.SendInt(mark, selSetTextAlignment, 1)
+		ffi.SendBool(mark, sel("setClipsToBounds:"), true)
+		ffi.SendBool(mark, selSetHidden, true)
+		ffi.SendID(btn, selAddSubview, mark)
 		t.marks = append(t.marks, mark)
 	}
 	t.styleRailButtons()
@@ -345,15 +347,15 @@ func (t *tabBar) railForeground(selected bool) objc.ID {
 		if t.tint != 0 {
 			return uiColor(t.tint)
 		}
-		if objc.Send[bool](uiColorClass, sel("respondsToSelector:"), sel("tintColor")) {
-			return uiColorClass.Send(sel("tintColor"))
+		if ffi.GetBoolOfSel(uiColorClass, sel("respondsToSelector:"), sel("tintColor")) {
+			return ffi.GetID(uiColorClass, sel("tintColor"))
 		}
-		return uiColorClass.Send(sel("systemBlueColor"))
+		return ffi.GetID(uiColorClass, sel("systemBlueColor"))
 	}
-	if objc.Send[bool](uiColorClass, sel("respondsToSelector:"), sel("secondaryLabelColor")) {
-		return uiColorClass.Send(sel("secondaryLabelColor"))
+	if ffi.GetBoolOfSel(uiColorClass, sel("respondsToSelector:"), sel("secondaryLabelColor")) {
+		return ffi.GetID(uiColorClass, sel("secondaryLabelColor"))
 	}
-	return uiColorClass.Send(sel("grayColor"))
+	return ffi.GetID(uiColorClass, sel("grayColor"))
 }
 
 func (t *tabBar) styleRailButtons() {
@@ -371,41 +373,41 @@ func (t *tabBar) styleRailButtons() {
 		// The rail shows the image its UITabBarItem resolved, an SF Symbol or the SVG's template image.
 		var image objc.ID
 		if i < len(t.items) {
-			image = t.items[i].Send(sel("image"))
+			image = ffi.GetID(t.items[i], sel("image"))
 		}
 		fg := t.railForeground(selected)
-		if cfgClass != 0 && objc.Send[bool](btn, sel("respondsToSelector:"), sel("setConfiguration:")) {
-			cfg := objc.ID(cfgClass).Send(sel("plainButtonConfiguration"))
-			cfg.Send(sel("setTitle:"), nsOrNil(shownTitle))
-			cfg.Send(sel("setImage:"), image)
+		if cfgClass != 0 && ffi.GetBoolOfSel(btn, sel("respondsToSelector:"), sel("setConfiguration:")) {
+			cfg := ffi.GetID(objc.ID(cfgClass), sel("plainButtonConfiguration"))
+			ffi.SendID(cfg, sel("setTitle:"), nsOrNil(shownTitle))
+			ffi.SendID(cfg, sel("setImage:"), image)
 			const (
 				directionalEdgeTop = 1
 				titleAlignCenter   = 2
 			)
-			cfg.Send(sel("setImagePlacement:"), uint(directionalEdgeTop))
-			cfg.Send(sel("setImagePadding:"), float64(4))
-			cfg.Send(sel("setTitleAlignment:"), titleAlignCenter)
-			cfg.Send(sel("setContentInsets:"), directionalEdgeInsets{Top: 6, Leading: 4, Bottom: 6, Trailing: 4})
-			cfg.Send(sel("setBaseForegroundColor:"), fg)
-			btn.Send(sel("setConfiguration:"), cfg)
+			ffi.SendUint(cfg, sel("setImagePlacement:"), uint(directionalEdgeTop))
+			ffi.SendFloat(cfg, sel("setImagePadding:"), float64(4))
+			ffi.SendInt(cfg, sel("setTitleAlignment:"), titleAlignCenter)
+			sendDirectionalEdgeInsets(cfg, sel("setContentInsets:"), directionalEdgeInsets{Top: 6, Leading: 4, Bottom: 6, Trailing: 4})
+			ffi.SendID(cfg, sel("setBaseForegroundColor:"), fg)
+			ffi.SendID(btn, sel("setConfiguration:"), cfg)
 		} else {
-			btn.Send(sel("setTitle:forState:"), nsOrNil(shownTitle), uint(0))
-			btn.Send(sel("setImage:forState:"), image, uint(0))
-			btn.Send(sel("setTitleColor:forState:"), fg, uint(0))
-			btn.Send(sel("setTintColor:"), fg)
+			ffi.SendIDUint(btn, sel("setTitle:forState:"), nsOrNil(shownTitle), uint(0))
+			ffi.SendIDUint(btn, sel("setImage:forState:"), image, uint(0))
+			ffi.SendIDUint(btn, sel("setTitleColor:forState:"), fg, uint(0))
+			ffi.SendID(btn, sel("setTintColor:"), fg)
 		}
-		btn.Send(sel("setSelected:"), selected)
-		btn.Send(sel("setAccessibilityLabel:"), nsOrNil(title))
+		ffi.SendBool(btn, sel("setSelected:"), selected)
+		ffi.SendID(btn, sel("setAccessibilityLabel:"), nsOrNil(title))
 		testID := ""
 		if i < len(t.specs) {
 			testID = t.specs[i].testID
 		}
-		btn.Send(selSetAccessibilityIdentifier, nsOrNil(testID))
+		ffi.SendID(btn, selSetAccessibilityIdentifier, nsOrNil(testID))
 		ax := traits["Button"]
 		if selected {
 			ax |= traits["Selected"]
 		}
-		btn.Send(selSetAccessibilityTraits, ax)
+		ffi.SendUint(btn, selSetAccessibilityTraits, uint(ax))
 	}
 }
 
@@ -416,7 +418,7 @@ func (t *tabBar) showSelected() {
 		if t.selected >= 0 && t.selected < len(t.items) {
 			item = t.items[t.selected]
 		}
-		t.bar.Send(sel("setSelectedItem:"), item)
+		ffi.SendID(t.bar, sel("setSelectedItem:"), item)
 	}
 	if len(t.buttons) > 0 {
 		t.styleRailButtons()
@@ -430,8 +432,8 @@ func (t *tabBar) selectIndex(index int) bool {
 	}
 	if t.edge == tabBarEdgeBottom {
 		item := t.items[index]
-		t.bar.Send(sel("setSelectedItem:"), item)
-		t.bar.Send(sel("delegate")).Send(sel("tabBar:didSelectItem:"), t.bar, item)
+		ffi.SendID(t.bar, sel("setSelectedItem:"), item)
+		ffi.SendIDID(ffi.GetID(t.bar, sel("delegate")), sel("tabBar:didSelectItem:"), t.bar, item)
 		return true
 	}
 	t.selected = index
@@ -452,10 +454,10 @@ func (t *tabBar) SetProp(name string, value any) {
 		label, _ := value.(string)
 		t.label = label
 		if t.bar != 0 {
-			t.bar.Send(sel("setAccessibilityLabel:"), nsOrNil(label))
+			ffi.SendID(t.bar, sel("setAccessibilityLabel:"), nsOrNil(label))
 		}
 		if t.rail != 0 {
-			t.rail.Send(sel("setAccessibilityLabel:"), nsOrNil(label))
+			ffi.SendID(t.rail, sel("setAccessibilityLabel:"), nsOrNil(label))
 		}
 	case "edge":
 		edge := parseTabBarEdge(value)
@@ -468,7 +470,7 @@ func (t *tabBar) SetProp(name string, value any) {
 		}
 		t.measure()
 		if t.container != 0 {
-			t.container.Send(selSetNeedsLayout)
+			ffi.Send(t.container, selSetNeedsLayout)
 			t.layoutSubviews()
 		}
 	case "badges":
@@ -495,7 +497,7 @@ func (t *tabBar) SetProp(name string, value any) {
 			tint = uiColor(t.tint)
 		}
 		if t.bar != 0 {
-			t.bar.Send(sel("setTintColor:"), tint)
+			ffi.SendID(t.bar, sel("setTintColor:"), tint)
 		}
 		if len(t.buttons) > 0 {
 			t.styleRailButtons()
@@ -508,13 +510,13 @@ func (t *tabBar) SetProp(name string, value any) {
 func (t *tabBar) displayScale() float64 {
 	var scale float64
 	if t.bar != 0 {
-		if traits := t.bar.Send(sel("traitCollection")); traits != 0 {
-			scale = objc.Send[float64](traits, sel("displayScale"))
+		if traits := ffi.GetID(t.bar, sel("traitCollection")); traits != 0 {
+			scale = ffi.GetFloat(traits, sel("displayScale"))
 		}
 	}
 	if scale <= 0 {
-		if screen := objc.ID(apple.Class("UIScreen")).Send(sel("mainScreen")); screen != 0 {
-			scale = objc.Send[float64](screen, sel("scale"))
+		if screen := ffi.GetID(objc.ID(apple.Class("UIScreen")), sel("mainScreen")); screen != 0 {
+			scale = ffi.GetFloat(screen, sel("scale"))
 		}
 	}
 	if scale <= 0 {
@@ -531,12 +533,11 @@ func svgTabBarImage(d *driver.Drawing, scale float64) objc.ID {
 		return 0
 	}
 	defer apple.Release(cg)
-	img := objc.ID(apple.Class("UIImage")).Send(sel("imageWithCGImage:scale:orientation:"),
-		cg, scale, uiImageOrientationUp)
+	img := ffi.GetIDOfUintptrFloatInt(objc.ID(apple.Class("UIImage")), sel("imageWithCGImage:scale:orientation:"), cg, scale, uiImageOrientationUp)
 	if img == 0 {
 		return 0
 	}
-	return img.Send(sel("imageWithRenderingMode:"), uiImageRenderingModeAlwaysTemplate)
+	return ffi.GetIDOfInt(img, sel("imageWithRenderingMode:"), uiImageRenderingModeAlwaysTemplate)
 }
 
 // classicTabBar reports whether UIKit draws its classic tab bar: before iOS 26
@@ -545,12 +546,12 @@ var classicTabBar = sync.OnceValue(func() bool {
 	if !hasGlass() {
 		return true
 	}
-	bundle := objc.ID(apple.Class("NSBundle")).Send(sel("mainBundle"))
+	bundle := ffi.GetID(objc.ID(apple.Class("NSBundle")), sel("mainBundle"))
 	if bundle == 0 {
 		return false
 	}
-	compat := bundle.Send(sel("objectForInfoDictionaryKey:"), apple.NSString("UIDesignRequiresCompatibility"))
-	return compat != 0 && objc.Send[bool](compat, sel("boolValue"))
+	compat := ffi.GetIDOfID(bundle, sel("objectForInfoDictionaryKey:"), apple.NSString("UIDesignRequiresCompatibility"))
+	return compat != 0 && ffi.GetBool(compat, sel("boolValue"))
 })
 
 // applyTabItemTitle sets item's visible title (nil when hidden so UIKit centers
@@ -560,27 +561,27 @@ func applyTabItemTitle(item objc.ID, title string, hidden bool) {
 	if hidden {
 		shown = ""
 	}
-	if apple.GoString(item.Send(sel("title"))) != shown {
-		item.Send(sel("setTitle:"), nsOrNil(shown))
+	if apple.GoString(ffi.GetID(item, sel("title"))) != shown {
+		ffi.SendID(item, sel("setTitle:"), nsOrNil(shown))
 	}
-	if apple.GoString(item.Send(sel("accessibilityLabel"))) != title {
-		item.Send(sel("setAccessibilityLabel:"), nsOrNil(title))
+	if apple.GoString(ffi.GetID(item, sel("accessibilityLabel"))) != title {
+		ffi.SendID(item, sel("setAccessibilityLabel:"), nsOrNil(title))
 	}
 }
 
 func (t *tabBar) placeItemImages() {
 	compact := false
 	if t.bar != 0 {
-		if tc := t.bar.Send(sel("traitCollection")); tc != 0 {
+		if tc := ffi.GetID(t.bar, sel("traitCollection")); tc != 0 {
 			const uiUserInterfaceSizeClassCompact = 1
-			compact = objc.Send[int](tc, sel("horizontalSizeClass")) == uiUserInterfaceSizeClassCompact
+			compact = ffi.GetInt(tc, sel("horizontalSizeClass")) == uiUserInterfaceSizeClassCompact
 		}
 	}
 	drop := tabBarClassicImageDrop(t.labelsHidden, classicTabBar(), compact)
 	insets := edgeInsets{Top: drop, Bottom: -drop}
 	for _, item := range t.items {
-		if objc.Send[edgeInsets](item, sel("imageInsets")) != insets {
-			item.Send(sel("setImageInsets:"), insets)
+		if getEdgeInsets(item, sel("imageInsets")) != insets {
+			sendEdgeInsets(item, sel("setImageInsets:"), insets)
 		}
 	}
 }
@@ -595,7 +596,7 @@ func (t *tabBar) applyLabelVisibility() {
 	}
 	t.placeItemImages()
 	if t.bar != 0 {
-		t.bar.Send(selSetNeedsLayout)
+		ffi.Send(t.bar, selSetNeedsLayout)
 	}
 	if len(t.buttons) > 0 {
 		t.styleRailButtons()
@@ -610,8 +611,8 @@ func (t *tabBar) setItems(list []any) {
 	if tabBarIconsEqual(t.specs, specs) && (!tabBarHasDrawings(specs) || t.scale == scale) {
 		for i, item := range t.items {
 			applyTabItemTitle(item, specs[i].title, t.labelsHidden)
-			if apple.GoString(item.Send(sel("accessibilityIdentifier"))) != specs[i].testID {
-				item.Send(selSetAccessibilityIdentifier, nsOrNil(specs[i].testID))
+			if apple.GoString(ffi.GetID(item, sel("accessibilityIdentifier"))) != specs[i].testID {
+				ffi.SendID(item, selSetAccessibilityIdentifier, nsOrNil(specs[i].testID))
 			}
 		}
 		t.specs = specs
@@ -623,32 +624,31 @@ func (t *tabBar) setItems(list []any) {
 	}
 	t.specs = specs
 	t.scale = scale
-	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+	array := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selNew)
 	t.items = t.items[:0]
 	uiImageClass := objc.ID(apple.Class("UIImage"))
 	systemImage := func(name string) uintptr {
-		return uintptr(uiImageClass.Send(sel("systemImageNamed:"), apple.NSString(name)))
+		return uintptr(ffi.GetIDOfID(uiImageClass, sel("systemImageNamed:"), apple.NSString(name)))
 	}
 	svgImage := func(d *driver.Drawing) uintptr {
 		return uintptr(svgTabBarImage(d, scale))
 	}
 	for i, spec := range specs {
 		image := objc.ID(resolveTabBarImage(spec, systemImage, svgImage))
-		item := objc.ID(apple.Class("UITabBarItem")).Send(selAlloc).
-			Send(sel("initWithTitle:image:tag:"), objc.ID(0), image, i)
+		item := ffi.GetIDOfIDIDInt(ffi.GetID(objc.ID(apple.Class("UITabBarItem")), selAlloc), sel("initWithTitle:image:tag:"), objc.ID(0), image, i)
 		applyTabItemTitle(item, spec.title, t.labelsHidden)
 		if spec.testID != "" {
-			item.Send(selSetAccessibilityIdentifier, nsOrNil(spec.testID))
+			ffi.SendID(item, selSetAccessibilityIdentifier, nsOrNil(spec.testID))
 		}
 		t.items = append(t.items, item)
-		array.Send(sel("addObject:"), item)
-		item.Send(selRelease)
+		ffi.SendID(array, sel("addObject:"), item)
+		ffi.Send(item, selRelease)
 	}
 	t.placeItemImages()
 	if t.bar != 0 {
-		t.bar.Send(sel("setItems:animated:"), array, false)
+		ffi.SendIDBool(t.bar, sel("setItems:animated:"), array, false)
 	}
-	array.Send(selRelease)
+	ffi.Send(array, selRelease)
 	if t.rail != 0 {
 		t.rebuildRailButtons()
 	}
@@ -668,8 +668,8 @@ func (t *tabBar) showBadges() {
 				value, spoken = " ", messages.TabBadgeNew()
 			}
 		}
-		item.Send(sel("setBadgeValue:"), nsOrNil(value))
-		item.Send(selSetAccessibilityValue, nsOrNil(spoken))
+		ffi.SendID(item, sel("setBadgeValue:"), nsOrNil(value))
+		ffi.SendID(item, selSetAccessibilityValue, nsOrNil(spoken))
 	}
 	for i, btn := range t.buttons {
 		var badge driver.TabBadge
@@ -680,10 +680,10 @@ func (t *tabBar) showBadges() {
 		if spoken == "" && badge.Dot {
 			spoken = messages.TabBadgeNew()
 		}
-		btn.Send(selSetAccessibilityValue, nsOrNil(spoken))
+		ffi.SendID(btn, selSetAccessibilityValue, nsOrNil(spoken))
 		if i < len(t.marks) {
-			t.marks[i].Send(selSetText, nsOrNil(badge.Text))
-			t.marks[i].Send(selSetHidden, badge == (driver.TabBadge{}))
+			ffi.SendID(t.marks[i], selSetText, nsOrNil(badge.Text))
+			ffi.SendBool(t.marks[i], selSetHidden, badge == (driver.TabBadge{}))
 		}
 	}
 	t.placeMarks()
@@ -692,17 +692,17 @@ func (t *tabBar) showBadges() {
 // placeMarks sizes each rail badge to its text, or to a dot, and pins it beside the top of the button's icon, as UITabBar places its badges.
 func (t *tabBar) placeMarks() {
 	for i, mark := range t.marks {
-		if i >= len(t.buttons) || objc.Send[bool](mark, sel("isHidden")) {
+		if i >= len(t.buttons) || ffi.GetBool(mark, sel("isHidden")) {
 			continue
 		}
-		bounds := objc.Send[apple.CGRect](t.buttons[i], selBounds)
+		bounds := ffi.GetRect(t.buttons[i], selBounds)
 		w, h := 8.0, 8.0
-		if apple.GoString(mark.Send(selText)) != "" {
-			text := objc.Send[apple.CGSize](mark, sel("intrinsicContentSize"))
+		if apple.GoString(ffi.GetID(mark, selText)) != "" {
+			text := ffi.GetSize(mark, sel("intrinsicContentSize"))
 			w, h = max(text.Width+8, 16), 16
 		}
-		mark.Send(selSetFrame, apple.Rect(bounds.Size.Width/2+6, 2, w, h))
-		mark.Send(selLayer).Send(sel("setCornerRadius:"), h/2)
+		ffi.SendRect(mark, selSetFrame, apple.Rect(bounds.Size.Width/2+6, 2, w, h))
+		ffi.SendFloat(ffi.GetID(mark, selLayer), sel("setCornerRadius:"), h/2)
 	}
 }
 
@@ -713,22 +713,26 @@ func (t *tabBar) Close() {
 	delete(tabBars, t.bar)
 	delete(tabBarContainers, t.container)
 	if t.bar != 0 {
-		t.bar.Send(selSetDeleg, objc.ID(0))
-		t.bar.Send(selRelease)
+		ffi.SendID(t.bar, selSetDeleg, objc.ID(0))
+		ffi.Send(t.bar, selRelease)
 	}
 	if t.stack != 0 {
-		t.stack.Send(selRelease)
+		ffi.Send(t.stack, selRelease)
 	}
 	if t.separator != 0 {
-		t.separator.Send(selRelease)
+		ffi.Send(t.separator, selRelease)
 	}
 	if t.backdrop != 0 {
-		t.backdrop.Send(selRelease)
+		ffi.Send(t.backdrop, selRelease)
 	}
 	if t.rail != 0 {
-		t.rail.Send(selRelease)
+		ffi.Send(t.rail, selRelease)
 	}
 	if t.container != 0 {
-		t.container.Send(selRelease)
+		ffi.Send(t.container, selRelease)
 	}
+}
+
+func sendDirectionalEdgeInsets(id objc.ID, sel objc.SEL, a0 directionalEdgeInsets) {
+	ffi.SendDoubles4(id, sel, *(*ffi.Doubles4)(unsafe.Pointer(&a0)))
 }

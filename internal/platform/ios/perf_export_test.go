@@ -7,19 +7,20 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // HudStopsWithSurfaceForTest shows a performance HUD over a surface of its own, closes the surface and reports whether the HUD stopped sampling, left the traces and let its panel go.
 func HudStopsWithSurfaceForTest() (stopped, forgotten, removed bool) {
 	onMainSync(func() {
 		s := newSurface(nil, Options{})
-		s.native = objc.ID(apple.Class("UIView")).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 200, 100))
-		defer s.native.Send(selRelease)
+		s.native = ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("UIView")), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 200, 100))
+		defer ffi.Send(s.native, selRelease)
 		s.perf = engine.NewPerfMonitor()
 		s.hud = newHud(s, s.perf)
 		h := s.hud
-		h.panel.Send(sel("retain"))
-		defer h.panel.Send(selRelease)
+		ffi.Send(h.panel, sel("retain"))
+		defer ffi.Send(h.panel, selRelease)
 		s.close()
 		select {
 		case <-h.done:
@@ -28,7 +29,7 @@ func HudStopsWithSurfaceForTest() (stopped, forgotten, removed bool) {
 		}
 		_, kept := perfTraces[h.trace]
 		forgotten = !kept
-		removed = h.panel.Send(sel("superview")) == 0
+		removed = ffi.GetID(h.panel, sel("superview")) == 0
 	})
 	return stopped, forgotten, removed
 }

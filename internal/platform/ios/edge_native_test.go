@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A soft edge shows only over content scrolled under its bars, as on
@@ -16,16 +17,16 @@ import (
 // content, in a container the effect stays over, rather than tinting it.
 func TestEdgesShowOverContentScrolledUnder(t *testing.T) {
 	onMainSync(func() {
-		host := objc.ID(apple.Class("UIView")).Send(selNew)
-		defer host.Send(selRelease)
+		host := ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
+		defer ffi.Send(host, selRelease)
 		s := &surface{native: host, animator: driver.NewAnimator(nil), accessories: map[driver.NodeID]*view{}}
 		v := s.create(driver.KindScroll, 1)
 		s.views, s.root = []*view{nil, v}, 1
 		defer s.delete(v, false)
-		host.Send(selAddSubview, v.native)
+		ffi.SendID(host, selAddSubview, v.native)
 		v.frame = driver.Bounds{Size: driver.Size{Width: 100, Height: 200}}
-		v.native.Send(selSetFrame, apple.Rect(0, 0, 100, 200))
-		v.native.Send(selSetContentSize, apple.CGSize{Width: 100, Height: 1000})
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 100, 200))
+		ffi.SendSize(v.native, selSetContentSize, apple.CGSize{Width: 100, Height: 1000})
 		var c driver.ScrollConfig
 		c.Edges[driver.SideTop] = driver.ScrollEdge{Effect: driver.EdgeEffectSoft, Extent: 40}
 		v.configureScroll(&c)
@@ -36,28 +37,28 @@ func TestEdgesShowOverContentScrolledUnder(t *testing.T) {
 		if v.container == 0 {
 			t.Fatal("no container for the content to fade in")
 		}
-		if up := top.holder.Send(sel("superview")); up != v.native {
+		if up := ffi.GetID(top.holder, sel("superview")); up != v.native {
 			t.Fatalf("effect in %v, want over the content in the scroll view %v", up, v.native)
 		}
-		layer := v.container.Send(selLayer)
+		layer := ffi.GetID(v.container, selLayer)
 		scrollTo := func(y float64) {
-			v.native.Send(sel("setContentOffset:"), apple.CGPoint{Y: y})
+			ffi.SendPoint(v.native, sel("setContentOffset:"), apple.CGPoint{Y: y})
 			v.followEdges()
 		}
 		check := func(what string, shown bool, k float32, fades bool) {
 			t.Helper()
-			if hidden := objc.Send[bool](top.holder, sel("isHidden")); hidden == shown {
+			if hidden := ffi.GetBool(top.holder, sel("isHidden")); hidden == shown {
 				t.Errorf("%s: effect hidden %v, want %v", what, hidden, !shown)
 			}
 			if top.shown != k {
 				t.Errorf("%s: strength %v, want %v", what, top.shown, k)
 			}
-			m := layer.Send(sel("mask"))
+			m := ffi.GetID(layer, sel("mask"))
 			if (m != 0) != fades {
 				t.Errorf("%s: content masked %v, want %v", what, m != 0, fades)
 			}
 			if m != 0 {
-				if f, b := objc.Send[apple.CGRect](m, sel("frame")), objc.Send[apple.CGRect](v.container, selBounds); f != b {
+				if f, b := ffi.GetRect(m, sel("frame")), ffi.GetRect(v.container, selBounds); f != b {
 					t.Errorf("%s: fade over %v, want the viewport %v", what, f, b)
 				}
 			}
@@ -81,15 +82,15 @@ func TestEdgesShowOverContentScrolledUnder(t *testing.T) {
 // extent, or its viewport changes, not only on scroll.
 func TestEdgesRefreshWhenContentSizeChanges(t *testing.T) {
 	onMainSync(func() {
-		host := objc.ID(apple.Class("UIView")).Send(selNew)
-		defer host.Send(selRelease)
+		host := ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
+		defer ffi.Send(host, selRelease)
 		s := &surface{native: host, animator: driver.NewAnimator(nil), accessories: map[driver.NodeID]*view{}}
 		v := s.create(driver.KindScroll, 1)
 		s.views, s.root = []*view{nil, v}, 1
 		defer s.delete(v, false)
-		host.Send(selAddSubview, v.native)
+		ffi.SendID(host, selAddSubview, v.native)
 		v.frame = driver.Bounds{Size: driver.Size{Width: 100, Height: 200}}
-		v.native.Send(selSetFrame, apple.Rect(0, 0, 100, 200))
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 100, 200))
 
 		var c driver.ScrollConfig
 		c.Edges[driver.SideBottom] = driver.ScrollEdge{Effect: driver.EdgeEffectSoft, Extent: 40}
@@ -101,16 +102,16 @@ func TestEdgesRefreshWhenContentSizeChanges(t *testing.T) {
 		if v.container == 0 {
 			t.Fatal("no container for the content to fade in")
 		}
-		layer := v.container.Send(selLayer)
+		layer := ffi.GetID(v.container, selLayer)
 		check := func(what string, shown bool, k float32, fades bool) {
 			t.Helper()
-			if hidden := objc.Send[bool](bottom.holder, sel("isHidden")); hidden == shown {
+			if hidden := ffi.GetBool(bottom.holder, sel("isHidden")); hidden == shown {
 				t.Errorf("%s: effect hidden %v, want %v", what, hidden, !shown)
 			}
 			if bottom.shown != k {
 				t.Errorf("%s: strength %v, want %v", what, bottom.shown, k)
 			}
-			if m := layer.Send(sel("mask")); (m != 0) != fades {
+			if m := ffi.GetID(layer, sel("mask")); (m != 0) != fades {
 				t.Errorf("%s: content masked %v, want %v", what, m != 0, fades)
 			}
 		}
@@ -129,7 +130,7 @@ func TestEdgesRefreshWhenContentSizeChanges(t *testing.T) {
 		c.Edges[driver.SideBottom].Extent = 64
 		v.configureScroll(&c)
 		check("bar extent grew", true, 1, true)
-		if got, want := objc.Send[apple.CGRect](bottom.holder, sel("frame")).Size.Height, float64(64+driver.SoftEdgeTail); got != want {
+		if got, want := ffi.GetRect(bottom.holder, sel("frame")).Size.Height, float64(64+driver.SoftEdgeTail); got != want {
 			t.Errorf("bar extent grew: band height %v, want %v", got, want)
 		}
 
@@ -139,7 +140,7 @@ func TestEdgesRefreshWhenContentSizeChanges(t *testing.T) {
 		v.setContent(driver.Size{Width: 100, Height: 300})
 		check("content overflows again", true, 1, true)
 		v.frame.Size.Height = 350
-		v.native.Send(selSetFrame, apple.Rect(0, 0, 100, 350))
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 100, 350))
 		v.placeEdges()
 		check("viewport grew to fit", false, 0, false)
 	})

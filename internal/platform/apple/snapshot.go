@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // LayerImage draws layer's tree, w by h points from its origin, into a new
@@ -28,7 +29,7 @@ func LayerImage(layer objc.ID, w, h, scale float64) uintptr {
 	// Layers draw with y down from the top, as the bitmap's rows go.
 	cgContextTranslateCTM(ctx, 0, float64(ph))
 	cgContextScaleCTM(ctx, scale, -scale)
-	WithoutAnimation(func() { layer.Send(sel("renderInContext:"), ctx) })
+	WithoutAnimation(func() { ffi.SendUintptr(layer, sel("renderInContext:"), ctx) })
 	return cgBitmapContextCreateImage(ctx)
 }
 

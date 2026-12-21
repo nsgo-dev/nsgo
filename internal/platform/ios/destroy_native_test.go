@@ -9,13 +9,14 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The engine's last batch after a fault, a WindowDestroy with no root, ends the first scene's surface as it does a further scene's, instead of looking up a root view it does not have (https://github.com/nsgo-dev/nsgo/issues/3343).
 func TestFirstSurfaceAppliesTheDestroyBatch(t *testing.T) {
 	onMainSync(func() {
-		host := objc.ID(apple.Class("UIView")).Send(selNew)
-		defer host.Send(selRelease)
+		host := ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
+		defer ffi.Send(host, selRelease)
 		s := &surface{native: host}
 		defer func() {
 			if r := recover(); r != nil {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The values an embedding host's Swift or Objective-C code exchanges with
@@ -24,19 +25,17 @@ func JSONObject(v any) objc.ID {
 		return 0
 	}
 	const fragmentsAllowed = 4
-	return objc.ID(Class("NSJSONSerialization")).Send(sel("JSONObjectWithData:options:error:"),
-		NSData(b), uint(fragmentsAllowed), uintptr(0))
+	return ffi.GetIDOfIDUintUintptr(objc.ID(Class("NSJSONSerialization")), sel("JSONObjectWithData:options:error:"), NSData(b), uint(fragmentsAllowed), uintptr(0))
 }
 
 // GoJSON returns Foundation's object o as Go's decoded JSON: maps,
 // slices, strings, float64, bool or nil.
 func GoJSON(o objc.ID) any {
-	if o == 0 || o == objc.ID(Class("NSNull")).Send(sel("null")) {
+	if o == 0 || o == ffi.GetID(objc.ID(Class("NSNull")), sel("null")) {
 		return nil
 	}
 	const fragmentsAllowed = 4
-	data := objc.ID(Class("NSJSONSerialization")).Send(sel("dataWithJSONObject:options:error:"),
-		o, uint(fragmentsAllowed), uintptr(0))
+	data := ffi.GetIDOfIDUintUintptr(objc.ID(Class("NSJSONSerialization")), sel("dataWithJSONObject:options:error:"), o, uint(fragmentsAllowed), uintptr(0))
 	var v any
 	if json.Unmarshal(Bytes(data), &v) != nil {
 		return nil
@@ -54,7 +53,7 @@ func CallBlock(block objc.ID, args ...uintptr) uintptr {
 	}
 	// A block is an object whose self is the literal: its isa, flags,
 	// reserved, then its function.
-	lit := objc.Send[*blockLiteral](block, sel("self"))
+	lit := (*blockLiteral)(ffi.GetPtr(block, sel("self")))
 	r, _, _ := purego.SyscallN(lit.invoke, append([]uintptr{uintptr(block)}, args...)...)
 	return r
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Real status items must reserve separate space for a title and a drawn
@@ -55,10 +56,10 @@ func TestTrayTitleAndClickBoundsNative(t *testing.T) {
 		loadAppKit()
 		// An accessory app, as tray apps are, which the status bar may place.
 		const accessory = 1
-		nsApp().Send(sel("setActivationPolicy:"), accessory)
-		nsApp().Send(sel("finishLaunching"))
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		ffi.SendInt(nsApp(), sel("setActivationPolicy:"), accessory)
+		ffi.Send(nsApp(), sel("finishLaunching"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		var event driver.Event
 		var clickedButton objc.ID
 		var nativeAtClick apple.CGRect
@@ -67,7 +68,7 @@ func TestTrayTitleAndClickBoundsNative(t *testing.T) {
 			Event: func(_ uint32, e driver.Event) {
 				event = e
 				if e.Kind == driver.EventTray {
-					nativeAtClick = objc.Send[apple.CGRect](clickedButton.Send(selWindow), selFrame)
+					nativeAtClick = ffi.GetRect(ffi.GetID(clickedButton, selWindow), selFrame)
 				}
 			},
 		})
@@ -87,32 +88,32 @@ func TestTrayTitleAndClickBoundsNative(t *testing.T) {
 			// The menu bar may leave a test binary's status item unplaced, so it has no frame to check. The visibility test skips the same way.
 			shownDeadline := time.Now().Add(time.Second)
 			for !tr.shown() && time.Now().Before(shownDeadline) {
-				until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-				e := nsApp().Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, apple.NSString("kCFRunLoopDefaultMode"), true)
+				until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+				e := ffi.GetIDOfUintIDIDBool(nsApp(), sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(^uint64(0)), until, apple.NSString("kCFRunLoopDefaultMode"), true)
 				if e != 0 {
-					nsApp().Send(sel("sendEvent:"), e)
+					ffi.SendID(nsApp(), sel("sendEvent:"), e)
 				}
 			}
 			if !tr.shown() {
 				t.Skip("the menu bar did not place the status item, as it may not for a test binary")
 			}
-			button := tr.item.Send(sel("button"))
+			button := ffi.GetID(tr.item, sel("button"))
 			clickedButton = button
 			var view objc.ID
 			if drawn {
-				view = objc.ID(apple.Class("NSView")).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 32, 22))
-				defer view.Send(selRelease)
+				view = ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("NSView")), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 32, 22))
+				defer ffi.Send(view, selRelease)
 				tr.show(&surface{native: view})
 			}
 			var emptyWidth float64
 			for _, title := range []string{"", "NSGo 1390", "NSGo 1390 expanded title", ""} {
 				cfg.Title = title
 				owner.applyTray(cfg)
-				button.Send(sel("layoutSubtreeIfNeeded"))
-				until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05)
-				objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
-				bounds := objc.Send[apple.CGRect](button, selBounds)
-				if bounds.Size.Width <= 0 || button.Send(selWindow) == 0 {
+				ffi.Send(button, sel("layoutSubtreeIfNeeded"))
+				until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.05)
+				ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
+				bounds := ffi.GetRect(button, selBounds)
+				if bounds.Size.Width <= 0 || ffi.GetID(button, selWindow) == 0 {
 					t.Fatal("status item has no native button window")
 				}
 				if title == "" {
@@ -123,30 +124,30 @@ func TestTrayTitleAndClickBoundsNative(t *testing.T) {
 				} else if bounds.Size.Width <= emptyWidth+20 {
 					t.Errorf("drawn=%v title %q did not grow status item: width %g, empty %g", drawn, title, bounds.Size.Width, emptyWidth)
 				}
-				if got := apple.GoString(button.Send(sel("title"))); got != title {
+				if got := apple.GoString(ffi.GetID(button, sel("title"))); got != title {
 					t.Errorf("title %q, want %q", got, title)
 				}
 				if drawn {
-					frame := objc.Send[apple.CGRect](view, selFrame)
-					text := objc.Send[apple.CGRect](button.Send(sel("cell")), sel("titleRectForBounds:"), bounds)
+					frame := ffi.GetRect(view, selFrame)
+					text := ffi.GetRectOfRect(ffi.GetID(button, sel("cell")), sel("titleRectForBounds:"), bounds)
 					if frame.Size.Width != 32 || frame.Origin.X < 0 || frame.Origin.X+32 > bounds.Size.Width ||
 						title != "" && frame.Origin.X+32 > text.Origin.X {
 						t.Errorf("drawn icon overlaps title or button: icon %+v, title %+v, button %+v", frame, text, bounds)
 					}
 				}
 				deadline := time.Now().Add(2 * time.Second)
-				for objc.Send[apple.CGRect](button.Send(selWindow), selFrame).Size.Height <= 0 && time.Now().Before(deadline) {
-					until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-					e := nsApp().Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, apple.NSString("kCFRunLoopDefaultMode"), true)
+				for ffi.GetRect(ffi.GetID(button, selWindow), selFrame).Size.Height <= 0 && time.Now().Before(deadline) {
+					until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+					e := ffi.GetIDOfUintIDIDBool(nsApp(), sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(^uint64(0)), until, apple.NSString("kCFRunLoopDefaultMode"), true)
 					if e != 0 {
-						nsApp().Send(sel("sendEvent:"), e)
+						ffi.SendID(nsApp(), sel("sendEvent:"), e)
 					}
 				}
-				if objc.Send[apple.CGRect](button.Send(selWindow), selFrame).Size.Height <= 0 {
+				if ffi.GetRect(ffi.GetID(button, selWindow), selFrame).Size.Height <= 0 {
 					t.Fatal("status-item window did not receive its screen frame")
 				}
 				event = driver.Event{}
-				button.Send(sel("performClick:"), objc.ID(0))
+				ffi.SendID(button, sel("performClick:"), objc.ID(0))
 				native := nativeAtClick
 				main := screenFrames("frame")[0]
 				want := driver.Bounds{Origin: driver.Point{X: driver.Points(native.Origin.X - main.Origin.X),
@@ -183,10 +184,10 @@ func TestTrayVisibleFollowsOcclusionNative(t *testing.T) {
 		loadAppKit()
 		// An accessory app, as tray apps are, which the status bar may place.
 		const accessory = 1
-		nsApp().Send(sel("setActivationPolicy:"), accessory)
-		nsApp().Send(sel("finishLaunching"))
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		ffi.SendInt(nsApp(), sel("setActivationPolicy:"), accessory)
+		ffi.Send(nsApp(), sel("finishLaunching"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		var reports []bool
 		owner := &surface{}
 		owner.engine = engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
@@ -208,10 +209,10 @@ func TestTrayVisibleFollowsOcclusionNative(t *testing.T) {
 		pump := func(done func() bool) bool {
 			deadline := time.Now().Add(time.Second)
 			for !done() && time.Now().Before(deadline) {
-				until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-				e := nsApp().Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, apple.NSString("kCFRunLoopDefaultMode"), true)
+				until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+				e := ffi.GetIDOfUintIDIDBool(nsApp(), sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(^uint64(0)), until, apple.NSString("kCFRunLoopDefaultMode"), true)
 				if e != 0 {
-					nsApp().Send(sel("sendEvent:"), e)
+					ffi.SendID(nsApp(), sel("sendEvent:"), e)
 				}
 			}
 			return done()
@@ -227,12 +228,12 @@ func TestTrayVisibleFollowsOcclusionNative(t *testing.T) {
 		if !tr.shown() {
 			t.Skipf("the menu bar did not place the status item, so the occlusion observer was not exercised; reported %v", reports)
 		}
-		tr.item.Send(sel("setVisible:"), false)
+		ffi.SendBool(tr.item, sel("setVisible:"), false)
 		if !pump(func() bool { return !reported() }) || tr.shown() {
 			t.Fatalf("hidden status item: shown %v, reported %v", tr.shown(), reports)
 		}
 		hidden := len(reports)
-		tr.item.Send(sel("setVisible:"), true)
+		ffi.SendBool(tr.item, sel("setVisible:"), true)
 		// The menu bar may place the item again only for a moment, so what counts is that the observer reported it shown at all.
 		shownAgain := func() bool { return slices.Contains(reports[hidden:], true) }
 		if !pump(func() bool { return shownAgain() || tr.shown() }) {
@@ -271,10 +272,10 @@ func TestTrayViewAppearanceFollowsStatusBarNative(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		const accessory = 1
-		nsApp().Send(sel("setActivationPolicy:"), accessory)
-		nsApp().Send(sel("finishLaunching"))
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		ffi.SendInt(nsApp(), sel("setActivationPolicy:"), accessory)
+		ffi.Send(nsApp(), sel("finishLaunching"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		owner := &surface{}
 		owner.applyTray(driver.TrayConfig{ID: 4419, View: 1})
@@ -284,8 +285,8 @@ func TestTrayViewAppearanceFollowsStatusBarNative(t *testing.T) {
 				tr.remove()
 			}
 		}()
-		button := tr.item.Send(sel("button"))
-		wantDark := strings.Contains(apple.GoString(button.Send(sel("effectiveAppearance")).Send(sel("name"))), "Dark")
+		button := ffi.GetID(tr.item, sel("button"))
+		wantDark := strings.Contains(apple.GoString(ffi.GetID(ffi.GetID(button, sel("effectiveAppearance")), sel("name"))), "Dark")
 
 		view := newSurface(Options{Width: 22, Height: 22}, true)
 		view.id, view.kind, view.tray = 1, driver.SurfaceTrayIcon, 4419

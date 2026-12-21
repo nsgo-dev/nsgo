@@ -10,6 +10,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 )
 
@@ -35,17 +36,17 @@ func TestMacPictureInPictureRetainsRetiringSourceView(t *testing.T) {
 	for _, change := range []string{"controls", "source"} {
 		t.Run(change, func(t *testing.T) {
 			onMain(func() {
-				holder := objc.ID(Class("NSView")).Send(sel("alloc")).Send(sel("initWithFrame:"), Rect(0, 0, 320, 180))
-				defer holder.Send(sel("release"))
+				holder := ffi.GetIDOfRect(ffi.GetID(objc.ID(Class("NSView")), sel("alloc")), sel("initWithFrame:"), Rect(0, 0, 320, 180))
+				defer ffi.Send(holder, sel("release"))
 				v := NewVideo(holder)
 				v.Dispatch = func(driver.Event) {}
 				defer v.Close()
 				config := driver.VideoConfig{Source: first, Controls: true, Muted: true, Paused: true, Rate: 1, ProgressInterval: time.Second}
 				v.Configure(&config)
-				old := v.shown.Send(sel("retain"))
-				defer old.Send(sel("release"))
-				p := &PictureInPicture{controller: objc.ID(controllerClass).Send(sel("new")), state: driver.PictureInPictureState{Supported: true, Active: true}}
-				p.delegate = objc.ID(pipDelegateClass).Send(sel("new"))
+				old := ffi.GetID(v.shown, sel("retain"))
+				defer ffi.Send(old, sel("release"))
+				p := &PictureInPicture{controller: ffi.GetID(objc.ID(controllerClass), sel("new")), state: driver.PictureInPictureState{Supported: true, Active: true}}
+				p.delegate = ffi.GetID(objc.ID(pipDelegateClass), sel("new"))
 				pipDelegates.Store(p.delegate, p)
 				v.pip = p
 				if change == "controls" {
@@ -54,14 +55,14 @@ func TestMacPictureInPictureRetainsRetiringSourceView(t *testing.T) {
 					config.Source = second
 				}
 				v.Configure(&config)
-				if !p.closing || p.controller == 0 || old.Send(sel("superview")) != holder {
+				if !p.closing || p.controller == 0 || ffi.GetID(old, sel("superview")) != holder {
 					t.Error("retiring PiP source left its inline view before AVKit stopped")
 				}
 				if v.shown == old || v.shown == 0 {
 					t.Error("new source reused the retiring native view")
 				}
-				p.delegate.Send(sel("pictureInPictureControllerDidStopPictureInPicture:"), p.controller)
-				if p.controller != 0 || old.Send(sel("superview")) != 0 {
+				ffi.SendID(p.delegate, sel("pictureInPictureControllerDidStopPictureInPicture:"), p.controller)
+				if p.controller != 0 || ffi.GetID(old, sel("superview")) != 0 {
 					t.Error("stopped PiP retained its retired native view")
 				}
 			})

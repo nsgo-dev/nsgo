@@ -7,6 +7,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const playerPauseAtEnd = 1 // AVPlayerActionAtItemEndPause
@@ -30,7 +31,7 @@ func (p *audioPlayer) applyLoopEnd() {
 	if duration := p.duration(); p.loop && duration > 0 && p.loopTo() < duration {
 		end = exactAudioTime(p.loopTo())
 	}
-	p.intro.Send(sel("setForwardPlaybackEndTime:"), end)
+	sendCmTime(p.intro, sel("setForwardPlaybackEndTime:"), end)
 }
 
 // prepareNativeLoop appends prepared replicas after the first pass, each playing from the loop start to the loop end. Its item is already ready, so the looper can read the asset's duration.
@@ -41,21 +42,21 @@ func (p *audioPlayer) prepareNativeLoop() {
 	duration := p.duration()
 	class := objc.ID(Class("AVPlayerLooper"))
 	init := sel("initWithPlayer:templateItem:timeRange:existingItemsOrdering:")
-	if duration <= 0 || !objc.Send[bool](class, sel("instancesRespondToSelector:"), init) {
+	if duration <= 0 || !ffi.GetBoolOfSel(class, sel("instancesRespondToSelector:"), init) {
 		return
 	}
 	start := driver.AudioLoopStart(p.loopStart, duration)
 	loopRange := cmTimeRange{Start: exactAudioTime(start), Duration: exactAudioTime(p.loopTo() - start)}
 	const loopItemsFollow = 1 // AVPlayerLooperItemOrderingLoopingItemsFollowExistingItems
 	p.loopBase = p.laps
-	p.looper = class.Send(sel("alloc")).Send(init, p.player, p.item, loopRange, loopItemsFollow)
+	p.looper = getIDOfIDIDCmTimeRangeInt(ffi.GetID(class, sel("alloc")), init, p.player, p.item, loopRange, loopItemsFollow)
 }
 
 // countNativeLoops counts the move from the original item to its first replica as well as the transitions between replicas.
 func (p *audioPlayer) countNativeLoops() {
 	if p.looper != 0 {
-		if item := p.player.Send(sel("currentItem")); item != 0 && item != p.intro {
-			count := objc.Send[int](p.looper, sel("loopCount"))
+		if item := ffi.GetID(p.player, sel("currentItem")); item != 0 && item != p.intro {
+			count := ffi.GetInt(p.looper, sel("loopCount"))
 			p.laps = max(p.laps, p.loopBase+1+uint32(max(count, 0)))
 		}
 	}
@@ -83,8 +84,8 @@ func (p *audioPlayer) releaseNativeLoop() {
 	if p.looper != 0 {
 		looper := p.looper
 		p.looper = 0
-		looper.Send(sel("disableLooping"))
-		looper.Send(sel("release"))
+		ffi.Send(looper, sel("disableLooping"))
+		ffi.Send(looper, sel("release"))
 	}
 }
 
@@ -95,7 +96,7 @@ func (p *audioPlayer) resetLoopQueue(position time.Duration) {
 	p.seekSerial++
 	p.seeking, p.endedDuringSeek = true, false
 	p.closeQueue()
-	intro := objc.ID(Class("AVPlayerItem")).Send(sel("playerItemWithAsset:"), p.item.Send(sel("asset")))
+	intro := ffi.GetIDOfID(objc.ID(Class("AVPlayerItem")), sel("playerItemWithAsset:"), ffi.GetID(p.item, sel("asset")))
 	if p.audio.mono {
 		applyItemMono(intro, true)
 	}

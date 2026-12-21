@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // metadataTypes are AVFoundation's AVMetadataObjectType values of each kind of code driver.ScanRequest asks for; an UPC-A code reads as an EAN-13 with a leading 0.
@@ -70,7 +71,7 @@ func ScanCamera() objc.ID {
 	if !loadScanCapture() {
 		return 0
 	}
-	return objc.ID(Class("AVCaptureDevice")).Send(sel("defaultDeviceWithMediaType:"), NSString("vide"))
+	return ffi.GetIDOfID(objc.ID(Class("AVCaptureDevice")), sel("defaultDeviceWithMediaType:"), NSString("vide"))
 }
 
 // Cameras lists the built-in and external video capture devices, in AVFoundation's order: the default device alone where AVCaptureDeviceDiscoverySession is missing, and none without AVFoundation.
@@ -79,7 +80,7 @@ func Cameras() []driver.CameraDevice {
 		return nil
 	}
 	const path = "/System/Library/Frameworks/AVFoundation.framework/AVFoundation"
-	types := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	types := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	external := Global(path, "AVCaptureDeviceTypeExternal")
 	if external == 0 {
 		// Before macOS 14 external cameras are this type, deprecated since.
@@ -87,23 +88,23 @@ func Cameras() []driver.CameraDevice {
 	}
 	for _, t := range []objc.ID{Global(path, "AVCaptureDeviceTypeBuiltInWideAngleCamera"), external} {
 		if t != 0 {
-			types.Send(sel("addObject:"), t)
+			ffi.SendID(types, sel("addObject:"), t)
 		}
 	}
 	device := func(d objc.ID) driver.CameraDevice {
-		return driver.CameraDevice{ID: GoString(d.Send(sel("uniqueID"))), Name: GoString(d.Send(sel("localizedName")))}
+		return driver.CameraDevice{ID: GoString(ffi.GetID(d, sel("uniqueID"))), Name: GoString(ffi.GetID(d, sel("localizedName")))}
 	}
 	discovery := Class("AVCaptureDeviceDiscoverySession")
-	if discovery == 0 || objc.Send[uint](types, sel("count")) == 0 {
+	if discovery == 0 || ffi.GetUint(types, sel("count")) == 0 {
 		if d := ScanCamera(); d != 0 {
 			return []driver.CameraDevice{device(d)}
 		}
 		return nil
 	}
 	const positionUnspecified = 0
-	session := objc.ID(discovery).Send(sel("discoverySessionWithDeviceTypes:mediaType:position:"), types, NSString("vide"), positionUnspecified)
+	session := ffi.GetIDOfIDIDInt(objc.ID(discovery), sel("discoverySessionWithDeviceTypes:mediaType:position:"), types, NSString("vide"), positionUnspecified)
 	var cameras []driver.CameraDevice
-	ForEach(session.Send(sel("devices")), func(d objc.ID) { cameras = append(cameras, device(d)) })
+	ForEach(ffi.GetID(session, sel("devices")), func(d objc.ID) { cameras = append(cameras, device(d)) })
 	return cameras
 }
 
@@ -112,8 +113,8 @@ func CameraDevice(id string) objc.ID {
 	if id == "" || !loadScanCapture() {
 		return ScanCamera()
 	}
-	d := objc.ID(Class("AVCaptureDevice")).Send(sel("deviceWithUniqueID:"), NSString(id))
-	if d == 0 || !objc.Send[bool](d, sel("isConnected")) || !objc.Send[bool](d, sel("hasMediaType:"), NSString("vide")) {
+	d := ffi.GetIDOfID(objc.ID(Class("AVCaptureDevice")), sel("deviceWithUniqueID:"), NSString(id))
+	if d == 0 || !ffi.GetBool(d, sel("isConnected")) || !ffi.GetBoolOfID(d, sel("hasMediaType:"), NSString("vide")) {
 		return 0
 	}
 	return d
@@ -124,48 +125,48 @@ func CaptureLoaded() bool { return loadScanCapture() }
 
 // NewPreviewCapture configures a session that only shows device, for a camera preview's AVCaptureVideoPreviewLayer. The caller owns the returned session.
 func NewPreviewCapture(device objc.ID) (session objc.ID, why string) {
-	input := objc.ID(Class("AVCaptureDeviceInput")).Send(sel("deviceInputWithDevice:error:"), device, objc.ID(0))
-	session = objc.ID(Class("AVCaptureSession")).Send(sel("new"))
-	if input == 0 || !objc.Send[bool](session, sel("canAddInput:"), input) {
-		session.Send(sel("release"))
+	input := ffi.GetIDOfIDID(objc.ID(Class("AVCaptureDeviceInput")), sel("deviceInputWithDevice:error:"), device, objc.ID(0))
+	session = ffi.GetID(objc.ID(Class("AVCaptureSession")), sel("new"))
+	if input == 0 || !ffi.GetBoolOfID(session, sel("canAddInput:"), input) {
+		ffi.Send(session, sel("release"))
 		return 0, "the camera cannot be used"
 	}
-	session.Send(sel("addInput:"), input)
+	ffi.SendID(session, sel("addInput:"), input)
 	return session, ""
 }
 
 // NewScanCapture configures a session to read the requested metadata
 // types. The caller owns the returned session and metadata output.
 func NewScanCapture(device objc.ID, r driver.ScanRequest) (session, output objc.ID, why string) {
-	input := objc.ID(Class("AVCaptureDeviceInput")).Send(sel("deviceInputWithDevice:error:"), device, objc.ID(0))
-	session = objc.ID(Class("AVCaptureSession")).Send(sel("new"))
-	if input == 0 || !objc.Send[bool](session, sel("canAddInput:"), input) {
-		session.Send(sel("release"))
+	input := ffi.GetIDOfIDID(objc.ID(Class("AVCaptureDeviceInput")), sel("deviceInputWithDevice:error:"), device, objc.ID(0))
+	session = ffi.GetID(objc.ID(Class("AVCaptureSession")), sel("new"))
+	if input == 0 || !ffi.GetBoolOfID(session, sel("canAddInput:"), input) {
+		ffi.Send(session, sel("release"))
 		return 0, 0, "the camera cannot be used"
 	}
-	session.Send(sel("addInput:"), input)
-	output = objc.ID(Class("AVCaptureMetadataOutput")).Send(sel("new"))
-	if !objc.Send[bool](session, sel("canAddOutput:"), output) {
-		output.Send(sel("release"))
-		session.Send(sel("release"))
+	ffi.SendID(session, sel("addInput:"), input)
+	output = ffi.GetID(objc.ID(Class("AVCaptureMetadataOutput")), sel("new"))
+	if !ffi.GetBoolOfID(session, sel("canAddOutput:"), output) {
+		ffi.Send(output, sel("release"))
+		ffi.Send(session, sel("release"))
 		return 0, 0, "the camera cannot read codes"
 	}
-	session.Send(sel("addOutput:"), output)
+	ffi.SendID(session, sel("addOutput:"), output)
 
 	available := map[string]bool{}
-	ForEach(output.Send(sel("availableMetadataObjectTypes")), func(t objc.ID) { available[GoString(t)] = true })
-	types := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	ForEach(ffi.GetID(output, sel("availableMetadataObjectTypes")), func(t objc.ID) { available[GoString(t)] = true })
+	types := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	for _, t := range MetadataTypes(r) {
 		if available[t] {
-			types.Send(sel("addObject:"), NSString(t))
+			ffi.SendID(types, sel("addObject:"), NSString(t))
 		}
 	}
-	if objc.Send[uint](types, sel("count")) == 0 {
-		output.Send(sel("release"))
-		session.Send(sel("release"))
+	if ffi.GetUint(types, sel("count")) == 0 {
+		ffi.Send(output, sel("release"))
+		ffi.Send(session, sel("release"))
 		return 0, 0, "the camera reads none of the codes asked for"
 	}
-	output.Send(sel("setMetadataObjectTypes:"), types)
+	ffi.SendID(output, sel("setMetadataObjectTypes:"), types)
 	return session, output, ""
 }
 
@@ -173,11 +174,11 @@ func NewScanCapture(device objc.ID, r driver.ScanRequest) (session, output objc.
 func CodeFromMetadata(objects objc.ID, r driver.ScanRequest) *driver.ScannedCode {
 	var code *driver.ScannedCode
 	ForEach(objects, func(o objc.ID) {
-		if code != nil || !objc.Send[bool](o, sel("respondsToSelector:"), sel("stringValue")) {
+		if code != nil || !ffi.GetBoolOfSel(o, sel("respondsToSelector:"), sel("stringValue")) {
 			return
 		}
-		kind, ok := MetadataKind(GoString(o.Send(sel("type"))))
-		text := o.Send(sel("stringValue"))
+		kind, ok := MetadataKind(GoString(ffi.GetID(o, sel("type"))))
+		text := ffi.GetID(o, sel("stringValue"))
 		if ok && r.Wants(kind) && text != 0 {
 			code = &driver.ScannedCode{Kind: kind, Text: GoString(text)}
 		}
@@ -190,23 +191,23 @@ func NewPhotoCapture(device objc.ID) (session, output objc.ID, why string) {
 	if Class("AVCapturePhotoOutput") == 0 {
 		return 0, 0, "the camera cannot take photos"
 	}
-	input := objc.ID(Class("AVCaptureDeviceInput")).Send(sel("deviceInputWithDevice:error:"), device, objc.ID(0))
-	session = objc.ID(Class("AVCaptureSession")).Send(sel("new"))
-	if input == 0 || !objc.Send[bool](session, sel("canAddInput:"), input) {
-		session.Send(sel("release"))
+	input := ffi.GetIDOfIDID(objc.ID(Class("AVCaptureDeviceInput")), sel("deviceInputWithDevice:error:"), device, objc.ID(0))
+	session = ffi.GetID(objc.ID(Class("AVCaptureSession")), sel("new"))
+	if input == 0 || !ffi.GetBoolOfID(session, sel("canAddInput:"), input) {
+		ffi.Send(session, sel("release"))
 		return 0, 0, "the camera cannot be used"
 	}
-	if preset := NSString("AVCaptureSessionPresetPhoto"); objc.Send[bool](session, sel("canSetSessionPreset:"), preset) {
-		session.Send(sel("setSessionPreset:"), preset)
+	if preset := NSString("AVCaptureSessionPresetPhoto"); ffi.GetBoolOfID(session, sel("canSetSessionPreset:"), preset) {
+		ffi.SendID(session, sel("setSessionPreset:"), preset)
 	}
-	session.Send(sel("addInput:"), input)
-	output = objc.ID(Class("AVCapturePhotoOutput")).Send(sel("new"))
-	if !objc.Send[bool](session, sel("canAddOutput:"), output) {
-		output.Send(sel("release"))
-		session.Send(sel("release"))
+	ffi.SendID(session, sel("addInput:"), input)
+	output = ffi.GetID(objc.ID(Class("AVCapturePhotoOutput")), sel("new"))
+	if !ffi.GetBoolOfID(session, sel("canAddOutput:"), output) {
+		ffi.Send(output, sel("release"))
+		ffi.Send(session, sel("release"))
 		return 0, 0, "the camera cannot take photos"
 	}
-	session.Send(sel("addOutput:"), output)
+	ffi.SendID(session, sel("addOutput:"), output)
 	return session, output, ""
 }
 
@@ -221,8 +222,8 @@ func StartScanCapture(session objc.ID, failed func()) (stop func()) {
 func StartCapture(session objc.ID, running, failed func()) (stop func()) {
 	started := make(chan struct{})
 	go withPool(func() {
-		session.Send(sel("startRunning"))
-		ok := objc.Send[bool](session, sel("isRunning"))
+		ffi.Send(session, sel("startRunning"))
+		ok := ffi.GetBool(session, sel("isRunning"))
 		close(started)
 		switch {
 		case !ok && failed != nil:
@@ -235,8 +236,8 @@ func StartCapture(session objc.ID, running, failed func()) (stop func()) {
 		go func() {
 			<-started
 			withPool(func() {
-				session.Send(sel("stopRunning"))
-				session.Send(sel("release"))
+				ffi.Send(session, sel("stopRunning"))
+				ffi.Send(session, sel("release"))
 			})
 		}()
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -105,9 +106,9 @@ func (r *trackingRequester) request(
 	})
 }
 
-func sel(name string) objc.SEL { return objc.RegisterName(name) }
+func sel(name string) objc.SEL { return ffi.RegisterName(name) }
 
-func class(name string) objc.ID { return objc.ID(objc.GetClass(name)) }
+func class(name string) objc.ID { return objc.ID(ffi.GetClass(name)) }
 
 // loaded loads the framework at path once, reporting whether it has one.
 func loaded(path string) bool {
@@ -135,13 +136,13 @@ func global(path, name string) objc.ID {
 // withString passes fn an NSString of s, released once fn returns, so callers on goroutines without an autorelease pool leak nothing.
 func withString(s string, fn func(objc.ID)) {
 	b := append([]byte(s), 0)
-	ns := class("NSString").Send(sel("alloc")).Send(sel("initWithUTF8String:"), &b[0])
-	defer ns.Send(sel("release"))
+	ns := ffi.GetIDOfPtr(ffi.GetID(class("NSString"), sel("alloc")), sel("initWithUTF8String:"), unsafe.Pointer(&b[0]))
+	defer ffi.Send(ns, sel("release"))
 	fn(ns)
 }
 
 func responds(o objc.ID, name string) bool {
-	return o != 0 && objc.Send[bool](o, sel("respondsToSelector:"), sel(name))
+	return o != 0 && ffi.GetBoolOfSel(o, sel("respondsToSelector:"), sel(name))
 }
 
 // fromTCC is the status of TCC's raw value v: EventKit's 4, write only, is not the access asked for, and MediaPlayer's 1 and 2 are both refusals.
@@ -193,29 +194,29 @@ func Status(name string) int {
 		if device == 0 || media == 0 {
 			return driver.PermissionUnavailable
 		}
-		return fromTCC(objc.Send[int](device, sel("authorizationStatusForMediaType:"), media))
+		return fromTCC(ffi.GetIntOfID(device, sel("authorizationStatusForMediaType:"), media))
 	case driver.PermissionContacts:
 		store := contactStoreClass()
 		if store == 0 {
 			return driver.PermissionUnavailable
 		}
-		return fromTCCLimited(objc.Send[int](store, sel("authorizationStatusForEntityType:"), cnEntityTypeContacts))
+		return fromTCCLimited(ffi.GetIntOfInt(store, sel("authorizationStatusForEntityType:"), cnEntityTypeContacts))
 	case driver.PermissionCalendars, driver.PermissionReminders:
 		store := eventStoreClass()
 		if store == 0 {
 			return driver.PermissionUnavailable
 		}
-		return fromTCC(objc.Send[int](store, sel("authorizationStatusForEntityType:"), entityType(name)))
+		return fromTCC(ffi.GetIntOfInt(store, sel("authorizationStatusForEntityType:"), entityType(name)))
 	case driver.PermissionPhotos:
 		lib := photoLibraryClass()
 		if lib == 0 {
 			return driver.PermissionUnavailable
 		}
 		if responds(lib, "authorizationStatusForAccessLevel:") {
-			return fromTCCLimited(objc.Send[int](lib, sel("authorizationStatusForAccessLevel:"), phAccessLevelReadWrite))
+			return fromTCCLimited(ffi.GetIntOfInt(lib, sel("authorizationStatusForAccessLevel:"), phAccessLevelReadWrite))
 		}
 		if responds(lib, "authorizationStatus") {
-			return fromTCCLimited(objc.Send[int](lib, sel("authorizationStatus")))
+			return fromTCCLimited(ffi.GetInt(lib, sel("authorizationStatus")))
 		}
 		return driver.PermissionUnavailable
 	case driver.PermissionBluetooth:
@@ -226,13 +227,13 @@ func Status(name string) int {
 		if !responds(cb, "authorization") {
 			return driver.PermissionUnknown
 		}
-		return fromTCC(objc.Send[int](cb, sel("authorization")))
+		return fromTCC(ffi.GetInt(cb, sel("authorization")))
 	case driver.PermissionTracking:
 		mgr := trackingManager()
 		if mgr == 0 {
 			return driver.PermissionUnavailable
 		}
-		return fromTrackingStatus(objc.Send[uint](mgr, sel("trackingAuthorizationStatus")))
+		return fromTrackingStatus(ffi.GetUint(mgr, sel("trackingAuthorizationStatus")))
 	case driver.PermissionLocation, driver.PermissionBackgroundLocation:
 		return locationStatus(name == driver.PermissionBackgroundLocation)
 	}
@@ -263,42 +264,42 @@ func Request(name string, answer func(status int)) {
 	case driver.PermissionMicrophone, driver.PermissionCamera:
 		device, media := captureDevice(name)
 		block := objcblock.New(func(objc.Block, bool) { answer(Status(name)) })
-		device.Send(sel("requestAccessForMediaType:completionHandler:"), media, block)
+		ffi.SendIDBlock(device, sel("requestAccessForMediaType:completionHandler:"), media, block)
 		block.Release()
 	case driver.PermissionContacts:
 		requestMu.Lock()
 		if contactStore == 0 {
-			contactStore = contactStoreClass().Send(sel("alloc")).Send(sel("init"))
+			contactStore = ffi.GetID(ffi.GetID(contactStoreClass(), sel("alloc")), sel("init"))
 		}
 		store := contactStore
 		requestMu.Unlock()
 		block := objcblock.New(func(objc.Block, bool, objc.ID) { answer(Status(name)) })
-		store.Send(sel("requestAccessForEntityType:completionHandler:"), cnEntityTypeContacts, block)
+		ffi.SendIntBlock(store, sel("requestAccessForEntityType:completionHandler:"), cnEntityTypeContacts, block)
 		block.Release()
 	case driver.PermissionCalendars, driver.PermissionReminders:
 		requestMu.Lock()
 		if eventStore == 0 {
-			eventStore = eventStoreClass().Send(sel("alloc")).Send(sel("init"))
+			eventStore = ffi.GetID(ffi.GetID(eventStoreClass(), sel("alloc")), sel("init"))
 		}
 		store := eventStore
 		requestMu.Unlock()
 		block := objcblock.New(func(objc.Block, bool, objc.ID) { answer(Status(name)) })
 		switch {
 		case fullAccess() && name == driver.PermissionCalendars:
-			store.Send(sel("requestFullAccessToEventsWithCompletion:"), block)
+			ffi.SendBlock(store, sel("requestFullAccessToEventsWithCompletion:"), block)
 		case fullAccess():
-			store.Send(sel("requestFullAccessToRemindersWithCompletion:"), block)
+			ffi.SendBlock(store, sel("requestFullAccessToRemindersWithCompletion:"), block)
 		default:
-			store.Send(sel("requestAccessToEntityType:completion:"), entityType(name), block)
+			ffi.SendIntBlock(store, sel("requestAccessToEntityType:completion:"), entityType(name), block)
 		}
 		block.Release()
 	case driver.PermissionPhotos:
 		lib := photoLibraryClass()
 		block := objcblock.New(func(_ objc.Block, status int) { answer(fromTCCLimited(status)) })
 		if responds(lib, "requestAuthorizationForAccessLevel:handler:") {
-			lib.Send(sel("requestAuthorizationForAccessLevel:handler:"), phAccessLevelReadWrite, block)
+			ffi.SendIntBlock(lib, sel("requestAuthorizationForAccessLevel:handler:"), phAccessLevelReadWrite, block)
 		} else {
-			lib.Send(sel("requestAuthorization:"), block)
+			ffi.SendBlock(lib, sel("requestAuthorization:"), block)
 		}
 		block.Release()
 	case driver.PermissionBluetooth:
@@ -326,17 +327,17 @@ func Request(name string, answer func(status int)) {
 // newCentralManager makes the CBCentralManager whose creation shows Bluetooth's prompt, with no delegate, as the prompt shows without one.
 func newCentralManager() objc.ID {
 	options := centralManagerOptions()
-	defer options.Send(sel("release"))
-	return class("CBCentralManager").Send(sel("alloc")).Send(sel("initWithDelegate:queue:options:"), objc.ID(0), objc.ID(0), options)
+	defer ffi.Send(options, sel("release"))
+	return ffi.GetIDOfIDIDID(ffi.GetID(class("CBCentralManager"), sel("alloc")), sel("initWithDelegate:queue:options:"), objc.ID(0), objc.ID(0), options)
 }
 
 // centralManagerOptions are a new manager's options, for the caller to release: the power alert off, so asking for the permission while the radio is off does not also ask the user to turn it on.
 func centralManagerOptions() objc.ID {
-	options := class("NSMutableDictionary").Send(sel("alloc")).Send(sel("init"))
+	options := ffi.GetID(ffi.GetID(class("NSMutableDictionary"), sel("alloc")), sel("init"))
 	if key := global(coreBluetoothPath, "CBCentralManagerOptionShowPowerAlertKey"); key != 0 {
-		no := class("NSNumber").Send(sel("alloc")).Send(sel("initWithBool:"), false)
-		options.Send(sel("setObject:forKey:"), no, key)
-		no.Send(sel("release"))
+		no := ffi.GetIDOfBool(ffi.GetID(class("NSNumber"), sel("alloc")), sel("initWithBool:"), false)
+		ffi.SendIDID(options, sel("setObject:forKey:"), no, key)
+		ffi.Send(no, sel("release"))
 	}
 	return options
 }
@@ -445,7 +446,7 @@ func requestTracking(answer func(status int)) {
 		answer(driver.PermissionUnavailable)
 		return
 	}
-	if st := fromTrackingStatus(objc.Send[uint](mgr, sel("trackingAuthorizationStatus"))); st != driver.PermissionNotAsked {
+	if st := fromTrackingStatus(ffi.GetUint(mgr, sel("trackingAuthorizationStatus"))); st != driver.PermissionNotAsked {
 		answer(st)
 		return
 	}
@@ -459,7 +460,7 @@ func requestTracking(answer func(status int)) {
 		func() int { return Status(driver.PermissionTracking) },
 		func(done func(int)) {
 			block := objcblock.New(func(_ objc.Block, status uint) { done(fromTrackingStatus(status)) })
-			mgr.Send(sel("requestTrackingAuthorizationWithCompletionHandler:"), block)
+			ffi.SendBlock(mgr, sel("requestTrackingAuthorizationWithCompletionHandler:"), block)
 			block.Release()
 		},
 	)
@@ -474,7 +475,7 @@ func locationStatus(background bool) int {
 	if cl == 0 {
 		return driver.PermissionUnavailable
 	}
-	if responds(cl, "locationServicesEnabled") && !objc.Send[bool](cl, sel("locationServicesEnabled")) {
+	if responds(cl, "locationServicesEnabled") && !ffi.GetBool(cl, sel("locationServicesEnabled")) {
 		return driver.PermissionUnavailable
 	}
 	if background && !backgroundLocationDeclared() {
@@ -483,7 +484,7 @@ func locationStatus(background bool) int {
 	if !responds(cl, "authorizationStatus") {
 		return driver.PermissionUnknown
 	}
-	switch objc.Send[int](cl, sel("authorizationStatus")) {
+	switch ffi.GetInt(cl, sel("authorizationStatus")) {
 	case 0:
 		return driver.PermissionNotAsked
 	case 1, 2:
@@ -495,18 +496,18 @@ func locationStatus(background bool) int {
 }
 
 func backgroundLocationDeclared() bool {
-	info := class("NSBundle").Send(sel("mainBundle")).Send(sel("infoDictionary"))
+	info := ffi.GetID(ffi.GetID(class("NSBundle"), sel("mainBundle")), sel("infoDictionary"))
 	if info == 0 {
 		return false
 	}
 	declared := false
 	withString("UIBackgroundModes", func(key objc.ID) {
-		modes := info.Send(sel("objectForKey:"), key)
-		if modes == 0 || !objc.Send[bool](modes, sel("isKindOfClass:"), class("NSArray")) {
+		modes := ffi.GetIDOfID(info, sel("objectForKey:"), key)
+		if modes == 0 || !ffi.GetBoolOfID(modes, sel("isKindOfClass:"), class("NSArray")) {
 			return
 		}
 		withString("location", func(loc objc.ID) {
-			declared = objc.Send[bool](modes, sel("containsObject:"), loc)
+			declared = ffi.GetBoolOfID(modes, sel("containsObject:"), loc)
 		})
 	})
 	return declared
@@ -523,7 +524,7 @@ func eventStoreClass() objc.ID {
 // fullAccess says EventKit asks for full access, as from macOS 14 and iOS 17, with keys of its own.
 func fullAccess() bool {
 	store := eventStoreClass()
-	return store != 0 && objc.Send[bool](store, sel("instancesRespondToSelector:"), sel("requestFullAccessToEventsWithCompletion:"))
+	return store != 0 && ffi.GetBoolOfSel(store, sel("instancesRespondToSelector:"), sel("requestFullAccessToEventsWithCompletion:"))
 }
 
 func entityType(name string) int {

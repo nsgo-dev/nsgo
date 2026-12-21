@@ -23,8 +23,8 @@ func TestPictureInPictureAutomaticEntryAvailability(t *testing.T) {
 		{Cmd: sel("isPictureInPictureActive"), Fn: func(objc.ID, objc.SEL) bool { return false }},
 		{Cmd: sel("setCanStartPictureInPictureAutomaticallyFromInline:"), Fn: func(_ objc.ID, _ objc.SEL, value bool) { configured = value }},
 	})
-	p := &PictureInPicture{controller: objc.ID(cls).Send(sel("new"))}
-	defer p.controller.Send(sel("release"))
+	p := &PictureInPicture{controller: ffi.GetID(objc.ID(cls), sel("new"))}
+	defer ffi.Send(p.controller, sel("release"))
 	p.Configure(driver.PictureInPictureConfig{Automatically: true})
 	want := runtime.GOOS == "ios" && !television()
 	if configured != want || p.ContinuesInBackground() != want {
@@ -45,8 +45,8 @@ func TestPictureInPictureWithoutAutomaticEntrySelector(t *testing.T) {
 		{Cmd: sel("isPictureInPicturePossible"), Fn: func(objc.ID, objc.SEL) bool { return true }},
 		{Cmd: sel("isPictureInPictureActive"), Fn: func(objc.ID, objc.SEL) bool { return false }},
 	})
-	p := &PictureInPicture{controller: objc.ID(cls).Send(sel("new"))}
-	defer p.controller.Send(sel("release"))
+	p := &PictureInPicture{controller: ffi.GetID(objc.ID(cls), sel("new"))}
+	defer ffi.Send(p.controller, sel("release"))
 	p.Configure(driver.PictureInPictureConfig{Automatically: true})
 	if p.ContinuesInBackground() {
 		t.Fatal("an unsupported automatic-entry request kept inline playback alive")
@@ -64,23 +64,23 @@ func TestVideoPictureInPictureRetainsNowPlayingUntilStopped(t *testing.T) {
 		t.Run(fmt.Sprintf("close=%v", closeVideo), func(t *testing.T) {
 			// Keep a test reference so the count can be inspected after the
 			// video releases its own reference at the stop callback.
-			session := objc.ID(Class("NSObject")).Send(sel("new"))
-			defer session.Send(sel("release"))
-			p := &PictureInPicture{controller: objc.ID(cls).Send(sel("new")), state: driver.PictureInPictureState{Supported: true, Active: true}}
-			p.delegate = objc.ID(pipDelegateClass).Send(sel("new"))
+			session := ffi.GetID(objc.ID(Class("NSObject")), sel("new"))
+			defer ffi.Send(session, sel("release"))
+			p := &PictureInPicture{controller: ffi.GetID(objc.ID(cls), sel("new")), state: driver.PictureInPictureState{Supported: true, Active: true}}
+			p.delegate = ffi.GetID(objc.ID(pipDelegateClass), sel("new"))
 			pipDelegates.Store(p.delegate, p)
-			v := &Video{pip: p, pipNowPlaying: session.Send(sel("retain"))}
-			before := objc.Send[uint](session, sel("retainCount"))
+			v := &Video{pip: p, pipNowPlaying: ffi.GetID(session, sel("retain"))}
+			before := ffi.GetUint(session, sel("retainCount"))
 			if closeVideo {
 				v.close()
 			} else {
 				v.endPiP()
 			}
-			if v.pip != nil || v.pipNowPlaying != 0 || objc.Send[uint](session, sel("retainCount")) != before {
+			if v.pip != nil || v.pipNowPlaying != 0 || ffi.GetUint(session, sel("retainCount")) != before {
 				t.Fatal("closing the generation released its Now Playing session before PiP stopped")
 			}
-			p.delegate.Send(sel("pictureInPictureControllerDidStopPictureInPicture:"), p.controller)
-			if objc.Send[uint](session, sel("retainCount")) != before-1 {
+			ffi.SendID(p.delegate, sel("pictureInPictureControllerDidStopPictureInPicture:"), p.controller)
+			if ffi.GetUint(session, sel("retainCount")) != before-1 {
 				t.Fatal("the stopped generation did not release its Now Playing session")
 			}
 		})
@@ -98,10 +98,10 @@ func TestPictureInPictureDelegateAndOwnership(t *testing.T) {
 		{Cmd: sel("setDelegate:"), Fn: func(objc.ID, objc.SEL, objc.ID) {}},
 	})
 	var events []driver.PictureInPictureEvent
-	p := &PictureInPicture{controller: objc.ID(cls).Send(sel("new")), state: driver.PictureInPictureState{Supported: true}}
+	p := &PictureInPicture{controller: ffi.GetID(objc.ID(cls), sel("new")), state: driver.PictureInPictureState{Supported: true}}
 	p.events.Store(&pipEvents{dispatch: func(e driver.Event) { events = append(events, *e.Data.(*driver.PictureInPictureEvent)) }})
 	p.snapshot.Store(&driver.PictureInPictureConfig{Paused: true, Duration: time.Minute})
-	p.delegate = objc.ID(pipDelegateClass).Send(sel("new"))
+	p.delegate = ffi.GetID(objc.ID(pipDelegateClass), sel("new"))
 	pipDelegates.Store(p.delegate, p)
 	delegate := p.delegate
 	p.Command(driver.PictureInPictureStart)
@@ -109,29 +109,29 @@ func TestPictureInPictureDelegateAndOwnership(t *testing.T) {
 	if starts != 1 {
 		t.Fatalf("started %d times during a pending transition", starts)
 	}
-	delegate.Send(sel("pictureInPictureControllerDidStartPictureInPicture:"), p.controller)
+	ffi.SendID(delegate, sel("pictureInPictureControllerDidStartPictureInPicture:"), p.controller)
 	p.Command(driver.PictureInPictureStart)
 	if starts != 1 || !p.state.Active {
 		t.Fatal("active start was not idempotent")
 	}
-	if !objc.Send[bool](delegate, sel("pictureInPictureControllerIsPlaybackPaused:"), p.controller) {
+	if !ffi.GetBoolOfID(delegate, sel("pictureInPictureControllerIsPlaybackPaused:"), p.controller) {
 		t.Fatal("delegate lost paused state")
 	}
-	r := objc.Send[cmTimeRange](delegate, sel("pictureInPictureControllerTimeRangeForPlayback:"), p.controller)
+	r := getCmTimeRangeOfID(delegate, sel("pictureInPictureControllerTimeRangeForPlayback:"), p.controller)
 	if r.Duration.duration() != time.Minute {
 		t.Fatalf("delegate range %+v", r)
 	}
 	var skipped bool
 	skip := objcblock.New(func(objc.Block) { skipped = true })
 	defer skip.Release()
-	delegate.Send(sel("pictureInPictureController:skipByInterval:completionHandler:"), p.controller, cmTimeOf(-15*time.Second), skip)
+	sendIDCmTimeBlock(delegate, sel("pictureInPictureController:skipByInterval:completionHandler:"), p.controller, cmTimeOf(-15*time.Second), skip)
 	if !skipped || events[len(events)-1].Time != -15*time.Second {
 		t.Fatal("skip did not complete promptly")
 	}
 	var restored, answered bool
 	restore := objcblock.New(func(_ objc.Block, ok bool) { answered = true; restored = ok })
 	defer restore.Release()
-	delegate.Send(sel("pictureInPictureController:restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:"), p.controller, restore)
+	ffi.SendIDBlock(delegate, sel("pictureInPictureController:restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:"), p.controller, restore)
 	if answered {
 		t.Fatal("restoration completed before the engine committed")
 	}
@@ -144,16 +144,16 @@ func TestPictureInPictureDelegateAndOwnership(t *testing.T) {
 	if released || stops != 1 {
 		t.Fatal("source objects released before AVKit stopped")
 	}
-	delegate.Send(sel("pictureInPictureControllerDidStopPictureInPicture:"), p.controller)
+	ffi.SendID(delegate, sel("pictureInPictureControllerDidStopPictureInPicture:"), p.controller)
 	if !released || p.controller != 0 || p.delegate != 0 {
 		t.Fatal("stopped session leaked source objects")
 	}
 }
 
 func TestPictureInPictureFramesContainUpdatedPixels(t *testing.T) {
-	layer := objc.ID(Class("CALayer")).Send(sel("new"))
-	defer layer.Send(sel("release"))
-	layer.Send(sel("setBounds:"), Rect(0, 0, 4, 2))
+	layer := ffi.GetID(objc.ID(Class("CALayer")), sel("new"))
+	defer ffi.Send(layer, sel("release"))
+	ffi.SendRect(layer, sel("setBounds:"), Rect(0, 0, 4, 2))
 	cm := load("/System/Library/Frameworks/CoreMedia.framework/CoreMedia")
 	var getPixels func(uintptr) uintptr
 	purego.RegisterLibFunc(&getPixels, cm, "CMSampleBufferGetImageBuffer")
@@ -162,7 +162,7 @@ func TestPictureInPictureFramesContainUpdatedPixels(t *testing.T) {
 		want    [3]byte
 	}{{1, 0, 0, [3]byte{0, 0, 255}}, {0, 0, 1, [3]byte{255, 0, 0}}} {
 		c := ffi.ColorSRGB(color.r, color.g, color.b, 1)
-		WithoutAnimation(func() { layer.Send(sel("setBackgroundColor:"), c) })
+		WithoutAnimation(func() { ffi.SendUintptr(layer, sel("setBackgroundColor:"), c) })
 		Release(c)
 		sample, err := sampleOfLayer(layer, 8, 4, 4, 2, 0)
 		if err != nil {
@@ -184,9 +184,9 @@ func TestPictureInPictureFramesContainUpdatedPixels(t *testing.T) {
 }
 
 func TestPictureInPictureImageRefreshesWithoutEngineCommit(t *testing.T) {
-	layer := objc.ID(Class("CALayer")).Send(sel("new"))
-	defer layer.Send(sel("release"))
-	layer.Send(sel("setBounds:"), Rect(0, 0, 4, 2))
+	layer := ffi.GetID(objc.ID(Class("CALayer")), sel("new"))
+	defer ffi.Send(layer, sel("release"))
+	ffi.SendRect(layer, sel("setBounds:"), Rect(0, 0, 4, 2))
 	iv := NewImageView(layer)
 	defer iv.Close()
 	iv.Layout(CGSize{Width: 4, Height: 2})
@@ -240,13 +240,13 @@ func TestPictureInPictureCoalescesFramesUnderBackpressure(t *testing.T) {
 		{Cmd: sel("isReadyForMoreMediaData"), Fn: func(objc.ID, objc.SEL) bool { return ready }},
 		{Cmd: sel("enqueueSampleBuffer:"), Fn: func(objc.ID, objc.SEL, uintptr) { enqueued++ }},
 	})
-	p := &PictureInPicture{custom: true, controller: objc.ID(controllerClass).Send(sel("new")), layer: objc.ID(layerClass).Send(sel("new"))}
-	defer p.controller.Send(sel("release"))
-	defer p.layer.Send(sel("release"))
+	p := &PictureInPicture{custom: true, controller: ffi.GetID(objc.ID(controllerClass), sel("new")), layer: ffi.GetID(objc.ID(layerClass), sel("new"))}
+	defer ffi.Send(p.controller, sel("release"))
+	defer ffi.Send(p.layer, sel("release"))
 	p.snapshot.Store(&driver.PictureInPictureConfig{Size: driver.Size{Width: 4, Height: 2}})
-	tree := objc.ID(Class("CALayer")).Send(sel("new"))
-	defer tree.Send(sel("release"))
-	tree.Send(sel("setBounds:"), Rect(0, 0, 4, 2))
+	tree := ffi.GetID(objc.ID(Class("CALayer")), sel("new"))
+	defer ffi.Send(tree, sel("release"))
+	ffi.SendRect(tree, sel("setBounds:"), Rect(0, 0, 4, 2))
 	for range 20 {
 		p.Dirty()
 		if !p.DrawFrame(tree, 1) {
@@ -286,14 +286,14 @@ func TestPictureInPictureRestoreSurvivesOwnerDeletion(t *testing.T) {
 }
 
 func TestPictureInPictureDisablingKeepsInlineLayer(t *testing.T) {
-	parent := objc.ID(Class("CALayer")).Send(sel("new"))
-	defer parent.Send(sel("release"))
-	layer := objc.ID(Class("CALayer")).Send(sel("new"))
-	defer layer.Send(sel("release"))
-	parent.Send(sel("addSublayer:"), layer)
-	p := &PictureInPicture{layer: layer.Send(sel("retain"))}
+	parent := ffi.GetID(objc.ID(Class("CALayer")), sel("new"))
+	defer ffi.Send(parent, sel("release"))
+	layer := ffi.GetID(objc.ID(Class("CALayer")), sel("new"))
+	defer ffi.Send(layer, sel("release"))
+	ffi.SendID(parent, sel("addSublayer:"), layer)
+	p := &PictureInPicture{layer: ffi.GetID(layer, sel("retain"))}
 	p.Close(nil)
-	if layer.Send(sel("superlayer")) != parent {
+	if ffi.GetID(layer, sel("superlayer")) != parent {
 		t.Fatal("disabling PiP removed the video's inline layer")
 	}
 }
@@ -309,11 +309,11 @@ func TestPictureInPictureWillStartRetainsSessionUntilStopped(t *testing.T) {
 		{Cmd: sel("stopPictureInPicture"), Fn: func(objc.ID, objc.SEL) { stops++ }},
 		{Cmd: sel("setDelegate:"), Fn: func(objc.ID, objc.SEL, objc.ID) {}},
 	})
-	p := &PictureInPicture{controller: objc.ID(cls).Send(sel("new")), state: driver.PictureInPictureState{Supported: true, Possible: true}}
-	p.delegate = objc.ID(pipDelegateClass).Send(sel("new"))
+	p := &PictureInPicture{controller: ffi.GetID(objc.ID(cls), sel("new")), state: driver.PictureInPictureState{Supported: true, Possible: true}}
+	p.delegate = ffi.GetID(objc.ID(pipDelegateClass), sel("new"))
 	pipDelegates.Store(p.delegate, p)
 	delegate := p.delegate
-	delegate.Send(sel("pictureInPictureControllerWillStartPictureInPicture:"), p.controller)
+	ffi.SendID(delegate, sel("pictureInPictureControllerWillStartPictureInPicture:"), p.controller)
 	if !p.ContinuesInBackground() {
 		t.Fatal("willStart did not mark the session as continuing in the background")
 	}
@@ -326,7 +326,7 @@ func TestPictureInPictureWillStartRetainsSessionUntilStopped(t *testing.T) {
 	if released || stops != 1 {
 		t.Fatalf("Close during willStart: released=%v, stops=%d", released, stops)
 	}
-	delegate.Send(sel("pictureInPictureControllerDidStopPictureInPicture:"), p.controller)
+	ffi.SendID(delegate, sel("pictureInPictureControllerDidStopPictureInPicture:"), p.controller)
 	if !released || p.controller != 0 || p.delegate != 0 {
 		t.Fatal("stopped automatic session leaked source objects")
 	}
@@ -355,36 +355,36 @@ func TestPictureInPictureRenderSizeDelegateAndBackgroundLifecycle(t *testing.T) 
 	p := &PictureInPicture{
 		custom:     true,
 		automatic:  true,
-		controller: objc.ID(cls).Send(sel("new")),
+		controller: ffi.GetID(objc.ID(cls), sel("new")),
 		state:      driver.PictureInPictureState{Supported: true, Possible: true},
 		OnWake:     func() { wakes++ },
 	}
-	defer p.controller.Send(sel("release"))
-	p.delegate = objc.ID(pipDelegateClass).Send(sel("new"))
+	defer ffi.Send(p.controller, sel("release"))
+	p.delegate = ffi.GetID(objc.ID(pipDelegateClass), sel("new"))
 	pipDelegates.Store(p.delegate, p)
 	defer func() {
 		pipDelegates.Delete(p.delegate)
-		p.delegate.Send(sel("release"))
+		ffi.Send(p.delegate, sel("release"))
 	}()
 
 	if !p.ContinuesInBackground() {
 		t.Fatal("automatic possible session should continue in background before stopping")
 	}
-	p.delegate.Send(sel("pictureInPictureControllerWillStartPictureInPicture:"), p.controller)
+	ffi.SendID(p.delegate, sel("pictureInPictureControllerWillStartPictureInPicture:"), p.controller)
 	if wakes != 1 {
 		t.Fatalf("willStart wakes = %d, want 1", wakes)
 	}
 	p.framePending = false
-	p.delegate.Send(sel("pictureInPictureControllerDidStartPictureInPicture:"), p.controller)
+	ffi.SendID(p.delegate, sel("pictureInPictureControllerDidStartPictureInPicture:"), p.controller)
 	if wakes != 2 || !p.framePending || !p.state.Active {
 		t.Fatalf("didStart: wakes=%d dirty=%v active=%v", wakes, p.framePending, p.state.Active)
 	}
 	p.framePending = false
-	p.delegate.Send(sel("pictureInPictureController:didTransitionToRenderSize:"), p.controller, cmVideoDimensions{Width: 640, Height: 360})
+	sendIDCmVideoDimensions(p.delegate, sel("pictureInPictureController:didTransitionToRenderSize:"), p.controller, cmVideoDimensions{Width: 640, Height: 360})
 	if wakes != 3 || !p.framePending {
 		t.Fatalf("didTransitionToRenderSize: wakes=%d dirty=%v", wakes, p.framePending)
 	}
-	p.delegate.Send(sel("pictureInPictureControllerDidStopPictureInPicture:"), p.controller)
+	ffi.SendID(p.delegate, sel("pictureInPictureControllerDidStopPictureInPicture:"), p.controller)
 	if p.state.Active || p.ContinuesInBackground() {
 		t.Fatal("stopped session kept background continuation armed")
 	}
@@ -407,12 +407,12 @@ func TestPictureInPictureTimebaseClampsPositionToDuration(t *testing.T) {
 	layerClass := RegisterClass("NsgoTestPiPTimebaseLayer", Class("NSObject"), nil, []objc.MethodDef{
 		{Cmd: sel("setControlTimebase:"), Fn: func(objc.ID, objc.SEL, uintptr) {}},
 	})
-	p := &PictureInPicture{custom: true, layer: objc.ID(layerClass).Send(sel("new"))}
+	p := &PictureInPicture{custom: true, layer: ffi.GetID(objc.ID(layerClass), sel("new"))}
 	defer func() {
 		if p.timebase != 0 {
 			Release(p.timebase)
 		}
-		p.layer.Send(sel("release"))
+		ffi.Send(p.layer, sel("release"))
 	}()
 	p.configureTimebase(driver.PictureInPictureConfig{Paused: true, Duration: 5 * time.Second, Position: 8 * time.Second})
 	if p.timebase == 0 {

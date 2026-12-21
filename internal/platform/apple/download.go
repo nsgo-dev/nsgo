@@ -17,10 +17,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -145,7 +147,7 @@ func HandleDownloadEvents(identifier string, completion objc.ID) bool {
 		CallBlock(completion)
 		return true
 	}
-	host.completion = completion.Send(sel("copy"))
+	host.completion = ffi.GetID(completion, sel("copy"))
 	return true
 }
 
@@ -166,37 +168,37 @@ func (h *downloadHost) open() error {
 	if h.background {
 		// Resume data can contain credentials. Its private directory remains available to a background relaunch after the first device unlock.
 		attrs := JSONObject(map[string]string{"NSFileProtectionKey": "NSFileProtectionCompleteUntilFirstUserAuthentication"})
-		manager := objc.ID(Class("NSFileManager")).Send(sel("defaultManager"))
+		manager := ffi.GetID(objc.ID(Class("NSFileManager")), sel("defaultManager"))
 		var failure objc.ID
-		if !objc.Send[bool](manager, sel("setAttributes:ofItemAtPath:error:"), attrs, NSString(h.directory), &failure) {
+		if !ffi.GetBoolOfIDIDPtr(manager, sel("setAttributes:ofItemAtPath:error:"), attrs, NSString(h.directory), unsafe.Pointer(&failure)) {
 			return errors.New("cannot protect the download journal")
 		}
 	}
 	registerDownloadDelegate()
-	h.delegate = objc.ID(downloadDelegateClass).Send(sel("new"))
+	h.delegate = ffi.GetID(objc.ID(downloadDelegateClass), sel("new"))
 	downloadDelegates[h.delegate] = h
 	var configuration objc.ID
 	if h.background {
-		configuration = objc.ID(Class("NSURLSessionConfiguration")).Send(sel("backgroundSessionConfigurationWithIdentifier:"), NSString(h.identifier))
-		configuration.Send(sel("setSessionSendsLaunchEvents:"), true)
-		configuration.Send(sel("setDiscretionary:"), false)
+		configuration = ffi.GetIDOfID(objc.ID(Class("NSURLSessionConfiguration")), sel("backgroundSessionConfigurationWithIdentifier:"), NSString(h.identifier))
+		ffi.SendBool(configuration, sel("setSessionSendsLaunchEvents:"), true)
+		ffi.SendBool(configuration, sel("setDiscretionary:"), false)
 	} else {
-		configuration = objc.ID(Class("NSURLSessionConfiguration")).Send(sel("ephemeralSessionConfiguration"))
+		configuration = ffi.GetID(objc.ID(Class("NSURLSessionConfiguration")), sel("ephemeralSessionConfiguration"))
 	}
-	configuration.Send(sel("setURLCache:"), objc.ID(0))
-	queue := objc.ID(Class("NSOperationQueue")).Send(selMainQueue)
-	h.session = objc.ID(Class("NSURLSession")).Send(sel("sessionWithConfiguration:delegate:delegateQueue:"), configuration, h.delegate, queue).Send(sel("retain"))
+	ffi.SendID(configuration, sel("setURLCache:"), objc.ID(0))
+	queue := ffi.GetID(objc.ID(Class("NSOperationQueue")), selMainQueue)
+	h.session = ffi.GetID(ffi.GetIDOfIDIDID(objc.ID(Class("NSURLSession")), sel("sessionWithConfiguration:delegate:delegateQueue:"), configuration, h.delegate, queue), sel("retain"))
 	if h.session == 0 {
 		return errors.New("cannot create the download session")
 	}
 	snapshot := objcblock.New(func(_ objc.Block, tasks objc.ID) {
-		tasks.Send(sel("retain"))
+		ffi.Send(tasks, sel("retain"))
 		OnMain(func() {
-			defer tasks.Send(sel("release"))
+			defer ffi.Send(tasks, sel("release"))
 			ForEach(tasks, func(native objc.ID) {
 				task := h.task(native)
 				if task == nil || downloadTerminal(task.State) || task.State == "paused" {
-					native.Send(sel("cancel"))
+					ffi.Send(native, sel("cancel"))
 					return
 				}
 				if task.State == "publishing" {
@@ -204,8 +206,8 @@ func (h *downloadHost) open() error {
 				}
 				h.retainTask(task, native)
 				task.State = "running"
-				task.Loaded = objc.Send[int64](native, sel("countOfBytesReceived"))
-				task.Total = objc.Send[int64](native, sel("countOfBytesExpectedToReceive"))
+				task.Loaded = int64(ffi.GetInt(native, sel("countOfBytesReceived")))
+				task.Total = int64(ffi.GetInt(native, sel("countOfBytesExpectedToReceive")))
 			})
 			for _, task := range h.tasks {
 				if task.State == "publishing" {
@@ -222,7 +224,7 @@ func (h *downloadHost) open() error {
 			}
 		})
 	})
-	h.session.Send(sel("getAllTasksWithCompletionHandler:"), snapshot)
+	ffi.SendBlock(h.session, sel("getAllTasksWithCompletionHandler:"), snapshot)
 	snapshot.Release()
 	return nil
 }
@@ -231,7 +233,7 @@ func registerDownloadDelegate() {
 	if downloadDelegateClass != 0 {
 		return
 	}
-	downloadDelegateClass = RegisterClass("NsgoBackgroundDownloadDelegate", Class("NSObject"), []*objc.Protocol{objc.GetProtocol("NSURLSessionDownloadDelegate")}, []objc.MethodDef{
+	downloadDelegateClass = RegisterClass("NsgoBackgroundDownloadDelegate", Class("NSObject"), []*objc.Protocol{ffi.GetProtocol("NSURLSessionDownloadDelegate")}, []objc.MethodDef{
 		{Cmd: sel("URLSession:downloadTask:didWriteData:totalBytesWritten:totalBytesExpectedToWrite:"), Fn: func(self objc.ID, _ objc.SEL, _, native objc.ID, _, loaded, total int64) {
 			if h := downloadDelegates[self]; h != nil {
 				if task := h.task(native); task != nil && !downloadTerminal(task.State) && task.State != "publishing" {
@@ -260,7 +262,7 @@ func registerDownloadDelegate() {
 					} else if failure != 0 && !downloadTerminal(task.State) && task.State != "publishing" {
 						h.releaseTask(task)
 						// NSError descriptions may include the URL's credentials.
-						h.update(task, "failed", fmt.Sprintf("URL session failed (%d)", objc.Send[int](failure, sel("code"))))
+						h.update(task, "failed", fmt.Sprintf("URL session failed (%d)", ffi.GetInt(failure, sel("code"))))
 					} else {
 						h.releaseTask(task)
 					}
@@ -328,7 +330,7 @@ func (h *downloadHost) command(command driver.DownloadCommand) {
 				h.update(task, "paused", "")
 			})
 		})
-		task.native.Send(sel("cancelByProducingResumeData:"), paused)
+		ffi.SendBlock(task.native, sel("cancelByProducingResumeData:"), paused)
 		paused.Release()
 	case "resume":
 		if task.State == "paused" && task.stopping == "" {
@@ -340,14 +342,14 @@ func (h *downloadHost) command(command driver.DownloadCommand) {
 		}
 		task.stopping = "canceled"
 		if task.native != 0 {
-			task.native.Send(sel("cancel"))
+			ffi.Send(task.native, sel("cancel"))
 		} else {
 			h.update(task, "canceled", "")
 		}
 	case "forget":
 		if downloadTerminal(task.State) {
 			if os.Remove(h.record(task.ID)) == nil {
-				task.native.Send(sel("cancel"))
+				ffi.Send(task.native, sel("cancel"))
 				h.releaseTask(task)
 				cleanDownloadStage(task)
 				delete(h.tasks, task.ID)
@@ -363,37 +365,37 @@ func (h *downloadHost) start(task *downloadTask) {
 	}
 	var native objc.ID
 	if len(task.ResumeData) > 0 {
-		native = h.session.Send(sel("downloadTaskWithResumeData:"), NSData(task.ResumeData))
+		native = ffi.GetIDOfID(h.session, sel("downloadTaskWithResumeData:"), NSData(task.ResumeData))
 	} else {
-		location := objc.ID(Class("NSURL")).Send(sel("URLWithString:"), NSString(task.Request.URL))
-		request := objc.ID(Class("NSMutableURLRequest")).Send(sel("requestWithURL:"), location)
+		location := ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("URLWithString:"), NSString(task.Request.URL))
+		request := ffi.GetIDOfID(objc.ID(Class("NSMutableURLRequest")), sel("requestWithURL:"), location)
 		for name, value := range task.Request.Headers {
-			request.Send(sel("setValue:forHTTPHeaderField:"), NSString(value), NSString(name))
+			ffi.SendIDID(request, sel("setValue:forHTTPHeaderField:"), NSString(value), NSString(name))
 		}
-		native = h.session.Send(sel("downloadTaskWithRequest:"), request)
+		native = ffi.GetIDOfID(h.session, sel("downloadTaskWithRequest:"), request)
 	}
 	if native == 0 {
 		h.update(task, "failed", "cannot create the URL session task")
 		return
 	}
-	native.Send(sel("setTaskDescription:"), NSString(task.ID))
+	ffi.SendID(native, sel("setTaskDescription:"), NSString(task.ID))
 	h.retainTask(task, native)
 	task.ResumeData = nil
 	task.State, task.Error = "running", ""
 	if err := h.save(task); err != nil {
-		native.Send(sel("cancel"))
+		ffi.Send(native, sel("cancel"))
 		h.releaseTask(task)
 		task.State, task.Error = "failed", "cannot save the URL session task"
 		h.report(task)
 		return
 	}
 	h.report(task)
-	native.Send(sel("resume"))
+	ffi.Send(native, sel("resume"))
 }
 
 func (h *downloadHost) task(native objc.ID) *downloadTask {
-	task := h.tasks[GoString(native.Send(sel("taskDescription")))]
-	if task == nil || task.native != 0 && task.nativeID != objc.Send[uint](native, sel("taskIdentifier")) {
+	task := h.tasks[GoString(ffi.GetID(native, sel("taskDescription")))]
+	if task == nil || task.native != 0 && task.nativeID != ffi.GetUint(native, sel("taskIdentifier")) {
 		return nil
 	}
 	if task.native == 0 && h.ready && (task.State == "paused" || downloadTerminal(task.State)) {
@@ -404,13 +406,13 @@ func (h *downloadHost) task(native objc.ID) *downloadTask {
 
 func (h *downloadHost) retainTask(task *downloadTask, native objc.ID) {
 	if task.native == 0 {
-		task.native = native.Send(sel("retain"))
-		task.nativeID = objc.Send[uint](native, sel("taskIdentifier"))
+		task.native = ffi.GetID(native, sel("retain"))
+		task.nativeID = ffi.GetUint(native, sel("taskIdentifier"))
 	}
 }
 
 func (h *downloadHost) releaseTask(task *downloadTask) {
-	task.native.Send(sel("release"))
+	ffi.Send(task.native, sel("release"))
 	task.native, task.nativeID = 0, 0
 }
 
@@ -422,13 +424,13 @@ func (h *downloadHost) downloaded(native, location objc.ID) {
 	if task.stopping != "" {
 		return
 	}
-	response := native.Send(sel("response"))
-	status := objc.Send[int](response, sel("statusCode"))
+	response := ffi.GetID(native, sel("response"))
+	status := ffi.GetInt(response, sel("statusCode"))
 	if status < 200 || status >= 300 {
 		h.update(task, "failed", fmt.Sprintf("the server returned HTTP %d", status))
 		return
 	}
-	source := GoString(location.Send(sel("path")))
+	source := GoString(ffi.GetID(location, sel("path")))
 	holding, err := os.MkdirTemp(filepath.Dir(source), ".nsgo-download-"+task.ID+"-")
 	if err == nil {
 		task.Staged = filepath.Join(holding, "payload")
@@ -656,7 +658,7 @@ func (h *downloadHost) finishEvents() {
 	h.completion = 0
 	h.finishedEvents = false
 	CallBlock(completion)
-	completion.Send(sel("release"))
+	ffi.Send(completion, sel("release"))
 }
 
 type downloadSecurityAPI struct {
@@ -706,12 +708,12 @@ func downloadChallenge(self objc.ID, _ objc.SEL, _, native, challenge, completio
 		CallBlock(completion, defaultHandling, 0)
 		return
 	}
-	protection := challenge.Send(sel("protectionSpace"))
-	if GoString(protection.Send(sel("authenticationMethod"))) != "NSURLAuthenticationMethodServerTrust" {
+	protection := ffi.GetID(challenge, sel("protectionSpace"))
+	if GoString(ffi.GetID(protection, sel("authenticationMethod"))) != "NSURLAuthenticationMethodServerTrust" {
 		CallBlock(completion, defaultHandling, 0)
 		return
 	}
-	trust := protection.Send(sel("serverTrust"))
+	trust := ffi.GetID(protection, sel("serverTrust"))
 	api := downloadSecurity()
 	certificate, _, _ := purego.SyscallN(api.certificate, uintptr(trust), 0)
 	if certificate == 0 {
@@ -724,11 +726,11 @@ func downloadChallenge(self objc.ID, _ objc.SEL, _, native, challenge, completio
 		return
 	}
 	defer Release(data)
-	if !downloadCertificateMatches(task.Request.CertificatePEM, Bytes(objc.ID(data)), GoString(protection.Send(sel("host"))), time.Now()) {
+	if !downloadCertificateMatches(task.Request.CertificatePEM, Bytes(objc.ID(data)), GoString(ffi.GetID(protection, sel("host"))), time.Now()) {
 		CallBlock(completion, cancel, 0)
 		return
 	}
-	credential := objc.ID(Class("NSURLCredential")).Send(sel("credentialForTrust:"), trust)
+	credential := ffi.GetIDOfID(objc.ID(Class("NSURLCredential")), sel("credentialForTrust:"), trust)
 	CallBlock(completion, useCredential, uintptr(credential))
 }
 
@@ -753,8 +755,8 @@ func downloadCertificateMatches(pin string, der []byte, host string, now time.Ti
 		return false
 	}
 	defer Release(trust)
-	anchors := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), objc.ID(certificate))
-	date := objc.ID(Class("NSDate")).Send(sel("dateWithTimeIntervalSince1970:"), float64(now.Unix())+float64(now.Nanosecond())/1e9)
+	anchors := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), objc.ID(certificate))
+	date := ffi.GetIDOfFloat(objc.ID(Class("NSDate")), sel("dateWithTimeIntervalSince1970:"), float64(now.Unix())+float64(now.Nanosecond())/1e9)
 	// The exact leaf is the sole anchor. Keep the SSL hostname and date policies while avoiding intermediate downloads and Go's TLS stack.
 	return api.setAnchors(trust, anchors) == 0 && api.setAnchorsOnly(trust, true) == 0 &&
 		api.setNetwork(trust, false) == 0 && api.setDate(trust, date) == 0 && api.evaluate(trust, 0)

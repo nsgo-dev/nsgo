@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Trusted web view input on iOS using public UIKit/WebKit classes only:
@@ -81,10 +82,10 @@ func registerWebInputClasses() {
 			}}
 		}
 		emptyArray := func(objc.ID, objc.SEL) objc.ID {
-			return objc.ID(apple.Class("NSArray")).Send(sel("array"))
+			return ffi.GetID(objc.ID(apple.Class("NSArray")), sel("array"))
 		}
 		emptySet := func(objc.ID, objc.SEL) objc.ID {
-			return objc.ID(apple.Class("NSSet")).Send(sel("set"))
+			return ffi.GetID(objc.ID(apple.Class("NSSet")), sel("set"))
 		}
 		touchLoc := func(self objc.ID, _ objc.SEL, view objc.ID) apple.CGPoint {
 			webInputMu.Lock()
@@ -96,7 +97,7 @@ func registerWebInputClasses() {
 			if view == 0 || view == st.window {
 				return st.winPt
 			}
-			return objc.Send[apple.CGPoint](view, sel("convertPoint:fromView:"), st.winPt, st.window)
+			return ffi.GetPointOfPointID(view, sel("convertPoint:fromView:"), st.winPt, st.window)
 		}
 		if super := apple.Class("UITouch"); super != 0 {
 			classWebTouch = register("NsgoWebTouch", super, nil, []objc.MethodDef{
@@ -165,7 +166,7 @@ func registerWebInputClasses() {
 				if st != nil && st.touches != 0 {
 					return st.touches
 				}
-				return objc.ID(apple.Class("NSSet")).Send(sel("set"))
+				return ffi.GetID(objc.ID(apple.Class("NSSet")), sel("set"))
 			}
 			classWebTouchEvent = register("NsgoWebTouchEvent", super, nil, []objc.MethodDef{
 				freed(func(self objc.ID) {
@@ -174,7 +175,7 @@ func registerWebInputClasses() {
 					delete(webTouchEvents, self)
 					webInputMu.Unlock()
 					if st != nil && st.touches != 0 {
-						st.touches.Send(selRelease)
+						ffi.Send(st.touches, selRelease)
 					}
 				}),
 				{Cmd: sel("type"), Fn: func(objc.ID, objc.SEL) int { return 0 }},
@@ -194,7 +195,7 @@ func registerWebInputClasses() {
 					if st != nil && st.touches != 0 {
 						return st.touches
 					}
-					return objc.ID(apple.Class("NSSet")).Send(sel("set"))
+					return ffi.GetID(objc.ID(apple.Class("NSSet")), sel("set"))
 				}},
 				{Cmd: sel("touchesForWindow:"), Fn: eventTouches},
 				{Cmd: sel("touchesForView:"), Fn: eventTouches},
@@ -209,7 +210,7 @@ func registerWebInputClasses() {
 					webInputMu.Unlock()
 				}),
 				{Cmd: sel("copyWithZone:"), Fn: func(self objc.ID, _ objc.SEL, _ uintptr) objc.ID {
-					return self.Send(sel("retain"))
+					return ffi.GetID(self, sel("retain"))
 				}},
 				{Cmd: sel("characters"), Fn: func(self objc.ID, _ objc.SEL) objc.ID {
 					webInputMu.Lock()
@@ -255,7 +256,7 @@ func registerWebInputClasses() {
 					delete(webPresses, self)
 					webInputMu.Unlock()
 					if st != nil && st.key != 0 {
-						st.key.Send(selRelease)
+						ffi.Send(st.key, selRelease)
 					}
 				}),
 				{Cmd: sel("timestamp"), Fn: func(self objc.ID, _ objc.SEL) float64 {
@@ -325,7 +326,7 @@ func registerWebInputClasses() {
 					delete(webPressEvents, self)
 					webInputMu.Unlock()
 					if st != nil && st.presses != 0 {
-						st.presses.Send(selRelease)
+						ffi.Send(st.presses, selRelease)
 					}
 				}),
 				{Cmd: sel("type"), Fn: func(objc.ID, objc.SEL) int { return 3 }},
@@ -353,7 +354,7 @@ func registerWebInputClasses() {
 					if st != nil && st.presses != 0 {
 						return st.presses
 					}
-					return objc.ID(apple.Class("NSSet")).Send(sel("set"))
+					return ffi.GetID(objc.ID(apple.Class("NSSet")), sel("set"))
 				}},
 				{Cmd: sel("pressesForGestureRecognizer:"), Fn: func(objc.ID, objc.SEL, objc.ID) objc.ID {
 					return emptySet(0, 0)
@@ -364,24 +365,24 @@ func registerWebInputClasses() {
 }
 
 func webUptime() float64 {
-	return objc.Send[float64](objc.ID(apple.Class("NSProcessInfo")).Send(sel("processInfo")), sel("systemUptime"))
+	return ffi.GetFloat(ffi.GetID(objc.ID(apple.Class("NSProcessInfo")), sel("processInfo")), sel("systemUptime"))
 }
 
 // webContentView returns WKWebView's interactive content view inside its
 // scrollView (the subview conforming to UIKeyInput), falling back to web.
 func webContentView(web objc.ID) objc.ID {
-	scroll := web.Send(sel("scrollView"))
+	scroll := ffi.GetID(web, sel("scrollView"))
 	if scroll == 0 {
 		return web
 	}
-	subs := scroll.Send(sel("subviews"))
+	subs := ffi.GetID(scroll, sel("subviews"))
 	var fallback objc.ID
-	for i, n := uint(0), objc.Send[uint](subs, sel("count")); i < n; i++ {
-		sub := subs.Send(sel("objectAtIndex:"), i)
-		if objc.Send[bool](sub, sel("respondsToSelector:"), sel("insertText:")) {
+	for i, n := uint(0), ffi.GetUint(subs, sel("count")); i < n; i++ {
+		sub := ffi.GetIDOfUint(subs, sel("objectAtIndex:"), i)
+		if ffi.GetBoolOfSel(sub, sel("respondsToSelector:"), sel("insertText:")) {
 			return sub
 		}
-		if fallback == 0 && objc.Send[bool](sub, sel("respondsToSelector:"), sel("pressesBegan:withEvent:")) {
+		if fallback == 0 && ffi.GetBoolOfSel(sub, sel("respondsToSelector:"), sel("pressesBegan:withEvent:")) {
 			fallback = sub
 		}
 	}
@@ -397,16 +398,16 @@ func sendWebInput(web objc.ID, in driver.WebInput) {
 	if web == 0 {
 		return
 	}
-	window := web.Send(sel("window"))
+	window := ffi.GetID(web, sel("window"))
 	if window == 0 {
 		return
 	}
 	registerWebInputClasses()
 	content := webContentView(web)
-	if !objc.Send[bool](content, sel("isFirstResponder")) && objc.Send[bool](content, sel("canBecomeFirstResponder")) {
-		content.Send(selBecomeFirst)
-	} else if content != web && !objc.Send[bool](web, sel("isFirstResponder")) && objc.Send[bool](web, sel("canBecomeFirstResponder")) {
-		web.Send(selBecomeFirst)
+	if !ffi.GetBool(content, sel("isFirstResponder")) && ffi.GetBool(content, sel("canBecomeFirstResponder")) {
+		ffi.Send(content, selBecomeFirst)
+	} else if content != web && !ffi.GetBool(web, sel("isFirstResponder")) && ffi.GetBool(web, sel("canBecomeFirstResponder")) {
+		ffi.Send(web, selBecomeFirst)
 	}
 	switch in.Kind {
 	case driver.WebInputClick:
@@ -420,8 +421,8 @@ func sendWebInput(web objc.ID, in driver.WebInput) {
 	case driver.WebInputText:
 		for _, step := range webIOSTextSteps(in.Text) {
 			if step.insertText {
-				if objc.Send[bool](content, sel("respondsToSelector:"), sel("insertText:")) {
-					content.Send(sel("insertText:"), apple.NSString(step.chars))
+				if ffi.GetBoolOfSel(content, sel("respondsToSelector:"), sel("insertText:")) {
+					ffi.SendID(content, sel("insertText:"), apple.NSString(step.chars))
 				}
 				continue
 			}
@@ -435,8 +436,8 @@ func sendWebInput(web objc.ID, in driver.WebInput) {
 		}
 		spec = webIOSWithModifiers(spec, in.Modifiers)
 		if spec.insertText {
-			if objc.Send[bool](content, sel("respondsToSelector:"), sel("insertText:")) {
-				content.Send(sel("insertText:"), apple.NSString(spec.chars))
+			if ffi.GetBoolOfSel(content, sel("respondsToSelector:"), sel("insertText:")) {
+				ffi.SendID(content, sel("insertText:"), apple.NSString(spec.chars))
 			}
 			return
 		}
@@ -462,21 +463,21 @@ func newWebTouch(web, content, window objc.ID, pt driver.Point, deliver func(web
 		return nil
 	}
 	webPt := webTouchPoint(web, pt)
-	winPt := objc.Send[apple.CGPoint](web, sel("convertPoint:toView:"), webPt, objc.ID(0))
-	target := web.Send(sel("hitTest:withEvent:"), webPt, objc.ID(0))
+	winPt := ffi.GetPointOfPointID(web, sel("convertPoint:toView:"), webPt, objc.ID(0))
+	target := ffi.GetIDOfPointID(web, sel("hitTest:withEvent:"), webPt, objc.ID(0))
 	if target == 0 {
 		target = content
 	}
 	now := webUptime()
 	t := &webTouch{web: web, target: target}
-	t.touch = objc.ID(classWebTouch).Send(selAlloc).Send(sel("init"))
+	t.touch = ffi.GetID(ffi.GetID(objc.ID(classWebTouch), selAlloc), sel("init"))
 	t.st = &webTouchState{window: window, view: target, winPt: winPt, timestamp: now, phase: 0, force: 1}
 	webInputMu.Lock()
 	webTouches[t.touch] = t.st
 	webInputMu.Unlock()
-	t.touches = objc.ID(apple.Class("NSSet")).Send(sel("setWithObject:"), t.touch)
-	t.event = objc.ID(classWebTouchEvent).Send(selAlloc).Send(sel("init"))
-	t.ev = &webTouchEventState{touches: t.touches.Send(sel("retain")), timestamp: now}
+	t.touches = ffi.GetIDOfID(objc.ID(apple.Class("NSSet")), sel("setWithObject:"), t.touch)
+	t.event = ffi.GetID(ffi.GetID(objc.ID(classWebTouchEvent), selAlloc), sel("init"))
+	t.ev = &webTouchEventState{touches: ffi.GetID(t.touches, sel("retain")), timestamp: now}
 	webInputMu.Lock()
 	webTouchEvents[t.event] = t.ev
 	webInputMu.Unlock()
@@ -488,8 +489,8 @@ func newWebTouch(web, content, window objc.ID, pt driver.Point, deliver func(web
 // webTouchPoint is pt, in CSS pixels, in web's points at its page zoom.
 func webTouchPoint(web objc.ID, pt driver.Point) apple.CGPoint {
 	zoom := 1.0
-	if objc.Send[bool](web, sel("respondsToSelector:"), sel("pageZoom")) {
-		zoom = objc.Send[float64](web, sel("pageZoom"))
+	if ffi.GetBoolOfSel(web, sel("respondsToSelector:"), sel("pageZoom")) {
+		zoom = ffi.GetFloat(web, sel("pageZoom"))
 	}
 	vx, vy := webClickViewPoint(pt, zoom)
 	return apple.CGPoint{X: vx, Y: vy}
@@ -498,16 +499,16 @@ func webTouchPoint(web objc.ID, pt driver.Point) apple.CGPoint {
 func (t *webTouch) send(method string) {
 	if len(t.recognizers) > 0 {
 		for _, gr := range t.recognizers {
-			gr.Send(sel(method), t.touches, t.event)
+			ffi.SendIDID(gr, sel(method), t.touches, t.event)
 		}
 		return
 	}
-	t.target.Send(sel(method), t.touches, t.event)
+	ffi.SendIDID(t.target, sel(method), t.touches, t.event)
 }
 
 // move moves the finger to pt, in CSS pixels, lifting it when end says so.
 func (t *webTouch) move(pt driver.Point, end bool) {
-	winPt := objc.Send[apple.CGPoint](t.web, sel("convertPoint:toView:"), webTouchPoint(t.web, pt), objc.ID(0))
+	winPt := ffi.GetPointOfPointID(t.web, sel("convertPoint:toView:"), webTouchPoint(t.web, pt), objc.ID(0))
 	now := webUptime()
 	webInputMu.Lock()
 	t.st.winPt, t.st.timestamp, t.ev.timestamp = winPt, now, now
@@ -518,8 +519,8 @@ func (t *webTouch) move(pt driver.Point, end bool) {
 	webInputMu.Unlock()
 	if end {
 		t.send("touchesEnded:withEvent:")
-		t.event.Send(selRelease)
-		t.touch.Send(selRelease)
+		ffi.Send(t.event, selRelease)
+		ffi.Send(t.touch, selRelease)
 		return
 	}
 	t.send("touchesMoved:withEvent:")
@@ -567,8 +568,8 @@ func cancelWebDrag(web objc.ID) {
 	t.st.phase, t.st.force = touchCancelled, 0
 	webInputMu.Unlock()
 	t.send("touchesCancelled:withEvent:")
-	t.event.Send(selRelease)
-	t.touch.Send(selRelease)
+	ffi.Send(t.event, selRelease)
+	ffi.Send(t.touch, selRelease)
 }
 
 func collectWebTapRecognizers(content, target objc.ID, deliver func(webTapRecognizerInfo) bool) []objc.ID {
@@ -587,26 +588,26 @@ func collectWebTapRecognizers(content, target objc.ID, deliver func(webTapRecogn
 		if v == 0 {
 			return
 		}
-		list := v.Send(sel("gestureRecognizers"))
+		list := ffi.GetID(v, sel("gestureRecognizers"))
 		if list == 0 {
 			return
 		}
-		for i, n := uint(0), objc.Send[uint](list, sel("count")); i < n; i++ {
-			gr := list.Send(sel("objectAtIndex:"), i)
+		for i, n := uint(0), ffi.GetUint(list, sel("count")); i < n; i++ {
+			gr := ffi.GetIDOfUint(list, sel("objectAtIndex:"), i)
 			if seen[gr] {
 				continue
 			}
 			seen[gr] = true
 			info := webTapRecognizerInfo{
-				enabled: objc.Send[bool](gr, sel("isEnabled")),
+				enabled: ffi.GetBool(gr, sel("isEnabled")),
 			}
-			if tapClass != 0 && objc.Send[bool](gr, selIsKindOf, tapClass) {
+			if tapClass != 0 && ffi.GetBoolOfID(gr, selIsKindOf, tapClass) {
 				info.isTap = true
-				info.tapsRequired = int(objc.Send[uint](gr, sel("numberOfTapsRequired")))
-				info.touchesRequired = int(objc.Send[uint](gr, sel("numberOfTouchesRequired")))
+				info.tapsRequired = int(ffi.GetUint(gr, sel("numberOfTapsRequired")))
+				info.touchesRequired = int(ffi.GetUint(gr, sel("numberOfTouchesRequired")))
 			}
 			for _, ex := range excludedClasses {
-				if ex != 0 && objc.Send[bool](gr, selIsKindOf, ex) {
+				if ex != 0 && ffi.GetBoolOfID(gr, selIsKindOf, ex) {
 					info.excluded = true
 					break
 				}
@@ -628,7 +629,7 @@ func sendWebKeyPress(target, window objc.ID, spec webIOSKeySpec) {
 		return
 	}
 	now := webUptime()
-	key := objc.ID(classWebKey).Send(selAlloc).Send(sel("init"))
+	key := ffi.GetID(ffi.GetID(objc.ID(classWebKey), selAlloc), sel("init"))
 	webInputMu.Lock()
 	webKeys[key] = &webKeyState{
 		chars:         spec.chars,
@@ -638,7 +639,7 @@ func sendWebKeyPress(target, window objc.ID, spec webIOSKeySpec) {
 	}
 	webInputMu.Unlock()
 
-	press := objc.ID(classWebPress).Send(selAlloc).Send(sel("init"))
+	press := ffi.GetID(ffi.GetID(objc.ID(classWebPress), selAlloc), sel("init"))
 	pState := &webPressState{
 		window:    window,
 		responder: target,
@@ -652,10 +653,10 @@ func sendWebKeyPress(target, window objc.ID, spec webIOSKeySpec) {
 	webPresses[press] = pState
 	webInputMu.Unlock()
 
-	pressSet := objc.ID(apple.Class("NSSet")).Send(sel("setWithObject:"), press)
-	event := objc.ID(classWebPressEvent).Send(selAlloc).Send(sel("init"))
+	pressSet := ffi.GetIDOfID(objc.ID(apple.Class("NSSet")), sel("setWithObject:"), press)
+	event := ffi.GetID(ffi.GetID(objc.ID(classWebPressEvent), selAlloc), sel("init"))
 	eState := &webPressEventState{
-		presses:       pressSet.Send(sel("retain")),
+		presses:       ffi.GetID(pressSet, sel("retain")),
 		timestamp:     now,
 		modifierFlags: spec.modifierFlags,
 	}
@@ -663,11 +664,11 @@ func sendWebKeyPress(target, window objc.ID, spec webIOSKeySpec) {
 	webPressEvents[event] = eState
 	webInputMu.Unlock()
 	defer func() {
-		event.Send(selRelease)
-		press.Send(selRelease)
+		ffi.Send(event, selRelease)
+		ffi.Send(press, selRelease)
 	}()
 
-	target.Send(sel("pressesBegan:withEvent:"), pressSet, event)
+	ffi.SendIDID(target, sel("pressesBegan:withEvent:"), pressSet, event)
 	endTime := webUptime()
 	webInputMu.Lock()
 	pState.phase = 3 // UIPressPhaseEnded
@@ -675,5 +676,5 @@ func sendWebKeyPress(target, window objc.ID, spec webIOSKeySpec) {
 	pState.timestamp = endTime
 	eState.timestamp = endTime
 	webInputMu.Unlock()
-	target.Send(sel("pressesEnded:withEvent:"), pressSet, event)
+	ffi.SendIDID(target, sel("pressesEnded:withEvent:"), pressSet, event)
 }

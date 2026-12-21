@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // NativeEditMenuLabelsForTest reads visible UIKit menu views in this app's windows, rather than the unfiltered suggested actions or NSGo's menu model.
@@ -16,25 +17,25 @@ func NativeEditMenuLabelsForTest() (labels []string) {
 	onMainSync(func() {
 		var visit func(objc.ID, bool)
 		visit = func(view objc.ID, menu bool) {
-			if objc.Send[bool](view, sel("isHidden")) || objc.Send[float64](view, sel("alpha")) <= 0 {
+			if ffi.GetBool(view, sel("isHidden")) || ffi.GetFloat(view, sel("alpha")) <= 0 {
 				return
 			}
-			name := apple.GoString(objc.ID(view.Class()).Send(sel("description")))
+			name := apple.GoString(ffi.GetID(objc.ID(view.Class()), sel("description")))
 			menu = menu || strings.Contains(name, "EditMenu") || strings.Contains(name, "ContextMenu")
 			if menu {
-				if objc.Send[bool](view, sel("isKindOfClass:"), apple.Class("UILabel")) {
-					if text := apple.GoString(view.Send(sel("text"))); text != "" {
+				if ffi.GetBoolOfClass(view, sel("isKindOfClass:"), apple.Class("UILabel")) {
+					if text := apple.GoString(ffi.GetID(view, sel("text"))); text != "" {
 						labels = append(labels, text)
 					}
 				}
-				if text := apple.GoString(view.Send(sel("accessibilityLabel"))); text != "" {
+				if text := apple.GoString(ffi.GetID(view, sel("accessibilityLabel"))); text != "" {
 					labels = append(labels, text)
 				}
 			}
-			apple.ForEach(view.Send(sel("subviews")), func(child objc.ID) { visit(child, menu) })
+			apple.ForEach(ffi.GetID(view, sel("subviews")), func(child objc.ID) { visit(child, menu) })
 		}
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-		apple.ForEach(app.Send(sel("windows")), func(window objc.ID) { visit(window, false) })
+		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+		apple.ForEach(ffi.GetID(app, sel("windows")), func(window objc.ID) { visit(window, false) })
 	})
 	return
 }
@@ -55,7 +56,7 @@ func ChooseNativeEditActionForTest(action driver.EditAction) (chosen bool) {
 		}
 		for _, v := range runner.views {
 			if v != nil && v.input != nil && v.input.editMenu&action != 0 {
-				v.input.field.Send(command, objc.ID(0))
+				ffi.SendID(v.input.field, command, objc.ID(0))
 				chosen = true
 				break
 			}

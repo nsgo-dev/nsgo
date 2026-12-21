@@ -20,6 +20,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -61,9 +62,9 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	go func() { os.Exit(m.Run()) }()
-	loop := objc.ID(Class("NSRunLoop")).Send(sel("mainRunLoop"))
+	loop := ffi.GetID(objc.ID(Class("NSRunLoop")), sel("mainRunLoop"))
 	// A run loop with no port to wait on returns at once.
-	loop.Send(sel("addPort:forMode:"), objc.ID(Class("NSMachPort")).Send(sel("port")), NSString("kCFRunLoopDefaultMode"))
+	ffi.SendIDID(loop, sel("addPort:forMode:"), ffi.GetID(objc.ID(Class("NSMachPort")), sel("port")), NSString("kCFRunLoopDefaultMode"))
 	for {
 		if mainLoop.holds.Load() == 0 {
 			<-mainLoop.wake
@@ -72,8 +73,8 @@ func TestMain(m *testing.M) {
 		mainLoop.running.Lock()
 		if mainLoop.holds.Load() > 0 {
 			withPool(func() {
-				until := objc.ID(Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05)
-				loop.Send(sel("runMode:beforeDate:"), NSString("kCFRunLoopDefaultMode"), until)
+				until := ffi.GetIDOfFloat(objc.ID(Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.05)
+				ffi.SendIDID(loop, sel("runMode:beforeDate:"), NSString("kCFRunLoopDefaultMode"), until)
 			})
 		}
 		mainLoop.running.Unlock()
@@ -179,8 +180,8 @@ func (a *Audio) outputRenders() bool {
 	if a.engine == 0 {
 		return false
 	}
-	node := a.engine.Send(sel("outputNode"))
-	return node != 0 && objc.Send[objc.ID](node, sel("lastRenderTime")) != 0
+	node := ffi.GetID(a.engine, sel("outputNode"))
+	return node != 0 && ffi.GetID(node, sel("lastRenderTime")) != 0
 }
 
 func (ta *testAudio) send(id uint32, r driver.AudioRequest) {
@@ -297,7 +298,7 @@ func TestASoundReusesMixerAcrossFormats(t *testing.T) {
 		}
 		ta.audio.flush()
 		engine := ta.audio.engine
-		if !objc.Send[bool](engine, sel("isRunning")) {
+		if !ffi.GetBool(engine, sel("isRunning")) {
 			t.Error("the offline engine did not start")
 			return
 		}
@@ -315,15 +316,15 @@ func TestASoundReusesMixerAcrossFormats(t *testing.T) {
 			t.Error("taking the oldest voice for a stereo sound replaced its mixer")
 			return
 		}
-		input := engine.Send(sel("inputConnectionPointForNode:inputBus:"), mixer, uint(0))
-		if input.Send(sel("node")) != reused.varispeed {
+		input := ffi.GetIDOfIDUint(engine, sel("inputConnectionPointForNode:inputBus:"), mixer, uint(0))
+		if ffi.GetID(input, sel("node")) != reused.varispeed {
 			t.Error("the original mixer did not receive the new source")
 		}
-		if !objc.Send[bool](reused.format, sel("isEqual:"), ta.audio.sounds[2].format) {
+		if !ffi.GetBoolOfID(reused.format, sel("isEqual:"), ta.audio.sounds[2].format) {
 			t.Error("the reused voice kept its old input format")
 		}
-		output := engine.Send(sel("mainMixerNode")).Send(sel("inputFormatForBus:"), mainBus)
-		if !objc.Send[bool](output, sel("isEqual:"), reused.format) {
+		output := ffi.GetIDOfUint(ffi.GetID(engine, sel("mainMixerNode")), sel("inputFormatForBus:"), mainBus)
+		if !ffi.GetBoolOfID(output, sel("isEqual:"), reused.format) {
 			t.Error("the mixer did not send the new source format to the same main mixer bus")
 		}
 	})
@@ -347,7 +348,7 @@ func TestScheduledSoundsAreHalfASecondApartInTheMixer(t *testing.T) {
 	gap := make(chan time.Duration, 1)
 	t.Cleanup(func() {
 		if mixer != 0 {
-			onMain(func() { mixer.Send(sel("removeTapOnBus:"), uint(0)) })
+			onMain(func() { ffi.SendUint(mixer, sel("removeTapOnBus:"), uint(0)) })
 		}
 	})
 	if reason := ta.outputUnavailable(); reason != "" {
@@ -363,13 +364,13 @@ func TestScheduledSoundsAreHalfASecondApartInTheMixer(t *testing.T) {
 			t.Errorf("%d voices warmed, want 2", len(ta.audio.voices))
 		}
 		engine := ta.audio.engine
-		mixer = engine.Send(sel("mainMixerNode"))
-		outputFormat := mixer.Send(sel("outputFormatForBus:"), uint(0))
-		rate := objc.Send[float64](outputFormat, sel("sampleRate"))
+		mixer = ffi.GetID(engine, sel("mainMixerNode"))
+		outputFormat := ffi.GetIDOfUint(mixer, sel("outputFormatForBus:"), uint(0))
+		rate := ffi.GetFloat(outputFormat, sel("sampleRate"))
 		tap := objcblock.New(func(_ objc.Block, buffer, when objc.ID) {
-			count := int(objc.Send[uint32](buffer, sel("frameLength")))
-			channels := objc.Send[**float32](buffer, sel("floatChannelData"))
-			base := objc.Send[int64](when, sel("sampleTime"))
+			count := int(uint32(ffi.GetUint(buffer, sel("frameLength"))))
+			channels := (**float32)(ffi.GetPtr(buffer, sel("floatChannelData")))
+			base := int64(ffi.GetInt(when, sel("sampleTime")))
 			if channels == nil || *channels == nil || base < 0 {
 				return
 			}
@@ -390,7 +391,7 @@ func TestScheduledSoundsAreHalfASecondApartInTheMixer(t *testing.T) {
 				}
 			}
 		})
-		mixer.Send(sel("installTapOnBus:bufferSize:format:block:"), uint(0), uint32(1024), objc.ID(0), tap)
+		ffi.SendUintUintIDBlock(mixer, sel("installTapOnBus:bufferSize:format:block:"), uint(0), 1024, objc.ID(0), tap)
 		tap.Release()
 
 		start := time.Now().Add(time.Second)
@@ -422,7 +423,7 @@ func TestStoppingAScheduledSoundLetsTheEngineIdle(t *testing.T) {
 		var running bool
 		ta.native(func() {
 			engine := ta.audio.engine
-			running = engine != 0 && objc.Send[bool](engine, sel("isRunning"))
+			running = engine != 0 && ffi.GetBool(engine, sel("isRunning"))
 		})
 		return running
 	}
@@ -460,16 +461,16 @@ func TestALoopingSoundRendersAMinuteContinuously(t *testing.T) {
 
 	onMain(func() {
 		const block = 2048
-		engine := objc.ID(Class("AVAudioEngine")).Send(sel("alloc")).Send(sel("init"))
+		engine := ffi.GetID(ffi.GetID(objc.ID(Class("AVAudioEngine")), sel("alloc")), sel("init"))
 		ta.audio.engine = engine
 		format := ta.audio.sounds[1].format
 		// Manual rendering goes on before the main mixer exists, so the engine never connects to the output device, which later tests in the process would otherwise share.
 		var nsErr objc.ID
-		if !objc.Send[bool](engine, sel("enableManualRenderingMode:format:maximumFrameCount:error:"), 0, format, uint32(block), unsafe.Pointer(&nsErr)) {
+		if !ffi.GetBoolOfIntIDUintPtr(engine, sel("enableManualRenderingMode:format:maximumFrameCount:error:"), 0, format, uint(uint32(block)), unsafe.Pointer(&nsErr)) {
 			t.Error(describeError(nsErr, "could not start offline audio rendering"))
 			return
 		}
-		engine.Send(sel("mainMixerNode"))
+		ffi.Send(engine, sel("mainMixerNode"))
 		ta.audio.Handle(1, &driver.AudioRequest{Command: driver.AudioPlay, Volume: 1, Rate: 1, Loop: true})
 		ta.audio.flush()
 		if len(ta.audio.voices) != 1 {
@@ -477,19 +478,19 @@ func TestALoopingSoundRendersAMinuteContinuously(t *testing.T) {
 			return
 		}
 		voice := ta.audio.voices[0]
-		pcm := objc.ID(Class("AVAudioPCMBuffer")).Send(sel("alloc")).Send(sel("initWithPCMFormat:frameCapacity:"), format, uint32(block))
-		defer pcm.Send(sel("release"))
+		pcm := ffi.GetIDOfIDUint(ffi.GetID(objc.ID(Class("AVAudioPCMBuffer")), sel("alloc")), sel("initWithPCMFormat:frameCapacity:"), format, uint(uint32(block)))
+		defer ffi.Send(pcm, sel("release"))
 
 		// Ignore the engine's initial output latency, then inspect an entire minute of 400 Hz audio, including every loop boundary.
 		var prior, maxStep, peak float64
 		var rendered, silence, longestSilence int
 		for rendered < rate*61 {
-			if status := objc.Send[int](engine, sel("renderOffline:toBuffer:error:"), uint32(block), pcm, unsafe.Pointer(&nsErr)); status != 0 {
+			if status := ffi.GetIntOfUintIDPtr(engine, sel("renderOffline:toBuffer:error:"), uint(uint32(block)), pcm, unsafe.Pointer(&nsErr)); status != 0 {
 				t.Errorf("offline render returned %d: %s", status, describeError(nsErr, "render failed"))
 				return
 			}
-			count := int(objc.Send[uint32](pcm, sel("frameLength")))
-			channels := objc.Send[**float32](pcm, sel("floatChannelData"))
+			count := int(uint32(ffi.GetUint(pcm, sel("frameLength"))))
+			channels := (**float32)(ffi.GetPtr(pcm, sel("floatChannelData")))
 			if count == 0 || channels == nil || *channels == nil {
 				t.Error("the engine rendered no PCM frames")
 				return
@@ -694,7 +695,7 @@ func TestAPlayerQueuesLoopsAfterTheIntro(t *testing.T) {
 	onMain(func() {
 		class := objc.ID(Class("AVPlayerLooper"))
 		init := sel("initWithPlayer:templateItem:timeRange:existingItemsOrdering:")
-		available = objc.Send[bool](class, sel("instancesRespondToSelector:"), init)
+		available = ffi.GetBoolOfSel(class, sel("instancesRespondToSelector:"), init)
 		native = ta.audio.players[1].looper != 0
 	})
 	if available && !native {
@@ -866,7 +867,7 @@ func checkSystemPaused(ta *testAudio, id uint32) {
 	ta.t.Helper()
 	onMain(func() {
 		p := ta.audio.players[id]
-		if p.playing || p.release != nil || objc.Send[float32](p.player, sel("rate")) != 0 {
+		if p.playing || p.release != nil || ffi.GetFloat32(p.player, sel("rate")) != 0 {
 			ta.t.Error("a player the system paused plays on or holds the session")
 		}
 	})
@@ -874,12 +875,14 @@ func checkSystemPaused(ta *testAudio, id uint32) {
 
 // interrupt posts an AVAudioSessionInterruptionNotification of kind, 1 for began and 0 for ended, with options, as iOS posts it.
 func interrupt(kind, options uint) {
-	number := func(n uint) objc.ID { return objc.ID(Class("NSNumber")).Send(sel("numberWithUnsignedInteger:"), n) }
-	info := objc.ID(Class("NSMutableDictionary")).Send(sel("dictionary"))
-	info.Send(sel("setObject:forKey:"), number(kind), avName("AVAudioSessionInterruptionTypeKey"))
-	info.Send(sel("setObject:forKey:"), number(options), avName("AVAudioSessionInterruptionOptionKey"))
-	center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-	center.Send(sel("postNotificationName:object:userInfo:"), avName("AVAudioSessionInterruptionNotification"), objc.ID(0), info)
+	number := func(n uint) objc.ID {
+		return ffi.GetIDOfUint(objc.ID(Class("NSNumber")), sel("numberWithUnsignedInteger:"), n)
+	}
+	info := ffi.GetID(objc.ID(Class("NSMutableDictionary")), sel("dictionary"))
+	ffi.SendIDID(info, sel("setObject:forKey:"), number(kind), avName("AVAudioSessionInterruptionTypeKey"))
+	ffi.SendIDID(info, sel("setObject:forKey:"), number(options), avName("AVAudioSessionInterruptionOptionKey"))
+	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
+	ffi.SendIDIDID(center, sel("postNotificationName:object:userInfo:"), avName("AVAudioSessionInterruptionNotification"), objc.ID(0), info)
 }
 
 func TestAnInterruptionPausesThePlayersUntilTheyPlayAgain(t *testing.T) {
@@ -904,10 +907,10 @@ func TestAStopNoCommandAskedForIsASystemPause(t *testing.T) {
 	onMain(func() {
 		p := ta.audio.players[1]
 		// Without its time observer, as when its call as the player stops comes while the rate is not yet 0, only the rate's change reports the stop.
-		p.player.Send(sel("removeTimeObserver:"), p.timeToken)
-		p.timeToken.Send(sel("release"))
+		ffi.SendID(p.player, sel("removeTimeObserver:"), p.timeToken)
+		ffi.Send(p.timeToken, sel("release"))
 		p.timeToken = 0
-		p.player.Send(sel("pause"))
+		ffi.Send(p.player, sel("pause"))
 	})
 	e := ta.wait(1, driver.AudioPaused, 500*time.Millisecond, nil)
 	if e.Position <= 0 || e.Position >= 3*time.Second {
@@ -1044,17 +1047,17 @@ func toneWAV(length time.Duration, rate, channels int) []byte {
 
 // enableOfflineRendering installs an engine that can render stereo audio without an output device.
 func (ta *testAudio) enableOfflineRendering() bool {
-	engine := objc.ID(Class("AVAudioEngine")).Send(sel("alloc")).Send(sel("init"))
-	format := objc.ID(Class("AVAudioFormat")).Send(sel("alloc")).Send(sel("initStandardFormatWithSampleRate:channels:"), float64(44100), uint32(2))
-	defer format.Send(sel("release"))
+	engine := ffi.GetID(ffi.GetID(objc.ID(Class("AVAudioEngine")), sel("alloc")), sel("init"))
+	format := ffi.GetIDOfFloatUint(ffi.GetID(objc.ID(Class("AVAudioFormat")), sel("alloc")), sel("initStandardFormatWithSampleRate:channels:"), float64(44100), 2)
+	defer ffi.Send(format, sel("release"))
 	var nsErr objc.ID
 	const offline = 0 // AVAudioEngineManualRenderingModeOffline
-	if !objc.Send[bool](engine, sel("enableManualRenderingMode:format:maximumFrameCount:error:"), int(offline), format, uint32(4096), unsafe.Pointer(&nsErr)) {
+	if !ffi.GetBoolOfIntIDUintPtr(engine, sel("enableManualRenderingMode:format:maximumFrameCount:error:"), int(offline), format, 4096, unsafe.Pointer(&nsErr)) {
 		ta.t.Error(describeError(nsErr, "enable offline rendering"))
-		engine.Send(sel("release"))
+		ffi.Send(engine, sel("release"))
 		return false
 	}
-	engine.Send(sel("mainMixerNode"))
+	ffi.Send(engine, sel("mainMixerNode"))
 	ta.audio.engine = engine
 	return true
 }
@@ -1062,13 +1065,13 @@ func (ta *testAudio) enableOfflineRendering() bool {
 // renderPlayingRMS renders the offline engine until player has played 2048 frames of its own timeline, so it has started and the mixer's click-free pan ramp has settled, then renders 1024 frames more and returns their left and right RMS, on the main thread. Offline, a play takes effect at a later render call, and how much later varies by machine: on a hosted macOS runner a player restarted on a reused node stayed silent through two 2048-frame renders, so a fixed number of render calls cannot say the measured block lies inside the playback. The sound must last more than the wait it allows, half a second, plus the measured block.
 func (ta *testAudio) renderPlayingRMS(player objc.ID) (left, right float64) {
 	const block, settle, measured, maxWait = 512, 2048, 1024, 22050
-	outFmt := ta.audio.engine.Send(sel("manualRenderingFormat"))
-	buf := objc.ID(Class("AVAudioPCMBuffer")).Send(sel("alloc")).Send(sel("initWithPCMFormat:frameCapacity:"), outFmt, uint32(measured))
-	defer buf.Send(sel("release"))
+	outFmt := ffi.GetID(ta.audio.engine, sel("manualRenderingFormat"))
+	buf := ffi.GetIDOfIDUint(ffi.GetID(objc.ID(Class("AVAudioPCMBuffer")), sel("alloc")), sel("initWithPCMFormat:frameCapacity:"), outFmt, uint(uint32(measured)))
+	defer ffi.Send(buf, sel("release"))
 	// render reports a failed render, which the caller returns silence for: this runs on the main thread, where t.Fatal cannot stop the test.
 	render := func(frames uint32) bool {
 		var nsErr objc.ID
-		if status := objc.Send[int](ta.audio.engine, sel("renderOffline:toBuffer:error:"), frames, buf, unsafe.Pointer(&nsErr)); status != 0 { // AVAudioEngineManualRenderingStatusSuccess
+		if status := ffi.GetIntOfUintIDPtr(ta.audio.engine, sel("renderOffline:toBuffer:error:"), uint(frames), buf, unsafe.Pointer(&nsErr)); status != 0 { // AVAudioEngineManualRenderingStatusSuccess
 			ta.t.Errorf("renderOffline status %d: %s", status, describeError(nsErr, "failed"))
 			return false
 		}
@@ -1076,15 +1079,15 @@ func (ta *testAudio) renderPlayingRMS(player objc.ID) (left, right float64) {
 	}
 	// played is the player's sample time at its last render, -1 until it is playing.
 	played := func() int64 {
-		nodeTime := player.Send(sel("lastRenderTime"))
+		nodeTime := ffi.GetID(player, sel("lastRenderTime"))
 		if nodeTime == 0 {
 			return -1
 		}
-		playerTime := player.Send(sel("playerTimeForNodeTime:"), nodeTime)
-		if playerTime == 0 || !objc.Send[bool](playerTime, sel("isSampleTimeValid")) {
+		playerTime := ffi.GetIDOfID(player, sel("playerTimeForNodeTime:"), nodeTime)
+		if playerTime == 0 || !ffi.GetBool(playerTime, sel("isSampleTimeValid")) {
 			return -1
 		}
-		return objc.Send[int64](playerTime, sel("sampleTime"))
+		return int64(ffi.GetInt(playerTime, sel("sampleTime")))
 	}
 	waited := 0
 	for {
@@ -1106,8 +1109,8 @@ func (ta *testAudio) renderPlayingRMS(player objc.ID) (left, right float64) {
 	if !render(measured) {
 		return 0, 0
 	}
-	n := int(objc.Send[uint32](buf, sel("frameLength")))
-	chPtrs := objc.Send[*[2]*float32](buf, sel("floatChannelData"))
+	n := int(uint32(ffi.GetUint(buf, sel("frameLength"))))
+	chPtrs := (*[2]*float32)(ffi.GetPtr(buf, sel("floatChannelData")))
 	lSamples := unsafe.Slice(chPtrs[0], n)
 	rSamples := unsafe.Slice(chPtrs[1], n)
 	var lSum, rSum float64
@@ -1147,7 +1150,7 @@ func TestASoundPansStereo(t *testing.T) {
 					if len(ta.audio.voices) == 0 {
 						t.Fatal("no voice")
 					}
-					gotPan := objc.Send[float32](ta.audio.voices[0].mixer, sel("pan"))
+					gotPan := ffi.GetFloat32(ta.audio.voices[0].mixer, sel("pan"))
 					if gotPan != pan {
 						t.Errorf("mixer pan = %v, want %v", gotPan, pan)
 					}
@@ -1197,7 +1200,7 @@ func TestSoundPlaybackHasIndependentNativeControls(t *testing.T) {
 			}
 			switch v.playback {
 			case 1:
-				if got := objc.Send[float32](v.mixer, sel("outputVolume")); got != 0.05 {
+				if got := ffi.GetFloat32(v.mixer, sel("outputVolume")); got != 0.05 {
 					t.Errorf("other playback volume = %g", got)
 				}
 			case 2:
@@ -1263,8 +1266,8 @@ func TestPlayerMutePreservesNativePlayback(t *testing.T) {
 		t.Helper()
 		onMain(func() {
 			p := ta.audio.players[1]
-			got := objc.Send[float32](p.player, sel("volume"))
-			rate := objc.Send[float32](p.player, sel("rate"))
+			got := ffi.GetFloat32(p.player, sel("volume"))
+			rate := ffi.GetFloat32(p.player, sel("rate"))
 			if p.player != native || !p.playing || got != volume || rate != 1 {
 				t.Errorf("player %v, playing %v, volume %g, rate %g; want original player playing at volume %g and rate 1",
 					p.player == native, p.playing, got, rate, volume)
@@ -1367,7 +1370,7 @@ func TestAPlayerSeeksToOrNearItsEnd(t *testing.T) {
 			var atEnd bool
 			onMain(func() {
 				p := ta.audio.players[1]
-				atEnd = objc.Send[float32](p.player, sel("rate")) == 0 && p.now() >= p.duration()-10*time.Millisecond
+				atEnd = ffi.GetFloat32(p.player, sel("rate")) == 0 && p.now() >= p.duration()-10*time.Millisecond
 			})
 			if atEnd {
 				break
@@ -1547,25 +1550,25 @@ func TestMonoOutputSumsPannedSoundAndPlayer(t *testing.T) {
 
 	ta.send(1, driver.AudioRequest{Command: driver.AudioPlay, Playback: 1, Volume: 0.01, Rate: 1, Pan: -1})
 	ta.native(func() {
-		main := ta.audio.engine.Send(sel("mainMixerNode"))
-		inFmt := main.Send(sel("inputFormatForBus:"), ta.audio.voices[0].mainBus)
-		if ch := objc.Send[uint32](inFmt, sel("channelCount")); ch != 1 {
+		main := ffi.GetID(ta.audio.engine, sel("mainMixerNode"))
+		inFmt := ffi.GetIDOfUint(main, sel("inputFormatForBus:"), ta.audio.voices[0].mainBus)
+		if ch := uint32(ffi.GetUint(inFmt, sel("channelCount"))); ch != 1 {
 			t.Fatalf("mono voice input bus channels = %d, want 1", ch)
 		}
-		if len(ta.audio.voices) == 0 || objc.Send[float32](ta.audio.voices[0].mixer, sel("pan")) != 0 {
-			t.Fatalf("mono voice pan = %v, want 0", objc.Send[float32](ta.audio.voices[0].mixer, sel("pan")))
+		if len(ta.audio.voices) == 0 || ffi.GetFloat32(ta.audio.voices[0].mixer, sel("pan")) != 0 {
+			t.Fatalf("mono voice pan = %v, want 0", ffi.GetFloat32(ta.audio.voices[0].mixer, sel("pan")))
 		}
 	})
 
 	// Toggling mono off restores the voice's pan and stereo bus format.
 	ta.send(0, driver.AudioRequest{Command: driver.AudioSetMono, Mono: false})
 	ta.native(func() {
-		main := ta.audio.engine.Send(sel("mainMixerNode"))
-		inFmt := main.Send(sel("inputFormatForBus:"), ta.audio.voices[0].mainBus)
-		if ch := objc.Send[uint32](inFmt, sel("channelCount")); ch != 2 {
+		main := ffi.GetID(ta.audio.engine, sel("mainMixerNode"))
+		inFmt := ffi.GetIDOfUint(main, sel("inputFormatForBus:"), ta.audio.voices[0].mainBus)
+		if ch := uint32(ffi.GetUint(inFmt, sel("channelCount"))); ch != 2 {
 			t.Fatalf("restored stereo voice bus channels = %d, want 2", ch)
 		}
-		if pan := objc.Send[float32](ta.audio.voices[0].mixer, sel("pan")); pan != -1 {
+		if pan := ffi.GetFloat32(ta.audio.voices[0].mixer, sel("pan")); pan != -1 {
 			t.Fatalf("restored stereo voice pan = %v, want -1", pan)
 		}
 	})
@@ -1573,12 +1576,12 @@ func TestMonoOutputSumsPannedSoundAndPlayer(t *testing.T) {
 	// Toggling mono back on zeroes pan and returns the voice bus to mono.
 	ta.send(0, driver.AudioRequest{Command: driver.AudioSetMono, Mono: true})
 	ta.native(func() {
-		main := ta.audio.engine.Send(sel("mainMixerNode"))
-		inFmt := main.Send(sel("inputFormatForBus:"), ta.audio.voices[0].mainBus)
-		if ch := objc.Send[uint32](inFmt, sel("channelCount")); ch != 1 {
+		main := ffi.GetID(ta.audio.engine, sel("mainMixerNode"))
+		inFmt := ffi.GetIDOfUint(main, sel("inputFormatForBus:"), ta.audio.voices[0].mainBus)
+		if ch := uint32(ffi.GetUint(inFmt, sel("channelCount"))); ch != 1 {
 			t.Fatalf("re-enabled mono voice bus channels = %d, want 1", ch)
 		}
-		if pan := objc.Send[float32](ta.audio.voices[0].mixer, sel("pan")); pan != 0 {
+		if pan := ffi.GetFloat32(ta.audio.voices[0].mixer, sel("pan")); pan != 0 {
 			t.Fatalf("re-enabled mono voice pan = %v, want 0", pan)
 		}
 	})
@@ -1596,7 +1599,7 @@ func TestMonoOutputSumsPannedSoundAndPlayer(t *testing.T) {
 	ta.wait(2, driver.AudioPlaying, 5*time.Second, nil)
 	onMain(func() {
 		p := ta.audio.players[2]
-		if p == nil || p.item == 0 || p.item.Send(sel("audioMix")) == 0 {
+		if p == nil || p.item == 0 || ffi.GetID(p.item, sel("audioMix")) == 0 {
 			t.Fatal("mono AVPlayerItem did not attach an audioMix")
 		}
 	})
@@ -1710,11 +1713,11 @@ func TestPlayerPauseReasonAppAndSystem(t *testing.T) {
 
 func TestAudioSessionNotificationsReportSystemEvents(t *testing.T) {
 	postNote := func(name, key string, value uint) {
-		number := objc.ID(Class("NSNumber")).Send(sel("numberWithUnsignedInteger:"), value)
-		info := objc.ID(Class("NSMutableDictionary")).Send(sel("dictionary"))
-		info.Send(sel("setObject:forKey:"), number, avName(key))
-		center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-		center.Send(sel("postNotificationName:object:userInfo:"), avName(name), objc.ID(0), info)
+		number := ffi.GetIDOfUint(objc.ID(Class("NSNumber")), sel("numberWithUnsignedInteger:"), value)
+		info := ffi.GetID(objc.ID(Class("NSMutableDictionary")), sel("dictionary"))
+		ffi.SendIDID(info, sel("setObject:forKey:"), number, avName(key))
+		center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
+		ffi.SendIDIDID(center, sel("postNotificationName:object:userInfo:"), avName(name), objc.ID(0), info)
 	}
 	ta := newTestAudio(t)
 	ta.send(0, driver.AudioRequest{Command: driver.AudioObserve})

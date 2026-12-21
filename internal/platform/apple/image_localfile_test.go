@@ -22,6 +22,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -284,8 +285,8 @@ func TestLocalFileImageViewFormatsAccessAndInvalidation(t *testing.T) {
 
 	loadInView := func(src driver.ImageSource) (driver.Size, string) {
 		t.Helper()
-		host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-		defer host.Send(selRelease)
+		host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+		defer ffi.Send(host, selRelease)
 		iv := NewImageView(host)
 		defer iv.Close()
 		var done bool

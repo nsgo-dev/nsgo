@@ -8,8 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/ebitengine/purego/objc"
-
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload/imageloadtest"
 )
@@ -20,14 +19,14 @@ func TestHTTP(t *testing.T) {
 }
 
 func TestHTTPTimeouts(t *testing.T) {
-	cfg := session().Send(sel("configuration"))
-	if got := objc.Send[float64](cfg, sel("timeoutIntervalForRequest")); got != imageload.HTTPReadTimeout.Seconds() {
+	cfg := ffi.GetID(session(), sel("configuration"))
+	if got := ffi.GetFloat(cfg, sel("timeoutIntervalForRequest")); got != imageload.HTTPReadTimeout.Seconds() {
 		t.Fatalf("timeoutIntervalForRequest = %v, want %v", got, imageload.HTTPReadTimeout.Seconds())
 	}
-	if got := objc.Send[float64](cfg, sel("timeoutIntervalForResource")); got != imageload.HTTPResourceTimeout.Seconds() {
+	if got := ffi.GetFloat(cfg, sel("timeoutIntervalForResource")); got != imageload.HTTPResourceTimeout.Seconds() {
 		t.Fatalf("timeoutIntervalForResource = %v, want %v", got, imageload.HTTPResourceTimeout.Seconds())
 	}
-	if objc.Send[bool](cfg, sel("HTTPShouldSetCookies")) {
+	if ffi.GetBool(cfg, sel("HTTPShouldSetCookies")) {
 		t.Fatal("URLSession should not store cookies from image responses")
 	}
 }

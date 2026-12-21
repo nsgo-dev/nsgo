@@ -17,6 +17,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Run registers AppKit classes once per process, so each run (-count included) needs its own process.
@@ -47,7 +48,7 @@ func TestTerminateAsksTheAppAndReturnsFromRun(t *testing.T) {
 				time.AfterFunc(time.Millisecond, terminate)
 				return
 			}
-			nsApp().Send(sel("terminate:"), nsApp())
+			ffi.SendID(nsApp(), sel("terminate:"), nsApp())
 		})
 	}
 	var requests, quits atomic.Int32
@@ -64,7 +65,7 @@ func TestTerminateAsksTheAppAndReturnsFromRun(t *testing.T) {
 				done := q.Defer()
 				apple.OnMain(func() {
 					// A second Cmd+Q while the app asks waits for its answer.
-					nsApp().Send(sel("terminate:"), nsApp())
+					ffi.SendID(nsApp(), sel("terminate:"), nsApp())
 					go done(true)
 				})
 			}
@@ -92,7 +93,7 @@ func TestMacOSLastWindowAsksBeforeQuitting(t *testing.T) {
 	}
 	visibleWindow := func() objc.ID {
 		for s := range surfaces {
-			if s.id != 0 && !s.closed && s.window != 0 && objc.Send[bool](s.window, sel("isVisible")) {
+			if s.id != 0 && !s.closed && s.window != 0 && ffi.GetBool(s.window, sel("isVisible")) {
 				return s.window
 			}
 		}
@@ -102,7 +103,7 @@ func TestMacOSLastWindowAsksBeforeQuitting(t *testing.T) {
 	requestClose = func() {
 		apple.OnMain(func() {
 			if w := visibleWindow(); w != 0 {
-				w.Send(sel("performClose:"), objc.ID(0))
+				ffi.SendID(w, sel("performClose:"), objc.ID(0))
 				return
 			}
 			time.AfterFunc(5*time.Millisecond, requestClose)
@@ -171,10 +172,9 @@ func TestSessionQuitAppleEventReasons(t *testing.T) {
 			{0x7273646e, true},  // 'rsdn', kAEShowShutdownDialog
 			{0x73687574, true},  // 'shut', kAEShutDown
 		} {
-			event := class.Send(sel("appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:"),
-				quitEventClass, quitEventID, objc.ID(0), int16(-1), int32(0))
+			event := ffi.GetIDOfUintUintIDIntInt(class, sel("appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:"), uint(quitEventClass), uint(quitEventID), objc.ID(0), int(int16(-1)), 0)
 			if tc.code != 0 {
-				event.Send(sel("setParamDescriptor:forKeyword:"), class.Send(sel("descriptorWithEnumCode:"), tc.code), quitReasonKey)
+				ffi.SendIDUint(event, sel("setParamDescriptor:forKeyword:"), ffi.GetIDOfUint(class, sel("descriptorWithEnumCode:"), uint(tc.code)), uint(quitReasonKey))
 			}
 			if got := isForcedQuitEvent(event); got != tc.forced {
 				t.Errorf("quit reason %#x: forced = %v, want %v", tc.code, got, tc.forced)
@@ -250,19 +250,18 @@ func TestSessionQuitAppleEventReturnsSuccess(t *testing.T) {
 		onMain(func() {
 			loadAppKit()
 			class := objc.ID(apple.Class("NSAppleEventDescriptor"))
-			target := class.Send(sel("descriptorWithProcessIdentifier:"), int32(cmd.Process.Pid))
-			event := class.Send(sel("appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:"),
-				quitEventClass, quitEventID, target, int16(-1), int32(0))
+			target := ffi.GetIDOfInt(class, sel("descriptorWithProcessIdentifier:"), int(int32(cmd.Process.Pid)))
+			event := ffi.GetIDOfUintUintIDIntInt(class, sel("appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:"), uint(quitEventClass), uint(quitEventID), target, int(int16(-1)), 0)
 			if reason != 0 {
-				event.Send(sel("setParamDescriptor:forKeyword:"), class.Send(sel("descriptorWithEnumCode:"), reason), quitReasonKey)
+				ffi.SendIDUint(event, sel("setParamDescriptor:forKeyword:"), ffi.GetIDOfUint(class, sel("descriptorWithEnumCode:"), uint(reason)), uint(quitReasonKey))
 			}
 			const waitReply, doNotPrompt = 3, 0x00020000
 			var sendError objc.ID
-			reply := event.Send(sel("sendEventWithOptions:timeout:error:"), uint(waitReply|doNotPrompt), float64(5), unsafe.Pointer(&sendError))
+			reply := ffi.GetIDOfUintFloatPtr(event, sel("sendEventWithOptions:timeout:error:"), uint(waitReply|doNotPrompt), float64(5), unsafe.Pointer(&sendError))
 			if reply == 0 {
-				t.Fatalf("sending quit Apple event: %s (%d)", apple.GoString(sendError.Send(sel("localizedDescription"))), objc.Send[int](sendError, sel("code")))
+				t.Fatalf("sending quit Apple event: %s (%d)", apple.GoString(ffi.GetID(sendError, sel("localizedDescription"))), ffi.GetInt(sendError, sel("code")))
 			}
-			code = objc.Send[int32](reply.Send(sel("paramDescriptorForKeyword:"), errorNumberKey), sel("int32Value"))
+			code = int32(ffi.GetInt(ffi.GetIDOfUint(reply, sel("paramDescriptorForKeyword:"), uint(errorNumberKey)), sel("int32Value")))
 		})
 		return code
 	}

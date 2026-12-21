@@ -16,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -25,7 +26,7 @@ import (
 // window's frame and level.
 
 func generalPasteboard() objc.ID {
-	return objc.ID(apple.Class("NSPasteboard")).Send(sel("generalPasteboard"))
+	return ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("generalPasteboard"))
 }
 
 // The pasteboard types of images, in the order a read prefers them.
@@ -34,29 +35,29 @@ var imageTypes = []string{"public.png", "public.tiff", "public.jpeg", "public.he
 // setClipboardImage puts the image data encodes on the pasteboard as a
 // PNG and a TIFF, which every Mac app reads.
 func setClipboardImage(data []byte) {
-	img := objc.ID(apple.Class("NSImage")).Send(selAlloc).Send(sel("initWithData:"), apple.NSData(data))
+	img := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSImage")), selAlloc), sel("initWithData:"), apple.NSData(data))
 	if img == 0 {
 		return
 	}
-	defer img.Send(selRelease)
+	defer ffi.Send(img, selRelease)
 	pb := generalPasteboard()
-	pb.Send(sel("clearContents"))
+	ffi.Send(pb, sel("clearContents"))
 	if png, _, err := apple.PNG(data); err == nil {
-		pb.Send(sel("setData:forType:"), apple.NSData(png), apple.NSString("public.png"))
+		ffi.SendIDID(pb, sel("setData:forType:"), apple.NSData(png), apple.NSString("public.png"))
 	}
-	if tiff := img.Send(sel("TIFFRepresentation")); tiff != 0 {
-		pb.Send(sel("setData:forType:"), tiff, apple.NSString("public.tiff"))
+	if tiff := ffi.GetID(img, sel("TIFFRepresentation")); tiff != 0 {
+		ffi.SendIDID(pb, sel("setData:forType:"), tiff, apple.NSString("public.tiff"))
 	}
 }
 
 // availableType returns the first of types the pasteboard holds, "" for
 // none, without reading its data.
 func availableType(pb objc.ID, types []string) string {
-	arr := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	arr := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	for _, t := range types {
-		arr.Send(sel("addObject:"), apple.NSString(t))
+		ffi.SendID(arr, sel("addObject:"), apple.NSString(t))
 	}
-	return apple.GoString(pb.Send(sel("availableTypeFromArray:"), arr))
+	return apple.GoString(ffi.GetIDOfID(pb, sel("availableTypeFromArray:"), arr))
 }
 
 // readClipboard answers an ItemReadClipboard.
@@ -65,7 +66,7 @@ func (s *surface) readClipboard(it *driver.MountItem) {
 	ev := driver.Event{Kind: driver.EventClipboard, Count: it.Count}
 	switch it.Clipboard {
 	case driver.ClipboardReadText:
-		ev.Text = apple.GoString(pb.Send(sel("stringForType:"), apple.NSString(pasteboardText)))
+		ev.Text = apple.GoString(ffi.GetIDOfID(pb, sel("stringForType:"), apple.NSString(pasteboardText)))
 	case driver.ClipboardReadHasText:
 		ev.Finished = availableType(pb, []string{pasteboardText}) != ""
 	case driver.ClipboardReadImage:
@@ -107,7 +108,7 @@ func (s *surface) notify(it *driver.MountItem) {
 		if it.Count > 0 {
 			label = apple.NSString(strconv.FormatUint(uint64(it.Count), 10))
 		}
-		objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication")).Send(sel("dockTile")).Send(sel("setBadgeLabel:"), label)
+		ffi.SendID(ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication")), sel("dockTile")), sel("setBadgeLabel:"), label)
 	case driver.ItemTaskProgress:
 		setDockProgress(*it.Progress())
 	}
@@ -121,7 +122,7 @@ func (s *surface) readClipboardImage(pb objc.ID, id uint32) bool {
 	if t == "" {
 		return false
 	}
-	data := apple.Bytes(pb.Send(sel("dataForType:"), apple.NSString(t)))
+	data := apple.Bytes(ffi.GetIDOfID(pb, sel("dataForType:"), apple.NSString(t)))
 	// Converting is slow for photos: off the main thread.
 	go func() {
 		ev := driver.Event{Kind: driver.EventClipboard, Count: id}
@@ -138,7 +139,7 @@ func (s *surface) authSession(id uint32, r driver.AuthRequest) {
 		s.loopback.Handle(id, r, open, locales.In(s.language).AuthSessionDone(), s.engine.Dispatch)
 		return
 	}
-	apple.HandleAuthSession(id, r, func() objc.ID { return s.native.Send(sel("window")) }, s.engine.Dispatch)
+	apple.HandleAuthSession(id, r, func() objc.ID { return ffi.GetID(s.native, sel("window")) }, s.engine.Dispatch)
 }
 
 // openURL opens u with the app the system picks and reports whether one took it.
@@ -151,30 +152,29 @@ func (s *surface) lookUp(text string, at driver.Bounds) {
 	if strings.TrimSpace(text) == "" || s.native == 0 {
 		return
 	}
-	attributed := objc.ID(apple.Class("NSAttributedString")).Send(selAlloc).Send(sel("initWithString:"), apple.NSString(text))
-	defer attributed.Send(selRelease)
-	s.native.Send(sel("showDefinitionForAttributedString:atPoint:"), attributed,
-		apple.CGPoint{X: float64(at.Origin.X), Y: float64(at.Origin.Y + at.Size.Height)})
+	attributed := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSAttributedString")), selAlloc), sel("initWithString:"), apple.NSString(text))
+	defer ffi.Send(attributed, selRelease)
+	ffi.SendIDPoint(s.native, sel("showDefinitionForAttributedString:atPoint:"), attributed, apple.CGPoint{X: float64(at.Origin.X), Y: float64(at.Origin.Y + at.Size.Height)})
 }
 
 // openSystemURL opens u with the app the system picks, reporting whether one took it.
 func openSystemURL(u string) bool {
-	nsURL := objc.ID(apple.Class("NSURL")).Send(sel("URLWithString:"), apple.NSString(u))
+	nsURL := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("URLWithString:"), apple.NSString(u))
 	if nsURL == 0 {
 		return false
 	}
-	ws := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace"))
-	return objc.Send[bool](ws, sel("openURL:"), nsURL)
+	ws := ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace"))
+	return ffi.GetBoolOfID(ws, sel("openURL:"), nsURL)
 }
 
 // openFile opens f in the app Launch Services associates with it, and
 // reports whether one did: none when no app opens its type.
 func (s *surface) openFile(f driver.SharedFile, id uint32) {
-	u := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(f.Path))
-	ws := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace"))
+	u := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(f.Path))
+	ws := ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace"))
 	ev := driver.Event{Kind: driver.EventFiles, Count: id}
-	if ws.Send(sel("URLForApplicationToOpenURL:"), u) != 0 {
-		ev.Finished = objc.Send[bool](ws, sel("openURL:"), u)
+	if ffi.GetIDOfID(ws, sel("URLForApplicationToOpenURL:"), u) != 0 {
+		ev.Finished = ffi.GetBoolOfID(ws, sel("openURL:"), u)
 		if !ev.Finished {
 			ev.Text = "macOS could not open " + f.Path
 		}
@@ -183,31 +183,31 @@ func (s *surface) openFile(f driver.SharedFile, id uint32) {
 }
 
 func (s *surface) revealFile(f driver.SharedFile, id uint32) {
-	u := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(f.Path))
-	urls := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), u)
-	ws := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace"))
+	u := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(f.Path))
+	urls := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), u)
+	ws := ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace"))
 	// activateFileViewerSelectingURLs: returns void, so it reports no failure.
-	ws.Send(sel("activateFileViewerSelectingURLs:"), urls)
+	ffi.SendID(ws, sel("activateFileViewerSelectingURLs:"), urls)
 	s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Finished: true})
 }
 
 func (s *surface) trashFile(f driver.SharedFile, id uint32) {
-	u := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(f.Path))
-	fm := objc.ID(apple.Class("NSFileManager")).Send(sel("defaultManager"))
+	u := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(f.Path))
+	fm := ffi.GetID(objc.ID(apple.Class("NSFileManager")), sel("defaultManager"))
 	var result, err objc.ID
-	ok := objc.Send[bool](fm, sel("trashItemAtURL:resultingItemURL:error:"), u, unsafe.Pointer(&result), unsafe.Pointer(&err))
+	ok := ffi.GetBoolOfIDPtrPtr(fm, sel("trashItemAtURL:resultingItemURL:error:"), u, unsafe.Pointer(&result), unsafe.Pointer(&err))
 	ev := driver.Event{Kind: driver.EventFiles, Count: id, Finished: ok}
 	const featureUnsupported = 3328 // NSFeatureUnsupportedError: the volume has no Trash
 	if ok {
 		if result != 0 {
-			ev.Data = apple.GoString(result.Send(sel("path")))
+			ev.Data = apple.GoString(ffi.GetID(result, sel("path")))
 		}
 	} else if err == 0 {
 		ev.Text = "macOS could not move " + f.Path + " to the Trash"
-	} else if apple.GoString(err.Send(sel("domain"))) == "NSCocoaErrorDomain" && objc.Send[int](err, sel("code")) == featureUnsupported {
+	} else if apple.GoString(ffi.GetID(err, sel("domain"))) == "NSCocoaErrorDomain" && ffi.GetInt(err, sel("code")) == featureUnsupported {
 		ev.Text = driver.NoTrash
 	} else {
-		ev.Text = apple.GoString(err.Send(sel("localizedDescription")))
+		ev.Text = apple.GoString(ffi.GetID(err, sel("localizedDescription")))
 	}
 	s.engine.Dispatch(ev)
 }
@@ -215,31 +215,29 @@ func (s *surface) trashFile(f driver.SharedFile, id uint32) {
 // share shows NSSharingServicePicker for r's files, under their names,
 // and text, pointing at r.From.
 func (s *surface) share(r driver.ShareRequest, id uint32) {
-	items := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	items := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	for _, f := range r.Files {
 		path, err := f.Stage(filepath.Join(os.TempDir(), "nsgo-share"))
 		if err != nil {
 			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: err.Error()})
 			return
 		}
-		items.Send(sel("addObject:"), objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(path)))
+		ffi.SendID(items, sel("addObject:"), ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(path)))
 	}
 	if r.Text != "" {
-		items.Send(sel("addObject:"), apple.NSString(r.Text))
+		ffi.SendID(items, sel("addObject:"), apple.NSString(r.Text))
 	}
 	if s.sharing != 0 {
-		s.sharing.Send(selRelease)
+		ffi.Send(s.sharing, selRelease)
 	}
-	s.sharing = objc.ID(apple.Class("NSSharingServicePicker")).Send(selAlloc).Send(sel("initWithItems:"), items)
+	s.sharing = ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSSharingServicePicker")), selAlloc), sel("initWithItems:"), items)
 	from := r.From
 	if from == (driver.Bounds{}) {
-		b := objc.Send[apple.CGRect](s.native, sel("bounds"))
+		b := ffi.GetRect(s.native, sel("bounds"))
 		from.Origin = driver.Point{X: driver.Points(b.Size.Width / 2), Y: driver.Points(b.Size.Height / 2)}
 	}
 	const edgeMaxY = 3 // NSRectEdgeMaxY: below, the view being flipped
-	s.sharing.Send(sel("showRelativeToRect:ofView:preferredEdge:"),
-		apple.Rect(float64(from.Origin.X), float64(from.Origin.Y), float64(from.Size.Width), float64(from.Size.Height)),
-		s.native, edgeMaxY)
+	ffi.SendRectIDInt(s.sharing, sel("showRelativeToRect:ofView:preferredEdge:"), apple.Rect(float64(from.Origin.X), float64(from.Origin.Y), float64(from.Size.Width), float64(from.Size.Height)), s.native, edgeMaxY)
 	s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Finished: true})
 }
 
@@ -251,27 +249,27 @@ func (s *surface) pickImages(r driver.PickRequest, id uint32) {
 		})
 		return
 	}
-	panel := objc.ID(apple.Class("NSOpenPanel")).Send(sel("openPanel"))
-	panel.Send(sel("setCanChooseFiles:"), true)
-	panel.Send(sel("setCanChooseDirectories:"), false)
-	panel.Send(sel("setAllowsMultipleSelection:"), r.Limit > 1)
-	types := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	panel := ffi.GetID(objc.ID(apple.Class("NSOpenPanel")), sel("openPanel"))
+	ffi.SendBool(panel, sel("setCanChooseFiles:"), true)
+	ffi.SendBool(panel, sel("setCanChooseDirectories:"), false)
+	ffi.SendBool(panel, sel("setAllowsMultipleSelection:"), r.Limit > 1)
+	types := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	if r.Format == driver.PickCompatible {
 		// HEIC and the others become JPEG, so any image will do.
-		types.Send(sel("addObject:"), apple.NSString("public.image"))
+		ffi.SendID(types, sel("addObject:"), apple.NSString("public.image"))
 	} else {
 		for _, ext := range r.DialogExtensions() {
-			types.Send(sel("addObject:"), apple.NSString(ext))
+			ffi.SendID(types, sel("addObject:"), apple.NSString(ext))
 		}
 	}
-	panel.Send(sel("setAllowedFileTypes:"), types)
-	panel.Send(sel("retain"))
+	ffi.SendID(panel, sel("setAllowedFileTypes:"), types)
+	ffi.Send(panel, sel("retain"))
 	s.beginFilePanel(panel, func(response int) {
-		defer panel.Send(selRelease)
+		defer ffi.Send(panel, selRelease)
 		var paths []string
 		if response == 1 { // NSModalResponseOK
-			apple.ForEach(panel.Send(sel("URLs")), func(u objc.ID) {
-				paths = append(paths, apple.GoString(u.Send(sel("path"))))
+			apple.ForEach(ffi.GetID(panel, sel("URLs")), func(u objc.ID) {
+				paths = append(paths, apple.GoString(ffi.GetID(u, sel("path"))))
 			})
 		}
 		go func() {
@@ -301,19 +299,19 @@ func (s *surface) pickFiles(r driver.FilesRequest, id uint32) {
 		})
 		return
 	}
-	panel := objc.ID(apple.Class("NSOpenPanel")).Send(sel("openPanel"))
-	panel.Send(sel("setCanChooseFiles:"), true)
-	panel.Send(sel("setCanChooseDirectories:"), false)
-	panel.Send(sel("setAllowsMultipleSelection:"), r.Limit > 1)
-	panel.Send(sel("setAllowedContentTypes:"), apple.ContentTypes(r))
+	panel := ffi.GetID(objc.ID(apple.Class("NSOpenPanel")), sel("openPanel"))
+	ffi.SendBool(panel, sel("setCanChooseFiles:"), true)
+	ffi.SendBool(panel, sel("setCanChooseDirectories:"), false)
+	ffi.SendBool(panel, sel("setAllowsMultipleSelection:"), r.Limit > 1)
+	ffi.SendID(panel, sel("setAllowedContentTypes:"), apple.ContentTypes(r))
 	configureFilePanel(panel, r.Title, r.Button, r.Start)
-	panel.Send(sel("retain"))
+	ffi.Send(panel, sel("retain"))
 	s.beginFilePanel(panel, func(response int) {
-		defer panel.Send(selRelease)
+		defer ffi.Send(panel, selRelease)
 		var files []driver.File
 		if response == 1 { // NSModalResponseOK
-			apple.ForEach(panel.Send(sel("URLs")), func(u objc.ID) {
-				files = append(files, driver.File{Path: apple.GoString(u.Send(sel("path")))})
+			apple.ForEach(ffi.GetID(panel, sel("URLs")), func(u objc.ID) {
+				files = append(files, driver.File{Path: apple.GoString(ffi.GetID(u, sel("path")))})
 			})
 		}
 		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Data: files})
@@ -328,19 +326,19 @@ func (s *surface) pickDirectories(r driver.DirectoriesRequest, id uint32) {
 		})
 		return
 	}
-	panel := objc.ID(apple.Class("NSOpenPanel")).Send(sel("openPanel"))
-	panel.Send(sel("setCanChooseFiles:"), false)
-	panel.Send(sel("setCanChooseDirectories:"), true)
-	panel.Send(sel("setCanCreateDirectories:"), true)
-	panel.Send(sel("setAllowsMultipleSelection:"), r.Limit > 1)
+	panel := ffi.GetID(objc.ID(apple.Class("NSOpenPanel")), sel("openPanel"))
+	ffi.SendBool(panel, sel("setCanChooseFiles:"), false)
+	ffi.SendBool(panel, sel("setCanChooseDirectories:"), true)
+	ffi.SendBool(panel, sel("setCanCreateDirectories:"), true)
+	ffi.SendBool(panel, sel("setAllowsMultipleSelection:"), r.Limit > 1)
 	configureFilePanel(panel, r.Title, r.Button, r.Start)
-	panel.Send(sel("retain"))
+	ffi.Send(panel, sel("retain"))
 	s.beginFilePanel(panel, func(response int) {
-		defer panel.Send(selRelease)
+		defer ffi.Send(panel, selRelease)
 		var dirs []driver.Directory
 		if response == 1 { // NSModalResponseOK
-			apple.ForEach(panel.Send(sel("URLs")), func(u objc.ID) {
-				d := driver.Directory{Path: apple.GoString(u.Send(sel("path")))}
+			apple.ForEach(ffi.GetID(panel, sel("URLs")), func(u objc.ID) {
+				d := driver.Directory{Path: apple.GoString(ffi.GetID(u, sel("path")))}
 				if r.Persist {
 					if token, ok := apple.CreateDirectoryBookmark(u, true, r.Write); ok {
 						d.Token = token
@@ -356,16 +354,16 @@ func (s *surface) pickDirectories(r driver.DirectoriesRequest, id uint32) {
 // configureFilePanel gives an open or save panel its message, prompt and starting folder, with AppKit's defaults for absent or unusable hints.
 func configureFilePanel(panel objc.ID, title, button, start string) {
 	if title != "" {
-		panel.Send(sel("setMessage:"), apple.NSString(title))
+		ffi.SendID(panel, sel("setMessage:"), apple.NSString(title))
 	}
 	if button != "" {
-		panel.Send(sel("setPrompt:"), apple.NSString(button))
+		ffi.SendID(panel, sel("setPrompt:"), apple.NSString(button))
 	}
 	if start != "" {
 		if info, err := os.Stat(start); err == nil && info.IsDir() {
-			url := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(start))
+			url := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(start))
 			if url != 0 {
-				panel.Send(sel("setDirectoryURL:"), url)
+				ffi.SendID(panel, sel("setDirectoryURL:"), url)
 			}
 		}
 	}
@@ -373,15 +371,15 @@ func configureFilePanel(panel objc.ID, title, button, start string) {
 
 // savePanel makes the panel for the file the save request suggests.
 func savePanel(r driver.SaveRequest) objc.ID {
-	panel := objc.ID(apple.Class("NSSavePanel")).Send(sel("savePanel"))
-	panel.Send(sel("setNameFieldStringValue:"), apple.NSString(r.Name))
-	panel.Send(sel("setCanCreateDirectories:"), true)
+	panel := ffi.GetID(objc.ID(apple.Class("NSSavePanel")), sel("savePanel"))
+	ffi.SendID(panel, sel("setNameFieldStringValue:"), apple.NSString(r.Name))
+	ffi.SendBool(panel, sel("setCanCreateDirectories:"), true)
 	configureFilePanel(panel, "", "", r.Start)
 	if t := apple.SaveType(r.Name); t != 0 {
-		types := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
-		types.Send(sel("addObject:"), t)
-		panel.Send(sel("setAllowedContentTypes:"), types)
-		panel.Send(sel("setAllowsOtherFileTypes:"), true)
+		types := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
+		ffi.SendID(types, sel("addObject:"), t)
+		ffi.SendID(panel, sel("setAllowedContentTypes:"), types)
+		ffi.SendBool(panel, sel("setAllowsOtherFileTypes:"), true)
 	}
 	return panel
 }
@@ -392,7 +390,7 @@ func (s *surface) saveFile(r driver.SaveRequest, id uint32) {
 		return
 	}
 	panel := savePanel(r)
-	panel.Send(sel("retain"))
+	ffi.Send(panel, sel("retain"))
 	var preflight *savePanelPreflight
 	var delegate objc.ID
 	if r.Preflight {
@@ -400,11 +398,11 @@ func (s *surface) saveFile(r driver.SaveRequest, id uint32) {
 		delegate = preflight.delegate(panel)
 	}
 	s.beginFilePanel(panel, func(response int) {
-		defer panel.Send(selRelease)
+		defer ffi.Send(panel, selRelease)
 		if delegate != 0 {
-			panel.Send(selSetDelegate, objc.ID(0))
+			ffi.SendID(panel, selSetDelegate, objc.ID(0))
 			delete(savePanelDelegates, delegate)
-			delegate.Send(selRelease)
+			ffi.Send(delegate, selRelease)
 		}
 		if response != 1 {
 			ev := driver.Event{Kind: driver.EventFiles, Count: id}
@@ -414,7 +412,7 @@ func (s *surface) saveFile(r driver.SaveRequest, id uint32) {
 			s.engine.Dispatch(ev)
 			return
 		}
-		path := apple.GoString(panel.Send(sel("URL")).Send(sel("path")))
+		path := apple.GoString(ffi.GetID(ffi.GetID(panel, sel("URL")), sel("path")))
 		if preflight != nil && path != "" && path == preflight.approved {
 			go func() { s.engine.Dispatch(driver.SaveResult(r, id, path)) }()
 		} else {
@@ -457,14 +455,13 @@ func (s *surface) showPopup(menu objc.ID, p driver.Point, id uint32) {
 	}
 	if s.popup == menu && !finished {
 		s.tracking = true
-		menu.Send(sel("popUpMenuPositioningItem:atLocation:inView:"), objc.ID(0),
-			apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, s.native)
+		ffi.SendIDPointID(menu, sel("popUpMenuPositioningItem:atLocation:inView:"), objc.ID(0), apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, s.native)
 		s.tracking = false
 	}
 	if s.popup == menu {
 		s.popup = 0
 	}
-	menu.Send(selRelease)
+	ffi.Send(menu, selRelease)
 	// The chosen item's action is sent before the menu returns.
 	s.engine.Dispatch(driver.Event{Kind: driver.EventMenuClosed, Count: id})
 	s.drainNextPopups()
@@ -473,14 +470,14 @@ func (s *surface) showPopup(menu objc.ID, p driver.Point, id uint32) {
 // closePopup closes the context menu that tracks, if any.
 func (s *surface) closePopup() {
 	if s.popup != 0 {
-		s.popup.Send(sel("cancelTrackingWithoutAnimation"))
+		ffi.Send(s.popup, sel("cancelTrackingWithoutAnimation"))
 		s.popup = 0
 	}
 }
 
 // setAppearance shows the app, AppKit's own chrome and the views it
 // hosts in a, or in the system's appearance.
-func setAppearance(a driver.Appearance) { nsApp().Send(sel("setAppearance:"), nsAppearance(a)) }
+func setAppearance(a driver.Appearance) { ffi.SendID(nsApp(), sel("setAppearance:"), nsAppearance(a)) }
 
 // applyAppearance shows the surface in the appearance the app forces:
 // the whole app when it runs alone, else its view, in the one the host
@@ -498,10 +495,10 @@ func (s *surface) applyAppearance() {
 		a = s.host
 	}
 	app := nsAppearance(a)
-	s.native.Send(selSetAppearance, app)
+	ffi.SendID(s.native, selSetAppearance, app)
 	for _, p := range overlayPanels {
 		if p.s == s && p.panel != 0 {
-			p.panel.Send(selSetAppearance, app)
+			ffi.SendID(p.panel, selSetAppearance, app)
 		}
 	}
 }
@@ -510,21 +507,23 @@ func (s *surface) applyAppearance() {
 func nsAppearance(a driver.Appearance) objc.ID {
 	switch a {
 	case driver.AppearanceLight:
-		return objc.ID(apple.Class("NSAppearance")).Send(sel("appearanceNamed:"), apple.NSString("NSAppearanceNameAqua"))
+		return ffi.GetIDOfID(objc.ID(apple.Class("NSAppearance")), sel("appearanceNamed:"), apple.NSString("NSAppearanceNameAqua"))
 	case driver.AppearanceDark:
-		return objc.ID(apple.Class("NSAppearance")).Send(sel("appearanceNamed:"), apple.NSString("NSAppearanceNameDarkAqua"))
+		return ffi.GetIDOfID(objc.ID(apple.Class("NSAppearance")), sel("appearanceNamed:"), apple.NSString("NSAppearanceNameDarkAqua"))
 	}
 	return 0
 }
 
-func nsApp() objc.ID { return objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication")) }
+func nsApp() objc.ID {
+	return ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+}
 
 // setWindowFrame moves and sizes the window. f's corner is from the main
 // screen's top left, y down, and AppKit's frames from its bottom left, y
 // up, so the top edge stays where it is unless f moves it.
 func (s *surface) setWindowFrame(f driver.WindowFrame) {
 	w := s.window
-	frame := objc.Send[apple.CGRect](w, sel("frame"))
+	frame := ffi.GetRect(w, sel("frame"))
 	top := frame.Origin.Y + frame.Size.Height
 	if f.Width > 0 {
 		frame.Size.Width = float64(f.Width)
@@ -534,16 +533,16 @@ func (s *surface) setWindowFrame(f driver.WindowFrame) {
 	}
 	if s.kind != driver.SurfacePanel {
 		// AppKit limits only the user's resizes.
-		content := objc.Send[apple.CGRect](w, sel("contentRectForFrameRect:"), frame).Size
+		content := ffi.GetRectOfRect(w, sel("contentRectForFrameRect:"), frame).Size
 		size := driver.Size{Width: driver.Points(content.Width), Height: driver.Points(content.Height)}
 		fit := s.constraints.Clamp(size)
 		frame.Size.Width += float64(fit.Width - size.Width)
 		frame.Size.Height += float64(fit.Height - size.Height)
 	}
 	if f.Move {
-		screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-		if objc.Send[uint](screens, sel("count")) > 0 {
-			main := objc.Send[apple.CGRect](screens.Send(sel("objectAtIndex:"), uint(0)), sel("frame"))
+		screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+		if ffi.GetUint(screens, sel("count")) > 0 {
+			main := ffi.GetRect(ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(0)), sel("frame"))
 			top = main.Origin.Y + main.Size.Height - float64(f.Y)
 			frame.Origin.X = main.Origin.X + float64(f.X)
 		}
@@ -557,7 +556,7 @@ func (s *surface) setWindowFrame(f driver.WindowFrame) {
 		s.setPanelFrame(frame, f.Animated, time.Now())
 		return
 	}
-	w.Send(sel("setFrame:display:animate:"), frame, true, f.Animated)
+	ffi.SendRectBoolBool(w, sel("setFrame:display:animate:"), frame, true, f.Animated)
 }
 
 // windowFrame returns the window's frame from the main screen's top left,
@@ -575,7 +574,7 @@ func screenWindowFrame(window objc.ID) driver.WindowFrame {
 	if window == 0 {
 		return driver.WindowFrame{}
 	}
-	frame := objc.Send[apple.CGRect](window, sel("frame"))
+	frame := ffi.GetRect(window, sel("frame"))
 	screens := screenFrames("frame")
 	if len(screens) == 0 {
 		return driver.WindowFrame{}
@@ -589,10 +588,10 @@ func screenWindowFrame(window objc.ID) driver.WindowFrame {
 // screenFrames returns each screen's rectangle named by selector, the
 // main screen first, in AppKit's coordinates.
 func screenFrames(selector string) []apple.CGRect {
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-	frames := make([]apple.CGRect, objc.Send[uint](screens, sel("count")))
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+	frames := make([]apple.CGRect, ffi.GetUint(screens, sel("count")))
 	for i := range frames {
-		frames[i] = objc.Send[apple.CGRect](screens.Send(sel("objectAtIndex:"), uint(i)), sel(selector))
+		frames[i] = ffi.GetRect(ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(i)), sel(selector))
 	}
 	return frames
 }
@@ -604,21 +603,21 @@ func displays() []driver.DisplayInfo {
 }
 
 func displaySnapshot(current objc.ID) ([]driver.DisplayInfo, string) {
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-	count := objc.Send[uint](screens, sel("count"))
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+	count := ffi.GetUint(screens, sel("count"))
 	if count == 0 {
 		return nil, ""
 	}
-	primary := screens.Send(sel("objectAtIndex:"), uint(0))
-	primaryFrame := objc.Send[apple.CGRect](primary, sel("frame"))
+	primary := ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(0))
+	primaryFrame := ffi.GetRect(primary, sel("frame"))
 	top := primaryFrame.Origin.Y + primaryFrame.Size.Height
 	out := make([]driver.DisplayInfo, 0, count)
 	currentID := ""
 	currentNumber := screenNumber(current)
 	for i := range count {
-		screen := screens.Send(sel("objectAtIndex:"), i)
-		frame := objc.Send[apple.CGRect](screen, sel("frame"))
-		visible := objc.Send[apple.CGRect](screen, sel("visibleFrame"))
+		screen := ffi.GetIDOfUint(screens, sel("objectAtIndex:"), i)
+		frame := ffi.GetRect(screen, sel("frame"))
+		visible := ffi.GetRect(screen, sel("visibleFrame"))
 		number := screenNumber(screen)
 		id := strconv.FormatUint(uint64(number), 10)
 		if number == 0 {
@@ -634,7 +633,7 @@ func displaySnapshot(current objc.ID) ([]driver.DisplayInfo, string) {
 		}
 		out = append(out, driver.DisplayInfo{
 			ID: id, Frame: point(frame), VisibleFrame: point(visible),
-			Scale: float32(objc.Send[float64](screen, sel("backingScaleFactor"))), Main: screen == primary,
+			Scale: float32(ffi.GetFloat(screen, sel("backingScaleFactor"))), Main: screen == primary,
 			RefreshRate: rate, MaxRefreshRate: maximum,
 			HDR: hdr, HDRSupported: hdrSupported, HDRHeadroom: hdrHeadroom,
 		})
@@ -647,8 +646,8 @@ func screenWideColor(screen objc.ID) bool {
 		return false
 	}
 	const nsDisplayGamutP3 = 2
-	if objc.Send[bool](screen, sel("respondsToSelector:"), sel("canRepresentDisplayGamut:")) {
-		return objc.Send[bool](screen, sel("canRepresentDisplayGamut:"), int64(nsDisplayGamutP3))
+	if ffi.GetBoolOfSel(screen, sel("respondsToSelector:"), sel("canRepresentDisplayGamut:")) {
+		return ffi.GetBoolOfInt(screen, sel("canRepresentDisplayGamut:"), int(nsDisplayGamutP3))
 	}
 	return false
 }
@@ -658,11 +657,11 @@ func screenHDR(screen objc.ID) (hdr, supported bool, headroom float32) {
 		return false, false, 0
 	}
 	var cur, pot float64
-	if objc.Send[bool](screen, sel("respondsToSelector:"), sel("maximumExtendedDynamicRangeColorComponentValue")) {
-		cur = objc.Send[float64](screen, sel("maximumExtendedDynamicRangeColorComponentValue"))
+	if ffi.GetBoolOfSel(screen, sel("respondsToSelector:"), sel("maximumExtendedDynamicRangeColorComponentValue")) {
+		cur = ffi.GetFloat(screen, sel("maximumExtendedDynamicRangeColorComponentValue"))
 	}
-	if objc.Send[bool](screen, sel("respondsToSelector:"), sel("maximumPotentialExtendedDynamicRangeColorComponentValue")) {
-		pot = objc.Send[float64](screen, sel("maximumPotentialExtendedDynamicRangeColorComponentValue"))
+	if ffi.GetBoolOfSel(screen, sel("respondsToSelector:"), sel("maximumPotentialExtendedDynamicRangeColorComponentValue")) {
+		pot = ffi.GetFloat(screen, sel("maximumPotentialExtendedDynamicRangeColorComponentValue"))
 	}
 	if cur > 0 {
 		headroom = float32(cur)
@@ -673,17 +672,17 @@ func screenHDR(screen objc.ID) (hdr, supported bool, headroom float32) {
 }
 
 func screenNumber(screen objc.ID) uint32 {
-	number := screen.Send(sel("deviceDescription")).Send(sel("objectForKey:"), apple.NSString("NSScreenNumber"))
-	return objc.Send[uint32](number, sel("unsignedIntValue"))
+	number := ffi.GetIDOfID(ffi.GetID(screen, sel("deviceDescription")), sel("objectForKey:"), apple.NSString("NSScreenNumber"))
+	return uint32(ffi.GetUint(number, sel("unsignedIntValue")))
 }
 
 func screenDisplayID(screen objc.ID, index uint) string {
-	description := screen.Send(sel("deviceDescription"))
-	number := description.Send(sel("objectForKey:"), apple.NSString("NSScreenNumber"))
+	description := ffi.GetID(screen, sel("deviceDescription"))
+	number := ffi.GetIDOfID(description, sel("objectForKey:"), apple.NSString("NSScreenNumber"))
 	if number == 0 {
 		return strconv.FormatUint(uint64(index), 10)
 	}
-	return strconv.FormatUint(objc.Send[uint64](number, sel("unsignedLongLongValue")), 10)
+	return strconv.FormatUint(uint64(ffi.GetUint(number, sel("unsignedLongLongValue"))), 10)
 }
 
 // usableScreens returns what the screens leave windows, past the menu bar
@@ -723,9 +722,9 @@ func (s *surface) setLevel(level driver.WindowLevel) {
 	w := s.window
 	switch level {
 	case driver.WindowLevelFloating:
-		w.Send(sel("setLevel:"), levelFloating)
+		ffi.SendInt(w, sel("setLevel:"), levelFloating)
 	case driver.WindowLevelScreenSaver:
-		w.Send(sel("setLevel:"), levelScreenSaver)
+		ffi.SendInt(w, sel("setLevel:"), levelScreenSaver)
 	case driver.WindowLevelDesktop:
 		if cgWindowLevelForKey == nil {
 			cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW)
@@ -734,9 +733,9 @@ func (s *surface) setLevel(level driver.WindowLevel) {
 			}
 			purego.RegisterLibFunc(&cgWindowLevelForKey, cg, "CGWindowLevelForKey")
 		}
-		w.Send(sel("setLevel:"), int(cgWindowLevelForKey(desktopIconLevelKey)))
+		ffi.SendInt(w, sel("setLevel:"), int(cgWindowLevelForKey(desktopIconLevelKey)))
 	default:
-		w.Send(sel("setLevel:"), levelNormal)
+		ffi.SendInt(w, sel("setLevel:"), levelNormal)
 	}
 	s.level = level
 	s.applySpaces()
@@ -754,7 +753,7 @@ func (s *surface) applySpaces() {
 	if w == 0 {
 		return
 	}
-	behavior := objc.Send[uint](w, sel("collectionBehavior")) &^
+	behavior := ffi.GetUint(w, sel("collectionBehavior")) &^
 		(joinAllSpaces | stationary | ignoresCycle | fullScreenAuxiliary | fullScreenNone)
 	switch {
 	case s.level == driver.WindowLevelDesktop:
@@ -783,7 +782,7 @@ func (s *surface) applySpaces() {
 		// SkipTaskbar keeps the window out of Cmd-` cycling too.
 		behavior |= ignoresCycle
 	}
-	w.Send(sel("setCollectionBehavior:"), behavior)
+	ffi.SendUint(w, sel("setCollectionBehavior:"), behavior)
 }
 
 // orderFront shows the window, restored when minimized or the app was
@@ -794,19 +793,19 @@ func (s *surface) orderFront() {
 	}
 	defer s.syncChildWindows()
 	w := s.window
-	if objc.Send[bool](w, sel("isMiniaturized")) {
-		w.Send(sel("deminiaturize:"), objc.ID(0))
+	if ffi.GetBool(w, sel("isMiniaturized")) {
+		ffi.SendID(w, sel("deminiaturize:"), objc.ID(0))
 	}
 	if s.test != nil {
 		// In front, as a user sees it, but without taking the keyboard from the app the user works in.
-		w.Send(sel("orderFrontRegardless"))
-		w.Send(sel("makeKeyWindow"))
+		ffi.Send(w, sel("orderFrontRegardless"))
+		ffi.Send(w, sel("makeKeyWindow"))
 		s.refresh()
 		return
 	}
-	nsApp().Send(sel("unhide:"), objc.ID(0))
+	ffi.SendID(nsApp(), sel("unhide:"), objc.ID(0))
 	activateApp()
-	w.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+	ffi.SendID(w, sel("makeKeyAndOrderFront:"), objc.ID(0))
 }
 
 // osVersion returns macOS's version.
@@ -814,35 +813,35 @@ func osVersion() driver.OSVersion { return apple.OSVersion() }
 
 // pickScreenColor shows the system's color sampler, answering id.
 func (s *surface) pickScreenColor(id uint32) {
-	sampler := objc.ID(apple.Class("NSColorSampler")).Send(sel("alloc")).Send(sel("init"))
+	sampler := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSColorSampler")), sel("alloc")), sel("init"))
 	done := objcblock.New(func(_ objc.Block, color objc.ID) {
-		defer sampler.Send(selRelease)
+		defer ffi.Send(sampler, selRelease)
 		if color == 0 {
 			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id})
 			return
 		}
-		srgb := objc.ID(apple.Class("NSColorSpace")).Send(sel("sRGBColorSpace"))
-		c := color.Send(sel("colorUsingColorSpace:"), srgb)
+		srgb := ffi.GetID(objc.ID(apple.Class("NSColorSpace")), sel("sRGBColorSpace"))
+		c := ffi.GetIDOfID(color, sel("colorUsingColorSpace:"), srgb)
 		part := func(name string) uint32 {
-			v := objc.Send[float64](c, sel(name))
+			v := ffi.GetFloat(c, sel(name))
 			return uint32(max(min(v, 1), 0)*255 + 0.5)
 		}
 		packed := part("redComponent")<<24 | part("greenComponent")<<16 | part("blueComponent")<<8 | part("alphaComponent")
 		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Finished: true, Data: driver.Color(packed)})
 	})
-	sampler.Send(sel("showSamplerWithSelectionHandler:"), done)
+	ffi.SendBlock(sampler, sel("showSamplerWithSelectionHandler:"), done)
 	done.Release()
 }
 
 // cursorPoint maps AppKit's location to the same primary-screen coordinates
 // as displays and the anchor accepted by Window.ShowAt.
 func cursorPoint() (driver.Point, bool) {
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-	if objc.Send[uint](screens, sel("count")) == 0 {
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+	if ffi.GetUint(screens, sel("count")) == 0 {
 		return driver.Point{}, false
 	}
-	primary := objc.Send[apple.CGRect](screens.Send(sel("objectAtIndex:"), uint(0)), sel("frame"))
-	mouse := objc.Send[apple.CGPoint](objc.ID(apple.Class("NSEvent")), sel("mouseLocation"))
+	primary := ffi.GetRect(ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(0)), sel("frame"))
+	mouse := ffi.GetPoint(objc.ID(apple.Class("NSEvent")), sel("mouseLocation"))
 	return driver.Point{
 		X: driver.Points(mouse.X - primary.Origin.X),
 		Y: driver.Points(primary.Origin.Y + primary.Size.Height - mouse.Y),

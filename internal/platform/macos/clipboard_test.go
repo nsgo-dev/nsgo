@@ -14,17 +14,18 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestNativeClipboardItems(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
+		pb := ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("pasteboardWithUniqueName"))
 		if pb == 0 {
 			t.Error("cannot create a named pasteboard")
 			return
 		}
-		defer pb.Send(sel("releaseGlobally"))
+		defer ffi.Send(pb, sel("releaseGlobally"))
 
 		items := []driver.ClipboardItem{
 			{Representations: []driver.ClipboardRepresentation{
@@ -57,7 +58,7 @@ func TestNativeClipboardItems(t *testing.T) {
 			}
 		}
 		setClipboardText(pb, "temporary")
-		if got := apple.GoString(pb.Send(sel("stringForType:"), apple.NSString(pasteboardText))); got != "temporary" {
+		if got := apple.GoString(ffi.GetIDOfID(pb, sel("stringForType:"), apple.NSString(pasteboardText))); got != "temporary" {
 			t.Errorf("temporary text = %q", got)
 		}
 		temporary := pasteboardChangeCount(pb)
@@ -87,12 +88,12 @@ func TestNativeClipboardFiles(t *testing.T) {
 	}
 	onMain(func() {
 		loadAppKit()
-		pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
+		pb := ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("pasteboardWithUniqueName"))
 		if pb == 0 {
 			t.Error("cannot create a named pasteboard")
 			return
 		}
-		defer pb.Send(sel("releaseGlobally"))
+		defer ffi.Send(pb, sel("releaseGlobally"))
 
 		setClipboardText(pb, "before")
 		if err := writeClipboardFiles(pb, paths); err != nil {
@@ -115,12 +116,12 @@ func TestNativeClipboardFiles(t *testing.T) {
 func TestNativeFormulaClipboardMIME(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
+		pb := ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("pasteboardWithUniqueName"))
 		if pb == 0 {
 			t.Error("cannot create a named pasteboard")
 			return
 		}
-		defer pb.Send(sel("releaseGlobally"))
+		defer ffi.Send(pb, sel("releaseGlobally"))
 
 		const (
 			plain  = "$E=mc^2$"
@@ -136,7 +137,7 @@ func TestNativeFormulaClipboardMIME(t *testing.T) {
 			t.Errorf("writeClipboardItems(MIME): %v", err)
 			return
 		}
-		if got := apple.GoString(pb.Send(sel("stringForType:"), apple.NSString(pasteboardText))); got != plain {
+		if got := apple.GoString(ffi.GetIDOfID(pb, sel("stringForType:"), apple.NSString(pasteboardText))); got != plain {
 			t.Errorf("plain text = %q, want %q", got, plain)
 		}
 		saved, err := readClipboardItems(pb)
@@ -176,18 +177,18 @@ func TestNativeFormulaClipboardMIME(t *testing.T) {
 func TestNativeSensitiveClipboard(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
+		pb := ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("pasteboardWithUniqueName"))
 		if pb == 0 {
 			t.Error("cannot create a named pasteboard")
 			return
 		}
-		defer pb.Send(sel("releaseGlobally"))
+		defer ffi.Send(pb, sel("releaseGlobally"))
 
 		var w pasteboardWrite
 		if err := w.setClipboard(pb, "s3cret", true); err != nil {
 			t.Errorf("the sensitive write failed: %v", err)
 		}
-		if got := apple.GoString(pb.Send(sel("stringForType:"), apple.NSString(pasteboardText))); got != "s3cret" {
+		if got := apple.GoString(ffi.GetIDOfID(pb, sel("stringForType:"), apple.NSString(pasteboardText))); got != "s3cret" {
 			t.Errorf("text = %q", got)
 		}
 		for _, marker := range []string{pasteboardConcealed, pasteboardTransient} {
@@ -203,7 +204,7 @@ func TestNativeSensitiveClipboard(t *testing.T) {
 		w.setClipboard(pb, "s3cret", true)
 		setClipboardText(pb, "the user's copy")
 		w.clearClipboard(pb, "s3cret")
-		if got := apple.GoString(pb.Send(sel("stringForType:"), apple.NSString(pasteboardText))); got != "the user's copy" {
+		if got := apple.GoString(ffi.GetIDOfID(pb, sel("stringForType:"), apple.NSString(pasteboardText))); got != "the user's copy" {
 			t.Errorf("the expiry cleared a later copy: %q", got)
 		}
 

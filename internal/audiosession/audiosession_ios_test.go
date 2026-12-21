@@ -7,13 +7,14 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // sessionCategory reads the session's category, loading AVFAudio first.
 func sessionCategory() string {
 	constant("AVAudioSessionCategoryAmbient")
-	shared := objc.ID(objc.GetClass("AVAudioSession")).Send(sel("sharedInstance"))
-	return objc.Send[string](shared.Send(sel("category")), sel("UTF8String"))
+	shared := ffi.GetID(objc.ID(ffi.GetClass("AVAudioSession")), sel("sharedInstance"))
+	return ffi.GoString(ffi.GetID(shared, sel("category")))
 }
 
 // A Playback hold sets the session's Playback category, which the Ring/Silent switch does not silence, and releasing it gives back the category from before.

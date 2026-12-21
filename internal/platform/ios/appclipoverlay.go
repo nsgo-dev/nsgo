@@ -9,6 +9,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -60,12 +61,12 @@ func (s *surface) appClipOverlay(it driver.MountItem) {
 	if it.Value == "bottom-raised" {
 		position = 1
 	}
-	config := configClass.Send(selAlloc).Send(sel("initWithPosition:"), position)
+	config := ffi.GetIDOfUintptr(ffi.GetID(configClass, selAlloc), sel("initWithPosition:"), position)
 	if config == 0 {
 		return
 	}
-	overlay := overlayClass.Send(selAlloc).Send(sel("initWithConfiguration:"), config)
-	config.Send(selRelease)
+	overlay := ffi.GetIDOfID(ffi.GetID(overlayClass, selAlloc), sel("initWithConfiguration:"), config)
+	ffi.Send(config, selRelease)
 	if overlay == 0 {
 		return
 	}
@@ -73,10 +74,10 @@ func (s *surface) appClipOverlay(it driver.MountItem) {
 		previous.dismissAppClipOverlay()
 	}
 	s.dismissAppClipOverlay()
-	scene.Send(sel("retain"))
+	ffi.Send(scene, sel("retain"))
 	s.appClipOffer = appClipOffer{id: it.Count, overlay: overlay, scene: scene}
 	appClipOfferOwners[scene] = s
-	overlay.Send(sel("presentInScene:"), scene)
+	ffi.SendID(overlay, sel("presentInScene:"), scene)
 }
 
 // Only the currently owned offer may dismiss StoreKit's scene-wide UI. Scope cleanup sends its request ID, so a stale cleanup cannot hide a newer recommendation from another scope.
@@ -90,9 +91,9 @@ func (s *surface) dismissAppClipOverlay() {
 	if appClipOfferOwners[old.scene] == s {
 		delete(appClipOfferOwners, old.scene)
 		if overlayClass != 0 && old.scene != 0 {
-			overlayClass.Send(sel("dismissOverlayInScene:"), old.scene)
+			ffi.SendID(overlayClass, sel("dismissOverlayInScene:"), old.scene)
 		}
 	}
-	old.overlay.Send(selRelease)
-	old.scene.Send(selRelease)
+	ffi.Send(old.overlay, selRelease)
+	ffi.Send(old.scene, selRelease)
 }

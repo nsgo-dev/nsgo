@@ -13,6 +13,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shader"
 )
 
@@ -55,7 +56,7 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	if tex == 0 {
 		t.Fatal("no texture")
 	}
-	defer tex.Send(selRelease)
+	defer ffi.Send(tex, selRelease)
 	const w, h = 8, 4
 	lanes := []float64{w, h, 1, 4, 2, 0.5}
 	pix := drawMetal(t, ir, lanes, []objc.ID{tex}, w, h)
@@ -89,7 +90,7 @@ func TestShaderPixelsUpdateTheirTexture(t *testing.T) {
 		out := l.render.uploads
 		l.render.uploads = nil
 		for tex := range out {
-			tex.Send(selRelease)
+			ffi.Send(tex, selRelease)
 		}
 		return out
 	}
@@ -149,10 +150,10 @@ func TestShaderRenderScaleShrinksTheDrawable(t *testing.T) {
 	l.Resize(100, 50, 2)
 	check := func(want CGSize, scale float64) {
 		t.Helper()
-		if got := objc.Send[CGSize](l.Layer, sel("drawableSize")); got != want {
+		if got := ffi.GetSize(l.Layer, sel("drawableSize")); got != want {
 			t.Errorf("drawable = %v, want %v", got, want)
 		}
-		if got := objc.Send[float64](l.Layer, sel("contentsScale")); got != scale || l.drawn != scale {
+		if got := ffi.GetFloat(l.Layer, sel("contentsScale")); got != scale || l.drawn != scale {
 			t.Errorf("contents scale = %v, drawn at %v, want %v", got, l.drawn, scale)
 		}
 	}

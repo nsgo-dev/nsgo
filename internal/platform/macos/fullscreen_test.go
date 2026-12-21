@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestApplySpacesFullScreenBehavior(t *testing.T) {
@@ -36,22 +37,22 @@ func TestSetDockFalsePreservesFullScreenPrimary(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		app := nsApp()
-		app.Send(sel("setActivationPolicy:"), policyRegular)
+		ffi.SendInt(app, sel("setActivationPolicy:"), policyRegular)
 
 		win := newTestNSWindow()
-		defer win.Send(selRelease)
+		defer ffi.Send(win, selRelease)
 
 		s := &surface{window: win, showFirst: true}
 		s.applySpaces()
-		if got := objc.Send[uint](win, sel("collectionBehavior")); got&fullScreenPrimary == 0 {
+		if got := ffi.GetUint(win, sel("collectionBehavior")); got&fullScreenPrimary == 0 {
 			t.Fatalf("regular-app window lacks fullScreenPrimary before setDock(false): %#x", got)
 		}
 
 		setDock(false)
-		if got := objc.Send[int](app, sel("activationPolicy")); got != policyAccessory {
+		if got := ffi.GetInt(app, sel("activationPolicy")); got != policyAccessory {
 			t.Fatalf("activation policy after setDock(false) = %d, want accessory (%d)", got, policyAccessory)
 		}
-		if got := objc.Send[uint](win, sel("collectionBehavior")); got&fullScreenPrimary == 0 {
+		if got := ffi.GetUint(win, sel("collectionBehavior")); got&fullScreenPrimary == 0 {
 			t.Fatalf("existing window lost fullScreenPrimary after setDock(false): %#x", got)
 		}
 		s.fullScreenTransition = fullScreenTransition{}
@@ -65,9 +66,8 @@ func TestSetDockFalsePreservesFullScreenPrimary(t *testing.T) {
 }
 
 func newTestNSWindow() objc.ID {
-	win := objc.ID(apple.Class("NSWindow")).Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(0, 0, 200, 100), uint(styleTitled|styleResizable), uint(2), false)
-	win.Send(sel("setReleasedWhenClosed:"), false)
+	win := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), sel("alloc")), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 200, 100), uint(styleTitled|styleResizable), uint(2), false)
+	ffi.SendBool(win, sel("setReleasedWhenClosed:"), false)
 	return win
 }
 
@@ -75,10 +75,10 @@ func exerciseApplySpacesFullScreenBehavior(t *testing.T) {
 	t.Helper()
 	loadAppKit()
 	win := newTestNSWindow()
-	defer win.Send(selRelease)
+	defer ffi.Send(win, selRelease)
 
 	const managed = joinAllSpaces | moveToActiveSpace | stationary | ignoresCycle | fullScreenPrimary | fullScreenAuxiliary | fullScreenNone
-	behavior := func() uint { return objc.Send[uint](win, sel("collectionBehavior")) & managed }
+	behavior := func() uint { return ffi.GetUint(win, sel("collectionBehavior")) & managed }
 
 	// showFirst lets setFullScreen record accepted requests in next without
 	// invoking toggleFullScreen: on an offscreen window.
@@ -150,16 +150,16 @@ func exerciseApplySpacesFullScreenBehavior(t *testing.T) {
 		otherWin := newTestNSWindow()
 		other := &surface{window: otherWin, kind: tc.kind, embedded: tc.embedded, showFirst: true}
 		other.applySpaces()
-		got := objc.Send[uint](otherWin, sel("collectionBehavior"))
+		got := ffi.GetUint(otherWin, sel("collectionBehavior"))
 		if got&fullScreenPrimary != 0 {
-			otherWin.Send(selRelease)
+			ffi.Send(otherWin, selRelease)
 			t.Fatalf("%s: unexpected fullScreenPrimary in collectionBehavior %#x", tc.name, got)
 		}
 		other.setFullScreen(true, "")
 		if other.fullScreenTransition.next != nil || other.fullScreenTransition.busy {
-			otherWin.Send(selRelease)
+			ffi.Send(otherWin, selRelease)
 			t.Fatalf("%s: setFullScreen(true) was not rejected: %+v", tc.name, other.fullScreenTransition)
 		}
-		otherWin.Send(selRelease)
+		ffi.Send(otherWin, selRelease)
 	}
 }

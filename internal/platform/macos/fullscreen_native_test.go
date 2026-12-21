@@ -10,12 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego/objc"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestAccessoryWindowFullScreenNative(t *testing.T) {
@@ -86,21 +85,21 @@ func exerciseAccessoryFullScreen(t *testing.T, mounted <-chan *core.Scope) error
 	var s *surface
 	if !await(func() bool {
 		app := nsApp()
-		s = windowSurface(app.Send(sel("keyWindow")))
-		return objc.Send[bool](app, sel("isActive")) && s != nil && !s.showFirst && objc.Send[bool](s.window, sel("isVisible"))
+		s = windowSurface(ffi.GetID(app, sel("keyWindow")))
+		return ffi.GetBool(app, sel("isActive")) && s != nil && !s.showFirst && ffi.GetBool(s.window, sel("isVisible"))
 	}) {
 		return fmt.Errorf("the fixture did not open a key window in a live AppKit session")
 	}
 	cx := <-mounted
 
-	fullScreen := func() bool { return objc.Send[uint](s.window, selStyleMask)&maskFullScreen != 0 }
+	fullScreen := func() bool { return ffi.GetUint(s.window, selStyleMask)&maskFullScreen != 0 }
 	if !await(func() bool {
-		if got := objc.Send[int](nsApp(), sel("activationPolicy")); got != policyAccessory {
+		if got := ffi.GetInt(nsApp(), sel("activationPolicy")); got != policyAccessory {
 			t.Errorf("activation policy = %d, want accessory", got)
 		}
 		const roles = fullScreenPrimary | fullScreenAuxiliary | fullScreenNone
 		const mask = roles | joinAllSpaces | ignoresCycle
-		behavior := func() uint { return objc.Send[uint](s.window, sel("collectionBehavior")) }
+		behavior := func() uint { return ffi.GetUint(s.window, sel("collectionBehavior")) }
 		if got := behavior(); got&fullScreenPrimary == 0 {
 			t.Errorf("new accessory window is not full screen primary: %#x", got)
 		}

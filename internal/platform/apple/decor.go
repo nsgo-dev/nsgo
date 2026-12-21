@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // What a CALayer's own properties cannot draw goes into sublayers made on demand, as NSH's decor does: corners of different radii take a shape layer for the fill and a mask for clipping, while one radius, circular or continuous, is the layer's own corner radius and curve; dashed borders and outlines a stroked shape; each shadow a layer of its own with a shadow path; each gradient a CAGradientLayer. Fills, gradients and inset shadows sit below the view's content (a content layer's zPosition is -1) and its children, outer shadows below them, borders above the content and outlines above everything. A layer that clips its children clips these too, as it clips its own shadow, so a view that draws them outside its box clips its children in a holder (clip.go).
@@ -145,16 +146,16 @@ func boxPath(x, y, w, h float64, corners driver.Corners, continuous bool) uintpt
 // newLayer returns a new layer of class, at z under host's other layers
 // of higher z; host keeps it.
 func newLayer(host objc.ID, class string, z float64) objc.ID {
-	l := objc.ID(Class(class)).Send(selNew)
-	l.Send(selSetZPos, Z(z))
-	host.Send(selInsertSublayer, l, uint32(0))
-	l.Send(selRelease)
+	l := ffi.GetID(objc.ID(Class(class)), selNew)
+	ffi.SendFloat(l, selSetZPos, Z(z))
+	ffi.SendIDUint(host, selInsertSublayer, l, 0)
+	ffi.Send(l, selRelease)
 	return l
 }
 
 func drop(l *objc.ID) {
 	if *l != 0 {
-		l.Send(selRemoveFromSuper)
+		ffi.Send(*l, selRemoveFromSuper)
 		*l = 0
 	}
 }
@@ -168,9 +169,9 @@ func dropAll(ls *[]objc.ID) {
 
 // numbers returns a new autoreleased NSArray of NSNumbers.
 func numbers(vs ...float64) objc.ID {
-	a := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	a := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	for _, v := range vs {
-		a.Send(selAddObject, objc.ID(Class("NSNumber")).Send(selNumberWithDouble, v))
+		ffi.SendID(a, selAddObject, ffi.GetIDOfFloat(objc.ID(Class("NSNumber")), selNumberWithDouble, v))
 	}
 	return a
 }
@@ -235,7 +236,7 @@ func FollowBounds(layer objc.ID) {
 	if d == nil && r == nil {
 		return
 	}
-	b := objc.Send[CGRect](layer, selBounds)
+	b := ffi.GetRect(layer, selBounds)
 	if d != nil && d.at != b.Origin {
 		WithoutAnimation(func() { d.follow(b.Origin) })
 	}
@@ -243,7 +244,7 @@ func FollowBounds(layer objc.ID) {
 		WithoutAnimation(func() {
 			for _, side := range r.sides {
 				if side != 0 {
-					side.Send(selSetFrame, b)
+					ffi.SendRect(side, selSetFrame, b)
 				}
 			}
 		})
@@ -264,7 +265,7 @@ func ForgetDecor(layer objc.ID) {
 // release releases a layer d owns.
 func release(l *objc.ID) {
 	if *l != 0 {
-		l.Send(selRelease)
+		ffi.Send(*l, selRelease)
 		*l = 0
 	}
 }
@@ -272,7 +273,7 @@ func release(l *objc.ID) {
 // layout draws d for layer's bounds.
 func (d *decor) layout(layer objc.ID) {
 	vs := &d.vs
-	b := objc.Send[CGRect](layer, selBounds)
+	b := ffi.GetRect(layer, selBounds)
 	w, h := b.Size.Width, b.Size.Height
 	size := driver.Size{Width: driver.Points(w), Height: driver.Points(h)}
 	radii := vs.Radii(size)
@@ -292,8 +293,8 @@ func (d *decor) layout(layer objc.ID) {
 		d.layoutClipPath(e.ClipPath, w, h)
 		d.chainMasks(layer)
 		d.layoutFilters(layer, e.Filters)
-		layer.Send(selSetDoubleSided, !vs.BackfaceHidden)
-		layer.Send(selSetCompositing, blendFilter(vs.BlendMode))
+		ffi.SendBool(layer, selSetDoubleSided, !vs.BackfaceHidden)
+		ffi.SendID(layer, selSetCompositing, blendFilter(vs.BlendMode))
 		d.layoutPerspective(layer, w, h)
 		// Laid out at the origin; then on the box.
 		d.at = CGPoint{}
@@ -318,14 +319,14 @@ func (d *decor) follow(at CGPoint) {
 	ls := append([]objc.ID{d.fill, d.cover, d.insets, d.stroke, d.outline, m}, d.gradients...)
 	for _, l := range d.shadows {
 		// Inset shadows in the holder move with it.
-		if l.Send(selSuperlayer) != d.insets {
+		if ffi.GetID(l, selSuperlayer) != d.insets {
 			ls = append(ls, l)
 		}
 	}
 	for _, l := range ls {
 		if l != 0 {
-			p := objc.Send[CGPoint](l, selPosition)
-			l.Send(selSetPosition, CGPoint{X: p.X + dx, Y: p.Y + dy})
+			p := ffi.GetPoint(l, selPosition)
+			ffi.SendPoint(l, selSetPosition, CGPoint{X: p.X + dx, Y: p.Y + dy})
 		}
 	}
 }
@@ -334,15 +335,15 @@ func (d *decor) follow(at CGPoint) {
 // where they fit: Core Animation's need about 1.53 times their radius of
 // straight edge, and a circle or a pill is circular anyway, as in NSH.
 func setCorners(layer objc.ID, r driver.Points, masked uint, continuous bool, w, h float64) {
-	layer.Send(selSetCornerRadius, float64(r))
+	ffi.SendFloat(layer, selSetCornerRadius, float64(r))
 	if r > 0 {
-		layer.Send(selSetMaskedCorners, masked)
+		ffi.SendUint(layer, selSetMaskedCorners, masked)
 	}
 	curve := "circular"
 	if continuous && float64(r)*1.528 <= min(w, h)/2 {
 		curve = "continuous"
 	}
-	layer.Send(selSetCornerCurve, NSString(curve))
+	ffi.SendID(layer, selSetCornerCurve, NSString(curve))
 }
 
 // FitBackdrop lays backdrop, the blur of a view of style vs and size w by
@@ -353,10 +354,10 @@ func FitBackdrop(backdrop objc.ID, vs *driver.ViewStyle, w, h float64) {
 	in, r := backdropInset(vs)
 	i := float64(in)
 	w, h = max(w-2*i, 0), max(h-2*i, 0)
-	backdrop.Send(selSetFrame, CGRect{Origin: CGPoint{X: i, Y: i}, Size: CGSize{Width: w, Height: h}})
-	layer := backdrop.Send(sel("layer"))
+	ffi.SendRect(backdrop, selSetFrame, CGRect{Origin: CGPoint{X: i, Y: i}, Size: CGSize{Width: w, Height: h}})
+	layer := ffi.GetID(backdrop, sel("layer"))
 	setCorners(layer, max(r-in, 0), 1|2|4|8, vs.ContinuousCorners, w, h)
-	layer.Send(selSetMasksToBounds, r > 0)
+	ffi.SendBool(layer, selSetMasksToBounds, r > 0)
 }
 
 // BackdropRadius is the radius FitBackdrop rounds the backdrop of a view of style vs to, inside its rim.
@@ -405,7 +406,7 @@ func coversShadows(layer objc.ID, vs *driver.ViewStyle, e *driver.Effects, bound
 	tr := vs.Transition
 	animated := (tr.Duration > 0 && bound&(1<<driver.PropBackground) == 0 &&
 		(tr.Properties == 0 || tr.Properties&driver.TransitionBackground != 0)) ||
-		layer.Send(sel("animationForKey:"), NSString("nsgo.backgroundColor")) != 0
+		ffi.GetIDOfID(layer, sel("animationForKey:"), NSString("nsgo.backgroundColor")) != 0
 	return vs.Background&0xff == 0xff && !animated
 }
 
@@ -427,16 +428,16 @@ func (d *decor) layoutShape(layer objc.ID, w, h float64, radii driver.Corners) {
 				d.paintCover(d.covers)
 			}
 			in := float64(inset)
-			d.cover.Send(selSetFrame, CGRect{Origin: CGPoint{X: in, Y: in}, Size: CGSize{Width: w - 2*in, Height: h - 2*in}})
+			ffi.SendRect(d.cover, selSetFrame, CGRect{Origin: CGPoint{X: in, Y: in}, Size: CGSize{Width: w - 2*in, Height: h - 2*in}})
 			setCorners(d.cover, max(r-inset, 0), masked, vs.ContinuousCorners, w-2*in, h-2*in)
 			if d.covers != vs.Background {
 				animate(d.cover, "backgroundColor", d.recolor, false, func() { d.paintCover(vs.Background) })
 			}
 			d.covers = vs.Background
-			layer.Send(selSetBackgroundColor, uintptr(0))
+			ffi.SendUintptr(layer, selSetBackgroundColor, uintptr(0))
 			if rimmed {
 				c := CGColor(rim)
-				layer.Send(selSetBorderColor, c)
+				ffi.SendUintptr(layer, selSetBorderColor, c)
 				Release(c)
 			}
 		} else {
@@ -449,36 +450,36 @@ func (d *decor) layoutShape(layer objc.ID, w, h float64, radii driver.Corners) {
 	d.covers = vs.Background
 	// Shapes draw the corners: the layer's own background and border
 	// would show square corners.
-	layer.Send(selSetCornerRadius, 0.0)
-	layer.Send(selSetBackgroundColor, uintptr(0))
+	ffi.SendFloat(layer, selSetCornerRadius, 0.0)
+	ffi.SendUintptr(layer, selSetBackgroundColor, uintptr(0))
 	path := boxPath(0, 0, w, h, radii, vs.ContinuousCorners)
 	defer Release(path)
 	if vs.Background&0xff != 0 {
 		if d.fill == 0 {
 			d.fill = newLayer(layer, "CAShapeLayer", zFill)
 		}
-		d.fill.Send(selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
+		ffi.SendRect(d.fill, selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
 		if _, inset, rimmed := vs.Rim(); rimmed {
 			in := float64(inset)
 			under := boxPath(in, in, w-2*in, h-2*in, radii.Inset(inset), vs.ContinuousCorners)
 			defer Release(under)
-			d.fill.Send(selSetPath, under)
+			ffi.SendUintptr(d.fill, selSetPath, under)
 		} else {
-			d.fill.Send(selSetPath, path)
+			ffi.SendUintptr(d.fill, selSetPath, path)
 		}
 		c := CGColor(vs.Background)
-		d.fill.Send(selSetFill, c)
+		ffi.SendUintptr(d.fill, selSetFill, c)
 		Release(c)
 	} else {
 		drop(&d.fill)
 	}
 	if vs.Clip {
-		layer.Send(selSetMasksToBounds, false)
+		ffi.SendBool(layer, selSetMasksToBounds, false)
 		if d.clip == 0 {
-			d.clip = objc.ID(Class("CAShapeLayer")).Send(selNew)
+			d.clip = ffi.GetID(objc.ID(Class("CAShapeLayer")), selNew)
 		}
-		d.clip.Send(selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
-		d.clip.Send(selSetPath, path)
+		ffi.SendRect(d.clip, selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
+		ffi.SendUintptr(d.clip, selSetPath, path)
 	} else {
 		d.dropClip(layer)
 	}
@@ -489,12 +490,12 @@ func (d *decor) dropClip(layer objc.ID) {
 	if d.clip == 0 {
 		return
 	}
-	if layer.Send(selMask) == d.clip {
-		layer.Send(selSetMask, objc.ID(0))
+	if ffi.GetID(layer, selMask) == d.clip {
+		ffi.SendID(layer, selSetMask, objc.ID(0))
 	}
 	for _, m := range []objc.ID{d.clipPath, d.mask} {
-		if m != 0 && m.Send(selMask) == d.clip {
-			m.Send(selSetMask, objc.ID(0))
+		if m != 0 && ffi.GetID(m, selMask) == d.clip {
+			ffi.SendID(m, selSetMask, objc.ID(0))
 		}
 	}
 	release(&d.clip)
@@ -523,16 +524,16 @@ func (d *decor) chainMasks(layer objc.ID) {
 	if len(chain) > 0 {
 		top = chain[0]
 	}
-	if layer.Send(selMask) != top {
-		layer.Send(selSetMask, top)
+	if ffi.GetID(layer, selMask) != top {
+		ffi.SendID(layer, selSetMask, top)
 	}
 	for i, m := range chain {
 		var next objc.ID
 		if i+1 < len(chain) {
 			next = chain[i+1]
 		}
-		if m.Send(selMask) != next {
-			m.Send(selSetMask, next)
+		if ffi.GetID(m, selMask) != next {
+			ffi.SendID(m, selSetMask, next)
 		}
 	}
 }
@@ -545,12 +546,12 @@ func (d *decor) layoutClipPath(p *driver.ClipPath, w, h float64) {
 		return
 	}
 	if d.clipPath == 0 {
-		d.clipPath = objc.ID(Class("CAShapeLayer")).Send(selNew)
+		d.clipPath = ffi.GetID(objc.ID(Class("CAShapeLayer")), selNew)
 	}
-	d.clipPath.Send(selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
+	ffi.SendRect(d.clipPath, selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
 	r, radii := p.Rect(driver.Size{Width: driver.Points(w), Height: driver.Points(h)})
 	path := boxPath(float64(r.Origin.X), float64(r.Origin.Y), float64(r.Size.Width), float64(r.Size.Height), radii, false)
-	d.clipPath.Send(selSetPath, path)
+	ffi.SendUintptr(d.clipPath, selSetPath, path)
 	Release(path)
 }
 
@@ -580,9 +581,9 @@ func (d *decor) layoutShadows(layer objc.ID, shadows []driver.BoxShadow, w, h fl
 		if d.insets == 0 {
 			d.insets = newLayer(layer, "CALayer", zInset)
 		}
-		d.insets.Send(selSetFrame, CGRect{Origin: CGPoint{X: x, Y: y}, Size: CGSize{Width: iw, Height: ih}})
+		ffi.SendRect(d.insets, selSetFrame, CGRect{Origin: CGPoint{X: x, Y: y}, Size: CGSize{Width: iw, Height: ih}})
 		setCorners(d.insets, driver.Points(r), masked, vs.ContinuousCorners, iw, ih)
-		d.insets.Send(selSetMasksToBounds, true)
+		ffi.SendBool(d.insets, selSetMasksToBounds, true)
 	}
 	for i, sh := range shadows {
 		// CSS paints the first shadow on top.
@@ -599,17 +600,17 @@ func (d *decor) layoutShadows(layer objc.ID, shadows []driver.BoxShadow, w, h fl
 			d.shadows = append(d.shadows, newLayer(parent, "CALayer", z))
 		}
 		l := d.shadows[i]
-		if l.Send(selSuperlayer) != parent {
-			parent.Send(selInsertSublayer, l, uint32(0))
+		if ffi.GetID(l, selSuperlayer) != parent {
+			ffi.SendIDUint(parent, selInsertSublayer, l, 0)
 		}
-		l.Send(selSetZPos, Z(z))
-		l.Send(selSetFrame, frame)
+		ffi.SendFloat(l, selSetZPos, Z(z))
+		ffi.SendRect(l, selSetFrame, frame)
 		c := CGColor(sh.Color)
-		l.Send(selSetShadowColor, c)
+		ffi.SendUintptr(l, selSetShadowColor, c)
 		Release(c)
-		l.Send(selSetShadowOpacity, float32(1))
-		l.Send(selSetShadowRadius, float64(sh.Blur)/2)
-		l.Send(selSetShadowOffset, CGSize{Width: float64(sh.Offset.X), Height: float64(sh.Offset.Y)})
+		ffi.SendFloat32(l, selSetShadowOpacity, float32(1))
+		ffi.SendFloat(l, selSetShadowRadius, float64(sh.Blur)/2)
+		ffi.SendSize(l, selSetShadowOffset, CGSize{Width: float64(sh.Offset.X), Height: float64(sh.Offset.Y)})
 		// Far enough out that the blur never reaches the edge. Masks draw
 		// only inside their frames, so the outer mask's covers that far.
 		far := float64(sh.Blur+abs32(sh.Spread)) + math.Abs(float64(sh.Offset.X)) + math.Abs(float64(sh.Offset.Y)) + 1
@@ -639,20 +640,20 @@ func (d *decor) layoutShadows(layer objc.ID, shadows []driver.BoxShadow, w, h fl
 			appendPath(shadowPath, driver.RoundedRect(nil, -s, -s, max(w+2*s, 0), max(h+2*s, 0), radii.Inset(-sh.Spread),
 				vs.ContinuousCorners, false))
 		}
-		l.Send(selSetShadowPath, shadowPath)
+		ffi.SendUintptr(l, selSetShadowPath, shadowPath)
 		Release(shadowPath)
 		if maskPath == 0 {
-			l.Send(selSetMask, objc.ID(0))
+			ffi.SendID(l, selSetMask, objc.ID(0))
 			continue
 		}
-		mask := l.Send(sel("mask"))
+		mask := ffi.GetID(l, sel("mask"))
 		if mask == 0 {
-			mask = objc.ID(Class("CAShapeLayer")).Send(selNew)
-			l.Send(selSetMask, mask)
-			mask.Send(selRelease)
+			mask = ffi.GetID(objc.ID(Class("CAShapeLayer")), selNew)
+			ffi.SendID(l, selSetMask, mask)
+			ffi.Send(mask, selRelease)
 		}
-		mask.Send(selSetFrame, maskFrame)
-		mask.Send(selSetPath, maskPath)
+		ffi.SendRect(mask, selSetFrame, maskFrame)
+		ffi.SendUintptr(mask, selSetPath, maskPath)
 		Release(maskPath)
 	}
 	// The shadows have left the holder by now, so dropping it frees only
@@ -719,7 +720,7 @@ func (d *decor) layoutGradients(layer objc.ID, paints []driver.GradientPaint, w,
 			d.gradients = append(d.gradients, newLayer(layer, "CAGradientLayer", z))
 		}
 		g := d.gradients[i]
-		g.Send(selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
+		ffi.SendRect(g, selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
 		paintGradient(g, &paints[i], w, h)
 		d.shape(g, w, h, radii)
 	}
@@ -729,50 +730,50 @@ func (d *decor) layoutGradients(layer objc.ID, paints []driver.GradientPaint, w,
 func (d *decor) shape(l objc.ID, w, h float64, radii driver.Corners) {
 	if d.shaped {
 		path := boxPath(0, 0, w, h, radii, d.vs.ContinuousCorners)
-		m := l.Send(sel("mask"))
+		m := ffi.GetID(l, sel("mask"))
 		if m == 0 {
-			m = objc.ID(Class("CAShapeLayer")).Send(selNew)
-			l.Send(selSetMask, m)
-			m.Send(selRelease)
+			m = ffi.GetID(objc.ID(Class("CAShapeLayer")), selNew)
+			ffi.SendID(l, selSetMask, m)
+			ffi.Send(m, selRelease)
 		}
-		m.Send(selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
-		m.Send(selSetPath, path)
+		ffi.SendRect(m, selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
+		ffi.SendUintptr(m, selSetPath, path)
 		Release(path)
 		return
 	}
 	r, masked := cornersOf(radii)
 	setCorners(l, r, masked, d.vs.ContinuousCorners, w, h)
-	l.Send(selSetMasksToBounds, r > 0)
+	ffi.SendBool(l, selSetMasksToBounds, r > 0)
 }
 
 // paintGradient makes gradient layer g draw p on a w by h box.
 func paintGradient(g objc.ID, p *driver.GradientPaint, w, h float64) {
-	colors := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	colors := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	var at []float64
 	for _, s := range p.Stops {
 		c := CGColor(s.Color)
-		colors.Send(selAddObject, c)
+		ffi.SendUintptr(colors, selAddObject, c)
 		Release(c)
 		at = append(at, float64(s.Offset))
 	}
-	g.Send(selSetColors, colors)
-	g.Send(selSetLocations, numbers(at...))
+	ffi.SendID(g, selSetColors, colors)
+	ffi.SendID(g, selSetLocations, numbers(at...))
 	switch p.Kind {
 	case driver.GradientRadial:
-		g.Send(selSetType, NSString("radial"))
-		g.Send(selSetStartPoint, CGPoint{X: float64(p.CX), Y: float64(p.CY)})
-		g.Send(selSetEndPoint, CGPoint{X: float64(p.CX + p.RX), Y: float64(p.CY + p.RY)})
+		ffi.SendID(g, selSetType, NSString("radial"))
+		ffi.SendPoint(g, selSetStartPoint, CGPoint{X: float64(p.CX), Y: float64(p.CY)})
+		ffi.SendPoint(g, selSetEndPoint, CGPoint{X: float64(p.CX + p.RX), Y: float64(p.CY + p.RY)})
 	case driver.GradientConic:
-		g.Send(selSetType, NSString("conic"))
-		g.Send(selSetStartPoint, CGPoint{X: float64(p.CX), Y: float64(p.CY)})
+		ffi.SendID(g, selSetType, NSString("conic"))
+		ffi.SendPoint(g, selSetStartPoint, CGPoint{X: float64(p.CX), Y: float64(p.CY)})
 		// The direction it starts in, the same in points on both axes.
 		s, c := math.Sincos(float64(p.Angle) * math.Pi / 180)
 		k := min(w, h) / 2
-		g.Send(selSetEndPoint, CGPoint{X: float64(p.CX) + s*k/max(w, 1), Y: float64(p.CY) - c*k/max(h, 1)})
+		ffi.SendPoint(g, selSetEndPoint, CGPoint{X: float64(p.CX) + s*k/max(w, 1), Y: float64(p.CY) - c*k/max(h, 1)})
 	default:
-		g.Send(selSetType, NSString("axial"))
-		g.Send(selSetStartPoint, CGPoint{X: float64(p.X0), Y: float64(p.Y0)})
-		g.Send(selSetEndPoint, CGPoint{X: float64(p.X1), Y: float64(p.Y1)})
+		ffi.SendID(g, selSetType, NSString("axial"))
+		ffi.SendPoint(g, selSetStartPoint, CGPoint{X: float64(p.X0), Y: float64(p.Y0)})
+		ffi.SendPoint(g, selSetEndPoint, CGPoint{X: float64(p.X1), Y: float64(p.Y1)})
 	}
 }
 
@@ -798,11 +799,11 @@ func (d *decor) layoutStroke(layer objc.ID, w, h float64, radii driver.Corners) 
 	if width <= 0 || color&0xff == 0 || (!dashed && !d.shaped) {
 		drop(&d.stroke)
 		if d.shaped || dashed {
-			layer.Send(selSetBorderWidth, 0.0)
+			ffi.SendFloat(layer, selSetBorderWidth, 0.0)
 		}
 		return
 	}
-	layer.Send(selSetBorderWidth, 0.0)
+	ffi.SendFloat(layer, selSetBorderWidth, 0.0)
 	if d.stroke == 0 {
 		d.stroke = newLayer(layer, "CAShapeLayer", zStroke)
 	}
@@ -816,25 +817,25 @@ func strokeShape(l objc.ID, w, h float64, radii driver.Corners, continuous bool,
 	color driver.Color, style driver.BorderStyle) {
 	in := float64(inset)
 	pad := max(-in, 0) + float64(width)
-	l.Send(selSetFrame, CGRect{Origin: CGPoint{X: -pad, Y: -pad}, Size: CGSize{Width: w + 2*pad, Height: h + 2*pad}})
+	ffi.SendRect(l, selSetFrame, CGRect{Origin: CGPoint{X: -pad, Y: -pad}, Size: CGSize{Width: w + 2*pad, Height: h + 2*pad}})
 	path := boxPath(pad+in, pad+in, w-2*in, h-2*in, radii.Inset(inset), continuous)
-	l.Send(selSetPath, path)
+	ffi.SendUintptr(l, selSetPath, path)
 	Release(path)
-	l.Send(selSetFill, uintptr(0))
+	ffi.SendUintptr(l, selSetFill, uintptr(0))
 	c := CGColor(color)
-	l.Send(selSetStrokeColor, c)
+	ffi.SendUintptr(l, selSetStrokeColor, c)
 	Release(c)
-	l.Send(selSetLineWidth, float64(width))
+	ffi.SendFloat(l, selSetLineWidth, float64(width))
 	if on, off, round, ok := style.Dashes(width); ok {
-		l.Send(selSetLineDash, numbers(float64(on), float64(off)))
+		ffi.SendID(l, selSetLineDash, numbers(float64(on), float64(off)))
 		cap := "butt"
 		if round {
 			cap = "round"
 		}
-		l.Send(selSetLineCap, NSString(cap))
+		ffi.SendID(l, selSetLineCap, NSString(cap))
 	} else {
-		l.Send(selSetLineDash, objc.ID(0))
-		l.Send(selSetLineCap, NSString("butt"))
+		ffi.SendID(l, selSetLineDash, objc.ID(0))
+		ffi.SendID(l, selSetLineCap, NSString("butt"))
 	}
 }
 
@@ -859,9 +860,9 @@ func (d *decor) layoutMask(p *driver.GradientPaint, w, h float64) {
 		return
 	}
 	if d.mask == 0 {
-		d.mask = objc.ID(Class("CAGradientLayer")).Send(selNew)
+		d.mask = ffi.GetID(objc.ID(Class("CAGradientLayer")), selNew)
 	}
-	d.mask.Send(selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
+	ffi.SendRect(d.mask, selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
 	paintGradient(d.mask, p, w, h)
 }
 
@@ -889,29 +890,26 @@ func (d *decor) layoutFilters(layer objc.ID, filters []driver.Filter) {
 		return
 	}
 	if !color && blur == 0 {
-		layer.Send(selSetFilters, objc.ID(0))
+		ffi.SendID(layer, selSetFilters, objc.ID(0))
 		return
 	}
-	list := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	list := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	ci := objc.ID(Class("CIFilter"))
 	vector := objc.ID(Class("CIVector"))
 	if color {
-		f := ci.Send(selFilterWithName, NSString("CIColorMatrix"))
+		f := ffi.GetIDOfID(ci, selFilterWithName, NSString("CIColorMatrix"))
 		for i, key := range []string{"inputRVector", "inputGVector", "inputBVector", "inputAVector"} {
-			f.Send(selSetValueForKey, vector.Send(selVectorWithXYZW,
-				float64(m[i*5]), float64(m[i*5+1]), float64(m[i*5+2]), float64(m[i*5+3])), NSString(key))
+			ffi.SendIDID(f, selSetValueForKey, ffi.GetIDOfFloatFloatFloatFloat(vector, selVectorWithXYZW, float64(m[i*5]), float64(m[i*5+1]), float64(m[i*5+2]), float64(m[i*5+3])), NSString(key))
 		}
-		f.Send(selSetValueForKey, vector.Send(selVectorWithXYZW, float64(m[4]), float64(m[9]), float64(m[14]), float64(m[19])),
-			NSString("inputBiasVector"))
-		list.Send(selAddObject, f)
+		ffi.SendIDID(f, selSetValueForKey, ffi.GetIDOfFloatFloatFloatFloat(vector, selVectorWithXYZW, float64(m[4]), float64(m[9]), float64(m[14]), float64(m[19])), NSString("inputBiasVector"))
+		ffi.SendID(list, selAddObject, f)
 	}
 	if blur > 0 {
-		f := ci.Send(selFilterWithName, NSString("CIGaussianBlur"))
-		f.Send(selSetValueForKey, objc.ID(Class("NSNumber")).Send(selNumberWithDouble, float64(blur)),
-			NSString("inputRadius"))
-		list.Send(selAddObject, f)
+		f := ffi.GetIDOfID(ci, selFilterWithName, NSString("CIGaussianBlur"))
+		ffi.SendIDID(f, selSetValueForKey, ffi.GetIDOfFloat(objc.ID(Class("NSNumber")), selNumberWithDouble, float64(blur)), NSString("inputRadius"))
+		ffi.SendID(list, selAddObject, f)
 	}
-	layer.Send(selSetFilters, list)
+	ffi.SendID(layer, selSetFilters, list)
 }
 
 // UsesFilters reports whether vs gives its layer Core Image filters.
@@ -943,7 +941,7 @@ func blendFilter(b driver.BlendMode) objc.ID {
 	if ci == "" {
 		ci = "CI" + string(name[0]-'a'+'A') + name[1:] + "BlendMode"
 	}
-	return objc.ID(Class("CIFilter")).Send(selFilterWithName, NSString(ci))
+	return ffi.GetIDOfID(objc.ID(Class("CIFilter")), selFilterWithName, NSString(ci))
 }
 
 // layoutPerspective gives the children the view's perspective, seen from
@@ -955,14 +953,14 @@ func (d *decor) layoutPerspective(layer objc.ID, w, h float64) {
 // setPerspective gives layer's sublayers a perspective of depth, 0 for none, seen from the center of its w by h box.
 func setPerspective(layer objc.ID, depth driver.Points, w, h float64) {
 	if depth <= 0 {
-		layer.Send(selSetSublayerXform, toCA(driver.Identity3D))
+		ffi.SendTransform3D(layer, selSetSublayerXform, toCA(driver.Identity3D))
 		return
 	}
 	// The sublayer transform acts around the layer's anchor point.
-	anchor := objc.Send[CGPoint](layer, sel("anchorPoint"))
+	anchor := ffi.GetPoint(layer, sel("anchorPoint"))
 	cx, cy := (0.5-anchor.X)*w, (0.5-anchor.Y)*h
 	m := driver.Translate3D(cx, cy, 0).Mul(driver.Perspective3D(float64(depth))).Mul(driver.Translate3D(-cx, -cy, 0))
-	layer.Send(selSetSublayerXform, toCA(m))
+	ffi.SendTransform3D(layer, selSetSublayerXform, toCA(m))
 }
 
 // toCA converts a matrix to CATransform3D, which stores column vectors'
@@ -981,7 +979,7 @@ func (d *decor) setKeyframes(layer objc.ID, a driver.KeyframeAnimation) {
 	}
 	d.keyframes = a
 	for _, k := range []string{"transform", "opacity"} {
-		layer.Send(selRemoveAnimation, NSString("nsgo.kf."+k))
+		ffi.SendID(layer, selRemoveAnimation, NSString("nsgo.kf."+k))
 	}
 	dur, frames := a.Cycle()
 	d.keyframed = dur > 0
@@ -989,14 +987,14 @@ func (d *decor) setKeyframes(layer objc.ID, a driver.KeyframeAnimation) {
 	if dur <= 0 {
 		return
 	}
-	b := objc.Send[CGRect](layer, selBounds)
+	b := ffi.GetRect(layer, selBounds)
 	d.keyframedAt = b.Size
-	anchor := objc.Send[CGPoint](layer, sel("anchorPoint"))
+	anchor := ffi.GetPoint(layer, sel("anchorPoint"))
 	cx, cy := (0.5-anchor.X)*b.Size.Width, (0.5-anchor.Y)*b.Size.Height
 	frames = splitTurns(frames, math.Hypot(cx, cy))
-	moves := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	moves := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	var fades, times []float64
-	timings := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	timings := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	baseOpacity := float64(d.vs.Opacity)
 	for i, k := range frames {
 		t := driver.Transform{
@@ -1006,33 +1004,33 @@ func (d *decor) setKeyframes(layer objc.ID, a driver.KeyframeAnimation) {
 			Scale:      k.Scale,
 		}
 		m := driver.Translate3D(cx, cy, 0).Mul(t.Matrix(driver.Point{})).Mul(driver.Translate3D(-cx, -cy, 0))
-		moves.Send(selAddObject, objc.ID(Class("NSValue")).Send(sel("valueWithCATransform3D:"), toCA(m)))
+		ffi.SendID(moves, selAddObject, ffi.GetIDOfTransform3D(objc.ID(Class("NSValue")), sel("valueWithCATransform3D:"), toCA(m)))
 		fades = append(fades, baseOpacity*(float64(k.Opacity)-1))
 		times = append(times, float64(k.Offset))
 		if i < len(frames)-1 {
-			timings.Send(selAddObject, timing(k.Easing))
+			ffi.SendID(timings, selAddObject, timing(k.Easing))
 		}
 	}
 	for _, kv := range []struct {
 		key    string
 		values objc.ID
 	}{{"transform", moves}, {"opacity", numbers(fades...)}} {
-		anim := objc.ID(Class("CAKeyframeAnimation")).Send(selAnimationWithPath, NSString(kv.key))
-		anim.Send(sel("setValues:"), kv.values)
-		anim.Send(sel("setKeyTimes:"), numbers(times...))
-		anim.Send(sel("setTimingFunctions:"), timings)
-		anim.Send(sel("setAdditive:"), true)
-		anim.Send(sel("setDuration:"), dur.Seconds())
+		anim := ffi.GetIDOfID(objc.ID(Class("CAKeyframeAnimation")), selAnimationWithPath, NSString(kv.key))
+		ffi.SendID(anim, sel("setValues:"), kv.values)
+		ffi.SendID(anim, sel("setKeyTimes:"), numbers(times...))
+		ffi.SendID(anim, sel("setTimingFunctions:"), timings)
+		ffi.SendBool(anim, sel("setAdditive:"), true)
+		ffi.SendFloat(anim, sel("setDuration:"), dur.Seconds())
 		repeat := float32(math.Inf(1))
 		if a.Iterations > 0 {
 			repeat = float32(a.Iterations)
 		}
-		anim.Send(sel("setRepeatCount:"), repeat)
-		anim.Send(sel("setRemovedOnCompletion:"), a.Iterations > 0)
+		ffi.SendFloat32(anim, sel("setRepeatCount:"), repeat)
+		ffi.SendBool(anim, sel("setRemovedOnCompletion:"), a.Iterations > 0)
 		if a.Delay > 0 {
-			anim.Send(sel("setBeginTime:"), caCurrentMediaTime()+a.Delay.Seconds())
+			ffi.SendFloat(anim, sel("setBeginTime:"), caCurrentMediaTime()+a.Delay.Seconds())
 		}
-		layer.Send(selAddAnimation, anim, NSString("nsgo.kf."+kv.key))
+		ffi.SendIDID(layer, selAddAnimation, anim, NSString("nsgo.kf."+kv.key))
 	}
 }
 

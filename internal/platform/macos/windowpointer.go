@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -62,7 +63,7 @@ func (s *surface) ignoreMouse(on bool) {
 		return
 	}
 	s.pointer.ignoring = on
-	s.window.Send(sel("setIgnoresMouseEvents:"), on)
+	ffi.SendBool(s.window, sel("setIgnoresMouseEvents:"), on)
 }
 
 // startPassTimer starts the painted window's timer, on the main run loop's common modes so that it runs through a drag and a menu's tracking too.
@@ -75,18 +76,18 @@ func (s *surface) startPassTimer() {
 			s.passUnpainted()
 		}
 	})
-	t := objc.ID(apple.Class("NSTimer")).Send(sel("timerWithTimeInterval:repeats:block:"), passInterval, true, tick)
+	t := ffi.GetIDOfFloatBoolBlock(objc.ID(apple.Class("NSTimer")), sel("timerWithTimeInterval:repeats:block:"), passInterval, true, tick)
 	tick.Release()
-	s.pointer.timer = t.Send(sel("retain"))
-	mainLoop().Send(sel("addTimer:forMode:"), t, apple.CommonModes())
+	s.pointer.timer = ffi.GetID(t, sel("retain"))
+	ffi.SendIDID(mainLoop(), sel("addTimer:forMode:"), t, apple.CommonModes())
 }
 
 // stopPassTimer stops the painted window's timer.
 func (s *surface) stopPassTimer() {
 	if t := s.pointer.timer; t != 0 {
 		s.pointer.timer = 0
-		t.Send(sel("invalidate"))
-		t.Send(selRelease)
+		ffi.Send(t, sel("invalidate"))
+		ffi.Send(t, selRelease)
 		for video := range s.pointer.videos {
 			video.ClearHitTestAlpha()
 		}
@@ -95,7 +96,7 @@ func (s *surface) stopPassTimer() {
 
 // passUnpainted lets the mouse through while the pointer is over nothing painted, by the hit test of the views under it. A button held keeps what the window does, so a drag that began on a view goes on to its end and one from another app passes over the window.
 func (s *surface) passUnpainted() {
-	loc := objc.Send[apple.CGPoint](s.window, sel("mouseLocationOutsideOfEventStream"))
+	loc := ffi.GetPoint(s.window, sel("mouseLocationOutsideOfEventStream"))
 	if s.kind == driver.SurfacePanel && s.testPointer != nil {
 		loc = *s.testPointer
 	}
@@ -104,7 +105,7 @@ func (s *surface) passUnpainted() {
 
 // passUnpaintedAt returns the hit if it checked the window's pass-through.
 func (s *surface) passUnpaintedAt(loc apple.CGPoint) (objc.ID, bool) {
-	if len(s.pointer.videos) > 0 && objc.Send[bool](s.window, sel("isVisible")) {
+	if len(s.pointer.videos) > 0 && ffi.GetBool(s.window, sel("isVisible")) {
 		for video := range s.pointer.videos {
 			if video.SampleHitTestAlpha() {
 				s.pointer.tested = false
@@ -114,8 +115,8 @@ func (s *surface) passUnpaintedAt(loc apple.CGPoint) (objc.ID, bool) {
 	if s.pointer.tested && loc == s.pointer.at && s.batch == s.pointer.batch && !s.ticking && !s.pointer.animatedImage {
 		return 0, false
 	}
-	if !objc.Send[bool](s.window, sel("isVisible")) ||
-		objc.Send[uint](objc.ID(apple.Class("NSEvent")), sel("pressedMouseButtons")) != 0 {
+	if !ffi.GetBool(s.window, sel("isVisible")) ||
+		ffi.GetUint(objc.ID(apple.Class("NSEvent")), sel("pressedMouseButtons")) != 0 {
 		return 0, false
 	}
 	s.pointer.at, s.pointer.batch, s.pointer.tested = loc, s.batch, true
@@ -128,8 +129,8 @@ func (s *surface) passUnpaintedAt(loc apple.CGPoint) (objc.ID, bool) {
 // paintedHit reports whether hit or an ancestor takes the pointer in a
 // painted window (driver.Painted).
 func (s *surface) paintedHit(hit objc.ID) bool {
-	stop := s.native.Send(selSuperview)
-	for n := hit; n != 0 && n != stop; n = n.Send(selSuperview) {
+	stop := ffi.GetID(s.native, selSuperview)
+	for n := hit; n != 0 && n != stop; n = ffi.GetID(n, selSuperview) {
 		if v := views[n]; v != nil && driver.Painted(v.kind, v.viewStyle(), v.events, v.windowDrag) {
 			return true
 		}

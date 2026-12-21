@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestMenuSyncsInPlace checks that a menu set again keeps the items the
@@ -34,40 +35,39 @@ func menuSyncsInPlace(t *testing.T) {
 		return []driver.MenuEntry{{Label: "View", Items: items}}
 	}
 	bar := s.submenu("", view(true, 1))
-	defer bar.Send(selRelease)
-	holder := bar.Send(selItemAtIndex, 0)
-	sub := holder.Send(sel("submenu"))
-	sidebar := sub.Send(selItemAtIndex, 0)
+	defer ffi.Send(bar, selRelease)
+	holder := ffi.GetIDOfInt(bar, selItemAtIndex, 0)
+	sub := ffi.GetID(holder, sel("submenu"))
+	sidebar := ffi.GetIDOfInt(sub, selItemAtIndex, 0)
 	// An item AppKit adds itself, as it does Start Dictation to Edit.
-	foreign := objc.ID(apple.Class("NSMenuItem")).Send(selAlloc).Send(sel("initWithTitle:action:keyEquivalent:"),
-		apple.NSString("Dictation"), objc.SEL(0), apple.NSString(""))
-	sub.Send(sel("addItem:"), foreign)
-	foreign.Send(selRelease)
+	foreign := ffi.GetIDOfIDSelID(ffi.GetID(objc.ID(apple.Class("NSMenuItem")), selAlloc), sel("initWithTitle:action:keyEquivalent:"), apple.NSString("Dictation"), objc.SEL(0), apple.NSString(""))
+	ffi.SendID(sub, sel("addItem:"), foreign)
+	ffi.Send(foreign, selRelease)
 
 	next := append(view(false, 3, driver.MenuEntry{Label: "Link", ID: 5}),
 		driver.MenuEntry{Label: "Help", Items: []driver.MenuEntry{{Label: "Docs", ID: 6}}})
 	m := s.submenu("", next)
 	syncMenu(bar, m)
-	m.Send(selRelease)
+	ffi.Send(m, selRelease)
 
-	if got := bar.Send(selItemAtIndex, 0); got != holder || got.Send(sel("submenu")) != sub || sub.Send(selItemAtIndex, 0) != sidebar {
+	if got := ffi.GetIDOfInt(bar, selItemAtIndex, 0); got != holder || ffi.GetID(got, sel("submenu")) != sub || ffi.GetIDOfInt(sub, selItemAtIndex, 0) != sidebar {
 		t.Fatal("the menu set again replaced items it could keep")
 	}
-	if n := objc.Send[int](bar, sel("numberOfItems")); n != 2 {
+	if n := ffi.GetInt(bar, sel("numberOfItems")); n != 2 {
 		t.Fatalf("the bar has %d menus, want 2", n)
 	}
-	if state, tag := objc.Send[int](sidebar, sel("state")), objc.Send[int](sidebar, sel("tag")); state != 0 || tag != 3 {
+	if state, tag := ffi.GetInt(sidebar, sel("state")), ffi.GetInt(sidebar, sel("tag")); state != 0 || tag != 3 {
 		t.Errorf("the checked item has state %d and tag %d, want 0 and 3", state, tag)
 	}
 	var titles []string
-	for i := range objc.Send[int](sub, sel("numberOfItems")) {
-		titles = append(titles, apple.GoString(sub.Send(selItemAtIndex, i).Send(sel("title"))))
+	for i := range ffi.GetInt(sub, sel("numberOfItems")) {
+		titles = append(titles, apple.GoString(ffi.GetID(ffi.GetIDOfInt(sub, selItemAtIndex, i), sel("title"))))
 	}
 	if want := []string{"Sidebar", "", "Button", "Link", "Dictation"}; !slices.Equal(titles, want) {
 		t.Errorf("the View menu has %q, want %q", titles, want)
 	}
-	help := bar.Send(selItemAtIndex, 1).Send(sel("submenu"))
-	if help == 0 || apple.GoString(help.Send(selItemAtIndex, 0).Send(sel("title"))) != "Docs" {
+	help := ffi.GetID(ffi.GetIDOfInt(bar, selItemAtIndex, 1), sel("submenu"))
+	if help == 0 || apple.GoString(ffi.GetID(ffi.GetIDOfInt(help, selItemAtIndex, 0), sel("title"))) != "Docs" {
 		t.Error("the added menu is missing its item")
 	}
 }
@@ -97,25 +97,25 @@ func dockMenuBuilt(t *testing.T) {
 		t.Fatal("no Dock menu was set")
 	}
 	var titles []string
-	for i := range objc.Send[int](m, sel("numberOfItems")) {
-		titles = append(titles, apple.GoString(m.Send(selItemAtIndex, i).Send(sel("title"))))
+	for i := range ffi.GetInt(m, sel("numberOfItems")) {
+		titles = append(titles, apple.GoString(ffi.GetID(ffi.GetIDOfInt(m, selItemAtIndex, i), sel("title"))))
 	}
 	if want := []string{"New Window", "Library", "", "Paused", "More", "Locked"}; !slices.Equal(titles, want) {
 		t.Fatalf("the Dock menu has %q, want %q", titles, want)
 	}
-	item := func(i int) objc.ID { return m.Send(selItemAtIndex, i) }
-	if it := item(0); objc.Send[objc.SEL](it, sel("action")) != selDockMenuChosen || it.Send(sel("target")) != s.menuTarget ||
-		objc.Send[int](it, sel("tag")) != 7 || apple.GoString(it.Send(sel("keyEquivalent"))) != "" {
+	item := func(i int) objc.ID { return ffi.GetIDOfInt(m, selItemAtIndex, i) }
+	if it := item(0); ffi.GetSel(it, sel("action")) != selDockMenuChosen || ffi.GetID(it, sel("target")) != s.menuTarget ||
+		ffi.GetInt(it, sel("tag")) != 7 || apple.GoString(ffi.GetID(it, sel("keyEquivalent"))) != "" {
 		t.Error("New Window does not report its ID to the surface, or has a shortcut")
 	}
-	if objc.Send[int](item(1), sel("state")) != 1 {
+	if ffi.GetInt(item(1), sel("state")) != 1 {
 		t.Error("Library is not checked")
 	}
-	if objc.Send[objc.SEL](item(3), sel("action")) != selMenuDisabled || objc.Send[objc.SEL](item(5), sel("action")) != selMenuDisabled {
+	if ffi.GetSel(item(3), sel("action")) != selMenuDisabled || ffi.GetSel(item(5), sel("action")) != selMenuDisabled {
 		t.Error("a disabled item or submenu has an action")
 	}
-	open := item(4).Send(sel("submenu")).Send(selItemAtIndex, 0)
-	if objc.Send[objc.SEL](open, sel("action")) != selDockMenuChosen || objc.Send[int](open, sel("tag")) != 10 {
+	open := ffi.GetIDOfInt(ffi.GetID(item(4), sel("submenu")), selItemAtIndex, 0)
+	if ffi.GetSel(open, sel("action")) != selDockMenuChosen || ffi.GetInt(open, sel("tag")) != 10 {
 		t.Error("the submenu's item does not report its ID")
 	}
 	s.setDockMenu(nil)
@@ -131,7 +131,7 @@ func TestMenuRolesRegisterTheShownMenus(t *testing.T) {
 
 func menuRolesRegister(t *testing.T) {
 	loadAppKit()
-	nsApp := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
+	nsApp := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
 	s := &surface{}
 	defer func() { s.setMenu(nil); delete(menuTargets, s.menuTarget) }()
 	menus := func(window bool) []driver.MenuEntry {
@@ -146,9 +146,9 @@ func menuRolesRegister(t *testing.T) {
 		}
 	}
 	sub := func(path ...int) objc.ID {
-		m := nsApp.Send(sel("mainMenu"))
+		m := ffi.GetID(nsApp, sel("mainMenu"))
 		for _, i := range path {
-			m = m.Send(selItemAtIndex, i).Send(sel("submenu"))
+			m = ffi.GetID(ffi.GetIDOfInt(m, selItemAtIndex, i), sel("submenu"))
 		}
 		return m
 	}
@@ -158,22 +158,21 @@ func menuRolesRegister(t *testing.T) {
 			get  string
 			path []int
 		}{{"servicesMenu", []int{0, 0}}, {"windowsMenu", []int{1}}, {"helpMenu", []int{2}}} {
-			if got, want := nsApp.Send(sel(c.get)), sub(c.path...); got == 0 || got != want {
+			if got, want := ffi.GetID(nsApp, sel(c.get)), sub(c.path...); got == 0 || got != want {
 				t.Errorf("%s: %s is %v, want the shown bar's %v", when, c.get, got, want)
 			}
 		}
 	}
 	s.setMenu(menus(true))
-	if s.menu == 0 || nsApp.Send(sel("mainMenu")) != s.menu {
+	if s.menu == 0 || ffi.GetID(nsApp, sel("mainMenu")) != s.menu {
 		t.Fatal("the menu is not the main menu")
 	}
 	check("set")
 	services, window := sub(0, 0), sub(1)
 	// An item AppKit adds itself, as it does a service.
-	foreign := objc.ID(apple.Class("NSMenuItem")).Send(selAlloc).Send(sel("initWithTitle:action:keyEquivalent:"),
-		apple.NSString("Service"), objc.SEL(0), apple.NSString(""))
-	services.Send(sel("addItem:"), foreign)
-	foreign.Send(selRelease)
+	foreign := ffi.GetIDOfIDSelID(ffi.GetID(objc.ID(apple.Class("NSMenuItem")), selAlloc), sel("initWithTitle:action:keyEquivalent:"), apple.NSString("Service"), objc.SEL(0), apple.NSString(""))
+	ffi.SendID(services, sel("addItem:"), foreign)
+	ffi.Send(foreign, selRelease)
 	s.setMenu(menus(true))
 	check("set again")
 	if sub(1) != window || sub(0, 0) != services {
@@ -184,13 +183,13 @@ func menuRolesRegister(t *testing.T) {
 		t.Error("a holder that lost its role kept the Window menu AppKit filled")
 	}
 	s.setMenu(nil)
-	if m := nsApp.Send(sel("helpMenu")); m != 0 {
+	if m := ffi.GetID(nsApp, sel("helpMenu")); m != 0 {
 		t.Errorf("the default menu left the Help menu %v", m)
 	}
 	s.setMenu(menus(true))
 	check("set after the default menu")
-	if sub(0, 0) != services || objc.Send[int](services, sel("numberOfItems")) != 1 ||
-		apple.GoString(services.Send(selItemAtIndex, 0).Send(sel("title"))) != "Service" {
+	if sub(0, 0) != services || ffi.GetInt(services, sel("numberOfItems")) != 1 ||
+		apple.GoString(ffi.GetID(ffi.GetIDOfInt(services, selItemAtIndex, 0), sel("title"))) != "Service" {
 		t.Error("the new bar did not take over the Services menu AppKit fills")
 	}
 }
@@ -202,7 +201,7 @@ func TestClosingTheMenuOwnerRestoresTheOtherMenu(t *testing.T) {
 
 func closingMenuOwnerRestores(t *testing.T) {
 	loadAppKit()
-	nsApp := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
+	nsApp := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
 	menus := []driver.MenuEntry{
 		{Label: "App", Items: []driver.MenuEntry{{Label: "Services", Role: driver.MenuServices}, {Separator: true}, {Label: "Quit", Role: driver.MenuQuit}}},
 		{Label: "Window", Role: driver.MenuWindowMenu, Items: []driver.MenuEntry{{Label: "Tile", ID: 3}}},
@@ -221,12 +220,12 @@ func closingMenuOwnerRestores(t *testing.T) {
 	}()
 	a.setMenu(menus)
 	b.setMenu(menus)
-	if nsApp.Send(sel("mainMenu")) != b.menu || mainMenuSurface != b {
+	if ffi.GetID(nsApp, sel("mainMenu")) != b.menu || mainMenuSurface != b {
 		t.Fatal("the second surface's menu is not the main menu")
 	}
 	b.closed = true
 	b.restoreMainMenu()
-	bar := nsApp.Send(sel("mainMenu"))
+	bar := ffi.GetID(nsApp, sel("mainMenu"))
 	if bar != a.menu || mainMenuSurface != a {
 		t.Fatalf("closing the menu's owner left the main menu %v, want the other surface's %v", bar, a.menu)
 	}
@@ -236,15 +235,15 @@ func closingMenuOwnerRestores(t *testing.T) {
 	}{{"servicesMenu", []int{0, 0}}, {"windowsMenu", []int{1}}, {"helpMenu", []int{2}}} {
 		want := bar
 		for _, i := range c.path {
-			want = want.Send(selItemAtIndex, i).Send(sel("submenu"))
+			want = ffi.GetID(ffi.GetIDOfInt(want, selItemAtIndex, i), sel("submenu"))
 		}
-		if got := nsApp.Send(sel(c.get)); got == 0 || got != want {
+		if got := ffi.GetID(nsApp, sel(c.get)); got == 0 || got != want {
 			t.Errorf("after the owner closed, %s is %v, want the restored bar's %v", c.get, got, want)
 		}
 	}
 	a.closed = true
 	a.restoreMainMenu()
-	if nsApp.Send(sel("mainMenu")) != defaultMenu || mainMenuSurface != nil {
+	if ffi.GetID(nsApp, sel("mainMenu")) != defaultMenu || mainMenuSurface != nil {
 		t.Error("closing the last menu's owner did not restore the default menu")
 	}
 }
@@ -259,32 +258,32 @@ func TestMenuRoleItems(t *testing.T) {
 			driver.MenuStopSpeaking: "stopSpeaking:", driver.MenuBringAllToFront: "arrangeInFront:",
 		} {
 			it := s.item(driver.MenuEntry{Role: role, Label: role.Label()})
-			if got := objc.Send[objc.SEL](it, sel("action")); got != sel(action) {
+			if got := ffi.GetSel(it, sel("action")); got != sel(action) {
 				t.Errorf("%s sends %v, want %s", role.Label(), got, action)
 			}
 			if role == driver.MenuPasteAndMatchStyle {
 				const shift, option, command = 1 << 17, 1 << 19, 1 << 20
-				if key, mods := apple.GoString(it.Send(sel("keyEquivalent"))), objc.Send[uint](it, sel("keyEquivalentModifierMask")); key != "v" || mods != shift|option|command {
+				if key, mods := apple.GoString(ffi.GetID(it, sel("keyEquivalent"))), ffi.GetUint(it, sel("keyEquivalentModifierMask")); key != "v" || mods != shift|option|command {
 					t.Errorf("Paste and Match Style's key is %q with %#x, want ⌥⇧⌘V", key, mods)
 				}
 			}
-			it.Send(selRelease)
+			ffi.Send(it, selRelease)
 		}
 		it := s.item(driver.MenuEntry{Label: "Movies", Checkable: true, Checked: true, Radio: true, ID: 1})
-		if objc.Send[int](it, sel("state")) != 1 {
+		if ffi.GetInt(it, sel("state")) != 1 {
 			t.Error("a checked radio shows no check mark")
 		}
-		it.Send(selRelease)
+		ffi.Send(it, selRelease)
 		it = s.item(driver.MenuEntry{Label: "Select All", Role: driver.MenuSelectAll, ID: 7})
-		if got := objc.Send[objc.SEL](it, sel("action")); got != selMenuRoleChosen || objc.Send[int](it, sel("tag")) != 7 || s.roleFallback[7] != driver.MenuSelectAll {
-			t.Errorf("role fallback action = %v, tag %d, role %v", got, objc.Send[int](it, sel("tag")), s.roleFallback[7])
+		if got := ffi.GetSel(it, sel("action")); got != selMenuRoleChosen || ffi.GetInt(it, sel("tag")) != 7 || s.roleFallback[7] != driver.MenuSelectAll {
+			t.Errorf("role fallback action = %v, tag %d, role %v", got, ffi.GetInt(it, sel("tag")), s.roleFallback[7])
 		}
-		it.Send(selRelease)
+		ffi.Send(it, selRelease)
 		it = s.item(driver.MenuEntry{Label: "Minimize", Role: driver.MenuMinimize, ID: 8})
-		if got := objc.Send[objc.SEL](it, sel("action")); got != selMenuChosen || objc.Send[int](it, sel("tag")) != 8 {
-			t.Errorf("non-editing role callback action = %v, tag %d; want callback action and tag", got, objc.Send[int](it, sel("tag")))
+		if got := ffi.GetSel(it, sel("action")); got != selMenuChosen || ffi.GetInt(it, sel("tag")) != 8 {
+			t.Errorf("non-editing role callback action = %v, tag %d; want callback action and tag", got, ffi.GetInt(it, sel("tag")))
 		}
-		it.Send(selRelease)
+		ffi.Send(it, selRelease)
 		delete(menuTargets, s.menuTarget)
 	})
 }
@@ -311,10 +310,10 @@ func TestMenuEditingKeys(t *testing.T) {
 			if got, want := s.editingKeys[id], sel(c.want); c.want == "" && got != 0 || c.want != "" && got != want {
 				t.Errorf("%q (NotInText %v) sends %v to a focused field, want %q", c.shortcut, c.notInText, got, c.want)
 			}
-			if got := objc.Send[objc.SEL](it, sel("action")); got != selMenuChosen {
+			if got := ffi.GetSel(it, sel("action")); got != selMenuChosen {
 				t.Errorf("%q sends %v, want the item's own action", c.shortcut, got)
 			}
-			it.Send(selRelease)
+			ffi.Send(it, selRelease)
 		}
 	})
 }
@@ -325,13 +324,13 @@ func TestDefaultMenu(t *testing.T) {
 		loadAppKit()
 		titles := func(m objc.ID) []string {
 			var out []string
-			for i := range objc.Send[int](m, sel("numberOfItems")) {
-				it := m.Send(selItemAtIndex, i)
-				if objc.Send[bool](it, sel("isSeparatorItem")) {
+			for i := range ffi.GetInt(m, sel("numberOfItems")) {
+				it := ffi.GetIDOfInt(m, selItemAtIndex, i)
+				if ffi.GetBool(it, sel("isSeparatorItem")) {
 					out = append(out, "-")
 					continue
 				}
-				out = append(out, apple.GoString(it.Send(sel("title"))))
+				out = append(out, apple.GoString(ffi.GetID(it, sel("title"))))
 			}
 			return out
 		}
@@ -339,28 +338,28 @@ func TestDefaultMenu(t *testing.T) {
 		defer func() { defaultMenu, defaultLanguage = wasMenu, wasLang }()
 
 		bar := mainMenu("en")
-		defer bar.Send(selRelease)
-		app := bar.Send(selItemAtIndex, 0).Send(sel("submenu"))
+		defer ffi.Send(bar, selRelease)
+		app := ffi.GetID(ffi.GetIDOfInt(bar, selItemAtIndex, 0), sel("submenu"))
 		got := titles(app)
 		if len(got) != 7 || !strings.HasPrefix(got[0], "About ") || got[2] != "Hide "+strings.TrimPrefix(got[0], "About ") || got[3] != "Hide Others" || got[4] != "Show All" || !strings.HasPrefix(got[6], "Quit ") {
 			t.Errorf("app menu %q", got)
 		}
-		if w := titles(bar.Send(selItemAtIndex, 2).Send(sel("submenu"))); !slices.Equal(w, []string{"Zoom", "-", "Bring All to Front"}) {
+		if w := titles(ffi.GetID(ffi.GetIDOfInt(bar, selItemAtIndex, 2), sel("submenu"))); !slices.Equal(w, []string{"Zoom", "-", "Bring All to Front"}) {
 			t.Errorf("Window menu %q", w)
 		}
 		// keyed finds the item of bar whose key equivalent is key with flags, as AppKit matches it.
 		var keyed func(m objc.ID, key string, flags uint) objc.ID
 		keyed = func(m objc.ID, key string, flags uint) objc.ID {
-			for i := range objc.Send[int](m, sel("numberOfItems")) {
-				it := m.Send(selItemAtIndex, i)
-				if sub := it.Send(sel("submenu")); sub != 0 {
+			for i := range ffi.GetInt(m, sel("numberOfItems")) {
+				it := ffi.GetIDOfInt(m, selItemAtIndex, i)
+				if sub := ffi.GetID(it, sel("submenu")); sub != 0 {
 					if found := keyed(sub, key, flags); found != 0 {
 						return found
 					}
 					continue
 				}
 				const mask = flagShift | flagControl | flagOption | flagCommand
-				if apple.GoString(it.Send(sel("keyEquivalent"))) == key && objc.Send[uint](it, sel("keyEquivalentModifierMask"))&mask == flags {
+				if apple.GoString(ffi.GetID(it, sel("keyEquivalent"))) == key && ffi.GetUint(it, sel("keyEquivalentModifierMask"))&mask == flags {
 					return it
 				}
 			}
@@ -372,7 +371,7 @@ func TestDefaultMenu(t *testing.T) {
 			flags uint
 		}{{"h", flagCommand}, {"h", flagCommand | flagOption}, {"m", flagCommand}} {
 			if it := keyed(bar, k.key, k.flags); it != 0 {
-				t.Errorf("the default menu's %q takes the key %q", apple.GoString(it.Send(sel("title"))), k.key)
+				t.Errorf("the default menu's %q takes the key %q", apple.GoString(ffi.GetID(it, sel("title"))), k.key)
 			}
 		}
 		if keyed(bar, "q", flagCommand) == 0 {
@@ -381,8 +380,8 @@ func TestDefaultMenu(t *testing.T) {
 
 		defaultMenu = bar
 		showDefaultMenu()
-		nsApp := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-		if nsApp.Send(sel("windowsMenu")) != bar.Send(selItemAtIndex, 2).Send(sel("submenu")) {
+		nsApp := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+		if ffi.GetID(nsApp, sel("windowsMenu")) != ffi.GetID(ffi.GetIDOfInt(bar, selItemAtIndex, 2), sel("submenu")) {
 			t.Error("the default Window menu is not AppKit's windowsMenu")
 		}
 		defaultMenu = wasMenu

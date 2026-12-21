@@ -14,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestDiagonalCursors asks AppKit for the frame cursors with the values
@@ -47,14 +48,14 @@ func spanCursorGoesAheadOfItsText(t *testing.T) {
 	l := p.Layout(size).(*apple.Layout)
 	defer l.Release()
 
-	up := objc.ID(classView).Send(selNew)
-	defer up.Send(selRelease)
-	up.Send(selSetFrame, apple.Rect(0, 0, 400, 100))
-	n := objc.ID(classView).Send(selNew)
-	defer n.Send(selRelease)
+	up := ffi.GetID(objc.ID(classView), selNew)
+	defer ffi.Send(up, selRelease)
+	ffi.SendRect(up, selSetFrame, apple.Rect(0, 0, 400, 100))
+	n := ffi.GetID(objc.ID(classView), selNew)
+	defer ffi.Send(n, selRelease)
 	const left, top = 10, 20
-	n.Send(selSetFrame, apple.Rect(left, top, float64(size.Width), float64(size.Height)))
-	up.Send(selAddSubview, n)
+	ffi.SendRect(n, selSetFrame, apple.Rect(left, top, float64(size.Width), float64(size.Height)))
+	ffi.SendID(up, selAddSubview, n)
 	st := driver.DefaultViewStyle
 	st.Cursor = driver.CursorHelp
 	v := &view{kind: driver.KindText, native: n, content: n, style: &st, layout: l,
@@ -64,7 +65,7 @@ func spanCursorGoesAheadOfItsText(t *testing.T) {
 
 	// The window's point of (x, middle) in the text, NsgoView being flipped.
 	cursorOver := func(x float64) (driver.Cursor, bool) {
-		loc := objc.Send[apple.CGPoint](n, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: float64(size.Height) / 2}, objc.ID(0))
+		loc := ffi.GetPointOfPointID(n, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: float64(size.Height) / 2}, objc.ID(0))
 		c, _, own := cursorAt(n, up, loc)
 		return c, own
 	}
@@ -101,30 +102,30 @@ func selectableTextCursorFollowsGlyphs(t *testing.T) {
 	l := p.Layout(size).(*apple.Layout)
 	defer l.Release()
 
-	up := objc.ID(classView).Send(selNew)
-	defer up.Send(selRelease)
-	up.Send(selSetFrame, apple.Rect(0, 0, 500, 100))
+	up := ffi.GetID(objc.ID(classView), selNew)
+	defer ffi.Send(up, selRelease)
+	ffi.SendRect(up, selSetFrame, apple.Rect(0, 0, 500, 100))
 
-	areaN := objc.ID(classView).Send(selNew)
-	defer areaN.Send(selRelease)
-	areaN.Send(selSetFrame, apple.Rect(0, 0, 500, 100))
-	up.Send(selAddSubview, areaN)
+	areaN := ffi.GetID(objc.ID(classView), selNew)
+	defer ffi.Send(areaN, selRelease)
+	ffi.SendRect(areaN, selSetFrame, apple.Rect(0, 0, 500, 100))
+	ffi.SendID(up, selAddSubview, areaN)
 	area := &view{kind: driver.KindView, native: areaN, content: areaN, style: &driver.DefaultViewStyle, area: true}
 	views[areaN] = area
 	defer delete(views, areaN)
 
 	// Frame is wider than the laid-out glyphs to leave trailing blank space.
-	n := objc.ID(classView).Send(selNew)
-	defer n.Send(selRelease)
-	n.Send(selSetFrame, apple.Rect(10, 20, float64(size.Width)+120, float64(size.Height)))
-	areaN.Send(selAddSubview, n)
+	n := ffi.GetID(objc.ID(classView), selNew)
+	defer ffi.Send(n, selRelease)
+	ffi.SendRect(n, selSetFrame, apple.Rect(10, 20, float64(size.Width)+120, float64(size.Height)))
+	ffi.SendID(areaN, selAddSubview, n)
 	v := &view{kind: driver.KindText, native: n, content: n, up: area, style: &driver.DefaultViewStyle,
 		layout: l, box: driver.Bounds{Size: size}, spans: at.Spans, events: 1 << driver.EventPress}
 	views[n] = v
 	defer delete(views, n)
 
 	cursorOver := func(target objc.ID, x float64) (driver.Cursor, bool) {
-		loc := objc.Send[apple.CGPoint](n, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: float64(size.Height) / 2}, objc.ID(0))
+		loc := ffi.GetPointOfPointID(n, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: float64(size.Height) / 2}, objc.ID(0))
 		c, _, own := cursorAt(target, up, loc)
 		return c, own
 	}
@@ -139,10 +140,10 @@ func selectableTextCursorFollowsGlyphs(t *testing.T) {
 	}
 
 	// Inline attachment subview does not inherit I-beam from the parent text.
-	attachN := objc.ID(classView).Send(selNew)
-	defer attachN.Send(selRelease)
-	attachN.Send(selSetFrame, apple.Rect(0, 0, 20, float64(size.Height)))
-	n.Send(selAddSubview, attachN)
+	attachN := ffi.GetID(objc.ID(classView), selNew)
+	defer ffi.Send(attachN, selRelease)
+	ffi.SendRect(attachN, selSetFrame, apple.Rect(0, 0, 20, float64(size.Height)))
+	ffi.SendID(n, selAddSubview, attachN)
 	attach := &view{kind: driver.KindView, native: attachN, content: attachN, up: v, style: &driver.DefaultViewStyle}
 	views[attachN] = attach
 	defer delete(views, attachN)
@@ -196,17 +197,17 @@ func TestCustomCursorRetinaRepsAndCache(t *testing.T) {
 		if again := s.customNSCursor(cc); again != cur {
 			t.Fatalf("cache miss on identical CustomCursor: %v != %v", again, cur)
 		}
-		hot := objc.Send[apple.CGPoint](cur, sel("hotSpot"))
+		hot := ffi.GetPoint(cur, sel("hotSpot"))
 		if hot.X != 15 || hot.Y != 0 {
 			t.Errorf("hotSpot = (%v, %v), want (15, 0)", hot.X, hot.Y)
 		}
-		nsImg := cur.Send(sel("image"))
-		sz := objc.Send[apple.CGSize](nsImg, sel("size"))
+		nsImg := ffi.GetID(cur, sel("image"))
+		sz := ffi.GetSize(nsImg, sel("size"))
 		if sz.Width != 16 || sz.Height != 16 {
 			t.Errorf("NSImage size = (%v, %v), want (16, 16)", sz.Width, sz.Height)
 		}
-		reps := nsImg.Send(sel("representations"))
-		if n := objc.Send[uint](reps, sel("count")); n != 2 {
+		reps := ffi.GetID(nsImg, sel("representations"))
+		if n := ffi.GetUint(reps, sel("count")); n != 2 {
 			t.Fatalf("representations count = %d, want 2 (1x and 2x)", n)
 		}
 

@@ -6,11 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -32,21 +34,21 @@ func TestQuickLookControllerPreparesAndCleansUpView(t *testing.T) {
 		if cls == 0 {
 			t.Fatal("registerQuickLookController returned 0")
 		}
-		if proto := objc.GetProtocol("QLPreviewingController"); proto != nil {
-			if !objc.Send[bool](objc.ID(cls), sel("conformsToProtocol:"), proto) {
+		if proto := ffi.GetProtocol("QLPreviewingController"); proto != nil {
+			if !ffi.GetBoolOfPtr(objc.ID(cls), sel("conformsToProtocol:"), unsafe.Pointer(proto)) {
 				t.Error("NSGoQuickLookController does not conform to QLPreviewingController")
 			}
 		}
 
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
-		ctrl := objc.ID(cls).Send(selAlloc).Send(sel("init"))
-		view := ctrl.Send(sel("view"))
+		ctrl := ffi.GetID(ffi.GetID(objc.ID(cls), selAlloc), sel("init"))
+		view := ffi.GetID(ctrl, sel("view"))
 		if view == 0 {
 			t.Fatal("controller.view is nil after loadView")
 		}
-		size := objc.Send[apple.CGSize](ctrl, sel("preferredContentSize"))
+		size := ffi.GetSize(ctrl, sel("preferredContentSize"))
 		if size.Width != 720 || size.Height != 480 {
 			t.Errorf("preferredContentSize = %v, want 720x480", size)
 		}
@@ -59,14 +61,14 @@ func TestQuickLookControllerPreparesAndCleansUpView(t *testing.T) {
 		})
 		defer done.Release()
 
-		nsURL := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(sample))
-		ctrl.Send(sel("preparePreviewOfFileAtURL:completionHandler:"), nsURL, done)
+		nsURL := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(sample))
+		ffi.SendIDBlock(ctrl, sel("preparePreviewOfFileAtURL:completionHandler:"), nsURL, done)
 
 		if !completed {
 			t.Fatal("completionHandler was not called")
 		}
 		if gotErr != 0 {
-			t.Fatalf("completionHandler received unexpected NSError: %s", apple.GoString(gotErr.Send(sel("localizedDescription"))))
+			t.Fatalf("completionHandler received unexpected NSError: %s", apple.GoString(ffi.GetID(gotErr, sel("localizedDescription"))))
 		}
 		if gotPath != sample {
 			t.Errorf("path = %q, want %q", gotPath, sample)
@@ -74,7 +76,7 @@ func TestQuickLookControllerPreparesAndCleansUpView(t *testing.T) {
 		if gotURL == "" {
 			t.Error("url was empty")
 		}
-		if count := uint(view.Send(sel("subviews")).Send(sel("count"))); count != 1 {
+		if count := uint(ffi.GetID(ffi.GetID(view, sel("subviews")), sel("count"))); count != 1 {
 			t.Errorf("controller.view subviews count = %d, want 1", count)
 		}
 		if quickLookControllers[ctrl] == nil {
@@ -83,15 +85,15 @@ func TestQuickLookControllerPreparesAndCleansUpView(t *testing.T) {
 
 		// Calling preparePreviewOfFileAtURL with nil URL reports an error and cleans up the previous view.
 		completed, gotErr = false, 0
-		ctrl.Send(sel("preparePreviewOfFileAtURL:completionHandler:"), objc.ID(0), done)
+		ffi.SendIDBlock(ctrl, sel("preparePreviewOfFileAtURL:completionHandler:"), objc.ID(0), done)
 		if !completed || gotErr == 0 {
 			t.Errorf("nil URL: completed=%v, gotErr=%v; want error", completed, gotErr)
 		}
-		if count := uint(view.Send(sel("subviews")).Send(sel("count"))); count != 0 {
+		if count := uint(ffi.GetID(ffi.GetID(view, sel("subviews")), sel("count"))); count != 0 {
 			t.Errorf("controller.view subviews after nil URL = %d, want 0", count)
 		}
 
-		ctrl.Send(selRelease)
+		ffi.Send(ctrl, selRelease)
 		if quickLookControllers[ctrl] != nil {
 			t.Error("controller entry leaked after release")
 		}

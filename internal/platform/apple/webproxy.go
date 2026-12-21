@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var webProxyAPI struct {
@@ -59,14 +60,14 @@ func loadWebProxyAPI() bool {
 
 // nsUUID returns a retained NSUUID parsed from s, or 0 if invalid.
 func nsUUID(s string) objc.ID {
-	return objc.ID(Class("NSUUID")).Send(sel("alloc")).Send(sel("initWithUUIDString:"), NSString(s))
+	return ffi.GetIDOfID(ffi.GetID(objc.ID(Class("NSUUID")), sel("alloc")), sel("initWithUUIDString:"), NSString(s))
 }
 
 // webDataStoreForName returns the WKWebsiteDataStore for name (the default store when empty, or the named persistent store on macOS 14+ / iOS 17+). Returns (0, false) when a named store is requested on an OS without dataStoreForIdentifier:.
 func webDataStoreForName(name string) (objc.ID, bool) {
 	cls := objc.ID(Class("WKWebsiteDataStore"))
 	if name == "" {
-		return cls.Send(sel("defaultDataStore")), true
+		return ffi.GetID(cls, sel("defaultDataStore")), true
 	}
 	if !responds(cls, "dataStoreForIdentifier:") {
 		return 0, false
@@ -75,8 +76,8 @@ func webDataStoreForName(name string) (objc.ID, bool) {
 	if uuid == 0 {
 		return 0, false
 	}
-	defer uuid.Send(sel("release"))
-	store := cls.Send(sel("dataStoreForIdentifier:"), uuid)
+	defer ffi.Send(uuid, sel("release"))
+	store := ffi.GetIDOfID(cls, sel("dataStoreForIdentifier:"), uuid)
 	return store, store != 0
 }
 
@@ -85,7 +86,7 @@ func webDataStoreForName(name string) (objc.ID, bool) {
 func applyWebProxy(store objc.ID, p driver.WebProxy) error {
 	if p.URL == "" {
 		if store != 0 && responds(store, "setProxyConfigurations:") {
-			store.Send(sel("setProxyConfigurations:"), objc.ID(0))
+			ffi.SendID(store, sel("setProxyConfigurations:"), objc.ID(0))
 		}
 		return nil
 	}
@@ -131,8 +132,8 @@ func applyWebProxy(store objc.ID, p driver.WebProxy) error {
 			webProxyAPI.addExcluded(cfg, domain)
 		}
 	}
-	arr := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), cfg)
-	store.Send(sel("setProxyConfigurations:"), arr)
+	arr := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), cfg)
+	ffi.SendID(store, sel("setProxyConfigurations:"), arr)
 	return nil
 }
 

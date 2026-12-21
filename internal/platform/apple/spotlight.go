@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -47,7 +48,7 @@ func StartSearchIndex() {
 		}
 		var available bool
 		WithPool(func() {
-			available = objc.Send[bool](objc.ID(indexClass), sel("isIndexingAvailable"))
+			available = ffi.GetBool(objc.ID(indexClass), sel("isIndexingAvailable"))
 		})
 		if !available {
 			return
@@ -67,14 +68,14 @@ func SpotlightActivityLink(activity objc.ID) string {
 	if activity == 0 {
 		return ""
 	}
-	if GoString(activity.Send(sel("activityType"))) != spotlightActionType {
+	if GoString(ffi.GetID(activity, sel("activityType"))) != spotlightActionType {
 		return ""
 	}
-	userInfo := activity.Send(sel("userInfo"))
+	userInfo := ffi.GetID(activity, sel("userInfo"))
 	if userInfo == 0 {
 		return ""
 	}
-	idObj := userInfo.Send(sel("objectForKey:"), NSString(spotlightActivityIdentifierKey))
+	idObj := ffi.GetIDOfID(userInfo, sel("objectForKey:"), NSString(spotlightActivityIdentifierKey))
 	if idObj == 0 {
 		return ""
 	}
@@ -88,31 +89,26 @@ func SpotlightActivityLink(activity objc.ID) string {
 func indexSpotlightItems(items []driver.SearchItem) error {
 	var err error
 	WithPool(func() {
-		index := objc.ID(Class("CSSearchableIndex")).Send(sel("defaultSearchableIndex"))
+		index := ffi.GetID(objc.ID(Class("CSSearchableIndex")), sel("defaultSearchableIndex"))
 		if index == 0 {
 			err = driver.ErrSearchIndexUnavailable
 			return
 		}
-		arr := objc.ID(Class("NSMutableArray")).Send(sel("arrayWithCapacity:"), uint(len(items)))
+		arr := ffi.GetIDOfUint(objc.ID(Class("NSMutableArray")), sel("arrayWithCapacity:"), uint(len(items)))
 		for _, it := range items {
 			attrs := newSpotlightAttributeSet(it)
 			if attrs == 0 {
 				continue
 			}
-			csItem := objc.ID(Class("CSSearchableItem")).Send(sel("alloc")).Send(
-				sel("initWithUniqueIdentifier:domainIdentifier:attributeSet:"),
-				NSString(it.ID),
-				NSString(spotlightDomainIdentifier),
-				attrs,
-			)
-			attrs.Send(sel("release"))
+			csItem := ffi.GetIDOfIDIDID(ffi.GetID(objc.ID(Class("CSSearchableItem")), sel("alloc")), sel("initWithUniqueIdentifier:domainIdentifier:attributeSet:"), NSString(it.ID), NSString(spotlightDomainIdentifier), attrs)
+			ffi.Send(attrs, sel("release"))
 			if csItem != 0 {
-				arr.Send(sel("addObject:"), csItem)
-				csItem.Send(sel("release"))
+				ffi.SendID(arr, sel("addObject:"), csItem)
+				ffi.Send(csItem, sel("release"))
 			}
 		}
 		err = awaitSpotlightCompletion(func(done objc.Block) {
-			index.Send(sel("indexSearchableItems:completionHandler:"), arr, done)
+			ffi.SendIDBlock(index, sel("indexSearchableItems:completionHandler:"), arr, done)
 		})
 	})
 	if err == nil {
@@ -124,17 +120,17 @@ func indexSpotlightItems(items []driver.SearchItem) error {
 func removeSpotlightItems(ids []string) error {
 	var err error
 	WithPool(func() {
-		index := objc.ID(Class("CSSearchableIndex")).Send(sel("defaultSearchableIndex"))
+		index := ffi.GetID(objc.ID(Class("CSSearchableIndex")), sel("defaultSearchableIndex"))
 		if index == 0 {
 			err = driver.ErrSearchIndexUnavailable
 			return
 		}
-		arr := objc.ID(Class("NSMutableArray")).Send(sel("arrayWithCapacity:"), uint(len(ids)))
+		arr := ffi.GetIDOfUint(objc.ID(Class("NSMutableArray")), sel("arrayWithCapacity:"), uint(len(ids)))
 		for _, id := range ids {
-			arr.Send(sel("addObject:"), NSString(id))
+			ffi.SendID(arr, sel("addObject:"), NSString(id))
 		}
 		err = awaitSpotlightCompletion(func(done objc.Block) {
-			index.Send(sel("deleteSearchableItemsWithIdentifiers:completionHandler:"), arr, done)
+			ffi.SendIDBlock(index, sel("deleteSearchableItemsWithIdentifiers:completionHandler:"), arr, done)
 		})
 	})
 	if err == nil {
@@ -146,13 +142,13 @@ func removeSpotlightItems(ids []string) error {
 func removeAllSpotlightItems() error {
 	var err error
 	WithPool(func() {
-		index := objc.ID(Class("CSSearchableIndex")).Send(sel("defaultSearchableIndex"))
+		index := ffi.GetID(objc.ID(Class("CSSearchableIndex")), sel("defaultSearchableIndex"))
 		if index == 0 {
 			err = driver.ErrSearchIndexUnavailable
 			return
 		}
 		err = awaitSpotlightCompletion(func(done objc.Block) {
-			index.Send(sel("deleteAllSearchableItemsWithCompletionHandler:"), done)
+			ffi.SendBlock(index, sel("deleteAllSearchableItemsWithCompletionHandler:"), done)
 		})
 	})
 	if err == nil {
@@ -165,29 +161,29 @@ func newSpotlightAttributeSet(it driver.SearchItem) objc.ID {
 	attrClass := objc.ID(Class("CSSearchableItemAttributeSet"))
 	var attrs objc.ID
 	if utClass := Class("UTType"); utClass != 0 {
-		if contentType := objc.ID(utClass).Send(sel("typeWithIdentifier:"), NSString("public.content")); contentType != 0 {
-			attrs = attrClass.Send(sel("alloc")).Send(sel("initWithContentType:"), contentType)
+		if contentType := ffi.GetIDOfID(objc.ID(utClass), sel("typeWithIdentifier:"), NSString("public.content")); contentType != 0 {
+			attrs = ffi.GetIDOfID(ffi.GetID(attrClass, sel("alloc")), sel("initWithContentType:"), contentType)
 		}
 	}
 	if attrs == 0 {
-		attrs = attrClass.Send(sel("alloc")).Send(sel("initWithItemContentType:"), NSString("public.content"))
+		attrs = ffi.GetIDOfID(ffi.GetID(attrClass, sel("alloc")), sel("initWithItemContentType:"), NSString("public.content"))
 	}
 	if attrs == 0 {
 		return 0
 	}
-	attrs.Send(sel("setTitle:"), NSString(it.Title))
+	ffi.SendID(attrs, sel("setTitle:"), NSString(it.Title))
 	if it.Subtitle != "" {
-		attrs.Send(sel("setContentDescription:"), NSString(it.Subtitle))
+		ffi.SendID(attrs, sel("setContentDescription:"), NSString(it.Subtitle))
 	}
 	if len(it.Keywords) > 0 {
-		kws := objc.ID(Class("NSMutableArray")).Send(sel("arrayWithCapacity:"), uint(len(it.Keywords)))
+		kws := ffi.GetIDOfUint(objc.ID(Class("NSMutableArray")), sel("arrayWithCapacity:"), uint(len(it.Keywords)))
 		for _, kw := range it.Keywords {
-			kws.Send(sel("addObject:"), NSString(kw))
+			ffi.SendID(kws, sel("addObject:"), NSString(kw))
 		}
-		attrs.Send(sel("setKeywords:"), kws)
+		ffi.SendID(attrs, sel("setKeywords:"), kws)
 	}
-	if u := objc.ID(Class("NSURL")).Send(sel("URLWithString:"), NSString(it.Link)); u != 0 {
-		attrs.Send(sel("setContentURL:"), u)
+	if u := ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("URLWithString:"), NSString(it.Link)); u != 0 {
+		ffi.SendID(attrs, sel("setContentURL:"), u)
 	}
 	return attrs
 }
@@ -199,7 +195,7 @@ func awaitSpotlightCompletion(call func(done objc.Block)) error {
 			ch <- nil
 			return
 		}
-		msg := GoString(nsErr.Send(sel("localizedDescription")))
+		msg := GoString(ffi.GetID(nsErr, sel("localizedDescription")))
 		if msg == "" {
 			msg = "Core Spotlight operation failed"
 		}
@@ -216,7 +212,7 @@ func awaitSpotlightCompletion(call func(done objc.Block)) error {
 }
 
 func spotlightDefaults() objc.ID {
-	return objc.ID(Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
+	return ffi.GetID(objc.ID(Class("NSUserDefaults")), sel("standardUserDefaults"))
 }
 
 // loadSpotlightLinksLocked hydrates spotlight.links from NSUserDefaults on
@@ -228,17 +224,17 @@ func loadSpotlightLinksLocked() {
 	spotlight.loaded = true
 	spotlight.links = map[string]string{}
 	WithPool(func() {
-		dict := spotlightDefaults().Send(sel("dictionaryForKey:"), NSString(spotlightLinksDefaultsKey))
+		dict := ffi.GetIDOfID(spotlightDefaults(), sel("dictionaryForKey:"), NSString(spotlightLinksDefaultsKey))
 		if dict == 0 {
 			return
 		}
-		keys := dict.Send(sel("allKeys"))
+		keys := ffi.GetID(dict, sel("allKeys"))
 		ForEach(keys, func(k objc.ID) {
 			id := GoString(k)
 			if id == "" {
 				return
 			}
-			if val := dict.Send(sel("objectForKey:"), k); val != 0 && objc.Send[bool](val, sel("isKindOfClass:"), objc.ID(Class("NSString"))) {
+			if val := ffi.GetIDOfID(dict, sel("objectForKey:"), k); val != 0 && ffi.GetBoolOfID(val, sel("isKindOfClass:"), objc.ID(Class("NSString"))) {
 				if link := GoString(val); link != "" {
 					spotlight.links[id] = link
 				}
@@ -252,14 +248,14 @@ func saveSpotlightLinksLocked() {
 		defs := spotlightDefaults()
 		key := NSString(spotlightLinksDefaultsKey)
 		if len(spotlight.links) == 0 {
-			defs.Send(sel("removeObjectForKey:"), key)
+			ffi.SendID(defs, sel("removeObjectForKey:"), key)
 			return
 		}
-		dict := objc.ID(Class("NSMutableDictionary")).Send(sel("dictionaryWithCapacity:"), uint(len(spotlight.links)))
+		dict := ffi.GetIDOfUint(objc.ID(Class("NSMutableDictionary")), sel("dictionaryWithCapacity:"), uint(len(spotlight.links)))
 		for id, link := range spotlight.links {
-			dict.Send(sel("setObject:forKey:"), NSString(link), NSString(id))
+			ffi.SendIDID(dict, sel("setObject:forKey:"), NSString(link), NSString(id))
 		}
-		defs.Send(sel("setObject:forKey:"), dict, key)
+		ffi.SendIDID(defs, sel("setObject:forKey:"), dict, key)
 	})
 }
 

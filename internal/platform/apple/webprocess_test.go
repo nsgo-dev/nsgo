@@ -16,6 +16,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type webEventRecorder struct {
@@ -171,11 +172,11 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 				web.Close()
 			}
 			if holder != 0 {
-				holder.Send(sel("release"))
+				ffi.Send(holder, sel("release"))
 			}
 			if window != 0 {
-				window.Send(sel("close"))
-				window.Send(sel("release"))
+				ffi.Send(window, sel("close"))
+				ffi.Send(window, sel("release"))
 			}
 		})
 	})
@@ -190,14 +191,13 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 
 	onMain(func() {
 		loadWebKit()
-		objc.ID(Class("NSApplication")).Send(sel("sharedApplication"))
+		ffi.Send(objc.ID(Class("NSApplication")), sel("sharedApplication"))
 		frame := Rect(0, 0, 240, 140)
-		window = objc.ID(Class("NSWindow")).Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			frame, uint(1), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		holder = objc.ID(Class("NSView")).Send(sel("alloc")).Send(sel("initWithFrame:"), frame)
-		window.Send(sel("setContentView:"), holder)
-		window.Send(sel("orderFrontRegardless"))
+		window = ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(Class("NSWindow")), sel("alloc")), sel("initWithContentRect:styleMask:backing:defer:"), frame, uint(1), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		holder = ffi.GetIDOfRect(ffi.GetID(objc.ID(Class("NSView")), sel("alloc")), sel("initWithFrame:"), frame)
+		ffi.SendID(window, sel("setContentView:"), holder)
+		ffi.Send(window, sel("orderFrontRegardless"))
 		web = NewWeb(holder)
 		web.Dispatch = rec.dispatch
 		web.Configure(&cfg)
@@ -218,15 +218,15 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 	// user scripts intact.
 	onMain(func() {
 		killed := false
-		if objc.Send[bool](web.web, sel("respondsToSelector:"), sel("_webProcessIdentifier")) {
-			if pid := objc.Send[int32](web.web, sel("_webProcessIdentifier")); pid > 0 {
+		if ffi.GetBoolOfSel(web.web, sel("respondsToSelector:"), sel("_webProcessIdentifier")) {
+			if pid := int32(ffi.GetInt(web.web, sel("_webProcessIdentifier"))); pid > 0 {
 				if err := syscall.Kill(int(pid), syscall.SIGKILL); err == nil {
 					killed = true
 				}
 			}
 		}
 		if !killed {
-			web.handler.Send(sel("webViewWebContentProcessDidTerminate:"), web.web)
+			ffi.SendID(web.handler, sel("webViewWebContentProcessDidTerminate:"), web.web)
 		}
 	})
 	events = rec.wait(t, 15*time.Second, "post-termination reload", func(evs []driver.Event) bool {
@@ -260,12 +260,12 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 	// explicit WebReload.
 	onMain(func() {
 		// First termination triggers auto-reload (sets recovery.reloading=true).
-		web.handler.Send(sel("webViewWebContentProcessDidTerminate:"), web.web)
+		ffi.SendID(web.handler, sel("webViewWebContentProcessDidTerminate:"), web.web)
 		// Second termination before the reload finishes trips the loop guard and
 		// leaves web.terminated=true. Stop the synthetic reload so WebKit does
 		// not finish it before we inspect stale-callback suppression.
-		web.handler.Send(sel("webViewWebContentProcessDidTerminate:"), web.web)
-		web.web.Send(sel("stopLoading"))
+		ffi.SendID(web.handler, sel("webViewWebContentProcessDidTerminate:"), web.web)
+		ffi.Send(web.web, sel("stopLoading"))
 	})
 	events = rec.wait(t, 5*time.Second, "two ErrWebProcessGone events", func(evs []driver.Event) bool {
 		return countProcessGone(evs) >= 2
@@ -278,12 +278,11 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 	// While terminated, late finish, commit, failure, and queued KVO updates
 	// must be ignored.
 	onMain(func() {
-		staleErr := objc.ID(Class("NSError")).Send(sel("errorWithDomain:code:userInfo:"),
-			NSString("NSURLErrorDomain"), -1009, objc.ID(0))
-		web.handler.Send(sel("webView:didCommitNavigation:"), web.web, objc.ID(0))
-		web.handler.Send(sel("webView:didFinishNavigation:"), web.web, objc.ID(0))
-		web.handler.Send(sel("webView:didFailNavigation:withError:"), web.web, objc.ID(0), staleErr)
-		web.handler.Send(sel("webView:didFailProvisionalNavigation:withError:"), web.web, objc.ID(0), staleErr)
+		staleErr := ffi.GetIDOfIDIntID(objc.ID(Class("NSError")), sel("errorWithDomain:code:userInfo:"), NSString("NSURLErrorDomain"), -1009, objc.ID(0))
+		ffi.SendIDID(web.handler, sel("webView:didCommitNavigation:"), web.web, objc.ID(0))
+		ffi.SendIDID(web.handler, sel("webView:didFinishNavigation:"), web.web, objc.ID(0))
+		ffi.SendIDIDID(web.handler, sel("webView:didFailNavigation:withError:"), web.web, objc.ID(0), staleErr)
+		ffi.SendIDIDID(web.handler, sel("webView:didFailProvisionalNavigation:withError:"), web.web, objc.ID(0), staleErr)
 		web.queueStateChange()
 	})
 	// Flush main queue once.
@@ -303,9 +302,9 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 
 	// 5. After double termination, explicit WebLoad recovers to a new URL.
 	onMain(func() {
-		web.handler.Send(sel("webViewWebContentProcessDidTerminate:"), web.web)
-		web.handler.Send(sel("webViewWebContentProcessDidTerminate:"), web.web)
-		web.web.Send(sel("stopLoading"))
+		ffi.SendID(web.handler, sel("webViewWebContentProcessDidTerminate:"), web.web)
+		ffi.SendID(web.handler, sel("webViewWebContentProcessDidTerminate:"), web.web)
+		ffi.Send(web.web, sel("stopLoading"))
 	})
 	rec.wait(t, 5*time.Second, "double termination before WebLoad", func(evs []driver.Event) bool {
 		return countProcessGone(evs) >= 2
@@ -324,9 +323,9 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 	// 6. After double termination, Configure source change recovers to HTML, and
 	// a subsequent termination reloads the HTML bytes cleanly.
 	onMain(func() {
-		web.handler.Send(sel("webViewWebContentProcessDidTerminate:"), web.web)
-		web.handler.Send(sel("webViewWebContentProcessDidTerminate:"), web.web)
-		web.web.Send(sel("stopLoading"))
+		ffi.SendID(web.handler, sel("webViewWebContentProcessDidTerminate:"), web.web)
+		ffi.SendID(web.handler, sel("webViewWebContentProcessDidTerminate:"), web.web)
+		ffi.Send(web.web, sel("stopLoading"))
 	})
 	rec.wait(t, 5*time.Second, "double termination before Configure", func(evs []driver.Event) bool {
 		return countProcessGone(evs) >= 2
@@ -347,7 +346,7 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 
 	// Single termination on HTML replays HTML bytes via loadHTMLString:baseURL:.
 	onMain(func() {
-		web.handler.Send(sel("webViewWebContentProcessDidTerminate:"), web.web)
+		ffi.SendID(web.handler, sel("webViewWebContentProcessDidTerminate:"), web.web)
 	})
 	events = rec.wait(t, 15*time.Second, "HTML post-termination reload", func(evs []driver.Event) bool {
 		return countProcessGone(evs) >= 1 && hasLoad(evs) && hasMessage(evs, "html:ok")
@@ -383,10 +382,10 @@ func TestWebProcessTerminationRecoveryAndPolicies(t *testing.T) {
 	// never emits ErrWebProcessGone even if a late delegate callback arrives.
 	var detachedHandler objc.ID
 	onMain(func() {
-		detachedHandler = web.handler.Send(sel("retain"))
+		detachedHandler = ffi.GetID(web.handler, sel("retain"))
 		web.Close()
-		detachedHandler.Send(sel("webViewWebContentProcessDidTerminate:"), objc.ID(0))
-		detachedHandler.Send(sel("release"))
+		ffi.SendID(detachedHandler, sel("webViewWebContentProcessDidTerminate:"), objc.ID(0))
+		ffi.Send(detachedHandler, sel("release"))
 	})
 	onMain(func() {})
 	if got := countProcessGone(rec.take()); got != 0 {
@@ -412,25 +411,24 @@ func TestWebReloadFallsBackToPageSourceWhenURLIsNil(t *testing.T) {
 				web.Close()
 			}
 			if holder != 0 {
-				holder.Send(sel("release"))
+				ffi.Send(holder, sel("release"))
 			}
 			if window != 0 {
-				window.Send(sel("close"))
-				window.Send(sel("release"))
+				ffi.Send(window, sel("close"))
+				ffi.Send(window, sel("release"))
 			}
 		})
 	})
 
 	onMain(func() {
 		loadWebKit()
-		objc.ID(Class("NSApplication")).Send(sel("sharedApplication"))
+		ffi.Send(objc.ID(Class("NSApplication")), sel("sharedApplication"))
 		frame := Rect(0, 0, 200, 100)
-		window = objc.ID(Class("NSWindow")).Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			frame, uint(1), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		holder = objc.ID(Class("NSView")).Send(sel("alloc")).Send(sel("initWithFrame:"), frame)
-		window.Send(sel("setContentView:"), holder)
-		window.Send(sel("orderFrontRegardless"))
+		window = ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(Class("NSWindow")), sel("alloc")), sel("initWithContentRect:styleMask:backing:defer:"), frame, uint(1), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		holder = ffi.GetIDOfRect(ffi.GetID(objc.ID(Class("NSView")), sel("alloc")), sel("initWithFrame:"), frame)
+		ffi.SendID(window, sel("setContentView:"), holder)
+		ffi.Send(window, sel("orderFrontRegardless"))
 		web = NewWeb(holder)
 		web.Dispatch = rec.dispatch
 		// Make the WKWebView without committing any URL, then set pageSource
@@ -440,7 +438,7 @@ func TestWebReloadFallsBackToPageSourceWhenURLIsNil(t *testing.T) {
 		web.pageSource = driver.WebSource{
 			HTML: `<!doctype html><title>Recovered</title><body><script>window.nsgo.postMessage('reloaded-from-nil-url');</script></body>`,
 		}
-		if web.web.Send(sel("URL")) != 0 {
+		if ffi.GetID(web.web, sel("URL")) != 0 {
 			t.Errorf("fresh WKWebView unexpectedly has non-nil URL")
 		}
 		web.Command(driver.WebReload, "", nil)

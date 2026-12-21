@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestMacDragSessionSingleActionAndEndSurvivesViewDeletion(t *testing.T) {
@@ -30,10 +31,10 @@ func TestMacDragSessionSingleActionAndEndSurvivesViewDeletion(t *testing.T) {
 
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
-		srcObj := objc.ID(nsDragSourceClass()).Send(selAlloc).Send(selInit)
+		srcObj := ffi.GetID(ffi.GetID(objc.ID(nsDragSourceClass()), selAlloc), selInit)
 		sess := &macosDragSession{
 			sessionID: 42,
 			engine:    eng,
@@ -95,8 +96,8 @@ func TestMacDragSessionEndReasonsAndCancel(t *testing.T) {
 
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		// Real drag image & hotspot from RGBA pixels (not 1x1 empty fallback).
 		pix := image.NewRGBA(image.Rect(0, 0, 24, 16))
@@ -109,7 +110,7 @@ func TestMacDragSessionEndReasonsAndCancel(t *testing.T) {
 		if img == 0 {
 			t.Fatal("buildDragNSImage returned 0")
 		}
-		defer img.Send(selRelease)
+		defer ffi.Send(img, selRelease)
 		if size != (driver.Size{Width: 24, Height: 16}) {
 			t.Fatalf("drag image size = %v, want (24, 16)", size)
 		}
@@ -122,7 +123,7 @@ func TestMacDragSessionEndReasonsAndCancel(t *testing.T) {
 		if fallback == 0 {
 			t.Fatal("fallback buildDragNSImage returned 0")
 		}
-		defer fallback.Send(selRelease)
+		defer ffi.Send(fallback, selRelease)
 		if fbSize != (driver.Size{Width: 1, Height: 1}) || fbHot != (driver.Point{}) {
 			t.Fatalf("fallback = (%v, %v), want (1x1, 0,0)", fbSize, fbHot)
 		}
@@ -134,30 +135,30 @@ func TestValueDragPasteboardRoundTrip(t *testing.T) {
 	raw := driver.EncodeDragValuePayload(want)
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
-		pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
+		pb := ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("pasteboardWithUniqueName"))
 		if pb == 0 {
 			t.Fatal("could not open a unique pasteboard")
 		}
-		defer pb.Send(sel("releaseGlobally"))
+		defer ffi.Send(pb, sel("releaseGlobally"))
 
 		pbType := apple.NSString(driver.DragValuePasteboardType)
-		pbItem := objc.ID(apple.Class("NSPasteboardItem")).Send(selAlloc).Send(selInit)
-		if !objc.Send[bool](pbItem, sel("setData:forType:"), apple.NSData(raw), pbType) {
-			pbItem.Send(selRelease)
+		pbItem := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSPasteboardItem")), selAlloc), selInit)
+		if !ffi.GetBoolOfIDID(pbItem, sel("setData:forType:"), apple.NSData(raw), pbType) {
+			ffi.Send(pbItem, selRelease)
 			t.Fatal("NSPasteboardItem setData:forType: failed")
 		}
-		pb.Send(sel("clearContents"))
-		objs := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), pbItem)
-		okWrite := objc.Send[bool](pb, sel("writeObjects:"), objs)
-		pbItem.Send(selRelease)
+		ffi.Send(pb, sel("clearContents"))
+		objs := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), pbItem)
+		okWrite := ffi.GetBoolOfID(pb, sel("writeObjects:"), objs)
+		ffi.Send(pbItem, selRelease)
 		if !okWrite {
 			t.Fatal("NSPasteboard writeObjects: failed")
 		}
 
-		gotRaw := apple.Bytes(pb.Send(sel("dataForType:"), pbType))
+		gotRaw := apple.Bytes(ffi.GetIDOfID(pb, sel("dataForType:"), pbType))
 		got, ok := driver.DecodeDragValuePayload(gotRaw)
 		if !ok || got.Type != want.Type || !bytes.Equal(got.Data, want.Data) {
 			t.Fatalf("pasteboard roundtrip = (%+v, %v), want %+v", got, ok, want)

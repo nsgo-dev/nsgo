@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const (
@@ -40,7 +41,7 @@ func (im *loadedImage) release() {
 	}
 	im.tints = nil
 	if im.metal != 0 {
-		im.metal.Send(selRelease)
+		ffi.Send(im.metal, selRelease)
 		im.metal = 0
 	}
 }

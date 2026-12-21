@@ -17,6 +17,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
 )
 
@@ -62,29 +63,29 @@ func play(t *testing.T, name string, d *driver.Drawing, w, h int, flipped bool) 
 	ctx, img := bitmap(w, h)
 	defer Release(ctx)
 	if layerDrawer == 0 {
-		layerDrawer = objc.ID(RegisterClass("NsgoTestDrawer", objc.GetClass("NSObject"), nil, []objc.MethodDef{{
+		layerDrawer = ffi.GetID(objc.ID(RegisterClass("NsgoTestDrawer", ffi.GetClass("NSObject"), nil, []objc.MethodDef{{
 			Cmd: sel("drawLayer:inContext:"),
 			Fn:  func(_ objc.ID, _ objc.SEL, _ objc.ID, ctx uintptr) { layerDraw(ctx) },
-		}})).Send(selNew)
+		}})), selNew)
 	}
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
-	layer.Send(sel("setBounds:"), Rect(0, 0, float64(w), float64(h)))
-	layer.Send(sel("setContentsScale:"), float64(canvastest.Scale))
-	layer.Send(sel("setGeometryFlipped:"), flipped)
-	layer.Send(sel("setDelegate:"), layerDrawer)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
+	ffi.SendRect(layer, sel("setBounds:"), Rect(0, 0, float64(w), float64(h)))
+	ffi.SendFloat(layer, sel("setContentsScale:"), float64(canvastest.Scale))
+	ffi.SendBool(layer, sel("setGeometryFlipped:"), flipped)
+	ffi.SendID(layer, sel("setDelegate:"), layerDrawer)
 	layerDraw = func(lctx uintptr) {
-		DrawTopDown(lctx, float64(h), !MsgBool(layer, sel("contentsAreFlipped")), func(baseUp bool) {
+		DrawTopDown(lctx, float64(h), !ffi.GetBool(layer, sel("contentsAreFlipped")), func(baseUp bool) {
 			Play(lctx, d, d.Ops, CanvasHost{Ratio: canvastest.Scale, BaseUp: baseUp})
 		})
 	}
-	layer.Send(sel("display"))
+	ffi.Send(layer, sel("display"))
 	if flipped {
 		// As in a flipped view, whose layers' parents are flipped.
 		cgContextTranslateCTM(ctx, 0, float64(h))
 		cgContextScaleCTM(ctx, 1, -1)
 	}
-	layer.Send(sel("renderInContext:"), ctx)
+	ffi.SendUintptr(layer, sel("renderInContext:"), ctx)
 	if dir := os.Getenv("NSGO_CANVAS_PNG"); dir != "" {
 		if f, err := os.Create(fmt.Sprintf("%s/apple-%s-flipped-%v.png", dir, name, flipped)); err == nil {
 			png.Encode(f, img)

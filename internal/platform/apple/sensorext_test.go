@@ -13,6 +13,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Constructed Objective-C providers exercise native message and block ABIs; they never query a user's position or trigger an authorization prompt.
@@ -23,7 +24,9 @@ var extraFixture struct {
 	pressure float64
 }
 var extraFixtureClass = sync.OnceValue(func() objc.Class {
-	number := func(v float64) objc.ID { return objc.ID(Class("NSNumber")).Send(sel("numberWithDouble:"), v) }
+	number := func(v float64) objc.ID {
+		return ffi.GetIDOfFloat(objc.ID(Class("NSNumber")), sel("numberWithDouble:"), v)
+	}
 	capture := func(_ objc.ID, _ objc.SEL, _ objc.ID, b objc.Block) { extraFixture.block = b.Copy() }
 	stop := func(objc.ID, objc.SEL) {
 		extraFixture.stopped++
@@ -51,13 +54,13 @@ var extraFixtureClass = sync.OnceValue(func() objc.Class {
 		// Native forwarding supplies the floating-point return ABI that Go's callback trampoline cannot return directly.
 		{Cmd: sel("methodSignatureForSelector:"), Fn: func(self objc.ID, _ objc.SEL, name objc.SEL) objc.ID {
 			if name == sel("timestamp") {
-				return objc.ID(Class("NSMethodSignature")).Send(sel("signatureWithObjCTypes:"), "d@:")
+				return ffi.GetIDOfPtr(objc.ID(Class("NSMethodSignature")), sel("signatureWithObjCTypes:"), unsafe.Pointer(unsafe.StringData("d@:\x00")))
 			}
-			return SendSuper[objc.ID](self, sel("methodSignatureForSelector:"), name)
+			return SuperGetIDOfSel(self, sel("methodSignatureForSelector:"), name)
 		}},
 		{Cmd: sel("forwardInvocation:"), Fn: func(_ objc.ID, _ objc.SEL, invocation objc.ID) {
 			value := 12.5
-			invocation.Send(sel("setReturnValue:"), &value)
+			ffi.SendPtr(invocation, sel("setReturnValue:"), unsafe.Pointer(&value))
 		}},
 		{Cmd: sel("startUpdatesFromDate:withHandler:"), Fn: capture},
 		{Cmd: sel("startRelativeAltitudeUpdatesToQueue:withHandler:"), Fn: capture},
@@ -99,8 +102,8 @@ func TestExtendedAppleNativeMeasurements(t *testing.T) {
 	onMain(func() {
 		withPool(func() {
 			extraFixture.pressure = 101.325
-			data := objc.ID(extraFixtureClass()).Send(sel("new"))
-			defer data.Send(selRelease)
+			data := ffi.GetID(objc.ID(extraFixtureClass()), sel("new"))
+			defer ffi.Send(data, selRelease)
 			steps := readStepSample(data)
 			if steps.Count != 27 || steps.Since.Unix() != 1000 || steps.Timestamp.Unix() != 1002 || !steps.Distance.Valid || steps.Distance.Value != 0 || steps.FloorsAscended.Valid || steps.FloorsDescended.Value != 2 {
 				t.Errorf("steps %+v", steps)
@@ -147,8 +150,8 @@ func TestExtendedAppleNativeProviderBlocksAndStop(t *testing.T) {
 					retained := extraFixture.block.Copy()
 					defer retained.Release()
 					runtime.GC()
-					data := objc.ID(extraFixtureClass()).Send(sel("new"))
-					defer data.Send(selRelease)
+					data := ffi.GetID(objc.ID(extraFixtureClass()), sel("new"))
+					defer ffi.Send(data, selRelease)
 					if kind == driver.SensorPressure {
 						extraFixture.pressure = math.NaN()
 						invokeExtraBlock(retained, data, false)
@@ -190,15 +193,15 @@ var regionFixtureClass = sync.OnceValue(func() objc.Class {
 		{Cmd: sel("accuracyAuthorization"), Fn: func(objc.ID, objc.SEL) int { return 0 }},
 		{Cmd: sel("setDelegate:"), Fn: func(_ objc.ID, _ objc.SEL, d objc.ID) { regionFixture.delegate = d }},
 		{Cmd: sel("monitoredRegions"), Fn: func(objc.ID, objc.SEL) objc.ID {
-			array := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+			array := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 			for _, v := range regionFixture.regions {
-				array.Send(sel("addObject:"), v)
+				ffi.SendID(array, sel("addObject:"), v)
 			}
-			return objc.ID(Class("NSSet")).Send(sel("setWithArray:"), array)
+			return ffi.GetIDOfID(objc.ID(Class("NSSet")), sel("setWithArray:"), array)
 		}},
 		{Cmd: sel("startMonitoringForRegion:"), Fn: func(_ objc.ID, _ objc.SEL, v objc.ID) { regionFixture.regions = append(regionFixture.regions, v) }},
 		{Cmd: sel("stopMonitoringForRegion:"), Fn: func(_ objc.ID, _ objc.SEL, v objc.ID) {
-			regionFixture.stopped = append(regionFixture.stopped, GoString(v.Send(sel("identifier"))))
+			regionFixture.stopped = append(regionFixture.stopped, GoString(ffi.GetID(v, sel("identifier"))))
 		}},
 		{Cmd: sel("requestTemporaryFullAccuracyAuthorizationWithPurposeKey:completion:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, b objc.Block) {
 			regionFixture.precisionCalls++
@@ -206,11 +209,14 @@ var regionFixtureClass = sync.OnceValue(func() objc.Class {
 		}},
 		{Cmd: sel("methodSignatureForSelector:"), Fn: func(self objc.ID, _ objc.SEL, name objc.SEL) objc.ID {
 			if name == sel("maximumRegionMonitoringDistance") {
-				return objc.ID(Class("NSMethodSignature")).Send(sel("signatureWithObjCTypes:"), "d@:")
+				return ffi.GetIDOfPtr(objc.ID(Class("NSMethodSignature")), sel("signatureWithObjCTypes:"), unsafe.Pointer(unsafe.StringData("d@:\x00")))
 			}
-			return SendSuper[objc.ID](self, sel("methodSignatureForSelector:"), name)
+			return SuperGetIDOfSel(self, sel("methodSignatureForSelector:"), name)
 		}},
-		{Cmd: sel("forwardInvocation:"), Fn: func(_ objc.ID, _ objc.SEL, i objc.ID) { v := 10000.0; i.Send(sel("setReturnValue:"), &v) }},
+		{Cmd: sel("forwardInvocation:"), Fn: func(_ objc.ID, _ objc.SEL, i objc.ID) {
+			v := 10000.0
+			ffi.SendPtr(i, sel("setReturnValue:"), unsafe.Pointer(&v))
+		}},
 	})
 	meta := objc.ID(c).Class()
 	meta.AddMethod(sel("locationServicesEnabled"), objc.NewIMP(func(objc.ID, objc.SEL) bool { return true }), "B@:")
@@ -230,15 +236,15 @@ func TestExtendedAppleRegionsKeepOwnershipAndSeparateDelivery(t *testing.T) {
 			regionFixture.regions = nil
 			regionFixture.stopped = nil
 			region := func(id string) objc.ID {
-				return objc.ID(Class("CLCircularRegion")).Send(sel("alloc")).Send(sel("initWithCenter:radius:identifier:"), locationCoordinate{Latitude: 0, Longitude: 0}, float64(100), NSString(id))
+				return getIDOfLocationCoordinateFloatID(ffi.GetID(objc.ID(Class("CLCircularRegion")), sel("alloc")), sel("initWithCenter:radius:identifier:"), locationCoordinate{Latitude: 0, Longitude: 0}, float64(100), NSString(id))
 			}
 			foreign, stale := region("embedded-host-region"), region("dev.nsgo.scoped-region:old-process:1:0")
-			defer foreign.Send(selRelease)
-			defer stale.Send(selRelease)
+			defer ffi.Send(foreign, selRelease)
+			defer ffi.Send(stale, selRelease)
 			regionFixture.regions = []objc.ID{foreign, stale}
 			service := &Sensors{runs: map[uint32]*appleSensorRun{}}
 			var packets []*driver.SensorPacket
-			r := &appleSensorRun{service: service, id: 23, r: driver.SensorRequest{Kind: driver.SensorGeofences, Generation: 4, Geofences: driver.GeofenceOptions{Regions: []driver.GeofenceRegion{{ID: "a", Radius: 100}, {ID: "b", Radius: 100}}}}, manager: objc.ID(regionFixtureClass()).Send(sel("new")), dispatch: func(e driver.Event) {
+			r := &appleSensorRun{service: service, id: 23, r: driver.SensorRequest{Kind: driver.SensorGeofences, Generation: 4, Geofences: driver.GeofenceOptions{Regions: []driver.GeofenceRegion{{ID: "a", Radius: 100}, {ID: "b", Radius: 100}}}}, manager: ffi.GetID(objc.ID(regionFixtureClass()), sel("new")), dispatch: func(e driver.Event) {
 				if p, ok := e.Data.(*driver.SensorPacket); ok {
 					packets = append(packets, p)
 				} else {
@@ -294,7 +300,7 @@ func TestExtendedAppleAccuracyValidatesPurposeAndIgnoresDisposedAnswer(t *testin
 			regionFixture.precisionCalls = 0
 			service := &Sensors{runs: map[uint32]*appleSensorRun{}}
 			start := func() *appleSensorRun {
-				r := &appleSensorRun{service: service, id: 31, r: driver.SensorRequest{Kind: driver.SensorLocation, Command: driver.SensorRequestPreciseLocation, Purpose: "fixture", Generation: 2}, manager: objc.ID(regionFixtureClass()).Send(sel("new")), dispatch: func(e driver.Event) {
+				r := &appleSensorRun{service: service, id: 31, r: driver.SensorRequest{Kind: driver.SensorLocation, Command: driver.SensorRequestPreciseLocation, Purpose: "fixture", Generation: 2}, manager: ffi.GetID(objc.ID(regionFixtureClass()), sel("new")), dispatch: func(e driver.Event) {
 					report := e.Data.(*driver.SensorReport)
 					if report.Error == "not-configured" {
 						return
@@ -384,8 +390,8 @@ func TestExtendedAppleMotionLeaseExpiryAndDisposal(t *testing.T) {
 			onMain(func() {
 				old := motionLeaseApplication
 				defer func() { motionLeaseApplication = old }()
-				app := objc.ID(leaseFixtureClass()).Send(sel("new"))
-				defer app.Send(selRelease)
+				app := ffi.GetID(objc.ID(leaseFixtureClass()), sel("new"))
+				defer ffi.Send(app, selRelease)
 				motionLeaseApplication = func() objc.ID { return app }
 				leaseFixture.ended = 0
 				service := &Sensors{runs: map[uint32]*appleSensorRun{}}
@@ -400,9 +406,9 @@ func TestExtendedAppleMotionLeaseExpiryAndDisposal(t *testing.T) {
 					return
 				}
 				// The lease owns this application for its lifetime in a real process. Keep the fixture alive until its asynchronous ending below.
-				app.Send(sel("retain"))
+				ffi.Send(app, sel("retain"))
 				oldStop := run.extraStop
-				run.extraStop = func() { oldStop(); app.Send(selRelease) }
+				run.extraStop = func() { oldStop(); ffi.Send(app, selRelease) }
 				if mode == "system" {
 					b := leaseFixture.block.Copy()
 					header := (*struct {

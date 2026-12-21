@@ -7,6 +7,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // CheckTVPictureInPictureForTest runs after UIKit has opened the TV app.
@@ -15,18 +16,18 @@ func CheckTVPictureInPictureForTest() error {
 		return errors.New("the native host is not an Apple TV app")
 	}
 	loadAVFoundation()
-	player := objc.ID(Class("AVPlayer")).Send(sel("new"))
-	defer player.Send(sel("release"))
+	player := ffi.GetID(objc.ID(Class("AVPlayer")), sel("new"))
+	defer ffi.Send(player, sel("release"))
 	session := newTVNowPlaying(player)
 	if session == 0 {
 		return errors.New("the system did not create a Now Playing session")
 	}
-	defer session.Send(sel("release"))
-	players := session.Send(sel("players"))
-	if objc.Send[int](players, sel("count")) != 1 || players.Send(sel("objectAtIndex:"), 0) != player {
+	defer ffi.Send(session, sel("release"))
+	players := ffi.GetID(session, sel("players"))
+	if ffi.GetInt(players, sel("count")) != 1 || ffi.GetIDOfInt(players, sel("objectAtIndex:"), 0) != player {
 		return errors.New("Now Playing does not own the PiP player")
 	}
-	if !objc.Send[bool](session, sel("automaticallyPublishesNowPlayingInfo")) {
+	if !ffi.GetBool(session, sel("automaticallyPublishesNowPlayingInfo")) {
 		return errors.New("Now Playing does not publish the player's metadata")
 	}
 	var configured bool
@@ -35,8 +36,8 @@ func CheckTVPictureInPictureForTest() error {
 		{Cmd: sel("isPictureInPictureActive"), Fn: func(objc.ID, objc.SEL) bool { return false }},
 		{Cmd: sel("setCanStartPictureInPictureAutomaticallyFromInline:"), Fn: func(objc.ID, objc.SEL, bool) { configured = true }},
 	})
-	p := &PictureInPicture{controller: objc.ID(cls).Send(sel("new"))}
-	defer p.controller.Send(sel("release"))
+	p := &PictureInPicture{controller: ffi.GetID(objc.ID(cls), sel("new"))}
+	defer ffi.Send(p.controller, sel("release"))
 	p.Configure(driver.PictureInPictureConfig{Automatically: true})
 	if configured || p.ContinuesInBackground() {
 		return errors.New("tvOS configured iOS-only automatic entry or kept inline background playback alive")

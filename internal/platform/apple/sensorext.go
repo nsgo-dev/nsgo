@@ -12,6 +12,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
@@ -40,7 +41,7 @@ func extraMotionGrant(class objc.Class) driver.SensorGrant {
 	if class == 0 || !responds(objc.ID(class), "authorizationStatus") {
 		return g
 	}
-	switch objc.Send[int](objc.ID(class), sel("authorizationStatus")) {
+	switch ffi.GetInt(objc.ID(class), sel("authorizationStatus")) {
 	case 0:
 		g.Authorization = driver.SensorNotAsked
 	case 1:
@@ -66,15 +67,15 @@ func (r *appleSensorRun) advancedMotion() {
 			return
 		}
 		// Only an explicit permission request starts the system's authorization operation. Starting any of the streams below never prompts.
-		if !objc.Send[bool](objc.ID(class), sel("isStepCountingAvailable")) {
+		if !ffi.GetBool(objc.ID(class), sel("isStepCountingAvailable")) {
 			r.unavailable()
 			return
 		}
-		r.manager = objc.ID(class).Send(sel("new"))
+		r.manager = ffi.GetID(objc.ID(class), sel("new"))
 		block := objcblock.New(func(objc.Block, objc.ID, objc.ID) {})
-		r.manager.Send(sel("startUpdatesFromDate:withHandler:"), sensorDate(time.Now()), block)
+		ffi.SendIDBlock(r.manager, sel("startUpdatesFromDate:withHandler:"), sensorDate(time.Now()), block)
 		block.Release()
-		r.extraStop = func() { r.manager.Send(sel("stopUpdates")) }
+		r.extraStop = func() { ffi.Send(r.manager, sel("stopUpdates")) }
 		r.pollExtraGrant(class)
 		return
 	}
@@ -98,11 +99,11 @@ func (r *appleSensorRun) advancedMotion() {
 		r.unavailable()
 		return
 	}
-	if !objc.Send[bool](objc.ID(class), sel(available)) {
+	if !ffi.GetBool(objc.ID(class), sel(available)) {
 		r.unavailable()
 		return
 	}
-	r.manager = objc.ID(class).Send(sel("new"))
+	r.manager = ffi.GetID(objc.ID(class), sel("new"))
 	packet := &driver.SensorPacket{}
 	deliver := func(report driver.SensorReport) {
 		report.Generation = r.r.Generation
@@ -135,12 +136,12 @@ func (r *appleSensorRun) advancedMotion() {
 			v := readStepSample(data)
 			deliver(driver.SensorReport{Steps: &v})
 		})
-		r.extraStop = func() { r.manager.Send(sel("stopUpdates")) }
-		r.manager.Send(sel("startUpdatesFromDate:withHandler:"), sensorDate(r.started), block)
+		r.extraStop = func() { ffi.Send(r.manager, sel("stopUpdates")) }
+		ffi.SendIDBlock(r.manager, sel("startUpdatesFromDate:withHandler:"), sensorDate(r.started), block)
 		block.Release()
 	case driver.SensorActivity:
-		r.queue = objc.ID(Class("NSOperationQueue")).Send(sel("new"))
-		r.queue.Send(sel("setMaxConcurrentOperationCount:"), 1)
+		r.queue = ffi.GetID(objc.ID(Class("NSOperationQueue")), sel("new"))
+		ffi.SendInt(r.queue, sel("setMaxConcurrentOperationCount:"), 1)
 		block := objcblock.New(func(_ objc.Block, data objc.ID) {
 			if data == 0 {
 				return
@@ -148,12 +149,12 @@ func (r *appleSensorRun) advancedMotion() {
 			v := readActivitySample(data)
 			deliver(driver.SensorReport{Activity: &v})
 		})
-		r.extraStop = func() { r.manager.Send(sel("stopActivityUpdates")) }
-		r.manager.Send(sel("startActivityUpdatesToQueue:withHandler:"), r.queue, block)
+		r.extraStop = func() { ffi.Send(r.manager, sel("stopActivityUpdates")) }
+		ffi.SendIDBlock(r.manager, sel("startActivityUpdatesToQueue:withHandler:"), r.queue, block)
 		block.Release()
 	case driver.SensorPressure:
-		r.queue = objc.ID(Class("NSOperationQueue")).Send(sel("new"))
-		r.queue.Send(sel("setMaxConcurrentOperationCount:"), 1)
+		r.queue = ffi.GetID(objc.ID(Class("NSOperationQueue")), sel("new"))
+		ffi.SendInt(r.queue, sel("setMaxConcurrentOperationCount:"), 1)
 		var previous time.Duration
 		block := objcblock.New(func(_ objc.Block, data, failure objc.ID) {
 			if failed(failure) || data == 0 {
@@ -169,8 +170,8 @@ func (r *appleSensorRun) advancedMotion() {
 			previous = v.Timestamp
 			deliver(driver.SensorReport{Pressure: &v})
 		})
-		r.extraStop = func() { r.manager.Send(sel("stopRelativeAltitudeUpdates")) }
-		r.manager.Send(sel("startRelativeAltitudeUpdatesToQueue:withHandler:"), r.queue, block)
+		r.extraStop = func() { ffi.Send(r.manager, sel("stopRelativeAltitudeUpdates")) }
+		ffi.SendIDBlock(r.manager, sel("startRelativeAltitudeUpdatesToQueue:withHandler:"), r.queue, block)
 		block.Release()
 	}
 	r.pollExtraAuthorization(class)
@@ -205,40 +206,40 @@ func (r *appleSensorRun) pollExtraAuthorization(class objc.Class) {
 }
 
 func sensorDate(t time.Time) objc.ID {
-	return objc.ID(Class("NSDate")).Send(sel("dateWithTimeIntervalSince1970:"), float64(t.UnixNano())/1e9)
+	return ffi.GetIDOfFloat(objc.ID(Class("NSDate")), sel("dateWithTimeIntervalSince1970:"), float64(t.UnixNano())/1e9)
 }
 func sensorTime(date objc.ID) time.Time {
 	if date == 0 {
 		return time.Time{}
 	}
-	v := objc.Send[float64](date, sel("timeIntervalSince1970"))
+	v := ffi.GetFloat(date, sel("timeIntervalSince1970"))
 	seconds, fraction := math.Modf(v)
 	return time.Unix(int64(seconds), int64(fraction*1e9))
 }
 func optionalSensorNumber(data objc.ID, name string) driver.SensorNumber {
-	n := data.Send(sel(name))
+	n := ffi.GetID(data, sel(name))
 	if n == 0 {
 		return driver.SensorNumber{}
 	}
-	v := objc.Send[float64](n, sel("doubleValue"))
+	v := ffi.GetFloat(n, sel("doubleValue"))
 	return sensorNumber(v, !math.IsNaN(v) && !math.IsInf(v, 0))
 }
 
 func readStepSample(data objc.ID) driver.StepSample {
-	return driver.StepSample{Count: objc.Send[uint64](data.Send(sel("numberOfSteps")), sel("unsignedLongLongValue")), Since: sensorTime(data.Send(sel("startDate"))), Timestamp: sensorTime(data.Send(sel("endDate"))), Distance: optionalSensorNumber(data, "distance"), FloorsAscended: optionalSensorNumber(data, "floorsAscended"), FloorsDescended: optionalSensorNumber(data, "floorsDescended")}
+	return driver.StepSample{Count: uint64(ffi.GetUint(ffi.GetID(data, sel("numberOfSteps")), sel("unsignedLongLongValue"))), Since: sensorTime(ffi.GetID(data, sel("startDate"))), Timestamp: sensorTime(ffi.GetID(data, sel("endDate"))), Distance: optionalSensorNumber(data, "distance"), FloorsAscended: optionalSensorNumber(data, "floorsAscended"), FloorsDescended: optionalSensorNumber(data, "floorsDescended")}
 }
 
 func readActivitySample(data objc.ID) driver.ActivitySample {
-	v := driver.ActivitySample{Timestamp: sensorTime(data.Send(sel("startDate")))}
+	v := driver.ActivitySample{Timestamp: sensorTime(ffi.GetID(data, sel("startDate")))}
 	for _, flag := range []struct {
 		name string
 		kind driver.ActivityKinds
 	}{{"stationary", driver.ActivityStationary}, {"walking", driver.ActivityWalking}, {"running", driver.ActivityRunning}, {"cycling", driver.ActivityCycling}, {"automotive", driver.ActivityAutomotive}, {"unknown", driver.ActivityUnknown}} {
-		if objc.Send[bool](data, sel(flag.name)) {
+		if ffi.GetBool(data, sel(flag.name)) {
 			v.Kinds |= flag.kind
 		}
 	}
-	confidence := objc.Send[int](data, sel("confidence"))
+	confidence := ffi.GetInt(data, sel("confidence"))
 	if confidence >= 0 && confidence <= 2 {
 		v.Confidence = driver.ActivityConfidence(confidence + 1)
 	}
@@ -246,7 +247,7 @@ func readActivitySample(data objc.ID) driver.ActivitySample {
 }
 
 func readPressureSample(data objc.ID) driver.PressureSample {
-	return driver.PressureSample{Pascals: objc.Send[float64](data.Send(sel("pressure")), sel("doubleValue")) * 1000, RelativeAltitude: optionalSensorNumber(data, "relativeAltitude"), Timestamp: time.Duration(objc.Send[float64](data, sel("timestamp")) * 1e9)}
+	return driver.PressureSample{Pascals: ffi.GetFloat(ffi.GetID(data, sel("pressure")), sel("doubleValue")) * 1000, RelativeAltitude: optionalSensorNumber(data, "relativeAltitude"), Timestamp: time.Duration(ffi.GetFloat(data, sel("timestamp")) * 1e9)}
 }
 
 // requestAccuracy does not ask for a location fix. The purpose dictionary is checked before invoking an API that would otherwise terminate an app.
@@ -273,13 +274,13 @@ func (r *appleSensorRun) requestAccuracy() {
 				r.fail("failed")
 				return
 			}
-			full := objc.Send[int](r.manager, sel("accuracyAuthorization")) == 0
+			full := ffi.GetInt(r.manager, sel("accuracyAuthorization")) == 0
 			report := driver.SensorReport{Generation: r.r.Generation, Precise: &driver.PreciseLocationAnswer{Full: full}, End: true}
 			r.dispatch(driver.Event{Kind: driver.EventSensor, Count: r.id, Data: &report})
 			r.close()
 		})
 	})
-	r.manager.Send(sel("requestTemporaryFullAccuracyAuthorizationWithPurposeKey:completion:"), NSString(r.r.Purpose), block)
+	ffi.SendIDBlock(r.manager, sel("requestTemporaryFullAccuracyAuthorizationWithPurposeKey:completion:"), NSString(r.r.Purpose), block)
 	block.Release()
 }
 
@@ -292,7 +293,7 @@ type monitoredRegion struct {
 var regionSequence atomic.Uint64
 
 var regionProcess = sync.OnceValue(func() string {
-	return GoString(objc.ID(Class("NSUUID")).Send(sel("UUID")).Send(sel("UUIDString")))
+	return GoString(ffi.GetID(ffi.GetID(objc.ID(Class("NSUUID")), sel("UUID")), sel("UUIDString")))
 })
 
 func (r *appleSensorRun) geofences() {
@@ -301,35 +302,35 @@ func (r *appleSensorRun) geofences() {
 		r.fail(grantError(g))
 		return
 	}
-	if r.r.Geofences.Background && objc.Send[int](r.manager, sel("authorizationStatus")) != 3 {
+	if r.r.Geofences.Background && ffi.GetInt(r.manager, sel("authorizationStatus")) != 3 {
 		r.fail("not-allowed")
 		return
 	}
 	class := Class("CLCircularRegion")
-	if class == 0 || !objc.Send[bool](objc.ID(sensorLocationClass()), sel("isMonitoringAvailableForClass:"), class) {
+	if class == 0 || !ffi.GetBoolOfClass(objc.ID(sensorLocationClass()), sel("isMonitoringAvailableForClass:"), class) {
 		r.unavailable()
 		return
 	}
 	// A new process has no old scopes. Remove only this runtime's stale registrations, preserving other region users in an embedded host.
 	currentPrefix := "dev.nsgo.scoped-region:" + regionProcess() + ":"
-	old := r.manager.Send(sel("monitoredRegions")).Send(sel("allObjects"))
-	for i, n := uint(0), objc.Send[uint](old, sel("count")); i < n; i++ {
-		region := old.Send(sel("objectAtIndex:"), i)
-		id := GoString(region.Send(sel("identifier")))
+	old := ffi.GetID(ffi.GetID(r.manager, sel("monitoredRegions")), sel("allObjects"))
+	for i, n := uint(0), ffi.GetUint(old, sel("count")); i < n; i++ {
+		region := ffi.GetIDOfUint(old, sel("objectAtIndex:"), i)
+		id := GoString(ffi.GetID(region, sel("identifier")))
 		if strings.HasPrefix(id, "dev.nsgo.scoped-region:") && !strings.HasPrefix(id, currentPrefix) {
-			r.manager.Send(sel("stopMonitoringForRegion:"), region)
+			ffi.SendID(r.manager, sel("stopMonitoringForRegion:"), region)
 		}
 	}
 	r.attachDelegate()
 	r.regions = map[string]*monitoredRegion{}
 	r.extraStop = func() {
 		for _, region := range r.regions {
-			r.manager.Send(sel("stopMonitoringForRegion:"), region.native)
-			region.native.Send(selRelease)
+			ffi.SendID(r.manager, sel("stopMonitoringForRegion:"), region.native)
+			ffi.Send(region.native, selRelease)
 		}
 		r.regions = nil
 	}
-	maximum := objc.Send[float64](r.manager, sel("maximumRegionMonitoringDistance"))
+	maximum := ffi.GetFloat(r.manager, sel("maximumRegionMonitoringDistance"))
 	owner := regionSequence.Add(1)
 	for i, region := range r.r.Geofences.Regions {
 		if maximum > 0 && region.Radius > maximum {
@@ -337,13 +338,13 @@ func (r *appleSensorRun) geofences() {
 			return
 		}
 		key := fmt.Sprintf("dev.nsgo.scoped-region:%s:%d:%d", regionProcess(), owner, i)
-		native := objc.ID(class).Send(sel("alloc")).Send(sel("initWithCenter:radius:identifier:"), locationCoordinate{Latitude: region.Latitude, Longitude: region.Longitude}, region.Radius, NSString(key))
+		native := getIDOfLocationCoordinateFloatID(ffi.GetID(objc.ID(class), sel("alloc")), sel("initWithCenter:radius:identifier:"), locationCoordinate{Latitude: region.Latitude, Longitude: region.Longitude}, region.Radius, NSString(key))
 		if native == 0 {
 			r.fail("failed")
 			return
 		}
 		r.regions[key] = &monitoredRegion{id: region.ID, native: native}
-		r.manager.Send(sel("startMonitoringForRegion:"), native)
+		ffi.SendID(r.manager, sel("startMonitoringForRegion:"), native)
 	}
 }
 
@@ -351,7 +352,7 @@ func (r *appleSensorRun) regionState(region objc.ID, state driver.GeofenceState)
 	if r.closed {
 		return
 	}
-	monitored := r.regions[GoString(region.Send(sel("identifier")))]
+	monitored := r.regions[GoString(ffi.GetID(region, sel("identifier")))]
 	if monitored == nil {
 		return
 	}
@@ -366,7 +367,7 @@ var motionLeaseApplication = func() objc.ID {
 	if c == 0 {
 		return 0
 	}
-	return objc.ID(c).Send(sel("sharedApplication"))
+	return ffi.GetID(objc.ID(c), sel("sharedApplication"))
 }
 
 func (r *appleSensorRun) beginMotionLease() bool {
@@ -386,7 +387,7 @@ func (r *appleSensorRun) beginMotionLease() bool {
 			}
 		})
 	})
-	task := objc.Send[uintptr](app, sel("beginBackgroundTaskWithName:expirationHandler:"), NSString("NSGo bounded motion"), expired)
+	task := ffi.GetUintptrOfIDBlock(app, sel("beginBackgroundTaskWithName:expirationHandler:"), NSString("NSGo bounded motion"), expired)
 	expired.Release()
 	if task == ^uintptr(0) {
 		r.unavailable()
@@ -399,18 +400,18 @@ func (r *appleSensorRun) beginMotionLease() bool {
 			}
 		})
 	})
-	r.extraStop = func() { deadline.Stop(); app.Send(sel("endBackgroundTask:"), task) }
+	r.extraStop = func() { deadline.Stop(); ffi.SendUintptr(app, sel("endBackgroundTask:"), task) }
 	return true
 }
 
 var accuracyPurposeDeclared = declaredAccuracyPurpose
 
 func declaredAccuracyPurpose(purpose string) bool {
-	info := objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("infoDictionary"))
-	purposes := info.Send(selObjectForKey, NSString("NSLocationTemporaryUsageDescriptionDictionary"))
-	if purposes == 0 || !objc.Send[bool](purposes, sel("isKindOfClass:"), Class("NSDictionary")) {
+	info := ffi.GetID(ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle")), sel("infoDictionary"))
+	purposes := ffi.GetIDOfID(info, selObjectForKey, NSString("NSLocationTemporaryUsageDescriptionDictionary"))
+	if purposes == 0 || !ffi.GetBoolOfClass(purposes, sel("isKindOfClass:"), Class("NSDictionary")) {
 		return false
 	}
-	reason := purposes.Send(selObjectForKey, NSString(purpose))
-	return reason != 0 && objc.Send[bool](reason, sel("isKindOfClass:"), Class("NSString")) && GoString(reason) != ""
+	reason := ffi.GetIDOfID(purposes, selObjectForKey, NSString(purpose))
+	return reason != 0 && ffi.GetBoolOfClass(reason, sel("isKindOfClass:"), Class("NSString")) && GoString(reason) != ""
 }

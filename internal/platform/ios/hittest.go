@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var objectSetClass func(obj objc.ID, class objc.Class) objc.Class
@@ -67,7 +68,7 @@ func (v *view) syncHitTestClass() {
 // holder takes a hit empty of children as itself, not as the holder, so
 // returning nil lets UIKit continue to the holding view.
 func containerHitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint, event objc.ID) objc.ID {
-	hit := apple.SendSuperPointEvent(self, cmd, p, event)
+	hit := apple.SuperGetIDOfPointID(self, cmd, p, event)
 	if hit == self {
 		return 0
 	}
@@ -81,20 +82,20 @@ func containerHitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint, event objc.ID
 func hitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint, event objc.ID) objc.ID {
 	v := views[self]
 	if v == nil || v.native != self {
-		return apple.SendSuperPointEvent(self, cmd, p, event)
+		return apple.SuperGetIDOfPointID(self, cmd, p, event)
 	}
 	pe := v.viewProps().PointerEvents
 	if pe == driver.PointerEventsNone {
 		return 0
 	}
-	b := objc.Send[apple.CGRect](self, selBounds)
+	b := ffi.GetRect(self, selBounds)
 	frame := driver.Bounds{Size: driver.Size{Width: driver.Points(b.Size.Width), Height: driver.Points(b.Size.Height)}}
 	at := driver.Point{X: driver.Points(p.X - b.Origin.X), Y: driver.Points(p.Y - b.Origin.Y)}
 	own, children := driver.ReachView(frame.Size, v.viewProps(), v.overflow, v.transformedKids, v.shownClipPath(), at)
 	visible := func() bool {
-		return !objc.Send[bool](self, sel("isHidden")) &&
-			objc.Send[bool](self, sel("isUserInteractionEnabled")) &&
-			objc.Send[float64](self, sel("alpha")) > 0.01
+		return !ffi.GetBool(self, sel("isHidden")) &&
+			ffi.GetBool(self, sel("isUserInteractionEnabled")) &&
+			ffi.GetFloat(self, sel("alpha")) > 0.01
 	}
 	if !frame.Contains(at) {
 		if !visible() {
@@ -110,19 +111,19 @@ func hitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint, event objc.ID) objc.ID
 					if h == 0 {
 						continue
 					}
-					local := objc.Send[apple.CGPoint](self, sel("convertPoint:toView:"), p, h)
-					if hit := h.Send(cmd, local, event); hit != 0 {
+					local := ffi.GetPointOfPointID(self, sel("convertPoint:toView:"), p, h)
+					if hit := ffi.GetIDOfPointID(h, cmd, local, event); hit != 0 {
 						return hit
 					}
 				}
 			}
 		}
 		if children && (pe == driver.PointerEventsAuto || pe == driver.PointerEventsBoxNone) {
-			subs := self.Send(sel("subviews"))
-			for i := objc.Send[int](subs, sel("count")) - 1; i >= 0; i-- {
-				sub := subs.Send(sel("objectAtIndex:"), i)
-				local := objc.Send[apple.CGPoint](self, sel("convertPoint:toView:"), p, sub)
-				if hit := sub.Send(cmd, local, event); hit != 0 {
+			subs := ffi.GetID(self, sel("subviews"))
+			for i := ffi.GetInt(subs, sel("count")) - 1; i >= 0; i-- {
+				sub := ffi.GetIDOfInt(subs, sel("objectAtIndex:"), i)
+				local := ffi.GetPointOfPointID(self, sel("convertPoint:toView:"), p, sub)
+				if hit := ffi.GetIDOfPointID(sub, cmd, local, event); hit != 0 {
 					return hit
 				}
 			}
@@ -144,7 +145,7 @@ func hitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint, event objc.ID) objc.ID
 		}
 		return self
 	}
-	hit := apple.SendSuperPointEvent(self, cmd, p, event)
+	hit := apple.SuperGetIDOfPointID(self, cmd, p, event)
 	backdropHit := v.isBackdropHit(hit)
 	switch {
 	case !own && !children:
@@ -167,7 +168,7 @@ func hitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint, event objc.ID) objc.ID
 
 // isBackdropHit reports whether hit is v's backdrop view or a subview inside it.
 func (v *view) isBackdropHit(hit objc.ID) bool {
-	return hit != 0 && v.backdrop != 0 && (hit == v.backdrop || objc.Send[bool](hit, selIsDescendant, v.backdrop))
+	return hit != 0 && v.backdrop != 0 && (hit == v.backdrop || ffi.GetBoolOfID(hit, selIsDescendant, v.backdrop))
 }
 
 // glassHit returns the view inside v's interactive glass backdrop that should
@@ -177,11 +178,11 @@ func (v *view) glassHit(cmd objc.SEL, p apple.CGPoint, event objc.ID) objc.ID {
 	if v.backdrop == 0 {
 		return v.native
 	}
-	local := objc.Send[apple.CGPoint](v.native, sel("convertPoint:toView:"), p, v.backdrop)
-	if hit := v.backdrop.Send(cmd, local, event); hit != 0 {
+	local := ffi.GetPointOfPointID(v.native, sel("convertPoint:toView:"), p, v.backdrop)
+	if hit := ffi.GetIDOfPointID(v.backdrop, cmd, local, event); hit != 0 {
 		return hit
 	}
-	if content := v.backdrop.Send(sel("contentView")); content != 0 {
+	if content := ffi.GetID(v.backdrop, sel("contentView")); content != 0 {
 		return content
 	}
 	return v.backdrop
@@ -193,7 +194,7 @@ func (v *view) glassHit(cmd objc.SEL, p apple.CGPoint, event objc.ID) objc.ID {
 // than routing it to stop's interactive glass backdrop.
 func childTakesTouch(hit, stop objc.ID) bool {
 	owner := views[stop]
-	for n := hit; n != 0 && n != stop; n = n.Send(selSuperview) {
+	for n := hit; n != 0 && n != stop; n = ffi.GetID(n, selSuperview) {
 		if owner != nil && (n == owner.container || owner.isBackdropHit(n)) {
 			continue
 		}

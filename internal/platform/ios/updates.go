@@ -6,6 +6,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
 
@@ -20,8 +21,8 @@ var updateConfig updates.Config
 // nothing. It is "" for the App Store's own, and in the simulator, whose
 // builds ask the App Store as its own would.
 func InstalledBy() string {
-	url := objc.ID(apple.Class("NSBundle")).Send(sel("mainBundle")).Send(sel("appStoreReceiptURL"))
-	if url != 0 && apple.GoString(url.Send(sel("lastPathComponent"))) == "sandboxReceipt" {
+	url := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSBundle")), sel("mainBundle")), sel("appStoreReceiptURL"))
+	if url != 0 && apple.GoString(ffi.GetID(url, sel("lastPathComponent"))) == "sandboxReceipt" {
 		return "TestFlight"
 	}
 	return ""

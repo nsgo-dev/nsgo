@@ -8,16 +8,17 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestMacOSAccessibilityEnvironmentPreferences(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		ws := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace"))
-		wantDiff := objc.Send[bool](ws, sel("accessibilityDisplayShouldDifferentiateWithoutColor"))
-		wantSwitch := objc.Send[bool](ws, sel("isSwitchControlEnabled"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		ws := ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace"))
+		wantDiff := ffi.GetBool(ws, sel("accessibilityDisplayShouldDifferentiateWithoutColor"))
+		wantSwitch := ffi.GetBool(ws, sel("isSwitchControlEnabled"))
 		wantCaptions := apple.CaptionsEnabled()
 		wantDim := apple.DimFlashingLightsEnabled()
 

@@ -7,15 +7,16 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestMountIgnoresCommandsForMissingViews(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		root := s.create(driver.KindView, 1)
-		defer root.native.Send(selRelease)
+		defer ffi.Send(root.native, selRelease)
 		defer delete(views, root.native)
 		s.views = []*view{nil, root, nil}
 		var items []driver.MountItem
@@ -25,7 +26,7 @@ func TestMountIgnoresCommandsForMissingViews(t *testing.T) {
 			}
 		}
 		s.apply(&driver.MountBatch{Root: 1, Items: items})
-		if root.native.Send(selSuperview) != s.native {
+		if ffi.GetID(root.native, selSuperview) != s.native {
 			t.Error("valid root was not mounted after ignoring invalid commands")
 		}
 	})

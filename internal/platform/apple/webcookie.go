@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -39,17 +40,17 @@ func WebCookies(id uint32, r driver.WebCookiesRequest, dispatch func(driver.Even
 	switch r.Op {
 	case driver.WebCookiesList:
 		// Named WKWebsiteDataStore instances are autoreleased; retain store and its cookie store until the async WebKit callbacks finish.
-		store.Send(sel("retain"))
-		cookies := store.Send(sel("httpCookieStore")).Send(sel("retain"))
+		ffi.Send(store, sel("retain"))
+		cookies := ffi.GetID(ffi.GetID(store, sel("httpCookieStore")), sel("retain"))
 		launchNetworkProcess(store, func() {
-			defer store.Send(sel("release"))
-			defer cookies.Send(sel("release"))
+			defer ffi.Send(store, sel("release"))
+			defer ffi.Send(cookies, sel("release"))
 			listWebCookies(id, cookies, r.Filter, dispatch)
 		})
 	case driver.WebCookiesClear:
 		clearWebsiteData(id, store, dispatch)
 	default:
-		setWebCookies(id, store.Send(sel("httpCookieStore")), r.Cookies, dispatch)
+		setWebCookies(id, ffi.GetID(store, sel("httpCookieStore")), r.Cookies, dispatch)
 	}
 }
 
@@ -79,17 +80,17 @@ func deleteWebDataStore(id uint32, name string, dispatch func(driver.Event)) {
 			dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id, Text: driver.NoWebDataStore})
 			return
 		}
-		defer uuid.Send(sel("release"))
+		defer ffi.Send(uuid, sel("release"))
 		done := objcblock.New(func(_ objc.Block, nsErr objc.ID) {
 			var text string
 			var inUse bool
 			if nsErr != 0 {
-				text = GoString(nsErr.Send(sel("localizedDescription")))
+				text = GoString(ffi.GetID(nsErr, sel("localizedDescription")))
 				if text == "" {
 					text = "nsgo: WebKit could not delete the data store"
 				}
 				// WebKit reports WKWebSiteDataStore / "Data store is in use (by network process)" briefly while an unmounted WKWebView's network process finishes shutting down.
-				domain := GoString(nsErr.Send(sel("domain")))
+				domain := GoString(ffi.GetID(nsErr, sel("domain")))
 				inUse = (domain == "WKWebSiteDataStore" || domain == "WKErrorDomain" || strings.Contains(strings.ToLower(text), "in use")) &&
 					retries > 0
 			}
@@ -103,7 +104,7 @@ func deleteWebDataStore(id uint32, name string, dispatch func(driver.Event)) {
 				dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id, Text: text})
 			})
 		})
-		cls.Send(sel("removeDataStoreForIdentifier:completionHandler:"), uuid, done)
+		ffi.SendIDBlock(cls, sel("removeDataStoreForIdentifier:completionHandler:"), uuid, done)
 		done.Release()
 	}
 	// Run on the next main-thread turn so any WKWebView closed earlier in the same mount batch has drained from the current autorelease pool.
@@ -135,71 +136,71 @@ func setWebCookies(id uint32, store objc.ID, cookies []driver.WebCookie, dispatc
 		return
 	}
 	pending := len(built)
-	store.Send(sel("retain"))
+	ffi.Send(store, sel("retain"))
 	finish := func() {
 		if pending--; pending == 0 {
-			store.Send(sel("release"))
+			ffi.Send(store, sel("release"))
 			dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id})
 		}
 	}
 	for _, cookie := range built {
 		// WebKit calls the handler on the main thread; OnMain keeps the count there whatever it does.
 		set := objcblock.New(func(objc.Block) { OnMain(finish) })
-		store.Send(sel("setCookie:completionHandler:"), cookie, set)
+		ffi.SendIDBlock(store, sel("setCookie:completionHandler:"), cookie, set)
 		set.Release()
 	}
 }
 
 // launchNetworkProcess calls next once store's network process, which holds the cookies WebKit kept on disk, runs. WebKit before 313745@main (https://webkit.org/b/315310), macOS 15's among it, answers getAllCookies: with no cookies while that process has not started, which it does with the app's first web view or a request that needs it, so a listing before any web view showed missed every cookie of an earlier run; fetching the store's cookie records starts it on a persistent store, and setCookie: and removeDataOfTypes: start it themselves.
 func launchNetworkProcess(store objc.ID, next func()) {
-	types := objc.ID(Class("NSSet")).Send(sel("setWithObject:"), Global(webKitPath, "WKWebsiteDataTypeCookies"))
+	types := ffi.GetIDOfID(objc.ID(Class("NSSet")), sel("setWithObject:"), Global(webKitPath, "WKWebsiteDataTypeCookies"))
 	fetched := objcblock.New(func(objc.Block, objc.ID) { next() })
-	store.Send(sel("fetchDataRecordsOfTypes:completionHandler:"), types, fetched)
+	ffi.SendIDBlock(store, sel("fetchDataRecordsOfTypes:completionHandler:"), types, fetched)
 	fetched.Release()
 }
 
 // listWebCookies answers with the cookies of store that f picks, which getAllCookies: lists whole for FilterWebCookies to filter.
 func listWebCookies(id uint32, store objc.ID, f driver.WebCookieFilter, dispatch func(driver.Event)) {
-	store.Send(sel("retain"))
+	ffi.Send(store, sel("retain"))
 	list := objcblock.New(func(_ objc.Block, all objc.ID) {
 		// The array is WebKit's for the block's run alone, so its cookies are read here.
-		n := objc.Send[uint](all, sel("count"))
+		n := ffi.GetUint(all, sel("count"))
 		cookies := make([]driver.WebCookie, 0, n)
 		for i := range n {
-			cookies = append(cookies, webCookie(all.Send(sel("objectAtIndex:"), i)))
+			cookies = append(cookies, webCookie(ffi.GetIDOfUint(all, sel("objectAtIndex:"), i)))
 		}
 		OnMain(func() {
-			store.Send(sel("release"))
+			ffi.Send(store, sel("release"))
 			dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id, Data: driver.FilterWebCookies(cookies, f, time.Now())})
 		})
 	})
-	store.Send(sel("getAllCookies:"), list)
+	ffi.SendBlock(store, sel("getAllCookies:"), list)
 	list.Release()
 }
 
 // clearWebsiteData removes every type of website data store holds, over all time, and answers once WebKit has.
 func clearWebsiteData(id uint32, store objc.ID, dispatch func(driver.Event)) {
-	store.Send(sel("retain"))
-	types := objc.ID(Class("WKWebsiteDataStore")).Send(sel("allWebsiteDataTypes"))
-	since := objc.ID(Class("NSDate")).Send(sel("distantPast"))
+	ffi.Send(store, sel("retain"))
+	types := ffi.GetID(objc.ID(Class("WKWebsiteDataStore")), sel("allWebsiteDataTypes"))
+	since := ffi.GetID(objc.ID(Class("NSDate")), sel("distantPast"))
 	done := objcblock.New(func(objc.Block) {
 		OnMain(func() {
-			store.Send(sel("release"))
+			ffi.Send(store, sel("release"))
 			dispatch(driver.Event{Kind: driver.EventWebCookies, Count: id})
 		})
 	})
-	store.Send(sel("removeDataOfTypes:modifiedSince:completionHandler:"), types, since, done)
+	ffi.SendIDIDBlock(store, sel("removeDataOfTypes:modifiedSince:completionHandler:"), types, since, done)
 	done.Release()
 }
 
 // webCookie reads an NSHTTPCookie. Foundation has a policy for SameSite Lax and Strict alone, so a cookie set with None, like one without the attribute, reads as WebSameSiteDefault.
 func webCookie(cookie objc.ID) driver.WebCookie {
-	str := func(name string) string { return GoString(cookie.Send(sel(name))) }
-	flag := func(name string) bool { return objc.Send[bool](cookie, sel(name)) }
+	str := func(name string) string { return GoString(ffi.GetID(cookie, sel(name))) }
+	flag := func(name string) bool { return ffi.GetBool(cookie, sel(name)) }
 	c := driver.WebCookie{Name: str("name"), Value: str("value"), Domain: str("domain"), Path: str("path"), Secure: flag("isSecure"), HTTPOnly: flag("isHTTPOnly")}
 	if !flag("isSessionOnly") {
-		if at := cookie.Send(sel("expiresDate")); at != 0 {
-			seconds := objc.Send[float64](at, sel("timeIntervalSince1970"))
+		if at := ffi.GetID(cookie, sel("expiresDate")); at != 0 {
+			seconds := ffi.GetFloat(at, sel("timeIntervalSince1970"))
 			whole := int64(seconds)
 			c.Expires = time.Unix(whole, int64((seconds-float64(whole))*1e9)).UTC()
 		}
@@ -215,10 +216,10 @@ func webCookie(cookie objc.ID) driver.WebCookie {
 
 // httpCookie returns c as an autoreleased NSHTTPCookie, 0 when Foundation refuses it. A session cookie is one to discard, and SameSite None leaves the policy out, as Foundation has none for it and WebKit restricts no cookie without one.
 func httpCookie(c driver.WebCookie) objc.ID {
-	props := objc.ID(Class("NSMutableDictionary")).Send(sel("dictionary"))
+	props := ffi.GetID(objc.ID(Class("NSMutableDictionary")), sel("dictionary"))
 	set := func(key string, value objc.ID) {
 		if k := Global(foundationPath, key); k != 0 && value != 0 {
-			props.Send(sel("setObject:forKey:"), value, k)
+			ffi.SendIDID(props, sel("setObject:forKey:"), value, k)
 		}
 	}
 	yes := NSString("TRUE")
@@ -231,14 +232,14 @@ func httpCookie(c driver.WebCookie) objc.ID {
 	} else {
 		// Cookie dates extend beyond UnixNano's 1678–2262 range.
 		seconds := float64(c.Expires.Unix()) + float64(c.Expires.Nanosecond())/1e9
-		set("NSHTTPCookieExpires", objc.ID(Class("NSDate")).Send(sel("dateWithTimeIntervalSince1970:"), seconds))
+		set("NSHTTPCookieExpires", ffi.GetIDOfFloat(objc.ID(Class("NSDate")), sel("dateWithTimeIntervalSince1970:"), seconds))
 	}
 	if c.Secure {
 		set("NSHTTPCookieSecure", yes)
 	}
 	if c.HTTPOnly {
 		// Foundation exports no key for it; CFNetwork reads the attribute's name, as it parses Set-Cookie.
-		props.Send(sel("setObject:forKey:"), yes, NSString("HttpOnly"))
+		ffi.SendIDID(props, sel("setObject:forKey:"), yes, NSString("HttpOnly"))
 	}
 	switch c.SameSite {
 	case driver.WebSameSiteLax:
@@ -246,5 +247,5 @@ func httpCookie(c driver.WebCookie) objc.ID {
 	case driver.WebSameSiteStrict:
 		set("NSHTTPCookieSameSitePolicy", Global(foundationPath, "NSHTTPCookieSameSiteStrict"))
 	}
-	return objc.ID(Class("NSHTTPCookie")).Send(sel("cookieWithProperties:"), props)
+	return ffi.GetIDOfID(objc.ID(Class("NSHTTPCookie")), sel("cookieWithProperties:"), props)
 }

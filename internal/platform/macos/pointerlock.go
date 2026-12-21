@@ -6,10 +6,10 @@ import (
 	"sync"
 
 	"github.com/ebitengine/purego"
-	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type pointerLockAPI struct {
@@ -101,8 +101,8 @@ func (s *surface) pointerLock(it *driver.MountItem) {
 }
 
 func (s *surface) canHoldPointer() bool {
-	return objc.Send[bool](s.window, sel("isKeyWindow")) &&
-		objc.Send[bool](nsApp(), sel("isActive"))
+	return ffi.GetBool(s.window, sel("isKeyWindow")) &&
+		ffi.GetBool(nsApp(), sel("isActive"))
 }
 
 func (s *surface) releasePointer(report bool) {

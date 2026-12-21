@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestBackdropTintTransitionsAndAnimatedBackgrounds(t *testing.T) {
@@ -17,21 +18,21 @@ func TestBackdropTintTransitionsAndAnimatedBackgrounds(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	transaction := objc.ID(Class("CATransaction"))
-	transaction.Send(sel("begin"))
-	defer transaction.Send(sel("commit"))
+	ffi.Send(transaction, sel("begin"))
+	defer ffi.Send(transaction, sel("commit"))
 
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
 	defer ForgetTransform(layer)
 
 	animation := func() objc.ID {
-		return layer.Send(sel("animationForKey:"), NSString("nsgo.backgroundColor"))
+		return ffi.GetIDOfID(layer, sel("animationForKey:"), NSString("nsgo.backgroundColor"))
 	}
 	assertColor := func(got objc.ID, want driver.Color) {
 		t.Helper()
 		expected := CGColor(want)
 		defer Release(expected)
-		if got == 0 || !objc.Send[bool](got, sel("isEqual:"), expected) {
+		if got == 0 || !ffi.GetBoolOfUintptr(got, sel("isEqual:"), expected) {
 			t.Errorf("tint color %v does not match %#x", got, want)
 		}
 	}
@@ -53,7 +54,7 @@ func TestBackdropTintTransitionsAndAnimatedBackgrounds(t *testing.T) {
 	if animation() != 0 {
 		t.Error("initial style starts a transition")
 	}
-	assertColor(layer.Send(sel("backgroundColor")), style.Background)
+	assertColor(ffi.GetID(layer, sel("backgroundColor")), style.Background)
 
 	// Background change starts a Core Animation transition from the previous color.
 	from := style.Background
@@ -63,21 +64,21 @@ func TestBackdropTintTransitionsAndAnimatedBackgrounds(t *testing.T) {
 	if anim == 0 {
 		t.Fatal("a background change starts no tint transition")
 	}
-	assertColor(anim.Send(sel("fromValue")), from)
-	if got := objc.Send[float64](anim, sel("duration")); got != 1 {
+	assertColor(ffi.GetID(anim, sel("fromValue")), from)
+	if got := ffi.GetFloat(anim, sel("duration")); got != 1 {
 		t.Errorf("duration = %v, want 1 second", got)
 	}
-	if objc.Send[float64](anim, sel("beginTime")) == 0 || GoString(anim.Send(sel("fillMode"))) != "backwards" {
+	if ffi.GetFloat(anim, sel("beginTime")) == 0 || GoString(ffi.GetID(anim, sel("fillMode"))) != "backwards" {
 		t.Error("the tint transition lost its delay")
 	}
 
 	// An unrelated animated property frame (restyle with empty Transition, same Background) leaves the running tint transition intact.
-	before := objc.Send[float64](anim, sel("beginTime"))
+	before := ffi.GetFloat(anim, sel("beginTime"))
 	unrelated := style
 	unrelated.Opacity = 0.5
 	unrelated.Transition = driver.Transition{}
 	tint.Style(layer, &unrelated, false)
-	if animation() == 0 || objc.Send[float64](animation(), sel("beginTime")) != before {
+	if animation() == 0 || ffi.GetFloat(animation(), sel("beginTime")) != before {
 		t.Error("an unrelated animated property replaced or removed the tint transition")
 	}
 
@@ -88,7 +89,7 @@ func TestBackdropTintTransitionsAndAnimatedBackgrounds(t *testing.T) {
 	if animation() != 0 {
 		t.Error("an animated background matching the target left the transition running")
 	}
-	assertColor(layer.Send(sel("backgroundColor")), style.Background)
+	assertColor(ffi.GetID(layer, sel("backgroundColor")), style.Background)
 
 	// Start another transition, then override with animated background frames.
 	style.Background = driver.RGB(0x112233)
@@ -103,14 +104,14 @@ func TestBackdropTintTransitionsAndAnimatedBackgrounds(t *testing.T) {
 	if animation() != 0 {
 		t.Error("an animated background left the style transition running")
 	}
-	assertColor(layer.Send(sel("backgroundColor")), bound.Background)
+	assertColor(ffi.GetID(layer, sel("backgroundColor")), bound.Background)
 
 	bound.Background = driver.RGB(0x00ff00)
 	tint.Style(layer, &bound, true)
 	if animation() != 0 {
 		t.Error("a subsequent animated background frame started a transition")
 	}
-	assertColor(layer.Send(sel("backgroundColor")), bound.Background)
+	assertColor(ffi.GetID(layer, sel("backgroundColor")), bound.Background)
 
 	// Unbinding returns immediately to the model background.
 	unbound := style
@@ -119,7 +120,7 @@ func TestBackdropTintTransitionsAndAnimatedBackgrounds(t *testing.T) {
 	if animation() != 0 {
 		t.Error("unbinding animated background started a transition")
 	}
-	assertColor(layer.Send(sel("backgroundColor")), style.Background)
+	assertColor(ffi.GetID(layer, sel("backgroundColor")), style.Background)
 
 	// A transition excluding background updates immediately without animating.
 	style.Transition.Properties = driver.TransitionOpacity
@@ -128,7 +129,7 @@ func TestBackdropTintTransitionsAndAnimatedBackgrounds(t *testing.T) {
 	if animation() != 0 {
 		t.Error("a transition excluding background animates the tint")
 	}
-	assertColor(layer.Send(sel("backgroundColor")), style.Background)
+	assertColor(ffi.GetID(layer, sel("backgroundColor")), style.Background)
 
 	// Default transition (Properties == 0) includes background.
 	style.Transition.Properties = 0
@@ -142,7 +143,7 @@ func TestBackdropTintTransitionsAndAnimatedBackgrounds(t *testing.T) {
 	style.Transition = driver.Transition{}
 	style.Background = 0
 	tint.Style(layer, &style, false)
-	if animation() != 0 || layer.Send(sel("backgroundColor")) != 0 {
+	if animation() != 0 || ffi.GetID(layer, sel("backgroundColor")) != 0 {
 		t.Error("clearing background without a transition left a tint or animation")
 	}
 
@@ -154,23 +155,23 @@ func TestBackdropTintTransitionsAndAnimatedBackgrounds(t *testing.T) {
 	if animation() != 0 {
 		t.Error("a recreated tint started a transition")
 	}
-	assertColor(layer.Send(sel("backgroundColor")), style.Background)
+	assertColor(ffi.GetID(layer, sel("backgroundColor")), style.Background)
 }
 
 func TestBackdropBackgroundHandoffAndClearOuterAnimation(t *testing.T) {
-	outer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer outer.Send(selRelease)
+	outer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(outer, selRelease)
 	defer ForgetTransform(outer)
 
-	tintLayer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer tintLayer.Send(selRelease)
+	tintLayer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(tintLayer, selRelease)
 	defer ForgetTransform(tintLayer)
 
 	assertColor := func(got objc.ID, want driver.Color) {
 		t.Helper()
 		expected := CGColor(want)
 		defer Release(expected)
-		if got == 0 || !objc.Send[bool](got, sel("isEqual:"), expected) {
+		if got == 0 || !ffi.GetBoolOfUintptr(got, sel("isEqual:"), expected) {
 			t.Errorf("layer color %v does not match %#x", got, want)
 		}
 	}
@@ -184,11 +185,11 @@ func TestBackdropBackgroundHandoffAndClearOuterAnimation(t *testing.T) {
 		Transition: driver.Transition{Duration: time.Second, Properties: driver.TransitionBackground},
 	}
 	StyleLayer(outer, &initial, &next, 0)
-	if outer.Send(sel("animationForKey:"), NSString("nsgo.backgroundColor")) == 0 {
+	if ffi.GetIDOfID(outer, sel("animationForKey:"), NSString("nsgo.backgroundColor")) == 0 {
 		t.Fatal("setup: outer layer did not start a background transition")
 	}
 	ClearBackgroundAnimation(outer)
-	if outer.Send(sel("animationForKey:"), NSString("nsgo.backgroundColor")) != 0 {
+	if ffi.GetIDOfID(outer, sel("animationForKey:"), NSString("nsgo.backgroundColor")) != 0 {
 		t.Fatal("ClearBackgroundAnimation left an active outer background transition")
 	}
 
@@ -199,20 +200,20 @@ func TestBackdropBackgroundHandoffAndClearOuterAnimation(t *testing.T) {
 	tint.Style(tintLayer, &tintStyle, false)
 	outerCleared := driver.ViewStyle{Opacity: 1}
 	StyleLayer(outer, &next, &outerCleared, 0)
-	if outer.Send(sel("backgroundColor")) != 0 {
+	if ffi.GetID(outer, sel("backgroundColor")) != 0 {
 		t.Fatal("outer layer kept a background while blur was active")
 	}
 
 	// Removing the blur with the same background and a transition hands off the tint's color so outer does not flash from transparent to tintColor.
 	HandoffBackground(tintLayer, outer)
-	assertColor(outer.Send(sel("backgroundColor")), tintColor)
+	assertColor(ffi.GetID(outer, sel("backgroundColor")), tintColor)
 	sameWithTransition := driver.ViewStyle{
 		Opacity:    1,
 		Background: tintColor,
 		Transition: driver.Transition{Duration: time.Second, Properties: driver.TransitionBackground},
 	}
 	StyleLayer(outer, &outerCleared, &sameWithTransition, 0)
-	if outer.Send(sel("animationForKey:"), NSString("nsgo.backgroundColor")) != 0 {
+	if ffi.GetIDOfID(outer, sel("animationForKey:"), NSString("nsgo.backgroundColor")) != 0 {
 		t.Error("removing blur with unchanged background started a spurious transition from clear")
 	}
 
@@ -225,10 +226,10 @@ func TestBackdropBackgroundHandoffAndClearOuterAnimation(t *testing.T) {
 		Transition: driver.Transition{Duration: time.Second, Properties: driver.TransitionBackground},
 	}
 	StyleLayer(outer, &outerCleared, &changedWithTransition, 0)
-	anim := outer.Send(sel("animationForKey:"), NSString("nsgo.backgroundColor"))
+	anim := ffi.GetIDOfID(outer, sel("animationForKey:"), NSString("nsgo.backgroundColor"))
 	if anim == 0 {
 		t.Fatal("removing blur with a new background did not transition outer layer")
 	}
-	assertColor(anim.Send(sel("fromValue")), tintColor)
-	assertColor(outer.Send(sel("backgroundColor")), changedWithTransition.Background)
+	assertColor(ffi.GetID(anim, sel("fromValue")), tintColor)
+	assertColor(ffi.GetID(outer, sel("backgroundColor")), changedWithTransition.Background)
 }

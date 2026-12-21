@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -117,12 +118,12 @@ func quickLookThumbnailProvider() objc.Class {
 // QuickLook sends it, without waiting: the thumbnail renders on the main
 // thread and the copied handler gets the reply once it is drawn.
 func quickLookProvideThumbnail(_ objc.ID, _ objc.SEL, request, handler objc.ID) {
-	url := request.Send(sel("fileURL"))
+	url := ffi.GetID(request, sel("fileURL"))
 	var size apple.CGSize
 	var scale float64
 	if request != 0 {
-		size = objc.Send[apple.CGSize](request, sel("maximumSize"))
-		scale = objc.Send[float64](request, sel("scale"))
+		size = ffi.GetSize(request, sel("maximumSize"))
+		scale = ffi.GetFloat(request, sel("scale"))
 	}
 	provideQuickLookThumbnail(url, size, scale, handler)
 }
@@ -133,14 +134,14 @@ func provideQuickLookThumbnail(url objc.ID, size apple.CGSize, scale float64, ha
 	if handler == 0 {
 		return
 	}
-	handler = handler.Send(sel("copy"))
+	handler = ffi.GetID(handler, sel("copy"))
 	if url == 0 || quickLookThumbnailMakeApp == nil {
 		replyQuickLookThumbnail(handler, 0, 1, errors.New("QuickLook thumbnail has no file URL"))
 		return
 	}
 	req := QuickLookThumbnailRequest{
-		Path:  apple.GoString(url.Send(sel("path"))),
-		URL:   apple.GoString(url.Send(sel("absoluteString"))),
+		Path:  apple.GoString(ffi.GetID(url, sel("path"))),
+		URL:   apple.GoString(ffi.GetID(url, sel("absoluteString"))),
 		Size:  driver.Size{Width: driver.Points(min(size.Width, quickLookThumbnailSide)), Height: driver.Points(min(size.Height, quickLookThumbnailSide))},
 		Scale: scale,
 	}
@@ -151,18 +152,18 @@ func provideQuickLookThumbnail(url objc.ID, size apple.CGSize, scale float64, ha
 		replyQuickLookThumbnail(handler, 0, 1, errors.New("QuickLook thumbnail request has no file path or size"))
 		return
 	}
-	url.Send(sel("retain"))
+	ffi.Send(url, sel("retain"))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), quickLookThumbnailTimeoutAfter)
 		defer cancel()
 		var scoped bool
-		apple.WithPool(func() { scoped = objc.Send[bool](url, sel("startAccessingSecurityScopedResource")) })
+		apple.WithPool(func() { scoped = ffi.GetBool(url, sel("startAccessingSecurityScopedResource")) })
 		image, err := renderQuickLookThumbnail(ctx, req)
 		apple.WithPool(func() {
 			if scoped {
-				url.Send(sel("stopAccessingSecurityScopedResource"))
+				ffi.Send(url, sel("stopAccessingSecurityScopedResource"))
 			}
-			url.Send(selRelease)
+			ffi.Send(url, selRelease)
 			replyQuickLookThumbnail(handler, image, req.Scale, err)
 		})
 	}()
@@ -275,16 +276,15 @@ func newQuickLookThumbnail(app engine.App, hostOpts engine.HostOptions, req Quic
 	w, h := float64(req.Size.Width), float64(req.Size.Height)
 	nsApp()
 	const borderless, buffered = 0, 2
-	window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(0, 0, w, h), uint(borderless), uint(buffered), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
-	window.Send(selSetOpaque, false)
-	window.Send(selSetBackgroundColor, objc.ID(apple.Class("NSColor")).Send(selClearColor))
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, w, h), uint(borderless), uint(buffered), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+	ffi.SendBool(window, selSetOpaque, false)
+	ffi.SendID(window, selSetBackgroundColor, ffi.GetID(objc.ID(apple.Class("NSColor")), selClearColor))
 	v := NewView(app, opts)
 	native := objc.ID(v.Handle())
-	native.Send(selSetFrame, apple.Rect(0, 0, w, h))
+	ffi.SendRect(native, selSetFrame, apple.Rect(0, 0, w, h))
 	// Moving into the window starts the app's engine at the view's size.
-	window.Send(sel("contentView")).Send(selAddSubview, native)
+	ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, native)
 	return &quickLookThumbnail{window: window, view: v, size: req.Size, scale: req.Scale}
 }
 
@@ -294,28 +294,28 @@ func (t *quickLookThumbnail) flush() uint64 {
 	s := t.view.s
 	s.applyBatches(0, true)
 	s.commitPending()
-	t.window.Send(sel("displayIfNeeded"))
-	objc.ID(apple.Class("CATransaction")).Send(sel("flush"))
+	ffi.Send(t.window, sel("displayIfNeeded"))
+	ffi.Send(objc.ID(apple.Class("CATransaction")), sel("flush"))
 	return s.batch
 }
 
 // draw draws the view's layers into a CGImage the caller owns.
 func (t *quickLookThumbnail) draw() uintptr {
 	t.flush()
-	return apple.LayerImage(t.view.s.native.Send(sel("layer")), float64(t.size.Width), float64(t.size.Height), t.scale)
+	return apple.LayerImage(ffi.GetID(t.view.s.native, sel("layer")), float64(t.size.Width), float64(t.size.Height), t.scale)
 }
 
 func (t *quickLookThumbnail) close() {
 	t.view.Close()
-	t.window.Send(sel("close"))
-	t.window.Send(selRelease)
+	ffi.Send(t.window, sel("close"))
+	ffi.Send(t.window, selRelease)
 }
 
 // replyQuickLookThumbnail hands the copied handler a reply drawing image,
 // of scale pixels a point, whose ownership it takes, or err, after which
 // QuickLook keeps the file's icon, and releases handler.
 func replyQuickLookThumbnail(handler objc.ID, image uintptr, scale float64, err error) {
-	defer handler.Send(selRelease)
+	defer ffi.Send(handler, selRelease)
 	if err != nil || image == 0 {
 		if err == nil {
 			err = errors.New("QuickLook thumbnail drew nothing")
@@ -331,7 +331,7 @@ func replyQuickLookThumbnail(handler objc.ID, image uintptr, scale float64, err 
 		apple.DrawImageFilling(ctx, image)
 		return true
 	}, func() { apple.Release(image) })
-	reply := objc.ID(apple.Class("QLThumbnailReply")).Send(sel("replyWithContextSize:drawingBlock:"), size, drawing)
+	reply := ffi.GetIDOfSizeBlock(objc.ID(apple.Class("QLThumbnailReply")), sel("replyWithContextSize:drawingBlock:"), size, drawing)
 	drawing.Release()
 	if reply == 0 {
 		apple.CallBlock(handler, 0, uintptr(quickLookNSError("QuickLook thumbnail has no reply")))

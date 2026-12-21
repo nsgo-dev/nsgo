@@ -4,6 +4,7 @@ package apple
 
 import (
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const (
@@ -62,7 +63,7 @@ func (r *gpuRender) acquireStagingChunk(needed uint) (metalStagingChunk, bool) {
 	if r.device == 0 {
 		return metalStagingChunk{}, false
 	}
-	buf := r.device.Send(sel("newBufferWithLength:options:"), allocSize, uint(0))
+	buf := ffi.GetIDOfUintUint(r.device, sel("newBufferWithLength:options:"), allocSize, uint(0))
 	if buf == 0 {
 		return metalStagingChunk{}, false
 	}
@@ -94,7 +95,7 @@ func (r *gpuRender) releaseStagingChunks(chunks []metalStagingChunk) {
 	}
 	r.stagingPoolMu.Unlock()
 	for _, buf := range drop {
-		buf.Send(selRelease)
+		ffi.Send(buf, selRelease)
 	}
 }
 
@@ -106,7 +107,7 @@ func (r *gpuRender) drainStagingPool() {
 	r.stagingPoolMu.Unlock()
 	for _, ch := range pool {
 		if ch.buf != 0 {
-			ch.buf.Send(selRelease)
+			ffi.Send(ch.buf, selRelease)
 		}
 	}
 }
@@ -120,7 +121,7 @@ func (r *gpuRender) closeStagingPool() {
 	r.stagingPoolMu.Unlock()
 	for _, ch := range pool {
 		if ch.buf != 0 {
-			ch.buf.Send(selRelease)
+			ffi.Send(ch.buf, selRelease)
 		}
 	}
 }

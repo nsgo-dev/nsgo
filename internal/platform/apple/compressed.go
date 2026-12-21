@@ -14,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasshade"
 )
 
@@ -40,33 +41,33 @@ func uploadCompressedMetal(c *driver.CompressedImage) objc.ID {
 	dev, queue, _ := retainMetalDeviceAndQueue()
 	if dev == 0 || queue == 0 {
 		if queue != 0 {
-			queue.Send(selRelease)
+			ffi.Send(queue, selRelease)
 		}
 		if dev != 0 {
-			dev.Send(selRelease)
+			ffi.Send(dev, selRelease)
 		}
 		return 0
 	}
-	defer dev.Send(selRelease)
-	defer queue.Send(selRelease)
+	defer ffi.Send(dev, selRelease)
+	defer ffi.Send(queue, selRelease)
 	var tex objc.ID
 	withPool(func() {
 		nLevels := c.LevelCount()
-		desc := objc.ID(Class("MTLTextureDescriptor")).Send(selNew)
-		defer desc.Send(selRelease)
-		desc.Send(sel("setTextureType:"), uint(mtlTextureType2D))
-		desc.Send(sel("setPixelFormat:"), mtlFmt)
-		desc.Send(sel("setWidth:"), uint(c.Width))
-		desc.Send(sel("setHeight:"), uint(c.Height))
-		desc.Send(sel("setMipmapLevelCount:"), uint(nLevels))
-		desc.Send(sel("setUsage:"), uint(mtlTextureUsageShaderRead))
-		desc.Send(sel("setStorageMode:"), uint(mtlStorageModePrivate))
-		t := dev.Send(sel("newTextureWithDescriptor:"), desc)
+		desc := ffi.GetID(objc.ID(Class("MTLTextureDescriptor")), selNew)
+		defer ffi.Send(desc, selRelease)
+		ffi.SendUint(desc, sel("setTextureType:"), uint(mtlTextureType2D))
+		ffi.SendUint(desc, sel("setPixelFormat:"), mtlFmt)
+		ffi.SendUint(desc, sel("setWidth:"), uint(c.Width))
+		ffi.SendUint(desc, sel("setHeight:"), uint(c.Height))
+		ffi.SendUint(desc, sel("setMipmapLevelCount:"), uint(nLevels))
+		ffi.SendUint(desc, sel("setUsage:"), uint(mtlTextureUsageShaderRead))
+		ffi.SendUint(desc, sel("setStorageMode:"), uint(mtlStorageModePrivate))
+		t := ffi.GetIDOfID(dev, sel("newTextureWithDescriptor:"), desc)
 		if t == 0 {
 			return
 		}
-		cb := queue.Send(sel("commandBuffer"))
-		blit := cb.Send(sel("blitCommandEncoder"))
+		cb := ffi.GetID(queue, sel("commandBuffer"))
+		blit := ffi.GetID(cb, sel("blitCommandEncoder"))
 		bw, bh := gpuFmt.BlockSize()
 		bpb := gpuFmt.BytesPerBlock()
 		var staged []objc.ID
@@ -85,24 +86,22 @@ func uploadCompressedMetal(c *driver.CompressedImage) objc.ID {
 			blocksX := (lv.Width + bw - 1) / bw
 			blocksY := (lv.Height + bh - 1) / bh
 			stride := blocksX * bpb
-			buf := dev.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&packed[0]), uint(len(packed)), uint(0))
+			buf := ffi.GetIDOfPtrUintUint(dev, sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&packed[0]), uint(len(packed)), uint(0))
 			if buf == 0 {
 				okAll = false
 				break
 			}
 			staged = append(staged, buf)
-			blit.Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-				buf, uint(0), uint(stride), uint(stride*blocksY), mtlSize{W: uint(lv.Width), H: uint(lv.Height), D: 1},
-				t, uint(0), uint(i), mtlOrigin{})
+			sendIDUintUintUintMtlSizeIDUintUintMtlOrigin(blit, sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"), buf, uint(0), uint(stride), uint(stride*blocksY), mtlSize{W: uint(lv.Width), H: uint(lv.Height), D: 1}, t, uint(0), uint(i), mtlOrigin{})
 		}
-		blit.Send(sel("endEncoding"))
-		cb.Send(sel("commit"))
-		cb.Send(sel("waitUntilCompleted"))
+		ffi.Send(blit, sel("endEncoding"))
+		ffi.Send(cb, sel("commit"))
+		ffi.Send(cb, sel("waitUntilCompleted"))
 		for _, buf := range staged {
-			buf.Send(selRelease)
+			ffi.Send(buf, selRelease)
 		}
 		if !okAll {
-			t.Send(selRelease)
+			ffi.Send(t, selRelease)
 			return
 		}
 		tex = t
@@ -239,7 +238,7 @@ func resetCompressedCanvasPipeline() {
 	compCanvasPipeTried = false
 	compCanvasPipeMu.Unlock()
 	if old != 0 {
-		old.Send(selRelease)
+		ffi.Send(old, selRelease)
 	}
 }
 
@@ -248,12 +247,12 @@ func compressedCanvasPipeline() objc.ID {
 	if dev == 0 {
 		return 0
 	}
-	defer dev.Send(selRelease)
+	defer ffi.Send(dev, selRelease)
 	compCanvasPipeMu.Lock()
 	if compCanvasPipeTried && compCanvasPipeGen == gen {
 		state := compCanvasPipe
 		if state != 0 {
-			state.Send(selRetain)
+			ffi.Send(state, selRetain)
 		}
 		compCanvasPipeMu.Unlock()
 		return state
@@ -263,30 +262,30 @@ func compressedCanvasPipeline() objc.ID {
 	var built objc.ID
 	withPool(func() {
 		var errObj objc.ID
-		lib := dev.Send(sel("newLibraryWithSource:options:error:"), NSString(metalCompressedCanvasSrc), objc.ID(0), unsafe.Pointer(&errObj))
+		lib := ffi.GetIDOfIDIDPtr(dev, sel("newLibraryWithSource:options:error:"), NSString(metalCompressedCanvasSrc), objc.ID(0), unsafe.Pointer(&errObj))
 		if lib == 0 {
 			logging.Errorf("nsgo: compressed canvas: Metal compile: %s", errorText(errObj))
 			return
 		}
-		defer lib.Send(selRelease)
-		vertex := lib.Send(sel("newFunctionWithName:"), NSString("nsgoCompVertex"))
-		fragment := lib.Send(sel("newFunctionWithName:"), NSString("nsgoCompFragment"))
-		defer vertex.Send(selRelease)
-		defer fragment.Send(selRelease)
-		desc := objc.ID(Class("MTLRenderPipelineDescriptor")).Send(selNew)
-		defer desc.Send(selRelease)
-		desc.Send(sel("setVertexFunction:"), vertex)
-		desc.Send(sel("setFragmentFunction:"), fragment)
-		att := desc.Send(selColorAttachments).Send(selObjectAtIndexedSubscript, uint(0))
-		att.Send(sel("setPixelFormat:"), uint(mtlPixelFormatBGRA8Unorm))
+		defer ffi.Send(lib, selRelease)
+		vertex := ffi.GetIDOfID(lib, sel("newFunctionWithName:"), NSString("nsgoCompVertex"))
+		fragment := ffi.GetIDOfID(lib, sel("newFunctionWithName:"), NSString("nsgoCompFragment"))
+		defer ffi.Send(vertex, selRelease)
+		defer ffi.Send(fragment, selRelease)
+		desc := ffi.GetID(objc.ID(Class("MTLRenderPipelineDescriptor")), selNew)
+		defer ffi.Send(desc, selRelease)
+		ffi.SendID(desc, sel("setVertexFunction:"), vertex)
+		ffi.SendID(desc, sel("setFragmentFunction:"), fragment)
+		att := ffi.GetIDOfUint(ffi.GetID(desc, selColorAttachments), selObjectAtIndexedSubscript, uint(0))
+		ffi.SendUint(att, sel("setPixelFormat:"), uint(mtlPixelFormatBGRA8Unorm))
 		const one, oneMinusSourceAlpha = 1, 5
-		att.Send(sel("setBlendingEnabled:"), true)
-		att.Send(sel("setSourceRGBBlendFactor:"), uint(one))
-		att.Send(sel("setSourceAlphaBlendFactor:"), uint(one))
-		att.Send(sel("setDestinationRGBBlendFactor:"), uint(oneMinusSourceAlpha))
-		att.Send(sel("setDestinationAlphaBlendFactor:"), uint(oneMinusSourceAlpha))
+		ffi.SendBool(att, sel("setBlendingEnabled:"), true)
+		ffi.SendUint(att, sel("setSourceRGBBlendFactor:"), uint(one))
+		ffi.SendUint(att, sel("setSourceAlphaBlendFactor:"), uint(one))
+		ffi.SendUint(att, sel("setDestinationRGBBlendFactor:"), uint(oneMinusSourceAlpha))
+		ffi.SendUint(att, sel("setDestinationAlphaBlendFactor:"), uint(oneMinusSourceAlpha))
 		errObj = 0
-		state := dev.Send(sel("newRenderPipelineStateWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
+		state := ffi.GetIDOfIDPtr(dev, sel("newRenderPipelineStateWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
 		if state == 0 {
 			logging.Errorf("nsgo: compressed canvas: Metal pipeline: %s", errorText(errObj))
 			return
@@ -298,11 +297,11 @@ func compressedCanvasPipeline() objc.ID {
 	if compCanvasPipeTried && compCanvasPipeGen == gen {
 		state := compCanvasPipe
 		if state != 0 {
-			state.Send(selRetain)
+			ffi.Send(state, selRetain)
 		}
 		compCanvasPipeMu.Unlock()
 		if built != 0 {
-			built.Send(selRelease)
+			ffi.Send(built, selRelease)
 		}
 		return state
 	}
@@ -311,11 +310,11 @@ func compressedCanvasPipeline() objc.ID {
 	compCanvasPipeGen = gen
 	compCanvasPipeTried = true
 	if built != 0 {
-		built.Send(selRetain)
+		ffi.Send(built, selRetain)
 	}
 	compCanvasPipeMu.Unlock()
 	if old != 0 {
-		old.Send(selRelease)
+		ffi.Send(old, selRelease)
 	}
 	return built
 }
@@ -331,7 +330,7 @@ func (p *player) drawCompressedMetal(op *driver.DrawOp, im *loadedImage) bool {
 	if state == 0 {
 		return false
 	}
-	defer state.Send(selRelease)
+	defer ffi.Send(state, selRelease)
 	ctm := cgContextGetCTM(p.ctx)
 	m := canvasshade.Affine{A: ctm.A, B: ctm.B, C: ctm.C, D: ctm.D, E: ctm.X, F: ctm.Y}
 	clip := cgContextGetClipBoundingBox(p.ctx)
@@ -384,62 +383,60 @@ func renderCompressedCanvasPass(state objc.ID, w, h int, vertices []float32, cou
 	dev, queue, _ := retainMetalDeviceAndQueue()
 	if dev == 0 || queue == 0 {
 		if queue != 0 {
-			queue.Send(selRelease)
+			ffi.Send(queue, selRelease)
 		}
 		if dev != 0 {
-			dev.Send(selRelease)
+			ffi.Send(dev, selRelease)
 		}
 		return 0
 	}
-	defer dev.Send(selRelease)
-	defer queue.Send(selRelease)
+	defer ffi.Send(dev, selRelease)
+	defer ffi.Send(queue, selRelease)
 	withPool(func() {
-		desc := objc.ID(Class("MTLTextureDescriptor")).Send(
-			sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(w), uint(h), false)
+		desc := ffi.GetIDOfUintUintUintBool(objc.ID(Class("MTLTextureDescriptor")), sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(w), uint(h), false)
 		const usageShaderRead, usageRenderTarget, storagePrivate = 1, 4, 2
-		desc.Send(sel("setUsage:"), uint(usageShaderRead|usageRenderTarget))
-		desc.Send(sel("setStorageMode:"), uint(storagePrivate))
-		target := dev.Send(sel("newTextureWithDescriptor:"), desc)
+		ffi.SendUint(desc, sel("setUsage:"), uint(usageShaderRead|usageRenderTarget))
+		ffi.SendUint(desc, sel("setStorageMode:"), uint(storagePrivate))
+		target := ffi.GetIDOfID(dev, sel("newTextureWithDescriptor:"), desc)
 		if target == 0 {
 			return
 		}
-		defer target.Send(selRelease)
+		defer ffi.Send(target, selRelease)
 		row := w * 4
-		out := dev.Send(sel("newBufferWithLength:options:"), uint(row*h), uint(0))
+		out := ffi.GetIDOfUintUint(dev, sel("newBufferWithLength:options:"), uint(row*h), uint(0))
 		if out == 0 {
 			return
 		}
-		defer out.Send(selRelease)
-		pass := objc.ID(Class("MTLRenderPassDescriptor")).Send(sel("renderPassDescriptor"))
-		att := pass.Send(selColorAttachments).Send(selObjectAtIndexedSubscript, uint(0))
-		att.Send(sel("setTexture:"), target)
-		att.Send(sel("setLoadAction:"), uint(mtlLoadActionClear))
-		att.Send(sel("setStoreAction:"), uint(mtlStoreActionStore))
-		att.Send(sel("setClearColor:"), mtlClearColor{})
-		cb := queue.Send(sel("commandBuffer"))
-		enc := cb.Send(sel("renderCommandEncoderWithDescriptor:"), pass)
-		enc.Send(sel("setRenderPipelineState:"), state)
+		defer ffi.Send(out, selRelease)
+		pass := ffi.GetID(objc.ID(Class("MTLRenderPassDescriptor")), sel("renderPassDescriptor"))
+		att := ffi.GetIDOfUint(ffi.GetID(pass, selColorAttachments), selObjectAtIndexedSubscript, uint(0))
+		ffi.SendID(att, sel("setTexture:"), target)
+		ffi.SendUint(att, sel("setLoadAction:"), uint(mtlLoadActionClear))
+		ffi.SendUint(att, sel("setStoreAction:"), uint(mtlStoreActionStore))
+		sendMtlClearColor(att, sel("setClearColor:"), mtlClearColor{})
+		cb := ffi.GetID(queue, sel("commandBuffer"))
+		enc := ffi.GetIDOfID(cb, sel("renderCommandEncoderWithDescriptor:"), pass)
+		ffi.SendID(enc, sel("setRenderPipelineState:"), state)
 		vbytes := len(vertices) * 4
 		var vbuf objc.ID
 		if vbytes <= mtlMaxBytes {
-			enc.Send(sel("setVertexBytes:length:atIndex:"), unsafe.Pointer(&vertices[0]), uint(vbytes), uint(1))
+			ffi.SendPtrUintUint(enc, sel("setVertexBytes:length:atIndex:"), unsafe.Pointer(&vertices[0]), uint(vbytes), uint(1))
 		} else {
-			vbuf = dev.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&vertices[0]), uint(vbytes), uint(0))
-			enc.Send(sel("setVertexBuffer:offset:atIndex:"), vbuf, uint(0), uint(1))
-			defer vbuf.Send(selRelease)
+			vbuf = ffi.GetIDOfPtrUintUint(dev, sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&vertices[0]), uint(vbytes), uint(0))
+			ffi.SendIDUintUint(enc, sel("setVertexBuffer:offset:atIndex:"), vbuf, uint(0), uint(1))
+			defer ffi.Send(vbuf, selRelease)
 		}
-		enc.Send(sel("setVertexBytes:length:atIndex:"), unsafe.Pointer(&uniforms[0]), uint(len(uniforms)), uint(0))
-		enc.Send(sel("setFragmentBytes:length:atIndex:"), unsafe.Pointer(&uniforms[0]), uint(len(uniforms)), uint(0))
-		enc.Send(sel("setFragmentTexture:atIndex:"), tex, uint(0))
-		enc.Send(sel("drawPrimitives:vertexStart:vertexCount:"), uint(mtlPrimitiveTypeTriangle), uint(0), uint(count))
-		enc.Send(sel("endEncoding"))
-		blit := cb.Send(sel("blitCommandEncoder"))
-		blit.Send(sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:"),
-			target, uint(0), uint(0), mtlOrigin{}, mtlSize{W: uint(w), H: uint(h), D: 1}, out, uint(0), uint(row), uint(row*h))
-		blit.Send(sel("endEncoding"))
-		cb.Send(sel("commit"))
-		cb.Send(sel("waitUntilCompleted"))
-		data := objc.Send[unsafe.Pointer](out, sel("contents"))
+		ffi.SendPtrUintUint(enc, sel("setVertexBytes:length:atIndex:"), unsafe.Pointer(&uniforms[0]), uint(len(uniforms)), uint(0))
+		ffi.SendPtrUintUint(enc, sel("setFragmentBytes:length:atIndex:"), unsafe.Pointer(&uniforms[0]), uint(len(uniforms)), uint(0))
+		ffi.SendIDUint(enc, sel("setFragmentTexture:atIndex:"), tex, uint(0))
+		ffi.SendUintUintUint(enc, sel("drawPrimitives:vertexStart:vertexCount:"), uint(mtlPrimitiveTypeTriangle), uint(0), uint(count))
+		ffi.Send(enc, sel("endEncoding"))
+		blit := ffi.GetID(cb, sel("blitCommandEncoder"))
+		sendIDUintUintMtlOriginMtlSizeIDUintUintUint(blit, sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:"), target, uint(0), uint(0), mtlOrigin{}, mtlSize{W: uint(w), H: uint(h), D: 1}, out, uint(0), uint(row), uint(row*h))
+		ffi.Send(blit, sel("endEncoding"))
+		ffi.Send(cb, sel("commit"))
+		ffi.Send(cb, sel("waitUntilCompleted"))
+		data := ffi.GetPtr(out, sel("contents"))
 		if data == nil {
 			return
 		}

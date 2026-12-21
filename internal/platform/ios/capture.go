@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -17,42 +18,40 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 	}
 	apple.OnMain(func() {
 		host := s.native
-		window := host.Send(sel("window"))
+		window := ffi.GetID(host, sel("window"))
 		if window == 0 {
 			answer(nil, errors.New("ios: capture has no visible surface"))
 			return
 		}
-		bounds := objc.Send[apple.CGRect](host, selBounds)
+		bounds := ffi.GetRect(host, selBounds)
 		region := bounds
 		if id != 0 {
 			v := s.viewOf(id)
-			if v == nil || v.native.Send(sel("window")) != window {
+			if v == nil || ffi.GetID(v.native, sel("window")) != window {
 				answer(nil, errors.New("ios: capture view is outside the surface"))
 				return
 			}
-			region = objc.Send[apple.CGRect](v.native, sel("convertRect:toView:"),
-				objc.Send[apple.CGRect](v.native, selBounds), host)
+			region = ffi.GetRectOfRectID(v.native, sel("convertRect:toView:"), ffi.GetRect(v.native, selBounds), host)
 			region = apple.IntersectRects(region, bounds)
 		}
 		if region.Size.Width <= 0 || region.Size.Height <= 0 {
 			answer(nil, errors.New("ios: capture has no visible pixels"))
 			return
 		}
-		region = objc.Send[apple.CGRect](host, sel("convertRect:toView:"), region, window)
-		bounds = objc.Send[apple.CGRect](window, selBounds)
-		format := objc.ID(apple.Class("UIGraphicsImageRendererFormat")).Send(sel("preferredFormat"))
-		format.Send(sel("setPreferredRange:"), 2) // UIGraphicsImageRendererFormatRangeStandard
-		renderer := objc.ID(apple.Class("UIGraphicsImageRenderer")).Send(selAlloc).
-			Send(sel("initWithSize:format:"), region.Size, format)
+		region = ffi.GetRectOfRectID(host, sel("convertRect:toView:"), region, window)
+		bounds = ffi.GetRect(window, selBounds)
+		format := ffi.GetID(objc.ID(apple.Class("UIGraphicsImageRendererFormat")), sel("preferredFormat"))
+		ffi.SendInt(format, sel("setPreferredRange:"), 2) // UIGraphicsImageRendererFormatRangeStandard
+		renderer := ffi.GetIDOfSizeID(ffi.GetID(objc.ID(apple.Class("UIGraphicsImageRenderer")), selAlloc), sel("initWithSize:format:"), region.Size, format)
 		drew := false
 		draw := objcblock.New(func(_ objc.Block, _ objc.ID) {
 			dst := apple.Rect(bounds.Origin.X-region.Origin.X, bounds.Origin.Y-region.Origin.Y, bounds.Size.Width, bounds.Size.Height)
-			drew = objc.Send[bool](window, sel("drawViewHierarchyInRect:afterScreenUpdates:"), dst, true)
+			drew = ffi.GetBoolOfRectBool(window, sel("drawViewHierarchyInRect:afterScreenUpdates:"), dst, true)
 		})
-		picture := renderer.Send(sel("imageWithActions:"), draw)
+		picture := ffi.GetIDOfBlock(renderer, sel("imageWithActions:"), draw)
 		draw.Release()
-		renderer.Send(selRelease)
-		img := apple.Retain(uintptr(picture.Send(sel("CGImage"))))
+		ffi.Send(renderer, selRelease)
+		img := apple.Retain(uintptr(ffi.GetID(picture, sel("CGImage"))))
 		if !drew || img == 0 {
 			apple.Release(img)
 			answer(nil, errors.New("ios: the surface drew no pixels"))

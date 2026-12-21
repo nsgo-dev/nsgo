@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -38,48 +39,48 @@ func setDockProgress(progress driver.TaskProgress) {
 		return
 	}
 	dockProgressCall = progress.Call
-	app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-	tile := app.Send(sel("dockTile"))
+	app := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+	tile := ffi.GetID(app, sel("dockTile"))
 	if progress.State == driver.TaskProgressNone {
 		if dockProgressContainer != 0 {
-			tile.Send(sel("setContentView:"), objc.ID(0))
-			dockProgressContainer.Send(selRelease)
+			ffi.SendID(tile, sel("setContentView:"), objc.ID(0))
+			ffi.Send(dockProgressContainer, selRelease)
 			dockProgressContainer, dockProgressBar, dockProgressIcon = 0, 0, 0
-			tile.Send(sel("display"))
+			ffi.Send(tile, sel("display"))
 		}
 		return
 	}
 	if dockProgressBar != 0 {
 		dockProgressState = progress
-		dockProgressBar.Send(selSetNeedsDisplay, true)
-		tile.Send(sel("display"))
+		ffi.SendBool(dockProgressBar, selSetNeedsDisplay, true)
+		ffi.Send(tile, sel("display"))
 		return
 	}
 	registerTaskProgressClass()
-	size := objc.Send[apple.CGSize](tile, sel("size"))
+	size := ffi.GetSize(tile, sel("size"))
 	frame := apple.Rect(0, 0, size.Width, size.Height)
-	container := objc.ID(apple.Class("NSView")).Send(selAlloc).Send(sel("initWithFrame:"), frame)
-	icon := objc.ID(apple.Class("NSImageView")).Send(selAlloc).Send(sel("initWithFrame:"), frame)
-	icon.Send(sel("setImage:"), app.Send(sel("applicationIconImage")))
-	icon.Send(sel("setImageScaling:"), 3) // NSImageScaleProportionallyUpOrDown.
-	container.Send(selAddSubview, icon)
-	icon.Send(selRelease)
-	bar := objc.ID(classTaskProgressBar).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(8, 4, size.Width-16, 8))
+	container := ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("NSView")), selAlloc), sel("initWithFrame:"), frame)
+	icon := ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("NSImageView")), selAlloc), sel("initWithFrame:"), frame)
+	ffi.SendID(icon, sel("setImage:"), ffi.GetID(app, sel("applicationIconImage")))
+	ffi.SendInt(icon, sel("setImageScaling:"), 3) // NSImageScaleProportionallyUpOrDown.
+	ffi.SendID(container, selAddSubview, icon)
+	ffi.Send(icon, selRelease)
+	bar := ffi.GetIDOfRect(ffi.GetID(objc.ID(classTaskProgressBar), selAlloc), sel("initWithFrame:"), apple.Rect(8, 4, size.Width-16, 8))
 	dockProgressState = progress
 	dockProgressContainer, dockProgressBar, dockProgressIcon = container, bar, icon
-	container.Send(selAddSubview, bar)
-	bar.Send(selRelease)
-	tile.Send(sel("setContentView:"), container)
-	tile.Send(sel("display"))
+	ffi.SendID(container, selAddSubview, bar)
+	ffi.Send(bar, selRelease)
+	ffi.SendID(tile, sel("setContentView:"), container)
+	ffi.Send(tile, sel("display"))
 }
 
 func drawTaskProgressBar(self objc.ID, _ objc.SEL, _ apple.CGRect) {
-	context := objc.ID(apple.Class("NSGraphicsContext")).Send(selCurrentContext)
+	context := ffi.GetID(objc.ID(apple.Class("NSGraphicsContext")), selCurrentContext)
 	if context == 0 {
 		return
 	}
-	ctx := objc.Send[uintptr](context, selCGContext)
-	bounds := objc.Send[apple.CGRect](self, selBounds)
+	ctx := ffi.GetUintptr(context, selCGContext)
+	bounds := ffi.GetRect(self, selBounds)
 	track := apple.CGColor(driver.RGBA(0x777777, .55))
 	apple.FillRects(ctx, []apple.CGRect{bounds}, track)
 	apple.Release(track)

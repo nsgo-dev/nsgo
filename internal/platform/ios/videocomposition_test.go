@@ -16,6 +16,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	alphaclips "github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
@@ -128,13 +129,13 @@ func TestIOSVideoSeekWithSeparateAudio(t *testing.T) {
 			if v == nil || v.video == nil {
 				continue
 			}
-			layers := v.native.Send(sel("layer")).Send(sel("sublayers"))
-			for i := range objc.Send[int](layers, sel("count")) {
-				layer := layers.Send(sel("objectAtIndex:"), i)
-				if objc.Send[bool](layer, sel("isKindOfClass:"), objc.ID(apple.Class("AVPlayerLayer"))) {
-					asset := layer.Send(sel("player")).Send(sel("currentItem")).Send(sel("asset"))
+			layers := ffi.GetID(ffi.GetID(v.native, sel("layer")), sel("sublayers"))
+			for i := range ffi.GetInt(layers, sel("count")) {
+				layer := ffi.GetIDOfInt(layers, sel("objectAtIndex:"), i)
+				if ffi.GetBoolOfID(layer, sel("isKindOfClass:"), objc.ID(apple.Class("AVPlayerLayer"))) {
+					asset := ffi.GetID(ffi.GetID(ffi.GetID(layer, sel("player")), sel("currentItem")), sel("asset"))
 					for j, kind := range []string{"vide", "soun"} {
-						tracks[j] = objc.Send[int](asset.Send(sel("tracksWithMediaType:"), apple.NSString(kind)), sel("count"))
+						tracks[j] = ffi.GetInt(ffi.GetIDOfID(asset, sel("tracksWithMediaType:"), apple.NSString(kind)), sel("count"))
 					}
 				}
 			}

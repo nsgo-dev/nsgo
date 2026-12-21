@@ -8,6 +8,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -26,8 +27,8 @@ func loadTimeZone() {
 			// Go has no other way to change the zone: the store races with readers of time.Local, but it is one pointer, which none sees torn.
 			time.Local = localZone()
 		})
-		center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-		center.Send(selAddObserver, Global(foundationPath, "NSSystemTimeZoneDidChangeNotification"), objc.ID(0), objc.ID(0), block).Send(sel("retain"))
+		center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
+		ffi.Send(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, Global(foundationPath, "NSSystemTimeZoneDidChangeNotification"), objc.ID(0), objc.ID(0), block), sel("retain"))
 		block.Release()
 	})
 }
@@ -35,12 +36,12 @@ func loadTimeZone() {
 // localZone returns NSTimeZone's local zone, which follows the system's. The local zone's data stays that of the zone it first had (macOS 27), so the data comes from the zone of its name.
 func localZone() *time.Location {
 	nsTimeZone := objc.ID(Class("NSTimeZone"))
-	tz := nsTimeZone.Send(sel("localTimeZone"))
-	name := tz.Send(sel("name"))
-	if named := nsTimeZone.Send(sel("timeZoneWithName:"), name); named != 0 {
+	tz := ffi.GetID(nsTimeZone, sel("localTimeZone"))
+	name := ffi.GetID(tz, sel("name"))
+	if named := ffi.GetIDOfID(nsTimeZone, sel("timeZoneWithName:"), name); named != 0 {
 		tz = named
 	}
-	return zone(GoString(name), Bytes(tz.Send(sel("data"))), objc.Send[int](tz, sel("secondsFromGMT")))
+	return zone(GoString(name), Bytes(ffi.GetID(tz, sel("data"))), ffi.GetInt(tz, sel("secondsFromGMT")))
 }
 
 // zone returns the location of the zone name, whose TZif data is data and which is offset seconds east of UTC now: the zone data describes, else the one time.LoadLocation finds, else a fixed zone of that offset.

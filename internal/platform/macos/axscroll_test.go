@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A scroll bar's value is where the view is scrolled to along its axis,
@@ -43,25 +44,24 @@ func TestScrollBarValues(t *testing.T) {
 func TestHorizontalScrollBarFrame(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(220, 310, 600, 400), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
-		root := objc.ID(classView).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 600, 400))
-		window.Send(sel("setContentView:"), root)
-		defer root.Send(selRelease)
-		v := &view{kind: driver.KindScroll, native: objc.ID(classView).Send(selNew),
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(220, 310, 600, 400), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
+		root := ffi.GetIDOfRect(ffi.GetID(objc.ID(classView), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 600, 400))
+		ffi.SendID(window, sel("setContentView:"), root)
+		defer ffi.Send(root, selRelease)
+		v := &view{kind: driver.KindScroll, native: ffi.GetID(objc.ID(classView), selNew),
 			frame: driver.Bounds{Origin: driver.Point{X: 30, Y: 20}, Size: driver.Size{Width: 300, Height: 120}},
 			sc:    &scrollState{config: driver.ScrollConfig{Horizontal: true}, content: driver.Size{Width: 900, Height: 120}}}
 		views[v.native] = v
 		defer delete(views, v.native)
-		defer v.native.Send(selRelease)
+		defer ffi.Send(v.native, selRelease)
 		defer v.releaseAXBar()
-		root.Send(selAddSubview, v.native)
-		v.native.Send(selSetFrame, apple.Rect(30, 20, 300, 120))
+		ffi.SendID(root, selAddSubview, v.native)
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(30, 20, 300, 120))
 		// The view's bottom is 20+120 below the content's top at screen y 710.
 		want := apple.Rect(250, 710-140, 300, axBarWidth)
-		if got := objc.Send[apple.CGRect](v.axScrollBar(), sel("accessibilityFrame")); got != want {
+		if got := ffi.GetRect(v.axScrollBar(), sel("accessibilityFrame")); got != want {
 			t.Errorf("frame %+v, want %+v", got, want)
 		}
 	})
@@ -70,14 +70,13 @@ func TestHorizontalScrollBarFrame(t *testing.T) {
 func TestScrollBarAccessibilityFrame(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(100, 80, 360, 240), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
-		s := &surface{native: window.Send(sel("contentView")), directed: true, views: []*view{nil},
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(100, 80, 360, 240), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
+		s := &surface{native: ffi.GetID(window, sel("contentView")), directed: true, views: []*view{nil},
 			animator: driver.NewAnimator(func(driver.Event) {})}
 		defer func() {
 			for _, v := range s.views {
@@ -87,32 +86,32 @@ func TestScrollBarAccessibilityFrame(t *testing.T) {
 			}
 		}()
 
-		origin := objc.Send[apple.CGRect](window, sel("convertRectToScreen:"), apple.CGRect{}).Origin
+		origin := ffi.GetRectOfRect(window, sel("convertRectToScreen:"), apple.CGRect{}).Origin
 		mountBar := func(horizontal bool, attr string) (*view, objc.ID) {
 			t.Helper()
 			v := s.create(driver.KindScroll, driver.NodeID(len(s.views)))
 			s.views = append(s.views, v)
 			v.sc.config.Horizontal = horizontal
 			v.frame.Size = driver.Size{Width: 140, Height: 90}
-			v.native.Send(selSetFrame, apple.Rect(35, 45, 140, 90))
-			s.native.Send(selAddSubview, v.native)
-			el := v.native.Send(sel(attr))
+			ffi.SendRect(v.native, selSetFrame, apple.Rect(35, 45, 140, 90))
+			ffi.SendID(s.native, selAddSubview, v.native)
+			el := ffi.GetID(v.native, sel(attr))
 			if el == 0 {
 				t.Fatalf("missing %s", attr)
 			}
-			return v, el.Send(sel("retain"))
+			return v, ffi.GetID(el, sel("retain"))
 		}
 		checkFrame := func(phase string, el objc.ID, want apple.CGRect) {
 			t.Helper()
-			if got := objc.Send[apple.CGRect](el, sel("accessibilityFrame")); got != want {
+			if got := ffi.GetRect(el, sel("accessibilityFrame")); got != want {
 				t.Errorf("%s: accessibilityFrame = %+v, want %+v", phase, got, want)
 			}
 		}
 
 		vertical, bar := mountBar(false, "accessibilityVerticalScrollBar")
-		defer bar.Send(selRelease)
+		defer ffi.Send(bar, selRelease)
 		checkFrame("LTR", bar, apple.Rect(origin.X+165, origin.Y+45, 10, 90))
-		vertical.native.Send(selSetFrameSize, apple.CGSize{Width: 200, Height: 115})
+		ffi.SendSize(vertical.native, selSetFrameSize, apple.CGSize{Width: 200, Height: 115})
 		checkFrame("resized in LTR", bar, apple.Rect(origin.X+225, origin.Y+45, 10, 115))
 
 		s.rtl = true
@@ -120,12 +119,12 @@ func TestScrollBarAccessibilityFrame(t *testing.T) {
 		checkFrame("same bar in RTL", bar, apple.Rect(origin.X+35, origin.Y+45, 10, 115))
 
 		_, horizontal := mountBar(true, "accessibilityHorizontalScrollBar")
-		defer horizontal.Send(selRelease)
+		defer ffi.Send(horizontal, selRelease)
 		checkFrame("horizontal bottom edge", horizontal, apple.Rect(origin.X+35, origin.Y+45, 140, 10))
 
-		vertical.native.Send(selRemoveFromSuperview)
+		ffi.Send(vertical.native, selRemoveFromSuperview)
 		checkFrame("without a window", bar, apple.CGRect{})
-		s.native.Send(selAddSubview, vertical.native)
+		ffi.SendID(s.native, selAddSubview, vertical.native)
 		s.delete(vertical, false)
 		checkFrame("after teardown", bar, apple.CGRect{})
 	})

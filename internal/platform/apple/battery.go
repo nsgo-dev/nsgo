@@ -13,6 +13,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const (
@@ -196,16 +197,16 @@ func deviceBattery() driver.Battery {
 	if class == 0 {
 		return driver.Battery{}
 	}
-	device := objc.ID(class).Send(sel("currentDevice"))
+	device := ffi.GetID(objc.ID(class), sel("currentDevice"))
 	if device == 0 || !responds(device, "setBatteryMonitoringEnabled:") || !responds(device, "batteryState") || !responds(device, "batteryLevel") {
 		return driver.Battery{}
 	}
-	device.Send(sel("setBatteryMonitoringEnabled:"), true)
-	state := batteryStateOf(objc.Send[int](device, sel("batteryState")))
+	ffi.SendBool(device, sel("setBatteryMonitoringEnabled:"), true)
+	state := batteryStateOf(ffi.GetInt(device, sel("batteryState")))
 	if state == driver.BatteryUnknown {
 		return driver.Battery{}
 	}
-	level := normalizeBatteryLevel(objc.Send[float32](device, sel("batteryLevel")))
+	level := normalizeBatteryLevel(ffi.GetFloat32(device, sel("batteryLevel")))
 	return driver.Battery{Level: level, State: state}
 }
 
@@ -215,16 +216,16 @@ func watchBattery() driver.Battery {
 	if class == 0 {
 		return driver.Battery{}
 	}
-	device := objc.ID(class).Send(sel("currentDevice"))
+	device := ffi.GetID(objc.ID(class), sel("currentDevice"))
 	if device == 0 || !responds(device, "setBatteryMonitoringEnabled:") || !responds(device, "batteryState") || !responds(device, "batteryLevel") {
 		return driver.Battery{}
 	}
-	device.Send(sel("setBatteryMonitoringEnabled:"), true)
-	state := batteryStateOf(objc.Send[int](device, sel("batteryState")))
+	ffi.SendBool(device, sel("setBatteryMonitoringEnabled:"), true)
+	state := batteryStateOf(ffi.GetInt(device, sel("batteryState")))
 	if state == driver.BatteryUnknown {
 		return driver.Battery{}
 	}
-	level := normalizeBatteryLevel(objc.Send[float32](device, sel("batteryLevel")))
+	level := normalizeBatteryLevel(ffi.GetFloat32(device, sel("batteryLevel")))
 	return driver.Battery{Level: level, State: state}
 }
 
@@ -254,12 +255,12 @@ func ObserveBattery(changed func()) func() {
 		if class == 0 {
 			return func() {}
 		}
-		device := objc.ID(class).Send(sel("currentDevice"))
+		device := ffi.GetID(objc.ID(class), sel("currentDevice"))
 		if device == 0 || !responds(device, "setBatteryMonitoringEnabled:") || !responds(device, "batteryState") || !responds(device, "batteryLevel") {
 			return func() {}
 		}
-		device.Send(sel("setBatteryMonitoringEnabled:"), true)
-		center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		ffi.SendBool(device, sel("setBatteryMonitoringEnabled:"), true)
+		center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 		refresh := func(objc.ID) { changed() }
 		stopLevel := Observe(center, Global(batteryUIKitPath, "UIDeviceBatteryLevelDidChangeNotification"), refresh)
 		stopState := Observe(center, Global(batteryUIKitPath, "UIDeviceBatteryStateDidChangeNotification"), refresh)

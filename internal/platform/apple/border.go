@@ -7,6 +7,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Borders whose sides differ, which a CALayer's own border cannot draw:
@@ -104,8 +105,8 @@ func MoveBorders(layer, host objc.ID) {
 	r.host = host
 	for _, side := range r.sides {
 		if side != 0 {
-			side.Send(sel("removeFromSuperlayer"))
-			host.Send(sel("addSublayer:"), side)
+			ffi.Send(side, sel("removeFromSuperlayer"))
+			ffi.SendID(host, sel("addSublayer:"), side)
 			r.orient(side, layer)
 		}
 	}
@@ -118,23 +119,23 @@ func (r *ring) orient(side, layer objc.ID) {
 		host = layer
 	}
 	t := affine{A: 1, D: 1}
-	if objc.Send[bool](host, sel("contentsAreFlipped")) != objc.Send[bool](layer, sel("contentsAreFlipped")) {
+	if ffi.GetBool(host, sel("contentsAreFlipped")) != ffi.GetBool(layer, sel("contentsAreFlipped")) {
 		t.D = -1
 	}
-	side.Send(sel("setAffineTransform:"), t)
+	sendAffine(side, sel("setAffineTransform:"), t)
 }
 
 // remove takes away side i's layer.
 func (r *ring) remove(i int) {
 	if r.sides[i] != 0 {
-		r.sides[i].Send(sel("removeFromSuperlayer"))
-		r.sides[i].Send(selRelease)
+		ffi.Send(r.sides[i], sel("removeFromSuperlayer"))
+		ffi.Send(r.sides[i], selRelease)
 		r.sides[i] = 0
 	}
 }
 
 func (r *ring) layout(layer objc.ID, tr, fillTr *driver.Transition) {
-	bounds := objc.Send[CGRect](layer, selBounds)
+	bounds := ffi.GetRect(layer, selBounds)
 	w, h := bounds.Size.Width, bounds.Size.Height
 	b := r.widths
 	top, right, bottom, left := float64(b.Top), float64(b.Right), float64(b.Bottom), float64(b.Left)
@@ -159,36 +160,36 @@ func (r *ring) layout(layer objc.ID, tr, fillTr *driver.Transition) {
 			side := r.sides[i]
 			fresh := side == 0
 			if fresh {
-				side = objc.ID(Class("CAShapeLayer")).Send(selNew)
-				side.Send(sel("setFillRule:"), NSString("even-odd"))
+				side = ffi.GetID(objc.ID(Class("CAShapeLayer")), selNew)
+				ffi.SendID(side, sel("setFillRule:"), NSString("even-odd"))
 				parent := layer
 				if r.host != 0 {
 					parent = r.host
 				}
-				parent.Send(sel("insertSublayer:atIndex:"), side, uint32(0))
+				ffi.SendIDUint(parent, sel("insertSublayer:atIndex:"), side, 0)
 				r.sides[i] = side
 				r.orient(side, layer)
 			}
-			side.Send(selSetFrame, bounds)
+			ffi.SendRect(side, selSetFrame, bounds)
 			color := CGColor(colors[i])
-			animate(side, "fillColor", fillTr, fresh, func() { side.Send(selSetFill, color) })
+			animate(side, "fillColor", fillTr, fresh, func() { ffi.SendUintptr(side, selSetFill, color) })
 			Release(color)
-			animate(side, "path", tr, fresh, func() { side.Send(selSetPath, ring) })
-			mask := side.Send(sel("mask"))
+			animate(side, "path", tr, fresh, func() { ffi.SendUintptr(side, selSetPath, ring) })
+			mask := ffi.GetID(side, sel("mask"))
 			if one {
 				if mask != 0 {
-					side.Send(selSetMask, objc.ID(0))
+					ffi.SendID(side, selSetMask, objc.ID(0))
 				}
 				continue
 			}
 			if mask == 0 {
-				mask = objc.ID(Class("CAShapeLayer")).Send(selNew)
-				side.Send(selSetMask, mask)
-				mask.Send(selRelease)
+				mask = ffi.GetID(objc.ID(Class("CAShapeLayer")), selNew)
+				ffi.SendID(side, selSetMask, mask)
+				ffi.Send(mask, selRelease)
 			}
-			mask.Send(selSetFrame, CGRect{Size: bounds.Size})
+			ffi.SendRect(mask, selSetFrame, CGRect{Size: bounds.Size})
 			wedge := r.wedgePath(i, w, h)
-			animate(mask, "path", tr, fresh, func() { mask.Send(selSetPath, wedge) })
+			animate(mask, "path", tr, fresh, func() { ffi.SendUintptr(mask, selSetPath, wedge) })
 			Release(wedge)
 		}
 	})
@@ -201,29 +202,29 @@ func animate(layer objc.ID, key string, tr *driver.Transition, fresh bool, set f
 		set()
 		return
 	}
-	shown := layer.Send(sel("presentationLayer"))
+	shown := ffi.GetID(layer, sel("presentationLayer"))
 	if shown == 0 {
 		shown = layer
 	}
-	from := shown.Send(selValueForKey, NSString(key))
+	from := ffi.GetIDOfID(shown, selValueForKey, NSString(key))
 	if from != 0 {
 		// Hold the value across set, which replaces and releases the layer's own (#995).
-		from = from.Send(sel("retain"))
-		defer from.Send(selRelease)
+		from = ffi.GetID(from, sel("retain"))
+		defer ffi.Send(from, selRelease)
 	}
 	set()
 	if from == 0 {
 		return
 	}
-	anim := objc.ID(Class("CABasicAnimation")).Send(sel("animationWithKeyPath:"), NSString(key))
-	anim.Send(sel("setFromValue:"), from)
-	anim.Send(sel("setDuration:"), tr.Duration.Seconds())
-	anim.Send(sel("setTimingFunction:"), timing(tr.Easing))
+	anim := ffi.GetIDOfID(objc.ID(Class("CABasicAnimation")), sel("animationWithKeyPath:"), NSString(key))
+	ffi.SendID(anim, sel("setFromValue:"), from)
+	ffi.SendFloat(anim, sel("setDuration:"), tr.Duration.Seconds())
+	ffi.SendID(anim, sel("setTimingFunction:"), timing(tr.Easing))
 	if tr.Delay > 0 {
-		anim.Send(sel("setBeginTime:"), caCurrentMediaTime()+tr.Delay.Seconds())
-		anim.Send(sel("setFillMode:"), NSString("backwards"))
+		ffi.SendFloat(anim, sel("setBeginTime:"), caCurrentMediaTime()+tr.Delay.Seconds())
+		ffi.SendID(anim, sel("setFillMode:"), NSString("backwards"))
 	}
-	layer.Send(selAddAnimation, anim, NSString("nsgo."+key))
+	ffi.SendIDID(layer, selAddAnimation, anim, NSString("nsgo."+key))
 }
 
 func (r *ring) radii(w, h float64) driver.Corners {

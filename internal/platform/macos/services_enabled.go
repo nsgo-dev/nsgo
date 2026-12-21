@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // imageView is what a view showing an image holds, an apple.ImageView, which only EnableImages makes: a view's image is an interface, so an app that shows no Image links none of its loading and decoding.
@@ -107,7 +108,7 @@ func (*surface) EnableImageSizes() {
 func (*surface) EnableImages() {
 	apple.EnableHTTP(macCacheDir)
 	images.Enable(func(v *view) imageView {
-		iv := apple.NewImageView(v.native.Send(selLayer))
+		iv := apple.NewImageView(ffi.GetID(v.native, selLayer))
 		iv.Dispatch = v.report
 		iv.AlphaChanged = func() { v.surface.pointer.tested = false }
 		return iv

@@ -10,6 +10,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type mtAudioBuffer struct {
@@ -107,21 +108,21 @@ func applyItemMono(item objc.ID, mono bool) {
 		return
 	}
 	if !mono {
-		item.Send(sel("setAudioMix:"), objc.ID(0))
+		ffi.SendID(item, sel("setAudioMix:"), objc.ID(0))
 		return
 	}
 	if !loadMonoAudioTap() {
 		return
 	}
-	asset := item.Send(sel("asset"))
+	asset := ffi.GetID(item, sel("asset"))
 	if asset == 0 {
 		return
 	}
-	tracks := asset.Send(sel("tracksWithMediaType:"), avName("AVMediaTypeAudio"))
+	tracks := ffi.GetIDOfID(asset, sel("tracksWithMediaType:"), avName("AVMediaTypeAudio"))
 	if tracks == 0 {
 		return
 	}
-	n := objc.Send[uint](tracks, sel("count"))
+	n := ffi.GetUint(tracks, sel("count"))
 	if n == 0 {
 		return
 	}
@@ -130,10 +131,10 @@ func applyItemMono(item objc.ID, mono bool) {
 	if mixClass == 0 || paramsClass == 0 {
 		return
 	}
-	list := objc.ID(Class("NSMutableArray")).Send(sel("arrayWithCapacity:"), n)
+	list := ffi.GetIDOfUint(objc.ID(Class("NSMutableArray")), sel("arrayWithCapacity:"), n)
 	for i := range n {
-		track := tracks.Send(sel("objectAtIndex:"), i)
-		params := objc.ID(paramsClass).Send(sel("audioMixInputParametersWithTrack:"), track)
+		track := ffi.GetIDOfUint(tracks, sel("objectAtIndex:"), i)
+		params := ffi.GetIDOfID(objc.ID(paramsClass), sel("audioMixInputParametersWithTrack:"), track)
 		if params == 0 {
 			continue
 		}
@@ -145,16 +146,16 @@ func applyItemMono(item objc.ID, mono bool) {
 		if mtTap.create(0, &cb, postEffects, &tap) != 0 || tap == 0 {
 			continue
 		}
-		params.Send(sel("setAudioTapProcessor:"), objc.ID(tap))
+		ffi.SendID(params, sel("setAudioTapProcessor:"), objc.ID(tap))
 		Release(tap)
-		list.Send(sel("addObject:"), params)
+		ffi.SendID(list, sel("addObject:"), params)
 	}
-	if objc.Send[uint](list, sel("count")) == 0 {
+	if ffi.GetUint(list, sel("count")) == 0 {
 		return
 	}
-	mix := objc.ID(mixClass).Send(sel("audioMix"))
-	mix.Send(sel("setInputParameters:"), list)
-	item.Send(sel("setAudioMix:"), mix)
+	mix := ffi.GetID(objc.ID(mixClass), sel("audioMix"))
+	ffi.SendID(mix, sel("setInputParameters:"), list)
+	ffi.SendID(item, sel("setAudioMix:"), mix)
 }
 
 func (p *audioPlayer) applyMono() {
@@ -164,10 +165,10 @@ func (p *audioPlayer) applyMono() {
 		applyItemMono(p.intro, mono)
 	}
 	if p.player != 0 {
-		if items := p.player.Send(sel("items")); items != 0 {
-			n := objc.Send[uint](items, sel("count"))
+		if items := ffi.GetID(p.player, sel("items")); items != 0 {
+			n := ffi.GetUint(items, sel("count"))
 			for i := range n {
-				it := items.Send(sel("objectAtIndex:"), i)
+				it := ffi.GetIDOfUint(items, sel("objectAtIndex:"), i)
 				if it != p.item && it != p.intro {
 					applyItemMono(it, mono)
 				}

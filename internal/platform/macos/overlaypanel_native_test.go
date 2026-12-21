@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // An anchored overlay taller than the room below its trigger shows past
@@ -24,14 +25,13 @@ func TestOverlayShowsPastItsWindow(t *testing.T) {
 
 func overlayShowsPastItsWindow(t *testing.T) {
 	loadAppKit()
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-	defer pool.Send(sel("drain"))
-	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(200, 400, 300, 200), uint(0), uint(2), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+	defer ffi.Send(pool, sel("drain"))
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(200, 400, 300, 200), uint(0), uint(2), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 	defer func() {
-		window.Send(sel("close"))
-		window.Send(selRelease)
+		ffi.Send(window, sel("close"))
+		ffi.Send(window, selRelease)
 	}()
 
 	var pressed atomic.Int32
@@ -53,8 +53,8 @@ func overlayShowsPastItsWindow(t *testing.T) {
 		}}
 	}, Options{Width: 300, Height: 200})
 	defer ev.Close()
-	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
-	window.Send(sel("orderFrontRegardless"))
+	ffi.SendID(window, sel("setContentView:"), objc.ID(ev.Handle()))
+	ffi.Send(window, sel("orderFrontRegardless"))
 
 	// pump turns the main run loop, handing out the events posted to the
 	// app, until cond holds.
@@ -65,9 +65,9 @@ func overlayShowsPastItsWindow(t *testing.T) {
 			if cond() {
 				return true
 			}
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-			if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
-				app.Send(sel("sendEvent:"), e)
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			if e := ffi.GetIDOfUintIDIDBool(app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(^uint64(0)), until, mode, true); e != 0 {
+				ffi.SendID(app, sel("sendEvent:"), e)
 			}
 		}
 		return cond()
@@ -89,18 +89,18 @@ func overlayShowsPastItsWindow(t *testing.T) {
 	}
 	menu, row := find("menu"), find("row")
 	p := overlayPanelOf(menu)
-	panelID := p.panel.Send(sel("retain"))
-	defer panelID.Send(selRelease)
+	panelID := ffi.GetID(p.panel, sel("retain"))
+	defer ffi.Send(panelID, selRelease)
 	if got := menu.nativeFrame().Origin; got != (driver.Point{X: 20, Y: 180}) {
 		t.Errorf("the menu is at %v, want below its trigger", got)
 	}
 	// The panel reaches past the window's bottom, AppKit's y going up.
-	panel := objc.Send[apple.CGRect](p.panel, selFrame)
-	frame := objc.Send[apple.CGRect](window, selFrame)
+	panel := ffi.GetRect(p.panel, selFrame)
+	frame := ffi.GetRect(window, selFrame)
 	if panel.Origin.Y >= frame.Origin.Y {
 		t.Errorf("the panel %v does not reach below the window %v", panel, frame)
 	}
-	if objc.Send[objc.ID](p.panel, sel("parentWindow")) != window {
+	if ffi.GetID(p.panel, sel("parentWindow")) != window {
 		t.Error("the panel is no child window of the window")
 	}
 
@@ -134,7 +134,7 @@ func overlayShowsPastItsWindow(t *testing.T) {
 	if p.panel != 0 {
 		t.Error("closed overlayPanel kept its panel reference")
 	}
-	if objc.Send[bool](panelID, sel("isVisible")) {
+	if ffi.GetBool(panelID, sel("isVisible")) {
 		t.Error("the panel still shows")
 	}
 }
@@ -148,14 +148,13 @@ func TestOverlayPanelCloseFocusedInput(t *testing.T) {
 
 func overlayPanelCloseFocusedInput(t *testing.T) {
 	loadAppKit()
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-	defer pool.Send(sel("drain"))
-	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(200, 400, 300, 200), uint(0), uint(2), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+	defer ffi.Send(pool, sel("drain"))
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(200, 400, 300, 200), uint(0), uint(2), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 	defer func() {
-		window.Send(sel("close"))
-		window.Send(selRelease)
+		ffi.Send(window, sel("close"))
+		ffi.Send(window, selRelease)
 	}()
 
 	var (
@@ -181,8 +180,8 @@ func overlayPanelCloseFocusedInput(t *testing.T) {
 		}}
 	}, Options{Width: 300, Height: 200})
 	defer ev.Close()
-	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
-	window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+	ffi.SendID(window, sel("setContentView:"), objc.ID(ev.Handle()))
+	ffi.SendID(window, sel("makeKeyAndOrderFront:"), objc.ID(0))
 
 	pump := func(cond func() bool) bool {
 		app := nsApp()
@@ -191,9 +190,9 @@ func overlayPanelCloseFocusedInput(t *testing.T) {
 			if cond() {
 				return true
 			}
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-			if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
-				app.Send(sel("sendEvent:"), e)
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			if e := ffi.GetIDOfUintIDIDBool(app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(^uint64(0)), until, mode, true); e != 0 {
+				ffi.SendID(app, sel("sendEvent:"), e)
 			}
 		}
 		return cond()
@@ -212,20 +211,20 @@ func overlayPanelCloseFocusedInput(t *testing.T) {
 	p := overlayPanelOf(find("menu"))
 	// Keep an inner autorelease pool around close without extra retains so a
 	// double-release fails on drain.
-	inner := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+	inner := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
 	scope.Post(inputRef.Focus)
-	if !pump(func() bool { return p.focused && objc.Send[bool](p.panel, sel("isKeyWindow")) }) {
+	if !pump(func() bool { return p.focused && ffi.GetBool(p.panel, sel("isKeyWindow")) }) {
 		// Headless test runners may not activate the app; force the key-panel state directly.
 		p.focused = true
-		p.panel.Send(sel("makeKeyWindow"))
+		ffi.Send(p.panel, sel("makeKeyWindow"))
 	}
 	// The graph belongs to the view's engine: a write from this thread would not reach the panel.
 	scope.Post(func() { open.Set(false) })
 	if !pump(func() bool { return len(overlayPanels) == 0 }) {
-		inner.Send(sel("drain"))
+		ffi.Send(inner, sel("drain"))
 		t.Fatal("the panel stayed after its overlay closed")
 	}
-	inner.Send(sel("drain"))
+	ffi.Send(inner, sel("drain"))
 	if p.panel != 0 {
 		t.Error("closed overlayPanel kept its panel reference")
 	}
@@ -243,14 +242,13 @@ func TestOverlayPanelUsesBehindWindowMenuMaterial(t *testing.T) {
 
 func overlayPanelUsesBehindWindowMenuMaterial(t *testing.T) {
 	loadAppKit()
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-	defer pool.Send(sel("drain"))
-	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(200, 400, 300, 200), uint(0), uint(2), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+	defer ffi.Send(pool, sel("drain"))
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(200, 400, 300, 200), uint(0), uint(2), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 	defer func() {
-		window.Send(sel("close"))
-		window.Send(selRelease)
+		ffi.Send(window, sel("close"))
+		ffi.Send(window, selRelease)
 	}()
 
 	var (
@@ -280,8 +278,8 @@ func overlayPanelUsesBehindWindowMenuMaterial(t *testing.T) {
 		}}
 	}, Options{Width: 300, Height: 200})
 	defer ev.Close()
-	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
-	window.Send(sel("orderFrontRegardless"))
+	ffi.SendID(window, sel("setContentView:"), objc.ID(ev.Handle()))
+	ffi.Send(window, sel("orderFrontRegardless"))
 
 	pump := func(cond func() bool) bool {
 		app := nsApp()
@@ -290,9 +288,9 @@ func overlayPanelUsesBehindWindowMenuMaterial(t *testing.T) {
 			if cond() {
 				return true
 			}
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-			if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
-				app.Send(sel("sendEvent:"), e)
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			if e := ffi.GetIDOfUintIDIDBool(app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(^uint64(0)), until, mode, true); e != 0 {
+				ffi.SendID(app, sel("sendEvent:"), e)
 			}
 		}
 		return cond()
@@ -309,26 +307,26 @@ func overlayPanelUsesBehindWindowMenuMaterial(t *testing.T) {
 		t.Fatal("the overlay panel did not open")
 	}
 	menu := find("menu")
-	if menu.backdrop == 0 || !objc.Send[bool](menu.backdrop, sel("isKindOfClass:"), classMaterial) {
+	if menu.backdrop == 0 || !ffi.GetBoolOfClass(menu.backdrop, sel("isKindOfClass:"), classMaterial) {
 		t.Fatalf("overlay backdrop = %v, want NSVisualEffectView", menu.backdrop)
 	}
-	if got := objc.Send[int](menu.backdrop, sel("material")); got != 5 {
+	if got := ffi.GetInt(menu.backdrop, sel("material")); got != 5 {
 		t.Errorf("overlay material = %d, want NSVisualEffectMaterialMenu (5)", got)
 	}
-	if got := objc.Send[int](menu.backdrop, sel("blendingMode")); got != blendingBehindWindow {
+	if got := ffi.GetInt(menu.backdrop, sel("blendingMode")); got != blendingBehindWindow {
 		t.Errorf("overlay blendingMode = %d, want behindWindow (%d)", got, blendingBehindWindow)
 	}
-	if got := objc.Send[int](menu.backdrop, sel("state")); got != effectStateActive {
+	if got := ffi.GetInt(menu.backdrop, sel("state")); got != effectStateActive {
 		t.Errorf("overlay state = %d, want active (%d)", got, effectStateActive)
 	}
-	mask := menu.backdrop.Send(sel("maskImage"))
-	if mask == 0 || objc.Send[apple.CGSize](mask, sel("size")).Width != 21 {
+	mask := ffi.GetID(menu.backdrop, sel("maskImage"))
+	if mask == 0 || ffi.GetSize(mask, sel("size")).Width != 21 {
 		t.Errorf("overlay maskImage = %v, want 21pt rounded mask for radius 10", mask)
 	}
-	if menu.native.Send(selLayer).Send(sel("backgroundColor")) != 0 {
+	if ffi.GetID(ffi.GetID(menu.native, selLayer), sel("backgroundColor")) != 0 {
 		t.Error("overlay native layer painted a translucent background behind its behind-window material")
 	}
-	if menu.tint == 0 || menu.tint.Send(selLayer).Send(sel("backgroundColor")) == 0 {
+	if menu.tint == 0 || ffi.GetID(ffi.GetID(menu.tint, selLayer), sel("backgroundColor")) == 0 {
 		t.Error("overlay tint view did not paint the background above the material")
 	}
 	// The graph belongs to the view's engine: a write from this thread would not reach the panel.
@@ -347,14 +345,13 @@ func TestOverlayPanelDoesNotAutoFocus(t *testing.T) {
 
 func overlayPanelDoesNotAutoFocus(t *testing.T) {
 	loadAppKit()
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-	defer pool.Send(sel("drain"))
-	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(200, 400, 300, 200), uint(0), uint(2), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+	defer ffi.Send(pool, sel("drain"))
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(200, 400, 300, 200), uint(0), uint(2), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 	defer func() {
-		window.Send(sel("close"))
-		window.Send(selRelease)
+		ffi.Send(window, sel("close"))
+		ffi.Send(window, selRelease)
 	}()
 
 	var (
@@ -411,8 +408,8 @@ func overlayPanelDoesNotAutoFocus(t *testing.T) {
 		}}
 	}, Options{Width: 300, Height: 200})
 	defer ev.Close()
-	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
-	window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+	ffi.SendID(window, sel("setContentView:"), objc.ID(ev.Handle()))
+	ffi.SendID(window, sel("makeKeyAndOrderFront:"), objc.ID(0))
 
 	pump := func(cond func() bool) bool {
 		app := nsApp()
@@ -421,9 +418,9 @@ func overlayPanelDoesNotAutoFocus(t *testing.T) {
 			if cond() {
 				return true
 			}
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-			if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
-				app.Send(sel("sendEvent:"), e)
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			if e := ffi.GetIDOfUintIDIDBool(app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(^uint64(0)), until, mode, true); e != 0 {
+				ffi.SendID(app, sel("sendEvent:"), e)
 			}
 		}
 		return cond()
@@ -432,9 +429,9 @@ func overlayPanelDoesNotAutoFocus(t *testing.T) {
 		app := nsApp()
 		mode := apple.NSString("kCFRunLoopDefaultMode")
 		for deadline := time.Now().Add(d); time.Now().Before(deadline); {
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-			if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
-				app.Send(sel("sendEvent:"), e)
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			if e := ffi.GetIDOfUintIDIDBool(app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(^uint64(0)), until, mode, true); e != 0 {
+				ffi.SendID(app, sel("sendEvent:"), e)
 			}
 		}
 	}
@@ -466,26 +463,23 @@ func overlayPanelDoesNotAutoFocus(t *testing.T) {
 	// events (which shifts coordinates on headless runners without a window
 	// session, #2771). The overlay opens on mouseUp when clicking() is false.
 	trigger := find("trigger")
-	tb := objc.Send[apple.CGRect](trigger.native, selBounds)
-	winPt := objc.Send[apple.CGPoint](trigger.native, sel("convertPoint:toView:"),
-		apple.CGPoint{X: tb.Origin.X + tb.Size.Width/2, Y: tb.Origin.Y + tb.Size.Height/2}, objc.ID(0))
+	tb := ffi.GetRect(trigger.native, selBounds)
+	winPt := ffi.GetPointOfPointID(trigger.native, sel("convertPoint:toView:"), apple.CGPoint{X: tb.Origin.X + tb.Size.Width/2, Y: tb.Origin.Y + tb.Size.Height/2}, objc.ID(0))
 	if got := ev.s.hitTestAt(winPt, false); got != trigger.native {
 		t.Fatalf("trigger hitTest at %v = %#x, want trigger %#x", winPt, got, trigger.native)
 	}
-	winNum := objc.Send[int](window, sel("windowNumber"))
+	winNum := ffi.GetInt(window, sel("windowNumber"))
 	nsEvent := objc.ID(apple.Class("NSEvent"))
 	makeMouse := func(kind uint) objc.ID {
-		e := nsEvent.Send(
-			sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-			kind, winPt, uint(0), uptime(), winNum, objc.ID(0), 1, 1, float32(1))
+		e := ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(nsEvent, sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), kind, winPt, uint(0), uptime(), winNum, objc.ID(0), 1, 1, float32(1))
 		rememberTestInput(e)
 		return e
 	}
 	if down := ev.s.filter(makeMouse(evLeftDown)); down != 0 {
-		window.Send(sel("sendEvent:"), down)
+		ffi.SendID(window, sel("sendEvent:"), down)
 	}
 	if up := ev.s.filter(makeMouse(evLeftUp)); up != 0 {
-		window.Send(sel("sendEvent:"), up)
+		ffi.SendID(window, sel("sendEvent:"), up)
 	}
 	if !pump(func() bool {
 		return find("plain-menu") != nil && overlayPanelOf(find("plain-menu")) != nil
@@ -497,7 +491,7 @@ func overlayPanelDoesNotAutoFocus(t *testing.T) {
 	drain(50 * time.Millisecond)
 
 	p := overlayPanelOf(find("plain-menu"))
-	if got := p.panel.Send(sel("firstResponder")); got != p.panel {
+	if got := ffi.GetID(p.panel, sel("firstResponder")); got != p.panel {
 		t.Errorf("plain overlay panel firstResponder = %#x, want panel %#x (no spontaneous focus)", got, p.panel)
 	}
 	if p.focused {
@@ -509,9 +503,9 @@ func overlayPanelDoesNotAutoFocus(t *testing.T) {
 	}
 
 	// Re-ordering the panel while unfocused must also not auto-focus a child.
-	p.panel.Send(sel("orderFront:"), objc.ID(0))
+	ffi.SendID(p.panel, sel("orderFront:"), objc.ID(0))
 	drain(30 * time.Millisecond)
-	if got := p.panel.Send(sel("firstResponder")); got != p.panel {
+	if got := ffi.GetID(p.panel, sel("firstResponder")); got != p.panel {
 		t.Errorf("after orderFront: panel firstResponder = %#x, want panel %#x", got, p.panel)
 	}
 	if rowFocused.Load() != 0 || row2Focused.Load() != 0 || plainInputFocused.Load() != 0 {
@@ -522,24 +516,24 @@ func overlayPanelDoesNotAutoFocus(t *testing.T) {
 	// Intentional programmatic focus and key-view navigation inside the panel must still work.
 	scope.Post(rowRef.Focus)
 	if !pump(func() bool { return rowFocused.Load() == 1 }) {
-		t.Fatalf("explicit Ref.Focus on row in overlay panel did not emit EventFocus (firstResponder=%#x)", p.panel.Send(sel("firstResponder")))
+		t.Fatalf("explicit Ref.Focus on row in overlay panel did not emit EventFocus (firstResponder=%#x)", ffi.GetID(p.panel, sel("firstResponder")))
 	}
-	if got, want := p.panel.Send(sel("firstResponder")), find("row").native; got != want {
+	if got, want := ffi.GetID(p.panel, sel("firstResponder")), find("row").native; got != want {
 		t.Errorf("after Ref.Focus(row), panel firstResponder = %#x, want row %#x", got, want)
 	}
 	if !p.focused {
 		t.Error("after Ref.Focus(row), panel.focused = false, want true")
 	}
 
-	p.panel.Send(sel("recalculateKeyViewLoop"))
-	p.panel.Send(sel("selectNextKeyView:"), find("row").native)
+	ffi.Send(p.panel, sel("recalculateKeyViewLoop"))
+	ffi.SendID(p.panel, sel("selectNextKeyView:"), find("row").native)
 	if !pump(func() bool { return row2Focused.Load() == 1 }) {
-		t.Errorf("selectNextKeyView: in overlay panel did not focus row2 (firstResponder=%#x)", p.panel.Send(sel("firstResponder")))
+		t.Errorf("selectNextKeyView: in overlay panel did not focus row2 (firstResponder=%#x)", ffi.GetID(p.panel, sel("firstResponder")))
 	}
 
 	scope.Post(plainInputRef.Focus)
 	if !pump(func() bool { return plainInputFocused.Load() == 1 }) {
-		t.Errorf("explicit Ref.Focus on input in overlay panel did not emit EventFocus (firstResponder=%#x)", p.panel.Send(sel("firstResponder")))
+		t.Errorf("explicit Ref.Focus on input in overlay panel did not emit EventFocus (firstResponder=%#x)", ffi.GetID(p.panel, sel("firstResponder")))
 	}
 
 	scope.Post(func() { openPlain.Set(false) })
@@ -580,8 +574,8 @@ func TestOverlayPanelTopNearMenuBarPress(t *testing.T) {
 
 func overlayPanelTopNearMenuBarPress(t *testing.T) {
 	loadAppKit()
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-	defer pool.Send(sel("drain"))
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+	defer ffi.Send(pool, sel("drain"))
 	screens := screenFrames("visibleFrame")
 	if len(screens) == 0 {
 		t.Skip("no native display")
@@ -589,12 +583,11 @@ func overlayPanelTopNearMenuBarPress(t *testing.T) {
 	visible := screens[0]
 	const winW, winH = 320.0, 220.0
 	winY := visible.Origin.Y + visible.Size.Height - winH
-	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(visible.Origin.X+100, winY, winW, winH), uint(0), uint(2), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(visible.Origin.X+100, winY, winW, winH), uint(0), uint(2), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 	defer func() {
-		window.Send(sel("close"))
-		window.Send(selRelease)
+		ffi.Send(window, sel("close"))
+		ffi.Send(window, selRelease)
 	}()
 
 	var pressed atomic.Int32
@@ -623,8 +616,8 @@ func overlayPanelTopNearMenuBarPress(t *testing.T) {
 		}}
 	}, Options{Width: winW, Height: winH})
 	defer ev.Close()
-	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
-	window.Send(sel("orderFrontRegardless"))
+	ffi.SendID(window, sel("setContentView:"), objc.ID(ev.Handle()))
+	ffi.Send(window, sel("orderFrontRegardless"))
 
 	pump := func(cond func() bool) bool {
 		app := nsApp()
@@ -633,9 +626,9 @@ func overlayPanelTopNearMenuBarPress(t *testing.T) {
 			if cond() {
 				return true
 			}
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-			if e := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true); e != 0 {
-				app.Send(sel("sendEvent:"), e)
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			if e := ffi.GetIDOfUintIDIDBool(app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(^uint64(0)), until, mode, true); e != 0 {
+				ffi.SendID(app, sel("sendEvent:"), e)
 			}
 		}
 		return cond()
@@ -653,7 +646,7 @@ func overlayPanelTopNearMenuBarPress(t *testing.T) {
 	}
 	menu, row := find("menu"), find("row")
 	p := overlayPanelOf(menu)
-	panel := objc.Send[apple.CGRect](p.panel, selFrame)
+	panel := ffi.GetRect(p.panel, selFrame)
 	if top, visTop := panel.Origin.Y+panel.Size.Height, visible.Origin.Y+visible.Size.Height; top <= visTop {
 		t.Errorf("overlay panel top %g was clamped to visibleFrame top %g (panel=%v)", top, visTop, panel)
 	}
@@ -666,7 +659,7 @@ func overlayPanelTopNearMenuBarPress(t *testing.T) {
 		Y: mf.Origin.Y + rf.Origin.Y + rf.Size.Height/2,
 	}
 	if got := ts.hit(at); got != row.native {
-		t.Errorf("a press at %v hits %v, want the row %v (panel=%v)", at, got, row.native, objc.Send[apple.CGRect](p.panel, selFrame))
+		t.Errorf("a press at %v hits %v, want the row %v (panel=%v)", at, got, row.native, ffi.GetRect(p.panel, selFrame))
 	}
 	done := make(chan struct{})
 	go func() {

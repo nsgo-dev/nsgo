@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // HoldPanForTest gives the pan gate of the view testID a followed touch and a scroll handoff, as a finger down on it holds, without touching the screen. The first closure removes the view's pan as an OnPan that goes away does; the second reports whether the gate still holds either. It reports nil closures when no view testID has a pan.
@@ -24,8 +25,8 @@ func HoldPanForTest(testID string) (func(), func() bool) {
 		if g == nil {
 			return
 		}
-		g.finger = objc.ID(apple.Class("NSObject")).Send(selNew)
-		scroll = objc.ID(apple.Class("UIScrollView")).Send(selNew)
+		g.finger = ffi.GetID(objc.ID(apple.Class("NSObject")), selNew)
+		scroll = ffi.GetID(objc.ID(apple.Class("UIScrollView")), selNew)
 		g.scroll, g.consuming = scroll, true
 		handoffs[scroll] = g
 	})
@@ -57,7 +58,7 @@ func ResetActivePanForTest(testID string) bool {
 				if g := gates[w.pan]; g != nil {
 					g.active = true
 					g.at = driver.Point{X: 20}
-					w.pan.Send(sel("reset"))
+					ffi.Send(w.pan, sel("reset"))
 					ok = !g.active
 				}
 				break

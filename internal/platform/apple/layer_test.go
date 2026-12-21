@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // An animation's frames that move or fade a view set only its transform
@@ -56,21 +57,21 @@ func TestTransformTransitionTurnsAroundTheOrigin(t *testing.T) {
 	clock, now := caCurrentMediaTime, caCurrentMediaTime()
 	caCurrentMediaTime = func() float64 { return now }
 	defer func() { caCurrentMediaTime = clock }()
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
 	defer ForgetTransform(layer)
-	layer.Send(sel("setAnchorPoint:"), CGPoint{})
-	layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 40, Height: 40}})
+	ffi.SendPoint(layer, sel("setAnchorPoint:"), CGPoint{})
+	ffi.SendRect(layer, sel("setBounds:"), CGRect{Size: CGSize{Width: 40, Height: 40}})
 	transition := driver.Transition{Duration: time.Hour, Properties: driver.TransitionTransform}
 	closed := driver.ViewStyle{Opacity: 1}
 	open := driver.ViewStyle{Opacity: 1, Transform: driver.Transform{Rotate: 180}, Transition: transition}
 	StyleLayer(layer, nil, &closed, 0)
 
 	steps := func() []transform3D {
-		values := layer.Send(sel("animationForKey:"), NSString("nsgo.transform")).Send(sel("values"))
-		out := make([]transform3D, objc.Send[int](values, sel("count")))
+		values := ffi.GetID(ffi.GetIDOfID(layer, sel("animationForKey:"), NSString("nsgo.transform")), sel("values"))
+		out := make([]transform3D, ffi.GetInt(values, sel("count")))
 		for i := range out {
-			out[i] = objc.Send[transform3D](values.Send(sel("objectAtIndex:"), i), sel("CATransform3DValue"))
+			out[i] = ffi.GetTransform3D(ffi.GetIDOfInt(values, sel("objectAtIndex:"), i), sel("CATransform3DValue"))
 		}
 		return out
 	}
@@ -106,14 +107,14 @@ func TestTransformTransitionTurnsAroundTheOrigin(t *testing.T) {
 }
 
 func TestStyleLayerBoundRunsTransitionsOnUnboundProperties(t *testing.T) {
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
 	defer ForgetTransform(layer)
 	defer ForgetDecor(layer)
-	layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
+	ffi.SendRect(layer, sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
 
 	animFor := func(k string) objc.ID {
-		return layer.Send(sel("animationForKey:"), NSString("nsgo."+k))
+		return ffi.GetIDOfID(layer, sel("animationForKey:"), NSString("nsgo."+k))
 	}
 
 	tr := driver.Transition{Duration: time.Second, Easing: driver.EaseOut}
@@ -180,16 +181,16 @@ func TestStyleLayerBoundRunsTransitionsOnUnboundProperties(t *testing.T) {
 	}
 
 	// With BorderColor and ShadowColor bound, borderWidth/cornerRadius and shadowRadius/shadowOffset still transition.
-	layer2 := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer2.Send(selRelease)
+	layer2 := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer2, selRelease)
 	defer ForgetTransform(layer2)
 	defer ForgetDecor(layer2)
-	layer2.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
+	ffi.SendRect(layer2, sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
 	bound2 := uint16(1<<driver.PropBorderColor | 1<<driver.PropShadowColor)
 	RestyleLayer(layer2, nil, &start, 0, bound2)
 	RestyleLayer(layer2, &start, &next, 0, bound2)
 	anim2 := func(k string) objc.ID {
-		return layer2.Send(sel("animationForKey:"), NSString("nsgo."+k))
+		return ffi.GetIDOfID(layer2, sel("animationForKey:"), NSString("nsgo."+k))
 	}
 	for _, k := range []string{"opacity", "backgroundColor", "borderWidth", "cornerRadius", "shadowRadius", "shadowOffset"} {
 		if anim2(k) == 0 {
@@ -203,10 +204,10 @@ func TestStyleLayerBoundRunsTransitionsOnUnboundProperties(t *testing.T) {
 	}
 
 	// Per-side borders: bound BorderColor suppresses fillColor transitions while keeping path transitions.
-	layer3 := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer3.Send(selRelease)
+	layer3 := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer3, selRelease)
 	defer ForgetDecor(layer3)
-	layer3.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
+	ffi.SendRect(layer3, sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
 	b1 := driver.ViewStyle{Opacity: 1, Borders: driver.Edges{Top: 1, Right: 1, Bottom: 1, Left: 1},
 		BorderColors: driver.AllColors(driver.RGB(0x111111)), Transition: tr}
 	b2 := driver.ViewStyle{Opacity: 1, Borders: driver.Edges{Top: 4, Right: 4, Bottom: 4, Left: 4},
@@ -214,36 +215,36 @@ func TestStyleLayerBoundRunsTransitionsOnUnboundProperties(t *testing.T) {
 	RestyleLayer(layer3, nil, &b1, 0, 1<<driver.PropBorderColor)
 	RestyleLayer(layer3, &b1, &b2, 0, 1<<driver.PropBorderColor)
 	side := rings[layer3].sides[0]
-	if side.Send(sel("animationForKey:"), NSString("nsgo.path")) == 0 {
+	if ffi.GetIDOfID(side, sel("animationForKey:"), NSString("nsgo.path")) == 0 {
 		t.Error("per-side border path did not transition when only BorderColor was bound")
 	}
-	if side.Send(sel("animationForKey:"), NSString("nsgo.fillColor")) != 0 {
+	if ffi.GetIDOfID(side, sel("animationForKey:"), NSString("nsgo.fillColor")) != 0 {
 		t.Error("per-side border fillColor transitioned while BorderColor was bound")
 	}
 
 	// Rimmed cover layer: unbound background animates on d.cover and ClearBoundAnimations stops it.
-	layer4 := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer4.Send(selRelease)
+	layer4 := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer4, selRelease)
 	defer ForgetDecor(layer4)
-	layer4.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
+	ffi.SendRect(layer4, sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
 	r1 := driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x112233), BorderWidth: 1, BorderColor: driver.RGB(0x222222), CornerRadius: 4, Transition: tr}
 	r2 := r1
 	r2.Background = driver.RGB(0x445566)
 	RestyleLayer(layer4, nil, &r1, 0, 1<<driver.PropTranslateX)
 	RestyleLayer(layer4, &r1, &r2, 0, 1<<driver.PropTranslateX)
 	cover := decors[layer4].cover
-	if cover == 0 || cover.Send(sel("animationForKey:"), NSString("nsgo.backgroundColor")) == 0 {
+	if cover == 0 || ffi.GetIDOfID(cover, sel("animationForKey:"), NSString("nsgo.backgroundColor")) == 0 {
 		t.Fatal("rimmed cover did not transition background when only TranslateX was bound")
 	}
 	ClearBoundAnimations(layer4, 1<<driver.PropBackground)
-	if cover.Send(sel("animationForKey:"), NSString("nsgo.backgroundColor")) != 0 {
+	if ffi.GetIDOfID(cover, sel("animationForKey:"), NSString("nsgo.backgroundColor")) != 0 {
 		t.Error("ClearBoundAnimations left rimmed cover background transition running")
 	}
 }
 
 func TestSetTransformGeometryMatchesLayerTransform(t *testing.T) {
 	readTransform := func(layer objc.ID) transform3D {
-		return objc.Send[transform3D](layer, sel("transform"))
+		return ffi.GetTransform3D(layer, sel("transform"))
 	}
 
 	transforms := []struct {
@@ -277,14 +278,14 @@ func TestSetTransformGeometryMatchesLayerTransform(t *testing.T) {
 
 	for _, anchor := range anchors {
 		for _, orig := range origins {
-			layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-			defer layer.Send(selRelease)
+			layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+			defer ffi.Send(layer, selRelease)
 			defer ForgetTransform(layer)
 			defer ForgetDecor(layer)
 
-			layer.Send(sel("setAnchorPoint:"), anchor)
+			ffi.SendPoint(layer, sel("setAnchorPoint:"), anchor)
 			size := driver.Size{Width: 120, Height: 80}
-			layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: float64(size.Width), Height: float64(size.Height)}})
+			ffi.SendRect(layer, sel("setBounds:"), CGRect{Size: CGSize{Width: float64(size.Width), Height: float64(size.Height)}})
 
 			base := driver.ViewStyle{Opacity: 1, Origin: orig.offset, OriginZ: orig.z}
 			StyleLayer(layer, nil, &base, 0)
@@ -325,7 +326,7 @@ func TestSetTransformGeometryMatchesLayerTransform(t *testing.T) {
 
 			// Resizing updates geom.Size and stays exact with zero ObjC reads.
 			resized := driver.Size{Width: 260, Height: 140}
-			layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: float64(resized.Width), Height: float64(resized.Height)}})
+			ffi.SendRect(layer, sel("setBounds:"), CGRect{Size: CGSize{Width: float64(resized.Width), Height: float64(resized.Height)}})
 			geom.SetSize(resized)
 			boundsBefore, anchorBefore = layerBoundsReads, layerAnchorReads
 			tr := driver.Transform{Perspective: 500, Rotate: 45, RotateY: 30, Scale: 1.25}
@@ -341,7 +342,7 @@ func TestSetTransformGeometryMatchesLayerTransform(t *testing.T) {
 
 			// ClearSize falls back to reading bounds while keeping cached anchor.
 			resized2 := driver.Size{Width: 90, Height: 45}
-			layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: float64(resized2.Width), Height: float64(resized2.Height)}})
+			ffi.SendRect(layer, sel("setBounds:"), CGRect{Size: CGSize{Width: float64(resized2.Width), Height: float64(resized2.Height)}})
 			geom.ClearSize()
 			boundsBefore, anchorBefore = layerBoundsReads, layerAnchorReads
 			SetTransformGeometry(layer, tr, &geom)
@@ -358,8 +359,8 @@ func TestSetTransformGeometryMatchesLayerTransform(t *testing.T) {
 	}
 
 	// Pure translations never read bounds or anchor even without geometry.
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
 	defer ForgetTransform(layer)
 	boundsBefore, anchorBefore := layerBoundsReads, layerAnchorReads
 	SetTransform(layer, driver.Transform{TranslateX: 30, TranslateY: -12})
@@ -371,12 +372,12 @@ func TestSetTransformGeometryMatchesLayerTransform(t *testing.T) {
 }
 
 func TestRestyleLayerGeometryFastPath(t *testing.T) {
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
 	defer ForgetTransform(layer)
 	defer ForgetDecor(layer)
-	layer.Send(sel("setAnchorPoint:"), CGPoint{})
-	layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
+	ffi.SendPoint(layer, sel("setAnchorPoint:"), CGPoint{})
+	ffi.SendRect(layer, sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
 
 	var geom TransformGeometry
 	geom.SetSize(driver.Size{Width: 100, Height: 60})
@@ -406,11 +407,11 @@ func TestRestyleLayerGeometryFastPath(t *testing.T) {
 		t.Fatalf("steady-state animated frame made ObjC reads (bounds=%d, anchor=%d)",
 			layerBoundsReads-boundsBefore, layerAnchorReads-anchorBefore)
 	}
-	if got := objc.Send[float32](layer, sel("opacity")); math.Abs(float64(got-0.6)) > 1e-5 {
+	if got := ffi.GetFloat32(layer, sel("opacity")); math.Abs(float64(got-0.6)) > 1e-5 {
 		t.Errorf("opacity = %v, want 0.6", got)
 	}
 	want, _ := layerTransform(layer, frame2.Transform, driver.Point{}, 0)
-	if got := objc.Send[transform3D](layer, sel("transform")); got != want {
+	if got := ffi.GetTransform3D(layer, sel("transform")); got != want {
 		t.Errorf("transform = %+v, want %+v", got, want)
 	}
 
@@ -441,12 +442,12 @@ func TestRestyleLayerGeometryFastPath(t *testing.T) {
 	}
 
 	// Opaque background with outer shadows updates its cover sublayer on the fast path without rebuilding shadows.
-	shadowed := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer shadowed.Send(selRelease)
+	shadowed := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(shadowed, selRelease)
 	defer ForgetTransform(shadowed)
 	defer ForgetDecor(shadowed)
-	shadowed.Send(sel("setAnchorPoint:"), CGPoint{})
-	shadowed.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 52, Height: 52}})
+	ffi.SendPoint(shadowed, sel("setAnchorPoint:"), CGPoint{})
+	ffi.SendRect(shadowed, sel("setBounds:"), CGRect{Size: CGSize{Width: 52, Height: 52}})
 	var sgeom TransformGeometry
 	sgeom.SetSize(driver.Size{Width: 52, Height: 52})
 	s1 := driver.ViewStyle{
@@ -520,11 +521,11 @@ func TestSameClipStyle(t *testing.T) {
 }
 
 func BenchmarkSetTransform(b *testing.B) {
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
 	defer ForgetTransform(layer)
-	layer.Send(sel("setAnchorPoint:"), CGPoint{})
-	layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
+	ffi.SendPoint(layer, sel("setAnchorPoint:"), CGPoint{})
+	ffi.SendRect(layer, sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
 
 	tr := driver.Transform{TranslateX: 12, TranslateY: -8, Rotate: 35, Scale: 1.15}
 
@@ -556,12 +557,12 @@ func BenchmarkSetTransform(b *testing.B) {
 }
 
 func BenchmarkRestyleLayerAnimated(b *testing.B) {
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
 	defer ForgetTransform(layer)
 	defer ForgetDecor(layer)
-	layer.Send(sel("setAnchorPoint:"), CGPoint{})
-	layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
+	ffi.SendPoint(layer, sel("setAnchorPoint:"), CGPoint{})
+	ffi.SendRect(layer, sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 60}})
 
 	base := driver.ViewStyle{Opacity: 1, Background: driver.RGB(0x336699), CornerRadius: 12}
 	var geom TransformGeometry
@@ -601,12 +602,12 @@ func BenchmarkRestyleLayerAnimated(b *testing.B) {
 }
 
 func TestCustomKeyframeAnimationBuildsCALayerAnimations(t *testing.T) {
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
 	defer ForgetTransform(layer)
 	defer ForgetDecor(layer)
-	layer.Send(sel("setAnchorPoint:"), CGPoint{})
-	layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 40}})
+	ffi.SendPoint(layer, sel("setAnchorPoint:"), CGPoint{})
+	ffi.SendRect(layer, sel("setBounds:"), CGRect{Size: CGSize{Width: 100, Height: 40}})
 
 	pulse := driver.ViewStyle{
 		Opacity: 1,
@@ -621,30 +622,30 @@ func TestCustomKeyframeAnimationBuildsCALayerAnimations(t *testing.T) {
 	}
 	StyleLayer(layer, nil, &pulse, 0)
 
-	opAnim := layer.Send(sel("animationForKey:"), NSString("nsgo.kf.opacity"))
+	opAnim := ffi.GetIDOfID(layer, sel("animationForKey:"), NSString("nsgo.kf.opacity"))
 	if opAnim == 0 {
 		t.Fatal("nsgo.kf.opacity animation not attached")
 	}
-	if dur := objc.Send[float64](opAnim, sel("duration")); math.Abs(dur-1.2) > 1e-6 {
+	if dur := ffi.GetFloat(opAnim, sel("duration")); math.Abs(dur-1.2) > 1e-6 {
 		t.Fatalf("duration = %v, want 1.2", dur)
 	}
-	opValues := opAnim.Send(sel("values"))
-	if n := objc.Send[int](opValues, sel("count")); n != 3 {
+	opValues := ffi.GetID(opAnim, sel("values"))
+	if n := ffi.GetInt(opValues, sel("count")); n != 3 {
 		t.Fatalf("opacity values count = %d, want 3", n)
 	}
 	wantFades := []float64{0, -0.65, 0}
 	for i, want := range wantFades {
-		got := objc.Send[float64](opValues.Send(sel("objectAtIndex:"), i), sel("doubleValue"))
+		got := ffi.GetFloat(ffi.GetIDOfInt(opValues, sel("objectAtIndex:"), i), sel("doubleValue"))
 		if math.Abs(got-want) > 1e-5 {
 			t.Errorf("opacity delta[%d] = %v, want %v", i, got, want)
 		}
 	}
-	tfAnim := layer.Send(sel("animationForKey:"), NSString("nsgo.kf.transform"))
+	tfAnim := ffi.GetIDOfID(layer, sel("animationForKey:"), NSString("nsgo.kf.transform"))
 	if tfAnim == 0 {
 		t.Fatal("nsgo.kf.transform animation not attached")
 	}
-	tfValues := tfAnim.Send(sel("values"))
-	mid := objc.Send[transform3D](tfValues.Send(sel("objectAtIndex:"), 1), sel("CATransform3DValue"))
+	tfValues := ffi.GetID(tfAnim, sel("values"))
+	mid := ffi.GetTransform3D(ffi.GetIDOfInt(tfValues, sel("objectAtIndex:"), 1), sel("CATransform3DValue"))
 	if math.Abs(mid.M41-25) > 1e-4 {
 		t.Errorf("mid translateX = %v, want 25 (0.25 * 100)", mid.M41)
 	}
@@ -659,7 +660,7 @@ func TestCustomKeyframeAnimationBuildsCALayerAnimations(t *testing.T) {
 	if RestyleLayerGeometry(layer, &pulse, &pulseCopy, 0, 0, nil) {
 		t.Error("equal custom keyframes missed RestyleLayer fast path")
 	}
-	if after := layer.Send(sel("animationForKey:"), NSString("nsgo.kf.opacity")); after != opAnim {
+	if after := ffi.GetIDOfID(layer, sel("animationForKey:"), NSString("nsgo.kf.opacity")); after != opAnim {
 		t.Error("equal custom keyframes restarted CAKeyframeAnimation")
 	}
 
@@ -667,9 +668,9 @@ func TestCustomKeyframeAnimationBuildsCALayerAnimations(t *testing.T) {
 	half := pulseCopy
 	half.Opacity = 0.5
 	RestyleLayer(layer, &pulseCopy, &half, 0, 0)
-	halfOpAnim := layer.Send(sel("animationForKey:"), NSString("nsgo.kf.opacity"))
-	halfValues := halfOpAnim.Send(sel("values"))
-	if got := objc.Send[float64](halfValues.Send(sel("objectAtIndex:"), 1), sel("doubleValue")); math.Abs(got-(-0.325)) > 1e-5 {
+	halfOpAnim := ffi.GetIDOfID(layer, sel("animationForKey:"), NSString("nsgo.kf.opacity"))
+	halfValues := ffi.GetID(halfOpAnim, sel("values"))
+	if got := ffi.GetFloat(ffi.GetIDOfInt(halfValues, sel("objectAtIndex:"), 1), sel("doubleValue")); math.Abs(got-(-0.325)) > 1e-5 {
 		t.Errorf("sub-1.0 base opacity delta[1] = %v, want -0.325", got)
 	}
 
@@ -686,24 +687,24 @@ func TestCustomKeyframeAnimationBuildsCALayerAnimations(t *testing.T) {
 		},
 	}
 	StyleLayer(layer, &half, &easedSpin, 0)
-	spinAnim := layer.Send(sel("animationForKey:"), NSString("nsgo.kf.transform"))
+	spinAnim := ffi.GetIDOfID(layer, sel("animationForKey:"), NSString("nsgo.kf.transform"))
 	if spinAnim == 0 {
 		t.Fatal("eased spin transform animation not attached")
 	}
-	spinValues := spinAnim.Send(sel("values"))
-	if n := objc.Send[int](spinValues, sel("count")); n <= 4 {
+	spinValues := ffi.GetID(spinAnim, sel("values"))
+	if n := ffi.GetInt(spinValues, sel("count")); n <= 4 {
 		t.Fatalf("eased 360deg spin values count = %d, want > 4 split steps", n)
 	}
 }
 
 func TestInsertSublayerOrdered(t *testing.T) {
 	newSub := func(z float64) objc.ID {
-		l := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-		MsgSetFloat64(l, selSetZPos, z)
+		l := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+		ffi.SendFloat(l, selSetZPos, z)
 		return l
 	}
-	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host.Send(selRelease)
+	host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host, selRelease)
 
 	child := newSub(0)
 	content := newSub(Z(-1))
@@ -711,21 +712,21 @@ func TestInsertSublayerOrdered(t *testing.T) {
 	bg0 := newSub(TextBackgroundLayerZ(-3, 0))
 	bg1 := newSub(TextBackgroundLayerZ(-3, 1))
 	for _, l := range []objc.ID{child, content, selLayer, bg0, bg1} {
-		defer l.Send(selRelease)
+		defer ffi.Send(l, selRelease)
 	}
 
-	host.Send(selAddSublayer, child)
+	ffi.SendID(host, selAddSublayer, child)
 	InsertSublayerOrdered(host, content)
 	InsertSublayerOrdered(host, selLayer)
 	InsertSublayerOrdered(host, bg0)
 	InsertSublayerOrdered(host, bg1)
 
 	readOrder := func() []objc.ID {
-		subs := objc.ID(Msg(host, selSublayers))
-		n := uint(Msg(subs, selCount))
+		subs := ffi.GetID(host, selSublayers)
+		n := ffi.GetUint(subs, selCount)
 		out := make([]objc.ID, n)
 		for i := range n {
-			out[i] = objc.ID(Msg(subs, selObjectAtIndex, uintptr(i)))
+			out[i] = ffi.GetIDOfUint(subs, selObjectAtIndex, i)
 		}
 		return out
 	}
@@ -742,7 +743,7 @@ func TestInsertSublayerOrdered(t *testing.T) {
 	}
 
 	// Re-inserting an already-attached layer after moving it out of order restores order.
-	host.Send(selAddSublayer, selLayer)
+	ffi.SendID(host, selAddSublayer, selLayer)
 	InsertSublayerOrdered(host, selLayer)
 	got = readOrder()
 	for i := range want {

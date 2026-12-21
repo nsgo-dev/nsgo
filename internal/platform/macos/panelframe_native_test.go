@@ -12,14 +12,15 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func withFramePanel(t *testing.T, opts core.PanelOptions, content core.View, run func(*surface)) {
 	t.Helper()
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		screens := screenFrames("visibleFrame")
 		if len(screens) == 0 {
 			t.Skip("no native display")
@@ -53,7 +54,7 @@ func withFramePanel(t *testing.T, opts core.PanelOptions, content core.View, run
 }
 
 func nativePanelFrame(s *surface) apple.CGRect {
-	return objc.Send[apple.CGRect](s.window, sel("frame"))
+	return ffi.GetRect(s.window, sel("frame"))
 }
 
 func TestPanelFrameRestoresNativeChrome(t *testing.T) {
@@ -72,7 +73,7 @@ func TestPanelFrameRestoresNativeChrome(t *testing.T) {
 				check := func(width, height, radius float64, titled bool) {
 					t.Helper()
 					frame := nativePanelFrame(s)
-					bounds := objc.Send[apple.CGRect](s.native, selBounds)
+					bounds := ffi.GetRect(s.native, selBounds)
 					want := apple.CGSize{Width: width, Height: height}
 					if frame.Size != want || bounds.Size != want || math.Abs(frame.Origin.Y+frame.Size.Height-start.Origin.Y-start.Size.Height) > 0.5 {
 						t.Fatalf("frame %+v, content %+v; want size %+v at the original top edge", frame, bounds, want)
@@ -80,27 +81,27 @@ func TestPanelFrameRestoresNativeChrome(t *testing.T) {
 					style := uint(styleNonactivating)
 					if titled {
 						style |= panelTitleStyle
-						if !objc.Send[bool](w, sel("titlebarAppearsTransparent")) || objc.Send[int](w, sel("titleVisibility")) != titleHidden {
+						if !ffi.GetBool(w, sel("titlebarAppearsTransparent")) || ffi.GetInt(w, sel("titleVisibility")) != titleHidden {
 							t.Fatal("restored titlebar did not remain hidden")
 						}
 						for i := range 3 {
-							if button := w.Send(selStandardButton, i); button != 0 && !objc.Send[bool](button, sel("isHidden")) {
+							if button := ffi.GetIDOfInt(w, selStandardButton, i); button != 0 && !ffi.GetBool(button, sel("isHidden")) {
 								t.Fatal("a restored traffic light became visible")
 							}
 						}
 					}
-					if mask := objc.Send[uint](w, selStyleMask) & (styleNonactivating | panelTitleStyle); mask != style {
+					if mask := ffi.GetUint(w, selStyleMask) & (styleNonactivating | panelTitleStyle); mask != style {
 						t.Fatalf("native style mask = %#x, want %#x", mask, style)
 					}
-					layer := s.native.Send(selLayer)
-					if got := objc.Send[float64](layer, sel("cornerRadius")); got != radius {
+					layer := ffi.GetID(s.native, selLayer)
+					if got := ffi.GetFloat(layer, sel("cornerRadius")); got != radius {
 						t.Errorf("native corner radius = %g, want %g", got, radius)
 					}
-					if objc.Send[bool](w, sel("isOpaque")) == tc.transparent ||
-						objc.Send[bool](w, sel("hasShadow")) == tc.transparent {
+					if ffi.GetBool(w, sel("isOpaque")) == tc.transparent ||
+						ffi.GetBool(w, sel("hasShadow")) == tc.transparent {
 						t.Error("resizing changed the window's transparency or shadow")
 					}
-					if objc.Send[bool](w, sel("canBecomeKeyWindow")) || objc.Send[bool](w, sel("isKeyWindow")) {
+					if ffi.GetBool(w, sel("canBecomeKeyWindow")) || ffi.GetBool(w, sel("isKeyWindow")) {
 						t.Error("nonactivating panel became eligible for keyboard focus")
 					}
 				}
@@ -161,7 +162,7 @@ func TestPanelFrameMotionUsesElapsedTimeAndCancels(t *testing.T) {
 			return env
 		}
 		s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter)
-		if !objc.Send[bool](s.window, sel("isVisible")) {
+		if !ffi.GetBool(s.window, sel("isVisible")) {
 			t.Fatal("the nonactivating panel did not show")
 		}
 		assertFrame := func(want apple.CGRect) {
@@ -266,18 +267,18 @@ func TestPanelFrameRepicksStationaryNativeHover(t *testing.T) {
 			t.Fatal("the panel's hover target did not mount")
 		}
 		s.showPanel(0, driver.Bounds{}, driver.WindowPlaceDefault, driver.WindowAlignCenter)
-		point := objc.Send[apple.CGPoint](s.window, sel("convertPointToScreen:"), at)
+		point := ffi.GetPointOfPoint(s.window, sel("convertPointToScreen:"), at)
 		front := func() int {
-			return objc.Send[int](objc.ID(apple.Class("NSWindow")), sel("windowNumberAtPoint:belowWindowWithWindowNumber:"), point, 0)
+			return ffi.GetIntOfPointInt(objc.ID(apple.Class("NSWindow")), sel("windowNumberAtPoint:belowWindowWithWindowNumber:"), point, 0)
 		}
 		cover := newPanel(driver.SurfaceConfig{Width: 100, Height: 80, NoActivate: true}, false)
-		cover.Send(sel("setReleasedWhenClosed:"), false)
-		defer cover.Send(selRelease)
-		defer cover.Send(sel("close"))
-		cover.Send(sel("setLevel:"), levelStatus+1)
-		cover.Send(sel("setFrameOrigin:"), apple.CGPoint{X: point.X - 50, Y: point.Y - 40})
-		cover.Send(sel("orderFrontRegardless"))
-		coverNumber := objc.Send[int](cover, sel("windowNumber"))
+		ffi.SendBool(cover, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(cover, selRelease)
+		defer ffi.Send(cover, sel("close"))
+		ffi.SendInt(cover, sel("setLevel:"), levelStatus+1)
+		ffi.SendPoint(cover, sel("setFrameOrigin:"), apple.CGPoint{X: point.X - 50, Y: point.Y - 40})
+		ffi.Send(cover, sel("orderFrontRegardless"))
+		coverNumber := ffi.GetInt(cover, sel("windowNumber"))
 		if !panelTestPump(func() bool { return front() == coverNumber }, time.Second) {
 			t.Skip("window server did not expose the nonactivating cover at the test point")
 		}
@@ -289,7 +290,7 @@ func TestPanelFrameRepicksStationaryNativeHover(t *testing.T) {
 			t.Fatal("covered panel hovered through the window above it")
 		}
 		s.setWindowFrame(driver.WindowFrame{Width: 6})
-		cover.Send(sel("orderOut:"), objc.ID(0))
+		ffi.SendID(cover, sel("orderOut:"), objc.ID(0))
 		// AppKit can still route hits to a panel while it orders out.
 		if !panelTestPump(func() bool { return front() != coverNumber }, time.Second) {
 			t.Fatal("the window server did not remove the cover from hit testing")
@@ -298,7 +299,7 @@ func TestPanelFrameRepicksStationaryNativeHover(t *testing.T) {
 			t.Helper()
 			if !panelTestPump(func() bool { return len(events) > 0 }, time.Second) {
 				t.Fatalf("stationary pointer did not report %v: window=%+v front=%d panel=%d target=%t",
-					want, nativePanelFrame(s), front(), objc.Send[int](s.window, sel("windowNumber")), covers(target, s.hitAt(at)))
+					want, nativePanelFrame(s), front(), ffi.GetInt(s.window, sel("windowNumber")), covers(target, s.hitAt(at)))
 			}
 			if got := <-events; got != want {
 				t.Fatalf("stationary pointer reported %v, want %v", got, want)
@@ -377,13 +378,13 @@ func TestPanelExactFrameCoversDisplayOnFirstShow(t *testing.T) {
 				if tc.noAnimation {
 					wantAnim = animationBehaviorNone
 				}
-				if gotAnim := objc.Send[int](s.window, sel("animationBehavior")); gotAnim != wantAnim {
+				if gotAnim := ffi.GetInt(s.window, sel("animationBehavior")); gotAnim != wantAnim {
 					t.Fatalf("animationBehavior = %d, want %d", gotAnim, wantAnim)
 				}
 				assertExact(t, "before first show", s)
 
 				s.command(&driver.WindowCommand{Action: driver.WindowShow})
-				if !objc.Send[bool](s.window, sel("isVisible")) {
+				if !ffi.GetBool(s.window, sel("isVisible")) {
 					t.Fatal("panel did not become visible on first Show")
 				}
 				assertExact(t, "right after first Show", s)
@@ -410,8 +411,8 @@ func TestPanelExactFrameCoversDisplayOnFirstShow(t *testing.T) {
 			// 2. Minimal repro through core: SetWindowFrame(Move: true) then panel.Show() in one Post keeps display.Frame.
 			onMain(func() {
 				loadAppKit()
-				pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-				defer pool.Send(sel("drain"))
+				pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+				defer ffi.Send(pool, sel("drain"))
 				var panelWin *core.Window
 				var panelCx *core.Scope
 				ready := make(chan struct{}, 1)
@@ -454,7 +455,7 @@ func TestPanelExactFrameCoversDisplayOnFirstShow(t *testing.T) {
 					panelWin.Show()
 				})
 				if !panelTestPump(func() bool {
-					return objc.Send[bool](panel.window, sel("isVisible"))
+					return ffi.GetBool(panel.window, sel("isVisible"))
 				}, 3*time.Second) {
 					t.Fatal("panel did not become visible after core SetWindowFrame + Show")
 				}

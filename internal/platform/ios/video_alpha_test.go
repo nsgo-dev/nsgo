@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	alphaclips "github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
@@ -78,20 +79,20 @@ func TestIOSVideoAlphaLayerAndRefusesWebM(t *testing.T) {
 			if v == nil || v.video == nil {
 				continue
 			}
-			if layers := v.native.Send(sel("layer")).Send(sel("sublayers")); layers != 0 {
-				for i := range objc.Send[int](layers, sel("count")) {
-					layer := layers.Send(sel("objectAtIndex:"), i)
-					if objc.Send[bool](layer, sel("isKindOfClass:"), avPlayerLayer) {
+			if layers := ffi.GetID(ffi.GetID(v.native, sel("layer")), sel("sublayers")); layers != 0 {
+				for i := range ffi.GetInt(layers, sel("count")) {
+					layer := ffi.GetIDOfInt(layers, sel("objectAtIndex:"), i)
+					if ffi.GetBoolOfID(layer, sel("isKindOfClass:"), avPlayerLayer) {
 						foundLayer = true
-						layerOpaque = objc.Send[bool](layer, sel("isOpaque"))
-						layerBG = layer.Send(sel("backgroundColor"))
+						layerOpaque = ffi.GetBool(layer, sel("isOpaque"))
+						layerBG = ffi.GetID(layer, sel("backgroundColor"))
 					}
 				}
 			}
-			if subviews := v.native.Send(sel("subviews")); subviews != 0 && objc.Send[int](subviews, sel("count")) > 0 {
-				sub := subviews.Send(sel("objectAtIndex:"), 0)
+			if subviews := ffi.GetID(v.native, sel("subviews")); subviews != 0 && ffi.GetInt(subviews, sel("count")) > 0 {
+				sub := ffi.GetIDOfInt(subviews, sel("objectAtIndex:"), 0)
 				foundControllerView = true
-				controllerOpaque = objc.Send[bool](sub, sel("isOpaque"))
+				controllerOpaque = ffi.GetBool(sub, sel("isOpaque"))
 			}
 		}
 	})

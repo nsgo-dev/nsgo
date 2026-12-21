@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestEnvironmentDoesNotProbeTheCameraPerCall checks that environment reads the camera's availability and the cameras from what was probed once, not from AVFoundation's device discovery on every refresh (#2813).
@@ -24,13 +25,13 @@ func TestEnvironmentDoesNotProbeTheCameraPerCall(t *testing.T) {
 	var env driver.Environment
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		s := newSurface(Options{Width: 160, Height: 100}, false)
 		defer func() {
 			delete(surfaces, s)
 			delete(views, s.native)
-			s.native.Send(selRelease)
+			ffi.Send(s.native, selRelease)
 		}()
 		for range 10 {
 			env = s.environment()

@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
@@ -114,7 +115,7 @@ func TestDirectionMirrorsNativeControlsInLiveWindow(t *testing.T) {
 					for s := range surfaces {
 						if s.window != 0 && !s.closed {
 							live = s
-							got = apple.GoString(s.window.Send(sel("title")))
+							got = apple.GoString(ffi.GetID(s.window, sel("title")))
 							break
 						}
 					}
@@ -130,14 +131,14 @@ func TestDirectionMirrorsNativeControlsInLiveWindow(t *testing.T) {
 		checkTree := func(v objc.ID, want int) error {
 			var walk func(objc.ID) error
 			walk = func(node objc.ID) error {
-				if got := objc.Send[int](node, sel("userInterfaceLayoutDirection")); got != want {
+				if got := ffi.GetInt(node, sel("userInterfaceLayoutDirection")); got != want {
 					return fmt.Errorf("view %s userInterfaceLayoutDirection = %d, want %d",
-						apple.GoString(node.Send(sel("className"))), got, want)
+						apple.GoString(ffi.GetID(node, sel("className"))), got, want)
 				}
-				subs := node.Send(sel("subviews"))
-				n := objc.Send[uint](subs, sel("count"))
+				subs := ffi.GetID(node, sel("subviews"))
+				n := ffi.GetUint(subs, sel("count"))
 				for i := range n {
-					if err := walk(subs.Send(sel("objectAtIndex:"), i)); err != nil {
+					if err := walk(ffi.GetIDOfUint(subs, sel("objectAtIndex:"), i)); err != nil {
 						return err
 					}
 				}
@@ -151,14 +152,14 @@ func TestDirectionMirrorsNativeControlsInLiveWindow(t *testing.T) {
 				if menu == 0 {
 					return nil
 				}
-				if got := objc.Send[int](menu, sel("userInterfaceLayoutDirection")); got != want {
+				if got := ffi.GetInt(menu, sel("userInterfaceLayoutDirection")); got != want {
 					return fmt.Errorf("menu %q userInterfaceLayoutDirection = %d, want %d",
-						apple.GoString(menu.Send(sel("title"))), got, want)
+						apple.GoString(ffi.GetID(menu, sel("title"))), got, want)
 				}
-				items := menu.Send(sel("itemArray"))
-				n := objc.Send[uint](items, sel("count"))
+				items := ffi.GetID(menu, sel("itemArray"))
+				n := ffi.GetUint(items, sel("count"))
 				for i := range n {
-					if err := walk(items.Send(sel("objectAtIndex:"), i).Send(sel("submenu"))); err != nil {
+					if err := walk(ffi.GetID(ffi.GetIDOfUint(items, sel("objectAtIndex:"), i), sel("submenu"))); err != nil {
 						return err
 					}
 				}
@@ -204,11 +205,11 @@ func TestDirectionMirrorsNativeControlsInLiveWindow(t *testing.T) {
 				})
 				live.directMenu(pop)
 				if e := checkMenu(pop, wantDir); e != nil {
-					pop.Send(selRelease)
+					ffi.Send(pop, selRelease)
 					err = fmt.Errorf("popup menu: %w", e)
 					return
 				}
-				pop.Send(selRelease)
+				ffi.Send(pop, selRelease)
 
 				// Verify single-line / swapped input alignment & baseWritingDirection.
 				sw := findView("swapping")
@@ -216,18 +217,18 @@ func TestDirectionMirrorsNativeControlsInLiveWindow(t *testing.T) {
 					err = fmt.Errorf("missing swapping input")
 					return
 				}
-				if got := objc.Send[int](sw.input.field, sel("alignment")); got != wantAlign {
+				if got := ffi.GetInt(sw.input.field, sel("alignment")); got != wantAlign {
 					err = fmt.Errorf("swapping input alignment = %d, want %d (rtl=%v)", got, wantAlign, rtl)
 					return
 				}
 				if sw.input.multiline {
-					para := sw.input.field.Send(sel("defaultParagraphStyle"))
-					if got := objc.Send[int](para, sel("baseWritingDirection")); got != wantWriting {
+					para := ffi.GetID(sw.input.field, sel("defaultParagraphStyle"))
+					if got := ffi.GetInt(para, sel("baseWritingDirection")); got != wantWriting {
 						err = fmt.Errorf("swapping multiline defaultParagraphStyle baseWritingDirection = %d, want %d", got, wantWriting)
 						return
 					}
 				} else {
-					if got := objc.Send[int](sw.input.field.Send(sel("cell")), sel("baseWritingDirection")); got != wantWriting {
+					if got := ffi.GetInt(ffi.GetID(sw.input.field, sel("cell")), sel("baseWritingDirection")); got != wantWriting {
 						err = fmt.Errorf("swapping field cell baseWritingDirection = %d, want %d", got, wantWriting)
 						return
 					}
@@ -239,16 +240,16 @@ func TestDirectionMirrorsNativeControlsInLiveWindow(t *testing.T) {
 					err = fmt.Errorf("missing multiline input")
 					return
 				}
-				if got := objc.Send[int](area.input.field, sel("alignment")); got != wantAlign {
+				if got := ffi.GetInt(area.input.field, sel("alignment")); got != wantAlign {
 					err = fmt.Errorf("multiline alignment = %d, want %d", got, wantAlign)
 					return
 				}
-				if got := objc.Send[int](area.input.label, sel("alignment")); got != wantAlign {
+				if got := ffi.GetInt(area.input.label, sel("alignment")); got != wantAlign {
 					err = fmt.Errorf("multiline placeholder alignment = %d, want %d", got, wantAlign)
 					return
 				}
-				para := area.input.field.Send(sel("defaultParagraphStyle"))
-				if got := objc.Send[int](para, sel("baseWritingDirection")); got != wantWriting {
+				para := ffi.GetID(area.input.field, sel("defaultParagraphStyle"))
+				if got := ffi.GetInt(para, sel("baseWritingDirection")); got != wantWriting {
 					err = fmt.Errorf("multiline defaultParagraphStyle baseWritingDirection = %d, want %d", got, wantWriting)
 					return
 				}
@@ -259,7 +260,7 @@ func TestDirectionMirrorsNativeControlsInLiveWindow(t *testing.T) {
 					err = fmt.Errorf("missing NSSwitch")
 					return
 				}
-				if got := objc.Send[int](tog.componentView, sel("userInterfaceLayoutDirection")); got != wantDir {
+				if got := ffi.GetInt(tog.componentView, sel("userInterfaceLayoutDirection")); got != wantDir {
 					err = fmt.Errorf("NSSwitch userInterfaceLayoutDirection = %d, want %d", got, wantDir)
 					return
 				}
@@ -300,18 +301,18 @@ func TestDirectionMirrorsNativeControlsInLiveWindow(t *testing.T) {
 				}
 
 				// Verify NSAlert window contentView mirrors.
-				alert := objc.ID(apple.Class("NSAlert")).Send(selNew)
-				alert.Send(sel("setMessageText:"), apple.NSString("Title"))
-				alert.Send(sel("addButtonWithTitle:"), apple.NSString("OK"))
-				alert.Send(sel("addButtonWithTitle:"), apple.NSString("Cancel"))
-				alert.Send(sel("layout"))
-				live.directTree(alert.Send(sel("window")).Send(sel("contentView")))
-				if e := checkTree(alert.Send(sel("window")).Send(sel("contentView")), wantDir); e != nil {
-					alert.Send(selRelease)
+				alert := ffi.GetID(objc.ID(apple.Class("NSAlert")), selNew)
+				ffi.SendID(alert, sel("setMessageText:"), apple.NSString("Title"))
+				ffi.SendID(alert, sel("addButtonWithTitle:"), apple.NSString("OK"))
+				ffi.SendID(alert, sel("addButtonWithTitle:"), apple.NSString("Cancel"))
+				ffi.Send(alert, sel("layout"))
+				live.directTree(ffi.GetID(ffi.GetID(alert, sel("window")), sel("contentView")))
+				if e := checkTree(ffi.GetID(ffi.GetID(alert, sel("window")), sel("contentView")), wantDir); e != nil {
+					ffi.Send(alert, selRelease)
 					err = fmt.Errorf("NSAlert: %w", e)
 					return
 				}
-				alert.Send(selRelease)
+				ffi.Send(alert, selRelease)
 			})
 			return err
 		}
@@ -410,22 +411,20 @@ func TestDirectionMirrorsNativeControlsInLiveWindow(t *testing.T) {
 func TestEmbeddedDirectionLeavesHostAlone(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		win := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(
-			sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 320, 200), uint(0), uint(2), false)
-		win.Send(sel("setReleasedWhenClosed:"), false)
-		defer win.Send(selRelease)
-		content := win.Send(sel("contentView"))
-		content.Send(selSetLayoutDirection, layoutLTR)
+		win := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 320, 200), uint(0), uint(2), false)
+		ffi.SendBool(win, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(win, selRelease)
+		content := ffi.GetID(win, sel("contentView"))
+		ffi.SendInt(content, selSetLayoutDirection, layoutLTR)
 
-		hostSibling := objc.ID(apple.Class("NSTextField")).Send(selNew)
-		hostSibling.Send(selSetLayoutDirection, layoutLTR)
-		content.Send(selAddSubview, hostSibling)
-		defer hostSibling.Send(selRelease)
+		hostSibling := ffi.GetID(objc.ID(apple.Class("NSTextField")), selNew)
+		ffi.SendInt(hostSibling, selSetLayoutDirection, layoutLTR)
+		ffi.SendID(content, selAddSubview, hostSibling)
+		defer ffi.Send(hostSibling, selRelease)
 
 		embedded := NewView(func(*core.Scope) core.Node { return core.View{} }, Options{Width: 160, Height: 120})
 		defer embedded.Close()
-		content.Send(selAddSubview, objc.ID(embedded.Handle()))
+		ffi.SendID(content, selAddSubview, objc.ID(embedded.Handle()))
 
 		// Mount an input inside the embedded surface, then apply RTL direction.
 		embedded.s.apply(&driver.MountBatch{
@@ -437,13 +436,13 @@ func TestEmbeddedDirectionLeavesHostAlone(t *testing.T) {
 				{Kind: driver.ItemDirection, RTL: true, Language: "ar-XB"},
 			},
 		})
-		if got := objc.Send[int](embedded.s.native, sel("userInterfaceLayoutDirection")); got != layoutRTL {
+		if got := ffi.GetInt(embedded.s.native, sel("userInterfaceLayoutDirection")); got != layoutRTL {
 			t.Errorf("embedded surface direction = %d, want %d", got, layoutRTL)
 		}
-		if got := objc.Send[int](embedded.s.views[2].input.field, sel("userInterfaceLayoutDirection")); got != layoutRTL {
+		if got := ffi.GetInt(embedded.s.views[2].input.field, sel("userInterfaceLayoutDirection")); got != layoutRTL {
 			t.Errorf("embedded input direction = %d, want %d", got, layoutRTL)
 		}
-		if got := objc.Send[int](hostSibling, sel("userInterfaceLayoutDirection")); got != layoutLTR {
+		if got := ffi.GetInt(hostSibling, sel("userInterfaceLayoutDirection")); got != layoutLTR {
 			t.Errorf("host sibling direction changed to %d, want %d", got, layoutLTR)
 		}
 	})

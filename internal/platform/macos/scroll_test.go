@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestALongScrollCommitsOnlyWhenItEnds(t *testing.T) {
@@ -108,11 +109,11 @@ func TestAScrollUnderWayNeedsNoRouting(t *testing.T) {
 func TestTheIndicatorShowsOnlyForTheUsersScrolls(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		defer func() { s.closed = true }() // what the moves put off stays undone
 		v := s.create(driver.KindScroll, 1)
-		defer v.native.Send(selRelease)
+		defer ffi.Send(v.native, selRelease)
 		defer delete(views, v.native)
 		s.views = []*view{nil, v}
 		v.frame = driver.Bounds{Size: driver.Size{Width: 100, Height: 200}}
@@ -293,11 +294,11 @@ func TestKeepScrollStartRetainsRefreshRoom(t *testing.T) {
 func TestRefreshingKeepsRoomAcrossInsetChanges(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		defer func() { s.closed = true }()
 		v := s.create(driver.KindScroll, 1)
-		defer v.native.Send(selRelease)
+		defer ffi.Send(v.native, selRelease)
 		defer delete(views, v.native)
 		s.views = []*view{nil, v}
 		v.frame = driver.Bounds{Size: driver.Size{Width: 200, Height: 300}}
@@ -453,11 +454,11 @@ func TestVirtualScrollbarThumbDragSurvivesScrollTo(t *testing.T) {
 
 	onMain(func() {
 		loadAppKit()
-		s := &surface{native: objc.ID(classView).Send(selNew), engine: eng, animator: driver.NewAnimator(func(driver.Event) {})}
-		defer s.native.Send(selRelease)
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), engine: eng, animator: driver.NewAnimator(func(driver.Event) {})}
+		defer ffi.Send(s.native, selRelease)
 		defer func() { s.closed = true }()
 		v := s.create(driver.KindScroll, 1)
-		defer v.native.Send(selRelease)
+		defer ffi.Send(v.native, selRelease)
 		defer delete(views, v.native)
 		s.views = []*view{nil, v}
 		v.frame = driver.Bounds{Size: driver.Size{Width: 400, Height: 600}}
@@ -533,37 +534,36 @@ func TestThumbMoveReportsScrollImmediatelyInWindow(t *testing.T) {
 
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 200, 200), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 200, 200), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
 
 		s := newSurface(Options{Width: 200, Height: 200}, false)
 		s.window = window
 		s.engine = eng
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 
 		v := s.create(driver.KindScroll, 1)
 		v.events = driver.EventMask(1<<driver.EventScroll | 1<<driver.EventScrollDragStart | 1<<driver.EventScrollDragEnd)
 		v.frame = driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}
 		v.sc.content = driver.Size{Width: 200, Height: 1000}
 		s.views = []*view{nil, v}
-		s.native.Send(selAddSubview, v.native)
+		ffi.SendID(s.native, selAddSubview, v.native)
 		defer func() {
 			s.stopTicking()
 			s.live = nil
 			s.delete(v, false)
 			s.views = nil
 			s.close()
-			window.Send(sel("setContentView:"), objc.ID(0))
+			ffi.SendID(window, sel("setContentView:"), objc.ID(0))
 			delete(views, s.native)
-			s.native.Send(selRelease)
+			ffi.Send(s.native, selRelease)
 		}()
 
-		if apple.Msg(v.native, selWindow) == 0 {
+		if ffi.GetUintptr(v.native, selWindow) == 0 {
 			t.Fatal("scroll view is not mounted in a window")
 		}
 

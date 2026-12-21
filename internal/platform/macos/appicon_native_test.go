@@ -9,9 +9,9 @@ import (
 	"image/png"
 	"testing"
 
-	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The Dock's icon takes a PNG, keeps it when handed one AppKit cannot read, and returns to the packaged icon when cleared, as AppKit's applicationIconImage says; a Dock tile showing task progress takes the new icon too.
@@ -20,7 +20,7 @@ func TestAppIconNative(t *testing.T) {
 		loadAppKit()
 		app := nsApp()
 		size := func() apple.CGSize {
-			return objc.Send[apple.CGSize](app.Send(sel("applicationIconImage")), sel("size"))
+			return ffi.GetSize(ffi.GetID(app, sel("applicationIconImage")), sel("size"))
 		}
 		packaged := size()
 		if !setAppIcon(appIconPNG(t, 37, color.NRGBA{R: 255, A: 255})) {
@@ -44,7 +44,7 @@ func TestAppIconNative(t *testing.T) {
 		dockProgressCall = 0
 		setDockProgress(driver.TaskProgress{State: driver.TaskProgressNormal, Value: .5, Call: 1})
 		setAppIcon(appIconPNG(t, 43, color.NRGBA{G: 255, A: 255}))
-		if got := objc.Send[apple.CGSize](dockProgressIcon.Send(sel("image")), sel("size")); got.Width != 43 {
+		if got := ffi.GetSize(ffi.GetID(dockProgressIcon, sel("image")), sel("size")); got.Width != 43 {
 			t.Errorf("the progress tile shows an icon %v wide, want the new one", got.Width)
 		}
 		setDockProgress(driver.TaskProgress{State: driver.TaskProgressNone, Call: 2})

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func nativeAddress(block objc.Block) unsafe.Pointer {
@@ -64,10 +65,10 @@ func TestFoundationInvokesTheBlockWithAnObjectAndStopPointer(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(objc.RegisterName("new"))
-	defer pool.Send(objc.RegisterName("drain"))
-	text := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("alloc")).Send(objc.RegisterName("initWithUTF8String:"), "first\nsecond\n")
-	defer text.Send(objc.RegisterName("release"))
+	pool := ffi.GetID(objc.ID(ffi.GetClass("NSAutoreleasePool")), ffi.RegisterName("new"))
+	defer ffi.Send(pool, ffi.RegisterName("drain"))
+	text := ffi.GetIDOfPtr(ffi.GetID(objc.ID(ffi.GetClass("NSString")), ffi.RegisterName("alloc")), ffi.RegisterName("initWithUTF8String:"), unsafe.Pointer(unsafe.StringData("first\nsecond\n\x00")))
+	defer ffi.Send(text, ffi.RegisterName("release"))
 	heard := 0
 	block := New(func(_ objc.Block, line objc.ID, stop *bool) {
 		if line == 0 {
@@ -78,7 +79,7 @@ func TestFoundationInvokesTheBlockWithAnObjectAndStopPointer(t *testing.T) {
 	})
 	defer block.Release()
 	runtime.GC()
-	text.Send(objc.RegisterName("enumerateLinesUsingBlock:"), block)
+	ffi.SendBlock(text, ffi.RegisterName("enumerateLinesUsingBlock:"), block)
 	if heard != 1 {
 		t.Errorf("Foundation invoked the block %d times, want one before stop", heard)
 	}

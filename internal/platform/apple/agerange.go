@@ -14,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Declared Age Range on iOS 26+ (core.RequestAgeRange): Apple's AgeRangeService has no Objective-C interface, so nsgo build puts a small Swift framework (NSGoDeclaredAgeRange, cmd/nsgo/agerange) among the bundle's frameworks when nsgo.yaml sets ios.declared_age_range. Apps without it link none of it and report Environment.AgeRange false.
@@ -43,7 +44,7 @@ func AgeRangeAvailable() bool {
 		if OSVersion().Major < 26 {
 			return
 		}
-		frameworks := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("privateFrameworksPath")))
+		frameworks := GoString(ffi.GetID(ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle")), sel("privateFrameworksPath")))
 		if frameworks == "" {
 			return
 		}
@@ -64,7 +65,7 @@ func loadAgeRange() bool {
 		if OSVersion().Major < 26 {
 			return
 		}
-		frameworks := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("privateFrameworksPath")))
+		frameworks := GoString(ffi.GetID(ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle")), sel("privateFrameworksPath")))
 		if frameworks == "" {
 			return
 		}

@@ -9,6 +9,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -47,39 +48,39 @@ func NewContentLayer(
 	frame CGRect,
 	attach func(objc.ID),
 ) objc.ID {
-	layer := objc.ID(Msg(objc.ID(Class("CALayer")), selLayerNew))
-	Msg(layer, selLayerActions, uintptr(actions))
-	Msg(layer, selLayerDelegate, uintptr(delegate))
-	MsgSetFloat64(layer, selLayerContentsScale, scale)
+	layer := ffi.GetID(objc.ID(Class("CALayer")), selLayerNew)
+	ffi.SendID(layer, selLayerActions, actions)
+	ffi.SendID(layer, selLayerDelegate, delegate)
+	ffi.SendFloat(layer, selLayerContentsScale, scale)
 	if isText {
 		SetContentsFormatRGBA8(layer)
 	}
 	if drawing != nil {
 		StretchCanvas(layer, drawing)
 	}
-	MsgSetFloat64(layer, selLayerZPosition, z)
-	MsgRect(layer, selLayerFrame, frame)
+	ffi.SendFloat(layer, selLayerZPosition, z)
+	ffi.SendRect(layer, selLayerFrame, frame)
 	attach(layer)
-	Msg(layer, selLayerRelease) // its host superlayer retains it
+	ffi.Send(layer, selLayerRelease) // its host superlayer retains it
 	return layer
 }
 
 // DiscardContentLayer drops a content layer's backing store and stops bounds
 // changes from re-rasterizing it while offscreen.
 func DiscardContentLayer(layer objc.ID) {
-	Msg(layer, selLayerNeedsDisplayResize, 0)
-	Msg(layer, selLayerContents, 0)
+	ffi.SendUintptr(layer, selLayerNeedsDisplayResize, 0)
+	ffi.SendUintptr(layer, selLayerContents, 0)
 }
 
 // MarkContentLayerDisplayed enables bounds-change redisplay when a content
 // layer becomes actively displayed.
 func MarkContentLayerDisplayed(layer objc.ID) {
-	Msg(layer, selLayerNeedsDisplayResize, 1)
+	ffi.SendUintptr(layer, selLayerNeedsDisplayResize, 1)
 }
 
 // DisplayContentLayer schedules Core Animation to redraw layer.
 func DisplayContentLayer(layer objc.ID) {
-	Msg(layer, selLayerNeedsDisplay)
+	ffi.Send(layer, selLayerNeedsDisplay)
 }
 
 // CanDisplayContent reports whether a text or canvas view can currently
@@ -166,7 +167,7 @@ func SizeContentLayer(
 		*needFrame = f
 		if f != *laidFrame {
 			*laidFrame = f
-			MsgRect(layer, selLayerFrame, f)
+			ffi.SendRect(layer, selLayerFrame, f)
 		}
 		return false
 	}
@@ -184,7 +185,7 @@ func SizeContentLayer(
 		return !clipped && !prevClipped && !rounded
 	}
 	*laidFrame = target
-	MsgRect(layer, selLayerFrame, target)
+	ffi.SendRect(layer, selLayerFrame, target)
 	return target.Origin != prevLaid.Origin || clipped != prevClipped
 }
 
@@ -214,7 +215,7 @@ func SyncClippedContentLayer(
 	setClipped(clipped)
 	if target != *laidFrame {
 		*laidFrame = target
-		MsgRect(layer, selLayerFrame, target)
+		ffi.SendRect(layer, selLayerFrame, target)
 		DisplayContentLayer(layer)
 	}
 }
@@ -235,7 +236,7 @@ func DrawContent(
 	if ctx == 0 || frame.Size.Width <= 0 || frame.Size.Height <= 0 {
 		return
 	}
-	flipped := MsgBool(layer, selLayerContentsFlipped)
+	flipped := ffi.GetBool(layer, selLayerContentsFlipped)
 	if paintCanvas == nil && !flipped && !animated.Has(driver.PropTextColor) {
 		if layout.DrawDirect(ctx, frame.Size.Height, frame.Origin.X, frame.Origin.Y, BoundsRect(box)) {
 			return
@@ -292,7 +293,7 @@ func (c *CanvasPaint) Paint(
 		Play(ctx, d, ops, host)
 	}
 	if async, changed := c.Policy.NextAsync(); changed {
-		layer.Send(selLayerDrawsAsync, async)
+		ffi.SendBool(layer, selLayerDrawsAsync, async)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const (
@@ -43,7 +44,7 @@ var system struct {
 	before category
 }
 
-func sel(name string) objc.SEL { return objc.RegisterName(name) }
+func sel(name string) objc.SEL { return ffi.RegisterName(name) }
 
 var pool struct {
 	once sync.Once
@@ -117,19 +118,19 @@ func setCategory(shared objc.ID, c category) bool {
 	if c.category == 0 || c.mode == 0 {
 		return false
 	}
-	return objc.Send[bool](shared, sel("setCategory:mode:options:error:"), c.category, c.mode, c.options, objc.ID(0))
+	return ffi.GetBoolOfIDIDUintID(shared, sel("setCategory:mode:options:error:"), c.category, c.mode, c.options, objc.ID(0))
 }
 
 // restore deactivates the session, telling the apps it interrupted that they may play, and gives back the category from before.
 func restore(shared objc.ID) {
-	objc.Send[bool](shared, sel("overrideOutputAudioPort:error:"), portOverrideNone, objc.ID(0))
-	objc.Send[bool](shared, sel("setActive:withOptions:error:"), false, uint(notifyOthers), objc.ID(0))
+	ffi.SendUintID(shared, sel("overrideOutputAudioPort:error:"), portOverrideNone, objc.ID(0))
+	ffi.SendBoolUintID(shared, sel("setActive:withOptions:error:"), false, uint(notifyOthers), objc.ID(0))
 	if !setCategory(shared, system.before) {
 		logging.Errorf("nsgo: cannot restore the audio session")
 	}
 	for _, id := range []objc.ID{system.before.category, system.before.mode} {
 		if id != 0 {
-			id.Send(sel("release"))
+			ffi.Send(id, sel("release"))
 		}
 	}
 	system.before = category{}
@@ -140,7 +141,7 @@ func applySession(from, to Level) error {
 	if constant("AVAudioSessionCategoryAmbient") == 0 {
 		return errSession
 	}
-	shared := objc.ID(objc.GetClass("AVAudioSession")).Send(sel("sharedInstance"))
+	shared := ffi.GetID(objc.ID(ffi.GetClass("AVAudioSession")), sel("sharedInstance"))
 	if shared == 0 {
 		return errSession
 	}
@@ -149,10 +150,10 @@ func applySession(from, to Level) error {
 		return nil
 	}
 	if from == 0 {
-		system.before = category{category: shared.Send(sel("category")).Send(sel("retain")),
-			mode: shared.Send(sel("mode")).Send(sel("retain")), options: objc.Send[uint](shared, sel("categoryOptions"))}
+		system.before = category{category: ffi.GetID(ffi.GetID(shared, sel("category")), sel("retain")),
+			mode: ffi.GetID(ffi.GetID(shared, sel("mode")), sel("retain")), options: ffi.GetUint(shared, sel("categoryOptions"))}
 	}
-	if !setCategory(shared, of(to)) || !objc.Send[bool](shared, sel("setActive:error:"), true, objc.ID(0)) {
+	if !setCategory(shared, of(to)) || !ffi.GetBoolOfBoolID(shared, sel("setActive:error:"), true, objc.ID(0)) {
 		if from == 0 {
 			restore(shared)
 		} else {
@@ -175,7 +176,7 @@ func applyOutputRoute(applied Level, route OutputRoute) error {
 	}
 	var ok bool
 	withPool(func() {
-		shared := objc.ID(objc.GetClass("AVAudioSession")).Send(sel("sharedInstance"))
+		shared := ffi.GetID(objc.ID(ffi.GetClass("AVAudioSession")), sel("sharedInstance"))
 		if shared == 0 {
 			return
 		}
@@ -188,7 +189,7 @@ func applyOutputRoute(applied Level, route OutputRoute) error {
 		if route == RouteSpeaker {
 			override = portOverrideSpeaker
 		}
-		ok = objc.Send[bool](shared, sel("overrideOutputAudioPort:error:"), override, objc.ID(0))
+		ok = ffi.GetBoolOfUintID(shared, sel("overrideOutputAudioPort:error:"), override, objc.ID(0))
 	})
 	if !ok {
 		return errSession
@@ -201,9 +202,9 @@ func OtherAudioPlaying() bool {
 	if constant("AVAudioSessionCategoryAmbient") == 0 {
 		return false
 	}
-	shared := objc.ID(objc.GetClass("AVAudioSession")).Send(sel("sharedInstance"))
+	shared := ffi.GetID(objc.ID(ffi.GetClass("AVAudioSession")), sel("sharedInstance"))
 	if shared == 0 {
 		return false
 	}
-	return objc.Send[bool](shared, sel("secondaryAudioShouldBeSilencedHint"))
+	return ffi.GetBool(shared, sel("secondaryAudioShouldBeSilencedHint"))
 }

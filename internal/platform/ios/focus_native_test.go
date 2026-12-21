@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -90,17 +91,17 @@ func TestTVRemoteSelectKeepsItsPressLifecycle(t *testing.T) {
 			{Cmd: sel("type"), Fn: func(objc.ID, objc.SEL) int { return pressSelect }},
 			{Cmd: sel("key"), Fn: func(objc.ID, objc.SEL) objc.ID { return 0 }},
 		})
-		press = objc.ID(class).Send(selNew)
-		presses = objc.ID(apple.Class("NSSet")).Send(sel("setWithObject:"), press).Send(sel("retain"))
+		press = ffi.GetID(objc.ID(class), selNew)
+		presses = ffi.GetID(ffi.GetIDOfID(objc.ID(apple.Class("NSSet")), sel("setWithObject:"), press), sel("retain"))
 	})
-	defer onMainSync(func() { presses.Send(selRelease); press.Send(selRelease) })
+	defer onMainSync(func() { ffi.Send(presses, selRelease); ffi.Send(press, selRelease) })
 	send := func(selector string) {
-		onMainSync(func() { runner.views[id].native.Send(sel(selector), presses, objc.ID(0)) })
+		onMainSync(func() { ffi.SendIDID(runner.views[id].native, sel(selector), presses, objc.ID(0)) })
 		app.Settle()
 	}
 	onMainSync(func() {
-		runner.views[id].native.Send(sel("pressesBegan:withEvent:"), presses, objc.ID(0))
-		runner.views[id].native.Send(sel("pressesEnded:withEvent:"), presses, objc.ID(0))
+		ffi.SendIDID(runner.views[id].native, sel("pressesBegan:withEvent:"), presses, objc.ID(0))
+		ffi.SendIDID(runner.views[id].native, sel("pressesEnded:withEvent:"), presses, objc.ID(0))
 	})
 	app.Settle()
 	if len(phases) != 3 || phases[0] != "down" || phases[1] != "up" || phases[2] != "press" {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // symbols shows SF Symbols in NSImageViews (driver.SymbolComponent).
@@ -40,10 +41,9 @@ func nsFontWeight(w driver.FontWeight) float64 {
 func symbolImage(c driver.SymbolConfig) objc.ID {
 	class := objc.ID(apple.Class("NSImage"))
 	if c.Variable {
-		return class.Send(sel("imageWithSystemSymbolName:variableValue:accessibilityDescription:"),
-			apple.NSString(c.Name), c.Value, objc.ID(0))
+		return ffi.GetIDOfIDFloatID(class, sel("imageWithSystemSymbolName:variableValue:accessibilityDescription:"), apple.NSString(c.Name), c.Value, objc.ID(0))
 	}
-	return class.Send(sel("imageWithSystemSymbolName:accessibilityDescription:"), apple.NSString(c.Name), objc.ID(0))
+	return ffi.GetIDOfIDID(class, sel("imageWithSystemSymbolName:accessibilityDescription:"), apple.NSString(c.Name), objc.ID(0))
 }
 
 // measureSymbol measures the image config configures: its size, and its
@@ -55,12 +55,12 @@ func measureSymbol(c driver.SymbolConfig, config objc.ID) (driver.SymbolMetrics,
 		return driver.SymbolMetrics{}, false
 	}
 	if config != 0 {
-		if sized := img.Send(sel("imageWithSymbolConfiguration:"), config); sized != 0 {
+		if sized := ffi.GetIDOfID(img, sel("imageWithSymbolConfiguration:"), config); sized != 0 {
 			img = sized
 		}
 	}
-	size := objc.Send[apple.CGSize](img, sel("size"))
-	align := objc.Send[apple.CGRect](img, sel("alignmentRect"))
+	size := ffi.GetSize(img, sel("size"))
+	align := ffi.GetRect(img, sel("alignmentRect"))
 	return driver.SymbolMetrics{
 		Size:     driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)},
 		Baseline: driver.Points(align.Origin.Y),
@@ -77,10 +77,10 @@ func newSymbolView() objc.ID {
 			{Cmd: sel("hitTest:"), Fn: func(objc.ID, objc.SEL, apple.CGPoint) objc.ID { return 0 }},
 		})
 	}
-	v := objc.ID(classSymbolView).Send(selNew)
+	v := ffi.GetID(objc.ID(classSymbolView), selNew)
 	const proportionallyUpOrDown = 3
-	v.Send(sel("setImageScaling:"), uint(proportionallyUpOrDown))
-	v.Send(sel("setEditable:"), false)
-	v.Send(sel("setAccessibilityElement:"), false)
+	ffi.SendUint(v, sel("setImageScaling:"), uint(proportionallyUpOrDown))
+	ffi.SendBool(v, sel("setEditable:"), false)
+	ffi.SendBool(v, sel("setAccessibilityElement:"), false)
 	return v
 }

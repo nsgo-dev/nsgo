@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // rootHitTest is AppKit's hit test of a surface's root view: it picks the
@@ -25,23 +26,23 @@ func rootHitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint) objc.ID {
 	if s.kind == driver.SurfaceTrayIcon {
 		return 0 // the status item's button takes the clicks
 	}
-	up := objc.ID(apple.Msg(self, selSuperview))
+	up := ffi.GetID(self, selSuperview)
 	pt := p
 	if up != 0 {
 		// The children's frames are in the root view's coordinates.
-		pt = objc.Send[apple.CGPoint](self, selConvertPoint, p, up)
+		pt = ffi.GetPointOfPointID(self, selConvertPoint, p, up)
 	}
 	if hit, local, ok := pickSurface(s, pt); ok {
 		return resolveHit(self, hit, local, rawHit)
 	}
 	// With nothing of the tree under the point, the root takes it only inside its bounds and while it shows, as AppKit's hitTest: does, so a host's view beside or under an NSGo view still gets its clicks.
-	if objc.Send[bool](self, selIsHidden) || !rectContains(objc.Send[apple.CGRect](self, selBounds), pt) {
+	if ffi.GetBool(self, selIsHidden) || !rectContains(ffi.GetRect(self, selBounds), pt) {
 		return 0
 	}
 	return self
 }
 
-var selIsHidden = objc.RegisterName("isHidden")
+var selIsHidden = ffi.RegisterName("isHidden")
 
 // rectContains reports whether p lies in r, its far edges excluded, as NSPointInRect does.
 func rectContains(r apple.CGRect, p apple.CGPoint) bool {
@@ -62,10 +63,10 @@ func overlayHostHitTest(self objc.ID, cmd objc.SEL, p apple.CGPoint) objc.ID {
 	if panel == nil || panel.v == nil {
 		return self
 	}
-	up := objc.ID(apple.Msg(self, selSuperview))
+	up := ffi.GetID(self, selSuperview)
 	pt := p
 	if up != 0 {
-		pt = objc.Send[apple.CGPoint](self, selConvertPoint, p, up)
+		pt = ffi.GetPointOfPointID(self, selConvertPoint, p, up)
 	}
 	if hit := hitView(panel.v, panel.v.native, pt, rawHit); hit != 0 {
 		return hit
@@ -129,7 +130,7 @@ func pickView(v *view, p apple.CGPoint) (*view, apple.CGPoint, bool) {
 				}
 				cp = apple.CGPoint{X: (float64(v.sc.committed.X) + cp.X) / z, Y: (float64(v.sc.committed.Y) + cp.Y) / z}
 			case v.glassHolds && host == v.glassContent:
-				cp = objc.Send[apple.CGPoint](v.glassContent, selConvertPoint, cp, v.native)
+				cp = ffi.GetPointOfPointID(v.glassContent, selConvertPoint, cp, v.native)
 			}
 			if hit, hl, ok := pickSubviews(host, cp, v); ok {
 				return hit, hl, true
@@ -174,8 +175,8 @@ func resolveHit(rootNative objc.ID, hit *view, local apple.CGPoint, raw bool) ob
 	if raw {
 		return deepest
 	}
-	stop := objc.ID(apple.Msg(rootNative, selSuperview))
-	for n := deepest; n != 0 && n != stop; n = objc.ID(apple.Msg(n, selSuperview)) {
+	stop := ffi.GetID(rootNative, selSuperview)
+	for n := deepest; n != 0 && n != stop; n = ffi.GetID(n, selSuperview) {
 		if v := views[n]; v != nil {
 			if v.isEditor(n) || v.kind == driver.KindScroll || v.kind == driver.KindWeb {
 				return deepest
@@ -225,8 +226,8 @@ func (v *view) hostedNative(local apple.CGPoint) objc.ID {
 	// NSH's root_hit converts the point into the hosted view's holder (its
 	// superview) before asking it, as the holder may have moved on a reparent.
 	q := local
-	if holder := objc.ID(apple.Msg(host, selSuperview)); holder != 0 && v.native != 0 {
-		q = objc.Send[apple.CGPoint](v.native, sel("convertPoint:toView:"), local, holder)
+	if holder := ffi.GetID(host, selSuperview); holder != 0 && v.native != 0 {
+		q = ffi.GetPointOfPointID(v.native, sel("convertPoint:toView:"), local, holder)
 	}
-	return apple.MsgPointID(host, selHitTest, q)
+	return ffi.GetIDOfPoint(host, selHitTest, q)
 }

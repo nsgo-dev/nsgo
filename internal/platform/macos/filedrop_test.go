@@ -23,6 +23,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type testDragState struct {
@@ -55,57 +56,57 @@ func testDragInfoClass() objc.Class {
 // reference URL (file:///.file/id=...), plus an unresolvable reference URL
 // that must be skipped.
 func finderPasteboard(paths []string) objc.ID {
-	pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
-	pb.Send(sel("clearContents"))
-	items := objc.ID(apple.Class("NSMutableArray")).Send(selAlloc).Send(selInit)
+	pb := ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("pasteboardWithUniqueName"))
+	ffi.Send(pb, sel("clearContents"))
+	items := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selAlloc), selInit)
 	fileURLType := apple.NSString(pasteboardFileURL)
 	for _, p := range paths {
-		u := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(p))
-		ref := u.Send(sel("fileReferenceURL"))
+		u := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(p))
+		ref := ffi.GetID(u, sel("fileReferenceURL"))
 		if ref == 0 {
 			ref = u
 		}
-		item := objc.ID(apple.Class("NSPasteboardItem")).Send(selAlloc).Send(selInit)
-		item.Send(sel("setString:forType:"), ref.Send(sel("absoluteString")), fileURLType)
-		items.Send(sel("addObject:"), item)
-		item.Send(selRelease)
+		item := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSPasteboardItem")), selAlloc), selInit)
+		ffi.SendIDID(item, sel("setString:forType:"), ffi.GetID(ref, sel("absoluteString")), fileURLType)
+		ffi.SendID(items, sel("addObject:"), item)
+		ffi.Send(item, selRelease)
 	}
-	bad := objc.ID(apple.Class("NSPasteboardItem")).Send(selAlloc).Send(selInit)
-	bad.Send(sel("setString:forType:"), apple.NSString("file:///.file/id=0.0"), fileURLType)
-	items.Send(sel("addObject:"), bad)
-	bad.Send(selRelease)
-	pb.Send(sel("writeObjects:"), items)
-	items.Send(selRelease)
+	bad := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSPasteboardItem")), selAlloc), selInit)
+	ffi.SendIDID(bad, sel("setString:forType:"), apple.NSString("file:///.file/id=0.0"), fileURLType)
+	ffi.SendID(items, sel("addObject:"), bad)
+	ffi.Send(bad, selRelease)
+	ffi.SendID(pb, sel("writeObjects:"), items)
+	ffi.Send(items, selRelease)
 	return pb
 }
 
 // legacyFilenamesPasteboard fills a private NSPasteboard with only the legacy
 // NSFilenamesPboardType property list.
 func legacyFilenamesPasteboard(paths []string) objc.ID {
-	pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
-	pb.Send(sel("clearContents"))
+	pb := ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("pasteboardWithUniqueName"))
+	ffi.Send(pb, sel("clearContents"))
 	legacyType := apple.NSString("NSFilenamesPboardType")
-	types := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), legacyType)
-	pb.Send(sel("declareTypes:owner:"), types, objc.ID(0))
-	arr := objc.ID(apple.Class("NSMutableArray")).Send(selAlloc).Send(selInit)
+	types := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), legacyType)
+	ffi.SendIDID(pb, sel("declareTypes:owner:"), types, objc.ID(0))
+	arr := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selAlloc), selInit)
 	for _, p := range paths {
-		arr.Send(sel("addObject:"), apple.NSString(p))
+		ffi.SendID(arr, sel("addObject:"), apple.NSString(p))
 	}
-	pb.Send(sel("setPropertyList:forType:"), arr, legacyType)
-	arr.Send(selRelease)
+	ffi.SendIDID(pb, sel("setPropertyList:forType:"), arr, legacyType)
+	ffi.Send(arr, selRelease)
 	return pb
 }
 
 // nonFilePasteboard fills a private NSPasteboard with plain text and a web URL.
 func nonFilePasteboard() objc.ID {
-	pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
-	pb.Send(sel("clearContents"))
-	item := objc.ID(apple.Class("NSPasteboardItem")).Send(selAlloc).Send(selInit)
-	item.Send(sel("setString:forType:"), apple.NSString("hello"), apple.NSString("public.utf8-plain-text"))
-	item.Send(sel("setString:forType:"), apple.NSString("https://example.com/a.txt"), apple.NSString("public.url"))
-	items := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), item)
-	pb.Send(sel("writeObjects:"), items)
-	item.Send(selRelease)
+	pb := ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("pasteboardWithUniqueName"))
+	ffi.Send(pb, sel("clearContents"))
+	item := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSPasteboardItem")), selAlloc), selInit)
+	ffi.SendIDID(item, sel("setString:forType:"), apple.NSString("hello"), apple.NSString("public.utf8-plain-text"))
+	ffi.SendIDID(item, sel("setString:forType:"), apple.NSString("https://example.com/a.txt"), apple.NSString("public.url"))
+	items := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), item)
+	ffi.SendID(pb, sel("writeObjects:"), items)
+	ffi.Send(item, selRelease)
 	return pb
 }
 
@@ -206,7 +207,7 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 				apple.OnMain(func() {
 					defer close(barrier)
 					for s := range surfaces {
-						if s.window == 0 || apple.GoString(s.window.Send(sel("title"))) != title {
+						if s.window == 0 || apple.GoString(ffi.GetID(s.window, sel("title"))) != title {
 							continue
 						}
 						var hasOuter, hasBottom, hasModal bool
@@ -263,11 +264,11 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 
 			// Verify registration and NSDraggingDestination selectors on NsgoSurface.
 			onMainSync(func() {
-				types := s.native.Send(sel("registeredDraggedTypes"))
-				n := objc.Send[uint](types, sel("count"))
+				types := ffi.GetID(s.native, sel("registeredDraggedTypes"))
+				n := ffi.GetUint(types, sel("count"))
 				var registered []string
 				for i := range n {
-					registered = append(registered, apple.GoString(types.Send(sel("objectAtIndex:"), i)))
+					registered = append(registered, apple.GoString(ffi.GetIDOfUint(types, sel("objectAtIndex:"), i)))
 				}
 				if !slices.Contains(registered, pasteboardFileURL) {
 					checkErr = fmt.Errorf("registeredDraggedTypes = %v, want %q", registered, pasteboardFileURL)
@@ -277,19 +278,19 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 					"draggingEntered:", "draggingUpdated:", "draggingExited:",
 					"draggingEnded:", "prepareForDragOperation:", "performDragOperation:",
 				} {
-					if !objc.Send[bool](s.native, sel("respondsToSelector:"), sel(name)) {
+					if !ffi.GetBoolOfSel(s.native, sel("respondsToSelector:"), sel(name)) {
 						checkErr = fmt.Errorf("surface does not respond to %s", name)
 						return
 					}
 				}
-				info = objc.ID(testDragInfoClass()).Send(selAlloc).Send(selInit)
+				info = ffi.GetID(ffi.GetID(objc.ID(testDragInfoClass()), selAlloc), selInit)
 			})
 			if checkErr != nil {
 				return checkErr
 			}
 			defer onMainSync(func() {
 				if info != 0 {
-					info.Send(selRelease)
+					ffi.Send(info, selRelease)
 				}
 			})
 
@@ -297,7 +298,7 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 			winPoint := func(x, y float64) apple.CGPoint {
 				var p apple.CGPoint
 				onMainSync(func() {
-					p = objc.Send[apple.CGPoint](s.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
+					p = ffi.GetPointOfPointID(s.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
 				})
 				return p
 			}
@@ -313,21 +314,21 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 				var u uint
 				var b bool
 				onMainSync(func() {
-					loc := objc.Send[apple.CGPoint](s.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
+					loc := ffi.GetPointOfPointID(s.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
 					activeDragInfo = testDragState{pasteboard: pb, location: loc, mask: mask, window: s.window}
 					switch op {
 					case "enter":
-						u = objc.Send[uint](s.native, sel("draggingEntered:"), info)
+						u = ffi.GetUintOfID(s.native, sel("draggingEntered:"), info)
 					case "update":
-						u = objc.Send[uint](s.native, sel("draggingUpdated:"), info)
+						u = ffi.GetUintOfID(s.native, sel("draggingUpdated:"), info)
 					case "exit":
-						s.native.Send(sel("draggingExited:"), info)
+						ffi.SendID(s.native, sel("draggingExited:"), info)
 					case "end":
-						s.native.Send(sel("draggingEnded:"), info)
+						ffi.SendID(s.native, sel("draggingEnded:"), info)
 					case "prepare":
-						b = objc.Send[bool](s.native, sel("prepareForDragOperation:"), info)
+						b = ffi.GetBoolOfID(s.native, sel("prepareForDragOperation:"), info)
 					case "perform":
-						b = objc.Send[bool](s.native, sel("performDragOperation:"), info)
+						b = ffi.GetBoolOfID(s.native, sel("performDragOperation:"), info)
 					}
 				})
 				return u, b
@@ -336,7 +337,7 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 			// 1. Non-file drag (plain text + web URL) is refused.
 			var textPB objc.ID
 			onMainSync(func() { textPB = nonFilePasteboard() })
-			defer onMainSync(func() { textPB.Send(sel("releaseGlobally")) })
+			defer onMainSync(func() { ffi.Send(textPB, sel("releaseGlobally")) })
 			if got, _ := sendDrag(textPB, dragEvery, 25, 25, "enter"); got != 0 {
 				return fmt.Errorf("text drag enter = %d, want 0", got)
 			}
@@ -354,7 +355,7 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 			// 2. Finder pasteboard with fileReferenceURLs (plus an unresolvable reference).
 			var finderPB objc.ID
 			onMainSync(func() { finderPB = finderPasteboard(paths) })
-			defer onMainSync(func() { finderPB.Send(sel("releaseGlobally")) })
+			defer onMainSync(func() { ffi.Send(finderPB, sel("releaseGlobally")) })
 
 			// 2a. Source forbidding Copy is refused.
 			if got, _ := sendDrag(finderPB, dragMoveOnly, 25, 25, "enter"); got != 0 {
@@ -443,7 +444,7 @@ func TestFileDropFromFinderReachesView(t *testing.T) {
 			clearEvents()
 			var legacyPB objc.ID
 			onMainSync(func() { legacyPB = legacyFilenamesPasteboard(paths[:2]) })
-			defer onMainSync(func() { legacyPB.Send(sel("releaseGlobally")) })
+			defer onMainSync(func() { ffi.Send(legacyPB, sel("releaseGlobally")) })
 			if got, _ := sendDrag(legacyPB, dragEvery, 40, 180, "enter"); got != dragCopy {
 				return fmt.Errorf("legacy enter over bottom = %d, want Copy", got)
 			}

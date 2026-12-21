@@ -10,30 +10,31 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func pasteboardChangeCount(pb objc.ID) int64 {
-	return objc.Send[int64](pb, sel("changeCount"))
+	return int64(ffi.GetInt(pb, sel("changeCount")))
 }
 
 func readClipboardItems(pb objc.ID) ([]driver.ClipboardItem, error) {
 	generation := pasteboardChangeCount(pb)
-	native := pb.Send(sel("pasteboardItems"))
+	native := ffi.GetID(pb, sel("pasteboardItems"))
 	var items []driver.ClipboardItem
 	remaining := uint(driver.MaxClipboardImage)
-	for i := range objc.Send[uint](native, sel("count")) {
-		object := native.Send(sel("objectAtIndex:"), i)
-		types := object.Send(sel("types"))
+	for i := range ffi.GetUint(native, sel("count")) {
+		object := ffi.GetIDOfUint(native, sel("objectAtIndex:"), i)
+		types := ffi.GetID(object, sel("types"))
 		var reps []driver.ClipboardRepresentation
-		for j := range objc.Send[uint](types, sel("count")) {
-			kind := types.Send(sel("objectAtIndex:"), j)
-			data := object.Send(sel("dataForType:"), kind)
+		for j := range ffi.GetUint(types, sel("count")) {
+			kind := ffi.GetIDOfUint(types, sel("objectAtIndex:"), j)
+			data := ffi.GetIDOfID(object, sel("dataForType:"), kind)
 			name := apple.GoString(kind)
 			if data == 0 {
 				reps = append(reps, driver.ClipboardRepresentation{Type: name})
 				continue // retain presence-only and deferred format markers
 			}
-			n := objc.Send[uint](data, sel("length"))
+			n := ffi.GetUint(data, sel("length"))
 			if n > remaining {
 				return nil, driver.ErrClipboardQuota
 			}
@@ -51,14 +52,14 @@ func readClipboardItems(pb objc.ID) ([]driver.ClipboardItem, error) {
 }
 
 func clipboardFormats(pb objc.ID) ([]string, error) {
-	native := pb.Send(sel("pasteboardItems"))
+	native := ffi.GetID(pb, sel("pasteboardItems"))
 	var formats []string
 	seen := make(map[string]bool)
-	for i := range objc.Send[uint](native, sel("count")) {
-		object := native.Send(sel("objectAtIndex:"), i)
-		types := object.Send(sel("types"))
-		for j := range objc.Send[uint](types, sel("count")) {
-			name := apple.GoString(types.Send(sel("objectAtIndex:"), j))
+	for i := range ffi.GetUint(native, sel("count")) {
+		object := ffi.GetIDOfUint(native, sel("objectAtIndex:"), i)
+		types := ffi.GetID(object, sel("types"))
+		for j := range ffi.GetUint(types, sel("count")) {
+			name := apple.GoString(ffi.GetIDOfUint(types, sel("objectAtIndex:"), j))
 			if name != "" && !seen[name] {
 				seen[name] = true
 				formats = append(formats, name)
@@ -69,14 +70,14 @@ func clipboardFormats(pb objc.ID) ([]string, error) {
 }
 
 func writeClipboardItems(pb objc.ID, items []driver.ClipboardItem) error {
-	list := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	list := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	for _, item := range items {
-		object := objc.ID(apple.Class("NSPasteboardItem")).Send(selAlloc).Send(sel("init"))
+		object := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSPasteboardItem")), selAlloc), sel("init"))
 		seen := make(map[string]bool, len(item.Representations))
 		for _, rep := range item.Representations {
 			types := apple.PasteboardTypes(rep.Type)
 			if len(types) == 0 {
-				object.Send(selRelease)
+				ffi.Send(object, selRelease)
 				return fmt.Errorf("the pasteboard refused format %q", rep.Type)
 			}
 			data := apple.NSData(rep.Data)
@@ -85,17 +86,17 @@ func writeClipboardItems(pb objc.ID, items []driver.ClipboardItem) error {
 					continue
 				}
 				seen[t] = true
-				if !objc.Send[bool](object, sel("setData:forType:"), data, apple.NSString(t)) {
-					object.Send(selRelease)
+				if !ffi.GetBoolOfIDID(object, sel("setData:forType:"), data, apple.NSString(t)) {
+					ffi.Send(object, selRelease)
 					return fmt.Errorf("the pasteboard refused format %q", rep.Type)
 				}
 			}
 		}
-		list.Send(sel("addObject:"), object)
-		object.Send(selRelease)
+		ffi.SendID(list, sel("addObject:"), object)
+		ffi.Send(object, selRelease)
 	}
-	pb.Send(sel("clearContents"))
-	if len(items) > 0 && !objc.Send[bool](pb, sel("writeObjects:"), list) {
+	ffi.Send(pb, sel("clearContents"))
+	if len(items) > 0 && !ffi.GetBoolOfID(pb, sel("writeObjects:"), list) {
 		return errors.New("the pasteboard refused the clipboard items")
 	}
 	return nil
@@ -103,8 +104,8 @@ func writeClipboardItems(pb objc.ID, items []driver.ClipboardItem) error {
 
 // setClipboardText replaces the pasteboard's contents with text and reports whether the pasteboard took it.
 func setClipboardText(pb objc.ID, text string) bool {
-	pb.Send(sel("clearContents"))
-	return objc.Send[bool](pb, sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
+	ffi.Send(pb, sel("clearContents"))
+	return ffi.GetBoolOfIDID(pb, sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
 }
 
 // The types nspasteboard.org defines for what clipboard managers should hide (concealed) and not record (transient), which 1Password and most managers follow.
@@ -131,11 +132,11 @@ func (w *pasteboardWrite) setClipboard(pb objc.ID, text string, sensitive bool) 
 	if !sensitive {
 		ok = setClipboardText(pb, text)
 	} else {
-		pb.Send(sel("prepareForNewContentsWithOptions:"), uint(nsPasteboardContentsCurrentHostOnly))
-		ok = objc.Send[bool](pb, sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
-		empty := objc.ID(apple.Class("NSData")).Send(sel("data"))
-		pb.Send(sel("setData:forType:"), empty, apple.NSString(pasteboardConcealed))
-		pb.Send(sel("setData:forType:"), empty, apple.NSString(pasteboardTransient))
+		ffi.SendUint(pb, sel("prepareForNewContentsWithOptions:"), uint(nsPasteboardContentsCurrentHostOnly))
+		ok = ffi.GetBoolOfIDID(pb, sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
+		empty := ffi.GetID(objc.ID(apple.Class("NSData")), sel("data"))
+		ffi.SendIDID(pb, sel("setData:forType:"), empty, apple.NSString(pasteboardConcealed))
+		ffi.SendIDID(pb, sel("setData:forType:"), empty, apple.NSString(pasteboardTransient))
 	}
 	*w = pasteboardWrite{text: text, count: pasteboardChangeCount(pb)}
 	if !ok {
@@ -149,18 +150,18 @@ func (w *pasteboardWrite) clearClipboard(pb objc.ID, text string) {
 	if text == "" || w.text != text || w.count != pasteboardChangeCount(pb) {
 		return
 	}
-	pb.Send(sel("clearContents"))
+	ffi.Send(pb, sel("clearContents"))
 	*w = pasteboardWrite{}
 }
 
 // writeClipboardFiles replaces the pasteboard's contents with the files at paths as file NSURLs, which Finder pastes as copies.
 func writeClipboardFiles(pb objc.ID, paths []string) error {
-	list := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	list := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	for _, path := range paths {
-		list.Send(sel("addObject:"), objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(path)))
+		ffi.SendID(list, sel("addObject:"), ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(path)))
 	}
-	pb.Send(sel("clearContents"))
-	if !objc.Send[bool](pb, sel("writeObjects:"), list) {
+	ffi.Send(pb, sel("clearContents"))
+	if !ffi.GetBoolOfID(pb, sel("writeObjects:"), list) {
 		return errors.New("the pasteboard refused the files")
 	}
 	return nil

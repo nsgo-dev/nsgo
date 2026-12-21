@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/updatedownload"
 	"github.com/nsgo-dev/nsgo/internal/platform/updatefeed"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
@@ -49,7 +50,7 @@ func startUpdater(opts Options) {
 	if !ownUpdates {
 		return
 	}
-	legacyPreferences = readLegacyPreferences(objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults")))
+	legacyPreferences = readLegacyPreferences(ffi.GetID(objc.ID(apple.Class("NSUserDefaults")), sel("standardUserDefaults")))
 	if c.Checks(false) {
 		apple.EnableUpdateHTTP()
 		updatedownload.Enable()
@@ -68,18 +69,18 @@ func readLegacyPreferences(defaults objc.ID) *driver.UpdatePreference {
 	if defaults == 0 {
 		return nil
 	}
-	has := func(key string) bool { return defaults.Send(sel("objectForKey:"), apple.NSString(key)) != 0 }
+	has := func(key string) bool { return ffi.GetIDOfID(defaults, sel("objectForKey:"), apple.NSString(key)) != 0 }
 	flag := func(key string) *bool {
 		if !has(key) {
 			return nil
 		}
-		on := objc.Send[bool](defaults, sel("boolForKey:"), apple.NSString(key))
+		on := ffi.GetBoolOfID(defaults, sel("boolForKey:"), apple.NSString(key))
 		return &on
 	}
 	var p driver.UpdatePreference
 	p.AutomaticChecks, p.AutomaticDownloads = flag(sparkleAutomaticChecks), flag(sparkleAutomaticDownloads)
 	if has(sparkleChannel) {
-		name := apple.GoString(defaults.Send(sel("stringForKey:"), apple.NSString(sparkleChannel)))
+		name := apple.GoString(ffi.GetIDOfID(defaults, sel("stringForKey:"), apple.NSString(sparkleChannel)))
 		p.Channel = &name
 	}
 	if p.AutomaticChecks == nil && p.AutomaticDownloads == nil && p.Channel == nil {
@@ -105,7 +106,7 @@ func updatesMenuTarget() objc.ID {
 				}
 			}},
 		})
-		updatesTarget = objc.ID(cls).Send(selAlloc).Send(sel("init"))
+		updatesTarget = ffi.GetID(ffi.GetID(objc.ID(cls), selAlloc), sel("init"))
 	}
 	return updatesTarget
 }

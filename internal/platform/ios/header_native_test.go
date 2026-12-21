@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestNativeHeaderTitleAttributes(t *testing.T) {
@@ -23,15 +24,15 @@ func TestNativeHeaderTitleAttributes(t *testing.T) {
 			attrs := headerTitleAttributes(driver.Color(0x224466ff), driver.Font{
 				Family: "Georgia", Size: 24, Weight: driver.FontWeightBold, Italic: true,
 			}, large)
-			font := attrs.Send(sel("objectForKey:"), apple.Global(uikitPath, "NSFontAttributeName"))
-			color := attrs.Send(sel("objectForKey:"), apple.Global(uikitPath, "NSForegroundColorAttributeName"))
+			font := ffi.GetIDOfID(attrs, sel("objectForKey:"), apple.Global(uikitPath, "NSFontAttributeName"))
+			color := ffi.GetIDOfID(attrs, sel("objectForKey:"), apple.Global(uikitPath, "NSForegroundColorAttributeName"))
 			if font == 0 || color == 0 {
 				t.Fatalf("large=%t: font %v, color %v", large, font, color)
 			}
-			if family := apple.GoString(font.Send(sel("familyName"))); family != "Georgia" {
+			if family := apple.GoString(ffi.GetID(font, sel("familyName"))); family != "Georgia" {
 				t.Errorf("large=%t family %q", large, family)
 			}
-			name := apple.GoString(font.Send(sel("fontName")))
+			name := apple.GoString(ffi.GetID(font, sel("fontName")))
 			if !strings.Contains(name, "Bold") || !strings.Contains(name, "Italic") {
 				t.Errorf("large=%t lost weight/slant: %q", large, name)
 			}
@@ -39,9 +40,9 @@ func TestNativeHeaderTitleAttributes(t *testing.T) {
 			if large {
 				style, base = "UIFontTextStyleLargeTitle", 34
 			}
-			preferred := objc.ID(apple.Class("UIFont")).Send(sel("preferredFontForTextStyle:"), apple.Global(uikitPath, style))
-			want := 24 * objc.Send[float64](preferred, sel("pointSize")) / base
-			if size := objc.Send[float64](font, sel("pointSize")); math.Abs(size-want) > .01 {
+			preferred := ffi.GetIDOfID(objc.ID(apple.Class("UIFont")), sel("preferredFontForTextStyle:"), apple.Global(uikitPath, style))
+			want := 24 * ffi.GetFloat(preferred, sel("pointSize")) / base
+			if size := ffi.GetFloat(font, sel("pointSize")); math.Abs(size-want) > .01 {
 				t.Errorf("large=%t size %.2f, want %.2f", large, size, want)
 			}
 		}
@@ -50,17 +51,17 @@ func TestNativeHeaderTitleAttributes(t *testing.T) {
 
 func TestSpareNavBarPrewarmAndConsume(t *testing.T) {
 	onMainSync(func() {
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-		window := objc.Send[objc.ID](app, sel("keyWindow"))
+		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+		window := ffi.GetID(app, sel("keyWindow"))
 		if window == 0 {
 			t.Fatal("no keyWindow")
 		}
-		host := objc.ID(apple.Class("UIView")).Send(selNew)
-		host.Send(selSetFrame, apple.Rect(0, 0, 393, 852))
-		window.Send(selAddSubview, host)
+		host := ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
+		ffi.SendRect(host, selSetFrame, apple.Rect(0, 0, 393, 852))
+		ffi.SendID(window, selAddSubview, host)
 		defer func() {
-			host.Send(selRemoveFromSuperview)
-			host.Send(selRelease)
+			ffi.Send(host, selRemoveFromSuperview)
+			ffi.Send(host, selRelease)
 		}()
 
 		s := &surface{native: host, headers: headerHeights(), embedded: true}
@@ -71,10 +72,10 @@ func TestSpareNavBarPrewarmAndConsume(t *testing.T) {
 			t.Fatal("warmNavBar did not create spareBar")
 		}
 		spare := s.spareBar
-		if spare.bar.Send(selSuperview) != 0 {
+		if ffi.GetID(spare.bar, selSuperview) != 0 {
 			t.Error("spareBar remained attached to superview after warming")
 		}
-		if objc.Send[bool](spare.bar, sel("isHidden")) {
+		if ffi.GetBool(spare.bar, sel("isHidden")) {
 			t.Error("spareBar remained hidden after warming")
 		}
 		if !spare.styled || spare.itemsSet {
@@ -84,22 +85,22 @@ func TestSpareNavBarPrewarmAndConsume(t *testing.T) {
 		// Direction changes reach the detached spare bar.
 		s.rtl, s.directed = true, true
 		s.applyDirection()
-		if attr := objc.Send[int](spare.bar, sel("semanticContentAttribute")); attr != semanticRTL {
+		if attr := ffi.GetInt(spare.bar, sel("semanticContentAttribute")); attr != semanticRTL {
 			t.Errorf("spareBar semanticContentAttribute = %d, want %d (RTL)", attr, semanticRTL)
 		}
 
 		// configureScreen consumes the spare bar and applies the real screen's items and style.
-		screen := objc.ID(apple.Class("UIView")).Send(selNew)
-		screen.Send(selSetFrame, apple.Rect(0, 0, 393, 852))
+		screen := ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
+		ffi.SendRect(screen, selSetFrame, apple.Rect(0, 0, 393, 852))
 		defer func() {
 			if spare.bar != 0 {
 				delete(bars, spare.bar)
-				spare.bar.Send(selRemoveFromSuperview)
-				spare.bar.Send(selRelease)
-				spare.item.Send(selRelease)
-				spare.back.Send(selRelease)
+				ffi.Send(spare.bar, selRemoveFromSuperview)
+				ffi.Send(spare.bar, selRelease)
+				ffi.Send(spare.item, selRelease)
+				ffi.Send(spare.back, selRelease)
 			}
-			screen.Send(selRelease)
+			ffi.Send(screen, selRelease)
 		}()
 
 		v := &view{surface: s, id: 1, native: screen}
@@ -123,10 +124,10 @@ func TestSpareNavBarPrewarmAndConsume(t *testing.T) {
 		if !v.bar.itemsSet {
 			t.Error("configureScreen did not set navigation items on consumed spareBar")
 		}
-		if got := apple.GoString(v.bar.item.Send(sel("title"))); got != "Details" {
+		if got := apple.GoString(ffi.GetID(v.bar.item, sel("title"))); got != "Details" {
 			t.Errorf("title = %q, want Details", got)
 		}
-		if got := apple.GoString(v.bar.back.Send(sel("title"))); got != "Home" {
+		if got := apple.GoString(ffi.GetID(v.bar.back, sel("title"))); got != "Home" {
 			t.Errorf("back title = %q, want Home", got)
 		}
 
@@ -151,15 +152,15 @@ func TestScheduleWarmNavBarDelayedAndSkipsActiveSlide(t *testing.T) {
 	var s *surface
 	var hasWindow bool
 	onMainSync(func() {
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-		window := objc.Send[objc.ID](app, sel("keyWindow"))
+		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+		window := ffi.GetID(app, sel("keyWindow"))
 		if window == 0 {
 			return
 		}
 		hasWindow = true
-		host = objc.ID(apple.Class("UIView")).Send(selNew)
-		host.Send(selSetFrame, apple.Rect(0, 0, 393, 852))
-		window.Send(selAddSubview, host)
+		host = ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
+		ffi.SendRect(host, selSetFrame, apple.Rect(0, 0, 393, 852))
+		ffi.SendID(window, selAddSubview, host)
 		s = &surface{native: host, headers: headerHeights(), embedded: true, slides: map[*view]*slide{}}
 	})
 	if !hasWindow {
@@ -167,8 +168,8 @@ func TestScheduleWarmNavBarDelayedAndSkipsActiveSlide(t *testing.T) {
 	}
 	defer onMainSync(func() {
 		s.releaseSpareBar()
-		host.Send(selRemoveFromSuperview)
-		host.Send(selRelease)
+		ffi.Send(host, selRemoveFromSuperview)
+		ffi.Send(host, selRelease)
 	})
 
 	pollMain := func(timeout time.Duration, cond func() bool) bool {

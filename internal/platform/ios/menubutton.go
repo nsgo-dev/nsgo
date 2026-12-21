@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -28,19 +29,19 @@ func (v *view) setMenu(entries []driver.MenuEntry) {
 	}
 	if v.menuButton == 0 {
 		const buttonTypeCustom = 0
-		b := objc.ID(apple.Class("UIButton")).Send(sel("buttonWithType:"), buttonTypeCustom)
-		b.Send(sel("retain"))
+		b := ffi.GetIDOfInt(objc.ID(apple.Class("UIButton")), sel("buttonWithType:"), buttonTypeCustom)
+		ffi.Send(b, sel("retain"))
 		holder := v.children()
-		b.Send(selSetFrame, objc.Send[apple.CGRect](holder, selBounds))
-		b.Send(sel("setAutoresizingMask:"), autoresizeFill)
-		b.Send(sel("setShowsMenuAsPrimaryAction:"), true)
+		ffi.SendRect(b, selSetFrame, ffi.GetRect(holder, selBounds))
+		ffi.SendUint(b, sel("setAutoresizingMask:"), autoresizeFill)
+		ffi.SendBool(b, sel("setShowsMenuAsPrimaryAction:"), true)
 		keepMenuOrder(b)
 		// VoiceOver reads and activates v; its activation taps the button (accessibilityActivate).
-		b.Send(selSetIsAccessibilityElement, false)
-		holder.Send(selAddSubview, b)
+		ffi.SendBool(b, selSetIsAccessibilityElement, false)
+		ffi.SendID(holder, selAddSubview, b)
 		v.menuButton = b
 	}
-	v.menuButton.Send(sel("setMenu:"), v.surface.menuOf(entries))
+	ffi.SendID(v.menuButton, sel("setMenu:"), v.surface.menuOf(entries))
 }
 
 // dropMenu takes v's menu button away.
@@ -48,23 +49,22 @@ func (v *view) dropMenu() {
 	if v.menuButton == 0 {
 		return
 	}
-	v.menuButton.Send(sel("setMenu:"), objc.ID(0))
-	v.menuButton.Send(selRemoveFromSuperview)
-	v.menuButton.Send(selRelease)
+	ffi.SendID(v.menuButton, sel("setMenu:"), objc.ID(0))
+	ffi.Send(v.menuButton, selRemoveFromSuperview)
+	ffi.Send(v.menuButton, selRelease)
 	v.menuButton = 0
 }
 
 // keepMenuOrder lists a menu's elements in their order even when it opens upward, where UIKit has the setting (iOS 16 and later).
 func keepMenuOrder(button objc.ID) {
-	if objc.Send[bool](button, sel("respondsToSelector:"), sel("setPreferredMenuElementOrder:")) {
-		button.Send(sel("setPreferredMenuElementOrder:"), menuElementOrderFixed)
+	if ffi.GetBoolOfSel(button, sel("respondsToSelector:"), sel("setPreferredMenuElementOrder:")) {
+		ffi.SendInt(button, sel("setPreferredMenuElementOrder:"), menuElementOrderFixed)
 	}
 }
 
 // menuOf makes the UIMenu of entries: a separator splits them into sections shown in place, a submenu is a UIMenu of its own, and an item with an ID reports it when chosen.
 func (s *surface) menuOf(entries []driver.MenuEntry) objc.ID {
-	return objc.ID(apple.Class("UIMenu")).Send(sel("menuWithTitle:image:identifier:options:children:"),
-		apple.NSString(""), objc.ID(0), objc.ID(0), uint(0), s.menuElements(entries))
+	return ffi.GetIDOfIDIDIDUintID(objc.ID(apple.Class("UIMenu")), sel("menuWithTitle:image:identifier:options:children:"), apple.NSString(""), objc.ID(0), objc.ID(0), uint(0), s.menuElements(entries))
 }
 
 func (s *surface) menuElements(entries []driver.MenuEntry) objc.ID {
@@ -72,10 +72,9 @@ func (s *surface) menuElements(entries []driver.MenuEntry) objc.ID {
 	if len(sections) == 1 {
 		return s.menuSection(sections[0])
 	}
-	out := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	out := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	for _, sec := range sections {
-		out.Send(sel("addObject:"), objc.ID(apple.Class("UIMenu")).Send(sel("menuWithTitle:image:identifier:options:children:"),
-			apple.NSString(""), objc.ID(0), objc.ID(0), menuOptionsDisplayInline, s.menuSection(sec)))
+		ffi.SendID(out, sel("addObject:"), ffi.GetIDOfIDIDIDUintID(objc.ID(apple.Class("UIMenu")), sel("menuWithTitle:image:identifier:options:children:"), apple.NSString(""), objc.ID(0), objc.ID(0), menuOptionsDisplayInline, s.menuSection(sec)))
 	}
 	return out
 }
@@ -97,12 +96,11 @@ func menuSections(entries []driver.MenuEntry) [][]driver.MenuEntry {
 }
 
 func (s *surface) menuSection(entries []driver.MenuEntry) objc.ID {
-	out := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	out := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	for _, e := range entries {
 		if len(e.Items) > 0 {
-			sub := objc.ID(apple.Class("UIMenu")).Send(sel("menuWithTitle:image:identifier:options:children:"),
-				apple.NSString(e.Label), objc.ID(0), objc.ID(0), uint(0), s.menuElements(e.Items))
-			out.Send(sel("addObject:"), sub)
+			sub := ffi.GetIDOfIDIDIDUintID(objc.ID(apple.Class("UIMenu")), sel("menuWithTitle:image:identifier:options:children:"), apple.NSString(e.Label), objc.ID(0), objc.ID(0), uint(0), s.menuElements(e.Items))
+			ffi.SendID(out, sel("addObject:"), sub)
 			continue
 		}
 		id := e.ID
@@ -111,19 +109,18 @@ func (s *surface) menuSection(entries []driver.MenuEntry) objc.ID {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventMenu, Count: id})
 			}
 		})
-		action := objc.ID(apple.Class("UIAction")).Send(sel("actionWithTitle:image:identifier:handler:"),
-			apple.NSString(e.Label), objc.ID(0), objc.ID(0), handler)
+		action := ffi.GetIDOfIDIDIDBlock(objc.ID(apple.Class("UIAction")), sel("actionWithTitle:image:identifier:handler:"), apple.NSString(e.Label), objc.ID(0), objc.ID(0), handler)
 		handler.Release()
 		if e.Subtitle != "" {
-			action.Send(sel("setSubtitle:"), apple.NSString(e.Subtitle))
+			ffi.SendID(action, sel("setSubtitle:"), apple.NSString(e.Subtitle))
 		}
 		if e.Disabled || id == 0 {
-			action.Send(sel("setAttributes:"), menuElementAttributeDisabled)
+			ffi.SendUint(action, sel("setAttributes:"), menuElementAttributeDisabled)
 		}
 		if e.Checked {
-			action.Send(sel("setState:"), menuElementStateOn)
+			ffi.SendInt(action, sel("setState:"), menuElementStateOn)
 		}
-		out.Send(sel("addObject:"), action)
+		ffi.SendID(out, sel("addObject:"), action)
 	}
 	return out
 }

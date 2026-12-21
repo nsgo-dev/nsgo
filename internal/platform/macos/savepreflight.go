@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -23,15 +24,15 @@ type savePanelPreflight struct {
 
 func (p *savePanelPreflight) delegate(panel objc.ID) objc.ID {
 	if classSavePanelDelegate == 0 {
-		protocol := objc.GetProtocol("NSOpenSavePanelDelegate")
+		protocol := ffi.GetProtocol("NSOpenSavePanelDelegate")
 		classSavePanelDelegate = register("NsgoSavePanelDelegate", apple.Class("NSObject"), []*objc.Protocol{protocol}, []objc.MethodDef{{
 			Cmd: sel("panel:validateURL:error:"),
 			Fn:  validateSaveURL,
 		}})
 	}
-	delegate := objc.ID(classSavePanelDelegate).Send(selNew)
+	delegate := ffi.GetID(objc.ID(classSavePanelDelegate), selNew)
 	savePanelDelegates[delegate] = p
-	panel.Send(selSetDelegate, delegate)
+	ffi.SendID(panel, selSetDelegate, delegate)
 	return delegate
 }
 
@@ -39,7 +40,7 @@ func (p *savePanelPreflight) delegate(panel objc.ID) objc.ID {
 // editable when the delegate returns false.
 func validateSaveURL(self objc.ID, _ objc.SEL, _ objc.ID, url objc.ID, outError *objc.ID) bool {
 	p := savePanelDelegates[self]
-	path := apple.GoString(url.Send(sel("path")))
+	path := apple.GoString(ffi.GetID(url, sel("path")))
 	p.attempt++
 	p.s.checkingSave.Store(true)
 	approved, reason := p.s.saves.Check(p.id, p.attempt, path, p.s.engine.Dispatch)
@@ -53,8 +54,8 @@ func validateSaveURL(self objc.ID, _ objc.SEL, _ objc.ID, url objc.ID, outError 
 	}
 	p.refusal = driver.Event{Kind: driver.EventFiles, Count: p.id, Data: path, Text: reason}
 	if outError != nil {
-		message := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), apple.NSString(reason), apple.NSString("NSLocalizedDescription"))
-		*outError = objc.ID(apple.Class("NSError")).Send(sel("errorWithDomain:code:userInfo:"), apple.NSString("NSGoSavePreflight"), 1, message)
+		message := ffi.GetIDOfIDID(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), apple.NSString(reason), apple.NSString("NSLocalizedDescription"))
+		*outError = ffi.GetIDOfIDIntID(objc.ID(apple.Class("NSError")), sel("errorWithDomain:code:userInfo:"), apple.NSString("NSGoSavePreflight"), 1, message)
 	}
 	return false
 }

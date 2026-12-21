@@ -7,6 +7,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const (
@@ -58,7 +59,7 @@ func DimFlashingLightsEnabled() bool {
 // ObserveMediaAccessibility calls changed on the main thread whenever MediaAccessibility reports caption or flashing-light preference changes, until the returned function stops it.
 func ObserveMediaAccessibility(changed func()) func() {
 	loadMediaAccessibility()
-	center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 	refresh := func(objc.ID) { changed() }
 	stopCaptions := Observe(center, Global(mediaAccessibilityPath, "kMACaptionAppearanceSettingsChangedNotification"), refresh)
 	stopFlashing := Observe(center, Global(mediaAccessibilityPath, "kMADimFlashingLightsChangedNotification"), refresh)

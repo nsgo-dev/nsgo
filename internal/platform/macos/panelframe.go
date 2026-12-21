@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const panelRadius = 12.0
@@ -18,11 +19,11 @@ func panelRounded(size apple.CGSize) bool {
 }
 
 func setPanelTitlebar(w objc.ID) {
-	w.Send(sel("setTitlebarAppearsTransparent:"), true)
-	w.Send(sel("setTitleVisibility:"), titleHidden)
+	ffi.SendBool(w, sel("setTitlebarAppearsTransparent:"), true)
+	ffi.SendInt(w, sel("setTitleVisibility:"), titleHidden)
 	for i := range 3 {
-		if b := w.Send(selStandardButton, i); b != 0 {
-			b.Send(selSetHidden, true)
+		if b := ffi.GetIDOfInt(w, selStandardButton, i); b != 0 {
+			ffi.SendBool(b, selSetHidden, true)
 		}
 	}
 }
@@ -30,8 +31,8 @@ func setPanelTitlebar(w objc.ID) {
 // panelVisible includes covered panels, whose frame clock can still settle
 // via its existing stall timer, but not panels hidden along with the app.
 func (s *surface) panelVisible() bool {
-	return objc.Send[bool](s.window, sel("isVisible")) &&
-		!objc.Send[bool](s.window, sel("isMiniaturized")) && !objc.Send[bool](nsApp(), sel("isHidden"))
+	return ffi.GetBool(s.window, sel("isVisible")) &&
+		!ffi.GetBool(s.window, sel("isMiniaturized")) && !ffi.GetBool(nsApp(), sel("isHidden"))
 }
 
 func (s *surface) setPanelFrame(frame apple.CGRect, animated bool, now time.Time) {
@@ -40,7 +41,7 @@ func (s *surface) setPanelFrame(frame apple.CGRect, animated bool, now time.Time
 			return driver.Bounds{Origin: driver.Point{X: driver.Points(r.Origin.X), Y: driver.Points(r.Origin.Y)},
 				Size: driver.Size{Width: driver.Points(r.Size.Width), Height: driver.Points(r.Size.Height)}}
 		}
-		if s.panelMotion.Start(bounds(objc.Send[apple.CGRect](s.window, sel("frame"))), bounds(frame), now) {
+		if s.panelMotion.Start(bounds(ffi.GetRect(s.window, sel("frame"))), bounds(frame), now) {
 			s.startTicking()
 			return
 		}
@@ -68,12 +69,12 @@ func (s *surface) stepPanelFrame(now time.Time) {
 // out or pick against these intermediate geometries.
 func (s *surface) applyPanelFrame(frame apple.CGRect) {
 	w := s.window
-	current := objc.Send[apple.CGRect](w, sel("frame"))
+	current := ffi.GetRect(w, sel("frame"))
 	if frame == current {
 		return
 	}
 	if frame.Size == current.Size {
-		w.Send(selSetFrameOrigin, frame.Origin)
+		ffi.SendPoint(w, selSetFrameOrigin, frame.Origin)
 		s.pointer.tested = false
 		s.queuePanelRepick()
 		if !s.closed {
@@ -81,53 +82,53 @@ func (s *surface) applyPanelFrame(frame apple.CGRect) {
 		}
 		return
 	}
-	before := objc.Send[apple.CGRect](s.native, selBounds).Size
+	before := ffi.GetRect(s.native, selBounds).Size
 	s.settingPanelFrame = true
 	var key bool
 	var responder objc.ID
 	if !s.transparent {
-		mask := objc.Send[uint](w, selStyleMask)
+		mask := ffi.GetUint(w, selStyleMask)
 		style := mask &^ panelTitleStyle
 		if panelRounded(frame.Size) {
 			style |= panelTitleStyle
 		}
 		if style != mask {
-			key = objc.Send[bool](w, sel("isKeyWindow"))
-			responder = w.Send(sel("firstResponder")).Send(sel("retain"))
+			key = ffi.GetBool(w, sel("isKeyWindow"))
+			responder = ffi.GetID(ffi.GetID(w, sel("firstResponder")), sel("retain"))
 			radius := 0.0
 			if style&styleTitled != 0 {
 				// Grow the borderless frame before asking AppKit to title it.
-				w.Send(sel("setFrame:display:"), frame, false)
-				w.Send(sel("setStyleMask:"), style)
+				ffi.SendRectBool(w, sel("setFrame:display:"), frame, false)
+				ffi.SendUint(w, sel("setStyleMask:"), style)
 				setPanelTitlebar(w)
 				radius = panelRadius
 			} else {
 				// Remove the titled frame before it can clamp the smaller size.
-				w.Send(sel("setStyleMask:"), style)
+				ffi.SendUint(w, sel("setStyleMask:"), style)
 			}
 			apple.WithoutAnimation(func() {
-				s.native.Send(selLayer).Send(selSetCornerRadius, radius)
+				ffi.SendFloat(ffi.GetID(s.native, selLayer), selSetCornerRadius, radius)
 			})
 		}
 	}
-	w.Send(sel("setFrame:display:"), frame, false)
-	if key && !objc.Send[bool](w, sel("isKeyWindow")) {
-		w.Send(sel("makeKeyWindow"))
+	ffi.SendRectBool(w, sel("setFrame:display:"), frame, false)
+	if key && !ffi.GetBool(w, sel("isKeyWindow")) {
+		ffi.Send(w, sel("makeKeyWindow"))
 	}
 	if responder != 0 {
-		if responder != w.Send(sel("firstResponder")) {
-			w.Send(sel("makeFirstResponder:"), responder)
+		if responder != ffi.GetID(w, sel("firstResponder")) {
+			ffi.SendID(w, sel("makeFirstResponder:"), responder)
 		}
-		responder.Send(selRelease)
+		ffi.Send(responder, selRelease)
 	}
 	s.settingPanelFrame = false
 	s.pointer.tested = false
 	s.queuePanelRepick()
-	if size := objc.Send[apple.CGRect](s.native, selBounds).Size; size != before && s.engine != nil {
+	if size := ffi.GetRect(s.native, selBounds).Size; size != before && s.engine != nil {
 		s.resize(driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)})
 	}
 	if !s.closed {
-		w.Send(sel("displayIfNeeded"))
+		ffi.Send(w, sel("displayIfNeeded"))
 		s.refresh()
 	}
 }
@@ -157,7 +158,7 @@ func (s *surface) pickPresentedPanel(linked bool) {
 	if linked && s.link != 0 {
 		// A tick queued before the resize can run just after it. The
 		// link's timestamp is when the previous frame was displayed.
-		presented = time.Duration(objc.Send[float64](s.link, selTimestamp) * float64(time.Second))
+		presented = time.Duration(ffi.GetFloat(s.link, selTimestamp) * float64(time.Second))
 	} else {
 		presented = now - time.Second/60
 	}
@@ -182,7 +183,7 @@ func (s *surface) repickPanel() {
 // pickPanel reports whether native hit testing settled yet. The bounded wait
 // is only for frame changes, never for a pointer event.
 func (s *surface) pickPanel(at apple.CGPoint, settling bool) bool {
-	up := s.native.Send(selSuperview)
+	up := ffi.GetID(s.native, selSuperview)
 	if up == 0 {
 		return true
 	}
@@ -201,15 +202,15 @@ func (s *surface) pickPanel(at apple.CGPoint, settling bool) bool {
 	if hit != 0 {
 		// Use the same shape and z-order as mouse-down, including
 		// transparent windows that the pointer passes through.
-		point := objc.Send[apple.CGPoint](s.window, sel("convertPointToScreen:"), at)
+		point := ffi.GetPointOfPoint(s.window, sel("convertPointToScreen:"), at)
 		window := objc.ID(apple.Class("NSWindow"))
 		atPoint := sel("windowNumberAtPoint:belowWindowWithWindowNumber:")
-		number := objc.Send[int](s.window, sel("windowNumber"))
-		front := objc.Send[int](window, atPoint, point, 0)
+		number := ffi.GetInt(s.window, sel("windowNumber"))
+		front := ffi.GetIntOfPointInt(window, atPoint, point, 0)
 		if front != number {
 			// If the hit is already below this panel, no window covers
 			// it. The server may still be publishing the panel's region.
-			if settling && objc.Send[int](window, atPoint, point, number) == front {
+			if settling && ffi.GetIntOfPointInt(window, atPoint, point, number) == front {
 				return false
 			}
 			hit = 0

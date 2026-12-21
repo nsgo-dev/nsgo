@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type shaderOps struct {
@@ -156,7 +157,7 @@ func (*surface) EnableVideo() {
 			av.Dispatch = v.report
 			av.Parent = s.viewController()
 			v.video = av
-			v.native.Send(sel("setClipsToBounds:"), true)
+			ffi.SendBool(v.native, sel("setClipsToBounds:"), true)
 			s.videos = append(s.videos, v)
 		},
 		configure: func(v *view, c *driver.VideoConfig) {

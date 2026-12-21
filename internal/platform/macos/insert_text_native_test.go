@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestInputInsertTextAndNativeUndo runs a live AppKit window with controlled
@@ -113,12 +114,12 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 			for time.Now().Before(deadline) {
 				main(func() {
 					for s := range surfaces {
-						if s.window != 0 && strings.HasPrefix(apple.GoString(s.window.Send(sel("title"))), title) {
+						if s.window != 0 && strings.HasPrefix(apple.GoString(ffi.GetID(s.window, sel("title"))), title) {
 							live = s
 						}
 					}
 					if live != nil {
-						last = apple.GoString(live.window.Send(sel("title")))
+						last = apple.GoString(ffi.GetID(live.window, sel("title")))
 					}
 				})
 				if last == want {
@@ -175,16 +176,16 @@ func TestInputInsertTextAndNativeUndo(t *testing.T) {
 		setPasteboard := func(s string) {
 			main(func() {
 				pb := generalPasteboard()
-				pb.Send(sel("clearContents"))
-				pb.Send(sel("setString:forType:"), apple.NSString(s), apple.NSString(pasteboardText))
+				ffi.Send(pb, sel("clearContents"))
+				ffi.SendIDID(pb, sel("setString:forType:"), apple.NSString(s), apple.NSString(pasteboardText))
 			})
 		}
 		choose := func(role driver.MenuRole) (err error) {
 			main(func() {
-				edit := nsApp().Send(sel("mainMenu")).Send(selItemAtIndex, 0).Send(sel("submenu"))
-				for i := range objc.Send[int](edit, sel("numberOfItems")) {
-					if it := edit.Send(selItemAtIndex, i); live.roleFallback[uint32(objc.Send[int](it, sel("tag")))] == role {
-						edit.Send(sel("performActionForItemAtIndex:"), i)
+				edit := ffi.GetID(ffi.GetIDOfInt(ffi.GetID(nsApp(), sel("mainMenu")), selItemAtIndex, 0), sel("submenu"))
+				for i := range ffi.GetInt(edit, sel("numberOfItems")) {
+					if it := ffi.GetIDOfInt(edit, selItemAtIndex, i); live.roleFallback[uint32(ffi.GetInt(it, sel("tag")))] == role {
+						ffi.SendInt(edit, sel("performActionForItemAtIndex:"), i)
 						return
 					}
 				}
@@ -596,29 +597,28 @@ func TestInputInsertTextSingleEventSet(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			onMain(func() {
 				loadAppKit()
-				window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-					apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-				window.Send(sel("setReleasedWhenClosed:"), false)
-				defer window.Send(selRelease)
-				root := window.Send(sel("contentView"))
+				window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+				ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+				defer ffi.Send(window, selRelease)
+				root := ffi.GetID(window, sel("contentView"))
 
 				s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 				v := s.create(driver.KindInput, 1)
 				s.views[v.id] = v
 				defer func() {
-					window.Send(selMakeFirstResponer, objc.ID(0))
+					ffi.SendID(window, selMakeFirstResponer, objc.ID(0))
 					s.delete(v, false)
 				}()
 
-				root.Send(selAddSubview, v.native)
-				v.native.Send(selSetFrame, apple.Rect(0, 0, 320, 120))
+				ffi.SendID(root, selAddSubview, v.native)
+				ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 320, 120))
 				cfg := driver.InputConfig{
 					Multiline: tc.multiline,
 					Style:     driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
 					Content:   driver.Bounds{Size: driver.Size{Width: 320, Height: 120}},
 				}
 				v.configure(&cfg)
-				v.native.Send(sel("layoutSubtreeIfNeeded"))
+				ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 
 				var events []driver.Event
 				v.input.fs.Events = driver.EventMask(^uint64(0))
@@ -667,11 +667,11 @@ func TestInputInsertTextSingleEventSet(t *testing.T) {
 				if e == 0 {
 					t.Fatal("focused input has no active editor")
 				}
-				um := e.Send(sel("undoManager"))
-				if um == 0 || !objc.Send[bool](um, sel("canUndo")) {
+				um := ffi.GetID(e, sel("undoManager"))
+				if um == 0 || !ffi.GetBool(um, sel("canUndo")) {
 					t.Fatal("editor undoManager cannot undo insertText edit")
 				}
-				um.Send(sel("undo"))
+				ffi.Send(um, sel("undo"))
 				if got := v.input.text(); got != "Hello world" {
 					t.Fatalf("text after undo = %q, want %q", got, "Hello world")
 				}

@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
@@ -85,9 +86,9 @@ func (s *surface) savePhoto(r driver.SaveRequest, id uint32) {
 		}
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		shared := libraryClass.Send(sel("sharedPhotoLibrary"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		shared := ffi.GetID(libraryClass, sel("sharedPhotoLibrary"))
 		creationClass := objc.ID(apple.Class("PHAssetCreationRequest"))
 		optionsClass := objc.ID(apple.Class("PHAssetResourceCreationOptions"))
 		if shared == 0 || creationClass == 0 || optionsClass == 0 {
@@ -97,21 +98,21 @@ func (s *surface) savePhoto(r driver.SaveRequest, id uint32) {
 		}
 		var localID atomic.Pointer[string]
 		changes := objcblock.New(func(objc.Block) {
-			request := creationClass.Send(sel("creationRequestForAsset"))
+			request := ffi.GetID(creationClass, sel("creationRequestForAsset"))
 			if request == 0 {
 				return
 			}
-			if placeholder := request.Send(sel("placeholderForCreatedAsset")); placeholder != 0 {
-				if raw := placeholder.Send(sel("localIdentifier")); raw != 0 {
+			if placeholder := ffi.GetID(request, sel("placeholderForCreatedAsset")); placeholder != 0 {
+				if raw := ffi.GetID(placeholder, sel("localIdentifier")); raw != 0 {
 					s := apple.GoString(raw)
 					localID.Store(&s)
 				}
 			}
-			options := optionsClass.Send(selAlloc).Send(sel("init"))
-			options.Send(sel("setOriginalFilename:"), apple.NSString(r.Name))
-			url := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(path))
-			request.Send(sel("addResourceWithType:fileURL:options:"), phResourceTypePhoto, url, options)
-			options.Send(sel("release"))
+			options := ffi.GetID(ffi.GetID(optionsClass, selAlloc), sel("init"))
+			ffi.SendID(options, sel("setOriginalFilename:"), apple.NSString(r.Name))
+			url := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(path))
+			ffi.SendIntIDID(request, sel("addResourceWithType:fileURL:options:"), int(phResourceTypePhoto), url, options)
+			ffi.Send(options, sel("release"))
 		})
 		completed := objcblock.New(func(_ objc.Block, success bool, err objc.ID) {
 			os.RemoveAll(filepath.Dir(path))
@@ -125,23 +126,23 @@ func (s *surface) savePhoto(r driver.SaveRequest, id uint32) {
 			if !success {
 				message = "the photo library could not save the image"
 				if err != 0 {
-					if desc := apple.GoString(err.Send(sel("localizedDescription"))); desc != "" {
+					if desc := apple.GoString(ffi.GetID(err, sel("localizedDescription"))); desc != "" {
 						message = desc
 					}
 				}
 			}
 			answer(success, identifier, message)
 		})
-		shared.Send(sel("performChanges:completionHandler:"), changes, completed)
+		ffi.SendBlockBlock(shared, sel("performChanges:completionHandler:"), changes, completed)
 		changes.Release()
 		completed.Release()
 	}
-	status := objc.Send[int64](libraryClass, sel("authorizationStatusForAccessLevel:"), phAccessLevelAddOnly)
+	status := int64(ffi.GetIntOfInt(libraryClass, sel("authorizationStatusForAccessLevel:"), int(phAccessLevelAddOnly)))
 	if status != phAuthNotDetermined {
 		go write(status)
 		return
 	}
 	permission := objcblock.New(func(_ objc.Block, status int64) { go write(status) })
-	libraryClass.Send(sel("requestAuthorizationForAccessLevel:handler:"), phAccessLevelAddOnly, permission)
+	ffi.SendIntBlock(libraryClass, sel("requestAuthorizationForAccessLevel:handler:"), int(phAccessLevelAddOnly), permission)
 	permission.Release()
 }

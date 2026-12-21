@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestDirectionMirrorsUIKitControls verifies in a real UIWindow on the iOS
@@ -26,53 +27,53 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 		if classView == 0 {
 			loadUIKit()
 		}
-		appearance := objc.ID(apple.Class("UIView")).Send(sel("appearance"))
-		origAppearance := objc.Send[int](appearance, sel("semanticContentAttribute"))
-		defer appearance.Send(selSetSemantic, origAppearance)
+		appearance := ffi.GetID(objc.ID(apple.Class("UIView")), sel("appearance"))
+		origAppearance := ffi.GetInt(appearance, sel("semanticContentAttribute"))
+		defer ffi.SendInt(appearance, selSetSemantic, origAppearance)
 
-		win := objc.ID(apple.Class("UIWindow")).Send(selAlloc).Send(selInitWithFrame, apple.Rect(0, 0, 390, 844))
-		defer win.Send(selRelease)
-		rootVC := objc.ID(apple.Class("UIViewController")).Send(selNew)
-		defer rootVC.Send(selRelease)
-		win.Send(sel("setRootViewController:"), rootVC)
-		win.Send(sel("makeKeyAndVisible"))
+		win := ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("UIWindow")), selAlloc), selInitWithFrame, apple.Rect(0, 0, 390, 844))
+		defer ffi.Send(win, selRelease)
+		rootVC := ffi.GetID(objc.ID(apple.Class("UIViewController")), selNew)
+		defer ffi.Send(rootVC, selRelease)
+		ffi.SendID(win, sel("setRootViewController:"), rootVC)
+		ffi.Send(win, sel("makeKeyAndVisible"))
 
 		// The switch, the tab bar and the navigation bar report to the engine as they are made and laid out, so the surfaces need a running one: an Engine's zero value has no runner to dispatch to.
 		eng := engine.Start(idlePlatform{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
 		defer eng.Close()
 		s := &surface{
-			native:   objc.ID(classView).Send(selAlloc).Send(selInitWithFrame, apple.Rect(0, 0, 390, 844)),
+			native:   ffi.GetIDOfRect(ffi.GetID(objc.ID(classView), selAlloc), selInitWithFrame, apple.Rect(0, 0, 390, 844)),
 			views:    make([]*view, 10),
 			engine:   eng,
 			animator: driver.NewAnimator(func(driver.Event) {}),
 			slides:   map[*view]*slide{},
 		}
-		defer s.native.Send(selRelease)
+		defer ffi.Send(s.native, selRelease)
 		defer s.releaseSpareBar()
-		rootVC.Send(sel("view")).Send(selAddSubview, s.native)
+		ffi.SendID(ffi.GetID(rootVC, sel("view")), selAddSubview, s.native)
 
 		// Build a tree: root (1) -> single-line input (2), multiline input (3),
 		// UISwitch (4), UITabBar (5), stack (6) -> screen with UINavigationBar (7).
 		root := s.create(driver.KindView, 1)
 		s.views[1] = root
-		root.native.Send(selSetFrame, apple.Rect(0, 0, 390, 844))
-		s.native.Send(selAddSubview, root.native)
+		ffi.SendRect(root.native, selSetFrame, apple.Rect(0, 0, 390, 844))
+		ffi.SendID(s.native, selAddSubview, root.native)
 		s.root = 1
 
 		single := s.create(driver.KindInput, 2)
 		s.views[2] = single
-		single.native.Send(selSetFrame, apple.Rect(16, 120, 358, 44))
-		root.native.Send(selAddSubview, single.native)
+		ffi.SendRect(single.native, selSetFrame, apple.Rect(16, 120, 358, 44))
+		ffi.SendID(root.native, selAddSubview, single.native)
 
 		multi := s.create(driver.KindInput, 3)
 		s.views[3] = multi
-		multi.native.Send(selSetFrame, apple.Rect(16, 180, 358, 80))
-		root.native.Send(selAddSubview, multi.native)
+		ffi.SendRect(multi.native, selSetFrame, apple.Rect(16, 180, 358, 80))
+		ffi.SendID(root.native, selAddSubview, multi.native)
 
 		swView := s.create(driver.KindView, 4)
 		s.views[4] = swView
-		swView.native.Send(selSetFrame, apple.Rect(16, 280, 51, 31))
-		root.native.Send(selAddSubview, swView.native)
+		ffi.SendRect(swView.native, selSetFrame, apple.Rect(16, 280, 51, 31))
+		ffi.SendID(root.native, selAddSubview, swView.native)
 		s.configureNative(swView, &driver.NativeConfig{
 			Component: driver.SwitchComponent,
 			Props:     map[string]any{"checked": true},
@@ -80,8 +81,8 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 
 		tabView := s.create(driver.KindView, 5)
 		s.views[5] = tabView
-		tabView.native.Send(selSetFrame, apple.Rect(0, 760, 390, 49))
-		root.native.Send(selAddSubview, tabView.native)
+		ffi.SendRect(tabView.native, selSetFrame, apple.Rect(0, 760, 390, 49))
+		ffi.SendID(root.native, selAddSubview, tabView.native)
 		s.configureNative(tabView, &driver.NativeConfig{
 			Component: driver.TabBarComponent,
 			Props: map[string]any{
@@ -95,13 +96,13 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 
 		stack := s.create(driver.KindView, 6)
 		s.views[6] = stack
-		stack.native.Send(selSetFrame, apple.Rect(0, 0, 390, 100))
-		root.native.Send(selAddSubview, stack.native)
+		ffi.SendRect(stack.native, selSetFrame, apple.Rect(0, 0, 390, 100))
+		ffi.SendID(root.native, selAddSubview, stack.native)
 
 		screen := s.create(driver.KindView, 7)
 		s.views[7] = screen
-		screen.native.Send(selSetFrame, apple.Rect(0, 0, 390, 100))
-		stack.native.Send(selAddSubview, screen.native)
+		ffi.SendRect(screen.native, selSetFrame, apple.Rect(0, 0, 390, 100))
+		ffi.SendID(stack.native, selAddSubview, screen.native)
 		s.configureScreen(screen, &driver.ScreenConfig{
 			Title:        "Details",
 			BackTitle:    "Back",
@@ -134,18 +135,18 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 		checkTree := func(v objc.ID, wantSem, wantEff int) error {
 			var walk func(objc.ID) error
 			walk = func(node objc.ID) error {
-				if got := objc.Send[int](node, sel("semanticContentAttribute")); got != wantSem {
+				if got := ffi.GetInt(node, sel("semanticContentAttribute")); got != wantSem {
 					return fmt.Errorf("view %s semanticContentAttribute = %d, want %d",
-						apple.GoString(node.Send(sel("description"))), got, wantSem)
+						apple.GoString(ffi.GetID(node, sel("description"))), got, wantSem)
 				}
-				if got := objc.Send[int](node, sel("effectiveUserInterfaceLayoutDirection")); got != wantEff {
+				if got := ffi.GetInt(node, sel("effectiveUserInterfaceLayoutDirection")); got != wantEff {
 					return fmt.Errorf("view %s effectiveUserInterfaceLayoutDirection = %d, want %d",
-						apple.GoString(node.Send(sel("description"))), got, wantEff)
+						apple.GoString(ffi.GetID(node, sel("description"))), got, wantEff)
 				}
-				subs := node.Send(sel("subviews"))
-				n := objc.Send[uint](subs, sel("count"))
+				subs := ffi.GetID(node, sel("subviews"))
+				n := ffi.GetUint(subs, sel("count"))
 				for i := range n {
-					if err := walk(subs.Send(sel("objectAtIndex:"), i)); err != nil {
+					if err := walk(ffi.GetIDOfUint(subs, sel("objectAtIndex:"), i)); err != nil {
 						return err
 					}
 				}
@@ -156,16 +157,16 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 
 		// tabButtonXs returns the laid-out origin.x of each UITabBarButton subview in tabBar.
 		tabButtonXs := func(bar objc.ID) []float64 {
-			bar.Send(sel("setNeedsLayout"))
-			bar.Send(sel("layoutIfNeeded"))
+			ffi.Send(bar, sel("setNeedsLayout"))
+			ffi.Send(bar, sel("layoutIfNeeded"))
 			var xs []float64
-			subs := bar.Send(sel("subviews"))
-			n := objc.Send[uint](subs, sel("count"))
+			subs := ffi.GetID(bar, sel("subviews"))
+			n := ffi.GetUint(subs, sel("count"))
 			for i := range n {
-				sub := subs.Send(sel("objectAtIndex:"), i)
-				cls := apple.GoString(sub.Send(sel("class")).Send(sel("description")))
+				sub := ffi.GetIDOfUint(subs, sel("objectAtIndex:"), i)
+				cls := apple.GoString(ffi.GetID(ffi.GetID(sub, sel("class")), sel("description")))
 				if strings.Contains(cls, "TabBarButton") {
-					xs = append(xs, objc.Send[apple.CGRect](sub, sel("frame")).Origin.X)
+					xs = append(xs, ffi.GetRect(sub, sel("frame")).Origin.X)
 				}
 			}
 			return xs
@@ -179,33 +180,33 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 				wantSem, wantEff = semanticRTL, 1
 				wantAlign, wantWriting, wantEdge = uiAlignRight, writingRTL, uint(8) // UIRectEdgeRight
 			}
-			if got := objc.Send[int](appearance, sel("semanticContentAttribute")); got != wantSem {
+			if got := ffi.GetInt(appearance, sel("semanticContentAttribute")); got != wantSem {
 				t.Errorf("UIView.appearance semanticContentAttribute = %d, want %d (rtl=%v)", got, wantSem, rtl)
 			}
 			if err := checkTree(s.native, wantSem, wantEff); err != nil {
 				t.Errorf("rtl=%v: %v", rtl, err)
 			}
-			if got := objc.Send[int](single.input.field, sel("textAlignment")); got != wantAlign {
+			if got := ffi.GetInt(single.input.field, sel("textAlignment")); got != wantAlign {
 				t.Errorf("UITextField textAlignment = %d, want %d (rtl=%v)", got, wantAlign, rtl)
 			}
-			if got := objc.Send[int](multi.input.field, sel("textAlignment")); got != wantAlign {
+			if got := ffi.GetInt(multi.input.field, sel("textAlignment")); got != wantAlign {
 				t.Errorf("UITextView textAlignment = %d, want %d (rtl=%v)", got, wantAlign, rtl)
 			}
-			if got := objc.Send[int](multi.input.label, sel("textAlignment")); got != wantAlign {
+			if got := ffi.GetInt(multi.input.label, sel("textAlignment")); got != wantAlign {
 				t.Errorf("UITextView placeholder textAlignment = %d, want %d (rtl=%v)", got, wantAlign, rtl)
 			}
 			if a := textAttrs(); a.paragraph != 0 {
-				para := multi.input.field.Send(sel("typingAttributes")).Send(sel("objectForKey:"), a.paragraph)
+				para := ffi.GetIDOfID(ffi.GetID(multi.input.field, sel("typingAttributes")), sel("objectForKey:"), a.paragraph)
 				if para == 0 {
 					t.Errorf("UITextView typingAttributes missing paragraph style (rtl=%v)", rtl)
-				} else if got := objc.Send[int](para, sel("baseWritingDirection")); got != wantWriting {
+				} else if got := ffi.GetInt(para, sel("baseWritingDirection")); got != wantWriting {
 					t.Errorf("UITextView baseWritingDirection = %d, want %d (rtl=%v)", got, wantWriting, rtl)
 				}
 			}
 			if screen.bar == nil || screen.bar.edge == 0 {
 				t.Fatalf("screen missing swipe-back gesture")
 			}
-			if got := objc.Send[uint](screen.bar.edge, sel("edges")); got != wantEdge {
+			if got := ffi.GetUint(screen.bar.edge, sel("edges")); got != wantEdge {
 				t.Errorf("swipe-back edges = %d, want %d (rtl=%v)", got, wantEdge, rtl)
 			}
 			sl := &slide{stack: stack}
@@ -220,11 +221,9 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 					t.Errorf("LTR UITabBar button Xs = %v, want item 0 left of item 1", xs)
 				}
 			}
-			alert := objc.ID(apple.Class("UIAlertController")).Send(
-				sel("alertControllerWithTitle:message:preferredStyle:"),
-				apple.NSString("Title"), apple.NSString("Body"), 1)
-			s.directTree(alert.Send(sel("view")))
-			if got := objc.Send[int](alert.Send(sel("view")), sel("semanticContentAttribute")); got != wantSem {
+			alert := ffi.GetIDOfIDIDInt(objc.ID(apple.Class("UIAlertController")), sel("alertControllerWithTitle:message:preferredStyle:"), apple.NSString("Title"), apple.NSString("Body"), 1)
+			s.directTree(ffi.GetID(alert, sel("view")))
+			if got := ffi.GetInt(ffi.GetID(alert, sel("view")), sel("semanticContentAttribute")); got != wantSem {
 				t.Errorf("UIAlertController view semanticContentAttribute = %d, want %d (rtl=%v)", got, wantSem, rtl)
 			}
 		}
@@ -251,7 +250,7 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 		if err := checkTree(single.native, semanticRTL, 1); err != nil {
 			t.Errorf("swapped multiline in RTL: %v", err)
 		}
-		if got := objc.Send[int](single.input.field, sel("textAlignment")); got != uiAlignRight {
+		if got := ffi.GetInt(single.input.field, sel("textAlignment")); got != uiAlignRight {
 			t.Errorf("swapped multiline alignment = %d, want %d", got, uiAlignRight)
 		}
 
@@ -264,17 +263,17 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 		// Phase 5: Embedded surface mirrors its own tree without changing UIView.appearance.
 		embedded := &surface{
 			embedded: true,
-			native:   objc.ID(classView).Send(selAlloc).Send(selInitWithFrame, apple.Rect(0, 0, 200, 100)),
+			native:   ffi.GetIDOfRect(ffi.GetID(objc.ID(classView), selAlloc), selInitWithFrame, apple.Rect(0, 0, 200, 100)),
 			views:    make([]*view, 4),
 			engine:   eng,
 			animator: driver.NewAnimator(func(driver.Event) {}),
 			slides:   map[*view]*slide{},
 		}
-		defer embedded.native.Send(selRelease)
-		rootVC.Send(sel("view")).Send(selAddSubview, embedded.native)
+		defer ffi.Send(embedded.native, selRelease)
+		ffi.SendID(ffi.GetID(rootVC, sel("view")), selAddSubview, embedded.native)
 		ev := embedded.create(driver.KindInput, 1)
 		embedded.views[1] = ev
-		embedded.native.Send(selAddSubview, ev.native)
+		ffi.SendID(embedded.native, selAddSubview, ev.native)
 		defer embedded.delete(ev, false)
 
 		embedded.rtl, embedded.directed = true, true
@@ -282,7 +281,7 @@ func TestDirectionMirrorsUIKitControls(t *testing.T) {
 		if err := checkTree(embedded.native, semanticRTL, 1); err != nil {
 			t.Errorf("embedded RTL surface: %v", err)
 		}
-		if got := objc.Send[int](appearance, sel("semanticContentAttribute")); got != semanticLTR {
+		if got := ffi.GetInt(appearance, sel("semanticContentAttribute")); got != semanticLTR {
 			t.Errorf("embedded RTL changed UIView.appearance to %d, want %d", got, semanticLTR)
 		}
 	})

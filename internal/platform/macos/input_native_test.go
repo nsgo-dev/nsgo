@@ -19,6 +19,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestInputMethodCommitAndSinkCandidates runs a live AppKit window with real single-line, multiline and point-wide sink core.Inputs and verifies that:
@@ -120,7 +121,7 @@ func TestInputMethodCommitAndSinkCandidates(t *testing.T) {
 			for time.Now().Before(deadline) {
 				syncMain(func() {
 					for s := range surfaces {
-						if s.window != 0 && apple.GoString(s.window.Send(sel("title"))) == title {
+						if s.window != 0 && apple.GoString(ffi.GetID(s.window, sel("title"))) == title {
 							live = s
 							break
 						}
@@ -186,8 +187,8 @@ func TestInputMethodCommitAndSinkCandidates(t *testing.T) {
 			if err := waitFor("test window active and key", func() bool {
 				var ok bool
 				syncMain(func() {
-					ok = objc.Send[bool](nsApp(), sel("isActive")) &&
-						objc.Send[bool](live.window, sel("isKeyWindow"))
+					ok = ffi.GetBool(nsApp(), sel("isActive")) &&
+						ffi.GetBool(live.window, sel("isKeyWindow"))
 				})
 				return ok
 			}); err != nil {
@@ -207,8 +208,7 @@ func TestInputMethodCommitAndSinkCandidates(t *testing.T) {
 			}
 			syncMain(func() {
 				e := viewByTestID("single").input.editor()
-				e.Send(sel("setMarkedText:selectedRange:replacementRange:"),
-					apple.NSString(message), apple.NSRange{Location: n}, apple.NSRange{Location: nsNotFound})
+				ffi.SendIDRangeRange(e, sel("setMarkedText:selectedRange:replacementRange:"), apple.NSString(message), apple.NSRange{Location: n}, apple.NSRange{Location: nsNotFound})
 			})
 			if err := waitFor("single composing", func() bool {
 				return slices.Contains(snapshot(), "single:comp:true:"+message)
@@ -250,8 +250,7 @@ func TestInputMethodCommitAndSinkCandidates(t *testing.T) {
 			}
 			syncMain(func() {
 				e := viewByTestID("multi").input.editor()
-				e.Send(sel("setMarkedText:selectedRange:replacementRange:"),
-					apple.NSString(message), apple.NSRange{Location: n}, apple.NSRange{Location: nsNotFound})
+				ffi.SendIDRangeRange(e, sel("setMarkedText:selectedRange:replacementRange:"), apple.NSString(message), apple.NSRange{Location: n}, apple.NSRange{Location: nsNotFound})
 			})
 			if err := waitFor("multi composing", func() bool {
 				return slices.Contains(snapshot(), "multi:comp:true:"+message)
@@ -276,7 +275,7 @@ func TestInputMethodCommitAndSinkCandidates(t *testing.T) {
 			syncMain(func() {
 				v := viewByTestID("multi")
 				multiText = v.input.text()
-				stillMarked = objc.Send[bool](v.input.editor(), selHasMarkedText)
+				stillMarked = ffi.GetBool(v.input.editor(), selHasMarkedText)
 			})
 			if multiText != message || stillMarked {
 				return fmt.Errorf("multiline after blur: text=%q marked=%v, want %q and unmarked", multiText, stillMarked, message)
@@ -299,12 +298,10 @@ func TestInputMethodCommitAndSinkCandidates(t *testing.T) {
 			syncMain(func() {
 				v := viewByTestID("sink")
 				e := v.input.editor()
-				e.Send(sel("setMarkedText:selectedRange:replacementRange:"),
-					apple.NSString(message), apple.NSRange{Location: n}, apple.NSRange{Location: nsNotFound})
-				e.Send(sel("scrollRangeToVisible:"), apple.NSRange{Location: n})
-				winBox := objc.Send[apple.CGRect](v.native, sel("convertRect:toView:"),
-					objc.Send[apple.CGRect](v.native, selBounds), objc.ID(0))
-				want := objc.Send[apple.CGRect](live.window, sel("convertRectToScreen:"), winBox)
+				ffi.SendIDRangeRange(e, sel("setMarkedText:selectedRange:replacementRange:"), apple.NSString(message), apple.NSRange{Location: n}, apple.NSRange{Location: nsNotFound})
+				ffi.SendRange(e, sel("scrollRangeToVisible:"), apple.NSRange{Location: n})
+				winBox := ffi.GetRectOfRectID(v.native, sel("convertRect:toView:"), ffi.GetRect(v.native, selBounds), objc.ID(0))
+				want := ffi.GetRectOfRect(live.window, sel("convertRectToScreen:"), winBox)
 				for _, r := range []apple.NSRange{
 					{Location: 0, Length: 0},
 					{Location: 0, Length: n},
@@ -312,7 +309,7 @@ func TestInputMethodCommitAndSinkCandidates(t *testing.T) {
 					{Location: n, Length: 0},
 				} {
 					var actual apple.NSRange
-					got := objc.Send[apple.CGRect](e, selFirstRectForRange, r, unsafe.Pointer(&actual))
+					got := ffi.GetRectOfRangePtr(e, selFirstRectForRange, r, unsafe.Pointer(&actual))
 					if got.Size.Height <= 0 || math.Abs(got.Origin.X-want.Origin.X) > 4 || math.Abs(got.Origin.Y-want.Origin.Y) > 6 {
 						rectErr = fmt.Errorf("sink range %+v: candidate rect %+v, want beside %+v", r, got, want)
 						return

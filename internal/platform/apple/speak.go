@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Speaking speaks text for macOS, iOS, tvOS and watchOS with AVSpeechSynthesizer: one synthesizer in the process, as there is one audio output, which speaks one utterance at a time, a new one stopping the one before. Its state is the main thread's; the delegate's reports hop there.
@@ -38,8 +39,8 @@ const (
 var (
 	ensureSpeakLoaded   = func() bool { return loadSpeak() }
 	acquireSpeakSession = holdSpeakSession
-	synthSpeak          = func(u objc.ID) { speaking.synthesizer.Send(sel("speakUtterance:"), u) }
-	synthStop           = func() { speaking.synthesizer.Send(sel("stopSpeakingAtBoundary:"), 0) } // AVSpeechBoundaryImmediate
+	synthSpeak          = func(u objc.ID) { ffi.SendID(speaking.synthesizer, sel("speakUtterance:"), u) }
+	synthStop           = func() { ffi.SendInt(speaking.synthesizer, sel("stopSpeakingAtBoundary:"), 0) } // AVSpeechBoundaryImmediate
 )
 
 // SpeakAvailable is Environment.Speak: every macOS, iOS, tvOS and watchOS NSGo runs on has AVSpeechSynthesizer, which loads only once the app speaks.
@@ -68,7 +69,7 @@ func loadSpeak() bool {
 				}
 			}
 			var protocols []*objc.Protocol
-			if p := objc.GetProtocol("AVSpeechSynthesizerDelegate"); p != nil {
+			if p := ffi.GetProtocol("AVSpeechSynthesizerDelegate"); p != nil {
 				protocols = append(protocols, p)
 			}
 			ended := func(stopped bool) func(objc.ID, objc.SEL, objc.ID, objc.ID) {
@@ -76,18 +77,18 @@ func loadSpeak() bool {
 					OnMain(func() { spoken(utterance, stopped) })
 				}
 			}
-			delegate := objc.ID(RegisterClass("NsgoSpeechSynthesizerDelegate", Class("NSObject"), protocols, []objc.MethodDef{
+			delegate := ffi.GetID(objc.ID(RegisterClass("NsgoSpeechSynthesizerDelegate", Class("NSObject"), protocols, []objc.MethodDef{
 				{Cmd: sel("speechSynthesizer:didFinishSpeechUtterance:"), Fn: ended(false)},
 				{Cmd: sel("speechSynthesizer:didCancelSpeechUtterance:"), Fn: ended(true)},
-			})).Send(sel("new"))
-			speaking.synthesizer = objc.ID(Class("AVSpeechSynthesizer")).Send(sel("new"))
+			})), sel("new"))
+			speaking.synthesizer = ffi.GetID(objc.ID(Class("AVSpeechSynthesizer")), sel("new"))
 			if speaking.synthesizer == 0 {
 				return false
 			}
-			if objc.Send[bool](speaking.synthesizer, sel("respondsToSelector:"), sel("setUsesApplicationAudioSession:")) {
-				speaking.synthesizer.Send(sel("setUsesApplicationAudioSession:"), true)
+			if ffi.GetBoolOfSel(speaking.synthesizer, sel("respondsToSelector:"), sel("setUsesApplicationAudioSession:")) {
+				ffi.SendBool(speaking.synthesizer, sel("setUsesApplicationAudioSession:"), true)
 			}
-			speaking.synthesizer.Send(sel("setDelegate:"), delegate)
+			ffi.SendID(speaking.synthesizer, sel("setDelegate:"), delegate)
 			return true
 		}()
 	})
@@ -117,7 +118,7 @@ func HandleSpeak(id uint32, r driver.SpeakRequest, dispatch func(driver.Event)) 
 			report(driver.SpeakEvent{Error: driver.SpeakAudioBusy})
 			return
 		}
-		u := objc.ID(Class("AVSpeechUtterance")).Send(sel("speechUtteranceWithString:"), NSString(r.Text)).Send(sel("retain"))
+		u := ffi.GetID(ffi.GetIDOfID(objc.ID(Class("AVSpeechUtterance")), sel("speechUtteranceWithString:"), NSString(r.Text)), sel("retain"))
 		if u == 0 {
 			if leave != nil {
 				leave()
@@ -125,9 +126,9 @@ func HandleSpeak(id uint32, r driver.SpeakRequest, dispatch func(driver.Event)) 
 			report(driver.SpeakEvent{Error: driver.SpeakFailed})
 			return
 		}
-		u.Send(sel("setVoice:"), voice)
-		u.Send(sel("setRate:"), driver.SpeakScale(r.Rate, avSpeechDefaultRate/2, avSpeechDefaultRate, 1))
-		u.Send(sel("setPitchMultiplier:"), driver.SpeakScale(r.Pitch, 0.5, 1, 2))
+		ffi.SendID(u, sel("setVoice:"), voice)
+		ffi.SendFloat32(u, sel("setRate:"), driver.SpeakScale(r.Rate, avSpeechDefaultRate/2, avSpeechDefaultRate, 1))
+		ffi.SendFloat32(u, sel("setPitchMultiplier:"), driver.SpeakScale(r.Pitch, 0.5, 1, 2))
 		speaking.run = &speakRun{id: id, dispatch: dispatch, utterance: u, leave: leave}
 		synthSpeak(u)
 	case driver.SpeakStop:
@@ -163,7 +164,7 @@ func spoken(utterance objc.ID, stopped bool) {
 
 // end reports the run's end and lets its utterance and audio session go.
 func (run *speakRun) end(e driver.SpeakEvent) {
-	run.utterance.Send(sel("release"))
+	ffi.Send(run.utterance, sel("release"))
 	if run.leave != nil {
 		run.leave()
 	}
@@ -175,21 +176,21 @@ func speakVoice(lang, id string) (objc.ID, string) {
 	class := objc.ID(Class("AVSpeechSynthesisVoice"))
 	if id != "" {
 		// Some macOS versions return a default voice for an unknown ID; an explicit choice must resolve to that voice, not a fallback.
-		if v := class.Send(sel("voiceWithIdentifier:"), NSString(id)); v != 0 && GoString(v.Send(sel("identifier"))) == id {
+		if v := ffi.GetIDOfID(class, sel("voiceWithIdentifier:"), NSString(id)); v != 0 && GoString(ffi.GetID(v, sel("identifier"))) == id {
 			return v, ""
 		}
 		logging.Warnf("nsgo: speak: no voice %q", id)
 		return 0, driver.SpeakVoiceUnavailable
 	}
-	if v := class.Send(sel("voiceWithLanguage:"), NSString(lang)); v != 0 {
+	if v := ffi.GetIDOfID(class, sel("voiceWithLanguage:"), NSString(lang)); v != 0 {
 		return v, ""
 	}
 	// voiceWithLanguage: knows "en-US", not "en": the first voice of a tag under lang speaks it.
-	all := class.Send(sel("speechVoices"))
+	all := ffi.GetID(class, sel("speechVoices"))
 	prefix := strings.ToLower(lang) + "-"
-	for i := range objc.Send[uint](all, sel("count")) {
-		v := all.Send(sel("objectAtIndex:"), i)
-		if strings.HasPrefix(strings.ToLower(GoString(v.Send(sel("language")))), prefix) {
+	for i := range ffi.GetUint(all, sel("count")) {
+		v := ffi.GetIDOfUint(all, sel("objectAtIndex:"), i)
+		if strings.HasPrefix(strings.ToLower(GoString(ffi.GetID(v, sel("language")))), prefix) {
 			return v, ""
 		}
 	}
@@ -198,13 +199,13 @@ func speakVoice(lang, id string) (objc.ID, string) {
 
 // speakVoices lists the voices installed.
 func speakVoices() []driver.Voice {
-	all := objc.ID(Class("AVSpeechSynthesisVoice")).Send(sel("speechVoices"))
-	n := objc.Send[uint](all, sel("count"))
+	all := ffi.GetID(objc.ID(Class("AVSpeechSynthesisVoice")), sel("speechVoices"))
+	n := ffi.GetUint(all, sel("count"))
 	voices := make([]driver.Voice, 0, n)
 	for i := range n {
-		v := all.Send(sel("objectAtIndex:"), i)
-		voices = append(voices, driver.Voice{ID: GoString(v.Send(sel("identifier"))), Name: GoString(v.Send(sel("name"))),
-			Lang: GoString(v.Send(sel("language")))})
+		v := ffi.GetIDOfUint(all, sel("objectAtIndex:"), i)
+		voices = append(voices, driver.Voice{ID: GoString(ffi.GetID(v, sel("identifier"))), Name: GoString(ffi.GetID(v, sel("name"))),
+			Lang: GoString(ffi.GetID(v, sel("language")))})
 	}
 	return voices
 }

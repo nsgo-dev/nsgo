@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Core Animation scales a layer's pixels with its transform, so text and
@@ -35,7 +36,7 @@ func (v *view) contentScale() float64 {
 
 // parentView is the view whose native view holds v's, or nil.
 func (v *view) parentView() *view {
-	for n := objc.ID(apple.Msg(v.native, selSuperview)); n != 0 && n != v.surface.native; n = objc.ID(apple.Msg(n, selSuperview)) {
+	for n := ffi.GetID(v.native, selSuperview); n != 0 && n != v.surface.native; n = ffi.GetID(n, selSuperview) {
 		if p := views[n]; p != nil && p.native == n {
 			return p
 		}
@@ -65,13 +66,13 @@ func (v *view) followScale(vs *driver.ViewStyle) {
 	walk = func(n objc.ID) {
 		if w := views[n]; w != nil && w.native == n {
 			if w.selectionLayer != 0 {
-				w.selectionLayer.Send(selSetContentsScale, w.contentScale())
+				ffi.SendFloat(w.selectionLayer, selSetContentsScale, w.contentScale())
 			}
 			for _, l := range w.bgLayers {
-				l.Send(selSetContentsScale, w.contentScale())
+				ffi.SendFloat(l, selSetContentsScale, w.contentScale())
 			}
 			if w.contentLayer != 0 {
-				w.contentLayer.Send(selSetContentsScale, w.contentScale())
+				ffi.SendFloat(w.contentLayer, selSetContentsScale, w.contentScale())
 				w.sizeContent()
 				w.redraw()
 			}
@@ -90,7 +91,7 @@ func (v *view) restretch(was *driver.Drawing) {
 		return
 	}
 	if was == nil || was.ResolutionScale() != v.drawing.ResolutionScale() {
-		v.contentLayer.Send(selSetContentsScale, v.contentScale())
+		ffi.SendFloat(v.contentLayer, selSetContentsScale, v.contentScale())
 	}
 	if was == nil || was.Smooth() != v.drawing.Smooth() {
 		apple.StretchCanvas(v.contentLayer, v.drawing)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
@@ -44,7 +45,7 @@ type wheelGesture struct {
 
 func (g *wheelGesture) clearBegan() {
 	if g != nil && g.began != 0 {
-		g.began.Send(selRelease)
+		ffi.Send(g.began, selRelease)
 		g.began = 0
 	}
 }
@@ -77,7 +78,7 @@ func (s *surface) alive(v *view) bool {
 func scrollWheel(self objc.ID, cmd objc.SEL, event objc.ID) {
 	v := views[self]
 	if v == nil || v.surface == nil || v.surface.engine == nil {
-		apple.Super(self, cmd, event)
+		apple.SuperID(self, cmd, event)
 		return
 	}
 	s := v.surface
@@ -87,7 +88,7 @@ func scrollWheel(self objc.ID, cmd objc.SEL, event objc.ID) {
 	}
 	for p := v.up; p != nil; p = p.up {
 		if p.input != nil && p.input.multiline && p.input.host != 0 {
-			p.input.host.Send(cmd, event)
+			ffi.SendID(p.input.host, cmd, event)
 			return
 		}
 		if p.sc != nil {
@@ -106,8 +107,8 @@ func (s *surface) forwardScroll(cmd objc.SEL, event objc.ID) {
 	if s.native == 0 {
 		return
 	}
-	if next := s.native.Send(sel("nextResponder")); next != 0 {
-		next.Send(cmd, event)
+	if next := ffi.GetID(s.native, sel("nextResponder")); next != 0 {
+		ffi.SendID(next, cmd, event)
 	}
 }
 
@@ -120,17 +121,17 @@ func (s *surface) hostScrolls(horizontal bool) bool {
 	scrollViewClass := objc.ID(apple.Class("NSScrollView"))
 	clipViewClass := objc.ID(apple.Class("NSClipView"))
 	windowClass := objc.ID(apple.Class("NSWindow"))
-	for r := s.native.Send(sel("nextResponder")); r != 0; r = r.Send(sel("nextResponder")) {
+	for r := ffi.GetID(s.native, sel("nextResponder")); r != 0; r = ffi.GetID(r, sel("nextResponder")) {
 		if v := views[r]; v != nil {
 			if v.sc != nil && !v.sc.config.Behavior.NoScroll && v.along(horizontal) {
 				return true
 			}
 			continue
 		}
-		if objc.Send[bool](r, sel("isKindOfClass:"), scrollViewClass) {
-			if clip := r.Send(sel("contentView")); clip != 0 {
-				doc := objc.Send[apple.CGRect](clip, sel("documentRect"))
-				vis := objc.Send[apple.CGRect](clip, sel("documentVisibleRect"))
+		if ffi.GetBoolOfID(r, sel("isKindOfClass:"), scrollViewClass) {
+			if clip := ffi.GetID(r, sel("contentView")); clip != 0 {
+				doc := ffi.GetRect(clip, sel("documentRect"))
+				vis := ffi.GetRect(clip, sel("documentVisibleRect"))
 				if horizontal {
 					if doc.Size.Width > vis.Size.Width+0.5 {
 						return true
@@ -139,15 +140,15 @@ func (s *surface) hostScrolls(horizontal bool) bool {
 					return true
 				}
 			}
-			if objc.ID(scrollViewClass).Send(sel("instanceMethodForSelector:"), scrollSel) != r.Send(sel("methodForSelector:"), scrollSel) {
+			if ffi.GetIDOfSel(objc.ID(scrollViewClass), sel("instanceMethodForSelector:"), scrollSel) != ffi.GetIDOfSel(r, sel("methodForSelector:"), scrollSel) {
 				return true
 			}
 			continue
 		}
-		if objc.Send[bool](r, sel("isKindOfClass:"), clipViewClass) {
+		if ffi.GetBoolOfID(r, sel("isKindOfClass:"), clipViewClass) {
 			continue
 		}
-		isWin := objc.Send[bool](r, sel("isKindOfClass:"), windowClass)
+		isWin := ffi.GetBoolOfID(r, sel("isKindOfClass:"), windowClass)
 		if hostOverridesScrollWheel(r, scrollSel) {
 			return true
 		}
@@ -159,12 +160,12 @@ func (s *surface) hostScrolls(horizontal bool) bool {
 }
 
 func hostOverridesScrollWheel(r objc.ID, scrollSel objc.SEL) bool {
-	imp := r.Send(sel("methodForSelector:"), scrollSel)
+	imp := ffi.GetIDOfSel(r, sel("methodForSelector:"), scrollSel)
 	if imp == 0 {
 		return false
 	}
 	for _, name := range []string{"NSResponder", "NSView", "NSWindow", "NSViewController", "NSWindowController", "NSApplication"} {
-		if cls := apple.Class(name); cls != 0 && objc.ID(cls).Send(sel("instanceMethodForSelector:"), scrollSel) == imp {
+		if cls := apple.Class(name); cls != 0 && ffi.GetIDOfSel(objc.ID(cls), sel("instanceMethodForSelector:"), scrollSel) == imp {
 			return false
 		}
 	}
@@ -175,7 +176,7 @@ func hostOverridesScrollWheel(r objc.ID, scrollSel objc.SEL) bool {
 // which AppKit's hit testing finds: a gesture beginning or a wheel no
 // view under the pointer latches.
 func (s *surface) wheelStarts(event objc.ID) bool {
-	phase, momentum := objc.Send[uint](event, sel("phase")), objc.Send[uint](event, sel("momentumPhase"))
+	phase, momentum := ffi.GetUint(event, sel("phase")), ffi.GetUint(event, sel("momentumPhase"))
 	switch {
 	case momentum != 0:
 		return false
@@ -208,15 +209,15 @@ func (s *surface) wheelContinues(phase, momentum uint) bool {
 // and reports whether one took it.
 func (s *surface) wheelEvent(event objc.ID) bool {
 	// AppKit's deltas move the content; ours move the offset.
-	dx := -driver.Points(objc.Send[float64](event, sel("scrollingDeltaX")))
-	dy := -driver.Points(objc.Send[float64](event, sel("scrollingDeltaY")))
-	phase, momentum := objc.Send[uint](event, sel("phase")), objc.Send[uint](event, sel("momentumPhase"))
+	dx := -driver.Points(ffi.GetFloat(event, sel("scrollingDeltaX")))
+	dy := -driver.Points(ffi.GetFloat(event, sel("scrollingDeltaY")))
+	phase, momentum := ffi.GetUint(event, sel("phase")), ffi.GetUint(event, sel("momentumPhase"))
 	at := eventTime(event)
 	switch {
 	case momentum != 0:
 		return s.momentumEvent(momentum, dx, dy, at)
 	case phase == 0:
-		dx, dy = wheelPoints(dx, dy, objc.Send[bool](event, sel("hasPreciseScrollingDeltas")))
+		dx, dy = wheelPoints(dx, dy, ffi.GetBool(event, sel("hasPreciseScrollingDeltas")))
 		return s.wheelStep(dx, dy, at)
 	}
 	return s.gestureEvent(event, phase, dx, dy, at)
@@ -320,7 +321,7 @@ func (s *surface) gestureEvent(event objc.ID, phase uint, dx, dy driver.Points, 
 		if dx == 0 && dy == 0 {
 			w.gesture.clearBegan()
 			if s.embedded {
-				w.gesture.began = event.Send(sel("retain"))
+				w.gesture.began = ffi.GetID(event, sel("retain"))
 			}
 			return true
 		}
@@ -362,18 +363,18 @@ func (s *surface) gestureEvent(event objc.ID, phase uint, dx, dy driver.Points, 
 				if g.began != 0 {
 					saved := g.began
 					g.began = 0
-					if s.native.Send(sel("enclosingScrollView")) != 0 {
+					if ffi.GetID(s.native, sel("enclosingScrollView")) != 0 {
 						// Post this first delta event at the front of NSApp's queue so an enclosing NSScrollView's tracking loop (entered from saved) sees it in order before later phaseChanged and phaseEnded events.
 						app := nsApp()
-						app.Send(sel("postEvent:atStart:"), event, true)
+						ffi.SendIDBool(app, sel("postEvent:atStart:"), event, true)
 						s.forwardScroll(sel("scrollWheel:"), saved)
-						saved.Send(selRelease)
+						ffi.Send(saved, selRelease)
 						// If a responder ahead of NSScrollView handled saved without entering a tracking loop, dequeue event back and forward it now.
 						const scrollWheelMask = uint64(1 << 22)
 						mode := apple.NSString("kCFRunLoopDefaultMode")
-						past := objc.ID(apple.Class("NSDate")).Send(sel("distantPast"))
-						if app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), scrollWheelMask, past, mode, false) == event {
-							app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), scrollWheelMask, past, mode, true)
+						past := ffi.GetID(objc.ID(apple.Class("NSDate")), sel("distantPast"))
+						if ffi.GetIDOfUintIDIDBool(app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(scrollWheelMask), past, mode, false) == event {
+							ffi.SendUintIDIDBool(app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(scrollWheelMask), past, mode, true)
 							return false
 						}
 						// The host's tracking loop consumed the gesture through phaseEnded.
@@ -383,7 +384,7 @@ func (s *surface) gestureEvent(event objc.ID, phase uint, dx, dy driver.Points, 
 						return true
 					}
 					s.forwardScroll(sel("scrollWheel:"), saved)
-					saved.Send(selRelease)
+					ffi.Send(saved, selRelease)
 					return false
 				}
 				return false
@@ -494,7 +495,7 @@ type thumbDrag struct {
 
 // wheelTaken sends a wheel or trackpad event to the view with OnWheel under the pointer, unless a scroll view inside it is there, and reports whether one took it. A notch, and a trackpad gesture's first event, ask the views with OnWheel from the innermost out for their answers, and one that declines passes the event on, as though it had no OnWheel; the rest of a gesture and the system's momentum after it stay on the view that took its first event, or go on with the scroll views when none did.
 func (s *surface) wheelTaken(event objc.ID) bool {
-	phase, momentum := objc.Send[uint](event, sel("phase")), objc.Send[uint](event, sel("momentumPhase"))
+	phase, momentum := ffi.GetUint(event, sel("phase")), ffi.GetUint(event, sel("momentumPhase"))
 	w := &s.wheels
 	precise := phase != 0 || momentum != 0
 	if momentum == 0 && (phase == 0 || phase&(phaseBegan|phaseMayBegin) != 0) {
@@ -539,8 +540,8 @@ func (s *surface) wheelTaken(event objc.ID) bool {
 func (s *surface) wheelEventOf(v *view, event objc.ID, phase, momentum uint) driver.Event {
 	ev := v.pointer(driver.EventWheel, event)
 	// AppKit's deltas move the content, as the event's do. Only touch surfaces report phases.
-	ev.Delta.X, ev.Delta.Y = wheelPoints(driver.Points(objc.Send[float64](event, sel("scrollingDeltaX"))),
-		driver.Points(objc.Send[float64](event, sel("scrollingDeltaY"))), objc.Send[bool](event, sel("hasPreciseScrollingDeltas")))
+	ev.Delta.X, ev.Delta.Y = wheelPoints(driver.Points(ffi.GetFloat(event, sel("scrollingDeltaX"))),
+		driver.Points(ffi.GetFloat(event, sel("scrollingDeltaY"))), ffi.GetBool(event, sel("hasPreciseScrollingDeltas")))
 	ev.Precise = phase != 0 || momentum != 0
 	switch {
 	case phase&phaseBegan != 0:
@@ -556,17 +557,17 @@ func (s *surface) wheelEventOf(v *view, event objc.ID, phase, momentum uint) dri
 
 // viewsAt returns the views under a mouse event, innermost first.
 func (s *surface) viewsAt(event objc.ID) []*view {
-	up := s.native.Send(selSuperview)
+	up := ffi.GetID(s.native, selSuperview)
 	if up == 0 {
 		return nil
 	}
 	loc := eventLocation(event)
-	if event.Send(selWindow) == 0 {
-		loc = objc.Send[apple.CGPoint](s.window, sel("convertPointFromScreen:"), loc)
+	if ffi.GetID(event, selWindow) == 0 {
+		loc = ffi.GetPointOfPoint(s.window, sel("convertPointFromScreen:"), loc)
 	}
 	hit := s.hitTestAt(loc, true)
 	var out []*view
-	for n := hit; n != 0 && n != up; n = n.Send(selSuperview) {
+	for n := hit; n != 0 && n != up; n = ffi.GetID(n, selSuperview) {
 		if v := views[n]; v != nil && v.native == n && int(v.id) < len(s.views) && s.views[v.id] == v {
 			out = append(out, v)
 		}
@@ -576,14 +577,14 @@ func (s *surface) viewsAt(event objc.ID) []*view {
 
 // scrollsAt returns the scroll views under a mouse event, innermost first.
 func (s *surface) scrollsAt(event objc.ID) []*view {
-	up := s.native.Send(selSuperview)
+	up := ffi.GetID(s.native, selSuperview)
 	if up == 0 {
 		return nil
 	}
 	loc := eventLocation(event)
-	if event.Send(selWindow) == 0 {
+	if ffi.GetID(event, selWindow) == 0 {
 		// A test's wheel event, made in no window, is on the screen.
-		loc = objc.Send[apple.CGPoint](s.window, sel("convertPointFromScreen:"), loc)
+		loc = ffi.GetPointOfPoint(s.window, sel("convertPointFromScreen:"), loc)
 	}
 	hit := s.hitTestAt(loc, true)
 	var out []*view
@@ -606,7 +607,7 @@ func (s *surface) scrollsAt(event objc.ID) []*view {
 				}
 			}
 		}
-		n = n.Send(selSuperview)
+		n = ffi.GetID(n, selSuperview)
 	}
 	return out
 }

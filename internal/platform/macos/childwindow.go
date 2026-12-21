@@ -8,26 +8,27 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // centerOverParent places the frame over its parent's, inside the usable
 // area of the parent's screen. Both frames use AppKit's global coordinates.
 func (s *surface) centerOverParent() {
 	p := s.windowParent.window
-	frame := objc.Send[apple.CGRect](p, sel("frame"))
-	child := objc.Send[apple.CGRect](s.window, sel("frame"))
+	frame := ffi.GetRect(p, sel("frame"))
+	child := ffi.GetRect(s.window, sel("frame"))
 	point := apple.CGPoint{X: frame.Origin.X + (frame.Size.Width-child.Size.Width)/2,
 		Y: frame.Origin.Y + (frame.Size.Height-child.Size.Height)/2}
-	if screen := p.Send(sel("screen")); screen != 0 {
-		area := objc.Send[apple.CGRect](screen, sel("visibleFrame"))
+	if screen := ffi.GetID(p, sel("screen")); screen != 0 {
+		area := ffi.GetRect(screen, sel("visibleFrame"))
 		point.X = min(max(point.X, area.Origin.X), area.Origin.X+max(0, area.Size.Width-child.Size.Width))
 		point.Y = min(max(point.Y, area.Origin.Y), area.Origin.Y+max(0, area.Size.Height-child.Size.Height))
 	}
-	s.window.Send(sel("setFrameOrigin:"), point)
+	ffi.SendPoint(s.window, sel("setFrameOrigin:"), point)
 }
 
 func (s *surface) showsChildren() bool {
-	return !s.closed && objc.Send[bool](s.window, sel("isVisible")) && !objc.Send[bool](s.window, sel("isMiniaturized"))
+	return !s.closed && ffi.GetBool(s.window, sel("isVisible")) && !ffi.GetBool(s.window, sel("isMiniaturized"))
 }
 
 // showChildWindow records a show request even while the parent is hidden.
@@ -55,12 +56,12 @@ func (s *surface) attachChildWindow(on bool) {
 	s.childAttached = on
 	if on {
 		s.applySpaces()
-		if s.window.Send(sel("screen")) != p.Send(sel("screen")) {
+		if ffi.GetID(s.window, sel("screen")) != ffi.GetID(p, sel("screen")) {
 			s.centerOverParent()
 		}
-		p.Send(sel("addChildWindow:ordered:"), s.window, 1) // NSWindowAbove
+		ffi.SendIDInt(p, sel("addChildWindow:ordered:"), s.window, 1) // NSWindowAbove
 	} else {
-		p.Send(sel("removeChildWindow:"), s.window)
+		ffi.SendID(p, sel("removeChildWindow:"), s.window)
 		s.applySpaces()
 	}
 }
@@ -75,19 +76,19 @@ func (s *surface) syncChildWindows() {
 	above := s.window
 	for _, child := range s.windowChildren {
 		w := child.window
-		if !shown || !child.childShown || objc.Send[bool](w, sel("isMiniaturized")) {
+		if !shown || !child.childShown || ffi.GetBool(w, sel("isMiniaturized")) {
 			child.attachChildWindow(false)
-			if objc.Send[bool](w, sel("isVisible")) {
-				w.Send(sel("orderOut:"), objc.ID(0))
+			if ffi.GetBool(w, sel("isVisible")) {
+				ffi.SendID(w, sel("orderOut:"), objc.ID(0))
 			}
 		} else {
 			child.attachChildWindow(s.windowFullScreen || s.childAttached)
-			screen := w.Send(sel("screen"))
-			if !child.childAttached && (screen == 0 || screen == above.Send(sel("screen"))) {
-				w.Send(sel("orderWindow:relativeTo:"), 1, objc.Send[int](above, sel("windowNumber")))
+			screen := ffi.GetID(w, sel("screen"))
+			if !child.childAttached && (screen == 0 || screen == ffi.GetID(above, sel("screen"))) {
+				ffi.SendIntInt(w, sel("orderWindow:relativeTo:"), 1, ffi.GetInt(above, sel("windowNumber")))
 				above = w
-			} else if !objc.Send[bool](w, sel("isVisible")) {
-				w.Send(sel("orderFront:"), objc.ID(0))
+			} else if !ffi.GetBool(w, sel("isVisible")) {
+				ffi.SendID(w, sel("orderFront:"), objc.ID(0))
 			}
 		}
 		child.syncChildWindows()
@@ -128,7 +129,7 @@ func (s *surface) releaseChildWindows() {
 	for _, child := range children {
 		child.attachChildWindow(false)
 		child.windowParent = nil
-		child.window.Send(sel("orderOut:"), objc.ID(0))
+		ffi.SendID(child.window, sel("orderOut:"), objc.ID(0))
 		child.syncChildWindows()
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -38,12 +39,12 @@ func TestNativeSelectionMenuDispatchesAction(t *testing.T) {
 			return
 		}
 		menu := selectEditMenu(0, 0, sl.menu, 0, 0)
-		apple.ForEach(menu.Send(sel("children")), func(item objc.ID) {
-			apple.ForEach(item.Send(sel("children")), func(cmd objc.ID) {
-				action := objc.Send[objc.SEL](cmd, sel("action"))
+		apple.ForEach(ffi.GetID(menu, sel("children")), func(item objc.ID) {
+			apple.ForEach(ffi.GetID(item, sel("children")), func(cmd objc.ID) {
+				action := ffi.GetSel(cmd, sel("action"))
 				if action == sel("nsgoSelectionAction:") {
 					offered = true
-					runner.controller.Send(action, cmd)
+					ffi.SendID(runner.controller, action, cmd)
 				}
 			})
 		})

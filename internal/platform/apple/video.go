@@ -9,11 +9,13 @@ import (
 	"structs"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha"
@@ -177,14 +179,14 @@ func (v *Video) SetHolder(holder objc.ID) {
 			fill(holder, v.shown)
 		}
 		if v.controller != 0 {
-			fill(holder, v.controller.Send(sel("view")))
+			fill(holder, ffi.GetID(v.controller, sel("view")))
 		}
 		if runtime.GOOS == "ios" && v.layer != 0 {
-			holder.Send(sel("layer")).Send(sel("addSublayer:"), v.layer)
+			ffi.SendID(ffi.GetID(holder, sel("layer")), sel("addSublayer:"), v.layer)
 			v.Layout()
 		}
 		if v.frame.layer != 0 {
-			holder.Send(sel("layer")).Send(sel("addSublayer:"), v.frame.layer)
+			ffi.SendID(ffi.GetID(holder, sel("layer")), sel("addSublayer:"), v.frame.layer)
 			v.layoutPiPVideo()
 		}
 	})
@@ -217,38 +219,38 @@ func (v *Video) Configure(c *driver.VideoConfig) {
 // applyPlayback applies the latest settings to a player with its item installed.
 func (v *Video) applyPlayback(old driver.VideoConfig, reopened bool) {
 	c := &v.config
-	if v.player != 0 && v.player.Send(sel("currentItem")) != 0 {
+	if v.player != 0 && ffi.GetID(v.player, sel("currentItem")) != 0 {
 		pausedChanged := reopened || c.Paused != old.Paused
 		// A play or pause the controls made while the player settled is followed first, so the app's unchanged Paused is not applied over it.
 		if !pausedChanged {
 			v.settle(v.status)
 		}
 		play := &v.status.play
-		v.player.Send(sel("setMuted:"), c.Muted)
-		v.player.Send(sel("setVolume:"), c.Volume)
+		ffi.SendBool(v.player, sel("setMuted:"), c.Muted)
+		ffi.SendFloat32(v.player, sel("setVolume:"), c.Volume)
 		// The controls, the PiP window and Control Center play at the player's default rate (macOS 13, iOS 16), which is the app's Rate: a play the app does not make keeps it.
-		if objc.Send[bool](v.player, sel("respondsToSelector:"), sel("setDefaultRate:")) {
-			v.player.Send(sel("setDefaultRate:"), c.Rate)
+		if ffi.GetBoolOfSel(v.player, sel("respondsToSelector:"), sel("setDefaultRate:")) {
+			ffi.SendFloat32(v.player, sel("setDefaultRate:"), c.Rate)
 		}
 		// What the controls or the system did holds until Paused changes (videoPlayback). The player posts its rate change before it returns, so the state it reaches is recorded first.
 		switch {
 		case !play.Configure(pausedChanged):
 			if play.Playing && c.Rate != old.Rate {
 				v.status.asked()
-				v.player.Send(sel("setRate:"), c.Rate)
+				ffi.SendFloat32(v.player, sel("setRate:"), c.Rate)
 			}
 		case c.Paused:
 			play.Applied(false)
 			v.status.asked()
-			v.player.Send(sel("pause"))
+			ffi.Send(v.player, sel("pause"))
 		default:
 			// The controls' scrubber may have moved a completed player back: it plays on from there.
 			if play.Rewinds(v.position()) || v.atEnd() {
-				v.player.Send(sel("seekToTime:"), cmTimeOf(0))
+				sendCmTime(v.player, sel("seekToTime:"), cmTimeOf(0))
 			}
 			play.Applied(true)
 			v.status.asked()
-			v.player.Send(sel("setRate:"), c.Rate)
+			ffi.SendFloat32(v.player, sel("setRate:"), c.Rate)
 		}
 	}
 	v.followAudio()
@@ -265,14 +267,14 @@ func (v *Video) applyGravity() {
 	}
 	switch {
 	case v.layer != 0:
-		v.layer.Send(sel("setVideoGravity:"), gravity)
+		ffi.SendID(v.layer, sel("setVideoGravity:"), gravity)
 	case v.controller != 0:
-		v.controller.Send(sel("setVideoGravity:"), gravity)
+		ffi.SendID(v.controller, sel("setVideoGravity:"), gravity)
 	case v.shown != 0:
-		v.shown.Send(sel("setVideoGravity:"), gravity)
+		ffi.SendID(v.shown, sel("setVideoGravity:"), gravity)
 	}
 	if v.pipLayer != 0 {
-		v.pipLayer.Send(sel("setVideoGravity:"), gravity)
+		ffi.SendID(v.pipLayer, sel("setVideoGravity:"), gravity)
 	}
 	v.layoutPiPVideo()
 }
@@ -297,9 +299,9 @@ func locate(source, root string) (url, path string, ok bool) {
 func videoURL(url, path string) objc.ID {
 	nsURL := objc.ID(Class("NSURL"))
 	if url != "" {
-		return nsURL.Send(sel("URLWithString:"), NSString(url))
+		return ffi.GetIDOfID(nsURL, sel("URLWithString:"), NSString(url))
 	}
-	return nsURL.Send(sel("fileURLWithPath:"), NSString(path))
+	return ffi.GetIDOfID(nsURL, sel("fileURLWithPath:"), NSString(path))
 }
 
 // local reports whether a located source is a file: a path, or a file URL.
@@ -320,15 +322,13 @@ func videoAsset(source string) objc.ID {
 	}
 	options := objc.ID(0)
 	if local(url) {
-		options = objc.ID(Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"),
-			objc.ID(Class("NSNumber")).Send(sel("numberWithBool:"), true),
-			NSString("AVURLAssetPreferPreciseDurationAndTimingKey"))
+		options = ffi.GetIDOfIDID(objc.ID(Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), ffi.GetIDOfBool(objc.ID(Class("NSNumber")), sel("numberWithBool:"), true), NSString("AVURLAssetPreferPreciseDurationAndTimingKey"))
 	}
 	location := videoURL(url, path)
 	if location == 0 {
 		return 0
 	}
-	return objc.ID(Class("AVURLAsset")).Send(sel("URLAssetWithURL:options:"), location, options)
+	return ffi.GetIDOfIDID(objc.ID(Class("AVURLAsset")), sel("URLAssetWithURL:options:"), location, options)
 }
 
 // webmRefused says why a WebM file with alpha c does not play: AVFoundation opens no WebM, and keeps the alpha of HEVC with alpha in a QuickTime or MPEG-4 file instead, which the player layer composites over what is behind it.
@@ -366,7 +366,7 @@ func (v *Video) open() {
 			v.Dispatch(driver.Event{Kind: driver.EventError, Text: "cannot resolve the separate audio source"})
 			return
 		}
-		v.player = objc.ID(Class("AVPlayer")).Send(sel("alloc")).Send(sel("init"))
+		v.player = ffi.GetID(ffi.GetID(objc.ID(Class("AVPlayer")), sel("alloc")), sel("init"))
 		st.cancelLoading = composeVideoAndAudio(asset, audio, func(composition objc.ID, err error) {
 			if v.status != st {
 				return
@@ -391,11 +391,11 @@ func (v *Video) open() {
 }
 
 func (v *Video) installVideoItem(st *videoStatus, asset objc.ID) {
-	item := objc.ID(Class("AVPlayerItem")).Send(sel("playerItemWithAsset:"), asset)
+	item := ffi.GetIDOfID(objc.ID(Class("AVPlayerItem")), sel("playerItemWithAsset:"), asset)
 	if v.player == 0 {
-		v.player = objc.ID(Class("AVPlayer")).Send(sel("playerWithPlayerItem:"), item).Send(sel("retain"))
+		v.player = ffi.GetID(ffi.GetIDOfID(objc.ID(Class("AVPlayer")), sel("playerWithPlayerItem:"), item), sel("retain"))
 	} else {
-		v.player.Send(sel("replaceCurrentItemWithPlayerItem:"), item)
+		ffi.SendID(v.player, sel("replaceCurrentItemWithPlayerItem:"), item)
 	}
 	// The end of the item: report it, and loop if asked.
 	ended := objcblock.New(func(objc.Block, objc.ID) {
@@ -406,16 +406,15 @@ func (v *Video) installVideoItem(st *videoStatus, asset objc.ID) {
 		v.Dispatch(driver.Event{Kind: driver.EventEnd})
 		if v.config.Repeat {
 			st.asked()
-			v.player.Send(sel("seekToTime:"), cmTimeOf(0))
-			v.player.Send(sel("play"))
+			sendCmTime(v.player, sel("seekToTime:"), cmTimeOf(0))
+			ffi.Send(v.player, sel("play"))
 		}
 		// Stopped, the other apps' audio may play again.
 		v.followAudio()
 	})
-	center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-	queue := objc.ID(Class("NSOperationQueue")).Send(selMainQueue)
-	v.endToken = center.Send(selAddObserver, NSString("AVPlayerItemDidPlayToEndTimeNotification"),
-		v.player.Send(sel("currentItem")), queue, ended).Send(sel("retain"))
+	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
+	queue := ffi.GetID(objc.ID(Class("NSOperationQueue")), selMainQueue)
+	v.endToken = ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, NSString("AVPlayerItemDidPlayToEndTimeNotification"), ffi.GetID(v.player, sel("currentItem")), queue, ended), sel("retain"))
 	ended.Release()
 	// The player's rate changes when its controls, the PiP window, Control Center or the system play or pause it (macOS 12 and iOS 15 say why).
 	rated := objcblock.New(func(_ objc.Block, note objc.ID) {
@@ -433,7 +432,7 @@ func (v *Video) installVideoItem(st *videoStatus, asset objc.ID) {
 		}
 		v.rateChanged(reason)
 	})
-	v.rateToken = center.Send(selAddObserver, NSString("AVPlayerRateDidChangeNotification"), v.player, queue, rated).Send(sel("retain"))
+	v.rateToken = ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, NSString("AVPlayerRateDidChangeNotification"), v.player, queue, rated), sel("retain"))
 	rated.Release()
 	v.watchSystemPauses(st)
 	v.openPiPVideo()
@@ -453,7 +452,7 @@ func (v *Video) close() {
 	v.closePiPVideo()
 	audioPlaying(v, v.config.AudioSession, false)
 	if v.player != 0 && v.timeToken != 0 {
-		v.player.Send(sel("removeTimeObserver:"), v.timeToken)
+		ffi.SendID(v.player, sel("removeTimeObserver:"), v.timeToken)
 	}
 	if v.stopInterruptions != nil {
 		v.stopInterruptions()
@@ -468,16 +467,16 @@ func (v *Video) close() {
 		v.stopBackground = nil
 	}
 	if v.endToken != 0 || v.rateToken != 0 {
-		center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 		for _, id := range []objc.ID{v.endToken, v.rateToken} {
 			if id != 0 {
-				center.Send(sel("removeObserver:"), id)
+				ffi.SendID(center, sel("removeObserver:"), id)
 			}
 		}
 	}
 	for _, id := range []objc.ID{v.timeToken, v.endToken, v.rateToken} {
 		if id != 0 {
-			id.Send(sel("release"))
+			ffi.Send(id, sel("release"))
 		}
 	}
 	v.timeToken, v.endToken, v.rateToken = 0, 0, 0
@@ -493,7 +492,7 @@ func (v *Video) close() {
 	}
 	release := func() {
 		if nowPlaying != 0 {
-			nowPlaying.Send(sel("release"))
+			ffi.Send(nowPlaying, sel("release"))
 		}
 		if st != nil {
 			for _, resource := range []*videoResource{st.resource, st.audioResource} {
@@ -504,8 +503,8 @@ func (v *Video) close() {
 			st.resource, st.audioResource = nil, nil
 		}
 		if player != 0 {
-			player.Send(sel("pause"))
-			player.Send(sel("release"))
+			ffi.Send(player, sel("pause"))
+			ffi.Send(player, sel("release"))
 		}
 		if runtime.GOOS == "ios" {
 			releasePlayerViews(layer, controller)
@@ -535,7 +534,7 @@ var (
 func SetManualNowPlaying(active bool) {
 	manualNowPlaying = active
 	for view := range controlledVideos {
-		view.Send(sel("setUpdatesNowPlayingInfoCenter:"), !active)
+		ffi.SendBool(view, sel("setUpdatesNowPlayingInfoCenter:"), !active)
 	}
 }
 
@@ -560,22 +559,22 @@ func (v *Video) show() {
 	}
 	var shown objc.ID
 	if c := playerClass(v.config.Controls, "AVPlayerView"); c != 0 {
-		shown = objc.ID(c).Send(sel("alloc")).Send(sel("initWithFrame:"), CGRect{})
+		shown = ffi.GetIDOfRect(ffi.GetID(objc.ID(c), sel("alloc")), sel("initWithFrame:"), CGRect{})
 		controlledVideos[shown] = struct{}{}
 		if manualNowPlaying {
-			shown.Send(sel("setUpdatesNowPlayingInfoCenter:"), false)
+			ffi.SendBool(shown, sel("setUpdatesNowPlayingInfoCenter:"), false)
 		}
-		shown.Send(sel("setPlayer:"), v.player)
+		ffi.SendID(shown, sel("setPlayer:"), v.player)
 		const inline = 1 // AVPlayerViewControlsStyleInline
-		shown.Send(sel("setControlsStyle:"), inline)
+		ffi.SendInt(shown, sel("setControlsStyle:"), inline)
 	} else if c := Class("AVPlayerLayer"); c != 0 {
-		v.layer = objc.ID(c).Send(sel("playerLayerWithPlayer:"), v.player).Send(sel("retain"))
+		v.layer = ffi.GetID(ffi.GetIDOfID(objc.ID(c), sel("playerLayerWithPlayer:"), v.player), sel("retain"))
 		clearPlayerLayer(v.layer)
-		shown = objc.ID(classVideoLayerView).Send(sel("alloc")).Send(sel("initWithFrame:"), CGRect{})
+		shown = ffi.GetIDOfRect(ffi.GetID(objc.ID(classVideoLayerView), sel("alloc")), sel("initWithFrame:"), CGRect{})
 		// Layer-hosting: the player layer is the view's own, so it
 		// follows the view's size.
-		shown.Send(sel("setLayer:"), v.layer)
-		shown.Send(sel("setWantsLayer:"), true)
+		ffi.SendID(shown, sel("setLayer:"), v.layer)
+		ffi.SendBool(shown, sel("setWantsLayer:"), true)
 	} else {
 		return
 	}
@@ -588,10 +587,10 @@ var playerActions objc.ID
 
 func playerLayerActions() objc.ID {
 	if playerActions == 0 {
-		null := objc.ID(Class("NSNull")).Send(sel("null"))
-		dict := objc.ID(Class("NSMutableDictionary")).Send(sel("new"))
+		null := ffi.GetID(objc.ID(Class("NSNull")), sel("null"))
+		dict := ffi.GetID(objc.ID(Class("NSMutableDictionary")), sel("new"))
 		for _, k := range []string{"bounds", "position", "frame", "contents", "sublayers", "hidden", "videoGravity", "sublayerTransform"} {
-			dict.Send(sel("setObject:forKey:"), null, NSString(k))
+			ffi.SendIDID(dict, sel("setObject:forKey:"), null, NSString(k))
 		}
 		playerActions = dict
 	}
@@ -600,9 +599,9 @@ func playerLayerActions() objc.ID {
 
 // clearPlayerLayer keeps an AVPlayerLayer non-opaque with no background so HEVC with alpha composites over views behind it, and disables Core Animation's implicit resize animations.
 func clearPlayerLayer(layer objc.ID) {
-	layer.Send(sel("setOpaque:"), false)
-	layer.Send(sel("setBackgroundColor:"), objc.ID(0))
-	layer.Send(sel("setActions:"), playerLayerActions())
+	ffi.SendBool(layer, sel("setOpaque:"), false)
+	ffi.SendID(layer, sel("setBackgroundColor:"), objc.ID(0))
+	ffi.SendID(layer, sel("setActions:"), playerLayerActions())
 }
 
 // attach shows an iOS player in a layer, or in an
@@ -613,34 +612,34 @@ func (v *Video) attach() {
 	if v.player == 0 {
 		return
 	}
-	bounds := objc.Send[CGRect](v.holder, sel("bounds"))
+	bounds := ffi.GetRect(v.holder, sel("bounds"))
 	if c := playerClass(v.config.Controls, "AVPlayerViewController"); c != 0 {
-		ctrl := objc.ID(c).Send(sel("new"))
-		if objc.Send[bool](ctrl, sel("respondsToSelector:"), sel("setUpdatesNowPlayingInfoCenter:")) {
+		ctrl := ffi.GetID(objc.ID(c), sel("new"))
+		if ffi.GetBoolOfSel(ctrl, sel("respondsToSelector:"), sel("setUpdatesNowPlayingInfoCenter:")) {
 			controlledVideos[ctrl] = struct{}{}
 			if manualNowPlaying {
-				ctrl.Send(sel("setUpdatesNowPlayingInfoCenter:"), false)
+				ffi.SendBool(ctrl, sel("setUpdatesNowPlayingInfoCenter:"), false)
 			}
 		}
-		ctrl.Send(sel("setPlayer:"), v.player)
-		ctrl.Send(sel("setShowsPlaybackControls:"), true)
-		if view := ctrl.Send(sel("view")); view != 0 {
-			view.Send(sel("setOpaque:"), false)
-			view.Send(sel("setBackgroundColor:"), objc.ID(Class("UIColor")).Send(sel("clearColor")))
-			view.Send(sel("setFrame:"), bounds)
+		ffi.SendID(ctrl, sel("setPlayer:"), v.player)
+		ffi.SendBool(ctrl, sel("setShowsPlaybackControls:"), true)
+		if view := ffi.GetID(ctrl, sel("view")); view != 0 {
+			ffi.SendBool(view, sel("setOpaque:"), false)
+			ffi.SendID(view, sel("setBackgroundColor:"), ffi.GetID(objc.ID(Class("UIColor")), sel("clearColor")))
+			ffi.SendRect(view, sel("setFrame:"), bounds)
 			fill(v.holder, view)
 		}
 		if parent := v.parentController(); parent != 0 {
-			parent.Send(sel("addChildViewController:"), ctrl)
-			ctrl.Send(sel("didMoveToParentViewController:"), parent)
+			ffi.SendID(parent, sel("addChildViewController:"), ctrl)
+			ffi.SendID(ctrl, sel("didMoveToParentViewController:"), parent)
 		}
 		v.controller = ctrl
 	} else if c := Class("AVPlayerLayer"); c != 0 {
-		v.layer = objc.ID(c).Send(sel("playerLayerWithPlayer:"), v.player).Send(sel("retain"))
+		v.layer = ffi.GetID(ffi.GetIDOfID(objc.ID(c), sel("playerLayerWithPlayer:"), v.player), sel("retain"))
 		clearPlayerLayer(v.layer)
 		WithoutAnimation(func() {
-			v.layer.Send(sel("setFrame:"), bounds)
-			v.holder.Send(sel("layer")).Send(sel("addSublayer:"), v.layer)
+			ffi.SendRect(v.layer, sel("setFrame:"), bounds)
+			ffi.SendID(ffi.GetID(v.holder, sel("layer")), sel("addSublayer:"), v.layer)
 		})
 	}
 	v.attachReadyObserver()
@@ -650,8 +649,8 @@ func (v *Video) attach() {
 // Parent: the view joins the window after its video is configured.
 func (v *Video) parentController() objc.ID {
 	vc := Class("UIViewController")
-	for r := v.holder.Send(sel("nextResponder")); r != 0; r = r.Send(sel("nextResponder")) {
-		if objc.Send[bool](r, sel("isKindOfClass:"), vc) {
+	for r := ffi.GetID(v.holder, sel("nextResponder")); r != 0; r = ffi.GetID(r, sel("nextResponder")) {
+		if ffi.GetBoolOfClass(r, sel("isKindOfClass:"), vc) {
 			return r
 		}
 	}
@@ -674,7 +673,7 @@ func (v *Video) readyForDisplayTarget() objc.ID {
 		return v.layer
 	case v.controller != 0:
 		return v.controller
-	case runtime.GOOS != "ios" && v.shown != 0 && objc.Send[bool](v.shown, sel("respondsToSelector:"), sel("isReadyForDisplay")):
+	case runtime.GOOS != "ios" && v.shown != 0 && ffi.GetBoolOfSel(v.shown, sel("respondsToSelector:"), sel("isReadyForDisplay")):
 		return v.shown
 	default:
 		return 0
@@ -696,11 +695,11 @@ func (v *Video) attachReadyObserver() {
 		return
 	}
 	registerVideoReadyObserver()
-	obs := objc.ID(videoReadyObserverClass).Send(sel("new"))
+	obs := ffi.GetID(objc.ID(videoReadyObserverClass), sel("new"))
 	videoReadyObservers.Store(obs, videoReadyObserver{video: v, target: target, status: st})
 	v.readyObserver = obs
 	v.readyTarget = target
-	target.Send(sel("addObserver:forKeyPath:options:context:"), obs, NSString("readyForDisplay"), uint(0), uintptr(0))
+	ffi.SendIDIDUintUintptr(target, sel("addObserver:forKeyPath:options:context:"), obs, NSString("readyForDisplay"), uint(0), uintptr(0))
 	v.checkReadyForDisplay()
 }
 
@@ -712,10 +711,10 @@ func (v *Video) detachReadyObserver() {
 	obs, target := v.readyObserver, v.readyTarget
 	v.readyObserver, v.readyTarget = 0, 0
 	if target != 0 {
-		target.Send(sel("removeObserver:forKeyPath:context:"), obs, NSString("readyForDisplay"), uintptr(0))
+		ffi.SendIDIDUintptr(target, sel("removeObserver:forKeyPath:context:"), obs, NSString("readyForDisplay"), uintptr(0))
 	}
 	videoReadyObservers.Delete(obs)
-	obs.Send(sel("release"))
+	ffi.Send(obs, sel("release"))
 }
 
 func (v *Video) checkReadyForDisplay() {
@@ -723,7 +722,7 @@ func (v *Video) checkReadyForDisplay() {
 	if st == nil || st.failed || st.firstFrame || v.readyTarget == 0 {
 		return
 	}
-	if !objc.Send[bool](v.readyTarget, sel("isReadyForDisplay")) {
+	if !ffi.GetBool(v.readyTarget, sel("isReadyForDisplay")) {
 		return
 	}
 	v.markFirstFrameReady(st)
@@ -746,7 +745,7 @@ func (v *Video) emitFirstFrame(st *videoStatus) {
 	if v.status != st || st == nil || !st.loaded || st.failed || st.firstFrame {
 		return
 	}
-	if !st.firstFrameReady && v.readyTarget != 0 && objc.Send[bool](v.readyTarget, sel("isReadyForDisplay")) {
+	if !st.firstFrameReady && v.readyTarget != 0 && ffi.GetBool(v.readyTarget, sel("isReadyForDisplay")) {
 		st.firstFrameReady = true
 	}
 	if !st.firstFrameReady {
@@ -762,44 +761,44 @@ func (v *Video) emitFirstFrame(st *videoStatus) {
 // releasePlayerViews removes and releases an iOS player's layer and controller, either of which may be 0.
 func releasePlayerViews(layer, controller objc.ID) {
 	if layer != 0 {
-		layer.Send(sel("removeFromSuperlayer"))
-		layer.Send(sel("release"))
+		ffi.Send(layer, sel("removeFromSuperlayer"))
+		ffi.Send(layer, sel("release"))
 	}
 	if controller != 0 {
 		delete(controlledVideos, controller)
-		controller.Send(sel("willMoveToParentViewController:"), objc.ID(0))
-		controller.Send(sel("view")).Send(sel("removeFromSuperview"))
-		controller.Send(sel("removeFromParentViewController"))
-		controller.Send(sel("release"))
+		ffi.SendID(controller, sel("willMoveToParentViewController:"), objc.ID(0))
+		ffi.Send(ffi.GetID(controller, sel("view")), sel("removeFromSuperview"))
+		ffi.Send(controller, sel("removeFromParentViewController"))
+		ffi.Send(controller, sel("release"))
 	}
 }
 
 // fill adds view to holder at its size, resizing with it.
 func fill(holder, view objc.ID) {
-	view.Send(sel("setFrame:"), objc.Send[CGRect](holder, sel("bounds")))
+	ffi.SendRect(view, sel("setFrame:"), ffi.GetRect(holder, sel("bounds")))
 	const flexibleSize = 2 | 16 // width and height, in AppKit and UIKit alike
-	view.Send(sel("setAutoresizingMask:"), uint(flexibleSize))
-	holder.Send(sel("addSubview:"), view)
+	ffi.SendUint(view, sel("setAutoresizingMask:"), uint(flexibleSize))
+	ffi.SendID(holder, sel("addSubview:"), view)
 }
 
 // Layout keeps the player view and layer locked to holder's bounds without implicit animation.
 func (v *Video) Layout() {
 	v.layoutPiPVideo()
 	if v.pipLayer != 0 {
-		WithoutAnimation(func() { v.pipLayer.Send(sel("setFrame:"), objc.Send[CGRect](v.pipHost, sel("bounds"))) })
+		WithoutAnimation(func() { ffi.SendRect(v.pipLayer, sel("setFrame:"), ffi.GetRect(v.pipHost, sel("bounds"))) })
 	}
 	if runtime.GOOS == "ios" {
 		if v.layer != 0 {
-			WithoutAnimation(func() { v.layer.Send(sel("setFrame:"), objc.Send[CGRect](v.holder, sel("bounds"))) })
+			WithoutAnimation(func() { ffi.SendRect(v.layer, sel("setFrame:"), ffi.GetRect(v.holder, sel("bounds"))) })
 		}
 		return
 	}
 	if v.shown != 0 && v.holder != 0 {
 		WithoutAnimation(func() {
-			bounds := objc.Send[CGRect](v.holder, sel("bounds"))
-			v.shown.Send(sel("setFrame:"), bounds)
+			bounds := ffi.GetRect(v.holder, sel("bounds"))
+			ffi.SendRect(v.shown, sel("setFrame:"), bounds)
 			if v.layer != 0 {
-				v.layer.Send(sel("setFrame:"), bounds)
+				ffi.SendRect(v.layer, sel("setFrame:"), bounds)
 			}
 		})
 	}
@@ -812,8 +811,8 @@ func (v *Video) observe() {
 		return
 	}
 	if v.timeToken != 0 {
-		v.player.Send(sel("removeTimeObserver:"), v.timeToken)
-		v.timeToken.Send(sel("release"))
+		ffi.SendID(v.player, sel("removeTimeObserver:"), v.timeToken)
+		ffi.Send(v.timeToken, sel("release"))
 		v.timeToken = 0
 	}
 	st := v.status
@@ -824,12 +823,11 @@ func (v *Video) observe() {
 			return
 		}
 		v.report()
-		at := max(objc.Send[cmTime](v.player, sel("currentTime")).duration(), 0)
+		at := max(getCmTime(v.player, sel("currentTime")).duration(), 0)
 		v.Dispatch(driver.Event{Kind: driver.EventProgress, Time: at, Duration: v.itemDuration()})
 	})
 	// A nil queue is the main queue.
-	v.timeToken = v.player.Send(sel("addPeriodicTimeObserverForInterval:queue:usingBlock:"),
-		cmTimeOf(v.config.ProgressInterval), objc.ID(0), tick).Send(sel("retain"))
+	v.timeToken = ffi.GetID(getIDOfCmTimeIDBlock(v.player, sel("addPeriodicTimeObserverForInterval:queue:usingBlock:"), cmTimeOf(v.config.ProgressInterval), objc.ID(0), tick), sel("retain"))
 	tick.Release()
 }
 
@@ -851,7 +849,7 @@ func (v *Video) watchSystemPauses(st *videoStatus) {
 	if runtime.GOOS != "ios" {
 		return
 	}
-	center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 	v.stopInterruptions = Observe(center, avName("AVAudioSessionInterruptionNotification"), func(note objc.ID) {
 		if v.status != st || v.player == 0 {
 			return
@@ -861,7 +859,7 @@ func (v *Video) watchSystemPauses(st *videoStatus) {
 			v.systemPause(driver.VideoPauseInterruption)
 		} else if notificationInt(note, "AVAudioSessionInterruptionOptionKey")&shouldResume != 0 && st.play.Resume() {
 			st.asked()
-			v.player.Send(sel("setRate:"), v.config.Rate)
+			ffi.SendFloat32(v.player, sel("setRate:"), v.config.Rate)
 			v.rateChanged(driver.VideoPauseInterruption)
 		}
 	})
@@ -886,24 +884,24 @@ func (v *Video) continuesInPictureInPicture() bool {
 }
 
 func notificationInt(note objc.ID, key string) int {
-	info := note.Send(sel("userInfo"))
+	info := ffi.GetID(note, sel("userInfo"))
 	if info == 0 {
 		return 0
 	}
-	number := info.Send(selObjectForKey, avName(key))
+	number := ffi.GetIDOfID(info, selObjectForKey, avName(key))
 	if number == 0 {
 		return 0
 	}
-	return objc.Send[int](number, sel("integerValue"))
+	return ffi.GetInt(number, sel("integerValue"))
 }
 
 // rateReason is why an AVPlayerRateDidChangeNotification says the rate changed, as a pause's reason: an interruption for the audio session's, videoPauseBackground for the app going to the background, which videoPlayback reports as an interruption too, else the controls, which set the rate.
 func rateReason(note objc.ID) int {
-	info := note.Send(sel("userInfo"))
+	info := ffi.GetID(note, sel("userInfo"))
 	if info == 0 {
 		return driver.VideoPauseControls
 	}
-	why := info.Send(selObjectForKey, avName("AVPlayerRateDidChangeReasonKey"))
+	why := ffi.GetIDOfID(info, selObjectForKey, avName("AVPlayerRateDidChangeReasonKey"))
 	if why == 0 {
 		return driver.VideoPauseControls
 	}
@@ -914,7 +912,7 @@ func rateReason(note objc.ID) int {
 		{"AVPlayerRateDidChangeReasonAudioSessionInterrupted", driver.VideoPauseInterruption},
 		{"AVPlayerRateDidChangeReasonAppBackgrounded", videoPauseBackground},
 	} {
-		if objc.Send[bool](why, sel("isEqual:"), avName(reason.name)) {
+		if ffi.GetBoolOfID(why, sel("isEqual:"), avName(reason.name)) {
 			return reason.kind
 		}
 	}
@@ -927,7 +925,7 @@ func (v *Video) systemPause(reason int) {
 	st.play.Expect(reason)
 	if st.play.Playing {
 		st.asked()
-		v.player.Send(sel("pause"))
+		ffi.Send(v.player, sel("pause"))
 	}
 	v.rateChanged(reason)
 }
@@ -943,7 +941,7 @@ func (v *Video) settle(st *videoStatus) {
 // rateChanged follows a play or pause the player made on its own, reporting it once; reason is a pause's unless the system said why before. A pause at the item's end is EventEnd's.
 func (v *Video) rateChanged(reason int) {
 	st := v.status
-	playing := objc.Send[float32](v.player, sel("rate")) != 0
+	playing := ffi.GetFloat32(v.player, sel("rate")) != 0
 	if !playing && st.play.Playing && v.atEnd() {
 		return
 	}
@@ -962,7 +960,7 @@ func (v *Video) atEnd() bool {
 
 // position is the player's current time.
 func (v *Video) position() time.Duration {
-	return objc.Send[cmTime](v.player, sel("currentTime")).duration()
+	return getCmTime(v.player, sel("currentTime")).duration()
 }
 
 // followAudio holds the video's audio session while it plays, and lets it go when it does not: the session follows what plays, not what is mounted.
@@ -985,11 +983,11 @@ func (v *Video) poll(st *videoStatus, attempt int) {
 }
 
 func (v *Video) itemDuration() time.Duration {
-	item := v.player.Send(sel("currentItem"))
+	item := ffi.GetID(v.player, sel("currentItem"))
 	if item == 0 {
 		return 0
 	}
-	return objc.Send[cmTime](item, sel("duration")).duration()
+	return getCmTime(item, sel("duration")).duration()
 }
 
 // report reports a finished load and a failure, each once, and buffering
@@ -998,17 +996,17 @@ func (v *Video) report() {
 	if v.pip != nil {
 		v.pip.update()
 	}
-	item := v.player.Send(sel("currentItem"))
+	item := ffi.GetID(v.player, sel("currentItem"))
 	if item == 0 {
 		return
 	}
 	st := v.status
 	const ready, failed = 1, 2 // AVPlayerItemStatus
-	switch state := objc.Send[int](item, sel("status")); {
+	switch state := ffi.GetInt(item, sel("status")); {
 	case state == ready && !st.loaded:
 		st.loaded = true
 		v.requestPiPVideoFrame()
-		size := objc.Send[CGSize](item, sel("presentationSize"))
+		size := ffi.GetSize(item, sel("presentationSize"))
 		v.Dispatch(driver.Event{Kind: driver.EventLoad, Duration: v.itemDuration(), RateChangeable: true,
 			Size: driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)}})
 		v.emitFirstFrame(st)
@@ -1016,13 +1014,13 @@ func (v *Video) report() {
 		st.failed = true
 		v.detachReadyObserver()
 		message := "the video failed to load"
-		if err := item.Send(sel("error")); err != 0 {
-			message = GoString(err.Send(sel("localizedDescription")))
+		if err := ffi.GetID(item, sel("error")); err != 0 {
+			message = GoString(ffi.GetID(err, sel("localizedDescription")))
 		}
 		v.Dispatch(driver.Event{Kind: driver.EventError, Text: message})
 	}
 	const waitingToPlay = 1 // AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate
-	waiting := objc.Send[int](v.player, sel("timeControlStatus")) == waitingToPlay && !st.failed
+	waiting := ffi.GetInt(v.player, sel("timeControlStatus")) == waitingToPlay && !st.failed
 	if st.buffering != waiting {
 		st.buffering = waiting
 		v.Dispatch(driver.Event{Kind: driver.EventBuffer, Buffering: waiting})
@@ -1054,15 +1052,15 @@ func (v *Video) Seek(position time.Duration) {
 					})
 				}
 			})
-			v.player.Send(sel("seekToTime:toleranceBefore:toleranceAfter:completionHandler:"), cmTimeOf(position), zero, zero, complete)
+			sendCmTimeCmTimeCmTimeBlock(v.player, sel("seekToTime:toleranceBefore:toleranceAfter:completionHandler:"), cmTimeOf(position), zero, zero, complete)
 			complete.Release()
 		} else {
-			v.player.Send(sel("seekToTime:toleranceBefore:toleranceAfter:"), cmTimeOf(position), zero, zero)
+			sendCmTimeCmTimeCmTime(v.player, sel("seekToTime:toleranceBefore:toleranceAfter:"), cmTimeOf(position), zero, zero)
 		}
 		if replay && !v.config.Paused {
 			play.Applied(true)
 			v.status.asked()
-			v.player.Send(sel("setRate:"), v.config.Rate)
+			ffi.SendFloat32(v.player, sel("setRate:"), v.config.Rate)
 			v.followAudio()
 		}
 	}
@@ -1079,7 +1077,7 @@ func (v *Video) Close() {
 	v.status = nil
 	for _, id := range []objc.ID{v.shown, v.layer} {
 		if id != 0 {
-			id.Send(sel("release"))
+			ffi.Send(id, sel("release"))
 		}
 	}
 	v.shown, v.layer = 0, 0
@@ -1093,9 +1091,9 @@ func (v *Video) configurePiP() {
 	enabled := v.config.PictureInPicture
 	if v.controller != 0 {
 		// One session owns this player. AVPlayerViewController has no public stop, and its own PiP button would start a second session nothing owns, so every start, an automatic one included, goes through the overlay's layer.
-		v.controller.Send(sel("setAllowsPictureInPicturePlayback:"), false)
-		if !television() && objc.Send[bool](v.controller, sel("respondsToSelector:"), sel("setCanStartPictureInPictureAutomaticallyFromInline:")) {
-			v.controller.Send(sel("setCanStartPictureInPictureAutomaticallyFromInline:"), false)
+		ffi.SendBool(v.controller, sel("setAllowsPictureInPicturePlayback:"), false)
+		if !television() && ffi.GetBoolOfSel(v.controller, sel("respondsToSelector:"), sel("setCanStartPictureInPictureAutomaticallyFromInline:")) {
+			ffi.SendBool(v.controller, sel("setCanStartPictureInPictureAutomaticallyFromInline:"), false)
 		}
 	}
 	if !enabled || v.player == 0 {
@@ -1117,14 +1115,14 @@ func (v *Video) configurePiP() {
 		}
 		layer := v.layer
 		if layer == 0 {
-			v.pipLayer = objc.ID(Class("AVPlayerLayer")).Send(sel("playerLayerWithPlayer:"), v.player).Send(sel("retain"))
+			v.pipLayer = ffi.GetID(ffi.GetIDOfID(objc.ID(Class("AVPlayerLayer")), sel("playerLayerWithPlayer:"), v.player), sel("retain"))
 			clearPlayerLayer(v.pipLayer)
 			layer = v.pipLayer
 			controls := v.controller
 			if runtime.GOOS != "ios" {
 				controls = v.shown
 			}
-			v.pipHost = newPiPPlayerHost(controls.Send(sel("contentOverlayView")), layer)
+			v.pipHost = newPiPPlayerHost(ffi.GetID(controls, sel("contentOverlayView")), layer)
 		}
 		v.pip = NewPictureInPicture(layer, v.Dispatch)
 	}
@@ -1136,7 +1134,7 @@ func (v *Video) configurePiP() {
 func (v *Video) PictureInPictureCommand(command uint32) {
 	if v.pip != nil {
 		if command == driver.PictureInPictureStart && v.pipNowPlaying != 0 {
-			v.pipNowPlaying.Send(sel("becomeActiveIfPossibleWithCompletion:"), uintptr(0))
+			ffi.SendUintptr(v.pipNowPlaying, sel("becomeActiveIfPossibleWithCompletion:"), uintptr(0))
 		}
 		v.pip.Command(command)
 	} else if v.Dispatch != nil {
@@ -1155,7 +1153,7 @@ func (v *Video) endPiPThen(done func()) {
 	release := func() {
 		releasePiPLayer(layer, host)
 		if nowPlaying != 0 {
-			nowPlaying.Send(sel("release"))
+			ffi.Send(nowPlaying, sel("release"))
 		}
 		if done != nil {
 			done()
@@ -1172,22 +1170,68 @@ func (v *Video) endPiPThen(done func()) {
 // releaseMacPlayerView retires a source view once AVKit has finished returning to it.
 func releaseMacPlayerView(shown, layer objc.ID) {
 	if shown != 0 {
-		shown.Send(sel("removeFromSuperview"))
-		shown.Send(sel("release"))
+		ffi.Send(shown, sel("removeFromSuperview"))
+		ffi.Send(shown, sel("release"))
 	}
 	if layer != 0 {
-		layer.Send(sel("release"))
+		ffi.Send(layer, sel("release"))
 	}
 }
 
 // releasePiPLayer removes and releases a controlled video's PiP layer and its host view, either of which may be 0.
 func releasePiPLayer(layer, host objc.ID) {
 	if host != 0 {
-		host.Send(sel("removeFromSuperview"))
-		host.Send(sel("release"))
+		ffi.Send(host, sel("removeFromSuperview"))
+		ffi.Send(host, sel("release"))
 	}
 	if layer != 0 {
-		layer.Send(sel("removeFromSuperlayer"))
-		layer.Send(sel("release"))
+		ffi.Send(layer, sel("removeFromSuperlayer"))
+		ffi.Send(layer, sel("release"))
 	}
+}
+
+func getBoolOfCmTime(id objc.ID, sel objc.SEL, a0 cmTime) bool {
+	return ffi.GetBoolOfShapeQIIQ(id, sel, *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a0)))
+}
+
+func getCmTime(id objc.ID, sel objc.SEL) cmTime {
+	r := ffi.GetShapeQIIQ(id, sel)
+	return *(*cmTime)(unsafe.Pointer(&r))
+}
+
+func getCmTimeOfFloat(id objc.ID, sel objc.SEL, a0 float64) cmTime {
+	r := ffi.GetShapeQIIQOfFloat(id, sel, a0)
+	return *(*cmTime)(unsafe.Pointer(&r))
+}
+
+func getIDOfCmTimeIDBlock(id objc.ID, sel objc.SEL, a0 cmTime, a1 objc.ID, a2 objc.Block) objc.ID {
+	return ffi.GetIDOfShapeQIIQIDBlock(id, sel, *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a0)), a1, a2)
+}
+
+func getIDOfCmTimeUintptr(id objc.ID, sel objc.SEL, a0 cmTime, a1 uintptr) objc.ID {
+	return ffi.GetIDOfShapeQIIQUintptr(id, sel, *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a0)), a1)
+}
+
+func getUintptrOfCmTimeUintptr(id objc.ID, sel objc.SEL, a0 cmTime, a1 uintptr) uintptr {
+	return ffi.GetUintptrOfShapeQIIQUintptr(id, sel, *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a0)), a1)
+}
+
+func getUintptrOfCmTimeUintptrPtr(id objc.ID, sel objc.SEL, a0 cmTime, a1 uintptr, a2 unsafe.Pointer) uintptr {
+	return ffi.GetUintptrOfShapeQIIQUintptrPtr(id, sel, *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a0)), a1, a2)
+}
+
+func sendCmTime(id objc.ID, sel objc.SEL, a0 cmTime) {
+	ffi.SendShapeQIIQ(id, sel, *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a0)))
+}
+
+func sendCmTimeCmTimeCmTime(id objc.ID, sel objc.SEL, a0 cmTime, a1 cmTime, a2 cmTime) {
+	ffi.SendShapeQIIQShapeQIIQShapeQIIQ(id, sel, *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a0)), *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a1)), *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a2)))
+}
+
+func sendCmTimeCmTimeCmTimeBlock(id objc.ID, sel objc.SEL, a0 cmTime, a1 cmTime, a2 cmTime, a3 objc.Block) {
+	ffi.SendShapeQIIQShapeQIIQShapeQIIQBlock(id, sel, *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a0)), *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a1)), *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a2)), a3)
+}
+
+func sendIDCmTimeBlock(id objc.ID, sel objc.SEL, a0 objc.ID, a1 cmTime, a2 objc.Block) {
+	ffi.SendIDShapeQIIQBlock(id, sel, a0, *(*ffi.ShapeQIIQ)(unsafe.Pointer(&a1)), a2)
 }

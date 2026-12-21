@@ -17,6 +17,7 @@ import (
 	"structs"
 
 	"github.com/ebitengine/purego"
+	"github.com/ebitengine/purego/objc"
 )
 
 // The generated files (c0_gen_*) come from the //c0: directives of this
@@ -43,6 +44,28 @@ type CGRect struct {
 	Size   CGSize
 }
 
+// NSRange is Foundation's range of UTF-16 units.
+type NSRange struct {
+	_                structs.HostLayout
+	Location, Length uint
+}
+
+// ObjCSuper is objc_super: the receiver of a send to a superclass and the
+// class whose superclass's method it runs.
+type ObjCSuper struct {
+	_        structs.HostLayout
+	Receiver objc.ID
+	Class    objc.Class
+}
+
+// word passes a bool as a register does.
+func word(b bool) uintptr {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 // Transform3D is Core Animation's CATransform3D.
 type Transform3D struct {
 	_                                                                              structs.HostLayout
@@ -54,8 +77,14 @@ var (
 	msgSend uintptr
 	// msgSendStret is objc_msgSend_stret, through which x86-64 returns
 	// structs of over 16 bytes; arm64 has none.
-	msgSendStret   uintptr
-	objectGetClass uintptr
+	msgSendStret uintptr
+	// msgSendBig is what a message returning a struct of over 16 bytes
+	// calls: objc_msgSend_stret on x86-64, objc_msgSend on arm64, where
+	// such a struct returns through x8 as any C function's does.
+	// msgSendSuper2 and msgSendSuper2Big are the same for a send to a
+	// superclass.
+	msgSendBig, msgSendSuper2, msgSendSuper2Big uintptr
+	objectGetClass                              uintptr
 
 	cfRelease, cfRetain, cfStringCreateWithBytes uintptr
 	cgColorCreateSRGB                            uintptr
@@ -66,10 +95,16 @@ var (
 func init() {
 	objcLib := open("/usr/lib/libobjc.A.dylib")
 	msgSend = symbol(objcLib, "objc_msgSend")
+	msgSendBig = msgSend
+	msgSendSuper2 = symbol(objcLib, "objc_msgSendSuper2")
+	msgSendSuper2Big = msgSendSuper2
 	if runtime.GOARCH == "amd64" {
 		msgSendStret = symbol(objcLib, "objc_msgSend_stret")
+		msgSendBig = msgSendStret
+		msgSendSuper2Big = symbol(objcLib, "objc_msgSendSuper2_stret")
 	}
 	objectGetClass = symbol(objcLib, "object_getClass")
+	loadRuntime(objcLib)
 	cf := open("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 	cfRelease = symbol(cf, "CFRelease")
 	cfRetain = symbol(cf, "CFRetain")

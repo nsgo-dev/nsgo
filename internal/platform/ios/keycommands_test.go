@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -59,10 +60,10 @@ func TestTitledKeyCommandsUseUIKit(t *testing.T) {
 		}
 		var titles []string
 		onMainSync(func() {
-			apple.ForEach(runner.controller.Send(sel("keyCommands")), func(c objc.ID) {
-				if objc.Send[objc.SEL](c, sel("action")) == sel("nsgoKeyCommand:") {
-					titles = append(titles, apple.GoString(c.Send(sel("discoverabilityTitle"))))
-					if key := apple.GoString(c.Send(sel("input"))); key != "1" || objc.Send[uint](c, sel("modifierFlags")) != 1<<20 {
+			apple.ForEach(ffi.GetID(runner.controller, sel("keyCommands")), func(c objc.ID) {
+				if ffi.GetSel(c, sel("action")) == sel("nsgoKeyCommand:") {
+					titles = append(titles, apple.GoString(ffi.GetID(c, sel("discoverabilityTitle"))))
+					if key := apple.GoString(ffi.GetID(c, sel("input"))); key != "1" || ffi.GetUint(c, sel("modifierFlags")) != 1<<20 {
 						t.Errorf("UIKit command input = %q, want Command+1", key)
 					}
 				}
@@ -75,12 +76,12 @@ func TestTitledKeyCommandsUseUIKit(t *testing.T) {
 			if len(menus) == 0 {
 				return
 			}
-			if group := apple.GoString(menus[0].Send(sel("title"))); group != "Document" {
+			if group := apple.GoString(ffi.GetID(menus[0], sel("title"))); group != "Document" {
 				t.Errorf("UIKit command group = %q, want Document", group)
 			}
 			var items []string
-			apple.ForEach(menus[0].Send(sel("children")), func(c objc.ID) {
-				items = append(items, apple.GoString(c.Send(sel("title"))))
+			apple.ForEach(ffi.GetID(menus[0], sel("children")), func(c objc.ID) {
+				items = append(items, apple.GoString(ffi.GetID(c, sel("title"))))
 			})
 			if !slices.Equal(items, []string{title}) {
 				t.Errorf("UIKit group commands = %v, want [%s]", items, title)
@@ -118,9 +119,9 @@ func TestTitledKeyCommandsUseUIKit(t *testing.T) {
 	}
 	onMainSync(func() {
 		action := sel("nsgoKeyCommand:")
-		apple.ForEach(runner.controller.Send(sel("keyCommands")), func(c objc.ID) {
-			if objc.Send[objc.SEL](c, sel("action")) == action {
-				runner.controller.Send(action, c)
+		apple.ForEach(ffi.GetID(runner.controller, sel("keyCommands")), func(c objc.ID) {
+			if ffi.GetSel(c, sel("action")) == action {
+				ffi.SendID(runner.controller, action, c)
 			}
 		})
 	})

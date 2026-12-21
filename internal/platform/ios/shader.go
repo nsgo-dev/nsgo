@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A shader view draws with Metal into a layer of its own below its
@@ -25,7 +26,7 @@ func (v *view) newShader() {
 	if sl == nil {
 		return
 	}
-	sl.Layer.Send(sel("setZPosition:"), apple.Z(contentZ))
+	ffi.SendFloat(sl.Layer, sel("setZPosition:"), apple.Z(contentZ))
 	sl.Ready = func() { v.surface.shadeLater(v) }
 	v.attachContentLayer(sl.Layer)
 	v.shader = sl
@@ -50,7 +51,7 @@ func (v *view) sizeShader() {
 	}
 	w, h := float64(v.frame.Size.Width), float64(v.frame.Size.Height)
 	apple.WithoutAnimation(func() {
-		sl.Layer.Send(selSetFrame, apple.Rect(0, 0, w, h))
+		ffi.SendRect(sl.Layer, selSetFrame, apple.Rect(0, 0, w, h))
 	})
 	sl.Resize(w, h, float64(v.surface.env.PixelRatio))
 	v.surface.shadeLater(v)

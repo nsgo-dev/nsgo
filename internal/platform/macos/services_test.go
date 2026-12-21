@@ -6,12 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestSavePanelStartFolder(t *testing.T) {
@@ -19,9 +21,9 @@ func TestSavePanelStartFolder(t *testing.T) {
 	var initial string
 	onMain(func() {
 		loadAppKit()
-		objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
+		ffi.Send(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
 		panel := savePanel(driver.SaveRequest{Name: "report.txt", Start: dir})
-		initial = apple.GoString(panel.Send(sel("directoryURL")).Send(sel("path")))
+		initial = apple.GoString(ffi.GetID(ffi.GetID(panel, sel("directoryURL")), sel("path")))
 	})
 	got, err := os.Stat(initial)
 	want, wantErr := os.Stat(dir)
@@ -37,7 +39,7 @@ func TestSavePanelValidationDelegate(t *testing.T) {
 	const reason = "The app keeps this name for its reports."
 	onMain(func() {
 		loadAppKit()
-		_ = objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
+		_ = ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
 		s := &surface{}
 		s.engine = engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
 			Event: func(_ uint32, ev driver.Event) {
@@ -56,18 +58,18 @@ func TestSavePanelValidationDelegate(t *testing.T) {
 		panel := savePanel(driver.SaveRequest{Name: "report.txt", Start: dir})
 		delegate := p.delegate(panel)
 		defer func() {
-			panel.Send(selSetDelegate, objc.ID(0))
+			ffi.SendID(panel, selSetDelegate, objc.ID(0))
 			delete(savePanelDelegates, delegate)
-			delegate.Send(selRelease)
+			ffi.Send(delegate, selRelease)
 		}()
 		validate := sel("panel:validateURL:error:")
 		urlClass := objc.ID(apple.Class("NSURL"))
 		var nativeError objc.ID
-		url := urlClass.Send(sel("fileURLWithPath:"), apple.NSString(refused))
-		if objc.Send[bool](delegate, validate, panel, url, &nativeError) {
+		url := ffi.GetIDOfID(urlClass, sel("fileURLWithPath:"), apple.NSString(refused))
+		if ffi.GetBoolOfIDIDPtr(delegate, validate, panel, url, unsafe.Pointer(&nativeError)) {
 			t.Error("the delegate approved the refused path")
 		}
-		if got := apple.GoString(nativeError.Send(sel("localizedDescription"))); got != reason {
+		if got := apple.GoString(ffi.GetID(nativeError, sel("localizedDescription"))); got != reason {
 			t.Errorf("refusal = %q, want %q", got, reason)
 		}
 		if p.refusal.Data != refused || p.refusal.Text != reason || p.refusal.Count != p.id {
@@ -75,8 +77,8 @@ func TestSavePanelValidationDelegate(t *testing.T) {
 		}
 
 		nativeError = 0
-		url = urlClass.Send(sel("fileURLWithPath:"), apple.NSString(accepted))
-		if !objc.Send[bool](delegate, validate, panel, url, &nativeError) || nativeError != 0 {
+		url = ffi.GetIDOfID(urlClass, sel("fileURLWithPath:"), apple.NSString(accepted))
+		if !ffi.GetBoolOfIDIDPtr(delegate, validate, panel, url, unsafe.Pointer(&nativeError)) || nativeError != 0 {
 			t.Error("the delegate did not approve the second path")
 		}
 		if p.attempt != 2 || p.approved != accepted || p.refusal.Data != nil {

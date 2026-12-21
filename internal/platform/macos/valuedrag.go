@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // macosDragSession owns an active explicit NSDraggingSession started by
@@ -90,11 +91,11 @@ func (s *surface) setLastDragEvent(ev objc.ID) {
 		return
 	}
 	if s.lastDragEvent != 0 {
-		s.lastDragEvent.Send(selRelease)
+		ffi.Send(s.lastDragEvent, selRelease)
 		s.lastDragEvent = 0
 	}
 	if ev != 0 {
-		s.lastDragEvent = ev.Send(sel("retain"))
+		s.lastDragEvent = ffi.GetID(ev, sel("retain"))
 	}
 }
 
@@ -103,7 +104,7 @@ func (s *surface) setLastDragEvent(ev objc.ID) {
 // empty or fails to decode (AppKit requires a non-nil image).
 func buildDragNSImage(src driver.ImageSource, hotspot driver.Point) (objc.ID, driver.Size, driver.Point) {
 	fallback := func() (objc.ID, driver.Size, driver.Point) {
-		img := objc.ID(apple.Class("NSImage")).Send(selAlloc).Send(sel("initWithSize:"), apple.CGSize{Width: 1, Height: 1})
+		img := ffi.GetIDOfSize(ffi.GetID(objc.ID(apple.Class("NSImage")), selAlloc), sel("initWithSize:"), apple.CGSize{Width: 1, Height: 1})
 		return img, driver.Size{Width: 1, Height: 1}, driver.Point{}
 	}
 	if src.Empty() {
@@ -133,24 +134,24 @@ func buildDragNSImage(src driver.ImageSource, hotspot driver.Point) (objc.ID, dr
 		return fallback()
 	}
 	nsSize := apple.CGSize{Width: float64(logical.Width), Height: float64(logical.Height)}
-	nsImg := objc.ID(apple.Class("NSImage")).Send(selAlloc).Send(sel("initWithSize:"), nsSize)
+	nsImg := ffi.GetIDOfSize(ffi.GetID(objc.ID(apple.Class("NSImage")), selAlloc), sel("initWithSize:"), nsSize)
 	if nsImg == 0 {
 		return fallback()
 	}
 	cg := apple.RGBAImage(decoded.Pix, decoded.Width, decoded.Height)
 	if cg == 0 {
-		nsImg.Send(selRelease)
+		ffi.Send(nsImg, selRelease)
 		return fallback()
 	}
 	defer apple.Release(cg)
-	rep := objc.ID(apple.Class("NSBitmapImageRep")).Send(selAlloc).Send(sel("initWithCGImage:"), objc.ID(cg))
+	rep := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSBitmapImageRep")), selAlloc), sel("initWithCGImage:"), objc.ID(cg))
 	if rep == 0 {
-		nsImg.Send(selRelease)
+		ffi.Send(nsImg, selRelease)
 		return fallback()
 	}
-	defer rep.Send(selRelease)
-	rep.Send(sel("setSize:"), nsSize)
-	nsImg.Send(sel("addRepresentation:"), rep)
+	defer ffi.Send(rep, selRelease)
+	ffi.SendSize(rep, sel("setSize:"), nsSize)
+	ffi.SendID(nsImg, sel("addRepresentation:"), rep)
 	hot := driver.ClampHotspot(hotspot, logical)
 	return nsImg, logical, hot
 }
@@ -177,8 +178,8 @@ func (s *surface) startDragSession(cfg *driver.DragSessionConfig) {
 	}
 	ev := s.lastDragEvent
 	if ev == 0 {
-		nsApp := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-		ev = nsApp.Send(sel("currentEvent"))
+		nsApp := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+		ev = ffi.GetID(nsApp, sel("currentEvent"))
 	}
 	if ev == 0 {
 		fail()
@@ -192,21 +193,19 @@ func (s *surface) startDragSession(cfg *driver.DragSessionConfig) {
 	}
 	at := fromWindow(s.native, eventLocation(ev))
 
-	pbItem := objc.ID(apple.Class("NSPasteboardItem")).Send(selAlloc).Send(selInit)
-	pbItem.Send(sel("setData:forType:"), apple.NSData(raw), apple.NSString(driver.DragValuePasteboardType))
-	item := objc.ID(apple.Class("NSDraggingItem")).Send(selAlloc).Send(sel("initWithPasteboardWriter:"), pbItem)
-	pbItem.Send(selRelease)
+	pbItem := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSPasteboardItem")), selAlloc), selInit)
+	ffi.SendIDID(pbItem, sel("setData:forType:"), apple.NSData(raw), apple.NSString(driver.DragValuePasteboardType))
+	item := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSDraggingItem")), selAlloc), sel("initWithPasteboardWriter:"), pbItem)
+	ffi.Send(pbItem, selRelease)
 
 	nsImg, imgSize, hot := buildDragNSImage(cfg.Image, cfg.Hotspot)
-	item.Send(sel("setDraggingFrame:contents:"),
-		apple.Rect(at.X-float64(hot.X), at.Y-float64(hot.Y), float64(imgSize.Width), float64(imgSize.Height)),
-		nsImg)
-	nsImg.Send(selRelease)
+	ffi.SendRectID(item, sel("setDraggingFrame:contents:"), apple.Rect(at.X-float64(hot.X), at.Y-float64(hot.Y), float64(imgSize.Width), float64(imgSize.Height)), nsImg)
+	ffi.Send(nsImg, selRelease)
 
-	items := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), item)
-	item.Send(selRelease)
+	items := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), item)
+	ffi.Send(item, selRelease)
 
-	srcObj := objc.ID(nsDragSourceClass()).Send(selAlloc).Send(selInit)
+	srcObj := ffi.GetID(ffi.GetID(objc.ID(nsDragSourceClass()), selAlloc), selInit)
 	actions := driver.EffectiveDragActions(cfg.Actions)
 	sess := &macosDragSession{
 		sessionID: cfg.SessionID,
@@ -224,15 +223,15 @@ func (s *surface) startDragSession(cfg *driver.DragSessionConfig) {
 	s.pan = nil
 	clear(s.mouseHeld)
 
-	session := s.native.Send(sel("beginDraggingSessionWithItems:event:source:"), items, ev, srcObj)
+	session := ffi.GetIDOfIDIDID(s.native, sel("beginDraggingSessionWithItems:event:source:"), items, ev, srcObj)
 	if session == 0 {
 		delete(activeMacDragBySource, srcObj)
 		delete(activeMacDragByID, cfg.SessionID)
-		srcObj.Send(selRelease)
+		ffi.Send(srcObj, selRelease)
 		fail()
 		return
 	}
-	session.Send(sel("setAnimatesToStartingPositionsOnCancelOrFail:"), false)
+	ffi.SendBool(session, sel("setAnimatesToStartingPositionsOnCancelOrFail:"), false)
 }
 
 func (s *surface) cancelDragSession(sessionID uint64) {
@@ -287,8 +286,8 @@ func macDragEndReason(cancelledByApp bool, op int, currentEvent objc.ID) driver.
 		nsEventKeyDown = 10
 		macEscapeKey   = 53
 	)
-	if currentEvent != 0 && objc.Send[uint](currentEvent, sel("type")) == nsEventKeyDown &&
-		objc.Send[uint16](currentEvent, sel("keyCode")) == macEscapeKey {
+	if currentEvent != 0 && ffi.GetUint(currentEvent, sel("type")) == nsEventKeyDown &&
+		uint16(ffi.GetUint(currentEvent, sel("keyCode"))) == macEscapeKey {
 		return driver.DragEndCancelled
 	}
 	return driver.DragEndNoTarget
@@ -298,7 +297,7 @@ func macDragSessionEnded(self objc.ID, _ objc.SEL, _ objc.ID, _ apple.CGPoint, o
 	sess := activeMacDragBySource[self]
 	delete(activeMacDragBySource, self)
 	if self != 0 {
-		self.Send(selRelease)
+		ffi.Send(self, selRelease)
 	}
 	if sess == nil || sess.ended {
 		return
@@ -306,8 +305,8 @@ func macDragSessionEnded(self objc.ID, _ objc.SEL, _ objc.ID, _ apple.CGPoint, o
 	driverOp := dragOperation(op)
 	var curEv objc.ID
 	if driverOp == driver.DragOperationNone && !sess.cancelledByApp {
-		nsApp := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-		curEv = nsApp.Send(sel("currentEvent"))
+		nsApp := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+		curEv = ffi.GetID(nsApp, sel("currentEvent"))
 	}
 	reason := macDragEndReason(sess.cancelledByApp, driverOp, curEv)
 	sess.finish(driverOp, reason)

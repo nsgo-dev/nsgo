@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
@@ -67,16 +68,16 @@ func (v *view) scrollBy(d driver.Point) {
 			v.sc.handle.drag.Shift(d.Y)
 		}
 	}
-	o := objc.Send[apple.CGPoint](v.native, selContentOffset)
+	o := ffi.GetPoint(v.native, selContentOffset)
 	next := apple.CGPoint{X: o.X + float64(d.X), Y: o.Y + float64(d.Y)}
-	v.native.Send(sel("setContentOffset:"), next)
+	ffi.SendPoint(v.native, sel("setContentOffset:"), next)
 	if v.sc != nil {
 		v.sc.at = driver.Point{X: driver.Points(next.X), Y: driver.Points(next.Y)}
 	}
 }
 
 func (v *view) pinSticky() {
-	o := objc.Send[apple.CGPoint](v.native, selContentOffset)
+	o := ffi.GetPoint(v.native, selContentOffset)
 	at := driver.Point{X: driver.Points(o.X), Y: driver.Points(o.Y)}
 	v.sc.sticky.Pin(at, v.sc.config.Horizontal, v.surface.animator, v.surface.placeSticky)
 }
@@ -130,19 +131,18 @@ func behaviorMethods() []objc.MethodDef {
 // newScroll sets up scroll view v: its own delegate, no automatic insets
 // (the app's ContentInset is the inset) and the keyboard's tap.
 func newScroll(v *view) {
-	v.native.Send(selSetDeleg, v.native)
-	v.native.Send(sel("setContentInsetAdjustmentBehavior:"), 2) // never
+	ffi.SendID(v.native, selSetDeleg, v.native)
+	ffi.SendInt(v.native, sel("setContentInsetAdjustmentBehavior:"), 2) // never
 	// delaysContentTouches stays on, as in UIKit's own lists: a quick tap
 	// still presses as the finger lifts, and a drag that starts on a
 	// pressable scrolls without flashing its press.
 	v.sc = &scrollState{}
-	tap := objc.ID(apple.Class("UITapGestureRecognizer")).Send(selAlloc).
-		Send(sel("initWithTarget:action:"), v.native, selDismissKeyboard)
-	tap.Send(sel("setCancelsTouchesInView:"), false)
-	tap.Send(sel("setDelaysTouchesEnded:"), false)
-	tap.Send(selSetDeleg, v.native)
-	v.native.Send(sel("addGestureRecognizer:"), tap)
-	tap.Send(selRelease)
+	tap := ffi.GetIDOfIDSel(ffi.GetID(objc.ID(apple.Class("UITapGestureRecognizer")), selAlloc), sel("initWithTarget:action:"), v.native, selDismissKeyboard)
+	ffi.SendBool(tap, sel("setCancelsTouchesInView:"), false)
+	ffi.SendBool(tap, sel("setDelaysTouchesEnded:"), false)
+	ffi.SendID(tap, selSetDeleg, v.native)
+	ffi.SendID(v.native, sel("addGestureRecognizer:"), tap)
+	ffi.Send(tap, selRelease)
 	v.sc.tap = tap
 	initTVScroll(v)
 }
@@ -166,23 +166,23 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 	b := &c.Behavior
 	n := v.native
 	if v.hasPhoneHandle() {
-		n.Send(sel("setShowsVerticalScrollIndicator:"), false)
-		n.Send(sel("setShowsHorizontalScrollIndicator:"), false)
+		ffi.SendBool(n, sel("setShowsVerticalScrollIndicator:"), false)
+		ffi.SendBool(n, sel("setShowsHorizontalScrollIndicator:"), false)
 	} else {
-		n.Send(sel("setShowsVerticalScrollIndicator:"), !c.Horizontal && !c.HideIndicator)
-		n.Send(sel("setShowsHorizontalScrollIndicator:"), (c.Horizontal || c.Zooms()) && !c.HideIndicator)
+		ffi.SendBool(n, sel("setShowsVerticalScrollIndicator:"), !c.Horizontal && !c.HideIndicator)
+		ffi.SendBool(n, sel("setShowsHorizontalScrollIndicator:"), (c.Horizontal || c.Zooms()) && !c.HideIndicator)
 	}
 	// Native paging pages by the viewport; other snapping is decided as a
 	// drag ends.
-	n.Send(sel("setPagingEnabled:"), b.Paging && b.SnapToInterval <= 0 && len(b.SnapToOffsets) == 0)
-	n.Send(sel("setDecelerationRate:"), float64(b.Deceleration()))
-	n.Send(sel("setScrollEnabled:"), !b.NoScroll)
-	n.Send(sel("setBounces:"), !b.NoBounces)
-	n.Send(sel("setAlwaysBounceVertical:"), !b.NoBounces && !c.Horizontal)
-	n.Send(sel("setAlwaysBounceHorizontal:"), !b.NoBounces && c.Horizontal)
+	ffi.SendBool(n, sel("setPagingEnabled:"), b.Paging && b.SnapToInterval <= 0 && len(b.SnapToOffsets) == 0)
+	ffi.SendFloat(n, sel("setDecelerationRate:"), float64(b.Deceleration()))
+	ffi.SendBool(n, sel("setScrollEnabled:"), !b.NoScroll)
+	ffi.SendBool(n, sel("setBounces:"), !b.NoBounces)
+	ffi.SendBool(n, sel("setAlwaysBounceVertical:"), !b.NoBounces && !c.Horizontal)
+	ffi.SendBool(n, sel("setAlwaysBounceHorizontal:"), !b.NoBounces && c.Horizontal)
 	if in, was := b.ContentInset, old.Behavior.ContentInset; in != was {
 		// A view resting at its start stays there, showing the inset.
-		at := objc.Send[apple.CGPoint](n, selContentOffset)
+		at := ffi.GetPoint(n, selContentOffset)
 		v.setInset(in)
 		if at.Y <= float64(-was.Top-s.room)+0.5 {
 			at.Y = float64(-in.Top - s.room)
@@ -190,26 +190,26 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 		if at.X <= float64(-was.Left)+0.5 {
 			at.X = float64(-in.Left)
 		}
-		n.Send(sel("setContentOffset:"), at)
+		ffi.SendPoint(n, sel("setContentOffset:"), at)
 		s.at = driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)}
 	} else if b.ScrollbarInset != old.Behavior.ScrollbarInset {
 		v.setBarInset()
 	}
-	n.Send(sel("setKeyboardDismissMode:"), int(b.KeyboardDismissMode))
+	ffi.SendInt(n, sel("setKeyboardDismissMode:"), int(b.KeyboardDismissMode))
 	own := b.RefreshIndicator > 0
 	v.setRefreshable(c.Refreshable && !c.Horizontal && !own, c.Refreshing)
 	v.setRoom(c.Refreshing && !c.Horizontal && own, false)
 	// Zooming.
-	n.Send(sel("setMinimumZoomScale:"), float64(c.MinZoomScale))
-	n.Send(sel("setMaximumZoomScale:"), float64(c.MaxZoomScale))
-	n.Send(sel("setBouncesZoom:"), !c.NoBouncesZoom)
+	ffi.SendFloat(n, sel("setMinimumZoomScale:"), float64(c.MinZoomScale))
+	ffi.SendFloat(n, sel("setMaximumZoomScale:"), float64(c.MaxZoomScale))
+	ffi.SendBool(n, sel("setBouncesZoom:"), !c.NoBouncesZoom)
 	v.setZoomable(c.Zooms())
-	if pinch := n.Send(sel("pinchGestureRecognizer")); pinch != 0 {
-		pinch.Send(sel("setEnabled:"), !c.NoPinchZoom)
+	if pinch := ffi.GetID(n, sel("pinchGestureRecognizer")); pinch != 0 {
+		ffi.SendBool(pinch, sel("setEnabled:"), !c.NoPinchZoom)
 	}
 	if s.zoom != 0 {
 		if c.ZoomScale != old.ZoomScale {
-			n.Send(sel("setZoomScale:animated:"), float64(c.ZoomScale), true)
+			ffi.SendFloatBool(n, sel("setZoomScale:animated:"), float64(c.ZoomScale), true)
 		}
 		v.layoutZoom()
 	}
@@ -220,7 +220,7 @@ func (v *view) configureScroll(c *driver.ScrollConfig) {
 // setInset sets the view's content inset to in, with the refresh room
 // above it.
 func (v *view) setInset(in driver.Edges) {
-	v.native.Send(sel("setContentInset:"), edgeInsets{Top: float64(in.Top + v.sc.room), Left: float64(in.Left),
+	sendEdgeInsets(v.native, sel("setContentInset:"), edgeInsets{Top: float64(in.Top + v.sc.room), Left: float64(in.Left),
 		Bottom: float64(in.Bottom + v.sc.keyboard), Right: float64(in.Right)})
 	v.setBarInset()
 	if v.showEdges() {
@@ -233,8 +233,8 @@ func (v *view) setInset(in driver.Edges) {
 func (v *view) setBarInset() {
 	bar := v.sc.config.Behavior.BarInset()
 	in := edgeInsets{Top: float64(bar.Top), Left: float64(bar.Left), Bottom: float64(bar.Bottom + v.sc.keyboard), Right: float64(bar.Right)}
-	v.native.Send(sel("setVerticalScrollIndicatorInsets:"), in)
-	v.native.Send(sel("setHorizontalScrollIndicatorInsets:"), in)
+	sendEdgeInsets(v.native, sel("setVerticalScrollIndicatorInsets:"), in)
+	sendEdgeInsets(v.native, sel("setHorizontalScrollIndicatorInsets:"), in)
 }
 
 // setRoom keeps the room of the app's own refresh indicator above the
@@ -250,11 +250,11 @@ func (v *view) setRoom(on, lifted bool) {
 		return
 	}
 	n := v.native
-	start := -objc.Send[edgeInsets](n, sel("adjustedContentInset")).Top + float64(s.room)
-	at := objc.Send[apple.CGPoint](n, selContentOffset)
+	start := -getEdgeInsets(n, sel("adjustedContentInset")).Top + float64(s.room)
+	at := ffi.GetPoint(n, selContentOffset)
 	s.room = room
 	v.setInset(s.config.Behavior.ContentInset)
-	if !lifted && objc.Send[bool](n, sel("isDragging")) {
+	if !lifted && ffi.GetBool(n, sel("isDragging")) {
 		return // the finger holds it
 	}
 	switch {
@@ -263,11 +263,11 @@ func (v *view) setRoom(on, lifted bool) {
 		// the room is scrolled to on the next turn.
 		apple.OnMain(func() {
 			if v.sc != nil && v.sc.room > 0 {
-				n.Send(sel("setContentOffset:animated:"), apple.CGPoint{X: at.X, Y: start - float64(v.sc.room)}, true)
+				ffi.SendPointBool(n, sel("setContentOffset:animated:"), apple.CGPoint{X: at.X, Y: start - float64(v.sc.room)}, true)
 			}
 		})
 	case room == 0 && at.Y < start:
-		n.Send(sel("setContentOffset:animated:"), apple.CGPoint{X: at.X, Y: start}, true)
+		ffi.SendPointBool(n, sel("setContentOffset:animated:"), apple.CGPoint{X: at.X, Y: start}, true)
 	}
 }
 
@@ -278,8 +278,8 @@ func (v *view) pulled() driver.Points {
 		return 0
 	}
 	n := v.native
-	start := -objc.Send[edgeInsets](n, sel("adjustedContentInset")).Top + float64(v.sc.room)
-	return driver.Points(max(start-objc.Send[apple.CGPoint](n, selContentOffset).Y, 0))
+	start := -getEdgeInsets(n, sel("adjustedContentInset")).Top + float64(v.sc.room)
+	return driver.Points(max(start-ffi.GetPoint(n, selContentOffset).Y, 0))
 }
 
 // pulledToRefresh starts a refresh of the app's own indicator when a drag
@@ -301,23 +301,23 @@ func (v *view) setRefreshable(on, refreshing bool) {
 	s := v.sc
 	switch {
 	case on && s.refresh == 0:
-		r := objc.ID(apple.Class("UIRefreshControl")).Send(selNew)
+		r := ffi.GetID(objc.ID(apple.Class("UIRefreshControl")), selNew)
 		const valueChanged = 1 << 12
-		r.Send(sel("addTarget:action:forControlEvents:"), v.native, selRefreshed, uint(valueChanged))
-		v.native.Send(sel("setRefreshControl:"), r)
-		r.Send(selRelease)
+		ffi.SendIDSelUint(r, sel("addTarget:action:forControlEvents:"), v.native, selRefreshed, uint(valueChanged))
+		ffi.SendID(v.native, sel("setRefreshControl:"), r)
+		ffi.Send(r, selRelease)
 		s.refresh = r
 	case !on && s.refresh != 0:
-		v.native.Send(sel("setRefreshControl:"), objc.ID(0))
+		ffi.SendID(v.native, sel("setRefreshControl:"), objc.ID(0))
 		s.refresh = 0
 	}
 	if s.refresh == 0 {
 		return
 	}
-	if now := objc.Send[bool](s.refresh, sel("isRefreshing")); refreshing && !now {
-		s.refresh.Send(sel("beginRefreshing"))
+	if now := ffi.GetBool(s.refresh, sel("isRefreshing")); refreshing && !now {
+		ffi.Send(s.refresh, sel("beginRefreshing"))
 	} else if !refreshing && now {
-		s.refresh.Send(sel("endRefreshing"))
+		ffi.Send(s.refresh, sel("endRefreshing"))
 	}
 }
 
@@ -330,7 +330,7 @@ func (v *view) setContent(size driver.Size) {
 	if v.sc.zoom != 0 {
 		v.layoutZoom()
 	} else {
-		v.native.Send(selSetContentSize, apple.CGSize{Width: float64(size.Width), Height: float64(size.Height)})
+		ffi.SendSize(v.native, selSetContentSize, apple.CGSize{Width: float64(size.Width), Height: float64(size.Height)})
 		v.updateHandle()
 	}
 	if v.showEdges() {
@@ -339,9 +339,9 @@ func (v *view) setContent(size driver.Size) {
 }
 
 func scrollLimits(n objc.ID) (start, end apple.CGPoint) {
-	size := objc.Send[apple.CGSize](n, sel("contentSize"))
-	in := objc.Send[edgeInsets](n, sel("adjustedContentInset"))
-	seen := objc.Send[apple.CGRect](n, selBounds).Size
+	size := ffi.GetSize(n, sel("contentSize"))
+	in := getEdgeInsets(n, sel("adjustedContentInset"))
+	seen := ffi.GetRect(n, selBounds).Size
 	return apple.CGPoint{X: -in.Left, Y: -in.Top}, apple.CGPoint{
 		X: max(size.Width-seen.Width+in.Right, -in.Left),
 		Y: max(size.Height-seen.Height+in.Bottom, -in.Top),
@@ -356,14 +356,14 @@ func (s *surface) pullBackResizedScrolls() {
 			continue
 		}
 		n := v.native
-		if objc.Send[bool](n, sel("isTracking")) || objc.Send[bool](n, sel("isDragging")) ||
-			objc.Send[bool](n, sel("isDecelerating")) || objc.Send[bool](n, sel("isZooming")) ||
-			objc.Send[bool](n, sel("isZoomBouncing")) {
+		if ffi.GetBool(n, sel("isTracking")) || ffi.GetBool(n, sel("isDragging")) ||
+			ffi.GetBool(n, sel("isDecelerating")) || ffi.GetBool(n, sel("isZooming")) ||
+			ffi.GetBool(n, sel("isZoomBouncing")) {
 			continue
 		}
 		// The animation properties were added in iOS 17.4.
-		if (objc.Send[bool](n, sel("respondsToSelector:"), sel("isScrollAnimating")) && objc.Send[bool](n, sel("isScrollAnimating"))) ||
-			(objc.Send[bool](n, sel("respondsToSelector:"), sel("isZoomAnimating")) && objc.Send[bool](n, sel("isZoomAnimating"))) {
+		if (ffi.GetBoolOfSel(n, sel("respondsToSelector:"), sel("isScrollAnimating")) && ffi.GetBool(n, sel("isScrollAnimating"))) ||
+			(ffi.GetBoolOfSel(n, sel("respondsToSelector:"), sel("isZoomAnimating")) && ffi.GetBool(n, sel("isZoomAnimating"))) {
 			continue
 		}
 		if v.sc.zoom != 0 {
@@ -373,10 +373,10 @@ func (s *surface) pullBackResizedScrolls() {
 			}
 		}
 		_, end := scrollLimits(n)
-		at := objc.Send[apple.CGPoint](n, selContentOffset)
+		at := ffi.GetPoint(n, selContentOffset)
 		if to := (apple.CGPoint{X: min(at.X, end.X), Y: min(at.Y, end.Y)}); to != at {
 			// The scroll delegate reports the new offset with the count of scroll commands already applied.
-			n.Send(sel("setContentOffset:"), to)
+			ffi.SendPoint(n, sel("setContentOffset:"), to)
 		}
 	}
 	clear(s.resizedScrolls)
@@ -403,7 +403,7 @@ func (s *surface) scrollMotionSizes(v *view) (motionActive bool, currentSize, ta
 	if m == nil || m.Frame == nil {
 		return false, [2]float64{}, [2]float64{}
 	}
-	seen := objc.Send[apple.CGRect](v.native, selBounds).Size
+	seen := ffi.GetRect(v.native, selBounds).Size
 	target := m.Frame.Target().Size
 	return true, [2]float64{seen.Width, seen.Height}, [2]float64{float64(target.Width), float64(target.Height)}
 }
@@ -415,8 +415,8 @@ func (s *surface) advanceScrollFollows() {
 			continue
 		}
 		n := v.native
-		if objc.Send[bool](n, sel("isTracking")) || objc.Send[bool](n, sel("isDragging")) ||
-			objc.Send[bool](n, sel("isZooming")) || objc.Send[bool](n, sel("isZoomBouncing")) {
+		if ffi.GetBool(n, sel("isTracking")) || ffi.GetBool(n, sel("isDragging")) ||
+			ffi.GetBool(n, sel("isZooming")) || ffi.GetBool(n, sel("isZoomBouncing")) {
 			v.sc.applied += v.sc.follow.cancel()
 			delete(s.scrollFollows, v)
 			v.scrollEvent(driver.EventScroll)
@@ -435,9 +435,9 @@ func (s *surface) advanceScrollFollows() {
 			delete(s.scrollFollows, v)
 		}
 		to := apple.CGPoint{X: applyTo[0], Y: applyTo[1]}
-		at := objc.Send[apple.CGPoint](n, selContentOffset)
+		at := ffi.GetPoint(n, selContentOffset)
 		if to != at {
-			n.Send(sel("setContentOffset:"), to)
+			ffi.SendPoint(n, sel("setContentOffset:"), to)
 			v.sc.at = driver.Point{X: driver.Points(to.X), Y: driver.Points(to.Y)}
 		} else if appliedDelta > 0 {
 			v.scrollEvent(driver.EventScroll)
@@ -455,14 +455,14 @@ func (v *view) setZoomable(on bool) {
 	}
 	switch {
 	case on && s.zoom == 0:
-		z := objc.ID(apple.Class("UIView")).Send(selNew)
+		z := ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
 		for _, child := range subviews(host) {
 			if views[child] != nil {
-				z.Send(selAddSubview, child)
+				ffi.SendID(z, selAddSubview, child)
 			}
 		}
-		host.Send(sel("insertSubview:atIndex:"), z, 0)
-		z.Send(selRelease)
+		ffi.SendIDInt(host, sel("insertSubview:atIndex:"), z, 0)
+		ffi.Send(z, selRelease)
 		s.zoom = z
 		v.layoutZoom()
 		if !onTV() {
@@ -470,16 +470,16 @@ func (v *view) setZoomable(on bool) {
 		}
 	case !on && s.zoom != 0:
 		if s.zoomPanYield != 0 {
-			v.native.Send(sel("removeGestureRecognizer:"), s.zoomPanYield)
+			ffi.SendID(v.native, sel("removeGestureRecognizer:"), s.zoomPanYield)
 			s.zoomPanYield = 0
 		}
-		v.native.Send(sel("setZoomScale:"), 1.0)
+		ffi.SendFloat(v.native, sel("setZoomScale:"), 1.0)
 		z := s.zoom
 		s.zoom = 0
 		for _, child := range subviews(z) {
-			host.Send(selInsertBelow, child, z)
+			ffi.SendIDID(host, selInsertBelow, child, z)
 		}
-		z.Send(selRemoveFromSuperview)
+		ffi.Send(z, selRemoveFromSuperview)
 		v.setContent(s.content)
 	}
 }
@@ -489,19 +489,19 @@ func (v *view) setZoomable(on bool) {
 // when CenterContent.
 func (v *view) layoutZoom() {
 	s := v.sc
-	z := objc.Send[float64](v.native, selZoomScale)
+	z := ffi.GetFloat(v.native, selZoomScale)
 	w, h := float64(s.content.Width), float64(s.content.Height)
 	// Bounds and center, never the frame: the view has a zoom transform.
-	s.zoom.Send(sel("setBounds:"), apple.Rect(0, 0, w, h))
-	seen := objc.Send[apple.CGRect](v.native, selBounds).Size
+	ffi.SendRect(s.zoom, sel("setBounds:"), apple.Rect(0, 0, w, h))
+	seen := ffi.GetRect(v.native, selBounds).Size
 	in := s.config.Behavior.ContentInset
 	var dx, dy float64
 	if s.config.CenterContent {
 		dx = max(seen.Width-float64(in.Left+in.Right)-w*z, 0)
 		dy = max(seen.Height-float64(in.Top+in.Bottom)-h*z, 0)
 	}
-	s.zoom.Send(sel("setCenter:"), apple.CGPoint{X: (w*z + dx) / 2, Y: (h*z + dy) / 2})
-	v.native.Send(selSetContentSize, apple.CGSize{Width: w * z, Height: h * z})
+	ffi.SendPoint(s.zoom, sel("setCenter:"), apple.CGPoint{X: (w*z + dx) / 2, Y: (h*z + dy) / 2})
+	ffi.SendSize(v.native, selSetContentSize, apple.CGSize{Width: w * z, Height: h * z})
 }
 
 // zoomTo zooms the view to r.Scale around content point r.Center, or the
@@ -511,23 +511,23 @@ func (v *view) zoomTo(r *driver.ZoomRequest, animated bool) {
 		return
 	}
 	scale := min(max(float64(r.Scale), float64(v.sc.config.MinZoomScale)), float64(v.sc.config.MaxZoomScale))
-	z := objc.Send[float64](v.native, selZoomScale)
-	b := objc.Send[apple.CGRect](v.native, selBounds)
+	z := ffi.GetFloat(v.native, selZoomScale)
+	b := ffi.GetRect(v.native, selBounds)
 	cx, cy := (b.Origin.X+b.Size.Width/2)/z, (b.Origin.Y+b.Size.Height/2)/z
 	if r.Center != nil {
 		cx, cy = float64(r.Center.X), float64(r.Center.Y)
 	}
 	w, h := b.Size.Width/scale, b.Size.Height/scale
-	v.native.Send(sel("zoomToRect:animated:"), apple.Rect(cx-w/2, cy-h/2, w, h), animated)
+	ffi.SendRectBool(v.native, sel("zoomToRect:animated:"), apple.Rect(cx-w/2, cy-h/2, w, h), animated)
 }
 
 // subviews returns view's subviews.
 func subviews(view objc.ID) []objc.ID {
-	arr := view.Send(sel("subviews"))
-	n := objc.Send[uint](arr, sel("count"))
+	arr := ffi.GetID(view, sel("subviews"))
+	n := ffi.GetUint(arr, sel("count"))
 	out := make([]objc.ID, 0, n)
 	for i := range n {
-		out = append(out, arr.Send(sel("objectAtIndex:"), i))
+		out = append(out, ffi.GetIDOfUint(arr, sel("objectAtIndex:"), i))
 	}
 	return out
 }
@@ -543,10 +543,10 @@ func (v *view) scrollEvent(kind driver.EventKind) {
 			s.startTicking()
 		}
 	}
-	o := objc.Send[apple.CGPoint](v.native, selContentOffset)
+	o := ffi.GetPoint(v.native, selContentOffset)
 	e := driver.Event{Kind: kind, Point: driver.Point{X: driver.Points(o.X), Y: driver.Points(o.Y)}, Count: v.sc.applied}
 	if v.sc.zoom != 0 {
-		e.Value = float32(objc.Send[float64](v.native, selZoomScale))
+		e.Value = float32(ffi.GetFloat(v.native, selZoomScale))
 	}
 	v.report(e)
 }
@@ -566,7 +566,7 @@ func scrollWillDrag(self objc.ID, _ objc.SEL, _ objc.ID) {
 		}
 		v.surface.touchesTaken()
 		// Caught while gliding: the glide ended.
-		if objc.Send[bool](self, sel("isDecelerating")) {
+		if ffi.GetBool(self, sel("isDecelerating")) {
 			v.scrollEvent(driver.EventMomentumEnd)
 		}
 		v.scrollEvent(driver.EventScrollDragStart)
@@ -579,7 +579,7 @@ func scrollWillEndDrag(self objc.ID, _ objc.SEL, _ objc.ID, velocity apple.CGPoi
 	if g := handoffs[self]; g != nil && g.consuming && target != nil {
 		// The drag moved the view around it: no glide from the top.
 		to := (*apple.CGPoint)(target)
-		to.Y = -objc.Send[edgeInsets](self, sel("adjustedContentInset")).Top
+		to.Y = -getEdgeInsets(self, sel("adjustedContentInset")).Top
 		return
 	}
 	v := scrollView(self)
@@ -592,9 +592,9 @@ func scrollWillEndDrag(self objc.ID, _ objc.SEL, _ objc.ID, velocity apple.CGPoi
 		return // UIKit pages itself
 	}
 	to := (*apple.CGPoint)(target)
-	at := objc.Send[apple.CGPoint](self, selContentOffset)
-	seen := objc.Send[apple.CGRect](self, selBounds).Size
-	size := objc.Send[apple.CGSize](self, sel("contentSize"))
+	at := ffi.GetPoint(self, selContentOffset)
+	seen := ffi.GetRect(self, selBounds).Size
+	size := ffi.GetSize(self, sel("contentSize"))
 	pos, projected, speed, viewport, length := at.Y, to.Y, velocity.Y, seen.Height, size.Height+float64(b.ContentInset.Bottom)
 	if c.Horizontal {
 		pos, projected, speed, viewport, length = at.X, to.X, velocity.X, seen.Width, size.Width+float64(b.ContentInset.Right)
@@ -652,13 +652,13 @@ func scrollDidZoom(self objc.ID, _ objc.SEL, _ objc.ID) {
 		return
 	}
 	if v.sc.config.CenterContent {
-		z := objc.Send[float64](self, selZoomScale)
-		seen := objc.Send[apple.CGRect](self, selBounds).Size
+		z := ffi.GetFloat(self, selZoomScale)
+		seen := ffi.GetRect(self, selBounds).Size
 		in := v.sc.config.Behavior.ContentInset
 		w, h := float64(v.sc.content.Width)*z, float64(v.sc.content.Height)*z
 		dx := max(seen.Width-float64(in.Left+in.Right)-w, 0)
 		dy := max(seen.Height-float64(in.Top+in.Bottom)-h, 0)
-		v.sc.zoom.Send(sel("setCenter:"), apple.CGPoint{X: (w + dx) / 2, Y: (h + dy) / 2})
+		ffi.SendPoint(v.sc.zoom, sel("setCenter:"), apple.CGPoint{X: (w + dx) / 2, Y: (h + dy) / 2})
 	}
 	if v.hasEdges() {
 		v.followEdges()
@@ -674,8 +674,8 @@ func scrollRefreshed(self objc.ID, _ objc.SEL, _ objc.ID) {
 }
 
 func dismissKeyboardTap(self objc.ID, _ objc.SEL, _ objc.ID) {
-	if w := self.Send(sel("window")); w != 0 {
-		w.Send(sel("endEditing:"), true)
+	if w := ffi.GetID(self, sel("window")); w != 0 {
+		ffi.SendBool(w, sel("endEditing:"), true)
 	}
 }
 
@@ -685,12 +685,12 @@ func dismissKeyboardTap(self objc.ID, _ objc.SEL, _ objc.ID) {
 func scrollTapReceives(self objc.ID, cmd objc.SEL, r, touch objc.ID) bool {
 	v := scrollView(self)
 	if v == nil || r != v.sc.tap {
-		if objc.Send[bool](objc.ID(apple.Class("UIScrollView")), sel("instancesRespondToSelector:"), cmd) {
-			return apple.SendSuper[bool](self, cmd, r, touch)
+		if ffi.GetBoolOfSel(objc.ID(apple.Class("UIScrollView")), sel("instancesRespondToSelector:"), cmd) {
+			return apple.SuperGetBoolOfIDID(self, cmd, r, touch)
 		}
 		return true
 	}
-	under := touch.Send(selView)
+	under := ffi.GetID(touch, selView)
 	if v.sc.handle.holder != 0 && under == v.sc.handle.holder {
 		return false
 	}
@@ -705,7 +705,7 @@ func scrollTapReceives(self objc.ID, cmd objc.SEL, r, touch objc.ID) bool {
 
 // onInput reports whether view is in a text field inside scroll.
 func onInput(view, scroll objc.ID) bool {
-	for p := view; p != 0 && p != scroll; p = p.Send(selSuperview) {
+	for p := view; p != 0 && p != scroll; p = ffi.GetID(p, selSuperview) {
 		if v := views[p]; v != nil && v.input != nil {
 			return true
 		}
@@ -716,7 +716,7 @@ func onInput(view, scroll objc.ID) bool {
 // handlesTouches reports whether view or a view around it inside scroll
 // takes presses.
 func handlesTouches(view, scroll objc.ID) bool {
-	for p := view; p != 0 && p != scroll; p = p.Send(selSuperview) {
+	for p := view; p != 0 && p != scroll; p = ffi.GetID(p, selSuperview) {
 		if v := views[p]; v != nil && (v.events.Has(driver.EventPress) || v.events.Has(driver.EventLongPress) ||
 			v.events.Has(driver.EventPressDown) || v.events.Has(driver.EventPan)) {
 			return true

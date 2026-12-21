@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Closing a surface whose frame clock ran lets go of its view: the display link, which the run loop holds, holds the view as its target.
@@ -18,27 +19,26 @@ func TestClosingASurfaceReleasesItsDisplayLink(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		drained := func(fn func()) {
-			pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+			pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
 			fn()
-			pool.Send(sel("drain"))
+			ffi.Send(pool, sel("drain"))
 		}
 		var window objc.ID
 		var s *surface
 		drained(func() {
-			window = objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-				apple.Rect(0, 0, 200, 100), uint(0), uint(2), false)
-			window.Send(sel("setReleasedWhenClosed:"), false)
+			window = ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 200, 100), uint(0), uint(2), false)
+			ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 			s = newSurface(Options{Width: 200, Height: 100}, false)
 			s.window = window
-			window.Send(sel("setContentView:"), s.native)
+			ffi.SendID(window, sel("setContentView:"), s.native)
 		})
-		defer window.Send(selRelease)
+		defer ffi.Send(window, selRelease)
 		native := s.native
 		defer func() {
 			delete(views, native)
-			native.Send(selRelease)
+			ffi.Send(native, selRelease)
 		}()
-		retained := func() uint { return uint(native.Send(sel("retainCount"))) }
+		retained := func() uint { return uint(ffi.GetID(native, sel("retainCount"))) }
 		start := retained()
 		drained(s.startTicking)
 		if s.link == 0 {
@@ -62,34 +62,34 @@ func TestClosingASurfaceReleasesItsGhosts(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		drained := func(fn func()) {
-			pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+			pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
 			fn()
-			pool.Send(sel("drain"))
+			ffi.Send(pool, sel("drain"))
 		}
 		var s *surface
 		var leaving objc.ID
 		drained(func() {
 			s = newSurface(Options{Width: 200, Height: 100}, false)
-			leaving = objc.ID(apple.Class("NSView")).Send(selNew)
-			s.native.Send(selAddSubview, leaving)
+			leaving = ffi.GetID(objc.ID(apple.Class("NSView")), selNew)
+			ffi.SendID(s.native, selAddSubview, leaving)
 		})
 		native := s.native
 		defer func() {
 			delete(views, native)
-			native.Send(selRelease)
+			ffi.Send(native, selRelease)
 		}()
-		defer leaving.Send(selRelease)
-		retained := func() uint { return uint(leaving.Send(sel("retainCount"))) }
+		defer ffi.Send(leaving, selRelease)
+		retained := func() uint { return uint(ffi.GetID(leaving, sel("retainCount"))) }
 		// The test's reference and the surface view's.
 		start := retained()
 		// What vanish does as a layout animation deletes the view.
-		leaving.Send(sel("retain"))
+		ffi.Send(leaving, sel("retain"))
 		s.ghosts = append(s.ghosts, apple.NewLayoutGhost(leaving, &driver.LayoutTransition{Curve: driver.LayoutLinear, Duration: time.Hour}, 0))
 		drained(s.close)
 		if len(s.ghosts) != 0 {
 			t.Error("a closed surface keeps the views fading out of it")
 		}
-		if leaving.Send(selSuperview) != 0 {
+		if ffi.GetID(leaving, selSuperview) != 0 {
 			t.Error("a closed surface leaves a view fading out in place")
 		}
 		// Only the test's reference is left.
@@ -102,8 +102,8 @@ func TestClosingASurfaceReleasesItsGhosts(t *testing.T) {
 func TestTransitionsRunBesideAnimatedValues(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil), epoch: time.Now()}
-		defer s.native.Send(selRelease)
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil), epoch: time.Now()}
+		defer ffi.Send(s.native, selRelease)
 		// The transform transition starts the frame clock, whose stall watcher targets the surface's native view: a bare view answers no nsgoWatch:, so stop it before the view goes.
 		defer func() {
 			s.stopTicking()
@@ -133,9 +133,9 @@ func TestTransitionsRunBesideAnimatedValues(t *testing.T) {
 		}})
 		v := s.views[1]
 		defer s.delete(v, false)
-		layer := v.native.Send(selLayer)
+		layer := ffi.GetID(v.native, selLayer)
 		animFor := func(k string) objc.ID {
-			return layer.Send(sel("animationForKey:"), apple.NSString("nsgo."+k))
+			return ffi.GetIDOfID(layer, sel("animationForKey:"), apple.NSString("nsgo."+k))
 		}
 		if animFor("opacity") != 0 || animFor("backgroundColor") != 0 || animFor("transform") != 0 {
 			t.Fatal("initial batch started transitions")
@@ -162,7 +162,7 @@ func TestTransitionsRunBesideAnimatedValues(t *testing.T) {
 		if animFor("transform") != 0 {
 			t.Error("bound transform started a Core Animation transition")
 		}
-		if v.tint == 0 || v.tint.Send(selLayer).Send(sel("animationForKey:"), apple.NSString("nsgo.backgroundColor")) == 0 {
+		if v.tint == 0 || ffi.GetIDOfID(ffi.GetID(v.tint, selLayer), sel("animationForKey:"), apple.NSString("nsgo.backgroundColor")) == 0 {
 			t.Error("backdrop tint did not start a background transition beside animated TranslateX")
 		}
 		if v.transformTr == nil || !s.transitions[v] {

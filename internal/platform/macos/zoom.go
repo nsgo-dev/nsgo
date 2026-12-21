@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
@@ -206,7 +207,7 @@ func (v *view) zoomWheelEnd(gesture bool) {
 // native zooms: the nearest around it, unless a view nearer follows
 // pinches itself.
 func pinchZoomView(native objc.ID) *view {
-	for n := native; n != 0; n = n.Send(selSuperview) {
+	for n := native; n != 0; n = ffi.GetID(n, selSuperview) {
 		v := views[n]
 		if v == nil || v.native != n {
 			continue

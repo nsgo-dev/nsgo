@@ -9,10 +9,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
@@ -61,7 +63,7 @@ var (
 func locationDelegate() objc.Class {
 	locationDelegateOnce.Do(func() {
 		locationDelegateVal = func() objc.Class {
-			return RegisterClass("NsgoLocationDelegate", Class("NSObject"), []*objc.Protocol{objc.GetProtocol("CLLocationManagerDelegate")}, []objc.MethodDef{
+			return RegisterClass("NsgoLocationDelegate", Class("NSObject"), []*objc.Protocol{ffi.GetProtocol("CLLocationManagerDelegate")}, []objc.MethodDef{
 				{Cmd: sel("locationManager:didUpdateLocations:"), Fn: func(self objc.ID, _ objc.SEL, _, locations objc.ID) {
 					if run := locationRuns[self]; run != nil {
 						run.locations(locations)
@@ -102,7 +104,7 @@ func locationDelegate() objc.Class {
 				}},
 				{Cmd: sel("locationManager:didStartMonitoringForRegion:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, region objc.ID) {
 					if r := locationRuns[self]; r != nil && !r.closed {
-						r.manager.Send(sel("requestStateForRegion:"), region)
+						ffi.SendID(r.manager, sel("requestStateForRegion:"), region)
 					}
 				}},
 				{Cmd: sel("locationManager:monitoringDidFailForRegion:withError:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, _ objc.ID, _ objc.ID) {
@@ -112,7 +114,7 @@ func locationDelegate() objc.Class {
 				}},
 				{Cmd: sel("locationManager:didFailWithError:"), Fn: func(self objc.ID, _ objc.SEL, _, failure objc.ID) {
 					if run := locationRuns[self]; run != nil {
-						switch objc.Send[int](failure, sel("code")) {
+						switch ffi.GetInt(failure, sel("code")) {
 						case 0: // kCLErrorLocationUnknown: temporary; keep waiting.
 						case 1:
 							run.fail("not-allowed")
@@ -129,7 +131,7 @@ func locationDelegate() objc.Class {
 
 func locationGrant(manager objc.ID, background bool) driver.SensorGrant {
 	g := driver.SensorGrant{Authorization: driver.SensorNotAsked}
-	status := objc.Send[int](manager, sel("authorizationStatus"))
+	status := ffi.GetInt(manager, sel("authorizationStatus"))
 	switch status {
 	case 1:
 		g.Authorization = driver.SensorRestricted
@@ -138,7 +140,7 @@ func locationGrant(manager objc.ID, background bool) driver.SensorGrant {
 	case 3, 4:
 		g.Authorization = driver.SensorGranted
 	}
-	if !objc.Send[bool](objc.ID(sensorLocationClass()), sel("locationServicesEnabled")) {
+	if !ffi.GetBool(objc.ID(sensorLocationClass()), sel("locationServicesEnabled")) {
 		g.Authorization = driver.SensorUnavailable
 	}
 	if background && !backgroundLocationDeclared() {
@@ -151,14 +153,14 @@ func backgroundLocationDeclared() bool {
 	if runtime.GOOS != "ios" {
 		return true
 	}
-	info := objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("infoDictionary"))
-	modes := info.Send(selObjectForKey, NSString("UIBackgroundModes"))
-	return modes != 0 && objc.Send[bool](modes, sel("isKindOfClass:"), Class("NSArray")) &&
-		objc.Send[bool](modes, sel("containsObject:"), NSString("location"))
+	info := ffi.GetID(ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle")), sel("infoDictionary"))
+	modes := ffi.GetIDOfID(info, selObjectForKey, NSString("UIBackgroundModes"))
+	return modes != 0 && ffi.GetBoolOfClass(modes, sel("isKindOfClass:"), Class("NSArray")) &&
+		ffi.GetBoolOfID(modes, sel("containsObject:"), NSString("location"))
 }
 
 func responds(object objc.ID, method string) bool {
-	return objc.Send[bool](object, sel("respondsToSelector:"), sel(method))
+	return ffi.GetBoolOfSel(object, sel("respondsToSelector:"), sel(method))
 }
 
 // Handle applies ItemSensor on the main thread. Motion and continuous
@@ -203,7 +205,7 @@ func (s *Sensors) Handle(it *driver.MountItem, dispatch func(driver.Event), moti
 		run.unavailable()
 		return
 	}
-	run.manager = objc.ID(sensorLocationClass()).Send(sel("new"))
+	run.manager = ffi.GetID(objc.ID(sensorLocationClass()), sel("new"))
 	if r.Command == driver.SensorRequestPreciseLocation {
 		run.requestAccuracy()
 		return
@@ -214,7 +216,7 @@ func (s *Sensors) Handle(it *driver.MountItem, dispatch func(driver.Event), moti
 	}
 	if r.Command <= driver.SensorRequestPermission {
 		grant := locationGrant(run.manager, r.Kind == driver.SensorBackgroundLocation)
-		upgrade := r.Command == driver.SensorRequestPermission && r.Kind == driver.SensorBackgroundLocation && privacy.DeclaresUsage("NSLocationAlwaysAndWhenInUseUsageDescription") && objc.Send[int](run.manager, sel("authorizationStatus")) == 4 && responds(run.manager, "requestAlwaysAuthorization")
+		upgrade := r.Command == driver.SensorRequestPermission && r.Kind == driver.SensorBackgroundLocation && privacy.DeclaresUsage("NSLocationAlwaysAndWhenInUseUsageDescription") && ffi.GetInt(run.manager, sel("authorizationStatus")) == 4 && responds(run.manager, "requestAlwaysAuthorization")
 		if r.Command == driver.SensorReadPermission || grant.Authorization != driver.SensorNotAsked && !upgrade {
 			run.grant(grant)
 			return
@@ -225,9 +227,9 @@ func (s *Sensors) Handle(it *driver.MountItem, dispatch func(driver.Event), moti
 		}
 		run.attachDelegate()
 		if r.Kind == driver.SensorBackgroundLocation && privacy.DeclaresUsage("NSLocationAlwaysAndWhenInUseUsageDescription") && responds(run.manager, "requestAlwaysAuthorization") {
-			run.manager.Send(sel("requestAlwaysAuthorization"))
+			ffi.Send(run.manager, sel("requestAlwaysAuthorization"))
 		} else {
-			run.manager.Send(sel("requestWhenInUseAuthorization"))
+			ffi.Send(run.manager, sel("requestWhenInUseAuthorization"))
 		}
 		return
 	}
@@ -245,28 +247,28 @@ func (s *Sensors) Handle(it *driver.MountItem, dispatch func(driver.Event), moti
 			run.fail("not-configured")
 			return
 		}
-		run.manager.Send(sel("setAllowsBackgroundLocationUpdates:"), true)
+		ffi.SendBool(run.manager, sel("setAllowsBackgroundLocationUpdates:"), true)
 		if responds(run.manager, "setShowsBackgroundLocationIndicator:") {
-			run.manager.Send(sel("setShowsBackgroundLocationIndicator:"), true)
+			ffi.SendBool(run.manager, sel("setShowsBackgroundLocationIndicator:"), true)
 		}
 	}
 	accuracy := r.Location.Accuracy
 	if accuracy == 0 {
 		accuracy = 100
 	}
-	run.manager.Send(sel("setDesiredAccuracy:"), accuracy)
-	run.manager.Send(sel("setDistanceFilter:"), r.Location.Distance)
+	ffi.SendFloat(run.manager, sel("setDesiredAccuracy:"), accuracy)
+	ffi.SendFloat(run.manager, sel("setDistanceFilter:"), r.Location.Distance)
 	run.attachDelegate()
 	if r.Command == driver.SensorLocate {
 		if r.Location.MaxAge > 0 {
-			if fix, ok := run.location(run.manager.Send(sel("location"))); ok {
+			if fix, ok := run.location(ffi.GetID(run.manager, sel("location"))); ok {
 				run.deliverLocation(fix)
 				return
 			}
 		}
-		run.manager.Send(sel("requestLocation"))
+		ffi.Send(run.manager, sel("requestLocation"))
 	} else {
-		run.manager.Send(sel("startUpdatingLocation"))
+		ffi.Send(run.manager, sel("startUpdatingLocation"))
 	}
 }
 
@@ -278,14 +280,14 @@ func grantError(g driver.SensorGrant) string {
 }
 
 func (r *appleSensorRun) attachDelegate() {
-	r.delegate = objc.ID(locationDelegate()).Send(sel("new"))
+	r.delegate = ffi.GetID(objc.ID(locationDelegate()), sel("new"))
 	locationRuns[r.delegate] = r
-	r.manager.Send(sel("setDelegate:"), r.delegate)
+	ffi.SendID(r.manager, sel("setDelegate:"), r.delegate)
 }
 
 func (r *appleSensorRun) authorizationChanged() {
 	g := locationGrant(r.manager, r.r.Kind == driver.SensorBackgroundLocation)
-	if r.r.Kind == driver.SensorGeofences && r.r.Geofences.Background && objc.Send[int](r.manager, sel("authorizationStatus")) != 3 {
+	if r.r.Kind == driver.SensorGeofences && r.r.Geofences.Background && ffi.GetInt(r.manager, sel("authorizationStatus")) != 3 {
 		r.fail("not-allowed")
 		return
 	}
@@ -317,9 +319,9 @@ func (r *appleSensorRun) fail(code string) {
 }
 
 func (r *appleSensorRun) locations(locations objc.ID) {
-	n := objc.Send[uint](locations, selCount)
+	n := ffi.GetUint(locations, selCount)
 	for i := uint(0); i < n && !r.closed; i++ {
-		if f, ok := r.location(locations.Send(selObjectAtIndex, i)); ok {
+		if f, ok := r.location(ffi.GetIDOfUint(locations, selObjectAtIndex, i)); ok {
 			r.deliverLocation(f)
 		}
 	}
@@ -329,7 +331,7 @@ func (r *appleSensorRun) locations(locations objc.ID) {
 		time.AfterFunc(200*time.Millisecond, func() {
 			OnMain(func() {
 				if !r.closed {
-					r.manager.Send(sel("requestLocation"))
+					ffi.Send(r.manager, sel("requestLocation"))
 				}
 			})
 		})
@@ -349,31 +351,31 @@ func (r *appleSensorRun) location(location objc.ID) (driver.LocationFix, bool) {
 	if location == 0 {
 		return driver.LocationFix{}, false
 	}
-	timestamp := objc.Send[float64](location.Send(sel("timestamp")), sel("timeIntervalSince1970"))
+	timestamp := ffi.GetFloat(ffi.GetID(location, sel("timestamp")), sel("timeIntervalSince1970"))
 	t := time.Unix(0, int64(timestamp*1e9))
 	age := max(time.Duration(0), time.Since(t))
 	cached := t.Before(r.started)
 	if r.r.Command == driver.SensorLocate && cached && (r.r.Location.MaxAge <= 0 || age > r.r.Location.MaxAge) {
 		return driver.LocationFix{}, false
 	}
-	c := objc.Send[locationCoordinate](location, sel("coordinate"))
-	h := objc.Send[float64](location, sel("horizontalAccuracy"))
-	v := objc.Send[float64](location, sel("verticalAccuracy"))
+	c := getLocationCoordinate(location, sel("coordinate"))
+	h := ffi.GetFloat(location, sel("horizontalAccuracy"))
+	v := ffi.GetFloat(location, sel("verticalAccuracy"))
 	if h < 0 {
 		return driver.LocationFix{}, false
 	}
 	f := driver.LocationFix{Latitude: c.Latitude, Longitude: c.Longitude, Timestamp: t, Age: age, Cached: cached,
 		HorizontalAccuracy: sensorNumber(h, h >= 0), VerticalAccuracy: sensorNumber(v, v >= 0),
-		MSLAltitude: sensorNumber(objc.Send[float64](location, sel("altitude")), v >= 0)}
+		MSLAltitude: sensorNumber(ffi.GetFloat(location, sel("altitude")), v >= 0)}
 	if responds(location, "ellipsoidalAltitude") {
-		f.Altitude = sensorNumber(objc.Send[float64](location, sel("ellipsoidalAltitude")), v >= 0)
+		f.Altitude = sensorNumber(ffi.GetFloat(location, sel("ellipsoidalAltitude")), v >= 0)
 	}
-	f.Speed = sensorNumber(objc.Send[float64](location, sel("speed")), true)
+	f.Speed = sensorNumber(ffi.GetFloat(location, sel("speed")), true)
 	f.Speed.Valid = f.Speed.Valid && f.Speed.Value >= 0
-	f.Course = sensorNumber(objc.Send[float64](location, sel("course")), true)
+	f.Course = sensorNumber(ffi.GetFloat(location, sel("course")), true)
 	f.Course.Valid = f.Course.Valid && f.Course.Value >= 0
 	// CLAccuracyAuthorizationReducedAccuracy is 1; before macOS 11 and iOS 14 every fix is precise.
-	f.Approximate = responds(r.manager, "accuracyAuthorization") && objc.Send[int](r.manager, sel("accuracyAuthorization")) == 1
+	f.Approximate = responds(r.manager, "accuracyAuthorization") && ffi.GetInt(r.manager, sel("accuracyAuthorization")) == 1
 	return f, true
 }
 
@@ -408,21 +410,21 @@ func (r *appleSensorRun) close() {
 	delete(r.service.runs, r.id)
 	if r.delegate != 0 {
 		delete(locationRuns, r.delegate)
-		r.manager.Send(sel("setDelegate:"), objc.ID(0))
+		ffi.SendID(r.manager, sel("setDelegate:"), objc.ID(0))
 		if responds(r.manager, "stopUpdatingLocation") {
-			r.manager.Send(sel("stopUpdatingLocation"))
+			ffi.Send(r.manager, sel("stopUpdatingLocation"))
 		}
-		r.delegate.Send(selRelease)
+		ffi.Send(r.delegate, selRelease)
 	} else if r.manager != 0 && r.r.Kind == driver.SensorMotion {
 		for _, name := range []string{"stopAccelerometerUpdates", "stopGyroUpdates", "stopMagnetometerUpdates", "stopDeviceMotionUpdates"} {
-			r.manager.Send(sel(name))
+			ffi.Send(r.manager, sel(name))
 		}
 	}
 	if r.manager != 0 {
-		r.manager.Send(selRelease)
+		ffi.Send(r.manager, selRelease)
 	}
 	if r.queue != 0 {
-		r.queue.Send(selRelease)
+		ffi.Send(r.queue, selRelease)
 	}
 }
 
@@ -448,7 +450,7 @@ func motionGrant() driver.SensorGrant {
 	g := driver.SensorGrant{Authorization: driver.SensorGranted}
 	class := objc.ID(Class("CMMotionManager"))
 	if responds(class, "authorizationStatus") {
-		switch objc.Send[int](class, sel("authorizationStatus")) {
+		switch ffi.GetInt(class, sel("authorizationStatus")) {
 		case 0:
 			g.Authorization = driver.SensorNotAsked
 		case 1:
@@ -471,8 +473,8 @@ func (r *appleSensorRun) motion() {
 			r.grant(driver.SensorGrant{Authorization: driver.SensorUnavailable})
 			return
 		}
-		r.manager = objc.ID(Class("CMMotionManager")).Send(sel("new"))
-		r.manager.Send(sel("startAccelerometerUpdates"))
+		r.manager = ffi.GetID(objc.ID(Class("CMMotionManager")), sel("new"))
+		ffi.Send(r.manager, sel("startAccelerometerUpdates"))
 		r.pollMotionGrant()
 		return
 	}
@@ -484,7 +486,7 @@ func (r *appleSensorRun) motion() {
 		r.fail("not-configured")
 		return
 	}
-	r.manager = objc.ID(Class("CMMotionManager")).Send(sel("new"))
+	r.manager = ffi.GetID(objc.ID(Class("CMMotionManager")), sel("new"))
 	types := []struct {
 		mask                       driver.MotionSensors
 		available, interval, start string
@@ -495,21 +497,21 @@ func (r *appleSensorRun) motion() {
 		{driver.SensorDeviceMotion, "isDeviceMotionAvailable", "setDeviceMotionUpdateInterval:", "startDeviceMotionUpdatesUsingReferenceFrame:toQueue:withHandler:"},
 	}
 	for _, t := range types {
-		if r.r.Motion.Sensors&t.mask != 0 && !objc.Send[bool](r.manager, sel(t.available)) {
+		if r.r.Motion.Sensors&t.mask != 0 && !ffi.GetBool(r.manager, sel(t.available)) {
 			r.fail("unavailable")
 			return
 		}
 	}
-	r.queue = objc.ID(Class("NSOperationQueue")).Send(sel("new"))
-	r.queue.Send(sel("setMaxConcurrentOperationCount:"), 1)
+	r.queue = ffi.GetID(objc.ID(Class("NSOperationQueue")), sel("new"))
+	ffi.SendInt(r.queue, sel("setMaxConcurrentOperationCount:"), 1)
 	for i, t := range types {
 		if r.r.Motion.Sensors&t.mask == 0 {
 			continue
 		}
-		r.manager.Send(sel(t.interval), r.r.Motion.Interval.Seconds())
+		ffi.SendFloat(r.manager, sel(t.interval), r.r.Motion.Interval.Seconds())
 		frame := uint(1) // arbitrary horizontal heading, z vertical
 		if t.mask == driver.SensorDeviceMotion {
-			available := objc.Send[uint](objc.ID(Class("CMMotionManager")), sel("availableAttitudeReferenceFrames"))
+			available := ffi.GetUint(objc.ID(Class("CMMotionManager")), sel("availableAttitudeReferenceFrames"))
 			if available&4 != 0 {
 				frame = 4
 			} // magnetic north
@@ -522,7 +524,7 @@ func (r *appleSensorRun) motion() {
 					return
 				}
 				code := "failed"
-				if native := objc.Send[int](failure, sel("code")); native == 105 || native == 111 {
+				if native := ffi.GetInt(failure, sel("code")); native == 105 || native == 111 {
 					code = "not-allowed"
 				}
 				OnMain(func() {
@@ -549,9 +551,9 @@ func (r *appleSensorRun) motion() {
 			}
 		})
 		if t.mask == driver.SensorDeviceMotion {
-			r.manager.Send(sel(t.start), frame, r.queue, block)
+			ffi.SendUintIDBlock(r.manager, sel(t.start), frame, r.queue, block)
 		} else {
-			r.manager.Send(sel(t.start), r.queue, block)
+			ffi.SendIDBlock(r.manager, sel(t.start), r.queue, block)
 		}
 		block.Release()
 	}
@@ -634,7 +636,7 @@ func motionVector(v cmVector, scale float64) driver.SensorVector {
 
 func readMotionSample(data objc.ID, sensor driver.MotionSensors, frame uint, interval time.Duration) driver.MotionSample {
 	f := motionReaders()
-	m := driver.MotionSample{Sensor: sensor, Timestamp: time.Duration(objc.Send[float64](data, sel("timestamp")) * 1e9), Interval: interval, Accuracy: -1}
+	m := driver.MotionSample{Sensor: sensor, Timestamp: time.Duration(ffi.GetFloat(data, sel("timestamp")) * 1e9), Interval: interval, Accuracy: -1}
 	switch sensor {
 	case driver.SensorAccelerometer:
 		m.Vector = motionVector(f.vector(data, sel("acceleration")), -9.80665)
@@ -648,7 +650,7 @@ func readMotionSample(data objc.ID, sensor driver.MotionSensors, frame uint, int
 		m.RotationRate = motionVector(f.vector(data, sel("rotationRate")), 1)
 		magnetic := f.magnetic(data, sel("magneticField"))
 		m.Accuracy = int(magnetic.Accuracy)
-		q := f.quaternion(data.Send(sel("attitude")), sel("quaternion"))
+		q := f.quaternion(ffi.GetID(data, sel("attitude")), sel("quaternion"))
 		m.Attitude = driver.SensorQuaternion{X: q.X, Y: q.Y, Z: q.Z, W: q.W}
 		m.HeadingReferenced = frame == 4 || frame == 8
 		if m.HeadingReferenced {
@@ -661,4 +663,17 @@ func readMotionSample(data objc.ID, sensor driver.MotionSensors, frame uint, int
 func northToENU(q driver.SensorQuaternion) driver.SensorQuaternion {
 	const s = math.Sqrt2 / 2
 	return driver.SensorQuaternion{X: s * (q.X - q.Y), Y: s * (q.X + q.Y), Z: s * (q.Z + q.W), W: s * (q.W - q.Z)}
+}
+
+func getIDOfLocationCoordinateFloatFloatFloatID(id objc.ID, sel objc.SEL, a0 locationCoordinate, a1 float64, a2 float64, a3 float64, a4 objc.ID) objc.ID {
+	return ffi.GetIDOfDoubles2FloatFloatFloatID(id, sel, *(*ffi.Doubles2)(unsafe.Pointer(&a0)), a1, a2, a3, a4)
+}
+
+func getIDOfLocationCoordinateFloatID(id objc.ID, sel objc.SEL, a0 locationCoordinate, a1 float64, a2 objc.ID) objc.ID {
+	return ffi.GetIDOfDoubles2FloatID(id, sel, *(*ffi.Doubles2)(unsafe.Pointer(&a0)), a1, a2)
+}
+
+func getLocationCoordinate(id objc.ID, sel objc.SEL) locationCoordinate {
+	r := ffi.GetDoubles2(id, sel)
+	return *(*locationCoordinate)(unsafe.Pointer(&r))
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestLayoutCodeNamesFollowTheLayout translates the French (AZERTY) and German (QWERTZ) keyboard layouts by their input sources, selecting neither: the key in QWERTY's W position keeps its physical code KeyW while the name the layout gives it follows the layout (#1242).
@@ -26,13 +27,13 @@ func layoutCodeNamesFollowTheLayout(t *testing.T) {
 	} {
 		t.Run(c.source, func(t *testing.T) {
 			tis := inputSources()
-			filter := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), apple.NSString(c.source), tis.id)
+			filter := ffi.GetIDOfIDUintptr(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), apple.NSString(c.source), tis.id)
 			found := objc.ID(tis.find(uintptr(filter), true))
-			if found == 0 || found.Send(sel("count")) == 0 {
+			if found == 0 || ffi.GetID(found, sel("count")) == 0 {
 				t.Skipf("the %s input source is not installed", c.source)
 			}
 			defer apple.Release(uintptr(found))
-			names := layoutCodeNames(uintptr(found.Send(sel("firstObject"))), keyboardLayout().typeOf())
+			names := layoutCodeNames(uintptr(ffi.GetID(found, sel("firstObject"))), keyboardLayout().typeOf())
 			for code, want := range c.want {
 				if got := names[code]; got != want {
 					t.Errorf("%s names %s %q, want %q", c.source, code, got, want)

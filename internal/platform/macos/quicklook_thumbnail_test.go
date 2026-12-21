@@ -16,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -31,8 +32,8 @@ func pumpMainUntil(t *testing.T, done <-chan struct{}) {
 		default:
 		}
 		onMain(func() {
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.02)
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.02)
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
 		})
 	}
 	t.Fatal("the thumbnail did not finish")
@@ -121,10 +122,10 @@ func TestQuickLookThumbnailProviderReplies(t *testing.T) {
 	onMain(func() {
 		cls := registerQuickLookThumbnailProvider(thumbnailFactory(&got), Options{})
 		super := apple.Class("QLThumbnailProvider")
-		if super == 0 || !objc.Send[bool](objc.ID(cls), sel("isSubclassOfClass:"), objc.ID(super)) {
+		if super == 0 || !ffi.GetBoolOfID(objc.ID(cls), sel("isSubclassOfClass:"), objc.ID(super)) {
 			t.Error("NSGoQuickLookThumbnailProvider is no QLThumbnailProvider")
 		}
-		if !objc.Send[bool](objc.ID(cls), sel("instancesRespondToSelector:"), sel("provideThumbnailForFileRequest:completionHandler:")) {
+		if !ffi.GetBoolOfSel(objc.ID(cls), sel("instancesRespondToSelector:"), sel("provideThumbnailForFileRequest:completionHandler:")) {
 			t.Error("NSGoQuickLookThumbnailProvider does not provide thumbnails")
 		}
 	})
@@ -145,7 +146,7 @@ func TestQuickLookThumbnailProviderReplies(t *testing.T) {
 			go apple.WithPool(func() {
 				var url objc.ID
 				if tc.path != "" {
-					url = objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(tc.path))
+					url = ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(tc.path))
 				}
 				provideQuickLookThumbnail(url, apple.CGSize{Width: 32, Height: 32}, 2, objc.ID(handler))
 			})

@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestInputReportsTextCommands runs a live AppKit window and checks that an
@@ -135,7 +136,7 @@ func TestInputReportsTextCommands(t *testing.T) {
 			if err := waitFor("window "+title, func() bool {
 				syncMain(func() {
 					for s := range surfaces {
-						if s.window != 0 && apple.GoString(s.window.Send(sel("title"))) == title {
+						if s.window != 0 && apple.GoString(ffi.GetID(s.window, sel("title"))) == title {
 							live = s
 						}
 					}
@@ -151,8 +152,8 @@ func TestInputReportsTextCommands(t *testing.T) {
 
 			// Control-A, through the field editor's key bindings.
 			syncMain(func() {
-				ev := apple.KeyEvent(evKeyDown, flagControl, uptime(), objc.Send[int](live.window, sel("windowNumber")), "\x01", "a", false, 0)
-				e.Send(sel("keyDown:"), ev)
+				ev := apple.KeyEvent(evKeyDown, flagControl, uptime(), ffi.GetInt(live.window, sel("windowNumber")), "\x01", "a", false, 0)
+				ffi.SendID(e, sel("keyDown:"), ev)
 			})
 			if err := waitFor("Control-A's command", func() bool {
 				return slices.Equal(heard(), []string{"moveToBeginningOfParagraph:"})
@@ -161,7 +162,7 @@ func TestInputReportsTextCommands(t *testing.T) {
 			}
 
 			// A command the field would run on its own text reaches the app instead.
-			syncMain(func() { e.Send(sel("doCommandBySelector:"), sel("deleteBackward:")) })
+			syncMain(func() { ffi.SendSel(e, sel("doCommandBySelector:"), sel("deleteBackward:")) })
 			if err := waitFor("deleteBackward:", func() bool {
 				return slices.Equal(heard(), []string{"moveToBeginningOfParagraph:", "deleteBackward:"})
 			}); err != nil {
@@ -173,10 +174,9 @@ func TestInputReportsTextCommands(t *testing.T) {
 
 			// None while an input method composes.
 			syncMain(func() {
-				e.Send(sel("setMarkedText:selectedRange:replacementRange:"),
-					apple.NSString("ni"), apple.NSRange{Location: 2}, apple.NSRange{Location: nsNotFound})
-				e.Send(sel("doCommandBySelector:"), sel("moveForward:"))
-				e.Send(sel("unmarkText"))
+				ffi.SendIDRangeRange(e, sel("setMarkedText:selectedRange:replacementRange:"), apple.NSString("ni"), apple.NSRange{Location: 2}, apple.NSRange{Location: nsNotFound})
+				ffi.SendSel(e, sel("doCommandBySelector:"), sel("moveForward:"))
+				ffi.Send(e, sel("unmarkText"))
 			})
 			time.Sleep(100 * time.Millisecond)
 			if got := heard(); len(got) != 2 {
@@ -189,8 +189,8 @@ func TestInputReportsTextCommands(t *testing.T) {
 				return err
 			}
 			syncMain(func() {
-				p.Send(sel("setSelectedRange:"), apple.NSRange{Location: 3})
-				p.Send(sel("doCommandBySelector:"), sel("deleteBackward:"))
+				ffi.SendRange(p, sel("setSelectedRange:"), apple.NSRange{Location: 3})
+				ffi.SendSel(p, sel("doCommandBySelector:"), sel("deleteBackward:"))
 			})
 			if err := waitFor("plain's own deleteBackward:", func() bool { return text("plain") == "xy" }); err != nil {
 				return fmt.Errorf("%w: plain text = %q", err, text("plain"))

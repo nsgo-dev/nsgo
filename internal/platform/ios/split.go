@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -181,13 +182,13 @@ func registerSplit() {
 		}
 	}
 	classSplitController = register("NsgoSplitController", apple.Class("UISplitViewController"),
-		[]*objc.Protocol{objc.GetProtocol("UISplitViewControllerDelegate")}, []objc.MethodDef{
+		[]*objc.Protocol{ffi.GetProtocol("UISplitViewControllerDelegate")}, []objc.MethodDef{
 			{Cmd: sel("viewDidLayoutSubviews"), Fn: func(self objc.ID, cmd objc.SEL) {
 				apple.Super(self, cmd)
 				reported(self)
 			}},
 			{Cmd: sel("viewDidAppear:"), Fn: func(self objc.ID, cmd objc.SEL, animated bool) {
-				apple.Super(self, cmd, animated)
+				apple.SuperBool(self, cmd, animated)
 				if sp := splitsOf[self]; sp != nil {
 					sp.appeared = true
 				}
@@ -202,7 +203,7 @@ func registerSplit() {
 			// Expanding shows the app's visibility.
 			{Cmd: sel("splitViewController:displayModeForExpandingToProposedDisplayMode:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, proposed int) int {
 				if sp := splitsOf[self]; sp != nil && sp.controller != 0 {
-					return splitDisplayMode(sp.requested, sp.triple, objc.Send[int](sp.controller, sel("splitBehavior")))
+					return splitDisplayMode(sp.requested, sp.triple, ffi.GetInt(sp.controller, sel("splitBehavior")))
 				}
 				return proposed
 			}},
@@ -220,8 +221,8 @@ func registerSplit() {
 		// controller, whose bar stays hidden: the pages draw their own.
 		{Cmd: sel("viewWillLayoutSubviews"), Fn: func(self objc.ID, cmd objc.SEL) {
 			apple.Super(self, cmd)
-			if nav := self.Send(sel("navigationController")); nav != 0 && !objc.Send[bool](nav, sel("isNavigationBarHidden")) {
-				nav.Send(sel("setNavigationBarHidden:animated:"), true, false)
+			if nav := ffi.GetID(self, sel("navigationController")); nav != 0 && !ffi.GetBool(nav, sel("isNavigationBarHidden")) {
+				ffi.SendBoolBool(nav, sel("setNavigationBarHidden:animated:"), true, false)
 			}
 		}},
 		{Cmd: sel("viewDidLayoutSubviews"), Fn: func(self objc.ID, cmd objc.SEL) {
@@ -243,8 +244,8 @@ func registerSplit() {
 		{Cmd: sel("layoutSubviews"), Fn: func(self objc.ID, cmd objc.SEL) {
 			apple.Super(self, cmd)
 			if sp := splitsOf[self]; sp != nil && sp.controller != 0 {
-				if v := sp.controller.Send(sel("viewIfLoaded")); v != 0 {
-					v.Send(selSetFrame, objc.Send[apple.CGRect](self, selBounds))
+				if v := ffi.GetID(sp.controller, sel("viewIfLoaded")); v != 0 {
+					ffi.SendRect(v, selSetFrame, ffi.GetRect(self, selBounds))
 				}
 			}
 		}},
@@ -256,7 +257,7 @@ func registerSplit() {
 		}},
 	})
 	classSplitNavDelegate = register("NsgoSplitNavDelegate", apple.Class("NSObject"),
-		[]*objc.Protocol{objc.GetProtocol("UINavigationControllerDelegate"), objc.GetProtocol("UIGestureRecognizerDelegate")}, []objc.MethodDef{
+		[]*objc.Protocol{ffi.GetProtocol("UINavigationControllerDelegate"), ffi.GetProtocol("UIGestureRecognizerDelegate")}, []objc.MethodDef{
 			// The user went back to a column's page (the back button or the
 			// swipe).
 			{Cmd: sel("navigationController:didShowViewController:animated:"), Fn: func(_ objc.ID, _ objc.SEL, nav, _ objc.ID, _ bool) {
@@ -269,14 +270,14 @@ func registerSplit() {
 			// stack, by its own swipe.
 			{Cmd: sel("gestureRecognizerShouldBegin:"), Fn: func(_ objc.ID, _ objc.SEL, g objc.ID) bool {
 				for nav, sp := range splitsOf {
-					if nav == sp.compactNav && nav.Send(sel("interactivePopGestureRecognizer")) == g {
+					if nav == sp.compactNav && ffi.GetID(nav, sel("interactivePopGestureRecognizer")) == g {
 						return sp.canGoBackColumn()
 					}
 				}
 				return false
 			}},
 		})
-	splitNavDelegate = objc.ID(classSplitNavDelegate).Send(selNew)
+	splitNavDelegate = ffi.GetID(objc.ID(classSplitNavDelegate), selNew)
 }
 
 // newSplitView makes a split for the native view v of surface s.
@@ -289,16 +290,16 @@ func newSplitView(s *surface, cx *driver.NativeContext) driver.NativeComponent {
 		s.splits = map[*splitView]bool{}
 	}
 	s.splits[sp] = true
-	sp.holder = objc.ID(classSplitHolder).Send(selNew)
+	sp.holder = ffi.GetID(objc.ID(classSplitHolder), selNew)
 	const flexibleSize = 2 | 16
-	sp.holder.Send(sel("setAutoresizingMask:"), uint(flexibleSize))
+	ffi.SendUint(sp.holder, sel("setAutoresizingMask:"), uint(flexibleSize))
 	splitsOf[sp.holder] = sp
 	host := func() objc.ID {
-		c := objc.ID(classSplitColumn).Send(selNew)
-		root := c.Send(sel("view"))
-		container := objc.ID(apple.Class("UIView")).Send(selNew)
-		root.Send(selAddSubview, container)
-		container.Send(selRelease)
+		c := ffi.GetID(objc.ID(classSplitColumn), selNew)
+		root := ffi.GetID(c, sel("view"))
+		container := ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
+		ffi.SendID(root, selAddSubview, container)
+		ffi.Send(container, selRelease)
 		sp.containers[c] = container
 		splitsOf[c] = sp
 		return c
@@ -306,10 +307,10 @@ func newSplitView(s *surface, cx *driver.NativeContext) driver.NativeComponent {
 	for i := range sp.hosts {
 		sp.hosts[i], sp.pages[i] = host(), host()
 	}
-	sp.compactNav = objc.ID(apple.Class("UINavigationController")).Send(selNew)
-	sp.compactNav.Send(sel("setNavigationBarHidden:"), true)
-	sp.compactNav.Send(sel("setDelegate:"), splitNavDelegate)
-	sp.compactNav.Send(sel("interactivePopGestureRecognizer")).Send(sel("setDelegate:"), splitNavDelegate)
+	sp.compactNav = ffi.GetID(objc.ID(apple.Class("UINavigationController")), selNew)
+	ffi.SendBool(sp.compactNav, sel("setNavigationBarHidden:"), true)
+	ffi.SendID(sp.compactNav, sel("setDelegate:"), splitNavDelegate)
+	ffi.SendID(ffi.GetID(sp.compactNav, sel("interactivePopGestureRecognizer")), sel("setDelegate:"), splitNavDelegate)
 	splitsOf[sp.compactNav] = sp
 	return sp
 }
@@ -375,35 +376,35 @@ func (sp *splitView) Close() {
 	}
 	sp.setButton(nil)
 	if sp.item != 0 {
-		sp.item.Send(selRelease)
+		ffi.Send(sp.item, selRelease)
 		sp.item = 0
 	}
 	if c := sp.controller; c != 0 {
 		removeChildController(c)
 		delete(splitsOf, c)
-		c.Send(selRelease)
+		ffi.Send(c, selRelease)
 		sp.controller = 0
 	}
 	for c := range sp.containers {
 		delete(splitsOf, c)
-		c.Send(selRelease)
+		ffi.Send(c, selRelease)
 	}
 	clear(sp.containers)
 	delete(splitsOf, sp.compactNav)
-	sp.compactNav.Send(sel("setDelegate:"), objc.ID(0))
-	sp.compactNav.Send(selRelease)
+	ffi.SendID(sp.compactNav, sel("setDelegate:"), objc.ID(0))
+	ffi.Send(sp.compactNav, selRelease)
 	delete(splitsOf, sp.holder)
-	sp.holder.Send(selRelease)
+	ffi.Send(sp.holder, selRelease)
 }
 
 // removeChildController takes c out of its parent and its view out of
 // where it shows.
 func removeChildController(c objc.ID) {
-	c.Send(sel("willMoveToParentViewController:"), objc.ID(0))
-	if v := c.Send(sel("viewIfLoaded")); v != 0 {
-		v.Send(selRemoveFromSuperview)
+	ffi.SendID(c, sel("willMoveToParentViewController:"), objc.ID(0))
+	if v := ffi.GetID(c, sel("viewIfLoaded")); v != 0 {
+		ffi.Send(v, selRemoveFromSuperview)
 	}
-	c.Send(sel("removeFromParentViewController"))
+	ffi.Send(c, sel("removeFromParentViewController"))
 }
 
 // adopt makes box id column at's, taking its view into the column's
@@ -414,9 +415,9 @@ func (sp *splitView) adopt(at int, id driver.NodeID) {
 	}
 	if old := sp.s.viewOf(sp.boxes[at]); old != nil && old.split == sp {
 		old.split = nil
-		old.native.Send(selRemoveFromSuperview)
+		ffi.Send(old.native, selRemoveFromSuperview)
 		if up := old.up; up != nil && sp.s.views[up.id] == up {
-			apple.Msg(up.children(), selAddSubview, uintptr(old.native))
+			ffi.SendID(up.children(), selAddSubview, old.native)
 		}
 	}
 	sp.boxes[at] = id
@@ -442,8 +443,8 @@ func (sp *splitView) place(at int) {
 		return
 	}
 	container := sp.containers[sp.host(at)]
-	if v.native.Send(selSuperview) != container {
-		container.Send(selAddSubview, v.native)
+	if ffi.GetID(v.native, selSuperview) != container {
+		ffi.SendID(container, selAddSubview, v.native)
 	}
 	sp.follow(v)
 }
@@ -461,13 +462,13 @@ func (sp *splitView) placeBox(v *view) {
 // follow moves the bounds of box v's container to the box's frame, so the
 // box shows at its column's corner.
 func (sp *splitView) follow(v *view) {
-	container := v.native.Send(selSuperview)
+	container := ffi.GetID(v.native, selSuperview)
 	if _, ok := sp.containers[sp.controllerOf(container)]; !ok || container == 0 {
 		return
 	}
-	b := objc.Send[apple.CGRect](container, selBounds)
+	b := ffi.GetRect(container, selBounds)
 	b.Origin = apple.CGPoint{X: float64(v.frame.Origin.X), Y: float64(v.frame.Origin.Y)}
-	container.Send(sel("setBounds:"), b)
+	ffi.SendRect(container, sel("setBounds:"), b)
 }
 
 // controllerOf is the host or page whose container is container.
@@ -487,13 +488,13 @@ func (sp *splitView) fitContainer(c objc.ID) {
 	if container == 0 {
 		return
 	}
-	view := c.Send(sel("view"))
-	size := objc.Send[apple.CGRect](view, selBounds).Size
-	in := objc.Send[edgeInsets](view, sel("safeAreaInsets"))
+	view := ffi.GetID(c, sel("view"))
+	size := ffi.GetRect(view, selBounds).Size
+	in := getEdgeInsets(view, sel("safeAreaInsets"))
 	size.Width = max(size.Width-in.Left-in.Right, 0)
-	b := objc.Send[apple.CGRect](container, selBounds)
-	container.Send(selSetFrame, apple.Rect(in.Left, 0, size.Width, size.Height))
-	container.Send(sel("setBounds:"), apple.CGRect{Origin: b.Origin, Size: size})
+	b := ffi.GetRect(container, selBounds)
+	ffi.SendRect(container, selSetFrame, apple.Rect(in.Left, 0, size.Width, size.Height))
+	ffi.SendRect(container, sel("setBounds:"), apple.CGRect{Origin: b.Origin, Size: size})
 }
 
 // sync makes the controller for the columns there are, and applies what
@@ -516,41 +517,41 @@ func (sp *splitView) controllerForColumns() {
 	if sp.triple {
 		style = splitStyleTriple
 	}
-	if sp.controller != 0 && objc.Send[int](sp.controller, sel("style")) == style {
+	if sp.controller != 0 && ffi.GetInt(sp.controller, sel("style")) == style {
 		return
 	}
 	sp.setButton(nil)
 	if sp.item != 0 {
-		sp.item.Send(selRelease)
+		ffi.Send(sp.item, selRelease)
 		sp.item = 0
 	}
 	if old := sp.controller; old != 0 {
 		removeChildController(old)
 		delete(splitsOf, old)
-		old.Send(selRelease)
+		ffi.Send(old, selRelease)
 	}
-	c := objc.ID(classSplitController).Send(selAlloc).Send(sel("initWithStyle:"), style)
+	c := ffi.GetIDOfInt(ffi.GetID(objc.ID(classSplitController), selAlloc), sel("initWithStyle:"), style)
 	splitsOf[c] = sp
 	sp.controller = c
-	c.Send(sel("setDelegate:"), c)
-	c.Send(sel("setPresentsWithGesture:"), true)
+	ffi.SendID(c, sel("setDelegate:"), c)
+	ffi.SendBool(c, sel("setPresentsWithGesture:"), true)
 	for at, host := range sp.hosts {
 		if at == 1 && !sp.triple {
 			continue
 		}
-		c.Send(sel("setViewController:forColumn:"), host, splitColumnFor(at))
+		ffi.SendIDInt(c, sel("setViewController:forColumn:"), host, splitColumnFor(at))
 		// The split wraps a column's controller in a navigation
 		// controller: its bar stays hidden, as the pages draw their own.
-		if nav := host.Send(sel("navigationController")); nav != 0 {
-			nav.Send(sel("setNavigationBarHidden:"), true)
+		if nav := ffi.GetID(host, sel("navigationController")); nav != 0 {
+			ffi.SendBool(nav, sel("setNavigationBarHidden:"), true)
 		}
 	}
-	c.Send(sel("setViewController:forColumn:"), sp.compactNav, splitColumnCompact)
-	view := c.Send(sel("view"))
+	ffi.SendIDInt(c, sel("setViewController:forColumn:"), sp.compactNav, splitColumnCompact)
+	view := ffi.GetID(c, sel("view"))
 	const flexibleSize = 2 | 16
-	view.Send(sel("setAutoresizingMask:"), uint(flexibleSize))
-	view.Send(selSetFrame, objc.Send[apple.CGRect](sp.holder, selBounds))
-	sp.holder.Send(selAddSubview, view)
+	ffi.SendUint(view, sel("setAutoresizingMask:"), uint(flexibleSize))
+	ffi.SendRect(view, selSetFrame, ffi.GetRect(sp.holder, selBounds))
+	ffi.SendID(sp.holder, selAddSubview, view)
 	sp.appliedOK, sp.appliedWidths, sp.shown, sp.compactSet, sp.appeared = false, [2][]float64{}, -1, true, false
 	sp.collapsed = false
 	for at := range sp.boxes {
@@ -574,12 +575,12 @@ func splitColumnFor(at int) int {
 // split, for its appearance, traits and turns, once it is in a window.
 func (sp *splitView) contain() {
 	c := sp.controller
-	if c == 0 || c.Send(sel("parentViewController")) != 0 || sp.holder.Send(sel("window")) == 0 {
+	if c == 0 || ffi.GetID(c, sel("parentViewController")) != 0 || ffi.GetID(sp.holder, sel("window")) == 0 {
 		return
 	}
 	var parent objc.ID
-	for r := sp.holder.Send(sel("nextResponder")); r != 0; r = r.Send(sel("nextResponder")) {
-		if objc.Send[bool](r, sel("isKindOfClass:"), apple.Class("UIViewController")) {
+	for r := ffi.GetID(sp.holder, sel("nextResponder")); r != 0; r = ffi.GetID(r, sel("nextResponder")) {
+		if ffi.GetBoolOfClass(r, sel("isKindOfClass:"), apple.Class("UIViewController")) {
 			parent = r
 			break
 		}
@@ -587,8 +588,8 @@ func (sp *splitView) contain() {
 	if parent == 0 {
 		return
 	}
-	parent.Send(sel("addChildViewController:"), c)
-	c.Send(sel("didMoveToParentViewController:"), parent)
+	ffi.SendID(parent, sel("addChildViewController:"), c)
+	ffi.SendID(c, sel("didMoveToParentViewController:"), parent)
 	sp.applyCompact()
 }
 
@@ -603,14 +604,14 @@ func (sp *splitView) applyCompact() {
 	if sp.compact {
 		class = sizeClassCompact
 	}
-	if objc.Send[bool](c, sel("respondsToSelector:"), sel("traitOverrides")) {
-		c.Send(sel("traitOverrides")).Send(sel("setHorizontalSizeClass:"), class)
+	if ffi.GetBoolOfSel(c, sel("respondsToSelector:"), sel("traitOverrides")) {
+		ffi.SendInt(ffi.GetID(c, sel("traitOverrides")), sel("setHorizontalSizeClass:"), class)
 		sp.compactSet = false
 		return
 	}
-	if parent := c.Send(sel("parentViewController")); parent != 0 {
-		traits := objc.ID(apple.Class("UITraitCollection")).Send(sel("traitCollectionWithHorizontalSizeClass:"), class)
-		parent.Send(sel("setOverrideTraitCollection:forChildViewController:"), traits, c)
+	if parent := ffi.GetID(c, sel("parentViewController")); parent != 0 {
+		traits := ffi.GetIDOfInt(objc.ID(apple.Class("UITraitCollection")), sel("traitCollectionWithHorizontalSizeClass:"), class)
+		ffi.SendIDID(parent, sel("setOverrideTraitCollection:forChildViewController:"), traits, c)
 		sp.compactSet = false
 	}
 }
@@ -638,8 +639,8 @@ func (sp *splitView) applyWidths() {
 			}
 			return automaticDimension()
 		}
-		setMin := func() { c.Send(sel("setMinimum"+names[i]+"ColumnWidth:"), dim(0)) }
-		setMax := func() { c.Send(sel("setMaximum"+names[i]+"ColumnWidth:"), dim(2)) }
+		setMin := func() { ffi.SendFloat(c, sel("setMinimum"+names[i]+"ColumnWidth:"), dim(0)) }
+		setMax := func() { ffi.SendFloat(c, sel("setMaximum"+names[i]+"ColumnWidth:"), dim(2)) }
 		// Raising the minimum past the last maximum sets the maximum
 		// first, so the bounds never cross.
 		if prev := sp.appliedWidths[i]; len(prev) == 3 && len(w) == 3 && prev[2] > 0 && w[0] > prev[2] {
@@ -649,7 +650,7 @@ func (sp *splitView) applyWidths() {
 			setMin()
 			setMax()
 		}
-		c.Send(sel("setPreferred"+names[i]+"ColumnWidth:"), dim(1))
+		ffi.SendFloat(c, sel("setPreferred"+names[i]+"ColumnWidth:"), dim(1))
 		sp.appliedWidths[i] = slices.Clone(w)
 	}
 }
@@ -662,7 +663,7 @@ func (sp *splitView) settle() {
 		return
 	}
 	request := [2]int{sp.requested, sp.revision}
-	collapsed := objc.Send[bool](c, sel("isCollapsed"))
+	collapsed := ffi.GetBool(c, sel("isCollapsed"))
 	if collapsed != sp.collapsed {
 		sp.collapsed = collapsed
 		if collapsed {
@@ -703,13 +704,13 @@ func (sp *splitView) columnsShown() []int {
 func (sp *splitView) setPages(animated bool) {
 	cols := sp.columnsShown()
 	n := min(sp.compactCount, len(cols))
-	pages := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+	pages := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selNew)
 	for _, at := range cols[:n] {
-		pages.Send(sel("addObject:"), sp.pages[at])
+		ffi.SendID(pages, sel("addObject:"), sp.pages[at])
 	}
-	animated = animated && sp.holder.Send(sel("window")) != 0 && !sp.s.motionReduced()
-	sp.compactNav.Send(sel("setViewControllers:animated:"), pages, animated)
-	pages.Send(selRelease)
+	animated = animated && ffi.GetID(sp.holder, sel("window")) != 0 && !sp.s.motionReduced()
+	ffi.SendIDBool(sp.compactNav, sel("setViewControllers:animated:"), pages, animated)
+	ffi.Send(pages, selRelease)
 }
 
 // applyVisibility shows the app's visibility while expanded, when it
@@ -725,20 +726,20 @@ func (sp *splitView) applyVisibility() {
 	sp.applied, sp.appliedOK = request, true
 	c := sp.controller
 	visibility, triple := sp.requested, sp.triple
-	mode := splitDisplayMode(visibility, triple, objc.Send[int](c, sel("splitBehavior")))
+	mode := splitDisplayMode(visibility, triple, ffi.GetInt(c, sel("splitBehavior")))
 	sp.shown = visibility
 	apply := func() {
-		c.Send(sel("setPreferredDisplayMode:"), mode)
-		if again && splitVisibilityOf(objc.Send[int](c, sel("displayMode")), triple) != visibility {
+		ffi.SendInt(c, sel("setPreferredDisplayMode:"), mode)
+		if again && splitVisibilityOf(ffi.GetInt(c, sel("displayMode")), triple) != visibility {
 			showSplitColumns(c, visibility, triple)
 		}
 	}
-	if c.Send(sel("viewIfLoaded")) == 0 || sp.holder.Send(sel("window")) == 0 || sp.s.motionReduced() {
+	if ffi.GetID(c, sel("viewIfLoaded")) == 0 || ffi.GetID(sp.holder, sel("window")) == 0 || sp.s.motionReduced() {
 		apply()
 		return
 	}
 	block := objcblock.New(func(objc.Block) { apply() })
-	objc.ID(apple.Class("UIView")).Send(sel("animateWithDuration:animations:"), 0.3, block)
+	ffi.SendFloatBlock(objc.ID(apple.Class("UIView")), sel("animateWithDuration:animations:"), 0.3, block)
 	block.Release()
 }
 
@@ -748,14 +749,14 @@ func showSplitColumns(c objc.ID, visibility int, triple bool) {
 	switch {
 	case visibility == splitDetailOnly:
 		if triple {
-			c.Send(sel("hideColumn:"), splitColumnSupplementary)
+			ffi.SendInt(c, sel("hideColumn:"), splitColumnSupplementary)
 		}
-		c.Send(sel("hideColumn:"), splitColumnPrimary)
+		ffi.SendInt(c, sel("hideColumn:"), splitColumnPrimary)
 	case visibility == splitDouble && triple:
-		c.Send(sel("showColumn:"), splitColumnSupplementary)
-		c.Send(sel("hideColumn:"), splitColumnPrimary)
+		ffi.SendInt(c, sel("showColumn:"), splitColumnSupplementary)
+		ffi.SendInt(c, sel("hideColumn:"), splitColumnPrimary)
 	default:
-		c.Send(sel("showColumn:"), splitColumnPrimary)
+		ffi.SendInt(c, sel("showColumn:"), splitColumnPrimary)
 	}
 }
 
@@ -763,7 +764,7 @@ func showSplitColumns(c objc.ID, visibility int, triple bool) {
 // unless it is the app's visibility.
 func (sp *splitView) displayModeChanged(mode int) {
 	// Collapsing changes the mode too, which is no column the user showed.
-	if sp.collapsed || objc.Send[bool](sp.controller, sel("isCollapsed")) || sp.compact || !sp.appeared {
+	if sp.collapsed || ffi.GetBool(sp.controller, sel("isCollapsed")) || sp.compact || !sp.appeared {
 		return
 	}
 	shown := splitVisibilityOf(mode, sp.triple)
@@ -781,7 +782,7 @@ func (sp *splitView) displayModeChanged(mode int) {
 // compactShown follows the collapsed stack after the user went back: the
 // column on top shows.
 func (sp *splitView) compactShown() {
-	n := int(objc.Send[uint](sp.compactNav.Send(sel("viewControllers")), sel("count")))
+	n := int(ffi.GetUint(ffi.GetID(sp.compactNav, sel("viewControllers")), sel("count")))
 	sp.updateButton()
 	sp.report()
 	if !sp.collapsed || n <= 0 || n >= sp.compactCount {
@@ -806,7 +807,7 @@ func (sp *splitView) canGoBackColumn() bool {
 // before, as the back button on it asks.
 func (sp *splitView) goBackColumn() {
 	if sp.canGoBackColumn() {
-		sp.compactNav.Send(sel("popViewControllerAnimated:"), !sp.s.motionReduced())
+		ffi.SendBool(sp.compactNav, sel("popViewControllerAnimated:"), !sp.s.motionReduced())
 	}
 }
 
@@ -902,7 +903,7 @@ func (sp *splitView) updateButton() {
 		return
 	}
 	first := splitDetailOnly + 1
-	switch splitVisibilityOf(objc.Send[int](sp.controller, sel("displayMode")), sp.triple) {
+	switch splitVisibilityOf(ffi.GetInt(sp.controller, sel("displayMode")), sp.triple) {
 	case splitAll:
 		first = 0
 	case splitDouble:
@@ -943,10 +944,9 @@ func (sp *splitView) buttonItem(v *view) objc.ID {
 		return 0
 	}
 	if sp.item == 0 {
-		image := objc.ID(apple.Class("UIImage")).Send(sel("systemImageNamed:"), apple.NSString("sidebar.leading"))
+		image := ffi.GetIDOfID(objc.ID(apple.Class("UIImage")), sel("systemImageNamed:"), apple.NSString("sidebar.leading"))
 		const plain = 0
-		sp.item = objc.ID(apple.Class("UIBarButtonItem")).Send(selAlloc).Send(sel("initWithImage:style:target:action:"),
-			image, plain, sp.controller, sel("nsgoToggleSidebar:"))
+		sp.item = ffi.GetIDOfIDIntIDSel(ffi.GetID(objc.ID(apple.Class("UIBarButtonItem")), selAlloc), sel("initWithImage:style:target:action:"), image, plain, sp.controller, sel("nsgoToggleSidebar:"))
 	}
 	sp.labelItem()
 	return sp.item
@@ -954,7 +954,7 @@ func (sp *splitView) buttonItem(v *view) objc.ID {
 
 // sidebarShown reports whether the expanded split shows its sidebar.
 func (sp *splitView) sidebarShown() bool {
-	return sp.controller != 0 && splitVisibilityOf(objc.Send[int](sp.controller, sel("displayMode")), sp.triple) == splitAll
+	return sp.controller != 0 && splitVisibilityOf(ffi.GetInt(sp.controller, sel("displayMode")), sp.triple) == splitAll
 }
 
 // labelItem says what the sidebar button does now.
@@ -966,7 +966,7 @@ func (sp *splitView) labelItem() {
 	if sp.sidebarShown() {
 		label = sp.labels[1]
 	}
-	sp.item.Send(sel("setAccessibilityLabel:"), apple.NSString(label))
+	ffi.SendID(sp.item, sel("setAccessibilityLabel:"), apple.NSString(label))
 }
 
 // toggleSidebar shows the sidebar, or hides it, as the user's press on
@@ -976,9 +976,9 @@ func (sp *splitView) toggleSidebar() {
 		return
 	}
 	if sp.sidebarShown() {
-		sp.controller.Send(sel("hideColumn:"), splitColumnPrimary)
+		ffi.SendInt(sp.controller, sel("hideColumn:"), splitColumnPrimary)
 	} else {
-		sp.controller.Send(sel("showColumn:"), splitColumnPrimary)
+		ffi.SendInt(sp.controller, sel("showColumn:"), splitColumnPrimary)
 	}
 	sp.updateButtonAfter()
 }
@@ -990,24 +990,24 @@ func (sp *splitView) report() {
 	if c == 0 || sp.closed {
 		return
 	}
-	root := c.Send(sel("viewIfLoaded"))
+	root := ffi.GetID(c, sel("viewIfLoaded"))
 	if root == 0 {
 		return
 	}
-	whole := objc.Send[apple.CGRect](root, selBounds)
+	whole := ffi.GetRect(root, selBounds)
 	frames := map[string][]float64{}
 	for _, at := range sp.columnsShown() {
 		host := sp.host(at)
 		f := whole
-		if view := host.Send(sel("viewIfLoaded")); view != 0 && view.Send(sel("window")) != 0 {
+		if view := ffi.GetID(host, sel("viewIfLoaded")); view != 0 && ffi.GetID(view, sel("window")) != 0 {
 			// A column reaches under the floating sidebar beside it, which
 			// its safe area keeps the box clear of; the pages' headers keep
 			// clear of the top and bottom themselves.
-			b := objc.Send[apple.CGRect](view, selBounds)
-			in := objc.Send[edgeInsets](view, sel("safeAreaInsets"))
+			b := ffi.GetRect(view, selBounds)
+			in := getEdgeInsets(view, sel("safeAreaInsets"))
 			b.Origin.X += in.Left
 			b.Size.Width -= in.Left + in.Right
-			f = objc.Send[apple.CGRect](view, sel("convertRect:toView:"), b, root)
+			f = ffi.GetRectOfRectID(view, sel("convertRect:toView:"), b, root)
 		}
 		if f.Size.Width <= 0 || f.Size.Height <= 0 {
 			continue

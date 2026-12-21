@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
@@ -51,7 +52,7 @@ func customCursorPut(key string, cur objc.ID) {
 	if el, ok := customCursorCache.entries[key]; ok {
 		ent := el.Value.(*customCursorEntry)
 		if ent.cursor != 0 && ent.cursor != cur {
-			ent.cursor.Send(selRelease)
+			ffi.Send(ent.cursor, selRelease)
 		}
 		ent.cursor = cur
 		customCursorCache.order.MoveToFront(el)
@@ -65,7 +66,7 @@ func customCursorPut(key string, cur objc.ID) {
 		customCursorCache.order.Remove(back)
 		delete(customCursorCache.entries, ent.key)
 		if ent.cursor != 0 {
-			ent.cursor.Send(selRelease)
+			ffi.Send(ent.cursor, selRelease)
 		}
 	}
 }
@@ -76,7 +77,7 @@ func clearCustomCursorCache() {
 	}
 	for el := customCursorCache.order.Front(); el != nil; el = el.Next() {
 		if cur := el.Value.(*customCursorEntry).cursor; cur != 0 {
-			cur.Send(selRelease)
+			ffi.Send(cur, selRelease)
 		}
 	}
 	customCursorCache.order.Init()
@@ -187,11 +188,11 @@ func buildNSCursor(cc *driver.CustomCursor, img1x, img2x *apple.StillRGBA) objc.
 		return 0
 	}
 	nsSize := apple.CGSize{Width: float64(logical.Width), Height: float64(logical.Height)}
-	nsImg := objc.ID(apple.Class("NSImage")).Send(selAlloc).Send(sel("initWithSize:"), nsSize)
+	nsImg := ffi.GetIDOfSize(ffi.GetID(objc.ID(apple.Class("NSImage")), selAlloc), sel("initWithSize:"), nsSize)
 	if nsImg == 0 {
 		return 0
 	}
-	defer nsImg.Send(selRelease)
+	defer ffi.Send(nsImg, selRelease)
 
 	added := false
 	addRep := func(img *apple.StillRGBA) {
@@ -203,13 +204,13 @@ func buildNSCursor(cc *driver.CustomCursor, img1x, img2x *apple.StillRGBA) objc.
 			return
 		}
 		defer apple.Release(cg)
-		rep := objc.ID(apple.Class("NSBitmapImageRep")).Send(selAlloc).Send(sel("initWithCGImage:"), objc.ID(cg))
+		rep := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSBitmapImageRep")), selAlloc), sel("initWithCGImage:"), objc.ID(cg))
 		if rep == 0 {
 			return
 		}
-		defer rep.Send(selRelease)
-		rep.Send(sel("setSize:"), nsSize)
-		nsImg.Send(sel("addRepresentation:"), rep)
+		defer ffi.Send(rep, selRelease)
+		ffi.SendSize(rep, sel("setSize:"), nsSize)
+		ffi.SendID(nsImg, sel("addRepresentation:"), rep)
 		added = true
 	}
 	addRep(img1x)
@@ -219,9 +220,5 @@ func buildNSCursor(cc *driver.CustomCursor, img1x, img2x *apple.StillRGBA) objc.
 	}
 
 	hot := driver.ClampHotspot(cc.Hotspot, logical)
-	return objc.ID(apple.Class("NSCursor")).Send(selAlloc).Send(
-		sel("initWithImage:hotSpot:"),
-		nsImg,
-		apple.CGPoint{X: float64(hot.X), Y: float64(hot.Y)},
-	)
+	return ffi.GetIDOfIDPoint(ffi.GetID(objc.ID(apple.Class("NSCursor")), selAlloc), sel("initWithImage:hotSpot:"), nsImg, apple.CGPoint{X: float64(hot.X), Y: float64(hot.Y)})
 }

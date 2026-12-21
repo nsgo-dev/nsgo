@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestTraySuppressClickSpendsMark(t *testing.T) {
@@ -67,8 +68,8 @@ func TestTrayOnClickShowAtPanelBlurGuard(t *testing.T) {
 	}
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		if len(screenFrames("visibleFrame")) == 0 {
 			t.Skip("no native display")
 		}
@@ -142,9 +143,9 @@ func TestTrayOnClickShowAtPanelBlurGuard(t *testing.T) {
 		}()
 
 		tr1, tr2 := trays[1], trays[2]
-		btn1 := tr1.item.Send(sel("button"))
-		btn2 := tr2.item.Send(sel("button"))
-		isVisible := func() bool { return objc.Send[bool](panel.window, sel("isVisible")) }
+		btn1 := ffi.GetID(tr1.item, sel("button"))
+		btn2 := ffi.GetID(tr2.item, sel("button"))
+		isVisible := func() bool { return ffi.GetBool(panel.window, sel("isVisible")) }
 
 		// 1. Primary click on tray 1 opens the HideOnBlur panel via ShowAt (anchor 0, blurTray 1).
 		trayClicked(0, 0, btn1)

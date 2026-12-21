@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const coreHaptics = "/System/Library/Frameworks/CoreHaptics.framework/CoreHaptics"
@@ -25,8 +26,8 @@ func hapticPatternsAvailable() bool {
 			if _, err := purego.Dlopen(coreHaptics, purego.RTLD_LAZY|purego.RTLD_GLOBAL); err != nil {
 				return false
 			}
-			hardware := objc.ID(apple.Class("CHHapticEngine")).Send(sel("capabilitiesForHardware"))
-			return apple.MsgBool(hardware, sel("supportsHaptics"))
+			hardware := ffi.GetID(objc.ID(apple.Class("CHHapticEngine")), sel("capabilitiesForHardware"))
+			return ffi.GetBool(hardware, sel("supportsHaptics"))
 		}()
 	})
 	return hapticPatternsAvailableVal
@@ -73,12 +74,12 @@ func (s *surface) playHapticPattern(pattern *driver.HapticPattern) {
 	}
 	const noError = objc.ID(0)
 	if hapticPlayback.engine == 0 {
-		hapticPlayback.engine = objc.ID(apple.Class("CHHapticEngine")).Send(selAlloc).Send(sel("initAndReturnError:"), noError)
-		hapticPlayback.engine.Send(sel("setPlaysHapticsOnly:"), true)
-		hapticPlayback.engine.Send(sel("setAutoShutdownEnabled:"), true)
+		hapticPlayback.engine = ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("CHHapticEngine")), selAlloc), sel("initAndReturnError:"), noError)
+		ffi.SendBool(hapticPlayback.engine, sel("setPlaysHapticsOnly:"), true)
+		ffi.SendBool(hapticPlayback.engine, sel("setAutoShutdownEnabled:"), true)
 	}
 	engine := hapticPlayback.engine
-	if engine == 0 || !objc.Send[bool](engine, sel("startAndReturnError:"), noError) {
+	if engine == 0 || !ffi.GetBoolOfID(engine, sel("startAndReturnError:"), noError) {
 		return
 	}
 	symbols := hapticSymbols()
@@ -86,52 +87,49 @@ func (s *surface) playHapticPattern(pattern *driver.HapticPattern) {
 		return
 	}
 	array := objc.ID(apple.Class("NSMutableArray"))
-	events := array.Send(sel("arrayWithCapacity:"), uint(len(*pattern)))
+	events := ffi.GetIDOfUint(array, sel("arrayWithCapacity:"), uint(len(*pattern)))
 	paramClass := objc.ID(apple.Class("CHHapticEventParameter"))
 	eventClass := objc.ID(apple.Class("CHHapticEvent"))
 	for _, event := range *pattern {
-		params := array.Send(sel("arrayWithCapacity:"), uint(2))
-		intensity := paramClass.Send(selAlloc).Send(sel("initWithParameterID:value:"), symbols.intensity, event.Intensity)
-		sharpness := paramClass.Send(selAlloc).Send(sel("initWithParameterID:value:"), symbols.sharpness, event.Sharpness)
+		params := ffi.GetIDOfUint(array, sel("arrayWithCapacity:"), uint(2))
+		intensity := ffi.GetIDOfIDFloat32(ffi.GetID(paramClass, selAlloc), sel("initWithParameterID:value:"), symbols.intensity, event.Intensity)
+		sharpness := ffi.GetIDOfIDFloat32(ffi.GetID(paramClass, selAlloc), sel("initWithParameterID:value:"), symbols.sharpness, event.Sharpness)
 		if intensity == 0 || sharpness == 0 {
-			intensity.Send(selRelease)
-			sharpness.Send(selRelease)
+			ffi.Send(intensity, selRelease)
+			ffi.Send(sharpness, selRelease)
 			return
 		}
-		params.Send(sel("addObject:"), intensity)
-		params.Send(sel("addObject:"), sharpness)
-		intensity.Send(selRelease)
-		sharpness.Send(selRelease)
-		pulse := eventClass.Send(selAlloc)
+		ffi.SendID(params, sel("addObject:"), intensity)
+		ffi.SendID(params, sel("addObject:"), sharpness)
+		ffi.Send(intensity, selRelease)
+		ffi.Send(sharpness, selRelease)
+		pulse := ffi.GetID(eventClass, selAlloc)
 		if event.Duration > 0 {
-			pulse = pulse.Send(sel("initWithEventType:parameters:relativeTime:duration:"),
-				symbols.continuous, params, event.At.Seconds(), event.Duration.Seconds())
+			pulse = ffi.GetIDOfIDIDFloatFloat(pulse, sel("initWithEventType:parameters:relativeTime:duration:"), symbols.continuous, params, event.At.Seconds(), event.Duration.Seconds())
 		} else {
-			pulse = pulse.Send(sel("initWithEventType:parameters:relativeTime:"),
-				symbols.transient, params, event.At.Seconds())
+			pulse = ffi.GetIDOfIDIDFloat(pulse, sel("initWithEventType:parameters:relativeTime:"), symbols.transient, params, event.At.Seconds())
 		}
 		if pulse == 0 {
 			return
 		}
-		events.Send(sel("addObject:"), pulse)
-		pulse.Send(selRelease)
+		ffi.SendID(events, sel("addObject:"), pulse)
+		ffi.Send(pulse, selRelease)
 	}
-	obj := objc.ID(apple.Class("CHHapticPattern")).Send(selAlloc).Send(sel("initWithEvents:parameters:error:"),
-		events, objc.ID(apple.Class("NSArray")).Send(sel("array")), noError)
+	obj := ffi.GetIDOfIDIDID(ffi.GetID(objc.ID(apple.Class("CHHapticPattern")), selAlloc), sel("initWithEvents:parameters:error:"), events, ffi.GetID(objc.ID(apple.Class("NSArray")), sel("array")), noError)
 	if obj == 0 {
 		return
 	}
-	defer obj.Send(selRelease)
-	player := engine.Send(sel("createPlayerWithPattern:error:"), obj, noError)
-	if player != 0 && objc.Send[bool](player, sel("startAtTime:error:"), float64(0), noError) {
-		hapticPlayback.player, hapticPlayback.owner = player.Send(sel("retain")), s
+	defer ffi.Send(obj, selRelease)
+	player := ffi.GetIDOfIDID(engine, sel("createPlayerWithPattern:error:"), obj, noError)
+	if player != 0 && ffi.GetBoolOfFloatID(player, sel("startAtTime:error:"), float64(0), noError) {
+		hapticPlayback.player, hapticPlayback.owner = ffi.GetID(player, sel("retain")), s
 	}
 }
 
 func (s *surface) stopHapticPattern() {
 	if hapticPlayback.owner == s {
-		hapticPlayback.player.Send(sel("stopAtTime:error:"), float64(0), objc.ID(0))
-		hapticPlayback.player.Send(selRelease)
+		ffi.SendFloatID(hapticPlayback.player, sel("stopAtTime:error:"), float64(0), objc.ID(0))
+		ffi.Send(hapticPlayback.player, selRelease)
 		hapticPlayback.player = 0
 		hapticPlayback.owner = nil
 	}
@@ -149,23 +147,23 @@ func haptic(h driver.Haptic) {
 	switch {
 	case h == driver.HapticSelection:
 		if c := apple.Class("UISelectionFeedbackGenerator"); c != 0 {
-			gen = objc.ID(c).Send(selNew)
-			gen.Send(sel("selectionChanged"))
+			gen = ffi.GetID(objc.ID(c), selNew)
+			ffi.Send(gen, sel("selectionChanged"))
 		}
 	case h >= driver.HapticLight && h <= driver.HapticRigid:
 		// initWithStyle: is deprecated from iOS 17.5 for one made for a
 		// view, which iOS 15 lacks.
 		if c := apple.Class("UIImpactFeedbackGenerator"); c != 0 {
-			gen = objc.ID(c).Send(selAlloc).Send(sel("initWithStyle:"), impacts[h])
-			gen.Send(sel("impactOccurred"))
+			gen = ffi.GetIDOfInt(ffi.GetID(objc.ID(c), selAlloc), sel("initWithStyle:"), impacts[h])
+			ffi.Send(gen, sel("impactOccurred"))
 		}
 	default:
 		if c := apple.Class("UINotificationFeedbackGenerator"); c != 0 {
-			gen = objc.ID(c).Send(selNew)
-			gen.Send(sel("notificationOccurred:"), outcomes[h])
+			gen = ffi.GetID(objc.ID(c), selNew)
+			ffi.SendInt(gen, sel("notificationOccurred:"), outcomes[h])
 		}
 	}
 	if gen != 0 {
-		gen.Send(selRelease)
+		ffi.Send(gen, selRelease)
 	}
 }

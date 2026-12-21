@@ -21,6 +21,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Keychain keeps an app's secrets as generic passwords of the keychain through Security.framework, in the process, as the item's access control trusts the binary that wrote it: kSecClassGenericPassword with the item's kSecAttrService and kSecAttrAccount, labeled with the service, as MyGo's App.Secrets and keytar keep them, so an app keeps reading what they wrote.
@@ -617,8 +618,8 @@ func (s *keychainStore) DeleteSecret(item driver.SecretItem) error {
 // query returns an autoreleased dictionary that matches service, optional
 // account, optional accessGroup, and optional data protection keychain flag.
 func (k *keychainAPI) query(service, account, accessGroup string, dataProtection bool) objc.ID {
-	q := objc.ID(Class("NSMutableDictionary")).Send(Sel("dictionary"))
-	set := func(key uintptr, v objc.ID) { q.Send(Sel("setObject:forKey:"), v, objc.ID(key)) }
+	q := ffi.GetID(objc.ID(Class("NSMutableDictionary")), Sel("dictionary"))
+	set := func(key uintptr, v objc.ID) { ffi.SendIDID(q, Sel("setObject:forKey:"), v, objc.ID(key)) }
 	set(k.class, objc.ID(k.genericPassword))
 	set(k.service, NSString(service))
 	if account != "" {
@@ -640,14 +641,14 @@ func (k *keychainAPI) setAccessible(d objc.ID, accessible driver.SecretAccessibl
 	}
 	if rawAccessible != "" {
 		if v, ok := k.accessibleByName[rawAccessible]; ok && v != 0 {
-			d.Send(Sel("setObject:forKey:"), objc.ID(v), objc.ID(k.accessible))
+			ffi.SendIDID(d, Sel("setObject:forKey:"), objc.ID(v), objc.ID(k.accessible))
 		} else {
-			d.Send(Sel("setObject:forKey:"), NSString(rawAccessible), objc.ID(k.accessible))
+			ffi.SendIDID(d, Sel("setObject:forKey:"), NSString(rawAccessible), objc.ID(k.accessible))
 		}
 		return
 	}
 	if v := k.accessibleValues[accessible]; v != 0 {
-		d.Send(Sel("setObject:forKey:"), objc.ID(v), objc.ID(k.accessible))
+		ffi.SendIDID(d, Sel("setObject:forKey:"), objc.ID(v), objc.ID(k.accessible))
 	}
 }
 
@@ -671,8 +672,8 @@ func (k *keychainAPI) status(op string, r uintptr) error {
 func (k *keychainAPI) read(service, account, accessGroup string, dataProtection bool) (value string, ok bool, status int32, err error) {
 	withPool(func() {
 		q := k.query(service, account, accessGroup, dataProtection)
-		q.Send(Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnData))
-		q.Send(Sel("setObject:forKey:"), objc.ID(k.matchLimitOne), objc.ID(k.matchLimit))
+		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnData))
+		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.matchLimitOne), objc.ID(k.matchLimit))
 		var data uintptr
 		r, _, _ := purego.SyscallN(k.copy, uintptr(q), uintptr(unsafe.Pointer(&data)))
 		status = int32(uint32(r))
@@ -696,28 +697,28 @@ func (k *keychainAPI) extractRecord(d objc.ID) (keychainRecord, bool) {
 	if d == 0 {
 		return keychainRecord{}, false
 	}
-	data := d.Send(Sel("objectForKey:"), objc.ID(k.valueData))
+	data := ffi.GetIDOfID(d, Sel("objectForKey:"), objc.ID(k.valueData))
 	if data == 0 {
 		return keychainRecord{}, false
 	}
-	acct := GoString(d.Send(Sel("objectForKey:"), objc.ID(k.account)))
+	acct := GoString(ffi.GetIDOfID(d, Sel("objectForKey:"), objc.ID(k.account)))
 	if acct == "" {
 		return keychainRecord{}, false
 	}
 	return keychainRecord{
 		account:    acct,
 		value:      string(Bytes(data)),
-		label:      GoString(d.Send(Sel("objectForKey:"), objc.ID(k.label))),
-		accessible: GoString(d.Send(Sel("objectForKey:"), objc.ID(k.accessible))),
+		label:      GoString(ffi.GetIDOfID(d, Sel("objectForKey:"), objc.ID(k.label))),
+		accessible: GoString(ffi.GetIDOfID(d, Sel("objectForKey:"), objc.ID(k.accessible))),
 	}, true
 }
 
 func (k *keychainAPI) readRecord(service, account, accessGroup string, dataProtection bool) (rec keychainRecord, ok bool, status int32, err error) {
 	withPool(func() {
 		q := k.query(service, account, accessGroup, dataProtection)
-		q.Send(Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnAttrs))
-		q.Send(Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnData))
-		q.Send(Sel("setObject:forKey:"), objc.ID(k.matchLimitOne), objc.ID(k.matchLimit))
+		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnAttrs))
+		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnData))
+		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.matchLimitOne), objc.ID(k.matchLimit))
 		var result uintptr
 		r, _, _ := purego.SyscallN(k.copy, uintptr(q), uintptr(unsafe.Pointer(&result)))
 		status = int32(uint32(r))
@@ -739,9 +740,9 @@ func (k *keychainAPI) readRecord(service, account, accessGroup string, dataProte
 func (k *keychainAPI) list(service, accessGroup string, dataProtection bool) (records []keychainRecord, status int32, err error) {
 	withPool(func() {
 		q := k.query(service, "", accessGroup, dataProtection)
-		q.Send(Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnAttrs))
-		q.Send(Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnData))
-		q.Send(Sel("setObject:forKey:"), objc.ID(k.matchLimitAll), objc.ID(k.matchLimit))
+		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnAttrs))
+		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnData))
+		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.matchLimitAll), objc.ID(k.matchLimit))
 		var result uintptr
 		r, _, _ := purego.SyscallN(k.copy, uintptr(q), uintptr(unsafe.Pointer(&result)))
 		status = int32(uint32(r))
@@ -756,15 +757,15 @@ func (k *keychainAPI) list(service, accessGroup string, dataProtection bool) (re
 		}
 		defer Release(result)
 		obj := objc.ID(result)
-		if objc.Send[bool](obj, Sel("isKindOfClass:"), objc.ID(Class("NSArray"))) {
-			count := int(objc.Send[uint](obj, Sel("count")))
+		if ffi.GetBoolOfID(obj, Sel("isKindOfClass:"), objc.ID(Class("NSArray"))) {
+			count := int(ffi.GetUint(obj, Sel("count")))
 			records = make([]keychainRecord, 0, count)
 			for i := range count {
-				if rec, ok := k.extractRecord(obj.Send(Sel("objectAtIndex:"), i)); ok {
+				if rec, ok := k.extractRecord(ffi.GetIDOfInt(obj, Sel("objectAtIndex:"), i)); ok {
 					records = append(records, rec)
 				}
 			}
-		} else if objc.Send[bool](obj, Sel("isKindOfClass:"), objc.ID(Class("NSDictionary"))) {
+		} else if ffi.GetBoolOfID(obj, Sel("isKindOfClass:"), objc.ID(Class("NSDictionary"))) {
 			if rec, ok := k.extractRecord(obj); ok {
 				records = []keychainRecord{rec}
 			}
@@ -777,8 +778,8 @@ func (k *keychainAPI) write(service, account, accessGroup, label, value string, 
 	withPool(func() {
 		data := NSData([]byte(value))
 		if !addOnly {
-			change := objc.ID(Class("NSMutableDictionary")).Send(Sel("dictionary"))
-			change.Send(Sel("setObject:forKey:"), data, objc.ID(k.valueData))
+			change := ffi.GetID(objc.ID(Class("NSMutableDictionary")), Sel("dictionary"))
+			ffi.SendIDID(change, Sel("setObject:forKey:"), data, objc.ID(k.valueData))
 			k.setAccessible(change, accessible, rawAccessible, dataProtection)
 			r, _, _ := purego.SyscallN(k.update, uintptr(k.query(service, account, accessGroup, dataProtection)), uintptr(change))
 			status = int32(uint32(r))
@@ -788,17 +789,17 @@ func (k *keychainAPI) write(service, account, accessGroup, label, value string, 
 			}
 		}
 		add := k.query(service, account, accessGroup, dataProtection)
-		add.Send(Sel("setObject:forKey:"), data, objc.ID(k.valueData))
+		ffi.SendIDID(add, Sel("setObject:forKey:"), data, objc.ID(k.valueData))
 		if label != "" {
-			add.Send(Sel("setObject:forKey:"), NSString(label), objc.ID(k.label))
+			ffi.SendIDID(add, Sel("setObject:forKey:"), NSString(label), objc.ID(k.label))
 		}
 		k.setAccessible(add, accessible, rawAccessible, dataProtection)
 		r, _, _ := purego.SyscallN(k.add, uintptr(add), 0)
 		status = int32(uint32(r))
 		if status == errSecDuplicateItem && !addOnly {
 			// Another thread or process added it since the update.
-			change := objc.ID(Class("NSMutableDictionary")).Send(Sel("dictionary"))
-			change.Send(Sel("setObject:forKey:"), data, objc.ID(k.valueData))
+			change := ffi.GetID(objc.ID(Class("NSMutableDictionary")), Sel("dictionary"))
+			ffi.SendIDID(change, Sel("setObject:forKey:"), data, objc.ID(k.valueData))
 			k.setAccessible(change, accessible, rawAccessible, dataProtection)
 			r, _, _ = purego.SyscallN(k.update, uintptr(k.query(service, account, accessGroup, dataProtection)), uintptr(change))
 			status = int32(uint32(r))

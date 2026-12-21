@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Keyboard focus for pressable views, as NSH's macOS backend gives it: a
@@ -47,26 +48,26 @@ func focusMethods() []objc.MethodDef {
 		{Cmd: sel("keyDown:"), Fn: func(self objc.ID, cmd objc.SEL, event objc.ID) {
 			v := views[self]
 			const tab, shift = 48, 1 << 17
-			if v != nil && objc.Send[uint16](event, sel("keyCode")) == tab {
+			if v != nil && uint16(ffi.GetUint(event, sel("keyCode"))) == tab {
 				// The surface around takes the keys that reach it; Tab moves
 				// the focus here.
-				back := objc.Send[uint](event, sel("modifierFlags"))&shift != 0
+				back := ffi.GetUint(event, sel("modifierFlags"))&shift != 0
 				if v.surface.tabInFocusScope(v, back) {
 					return
 				}
 				if back {
-					v.surface.window.Send(sel("selectPreviousKeyView:"), self)
+					ffi.SendID(v.surface.window, sel("selectPreviousKeyView:"), self)
 				} else {
-					v.surface.window.Send(sel("selectNextKeyView:"), self)
+					ffi.SendID(v.surface.window, sel("selectNextKeyView:"), self)
 				}
 				return
 			}
 			if v == nil || !v.pressable() || !activates(event) {
-				apple.Super(self, cmd, event)
+				apple.SuperID(self, cmd, event)
 				return
 			}
-			if !objc.Send[bool](event, sel("isARepeat")) {
-				mods := apple.Modifiers(objc.Send[uint](event, sel("modifierFlags")))
+			if !ffi.GetBool(event, sel("isARepeat")) {
+				mods := apple.Modifiers(ffi.GetUint(event, sel("modifierFlags")))
 				for _, k := range []driver.EventKind{driver.EventPressDown, driver.EventPressUp, driver.EventPress} {
 					v.report(driver.Event{Kind: k, Index: -1, Count: 1, Modifiers: mods})
 				}
@@ -74,7 +75,7 @@ func focusMethods() []objc.MethodDef {
 		}},
 		{Cmd: sel("keyUp:"), Fn: func(self objc.ID, cmd objc.SEL, event objc.ID) {
 			if v := views[self]; v == nil || !v.pressable() || !activates(event) {
-				apple.Super(self, cmd, event)
+				apple.SuperID(self, cmd, event)
 			}
 		}},
 	}
@@ -82,7 +83,7 @@ func focusMethods() []objc.MethodDef {
 
 // activates reports whether a key event is Return, the keypad's Enter or Space, with any modifiers: the keymap has already had the key.
 func activates(event objc.ID) bool {
-	code := objc.Send[uint16](event, sel("keyCode"))
+	code := uint16(ffi.GetUint(event, sel("keyCode")))
 	return code == 36 || code == 76 || code == 49
 }
 
@@ -92,12 +93,12 @@ func (v *view) focusable() bool {
 }
 
 func (v *view) inFocusScope() bool {
-	if v.native == 0 || objc.Send[bool](v.native, sel("isHiddenOrHasHiddenAncestor")) || v.native.Send(selWindow) == 0 {
+	if v.native == 0 || ffi.GetBool(v.native, sel("isHiddenOrHasHiddenAncestor")) || ffi.GetID(v.native, selWindow) == 0 {
 		return false
 	}
 	if n := len(v.surface.modals); n > 0 {
 		top := v.surface.modals[n-1]
-		return objc.Send[bool](v.native, sel("isDescendantOf:"), top.native)
+		return ffi.GetBoolOfID(v.native, sel("isDescendantOf:"), top.native)
 	}
 	return true
 }
@@ -121,7 +122,7 @@ func (s *surface) focusScopeOf(v *view) (*view, bool) {
 	var scope *view
 	ancestorDisabled := false
 	for p := v; p != nil; p = p.up {
-		if p.native == 0 || objc.Send[bool](p.native, sel("isHidden")) {
+		if p.native == 0 || ffi.GetBool(p.native, sel("isHidden")) {
 			return nil, false
 		}
 		if scope != nil && p.viewProps().Disabled {
@@ -149,7 +150,7 @@ func (s *surface) tabInFocusScope(current *view, backward bool) bool {
 	var stops []*view
 	var collect func(nsView objc.ID, disabled bool)
 	collect = func(nsView objc.ID, disabled bool) {
-		if nsView == 0 || objc.Send[bool](nsView, sel("isHidden")) {
+		if nsView == 0 || ffi.GetBool(nsView, sel("isHidden")) {
 			return
 		}
 		dis := disabled
@@ -162,10 +163,10 @@ func (s *surface) tabInFocusScope(current *view, backward bool) bool {
 				stops = append(stops, v)
 			}
 		}
-		subs := nsView.Send(selSubviews)
-		n := objc.Send[uint](subs, sel("count"))
+		subs := ffi.GetID(nsView, selSubviews)
+		n := ffi.GetUint(subs, sel("count"))
 		for i := range n {
-			collect(subs.Send(sel("objectAtIndex:"), i), dis)
+			collect(ffi.GetIDOfUint(subs, sel("objectAtIndex:"), i), dis)
 		}
 	}
 	collect(scope.native, ancestorDisabled)
@@ -194,16 +195,16 @@ func (s *surface) tabFromSurface(backward bool) {
 		return
 	}
 	// AppKit may not yet have recalculated a background window's loop.
-	s.window.Send(sel("recalculateKeyViewLoop"))
+	ffi.Send(s.window, sel("recalculateKeyViewLoop"))
 	if !backward && root.focusable() {
-		s.window.Send(sel("makeFirstResponder:"), root.native)
+		ffi.SendID(s.window, sel("makeFirstResponder:"), root.native)
 		return
 	}
 	action := "selectKeyViewFollowingView:"
 	if backward {
 		action = "selectKeyViewPrecedingView:"
 	}
-	s.window.Send(sel(action), root.native)
+	ffi.SendID(s.window, sel(action), root.native)
 }
 
 // focus moves the first responder to a field or a keyboard stop. Clearing the field editor first also lets a command issued by a mouse press move focus: acceptsFirstResponder otherwise keeps that click in the editor.
@@ -220,9 +221,9 @@ func (v *view) focus() {
 	if !v.focusable() {
 		return
 	}
-	w := v.native.Send(selWindow)
+	w := ffi.GetID(v.native, selWindow)
 	s := v.surface
-	if w.Send(sel("firstResponder")) == v.native && w == s.focusWindow() {
+	if ffi.GetID(w, sel("firstResponder")) == v.native && w == s.focusWindow() {
 		return
 	}
 	if len(overlayPanels) != 0 && s.owns(w) {
@@ -232,18 +233,18 @@ func (v *view) focus() {
 		s.makeFirstResponder(v.native)
 		return
 	}
-	w.Send(selMakeFirstResponer, objc.ID(0))
+	ffi.SendID(w, selMakeFirstResponer, objc.ID(0))
 	s.focusRequest = true
 	defer func() { s.focusRequest = false }()
-	w.Send(selMakeFirstResponer, v.native)
+	ffi.SendID(w, selMakeFirstResponer, v.native)
 }
 
 // blur takes focus only from this view, leaving another responder alone.
 func (v *view) blur() {
 	if v.input != nil {
 		v.input.unfocus()
-	} else if w := v.native.Send(selWindow); w != 0 && w.Send(sel("firstResponder")) == v.native {
-		w.Send(selMakeFirstResponer, objc.ID(0))
+	} else if w := ffi.GetID(v.native, selWindow); w != 0 && ffi.GetID(w, sel("firstResponder")) == v.native {
+		ffi.SendID(w, selMakeFirstResponer, objc.ID(0))
 		if p := overlayPanelOfWindow(w); p != nil && p.focused {
 			// The keyboard focus goes back to the window.
 			p.focused = false
@@ -255,11 +256,11 @@ func (v *view) blur() {
 // presses a view without focusing it.
 func (s *surface) clicking() bool {
 	const leftDown, rightDown, otherDown = 1, 3, 25
-	e := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication")).Send(sel("currentEvent"))
+	e := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication")), sel("currentEvent"))
 	if e == 0 {
 		return false
 	}
-	t := objc.Send[uint](e, sel("type"))
+	t := ffi.GetUint(e, sel("type"))
 	return t == leftDown || t == rightDown || t == otherDown
 }
 
@@ -286,7 +287,7 @@ func (s *surface) observeResponder() {
 		s.responderChanged()
 		return
 	}
-	key := apple.NSString("firstResponder").Send(sel("retain"))
+	key := ffi.GetID(apple.NSString("firstResponder"), sel("retain"))
 	context := uintptr(s.native)
 	w.Send(sel("addObserver:forKeyPath:options:context:"), appObserver, key, uint(0), context)
 	s.stopResponder = func() {
@@ -298,7 +299,7 @@ func (s *surface) observeResponder() {
 
 func (s *surface) reportWebFocus() {
 	var focused *view
-	for n := s.firstResponder(); n != 0 && objc.Send[bool](n, sel("isKindOfClass:"), apple.Class("NSView")); n = n.Send(selSuperview) {
+	for n := s.firstResponder(); n != 0 && ffi.GetBoolOfClass(n, sel("isKindOfClass:"), apple.Class("NSView")); n = ffi.GetID(n, selSuperview) {
 		if v := views[n]; v != nil && v.surface == s && v.kind == driver.KindWeb {
 			focused = v
 			break
@@ -321,13 +322,13 @@ func (s *surface) reportWebFocus() {
 // NSTextField rather than the shared field editor it edits in.
 func (s *surface) modalCame(v *view) {
 	first := s.firstResponder()
-	if objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSTextView")) &&
-		objc.Send[bool](first, sel("isFieldEditor")) {
-		first = first.Send(sel("delegate"))
+	if ffi.GetBoolOfClass(first, sel("isKindOfClass:"), apple.Class("NSTextView")) &&
+		ffi.GetBool(first, sel("isFieldEditor")) {
+		first = ffi.GetID(first, sel("delegate"))
 	}
 	// A window, including an overlay's panel, can be its own first responder.
-	if first != 0 && objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSView")) {
-		v.focusBefore = first.Send(sel("retain"))
+	if first != 0 && ffi.GetBoolOfClass(first, sel("isKindOfClass:"), apple.Class("NSView")) {
+		v.focusBefore = ffi.GetID(first, sel("retain"))
 	}
 	s.modals = append(s.modals, v)
 }
@@ -345,12 +346,12 @@ func (s *surface) modalGone(v *view) {
 	if back == 0 {
 		return
 	}
-	defer back.Send(selRelease)
+	defer ffi.Send(back, selRelease)
 	// A newer modal that remembered a view of v remembers v's instead.
 	for _, m := range s.modals[i:] {
-		if m.focusBefore != 0 && objc.Send[bool](m.focusBefore, sel("isDescendantOf:"), v.native) {
-			m.focusBefore.Send(selRelease)
-			m.focusBefore = back.Send(sel("retain"))
+		if m.focusBefore != 0 && ffi.GetBoolOfID(m.focusBefore, sel("isDescendantOf:"), v.native) {
+			ffi.Send(m.focusBefore, selRelease)
+			m.focusBefore = ffi.GetID(back, sel("retain"))
 			return
 		}
 	}
@@ -358,16 +359,16 @@ func (s *surface) modalGone(v *view) {
 	if first != 0 && first != s.window && first != s.native && first != s.focusWindow() {
 		return
 	}
-	if back.Send(selWindow) != s.window || !objc.Send[bool](back, sel("acceptsFirstResponder")) {
+	if ffi.GetID(back, selWindow) != s.window || !ffi.GetBool(back, sel("acceptsFirstResponder")) {
 		return
 	}
 	s.makeFirstResponder(back)
 	// A field comes back with the caret at the end, its text unselected.
-	if !objc.Send[bool](back, sel("respondsToSelector:"), sel("currentEditor")) {
+	if !ffi.GetBoolOfSel(back, sel("respondsToSelector:"), sel("currentEditor")) {
 		return
 	}
-	if editor := back.Send(sel("currentEditor")); editor != 0 {
-		n := objc.Send[uint](editor.Send(sel("string")), sel("length"))
-		editor.Send(sel("setSelectedRange:"), apple.NSRange{Location: n})
+	if editor := ffi.GetID(back, sel("currentEditor")); editor != 0 {
+		n := ffi.GetUint(ffi.GetID(editor, sel("string")), sel("length"))
+		ffi.SendRange(editor, sel("setSelectedRange:"), apple.NSRange{Location: n})
 	}
 }

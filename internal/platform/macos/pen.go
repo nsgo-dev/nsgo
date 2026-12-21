@@ -6,7 +6,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
-	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A tablet's pen drives the pointer: AppKit sends its mouse events with the
@@ -53,8 +53,8 @@ func mouseEventType(t int) bool {
 // tabletProximity follows which end of the pen a proximity event, or a
 // mouse event of that subtype, brought near the tablet.
 func tabletProximity(event objc.ID) {
-	penEraser = objc.Send[bool](event, sel("isEnteringProximity")) &&
-		objc.Send[uint](event, sel("pointingDeviceType")) == nsPointingEraser
+	penEraser = ffi.GetBool(event, sel("isEnteringProximity")) &&
+		ffi.GetUint(event, sel("pointingDeviceType")) == nsPointingEraser
 }
 
 // eventDevice is the device behind mouse event: a pen with its pressure,
@@ -64,7 +64,7 @@ func eventDevice(event objc.ID) driver.PointerState {
 	if event == 0 {
 		return driver.PointerState{}
 	}
-	t := objc.Send[int](event, sel("type"))
+	t := ffi.GetInt(event, sel("type"))
 	if t == nsTabletProximity {
 		tabletProximity(event)
 		return driver.PointerState{}
@@ -73,7 +73,7 @@ func eventDevice(event objc.ID) driver.PointerState {
 		return driver.PointerState{}
 	}
 	if t != nsTabletPoint {
-		switch objc.Send[int](event, sel("subtype")) {
+		switch ffi.GetInt(event, sel("subtype")) {
 		case nsSubtypeProximity:
 			tabletProximity(event)
 			return driver.PointerState{}
@@ -82,9 +82,9 @@ func eventDevice(event objc.ID) driver.PointerState {
 			return driver.PointerState{}
 		}
 	}
-	tilt := objc.Send[apple.CGPoint](event, sel("tilt"))
-	return penState(objc.Send[float32](event, sel("pressure")), tilt.X, tilt.Y, penEraser,
-		objc.Send[uint](event, sel("buttonMask")))
+	tilt := ffi.GetPoint(event, sel("tilt"))
+	return penState(ffi.GetFloat32(event, sel("pressure")), tilt.X, tilt.Y, penEraser,
+		ffi.GetUint(event, sel("buttonMask")))
 }
 
 // penState is a pen's device from AppKit's pressure (0 to 1), tilt (-1 to 1,

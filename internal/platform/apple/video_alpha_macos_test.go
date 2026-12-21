@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 )
 
@@ -33,8 +34,8 @@ func TestVideoAlphaLayerAndDecodedPixels(t *testing.T) {
 
 	onMain(func() {
 		loadAVFoundation()
-		holder = objc.ID(Class("NSView")).Send(sel("alloc")).Send(sel("initWithFrame:"), Rect(0, 0, 64, 64))
-		holder.Send(sel("setWantsLayer:"), true)
+		holder = ffi.GetIDOfRect(ffi.GetID(objc.ID(Class("NSView")), sel("alloc")), sel("initWithFrame:"), Rect(0, 0, 64, 64))
+		ffi.SendBool(holder, sel("setWantsLayer:"), true)
 		video = NewVideo(holder)
 		video.Dispatch = func(ev driver.Event) {
 			mu.Lock()
@@ -55,13 +56,13 @@ func TestVideoAlphaLayerAndDecodedPixels(t *testing.T) {
 			ProgressInterval: 30 * time.Millisecond,
 		})
 		if video.layer != 0 {
-			layerOpaque = objc.Send[bool](video.layer, sel("isOpaque"))
-			layerBG = video.layer.Send(sel("backgroundColor"))
+			layerOpaque = ffi.GetBool(video.layer, sel("isOpaque"))
+			layerBG = ffi.GetID(video.layer, sel("backgroundColor"))
 		}
 	})
 	defer onMain(func() {
 		video.Close()
-		holder.Send(sel("release"))
+		ffi.Send(holder, sel("release"))
 	})
 
 	if video.layer == 0 {
@@ -144,8 +145,8 @@ func TestVideoRefusesWebMAlpha(t *testing.T) {
 			var player objc.ID
 			onMain(func() {
 				loadAVFoundation()
-				holder := objc.ID(Class("NSView")).Send(sel("alloc")).Send(sel("initWithFrame:"), Rect(0, 0, 64, 64))
-				defer holder.Send(sel("release"))
+				holder := ffi.GetIDOfRect(ffi.GetID(objc.ID(Class("NSView")), sel("alloc")), sel("initWithFrame:"), Rect(0, 0, 64, 64))
+				defer ffi.Send(holder, sel("release"))
 				video := NewVideo(holder)
 				defer video.Close()
 				video.Dispatch = func(ev driver.Event) { got = ev }

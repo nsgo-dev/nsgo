@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // RetainInputForTest keeps an input's UIKit view alive as an outgoing transition can. The first closure lays it out once it is unmounted and reports whether its editor has also been unregistered; the second releases the retained view. Neither closure accesses UIKit off main.
@@ -18,7 +19,7 @@ func RetainInputForTest(testID string) (func() bool, func()) {
 	onMainSync(func() {
 		for _, v := range runner.views {
 			if v != nil && v.input != nil && v.viewProps().TestID == testID {
-				native, editor = v.native.Send(sel("retain")), v.input.field
+				native, editor = ffi.GetID(v.native, sel("retain")), v.input.field
 				break
 			}
 		}
@@ -31,12 +32,12 @@ func RetainInputForTest(testID string) (func() bool, func()) {
 		onMainSync(func() {
 			if views[native] == nil {
 				// Deliver the real Objective-C callback after unmount, independent of UIKit's transition timing.
-				native.Send(sel("layoutSubviews"))
+				ffi.Send(native, sel("layoutSubviews"))
 				gone = views[editor] == nil
 			}
 		})
 		return gone
-	}, func() { onMainSync(func() { native.Send(selRelease) }) }
+	}, func() { onMainSync(func() { ffi.Send(native, selRelease) }) }
 }
 
 // InputBaselinesForTest draws a multiline input's view and returns the baselines of the lines of dark ink in it, from its top, with those a core.Text of the input's style puts the text it shows on, its value or else its placeholder, in its content box. ok is false while the input has not mounted.
@@ -53,9 +54,9 @@ func InputBaselinesForTest(testID string) (got, want []float64, ok bool) {
 			return
 		}
 		ok = true
-		v.native.Send(sel("layoutIfNeeded"))
-		size := objc.Send[apple.CGRect](v.native, sel("bounds")).Size
-		got = inkBaselines(v.native.Send(sel("layer")), size.Width, size.Height)
+		ffi.Send(v.native, sel("layoutIfNeeded"))
+		size := ffi.GetRect(v.native, sel("bounds")).Size
+		got = inkBaselines(ffi.GetID(v.native, sel("layer")), size.Width, size.Height)
 		c := &v.input.fs.Config
 		text := v.input.text()
 		if text == "" {
@@ -90,12 +91,12 @@ func InputAccessibilityForTest(testID string) (state InputAccessibilityState, ok
 				continue
 			}
 			ok = true
-			state.ContainerIsElement = objc.Send[bool](v.native, sel("isAccessibilityElement"))
-			state.EditorHint = apple.GoString(v.input.field.Send(sel("accessibilityHint")))
+			state.ContainerIsElement = ffi.GetBool(v.native, sel("isAccessibilityElement"))
+			state.EditorHint = apple.GoString(ffi.GetID(v.input.field, sel("accessibilityHint")))
 			if v.input.label != 0 {
 				state.HasPlaceholderLabel = true
-				state.LabelIsElement = objc.Send[bool](v.input.label, sel("isAccessibilityElement"))
-				state.LabelElementsHidden = objc.Send[bool](v.input.label, sel("accessibilityElementsHidden"))
+				state.LabelIsElement = ffi.GetBool(v.input.label, sel("isAccessibilityElement"))
+				state.LabelElementsHidden = ffi.GetBool(v.input.label, sel("accessibilityElementsHidden"))
 			}
 			return
 		}
@@ -112,14 +113,14 @@ func InputPasteForTest(testID, text string, selRange *driver.TextRange) (got str
 			}
 			ok = true
 			in := v.input
-			if !objc.Send[bool](in.field, sel("isFirstResponder")) {
-				in.field.Send(selBecomeFirst)
+			if !ffi.GetBool(in.field, sel("isFirstResponder")) {
+				ffi.Send(in.field, selBecomeFirst)
 			}
 			if selRange != nil {
 				in.selectRange(*selRange)
 			}
-			generalPasteboard().Send(sel("setString:"), apple.NSString(text))
-			in.field.Send(sel("paste:"), objc.ID(0))
+			ffi.SendID(generalPasteboard(), sel("setString:"), apple.NSString(text))
+			ffi.SendID(in.field, sel("paste:"), objc.ID(0))
 			got = in.text()
 			return
 		}
@@ -136,10 +137,10 @@ func InputUndoForTest(testID string) (text string, canUndo, ok bool) {
 			}
 			ok = true
 			in := v.input
-			if um := in.field.Send(sel("undoManager")); um != 0 {
-				canUndo = objc.Send[bool](um, sel("canUndo"))
+			if um := ffi.GetID(in.field, sel("undoManager")); um != 0 {
+				canUndo = ffi.GetBool(um, sel("canUndo"))
 				if canUndo {
-					um.Send(sel("undo"))
+					ffi.Send(um, sel("undo"))
 				}
 			}
 			text = in.text()
@@ -162,11 +163,11 @@ func InputTextCommandForTest(testID, input string, flags uint, trigger bool) (fo
 			in := v.input
 			act := sel("nsgoTextCommand:")
 			var matched objc.ID
-			apple.ForEach(in.field.Send(sel("keyCommands")), func(c objc.ID) {
-				if matched != 0 || objc.Send[objc.SEL](c, sel("action")) != act {
+			apple.ForEach(ffi.GetID(in.field, sel("keyCommands")), func(c objc.ID) {
+				if matched != 0 || ffi.GetSel(c, sel("action")) != act {
 					return
 				}
-				if apple.GoString(c.Send(sel("input"))) == input && objc.Send[uint](c, sel("modifierFlags")) == flags {
+				if apple.GoString(ffi.GetID(c, sel("input"))) == input && ffi.GetUint(c, sel("modifierFlags")) == flags {
 					matched = c
 				}
 			})
@@ -174,10 +175,10 @@ func InputTextCommandForTest(testID, input string, flags uint, trigger bool) (fo
 				return
 			}
 			found = true
-			priority = objc.Send[bool](matched, sel("wantsPriorityOverSystemBehavior"))
-			canPerform = objc.Send[bool](in.field, sel("canPerformAction:withSender:"), act, matched)
+			priority = ffi.GetBool(matched, sel("wantsPriorityOverSystemBehavior"))
+			canPerform = ffi.GetBoolOfSelID(in.field, sel("canPerformAction:withSender:"), act, matched)
 			if trigger && canPerform {
-				in.field.Send(act, matched)
+				ffi.SendID(in.field, act, matched)
 			}
 			return
 		}
@@ -239,7 +240,7 @@ func inkBitmap(layer objc.ID, w, h float64) (pix []byte, pw, ph int) {
 	// Layers draw with y down from the top, as the bitmap's rows go.
 	translate(ctx, 0, float64(ph))
 	scale(ctx, k, -k)
-	layer.Send(sel("renderInContext:"), ctx)
+	ffi.SendUintptr(layer, sel("renderInContext:"), ctx)
 	return pix, pw, ph
 }
 
@@ -266,9 +267,9 @@ func InputInkRightForTest(testID string) (ink, content float64, ok bool) {
 				continue
 			}
 			ok = true
-			v.native.Send(sel("layoutIfNeeded"))
-			size := objc.Send[apple.CGRect](v.native, sel("bounds")).Size
-			ink = inkRight(v.native.Send(sel("layer")), size.Width, size.Height)
+			ffi.Send(v.native, sel("layoutIfNeeded"))
+			size := ffi.GetRect(v.native, sel("bounds")).Size
+			ink = inkRight(ffi.GetID(v.native, sel("layer")), size.Width, size.Height)
 			content = float64(v.inset.Origin.X + v.inset.Size.Width)
 			return
 		}
@@ -295,11 +296,11 @@ func FloatingCursorForTest(testID string, from apple.CGPoint, to ...apple.CGPoin
 		for _, v := range runner.views {
 			if v != nil && v.input != nil && v.props.TestID == testID {
 				field := v.input.field
-				field.Send(sel("beginFloatingCursorAtPoint:"), from)
+				ffi.SendPoint(field, sel("beginFloatingCursorAtPoint:"), from)
 				for _, p := range to {
-					field.Send(sel("updateFloatingCursorAtPoint:"), p)
+					ffi.SendPoint(field, sel("updateFloatingCursorAtPoint:"), p)
 				}
-				field.Send(sel("endFloatingCursor"))
+				ffi.Send(field, sel("endFloatingCursor"))
 				return
 			}
 		}

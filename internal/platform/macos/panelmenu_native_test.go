@@ -11,11 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego/objc"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func inPanelMenuTestProcess(t *testing.T) bool {
@@ -109,7 +108,7 @@ func TestPanelDefaultMenuCmdQQuitsNative(t *testing.T) {
 		var visible bool
 		for time.Now().Before(deadline) {
 			main(func() {
-				visible = objc.Send[bool](panelSurf.window, sel("isVisible"))
+				visible = ffi.GetBool(panelSurf.window, sel("isVisible"))
 			})
 			if visible {
 				break
@@ -124,10 +123,10 @@ func TestPanelDefaultMenuCmdQQuitsNative(t *testing.T) {
 
 		sendPanelKey := func(chars string, flags uint, code uint16, repeat bool) {
 			main(func() {
-				winNum := objc.Send[int](panelSurf.window, sel("windowNumber"))
+				winNum := ffi.GetInt(panelSurf.window, sel("windowNumber"))
 				ev := apple.KeyEvent(evKeyDown, flags, uptime(), winNum, chars, chars, repeat, code)
 				if out := panelSurf.filter(ev); out != 0 {
-					panelSurf.window.Send(sel("sendEvent:"), out)
+					ffi.SendID(panelSurf.window, sel("sendEvent:"), out)
 				}
 			})
 		}
@@ -300,7 +299,7 @@ func TestPanelCustomModQOverrideAndTextShortcutsNative(t *testing.T) {
 		deadline = time.Now().Add(5 * time.Second)
 		var visible bool
 		for time.Now().Before(deadline) {
-			main(func() { visible = objc.Send[bool](panelSurf.window, sel("isVisible")) })
+			main(func() { visible = ffi.GetBool(panelSurf.window, sel("isVisible")) })
 			if visible {
 				break
 			}
@@ -324,10 +323,10 @@ func TestPanelCustomModQOverrideAndTextShortcutsNative(t *testing.T) {
 
 		sendPanelKey := func(chars string, flags uint, code uint16) {
 			main(func() {
-				winNum := objc.Send[int](panelSurf.window, sel("windowNumber"))
+				winNum := ffi.GetInt(panelSurf.window, sel("windowNumber"))
 				ev := apple.KeyEvent(evKeyDown, flags, uptime(), winNum, chars, chars, false, code)
 				if out := panelSurf.filter(ev); out != 0 {
-					panelSurf.window.Send(sel("sendEvent:"), out)
+					ffi.SendID(panelSurf.window, sel("sendEvent:"), out)
 				}
 			})
 		}
@@ -359,15 +358,15 @@ func TestPanelCustomModQOverrideAndTextShortcutsNative(t *testing.T) {
 
 		// 3. Field editing shortcuts Cmd+A and Cmd+Z still work via panel sendEvent:.
 		main(func() {
-			ed := panelSurf.window.Send(sel("firstResponder"))
-			ed.Send(sel("setSelectedRange:"), apple.NSRange{Location: uint(len("hello"))})
-			ed.Send(sel("insertText:"), apple.NSString(" world"))
+			ed := ffi.GetID(panelSurf.window, sel("firstResponder"))
+			ffi.SendRange(ed, sel("setSelectedRange:"), apple.NSRange{Location: uint(len("hello"))})
+			ffi.SendID(ed, sel("insertText:"), apple.NSString(" world"))
 		})
 		sendPanelKey("a", flagCommand, 0)
 		var selLen uint
 		main(func() {
-			ed := panelSurf.window.Send(sel("firstResponder"))
-			selLen = objc.Send[apple.NSRange](ed, sel("selectedRange")).Length
+			ed := ffi.GetID(panelSurf.window, sel("firstResponder"))
+			selLen = ffi.GetRange(ed, sel("selectedRange")).Length
 		})
 		if selLen != uint(len("hello world")) {
 			errCh <- fmt.Errorf("Cmd+A selected %d chars, want %d", selLen, len("hello world"))
@@ -376,8 +375,8 @@ func TestPanelCustomModQOverrideAndTextShortcutsNative(t *testing.T) {
 		sendPanelKey("z", flagCommand, 6)
 		var textAfterUndo string
 		main(func() {
-			ed := panelSurf.window.Send(sel("firstResponder"))
-			textAfterUndo = apple.GoString(ed.Send(sel("string")))
+			ed := ffi.GetID(panelSurf.window, sel("firstResponder"))
+			textAfterUndo = apple.GoString(ffi.GetID(ed, sel("string")))
 		})
 		if textAfterUndo != "hello" {
 			errCh <- fmt.Errorf("Cmd+Z left %q, want %q", textAfterUndo, "hello")
@@ -481,7 +480,7 @@ func TestPanelDefaultMenuCmdQNoDoubleFireNative(t *testing.T) {
 		deadline = time.Now().Add(5 * time.Second)
 		var visible bool
 		for time.Now().Before(deadline) {
-			main(func() { visible = objc.Send[bool](panelSurf.window, sel("isVisible")) })
+			main(func() { visible = ffi.GetBool(panelSurf.window, sel("isVisible")) })
 			if visible {
 				break
 			}
@@ -492,9 +491,9 @@ func TestPanelDefaultMenuCmdQNoDoubleFireNative(t *testing.T) {
 			return
 		}
 		main(func() {
-			winNum := objc.Send[int](panelSurf.window, sel("windowNumber"))
+			winNum := ffi.GetInt(panelSurf.window, sel("windowNumber"))
 			ev := apple.KeyEvent(evKeyDown, flagCommand, uptime(), winNum, "q", "q", false, 12)
-			nsApp().Send(sel("sendEvent:"), ev)
+			ffi.SendID(nsApp(), sel("sendEvent:"), ev)
 		})
 		deadline = time.Now().Add(5 * time.Second)
 		for requests.Load() < 1 && time.Now().Before(deadline) {

@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	"github.com/ebitengine/purego/objc"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The backends name selectors and classes as they send messages, many on
@@ -22,7 +24,7 @@ func Sel(name string) objc.SEL {
 	if s, ok := sels.Load(name); ok {
 		return s.(objc.SEL)
 	}
-	s := objc.RegisterName(name)
+	s := ffi.RegisterName(name)
 	sels.Store(name, s)
 	return s
 }
@@ -32,7 +34,7 @@ func Class(name string) objc.Class {
 	if c, ok := classes.Load(name); ok {
 		return c.(objc.Class)
 	}
-	c := objc.GetClass(name)
+	c := ffi.GetClass(name)
 	if c != 0 {
 		classes.Store(name, c)
 	}

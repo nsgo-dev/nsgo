@@ -3,9 +3,9 @@
 package macos
 
 import (
-	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func (s *surface) dockOrigin(size apple.CGSize) (apple.CGPoint, bool) {
@@ -20,7 +20,7 @@ func (s *surface) dockOrigin(size apple.CGSize) (apple.CGPoint, bool) {
 
 func (s *surface) placeDockedPanel() bool {
 	s.panelMotion.Stop()
-	frame := objc.Send[apple.CGRect](s.window, sel("frame"))
+	frame := ffi.GetRect(s.window, sel("frame"))
 	origin, ok := s.dockOrigin(frame.Size)
 	if !ok {
 		s.dockFailed()

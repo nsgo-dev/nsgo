@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
@@ -27,8 +28,8 @@ func TestSystemFullAppLinkDelivery(t *testing.T) {
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		active := false
 		onMainSync(func() {
-			application := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-			active = objc.Send[int](application, sel("applicationState")) == 0 && objc.Send[bool](runner.window, sel("isKeyWindow"))
+			application := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+			active = ffi.GetInt(application, sel("applicationState")) == 0 && ffi.GetBool(runner.window, sel("isKeyWindow"))
 		})
 		if active {
 			break
@@ -58,11 +59,11 @@ func TestFullAppInvocationURLContexts(t *testing.T) {
 	onMainSync(func() {
 		before, pending = openedURL, launchLinks
 		openedURL, launchLinks = "", nil
-		url := objc.ID(apple.Class("NSURL")).Send(sel("URLWithString:"), apple.NSString(cold))
+		url := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("URLWithString:"), apple.NSString(cold))
 		contexts, release := fileContextsForTest([]objc.ID{url})
 		defer release()
-		options := objc.ID(fileTestOptionsClass).Send(selNew)
-		defer options.Send(selRelease)
+		options := ffi.GetID(objc.ID(fileTestOptionsClass), selNew)
+		defer ffi.Send(options, selRelease)
 		fileTestContexts[options] = contexts
 		defer delete(fileTestContexts, options)
 		takeConnectionLinks(options)
@@ -86,11 +87,11 @@ func TestFullAppInvocationURLContexts(t *testing.T) {
 	for _, link := range []string{cold, warm} {
 		if link == warm {
 			onMainSync(func() {
-				url := objc.ID(apple.Class("NSURL")).Send(sel("URLWithString:"), apple.NSString(warm))
+				url := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("URLWithString:"), apple.NSString(warm))
 				contexts, release := fileContextsForTest([]objc.ID{url})
 				defer release()
 				scene := runner.activeWindowScene()
-				scene.Send(sel("delegate")).Send(sel("scene:openURLContexts:"), scene, contexts)
+				ffi.SendIDID(ffi.GetID(scene, sel("delegate")), sel("scene:openURLContexts:"), scene, contexts)
 			})
 		}
 		select {
@@ -105,12 +106,12 @@ func TestFullAppInvocationURLContexts(t *testing.T) {
 	}
 	const universal = "https://example.test/order?table=31"
 	onMainSync(func() {
-		activity := objc.ID(apple.Class("NSUserActivity")).Send(selAlloc).Send(sel("initWithActivityType:"), apple.NSString("NSUserActivityTypeBrowsingWeb"))
-		defer activity.Send(selRelease)
-		url := objc.ID(apple.Class("NSURL")).Send(sel("URLWithString:"), apple.NSString(universal))
-		activity.Send(sel("setWebpageURL:"), url)
+		activity := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSUserActivity")), selAlloc), sel("initWithActivityType:"), apple.NSString("NSUserActivityTypeBrowsingWeb"))
+		defer ffi.Send(activity, selRelease)
+		url := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("URLWithString:"), apple.NSString(universal))
+		ffi.SendID(activity, sel("setWebpageURL:"), url)
 		scene := runner.activeWindowScene()
-		scene.Send(sel("delegate")).Send(sel("scene:continueUserActivity:"), scene, activity)
+		ffi.SendIDID(ffi.GetID(scene, sel("delegate")), sel("scene:continueUserActivity:"), scene, activity)
 	})
 	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:invocation").Text == universal })
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A canvas's named parts are NSAccessibilityElements, its accessibility
@@ -96,7 +97,7 @@ func (v *view) setCanvasNodes(nodes []driver.CanvasNode) {
 			nextEls[i] = el
 			continue
 		}
-		el := objc.ID(canvasNodeClass).Send(selNew)
+		el := ffi.GetID(objc.ID(canvasNodeClass), selNew)
 		applyCanvasNode(el, v, n)
 		axNodes[el] = axNode{v: v, node: n}
 		nextEls[i] = el
@@ -104,7 +105,7 @@ func (v *view) setCanvasNodes(nodes []driver.CanvasNode) {
 	for j, el := range prevEls {
 		if !reused[j] {
 			delete(axNodes, el)
-			el.Send(selRelease)
+			ffi.Send(el, selRelease)
 		}
 	}
 	v.axNodes = nextEls
@@ -126,20 +127,20 @@ func applyCanvasNode(el objc.ID, v *view, n driver.CanvasNode) {
 	if role[0] == "" {
 		role = [2]string{"AXGroup", ""}
 	}
-	el.Send(selSetAccessibilityRole, apple.NSString(role[0]))
-	el.Send(selSetAccessibilitySubrole, nsOrNil(role[1]))
-	el.Send(sel("setAccessibilityLabel:"), nsOrNil(n.Label))
-	el.Send(selSetAccessibilityHelp, nsOrNil(n.Hint))
-	el.Send(selSetAccessibilityIdentifier, nsOrNil(cmp.Or(n.TestID, n.ID)))
-	el.Send(selSetAccessibilityEnabled, !n.Disabled)
-	el.Send(selSetAccessibilitySelected, n.Selected)
-	el.Send(selSetAccessibilityExpanded, n.Expanded == driver.ExpandedTrue)
+	ffi.SendID(el, selSetAccessibilityRole, apple.NSString(role[0]))
+	ffi.SendID(el, selSetAccessibilitySubrole, nsOrNil(role[1]))
+	ffi.SendID(el, sel("setAccessibilityLabel:"), nsOrNil(n.Label))
+	ffi.SendID(el, selSetAccessibilityHelp, nsOrNil(n.Hint))
+	ffi.SendID(el, selSetAccessibilityIdentifier, nsOrNil(cmp.Or(n.TestID, n.ID)))
+	ffi.SendBool(el, selSetAccessibilityEnabled, !n.Disabled)
+	ffi.SendBool(el, selSetAccessibilitySelected, n.Selected)
+	ffi.SendBool(el, selSetAccessibilityExpanded, n.Expanded == driver.ExpandedTrue)
 	switch {
 	case n.HasRange() || n.Role == driver.RoleAdjustable || n.Role == driver.RoleProgressBar:
-		el.Send(sel("setAccessibilityMinValue:"), nsNumber(float64(n.Min)))
-		el.Send(sel("setAccessibilityMaxValue:"), nsNumber(float64(n.Max)))
-		el.Send(selSetAccessibilityValue, nsNumber(float64(n.Value)))
-		el.Send(sel("setAccessibilityValueDescription:"), nsOrNil(n.ValueText))
+		ffi.SendID(el, sel("setAccessibilityMinValue:"), nsNumber(float64(n.Min)))
+		ffi.SendID(el, sel("setAccessibilityMaxValue:"), nsNumber(float64(n.Max)))
+		ffi.SendID(el, selSetAccessibilityValue, nsNumber(float64(n.Value)))
+		ffi.SendID(el, sel("setAccessibilityValueDescription:"), nsOrNil(n.ValueText))
 	case n.IsCheckable():
 		val := 0
 		switch n.Checked {
@@ -148,30 +149,29 @@ func applyCanvasNode(el objc.ID, v *view, n driver.CanvasNode) {
 		case driver.CheckedMixed:
 			val = 2
 		}
-		el.Send(sel("setAccessibilityMinValue:"), objc.ID(0))
-		el.Send(sel("setAccessibilityMaxValue:"), objc.ID(0))
-		el.Send(selSetAccessibilityValue, objc.ID(apple.Class("NSNumber")).Send(sel("numberWithInt:"), val))
-		el.Send(sel("setAccessibilityValueDescription:"), objc.ID(0))
+		ffi.SendID(el, sel("setAccessibilityMinValue:"), objc.ID(0))
+		ffi.SendID(el, sel("setAccessibilityMaxValue:"), objc.ID(0))
+		ffi.SendID(el, selSetAccessibilityValue, ffi.GetIDOfInt(objc.ID(apple.Class("NSNumber")), sel("numberWithInt:"), val))
+		ffi.SendID(el, sel("setAccessibilityValueDescription:"), objc.ID(0))
 	case n.ValueText != "":
-		el.Send(sel("setAccessibilityMinValue:"), objc.ID(0))
-		el.Send(sel("setAccessibilityMaxValue:"), objc.ID(0))
-		el.Send(selSetAccessibilityValue, apple.NSString(n.ValueText))
-		el.Send(sel("setAccessibilityValueDescription:"), objc.ID(0))
+		ffi.SendID(el, sel("setAccessibilityMinValue:"), objc.ID(0))
+		ffi.SendID(el, sel("setAccessibilityMaxValue:"), objc.ID(0))
+		ffi.SendID(el, selSetAccessibilityValue, apple.NSString(n.ValueText))
+		ffi.SendID(el, sel("setAccessibilityValueDescription:"), objc.ID(0))
 	default:
-		el.Send(sel("setAccessibilityMinValue:"), objc.ID(0))
-		el.Send(sel("setAccessibilityMaxValue:"), objc.ID(0))
-		el.Send(selSetAccessibilityValue, objc.ID(0))
-		el.Send(sel("setAccessibilityValueDescription:"), objc.ID(0))
+		ffi.SendID(el, sel("setAccessibilityMinValue:"), objc.ID(0))
+		ffi.SendID(el, sel("setAccessibilityMaxValue:"), objc.ID(0))
+		ffi.SendID(el, selSetAccessibilityValue, objc.ID(0))
+		ffi.SendID(el, sel("setAccessibilityValueDescription:"), objc.ID(0))
 	}
 	if n.EffectiveActions().Has(driver.CanvasActionScroll) {
-		act := objc.ID(apple.Class("NSAccessibilityCustomAction")).Send(selAlloc).Send(
-			sel("initWithName:target:selector:"), apple.NSString(driver.ActionScroll), el, selCanvasCustomAction)
-		el.Send(sel("setAccessibilityCustomActions:"), nsArray([]objc.ID{act}))
-		act.Send(selRelease)
+		act := ffi.GetIDOfIDIDSel(ffi.GetID(objc.ID(apple.Class("NSAccessibilityCustomAction")), selAlloc), sel("initWithName:target:selector:"), apple.NSString(driver.ActionScroll), el, selCanvasCustomAction)
+		ffi.SendID(el, sel("setAccessibilityCustomActions:"), nsArray([]objc.ID{act}))
+		ffi.Send(act, selRelease)
 	} else {
-		el.Send(sel("setAccessibilityCustomActions:"), objc.ID(0))
+		ffi.SendID(el, sel("setAccessibilityCustomActions:"), objc.ID(0))
 	}
-	el.Send(sel("setAccessibilityParent:"), v.native)
+	ffi.SendID(el, sel("setAccessibilityParent:"), v.native)
 }
 
 // focusAccessibilityNode moves VoiceOver to the named CanvasNode, or to v when
@@ -183,8 +183,7 @@ func (v *view) focusAccessibilityNode(nodeID string) {
 	}
 	for _, el := range v.axNodes {
 		if an, ok := axNodes[el]; ok && an.node.NodeID() == nodeID {
-			info := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"),
-				nsArray([]objc.ID{el}), apple.Global(appKitPath, "NSAccessibilityUIElementsKey"))
+			info := ffi.GetIDOfIDID(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), nsArray([]objc.ID{el}), apple.Global(appKitPath, "NSAccessibilityUIElementsKey"))
 			axPost()(el, apple.Global(appKitPath, "NSAccessibilityLayoutChangedNotification"), info)
 			axPost()(el, apple.Global(appKitPath, "NSAccessibilityFocusedUIElementChangedNotification"), 0)
 			return
@@ -196,7 +195,7 @@ func (v *view) focusAccessibilityNode(nodeID string) {
 func (v *view) releaseCanvasNodes() {
 	for _, el := range v.axNodes {
 		delete(axNodes, el)
-		el.Send(selRelease)
+		ffi.Send(el, selRelease)
 	}
 	v.axNodes = nil
 }
@@ -236,7 +235,7 @@ func canvasNodeCustomAction(self objc.ID, _ objc.SEL, action objc.ID) bool {
 	if !ok {
 		return false
 	}
-	if apple.GoString(action.Send(sel("name"))) == driver.ActionScroll {
+	if apple.GoString(ffi.GetID(action, sel("name"))) == driver.ActionScroll {
 		return n.dispatchAction(driver.ActionScroll)
 	}
 	return false
@@ -245,7 +244,7 @@ func canvasNodeCustomAction(self objc.ID, _ objc.SEL, action objc.ID) bool {
 func canvasNodeSelectorAllowed(self objc.ID, cmd objc.SEL, selector objc.SEL) bool {
 	n, ok := axNodes[self]
 	if !ok {
-		return apple.SendSuper[bool](self, cmd, selector)
+		return apple.SuperGetBoolOfSel(self, cmd, selector)
 	}
 	actions := n.node.EffectiveActions()
 	switch selector {
@@ -265,11 +264,11 @@ func canvasNodeSelectorAllowed(self objc.ID, cmd objc.SEL, selector objc.SEL) bo
 	case sel("accessibilityMinValue"), sel("accessibilityMaxValue"):
 		return n.node.HasRange() || n.node.Role == driver.RoleAdjustable || n.node.Role == driver.RoleProgressBar
 	}
-	return apple.SendSuper[bool](self, cmd, selector)
+	return apple.SuperGetBoolOfSel(self, cmd, selector)
 }
 
 func canvasNodeAttributeNames(self objc.ID, cmd objc.SEL) objc.ID {
-	names := apple.SendSuper[objc.ID](self, cmd)
+	names := apple.SuperGetID(self, cmd)
 	if n, ok := axNodes[self]; ok && n.node.Busy && names != 0 {
 		return axAddAttr(names, "AXElementBusy")
 	}
@@ -278,26 +277,26 @@ func canvasNodeAttributeNames(self objc.ID, cmd objc.SEL) objc.ID {
 
 func canvasNodeAttributeValue(self objc.ID, cmd objc.SEL, name objc.ID) objc.ID {
 	if n, ok := axNodes[self]; ok && n.node.Busy && apple.GoString(name) == "AXElementBusy" {
-		return objc.ID(apple.Class("NSNumber")).Send(sel("numberWithBool:"), true)
+		return ffi.GetIDOfBool(objc.ID(apple.Class("NSNumber")), sel("numberWithBool:"), true)
 	}
-	return apple.SendSuper[objc.ID](self, cmd, name)
+	return apple.SuperGetIDOfID(self, cmd, name)
 }
 
 // canvasNodeFrame is the node's bounds on screen, converted through the canvas when asked, as the canvas is flipped, moves with its window and changes size: NSAccessibilityElement's frame in its parent's space counts from the parent's bottom-left corner whether the parent is flipped or not, and is fixed when set.
 func canvasNodeFrame(self objc.ID, cmd objc.SEL) apple.CGRect {
 	n, ok := axNodes[self]
 	if !ok {
-		return apple.SendSuper[apple.CGRect](self, cmd)
+		return apple.SuperGetRect(self, cmd)
 	}
 	if n.v == nil || n.v.native == 0 {
 		return apple.CGRect{}
 	}
-	w := n.v.native.Send(selWindow)
+	w := ffi.GetID(n.v.native, selWindow)
 	if w == 0 {
 		return apple.CGRect{}
 	}
-	inWindow := objc.Send[apple.CGRect](n.v.native, sel("convertRect:toView:"), apple.BoundsRect(n.node.Bounds), objc.ID(0))
-	return objc.Send[apple.CGRect](w, sel("convertRectToScreen:"), inWindow)
+	inWindow := ffi.GetRectOfRectID(n.v.native, sel("convertRect:toView:"), apple.BoundsRect(n.node.Bounds), objc.ID(0))
+	return ffi.GetRectOfRect(w, sel("convertRectToScreen:"), inWindow)
 }
 
 func canvasNodePress(self objc.ID, _ objc.SEL) bool {
@@ -310,14 +309,14 @@ func canvasNodePress(self objc.ID, _ objc.SEL) bool {
 	}
 	v, b := n.v, n.node.Bounds
 	center := apple.CGPoint{X: float64(b.Origin.X + b.Size.Width/2), Y: float64(b.Origin.Y + b.Size.Height/2)}
-	loc := objc.Send[apple.CGPoint](v.native, sel("convertPoint:toView:"), center, objc.ID(0))
+	loc := ffi.GetPointOfPointID(v.native, sel("convertPoint:toView:"), center, objc.ID(0))
 	s := v.surface
-	up := s.native.Send(selSuperview)
+	up := ffi.GetID(s.native, selSuperview)
 	if up == 0 {
 		return false
 	}
-	hit := s.native.Send(sel("hitTest:"), objc.Send[apple.CGPoint](up, selConvertPoint, loc, objc.ID(0)))
-	for ; hit != 0 && hit != up; hit = hit.Send(selSuperview) {
+	hit := ffi.GetIDOfPoint(s.native, sel("hitTest:"), ffi.GetPointOfPointID(up, selConvertPoint, loc, objc.ID(0)))
+	for ; hit != 0 && hit != up; hit = ffi.GetID(hit, selSuperview) {
 		w := views[hit]
 		if w == nil || w.native != hit || int(w.id) >= len(s.views) || s.views[w.id] != w {
 			continue

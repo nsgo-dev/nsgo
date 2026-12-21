@@ -6,6 +6,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // BackdropTint tracks and paints a view's background color on its backdrop's tint layer (macOS's tint view or iOS's UIVisualEffectView contentView), following background transitions and animated background values while leaving an active tint transition alone on frames that animate other properties.
@@ -25,7 +26,7 @@ func (t *BackdropTint) Style(layer objc.ID, vs *driver.ViewStyle, animatedBackgr
 		return
 	}
 	if animatedBackground {
-		layer.Send(selRemoveAnimation, NSString("nsgo.backgroundColor"))
+		ffi.SendID(layer, selRemoveAnimation, NSString("nsgo.backgroundColor"))
 	}
 	if t.styled && t.color == vs.Background {
 		return
@@ -38,7 +39,7 @@ func (t *BackdropTint) Style(layer objc.ID, vs *driver.ViewStyle, animatedBackgr
 		next.Transition.Properties = driver.TransitionBackground
 	}
 	if next.Transition.Duration <= 0 {
-		layer.Send(selRemoveAnimation, NSString("nsgo.backgroundColor"))
+		ffi.SendID(layer, selRemoveAnimation, NSString("nsgo.backgroundColor"))
 	}
 	WithoutAnimation(func() { StyleLayer(layer, nil, &next, 0) })
 	t.color, t.styled = vs.Background, true
@@ -49,24 +50,24 @@ func HandoffBackground(from, to objc.ID) {
 	if from == 0 || to == 0 {
 		return
 	}
-	shown := from.Send(sel("presentationLayer"))
+	shown := ffi.GetID(from, sel("presentationLayer"))
 	if shown == 0 {
 		shown = from
 	}
-	color := shown.Send(selValueForKey, NSString("backgroundColor"))
+	color := ffi.GetIDOfID(shown, selValueForKey, NSString("backgroundColor"))
 	if color != 0 {
-		color = color.Send(sel("retain"))
-		defer color.Send(selRelease)
+		color = ffi.GetID(color, sel("retain"))
+		defer ffi.Send(color, selRelease)
 	}
 	WithoutAnimation(func() {
-		to.Send(selRemoveAnimation, NSString("nsgo.backgroundColor"))
-		to.Send(selSetBackgroundColor, uintptr(color))
+		ffi.SendID(to, selRemoveAnimation, NSString("nsgo.backgroundColor"))
+		ffi.SendUintptr(to, selSetBackgroundColor, uintptr(color))
 	})
 }
 
 // ClearBackgroundAnimation cancels any running background color transition on layer.
 func ClearBackgroundAnimation(layer objc.ID) {
 	if layer != 0 {
-		layer.Send(selRemoveAnimation, NSString("nsgo.backgroundColor"))
+		ffi.SendID(layer, selRemoveAnimation, NSString("nsgo.backgroundColor"))
 	}
 }

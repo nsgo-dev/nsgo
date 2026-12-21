@@ -15,25 +15,26 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // axAttr is an element's attribute as VoiceOver reads it, through accessibilityAttributeValue:, described.
 func axAttr(e objc.ID, name string) string {
-	value := e.Send(sel("accessibilityAttributeValue:"), apple.NSString(name))
+	value := ffi.GetIDOfID(e, sel("accessibilityAttributeValue:"), apple.NSString(name))
 	if value == 0 {
 		return ""
 	}
-	return apple.GoString(value.Send(sel("description")))
+	return apple.GoString(ffi.GetID(value, sel("description")))
 }
 
-func axAttrNames(e objc.ID) []string { return axList(e.Send(sel("accessibilityAttributeNames"))) }
+func axAttrNames(e objc.ID) []string { return axList(ffi.GetID(e, sel("accessibilityAttributeNames"))) }
 
-func axActionNames(e objc.ID) []string { return axList(e.Send(sel("accessibilityActionNames"))) }
+func axActionNames(e objc.ID) []string { return axList(ffi.GetID(e, sel("accessibilityActionNames"))) }
 
 func axList(list objc.ID) []string {
 	var out []string
-	for i := range objc.Send[int](list, sel("count")) {
-		out = append(out, apple.GoString(list.Send(sel("objectAtIndex:"), i)))
+	for i := range ffi.GetInt(list, sel("count")) {
+		out = append(out, apple.GoString(ffi.GetIDOfInt(list, sel("objectAtIndex:"), i)))
 	}
 	return out
 }
@@ -60,15 +61,14 @@ func TestInputAccessibilityLabel(t *testing.T) {
 			{"secure field", false, true, "AXTextField"},
 			{"text view", true, false, "AXTextArea"},
 		} {
-			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-				apple.Rect(0, 0, 300, 120), uint(0), uint(2), false)
-			window.Send(sel("setReleasedWhenClosed:"), false)
-			v := &view{id: 1, kind: driver.KindInput, native: objc.ID(classInput).Send(selNew), input: &input{}}
+			window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 300, 120), uint(0), uint(2), false)
+			ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+			v := &view{id: 1, kind: driver.KindInput, native: ffi.GetID(objc.ID(classInput), selNew), input: &input{}}
 			views[v.native] = v
 			v.setEditor(c.multiline, c.masked)
-			v.native.Send(sel("setFrame:"), apple.Rect(0, 0, 280, 100))
-			v.input.host.Send(sel("setFrame:"), apple.Rect(0, 0, 280, 100))
-			window.Send(sel("contentView")).Send(selAddSubview, v.native)
+			ffi.SendRect(v.native, sel("setFrame:"), apple.Rect(0, 0, 280, 100))
+			ffi.SendRect(v.input.host, sel("setFrame:"), apple.Rect(0, 0, 280, 100))
+			ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, v.native)
 			v.setProps(&driver.ViewProps{Role: driver.RoleTextField, Label: "Search", TestID: "search"})
 			config := driver.InputConfig{Multiline: c.multiline, Masked: c.masked, Placeholder: "Search messages",
 				Style: driver.TextStyle{Font: driver.Font{Size: 14}, Color: core.RGB(0)}}
@@ -78,15 +78,15 @@ func TestInputAccessibilityLabel(t *testing.T) {
 			}
 			field := v.input.field
 			if !c.multiline {
-				field = field.Send(sel("cell"))
+				field = ffi.GetID(field, sel("cell"))
 			}
-			if got := apple.GoString(field.Send(sel("accessibilityRole"))); got != c.role {
+			if got := apple.GoString(ffi.GetID(field, sel("accessibilityRole"))); got != c.role {
 				t.Errorf("%s: native role = %q, want %q", c.name, got, c.role)
 			}
-			if got := apple.GoString(field.Send(sel("accessibilityLabel"))); got != "Search" {
+			if got := apple.GoString(ffi.GetID(field, sel("accessibilityLabel"))); got != "Search" {
 				t.Errorf("%s: native label = %q, want Search", c.name, got)
 			}
-			if got := apple.GoString(field.Send(sel("accessibilityPlaceholderValue"))); got != "Search messages" {
+			if got := apple.GoString(ffi.GetID(field, sel("accessibilityPlaceholderValue"))); got != "Search messages" {
 				t.Errorf("%s: native placeholder = %q", c.name, got)
 			}
 			if got := axAttr(field, "AXPlaceholderValue"); got != "Search messages" {
@@ -107,15 +107,15 @@ func TestInputAccessibilityLabel(t *testing.T) {
 				if got := axAttr(field, "AXValue"); got != doc.Text {
 					t.Errorf("document value %q", got)
 				}
-				selected := field.Send(sel("accessibilityAttributeValue:"), apple.NSString("AXSelectedTextRange"))
-				if got := objc.Send[apple.NSRange](selected, sel("rangeValue")); got.Location != 3 || got.Length != 6 {
+				selected := ffi.GetIDOfID(field, sel("accessibilityAttributeValue:"), apple.NSString("AXSelectedTextRange"))
+				if got := ffi.GetRange(selected, sel("rangeValue")); got.Location != 3 || got.Length != 6 {
 					t.Errorf("selection %+v", got)
 				}
-				attributed := field.Send(sel("accessibilityAttributeValue:forParameter:"), apple.NSString("AXAttributedStringForRange"), selected)
-				if attributed == 0 || apple.GoString(attributed.Send(sel("string"))) != "@Alice" {
+				attributed := ffi.GetIDOfIDID(field, sel("accessibilityAttributeValue:forParameter:"), apple.NSString("AXAttributedStringForRange"), selected)
+				if attributed == 0 || apple.GoString(ffi.GetID(attributed, sel("string"))) != "@Alice" {
 					t.Error("attributed selection does not match the document selection")
 				}
-				rangeText := field.Send(sel("accessibilityAttributeValue:forParameter:"), apple.NSString("AXStringForRange"), axDocumentRange(10, 13))
+				rangeText := ffi.GetIDOfIDID(field, sel("accessibilityAttributeValue:forParameter:"), apple.NSString("AXStringForRange"), axDocumentRange(10, 13))
 				if got := apple.GoString(rangeText); got != "now" {
 					t.Errorf("second line %q", got)
 				}
@@ -128,12 +128,12 @@ func TestInputAccessibilityLabel(t *testing.T) {
 				t.Errorf("%s: native attributes lack AXPlaceholderValue", c.name)
 			}
 			if findAX(window, func(e objc.ID) bool {
-				return apple.GoString(e.Send(sel("accessibilityRole"))) == "AXStaticText" && apple.GoString(e.Send(sel("accessibilityValue"))) == "Search messages"
+				return apple.GoString(ffi.GetID(e, sel("accessibilityRole"))) == "AXStaticText" && apple.GoString(ffi.GetID(e, sel("accessibilityValue"))) == "Search messages"
 			}) != 0 {
 				t.Errorf("%s: the drawn placeholder is an accessibility element of its own", c.name)
 			}
 			v.setLabel("Find messages")
-			if got := apple.GoString(field.Send(sel("accessibilityLabel"))); got != "Find messages" {
+			if got := apple.GoString(ffi.GetID(field, sel("accessibilityLabel"))); got != "Find messages" {
 				t.Errorf("%s: updated native label = %q", c.name, got)
 			}
 			if findAX(window, axIs(c.role, "Find messages")) == 0 {
@@ -142,7 +142,7 @@ func TestInputAccessibilityLabel(t *testing.T) {
 			for _, placeholder := range []string{"Type a query", ""} {
 				config.Placeholder = placeholder
 				v.configure(&config)
-				if got := apple.GoString(field.Send(sel("accessibilityPlaceholderValue"))); got != placeholder {
+				if got := apple.GoString(ffi.GetID(field, sel("accessibilityPlaceholderValue"))); got != placeholder {
 					t.Errorf("%s: updated native placeholder = %q, want %q", c.name, got, placeholder)
 				}
 				if got := axAttr(field, "AXPlaceholderValue"); got != placeholder {
@@ -150,14 +150,14 @@ func TestInputAccessibilityLabel(t *testing.T) {
 				}
 			}
 			v.setLabel("")
-			if got := apple.GoString(field.Send(sel("accessibilityLabel"))); got != "" {
+			if got := apple.GoString(ffi.GetID(field, sel("accessibilityLabel"))); got != "" {
 				t.Errorf("%s: cleared native label = %q", c.name, got)
 			}
 			delete(views, v.native)
 			delete(views, v.input.field)
 			delete(views, v.input.host)
-			v.native.Send(selRelease)
-			window.Send(selRelease)
+			ffi.Send(v.native, selRelease)
+			ffi.Send(window, selRelease)
 		}
 	})
 }
@@ -165,16 +165,15 @@ func TestInputAccessibilityLabel(t *testing.T) {
 func TestDocumentSelectionAnnouncement(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		window := objc.ID(multilineGeometryWindow()).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 300, 120), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(multilineGeometryWindow()), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 300, 120), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
 		s := &surface{views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 		v := s.create(driver.KindInput, 1)
 		s.views[v.id] = v
 		defer s.delete(v, false)
 		v.configure(&driver.InputConfig{})
-		window.Send(sel("contentView")).Send(selAddSubview, v.native)
+		ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, v.native)
 
 		var spoken []string
 		original := axPost
@@ -182,7 +181,7 @@ func TestDocumentSelectionAnnouncement(t *testing.T) {
 		axPost = func() func(element, name, info objc.ID) {
 			return func(element, name, info objc.ID) {
 				if info != 0 {
-					if msg := info.Send(sel("objectForKey:"), apple.Global(appKitPath, "NSAccessibilityAnnouncementKey")); msg != 0 {
+					if msg := ffi.GetIDOfID(info, sel("objectForKey:"), apple.Global(appKitPath, "NSAccessibilityAnnouncementKey")); msg != 0 {
 						spoken = append(spoken, apple.GoString(msg))
 					}
 				}
@@ -212,7 +211,7 @@ func TestDocumentSelectionAnnouncement(t *testing.T) {
 // axIs matches an element by its role and label.
 func axIs(role, label string) func(objc.ID) bool {
 	return func(e objc.ID) bool {
-		return apple.GoString(e.Send(sel("accessibilityRole"))) == role && apple.GoString(e.Send(sel("accessibilityLabel"))) == label
+		return apple.GoString(ffi.GetID(e, sel("accessibilityRole"))) == role && apple.GoString(ffi.GetID(e, sel("accessibilityLabel"))) == label
 	}
 }
 
@@ -228,9 +227,9 @@ func findAX(root objc.ID, match func(objc.ID) bool) objc.ID {
 		if match(e) {
 			return e
 		}
-		children := e.Send(sel("accessibilityChildren"))
-		for i := range objc.Send[int](children, sel("count")) {
-			if found := find(children.Send(sel("objectAtIndex:"), i)); found != 0 {
+		children := ffi.GetID(e, sel("accessibilityChildren"))
+		for i := range ffi.GetInt(children, sel("count")) {
+			if found := find(ffi.GetIDOfInt(children, sel("objectAtIndex:"), i)); found != 0 {
 				return found
 			}
 		}
@@ -254,12 +253,12 @@ func editableCombobox(t *testing.T) {
 		{"masked field", false, true, "", "AXTextField"},
 		{"text view", true, false, "AXComboBox", "AXTextArea"},
 	} {
-		v := &view{kind: driver.KindInput, native: objc.ID(classInput).Send(selNew), input: &input{}}
+		v := &view{kind: driver.KindInput, native: ffi.GetID(objc.ID(classInput), selNew), input: &input{}}
 		v.setEditor(c.multiline, c.masked)
 		v.input.setText("Banana")
 		editor := v.input.field
 		if !c.multiline {
-			editor = editor.Send(sel("cell"))
+			editor = ffi.GetID(editor, sel("cell"))
 		}
 		plain := attr(editor, "AXRoleDescription")
 		v.setProps(&driver.ViewProps{Role: driver.RoleTextField, Label: "Name", TestID: "name"})
@@ -279,13 +278,13 @@ func editableCombobox(t *testing.T) {
 			t.Errorf("%s: a plain input's attributes lack AXDescription: %v", c.name, names(editor))
 		}
 		if c.role == "" {
-			v.native.Send(selRelease)
+			ffi.Send(v.native, selRelease)
 			delete(views, v.input.field)
 			delete(views, v.input.host)
 			continue
 		}
 		v.setProps(&driver.ViewProps{Role: driver.RoleCombobox, Label: "Fruit", TestID: "fruit", Expandable: true, Expanded: true})
-		if objc.Send[bool](v.native, sel("isAccessibilityElement")) {
+		if ffi.GetBool(v.native, sel("isAccessibilityElement")) {
 			t.Errorf("%s: a combobox input's view is an element", c.name)
 		}
 		for name, want := range map[string]string{"AXRole": c.role, "AXDescription": "Fruit", "AXIdentifier": "fruit", "AXExpanded": "1", "AXValue": "Banana"} {
@@ -320,23 +319,23 @@ func editableCombobox(t *testing.T) {
 		if got := names(editor); !slices.Contains(got, "AXValueDescription") {
 			t.Errorf("%s: a described combobox's attributes %v", c.name, got)
 		}
-		v.native.Send(selRelease)
+		ffi.Send(v.native, selRelease)
 		delete(views, v.input.field)
 		delete(views, v.input.host)
 	}
 
-	trigger := &view{id: 1, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+	trigger := &view{id: 1, kind: driver.KindView, native: ffi.GetID(objc.ID(classView), selNew)}
 	views[trigger.native] = trigger
 	trigger.setProps(&driver.ViewProps{Role: driver.RoleCombobox, Label: "Kind", Expandable: true})
 	// A view outside a window answers accessibilityAttributeValue: with AXUnknown: read its properties.
-	if got := apple.GoString(trigger.native.Send(sel("accessibilityRole"))); got != "AXPopUpButton" {
+	if got := apple.GoString(ffi.GetID(trigger.native, sel("accessibilityRole"))); got != "AXPopUpButton" {
 		t.Errorf("a select's trigger is %q, want AXPopUpButton", got)
 	}
-	if got := apple.GoString(trigger.native.Send(sel("accessibilityLabel"))); got != "Kind" {
+	if got := apple.GoString(ffi.GetID(trigger.native, sel("accessibilityLabel"))); got != "Kind" {
 		t.Errorf("a select's trigger's label %q", got)
 	}
 	delete(views, trigger.native)
-	trigger.native.Send(selRelease)
+	ffi.Send(trigger.native, selRelease)
 }
 
 // actionEngine is a platform that shows nothing, for an engine that only hears the events a test's views report.
@@ -369,13 +368,13 @@ func editableSpinButton(t *testing.T) {
 		{"field", false, "AXTextField"},
 		{"text view", true, "AXTextArea"},
 	} {
-		v := &view{id: 7, kind: driver.KindInput, surface: s, native: objc.ID(classInput).Send(selNew), input: &input{}}
+		v := &view{id: 7, kind: driver.KindInput, surface: s, native: ffi.GetID(objc.ID(classInput), selNew), input: &input{}}
 		v.events = 1 << driver.EventAccessibilityAction
 		v.setEditor(c.multiline, false)
 		v.input.setText("12")
 		editor := v.input.field
 		if !c.multiline {
-			editor = editor.Send(sel("cell"))
+			editor = ffi.GetID(editor, sel("cell"))
 		}
 		plain := axAttr(editor, "AXRoleDescription")
 		v.setProps(&driver.ViewProps{Role: driver.RoleTextField, Label: "Count"})
@@ -388,7 +387,7 @@ func editableSpinButton(t *testing.T) {
 
 		v.setProps(&driver.ViewProps{Role: driver.RoleSpinButton, Label: "Count", TestID: "count", Actions: actions,
 			Value: driver.AccessibilityValue{Min: 0, Max: 20, Now: 12, Text: "12"}})
-		if objc.Send[bool](v.native, sel("isAccessibilityElement")) {
+		if ffi.GetBool(v.native, sel("isAccessibilityElement")) {
 			t.Errorf("%s: a spin button input's view is an element", c.name)
 		}
 		for name, want := range map[string]string{"AXRole": "AXIncrementor", "AXDescription": "Count", "AXIdentifier": "count", "AXValue": "12", "AXValueDescription": ""} {
@@ -403,13 +402,13 @@ func editableSpinButton(t *testing.T) {
 		if !slices.Contains(got, "AXIncrement") || !slices.Contains(got, "AXDecrement") || slices.Contains(got, "AXCancel") {
 			t.Errorf("%s: a spin button's actions %v", c.name, got)
 		}
-		if d := apple.GoString(editor.Send(sel("accessibilityActionDescription:"), apple.NSString("AXIncrement"))); d == "" {
+		if d := apple.GoString(ffi.GetIDOfID(editor, sel("accessibilityActionDescription:"), apple.NSString("AXIncrement"))); d == "" {
 			t.Errorf("%s: AXIncrement has no description", c.name)
 		}
 		reported = nil
-		editor.Send(sel("accessibilityPerformAction:"), apple.NSString("AXIncrement"))
-		editor.Send(sel("accessibilityPerformAction:"), apple.NSString("AXDecrement"))
-		editor.Send(sel("accessibilityPerformAction:"), apple.NSString("AXCancel"))
+		ffi.SendID(editor, sel("accessibilityPerformAction:"), apple.NSString("AXIncrement"))
+		ffi.SendID(editor, sel("accessibilityPerformAction:"), apple.NSString("AXDecrement"))
+		ffi.SendID(editor, sel("accessibilityPerformAction:"), apple.NSString("AXCancel"))
 		var names []string
 		for _, e := range reported {
 			if e.ID != v.id {
@@ -420,22 +419,22 @@ func editableSpinButton(t *testing.T) {
 		if want := []string{driver.ActionIncrement, driver.ActionDecrement}; !slices.Equal(names, want) {
 			t.Errorf("%s: performing AXIncrement, AXDecrement and AXCancel reported %v, want %v", c.name, names, want)
 		}
-		v.native.Send(selRelease)
+		ffi.Send(v.native, selRelease)
 		delete(views, v.input.field)
 		delete(views, v.input.host)
 	}
 
-	stepper := &view{id: 1, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+	stepper := &view{id: 1, kind: driver.KindView, native: ffi.GetID(objc.ID(classView), selNew)}
 	views[stepper.native] = stepper
 	stepper.setProps(&driver.ViewProps{Role: driver.RoleSpinButton, Label: "Count", Actions: actions})
-	if got := apple.GoString(stepper.native.Send(sel("accessibilityRole"))); got != "AXIncrementor" {
+	if got := apple.GoString(ffi.GetID(stepper.native, sel("accessibilityRole"))); got != "AXIncrementor" {
 		t.Errorf("a spin button view is %q, want AXIncrementor", got)
 	}
-	if !objc.Send[bool](stepper.native, sel("isAccessibilityElement")) {
+	if !ffi.GetBool(stepper.native, sel("isAccessibilityElement")) {
 		t.Error("a spin button view is no element")
 	}
 	delete(views, stepper.native)
-	stepper.native.Send(selRelease)
+	ffi.Send(stepper.native, selRelease)
 }
 
 // TestSearchFieldAndStatus checks, through the accessibility API VoiceOver uses, that an input with RoleSearchField stays an editable text field on its editor, with AXSearchField's subrole and role description, its view no element, and that a view with RoleStatus is a group with AXApplicationStatus's subrole whose children stay elements.
@@ -443,14 +442,14 @@ func TestSearchFieldAndStatus(t *testing.T) { onMain(func() { searchFieldAndStat
 
 func searchFieldAndStatus(t *testing.T) {
 	loadAppKit()
-	v := &view{kind: driver.KindInput, native: objc.ID(classInput).Send(selNew), input: &input{}}
+	v := &view{kind: driver.KindInput, native: ffi.GetID(objc.ID(classInput), selNew), input: &input{}}
 	v.setEditor(false, false)
 	v.input.setText("query")
-	editor := v.input.field.Send(sel("cell"))
+	editor := ffi.GetID(v.input.field, sel("cell"))
 	v.setProps(&driver.ViewProps{Role: driver.RoleTextField, Label: "Find"})
 	plain := axAttr(editor, "AXRoleDescription")
 	v.setProps(&driver.ViewProps{Role: driver.RoleSearchField, Label: "Find", TestID: "find"})
-	if objc.Send[bool](v.native, sel("isAccessibilityElement")) {
+	if ffi.GetBool(v.native, sel("isAccessibilityElement")) {
 		t.Error("a search field's view is an element")
 	}
 	for name, want := range map[string]string{"AXRole": "AXTextField", "AXSubrole": "AXSearchField", "AXDescription": "Find", "AXIdentifier": "find", "AXValue": "query"} {
@@ -464,24 +463,24 @@ func searchFieldAndStatus(t *testing.T) {
 	if got := axAttrNames(editor); !slices.Contains(got, "AXSubrole") {
 		t.Errorf("a search field's attributes %v", got)
 	}
-	v.native.Send(selRelease)
+	ffi.Send(v.native, selRelease)
 	delete(views, v.input.field)
 	delete(views, v.input.host)
 
-	status := &view{id: 1, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+	status := &view{id: 1, kind: driver.KindView, native: ffi.GetID(objc.ID(classView), selNew)}
 	views[status.native] = status
 	status.setProps(&driver.ViewProps{Role: driver.RoleStatus, LiveRegion: driver.LiveRegionPolite})
-	if got := apple.GoString(status.native.Send(sel("accessibilityRole"))); got != "AXGroup" {
+	if got := apple.GoString(ffi.GetID(status.native, sel("accessibilityRole"))); got != "AXGroup" {
 		t.Errorf("a status is %q, want AXGroup", got)
 	}
-	if got := apple.GoString(status.native.Send(sel("accessibilitySubrole"))); got != "AXApplicationStatus" {
+	if got := apple.GoString(ffi.GetID(status.native, sel("accessibilitySubrole"))); got != "AXApplicationStatus" {
 		t.Errorf("a status's subrole %q, want AXApplicationStatus", got)
 	}
 	if status.axGrouped {
 		t.Error("a status hides its children")
 	}
 	delete(views, status.native)
-	status.native.Send(selRelease)
+	ffi.Send(status.native, selRelease)
 }
 
 // TestInvalidAccessibility checks, through accessibilityAttributeNames and accessibilityAttributeValue: in a window's accessibility tree, that views, input editors (plain, masked and multiline) and SystemSwitch answer AXInvalid with NSString "true"/"false" and post AXInvalidStatusChanged only when Invalid transitions, while non-element and hidden views neither expose AXInvalid nor post notifications (#1592).
@@ -517,18 +516,18 @@ func TestInvalidAccessibility(t *testing.T) {
 			if names := axAttrNames(el); !slices.Contains(names, axAttrInvalid) {
 				t.Errorf("%s: accessibilityAttributeNames lacks %s: %v", label, axAttrInvalid, names)
 			}
-			raw := el.Send(sel("accessibilityAttributeValue:"), apple.NSString(axAttrInvalid))
+			raw := ffi.GetIDOfID(el, sel("accessibilityAttributeValue:"), apple.NSString(axAttrInvalid))
 			if raw == 0 {
 				t.Errorf("%s: AXInvalid value is nil, want %q", label, want)
 				return
 			}
-			if !objc.Send[bool](raw, sel("isKindOfClass:"), nsStringClass) {
+			if !ffi.GetBoolOfID(raw, sel("isKindOfClass:"), nsStringClass) {
 				t.Errorf("%s: AXInvalid value is not an NSString", label)
 			}
 			if got := apple.GoString(raw); got != want {
 				t.Errorf("%s: AXInvalid = %q, want %q", label, got, want)
 			}
-			if objc.Send[bool](el, sel("accessibilityIsAttributeSettable:"), apple.NSString(axAttrInvalid)) {
+			if ffi.GetBoolOfID(el, sel("accessibilityIsAttributeSettable:"), apple.NSString(axAttrInvalid)) {
 				t.Errorf("%s: AXInvalid reported settable", label)
 			}
 		}
@@ -540,26 +539,25 @@ func TestInvalidAccessibility(t *testing.T) {
 			notes = nil
 		}
 
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 320, 200), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
-		content := window.Send(sel("contentView"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 320, 200), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
+		content := ffi.GetID(window, sel("contentView"))
 
 		// 1. Regular accessible view (checkbox) inside a window.
-		box := &view{id: 1, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+		box := &view{id: 1, kind: driver.KindView, native: ffi.GetID(objc.ID(classView), selNew)}
 		views[box.native] = box
-		box.native.Send(sel("setFrame:"), apple.Rect(0, 0, 120, 30))
-		content.Send(selAddSubview, box.native)
+		ffi.SendRect(box.native, sel("setFrame:"), apple.Rect(0, 0, 120, 30))
+		ffi.SendID(content, selAddSubview, box.native)
 		box.setProps(&driver.ViewProps{Role: driver.RoleCheckbox, Label: "Terms", Checked: true})
 		checkNotes("view mount valid")
 		if got := findAX(window, axIs("AXCheckBox", "Terms")); got != box.native {
 			t.Fatalf("view: findAX returned %v, want %v", got, box.native)
 		}
-		if got := apple.GoString(box.native.Send(sel("accessibilityRole"))); got != "AXCheckBox" {
+		if got := apple.GoString(ffi.GetID(box.native, sel("accessibilityRole"))); got != "AXCheckBox" {
 			t.Errorf("view: accessibilityRole = %q, want AXCheckBox", got)
 		}
-		if got := apple.GoString(box.native.Send(sel("accessibilityValue")).Send(sel("description"))); got != "1" {
+		if got := apple.GoString(ffi.GetID(ffi.GetID(box.native, sel("accessibilityValue")), sel("description"))); got != "1" {
 			t.Errorf("view: accessibilityValue = %q, want 1", got)
 		}
 		checkAXInvalid("view valid", box.native, "false")
@@ -580,24 +578,24 @@ func TestInvalidAccessibility(t *testing.T) {
 		box.setProps(&driver.ViewProps{Role: driver.RoleCheckbox, Label: "Accept terms", Checked: false, Invalid: false})
 		checkNotes("view false->false")
 
-		box.native.Send(sel("removeFromSuperview"))
+		ffi.Send(box.native, sel("removeFromSuperview"))
 		delete(views, box.native)
-		box.native.Send(selRelease)
+		ffi.Send(box.native, selRelease)
 
 		// 2. View mounted already invalid: exposes "true" without posting on mount.
-		mountedBad := &view{id: 2, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+		mountedBad := &view{id: 2, kind: driver.KindView, native: ffi.GetID(objc.ID(classView), selNew)}
 		views[mountedBad.native] = mountedBad
-		mountedBad.native.Send(sel("setFrame:"), apple.Rect(0, 0, 120, 30))
-		content.Send(selAddSubview, mountedBad.native)
+		ffi.SendRect(mountedBad.native, sel("setFrame:"), apple.Rect(0, 0, 120, 30))
+		ffi.SendID(content, selAddSubview, mountedBad.native)
 		mountedBad.setProps(&driver.ViewProps{Role: driver.RoleButton, Label: "Submit", Invalid: true})
 		checkAXInvalid("mounted invalid view", mountedBad.native, "true")
 		checkNotes("view mount invalid")
 		mountedBad.setProps(&driver.ViewProps{Role: driver.RoleButton, Label: "Submit", Invalid: false})
 		checkAXInvalid("mounted invalid view cleared", mountedBad.native, "false")
 		checkNotes("mounted invalid true->false", posted{element: mountedBad.native, name: axInvalidStatusChanged})
-		mountedBad.native.Send(sel("removeFromSuperview"))
+		ffi.Send(mountedBad.native, sel("removeFromSuperview"))
 		delete(views, mountedBad.native)
-		mountedBad.native.Send(selRelease)
+		ffi.Send(mountedBad.native, selRelease)
 
 		// 3. Non-element and hidden views neither expose AXInvalid nor post notifications.
 		for _, c := range []struct {
@@ -608,10 +606,10 @@ func TestInvalidAccessibility(t *testing.T) {
 			{"accessible no", driver.ViewProps{Accessible: driver.AccessibleNo, Label: "Ignored"}},
 			{"hidden", driver.ViewProps{Role: driver.RoleButton, Label: "Hidden", ElementsHidden: true}},
 		} {
-			nv := &view{id: 3, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+			nv := &view{id: 3, kind: driver.KindView, native: ffi.GetID(objc.ID(classView), selNew)}
 			views[nv.native] = nv
-			nv.native.Send(sel("setFrame:"), apple.Rect(0, 0, 100, 30))
-			content.Send(selAddSubview, nv.native)
+			ffi.SendRect(nv.native, sel("setFrame:"), apple.Rect(0, 0, 100, 30))
+			ffi.SendID(content, selAddSubview, nv.native)
 			p := c.props
 			nv.setProps(&p)
 			if names := axAttrNames(nv.native); slices.Contains(names, axAttrInvalid) {
@@ -623,9 +621,9 @@ func TestInvalidAccessibility(t *testing.T) {
 			p.Invalid = false
 			nv.setProps(&p)
 			checkNotes(c.name + " true->false")
-			nv.native.Send(sel("removeFromSuperview"))
+			ffi.Send(nv.native, sel("removeFromSuperview"))
 			delete(views, nv.native)
-			nv.native.Send(selRelease)
+			ffi.Send(nv.native, selRelease)
 		}
 
 		// 4. Text inputs: plain field, masked field, and multiline text view.
@@ -638,12 +636,12 @@ func TestInvalidAccessibility(t *testing.T) {
 			{"secure field", false, true, "AXTextField"},
 			{"text view", true, false, "AXTextArea"},
 		} {
-			v := &view{id: 4, kind: driver.KindInput, native: objc.ID(classInput).Send(selNew), input: &input{}}
+			v := &view{id: 4, kind: driver.KindInput, native: ffi.GetID(objc.ID(classInput), selNew), input: &input{}}
 			views[v.native] = v
 			v.setEditor(c.multiline, c.masked)
-			v.native.Send(sel("setFrame:"), apple.Rect(0, 0, 280, 100))
-			v.input.host.Send(sel("setFrame:"), apple.Rect(0, 0, 280, 100))
-			content.Send(selAddSubview, v.native)
+			ffi.SendRect(v.native, sel("setFrame:"), apple.Rect(0, 0, 280, 100))
+			ffi.SendRect(v.input.host, sel("setFrame:"), apple.Rect(0, 0, 280, 100))
+			ffi.SendID(content, selAddSubview, v.native)
 			v.setProps(&driver.ViewProps{Role: driver.RoleTextField, Label: "Email"})
 			checkNotes(c.name + " mount")
 			editor := v.accessElement()
@@ -667,28 +665,28 @@ func TestInvalidAccessibility(t *testing.T) {
 			checkAXInvalid(c.name+" valid again", editor, "false")
 			checkNotes(c.name+" true->false", posted{element: editor, name: axInvalidStatusChanged})
 
-			v.native.Send(sel("removeFromSuperview"))
+			ffi.Send(v.native, sel("removeFromSuperview"))
 			delete(views, v.native)
 			delete(views, v.input.field)
 			delete(views, v.input.host)
-			v.native.Send(selRelease)
+			ffi.Send(v.native, selRelease)
 		}
 
 		// 5. Native SystemSwitch (NSSwitch).
-		swView := &view{id: 5, kind: driver.KindNative, native: objc.ID(classView).Send(selNew)}
+		swView := &view{id: 5, kind: driver.KindNative, native: ffi.GetID(objc.ID(classView), selNew)}
 		views[swView.native] = swView
 		swComp := newSwitch(driver.NewNativeContext(func(string, any) {}, func(driver.Size) {})).(*nsSwitch)
 		swView.component = swComp
 		swView.componentView = swComp.view
-		swView.native.Send(sel("setFrame:"), apple.Rect(0, 0, 60, 30))
-		swComp.view.Send(sel("setFrame:"), apple.Rect(0, 0, 60, 30))
-		swView.native.Send(selAddSubview, swComp.view)
-		content.Send(selAddSubview, swView.native)
+		ffi.SendRect(swView.native, sel("setFrame:"), apple.Rect(0, 0, 60, 30))
+		ffi.SendRect(swComp.view, sel("setFrame:"), apple.Rect(0, 0, 60, 30))
+		ffi.SendID(swView.native, selAddSubview, swComp.view)
+		ffi.SendID(content, selAddSubview, swView.native)
 		swView.setProps(&driver.ViewProps{Label: "Notifications"})
 		checkNotes("switch mount")
 		swEl := swView.accessElement()
 		if got := findAX(window, func(e objc.ID) bool {
-			return apple.GoString(e.Send(sel("accessibilityLabel"))) == "Notifications"
+			return apple.GoString(ffi.GetID(e, sel("accessibilityLabel"))) == "Notifications"
 		}); got != swEl {
 			t.Fatalf("switch: findAX returned %v, want %v", got, swEl)
 		}
@@ -702,10 +700,10 @@ func TestInvalidAccessibility(t *testing.T) {
 		checkAXInvalid("switch valid again", swEl, "false")
 		checkNotes("switch true->false", posted{element: swEl, name: axInvalidStatusChanged})
 
-		swView.native.Send(sel("removeFromSuperview"))
+		ffi.Send(swView.native, sel("removeFromSuperview"))
 		swComp.Close()
 		delete(views, swView.native)
-		swView.native.Send(selRelease)
+		ffi.Send(swView.native, selRelease)
 	})
 }
 
@@ -714,45 +712,45 @@ func TestAccessibilityLevel(t *testing.T) { onMain(func() { accessibilityLevel(t
 
 func accessibilityLevel(t *testing.T) {
 	loadAppKit()
-	heading := &view{id: 1, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+	heading := &view{id: 1, kind: driver.KindView, native: ffi.GetID(objc.ID(classView), selNew)}
 	views[heading.native] = heading
 	heading.setProps(&driver.ViewProps{Role: driver.RoleHeader, Label: "Section", Level: 3})
-	if got := apple.GoString(heading.native.Send(sel("accessibilityRole"))); got != "AXHeading" {
+	if got := apple.GoString(ffi.GetID(heading.native, sel("accessibilityRole"))); got != "AXHeading" {
 		t.Errorf("heading role = %q, want AXHeading", got)
 	}
-	if val := heading.native.Send(sel("accessibilityValue")); val == 0 || objc.Send[int](val, sel("intValue")) != 3 {
+	if val := ffi.GetID(heading.native, sel("accessibilityValue")); val == 0 || ffi.GetInt(val, sel("intValue")) != 3 {
 		t.Errorf("heading level 3 accessibilityValue = %v, want 3", val)
 	}
-	if objc.Send[bool](heading.native, sel("isAccessibilitySelectorAllowed:"), selAccessibilityDisclosureLevel) {
+	if ffi.GetBoolOfSel(heading.native, sel("isAccessibilitySelectorAllowed:"), selAccessibilityDisclosureLevel) {
 		t.Error("heading allowed accessibilityDisclosureLevel")
 	}
 	heading.setProps(&driver.ViewProps{Role: driver.RoleHeader, Label: "Section", Level: 0})
-	if val := heading.native.Send(sel("accessibilityValue")); val != 0 {
+	if val := ffi.GetID(heading.native, sel("accessibilityValue")); val != 0 {
 		t.Errorf("cleared heading accessibilityValue = %v, want nil", val)
 	}
 
-	item := &view{id: 2, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+	item := &view{id: 2, kind: driver.KindView, native: ffi.GetID(objc.ID(classView), selNew)}
 	views[item.native] = item
 	item.setProps(&driver.ViewProps{Role: driver.RoleTreeItem, Label: "Child", Level: 2})
-	if !objc.Send[bool](item.native, sel("isAccessibilitySelectorAllowed:"), selAccessibilityDisclosureLevel) {
+	if !ffi.GetBoolOfSel(item.native, sel("isAccessibilitySelectorAllowed:"), selAccessibilityDisclosureLevel) {
 		t.Error("tree item with level 2 disallowed accessibilityDisclosureLevel")
 	}
-	if got := objc.Send[int](item.native, selAccessibilityDisclosureLevel); got != 1 {
+	if got := ffi.GetInt(item.native, selAccessibilityDisclosureLevel); got != 1 {
 		t.Errorf("tree item level 2 accessibilityDisclosureLevel = %d, want 1", got)
 	}
 	item.setProps(&driver.ViewProps{Role: driver.RoleTreeItem, Label: "Root", Level: 1})
-	if got := objc.Send[int](item.native, selAccessibilityDisclosureLevel); got != 0 {
+	if got := ffi.GetInt(item.native, selAccessibilityDisclosureLevel); got != 0 {
 		t.Errorf("tree item level 1 accessibilityDisclosureLevel = %d, want 0", got)
 	}
 	item.setProps(&driver.ViewProps{Role: driver.RoleTreeItem, Label: "Plain", Level: 0})
-	if objc.Send[bool](item.native, sel("isAccessibilitySelectorAllowed:"), selAccessibilityDisclosureLevel) {
+	if ffi.GetBoolOfSel(item.native, sel("isAccessibilitySelectorAllowed:"), selAccessibilityDisclosureLevel) {
 		t.Error("cleared tree item still allowed accessibilityDisclosureLevel")
 	}
 
 	delete(views, heading.native)
 	delete(views, item.native)
-	heading.native.Send(selRelease)
-	item.native.Send(selRelease)
+	ffi.Send(heading.native, selRelease)
+	ffi.Send(item.native, selRelease)
 }
 
 // TestAccessibilityFollowsChangedProps checks, through the NSAccessibility properties VoiceOver reads, that a view's role, help, enabled, selected, expanded, hidden and value follow each change of its props, now that updateAccessibility sends AppKit only what changed.
@@ -762,20 +760,20 @@ func TestAccessibilityFollowsChangedProps(t *testing.T) {
 
 func accessibilityFollowsChangedProps(t *testing.T) {
 	loadAppKit()
-	v := &view{id: 1, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+	v := &view{id: 1, kind: driver.KindView, native: ffi.GetID(objc.ID(classView), selNew)}
 	views[v.native] = v
 	defer func() {
 		delete(views, v.native)
-		v.native.Send(selRelease)
+		ffi.Send(v.native, selRelease)
 	}()
-	str := func(s string) string { return apple.GoString(v.native.Send(sel(s))) }
-	is := func(s string) bool { return objc.Send[bool](v.native, sel(s)) }
+	str := func(s string) string { return apple.GoString(ffi.GetID(v.native, sel(s))) }
+	is := func(s string) bool { return ffi.GetBool(v.native, sel(s)) }
 	number := func() (int, bool) {
-		val := v.native.Send(sel("accessibilityValue"))
-		if val == 0 || !objc.Send[bool](val, sel("isKindOfClass:"), objc.ID(apple.Class("NSNumber"))) {
+		val := ffi.GetID(v.native, sel("accessibilityValue"))
+		if val == 0 || !ffi.GetBoolOfID(val, sel("isKindOfClass:"), objc.ID(apple.Class("NSNumber"))) {
 			return 0, false
 		}
-		return objc.Send[int](val, sel("intValue")), true
+		return ffi.GetInt(val, sel("intValue")), true
 	}
 	set := func(p driver.ViewProps) {
 		t.Helper()
@@ -800,7 +798,7 @@ func accessibilityFollowsChangedProps(t *testing.T) {
 	if is("isAccessibilityEnabled") {
 		t.Error("disabled checkbox is enabled")
 	}
-	if got := v.native.Send(sel("accessibilityHelp")); got != 0 {
+	if got := ffi.GetID(v.native, sel("accessibilityHelp")); got != 0 {
 		t.Errorf("cleared help = %q, want nil", apple.GoString(got))
 	}
 
@@ -833,7 +831,7 @@ func accessibilityFollowsChangedProps(t *testing.T) {
 	}
 
 	set(driver.ViewProps{Role: driver.RoleButton, Label: "More", Expandable: true, Expanded: true})
-	if got := v.native.Send(sel("accessibilitySubrole")); got != 0 {
+	if got := ffi.GetID(v.native, sel("accessibilitySubrole")); got != 0 {
 		t.Errorf("button subrole = %q, want nil", apple.GoString(got))
 	}
 	if !is("isAccessibilityExpanded") {
@@ -853,7 +851,7 @@ func accessibilityFollowsChangedProps(t *testing.T) {
 		t.Errorf("changed text value = %q, want two", got)
 	}
 	set(driver.ViewProps{Role: driver.RoleButton, Label: "More"})
-	if got := v.native.Send(sel("accessibilityValue")); got != 0 {
+	if got := ffi.GetID(v.native, sel("accessibilityValue")); got != 0 {
 		t.Errorf("cleared value = %q, want nil", apple.GoString(got))
 	}
 
@@ -874,18 +872,18 @@ func TestAccessibilityOrientation(t *testing.T) { onMain(func() { accessibilityO
 
 func accessibilityOrientation(t *testing.T) {
 	loadAppKit()
-	v := &view{id: 1, kind: driver.KindView, native: objc.ID(classView).Send(selNew)}
+	v := &view{id: 1, kind: driver.KindView, native: ffi.GetID(objc.ID(classView), selNew)}
 	views[v.native] = v
 	defer func() {
 		delete(views, v.native)
-		v.native.Send(selRelease)
+		ffi.Send(v.native, selRelease)
 	}()
 	for _, c := range []struct {
 		o    driver.AccessibilityOrientation
 		want int
 	}{{driver.AccessibilityVertical, 1}, {driver.AccessibilityHorizontal, 2}, {driver.AccessibilityOrientationNone, 0}} {
 		v.setProps(&driver.ViewProps{Role: driver.RoleAdjustable, Label: "Volume", Orientation: c.o})
-		if got := objc.Send[int](v.native, sel("accessibilityOrientation")); got != c.want {
+		if got := ffi.GetInt(v.native, sel("accessibilityOrientation")); got != c.want {
 			t.Errorf("orientation %d: accessibilityOrientation = %d, want %d", c.o, got, c.want)
 		}
 	}
@@ -895,10 +893,10 @@ func accessibilityOrientation(t *testing.T) {
 func TestDocumentRectFollowsRuns(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		text := s.create(driver.KindText, 2)
 		s.views = []*view{nil, nil, text}
 		defer s.delete(text, false)
@@ -908,8 +906,8 @@ func TestDocumentRectFollowsRuns(t *testing.T) {
 		prepared.Release()
 		text.box = driver.Bounds{Size: size}
 		text.frame = driver.Bounds{Origin: driver.Point{X: 20, Y: 30}, Size: size}
-		text.native.Send(selSetFrame, apple.Rect(20, 30, float64(size.Width), float64(size.Height)))
-		s.native.Send(selAddSubview, text.native)
+		ffi.SendRect(text.native, selSetFrame, apple.Rect(20, 30, float64(size.Width), float64(size.Height)))
+		ffi.SendID(s.native, selAddSubview, text.native)
 		v := &view{surface: s}
 		// "say: " is no run, "world" (6..11) is the document's 5..10.
 		doc := &driver.AccessibilityDocument{Text: "say: world", Runs: []driver.AccessibilityRun{{Start: 5, End: 10, View: 2, From: 6, To: 11}}}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -17,7 +18,7 @@ func (v *view) setViewDrag(on bool) {
 		return
 	}
 	if !on {
-		v.native.Send(sel("removeInteraction:"), v.viewDrag)
+		ffi.SendID(v.native, sel("removeInteraction:"), v.viewDrag)
 		v.viewDrag = 0
 		return
 	}
@@ -26,63 +27,63 @@ func (v *view) setViewDrag(on bool) {
 		return
 	}
 	if viewDragDelegate == 0 {
-		class := register("NsgoViewDragDelegate", apple.Class("NSObject"), []*objc.Protocol{objc.GetProtocol("UIDragInteractionDelegate"), objc.GetProtocol("UIDropInteractionDelegate")}, viewDragMethods())
-		viewDragDelegate = objc.ID(class).Send(selNew)
+		class := register("NsgoViewDragDelegate", apple.Class("NSObject"), []*objc.Protocol{ffi.GetProtocol("UIDragInteractionDelegate"), ffi.GetProtocol("UIDropInteractionDelegate")}, viewDragMethods())
+		viewDragDelegate = ffi.GetID(objc.ID(class), selNew)
 	}
 	if s := v.surface; !s.viewDrop && s.native != 0 {
-		drop := objc.ID(apple.Class("UIDropInteraction")).Send(selAlloc).Send(sel("initWithDelegate:"), viewDragDelegate)
-		s.native.Send(sel("addInteraction:"), drop)
-		drop.Send(selRelease)
+		drop := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("UIDropInteraction")), selAlloc), sel("initWithDelegate:"), viewDragDelegate)
+		ffi.SendID(s.native, sel("addInteraction:"), drop)
+		ffi.Send(drop, selRelease)
 		s.viewDrop = true
 	}
-	v.viewDrag = objc.ID(dragClass).Send(selAlloc).Send(sel("initWithDelegate:"), viewDragDelegate)
-	v.viewDrag.Send(sel("setEnabled:"), true)
-	v.native.Send(sel("addInteraction:"), v.viewDrag)
-	v.viewDrag.Send(selRelease)
+	v.viewDrag = ffi.GetIDOfID(ffi.GetID(objc.ID(dragClass), selAlloc), sel("initWithDelegate:"), viewDragDelegate)
+	ffi.SendBool(v.viewDrag, sel("setEnabled:"), true)
+	ffi.SendID(v.native, sel("addInteraction:"), v.viewDrag)
+	ffi.Send(v.viewDrag, selRelease)
 }
 
 // The local session holds the source view. No application data goes into the item provider or crosses a surface.
 func localDragSource(interaction, session objc.ID) *view {
-	drag := session.Send(sel("localDragSession"))
+	drag := ffi.GetID(session, sel("localDragSession"))
 	if drag == 0 {
 		return nil
 	}
-	v := views[drag.Send(sel("localContext"))]
-	if v == nil || v.surface.native != interaction.Send(sel("view")) {
+	v := views[ffi.GetID(drag, sel("localContext"))]
+	if v == nil || v.surface.native != ffi.GetID(interaction, sel("view")) {
 		return nil
 	}
 	return v
 }
 
 func (v *view) reportViewDrag(session objc.ID, phase driver.GesturePhase) {
-	at := objc.Send[apple.CGPoint](session, selLocationInView, v.surface.native)
+	at := ffi.GetPointOfID(session, selLocationInView, v.surface.native)
 	v.report(driver.Event{Kind: driver.EventViewDrag, Phase: phase, Point: driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)}})
 }
 
 func viewDragMethods() []objc.MethodDef {
 	return []objc.MethodDef{
 		{Cmd: sel("dragInteraction:itemsForBeginningSession:"), Fn: func(_ objc.ID, _ objc.SEL, interaction, session objc.ID) objc.ID {
-			view := interaction.Send(sel("view"))
-			session.Send(sel("setLocalContext:"), view)
-			provider := objc.ID(apple.Class("NSItemProvider")).Send(selAlloc).Send(sel("initWithObject:"), apple.NSString("nsgo.view"))
-			item := objc.ID(apple.Class("UIDragItem")).Send(selAlloc).Send(sel("initWithItemProvider:"), provider)
-			provider.Send(selRelease)
+			view := ffi.GetID(interaction, sel("view"))
+			ffi.SendID(session, sel("setLocalContext:"), view)
+			provider := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSItemProvider")), selAlloc), sel("initWithObject:"), apple.NSString("nsgo.view"))
+			item := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("UIDragItem")), selAlloc), sel("initWithItemProvider:"), provider)
+			ffi.Send(provider, selRelease)
 			blank := objcblock.New(func(objc.Block) objc.ID { return 0 })
-			item.Send(sel("setPreviewProvider:"), blank)
+			ffi.SendBlock(item, sel("setPreviewProvider:"), blank)
 			blank.Release()
-			items := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), item)
-			item.Send(selRelease)
+			items := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), item)
+			ffi.Send(item, selRelease)
 			return items
 		}},
 		{Cmd: sel("dragInteraction:sessionIsRestrictedToDraggingApplication:"), Fn: func(objc.ID, objc.SEL, objc.ID, objc.ID) bool { return true }},
 		{Cmd: sel("dragInteraction:sessionAllowsMoveOperation:"), Fn: func(objc.ID, objc.SEL, objc.ID, objc.ID) bool { return true }},
 		{Cmd: sel("dragInteraction:sessionWillBegin:"), Fn: func(_ objc.ID, _ objc.SEL, interaction, session objc.ID) {
-			if v := views[interaction.Send(sel("view"))]; v != nil {
+			if v := views[ffi.GetID(interaction, sel("view"))]; v != nil {
 				v.reportViewDrag(session, driver.GestureBegan)
 			}
 		}},
 		{Cmd: sel("dragInteraction:session:didEndWithOperation:"), Fn: func(_ objc.ID, _ objc.SEL, interaction, session objc.ID, _ uint) {
-			if v := views[interaction.Send(sel("view"))]; v != nil {
+			if v := views[ffi.GetID(interaction, sel("view"))]; v != nil {
 				v.reportViewDrag(session, driver.GestureCancelled)
 			}
 		}},
@@ -95,7 +96,7 @@ func viewDragMethods() []objc.MethodDef {
 				v.reportViewDrag(session, driver.GestureChanged)
 				operation = 3 // UIDropOperationMove
 			}
-			return objc.ID(apple.Class("UIDropProposal")).Send(selAlloc).Send(sel("initWithDropOperation:"), operation).Send(sel("autorelease"))
+			return ffi.GetID(ffi.GetIDOfInt(ffi.GetID(objc.ID(apple.Class("UIDropProposal")), selAlloc), sel("initWithDropOperation:"), operation), sel("autorelease"))
 		}},
 		{Cmd: sel("dropInteraction:sessionDidExit:"), Fn: func(_ objc.ID, _ objc.SEL, interaction, session objc.ID) {
 			if v := localDragSource(interaction, session); v != nil {

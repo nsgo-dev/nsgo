@@ -23,147 +23,6 @@ func init() {
 	_c0_sel_layerAnchor = uintptr(objc.RegisterName("anchorPoint"))
 }
 
-func send0(id uintptr, sel uintptr) uintptr { return c0rt.ReenterGP2(uintptr(msgSend), id, sel) }
-
-func send1(id uintptr, sel uintptr, a0 uintptr) uintptr {
-	return c0rt.ReenterGP3(uintptr(msgSend), id, sel, a0)
-}
-
-func send2(id uintptr, sel uintptr, a0 uintptr, a1 uintptr) uintptr {
-	return c0rt.ReenterGP4(uintptr(msgSend), id, sel, a0, a1)
-}
-
-func send3(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
-	return c0rt.ReenterGP5(uintptr(msgSend), id, sel, a0, a1, a2)
-}
-
-func send4(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
-	return c0rt.ReenterGP6(uintptr(msgSend), id, sel, a0, a1, a2, a3)
-}
-
-func send10(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr) uintptr {
-	if runtime.GOARCH == "arm64" {
-		_c0_hf := c0rt.Acquire()
-		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a6))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a7))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a8))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a9))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, a3, a4, a5}, Stack: _c0_bp, StackSz: 32}
-		_c0_hf.Exec()
-		_c0_ret := _c0_hf.GR[0]
-		c0rt.Release(_c0_hf)
-		return _c0_ret
-	} else {
-		_c0_hf := c0rt.Acquire()
-		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a6))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a7))
-		c0rt.WriteU64(_c0_bp, 32, 8, uint64(a8))
-		c0rt.WriteU64(_c0_bp, 40, 8, uint64(a9))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, a3}, Stack: _c0_bp, StackSz: 48}
-		_c0_hf.Exec()
-		_c0_ret := _c0_hf.GR[0]
-		c0rt.Release(_c0_hf)
-		return _c0_ret
-	}
-}
-
-func sendFloat64(id uintptr, sel uintptr) float64 {
-	_, _c0_fr := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{})
-	return math.Float64frombits(_c0_fr)
-}
-
-func sendSetFloat64(id uintptr, sel uintptr, v float64) {
-	c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{math.Float64bits(v)})
-}
-
-func sendSetFloat32(id uintptr, sel uintptr, v float32) {
-	c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{uint64(math.Float32bits(v))})
-}
-
-func sendSetSize(id uintptr, sel uintptr, v CGSize) {
-	if runtime.GOARCH == "arm64" {
-		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&v), 0, 8), c0rt.ReadU64(unsafe.Pointer(&v), 8, 8)}}
-		_c0_hf.Exec()
-		c0rt.Release(_c0_hf)
-	} else {
-		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&v), 0, 8), c0rt.ReadU64(unsafe.Pointer(&v), 8, 8)}}
-		_c0_hf.Exec()
-		c0rt.Release(_c0_hf)
-	}
-}
-
-func sendSetRect(id uintptr, sel uintptr, r CGRect) {
-	if runtime.GOARCH == "arm64" {
-		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&r), 0, 8), c0rt.ReadU64(unsafe.Pointer(&r), 8, 8), c0rt.ReadU64(unsafe.Pointer(&r), 16, 8), c0rt.ReadU64(unsafe.Pointer(&r), 24, 8)}}
-		_c0_hf.Exec()
-		c0rt.Release(_c0_hf)
-	} else {
-		_c0_hf := c0rt.Acquire()
-		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&r), 0, 32)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 32}
-		_c0_hf.Exec()
-		c0rt.Release(_c0_hf)
-	}
-}
-
-func sendSetPoint(id uintptr, sel uintptr, p CGPoint) {
-	if runtime.GOARCH == "arm64" {
-		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&p), 0, 8), c0rt.ReadU64(unsafe.Pointer(&p), 8, 8)}}
-		_c0_hf.Exec()
-		c0rt.Release(_c0_hf)
-	} else {
-		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&p), 0, 8), c0rt.ReadU64(unsafe.Pointer(&p), 8, 8)}}
-		_c0_hf.Exec()
-		c0rt.Release(_c0_hf)
-	}
-}
-
-func sendPointID(id uintptr, sel uintptr, p CGPoint) uintptr {
-	if runtime.GOARCH == "arm64" {
-		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&p), 0, 8), c0rt.ReadU64(unsafe.Pointer(&p), 8, 8)}}
-		_c0_hf.Exec()
-		_c0_ret := _c0_hf.GR[0]
-		c0rt.Release(_c0_hf)
-		return _c0_ret
-	} else {
-		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&p), 0, 8), c0rt.ReadU64(unsafe.Pointer(&p), 8, 8)}}
-		_c0_hf.Exec()
-		_c0_ret := _c0_hf.GR[0]
-		c0rt.Release(_c0_hf)
-		return _c0_ret
-	}
-}
-
-func sendSetTransform(id uintptr, sel uintptr, m Transform3D) {
-	if runtime.GOARCH == "arm64" {
-		_c0_hf := c0rt.Acquire()
-		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&m), 0, 128)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp)}}
-		_c0_hf.Exec()
-		c0rt.Release(_c0_hf)
-	} else {
-		_c0_hf := c0rt.Acquire()
-		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&m), 0, 128)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 128}
-		_c0_hf.Exec()
-		c0rt.Release(_c0_hf)
-	}
-}
-
 func callTransformIMP(id uintptr, sel uintptr, m Transform3D) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
@@ -230,6 +89,2281 @@ func layerAnchor(layer uintptr) CGPoint {
 	_c0_f.Exec()
 	return *(*CGPoint)(unsafe.Pointer(&_c0_f.FR[0]))
 }
+
+func msgD_(id uintptr, sel uintptr) float64 {
+	_, _c0_fr := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{})
+	return math.Float64frombits(_c0_fr)
+}
+
+func msgD_W(id uintptr, sel uintptr, a0 uintptr) float64 {
+	_, _c0_fr := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a0}, [8]uint64{})
+	return math.Float64frombits(_c0_fr)
+}
+
+func msgDoubles2_(id uintptr, sel uintptr) Doubles2 {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}}
+	_c0_hf.Exec()
+	_c0_ret := *(*Doubles2)(unsafe.Pointer(&_c0_hf.FR[0]))
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgDoubles4_(id uintptr, sel uintptr) Doubles4 {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel}}
+		_c0_hf.Exec()
+		_c0_ret := *(*Doubles4)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel}}
+		_c0_hf.Exec()
+		_c0_ret := *(*Doubles4)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgDoubles6_(id uintptr, sel uintptr) Doubles6 {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel}, SRet: _c0_bp}
+		_c0_hf.Exec()
+		_c0_ret := *(*Doubles6)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel}}
+		_c0_hf.Exec()
+		_c0_ret := *(*Doubles6)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgF_(id uintptr, sel uintptr) float32 {
+	_, _c0_fr := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{})
+	return math.Float32frombits(uint32(_c0_fr))
+}
+
+func msgFloats3_(id uintptr, sel uintptr) Floats3 {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}}
+		_c0_hf.Exec()
+		var _c0_ret Floats3
+		c0rt.WriteU64(unsafe.Pointer(&_c0_ret), 0, 4, _c0_hf.FR[0])
+		c0rt.WriteU64(unsafe.Pointer(&_c0_ret), 4, 4, _c0_hf.FR[1])
+		c0rt.WriteU64(unsafe.Pointer(&_c0_ret), 8, 4, _c0_hf.FR[2])
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}}
+		_c0_hf.Exec()
+		_c0_ret := *(*Floats3)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgP_(id uintptr, sel uintptr) unsafe.Pointer {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.RetPtr()
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgPoint_(id uintptr, sel uintptr) CGPoint {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}}
+	_c0_hf.Exec()
+	_c0_ret := *(*CGPoint)(unsafe.Pointer(&_c0_hf.FR[0]))
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgPoint_Point(id uintptr, sel uintptr, a0 CGPoint) CGPoint {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGPoint)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGPoint)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgPoint_PointW(id uintptr, sel uintptr, a0 CGPoint, a1 uintptr) CGPoint {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGPoint)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGPoint)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgPoint_W(id uintptr, sel uintptr, a0 uintptr) CGPoint {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0}}
+	_c0_hf.Exec()
+	_c0_ret := *(*CGPoint)(unsafe.Pointer(&_c0_hf.FR[0]))
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgRange_(id uintptr, sel uintptr) NSRange {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}}
+	_c0_hf.Exec()
+	_c0_ret := *(*NSRange)(unsafe.Pointer(&_c0_hf.GR[0]))
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgRange_RangeW(id uintptr, sel uintptr, a0 NSRange, a1 uintptr) NSRange {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)), a1}}
+	_c0_hf.Exec()
+	_c0_ret := *(*NSRange)(unsafe.Pointer(&_c0_hf.GR[0]))
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgRange_W(id uintptr, sel uintptr, a0 uintptr) NSRange {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0}}
+	_c0_hf.Exec()
+	_c0_ret := *(*NSRange)(unsafe.Pointer(&_c0_hf.GR[0]))
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgRect_(id uintptr, sel uintptr) CGRect {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgRect_RangeP(id uintptr, sel uintptr, a0 NSRange, a1 unsafe.Pointer) CGRect {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = a1
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)), uintptr(a1)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = a1
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)), uintptr(a1)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgRect_RangeW(id uintptr, sel uintptr, a0 NSRange, a1 uintptr) CGRect {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)), a1}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)), a1}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgRect_Rect(id uintptr, sel uintptr, a0 CGRect) CGRect {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(unsafe.Add(_c0_bp, 32)), id, sel}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(unsafe.Add(_c0_bp, 32))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgRect_RectW(id uintptr, sel uintptr, a0 CGRect, a1 uintptr) CGRect {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(unsafe.Add(_c0_bp, 32)), id, sel, a1}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(unsafe.Add(_c0_bp, 32))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgRect_W(id uintptr, sel uintptr, a0 uintptr) CGRect {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel, a0}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel, a0}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgShapeQIIQQIIQ_(id uintptr, sel uintptr) ShapeQIIQQIIQ {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel}, SRet: _c0_bp}
+		_c0_hf.Exec()
+		_c0_ret := *(*ShapeQIIQQIIQ)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel}}
+		_c0_hf.Exec()
+		_c0_ret := *(*ShapeQIIQQIIQ)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgShapeQIIQQIIQ_W(id uintptr, sel uintptr, a0 uintptr) ShapeQIIQQIIQ {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel, a0}, SRet: _c0_bp}
+		_c0_hf.Exec()
+		_c0_ret := *(*ShapeQIIQQIIQ)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel, a0}}
+		_c0_hf.Exec()
+		_c0_ret := *(*ShapeQIIQQIIQ)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgShapeQIIQ_(id uintptr, sel uintptr) ShapeQIIQ {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel}, SRet: _c0_bp}
+		_c0_hf.Exec()
+		_c0_ret := *(*ShapeQIIQ)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel}}
+		_c0_hf.Exec()
+		_c0_ret := *(*ShapeQIIQ)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgShapeQIIQ_D(id uintptr, sel uintptr, a0 float64) ShapeQIIQ {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel}, FP: [8]uint64{math.Float64bits(a0)}, SRet: _c0_bp}
+		_c0_hf.Exec()
+		_c0_ret := *(*ShapeQIIQ)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), Flags: c0rt.FlagsXMM(1), GP: [8]uintptr{uintptr(_c0_bp), id, sel}, FP: [8]uint64{math.Float64bits(a0)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*ShapeQIIQ)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgSize_(id uintptr, sel uintptr) CGSize {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}}
+	_c0_hf.Exec()
+	_c0_ret := *(*CGSize)(unsafe.Pointer(&_c0_hf.FR[0]))
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgSize_Size(id uintptr, sel uintptr, a0 CGSize) CGSize {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGSize)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGSize)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgTransform3D_(id uintptr, sel uintptr) Transform3D {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel}, SRet: _c0_bp}
+		_c0_hf.Exec()
+		_c0_ret := *(*Transform3D)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel}}
+		_c0_hf.Exec()
+		_c0_ret := *(*Transform3D)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgV_(id uintptr, sel uintptr) { c0rt.ReenterGP2(uintptr(msgSend), id, sel) }
+
+func msgV_D(id uintptr, sel uintptr, a0 float64) {
+	c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{math.Float64bits(a0)})
+}
+
+func msgV_DW(id uintptr, sel uintptr, a0 float64, a1 uintptr) {
+	c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a1}, [8]uint64{math.Float64bits(a0)})
+}
+
+func msgV_DWW(id uintptr, sel uintptr, a0 float64, a1 uintptr, a2 uintptr) {
+	c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a1, a2}, [8]uint64{math.Float64bits(a0)})
+}
+
+func msgV_Doubles4(id uintptr, sel uintptr, a0 Doubles4) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_Doubles6(id uintptr, sel uintptr, a0 Doubles6) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 48)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 48)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 48}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_F(id uintptr, sel uintptr, a0 float32) {
+	c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{uint64(math.Float32bits(a0))})
+}
+
+func msgV_FFF(id uintptr, sel uintptr, a0 float32, a1 float32, a2 float32) {
+	c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{uint64(math.Float32bits(a0)), uint64(math.Float32bits(a1)), uint64(math.Float32bits(a2))})
+}
+
+func msgV_FFFF(id uintptr, sel uintptr, a0 float32, a1 float32, a2 float32, a3 float32) {
+	c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{uint64(math.Float32bits(a0)), uint64(math.Float32bits(a1)), uint64(math.Float32bits(a2)), uint64(math.Float32bits(a3))})
+}
+
+func msgV_FW(id uintptr, sel uintptr, a0 float32, a1 uintptr) {
+	c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a1}, [8]uint64{uint64(math.Float32bits(a0))})
+}
+
+func msgV_Floats3(id uintptr, sel uintptr, a0 Floats3) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 4), c0rt.ReadU64(unsafe.Pointer(&a0), 4, 4), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 4)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 4)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_P(id uintptr, sel uintptr, a0 unsafe.Pointer) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a0
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0)}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_PP(id uintptr, sel uintptr, a0 unsafe.Pointer, a1 unsafe.Pointer) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a0
+	_c0_hf.Pins[1] = a1
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0), uintptr(a1)}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_PPPP(id uintptr, sel uintptr, a0 unsafe.Pointer, a1 unsafe.Pointer, a2 unsafe.Pointer, a3 unsafe.Pointer) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a0
+	_c0_hf.Pins[1] = a1
+	_c0_hf.Pins[2] = a2
+	_c0_hf.Pins[3] = a3
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0), uintptr(a1), uintptr(a2), uintptr(a3)}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_PW(id uintptr, sel uintptr, a0 unsafe.Pointer, a1 uintptr) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a0
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0), a1}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_PWW(id uintptr, sel uintptr, a0 unsafe.Pointer, a1 uintptr, a2 uintptr) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a0
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0), a1, a2}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_PWWords6W(id uintptr, sel uintptr, a0 unsafe.Pointer, a1 uintptr, a2 Words6, a3 uintptr) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = a0
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a2), 0, 48)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0), a1, uintptr(_c0_bp), a3}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = a0
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a2), 0, 48)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0), a1, a3}, Stack: _c0_bp, StackSz: 48}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_Point(id uintptr, sel uintptr, a0 CGPoint) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_PointW(id uintptr, sel uintptr, a0 CGPoint, a1 uintptr) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_Range(id uintptr, sel uintptr, a0 NSRange) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8))}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_RangeW(id uintptr, sel uintptr, a0 NSRange, a1 uintptr) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)), a1}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_Rect(id uintptr, sel uintptr, a0 CGRect) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_RectW(id uintptr, sel uintptr, a0 CGRect, a1 uintptr) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_RectWW(id uintptr, sel uintptr, a0 CGRect, a1 uintptr, a2 uintptr) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1, a2}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1, a2}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_ShapeQIIQ(id uintptr, sel uintptr, a0 ShapeQIIQ) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_ShapeQIIQShapeQIIQShapeQIIQ(id uintptr, sel uintptr, a0 ShapeQIIQ, a1 ShapeQIIQ, a2 ShapeQIIQ) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		c0rt.Copy(_c0_bp, 24, unsafe.Pointer(&a1), 0, 24)
+		c0rt.Copy(_c0_bp, 48, unsafe.Pointer(&a2), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp), uintptr(unsafe.Add(_c0_bp, 24)), uintptr(unsafe.Add(_c0_bp, 48))}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		c0rt.Copy(_c0_bp, 24, unsafe.Pointer(&a1), 0, 24)
+		c0rt.Copy(_c0_bp, 48, unsafe.Pointer(&a2), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 72}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_ShapeQIIQShapeQIIQShapeQIIQW(id uintptr, sel uintptr, a0 ShapeQIIQ, a1 ShapeQIIQ, a2 ShapeQIIQ, a3 uintptr) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		c0rt.Copy(_c0_bp, 24, unsafe.Pointer(&a1), 0, 24)
+		c0rt.Copy(_c0_bp, 48, unsafe.Pointer(&a2), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp), uintptr(unsafe.Add(_c0_bp, 24)), uintptr(unsafe.Add(_c0_bp, 48)), a3}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		c0rt.Copy(_c0_bp, 24, unsafe.Pointer(&a1), 0, 24)
+		c0rt.Copy(_c0_bp, 48, unsafe.Pointer(&a2), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a3}, Stack: _c0_bp, StackSz: 72}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_Size(id uintptr, sel uintptr, a0 CGSize) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_Transform3D(id uintptr, sel uintptr, a0 Transform3D) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 128)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 128)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 128}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_W(id uintptr, sel uintptr, a0 uintptr) { c0rt.ReenterGP3(uintptr(msgSend), id, sel, a0) }
+
+func msgV_WD(id uintptr, sel uintptr, a0 uintptr, a1 float64) {
+	c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a0}, [8]uint64{math.Float64bits(a1)})
+}
+
+func msgV_WPoint(id uintptr, sel uintptr, a0 uintptr, a1 CGPoint) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel, a0}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_WPointW(id uintptr, sel uintptr, a0 uintptr, a1 CGPoint, a2 uintptr) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a2}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel, a0, a2}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_WRange(id uintptr, sel uintptr, a0 uintptr, a1 NSRange) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, uintptr(c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8))}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_WRangeRange(id uintptr, sel uintptr, a0 uintptr, a1 NSRange, a2 NSRange) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, uintptr(c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a2), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a2), 8, 8))}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a2), 0, 16)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, uintptr(c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_WRect(id uintptr, sel uintptr, a0 uintptr, a1 CGRect) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 24, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a1), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_WShapeII(id uintptr, sel uintptr, a0 uintptr, a1 ShapeII) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, uintptr(c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8))}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_WShapeQIIQW(id uintptr, sel uintptr, a0 uintptr, a1 ShapeQIIQ, a2 uintptr) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a1), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, uintptr(_c0_bp), a2}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a1), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a2}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_WW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr) {
+	c0rt.ReenterGP4(uintptr(msgSend), id, sel, a0, a1)
+}
+
+func msgV_WWPW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 unsafe.Pointer, a3 uintptr) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a2
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, uintptr(a2), a3}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_WWRange(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 NSRange) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, uintptr(c0rt.ReadU64(unsafe.Pointer(&a2), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a2), 8, 8))}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_WWW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr) {
+	c0rt.ReenterGP5(uintptr(msgSend), id, sel, a0, a1, a2)
+}
+
+func msgV_WWWW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) {
+	c0rt.ReenterGP6(uintptr(msgSend), id, sel, a0, a1, a2, a3)
+}
+
+func msgV_WWWWW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr) {
+	c0rt.ReenterGP7(uintptr(msgSend), id, sel, a0, a1, a2, a3, a4)
+}
+
+func msgV_WWWWWW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr) {
+	c0rt.ReenterGP8(uintptr(msgSend), id, sel, a0, a1, a2, a3, a4, a5)
+}
+
+func msgV_WWWWWWWW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr) {
+	c0rt.ReenterGP10(uintptr(msgSend), id, sel, a0, a1, a2, a3, a4, a5, a6, a7)
+}
+
+func msgV_WWWWWords3WWWWords3(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 Words3, a5 uintptr, a6 uintptr, a7 uintptr, a8 Words3) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 24, unsafe.Pointer(&a4), 0, 24)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a6))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a7))
+		c0rt.Copy(_c0_bp, 48, unsafe.Pointer(&a8), 0, 24)
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(unsafe.Add(_c0_bp, 48))))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, a3, uintptr(unsafe.Add(_c0_bp, 24)), a5}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a4), 0, 24)
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a5))
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(a6))
+		c0rt.WriteU64(_c0_bp, 40, 8, uint64(a7))
+		c0rt.Copy(_c0_bp, 48, unsafe.Pointer(&a8), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, a3}, Stack: _c0_bp, StackSz: 72}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_WWWWords3Words3WWWW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 Words3, a4 Words3, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 24, unsafe.Pointer(&a3), 0, 24)
+		c0rt.Copy(_c0_bp, 48, unsafe.Pointer(&a4), 0, 24)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a6))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a7))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a8))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, uintptr(unsafe.Add(_c0_bp, 24)), uintptr(unsafe.Add(_c0_bp, 48)), a5}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a3), 0, 24)
+		c0rt.Copy(_c0_bp, 24, unsafe.Pointer(&a4), 0, 24)
+		c0rt.WriteU64(_c0_bp, 48, 8, uint64(a6))
+		c0rt.WriteU64(_c0_bp, 56, 8, uint64(a7))
+		c0rt.WriteU64(_c0_bp, 64, 8, uint64(a8))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, a5}, Stack: _c0_bp, StackSz: 72}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_WWWWords3Words3WWWWords3(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 Words3, a4 Words3, a5 uintptr, a6 uintptr, a7 uintptr, a8 Words3) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 24, unsafe.Pointer(&a3), 0, 24)
+		c0rt.Copy(_c0_bp, 48, unsafe.Pointer(&a4), 0, 24)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a6))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a7))
+		c0rt.Copy(_c0_bp, 72, unsafe.Pointer(&a8), 0, 24)
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(unsafe.Add(_c0_bp, 72))))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, uintptr(unsafe.Add(_c0_bp, 24)), uintptr(unsafe.Add(_c0_bp, 48)), a5}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a3), 0, 24)
+		c0rt.Copy(_c0_bp, 24, unsafe.Pointer(&a4), 0, 24)
+		c0rt.WriteU64(_c0_bp, 48, 8, uint64(a6))
+		c0rt.WriteU64(_c0_bp, 56, 8, uint64(a7))
+		c0rt.Copy(_c0_bp, 64, unsafe.Pointer(&a8), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, a5}, Stack: _c0_bp, StackSz: 88}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_WWWords3(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 Words3) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a2), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, uintptr(_c0_bp)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a2), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_Words3Words3(id uintptr, sel uintptr, a0 Words3, a1 Words3) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		c0rt.Copy(_c0_bp, 24, unsafe.Pointer(&a1), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp), uintptr(unsafe.Add(_c0_bp, 24))}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		c0rt.Copy(_c0_bp, 24, unsafe.Pointer(&a1), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 48}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_Words4(id uintptr, sel uintptr, a0 Words4) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_Words6WPW(id uintptr, sel uintptr, a0 Words6, a1 uintptr, a2 unsafe.Pointer, a3 uintptr) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 48)
+		_c0_hf.Pins[0] = a2
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp), a1, uintptr(a2), a3}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 48)
+		_c0_hf.Pins[0] = a2
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1, uintptr(a2), a3}, Stack: _c0_bp, StackSz: 48}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgV_Words6WWW(id uintptr, sel uintptr, a0 Words6, a1 uintptr, a2 uintptr, a3 uintptr) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 48)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp), a1, a2, a3}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 48)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1, a2, a3}, Stack: _c0_bp, StackSz: 48}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func msgW_(id uintptr, sel uintptr) uintptr { return c0rt.ReenterGP2(uintptr(msgSend), id, sel) }
+
+func msgW_D(id uintptr, sel uintptr, a0 float64) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{math.Float64bits(a0)})
+	return _c0_gr
+}
+
+func msgW_DD(id uintptr, sel uintptr, a0 float64, a1 float64) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{math.Float64bits(a0), math.Float64bits(a1)})
+	return _c0_gr
+}
+
+func msgW_DDDD(id uintptr, sel uintptr, a0 float64, a1 float64, a2 float64, a3 float64) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{math.Float64bits(a0), math.Float64bits(a1), math.Float64bits(a2), math.Float64bits(a3)})
+	return _c0_gr
+}
+
+func msgW_DW(id uintptr, sel uintptr, a0 float64, a1 uintptr) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a1}, [8]uint64{math.Float64bits(a0)})
+	return _c0_gr
+}
+
+func msgW_DWW(id uintptr, sel uintptr, a0 float64, a1 uintptr, a2 uintptr) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a1, a2}, [8]uint64{math.Float64bits(a0)})
+	return _c0_gr
+}
+
+func msgW_DWWWW(id uintptr, sel uintptr, a0 float64, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a1, a2, a3, a4}, [8]uint64{math.Float64bits(a0)})
+	return _c0_gr
+}
+
+func msgW_Doubles2DDDW(id uintptr, sel uintptr, a0 Doubles2, a1 float64, a2 float64, a3 float64, a4 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a4}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), math.Float64bits(a1), math.Float64bits(a2), math.Float64bits(a3)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(5), GP: [8]uintptr{id, sel, a4}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), math.Float64bits(a1), math.Float64bits(a2), math.Float64bits(a3)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_Doubles2DW(id uintptr, sel uintptr, a0 Doubles2, a1 float64, a2 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a2}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), math.Float64bits(a1)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(3), GP: [8]uintptr{id, sel, a2}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), math.Float64bits(a1)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_FFFF(id uintptr, sel uintptr, a0 float32, a1 float32, a2 float32, a3 float32) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{uint64(math.Float32bits(a0)), uint64(math.Float32bits(a1)), uint64(math.Float32bits(a2)), uint64(math.Float32bits(a3))})
+	return _c0_gr
+}
+
+func msgW_P(id uintptr, sel uintptr, a0 unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a0
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_PP(id uintptr, sel uintptr, a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a0
+	_c0_hf.Pins[1] = a1
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0), uintptr(a1)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_PPPP(id uintptr, sel uintptr, a0 unsafe.Pointer, a1 unsafe.Pointer, a2 unsafe.Pointer, a3 unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a0
+	_c0_hf.Pins[1] = a1
+	_c0_hf.Pins[2] = a2
+	_c0_hf.Pins[3] = a3
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0), uintptr(a1), uintptr(a2), uintptr(a3)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_PPW(id uintptr, sel uintptr, a0 unsafe.Pointer, a1 unsafe.Pointer, a2 uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a0
+	_c0_hf.Pins[1] = a1
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0), uintptr(a1), a2}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_PW(id uintptr, sel uintptr, a0 unsafe.Pointer, a1 uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a0
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0), a1}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_PWW(id uintptr, sel uintptr, a0 unsafe.Pointer, a1 uintptr, a2 uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a0
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(a0), a1, a2}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_Point(id uintptr, sel uintptr, a0 CGPoint) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_PointW(id uintptr, sel uintptr, a0 CGPoint, a1 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_Range(id uintptr, sel uintptr, a0 NSRange) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8))}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_RangeW(id uintptr, sel uintptr, a0 NSRange, a1 uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)), a1}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_Rect(id uintptr, sel uintptr, a0 CGRect) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_RectDD(id uintptr, sel uintptr, a0 CGRect, a1 float64, a2 float64) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8), math.Float64bits(a1), math.Float64bits(a2)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel}, FP: [8]uint64{math.Float64bits(a1), math.Float64bits(a2)}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_RectW(id uintptr, sel uintptr, a0 CGRect, a1 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_RectWW(id uintptr, sel uintptr, a0 CGRect, a1 uintptr, a2 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1, a2}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1, a2}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_RectWWW(id uintptr, sel uintptr, a0 CGRect, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1, a2, a3}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1, a2, a3}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_ShapeQIIQ(id uintptr, sel uintptr, a0 ShapeQIIQ) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_ShapeQIIQQIIQWShapeQIIQP(id uintptr, sel uintptr, a0 ShapeQIIQQIIQ, a1 uintptr, a2 ShapeQIIQ, a3 unsafe.Pointer) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 48)
+		c0rt.Copy(_c0_bp, 48, unsafe.Pointer(&a2), 0, 24)
+		_c0_hf.Pins[0] = a3
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp), a1, uintptr(unsafe.Add(_c0_bp, 48)), uintptr(a3)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 48)
+		c0rt.Copy(_c0_bp, 48, unsafe.Pointer(&a2), 0, 24)
+		_c0_hf.Pins[0] = a3
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1, uintptr(a3)}, Stack: _c0_bp, StackSz: 72}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_ShapeQIIQW(id uintptr, sel uintptr, a0 ShapeQIIQ, a1 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp), a1}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_ShapeQIIQWP(id uintptr, sel uintptr, a0 ShapeQIIQ, a1 uintptr, a2 unsafe.Pointer) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		_c0_hf.Pins[0] = a2
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp), a1, uintptr(a2)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		_c0_hf.Pins[0] = a2
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1, uintptr(a2)}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_ShapeQIIQWW(id uintptr, sel uintptr, a0 ShapeQIIQ, a1 uintptr, a2 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp), a1, a2}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1, a2}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_Size(id uintptr, sel uintptr, a0 CGSize) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_SizeW(id uintptr, sel uintptr, a0 CGSize, a1 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_Transform3D(id uintptr, sel uintptr, a0 Transform3D) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 128)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(_c0_bp)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 128)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 128}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_W(id uintptr, sel uintptr, a0 uintptr) uintptr {
+	return c0rt.ReenterGP3(uintptr(msgSend), id, sel, a0)
+}
+
+func msgW_WDP(id uintptr, sel uintptr, a0 uintptr, a1 float64, a2 unsafe.Pointer) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = a2
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, uintptr(a2)}, FP: [8]uint64{math.Float64bits(a1)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = a2
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(1), GP: [8]uintptr{id, sel, a0, uintptr(a2)}, FP: [8]uint64{math.Float64bits(a1)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_WDW(id uintptr, sel uintptr, a0 uintptr, a1 float64, a2 uintptr) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a0, a2}, [8]uint64{math.Float64bits(a1)})
+	return _c0_gr
+}
+
+func msgW_WF(id uintptr, sel uintptr, a0 uintptr, a1 float32) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a0}, [8]uint64{uint64(math.Float32bits(a1))})
+	return _c0_gr
+}
+
+func msgW_WP(id uintptr, sel uintptr, a0 uintptr, a1 unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a1
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, uintptr(a1)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_WPP(id uintptr, sel uintptr, a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a1
+	_c0_hf.Pins[1] = a2
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, uintptr(a1), uintptr(a2)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_WPoint(id uintptr, sel uintptr, a0 uintptr, a1 CGPoint) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel, a0}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_WPointWDWWWWF(id uintptr, sel uintptr, a0 uintptr, a1 CGPoint, a2 uintptr, a3 float64, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 float32) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a2, a4, a5, a6, a7}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8), math.Float64bits(a3), uint64(math.Float32bits(a8))}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a6))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a7))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(4), GP: [8]uintptr{id, sel, a0, a2, a4, a5}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8), math.Float64bits(a3), uint64(math.Float32bits(a8))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_WPointWDWWWWW(id uintptr, sel uintptr, a0 uintptr, a1 CGPoint, a2 uintptr, a3 float64, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a8))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a2, a4, a5, a6, a7}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8), math.Float64bits(a3)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a6))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a7))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a8))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(3), GP: [8]uintptr{id, sel, a0, a2, a4, a5}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8), math.Float64bits(a3)}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_WPointWDWWWWWW(id uintptr, sel uintptr, a0 uintptr, a1 CGPoint, a2 uintptr, a3 float64, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a8))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a9))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a2, a4, a5, a6, a7}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8), math.Float64bits(a3)}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a6))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a7))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a8))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a9))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(3), GP: [8]uintptr{id, sel, a0, a2, a4, a5}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8), math.Float64bits(a3)}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_WRect(id uintptr, sel uintptr, a0 uintptr, a1 CGRect) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 24, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a1), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_WSize(id uintptr, sel uintptr, a0 uintptr, a1 CGSize) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{id, sel, a0}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_WW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr) uintptr {
+	return c0rt.ReenterGP4(uintptr(msgSend), id, sel, a0, a1)
+}
+
+func msgW_WWD(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 float64) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a0, a1}, [8]uint64{math.Float64bits(a2)})
+	return _c0_gr
+}
+
+func msgW_WWDD(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 float64, a3 float64) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a0, a1}, [8]uint64{math.Float64bits(a2), math.Float64bits(a3)})
+	return _c0_gr
+}
+
+func msgW_WWP(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a2
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, uintptr(a2)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_WWPP(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 unsafe.Pointer, a3 unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a2
+	_c0_hf.Pins[1] = a3
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, uintptr(a2), uintptr(a3)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_WWShapeQIIQQIIQW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 ShapeQIIQQIIQ, a3 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a2), 0, 48)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, uintptr(_c0_bp), a3}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a2), 0, 48)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a3}, Stack: _c0_bp, StackSz: 48}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_WWW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
+	return c0rt.ReenterGP5(uintptr(msgSend), id, sel, a0, a1, a2)
+}
+
+func msgW_WWWP(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a3
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, uintptr(a3)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_WWWPP(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 unsafe.Pointer, a4 unsafe.Pointer) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = a3
+		_c0_hf.Pins[1] = a4
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, uintptr(a3), uintptr(a4)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = a3
+		_c0_hf.Pins[1] = a4
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(a4)))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, uintptr(a3)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_WWWW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+	return c0rt.ReenterGP6(uintptr(msgSend), id, sel, a0, a1, a2, a3)
+}
+
+func msgW_WWWWW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr {
+	return c0rt.ReenterGP7(uintptr(msgSend), id, sel, a0, a1, a2, a3, a4)
+}
+
+func msgW_WWWWWW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr) uintptr {
+	return c0rt.ReenterGP8(uintptr(msgSend), id, sel, a0, a1, a2, a3, a4, a5)
+}
+
+func msgW_WWWWWWWWWW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a6))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a7))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a8))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a9))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, a3, a4, a5}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a6))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a7))
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(a8))
+		c0rt.WriteU64(_c0_bp, 40, 8, uint64(a9))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, a2, a3}, Stack: _c0_bp, StackSz: 48}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgW_Words2(id uintptr, sel uintptr, a0 Words2) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8))}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgWords3_W(id uintptr, sel uintptr, a0 uintptr) Words3 {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel, a0}, SRet: _c0_bp}
+		_c0_hf.Exec()
+		_c0_ret := *(*Words3)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel, a0}}
+		_c0_hf.Exec()
+		_c0_ret := *(*Words3)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func superRange_(s *ObjCSuper, sel uintptr) NSRange {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(s)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel}}
+	_c0_hf.Exec()
+	_c0_ret := *(*NSRange)(unsafe.Pointer(&_c0_hf.GR[0]))
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func superRect_(s *ObjCSuper, sel uintptr) CGRect {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2Big), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2Big), GP: [8]uintptr{uintptr(_c0_bp), uintptr(unsafe.Pointer(s)), sel}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func superRect_RangeP(s *ObjCSuper, sel uintptr, a0 NSRange, a1 unsafe.Pointer) CGRect {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Pins[1] = a1
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2Big), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)), uintptr(a1)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Pins[1] = a1
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2Big), GP: [8]uintptr{uintptr(_c0_bp), uintptr(unsafe.Pointer(s)), sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)), uintptr(a1)}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func superRect_W(s *ObjCSuper, sel uintptr, a0 uintptr) CGRect {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2Big), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, a0}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(unsafe.Pointer(&_c0_hf.FR[0]))
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2Big), GP: [8]uintptr{uintptr(_c0_bp), uintptr(unsafe.Pointer(s)), sel, a0}}
+		_c0_hf.Exec()
+		_c0_ret := *(*CGRect)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func superV_(s *ObjCSuper, sel uintptr) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(s)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func superV_Doubles6(s *ObjCSuper, sel uintptr, a0 Doubles6) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 48)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, uintptr(_c0_bp)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 48)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel}, Stack: _c0_bp, StackSz: 48}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func superV_Point(s *ObjCSuper, sel uintptr, a0 CGPoint) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func superV_RectW(s *ObjCSuper, sel uintptr, a0 CGRect, a1 uintptr) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, a1}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func superV_Size(s *ObjCSuper, sel uintptr, a0 CGSize) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func superV_Transform3D(s *ObjCSuper, sel uintptr, a0 Transform3D) {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 128)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, uintptr(_c0_bp)}}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 128)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel}, Stack: _c0_bp, StackSz: 128}
+		_c0_hf.Exec()
+		c0rt.Release(_c0_hf)
+	}
+}
+
+func superV_W(s *ObjCSuper, sel uintptr, a0 uintptr) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(s)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, a0}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func superV_WW(s *ObjCSuper, sel uintptr, a0 uintptr, a1 uintptr) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(s)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, a0, a1}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func superW_(s *ObjCSuper, sel uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(s)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func superW_PointW(s *ObjCSuper, sel uintptr, a0 CGPoint, a1 uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), Flags: c0rt.FlagsXMM(2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, a1}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func superW_Rect(s *ObjCSuper, sel uintptr, a0 CGRect) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 16, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 24, 8)}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = unsafe.Pointer(s)
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 32)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func superW_W(s *ObjCSuper, sel uintptr, a0 uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(s)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, a0}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func superW_WRangeW(s *ObjCSuper, sel uintptr, a0 uintptr, a1 NSRange, a2 uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(s)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, a0, uintptr(c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8)), a2}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func superW_WW(s *ObjCSuper, sel uintptr, a0 uintptr, a1 uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(s)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, a0, a1}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func superW_WWW(s *ObjCSuper, sel uintptr, a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(s)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendSuper2), GP: [8]uintptr{uintptr(unsafe.Pointer(s)), sel, a0, a1, a2}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_DDW(id uintptr, sel uintptr, a0 float64, a1 float64, a2 uintptr) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a2}, [8]uint64{math.Float64bits(a0), math.Float64bits(a1)})
+	return _c0_gr
+}
+
+func msgW_WPointWDWWWWB8H16(id uintptr, sel uintptr, a0 uintptr, a1 CGPoint, a2 uintptr, a3 float64, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 bool, a9 uint16) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.WriteU64(_c0_bp, 0, 1, uint64(c0rt.Bool(a8)))
+		c0rt.WriteU64(_c0_bp, 2, 2, uint64(uintptr(a9)))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a2, a4, a5, a6, a7}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8), math.Float64bits(a3)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a6))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a7))
+		c0rt.WriteU64(_c0_bp, 16, 4, uint64(c0rt.Bool(a8)))
+		c0rt.WriteU64(_c0_bp, 24, 4, uint64(uintptr(a9)))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(3), GP: [8]uintptr{id, sel, a0, a2, a4, a5}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a1), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a1), 8, 8), math.Float64bits(a3)}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func msgWords3_(id uintptr, sel uintptr) Words3 {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel}, SRet: _c0_bp}
+		_c0_hf.Exec()
+		_c0_ret := *(*Words3)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel}}
+		_c0_hf.Exec()
+		_c0_ret := *(*Words3)(_c0_bp)
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func selRegisterName(name *byte) uintptr {
+	_c0_r := c0rt.GP1(uintptr(selRegisterNameFn), uintptr(unsafe.Pointer(name)))
+	runtime.KeepAlive(name)
+	return _c0_r
+}
+
+func objcGetClass(name *byte) uintptr {
+	_c0_r := c0rt.GP1(uintptr(objcGetClassFn), uintptr(unsafe.Pointer(name)))
+	runtime.KeepAlive(name)
+	return _c0_r
+}
+
+func objcGetProtocol(name *byte) uintptr {
+	_c0_r := c0rt.GP1(uintptr(objcGetProtocolFn), uintptr(unsafe.Pointer(name)))
+	runtime.KeepAlive(name)
+	return _c0_r
+}
+
+func classGetSuperclass(class uintptr) uintptr { return c0rt.GP1(uintptr(classGetSuperclassFn), class) }
+
+func objcAllocateClassPair(super uintptr, name *byte, extra uintptr) uintptr {
+	_c0_r := c0rt.GP3(uintptr(objcAllocateClassPairFn), super, uintptr(unsafe.Pointer(name)), extra)
+	runtime.KeepAlive(name)
+	return _c0_r
+}
+
+func objcRegisterClassPair(class uintptr) { c0rt.GP1(uintptr(objcRegisterClassPairFn), class) }
+
+func classAddMethod(class uintptr, sel uintptr, imp uintptr, types *byte) bool {
+	_c0_r := c0rt.GP4(uintptr(classAddMethodFn), class, sel, imp, uintptr(unsafe.Pointer(types)))
+	runtime.KeepAlive(types)
+	return uint8(_c0_r) != 0
+}
+
+func classAddProtocol(class uintptr, protocol uintptr) bool {
+	return uint8(c0rt.GP2(uintptr(classAddProtocolFn), class, protocol)) != 0
+}
+
+func classGetInstanceMethod(class uintptr, sel uintptr) uintptr {
+	return c0rt.GP2(uintptr(classGetInstanceMethodFn), class, sel)
+}
+
+func methodGetTypeEncoding(method uintptr) unsafe.Pointer {
+	_c0_f := c0rt.Frame{Fn: uintptr(methodGetTypeEncodingFn), GP: [8]uintptr{method}}
+	_c0_f.Exec()
+	return _c0_f.RetPtr()
+}
+
+func selGetName(sel uintptr) unsafe.Pointer {
+	_c0_f := c0rt.Frame{Fn: uintptr(selGetNameFn), GP: [8]uintptr{sel}}
+	_c0_f.Exec()
+	return _c0_f.RetPtr()
+}
+
+func classGetName(class uintptr) unsafe.Pointer {
+	_c0_f := c0rt.Frame{Fn: uintptr(classGetNameFn), GP: [8]uintptr{class}}
+	_c0_f.Exec()
+	return _c0_f.RetPtr()
+}
+
+func impImplementationWithBlock(block unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP1(uintptr(impImplementationWithBlockFn), uintptr(block))
+	runtime.KeepAlive(block)
+	return _c0_r
+}
+
+func blockCopy(block unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP1(uintptr(blockCopyFn), uintptr(block))
+	runtime.KeepAlive(block)
+	return _c0_r
+}
+
+func blockRelease(block uintptr) { c0rt.ReenterGP1(uintptr(blockReleaseFn), block) }
 
 type _c0_cbframe_rootHitTestCB struct {
 	_   structs.HostLayout

@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -55,10 +56,10 @@ func authPresenter() objc.ID {
 	authPresenterOnce.Do(func() {
 		authPresenterVal = func() objc.ID {
 			var protocols []*objc.Protocol
-			if p := objc.GetProtocol("ASWebAuthenticationPresentationContextProviding"); p != nil {
+			if p := ffi.GetProtocol("ASWebAuthenticationPresentationContextProviding"); p != nil {
 				protocols = append(protocols, p)
 			}
-			return objc.ID(RegisterClass("NsgoAuthPresenter", Class("NSObject"), protocols, []objc.MethodDef{
+			return ffi.GetID(objc.ID(RegisterClass("NsgoAuthPresenter", Class("NSObject"), protocols, []objc.MethodDef{
 				{Cmd: sel("presentationAnchorForWebAuthenticationSession:"), Fn: func(_ objc.ID, _ objc.SEL, session objc.ID) objc.ID {
 					for _, a := range webAuths {
 						if a.session == session {
@@ -67,7 +68,7 @@ func authPresenter() objc.ID {
 					}
 					return 0
 				}},
-			})).Send(sel("new"))
+			})), sel("new"))
 		}()
 	})
 	return authPresenterVal
@@ -106,13 +107,13 @@ func HandleAuthSession(id uint32, r driver.AuthRequest, anchor func() objc.ID, d
 		delete(webAuths, id)
 		if a != nil && a.session != 0 {
 			// The completion handler then runs with a cancel, which the core no longer hears.
-			a.session.Send(sel("cancel"))
+			ffi.Send(a.session, sel("cancel"))
 		}
 	}
 }
 
 func openWebAuth(id uint32, a *webAuth, rawURL string, dispatch func(driver.Event)) {
-	u := objc.ID(Class("NSURL")).Send(sel("URLWithString:"), NSString(rawURL))
+	u := ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("URLWithString:"), NSString(rawURL))
 	if u == 0 {
 		delete(webAuths, id)
 		dispatch(driver.AuthEnd(id, driver.AuthFailed, "the authorization URL is not one Foundation reads"))
@@ -121,10 +122,10 @@ func openWebAuth(id uint32, a *webAuth, rawURL string, dispatch func(driver.Even
 	done := objcblock.New(func(_ objc.Block, callback, failure objc.ID) {
 		// Read the answer here, as it is gone by the time the main thread runs.
 		ev := driver.Event{Kind: driver.EventAuthSession, Count: id, Data: &driver.AuthEvent{Phase: driver.AuthEnded,
-			Callback: GoString(callback.Send(sel("absoluteString")))}}
+			Callback: GoString(ffi.GetID(callback, sel("absoluteString")))}}
 		if callback == 0 {
-			ev = driver.AuthEnd(id, driver.AuthFailed, GoString(failure.Send(sel("localizedDescription"))))
-			if failure != 0 && objc.Send[int](failure, sel("code")) == webAuthCanceledLogin && GoString(failure.Send(sel("domain"))) == webAuthErrorDomain {
+			ev = driver.AuthEnd(id, driver.AuthFailed, GoString(ffi.GetID(failure, sel("localizedDescription"))))
+			if failure != 0 && ffi.GetInt(failure, sel("code")) == webAuthCanceledLogin && GoString(ffi.GetID(failure, sel("domain"))) == webAuthErrorDomain {
 				ev = driver.AuthEnd(id, driver.AuthCancelled, "")
 			}
 		}
@@ -132,7 +133,7 @@ func openWebAuth(id uint32, a *webAuth, rawURL string, dispatch func(driver.Even
 			if webAuths[id] == a {
 				delete(webAuths, id)
 			}
-			a.session.Send(selRelease)
+			ffi.Send(a.session, selRelease)
 			dispatch(ev)
 		})
 	})
@@ -146,11 +147,11 @@ func openWebAuth(id uint32, a *webAuth, rawURL string, dispatch func(driver.Even
 			return
 		}
 	}
-	session := objc.ID(Class("ASWebAuthenticationSession")).Send(sel("alloc"))
+	session := ffi.GetID(objc.ID(Class("ASWebAuthenticationSession")), sel("alloc"))
 	if callback != 0 {
-		session = session.Send(sel("initWithURL:callback:completionHandler:"), u, callback, done)
+		session = ffi.GetIDOfIDIDBlock(session, sel("initWithURL:callback:completionHandler:"), u, callback, done)
 	} else {
-		session = session.Send(sel("initWithURL:callbackURLScheme:completionHandler:"), u, NSString(a.request.Scheme), done)
+		session = ffi.GetIDOfIDIDBlock(session, sel("initWithURL:callbackURLScheme:completionHandler:"), u, NSString(a.request.Scheme), done)
 	}
 	if session == 0 {
 		delete(webAuths, id)
@@ -158,12 +159,12 @@ func openWebAuth(id uint32, a *webAuth, rawURL string, dispatch func(driver.Even
 		return
 	}
 	a.session = session
-	session.Send(sel("setPresentationContextProvider:"), authPresenter())
-	session.Send(sel("setPrefersEphemeralWebBrowserSession:"), a.request.Ephemeral)
-	if !objc.Send[bool](session, sel("start")) {
+	ffi.SendID(session, sel("setPresentationContextProvider:"), authPresenter())
+	ffi.SendBool(session, sel("setPrefersEphemeralWebBrowserSession:"), a.request.Ephemeral)
+	if !ffi.GetBool(session, sel("start")) {
 		// A session that does not start never calls its completion handler.
 		delete(webAuths, id)
-		session.Send(selRelease)
+		ffi.Send(session, selRelease)
 		dispatch(driver.AuthEnd(id, driver.AuthFailed, "ASWebAuthenticationSession did not start: the app may be in the background, or no window presents it"))
 	}
 }
@@ -174,5 +175,5 @@ func httpsAuthCallback(request driver.AuthRequest) objc.ID {
 	if err != nil {
 		return 0
 	}
-	return objc.ID(Class("ASWebAuthenticationSessionCallback")).Send(sel("callbackWithHTTPSHost:path:"), NSString(u.Host), NSString(u.Path))
+	return ffi.GetIDOfIDID(objc.ID(Class("ASWebAuthenticationSessionCallback")), sel("callbackWithHTTPSHost:path:"), NSString(u.Host), NSString(u.Path))
 }

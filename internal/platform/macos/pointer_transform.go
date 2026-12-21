@@ -5,10 +5,9 @@ package macos
 import (
 	"math"
 
-	"github.com/ebitengine/purego/objc"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // pointerMatrix is the transform v's layer shows now, around its top left, with its parent's perspective.
@@ -17,7 +16,7 @@ func (v *view) pointerMatrix() driver.Matrix3D {
 		// A parent's perspective leaves an untransformed plane where it is.
 		return driver.Identity3D
 	}
-	m := apple.PointerMatrix(v.native.Send(selLayer))
+	m := apple.PointerMatrix(ffi.GetID(v.native, selLayer))
 	if p := v.up; p != nil {
 		f := v.nativeFrame()
 		m = driver.ChildPerspective(p.viewStyle().ChildPerspective, p.frame.Size, f.Origin).Mul(m)
@@ -32,7 +31,7 @@ func (v *view) windowPoint(at apple.CGPoint) apple.CGPoint {
 		p = parent.windowPoint(at)
 		// An overlay's panel holds it in its root view's coordinates.
 		if !adopted(v) {
-			p = objc.Send[apple.CGPoint](v.native.Send(selSuperview), selConvertPoint, p, parent.native)
+			p = ffi.GetPointOfPointID(ffi.GetID(v.native, selSuperview), selConvertPoint, p, parent.native)
 		}
 		f := v.nativeFrame()
 		p.X -= float64(f.Origin.X)

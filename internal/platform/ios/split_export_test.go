@@ -6,6 +6,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // SplitState is what a test reads of the surface's one split view.
@@ -42,7 +43,7 @@ func Split() SplitState {
 	onMainSync(func() {
 		var sp *splitView
 		for _, s := range splitsOf {
-			if s.controller != 0 && s.holder.Send(sel("window")) != 0 {
+			if s.controller != 0 && ffi.GetID(s.holder, sel("window")) != 0 {
 				sp = s
 			}
 		}
@@ -51,22 +52,22 @@ func Split() SplitState {
 		}
 		c := sp.controller
 		st.Found = true
-		st.Collapsed = objc.Send[bool](c, sel("isCollapsed"))
-		st.DisplayMode = objc.Send[int](c, sel("displayMode"))
-		st.Pages = int(objc.Send[uint](sp.compactNav.Send(sel("viewControllers")), sel("count")))
+		st.Collapsed = ffi.GetBool(c, sel("isCollapsed"))
+		st.DisplayMode = ffi.GetInt(c, sel("displayMode"))
+		st.Pages = int(ffi.GetUint(ffi.GetID(sp.compactNav, sel("viewControllers")), sel("count")))
 		st.Adopted = true
 		for _, at := range sp.columnsShown() {
 			v := sp.s.viewOf(sp.boxes[at])
-			if v == nil || v.native.Send(selSuperview) != sp.containers[sp.host(at)] {
+			if v == nil || ffi.GetID(v.native, selSuperview) != sp.containers[sp.host(at)] {
 				st.Adopted = false
 			}
 		}
 		for i, name := range []string{"minimum%sColumnWidth", "preferred%sColumnWidth", "maximum%sColumnWidth"} {
-			st.Primary[i] = objc.Send[float64](c, sel(sprintf(name, "Primary")))
-			st.Supplementary[i] = objc.Send[float64](c, sel(sprintf(name, "Supplementary")))
+			st.Primary[i] = ffi.GetFloat(c, sel(sprintf(name, "Primary")))
+			st.Supplementary[i] = ffi.GetFloat(c, sel(sprintf(name, "Supplementary")))
 		}
 		if sp.item != 0 {
-			st.ButtonLabel = apple.GoString(sp.item.Send(sel("accessibilityLabel")))
+			st.ButtonLabel = apple.GoString(ffi.GetID(sp.item, sel("accessibilityLabel")))
 		}
 		if sp.button != nil && sp.button.bar != nil {
 			st.Button = sp.button.bar.config.Title
@@ -80,7 +81,7 @@ func Split() SplitState {
 		st.Reported = sp.reported
 		var count func(objc.ID)
 		count = func(v objc.ID) {
-			if objc.Send[bool](v, sel("isKindOfClass:"), apple.Class("UINavigationBar")) && !objc.Send[bool](v, sel("isHidden")) {
+			if ffi.GetBoolOfClass(v, sel("isKindOfClass:"), apple.Class("UINavigationBar")) && !ffi.GetBool(v, sel("isHidden")) {
 				if bars[v] == nil {
 					st.Bars++
 				}
@@ -89,7 +90,7 @@ func Split() SplitState {
 				count(sub)
 			}
 		}
-		count(c.Send(sel("view")))
+		count(ffi.GetID(c, sel("view")))
 	})
 	return st
 }
@@ -99,7 +100,7 @@ func SplitToggleSidebar() {
 	onMainSync(func() {
 		for _, sp := range splitsOf {
 			if sp.item != 0 {
-				sp.item.Send(sel("target")).Send(sel("nsgoToggleSidebar:"), sp.item)
+				ffi.SendID(ffi.GetID(sp.item, sel("target")), sel("nsgoToggleSidebar:"), sp.item)
 				return
 			}
 		}

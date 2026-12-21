@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Gestures, as NSH's touch.rs gates pans: a view's pan is a recognizer of
@@ -87,10 +88,10 @@ func registerGestures() {
 		// Recognizers on the same view (pinch, rotation) go on with it, and
 		// so does the pan of a scroll view handing off to it.
 		{Cmd: sel("canPreventGestureRecognizer:"), Fn: func(self objc.ID, _ objc.SEL, other objc.ID) bool {
-			return self.Send(selView) != other.Send(selView) && !gates[self].sharesWith(other)
+			return ffi.GetID(self, selView) != ffi.GetID(other, selView) && !gates[self].sharesWith(other)
 		}},
 		{Cmd: sel("canBePreventedByGestureRecognizer:"), Fn: func(self objc.ID, cmd objc.SEL, other objc.ID) bool {
-			return !gates[self].sharesWith(other) && apple.SendSuper[bool](self, cmd, other)
+			return !gates[self].sharesWith(other) && apple.SuperGetBoolOfID(self, cmd, other)
 		}},
 	})
 }
@@ -104,17 +105,17 @@ func (g *panGate) handOff(touch objc.ID) {
 		return
 	}
 	scrollClass := apple.Class("UIScrollView")
-	for n := touch.Send(selView); n != 0 && n != g.view.native; n = n.Send(selSuperview) {
-		if !objc.Send[bool](n, selIsKindOf, scrollClass) || !objc.Send[bool](n, sel("isScrollEnabled")) {
+	for n := ffi.GetID(touch, selView); n != 0 && n != g.view.native; n = ffi.GetID(n, selSuperview) {
+		if !ffi.GetBoolOfClass(n, selIsKindOf, scrollClass) || !ffi.GetBool(n, sel("isScrollEnabled")) {
 			continue
 		}
-		size := objc.Send[apple.CGSize](n, sel("contentSize"))
-		if size.Height <= objc.Send[apple.CGRect](n, selBounds).Size.Height && !objc.Send[bool](n, sel("alwaysBounceVertical")) {
+		size := ffi.GetSize(n, sel("contentSize"))
+		if size.Height <= ffi.GetRect(n, selBounds).Size.Height && !ffi.GetBool(n, sel("alwaysBounceVertical")) {
 			continue
 		}
-		in := objc.Send[edgeInsets](n, sel("adjustedContentInset"))
-		g.scroll = n.Send(sel("retain"))
-		g.offset = driver.Points(max(objc.Send[apple.CGPoint](n, selContentOffset).Y+in.Top, 0))
+		in := getEdgeInsets(n, sel("adjustedContentInset"))
+		g.scroll = ffi.GetID(n, sel("retain"))
+		g.offset = driver.Points(max(ffi.GetPoint(n, selContentOffset).Y+in.Top, 0))
 		handoffs[g.scroll] = g
 		return
 	}
@@ -124,7 +125,7 @@ func (g *panGate) handOff(touch objc.ID) {
 func (g *panGate) release() {
 	g.active = false
 	if g.finger != 0 {
-		g.finger.Send(selRelease)
+		ffi.Send(g.finger, selRelease)
 		g.finger = 0
 	}
 	g.endHandoff()
@@ -142,7 +143,7 @@ func forgetGate(r objc.ID) {
 func (g *panGate) endHandoff() {
 	if g.scroll != 0 {
 		delete(handoffs, g.scroll)
-		g.scroll.Send(selRelease)
+		ffi.Send(g.scroll, selRelease)
 		g.scroll, g.consuming = 0, false
 	}
 }
@@ -150,7 +151,7 @@ func (g *panGate) endHandoff() {
 // sharesWith reports whether other is the pan of the scroll view the
 // gate shares a drag with.
 func (g *panGate) sharesWith(other objc.ID) bool {
-	return g != nil && g.scroll != 0 && g.scroll.Send(selPanRecognizer) == other
+	return g != nil && g.scroll != 0 && ffi.GetID(g.scroll, selPanRecognizer) == other
 }
 
 // pinTop keeps a scroll view handing a drag off at its top while the
@@ -161,10 +162,10 @@ func pinTop(scroll objc.ID) bool {
 	if g == nil || !g.consuming {
 		return false
 	}
-	at := objc.Send[apple.CGPoint](scroll, selContentOffset)
-	top := -objc.Send[edgeInsets](scroll, sel("adjustedContentInset")).Top
+	at := ffi.GetPoint(scroll, selContentOffset)
+	top := -getEdgeInsets(scroll, sel("adjustedContentInset")).Top
 	if at.Y != top {
-		scroll.Send(sel("setContentOffset:"), apple.CGPoint{X: at.X, Y: top})
+		ffi.SendPoint(scroll, sel("setContentOffset:"), apple.CGPoint{X: at.X, Y: top})
 	}
 	return true
 }
@@ -187,7 +188,7 @@ func gestureMethods() []objc.MethodDef {
 				if v := views[self]; v != nil && v.hand != nil && (r == v.hand.pan || other == v.hand.pan) {
 					return false
 				}
-				return other.Send(selView) == self
+				return ffi.GetID(other, selView) == self
 			}},
 		// OnWheel takes scrolls before outer UIScrollViews, while an inner UIScrollView takes its own first.
 		{Cmd: sel("gestureRecognizerShouldBegin:"), Fn: wheelShouldBegin},
@@ -208,11 +209,11 @@ func wheelShouldBegin(self objc.ID, _ objc.SEL, r objc.ID) bool {
 	if r == v.scrolls && !driver.TakesWheel(v.events, v.viewProps(), true) {
 		return false
 	}
-	at := objc.Send[apple.CGPoint](r, selLocationInView, self)
-	hit := self.Send(sel("hitTest:withEvent:"), at, objc.ID(0))
+	at := ffi.GetPointOfID(r, selLocationInView, self)
+	hit := ffi.GetIDOfPointID(self, sel("hitTest:withEvent:"), at, objc.ID(0))
 	scrollClass := apple.Class("UIScrollView")
-	for n := hit; n != 0 && n != self; n = n.Send(selSuperview) {
-		if objc.Send[bool](n, selIsKindOf, scrollClass) && objc.Send[bool](n, sel("isScrollEnabled")) {
+	for n := hit; n != 0 && n != self; n = ffi.GetID(n, selSuperview) {
+		if ffi.GetBoolOfClass(n, selIsKindOf, scrollClass) && ffi.GetBool(n, sel("isScrollEnabled")) {
 			return false
 		}
 	}
@@ -235,14 +236,14 @@ func (v *view) wheelAnswer(self, r objc.ID) bool {
 
 // wheelEvent is the EventWheel scroll-only pan r of v's native view self reports in state, taking the translation it moved by since.
 func (v *view) wheelEvent(self, r objc.ID, state int) (driver.Event, bool) {
-	at := objc.Send[apple.CGPoint](r, selLocationInView, self)
-	page := objc.Send[apple.CGPoint](r, selLocationInView, v.surface.native)
-	t := objc.Send[apple.CGPoint](r, sel("translationInView:"), self)
-	r.Send(sel("setTranslation:inView:"), apple.CGPoint{}, self)
+	at := ffi.GetPointOfID(r, selLocationInView, self)
+	page := ffi.GetPointOfID(r, selLocationInView, v.surface.native)
+	t := ffi.GetPointOfID(r, sel("translationInView:"), self)
+	ffi.SendPointID(r, sel("setTranslation:inView:"), apple.CGPoint{}, self)
 	continuous := r == v.scrolls
 	var vel driver.Point
 	if continuous && state == stateEnded {
-		raw := objc.Send[apple.CGPoint](r, sel("velocityInView:"), self)
+		raw := ffi.GetPointOfID(r, sel("velocityInView:"), self)
 		vel = driver.Point{X: driver.Points(raw.X), Y: driver.Points(raw.Y)}
 	}
 	return wheelGestureEvent(
@@ -252,7 +253,7 @@ func (v *view) wheelEvent(self, r objc.ID, state int) (driver.Event, bool) {
 		driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)},
 		driver.Point{X: driver.Points(t.X), Y: driver.Points(t.Y)},
 		vel,
-		apple.Modifiers(objc.Send[uint](r, sel("modifierFlags"))),
+		apple.Modifiers(ffi.GetUint(r, sel("modifierFlags"))),
 	)
 }
 
@@ -263,11 +264,11 @@ func wheelHoldsBack(self objc.ID, _ objc.SEL, r, other objc.ID) bool {
 	if v == nil || (r != v.scrolls && r != v.notches) {
 		return false
 	}
-	scroll := other.Send(selView)
-	if scroll == 0 || scroll == self || !objc.Send[bool](scroll, selIsKindOf, apple.Class("UIScrollView")) {
+	scroll := ffi.GetID(other, selView)
+	if scroll == 0 || scroll == self || !ffi.GetBoolOfClass(scroll, selIsKindOf, apple.Class("UIScrollView")) {
 		return false
 	}
-	return scroll.Send(selPanRecognizer) == other && objc.Send[bool](self, sel("isDescendantOfView:"), scroll)
+	return ffi.GetID(scroll, selPanRecognizer) == other && ffi.GetBoolOfID(self, sel("isDescendantOfView:"), scroll)
 }
 
 // setGestures adds and removes v's recognizers for the gestures m follows.
@@ -278,10 +279,10 @@ func (v *view) setGestures(m driver.EventMask) {
 			if *r = make(); *r == 0 {
 				return
 			}
-			v.native.Send(sel("addGestureRecognizer:"), *r)
-			(*r).Send(selRelease)
+			ffi.SendID(v.native, sel("addGestureRecognizer:"), *r)
+			ffi.Send((*r), selRelease)
 		case !want && *r != 0:
-			v.native.Send(sel("removeGestureRecognizer:"), *r)
+			ffi.SendID(v.native, sel("removeGestureRecognizer:"), *r)
 			forgetGate(*r)
 			*r = 0
 		}
@@ -295,23 +296,23 @@ func (v *view) setGestures(m driver.EventMask) {
 		if action == 0 {
 			target = 0
 		}
-		return objc.ID(class).Send(selAlloc).Send(sel("initWithTarget:action:"), target, a)
+		return ffi.GetIDOfIDSel(ffi.GetID(objc.ID(class), selAlloc), sel("initWithTarget:action:"), target, a)
 	}
 	toggle(m.Has(driver.EventPan), &v.pan, func() objc.ID {
 		r := newRecognizer(classPanGate, selPanAction)
 		// The views below keep their touches until the pan activates.
-		r.Send(sel("setDelaysTouchesEnded:"), false)
+		ffi.SendBool(r, sel("setDelaysTouchesEnded:"), false)
 		gates[r] = &panGate{view: v}
 		return r
 	})
 	toggle(m.Has(driver.EventPinch), &v.pinch, func() objc.ID {
 		r := newRecognizer(apple.Class("UIPinchGestureRecognizer"), selPinchAction)
-		r.Send(selSetDeleg, v.native)
+		ffi.SendID(r, selSetDeleg, v.native)
 		return r
 	})
 	toggle(m.Has(driver.EventRotation), &v.rotation, func() objc.ID {
 		r := newRecognizer(apple.Class("UIRotationGestureRecognizer"), selRotateAction)
-		r.Send(selSetDeleg, v.native)
+		ffi.SendID(r, selSetDeleg, v.native)
 		return r
 	})
 	// UIScrollTypeMask: continuous (1<<1) for a trackpad, discrete (1<<0) for a wheel.
@@ -322,13 +323,13 @@ func (v *view) setGestures(m driver.EventMask) {
 				return 0
 			}
 			setMask := sel("setAllowedScrollTypesMask:")
-			if !objc.Send[bool](r, sel("respondsToSelector:"), setMask) {
-				r.Send(selRelease)
+			if !ffi.GetBoolOfSel(r, sel("respondsToSelector:"), setMask) {
+				ffi.Send(r, selRelease)
 				return 0
 			}
-			r.Send(setMask, mask)
-			r.Send(sel("setAllowedTouchTypes:"), objc.ID(apple.Class("NSArray")).Send(sel("array")))
-			r.Send(selSetDeleg, v.native)
+			ffi.SendInt(r, setMask, mask)
+			ffi.SendID(r, sel("setAllowedTouchTypes:"), ffi.GetID(objc.ID(apple.Class("NSArray")), sel("array")))
+			ffi.SendID(r, selSetDeleg, v.native)
 			return r
 		}
 	}
@@ -348,15 +349,15 @@ func hovered(self objc.ID, _ objc.SEL, r objc.ID) {
 	if v == nil {
 		return
 	}
-	at := objc.Send[apple.CGPoint](r, selLocationInView, self)
-	page := objc.Send[apple.CGPoint](r, selLocationInView, v.surface.native)
+	at := ffi.GetPointOfID(r, selLocationInView, self)
+	page := ffi.GetPointOfID(r, selLocationInView, v.surface.native)
 	ev := driver.Event{Point: driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)},
 		Page: driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)}}
 	report := func(kind driver.EventKind) {
 		ev.Kind = kind
 		v.report(ev)
 	}
-	switch objc.Send[int](r, selState) {
+	switch ffi.GetInt(r, selState) {
 	case stateBegan:
 		report(driver.EventMouseEnter)
 		fallthrough
@@ -371,9 +372,9 @@ func (g *panGate) updateLocations() {
 	if g.finger == 0 || g.view == nil || g.view.surface == nil {
 		return
 	}
-	local := objc.Send[apple.CGPoint](g.finger, selLocationInView, g.view.native)
-	page := objc.Send[apple.CGPoint](g.finger, selLocationInView, g.view.surface.native)
-	win := objc.Send[apple.CGPoint](g.finger, selLocationInView, objc.ID(0))
+	local := ffi.GetPointOfID(g.finger, selLocationInView, g.view.native)
+	page := ffi.GetPointOfID(g.finger, selLocationInView, g.view.surface.native)
+	win := ffi.GetPointOfID(g.finger, selLocationInView, objc.ID(0))
 	g.local = driver.Point{X: driver.Points(local.X), Y: driver.Points(local.Y)}
 	g.page = driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)}
 	g.screen = driver.Point{X: driver.Points(win.X), Y: driver.Points(win.Y)}
@@ -407,7 +408,7 @@ func panned(self objc.ID, _ objc.SEL, r objc.ID) {
 	if g == nil {
 		return
 	}
-	phase, nextActive, ok := panGatePhase(objc.Send[int](r, selState), g.active)
+	phase, nextActive, ok := panGatePhase(ffi.GetInt(r, selState), g.active)
 	if !ok {
 		return
 	}
@@ -424,13 +425,13 @@ func gateBegan(self objc.ID, _ objc.SEL, touches, _ objc.ID) {
 	if g == nil || g.finger != 0 {
 		return
 	}
-	touch := touches.Send(selAnyObject)
-	g.finger = touch.Send(sel("retain"))
-	g.pointer = touchPointerKind(objc.Send[int](touch, selType))
-	g.start = objc.Send[apple.CGPoint](touch, selLocationInView, objc.ID(0))
+	touch := ffi.GetID(touches, selAnyObject)
+	g.finger = ffi.GetID(touch, sel("retain"))
+	g.pointer = touchPointerKind(ffi.GetInt(touch, selType))
+	g.start = ffi.GetPointOfID(touch, selLocationInView, objc.ID(0))
 	g.at, g.local, g.page, g.screen, g.velocity = driver.Point{}, driver.Point{}, driver.Point{}, driver.Point{}, driver.Point{}
 	g.active = false
-	g.time = objc.Send[float64](touch, selTimestamp)
+	g.time = ffi.GetFloat(touch, selTimestamp)
 	g.updateLocations()
 	g.handOff(touch)
 }
@@ -440,13 +441,13 @@ func gateMoved(self objc.ID, _ objc.SEL, _, _ objc.ID) {
 	if g == nil || g.finger == 0 {
 		return
 	}
-	state := objc.Send[int](self, selState)
+	state := ffi.GetInt(self, selState)
 	if state != statePossible && state != stateBegan && state != stateChanged {
 		return
 	}
-	at := objc.Send[apple.CGPoint](g.finger, selLocationInView, objc.ID(0))
+	at := ffi.GetPointOfID(g.finger, selLocationInView, objc.ID(0))
 	d := driver.Point{X: driver.Points(at.X - g.start.X), Y: driver.Points(at.Y - g.start.Y)}
-	now := objc.Send[float64](g.finger, selTimestamp)
+	now := ffi.GetFloat(g.finger, selTimestamp)
 	if dt := now - g.time; dt > 0 {
 		inst := driver.Point{X: (d.X - g.at.X) / driver.Points(dt), Y: (d.Y - g.at.Y) / driver.Points(dt)}
 		// Smoothed, so one uneven sample does not throw a flick.
@@ -457,13 +458,13 @@ func gateMoved(self objc.ID, _ objc.SEL, _, _ objc.ID) {
 	if state == statePossible {
 		switch g.view.activation.Decide(d) {
 		case 1:
-			self.Send(selSetState, stateBegan)
+			ffi.SendInt(self, selSetState, stateBegan)
 		case -1:
-			self.Send(selSetState, stateFailed)
+			ffi.SendInt(self, selSetState, stateFailed)
 		}
 		return
 	}
-	self.Send(selSetState, stateChanged)
+	ffi.SendInt(self, selSetState, stateChanged)
 }
 
 // handedOff is how far drag d moves the pan: past what the scroll view it
@@ -488,27 +489,27 @@ func gateLifted(self, touches objc.ID, how int) {
 	if !followed {
 		return
 	}
-	state := objc.Send[int](self, selState)
+	state := ffi.GetInt(self, selState)
 	if state != stateBegan && state != stateChanged {
-		self.Send(selSetState, stateFailed)
+		ffi.SendInt(self, selSetState, stateFailed)
 		return
 	}
 	// A drag that stopped before the finger lifted is no flick.
-	if objc.Send[float64](g.finger, selTimestamp)-g.time > 0.05 {
+	if ffi.GetFloat(g.finger, selTimestamp)-g.time > 0.05 {
 		g.velocity = driver.Point{}
 	}
 	g.updateLocations()
-	self.Send(selSetState, how)
+	ffi.SendInt(self, selSetState, how)
 }
 
 // gateHoldsBack reports whether other is the pan of a scroll view around
 // the gate's view.
 func gateHoldsBack(self objc.ID, _ objc.SEL, other objc.ID) bool {
-	view, scroll := self.Send(selView), other.Send(selView)
-	if view == 0 || scroll == 0 || !objc.Send[bool](scroll, sel("isKindOfClass:"), apple.Class("UIScrollView")) {
+	view, scroll := ffi.GetID(self, selView), ffi.GetID(other, selView)
+	if view == 0 || scroll == 0 || !ffi.GetBoolOfClass(scroll, sel("isKindOfClass:"), apple.Class("UIScrollView")) {
 		return false
 	}
-	return scroll.Send(sel("panGestureRecognizer")) == other && objc.Send[bool](view, sel("isDescendantOfView:"), scroll)
+	return ffi.GetID(scroll, sel("panGestureRecognizer")) == other && ffi.GetBoolOfID(view, sel("isDescendantOfView:"), scroll)
 }
 
 // transformed reports a pinch's scale or a rotation's angle (value)
@@ -519,7 +520,7 @@ func transformed(self, r objc.ID, kind driver.EventKind, value objc.SEL) {
 		return
 	}
 	var phase driver.GesturePhase
-	switch objc.Send[int](r, selState) {
+	switch ffi.GetInt(r, selState) {
 	case stateBegan:
 		phase = driver.GestureBegan
 	case stateChanged:
@@ -531,11 +532,11 @@ func transformed(self, r objc.ID, kind driver.EventKind, value objc.SEL) {
 	default:
 		return
 	}
-	ev := driver.Event{Kind: kind, Phase: phase, Value: float32(objc.Send[float64](r, value)),
-		Velocity: driver.Point{X: driver.Points(objc.Send[float64](r, sel("velocity")))}}
+	ev := driver.Event{Kind: kind, Phase: phase, Value: float32(ffi.GetFloat(r, value)),
+		Velocity: driver.Point{X: driver.Points(ffi.GetFloat(r, sel("velocity")))}}
 	if kind == driver.EventPinch {
-		at := objc.Send[apple.CGPoint](r, selLocationInView, self)
-		touches := objc.Send[uint](r, sel("numberOfTouches"))
+		at := ffi.GetPointOfID(r, selLocationInView, self)
+		touches := ffi.GetUint(r, sel("numberOfTouches"))
 		v.pinchAt = pinchLocation(touches, driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)}, v.pinchAt)
 		ev.Point = v.pinchAt
 	}
@@ -551,7 +552,7 @@ func wheeled(self objc.ID, _ objc.SEL, r objc.ID) {
 	if v == nil {
 		return
 	}
-	state := objc.Send[int](r, selState)
+	state := ffi.GetInt(r, selState)
 	ev, ok := v.wheelEvent(self, r, state)
 	if state == stateBegan && v.wheelAsked == r {
 		// wheelAnswer reported the gesture's first event: what moved since is more of it.

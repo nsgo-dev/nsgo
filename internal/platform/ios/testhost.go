@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -99,10 +100,10 @@ func (host) Open(root func(cx *core.Scope) core.Node, o testhost.Options) (testh
 		// The tests run unattended, often minutes after the build began: Auto-Lock would lock a device and suspend the app mid-test.
 		pinAwake()
 		// A previous test may have resized its window. Each test starts with the scene's actual size again.
-		space := runner.window.Send(sel("windowScene")).Send(sel("coordinateSpace"))
-		runner.window.Send(selSetFrame, objc.Send[apple.CGRect](space, selBounds))
-		runner.window.Send(sel("layoutIfNeeded"))
-		runner.native.Send(sel("layoutIfNeeded"))
+		space := ffi.GetID(ffi.GetID(runner.window, sel("windowScene")), sel("coordinateSpace"))
+		ffi.SendRect(runner.window, selSetFrame, ffi.GetRect(space, selBounds))
+		ffi.Send(runner.window, sel("layoutIfNeeded"))
+		ffi.Send(runner.native, sel("layoutIfNeeded"))
 		runner.app = root
 		runner.startEngine(test)
 	})
@@ -129,8 +130,8 @@ func awaitActive() error {
 		var active bool
 		onMainSync(func() {
 			const stateActive = 0
-			app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-			active = objc.Send[int](app, sel("applicationState")) == stateActive
+			app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+			active = ffi.GetInt(app, sel("applicationState")) == stateActive
 		})
 		if active {
 			return nil

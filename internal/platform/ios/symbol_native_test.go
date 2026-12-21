@@ -4,11 +4,13 @@ package ios
 
 import (
 	"testing"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestNativeSymbolsMeasureOffTheMainThread(t *testing.T) {
@@ -40,21 +42,21 @@ func TestNativeSymbolViewShowsItsConfig(t *testing.T) {
 		config := driver.SymbolConfig{Name: "speaker.wave.3.fill", Mode: driver.SymbolHierarchical,
 			Colors: []driver.Color{driver.RGB(0xff0000)}, Size: 24, Weight: driver.FontWeightBold, Variable: true, Value: 0.5}
 		c.SetProp("symbol", config)
-		img := view.Send(sel("image"))
+		img := ffi.GetID(view, sel("image"))
 		if img == 0 {
 			t.Fatal("no image shown")
 		}
-		if view.Send(sel("preferredSymbolConfiguration")) == 0 {
+		if ffi.GetID(view, sel("preferredSymbolConfiguration")) == 0 {
 			t.Error("no symbol configuration")
 		}
 		var r, g, b, a float64
-		view.Send(sel("tintColor")).Send(sel("getRed:green:blue:alpha:"), &r, &g, &b, &a)
+		ffi.SendPtrPtrPtrPtr(ffi.GetID(view, sel("tintColor")), sel("getRed:green:blue:alpha:"), unsafe.Pointer(&r), unsafe.Pointer(&g), unsafe.Pointer(&b), unsafe.Pointer(&a))
 		if r < 0.99 || g > 0.01 {
 			t.Errorf("tint = %v %v %v, want red", r, g, b)
 		}
 		config.Name, config.Effect = "speaker.slash.fill", driver.SymbolPulse
 		c.SetProp("symbol", config)
-		if next := view.Send(sel("image")); next == 0 || next == img {
+		if next := ffi.GetID(view, sel("image")); next == 0 || next == img {
 			t.Error("the new name did not replace the image")
 		}
 		c.Command("play", driver.SymbolBounce)

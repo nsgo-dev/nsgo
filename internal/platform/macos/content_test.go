@@ -10,15 +10,16 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestTextContentLayerUsesRGBA8Format(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		s.env.PixelRatio = 2
 
 		const qc = "/System/Library/Frameworks/QuartzCore.framework/QuartzCore"
@@ -31,14 +32,14 @@ func TestTextContentLayerUsesRGBA8Format(t *testing.T) {
 		// Verify SetContentsFormatRGBA8 switches a layer back from RGBA16Float
 		// even on non-XDR displays where CALayer already defaults to RGBA8Uint.
 		if f16 := apple.Global(qc, "kCAContentsFormatRGBA16Float"); f16 != 0 {
-			probe := objc.ID(apple.Class("CALayer")).Send(selNew)
-			defer probe.Send(selRelease)
-			apple.Msg(probe, sel("setContentsFormat:"), uintptr(f16))
-			if got := apple.GoString(probe.Send(sel("contentsFormat"))); got == want {
+			probe := ffi.GetID(objc.ID(apple.Class("CALayer")), selNew)
+			defer ffi.Send(probe, selRelease)
+			ffi.SendID(probe, sel("setContentsFormat:"), f16)
+			if got := apple.GoString(ffi.GetID(probe, sel("contentsFormat"))); got == want {
 				t.Fatalf("probe layer did not accept RGBA16Float, stayed %q", got)
 			}
 			apple.SetContentsFormatRGBA8(probe)
-			if got := apple.GoString(probe.Send(sel("contentsFormat"))); got != want {
+			if got := apple.GoString(ffi.GetID(probe, sel("contentsFormat"))); got != want {
 				t.Fatalf("SetContentsFormatRGBA8 left contentsFormat = %q, want %q", got, want)
 			}
 		}
@@ -56,7 +57,7 @@ func TestTextContentLayerUsesRGBA8Format(t *testing.T) {
 		v.box = driver.Bounds{Size: size}
 		v.frame.Size = size
 		v.display()
-		if got := apple.GoString(v.contentLayer.Send(sel("contentsFormat"))); got != want {
+		if got := apple.GoString(ffi.GetID(v.contentLayer, sel("contentsFormat"))); got != want {
 			t.Fatalf("text contentLayer contentsFormat = %q, want %q", got, want)
 		}
 	})
@@ -65,10 +66,10 @@ func TestTextContentLayerUsesRGBA8Format(t *testing.T) {
 func TestScrolledOutCanvasReleasesItsContentsAndDrawsAgain(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		s.env.PixelRatio = 2
 		s.EnableCanvas()
 		scroll := s.create(driver.KindScroll, 1)
@@ -77,32 +78,32 @@ func TestScrolledOutCanvasReleasesItsContentsAndDrawsAgain(t *testing.T) {
 		defer s.delete(scroll, false)
 		defer s.delete(v, false)
 		v.up = scroll
-		scroll.childHost().Send(selAddSubview, v.native)
+		ffi.SendID(scroll.childHost(), selAddSubview, v.native)
 		scroll.frame.Size = driver.Size{Width: 40, Height: 40}
 		v.frame.Size = driver.Size{Width: 20, Height: 20}
 		canvases.Load().apply(s, v, driver.NewDrawing(nil).FillRect(0, 0, 20, 20))
 		layer := v.contentLayer
-		layer.Send(sel("displayIfNeeded"))
-		if layer.Send(sel("contents")) == 0 {
+		ffi.Send(layer, sel("displayIfNeeded"))
+		if ffi.GetID(layer, sel("contents")) == 0 {
 			t.Fatal("the visible canvas did not draw")
 		}
 
 		scroll.sc.at.Y = 40
 		s.revisit()
-		if layer.Send(sel("contents")) != 0 {
+		if ffi.GetID(layer, sel("contents")) != 0 {
 			t.Fatal("the offscreen canvas kept its backing store")
 		}
 		v.frame.Size.Height = 25
 		v.sizeContent()
-		layer.Send(sel("displayIfNeeded"))
-		if layer.Send(sel("contents")) != 0 {
+		ffi.Send(layer, sel("displayIfNeeded"))
+		if ffi.GetID(layer, sel("contents")) != 0 {
 			t.Fatal("resizing redrew an offscreen canvas")
 		}
 
 		scroll.sc.at.Y = 0
 		s.revisit()
-		layer.Send(sel("displayIfNeeded"))
-		if layer.Send(sel("contents")) == 0 {
+		ffi.Send(layer, sel("displayIfNeeded"))
+		if ffi.GetID(layer, sel("contents")) == 0 {
 			t.Fatal("the canvas did not redraw on returning to the viewport")
 		}
 	})
@@ -111,10 +112,10 @@ func TestScrolledOutCanvasReleasesItsContentsAndDrawsAgain(t *testing.T) {
 func TestZoomableScrollKeepsOffscreenCanvasBackingStore(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		s.env.PixelRatio = 2
 		s.EnableCanvas()
 		scroll := s.create(driver.KindScroll, 1)
@@ -123,7 +124,7 @@ func TestZoomableScrollKeepsOffscreenCanvasBackingStore(t *testing.T) {
 		defer s.delete(scroll, false)
 		defer s.delete(v, false)
 		v.up = scroll
-		scroll.childHost().Send(selAddSubview, v.native)
+		ffi.SendID(scroll.childHost(), selAddSubview, v.native)
 		scroll.frame.Size = driver.Size{Width: 40, Height: 40}
 		scroll.sc.config.MinZoomScale = 0.5
 		scroll.sc.config.MaxZoomScale = 2
@@ -132,8 +133,8 @@ func TestZoomableScrollKeepsOffscreenCanvasBackingStore(t *testing.T) {
 		v.frame = driver.Bounds{Origin: driver.Point{Y: 50}, Size: driver.Size{Width: 20, Height: 20}}
 		canvases.Load().apply(s, v, driver.NewDrawing(nil).FillRect(0, 0, 20, 20))
 		layer := v.contentLayer
-		layer.Send(sel("displayIfNeeded"))
-		if layer.Send(sel("contents")) == 0 {
+		ffi.Send(layer, sel("displayIfNeeded"))
+		if ffi.GetID(layer, sel("contents")) == 0 {
 			t.Fatal("the visible canvas did not draw")
 		}
 
@@ -142,8 +143,8 @@ func TestZoomableScrollKeepsOffscreenCanvasBackingStore(t *testing.T) {
 		s.revisit()
 		scroll.sc.zoom = 0.5
 		s.revisit()
-		layer.Send(sel("displayIfNeeded"))
-		if layer.Send(sel("contents")) == 0 {
+		ffi.Send(layer, sel("displayIfNeeded"))
+		if ffi.GetID(layer, sel("contents")) == 0 {
 			t.Fatal("zooming out revealed a canvas whose backing store was discarded at 1x")
 		}
 	})
@@ -152,10 +153,10 @@ func TestZoomableScrollKeepsOffscreenCanvasBackingStore(t *testing.T) {
 func TestDiscardedAnimatedCanvasFullRedrawsOnReturn(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		s.env.PixelRatio = 2
 		s.EnableCanvas()
 		scroll := s.create(driver.KindScroll, 1)
@@ -164,21 +165,21 @@ func TestDiscardedAnimatedCanvasFullRedrawsOnReturn(t *testing.T) {
 		defer s.delete(scroll, false)
 		defer s.delete(v, false)
 		v.up = scroll
-		scroll.childHost().Send(selAddSubview, v.native)
+		ffi.SendID(scroll.childHost(), selAddSubview, v.native)
 		scroll.frame.Size = driver.Size{Width: 40, Height: 40}
 		v.frame.Size = driver.Size{Width: 20, Height: 20}
 		canvases.Load().apply(s, v, driver.NewDrawing(nil).FillRect(0, 0, 10, 10))
 		layer := v.contentLayer
-		layer.Send(sel("displayIfNeeded"))
-		if layer.Send(sel("contents")) == 0 || len(v.played) == 0 {
+		ffi.Send(layer, sel("displayIfNeeded"))
+		if ffi.GetID(layer, sel("contents")) == 0 || len(v.played) == 0 {
 			t.Fatal("the visible canvas did not draw")
 		}
 
 		// Scroll offscreen: backing store is discarded and v becomes stale while v.played stays populated.
 		scroll.sc.at.Y = 40
 		s.revisit()
-		if layer.Send(sel("contents")) != 0 || !s.content.IsStale(v) {
-			t.Fatalf("offscreen canvas: contents=%v stale=%v, want 0 and true", layer.Send(sel("contents")), s.content.IsStale(v))
+		if ffi.GetID(layer, sel("contents")) != 0 || !s.content.IsStale(v) {
+			t.Fatalf("offscreen canvas: contents=%v stale=%v, want 0 and true", ffi.GetID(layer, sel("contents")), s.content.IsStale(v))
 		}
 
 		// Scroll back into view and invoke redrawAnimated before revisit() runs:
@@ -188,11 +189,11 @@ func TestDiscardedAnimatedCanvasFullRedrawsOnReturn(t *testing.T) {
 		if !s.content.IsDisplayed(v) {
 			t.Fatal("redrawAnimated did not re-register canvas in displayedContent")
 		}
-		if !apple.MsgBool(layer, sel("needsDisplayOnBoundsChange")) {
+		if !ffi.GetBool(layer, sel("needsDisplayOnBoundsChange")) {
 			t.Fatal("redrawAnimated left needsDisplayOnBoundsChange false")
 		}
-		layer.Send(sel("displayIfNeeded"))
-		if layer.Send(sel("contents")) == 0 {
+		ffi.Send(layer, sel("displayIfNeeded"))
+		if ffi.GetID(layer, sel("contents")) == 0 {
 			t.Fatal("redrawAnimated did not restore backing store")
 		}
 		s.revisit()
@@ -224,10 +225,10 @@ func attachOversizedText(t *testing.T, v *view, scale float64) driver.Size {
 func TestLargeTextClipsBackingStoreAndFollowsScroll(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		s.env.PixelRatio = 2
 
 		scroll := s.create(driver.KindScroll, 1)
@@ -236,21 +237,21 @@ func TestLargeTextClipsBackingStoreAndFollowsScroll(t *testing.T) {
 		defer s.delete(scroll, false)
 		defer s.delete(v, false)
 		v.up = scroll
-		scroll.childHost().Send(selAddSubview, v.native)
+		ffi.SendID(scroll.childHost(), selAddSubview, v.native)
 		scroll.frame.Size = driver.Size{Width: 680, Height: 320}
 
 		size := attachOversizedText(t, v, 2)
 
 		v.display()
 		layer := v.contentLayer
-		layer.Send(sel("displayIfNeeded"))
+		ffi.Send(layer, sel("displayIfNeeded"))
 		if !s.content.IsClipped(v) {
 			t.Fatal("oversized text view did not enter clippedContent mode")
 		}
-		if layer.Send(sel("contents")) == 0 {
+		if ffi.GetID(layer, sel("contents")) == 0 {
 			t.Fatal("clipped large text did not draw")
 		}
-		f0 := objc.Send[apple.CGRect](layer, sel("frame"))
+		f0 := ffi.GetRect(layer, sel("frame"))
 		if f0.Size.Width >= float64(size.Width) || f0.Size.Width > 680+apple.TextContentClipMargin+2 {
 			t.Fatalf("initial clipped width = %v (full %v)", f0.Size.Width, size.Width)
 		}
@@ -258,44 +259,44 @@ func TestLargeTextClipsBackingStoreAndFollowsScroll(t *testing.T) {
 		// Scroll within the 128pt margin: frame and display stay untouched.
 		scroll.sc.at.X = 60
 		s.revisit()
-		if objc.Send[bool](layer, sel("needsDisplay")) {
+		if ffi.GetBool(layer, sel("needsDisplay")) {
 			t.Fatal("within-margin scroll dirtied clipped text layer")
 		}
-		if f1 := objc.Send[apple.CGRect](layer, sel("frame")); f1 != f0 {
+		if f1 := ffi.GetRect(layer, sel("frame")); f1 != f0 {
 			t.Fatalf("within-margin scroll moved frame from %+v to %+v", f0, f1)
 		}
 
 		// Scroll past the margin: layer shifts to cover the new visible slice and redraws.
 		scroll.sc.at.X = 1000
 		s.revisit()
-		f2 := objc.Send[apple.CGRect](layer, sel("frame"))
+		f2 := ffi.GetRect(layer, sel("frame"))
 		if f2.Origin.X > 1000 || f2.Origin.X+f2.Size.Width < 1680 {
 			t.Fatalf("scrolled clipped frame %+v does not cover [1000, 1680]", f2)
 		}
-		if !objc.Send[bool](layer, sel("needsDisplay")) {
+		if !ffi.GetBool(layer, sel("needsDisplay")) {
 			t.Fatal("crossing clip margin did not schedule redraw")
 		}
-		layer.Send(sel("displayIfNeeded"))
-		if layer.Send(sel("contents")) == 0 {
+		ffi.Send(layer, sel("displayIfNeeded"))
+		if ffi.GetID(layer, sel("contents")) == 0 {
 			t.Fatal("shifted clipped text did not draw")
 		}
 
 		// Scroll offscreen: backing store is discarded.
 		scroll.sc.at.Y = size.Height + 200
 		s.revisit()
-		if layer.Send(sel("contents")) != 0 {
+		if ffi.GetID(layer, sel("contents")) != 0 {
 			t.Fatal("offscreen clipped text kept its backing store")
 		}
 
 		// Return onscreen at a different horizontal offset: immediately targets new slice.
 		scroll.sc.at = driver.Point{X: 2000, Y: 0}
 		s.revisit()
-		f3 := objc.Send[apple.CGRect](layer, sel("frame"))
+		f3 := ffi.GetRect(layer, sel("frame"))
 		if f3.Origin.X > 2000 || f3.Origin.X+f3.Size.Width < 2680 {
 			t.Fatalf("returned clipped frame %+v does not cover [2000, 2680]", f3)
 		}
-		layer.Send(sel("displayIfNeeded"))
-		if layer.Send(sel("contents")) == 0 {
+		ffi.Send(layer, sel("displayIfNeeded"))
+		if ffi.GetID(layer, sel("contents")) == 0 {
 			t.Fatal("returned clipped text did not draw")
 		}
 
@@ -307,7 +308,7 @@ func TestLargeTextClipsBackingStoreAndFollowsScroll(t *testing.T) {
 		if s.content.IsClipped(v) {
 			t.Fatal("oversized text under zoomable scroll view remained clipped at 1x")
 		}
-		f4 := objc.Send[apple.CGRect](layer, sel("frame"))
+		f4 := ffi.GetRect(layer, sel("frame"))
 		if f4.Size.Width < float64(size.Width) || f4.Size.Height < float64(size.Height) {
 			t.Fatalf("zoomable scroll frame = %+v, want full %+v", f4, size)
 		}
@@ -317,10 +318,10 @@ func TestLargeTextClipsBackingStoreAndFollowsScroll(t *testing.T) {
 func TestOverlayPanelOversizedTextPastOwnerWindowStaysUnclipped(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		s.env.PixelRatio = 2
 
 		root := s.create(driver.KindView, 1)
@@ -333,8 +334,8 @@ func TestOverlayPanelOversizedTextPastOwnerWindowStaysUnclipped(t *testing.T) {
 
 		overlay.up = root
 		v.up = overlay
-		root.childHost().Send(selAddSubview, overlay.native)
-		overlay.childHost().Send(selAddSubview, v.native)
+		ffi.SendID(root.childHost(), selAddSubview, overlay.native)
+		ffi.SendID(overlay.childHost(), selAddSubview, v.native)
 		root.frame.Size = driver.Size{Width: 300, Height: 200}
 		overlay.props = &driver.ViewProps{BeyondWindow: true}
 
@@ -346,14 +347,14 @@ func TestOverlayPanelOversizedTextPastOwnerWindowStaysUnclipped(t *testing.T) {
 		}
 		v.display()
 		layer := v.contentLayer
-		layer.Send(sel("displayIfNeeded"))
+		ffi.Send(layer, sel("displayIfNeeded"))
 		if s.content.IsClipped(v) {
 			t.Fatal("BeyondWindow overlay text entered clippedContent mode")
 		}
-		if layer.Send(sel("contents")) == 0 {
+		if ffi.GetID(layer, sel("contents")) == 0 {
 			t.Fatal("BeyondWindow overlay text did not draw")
 		}
-		f0 := objc.Send[apple.CGRect](layer, sel("frame"))
+		f0 := ffi.GetRect(layer, sel("frame"))
 		if f0.Size.Width < float64(size.Width) || f0.Size.Height < float64(size.Height) {
 			t.Fatalf("BeyondWindow overlay frame = %+v, want full %+v", f0, size)
 		}
@@ -367,7 +368,7 @@ func TestOverlayPanelOversizedTextPastOwnerWindowStaysUnclipped(t *testing.T) {
 		if s.content.IsClipped(v) {
 			t.Fatal("BeyondWindow overlay text clipped after moving outside owner window")
 		}
-		if layer.Send(sel("contents")) == 0 {
+		if ffi.GetID(layer, sel("contents")) == 0 {
 			t.Fatal("BeyondWindow overlay text backing store was discarded outside owner window")
 		}
 
@@ -385,10 +386,10 @@ func TestOverlayPanelOversizedTextPastOwnerWindowStaysUnclipped(t *testing.T) {
 func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		s.env.PixelRatio = 2
 
 		scroll := s.create(driver.KindScroll, 1)
@@ -407,8 +408,8 @@ func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 
 		holder.up = scroll
 		v.up = holder
-		scroll.childHost().Send(selAddSubview, holder.native)
-		holder.childHost().Send(selAddSubview, v.native)
+		ffi.SendID(scroll.childHost(), selAddSubview, holder.native)
+		ffi.SendID(holder.childHost(), selAddSubview, v.native)
 		scroll.frame.Size = driver.Size{Width: 680, Height: 320}
 
 		size := attachOversizedText(t, v, 2)
@@ -416,7 +417,7 @@ func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 
 		v.display()
 		layer := v.contentLayer
-		layer.Send(sel("displayIfNeeded"))
+		ffi.Send(layer, sel("displayIfNeeded"))
 		if !s.content.IsClipped(v) {
 			t.Fatal("initial untransformed oversized text did not clip")
 		}
@@ -433,15 +434,15 @@ func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 		if s.content.IsClipped(v) {
 			t.Fatal("oversized text stayed clipped after ancestor bound TranslateX at 0")
 		}
-		f1 := objc.Send[apple.CGRect](layer, sel("frame"))
+		f1 := ffi.GetRect(layer, sel("frame"))
 		if f1.Size.Width < float64(size.Width) || f1.Size.Height < float64(size.Height) {
 			t.Fatalf("unclipped frame after binding TranslateX(0) = %+v, want full %+v", f1, size)
 		}
-		if !objc.Send[bool](layer, sel("needsDisplay")) {
+		if !ffi.GetBool(layer, sel("needsDisplay")) {
 			t.Fatal("unclipping on TranslateX binding did not schedule redraw")
 		}
-		layer.Send(sel("displayIfNeeded"))
-		if layer.Send(sel("contents")) == 0 {
+		ffi.Send(layer, sel("displayIfNeeded"))
+		if ffi.GetID(layer, sel("contents")) == 0 {
 			t.Fatal("unclipped text did not draw after TranslateX binding")
 		}
 
@@ -455,7 +456,7 @@ func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 		if !s.content.IsClipped(v) {
 			t.Fatal("unbound untransformed oversized text did not re-clip on revisit")
 		}
-		layer.Send(sel("displayIfNeeded"))
+		ffi.Send(layer, sel("displayIfNeeded"))
 
 		s.animator.Apply([]driver.AnimationOp{
 			{Kind: driver.AnimSet, Node: 10, Value: -600},
@@ -465,12 +466,12 @@ func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 		if !holder.transformed || s.content.IsClipped(v) {
 			t.Fatalf("after TranslateX(-600): transformed=%v clipped=%v, want true/false", holder.transformed, s.content.IsClipped(v))
 		}
-		f2 := objc.Send[apple.CGRect](layer, sel("frame"))
+		f2 := ffi.GetRect(layer, sel("frame"))
 		if f2.Size.Width < float64(size.Width) || f2.Size.Height < float64(size.Height) {
 			t.Fatalf("unclipped frame after TranslateX(-600) = %+v, want full %+v", f2, size)
 		}
-		layer.Send(sel("displayIfNeeded"))
-		if layer.Send(sel("contents")) == 0 {
+		ffi.Send(layer, sel("displayIfNeeded"))
+		if ffi.GetID(layer, sel("contents")) == 0 {
 			t.Fatal("unclipped text did not draw after TranslateX(-600)")
 		}
 
@@ -479,9 +480,9 @@ func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 		clipBox.up = scroll
 		slider.up = clipBox
 		v2.up = slider
-		scroll.childHost().Send(selAddSubview, clipBox.native)
-		clipBox.childHost().Send(selAddSubview, slider.native)
-		slider.childHost().Send(selAddSubview, v2.native)
+		ffi.SendID(scroll.childHost(), selAddSubview, clipBox.native)
+		ffi.SendID(clipBox.childHost(), selAddSubview, slider.native)
+		ffi.SendID(slider.childHost(), selAddSubview, v2.native)
 		clipBox.style = &driver.ViewStyle{Clip: true}
 		clipBox.frame = driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}
 		size2 := attachOversizedText(t, v2, 2)
@@ -499,8 +500,8 @@ func TestBoundTransformAnimationUnclipsOversizedText(t *testing.T) {
 		if s.content.IsStale(v2) || v2.contentLayer == 0 || s.content.IsClipped(v2) {
 			t.Fatalf("stale oversized text after TranslateX(-300): stale=%v layer=%v clipped=%v", s.content.IsStale(v2), v2.contentLayer, s.content.IsClipped(v2))
 		}
-		v2.contentLayer.Send(sel("displayIfNeeded"))
-		if v2.contentLayer.Send(sel("contents")) == 0 {
+		ffi.Send(v2.contentLayer, sel("displayIfNeeded"))
+		if ffi.GetID(v2.contentLayer, sel("contents")) == 0 {
 			t.Fatal("woken oversized text did not draw")
 		}
 	})

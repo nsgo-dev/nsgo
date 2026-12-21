@@ -19,6 +19,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
@@ -895,16 +896,16 @@ func blur(img uintptr, radius float64) (out uintptr) {
 	ciOnce.Do(func() {
 		load("/System/Library/Frameworks/CoreImage.framework/CoreImage")
 		withPool(func() {
-			ciContext = objc.ID(Class("CIContext")).Send(sel("contextWithOptions:"), objc.ID(0)).Send(sel("retain"))
+			ciContext = ffi.GetID(ffi.GetIDOfID(objc.ID(Class("CIContext")), sel("contextWithOptions:"), objc.ID(0)), sel("retain"))
 		})
 	})
 	withPool(func() {
-		in := objc.ID(Class("CIImage")).Send(sel("imageWithCGImage:"), img)
-		extent := objc.Send[CGRect](in, sel("extent"))
-		f := objc.ID(Class("CIFilter")).Send(sel("filterWithName:"), NSString("CIGaussianBlur"))
-		f.Send(sel("setValue:forKey:"), in.Send(sel("imageByClampingToExtent")), NSString("inputImage"))
-		f.Send(sel("setValue:forKey:"), objc.ID(Class("NSNumber")).Send(selNumberWithDouble, radius), NSString("inputRadius"))
-		out = objc.Send[uintptr](ciContext, sel("createCGImage:fromRect:"), f.Send(sel("outputImage")), extent)
+		in := ffi.GetIDOfUintptr(objc.ID(Class("CIImage")), sel("imageWithCGImage:"), img)
+		extent := ffi.GetRect(in, sel("extent"))
+		f := ffi.GetIDOfID(objc.ID(Class("CIFilter")), sel("filterWithName:"), NSString("CIGaussianBlur"))
+		ffi.SendIDID(f, sel("setValue:forKey:"), ffi.GetID(in, sel("imageByClampingToExtent")), NSString("inputImage"))
+		ffi.SendIDID(f, sel("setValue:forKey:"), ffi.GetIDOfFloat(objc.ID(Class("NSNumber")), selNumberWithDouble, radius), NSString("inputRadius"))
+		out = ffi.GetUintptrOfIDRect(ciContext, sel("createCGImage:fromRect:"), ffi.GetID(f, sel("outputImage")), extent)
 	})
 	return out
 }
@@ -997,12 +998,12 @@ func NewDrawnImage(changed func()) *ImageView { return &ImageView{Changed: chang
 // NewImageView adds an image layer to host, a view's layer.
 func NewImageView(host objc.ID) *ImageView {
 	layer := objc.ID(Class("CALayer"))
-	iv := &ImageView{layer: layer.Send(selNew), picture: layer.Send(selNew)}
-	iv.layer.Send(selSetMasksToBounds, true)
-	iv.layer.Send(sel("addSublayer:"), iv.picture)
-	iv.picture.Send(selRelease)
-	host.Send(sel("addSublayer:"), iv.layer)
-	iv.layer.Send(selRelease)
+	iv := &ImageView{layer: ffi.GetID(layer, selNew), picture: ffi.GetID(layer, selNew)}
+	ffi.SendBool(iv.layer, selSetMasksToBounds, true)
+	ffi.SendID(iv.layer, sel("addSublayer:"), iv.picture)
+	ffi.Send(iv.picture, selRelease)
+	ffi.SendID(host, sel("addSublayer:"), iv.layer)
+	ffi.Send(iv.layer, selRelease)
 	return iv
 }
 
@@ -1050,7 +1051,7 @@ func (iv *ImageView) setCorners() {
 	clip := iv.corners
 	clip.Clip = true
 	WithoutAnimation(func() {
-		iv.layer.Send(selSetFrame, Rect(0, 0, iv.bounds.Width, iv.bounds.Height))
+		ffi.SendRect(iv.layer, selSetFrame, Rect(0, 0, iv.bounds.Width, iv.bounds.Height))
 		ClipHolder(iv.layer, &clip, false)
 	})
 }
@@ -1376,53 +1377,53 @@ func (iv *ImageView) render(fade time.Duration) {
 		return
 	}
 	WithoutAnimation(func() {
-		iv.layer.Send(selSetFrame, Rect(0, 0, iv.bounds.Width, iv.bounds.Height))
+		ffi.SendRect(iv.layer, selSetFrame, Rect(0, 0, iv.bounds.Width, iv.bounds.Height))
 		fit := iv.fitted()
-		iv.picture.Send(selSetFrame, fit)
+		ffi.SendRect(iv.picture, selSetFrame, fit)
 		target := iv.picture
 		if iv.tint == 0 {
-			iv.picture.Send(selSetBackgroundColor, uintptr(0))
-			iv.picture.Send(selSetMask, objc.ID(0))
+			ffi.SendUintptr(iv.picture, selSetBackgroundColor, uintptr(0))
+			ffi.SendID(iv.picture, selSetMask, objc.ID(0))
 		} else {
 			if iv.mask == 0 {
-				iv.mask = objc.ID(Class("CALayer")).Send(selNew)
+				iv.mask = ffi.GetID(objc.ID(Class("CALayer")), selNew)
 			}
-			iv.mask.Send(selSetFrame, Rect(0, 0, fit.Size.Width, fit.Size.Height))
+			ffi.SendRect(iv.mask, selSetFrame, Rect(0, 0, fit.Size.Width, fit.Size.Height))
 			color := CGColor(iv.tint)
-			iv.picture.Send(selSetBackgroundColor, color)
+			ffi.SendUintptr(iv.picture, selSetBackgroundColor, color)
 			Release(color)
-			iv.picture.Send(selSetContents, uintptr(0))
-			iv.picture.Send(selSetMask, iv.mask)
+			ffi.SendUintptr(iv.picture, selSetContents, uintptr(0))
+			ffi.SendID(iv.picture, selSetMask, iv.mask)
 			target = iv.mask
 		}
 		if fade > 0 {
-			t := objc.ID(Class("CATransition")).Send(sel("animation"))
-			t.Send(sel("setType:"), NSString("fade"))
-			t.Send(sel("setDuration:"), fade.Seconds())
-			target.Send(selAddAnimation, t, NSString("contents"))
+			t := ffi.GetID(objc.ID(Class("CATransition")), sel("animation"))
+			ffi.SendID(t, sel("setType:"), NSString("fade"))
+			ffi.SendFloat(t, sel("setDuration:"), fade.Seconds())
+			ffi.SendIDID(target, selAddAnimation, t, NSString("contents"))
 		}
 		filter := "linear"
 		if iv.config.Sampling == driver.ImageSamplingNearest {
 			filter = "nearest"
 		}
-		target.Send(sel("setMinificationFilter:"), NSString(filter))
-		target.Send(sel("setMagnificationFilter:"), NSString(filter))
-		target.Send(selSetContents, iv.image)
+		ffi.SendID(target, sel("setMinificationFilter:"), NSString(filter))
+		ffi.SendID(target, sel("setMagnificationFilter:"), NSString(filter))
+		ffi.SendUintptr(target, selSetContents, iv.image)
 		if removeFrom, add := iv.frameAnim.sync(target, iv.shownID, len(iv.shown.frames) > 1 && iv.tint == 0); removeFrom != 0 || add {
 			key := NSString(frameAnimationKey)
 			if removeFrom != 0 {
-				removeFrom.Send(selRemoveAnimationForKey, key)
+				ffi.SendID(removeFrom, selRemoveAnimationForKey, key)
 			}
 			if add {
-				target.Send(selAddAnimation, frameAnimation(&iv.shown), key)
+				ffi.SendIDID(target, selAddAnimation, frameAnimation(&iv.shown), key)
 			}
 		}
-		target.Send(selSetContentsGravity, NSString("resize"))
+		ffi.SendID(target, selSetContentsGravity, NSString("resize"))
 		scale := iv.shown.scale
 		if scale <= 0 {
 			scale = 1
 		}
-		target.Send(selSetContentsScale, scale)
+		ffi.SendFloat(target, selSetContentsScale, scale)
 	})
 }
 
@@ -1479,7 +1480,7 @@ func (iv *ImageView) Close() {
 	iv.load++
 	iv.closed = true
 	if removeFrom, _ := iv.frameAnim.sync(0, 0, false); removeFrom != 0 {
-		removeFrom.Send(selRemoveAnimationForKey, NSString(frameAnimationKey))
+		ffi.SendID(removeFrom, selRemoveAnimationForKey, NSString(frameAnimationKey))
 	}
 	iv.shown.release()
 	iv.image, iv.shown = 0, decoded{}
@@ -1487,7 +1488,7 @@ func (iv *ImageView) Close() {
 	Release(iv.space)
 	iv.space = 0
 	if iv.mask != 0 {
-		iv.mask.Send(selRelease)
+		ffi.Send(iv.mask, selRelease)
 		iv.mask = 0
 	}
 }
@@ -1527,8 +1528,8 @@ func (s *frameAnimState) sync(target objc.ID, shownID uint64, animate bool) (rem
 // each for its delay: a discrete keyframe animation, which Core Animation
 // runs without the app.
 func frameAnimation(d *decoded) objc.ID {
-	values := objc.ID(Class("NSMutableArray")).Send(sel("array"))
-	times := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	values := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
+	times := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	number := objc.ID(Class("NSNumber"))
 	total := 0.0
 	for _, delay := range d.delays {
@@ -1536,24 +1537,24 @@ func frameAnimation(d *decoded) objc.ID {
 	}
 	at := 0.0
 	for i, f := range d.frames {
-		values.Send(sel("addObject:"), f)
-		times.Send(sel("addObject:"), number.Send(selNumberWithDouble, at/total))
+		ffi.SendUintptr(values, sel("addObject:"), f)
+		ffi.SendID(times, sel("addObject:"), ffi.GetIDOfFloat(number, selNumberWithDouble, at/total))
 		at += d.delays[i]
 	}
-	times.Send(sel("addObject:"), number.Send(selNumberWithDouble, 1.0))
-	anim := objc.ID(Class("CAKeyframeAnimation")).Send(sel("animationWithKeyPath:"), NSString("contents"))
-	anim.Send(sel("setValues:"), values)
-	anim.Send(sel("setKeyTimes:"), times)
-	anim.Send(sel("setCalculationMode:"), NSString("discrete"))
-	anim.Send(sel("setDuration:"), total)
+	ffi.SendID(times, sel("addObject:"), ffi.GetIDOfFloat(number, selNumberWithDouble, 1.0))
+	anim := ffi.GetIDOfID(objc.ID(Class("CAKeyframeAnimation")), sel("animationWithKeyPath:"), NSString("contents"))
+	ffi.SendID(anim, sel("setValues:"), values)
+	ffi.SendID(anim, sel("setKeyTimes:"), times)
+	ffi.SendID(anim, sel("setCalculationMode:"), NSString("discrete"))
+	ffi.SendFloat(anim, sel("setDuration:"), total)
 	repeat := float32(math.Inf(1))
 	if d.loops > 0 {
 		repeat = float32(d.loops)
 	}
-	anim.Send(sel("setRepeatCount:"), repeat)
+	ffi.SendFloat32(anim, sel("setRepeatCount:"), repeat)
 	// Keep the last frame once a counted loop ends.
-	anim.Send(sel("setFillMode:"), NSString("forwards"))
-	anim.Send(sel("setRemovedOnCompletion:"), false)
+	ffi.SendID(anim, sel("setFillMode:"), NSString("forwards"))
+	ffi.SendBool(anim, sel("setRemovedOnCompletion:"), false)
 	return anim
 }
 
@@ -1567,15 +1568,14 @@ func AnimateIn(layer objc.ID, a driver.ModalAnimation, distance float64, rate in
 	var anim objc.ID
 	switch a {
 	case driver.ModalSlide:
-		anim = basic.Send(sel("animationWithKeyPath:"), NSString("transform.translation.y"))
-		anim.Send(sel("setFromValue:"), number.Send(selNumberWithDouble, distance))
-		anim.Send(sel("setDuration:"), 0.3)
-		anim.Send(sel("setTimingFunction:"), objc.ID(Class("CAMediaTimingFunction")).Send(
-			sel("functionWithName:"), NSString("easeOut")))
+		anim = ffi.GetIDOfID(basic, sel("animationWithKeyPath:"), NSString("transform.translation.y"))
+		ffi.SendID(anim, sel("setFromValue:"), ffi.GetIDOfFloat(number, selNumberWithDouble, distance))
+		ffi.SendFloat(anim, sel("setDuration:"), 0.3)
+		ffi.SendID(anim, sel("setTimingFunction:"), ffi.GetIDOfID(objc.ID(Class("CAMediaTimingFunction")), sel("functionWithName:"), NSString("easeOut")))
 	case driver.ModalFade:
-		anim = basic.Send(sel("animationWithKeyPath:"), NSString("opacity"))
-		anim.Send(sel("setFromValue:"), number.Send(selNumberWithDouble, 0.0))
-		anim.Send(sel("setDuration:"), 0.2)
+		anim = ffi.GetIDOfID(basic, sel("animationWithKeyPath:"), NSString("opacity"))
+		ffi.SendID(anim, sel("setFromValue:"), ffi.GetIDOfFloat(number, selNumberWithDouble, 0.0))
+		ffi.SendFloat(anim, sel("setDuration:"), 0.2)
 	default:
 		if done != nil {
 			done()
@@ -1585,13 +1585,13 @@ func AnimateIn(layer objc.ID, a driver.ModalAnimation, distance float64, rate in
 	SetAnimationFrameRate(anim, rate)
 	if done != nil {
 		tx := objc.ID(Class("CATransaction"))
-		tx.Send(sel("begin"))
+		ffi.Send(tx, sel("begin"))
 		block := objcblock.New(func(objc.Block) { done() })
-		tx.Send(sel("setCompletionBlock:"), block)
-		layer.Send(selAddAnimation, anim, NSString("nsgoPresent"))
-		tx.Send(sel("commit"))
+		ffi.SendBlock(tx, sel("setCompletionBlock:"), block)
+		ffi.SendIDID(layer, selAddAnimation, anim, NSString("nsgoPresent"))
+		ffi.Send(tx, sel("commit"))
 		block.Release()
 		return
 	}
-	layer.Send(selAddAnimation, anim, NSString("nsgoPresent"))
+	ffi.SendIDID(layer, selAddAnimation, anim, NSString("nsgoPresent"))
 }

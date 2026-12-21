@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestCaptureUncaughtObjectiveCException(t *testing.T) {
@@ -19,9 +20,9 @@ func TestCaptureUncaughtObjectiveCException(t *testing.T) {
 	if path := os.Getenv(subprocess); path != "" {
 		CaptureUncaughtExceptions(func(trace string) { os.WriteFile(path, []byte(trace), 0o600) })
 		withPool(func() {
-			exception := objc.ID(Class("NSException")).Send(sel("exceptionWithName:reason:userInfo:"), NSString("NSGoTestException"), NSString("a deliberate test exception"), objc.ID(0))
+			exception := ffi.GetIDOfIDIDID(objc.ID(Class("NSException")), sel("exceptionWithName:reason:userInfo:"), NSString("NSGoTestException"), NSString("a deliberate test exception"), objc.ID(0))
 			// Raise from a native thread so there is no Go stack to unwind.
-			exception.Send(sel("performSelectorInBackground:withObject:"), sel("raise"), objc.ID(0))
+			ffi.SendSelID(exception, sel("performSelectorInBackground:withObject:"), sel("raise"), objc.ID(0))
 		})
 		select {}
 	}

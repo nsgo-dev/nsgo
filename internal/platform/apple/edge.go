@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var selSetHidden = sel("setHidden:")
@@ -24,12 +25,12 @@ type ScrollEdge struct {
 // points, y growing down.
 func (p *ScrollEdge) Paint(e *driver.ScrollEdge, s driver.Side, w, h float64) {
 	if p.Tint == 0 {
-		p.Tint = objc.ID(Class("CAGradientLayer")).Send(selNew)
-		p.Line = objc.ID(Class("CALayer")).Send(selNew)
+		p.Tint = ffi.GetID(objc.ID(Class("CAGradientLayer")), selNew)
+		p.Line = ffi.GetID(objc.ID(Class("CALayer")), selNew)
 	}
 	x0, y0, x1, y1 := driver.EdgeLine(s)
 	gradient := func(g objc.ID, stops ...driver.GradientStop) {
-		g.Send(selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
+		ffi.SendRect(g, selSetFrame, CGRect{Size: CGSize{Width: w, Height: h}})
 		paintGradient(g, &driver.GradientPaint{X0: x0, Y0: y0, X1: x1, Y1: y1, Stops: stops}, w, h)
 	}
 	soft := e.Drawn() == driver.EdgeEffectSoft
@@ -40,27 +41,27 @@ func (p *ScrollEdge) Paint(e *driver.ScrollEdge, s driver.Side, w, h float64) {
 		gradient(p.Tint, driver.GradientStop{Color: tint}, driver.GradientStop{Color: tint, Offset: 1})
 	}
 	line := driver.HairlineRect(s, driver.Size{Width: driver.Points(w), Height: driver.Points(h)})
-	p.Line.Send(selSetFrame, CGRect{Origin: CGPoint{X: float64(line.Origin.X), Y: float64(line.Origin.Y)},
+	ffi.SendRect(p.Line, selSetFrame, CGRect{Origin: CGPoint{X: float64(line.Origin.X), Y: float64(line.Origin.Y)},
 		Size: CGSize{Width: float64(line.Size.Width), Height: float64(line.Size.Height)}})
 	c := CGColor(e.Line)
-	p.Line.Send(selSetBackgroundColor, c)
+	ffi.SendUintptr(p.Line, selSetBackgroundColor, c)
 	Release(c)
-	p.Line.Send(selSetHidden, soft)
+	ffi.SendBool(p.Line, selSetHidden, soft)
 }
 
 // Show shows the tint and the hairline at strength k (driver.EdgeStrength)
 // of what Paint drew.
 func (p *ScrollEdge) Show(k float32) {
-	MsgSetFloat32(p.Tint, selSetOpacity, k)
-	MsgSetFloat32(p.Line, selSetOpacity, k)
+	ffi.SendFloat32(p.Tint, selSetOpacity, k)
+	ffi.SendFloat32(p.Line, selSetOpacity, k)
 }
 
 // Release releases the layers.
 func (p *ScrollEdge) Release() {
 	for _, l := range []*objc.ID{&p.Tint, &p.Line} {
 		if *l != 0 {
-			l.Send(selRemoveFromSuper)
-			l.Send(selRelease)
+			ffi.Send(*l, selRemoveFromSuper)
+			ffi.Send(*l, selRelease)
 			*l = 0
 		}
 	}
@@ -77,13 +78,13 @@ func EdgeBlur(s driver.Side, d driver.EdgeEffect) objc.ID {
 	if d != driver.EdgeEffectSoft {
 		f = gaussianBackdropFilter(float64(driver.HardEdgeBlur))
 	} else {
-		f = objc.ID(Class("CAFilter")).Send(sel("filterWithType:"), NSString("variableBlur"))
-		f.Send(sel("setValue:forKey:"), nsNumber(float64(driver.SoftEdgeBlur/variableBlurSpread)), NSString("inputRadius"))
-		f.Send(sel("setValue:forKey:"), fadeImage(s), NSString("inputMaskImage"))
+		f = ffi.GetIDOfID(objc.ID(Class("CAFilter")), sel("filterWithType:"), NSString("variableBlur"))
+		ffi.SendIDID(f, sel("setValue:forKey:"), nsNumber(float64(driver.SoftEdgeBlur/variableBlurSpread)), NSString("inputRadius"))
+		ffi.SendIDID(f, sel("setValue:forKey:"), fadeImage(s), NSString("inputMaskImage"))
 		normalizeEdges(f)
 	}
-	f.Send(sel("setName:"), NSString(edgeFilter))
-	return objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), f)
+	ffi.SendID(f, sel("setName:"), NSString(edgeFilter))
+	return ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), f)
 }
 
 // edgeFilter names an edge's blur filter, whose radius SetEdgeBlur sets
@@ -97,17 +98,17 @@ func SetEdgeBlur(backdrop objc.ID, d driver.EdgeEffect, k float32) {
 	if d == driver.EdgeEffectSoft {
 		r = float64(driver.SoftEdgeBlur / variableBlurSpread)
 	}
-	backdrop.Send(sel("setValue:forKeyPath:"), nsNumber(r*float64(k)), NSString("filters."+edgeFilter+".inputRadius"))
+	ffi.SendIDID(backdrop, sel("setValue:forKeyPath:"), nsNumber(r*float64(k)), NSString("filters."+edgeFilter+".inputRadius"))
 }
 
 // GaussianBackdrop returns a CABackdropLayer's filters for an even blur of radius points, the standard deviation as CSS's blur() has it: hard scroll edges and backdrop blurs. The array is autoreleased.
 func GaussianBackdrop(radius float64) objc.ID {
-	return objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), gaussianBackdropFilter(radius))
+	return ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), gaussianBackdropFilter(radius))
 }
 
 func gaussianBackdropFilter(radius float64) objc.ID {
-	f := objc.ID(Class("CAFilter")).Send(sel("filterWithType:"), NSString("gaussianBlur"))
-	f.Send(sel("setValue:forKey:"), nsNumber(radius), NSString("inputRadius"))
+	f := ffi.GetIDOfID(objc.ID(Class("CAFilter")), sel("filterWithType:"), NSString("gaussianBlur"))
+	ffi.SendIDID(f, sel("setValue:forKey:"), nsNumber(radius), NSString("inputRadius"))
 	normalizeEdges(f)
 	return f
 }
@@ -121,9 +122,9 @@ func BackdropFilters(filters []driver.Filter) objc.ID {
 	if !color && blur <= 0 {
 		return 0
 	}
-	list := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	list := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	if blur > 0 {
-		list.Send(selAddObject, gaussianBackdropFilter(float64(blur)))
+		ffi.SendID(list, selAddObject, gaussianBackdropFilter(float64(blur)))
 	}
 	if color {
 		list.Send(selAddObject, colorMatrixFilter(matrix))
@@ -164,12 +165,12 @@ func colorMatrixFilter(matrix driver.ColorMatrix) objc.ID {
 
 // nsNumber returns an autoreleased NSNumber of f.
 func nsNumber(f float64) objc.ID {
-	return objc.ID(Class("NSNumber")).Send(sel("numberWithDouble:"), f)
+	return ffi.GetIDOfFloat(objc.ID(Class("NSNumber")), sel("numberWithDouble:"), f)
 }
 
 // normalizeEdges makes what is past a backdrop's edges blur in as if it went on, as AppKit's edges have it, rather than as clear.
 func normalizeEdges(f objc.ID) {
-	f.Send(sel("setValue:forKey:"), objc.ID(Class("NSNumber")).Send(sel("numberWithBool:"), true), NSString("inputNormalizeEdges"))
+	ffi.SendIDID(f, sel("setValue:forKey:"), ffi.GetIDOfBool(objc.ID(Class("NSNumber")), sel("numberWithBool:"), true), NSString("inputNormalizeEdges"))
 }
 
 // fadeImages are the soft edges' masks, by side, made on first use.

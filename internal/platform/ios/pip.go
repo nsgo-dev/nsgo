@@ -5,9 +5,9 @@ package ios
 import (
 	"time"
 
-	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Associate videos after a mount batch has inserted, moved or removed both ends of the relationship. UIView ancestry includes a view's clipping holder.
@@ -15,7 +15,7 @@ func (s *surface) updatePictureInPictureVideos() {
 	for _, video := range s.videos {
 		var owner *apple.PictureInPicture
 		for _, root := range s.pips {
-			if root.pip.Layer() != 0 && objc.Send[bool](video.native, sel("isDescendantOfView:"), root.native) {
+			if root.pip.Layer() != 0 && ffi.GetBoolOfID(video.native, sel("isDescendantOfView:"), root.native) {
 				owner = root.pip
 				break
 			}
@@ -94,7 +94,7 @@ func (s *surface) drawPictureInPictures() bool {
 		if background && !v.pip.ContinuesInBackground() {
 			continue
 		}
-		if v.pip.DrawFrame(v.native.Send(selLayer), float64(s.env.PixelRatio)) {
+		if v.pip.DrawFrame(ffi.GetID(v.native, selLayer), float64(s.env.PixelRatio)) {
 			pending = true
 		}
 	}

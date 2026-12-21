@@ -5,6 +5,7 @@ package ios
 import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // ViewAccessibilityForTest reads a view's native label and reports whether the
@@ -16,13 +17,13 @@ func ViewAccessibilityForTest(testID string) (label string, exposed, ok bool) {
 				continue
 			}
 			ok = true
-			label = apple.GoString(v.native.Send(sel("accessibilityLabel")))
-			if !objc.Send[bool](v.native, sel("isAccessibilityElement")) {
+			label = apple.GoString(ffi.GetID(v.native, sel("accessibilityLabel")))
+			if !ffi.GetBool(v.native, sel("isAccessibilityElement")) {
 				return
 			}
-			for p := v.native; p != 0; p = p.Send(selSuperview) {
-				if objc.Send[bool](p, sel("accessibilityElementsHidden")) ||
-					(p != v.native && objc.Send[bool](p, sel("isAccessibilityElement"))) {
+			for p := v.native; p != 0; p = ffi.GetID(p, selSuperview) {
+				if ffi.GetBool(p, sel("accessibilityElementsHidden")) ||
+					(p != v.native && ffi.GetBool(p, sel("isAccessibilityElement"))) {
 					return
 				}
 			}
@@ -54,20 +55,20 @@ func DocumentAccessForTest(testID, textID string, from, to int) (value string, s
 			return
 		}
 		ok = true
-		value = apple.GoString(field.Send(sel("accessibilityValue")))
-		r := objc.Send[apple.NSRange](field, sel("_accessibilitySelectedTextRange"))
+		value = apple.GoString(ffi.GetID(field, sel("accessibilityValue")))
+		r := ffi.GetRange(field, sel("_accessibilitySelectedTextRange"))
 		selection = [2]int{int(r.Location), int(r.Location + r.Length)}
-		m := field.Send(sel("accessibilityTextInputResponder"))
-		start := m.Send(sel("beginningOfDocument"))
-		a := m.Send(sel("positionFromPosition:offset:"), start, from)
-		b := m.Send(sel("positionFromPosition:offset:"), start, to)
-		list := m.Send(sel("selectionRectsForRange:"), m.Send(sel("textRangeFromPosition:toPosition:"), a, b))
-		for i := range objc.Send[int](list, sel("count")) {
-			c := objc.Send[apple.CGRect](list.Send(sel("objectAtIndex:"), i), sel("rect"))
-			c = objc.Send[apple.CGRect](field, sel("convertRect:fromView:"), c, m.Send(sel("textInputView")))
+		m := ffi.GetID(field, sel("accessibilityTextInputResponder"))
+		start := ffi.GetID(m, sel("beginningOfDocument"))
+		a := ffi.GetIDOfIDInt(m, sel("positionFromPosition:offset:"), start, from)
+		b := ffi.GetIDOfIDInt(m, sel("positionFromPosition:offset:"), start, to)
+		list := ffi.GetIDOfID(m, sel("selectionRectsForRange:"), ffi.GetIDOfIDID(m, sel("textRangeFromPosition:toPosition:"), a, b))
+		for i := range ffi.GetInt(list, sel("count")) {
+			c := ffi.GetRect(ffi.GetIDOfInt(list, sel("objectAtIndex:"), i), sel("rect"))
+			c = ffi.GetRectOfRectID(field, sel("convertRect:fromView:"), c, ffi.GetID(m, sel("textInputView")))
 			rects = append(rects, [4]float64{c.Origin.X, c.Origin.Y, c.Size.Width, c.Size.Height})
 		}
-		f := objc.Send[apple.CGRect](field, sel("convertRect:fromView:"), objc.Send[apple.CGRect](shown, selBounds), shown)
+		f := ffi.GetRectOfRectID(field, sel("convertRect:fromView:"), ffi.GetRect(shown, selBounds), shown)
 		text = [4]float64{f.Origin.X, f.Origin.Y, f.Size.Width, f.Size.Height}
 	})
 	return

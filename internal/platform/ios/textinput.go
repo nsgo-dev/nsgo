@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A selectable text outside any area selects as UIKit's text views do,
@@ -87,7 +88,7 @@ func registerTextInput(common []objc.MethodDef) {
 		{Cmd: sel("isVertical"), Fn: func(objc.ID, objc.SEL) bool { return false }},
 	})
 	var protocols []*objc.Protocol
-	if p := objc.GetProtocol("UITextInput"); p != nil {
+	if p := ffi.GetProtocol("UITextInput"); p != nil {
 		protocols = append(protocols, p)
 	}
 	methods := append(append([]objc.MethodDef{}, common...), textInputMethods()...)
@@ -97,16 +98,16 @@ func registerTextInput(common []objc.MethodDef) {
 
 // textPosition returns an autoreleased position at offset.
 func textPosition(offset int) objc.ID {
-	p := objc.ID(classTextPosition).Send(selNew)
+	p := ffi.GetID(objc.ID(classTextPosition), selNew)
 	positions[p] = offset
-	return p.Send(sel("autorelease"))
+	return ffi.GetID(p, sel("autorelease"))
 }
 
 // textRange returns an autoreleased range between two offsets.
 func textRange(a, b int) objc.ID {
-	r := objc.ID(classTextRange).Send(selNew)
+	r := ffi.GetID(objc.ID(classTextRange), selNew)
 	ranges[r] = [2]int{min(a, b), max(a, b)}
-	return r.Send(sel("autorelease"))
+	return ffi.GetID(r, sel("autorelease"))
 }
 
 // textOf returns the text view self, with its own selection on.
@@ -132,11 +133,11 @@ func (v *view) changeSelection(start, end int, has bool) {
 	}
 	d := t.delegate
 	if d != 0 {
-		d.Send(sel("selectionWillChange:"), v.native)
+		ffi.SendID(d, sel("selectionWillChange:"), v.native)
 	}
 	t.start, t.end, t.has = start, end, has
 	if d != 0 {
-		d.Send(sel("selectionDidChange:"), v.native)
+		ffi.SendID(d, sel("selectionDidChange:"), v.native)
 	}
 }
 
@@ -197,7 +198,7 @@ func textInputMethods() []objc.MethodDef {
 			if v := textOf(self); ok && v != nil {
 				v.changeSelection(0, 0, false)
 				if v.tsel.tokenizer != 0 {
-					v.tsel.tokenizer.Send(selRelease)
+					ffi.Send(v.tsel.tokenizer, selRelease)
 					v.tsel.tokenizer = 0
 				}
 			}
@@ -207,7 +208,7 @@ func textInputMethods() []objc.MethodDef {
 			v := textOf(self)
 			switch {
 			case v == nil:
-				return apple.SendSuper[bool](self, cmd, action, sender)
+				return apple.SuperGetBoolOfSelID(self, cmd, action, sender)
 			case action == sel("cut:") || action == sel("paste:") || action == sel("delete:") ||
 				action == sel("toggleBoldface:") || action == sel("toggleItalics:") || action == sel("toggleUnderline:"):
 				return false // nothing edits the text
@@ -218,14 +219,14 @@ func textInputMethods() []objc.MethodDef {
 				return n > 0 && !(v.tsel.has && v.tsel.start == 0 && v.tsel.end == n)
 			}
 			// The system's own: Look Up, Translate, Share.
-			return apple.SendSuper[bool](self, cmd, action, sender)
+			return apple.SuperGetBoolOfSelID(self, cmd, action, sender)
 		}},
 		{Cmd: sel("copy:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
 			if v := textOf(self); v != nil && v.tsel.has && v.tsel.start < v.tsel.end {
 				// As every copy takes a text: hidden spans left out and attachments as their copy texts.
 				from, to := driver.UTF16Offset(v.plain, v.clampUnits(v.tsel.start)), driver.UTF16Offset(v.plain, v.clampUnits(v.tsel.end))
 				text := driver.CopiedText(v.plain, v.spans, from, to)
-				generalPasteboard().Send(sel("setString:"), apple.NSString(text))
+				ffi.SendID(generalPasteboard(), sel("setString:"), apple.NSString(text))
 			}
 		}},
 		{Cmd: sel("selectAll:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) {
@@ -238,7 +239,7 @@ func textInputMethods() []objc.MethodDef {
 		// No keyboard comes up for a text that is only selected.
 		{Cmd: sel("inputView"), Fn: func(objc.ID, objc.SEL) objc.ID {
 			if emptyInputView == 0 {
-				emptyInputView = objc.ID(apple.Class("UIView")).Send(selNew)
+				emptyInputView = ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
 			}
 			return emptyInputView
 		}},
@@ -300,8 +301,7 @@ func textInputMethods() []objc.MethodDef {
 				return 0
 			}
 			if v.tsel.tokenizer == 0 {
-				v.tsel.tokenizer = objc.ID(apple.Class("UITextInputStringTokenizer")).Send(selAlloc).
-					Send(sel("initWithTextInput:"), self)
+				v.tsel.tokenizer = ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("UITextInputStringTokenizer")), selAlloc), sel("initWithTextInput:"), self)
 			}
 			return v.tsel.tokenizer
 		}},
@@ -401,17 +401,17 @@ func textInputMethods() []objc.MethodDef {
 			return apple.CGRect{}
 		}},
 		{Cmd: sel("selectionRectsForRange:"), Fn: func(self objc.ID, _ objc.SEL, r objc.ID) objc.ID {
-			array := objc.ID(apple.Class("NSMutableArray")).Send(selNew).Send(sel("autorelease"))
+			array := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selNew), sel("autorelease"))
 			v := views[self]
 			if v == nil {
 				return array
 			}
 			rects := v.rangeRects(ranges[r][0], ranges[r][1])
 			for i, rect := range rects {
-				sr := objc.ID(classSelectionRect).Send(selNew)
+				sr := ffi.GetID(objc.ID(classSelectionRect), selNew)
 				selectionRects[sr] = selectionRect{rect: rect, start: i == 0, end: i == len(rects)-1}
-				array.Send(sel("addObject:"), sr)
-				sr.Send(selRelease)
+				ffi.SendID(array, sel("addObject:"), sr)
+				ffi.Send(sr, selRelease)
 			}
 			return array
 		}},
@@ -445,18 +445,18 @@ func textInputMethods() []objc.MethodDef {
 func (v *view) updateOwnSelection() {
 	interaction := apple.Class("UITextInteraction") // none on tvOS
 	on := interaction != 0 && classTextPosition != 0 && v.kind == driver.KindText && v.selectable == driver.SelectableOn &&
-		v.native.Send(sel("window")) != 0 && !v.inArea()
+		ffi.GetID(v.native, sel("window")) != 0 && !v.inArea()
 	switch {
 	case on && v.tsel == nil:
 		v.tsel = &textSelection{}
-		v.tsel.interaction = objc.ID(interaction).Send(sel("textInteractionForMode:"), 1) // non-editable
-		v.tsel.interaction.Send(sel("setTextInput:"), v.native)
-		v.native.Send(sel("addInteraction:"), v.tsel.interaction)
+		v.tsel.interaction = ffi.GetIDOfInt(objc.ID(interaction), sel("textInteractionForMode:"), 1) // non-editable
+		ffi.SendID(v.tsel.interaction, sel("setTextInput:"), v.native)
+		ffi.SendID(v.native, sel("addInteraction:"), v.tsel.interaction)
 	case !on && v.tsel != nil:
 		v.resignText()
-		v.native.Send(sel("removeInteraction:"), v.tsel.interaction)
+		ffi.SendID(v.native, sel("removeInteraction:"), v.tsel.interaction)
 		if v.tsel.tokenizer != 0 {
-			v.tsel.tokenizer.Send(selRelease)
+			ffi.Send(v.tsel.tokenizer, selRelease)
 		}
 		v.tsel = nil
 	}
@@ -467,7 +467,7 @@ func (v *view) updateOwnSelection() {
 		if v.selColor != 0 {
 			tint = uiColor(v.selColor.SelectionHandle())
 		}
-		v.native.Send(sel("setTintColor:"), tint)
+		ffi.SendID(v.native, sel("setTintColor:"), tint)
 	}
 }
 
@@ -511,12 +511,12 @@ func (v *view) textReplaced() {
 // resignText ends v's own selection, giving the first responder back to
 // the view controller, which answers the keys and an area's Copy.
 func (v *view) resignText() {
-	if !objc.Send[bool](v.native, sel("isFirstResponder")) {
+	if !ffi.GetBool(v.native, sel("isFirstResponder")) {
 		return
 	}
-	v.native.Send(selResign)
+	ffi.Send(v.native, selResign)
 	if c := v.surface.viewController(); c != 0 && !v.surface.embedded {
-		c.Send(selBecomeFirst)
+		ffi.Send(c, selBecomeFirst)
 	}
 }
 
@@ -527,8 +527,8 @@ func (s *surface) resignTouched(touch objc.ID) {
 	if first == nil {
 		return
 	}
-	hit := touch.Send(selView)
-	if hit != 0 && (hit == first.native || objc.Send[bool](hit, sel("isDescendantOfView:"), first.native)) {
+	hit := ffi.GetID(touch, selView)
+	if hit != 0 && (hit == first.native || ffi.GetBoolOfID(hit, sel("isDescendantOfView:"), first.native)) {
 		return
 	}
 	first.resignText()
@@ -538,7 +538,7 @@ func (s *surface) resignTouched(touch objc.ID) {
 // selection, or nil.
 func (s *surface) firstText() *view {
 	for _, v := range s.ownTexts {
-		if v.tsel != nil && v.tsel.has && objc.Send[bool](v.native, sel("isFirstResponder")) {
+		if v.tsel != nil && v.tsel.has && ffi.GetBool(v.native, sel("isFirstResponder")) {
 			return v
 		}
 	}

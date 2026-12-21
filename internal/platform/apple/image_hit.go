@@ -6,9 +6,8 @@ import (
 	"slices"
 	"unsafe"
 
-	"github.com/ebitengine/purego/objc"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type imageAlpha struct {
@@ -73,8 +72,8 @@ func (iv *ImageView) HitTest(p driver.Point) (hit, animated bool) {
 	frame := iv.image
 	animated = len(iv.shown.frames) > 1 && iv.tint == 0
 	if animated {
-		if layer := iv.picture.Send(selImagePresentation); layer != 0 {
-			f := uintptr(objc.Send[objc.ID](layer, selImageContents))
+		if layer := ffi.GetID(iv.picture, selImagePresentation); layer != 0 {
+			f := uintptr(ffi.GetID(layer, selImageContents))
 			if _, ok := iv.shown.alpha[f]; ok {
 				frame = f
 			}

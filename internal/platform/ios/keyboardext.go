@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // KeyboardExtensionPrincipalClass is the NSExtensionPrincipalClass declared in
@@ -129,23 +130,23 @@ func keyboardViewDidLoad(self objc.ID, cmd objc.SEL) {
 	app, hostOpts, handler := factory(proxy)
 	st.handler = handler
 
-	root := self.Send(sel("view"))
+	root := ffi.GetID(self, sel("view"))
 	if root != 0 && opts.DefaultHeight > 0 {
-		anchor := root.Send(sel("heightAnchor"))
+		anchor := ffi.GetID(root, sel("heightAnchor"))
 		if anchor != 0 {
-			c := anchor.Send(sel("constraintEqualToConstant:"), float64(opts.DefaultHeight))
+			c := ffi.GetIDOfFloat(anchor, sel("constraintEqualToConstant:"), float64(opts.DefaultHeight))
 			if c != 0 {
 				// Priority 999 prevents AutoLayout conflicts with UIKit's temporary zero-height pass.
-				c.Send(sel("setPriority:"), float32(999))
-				c.Send(sel("setActive:"), true)
-				c.Send(sel("retain"))
+				ffi.SendFloat32(c, sel("setPriority:"), float32(999))
+				ffi.SendBool(c, sel("setActive:"), true)
+				ffi.Send(c, sel("retain"))
 				st.heightConstraint = c
 			}
 		}
 	}
 
 	if app != nil && root != 0 {
-		bounds := objc.Send[apple.CGRect](root, sel("bounds"))
+		bounds := ffi.GetRect(root, sel("bounds"))
 		if bounds.Size.Height <= 0 {
 			bounds.Size.Height = float64(opts.DefaultHeight)
 		}
@@ -155,14 +156,14 @@ func keyboardViewDidLoad(self objc.ID, cmd objc.SEL) {
 		s := newSurface(app, Options{ID: opts.ID, Appearance: opts.Appearance, Fonts: opts.Fonts})
 		s.embedded = true
 		s.host = hostOpts
-		s.native = objc.ID(classSurface).Send(selAlloc).Send(selInitWithFrame, bounds)
+		s.native = ffi.GetIDOfRect(ffi.GetID(objc.ID(classSurface), selAlloc), selInitWithFrame, bounds)
 		const (
 			uiViewAutoresizingFlexibleWidth  = 1 << 1
 			uiViewAutoresizingFlexibleHeight = 1 << 4
 		)
-		s.native.Send(sel("setAutoresizingMask:"), uint(uiViewAutoresizingFlexibleWidth|uiViewAutoresizingFlexibleHeight))
+		ffi.SendUint(s.native, sel("setAutoresizingMask:"), uint(uiViewAutoresizingFlexibleWidth|uiViewAutoresizingFlexibleHeight))
 		views[s.native] = &view{surface: s}
-		root.Send(sel("addSubview:"), s.native)
+		ffi.SendID(root, sel("addSubview:"), s.native)
 		st.surface = s
 		if s.uiWindow() != 0 {
 			s.watch()
@@ -173,7 +174,7 @@ func keyboardViewDidLoad(self objc.ID, cmd objc.SEL) {
 }
 
 func keyboardViewWillAppear(self objc.ID, cmd objc.SEL, animated bool) {
-	apple.Super(self, cmd, animated)
+	apple.SuperBool(self, cmd, animated)
 	st := keyboardStates[self]
 	if st == nil {
 		return
@@ -217,7 +218,7 @@ func ensureKeyboardSurfaceStarted(st *keyboardControllerState) {
 }
 
 func keyboardViewWillDisappear(self objc.ID, cmd objc.SEL, animated bool) {
-	apple.Super(self, cmd, animated)
+	apple.SuperBool(self, cmd, animated)
 	st := keyboardStates[self]
 	if st == nil {
 		return
@@ -234,7 +235,7 @@ func keyboardViewWillDisappear(self objc.ID, cmd objc.SEL, animated bool) {
 }
 
 func keyboardContextChanged(self objc.ID, cmd objc.SEL, textInput objc.ID) {
-	apple.Super(self, cmd, textInput)
+	apple.SuperID(self, cmd, textInput)
 	st := keyboardStates[self]
 	if st != nil && st.handler.OnContextChange != nil {
 		st.handler.OnContextChange()
@@ -257,7 +258,7 @@ func keyboardDealloc(self objc.ID, cmd objc.SEL) {
 			st.surface = nil
 		}
 		if st.heightConstraint != 0 {
-			st.heightConstraint.Send(selRelease)
+			ffi.Send(st.heightConstraint, selRelease)
 			st.heightConstraint = 0
 		}
 	}
@@ -273,7 +274,7 @@ func (p *iosKeyboardProxy) docProxy() objc.ID {
 	if p.controller == 0 {
 		return 0
 	}
-	return p.controller.Send(sel("textDocumentProxy"))
+	return ffi.GetID(p.controller, sel("textDocumentProxy"))
 }
 
 func (p *iosKeyboardProxy) Mode() driver.KeyboardMode { return driver.KeyboardModeEmbedded }
@@ -281,7 +282,7 @@ func (p *iosKeyboardProxy) Mode() driver.KeyboardMode { return driver.KeyboardMo
 func (p *iosKeyboardProxy) InsertText(text string) {
 	apple.OnMain(func() {
 		if dp := p.docProxy(); dp != 0 {
-			dp.Send(sel("insertText:"), apple.NSString(text))
+			ffi.SendID(dp, sel("insertText:"), apple.NSString(text))
 		}
 	})
 }
@@ -293,7 +294,7 @@ func (p *iosKeyboardProxy) DeleteBackward(count int) {
 			return
 		}
 		for range count {
-			dp.Send(sel("deleteBackward"))
+			ffi.Send(dp, sel("deleteBackward"))
 		}
 	})
 }
@@ -302,20 +303,20 @@ func (p *iosKeyboardProxy) SetMarkedText(text string, selectedLocation, selected
 	loc, length := driver.ClampMarkedSelection(text, selectedLocation, selectedLength)
 	apple.OnMain(func() {
 		dp := p.docProxy()
-		if dp == 0 || !objc.Send[bool](dp, sel("respondsToSelector:"), sel("setMarkedText:selectedRange:")) {
+		if dp == 0 || !ffi.GetBoolOfSel(dp, sel("respondsToSelector:"), sel("setMarkedText:selectedRange:")) {
 			return
 		}
-		dp.Send(sel("setMarkedText:selectedRange:"), apple.NSString(text), apple.NSRange{Location: uint(loc), Length: uint(length)})
+		ffi.SendIDRange(dp, sel("setMarkedText:selectedRange:"), apple.NSString(text), apple.NSRange{Location: uint(loc), Length: uint(length)})
 	})
 }
 
 func (p *iosKeyboardProxy) UnmarkText() {
 	apple.OnMain(func() {
 		dp := p.docProxy()
-		if dp == 0 || !objc.Send[bool](dp, sel("respondsToSelector:"), sel("unmarkText")) {
+		if dp == 0 || !ffi.GetBoolOfSel(dp, sel("respondsToSelector:"), sel("unmarkText")) {
 			return
 		}
-		dp.Send(sel("unmarkText"))
+		ffi.Send(dp, sel("unmarkText"))
 	})
 }
 
@@ -326,7 +327,7 @@ func (p *iosKeyboardProxy) AdjustCursor(offset int) {
 	offset = max(-math.MaxInt32, min(offset, math.MaxInt32))
 	apple.OnMain(func() {
 		if dp := p.docProxy(); dp != 0 {
-			dp.Send(sel("adjustTextPositionByCharacterOffset:"), offset)
+			ffi.SendInt(dp, sel("adjustTextPositionByCharacterOffset:"), offset)
 		}
 	})
 }
@@ -338,12 +339,12 @@ func (p *iosKeyboardProxy) DocumentContext() driver.KeyboardDocumentContext {
 		if dp == 0 {
 			return
 		}
-		ctx.Before = apple.GoString(dp.Send(sel("documentContextBeforeInput")))
-		ctx.After = apple.GoString(dp.Send(sel("documentContextAfterInput")))
-		if objc.Send[bool](dp, sel("respondsToSelector:"), sel("selectedText")) {
-			ctx.Selected = apple.GoString(dp.Send(sel("selectedText")))
+		ctx.Before = apple.GoString(ffi.GetID(dp, sel("documentContextBeforeInput")))
+		ctx.After = apple.GoString(ffi.GetID(dp, sel("documentContextAfterInput")))
+		if ffi.GetBoolOfSel(dp, sel("respondsToSelector:"), sel("selectedText")) {
+			ctx.Selected = apple.GoString(ffi.GetID(dp, sel("selectedText")))
 		}
-		ctx.HasText = objc.Send[bool](dp, sel("hasText"))
+		ctx.HasText = ffi.GetBool(dp, sel("hasText"))
 	})
 	return ctx
 }
@@ -358,24 +359,24 @@ func (p *iosKeyboardProxy) Traits() driver.KeyboardTraits {
 		var kbType, retType, autocap, appear int
 		var secure bool
 		if dp != 0 {
-			if objc.Send[bool](dp, sel("respondsToSelector:"), sel("keyboardType")) {
-				kbType = objc.Send[int](dp, sel("keyboardType"))
+			if ffi.GetBoolOfSel(dp, sel("respondsToSelector:"), sel("keyboardType")) {
+				kbType = ffi.GetInt(dp, sel("keyboardType"))
 			}
-			if objc.Send[bool](dp, sel("respondsToSelector:"), sel("returnKeyType")) {
-				retType = objc.Send[int](dp, sel("returnKeyType"))
+			if ffi.GetBoolOfSel(dp, sel("respondsToSelector:"), sel("returnKeyType")) {
+				retType = ffi.GetInt(dp, sel("returnKeyType"))
 			}
-			if objc.Send[bool](dp, sel("respondsToSelector:"), sel("autocapitalizationType")) {
-				autocap = objc.Send[int](dp, sel("autocapitalizationType"))
+			if ffi.GetBoolOfSel(dp, sel("respondsToSelector:"), sel("autocapitalizationType")) {
+				autocap = ffi.GetInt(dp, sel("autocapitalizationType"))
 			}
-			if objc.Send[bool](dp, sel("respondsToSelector:"), sel("keyboardAppearance")) {
-				appear = objc.Send[int](dp, sel("keyboardAppearance"))
+			if ffi.GetBoolOfSel(dp, sel("respondsToSelector:"), sel("keyboardAppearance")) {
+				appear = ffi.GetInt(dp, sel("keyboardAppearance"))
 			}
-			if objc.Send[bool](dp, sel("respondsToSelector:"), sel("isSecureTextEntry")) {
-				secure = objc.Send[bool](dp, sel("isSecureTextEntry"))
+			if ffi.GetBoolOfSel(dp, sel("respondsToSelector:"), sel("isSecureTextEntry")) {
+				secure = ffi.GetBool(dp, sel("isSecureTextEntry"))
 			}
 		}
-		fullAccess := objc.Send[bool](p.controller, sel("hasFullAccess"))
-		needsSwitch := objc.Send[bool](p.controller, sel("needsInputModeSwitchKey"))
+		fullAccess := ffi.GetBool(p.controller, sel("hasFullAccess"))
+		needsSwitch := ffi.GetBool(p.controller, sel("needsInputModeSwitchKey"))
 		tr = mapKeyboardTraits(kbType, retType, autocap, appear, secure, fullAccess, needsSwitch)
 	})
 	return tr
@@ -386,7 +387,7 @@ func (p *iosKeyboardProxy) CursorRect() driver.Bounds { return driver.Bounds{} }
 func (p *iosKeyboardProxy) SetHeight(height driver.Points) {
 	apple.OnMain(func() {
 		if p.state != nil && p.state.heightConstraint != 0 {
-			p.state.heightConstraint.Send(sel("setConstant:"), float64(height))
+			ffi.SendFloat(p.state.heightConstraint, sel("setConstant:"), float64(height))
 		}
 	})
 }
@@ -397,7 +398,7 @@ func (p *iosKeyboardProxy) HidePanel()            {}
 func (p *iosKeyboardProxy) AdvanceToNextInputMode() {
 	apple.OnMain(func() {
 		if p.controller != 0 {
-			p.controller.Send(sel("advanceToNextInputMode"))
+			ffi.Send(p.controller, sel("advanceToNextInputMode"))
 		}
 	})
 }
@@ -405,7 +406,7 @@ func (p *iosKeyboardProxy) AdvanceToNextInputMode() {
 func (p *iosKeyboardProxy) Dismiss() {
 	apple.OnMain(func() {
 		if p.controller != 0 {
-			p.controller.Send(sel("dismissKeyboard"))
+			ffi.Send(p.controller, sel("dismissKeyboard"))
 		}
 	})
 }

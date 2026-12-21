@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type recordedWebTracking struct {
@@ -37,7 +38,7 @@ func registerTestTrackingObserver() objc.Class {
 	}
 	record := func(kind string) func(objc.ID, objc.SEL, objc.ID) {
 		return func(_ objc.ID, _ objc.SEL, ev objc.ID) {
-			pt := objc.Send[apple.CGPoint](ev, selLocationInWindow)
+			pt := ffi.GetPoint(ev, selLocationInWindow)
 			testTrackingMu.Lock()
 			testTrackingEvents = append(testTrackingEvents, recordedWebTracking{kind: kind, at: pt})
 			testTrackingMu.Unlock()
@@ -63,32 +64,31 @@ func takeTestTrackingEvents() []recordedWebTracking {
 func TestWebViewUnderOverlayPickAndTracking(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 300, 200), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 300, 200), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 300, Height: 200}, false)
 		s.views = make([]*view, 4)
 		s.animator = driver.NewAnimator(func(driver.Event) {})
 		s.window = window
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer func() {
 			s.close()
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		}()
 
 		// Mount a KindWeb view filling (0..300, 0..200).
 		webV := s.create(driver.KindWeb, 1)
 		s.views[1] = webV
-		webV.native.Send(selSetFrame, apple.Rect(0, 0, 300, 200))
+		ffi.SendRect(webV.native, selSetFrame, apple.Rect(0, 0, 300, 200))
 		webV.frame = driver.Bounds{Size: driver.Size{Width: 300, Height: 200}}
 		webV.framed = true
-		s.native.Send(selAddSubview, webV.native)
+		ffi.SendID(s.native, selAddSubview, webV.native)
 		webV.web.Configure(&driver.WebConfig{Source: driver.WebSource{HTML: "<p>hi</p>"}})
 		webNative := webV.web.View()
 		views[webNative] = webV
@@ -104,10 +104,10 @@ func TestWebViewUnderOverlayPickAndTracking(t *testing.T) {
 		st := *overlayV.viewStyle()
 		st.Cursor = driver.CursorCrosshair
 		overlayV.style = &st
-		overlayV.native.Send(selSetFrame, apple.Rect(0, 0, 150, 200))
+		ffi.SendRect(overlayV.native, selSetFrame, apple.Rect(0, 0, 150, 200))
 		overlayV.frame = driver.Bounds{Size: driver.Size{Width: 150, Height: 200}}
 		overlayV.framed = true
-		s.native.Send(selAddSubview, overlayV.native)
+		ffi.SendID(s.native, selAddSubview, overlayV.native)
 		defer func() {
 			if s.views[2] != nil {
 				s.delete(overlayV, false)
@@ -115,24 +115,20 @@ func TestWebViewUnderOverlayPickAndTracking(t *testing.T) {
 		}()
 
 		// Attach a recording tracking area to the WKWebView so we observe the exact synthetic events pickWeb delivers to WKWebView's tracking area owners without depending on WindowServer screen-lock state.
-		obs := objc.ID(registerTestTrackingObserver()).Send(selNew)
-		defer obs.Send(selRelease)
+		obs := ffi.GetID(objc.ID(registerTestTrackingObserver()), selNew)
+		defer ffi.Send(obs, selRelease)
 		const enteredAndExited, mouseMovedOpt, activeAlways, inVisibleRect = 0x01, 0x02, 0x80, 0x200
-		area := objc.ID(apple.Class("NSTrackingArea")).Send(selAlloc).Send(
-			sel("initWithRect:options:owner:userInfo:"),
-			apple.Rect(0, 0, 0, 0),
-			uint(enteredAndExited|mouseMovedOpt|activeAlways|inVisibleRect),
-			obs, objc.ID(0))
-		webNative.Send(sel("addTrackingArea:"), area)
+		area := ffi.GetIDOfRectUintIDID(ffi.GetID(objc.ID(apple.Class("NSTrackingArea")), selAlloc), sel("initWithRect:options:owner:userInfo:"), apple.Rect(0, 0, 0, 0), uint(enteredAndExited|mouseMovedOpt|activeAlways|inVisibleRect), obs, objc.ID(0))
+		ffi.SendID(webNative, sel("addTrackingArea:"), area)
 		defer func() {
-			webNative.Send(sel("removeTrackingArea:"), area)
-			area.Send(selRelease)
+			ffi.SendID(webNative, sel("removeTrackingArea:"), area)
+			ffi.Send(area, selRelease)
 		}()
 		takeTestTrackingEvents()
 
-		up := s.native.Send(selSuperview)
+		up := ffi.GetID(s.native, selSuperview)
 		toWin := func(x, y float64) apple.CGPoint {
-			return objc.Send[apple.CGPoint](s.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
+			return ffi.GetPointOfPointID(s.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
 		}
 		coveredPt := toWin(75, 100)
 		uncoveredPt := toWin(225, 100)
@@ -181,7 +177,7 @@ func TestWebViewUnderOverlayPickAndTracking(t *testing.T) {
 		if len(evs) != 1 || evs[0].kind != "exit" {
 			t.Fatalf("re-covered pick dispatched %+v, want [exit]", evs)
 		}
-		localExit := objc.Send[apple.CGPoint](webNative, selConvertPoint, evs[0].at, objc.ID(0))
+		localExit := ffi.GetPointOfPointID(webNative, selConvertPoint, evs[0].at, objc.ID(0))
 		if localExit.X >= 0 && localExit.Y >= 0 {
 			t.Fatalf("mouseExited: local point = %+v, want outside WKWebView bounds", localExit)
 		}
@@ -208,10 +204,8 @@ func TestWebViewUnderOverlayPickAndTracking(t *testing.T) {
 		if evs := takeTestTrackingEvents(); len(evs) != 1 || evs[0].kind != "exit" {
 			t.Fatalf("re-covered resting pick dispatched %+v, want [exit]", evs)
 		}
-		curEv := objc.ID(apple.Class("NSEvent")).Send(
-			sel("enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:trackingNumber:userData:"),
-			uint(17), coveredPt, uint(0), uptime(), objc.Send[int](window, sel("windowNumber")), objc.ID(0), 0, 0, uintptr(0))
-		webNative.Send(sel("cursorUpdate:"), curEv)
+		curEv := ffi.GetIDOfUintPointUintFloatIntIDIntIntUintptr(objc.ID(apple.Class("NSEvent")), sel("enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:trackingNumber:userData:"), uint(17), coveredPt, uint(0), uptime(), ffi.GetInt(window, sel("windowNumber")), objc.ID(0), 0, 0, uintptr(0))
+		ffi.SendID(webNative, sel("cursorUpdate:"), curEv)
 		if s.webOver != nil {
 			t.Fatalf("after covered cursorUpdate: webOver = %v, want nil", s.webOver)
 		}
@@ -369,12 +363,12 @@ window.nsgo.postMessage('ready');
 					break
 				}
 			}
-			appObj := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-			appObj.Send(sel("setActivationPolicy:"), int(0))
-			appObj.Send(sel("activateIgnoringOtherApps:"), true)
-			surf.window.Send(sel("setLevel:"), int(levelStatus))
-			surf.window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
-			surf.window.Send(sel("orderFrontRegardless"))
+			appObj := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+			ffi.SendInt(appObj, sel("setActivationPolicy:"), int(0))
+			ffi.SendBool(appObj, sel("activateIgnoringOtherApps:"), true)
+			ffi.SendInt(surf.window, sel("setLevel:"), int(levelStatus))
+			ffi.SendID(surf.window, sel("makeKeyAndOrderFront:"), objc.ID(0))
+			ffi.Send(surf.window, sel("orderFrontRegardless"))
 		})
 		if webView == 0 || surf == nil {
 			done <- result{err: fmt.Errorf("WKWebView or surface not found")}
@@ -383,8 +377,8 @@ window.nsgo.postMessage('ready');
 		for range 12 {
 			var active bool
 			onMainSync(func() {
-				appObj := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-				active = objc.Send[bool](appObj, sel("isActive")) && objc.Send[bool](surf.window, sel("isKeyWindow"))
+				appObj := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+				active = ffi.GetBool(appObj, sel("isActive")) && ffi.GetBool(surf.window, sel("isKeyWindow"))
 			})
 			if active {
 				break
@@ -408,22 +402,22 @@ window.nsgo.postMessage('ready');
 		}
 
 		toWindow := func(x, y float64) apple.CGPoint {
-			return objc.Send[apple.CGPoint](surf.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
+			return ffi.GetPointOfPointID(surf.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
 		}
 
 		placePointer := func(x, y float64) (pt apple.CGPoint, topmost, liveCursor bool) {
-			mouse := objc.Send[apple.CGPoint](objc.ID(apple.Class("NSEvent")), sel("mouseLocation"))
+			mouse := ffi.GetPoint(objc.ID(apple.Class("NSEvent")), sel("mouseLocation"))
 			contentRect := apple.Rect(mouse.X-x, mouse.Y-(200-y), 300, 200)
-			frameRect := objc.Send[apple.CGRect](surf.window, sel("frameRectForContentRect:"), contentRect)
-			surf.window.Send(sel("setFrame:display:"), frameRect, true)
+			frameRect := ffi.GetRectOfRect(surf.window, sel("frameRectForContentRect:"), contentRect)
+			ffi.SendRectBool(surf.window, sel("setFrame:display:"), frameRect, true)
 			pt = toWindow(x, y)
-			mLoc := objc.Send[apple.CGPoint](surf.window, sel("mouseLocationOutsideOfEventStream"))
+			mLoc := ffi.GetPoint(surf.window, sel("mouseLocationOutsideOfEventStream"))
 			aligned := math.Abs(mLoc.X-pt.X) <= 2 && math.Abs(mLoc.Y-pt.Y) <= 2
-			myWin := objc.Send[int](surf.window, sel("windowNumber"))
-			topWin := objc.Send[int](objc.ID(apple.Class("NSWindow")), sel("windowNumberAtPoint:belowWindowWithWindowNumber:"), mouse, 0)
+			myWin := ffi.GetInt(surf.window, sel("windowNumber"))
+			topWin := ffi.GetIntOfPointInt(objc.ID(apple.Class("NSWindow")), sel("windowNumberAtPoint:belowWindowWithWindowNumber:"), mouse, 0)
 			topmost = aligned && myWin == topWin
-			appObj := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-			liveCursor = topmost && objc.Send[bool](appObj, sel("isActive")) && objc.Send[bool](surf.window, sel("isKeyWindow"))
+			appObj := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+			liveCursor = topmost && ffi.GetBool(appObj, sel("isActive")) && ffi.GetBool(surf.window, sel("isKeyWindow"))
 			if !aligned {
 				p := pt
 				surf.testPointer = &p
@@ -434,25 +428,19 @@ window.nsgo.postMessage('ready');
 		}
 
 		deliverTracking := func(pt apple.CGPoint, enter, move, curUpd bool) {
-			winNum := objc.Send[int](surf.window, sel("windowNumber"))
+			winNum := ffi.GetInt(surf.window, sel("windowNumber"))
 			nsEvent := objc.ID(apple.Class("NSEvent"))
 			if enter {
-				ev := nsEvent.Send(
-					sel("enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:trackingNumber:userData:"),
-					uint(8), pt, uint(0), uptime(), winNum, objc.ID(0), 0, 0, uintptr(0))
+				ev := ffi.GetIDOfUintPointUintFloatIntIDIntIntUintptr(nsEvent, sel("enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:trackingNumber:userData:"), uint(8), pt, uint(0), uptime(), winNum, objc.ID(0), 0, 0, uintptr(0))
 				sendWebTracking(webView, 0x01, sel("mouseEntered:"), ev)
 			}
 			if move {
-				ev := nsEvent.Send(
-					sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-					uint(evMoved), pt, uint(0), uptime(), winNum, objc.ID(0), 0, 0, float32(0))
+				ev := ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(nsEvent, sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), uint(evMoved), pt, uint(0), uptime(), winNum, objc.ID(0), 0, 0, float32(0))
 				sendWebTracking(webView, 0x02, sel("mouseMoved:"), ev)
 			}
 			if curUpd {
-				ev := nsEvent.Send(
-					sel("enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:trackingNumber:userData:"),
-					uint(17), pt, uint(0), uptime(), winNum, objc.ID(0), 0, 0, uintptr(0))
-				webView.Send(sel("cursorUpdate:"), ev)
+				ev := ffi.GetIDOfUintPointUintFloatIntIDIntIntUintptr(nsEvent, sel("enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:trackingNumber:userData:"), uint(17), pt, uint(0), uptime(), winNum, objc.ID(0), 0, 0, uintptr(0))
+				ffi.SendID(webView, sel("cursorUpdate:"), ev)
 			}
 		}
 
@@ -469,7 +457,7 @@ window.nsgo.postMessage('ready');
 
 		checkHover := func(tag string) (string, error) {
 			onMainSync(func() {
-				webView.Send(sel("evaluateJavaScript:completionHandler:"), apple.NSString("window.checkHover('"+tag+"')"), objc.ID(0))
+				ffi.SendIDID(webView, sel("evaluateJavaScript:completionHandler:"), apple.NSString("window.checkHover('"+tag+"')"), objc.ID(0))
 			})
 			return waitMsg("hover:" + tag + ":")
 		}
@@ -480,7 +468,7 @@ window.nsgo.postMessage('ready');
 			var last objc.ID
 			for time.Now().Before(deadline) {
 				onMainSync(func() {
-					last = objc.ID(apple.Class("NSCursor")).Send(sel("currentCursor"))
+					last = ffi.GetID(objc.ID(apple.Class("NSCursor")), sel("currentCursor"))
 				})
 				if last == wantCur {
 					return nil
@@ -496,7 +484,7 @@ window.nsgo.postMessage('ready');
 				var covered bool
 				onMainSync(func() {
 					hit := surf.hitAt(toWindow(x, y))
-					covered = hit != 0 && hit != webView && !objc.Send[bool](hit, sel("isDescendantOf:"), webView)
+					covered = hit != 0 && hit != webView && !ffi.GetBoolOfID(hit, sel("isDescendantOf:"), webView)
 				})
 				if covered == wantCovered {
 					return nil
@@ -535,7 +523,7 @@ window.nsgo.postMessage('ready');
 			if surf.webOver != nil {
 				stepErr = fmt.Errorf("step 1: webOver = %v, want nil under overlay", surf.webOver)
 			}
-			cur, _, own := cursorAt(surf.hitAt(pt), surf.native.Send(selSuperview), pt)
+			cur, _, own := cursorAt(surf.hitAt(pt), ffi.GetID(surf.native, selSuperview), pt)
 			if !own || cur != driver.CursorCrosshair {
 				stepErr = fmt.Errorf("step 1: cursorAt = (%v, own=%v), want (Crosshair, true)", cur, own)
 			}
@@ -682,7 +670,7 @@ window.nsgo.postMessage('ready');
 			}
 		}
 		onMainSync(func() {
-			webView.Send(sel("evaluateJavaScript:completionHandler:"), apple.NSString("window.setLeftCursor('grab')"), objc.ID(0))
+			ffi.SendIDID(webView, sel("evaluateJavaScript:completionHandler:"), apple.NSString("window.setLeftCursor('grab')"), objc.ID(0))
 		})
 		if _, err := waitMsg("setCursor:grab"); err != nil {
 			done <- result{err: err}

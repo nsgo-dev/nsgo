@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestHitTestsFollowLayerTransforms(t *testing.T) {
@@ -16,19 +17,19 @@ func TestHitTestsFollowLayerTransforms(t *testing.T) {
 		loadAppKit()
 		s := &surface{}
 		makeView := func(parent *view, f driver.Bounds, tr driver.Transform) *view {
-			n := objc.ID(classView).Send(selNew)
-			n.Send(selSetWantsLayer, true)
+			n := ffi.GetID(objc.ID(classView), selNew)
+			ffi.SendBool(n, selSetWantsLayer, true)
 			v := &view{native: n, content: n, surface: s, kind: driver.KindView, up: parent,
 				frame: f, framed: true, style: &driver.ViewStyle{Opacity: 1, Transform: tr}, transformed: tr != (driver.Transform{}),
 				transformedKids: true}
 			views[n] = v
-			n.Send(selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y), float64(f.Size.Width), float64(f.Size.Height)))
+			ffi.SendRect(n, selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y), float64(f.Size.Width), float64(f.Size.Height)))
 			if parent != nil {
-				parent.native.Send(selAddSubview, n)
+				ffi.SendID(parent.native, selAddSubview, n)
 			}
-			apple.SetTransform(n.Send(selLayer), tr)
+			apple.SetTransform(ffi.GetID(n, selLayer), tr)
 			t.Cleanup(func() {
-				onMain(func() { delete(views, n); apple.ForgetTransform(n.Send(selLayer)); n.Send(selRelease) })
+				onMain(func() { delete(views, n); apple.ForgetTransform(ffi.GetID(n, selLayer)); ffi.Send(n, selRelease) })
 			})
 			return v
 		}

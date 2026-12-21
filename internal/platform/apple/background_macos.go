@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -74,31 +75,31 @@ func scheduleBackgroundActivity(every time.Duration) {
 	}
 	backgroundActivity.Unlock()
 	if old != 0 {
-		old.Send(sel("invalidate"))
-		old.Send(sel("release"))
+		ffi.Send(old, sel("invalidate"))
+		ffi.Send(old, sel("release"))
 	}
 }
 
 // newBackgroundScheduler schedules an NSBackgroundActivityScheduler repeating every, 0 if none could be made; the caller holds backgroundActivity's lock and owns the reference.
 func newBackgroundScheduler(every time.Duration) objc.ID {
-	scheduler := objc.ID(Class("NSBackgroundActivityScheduler")).Send(sel("alloc")).Send(sel("initWithIdentifier:"), NSString(backgroundActivity.id))
+	scheduler := ffi.GetIDOfID(ffi.GetID(objc.ID(Class("NSBackgroundActivityScheduler")), sel("alloc")), sel("initWithIdentifier:"), NSString(backgroundActivity.id))
 	if scheduler == 0 {
 		return 0
 	}
-	scheduler.Send(sel("setRepeats:"), true)
-	scheduler.Send(sel("setInterval:"), every.Seconds())
+	ffi.SendBool(scheduler, sel("setRepeats:"), true)
+	ffi.SendFloat(scheduler, sel("setInterval:"), every.Seconds())
 	// The system may run it up to half an interval early or late, which lets it group the work with other apps'.
-	scheduler.Send(sel("setTolerance:"), every.Seconds()/2)
-	scheduler.Send(sel("setQualityOfService:"), qualityOfServiceUtility)
+	ffi.SendFloat(scheduler, sel("setTolerance:"), every.Seconds()/2)
+	ffi.SendInt(scheduler, sel("setQualityOfService:"), qualityOfServiceUtility)
 	run := objcblock.New(func(_ objc.Block, completion objc.ID) {
 		if !retainBackgroundScheduler(scheduler) {
 			// Replaced, and perhaps already freed: the run has nothing to do.
 			CallBlock(completion, uintptr(backgroundActivityFinished))
 			return
 		}
-		runBackgroundActivity(scheduler, completion.Send(sel("copy")))
+		runBackgroundActivity(scheduler, ffi.GetID(completion, sel("copy")))
 	})
-	scheduler.Send(sel("scheduleWithBlock:"), run)
+	ffi.SendBlock(scheduler, sel("scheduleWithBlock:"), run)
 	run.Release()
 	return scheduler
 }
@@ -110,7 +111,7 @@ func retainBackgroundScheduler(scheduler objc.ID) bool {
 	if backgroundActivity.scheduler != scheduler {
 		return false
 	}
-	scheduler.Send(sel("retain"))
+	ffi.Send(scheduler, sel("retain"))
 	return true
 }
 
@@ -127,7 +128,7 @@ func runBackgroundActivity(scheduler, completion objc.ID) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if objc.Send[bool](scheduler, sel("shouldDefer")) {
+				if ffi.GetBool(scheduler, sel("shouldDefer")) {
 					cancel()
 					return
 				}
@@ -145,8 +146,8 @@ func runBackgroundActivity(scheduler, completion objc.ID) {
 		}
 		WithPool(func() {
 			CallBlock(completion, result)
-			completion.Send(sel("release"))
-			scheduler.Send(sel("release"))
+			ffi.Send(completion, sel("release"))
+			ffi.Send(scheduler, sel("release"))
 		})
 	}()
 }

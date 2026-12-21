@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // effectHost binds the shared effect lifecycle to this backend's view type.
@@ -86,7 +87,7 @@ func (v *view) attachContentLayer(layer objc.ID) {
 	if v.container != 0 {
 		host = v.container
 	}
-	apple.InsertSublayerOrdered(host.Send(selLayer), layer)
+	apple.InsertSublayerOrdered(ffi.GetID(host, selLayer), layer)
 }
 
 // clipsInHolder reports whether v clips what it holds without its own layer, which would clip its own shadow and outline too (apple.NeedsClipHolder): a plain view, text, canvas, shader, hosted native control or scroll viewport in a holder of its children and content, or an image in its own image layer.
@@ -121,13 +122,13 @@ func (v *view) holdClip(vs *driver.ViewStyle) bool {
 // fitHolder fits v's holder to v's bounds and clips it as vs says, nil for not at all.
 func (v *view) fitHolder(vs *driver.ViewStyle) {
 	v.holderFit = true
-	bounds := objc.Send[apple.CGRect](v.native, selBounds)
-	v.container.Send(selSetFrame, bounds)
+	bounds := ffi.GetRect(v.native, selBounds)
+	ffi.SendRect(v.container, selSetFrame, bounds)
 	if v.sc != nil {
 		// The viewport stays over the scroll view while its bounds keep children in their content coordinates for UIKit hit testing.
-		v.container.Send(sel("setBounds:"), bounds)
+		ffi.SendRect(v.container, sel("setBounds:"), bounds)
 	}
-	apple.ClipHolder(v.container.Send(selLayer), vs, false)
+	apple.ClipHolder(ffi.GetID(v.container, selLayer), vs, false)
 }
 
 // shaderInput marks v's effect stale after an ItemShaderInput and schedules its redraw.

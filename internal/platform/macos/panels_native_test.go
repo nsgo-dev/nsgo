@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative(t *testing.T) {
@@ -30,10 +31,10 @@ func TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative(t *testing.T) {
 	}
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		nsApp().Send(sel("setActivationPolicy:"), policyRegular)
-		nsApp().Send(sel("finishLaunching"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		ffi.SendInt(nsApp(), sel("setActivationPolicy:"), policyRegular)
+		ffi.Send(nsApp(), sel("finishLaunching"))
 		states := []string{"visible", "hidden", "minimized", "offscreen", "windowless"}
 		// A raw test binary launched over SSH cannot necessarily activate or hide itself. Exercise application hiding in the registered .app fixture; every window visibility state runs in ordinary tests too.
 		if os.Getenv("NSGO_TEST_PANELS_APP_HIDDEN") == "1" {
@@ -58,8 +59,8 @@ func TestPanelsRemainVisibleWithoutAnOnscreenOwnerNative(t *testing.T) {
 func panelTestPump(until func() bool, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for !until() && time.Now().Before(deadline) {
-		date := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-		objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runMode:beforeDate:"), apple.NSString("kCFRunLoopDefaultMode"), date)
+		date := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+		ffi.SendIDID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runMode:beforeDate:"), apple.NSString("kCFRunLoopDefaultMode"), date)
 	}
 	return until()
 }
@@ -67,10 +68,9 @@ func panelTestPump(until func() bool, timeout time.Duration) bool {
 func panelTestOwner(t *testing.T, state string) (*surface, <-chan driver.Event, func()) {
 	t.Helper()
 	frame := screenFrames("visibleFrame")[0]
-	w := objc.ID(unconstrainedTestWindow()).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(frame.Origin.X+80, frame.Origin.Y+80, 320, 180), uint(styleTitled|styleMiniaturizable|styleClosable), uint(2), false)
-	w.Send(sel("setReleasedWhenClosed:"), false)
-	w.Send(sel("setTitle:"), apple.NSString("NSGo 1395 owned fixture"))
+	w := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(unconstrainedTestWindow()), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(frame.Origin.X+80, frame.Origin.Y+80, 320, 180), uint(styleTitled|styleMiniaturizable|styleClosable), uint(2), false)
+	ffi.SendBool(w, sel("setReleasedWhenClosed:"), false)
+	ffi.SendID(w, sel("setTitle:"), apple.NSString("NSGo 1395 owned fixture"))
 	s := &surface{window: w}
 	events := make(chan driver.Event, 16)
 	s.engine = engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
@@ -78,27 +78,27 @@ func panelTestOwner(t *testing.T, state string) (*surface, <-chan driver.Event, 
 	})
 	cleanup := func() {
 		s.close()
-		nsApp().Send(sel("unhideWithoutActivation"))
-		w.Send(sel("close"))
-		w.Send(selRelease)
+		ffi.Send(nsApp(), sel("unhideWithoutActivation"))
+		ffi.Send(w, sel("close"))
+		ffi.Send(w, selRelease)
 	}
 	if state != "hidden" && state != "windowless" {
-		w.Send(sel("orderFrontRegardless"))
+		ffi.Send(w, sel("orderFrontRegardless"))
 	}
 	switch state {
 	case "minimized":
-		w.Send(sel("miniaturize:"), objc.ID(0))
-		if !panelTestPump(func() bool { return objc.Send[bool](w, sel("isMiniaturized")) }, 3*time.Second) {
+		ffi.SendID(w, sel("miniaturize:"), objc.ID(0))
+		if !panelTestPump(func() bool { return ffi.GetBool(w, sel("isMiniaturized")) }, 3*time.Second) {
 			cleanup()
 			t.Fatal("fixture did not minimize its own window")
 		}
 	case "offscreen":
-		w.Send(sel("setFrame:display:"), apple.Rect(100000, 100000, 320, 180), true)
+		ffi.SendRectBool(w, sel("setFrame:display:"), apple.Rect(100000, 100000, 320, 180), true)
 	case "windowless":
 		s.window = 0
 	case "app-hidden":
-		nsApp().Send(sel("hide:"), objc.ID(0))
-		if !panelTestPump(func() bool { return objc.Send[bool](nsApp(), sel("isHidden")) }, time.Second) {
+		ffi.SendID(nsApp(), sel("hide:"), objc.ID(0))
+		if !panelTestPump(func() bool { return ffi.GetBool(nsApp(), sel("isHidden")) }, time.Second) {
 			cleanup()
 			t.Fatal("fixture could not hide its own app")
 		}
@@ -127,22 +127,22 @@ func testNativePanel(t *testing.T, state, kind string, closeOwner bool) {
 			window = panel
 		}
 		if shown, ok := s.alerts[1]; ok {
-			window = shown.alert.Send(selWindow)
-			if nsApp().Send(sel("modalWindow")) != window && window.Send(sel("sheetParent")) == 0 {
+			window = ffi.GetID(shown.alert, selWindow)
+			if ffi.GetID(nsApp(), sel("modalWindow")) != window && ffi.GetID(window, sel("sheetParent")) == 0 {
 				window = 0
 			}
 		}
-		if window != 0 && objc.Send[bool](window, sel("isVisible")) {
+		if window != 0 && ffi.GetBool(window, sel("isVisible")) {
 			observed = true
-			if got := window.Send(sel("sheetParent")); (got != 0) != wantSheet || wantSheet && got != s.window {
+			if got := ffi.GetID(window, sel("sheetParent")); (got != 0) != wantSheet || wantSheet && got != s.window {
 				failure = fmt.Errorf("%s/%s: sheet parent %x, owner %x, want sheet %v", state, kind, got, s.window, wantSheet)
 			}
 			if closeOwner {
 				s.close()
 			} else if kind == "alert" {
-				s.alerts[1].alert.Send(sel("buttons")).Send(sel("objectAtIndex:"), uint(0)).Send(sel("performClick:"), objc.ID(0))
+				ffi.SendID(ffi.GetIDOfUint(ffi.GetID(s.alerts[1].alert, sel("buttons")), sel("objectAtIndex:"), uint(0)), sel("performClick:"), objc.ID(0))
 			} else {
-				window.Send(sel("cancel:"), objc.ID(0))
+				ffi.SendID(window, sel("cancel:"), objc.ID(0))
 			}
 			return
 		}
@@ -206,11 +206,11 @@ func testQueuedNativeAlerts(t *testing.T) {
 		if finished {
 			return
 		}
-		modal := nsApp().Send(sel("modalWindow"))
+		modal := ffi.GetID(nsApp(), sel("modalWindow"))
 		for id, shown := range s.alerts {
-			if modal != 0 && shown.alert.Send(selWindow) == modal {
+			if modal != 0 && ffi.GetID(shown.alert, selWindow) == modal {
 				order = append(order, id)
-				shown.alert.Send(sel("buttons")).Send(sel("objectAtIndex:"), uint(0)).Send(sel("performClick:"), objc.ID(0))
+				ffi.SendID(ffi.GetIDOfUint(ffi.GetID(shown.alert, sel("buttons")), sel("objectAtIndex:"), uint(0)), sel("performClick:"), objc.ID(0))
 			}
 		}
 		time.AfterFunc(10*time.Millisecond, func() { apple.OnMain(inspect) })

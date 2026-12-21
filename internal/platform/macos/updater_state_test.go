@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/updatefeed"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
@@ -88,19 +89,19 @@ func TestUpdaterReadsManifestWithoutMedia(t *testing.T) {
 func TestReadLegacyPreferences(t *testing.T) {
 	onMain(func() {
 		name := fmt.Sprintf("dev.nsgo.test.legacy-updater-%d", os.Getpid())
-		defaults := objc.ID(apple.Class("NSUserDefaults")).Send(selAlloc).Send(sel("initWithSuiteName:"), apple.NSString(name))
-		defer defaults.Send(selRelease)
-		defer defaults.Send(sel("removePersistentDomainForName:"), apple.NSString(name))
+		defaults := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSUserDefaults")), selAlloc), sel("initWithSuiteName:"), apple.NSString(name))
+		defer ffi.Send(defaults, selRelease)
+		defer ffi.SendID(defaults, sel("removePersistentDomainForName:"), apple.NSString(name))
 		if got := readLegacyPreferences(defaults); got != nil {
 			t.Errorf("defaults without Sparkle's keys = %+v, want nil", got)
 		}
-		defaults.Send(sel("setBool:forKey:"), false, apple.NSString("SUEnableAutomaticChecks"))
+		ffi.SendBoolID(defaults, sel("setBool:forKey:"), false, apple.NSString("SUEnableAutomaticChecks"))
 		got := readLegacyPreferences(defaults)
 		if got == nil || got.AutomaticChecks == nil || *got.AutomaticChecks || got.AutomaticDownloads != nil || got.Channel != nil {
 			t.Fatalf("automatic checks turned off = %+v", got)
 		}
-		defaults.Send(sel("setBool:forKey:"), true, apple.NSString("SUAutomaticallyUpdate"))
-		defaults.Send(sel("setObject:forKey:"), apple.NSString("beta"), apple.NSString("NSGoReleaseChannel"))
+		ffi.SendBoolID(defaults, sel("setBool:forKey:"), true, apple.NSString("SUAutomaticallyUpdate"))
+		ffi.SendIDID(defaults, sel("setObject:forKey:"), apple.NSString("beta"), apple.NSString("NSGoReleaseChannel"))
 		got = readLegacyPreferences(defaults)
 		if got == nil || got.AutomaticChecks == nil || *got.AutomaticChecks || got.AutomaticDownloads == nil || !*got.AutomaticDownloads || got.Channel == nil || *got.Channel != "beta" {
 			t.Fatalf("every choice = %+v", got)
@@ -154,12 +155,12 @@ func TestDefaultMenuChecksForUpdates(t *testing.T) {
 		checked := 0
 		ownUpdates, checkUpdates = true, func() { checked++ }
 		bar := mainMenu("zh-Hans")
-		defer bar.Send(selRelease)
-		check := bar.Send(selItemAtIndex, 0).Send(sel("submenu")).Send(selItemAtIndex, 2)
-		if title := apple.GoString(check.Send(sel("title"))); title != "检查更新…" || objc.Send[objc.SEL](check, sel("action")) != sel("checkForUpdates:") {
-			t.Fatalf("Check for Updates… is %q, action %v, want checkForUpdates:", title, objc.Send[objc.SEL](check, sel("action")))
+		defer ffi.Send(bar, selRelease)
+		check := ffi.GetIDOfInt(ffi.GetID(ffi.GetIDOfInt(bar, selItemAtIndex, 0), sel("submenu")), selItemAtIndex, 2)
+		if title := apple.GoString(ffi.GetID(check, sel("title"))); title != "检查更新…" || ffi.GetSel(check, sel("action")) != sel("checkForUpdates:") {
+			t.Fatalf("Check for Updates… is %q, action %v, want checkForUpdates:", title, ffi.GetSel(check, sel("action")))
 		}
-		check.Send(sel("target")).Send(sel("checkForUpdates:"), objc.ID(0))
+		ffi.SendID(ffi.GetID(check, sel("target")), sel("checkForUpdates:"), objc.ID(0))
 		if checked != 1 {
 			t.Errorf("Check for Updates… ran the app's check %d times, want once", checked)
 		}

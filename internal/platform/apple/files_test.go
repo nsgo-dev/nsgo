@@ -9,12 +9,13 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // identifiers returns the identifiers of an array of UTTypes.
 func identifiers(types objc.ID) []string {
 	var ids []string
-	ForEach(types, func(t objc.ID) { ids = append(ids, GoString(t.Send(sel("identifier")))) })
+	ForEach(types, func(t objc.ID) { ids = append(ids, GoString(ffi.GetID(t, sel("identifier")))) })
 	return ids
 }
 
@@ -36,7 +37,7 @@ func TestContentTypesNameTheSystemsTypes(t *testing.T) {
 	if got := identifiers(ContentTypes(driver.FilesRequest{Types: []string{"application/vnd.android.package-archive"}})); len(got) != 1 || got[0] == "public.data" {
 		t.Errorf("APKs offer %v", got)
 	}
-	if got := GoString(SaveType("Notes.txt").Send(sel("identifier"))); got != "public.plain-text" {
+	if got := GoString(ffi.GetID(SaveType("Notes.txt"), sel("identifier"))); got != "public.plain-text" {
 		t.Errorf("a text file saves as %s", got)
 	}
 	if SaveType("Makefile") != 0 {

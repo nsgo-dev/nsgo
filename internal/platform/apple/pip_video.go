@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type pipVideo struct {
@@ -54,7 +55,7 @@ func (v *Video) openPiPVideo() {
 	if v.frame.owner == nil || v.player == 0 {
 		return
 	}
-	item := v.player.Send(sel("currentItem"))
+	item := ffi.GetID(v.player, sel("currentItem"))
 	if item == 0 {
 		return
 	}
@@ -62,14 +63,14 @@ func (v *Video) openPiPVideo() {
 	const bgra = 0x42475241
 	format := int32Number(bgra)
 	attrs := dictionary([]uintptr{pixelFormatKey}, []uintptr{format})
-	output := objc.ID(Class("AVPlayerItemVideoOutput")).Send(sel("alloc")).Send(sel("initWithPixelBufferAttributes:"), attrs)
+	output := ffi.GetIDOfUintptr(ffi.GetID(objc.ID(Class("AVPlayerItemVideoOutput")), sel("alloc")), sel("initWithPixelBufferAttributes:"), attrs)
 	Release(attrs)
 	Release(format)
 	if output == 0 {
 		return
 	}
-	output.Send(sel("setSuppressesPlayerRendering:"), true)
-	item.Send(sel("addOutput:"), output)
+	ffi.SendBool(output, sel("setSuppressesPlayerRendering:"), true)
+	ffi.SendID(item, sel("addOutput:"), output)
 	v.frame.output = output
 	v.setPiPBackgroundPolicy(true)
 	v.requestPiPVideoFrame()
@@ -77,26 +78,26 @@ func (v *Video) openPiPVideo() {
 
 func (v *Video) setPiPBackgroundPolicy(continues bool) {
 	policy := sel("setAudiovisualBackgroundPlaybackPolicy:")
-	if v.player != 0 && objc.Send[bool](v.player, sel("respondsToSelector:"), policy) {
+	if v.player != 0 && ffi.GetBoolOfSel(v.player, sel("respondsToSelector:"), policy) {
 		const automatic, continuesIfPossible = 1, 3
 		value := automatic
 		if continues {
 			value = continuesIfPossible
 		}
-		v.player.Send(policy, value)
+		ffi.SendInt(v.player, policy, value)
 	}
 }
 
 func (v *Video) closePiPVideo() {
 	f := &v.frame
 	if f.output != 0 {
-		v.player.Send(sel("currentItem")).Send(sel("removeOutput:"), f.output)
-		f.output.Send(sel("release"))
+		ffi.SendID(ffi.GetID(v.player, sel("currentItem")), sel("removeOutput:"), f.output)
+		ffi.Send(f.output, sel("release"))
 		v.setPiPBackgroundPolicy(false)
 	}
 	if f.layer != 0 {
-		f.layer.Send(sel("removeFromSuperlayer"))
-		f.layer.Send(sel("release"))
+		ffi.Send(f.layer, sel("removeFromSuperlayer"))
+		ffi.Send(f.layer, sel("release"))
 		if f.owner != nil {
 			f.owner.Dirty()
 		}
@@ -123,9 +124,9 @@ func (v *Video) UpdatePictureInPictureFrame(background bool) bool {
 	if f.output == 0 || f.owner.closing || (background && !f.owner.ContinuesInBackground()) || v.status.failed {
 		return false
 	}
-	at := objc.Send[cmTime](v.player, sel("currentTime"))
-	if objc.Send[bool](f.output, sel("hasNewPixelBufferForItemTime:"), at) {
-		if pixel := f.output.Send(sel("copyPixelBufferForItemTime:itemTimeForDisplay:"), at, uintptr(0)); pixel != 0 {
+	at := getCmTime(v.player, sel("currentTime"))
+	if getBoolOfCmTime(f.output, sel("hasNewPixelBufferForItemTime:"), at) {
+		if pixel := getIDOfCmTimeUintptr(f.output, sel("copyPixelBufferForItemTime:itemTimeForDisplay:"), at, uintptr(0)); pixel != 0 {
 			v.showPiPVideoFrame(uintptr(pixel))
 			Release(uintptr(pixel))
 		}
@@ -141,29 +142,29 @@ func (v *Video) showPiPVideoFrame(pixel uintptr) {
 	defer Release(image)
 	f := &v.frame
 	if f.layer == 0 {
-		f.layer = objc.ID(Class("CALayer")).Send(sel("new"))
-		f.transform = pipVideoTransform(v.player.Send(sel("currentItem")))
-		v.holder.Send(sel("layer")).Send(sel("addSublayer:"), f.layer)
+		f.layer = ffi.GetID(objc.ID(Class("CALayer")), sel("new"))
+		f.transform = pipVideoTransform(ffi.GetID(v.player, sel("currentItem")))
+		ffi.SendID(ffi.GetID(v.holder, sel("layer")), sel("addSublayer:"), f.layer)
 	}
 	size := CGSize{Width: float64(cgImageGetWidth(image)), Height: float64(cgImageGetHeight(image))}
 	if f.size != size {
 		f.size = size
 		v.layoutPiPVideo()
 	}
-	f.layer.Send(sel("setContents:"), image)
+	ffi.SendUintptr(f.layer, sel("setContents:"), image)
 	f.until = time.Time{}
 	f.owner.Dirty()
 	v.markFirstFrameReady(v.status)
 }
 
 func pipVideoTransform(item objc.ID) affine {
-	tracks := item.Send(sel("tracks"))
-	for i, count := uintptr(0), objc.Send[uintptr](tracks, sel("count")); i < count; i++ {
-		track := tracks.Send(sel("objectAtIndex:"), i)
-		if objc.Send[bool](track, sel("isEnabled")) {
-			asset := track.Send(sel("assetTrack"))
-			if GoString(asset.Send(sel("mediaType"))) == "vide" {
-				return objc.Send[affine](asset, sel("preferredTransform"))
+	tracks := ffi.GetID(item, sel("tracks"))
+	for i, count := uintptr(0), ffi.GetUintptr(tracks, sel("count")); i < count; i++ {
+		track := ffi.GetIDOfUintptr(tracks, sel("objectAtIndex:"), i)
+		if ffi.GetBool(track, sel("isEnabled")) {
+			asset := ffi.GetID(track, sel("assetTrack"))
+			if GoString(ffi.GetID(asset, sel("mediaType"))) == "vide" {
+				return getAffine(asset, sel("preferredTransform"))
 			}
 		}
 	}
@@ -181,7 +182,7 @@ func (v *Video) layoutPiPVideo() {
 	if rotatedW == 0 || rotatedH == 0 {
 		return
 	}
-	bounds := objc.Send[CGRect](v.holder, sel("bounds"))
+	bounds := ffi.GetRect(v.holder, sel("bounds"))
 	sx, sy := bounds.Size.Width/rotatedW, bounds.Size.Height/rotatedH
 	if v.config.ResizeMode == driver.Cover {
 		sx, sy = max(sx, sy), max(sx, sy)
@@ -190,8 +191,8 @@ func (v *Video) layoutPiPVideo() {
 	}
 	// The layer is anchored at its center, so only the linear part of the track transform is needed to orient it in the holder.
 	WithoutAnimation(func() {
-		f.layer.Send(sel("setBounds:"), Rect(0, 0, w, h))
-		f.layer.Send(sel("setPosition:"), CGPoint{X: bounds.Size.Width / 2, Y: bounds.Size.Height / 2})
-		f.layer.Send(sel("setAffineTransform:"), affine{A: sx * m.A, B: sy * m.B, C: sx * m.C, D: sy * m.D})
+		ffi.SendRect(f.layer, sel("setBounds:"), Rect(0, 0, w, h))
+		ffi.SendPoint(f.layer, sel("setPosition:"), CGPoint{X: bounds.Size.Width / 2, Y: bounds.Size.Height / 2})
+		sendAffine(f.layer, sel("setAffineTransform:"), affine{A: sx * m.A, B: sy * m.B, C: sx * m.C, D: sy * m.D})
 	})
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -41,8 +42,8 @@ var (
 func hasNotificationCenter() bool {
 	hasNotificationCenterOnce.Do(func() {
 		hasNotificationCenterVal = func() bool {
-			bundle := objc.ID(Class("NSBundle")).Send(sel("mainBundle"))
-			if bundle.Send(sel("bundleIdentifier")) == 0 || !strings.HasSuffix(GoString(bundle.Send(sel("bundlePath"))), ".app") {
+			bundle := ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle"))
+			if ffi.GetID(bundle, sel("bundleIdentifier")) == 0 || !strings.HasSuffix(GoString(ffi.GetID(bundle, sel("bundlePath"))), ".app") {
 				return false
 			}
 			if _, err := loadOptional(notificationsPath); err != nil {
@@ -66,7 +67,7 @@ func notificationCenter() objc.ID {
 			if !hasNotificationCenter() {
 				return 0
 			}
-			return objc.ID(Class("UNUserNotificationCenter")).Send(sel("currentNotificationCenter"))
+			return ffi.GetID(objc.ID(Class("UNUserNotificationCenter")), sel("currentNotificationCenter"))
 		}()
 	})
 	return notificationCenterVal
@@ -77,8 +78,8 @@ const notificationsUsedKey = "NSGoNotifications"
 
 // NotificationsUsed reports whether the app checked or asked for the notification permission or showed a notification, in this run or an earlier one, without touching the center: a bundled macOS app whose process touched it has its Dock badge shown only while the user allows its badges.
 func NotificationsUsed() bool {
-	defaults := objc.ID(Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
-	return MsgBool(defaults, sel("boolForKey:"), uintptr(NSString(notificationsUsedKey)))
+	defaults := ffi.GetID(objc.ID(Class("NSUserDefaults")), sel("standardUserDefaults"))
+	return ffi.GetBoolOfUintptr(defaults, sel("boolForKey:"), uintptr(NSString(notificationsUsedKey)))
 }
 
 // useNotifications returns the center for the app's use of notifications, or 0 where it has none, recording that use and making NSGo its delegate.
@@ -88,8 +89,8 @@ func useNotifications() objc.ID {
 		return 0
 	}
 	if !NotificationsUsed() {
-		defaults := objc.ID(Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
-		defaults.Send(sel("setBool:forKey:"), true, NSString(notificationsUsedKey))
+		defaults := ffi.GetID(objc.ID(Class("NSUserDefaults")), sel("standardUserDefaults"))
+		ffi.SendBoolID(defaults, sel("setBool:forKey:"), true, NSString(notificationsUsedKey))
 	}
 	WatchNotifications()
 	return center
@@ -107,30 +108,30 @@ func notificationDelegate() objc.ID {
 			// UNNotificationPresentationOptions: banner, list, sound and badge, as the notification asks.
 			const present = 1<<4 | 1<<3 | 1<<1 | 1<<0
 			var protocols []*objc.Protocol
-			if p := objc.GetProtocol("UNUserNotificationCenterDelegate"); p != nil {
+			if p := ffi.GetProtocol("UNUserNotificationCenterDelegate"); p != nil {
 				protocols = append(protocols, p)
 			}
-			return objc.ID(RegisterClass("NsgoNotificationDelegate", Class("NSObject"), protocols, []objc.MethodDef{
+			return ffi.GetID(objc.ID(RegisterClass("NsgoNotificationDelegate", Class("NSObject"), protocols, []objc.MethodDef{
 				{Cmd: sel("userNotificationCenter:willPresentNotification:withCompletionHandler:"),
 					Fn: func(_ objc.ID, _ objc.SEL, _, _, done objc.ID) { CallBlock(done, present) }},
 				{Cmd: sel("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:"),
 					Fn: func(_ objc.ID, _ objc.SEL, _, response, done objc.ID) {
-						action := GoString(response.Send(sel("actionIdentifier")))
-						id := GoString(response.Send(sel("notification")).Send(sel("request")).Send(sel("identifier")))
+						action := GoString(ffi.GetID(response, sel("actionIdentifier")))
+						id := GoString(ffi.GetID(ffi.GetID(ffi.GetID(response, sel("notification")), sel("request")), sel("identifier")))
 						switch action {
 						case "com.apple.UNNotificationDefaultActionIdentifier":
 							notificationPressed(driver.Event{Kind: driver.EventNotificationPress, Text: id})
 						case "com.apple.UNNotificationDismissActionIdentifier":
 						default:
 							r := &driver.NotificationResponse{ActionID: action}
-							if objc.Send[bool](response, sel("isKindOfClass:"), Class("UNTextInputNotificationResponse")) {
-								r.Text = GoString(response.Send(sel("userText")))
+							if ffi.GetBoolOfClass(response, sel("isKindOfClass:"), Class("UNTextInputNotificationResponse")) {
+								r.Text = GoString(ffi.GetID(response, sel("userText")))
 							}
 							notificationPressed(driver.Event{Kind: driver.EventNotificationPress, Text: id, Data: r})
 						}
 						CallBlock(done)
 					}},
-			})).Send(sel("new"))
+			})), sel("new"))
 		}()
 	})
 	return notificationDelegateVal
@@ -142,7 +143,7 @@ func WatchNotifications() {
 	if center == 0 {
 		return
 	}
-	center.Send(sel("setDelegate:"), notificationDelegate())
+	ffi.SendID(center, sel("setDelegate:"), notificationDelegate())
 }
 
 // SetNotificationPress sends the presses of notifications and the actions chosen, as EventNotificationPress, to press, those heard before it first.
@@ -183,7 +184,7 @@ func NotificationPermission(ask bool, answer func(int)) {
 		read := objcblock.New(func(_ objc.Block, settings objc.ID) {
 			// UNAuthorizationStatus: not determined, denied, authorized,
 			// provisional and ephemeral.
-			switch objc.Send[int](settings, sel("authorizationStatus")) {
+			switch ffi.GetInt(settings, sel("authorizationStatus")) {
 			case 0:
 				answer(driver.NotificationsNotAsked)
 			case 1:
@@ -192,7 +193,7 @@ func NotificationPermission(ask bool, answer func(int)) {
 				answer(driver.NotificationsGranted)
 			}
 		})
-		center.Send(sel("getNotificationSettingsWithCompletionHandler:"), read)
+		ffi.SendBlock(center, sel("getNotificationSettingsWithCompletionHandler:"), read)
 		read.Release()
 	}
 	if !ask {
@@ -202,7 +203,7 @@ func NotificationPermission(ask bool, answer func(int)) {
 	// UNAuthorizationOptions: badge, sound and alert.
 	const options = 1<<0 | 1<<1 | 1<<2
 	asked := objcblock.New(func(_ objc.Block, _ bool, _ objc.ID) { query() })
-	center.Send(sel("requestAuthorizationWithOptions:completionHandler:"), uint(options), asked)
+	ffi.SendUintBlock(center, sel("requestAuthorizationWithOptions:completionHandler:"), uint(options), asked)
 	asked.Release()
 }
 
@@ -243,27 +244,26 @@ func notificationAttached(n driver.Notification) driver.ImageSource {
 }
 
 func postNotification(center objc.ID, n driver.Notification, imagePath string, answer func(bool)) {
-	content := objc.ID(Class("UNMutableNotificationContent")).Send(sel("new"))
-	content.Send(sel("setTitle:"), NSString(n.Title))
-	content.Send(sel("setBody:"), NSString(n.Body))
+	content := ffi.GetID(objc.ID(Class("UNMutableNotificationContent")), sel("new"))
+	ffi.SendID(content, sel("setTitle:"), NSString(n.Title))
+	ffi.SendID(content, sel("setBody:"), NSString(n.Body))
 	if !n.Silent {
-		content.Send(sel("setSound:"), notificationSound(n.Sound))
+		ffi.SendID(content, sel("setSound:"), notificationSound(n.Sound))
 	}
 	if att := notificationAttachment(imagePath); att != 0 {
-		list := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), att)
-		content.Send(sel("setAttachments:"), list)
+		list := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), att)
+		ffi.SendID(content, sel("setAttachments:"), list)
 	}
 	add := func() {
-		request := objc.ID(Class("UNNotificationRequest")).Send(sel("requestWithIdentifier:content:trigger:"),
-			NSString(n.ID), content, notificationTrigger(n))
-		content.Send(sel("release"))
+		request := ffi.GetIDOfIDIDID(objc.ID(Class("UNNotificationRequest")), sel("requestWithIdentifier:content:trigger:"), NSString(n.ID), content, notificationTrigger(n))
+		ffi.Send(content, sel("release"))
 		added := objcblock.New(func(_ objc.Block, failure objc.ID) {
 			if imagePath != "" {
 				_ = os.Remove(imagePath)
 			}
 			answer(failure == 0)
 		})
-		center.Send(sel("addNotificationRequest:withCompletionHandler:"), request, added)
+		ffi.SendIDBlock(center, sel("addNotificationRequest:withCompletionHandler:"), request, added)
 		added.Release()
 	}
 	if len(n.Actions) == 0 {
@@ -271,7 +271,7 @@ func postNotification(center objc.ID, n driver.Notification, imagePath string, a
 		return
 	}
 	category := notificationCategoryID(n.Actions)
-	content.Send(sel("setCategoryIdentifier:"), NSString(category))
+	ffi.SendID(content, sel("setCategoryIdentifier:"), NSString(category))
 	registerNotificationCategory(center, category, n.Actions, add)
 }
 
@@ -285,10 +285,9 @@ func notificationAttachment(path string) objc.ID {
 		_ = os.Remove(path)
 		return 0
 	}
-	fileURL := objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), NSString(path))
+	fileURL := ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("fileURLWithPath:"), NSString(path))
 	var errObj objc.ID
-	att := objc.ID(cls).Send(sel("attachmentWithIdentifier:URL:options:error:"),
-		NSString("image"), fileURL, objc.ID(0), unsafe.Pointer(&errObj))
+	att := ffi.GetIDOfIDIDIDPtr(objc.ID(cls), sel("attachmentWithIdentifier:URL:options:error:"), NSString("image"), fileURL, objc.ID(0), unsafe.Pointer(&errObj))
 	if att == 0 {
 		_ = os.Remove(path)
 	}
@@ -401,12 +400,12 @@ func registerNotificationCategory(center objc.ID, id string, actions []driver.No
 	}
 	category := notificationCategory(id, actions)
 	got := objcblock.New(func(_ objc.Block, have objc.ID) {
-		set := objc.ID(Class("NSSet")).Send(sel("setWithObject:"), category)
+		set := ffi.GetIDOfID(objc.ID(Class("NSSet")), sel("setWithObject:"), category)
 		if have != 0 {
-			set = have.Send(sel("setByAddingObject:"), category)
+			set = ffi.GetIDOfID(have, sel("setByAddingObject:"), category)
 		}
-		center.Send(sel("setNotificationCategories:"), set)
-		category.Send(sel("release"))
+		ffi.SendID(center, sel("setNotificationCategories:"), set)
+		ffi.Send(category, sel("release"))
 		notifications.mu.Lock()
 		if notifications.categories == nil {
 			notifications.categories = map[string]bool{}
@@ -415,7 +414,7 @@ func registerNotificationCategory(center objc.ID, id string, actions []driver.No
 		notifications.mu.Unlock()
 		then()
 	})
-	center.Send(sel("getNotificationCategoriesWithCompletionHandler:"), got)
+	ffi.SendBlock(center, sel("getNotificationCategoriesWithCompletionHandler:"), got)
 	got.Release()
 }
 
@@ -430,24 +429,22 @@ func notificationCategory(id string, actions []driver.NotificationAction) objc.I
 			options |= destructive
 		}
 		if a.Reply {
-			items[i] = objc.ID(Class("UNTextInputNotificationAction")).Send(sel("actionWithIdentifier:title:options:textInputButtonTitle:textInputPlaceholder:"),
-				NSString(a.ID), NSString(a.Title), options, NSString(a.Title), NSString(a.ReplyPlaceholder))
+			items[i] = ffi.GetIDOfIDIDUintIDID(objc.ID(Class("UNTextInputNotificationAction")), sel("actionWithIdentifier:title:options:textInputButtonTitle:textInputPlaceholder:"), NSString(a.ID), NSString(a.Title), options, NSString(a.Title), NSString(a.ReplyPlaceholder))
 		} else {
-			items[i] = objc.ID(Class("UNNotificationAction")).Send(sel("actionWithIdentifier:title:options:"), NSString(a.ID), NSString(a.Title), options)
+			items[i] = ffi.GetIDOfIDIDUint(objc.ID(Class("UNNotificationAction")), sel("actionWithIdentifier:title:options:"), NSString(a.ID), NSString(a.Title), options)
 		}
 	}
-	list := objc.ID(Class("NSArray")).Send(sel("arrayWithObjects:count:"), unsafe.Pointer(&items[0]), uint(len(items)))
-	none := objc.ID(Class("NSArray")).Send(sel("array"))
-	return objc.ID(Class("UNNotificationCategory")).Send(sel("categoryWithIdentifier:actions:intentIdentifiers:options:"),
-		NSString(id), list, none, uint(0)).Send(sel("retain"))
+	list := ffi.GetIDOfPtrUint(objc.ID(Class("NSArray")), sel("arrayWithObjects:count:"), unsafe.Pointer(&items[0]), uint(len(items)))
+	none := ffi.GetID(objc.ID(Class("NSArray")), sel("array"))
+	return ffi.GetID(ffi.GetIDOfIDIDIDUint(objc.ID(Class("UNNotificationCategory")), sel("categoryWithIdentifier:actions:intentIdentifiers:options:"), NSString(id), list, none, uint(0)), sel("retain"))
 }
 
 // notificationSound is the sound of a notification that plays one: its file, which the center finds by its path in the bundle's resources, the resource root asset: paths resolve against, else the default. Apple's platforms name no system sounds for notifications.
 func notificationSound(s driver.NotificationSound) objc.ID {
 	if s.File != "" {
-		return objc.ID(Class("UNNotificationSound")).Send(sel("soundNamed:"), NSString(s.File))
+		return ffi.GetIDOfID(objc.ID(Class("UNNotificationSound")), sel("soundNamed:"), NSString(s.File))
 	}
-	return objc.ID(Class("UNNotificationSound")).Send(sel("defaultSound"))
+	return ffi.GetID(objc.ID(Class("UNNotificationSound")), sel("defaultSound"))
 }
 
 // notificationTrigger is when the center shows n: nil for now, an interval's trigger for one At, and for a repeated one a calendar trigger matching At's time of day, and its weekday for a weekly one, in the device's time zone as it changes.
@@ -457,19 +454,18 @@ func notificationTrigger(n driver.Notification) objc.ID {
 	}
 	if n.Repeat == driver.NotificationOnce {
 		// The interval must be positive; one just passed shows at once.
-		return objc.ID(Class("UNTimeIntervalNotificationTrigger")).Send(sel("triggerWithTimeInterval:repeats:"),
-			max(time.Until(n.At).Seconds(), 0.001), false)
+		return ffi.GetIDOfFloatBool(objc.ID(Class("UNTimeIntervalNotificationTrigger")), sel("triggerWithTimeInterval:repeats:"), max(time.Until(n.At).Seconds(), 0.001), false)
 	}
-	parts := objc.ID(Class("NSDateComponents")).Send(sel("new"))
-	parts.Send(sel("setHour:"), n.At.Hour())
-	parts.Send(sel("setMinute:"), n.At.Minute())
-	parts.Send(sel("setSecond:"), n.At.Second())
+	parts := ffi.GetID(objc.ID(Class("NSDateComponents")), sel("new"))
+	ffi.SendInt(parts, sel("setHour:"), n.At.Hour())
+	ffi.SendInt(parts, sel("setMinute:"), n.At.Minute())
+	ffi.SendInt(parts, sel("setSecond:"), n.At.Second())
 	if n.Repeat == driver.NotificationWeekly {
 		// NSCalendar's weekdays start at 1, Sunday.
-		parts.Send(sel("setWeekday:"), int(n.At.Weekday())+1)
+		ffi.SendInt(parts, sel("setWeekday:"), int(n.At.Weekday())+1)
 	}
-	trigger := objc.ID(Class("UNCalendarNotificationTrigger")).Send(sel("triggerWithDateMatchingComponents:repeats:"), parts, true)
-	parts.Send(sel("release"))
+	trigger := ffi.GetIDOfIDBool(objc.ID(Class("UNCalendarNotificationTrigger")), sel("triggerWithDateMatchingComponents:repeats:"), parts, true)
+	ffi.Send(parts, sel("release"))
 	return trigger
 }
 
@@ -483,22 +479,22 @@ func CloseNotification(id string) {
 		return
 	}
 	if id == "" {
-		center.Send(sel("removeAllDeliveredNotifications"))
-		center.Send(sel("removeAllPendingNotificationRequests"))
+		ffi.Send(center, sel("removeAllDeliveredNotifications"))
+		ffi.Send(center, sel("removeAllPendingNotificationRequests"))
 		return
 	}
-	ids := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), NSString(id))
-	center.Send(sel("removeDeliveredNotificationsWithIdentifiers:"), ids)
-	center.Send(sel("removePendingNotificationRequestsWithIdentifiers:"), ids)
+	ids := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), NSString(id))
+	ffi.SendID(center, sel("removeDeliveredNotificationsWithIdentifiers:"), ids)
+	ffi.SendID(center, sel("removePendingNotificationRequestsWithIdentifiers:"), ids)
 }
 
 // SetCenterBadge sets the badge through the center, as iOS 16 and later
 // do, and reports whether it could.
 func SetCenterBadge(count uint32) bool {
 	center := notificationCenter()
-	if center == 0 || !MsgBool(center, sel("respondsToSelector:"), uintptr(sel("setBadgeCount:withCompletionHandler:"))) {
+	if center == 0 || !ffi.GetBoolOfUintptr(center, sel("respondsToSelector:"), uintptr(sel("setBadgeCount:withCompletionHandler:"))) {
 		return false
 	}
-	center.Send(sel("setBadgeCount:withCompletionHandler:"), int(count), objc.ID(0))
+	ffi.SendIntID(center, sel("setBadgeCount:withCompletionHandler:"), int(count), objc.ID(0))
 	return true
 }

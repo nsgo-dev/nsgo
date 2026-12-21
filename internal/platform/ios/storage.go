@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/appstartup"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // appDirs resolves storage before starting the engine or reconnecting
@@ -19,8 +20,8 @@ func appDirs(id, hostData string) (data, cache, logs string) {
 	if hostData != "" {
 		return hostData, cache, filepath.Join(hostData, "logs")
 	}
-	bundle := objc.ID(apple.Class("NSBundle")).Send(sel("mainBundle"))
-	group := apple.GoString(bundle.Send(sel("objectForInfoDictionaryKey:"), apple.NSString(appstartup.StorageAppGroupKey)))
+	bundle := ffi.GetID(objc.ID(apple.Class("NSBundle")), sel("mainBundle"))
+	group := apple.GoString(ffi.GetIDOfID(bundle, sel("objectForInfoDictionaryKey:"), apple.NSString(appstartup.StorageAppGroupKey)))
 	if group == "" {
 		return data, cache, logs
 	}

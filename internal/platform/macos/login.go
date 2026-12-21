@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // smAppService is unavailable before macOS 13. The older systems use a per-user LaunchAgent, loaded on the next login rather than immediately.
@@ -43,10 +44,10 @@ type launchAgent struct {
 }
 
 func appLaunchAgent() (launchAgent, error) {
-	bundle := objc.ID(apple.Class("NSBundle")).Send(sel("mainBundle"))
-	id := apple.GoString(bundle.Send(sel("bundleIdentifier")))
-	executable := apple.GoString(bundle.Send(sel("executablePath")))
-	if !strings.HasSuffix(apple.GoString(bundle.Send(sel("bundlePath"))), ".app") ||
+	bundle := ffi.GetID(objc.ID(apple.Class("NSBundle")), sel("mainBundle"))
+	id := apple.GoString(ffi.GetID(bundle, sel("bundleIdentifier")))
+	executable := apple.GoString(ffi.GetID(bundle, sel("executablePath")))
+	if !strings.HasSuffix(apple.GoString(ffi.GetID(bundle, sel("bundlePath"))), ".app") ||
 		id == "" || strings.ContainsAny(id, "/\\") || executable == "" {
 		return launchAgent{}, errors.New("launch at login requires an app bundle with an identifier and executable")
 	}
@@ -122,14 +123,14 @@ func setLaunchAtLogin(on bool) {
 		}
 		return
 	}
-	service := cls.Send(sel("mainAppService"))
+	service := ffi.GetID(cls, sel("mainAppService"))
 	var failure objc.ID
 	method := "unregisterAndReturnError:"
 	if on {
 		method = "registerAndReturnError:"
 	}
-	if !objc.Send[bool](service, sel(method), unsafe.Pointer(&failure)) {
-		logging.Errorf("nsgo: launch at login: %s", apple.GoString(failure.Send(sel("localizedDescription"))))
+	if !ffi.GetBoolOfPtr(service, sel(method), unsafe.Pointer(&failure)) {
+		logging.Errorf("nsgo: launch at login: %s", apple.GoString(ffi.GetID(failure, sel("localizedDescription"))))
 		if on {
 			return
 		}
@@ -143,7 +144,7 @@ func setLaunchAtLogin(on bool) {
 func launchesAtLogin() bool {
 	if cls := smAppService(); cls != 0 {
 		const enabled = 1
-		if objc.Send[int](cls.Send(sel("mainAppService")), sel("status")) == enabled {
+		if ffi.GetInt(ffi.GetID(cls, sel("mainAppService")), sel("status")) == enabled {
 			return true
 		}
 	}
@@ -152,8 +153,8 @@ func launchesAtLogin() bool {
 }
 
 func loginLaunchEvent() bool {
-	manager := objc.ID(apple.Class("NSAppleEventManager")).Send(sel("sharedAppleEventManager"))
-	return isLoginLaunchEvent(manager.Send(sel("currentAppleEvent")))
+	manager := ffi.GetID(objc.ID(apple.Class("NSAppleEventManager")), sel("sharedAppleEventManager"))
+	return isLoginLaunchEvent(ffi.GetID(manager, sel("currentAppleEvent")))
 }
 
 func isLoginLaunchEvent(event objc.ID) bool {
@@ -163,10 +164,10 @@ func isLoginLaunchEvent(event objc.ID) bool {
 		propData  = uint32(0x70726474) // 'prdt', keyAEPropData
 		loginItem = uint32(0x6c676974) // 'lgit', keyAELaunchedAsLogInItem
 	)
-	if event == 0 || objc.Send[uint32](event, sel("eventClass")) != coreEvent || objc.Send[uint32](event, sel("eventID")) != openApp {
+	if event == 0 || uint32(ffi.GetUint(event, sel("eventClass"))) != coreEvent || uint32(ffi.GetUint(event, sel("eventID"))) != openApp {
 		return false
 	}
 	// keyAEPropData is an enum whose value names the launch reason, not a record of boolean keys. Other reasons (such as a service) stay false.
-	data := event.Send(sel("paramDescriptorForKeyword:"), propData)
-	return data != 0 && objc.Send[uint32](data, sel("enumCodeValue")) == loginItem
+	data := ffi.GetIDOfUint(event, sel("paramDescriptorForKeyword:"), uint(propData))
+	return data != 0 && uint32(ffi.GetUint(data, sel("enumCodeValue"))) == loginItem
 }

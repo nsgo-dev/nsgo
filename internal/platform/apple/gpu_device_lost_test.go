@@ -10,6 +10,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestMetalCommandBufferErrorClassification(t *testing.T) {
@@ -273,12 +274,12 @@ func TestMetalDeviceWasRemovedNotificationFansOutToAllLayers(t *testing.T) {
 	}
 
 	withPool(func() {
-		center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 		name := Global("/System/Library/Frameworks/Metal.framework/Metal", metalDeviceWasRemovedName)
 		if name == 0 {
 			name = NSString(metalDeviceWasRemovedName)
 		}
-		center.Send(sel("postNotificationName:object:"), name, objc.ID(0))
+		ffi.SendIDID(center, sel("postNotificationName:object:"), name, objc.ID(0))
 	})
 
 	lost1 := waitFor(events1, driver.GPUEventDeviceLost)

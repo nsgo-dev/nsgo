@@ -14,6 +14,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
@@ -85,7 +86,7 @@ func (r *gpuRender) startTextureSource(texID driver.GPUID, ts driver.GPUTextureS
 	srcCtx := r.sourceCtx
 	dev := r.device
 	if dev != 0 {
-		dev.Send(selRetain)
+		ffi.Send(dev, selRetain)
 	}
 	gen := r.generation.Load()
 	r.sourceWG.Add(1)
@@ -96,7 +97,7 @@ func (r *gpuRender) startTextureSource(texID driver.GPUID, ts driver.GPUTextureS
 func (r *gpuRender) loadTextureSource(srcCtx context.Context, dev objc.ID, gen uint32, texID driver.GPUID, ts driver.GPUTextureSourceDesc) {
 	defer r.sourceWG.Done()
 	if dev != 0 {
-		defer dev.Send(selRelease)
+		defer ffi.Send(dev, selRelease)
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -189,21 +190,21 @@ func (r *gpuRender) loadTextureSource(srcCtx context.Context, dev objc.ID, gen u
 		emitErr(driver.GPUErrorFailed, "", "apple: Metal device unavailable")
 		return
 	}
-	staging := dev.Send(sel("newBufferWithLength:options:"), totalBytes, uint(0))
+	staging := ffi.GetIDOfUintUint(dev, sel("newBufferWithLength:options:"), totalBytes, uint(0))
 	if staging == 0 {
 		emitErr(driver.GPUErrorOutOfMemory, "", fmt.Sprintf("apple: Metal could not allocate %d-byte staging buffer", totalBytes))
 		return
 	}
-	ptr := uintptr(staging.Send(sel("contents")))
+	ptr := uintptr(ffi.GetID(staging, sel("contents")))
 	if ptr == 0 {
-		staging.Send(selRelease)
+		ffi.Send(staging, selRelease)
 		emitErr(driver.GPUErrorOutOfMemory, "", "apple: Metal staging buffer has nil contents")
 		return
 	}
 
 	isBGRA := ts.Format == driver.GPUFormatBGRA8Unorm || ts.Format == driver.GPUFormatBGRA8UnormSRGB
 	if err := rasterizeCGImageInto(cgImg, ptr, w, h, isBGRA, ts.AlphaMode == driver.GPUAlphaStraight); err != nil {
-		staging.Send(selRelease)
+		ffi.Send(staging, selRelease)
 		emitErr(driver.GPUErrorFailed, driver.ImageDecode, err.Error())
 		return
 	}
@@ -221,7 +222,7 @@ func (r *gpuRender) loadTextureSource(srcCtx context.Context, dev objc.ID, gen u
 	}
 
 	enqueued := r.enqueue(gpuWork{fn: func(run bool) {
-		defer staging.Send(selRelease)
+		defer ffi.Send(staging, selRelease)
 		if !run || srcCtx.Err() != nil || r.device != dev || r.queue == 0 || r.generation.Load() != gen {
 			return
 		}
@@ -230,28 +231,26 @@ func (r *gpuRender) loadTextureSource(srcCtx context.Context, dev objc.ID, gen u
 			emitErr(driver.GPUErrorOutOfMemory, "", fmt.Sprintf("Metal could not allocate a %dx%d texture", w, h))
 			return
 		}
-		cmd := r.queue.Send(sel("commandBuffer"))
+		cmd := ffi.GetID(r.queue, sel("commandBuffer"))
 		if cmd == 0 {
-			o.Send(selRelease)
+			ffi.Send(o, selRelease)
 			emitErr(driver.GPUErrorFailed, "", "Metal could not allocate a command buffer for texture upload")
 			return
 		}
-		enc := cmd.Send(sel("blitCommandEncoder"))
-		enc.Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-			staging, uint(0), rowBytes, totalBytes, gpuOrigin{X: uint(w), Y: uint(h), Z: 1},
-			o, uint(0), uint(0), gpuOrigin{})
+		enc := ffi.GetID(cmd, sel("blitCommandEncoder"))
+		sendIDUintUintUintGpuOriginIDUintUintGpuOrigin(enc, sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"), staging, uint(0), rowBytes, totalBytes, gpuOrigin{X: uint(w), Y: uint(h), Z: 1}, o, uint(0), uint(0), gpuOrigin{})
 		if ts.GenerateMipmaps && mips > 1 {
-			enc.Send(sel("generateMipmapsForTexture:"), o)
+			ffi.SendID(enc, sel("generateMipmapsForTexture:"), o)
 		}
-		enc.Send(sel("endEncoding"))
-		cmd.Send(sel("commit"))
+		ffi.Send(enc, sel("endEncoding"))
+		ffi.Send(cmd, sel("commit"))
 		if r.last != 0 {
-			r.last.Send(selRelease)
+			ffi.Send(r.last, selRelease)
 		}
-		r.last = cmd.Send(selRetain)
+		r.last = ffi.GetID(cmd, selRetain)
 
 		if old := r.textures[texID]; old != nil {
-			old.object.Send(selRelease)
+			ffi.Send(old.object, selRelease)
 		}
 		r.textures[texID] = &gpuTexture{object: o, desc: texDesc}
 
@@ -268,7 +267,7 @@ func (r *gpuRender) loadTextureSource(srcCtx context.Context, dev objc.ID, gen u
 		}
 	}})
 	if !enqueued {
-		staging.Send(selRelease)
+		ffi.Send(staging, selRelease)
 	}
 }
 

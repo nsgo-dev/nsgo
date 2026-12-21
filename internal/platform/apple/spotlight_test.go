@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestSpotlightIndexAndActivityResolution(t *testing.T) {
@@ -41,14 +42,10 @@ func TestSpotlightIndexAndActivityResolution(t *testing.T) {
 
 	var gotLink string
 	WithPool(func() {
-		act := objc.ID(Class("NSUserActivity")).Send(sel("alloc")).Send(sel("initWithActivityType:"), NSString(spotlightActionType))
-		defer act.Send(sel("release"))
-		info := objc.ID(Class("NSDictionary")).Send(
-			sel("dictionaryWithObject:forKey:"),
-			NSString(item.ID),
-			NSString(spotlightActivityIdentifierKey),
-		)
-		act.Send(sel("setUserInfo:"), info)
+		act := ffi.GetIDOfID(ffi.GetID(objc.ID(Class("NSUserActivity")), sel("alloc")), sel("initWithActivityType:"), NSString(spotlightActionType))
+		defer ffi.Send(act, sel("release"))
+		info := ffi.GetIDOfIDID(objc.ID(Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), NSString(item.ID), NSString(spotlightActivityIdentifierKey))
+		ffi.SendID(act, sel("setUserInfo:"), info)
 		gotLink = SpotlightActivityLink(act)
 	})
 	if gotLink != item.Link {
@@ -58,8 +55,8 @@ func TestSpotlightIndexAndActivityResolution(t *testing.T) {
 	// Non-Spotlight activities are ignored.
 	var otherLink string
 	WithPool(func() {
-		act := objc.ID(Class("NSUserActivity")).Send(sel("alloc")).Send(sel("initWithActivityType:"), NSString("NSUserActivityTypeBrowsingWeb"))
-		defer act.Send(sel("release"))
+		act := ffi.GetIDOfID(ffi.GetID(objc.ID(Class("NSUserActivity")), sel("alloc")), sel("initWithActivityType:"), NSString("NSUserActivityTypeBrowsingWeb"))
+		defer ffi.Send(act, sel("release"))
 		otherLink = SpotlightActivityLink(act)
 	})
 	if otherLink != "" {

@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestNeedsClipHolder(t *testing.T) {
@@ -51,13 +52,13 @@ func TestShapedCorners(t *testing.T) {
 
 // A holder clips to the view's corners: its own corner radius for one radius, a shape mask for radii that differ, which gives way to an effect's mask and comes back with HolderMask, and nothing once the view stops clipping in it.
 func TestClipHolderClipsToTheCorners(t *testing.T) {
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
 	defer ForgetHolder(layer)
-	layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 200, Height: 120}})
-	mask := func() objc.ID { return layer.Send(sel("mask")) }
-	clips := func() bool { return objc.Send[bool](layer, sel("masksToBounds")) }
-	radius := func() float64 { return objc.Send[float64](layer, sel("cornerRadius")) }
+	ffi.SendRect(layer, sel("setBounds:"), CGRect{Size: CGSize{Width: 200, Height: 120}})
+	mask := func() objc.ID { return ffi.GetID(layer, sel("mask")) }
+	clips := func() bool { return ffi.GetBool(layer, sel("masksToBounds")) }
+	radius := func() float64 { return ffi.GetFloat(layer, sel("cornerRadius")) }
 
 	ClipHolder(layer, &driver.ViewStyle{Clip: true, CornerRadius: 16}, false)
 	if !clips() || radius() != 16 || mask() != 0 {
@@ -70,19 +71,19 @@ func TestClipHolderClipsToTheCorners(t *testing.T) {
 	if m == 0 || mask() != m || clips() || radius() != 0 {
 		t.Fatalf("radii that differ: mask %v (kept %v), masksToBounds %v, cornerRadius %v; want the kept mask, false, 0", mask(), m, clips(), radius())
 	}
-	if f := objc.Send[CGRect](m, sel("frame")); f.Size != (CGSize{Width: 200, Height: 120}) {
+	if f := ffi.GetRect(m, sel("frame")); f.Size != (CGSize{Width: 200, Height: 120}) {
 		t.Fatalf("mask frame %v, want the holder's bounds", f)
 	}
 
 	// An effect hides the children with a mask of its own; laying the holder out again leaves it.
-	hide := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer hide.Send(selRelease)
-	layer.Send(selSetMask, hide)
+	hide := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(hide, selRelease)
+	ffi.SendID(layer, selSetMask, hide)
 	ClipHolder(layer, shaped, false)
 	if mask() != hide {
 		t.Fatal("the holder's clip replaced an effect's mask")
 	}
-	layer.Send(selSetMask, HolderMask(layer))
+	ffi.SendID(layer, selSetMask, HolderMask(layer))
 	if mask() != m {
 		t.Fatal("the holder's clip did not come back")
 	}
@@ -100,11 +101,11 @@ func TestClipHolderClipsToTheCorners(t *testing.T) {
 // A scroll view's content fading at its edges masks its container, and
 // gives way to a shape mask for its corners or an effect's mask.
 func TestFadeHolderGivesWayToCornersAndEffects(t *testing.T) {
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
 	defer ForgetHolder(layer)
-	layer.Send(sel("setBounds:"), CGRect{Origin: CGPoint{Y: 300}, Size: CGSize{Width: 200, Height: 120}})
-	mask := func() objc.ID { return layer.Send(sel("mask")) }
+	ffi.SendRect(layer, sel("setBounds:"), CGRect{Origin: CGPoint{Y: 300}, Size: CGSize{Width: 200, Height: 120}})
+	mask := func() objc.ID { return ffi.GetID(layer, sel("mask")) }
 	viewport := CGRect{Origin: CGPoint{Y: 300}, Size: CGSize{Width: 200, Height: 120}}
 	stops := []driver.GradientStop{{Color: driver.RGBA(0xffffff, 0.2)}, {Color: driver.RGBA(0xffffff, 1), Offset: 0.5}}
 
@@ -113,21 +114,21 @@ func TestFadeHolderGivesWayToCornersAndEffects(t *testing.T) {
 	if fade == 0 || mask() != fade {
 		t.Fatalf("fading: mask %v, kept %v; want the fade", mask(), fade)
 	}
-	if f := objc.Send[CGRect](fade, sel("frame")); f != viewport {
+	if f := ffi.GetRect(fade, sel("frame")); f != viewport {
 		t.Fatalf("fade frame %v, want the viewport %v", f, viewport)
 	}
-	painted := fade.Send(sel("colors"))
+	painted := ffi.GetID(fade, sel("colors"))
 	scrolled := viewport
 	scrolled.Origin.Y += 40
 	FadeHolder(layer, stops, false, scrolled)
-	if f := objc.Send[CGRect](fade, sel("frame")); f != scrolled {
+	if f := ffi.GetRect(fade, sel("frame")); f != scrolled {
 		t.Errorf("scrolled: fade frame %v, want the viewport %v", f, scrolled)
 	}
-	if fade.Send(sel("colors")) != painted {
+	if ffi.GetID(fade, sel("colors")) != painted {
 		t.Error("scrolled: the same fade was painted again")
 	}
 	FadeHolder(layer, stops[:1], false, viewport)
-	if fade.Send(sel("colors")) == painted {
+	if ffi.GetID(fade, sel("colors")) == painted {
 		t.Error("another fade was not painted")
 	}
 	FadeHolder(layer, stops, false, viewport)
@@ -147,14 +148,14 @@ func TestFadeHolderGivesWayToCornersAndEffects(t *testing.T) {
 		t.Fatalf("square again: mask %v, want the fade %v back", mask(), fade)
 	}
 
-	hide := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer hide.Send(selRelease)
-	layer.Send(selSetMask, hide)
+	hide := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(hide, selRelease)
+	ffi.SendID(layer, selSetMask, hide)
 	FadeHolder(layer, stops, false, viewport)
 	if mask() != hide {
 		t.Fatal("the fade replaced an effect's mask")
 	}
-	layer.Send(selSetMask, HolderMask(layer))
+	ffi.SendID(layer, selSetMask, HolderMask(layer))
 	if mask() != fade {
 		t.Fatal("the fade did not come back after the effect")
 	}
@@ -167,11 +168,11 @@ func TestFadeHolderGivesWayToCornersAndEffects(t *testing.T) {
 
 // A holder gives the children the view's perspective, which the view's own sublayer transform gives only the flat holder, and leaves a scroll view's container's sublayer transform, which scrolls its children, alone.
 func TestClipHolderTakesThePerspective(t *testing.T) {
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
 	defer ForgetHolder(layer)
-	layer.Send(sel("setBounds:"), CGRect{Size: CGSize{Width: 200, Height: 120}})
-	depth := func() float64 { return objc.Send[transform3D](layer, sel("sublayerTransform")).M34 }
+	ffi.SendRect(layer, sel("setBounds:"), CGRect{Size: CGSize{Width: 200, Height: 120}})
+	depth := func() float64 { return ffi.GetTransform3D(layer, sel("sublayerTransform")).M34 }
 
 	ClipHolder(layer, &driver.ViewStyle{Clip: true, CornerRadius: 16, ChildPerspective: 500}, false)
 	if got := depth(); got != -1.0/500 {
@@ -182,7 +183,7 @@ func TestClipHolderTakesThePerspective(t *testing.T) {
 	if got := depth(); got != -1.0/500 {
 		t.Fatalf("unclipped children's perspective m34 = %v, want %v", got, -1.0/500)
 	}
-	if objc.Send[bool](layer, sel("masksToBounds")) {
+	if ffi.GetBool(layer, sel("masksToBounds")) {
 		t.Fatal("a holder that does not clip still masks to its bounds")
 	}
 	ClipHolder(layer, nil, false)
@@ -191,19 +192,19 @@ func TestClipHolderTakesThePerspective(t *testing.T) {
 	}
 	SetSublayerTranslation(layer, 0, -40)
 	ClipHolder(layer, &driver.ViewStyle{Clip: true, CornerRadius: 16}, true)
-	if ty := objc.Send[transform3D](layer, sel("sublayerTransform")).M42; ty != -40 {
+	if ty := ffi.GetTransform3D(layer, sel("sublayerTransform")).M42; ty != -40 {
 		t.Fatalf("a scroll view's container's translation became %v, want -40", ty)
 	}
 }
 
 // An image clips its own layer to uniform or differing corner radii, keeps the mask sized after a resize, and releases it when the image closes.
 func TestImageClipsToItsRoundedCorners(t *testing.T) {
-	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host.Send(selRelease)
+	host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host, selRelease)
 	iv := NewImageView(host)
 	defer iv.Close()
-	radius := func() float64 { return objc.Send[float64](iv.layer, sel("cornerRadius")) }
-	corners := func() uint { return objc.Send[uint](iv.layer, sel("maskedCorners")) }
+	radius := func() float64 { return ffi.GetFloat(iv.layer, sel("cornerRadius")) }
+	corners := func() uint { return ffi.GetUint(iv.layer, sel("maskedCorners")) }
 
 	iv.SetStyle(&driver.ViewStyle{Corners: driver.Corners{TopLeft: 12, TopRight: 12}})
 	iv.Layout(CGSize{Width: 200, Height: 120})
@@ -215,16 +216,16 @@ func TestImageClipsToItsRoundedCorners(t *testing.T) {
 		t.Fatalf("one radius: cornerRadius %v, maskedCorners %b; want 8 on all four", radius(), corners())
 	}
 	iv.SetStyle(&driver.ViewStyle{Corners: driver.Corners{TopLeft: 16, TopRight: 4, BottomRight: 4, BottomLeft: 4}})
-	if radius() != 0 || iv.layer.Send(sel("mask")) == 0 {
-		t.Fatalf("radii that differ: cornerRadius %v, mask %v; want a shaped image-layer clip", radius(), iv.layer.Send(sel("mask")))
+	if radius() != 0 || ffi.GetID(iv.layer, sel("mask")) == 0 {
+		t.Fatalf("radii that differ: cornerRadius %v, mask %v; want a shaped image-layer clip", radius(), ffi.GetID(iv.layer, sel("mask")))
 	}
 	iv.Layout(CGSize{Width: 80, Height: 60})
-	m := iv.layer.Send(sel("mask"))
-	if got := objc.Send[CGRect](m, sel("frame")); got != Rect(0, 0, 80, 60) {
+	m := ffi.GetID(iv.layer, sel("mask"))
+	if got := ffi.GetRect(m, sel("frame")); got != Rect(0, 0, 80, 60) {
 		t.Errorf("resized image mask: %v, want current image bounds", got)
 	}
 	iv.SetStyle(&driver.ViewStyle{CornerRadius: 8})
-	if iv.layer.Send(sel("mask")) != 0 || radius() != 8 {
+	if ffi.GetID(iv.layer, sel("mask")) != 0 || radius() != 8 {
 		t.Error("a uniform radius did not replace the shape mask")
 	}
 	iv.SetStyle(&driver.ViewStyle{Corners: driver.Corners{TopLeft: 16, BottomRight: 8}})

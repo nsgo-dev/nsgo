@@ -14,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/updates"
 )
@@ -33,12 +34,12 @@ func TestMacAppStoreLiveLookup(t *testing.T) {
 	var handler string
 	onMain(func() {
 		loadAppKit()
-		workspace := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace"))
-		url := objc.ID(apple.Class("NSURL")).Send(sel("URLWithString:"), apple.NSString(update.URL))
-		app := workspace.Send(sel("URLForApplicationToOpenURL:"), url)
+		workspace := ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace"))
+		url := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("URLWithString:"), apple.NSString(update.URL))
+		app := ffi.GetIDOfID(workspace, sel("URLForApplicationToOpenURL:"), url)
 		if app != 0 {
-			bundle := objc.ID(apple.Class("NSBundle")).Send(sel("bundleWithURL:"), app)
-			handler = apple.GoString(bundle.Send(sel("bundleIdentifier")))
+			bundle := ffi.GetIDOfID(objc.ID(apple.Class("NSBundle")), sel("bundleWithURL:"), app)
+			handler = apple.GoString(ffi.GetID(bundle, sel("bundleIdentifier")))
 		}
 	})
 	if handler != "com.apple.AppStore" {

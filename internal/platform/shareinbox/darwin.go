@@ -9,6 +9,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const GroupKey = "NSGoShareAppGroup"
@@ -47,31 +48,31 @@ var notificationCallback = sync.OnceValue(func() uintptr {
 })
 
 func String(value string) objc.ID {
-	return objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), value)
+	return ffi.NSString(value)
 }
 func GoString(value objc.ID) string {
 	if value == 0 {
 		return ""
 	}
-	p := objc.Send[*byte](value, objc.RegisterName("UTF8String"))
+	p := (*byte)(ffi.GetPtr(value, ffi.RegisterName("UTF8String")))
 	if p == nil {
 		return ""
 	}
-	n := objc.Send[uint](value, objc.RegisterName("lengthOfBytesUsingEncoding:"), uint(4))
+	n := ffi.GetUintOfUint(value, ffi.RegisterName("lengthOfBytesUsingEncoding:"), uint(4))
 	return string(unsafe.Slice(p, n))
 }
 func Info(key string) objc.ID {
 	native()
-	return objc.ID(objc.GetClass("NSBundle")).Send(objc.RegisterName("mainBundle")).Send(objc.RegisterName("objectForInfoDictionaryKey:"), String(key))
+	return ffi.GetIDOfID(ffi.GetID(objc.ID(ffi.GetClass("NSBundle")), ffi.RegisterName("mainBundle")), ffi.RegisterName("objectForInfoDictionaryKey:"), String(key))
 }
 func GroupPath() string {
 	group := Info(GroupKey)
 	if group == 0 {
 		return ""
 	}
-	manager := objc.ID(objc.GetClass("NSFileManager")).Send(objc.RegisterName("defaultManager"))
-	url := manager.Send(objc.RegisterName("containerURLForSecurityApplicationGroupIdentifier:"), group)
-	return GoString(url.Send(objc.RegisterName("path")))
+	manager := ffi.GetID(objc.ID(ffi.GetClass("NSFileManager")), ffi.RegisterName("defaultManager"))
+	url := ffi.GetIDOfID(manager, ffi.RegisterName("containerURLForSecurityApplicationGroupIdentifier:"), group)
+	return GoString(ffi.GetID(url, ffi.RegisterName("path")))
 }
 func Notify() {
 	native()

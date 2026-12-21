@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestApplyTakesBatchesANestedRunLoopQueued applies the batch a run loop
@@ -23,11 +24,11 @@ import (
 func TestApplyTakesBatchesANestedRunLoopQueued(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		s := newSurface(Options{}, false)
-		root := objc.ID(apple.Class("NSView")).Send(selNew)
-		defer root.Send(selRelease)
+		root := ffi.GetID(objc.ID(apple.Class("NSView")), selNew)
+		defer ffi.Send(root, selRelease)
 		s.views = []*view{{native: root}}
 		defer func() {
 			s.views = nil
@@ -63,8 +64,8 @@ func TestApplyTakesBatchesANestedRunLoopQueued(t *testing.T) {
 func TestTickHoldsFrameWhileBatchesWait(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		var frames atomic.Int32
 		eng := engine.Start(actionEngine{}, func(cx *core.Scope) core.Node {
@@ -76,8 +77,8 @@ func TestTickHoldsFrameWhileBatchesWait(t *testing.T) {
 
 		s := newSurface(Options{}, false)
 		s.engine = eng
-		root := objc.ID(apple.Class("NSView")).Send(selNew)
-		defer root.Send(selRelease)
+		root := ffi.GetID(objc.ID(apple.Class("NSView")), selNew)
+		defer ffi.Send(root, selRelease)
 		s.views = []*view{{native: root}}
 		defer func() {
 			s.stopTicking()
@@ -185,8 +186,8 @@ func (c *scrollIDEngine) Mount(b *driver.MountBatch) {
 func TestTickDispatchesScrollImmediatelyWhileFrameHeld(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		var frames atomic.Int32
 		scrolled := make(chan core.Point, 4)
@@ -209,8 +210,8 @@ func TestTickDispatchesScrollImmediatelyWhileFrameHeld(t *testing.T) {
 
 		s := newSurface(Options{}, false)
 		s.engine = eng
-		root := objc.ID(apple.Class("NSView")).Send(selNew)
-		defer root.Send(selRelease)
+		root := ffi.GetID(objc.ID(apple.Class("NSView")), selNew)
+		defer ffi.Send(root, selRelease)
 		scroll := s.create(driver.KindScroll, scrollID)
 		scroll.events = driver.EventMask(1 << driver.EventScroll)
 		scroll.frame.Size = driver.Size{Width: 100, Height: 100}
@@ -285,13 +286,13 @@ func TestTickDispatchesScrollImmediatelyWhileFrameHeld(t *testing.T) {
 func TestApplyQueuedDuringThumbDrag(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		s := newSurface(Options{Width: 200, Height: 200}, false)
 		s.animator = driver.NewAnimator(func(driver.Event) {})
-		root := objc.ID(apple.Class("NSView")).Send(selNew)
-		defer root.Send(selRelease)
+		root := ffi.GetID(objc.ID(apple.Class("NSView")), selNew)
+		defer ffi.Send(root, selRelease)
 
 		scroll := s.create(driver.KindScroll, 1)
 		scroll.frame.Size = driver.Size{Width: 200, Height: 200}
@@ -462,29 +463,29 @@ func (iv *spyImageView) Close()                            {}
 func TestStartImagesRunsAfterStepMotions(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		s := newSurface(Options{}, false)
 		s.env.PixelRatio = 2
 
-		root := objc.ID(apple.Class("NSView")).Send(selNew)
-		child := objc.ID(apple.Class("NSView")).Send(selNew)
-		root.Send(selAddSubview, child)
+		root := ffi.GetID(objc.ID(apple.Class("NSView")), selNew)
+		child := ffi.GetID(objc.ID(apple.Class("NSView")), selNew)
+		ffi.SendID(root, selAddSubview, child)
 
 		spy := &spyImageView{}
 		vRoot := &view{surface: s, id: 1, native: root, content: root}
 		vImg := &view{surface: s, id: 2, native: child, content: child, kind: driver.KindImage, image: spy, framed: true, frame: driver.Bounds{Size: driver.Size{Width: 10, Height: 10}}}
 		s.views = []*view{nil, vRoot, vImg}
 		s.root = 1
-		s.native.Send(selAddSubview, root)
+		ffi.SendID(s.native, selAddSubview, root)
 		defer func() {
 			s.stopTicking()
 			s.views = nil
-			root.Send(selRemoveFromSuperview)
-			child.Send(selRemoveFromSuperview)
-			child.Send(selRelease)
-			root.Send(selRelease)
+			ffi.Send(root, selRemoveFromSuperview)
+			ffi.Send(child, selRemoveFromSuperview)
+			ffi.Send(child, selRelease)
+			ffi.Send(root, selRelease)
 			s.destroy()
 		}()
 

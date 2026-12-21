@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // imageView is what a view showing an image holds, an apple.ImageView, which only EnableImages makes: a view's image is an interface, so an app that shows no Image links none of its loading and decoding.
@@ -82,7 +83,7 @@ var (
 func (*surface) EnableImages() {
 	apple.EnableHTTP(iosCacheDir)
 	images.Enable(func(s *surface, v *view) imageView {
-		iv := apple.NewImageView(v.native.Send(selLayer))
+		iv := apple.NewImageView(ffi.GetID(v.native, selLayer))
 		iv.Dispatch = v.report
 		iv.Changed = s.dirtyPictureInPictures
 		return iv
@@ -218,7 +219,7 @@ func (*surface) EnableDiscovery() {
 // EnableAppleSignIn implements driver.AppleSignInEnabler.
 func (*surface) EnableAppleSignIn() {
 	appleSignIns.Enable(func(s *surface, it *driver.MountItem) {
-		apple.HandleAppleSignIn(it, s.native.Send(sel("window")), s.engine.Dispatch)
+		apple.HandleAppleSignIn(it, ffi.GetID(s.native, sel("window")), s.engine.Dispatch)
 	})
 }
 

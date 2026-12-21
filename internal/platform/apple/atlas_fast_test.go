@@ -15,6 +15,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
 )
 
@@ -70,19 +71,19 @@ func playAtlasMode(t *testing.T, d *driver.Drawing, w, h int, flipped, fast bool
 	ctx, img := bitmap(w, h)
 	defer Release(ctx)
 	if layerDrawer == 0 {
-		layerDrawer = objc.ID(RegisterClass("NsgoTestDrawer", objc.GetClass("NSObject"), nil, []objc.MethodDef{{
+		layerDrawer = ffi.GetID(objc.ID(RegisterClass("NsgoTestDrawer", ffi.GetClass("NSObject"), nil, []objc.MethodDef{{
 			Cmd: sel("drawLayer:inContext:"),
 			Fn:  func(_ objc.ID, _ objc.SEL, _ objc.ID, ctx uintptr) { layerDraw(ctx) },
-		}})).Send(selNew)
+		}})), selNew)
 	}
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
-	layer.Send(sel("setBounds:"), Rect(0, 0, float64(w), float64(h)))
-	layer.Send(sel("setContentsScale:"), float64(canvastest.Scale))
-	layer.Send(sel("setGeometryFlipped:"), flipped)
-	layer.Send(sel("setDelegate:"), layerDrawer)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
+	ffi.SendRect(layer, sel("setBounds:"), Rect(0, 0, float64(w), float64(h)))
+	ffi.SendFloat(layer, sel("setContentsScale:"), float64(canvastest.Scale))
+	ffi.SendBool(layer, sel("setGeometryFlipped:"), flipped)
+	ffi.SendID(layer, sel("setDelegate:"), layerDrawer)
 	layerDraw = func(lctx uintptr) {
-		DrawTopDown(lctx, float64(h), !MsgBool(layer, sel("contentsAreFlipped")), func(baseUp bool) {
+		DrawTopDown(lctx, float64(h), !ffi.GetBool(layer, sel("contentsAreFlipped")), func(baseUp bool) {
 			if fast {
 				Play(lctx, d, d.Ops, CanvasHost{Ratio: canvastest.Scale, BaseUp: baseUp})
 				return
@@ -93,12 +94,12 @@ func playAtlasMode(t *testing.T, d *driver.Drawing, w, h int, flipped, fast bool
 			disableAtlasFast = prev
 		})
 	}
-	layer.Send(sel("display"))
+	ffi.Send(layer, sel("display"))
 	if flipped {
 		cgContextTranslateCTM(ctx, 0, float64(h))
 		cgContextScaleCTM(ctx, 1, -1)
 	}
-	layer.Send(sel("renderInContext:"), ctx)
+	ffi.SendUintptr(layer, sel("renderInContext:"), ctx)
 	return img
 }
 
@@ -519,30 +520,30 @@ func BenchmarkCaveRunAtlas1000_Bitmap_Linear(b *testing.B) {
 func benchmarkCaveRunCALayer(b *testing.B, nearest, forceScratch bool) {
 	d := caveRunAtlasDrawing(1000, nearest)
 	if layerDrawer == 0 {
-		layerDrawer = objc.ID(RegisterClass("NsgoBenchDrawer", objc.GetClass("NSObject"), nil, []objc.MethodDef{{
+		layerDrawer = ffi.GetID(objc.ID(RegisterClass("NsgoBenchDrawer", ffi.GetClass("NSObject"), nil, []objc.MethodDef{{
 			Cmd: sel("drawLayer:inContext:"),
 			Fn:  func(_ objc.ID, _ objc.SEL, _ objc.ID, ctx uintptr) { layerDraw(ctx) },
-		}})).Send(selNew)
+		}})), selNew)
 	}
-	layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer layer.Send(selRelease)
-	layer.Send(sel("setBounds:"), Rect(0, 0, 1280, 720))
-	layer.Send(sel("setContentsScale:"), float64(2))
-	layer.Send(sel("setGeometryFlipped:"), true)
-	layer.Send(sel("setDelegate:"), layerDrawer)
+	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(layer, selRelease)
+	ffi.SendRect(layer, sel("setBounds:"), Rect(0, 0, 1280, 720))
+	ffi.SendFloat(layer, sel("setContentsScale:"), float64(2))
+	ffi.SendBool(layer, sel("setGeometryFlipped:"), true)
+	ffi.SendID(layer, sel("setDelegate:"), layerDrawer)
 	layerDraw = func(lctx uintptr) {
-		DrawTopDown(lctx, 720, !MsgBool(layer, sel("contentsAreFlipped")), func(baseUp bool) {
+		DrawTopDown(lctx, 720, !ffi.GetBool(layer, sel("contentsAreFlipped")), func(baseUp bool) {
 			Play(lctx, d, d.Ops, CanvasHost{Ratio: 2, BaseUp: baseUp})
 		})
 	}
 	prev := forceAtlasScratch
 	forceAtlasScratch = forceScratch
 	defer func() { forceAtlasScratch = prev }()
-	layer.Send(sel("setNeedsDisplay"))
-	layer.Send(sel("display"))
+	ffi.Send(layer, sel("setNeedsDisplay"))
+	ffi.Send(layer, sel("display"))
 	b.ResetTimer()
 	for b.Loop() {
-		layer.Send(sel("setNeedsDisplay"))
-		layer.Send(sel("display"))
+		ffi.Send(layer, sel("setNeedsDisplay"))
+		ffi.Send(layer, sel("display"))
 	}
 }

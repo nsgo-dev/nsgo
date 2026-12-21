@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // LayoutMotion is a view's part of a layout animation on the frame clock: its frame moving, its velocity kept as a spring retargets, or the view appearing.
@@ -37,10 +38,10 @@ var (
 
 // NewLayoutGhost takes the caller's retain on native and records its opacity.
 func NewLayoutGhost(native objc.ID, transition *driver.LayoutTransition, start time.Duration) *LayoutGhost {
-	layer := objc.ID(Msg(native, layoutLayer))
+	layer := ffi.GetID(native, layoutLayer)
 	g := &LayoutGhost{
 		native:  native,
-		opacity: objc.Send[float32](layer, layoutOpacity),
+		opacity: ffi.GetFloat32(layer, layoutOpacity),
 		tr:      transition,
 		start:   start,
 	}
@@ -53,9 +54,9 @@ func NewLayoutGhost(native objc.ID, transition *driver.LayoutTransition, start t
 
 // Release takes g's native view away and lets go of it, at the end of its exit or as its surface closes.
 func (g *LayoutGhost) Release() {
-	ForgetTransform(objc.ID(Msg(g.native, layoutLayer)))
-	g.native.Send(layoutRemove)
-	g.native.Send(layoutRelease)
+	ForgetTransform(ffi.GetID(g.native, layoutLayer))
+	ffi.Send(g.native, layoutRemove)
+	ffi.Send(g.native, layoutRelease)
 }
 
 // InLayoutGhost reports whether native is inside a removed view still drawing its exit.
@@ -63,7 +64,7 @@ func InLayoutGhost(ghosts []*LayoutGhost, native objc.ID) bool {
 	if len(ghosts) == 0 {
 		return false
 	}
-	for parent := native.Send(layoutSuperview); parent != 0; parent = parent.Send(layoutSuperview) {
+	for parent := ffi.GetID(native, layoutSuperview); parent != 0; parent = ffi.GetID(parent, layoutSuperview) {
 		for _, g := range ghosts {
 			if g.native == parent {
 				return true
@@ -105,7 +106,7 @@ func StepLayoutMotions[V comparable](now time.Duration, motions map[V]*LayoutMot
 	live := ghosts[:0]
 	for _, g := range ghosts {
 		p, end := g.tr.At(now - g.start)
-		layer := objc.ID(Msg(g.native, layoutLayer))
+		layer := ffi.GetID(g.native, layoutLayer)
 		if g.tr.Property == driver.LayoutScale {
 			SetTransformGeometry(layer, driver.Transform{Scale: float32(max(1-p, 0.0001))}, &g.geom)
 		} else {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -111,10 +112,10 @@ func TestNativeDownloadPausesResumesAndReplays(t *testing.T) {
 		}
 	}
 	closeHost := func() {
-		host.session.Send(sel("invalidateAndCancel"))
-		host.session.Send(sel("release"))
+		ffi.Send(host.session, sel("invalidateAndCancel"))
+		ffi.Send(host.session, sel("release"))
 		delete(downloadDelegates, host.delegate)
-		host.delegate.Send(sel("release"))
+		ffi.Send(host.delegate, sel("release"))
 	}
 	onMain(open)
 	defer func() { onMain(closeHost) }()
@@ -253,10 +254,10 @@ func TestNativeDownloadRejectsUntrustedServers(t *testing.T) {
 			})
 			defer func() {
 				onMain(func() {
-					host.session.Send(sel("invalidateAndCancel"))
-					host.session.Send(sel("release"))
+					ffi.Send(host.session, sel("invalidateAndCancel"))
+					ffi.Send(host.session, sel("release"))
 					delete(downloadDelegates, host.delegate)
-					host.delegate.Send(sel("release"))
+					ffi.Send(host.delegate, sel("release"))
 				})
 			}()
 			timeout := time.NewTimer(10 * time.Second)
@@ -288,7 +289,7 @@ func TestDownloadBackgroundCompletionWaitsForPublication(t *testing.T) {
 	defer done.Release()
 	host := &downloadHost{finishedEvents: true, publishing: 1}
 	onMain(func() {
-		host.completion = objc.ID(done).Send(sel("copy"))
+		host.completion = ffi.GetID(objc.ID(done), sel("copy"))
 		host.finishEvents()
 	})
 	if calls.Load() != 0 {
@@ -309,8 +310,8 @@ func TestDownloadBackgroundCompletionWaitsForItsOwnEventBatch(t *testing.T) {
 		defer func() { configuredDownloads = previous }()
 		host := &downloadHost{identifier: "dev.nsgo.test.download.system", background: true, finishedEvents: true}
 		// This test delivers the UIKit callback after an earlier batch drained. open only needs a live session marker, and performs no network work.
-		host.session = objc.ID(Class("NSObject")).Send(sel("new"))
-		defer host.session.Send(sel("release"))
+		host.session = ffi.GetID(objc.ID(Class("NSObject")), sel("new"))
+		defer ffi.Send(host.session, sel("release"))
 		configuredDownloads = &downloadManager{identifier: "dev.nsgo.test.download", background: true, hosts: map[string]*downloadHost{"system": host}}
 		if !HandleDownloadEvents(host.identifier, objc.ID(done)) {
 			t.Error("the background session was not recognized")

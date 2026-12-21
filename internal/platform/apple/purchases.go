@@ -15,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // In-app purchases for macOS, iOS and tvOS through StoreKit 2, whose products and transactions are Swift's alone: a library of Swift that nsgo build puts among the bundle's frameworks when nsgo.yaml sets apple.purchases (cmd/nsgo/storekit) carries each request to StoreKit and its answer back as JSON, through two C functions and a callback. Apps without it link none of StoreKit, and report Environment.Purchases false.
@@ -48,7 +49,7 @@ var (
 // PurchasesAvailable is Environment.Purchases: whether the bundle has the StoreKit helper library. Checking file presence avoids loading StoreKit and linking encoding/json into apps that never use purchases.
 func PurchasesAvailable() bool {
 	purchasesAvailableOnce.Do(func() {
-		frameworks := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("privateFrameworksPath")))
+		frameworks := GoString(ffi.GetID(ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle")), sel("privateFrameworksPath")))
 		if frameworks == "" {
 			return
 		}
@@ -69,7 +70,7 @@ var (
 
 func loadStoreKit() bool {
 	loadStoreKitOnce.Do(func() {
-		frameworks := GoString(objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("privateFrameworksPath")))
+		frameworks := GoString(ffi.GetID(ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle")), sel("privateFrameworksPath")))
 		if frameworks == "" {
 			return
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // mobilePage reports what it sees of the device, and then the touches a drag made or the mouse's release after one that made none.
@@ -155,7 +156,7 @@ func dragMobileViews() {
 		var found []objc.ID
 		for _, want := range []string{driver.WebMobileUserAgentIPhone, ""} {
 			for id, v := range views {
-				if v.web != nil && v.web.View() == id && apple.GoString(id.Send(sel("customUserAgent"))) == want {
+				if v.web != nil && v.web.View() == id && apple.GoString(ffi.GetID(id, sel("customUserAgent"))) == want {
 					found = append(found, id)
 				}
 			}
@@ -175,12 +176,10 @@ func dragMobileViews() {
 				case steps + 1:
 					kind, name = evLeftUp, "mouseUp:"
 				}
-				at := objc.Send[apple.CGPoint](web, sel("convertPoint:toView:"), apple.CGPoint{X: 100, Y: y}, objc.ID(0))
-				window := web.Send(sel("window"))
-				ev := objc.ID(apple.Class("NSEvent")).Send(
-					sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-					kind, at, uint(0), uptime(), objc.Send[int](window, sel("windowNumber")), objc.ID(0), 0, 1, float32(1))
-				web.Send(sel(name), ev)
+				at := ffi.GetPointOfPointID(web, sel("convertPoint:toView:"), apple.CGPoint{X: 100, Y: y}, objc.ID(0))
+				window := ffi.GetID(web, sel("window"))
+				ev := ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(objc.ID(apple.Class("NSEvent")), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), kind, at, uint(0), uptime(), ffi.GetInt(window, sel("windowNumber")), objc.ID(0), 0, 1, float32(1))
+				ffi.SendID(web, sel(name), ev)
 			})
 			<-done
 			time.Sleep(16 * time.Millisecond)

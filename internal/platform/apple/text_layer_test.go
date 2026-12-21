@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestAntialiasedTextInALayer draws a text in a layer's backing store, as
@@ -19,23 +20,23 @@ func TestAntialiasedTextInALayer(t *testing.T) {
 		ctx, img := bitmap(w, h)
 		defer Release(ctx)
 		if layerDrawer == 0 {
-			layerDrawer = objc.ID(RegisterClass("NsgoTestDrawer", objc.GetClass("NSObject"), nil, []objc.MethodDef{{
+			layerDrawer = ffi.GetID(objc.ID(RegisterClass("NsgoTestDrawer", ffi.GetClass("NSObject"), nil, []objc.MethodDef{{
 				Cmd: sel("drawLayer:inContext:"),
 				Fn:  func(_ objc.ID, _ objc.SEL, _ objc.ID, ctx uintptr) { layerDraw(ctx) },
-			}})).Send(selNew)
+			}})), selNew)
 		}
-		layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-		defer layer.Send(selRelease)
-		layer.Send(sel("setBounds:"), Rect(0, 0, w, h))
-		layer.Send(sel("setContentsScale:"), 2.0)
-		layer.Send(sel("setDelegate:"), layerDrawer)
+		layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+		defer ffi.Send(layer, selRelease)
+		ffi.SendRect(layer, sel("setBounds:"), Rect(0, 0, w, h))
+		ffi.SendFloat(layer, sel("setContentsScale:"), 2.0)
+		ffi.SendID(layer, sel("setDelegate:"), layerDrawer)
 		st := driver.TextStyle{Font: driver.Font{Size: 20, Weight: driver.FontWeightNormal}, Color: 0x000000ff, Align: driver.TextAlignStart, Antialiased: plain}
 		p := TextEngine{}.Prepare(&driver.AttributedText{Text: "Hamburgefonstiv", Style: st})
 		defer p.Release()
 		l := p.Layout(driver.Size{Width: w, Height: h}).(*Layout)
 		layerDraw = func(lctx uintptr) { l.Draw(lctx, h, Rect(0, 0, w, h), true) }
-		layer.Send(sel("display"))
-		layer.Send(sel("renderInContext:"), ctx)
+		ffi.Send(layer, sel("display"))
+		ffi.SendUintptr(layer, sel("renderInContext:"), ctx)
 		n := 0
 		for i := 0; i < len(img.Pix); i += 4 {
 			n += 255 - int(img.Pix[i])

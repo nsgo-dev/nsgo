@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func (s *surface) ObserveGeometry(report func(driver.GeometrySnapshot)) {
@@ -20,7 +21,7 @@ func (s *surface) reportGeometry() {
 	if !s.devGeometry.Active() {
 		return
 	}
-	if apple.ReportLayerGeometry(&s.devGeometry, objc.ID(apple.Msg(s.native, selLayer)), s.nativeViews) {
+	if apple.ReportLayerGeometry(&s.devGeometry, ffi.GetID(s.native, selLayer), s.nativeViews) {
 		s.startTicking()
 	}
 }

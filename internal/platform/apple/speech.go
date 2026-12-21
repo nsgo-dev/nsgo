@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
@@ -104,7 +105,7 @@ func HandleSpeech(id uint32, r driver.SpeechRequest, dispatch func(driver.Event)
 			// The recognizer finishes with what it heard: a final result,
 			// or an error when it heard nothing.
 			s.stopAudio(run)
-			run.request.Send(sel("endAudio"))
+			ffi.Send(run.request, sel("endAudio"))
 		}
 	case driver.SpeechAbort:
 		if run := s.run; run != nil && run.id == id {
@@ -118,7 +119,7 @@ func HandleSpeech(id uint32, r driver.SpeechRequest, dispatch func(driver.Event)
 // asking once each, then runs next; a refusal ends the session.
 func (s *speechState) authorize(run *speechRun, next func()) {
 	recognizer := objc.ID(Class("SFSpeechRecognizer"))
-	switch objc.Send[int](recognizer, sel("authorizationStatus")) {
+	switch ffi.GetInt(recognizer, sel("authorizationStatus")) {
 	case authAllowed:
 	case authNotAsked:
 		block := objcblock.New(func(_ objc.Block, status int) {
@@ -130,7 +131,7 @@ func (s *speechState) authorize(run *speechRun, next func()) {
 				s.authorize(run, next)
 			})
 		})
-		recognizer.Send(sel("requestAuthorization:"), block)
+		ffi.SendBlock(recognizer, sel("requestAuthorization:"), block)
 		block.Release()
 		return
 	default:
@@ -165,18 +166,18 @@ func (s *speechState) begin(run *speechRun, lang string) {
 	if run.done || s.run != run {
 		return
 	}
-	alloc := objc.ID(Class("SFSpeechRecognizer")).Send(sel("alloc"))
+	alloc := ffi.GetID(objc.ID(Class("SFSpeechRecognizer")), sel("alloc"))
 	if lang != "" {
-		locale := objc.ID(Class("NSLocale")).Send(sel("localeWithLocaleIdentifier:"), NSString(lang))
-		run.recognizer = alloc.Send(sel("initWithLocale:"), locale)
+		locale := ffi.GetIDOfID(objc.ID(Class("NSLocale")), sel("localeWithLocaleIdentifier:"), NSString(lang))
+		run.recognizer = ffi.GetIDOfID(alloc, sel("initWithLocale:"), locale)
 	} else {
-		run.recognizer = alloc.Send(sel("init"))
+		run.recognizer = ffi.GetID(alloc, sel("init"))
 	}
 	if run.recognizer == 0 {
 		s.finish(run, driver.SpeechLanguageUnsupported)
 		return
 	}
-	if !objc.Send[bool](run.recognizer, sel("isAvailable")) {
+	if !ffi.GetBool(run.recognizer, sel("isAvailable")) {
 		s.finish(run, driver.SpeechNetwork)
 		return
 	}
@@ -186,22 +187,22 @@ func (s *speechState) begin(run *speechRun, lang string) {
 		return
 	}
 	run.leave = leave
-	run.engine = objc.ID(Class("AVAudioEngine")).Send(sel("new"))
-	input := run.engine.Send(sel("inputNode"))
-	format := input.Send(sel("outputFormatForBus:"), uint(0))
-	if input == 0 || format == 0 || objc.Send[float64](format, sel("sampleRate")) == 0 {
+	run.engine = ffi.GetID(objc.ID(Class("AVAudioEngine")), sel("new"))
+	input := ffi.GetID(run.engine, sel("inputNode"))
+	format := ffi.GetIDOfUint(input, sel("outputFormatForBus:"), uint(0))
+	if input == 0 || format == 0 || ffi.GetFloat(format, sel("sampleRate")) == 0 {
 		s.finish(run, driver.SpeechAudioCapture)
 		return
 	}
-	run.request = objc.ID(Class("SFSpeechAudioBufferRecognitionRequest")).Send(sel("new"))
-	run.request.Send(sel("setShouldReportPartialResults:"), run.interim)
+	run.request = ffi.GetID(objc.ID(Class("SFSpeechAudioBufferRecognitionRequest")), sel("new"))
+	ffi.SendBool(run.request, sel("setShouldReportPartialResults:"), run.interim)
 	request := run.request
 	// On the audio thread: the request takes buffers from any thread.
-	tap := objcblock.New(func(_ objc.Block, buffer, _ objc.ID) { request.Send(sel("appendAudioPCMBuffer:"), buffer) })
-	input.Send(sel("installTapOnBus:bufferSize:format:block:"), uint(0), uint32(speechBufSize), format, tap)
+	tap := objcblock.New(func(_ objc.Block, buffer, _ objc.ID) { ffi.SendID(request, sel("appendAudioPCMBuffer:"), buffer) })
+	ffi.SendUintUintIDBlock(input, sel("installTapOnBus:bufferSize:format:block:"), uint(0), uint(uint32(speechBufSize)), format, tap)
 	tap.Release()
-	run.engine.Send(sel("prepare"))
-	if !objc.Send[bool](run.engine, sel("startAndReturnError:"), objc.ID(0)) {
+	ffi.Send(run.engine, sel("prepare"))
+	if !ffi.GetBoolOfID(run.engine, sel("startAndReturnError:"), objc.ID(0)) {
 		s.finish(run, driver.SpeechAudioCapture)
 		return
 	}
@@ -211,10 +212,10 @@ func (s *speechState) begin(run *speechRun, lang string) {
 		var text, code string
 		final := false
 		if result != 0 {
-			text = GoString(result.Send(sel("bestTranscription")).Send(sel("formattedString")))
-			final = objc.Send[bool](result, sel("isFinal"))
+			text = GoString(ffi.GetID(ffi.GetID(result, sel("bestTranscription")), sel("formattedString")))
+			final = ffi.GetBool(result, sel("isFinal"))
 		} else if failure != 0 {
-			code = speechError(GoString(failure.Send(sel("domain"))), objc.Send[int](failure, sel("code")))
+			code = speechError(GoString(ffi.GetID(failure, sel("domain"))), ffi.GetInt(failure, sel("code")))
 		}
 		OnMain(func() {
 			if run.done || s.run != run {
@@ -231,7 +232,7 @@ func (s *speechState) begin(run *speechRun, lang string) {
 			s.finish(run, code)
 		})
 	})
-	run.task = run.recognizer.Send(sel("recognitionTaskWithRequest:resultHandler:"), run.request, handler).Send(sel("retain"))
+	run.task = ffi.GetID(ffi.GetIDOfIDBlock(run.recognizer, sel("recognitionTaskWithRequest:resultHandler:"), run.request, handler), sel("retain"))
 	handler.Release()
 	s.report(run, driver.SpeechEvent{Phase: driver.SpeechStarted})
 }
@@ -283,9 +284,9 @@ func (s *speechState) stopAudio(run *speechRun) {
 	if run.engine == 0 {
 		return
 	}
-	run.engine.Send(sel("stop"))
-	run.engine.Send(sel("inputNode")).Send(sel("removeTapOnBus:"), uint(0))
-	run.engine.Send(sel("release"))
+	ffi.Send(run.engine, sel("stop"))
+	ffi.SendUint(ffi.GetID(run.engine, sel("inputNode")), sel("removeTapOnBus:"), uint(0))
+	ffi.Send(run.engine, sel("release"))
 	run.engine = 0
 	if run.leave != nil {
 		run.leave()
@@ -297,13 +298,13 @@ func (s *speechState) stopAudio(run *speechRun) {
 func (s *speechState) teardown(run *speechRun) {
 	s.stopAudio(run)
 	if run.task != 0 {
-		run.task.Send(sel("cancel"))
-		run.task.Send(sel("release"))
+		ffi.Send(run.task, sel("cancel"))
+		ffi.Send(run.task, sel("release"))
 		run.task = 0
 	}
 	for _, o := range []*objc.ID{&run.request, &run.recognizer} {
 		if *o != 0 {
-			(*o).Send(sel("release"))
+			ffi.Send((*o), sel("release"))
 			*o = 0
 		}
 	}

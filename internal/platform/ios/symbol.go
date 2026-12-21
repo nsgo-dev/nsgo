@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // symbols shows SF Symbols in UIImageViews (driver.SymbolComponent), on
@@ -34,10 +35,10 @@ func symbolImage(c driver.SymbolConfig) objc.ID { return apple.UISymbolImage(c, 
 // newSymbolView makes a UIImageView that fits its symbol; it takes no
 // touches, and the view it fills speaks for it.
 func newSymbolView() objc.ID {
-	v := objc.ID(apple.Class("UIImageView")).Send(selNew)
+	v := ffi.GetID(objc.ID(apple.Class("UIImageView")), selNew)
 	const scaleAspectFit = 1
-	v.Send(sel("setContentMode:"), scaleAspectFit)
-	v.Send(sel("setUserInteractionEnabled:"), false)
-	v.Send(sel("setIsAccessibilityElement:"), false)
+	ffi.SendInt(v, sel("setContentMode:"), scaleAspectFit)
+	ffi.SendBool(v, sel("setUserInteractionEnabled:"), false)
+	ffi.SendBool(v, sel("setIsAccessibilityElement:"), false)
 	return v
 }

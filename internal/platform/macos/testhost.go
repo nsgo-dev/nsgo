@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
@@ -48,7 +49,7 @@ func (h *host) Main(run func() int) {
 		code := run()
 		os.Exit(code)
 	}()
-	nsApp.Send(sel("run"))
+	ffi.Send(nsApp, sel("run"))
 }
 
 func (h *host) Open(app func(cx *core.Scope) core.Node, o testhost.Options) (testhost.Surface, error) {

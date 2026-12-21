@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // AppKit gates delivery with the area's activity option, before any of our callbacks run. Check the native subscriptions, including the surface's moves that pick hovers and set cursors over views with no mouse handlers of their own.
@@ -21,15 +22,15 @@ func TestPointerTrackingContinuesInBackground(t *testing.T) {
 		defer func() {
 			s.close()
 			delete(views, s.native)
-			s.native.Send(selRelease)
+			ffi.Send(s.native, selRelease)
 		}()
 		const enteredAndExited, moved, cursorUpdate = 0x01, 0x02, 0x04
 		const activityMask, activeInApp, always = 0xf0, 0x40, 0x80
-		areas := s.native.Send(sel("trackingAreas"))
+		areas := ffi.GetID(s.native, sel("trackingAreas"))
 		var rootMoves, cursorUpdates bool
-		for i := uint(0); i < objc.Send[uint](areas, selCount); i++ {
-			area := areas.Send(sel("objectAtIndex:"), i)
-			options := objc.Send[uint](area, sel("options"))
+		for i := uint(0); i < ffi.GetUint(areas, selCount); i++ {
+			area := ffi.GetIDOfUint(areas, sel("objectAtIndex:"), i)
+			options := ffi.GetUint(area, sel("options"))
 			if options&moved != 0 {
 				rootMoves = true
 				if options&activityMask != always {
@@ -49,17 +50,17 @@ func TestPointerTrackingContinuesInBackground(t *testing.T) {
 		if !rootMoves || !cursorUpdates {
 			t.Errorf("surface tracks moves=%v, cursor updates=%v", rootMoves, cursorUpdates)
 		}
-		native := objc.ID(classView).Send(selNew)
-		defer native.Send(selRelease)
+		native := ffi.GetID(objc.ID(classView), selNew)
+		defer ffi.Send(native, selRelease)
 		v := &view{native: native, surface: s}
 		defer func() {
 			if v.hover != 0 {
-				v.hover.Send(selRelease)
+				ffi.Send(v.hover, selRelease)
 			}
 		}()
 		for _, kind := range []driver.EventKind{driver.EventMouseEnter, driver.EventMouseMove, driver.EventMouseLeave} {
 			v.setEvents(driver.EventMask(1) << kind)
-			options := objc.Send[uint](v.hover, sel("options"))
+			options := ffi.GetUint(v.hover, sel("options"))
 			if options&activityMask != always || options&enteredAndExited == 0 {
 				t.Errorf("%v stops entering/leaving in background: options %#x", kind, options)
 			}
@@ -71,9 +72,7 @@ func TestPointerTrackingContinuesInBackground(t *testing.T) {
 }
 
 func testMouse(kind uint, at float64, window int) objc.ID {
-	return objc.ID(apple.Class("NSEvent")).Send(
-		sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-		kind, apple.CGPoint{}, uint(0), at, window, objc.ID(0), 0, 1, float32(1))
+	return ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(objc.ID(apple.Class("NSEvent")), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), kind, apple.CGPoint{}, uint(0), at, window, objc.ID(0), 0, 1, float32(1))
 }
 
 func TestScriptedInputSurvivesAppKitCopies(t *testing.T) {
@@ -82,8 +81,8 @@ func TestScriptedInputSurvivesAppKitCopies(t *testing.T) {
 		var history scriptedInputs
 		event := testMouse(evLeftDown, 12, 0)
 		history.remember(event)
-		copy := event.Send(sel("copy"))
-		defer copy.Send(selRelease)
+		copy := ffi.GetID(event, sel("copy"))
+		defer ffi.Send(copy, selRelease)
 		if !history.contains(copy) {
 			t.Error("AppKit's copy lost its scripted identity")
 		}
@@ -131,9 +130,7 @@ func TestInputIsolationKeepsApplicationEvents(t *testing.T) {
 		if !inputAllowed(event) || !inputAllowed(0) {
 			t.Error("a test rejected its own input")
 		}
-		application := objc.ID(apple.Class("NSEvent")).Send(
-			sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
-			uint(15), apple.CGPoint{}, uint(0), float64(12), 0, objc.ID(0), int16(0), 0, 0)
+		application := ffi.GetIDOfUintPointUintFloatIntIDIntIntInt(objc.ID(apple.Class("NSEvent")), sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"), uint(15), apple.CGPoint{}, uint(0), float64(12), 0, objc.ID(0), 0, 0, 0)
 		if application == 0 || !inputAllowed(application) {
 			t.Error("the test suppressed AppKit's own application event")
 		}
@@ -146,16 +143,14 @@ func TestForeignTrackingDoesNotChangeHover(t *testing.T) {
 		before := testInputFilter
 		defer func() { testInputFilter = before }()
 		testInputFilter = (&scriptedInputs{}).contains
-		native := objc.ID(classView).Send(selNew)
-		defer native.Send(selRelease)
+		native := ffi.GetID(objc.ID(classView), selNew)
+		defer ffi.Send(native, selRelease)
 		s := &surface{inside: make(map[*view]struct{})}
 		v := &view{native: native, surface: s}
 		views[native] = v
 		defer delete(views, native)
 		tracking := func(kind uint) objc.ID {
-			return objc.ID(apple.Class("NSEvent")).Send(
-				sel("enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:trackingNumber:userData:"),
-				kind, apple.CGPoint{}, uint(0), float64(12), 0, objc.ID(0), 0, 0, uintptr(0))
+			return ffi.GetIDOfUintPointUintFloatIntIDIntIntUintptr(objc.ID(apple.Class("NSEvent")), sel("enterExitEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:trackingNumber:userData:"), kind, apple.CGPoint{}, uint(0), float64(12), 0, objc.ID(0), 0, 0, uintptr(0))
 		}
 		mouseEntered(native, 0, tracking(8))
 		if v.over || len(s.inside) != 0 {
@@ -189,19 +184,19 @@ func TestKeyEventCarriesItsKeyCode(t *testing.T) {
 			if event == 0 {
 				t.Fatalf("AppKit made no key event for key %d", c.code)
 			}
-			if got := objc.Send[uint16](event, sel("keyCode")); got != c.code {
+			if got := uint16(ffi.GetUint(event, sel("keyCode"))); got != c.code {
 				t.Errorf("key %d: the event's key code is %d", c.code, got)
 			}
-			if got := objc.Send[bool](event, sel("isARepeat")); got != c.repeat {
+			if got := ffi.GetBool(event, sel("isARepeat")); got != c.repeat {
 				t.Errorf("key %d: isARepeat is %v, want %v", c.code, got, c.repeat)
 			}
-			if got := objc.Send[uint](event, sel("type")); got != c.kind {
+			if got := ffi.GetUint(event, sel("type")); got != c.kind {
 				t.Errorf("key %d: the event's type is %d, want %d", c.code, got, c.kind)
 			}
-			if got := objc.Send[int](event, sel("windowNumber")); got != 3 {
+			if got := ffi.GetInt(event, sel("windowNumber")); got != 3 {
 				t.Errorf("key %d: the event's window is %d, want 3", c.code, got)
 			}
-			if chars, ignoring := apple.GoString(event.Send(sel("characters"))), apple.GoString(event.Send(sel("charactersIgnoringModifiers"))); chars != "X" || ignoring != "x" {
+			if chars, ignoring := apple.GoString(ffi.GetID(event, sel("characters"))), apple.GoString(ffi.GetID(event, sel("charactersIgnoringModifiers"))); chars != "X" || ignoring != "x" {
 				t.Errorf("key %d: the event types %q, %q without modifiers", c.code, chars, ignoring)
 			}
 		}
@@ -211,11 +206,11 @@ func TestKeyEventCarriesItsKeyCode(t *testing.T) {
 func TestMouseUpAfterViewRemoval(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		s := newSurface(Options{Width: 200, Height: 100}, false)
 		s.window = newTestNSWindow()
-		s.window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(s.window, sel("setContentView:"), s.native)
 		defer s.destroy()
 
 		var held bool
@@ -232,8 +227,8 @@ func TestMouseUpAfterViewRemoval(t *testing.T) {
 		point := apple.CGPoint{X: 100, Y: 50}
 		// Let AppKit release the removed view between the two events.
 		func() {
-			eventPool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-			defer eventPool.Send(sel("drain"))
+			eventPool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+			defer ffi.Send(eventPool, sel("drain"))
 			s.engine.Sync()
 			s.applyQueued()
 			if !s.mouseButtonDownAt(driver.MouseButtonLeft, point, driver.Modifiers{}, 1) {
@@ -241,7 +236,7 @@ func TestMouseUpAfterViewRemoval(t *testing.T) {
 			}
 			s.engine.Sync()
 			s.applyQueued()
-			objc.ID(apple.Class("CATransaction")).Send(sel("flush"))
+			ffi.Send(objc.ID(apple.Class("CATransaction")), sel("flush"))
 		}()
 		if !held || s.mouseViewAt(point) != nil {
 			t.Fatal("expected the pressed view to disappear while the button was held")

@@ -27,6 +27,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	alphaclips "github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 )
 
@@ -58,7 +59,7 @@ func silence(t *testing.T, d time.Duration) string {
 func videoPlayer(t *testing.T) objc.ID {
 	for _, v := range views {
 		if v.video != nil && v.video.View() != 0 {
-			return v.video.View().Send(sel("layer")).Send(sel("player"))
+			return ffi.GetID(ffi.GetID(v.video.View(), sel("layer")), sel("player"))
 		}
 	}
 	t.Error("no video shows")
@@ -94,7 +95,7 @@ func TestVideoReportsWhatItsPlayerDidByItself(t *testing.T) {
 			Style: core.Style{Width: core.Pt(160), Height: core.Pt(90)},
 			OnLoad: func(core.VideoInfo) {
 				hear("load")
-				later(300*time.Millisecond, func() { videoPlayer(t).Send(sel("pause")) })
+				later(300*time.Millisecond, func() { ffi.Send(videoPlayer(t), sel("pause")) })
 			},
 			OnPause: func(r core.VideoPauseReason) {
 				hear("pause " + r.String())
@@ -103,12 +104,12 @@ func TestVideoReportsWhatItsPlayerDidByItself(t *testing.T) {
 				}
 				cx.Post(func() { volume.Set(0.4) })
 				later(300*time.Millisecond, func() {
-					if objc.Send[float32](videoPlayer(t), sel("rate")) == 0 {
+					if ffi.GetFloat32(videoPlayer(t), sel("rate")) == 0 {
 						hear("held")
 					}
-					videoPlayer(t).Send(sel("play"))
+					ffi.Send(videoPlayer(t), sel("play"))
 					mu.Lock()
-					replayed = objc.Send[float32](videoPlayer(t), sel("rate"))
+					replayed = ffi.GetFloat32(videoPlayer(t), sel("rate"))
 					mu.Unlock()
 				})
 			},
@@ -267,7 +268,7 @@ func captureVideo() image.Image {
 
 // captureView is the picture WindowServer composites of view in its window, nil when view is in no window or WindowServer gives none.
 func captureView(view objc.ID) image.Image {
-	window := view.Send(sel("window"))
+	window := ffi.GetID(view, sel("window"))
 	cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW)
 	if err != nil || window == 0 {
 		return nil
@@ -278,17 +279,17 @@ func captureView(view objc.ID) image.Image {
 	}
 	var windowImage func(bounds apple.CGRect, option, window, imageOption uint32) uintptr
 	purego.RegisterLibFunc(&windowImage, cg, "CGWindowListCreateImage")
-	inWindow := objc.Send[apple.CGRect](view, sel("convertRect:toView:"), objc.Send[apple.CGRect](view, selBounds), objc.ID(0))
-	r := objc.Send[apple.CGRect](window, sel("convertRectToScreen:"), inWindow)
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-	h := objc.Send[apple.CGRect](screens.Send(sel("objectAtIndex:"), uint(0)), sel("frame")).Size.Height
+	inWindow := ffi.GetRectOfRectID(view, sel("convertRect:toView:"), ffi.GetRect(view, selBounds), objc.ID(0))
+	r := ffi.GetRectOfRect(window, sel("convertRectToScreen:"), inWindow)
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+	h := ffi.GetRect(ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(0)), sel("frame")).Size.Height
 	const (
 		windowListIncludingWindow    = 1 << 3
 		windowImageBoundsIgnoreFrame = 1 << 0
 		windowImageBestResolution    = 1 << 3
 	)
 	shot := windowImage(apple.Rect(r.Origin.X, h-r.Origin.Y-r.Size.Height, r.Size.Width, r.Size.Height),
-		windowListIncludingWindow, uint32(objc.Send[int](window, sel("windowNumber"))), windowImageBoundsIgnoreFrame|windowImageBestResolution)
+		windowListIncludingWindow, uint32(ffi.GetInt(window, sel("windowNumber"))), windowImageBoundsIgnoreFrame|windowImageBestResolution)
 	if shot == 0 {
 		return nil
 	}
@@ -381,10 +382,10 @@ func TestVideoPlaysSeparateAudioAndSeeksItsComposition(t *testing.T) {
 				info.Store(&loaded)
 				apple.OnMain(func() {
 					player := videoPlayer(t)
-					asset := player.Send(sel("currentItem")).Send(sel("asset"))
+					asset := ffi.GetID(ffi.GetID(player, sel("currentItem")), sel("asset"))
 					for _, kind := range []string{"vide", "soun"} {
-						tracks := asset.Send(sel("tracksWithMediaType:"), apple.NSString(kind))
-						if got := objc.Send[int](tracks, sel("count")); got != 1 {
+						tracks := ffi.GetIDOfID(asset, sel("tracksWithMediaType:"), apple.NSString(kind))
+						if got := ffi.GetInt(tracks, sel("count")); got != 1 {
 							t.Errorf("the player's asset has %d %s tracks, want 1", got, kind)
 						}
 					}
@@ -546,8 +547,8 @@ func TestVideoFirstFrameRevealsOpacityZeroAndResetsOnSourceChange(t *testing.T) 
 					var isReady bool
 					for _, v := range views {
 						if v.video != nil && v.video.View() != 0 {
-							layer := v.video.View().Send(selLayer)
-							isReady = layer != 0 && objc.Send[bool](layer, sel("isReadyForDisplay"))
+							layer := ffi.GetID(v.video.View(), selLayer)
+							isReady = layer != 0 && ffi.GetBool(layer, sel("isReadyForDisplay"))
 							break
 						}
 					}
@@ -621,11 +622,11 @@ func TestClippedVideoPlaceResizesHolderBeforeLayout(t *testing.T) {
 			loadAppKit()
 			s := &surface{}
 			s.EnableVideo()
-			native := objc.ID(classView).Send(selNew)
-			defer native.Send(selRelease)
-			native.Send(selSetWantsLayer, true)
-			native.Send(selSetFrame, apple.Rect(0, 0, 120, 80))
-			native.Send(sel("setAutoresizesSubviews:"), false)
+			native := ffi.GetID(objc.ID(classView), selNew)
+			defer ffi.Send(native, selRelease)
+			ffi.SendBool(native, selSetWantsLayer, true)
+			ffi.SendRect(native, selSetFrame, apple.Rect(0, 0, 120, 80))
+			ffi.SendBool(native, sel("setAutoresizesSubviews:"), false)
 			v := &view{kind: driver.KindVideo, native: native, content: native, surface: s, frame: driver.Bounds{Size: driver.Size{Width: 120, Height: 80}}}
 			views[native] = v
 			defer delete(views, native)
@@ -636,7 +637,7 @@ func TestClippedVideoPlaceResizesHolderBeforeLayout(t *testing.T) {
 			}
 			holder := v.content
 			defer delete(views, holder)
-			defer apple.ForgetHolder(holder.Send(selLayer))
+			defer apple.ForgetHolder(ffi.GetID(holder, selLayer))
 
 			v.drawn, v.styled = &card, true
 			v.holderFit = false
@@ -647,7 +648,7 @@ func TestClippedVideoPlaceResizesHolderBeforeLayout(t *testing.T) {
 			v.video = &layoutSpyVideo{onLayout: func() {
 				calls++
 				fitDuringLayout = v.holderFit
-				boundsDuringLayout = objc.Send[apple.CGRect](v.content, selBounds)
+				boundsDuringLayout = ffi.GetRect(v.content, selBounds)
 			}}
 
 			v.place(driver.Bounds{Size: driver.Size{Width: 360, Height: 200}})
@@ -669,11 +670,11 @@ func TestClippedVideoPlaceResizesHolderBeforeLayout(t *testing.T) {
 			loadAppKit()
 			s := &surface{}
 			s.EnableVideo()
-			native := objc.ID(classView).Send(selNew)
-			defer native.Send(selRelease)
-			native.Send(selSetWantsLayer, true)
-			native.Send(selSetFrame, apple.Rect(0, 0, 120, 80))
-			native.Send(sel("setAutoresizesSubviews:"), false)
+			native := ffi.GetID(objc.ID(classView), selNew)
+			defer ffi.Send(native, selRelease)
+			ffi.SendBool(native, selSetWantsLayer, true)
+			ffi.SendRect(native, selSetFrame, apple.Rect(0, 0, 120, 80))
+			ffi.SendBool(native, sel("setAutoresizesSubviews:"), false)
 			v := &view{kind: driver.KindVideo, native: native, content: native, surface: s, frame: driver.Bounds{Size: driver.Size{Width: 120, Height: 80}}}
 			views[native] = v
 			defer delete(views, native)
@@ -695,14 +696,14 @@ func TestClippedVideoPlaceResizesHolderBeforeLayout(t *testing.T) {
 			}
 			holder := v.content
 			defer delete(views, holder)
-			defer apple.ForgetHolder(holder.Send(selLayer))
-			holder.Send(sel("setAutoresizesSubviews:"), false)
+			defer apple.ForgetHolder(ffi.GetID(holder, selLayer))
+			ffi.SendBool(holder, sel("setAutoresizesSubviews:"), false)
 
 			v.drawn, v.styled = &card, true
 			v.place(driver.Bounds{Size: driver.Size{Width: 360, Height: 200}})
 
 			want := apple.Rect(0, 0, 360, 200)
-			if got := objc.Send[apple.CGRect](holder, sel("frame")); got != want {
+			if got := ffi.GetRect(holder, sel("frame")); got != want {
 				t.Errorf("clip holder frame = %+v, want %+v", got, want)
 			}
 			shown := v.video.View()
@@ -710,10 +711,10 @@ func TestClippedVideoPlaceResizesHolderBeforeLayout(t *testing.T) {
 				t.Error("video has no shown view")
 				return
 			}
-			if got := objc.Send[apple.CGRect](shown, sel("frame")); got != want {
+			if got := ffi.GetRect(shown, sel("frame")); got != want {
 				t.Errorf("shown frame = %+v, want %+v", got, want)
 			}
-			if got := objc.Send[apple.CGRect](shown.Send(selLayer), sel("frame")); got != want {
+			if got := ffi.GetRect(ffi.GetID(shown, selLayer), sel("frame")); got != want {
 				t.Errorf("AVPlayerLayer frame = %+v, want %+v", got, want)
 			}
 		})

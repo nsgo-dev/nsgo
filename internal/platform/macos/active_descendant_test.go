@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestNativeActiveDescendantAndControls(t *testing.T) {
@@ -30,7 +31,7 @@ func TestNativeActiveDescendantAndControls(t *testing.T) {
 		axPost = func() func(element, name, info objc.ID) {
 			return func(element, name, info objc.ID) {
 				if apple.GoString(name) == announceName && info != 0 {
-					if msg := info.Send(sel("objectForKey:"), apple.Global(appKitPath, "NSAccessibilityAnnouncementKey")); msg != 0 {
+					if msg := ffi.GetIDOfID(info, sel("objectForKey:"), apple.Global(appKitPath, "NSAccessibilityAnnouncementKey")); msg != 0 {
 						announced = append(announced, apple.GoString(msg))
 					}
 				}
@@ -40,7 +41,7 @@ func TestNativeActiveDescendantAndControls(t *testing.T) {
 
 		s := &surface{views: make([]*view, 8)}
 		makeView := func(id driver.NodeID, props driver.ViewProps) *view {
-			v := &view{id: id, kind: driver.KindView, surface: s, native: objc.ID(classView).Send(selNew)}
+			v := &view{id: id, kind: driver.KindView, surface: s, native: ffi.GetID(objc.ID(classView), selNew)}
 			s.views[id] = v
 			views[v.native] = v
 			v.setProps(&props)
@@ -49,7 +50,7 @@ func TestNativeActiveDescendantAndControls(t *testing.T) {
 		freeView := func(v *view) {
 			delete(views, v.native)
 			s.views[v.id] = nil
-			v.native.Send(selRelease)
+			ffi.Send(v.native, selRelease)
 		}
 
 		listbox := makeView(1, driver.ViewProps{Role: driver.RoleListbox, Label: "Suggestions"})
@@ -71,30 +72,30 @@ func TestNativeActiveDescendantAndControls(t *testing.T) {
 			ActiveDescendant: opt0.id,
 			Controls:         &controls,
 		})
-		if got := trigger.native.Send(sel("accessibilityAttributeValue:"), apple.NSString(axAttrActiveElement)); got != opt0.native {
+		if got := ffi.GetIDOfID(trigger.native, sel("accessibilityAttributeValue:"), apple.NSString(axAttrActiveElement)); got != opt0.native {
 			t.Fatalf("view AXActiveElement = %v, want %v", got, opt0.native)
 		}
-		linked := trigger.native.Send(sel("accessibilityLinkedUIElements"))
-		if objc.Send[int](linked, sel("count")) != 2 ||
-			linked.Send(sel("objectAtIndex:"), 0) != listbox.native ||
-			linked.Send(sel("objectAtIndex:"), 1) != status.native {
+		linked := ffi.GetID(trigger.native, sel("accessibilityLinkedUIElements"))
+		if ffi.GetInt(linked, sel("count")) != 2 ||
+			ffi.GetIDOfInt(linked, sel("objectAtIndex:"), 0) != listbox.native ||
+			ffi.GetIDOfInt(linked, sel("objectAtIndex:"), 1) != status.native {
 			t.Fatalf("view accessibilityLinkedUIElements did not preserve [listbox status]")
 		}
 		if len(announced) != 1 || announced[0] != "Alpha" {
 			t.Fatalf("view announcements = %v, want [Alpha]", announced)
 		}
 		trigger.setProps(&driver.ViewProps{Role: driver.RoleCombobox, Label: "Fruit"})
-		if got := trigger.native.Send(sel("accessibilityAttributeValue:"), apple.NSString(axAttrActiveElement)); got != 0 {
+		if got := ffi.GetIDOfID(trigger.native, sel("accessibilityAttributeValue:"), apple.NSString(axAttrActiveElement)); got != 0 {
 			t.Fatalf("cleared view AXActiveElement = %v, want 0", got)
 		}
-		if got := trigger.native.Send(sel("accessibilityLinkedUIElements")); objc.Send[int](got, sel("count")) != 0 {
-			t.Fatalf("cleared view accessibilityLinkedUIElements count = %d, want 0", objc.Send[int](got, sel("count")))
+		if got := ffi.GetID(trigger.native, sel("accessibilityLinkedUIElements")); ffi.GetInt(got, sel("count")) != 0 {
+			t.Fatalf("cleared view accessibilityLinkedUIElements count = %d, want 0", ffi.GetInt(got, sel("count")))
 		}
 
 		// Both single-line and multiline inputs.
 		for _, multiline := range []bool{false, true} {
 			announced = nil
-			field := &view{id: 6, kind: driver.KindInput, surface: s, native: objc.ID(classInput).Send(selNew), input: &input{}}
+			field := &view{id: 6, kind: driver.KindInput, surface: s, native: ffi.GetID(objc.ID(classInput), selNew), input: &input{}}
 			s.views[6] = field
 			views[field.native] = field
 			field.setEditor(multiline, false)
@@ -106,13 +107,13 @@ func TestNativeActiveDescendantAndControls(t *testing.T) {
 				ActiveDescendant: opt0.id,
 				Controls:         &controls,
 			})
-			if got := el.Send(sel("accessibilityAttributeValue:"), apple.NSString(axAttrActiveElement)); got != opt0.native {
+			if got := ffi.GetIDOfID(el, sel("accessibilityAttributeValue:"), apple.NSString(axAttrActiveElement)); got != opt0.native {
 				t.Errorf("multiline %v: AXActiveElement = %v, want %v", multiline, got, opt0.native)
 			}
-			linked := el.Send(sel("accessibilityLinkedUIElements"))
-			if objc.Send[int](linked, sel("count")) != 2 ||
-				linked.Send(sel("objectAtIndex:"), 0) != listbox.native ||
-				linked.Send(sel("objectAtIndex:"), 1) != status.native {
+			linked := ffi.GetID(el, sel("accessibilityLinkedUIElements"))
+			if ffi.GetInt(linked, sel("count")) != 2 ||
+				ffi.GetIDOfInt(linked, sel("objectAtIndex:"), 0) != listbox.native ||
+				ffi.GetIDOfInt(linked, sel("objectAtIndex:"), 1) != status.native {
 				t.Errorf("multiline %v: accessibilityLinkedUIElements mismatch", multiline)
 			}
 			if len(announced) != 1 || announced[0] != "Alpha" {
@@ -126,7 +127,7 @@ func TestNativeActiveDescendantAndControls(t *testing.T) {
 				ActiveDescendant: opt1.id,
 				Controls:         &controls,
 			})
-			if got := el.Send(sel("accessibilityAttributeValue:"), apple.NSString(axAttrActiveElement)); got != opt1.native {
+			if got := ffi.GetIDOfID(el, sel("accessibilityAttributeValue:"), apple.NSString(axAttrActiveElement)); got != opt1.native {
 				t.Errorf("multiline %v: updated AXActiveElement = %v, want %v", multiline, got, opt1.native)
 			}
 			if len(announced) != 2 || announced[1] != "Alpine" {
@@ -148,11 +149,11 @@ func TestNativeActiveDescendantAndControls(t *testing.T) {
 
 			// Clearing on popup close leaves zero stale refs and emits no announcement.
 			field.setProps(&driver.ViewProps{Role: driver.RoleCombobox, Label: "Search"})
-			if got := el.Send(sel("accessibilityAttributeValue:"), apple.NSString(axAttrActiveElement)); got != 0 {
+			if got := ffi.GetIDOfID(el, sel("accessibilityAttributeValue:"), apple.NSString(axAttrActiveElement)); got != 0 {
 				t.Errorf("multiline %v: cleared AXActiveElement = %v, want 0", multiline, got)
 			}
-			if got := el.Send(sel("accessibilityLinkedUIElements")); objc.Send[int](got, sel("count")) != 0 {
-				t.Errorf("multiline %v: cleared accessibilityLinkedUIElements count = %d, want 0", multiline, objc.Send[int](got, sel("count")))
+			if got := ffi.GetID(el, sel("accessibilityLinkedUIElements")); ffi.GetInt(got, sel("count")) != 0 {
+				t.Errorf("multiline %v: cleared accessibilityLinkedUIElements count = %d, want 0", multiline, ffi.GetInt(got, sel("count")))
 			}
 			if len(announced) != 2 {
 				t.Errorf("multiline %v: clearing emitted announcement: %v", multiline, announced)
@@ -161,7 +162,7 @@ func TestNativeActiveDescendantAndControls(t *testing.T) {
 			delete(views, field.native)
 			delete(views, field.input.field)
 			delete(views, field.input.host)
-			field.native.Send(selRelease)
+			ffi.Send(field.native, selRelease)
 			s.views[6] = nil
 		}
 	})

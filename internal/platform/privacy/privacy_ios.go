@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -36,7 +37,7 @@ func platformStatus(name string) int {
 		if lib == 0 {
 			return driver.PermissionUnavailable
 		}
-		return fromTCC(objc.Send[int](lib, sel("authorizationStatus")))
+		return fromTCC(ffi.GetInt(lib, sel("authorizationStatus")))
 	case driver.PermissionMotion:
 		if !loaded(coreMotionPath) {
 			return driver.PermissionUnavailable
@@ -48,7 +49,7 @@ func platformStatus(name string) int {
 		if !responds(cm, "authorizationStatus") {
 			return driver.PermissionGranted
 		}
-		return fromTCC(objc.Send[int](cm, sel("authorizationStatus")))
+		return fromTCC(ffi.GetInt(cm, sel("authorizationStatus")))
 	}
 	return driver.PermissionUnavailable
 }
@@ -69,32 +70,32 @@ func platformRequest(name string) int { return Status(name) }
 // platformAskOnce asks for the media library.
 func platformAskOnce(name string, answer func(int)) {
 	block := objcblock.New(func(objc.Block, int) { answer(Status(name)) })
-	mediaLibrary().Send(sel("requestAuthorization:"), block)
+	ffi.SendBlock(mediaLibrary(), sel("requestAuthorization:"), block)
 	block.Release()
 }
 
 // DeclaresUsage reports whether the app's Info.plist declares key, as iOS ends an app that asks for what it declares no reason for.
 func DeclaresUsage(key string) bool {
-	bundle := class("NSBundle").Send(sel("mainBundle"))
+	bundle := ffi.GetID(class("NSBundle"), sel("mainBundle"))
 	declared := false
-	withString(key, func(k objc.ID) { declared = bundle.Send(sel("objectForInfoDictionaryKey:"), k) != 0 })
+	withString(key, func(k objc.ID) { declared = ffi.GetIDOfID(bundle, sel("objectForInfoDictionaryKey:"), k) != 0 })
 	return declared
 }
 
 // appIsActive reports whether UIApplication is in UIApplicationStateActive. Must run on the main thread.
 func appIsActive() bool {
-	app := class("UIApplication").Send(sel("sharedApplication"))
+	app := ffi.GetID(class("UIApplication"), sel("sharedApplication"))
 	if app == 0 {
 		return true
 	}
 	const uiApplicationStateActive = 0
-	return objc.Send[int](app, sel("applicationState")) == uiApplicationStateActive
+	return ffi.GetInt(app, sel("applicationState")) == uiApplicationStateActive
 }
 
 func onMainQueue(fn func()) {
-	queue := class("NSOperationQueue").Send(sel("mainQueue"))
+	queue := ffi.GetID(class("NSOperationQueue"), sel("mainQueue"))
 	block := objcblock.New(func(objc.Block) { fn() })
-	queue.Send(sel("addOperationWithBlock:"), block)
+	ffi.SendBlock(queue, sel("addOperationWithBlock:"), block)
 	block.Release()
 }
 
@@ -112,15 +113,15 @@ func whenAppActive(fn func()) {
 			fn()
 			return
 		}
-		center := class("NSNotificationCenter").Send(sel("defaultCenter"))
-		queue := class("NSOperationQueue").Send(sel("mainQueue"))
+		center := ffi.GetID(class("NSNotificationCenter"), sel("defaultCenter"))
+		queue := ffi.GetID(class("NSOperationQueue"), sel("mainQueue"))
 		var token objc.ID
 		var once sync.Once
 		block := objcblock.New(func(_ objc.Block, _ objc.ID) {
 			once.Do(func() {
 				if token != 0 {
-					center.Send(sel("removeObserver:"), token)
-					token.Send(sel("release"))
+					ffi.SendID(center, sel("removeObserver:"), token)
+					ffi.Send(token, sel("release"))
 					token = 0
 				}
 				// Defer one turn onto the main queue so UIApplication.applicationState
@@ -128,7 +129,7 @@ func whenAppActive(fn func()) {
 				onMainQueue(wait)
 			})
 		})
-		token = center.Send(sel("addObserverForName:object:queue:usingBlock:"), noteName, objc.ID(0), queue, block).Send(sel("retain"))
+		token = ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, sel("addObserverForName:object:queue:usingBlock:"), noteName, objc.ID(0), queue, block), sel("retain"))
 		block.Release()
 	}
 	onMainQueue(wait)

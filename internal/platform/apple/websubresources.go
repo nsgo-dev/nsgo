@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -19,17 +20,17 @@ func (w *Web) restrictSubresources(p *driver.WebSubresources) {
 	w.ruling = true
 	ruleLists++
 	id := "nsgo-subresources-" + strconv.Itoa(ruleLists)
-	store := objc.ID(Class("WKContentRuleListStore")).Send(sel("defaultStore"))
+	store := ffi.GetID(objc.ID(Class("WKContentRuleListStore")), sel("defaultStore"))
 	web := w.web
 	done := objcblock.New(func(_ objc.Block, list, failure objc.ID) {
-		list.Send(sel("retain"))
-		failure.Send(sel("retain"))
+		ffi.Send(list, sel("retain"))
+		ffi.Send(failure, sel("retain"))
 		OnMain(func() {
-			defer list.Send(sel("release"))
-			defer failure.Send(sel("release"))
+			defer ffi.Send(list, sel("release"))
+			defer ffi.Send(failure, sel("release"))
 			// WebKit calls the handler without checking it, so it takes one that does nothing.
 			removed := objcblock.New(func(objc.Block, objc.ID) {})
-			store.Send(sel("removeContentRuleListForIdentifier:completionHandler:"), NSString(id), removed)
+			ffi.SendIDBlock(store, sel("removeContentRuleListForIdentifier:completionHandler:"), NSString(id), removed)
 			removed.Release()
 			if w.web != web {
 				return
@@ -37,10 +38,10 @@ func (w *Web) restrictSubresources(p *driver.WebSubresources) {
 			w.ruling = false
 			if list == 0 {
 				w.deferred = nil
-				w.Dispatch(driver.Event{Kind: driver.EventError, Text: "nsgo: the web view's subresource rules do not compile: " + GoString(failure.Send(sel("localizedDescription")))})
+				w.Dispatch(driver.Event{Kind: driver.EventError, Text: "nsgo: the web view's subresource rules do not compile: " + GoString(ffi.GetID(failure, sel("localizedDescription")))})
 				return
 			}
-			web.Send(sel("configuration")).Send(sel("userContentController")).Send(sel("addContentRuleList:"), list)
+			ffi.SendID(ffi.GetID(ffi.GetID(web, sel("configuration")), sel("userContentController")), sel("addContentRuleList:"), list)
 			if src := w.deferred; src != nil {
 				w.deferred = nil
 				w.load(*src)
@@ -48,5 +49,5 @@ func (w *Web) restrictSubresources(p *driver.WebSubresources) {
 		})
 	})
 	defer done.Release()
-	store.Send(sel("compileContentRuleListForIdentifier:encodedContentRuleList:completionHandler:"), NSString(id), NSString(p.ContentRules()), done)
+	ffi.SendIDIDBlock(store, sel("compileContentRuleListForIdentifier:encodedContentRuleList:completionHandler:"), NSString(id), NSString(p.ContentRules()), done)
 }

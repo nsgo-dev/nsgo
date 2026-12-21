@@ -5,9 +5,8 @@ package ios
 import (
 	"testing"
 
-	"github.com/ebitengine/purego/objc"
-
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -59,7 +58,7 @@ func checkReturnBinding(t *testing.T, multiline bool, submit core.SubmitBehavior
 			for _, v := range runner.views {
 				if v != nil && v.input != nil && v.viewProps().TestID == "return" {
 					text = v.input.text()
-					focused = objc.Send[bool](v.input.field, sel("isFirstResponder"))
+					focused = ffi.GetBool(v.input.field, sel("isFirstResponder"))
 				}
 			}
 		})

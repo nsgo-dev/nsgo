@@ -7,15 +7,15 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func (s *surface) captureTouches(e *driver.Event) {
 	windowPoint := func(p driver.Point) apple.CGPoint {
-		return objc.Send[apple.CGPoint](s.native, sel("convertPoint:toView:"),
-			apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, objc.ID(0))
+		return ffi.GetPointOfPointID(s.native, sel("convertPoint:toView:"), apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, objc.ID(0))
 	}
 	s.mouse.Capture(e, func(p driver.Point) driver.NodeID {
-		for n := s.hitAt(windowPoint(p)); n != 0; n = n.Send(selSuperview) {
+		for n := s.hitAt(windowPoint(p)); n != 0; n = ffi.GetID(n, selSuperview) {
 			if v := views[n]; v != nil && v.surface == s {
 				return v.id
 			}

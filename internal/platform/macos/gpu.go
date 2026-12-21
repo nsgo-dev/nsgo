@@ -5,6 +5,7 @@ package macos
 import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A gpu.View draws with Metal into a layer of its own below its sublayers, as a shader view does (shader.go), from the frames its device submits off the view tree's commits (apple/gpu.go).
@@ -21,9 +22,9 @@ func (v *view) newGPU(cfg driver.GPUViewConfig) {
 		emit(&driver.GPUEvent{Kind: driver.GPUEventError, ErrorCode: driver.GPUErrorUnsupported, Message: "this Mac has no Metal device"})
 		return
 	}
-	layer.Layer.Send(selActions, contentActions)
-	layer.Layer.Send(selSetZPosition, apple.Z(contentZ))
-	v.native.Send(selLayer).Send(sel("addSublayer:"), layer.Layer)
+	ffi.SendID(layer.Layer, selActions, contentActions)
+	ffi.SendFloat(layer.Layer, selSetZPosition, apple.Z(contentZ))
+	ffi.SendID(ffi.GetID(v.native, selLayer), sel("addSublayer:"), layer.Layer)
 	v.gpu = layer
 	v.surface.gpuLayers.Store(id, layer)
 	if v.framed {
@@ -35,7 +36,7 @@ func (v *view) newGPU(cfg driver.GPUViewConfig) {
 func (v *view) sizeGPU() {
 	w, h := float64(v.frame.Size.Width), float64(v.frame.Size.Height)
 	apple.WithoutAnimation(func() {
-		v.gpu.Layer.Send(selSetFrame, apple.Rect(0, 0, w, h))
+		ffi.SendRect(v.gpu.Layer, selSetFrame, apple.Rect(0, 0, w, h))
 	})
 	v.gpu.Resize(w, h, float64(v.surface.env.PixelRatio))
 }

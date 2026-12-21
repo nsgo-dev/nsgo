@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func testIconPNG(t *testing.T, w, h int, c color.NRGBA) []byte {
@@ -49,40 +50,40 @@ func TestMenuIconDrawsInNativePopup(t *testing.T) {
 	(&surface{}).EnableMenuIcons()
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		s := &surface{}
 		s.ensureMenuTarget()
 		defer delete(menuTargets, s.menuTarget)
 		menu := s.submenu("", []driver.MenuEntry{{Label: "Native icon", ID: 1, Icon: driver.MenuIcon{
 			Data: testIconPNG(t, 16, 16, color.NRGBA{R: 0xf0, G: 0x20, B: 0x60, A: 0xff}),
 		}}})
-		defer menu.Send(selRelease)
-		app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
+		defer ffi.Send(menu, selRelease)
+		app := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
 		old := map[objc.ID]bool{}
-		windows := app.Send(sel("windows"))
-		for i, n := 0, objc.Send[int](windows, sel("count")); i < n; i++ {
-			old[windows.Send(sel("objectAtIndex:"), i)] = true
+		windows := ffi.GetID(app, sel("windows"))
+		for i, n := 0, ffi.GetInt(windows, sel("count")); i < n; i++ {
+			old[ffi.GetIDOfInt(windows, sel("objectAtIndex:"), i)] = true
 		}
 		var shot image.Image
 		probed := false
 		nativeMenuIconProbe = func() {
-			defer menu.Send(sel("cancelTracking"))
+			defer ffi.Send(menu, sel("cancelTracking"))
 			probed = true
-			windows := app.Send(sel("windows"))
-			for i, n := 0, objc.Send[int](windows, sel("count")); i < n; i++ {
-				win := windows.Send(sel("objectAtIndex:"), i)
-				if old[win] || !objc.Send[bool](win, sel("isVisible")) {
+			windows := ffi.GetID(app, sel("windows"))
+			for i, n := 0, ffi.GetInt(windows, sel("count")); i < n; i++ {
+				win := ffi.GetIDOfInt(windows, sel("objectAtIndex:"), i)
+				if old[win] || !ffi.GetBool(win, sel("isVisible")) {
 					continue
 				}
-				view := win.Send(sel("contentView"))
-				bounds := objc.Send[apple.CGRect](view, selBounds)
-				rep := view.Send(sel("bitmapImageRepForCachingDisplayInRect:"), bounds)
+				view := ffi.GetID(win, sel("contentView"))
+				bounds := ffi.GetRect(view, selBounds)
+				rep := ffi.GetIDOfRect(view, sel("bitmapImageRepForCachingDisplayInRect:"), bounds)
 				if rep == 0 {
 					continue
 				}
-				view.Send(sel("cacheDisplayInRect:toBitmapImageRep:"), bounds, rep)
-				data := rep.Send(sel("representationUsingType:properties:"), uint(4), objc.ID(apple.Class("NSDictionary")).Send(sel("dictionary")))
+				ffi.SendRectID(view, sel("cacheDisplayInRect:toBitmapImageRep:"), bounds, rep)
+				data := ffi.GetIDOfUintID(rep, sel("representationUsingType:properties:"), uint(4), ffi.GetID(objc.ID(apple.Class("NSDictionary")), sel("dictionary")))
 				if data != 0 {
 					shot, _ = png.Decode(bytes.NewReader(apple.Bytes(data)))
 				}
@@ -100,13 +101,12 @@ func TestMenuIconDrawsInNativePopup(t *testing.T) {
 					}
 				}}})
 		}
-		target := objc.ID(nativeMenuIconProbeClass).Send(selNew)
-		defer target.Send(selRelease)
-		timer := objc.ID(apple.Class("NSTimer")).Send(sel("timerWithTimeInterval:target:selector:userInfo:repeats:"),
-			0.3, target, sel("probe:"), objc.ID(0), false)
-		objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("addTimer:forMode:"), timer, apple.CommonModes())
-		defer timer.Send(sel("invalidate"))
-		menu.Send(sel("popUpMenuPositioningItem:atLocation:inView:"), objc.ID(0), apple.CGPoint{X: 200, Y: 300}, objc.ID(0))
+		target := ffi.GetID(objc.ID(nativeMenuIconProbeClass), selNew)
+		defer ffi.Send(target, selRelease)
+		timer := ffi.GetIDOfFloatIDSelIDBool(objc.ID(apple.Class("NSTimer")), sel("timerWithTimeInterval:target:selector:userInfo:repeats:"), 0.3, target, sel("probe:"), objc.ID(0), false)
+		ffi.SendIDID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("addTimer:forMode:"), timer, apple.CommonModes())
+		defer ffi.Send(timer, sel("invalidate"))
+		ffi.SendIDPointID(menu, sel("popUpMenuPositioningItem:atLocation:inView:"), objc.ID(0), apple.CGPoint{X: 200, Y: 300}, objc.ID(0))
 		if !probed {
 			t.Fatal("native popup did not run its tracking timer")
 		}
@@ -152,7 +152,7 @@ func menuItemIcons(t *testing.T) {
 
 	checkImage := func(name string, it objc.ID, wantHas, wantTemplate bool, wantReps int) objc.ID {
 		t.Helper()
-		img := it.Send(sel("image"))
+		img := ffi.GetID(it, sel("image"))
 		if !wantHas {
 			if img != 0 {
 				t.Errorf("%s: got image %v, want 0", name, img)
@@ -162,21 +162,21 @@ func menuItemIcons(t *testing.T) {
 		if img == 0 {
 			t.Fatalf("%s: image is 0", name)
 		}
-		if objc.Send[bool](it, sel("respondsToSelector:"), sel("preferredImageVisibility")) {
-			if got := objc.Send[int](it, sel("preferredImageVisibility")); got != 1 {
+		if ffi.GetBoolOfSel(it, sel("respondsToSelector:"), sel("preferredImageVisibility")) {
+			if got := ffi.GetInt(it, sel("preferredImageVisibility")); got != 1 {
 				t.Errorf("%s: preferred image visibility = %d, want visible (1)", name, got)
 			}
 		}
-		sz := objc.Send[apple.CGSize](img, sel("size"))
+		sz := ffi.GetSize(img, sel("size"))
 		if sz.Width != menuIconPoints || sz.Height != menuIconPoints {
 			t.Errorf("%s: image size = %v, want %dx%d", name, sz, menuIconPoints, menuIconPoints)
 		}
-		if got := objc.Send[bool](img, sel("isTemplate")); got != wantTemplate {
+		if got := ffi.GetBool(img, sel("isTemplate")); got != wantTemplate {
 			t.Errorf("%s: isTemplate = %v, want %v", name, got, wantTemplate)
 		}
 		if wantReps > 0 {
-			reps := img.Send(sel("representations"))
-			if n := objc.Send[int](reps, sel("count")); n != wantReps {
+			reps := ffi.GetID(img, sel("representations"))
+			if n := ffi.GetInt(reps, sel("count")); n != wantReps {
 				t.Errorf("%s: representation count = %d, want %d", name, n, wantReps)
 			}
 		}
@@ -196,22 +196,22 @@ func menuItemIcons(t *testing.T) {
 			{Label: "Remote", ID: 9, Icon: driver.MenuIcon{Source: driver.ImageSource{URI: "https://example.invalid/icon.png"}}},
 		}},
 	})
-	defer bar.Send(selRelease)
+	defer ffi.Send(bar, selRelease)
 
-	fileSub := bar.Send(selItemAtIndex, 0).Send(sel("submenu"))
-	imgPNG := checkImage("Color PNG", fileSub.Send(selItemAtIndex, 0), true, false, 1)
-	checkImage("Template PNG", fileSub.Send(selItemAtIndex, 1), true, true, 1)
-	imgMono := checkImage("Mono SVG", fileSub.Send(selItemAtIndex, 2), true, true, 2)
-	checkImage("Color SVG", fileSub.Send(selItemAtIndex, 3), true, false, 2)
-	checkImage("Pixels", fileSub.Send(selItemAtIndex, 4), true, false, 1)
-	checkImage("Submenu holder", fileSub.Send(selItemAtIndex, 5), true, true, 2)
-	checkImage("Plain", fileSub.Send(selItemAtIndex, 6), false, false, 0)
-	checkImage("Invalid", fileSub.Send(selItemAtIndex, 7), false, false, 0)
-	checkImage("Remote", fileSub.Send(selItemAtIndex, 8), false, false, 0)
+	fileSub := ffi.GetID(ffi.GetIDOfInt(bar, selItemAtIndex, 0), sel("submenu"))
+	imgPNG := checkImage("Color PNG", ffi.GetIDOfInt(fileSub, selItemAtIndex, 0), true, false, 1)
+	checkImage("Template PNG", ffi.GetIDOfInt(fileSub, selItemAtIndex, 1), true, true, 1)
+	imgMono := checkImage("Mono SVG", ffi.GetIDOfInt(fileSub, selItemAtIndex, 2), true, true, 2)
+	checkImage("Color SVG", ffi.GetIDOfInt(fileSub, selItemAtIndex, 3), true, false, 2)
+	checkImage("Pixels", ffi.GetIDOfInt(fileSub, selItemAtIndex, 4), true, false, 1)
+	checkImage("Submenu holder", ffi.GetIDOfInt(fileSub, selItemAtIndex, 5), true, true, 2)
+	checkImage("Plain", ffi.GetIDOfInt(fileSub, selItemAtIndex, 6), false, false, 0)
+	checkImage("Invalid", ffi.GetIDOfInt(fileSub, selItemAtIndex, 7), false, false, 0)
+	checkImage("Remote", ffi.GetIDOfInt(fileSub, selItemAtIndex, 8), false, false, 0)
 
 	// In-place sync updates changed icons, clears removed icons, and adds new icons without replacing items.
-	firstItem := fileSub.Send(selItemAtIndex, 0)
-	plainItem := fileSub.Send(selItemAtIndex, 6)
+	firstItem := ffi.GetIDOfInt(fileSub, selItemAtIndex, 0)
+	plainItem := ffi.GetIDOfInt(fileSub, selItemAtIndex, 6)
 	next := s.submenu("", []driver.MenuEntry{
 		{Label: "File", Items: []driver.MenuEntry{
 			{Label: "Color PNG", ID: 1, Icon: driver.MenuIcon{SVG: monoSVG}}, // changed
@@ -226,23 +226,23 @@ func menuItemIcons(t *testing.T) {
 		}},
 	})
 	syncMenu(bar, next)
-	next.Send(selRelease)
+	ffi.Send(next, selRelease)
 
-	if fileSub.Send(selItemAtIndex, 0) != firstItem || fileSub.Send(selItemAtIndex, 6) != plainItem {
+	if ffi.GetIDOfInt(fileSub, selItemAtIndex, 0) != firstItem || ffi.GetIDOfInt(fileSub, selItemAtIndex, 6) != plainItem {
 		t.Fatal("syncMenu replaced existing NSMenuItems")
 	}
-	if got := firstItem.Send(sel("image")); got != imgMono {
+	if got := ffi.GetID(firstItem, sel("image")); got != imgMono {
 		t.Errorf("synced changed icon = %v, want cached mono SVG %v", got, imgMono)
 	}
-	if got := fileSub.Send(selItemAtIndex, 1).Send(sel("image")); got != 0 {
+	if got := ffi.GetID(ffi.GetIDOfInt(fileSub, selItemAtIndex, 1), sel("image")); got != 0 {
 		t.Errorf("synced removed icon = %v, want 0", got)
 	}
-	if got := plainItem.Send(sel("image")); got != imgPNG {
+	if got := ffi.GetID(plainItem, sel("image")); got != imgPNG {
 		t.Errorf("synced added icon = %v, want cached PNG %v", got, imgPNG)
 	}
 	checkImage("synced added icon", plainItem, true, false, 1)
-	if objc.Send[bool](firstItem, sel("respondsToSelector:"), sel("preferredImageVisibility")) {
-		if got := objc.Send[int](fileSub.Send(selItemAtIndex, 1), sel("preferredImageVisibility")); got != 0 {
+	if ffi.GetBoolOfSel(firstItem, sel("respondsToSelector:"), sel("preferredImageVisibility")) {
+		if got := ffi.GetInt(ffi.GetIDOfInt(fileSub, selItemAtIndex, 1), sel("preferredImageVisibility")); got != 0 {
 			t.Errorf("removed icon visibility = %d, want automatic (0)", got)
 		}
 	}
@@ -253,6 +253,6 @@ func menuItemIcons(t *testing.T) {
 		{Label: "More", Icon: driver.MenuIcon{Data: png16}, Items: []driver.MenuEntry{{Label: "Inner", ID: 11}}},
 	})
 	defer clearDockMenu()
-	checkImage("Dock New", dockMenu.menu.Send(selItemAtIndex, 0), true, true, 2)
-	checkImage("Dock More", dockMenu.menu.Send(selItemAtIndex, 1), true, false, 1)
+	checkImage("Dock New", ffi.GetIDOfInt(dockMenu.menu, selItemAtIndex, 0), true, true, 2)
+	checkImage("Dock More", ffi.GetIDOfInt(dockMenu.menu, selItemAtIndex, 1), true, false, 1)
 }

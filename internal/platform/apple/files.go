@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var utiOnce sync.Once
@@ -34,9 +35,9 @@ func UTType() objc.ID {
 // public.data, when r names none or one the system has no type for.
 func ContentTypes(r driver.FilesRequest) objc.ID {
 	class := UTType()
-	types := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	types := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	byExtension := func(ext string) objc.ID {
-		return class.Send(sel("typeWithFilenameExtension:"), NSString(ext))
+		return ffi.GetIDOfID(class, sel("typeWithFilenameExtension:"), NSString(ext))
 	}
 	every := len(r.Types) == 0
 	for _, t := range r.Types {
@@ -45,9 +46,9 @@ func ContentTypes(r driver.FilesRequest) objc.ID {
 			found = append(found, byExtension(ext))
 		} else if family, ok := strings.CutSuffix(t, "/*"); ok {
 			if id := families[family]; id != "" {
-				found = append(found, class.Send(sel("typeWithIdentifier:"), NSString(id)))
+				found = append(found, ffi.GetIDOfID(class, sel("typeWithIdentifier:"), NSString(id)))
 			}
-		} else if ut := class.Send(sel("typeWithMIMEType:"), NSString(t)); ut != 0 && !objc.Send[bool](ut, sel("isDynamic")) {
+		} else if ut := ffi.GetIDOfID(class, sel("typeWithMIMEType:"), NSString(t)); ut != 0 && !ffi.GetBool(ut, sel("isDynamic")) {
 			found = append(found, ut)
 		} else {
 			// A type the system does not know: its files' extensions.
@@ -61,12 +62,12 @@ func ContentTypes(r driver.FilesRequest) objc.ID {
 			break
 		}
 		for _, ut := range found {
-			types.Send(sel("addObject:"), ut)
+			ffi.SendID(types, sel("addObject:"), ut)
 		}
 	}
 	if every {
-		types = objc.ID(Class("NSMutableArray")).Send(sel("array"))
-		types.Send(sel("addObject:"), class.Send(sel("typeWithIdentifier:"), NSString("public.data")))
+		types = ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
+		ffi.SendID(types, sel("addObject:"), ffi.GetIDOfID(class, sel("typeWithIdentifier:"), NSString("public.data")))
 	}
 	return types
 }
@@ -78,5 +79,5 @@ func SaveType(name string) objc.ID {
 	if i <= 0 || i == len(name)-1 {
 		return 0
 	}
-	return UTType().Send(sel("typeWithFilenameExtension:"), NSString(name[i+1:]))
+	return ffi.GetIDOfID(UTType(), sel("typeWithFilenameExtension:"), NSString(name[i+1:]))
 }

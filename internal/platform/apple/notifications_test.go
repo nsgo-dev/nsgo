@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The delegate's class registers once: asking for the permission, showing notifications and launching each set the delegate, and a second registration would panic.
@@ -23,7 +24,7 @@ func TestNotificationDelegateRegistersOnce(t *testing.T) {
 	if first == 0 || first != second {
 		t.Fatalf("notificationDelegate() = %#x then %#x, want one delegate", first, second)
 	}
-	if !MsgBool(first, sel("respondsToSelector:"), uintptr(sel("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:"))) {
+	if !ffi.GetBoolOfUintptr(first, sel("respondsToSelector:"), uintptr(sel("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:"))) {
 		t.Fatal("the delegate does not answer notification presses")
 	}
 }

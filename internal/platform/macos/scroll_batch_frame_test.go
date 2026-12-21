@@ -9,15 +9,16 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func scrollBatchLayerBounds(layer, root objc.ID) driver.Bounds {
-	b := objc.Send[apple.CGRect](layer, selBounds)
-	r := objc.Send[apple.CGRect](root, selBounds)
+	b := ffi.GetRect(layer, selBounds)
+	r := ffi.GetRect(root, selBounds)
 	var quad [4]driver.Point
 	for i, p := range [4]apple.CGPoint{b.Origin, {X: b.Origin.X + b.Size.Width, Y: b.Origin.Y},
 		{X: b.Origin.X + b.Size.Width, Y: b.Origin.Y + b.Size.Height}, {X: b.Origin.X, Y: b.Origin.Y + b.Size.Height}} {
-		at := objc.Send[apple.CGPoint](layer, sel("convertPoint:toLayer:"), p, root)
+		at := ffi.GetPointOfPointID(layer, sel("convertPoint:toLayer:"), p, root)
 		quad[i] = driver.Point{X: driver.Points(at.X - r.Origin.X), Y: driver.Points(at.Y - r.Origin.Y)}
 	}
 	bounds, _ := driver.PointBounds(quad)
@@ -36,18 +37,17 @@ func TestScrollBatchPlacesNewRowsBeforeDisplay(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		const width, height, bottomPad = 562, 800, 190
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(40, 40, width, height), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(40, 40, width, height), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: width, Height: height}, false)
 		s.window = window
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer func() {
 			s.close()
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 			delete(views, s.native)
-			s.native.Send(selRelease)
+			ffi.Send(s.native, selRelease)
 		}()
 		style := driver.DefaultViewStyle
 		config := driver.ScrollConfig{ZoomScale: 1}
@@ -68,12 +68,12 @@ func TestScrollBatchPlacesNewRowsBeforeDisplay(t *testing.T) {
 			{Kind: driver.ItemScrollTo, ID: 2, Point: driver.Point{Y: 1000 - height}},
 		}}
 		s.apply(old)
-		window.Send(sel("orderFront:"), objc.ID(0))
-		window.Send(sel("displayIfNeeded"))
-		objc.ID(apple.Class("CATransaction")).Send(sel("flush"))
-		until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.03)
-		objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
-		before := scrollBatchLayerBounds(s.views[3].native.Send(selLayer), s.native.Send(selLayer))
+		ffi.SendID(window, sel("orderFront:"), objc.ID(0))
+		ffi.Send(window, sel("displayIfNeeded"))
+		ffi.Send(objc.ID(apple.Class("CATransaction")), sel("flush"))
+		until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.03)
+		ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
+		before := scrollBatchLayerBounds(ffi.GetID(s.views[3].native, selLayer), ffi.GetID(s.native, selLayer))
 		if math.Abs(float64(before.Origin.Y-(height-bottomPad-24))) > 0.5 {
 			t.Errorf("settled source layer y=%.1f; want %d", before.Origin.Y, height-bottomPad-24)
 		}
@@ -96,33 +96,33 @@ func TestScrollBatchPlacesNewRowsBeforeDisplay(t *testing.T) {
 			driver.MountItem{Kind: driver.ItemScrollTo, ID: 2, Point: driver.Point{Y: content - height}})
 		s.apply(&driver.MountBatch{Root: 1, Items: items})
 		for id, y := range want {
-			got := scrollBatchLayerBounds(s.views[id].native.Send(selLayer), s.native.Send(selLayer))
+			got := scrollBatchLayerBounds(ffi.GetID(s.views[id].native, selLayer), ffi.GetID(s.native, selLayer))
 			if math.Abs(float64(got.Origin.Y-y)) > 0.5 || got.Size.Height != 24 {
 				t.Errorf("first applied row %d: native layer y=%.1f height=%.1f; want y=%.1f height=24 before the next display", id, got.Origin.Y, got.Size.Height, y)
 			}
 		}
-		window.Send(sel("displayIfNeeded"))
-		objc.ID(apple.Class("CATransaction")).Send(sel("flush"))
-		until = objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.03)
-		objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+		ffi.Send(window, sel("displayIfNeeded"))
+		ffi.Send(objc.ID(apple.Class("CATransaction")), sel("flush"))
+		until = ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.03)
+		ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
 		for id, y := range want {
-			got := scrollBatchLayerBounds(s.views[id].native.Send(selLayer), s.native.Send(selLayer))
+			got := scrollBatchLayerBounds(ffi.GetID(s.views[id].native, selLayer), ffi.GetID(s.native, selLayer))
 			if math.Abs(float64(got.Origin.Y-y)) > 0.5 {
 				t.Errorf("settled target row %d: layer y=%.1f; want y=%.1f", id, got.Origin.Y, y)
 			}
 		}
 		const delta = 300
 		checkpoint := &scrollBatchFrameCheckpoint{check: func() {
-			objc.ID(apple.Class("CATransaction")).Send(sel("flush"))
-			window.Send(sel("displayIfNeeded"))
-			at := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.04)
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), at)
-			layer := s.views[10].native.Send(selLayer)
-			if layer.Send(sel("presentationLayer")) == 0 {
+			ffi.Send(objc.ID(apple.Class("CATransaction")), sel("flush"))
+			ffi.Send(window, sel("displayIfNeeded"))
+			at := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.04)
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), at)
+			layer := ffi.GetID(s.views[10].native, selLayer)
+			if ffi.GetID(layer, sel("presentationLayer")) == 0 {
 				t.Error("the native test window has no presented row")
 				return
 			}
-			got, ok := apple.LayerBounds(layer, s.native.Send(selLayer))
+			got, ok := apple.LayerBounds(layer, ffi.GetID(s.native, selLayer))
 			if !ok || math.Abs(float64(got.Origin.Y-want[10])) > 0.5 {
 				t.Errorf("anchoring exposed half a native batch: presented row y=%.1f; want y=%.1f", got.Origin.Y, want[10])
 			}
@@ -140,7 +140,7 @@ func TestScrollBatchPlacesNewRowsBeforeDisplay(t *testing.T) {
 		}
 		s.apply(&driver.MountBatch{Root: 1, Items: anchored})
 		for id, y := range want {
-			got := scrollBatchLayerBounds(s.views[id].native.Send(selLayer), s.native.Send(selLayer))
+			got := scrollBatchLayerBounds(ffi.GetID(s.views[id].native, selLayer), ffi.GetID(s.native, selLayer))
 			if math.Abs(float64(got.Origin.Y-y)) > 0.5 {
 				t.Errorf("anchored row %d moved after its batch: layer y=%.1f; want y=%.1f", id, got.Origin.Y, y)
 			}

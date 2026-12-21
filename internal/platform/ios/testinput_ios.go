@@ -2,7 +2,10 @@
 
 package ios
 
-import "github.com/ebitengine/purego/objc"
+import (
+	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
+)
 
 // testInputFilter is installed only by the native test host (testhost.go), on the main thread. Ordinary applications and live automation (nsgoautomation) leave it nil so real user input is never blocked.
 var testInputFilter func(window, event objc.ID) bool
@@ -12,7 +15,7 @@ func iosInputAllowed(window, event objc.ID) bool {
 	if testInputFilter == nil || event == 0 {
 		return true
 	}
-	if !isPhysicalUIEventType(objc.Send[int](event, sel("type"))) {
+	if !isPhysicalUIEventType(ffi.GetInt(event, sel("type"))) {
 		return true
 	}
 	return testInputFilter(window, event)

@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func programmaticFocusApp(title string) func(*core.Scope) core.Node {
@@ -70,15 +70,15 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 				apple.OnMain(func() {
 					for s := range surfaces {
 						if s.window != 0 {
-							seen = append(seen, apple.GoString(s.window.Send(sel("title"))))
+							seen = append(seen, apple.GoString(ffi.GetID(s.window, sel("title"))))
 						}
-						if s.window != 0 && strings.HasPrefix(apple.GoString(s.window.Send(sel("title"))), title) {
+						if s.window != 0 && strings.HasPrefix(apple.GoString(ffi.GetID(s.window, sel("title"))), title) {
 							live = s
 							break
 						}
 					}
 					if live != nil {
-						got = apple.GoString(live.window.Send(sel("title")))
+						got = apple.GoString(ffi.GetID(live.window, sel("title")))
 					}
 				})
 				// Synchronize with the main queue before reading got.
@@ -123,7 +123,7 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 			barrier := make(chan struct{})
 			apple.OnMain(func() {
 				defer close(barrier)
-				v := views[live.window.Send(sel("firstResponder"))]
+				v := views[ffi.GetID(live.window, sel("firstResponder"))]
 				if v == nil || v.viewProps().TestID != "button" {
 					nativeErr = fmt.Errorf("Ref.Focus did not make the button AppKit's first responder")
 					return
@@ -134,8 +134,8 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 					text string
 				}{{49, " "}, {36, "\r"}} {
 					for _, repeat := range []uint64{0, 1} {
-						event := apple.KeyEvent(evKeyDown, 0, 0, objc.Send[int](live.window, sel("windowNumber")), k.text, k.text, repeat != 0, k.code)
-						v.native.Send(sel("keyDown:"), event)
+						event := apple.KeyEvent(evKeyDown, 0, 0, ffi.GetInt(live.window, sel("windowNumber")), k.text, k.text, repeat != 0, k.code)
+						ffi.SendID(v.native, sel("keyDown:"), event)
 					}
 				}
 			})
@@ -149,7 +149,7 @@ func TestRefFocusUsesNativeKeyboardStops(t *testing.T) {
 			barrier = make(chan struct{})
 			apple.OnMain(func() {
 				defer close(barrier)
-				v := views[live.window.Send(sel("firstResponder"))]
+				v := views[ffi.GetID(live.window, sel("firstResponder"))]
 				if v == nil || v.viewStyle().Background != driver.RGB(0x123456) {
 					nativeErr = fmt.Errorf("the focused button did not receive its focus-visible style")
 				}
@@ -208,13 +208,13 @@ func TestFocusWithinShortcutAfterRTLInputAndModalDismiss(t *testing.T) {
 				var got string
 				apple.OnMain(func() {
 					for s := range surfaces {
-						if s.window != 0 && strings.HasPrefix(apple.GoString(s.window.Send(sel("title"))), title) {
+						if s.window != 0 && strings.HasPrefix(apple.GoString(ffi.GetID(s.window, sel("title"))), title) {
 							live = s
 							break
 						}
 					}
 					if live != nil {
-						got = apple.GoString(live.window.Send(sel("title")))
+						got = apple.GoString(ffi.GetID(live.window, sel("title")))
 					}
 				})
 				barrier := make(chan struct{})

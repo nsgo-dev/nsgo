@@ -10,29 +10,29 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A window's environment reports its windowNumber, which the window server lists as this process's window, and the NSWindow itself; a panel reports its own, and a view a host embeds and a tray icon's surface report none (#2827).
 func TestNativeWindowHandle(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 160, Height: 100}, false)
 		s.window, s.id = window, 1
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer apple.OnMain(func() {
 			delete(surfaces, s)
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		})
 
-		number := objc.Send[int](window, sel("windowNumber"))
+		number := ffi.GetInt(window, sel("windowNumber"))
 		want := driver.NativeHandle{Kind: driver.NativeHandleAppKit, Handle: uintptr(number), Object: uintptr(window)}
 		if got := s.environment().NativeWindow; number <= 0 || got != want {
 			t.Fatalf("a window with windowNumber %d reports %+v, want %+v", number, got, want)
@@ -50,12 +50,12 @@ func TestNativeWindowHandle(t *testing.T) {
 		numberKey, ownerKey := apple.NSString("kCGWindowNumber"), apple.NSString("kCGWindowOwnerPID")
 		var listed []int
 		found := false
-		for i := range objc.Send[uint](info, sel("count")) {
-			entry := info.Send(sel("objectAtIndex:"), i)
-			if objc.Send[int](entry.Send(sel("objectForKey:"), ownerKey), sel("integerValue")) != os.Getpid() {
+		for i := range ffi.GetUint(info, sel("count")) {
+			entry := ffi.GetIDOfUint(info, sel("objectAtIndex:"), i)
+			if ffi.GetInt(ffi.GetIDOfID(entry, sel("objectForKey:"), ownerKey), sel("integerValue")) != os.Getpid() {
 				continue
 			}
-			n := objc.Send[int](entry.Send(sel("objectForKey:"), numberKey), sel("integerValue"))
+			n := ffi.GetInt(ffi.GetIDOfID(entry, sel("objectForKey:"), numberKey), sel("integerValue"))
 			listed = append(listed, n)
 			if n == number {
 				found = true

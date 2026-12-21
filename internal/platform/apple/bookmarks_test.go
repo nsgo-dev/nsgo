@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestDirectoryBookmarks(t *testing.T) {
@@ -20,7 +21,7 @@ func TestDirectoryBookmarks(t *testing.T) {
 	if err := os.WriteFile(track, []byte("fLaC-data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	url := objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:isDirectory:"), NSString(dir), true)
+	url := ffi.GetIDOfIDBool(objc.ID(Class("NSURL")), sel("fileURLWithPath:isDirectory:"), NSString(dir), true)
 	if url == 0 {
 		t.Fatal("NSURL fileURLWithPath:isDirectory: returned nil")
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestMetadataTypesOfAScan(t *testing.T) {
@@ -54,18 +55,18 @@ var metadataSampleClass = sync.OnceValue(func() objc.Class {
 
 func TestCodeFromMetadataReadsTheFirstRequestedText(t *testing.T) {
 	withPool(func() {
-		objects := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+		objects := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 		for _, sample := range []metadataSample{
 			{kind: driver.CodeCode128, text: "other format"},
 			{kind: driver.CodeQR}, // binary code has no string value
 			{kind: driver.CodeQR, text: "first"},
 			{kind: driver.CodeQR, text: "second"},
 		} {
-			o := objc.ID(metadataSampleClass()).Send(sel("new"))
+			o := ffi.GetID(objc.ID(metadataSampleClass()), sel("new"))
 			metadataSamples[o] = sample
 			defer delete(metadataSamples, o)
-			objects.Send(sel("addObject:"), o)
-			o.Send(sel("release"))
+			ffi.SendID(objects, sel("addObject:"), o)
+			ffi.Send(o, sel("release"))
 		}
 		code := CodeFromMetadata(objects, driver.ScanRequest{})
 		if code == nil || *code != (driver.ScannedCode{Kind: driver.CodeQR, Text: "first"}) {

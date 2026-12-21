@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // openedURL is the link that last opened the app (Environment's OpenedURL): an App Clip invocation, universal link or registered URL scheme, received when a scene connects or opens a running app.
@@ -44,14 +45,14 @@ func takeActivity(activity objc.ID) bool {
 		deliverLink(link)
 		return true
 	}
-	if apple.GoString(activity.Send(sel("activityType"))) != "NSUserActivityTypeBrowsingWeb" {
+	if apple.GoString(ffi.GetID(activity, sel("activityType"))) != "NSUserActivityTypeBrowsingWeb" {
 		return false
 	}
-	url := activity.Send(sel("webpageURL"))
+	url := ffi.GetID(activity, sel("webpageURL"))
 	if url == 0 {
 		return false
 	}
-	return recordOpenedURL(apple.GoString(url.Send(sel("absoluteString"))))
+	return recordOpenedURL(apple.GoString(ffi.GetID(url, sel("absoluteString"))))
 }
 
 // deliverLink dispatches link to core.Scope.OnOpenLinks, queueing it for
@@ -73,7 +74,7 @@ func deliverLink(link string) {
 // link can.
 func takeConnectionActivities(options objc.ID) {
 	if options != 0 {
-		if activities := options.Send(sel("userActivities")); activities != 0 {
+		if activities := ffi.GetID(options, sel("userActivities")); activities != 0 {
 			apple.ForEach(activities, func(a objc.ID) { takeActivity(a) })
 		}
 	}
@@ -95,8 +96,8 @@ var isAppClip uint8
 func appClip() bool {
 	if isAppClip == 0 {
 		isAppClip = 2
-		bundle := objc.ID(apple.Class("NSBundle")).Send(sel("mainBundle"))
-		if bundle.Send(sel("objectForInfoDictionaryKey:"), apple.NSString("NSAppClip")) != 0 {
+		bundle := ffi.GetID(objc.ID(apple.Class("NSBundle")), sel("mainBundle"))
+		if ffi.GetIDOfID(bundle, sel("objectForInfoDictionaryKey:"), apple.NSString("NSAppClip")) != 0 {
 			isAppClip = 1
 		}
 	}
@@ -113,11 +114,11 @@ func contextLinks(contexts objc.ID) []string {
 		return nil
 	}
 	apple.ForEach(contexts, func(c objc.ID) {
-		u := c.Send(sel("URL"))
-		if u == 0 || objc.Send[bool](u, sel("isFileURL")) {
+		u := ffi.GetID(c, sel("URL"))
+		if u == 0 || ffi.GetBool(u, sel("isFileURL")) {
 			return
 		}
-		links = append(links, apple.GoString(u.Send(sel("absoluteString"))))
+		links = append(links, apple.GoString(ffi.GetID(u, sel("absoluteString"))))
 	})
 	return links
 }
@@ -125,7 +126,7 @@ func contextLinks(contexts objc.ID) []string {
 // takeConnectionLinks keeps the links a scene's connection options open it with, as a link of the app's scheme launches it.
 func takeConnectionLinks(options objc.ID) {
 	if options != 0 {
-		contexts := options.Send(sel("URLContexts"))
+		contexts := ffi.GetID(options, sel("URLContexts"))
 		links := contextLinks(contexts)
 		if len(links) > 0 {
 			recordOpenedURL(links[len(links)-1])

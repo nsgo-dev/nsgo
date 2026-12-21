@@ -6,6 +6,7 @@ import (
 	"runtime"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var pipPlayerHostClass objc.Class
@@ -28,25 +29,25 @@ func newPiPPlayerHost(overlay, layer objc.ID) objc.ID {
 		methods = append(methods,
 			objc.MethodDef{Cmd: sel(layout), Fn: func(self objc.ID, cmd objc.SEL) {
 				Super(self, cmd)
-				parent := self.Send(sel("layer"))
-				layers := parent.Send(sel("sublayers"))
-				if objc.Send[uint](layers, sel("count")) > 0 {
+				parent := ffi.GetID(self, sel("layer"))
+				layers := ffi.GetID(parent, sel("sublayers"))
+				if ffi.GetUint(layers, sel("count")) > 0 {
 					WithoutAnimation(func() {
-						layers.Send(sel("objectAtIndex:"), uint(0)).Send(sel("setFrame:"), objc.Send[CGRect](self, sel("bounds")))
+						ffi.SendRect(ffi.GetIDOfUint(layers, sel("objectAtIndex:"), uint(0)), sel("setFrame:"), ffi.GetRect(self, sel("bounds")))
 					})
 				}
 			}})
 		pipPlayerHostClass = RegisterClass("NsgoPiPPlayerHost", Class(name), nil, methods)
 	}
-	host := objc.ID(pipPlayerHostClass).Send(sel("alloc")).Send(sel("initWithFrame:"), objc.Send[CGRect](overlay, sel("bounds")))
+	host := ffi.GetIDOfRect(ffi.GetID(objc.ID(pipPlayerHostClass), sel("alloc")), sel("initWithFrame:"), ffi.GetRect(overlay, sel("bounds")))
 	if runtime.GOOS == "ios" {
-		host.Send(sel("setUserInteractionEnabled:"), false)
+		ffi.SendBool(host, sel("setUserInteractionEnabled:"), false)
 	} else {
-		host.Send(sel("setWantsLayer:"), true)
+		ffi.SendBool(host, sel("setWantsLayer:"), true)
 	}
-	host.Send(sel("setAutoresizingMask:"), uint(2|16))
-	layer.Send(sel("setFrame:"), objc.Send[CGRect](host, sel("bounds")))
-	host.Send(sel("layer")).Send(sel("addSublayer:"), layer)
-	overlay.Send(sel("addSubview:"), host)
+	ffi.SendUint(host, sel("setAutoresizingMask:"), uint(2|16))
+	ffi.SendRect(layer, sel("setFrame:"), ffi.GetRect(host, sel("bounds")))
+	ffi.SendID(ffi.GetID(host, sel("layer")), sel("addSublayer:"), layer)
+	ffi.SendID(overlay, sel("addSubview:"), host)
 	return host
 }

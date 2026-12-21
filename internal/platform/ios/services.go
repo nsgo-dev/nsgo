@@ -14,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -28,7 +29,7 @@ func generalPasteboard() objc.ID {
 	if onTV() {
 		return 0 // UIPasteboard is unavailable on tvOS.
 	}
-	return objc.ID(apple.Class("UIPasteboard")).Send(sel("generalPasteboard"))
+	return ffi.GetID(objc.ID(apple.Class("UIPasteboard")), sel("generalPasteboard"))
 }
 
 // pasteboardWrite is the text the app last put on the general pasteboard with ItemSetClipboard and the change count that left, so an expiry clears only that; on the main thread.
@@ -42,28 +43,28 @@ var generalWrite pasteboardWrite
 // setClipboard answers an ItemSetClipboard. A sensitive write stays on this device, kept from Universal Clipboard (UIPasteboardOptionLocalOnly), and an expiring one carries its expiration (UIPasteboardOptionExpirationDate), which UIKit honors even once the app is suspended or gone.
 func (w *pasteboardWrite) setClipboard(pb objc.ID, text string, sensitive bool, expire time.Duration) {
 	if !sensitive && expire <= 0 {
-		pb.Send(sel("setString:"), apple.NSString(text))
+		ffi.SendID(pb, sel("setString:"), apple.NSString(text))
 	} else {
-		item := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), apple.NSString(text), apple.NSString("public.utf8-plain-text"))
-		items := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), item)
-		options := objc.ID(apple.Class("NSMutableDictionary")).Send(sel("dictionary"))
+		item := ffi.GetIDOfIDID(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), apple.NSString(text), apple.NSString("public.utf8-plain-text"))
+		items := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), item)
+		options := ffi.GetID(objc.ID(apple.Class("NSMutableDictionary")), sel("dictionary"))
 		if key := apple.Global(uikitPath, "UIPasteboardOptionLocalOnly"); sensitive && key != 0 {
-			options.Send(sel("setObject:forKey:"), objc.ID(apple.Class("NSNumber")).Send(sel("numberWithBool:"), true), key)
+			ffi.SendIDID(options, sel("setObject:forKey:"), ffi.GetIDOfBool(objc.ID(apple.Class("NSNumber")), sel("numberWithBool:"), true), key)
 		}
 		if key := apple.Global(uikitPath, "UIPasteboardOptionExpirationDate"); expire > 0 && key != 0 {
-			options.Send(sel("setObject:forKey:"), objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), expire.Seconds()), key)
+			ffi.SendIDID(options, sel("setObject:forKey:"), ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), expire.Seconds()), key)
 		}
-		pb.Send(sel("setItems:options:"), items, options)
+		ffi.SendIDID(pb, sel("setItems:options:"), items, options)
 	}
-	*w = pasteboardWrite{text: text, count: objc.Send[int](pb, sel("changeCount"))}
+	*w = pasteboardWrite{text: text, count: ffi.GetInt(pb, sel("changeCount"))}
 }
 
 // clearClipboard answers an ItemClearClipboard: it empties the pasteboard if nothing changed it since setClipboard put text there.
 func (w *pasteboardWrite) clearClipboard(pb objc.ID, text string) {
-	if text == "" || w.text != text || w.count != objc.Send[int](pb, sel("changeCount")) {
+	if text == "" || w.text != text || w.count != ffi.GetInt(pb, sel("changeCount")) {
 		return
 	}
-	pb.Send(sel("setItems:"), objc.ID(apple.Class("NSArray")).Send(sel("array")))
+	ffi.SendID(pb, sel("setItems:"), ffi.GetID(objc.ID(apple.Class("NSArray")), sel("array")))
 	*w = pasteboardWrite{}
 }
 
@@ -81,7 +82,7 @@ func setClipboardImage(data []byte) {
 	if err != nil {
 		return
 	}
-	pasteboard.Send(sel("setData:forPasteboardType:"), apple.NSData(png), apple.NSString("public.png"))
+	ffi.SendIDID(pasteboard, sel("setData:forPasteboardType:"), apple.NSData(png), apple.NSString("public.png"))
 }
 
 var uiImagePNG func(image objc.ID) objc.ID
@@ -98,24 +99,24 @@ func (s *surface) readClipboard(it *driver.MountItem) {
 	}
 	switch it.Clipboard {
 	case driver.ClipboardReadText:
-		ev.Text = apple.GoString(pb.Send(sel("string")))
+		ev.Text = apple.GoString(ffi.GetID(pb, sel("string")))
 	case driver.ClipboardReadHasText:
-		ev.Finished = objc.Send[bool](pb, sel("hasStrings"))
+		ev.Finished = ffi.GetBool(pb, sel("hasStrings"))
 	case driver.ClipboardReadHasImage:
-		ev.Finished = objc.Send[bool](pb, sel("hasImages"))
+		ev.Finished = ffi.GetBool(pb, sel("hasImages"))
 	case driver.ClipboardReadFiles:
-		apple.ForEach(pb.Send(sel("URLs")), func(u objc.ID) {
-			if objc.Send[bool](u, sel("isFileURL")) {
-				ev.URIs = append(ev.URIs, apple.GoString(u.Send(sel("absoluteString"))))
+		apple.ForEach(ffi.GetID(pb, sel("URLs")), func(u objc.ID) {
+			if ffi.GetBool(u, sel("isFileURL")) {
+				ev.URIs = append(ev.URIs, apple.GoString(ffi.GetID(u, sel("absoluteString"))))
 			}
 		})
 	case driver.ClipboardReadImage:
-		if !objc.Send[bool](pb, sel("hasImages")) {
+		if !ffi.GetBool(pb, sel("hasImages")) {
 			break
 		}
 		var data []byte
 		for _, t := range imageTypes {
-			if d := pb.Send(sel("dataForPasteboardType:"), apple.NSString(t)); d != 0 {
+			if d := ffi.GetIDOfID(pb, sel("dataForPasteboardType:"), apple.NSString(t)); d != 0 {
 				data = apple.Bytes(d)
 				break
 			}
@@ -127,7 +128,7 @@ func (s *surface) readClipboard(it *driver.MountItem) {
 					purego.RegisterLibFunc(&uiImagePNG, lib, "UIImagePNGRepresentation")
 				}
 			}
-			if img := pb.Send(sel("image")); img != 0 && uiImagePNG != nil {
+			if img := ffi.GetID(pb, sel("image")); img != 0 && uiImagePNG != nil {
 				data = apple.Bytes(uiImagePNG(img))
 			}
 		}
@@ -152,7 +153,7 @@ func (s *surface) notifyNotification(it *driver.MountItem) {
 			close:      apple.CloseNotification,
 			badge: func(count uint32) {
 				if !apple.SetCenterBadge(count) {
-					objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication")).Send(sel("setApplicationIconBadgeNumber:"), int(count))
+					ffi.SendInt(ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication")), sel("setApplicationIconBadgeNumber:"), int(count))
 				}
 			},
 		}, s.engine.Dispatch)
@@ -168,15 +169,15 @@ func (s *surface) openURL(u string, id uint32) {
 
 // openSystemURL opens u in the app that handles it and calls answer with whether one did.
 func openSystemURL(u string, answer func(opened bool)) {
-	nsURL := objc.ID(apple.Class("NSURL")).Send(sel("URLWithString:"), apple.NSString(u))
+	nsURL := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("URLWithString:"), apple.NSString(u))
 	if nsURL == 0 {
 		answer(false)
 		return
 	}
 	done := objcblock.New(func(_ objc.Block, ok bool) { answer(ok) })
-	app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-	opts := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionary"))
-	app.Send(sel("openURL:options:completionHandler:"), nsURL, opts, done)
+	app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+	opts := ffi.GetID(objc.ID(apple.Class("NSDictionary")), sel("dictionary"))
+	ffi.SendIDIDBlock(app, sel("openURL:options:completionHandler:"), nsURL, opts, done)
 	done.Release()
 }
 
@@ -184,49 +185,47 @@ func openSystemURL(u string, answer func(opened bool)) {
 // choose one, from the root's center; none shows when no app opens its
 // type.
 func (s *surface) openFile(f driver.SharedFile, id uint32) {
-	u := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(f.Path))
+	u := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(f.Path))
 	if s.opening != 0 {
-		s.opening.Send(sel("dismissMenuAnimated:"), false)
-		s.opening.Send(selRelease)
+		ffi.SendBool(s.opening, sel("dismissMenuAnimated:"), false)
+		ffi.Send(s.opening, selRelease)
 	}
-	s.opening = objc.ID(apple.Class("UIDocumentInteractionController")).Send(sel("interactionControllerWithURL:"), u)
-	s.opening.Send(sel("retain"))
-	s.opening.Send(sel("setName:"), apple.NSString(f.Name))
-	b := objc.Send[apple.CGRect](s.native, selBounds)
-	shown := objc.Send[bool](s.opening, sel("presentOpenInMenuFromRect:inView:animated:"),
-		apple.Rect(b.Size.Width/2, b.Size.Height/2, 0, 0), s.native, true)
+	s.opening = ffi.GetIDOfID(objc.ID(apple.Class("UIDocumentInteractionController")), sel("interactionControllerWithURL:"), u)
+	ffi.Send(s.opening, sel("retain"))
+	ffi.SendID(s.opening, sel("setName:"), apple.NSString(f.Name))
+	b := ffi.GetRect(s.native, selBounds)
+	shown := ffi.GetBoolOfRectIDBool(s.opening, sel("presentOpenInMenuFromRect:inView:animated:"), apple.Rect(b.Size.Width/2, b.Size.Height/2, 0, 0), s.native, true)
 	s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Finished: shown})
 }
 
 // share presents UIActivityViewController for r's files, under their
 // names, and text; on iPads it is a popover pointing at r.From.
 func (s *surface) share(r driver.ShareRequest, id uint32) {
-	items := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	items := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	for _, f := range r.Files {
 		path, err := f.Stage(filepath.Join(os.TempDir(), "nsgo-share"))
 		if err != nil {
 			s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: err.Error()})
 			return
 		}
-		items.Send(sel("addObject:"), objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(path)))
+		ffi.SendID(items, sel("addObject:"), ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(path)))
 	}
 	if r.Text != "" {
-		items.Send(sel("addObject:"), apple.NSString(r.Text))
+		ffi.SendID(items, sel("addObject:"), apple.NSString(r.Text))
 	}
-	ctrl := objc.ID(apple.Class("UIActivityViewController")).Send(selAlloc).
-		Send(sel("initWithActivityItems:applicationActivities:"), items, objc.ID(0))
-	defer ctrl.Send(selRelease)
-	if pop := ctrl.Send(sel("popoverPresentationController")); pop != 0 {
+	ctrl := ffi.GetIDOfIDID(ffi.GetID(objc.ID(apple.Class("UIActivityViewController")), selAlloc), sel("initWithActivityItems:applicationActivities:"), items, objc.ID(0))
+	defer ffi.Send(ctrl, selRelease)
+	if pop := ffi.GetID(ctrl, sel("popoverPresentationController")); pop != 0 {
 		from := r.From
 		if from == (driver.Bounds{}) {
-			b := objc.Send[apple.CGRect](s.native, selBounds)
+			b := ffi.GetRect(s.native, selBounds)
 			from.Origin = driver.Point{X: driver.Points(b.Size.Width / 2), Y: driver.Points(b.Size.Height / 2)}
 		}
-		pop.Send(sel("setSourceView:"), s.native)
-		pop.Send(sel("setSourceRect:"), apple.Rect(float64(from.Origin.X), float64(from.Origin.Y),
+		ffi.SendID(pop, sel("setSourceView:"), s.native)
+		ffi.SendRect(pop, sel("setSourceRect:"), apple.Rect(float64(from.Origin.X), float64(from.Origin.Y),
 			float64(from.Size.Width), float64(from.Size.Height)))
 	}
-	s.topController().Send(sel("presentViewController:animated:completion:"), ctrl, true, objc.ID(0))
+	ffi.SendIDBoolID(s.topController(), sel("presentViewController:animated:completion:"), ctrl, true, objc.ID(0))
 	s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Finished: true})
 }
 
@@ -254,19 +253,19 @@ func (s *surface) pickImages(r driver.PickRequest, id uint32) {
 			return
 		}
 		var protocols []*objc.Protocol
-		if p := objc.GetProtocol("PHPickerViewControllerDelegate"); p != nil {
+		if p := ffi.GetProtocol("PHPickerViewControllerDelegate"); p != nil {
 			protocols = append(protocols, p)
 		}
 		classPicker = register("NsgoPickerDelegate", apple.Class("NSObject"), protocols, []objc.MethodDef{{
 			Cmd: sel("picker:didFinishPicking:"),
 			Fn: func(self objc.ID, _ objc.SEL, picker, results objc.ID) {
-				picker.Send(sel("dismissViewControllerAnimated:completion:"), true, objc.ID(0))
+				ffi.SendBoolID(picker, sel("dismissViewControllerAnimated:completion:"), true, objc.ID(0))
 				req, ok := pickerRequests[self]
 				if !ok {
 					return
 				}
 				delete(pickerRequests, self)
-				defer self.Send(selRelease)
+				defer ffi.Send(self, selRelease)
 				s.picked(req, results)
 			},
 		}})
@@ -275,20 +274,20 @@ func (s *surface) pickImages(r driver.PickRequest, id uint32) {
 		s.engine.Dispatch(driver.Event{Kind: driver.EventPick, Count: id})
 		return
 	}
-	config := objc.ID(apple.Class("PHPickerConfiguration")).Send(selAlloc).Send(sel("init"))
-	defer config.Send(selRelease)
-	config.Send(sel("setSelectionLimit:"), max(r.Limit, 1))
-	config.Send(sel("setFilter:"), objc.ID(apple.Class("PHPickerFilter")).Send(sel("imagesFilter")))
-	if objc.Send[bool](config, sel("respondsToSelector:"), sel("setSelection:")) {
+	config := ffi.GetID(ffi.GetID(objc.ID(apple.Class("PHPickerConfiguration")), selAlloc), sel("init"))
+	defer ffi.Send(config, selRelease)
+	ffi.SendInt(config, sel("setSelectionLimit:"), max(r.Limit, 1))
+	ffi.SendID(config, sel("setFilter:"), ffi.GetID(objc.ID(apple.Class("PHPickerFilter")), sel("imagesFilter")))
+	if ffi.GetBoolOfSel(config, sel("respondsToSelector:"), sel("setSelection:")) {
 		const ordered = 1
-		config.Send(sel("setSelection:"), ordered)
+		ffi.SendInt(config, sel("setSelection:"), ordered)
 	}
-	picker := objc.ID(apple.Class("PHPickerViewController")).Send(selAlloc).Send(sel("initWithConfiguration:"), config)
-	defer picker.Send(selRelease)
-	delegate := objc.ID(classPicker).Send(selNew)
+	picker := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("PHPickerViewController")), selAlloc), sel("initWithConfiguration:"), config)
+	defer ffi.Send(picker, selRelease)
+	delegate := ffi.GetID(objc.ID(classPicker), selNew)
 	pickerRequests[delegate] = pickRequest{r, id}
-	picker.Send(sel("setDelegate:"), delegate)
-	s.topController().Send(sel("presentViewController:animated:completion:"), picker, true, objc.ID(0))
+	ffi.SendID(picker, sel("setDelegate:"), delegate)
+	ffi.SendIDBoolID(s.topController(), sel("presentViewController:animated:completion:"), picker, true, objc.ID(0))
 }
 
 // picked loads the data of the picker's results and answers with them
@@ -297,19 +296,19 @@ func (s *surface) picked(req pickRequest, results objc.ID) {
 	var providers []objc.ID
 	apple.ForEach(results, func(res objc.ID) {
 		if len(providers) < max(req.r.Limit, 1) {
-			providers = append(providers, res.Send(sel("itemProvider")))
+			providers = append(providers, ffi.GetID(res, sel("itemProvider")))
 		}
 	})
 	files := make([]driver.PickedFile, len(providers))
 	var wg sync.WaitGroup
 	for i, p := range providers {
-		files[i].Name = apple.GoString(p.Send(sel("suggestedName")))
+		files[i].Name = apple.GoString(ffi.GetID(p, sel("suggestedName")))
 		wg.Add(1)
 		done := objcblock.New(func(_ objc.Block, data, err objc.ID) {
 			files[i].Data = apple.Bytes(data)
 			wg.Done()
 		})
-		p.Send(sel("loadDataRepresentationForTypeIdentifier:completionHandler:"), apple.NSString("public.image"), done)
+		ffi.SendIDBlock(p, sel("loadDataRepresentationForTypeIdentifier:completionHandler:"), apple.NSString("public.image"), done)
 		done.Release()
 	}
 	go func() {
@@ -348,7 +347,7 @@ type documentRequest struct {
 func (s *surface) presentDocuments(picker objc.ID, req documentRequest) {
 	documentsOnce.Do(func() {
 		var protocols []*objc.Protocol
-		if p := objc.GetProtocol("UIDocumentPickerDelegate"); p != nil {
+		if p := ffi.GetProtocol("UIDocumentPickerDelegate"); p != nil {
 			protocols = append(protocols, p)
 		}
 		answer := func(self objc.ID, urls objc.ID) {
@@ -357,18 +356,18 @@ func (s *surface) presentDocuments(picker objc.ID, req documentRequest) {
 				return
 			}
 			delete(documentRequests, self)
-			defer self.Send(selRelease)
+			defer ffi.Send(self, selRelease)
 			ev := driver.Event{Kind: driver.EventFiles, Count: req.id}
 			if req.staged != "" {
 				os.RemoveAll(req.staged)
-				ev.Finished = urls != 0 && objc.Send[int](urls, sel("count")) > 0
+				ev.Finished = urls != 0 && ffi.GetInt(urls, sel("count")) > 0
 			} else if urls != 0 && req.folders {
 				ev.Data = pickedFolders(urls, req.limit, req.persist)
 			} else if urls != 0 {
 				var files []driver.File
 				apple.ForEach(urls, func(u objc.ID) {
 					if len(files) < max(req.limit, 1) {
-						files = append(files, driver.File{Path: apple.GoString(u.Send(sel("path"))), Temporary: true})
+						files = append(files, driver.File{Path: apple.GoString(ffi.GetID(u, sel("path"))), Temporary: true})
 					}
 				})
 				ev.Data = files
@@ -383,20 +382,19 @@ func (s *surface) presentDocuments(picker objc.ID, req documentRequest) {
 			Fn:  func(self objc.ID, _ objc.SEL, _ objc.ID) { answer(self, 0) },
 		}})
 	})
-	defer picker.Send(selRelease)
-	delegate := objc.ID(classDocuments).Send(selNew)
+	defer ffi.Send(picker, selRelease)
+	delegate := ffi.GetID(objc.ID(classDocuments), selNew)
 	documentRequests[delegate] = req
-	picker.Send(sel("setDelegate:"), delegate)
-	s.topController().Send(sel("presentViewController:animated:completion:"), picker, true, objc.ID(0))
+	ffi.SendID(picker, sel("setDelegate:"), delegate)
+	ffi.SendIDBoolID(s.topController(), sel("presentViewController:animated:completion:"), picker, true, objc.ID(0))
 }
 
 // pickFiles presents UIDocumentPickerViewController for the files r
 // offers, which copies the ones picked into the app's temporary
 // directory; picking needs no permission.
 func (s *surface) pickFiles(r driver.FilesRequest, id uint32) {
-	picker := objc.ID(apple.Class("UIDocumentPickerViewController")).Send(selAlloc).
-		Send(sel("initForOpeningContentTypes:asCopy:"), apple.ContentTypes(r), true)
-	picker.Send(sel("setAllowsMultipleSelection:"), r.Limit > 1)
+	picker := ffi.GetIDOfIDBool(ffi.GetID(objc.ID(apple.Class("UIDocumentPickerViewController")), selAlloc), sel("initForOpeningContentTypes:asCopy:"), apple.ContentTypes(r), true)
+	ffi.SendBool(picker, sel("setAllowsMultipleSelection:"), r.Limit > 1)
 	setDocumentStart(picker, r.Start)
 	s.presentDocuments(picker, documentRequest{id: id, limit: r.Limit})
 }
@@ -405,11 +403,10 @@ func (s *surface) pickFiles(r driver.FilesRequest, id uint32) {
 // which it opens where they are rather than copying them; picking needs
 // no permission.
 func (s *surface) pickDirectories(r driver.DirectoriesRequest, id uint32) {
-	folder := apple.UTType().Send(sel("typeWithIdentifier:"), apple.NSString("public.folder"))
-	types := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), folder)
-	picker := objc.ID(apple.Class("UIDocumentPickerViewController")).Send(selAlloc).
-		Send(sel("initForOpeningContentTypes:asCopy:"), types, false)
-	picker.Send(sel("setAllowsMultipleSelection:"), r.Limit > 1)
+	folder := ffi.GetIDOfID(apple.UTType(), sel("typeWithIdentifier:"), apple.NSString("public.folder"))
+	types := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), folder)
+	picker := ffi.GetIDOfIDBool(ffi.GetID(objc.ID(apple.Class("UIDocumentPickerViewController")), selAlloc), sel("initForOpeningContentTypes:asCopy:"), types, false)
+	ffi.SendBool(picker, sel("setAllowsMultipleSelection:"), r.Limit > 1)
 	setDocumentStart(picker, r.Start)
 	s.presentDocuments(picker, documentRequest{id: id, limit: r.Limit, folders: true, persist: r.Persist})
 }
@@ -422,9 +419,9 @@ func setDocumentStart(picker objc.ID, start string) {
 	if info, err := os.Stat(start); err != nil || !info.IsDir() {
 		return
 	}
-	url := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(start))
+	url := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(start))
 	if url != 0 {
-		picker.Send(sel("setDirectoryURL:"), url)
+		ffi.SendID(picker, sel("setDirectoryURL:"), url)
 	}
 }
 
@@ -437,8 +434,8 @@ func pickedFolders(urls objc.ID, limit int, persist bool) []driver.Directory {
 	var dirs []driver.Directory
 	apple.ForEach(urls, func(u objc.ID) {
 		if len(dirs) < max(limit, 1) {
-			scoped := objc.Send[bool](u, sel("startAccessingSecurityScopedResource"))
-			d := driver.Directory{Name: apple.GoString(u.Send(sel("lastPathComponent"))), Path: apple.GoString(u.Send(sel("path")))}
+			scoped := ffi.GetBool(u, sel("startAccessingSecurityScopedResource"))
+			d := driver.Directory{Name: apple.GoString(ffi.GetID(u, sel("lastPathComponent"))), Path: apple.GoString(ffi.GetID(u, sel("path")))}
 			if persist {
 				if token, ok := apple.CreateDirectoryBookmark(u, false, true); ok {
 					d.Token = token
@@ -463,10 +460,9 @@ func (s *surface) saveFile(r driver.SaveRequest, id uint32) {
 		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Text: err.Error()})
 		return
 	}
-	urls := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
-	urls.Send(sel("addObject:"), objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(path)))
-	picker := objc.ID(apple.Class("UIDocumentPickerViewController")).Send(selAlloc).
-		Send(sel("initForExportingURLs:asCopy:"), urls, true)
+	urls := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
+	ffi.SendID(urls, sel("addObject:"), ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(path)))
+	picker := ffi.GetIDOfIDBool(ffi.GetID(objc.ID(apple.Class("UIDocumentPickerViewController")), selAlloc), sel("initForExportingURLs:asCopy:"), urls, true)
 	setDocumentStart(picker, r.Start)
 	s.presentDocuments(picker, documentRequest{id: id, staged: filepath.Dir(path)})
 }
@@ -476,7 +472,7 @@ func setAppearance(a driver.Appearance) {
 	for _, s := range scenes {
 		s.appearance = a
 		if s.window != 0 {
-			s.window.Send(sel("setOverrideUserInterfaceStyle:"), uiStyle(a))
+			ffi.SendInt(s.window, sel("setOverrideUserInterfaceStyle:"), uiStyle(a))
 		}
 	}
 }
@@ -495,6 +491,6 @@ func uiStyle(a driver.Appearance) int {
 // onMac reports whether the app is an iPhone or iPad app running on a
 // Mac.
 func onMac() bool {
-	info := objc.ID(apple.Class("NSProcessInfo")).Send(sel("processInfo"))
-	return objc.Send[bool](info, sel("respondsToSelector:"), sel("isiOSAppOnMac")) && objc.Send[bool](info, sel("isiOSAppOnMac"))
+	info := ffi.GetID(objc.ID(apple.Class("NSProcessInfo")), sel("processInfo"))
+	return ffi.GetBoolOfSel(info, sel("respondsToSelector:"), sel("isiOSAppOnMac")) && ffi.GetBool(info, sel("isiOSAppOnMac"))
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/audiosession"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -47,16 +48,16 @@ func (o *audioOutput) watchRoute() func() {
 	}
 	var stopInterruption, stopRoute, stopDevice func()
 	withPool(func() {
-		center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 		stopInterruption = Observe(center, avName("AVAudioSessionInterruptionNotification"), func(note objc.ID) {
 			if interruptionBegan(note) {
 				go o.interrupt(errPCMInterrupted)
 			}
 		})
 		stopRoute = Observe(center, avName("AVAudioSessionRouteChangeNotification"), func(note objc.ID) {
-			info := note.Send(sel("userInfo"))
-			value := info.Send(sel("objectForKey:"), avName("AVAudioSessionRouteChangeReasonKey"))
-			switch value.Send(sel("unsignedIntegerValue")) {
+			info := ffi.GetID(note, sel("userInfo"))
+			value := ffi.GetIDOfID(info, sel("objectForKey:"), avName("AVAudioSessionRouteChangeReasonKey"))
+			switch ffi.GetID(value, sel("unsignedIntegerValue")) {
 			case 1, 2, 4, 6, 7, 8:
 				go o.interrupt(errPCMRoute)
 			}

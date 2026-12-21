@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestReadFrontmostNamesTheWorkspacesApp(t *testing.T) {
@@ -18,12 +19,12 @@ func TestReadFrontmostNamesTheWorkspacesApp(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		withPool(func() {
-			front := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace")).Send(sel("frontmostApplication"))
+			front := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace")), sel("frontmostApplication"))
 			if front == 0 {
 				t.Skip("no application in front, as outside a login session")
 			}
 			app := readFrontmost()
-			if want := int(int32(apple.Msg(front, sel("processIdentifier")))); app.PID != want || app.PID <= 0 {
+			if want := int(int32(ffi.GetInt(front, sel("processIdentifier")))); app.PID != want || app.PID <= 0 {
 				t.Errorf("PID = %d, want %d", app.PID, want)
 			}
 			if app.ID == "" || app.Name == "" {
@@ -41,16 +42,16 @@ func TestFrontmostFollowsWorkspaceNotifications(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		withPool(func() {
-			workspace := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace"))
-			if workspace.Send(sel("frontmostApplication")) == 0 {
+			workspace := ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace"))
+			if ffi.GetID(workspace, sel("frontmostApplication")) == 0 {
 				t.Skip("no application in front, as outside a login session")
 			}
 			frontmostApp()
-			center := workspace.Send(sel("notificationCenter"))
+			center := ffi.GetID(workspace, sel("notificationCenter"))
 			stale := driver.FrontmostAppInfo{ID: "stale", Name: "stale", PID: -1}
 			for _, name := range []string{"NSWorkspaceDidActivateApplicationNotification", "NSWorkspaceActiveSpaceDidChangeNotification"} {
 				frontmost = stale
-				center.Send(sel("postNotificationName:object:"), apple.Global(appKitPath, name), workspace)
+				ffi.SendIDID(center, sel("postNotificationName:object:"), apple.Global(appKitPath, name), workspace)
 				if want := readFrontmost(); frontmost != want {
 					t.Errorf("after %s, frontmost = %+v, want %+v", name, frontmost, want)
 				}
@@ -63,17 +64,17 @@ func TestFrontmostFollowsWorkspaceNotifications(t *testing.T) {
 func TestFrontmostFollowsSystemPresentationKVO(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		frontmostApp()
-		app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
+		app := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
 		key := apple.NSString("currentSystemPresentationOptions")
 		frontmost = driver.FrontmostAppInfo{ID: "stale", PID: -1}
-		app.Send(sel("willChangeValueForKey:"), key)
-		app.Send(sel("didChangeValueForKey:"), key)
-		loop := objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop"))
-		until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05)
-		loop.Send(sel("runUntilDate:"), until)
+		ffi.SendID(app, sel("willChangeValueForKey:"), key)
+		ffi.SendID(app, sel("didChangeValueForKey:"), key)
+		loop := ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop"))
+		until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.05)
+		ffi.SendID(loop, sel("runUntilDate:"), until)
 		if want := readFrontmost(); frontmost != want {
 			t.Fatal("presentation notification retained a stale cache")
 		}

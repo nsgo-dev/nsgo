@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestCanvasNodeAccessibility(t *testing.T) { onMain(func() { testCanvasNodeAccessibility(t) }) }
@@ -27,13 +28,13 @@ func testCanvasNodeAccessibility(t *testing.T) {
 	defer eng.Close()
 
 	s := &surface{engine: eng, animator: driver.NewAnimator(func(driver.Event) {})}
-	v := &view{id: 11, kind: driver.KindCanvas, surface: s, native: objc.ID(classView).Send(selNew)}
+	v := &view{id: 11, kind: driver.KindCanvas, surface: s, native: ffi.GetID(objc.ID(classView), selNew)}
 	s.views = make([]*view, 12)
 	s.views[11] = v
 	v.events = 1 << driver.EventAccessibilityAction
 	defer func() {
 		v.releaseCanvasNodes()
-		v.native.Send(selRelease)
+		ffi.Send(v.native, selRelease)
 	}()
 
 	nodes := []driver.CanvasNode{
@@ -86,75 +87,75 @@ func testCanvasNodeAccessibility(t *testing.T) {
 	}
 
 	vol := v.axNodes[0]
-	if got := apple.GoString(vol.Send(sel("accessibilityRole"))); got != "AXSlider" {
+	if got := apple.GoString(ffi.GetID(vol, sel("accessibilityRole"))); got != "AXSlider" {
 		t.Errorf("slider role = %q, want AXSlider", got)
 	}
-	if got := apple.GoString(vol.Send(sel("accessibilityLabel"))); got != "Volume" {
+	if got := apple.GoString(ffi.GetID(vol, sel("accessibilityLabel"))); got != "Volume" {
 		t.Errorf("slider label = %q, want Volume", got)
 	}
-	if got := apple.GoString(vol.Send(sel("accessibilityHelp"))); got != "Adjusts level" {
+	if got := apple.GoString(ffi.GetID(vol, sel("accessibilityHelp"))); got != "Adjusts level" {
 		t.Errorf("slider help = %q, want Adjusts level", got)
 	}
-	if got := apple.GoString(vol.Send(sel("accessibilityIdentifier"))); got != "volume-slider" {
+	if got := apple.GoString(ffi.GetID(vol, sel("accessibilityIdentifier"))); got != "volume-slider" {
 		t.Errorf("slider id = %q, want volume-slider", got)
 	}
-	if got := apple.GoString(vol.Send(sel("accessibilityValueDescription"))); got != "40%" {
+	if got := apple.GoString(ffi.GetID(vol, sel("accessibilityValueDescription"))); got != "40%" {
 		t.Errorf("slider value description = %q, want 40%%", got)
 	}
-	if got := objc.Send[float64](vol.Send(sel("accessibilityValue")), sel("doubleValue")); got != 40 {
+	if got := ffi.GetFloat(ffi.GetID(vol, sel("accessibilityValue")), sel("doubleValue")); got != 40 {
 		t.Errorf("slider value = %v, want 40", got)
 	}
-	if got := objc.Send[float64](vol.Send(sel("accessibilityMinValue")), sel("doubleValue")); got != 0 {
+	if got := ffi.GetFloat(ffi.GetID(vol, sel("accessibilityMinValue")), sel("doubleValue")); got != 0 {
 		t.Errorf("slider min = %v, want 0", got)
 	}
-	if got := objc.Send[float64](vol.Send(sel("accessibilityMaxValue")), sel("doubleValue")); got != 100 {
+	if got := ffi.GetFloat(ffi.GetID(vol, sel("accessibilityMaxValue")), sel("doubleValue")); got != 100 {
 		t.Errorf("slider max = %v, want 100", got)
 	}
-	if !objc.Send[bool](vol, sel("isAccessibilitySelectorAllowed:"), sel("accessibilityPerformIncrement")) ||
-		!objc.Send[bool](vol, sel("isAccessibilitySelectorAllowed:"), sel("accessibilityPerformDecrement")) ||
-		objc.Send[bool](vol, sel("isAccessibilitySelectorAllowed:"), sel("accessibilityPerformCancel")) {
+	if !ffi.GetBoolOfSel(vol, sel("isAccessibilitySelectorAllowed:"), sel("accessibilityPerformIncrement")) ||
+		!ffi.GetBoolOfSel(vol, sel("isAccessibilitySelectorAllowed:"), sel("accessibilityPerformDecrement")) ||
+		ffi.GetBoolOfSel(vol, sel("isAccessibilitySelectorAllowed:"), sel("accessibilityPerformCancel")) {
 		t.Error("slider allowed selectors mismatch")
 	}
 
 	cb := v.axNodes[1]
-	if got := objc.Send[int](cb.Send(sel("accessibilityValue")), sel("intValue")); got != 2 {
+	if got := ffi.GetInt(ffi.GetID(cb, sel("accessibilityValue")), sel("intValue")); got != 2 {
 		t.Errorf("mixed checkbox value = %d, want 2", got)
 	}
-	if !objc.Send[bool](cb, sel("isAccessibilityExpanded")) {
+	if !ffi.GetBool(cb, sel("isAccessibilityExpanded")) {
 		t.Error("checkbox expected expanded")
 	}
-	if busy := cb.Send(sel("accessibilityAttributeValue:"), apple.NSString("AXElementBusy")); busy == 0 || !objc.Send[bool](busy, sel("boolValue")) {
+	if busy := ffi.GetIDOfID(cb, sel("accessibilityAttributeValue:"), apple.NSString("AXElementBusy")); busy == 0 || !ffi.GetBool(busy, sel("boolValue")) {
 		t.Error("busy node did not report AXElementBusy=true")
 	}
 
 	off := v.axNodes[3]
-	if objc.Send[bool](off, sel("isAccessibilityEnabled")) {
+	if ffi.GetBool(off, sel("isAccessibilityEnabled")) {
 		t.Error("disabled node reported enabled")
 	}
-	if objc.Send[bool](off, sel("accessibilityPerformPress")) {
+	if ffi.GetBool(off, sel("accessibilityPerformPress")) {
 		t.Error("disabled node accepted press")
 	}
 
 	// Trigger increment, decrement, activate, cancel and scroll actions.
-	if !objc.Send[bool](vol, sel("accessibilityPerformIncrement")) {
+	if !ffi.GetBool(vol, sel("accessibilityPerformIncrement")) {
 		t.Error("slider increment returned false")
 	}
-	if !objc.Send[bool](vol, sel("accessibilityPerformDecrement")) {
+	if !ffi.GetBool(vol, sel("accessibilityPerformDecrement")) {
 		t.Error("slider decrement returned false")
 	}
-	if !objc.Send[bool](cb, sel("accessibilityPerformPress")) {
+	if !ffi.GetBool(cb, sel("accessibilityPerformPress")) {
 		t.Error("checkbox press returned false")
 	}
 	feed := v.axNodes[2]
-	if !objc.Send[bool](feed, sel("accessibilityPerformCancel")) {
+	if !ffi.GetBool(feed, sel("accessibilityPerformCancel")) {
 		t.Error("feed cancel returned false")
 	}
-	customActions := feed.Send(sel("accessibilityCustomActions"))
-	if count := objc.Send[uint](customActions, sel("count")); count != 1 {
+	customActions := ffi.GetID(feed, sel("accessibilityCustomActions"))
+	if count := ffi.GetUint(customActions, sel("count")); count != 1 {
 		t.Fatalf("feed custom actions count = %d, want 1", count)
 	}
-	scrollAct := customActions.Send(sel("objectAtIndex:"), uint(0))
-	if !objc.Send[bool](feed, selCanvasCustomAction, scrollAct) {
+	scrollAct := ffi.GetIDOfUint(customActions, sel("objectAtIndex:"), uint(0))
+	if !ffi.GetBoolOfID(feed, selCanvasCustomAction, scrollAct) {
 		t.Error("feed scroll custom action returned false")
 	}
 
@@ -173,11 +174,11 @@ func testCanvasNodeAccessibility(t *testing.T) {
 		return func(element, name, info objc.ID) {
 			n := axNote{element: element, name: apple.GoString(name)}
 			if info != 0 {
-				if msg := info.Send(sel("objectForKey:"), apple.Global(appKitPath, "NSAccessibilityAnnouncementKey")); msg != 0 {
+				if msg := ffi.GetIDOfID(info, sel("objectForKey:"), apple.Global(appKitPath, "NSAccessibilityAnnouncementKey")); msg != 0 {
 					n.announcement = apple.GoString(msg)
 				}
-				if prio := info.Send(sel("objectForKey:"), apple.Global(appKitPath, "NSAccessibilityPriorityKey")); prio != 0 {
-					n.priority = objc.Send[int](prio, sel("intValue"))
+				if prio := ffi.GetIDOfID(info, sel("objectForKey:"), apple.Global(appKitPath, "NSAccessibilityPriorityKey")); prio != 0 {
+					n.priority = ffi.GetInt(prio, sel("intValue"))
 				}
 			}
 			notes = append(notes, n)
@@ -199,20 +200,20 @@ func testCanvasNodeAccessibility(t *testing.T) {
 	if !slices.Equal(v.axNodes, orig) {
 		t.Fatalf("in-place update replaced axNodes: got %v, want %v", v.axNodes, orig)
 	}
-	if got := objc.Send[float64](vol.Send(sel("accessibilityValue")), sel("doubleValue")); got != 50 {
+	if got := ffi.GetFloat(ffi.GetID(vol, sel("accessibilityValue")), sel("doubleValue")); got != 50 {
 		t.Errorf("updated slider value = %v, want 50", got)
 	}
-	if got := apple.GoString(vol.Send(sel("accessibilityValueDescription"))); got != "50%" {
+	if got := apple.GoString(ffi.GetID(vol, sel("accessibilityValueDescription"))); got != "50%" {
 		t.Errorf("updated slider value description = %q, want 50%%", got)
 	}
 	if got := axNodes[vol].node.Bounds; got != updated[0].Bounds {
 		t.Errorf("updated slider bounds = %+v, want %+v", got, updated[0].Bounds)
 	}
-	if got := objc.Send[apple.CGRect](vol, sel("accessibilityFrame")); got != (apple.CGRect{}) {
+	if got := ffi.GetRect(vol, sel("accessibilityFrame")); got != (apple.CGRect{}) {
 		t.Errorf("detached slider accessibilityFrame = %+v, want zero rect", got)
 	}
-	if ca := feed.Send(sel("accessibilityCustomActions")); ca != 0 && objc.Send[uint](ca, sel("count")) != 0 {
-		t.Errorf("stale custom actions remained after removing CanvasActionScroll: count=%d", objc.Send[uint](ca, sel("count")))
+	if ca := ffi.GetID(feed, sel("accessibilityCustomActions")); ca != 0 && ffi.GetUint(ca, sel("count")) != 0 {
+		t.Errorf("stale custom actions remained after removing CanvasActionScroll: count=%d", ffi.GetUint(ca, sel("count")))
 	}
 	valChangedName := apple.GoString(apple.Global(appKitPath, "NSAccessibilityValueChangedNotification"))
 	if len(notes) != 1 || notes[0].element != vol || notes[0].name != valChangedName {
@@ -317,19 +318,18 @@ func testCanvasNodeWindowTreeAndCenterPressFallback(t *testing.T) {
 	}})
 	defer eng.Close()
 
-	window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(0, 0, 300, 200), uint(0), uint(2), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
-	defer window.Send(selRelease)
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 300, 200), uint(0), uint(2), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+	defer ffi.Send(window, selRelease)
 
-	surfNative := objc.ID(classSurface).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 300, 200))
-	window.Send(sel("contentView")).Send(selAddSubview, surfNative)
-	defer surfNative.Send(selRelease)
+	surfNative := ffi.GetIDOfRect(ffi.GetID(objc.ID(classSurface), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 300, 200))
+	ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, surfNative)
+	defer ffi.Send(surfNative, selRelease)
 
 	s := &surface{native: surfNative, engine: eng, animator: driver.NewAnimator(func(driver.Event) {})}
 	views[surfNative] = &view{surface: s, native: surfNative, content: surfNative}
-	canvasNative := objc.ID(classView).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 240, 120))
-	surfNative.Send(selAddSubview, canvasNative)
+	canvasNative := ffi.GetIDOfRect(ffi.GetID(objc.ID(classView), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 240, 120))
+	ffi.SendID(surfNative, selAddSubview, canvasNative)
 
 	v := &view{id: 1, kind: driver.KindCanvas, surface: s, native: canvasNative, events: 1 << driver.EventPress}
 	s.views = []*view{nil, v}
@@ -338,7 +338,7 @@ func testCanvasNodeWindowTreeAndCenterPressFallback(t *testing.T) {
 		v.releaseCanvasNodes()
 		delete(views, canvasNative)
 		delete(views, surfNative)
-		canvasNative.Send(selRelease)
+		ffi.Send(canvasNative, selRelease)
 	}()
 
 	v.setCanvasNodes([]driver.CanvasNode{
@@ -355,10 +355,10 @@ func testCanvasNodeWindowTreeAndCenterPressFallback(t *testing.T) {
 	if el == 0 {
 		t.Fatal("CanvasNode Bar A was not found in NSWindow accessibility tree")
 	}
-	if !objc.Send[bool](el, sel("isAccessibilitySelectorAllowed:"), sel("accessibilityPerformPress")) {
+	if !ffi.GetBoolOfSel(el, sel("isAccessibilitySelectorAllowed:"), sel("accessibilityPerformPress")) {
 		t.Fatal("Bar A did not allow accessibilityPerformPress")
 	}
-	if !objc.Send[bool](el, sel("accessibilityPerformPress")) {
+	if !ffi.GetBool(el, sel("accessibilityPerformPress")) {
 		t.Fatal("Bar A center-press fallback returned false")
 	}
 
@@ -374,7 +374,7 @@ func testCanvasNodeWindowTreeAndCenterPressFallback(t *testing.T) {
 	if got := findAX(window, axIs("AXButton", "Bar A")); got != el {
 		t.Fatalf("moved CanvasNode element = %#x, want preserved %#x", got, el)
 	}
-	if !objc.Send[bool](el, sel("accessibilityPerformPress")) {
+	if !ffi.GetBool(el, sel("accessibilityPerformPress")) {
 		t.Fatal("moved Bar A center-press fallback returned false")
 	}
 
@@ -395,23 +395,22 @@ func TestCanvasNodeScreenFrame(t *testing.T) { onMain(func() { testCanvasNodeScr
 
 func testCanvasNodeScreenFrame(t *testing.T) {
 	loadAppKit()
-	window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(220, 310, 600, 400), uint(0), uint(2), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
-	defer window.Send(selRelease)
-	root := objc.ID(classView).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 600, 400))
-	window.Send(sel("setContentView:"), root)
-	defer root.Send(selRelease)
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(220, 310, 600, 400), uint(0), uint(2), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+	defer ffi.Send(window, selRelease)
+	root := ffi.GetIDOfRect(ffi.GetID(objc.ID(classView), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 600, 400))
+	ffi.SendID(window, sel("setContentView:"), root)
+	defer ffi.Send(root, selRelease)
 	s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 	v := s.create(driver.KindCanvas, 1)
 	s.views[1] = v
 	defer func() {
 		v.releaseCanvasNodes()
 		delete(views, v.native)
-		v.native.Send(selRelease)
+		ffi.Send(v.native, selRelease)
 	}()
-	root.Send(selAddSubview, v.native)
-	v.native.Send(selSetFrame, apple.Rect(30, 20, 360, 290))
+	ffi.SendID(root, selAddSubview, v.native)
+	ffi.SendRect(v.native, selSetFrame, apple.Rect(30, 20, 360, 290))
 
 	nodes := []driver.CanvasNode{
 		{ID: "master", Role: driver.RoleButton, Label: "Master volume", Bounds: driver.Bounds{Origin: driver.Point{X: 10, Y: 10}, Size: driver.Size{Width: 220, Height: 28}}},
@@ -424,11 +423,11 @@ func testCanvasNodeScreenFrame(t *testing.T) {
 	top, bottom := v.axNodes[0], v.axNodes[1]
 	check := func(when string, el objc.ID, want apple.CGRect) {
 		t.Helper()
-		if got := objc.Send[apple.CGRect](el, sel("accessibilityFrame")); got != want {
+		if got := ffi.GetRect(el, sel("accessibilityFrame")); got != want {
 			t.Errorf("%s: frame %+v, want %+v", when, got, want)
 		}
 		center := apple.CGPoint{X: want.Origin.X + want.Size.Width/2, Y: want.Origin.Y + want.Size.Height/2}
-		if hit := objc.Send[objc.ID](window, sel("accessibilityHitTest:"), center); hit != el {
+		if hit := ffi.GetIDOfPoint(window, sel("accessibilityHitTest:"), center); hit != el {
 			t.Errorf("%s: hit test at %+v found %v, want %v", when, center, hit, el)
 		}
 	}
@@ -445,9 +444,9 @@ func testCanvasNodeScreenFrame(t *testing.T) {
 	}
 	check("after bounds update", top, apple.Rect(290, 710-20-60-32, 180, 32))
 
-	v.native.Send(selSetFrame, apple.Rect(30, 50, 360, 200))
+	ffi.SendRect(v.native, selSetFrame, apple.Rect(30, 50, 360, 200))
 	check("after the canvas resizes", top, apple.Rect(290, 710-50-60-32, 180, 32))
 
-	window.Send(sel("setFrameOrigin:"), apple.CGPoint{X: 100, Y: 120})
+	ffi.SendPoint(window, sel("setFrameOrigin:"), apple.CGPoint{X: 100, Y: 120})
 	check("after the window moves", top, apple.Rect(170, 520-50-60-32, 180, 32))
 }

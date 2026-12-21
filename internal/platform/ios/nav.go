@@ -9,11 +9,13 @@ import (
 	"strings"
 	"structs"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -122,7 +124,7 @@ var orientationMasks = map[driver.Orientation]uint{
 
 func registerNav() {
 	classNavDelegate = register("NsgoNavDelegate", apple.Class("NSObject"),
-		[]*objc.Protocol{objc.GetProtocol("UINavigationBarDelegate")}, []objc.MethodDef{
+		[]*objc.Protocol{ffi.GetProtocol("UINavigationBarDelegate")}, []objc.MethodDef{
 			// The bar's background reaches up under the status bar where
 			// the screen does.
 			{Cmd: sel("positionForBar:"), Fn: func(_ objc.ID, _ objc.SEL, bar objc.ID) int {
@@ -144,9 +146,9 @@ func registerNav() {
 				return false
 			}},
 		})
-	navDelegate = objc.ID(classNavDelegate).Send(selNew)
+	navDelegate = ffi.GetID(objc.ID(classNavDelegate), selNew)
 	classSearchDelegate = register("NsgoSearchDelegate", apple.Class("NSObject"),
-		[]*objc.Protocol{objc.GetProtocol("UISearchBarDelegate")}, []objc.MethodDef{
+		[]*objc.Protocol{ffi.GetProtocol("UISearchBarDelegate")}, []objc.MethodDef{
 			{Cmd: sel("searchBar:textDidChange:"), Fn: func(_ objc.ID, _ objc.SEL, bar, text objc.ID) {
 				v := searchBars[bar]
 				if v == nil || v.bar == nil || v.bar.searchSyncing {
@@ -164,8 +166,8 @@ func registerNav() {
 				if v == nil || v.bar == nil {
 					return
 				}
-				q := apple.GoString(bar.Send(sel("text")))
-				bar.Send(sel("resignFirstResponder"))
+				q := apple.GoString(ffi.GetID(bar, sel("text")))
+				ffi.Send(bar, sel("resignFirstResponder"))
 				v.surface.engine.Dispatch(driver.Event{
 					Kind:  driver.EventScreenSearch,
 					ID:    v.id,
@@ -180,11 +182,11 @@ func registerNav() {
 				}
 				b := v.bar
 				b.searchSyncing = true
-				bar.Send(sel("setText:"), apple.NSString(""))
+				ffi.SendID(bar, sel("setText:"), apple.NSString(""))
 				b.searchSyncing = false
 				b.searchEditing = false
-				bar.Send(sel("setShowsCancelButton:animated:"), false, true)
-				bar.Send(sel("resignFirstResponder"))
+				ffi.SendBoolBool(bar, sel("setShowsCancelButton:animated:"), false, true)
+				ffi.Send(bar, sel("resignFirstResponder"))
 				v.surface.engine.Dispatch(driver.Event{
 					Kind:  driver.EventScreenSearch,
 					ID:    v.id,
@@ -210,7 +212,7 @@ func registerNav() {
 				}
 				b := v.bar
 				b.searchEditing = true
-				bar.Send(sel("setShowsCancelButton:animated:"), true, true)
+				ffi.SendBoolBool(bar, sel("setShowsCancelButton:animated:"), true, true)
 				if b.searchCollapsed {
 					b.searchCollapsed = false
 					v.surface.layoutBar(v)
@@ -222,12 +224,12 @@ func registerNav() {
 					return
 				}
 				v.bar.searchEditing = false
-				if apple.GoString(bar.Send(sel("text"))) == "" {
-					bar.Send(sel("setShowsCancelButton:animated:"), false, true)
+				if apple.GoString(ffi.GetID(bar, sel("text"))) == "" {
+					ffi.SendBoolBool(bar, sel("setShowsCancelButton:animated:"), false, true)
 				}
 			}},
 		})
-	searchDelegate = objc.ID(classSearchDelegate).Send(selNew)
+	searchDelegate = ffi.GetID(objc.ID(classSearchDelegate), selNew)
 	classTitleView = register("NsgoTitleView", apple.Class("UIView"), nil, []objc.MethodDef{
 		{Cmd: sel("intrinsicContentSize"), Fn: func(self objc.ID, _ objc.SEL) apple.CGSize {
 			tw := titleWraps[self]
@@ -259,14 +261,14 @@ func registerNav() {
 			if tw == nil || tw.view == nil || tw.screen == nil || tw.screen.bar == nil {
 				return
 			}
-			bw := objc.Send[apple.CGRect](self, selBounds).Size.Width
+			bw := ffi.GetRect(self, selBounds).Size.Width
 			if w, ok := reportedTitleWidth(bw, tw.view.frame.Size.Width, tw.screen.surface.env.PixelRatio, tw.fills); ok {
 				tw.screen.surface.reportTitleWidth(tw.screen, w)
 			}
 		}},
 	})
 	classSheet = register("NsgoSheetController", apple.Class("UIViewController"),
-		[]*objc.Protocol{objc.GetProtocol("UIAdaptivePresentationControllerDelegate")}, append(keyCommandMethods(), []objc.MethodDef{
+		[]*objc.Protocol{ffi.GetProtocol("UIAdaptivePresentationControllerDelegate")}, append(keyCommandMethods(), []objc.MethodDef{
 			{Cmd: sel("viewDidLayoutSubviews"), Fn: func(self objc.ID, cmd objc.SEL) {
 				apple.Super(self, cmd)
 				if v := sheets[self]; v != nil {
@@ -279,7 +281,7 @@ func registerNav() {
 						return m
 					}
 				}
-				return apple.SendSuper[uint](self, cmd)
+				return apple.SuperGetUint(self, cmd)
 			}},
 			{Cmd: sel("preferredScreenEdgesDeferringSystemGestures"), Fn: func(self objc.ID, _ objc.SEL) uint {
 				if v := sheets[self]; v != nil {
@@ -350,11 +352,11 @@ func navMethods() []objc.MethodDef {
 func headerHeights() [2]driver.Points {
 	width := 390.0
 	if onTV() {
-		width = objc.Send[apple.CGRect](objc.ID(apple.Class("UIScreen")).Send(sel("mainScreen")), selBounds).Size.Width
+		width = ffi.GetRect(ffi.GetID(objc.ID(apple.Class("UIScreen")), sel("mainScreen")), selBounds).Size.Width
 	}
-	bar := objc.ID(apple.Class("UINavigationBar")).Send(selNew)
-	h := objc.Send[apple.CGSize](bar, sel("sizeThatFits:"), apple.CGSize{Width: width}).Height
-	bar.Send(selRelease)
+	bar := ffi.GetID(objc.ID(apple.Class("UINavigationBar")), selNew)
+	h := ffi.GetSizeOfSize(bar, sel("sizeThatFits:"), apple.CGSize{Width: width}).Height
+	ffi.Send(bar, selRelease)
 	if h <= 0 {
 		h = 44
 	}
@@ -367,19 +369,19 @@ func headerHeights() [2]driver.Points {
 // newNavBar allocates and configures a fresh UINavigationBar and its items.
 func (s *surface) newNavBar() *navBar {
 	b := &navBar{}
-	b.bar = objc.ID(apple.Msg(objc.ID(apple.Class("UINavigationBar")), selNew))
-	apple.Msg(b.bar, selSetDeleg, uintptr(navDelegate))
+	b.bar = ffi.GetID(objc.ID(apple.Class("UINavigationBar")), selNew)
+	ffi.SendID(b.bar, selSetDeleg, navDelegate)
 	s.directTree(b.bar)
 	const flexibleWidth = 2
-	apple.Msg(b.bar, sel("setAutoresizingMask:"), flexibleWidth)
-	if apple.MsgBool(b.bar, sel("respondsToSelector:"), uintptr(sel("setPreferredBehavioralStyle:"))) {
+	ffi.SendUintptr(b.bar, sel("setAutoresizingMask:"), flexibleWidth)
+	if ffi.GetBoolOfUintptr(b.bar, sel("respondsToSelector:"), uintptr(sel("setPreferredBehavioralStyle:"))) {
 		const pad = 2
-		apple.Msg(b.bar, sel("setPreferredBehavioralStyle:"), pad)
+		ffi.SendUintptr(b.bar, sel("setPreferredBehavioralStyle:"), pad)
 	}
 	// Outside a navigation controller the bar has no margins of its own.
-	b.bar.Send(sel("setLayoutMargins:"), edgeInsets{Left: 16, Right: 16})
-	b.item = objc.ID(apple.Msg(objc.ID(apple.Class("UINavigationItem")), selNew))
-	b.back = objc.ID(apple.Msg(objc.ID(apple.Class("UINavigationItem")), selNew))
+	sendEdgeInsets(b.bar, sel("setLayoutMargins:"), edgeInsets{Left: 16, Right: 16})
+	b.item = ffi.GetID(objc.ID(apple.Class("UINavigationItem")), selNew)
+	b.back = ffi.GetID(objc.ID(apple.Class("UINavigationItem")), selNew)
 	return b
 }
 
@@ -391,17 +393,17 @@ func (s *surface) warmNavBar() {
 		return
 	}
 	b := s.newNavBar()
-	b.item.Send(sel("setTitle:"), apple.NSString(" "))
-	b.back.Send(sel("setTitle:"), apple.NSString(" "))
-	b.item.Send(sel("setLeftItemsSupplementBackButton:"), true)
+	ffi.SendID(b.item, sel("setTitle:"), apple.NSString(" "))
+	ffi.SendID(b.back, sel("setTitle:"), apple.NSString(" "))
+	ffi.SendBool(b.item, sel("setLeftItemsSupplementBackButton:"), true)
 	s.showLargeTitle(b)
-	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
-	array.Send(sel("addObject:"), b.back)
-	array.Send(sel("addObject:"), b.item)
-	b.bar.Send(sel("setItems:animated:"), array, false)
-	array.Send(selRelease)
+	array := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selNew)
+	ffi.SendID(array, sel("addObject:"), b.back)
+	ffi.SendID(array, sel("addObject:"), b.item)
+	ffi.SendIDBool(b.bar, sel("setItems:animated:"), array, false)
+	ffi.Send(array, selRelease)
 	s.styleBar(b, &driver.ScreenConfig{})
-	w := objc.Send[apple.CGRect](s.native, selBounds).Size.Width
+	w := ffi.GetRect(s.native, selBounds).Size.Width
 	if w <= 0 {
 		w = 390
 	}
@@ -409,12 +411,12 @@ func (s *surface) warmNavBar() {
 	if h <= 0 {
 		h = 44
 	}
-	b.bar.Send(selSetFrame, apple.Rect(0, 0, w, h))
-	b.bar.Send(selSetHidden, true)
-	apple.Msg(s.native, selAddSubview, uintptr(b.bar))
-	b.bar.Send(sel("layoutIfNeeded"))
-	b.bar.Send(selRemoveFromSuperview)
-	b.bar.Send(selSetHidden, false)
+	ffi.SendRect(b.bar, selSetFrame, apple.Rect(0, 0, w, h))
+	ffi.SendBool(b.bar, selSetHidden, true)
+	ffi.SendID(s.native, selAddSubview, b.bar)
+	ffi.Send(b.bar, sel("layoutIfNeeded"))
+	ffi.Send(b.bar, selRemoveFromSuperview)
+	ffi.SendBool(b.bar, selSetHidden, false)
 	s.spareBar = b
 }
 
@@ -453,9 +455,9 @@ func (s *surface) releaseSpareBar() {
 	}
 	if b := s.spareBar; b != nil {
 		s.spareBar = nil
-		b.bar.Send(selRelease)
-		b.item.Send(selRelease)
-		b.back.Send(selRelease)
+		ffi.Send(b.bar, selRelease)
+		ffi.Send(b.item, selRelease)
+		ffi.Send(b.back, selRelease)
 	}
 }
 
@@ -469,7 +471,7 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 		} else {
 			b = s.newNavBar()
 		}
-		apple.Msg(v.native, selAddSubview, uintptr(b.bar))
+		ffi.SendID(v.native, selAddSubview, b.bar)
 		bars[b.bar] = v
 		v.bar = b
 		s.scheduleWarmNavBar()
@@ -483,10 +485,10 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 	}
 	old := b.config
 	b.config = *c
-	b.bar.Send(selSetHidden, c.HeaderHidden)
-	b.item.Send(sel("setTitle:"), apple.NSString(c.Title))
-	b.item.Send(sel("setHidesBackButton:"), c.BackHidden)
-	b.item.Send(sel("setLeftItemsSupplementBackButton:"), true)
+	ffi.SendBool(b.bar, selSetHidden, c.HeaderHidden)
+	ffi.SendID(b.item, sel("setTitle:"), apple.NSString(c.Title))
+	ffi.SendBool(b.item, sel("setHidesBackButton:"), c.BackHidden)
+	ffi.SendBool(b.item, sel("setLeftItemsSupplementBackButton:"), true)
 	if !c.LargeTitle {
 		b.collapsed = false
 	}
@@ -494,11 +496,11 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 	b.left = s.barItem(c.Left)
 	b.leftSet = false
 	if c.RightSymbols != "" {
-		b.item.Send(sel("setRightBarButtonItems:"), s.symbolItems(v, c))
+		ffi.SendID(b.item, sel("setRightBarButtonItems:"), s.symbolItems(v, c))
 	} else {
-		b.item.Send(sel("setRightBarButtonItem:"), s.rightItem(v, c))
+		ffi.SendID(b.item, sel("setRightBarButtonItem:"), s.rightItem(v, c))
 	}
-	b.barWidth = objc.Send[apple.CGRect](v.native, selBounds).Size.Width
+	b.barWidth = ffi.GetRect(v.native, selBounds).Size.Width
 	wrap := s.titleWrap(v, c.TitleView, c.TitleFills)
 	if b.titleWrap != wrap {
 		if oldTw := titleWraps[b.titleWrap]; oldTw != nil && oldTw.screen == v {
@@ -506,7 +508,7 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 		}
 		b.titleWrap = wrap
 		b.titleWidth = 0
-		b.item.Send(sel("setTitleView:"), wrap)
+		ffi.SendID(b.item, sel("setTitleView:"), wrap)
 	}
 	if !b.itemsSet || old.CanGoBack != c.CanGoBack || (c.CanGoBack && old.BackTitle != c.BackTitle) {
 		b.itemsSet = false
@@ -521,9 +523,9 @@ func (s *surface) configureScreen(v *view, c *driver.ScreenConfig) {
 	s.configureSearch(v, c)
 	b.refit = true
 	s.layoutBar(v)
-	v.native.Send(sel("bringSubviewToFront:"), b.bar)
+	ffi.SendID(v.native, sel("bringSubviewToFront:"), b.bar)
 	if b.searchBar != 0 {
-		v.native.Send(sel("bringSubviewToFront:"), b.searchBar)
+		ffi.SendID(v.native, sel("bringSubviewToFront:"), b.searchBar)
 	}
 	s.setSwipeBack(v)
 }
@@ -543,31 +545,31 @@ func (s *surface) setSplitItems(v *view) {
 	// UIKit draws a shown bar's back button from the item under the top one as it was set, and does not follow a later change of that item's title: the items are set again when the label changes, as when the screen below is renamed in another language.
 	if !b.itemsSet || b.backShown != back || (back && b.backTitle != title) {
 		b.itemsSet, b.backShown, b.backTitle = true, back, title
-		b.back.Send(sel("setTitle:"), apple.NSString(title))
+		ffi.SendID(b.back, sel("setTitle:"), apple.NSString(title))
 		items := []objc.ID{b.item}
 		if back {
 			items = []objc.ID{b.back, b.item}
 		}
-		array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+		array := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selNew)
 		for _, it := range items {
-			array.Send(sel("addObject:"), it)
+			ffi.SendID(array, sel("addObject:"), it)
 		}
-		b.bar.Send(sel("setItems:animated:"), array, false)
-		array.Send(selRelease)
+		ffi.SendIDBool(b.bar, sel("setItems:animated:"), array, false)
+		ffi.Send(array, selRelease)
 	}
 	button := s.splitButton(v)
 	if b.leftSet && b.button == button {
 		return
 	}
 	b.leftSet, b.button = true, button
-	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+	array := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selNew)
 	for _, it := range []objc.ID{button, b.left} {
 		if it != 0 {
-			array.Send(sel("addObject:"), it)
+			ffi.SendID(array, sel("addObject:"), it)
 		}
 	}
-	b.item.Send(sel("setLeftBarButtonItems:"), array)
-	array.Send(selRelease)
+	ffi.SendID(b.item, sel("setLeftBarButtonItems:"), array)
+	ffi.Send(array, selRelease)
 }
 
 // configureSearch attaches, updates, or tears down screen v's UISearchController
@@ -580,66 +582,66 @@ func (s *surface) configureSearch(v *view, c *driver.ScreenConfig) {
 	}
 	sc := c.Search
 	if b.searchController == 0 {
-		ctrl := objc.ID(apple.Class("UISearchController")).Send(selAlloc).Send(sel("initWithSearchResultsController:"), objc.ID(0))
-		ctrl.Send(sel("setObscuresBackgroundDuringPresentation:"), false)
-		ctrl.Send(sel("setHidesNavigationBarDuringPresentation:"), false)
-		bar := ctrl.Send(sel("searchBar"))
-		bar.Send(sel("setDelegate:"), searchDelegate)
+		ctrl := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("UISearchController")), selAlloc), sel("initWithSearchResultsController:"), objc.ID(0))
+		ffi.SendBool(ctrl, sel("setObscuresBackgroundDuringPresentation:"), false)
+		ffi.SendBool(ctrl, sel("setHidesNavigationBarDuringPresentation:"), false)
+		bar := ffi.GetID(ctrl, sel("searchBar"))
+		ffi.SendID(bar, sel("setDelegate:"), searchDelegate)
 		const minimalStyle = 2
-		bar.Send(sel("setSearchBarStyle:"), minimalStyle)
-		if apple.MsgBool(b.item, sel("respondsToSelector:"), uintptr(sel("setSearchController:"))) {
-			b.item.Send(sel("setSearchController:"), ctrl)
+		ffi.SendInt(bar, sel("setSearchBarStyle:"), minimalStyle)
+		if ffi.GetBoolOfUintptr(b.item, sel("respondsToSelector:"), uintptr(sel("setSearchController:"))) {
+			ffi.SendID(b.item, sel("setSearchController:"), ctrl)
 		}
-		if bar.Send(selSuperview) == 0 {
-			apple.Msg(v.native, selAddSubview, uintptr(bar))
+		if ffi.GetID(bar, selSuperview) == 0 {
+			ffi.SendID(v.native, selAddSubview, bar)
 		}
 		s.directTree(bar)
 		searchBars[bar] = v
 		b.searchController = ctrl
 		b.searchBar = bar
 	}
-	if apple.MsgBool(b.item, sel("respondsToSelector:"), uintptr(sel("setHidesSearchBarWhenScrolling:"))) {
-		b.item.Send(sel("setHidesSearchBarWhenScrolling:"), sc.HideWhenScrolling)
+	if ffi.GetBoolOfUintptr(b.item, sel("respondsToSelector:"), uintptr(sel("setHidesSearchBarWhenScrolling:"))) {
+		ffi.SendBool(b.item, sel("setHidesSearchBarWhenScrolling:"), sc.HideWhenScrolling)
 	}
 	if !sc.HideWhenScrolling {
 		b.searchCollapsed = false
 	}
 	bar := b.searchBar
-	bar.Send(sel("setPlaceholder:"), apple.NSString(sc.Placeholder))
-	bar.Send(sel("setAccessibilityIdentifier:"), apple.NSString(sc.TestID))
+	ffi.SendID(bar, sel("setPlaceholder:"), apple.NSString(sc.Placeholder))
+	ffi.SendID(bar, sel("setAccessibilityIdentifier:"), apple.NSString(sc.TestID))
 	tint := objc.ID(0)
 	if c.TintColor != 0 {
 		tint = uiColor(c.TintColor)
 	}
-	bar.Send(sel("setTintColor:"), tint)
-	if apple.GoString(bar.Send(sel("text"))) != sc.Text {
+	ffi.SendID(bar, sel("setTintColor:"), tint)
+	if apple.GoString(ffi.GetID(bar, sel("text"))) != sc.Text {
 		b.searchSyncing = true
-		bar.Send(sel("setText:"), apple.NSString(sc.Text))
+		ffi.SendID(bar, sel("setText:"), apple.NSString(sc.Text))
 		b.searchSyncing = false
 	}
 	if !slices.Equal(b.searchScopes, sc.Scopes) {
 		b.searchScopes = slices.Clone(sc.Scopes)
 		if len(sc.Scopes) == 0 {
-			bar.Send(sel("setShowsScopeBar:"), false)
-			bar.Send(sel("setScopeButtonTitles:"), objc.ID(0))
+			ffi.SendBool(bar, sel("setShowsScopeBar:"), false)
+			ffi.SendID(bar, sel("setScopeButtonTitles:"), objc.ID(0))
 		} else {
-			arr := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+			arr := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selNew)
 			for _, title := range sc.Scopes {
-				arr.Send(sel("addObject:"), apple.NSString(title))
+				ffi.SendID(arr, sel("addObject:"), apple.NSString(title))
 			}
-			bar.Send(sel("setScopeButtonTitles:"), arr)
-			bar.Send(sel("setShowsScopeBar:"), true)
-			arr.Send(selRelease)
+			ffi.SendID(bar, sel("setScopeButtonTitles:"), arr)
+			ffi.SendBool(bar, sel("setShowsScopeBar:"), true)
+			ffi.Send(arr, selRelease)
 		}
 	}
 	if idx := clampSearchScope(sc.SelectedScope, sc.Scopes); idx >= 0 {
-		if objc.Send[int](bar, sel("selectedScopeButtonIndex")) != idx {
+		if ffi.GetInt(bar, sel("selectedScopeButtonIndex")) != idx {
 			b.searchSyncing = true
-			bar.Send(sel("setSelectedScopeButtonIndex:"), idx)
+			ffi.SendInt(bar, sel("setSelectedScopeButtonIndex:"), idx)
 			b.searchSyncing = false
 		}
 	}
-	bar.Send(selSetHidden, c.HeaderHidden || b.searchCollapsed)
+	ffi.SendBool(bar, selSetHidden, c.HeaderHidden || b.searchCollapsed)
 }
 
 // clearSearch detaches and releases screen v's UISearchController, if any.
@@ -648,16 +650,16 @@ func (s *surface) clearSearch(v *view) {
 	if b == nil || b.searchController == 0 {
 		return
 	}
-	if apple.MsgBool(b.item, sel("respondsToSelector:"), uintptr(sel("setSearchController:"))) {
-		b.item.Send(sel("setSearchController:"), objc.ID(0))
+	if ffi.GetBoolOfUintptr(b.item, sel("respondsToSelector:"), uintptr(sel("setSearchController:"))) {
+		ffi.SendID(b.item, sel("setSearchController:"), objc.ID(0))
 	}
 	if b.searchBar != 0 {
 		delete(searchBars, b.searchBar)
-		b.searchBar.Send(sel("setDelegate:"), objc.ID(0))
-		b.searchBar.Send(selRemoveFromSuperview)
+		ffi.SendID(b.searchBar, sel("setDelegate:"), objc.ID(0))
+		ffi.Send(b.searchBar, selRemoveFromSuperview)
 		b.searchBar = 0
 	}
-	b.searchController.Send(selRelease)
+	ffi.Send(b.searchController, selRelease)
 	b.searchController = 0
 	b.searchHeight = 0
 	b.searchCollapsed = false
@@ -707,57 +709,57 @@ func (s *surface) styleBar(b *navBar, c *driver.ScreenConfig) {
 	if c.TintColor != 0 {
 		tint = uiColor(c.TintColor)
 	}
-	b.bar.Send(sel("setTintColor:"), tint)
+	ffi.SendID(b.bar, sel("setTintColor:"), tint)
 	if onTV() {
 		// tvOS refuses UINavigationBarAppearance but takes the title's attributes on the bar. Without them the title is in the system appearance's color, which need not show on the app's own background; without a TitleColor it goes back to that default.
 		attrs := headerTitleAttributes(c.TitleColor, c.TitleFont, false)
-		b.bar.Send(sel("setTitleTextAttributes:"), attrs)
+		ffi.SendID(b.bar, sel("setTitleTextAttributes:"), attrs)
 		return
 	}
 	if !c.HeaderTransparent && !(c.LargeTitle && !b.collapsed) && c.Background == 0 && c.TitleColor == 0 && fontIsZero(c.TitleFont) && fontIsZero(c.LargeTitleFont) && c.TintColor == 0 {
 		if defaultBarAppearance == 0 {
 			const systemChromeMaterial = 10
-			defaultBarAppearance = objc.ID(apple.Class("UINavigationBarAppearance")).Send(selNew)
-			defaultBarAppearance.Send(sel("configureWithDefaultBackground"))
-			defaultBarAppearance.Send(sel("setBackgroundEffect:"), objc.ID(apple.Class("UIBlurEffect")).Send(sel("effectWithStyle:"), systemChromeMaterial))
+			defaultBarAppearance = ffi.GetID(objc.ID(apple.Class("UINavigationBarAppearance")), selNew)
+			ffi.Send(defaultBarAppearance, sel("configureWithDefaultBackground"))
+			ffi.SendID(defaultBarAppearance, sel("setBackgroundEffect:"), ffi.GetIDOfInt(objc.ID(apple.Class("UIBlurEffect")), sel("effectWithStyle:"), systemChromeMaterial))
 		}
-		b.bar.Send(sel("setStandardAppearance:"), defaultBarAppearance)
-		b.bar.Send(sel("setScrollEdgeAppearance:"), defaultBarAppearance)
-		b.bar.Send(sel("setCompactAppearance:"), defaultBarAppearance)
+		ffi.SendID(b.bar, sel("setStandardAppearance:"), defaultBarAppearance)
+		ffi.SendID(b.bar, sel("setScrollEdgeAppearance:"), defaultBarAppearance)
+		ffi.SendID(b.bar, sel("setCompactAppearance:"), defaultBarAppearance)
 		return
 	}
-	a := objc.ID(apple.Class("UINavigationBarAppearance")).Send(selNew)
+	a := ffi.GetID(objc.ID(apple.Class("UINavigationBarAppearance")), selNew)
 	switch {
 	case c.HeaderTransparent, c.LargeTitle && !b.collapsed:
-		a.Send(sel("configureWithTransparentBackground"))
+		ffi.Send(a, sel("configureWithTransparentBackground"))
 	case c.Background != 0:
-		a.Send(sel("configureWithOpaqueBackground"))
-		a.Send(sel("setBackgroundColor:"), uiColor(c.Background))
+		ffi.Send(a, sel("configureWithOpaqueBackground"))
+		ffi.SendID(a, sel("setBackgroundColor:"), uiColor(c.Background))
 	default:
 		// From iOS 26 the default background has no blur of its own.
 		const systemChromeMaterial = 10
-		a.Send(sel("configureWithDefaultBackground"))
-		a.Send(sel("setBackgroundEffect:"), objc.ID(apple.Class("UIBlurEffect")).Send(sel("effectWithStyle:"), systemChromeMaterial))
+		ffi.Send(a, sel("configureWithDefaultBackground"))
+		ffi.SendID(a, sel("setBackgroundEffect:"), ffi.GetIDOfInt(objc.ID(apple.Class("UIBlurEffect")), sel("effectWithStyle:"), systemChromeMaterial))
 	}
 	if attrs := headerTitleAttributes(c.TitleColor, c.TitleFont, false); attrs != 0 {
-		a.Send(sel("setTitleTextAttributes:"), attrs)
+		ffi.SendID(a, sel("setTitleTextAttributes:"), attrs)
 	}
 	if attrs := headerTitleAttributes(c.TitleColor, c.LargeTitleFont, true); attrs != 0 {
-		a.Send(sel("setLargeTitleTextAttributes:"), attrs)
+		ffi.SendID(a, sel("setLargeTitleTextAttributes:"), attrs)
 	}
 	if c.TintColor != 0 {
 		// The back button's title takes the tint only through the
 		// appearance's button styles.
 		key := apple.Global(uikitPath, "NSForegroundColorAttributeName")
-		attrs := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), tint, key)
+		attrs := ffi.GetIDOfIDID(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), tint, key)
 		for _, part := range []string{"buttonAppearance", "backButtonAppearance"} {
-			a.Send(sel(part)).Send(sel("normal")).Send(sel("setTitleTextAttributes:"), attrs)
+			ffi.SendID(ffi.GetID(ffi.GetID(a, sel(part)), sel("normal")), sel("setTitleTextAttributes:"), attrs)
 		}
 	}
-	b.bar.Send(sel("setStandardAppearance:"), a)
-	b.bar.Send(sel("setScrollEdgeAppearance:"), a)
-	b.bar.Send(sel("setCompactAppearance:"), a)
-	a.Send(selRelease)
+	ffi.SendID(b.bar, sel("setStandardAppearance:"), a)
+	ffi.SendID(b.bar, sel("setScrollEdgeAppearance:"), a)
+	ffi.SendID(b.bar, sel("setCompactAppearance:"), a)
+	ffi.Send(a, selRelease)
 }
 
 // showLargeTitle sets whether bar b shows its large title.
@@ -768,8 +770,8 @@ func (s *surface) showLargeTitle(b *navBar) {
 	if large {
 		mode = always
 	}
-	b.item.Send(sel("setLargeTitleDisplayMode:"), mode)
-	b.bar.Send(sel("setPrefersLargeTitles:"), large)
+	ffi.SendInt(b.item, sel("setLargeTitleDisplayMode:"), mode)
+	ffi.SendBool(b.bar, sel("setPrefersLargeTitles:"), large)
 }
 
 // layoutBar places screen v's bar at the bottom of its header area: the
@@ -778,13 +780,13 @@ func (s *surface) showLargeTitle(b *navBar) {
 // its items and title view.
 func (s *surface) layoutBar(v *view) {
 	b := v.bar
-	w := objc.Send[apple.CGRect](v.native, selBounds).Size.Width
+	w := ffi.GetRect(v.native, selBounds).Size.Width
 	widthChanged := w != b.barWidth
 	if widthChanged {
 		b.barWidth = w
 		if tw := titleWraps[b.titleWrap]; tw != nil {
 			if tw.fills {
-				b.titleWrap.Send(sel("invalidateIntrinsicContentSize"))
+				ffi.Send(b.titleWrap, sel("invalidateIntrinsicContentSize"))
 			} else {
 				b.titleWidth = 0
 			}
@@ -792,26 +794,26 @@ func (s *surface) layoutBar(v *view) {
 	}
 	if !b.config.LargeTitle && (b.fit == 0 || widthChanged || b.refit) {
 		b.refit = false
-		if fit := objc.Send[apple.CGSize](b.bar, sel("sizeThatFits:"), apple.CGSize{Width: w}); fit.Height > 0 {
+		if fit := ffi.GetSizeOfSize(b.bar, sel("sizeThatFits:"), apple.CGSize{Width: w}); fit.Height > 0 {
 			b.fit = driver.Points(fit.Height)
 		}
 	}
 	top := s.barTop(v)
 	navH := s.barHeight(v)
-	b.bar.Send(selSetFrame, apple.Rect(0, float64(top), w, float64(navH)))
+	ffi.SendRect(b.bar, selSetFrame, apple.Rect(0, float64(top), w, float64(navH)))
 	if b.searchBar != 0 {
-		if fit := objc.Send[apple.CGSize](b.searchBar, sel("sizeThatFits:"), apple.CGSize{Width: w}); fit.Height > 0 {
+		if fit := ffi.GetSizeOfSize(b.searchBar, sel("sizeThatFits:"), apple.CGSize{Width: w}); fit.Height > 0 {
 			b.searchHeight = driver.Points(fit.Height)
 		} else if b.searchHeight == 0 {
 			b.searchHeight = defaultSearchBarHeight
 		}
 		hidden := b.config.HeaderHidden || b.searchCollapsed
-		b.searchBar.Send(selSetHidden, hidden)
+		ffi.SendBool(b.searchBar, selSetHidden, hidden)
 		h := float64(b.searchHeight)
 		if b.searchCollapsed {
 			h = 0
 		}
-		b.searchBar.Send(selSetFrame, apple.Rect(0, float64(top+navH), w, h))
+		ffi.SendRect(b.searchBar, selSetFrame, apple.Rect(0, float64(top+navH), w, h))
 	}
 	if bar := s.expandedBar(v); !b.config.HeaderHidden && bar != b.reported {
 		b.reported = bar
@@ -823,14 +825,14 @@ func (s *surface) layoutBar(v *view) {
 // reportScreenInsets reports EventScreenInsets for screen v from UIKit's safeAreaInsets and the measured header bar when they change.
 func (s *surface) reportScreenInsets(v *view) {
 	b := v.bar
-	if b == nil || v.viewStyle().Hidden || v.native.Send(sel("window")) == 0 {
+	if b == nil || v.viewStyle().Hidden || ffi.GetID(v.native, sel("window")) == 0 {
 		return
 	}
-	bounds := objc.Send[apple.CGRect](v.native, selBounds)
+	bounds := ffi.GetRect(v.native, selBounds)
 	if bounds.Size.Width <= 0 || bounds.Size.Height <= 0 {
 		return
 	}
-	in := objc.Send[edgeInsets](v.native, sel("safeAreaInsets"))
+	in := getEdgeInsets(v.native, sel("safeAreaInsets"))
 	got := driver.Edges{
 		Top:    driver.Points(in.Top),
 		Right:  driver.Points(in.Right),
@@ -912,7 +914,7 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 		return
 	}
 	var screen *view
-	for n := sv.native.Send(selSuperview); n != 0; n = n.Send(selSuperview) {
+	for n := ffi.GetID(sv.native, selSuperview); n != 0; n = ffi.GetID(n, selSuperview) {
 		if v := views[n]; v != nil && v.bar != nil {
 			screen = v
 			break
@@ -935,7 +937,7 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 	}
 	searchCollapsed := b.searchCollapsed
 	if hasHideSearch {
-		text := apple.GoString(b.searchBar.Send(sel("text")))
+		text := apple.GoString(ffi.GetID(b.searchBar, sel("text")))
 		searchCollapsed = searchBarCollapsed(true, b.searchEditing, text, scrolled, b.searchHeight)
 	}
 	if collapsed == b.collapsed && searchCollapsed == b.searchCollapsed {
@@ -949,9 +951,9 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 			s.styleBar(b, &b.config)
 		}
 		s.layoutBar(screen)
-		b.bar.Send(sel("layoutIfNeeded"))
+		ffi.Send(b.bar, sel("layoutIfNeeded"))
 	})
-	objc.ID(apple.Class("UIView")).Send(sel("animateWithDuration:animations:"), 0.25, animations)
+	ffi.SendFloatBlock(objc.ID(apple.Class("UIView")), sel("animateWithDuration:animations:"), 0.25, animations)
 	animations.Release()
 }
 
@@ -962,19 +964,18 @@ func (s *surface) rightItem(v *view, c *driver.ScreenConfig) objc.ID {
 	code, ok := systemItems[c.RightSystemItem]
 	if !ok || c.Right == 0 {
 		if b.system != 0 {
-			b.system.Send(selRelease)
+			ffi.Send(b.system, selRelease)
 			b.system, b.systemKind = 0, 0
 		}
 		return s.barItem(c.Right)
 	}
 	if b.systemKind != c.RightSystemItem {
 		if b.system != 0 {
-			b.system.Send(selRelease)
+			ffi.Send(b.system, selRelease)
 		}
 		// The screen's view is the target, which UIKit holds weakly; it
 		// outlives the button.
-		b.system = objc.ID(apple.Class("UIBarButtonItem")).Send(selAlloc).
-			Send(sel("initWithBarButtonSystemItem:target:action:"), code, v.native, selHeaderItem)
+		b.system = ffi.GetIDOfIntIDSel(ffi.GetID(objc.ID(apple.Class("UIBarButtonItem")), selAlloc), sel("initWithBarButtonSystemItem:target:action:"), code, v.native, selHeaderItem)
 		b.systemKind = c.RightSystemItem
 	}
 	return b.system
@@ -989,22 +990,22 @@ func (s *surface) symbolItems(v *view, c *driver.ScreenConfig) objc.ID {
 		return b.symbols
 	}
 	if b.symbols != 0 {
-		b.symbols.Send(selRelease)
+		ffi.Send(b.symbols, selRelease)
 	}
 	class := objc.ID(apple.Class("UIBarButtonItem"))
-	array := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+	array := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selNew)
 	lines := strings.Split(c.RightSymbols, "\n")
 	for i, line := range slices.Backward(lines) {
 		name, label, _ := strings.Cut(line, "\t")
-		image := objc.ID(apple.Class("UIImage")).Send(sel("systemImageNamed:"), apple.NSString(name))
+		image := ffi.GetIDOfID(objc.ID(apple.Class("UIImage")), sel("systemImageNamed:"), apple.NSString(name))
 		const plain = 0
-		item := class.Send(selAlloc).Send(sel("initWithImage:style:target:action:"), image, plain, v.native, selHeaderItem)
-		item.Send(sel("setTag:"), i)
-		item.Send(sel("setAccessibilityLabel:"), apple.NSString(label))
-		array.Send(sel("addObject:"), item)
-		item.Send(selRelease)
+		item := ffi.GetIDOfIDIntIDSel(ffi.GetID(class, selAlloc), sel("initWithImage:style:target:action:"), image, plain, v.native, selHeaderItem)
+		ffi.SendInt(item, sel("setTag:"), i)
+		ffi.SendID(item, sel("setAccessibilityLabel:"), apple.NSString(label))
+		ffi.SendID(array, sel("addObject:"), item)
+		ffi.Send(item, selRelease)
 		if i > 0 {
-			array.Send(sel("addObject:"), class.Send(sel("fixedSpaceItemOfWidth:"), 0.0))
+			ffi.SendID(array, sel("addObject:"), ffi.GetIDOfFloat(class, sel("fixedSpaceItemOfWidth:"), 0.0))
 		}
 	}
 	b.symbols, b.shownSymbols = array, c.RightSymbols
@@ -1029,7 +1030,7 @@ func headerItemPressed(self objc.ID, _ objc.SEL, sender objc.ID) {
 	if int(id) >= len(s.views) || s.views[id] == nil {
 		return
 	}
-	skip := objc.Send[int](sender, sel("tag"))
+	skip := ffi.GetInt(sender, sel("tag"))
 	if p := pressableAt(s.views[id].native, &skip); p != nil {
 		p.report(driver.Event{Kind: driver.EventPress, Index: -1})
 	}
@@ -1038,9 +1039,9 @@ func headerItemPressed(self objc.ID, _ objc.SEL, sender objc.ID) {
 // pressableAt returns the view under native, depth first, that takes presses
 // after *skip others.
 func pressableAt(native objc.ID, skip *int) *view {
-	subs := native.Send(sel("subviews"))
-	for i, n := 0, objc.Send[int](subs, sel("count")); i < n; i++ {
-		sub := subs.Send(sel("objectAtIndex:"), i)
+	subs := ffi.GetID(native, sel("subviews"))
+	for i, n := 0, ffi.GetInt(subs, sel("count")); i < n; i++ {
+		sub := ffi.GetIDOfInt(subs, sel("objectAtIndex:"), i)
 		if v := views[sub]; v != nil && v.native == sub && v.events.Has(driver.EventPress) {
 			if *skip == 0 {
 				return v
@@ -1061,8 +1062,8 @@ func (s *surface) barItem(id driver.NodeID) objc.ID {
 	if wrap == 0 {
 		return 0
 	}
-	item := objc.ID(apple.Class("UIBarButtonItem")).Send(selAlloc).Send(sel("initWithCustomView:"), wrap)
-	item.Send(sel("autorelease"))
+	item := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("UIBarButtonItem")), selAlloc), sel("initWithCustomView:"), wrap)
+	ffi.Send(item, sel("autorelease"))
 	return item
 }
 
@@ -1075,8 +1076,8 @@ func (s *surface) headerWrap(id driver.NodeID) objc.ID {
 	}
 	v := s.views[id]
 	if v.headerWrap == 0 {
-		v.headerWrap = objc.ID(apple.Class("UIView")).Send(selNew)
-		v.headerWrap.Send(selAddSubview, v.native)
+		v.headerWrap = ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
+		ffi.SendID(v.headerWrap, selAddSubview, v.native)
 	}
 	s.sizeHeaderWrap(v)
 	return v.headerWrap
@@ -1090,14 +1091,14 @@ func (s *surface) titleWrap(screen *view, id driver.NodeID, fills bool) objc.ID 
 	v := s.views[id]
 	var tw *titleWrapState
 	if v.headerWrap == 0 {
-		w := objc.ID(classTitleView).Send(selNew)
-		w.Send(sel("setTranslatesAutoresizingMaskIntoConstraints:"), false)
-		w.Send(selAddSubview, v.native)
+		w := ffi.GetID(objc.ID(classTitleView), selNew)
+		ffi.SendBool(w, sel("setTranslatesAutoresizingMaskIntoConstraints:"), false)
+		ffi.SendID(w, selAddSubview, v.native)
 		v.headerWrap = w
 		tw = &titleWrapState{view: v, screen: screen, fills: fills, size: v.frame.Size}
 		titleWraps[w] = tw
 		s.applyTitleWrapPriorities(w, fills)
-		w.Send(sel("invalidateIntrinsicContentSize"))
+		ffi.Send(w, sel("invalidateIntrinsicContentSize"))
 	} else {
 		tw = titleWraps[v.headerWrap]
 		if tw == nil {
@@ -1112,9 +1113,9 @@ func (s *surface) titleWrap(screen *view, id driver.NodeID, fills bool) objc.ID 
 				screen.bar.titleWidth = 0
 			}
 			s.applyTitleWrapPriorities(v.headerWrap, fills)
-			v.headerWrap.Send(sel("invalidateIntrinsicContentSize"))
-			if up := v.headerWrap.Send(selSuperview); up != 0 {
-				up.Send(selSetNeedsLayout)
+			ffi.Send(v.headerWrap, sel("invalidateIntrinsicContentSize"))
+			if up := ffi.GetID(v.headerWrap, selSuperview); up != 0 {
+				ffi.Send(up, selSetNeedsLayout)
 			}
 		}
 		s.sizeHeaderWrap(v)
@@ -1125,10 +1126,10 @@ func (s *surface) titleWrap(screen *view, id driver.NodeID, fills bool) objc.ID 
 func (s *surface) applyTitleWrapPriorities(w objc.ID, fills bool) {
 	const horizontal, vertical = 0, 1
 	hug, comp := titleWrapPriorities(fills)
-	w.Send(sel("setContentHuggingPriority:forAxis:"), hug, horizontal)
-	w.Send(sel("setContentCompressionResistancePriority:forAxis:"), comp, horizontal)
-	w.Send(sel("setContentHuggingPriority:forAxis:"), float32(750), vertical)
-	w.Send(sel("setContentCompressionResistancePriority:forAxis:"), float32(750), vertical)
+	ffi.SendFloat32Int(w, sel("setContentHuggingPriority:forAxis:"), hug, horizontal)
+	ffi.SendFloat32Int(w, sel("setContentCompressionResistancePriority:forAxis:"), comp, horizontal)
+	ffi.SendFloat32Int(w, sel("setContentHuggingPriority:forAxis:"), float32(750), vertical)
+	ffi.SendFloat32Int(w, sel("setContentCompressionResistancePriority:forAxis:"), float32(750), vertical)
 }
 
 func (s *surface) sizeHeaderWrap(v *view) {
@@ -1139,17 +1140,17 @@ func (s *surface) sizeHeaderWrap(v *view) {
 			return
 		}
 		tw.size = size
-		w.Send(sel("invalidateIntrinsicContentSize"))
-		if up := w.Send(selSuperview); up != 0 {
-			up.Send(selSetNeedsLayout)
+		ffi.Send(w, sel("invalidateIntrinsicContentSize"))
+		if up := ffi.GetID(w, selSuperview); up != 0 {
+			ffi.Send(up, selSetNeedsLayout)
 		}
 		return
 	}
-	f := objc.Send[apple.CGRect](w, sel("frame"))
-	w.Send(selSetFrame, apple.Rect(f.Origin.X, f.Origin.Y, float64(size.Width), float64(size.Height)))
-	w.Send(sel("invalidateIntrinsicContentSize"))
-	if up := w.Send(selSuperview); up != 0 {
-		up.Send(selSetNeedsLayout)
+	f := ffi.GetRect(w, sel("frame"))
+	ffi.SendRect(w, selSetFrame, apple.Rect(f.Origin.X, f.Origin.Y, float64(size.Width), float64(size.Height)))
+	ffi.Send(w, sel("invalidateIntrinsicContentSize"))
+	if up := ffi.GetID(w, selSuperview); up != 0 {
+		ffi.Send(up, selSetNeedsLayout)
 	}
 }
 
@@ -1160,12 +1161,11 @@ func (s *surface) setSwipeBack(v *view) {
 	b := v.bar
 	switch {
 	case want && b.edge == 0:
-		b.edge = objc.ID(apple.Class("UIScreenEdgePanGestureRecognizer")).Send(selAlloc).
-			Send(sel("initWithTarget:action:"), v.native, selEdgeSwipe)
-		v.native.Send(sel("addGestureRecognizer:"), b.edge)
-		b.edge.Send(selRelease)
+		b.edge = ffi.GetIDOfIDSel(ffi.GetID(objc.ID(apple.Class("UIScreenEdgePanGestureRecognizer")), selAlloc), sel("initWithTarget:action:"), v.native, selEdgeSwipe)
+		ffi.SendID(v.native, sel("addGestureRecognizer:"), b.edge)
+		ffi.Send(b.edge, selRelease)
 	case !want && b.edge != 0:
-		v.native.Send(sel("removeGestureRecognizer:"), b.edge)
+		ffi.SendID(v.native, sel("removeGestureRecognizer:"), b.edge)
 		b.edge = 0
 	}
 	if b.edge != 0 {
@@ -1174,13 +1174,13 @@ func (s *surface) setSwipeBack(v *view) {
 		if s.rtl {
 			edge = right
 		}
-		b.edge.Send(sel("setEdges:"), edge)
+		ffi.SendInt(b.edge, sel("setEdges:"), edge)
 	}
 }
 
 // screenBelow returns the screen under v in its stack.
 func (s *surface) screenBelow(v *view) *view {
-	up := v.native.Send(selSuperview)
+	up := ffi.GetID(v.native, selSuperview)
 	if up == 0 {
 		return nil
 	}
@@ -1249,7 +1249,7 @@ type stackChange struct {
 }
 
 // stackOf returns the stack screen v is in, or nil.
-func (s *surface) stackOf(v *view) *view { return views[v.native.Send(selSuperview)] }
+func (s *surface) stackOf(v *view) *view { return views[ffi.GetID(v.native, selSuperview)] }
 
 // touchStack notes that the batch changes the screens of stack, and the
 // screen it shows before the batch hides or deletes it.
@@ -1259,7 +1259,7 @@ func (s *surface) touchStack(stack *view) {
 	}
 	c := stackChange{stack: stack, was: s.tops[stack]}
 	sl := s.slides[stack]
-	if was := c.was; was != nil && (sl == nil || !sl.swipe) && s.views[was.id] == was && was.native.Send(selSuperview) == stack.children() {
+	if was := c.was; was != nil && (sl == nil || !sl.swipe) && s.views[was.id] == was && ffi.GetID(was.native, selSuperview) == stack.children() {
 		c.slides = true
 		for _, sub := range apple.Subviews(stack.children()) {
 			if sub == was.native {
@@ -1334,7 +1334,7 @@ func (s *surface) coverScreens(items []driver.MountItem) {
 // shows the screen again and lays it out.
 func (s *surface) covered(v *view) bool {
 	for _, c := range s.changes {
-		if c.slides && c.gone == 0 && (v == c.was || objc.Send[bool](v.native, sel("isDescendantOfView:"), c.was.native)) {
+		if c.slides && c.gone == 0 && (v == c.was || ffi.GetBoolOfID(v.native, sel("isDescendantOfView:"), c.was.native)) {
 			return true
 		}
 	}
@@ -1347,8 +1347,8 @@ func (s *surface) covered(v *view) bool {
 func (s *surface) keepScreen(v *view) bool {
 	for i := range s.changes {
 		if c := &s.changes[i]; c.was == v && c.slides && c.gone == 0 {
-			c.gone = v.native.Send(sel("retain"))
-			c.gone.Send(sel("setUserInteractionEnabled:"), false)
+			c.gone = ffi.GetID(v.native, sel("retain"))
+			ffi.SendBool(c.gone, sel("setUserInteractionEnabled:"), false)
 			return true
 		}
 	}
@@ -1359,7 +1359,7 @@ func (s *surface) keepScreen(v *view) bool {
 // which keeps its subviews until it goes.
 func (s *surface) inGone(native objc.ID) bool {
 	for _, c := range s.changes {
-		if c.gone != 0 && objc.Send[bool](native, sel("isDescendantOfView:"), c.gone) {
+		if c.gone != 0 && ffi.GetBoolOfID(native, sel("isDescendantOfView:"), c.gone) {
 			return true
 		}
 	}
@@ -1369,8 +1369,8 @@ func (s *surface) inGone(native objc.ID) bool {
 // dropGone takes a kept screen away.
 func dropGone(gone objc.ID) {
 	if gone != 0 {
-		gone.Send(selRemoveFromSuperview)
-		gone.Send(selRelease)
+		ffi.Send(gone, selRemoveFromSuperview)
+		ffi.Send(gone, selRelease)
 	}
 }
 
@@ -1388,7 +1388,7 @@ func (s *surface) slideScreens(c stackChange, now *view) bool {
 	// The screen it showed is still there, hidden, or gone.
 	var was *view
 	if c.gone == 0 {
-		if s.views[c.was.id] != c.was || c.was.native.Send(selSuperview) != c.stack.children() {
+		if s.views[c.was.id] != c.was || ffi.GetID(c.was.native, selSuperview) != c.stack.children() {
 			return false
 		}
 		was = c.was
@@ -1411,12 +1411,12 @@ func (s *surface) slideScreens(c stackChange, now *view) bool {
 		return false
 	}
 	if was != nil {
-		was.native.Send(selSetHidden, false)
+		ffi.SendBool(was.native, selSetHidden, false)
 	}
 	if top, below := s.slideViews(sl); pop {
-		c.stack.children().Send(selAddSubview, top)
+		ffi.SendID(c.stack.children(), selAddSubview, top)
 	} else {
-		c.stack.children().Send(selInsertBelow, below, now.native)
+		ffi.SendIDID(c.stack.children(), selInsertBelow, below, now.native)
 	}
 	s.startSlide(sl)
 	s.animateSlide(sl, from, to, slideSeconds)
@@ -1449,7 +1449,7 @@ func (s *surface) slideViews(sl *slide) (top, below objc.ID) {
 // slideWidth is how far the top screen of sl moves going off, negative
 // right to left.
 func (s *surface) slideWidth(sl *slide) float64 {
-	w := objc.Send[apple.CGRect](sl.stack.native, selBounds).Size.Width
+	w := ffi.GetRect(sl.stack.native, selBounds).Size.Width
 	if s.rtl {
 		return -w
 	}
@@ -1472,13 +1472,13 @@ func (s *surface) startSlide(sl *slide) {
 	s.slides[sl.stack] = sl
 	s.revisit()
 	sl.link = s.fullRateLink(sl.stack.native, selKeepRate)
-	sl.dim = objc.ID(apple.Class("UIView")).Send(selNew)
-	sl.dim.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("UIColor")).Send(sel("blackColor")))
-	sl.dim.Send(sel("setUserInteractionEnabled:"), false)
-	sl.dim.Send(sel("setAlpha:"), 0.0)
-	sl.dim.Send(selSetFrame, objc.Send[apple.CGRect](sl.stack.native, selBounds))
+	sl.dim = ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
+	ffi.SendID(sl.dim, sel("setBackgroundColor:"), ffi.GetID(objc.ID(apple.Class("UIColor")), sel("blackColor")))
+	ffi.SendBool(sl.dim, sel("setUserInteractionEnabled:"), false)
+	ffi.SendFloat(sl.dim, sel("setAlpha:"), 0.0)
+	ffi.SendRect(sl.dim, selSetFrame, ffi.GetRect(sl.stack.native, selBounds))
 	top, _ := s.slideViews(sl)
-	sl.stack.children().Send(selInsertBelow, sl.dim, top)
+	ffi.SendIDID(sl.stack.children(), selInsertBelow, sl.dim, top)
 }
 
 // placeSlide puts the top screen of sl a fraction p of the way off, as a
@@ -1489,34 +1489,34 @@ func (s *surface) placeSlide(sl *slide, p float64) {
 	if top == 0 || below == 0 {
 		return
 	}
-	top.Send(sel("setTransform:"), affineTransform{A: 1, D: 1, X: p * w})
-	below.Send(sel("setTransform:"), affineTransform{A: 1, D: 1, X: -(1 - p) * w * parallax})
-	sl.dim.Send(sel("setAlpha:"), (1-p)*dimmed)
+	sendAffineTransform(top, sel("setTransform:"), affineTransform{A: 1, D: 1, X: p * w})
+	sendAffineTransform(below, sel("setTransform:"), affineTransform{A: 1, D: 1, X: -(1 - p) * w * parallax})
+	ffi.SendFloat(sl.dim, sel("setAlpha:"), (1-p)*dimmed)
 }
 
 // animateSlide moves the top screen of sl from a fraction from of the
 // way off to to, then ends the slide. Core Animation moves the screens
 // over where the batches put them, so they keep changing as they slide.
 func (s *surface) animateSlide(sl *slide, from, to, seconds float64) {
-	sl.stack.native.Send(sel("setUserInteractionEnabled:"), false)
+	ffi.SendBool(sl.stack.native, sel("setUserInteractionEnabled:"), false)
 	w := s.slideWidth(sl)
 	top, below := s.slideViews(sl)
 	tx := objc.ID(apple.Class("CATransaction"))
-	tx.Send(sel("begin"))
+	ffi.Send(tx, sel("begin"))
 	done := objcblock.New(func(objc.Block) { s.endSlide(sl) })
-	tx.Send(sel("setCompletionBlock:"), done)
+	ffi.SendBlock(tx, sel("setCompletionBlock:"), done)
 	rate := s.screenRate()
 	if sl.fade {
 		// Off is transparent: the top screen fades in over the one below,
 		// or out of it.
 		slideLayer(top, "opacity", 1-from, 1-to, seconds, false, rate)
 	} else {
-		sl.dim.Send(sel("setAlpha:"), (1-to)*dimmed)
+		ffi.SendFloat(sl.dim, sel("setAlpha:"), (1-to)*dimmed)
 		slideLayer(top, "transform.translation.x", from*w, to*w, seconds, true, rate)
 		slideLayer(below, "transform.translation.x", -(1-from)*w*parallax, -(1-to)*w*parallax, seconds, true, rate)
 		slideLayer(sl.dim, "opacity", (1-from)*dimmed, (1-to)*dimmed, seconds, false, rate)
 	}
-	tx.Send(sel("commit"))
+	ffi.Send(tx, sel("commit"))
 	done.Release()
 }
 
@@ -1529,17 +1529,16 @@ func slideLayer(view objc.ID, key string, from, to, seconds float64, additive bo
 	}
 	number := objc.ID(apple.Class("NSNumber"))
 	c := driver.KeyboardCurve
-	anim := objc.ID(apple.Class("CABasicAnimation")).Send(sel("animationWithKeyPath:"), apple.NSString(key))
-	anim.Send(sel("setFromValue:"), number.Send(sel("numberWithDouble:"), from))
-	anim.Send(sel("setToValue:"), number.Send(sel("numberWithDouble:"), to))
-	anim.Send(sel("setAdditive:"), additive)
-	anim.Send(sel("setDuration:"), seconds)
-	anim.Send(sel("setTimingFunction:"), objc.ID(apple.Class("CAMediaTimingFunction")).Send(
-		sel("functionWithControlPoints::::"), c.X1, c.Y1, c.X2, c.Y2))
-	anim.Send(sel("setFillMode:"), apple.NSString("forwards"))
-	anim.Send(sel("setRemovedOnCompletion:"), false)
+	anim := ffi.GetIDOfID(objc.ID(apple.Class("CABasicAnimation")), sel("animationWithKeyPath:"), apple.NSString(key))
+	ffi.SendID(anim, sel("setFromValue:"), ffi.GetIDOfFloat(number, sel("numberWithDouble:"), from))
+	ffi.SendID(anim, sel("setToValue:"), ffi.GetIDOfFloat(number, sel("numberWithDouble:"), to))
+	ffi.SendBool(anim, sel("setAdditive:"), additive)
+	ffi.SendFloat(anim, sel("setDuration:"), seconds)
+	ffi.SendID(anim, sel("setTimingFunction:"), ffi.GetIDOfFloat32Float32Float32Float32(objc.ID(apple.Class("CAMediaTimingFunction")), sel("functionWithControlPoints::::"), c.X1, c.Y1, c.X2, c.Y2))
+	ffi.SendID(anim, sel("setFillMode:"), apple.NSString("forwards"))
+	ffi.SendBool(anim, sel("setRemovedOnCompletion:"), false)
 	apple.SetAnimationFrameRate(anim, rate)
-	view.Send(selLayer).Send(sel("addAnimation:forKey:"), anim, apple.NSString(slideKey))
+	ffi.SendIDID(ffi.GetID(view, selLayer), sel("addAnimation:forKey:"), anim, apple.NSString(slideKey))
 }
 
 // endSlide puts the screens of sl back in place; a swipe tells the core
@@ -1553,13 +1552,13 @@ func (s *surface) endSlide(sl *slide) {
 	if s.slides[sl.stack] == sl {
 		delete(s.slides, sl.stack)
 	}
-	sl.dim.Send(selRemoveFromSuperview)
-	sl.dim.Send(selRelease)
-	sl.stack.native.Send(sel("setUserInteractionEnabled:"), true)
+	ffi.Send(sl.dim, selRemoveFromSuperview)
+	ffi.Send(sl.dim, selRelease)
+	ffi.SendBool(sl.stack.native, sel("setUserInteractionEnabled:"), true)
 	top, below := s.slideViews(sl)
 	for _, n := range []objc.ID{top, below} {
 		if n != 0 {
-			n.Send(selLayer).Send(sel("removeAnimationForKey:"), apple.NSString(slideKey))
+			ffi.SendID(ffi.GetID(n, selLayer), sel("removeAnimationForKey:"), apple.NSString(slideKey))
 		}
 	}
 	dropGone(sl.gone)
@@ -1570,7 +1569,7 @@ func (s *surface) endSlide(sl *slide) {
 		// The screen it covered hides as the core has it.
 		for _, v := range []*view{sl.top, sl.below} {
 			if v != nil && s.views[v.id] == v {
-				v.native.Send(selSetHidden, v.viewStyle().Hidden)
+				ffi.SendBool(v.native, selSetHidden, v.viewStyle().Hidden)
 			}
 		}
 		s.revisit()
@@ -1579,9 +1578,9 @@ func (s *surface) endSlide(sl *slide) {
 	}
 	for _, v := range []*view{sl.top, sl.below} {
 		if s.views[v.id] == v {
-			v.native.Send(sel("setTransform:"), identity)
+			sendAffineTransform(v.native, sel("setTransform:"), identity)
 			// Until the core hides it too.
-			v.native.Send(selSetHidden, (v == sl.top) == sl.popped)
+			ffi.SendBool(v.native, selSetHidden, (v == sl.top) == sl.popped)
 		}
 	}
 	if sl.popped {
@@ -1602,7 +1601,7 @@ func edgeSwiped(self objc.ID, _ objc.SEL, r objc.ID) {
 		return
 	}
 	s, b := v.surface, v.bar
-	state := objc.Send[int](r, selState)
+	state := ffi.GetInt(r, selState)
 	if state == stateBegan {
 		b.slide = nil
 		stack, below := s.stackOf(v), s.screenBelow(v)
@@ -1611,7 +1610,7 @@ func edgeSwiped(self objc.ID, _ objc.SEL, r objc.ID) {
 		}
 		// The core lays the screen below out for the swipe to uncover.
 		s.engine.Dispatch(driver.Event{Kind: driver.EventBackStarted})
-		below.native.Send(selSetHidden, false)
+		ffi.SendBool(below.native, selSetHidden, false)
 		b.slide = &slide{stack: stack, top: v, below: below, swipe: true}
 		s.startSlide(b.slide)
 	}
@@ -1619,18 +1618,18 @@ func edgeSwiped(self objc.ID, _ objc.SEL, r objc.ID) {
 	if sl == nil || sl.ended {
 		return
 	}
-	up := self.Send(selSuperview)
-	w := objc.Send[apple.CGRect](self, selBounds).Size.Width
+	up := ffi.GetID(self, selSuperview)
+	w := ffi.GetRect(self, selBounds).Size.Width
 	sign := 1.0
 	if s.rtl {
 		sign = -1
 	}
-	p := min(max(objc.Send[apple.CGPoint](r, sel("translationInView:"), up).X*sign/max(w, 1), 0), 1)
+	p := min(max(ffi.GetPointOfID(r, sel("translationInView:"), up).X*sign/max(w, 1), 0), 1)
 	switch state {
 	case stateBegan, stateChanged:
 		s.placeSlide(sl, p)
 	case stateEnded, stateCancelled, stateFailed:
-		velocity := objc.Send[apple.CGPoint](r, sel("velocityInView:"), up).X * sign
+		velocity := ffi.GetPointOfID(r, sel("velocityInView:"), up).X * sign
 		sl.popped = state == stateEnded && (p > 1.0/3 || velocity > 500)
 		to := 0.0
 		if sl.popped {
@@ -1640,7 +1639,7 @@ func edgeSwiped(self objc.ID, _ objc.SEL, r objc.ID) {
 		top, below := s.slideViews(sl)
 		for _, n := range []objc.ID{top, below} {
 			if n != 0 {
-				n.Send(sel("setTransform:"), identity)
+				sendAffineTransform(n, sel("setTransform:"), identity)
 			}
 		}
 		s.animateSlide(sl, p, to, slideSeconds*max(math.Abs(to-p), 0.2))
@@ -1653,23 +1652,23 @@ func (v *view) isSheet() bool { return v.modal.Presentation != driver.ModalFullS
 // presentSheet presents modal v as a sheet over the top view controller.
 func (s *surface) presentSheet(v *view) {
 	c := v.modal
-	ctrl := objc.ID(classSheet).Send(selNew)
-	container := ctrl.Send(sel("view"))
-	container.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("UIColor")).Send(sel("systemBackgroundColor")))
-	container.Send(selAddSubview, v.native)
+	ctrl := ffi.GetID(objc.ID(classSheet), selNew)
+	container := ffi.GetID(ctrl, sel("view"))
+	ffi.SendID(container, sel("setBackgroundColor:"), ffi.GetID(objc.ID(apple.Class("UIColor")), sel("systemBackgroundColor")))
+	ffi.SendID(container, selAddSubview, v.native)
 	const pageSheet, formSheet = 1, 2
 	style := pageSheet
 	if c.Presentation == driver.ModalFormSheet {
 		style = formSheet
 	}
-	ctrl.Send(sel("setModalPresentationStyle:"), style)
+	ffi.SendInt(ctrl, sel("setModalPresentationStyle:"), style)
 	if c.Animation == driver.ModalFade {
 		const crossDissolve = 2
-		ctrl.Send(sel("setModalTransitionStyle:"), crossDissolve)
+		ffi.SendInt(ctrl, sel("setModalTransitionStyle:"), crossDissolve)
 	}
-	ctrl.Send(sel("setModalInPresentation:"), c.NoCloseOnSwipe)
-	ctrl.Send(sel("setModalPresentationCapturesStatusBarAppearance:"), true)
-	ctrl.Send(sel("presentationController")).Send(selSetDeleg, ctrl)
+	ffi.SendBool(ctrl, sel("setModalInPresentation:"), c.NoCloseOnSwipe)
+	ffi.SendBool(ctrl, sel("setModalPresentationCapturesStatusBarAppearance:"), true)
+	ffi.SendID(ffi.GetID(ctrl, sel("presentationController")), selSetDeleg, ctrl)
 	sh := &sheet{controller: ctrl}
 	v.sheet = sh
 	sheets[ctrl] = v
@@ -1684,7 +1683,7 @@ func (s *surface) presentSheet(v *view) {
 			s.engine.Dispatch(driver.Event{Kind: driver.EventModalShown, ID: id})
 		}
 	})
-	top.Send(sel("presentViewController:animated:completion:"), ctrl, c.Animation != driver.ModalNone, done)
+	ffi.SendIDBoolBlock(top, sel("presentViewController:animated:completion:"), ctrl, c.Animation != driver.ModalNone, done)
 	done.Release()
 }
 
@@ -1702,27 +1701,27 @@ func (s *surface) dismissSheet(v *view) {
 		id := v.id
 		// Through the presenter, which dismisses what this sheet presents
 		// too.
-		from := sh.controller.Send(sel("presentingViewController"))
+		from := ffi.GetID(sh.controller, sel("presentingViewController"))
 		if from == 0 {
 			s.engine.Dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: id})
 		} else {
 			done := objcblock.New(func(objc.Block) {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: id})
 			})
-			from.Send(sel("dismissViewControllerAnimated:completion:"), v.modal.Animation != driver.ModalNone, done)
+			ffi.SendBoolBlock(from, sel("dismissViewControllerAnimated:completion:"), v.modal.Animation != driver.ModalNone, done)
 			done.Release()
 		}
 	}
-	sh.controller.Send(selRelease)
+	ffi.Send(sh.controller, selRelease)
 }
 
 // sheetLaidOut reports the size UIKit gave sheet v and what of it the
 // system covers.
 func (s *surface) sheetLaidOut(v *view) {
 	sh := v.sheet
-	container := sh.controller.Send(sel("view"))
-	size := objc.Send[apple.CGRect](container, selBounds).Size
-	in := objc.Send[edgeInsets](container, sel("safeAreaInsets"))
+	container := ffi.GetID(sh.controller, sel("view"))
+	size := ffi.GetRect(container, selBounds).Size
+	in := getEdgeInsets(container, sel("safeAreaInsets"))
 	got := driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)}
 	insets := driver.Edges{Top: driver.Points(in.Top), Right: driver.Points(in.Right), Bottom: driver.Points(in.Bottom), Left: driver.Points(in.Left)}
 	if got == sh.size && insets == sh.insets {
@@ -1771,8 +1770,8 @@ func (s *surface) updateOrientations() {
 	}
 	s.oriented = live
 	for _, c := range []objc.ID{s.viewController(), s.topController()} {
-		if objc.Send[bool](c, sel("respondsToSelector:"), sel("setNeedsUpdateOfSupportedInterfaceOrientations")) {
-			c.Send(sel("setNeedsUpdateOfSupportedInterfaceOrientations"))
+		if ffi.GetBoolOfSel(c, sel("respondsToSelector:"), sel("setNeedsUpdateOfSupportedInterfaceOrientations")) {
+			ffi.Send(c, sel("setNeedsUpdateOfSupportedInterfaceOrientations"))
 		}
 	}
 	if s.requestedOrientation != 0 || s.previousOrientation != 0 {
@@ -1796,10 +1795,10 @@ func (s *surface) setStatusBar(c *driver.StatusBarConfig) {
 		// An embedding host's controller asks the view (NSGoView's
 		// preferredStatusBarStyle) if it forwards it.
 		invalidate := func(controller objc.ID) {
-			controller.Send(sel("setNeedsStatusBarAppearanceUpdate"))
+			ffi.Send(controller, sel("setNeedsStatusBarAppearanceUpdate"))
 			home := sel("setNeedsUpdateOfHomeIndicatorAutoHidden")
-			if homeChanged && objc.Send[bool](controller, sel("respondsToSelector:"), home) {
-				controller.Send(home)
+			if homeChanged && ffi.GetBoolOfSel(controller, sel("respondsToSelector:"), home) {
+				ffi.Send(controller, home)
 			}
 		}
 		invalidate(s.viewController())
@@ -1814,7 +1813,7 @@ func (s *surface) setStatusBar(c *driver.StatusBarConfig) {
 		return
 	}
 	block := objcblock.New(func(objc.Block) { update() })
-	objc.ID(apple.Class("UIView")).Send(sel("animateWithDuration:animations:"), 0.25, block)
+	ffi.SendFloatBlock(objc.ID(apple.Class("UIView")), sel("animateWithDuration:animations:"), 0.25, block)
 	block.Release()
 }
 
@@ -1832,18 +1831,18 @@ func headerTitleAttributes(color driver.Color, font driver.Font, large bool) obj
 	if color == 0 && font.IsZero() {
 		return 0
 	}
-	attrs := objc.ID(apple.Class("NSMutableDictionary")).Send(selNew)
-	attrs.Send(sel("autorelease"))
+	attrs := ffi.GetID(objc.ID(apple.Class("NSMutableDictionary")), selNew)
+	ffi.Send(attrs, sel("autorelease"))
 	if color != 0 {
-		attrs.Send(sel("setObject:forKey:"), uiColor(color), apple.Global(uikitPath, "NSForegroundColorAttributeName"))
+		ffi.SendIDID(attrs, sel("setObject:forKey:"), uiColor(color), apple.Global(uikitPath, "NSForegroundColorAttributeName"))
 	}
 	if !font.IsZero() {
 		style, size, weight := "UIFontTextStyleHeadline", float64(17), driver.FontWeightSemibold
 		if large {
 			style, size, weight = "UIFontTextStyleLargeTitle", 34, driver.FontWeightBold
 		}
-		preferred := objc.ID(apple.Class("UIFont")).Send(sel("preferredFontForTextStyle:"), apple.Global(uikitPath, style))
-		scale := objc.Send[float64](preferred, sel("pointSize")) / size
+		preferred := ffi.GetIDOfID(objc.ID(apple.Class("UIFont")), sel("preferredFontForTextStyle:"), apple.Global(uikitPath, style))
+		scale := ffi.GetFloat(preferred, sel("pointSize")) / size
 		if font.Size <= 0 {
 			font.Size = driver.Points(size)
 		}
@@ -1852,9 +1851,13 @@ func headerTitleAttributes(color driver.Color, font driver.Font, large bool) obj
 			font.Weight = weight
 		}
 		if ref := apple.Font(font); ref != 0 {
-			attrs.Send(sel("setObject:forKey:"), objc.ID(ref), apple.Global(uikitPath, "NSFontAttributeName"))
+			ffi.SendIDID(attrs, sel("setObject:forKey:"), objc.ID(ref), apple.Global(uikitPath, "NSFontAttributeName"))
 			apple.Release(ref)
 		}
 	}
 	return attrs
+}
+
+func sendAffineTransform(id objc.ID, sel objc.SEL, a0 affineTransform) {
+	ffi.SendDoubles6(id, sel, *(*ffi.Doubles6)(unsafe.Pointer(&a0)))
 }

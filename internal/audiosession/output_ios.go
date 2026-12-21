@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type bufferPreference struct{ seconds float64 }
@@ -42,10 +43,10 @@ func preferBuffer(p *bufferPreference, add bool) {
 	holders.Lock()
 	defer holders.Unlock()
 	withPool(func() {
-		shared := objc.ID(objc.GetClass("AVAudioSession")).Send(sel("sharedInstance"))
+		shared := ffi.GetID(objc.ID(ffi.GetClass("AVAudioSession")), sel("sharedInstance"))
 		if add {
 			if len(buffers.active) == 0 {
-				buffers.before = objc.Send[float64](shared, sel("preferredIOBufferDuration"))
+				buffers.before = ffi.GetFloat(shared, sel("preferredIOBufferDuration"))
 				buffers.active = make(map[*bufferPreference]bool)
 			}
 			buffers.active[p] = true
@@ -61,8 +62,8 @@ func preferBuffer(p *bufferPreference, add bool) {
 		if wanted == 0 {
 			wanted = buffers.before
 		}
-		if objc.Send[float64](shared, sel("preferredIOBufferDuration")) != wanted {
-			objc.Send[bool](shared, sel("setPreferredIOBufferDuration:error:"), wanted, objc.ID(0))
+		if ffi.GetFloat(shared, sel("preferredIOBufferDuration")) != wanted {
+			ffi.SendFloatID(shared, sel("setPreferredIOBufferDuration:error:"), wanted, objc.ID(0))
 		}
 	})
 }

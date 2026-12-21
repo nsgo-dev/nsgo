@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The surface's frame clock steps the native animation graph, the layout
@@ -49,12 +50,12 @@ func (s *surface) frameRateRange() apple.CAFrameRateRange {
 		return apple.CAFrameRateRange{Minimum: rate, Maximum: rate, Preferred: rate}
 	}
 	maximum := float32(60)
-	screen := s.window.Send(sel("screen"))
+	screen := ffi.GetID(s.window, sel("screen"))
 	if screen == 0 {
-		screen = objc.ID(apple.Class("NSScreen")).Send(sel("mainScreen"))
+		screen = ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("mainScreen"))
 	}
 	if screen != 0 {
-		if n := objc.Send[int](screen, sel("maximumFramesPerSecond")); n >= 1 {
+		if n := ffi.GetInt(screen, sel("maximumFramesPerSecond")); n >= 1 {
 			maximum = float32(n)
 		}
 	}
@@ -70,7 +71,7 @@ func (s *surface) applyFrameRate() {
 	}
 	rate := s.frameRateRange()
 	if rate != s.appliedRate {
-		s.link.Send(sel("setPreferredFrameRateRange:"), rate)
+		apple.SendCAFrameRateRange(s.link, sel("setPreferredFrameRateRange:"), rate)
 		s.appliedRate = rate
 	}
 }
@@ -90,22 +91,22 @@ func (s *surface) startTicking() {
 	if s.link != 0 {
 		// The window may have moved to another screen meanwhile.
 		s.applyFrameRate()
-		s.link.Send(sel("setPaused:"), false)
+		ffi.SendBool(s.link, sel("setPaused:"), false)
 		s.watch()
 		return
 	}
-	if objc.Send[bool](s.native, sel("respondsToSelector:"), sel("displayLinkWithTarget:selector:")) {
+	if ffi.GetBoolOfSel(s.native, sel("respondsToSelector:"), sel("displayLinkWithTarget:selector:")) {
 		// A link needs the view in a window: without one, the next mount
 		// asks again.
-		link := s.native.Send(sel("displayLinkWithTarget:selector:"), s.native, selTick)
+		link := ffi.GetIDOfIDSel(s.native, sel("displayLinkWithTarget:selector:"), s.native, selTick)
 		if link == 0 {
 			s.ticking = false
 			return
 		}
-		s.link = link.Send(sel("retain"))
+		s.link = ffi.GetID(link, sel("retain"))
 		s.appliedRate = apple.CAFrameRateRange{}
 		s.applyFrameRate()
-		s.link.Send(sel("addToRunLoop:forMode:"), mainLoop(), apple.CommonModes())
+		ffi.SendIDID(s.link, sel("addToRunLoop:forMode:"), mainLoop(), apple.CommonModes())
 		s.watch()
 		return
 	}
@@ -145,18 +146,17 @@ func (s *surface) publishPace() { s.fullRate.Store(s.ticking && s.pace == 0) }
 // repeating returns a retained timer that sends action to target every
 // interval seconds in the main run loop's common modes.
 func repeating(interval float64, target objc.ID, action objc.SEL) objc.ID {
-	t := objc.ID(apple.Class("NSTimer")).Send(sel("timerWithTimeInterval:target:selector:userInfo:repeats:"),
-		interval, target, action, objc.ID(0), true).Send(sel("retain"))
-	mainLoop().Send(sel("addTimer:forMode:"), t, apple.CommonModes())
+	t := ffi.GetID(ffi.GetIDOfFloatIDSelIDBool(objc.ID(apple.Class("NSTimer")), sel("timerWithTimeInterval:target:selector:userInfo:repeats:"), interval, target, action, objc.ID(0), true), sel("retain"))
+	ffi.SendIDID(mainLoop(), sel("addTimer:forMode:"), t, apple.CommonModes())
 	return t
 }
 
-func mainLoop() objc.ID { return objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")) }
+func mainLoop() objc.ID { return ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")) }
 
 func invalidate(t *objc.ID) {
 	if *t != 0 {
-		t.Send(sel("invalidate"))
-		t.Send(selRelease)
+		ffi.Send(*t, sel("invalidate"))
+		ffi.Send(*t, selRelease)
 		*t = 0
 	}
 }
@@ -178,7 +178,7 @@ func (s *surface) stopTicking() {
 	invalidate(&s.watcher)
 	invalidate(&s.stall)
 	if s.link != 0 {
-		s.link.Send(sel("setPaused:"), true)
+		ffi.SendBool(s.link, sel("setPaused:"), true)
 		return
 	}
 	invalidate(&s.timer)
@@ -215,8 +215,8 @@ func surfaceStallTick(self objc.ID, _ objc.SEL, _ objc.ID) {
 // framePeriod is the display link's period, or 60 Hz where there is none.
 func (s *surface) framePeriod() time.Duration {
 	if s.link != 0 {
-		stamp := apple.MsgFloat64(s.link, selTimestamp)
-		target := apple.MsgFloat64(s.link, selTargetTimestamp)
+		stamp := ffi.GetFloat(s.link, selTimestamp)
+		target := ffi.GetFloat(s.link, selTargetTimestamp)
 		if target > stamp {
 			return time.Duration((target - stamp) * float64(time.Second))
 		}
@@ -518,7 +518,7 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 		shown = v.drawnStyle()
 	}
 	if v.layer == 0 {
-		v.layer = objc.ID(apple.Msg(v.native, selLayer))
+		v.layer = ffi.GetID(v.native, selLayer)
 	}
 	wasBlocked := v.transformBlocksClip()
 	layer := v.layer
@@ -581,10 +581,10 @@ func (v *view) place(f driver.Bounds) {
 	v.layerGeom.SetSize(f.Size)
 	f.Origin.X += v.shift.X
 	f.Origin.Y += v.shift.Y
-	apple.MsgRect(v.native, selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y),
+	ffi.SendRect(v.native, selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y),
 		float64(f.Size.Width), float64(f.Size.Height)))
 	if v.layer == 0 {
-		v.layer = objc.ID(apple.Msg(v.native, selLayer))
+		v.layer = ffi.GetID(v.native, selLayer)
 	}
 	layer := v.layer
 	if tr := v.drawnStyle().Transform; tr != (driver.Transform{}) {

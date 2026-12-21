@@ -43,30 +43,30 @@ func testPictureInPictureComposite(t *testing.T, separateAudio bool) {
 	onMain(func() {
 		loadAVFoundation()
 		loadAVKit()
-		root = objc.ID(Class("CALayer")).Send(sel("new"))
-		root.Send(sel("setBounds:"), Rect(0, 0, 8, 8))
-		holder = objc.ID(Class("NSView")).Send(sel("alloc")).Send(sel("initWithFrame:"), Rect(0, 0, 8, 8))
-		holder.Send(sel("setWantsLayer:"), true)
-		root.Send(sel("addSublayer:"), holder.Send(sel("layer")))
+		root = ffi.GetID(objc.ID(Class("CALayer")), sel("new"))
+		ffi.SendRect(root, sel("setBounds:"), Rect(0, 0, 8, 8))
+		holder = ffi.GetIDOfRect(ffi.GetID(objc.ID(Class("NSView")), sel("alloc")), sel("initWithFrame:"), Rect(0, 0, 8, 8))
+		ffi.SendBool(holder, sel("setWantsLayer:"), true)
+		ffi.SendID(root, sel("addSublayer:"), ffi.GetID(holder, sel("layer")))
 		video = NewVideo(holder)
 		video.Dispatch = func(driver.Event) {}
 		video.frame.owner = &PictureInPicture{}
 		video.Configure(&config)
 		// UIKit removes the inline player view inside the detached tree.
-		video.View().Send(sel("removeFromSuperview"))
+		ffi.Send(video.View(), sel("removeFromSuperview"))
 		video.Seek(250 * time.Millisecond)
-		overlay := objc.ID(Class("CALayer")).Send(sel("new"))
-		overlay.Send(sel("setFrame:"), Rect(2, 2, 4, 4))
+		overlay := ffi.GetID(objc.ID(Class("CALayer")), sel("new"))
+		ffi.SendRect(overlay, sel("setFrame:"), Rect(2, 2, 4, 4))
 		red := ffi.ColorSRGB(1, 0, 0, 1)
-		overlay.Send(sel("setBackgroundColor:"), red)
+		ffi.SendUintptr(overlay, sel("setBackgroundColor:"), red)
 		Release(red)
-		root.Send(sel("addSublayer:"), overlay)
-		overlay.Send(sel("release"))
+		ffi.SendID(root, sel("addSublayer:"), overlay)
+		ffi.Send(overlay, sel("release"))
 	})
 	defer onMain(func() {
 		video.Close()
-		holder.Send(sel("release"))
-		root.Send(sel("release"))
+		ffi.Send(holder, sel("release"))
+		ffi.Send(root, sel("release"))
 	})
 	cm := load("/System/Library/Frameworks/CoreMedia.framework/CoreMedia")
 	var getPixels func(uintptr) uintptr
@@ -117,10 +117,10 @@ func testPictureInPictureComposite(t *testing.T, separateAudio bool) {
 		var position time.Duration
 		var reason string
 		onMain(func() {
-			item := video.player.Send(sel("currentItem"))
-			itemState = objc.Send[int](item, sel("status"))
+			item := ffi.GetID(video.player, sel("currentItem"))
+			itemState = ffi.GetInt(item, sel("status"))
 			position = video.position()
-			reason = GoString(item.Send(sel("error")).Send(sel("localizedDescription")))
+			reason = GoString(ffi.GetID(ffi.GetID(item, sel("error")), sel("localizedDescription")))
 		})
 		t.Fatalf("video BGRA = %v, want an opaque frame high in channel %d (item status %d, position %v, error %q)",
 			frame, channel, itemState, position, reason)
@@ -153,26 +153,26 @@ func TestPictureInPictureVideoSetHolderMovesFrameLayer(t *testing.T) {
 	onMain(func() {
 		loadAVFoundation()
 		loadAVKit()
-		root = objc.ID(Class("CALayer")).Send(sel("new"))
-		root.Send(sel("setBounds:"), Rect(0, 0, 8, 8))
-		holder = objc.ID(Class("NSView")).Send(sel("alloc")).Send(sel("initWithFrame:"), Rect(0, 0, 8, 8))
-		holder.Send(sel("setWantsLayer:"), true)
-		nextHolder = objc.ID(Class("NSView")).Send(sel("alloc")).Send(sel("initWithFrame:"), Rect(0, 0, 8, 8))
-		nextHolder.Send(sel("setWantsLayer:"), true)
-		root.Send(sel("addSublayer:"), nextHolder.Send(sel("layer")))
+		root = ffi.GetID(objc.ID(Class("CALayer")), sel("new"))
+		ffi.SendRect(root, sel("setBounds:"), Rect(0, 0, 8, 8))
+		holder = ffi.GetIDOfRect(ffi.GetID(objc.ID(Class("NSView")), sel("alloc")), sel("initWithFrame:"), Rect(0, 0, 8, 8))
+		ffi.SendBool(holder, sel("setWantsLayer:"), true)
+		nextHolder = ffi.GetIDOfRect(ffi.GetID(objc.ID(Class("NSView")), sel("alloc")), sel("initWithFrame:"), Rect(0, 0, 8, 8))
+		ffi.SendBool(nextHolder, sel("setWantsLayer:"), true)
+		ffi.SendID(root, sel("addSublayer:"), ffi.GetID(nextHolder, sel("layer")))
 		video = NewVideo(holder)
 		video.Dispatch = func(driver.Event) {}
 		video.frame.owner = owner
 		video.frame.wake = func() { wakes++ }
 		video.Configure(&driver.VideoConfig{Source: path, Paused: true, Muted: true, Rate: 1, ResizeMode: driver.Stretch, ProgressInterval: 100 * time.Millisecond})
-		video.View().Send(sel("removeFromSuperview"))
+		ffi.Send(video.View(), sel("removeFromSuperview"))
 		video.Seek(250 * time.Millisecond)
 	})
 	defer onMain(func() {
 		video.Close()
-		holder.Send(sel("release"))
-		nextHolder.Send(sel("release"))
-		root.Send(sel("release"))
+		ffi.Send(holder, sel("release"))
+		ffi.Send(nextHolder, sel("release"))
+		ffi.Send(root, sel("release"))
 	})
 	for deadline := time.Now().Add(6 * time.Second); time.Now().Before(deadline); {
 		var ready bool
@@ -191,7 +191,7 @@ func TestPictureInPictureVideoSetHolderMovesFrameLayer(t *testing.T) {
 			t.Fatal("video did not decode a PiP frame layer")
 		}
 		video.SetHolder(nextHolder)
-		moved = video.frame.layer.Send(sel("superlayer")) == nextHolder.Send(sel("layer"))
+		moved = ffi.GetID(video.frame.layer, sel("superlayer")) == ffi.GetID(nextHolder, sel("layer"))
 		owner.framePending = false
 		beforeWakes := wakes
 		video.SetPictureInPictureOwner(nil, nil)

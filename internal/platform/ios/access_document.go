@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A custom editor's field (core.Input.AccessibilityDocument) holds only what the keyboard needs, so VoiceOver reads the editor's document instead: the field's value is the document's text, its selection the document's, and its frame the editor's. Ranged reads, a range's text and bounds, go to a hidden text view mirroring the document (accessibilityTextInputResponder), never to the field's own UITextInput, which the keyboard uses; its rects come from the texts that show each range, as the document's runs say.
@@ -32,24 +33,24 @@ func documentAccess() []objc.MethodDef {
 	return []objc.MethodDef{
 		{Cmd: sel("accessibilityAttributedValue"), Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
 			if d := views[self].editorDocument(); d != nil {
-				return objc.ID(apple.Class("NSAttributedString")).Send(selAlloc).Send(sel("initWithString:"), apple.NSString(d.Text)).Send(sel("autorelease"))
+				return ffi.GetID(ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSAttributedString")), selAlloc), sel("initWithString:"), apple.NSString(d.Text)), sel("autorelease"))
 			}
-			return apple.SendSuper[objc.ID](self, cmd)
+			return apple.SuperGetID(self, cmd)
 		}},
 		{Cmd: sel("accessibilityFrame"), Fn: func(self objc.ID, cmd objc.SEL) apple.CGRect {
 			if v := views[self]; v.editorDocument() != nil && v.up != nil && v.up.native != 0 {
 				up := v.up.native
-				if r, ok := screenRect(up, objc.Send[apple.CGRect](up, selBounds)); ok {
+				if r, ok := screenRect(up, ffi.GetRect(up, selBounds)); ok {
 					return r
 				}
 			}
-			return apple.SendSuper[apple.CGRect](self, cmd)
+			return apple.SuperGetRect(self, cmd)
 		}},
 		{Cmd: sel("accessibilityTextInputResponder"), Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
 			v := views[self]
 			d := v.editorDocument()
 			if d == nil {
-				return apple.SendSuper[objc.ID](self, cmd)
+				return apple.SuperGetID(self, cmd)
 			}
 			return v.documentMirror(d)
 		}},
@@ -59,9 +60,9 @@ func documentAccess() []objc.MethodDef {
 				a, b := documentSelection(d)
 				return apple.NSRange{Location: uint(a), Length: uint(b - a)}
 			}
-			super := objc.ID(self.Send(sel("class"))).Send(sel("superclass"))
-			if objc.Send[bool](super, sel("instancesRespondToSelector:"), cmd) {
-				return apple.SendSuper[apple.NSRange](self, cmd)
+			super := ffi.GetID(objc.ID(ffi.GetID(self, sel("class"))), sel("superclass"))
+			if ffi.GetBoolOfSel(super, sel("instancesRespondToSelector:"), cmd) {
+				return apple.SuperGetRange(self, cmd)
 			}
 			return ownSelection(self)
 		}},
@@ -77,24 +78,24 @@ func documentSelection(d *driver.AccessibilityDocument) (int, int) {
 
 // ownSelection is a text input's selection, in UTF-16 units.
 func ownSelection(input objc.ID) apple.NSRange {
-	r := input.Send(sel("selectedTextRange"))
+	r := ffi.GetID(input, sel("selectedTextRange"))
 	if r == 0 {
 		return apple.NSRange{}
 	}
-	start := input.Send(sel("beginningOfDocument"))
-	a := objc.Send[int](input, sel("offsetFromPosition:toPosition:"), start, r.Send(sel("start")))
-	b := objc.Send[int](input, sel("offsetFromPosition:toPosition:"), start, r.Send(sel("end")))
+	start := ffi.GetID(input, sel("beginningOfDocument"))
+	a := ffi.GetIntOfIDID(input, sel("offsetFromPosition:toPosition:"), start, ffi.GetID(r, sel("start")))
+	b := ffi.GetIntOfIDID(input, sel("offsetFromPosition:toPosition:"), start, ffi.GetID(r, sel("end")))
 	return apple.NSRange{Location: uint(max(a, 0)), Length: uint(max(b-a, 0))}
 }
 
 // screenRect is r, in native's coordinates, on the screen.
 func screenRect(native objc.ID, r apple.CGRect) (apple.CGRect, bool) {
-	w := native.Send(sel("window"))
+	w := ffi.GetID(native, sel("window"))
 	if w == 0 {
 		return apple.CGRect{}, false
 	}
-	space := w.Send(sel("screen")).Send(sel("coordinateSpace"))
-	return objc.Send[apple.CGRect](native, sel("convertRect:toCoordinateSpace:"), r, space), true
+	space := ffi.GetID(ffi.GetID(w, sel("screen")), sel("coordinateSpace"))
+	return ffi.GetRectOfRectID(native, sel("convertRect:toCoordinateSpace:"), r, space), true
 }
 
 // documentMirror is v's hidden text view holding d's text and selection, made on first use.
@@ -105,16 +106,16 @@ func (v *view) documentMirror(d *driver.AccessibilityDocument) objc.ID {
 				if v := mirrors[self]; v != nil && v.input != nil && v.input.field != 0 {
 					return v.input.field
 				}
-				return apple.SendSuper[objc.ID](self, cmd)
+				return apple.SuperGetID(self, cmd)
 			}},
 			{Cmd: sel("selectionRectsForRange:"), Fn: func(self objc.ID, _ objc.SEL, r objc.ID) objc.ID {
-				array := objc.ID(apple.Class("NSMutableArray")).Send(selNew).Send(sel("autorelease"))
+				array := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selNew), sel("autorelease"))
 				rects := mirrorRects(self, r)
 				for i, rect := range rects {
-					sr := objc.ID(classSelectionRect).Send(selNew)
+					sr := ffi.GetID(objc.ID(classSelectionRect), selNew)
 					selectionRects[sr] = selectionRect{rect: rect, start: i == 0, end: i == len(rects)-1}
-					array.Send(sel("addObject:"), sr)
-					sr.Send(selRelease)
+					ffi.SendID(array, sel("addObject:"), sr)
+					ffi.Send(sr, selRelease)
 				}
 				return array
 			}},
@@ -132,16 +133,16 @@ func (v *view) documentMirror(d *driver.AccessibilityDocument) objc.ID {
 	}
 	in := v.input
 	if in.mirror == 0 {
-		in.mirror = objc.ID(classDocumentMirror).Send(selAlloc).Send(sel("initWithFrame:"), apple.CGRect{})
+		in.mirror = ffi.GetIDOfRect(ffi.GetID(objc.ID(classDocumentMirror), selAlloc), sel("initWithFrame:"), apple.CGRect{})
 		mirrors[in.mirror] = v
 	}
 	m := in.mirror
-	if in.mirrored != d.Text || objc.Send[int](m.Send(sel("text")), sel("length")) != driver.UTF16Len(d.Text) {
-		m.Send(sel("setText:"), apple.NSString(d.Text))
+	if in.mirrored != d.Text || ffi.GetInt(ffi.GetID(m, sel("text")), sel("length")) != driver.UTF16Len(d.Text) {
+		ffi.SendID(m, sel("setText:"), apple.NSString(d.Text))
 		in.mirrored = d.Text
 	}
 	a, b := documentSelection(d)
-	m.Send(sel("setSelectedRange:"), apple.NSRange{Location: uint(a), Length: uint(b - a)})
+	ffi.SendRange(m, sel("setSelectedRange:"), apple.NSRange{Location: uint(a), Length: uint(b - a)})
 	return m
 }
 
@@ -149,7 +150,7 @@ func (v *view) documentMirror(d *driver.AccessibilityDocument) objc.ID {
 func (in *input) dropMirror() {
 	if in.mirror != 0 {
 		delete(mirrors, in.mirror)
-		in.mirror.Send(selRelease)
+		ffi.Send(in.mirror, selRelease)
 		in.mirror, in.mirrored = 0, ""
 	}
 }
@@ -161,9 +162,9 @@ func mirrorRects(mirror, r objc.ID) []apple.CGRect {
 	if d == nil || r == 0 || v.input.field == 0 {
 		return nil
 	}
-	start := mirror.Send(sel("beginningOfDocument"))
-	a := objc.Send[int](mirror, sel("offsetFromPosition:toPosition:"), start, r.Send(sel("start")))
-	b := objc.Send[int](mirror, sel("offsetFromPosition:toPosition:"), start, r.Send(sel("end")))
+	start := ffi.GetID(mirror, sel("beginningOfDocument"))
+	a := ffi.GetIntOfIDID(mirror, sel("offsetFromPosition:toPosition:"), start, ffi.GetID(r, sel("start")))
+	b := ffi.GetIntOfIDID(mirror, sel("offsetFromPosition:toPosition:"), start, ffi.GetID(r, sel("end")))
 	return v.documentRects(d, driver.TextRange{Start: a, End: b}, v.input.field)
 }
 
@@ -184,10 +185,10 @@ func (v *view) documentRects(d *driver.AccessibilityDocument, r driver.TextRange
 				boxes = append(boxes, apple.BoundsRect(b))
 			}
 		} else {
-			boxes = append(boxes, objc.Send[apple.CGRect](t.native, selBounds))
+			boxes = append(boxes, ffi.GetRect(t.native, selBounds))
 		}
 		for _, b := range boxes {
-			out = append(out, objc.Send[apple.CGRect](to, sel("convertRect:fromView:"), b, t.native))
+			out = append(out, ffi.GetRectOfRectID(to, sel("convertRect:fromView:"), b, t.native))
 		}
 	}
 	return out

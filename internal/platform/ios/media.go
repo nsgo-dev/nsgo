@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The surface's frame clock, a CADisplayLink, steps the native animation
@@ -51,20 +52,19 @@ func (s *surface) startTicking() {
 	if s.link == 0 {
 		// A link needs the view in a window: without one, the next mount
 		// asks again.
-		link := objc.ID(apple.Class("CADisplayLink")).Send(sel("displayLinkWithTarget:selector:"), s.native, selTick)
+		link := ffi.GetIDOfIDSel(objc.ID(apple.Class("CADisplayLink")), sel("displayLinkWithTarget:selector:"), s.native, selTick)
 		if link == 0 {
 			s.ticking = false
 			return
 		}
-		s.link = link.Send(sel("retain"))
+		s.link = ffi.GetID(link, sel("retain"))
 		s.appliedRate, s.appliedFPS = apple.CAFrameRateRange{}, -1
 		s.applyFrameRate()
-		s.link.Send(sel("addToRunLoop:forMode:"), objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")),
-			apple.CommonModes())
+		ffi.SendIDID(s.link, sel("addToRunLoop:forMode:"), ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), apple.CommonModes())
 		return
 	}
 	s.applyFrameRate()
-	s.link.Send(sel("setPaused:"), false)
+	ffi.SendBool(s.link, sel("setPaused:"), false)
 }
 
 // fullRateLink starts a display link calling action on target that asks
@@ -73,25 +73,25 @@ func (s *surface) startTicking() {
 // animations and moves made from touches at 60 Hz. Stop it with
 // stopLink.
 func (s *surface) fullRateLink(target objc.ID, action objc.SEL) objc.ID {
-	link := objc.ID(apple.Class("CADisplayLink")).Send(sel("displayLinkWithTarget:selector:"), target, action)
+	link := ffi.GetIDOfIDSel(objc.ID(apple.Class("CADisplayLink")), sel("displayLinkWithTarget:selector:"), target, action)
 	rate := float32(max(s.screenRate(), 60))
-	link.Send(sel("setPreferredFrameRateRange:"), apple.CAFrameRateRange{Minimum: min(80, rate), Maximum: rate, Preferred: rate})
-	link.Send(sel("addToRunLoop:forMode:"), objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")), apple.CommonModes())
-	return link.Send(sel("retain"))
+	apple.SendCAFrameRateRange(link, sel("setPreferredFrameRateRange:"), apple.CAFrameRateRange{Minimum: min(80, rate), Maximum: rate, Preferred: rate})
+	ffi.SendIDID(link, sel("addToRunLoop:forMode:"), ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), apple.CommonModes())
+	return ffi.GetID(link, sel("retain"))
 }
 
 // stopLink stops and releases a link fullRateLink started.
 func stopLink(link objc.ID) {
-	link.Send(sel("invalidate"))
-	link.Send(selRelease)
+	ffi.Send(link, sel("invalidate"))
+	ffi.Send(link, selRelease)
 }
 
 func (s *surface) screenRate() int {
-	screen := s.window.Send(sel("screen"))
+	screen := ffi.GetID(s.window, sel("screen"))
 	if screen == 0 {
-		screen = objc.ID(apple.Class("UIScreen")).Send(sel("mainScreen"))
+		screen = ffi.GetID(objc.ID(apple.Class("UIScreen")), sel("mainScreen"))
 	}
-	return max(objc.Send[int](screen, sel("maximumFramesPerSecond")), 0)
+	return max(ffi.GetInt(screen, sel("maximumFramesPerSecond")), 0)
 }
 
 // applyFrameRate preserves the link's usual pace for native motion. A
@@ -119,10 +119,10 @@ func (s *surface) applyFrameRate() {
 	}
 	s.appliedRate, s.appliedFPS = rate, fps
 	if fps < 0 {
-		s.link.Send(sel("setPreferredFrameRateRange:"), rate)
+		apple.SendCAFrameRateRange(s.link, sel("setPreferredFrameRateRange:"), rate)
 	} else {
 		// A ProMotion iPhone otherwise defaults to 60 Hz.
-		s.link.Send(sel("setPreferredFramesPerSecond:"), fps)
+		ffi.SendInt(s.link, sel("setPreferredFramesPerSecond:"), fps)
 	}
 }
 
@@ -160,7 +160,7 @@ func (s *surface) stopTicking() {
 	if s.ticking {
 		s.ticking = false
 		s.publishPace()
-		s.link.Send(sel("setPaused:"), true)
+		ffi.SendBool(s.link, sel("setPaused:"), true)
 	}
 }
 
@@ -173,7 +173,7 @@ func surfaceTick(self objc.ID, _ objc.SEL, _ objc.ID) {
 func (s *surface) tick() {
 	defer s.reportGeometry()
 	if s.perf != nil {
-		s.perf.Vsync(time.Now(), time.Duration(apple.MsgFloat64(s.link, selDuration)*float64(time.Second)))
+		s.perf.Vsync(time.Now(), time.Duration(ffi.GetFloat(s.link, selDuration)*float64(time.Second)))
 		defer s.measuring(s.animator.Running() || len(s.motions) > 0 || len(s.transitions) > 0 || len(s.ghosts) > 0 || s.frameWanted.Load())()
 	}
 	now := s.clock()
@@ -385,7 +385,7 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 	drawn := outerLayerStyle(vs, v.tintLayer() != 0)
 	if v.holdClip(&drawn) {
 		// The holder clips the children: the view's own layer, its shadow and outline, stays unclipped.
-		v.native.Send(sel("setClipsToBounds:"), false)
+		ffi.SendBool(v.native, sel("setClipsToBounds:"), false)
 		drawn.Clip = false
 	}
 	if drawn.Animation.Active() && v.surface != nil && v.surface.motionReduced() {
@@ -398,7 +398,7 @@ func (v *view) styleLayer(vs *driver.ViewStyle, bound uint16) {
 		shown = v.drawnStyle()
 	}
 	if v.layer == 0 {
-		v.layer = objc.ID(apple.Msg(v.native, selLayer))
+		v.layer = ffi.GetID(v.native, selLayer)
 	}
 	wasBlocked := v.transformBlocksClip()
 	layer := v.layer
@@ -438,7 +438,7 @@ func (s *surface) layoutHost() apple.LayoutHost[*view] {
 			Place:  (*view).place, Restyle: (*view).restyle,
 			Now: s.clock, Tick: s.startTicking,
 			Start:   s.layoutStart,
-			Disable: func(v *view) { apple.Msg(v.native, sel("setUserInteractionEnabled:"), 0) },
+			Disable: func(v *view) { ffi.SendUintptr(v.native, sel("setUserInteractionEnabled:"), 0) },
 		}
 		s.layoutHostReady = true
 	} else {
@@ -470,17 +470,17 @@ func (v *view) place(f driver.Bounds) {
 	}
 	transformed := v.styled && v.drawnStyle().Transform != (driver.Transform{})
 	if !transformed && v.bar == nil && v.kind != driver.KindScroll {
-		apple.MsgRect(v.native, selSetFrame, apple.Rect(float64(f.Origin.X+v.shift.X), float64(f.Origin.Y+v.shift.Y),
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(float64(f.Origin.X+v.shift.X), float64(f.Origin.Y+v.shift.Y),
 			float64(f.Size.Width), float64(f.Size.Height)))
 	} else {
-		b := objc.Send[apple.CGRect](v.native, selBounds)
+		b := ffi.GetRect(v.native, selBounds)
 		b.Size = apple.CGSize{Width: float64(f.Size.Width), Height: float64(f.Size.Height)}
-		v.native.Send(sel("setBounds:"), b)
-		v.native.Send(sel("setCenter:"), apple.CGPoint{X: float64(f.Origin.X + v.shift.X + f.Size.Width/2),
+		ffi.SendRect(v.native, sel("setBounds:"), b)
+		ffi.SendPoint(v.native, sel("setCenter:"), apple.CGPoint{X: float64(f.Origin.X + v.shift.X + f.Size.Width/2),
 			Y: float64(f.Origin.Y + v.shift.Y + f.Size.Height/2)})
 	}
 	if v.layer == 0 {
-		v.layer = objc.ID(apple.Msg(v.native, selLayer))
+		v.layer = ffi.GetID(v.native, selLayer)
 	}
 	layer := v.layer
 	if transformed {
@@ -501,7 +501,7 @@ func (v *view) place(f driver.Bounds) {
 		v.split.follow(v)
 	}
 	if v.componentView != 0 {
-		apple.MsgRect(v.componentView, selSetFrame, apple.Rect(0, 0, float64(f.Size.Width), float64(f.Size.Height)))
+		ffi.SendRect(v.componentView, selSetFrame, apple.Rect(0, 0, float64(f.Size.Width), float64(f.Size.Height)))
 	}
 	v.sizeContent()
 	if resized && v.sc != nil {
@@ -531,7 +531,7 @@ func (v *view) place(f driver.Bounds) {
 	}
 	if field := v.surface.accessories[v.id]; field != nil && field.input != nil {
 		// A taller bar shows only once the keyboard asks for it again.
-		field.input.field.Send(sel("reloadInputViews"))
+		ffi.Send(field.input.field, sel("reloadInputViews"))
 	}
 }
 
@@ -630,8 +630,8 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 			native = objc.ID(h)
 		}
 		if native != 0 {
-			native.Send(selSetFrame, objc.Send[apple.CGRect](v.native, selBounds))
-			v.children().Send(selAddSubview, native)
+			ffi.SendRect(native, selSetFrame, ffi.GetRect(v.native, selBounds))
+			ffi.SendID(v.children(), selAddSubview, native)
 			v.componentView = native
 			s.directTree(native)
 		}
@@ -661,7 +661,7 @@ func (s *surface) setAccessory(v *view, id driver.NodeID) {
 	if id != 0 && int(id) < len(s.views) && s.views[id] != nil {
 		bar = s.views[id].native
 		const flexibleWidth = 2
-		bar.Send(sel("setAutoresizingMask:"), uint(flexibleWidth))
+		ffi.SendUint(bar, sel("setAutoresizingMask:"), uint(flexibleWidth))
 		s.views[id].layerGeom.ClearSize()
 		s.accessories[id] = v
 	}

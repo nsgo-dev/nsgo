@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Mouse drags pan the nearest view around the press that pans, once its
@@ -50,12 +51,12 @@ func (s *surface) screenPoint(at apple.CGPoint) (driver.Point, bool) {
 	if s.window == 0 {
 		return driver.Point{}, false
 	}
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-	if objc.Send[uint](screens, sel("count")) == 0 {
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+	if ffi.GetUint(screens, sel("count")) == 0 {
 		return driver.Point{}, false
 	}
-	primary := objc.Send[apple.CGRect](screens.Send(sel("objectAtIndex:"), uint(0)), sel("frame"))
-	sp := objc.Send[apple.CGPoint](s.window, sel("convertPointToScreen:"), at)
+	primary := ffi.GetRect(ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(0)), sel("frame"))
+	sp := ffi.GetPointOfPoint(s.window, sel("convertPointToScreen:"), at)
 	return driver.Point{
 		X: driver.Points(sp.X - primary.Origin.X),
 		Y: driver.Points(primary.Origin.Y + primary.Size.Height - sp.Y),
@@ -67,7 +68,7 @@ func (s *surface) screenPoint(at apple.CGPoint) (driver.Point, bool) {
 // feedback from a window moved between event creation and dispatch.
 func (s *surface) eventScreenPoint(event objc.ID, at apple.CGPoint) (driver.Point, bool) {
 	if event != 0 {
-		if cg := objc.Send[uintptr](event, selCGEvent); cg != 0 {
+		if cg := ffi.GetUintptr(event, selCGEvent); cg != 0 {
 			if loc := loadPointerLock().location; loc != nil {
 				p := loc(cg)
 				return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, true
@@ -80,7 +81,7 @@ func (s *surface) eventScreenPoint(event objc.ID, at apple.CGPoint) (driver.Poin
 // gestureView returns the nearest view from native up that follows
 // gestures of kind.
 func gestureView(native objc.ID, kind driver.EventKind) *view {
-	for n := native; n != 0; n = n.Send(selSuperview) {
+	for n := native; n != 0; n = ffi.GetID(n, selSuperview) {
 		if v := views[n]; v != nil && v.native == n && v.events.Has(kind) {
 			return v
 		}
@@ -97,7 +98,7 @@ func (s *surface) startPan(native, event objc.ID) {
 		return
 	}
 	t := &panTrack{view: v, start: eventLocation(event),
-		time: objc.Send[float64](event, selTimestamp)}
+		time: ffi.GetFloat(event, selTimestamp)}
 	if p := views[native]; p != nil && p.pressable() {
 		t.pressed = p
 	}
@@ -111,14 +112,14 @@ func mouseDragged(self objc.ID, cmd objc.SEL, event objc.ID) {
 		v.surface.touch(event, func(s *surface, p driver.Point) (driver.Event, bool) { return s.mouse.Move(p) })
 	}
 	if v == nil || v.surface.pan == nil {
-		apple.Super(self, cmd, event)
+		apple.SuperID(self, cmd, event)
 		return
 	}
 	t := v.surface.pan
 	at := eventLocation(event)
 	// Window points go up.
 	d := driver.Point{X: driver.Points(at.X - t.start.X), Y: driver.Points(t.start.Y - at.Y)}
-	now := objc.Send[float64](event, selTimestamp)
+	now := ffi.GetFloat(event, selTimestamp)
 	if dt := now - t.time; dt > 0 {
 		inst := driver.Point{X: (d.X - t.at.X) / driver.Points(dt), Y: (d.Y - t.at.Y) / driver.Points(dt)}
 		// Smoothed, so one uneven sample does not throw a flick.
@@ -169,7 +170,7 @@ func (s *surface) endPan(event objc.ID) bool {
 	}
 	velocity := t.velocity
 	// A drag that stopped before the release is no flick.
-	if objc.Send[float64](event, selTimestamp)-t.time > 0.05 {
+	if ffi.GetFloat(event, selTimestamp)-t.time > 0.05 {
 		velocity = driver.Point{}
 	}
 	at := apple.CGPoint{X: float64(t.start.X) + float64(t.at.X), Y: float64(t.start.Y) - float64(t.at.Y)}
@@ -232,8 +233,8 @@ type trackpadSample struct {
 
 func readTrackpad(event objc.ID) trackpadSample {
 	return trackpadSample{
-		phase: objc.Send[uint](event, sel("phase")),
-		time:  objc.Send[float64](event, selTimestamp),
+		phase: ffi.GetUint(event, sel("phase")),
+		time:  ffi.GetFloat(event, selTimestamp),
 		at:    eventLocation(event),
 	}
 }
@@ -241,9 +242,9 @@ func readTrackpad(event objc.ID) trackpadSample {
 // magnify follows a trackpad pinch: its scale is 1 plus the
 // magnification so far.
 func magnify(self objc.ID, cmd objc.SEL, event objc.ID) {
-	m := objc.Send[float64](event, sel("magnification"))
+	m := ffi.GetFloat(event, sel("magnification"))
 	if !magnifyAt(self, readTrackpad(event), m) {
-		apple.Super(self, cmd, event)
+		apple.SuperID(self, cmd, event)
 	}
 }
 
@@ -264,9 +265,9 @@ func rotate(self objc.ID, cmd objc.SEL, event objc.ID) {
 	if v := views[self]; v != nil {
 		defer v.surface.measuring(true)()
 	}
-	r := float64(objc.Send[float32](event, sel("rotation")))
+	r := float64(ffi.GetFloat32(event, sel("rotation")))
 	if !trackpad(self, readTrackpad(event), driver.EventRotation, 0, -r*math.Pi/180) {
-		apple.Super(self, cmd, event)
+		apple.SuperID(self, cmd, event)
 	}
 }
 

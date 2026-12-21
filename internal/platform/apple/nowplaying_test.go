@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 )
 
@@ -102,8 +103,8 @@ func TestNowPlayingMediaPlayer(t *testing.T) {
 		if _, err := loadOptional("/System/Library/Frameworks/AppKit.framework/AppKit"); err != nil {
 			t.Fatalf("load AppKit: %v", err)
 		}
-		pool := objc.ID(Class("NSAutoreleasePool")).Send(sel("new"))
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(Class("NSAutoreleasePool")), sel("new"))
+		defer ffi.Send(pool, sel("drain"))
 		p := loadMediaPlayer()
 		if p.info == 0 || p.commands == 0 {
 			t.Fatal("MediaPlayer centers are unavailable")
@@ -112,20 +113,20 @@ func TestNowPlayingMediaPlayer(t *testing.T) {
 		defer ClearNowPlaying(owner)
 		defer ClearNowPlaying(other)
 		makeVideo := func() (*Video, func()) {
-			holder := objc.ID(Class("NSView")).Send(sel("new"))
+			holder := ffi.GetID(objc.ID(Class("NSView")), sel("new"))
 			video := NewVideo(holder)
 			video.Dispatch = func(driver.Event) {}
 			video.Configure(&driver.VideoConfig{Source: src, Controls: true, Paused: true, Rate: 1, ProgressInterval: time.Second})
 			if video.View() == 0 {
-				holder.Send(selRelease)
+				ffi.Send(holder, selRelease)
 				t.Fatal("no AVPlayerView for controlled video")
 			}
-			return video, func() { video.Close(); holder.Send(selRelease) }
+			return video, func() { video.Close(); ffi.Send(holder, selRelease) }
 		}
 		before, closeBefore := makeVideo()
 		defer closeBefore()
 		updates := func(v *Video) bool {
-			return objc.Send[bool](v.View(), sel("updatesNowPlayingInfoCenter"))
+			return ffi.GetBool(v.View(), sel("updatesNowPlayingInfoCenter"))
 		}
 		if !updates(before) {
 			t.Fatal("a controlled video initially cannot publish")
@@ -154,22 +155,22 @@ func TestNowPlayingMediaPlayer(t *testing.T) {
 		}
 		ClearNowPlaying(other)
 		info := func(key objc.ID) objc.ID {
-			return p.info.Send(sel("nowPlayingInfo")).Send(sel("objectForKey:"), key)
+			return ffi.GetIDOfID(ffi.GetID(p.info, sel("nowPlayingInfo")), sel("objectForKey:"), key)
 		}
 		for key, want := range map[objc.ID]string{p.key.title: "Test Track", p.key.artist: "Test Artist", p.key.album: "Test Album"} {
 			if got := GoString(info(key)); got != want {
 				t.Errorf("metadata = %q, want %q", got, want)
 			}
 		}
-		if got := objc.Send[float64](info(p.key.elapsed), sel("doubleValue")); got < 10 || got > 4+2*time.Since(update.At).Seconds() {
+		if got := ffi.GetFloat(info(p.key.elapsed), sel("doubleValue")); got < 10 || got > 4+2*time.Since(update.At).Seconds() {
 			t.Errorf("elapsed playback time did not advance from its four-second starting position: %.2f", got)
 		}
-		if got := objc.Send[uint](p.info, sel("playbackState")); got != playbackPlaying {
+		if got := ffi.GetUint(p.info, sel("playbackState")); got != playbackPlaying {
 			t.Errorf("playbackState = %d, want playing", got)
 		}
 		for _, control := range nowPlaying.controls {
 			want := control.kind == driver.MediaPlay || control.kind == driver.MediaSeek
-			if enabled := objc.Send[bool](control.command, sel("isEnabled")); enabled != want || (control.token != 0) != want {
+			if enabled := ffi.GetBool(control.command, sel("isEnabled")); enabled != want || (control.token != 0) != want {
 				t.Errorf("command %d enabled = %t, want %t", control.kind, enabled, want)
 			}
 		}
@@ -185,17 +186,17 @@ func TestNowPlayingMediaPlayer(t *testing.T) {
 		if len(gotEvents) != 1 || gotEvents[0].Kind != driver.EventMediaCommand || gotEvents[0].Count != 1 {
 			t.Errorf("dispatched events = %+v, want one EventMediaCommand rev 1", gotEvents)
 		}
-		loop := objc.ID(Class("NSRunLoop")).Send(sel("currentRunLoop"))
+		loop := ffi.GetID(objc.ID(Class("NSRunLoop")), sel("currentRunLoop"))
 		for until := time.Now().Add(3 * time.Second); info(p.key.artwork) == 0 && time.Now().Before(until); {
-			date := objc.ID(Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-			loop.Send(sel("runUntilDate:"), date)
+			date := ffi.GetIDOfFloat(objc.ID(Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			ffi.SendID(loop, sel("runUntilDate:"), date)
 		}
 		art := info(p.key.artwork)
 		if art == 0 {
 			t.Fatal("the native info center never received artwork")
 		}
-		art.Send(sel("retain"))
-		defer art.Send(selRelease)
+		ffi.Send(art, sel("retain"))
+		defer ffi.Send(art, selRelease)
 		paused := *update
 		paused.At = time.Now()
 		paused.Info = driver.CloneNowPlaying(update.Info)
@@ -205,7 +206,7 @@ func TestNowPlayingMediaPlayer(t *testing.T) {
 		if got := info(p.key.artwork); got != art {
 			t.Errorf("changing playback replaced the artwork: got %v, want %v", got, art)
 		}
-		if got := objc.Send[float64](info(p.key.elapsed), sel("doubleValue")); got != 15 {
+		if got := ffi.GetFloat(info(p.key.elapsed), sel("doubleValue")); got != 15 {
 			t.Errorf("updated elapsed time = %v, want 15", got)
 		}
 		changed := *update
@@ -214,27 +215,27 @@ func TestNowPlayingMediaPlayer(t *testing.T) {
 		changed.HandlesCommands = false
 		SetNowPlaying(other, 1, &changed, dispatch)
 		ClearNowPlaying(owner)
-		if got := objc.Send[uint](p.info, sel("playbackState")); got != playbackPaused {
+		if got := ffi.GetUint(p.info, sel("playbackState")); got != playbackPaused {
 			t.Errorf("playbackState = %d, want paused", got)
 		}
-		if info(p.key.duration) != 0 || !objc.Send[bool](info(p.key.live), sel("boolValue")) {
+		if info(p.key.duration) != 0 || !ffi.GetBool(info(p.key.live), sel("boolValue")) {
 			t.Error("the new publication did not describe a live stream")
 		}
 		if info(p.key.artwork) != 0 {
 			t.Error("a new publication without artwork kept the old image")
 		}
 		for _, control := range nowPlaying.controls {
-			if control.token != 0 || objc.Send[bool](control.command, sel("isEnabled")) {
+			if control.token != 0 || ffi.GetBool(control.command, sel("isEnabled")) {
 				t.Errorf("command %d is enabled without a handler", control.kind)
 			}
 		}
 		requested := CGSize{Width: 8, Height: 4}
-		img := art.Send(sel("imageWithSize:"), requested)
-		if size := objc.Send[CGSize](img, sel("size")); img == 0 || size != requested {
+		img := ffi.GetIDOfSize(art, sel("imageWithSize:"), requested)
+		if size := ffi.GetSize(img, sel("size")); img == 0 || size != requested {
 			t.Errorf("retained artwork returned image %v size %v, want %v", img, size, requested)
 		}
 		ClearNowPlaying(other)
-		if p.info.Send(sel("nowPlayingInfo")) != 0 || objc.Send[uint](p.info, sel("playbackState")) != playbackStopped {
+		if ffi.GetID(p.info, sel("nowPlayingInfo")) != 0 || ffi.GetUint(p.info, sel("playbackState")) != playbackStopped {
 			t.Error("clearing left native metadata or the playback state")
 		}
 		if !updates(before) || !updates(after) {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Quick Look previews files in QLPreviewPanel, which takes its items from the controller it finds up the responder chain: the app delegate accepts control (quickLookControl) and hands the panel quickLookSource, which answers the files of the last request as NSURLs, which Quick Look previews themselves.
@@ -36,7 +37,7 @@ func registerQuickLook() {
 			return
 		}
 		// RegisterClass fails, and register panics, on a protocol the runtime does not have, so a QuickLookUI without it leaves Quick Look unavailable rather than stopping the app.
-		protocol := objc.GetProtocol("QLPreviewPanelDataSource")
+		protocol := ffi.GetProtocol("QLPreviewPanelDataSource")
 		if protocol == nil {
 			return
 		}
@@ -46,18 +47,18 @@ func registerQuickLook() {
 				if quickLookURLs == 0 {
 					return 0
 				}
-				return int(objc.Send[uint](quickLookURLs, sel("count")))
+				return int(ffi.GetUint(quickLookURLs, sel("count")))
 			},
 		}, {
 			Cmd: sel("previewPanel:previewItemAtIndex:"),
 			Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, index int) objc.ID {
-				if quickLookURLs == 0 || index < 0 || index >= int(objc.Send[uint](quickLookURLs, sel("count"))) {
+				if quickLookURLs == 0 || index < 0 || index >= int(ffi.GetUint(quickLookURLs, sel("count"))) {
 					return 0
 				}
-				return quickLookURLs.Send(sel("objectAtIndex:"), uint(index))
+				return ffi.GetIDOfUint(quickLookURLs, sel("objectAtIndex:"), uint(index))
 			},
 		}})
-		quickLookSource = objc.ID(class).Send(selNew)
+		quickLookSource = ffi.GetID(objc.ID(class), selNew)
 	})
 }
 
@@ -83,13 +84,13 @@ func quickLookControl() []objc.MethodDef {
 	}, {
 		Cmd: sel("beginPreviewPanelControl:"),
 		Fn: func(_ objc.ID, _ objc.SEL, panel objc.ID) {
-			panel.Send(sel("setDataSource:"), quickLookSource)
-			panel.Send(sel("setCurrentPreviewItemIndex:"), quickLookIndex)
+			ffi.SendID(panel, sel("setDataSource:"), quickLookSource)
+			ffi.SendInt(panel, sel("setCurrentPreviewItemIndex:"), quickLookIndex)
 		},
 	}, {
 		Cmd: sel("endPreviewPanelControl:"),
 		Fn: func(_ objc.ID, _ objc.SEL, panel objc.ID) {
-			panel.Send(sel("setDataSource:"), objc.ID(0))
+			ffi.SendID(panel, sel("setDataSource:"), objc.ID(0))
 		},
 	}}
 }
@@ -100,23 +101,23 @@ func quickLook(r *driver.QuickLookRequest) {
 		return
 	}
 	setQuickLookFiles(r)
-	panel := objc.ID(apple.Class("QLPreviewPanel")).Send(sel("sharedPreviewPanel"))
-	if objc.Send[bool](panel, sel("isVisible")) && panel.Send(sel("dataSource")) == quickLookSource {
-		panel.Send(sel("reloadData"))
-		panel.Send(sel("setCurrentPreviewItemIndex:"), quickLookIndex)
+	panel := ffi.GetID(objc.ID(apple.Class("QLPreviewPanel")), sel("sharedPreviewPanel"))
+	if ffi.GetBool(panel, sel("isVisible")) && ffi.GetID(panel, sel("dataSource")) == quickLookSource {
+		ffi.Send(panel, sel("reloadData"))
+		ffi.SendInt(panel, sel("setCurrentPreviewItemIndex:"), quickLookIndex)
 		return
 	}
-	panel.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+	ffi.SendID(panel, sel("makeKeyAndOrderFront:"), objc.ID(0))
 }
 
 // setQuickLookFiles makes r's files the ones quickLookSource answers, releasing the last request's.
 func setQuickLookFiles(r *driver.QuickLookRequest) {
-	urls := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
+	urls := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selNew)
 	for _, path := range r.Paths {
-		urls.Send(sel("addObject:"), objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(path)))
+		ffi.SendID(urls, sel("addObject:"), ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(path)))
 	}
 	if quickLookURLs != 0 {
-		quickLookURLs.Send(selRelease)
+		ffi.Send(quickLookURLs, selRelease)
 	}
 	quickLookURLs, quickLookIndex = urls, min(max(r.Index, 0), len(r.Paths)-1)
 }

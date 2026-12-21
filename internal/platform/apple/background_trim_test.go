@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestBackgroundTrimOncePerStay(t *testing.T) {
@@ -66,9 +67,9 @@ func TestEffectTrimReleasesPicturesButNotRunningTransitions(t *testing.T) {
 	if !loadMetal() {
 		t.Skip("no Metal device")
 	}
-	root := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer root.Send(selRelease)
-	root.Send(sel("setFrame:"), Rect(0, 0, 10, 10))
+	root := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(root, selRelease)
+	ffi.SendRect(root, sel("setFrame:"), Rect(0, 0, 10, 10))
 	take := func(p *Picture) {
 		t.Helper()
 		if !p.Take(root, 0, 0, 10, 10, 1, 0) {

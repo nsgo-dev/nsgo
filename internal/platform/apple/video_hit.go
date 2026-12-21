@@ -9,6 +9,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type videoHitTest struct {
@@ -31,11 +32,11 @@ func (v *Video) SampleHitTestAlpha() bool {
 	if a.output == 0 {
 		return false
 	}
-	at := objc.Send[cmTime](a.output, sel("itemTimeForHostTime:"), caCurrentMediaTime())
-	if !objc.Send[bool](a.output, sel("hasNewPixelBufferForItemTime:"), at) {
+	at := getCmTimeOfFloat(a.output, sel("itemTimeForHostTime:"), caCurrentMediaTime())
+	if !getBoolOfCmTime(a.output, sel("hasNewPixelBufferForItemTime:"), at) {
 		return false
 	}
-	buffer := objc.Send[uintptr](a.output, sel("copyPixelBufferForItemTime:itemTimeForDisplay:"), at, uintptr(0))
+	buffer := getUintptrOfCmTimeUintptr(a.output, sel("copyPixelBufferForItemTime:itemTimeForDisplay:"), at, uintptr(0))
 	if buffer == 0 {
 		return false
 	}
@@ -67,21 +68,21 @@ func (v *Video) SampleHitTestAlpha() bool {
 func (v *Video) makeHitTestOutput() {
 	a := &v.hitTest
 	a.tried = true
-	item := v.player.Send(sel("currentItem"))
-	tracks := item.Send(sel("asset")).Send(sel("tracksWithMediaType:"), NSString("vide"))
-	if objc.Send[uint](tracks, sel("count")) == 0 {
+	item := ffi.GetID(v.player, sel("currentItem"))
+	tracks := ffi.GetIDOfID(ffi.GetID(item, sel("asset")), sel("tracksWithMediaType:"), NSString("vide"))
+	if ffi.GetUint(tracks, sel("count")) == 0 {
 		return
 	}
-	track := tracks.Send(sel("objectAtIndex:"), uint(0))
-	if m := objc.Send[affine](track, sel("preferredTransform")); m != (affine{A: 1, D: 1}) {
+	track := ffi.GetIDOfUint(tracks, sel("objectAtIndex:"), uint(0))
+	if m := getAffine(track, sel("preferredTransform")); m != (affine{A: 1, D: 1}) {
 		return
 	}
 	pixelBuffersLoaded.Do(loadPixelBuffers)
-	format := objc.ID(Class("NSNumber")).Send(sel("numberWithUnsignedInt:"), pixelBGRA)
-	attributes := objc.ID(Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), format, objc.ID(cvPixelFormatKey))
-	output := objc.ID(Class("AVPlayerItemVideoOutput")).Send(sel("alloc")).Send(sel("initWithPixelBufferAttributes:"), attributes)
+	format := ffi.GetIDOfUint(objc.ID(Class("NSNumber")), sel("numberWithUnsignedInt:"), uint(pixelBGRA))
+	attributes := ffi.GetIDOfIDID(objc.ID(Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), format, objc.ID(cvPixelFormatKey))
+	output := ffi.GetIDOfID(ffi.GetID(objc.ID(Class("AVPlayerItemVideoOutput")), sel("alloc")), sel("initWithPixelBufferAttributes:"), attributes)
 	if output != 0 {
-		item.Send(sel("addOutput:"), output)
+		ffi.SendID(item, sel("addOutput:"), output)
 		a.item, a.output = item, output
 	}
 }
@@ -90,8 +91,8 @@ func (v *Video) makeHitTestOutput() {
 func (v *Video) ClearHitTestAlpha() {
 	a := &v.hitTest
 	if a.output != 0 {
-		a.item.Send(sel("removeOutput:"), a.output)
-		a.output.Send(sel("release"))
+		ffi.SendID(a.item, sel("removeOutput:"), a.output)
+		ffi.Send(a.output, sel("release"))
 	}
 	*a = videoHitTest{}
 }
@@ -103,11 +104,11 @@ func (v *Video) HitTestAlpha(p driver.Point) bool {
 	if len(a.pixels) == 0 || v.layer == 0 {
 		return true
 	}
-	fit := objc.Send[CGRect](v.layer, sel("videoRect"))
+	fit := ffi.GetRect(v.layer, sel("videoRect"))
 	if fit.Size.Width <= 0 || fit.Size.Height <= 0 {
 		return true
 	}
-	view := objc.Send[CGRect](v.holder, sel("bounds"))
+	view := ffi.GetRect(v.holder, sel("bounds"))
 	box := driver.Bounds{Size: driver.Size{Width: driver.Points(view.Size.Width), Height: driver.Points(view.Size.Height)}}
 	if !box.Contains(p) {
 		return false

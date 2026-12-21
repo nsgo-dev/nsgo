@@ -13,6 +13,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestPastePreservesGIF(t *testing.T) {
@@ -29,16 +30,16 @@ func TestPastePreservesGIF(t *testing.T) {
 	}
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		pb := ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("pasteboardWithUniqueName"))
 		if pb == 0 {
 			t.Fatal("could not open a unique pasteboard")
 		}
-		defer pb.Send(sel("releaseGlobally"))
+		defer ffi.Send(pb, sel("releaseGlobally"))
 		writeType := func(uti string, data []byte) {
 			t.Helper()
-			if !objc.Send[bool](pb, sel("setData:forType:"), apple.NSData(data), apple.NSString(uti)) {
+			if !ffi.GetBoolOfIDID(pb, sel("setData:forType:"), apple.NSData(data), apple.NSString(uti)) {
 				t.Fatalf("could not write %s to the pasteboard", uti)
 			}
 		}
@@ -49,7 +50,7 @@ func TestPastePreservesGIF(t *testing.T) {
 				t.Fatalf("paste did not report the original %s", mime)
 			}
 		}
-		pb.Send(sel("clearContents"))
+		ffi.Send(pb, sel("clearContents"))
 		writeType("public.png", still.Bytes())
 		checkPaste("image/png", still.Bytes())
 		writeType("com.compuserve.gif", animated.Bytes())

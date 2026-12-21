@@ -16,6 +16,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const (
@@ -184,7 +185,7 @@ func platformRequest(name string) int {
 	case driver.PermissionAccessibility:
 		var trusted bool
 		withString("AXTrustedCheckOptionPrompt", func(key objc.ID) {
-			options := class("NSDictionary").Send(sel("dictionaryWithObject:forKey:"), class("NSNumber").Send(sel("numberWithBool:"), true), key)
+			options := ffi.GetIDOfIDID(class("NSDictionary"), sel("dictionaryWithObject:forKey:"), ffi.GetIDOfBool(class("NSNumber"), sel("numberWithBool:"), true), key)
 			trusted = macOS.axIsProcessTrustedWithOptions(options)
 		})
 		return granted(trusted)

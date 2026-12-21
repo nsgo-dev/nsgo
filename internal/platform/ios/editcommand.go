@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // An input that asks for its context menus (EventContextMenu) has them in
@@ -21,7 +22,7 @@ import (
 func editMenuMethods() []objc.MethodDef {
 	menu := func(self objc.ID, cmd objc.SEL, editor objc.ID, r apple.NSRange, suggested objc.ID) objc.ID {
 		if v := views[self]; v != nil && v.input != nil && v.input.reportMenu(v) {
-			return objc.ID(apple.Class("UIMenu")).Send(sel("menuWithChildren:"), objc.ID(apple.Class("NSArray")).Send(sel("array")))
+			return ffi.GetIDOfID(objc.ID(apple.Class("UIMenu")), sel("menuWithChildren:"), ffi.GetID(objc.ID(apple.Class("NSArray")), sel("array")))
 		}
 		return 0 // UIKit's own
 	}
@@ -39,23 +40,23 @@ func (in *input) reportMenu(v *view) bool {
 	}
 	f := in.field
 	var rect apple.CGRect
-	if r := f.Send(sel("selectedTextRange")); r != 0 {
-		if objc.Send[bool](r, sel("isEmpty")) {
-			rect = objc.Send[apple.CGRect](f, sel("nsgoCaretRectForPosition:"), r.Send(sel("start")))
+	if r := ffi.GetID(f, sel("selectedTextRange")); r != 0 {
+		if ffi.GetBool(r, sel("isEmpty")) {
+			rect = ffi.GetRectOfID(f, sel("nsgoCaretRectForPosition:"), ffi.GetID(r, sel("start")))
 		} else {
-			rect = objc.Send[apple.CGRect](f, sel("firstRectForRange:"), r)
+			rect = ffi.GetRectOfID(f, sel("firstRectForRange:"), r)
 		}
 	}
 	at := apple.CGPoint{X: rect.Origin.X + rect.Size.Width/2, Y: rect.Origin.Y}
 	root := v.surface.native
-	for n := v.native; n != 0 && n != root; n = n.Send(selSuperview) {
+	for n := v.native; n != 0 && n != root; n = ffi.GetID(n, selSuperview) {
 		if m := views[n]; m != nil && m.native == n && m.kind == driver.KindModal {
 			root = n
 			break
 		}
 	}
-	p := objc.Send[apple.CGPoint](f, sel("convertPoint:toView:"), at, v.native)
-	page := objc.Send[apple.CGPoint](f, sel("convertPoint:toView:"), at, root)
+	p := ffi.GetPointOfPointID(f, sel("convertPoint:toView:"), at, v.native)
+	page := ffi.GetPointOfPointID(f, sel("convertPoint:toView:"), at, root)
 	v.report(driver.Event{Kind: driver.EventContextMenu, Point: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
 		Page: driver.Point{X: driver.Points(page.X), Y: driver.Points(page.Y)}, Count: uint32(in.edits())})
 	return true
@@ -80,15 +81,15 @@ func (in *input) edits() driver.EditAction {
 	set(driver.EditCopy, copies)
 	set(driver.EditCut, copies && editable)
 	if pb := generalPasteboard(); editable && pb != 0 {
-		has := objc.Send[bool](pb, sel("hasStrings"))
+		has := ffi.GetBool(pb, sel("hasStrings"))
 		if in.fs.Events.Has(driver.EventPaste) {
-			has = has || objc.Send[bool](pb, sel("hasImages")) || objc.Send[bool](pb, sel("hasURLs"))
+			has = has || ffi.GetBool(pb, sel("hasImages")) || ffi.GetBool(pb, sel("hasURLs"))
 		}
 		set(driver.EditPaste, has)
 	}
-	if um := in.field.Send(sel("undoManager")); um != 0 {
-		set(driver.EditUndo, editable && objc.Send[bool](um, sel("canUndo")))
-		set(driver.EditRedo, editable && objc.Send[bool](um, sel("canRedo")))
+	if um := ffi.GetID(in.field, sel("undoManager")); um != 0 {
+		set(driver.EditUndo, editable && ffi.GetBool(um, sel("canUndo")))
+		set(driver.EditRedo, editable && ffi.GetBool(um, sel("canRedo")))
 	}
 	set(driver.EditSelectAll, in.text() != "")
 	return acts
@@ -105,18 +106,18 @@ func (in *input) editCommand(act driver.EditAction) {
 	}
 	switch act {
 	case driver.EditUndo, driver.EditRedo:
-		um := in.field.Send(sel("undoManager"))
+		um := ffi.GetID(in.field, sel("undoManager"))
 		if um == 0 {
 			return
 		}
 		if act == driver.EditUndo {
-			um.Send(sel("undo"))
+			ffi.Send(um, sel("undo"))
 		} else {
-			um.Send(sel("redo"))
+			ffi.Send(um, sel("redo"))
 		}
 	default:
 		if s, ok := editSelectors[act]; ok {
-			in.field.Send(s, objc.ID(0))
+			ffi.SendID(in.field, s, objc.ID(0))
 		}
 	}
 }

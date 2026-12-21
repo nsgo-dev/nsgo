@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -68,20 +69,20 @@ func appleSignInDelegate() objc.Class {
 		appleSignInDelegateVal = func() objc.Class {
 			var protocols []*objc.Protocol
 			for _, name := range []string{"ASAuthorizationControllerDelegate", "ASAuthorizationControllerPresentationContextProviding"} {
-				if p := objc.GetProtocol(name); p != nil {
+				if p := ffi.GetProtocol(name); p != nil {
 					protocols = append(protocols, p)
 				}
 			}
 			return RegisterClass("NsgoAppleSignInDelegate", Class("NSObject"), protocols, []objc.MethodDef{
 				{Cmd: sel("authorizationController:didCompleteWithAuthorization:"), Fn: func(_ objc.ID, _ objc.SEL, controller, authorization objc.ID) {
 					ev := driver.Event{Kind: driver.EventSignInWithApple, Text: driver.AppleSignInFailed}
-					if c := authorization.Send(sel("credential")); c != 0 && objc.Send[bool](c, sel("isKindOfClass:"), Class("ASAuthorizationAppleIDCredential")) {
+					if c := ffi.GetID(authorization, sel("credential")); c != 0 && ffi.GetBoolOfClass(c, sel("isKindOfClass:"), Class("ASAuthorizationAppleIDCredential")) {
 						ev.Text, ev.Data = "", appleCredential(c)
 					}
 					finishAppleSignIn(controller, ev)
 				}},
 				{Cmd: sel("authorizationController:didCompleteWithError:"), Fn: func(_ objc.ID, _ objc.SEL, controller, err objc.ID) {
-					finishAppleSignIn(controller, driver.Event{Kind: driver.EventSignInWithApple, Text: appleSignInError(objc.Send[int](err, sel("code")))})
+					finishAppleSignIn(controller, driver.Event{Kind: driver.EventSignInWithApple, Text: appleSignInError(ffi.GetInt(err, sel("code")))})
 				}},
 				{Cmd: sel("presentationAnchorForAuthorizationController:"), Fn: func(_ objc.ID, _ objc.SEL, controller objc.ID) objc.ID {
 					appleSignIns.mu.Lock()
@@ -104,7 +105,7 @@ func HandleAppleSignIn(it *driver.MountItem, anchor objc.ID, dispatch func(drive
 		dispatch(driver.Event{Kind: driver.EventSignInWithApple, Count: id, Text: driver.AppleSignInUnavailable})
 		return
 	}
-	provider := objc.ID(Class("ASAuthorizationAppleIDProvider")).Send(sel("new"))
+	provider := ffi.GetID(objc.ID(Class("ASAuthorizationAppleIDProvider")), sel("new"))
 	if it.Kind == driver.ItemAppleCredentialState {
 		block := objcblock.New(func(_ objc.Block, state int, err objc.ID) {
 			ev := driver.Event{Kind: driver.EventSignInWithApple, Count: id}
@@ -113,33 +114,33 @@ func HandleAppleSignIn(it *driver.MountItem, anchor objc.ID, dispatch func(drive
 			} else if ev.Index = appleCredentialState(state); ev.Index == 0 {
 				ev.Text = driver.AppleSignInFailed
 			}
-			OnMain(func() { provider.Send(selRelease) })
+			OnMain(func() { ffi.Send(provider, selRelease) })
 			dispatch(ev)
 		})
-		provider.Send(sel("getCredentialStateForUserID:completion:"), NSString(it.Value), block)
+		ffi.SendIDBlock(provider, sel("getCredentialStateForUserID:completion:"), NSString(it.Value), block)
 		block.Release()
 		return
 	}
 	r := it.AppleSignIn()
-	request := provider.Send(sel("createRequest"))
-	scopes := objc.ID(Class("NSMutableArray")).Send(sel("array"))
+	request := ffi.GetID(provider, sel("createRequest"))
+	scopes := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("array"))
 	if r.FullName {
 		if s := Global(authenticationServicesPath, "ASAuthorizationScopeFullName"); s != 0 {
-			scopes.Send(sel("addObject:"), s)
+			ffi.SendID(scopes, sel("addObject:"), s)
 		}
 	}
 	if r.Email {
 		if s := Global(authenticationServicesPath, "ASAuthorizationScopeEmail"); s != 0 {
-			scopes.Send(sel("addObject:"), s)
+			ffi.SendID(scopes, sel("addObject:"), s)
 		}
 	}
-	request.Send(sel("setRequestedScopes:"), scopes)
+	ffi.SendID(request, sel("setRequestedScopes:"), scopes)
 	if r.Nonce != "" {
-		request.Send(sel("setNonce:"), NSString(r.Nonce))
+		ffi.SendID(request, sel("setNonce:"), NSString(r.Nonce))
 	}
-	requests := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), request)
-	controller := objc.ID(Class("ASAuthorizationController")).Send(sel("alloc")).Send(sel("initWithAuthorizationRequests:"), requests)
-	delegate := objc.ID(appleSignInDelegate()).Send(sel("new"))
+	requests := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), request)
+	controller := ffi.GetIDOfID(ffi.GetID(objc.ID(Class("ASAuthorizationController")), sel("alloc")), sel("initWithAuthorizationRequests:"), requests)
+	delegate := ffi.GetID(objc.ID(appleSignInDelegate()), sel("new"))
 	appleSignIns.mu.Lock()
 	if appleSignIns.byID == nil {
 		appleSignIns.byID = map[objc.ID]*appleSignIn{}
@@ -147,9 +148,9 @@ func HandleAppleSignIn(it *driver.MountItem, anchor objc.ID, dispatch func(drive
 	appleSignIns.byID[controller] = &appleSignIn{id: id, provider: provider, controller: controller, delegate: delegate, anchor: anchor, dispatch: dispatch}
 	appleSignIns.mu.Unlock()
 	// The controller holds its delegate and provider weakly; the entry keeps them until it answers.
-	controller.Send(sel("setDelegate:"), delegate)
-	controller.Send(sel("setPresentationContextProvider:"), delegate)
-	controller.Send(sel("performRequests"))
+	ffi.SendID(controller, sel("setDelegate:"), delegate)
+	ffi.SendID(controller, sel("setPresentationContextProvider:"), delegate)
+	ffi.Send(controller, sel("performRequests"))
 }
 
 // finishAppleSignIn answers the sign-in controller shows with ev, once, and lets its objects go.
@@ -165,22 +166,22 @@ func finishAppleSignIn(controller objc.ID, ev driver.Event) {
 	s.dispatch(ev)
 	// The controller is still calling its delegate: let both go after it returns.
 	OnMain(func() {
-		s.controller.Send(selRelease)
-		s.delegate.Send(selRelease)
-		s.provider.Send(selRelease)
+		ffi.Send(s.controller, selRelease)
+		ffi.Send(s.delegate, selRelease)
+		ffi.Send(s.provider, selRelease)
 	})
 }
 
 // appleCredential reads an ASAuthorizationAppleIDCredential; the token and the code are UTF-8 NSData, and the email and the name are there only on a first sign-in.
 func appleCredential(c objc.ID) *driver.AppleCredential {
 	out := &driver.AppleCredential{
-		User:              GoString(c.Send(sel("user"))),
-		IdentityToken:     string(Bytes(c.Send(sel("identityToken")))),
-		AuthorizationCode: string(Bytes(c.Send(sel("authorizationCode")))),
-		Email:             GoString(c.Send(sel("email"))),
+		User:              GoString(ffi.GetID(c, sel("user"))),
+		IdentityToken:     string(Bytes(ffi.GetID(c, sel("identityToken")))),
+		AuthorizationCode: string(Bytes(ffi.GetID(c, sel("authorizationCode")))),
+		Email:             GoString(ffi.GetID(c, sel("email"))),
 	}
-	if name := c.Send(sel("fullName")); name != 0 {
-		part := func(key string) string { return GoString(name.Send(sel(key))) }
+	if name := ffi.GetID(c, sel("fullName")); name != 0 {
+		part := func(key string) string { return GoString(ffi.GetID(name, sel(key))) }
 		out.GivenName, out.FamilyName, out.MiddleName = part("givenName"), part("familyName"), part("middleName")
 		out.NamePrefix, out.NameSuffix, out.Nickname = part("namePrefix"), part("nameSuffix"), part("nickname")
 	}

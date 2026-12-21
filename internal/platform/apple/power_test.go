@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestProcessPowerObservesFoundationNotifications(t *testing.T) {
@@ -22,10 +23,9 @@ func TestProcessPowerObservesFoundationNotifications(t *testing.T) {
 		var changes int
 		stop := ObserveProcessPower(func() { changes++ })
 		defer stop()
-		center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 		post := func(name string) {
-			center.Send(sel("postNotificationName:object:"), Global(foundationPath, name),
-				objc.ID(Class("NSProcessInfo")).Send(sel("processInfo")))
+			ffi.SendIDID(center, sel("postNotificationName:object:"), Global(foundationPath, name), ffi.GetID(objc.ID(Class("NSProcessInfo")), sel("processInfo")))
 		}
 		post("NSProcessInfoThermalStateDidChangeNotification")
 		post("NSProcessInfoPowerStateDidChangeNotification")

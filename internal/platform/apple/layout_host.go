@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // LayoutBatch tracks views inserted or retained by one animated commit.
@@ -91,17 +92,17 @@ func (host LayoutHost[V]) Match(v, old V, batch *LayoutBatch) {
 		return
 	}
 	native, previous := host.Native(v), host.Native(old)
-	parent := native.Send(layoutSuperview)
-	if parent == 0 || previous.Send(layoutSuperview) == 0 {
+	parent := ffi.GetID(native, layoutSuperview)
+	if parent == 0 || ffi.GetID(previous, layoutSuperview) == 0 {
 		return
 	}
-	r := objc.Send[CGRect](parent, sel("convertRect:fromView:"), objc.Send[CGRect](previous, selBounds), previous)
+	r := ffi.GetRectOfRectID(parent, sel("convertRect:fromView:"), ffi.GetRect(previous, selBounds), previous)
 	shift := host.Shift(v)
 	from := driver.Bounds{
 		Origin: driver.Point{X: driver.Points(r.Origin.X) - shift.X, Y: driver.Points(r.Origin.Y) - shift.Y},
 		Size:   driver.Size{Width: driver.Points(r.Size.Width), Height: driver.Points(r.Size.Height)},
 	}
-	previous.Send(selSetHidden, true)
+	ffi.SendBool(previous, selSetHidden, true)
 	m := host.motion(v)
 	m.Appear = nil
 	motion := driver.StartLayoutMotion(from, host.Frame(v), *batch.Animation.Update, host.Start(batch.Animation.Update))
@@ -117,17 +118,17 @@ func (host LayoutHost[V]) Vanish(v V, batch *LayoutBatch) bool {
 		return false
 	}
 	native := host.Native(v)
-	parent := native.Send(layoutSuperview)
+	parent := ffi.GetID(native, layoutSuperview)
 	if parent == 0 {
 		return false
 	}
-	for n := parent; n != 0; n = n.Send(layoutSuperview) {
+	for n := parent; n != 0; n = ffi.GetID(n, layoutSuperview) {
 		if batch.Deleted[n] {
 			return false
 		}
 	}
 	batch.Deleted[native] = true
-	native.Send(sel("retain"))
+	ffi.Send(native, sel("retain"))
 	if host.Disable != nil {
 		host.Disable(v)
 	}

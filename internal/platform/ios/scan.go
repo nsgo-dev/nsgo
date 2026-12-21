@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Scanning a code: an AVCaptureSession of the back camera whose AVCaptureMetadataOutput reads the kinds of code asked for, shown full screen in its AVCaptureVideoPreviewLayer under a navigation bar with the system's Cancel button, which UIKit words in the user's language.
@@ -58,26 +59,26 @@ func (s *surface) presentScanner(r driver.ScanRequest, id uint32) string {
 	if why != "" {
 		return why
 	}
-	delegate := objc.ID(classScanDelegate).Send(selNew)
-	output.Send(sel("setMetadataObjectsDelegate:queue:"), delegate, apple.MainQueue())
+	delegate := ffi.GetID(objc.ID(classScanDelegate), selNew)
+	ffi.SendIDID(output, sel("setMetadataObjectsDelegate:queue:"), delegate, apple.MainQueue())
 
-	controller := objc.ID(classScanController).Send(selNew)
-	defer controller.Send(selRelease)
-	view := controller.Send(sel("view"))
-	view.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("UIColor")).Send(sel("blackColor")))
-	preview := objc.ID(apple.Class("AVCaptureVideoPreviewLayer")).Send(sel("layerWithSession:"), session)
-	preview.Send(sel("setVideoGravity:"), apple.NSString("AVLayerVideoGravityResizeAspectFill"))
-	view.Send(sel("layer")).Send(sel("addSublayer:"), preview)
-	cancel := objc.ID(apple.Class("UIBarButtonItem")).Send(selAlloc).Send(sel("initWithBarButtonSystemItem:target:action:"), barButtonCancel, delegate, sel("cancel:"))
-	controller.Send(sel("navigationItem")).Send(sel("setLeftBarButtonItem:"), cancel)
-	cancel.Send(selRelease)
-	nav := objc.ID(apple.Class("UINavigationController")).Send(selAlloc).Send(sel("initWithRootViewController:"), controller)
-	nav.Send(sel("setModalPresentationStyle:"), presentationFullScreen)
+	controller := ffi.GetID(objc.ID(classScanController), selNew)
+	defer ffi.Send(controller, selRelease)
+	view := ffi.GetID(controller, sel("view"))
+	ffi.SendID(view, sel("setBackgroundColor:"), ffi.GetID(objc.ID(apple.Class("UIColor")), sel("blackColor")))
+	preview := ffi.GetIDOfID(objc.ID(apple.Class("AVCaptureVideoPreviewLayer")), sel("layerWithSession:"), session)
+	ffi.SendID(preview, sel("setVideoGravity:"), apple.NSString("AVLayerVideoGravityResizeAspectFill"))
+	ffi.SendID(ffi.GetID(view, sel("layer")), sel("addSublayer:"), preview)
+	cancel := ffi.GetIDOfIntIDSel(ffi.GetID(objc.ID(apple.Class("UIBarButtonItem")), selAlloc), sel("initWithBarButtonSystemItem:target:action:"), barButtonCancel, delegate, sel("cancel:"))
+	ffi.SendID(ffi.GetID(controller, sel("navigationItem")), sel("setLeftBarButtonItem:"), cancel)
+	ffi.Send(cancel, selRelease)
+	nav := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("UINavigationController")), selAlloc), sel("initWithRootViewController:"), controller)
+	ffi.SendInt(nav, sel("setModalPresentationStyle:"), presentationFullScreen)
 	// The bar sits over the camera's picture: dark, so its button reads in either appearance.
-	nav.Send(sel("setOverrideUserInterfaceStyle:"), interfaceStyleDark)
+	ffi.SendInt(nav, sel("setOverrideUserInterfaceStyle:"), interfaceStyleDark)
 	sc := &scan{s: s, id: id, r: r, output: output, nav: nav}
 	scans[delegate] = sc
-	s.topController().Send(sel("presentViewController:animated:completion:"), nav, true, objc.ID(0))
+	ffi.SendIDBoolID(s.topController(), sel("presentViewController:animated:completion:"), nav, true, objc.ID(0))
 	sc.stop = apple.StartScanCapture(session, nil)
 	return ""
 }
@@ -87,13 +88,13 @@ func registerScanner() {
 	classScanController = register("NsgoScanController", apple.Class("UIViewController"), nil, []objc.MethodDef{{
 		Cmd: sel("viewDidLayoutSubviews"),
 		Fn: func(self objc.ID, _ objc.SEL) {
-			view := self.Send(sel("view"))
-			bounds := objc.Send[apple.CGRect](view, selBounds)
-			apple.ForEach(view.Send(sel("layer")).Send(sel("sublayers")), func(l objc.ID) { l.Send(selSetFrame, bounds) })
+			view := ffi.GetID(self, sel("view"))
+			bounds := ffi.GetRect(view, selBounds)
+			apple.ForEach(ffi.GetID(ffi.GetID(view, sel("layer")), sel("sublayers")), func(l objc.ID) { ffi.SendRect(l, selSetFrame, bounds) })
 		},
 	}})
 	var protocols []*objc.Protocol
-	if p := objc.GetProtocol("AVCaptureMetadataOutputObjectsDelegate"); p != nil {
+	if p := ffi.GetProtocol("AVCaptureMetadataOutputObjectsDelegate"); p != nil {
 		protocols = append(protocols, p)
 	}
 	classScanDelegate = register("NsgoScanDelegate", apple.Class("NSObject"), protocols, []objc.MethodDef{{
@@ -121,12 +122,12 @@ func endScan(delegate objc.ID, code *driver.ScannedCode) {
 	}
 	delete(scans, delegate)
 	// No more codes come to the delegate, which goes now.
-	sc.output.Send(sel("setMetadataObjectsDelegate:queue:"), objc.ID(0), objc.ID(0))
-	sc.output.Send(selRelease)
+	ffi.SendIDID(sc.output, sel("setMetadataObjectsDelegate:queue:"), objc.ID(0), objc.ID(0))
+	ffi.Send(sc.output, selRelease)
 	sc.stop()
-	sc.nav.Send(sel("dismissViewControllerAnimated:completion:"), true, objc.ID(0))
-	sc.nav.Send(selRelease)
-	delegate.Send(selRelease)
+	ffi.SendBoolID(sc.nav, sel("dismissViewControllerAnimated:completion:"), true, objc.ID(0))
+	ffi.Send(sc.nav, selRelease)
+	ffi.Send(delegate, selRelease)
 	ev := driver.Event{Kind: driver.EventPick, Count: sc.id}
 	if code != nil {
 		ev.Data = code

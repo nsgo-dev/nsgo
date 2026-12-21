@@ -14,47 +14,46 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A window made transparent is borderless and clear, still takes the keyboard and Close's Cmd+W and keeps its content's size; made framed again it has its title bar and opaque background back. Off the taskbar it is out of the Window menu and Cmd+`. Its environment reports both, and a panel's neither, and says whether the window is transparent now.
 func TestTransparentWindow(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable|styleMiniaturizable|styleResizable), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable|styleMiniaturizable|styleResizable), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 160, Height: 100}, false)
 		s.window, s.id = window, 1
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		// Torn down on the main queue, as destroy does: setTransparent(false) lays the title bar out again in a block applyTitleBar queues there, which sends to this window when a later test runs the main run loop. Released now, the window is gone by then and that block messages freed memory. newSurface registered the surface too; left in surfaces, a later window allocated at this window's address would be taken for it.
 		defer apple.OnMain(func() {
 			delete(surfaces, s)
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		})
 		content := func() apple.CGSize {
-			return objc.Send[apple.CGRect](window, sel("contentRectForFrameRect:"), objc.Send[apple.CGRect](window, sel("frame"))).Size
+			return ffi.GetRectOfRect(window, sel("contentRectForFrameRect:"), ffi.GetRect(window, sel("frame"))).Size
 		}
 		size := content()
 
 		s.setTransparent(true)
-		if mask := objc.Send[uint](window, selStyleMask); mask&(styleTitled|styleClosable) != 0 {
+		if mask := ffi.GetUint(window, selStyleMask); mask&(styleTitled|styleClosable) != 0 {
 			t.Errorf("a transparent window has style mask %#x; want it borderless", mask)
 		}
-		if objc.Send[bool](window, sel("isOpaque")) {
+		if ffi.GetBool(window, sel("isOpaque")) {
 			t.Error("a transparent window is opaque")
 		}
-		if !objc.Send[bool](window, sel("canBecomeKeyWindow")) {
+		if !ffi.GetBool(window, sel("canBecomeKeyWindow")) {
 			t.Error("a transparent window cannot take the keyboard")
 		}
-		closeItem := objc.ID(apple.Class("NSMenuItem")).Send(selAlloc).Send(sel("initWithTitle:action:keyEquivalent:"),
-			apple.NSString("Close"), sel("performClose:"), apple.NSString("w"))
-		defer closeItem.Send(selRelease)
-		if !objc.Send[bool](window, sel("validateMenuItem:"), closeItem) {
+		closeItem := ffi.GetIDOfIDSelID(ffi.GetID(objc.ID(apple.Class("NSMenuItem")), selAlloc), sel("initWithTitle:action:keyEquivalent:"), apple.NSString("Close"), sel("performClose:"), apple.NSString("w"))
+		defer ffi.Send(closeItem, selRelease)
+		if !ffi.GetBoolOfID(window, sel("validateMenuItem:"), closeItem) {
 			t.Error("a transparent window disables Close and Cmd+W")
 		}
 		if got := content(); got != size {
@@ -68,10 +67,10 @@ func TestTransparentWindow(t *testing.T) {
 		}
 
 		s.setTransparent(false)
-		if mask := objc.Send[uint](window, selStyleMask); mask&styleTitled == 0 {
+		if mask := ffi.GetUint(window, selStyleMask); mask&styleTitled == 0 {
 			t.Errorf("a framed window has style mask %#x; want it titled", mask)
 		}
-		if !objc.Send[bool](window, sel("isOpaque")) {
+		if !ffi.GetBool(window, sel("isOpaque")) {
 			t.Error("a framed window is not opaque")
 		}
 		if got := content(); got != size {
@@ -91,11 +90,11 @@ func TestTransparentWindow(t *testing.T) {
 		s.kind = driver.SurfaceWindow
 
 		s.setSkipTaskbar(true)
-		if !objc.Send[bool](window, sel("isExcludedFromWindowsMenu")) || objc.Send[uint](window, sel("collectionBehavior"))&ignoresCycle == 0 {
+		if !ffi.GetBool(window, sel("isExcludedFromWindowsMenu")) || ffi.GetUint(window, sel("collectionBehavior"))&ignoresCycle == 0 {
 			t.Error("a window off the taskbar is in the Window menu or Cmd+`")
 		}
 		s.setSkipTaskbar(false)
-		if objc.Send[bool](window, sel("isExcludedFromWindowsMenu")) || objc.Send[uint](window, sel("collectionBehavior"))&ignoresCycle != 0 {
+		if ffi.GetBool(window, sel("isExcludedFromWindowsMenu")) || ffi.GetUint(window, sel("collectionBehavior"))&ignoresCycle != 0 {
 			t.Error("a window back on the taskbar stays out of the Window menu or Cmd+`")
 		}
 	})
@@ -116,26 +115,25 @@ func TestTitleBarLayoutOutlivesItsWindow(t *testing.T) {
 		loadAppKit()
 		spin := func() {
 			for range 5 {
-				objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.02))
+				ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.02))
 			}
 		}
 		for _, closed := range []bool{false, true} {
-			pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-			window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-				apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable|styleMiniaturizable|styleResizable), uint(2), false)
-			window.Send(sel("setReleasedWhenClosed:"), false)
+			pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+			window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable|styleMiniaturizable|styleResizable), uint(2), false)
+			ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 			s := newSurface(Options{Width: 160, Height: 100}, false)
 			s.window, s.id = window, 1
-			window.Send(sel("setContentView:"), s.native)
+			ffi.SendID(window, sel("setContentView:"), s.native)
 			s.setTransparent(true)
 			s.setTransparent(false) // queues applyTitleBar's layout
 			s.closed = closed
 			delete(surfaces, s)
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
-			pool.Send(sel("drain"))
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
+			ffi.Send(pool, sel("drain"))
 			spin()
 		}
 	})
@@ -145,23 +143,22 @@ func TestTitleBarLayoutOutlivesItsWindow(t *testing.T) {
 func TestWindowExcludedFromCapture(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 160, Height: 100}, false)
 		s.window, s.id = window, 1
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer apple.OnMain(func() {
 			delete(surfaces, s)
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		})
 		const sharingNone, sharingReadOnly = 0, 1
-		sharing := func() uint { return objc.Send[uint](window, sel("sharingType")) }
+		sharing := func() uint { return ffi.GetUint(window, sel("sharingType")) }
 		if got := sharing(); got != sharingReadOnly {
 			t.Fatalf("a new window has sharing type %d; want read-only", got)
 		}
@@ -182,17 +179,16 @@ func TestWindowExcludedFromCapture(t *testing.T) {
 		}
 
 		// A deferred window, which has no window server window yet, as one about to first show, takes both.
-		deferred := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable), uint(2), true)
-		deferred.Send(sel("setReleasedWhenClosed:"), false)
-		defer apple.OnMain(func() { deferred.Send(selRelease) })
+		deferred := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable), uint(2), true)
+		ffi.SendBool(deferred, sel("setReleasedWhenClosed:"), false)
+		defer apple.OnMain(func() { ffi.Send(deferred, selRelease) })
 		s.window = deferred
 		s.setExcludedFromCapture(true)
-		if got := objc.Send[uint](deferred, sel("sharingType")); got != sharingNone || !s.excludedFromCapture {
+		if got := ffi.GetUint(deferred, sel("sharingType")); got != sharingNone || !s.excludedFromCapture {
 			t.Errorf("an excluded deferred window has sharing type %d; want none", got)
 		}
 		s.setExcludedFromCapture(false)
-		if got := objc.Send[uint](deferred, sel("sharingType")); got != sharingReadOnly || s.excludedFromCapture {
+		if got := ffi.GetUint(deferred, sel("sharingType")); got != sharingReadOnly || s.excludedFromCapture {
 			t.Errorf("a deferred window no longer excluded has sharing type %d; want read-only", got)
 		}
 		s.window = window
@@ -217,22 +213,21 @@ func TestWindowExcludedFromCapture(t *testing.T) {
 func TestTestHostWindowExcludedFromCaptureKeepsSharing(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 160, Height: 100}, false)
 		s.window, s.id, s.test = window, 1, &testWindow{}
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer apple.OnMain(func() {
 			delete(surfaces, s)
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		})
-		sharing := func() uint { return objc.Send[uint](window, sel("sharingType")) }
+		sharing := func() uint { return ffi.GetUint(window, sel("sharingType")) }
 
 		s.command(&driver.WindowCommand{Action: driver.WindowSetExcludedFromCapture, On: true})
 		if got := sharing(); got != windowSharingReadOnly || !s.excludedFromCapture {
@@ -252,40 +247,39 @@ func TestTestHostWindowExcludedFromCaptureKeepsSharing(t *testing.T) {
 func TestDefaultTitleBarBlends(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable|styleMiniaturizable|styleResizable), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 160, 100), uint(styleTitled|styleClosable|styleMiniaturizable|styleResizable), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 160, Height: 100}, false)
 		s.window, s.id = window, 1
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		// Torn down on the main queue, after the layout applyTitleBar queues there (TestTransparentWindow).
 		defer apple.OnMain(func() {
 			delete(surfaces, s)
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		})
-		windowColor := objc.ID(apple.Class("NSColor")).Send(sel("windowBackgroundColor"))
+		windowColor := ffi.GetID(objc.ID(apple.Class("NSColor")), sel("windowBackgroundColor"))
 		check := func(name string, transparent bool, background objc.ID, look string) {
 			t.Helper()
-			if got := objc.Send[bool](window, sel("titlebarAppearsTransparent")); got != transparent {
+			if got := ffi.GetBool(window, sel("titlebarAppearsTransparent")); got != transparent {
 				t.Errorf("%s: titlebarAppearsTransparent = %t, want %t", name, got, transparent)
 			}
-			if mask := objc.Send[uint](window, selStyleMask); mask&maskFullSize != 0 {
+			if mask := ffi.GetUint(window, selStyleMask); mask&maskFullSize != 0 {
 				t.Errorf("%s: style mask %#x has a full-size content view", name, mask)
 			}
-			if v := objc.Send[int](window, sel("titleVisibility")); v != titleVisible {
+			if v := ffi.GetInt(window, sel("titleVisibility")); v != titleVisible {
 				t.Errorf("%s: title visibility %d", name, v)
 			}
-			if !objc.Send[bool](window, sel("isOpaque")) || !objc.Send[bool](window.Send(sel("backgroundColor")), sel("isEqual:"), background) {
-				t.Errorf("%s: background %s, want %s", name, apple.GoString(window.Send(sel("backgroundColor")).Send(sel("description"))), apple.GoString(background.Send(sel("description"))))
+			if !ffi.GetBool(window, sel("isOpaque")) || !ffi.GetBoolOfID(ffi.GetID(window, sel("backgroundColor")), sel("isEqual:"), background) {
+				t.Errorf("%s: background %s, want %s", name, apple.GoString(ffi.GetID(ffi.GetID(window, sel("backgroundColor")), sel("description"))), apple.GoString(ffi.GetID(background, sel("description"))))
 			}
 			got := ""
-			if a := window.Send(selStandardButton, 0).Send(selSuperview).Send(sel("appearance")); a != 0 {
-				got = apple.GoString(a.Send(sel("name")))
+			if a := ffi.GetID(ffi.GetID(ffi.GetIDOfInt(window, selStandardButton, 0), selSuperview), sel("appearance")); a != 0 {
+				got = apple.GoString(ffi.GetID(a, sel("name")))
 			}
 			if got != look {
 				t.Errorf("%s: title bar appearance %q, want %q", name, got, look)
@@ -302,7 +296,7 @@ func TestDefaultTitleBarBlends(t *testing.T) {
 		s.command(&driver.WindowCommand{Action: driver.WindowSetTitleBar, TitleBar: driver.TitleBarDefault})
 		check("default again", true, nsColor(light), "NSAppearanceNameAqua")
 		s.setMaterial(driver.WindowMaterialSidebar)
-		if objc.Send[bool](window, sel("titlebarAppearsTransparent")) || objc.Send[bool](window, sel("isOpaque")) {
+		if ffi.GetBool(window, sel("titlebarAppearsTransparent")) || ffi.GetBool(window, sel("isOpaque")) {
 			t.Error("a window behind a material blends its title bar or is opaque")
 		}
 		s.setMaterial(driver.WindowMaterialNone)
@@ -316,7 +310,7 @@ func TestDefaultTitleBarBlends(t *testing.T) {
 		s.embedded = true
 		s.titleBar = driver.TitleBarHidden
 		s.applyTitleBarLook()
-		if objc.Send[bool](window, sel("titlebarAppearsTransparent")) {
+		if ffi.GetBool(window, sel("titlebarAppearsTransparent")) {
 			t.Error("an embedded surface changed its host window's titlebar transparency")
 		}
 		s.embedded = false
@@ -328,8 +322,8 @@ func TestDefaultTitleBarBlends(t *testing.T) {
 func TestOpenWindowTitleBarSystemDoesNotBlend(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		owner := newSurface(Options{}, false)
 		owner.engine = engine.Start(owner, func(*core.Scope) core.Node { return core.View{} }, engine.Options{})
 		defer owner.destroy()
@@ -344,7 +338,7 @@ func TestOpenWindowTitleBarSystemDoesNotBlend(t *testing.T) {
 		})
 		var win *surface
 		for s := range surfaces {
-			if s.id == 1 && s.window != 0 && apple.GoString(s.window.Send(sel("title"))) == title {
+			if s.id == 1 && s.window != 0 && apple.GoString(ffi.GetID(s.window, sel("title"))) == title {
 				win = s
 				break
 			}
@@ -360,11 +354,11 @@ func TestOpenWindowTitleBarSystemDoesNotBlend(t *testing.T) {
 		if win.blendsTitleBar() {
 			t.Error("a window opened with TitleBarSystem reports blendsTitleBar")
 		}
-		if objc.Send[bool](win.window, sel("titlebarAppearsTransparent")) {
+		if ffi.GetBool(win.window, sel("titlebarAppearsTransparent")) {
 			t.Error("a window opened with TitleBarSystem turned its title bar transparent")
 		}
-		windowColor := objc.ID(apple.Class("NSColor")).Send(sel("windowBackgroundColor"))
-		if !objc.Send[bool](win.window.Send(sel("backgroundColor")), sel("isEqual:"), windowColor) {
+		windowColor := ffi.GetID(objc.ID(apple.Class("NSColor")), sel("windowBackgroundColor"))
+		if !ffi.GetBoolOfID(ffi.GetID(win.window, sel("backgroundColor")), sel("isEqual:"), windowColor) {
 			t.Error("a window opened with TitleBarSystem replaced AppKit's window background color")
 		}
 	})
@@ -378,8 +372,8 @@ func TestOpenWindowTitleBarSystemDoesNotBlend(t *testing.T) {
 func TestWindowCapabilitiesMatchOpenedWindow(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		// App's own surface (no window yet).
 		owner := newSurface(Options{}, false)
@@ -409,7 +403,7 @@ func TestWindowCapabilitiesMatchOpenedWindow(t *testing.T) {
 		defer func() {
 			delete(surfaces, tray)
 			delete(views, tray.native)
-			tray.native.Send(selRelease)
+			ffi.Send(tray.native, selRelease)
 		}()
 		trayEnv := tray.environment()
 		if trayEnv.WindowCapabilities != wantCaps || !trayEnv.CanDockPanels {
@@ -481,7 +475,7 @@ func TestWindowCapabilitiesMatchOpenedWindow(t *testing.T) {
 		defer func() {
 			delete(surfaces, embedded)
 			delete(views, embedded.native)
-			embedded.native.Send(selRelease)
+			ffi.Send(embedded.native, selRelease)
 		}()
 		if embEnv := embedded.environment(); embEnv.WindowCapabilities != (driver.WindowCapabilities{}) || embEnv.CanDockPanels {
 			t.Errorf("embedded view reported WindowCapabilities = %+v, CanDockPanels = %v; want zero", embEnv.WindowCapabilities, embEnv.CanDockPanels)

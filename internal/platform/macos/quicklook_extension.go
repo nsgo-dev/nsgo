@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // QuickLookExtensionPrincipalClass is the NSExtensionPrincipalClass declared
@@ -63,7 +64,7 @@ func registerQuickLookController(makeApp quickLookAppFactory, opts Options) objc
 	quickLookOptions = opts
 
 	var protocols []*objc.Protocol
-	if proto := objc.GetProtocol("QLPreviewingController"); proto != nil {
+	if proto := ffi.GetProtocol("QLPreviewingController"); proto != nil {
 		protocols = append(protocols, proto)
 	}
 	return register(QuickLookExtensionPrincipalClass, apple.Class("NSViewController"), protocols, []objc.MethodDef{
@@ -90,10 +91,10 @@ func quickLookLoadView(self objc.ID, _ objc.SEL) {
 	if h <= 0 {
 		h = 480
 	}
-	container := objc.ID(classView).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, w, h))
-	self.Send(sel("setView:"), container)
-	container.Send(selRelease)
-	self.Send(sel("setPreferredContentSize:"), apple.CGSize{Width: w, Height: h})
+	container := ffi.GetIDOfRect(ffi.GetID(objc.ID(classView), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, w, h))
+	ffi.SendID(self, sel("setView:"), container)
+	ffi.Send(container, selRelease)
+	ffi.SendSize(self, sel("setPreferredContentSize:"), apple.CGSize{Width: w, Height: h})
 }
 
 func quickLookPreparePreviewOfFileAtURL(self objc.ID, _ objc.SEL, url, handler objc.ID) {
@@ -102,12 +103,12 @@ func quickLookPreparePreviewOfFileAtURL(self objc.ID, _ objc.SEL, url, handler o
 		apple.CallBlock(handler, uintptr(quickLookNSError("QuickLook preview has no file URL")))
 		return
 	}
-	scoped := objc.Send[bool](url, sel("startAccessingSecurityScopedResource"))
-	path := apple.GoString(url.Send(sel("path")))
-	fileURL := apple.GoString(url.Send(sel("absoluteString")))
+	scoped := ffi.GetBool(url, sel("startAccessingSecurityScopedResource"))
+	path := apple.GoString(ffi.GetID(url, sel("path")))
+	fileURL := apple.GoString(ffi.GetID(url, sel("absoluteString")))
 	if path == "" {
 		if scoped {
-			url.Send(sel("stopAccessingSecurityScopedResource"))
+			ffi.Send(url, sel("stopAccessingSecurityScopedResource"))
 		}
 		apple.CallBlock(handler, uintptr(quickLookNSError("QuickLook preview URL has no file path")))
 		return
@@ -117,20 +118,20 @@ func quickLookPreparePreviewOfFileAtURL(self objc.ID, _ objc.SEL, url, handler o
 	viewOpts.Host = hostOpts
 	v := NewView(app, viewOpts)
 
-	container := self.Send(sel("view"))
-	bounds := objc.Send[apple.CGRect](container, selBounds)
+	container := ffi.GetID(self, sel("view"))
+	bounds := ffi.GetRect(container, selBounds)
 	native := objc.ID(v.Handle())
 	const (
 		nsViewWidthSizable  = 2
 		nsViewHeightSizable = 16
 	)
-	native.Send(selSetFrame, bounds)
-	native.Send(selSetAutoresizingMask, uint(nsViewWidthSizable|nsViewHeightSizable))
-	container.Send(selAddSubview, native)
+	ffi.SendRect(native, selSetFrame, bounds)
+	ffi.SendUint(native, selSetAutoresizingMask, uint(nsViewWidthSizable|nsViewHeightSizable))
+	ffi.SendID(container, selAddSubview, native)
 
 	entry := &quickLookEntry{view: v}
 	if scoped {
-		url.Send(sel("retain"))
+		ffi.Send(url, sel("retain"))
 		entry.scopedURL = url
 	}
 	quickLookControllers[self] = entry
@@ -152,21 +153,12 @@ func closeQuickLookEntry(self objc.ID) {
 		entry.view.Close()
 	}
 	if entry.scopedURL != 0 {
-		entry.scopedURL.Send(sel("stopAccessingSecurityScopedResource"))
-		entry.scopedURL.Send(selRelease)
+		ffi.Send(entry.scopedURL, sel("stopAccessingSecurityScopedResource"))
+		ffi.Send(entry.scopedURL, selRelease)
 	}
 }
 
 func quickLookNSError(msg string) objc.ID {
-	info := objc.ID(apple.Class("NSDictionary")).Send(
-		sel("dictionaryWithObject:forKey:"),
-		apple.NSString(msg),
-		apple.NSString("NSLocalizedDescription"),
-	)
-	return objc.ID(apple.Class("NSError")).Send(
-		sel("errorWithDomain:code:userInfo:"),
-		apple.NSString("NSCocoaErrorDomain"),
-		int(256),
-		info,
-	)
+	info := ffi.GetIDOfIDID(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), apple.NSString(msg), apple.NSString("NSLocalizedDescription"))
+	return ffi.GetIDOfIDIntID(objc.ID(apple.Class("NSError")), sel("errorWithDomain:code:userInfo:"), apple.NSString("NSCocoaErrorDomain"), int(256), info)
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -97,18 +98,18 @@ func httpTaskOf(task objc.ID) *httpTask {
 
 func parseHTTPResponse(response objc.ID) *imageload.Response {
 	r := &imageload.Response{Header: imageload.Header{}}
-	if response == 0 || !objc.Send[bool](response, sel("respondsToSelector:"), sel("statusCode")) {
+	if response == 0 || !ffi.GetBoolOfSel(response, sel("respondsToSelector:"), sel("statusCode")) {
 		return r
 	}
-	r.Status = objc.Send[int](response, sel("statusCode"))
-	fields := response.Send(sel("allHeaderFields"))
+	r.Status = ffi.GetInt(response, sel("statusCode"))
+	fields := ffi.GetID(response, sel("allHeaderFields"))
 	if fields == 0 {
 		return r
 	}
-	keys := fields.Send(sel("allKeys"))
-	for i := range objc.Send[uint](keys, sel("count")) {
-		k := keys.Send(sel("objectAtIndex:"), i)
-		r.Header.Add(GoString(k), GoString(fields.Send(sel("objectForKey:"), k)))
+	keys := ffi.GetID(fields, sel("allKeys"))
+	for i := range ffi.GetUint(keys, sel("count")) {
+		k := ffi.GetIDOfUint(keys, sel("objectAtIndex:"), i)
+		r.Header.Add(GoString(k), GoString(ffi.GetIDOfID(fields, sel("objectForKey:"), k)))
 	}
 	return r
 }
@@ -123,7 +124,7 @@ func session() objc.ID {
 	urlSession.Do(func() {
 		httpTasks.byTask = map[objc.ID]*httpTask{}
 		class := RegisterClass("NsgoHTTPDelegate", Class("NSObject"),
-			[]*objc.Protocol{objc.GetProtocol("NSURLSessionDataDelegate")}, []objc.MethodDef{
+			[]*objc.Protocol{ffi.GetProtocol("NSURLSessionDataDelegate")}, []objc.MethodDef{
 				{Cmd: sel("URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:"),
 					Fn: func(_ objc.ID, _ objc.SEL, _, task, response, proposed, handler objc.ID) {
 						t := httpTaskOf(task)
@@ -162,7 +163,7 @@ func session() objc.ID {
 							CallBlock(handler, allow)
 							return
 						}
-						if exp := objc.Send[int64](response, sel("expectedContentLength")); exp > 0 {
+						if exp := int64(ffi.GetInt(response, sel("expectedContentLength"))); exp > 0 {
 							initCap := min(exp, maxAppleInitCap, t.limit)
 							t.body = make([]byte, 0, int(initCap))
 						}
@@ -177,18 +178,18 @@ func session() objc.ID {
 						if t.file != nil {
 							if _, err := t.file.Write(Bytes(data)); err != nil {
 								t.writeErr = err
-								task.Send(sel("cancel"))
+								ffi.Send(task, sel("cancel"))
 							}
 							return
 						}
-						chunkLen := int64(objc.Send[uint](data, sel("length")))
+						chunkLen := int64(ffi.GetUint(data, sel("length")))
 						if chunkLen == 0 {
 							return
 						}
 						if int64(len(t.body))+chunkLen > t.limit {
 							t.tooLarge = true
 							t.body = nil
-							task.Send(sel("cancel"))
+							ffi.Send(task, sel("cancel"))
 							return
 						}
 						t.body = append(t.body, Bytes(data)...)
@@ -215,7 +216,7 @@ func session() objc.ID {
 						case t.redirectStopped:
 							t.done <- httpResult{resp: t.resp, skippedBody: true}
 						case failure != 0:
-							t.done <- httpResult{err: errors.New("apple: " + GoString(failure.Send(sel("localizedDescription"))))}
+							t.done <- httpResult{err: errors.New("apple: " + GoString(ffi.GetID(failure, sel("localizedDescription"))))}
 						default:
 							if t.resp == nil {
 								t.resp = &imageload.Response{Header: imageload.Header{}}
@@ -225,31 +226,25 @@ func session() objc.ID {
 						}
 					}},
 			})
-		urlSession.delegate = objc.ID(class).Send(sel("new"))
+		urlSession.delegate = ffi.GetID(objc.ID(class), sel("new"))
 		withPool(func() {
-			config := objc.ID(Class("NSURLSessionConfiguration")).Send(sel("ephemeralSessionConfiguration"))
-			config.Send(sel("setURLCache:"), objc.ID(0))
-			config.Send(sel("setRequestCachePolicy:"), uint(1)) // NSURLRequestReloadIgnoringLocalCacheData
-			config.Send(sel("setHTTPCookieStorage:"), objc.ID(0))
-			config.Send(sel("setHTTPShouldSetCookies:"), false)
-			config.Send(sel("setTimeoutIntervalForRequest:"), float64(imageload.HTTPReadTimeout.Seconds()))
-			config.Send(sel("setTimeoutIntervalForResource:"), float64(imageload.HTTPResourceTimeout.Seconds()))
-			urlSession.id = objc.ID(Class("NSURLSession")).Send(
-				sel("sessionWithConfiguration:delegate:delegateQueue:"),
-				config, urlSession.delegate, objc.ID(0),
-			).Send(sel("retain"))
+			config := ffi.GetID(objc.ID(Class("NSURLSessionConfiguration")), sel("ephemeralSessionConfiguration"))
+			ffi.SendID(config, sel("setURLCache:"), objc.ID(0))
+			ffi.SendUint(config, sel("setRequestCachePolicy:"), uint(1)) // NSURLRequestReloadIgnoringLocalCacheData
+			ffi.SendID(config, sel("setHTTPCookieStorage:"), objc.ID(0))
+			ffi.SendBool(config, sel("setHTTPShouldSetCookies:"), false)
+			ffi.SendFloat(config, sel("setTimeoutIntervalForRequest:"), float64(imageload.HTTPReadTimeout.Seconds()))
+			ffi.SendFloat(config, sel("setTimeoutIntervalForResource:"), float64(imageload.HTTPResourceTimeout.Seconds()))
+			urlSession.id = ffi.GetID(ffi.GetIDOfIDIDID(objc.ID(Class("NSURLSession")), sel("sessionWithConfiguration:delegate:delegateQueue:"), config, urlSession.delegate, objc.ID(0)), sel("retain"))
 			fileSession.Do(func() {
 				// The same configuration, but a fetch to a file is bounded only by URLSession's default week, as updatedownload stops one that stalls.
-				config := objc.ID(Class("NSURLSessionConfiguration")).Send(sel("ephemeralSessionConfiguration"))
-				config.Send(sel("setURLCache:"), objc.ID(0))
-				config.Send(sel("setRequestCachePolicy:"), uint(1))
-				config.Send(sel("setHTTPCookieStorage:"), objc.ID(0))
-				config.Send(sel("setHTTPShouldSetCookies:"), false)
-				config.Send(sel("setTimeoutIntervalForRequest:"), float64(imageload.HTTPReadTimeout.Seconds()))
-				fileSession.id = objc.ID(Class("NSURLSession")).Send(
-					sel("sessionWithConfiguration:delegate:delegateQueue:"),
-					config, urlSession.delegate, objc.ID(0),
-				).Send(sel("retain"))
+				config := ffi.GetID(objc.ID(Class("NSURLSessionConfiguration")), sel("ephemeralSessionConfiguration"))
+				ffi.SendID(config, sel("setURLCache:"), objc.ID(0))
+				ffi.SendUint(config, sel("setRequestCachePolicy:"), uint(1))
+				ffi.SendID(config, sel("setHTTPCookieStorage:"), objc.ID(0))
+				ffi.SendBool(config, sel("setHTTPShouldSetCookies:"), false)
+				ffi.SendFloat(config, sel("setTimeoutIntervalForRequest:"), float64(imageload.HTTPReadTimeout.Seconds()))
+				fileSession.id = ffi.GetID(ffi.GetIDOfIDIDID(objc.ID(Class("NSURLSession")), sel("sessionWithConfiguration:delegate:delegateQueue:"), config, urlSession.delegate, objc.ID(0)), sel("retain"))
 			})
 		})
 	})
@@ -304,29 +299,29 @@ func httpGetTo(ctx context.Context, url string, header imageload.Header, progres
 	}
 	var task objc.ID
 	withPool(func() {
-		u := objc.ID(Class("NSURL")).Send(sel("URLWithString:"), NSString(url))
+		u := ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("URLWithString:"), NSString(url))
 		if u == 0 {
 			return
 		}
-		req := objc.ID(Class("NSMutableURLRequest")).Send(sel("requestWithURL:"), u)
+		req := ffi.GetIDOfID(objc.ID(Class("NSMutableURLRequest")), sel("requestWithURL:"), u)
 		for k, vs := range header {
 			for _, v := range vs {
-				req.Send(sel("addValue:forHTTPHeaderField:"), NSString(v), NSString(k))
+				ffi.SendIDID(req, sel("addValue:forHTTPHeaderField:"), NSString(v), NSString(k))
 			}
 		}
-		task = sess.Send(sel("dataTaskWithRequest:"), req).Send(sel("retain"))
+		task = ffi.GetID(ffi.GetIDOfID(sess, sel("dataTaskWithRequest:"), req), sel("retain"))
 		if task == 0 {
 			return
 		}
 		httpTasks.Lock()
 		httpTasks.byTask[task] = t
 		httpTasks.Unlock()
-		task.Send(sel("resume"))
+		ffi.Send(task, sel("resume"))
 	})
 	if task == 0 {
 		return nil, errors.New("apple: not a URL: " + url)
 	}
-	defer task.Send(sel("release"))
+	defer ffi.Send(task, sel("release"))
 	var tick <-chan time.Time
 	if progress != nil {
 		ticker := time.NewTicker(100 * time.Millisecond)
@@ -337,7 +332,7 @@ func httpGetTo(ctx context.Context, url string, header imageload.Header, progres
 		select {
 		case r := <-t.done:
 			if r.err == nil && progress != nil && !r.skippedBody {
-				if n := objc.Send[int64](task, sel("countOfBytesReceived")); dst != "" && n > 0 {
+				if n := int64(ffi.GetInt(task, sel("countOfBytesReceived"))); dst != "" && n > 0 {
 					progress(n, expected(task))
 				} else {
 					progress(int64(len(r.resp.Body)), expected(task))
@@ -345,11 +340,11 @@ func httpGetTo(ctx context.Context, url string, header imageload.Header, progres
 			}
 			return r.resp, r.err
 		case <-ctx.Done():
-			task.Send(sel("cancel"))
+			ffi.Send(task, sel("cancel"))
 			<-t.done
 			return nil, ctx.Err()
 		case <-tick:
-			if n := objc.Send[int64](task, sel("countOfBytesReceived")); n > 0 {
+			if n := int64(ffi.GetInt(task, sel("countOfBytesReceived"))); n > 0 {
 				progress(n, expected(task))
 			}
 		}
@@ -358,5 +353,5 @@ func httpGetTo(ctx context.Context, url string, header imageload.Header, progres
 
 // expected is the bytes task expects, 0 when unknown.
 func expected(task objc.ID) int64 {
-	return max(objc.Send[int64](task, sel("countOfBytesExpectedToReceive")), 0)
+	return max(int64(ffi.GetInt(task, sel("countOfBytesExpectedToReceive"))), 0)
 }

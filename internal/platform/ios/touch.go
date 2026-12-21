@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Touches for the views that listen to them: a tracker on the surface
@@ -33,8 +34,8 @@ type fingers struct {
 func registerTouches() {
 	report := func(phase driver.GesturePhase) func(objc.ID, objc.SEL, objc.ID, objc.ID) {
 		return func(self objc.ID, cmd objc.SEL, touches, event objc.ID) {
-			apple.Super(self, cmd, touches, event)
-			if v := views[self.Send(sel("view"))]; v != nil {
+			apple.SuperIDID(self, cmd, touches, event)
+			if v := views[ffi.GetID(self, sel("view"))]; v != nil {
 				v.surface.touched(phase, touches, event)
 			}
 			if phase == driver.GestureEnded || phase == driver.GestureCancelled {
@@ -61,13 +62,13 @@ func registerTouches() {
 // again.
 func failLifted(tracker, event objc.ID) {
 	down := false
-	apple.ForEach(event.Send(sel("touchesForGestureRecognizer:"), tracker), func(t objc.ID) {
-		if p := objc.Send[int](t, sel("phase")); p != touchEnded && p != touchCancelled {
+	apple.ForEach(ffi.GetIDOfID(event, sel("touchesForGestureRecognizer:"), tracker), func(t objc.ID) {
+		if p := ffi.GetInt(t, sel("phase")); p != touchEnded && p != touchCancelled {
 			down = true
 		}
 	})
 	if !down {
-		tracker.Send(selSetState, stateFailed)
+		ffi.SendInt(tracker, selSetState, stateFailed)
 	}
 }
 
@@ -80,11 +81,11 @@ const (
 
 // addTracker puts the tracker on the surface.
 func (s *surface) addTracker() {
-	t := objc.ID(classTracker).Send(selAlloc).Send(sel("initWithTarget:action:"), objc.ID(0), objc.SEL(0))
-	t.Send(sel("setCancelsTouchesInView:"), false)
-	t.Send(sel("setDelaysTouchesEnded:"), false)
-	s.native.Send(sel("addGestureRecognizer:"), t)
-	t.Send(selRelease)
+	t := ffi.GetIDOfIDSel(ffi.GetID(objc.ID(classTracker), selAlloc), sel("initWithTarget:action:"), objc.ID(0), objc.SEL(0))
+	ffi.SendBool(t, sel("setCancelsTouchesInView:"), false)
+	ffi.SendBool(t, sel("setDelaysTouchesEnded:"), false)
+	ffi.SendID(s.native, sel("addGestureRecognizer:"), t)
+	ffi.Send(t, selRelease)
 }
 
 // touched reports the touches of phase that changed, with the others
@@ -112,8 +113,8 @@ func (s *surface) touched(phase driver.GesturePhase, touches, event objc.ID) {
 		var out []driver.Touch
 		var at float64
 		for i, t := range f.down {
-			p := objc.Send[apple.CGPoint](t, selLocationInView, s.native)
-			at = objc.Send[float64](t, sel("timestamp"))
+			p := ffi.GetPointOfID(t, selLocationInView, s.native)
+			at = ffi.GetFloat(t, sel("timestamp"))
 			c := slices.Contains(changed, t)
 			lifted := c && (phase == driver.GestureEnded || phase == driver.GestureCancelled)
 			touch := driver.Touch{ID: f.ids[i], PagePosition: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
@@ -146,7 +147,7 @@ func (s *surface) touchesTaken() {
 	}
 	var out []driver.Touch
 	for i, t := range f.down {
-		p := objc.Send[apple.CGPoint](t, selLocationInView, s.native)
+		p := ffi.GetPointOfID(t, selLocationInView, s.native)
 		out = append(out, driver.Touch{ID: f.ids[i], PagePosition: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
 			Changed: true, PointerState: s.touchState(t, false)})
 	}
@@ -158,7 +159,7 @@ func (s *surface) touchesTaken() {
 
 func (s *surface) captureTouches(e *driver.Event) {
 	viewOf := func(native objc.ID) *view {
-		for ; native != 0; native = native.Send(selSuperview) {
+		for ; native != 0; native = ffi.GetID(native, selSuperview) {
 			if v := views[native]; v != nil && v.surface == s {
 				return v
 			}
@@ -169,7 +170,7 @@ func (s *surface) captureTouches(e *driver.Event) {
 		return nil
 	}
 	s.fingers.geometry.Capture(e, func(p driver.Point) driver.NodeID {
-		native := s.native.Send(sel("hitTest:withEvent:"), apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, objc.ID(0))
+		native := ffi.GetIDOfPointID(s.native, sel("hitTest:withEvent:"), apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, objc.ID(0))
 		if v := viewOf(native); v != nil {
 			return v.id
 		}
@@ -180,7 +181,7 @@ func (s *surface) captureTouches(e *driver.Event) {
 			return 0, 0
 		}
 		var up driver.NodeID
-		if p := viewOf(v.native.Send(selSuperview)); p != nil {
+		if p := viewOf(ffi.GetID(v.native, selSuperview)); p != nil {
 			up = p.id
 		}
 		return up, v.events
@@ -189,14 +190,13 @@ func (s *surface) captureTouches(e *driver.Event) {
 		if v == nil {
 			return driver.Point{}, false
 		}
-		layer, root := v.native.Send(selLayer), s.native.Send(selLayer)
+		layer, root := ffi.GetID(v.native, selLayer), ffi.GetID(s.native, selLayer)
 		// UIView's conversion reads the model; layer presentations also include a running Core Animation keyframe or layout transition.
-		if a, b := layer.Send(sel("presentationLayer")), root.Send(sel("presentationLayer")); a != 0 && b != 0 {
+		if a, b := ffi.GetID(layer, sel("presentationLayer")), ffi.GetID(root, sel("presentationLayer")); a != 0 && b != 0 {
 			layer, root = a, b
 		}
-		at := objc.Send[apple.CGPoint](layer, sel("convertPoint:fromLayer:"),
-			apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, root)
-		bounds := objc.Send[apple.CGRect](layer, selBounds)
+		at := ffi.GetPointOfPointID(layer, sel("convertPoint:fromLayer:"), apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, root)
+		bounds := ffi.GetRect(layer, selBounds)
 		return driver.Point{X: driver.Points(at.X - bounds.Origin.X), Y: driver.Points(at.Y - bounds.Origin.Y)}, true
 	})
 }
@@ -206,18 +206,18 @@ func (s *surface) captureTouches(e *driver.Event) {
 func (s *surface) blockNative(v *view) {
 	f := &s.fingers
 	for _, pan := range f.blocked {
-		pan.Send(sel("setEnabled:"), true)
-		pan.Send(selRelease)
+		ffi.SendBool(pan, sel("setEnabled:"), true)
+		ffi.Send(pan, selRelease)
 	}
 	f.blocked = nil
 	if v == nil {
 		return
 	}
-	for n := v.native.Send(selSuperview); n != 0; n = n.Send(selSuperview) {
-		if objc.Send[bool](n, sel("isKindOfClass:"), apple.Class("UIScrollView")) {
-			pan := n.Send(sel("panGestureRecognizer"))
-			pan.Send(sel("setEnabled:"), false)
-			f.blocked = append(f.blocked, pan.Send(sel("retain")))
+	for n := ffi.GetID(v.native, selSuperview); n != 0; n = ffi.GetID(n, selSuperview) {
+		if ffi.GetBoolOfClass(n, sel("isKindOfClass:"), apple.Class("UIScrollView")) {
+			pan := ffi.GetID(n, sel("panGestureRecognizer"))
+			ffi.SendBool(pan, sel("setEnabled:"), false)
+			f.blocked = append(f.blocked, ffi.GetID(pan, sel("retain")))
 		}
 	}
 }
@@ -236,11 +236,11 @@ func (s *surface) listensTouches() bool {
 // an Apple Pencil's tilt from its altitude and azimuth. Pencils have no
 // eraser end or barrel button UIKit reports as either.
 func (s *surface) touchState(t objc.ID, down bool) driver.PointerState {
-	st := driver.PointerState{Pointer: touchPointerKind(objc.Send[int](t, selType))}
-	st.Pressure = touchPressure(objc.Send[float64](t, sel("force")), objc.Send[float64](t, sel("maximumPossibleForce")), down)
+	st := driver.PointerState{Pointer: touchPointerKind(ffi.GetInt(t, selType))}
+	st.Pressure = touchPressure(ffi.GetFloat(t, sel("force")), ffi.GetFloat(t, sel("maximumPossibleForce")), down)
 	if st.Pointer == driver.PointerPen {
-		st.TiltX, st.TiltY = driver.TiltFromAngles(objc.Send[float64](t, sel("altitudeAngle")),
-			objc.Send[float64](t, sel("azimuthAngleInView:"), s.native))
+		st.TiltX, st.TiltY = driver.TiltFromAngles(ffi.GetFloat(t, sel("altitudeAngle")),
+			ffi.GetFloatOfID(t, sel("azimuthAngleInView:"), s.native))
 	}
 	return st
 }
@@ -260,20 +260,20 @@ func touchPressure(force, maxForce float64, down bool) float32 {
 // coalescedTouches is what UIKit merged into t's move (the event's
 // coalescedTouchesForTouch:, without the last, which is t).
 func (s *surface) coalescedTouches(event, t objc.ID) []driver.PointerSample {
-	list := event.Send(sel("coalescedTouchesForTouch:"), t)
+	list := ffi.GetIDOfID(event, sel("coalescedTouchesForTouch:"), t)
 	if list == 0 {
 		return nil
 	}
-	n := objc.Send[int](list, sel("count")) - 1
+	n := ffi.GetInt(list, sel("count")) - 1
 	if n <= 0 {
 		return nil
 	}
 	out := make([]driver.PointerSample, n)
 	for i := range n {
-		c := list.Send(sel("objectAtIndex:"), i)
-		p := objc.Send[apple.CGPoint](c, selLocationInView, s.native)
+		c := ffi.GetIDOfInt(list, sel("objectAtIndex:"), i)
+		p := ffi.GetPointOfID(c, selLocationInView, s.native)
 		out[i] = s.touchState(c, true).Sample(driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
-			time.Duration(objc.Send[float64](c, sel("timestamp"))*float64(time.Second)))
+			time.Duration(ffi.GetFloat(c, sel("timestamp"))*float64(time.Second)))
 	}
 	return out
 }

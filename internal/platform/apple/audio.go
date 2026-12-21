@@ -24,6 +24,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/audiosession"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -248,15 +249,15 @@ func (a *Audio) Handle(id uint32, r *driver.AudioRequest) {
 
 // notificationUint reads an unsigned integer value from a notification's userInfo dictionary.
 func notificationUint(note objc.ID, key string) (uint, bool) {
-	info := note.Send(sel("userInfo"))
+	info := ffi.GetID(note, sel("userInfo"))
 	if info == 0 {
 		return 0, false
 	}
-	number := info.Send(selObjectForKey, avName(key))
+	number := ffi.GetIDOfID(info, selObjectForKey, avName(key))
 	if number == 0 {
 		return 0, false
 	}
-	return objc.Send[uint](number, sel("unsignedIntegerValue")), true
+	return ffi.GetUint(number, sel("unsignedIntegerValue")), true
 }
 
 // watchSystemEvents observes AVAudioSession interruptions, route changes and secondary-audio silence hints on the main queue (posted by iOS, and exercisable by macOS tests via NSNotificationCenter), plus platform-specific watchers (CoreAudio default output device on macOS, initial secondary-audio hint on iOS).
@@ -265,7 +266,7 @@ func (a *Audio) watchSystemEvents() {
 		return
 	}
 	a.observing = true
-	center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 	a.stopObservers = append(a.stopObservers,
 		Observe(center, avName("AVAudioSessionInterruptionNotification"), func(note objc.ID) {
 			if a.closed {
@@ -317,12 +318,12 @@ func (a *Audio) watchSystemEvents() {
 // interruptionBegan reports whether note, an AVAudioSessionInterruptionNotification, says the interruption began rather than ended.
 func interruptionBegan(note objc.ID) bool {
 	const began = 1 // AVAudioSessionInterruptionTypeBegan
-	info := note.Send(sel("userInfo"))
+	info := ffi.GetID(note, sel("userInfo"))
 	if info == 0 {
 		return false
 	}
-	kind := info.Send(selObjectForKey, avName("AVAudioSessionInterruptionTypeKey"))
-	return kind != 0 && objc.Send[uint](kind, sel("unsignedIntegerValue")) == began
+	kind := ffi.GetIDOfID(info, selObjectForKey, avName("AVAudioSessionInterruptionTypeKey"))
+	return kind != 0 && ffi.GetUint(kind, sel("unsignedIntegerValue")) == began
 }
 
 // parseAudioInterruption maps AVAudioSessionInterruptionTypeKey and AVAudioSessionInterruptionOptionKey values to a driver.AudioInterruption.
@@ -410,18 +411,18 @@ func (a *Audio) Close() {
 			a.unwatchEngine = nil
 		}
 		if a.engine != 0 {
-			a.engine.Send(sel("stop"))
+			ffi.Send(a.engine, sel("stop"))
 			for _, v := range voices {
 				v.drop(a.engine)
 			}
-			a.engine.Send(sel("release"))
+			ffi.Send(a.engine, sel("release"))
 			a.engine = 0
 		}
 	})
 	// The session goes once the engine stopped.
 	a.flush()
 	for _, v := range voices {
-		v.format.Send(sel("release"))
+		ffi.Send(v.format, sel("release"))
 	}
 	a.letSoundsGo()
 	for _, stop := range a.stopObservers {
@@ -439,8 +440,8 @@ func (a *Audio) unload(id uint32) {
 	if s := a.sounds[id]; s != nil {
 		delete(a.sounds, id)
 		a.queue.push(func() {
-			s.buffer.Send(sel("release"))
-			s.format.Send(sel("release"))
+			ffi.Send(s.buffer, sel("release"))
+			ffi.Send(s.format, sel("release"))
 		})
 	}
 }
@@ -453,8 +454,8 @@ func (a *Audio) load(id uint32, r driver.AudioRequest) {
 		OnMain(func() {
 			if a.closed || !a.loading[id] {
 				if sound != nil {
-					sound.buffer.Send(sel("release"))
-					sound.format.Send(sel("release"))
+					ffi.Send(sound.buffer, sel("release"))
+					ffi.Send(sound.format, sel("release"))
 				}
 				return
 			}
@@ -590,15 +591,15 @@ func decodeSound(path string, max time.Duration, maxDecodedBytes int64) (*decode
 		return nil, driver.AudioEvent{}, driver.AudioDecode, "cannot name the sound's file"
 	}
 	var nsErr objc.ID
-	file := objc.ID(fileClass).Send(sel("alloc")).Send(sel("initForReading:error:"), fileURL, unsafe.Pointer(&nsErr))
+	file := ffi.GetIDOfIDPtr(ffi.GetID(objc.ID(fileClass), sel("alloc")), sel("initForReading:error:"), fileURL, unsafe.Pointer(&nsErr))
 	if file == 0 {
 		return nil, driver.AudioEvent{}, driver.AudioDecode, describeError(nsErr, "the sound cannot be decoded")
 	}
-	defer file.Send(sel("release"))
-	format := file.Send(sel("processingFormat"))
-	rate := objc.Send[float64](format, sel("sampleRate"))
-	channels := objc.Send[uint32](format, sel("channelCount"))
-	length := objc.Send[int64](file, sel("length"))
+	defer ffi.Send(file, sel("release"))
+	format := ffi.GetID(file, sel("processingFormat"))
+	rate := ffi.GetFloat(format, sel("sampleRate"))
+	channels := uint32(ffi.GetUint(format, sel("channelCount")))
+	length := int64(ffi.GetInt(file, sel("length")))
 	if rate <= 0 || length <= 0 || channels == 0 {
 		return nil, driver.AudioEvent{}, driver.AudioDecode, "the sound is empty"
 	}
@@ -610,21 +611,21 @@ func decodeSound(path string, max time.Duration, maxDecodedBytes int64) (*decode
 		return nil, driver.AudioEvent{}, driver.AudioQuotaExceeded, "the sound exceeds its decoded size limit"
 	}
 	frames := uint32(length)
-	buffer := objc.ID(bufferClass).Send(sel("alloc")).Send(sel("initWithPCMFormat:frameCapacity:"), format, frames)
+	buffer := ffi.GetIDOfIDUint(ffi.GetID(objc.ID(bufferClass), sel("alloc")), sel("initWithPCMFormat:frameCapacity:"), format, uint(frames))
 	if buffer == 0 {
 		return nil, driver.AudioEvent{}, driver.AudioDecode, "no memory for the sound"
 	}
-	if !objc.Send[bool](file, sel("readIntoBuffer:frameCount:error:"), buffer, frames, unsafe.Pointer(&nsErr)) {
-		buffer.Send(sel("release"))
+	if !ffi.GetBoolOfIDUintPtr(file, sel("readIntoBuffer:frameCount:error:"), buffer, uint(frames), unsafe.Pointer(&nsErr)) {
+		ffi.Send(buffer, sel("release"))
 		return nil, driver.AudioEvent{}, driver.AudioDecode, describeError(nsErr, "the sound cannot be decoded")
 	}
-	decoded := objc.Send[uint32](buffer, sel("frameLength"))
+	decoded := uint32(ffi.GetUint(buffer, sel("frameLength")))
 	if decoded == 0 {
-		buffer.Send(sel("release"))
+		ffi.Send(buffer, sel("release"))
 		return nil, driver.AudioEvent{}, driver.AudioDecode, "the sound is empty"
 	}
 	duration := time.Duration(float64(decoded) / rate * float64(time.Second))
-	return &decodedSound{buffer: buffer, format: format.Send(sel("retain")), duration: duration},
+	return &decodedSound{buffer: buffer, format: ffi.GetID(format, sel("retain")), duration: duration},
 		driver.AudioEvent{Phase: driver.AudioLoaded, Duration: duration, Bytes: int64(decoded) * bytesPerFrame}, "", ""
 }
 
@@ -637,7 +638,7 @@ func audioFileURL(path string) objc.ID {
 	if name == 0 {
 		return 0
 	}
-	return objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), name)
+	return ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("fileURLWithPath:"), name)
 }
 
 // describeError is fallback with the localized description of nsErr, an NSError or 0.
@@ -645,7 +646,7 @@ func describeError(nsErr objc.ID, fallback string) string {
 	if nsErr == 0 {
 		return fallback
 	}
-	if text := GoString(nsErr.Send(sel("localizedDescription"))); text != "" {
+	if text := GoString(ffi.GetID(nsErr, sel("localizedDescription"))); text != "" {
 		return fallback + ": " + text
 	}
 	return fallback
@@ -658,9 +659,9 @@ func (a *Audio) audioEngine() objc.ID {
 		if c == 0 {
 			return 0
 		}
-		a.engine = objc.ID(c).Send(sel("alloc")).Send(sel("init"))
+		a.engine = ffi.GetID(ffi.GetID(objc.ID(c), sel("alloc")), sel("init"))
 		// The main mixer exists, connected to the output, once asked for.
-		a.engine.Send(sel("mainMixerNode"))
+		ffi.Send(a.engine, sel("mainMixerNode"))
 		a.watchEngine()
 		if a.engineOutputDevice != "" {
 			a.applyEngineOutputDevice(a.engineOutputDevice)
@@ -674,21 +675,21 @@ func (a *Audio) connectVoiceToMain(engine objc.ID, v *soundVoice, format objc.ID
 	if engine == 0 || v.mixer == 0 || format == 0 {
 		return
 	}
-	main := engine.Send(sel("mainMixerNode"))
+	main := ffi.GetID(engine, sel("mainMixerNode"))
 	connectFmt := format
 	var monoFmt objc.ID
-	if a.engineMono && objc.Send[uint32](format, sel("channelCount")) != 1 {
-		rate := objc.Send[float64](format, sel("sampleRate"))
+	if a.engineMono && uint32(ffi.GetUint(format, sel("channelCount"))) != 1 {
+		rate := ffi.GetFloat(format, sel("sampleRate"))
 		if rate <= 0 {
 			rate = 48000
 		}
-		monoFmt = objc.ID(Class("AVAudioFormat")).Send(sel("alloc")).Send(sel("initStandardFormatWithSampleRate:channels:"), rate, uint32(1))
+		monoFmt = ffi.GetIDOfFloatUint(ffi.GetID(objc.ID(Class("AVAudioFormat")), sel("alloc")), sel("initStandardFormatWithSampleRate:channels:"), rate, 1)
 		if monoFmt != 0 {
 			connectFmt = monoFmt
-			defer monoFmt.Send(sel("release"))
+			defer ffi.Send(monoFmt, sel("release"))
 		}
 	}
-	engine.Send(sel("connect:to:fromBus:toBus:format:"), v.mixer, main, uint(0), v.mainBus, connectFmt)
+	ffi.SendIDIDUintUintID(engine, sel("connect:to:fromBus:toBus:format:"), v.mixer, main, uint(0), v.mainBus, connectFmt)
 }
 
 // setMono switches mono output on or off without opening the audio engine if none is open.
@@ -717,7 +718,7 @@ func (a *Audio) setMono(on bool) {
 				a.connectVoiceToMain(a.engine, u.v, u.v.busFormat)
 			}
 			if u.v.played == u.gen && u.v.mixer != 0 {
-				u.v.mixer.Send(sel("setPan:"), u.pan)
+				ffi.SendFloat32(u.v.mixer, sel("setPan:"), u.pan)
 			}
 		}
 	})
@@ -733,11 +734,11 @@ func (a *Audio) startEngine() objc.ID {
 	if a.audioEngine() == 0 {
 		return 0
 	}
-	if !objc.Send[bool](a.engine, sel("isRunning")) {
+	if !ffi.GetBool(a.engine, sel("isRunning")) {
 		a.endPlaysUpTo(a.lastPlay)
 		a.epoch++
 		var nsErr objc.ID
-		if !objc.Send[bool](a.engine, sel("startAndReturnError:"), unsafe.Pointer(&nsErr)) {
+		if !ffi.GetBoolOfPtr(a.engine, sel("startAndReturnError:"), unsafe.Pointer(&nsErr)) {
 			logging.Errorf("nsgo: %s", describeError(nsErr, "the audio engine did not start"))
 			return 0
 		}
@@ -764,40 +765,40 @@ func (a *Audio) endPlaysUpTo(seq uint64) {
 
 // watchEngine ends the sounds whose engine stopped during a route change, on the sound queue.
 func (a *Audio) watchEngine() {
-	center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 	// A configuration notification may post on the audio engine's thread. It must return before the queue calls back into the engine.
 	block := objcblock.New(func(objc.Block, objc.ID) {
 		a.queue.push(func() {
-			if a.engine != 0 && !objc.Send[bool](a.engine, sel("isRunning")) {
+			if a.engine != 0 && !ffi.GetBool(a.engine, sel("isRunning")) {
 				a.endPlaysUpTo(a.lastPlay)
 			}
 		})
 	})
 	name := avName("AVAudioEngineConfigurationChangeNotification")
-	token := center.Send(selAddObserver, name, a.engine, objc.ID(0), block).Send(sel("retain"))
+	token := ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, name, a.engine, objc.ID(0), block), sel("retain"))
 	block.Release()
 	a.unwatchEngine = func() {
-		center.Send(sel("removeObserver:"), token)
-		token.Send(sel("release"))
+		ffi.SendID(center, sel("removeObserver:"), token)
+		ffi.Send(token, sel("release"))
 	}
 }
 
 // readyVoice attaches v's nodes to engine for a buffer of format, on the sound queue: its mixer for its life, and a player and varispeed of format when connect asks or it has none. A voice drained since its last play is stopped only where its player's timeline matters: for a play at a time, and after the engine started again.
 func (a *Audio) readyVoice(engine objc.ID, v *soundVoice, format objc.ID, connect, drained, scheduled bool) bool {
 	if v.mixer == 0 {
-		mixer := objc.ID(Class("AVAudioMixerNode")).Send(sel("alloc")).Send(sel("init"))
+		mixer := ffi.GetID(ffi.GetID(objc.ID(Class("AVAudioMixerNode")), sel("alloc")), sel("init"))
 		if mixer == 0 {
 			return false
 		}
-		engine.Send(sel("attachNode:"), mixer)
+		ffi.SendID(engine, sel("attachNode:"), mixer)
 		v.mixer = mixer
-		v.mainBus = objc.Send[uint](engine.Send(sel("mainMixerNode")), sel("nextAvailableInputBus"))
+		v.mainBus = ffi.GetUint(ffi.GetID(engine, sel("mainMixerNode")), sel("nextAvailableInputBus"))
 	}
 	if connect || v.player == 0 {
 		return a.connectSource(engine, v, format)
 	}
 	if drained && (scheduled || v.epoch != a.epoch) {
-		v.player.Send(sel("stop"))
+		ffi.Send(v.player, sel("stop"))
 	}
 	return true
 }
@@ -807,21 +808,21 @@ func (a *Audio) connectSource(engine objc.ID, v *soundVoice, format objc.ID) boo
 	if v.player != 0 {
 		v.dropSource(engine)
 	}
-	player := objc.ID(Class("AVAudioPlayerNode")).Send(sel("alloc")).Send(sel("init"))
-	varispeed := objc.ID(Class("AVAudioUnitVarispeed")).Send(sel("alloc")).Send(sel("init"))
+	player := ffi.GetID(ffi.GetID(objc.ID(Class("AVAudioPlayerNode")), sel("alloc")), sel("init"))
+	varispeed := ffi.GetID(ffi.GetID(objc.ID(Class("AVAudioUnitVarispeed")), sel("alloc")), sel("init"))
 	if player == 0 || varispeed == 0 {
-		player.Send(sel("release"))
-		varispeed.Send(sel("release"))
+		ffi.Send(player, sel("release"))
+		ffi.Send(varispeed, sel("release"))
 		return false
 	}
-	engine.Send(sel("attachNode:"), player)
-	engine.Send(sel("attachNode:"), varispeed)
-	engine.Send(sel("connect:to:format:"), player, varispeed, format)
-	engine.Send(sel("connect:to:format:"), varispeed, v.mixer, format)
+	ffi.SendID(engine, sel("attachNode:"), player)
+	ffi.SendID(engine, sel("attachNode:"), varispeed)
+	ffi.SendIDIDID(engine, sel("connect:to:format:"), player, varispeed, format)
+	ffi.SendIDIDID(engine, sel("connect:to:format:"), varispeed, v.mixer, format)
 	if v.busFormat != 0 {
-		v.busFormat.Send(sel("release"))
+		ffi.Send(v.busFormat, sel("release"))
 	}
-	v.busFormat = format.Send(sel("retain"))
+	v.busFormat = ffi.GetID(format, sel("retain"))
 	// Keep the existing main mixer bus and send it the source format (or mono when mono output is on) so the
 	// main mixer can adapt that audio to the current output device.
 	a.connectVoiceToMain(engine, v, format)
@@ -831,11 +832,11 @@ func (a *Audio) connectSource(engine objc.ID, v *soundVoice, format objc.ID) boo
 
 // dropSource disconnects the input chain before releasing its nodes, on the sound queue.
 func (v *soundVoice) dropSource(engine objc.ID) {
-	v.player.Send(sel("stop"))
-	engine.Send(sel("disconnectNodeOutput:"), v.varispeed)
+	ffi.Send(v.player, sel("stop"))
+	ffi.SendID(engine, sel("disconnectNodeOutput:"), v.varispeed)
 	for _, node := range []objc.ID{v.player, v.varispeed} {
-		engine.Send(sel("detachNode:"), node)
-		node.Send(sel("release"))
+		ffi.SendID(engine, sel("detachNode:"), node)
+		ffi.Send(node, sel("release"))
 	}
 	v.player, v.varispeed = 0, 0
 }
@@ -846,19 +847,19 @@ func (v *soundVoice) drop(engine objc.ID) {
 		v.dropSource(engine)
 	}
 	if v.mixer != 0 {
-		engine.Send(sel("detachNode:"), v.mixer)
-		v.mixer.Send(sel("release"))
+		ffi.SendID(engine, sel("detachNode:"), v.mixer)
+		ffi.Send(v.mixer, sel("release"))
 		v.mixer = 0
 	}
 	if v.busFormat != 0 {
-		v.busFormat.Send(sel("release"))
+		ffi.Send(v.busFormat, sel("release"))
 		v.busFormat = 0
 	}
 }
 
 // voiceFor takes a free voice of the sound's format or makes one up to limit, on the main thread, which the sound queue then attaches. Past limit playing voices, or past MaxSoundVoices restricted ones for a restricted playback, it takes the oldest playing voice (or oldest paused voice when all eligible voices are paused), ending its playback; otherwise it reuses a free voice of another format, to be connected to the sound's.
 func (a *Audio) voiceFor(s *decodedSound, limit int, restricted bool) *soundVoice {
-	same := func(v *soundVoice) bool { return v.format != 0 && objc.Send[bool](v.format, sel("isEqual:"), s.format) }
+	same := func(v *soundVoice) bool { return v.format != 0 && ffi.GetBoolOfID(v.format, sel("isEqual:"), s.format) }
 	var free, matching *soundVoice
 	var oldestPlaying, oldestPaused *soundVoice
 	var oldestRestrictedPlaying, oldestRestrictedPaused *soundVoice
@@ -926,10 +927,10 @@ func (a *Audio) play(id uint32, r *driver.AudioRequest) {
 	v.generation++
 	gen, seq, drained := v.generation, a.plays, v.drained
 	v.sound, v.playback, v.started, v.pan, v.restricted, v.paused, v.seq, v.drained = id, r.Playback, time.Now(), r.Pan, r.Restricted, false, seq, false
-	connect := v.format == 0 || !objc.Send[bool](v.format, sel("isEqual:"), s.format)
+	connect := v.format == 0 || !ffi.GetBoolOfID(v.format, sel("isEqual:"), s.format)
 	if connect {
-		v.format.Send(sel("release"))
-		v.format = s.format.Send(sel("retain"))
+		ffi.Send(v.format, sel("release"))
+		v.format = ffi.GetID(s.format, sel("retain"))
 	}
 	buffer, format := s.buffer, s.format
 	rate, volume, pan, loop, startAt := r.Rate, r.Volume, r.Pan, r.Loop, r.StartAt
@@ -951,9 +952,9 @@ func (a *Audio) play(id uint32, r *driver.AudioRequest) {
 			return
 		}
 		v.epoch, v.played = a.epoch, gen
-		v.varispeed.Send(sel("setRate:"), rate)
-		v.mixer.Send(sel("setOutputVolume:"), volume)
-		v.mixer.Send(sel("setPan:"), pan)
+		ffi.SendFloat32(v.varispeed, sel("setRate:"), rate)
+		ffi.SendFloat32(v.mixer, sel("setOutputVolume:"), volume)
+		ffi.SendFloat32(v.mixer, sel("setPan:"), pan)
 		// The played-back completion accounts for device latency and live rate changes. Leave the native callback before resetting or reusing a node.
 		completed := objcblock.New(func(_ objc.Block, _ int) {
 			OnMain(func() {
@@ -968,13 +969,13 @@ func (a *Audio) play(id uint32, r *driver.AudioRequest) {
 		if loop {
 			options = loops
 		}
-		v.player.Send(sel("scheduleBuffer:atTime:options:completionCallbackType:completionHandler:"), buffer, objc.ID(0), options, playedBack, completed)
+		ffi.SendIDIDUintIntBlock(v.player, sel("scheduleBuffer:atTime:options:completionCallbackType:completionHandler:"), buffer, objc.ID(0), options, playedBack, completed)
 		completed.Release()
 		// A drained player still plays, and plays the buffer at once.
 		if at := scheduledAudioTime(startAt); at != 0 {
-			v.player.Send(sel("playAtTime:"), at)
+			ffi.SendID(v.player, sel("playAtTime:"), at)
 		} else {
-			v.player.Send(sel("play"))
+			ffi.Send(v.player, sel("play"))
 		}
 	})
 }
@@ -998,7 +999,7 @@ func (a *Audio) controlPlayback(id uint32, r *driver.AudioRequest) {
 					if v.played != gen || v.player == 0 {
 						return
 					}
-					v.player.Send(sel("pause"))
+					ffi.Send(v.player, sel("pause"))
 				})
 			case driver.AudioPlaybackResume:
 				if !v.paused {
@@ -1010,8 +1011,8 @@ func (a *Audio) controlPlayback(id uint32, r *driver.AudioRequest) {
 					if v.played != gen || v.player == 0 {
 						return
 					}
-					if a.engine != 0 && objc.Send[bool](a.engine, sel("isRunning")) {
-						v.player.Send(sel("play"))
+					if a.engine != 0 && ffi.GetBool(a.engine, sel("isRunning")) {
+						ffi.Send(v.player, sel("play"))
 						return
 					}
 					OnMain(func() {
@@ -1031,9 +1032,9 @@ func (a *Audio) controlPlayback(id uint32, r *driver.AudioRequest) {
 					if v.played != gen {
 						return
 					}
-					v.varispeed.Send(sel("setRate:"), rate)
-					v.mixer.Send(sel("setOutputVolume:"), volume)
-					v.mixer.Send(sel("setPan:"), pan)
+					ffi.SendFloat32(v.varispeed, sel("setRate:"), rate)
+					ffi.SendFloat32(v.mixer, sel("setOutputVolume:"), volume)
+					ffi.SendFloat32(v.mixer, sel("setPan:"), pan)
 				})
 			}
 			return
@@ -1056,7 +1057,7 @@ func (a *Audio) finishVoice(v *soundVoice, played bool) {
 	if !played {
 		a.queue.push(func() {
 			if v.player != 0 {
-				v.player.Send(sel("stop"))
+				ffi.Send(v.player, sel("stop"))
 			}
 		})
 	}
@@ -1134,9 +1135,9 @@ func (a *Audio) idleNow() {
 	}
 	plays := a.plays
 	a.queue.push(func() {
-		if a.engine != 0 && objc.Send[bool](a.engine, sel("isRunning")) {
+		if a.engine != 0 && ffi.GetBool(a.engine, sel("isRunning")) {
 			// Paused, the engine keeps its nodes and connections but no longer runs the output, so the session can be deactivated.
-			a.engine.Send(sel("pause"))
+			ffi.Send(a.engine, sel("pause"))
 		}
 		OnMain(func() {
 			if !a.closed && a.plays == plays {
@@ -1199,7 +1200,7 @@ func (p *audioPlayer) fail(code, message string) {
 	}
 	p.failed, p.playing, p.wantsPlay = true, false, false
 	if p.player != 0 {
-		p.player.Send(sel("pause"))
+		ffi.Send(p.player, sel("pause"))
 	}
 	p.letGo()
 	p.audio.fail(p.id, code, message)
@@ -1235,10 +1236,10 @@ func (p *audioPlayer) apply(r *driver.AudioRequest) {
 		p.setLoop(r.Loop)
 		if p.player != 0 {
 			if volumeChanged {
-				p.player.Send(sel("setVolume:"), p.volume)
+				ffi.SendFloat32(p.player, sel("setVolume:"), p.volume)
 			}
 			if p.playing && rateChanged {
-				p.player.Send(sel("setRate:"), p.rate)
+				ffi.SendFloat32(p.player, sel("setRate:"), p.rate)
 			}
 		}
 	}
@@ -1349,30 +1350,29 @@ func (p *audioPlayer) make(rawURL, path string) {
 	options := objc.ID(0)
 	if rawURL != "" {
 		if utf8.ValidString(rawURL) && strings.IndexByte(rawURL, 0) < 0 {
-			u = objc.ID(Class("NSURL")).Send(sel("URLWithString:"), NSString(rawURL))
+			u = ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("URLWithString:"), NSString(rawURL))
 		}
 	} else {
 		u = audioFileURL(path)
 		// As for videos: AVFoundation otherwise estimates a variable-bitrate file's timing, and a seek lands elsewhere than it says.
-		options = objc.ID(Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"),
-			objc.ID(Class("NSNumber")).Send(sel("numberWithBool:"), true), NSString("AVURLAssetPreferPreciseDurationAndTimingKey"))
+		options = ffi.GetIDOfIDID(objc.ID(Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), ffi.GetIDOfBool(objc.ID(Class("NSNumber")), sel("numberWithBool:"), true), NSString("AVURLAssetPreferPreciseDurationAndTimingKey"))
 	}
 	if u == 0 {
 		p.fail(driver.AudioNotSupported, "cannot name "+describeSource(p.src)+" as a URL")
 		return
 	}
-	asset := objc.ID(Class("AVURLAsset")).Send(sel("URLAssetWithURL:options:"), u, options)
-	p.item = objc.ID(Class("AVPlayerItem")).Send(sel("playerItemWithAsset:"), asset).Send(sel("retain"))
+	asset := ffi.GetIDOfIDID(objc.ID(Class("AVURLAsset")), sel("URLAssetWithURL:options:"), u, options)
+	p.item = ffi.GetID(ffi.GetIDOfID(objc.ID(Class("AVPlayerItem")), sel("playerItemWithAsset:"), asset), sel("retain"))
 	p.openQueue(p.item)
 	p.poll(p.generation, 0)
 }
 
 func (p *audioPlayer) openQueue(intro objc.ID) {
-	p.intro = intro.Send(sel("retain"))
-	items := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), intro)
-	p.player = objc.ID(Class("AVQueuePlayer")).Send(sel("queuePlayerWithItems:"), items).Send(sel("retain"))
-	p.player.Send(sel("setActionAtItemEnd:"), playerPauseAtEnd)
-	p.player.Send(sel("setVolume:"), p.volume)
+	p.intro = ffi.GetID(intro, sel("retain"))
+	items := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), intro)
+	p.player = ffi.GetID(ffi.GetIDOfID(objc.ID(Class("AVQueuePlayer")), sel("queuePlayerWithItems:"), items), sel("retain"))
+	ffi.SendInt(p.player, sel("setActionAtItemEnd:"), playerPauseAtEnd)
+	ffi.SendFloat32(p.player, sel("setVolume:"), p.volume)
 	applyPlayerOutputDevice(p.player, p.audio.outputDevice)
 	p.observe()
 }
@@ -1387,10 +1387,10 @@ func (p *audioPlayer) observe() {
 		}
 	})
 	// A nil queue is the main queue.
-	p.timeToken = p.player.Send(sel("addPeriodicTimeObserverForInterval:queue:usingBlock:"), cmTimeOf(p.interval), objc.ID(0), tick).Send(sel("retain"))
+	p.timeToken = ffi.GetID(getIDOfCmTimeIDBlock(p.player, sel("addPeriodicTimeObserverForInterval:queue:usingBlock:"), cmTimeOf(p.interval), objc.ID(0), tick), sel("retain"))
 	tick.Release()
-	center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-	queue := objc.ID(Class("NSOperationQueue")).Send(selMainQueue)
+	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
+	queue := ffi.GetID(objc.ID(Class("NSOperationQueue")), selMainQueue)
 	watch := func(name string, object objc.ID, fn func(note objc.ID)) {
 		block := objcblock.New(func(_ objc.Block, note objc.ID) {
 			if p.generation == generation && p.player == player {
@@ -1398,31 +1398,31 @@ func (p *audioPlayer) observe() {
 			}
 		})
 		// A nil name would observe every notification of the object.
-		token := center.Send(selAddObserver, avName(name), object, queue, block).Send(sel("retain"))
+		token := ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, avName(name), object, queue, block), sel("retain"))
 		block.Release()
 		p.stops = append(p.stops, func() {
-			center.Send(sel("removeObserver:"), token)
-			token.Send(sel("release"))
+			ffi.SendID(center, sel("removeObserver:"), token)
+			ffi.Send(token, sel("release"))
 		})
 	}
 	watch("AVPlayerItemDidPlayToEndTimeNotification", 0, func(note objc.ID) {
-		if note.Send(sel("object")) == p.intro {
+		if ffi.GetID(note, sel("object")) == p.intro {
 			p.reachedEnd()
 		}
 	})
 	watch("AVPlayerItemFailedToPlayToEndTimeNotification", 0, func(note objc.ID) {
-		if note.Send(sel("object")) != p.player.Send(sel("currentItem")) {
+		if ffi.GetID(note, sel("object")) != ffi.GetID(p.player, sel("currentItem")) {
 			return
 		}
 		var nsErr objc.ID
-		if info := note.Send(sel("userInfo")); info != 0 {
-			nsErr = info.Send(selObjectForKey, avName("AVPlayerItemFailedToPlayToEndTimeErrorKey"))
+		if info := ffi.GetID(note, sel("userInfo")); info != 0 {
+			nsErr = ffi.GetIDOfID(info, selObjectForKey, avName("AVPlayerItemFailedToPlayToEndTimeErrorKey"))
 		}
 		p.fail(p.failure(), describeError(nsErr, "the audio stopped playing"))
 	})
 	// The time observer's call as the player stops can come while its rate is not yet 0, with none after, as for an interruption on iOS: the rate's change reports the stop, from macOS 12 and iOS 15, which post it.
 	watch("AVPlayerRateDidChangeNotification", p.player, func(objc.ID) {
-		if p.playing && !p.failed && objc.Send[float32](p.player, sel("rate")) == 0 {
+		if p.playing && !p.failed && ffi.GetFloat32(p.player, sel("rate")) == 0 {
 			p.stopped()
 		}
 	})
@@ -1456,11 +1456,11 @@ func (p *audioPlayer) duration() time.Duration {
 	if p.item == 0 {
 		return 0
 	}
-	return objc.Send[cmTime](p.item, sel("duration")).duration()
+	return getCmTime(p.item, sel("duration")).duration()
 }
 
 func (p *audioPlayer) now() time.Duration {
-	return max(objc.Send[cmTime](p.player, sel("currentTime")).duration(), 0)
+	return max(getCmTime(p.player, sel("currentTime")).duration(), 0)
 }
 
 // check reports the load, once, applying the seek asked for before it and starting a play that waited for it; a failure, once; and buffering changes.
@@ -1468,13 +1468,13 @@ func (p *audioPlayer) check() {
 	const ready, failed = 1, 2 // AVPlayerItemStatus
 	item := p.item
 	if p.loaded {
-		if current := p.player.Send(sel("currentItem")); current != 0 {
+		if current := ffi.GetID(p.player, sel("currentItem")); current != 0 {
 			item = current
 		}
 	}
-	switch objc.Send[int](item, sel("status")) {
+	switch ffi.GetInt(item, sel("status")) {
 	case failed:
-		p.fail(p.failure(), describeError(item.Send(sel("error")), "the audio failed to load"))
+		p.fail(p.failure(), describeError(ffi.GetID(item, sel("error")), "the audio failed to load"))
 		return
 	case ready:
 		if p.loaded {
@@ -1498,12 +1498,12 @@ func (p *audioPlayer) check() {
 			p.start()
 		}
 	}
-	if p.looper != 0 && objc.Send[int](p.looper, sel("status")) == failed {
-		p.fail(p.failure(), describeError(p.looper.Send(sel("error")), "the audio failed to loop"))
+	if p.looper != 0 && ffi.GetInt(p.looper, sel("status")) == failed {
+		p.fail(p.failure(), describeError(ffi.GetID(p.looper, sel("error")), "the audio failed to loop"))
 		return
 	}
 	const waitingToPlay = 1 // AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate
-	waiting := p.playing && objc.Send[int](p.player, sel("timeControlStatus")) == waitingToPlay
+	waiting := p.playing && ffi.GetInt(p.player, sel("timeControlStatus")) == waitingToPlay
 	if p.buffering != waiting {
 		p.buffering = waiting
 		p.report(driver.AudioEvent{Phase: driver.AudioBuffer, Buffering: waiting})
@@ -1512,7 +1512,7 @@ func (p *audioPlayer) check() {
 
 // seek moves the player to position exactly, in nanoseconds rather than cmTimeOf's 600ths of a second, which could land a load after a failure before the position the core has.
 func (p *audioPlayer) seek(position time.Duration) {
-	if p.looper != 0 && p.player.Send(sel("currentItem")) != p.intro && position < driver.AudioLoopStart(p.loopStart, p.duration()) {
+	if p.looper != 0 && ffi.GetID(p.player, sel("currentItem")) != p.intro && position < driver.AudioLoopStart(p.loopStart, p.duration()) {
 		p.resetLoopQueue(position)
 		return
 	}
@@ -1529,7 +1529,7 @@ func (p *audioPlayer) seekTime(position time.Duration, resume bool) {
 		})
 	})
 	zero := cmTimeOf(0)
-	player.Send(sel("seekToTime:toleranceBefore:toleranceAfter:completionHandler:"), exactAudioTime(position), zero, zero, done)
+	sendCmTimeCmTimeCmTimeBlock(player, sel("seekToTime:toleranceBefore:toleranceAfter:completionHandler:"), exactAudioTime(position), zero, zero, done)
 	done.Release()
 }
 
@@ -1544,16 +1544,16 @@ func (p *audioPlayer) finishSeek(player objc.ID, serial uint64, resume bool) {
 		return
 	}
 	if resume {
-		player.Send(sel("setRate:"), p.rate)
+		ffi.SendFloat32(player, sel("setRate:"), p.rate)
 	}
 	if p.looper != 0 {
 		return
 	}
 	const waitingToPlay = 1 // AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate
-	if objc.Send[int](player, sel("timeControlStatus")) == waitingToPlay {
+	if ffi.GetInt(player, sel("timeControlStatus")) == waitingToPlay {
 		return
 	}
-	if objc.Send[float32](player, sel("rate")) != 0 {
+	if ffi.GetFloat32(player, sel("rate")) != 0 {
 		return
 	}
 	at, d := p.now(), p.duration()
@@ -1572,7 +1572,7 @@ func (p *audioPlayer) start() {
 		p.seek(0)
 	}
 	p.hold()
-	p.player.Send(sel("setRate:"), p.rate)
+	ffi.SendFloat32(p.player, sel("setRate:"), p.rate)
 	p.playing = true
 	p.report(driver.AudioEvent{Phase: driver.AudioPlaying})
 }
@@ -1582,7 +1582,7 @@ func (p *audioPlayer) pauseWith(reason driver.AudioPauseReason) {
 	wasPlaying := p.playing
 	p.playing, p.wantsPlay, p.endedDuringSeek = false, false, false
 	if p.player != 0 {
-		p.player.Send(sel("pause"))
+		ffi.Send(p.player, sel("pause"))
 	}
 	if wasPlaying {
 		p.paused(reason)
@@ -1605,7 +1605,7 @@ func (p *audioPlayer) tick() {
 	if !p.playing || p.failed || p.seeking {
 		return
 	}
-	if objc.Send[float32](p.player, sel("rate")) == 0 {
+	if ffi.GetFloat32(p.player, sel("rate")) == 0 {
 		p.stopped()
 		return
 	}
@@ -1615,7 +1615,7 @@ func (p *audioPlayer) tick() {
 // stopped reports that the playing player stopped with no command asking, a system pause, unless it is at its end, which its notification reports.
 func (p *audioPlayer) stopped() {
 	const waitingToPlay = 1 // AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate
-	if p.seeking || objc.Send[int](p.player, sel("timeControlStatus")) == waitingToPlay {
+	if p.seeking || ffi.GetInt(p.player, sel("timeControlStatus")) == waitingToPlay {
 		return
 	}
 	// A loop's pass ends at its loop end, the first pass's end time.
@@ -1628,7 +1628,7 @@ func (p *audioPlayer) stopped() {
 		generation := p.generation
 		time.AfterFunc(500*time.Millisecond, func() {
 			OnMain(func() {
-				if p.generation == generation && p.playing && !p.ended && objc.Send[float32](p.player, sel("rate")) == 0 {
+				if p.generation == generation && p.playing && !p.ended && ffi.GetFloat32(p.player, sel("rate")) == 0 {
 					if p.looper == 0 && p.now() >= d {
 						p.reachedEnd()
 						return
@@ -1656,7 +1656,7 @@ func (p *audioPlayer) reachedEnd() {
 		start := driver.AudioLoopStart(p.loopStart, p.duration())
 		p.laps++
 		p.seek(start)
-		p.player.Send(sel("setRate:"), p.rate)
+		ffi.SendFloat32(p.player, sel("setRate:"), p.rate)
 		p.report(p.progress(start))
 		return
 	}
@@ -1702,7 +1702,7 @@ func (p *audioPlayer) close() {
 	p.letGo()
 	p.closeQueue()
 	if p.item != 0 {
-		p.item.Send(sel("release"))
+		ffi.Send(p.item, sel("release"))
 		p.item = 0
 	}
 	if p.file != "" {
@@ -1716,8 +1716,8 @@ func (p *audioPlayer) closeQueue() {
 	player := p.player
 	p.player = 0
 	if player != 0 && p.timeToken != 0 {
-		player.Send(sel("removeTimeObserver:"), p.timeToken)
-		p.timeToken.Send(sel("release"))
+		ffi.SendID(player, sel("removeTimeObserver:"), p.timeToken)
+		ffi.Send(p.timeToken, sel("release"))
 	}
 	p.timeToken = 0
 	for _, stop := range p.stops {
@@ -1725,12 +1725,12 @@ func (p *audioPlayer) closeQueue() {
 	}
 	p.stops = nil
 	if player != 0 {
-		player.Send(sel("pause"))
+		ffi.Send(player, sel("pause"))
 		p.releaseNativeLoop()
-		player.Send(sel("release"))
+		ffi.Send(player, sel("release"))
 	}
 	if p.intro != 0 {
-		p.intro.Send(sel("release"))
+		ffi.Send(p.intro, sel("release"))
 		p.intro = 0
 	}
 }

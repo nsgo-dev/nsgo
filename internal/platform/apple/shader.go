@@ -18,6 +18,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
@@ -91,7 +92,7 @@ func (r *shaderRender) upload(t objc.ID, px *image.RGBA) {
 		r.uploads = map[objc.ID]*image.RGBA{}
 	}
 	if _, ok := r.uploads[t]; !ok {
-		t.Send(sel("retain"))
+		ffi.Send(t, sel("retain"))
 	}
 	r.uploads[t] = px
 }
@@ -172,7 +173,7 @@ func loadMetal() bool {
 	if dev == 0 {
 		return false
 	}
-	dev.Send(selRelease)
+	ffi.Send(dev, selRelease)
 	return true
 }
 
@@ -185,7 +186,7 @@ func retainMetalDevice() (objc.ID, uint64) {
 		if ensureMetalFrameworkLocked() {
 			if dev := metalCreateFn(); dev != 0 {
 				mtlDevice = dev
-				mtlQueue = dev.Send(sel("newCommandQueue"))
+				mtlQueue = ffi.GetID(dev, sel("newCommandQueue"))
 				mtlDeviceGen.Add(1)
 			}
 		}
@@ -193,7 +194,7 @@ func retainMetalDevice() (objc.ID, uint64) {
 	dev := mtlDevice
 	gen := mtlDeviceGen.Load()
 	if dev != 0 {
-		dev.Send(selRetain)
+		ffi.Send(dev, selRetain)
 	}
 	hasLib := metalLib != 0
 	metalMu.Unlock()
@@ -212,7 +213,7 @@ func retainMetalDeviceAndQueue() (objc.ID, objc.ID, uint64) {
 		if ensureMetalFrameworkLocked() {
 			if dev := metalCreateFn(); dev != 0 {
 				mtlDevice = dev
-				mtlQueue = dev.Send(sel("newCommandQueue"))
+				mtlQueue = ffi.GetID(dev, sel("newCommandQueue"))
 				mtlDeviceGen.Add(1)
 			}
 		}
@@ -220,10 +221,10 @@ func retainMetalDeviceAndQueue() (objc.ID, objc.ID, uint64) {
 	dev, queue := mtlDevice, mtlQueue
 	gen := mtlDeviceGen.Load()
 	if dev != 0 {
-		dev.Send(selRetain)
+		ffi.Send(dev, selRetain)
 	}
 	if queue != 0 {
-		queue.Send(selRetain)
+		ffi.Send(queue, selRetain)
 	}
 	hasLib := metalLib != 0
 	metalMu.Unlock()
@@ -260,22 +261,22 @@ func acquireOrRecreateMetalDevice(failedGen uint64) (objc.ID, uint64) {
 		if ensureMetalFrameworkLocked() {
 			if dev := metalCreateFn(); dev != 0 {
 				mtlDevice = dev
-				mtlQueue = dev.Send(sel("newCommandQueue"))
+				mtlQueue = ffi.GetID(dev, sel("newCommandQueue"))
 			}
 		}
 		curGen = mtlDeviceGen.Add(1)
 	}
 	dev := mtlDevice
 	if dev != 0 {
-		dev.Send(selRetain)
+		ffi.Send(dev, selRetain)
 	}
 	hasLib := metalLib != 0
 	metalMu.Unlock()
 	if oldQueue != 0 {
-		oldQueue.Send(selRelease)
+		ffi.Send(oldQueue, selRelease)
 	}
 	if oldDev != 0 {
-		oldDev.Send(selRelease)
+		ffi.Send(oldDev, selRelease)
 	}
 	if hasLib {
 		installMetalDeviceObservers()
@@ -305,12 +306,12 @@ func installMetalDeviceObservers() {
 					devices := copyAll(&obs, handler)
 					metalDeviceObserver = obs
 					if devices != 0 {
-						devices.Send(selRelease)
+						ffi.Send(devices, selRelease)
 					}
 					handler.Release()
 				}
 			}
-			center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+			center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 			if center != 0 {
 				name := Global("/System/Library/Frameworks/Metal.framework/Metal", metalDeviceWasRemovedName)
 				if name == 0 {
@@ -319,12 +320,12 @@ func installMetalDeviceObservers() {
 				block := objcblock.New(func(_ objc.Block, note objc.ID) {
 					var removed objc.ID
 					if note != 0 {
-						removed = note.Send(sel("object"))
+						removed = ffi.GetID(note, sel("object"))
 					}
 					onMetalDeviceWasRemoved(removed)
 				})
 				// Use a nil queue so delivery is synchronous on the posting thread, working with or without a running main RunLoop.
-				metalNotifToken = center.Send(selAddObserver, name, objc.ID(0), objc.ID(0), block).Send(selRetain)
+				metalNotifToken = ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, name, objc.ID(0), objc.ID(0), block), selRetain)
 				block.Release()
 			}
 		})
@@ -349,15 +350,15 @@ func NewShaderLayer(scale float64) *ShaderLayer {
 	if dev == 0 {
 		return nil
 	}
-	defer dev.Send(selRelease)
-	layer := objc.ID(Class("CAMetalLayer")).Send(selNew)
-	layer.Send(sel("setDevice:"), dev)
-	layer.Send(sel("setPixelFormat:"), uint(mtlPixelFormatBGRA8Unorm))
-	layer.Send(sel("setFramebufferOnly:"), true)
-	layer.Send(sel("setOpaque:"), false)
+	defer ffi.Send(dev, selRelease)
+	layer := ffi.GetID(objc.ID(Class("CAMetalLayer")), selNew)
+	ffi.SendID(layer, sel("setDevice:"), dev)
+	ffi.SendUint(layer, sel("setPixelFormat:"), uint(mtlPixelFormatBGRA8Unorm))
+	ffi.SendBool(layer, sel("setFramebufferOnly:"), true)
+	ffi.SendBool(layer, sel("setOpaque:"), false)
 	// Shaders compute sRGB colors, as the views' styles give them.
-	layer.Send(sel("setColorspace:"), srgb)
-	layer.Send(sel("setContentsScale:"), scale)
+	ffi.SendUintptr(layer, sel("setColorspace:"), srgb)
+	ffi.SendFloat(layer, sel("setContentsScale:"), scale)
 	r := &shaderRender{layer: layer, wake: make(chan struct{}, 1)}
 	go r.loop()
 	return &ShaderLayer{Layer: layer, scale: scale, drawn: scale, render: r}
@@ -400,8 +401,8 @@ func (l *ShaderLayer) size() {
 		return
 	}
 	l.drawn = drawn
-	l.Layer.Send(sel("setContentsScale:"), drawn)
-	l.Layer.Send(sel("setDrawableSize:"), CGSize{Width: math.Ceil(l.w * drawn), Height: math.Ceil(l.h * drawn)})
+	ffi.SendFloat(l.Layer, sel("setContentsScale:"), drawn)
+	ffi.SendSize(l.Layer, sel("setDrawableSize:"), CGSize{Width: math.Ceil(l.w * drawn), Height: math.Ceil(l.h * drawn)})
 }
 
 // Draw has the render goroutine draw the shader with its uniforms,
@@ -425,13 +426,13 @@ func (l *ShaderLayer) Draw(animated func(lanes []float64)) {
 		if slot := l.shader.PictureSlot(i); slot >= 0 {
 			if pic := l.pictures[slot]; pic != nil && pic.tex != 0 {
 				textures[i] = pic.tex
-				textures[i].Send(selRetain)
+				ffi.Send(textures[i], selRetain)
 				l.lanes[3+2*i], l.lanes[4+2*i] = float64(pic.w), float64(pic.h)
 				continue
 			}
 		} else if i < len(l.textures) && l.textures[i] != 0 {
 			textures[i] = l.textures[i]
-			textures[i].Send(selRetain)
+			ffi.Send(textures[i], selRetain)
 			l.lanes[3+2*i], l.lanes[4+2*i] = l.sizes[i][0], l.sizes[i][1]
 			continue
 		}
@@ -447,7 +448,7 @@ func (l *ShaderLayer) Draw(animated func(lanes []float64)) {
 	r := l.render
 	r.mu.Lock()
 	for _, t := range r.textures {
-		t.Send(selRelease)
+		ffi.Send(t, selRelease)
 	}
 	r.state, r.buf, r.textures, r.fresh = p.state, append(r.buf[:0], l.buf...), textures, true
 	r.mu.Unlock()
@@ -467,19 +468,19 @@ func (r *shaderRender) loop() {
 	defer func() {
 		r.mu.Lock()
 		for t := range r.uploads {
-			t.Send(selRelease)
+			ffi.Send(t, selRelease)
 		}
 		r.uploads = nil
 		r.mu.Unlock()
 		if last != 0 {
-			last.Send(selRelease)
+			ffi.Send(last, selRelease)
 		}
-		r.layer.Send(selRelease)
+		ffi.Send(r.layer, selRelease)
 	}()
 	var buf []byte
 	for range r.wake {
 		pool := poolPush()
-		drawable := r.layer.Send(selNextDrawable)
+		drawable := ffi.GetID(r.layer, selNextDrawable)
 		r.mu.Lock()
 		state, fresh, textures, uploads := r.state, r.fresh, r.textures, r.uploads
 		buf = append(buf[:0], r.buf...)
@@ -488,25 +489,25 @@ func (r *shaderRender) loop() {
 		if len(uploads) > 0 {
 			// The GPU reads a texture while its frame runs, so the pixels go in once the last frame finished.
 			if last != 0 {
-				last.Send(sel("waitUntilCompleted"))
+				ffi.Send(last, sel("waitUntilCompleted"))
 			}
 			for t, px := range uploads {
 				writePixels(t, px)
-				t.Send(selRelease)
+				ffi.Send(t, selRelease)
 			}
 		}
 		if drawable != 0 && fresh {
 			cb := encodeShader(drawable, state, buf, textures)
 			if cb != 0 {
-				cb.Send(selRetain)
+				ffi.Send(cb, selRetain)
 				if last != 0 {
-					last.Send(selRelease)
+					ffi.Send(last, selRelease)
 				}
 				last = cb
 			}
 		}
 		for _, t := range textures {
-			t.Send(selRelease)
+			ffi.Send(t, selRelease)
 		}
 		poolPop(pool)
 	}
@@ -518,40 +519,40 @@ func encodeShader(drawable, state objc.ID, buf []byte, textures []objc.ID) objc.
 	dev, queue, _ := retainMetalDeviceAndQueue()
 	if dev == 0 || queue == 0 {
 		if queue != 0 {
-			queue.Send(selRelease)
+			ffi.Send(queue, selRelease)
 		}
 		if dev != 0 {
-			dev.Send(selRelease)
+			ffi.Send(dev, selRelease)
 		}
 		return 0
 	}
-	defer dev.Send(selRelease)
-	defer queue.Send(selRelease)
-	pass := objc.ID(Class("MTLRenderPassDescriptor")).Send(sel("renderPassDescriptor"))
-	att := pass.Send(selColorAttachments).Send(selObjectAtIndexedSubscript, uint(0))
-	att.Send(sel("setTexture:"), drawable.Send(sel("texture")))
-	att.Send(sel("setLoadAction:"), uint(mtlLoadActionClear))
-	att.Send(sel("setStoreAction:"), uint(mtlStoreActionStore))
-	att.Send(sel("setClearColor:"), mtlClearColor{})
-	cb := queue.Send(sel("commandBuffer"))
-	enc := cb.Send(sel("renderCommandEncoderWithDescriptor:"), pass)
-	enc.Send(sel("setRenderPipelineState:"), state)
+	defer ffi.Send(dev, selRelease)
+	defer ffi.Send(queue, selRelease)
+	pass := ffi.GetID(objc.ID(Class("MTLRenderPassDescriptor")), sel("renderPassDescriptor"))
+	att := ffi.GetIDOfUint(ffi.GetID(pass, selColorAttachments), selObjectAtIndexedSubscript, uint(0))
+	ffi.SendID(att, sel("setTexture:"), ffi.GetID(drawable, sel("texture")))
+	ffi.SendUint(att, sel("setLoadAction:"), uint(mtlLoadActionClear))
+	ffi.SendUint(att, sel("setStoreAction:"), uint(mtlStoreActionStore))
+	sendMtlClearColor(att, sel("setClearColor:"), mtlClearColor{})
+	cb := ffi.GetID(queue, sel("commandBuffer"))
+	enc := ffi.GetIDOfID(cb, sel("renderCommandEncoderWithDescriptor:"), pass)
+	ffi.SendID(enc, sel("setRenderPipelineState:"), state)
 	var buffer objc.ID
 	if len(buf) <= mtlMaxBytes {
-		enc.Send(sel("setFragmentBytes:length:atIndex:"), unsafe.Pointer(&buf[0]), uint(len(buf)), uint(0))
+		ffi.SendPtrUintUint(enc, sel("setFragmentBytes:length:atIndex:"), unsafe.Pointer(&buf[0]), uint(len(buf)), uint(0))
 	} else {
-		buffer = dev.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&buf[0]), uint(len(buf)), uint(0))
-		enc.Send(sel("setFragmentBuffer:offset:atIndex:"), buffer, uint(0), uint(0))
+		buffer = ffi.GetIDOfPtrUintUint(dev, sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&buf[0]), uint(len(buf)), uint(0))
+		ffi.SendIDUintUint(enc, sel("setFragmentBuffer:offset:atIndex:"), buffer, uint(0), uint(0))
 	}
 	for i, t := range textures {
-		enc.Send(sel("setFragmentTexture:atIndex:"), t, uint(i))
+		ffi.SendIDUint(enc, sel("setFragmentTexture:atIndex:"), t, uint(i))
 	}
-	enc.Send(sel("drawPrimitives:vertexStart:vertexCount:"), uint(mtlPrimitiveTypeTriangle), uint(0), uint(3))
-	enc.Send(sel("endEncoding"))
-	cb.Send(sel("presentDrawable:"), drawable)
-	cb.Send(sel("commit"))
+	ffi.SendUintUintUint(enc, sel("drawPrimitives:vertexStart:vertexCount:"), uint(mtlPrimitiveTypeTriangle), uint(0), uint(3))
+	ffi.Send(enc, sel("endEncoding"))
+	ffi.SendID(cb, sel("presentDrawable:"), drawable)
+	ffi.Send(cb, sel("commit"))
 	if buffer != 0 {
-		buffer.Send(selRelease)
+		ffi.Send(buffer, selRelease)
 	}
 	return cb
 }
@@ -605,7 +606,7 @@ func (l *ShaderLayer) setImages(images []driver.ImageSource) {
 	}
 	for i, t := range oldTextures {
 		if t != 0 && !kept[i] {
-			t.Send(selRelease)
+			ffi.Send(t, selRelease)
 		}
 	}
 }
@@ -613,8 +614,7 @@ func (l *ShaderLayer) setImages(images []driver.ImageSource) {
 // writePixels writes the core's copy px into texture t, which pixelTexture made at its size.
 func writePixels(t objc.ID, px *image.RGBA) {
 	w, h := px.Rect.Dx(), px.Rect.Dy()
-	t.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(w), H: uint(h), D: 1}, uint(0),
-		unsafe.Pointer(&px.Pix[0]), uint(w*4))
+	sendMtlRegionUintPtrUint(t, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(w), H: uint(h), D: 1}, uint(0), unsafe.Pointer(&px.Pix[0]), uint(w*4))
 }
 
 // pixelTexture returns a Metal texture of premultiplied RGBA, w by h, for the core's copies of an image's pixels, or 0.
@@ -623,10 +623,9 @@ func pixelTexture(w, h int) objc.ID {
 	if dev == 0 {
 		return 0
 	}
-	defer dev.Send(selRelease)
-	desc := objc.ID(Class("MTLTextureDescriptor")).Send(
-		sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatRGBA8Unorm), uint(w), uint(h), false)
-	return dev.Send(sel("newTextureWithDescriptor:"), desc)
+	defer ffi.Send(dev, selRelease)
+	desc := ffi.GetIDOfUintUintUintBool(objc.ID(Class("MTLTextureDescriptor")), sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatRGBA8Unorm), uint(w), uint(h), false)
+	return ffi.GetIDOfID(dev, sel("newTextureWithDescriptor:"), desc)
 }
 
 // loadImage makes image i's texture once it loads.
@@ -645,7 +644,7 @@ func (l *ShaderLayer) loadImage(i int, src driver.ImageSource) {
 			return
 		}
 		if img.image == 0 && img.metal != 0 {
-			img.metal.Send(sel("retain"))
+			ffi.Send(img.metal, sel("retain"))
 			l.textures[i], l.sizes[i] = img.metal, [2]float64{img.width, img.height}
 			if l.Ready != nil {
 				l.Ready()
@@ -701,15 +700,13 @@ func textureOf(image uintptr, w, h int) objc.ID {
 	if dev == 0 {
 		return 0
 	}
-	defer dev.Send(selRelease)
-	desc := objc.ID(Class("MTLTextureDescriptor")).Send(
-		sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(w), uint(h), false)
-	t := dev.Send(sel("newTextureWithDescriptor:"), desc)
+	defer ffi.Send(dev, selRelease)
+	desc := ffi.GetIDOfUintUintUintBool(objc.ID(Class("MTLTextureDescriptor")), sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(w), uint(h), false)
+	t := ffi.GetIDOfID(dev, sel("newTextureWithDescriptor:"), desc)
 	if t == 0 {
 		return 0
 	}
-	t.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(w), H: uint(h), D: 1}, uint(0),
-		cgBitmapContextGetData(ctx), uint(w*4))
+	sendMtlRegionUintUintptrUint(t, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(w), H: uint(h), D: 1}, uint(0), cgBitmapContextGetData(ctx), uint(w*4))
 	return t
 }
 
@@ -719,17 +716,15 @@ func blankTexture() objc.ID {
 	if dev == 0 {
 		return 0
 	}
-	defer dev.Send(selRelease)
+	defer ffi.Send(dev, selRelease)
 	blankMu.Lock()
 	defer blankMu.Unlock()
 	if blank == 0 {
-		desc := objc.ID(Class("MTLTextureDescriptor")).Send(
-			sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(1), uint(1), false)
-		blank = dev.Send(sel("newTextureWithDescriptor:"), desc)
+		desc := ffi.GetIDOfUintUintUintBool(objc.ID(Class("MTLTextureDescriptor")), sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(1), uint(1), false)
+		blank = ffi.GetIDOfID(dev, sel("newTextureWithDescriptor:"), desc)
 		if blank != 0 {
 			var px [4]byte
-			blank.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 1, H: 1, D: 1}, uint(0),
-				unsafe.Pointer(&px[0]), uint(4))
+			sendMtlRegionUintPtrUint(blank, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 1, H: 1, D: 1}, uint(0), unsafe.Pointer(&px[0]), uint(4))
 		}
 	}
 	return blank
@@ -741,21 +736,19 @@ func retainBlankTexture() objc.ID {
 	if dev == 0 {
 		return 0
 	}
-	defer dev.Send(selRelease)
+	defer ffi.Send(dev, selRelease)
 	blankMu.Lock()
 	defer blankMu.Unlock()
 	if blank == 0 {
-		desc := objc.ID(Class("MTLTextureDescriptor")).Send(
-			sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(1), uint(1), false)
-		blank = dev.Send(sel("newTextureWithDescriptor:"), desc)
+		desc := ffi.GetIDOfUintUintUintBool(objc.ID(Class("MTLTextureDescriptor")), sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(1), uint(1), false)
+		blank = ffi.GetIDOfID(dev, sel("newTextureWithDescriptor:"), desc)
 		if blank != 0 {
 			var px [4]byte
-			blank.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 1, H: 1, D: 1}, uint(0),
-				unsafe.Pointer(&px[0]), uint(4))
+			sendMtlRegionUintPtrUint(blank, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 1, H: 1, D: 1}, uint(0), unsafe.Pointer(&px[0]), uint(4))
 		}
 	}
 	if blank != 0 {
-		blank.Send(selRetain)
+		ffi.Send(blank, selRetain)
 	}
 	return blank
 }
@@ -766,7 +759,7 @@ func resetMetalBlank() {
 	blank = 0
 	blankMu.Unlock()
 	if old != 0 {
-		old.Send(selRelease)
+		ffi.Send(old, selRelease)
 	}
 }
 
@@ -848,24 +841,24 @@ func metalPipelineState(src string) (objc.ID, string) {
 	if dev == 0 {
 		return 0, "no Metal device"
 	}
-	defer dev.Send(selRelease)
+	defer ffi.Send(dev, selRelease)
 	var errObj objc.ID
-	lib := dev.Send(sel("newLibraryWithSource:options:error:"), NSString(src), objc.ID(0), unsafe.Pointer(&errObj))
+	lib := ffi.GetIDOfIDIDPtr(dev, sel("newLibraryWithSource:options:error:"), NSString(src), objc.ID(0), unsafe.Pointer(&errObj))
 	if lib == 0 {
 		return 0, errorText(errObj)
 	}
-	defer lib.Send(selRelease)
-	vertex := lib.Send(sel("newFunctionWithName:"), NSString("nsgoVertex"))
-	fragment := lib.Send(sel("newFunctionWithName:"), NSString("nsgoFragment"))
-	defer vertex.Send(selRelease)
-	defer fragment.Send(selRelease)
-	desc := objc.ID(Class("MTLRenderPipelineDescriptor")).Send(selNew)
-	defer desc.Send(selRelease)
-	desc.Send(sel("setVertexFunction:"), vertex)
-	desc.Send(sel("setFragmentFunction:"), fragment)
-	desc.Send(selColorAttachments).Send(selObjectAtIndexedSubscript, uint(0)).Send(sel("setPixelFormat:"), uint(mtlPixelFormatBGRA8Unorm))
+	defer ffi.Send(lib, selRelease)
+	vertex := ffi.GetIDOfID(lib, sel("newFunctionWithName:"), NSString("nsgoVertex"))
+	fragment := ffi.GetIDOfID(lib, sel("newFunctionWithName:"), NSString("nsgoFragment"))
+	defer ffi.Send(vertex, selRelease)
+	defer ffi.Send(fragment, selRelease)
+	desc := ffi.GetID(objc.ID(Class("MTLRenderPipelineDescriptor")), selNew)
+	defer ffi.Send(desc, selRelease)
+	ffi.SendID(desc, sel("setVertexFunction:"), vertex)
+	ffi.SendID(desc, sel("setFragmentFunction:"), fragment)
+	ffi.SendUint(ffi.GetIDOfUint(ffi.GetID(desc, selColorAttachments), selObjectAtIndexedSubscript, uint(0)), sel("setPixelFormat:"), uint(mtlPixelFormatBGRA8Unorm))
 	errObj = 0
-	state := dev.Send(sel("newRenderPipelineStateWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
+	state := ffi.GetIDOfIDPtr(dev, sel("newRenderPipelineStateWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
 	if state == 0 {
 		return 0, errorText(errObj)
 	}
@@ -876,5 +869,21 @@ func errorText(err objc.ID) string {
 	if err == 0 {
 		return "unknown error"
 	}
-	return GoString(err.Send(sel("localizedDescription")))
+	return GoString(ffi.GetID(err, sel("localizedDescription")))
+}
+
+func sendMtlClearColor(id objc.ID, sel objc.SEL, a0 mtlClearColor) {
+	ffi.SendDoubles4(id, sel, *(*ffi.Doubles4)(unsafe.Pointer(&a0)))
+}
+
+func sendMtlRegionUintPtrUint(id objc.ID, sel objc.SEL, a0 mtlRegion, a1 uint, a2 unsafe.Pointer, a3 uint) {
+	ffi.SendWords6UintPtrUint(id, sel, *(*ffi.Words6)(unsafe.Pointer(&a0)), a1, a2, a3)
+}
+
+func sendMtlRegionUintUintptrUint(id objc.ID, sel objc.SEL, a0 mtlRegion, a1 uint, a2 uintptr, a3 uint) {
+	ffi.SendWords6UintUintptrUint(id, sel, *(*ffi.Words6)(unsafe.Pointer(&a0)), a1, a2, a3)
+}
+
+func sendPtrUintMtlRegionUint(id objc.ID, sel objc.SEL, a0 unsafe.Pointer, a1 uint, a2 mtlRegion, a3 uint) {
+	ffi.SendPtrUintWords6Uint(id, sel, a0, a1, *(*ffi.Words6)(unsafe.Pointer(&a2)), a3)
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Focus on an Apple TV, as the desktops' keyboard focus: views that take presses or are Focusable are the focus engine's items with the text fields, unless disabled, hidden, NoFocus or under a newer modal or input-capturing Topmost overlay. The remote moves the focus, its select button presses the focused view and holding it long-presses, and its Menu button goes back where the app has somewhere to go back from, else leaves the app as tvOS's apps do. A modal or capture overlay takes the focus as it comes and gives it back as it goes.
@@ -27,7 +28,7 @@ func onTV() bool {
 	onTVOnce.Do(func() {
 		onTVVal = func() bool {
 			const idiomTV = 2 // UIUserInterfaceIdiomTV
-			return objc.Send[int](objc.ID(apple.Class("UIDevice")).Send(sel("currentDevice")), sel("userInterfaceIdiom")) == idiomTV
+			return ffi.GetInt(ffi.GetID(objc.ID(apple.Class("UIDevice")), sel("currentDevice")), sel("userInterfaceIdiom")) == idiomTV
 		}()
 	})
 	return onTVVal
@@ -39,21 +40,21 @@ func focusMethods() []objc.MethodDef {
 		{Cmd: sel("canBecomeFocused"), Fn: func(self objc.ID, cmd objc.SEL) bool {
 			v := views[self]
 			if v == nil || v.native != self {
-				return apple.SendSuper[bool](self, cmd)
+				return apple.SuperGetBool(self, cmd)
 			}
 			return v.focusable()
 		}},
 		{Cmd: sel("didUpdateFocusInContext:withAnimationCoordinator:"), Fn: func(self objc.ID, cmd objc.SEL, context, coordinator objc.ID) {
-			apple.Super(self, cmd, context, coordinator)
+			apple.SuperIDID(self, cmd, context, coordinator)
 			v := views[self]
 			if v == nil || v.native != self {
 				return
 			}
 			switch self {
-			case context.Send(sel("nextFocusedView")):
+			case ffi.GetID(context, sel("nextFocusedView")):
 				v.surface.focused = v
 				v.dispatch(driver.EventFocus)
-			case context.Send(sel("previouslyFocusedView")):
+			case ffi.GetID(context, sel("previouslyFocusedView")):
 				if v.surface.focused == v {
 					v.surface.focused = nil
 				}
@@ -69,7 +70,7 @@ func pressMethods() []objc.MethodDef {
 		{Cmd: sel("pressesBegan:withEvent:"), Fn: func(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 			v := views[self]
 			if v == nil || !v.selects(presses) {
-				apple.Super(self, cmd, presses, event)
+				apple.SuperIDID(self, cmd, presses, event)
 				return
 			}
 			v.pressing.Store(true)
@@ -82,7 +83,7 @@ func pressMethods() []objc.MethodDef {
 		{Cmd: sel("pressesEnded:withEvent:"), Fn: func(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 			v := views[self]
 			if v == nil || !v.selects(presses) {
-				apple.Super(self, cmd, presses, event)
+				apple.SuperIDID(self, cmd, presses, event)
 				return
 			}
 			pressed := v.pressing.Swap(false)
@@ -94,7 +95,7 @@ func pressMethods() []objc.MethodDef {
 		{Cmd: sel("pressesCancelled:withEvent:"), Fn: func(self objc.ID, cmd objc.SEL, presses, event objc.ID) {
 			v := views[self]
 			if v == nil || !v.selects(presses) {
-				apple.Super(self, cmd, presses, event)
+				apple.SuperIDID(self, cmd, presses, event)
 				return
 			}
 			if v.pressing.Swap(false) {
@@ -112,7 +113,7 @@ func (v *view) selects(presses objc.ID) bool {
 	}
 	remote := false
 	apple.ForEach(presses, func(p objc.ID) {
-		remote = remote || p.Send(sel("key")) == 0 && objc.Send[int](p, sel("type")) == pressSelect
+		remote = remote || ffi.GetID(p, sel("key")) == 0 && ffi.GetInt(p, sel("type")) == pressSelect
 	})
 	return remote
 }
@@ -130,7 +131,7 @@ func keyboardResponderMethods() []objc.MethodDef {
 }
 
 func becomeKeyboardResponder(self objc.ID, cmd objc.SEL) bool {
-	ok := apple.SendSuper[bool](self, cmd)
+	ok := apple.SuperGetBool(self, cmd)
 	if v := views[self]; ok && v != nil && !onTV() && v.focusable() {
 		v.surface.focused = v
 		v.dispatch(driver.EventFocus)
@@ -179,7 +180,7 @@ func (s *surface) focusKeyUse() driver.KeyUse {
 func hasPress(presses objc.ID, kind int) bool {
 	found := false
 	apple.ForEach(presses, func(p objc.ID) {
-		found = found || objc.Send[int](p, sel("type")) == kind
+		found = found || ffi.GetInt(p, sel("type")) == kind
 	})
 	return found
 }
@@ -201,19 +202,19 @@ func (v *view) beginPress() {
 // focusable reports whether v may take the focus.
 func (v *view) focusable() bool {
 	if v.native == 0 || !v.viewProps().FocusStop(v.events) ||
-		v.kind == driver.KindInput || v.native.Send(sel("window")) == 0 || hiddenWithin(v.native) {
+		v.kind == driver.KindInput || ffi.GetID(v.native, sel("window")) == 0 || hiddenWithin(v.native) {
 		return false
 	}
 	capture := v.surface.topmostCapture()
-	inCapture := capture != nil && objc.Send[bool](v.native, sel("isDescendantOfView:"), capture.native)
+	inCapture := capture != nil && ffi.GetBoolOfID(v.native, sel("isDescendantOfView:"), capture.native)
 	top := v.surface.topModal()
-	inModal := top != nil && objc.Send[bool](v.native, sel("isDescendantOfView:"), top.native)
+	inModal := top != nil && ffi.GetBoolOfID(v.native, sel("isDescendantOfView:"), top.native)
 	return tvFocusAllowed(inCapture, capture != nil, inModal, top != nil, v.inTopmostOverlay())
 }
 
 // inTopmostOverlay reports whether v lies inside a Topmost overlay.
 func (v *view) inTopmostOverlay() bool {
-	for n := v.native; n != 0 && n != v.surface.native; n = n.Send(selSuperview) {
+	for n := v.native; n != 0 && n != v.surface.native; n = ffi.GetID(n, selSuperview) {
 		if o := views[n]; o != nil && o.viewProps().Topmost {
 			return true
 		}
@@ -224,20 +225,20 @@ func (v *view) inTopmostOverlay() bool {
 // focusView moves tvOS's focus engine, or the first responder on iPhone and iPad. A plain UIView opens no software keyboard.
 func (s *surface) focusView(v *view) {
 	if !onTV() {
-		v.native.Send(selBecomeFirst)
+		ffi.Send(v.native, selBecomeFirst)
 		return
 	}
-	system := objc.ID(apple.Class("UIFocusSystem")).Send(sel("focusSystemForEnvironment:"), v.native)
+	system := ffi.GetIDOfID(objc.ID(apple.Class("UIFocusSystem")), sel("focusSystemForEnvironment:"), v.native)
 	if system != 0 {
-		system.Send(sel("requestFocusUpdateToEnvironment:"), v.native)
-		system.Send(sel("updateFocusIfNeeded"))
+		ffi.SendID(system, sel("requestFocusUpdateToEnvironment:"), v.native)
+		ffi.Send(system, sel("updateFocusIfNeeded"))
 	}
 }
 
 // hiddenWithin reports whether view or a view around it is hidden.
 func hiddenWithin(view objc.ID) bool {
-	for n := view; n != 0; n = n.Send(selSuperview) {
-		if objc.Send[bool](n, sel("isHidden")) {
+	for n := view; n != 0; n = ffi.GetID(n, selSuperview) {
+		if ffi.GetBool(n, sel("isHidden")) {
 			return true
 		}
 	}
@@ -248,7 +249,7 @@ func hiddenWithin(view objc.ID) bool {
 // UIKit presents and focuses apart.
 func (s *surface) topModal() *view {
 	for _, v := range slices.Backward(s.modals) {
-		if s.views[v.id] == v && v.native.Send(sel("window")) != 0 {
+		if s.views[v.id] == v && ffi.GetID(v.native, sel("window")) != 0 {
 			return v
 		}
 	}
@@ -258,7 +259,7 @@ func (s *surface) topModal() *view {
 // topmostCapture is the newest visible input-capturing Topmost overlay shown in the surface, such as the layout audit's ruler.
 func (s *surface) topmostCapture() *view {
 	for _, v := range slices.Backward(s.topmostCaptures) {
-		if s.views[v.id] == v && v.native.Send(sel("window")) != 0 &&
+		if s.views[v.id] == v && ffi.GetID(v.native, sel("window")) != 0 &&
 			!hiddenWithin(v.native) && isTopmostCaptureProps(*v.viewProps()) {
 			return v
 		}
@@ -283,7 +284,7 @@ func (s *surface) updateModals() {
 	}
 	prev := s.focusScope
 	s.modals = slices.DeleteFunc(s.modals, func(v *view) bool {
-		return s.views[v.id] != v || v.native.Send(sel("window")) == 0
+		return s.views[v.id] != v || ffi.GetID(v.native, sel("window")) == 0
 	})
 	s.topmostCaptures = slices.DeleteFunc(s.topmostCaptures, func(v *view) bool {
 		return s.views[v.id] != v || !isTopmostCaptureProps(*v.viewProps())
@@ -336,13 +337,13 @@ func (s *surface) refocus(moving bool) {
 		return
 	}
 	apple.OnMain(func() {
-		system := objc.ID(apple.Class("UIFocusSystem")).Send(sel("focusSystemForEnvironment:"), env)
-		if system == 0 || !moving && system.Send(sel("focusedItem")) != 0 {
+		system := ffi.GetIDOfID(objc.ID(apple.Class("UIFocusSystem")), sel("focusSystemForEnvironment:"), env)
+		if system == 0 || !moving && ffi.GetID(system, sel("focusedItem")) != 0 {
 			return
 		}
-		system.Send(sel("requestFocusUpdateToEnvironment:"), env)
-		system.Send(sel("updateFocusIfNeeded"))
-		if system.Send(sel("focusedItem")) != 0 {
+		ffi.SendID(system, sel("requestFocusUpdateToEnvironment:"), env)
+		ffi.Send(system, sel("updateFocusIfNeeded"))
+		if ffi.GetID(system, sel("focusedItem")) != 0 {
 			s.focusBack = nil
 		}
 	})
@@ -364,10 +365,10 @@ func (s *surface) preferredFocus() objc.ID {
 func controllerPreferredFocus(self objc.ID, cmd objc.SEL) objc.ID {
 	if s := controllerSurface(self); s != nil {
 		if v := s.preferredFocus(); v != 0 {
-			return objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), v)
+			return ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), v)
 		}
 	}
-	return apple.SendSuper[objc.ID](self, cmd)
+	return apple.SuperGetID(self, cmd)
 }
 
 // menuGoesBack reports whether the remote's Menu button in presses goes

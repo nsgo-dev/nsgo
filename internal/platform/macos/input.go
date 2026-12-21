@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/field"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
@@ -121,12 +122,12 @@ func registerInput() {
 		// The field editor tells its field of marked text too, which the
 		// field does not pass on as controlTextDidChange:.
 		{Cmd: sel("textDidChange:"), Fn: func(self objc.ID, cmd objc.SEL, note objc.ID) {
-			apple.Super(self, cmd, note)
+			apple.SuperID(self, cmd, note)
 			inputOf(self).changed()
 		}},
 		{Cmd: sel("textDidEndEditing:"), Fn: func(self objc.ID, cmd objc.SEL, note objc.ID) {
 			// AppKit notifies the control delegate before it finishes ending the edit.
-			apple.Super(self, cmd, note)
+			apple.SuperID(self, cmd, note)
 			if in := inputOf(self); in != nil {
 				in.restyleField()
 			}
@@ -159,7 +160,7 @@ func registerInput() {
 	}
 	registerPaste()
 	fieldMethods = append(fieldMethods, contextMenuMethods(inputOf)...)
-	delegate := []*objc.Protocol{objc.GetProtocol("NSTextFieldDelegate")}
+	delegate := []*objc.Protocol{ffi.GetProtocol("NSTextFieldDelegate")}
 	classField = register("NsgoField", apple.Class("NSTextField"), delegate, fieldMethods)
 	classSecureField = register("NsgoSecureField", apple.Class("NSSecureTextField"), delegate, fieldMethods)
 	classPlaceholderLabel = register("NsgoPlaceholderLabel", apple.Class("NSTextField"), nil, []objc.MethodDef{
@@ -168,7 +169,7 @@ func registerInput() {
 	classSecureEditor = register("NsgoSecureEditor", apple.Class("NSSecureTextView"), nil, slices.Concat(editorCursor(), pasteEditorMethods()))
 	classSecureFieldCell = register("NsgoSecureFieldCell", apple.Class("NSSecureTextFieldCell"), nil, editorAccessMethods(true))
 	classTextView = register("NsgoTextView", apple.Class("NSTextView"),
-		[]*objc.Protocol{objc.GetProtocol("NSTextViewDelegate")}, slices.Concat(editorCursor(), editorAccessMethods(false), []objc.MethodDef{
+		[]*objc.Protocol{ffi.GetProtocol("NSTextViewDelegate")}, slices.Concat(editorCursor(), editorAccessMethods(false), []objc.MethodDef{
 			{Cmd: sel("textDidChange:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { inputOf(self).changed() }},
 			{Cmd: selShouldChange, Fn: func(self objc.ID, _ objc.SEL, tv objc.ID, r apple.NSRange, repl objc.ID) bool {
 				return inputOf(self).shouldChange(tv, r, repl)
@@ -193,15 +194,15 @@ func registerInput() {
 					if v := views[in.field]; v != nil {
 						defer v.surface.measuring(false)()
 					}
-					in.keyMods = objc.Send[uint](event, sel("modifierFlags"))
+					in.keyMods = ffi.GetUint(event, sel("modifierFlags"))
 				}
-				apple.Super(self, cmd, event)
+				apple.SuperID(self, cmd, event)
 				if in != nil {
 					in.keyMods = 0
 				}
 			}},
 			{Cmd: sel("becomeFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
-				ok := apple.SendSuper[bool](self, cmd)
+				ok := apple.SuperGetBool(self, cmd)
 				if ok {
 					inputOf(self).focusChanged(true)
 				}
@@ -210,7 +211,7 @@ func registerInput() {
 			{Cmd: sel("resignFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
 				in := inputOf(self)
 				in.commitMarked(self)
-				ok := apple.SendSuper[bool](self, cmd)
+				ok := apple.SuperGetBool(self, cmd)
 				if ok {
 					in.focusChanged(false)
 				}
@@ -224,12 +225,12 @@ func registerInput() {
 			{Cmd: sel("acceptsFirstMouse:"), Fn: func(objc.ID, objc.SEL, objc.ID) bool { return true }},
 			{Cmd: sel("paste:"), Fn: func(self objc.ID, cmd objc.SEL, sender objc.ID) {
 				if pasteInto(self) {
-					apple.Super(self, cmd, sender)
+					apple.SuperID(self, cmd, sender)
 				}
 			}},
 			{Cmd: sel("pasteAsPlainText:"), Fn: func(self objc.ID, cmd objc.SEL, sender objc.ID) {
 				if pasteInto(self) {
-					apple.Super(self, cmd, sender)
+					apple.SuperID(self, cmd, sender)
 				}
 			}},
 			{Cmd: sel("validateUserInterfaceItem:"), Fn: validatePaste},
@@ -254,20 +255,20 @@ func editorCursor() []objc.MethodDef {
 // AppKit makes a secure field's, which becomes NSGo's as it comes, and the
 // clip view around it with a cursor rect.
 func (in *input) quietEditor() {
-	e := in.field.Send(selCurrentEditor)
+	e := ffi.GetID(in.field, selCurrentEditor)
 	if e == 0 {
 		return
 	}
-	if e.Send(sel("class")) == objc.ID(apple.Class("NSSecureTextView")) {
+	if ffi.GetID(e, sel("class")) == objc.ID(apple.Class("NSSecureTextView")) {
 		loadSetClass()
 		objectSetClass(e, classSecureEditor)
-		areas := e.Send(sel("trackingAreas"))
-		for i := objc.Send[int](areas, sel("count")) - 1; i >= 0; i-- {
-			e.Send(sel("removeTrackingArea:"), areas.Send(sel("objectAtIndex:"), i))
+		areas := ffi.GetID(e, sel("trackingAreas"))
+		for i := ffi.GetInt(areas, sel("count")) - 1; i >= 0; i-- {
+			ffi.SendID(e, sel("removeTrackingArea:"), ffi.GetIDOfInt(areas, sel("objectAtIndex:"), i))
 		}
 	}
-	if clip := e.Send(selSuperview); objc.Send[bool](clip, sel("respondsToSelector:"), sel("setDocumentCursor:")) {
-		clip.Send(sel("setDocumentCursor:"), objc.ID(0))
+	if clip := ffi.GetID(e, selSuperview); ffi.GetBoolOfSel(clip, sel("respondsToSelector:"), sel("setDocumentCursor:")) {
+		ffi.SendID(clip, sel("setDocumentCursor:"), objc.ID(0))
 	}
 }
 
@@ -283,10 +284,10 @@ func inputOf(editor objc.ID) *input {
 // the I-beam: its text selects, and hit is not the text view's scroll bar.
 func (in *input) showsIBeam(hit objc.ID) bool {
 	if in.multiline {
-		return objc.Send[bool](in.field, sel("isSelectable")) &&
-			!objc.Send[bool](hit, sel("isKindOfClass:"), apple.Class("NSScroller"))
+		return ffi.GetBool(in.field, sel("isSelectable")) &&
+			!ffi.GetBoolOfClass(hit, sel("isKindOfClass:"), apple.Class("NSScroller"))
 	}
-	return objc.Send[bool](in.field, sel("isEnabled"))
+	return ffi.GetBool(in.field, sel("isEnabled"))
 }
 
 // isEditor reports whether n is v's editor, which keeps its presses.
@@ -306,11 +307,11 @@ func (v *view) setEditor(multiline, masked bool) {
 	if in.field != 0 {
 		text = in.text()
 		in.stopObservingScroll()
-		in.host.Send(selRemoveFromSuperview)
+		ffi.Send(in.host, selRemoveFromSuperview)
 		delete(views, in.field)
 		delete(views, in.host)
 		if in.label != 0 {
-			in.label.Send(selRemoveFromSuperview)
+			ffi.Send(in.label, selRemoveFromSuperview)
 			in.label = 0
 		}
 	}
@@ -322,26 +323,26 @@ func (v *view) setEditor(multiline, masked bool) {
 	// The editor goes under the children already there, such as a scroll bar's host, in the view that holds them (a clip holder once one is installed).
 	children := v.children()
 	var firstChild objc.ID
-	subs := children.Send(sel("subviews"))
-	if objc.Send[int](subs, sel("count")) > 0 {
-		firstChild = subs.Send(sel("objectAtIndex:"), 0)
+	subs := ffi.GetID(children, sel("subviews"))
+	if ffi.GetInt(subs, sel("count")) > 0 {
+		firstChild = ffi.GetIDOfInt(subs, sel("objectAtIndex:"), 0)
 	}
 	const below = -1
 	addUnder := func(sub objc.ID) {
 		if firstChild != 0 {
-			children.Send(selAddSubviewPositioned, sub, below, firstChild)
+			ffi.SendIDIntID(children, selAddSubviewPositioned, sub, below, firstChild)
 		} else {
-			children.Send(selAddSubview, sub)
+			ffi.SendID(children, selAddSubview, sub)
 		}
 	}
 	if multiline {
 		scroll, tv := newMultilineEditor()
-		label := objc.ID(classPlaceholderLabel).Send(sel("labelWithString:"), apple.NSString(""))
-		label.Send(selSetHidden, true)
+		label := ffi.GetIDOfID(objc.ID(classPlaceholderLabel), sel("labelWithString:"), apple.NSString(""))
+		ffi.SendBool(label, selSetHidden, true)
 		// The placeholder is the text view's AXPlaceholderValue, so its drawn label is no element; the label's cell answers for it, so both stand down (accessibilityHidden leaves it in the tree VoiceOver walks).
-		label.Send(selSetAccessibilityElement, false)
-		label.Send(sel("cell")).Send(selSetAccessibilityElement, false)
-		label.Send(sel("cell")).Send(sel("setWraps:"), true)
+		ffi.SendBool(label, selSetAccessibilityElement, false)
+		ffi.SendBool(ffi.GetID(label, sel("cell")), selSetAccessibilityElement, false)
+		ffi.SendBool(ffi.GetID(label, sel("cell")), sel("setWraps:"), true)
 		addUnder(label)
 		in.field, in.host, in.label = tv, scroll, label
 	} else {
@@ -349,31 +350,31 @@ func (v *view) setEditor(multiline, masked bool) {
 		if masked {
 			class = classSecureField
 		}
-		f := objc.ID(class).Send(selNew)
+		f := ffi.GetID(objc.ID(class), selNew)
 		// A secure field keeps AppKit's secure field editor: its cell only takes the input's accessibility (editorAccessMethods).
 		cellClass := classFieldCell
 		if masked {
 			cellClass = classSecureFieldCell
 		}
 		loadSetClass()
-		objectSetClass(f.Send(sel("cell")), cellClass)
-		f.Send(sel("setBezeled:"), false)
-		f.Send(sel("setBordered:"), false)
-		f.Send(sel("setDrawsBackground:"), false)
-		f.Send(sel("setFocusRingType:"), 1)
-		f.Send(sel("setAllowsEditingTextAttributes:"), false)
-		f.Send(selSetDelegate, f)
-		cell := f.Send(sel("cell"))
-		cell.Send(sel("setScrollable:"), true)
-		cell.Send(sel("setWraps:"), false)
+		objectSetClass(ffi.GetID(f, sel("cell")), cellClass)
+		ffi.SendBool(f, sel("setBezeled:"), false)
+		ffi.SendBool(f, sel("setBordered:"), false)
+		ffi.SendBool(f, sel("setDrawsBackground:"), false)
+		ffi.SendInt(f, sel("setFocusRingType:"), 1)
+		ffi.SendBool(f, sel("setAllowsEditingTextAttributes:"), false)
+		ffi.SendID(f, selSetDelegate, f)
+		cell := ffi.GetID(f, sel("cell"))
+		ffi.SendBool(cell, sel("setScrollable:"), true)
+		ffi.SendBool(cell, sel("setWraps:"), false)
 		// Not single-line mode: it replaces pasted line breaks in a second
 		// edit, which shouldChange does at once.
-		cell.Send(sel("setLineBreakMode:"), 2) // clipping
+		ffi.SendInt(cell, sel("setLineBreakMode:"), 2) // clipping
 		in.field, in.host = f, f
 	}
 	in.multiline, in.masked = multiline, masked && !multiline
 	addUnder(in.host)
-	in.host.Send(selRelease)
+	ffi.Send(in.host, selRelease)
 	views[in.field], views[in.host] = v, v
 	if v.surface != nil {
 		v.surface.directTree(v.native)
@@ -391,29 +392,29 @@ func (v *view) setEditor(multiline, masked bool) {
 // size: it follows the width as it changes, keeping the difference it
 // starts with, and its container follows it.
 func newMultilineEditor() (scroll, tv objc.ID) {
-	scroll = objc.ID(apple.Class("NSScrollView")).Send(selNew)
-	scroll.Send(sel("setBorderType:"), 0)
-	scroll.Send(sel("setDrawsBackground:"), false)
-	scroll.Send(sel("setHasVerticalScroller:"), true)
-	scroll.Send(sel("setAutohidesScrollers:"), true)
-	tv = objc.ID(classTextView).Send(selAlloc).Send(sel("initWithFrame:"), apple.CGRect{Size: objc.Send[apple.CGSize](scroll, sel("contentSize"))})
-	tv.Send(sel("setMinSize:"), apple.CGSize{Width: 0, Height: 0})
-	tv.Send(sel("setMaxSize:"), apple.CGSize{Width: 1e7, Height: 1e7})
-	tv.Send(sel("setVerticallyResizable:"), true)
-	tv.Send(sel("setHorizontallyResizable:"), false)
-	tv.Send(sel("setAutoresizingMask:"), uint(2)) // width sizable
-	tv.Send(sel("setDrawsBackground:"), false)
-	tv.Send(sel("setRichText:"), false)
-	tv.Send(sel("setImportsGraphics:"), false)
-	tv.Send(sel("setAllowsUndo:"), true)
-	tv.Send(sel("setTextContainerInset:"), apple.CGSize{})
-	container := tv.Send(sel("textContainer"))
-	container.Send(sel("setLineFragmentPadding:"), 0.0)
-	container.Send(sel("setWidthTracksTextView:"), true)
-	tv.Send(selSetDelegate, tv)
-	scroll.Send(sel("setDocumentView:"), tv)
-	scroll.Send(sel("setDocumentCursor:"), objc.ID(0))
-	tv.Send(selRelease)
+	scroll = ffi.GetID(objc.ID(apple.Class("NSScrollView")), selNew)
+	ffi.SendInt(scroll, sel("setBorderType:"), 0)
+	ffi.SendBool(scroll, sel("setDrawsBackground:"), false)
+	ffi.SendBool(scroll, sel("setHasVerticalScroller:"), true)
+	ffi.SendBool(scroll, sel("setAutohidesScrollers:"), true)
+	tv = ffi.GetIDOfRect(ffi.GetID(objc.ID(classTextView), selAlloc), sel("initWithFrame:"), apple.CGRect{Size: ffi.GetSize(scroll, sel("contentSize"))})
+	ffi.SendSize(tv, sel("setMinSize:"), apple.CGSize{Width: 0, Height: 0})
+	ffi.SendSize(tv, sel("setMaxSize:"), apple.CGSize{Width: 1e7, Height: 1e7})
+	ffi.SendBool(tv, sel("setVerticallyResizable:"), true)
+	ffi.SendBool(tv, sel("setHorizontallyResizable:"), false)
+	ffi.SendUint(tv, sel("setAutoresizingMask:"), uint(2)) // width sizable
+	ffi.SendBool(tv, sel("setDrawsBackground:"), false)
+	ffi.SendBool(tv, sel("setRichText:"), false)
+	ffi.SendBool(tv, sel("setImportsGraphics:"), false)
+	ffi.SendBool(tv, sel("setAllowsUndo:"), true)
+	ffi.SendSize(tv, sel("setTextContainerInset:"), apple.CGSize{})
+	container := ffi.GetID(tv, sel("textContainer"))
+	ffi.SendFloat(container, sel("setLineFragmentPadding:"), 0.0)
+	ffi.SendBool(container, sel("setWidthTracksTextView:"), true)
+	ffi.SendID(tv, selSetDelegate, tv)
+	ffi.SendID(scroll, sel("setDocumentView:"), tv)
+	ffi.SendID(scroll, sel("setDocumentCursor:"), objc.ID(0))
+	ffi.Send(tv, selRelease)
 	return scroll, tv
 }
 
@@ -423,7 +424,7 @@ func (in *input) editor() objc.ID {
 	if in.multiline {
 		return in.field
 	}
-	return in.field.Send(selCurrentEditor)
+	return ffi.GetID(in.field, selCurrentEditor)
 }
 
 // stillEditing reports whether a field's editor still has the keyboard
@@ -431,47 +432,47 @@ func (in *input) editor() objc.ID {
 // as it lays the field out, while it goes on editing: no blur.
 func (in *input) stillEditing() bool {
 	e := in.editor()
-	w := in.field.Send(selWindow)
-	return e != 0 && w != 0 && w.Send(sel("firstResponder")) == e
+	w := ffi.GetID(in.field, selWindow)
+	return e != 0 && w != 0 && ffi.GetID(w, sel("firstResponder")) == e
 }
 
 func (in *input) text() string {
 	if e := in.editor(); e != 0 {
-		return apple.GoString(e.Send(selString))
+		return apple.GoString(ffi.GetID(e, selString))
 	}
-	return apple.GoString(in.field.Send(selStringValue))
+	return apple.GoString(ffi.GetID(in.field, selStringValue))
 }
 
 // markedText is what an input method composes in the editor, if it does.
 func (in *input) markedText() (string, bool) {
 	e := in.editor()
-	if e == 0 || !objc.Send[bool](e, selHasMarkedText) {
+	if e == 0 || !ffi.GetBool(e, selHasMarkedText) {
 		return "", false
 	}
-	r := objc.Send[apple.NSRange](e, selMarkedRange)
-	s := e.Send(selString)
-	if r.Length == 0 || r.Location+r.Length > objc.Send[uint](s, selLength) {
+	r := ffi.GetRange(e, selMarkedRange)
+	s := ffi.GetID(e, selString)
+	if r.Length == 0 || r.Location+r.Length > ffi.GetUint(s, selLength) {
 		return "", false
 	}
-	return apple.GoString(s.Send(sel("substringWithRange:"), r)), true
+	return apple.GoString(ffi.GetIDOfRange(s, sel("substringWithRange:"), r)), true
 }
 
 func (in *input) setText(text string) {
 	ns := apple.NSString(text)
 	switch e := in.editor(); {
 	case in.multiline:
-		in.field.Send(selSetStringText, ns)
+		ffi.SendID(in.field, selSetStringText, ns)
 	case e != 0:
 		// The field takes the editor's text when editing ends; a new string loses the editor's font, color and language.
-		e.Send(selSetStringText, ns)
-		e.Send(selSetFont, in.field.Send(sel("font")))
-		e.Send(selSetTextColor, in.field.Send(sel("textColor")))
+		ffi.SendID(e, selSetStringText, ns)
+		ffi.SendID(e, selSetFont, ffi.GetID(in.field, sel("font")))
+		ffi.SendID(e, selSetTextColor, ffi.GetID(in.field, sel("textColor")))
 		if !in.masked {
 			in.styleFieldEditor(e)
 		}
 	default:
 		c := &in.fs.Config
-		setFieldText(in.field, text, in.field.Send(sel("font")), in.field.Send(sel("textColor")), nsTextAlignment(c.Style.Align, c.Style.RTL), c.Style.Font.Language, c.Style.LetterSpacing, c.Style.RTL, in.masked)
+		setFieldText(in.field, text, ffi.GetID(in.field, sel("font")), ffi.GetID(in.field, sel("textColor")), nsTextAlignment(c.Style.Align, c.Style.RTL), c.Style.Font.Language, c.Style.LetterSpacing, c.Style.RTL, in.masked)
 	}
 }
 
@@ -482,7 +483,7 @@ func (in *input) selection() (driver.TextRange, bool) {
 	if e == 0 {
 		return driver.TextRange{}, false
 	}
-	r := objc.Send[apple.NSRange](e, selSelectedRange)
+	r := ffi.GetRange(e, selSelectedRange)
 	if r.Location == nsNotFound {
 		return driver.TextRange{}, false
 	}
@@ -495,10 +496,10 @@ func (in *input) selectRange(r driver.TextRange) bool {
 	if e == 0 {
 		return false
 	}
-	n := int(objc.Send[uint](e.Send(selString), selLength))
+	n := int(ffi.GetUint(ffi.GetID(e, selString), selLength))
 	start := min(max(r.Start, 0), n)
 	end := min(max(r.End, start), n)
-	e.Send(selSetSelRange, apple.NSRange{Location: uint(start), Length: uint(end - start)})
+	ffi.SendRange(e, selSetSelRange, apple.NSRange{Location: uint(start), Length: uint(end - start)})
 	return true
 }
 
@@ -545,19 +546,19 @@ func (in *input) restyleField() {
 		return
 	}
 	align := nsTextAlignment(c.Style.Align, c.Style.RTL)
-	if objc.Send[int](in.field, sel("alignment")) != align {
-		in.field.Send(selSetAlignment, align)
+	if ffi.GetInt(in.field, sel("alignment")) != align {
+		ffi.SendInt(in.field, selSetAlignment, align)
 	}
 	writing := nsWritingDirection(c.Style.RTL)
-	cell := in.field.Send(sel("cell"))
-	if objc.Send[int](cell, sel("baseWritingDirection")) != writing {
-		cell.Send(selSetWritingDirection, writing)
+	cell := ffi.GetID(in.field, sel("cell"))
+	if ffi.GetInt(cell, sel("baseWritingDirection")) != writing {
+		ffi.SendInt(cell, selSetWritingDirection, writing)
 	}
 	if in.masked || (c.Style.Font.Language == "" && c.Style.LetterSpacing == 0) {
 		return
 	}
-	if cur := apple.GoString(in.field.Send(selStringValue)); cur != "" {
-		setFieldText(in.field, cur, in.field.Send(sel("font")), in.field.Send(sel("textColor")), align, c.Style.Font.Language, c.Style.LetterSpacing, c.Style.RTL, false)
+	if cur := apple.GoString(ffi.GetID(in.field, selStringValue)); cur != "" {
+		setFieldText(in.field, cur, ffi.GetID(in.field, sel("font")), ffi.GetID(in.field, sel("textColor")), align, c.Style.Font.Language, c.Style.LetterSpacing, c.Style.RTL, false)
 	}
 }
 
@@ -571,7 +572,7 @@ func (in *input) styleFieldEditor(e objc.ID) {
 
 func (in *input) updatePlaceholder() {
 	if in.label != 0 {
-		in.label.Send(selSetHidden, in.fs.Config.Placeholder == "" || in.text() != "")
+		ffi.SendBool(in.label, selSetHidden, in.fs.Config.Placeholder == "" || in.text() != "")
 	}
 }
 
@@ -631,24 +632,24 @@ func (in *input) compose(composing bool, marked string) {
 
 // commitMarked commits any marked text the editor still composes, ends the input method's session so it does not linger or drop the text on focus loss, and reports the committed text before ending the composition.
 func (in *input) commitMarked(e objc.ID) {
-	if in == nil || e == 0 || !objc.Send[bool](e, selHasMarkedText) {
+	if in == nil || e == 0 || !ffi.GetBool(e, selHasMarkedText) {
 		return
 	}
-	r := objc.Send[apple.NSRange](e, selMarkedRange)
+	r := ffi.GetRange(e, selMarkedRange)
 	in.applying = true
-	e.Send(selUnmarkText)
-	if ic := e.Send(selInputContext); ic != 0 {
-		ic.Send(selDiscardMarkedText)
+	ffi.Send(e, selUnmarkText)
+	if ic := ffi.GetID(e, selInputContext); ic != 0 {
+		ffi.Send(ic, selDiscardMarkedText)
 	}
 	if r.Location != nsNotFound && r.Length > 0 {
-		n := objc.Send[uint](e.Send(selString), selLength)
+		n := ffi.GetUint(ffi.GetID(e, selString), selLength)
 		end := min(r.Location+r.Length, n)
-		e.Send(selSetSelRange, apple.NSRange{Location: end})
+		ffi.SendRange(e, selSetSelRange, apple.NSRange{Location: end})
 	}
 	in.applying = false
 	in.updatePlaceholder()
 	in.editing = false
-	text := apple.GoString(e.Send(selString))
+	text := apple.GoString(ffi.GetID(e, selString))
 	in.fs.Edited(text)
 	in.compose(false, "")
 }
@@ -666,8 +667,8 @@ func (s *surface) commitMarked() {
 	if s == nil || s.window == 0 {
 		return
 	}
-	fr := s.window.Send(selFirstResponder)
-	if fr == 0 || !objc.Send[bool](fr, sel("isKindOfClass:"), apple.Class("NSTextView")) {
+	fr := ffi.GetID(s.window, selFirstResponder)
+	if fr == 0 || !ffi.GetBoolOfClass(fr, sel("isKindOfClass:"), apple.Class("NSTextView")) {
 		return
 	}
 	pasteInput(fr).commitMarked(fr)
@@ -675,12 +676,12 @@ func (s *surface) commitMarked() {
 
 // firstRectForCharacterRange answers AppKit's candidate-window and caret geometry query. When the input is a point-wide sink (as code, rich text and terminal editors place at the caret), or when AppKit returns an empty rectangle because the range is clipped outside the view's visible box, return the input's own screen rectangle instead so macOS opens the candidate window beside the caret rather than at the screen's corner.
 func firstRectForCharacterRange(self objc.ID, cmd objc.SEL, r apple.NSRange, actual unsafe.Pointer) apple.CGRect {
-	rect := apple.SendSuper[apple.CGRect](self, cmd, r, actual)
+	rect := apple.SuperGetRectOfRangePtr(self, cmd, r, actual)
 	in := pasteInput(self)
 	if in == nil {
 		return rect
 	}
-	w := self.Send(selWindow)
+	w := ffi.GetID(self, selWindow)
 	if w == 0 {
 		return rect
 	}
@@ -698,7 +699,7 @@ func isPointWide(in *input) bool {
 	if in == nil || in.host == 0 {
 		return false
 	}
-	return objc.Send[apple.CGRect](in.host, selBounds).Size.Width <= 2
+	return ffi.GetRect(in.host, selBounds).Size.Width <= 2
 }
 
 // fallbackCaretScreenRect returns the input's screen-coordinate caret box for firstRectForCharacterRange:actualRange: when AppKit's layout geometry cannot place a range (point-wide sinks or clipped ranges).
@@ -707,23 +708,23 @@ func fallbackCaretScreenRect(self objc.ID, in *input, w objc.ID) (apple.CGRect, 
 	var local apple.CGRect
 	if in.multiline {
 		anchor = self
-		local = objc.Send[apple.CGRect](self, sel("visibleRect"))
+		local = ffi.GetRect(self, sel("visibleRect"))
 		if local.Size.Height <= 0 && in.host != 0 {
 			anchor = in.host
-			local = objc.Send[apple.CGRect](in.host, selBounds)
+			local = ffi.GetRect(in.host, selBounds)
 		}
 		if local.Size.Height <= 0 {
 			if v := views[in.field]; v != nil {
 				anchor = v.native
-				local = objc.Send[apple.CGRect](anchor, selBounds)
+				local = ffi.GetRect(anchor, selBounds)
 			}
 		}
 		if local.Size.Height <= 0 {
 			return apple.CGRect{}, false
 		}
-		if font := self.Send(sel("font")); font != 0 {
+		if font := ffi.GetID(self, sel("font")); font != 0 {
 			if lh := defaultLineHeight(self, font); lh > 0 && local.Size.Height > lh {
-				if !objc.Send[bool](anchor, sel("isFlipped")) {
+				if !ffi.GetBool(anchor, sel("isFlipped")) {
 					local.Origin.Y += local.Size.Height - lh
 				}
 				local.Size.Height = lh
@@ -731,19 +732,19 @@ func fallbackCaretScreenRect(self objc.ID, in *input, w objc.ID) (apple.CGRect, 
 		}
 	} else {
 		anchor = in.field
-		local = objc.Send[apple.CGRect](anchor, selBounds)
+		local = ffi.GetRect(anchor, selBounds)
 		if local.Size.Height <= 0 {
 			if v := views[in.field]; v != nil {
 				anchor = v.native
-				local = objc.Send[apple.CGRect](anchor, selBounds)
+				local = ffi.GetRect(anchor, selBounds)
 			}
 		}
 		if local.Size.Height <= 0 {
 			return apple.CGRect{}, false
 		}
 	}
-	winRect := objc.Send[apple.CGRect](anchor, sel("convertRect:toView:"), local, objc.ID(0))
-	screen := objc.Send[apple.CGRect](w, sel("convertRectToScreen:"), winRect)
+	winRect := ffi.GetRectOfRectID(anchor, sel("convertRect:toView:"), local, objc.ID(0))
+	screen := ffi.GetRectOfRect(w, sel("convertRectToScreen:"), winRect)
 	return screen, screen.Size.Height > 0
 }
 
@@ -754,20 +755,20 @@ func fallbackCaretScreenRect(self objc.ID, in *input, w objc.ID) (apple.CGRect, 
 // first, and its layoutManager only without one.
 func textKit2(tv objc.ID) objc.ID {
 	manager := sel("textLayoutManager")
-	if !objc.Send[bool](tv, sel("respondsToSelector:"), manager) {
+	if !ffi.GetBoolOfSel(tv, sel("respondsToSelector:"), manager) {
 		return 0
 	}
-	return tv.Send(manager)
+	return ffi.GetID(tv, manager)
 }
 
 // defaultLineHeight is the height of a line of font in tv, which a caret
 // takes where no text places it.
 func defaultLineHeight(tv, font objc.ID) float64 {
 	if textKit2(tv) != 0 {
-		return objc.Send[float64](font, sel("ascender")) - objc.Send[float64](font, sel("descender")) + objc.Send[float64](font, sel("leading"))
+		return ffi.GetFloat(font, sel("ascender")) - ffi.GetFloat(font, sel("descender")) + ffi.GetFloat(font, sel("leading"))
 	}
-	if lm := tv.Send(sel("layoutManager")); lm != 0 {
-		return objc.Send[float64](lm, sel("defaultLineHeightForFont:"), font)
+	if lm := ffi.GetID(tv, sel("layoutManager")); lm != 0 {
+		return ffi.GetFloatOfID(lm, sel("defaultLineHeightForFont:"), font)
 	}
 	return 0
 }
@@ -775,11 +776,11 @@ func defaultLineHeight(tv, font objc.ID) float64 {
 // ensureTextLayout lays out all of tv's text.
 func ensureTextLayout(tv objc.ID) {
 	if tlm := textKit2(tv); tlm != 0 {
-		tlm.Send(sel("ensureLayoutForRange:"), tlm.Send(sel("documentRange")))
+		ffi.SendID(tlm, sel("ensureLayoutForRange:"), ffi.GetID(tlm, sel("documentRange")))
 		return
 	}
-	if lm, tc := tv.Send(sel("layoutManager")), tv.Send(sel("textContainer")); lm != 0 && tc != 0 {
-		lm.Send(sel("ensureLayoutForTextContainer:"), tc)
+	if lm, tc := ffi.GetID(tv, sel("layoutManager")), ffi.GetID(tv, sel("textContainer")); lm != 0 && tc != 0 {
+		ffi.SendID(lm, sel("ensureLayoutForTextContainer:"), tc)
 	}
 }
 
@@ -787,10 +788,10 @@ func ensureTextLayout(tv objc.ID) {
 // container.
 func usedTextHeight(tv objc.ID) float64 {
 	if tlm := textKit2(tv); tlm != 0 {
-		return objc.Send[apple.CGRect](tlm, sel("usageBoundsForTextContainer")).Size.Height
+		return ffi.GetRect(tlm, sel("usageBoundsForTextContainer")).Size.Height
 	}
-	if lm, tc := tv.Send(sel("layoutManager")), tv.Send(sel("textContainer")); lm != 0 && tc != 0 {
-		return objc.Send[apple.CGRect](lm, sel("usedRectForTextContainer:"), tc).Size.Height
+	if lm, tc := ffi.GetID(tv, sel("layoutManager")), ffi.GetID(tv, sel("textContainer")); lm != 0 && tc != 0 {
+		return ffi.GetRectOfID(lm, sel("usedRectForTextContainer:"), tc).Size.Height
 	}
 	return 0
 }
@@ -805,7 +806,7 @@ func (in *input) selectionChanged() {
 	e := in.editor()
 	// A field's editor selects its text as editing ends: no change of the
 	// user's.
-	if e == 0 || e.Send(selWindow).Send(selFirstResponder) != e {
+	if e == 0 || ffi.GetID(ffi.GetID(e, selWindow), selFirstResponder) != e {
 		return
 	}
 	if r, ok := in.selection(); ok {
@@ -828,10 +829,10 @@ func (in *input) focusChanged(focused bool) {
 		} else if in.caretAtEnd && !in.multiline {
 			in.caretAtEnd = false
 			if e := in.editor(); e != 0 {
-				n := objc.Send[uint](e.Send(selString), selLength)
+				n := ffi.GetUint(ffi.GetID(e, selString), selLength)
 				prevApplying := in.applying
 				in.applying = true
-				e.Send(selSetSelRange, apple.NSRange{Location: n})
+				ffi.SendRange(e, selSetSelRange, apple.NSRange{Location: n})
 				in.applying = prevApplying
 			}
 		}
@@ -866,7 +867,7 @@ func (in *input) shouldChange(tv objc.ID, r apple.NSRange, repl objc.ID) bool {
 		return true
 	}
 	in.editing = true
-	kept, ok, whole := in.fs.Insert(apple.GoString(tv.Send(selString)), int(r.Length), apple.GoString(repl))
+	kept, ok, whole := in.fs.Insert(apple.GoString(ffi.GetID(tv, selString)), int(r.Length), apple.GoString(repl))
 	if whole {
 		return true
 	}
@@ -874,9 +875,9 @@ func (in *input) shouldChange(tv objc.ID, r apple.NSRange, repl objc.ID) bool {
 	if ok && kept != "" {
 		ns := apple.NSString(kept)
 		in.clipping = true
-		if objc.Send[bool](tv, sel("shouldChangeTextInRange:replacementString:"), r, ns) {
-			tv.Send(sel("replaceCharactersInRange:withString:"), r, ns)
-			tv.Send(sel("didChangeText"))
+		if ffi.GetBoolOfRangeID(tv, sel("shouldChangeTextInRange:replacementString:"), r, ns) {
+			ffi.SendRangeID(tv, sel("replaceCharactersInRange:withString:"), r, ns)
+			ffi.Send(tv, sel("didChangeText"))
 		}
 		in.clipping = false
 	}
@@ -971,7 +972,7 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 	}
 	const shift = 1 << 17
 	if in.fs.Config.ReportTextCommands {
-		hasMarked := objc.Send[bool](tv, selHasMarkedText)
+		hasMarked := ffi.GetBool(tv, selHasMarkedText)
 		switch cmd {
 		case selInsertNewline:
 			if hasMarked {
@@ -1004,7 +1005,7 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 	}
 	switch cmd {
 	case selInsertNewline:
-		if objc.Send[bool](tv, selHasMarkedText) {
+		if ffi.GetBool(tv, selHasMarkedText) {
 			// A return that commits a composition only commits it.
 			in.commitMarked(tv)
 			return true
@@ -1020,10 +1021,10 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 	case selInsertNLIgnore, selInsertLineBreak:
 		// Option and Control with Return: a line break in a multiline
 		// input whatever Return does; a single line holds none.
-		if objc.Send[bool](tv, selHasMarkedText) {
+		if ffi.GetBool(tv, selHasMarkedText) {
 			in.commitMarked(tv)
 		} else if in.multiline {
-			tv.Send(selInsertNLIgnore, objc.ID(0))
+			ffi.SendID(tv, selInsertNLIgnore, objc.ID(0))
 		}
 		return true
 	case selCancelOperation:
@@ -1035,7 +1036,7 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 	case selInsertTabIgnore:
 		return !in.multiline
 	case selInsertTab, selInsertBacktab:
-		for n := in.host; n != 0; n = n.Send(selSuperview) {
+		for n := in.host; n != 0; n = ffi.GetID(n, selSuperview) {
 			if v := views[n]; v != nil {
 				if v.surface != nil && v.surface.tabInFocusScope(v, cmd == selInsertBacktab) {
 					return true
@@ -1049,13 +1050,13 @@ func (in *input) command(tv objc.ID, cmd objc.SEL) bool {
 			if cmd == selInsertBacktab {
 				step = sel("selectPreviousKeyView:")
 			}
-			tv.Send(selWindow).Send(step, objc.ID(0))
+			ffi.SendID(ffi.GetID(tv, selWindow), step, objc.ID(0))
 			return true
 		}
 	case selDeleteBackward:
 		// Backspace in an empty input deletes nothing, so no change
 		// reports it.
-		if !in.fs.Config.Readonly && objc.Send[uint](tv.Send(selString), selLength) == 0 {
+		if !in.fs.Config.Readonly && ffi.GetUint(ffi.GetID(tv, selString), selLength) == 0 {
 			in.fs.Key("Backspace")
 		}
 	}
@@ -1066,8 +1067,8 @@ func (in *input) unfocus() {
 	if !in.focused {
 		return
 	}
-	if w := in.field.Send(selWindow); w != 0 && (in.stillEditing() || w.Send(selFirstResponder) == in.field) {
-		w.Send(selMakeFirstResponer, objc.ID(0))
+	if w := ffi.GetID(in.field, selWindow); w != 0 && (in.stillEditing() || ffi.GetID(w, selFirstResponder) == in.field) {
+		ffi.SendID(w, selMakeFirstResponer, objc.ID(0))
 	}
 	if in.focused && !in.stillEditing() {
 		in.focusChanged(false)
@@ -1078,7 +1079,7 @@ func (in *input) unfocus() {
 // select a field's whole text, unless a selection set before waits for
 // the focus.
 func (in *input) focus() {
-	w := in.field.Send(selWindow)
+	w := ffi.GetID(in.field, selWindow)
 	if w == 0 || in.focused && in.stillEditing() {
 		return
 	}
@@ -1091,7 +1092,7 @@ func (in *input) focus() {
 	// NSTextField focused at zero frame restarts editing and re-selects its
 	// text when the subsequent layout pass sets its real frame.
 	if v := views[in.field]; v != nil && v.native != 0 {
-		v.native.Send(sel("layoutSubtreeIfNeeded"))
+		ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 	}
 	pending := in.pendingSelection != nil
 	if !in.multiline && !pending {
@@ -1105,13 +1106,13 @@ func (in *input) focus() {
 		// selects text. selectText: attaches the shared field editor, which
 		// takes the focus when becomeFirstResponder cannot.
 		in.focusing = true
-		in.field.Send(sel("selectText:"), objc.ID(0))
+		ffi.SendID(in.field, sel("selectText:"), objc.ID(0))
 		e := in.editor()
 		if e != 0 {
 			if p != nil {
 				p.s.makeFirstResponder(e)
 			} else {
-				w.Send(selMakeFirstResponer, e)
+				ffi.SendID(w, selMakeFirstResponer, e)
 			}
 			if !pending && in.stillEditing() {
 				// selectText: selects everything; place the caret before
@@ -1131,14 +1132,14 @@ func (in *input) focus() {
 		// In an overlay's panel, which takes the keyboard while it edits.
 		p.s.makeFirstResponder(in.field)
 	} else {
-		w.Send(selMakeFirstResponer, in.field)
+		ffi.SendID(w, selMakeFirstResponer, in.field)
 	}
 	if e := in.editor(); e != 0 && !in.multiline && !pending {
-		n := objc.Send[uint](e.Send(selString), selLength)
+		n := ffi.GetUint(ffi.GetID(e, selString), selLength)
 		if r, ok := in.selection(); !ok || r.Start != int(n) || r.End != int(n) {
 			prevApplying := in.applying
 			in.applying = true
-			e.Send(selSetSelRange, apple.NSRange{Location: n})
+			ffi.SendRange(e, selSetSelRange, apple.NSRange{Location: n})
 			in.applying = prevApplying
 			in.fs.SetSelection(driver.TextRange{Start: int(n), End: int(n)})
 		}
@@ -1147,8 +1148,8 @@ func (in *input) focus() {
 
 // caretToEnd places a single-line field editor's caret after its text.
 func caretToEnd(e objc.ID) {
-	n := objc.Send[uint](e.Send(selString), selLength)
-	e.Send(selSetSelRange, apple.NSRange{Location: n})
+	n := ffi.GetUint(ffi.GetID(e, selString), selLength)
+	ffi.SendRange(e, selSetSelRange, apple.NSRange{Location: n})
 }
 
 // setSelection is ItemSelection: applied now if the editor is there, else
@@ -1171,12 +1172,12 @@ func (in *input) insertText(text string) {
 		return
 	}
 	if e := in.editor(); e != 0 {
-		if objc.Send[bool](e, selHasMarkedText) {
+		if ffi.GetBool(e, selHasMarkedText) {
 			in.commitMarked(e)
 		}
-		current := apple.GoString(e.Send(selString))
-		curLen := int(objc.Send[uint](e.Send(selString), selLength))
-		r := objc.Send[apple.NSRange](e, selSelectedRange)
+		current := apple.GoString(ffi.GetID(e, selString))
+		curLen := int(ffi.GetUint(ffi.GetID(e, selString), selLength))
+		r := ffi.GetRange(e, selSelectedRange)
 		selRange := driver.TextRange{Start: curLen, End: curLen}
 		if r.Location != nsNotFound {
 			selRange = driver.TextRange{Start: int(r.Location), End: int(r.Location + r.Length)}
@@ -1189,20 +1190,20 @@ func (in *input) insertText(text string) {
 		ns := apple.NSString(edit.Text)
 		// Break undo coalescing before and after so one Cmd+Z restores the exact
 		// prior text rather than merging with earlier or later typing.
-		e.Send(sel("breakUndoCoalescing"))
+		ffi.Send(e, sel("breakUndoCoalescing"))
 		in.applying = true
 		in.clipping = true
 		done := false
-		if objc.Send[bool](e, sel("shouldChangeTextInRange:replacementString:"), nsRange, ns) {
-			e.Send(sel("replaceCharactersInRange:withString:"), nsRange, ns)
-			e.Send(selSetSelRange, apple.NSRange{Location: uint(edit.Caret)})
-			e.Send(sel("didChangeText"))
+		if ffi.GetBoolOfRangeID(e, sel("shouldChangeTextInRange:replacementString:"), nsRange, ns) {
+			ffi.SendRangeID(e, sel("replaceCharactersInRange:withString:"), nsRange, ns)
+			ffi.SendRange(e, selSetSelRange, apple.NSRange{Location: uint(edit.Caret)})
+			ffi.Send(e, sel("didChangeText"))
 			done = true
 		}
 		in.clipping = false
 		in.applying = false
 		if done {
-			e.Send(sel("breakUndoCoalescing"))
+			ffi.Send(e, sel("breakUndoCoalescing"))
 			in.changed()
 			if !in.focused {
 				in.fs.SetSelection(driver.TextRange{Start: edit.Caret, End: edit.Caret})
@@ -1251,19 +1252,19 @@ func (in *input) styleEditor() {
 		caret = nsColor(c.Caret())
 	}
 	if c.HideCaret {
-		caret = objc.ID(apple.Class("NSColor")).Send(sel("clearColor"))
+		caret = ffi.GetID(objc.ID(apple.Class("NSColor")), sel("clearColor"))
 	}
-	e.Send(sel("setInsertionPointColor:"), caret)
-	highlight := objc.ID(apple.Class("NSColor")).Send(sel("selectedTextBackgroundColor"))
+	ffi.SendID(e, sel("setInsertionPointColor:"), caret)
+	highlight := ffi.GetID(objc.ID(apple.Class("NSColor")), sel("selectedTextBackgroundColor"))
 	if h := c.Highlight(); h != 0 {
 		highlight = nsColor(h)
 	}
 	if key := textAttrs().background; key != 0 {
-		attrs := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), highlight, key)
-		e.Send(sel("setSelectedTextAttributes:"), attrs)
+		attrs := ffi.GetIDOfIDID(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), highlight, key)
+		ffi.SendID(e, sel("setSelectedTextAttributes:"), attrs)
 	}
-	e.Send(sel("setContinuousSpellCheckingEnabled:"), !c.NoAutoCorrect)
-	e.Send(sel("setAutomaticSpellingCorrectionEnabled:"), !c.NoAutoCorrect)
+	ffi.SendBool(e, sel("setContinuousSpellCheckingEnabled:"), !c.NoAutoCorrect)
+	ffi.SendBool(e, sel("setAutomaticSpellingCorrectionEnabled:"), !c.NoAutoCorrect)
 	if !in.multiline && !in.masked {
 		in.styleFieldEditor(e)
 	}
@@ -1286,15 +1287,15 @@ func (in *input) followAccent(editor objc.ID) {
 	if _, composing := in.markedText(); in.embedded || composing || accent == 0 || accent == appAccent {
 		return
 	}
-	app, set := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication")), sel("_setAccentColor:")
-	if !objc.Send[bool](app, sel("respondsToSelector:"), set) {
+	app, set := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication")), sel("_setAccentColor:")
+	if !ffi.GetBoolOfSel(app, sel("respondsToSelector:"), set) {
 		return
 	}
-	app.Send(set, nsColor(accent))
+	ffi.SendID(app, set, nsColor(accent))
 	appAccent = accent
-	context := editor.Send(selInputContext)
-	context.Send(sel("deactivate"))
-	context.Send(sel("activate"))
+	context := ffi.GetID(editor, selInputContext)
+	ffi.Send(context, sel("deactivate"))
+	ffi.Send(context, sel("activate"))
 }
 
 // AppKit's text alignments, which Apple silicon numbers as iOS does.
@@ -1360,21 +1361,21 @@ func (v *view) configure(c *driver.InputConfig) {
 	align := nsTextAlignment(c.Style.Align, c.Style.RTL)
 	writing := nsWritingDirection(c.Style.RTL)
 	lang := c.Style.Font.Language
-	in.field.Send(selSetFont, objc.ID(font))
-	in.field.Send(selSetTextColor, nsColor(c.Style.Color))
-	in.field.Send(selSetEditable, !c.Readonly && !c.Disabled)
+	ffi.SendID(in.field, selSetFont, objc.ID(font))
+	ffi.SendID(in.field, selSetTextColor, nsColor(c.Style.Color))
+	ffi.SendBool(in.field, selSetEditable, !c.Readonly && !c.Disabled)
 	if in.multiline {
-		in.field.Send(selSetAlignment, align)
-		in.host.Send(sel("setHasVerticalScroller:"), !c.HideIndicator)
-		in.field.Send(sel("setSelectable:"), !c.Disabled)
+		ffi.SendInt(in.field, selSetAlignment, align)
+		ffi.SendBool(in.host, sel("setHasVerticalScroller:"), !c.HideIndicator)
+		ffi.SendBool(in.field, sel("setSelectable:"), !c.Disabled)
 		// The inset's halves sum each axis's padding; textContainerOrigin
 		// puts the text after the top and left padding.
 		p := c.Padding
-		in.field.Send(sel("setTextContainerInset:"), apple.CGSize{Width: float64(p.Left+p.Right) / 2, Height: float64(p.Top+p.Bottom) / 2})
-		in.label.Send(selSetFont, objc.ID(font))
-		in.label.Send(selSetTextColor, nsColor(placeholderColor(c)))
-		in.label.Send(selSetAlignment, align)
-		in.label.Send(sel("cell")).Send(selSetWritingDirection, writing)
+		ffi.SendSize(in.field, sel("setTextContainerInset:"), apple.CGSize{Width: float64(p.Left+p.Right) / 2, Height: float64(p.Top+p.Bottom) / 2})
+		ffi.SendID(in.label, selSetFont, objc.ID(font))
+		ffi.SendID(in.label, selSetTextColor, nsColor(placeholderColor(c)))
+		ffi.SendInt(in.label, selSetAlignment, align)
+		ffi.SendInt(ffi.GetID(in.label, sel("cell")), selSetWritingDirection, writing)
 		setPlaceholderLabel(in.label, c.Placeholder, objc.ID(font), placeholderColor(c), align, c.Style.LineHeight, lang, c.Style.LetterSpacing, c.Style.RTL)
 		in.setLineStyle(objc.ID(font), nsColor(c.Style.Color), c.Style.LineHeight, align, lang, c.Style.LetterSpacing, c.Style.RTL)
 	} else {
@@ -1383,30 +1384,30 @@ func (v *view) configure(c *driver.InputConfig) {
 		// responder without controlTextDidEndEditing:. Update the field editor
 		// below while editing and apply them to the field/cell in restyleField
 		// once editing ends.
-		editing := in.field.Send(selCurrentEditor) != 0
+		editing := ffi.GetID(in.field, selCurrentEditor) != 0
 		if !editing {
-			in.field.Send(selSetAlignment, align)
+			ffi.SendInt(in.field, selSetAlignment, align)
 		}
-		in.field.Send(selSetEnabled, !c.Disabled)
+		ffi.SendBool(in.field, selSetEnabled, !c.Disabled)
 		// A read-only field still selects and copies: turning editing off turns selecting off with it, and the field editor of a field being edited keeps what it had.
-		in.field.Send(sel("setSelectable:"), !c.Disabled)
+		ffi.SendBool(in.field, sel("setSelectable:"), !c.Disabled)
 		if !editing {
-			in.field.Send(sel("cell")).Send(selSetWritingDirection, writing)
+			ffi.SendInt(ffi.GetID(in.field, sel("cell")), selSetWritingDirection, writing)
 		}
 		setPlaceholder(in.field, c.Placeholder, objc.ID(font), placeholderColor(c), align, lang, c.Style.LetterSpacing, c.Style.RTL)
-		if e := in.field.Send(selCurrentEditor); e != 0 {
-			e.Send(selSetEditable, !c.Readonly && !c.Disabled)
-			e.Send(selSetFont, objc.ID(font))
-			e.Send(selSetTextColor, nsColor(c.Style.Color))
-			e.Send(selSetAlignment, align)
+		if e := ffi.GetID(in.field, selCurrentEditor); e != 0 {
+			ffi.SendBool(e, selSetEditable, !c.Readonly && !c.Disabled)
+			ffi.SendID(e, selSetFont, objc.ID(font))
+			ffi.SendID(e, selSetTextColor, nsColor(c.Style.Color))
+			ffi.SendInt(e, selSetAlignment, align)
 			para := newParagraph(0, align, lang, c.Style.RTL)
-			e.Send(selSetDefaultParagraph, para)
-			para.Send(selRelease)
+			ffi.SendID(e, selSetDefaultParagraph, para)
+			ffi.Send(para, selRelease)
 			if !in.masked {
 				styleFieldEditor(e, objc.ID(font), nsColor(c.Style.Color), align, lang, c.Style.LetterSpacing, c.Style.RTL)
 			}
 		} else if !in.masked {
-			if cur := apple.GoString(in.field.Send(selStringValue)); cur != "" {
+			if cur := apple.GoString(ffi.GetID(in.field, selStringValue)); cur != "" {
 				setFieldText(in.field, cur, objc.ID(font), nsColor(c.Style.Color), align, lang, c.Style.LetterSpacing, c.Style.RTL, false)
 			}
 		}
@@ -1421,7 +1422,7 @@ func (v *view) configure(c *driver.InputConfig) {
 		v.surface.directTree(v.native)
 	}
 	v.inset = c.Content
-	v.native.Send(selSetNeedsLayout, true)
+	ffi.SendBool(v.native, selSetNeedsLayout, true)
 }
 
 // placeholderColor is the config's, else the text color at half strength,
@@ -1459,22 +1460,22 @@ func textAttrs() struct{ font, color, background, paragraph, language objc.ID } 
 
 // newParagraph returns a paragraph style aligned as align whose lines are lineHeight tall when that is set, as a core.Text's are (apple/text.go). Korean paragraphs break lines between words as CSS's word-break: keep-all does. The caller releases it.
 func newParagraph(lineHeight driver.Points, align int, language string, rtl bool) objc.ID {
-	para := objc.ID(apple.Class("NSMutableParagraphStyle")).Send(selAlloc).Send(sel("init"))
-	para.Send(selSetAlignment, align)
-	para.Send(selSetWritingDirection, nsWritingDirection(rtl))
+	para := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSMutableParagraphStyle")), selAlloc), sel("init"))
+	ffi.SendInt(para, selSetAlignment, align)
+	ffi.SendInt(para, selSetWritingDirection, nsWritingDirection(rtl))
 	if lineHeight > 0 {
-		para.Send(sel("setMinimumLineHeight:"), float64(lineHeight))
-		para.Send(sel("setMaximumLineHeight:"), float64(lineHeight))
+		ffi.SendFloat(para, sel("setMinimumLineHeight:"), float64(lineHeight))
+		ffi.SendFloat(para, sel("setMaximumLineHeight:"), float64(lineHeight))
 	}
 	if driver.KeepAllWords(language) {
-		para.Send(sel("setLineBreakStrategy:"), nsLineBreakStrategyHangulWordPriority)
+		ffi.SendUint(para, sel("setLineBreakStrategy:"), nsLineBreakStrategyHangulWordPriority)
 	}
 	return para
 }
 
 func setLanguageAttr(attrs objc.ID, language string) {
 	if a := textAttrs(); language != "" && a.language != 0 {
-		attrs.Send(sel("setObject:forKey:"), apple.NSString(driver.KeepAllLanguage(language)), a.language)
+		ffi.SendIDID(attrs, sel("setObject:forKey:"), apple.NSString(driver.KeepAllLanguage(language)), a.language)
 	}
 }
 
@@ -1483,17 +1484,17 @@ func applyStorageAttrs(tv objc.ID, language string, kern driver.Points) {
 	if tv == 0 {
 		return
 	}
-	n := objc.Send[uint](tv.Send(selString), selLength)
+	n := ffi.GetUint(ffi.GetID(tv, selString), selLength)
 	if n == 0 {
 		return
 	}
-	storage := tv.Send(selTextStorage)
+	storage := ffi.GetID(tv, selTextStorage)
 	apple.KernStorage(storage, n, kern)
 	if a := textAttrs(); a.language != 0 {
 		if language != "" {
-			storage.Send(selAddAttribute, a.language, apple.NSString(driver.KeepAllLanguage(language)), apple.NSRange{Length: n})
+			ffi.SendIDIDRange(storage, selAddAttribute, a.language, apple.NSString(driver.KeepAllLanguage(language)), apple.NSRange{Length: n})
 		} else {
-			storage.Send(sel("removeAttribute:range:"), a.language, apple.NSRange{Length: n})
+			ffi.SendIDRange(storage, sel("removeAttribute:range:"), a.language, apple.NSRange{Length: n})
 		}
 	}
 }
@@ -1504,20 +1505,20 @@ func styleFieldEditor(tv, font, color objc.ID, align int, language string, kern 
 	if tv == 0 || font == 0 || color == 0 || a.font == 0 || a.color == 0 {
 		return
 	}
-	attrs := objc.ID(apple.Class("NSMutableDictionary")).Send(sel("dictionary"))
-	attrs.Send(sel("setObject:forKey:"), font, a.font)
-	attrs.Send(sel("setObject:forKey:"), color, a.color)
+	attrs := ffi.GetID(objc.ID(apple.Class("NSMutableDictionary")), sel("dictionary"))
+	ffi.SendIDID(attrs, sel("setObject:forKey:"), font, a.font)
+	ffi.SendIDID(attrs, sel("setObject:forKey:"), color, a.color)
 	if a.paragraph != 0 {
 		para := newParagraph(0, align, language, rtl)
-		attrs.Send(sel("setObject:forKey:"), para, a.paragraph)
-		if n := objc.Send[uint](tv.Send(selString), selLength); n > 0 {
-			tv.Send(selTextStorage).Send(selAddAttribute, a.paragraph, para, apple.NSRange{Length: n})
+		ffi.SendIDID(attrs, sel("setObject:forKey:"), para, a.paragraph)
+		if n := ffi.GetUint(ffi.GetID(tv, selString), selLength); n > 0 {
+			ffi.SendIDIDRange(ffi.GetID(tv, selTextStorage), selAddAttribute, a.paragraph, para, apple.NSRange{Length: n})
 		}
-		para.Send(selRelease)
+		ffi.Send(para, selRelease)
 	}
 	setLanguageAttr(attrs, language)
 	apple.SetKern(attrs, kern)
-	tv.Send(selSetTypingAttributes, attrs)
+	ffi.SendID(tv, selSetTypingAttributes, attrs)
 	applyStorageAttrs(tv, language, kern)
 }
 
@@ -1525,23 +1526,22 @@ func styleFieldEditor(tv, font, color objc.ID, align int, language string, kern 
 func setFieldText(f objc.ID, text string, font, color objc.ID, align int, language string, kern driver.Points, rtl, masked bool) {
 	a := textAttrs()
 	if masked || (language == "" && kern == 0) || font == 0 || color == 0 || a.font == 0 || a.color == 0 || a.language == 0 {
-		f.Send(selSetString, apple.NSString(text))
+		ffi.SendID(f, selSetString, apple.NSString(text))
 		return
 	}
-	attrs := objc.ID(apple.Class("NSMutableDictionary")).Send(sel("dictionary"))
-	attrs.Send(sel("setObject:forKey:"), font, a.font)
-	attrs.Send(sel("setObject:forKey:"), color, a.color)
+	attrs := ffi.GetID(objc.ID(apple.Class("NSMutableDictionary")), sel("dictionary"))
+	ffi.SendIDID(attrs, sel("setObject:forKey:"), font, a.font)
+	ffi.SendIDID(attrs, sel("setObject:forKey:"), color, a.color)
 	if a.paragraph != 0 {
 		para := newParagraph(0, align, language, rtl)
-		attrs.Send(sel("setObject:forKey:"), para, a.paragraph)
-		para.Send(selRelease)
+		ffi.SendIDID(attrs, sel("setObject:forKey:"), para, a.paragraph)
+		ffi.Send(para, selRelease)
 	}
 	setLanguageAttr(attrs, language)
 	apple.SetKern(attrs, kern)
-	str := objc.ID(apple.Class("NSAttributedString")).Send(selAlloc).Send(
-		sel("initWithString:attributes:"), apple.NSString(text), attrs)
-	f.Send(sel("setAttributedStringValue:"), str)
-	str.Send(selRelease)
+	str := ffi.GetIDOfIDID(ffi.GetID(objc.ID(apple.Class("NSAttributedString")), selAlloc), sel("initWithString:attributes:"), apple.NSString(text), attrs)
+	ffi.SendID(f, sel("setAttributedStringValue:"), str)
+	ffi.Send(str, selRelease)
 }
 
 // setLineStyle gives the text view's current and future text the input's alignment, line height, language and letter spacing.
@@ -1554,7 +1554,7 @@ func (in *input) setLineStyle(font, color objc.ID, lineHeight driver.Points, ali
 	in.lift, in.editorLift = 0, 0
 	height := lineHeight
 	if lineHeight > 0 {
-		natural := objc.Send[float64](font, sel("ascender")) - objc.Send[float64](font, sel("descender"))
+		natural := ffi.GetFloat(font, sel("ascender")) - ffi.GetFloat(font, sel("descender"))
 		in.lift = (float64(lineHeight) - natural) / 2
 		in.editorLift = in.lift
 		// TextKit 2 uses the line box for editing geometry. Put surplus
@@ -1566,66 +1566,64 @@ func (in *input) setLineStyle(font, color objc.ID, lineHeight driver.Points, ali
 	}
 	para := newParagraph(height, align, language, rtl)
 	if height < lineHeight {
-		para.Send(sel("setLineSpacing:"), float64(lineHeight-height))
+		ffi.SendFloat(para, sel("setLineSpacing:"), float64(lineHeight-height))
 	}
-	tv.Send(selSetDefaultParagraph, para)
-	attrs := objc.ID(apple.Class("NSMutableDictionary")).Send(sel("dictionary"))
-	attrs.Send(sel("setObject:forKey:"), font, a.font)
-	attrs.Send(sel("setObject:forKey:"), color, a.color)
-	attrs.Send(sel("setObject:forKey:"), para, a.paragraph)
+	ffi.SendID(tv, selSetDefaultParagraph, para)
+	attrs := ffi.GetID(objc.ID(apple.Class("NSMutableDictionary")), sel("dictionary"))
+	ffi.SendIDID(attrs, sel("setObject:forKey:"), font, a.font)
+	ffi.SendIDID(attrs, sel("setObject:forKey:"), color, a.color)
+	ffi.SendIDID(attrs, sel("setObject:forKey:"), para, a.paragraph)
 	setLanguageAttr(attrs, language)
 	apple.SetKern(attrs, kern)
-	tv.Send(selSetTypingAttributes, attrs)
-	if n := objc.Send[uint](tv.Send(selString), selLength); n > 0 {
-		tv.Send(selTextStorage).Send(selAddAttribute, a.paragraph, para, apple.NSRange{Length: n})
+	ffi.SendID(tv, selSetTypingAttributes, attrs)
+	if n := ffi.GetUint(ffi.GetID(tv, selString), selLength); n > 0 {
+		ffi.SendIDIDRange(ffi.GetID(tv, selTextStorage), selAddAttribute, a.paragraph, para, apple.NSRange{Length: n})
 	}
 	applyStorageAttrs(tv, language, kern)
-	para.Send(selRelease)
-	tv.Send(sel("invalidateTextContainerOrigin"))
+	ffi.Send(para, selRelease)
+	ffi.Send(tv, sel("invalidateTextContainerOrigin"))
 }
 
 // setPlaceholder gives a field its placeholder in its font, color, alignment, language and letter spacing: an attributed placeholder keeps to the start otherwise.
 func setPlaceholder(f objc.ID, text string, font objc.ID, color driver.Color, align int, language string, kern driver.Points, rtl bool) {
 	a := textAttrs()
 	if a.font == 0 || a.color == 0 {
-		f.Send(selSetPlaceholder, apple.NSString(text))
+		ffi.SendID(f, selSetPlaceholder, apple.NSString(text))
 		return
 	}
-	attrs := objc.ID(apple.Class("NSMutableDictionary")).Send(sel("dictionary"))
-	attrs.Send(sel("setObject:forKey:"), font, a.font)
-	attrs.Send(sel("setObject:forKey:"), nsColor(color), a.color)
+	attrs := ffi.GetID(objc.ID(apple.Class("NSMutableDictionary")), sel("dictionary"))
+	ffi.SendIDID(attrs, sel("setObject:forKey:"), font, a.font)
+	ffi.SendIDID(attrs, sel("setObject:forKey:"), nsColor(color), a.color)
 	if a.paragraph != 0 {
 		para := newParagraph(0, align, language, rtl)
-		attrs.Send(sel("setObject:forKey:"), para, a.paragraph)
-		para.Send(selRelease)
+		ffi.SendIDID(attrs, sel("setObject:forKey:"), para, a.paragraph)
+		ffi.Send(para, selRelease)
 	}
 	setLanguageAttr(attrs, language)
 	apple.SetKern(attrs, kern)
-	str := objc.ID(apple.Class("NSAttributedString")).Send(selAlloc).Send(
-		sel("initWithString:attributes:"), apple.NSString(text), attrs)
-	f.Send(sel("setPlaceholderAttributedString:"), str)
-	str.Send(selRelease)
+	str := ffi.GetIDOfIDID(ffi.GetID(objc.ID(apple.Class("NSAttributedString")), selAlloc), sel("initWithString:attributes:"), apple.NSString(text), attrs)
+	ffi.SendID(f, sel("setPlaceholderAttributedString:"), str)
+	ffi.Send(str, selRelease)
 }
 
 // setPlaceholderLabel sets a text view's placeholder label, its lines as tall as the text view's, in its language and letter spacing.
 func setPlaceholderLabel(label objc.ID, text string, font objc.ID, color driver.Color, align int, lineHeight driver.Points, language string, kern driver.Points, rtl bool) {
 	a := textAttrs()
 	if (lineHeight <= 0 && language == "" && kern == 0) || a.font == 0 || a.color == 0 || a.paragraph == 0 {
-		label.Send(selSetString, apple.NSString(text))
+		ffi.SendID(label, selSetString, apple.NSString(text))
 		return
 	}
 	para := newParagraph(lineHeight, align, language, rtl)
-	attrs := objc.ID(apple.Class("NSMutableDictionary")).Send(sel("dictionary"))
-	attrs.Send(sel("setObject:forKey:"), font, a.font)
-	attrs.Send(sel("setObject:forKey:"), nsColor(color), a.color)
-	attrs.Send(sel("setObject:forKey:"), para, a.paragraph)
+	attrs := ffi.GetID(objc.ID(apple.Class("NSMutableDictionary")), sel("dictionary"))
+	ffi.SendIDID(attrs, sel("setObject:forKey:"), font, a.font)
+	ffi.SendIDID(attrs, sel("setObject:forKey:"), nsColor(color), a.color)
+	ffi.SendIDID(attrs, sel("setObject:forKey:"), para, a.paragraph)
 	setLanguageAttr(attrs, language)
 	apple.SetKern(attrs, kern)
-	str := objc.ID(apple.Class("NSAttributedString")).Send(selAlloc).Send(
-		sel("initWithString:attributes:"), apple.NSString(text), attrs)
-	label.Send(sel("setAttributedStringValue:"), str)
-	str.Send(selRelease)
-	para.Send(selRelease)
+	str := ffi.GetIDOfIDID(ffi.GetID(objc.ID(apple.Class("NSAttributedString")), selAlloc), sel("initWithString:attributes:"), apple.NSString(text), attrs)
+	ffi.SendID(label, sel("setAttributedStringValue:"), str)
+	ffi.Send(str, selRelease)
+	ffi.Send(para, selRelease)
 }
 
 // setContentType gives a field the content type AppKit's autofill knows
@@ -1636,7 +1634,7 @@ func setPlaceholderLabel(label objc.ID, text string, font objc.ID, color driver.
 // know, which it leaves alone; a masked one is a password AutoFill may
 // guess.
 func setContentType(f objc.ID, a driver.AutoComplete, masked bool) {
-	if !objc.Send[bool](f, sel("respondsToSelector:"), sel("setContentType:")) {
+	if !ffi.GetBoolOfSel(f, sel("respondsToSelector:"), sel("setContentType:")) {
 		return
 	}
 	name := ""
@@ -1655,7 +1653,7 @@ func setContentType(f objc.ID, a driver.AutoComplete, masked bool) {
 	case a == driver.AutoCompleteOff, a == driver.AutoCompleteDefault && !masked:
 		t = apple.NSString("none")
 	}
-	f.Send(sel("setContentType:"), t)
+	ffi.SendID(f, sel("setContentType:"), t)
 }
 
 // inputLayout places the editor: a field's line centered in the content
@@ -1672,18 +1670,18 @@ func inputLayout(self objc.ID, cmd objc.SEL) {
 	x, w := float64(box.Origin.X), float64(box.Size.Width)
 	if in.multiline {
 		p := in.fs.Config.Padding
-		in.host.Send(selSetFrame, apple.Rect(x-float64(p.Left), float64(box.Origin.Y-p.Top), w+float64(p.Left+p.Right), float64(box.Size.Height+p.Top+p.Bottom)))
-		h := objc.Send[apple.CGSize](in.label, selIntrinsicContentSize).Height
-		in.label.Send(selSetFrame, apple.Rect(x, float64(box.Origin.Y)-in.lift, w, max(h, float64(box.Size.Height)+in.lift)))
+		ffi.SendRect(in.host, selSetFrame, apple.Rect(x-float64(p.Left), float64(box.Origin.Y-p.Top), w+float64(p.Left+p.Right), float64(box.Size.Height+p.Top+p.Bottom)))
+		h := ffi.GetSize(in.label, selIntrinsicContentSize).Height
+		ffi.SendRect(in.label, selSetFrame, apple.Rect(x, float64(box.Origin.Y)-in.lift, w, max(h, float64(box.Size.Height)+in.lift)))
 		if v.surface != nil {
 			v.surface.directTree(v.native)
 		}
 		return
 	}
-	h := objc.Send[apple.CGSize](in.field, selIntrinsicContentSize).Height
+	h := ffi.GetSize(in.field, selIntrinsicContentSize).Height
 	y := float64(box.Origin.Y) + (float64(box.Size.Height)-h)/2
 	want := apple.Rect(x, y, w, h)
-	if objc.Send[apple.CGRect](in.field, selFrame) != want {
+	if ffi.GetRect(in.field, selFrame) != want {
 		// Resizing an active single-line NSTextField can make AppKit restart
 		// its field editor and re-select all text; keep the active selection
 		// without reporting AppKit's transient select-all or disturbing an
@@ -1691,7 +1689,7 @@ func inputLayout(self objc.ID, cmd objc.SEL) {
 		var saved driver.TextRange
 		preserve := in.stillEditing()
 		if preserve {
-			if e := in.editor(); e != 0 && objc.Send[bool](e, selHasMarkedText) {
+			if e := in.editor(); e != 0 && ffi.GetBool(e, selHasMarkedText) {
 				preserve = false
 			} else {
 				saved, preserve = in.selection()
@@ -1700,9 +1698,9 @@ func inputLayout(self objc.ID, cmd objc.SEL) {
 		if preserve {
 			prevApplying := in.applying
 			in.applying = true
-			in.field.Send(selSetFrame, want)
+			ffi.SendRect(in.field, selSetFrame, want)
 			if in.stillEditing() {
-				if e := in.editor(); e == 0 || !objc.Send[bool](e, selHasMarkedText) {
+				if e := in.editor(); e == 0 || !ffi.GetBool(e, selHasMarkedText) {
 					if cur, ok := in.selection(); ok && cur != saved {
 						in.selectRange(saved)
 					}
@@ -1710,7 +1708,7 @@ func inputLayout(self objc.ID, cmd objc.SEL) {
 			}
 			in.applying = prevApplying
 		} else {
-			in.field.Send(selSetFrame, want)
+			ffi.SendRect(in.field, selSetFrame, want)
 		}
 	}
 	if v.surface != nil {
@@ -1725,7 +1723,7 @@ func fieldFocused(self objc.ID, cmd objc.SEL) bool {
 	if in != nil {
 		in.focusing = true
 	}
-	ok := apple.SendSuper[bool](self, cmd)
+	ok := apple.SuperGetBool(self, cmd)
 	if in != nil {
 		in.focusing = false
 		if ok {
@@ -1741,14 +1739,14 @@ func fieldFocused(self objc.ID, cmd objc.SEL) bool {
 func fieldShouldChange(self objc.ID, cmd objc.SEL, tv objc.ID, r apple.NSRange, repl objc.ID) bool {
 	ok := true
 	if superResponds(self, cmd) {
-		ok = apple.SendSuper[bool](self, cmd, tv, r, repl)
+		ok = apple.SuperGetBoolOfIDRangeID(self, cmd, tv, r, repl)
 	}
 	return ok && inputOf(self).shouldChange(tv, r, repl)
 }
 
 func fieldSelectionChanged(self objc.ID, cmd objc.SEL, note objc.ID) {
 	if superResponds(self, cmd) {
-		apple.Super(self, cmd, note)
+		apple.SuperID(self, cmd, note)
 	}
 	inputOf(self).selectionMoved()
 }
@@ -1760,39 +1758,39 @@ func superResponds(self objc.ID, cmd objc.SEL) bool {
 	if self.Class() == classSecureField {
 		super = apple.Class("NSSecureTextField")
 	}
-	return objc.Send[bool](objc.ID(super), sel("instancesRespondToSelector:"), cmd)
+	return ffi.GetBoolOfSel(objc.ID(super), sel("instancesRespondToSelector:"), cmd)
 }
 
 func (in *input) startObservingScroll() {
 	if !in.multiline || in.host == 0 || in.field == 0 {
 		return
 	}
-	clip := in.host.Send(sel("contentView"))
+	clip := ffi.GetID(in.host, sel("contentView"))
 	if clip == 0 {
 		return
 	}
-	clip.Send(sel("setPostsBoundsChangedNotifications:"), true)
-	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-	center.Send(sel("addObserver:selector:name:object:"), in.field, selInputDidScroll, boundsDidChangeNote(), clip)
+	ffi.SendBool(clip, sel("setPostsBoundsChangedNotifications:"), true)
+	center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), sel("defaultCenter"))
+	ffi.SendIDSelIDID(center, sel("addObserver:selector:name:object:"), in.field, selInputDidScroll, boundsDidChangeNote(), clip)
 }
 
 func (in *input) stopObservingScroll() {
 	if !in.multiline || in.field == 0 {
 		return
 	}
-	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-	center.Send(sel("removeObserver:"), in.field)
+	center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), sel("defaultCenter"))
+	ffi.SendID(center, sel("removeObserver:"), in.field)
 }
 
 func (in *input) scrollMetrics() (offset driver.Point, maxY driver.Points) {
 	if !in.multiline || in.host == 0 || in.field == 0 {
 		return driver.Point{}, 0
 	}
-	clip := in.host.Send(sel("contentView"))
+	clip := ffi.GetID(in.host, sel("contentView"))
 	if clip == 0 {
 		return driver.Point{}, 0
 	}
-	clipBounds := objc.Send[apple.CGRect](clip, selBounds)
+	clipBounds := ffi.GetRect(clip, selBounds)
 	offset = driver.Point{
 		X: driver.Points(max(clipBounds.Origin.X, 0)),
 		Y: driver.Points(max(clipBounds.Origin.Y, 0)),
@@ -1800,9 +1798,9 @@ func (in *input) scrollMetrics() (offset driver.Point, maxY driver.Points) {
 	if in.text() == "" {
 		return offset, 0
 	}
-	docFrame := objc.Send[apple.CGRect](in.field, selFrame)
+	docFrame := ffi.GetRect(in.field, selFrame)
 	docH := docFrame.Size.Height
-	inset := objc.Send[apple.CGSize](in.field, sel("textContainerInset"))
+	inset := ffi.GetSize(in.field, sel("textContainerInset"))
 	docH = max(docH, usedTextHeight(in.field)+2*inset.Height)
 	maxY = driver.Points(max(docH-clipBounds.Size.Height, 0))
 	return offset, maxY
@@ -1831,7 +1829,7 @@ func (in *input) reportScroll(force bool) {
 	in.lastScroll = offset
 	in.lastScrollMax = maxY
 	in.lastScrollApplied = in.scrollApplied
-	frame := objc.Send[apple.CGRect](v.native, selBounds).Size
+	frame := ffi.GetRect(v.native, selBounds).Size
 	v.report(driver.Event{
 		Kind:  driver.EventScroll,
 		Point: offset,
@@ -1846,26 +1844,26 @@ func (v *view) scrollInputTo(p driver.Point, animated bool) {
 		return
 	}
 	in.scrollApplied++
-	v.native.Send(sel("layoutSubtreeIfNeeded"))
+	ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 	ensureTextLayout(in.field)
 	_, maxY := in.scrollMetrics()
-	clip := in.host.Send(sel("contentView"))
+	clip := ffi.GetID(in.host, sel("contentView"))
 	if clip == 0 {
 		return
 	}
-	clipBounds := objc.Send[apple.CGRect](clip, selBounds)
-	docFrame := objc.Send[apple.CGRect](in.field, selFrame)
+	clipBounds := ffi.GetRect(clip, selBounds)
+	docFrame := ffi.GetRect(in.field, selFrame)
 	if needH := clipBounds.Size.Height + float64(maxY); docFrame.Size.Height < needH {
-		in.field.Send(sel("setFrameSize:"), apple.CGSize{Width: docFrame.Size.Width, Height: needH})
+		ffi.SendSize(in.field, sel("setFrameSize:"), apple.CGSize{Width: docFrame.Size.Width, Height: needH})
 	}
 	y := min(max(float64(p.Y), 0), float64(maxY))
 	animated = animated && clipBounds.Origin.Y != y
 	if animated {
 		animateClipScroll(clip, y)
 	} else {
-		clip.Send(sel("scrollToPoint:"), apple.CGPoint{X: 0, Y: y})
+		ffi.SendPoint(clip, sel("scrollToPoint:"), apple.CGPoint{X: 0, Y: y})
 	}
-	in.host.Send(sel("reflectScrolledClipView:"), clip)
+	ffi.SendID(in.host, sel("reflectScrolledClipView:"), clip)
 	// An animated scroll's bounds change reports the offset as AppKit eases the
 	// content there; one that moves nothing has no change to wait for.
 	if !animated && in.lastScrollApplied != in.scrollApplied {
@@ -1878,10 +1876,10 @@ func (v *view) scrollInputTo(p driver.Point, animated bool) {
 // AppKit eases the content there and reports the bounds change as it goes.
 func animateClipScroll(clip objc.ID, y float64) {
 	context := objc.ID(apple.Class("NSAnimationContext"))
-	context.Send(sel("beginGrouping"))
-	if ctx := context.Send(sel("currentContext")); ctx != 0 {
-		ctx.Send(sel("setDuration:"), scrollbar.Animation.Seconds())
+	ffi.Send(context, sel("beginGrouping"))
+	if ctx := ffi.GetID(context, sel("currentContext")); ctx != 0 {
+		ffi.SendFloat(ctx, sel("setDuration:"), scrollbar.Animation.Seconds())
 	}
-	clip.Send(sel("animator")).Send(sel("setBoundsOrigin:"), apple.CGPoint{X: 0, Y: y})
-	context.Send(sel("endGrouping"))
+	ffi.SendPoint(ffi.GetID(clip, sel("animator")), sel("setBoundsOrigin:"), apple.CGPoint{X: 0, Y: y})
+	ffi.Send(context, sel("endGrouping"))
 }

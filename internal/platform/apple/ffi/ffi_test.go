@@ -53,32 +53,46 @@ func TestRunMetrics(t *testing.T) {
 }
 
 func TestSendAndLeaves(t *testing.T) {
-	layer := objc.ID(objc.GetClass("CALayer")).Send(objc.RegisterName("new"))
+	layer := GetID(objc.ID(GetClass("CALayer")), RegisterName("new"))
 	defer Release(uintptr(layer))
-	l, sel := uintptr(layer), uintptr(objc.RegisterName("setFrame:"))
-	SendSetRect(l, sel, CGRect{Origin: CGPoint{X: 1, Y: 2}, Size: CGSize{Width: 30, Height: 40}})
+	l := uintptr(layer)
+	SendRect(layer, RegisterName("setFrame:"), CGRect{Origin: CGPoint{X: 1, Y: 2}, Size: CGSize{Width: 30, Height: 40}})
 	if got := LayerBounds(l); got.Size != (CGSize{Width: 30, Height: 40}) {
 		t.Errorf("bounds after setFrame: = %+v", got)
 	}
-	SendSetPoint(l, uintptr(objc.RegisterName("setAnchorPoint:")), CGPoint{X: 0.25, Y: 0.75})
+	if got := GetRect(layer, RegisterName("frame")); got != (CGRect{Origin: CGPoint{X: 1, Y: 2}, Size: CGSize{Width: 30, Height: 40}}) {
+		t.Errorf("frame = %+v", got)
+	}
+	SendPoint(layer, RegisterName("setAnchorPoint:"), CGPoint{X: 0.25, Y: 0.75})
 	if got := LayerAnchor(l); got != (CGPoint{X: 0.25, Y: 0.75}) {
 		t.Errorf("anchor point = %+v", got)
 	}
-	SendSetFloat32(l, uintptr(objc.RegisterName("setOpacity:")), 0.5)
-	if got := SendFloat64(l, uintptr(objc.RegisterName("cornerRadius"))); got != 0 {
+	SendFloat32(layer, RegisterName("setOpacity:"), 0.5)
+	if got := GetFloat32(layer, RegisterName("opacity")); got != 0.5 {
+		t.Errorf("opacity = %v", got)
+	}
+	SendFloat(layer, RegisterName("setCornerRadius:"), 3.5)
+	if got := GetFloat(layer, RegisterName("cornerRadius")); got != 3.5 {
 		t.Errorf("cornerRadius = %v", got)
 	}
-	if Send(l, uintptr(objc.RegisterName("isHidden"))) != 0 {
+	if GetBool(layer, RegisterName("isHidden")) {
 		t.Error("a new layer is hidden")
 	}
-	if ClassOf(l) != uintptr(objc.GetClass("CALayer")) {
+	SendBool(layer, RegisterName("setHidden:"), true)
+	if !GetBool(layer, RegisterName("isHidden")) {
+		t.Error("setHidden:YES left the layer shown")
+	}
+	if ClassOf(l) != uintptr(GetClass("CALayer")) {
 		t.Error("ClassOf a CALayer is not CALayer")
 	}
 	s := "héllo"
 	str := String(unsafe.StringData(s), len(s))
 	defer Release(str)
-	if n := Send(str, uintptr(objc.RegisterName("length"))); n != 5 {
+	if n := GetUint(objc.ID(str), RegisterName("length")); n != 5 {
 		t.Errorf("String(%q) has %d UTF-16 units, want 5", s, n)
+	}
+	if sub := GetIDOfRange(objc.ID(str), RegisterName("substringWithRange:"), NSRange{Location: 1, Length: 3}); GetUint(sub, RegisterName("length")) != 3 {
+		t.Error("substringWithRange: of 3 units is not 3 units long")
 	}
 	if Retain(str) != str {
 		t.Error("Retain returned another object")
@@ -93,15 +107,16 @@ func TestSendAndLeaves(t *testing.T) {
 // pointer to a local passed to a leaf, a struct message and a reentrant
 // release allocate nothing.
 func TestCallsDoNotAllocate(t *testing.T) {
-	layer := uintptr(objc.ID(objc.GetClass("CALayer")).Send(objc.RegisterName("new")))
-	defer Release(layer)
-	setFrame := uintptr(objc.RegisterName("setFrame:"))
+	layer := GetID(objc.ID(GetClass("CALayer")), RegisterName("new"))
+	defer Release(uintptr(layer))
+	setFrame, frame := RegisterName("setFrame:"), RegisterName("frame")
 	if n := testing.AllocsPerRun(100, func() {
 		var b [8]byte
 		b[0] = 'x'
 		Release(String(&b[0], 1))
-		SendSetRect(layer, setFrame, CGRect{Size: CGSize{Width: 3, Height: 4}})
-		_ = LayerBounds(layer)
+		SendRect(layer, setFrame, CGRect{Size: CGSize{Width: 3, Height: 4}})
+		_ = GetRect(layer, frame)
+		_ = LayerBounds(uintptr(layer))
 	}); n != 0 {
 		t.Errorf("the calls allocate %v times", n)
 	}

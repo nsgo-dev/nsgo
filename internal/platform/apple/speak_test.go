@@ -13,6 +13,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The synthesizer loads, lists the voices installed and finds one by language, by a bare language and by ID, and names what it lacks.
@@ -33,7 +34,7 @@ func TestSpeakVoices(t *testing.T) {
 			t.Errorf("speakVoice(%q) = %v, %q", lang, v, code)
 		}
 	}
-	if v, code := speakVoice("", voices[i].ID); v == 0 || GoString(v.Send(sel("identifier"))) != voices[i].ID || code != "" {
+	if v, code := speakVoice("", voices[i].ID); v == 0 || GoString(ffi.GetID(v, sel("identifier"))) != voices[i].ID || code != "" {
 		t.Errorf("speakVoice of ID %q = %v, %q", voices[i].ID, v, code)
 	}
 	if v, code := speakVoice("", "dev.nsgo.no-such-voice"); v != 0 || code != driver.SpeakVoiceUnavailable {
@@ -138,10 +139,10 @@ func TestHandleSpeakLifecycleAndAudioSession(t *testing.T) {
 	}
 	u := spokenIDs[0]
 	wantRate := driver.SpeakScale(1.5, avSpeechDefaultRate/2, avSpeechDefaultRate, 1)
-	if got := objc.Send[float32](u, sel("rate")); math.Abs(float64(got-wantRate)) > 1e-4 {
+	if got := ffi.GetFloat32(u, sel("rate")); math.Abs(float64(got-wantRate)) > 1e-4 {
 		t.Errorf("utterance rate = %v, want %v", got, wantRate)
 	}
-	if got := objc.Send[float32](u, sel("pitchMultiplier")); math.Abs(float64(got-1.25)) > 1e-4 {
+	if got := ffi.GetFloat32(u, sel("pitchMultiplier")); math.Abs(float64(got-1.25)) > 1e-4 {
 		t.Errorf("utterance pitch = %v, want 1.25", got)
 	}
 	spoken(u, false)

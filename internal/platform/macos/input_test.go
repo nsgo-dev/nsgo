@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestInputLayoutAfterUnmount lays out an input's native view, single-line and multiline, after the backend has removed it, as AppKit can for a view an outgoing transition still holds.
@@ -28,13 +29,13 @@ func TestInputLayoutAfterUnmount(t *testing.T) {
 			v := s.create(driver.KindInput, 1)
 			s.views[v.id] = v
 			v.configure(&driver.InputConfig{Multiline: multiline, Content: driver.Bounds{Size: driver.Size{Width: 200, Height: 60}}})
-			native := v.native.Send(sel("retain"))
+			native := ffi.GetID(v.native, sel("retain"))
 			s.delete(v, false)
 			if views[native] != nil {
 				t.Error("the removed input is still registered")
 			}
-			native.Send(sel("layout"))
-			native.Send(selRelease)
+			ffi.Send(native, sel("layout"))
+			ffi.Send(native, selRelease)
 		}
 	})
 }
@@ -48,21 +49,21 @@ func TestMultilineEditorScrollsUnderPadding(t *testing.T) {
 		s := &surface{views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 		v := s.create(driver.KindInput, 1)
 		s.views[v.id] = v
-		v.native.Send(selSetFrame, apple.Rect(0, 0, 300, 200))
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 300, 200))
 		pad := driver.Edges{Top: 18, Right: 20, Bottom: 20, Left: 12}
 		v.configure(&driver.InputConfig{Multiline: true, Padding: pad,
 			Content: driver.Bounds{Origin: driver.Point{X: 13, Y: 19}, Size: driver.Size{Width: 266, Height: 160}}})
-		v.native.Send(sel("layout"))
+		ffi.Send(v.native, sel("layout"))
 		in := v.input
-		if got, want := objc.Send[apple.CGRect](in.host, sel("frame")), apple.Rect(1, 1, 298, 198); got != want {
+		if got, want := ffi.GetRect(in.host, sel("frame")), apple.Rect(1, 1, 298, 198); got != want {
 			t.Errorf("scroll view at %v, want the padding box %v", got, want)
 		}
-		if got := objc.Send[apple.CGPoint](in.field, sel("textContainerOrigin")); got != (apple.CGPoint{X: 12, Y: 18}) {
+		if got := ffi.GetPoint(in.field, sel("textContainerOrigin")); got != (apple.CGPoint{X: 12, Y: 18}) {
 			t.Errorf("text starts at %v, want after the top and left padding", got)
 		}
-		in.host.Send(sel("tile"))
-		visible := objc.Send[apple.CGSize](in.host, sel("contentSize")).Width
-		wraps := objc.Send[apple.CGSize](in.field.Send(sel("textContainer")), sel("size")).Width
+		ffi.Send(in.host, sel("tile"))
+		visible := ffi.GetSize(in.host, sel("contentSize")).Width
+		wraps := ffi.GetSize(ffi.GetID(in.field, sel("textContainer")), sel("size")).Width
 		if wraps != visible-32 {
 			t.Errorf("text wraps at %v pt in a %v pt viewport, want the left and right padding off", wraps, visible)
 		}
@@ -82,30 +83,29 @@ func multilineEditorWraps(t *testing.T) {
 	loadAppKit()
 	text := strings.Repeat("多行输入在可见区域内换行。", 20) + " https://example.com/" + strings.Repeat("a", 300)
 	for _, style := range []int{1, 0} { // overlay, legacy
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 500, 200), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 500, 200), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		scroll, tv := newMultilineEditor()
-		window.Send(sel("contentView")).Send(selAddSubview, scroll)
-		scroll.Send(sel("setScrollerStyle:"), style)
-		tv.Send(sel("setString:"), apple.NSString(text))
-		container := tv.Send(sel("textContainer"))
-		layout := tv.Send(sel("layoutManager"))
+		ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, scroll)
+		ffi.SendInt(scroll, sel("setScrollerStyle:"), style)
+		ffi.SendID(tv, sel("setString:"), apple.NSString(text))
+		container := ffi.GetID(tv, sel("textContainer"))
+		layout := ffi.GetID(tv, sel("layoutManager"))
 		for _, width := range []float64{320, 185, 445, 60} {
-			scroll.Send(sel("setFrame:"), apple.Rect(0, 0, width, 90))
-			scroll.Send(sel("tile"))
-			layout.Send(sel("ensureLayoutForTextContainer:"), container)
-			visible := objc.Send[apple.CGSize](scroll, sel("contentSize")).Width
-			editor := objc.Send[apple.CGRect](tv, sel("frame")).Size.Width
-			wraps := objc.Send[apple.CGSize](container, sel("size")).Width
-			used := objc.Send[apple.CGRect](layout, sel("usedRectForTextContainer:"), container)
+			ffi.SendRect(scroll, sel("setFrame:"), apple.Rect(0, 0, width, 90))
+			ffi.Send(scroll, sel("tile"))
+			ffi.SendID(layout, sel("ensureLayoutForTextContainer:"), container)
+			visible := ffi.GetSize(scroll, sel("contentSize")).Width
+			editor := ffi.GetRect(tv, sel("frame")).Size.Width
+			wraps := ffi.GetSize(container, sel("size")).Width
+			used := ffi.GetRectOfID(layout, sel("usedRectForTextContainer:"), container)
 			if editor != visible || wraps != visible || used.Origin.X+used.Size.Width > visible {
 				t.Errorf("scroller style %d, %v pt wide: shows %v pt, editor %v pt, container %v pt, text to %v pt",
 					style, width, visible, editor, wraps, used.Origin.X+used.Size.Width)
 			}
 		}
-		scroll.Send(selRelease)
-		window.Send(selRelease)
+		ffi.Send(scroll, selRelease)
+		ffi.Send(window, selRelease)
 	}
 }
 
@@ -117,7 +117,7 @@ func TestMultilineInputTakesTheLineHeight(t *testing.T) {
 		v := s.create(driver.KindInput, 1)
 		s.views[v.id] = v
 		defer s.delete(v, false)
-		v.native.Send(selSetFrame, apple.Rect(0, 0, 300, 200))
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 300, 200))
 		in := v.input
 		const text = "HHHH\nHHHH\nHHHH"
 		paragraph := textAttrs().paragraph
@@ -125,12 +125,12 @@ func TestMultilineInputTakesTheLineHeight(t *testing.T) {
 			if id == 0 {
 				return 0, 0, -1
 			}
-			spacing := objc.Send[float64](id, sel("lineSpacing"))
-			return objc.Send[float64](id, sel("minimumLineHeight")) + spacing,
-				objc.Send[float64](id, sel("maximumLineHeight")) + spacing, objc.Send[int](id, sel("alignment"))
+			spacing := ffi.GetFloat(id, sel("lineSpacing"))
+			return ffi.GetFloat(id, sel("minimumLineHeight")) + spacing,
+				ffi.GetFloat(id, sel("maximumLineHeight")) + spacing, ffi.GetInt(id, sel("alignment"))
 		}
 		at := func(i int) objc.ID {
-			return in.field.Send(selTextStorage).Send(sel("attribute:atIndex:effectiveRange:"), paragraph, uint(i), uintptr(0))
+			return ffi.GetIDOfIDUintUintptr(ffi.GetID(in.field, selTextStorage), sel("attribute:atIndex:effectiveRange:"), paragraph, uint(i), uintptr(0))
 		}
 		for _, lineHeight := range []driver.Points{25.5, 40, 15} {
 			style := driver.TextStyle{Font: driver.Font{Size: 16, Weight: 400}, Color: driver.RGB(0), LineHeight: lineHeight, Align: driver.TextAlignCenter}
@@ -147,7 +147,7 @@ func TestMultilineInputTakesTheLineHeight(t *testing.T) {
 			l.Release()
 			p.Release()
 			check := func(when string, lines int) {
-				v.native.Send(sel("layoutSubtreeIfNeeded"))
+				ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 				got := baselines(v.native, 300, 200)
 				if len(got) != lines {
 					t.Errorf("%v pt lines, %s: baselines %v, want %d lines", lineHeight, when, got, lines)
@@ -172,7 +172,7 @@ func TestMultilineInputTakesTheLineHeight(t *testing.T) {
 					t.Errorf("character %d's lines are %v to %v pt, aligned %d; want %v and %d", i, lo, hi, align, lineHeight, nsAlignCenter)
 				}
 			}
-			if lo, hi, _ := lineHeights(in.field.Send(sel("typingAttributes")).Send(sel("objectForKey:"), paragraph)); lo != float64(lineHeight) || hi != float64(lineHeight) {
+			if lo, hi, _ := lineHeights(ffi.GetIDOfID(ffi.GetID(in.field, sel("typingAttributes")), sel("objectForKey:"), paragraph)); lo != float64(lineHeight) || hi != float64(lineHeight) {
 				t.Errorf("typed text gets lines %v to %v pt, want %v", lo, hi, lineHeight)
 			}
 			config.Style.LineHeight = 0
@@ -196,10 +196,9 @@ var multilineGeometryWindow = sync.OnceValue(func() objc.Class {
 func TestMultilineInputEditingGeometryFitsTheFont(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		window := objc.ID(multilineGeometryWindow()).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 300, 120), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(multilineGeometryWindow()), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 300, 120), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
 		s := &surface{views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 		v := s.create(driver.KindInput, 1)
 		s.views[v.id] = v
@@ -207,11 +206,11 @@ func TestMultilineInputEditingGeometryFitsTheFont(t *testing.T) {
 		v.configure(&driver.InputConfig{Multiline: true})
 		editor := v.input.field
 		manager := sel("textLayoutManager")
-		if !objc.Send[bool](editor, sel("respondsToSelector:"), manager) || editor.Send(manager) == 0 {
+		if !ffi.GetBoolOfSel(editor, sel("respondsToSelector:"), manager) || ffi.GetID(editor, manager) == 0 {
 			t.Skip("requires a TextKit 2 editor")
 		}
-		window.Send(sel("contentView")).Send(selAddSubview, v.native)
-		v.native.Send(selSetFrame, apple.Rect(0, 0, 300, 120))
+		ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, v.native)
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 300, 120))
 		indicator := apple.Class("NSTextInsertionIndicator") // macOS 14
 		for _, height := range []driver.Points{0, 22, 40} {
 			v.configure(&driver.InputConfig{
@@ -221,9 +220,9 @@ func TestMultilineInputEditingGeometryFitsTheFont(t *testing.T) {
 				Content:   driver.Bounds{Origin: driver.Point{Y: 8}, Size: driver.Size{Width: 300, Height: 112}},
 			})
 			v.input.replaceText("HHHH\nHHHH\nHHHH")
-			window.Send(sel("makeFirstResponder:"), editor)
-			font := editor.Send(sel("font"))
-			want := objc.Send[float64](font, sel("ascender")) - objc.Send[float64](font, sel("descender"))
+			ffi.SendID(window, sel("makeFirstResponder:"), editor)
+			font := ffi.GetID(editor, sel("font"))
+			want := ffi.GetFloat(font, sel("ascender")) - ffi.GetFloat(font, sel("descender"))
 			check := func(kind string, i uint, got float64) {
 				t.Helper()
 				if math.Abs(got-want) > 1 {
@@ -231,17 +230,17 @@ func TestMultilineInputEditingGeometryFitsTheFont(t *testing.T) {
 				}
 			}
 			for _, i := range []uint{1, 6, 11} {
-				editor.Send(selSetSelRange, apple.NSRange{Location: i})
-				v.native.Send(sel("layoutSubtreeIfNeeded"))
-				ime := objc.Send[apple.CGRect](editor, sel("firstRectForCharacterRange:actualRange:"), apple.NSRange{Location: i, Length: 1}, uintptr(0))
+				ffi.SendRange(editor, selSetSelRange, apple.NSRange{Location: i})
+				ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
+				ime := ffi.GetRectOfRangeUintptr(editor, sel("firstRectForCharacterRange:actualRange:"), apple.NSRange{Location: i, Length: 1}, uintptr(0))
 				check("candidate anchor", i, ime.Size.Height)
 				if indicator == 0 {
 					continue
 				}
 				found := false
 				for _, sub := range apple.Subviews(editor) {
-					if objc.Send[bool](sub, sel("isKindOfClass:"), indicator) {
-						check("insertion indicator", i, objc.Send[apple.CGRect](sub, sel("frame")).Size.Height)
+					if ffi.GetBoolOfClass(sub, sel("isKindOfClass:"), indicator) {
+						check("insertion indicator", i, ffi.GetRect(sub, sel("frame")).Size.Height)
 						found = true
 						break
 					}
@@ -258,10 +257,9 @@ func TestMultilineInputEditingGeometryFitsTheFont(t *testing.T) {
 func TestMultilineInputStaysOnTextKit2(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		window := objc.ID(multilineGeometryWindow()).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 300, 60), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(multilineGeometryWindow()), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 300, 60), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
 		s := &surface{views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 		v := s.create(driver.KindInput, 1)
 		s.views[v.id] = v
@@ -277,10 +275,10 @@ func TestMultilineInputStaysOnTextKit2(t *testing.T) {
 		if textKit2(editor) == 0 {
 			t.Skip("requires a TextKit 2 editor")
 		}
-		window.Send(sel("contentView")).Send(selAddSubview, v.native)
-		v.native.Send(selSetFrame, apple.Rect(0, 0, 300, 54))
+		ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, v.native)
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 300, 54))
 		v.input.replaceText("HHHH\n")
-		window.Send(sel("makeFirstResponder:"), editor)
+		ffi.SendID(window, sel("makeFirstResponder:"), editor)
 		v.input.reportScroll(true)
 		v.scrollInputTo(driver.Point{}, false)
 		fallbackCaretScreenRect(editor, v.input, window)
@@ -288,13 +286,13 @@ func TestMultilineInputStaysOnTextKit2(t *testing.T) {
 		if textKit2(editor) == 0 {
 			t.Fatal("the editor turned to TextKit 1")
 		}
-		editor.Send(selSetSelRange, apple.NSRange{Location: 0})
-		v.native.Send(sel("layoutSubtreeIfNeeded"))
-		font := editor.Send(sel("font"))
-		natural := objc.Send[float64](font, sel("ascender")) - objc.Send[float64](font, sel("descender"))
+		ffi.SendRange(editor, selSetSelRange, apple.NSRange{Location: 0})
+		ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
+		font := ffi.GetID(editor, sel("font"))
+		natural := ffi.GetFloat(font, sel("ascender")) - ffi.GetFloat(font, sel("descender"))
 		for _, sub := range apple.Subviews(editor) {
-			if objc.Send[bool](sub, sel("isKindOfClass:"), apple.Class("NSTextInsertionIndicator")) {
-				if h := objc.Send[apple.CGRect](sub, sel("frame")).Size.Height; math.Abs(h-natural) > 1 {
+			if ffi.GetBoolOfClass(sub, sel("isKindOfClass:"), apple.Class("NSTextInsertionIndicator")) {
+				if h := ffi.GetRect(sub, sel("frame")).Size.Height; math.Abs(h-natural) > 1 {
 					t.Errorf("the caret is %.2f pt tall, want the font's %.2f pt", h, natural)
 				}
 			}
@@ -304,11 +302,11 @@ func TestMultilineInputStaysOnTextKit2(t *testing.T) {
 
 // baselines returns the baselines of the lines of dark ink v draws in a w by h box, from its top: the bottom of each band of rows with ink, which is where capitals stand.
 func baselines(v objc.ID, w, h float64) []float64 {
-	rep := v.Send(sel("bitmapImageRepForCachingDisplayInRect:"), apple.Rect(0, 0, w, h))
-	v.Send(sel("cacheDisplayInRect:toBitmapImageRep:"), apple.Rect(0, 0, w, h), rep)
-	pw, ph := objc.Send[int](rep, sel("pixelsWide")), objc.Send[int](rep, sel("pixelsHigh"))
-	bpr, spp := objc.Send[int](rep, sel("bytesPerRow")), objc.Send[int](rep, sel("samplesPerPixel"))
-	data := unsafe.Slice(objc.Send[*byte](rep, sel("bitmapData")), bpr*ph)
+	rep := ffi.GetIDOfRect(v, sel("bitmapImageRepForCachingDisplayInRect:"), apple.Rect(0, 0, w, h))
+	ffi.SendRectID(v, sel("cacheDisplayInRect:toBitmapImageRep:"), apple.Rect(0, 0, w, h), rep)
+	pw, ph := ffi.GetInt(rep, sel("pixelsWide")), ffi.GetInt(rep, sel("pixelsHigh"))
+	bpr, spp := ffi.GetInt(rep, sel("bytesPerRow")), ffi.GetInt(rep, sel("samplesPerPixel"))
+	data := unsafe.Slice((*byte)(ffi.GetPtr(rep, sel("bitmapData"))), bpr*ph)
 	inked := func(y int) bool {
 		for x := range pw {
 			if p := data[y*bpr+x*spp:]; p[3] > 128 && p[0] < 100 {
@@ -330,16 +328,15 @@ func baselines(v objc.ID, w, h float64) []float64 {
 func TestReadonlyInputSelects(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 400, 100), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 100), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
 		for _, multiline := range []bool{false, true} {
 			s := &surface{views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 			v := s.create(driver.KindInput, 1)
 			s.views[v.id] = v
-			window.Send(sel("contentView")).Send(selAddSubview, v.native)
-			v.native.Send(selSetFrame, apple.Rect(0, 0, 300, 60))
+			ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, v.native)
+			ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 300, 60))
 			c := driver.InputConfig{Multiline: multiline, Content: driver.Bounds{Size: driver.Size{Width: 300, Height: 60}}}
 			v.configure(&c)
 			v.input.focus()
@@ -349,18 +346,18 @@ func TestReadonlyInputSelects(t *testing.T) {
 			c.Readonly = true
 			v.configure(&c)
 			e := v.input.editor()
-			if objc.Send[bool](e, sel("isEditable")) || objc.Send[bool](v.input.field, sel("isEditable")) {
+			if ffi.GetBool(e, sel("isEditable")) || ffi.GetBool(v.input.field, sel("isEditable")) {
 				t.Errorf("multiline %v: the input being edited still edits once read-only", multiline)
 			}
-			if !objc.Send[bool](e, sel("isSelectable")) || !objc.Send[bool](v.input.field, sel("isSelectable")) {
+			if !ffi.GetBool(e, sel("isSelectable")) || !ffi.GetBool(v.input.field, sel("isSelectable")) {
 				t.Errorf("multiline %v: a read-only input's text does not select", multiline)
 			}
 			c.Readonly = false
 			v.configure(&c)
-			if e := v.input.editor(); e != 0 && !objc.Send[bool](e, sel("isEditable")) {
+			if e := v.input.editor(); e != 0 && !ffi.GetBool(e, sel("isEditable")) {
 				t.Errorf("multiline %v: the input does not edit again once no longer read-only", multiline)
 			}
-			window.Send(sel("makeFirstResponder:"), objc.ID(0))
+			ffi.SendID(window, sel("makeFirstResponder:"), objc.ID(0))
 			s.delete(v, false)
 		}
 	})
@@ -384,16 +381,15 @@ func TestReadonlySingleLineInputFocus(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			onMain(func() {
 				loadAppKit()
-				window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-					apple.Rect(0, 0, 400, 120), uint(0), uint(2), false)
-				window.Send(sel("setReleasedWhenClosed:"), false)
-				defer window.Send(selRelease)
+				window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 120), uint(0), uint(2), false)
+				ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+				defer ffi.Send(window, selRelease)
 				// controlTextDidEndEditing: can arrive while the field editor is
 				// still resigning; let the run loop deliver the deferred blur.
 				pumpMain := func(done func() bool) {
 					for deadline := time.Now().Add(time.Second); !done() && time.Now().Before(deadline); {
-						until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-						objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+						until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+						ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
 					}
 				}
 				var events []driver.Event
@@ -409,8 +405,8 @@ func TestReadonlySingleLineInputFocus(t *testing.T) {
 				mask := driver.EventMask(1<<driver.EventFocus | 1<<driver.EventBlur | 1<<driver.EventSelectionChange)
 				v.events = mask
 				v.input.fs.Events = mask
-				window.Send(sel("contentView")).Send(selAddSubview, v.native)
-				v.native.Send(selSetFrame, apple.Rect(10, 10, tc.width, 30))
+				ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, v.native)
+				ffi.SendRect(v.native, selSetFrame, apple.Rect(10, 10, tc.width, 30))
 				cfg := driver.InputConfig{
 					Readonly: true,
 					Style:    driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
@@ -420,7 +416,7 @@ func TestReadonlySingleLineInputFocus(t *testing.T) {
 				if tc.text != "" {
 					v.input.value(tc.text, 1)
 				}
-				v.native.Send(sel("layoutSubtreeIfNeeded"))
+				ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 				v.input.focus()
 				if !v.input.focused {
 					t.Fatal("read-only single-line input did not become focused")
@@ -461,29 +457,29 @@ func TestReadonlySingleLineInputFocus(t *testing.T) {
 				if !v.input.stillEditing() {
 					t.Fatal("the read-only field editor does not hold keyboard focus")
 				}
-				if objc.Send[bool](e, sel("isEditable")) || objc.Send[bool](v.input.field, sel("isEditable")) {
+				if ffi.GetBool(e, sel("isEditable")) || ffi.GetBool(v.input.field, sel("isEditable")) {
 					t.Error("the read-only field or its editor is editable")
 				}
-				if !objc.Send[bool](e, sel("isSelectable")) || !objc.Send[bool](v.input.field, sel("isSelectable")) {
+				if !ffi.GetBool(e, sel("isSelectable")) || !ffi.GetBool(v.input.field, sel("isSelectable")) {
 					t.Error("the read-only field or its editor is not selectable")
 				}
-				cell := v.input.field.Send(sel("cell"))
-				if objc.Send[bool](v.input.field, sel("accessibilityIsAttributeSettable:"), apple.NSString("AXValue")) {
+				cell := ffi.GetID(v.input.field, sel("cell"))
+				if ffi.GetBoolOfID(v.input.field, sel("accessibilityIsAttributeSettable:"), apple.NSString("AXValue")) {
 					t.Error("accessibility AXValue is settable on the read-only field")
 				}
-				if objc.Send[bool](cell, sel("accessibilityIsAttributeSettable:"), apple.NSString("AXValue")) {
+				if ffi.GetBoolOfID(cell, sel("accessibilityIsAttributeSettable:"), apple.NSString("AXValue")) {
 					t.Error("accessibility AXValue is settable on the read-only field cell")
 				}
-				if objc.Send[bool](e, sel("accessibilityIsAttributeSettable:"), apple.NSString("AXValue")) {
+				if ffi.GetBoolOfID(e, sel("accessibilityIsAttributeSettable:"), apple.NSString("AXValue")) {
 					t.Error("accessibility AXValue is settable on the read-only field editor")
 				}
 				if tc.text != "" {
-					if got, want := objc.Send[apple.NSRange](e, selSelectedRange), (apple.NSRange{Location: uint(driver.UTF16Len(tc.text))}); got != want {
+					if got, want := ffi.GetRange(e, selSelectedRange), (apple.NSRange{Location: uint(driver.UTF16Len(tc.text))}); got != want {
 						t.Errorf("focused selection = %+v, want caret at end %+v", got, want)
 					}
 				}
 
-				window.Send(selMakeFirstResponer, objc.ID(0))
+				ffi.SendID(window, selMakeFirstResponer, objc.ID(0))
 				pumpMain(func() bool {
 					return !v.input.focused && v.input.editor() == 0 && len(kindSequence(driver.EventBlur)) == 1
 				})
@@ -504,7 +500,7 @@ func TestReadonlySingleLineInputFocus(t *testing.T) {
 					if !v.input.focused {
 						t.Fatal("read-only input did not refocus with a pending selection")
 					}
-					if got, want := objc.Send[apple.NSRange](v.input.editor(), selSelectedRange), (apple.NSRange{Location: 1, Length: 3}); got != want {
+					if got, want := ffi.GetRange(v.input.editor(), selSelectedRange), (apple.NSRange{Location: 1, Length: 3}); got != want {
 						t.Errorf("pending selection = %+v, want %+v", got, want)
 					}
 					if got := selections(); len(got) != before {
@@ -539,17 +535,15 @@ func TestReadonlySingleLineInputFocus(t *testing.T) {
 func TestReadonlySingleLineInputFocusInOverlayPanel(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		owner := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 400, 120), uint(0), uint(2), false)
-		owner.Send(sel("setReleasedWhenClosed:"), false)
-		defer owner.Send(selRelease)
-		panel := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 400, 120), uint(0), uint(2), false)
-		panel.Send(sel("setReleasedWhenClosed:"), false)
-		defer panel.Send(selRelease)
-		host := objc.ID(apple.Class("NSView")).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 400, 120))
-		panel.Send(sel("setContentView:"), host)
-		host.Send(selRelease)
+		owner := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 120), uint(0), uint(2), false)
+		ffi.SendBool(owner, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(owner, selRelease)
+		panel := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 120), uint(0), uint(2), false)
+		ffi.SendBool(panel, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(panel, selRelease)
+		host := ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("NSView")), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 400, 120))
+		ffi.SendID(panel, sel("setContentView:"), host)
+		ffi.Send(host, selRelease)
 
 		var events []driver.Event
 		eng := engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{Event: func(_ uint32, e driver.Event) {
@@ -567,13 +561,13 @@ func TestReadonlySingleLineInputFocusInOverlayPanel(t *testing.T) {
 		v := s.create(driver.KindInput, 1)
 		s.views[v.id] = v
 		v.events = driver.EventMask(1<<driver.EventFocus | 1<<driver.EventBlur)
-		host.Send(selAddSubview, v.native)
-		v.native.Send(selSetFrame, apple.Rect(10, 10, 240, 24))
+		ffi.SendID(host, selAddSubview, v.native)
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(10, 10, 240, 24))
 		v.configure(&driver.InputConfig{
 			Readonly: true,
 			Content:  driver.Bounds{Size: driver.Size{Width: 240, Height: 24}},
 		})
-		v.native.Send(sel("layoutSubtreeIfNeeded"))
+		ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 		v.input.focus()
 		if !v.input.focused || !v.input.stillEditing() {
 			t.Fatalf("read-only overlay input did not focus: focused=%v stillEditing=%v", v.input.focused, v.input.stillEditing())
@@ -581,7 +575,7 @@ func TestReadonlySingleLineInputFocusInOverlayPanel(t *testing.T) {
 		if !p.focused {
 			t.Error("the overlay panel did not take the keyboard focus")
 		}
-		if got, want := panel.Send(selFirstResponder), v.input.editor(); got == 0 || got != want {
+		if got, want := ffi.GetID(panel, selFirstResponder), v.input.editor(); got == 0 || got != want {
 			t.Errorf("overlay panel first responder = %#x, want field editor %#x", got, want)
 		}
 		v.input.unfocus()
@@ -603,7 +597,7 @@ func TestInputReplacementKeepsItsClipHolder(t *testing.T) {
 		v := s.create(driver.KindInput, 1)
 		s.views[v.id] = v
 		defer s.delete(v, false)
-		v.native.Send(selSetFrame, apple.Rect(0, 0, 160, 80))
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 160, 80))
 		v.style = &driver.ViewStyle{Clip: true, CornerRadius: 24, ShadowColor: driver.RGB(0xff0000)}
 		v.styleLayer(v.style, 0)
 		holder := v.content
@@ -612,10 +606,10 @@ func TestInputReplacementKeepsItsClipHolder(t *testing.T) {
 		}
 		for _, mode := range [][2]bool{{true, false}, {false, false}, {false, true}, {true, false}} {
 			v.setEditor(mode[0], mode[1])
-			if got := v.input.host.Send(sel("superview")); got != holder {
+			if got := ffi.GetID(v.input.host, sel("superview")); got != holder {
 				t.Errorf("editor multiline=%v masked=%v has parent %v, want holder %v", mode[0], mode[1], got, holder)
 			}
-			if label := v.input.label; label != 0 && label.Send(sel("superview")) != holder {
+			if label := v.input.label; label != 0 && ffi.GetID(label, sel("superview")) != holder {
 				t.Errorf("multiline placeholder escaped its clip holder")
 			}
 		}
@@ -626,10 +620,9 @@ func TestInputReplacementKeepsItsClipHolder(t *testing.T) {
 func TestInputCommitsMarkedTextOnFocusLoss(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(120, 140, 500, 240), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(120, 140, 500, 240), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
 		const message = "今日はいい天気"
 		markLen := uint(driver.UTF16Len(message))
 
@@ -644,15 +637,15 @@ func TestInputCommitsMarkedTextOnFocusLoss(t *testing.T) {
 				v1.input.fs.Dispatch = func(ev driver.Event) { evs = append(evs, ev) }
 				v1.input.fs.Events = driver.EventMask(^uint64(0))
 				v2.input.fs.Dispatch = func(driver.Event) {}
-				window.Send(sel("contentView")).Send(selAddSubview, v1.native)
-				window.Send(sel("contentView")).Send(selAddSubview, v2.native)
-				v1.native.Send(selSetFrame, apple.Rect(10, 10, 260, 40))
-				v2.native.Send(selSetFrame, apple.Rect(10, 70, 260, 40))
+				ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, v1.native)
+				ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, v2.native)
+				ffi.SendRect(v1.native, selSetFrame, apple.Rect(10, 10, 260, 40))
+				ffi.SendRect(v2.native, selSetFrame, apple.Rect(10, 70, 260, 40))
 				cfg := driver.InputConfig{Multiline: multiline, Content: driver.Bounds{Size: driver.Size{Width: 260, Height: 40}}}
 				v1.configure(&cfg)
 				v2.configure(&driver.InputConfig{Content: driver.Bounds{Size: driver.Size{Width: 260, Height: 40}}})
-				v1.native.Send(sel("layoutSubtreeIfNeeded"))
-				v2.native.Send(sel("layoutSubtreeIfNeeded"))
+				ffi.Send(v1.native, sel("layoutSubtreeIfNeeded"))
+				ffi.Send(v2.native, sel("layoutSubtreeIfNeeded"))
 				v1.input.focus()
 				e := v1.input.editor()
 				if e == 0 {
@@ -660,9 +653,8 @@ func TestInputCommitsMarkedTextOnFocusLoss(t *testing.T) {
 				}
 
 				// Mark a full message with a mid-clause selection, as live conversion does.
-				e.Send(sel("setMarkedText:selectedRange:replacementRange:"),
-					apple.NSString(message), apple.NSRange{Location: 0, Length: 3}, apple.NSRange{Location: nsNotFound})
-				if !objc.Send[bool](e, selHasMarkedText) {
+				ffi.SendIDRangeRange(e, sel("setMarkedText:selectedRange:replacementRange:"), apple.NSString(message), apple.NSRange{Location: 0, Length: 3}, apple.NSRange{Location: nsNotFound})
+				if !ffi.GetBool(e, selHasMarkedText) {
 					t.Fatalf("multiline=%v %s: editor has no marked text after setMarkedText", multiline, loss)
 				}
 				// Reset events and simulate a stale engine value so commitMarked must dispatch the final committed EventChangeText before ending composition.
@@ -672,7 +664,7 @@ func TestInputCommitsMarkedTextOnFocusLoss(t *testing.T) {
 
 				switch loss {
 				case "blur":
-					window.Send(sel("makeFirstResponder:"), objc.ID(0))
+					ffi.SendID(window, sel("makeFirstResponder:"), objc.ID(0))
 				case "focus-other-input":
 					v2.input.focus()
 				case "readonly":
@@ -689,15 +681,15 @@ func TestInputCommitsMarkedTextOnFocusLoss(t *testing.T) {
 					t.Errorf("multiline=%v %s: text = %q, want %q", multiline, loss, got, message)
 				}
 				if !multiline {
-					if got := apple.GoString(v1.input.field.Send(selStringValue)); got != message {
+					if got := apple.GoString(ffi.GetID(v1.input.field, selStringValue)); got != message {
 						t.Errorf("multiline=%v %s: field stringValue = %q, want %q", multiline, loss, got, message)
 					}
 				}
-				if cur := v1.input.editor(); cur != 0 && objc.Send[bool](cur, selHasMarkedText) {
+				if cur := v1.input.editor(); cur != 0 && ffi.GetBool(cur, selHasMarkedText) {
 					t.Errorf("multiline=%v %s: marked text was not cleared", multiline, loss)
 				}
 				if loss == "resign-key" || loss == "readonly" {
-					if got := objc.Send[apple.NSRange](e, selSelectedRange); got != (apple.NSRange{Location: markLen}) {
+					if got := ffi.GetRange(e, selSelectedRange); got != (apple.NSRange{Location: markLen}) {
 						t.Errorf("multiline=%v %s: selection after commit = %+v, want caret at end %d", multiline, loss, got, markLen)
 					}
 				}
@@ -727,7 +719,7 @@ func TestInputCommitsMarkedTextOnFocusLoss(t *testing.T) {
 					t.Errorf("multiline=%v %s: EventChangeText (%d) did not precede composition end (%d)", multiline, loss, changeIdx, endIdx)
 				}
 
-				window.Send(sel("makeFirstResponder:"), objc.ID(0))
+				ffi.SendID(window, sel("makeFirstResponder:"), objc.ID(0))
 				s.delete(v2, false)
 				s.delete(v1, false)
 			}
@@ -739,14 +731,13 @@ func TestInputCommitsMarkedTextOnFocusLoss(t *testing.T) {
 func TestPointWideSinkCandidateRect(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(220, 310, 600, 400), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(220, 310, 600, 400), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
 		// Mount inside a flipped root view, as NSGo surfaces do.
-		root := objc.ID(classView).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 600, 400))
-		window.Send(sel("setContentView:"), root)
-		defer root.Send(selRelease)
+		root := ffi.GetIDOfRect(ffi.GetID(objc.ID(classView), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 600, 400))
+		ffi.SendID(window, sel("setContentView:"), root)
+		defer ffi.Send(root, selRelease)
 
 		for _, tc := range []struct {
 			name      string
@@ -762,31 +753,29 @@ func TestPointWideSinkCandidateRect(t *testing.T) {
 			v := s.create(driver.KindInput, 1)
 			s.views[v.id] = v
 			v.input.fs.Dispatch = func(driver.Event) {}
-			root.Send(selAddSubview, v.native)
-			v.native.Send(selSetFrame, apple.Rect(110, 90, float64(tc.width), 20))
+			ffi.SendID(root, selAddSubview, v.native)
+			ffi.SendRect(v.native, selSetFrame, apple.Rect(110, 90, float64(tc.width), 20))
 			cfg := driver.InputConfig{
 				Multiline: tc.multiline,
 				Style:     driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
 				Content:   driver.Bounds{Size: driver.Size{Width: tc.width, Height: 20}},
 			}
 			v.configure(&cfg)
-			v.native.Send(sel("layoutSubtreeIfNeeded"))
+			ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 			v.input.focus()
 			e := v.input.editor()
 			if e == 0 {
 				t.Fatalf("%s: no editor while focused", tc.name)
 			}
 
-			e.Send(sel("setMarkedText:selectedRange:replacementRange:"),
-				apple.NSString("今日はいい天気ですね"), apple.NSRange{Location: 10, Length: 0}, apple.NSRange{Location: nsNotFound})
-			e.Send(sel("scrollRangeToVisible:"), apple.NSRange{Location: 10, Length: 0})
+			ffi.SendIDRangeRange(e, sel("setMarkedText:selectedRange:replacementRange:"), apple.NSString("今日はいい天気ですね"), apple.NSRange{Location: 10, Length: 0}, apple.NSRange{Location: nsNotFound})
+			ffi.SendRange(e, sel("scrollRangeToVisible:"), apple.NSRange{Location: 10, Length: 0})
 
 			checkAt := func(when string, caretX, caretY float64) {
-				v.native.Send(selSetFrame, apple.Rect(caretX, caretY, float64(tc.width), 20))
-				v.native.Send(sel("layoutSubtreeIfNeeded"))
-				winBox := objc.Send[apple.CGRect](v.native, sel("convertRect:toView:"),
-					objc.Send[apple.CGRect](v.native, selBounds), objc.ID(0))
-				wantScreen := objc.Send[apple.CGRect](window, sel("convertRectToScreen:"), winBox)
+				ffi.SendRect(v.native, selSetFrame, apple.Rect(caretX, caretY, float64(tc.width), 20))
+				ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
+				winBox := ffi.GetRectOfRectID(v.native, sel("convertRect:toView:"), ffi.GetRect(v.native, selBounds), objc.ID(0))
+				wantScreen := ffi.GetRectOfRect(window, sel("convertRectToScreen:"), winBox)
 				for _, r := range []apple.NSRange{
 					{Location: 0, Length: 0},
 					{Location: 0, Length: 10},
@@ -794,7 +783,7 @@ func TestPointWideSinkCandidateRect(t *testing.T) {
 					{Location: 10, Length: 0},
 				} {
 					var actual apple.NSRange
-					got := objc.Send[apple.CGRect](e, selFirstRectForRange, r, unsafe.Pointer(&actual))
+					got := ffi.GetRectOfRangePtr(e, selFirstRectForRange, r, unsafe.Pointer(&actual))
 					if got.Size.Height <= 0 {
 						t.Errorf("%s %s range %+v: empty screen rect %+v (candidates would open at screen corner)", tc.name, when, r, got)
 						continue
@@ -803,7 +792,7 @@ func TestPointWideSinkCandidateRect(t *testing.T) {
 						t.Errorf("%s %s range %+v: screen rect %+v, want beside sink %+v", tc.name, when, r, got, wantScreen)
 					}
 					// Also verify nil actualRange works safely.
-					gotNil := objc.Send[apple.CGRect](e, selFirstRectForRange, r, unsafe.Pointer(nil))
+					gotNil := ffi.GetRectOfRangePtr(e, selFirstRectForRange, r, unsafe.Pointer(nil))
 					if gotNil != got {
 						t.Errorf("%s %s range %+v: nil actualRange gave %+v, want %+v", tc.name, when, r, gotNil, got)
 					}
@@ -813,7 +802,7 @@ func TestPointWideSinkCandidateRect(t *testing.T) {
 			checkAt("initial caret", 110, 90)
 			checkAt("moved caret", 280, 210)
 
-			window.Send(sel("makeFirstResponder:"), objc.ID(0))
+			ffi.SendID(window, sel("makeFirstResponder:"), objc.ID(0))
 			s.delete(v, false)
 		}
 
@@ -823,24 +812,23 @@ func TestPointWideSinkCandidateRect(t *testing.T) {
 			v := s.create(driver.KindInput, 1)
 			s.views[v.id] = v
 			v.input.fs.Dispatch = func(driver.Event) {}
-			root.Send(selAddSubview, v.native)
-			v.native.Send(selSetFrame, apple.Rect(40, 40, 260, 40))
+			ffi.SendID(root, selAddSubview, v.native)
+			ffi.SendRect(v.native, selSetFrame, apple.Rect(40, 40, 260, 40))
 			v.configure(&driver.InputConfig{
 				Multiline: multiline,
 				Style:     driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
 				Content:   driver.Bounds{Size: driver.Size{Width: 260, Height: 40}},
 			})
-			v.native.Send(sel("layoutSubtreeIfNeeded"))
+			ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 			v.input.focus()
 			e := v.input.editor()
-			e.Send(sel("setMarkedText:selectedRange:replacementRange:"),
-				apple.NSString("今日はいい天気"), apple.NSRange{Location: 7, Length: 0}, apple.NSRange{Location: nsNotFound})
-			start := objc.Send[apple.CGRect](e, selFirstRectForRange, apple.NSRange{Location: 0, Length: 0}, unsafe.Pointer(nil))
-			end := objc.Send[apple.CGRect](e, selFirstRectForRange, apple.NSRange{Location: 7, Length: 0}, unsafe.Pointer(nil))
+			ffi.SendIDRangeRange(e, sel("setMarkedText:selectedRange:replacementRange:"), apple.NSString("今日はいい天気"), apple.NSRange{Location: 7, Length: 0}, apple.NSRange{Location: nsNotFound})
+			start := ffi.GetRectOfRangePtr(e, selFirstRectForRange, apple.NSRange{Location: 0, Length: 0}, unsafe.Pointer(nil))
+			end := ffi.GetRectOfRangePtr(e, selFirstRectForRange, apple.NSRange{Location: 7, Length: 0}, unsafe.Pointer(nil))
 			if start.Size.Height <= 0 || end.Size.Height <= 0 || end.Origin.X <= start.Origin.X+40 {
 				t.Errorf("wide multiline=%v: start=%+v end=%+v, want end.Origin.X well past start.Origin.X", multiline, start, end)
 			}
-			window.Send(sel("makeFirstResponder:"), objc.ID(0))
+			ffi.SendID(window, sel("makeFirstResponder:"), objc.ID(0))
 			s.delete(v, false)
 		}
 	})
@@ -852,15 +840,14 @@ func TestInputLetterSpacing(t *testing.T) {
 		loadAppKit()
 		kernKey := apple.NSString("NSKern")
 		kernAt := func(str objc.ID) float64 {
-			if objc.Send[uint](str, selLength) == 0 {
+			if ffi.GetUint(str, selLength) == 0 {
 				return 0
 			}
-			return objc.Send[float64](str.Send(sel("attribute:atIndex:effectiveRange:"), kernKey, uint(0), uintptr(0)), sel("doubleValue"))
+			return ffi.GetFloat(ffi.GetIDOfIDUintUintptr(str, sel("attribute:atIndex:effectiveRange:"), kernKey, uint(0), uintptr(0)), sel("doubleValue"))
 		}
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
 		s := &surface{views: make([]*view, 3), animator: driver.NewAnimator(func(driver.Event) {})}
 		style := driver.TextStyle{Font: driver.Font{Size: 22, Weight: 500}, Color: driver.RGB(0), LetterSpacing: 10}
 
@@ -868,14 +855,14 @@ func TestInputLetterSpacing(t *testing.T) {
 		s.views[single.id] = single
 		defer s.delete(single, false)
 		single.input.fs.Dispatch = func(driver.Event) {}
-		window.Send(sel("contentView")).Send(selAddSubview, single.native)
-		single.native.Send(selSetFrame, apple.Rect(0, 0, 300, 46))
+		ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, single.native)
+		ffi.SendRect(single.native, selSetFrame, apple.Rect(0, 0, 300, 46))
 		single.configure(&driver.InputConfig{Placeholder: "000000", Style: style, Content: driver.Bounds{Size: driver.Size{Width: 300, Height: 46}}})
-		if got := kernAt(single.input.field.Send(sel("placeholderAttributedString"))); got != 10 {
+		if got := kernAt(ffi.GetID(single.input.field, sel("placeholderAttributedString"))); got != 10 {
 			t.Errorf("single-line placeholder kern = %v, want 10", got)
 		}
 		single.input.replaceText("12")
-		if got := kernAt(single.input.field.Send(sel("attributedStringValue"))); got != 10 {
+		if got := kernAt(ffi.GetID(single.input.field, sel("attributedStringValue"))); got != 10 {
 			t.Errorf("single-line unfocused value kern = %v, want 10", got)
 		}
 		single.input.focus()
@@ -883,41 +870,41 @@ func TestInputLetterSpacing(t *testing.T) {
 		if e == 0 {
 			t.Fatal("the field has no editor while focused")
 		}
-		if got := objc.Send[float64](e.Send(sel("typingAttributes")).Send(sel("objectForKey:"), kernKey), sel("doubleValue")); got != 10 {
+		if got := ffi.GetFloat(ffi.GetIDOfID(ffi.GetID(e, sel("typingAttributes")), sel("objectForKey:"), kernKey), sel("doubleValue")); got != 10 {
 			t.Errorf("single-line field editor typing kern = %v, want 10", got)
 		}
-		e.Send(sel("insertText:"), apple.NSString("3"))
-		if !objc.Send[bool](window, selMakeFirstResponer, objc.ID(0)) || single.input.editor() != 0 {
+		ffi.SendID(e, sel("insertText:"), apple.NSString("3"))
+		if !ffi.GetBoolOfID(window, selMakeFirstResponer, objc.ID(0)) || single.input.editor() != 0 {
 			t.Fatal("the field did not end editing")
 		}
-		if got := apple.GoString(single.input.field.Send(selStringValue)); got != "123" {
+		if got := apple.GoString(ffi.GetID(single.input.field, selStringValue)); got != "123" {
 			t.Fatalf("single-line value after editing = %q, want 123", got)
 		}
-		if got := kernAt(single.input.field.Send(sel("attributedStringValue"))); got != 10 {
+		if got := kernAt(ffi.GetID(single.input.field, sel("attributedStringValue"))); got != 10 {
 			t.Errorf("single-line value kern after editing = %v, want 10", got)
 		}
 
 		multi := s.create(driver.KindInput, 2)
 		s.views[multi.id] = multi
 		defer s.delete(multi, false)
-		window.Send(sel("contentView")).Send(selAddSubview, multi.native)
-		multi.native.Send(selSetFrame, apple.Rect(0, 50, 300, 100))
+		ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, multi.native)
+		ffi.SendRect(multi.native, selSetFrame, apple.Rect(0, 50, 300, 100))
 		mc := driver.InputConfig{Multiline: true, Placeholder: "000000", Style: style, Content: driver.Bounds{Size: driver.Size{Width: 300, Height: 100}}}
 		multi.configure(&mc)
-		if got := kernAt(multi.input.label.Send(sel("attributedStringValue"))); got != 10 {
+		if got := kernAt(ffi.GetID(multi.input.label, sel("attributedStringValue"))); got != 10 {
 			t.Errorf("multiline placeholder kern = %v, want 10", got)
 		}
 		multi.input.replaceText("12")
 		tv := multi.input.field
-		if got := objc.Send[float64](tv.Send(sel("typingAttributes")).Send(sel("objectForKey:"), kernKey), sel("doubleValue")); got != 10 {
+		if got := ffi.GetFloat(ffi.GetIDOfID(ffi.GetID(tv, sel("typingAttributes")), sel("objectForKey:"), kernKey), sel("doubleValue")); got != 10 {
 			t.Errorf("multiline typing kern = %v, want 10", got)
 		}
-		if got := kernAt(tv.Send(selTextStorage)); got != 10 {
+		if got := kernAt(ffi.GetID(tv, selTextStorage)); got != 10 {
 			t.Errorf("multiline text kern = %v, want 10", got)
 		}
 		mc.Style.LetterSpacing = 0
 		multi.configure(&mc)
-		if got := kernAt(tv.Send(selTextStorage)); got != 0 {
+		if got := kernAt(ffi.GetID(tv, selTextStorage)); got != 0 {
 			t.Errorf("multiline text kern without letter spacing = %v, want none", got)
 		}
 	})
@@ -928,10 +915,9 @@ func TestInputLanguageAndKoreanLineBreaking(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		a := textAttrs()
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
 
 		s := &surface{views: make([]*view, 3), animator: driver.NewAnimator(func(driver.Event) {})}
 
@@ -939,8 +925,8 @@ func TestInputLanguageAndKoreanLineBreaking(t *testing.T) {
 		single := s.create(driver.KindInput, 1)
 		s.views[single.id] = single
 		defer s.delete(single, false)
-		window.Send(sel("contentView")).Send(selAddSubview, single.native)
-		single.native.Send(selSetFrame, apple.Rect(0, 0, 200, 40))
+		ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, single.native)
+		ffi.SendRect(single.native, selSetFrame, apple.Rect(0, 0, 200, 40))
 		sc := driver.InputConfig{
 			Placeholder: "直",
 			Style:       driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400, Language: "ja"}, Color: driver.RGB(0)},
@@ -948,29 +934,29 @@ func TestInputLanguageAndKoreanLineBreaking(t *testing.T) {
 		}
 		single.configure(&sc)
 		single.input.replaceText("直")
-		phLang := single.input.field.Send(sel("placeholderAttributedString")).Send(sel("attribute:atIndex:effectiveRange:"), a.language, uint(0), uintptr(0))
+		phLang := ffi.GetIDOfIDUintUintptr(ffi.GetID(single.input.field, sel("placeholderAttributedString")), sel("attribute:atIndex:effectiveRange:"), a.language, uint(0), uintptr(0))
 		if got := apple.GoString(phLang); got != "ja" {
 			t.Errorf("single-line placeholder language = %q, want ja", got)
 		}
-		valLang := single.input.field.Send(sel("attributedStringValue")).Send(sel("attribute:atIndex:effectiveRange:"), a.language, uint(0), uintptr(0))
+		valLang := ffi.GetIDOfIDUintUintptr(ffi.GetID(single.input.field, sel("attributedStringValue")), sel("attribute:atIndex:effectiveRange:"), a.language, uint(0), uintptr(0))
 		if got := apple.GoString(valLang); got != "ja" {
 			t.Errorf("single-line unfocused value language = %q, want ja", got)
 		}
 		single.input.focus()
 		if e := single.input.editor(); e != 0 {
-			edLang := e.Send(sel("typingAttributes")).Send(sel("objectForKey:"), a.language)
+			edLang := ffi.GetIDOfID(ffi.GetID(e, sel("typingAttributes")), sel("objectForKey:"), a.language)
 			if got := apple.GoString(edLang); got != "ja" {
 				t.Errorf("single-line field editor typing language = %q, want ja", got)
 			}
 		}
-		window.Send(sel("makeFirstResponder:"), objc.ID(0))
+		ffi.SendID(window, sel("makeFirstResponder:"), objc.ID(0))
 
 		// Multiline Korean input sets HangulWordPriority and ko-u-lw-keepall, breaking lines between words.
 		multi := s.create(driver.KindInput, 2)
 		s.views[multi.id] = multi
 		defer s.delete(multi, false)
-		window.Send(sel("contentView")).Send(selAddSubview, multi.native)
-		multi.native.Send(selSetFrame, apple.Rect(0, 0, 100, 160))
+		ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, multi.native)
+		ffi.SendRect(multi.native, selSetFrame, apple.Rect(0, 0, 100, 160))
 		ko := "안녕하세요 반갑습니다 세계입니다"
 		mc := driver.InputConfig{
 			Multiline:   true,
@@ -980,28 +966,28 @@ func TestInputLanguageAndKoreanLineBreaking(t *testing.T) {
 		}
 		multi.configure(&mc)
 		multi.input.replaceText(ko)
-		multi.native.Send(sel("layoutSubtreeIfNeeded"))
+		ffi.Send(multi.native, sel("layoutSubtreeIfNeeded"))
 		tv := multi.input.field
-		typingLang := tv.Send(sel("typingAttributes")).Send(sel("objectForKey:"), a.language)
+		typingLang := ffi.GetIDOfID(ffi.GetID(tv, sel("typingAttributes")), sel("objectForKey:"), a.language)
 		if got := apple.GoString(typingLang); got != "ko-KR-u-lw-keepall" {
 			t.Errorf("multiline Korean typing language = %q, want ko-KR-u-lw-keepall", got)
 		}
-		para := tv.Send(selTextStorage).Send(sel("attribute:atIndex:effectiveRange:"), a.paragraph, uint(0), uintptr(0))
-		if strat := objc.Send[uint](para, sel("lineBreakStrategy")); strat != nsLineBreakStrategyHangulWordPriority {
+		para := ffi.GetIDOfIDUintUintptr(ffi.GetID(tv, selTextStorage), sel("attribute:atIndex:effectiveRange:"), a.paragraph, uint(0), uintptr(0))
+		if strat := ffi.GetUint(para, sel("lineBreakStrategy")); strat != nsLineBreakStrategyHangulWordPriority {
 			t.Errorf("multiline Korean lineBreakStrategy = %#x, want %#x", strat, nsLineBreakStrategyHangulWordPriority)
 		}
-		multi.input.host.Send(sel("tile"))
-		lm := tv.Send(sel("layoutManager"))
-		tc := tv.Send(sel("textContainer"))
-		lm.Send(sel("ensureLayoutForTextContainer:"), tc)
-		glyphCount := objc.Send[uint](lm, sel("numberOfGlyphs"))
+		ffi.Send(multi.input.host, sel("tile"))
+		lm := ffi.GetID(tv, sel("layoutManager"))
+		tc := ffi.GetID(tv, sel("textContainer"))
+		ffi.SendID(lm, sel("ensureLayoutForTextContainer:"), tc)
+		glyphCount := ffi.GetUint(lm, sel("numberOfGlyphs"))
 		var lines []string
-		str := tv.Send(selString)
+		str := ffi.GetID(tv, selString)
 		for g := uint(0); g < glyphCount; {
 			var eff apple.NSRange
-			objc.Send[apple.CGRect](lm, sel("lineFragmentRectForGlyphAtIndex:effectiveRange:"), g, uintptr(unsafe.Pointer(&eff)))
-			cr := objc.Send[apple.NSRange](lm, sel("characterRangeForGlyphRange:actualGlyphRange:"), eff, uintptr(0))
-			lines = append(lines, apple.GoString(str.Send(sel("substringWithRange:"), cr)))
+			ffi.SendUintUintptr(lm, sel("lineFragmentRectForGlyphAtIndex:effectiveRange:"), g, uintptr(unsafe.Pointer(&eff)))
+			cr := ffi.GetRangeOfRangeUintptr(lm, sel("characterRangeForGlyphRange:actualGlyphRange:"), eff, uintptr(0))
+			lines = append(lines, apple.GoString(ffi.GetIDOfRange(str, sel("substringWithRange:"), cr)))
 			g = eff.Location + eff.Length
 		}
 		if got := strings.Join(lines, "|"); got != "안녕하세요 |반갑습니다 |세계입니다" {
@@ -1010,11 +996,11 @@ func TestInputLanguageAndKoreanLineBreaking(t *testing.T) {
 		// Clearing language clears the attribute and HangulWordPriority.
 		mc.Style.Font.Language = ""
 		multi.configure(&mc)
-		if cleared := tv.Send(selTextStorage).Send(sel("attribute:atIndex:effectiveRange:"), a.language, uint(0), uintptr(0)); cleared != 0 {
+		if cleared := ffi.GetIDOfIDUintUintptr(ffi.GetID(tv, selTextStorage), sel("attribute:atIndex:effectiveRange:"), a.language, uint(0), uintptr(0)); cleared != 0 {
 			t.Errorf("language attribute remained %q after clearing", apple.GoString(cleared))
 		}
-		para = tv.Send(selTextStorage).Send(sel("attribute:atIndex:effectiveRange:"), a.paragraph, uint(0), uintptr(0))
-		if strat := objc.Send[uint](para, sel("lineBreakStrategy")); strat != 0 {
+		para = ffi.GetIDOfIDUintUintptr(ffi.GetID(tv, selTextStorage), sel("attribute:atIndex:effectiveRange:"), a.paragraph, uint(0), uintptr(0))
+		if strat := ffi.GetUint(para, sel("lineBreakStrategy")); strat != 0 {
 			t.Errorf("lineBreakStrategy = %#x after clearing language, want 0", strat)
 		}
 	})
@@ -1032,22 +1018,21 @@ func TestMultilineInputScrollsAndReportsOffset(t *testing.T) {
 		}})
 		defer eng.Close()
 
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 300, 120), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 300, 120), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
 
 		s := &surface{engine: eng, views: make([]*view, 3), animator: driver.NewAnimator(func(driver.Event) {})}
 		v := s.create(driver.KindInput, 1)
 		s.views[v.id] = v
 		v.events = 1 << driver.EventScroll
-		window.Send(sel("contentView")).Send(selAddSubview, v.native)
-		v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 80))
+		ffi.SendID(ffi.GetID(window, sel("contentView")), selAddSubview, v.native)
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 240, 80))
 
 		// Mount an overlay child (as core does for barHost) before switching to multiline.
 		overlay := s.create(driver.KindView, 2)
 		s.views[overlay.id] = overlay
-		v.native.Send(selAddSubview, overlay.native)
+		ffi.SendID(v.native, selAddSubview, overlay.native)
 
 		cfg := driver.InputConfig{
 			Multiline:     true,
@@ -1056,17 +1041,17 @@ func TestMultilineInputScrollsAndReportsOffset(t *testing.T) {
 			Content:       driver.Bounds{Size: driver.Size{Width: 240, Height: 80}},
 		}
 		v.configure(&cfg)
-		if objc.Send[bool](v.input.host, sel("hasVerticalScroller")) {
+		if ffi.GetBool(v.input.host, sel("hasVerticalScroller")) {
 			t.Fatal("HideIndicator=true left NSScrollView vertical scroller enabled")
 		}
-		subs := v.native.Send(sel("subviews"))
-		lastSub := subs.Send(sel("objectAtIndex:"), objc.Send[int](subs, sel("count"))-1)
+		subs := ffi.GetID(v.native, sel("subviews"))
+		lastSub := ffi.GetIDOfInt(subs, sel("objectAtIndex:"), ffi.GetInt(subs, sel("count"))-1)
 		if lastSub != overlay.native {
 			t.Fatal("overlay child (barHost) is not above the multiline NSScrollView")
 		}
 
 		v.input.replaceText(strings.Repeat("line of text\n", 30))
-		v.native.Send(sel("layoutSubtreeIfNeeded"))
+		ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 
 		reported = nil
 		v.scrollInputTo(driver.Point{Y: 60}, false)
@@ -1095,9 +1080,9 @@ func TestMultilineInputScrollsAndReportsOffset(t *testing.T) {
 
 		// User-driven clip scroll triggers NSViewBoundsDidChangeNotification and reports the new offset.
 		reported = nil
-		clip := v.input.host.Send(sel("contentView"))
-		clip.Send(sel("scrollToPoint:"), apple.CGPoint{X: 0, Y: 120})
-		v.input.host.Send(sel("reflectScrolledClipView:"), clip)
+		clip := ffi.GetID(v.input.host, sel("contentView"))
+		ffi.SendPoint(clip, sel("scrollToPoint:"), apple.CGPoint{X: 0, Y: 120})
+		ffi.SendID(v.input.host, sel("reflectScrolledClipView:"), clip)
 		if len(reported) == 0 || math.Abs(float64(reported[len(reported)-1].Point.Y)-120) > 1 {
 			t.Fatalf("bounds change did not report offset ~120: %+v", reported)
 		}
@@ -1105,7 +1090,7 @@ func TestMultilineInputScrollsAndReportsOffset(t *testing.T) {
 		// Clearing HideIndicator re-enables the native scroller.
 		cfg.HideIndicator = false
 		v.configure(&cfg)
-		if !objc.Send[bool](v.input.host, sel("hasVerticalScroller")) {
+		if !ffi.GetBool(v.input.host, sel("hasVerticalScroller")) {
 			t.Fatal("HideIndicator=false did not re-enable NSScrollView vertical scroller")
 		}
 
@@ -1139,24 +1124,23 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			onMain(func() {
 				loadAppKit()
-				window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-					apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-				window.Send(sel("setReleasedWhenClosed:"), false)
-				defer window.Send(selRelease)
-				root := window.Send(sel("contentView"))
+				window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+				ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+				defer ffi.Send(window, selRelease)
+				root := ffi.GetID(window, sel("contentView"))
 
 				s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 				v := s.create(driver.KindInput, 1)
 				s.views[v.id] = v
 				v.input.fs.Dispatch = func(driver.Event) {}
-				root.Send(selAddSubview, v.native)
-				v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+				ffi.SendID(root, selAddSubview, v.native)
+				ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 240, 36))
 				cfg := driver.InputConfig{
 					Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
 					Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
 				}
 				v.configure(&cfg)
-				v.native.Send(sel("layoutSubtreeIfNeeded"))
+				ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 				v.input.focus()
 				if !v.input.stillEditing() || !v.input.focused {
 					t.Fatalf("did not start focused: stillEditing=%v focused=%v", v.input.stillEditing(), v.input.focused)
@@ -1167,24 +1151,24 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 				v.configure(&cfg)
 				if !v.input.stillEditing() || !v.input.focused {
 					t.Fatalf("configure(%s) lost focus: stillEditing=%v focused=%v editor=%#x fr=%#x",
-						tc.name, v.input.stillEditing(), v.input.focused, v.input.editor(), window.Send(selFirstResponder))
+						tc.name, v.input.stillEditing(), v.input.focused, v.input.editor(), ffi.GetID(window, selFirstResponder))
 				}
 				wantAlign := nsTextAlignment(cfg.Style.Align, cfg.Style.RTL)
-				if got := objc.Send[int](v.input.editor(), sel("alignment")); got != wantAlign {
+				if got := ffi.GetInt(v.input.editor(), sel("alignment")); got != wantAlign {
 					t.Errorf("configure(%s) editor alignment = %d, want %d", tc.name, got, wantAlign)
 				}
 				wantWriting := nsWritingDirection(cfg.Style.RTL)
-				if para := v.input.editor().Send(selTextStorage).Send(sel("attribute:atIndex:effectiveRange:"), textAttrs().paragraph, uint(0), uintptr(0)); para == 0 {
+				if para := ffi.GetIDOfIDUintUintptr(ffi.GetID(v.input.editor(), selTextStorage), sel("attribute:atIndex:effectiveRange:"), textAttrs().paragraph, uint(0), uintptr(0)); para == 0 {
 					t.Errorf("configure(%s) editor textStorage missing paragraph style", tc.name)
-				} else if got := objc.Send[int](para, sel("baseWritingDirection")); got != wantWriting {
+				} else if got := ffi.GetInt(para, sel("baseWritingDirection")); got != wantWriting {
 					t.Errorf("configure(%s) editor textStorage baseWritingDirection = %d, want %d", tc.name, got, wantWriting)
 				}
 
-				window.Send(selMakeFirstResponer, objc.ID(0))
-				if got := objc.Send[int](v.input.field, sel("alignment")); got != wantAlign {
+				ffi.SendID(window, selMakeFirstResponer, objc.ID(0))
+				if got := ffi.GetInt(v.input.field, sel("alignment")); got != wantAlign {
 					t.Errorf("configure(%s) field alignment after blur = %d, want %d", tc.name, got, wantAlign)
 				}
-				if got := objc.Send[int](v.input.field.Send(sel("cell")), sel("baseWritingDirection")); got != wantWriting {
+				if got := ffi.GetInt(ffi.GetID(v.input.field, sel("cell")), sel("baseWritingDirection")); got != wantWriting {
 					t.Errorf("configure(%s) cell baseWritingDirection after blur = %d, want %d", tc.name, got, wantWriting)
 				}
 				s.delete(v, false)
@@ -1195,24 +1179,23 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 	t.Run("disabled-blurs", func(t *testing.T) {
 		onMain(func() {
 			loadAppKit()
-			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-			window.Send(sel("setReleasedWhenClosed:"), false)
-			defer window.Send(selRelease)
-			root := window.Send(sel("contentView"))
+			window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+			defer ffi.Send(window, selRelease)
+			root := ffi.GetID(window, sel("contentView"))
 
 			s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 			v := s.create(driver.KindInput, 1)
 			s.views[v.id] = v
 			v.input.fs.Dispatch = func(driver.Event) {}
-			root.Send(selAddSubview, v.native)
-			v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+			ffi.SendID(root, selAddSubview, v.native)
+			ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 240, 36))
 			cfg := driver.InputConfig{
 				Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
 				Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
 			}
 			v.configure(&cfg)
-			v.native.Send(sel("layoutSubtreeIfNeeded"))
+			ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 			v.input.focus()
 			if !v.input.stillEditing() || !v.input.focused {
 				t.Fatalf("did not start focused")
@@ -1222,7 +1205,7 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 			if v.input.stillEditing() || v.input.focused {
 				t.Errorf("configure(Disabled=true): stillEditing=%v focused=%v (want both false)", v.input.stillEditing(), v.input.focused)
 			}
-			window.Send(selMakeFirstResponer, objc.ID(0))
+			ffi.SendID(window, selMakeFirstResponer, objc.ID(0))
 			s.delete(v, false)
 		})
 	})
@@ -1230,24 +1213,23 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 	t.Run("directTree-rtl", func(t *testing.T) {
 		onMain(func() {
 			loadAppKit()
-			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-			window.Send(sel("setReleasedWhenClosed:"), false)
-			defer window.Send(selRelease)
-			root := window.Send(sel("contentView"))
+			window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+			defer ffi.Send(window, selRelease)
+			root := ffi.GetID(window, sel("contentView"))
 
 			s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 			v := s.create(driver.KindInput, 1)
 			s.views[v.id] = v
 			v.input.fs.Dispatch = func(driver.Event) {}
-			root.Send(selAddSubview, v.native)
-			v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+			ffi.SendID(root, selAddSubview, v.native)
+			ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 240, 36))
 			cfg := driver.InputConfig{
 				Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
 				Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
 			}
 			v.configure(&cfg)
-			v.native.Send(sel("layoutSubtreeIfNeeded"))
+			ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 			v.input.focus()
 			if !v.input.stillEditing() || !v.input.focused {
 				t.Fatalf("did not start focused")
@@ -1256,9 +1238,9 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 			s.directTree(s.native)
 			if !v.input.stillEditing() || !v.input.focused {
 				t.Errorf("directTree(RTL) lost focus: stillEditing=%v focused=%v editor=%#x fr=%#x",
-					v.input.stillEditing(), v.input.focused, v.input.editor(), window.Send(selFirstResponder))
+					v.input.stillEditing(), v.input.focused, v.input.editor(), ffi.GetID(window, selFirstResponder))
 			}
-			window.Send(selMakeFirstResponer, objc.ID(0))
+			ffi.SendID(window, selMakeFirstResponer, objc.ID(0))
 			s.delete(v, false)
 		})
 	})
@@ -1266,25 +1248,24 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 	t.Run("masked-rtl", func(t *testing.T) {
 		onMain(func() {
 			loadAppKit()
-			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-			window.Send(sel("setReleasedWhenClosed:"), false)
-			defer window.Send(selRelease)
-			root := window.Send(sel("contentView"))
+			window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+			defer ffi.Send(window, selRelease)
+			root := ffi.GetID(window, sel("contentView"))
 
 			s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 			v := s.create(driver.KindInput, 1)
 			s.views[v.id] = v
 			v.input.fs.Dispatch = func(driver.Event) {}
-			root.Send(selAddSubview, v.native)
-			v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+			ffi.SendID(root, selAddSubview, v.native)
+			ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 240, 36))
 			cfg := driver.InputConfig{
 				Masked:  true,
 				Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
 				Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
 			}
 			v.configure(&cfg)
-			v.native.Send(sel("layoutSubtreeIfNeeded"))
+			ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 			v.input.focus()
 			if !v.input.stillEditing() || !v.input.focused {
 				t.Fatalf("did not start focused")
@@ -1293,13 +1274,13 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 			v.configure(&cfg)
 			if !v.input.stillEditing() || !v.input.focused {
 				t.Fatalf("masked configure(rtl) lost focus: stillEditing=%v focused=%v editor=%#x fr=%#x",
-					v.input.stillEditing(), v.input.focused, v.input.editor(), window.Send(selFirstResponder))
+					v.input.stillEditing(), v.input.focused, v.input.editor(), ffi.GetID(window, selFirstResponder))
 			}
-			window.Send(selMakeFirstResponer, objc.ID(0))
-			if got := objc.Send[int](v.input.field, sel("alignment")); got != nsAlignRight {
+			ffi.SendID(window, selMakeFirstResponer, objc.ID(0))
+			if got := ffi.GetInt(v.input.field, sel("alignment")); got != nsAlignRight {
 				t.Errorf("masked field alignment after blur = %d, want %d", got, nsAlignRight)
 			}
-			if got := objc.Send[int](v.input.field.Send(sel("cell")), sel("baseWritingDirection")); got != writingRTL {
+			if got := ffi.GetInt(ffi.GetID(v.input.field, sel("cell")), sel("baseWritingDirection")); got != writingRTL {
 				t.Errorf("masked cell baseWritingDirection after blur = %d, want %d", got, writingRTL)
 			}
 			s.delete(v, false)
@@ -1309,25 +1290,24 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 	t.Run("multiline-disabled-blurs", func(t *testing.T) {
 		onMain(func() {
 			loadAppKit()
-			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-			window.Send(sel("setReleasedWhenClosed:"), false)
-			defer window.Send(selRelease)
-			root := window.Send(sel("contentView"))
+			window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+			defer ffi.Send(window, selRelease)
+			root := ffi.GetID(window, sel("contentView"))
 
 			s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 			v := s.create(driver.KindInput, 1)
 			s.views[v.id] = v
 			v.input.fs.Dispatch = func(driver.Event) {}
-			root.Send(selAddSubview, v.native)
-			v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 80))
+			ffi.SendID(root, selAddSubview, v.native)
+			ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 240, 80))
 			cfg := driver.InputConfig{
 				Multiline: true,
 				Style:     driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
 				Content:   driver.Bounds{Size: driver.Size{Width: 240, Height: 80}},
 			}
 			v.configure(&cfg)
-			v.native.Send(sel("layoutSubtreeIfNeeded"))
+			ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 			v.input.focus()
 			if !v.input.stillEditing() || !v.input.focused {
 				t.Fatalf("did not start focused")
@@ -1337,7 +1317,7 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 			if v.input.stillEditing() || v.input.focused {
 				t.Errorf("multiline configure(Disabled=true): stillEditing=%v focused=%v (want both false)", v.input.stillEditing(), v.input.focused)
 			}
-			window.Send(selMakeFirstResponer, objc.ID(0))
+			ffi.SendID(window, selMakeFirstResponer, objc.ID(0))
 			s.delete(v, false)
 		})
 	})
@@ -1345,31 +1325,30 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 	t.Run("focus-recovers-stale-flag", func(t *testing.T) {
 		onMain(func() {
 			loadAppKit()
-			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-			window.Send(sel("setReleasedWhenClosed:"), false)
-			defer window.Send(selRelease)
-			root := window.Send(sel("contentView"))
+			window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+			defer ffi.Send(window, selRelease)
+			root := ffi.GetID(window, sel("contentView"))
 
 			s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 			v := s.create(driver.KindInput, 1)
 			s.views[v.id] = v
 			v.input.fs.Dispatch = func(driver.Event) {}
-			root.Send(selAddSubview, v.native)
-			v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+			ffi.SendID(root, selAddSubview, v.native)
+			ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 240, 36))
 			cfg := driver.InputConfig{
 				Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
 				Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
 			}
 			v.configure(&cfg)
-			v.native.Send(sel("layoutSubtreeIfNeeded"))
+			ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 			// Simulate a stale focused flag when AppKit has already dropped first responder.
 			v.input.focused = true
 			v.input.focus()
 			if !v.input.stillEditing() || !v.input.focused {
 				t.Errorf("focus() did not recover from stale focused flag: stillEditing=%v focused=%v", v.input.stillEditing(), v.input.focused)
 			}
-			window.Send(selMakeFirstResponer, objc.ID(0))
+			ffi.SendID(window, selMakeFirstResponer, objc.ID(0))
 			s.delete(v, false)
 		})
 	})
@@ -1377,11 +1356,10 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 	t.Run("unfocus-stale-keeps-other-responder", func(t *testing.T) {
 		onMain(func() {
 			loadAppKit()
-			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-			window.Send(sel("setReleasedWhenClosed:"), false)
-			defer window.Send(selRelease)
-			root := window.Send(sel("contentView"))
+			window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+			defer ffi.Send(window, selRelease)
+			root := ffi.GetID(window, sel("contentView"))
 
 			s := &surface{window: window, native: root, views: make([]*view, 3), animator: driver.NewAnimator(func(driver.Event) {})}
 			a := s.create(driver.KindInput, 1)
@@ -1389,10 +1367,10 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 			s.views[a.id], s.views[b.id] = a, b
 			a.input.fs.Dispatch = func(driver.Event) {}
 			b.input.fs.Dispatch = func(driver.Event) {}
-			root.Send(selAddSubview, a.native)
-			root.Send(selAddSubview, b.native)
-			a.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
-			b.native.Send(selSetFrame, apple.Rect(0, 44, 240, 36))
+			ffi.SendID(root, selAddSubview, a.native)
+			ffi.SendID(root, selAddSubview, b.native)
+			ffi.SendRect(a.native, selSetFrame, apple.Rect(0, 0, 240, 36))
+			ffi.SendRect(b.native, selSetFrame, apple.Rect(0, 44, 240, 36))
 			cfgA := driver.InputConfig{
 				Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
 				Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
@@ -1400,8 +1378,8 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 			cfgB := cfgA
 			a.configure(&cfgA)
 			b.configure(&cfgB)
-			a.native.Send(sel("layoutSubtreeIfNeeded"))
-			b.native.Send(sel("layoutSubtreeIfNeeded"))
+			ffi.Send(a.native, sel("layoutSubtreeIfNeeded"))
+			ffi.Send(b.native, sel("layoutSubtreeIfNeeded"))
 
 			b.input.focus()
 			if !b.input.stillEditing() || !b.input.focused {
@@ -1417,7 +1395,7 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 			if !b.input.stillEditing() || !b.input.focused {
 				t.Errorf("disabling stale input A stole focus from input B: stillEditing=%v focused=%v", b.input.stillEditing(), b.input.focused)
 			}
-			window.Send(selMakeFirstResponer, objc.ID(0))
+			ffi.SendID(window, selMakeFirstResponer, objc.ID(0))
 			s.delete(a, false)
 			s.delete(b, false)
 		})
@@ -1427,11 +1405,10 @@ func TestFocusedInputConfigureKeepsFocus(t *testing.T) {
 func TestFocusPrefilledFieldWithoutPriorLayoutKeepsCaretAtEnd(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		defer window.Send(selRelease)
-		root := window.Send(sel("contentView"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(window, selRelease)
+		root := ffi.GetID(window, sel("contentView"))
 
 		s := &surface{window: window, native: root, views: make([]*view, 2), animator: driver.NewAnimator(func(driver.Event) {})}
 		v := s.create(driver.KindInput, 1)
@@ -1443,8 +1420,8 @@ func TestFocusPrefilledFieldWithoutPriorLayoutKeepsCaretAtEnd(t *testing.T) {
 				selEvents = append(selEvents, driver.TextRange{Start: ev.Index, End: int(ev.Count)})
 			}
 		}
-		root.Send(selAddSubview, v.native)
-		v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+		ffi.SendID(root, selAddSubview, v.native)
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 240, 36))
 		cfg := driver.InputConfig{
 			Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
 			Content: driver.Bounds{Size: driver.Size{Width: 240, Height: 36}},
@@ -1454,7 +1431,7 @@ func TestFocusPrefilledFieldWithoutPriorLayoutKeepsCaretAtEnd(t *testing.T) {
 		v.input.value(prefix, 0)
 		// Focus directly without an explicit prior layoutSubtreeIfNeeded, matching s.apply().
 		v.input.focus()
-		v.native.Send(sel("layoutSubtreeIfNeeded"))
+		ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 
 		if !v.input.stillEditing() || !v.input.focused {
 			t.Fatalf("input did not stay focused: stillEditing=%v focused=%v", v.input.stillEditing(), v.input.focused)
@@ -1474,10 +1451,10 @@ func TestFocusPrefilledFieldWithoutPriorLayoutKeepsCaretAtEnd(t *testing.T) {
 		mid := driver.TextRange{Start: 4, End: 4}
 		v.input.setSelection(mid)
 		selEvents = nil
-		v.native.Send(selSetFrame, apple.Rect(0, 0, 320, 36))
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 320, 36))
 		cfg.Content = driver.Bounds{Size: driver.Size{Width: 320, Height: 36}}
 		v.configure(&cfg)
-		v.native.Send(sel("layoutSubtreeIfNeeded"))
+		ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 		if got, ok := v.input.selection(); !ok || got != mid {
 			t.Fatalf("selection after resize = %+v (ok=%v), want %+v", got, ok, mid)
 		}
@@ -1492,10 +1469,10 @@ func TestFocusPrefilledFieldWithoutPriorLayoutKeepsCaretAtEnd(t *testing.T) {
 		span := driver.TextRange{Start: 2, End: 6}
 		v.input.setSelection(span)
 		selEvents = nil
-		v.native.Send(selSetFrame, apple.Rect(0, 0, 280, 36))
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 280, 36))
 		cfg.Content = driver.Bounds{Size: driver.Size{Width: 280, Height: 36}}
 		v.configure(&cfg)
-		v.native.Send(sel("layoutSubtreeIfNeeded"))
+		ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 		if got, ok := v.input.selection(); !ok || got != span {
 			t.Fatalf("selection range after resize = %+v (ok=%v), want %+v", got, ok, span)
 		}
@@ -1503,18 +1480,17 @@ func TestFocusPrefilledFieldWithoutPriorLayoutKeepsCaretAtEnd(t *testing.T) {
 			t.Errorf("range resize emitted unexpected selection events: %+v", selEvents)
 		}
 
-		window.Send(selMakeFirstResponer, objc.ID(0))
+		ffi.SendID(window, selMakeFirstResponer, objc.ID(0))
 		s.delete(v, false)
 	})
 
 	t.Run("masked-and-empty", func(t *testing.T) {
 		onMain(func() {
 			loadAppKit()
-			window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-				apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-			window.Send(sel("setReleasedWhenClosed:"), false)
-			defer window.Send(selRelease)
-			root := window.Send(sel("contentView"))
+			window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+			ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+			defer ffi.Send(window, selRelease)
+			root := ffi.GetID(window, sel("contentView"))
 
 			s := &surface{window: window, native: root, views: make([]*view, 3), animator: driver.NewAnimator(func(driver.Event) {})}
 			for _, tc := range []struct {
@@ -1528,8 +1504,8 @@ func TestFocusPrefilledFieldWithoutPriorLayoutKeepsCaretAtEnd(t *testing.T) {
 				v := s.create(driver.KindInput, tc.id)
 				s.views[v.id] = v
 				v.input.fs.Dispatch = func(driver.Event) {}
-				root.Send(selAddSubview, v.native)
-				v.native.Send(selSetFrame, apple.Rect(0, 0, 240, 36))
+				ffi.SendID(root, selAddSubview, v.native)
+				ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 240, 36))
 				cfg := driver.InputConfig{
 					Masked:  tc.masked,
 					Style:   driver.TextStyle{Font: driver.Font{Size: 14, Weight: 400}, Color: driver.RGB(0)},
@@ -1538,7 +1514,7 @@ func TestFocusPrefilledFieldWithoutPriorLayoutKeepsCaretAtEnd(t *testing.T) {
 				v.configure(&cfg)
 				v.input.value(tc.text, 0)
 				v.input.focus()
-				v.native.Send(sel("layoutSubtreeIfNeeded"))
+				ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 
 				if !v.input.stillEditing() || !v.input.focused {
 					t.Fatalf("masked=%v text=%q did not stay focused", tc.masked, tc.text)
@@ -1547,14 +1523,14 @@ func TestFocusPrefilledFieldWithoutPriorLayoutKeepsCaretAtEnd(t *testing.T) {
 				if got, ok := v.input.selection(); !ok || got != wantEnd {
 					t.Fatalf("masked=%v text=%q selection after focus = %+v (ok=%v), want %+v", tc.masked, tc.text, got, ok, wantEnd)
 				}
-				v.native.Send(selSetFrame, apple.Rect(0, 0, 300, 36))
+				ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 300, 36))
 				cfg.Content = driver.Bounds{Size: driver.Size{Width: 300, Height: 36}}
 				v.configure(&cfg)
-				v.native.Send(sel("layoutSubtreeIfNeeded"))
+				ffi.Send(v.native, sel("layoutSubtreeIfNeeded"))
 				if got, ok := v.input.selection(); !ok || got != wantEnd {
 					t.Fatalf("masked=%v text=%q selection after resize = %+v (ok=%v), want %+v", tc.masked, tc.text, got, ok, wantEnd)
 				}
-				window.Send(selMakeFirstResponer, objc.ID(0))
+				ffi.SendID(window, selMakeFirstResponer, objc.ID(0))
 				s.delete(v, false)
 			}
 		})

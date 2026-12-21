@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestCancelPanClearsPendingAndCancelsActive(t *testing.T) {
@@ -24,15 +25,14 @@ func TestCancelPanClearsPendingAndCancelsActive(t *testing.T) {
 	)
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
-		window = objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 200, 100), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		window = ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 200, 100), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s = newSurface(Options{Width: 200, Height: 100}, false)
 		s.window = window
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		s.engine = engine.Start(s, func(cx *core.Scope) core.Node {
 			select {
 			case mounted <- struct{}{}:
@@ -46,13 +46,13 @@ func TestCancelPanClearsPendingAndCancelsActive(t *testing.T) {
 		s.engine.Resize(driver.Size{Width: 200, Height: 100}, driver.Geometry{})
 	})
 	defer onMain(func() {
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		s.close()
 		delete(views, s.native)
-		s.native.Send(selRelease)
-		window.Send(sel("close"))
-		window.Send(selRelease)
+		ffi.Send(s.native, selRelease)
+		ffi.Send(window, sel("close"))
+		ffi.Send(window, selRelease)
 	})
 
 	select {
@@ -119,8 +119,8 @@ func TestPanScreenPositionDragsPanel(t *testing.T) {
 	}
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		infos := displays()
 		if len(infos) == 0 {
@@ -201,7 +201,7 @@ func TestPanScreenPositionDragsPanel(t *testing.T) {
 		makeCGMouse := func(cgType uint32, screenPt driver.Point) objc.ID {
 			cg := cgAPI.mouse(0, cgType, apple.CGPoint{X: float64(screenPt.X), Y: float64(screenPt.Y)}, 0)
 			defer apple.Release(cg)
-			return objc.ID(apple.Class("NSEvent")).Send(sel("eventWithCGEvent:"), cg)
+			return ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), cg)
 		}
 
 		downAt := driver.Point{X: startOrigin.X + 40, Y: startOrigin.Y + 30}
@@ -260,11 +260,8 @@ func TestPanScreenPositionDragsPanel(t *testing.T) {
 		}
 
 		// Verify synthetic NSEvent fallback without CGEvent uses convertPointToScreen.
-		winNum := objc.Send[int](panel.window, sel("windowNumber"))
-		nsEv := objc.ID(apple.Class("NSEvent")).Send(
-			sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-			uint(6), apple.CGPoint{X: 25, Y: 40}, uint(0), 0.0, winNum, objc.ID(0), 0, 1, float32(1),
-		)
+		winNum := ffi.GetInt(panel.window, sel("windowNumber"))
+		nsEv := ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(objc.ID(apple.Class("NSEvent")), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), uint(6), apple.CGPoint{X: 25, Y: 40}, uint(0), 0.0, winNum, objc.ID(0), 0, 1, float32(1))
 		gotPt, ok := panel.eventScreenPoint(nsEv, apple.CGPoint{X: 25, Y: 40})
 		wantFallback, wantOK := panel.screenPoint(apple.CGPoint{X: 25, Y: 40})
 		if !ok || !wantOK || math.Abs(float64(gotPt.X-wantFallback.X)) > 0.5 || math.Abs(float64(gotPt.Y-wantFallback.Y)) > 0.5 {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // nsSwitch is core.SystemSwitch's component, which the backend registers
@@ -32,12 +33,12 @@ func newSwitch(cx *driver.NativeContext) driver.NativeComponent {
 				}
 			}},
 		})
-		switchTarget = objc.ID(class).Send(selNew)
+		switchTarget = ffi.GetID(objc.ID(class), selNew)
 	}
 	if classSwitch == 0 {
 		classSwitch = register("NsgoSwitch", apple.Class("NSSwitch"), nil, []objc.MethodDef{
 			{Cmd: sel("accessibilityAttributeNames"), Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
-				names := apple.SendSuper[objc.ID](self, cmd)
+				names := apple.SuperGetID(self, cmd)
 				if nsSwitches[self] == nil || names == 0 {
 					return names
 				}
@@ -47,31 +48,31 @@ func newSwitch(cx *driver.NativeContext) driver.NativeComponent {
 				if s := nsSwitches[self]; s != nil && apple.GoString(name) == axAttrInvalid {
 					return axInvalidValue(s.invalid)
 				}
-				return apple.SendSuper[objc.ID](self, cmd, name)
+				return apple.SuperGetIDOfID(self, cmd, name)
 			}},
 			{Cmd: sel("accessibilityIsAttributeSettable:"), Fn: func(self objc.ID, cmd objc.SEL, name objc.ID) bool {
 				if nsSwitches[self] != nil && apple.GoString(name) == axAttrInvalid {
 					return false
 				}
-				return apple.SendSuper[bool](self, cmd, name)
+				return apple.SuperGetBoolOfID(self, cmd, name)
 			}},
 		})
 	}
-	s := &nsSwitch{cx: cx, view: objc.ID(classSwitch).Send(selNew)}
-	s.view.Send(sel("setTarget:"), switchTarget)
-	s.view.Send(sel("setAction:"), sel("changed:"))
+	s := &nsSwitch{cx: cx, view: ffi.GetID(objc.ID(classSwitch), selNew)}
+	ffi.SendID(s.view, sel("setTarget:"), switchTarget)
+	ffi.SendSel(s.view, sel("setAction:"), sel("changed:"))
 	nsSwitches[s.view] = s
 	s.measure()
 	return s
 }
 
-func (s *nsSwitch) on() bool { return objc.Send[int](s.view, sel("state")) == 1 }
+func (s *nsSwitch) on() bool { return ffi.GetInt(s.view, sel("state")) == 1 }
 
 // measure asks for the switch's size at its control size.
 func (s *nsSwitch) measure() {
-	fit := objc.Send[apple.CGSize](s.view, sel("intrinsicContentSize"))
+	fit := ffi.GetSize(s.view, sel("intrinsicContentSize"))
 	if fit.Width <= 0 || fit.Height <= 0 {
-		fit = objc.Send[apple.CGSize](s.view, sel("fittingSize"))
+		fit = ffi.GetSize(s.view, sel("fittingSize"))
 	}
 	s.cx.SetSize(driver.Size{Width: driver.Points(fit.Width), Height: driver.Points(fit.Height)})
 }
@@ -87,11 +88,11 @@ func (s *nsSwitch) SetProp(name string, value any) {
 			if on {
 				state = 1
 			}
-			s.view.Send(sel("setState:"), state)
+			ffi.SendInt(s.view, sel("setState:"), state)
 		}
 	case "disabled":
 		off, _ := value.(bool)
-		s.view.Send(sel("setEnabled:"), !off)
+		ffi.SendBool(s.view, sel("setEnabled:"), !off)
 	case "size":
 		// NSControlSize: regular, small, mini, large.
 		size := 0
@@ -101,20 +102,20 @@ func (s *nsSwitch) SetProp(name string, value any) {
 		case "large":
 			size = 3
 		}
-		s.view.Send(sel("setControlSize:"), uint(size))
+		ffi.SendUint(s.view, sel("setControlSize:"), uint(size))
 		s.measure()
 	}
 }
 
 func (s *nsSwitch) Command(name string, _ any) {
-	if name == "activate" && objc.Send[bool](s.view, sel("isEnabled")) {
-		s.view.Send(sel("window")).Send(sel("makeFirstResponder:"), s.view)
-		s.view.Send(sel("performClick:"), objc.ID(0))
+	if name == "activate" && ffi.GetBool(s.view, sel("isEnabled")) {
+		ffi.SendID(ffi.GetID(s.view, sel("window")), sel("makeFirstResponder:"), s.view)
+		ffi.SendID(s.view, sel("performClick:"), objc.ID(0))
 	}
 }
 
 func (s *nsSwitch) Close() {
 	delete(nsSwitches, s.view)
-	s.view.Send(sel("setTarget:"), objc.ID(0))
-	s.view.Send(selRelease)
+	ffi.SendID(s.view, sel("setTarget:"), objc.ID(0))
+	ffi.Send(s.view, selRelease)
 }

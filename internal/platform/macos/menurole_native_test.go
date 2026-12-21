@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func menuRoleFallbackApp(title string) func(*core.Scope) core.Node {
@@ -73,12 +74,12 @@ func TestMenuRoleFallback(t *testing.T) {
 			for time.Now().Before(deadline) {
 				main(func() {
 					for s := range surfaces {
-						if s.window != 0 && strings.HasPrefix(apple.GoString(s.window.Send(sel("title"))), title) {
+						if s.window != 0 && strings.HasPrefix(apple.GoString(ffi.GetID(s.window, sel("title"))), title) {
 							live = s
 						}
 					}
 					if live != nil {
-						last = apple.GoString(live.window.Send(sel("title")))
+						last = apple.GoString(ffi.GetID(live.window, sel("title")))
 					}
 				})
 				if last == want {
@@ -105,10 +106,10 @@ func TestMenuRoleFallback(t *testing.T) {
 		// choose picks the Edit menu's item of role, as a click on it does; its label is in the system's language.
 		choose := func(role driver.MenuRole) (err error) {
 			main(func() {
-				edit := nsApp().Send(sel("mainMenu")).Send(selItemAtIndex, 0).Send(sel("submenu"))
-				for i := range objc.Send[int](edit, sel("numberOfItems")) {
-					if it := edit.Send(selItemAtIndex, i); live.roleFallback[uint32(objc.Send[int](it, sel("tag")))] == role {
-						edit.Send(sel("performActionForItemAtIndex:"), i)
+				edit := ffi.GetID(ffi.GetIDOfInt(ffi.GetID(nsApp(), sel("mainMenu")), selItemAtIndex, 0), sel("submenu"))
+				for i := range ffi.GetInt(edit, sel("numberOfItems")) {
+					if it := ffi.GetIDOfInt(edit, selItemAtIndex, i); live.roleFallback[uint32(ffi.GetInt(it, sel("tag")))] == role {
+						ffi.SendInt(edit, sel("performActionForItemAtIndex:"), i)
 						return
 					}
 				}
@@ -118,9 +119,9 @@ func TestMenuRoleFallback(t *testing.T) {
 		}
 		menuEnabled := func(role driver.MenuRole) (enabled bool, err error) {
 			main(func() {
-				edit := nsApp().Send(sel("mainMenu")).Send(selItemAtIndex, 0).Send(sel("submenu"))
-				for i := range objc.Send[int](edit, sel("numberOfItems")) {
-					if it := edit.Send(selItemAtIndex, i); live.roleFallback[uint32(objc.Send[int](it, sel("tag")))] == role {
+				edit := ffi.GetID(ffi.GetIDOfInt(ffi.GetID(nsApp(), sel("mainMenu")), selItemAtIndex, 0), sel("submenu"))
+				for i := range ffi.GetInt(edit, sel("numberOfItems")) {
+					if it := ffi.GetIDOfInt(edit, selItemAtIndex, i); live.roleFallback[uint32(ffi.GetInt(it, sel("tag")))] == role {
 						enabled = validateMenu(live.menuTarget, objc.SEL(0), it)
 						return
 					}
@@ -168,9 +169,9 @@ func TestMenuRoleFallback(t *testing.T) {
 			}
 			var typed string
 			main(func() {
-				first := live.window.Send(sel("firstResponder"))
-				first.Send(sel("insertText:"), apple.NSString("x"))
-				typed = apple.GoString(first.Send(sel("string")))
+				first := ffi.GetID(live.window, sel("firstResponder"))
+				ffi.SendID(first, sel("insertText:"), apple.NSString("x"))
+				typed = apple.GoString(ffi.GetID(first, sel("string")))
 			})
 			if typed == "hello" || len(typed) != len("hellox") {
 				return fmt.Errorf("typing left %q, want one added character", typed)
@@ -182,8 +183,8 @@ func TestMenuRoleFallback(t *testing.T) {
 				return fmt.Errorf("after typing, Redo enabled = %v: %v", enabled, err)
 			}
 			main(func() {
-				first := live.window.Send(sel("firstResponder"))
-				first.Send(sel("selectAll:"), objc.ID(0))
+				first := ffi.GetID(live.window, sel("firstResponder"))
+				ffi.SendID(first, sel("selectAll:"), objc.ID(0))
 			})
 			if enabled, err := menuEnabled(driver.MenuCut); err != nil || !enabled {
 				return fmt.Errorf("after selecting text, Cut enabled = %v: %v", enabled, err)
@@ -203,7 +204,9 @@ func TestMenuRoleFallback(t *testing.T) {
 				return err
 			}
 			var redone string
-			main(func() { redone = apple.GoString(live.window.Send(sel("firstResponder")).Send(sel("string"))) })
+			main(func() {
+				redone = apple.GoString(ffi.GetID(ffi.GetID(live.window, sel("firstResponder")), sel("string")))
+			})
 			if redone != typed {
 				return fmt.Errorf("redo left %q, want %q", redone, typed)
 			}
@@ -225,8 +228,8 @@ func TestMenuRoleFallback(t *testing.T) {
 			}
 			var got apple.NSRange
 			main(func() {
-				if e := live.window.Send(sel("firstResponder")); objc.Send[bool](e, sel("isKindOfClass:"), apple.Class("NSText")) {
-					got = objc.Send[apple.NSRange](e, selSelectedRange)
+				if e := ffi.GetID(live.window, sel("firstResponder")); ffi.GetBoolOfClass(e, sel("isKindOfClass:"), apple.Class("NSText")) {
+					got = ffi.GetRange(e, selSelectedRange)
 				}
 			})
 			if got.Location != 0 || got.Length != uint(len("hello")) {

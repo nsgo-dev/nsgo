@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -24,11 +25,11 @@ func storeReview() (objc.ID, objc.SEL) {
 			}
 			controller := objc.ID(Class("SKStoreReviewController"))
 			if runtime.GOOS == "ios" {
-				if command := sel("requestReviewInScene:"); objc.Send[bool](controller, sel("respondsToSelector:"), command) {
+				if command := sel("requestReviewInScene:"); ffi.GetBoolOfSel(controller, sel("respondsToSelector:"), command) {
 					return controller, command
 				}
 			}
-			if command := sel("requestReview"); objc.Send[bool](controller, sel("respondsToSelector:"), command) {
+			if command := sel("requestReview"); ffi.GetBoolOfSel(controller, sel("respondsToSelector:"), command) {
 				return controller, command
 			}
 			return 0, 0
@@ -52,9 +53,9 @@ func RequestReview(scene objc.ID) {
 	}
 	if command == sel("requestReviewInScene:") {
 		if scene != 0 {
-			controller.Send(command, scene)
+			ffi.SendID(controller, command, scene)
 		}
 		return
 	}
-	controller.Send(command)
+	ffi.Send(controller, command)
 }

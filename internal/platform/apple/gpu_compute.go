@@ -9,6 +9,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
 
@@ -35,7 +36,7 @@ type gpuComputePipeline struct {
 }
 
 func (p *gpuComputePipeline) release() {
-	p.state.Send(selRelease)
+	ffi.Send(p.state, selRelease)
 }
 
 // gpuNewComputePipeline compiles p's compute stage to MSL and makes its Metal state.
@@ -54,20 +55,20 @@ func gpuNewComputePipeline(dev objc.ID, devGen uint64, p *driver.GPUComputePipel
 	if err != nil {
 		return nil, err
 	}
-	defer lib.Send(selRelease)
-	fn := lib.Send(sel("newFunctionWithName:"), NSString(src.ComputeEntry))
+	defer ffi.Send(lib, selRelease)
+	fn := ffi.GetIDOfID(lib, sel("newFunctionWithName:"), NSString(src.ComputeEntry))
 	if fn == 0 {
 		return nil, fmt.Errorf("the Metal library lacks compute entry point %q", src.ComputeEntry)
 	}
-	defer fn.Send(selRelease)
+	defer ffi.Send(fn, selRelease)
 	state, err := gpuNewComputePipelineState(dev, fn, p)
 	if err != nil {
 		return nil, err
 	}
 	ws := src.WorkgroupSize
 	threads := gpuOrigin{X: uint(max(ws[0], 1)), Y: uint(max(ws[1], 1)), Z: uint(max(ws[2], 1))}
-	if limit := uint(state.Send(sel("maxTotalThreadsPerThreadgroup"))); limit > 0 && threads.X*threads.Y*threads.Z > limit {
-		state.Send(selRelease)
+	if limit := uint(ffi.GetID(state, sel("maxTotalThreadsPerThreadgroup"))); limit > 0 && threads.X*threads.Y*threads.Z > limit {
+		ffi.Send(state, selRelease)
 		return nil, fmt.Errorf("workgroup size %dx%dx%d exceeds the %d threads this device runs in one threadgroup of the shader", threads.X, threads.Y, threads.Z, limit)
 	}
 	gp := &gpuComputePipeline{desc: p, state: state, threads: threads}
@@ -83,25 +84,25 @@ func gpuNewComputePipeline(dev objc.ID, devGen uint64, p *driver.GPUComputePipel
 func gpuNewComputePipelineState(dev, fn objc.ID, p *driver.GPUComputePipelineDesc) (objc.ID, error) {
 	if p != nil && p.BlobCache != nil && p.CacheKey != "" {
 		if cls := Class("MTLComputePipelineDescriptor"); cls != 0 {
-			d := objc.ID(cls).Send(selNew)
+			d := ffi.GetID(objc.ID(cls), selNew)
 			if d != 0 {
-				defer d.Send(selRelease)
-				d.Send(sel("setComputeFunction:"), fn)
+				defer ffi.Send(d, selRelease)
+				ffi.SendID(d, sel("setComputeFunction:"), fn)
 				var archive objc.ID
 				if data, ok := p.BlobCache.GetBackendBlob(p.CacheKey, "metal"); ok && len(data) > 0 {
 					if archive = gpuLoadMetalBinaryArchive(dev, data); archive != 0 {
-						defer archive.Send(selRelease)
-						arr := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), archive)
-						d.Send(sel("setBinaryArchives:"), arr)
+						defer ffi.Send(archive, selRelease)
+						arr := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), archive)
+						ffi.SendID(d, sel("setBinaryArchives:"), arr)
 					}
 				}
 				var errObj objc.ID
-				s := dev.Send(sel("newComputePipelineStateWithDescriptor:options:reflection:error:"), d, uint(0), unsafe.Pointer(nil), unsafe.Pointer(&errObj))
+				s := ffi.GetIDOfIDUintPtrPtr(dev, sel("newComputePipelineStateWithDescriptor:options:reflection:error:"), d, uint(0), unsafe.Pointer(nil), unsafe.Pointer(&errObj))
 				if s == 0 && archive != 0 {
 					// Stale or incompatible binary archive: retry cleanly without it.
-					d.Send(sel("setBinaryArchives:"), objc.ID(0))
+					ffi.SendID(d, sel("setBinaryArchives:"), objc.ID(0))
 					errObj = 0
-					s = dev.Send(sel("newComputePipelineStateWithDescriptor:options:reflection:error:"), d, uint(0), unsafe.Pointer(nil), unsafe.Pointer(&errObj))
+					s = ffi.GetIDOfIDUintPtrPtr(dev, sel("newComputePipelineStateWithDescriptor:options:reflection:error:"), d, uint(0), unsafe.Pointer(nil), unsafe.Pointer(&errObj))
 					archive = 0
 				}
 				if s == 0 {
@@ -117,7 +118,7 @@ func gpuNewComputePipelineState(dev, fn objc.ID, p *driver.GPUComputePipelineDes
 		}
 	}
 	var errObj objc.ID
-	s := dev.Send(sel("newComputePipelineStateWithFunction:error:"), fn, unsafe.Pointer(&errObj))
+	s := ffi.GetIDOfIDPtr(dev, sel("newComputePipelineStateWithFunction:error:"), fn, unsafe.Pointer(&errObj))
 	if s == 0 {
 		return 0, fmt.Errorf("%s", errorText(errObj))
 	}
@@ -134,7 +135,7 @@ type computeState struct {
 
 // computePass encodes one compute pass on its own MTLComputeCommandEncoder.
 func (r *gpuRender) computePass(f *frameRun, p *driver.GPUPass) {
-	enc := f.commandBuffer().Send(sel("computeCommandEncoder"))
+	enc := ffi.GetID(f.commandBuffer(), sel("computeCommandEncoder"))
 	if enc == 0 {
 		r.fail(driver.GPUErrorFailed, "Metal could not begin a compute pass")
 		return
@@ -146,7 +147,7 @@ func (r *gpuRender) computePass(f *frameRun, p *driver.GPUPass) {
 			break
 		}
 	}
-	Msg(enc, selEndEncoding)
+	ffi.Send(enc, selEndEncoding)
 }
 
 func (r *gpuRender) computeCommand(cs *computeState, c driver.GPUCommand) error {
@@ -159,7 +160,7 @@ func (r *gpuRender) computeCommand(cs *computeState, c driver.GPUCommand) error 
 		if cs.pipeline != p {
 			cs.pipeline = p
 			cs.dirty = true
-			Msg(cs.enc, selSetComputePipelineState, uintptr(p.state))
+			ffi.SendID(cs.enc, selSetComputePipelineState, p.state)
 		}
 	case driver.GPUCmdSetBindGroup:
 		if r.groups[c.ID] == nil {
@@ -177,7 +178,7 @@ func (r *gpuRender) computeCommand(cs *computeState, c driver.GPUCommand) error 
 		if c.U0 == 0 || c.U1 == 0 || c.U2 == 0 {
 			return nil
 		}
-		cs.enc.Send(selDispatchThreadgroups, gpuOrigin{X: uint(c.U0), Y: uint(c.U1), Z: uint(c.U2)}, cs.pipeline.threads)
+		sendGpuOriginGpuOrigin(cs.enc, selDispatchThreadgroups, gpuOrigin{X: uint(c.U0), Y: uint(c.U1), Z: uint(c.U2)}, cs.pipeline.threads)
 	case driver.GPUCmdDispatchIndirect:
 		if err := r.prepareDispatch(cs); err != nil {
 			return err
@@ -189,7 +190,7 @@ func (r *gpuRender) computeCommand(cs *computeState, c driver.GPUCommand) error 
 		if length := r.bufferSize(c.ID, indirect); c.Offset%4 != 0 || c.Offset > length || length-c.Offset < 12 {
 			return fmt.Errorf("indirect dispatch offset %d exceeds buffer %d length %d", c.Offset, c.ID, length)
 		}
-		cs.enc.Send(selDispatchThreadgroupsIndirect, indirect, uint(c.Offset), cs.pipeline.threads)
+		sendIDUintGpuOrigin(cs.enc, selDispatchThreadgroupsIndirect, indirect, uint(c.Offset), cs.pipeline.threads)
 	}
 	return nil
 }
@@ -226,7 +227,7 @@ func (r *gpuRender) prepareDispatch(cs *computeState) error {
 		for i, b := range t.bindings {
 			sizes[i] = r.computeBoundBufferSize(cs, b.Group, b.Binding)
 		}
-		cs.enc.Send(selSetComputeBytesLengthIndex, unsafe.Pointer(&sizes[0]), uint(len(sizes)*4), uint(t.slot))
+		ffi.SendPtrUintUint(cs.enc, selSetComputeBytesLengthIndex, unsafe.Pointer(&sizes[0]), uint(len(sizes)*4), uint(t.slot))
 		runtime.KeepAlive(sizes)
 	}
 	return nil
@@ -243,14 +244,14 @@ func (r *gpuRender) bindComputeResource(enc objc.ID, s gpuBindingSlot, ge *gpuBi
 		if ge.dynamicIndex >= 0 && ge.dynamicIndex < len(dynamicOffsets) {
 			offset += uint64(dynamicOffsets[ge.dynamicIndex])
 		}
-		Msg(enc, selSetComputeBufferOffsetIndex, uintptr(b), uintptr(offset), uintptr(s.Slot))
+		ffi.SendIDUintUint(enc, selSetComputeBufferOffsetIndex, b, uint(offset), uint(s.Slot))
 	case shaderir.BindingTexture, shaderir.BindingStorageTexture:
 		if t := r.textures[ge.entry.Texture]; t != nil {
-			Msg(enc, selSetComputeTextureAtIndex, uintptr(t.object), uintptr(s.Slot))
+			ffi.SendIDUint(enc, selSetComputeTextureAtIndex, t.object, uint(s.Slot))
 		}
 	case shaderir.BindingSampler:
 		if sm := r.samplers[ge.entry.Sampler]; sm != 0 {
-			Msg(enc, selSetComputeSamplerStateAtIdx, uintptr(sm), uintptr(s.Slot))
+			ffi.SendIDUint(enc, selSetComputeSamplerStateAtIdx, sm, uint(s.Slot))
 		}
 	case shaderir.BindingAccelerationStructure:
 		r.bindComputeAccel(enc, s.Slot, ge)
@@ -317,10 +318,10 @@ func (r *gpuRender) readBuffer(f *frameRun, op *driver.GPUResourceOp) {
 	start := uint(op.Offset) &^ 3
 	end := alignUpUint(uint(op.Offset+n), 4)
 	rb.skip, rb.row, rb.rows = uint(op.Offset)-start, uint(n), 1
-	rb.buffer = r.device.Send(sel("newBufferWithLength:options:"), end-start, uint(0))
+	rb.buffer = ffi.GetIDOfUintUint(r.device, sel("newBufferWithLength:options:"), end-start, uint(0))
 	if rb.buffer == 0 {
 		rb.failure = "Metal could not allocate the readback buffer"
 		return
 	}
-	f.blitter().Send(sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), b, start, rb.buffer, uint(0), end-start)
+	ffi.SendIDUintIDUintUint(f.blitter(), sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), b, start, rb.buffer, uint(0), end-start)
 }

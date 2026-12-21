@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Scroll targets (View.ScrollTarget): a view laid over a scroll view, not
@@ -48,14 +49,14 @@ func handScrollMethods() []objc.MethodDef {
 func (v *view) setScrollTarget(target driver.NodeID) {
 	switch {
 	case target != 0 && v.hand == nil:
-		r := objc.ID(apple.Class("UIPanGestureRecognizer")).Send(selAlloc).Send(sel("initWithTarget:action:"), v.native, selHandScroll)
-		r.Send(selSetDeleg, v.native)
-		v.native.Send(sel("addGestureRecognizer:"), r)
-		r.Send(selRelease)
+		r := ffi.GetIDOfIDSel(ffi.GetID(objc.ID(apple.Class("UIPanGestureRecognizer")), selAlloc), sel("initWithTarget:action:"), v.native, selHandScroll)
+		ffi.SendID(r, selSetDeleg, v.native)
+		ffi.SendID(v.native, sel("addGestureRecognizer:"), r)
+		ffi.Send(r, selRelease)
 		v.hand = &handScroll{pan: r}
 	case target == 0 && v.hand != nil:
 		v.hand.stopGlide(false)
-		v.native.Send(sel("removeGestureRecognizer:"), v.hand.pan)
+		ffi.SendID(v.native, sel("removeGestureRecognizer:"), v.hand.pan)
 		v.hand = nil
 	}
 }
@@ -63,7 +64,7 @@ func (v *view) setScrollTarget(target driver.NodeID) {
 // scrollTarget returns the live scrollable vertical view v hands its scrolls to, or nil.
 func (v *view) scrollTarget() *view {
 	t := v.surface.viewOf(v.props.ScrollTarget)
-	if t == nil || t.sc == nil || t.sc.config.Horizontal || !objc.Send[bool](t.native, sel("isScrollEnabled")) {
+	if t == nil || t.sc == nil || t.sc.config.Horizontal || !ffi.GetBool(t.native, sel("isScrollEnabled")) {
 		return nil
 	}
 	return t
@@ -75,7 +76,7 @@ func handShouldBegin(v *view, r objc.ID) bool {
 	if v.scrollTarget() == nil {
 		return false
 	}
-	d := objc.Send[apple.CGPoint](r, selVelocity, v.native)
+	d := ffi.GetPointOfID(r, selVelocity, v.native)
 	return handShouldBeginDelta(d.X, d.Y)
 }
 
@@ -85,7 +86,7 @@ func handScrolled(self objc.ID, _ objc.SEL, r objc.ID) {
 		return
 	}
 	h := v.hand
-	switch objc.Send[int](r, selState) {
+	switch ffi.GetInt(r, selState) {
 	case stateBegan:
 		t := v.scrollTarget()
 		h.stopGlide(t != nil && h.target == t)
@@ -93,10 +94,10 @@ func handScrolled(self objc.ID, _ objc.SEL, r objc.ID) {
 			return
 		}
 		h.target = t
-		at := objc.Send[apple.CGPoint](t.native, selContentOffset)
-		if objc.Send[bool](t.native, sel("isDecelerating")) {
+		at := ffi.GetPoint(t.native, selContentOffset)
+		if ffi.GetBool(t.native, sel("isDecelerating")) {
 			// Caught while gliding: stop where it is.
-			t.native.Send(sel("setContentOffset:animated:"), at, false)
+			ffi.SendPointBool(t.native, sel("setContentOffset:animated:"), at, false)
 			t.scrollEvent(driver.EventMomentumEnd)
 		}
 		h.from = at.Y
@@ -104,7 +105,7 @@ func handScrolled(self objc.ID, _ objc.SEL, r objc.ID) {
 		t.scrollEvent(driver.EventScrollDragStart)
 	case stateChanged:
 		if t := h.live(); t != nil {
-			d := objc.Send[apple.CGPoint](r, selTranslation, v.surface.native)
+			d := ffi.GetPointOfID(r, selTranslation, v.surface.native)
 			h.place(stretched(t.native, h.from-d.Y))
 		}
 	case stateEnded, stateCancelled, stateFailed:
@@ -115,17 +116,17 @@ func handScrolled(self objc.ID, _ objc.SEL, r objc.ID) {
 		}
 		t.scrollEvent(driver.EventScrollDragEnd)
 		start, end := scrollLimits(t.native)
-		at := objc.Send[apple.CGPoint](t.native, selContentOffset)
+		at := ffi.GetPoint(t.native, selContentOffset)
 		if at.Y < start.Y || at.Y > end.Y {
 			// Stretched past an edge: spring back, which UIKit reports as
 			// scrollViewDidEndScrollingAnimation.
 			at.Y = min(max(at.Y, start.Y), end.Y)
 			h.stopLink()
 			h.target = nil
-			t.native.Send(sel("setContentOffset:animated:"), at, true)
+			ffi.SendPointBool(t.native, sel("setContentOffset:animated:"), at, true)
 			return
 		}
-		speed := -objc.Send[apple.CGPoint](r, selVelocity, v.surface.native).Y
+		speed := -ffi.GetPointOfID(r, selVelocity, v.surface.native).Y
 		if math.Abs(speed) < 20 {
 			h.stopLink()
 			h.target = nil
@@ -143,7 +144,7 @@ func handScrolled(self objc.ID, _ objc.SEL, r objc.ID) {
 func handGlided(self objc.ID, _ objc.SEL, link objc.ID) {
 	v := views[self]
 	if v == nil || v.hand == nil {
-		link.Send(sel("invalidate"))
+		ffi.Send(link, sel("invalidate"))
 		return
 	}
 	h := v.hand
@@ -155,19 +156,19 @@ func handGlided(self objc.ID, _ objc.SEL, link objc.ID) {
 		h.stopGlide(false)
 		return
 	}
-	if objc.Send[bool](t.native, sel("isTracking")) {
+	if ffi.GetBool(t.native, sel("isTracking")) {
 		// Caught by the finger: the scroll view's own drag goes on from here.
 		h.stopGlide(true)
 		return
 	}
-	now := objc.Send[float64](link, sel("targetTimestamp"))
+	now := ffi.GetFloat(link, sel("targetTimestamp"))
 	if h.last == 0 {
-		h.last = objc.Send[float64](link, selTimestamp)
+		h.last = ffi.GetFloat(link, selTimestamp)
 	}
 	dt := now - h.last
 	h.last = now
 	start, end := scrollLimits(t.native)
-	at := objc.Send[apple.CGPoint](t.native, selContentOffset)
+	at := ffi.GetPoint(t.native, selContentOffset)
 	nextY, nextSpeed, step, done := handGlideStep(at.Y, h.speed, dt, start.Y, end.Y)
 	if !step {
 		return
@@ -181,9 +182,9 @@ func handGlided(self objc.ID, _ objc.SEL, link objc.ID) {
 
 // place moves the target's content to offset y.
 func (h *handScroll) place(y float64) {
-	at := objc.Send[apple.CGPoint](h.target.native, selContentOffset)
+	at := ffi.GetPoint(h.target.native, selContentOffset)
 	at.Y = y
-	h.target.native.Send(sel("setContentOffset:"), at)
+	ffi.SendPoint(h.target.native, sel("setContentOffset:"), at)
 }
 
 // live returns the target of the drag or glide while it is alive.
@@ -229,7 +230,7 @@ func (h *handScroll) stopGlide(caught bool) {
 // rubber band.
 func stretched(n objc.ID, y float64) float64 {
 	start, end := scrollLimits(n)
-	d := objc.Send[apple.CGRect](n, selBounds).Size.Height
-	bounces := objc.Send[bool](n, sel("bounces"))
+	d := ffi.GetRect(n, selBounds).Size.Height
+	bounces := ffi.GetBool(n, sel("bounces"))
 	return handStretch(y, start.Y, end.Y, d, bounces)
 }

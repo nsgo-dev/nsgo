@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var accessibleTextTestClasses atomic.Uint64
@@ -29,18 +30,18 @@ func TestAccessibleTextTraversesVisibleWrappersAndStopsAtText(t *testing.T) {
 			{Cmd: sel("name"), Fn: func(self objc.ID, _ objc.SEL) objc.ID { return NSString(nodes[self].name) }},
 		})
 		newNode := func(name string, text, hidden bool, children ...objc.ID) objc.ID {
-			array := objc.ID(Class("NSMutableArray")).Send(sel("new"))
+			array := ffi.GetID(objc.ID(Class("NSMutableArray")), sel("new"))
 			for _, child := range children {
-				array.Send(sel("addObject:"), child)
+				ffi.SendID(array, sel("addObject:"), child)
 			}
-			view := objc.ID(class).Send(sel("new"))
+			view := ffi.GetID(objc.ID(class), sel("new"))
 			nodes[view] = node{array, name, text, hidden}
 			return view
 		}
 		defer func() {
 			for view, node := range nodes {
-				node.children.Send(selRelease)
-				view.Send(selRelease)
+				ffi.Send(node.children, selRelease)
+				ffi.Send(view, selRelease)
 			}
 			clear(nodes)
 		}()

@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 )
 
@@ -33,13 +34,13 @@ func TestVideoLayoutSyncsShownAndLayerFrames(t *testing.T) {
 		if !loadAVFoundation() {
 			return
 		}
-		holder = objc.ID(Class("NSView")).Send(sel("alloc")).Send(sel("initWithFrame:"), Rect(0, 0, 120, 80))
-		holder.Send(sel("setWantsLayer:"), true)
-		holder.Send(sel("setAutoresizesSubviews:"), false)
+		holder = ffi.GetIDOfRect(ffi.GetID(objc.ID(Class("NSView")), sel("alloc")), sel("initWithFrame:"), Rect(0, 0, 120, 80))
+		ffi.SendBool(holder, sel("setWantsLayer:"), true)
+		ffi.SendBool(holder, sel("setAutoresizesSubviews:"), false)
 
-		clipHolder = objc.ID(Class("NSView")).Send(sel("alloc")).Send(sel("initWithFrame:"), Rect(0, 0, 320, 180))
-		clipHolder.Send(sel("setWantsLayer:"), true)
-		clipHolder.Send(sel("setAutoresizesSubviews:"), false)
+		clipHolder = ffi.GetIDOfRect(ffi.GetID(objc.ID(Class("NSView")), sel("alloc")), sel("initWithFrame:"), Rect(0, 0, 320, 180))
+		ffi.SendBool(clipHolder, sel("setWantsLayer:"), true)
+		ffi.SendBool(clipHolder, sel("setAutoresizesSubviews:"), false)
 
 		video = NewVideo(holder)
 		video.Dispatch = func(driver.Event) {}
@@ -54,32 +55,32 @@ func TestVideoLayoutSyncsShownAndLayerFrames(t *testing.T) {
 		if video.shown == 0 || video.layer == 0 {
 			return
 		}
-		if actions := video.layer.Send(sel("actions")); actions != 0 {
-			actionsCount = int(objc.Send[uint](actions, sel("count")))
+		if actions := ffi.GetID(video.layer, sel("actions")); actions != 0 {
+			actionsCount = int(ffi.GetUint(actions, sel("count")))
 		}
-		shownBefore = objc.Send[CGRect](video.shown, sel("frame"))
-		layerBefore = objc.Send[CGRect](video.layer, sel("frame"))
+		shownBefore = ffi.GetRect(video.shown, sel("frame"))
+		layerBefore = ffi.GetRect(video.layer, sel("frame"))
 
-		holder.Send(sel("setFrame:"), Rect(0, 0, 320, 180))
+		ffi.SendRect(holder, sel("setFrame:"), Rect(0, 0, 320, 180))
 		video.Layout()
-		shownAfter = objc.Send[CGRect](video.shown, sel("frame"))
-		layerAfter = objc.Send[CGRect](video.layer, sel("frame"))
+		shownAfter = ffi.GetRect(video.shown, sel("frame"))
+		layerAfter = ffi.GetRect(video.layer, sel("frame"))
 
 		video.SetHolder(clipHolder)
-		clipHolder.Send(sel("setFrame:"), Rect(0, 0, 480, 270))
+		ffi.SendRect(clipHolder, sel("setFrame:"), Rect(0, 0, 480, 270))
 		video.Layout()
-		clipShownAfter = objc.Send[CGRect](video.shown, sel("frame"))
-		clipLayerAfter = objc.Send[CGRect](video.layer, sel("frame"))
+		clipShownAfter = ffi.GetRect(video.shown, sel("frame"))
+		clipLayerAfter = ffi.GetRect(video.layer, sel("frame"))
 	})
 	defer onMain(func() {
 		if video != nil {
 			video.Close()
 		}
 		if holder != 0 {
-			holder.Send(sel("release"))
+			ffi.Send(holder, sel("release"))
 		}
 		if clipHolder != 0 {
-			clipHolder.Send(sel("release"))
+			ffi.Send(clipHolder, sel("release"))
 		}
 	})
 

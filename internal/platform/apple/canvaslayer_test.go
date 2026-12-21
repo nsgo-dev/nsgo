@@ -13,6 +13,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
 )
 
@@ -83,21 +84,21 @@ func TestStretchCanvasUpscalesAHalfResolution(t *testing.T) {
 			if layerDrawer == 0 {
 				play(t, "resolution", driver.NewDrawing(TextEngine{}), 1, 1, false)
 			}
-			layer := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-			defer layer.Send(selRelease)
-			layer.Send(sel("setBounds:"), Rect(0, 0, side, side))
-			layer.Send(sel("setContentsScale:"), scale)
+			layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+			defer ffi.Send(layer, selRelease)
+			ffi.SendRect(layer, sel("setBounds:"), Rect(0, 0, side, side))
+			ffi.SendFloat(layer, sel("setContentsScale:"), scale)
 			StretchCanvas(layer, d)
-			layer.Send(sel("setDelegate:"), layerDrawer)
+			ffi.SendID(layer, sel("setDelegate:"), layerDrawer)
 			var pw, ph uintptr
 			layerDraw = func(lctx uintptr) {
 				pw, ph = width(lctx), height(lctx)
-				DrawTopDown(lctx, side, !MsgBool(layer, sel("contentsAreFlipped")), func(baseUp bool) {
+				DrawTopDown(lctx, side, !ffi.GetBool(layer, sel("contentsAreFlipped")), func(baseUp bool) {
 					Play(lctx, d, d.Ops, CanvasHost{Ratio: scale, BaseUp: baseUp})
 				})
 			}
-			layer.Send(sel("display"))
-			filter, want := GoString(layer.Send(sel("magnificationFilter"))), "linear"
+			ffi.Send(layer, sel("display"))
+			filter, want := GoString(ffi.GetID(layer, sel("magnificationFilter"))), "linear"
 			const none, high = 1, 3
 			quality := int32(high)
 			if sampling == driver.ImageSamplingNearest {
@@ -107,7 +108,7 @@ func TestStretchCanvasUpscalesAHalfResolution(t *testing.T) {
 				t.Errorf("magnification filter %q, want %q", filter, want)
 			}
 			cgContextSetInterpolationQuality(ctx, quality)
-			layer.Send(sel("renderInContext:"), ctx)
+			ffi.SendUintptr(layer, sel("renderInContext:"), ctx)
 			if pw != canvastest.ResolutionPixels || ph != canvastest.ResolutionPixels {
 				t.Errorf("backing store is %d × %d pixels, want %d a side", pw, ph, canvastest.ResolutionPixels)
 			}

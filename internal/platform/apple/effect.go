@@ -6,6 +6,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Effect draws a shader over native children without changing their input.
@@ -48,8 +49,8 @@ func (fx *Effect) Set(sh *driver.Shader, scale float64, actions objc.ID) bool {
 		if fx.layer == nil {
 			return false
 		}
-		fx.layer.Layer.Send(sel("setActions:"), actions)
-		fx.layer.Layer.Send(sel("setZPosition:"), float64(effectZ))
+		ffi.SendID(fx.layer.Layer, sel("setActions:"), actions)
+		ffi.SendFloat(fx.layer.Layer, sel("setZPosition:"), float64(effectZ))
 		fx.layer.Ready = fx.ready
 	}
 	was := fx.shader
@@ -112,30 +113,30 @@ func (fx *Effect) Trim() {
 // NewChildContainer moves the host's managed children into a native view.
 // A layer-backed AppKit container asks for a layer at creation.
 func NewChildContainer(host, class objc.ID, layerBacked bool, child func(objc.ID) bool) objc.ID {
-	c := class.Send(sel("new"))
+	c := ffi.GetID(class, sel("new"))
 	if layerBacked {
-		c.Send(sel("setWantsLayer:"), true)
+		ffi.SendBool(c, sel("setWantsLayer:"), true)
 	}
-	c.Send(selSetFrame, objc.Send[CGRect](host, selBounds))
+	ffi.SendRect(c, selSetFrame, ffi.GetRect(host, selBounds))
 	const widthSizable, heightSizable = 2, 16
-	c.Send(sel("setAutoresizingMask:"), uint(widthSizable|heightSizable))
-	subs := host.Send(sel("subviews"))
-	n := objc.Send[uint](subs, sel("count"))
+	ffi.SendUint(c, sel("setAutoresizingMask:"), uint(widthSizable|heightSizable))
+	subs := ffi.GetID(host, sel("subviews"))
+	n := ffi.GetUint(subs, sel("count"))
 	var children []objc.ID
 	for i := range n {
-		sub := subs.Send(sel("objectAtIndex:"), i)
+		sub := ffi.GetIDOfUint(subs, sel("objectAtIndex:"), i)
 		if child(sub) {
 			children = append(children, sub)
 		}
 	}
 	// Attach the destination first and let addSubview move each child within the same window, preserving a native editor's responder and selection.
-	host.Send(sel("addSubview:"), c)
+	ffi.SendID(host, sel("addSubview:"), c)
 	for _, sub := range children {
-		sub.Send(sel("retain"))
-		c.Send(sel("addSubview:"), sub)
-		sub.Send(selRelease)
+		ffi.Send(sub, sel("retain"))
+		ffi.SendID(c, sel("addSubview:"), sub)
+		ffi.Send(sub, selRelease)
 	}
-	c.Send(selRelease)
+	ffi.Send(c, selRelease)
 	return c
 }
 
@@ -144,9 +145,9 @@ func (fx *Effect) attach(target EffectTarget) {
 		return
 	}
 	fx.mask(false)
-	fx.layer.Layer.Send(sel("removeFromSuperlayer"))
+	ffi.Send(fx.layer.Layer, sel("removeFromSuperlayer"))
 	fx.holder = target.Holder()
-	target.View.Send(sel("layer")).Send(sel("addSublayer:"), fx.layer.Layer)
+	ffi.SendID(ffi.GetID(target.View, sel("layer")), sel("addSublayer:"), fx.layer.Layer)
 	fx.host = target.View
 }
 
@@ -155,17 +156,17 @@ func (fx *Effect) mask(on bool) {
 		return
 	}
 	fx.masked = on
-	layer := fx.holder.Send(sel("layer"))
+	layer := ffi.GetID(fx.holder, sel("layer"))
 	WithoutAnimation(func() {
 		if on {
 			if emptyEffectMask == 0 {
-				emptyEffectMask = objc.ID(Class("CALayer")).Send(sel("new"))
+				emptyEffectMask = ffi.GetID(objc.ID(Class("CALayer")), sel("new"))
 			}
-			layer.Send(sel("setMask:"), emptyEffectMask)
+			ffi.SendID(layer, sel("setMask:"), emptyEffectMask)
 		} else {
-			layer.Send(sel("setMask:"), HolderMask(layer))
+			ffi.SendID(layer, sel("setMask:"), HolderMask(layer))
 		}
-		fx.layer.Layer.Send(selSetHidden, !on)
+		ffi.SendBool(fx.layer.Layer, selSetHidden, !on)
 	})
 }
 
@@ -176,16 +177,16 @@ func (fx *Effect) picture(target EffectTarget, pic *Picture, backdrop bool) bool
 	if fx.shader != nil {
 		ov = fx.shader.Overflow
 	}
-	b := objc.Send[CGRect](target.View, selBounds)
+	b := ffi.GetRect(target.View, selBounds)
 	w, h := b.Size.Width+2*ov, b.Size.Height+2*ov
 	if backdrop {
 		if target.Root == 0 {
 			return false
 		}
-		at := objc.Send[CGPoint](target.View, sel("convertPoint:toView:"), CGPoint{X: -ov, Y: -ov}, target.Root)
-		return pic.Take(target.Root.Send(sel("layer")), at.X, at.Y, w, h, target.Scale, target.View.Send(sel("layer")))
+		at := ffi.GetPointOfPointID(target.View, sel("convertPoint:toView:"), CGPoint{X: -ov, Y: -ov}, target.Root)
+		return pic.Take(ffi.GetID(target.Root, sel("layer")), at.X, at.Y, w, h, target.Scale, ffi.GetID(target.View, sel("layer")))
 	}
-	return pic.Take(target.Holder().Send(sel("layer")), -ov, -ov, w, h, target.Scale, 0)
+	return pic.Take(ffi.GetID(target.Holder(), sel("layer")), -ov, -ov, w, h, target.Scale, 0)
 }
 
 // Draw attaches the effect to its host and captures the pictures it reads.
@@ -201,14 +202,14 @@ func (fx *Effect) Draw(target EffectTarget) {
 		return
 	}
 	ov := sh.Overflow
-	b := objc.Send[CGRect](target.View, selBounds)
+	b := ffi.GetRect(target.View, selBounds)
 	w, h := b.Size.Width+2*ov, b.Size.Height+2*ov
 	frame := driver.Bounds{Origin: driver.Point{X: driver.Points(-ov), Y: driver.Points(-ov)},
 		Size: driver.Size{Width: driver.Points(w), Height: driver.Points(h)}}
 	if frame != fx.frame {
 		fx.frame = frame
 		WithoutAnimation(func() {
-			fx.layer.Layer.Send(selSetFrame, Rect(-ov, -ov, w, h))
+			ffi.SendRect(fx.layer.Layer, selSetFrame, Rect(-ov, -ov, w, h))
 		})
 		fx.layer.Resize(w, h, target.Scale)
 		fx.stale = true
@@ -240,7 +241,7 @@ func (fx *Effect) Draw(target EffectTarget) {
 func (fx *Effect) Close() {
 	fx.mask(false)
 	if fx.layer != nil {
-		fx.layer.Layer.Send(sel("removeFromSuperlayer"))
+		ffi.Send(fx.layer.Layer, sel("removeFromSuperlayer"))
 		fx.layer.Release()
 	}
 	for i := range fx.pics {

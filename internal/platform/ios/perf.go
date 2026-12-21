@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/perfhud"
 )
 
@@ -61,25 +62,24 @@ func newHud(s *surface, monitor *engine.PerfMonitor) *hud {
 			{Cmd: sel("drawRect:"), Fn: drawPerfTrace},
 		})
 	})
-	panel := objc.ID(apple.Class("UIView")).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 0, 0))
-	panel.Send(sel("setUserInteractionEnabled:"), false)
-	panel.Send(sel("setBackgroundColor:"), uiColor(engine.PerfPanelColor))
-	panel.Send(selLayer).Send(sel("setCornerRadius:"), engine.PerfRadius)
-	panel.Send(sel("setAccessibilityElementsHidden:"), true)
-	label := objc.ID(apple.Class("UILabel")).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 0, 0))
-	label.Send(sel("setNumberOfLines:"), 0)
-	label.Send(selSetFont, objc.ID(apple.Class("UIFont")).Send(sel("monospacedSystemFontOfSize:weight:"),
-		engine.PerfFontSize, 0.0))
-	label.Send(selSetTextColor, uiColor(engine.PerfTextColor))
-	trace := objc.ID(classPerfTrace).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 0, 0))
-	trace.Send(sel("setOpaque:"), false)
-	trace.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("UIColor")).Send(sel("clearColor")))
-	panel.Send(selAddSubview, label)
-	panel.Send(selAddSubview, trace)
-	label.Send(selRelease)
-	trace.Send(selRelease)
-	s.native.Send(selAddSubview, panel)
-	panel.Send(selRelease)
+	panel := ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("UIView")), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 0, 0))
+	ffi.SendBool(panel, sel("setUserInteractionEnabled:"), false)
+	ffi.SendID(panel, sel("setBackgroundColor:"), uiColor(engine.PerfPanelColor))
+	ffi.SendFloat(ffi.GetID(panel, selLayer), sel("setCornerRadius:"), engine.PerfRadius)
+	ffi.SendBool(panel, sel("setAccessibilityElementsHidden:"), true)
+	label := ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("UILabel")), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 0, 0))
+	ffi.SendInt(label, sel("setNumberOfLines:"), 0)
+	ffi.SendID(label, selSetFont, ffi.GetIDOfFloatFloat(objc.ID(apple.Class("UIFont")), sel("monospacedSystemFontOfSize:weight:"), engine.PerfFontSize, 0.0))
+	ffi.SendID(label, selSetTextColor, uiColor(engine.PerfTextColor))
+	trace := ffi.GetIDOfRect(ffi.GetID(objc.ID(classPerfTrace), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 0, 0))
+	ffi.SendBool(trace, sel("setOpaque:"), false)
+	ffi.SendID(trace, sel("setBackgroundColor:"), ffi.GetID(objc.ID(apple.Class("UIColor")), sel("clearColor")))
+	ffi.SendID(panel, selAddSubview, label)
+	ffi.SendID(panel, selAddSubview, trace)
+	ffi.Send(label, selRelease)
+	ffi.Send(trace, selRelease)
+	ffi.SendID(s.native, selAddSubview, panel)
+	ffi.Send(panel, selRelease)
 	h := &hud{s: s, monitor: monitor, panel: panel, label: label, trace: trace, done: make(chan struct{})}
 	perfTraces[trace] = h
 	h.update()
@@ -110,30 +110,30 @@ func (h *hud) update() {
 	default:
 	}
 	h.snapshot = h.monitor.Snapshot()
-	h.label.Send(sel("setText:"), apple.NSString(h.snapshot.Readings()))
+	ffi.SendID(h.label, sel("setText:"), apple.NSString(h.snapshot.Readings()))
 	h.layout()
-	h.trace.Send(sel("setNeedsDisplay"))
+	ffi.Send(h.trace, sel("setNeedsDisplay"))
 }
 
 // layout puts the panel at the top right below the safe area, sized to
 // its text, and above the surface's views.
 func (h *hud) layout() {
 	const w, m, pad, graph = engine.PerfWidth, engine.PerfMargin, engine.PerfPadding, engine.PerfGraphHeight
-	bounds := objc.Send[apple.CGRect](h.s.native, selBounds)
-	in := objc.Send[edgeInsets](h.s.native, sel("safeAreaInsets"))
-	fit := objc.Send[apple.CGSize](h.label, sel("sizeThatFits:"), apple.CGSize{Width: w - 2*pad, Height: 1e4})
+	bounds := ffi.GetRect(h.s.native, selBounds)
+	in := getEdgeInsets(h.s.native, sel("safeAreaInsets"))
+	fit := ffi.GetSizeOfSize(h.label, sel("sizeThatFits:"), apple.CGSize{Width: w - 2*pad, Height: 1e4})
 	width := min(w, bounds.Size.Width-2*m)
-	h.panel.Send(selSetFrame, apple.Rect(bounds.Size.Width-in.Right-width-m, in.Top+m, width, 3*pad+graph+fit.Height))
-	h.trace.Send(selSetFrame, apple.Rect(pad, pad, width-2*pad, graph))
-	h.label.Send(selSetFrame, apple.Rect(pad, 2*pad+graph, width-2*pad, fit.Height))
-	h.s.native.Send(sel("bringSubviewToFront:"), h.panel)
+	ffi.SendRect(h.panel, selSetFrame, apple.Rect(bounds.Size.Width-in.Right-width-m, in.Top+m, width, 3*pad+graph+fit.Height))
+	ffi.SendRect(h.trace, selSetFrame, apple.Rect(pad, pad, width-2*pad, graph))
+	ffi.SendRect(h.label, selSetFrame, apple.Rect(pad, 2*pad+graph, width-2*pad, fit.Height))
+	ffi.SendID(h.s.native, sel("bringSubviewToFront:"), h.panel)
 }
 
 // stop removes the panel and stops sampling, as its surface closes.
 func (h *hud) stop() {
 	close(h.done)
 	delete(perfTraces, h.trace)
-	h.panel.Send(selRemoveFromSuperview)
+	ffi.Send(h.panel, selRemoveFromSuperview)
 	h.s.perf, h.s.hud = nil, nil
 }
 
@@ -147,6 +147,6 @@ func drawPerfTrace(self objc.ID, _ objc.SEL, _ apple.CGRect) {
 	if ctx == 0 {
 		return
 	}
-	b := objc.Send[apple.CGRect](self, selBounds)
+	b := ffi.GetRect(self, selBounds)
 	perfhud.DrawTrace(ctx, h.snapshot, b.Size.Width, b.Size.Height, true)
 }

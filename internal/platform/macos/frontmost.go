@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -21,11 +22,10 @@ var (
 func frontmostApp() driver.FrontmostAppInfo {
 	frontmostWatch.Do(func() {
 		observeApp()
-		app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-		app.Send(sel("addObserver:forKeyPath:options:context:"), appObserver,
-			apple.NSString("currentSystemPresentationOptions"), uint(0), uintptr(0))
+		app := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+		ffi.SendIDIDUintUintptr(app, sel("addObserver:forKeyPath:options:context:"), appObserver, apple.NSString("currentSystemPresentationOptions"), uint(0), uintptr(0))
 		frontmost = readFrontmost()
-		center := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace")).Send(sel("notificationCenter"))
+		center := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace")), sel("notificationCenter"))
 		for _, name := range []string{"NSWorkspaceDidActivateApplicationNotification", "NSWorkspaceActiveSpaceDidChangeNotification"} {
 			apple.Observe(center, apple.Global(appKitPath, name), func(objc.ID) { updateFrontmost() })
 		}
@@ -35,21 +35,21 @@ func frontmostApp() driver.FrontmostAppInfo {
 
 // readFrontmost asks NSWorkspace for the active app, and AppKit for its actual fullscreen presentation state. Display-sized bounds alone cannot distinguish fullscreen from a zoomed window with auto-hidden system UI.
 func readFrontmost() (app driver.FrontmostAppInfo) {
-	front := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace")).Send(sel("frontmostApplication"))
+	front := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace")), sel("frontmostApplication"))
 	if front == 0 {
 		return app
 	}
-	app.ID = apple.GoString(front.Send(sel("bundleIdentifier")))
+	app.ID = apple.GoString(ffi.GetID(front, sel("bundleIdentifier")))
 	if app.ID == "" {
-		if url := front.Send(sel("executableURL")); url != 0 {
-			app.ID = apple.GoString(url.Send(sel("path")))
+		if url := ffi.GetID(front, sel("executableURL")); url != 0 {
+			app.ID = apple.GoString(ffi.GetID(url, sel("path")))
 		}
 	}
-	app.Name = apple.GoString(front.Send(sel("localizedName")))
-	app.PID = int(int32(apple.Msg(front, sel("processIdentifier"))))
+	app.Name = apple.GoString(ffi.GetID(front, sel("localizedName")))
+	app.PID = int(int32(ffi.GetInt(front, sel("processIdentifier"))))
 	const presentationFullScreen = 1 << 10
-	system := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-	app.FullScreen = objc.Send[uint](system, sel("currentSystemPresentationOptions"))&presentationFullScreen != 0
+	system := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+	app.FullScreen = ffi.GetUint(system, sel("currentSystemPresentationOptions"))&presentationFullScreen != 0
 	return app
 }
 

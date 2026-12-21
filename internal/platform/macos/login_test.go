@@ -16,6 +16,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestLaunchAgentRegistration(t *testing.T) {
@@ -69,9 +70,9 @@ func TestLoginLaunchAppleEvent(t *testing.T) {
 			{"service", 0x6f617070, 0x73766974, false}, // svit
 			{"reopen", 0x72617070, 0x6c676974, false},  // rapp
 		} {
-			event := cls.Send(sel("appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:"), uint32(0x61657674), c.kind, objc.ID(0), int16(-1), int32(0))
+			event := ffi.GetIDOfUintUintIDIntInt(cls, sel("appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:"), 0x61657674, uint(c.kind), objc.ID(0), int(int16(-1)), 0)
 			if c.reason != 0 {
-				event.Send(sel("setParamDescriptor:forKeyword:"), cls.Send(sel("descriptorWithEnumCode:"), c.reason), uint32(0x70726474)) // prdt
+				ffi.SendIDUint(event, sel("setParamDescriptor:forKeyword:"), ffi.GetIDOfUint(cls, sel("descriptorWithEnumCode:"), uint(c.reason)), 0x70726474) // prdt
 			}
 			if got := isLoginLaunchEvent(event); got != c.want {
 				t.Errorf("%s: login launch = %v, want %v", c.name, got, c.want)
@@ -109,13 +110,13 @@ func TestLoginLaunchBeforeAppStarts(t *testing.T) {
 	defer watchdog.Stop()
 	onMain(func() {
 		loadAppKit()
-		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), sel("defaultCenter"))
 		stop := apple.Observe(center, apple.Global(appKitPath, "NSApplicationWillFinishLaunchingNotification"), func(objc.ID) {
-			file := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(path))
-			scheme := objc.ID(apple.Class("NSURL")).Send(sel("URLWithString:"), apple.NSString(link))
+			file := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(path))
+			scheme := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("URLWithString:"), apple.NSString(link))
 			items := [2]objc.ID{file, scheme}
-			urls := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObjects:count:"), unsafe.Pointer(&items[0]), uint(len(items)))
-			nsApp().Send(sel("delegate")).Send(sel("application:openURLs:"), nsApp(), urls)
+			urls := ffi.GetIDOfPtrUint(objc.ID(apple.Class("NSArray")), sel("arrayWithObjects:count:"), unsafe.Pointer(&items[0]), uint(len(items)))
+			ffi.SendIDID(ffi.GetID(nsApp(), sel("delegate")), sel("application:openURLs:"), nsApp(), urls)
 		})
 		defer stop()
 		Run(core.AppRoot(func(cx *core.Scope) {

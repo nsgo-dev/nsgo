@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestSecureFieldPasteEvents checks that a Masked NSSecureTextField's field editor (NsgoSecureEditor) enables and performs Paste and Paste and Match Style, dispatches OnPaste, and respects PasteBehavior.
@@ -55,12 +55,12 @@ func TestSecureFieldPasteEvents(t *testing.T) {
 			for time.Now().Before(deadline) {
 				main(func() {
 					for s := range surfaces {
-						if s.window != 0 && strings.HasPrefix(apple.GoString(s.window.Send(sel("title"))), title) {
+						if s.window != 0 && strings.HasPrefix(apple.GoString(ffi.GetID(s.window, sel("title"))), title) {
 							live = s
 						}
 					}
 					if live != nil {
-						last = apple.GoString(live.window.Send(sel("title")))
+						last = apple.GoString(ffi.GetID(live.window, sel("title")))
 					}
 				})
 				if last == want {
@@ -85,10 +85,10 @@ func TestSecureFieldPasteEvents(t *testing.T) {
 		}
 		choose := func(role driver.MenuRole) (err error) {
 			main(func() {
-				edit := nsApp().Send(sel("mainMenu")).Send(selItemAtIndex, 0).Send(sel("submenu"))
-				for i := range objc.Send[int](edit, sel("numberOfItems")) {
-					if it := edit.Send(selItemAtIndex, i); live.roleFallback[uint32(objc.Send[int](it, sel("tag")))] == role {
-						edit.Send(sel("performActionForItemAtIndex:"), i)
+				edit := ffi.GetID(ffi.GetIDOfInt(ffi.GetID(nsApp(), sel("mainMenu")), selItemAtIndex, 0), sel("submenu"))
+				for i := range ffi.GetInt(edit, sel("numberOfItems")) {
+					if it := ffi.GetIDOfInt(edit, selItemAtIndex, i); live.roleFallback[uint32(ffi.GetInt(it, sel("tag")))] == role {
+						ffi.SendInt(edit, sel("performActionForItemAtIndex:"), i)
 						return
 					}
 				}
@@ -99,8 +99,8 @@ func TestSecureFieldPasteEvents(t *testing.T) {
 		setPasteboard := func(s string) {
 			main(func() {
 				pb := generalPasteboard()
-				pb.Send(sel("clearContents"))
-				pb.Send(sel("setString:forType:"), apple.NSString(s), apple.NSString(pasteboardText))
+				ffi.Send(pb, sel("clearContents"))
+				ffi.SendIDID(pb, sel("setString:forType:"), apple.NSString(s), apple.NSString(pasteboardText))
 			})
 		}
 		waitCond := func(desc string, fn func() bool) error {

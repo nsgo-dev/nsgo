@@ -11,12 +11,13 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestTabBarRetitlesUIKitItemsInPlace(t *testing.T) {
 	onMainSync(func() {
-		bar := &tabBar{bar: objc.ID(apple.Class("UITabBar")).Send(selNew), selected: 1}
-		defer bar.bar.Send(selRelease)
+		bar := &tabBar{bar: ffi.GetID(objc.ID(apple.Class("UITabBar")), selNew), selected: 1}
+		defer ffi.Send(bar.bar, selRelease)
 		items := func(title string) []any {
 			return []any{
 				map[string]any{"title": "Home", "icon": "house"},
@@ -28,10 +29,10 @@ func TestTabBarRetitlesUIKitItemsInPlace(t *testing.T) {
 		if len(before) != 2 {
 			t.Fatalf("UIKit items = %d, want 2", len(before))
 		}
-		if label := apple.GoString(before[0].Send(sel("accessibilityLabel"))); label != "Home" {
+		if label := apple.GoString(ffi.GetID(before[0], sel("accessibilityLabel"))); label != "Home" {
 			t.Errorf("initial UIKit tab 0 accessibility label = %q, want Home", label)
 		}
-		if label := apple.GoString(before[1].Send(sel("accessibilityLabel"))); label != "Search" {
+		if label := apple.GoString(ffi.GetID(before[1], sel("accessibilityLabel"))); label != "Search" {
 			t.Errorf("initial UIKit tab 1 accessibility label = %q, want Search", label)
 		}
 		bar.SetProp("label", "Rubriques")
@@ -40,19 +41,19 @@ func TestTabBarRetitlesUIKitItemsInPlace(t *testing.T) {
 			if !slices.Equal(before, bar.items) {
 				t.Fatalf("UIKit item identities changed with title %q", want)
 			}
-			if selected := bar.bar.Send(sel("selectedItem")); selected != before[1] {
+			if selected := ffi.GetID(bar.bar, sel("selectedItem")); selected != before[1] {
 				t.Errorf("UIKit selection changed after retitling to %q", want)
 			}
-			if name := apple.GoString(bar.bar.Send(sel("accessibilityLabel"))); name != "Rubriques" {
+			if name := apple.GoString(ffi.GetID(bar.bar, sel("accessibilityLabel"))); name != "Rubriques" {
 				t.Errorf("UIKit tab bar accessibility label = %q, want Rubriques", name)
 			}
-			if label := apple.GoString(before[0].Send(sel("accessibilityLabel"))); label != "Home" {
+			if label := apple.GoString(ffi.GetID(before[0], sel("accessibilityLabel"))); label != "Home" {
 				t.Errorf("unchanged UIKit tab 0 accessibility label = %q, want Home", label)
 			}
-			if title := apple.GoString(before[1].Send(sel("title"))); title != want {
+			if title := apple.GoString(ffi.GetID(before[1], sel("title"))); title != want {
 				t.Errorf("UIKit tab title = %q, want %q", title, want)
 			}
-			if label := apple.GoString(before[1].Send(sel("accessibilityLabel"))); label != want {
+			if label := apple.GoString(ffi.GetID(before[1], sel("accessibilityLabel"))); label != want {
 				t.Errorf("UIKit tab accessibility label = %q, want %q", label, want)
 			}
 		}
@@ -105,7 +106,7 @@ func TestTabBarSizeFollowsAttachmentAndPlacement(t *testing.T) {
 		bar := newTabBar(cx).(*tabBar)
 		defer bar.Close()
 
-		detachedFit := objc.Send[apple.CGSize](bar.bar, sel("sizeThatFits:"), apple.CGSize{Width: defaultTabBarWidth}).Height
+		detachedFit := ffi.GetSizeOfSize(bar.bar, sel("sizeThatFits:"), apple.CGSize{Width: defaultTabBarWidth}).Height
 		if detachedFit <= 0 {
 			detachedFit = defaultTabBarHeight
 		}
@@ -117,44 +118,44 @@ func TestTabBarSizeFollowsAttachmentAndPlacement(t *testing.T) {
 		}
 
 		// Calling layoutSubviews while detached does not emit duplicate sizes.
-		bar.bar.Send(sel("layoutSubviews"))
+		ffi.Send(bar.bar, sel("layoutSubviews"))
 		if len(sizes) != 1 {
 			t.Fatalf("detached layoutSubviews reported extra sizes: %v", sizes)
 		}
 
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-		window := objc.Send[objc.ID](app, sel("keyWindow"))
+		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+		window := ffi.GetID(app, sel("keyWindow"))
 		if window == 0 {
 			return
 		}
-		winBounds := objc.Send[apple.CGRect](window, selBounds)
-		winInsets := objc.Send[edgeInsets](window, sel("safeAreaInsets"))
+		winBounds := ffi.GetRect(window, selBounds)
+		winInsets := getEdgeInsets(window, sel("safeAreaInsets"))
 		if winBounds.Size.Width <= 0 || winBounds.Size.Height <= 0 {
 			return
 		}
 
-		container := objc.ID(apple.Class("UIView")).Send(selNew)
+		container := ffi.GetID(objc.ID(apple.Class("UIView")), selNew)
 		defer func() {
-			bar.bar.Send(selRemoveFromSuperview)
-			container.Send(selRemoveFromSuperview)
-			container.Send(selRelease)
+			ffi.Send(bar.bar, selRemoveFromSuperview)
+			ffi.Send(container, selRemoveFromSuperview)
+			ffi.Send(container, selRelease)
 		}()
 
 		w := winBounds.Size.Width
-		container.Send(selSetFrame, apple.Rect(0, 60, w, detachedFit))
-		bar.bar.Send(selSetFrame, apple.Rect(0, 0, w, detachedFit))
-		container.Send(selAddSubview, bar.bar)
-		window.Send(selAddSubview, container)
-		window.Send(sel("layoutIfNeeded"))
+		ffi.SendRect(container, selSetFrame, apple.Rect(0, 60, w, detachedFit))
+		ffi.SendRect(bar.bar, selSetFrame, apple.Rect(0, 0, w, detachedFit))
+		ffi.SendID(container, selAddSubview, bar.bar)
+		ffi.SendID(window, selAddSubview, container)
+		ffi.Send(window, sel("layoutIfNeeded"))
 
 		// Repeated layout at the same top placement must not emit redundant sizes.
 		countAfterTop := len(sizes)
-		bar.bar.Send(sel("layoutSubviews"))
+		ffi.Send(bar.bar, sel("layoutSubviews"))
 		if len(sizes) != countAfterTop {
 			t.Fatalf("unchanged top layoutSubviews emitted extra sizes: %v", sizes)
 		}
 		fitNow := func() float64 {
-			return objc.Send[apple.CGSize](bar.bar, sel("sizeThatFits:"), apple.CGSize{Width: w}).Height
+			return ffi.GetSizeOfSize(bar.bar, sel("sizeThatFits:"), apple.CGSize{Width: w}).Height
 		}
 		topFit := fitNow()
 		if got := sizes[len(sizes)-1].Height; math.Abs(float64(got)-topFit) > 0.51 {
@@ -166,8 +167,8 @@ func TestTabBarSizeFollowsAttachmentAndPlacement(t *testing.T) {
 		}
 
 		// Move ancestor container to the bottom of the window so the bar overlaps the bottom safe area.
-		container.Send(selSetFrame, apple.Rect(0, winBounds.Size.Height-detachedFit, w, detachedFit))
-		window.Send(sel("layoutIfNeeded"))
+		ffi.SendRect(container, selSetFrame, apple.Rect(0, winBounds.Size.Height-detachedFit, w, detachedFit))
+		ffi.Send(window, sel("layoutIfNeeded"))
 		// A classic bar's sizeThatFits: adds the bottom safe area it overlaps; iOS 26's floating bar keeps one height at every placement (83 points on an iPhone, detached too), its glass platter sitting above the home indicator either way. The reported height follows whichever UIKit answers.
 		bottomFit := fitNow()
 		if bottomFit > topFit+0.51 && math.Abs(bottomFit-(topFit+winInsets.Bottom)) > 0.51 {
@@ -180,16 +181,16 @@ func TestTabBarSizeFollowsAttachmentAndPlacement(t *testing.T) {
 
 		// Resize bar to its reported bottom height: steady state must not re-emit.
 		countAfterBottom := len(sizes)
-		container.Send(selSetFrame, apple.Rect(0, winBounds.Size.Height-float64(bottomHeight), w, float64(bottomHeight)))
-		bar.bar.Send(selSetFrame, apple.Rect(0, 0, w, float64(bottomHeight)))
-		window.Send(sel("layoutIfNeeded"))
+		ffi.SendRect(container, selSetFrame, apple.Rect(0, winBounds.Size.Height-float64(bottomHeight), w, float64(bottomHeight)))
+		ffi.SendRect(bar.bar, selSetFrame, apple.Rect(0, 0, w, float64(bottomHeight)))
+		ffi.Send(window, sel("layoutIfNeeded"))
 		if len(sizes) != countAfterBottom {
 			t.Fatalf("steady bottom layout emitted extra sizes: %v", sizes)
 		}
 
 		// Move ancestor back to Top: 60: height must shrink back to base height.
-		container.Send(selSetFrame, apple.Rect(0, 60, w, float64(bottomHeight)))
-		window.Send(sel("layoutIfNeeded"))
+		ffi.SendRect(container, selSetFrame, apple.Rect(0, 60, w, float64(bottomHeight)))
+		ffi.Send(window, sel("layoutIfNeeded"))
 		restored := sizes[len(sizes)-1].Height
 		if math.Abs(float64(restored)-topFit) > 0.51 {
 			t.Fatalf("restored top placement height = %v, want %v (sizes=%v)", restored, topFit, sizes)
@@ -205,11 +206,11 @@ func NativeTabBarFit() float64 {
 			if t.edge != tabBarEdgeBottom {
 				continue
 			}
-			w := objc.Send[apple.CGRect](bar, selBounds).Size.Width
+			w := ffi.GetRect(bar, selBounds).Size.Width
 			if w <= 0 {
 				continue
 			}
-			h = objc.Send[apple.CGSize](bar, sel("sizeThatFits:"), apple.CGSize{Width: w}).Height
+			h = ffi.GetSizeOfSize(bar, sel("sizeThatFits:"), apple.CGSize{Width: w}).Height
 		}
 	})
 	return h
@@ -231,8 +232,8 @@ func TestTabBarSVGTemplateImages(t *testing.T) {
 	}
 
 	onMainSync(func() {
-		bar := &tabBar{bar: objc.ID(apple.Class("UITabBar")).Send(selNew), selected: 0}
-		defer bar.bar.Send(selRelease)
+		bar := &tabBar{bar: ffi.GetID(objc.ID(apple.Class("UITabBar")), selNew), selected: 0}
+		defer ffi.Send(bar.bar, selRelease)
 
 		items := func(title, doc string) []any {
 			return []any{
@@ -247,39 +248,39 @@ func TestTabBarSVGTemplateImages(t *testing.T) {
 		}
 		wantScale := bar.displayScale()
 		for i := range 2 {
-			img := bar.items[i].Send(sel("image"))
+			img := ffi.GetID(bar.items[i], sel("image"))
 			if img == 0 {
 				t.Fatalf("tab %d has nil image", i)
 			}
-			if mode := objc.Send[int](img, sel("renderingMode")); mode != uiImageRenderingModeAlwaysTemplate {
+			if mode := ffi.GetInt(img, sel("renderingMode")); mode != uiImageRenderingModeAlwaysTemplate {
 				t.Errorf("tab %d renderingMode = %d, want AlwaysTemplate (%d)", i, mode, uiImageRenderingModeAlwaysTemplate)
 			}
-			if scale := objc.Send[float64](img, sel("scale")); scale != wantScale {
+			if scale := ffi.GetFloat(img, sel("scale")); scale != wantScale {
 				t.Errorf("tab %d scale = %v, want %v", i, scale, wantScale)
 			}
-			if sz := objc.Send[apple.CGSize](img, sel("size")); sz.Width != tabBarIconPoints || sz.Height != tabBarIconPoints {
+			if sz := ffi.GetSize(img, sel("size")); sz.Width != tabBarIconPoints || sz.Height != tabBarIconPoints {
 				t.Errorf("tab %d size = %+v, want %dx%d", i, sz, tabBarIconPoints, tabBarIconPoints)
 			}
-			if apple.MsgBool(img, sel("isSymbolImage")) {
+			if ffi.GetBool(img, sel("isSymbolImage")) {
 				t.Errorf("tab %d unexpectedly resolved as an SF Symbol", i)
 			}
 		}
-		symImg := bar.items[2].Send(sel("image"))
-		if symImg == 0 || !apple.MsgBool(symImg, sel("isSymbolImage")) {
+		symImg := ffi.GetID(bar.items[2], sel("image"))
+		if symImg == 0 || !ffi.GetBool(symImg, sel("isSymbolImage")) {
 			t.Errorf("tab 2 did not preserve SF Symbol precedence")
 		}
 
 		// Retitling with a freshly drawn identical SVG preserves UIKit item identities.
 		before := slices.Clone(bar.items)
-		firstImg := before[0].Send(sel("image"))
+		firstImg := ffi.GetID(before[0], sel("image"))
 		bar.SetProp("items", items("Accueil", rectDoc))
 		if !slices.Equal(before, bar.items) {
 			t.Errorf("UIKit item identities changed when only the title changed")
 		}
-		if title := apple.GoString(bar.items[0].Send(sel("title"))); title != "Accueil" {
+		if title := apple.GoString(ffi.GetID(bar.items[0], sel("title"))); title != "Accueil" {
 			t.Errorf("retitled tab 0 = %q, want Accueil", title)
 		}
-		if label := apple.GoString(bar.items[0].Send(sel("accessibilityLabel"))); label != "Accueil" {
+		if label := apple.GoString(ffi.GetID(bar.items[0], sel("accessibilityLabel"))); label != "Accueil" {
 			t.Errorf("retitled tab 0 accessibility label = %q, want Accueil", label)
 		}
 
@@ -288,7 +289,7 @@ func TestTabBarSVGTemplateImages(t *testing.T) {
 		if slices.Equal(before, bar.items) {
 			t.Errorf("UIKit items were not rebuilt when the SVG changed")
 		}
-		if nextImg := bar.items[0].Send(sel("image")); nextImg == 0 || nextImg == firstImg {
+		if nextImg := ffi.GetID(bar.items[0], sel("image")); nextImg == 0 || nextImg == firstImg {
 			t.Errorf("SVG update did not produce a new template image")
 		}
 	})

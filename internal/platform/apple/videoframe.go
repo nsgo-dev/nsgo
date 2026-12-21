@@ -15,6 +15,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // videoFrameHost decodes core.ExtractVideoFrame's frames with AVFoundation's image generator.
@@ -57,50 +58,49 @@ func (videoFrameHost) ExtractVideoFrame(ctx context.Context, path string, at tim
 // generateVideoFrame asks an AVAssetImageGenerator, which applies the track's transform and scales within maxEdge, for the frame at at, exactly when at is not 0. copyCGImageAtTime is deprecated from macOS 15 and iOS 18 but still works; its asynchronous replacement's completion block takes a CMTime by value, which no block in this backend passes yet.
 func generateVideoFrame(path string, at time.Duration, maxEdge int) (driver.DecodedVideoFrame, error) {
 	var frame driver.DecodedVideoFrame
-	location := objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), NSString(path))
-	options := objc.ID(Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"),
-		objc.ID(Class("NSNumber")).Send(sel("numberWithBool:"), true), NSString("AVURLAssetPreferPreciseDurationAndTimingKey"))
-	asset := objc.ID(Class("AVURLAsset")).Send(sel("URLAssetWithURL:options:"), location, options)
+	location := ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("fileURLWithPath:"), NSString(path))
+	options := ffi.GetIDOfIDID(objc.ID(Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), ffi.GetIDOfBool(objc.ID(Class("NSNumber")), sel("numberWithBool:"), true), NSString("AVURLAssetPreferPreciseDurationAndTimingKey"))
+	asset := ffi.GetIDOfIDID(objc.ID(Class("AVURLAsset")), sel("URLAssetWithURL:options:"), location, options)
 	if asset == 0 {
 		return frame, driver.ErrNoVideoFrame
 	}
-	tracks := asset.Send(sel("tracksWithMediaType:"), avName("AVMediaTypeVideo"))
-	if tracks == 0 || objc.Send[uint](tracks, sel("count")) == 0 {
+	tracks := ffi.GetIDOfID(asset, sel("tracksWithMediaType:"), avName("AVMediaTypeVideo"))
+	if tracks == 0 || ffi.GetUint(tracks, sel("count")) == 0 {
 		return frame, driver.ErrNoVideoFrame
 	}
-	track := tracks.Send(sel("objectAtIndex:"), uint(0))
-	natural := objc.Send[CGSize](track, sel("naturalSize"))
-	transform := objc.Send[affine](track, sel("preferredTransform"))
-	frame.Duration = objc.Send[cmTime](asset, sel("duration")).duration()
+	track := ffi.GetIDOfUint(tracks, sel("objectAtIndex:"), uint(0))
+	natural := ffi.GetSize(track, sel("naturalSize"))
+	transform := getAffine(track, sel("preferredTransform"))
+	frame.Duration = getCmTime(asset, sel("duration")).duration()
 
-	generator := objc.ID(Class("AVAssetImageGenerator")).Send(sel("assetImageGeneratorWithAsset:"), asset)
+	generator := ffi.GetIDOfID(objc.ID(Class("AVAssetImageGenerator")), sel("assetImageGeneratorWithAsset:"), asset)
 	if generator == 0 {
 		return frame, driver.ErrVideoFrameUnsupported
 	}
-	generator.Send(sel("setAppliesPreferredTrackTransform:"), true)
+	ffi.SendBool(generator, sel("setAppliesPreferredTrackTransform:"), true)
 	if maxEdge > 0 {
-		generator.Send(sel("setMaximumSize:"), CGSize{Width: float64(maxEdge), Height: float64(maxEdge)})
+		ffi.SendSize(generator, sel("setMaximumSize:"), CGSize{Width: float64(maxEdge), Height: float64(maxEdge)})
 	}
 	if at > 0 {
 		zero := cmTimeOf(0)
-		generator.Send(sel("setRequestedTimeToleranceBefore:"), zero)
-		generator.Send(sel("setRequestedTimeToleranceAfter:"), zero)
+		sendCmTime(generator, sel("setRequestedTimeToleranceBefore:"), zero)
+		sendCmTime(generator, sel("setRequestedTimeToleranceAfter:"), zero)
 		if frame.Duration > 0 {
 			at = min(at, max(frame.Duration-time.Millisecond, 0))
 		}
 	}
 	var failure objc.ID
-	picture := objc.Send[uintptr](generator, sel("copyCGImageAtTime:actualTime:error:"), cmTimeOf(at), uintptr(0), unsafe.Pointer(&failure))
+	picture := getUintptrOfCmTimeUintptrPtr(generator, sel("copyCGImageAtTime:actualTime:error:"), cmTimeOf(at), uintptr(0), unsafe.Pointer(&failure))
 	if picture == 0 && at > 0 {
 		// If the exact timestamp falls past the last video sample (e.g. audio extends past video), allow matching an earlier frame.
 		before := cmTimeOf(max(frame.Duration, at))
-		generator.Send(sel("setRequestedTimeToleranceBefore:"), before)
+		sendCmTime(generator, sel("setRequestedTimeToleranceBefore:"), before)
 		failure = 0
-		picture = objc.Send[uintptr](generator, sel("copyCGImageAtTime:actualTime:error:"), cmTimeOf(at), uintptr(0), unsafe.Pointer(&failure))
+		picture = getUintptrOfCmTimeUintptrPtr(generator, sel("copyCGImageAtTime:actualTime:error:"), cmTimeOf(at), uintptr(0), unsafe.Pointer(&failure))
 	}
 	if picture == 0 {
 		if failure != 0 {
-			return frame, errors.New("video frame: " + GoString(failure.Send(sel("localizedDescription"))))
+			return frame, errors.New("video frame: " + GoString(ffi.GetID(failure, sel("localizedDescription"))))
 		}
 		return frame, driver.ErrNoVideoFrame
 	}

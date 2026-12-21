@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestMacOSSystemWakeNotificationsAndDeduplication(t *testing.T) {
@@ -39,12 +40,11 @@ func TestMacOSSystemWakeNotificationsAndDeduplication(t *testing.T) {
 
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
-		hostWindow = objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 200, 140), uint(0), uint(2), false)
-		hostWindow.Send(sel("setReleasedWhenClosed:"), false)
+		hostWindow = ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 200, 140), uint(0), uint(2), false)
+		ffi.SendBool(hostWindow, sel("setReleasedWhenClosed:"), false)
 
 		embeddedView = NewView(func(cx *core.Scope) core.Node {
 			cx.Effect(func() {
@@ -57,7 +57,7 @@ func TestMacOSSystemWakeNotificationsAndDeduplication(t *testing.T) {
 			return core.View{}
 		}, Options{Width: 200, Height: 140})
 
-		hostWindow.Send(sel("setContentView:"), objc.ID(embeddedView.Handle()))
+		ffi.SendID(hostWindow, sel("setContentView:"), objc.ID(embeddedView.Handle()))
 	})
 	t.Cleanup(func() {
 		onMain(func() {
@@ -65,8 +65,8 @@ func TestMacOSSystemWakeNotificationsAndDeduplication(t *testing.T) {
 				embeddedView.Close()
 			}
 			if hostWindow != 0 {
-				hostWindow.Send(sel("close"))
-				hostWindow.Send(selRelease)
+				ffi.Send(hostWindow, sel("close"))
+				ffi.Send(hostWindow, selRelease)
 			}
 		})
 	})
@@ -94,9 +94,9 @@ func TestMacOSSystemWakeNotificationsAndDeduplication(t *testing.T) {
 
 	postWorkspace := func(name string) {
 		onMain(func() {
-			ws := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace"))
-			wsCenter := ws.Send(sel("notificationCenter"))
-			wsCenter.Send(sel("postNotificationName:object:"), apple.Global(appKitPath, name), ws)
+			ws := ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace"))
+			wsCenter := ffi.GetID(ws, sel("notificationCenter"))
+			ffi.SendIDID(wsCenter, sel("postNotificationName:object:"), apple.Global(appKitPath, name), ws)
 		})
 	}
 
@@ -163,16 +163,15 @@ func TestMacOSSystemWakeDispatchesOncePerStandaloneEngine(t *testing.T) {
 
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
-		hostWindow = objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 200, 140), uint(0), uint(2), false)
-		hostWindow.Send(sel("setReleasedWhenClosed:"), false)
+		hostWindow = ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 200, 140), uint(0), uint(2), false)
+		ffi.SendBool(hostWindow, sel("setReleasedWhenClosed:"), false)
 
 		primary = newSurface(Options{Width: 200, Height: 140}, false)
 		primary.window = hostWindow
-		hostWindow.Send(sel("setContentView:"), primary.native)
+		ffi.SendID(hostWindow, sel("setContentView:"), primary.native)
 		primary.start(func(cx *core.Scope) core.Node {
 			cx.Effect(func() {
 				n := cx.Env().SystemWakes()
@@ -195,16 +194,16 @@ func TestMacOSSystemWakeDispatchesOncePerStandaloneEngine(t *testing.T) {
 				secondary.engine = nil
 				secondary.close()
 				delete(views, secondary.native)
-				secondary.native.Send(selRelease)
+				ffi.Send(secondary.native, selRelease)
 			}
 			if primary != nil {
 				primary.close()
 				delete(views, primary.native)
-				primary.native.Send(selRelease)
+				ffi.Send(primary.native, selRelease)
 			}
 			if hostWindow != 0 {
-				hostWindow.Send(sel("close"))
-				hostWindow.Send(selRelease)
+				ffi.Send(hostWindow, sel("close"))
+				ffi.Send(hostWindow, selRelease)
 			}
 		})
 	})

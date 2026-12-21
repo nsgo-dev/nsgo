@@ -14,6 +14,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 )
 
@@ -55,17 +56,14 @@ func makeOffscreenWindow(width, height float64) (win, holder objc.ID) {
 		borderless = 0
 		buffered   = 2
 	)
-	win = objc.ID(Class("NSWindow")).Send(sel("alloc")).Send(
-		sel("initWithContentRect:styleMask:backing:defer:"),
-		Rect(-2000, -2000, width, height), uint(borderless), uint(buffered), false,
-	)
-	win.Send(sel("setReleasedWhenClosed:"), false)
-	holder = objc.ID(Class("NSView")).Send(sel("alloc")).Send(sel("initWithFrame:"), Rect(0, 0, width, height))
-	holder.Send(sel("setWantsLayer:"), true)
+	win = ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(Class("NSWindow")), sel("alloc")), sel("initWithContentRect:styleMask:backing:defer:"), Rect(-2000, -2000, width, height), uint(borderless), uint(buffered), false)
+	ffi.SendBool(win, sel("setReleasedWhenClosed:"), false)
+	holder = ffi.GetIDOfRect(ffi.GetID(objc.ID(Class("NSView")), sel("alloc")), sel("initWithFrame:"), Rect(0, 0, width, height))
+	ffi.SendBool(holder, sel("setWantsLayer:"), true)
 	// Match the opacity-0 reveal pattern from #4670.
-	holder.Send(sel("setAlphaValue:"), float64(0))
-	win.Send(sel("setContentView:"), holder)
-	win.Send(sel("orderBack:"), objc.ID(0))
+	ffi.SendFloat(holder, sel("setAlphaValue:"), float64(0))
+	ffi.SendID(win, sel("setContentView:"), holder)
+	ffi.SendID(win, sel("orderBack:"), objc.ID(0))
 	return win, holder
 }
 
@@ -102,7 +100,7 @@ func TestVideoFirstFrameReadyForDisplayAndSourceChange(t *testing.T) {
 				events = append(events, "load")
 			case driver.EventFirstFrame:
 				events = append(events, "first-frame")
-				ready := video.layer != 0 && objc.Send[bool](video.layer, sel("isReadyForDisplay"))
+				ready := video.layer != 0 && ffi.GetBool(video.layer, sel("isReadyForDisplay"))
 				readyAtFirstFrame = append(readyAtFirstFrame, ready)
 			case driver.EventError:
 				loadErr = ev.Text
@@ -123,11 +121,11 @@ func TestVideoFirstFrameReadyForDisplayAndSourceChange(t *testing.T) {
 			video.Close()
 		}
 		if win != 0 {
-			win.Send(sel("close"))
-			win.Send(sel("release"))
+			ffi.Send(win, sel("close"))
+			ffi.Send(win, sel("release"))
 		}
 		if holder != 0 {
-			holder.Send(sel("release"))
+			ffi.Send(holder, sel("release"))
 		}
 	})
 	if video == nil {
@@ -256,11 +254,11 @@ func TestVideoFirstFrameAudioOnlyAndEarlyCloseDetachObserver(t *testing.T) {
 			video.Close()
 		}
 		if win != 0 {
-			win.Send(sel("close"))
-			win.Send(sel("release"))
+			ffi.Send(win, sel("close"))
+			ffi.Send(win, sel("release"))
 		}
 		if holder != 0 {
-			holder.Send(sel("release"))
+			ffi.Send(holder, sel("release"))
 		}
 	})
 	if video == nil {
@@ -330,7 +328,7 @@ func TestVideoFirstFrameWithControls(t *testing.T) {
 				events = append(events, "load")
 			case driver.EventFirstFrame:
 				events = append(events, "first-frame")
-				readyAtFirstFrame = video.shown != 0 && objc.Send[bool](video.shown, sel("isReadyForDisplay"))
+				readyAtFirstFrame = video.shown != 0 && ffi.GetBool(video.shown, sel("isReadyForDisplay"))
 			}
 		}
 		video.Configure(&driver.VideoConfig{
@@ -348,11 +346,11 @@ func TestVideoFirstFrameWithControls(t *testing.T) {
 			video.Close()
 		}
 		if win != 0 {
-			win.Send(sel("close"))
-			win.Send(sel("release"))
+			ffi.Send(win, sel("close"))
+			ffi.Send(win, sel("release"))
 		}
 		if holder != 0 {
-			holder.Send(sel("release"))
+			ffi.Send(holder, sel("release"))
 		}
 	})
 	if video == nil {

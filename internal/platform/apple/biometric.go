@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
@@ -58,27 +59,27 @@ func HandleBiometric(it *driver.MountItem, dispatch func(driver.Event)) {
 		dispatch(driver.NoBiometric(it))
 		return
 	}
-	ctx := objc.ID(Class("LAContext")).Send(sel("new"))
+	ctx := ffi.GetID(objc.ID(Class("LAContext")), sel("new"))
 	if ctx == 0 {
 		dispatch(driver.NoBiometric(it))
 		return
 	}
 	if it.Kind == driver.ItemBiometricAvailability {
-		defer ctx.Send(selRelease)
+		defer ffi.Send(ctx, selRelease)
 		if it.On {
 			avail := 0
-			if objc.Send[bool](ctx, sel("canEvaluatePolicy:error:"), laPolicyDeviceOwnerAuthentication, objc.ID(0)) {
+			if ffi.GetBoolOfIntID(ctx, sel("canEvaluatePolicy:error:"), laPolicyDeviceOwnerAuthentication, objc.ID(0)) {
 				avail = 1
 			}
 			dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: avail})
 			return
 		}
-		if !objc.Send[bool](ctx, sel("canEvaluatePolicy:error:"), laPolicyDeviceOwnerAuthenticationWithBiometrics, objc.ID(0)) {
+		if !ffi.GetBoolOfIntID(ctx, sel("canEvaluatePolicy:error:"), laPolicyDeviceOwnerAuthenticationWithBiometrics, objc.ID(0)) {
 			dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: driver.BiometricNone})
 			return
 		}
 		kind := driver.BiometricNone
-		switch objc.Send[int](ctx, sel("biometryType")) {
+		switch ffi.GetInt(ctx, sel("biometryType")) {
 		case 1: // LABiometryTypeTouchID
 			kind = driver.BiometricFingerprint
 		case 2: // LABiometryTypeFaceID
@@ -93,20 +94,20 @@ func HandleBiometric(it *driver.MountItem, dispatch func(driver.Event)) {
 	// so an existing biometry lockout answers BiometricLockedOut rather than
 	// BiometricUnavailable.
 	var nsErr objc.ID
-	if !objc.Send[bool](ctx, sel("canEvaluatePolicy:error:"), policy, unsafe.Pointer(&nsErr)) {
+	if !ffi.GetBoolOfIntPtr(ctx, sel("canEvaluatePolicy:error:"), policy, unsafe.Pointer(&nsErr)) {
 		result := driver.BiometricUnavailable
 		if nsErr != 0 {
-			result = biometricResult(objc.Send[int](nsErr, sel("code")))
+			result = biometricResult(ffi.GetInt(nsErr, sel("code")))
 		}
-		ctx.Send(selRelease)
+		ffi.Send(ctx, selRelease)
 		dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: result})
 		return
 	}
-	needsFaceID := objc.Send[int](ctx, sel("biometryType")) == 2 &&
-		(!it.On || objc.Send[bool](ctx, sel("canEvaluatePolicy:error:"), laPolicyDeviceOwnerAuthenticationWithBiometrics, objc.ID(0)))
+	needsFaceID := ffi.GetInt(ctx, sel("biometryType")) == 2 &&
+		(!it.On || ffi.GetBoolOfIntID(ctx, sel("canEvaluatePolicy:error:"), laPolicyDeviceOwnerAuthenticationWithBiometrics, objc.ID(0)))
 	if needsFaceID && !privacy.DeclaresUsage("NSFaceIDUsageDescription") {
 		logging.Errorf("nsgo: biometric authentication needs NSFaceIDUsageDescription in the app's Info.plist (nsgo.yaml's apple.info)")
-		ctx.Send(selRelease)
+		ffi.Send(ctx, selRelease)
 		dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: driver.BiometricFailure})
 		return
 	}
@@ -117,14 +118,14 @@ func HandleBiometric(it *driver.MountItem, dispatch func(driver.Event)) {
 		if success {
 			result = driver.BiometricSuccess
 		} else if err != 0 {
-			result = biometricResult(objc.Send[int](err, sel("code")))
+			result = biometricResult(ffi.GetInt(err, sel("code")))
 		}
 		OnMain(func() {
-			ctx.Send(selRelease)
+			ffi.Send(ctx, selRelease)
 			dispatch(driver.Event{Kind: driver.EventBiometric, Count: id, Index: result})
 		})
 	})
-	ctx.Send(sel("evaluatePolicy:localizedReason:reply:"), policy, reason, block)
+	ffi.SendIntIDBlock(ctx, sel("evaluatePolicy:localizedReason:reply:"), policy, reason, block)
 	block.Release()
 }
 

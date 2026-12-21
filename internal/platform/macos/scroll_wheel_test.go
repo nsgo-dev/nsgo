@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/scrollbar"
 )
 
@@ -20,21 +21,20 @@ func TestPhaselessMouseWheelMovesDirectly(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		loadTestScrollCG()
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(40, 40, 100, 200), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		window.Send(sel("setContentView:"), s.native)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(40, 40, 100, 200), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer func() {
-			window.Send(sel("close"))
-			window.Send(selRelease)
-			s.native.Send(selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
+			ffi.Send(s.native, selRelease)
 		}()
 		defer func() { s.closed = true }() // what the moves put off stays undone
 		v := s.create(driver.KindScroll, 1)
-		defer v.native.Send(selRelease)
+		defer ffi.Send(v.native, selRelease)
 		defer delete(views, v.native)
-		s.native.Send(selAddSubview, v.native)
+		ffi.SendID(s.native, selAddSubview, v.native)
 		s.views = []*view{nil, v}
 		s.wheels.chain = []*view{v}
 		v.frame = driver.Bounds{Size: driver.Size{Width: 100, Height: 200}}
@@ -54,7 +54,7 @@ func TestPhaselessMouseWheelMovesDirectly(t *testing.T) {
 			if continuous {
 				testCGSetIntField(cg, fieldContinuous, 1)
 			}
-			return objc.ID(apple.Class("NSEvent")).Send(sel("eventWithCGEvent:"), cg)
+			return ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), cg)
 		}
 
 		// Precise pixel-delta events (negative CG dy scrolls down) move directly.
@@ -67,7 +67,7 @@ func TestPhaselessMouseWheelMovesDirectly(t *testing.T) {
 			{6, 316},
 		} {
 			ev := makePhaseless(step.dy, true)
-			if !objc.Send[bool](ev, sel("hasPreciseScrollingDeltas")) {
+			if !ffi.GetBool(ev, sel("hasPreciseScrollingDeltas")) {
 				t.Fatal("pixel scroll event reported hasPreciseScrollingDeltas = false")
 			}
 			if !s.wheelEvent(ev) {
@@ -88,7 +88,7 @@ func TestPhaselessMouseWheelMovesDirectly(t *testing.T) {
 			{1, 396},
 		} {
 			ev := makePhaseless(step.dy, false)
-			if objc.Send[bool](ev, sel("hasPreciseScrollingDeltas")) {
+			if ffi.GetBool(ev, sel("hasPreciseScrollingDeltas")) {
 				t.Fatal("line scroll event reported hasPreciseScrollingDeltas = true")
 			}
 			if !s.wheelEvent(ev) {

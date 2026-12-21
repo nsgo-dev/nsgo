@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // effectHost binds the shared effect lifecycle to this backend's view type.
@@ -93,7 +94,7 @@ func (v *view) attachContentLayer(layer objc.ID) {
 	if v.content != 0 {
 		host = v.content
 	}
-	apple.InsertSublayerOrdered(host.Send(selLayer), layer)
+	apple.InsertSublayerOrdered(ffi.GetID(host, selLayer), layer)
 }
 
 // clipsInHolder reports whether v clips what it holds without its own layer, which would clip its own shadow and outline too (apple.NeedsClipHolder): a plain view, text, canvas, shader or hosted native control in a holder of its children and content, a scroll view in the container that holds them already, or an image in its image layer, with a shape mask where corner radii differ.
@@ -131,7 +132,7 @@ func (v *view) holdClip(vs *driver.ViewStyle) bool {
 func (v *view) fitHolder(vs *driver.ViewStyle) {
 	v.holderFit = true
 	if v.sc == nil {
-		v.content.Send(selSetFrame, objc.Send[apple.CGRect](v.native, selBounds))
+		ffi.SendRect(v.content, selSetFrame, ffi.GetRect(v.native, selBounds))
 	} else if vs != nil && v.sc.zoomed > 0 && v.sc.zoomed != 1 {
 		// Bounds scale the scroll contents; viewport corners and borders keep their size in points while the content zooms beneath them.
 		clip := *vs
@@ -143,7 +144,7 @@ func (v *view) fitHolder(vs *driver.ViewStyle) {
 		clip.Borders = driver.Edges{Top: clip.Borders.Top / z, Right: clip.Borders.Right / z, Bottom: clip.Borders.Bottom / z, Left: clip.Borders.Left / z}
 		vs = &clip
 	}
-	apple.ClipHolder(v.content.Send(selLayer), vs, v.sc != nil)
+	apple.ClipHolder(ffi.GetID(v.content, selLayer), vs, v.sc != nil)
 }
 
 // followScrollClip keeps a scroll holder's mask at the committed viewport.

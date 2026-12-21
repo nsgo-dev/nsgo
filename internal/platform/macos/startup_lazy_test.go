@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestEnvironmentLazyDefersCameraUntilFirstProbe checks that environmentLazy
@@ -27,13 +28,13 @@ func TestEnvironmentLazyDefersCameraUntilFirstProbe(t *testing.T) {
 	var lazyEnv, probedEnv, afterEnv driver.Environment
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		s := newSurface(Options{Width: 160, Height: 100}, false)
 		defer func() {
 			delete(surfaces, s)
 			delete(views, s.native)
-			s.native.Send(selRelease)
+			ffi.Send(s.native, selRelease)
 		}()
 		lazyEnv = s.environmentLazy()
 	})
@@ -54,13 +55,13 @@ func TestEnvironmentLazyDefersCameraUntilFirstProbe(t *testing.T) {
 	}
 
 	onMain(func() {
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		s := newSurface(Options{Width: 160, Height: 100}, false)
 		defer func() {
 			delete(surfaces, s)
 			delete(views, s.native)
-			s.native.Send(selRelease)
+			ffi.Send(s.native, selRelease)
 		}()
 		afterEnv = s.environmentLazy()
 	})

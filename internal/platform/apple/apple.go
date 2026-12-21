@@ -33,10 +33,7 @@ func Rect(x, y, w, h float64) CGRect {
 }
 
 // NSRange is Foundation's range of UTF-16 units.
-type NSRange struct {
-	_                structs.HostLayout
-	Location, Length uint
-}
+type NSRange = ffi.NSRange
 
 type cfRange struct {
 	_                structs.HostLayout
@@ -45,8 +42,6 @@ type cfRange struct {
 
 var (
 	zeroByte               byte
-	selAutorelease         = sel("autorelease")
-	selUTF8String          = sel("UTF8String")
 	cfDictionaryCreate     func(alloc uintptr, keys, values *uintptr, n int, keyCB, valueCB uintptr) uintptr
 	cfNumberCreate         func(alloc uintptr, kind int, value unsafe.Pointer) uintptr
 	keyCallBacks, valueCBs uintptr
@@ -235,27 +230,10 @@ func CFString(s string) uintptr {
 }
 
 // NSString returns an autoreleased NSString holding s.
-func NSString(s string) objc.ID {
-	ref := CFString(s)
-	return objc.ID(Msg(objc.ID(ref), selAutorelease))
-}
+func NSString(s string) objc.ID { return ffi.NSString(s) }
 
 // GoString returns the Go string of an NSString.
-func GoString(ns objc.ID) string {
-	if ns == 0 {
-		return ""
-	}
-	raw := Msg(ns, selUTF8String)
-	if raw == 0 {
-		return ""
-	}
-	p := *(**byte)(unsafe.Pointer(&raw))
-	n := 0
-	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
-		n++
-	}
-	return string(unsafe.Slice(p, n))
-}
+func GoString(ns objc.ID) string { return ffi.GoString(ns) }
 
 // CGColor returns a new CGColor of c. The caller releases it.
 func CGColor(c driver.Color) uintptr {
@@ -281,7 +259,7 @@ func SelectionGeometry(area objc.ID, ranges []driver.SelectedRange, focus driver
 	convert := func(native objc.ID, box, rect driver.Bounds) driver.Bounds {
 		rect.Origin.X += box.Origin.X
 		rect.Origin.Y += box.Origin.Y
-		r := objc.Send[CGRect](area, Sel("convertRect:fromView:"), BoundsRect(rect), native)
+		r := ffi.GetRectOfRectID(area, Sel("convertRect:fromView:"), BoundsRect(rect), native)
 		return driver.Bounds{Origin: driver.Point{X: driver.Points(r.Origin.X), Y: driver.Points(r.Origin.Y)}, Size: driver.Size{Width: driver.Points(r.Size.Width), Height: driver.Points(r.Size.Height)}}
 	}
 	var geometry driver.SelectionGeometry

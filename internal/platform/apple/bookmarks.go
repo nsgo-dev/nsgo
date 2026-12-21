@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // NSURLBookmarkCreationOptions / NSURLBookmarkResolutionOptions for macOS.
@@ -40,8 +41,7 @@ func CreateDirectoryBookmark(url objc.ID, macOS, write bool) (string, bool) {
 	}
 	create := func(opts uint) objc.ID {
 		var nsErr objc.ID
-		return url.Send(sel("bookmarkDataWithOptions:includingResourceValuesForKeys:relativeToURL:error:"),
-			opts, objc.ID(0), objc.ID(0), unsafe.Pointer(&nsErr))
+		return ffi.GetIDOfUintIDIDPtr(url, sel("bookmarkDataWithOptions:includingResourceValuesForKeys:relativeToURL:error:"), opts, objc.ID(0), objc.ID(0), unsafe.Pointer(&nsErr))
 	}
 	var data objc.ID
 	if macOS {
@@ -72,16 +72,16 @@ func TrackScopedDirectory(token string, url objc.ID, scoped bool) {
 	if token == "" || url == 0 {
 		return
 	}
-	url.Send(sel("retain"))
+	ffi.Send(url, sel("retain"))
 	scopedDirsMu.Lock()
 	prev, hadPrev := scopedDirs[token]
 	scopedDirs[token] = scopedDirectory{url: url, scoped: scoped}
 	scopedDirsMu.Unlock()
 	if hadPrev && prev.url != 0 {
 		if prev.scoped {
-			prev.url.Send(sel("stopAccessingSecurityScopedResource"))
+			ffi.Send(prev.url, sel("stopAccessingSecurityScopedResource"))
 		}
-		prev.url.Send(sel("release"))
+		ffi.Send(prev.url, sel("release"))
 	}
 }
 
@@ -95,8 +95,7 @@ func OpenDirectoryBookmark(token string, macOS, write bool) (driver.Directory, e
 	resolve := func(opts uint) (objc.ID, bool, objc.ID) {
 		var stale byte
 		var nsErr objc.ID
-		u := objc.ID(Class("NSURL")).Send(sel("URLByResolvingBookmarkData:options:relativeToURL:bookmarkDataIsStale:error:"),
-			nsData, opts, objc.ID(0), unsafe.Pointer(&stale), unsafe.Pointer(&nsErr))
+		u := ffi.GetIDOfIDUintIDPtrPtr(objc.ID(Class("NSURL")), sel("URLByResolvingBookmarkData:options:relativeToURL:bookmarkDataIsStale:error:"), nsData, opts, objc.ID(0), unsafe.Pointer(&stale), unsafe.Pointer(&nsErr))
 		return u, stale != 0, nsErr
 	}
 	var url, nsErr objc.ID
@@ -110,18 +109,18 @@ func OpenDirectoryBookmark(token string, macOS, write bool) (driver.Directory, e
 		url, stale, nsErr = resolve(0)
 	}
 	if url == 0 {
-		if msg := GoString(nsErr.Send(sel("localizedDescription"))); msg != "" {
+		if msg := GoString(ffi.GetID(nsErr, sel("localizedDescription"))); msg != "" {
 			return driver.Directory{}, errors.New(msg)
 		}
 		return driver.Directory{}, errors.New("apple: directory bookmark could not be resolved")
 	}
-	scoped := objc.Send[bool](url, sel("startAccessingSecurityScopedResource"))
-	path := GoString(url.Send(sel("path")))
-	name := GoString(url.Send(sel("lastPathComponent")))
+	scoped := ffi.GetBool(url, sel("startAccessingSecurityScopedResource"))
+	path := GoString(ffi.GetID(url, sel("path")))
+	name := GoString(ffi.GetID(url, sel("lastPathComponent")))
 	info, statErr := os.Stat(path)
 	if statErr != nil || !info.IsDir() {
 		if scoped {
-			url.Send(sel("stopAccessingSecurityScopedResource"))
+			ffi.Send(url, sel("stopAccessingSecurityScopedResource"))
 		}
 		if statErr != nil {
 			return driver.Directory{}, statErr
@@ -151,9 +150,9 @@ func ReleaseDirectoryBookmark(token string) {
 	scopedDirsMu.Unlock()
 	if ok && entry.url != 0 {
 		if entry.scoped {
-			entry.url.Send(sel("stopAccessingSecurityScopedResource"))
+			ffi.Send(entry.url, sel("stopAccessingSecurityScopedResource"))
 		}
-		entry.url.Send(sel("release"))
+		ffi.Send(entry.url, sel("release"))
 	}
 }
 

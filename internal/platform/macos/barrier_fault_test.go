@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -45,10 +46,10 @@ func pumpUntil(t *testing.T, timeout time.Duration, fn func(ctx context.Context)
 			return context.DeadlineExceeded
 		}
 		onMain(func() {
-			pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-			defer pool.Send(sel("drain"))
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+			pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+			defer ffi.Send(pool, sel("drain"))
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
 		})
 	}
 }
@@ -61,17 +62,16 @@ func TestMacOSWaitAppliedAndPresented(t *testing.T) {
 
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
-		win = objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 240, 140), uint(styleTitled|styleClosable), uint(2), false)
-		win.Send(sel("setReleasedWhenClosed:"), false)
-		win.Send(sel("setAnimationBehavior:"), animationBehaviorNone)
+		win = ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 240, 140), uint(styleTitled|styleClosable), uint(2), false)
+		ffi.SendBool(win, sel("setReleasedWhenClosed:"), false)
+		ffi.SendInt(win, sel("setAnimationBehavior:"), animationBehaviorNone)
 
 		s = newSurface(Options{Width: 240, Height: 140}, false)
 		s.window = win
-		win.Send(sel("setContentView:"), s.native)
+		ffi.SendID(win, sel("setContentView:"), s.native)
 		s.engine = engine.Start(s, func(cx *core.Scope) core.Node {
 			scope = cx
 			label = core.NewSignal(cx, "initial-macos")
@@ -130,8 +130,8 @@ func TestMacOSRecoverableMountFaultIsolatesSingleWindow(t *testing.T) {
 
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		owner = newSurface(Options{Title: "FaultTest"}, false)
 		owner.engine = engine.Start(owner, core.AppRoot(func(cx *core.Scope) {
@@ -165,10 +165,10 @@ func TestMacOSRecoverableMountFaultIsolatesSingleWindow(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		onMain(func() {
-			pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-			defer pool.Send(sel("drain"))
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+			pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+			defer ffi.Send(pool, sel("drain"))
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
 			for s := range surfaces {
 				if s.windowOwner != owner || s.id == 0 {
 					continue
@@ -210,8 +210,8 @@ func TestMacOSRecoverableMountFaultIsolatesSingleWindow(t *testing.T) {
 	})
 	defer onMain(func() {
 		if detachedWin != 0 {
-			detachedWin.Send(sel("close"))
-			detachedWin.Send(selRelease)
+			ffi.Send(detachedWin, sel("close"))
+			ffi.Send(detachedWin, selRelease)
 		}
 	})
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -1561,3 +1562,16 @@ func Damaged(drawing *driver.Drawing, before, after []driver.DrawOp) (area CGRec
 // so its text and drawings stay sharp while a zoom redraws them only as
 // it passes a step.
 func RasterStep(scale float32) float64 { return driver.RasterStep(scale) }
+
+func getAffine(id objc.ID, sel objc.SEL) affine {
+	r := ffi.GetDoubles6(id, sel)
+	return *(*affine)(unsafe.Pointer(&r))
+}
+
+func sendAffine(id objc.ID, sel objc.SEL, a0 affine) {
+	ffi.SendDoubles6(id, sel, *(*ffi.Doubles6)(unsafe.Pointer(&a0)))
+}
+
+func superAffine(self objc.ID, cmd objc.SEL, a0 affine) {
+	SuperDoubles6(self, cmd, *(*ffi.Doubles6)(unsafe.Pointer(&a0)))
+}

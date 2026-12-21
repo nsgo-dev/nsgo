@@ -5,6 +5,7 @@ package macos
 import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type fullScreenRequest struct {
@@ -19,9 +20,9 @@ type fullScreenTransition struct {
 }
 
 func fullScreenDisplay(id string) objc.ID {
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-	for i, count := uint(0), objc.Send[uint](screens, sel("count")); i < count; i++ {
-		screen := screens.Send(sel("objectAtIndex:"), i)
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+	for i, count := uint(0), ffi.GetUint(screens, sel("count")); i < count; i++ {
+		screen := ffi.GetIDOfUint(screens, sel("objectAtIndex:"), i)
 		if screenDisplayID(screen, i) == id {
 			return screen
 		}
@@ -35,7 +36,7 @@ func (s *surface) setFullScreen(on bool, displayID string) {
 		return
 	}
 	// AppKit ignores toggleFullScreen: for a window that never enters full screen, as an auxiliary or all-spaces window does, and no notification would end the transition.
-	if on && (s.constraints.NoMaximize || objc.Send[uint](w, sel("collectionBehavior"))&(fullScreenAuxiliary|fullScreenNone|joinAllSpaces) != 0 || !s.showFirst && !objc.Send[bool](w, sel("isVisible"))) {
+	if on && (s.constraints.NoMaximize || ffi.GetUint(w, sel("collectionBehavior"))&(fullScreenAuxiliary|fullScreenNone|joinAllSpaces) != 0 || !s.showFirst && !ffi.GetBool(w, sel("isVisible"))) {
 		return
 	}
 	var target objc.ID
@@ -49,8 +50,8 @@ func (s *surface) setFullScreen(on bool, displayID string) {
 		f.next = &fullScreenRequest{on: on, displayID: displayID}
 		return
 	}
-	fullScreen := objc.Send[uint](w, selStyleMask)&maskFullScreen != 0
-	current := w.Send(sel("screen"))
+	fullScreen := ffi.GetUint(w, selStyleMask)&maskFullScreen != 0
+	current := ffi.GetID(w, sel("screen"))
 	move := target != 0 && target != current && screenDisplayID(current, ^uint(0)) != displayID
 	if fullScreen == on && !move {
 		return
@@ -59,24 +60,24 @@ func (s *surface) setFullScreen(on bool, displayID string) {
 		// Native full screen can relocate only by leaving its Space first.
 		f.next = &fullScreenRequest{on: true, displayID: displayID}
 	} else if move {
-		frame := objc.Send[apple.CGRect](w, sel("frame"))
+		frame := ffi.GetRect(w, sel("frame"))
 		f.restore = &frame
-		area := objc.Send[apple.CGRect](target, sel("visibleFrame"))
+		area := ffi.GetRect(target, sel("visibleFrame"))
 		staged := frame
 		staged.Size.Width = min(frame.Size.Width, area.Size.Width)
 		staged.Size.Height = min(frame.Size.Height, area.Size.Height)
 		staged.Origin.X = area.Origin.X + (area.Size.Width-staged.Size.Width)/2
 		staged.Origin.Y = area.Origin.Y + (area.Size.Height-staged.Size.Height)/2
-		w.Send(sel("setFrame:display:"), staged, true)
+		ffi.SendRectBool(w, sel("setFrame:display:"), staged, true)
 	}
 	f.busy = true
-	w.Send(sel("toggleFullScreen:"), objc.ID(0))
+	ffi.SendID(w, sel("toggleFullScreen:"), objc.ID(0))
 }
 
 func (s *surface) restoreFullScreenFrame() {
 	f := &s.fullScreenTransition
 	if f.restore != nil {
-		s.window.Send(sel("setFrame:display:"), *f.restore, true)
+		ffi.SendRectBool(s.window, sel("setFrame:display:"), *f.restore, true)
 		f.restore = nil
 	}
 }

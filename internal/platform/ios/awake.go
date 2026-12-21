@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // awakeKey names a hold: the surface that took it and the ID its tree gave it.
@@ -72,6 +73,6 @@ func (s *surface) releaseAllAwake() {
 
 // setIdleTimer sets UIApplication's idleTimerDisabled; a variable so a test can watch what the holds set.
 var setIdleTimer = func(disabled bool) {
-	app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-	app.Send(sel("setIdleTimerDisabled:"), disabled)
+	app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+	ffi.SendBool(app, sel("setIdleTimerDisabled:"), disabled)
 }

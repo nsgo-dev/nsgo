@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // cameraProbe asks AVFoundation for the default video device, which runs its device discovery.
@@ -113,7 +114,7 @@ func (c *cameraWatch) probeNow() (bool, []driver.CameraDevice) {
 func observeCameraDevices(fn func()) {
 	apple.WithPool(func() {
 		const avFoundation = "/System/Library/Frameworks/AVFoundation.framework/AVFoundation"
-		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), sel("defaultCenter"))
 		for _, name := range []string{"AVCaptureDeviceWasConnectedNotification", "AVCaptureDeviceWasDisconnectedNotification"} {
 			apple.Observe(center, apple.Global(avFoundation, name), func(objc.ID) { fn() })
 		}

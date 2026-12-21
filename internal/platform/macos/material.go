@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The window's background material is an NSVisualEffectView behind the app's views, blending with what is behind the window. The window itself gives up its opaque background so the material shows where the app draws nothing opaque, and takes it back without one unless it is transparent (applyBackground). NSVisualEffectMaterial values follow AppKit's.
@@ -74,7 +75,7 @@ func (s *surface) setMaterial(m driver.WindowMaterial) {
 	code, ok := materialCode(m)
 	if !ok {
 		if s.effect != 0 {
-			s.effect.Send(sel("removeFromSuperview"))
+			ffi.Send(s.effect, sel("removeFromSuperview"))
 			s.effect = 0
 			s.applyBackground()
 			s.applyTitleBarLook()
@@ -83,17 +84,16 @@ func (s *surface) setMaterial(m driver.WindowMaterial) {
 		return
 	}
 	if s.effect == 0 {
-		s.effect = objc.ID(classMaterial).Send(selAlloc).Send(sel("initWithFrame:"),
-			objc.Send[apple.CGRect](s.native, selBounds))
-		s.effect.Send(selSetBlendingMode, blendingBehindWindow)
-		s.effect.Send(selSetState, effectStateActive)
-		s.effect.Send(selSetAutoresizingMask, widthHeightSizable)
-		s.native.Send(selAddSubviewPositioned, s.effect, viewBelow, objc.ID(0))
-		s.effect.Send(selRelease)
+		s.effect = ffi.GetIDOfRect(ffi.GetID(objc.ID(classMaterial), selAlloc), sel("initWithFrame:"), ffi.GetRect(s.native, selBounds))
+		ffi.SendInt(s.effect, selSetBlendingMode, blendingBehindWindow)
+		ffi.SendInt(s.effect, selSetState, effectStateActive)
+		ffi.SendInt(s.effect, selSetAutoresizingMask, widthHeightSizable)
+		ffi.SendIDIntID(s.native, selAddSubviewPositioned, s.effect, viewBelow, objc.ID(0))
+		ffi.Send(s.effect, selRelease)
 		s.applyBackground()
 		s.applyTitleBarLook()
 	}
-	s.effect.Send(selSetMaterial, code)
+	ffi.SendInt(s.effect, selSetMaterial, code)
 	s.material = m
 }
 
@@ -146,12 +146,12 @@ func (v *view) maskBackdrop(vs *driver.ViewStyle, w, h float64) {
 	}
 	v.backdropMask = r
 	if r == 0 {
-		v.backdrop.Send(sel("setMaskImage:"), objc.ID(0))
+		ffi.SendID(v.backdrop, sel("setMaskImage:"), objc.ID(0))
 		return
 	}
 	mask := roundedMask(r)
-	v.backdrop.Send(sel("setMaskImage:"), mask)
-	mask.Send(selRelease)
+	ffi.SendID(v.backdrop, sel("setMaskImage:"), mask)
+	ffi.Send(mask, selRelease)
 }
 
 // reblend blends the views' materials as the window now is, transparent or not.
@@ -221,10 +221,10 @@ func keepWindowGlassActive(w objc.ID) bool {
 		return false
 	}
 	force := sel("_setForceMainAppearance:")
-	if !objc.Send[bool](w, sel("respondsToSelector:"), force) {
+	if !ffi.GetBoolOfSel(w, sel("respondsToSelector:"), force) {
 		return false
 	}
-	w.Send(force, true)
+	ffi.SendBool(w, force, true)
 	return true
 }
 
@@ -239,19 +239,19 @@ func (s *surface) keepGlassActive() {
 
 // fitBackdrop lays v's blur out for style vs.
 func (v *view) fitBackdrop(vs *driver.ViewStyle) {
-	b := objc.Send[apple.CGRect](v.native, selBounds)
+	b := ffi.GetRect(v.native, selBounds)
 	apple.FitBackdrop(v.backdrop, vs, b.Size.Width, b.Size.Height)
 	if !v.glass && !v.gaussian {
 		// The mask follows the frame, which clamps its radius.
-		fitted := objc.Send[apple.CGRect](v.backdrop, selBounds).Size
+		fitted := ffi.GetRect(v.backdrop, selBounds).Size
 		v.maskBackdrop(vs, fitted.Width, fitted.Height)
 	}
 	if v.backdropLayer != 0 {
 		// A layer of its own would ease to its frame on its own.
-		apple.WithoutAnimation(func() { v.backdropLayer.Send(selSetFrame, objc.Send[apple.CGRect](v.backdrop, selBounds)) })
+		apple.WithoutAnimation(func() { ffi.SendRect(v.backdropLayer, selSetFrame, ffi.GetRect(v.backdrop, selBounds)) })
 	}
 	if v.tint != 0 {
-		v.tint.Send(selSetFrame, objc.Send[apple.CGRect](v.backdrop, selBounds))
+		ffi.SendRect(v.tint, selSetFrame, ffi.GetRect(v.backdrop, selBounds))
 	}
 }
 
@@ -278,9 +278,9 @@ func (v *view) borderHost() objc.ID {
 	case v.backdrop == 0:
 		return 0
 	case v.glass:
-		return objc.ID(apple.Msg(v.glassContent, selLayer))
+		return ffi.GetID(v.glassContent, selLayer)
 	case v.tint != 0:
-		return objc.ID(apple.Msg(v.tint, selLayer))
+		return ffi.GetID(v.tint, selLayer)
 	}
 	return 0
 }
@@ -291,10 +291,10 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 	gaussian := blursByRadius(vs, glass)
 	want := glass || gaussian || vs.Effects.BackdropBlur() > 0
 	if !want || glass != v.glass || gaussian != v.gaussian {
-		apple.MoveBorders(v.native.Send(selLayer), 0)
+		apple.MoveBorders(ffi.GetID(v.native, selLayer), 0)
 		if v.backdrop != 0 {
 			v.holdInGlass(false)
-			v.backdrop.Send(sel("removeFromSuperview"))
+			ffi.Send(v.backdrop, sel("removeFromSuperview"))
 			v.backdrop, v.backdropLayer, v.tint, v.glassContent, v.backdropMask = 0, 0, 0, 0, 0
 			v.tintState.Reset()
 		}
@@ -312,16 +312,16 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 		if glass {
 			class = apple.Class("NSGlassEffectView")
 		}
-		v.backdrop = objc.ID(class).Send(selAlloc).Send(sel("initWithFrame:"), objc.Send[apple.CGRect](v.native, selBounds))
-		v.backdrop.Send(selSetAutoresizingMask, widthHeightSizable)
+		v.backdrop = ffi.GetIDOfRect(ffi.GetID(objc.ID(class), selAlloc), sel("initWithFrame:"), ffi.GetRect(v.native, selBounds))
+		ffi.SendInt(v.backdrop, selSetAutoresizingMask, widthHeightSizable)
 		if gaussian {
-			v.backdrop.Send(selSetWantsLayer, true)
-			v.backdropLayer = objc.ID(apple.Class("CABackdropLayer")).Send(selNew)
-			v.backdrop.Send(selLayer).Send(sel("addSublayer:"), v.backdropLayer)
-			v.backdropLayer.Send(selRelease)
+			ffi.SendBool(v.backdrop, selSetWantsLayer, true)
+			v.backdropLayer = ffi.GetID(objc.ID(apple.Class("CABackdropLayer")), selNew)
+			ffi.SendID(ffi.GetID(v.backdrop, selLayer), sel("addSublayer:"), v.backdropLayer)
+			ffi.Send(v.backdropLayer, selRelease)
 		}
-		v.native.Send(selAddSubviewPositioned, v.backdrop, viewBelow, objc.ID(0))
-		v.backdrop.Send(selRelease)
+		ffi.SendIDIntID(v.native, selAddSubviewPositioned, v.backdrop, viewBelow, objc.ID(0))
+		ffi.Send(v.backdrop, selRelease)
 		v.glass = glass
 		v.gaussian = gaussian
 	}
@@ -330,41 +330,41 @@ func (v *view) setBackdrop(vs *driver.ViewStyle) {
 		if p := v.overlayPanel(); p != nil {
 			keepWindowGlassActive(p.panel)
 		}
-		v.backdrop.Send(sel("setStyle:"), int(vs.Glass)-1)
-		v.backdrop.Send(sel("setCornerRadius:"), float64(max(vs.CornerRadius, vs.Corners.TopLeft)))
+		ffi.SendInt(v.backdrop, sel("setStyle:"), int(vs.Glass)-1)
+		ffi.SendFloat(v.backdrop, sel("setCornerRadius:"), float64(max(vs.CornerRadius, vs.Corners.TopLeft)))
 		interactive := false
-		if objc.Send[bool](v.backdrop, sel("respondsToSelector:"), selSetEffectIsInteractive) {
+		if ffi.GetBoolOfSel(v.backdrop, sel("respondsToSelector:"), selSetEffectIsInteractive) {
 			interactive = vs.GlassInteractive
-			v.backdrop.Send(selSetEffectIsInteractive, interactive)
+			ffi.SendBool(v.backdrop, selSetEffectIsInteractive, interactive)
 		}
 		v.glassInteractive = interactive
 		if v.glassContent == 0 {
 			// Glass draws over its own layer's sublayers but under its content view.
 			v.glassContent = newBorderHost(v.backdrop, classGlassContent)
-			v.backdrop.Send(sel("setContentView:"), v.glassContent)
-			v.glassContent.Send(selRelease)
+			ffi.SendID(v.backdrop, sel("setContentView:"), v.glassContent)
+			ffi.Send(v.glassContent, selRelease)
 		}
-		apple.MoveBorders(v.native.Send(selLayer), v.borderHost())
+		apple.MoveBorders(ffi.GetID(v.native, selLayer), v.borderHost())
 		// After the borders, so the children draw over them. Only a view that clips its children: the glass clips what it holds to itself, which would cut off a child reaching outside a view that does not.
 		v.holdInGlass(interactive && vs.Clip)
 		return
 	}
 	v.glassInteractive = false
 	if gaussian {
-		v.backdropLayer.Send(sel("setFilters:"), apple.BackdropFilters(vs.Effects.BackdropFilters))
+		ffi.SendID(v.backdropLayer, sel("setFilters:"), apple.BackdropFilters(vs.Effects.BackdropFilters))
 	} else {
-		v.backdrop.Send(selSetMaterial, backdropMaterial(vs.Material))
-		v.backdrop.Send(selSetBlendingMode, v.blending())
-		v.backdrop.Send(selSetState, effectStateActive)
-		v.backdrop.Send(sel("setWantsLayer:"), true)
+		ffi.SendInt(v.backdrop, selSetMaterial, backdropMaterial(vs.Material))
+		ffi.SendInt(v.backdrop, selSetBlendingMode, v.blending())
+		ffi.SendInt(v.backdrop, selSetState, effectStateActive)
+		ffi.SendBool(v.backdrop, sel("setWantsLayer:"), true)
 	}
 	v.fitBackdrop(vs)
 	if v.tint == 0 {
 		v.tint = newBorderHost(v.backdrop, classOverlay)
-		v.backdrop.Send(sel("addSubview:"), v.tint)
-		v.tint.Send(selRelease)
+		ffi.SendID(v.backdrop, sel("addSubview:"), v.tint)
+		ffi.Send(v.tint, selRelease)
 	}
-	apple.MoveBorders(v.native.Send(selLayer), v.borderHost())
+	apple.MoveBorders(ffi.GetID(v.native, selLayer), v.borderHost())
 }
 
 // holdInGlass moves a plain view's children into its glass's content view while the glass answers presses and the view clips them, and back out: AppKit's interactive glass answers only presses on the views its content view holds, so a press a child takes swells the glass too, while the child keeps its own press. The glass clips what it holds to itself, so the children of a view that does not clip stay beside it, and their presses leave the glass still.
@@ -383,18 +383,18 @@ func (v *view) holdInGlass(on bool) {
 
 // moveChildren moves v's children, or the holder of its content, from one native view to another in their order, the first above after unless it is zero; what else from holds stays.
 func (v *view) moveChildren(from, to, after objc.ID) {
-	subs := from.Send(selSubviews).Send(sel("copy"))
-	defer subs.Send(selRelease)
-	for i, n := uintptr(0), apple.Msg(subs, selCount); i < n; i++ {
-		sub := subs.Send(selObjectAtIndex, i)
+	subs := ffi.GetID(ffi.GetID(from, selSubviews), sel("copy"))
+	defer ffi.Send(subs, selRelease)
+	for i, n := uintptr(0), ffi.GetUintptr(subs, selCount); i < n; i++ {
+		sub := ffi.GetIDOfUintptr(subs, selObjectAtIndex, i)
 		if w := views[sub]; sub != v.content && (w == nil || w.up != v) {
 			continue
 		}
 		if after == 0 {
-			to.Send(selAddSubview, sub)
+			ffi.SendID(to, selAddSubview, sub)
 			continue
 		}
-		to.Send(selAddSubviewPositioned, sub, viewAbove, after)
+		ffi.SendIDIntID(to, selAddSubviewPositioned, sub, viewAbove, after)
 		after = sub
 	}
 }
@@ -412,9 +412,9 @@ func (v *view) childHost() objc.ID {
 
 // newBorderHost returns a layer-backed view of class filling backdrop, with the same coordinate orientation as NSGo's views.
 func newBorderHost(backdrop objc.ID, class objc.Class) objc.ID {
-	host := objc.ID(class).Send(selAlloc).Send(sel("initWithFrame:"), objc.Send[apple.CGRect](backdrop, selBounds))
-	host.Send(selSetAutoresizingMask, widthHeightSizable)
-	host.Send(sel("setWantsLayer:"), true)
+	host := ffi.GetIDOfRect(ffi.GetID(objc.ID(class), selAlloc), sel("initWithFrame:"), ffi.GetRect(backdrop, selBounds))
+	ffi.SendInt(host, selSetAutoresizingMask, widthHeightSizable)
+	ffi.SendBool(host, sel("setWantsLayer:"), true)
 	return host
 }
 
@@ -423,5 +423,5 @@ func (v *view) styleTint(vs *driver.ViewStyle) {
 	if v.tint == 0 {
 		return
 	}
-	v.tintState.Style(objc.ID(apple.Msg(v.tint, selLayer)), vs, v.animated.Has(driver.PropBackground))
+	v.tintState.Style(ffi.GetID(v.tint, selLayer), vs, v.animated.Has(driver.PropBackground))
 }

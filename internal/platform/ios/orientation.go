@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func (s *surface) setOrientation(mask driver.Orientation) {
@@ -14,7 +15,7 @@ func (s *surface) setOrientation(mask driver.Orientation) {
 		return
 	}
 	if s.requestedOrientation == 0 && mask != 0 && s.previousOrientation == 0 && s.modalOrientations() == 0 {
-		s.previousOrientation = sceneOrientation(s.uiWindow().Send(sel("windowScene")))
+		s.previousOrientation = sceneOrientation(ffi.GetID(s.uiWindow(), sel("windowScene")))
 	}
 	s.requestedOrientation = mask
 	s.updateOrientations()
@@ -28,12 +29,12 @@ func (s *surface) updateSceneOrientation() {
 		return
 	}
 	window := s.uiWindow()
-	scene := window.Send(sel("windowScene"))
+	scene := ffi.GetID(window, sel("windowScene"))
 	request := sel("requestGeometryUpdateWithPreferences:errorHandler:")
 	if scene == 0 {
 		return
 	}
-	if !objc.Send[bool](scene, sel("respondsToSelector:"), request) {
+	if !ffi.GetBoolOfSel(scene, sel("respondsToSelector:"), request) {
 		s.previousOrientation = 0
 		return
 	}
@@ -47,19 +48,19 @@ func (s *surface) updateSceneOrientation() {
 		mask = s.previousOrientation
 		s.previousOrientation = 0
 		// The app may have changed its usual supported orientations.
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-		mask &= objc.Send[uint](app, sel("supportedInterfaceOrientationsForWindow:"), window)
+		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+		mask &= ffi.GetUintOfID(app, sel("supportedInterfaceOrientationsForWindow:"), window)
 	}
 	if mask == 0 || current&mask != 0 {
 		return
 	}
-	preferences := objc.ID(apple.Class("UIWindowSceneGeometryPreferencesIOS")).Send(selAlloc).Send(sel("initWithInterfaceOrientations:"), mask)
-	scene.Send(request, preferences, objc.ID(0))
-	preferences.Send(selRelease)
+	preferences := ffi.GetIDOfUint(ffi.GetID(objc.ID(apple.Class("UIWindowSceneGeometryPreferencesIOS")), selAlloc), sel("initWithInterfaceOrientations:"), mask)
+	ffi.SendIDID(scene, request, preferences, objc.ID(0))
+	ffi.Send(preferences, selRelease)
 }
 
 func sceneOrientation(scene objc.ID) uint {
-	orientation := objc.Send[uint](scene, sel("interfaceOrientation"))
+	orientation := ffi.GetUint(scene, sel("interfaceOrientation"))
 	if orientation == 0 {
 		return 0
 	}
@@ -73,12 +74,12 @@ func (s *surface) interfaceOrientation(idiom driver.Idiom) driver.Orientation {
 		return 0
 	}
 	window := s.uiWindow()
-	if window == 0 || !objc.Send[bool](window, sel("respondsToSelector:"), sel("windowScene")) {
+	if window == 0 || !ffi.GetBoolOfSel(window, sel("respondsToSelector:"), sel("windowScene")) {
 		return 0
 	}
-	scene := window.Send(sel("windowScene"))
-	if scene == 0 || !objc.Send[bool](scene, sel("respondsToSelector:"), sel("interfaceOrientation")) {
+	scene := ffi.GetID(window, sel("windowScene"))
+	if scene == 0 || !ffi.GetBoolOfSel(scene, sel("respondsToSelector:"), sel("interfaceOrientation")) {
 		return 0
 	}
-	return mapInterfaceOrientation(objc.Send[int](scene, sel("interfaceOrientation")))
+	return mapInterfaceOrientation(ffi.GetInt(scene, sel("interfaceOrientation")))
 }

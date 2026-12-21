@@ -20,7 +20,6 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
-	"github.com/ebitengine/purego/objc"
 
 	_ "github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -254,7 +253,7 @@ func (s *surface) start(test *testOpen) {
 func (s *surface) environment(scale float64, safe driver.Edges, flags uint32) driver.Environment {
 	locale, rtl := apple.Locale()
 	thermal, lowPower := apple.ProcessPower()
-	env := buildEnvironment(scale, safe, flags, locale, rtl, apple.LocaleSettings(), osVersion(), s.env.Lifecycle)
+	env := buildEnvironment(scale, safe, flags, locale, rtl, apple.LocaleSettings(), apple.OSVersion(), s.env.Lifecycle)
 	env.DeviceModel = apple.ModelIdentifier()
 	env.HardwareConcurrency = runtime.NumCPU()
 	env.DeviceMemoryGB = apple.PhysicalMemoryGB()
@@ -271,14 +270,6 @@ func (s *surface) environment(scale float64, safe driver.Edges, flags uint32) dr
 	env.Speak = apple.SpeakAvailable()
 	env.CanRenderDrawings = true
 	return env
-}
-
-// osVersion is the system's.
-func osVersion() driver.OSVersion {
-	type version struct{ Major, Minor, Patch int }
-	v := objc.Send[version](objc.ID(apple.Class("NSProcessInfo")).Send(objc.RegisterName("processInfo")),
-		objc.RegisterName("operatingSystemVersion"))
-	return driver.OSVersion{Major: v.Major, Minor: v.Minor}
 }
 
 func hostLifecycle(state uint8) {

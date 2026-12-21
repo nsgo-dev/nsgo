@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestFrameRateRange(t *testing.T) {
@@ -24,14 +25,14 @@ func TestFrameRateRange(t *testing.T) {
 }
 
 func TestSetAnimationFrameRate(t *testing.T) {
-	anim := objc.ID(Class("CABasicAnimation")).Send(sel("animationWithKeyPath:"), NSString("transform.translation.x"))
+	anim := ffi.GetIDOfID(objc.ID(Class("CABasicAnimation")), sel("animationWithKeyPath:"), NSString("transform.translation.x"))
 	if anim == 0 {
 		t.Fatal("failed to allocate CABasicAnimation")
 	}
-	if !objc.Send[bool](anim, sel("respondsToSelector:"), selSetPreferredFrameRateRange) {
+	if !ffi.GetBoolOfSel(anim, sel("respondsToSelector:"), selSetPreferredFrameRateRange) {
 		t.Skip("preferredFrameRateRange unavailable on this OS")
 	}
-	rangeOf := func() CAFrameRateRange { return objc.Send[CAFrameRateRange](anim, sel("preferredFrameRateRange")) }
+	rangeOf := func() CAFrameRateRange { return GetCAFrameRateRange(anim, sel("preferredFrameRateRange")) }
 
 	system := rangeOf()
 	SetAnimationFrameRate(anim, 0)
@@ -50,7 +51,7 @@ func TestScreenRateWithoutAWindow(t *testing.T) {
 	if got := ScreenRate(0); got != 0 {
 		t.Fatalf("ScreenRate(0) = %d, want 0", got)
 	}
-	layer := objc.ID(Class("CALayer")).Send(sel("layer"))
+	layer := ffi.GetID(objc.ID(Class("CALayer")), sel("layer"))
 	if got := ScreenRate(layer); got != 0 {
 		t.Fatalf("ScreenRate of a layer = %d, want 0", got)
 	}

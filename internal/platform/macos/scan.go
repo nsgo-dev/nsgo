@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
@@ -102,10 +103,10 @@ func (sc *scanner) present() {
 	}
 	sc.session, sc.output = session, output
 	scannerOnce.Do(registerScanner)
-	sc.delegate = objc.ID(scannerDelegate).Send(selNew)
+	sc.delegate = ffi.GetID(objc.ID(scannerDelegate), selNew)
 	scanners[sc.delegate] = sc
 	if sc.photo == nil {
-		output.Send(sel("setMetadataObjectsDelegate:queue:"), sc.delegate, apple.MainQueue())
+		ffi.SendIDID(output, sel("setMetadataObjectsDelegate:queue:"), sc.delegate, apple.MainQueue())
 	}
 	sc.showWindow()
 }
@@ -114,28 +115,28 @@ func (sc *scanner) showWindow() {
 	sc.window = sc.makeWindow()
 
 	parent := sc.s.window
-	if parent != 0 && sc.s.kind != driver.SurfaceTrayIcon && objc.Send[bool](parent, sel("isVisible")) &&
-		!objc.Send[bool](parent, sel("isMiniaturized")) {
-		sc.parent = parent.Send(sel("retain"))
+	if parent != 0 && sc.s.kind != driver.SurfaceTrayIcon && ffi.GetBool(parent, sel("isVisible")) &&
+		!ffi.GetBool(parent, sel("isMiniaturized")) {
+		sc.parent = ffi.GetID(parent, sel("retain"))
 		done := objcblock.New(func(_ objc.Block, _ int) {
 			if sc.s.scanner == sc {
-				sc.parent.Send(selRelease)
+				ffi.Send(sc.parent, selRelease)
 				sc.parent = 0
 				sc.finish(nil, "")
 			}
 		})
-		parent.Send(sel("beginSheet:completionHandler:"), sc.window, done)
+		ffi.SendIDBlock(parent, sel("beginSheet:completionHandler:"), sc.window, done)
 		done.Release()
 		// A sheet queued behind another one starts when it becomes key.
-		if parent.Send(sel("attachedSheet")) == sc.window {
+		if ffi.GetID(parent, sel("attachedSheet")) == sc.window {
 			sc.start()
 		}
 		return
 	}
 
 	activateApp()
-	sc.window.Send(sel("center"))
-	sc.window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+	ffi.Send(sc.window, sel("center"))
+	ffi.SendID(sc.window, sel("makeKeyAndOrderFront:"), objc.ID(0))
 	sc.start()
 }
 
@@ -149,46 +150,45 @@ func (sc *scanner) makeWindow() objc.ID {
 		buttonInset = 16
 	)
 	msgs := locales.In(sc.s.language)
-	w := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(0, 0, width, height+footer), uint(titled|closable), uint(nsBackingStoreBuffered), false)
-	w.Send(sel("setReleasedWhenClosed:"), false)
+	w := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, width, height+footer), uint(titled|closable), uint(nsBackingStoreBuffered), false)
+	ffi.SendBool(w, sel("setReleasedWhenClosed:"), false)
 	title := msgs.ScanCode()
 	if sc.photo != nil {
 		title = msgs.TakePhoto()
 	}
-	w.Send(sel("setTitle:"), apple.NSString(title))
-	w.Send(selSetDelegate, sc.delegate)
-	content := w.Send(sel("contentView"))
+	ffi.SendID(w, sel("setTitle:"), apple.NSString(title))
+	ffi.SendID(w, selSetDelegate, sc.delegate)
+	content := ffi.GetID(w, sel("contentView"))
 
-	view := objc.ID(apple.Class("NSView")).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, footer, width, height))
-	view.Send(sel("setWantsLayer:"), true)
-	preview := objc.ID(apple.Class("AVCaptureVideoPreviewLayer")).Send(sel("layerWithSession:"), sc.session)
-	preview.Send(sel("setVideoGravity:"), apple.NSString("AVLayerVideoGravityResizeAspect"))
-	preview.Send(sel("setBackgroundColor:"), systemColor("blackColor").Send(sel("CGColor")))
-	preview.Send(selSetFrame, apple.Rect(0, 0, width, height))
-	view.Send(sel("layer")).Send(sel("addSublayer:"), preview)
-	content.Send(sel("addSubview:"), view)
-	view.Send(selRelease)
+	view := ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("NSView")), selAlloc), sel("initWithFrame:"), apple.Rect(0, footer, width, height))
+	ffi.SendBool(view, sel("setWantsLayer:"), true)
+	preview := ffi.GetIDOfID(objc.ID(apple.Class("AVCaptureVideoPreviewLayer")), sel("layerWithSession:"), sc.session)
+	ffi.SendID(preview, sel("setVideoGravity:"), apple.NSString("AVLayerVideoGravityResizeAspect"))
+	ffi.SendID(preview, sel("setBackgroundColor:"), ffi.GetID(systemColor("blackColor"), sel("CGColor")))
+	ffi.SendRect(preview, selSetFrame, apple.Rect(0, 0, width, height))
+	ffi.SendID(ffi.GetID(view, sel("layer")), sel("addSublayer:"), preview)
+	ffi.SendID(content, sel("addSubview:"), view)
+	ffi.Send(view, selRelease)
 
 	// Buttons line up from the trailing edge: TakePhoto's shutter, then Cancel.
 	right := float64(width - buttonInset)
 	button := func(title, action, key string) objc.ID {
-		b := objc.ID(apple.Class("NSButton")).Send(sel("buttonWithTitle:target:action:"), apple.NSString(title), sc.delegate, sel(action))
-		b.Send(sel("setKeyEquivalent:"), apple.NSString(key))
-		b.Send(sel("sizeToFit"))
-		size := objc.Send[apple.CGRect](b, sel("frame")).Size
-		b.Send(selSetFrame, apple.Rect(right-size.Width, (footer-size.Height)/2, size.Width, size.Height))
+		b := ffi.GetIDOfIDIDSel(objc.ID(apple.Class("NSButton")), sel("buttonWithTitle:target:action:"), apple.NSString(title), sc.delegate, sel(action))
+		ffi.SendID(b, sel("setKeyEquivalent:"), apple.NSString(key))
+		ffi.Send(b, sel("sizeToFit"))
+		size := ffi.GetRect(b, sel("frame")).Size
+		ffi.SendRect(b, selSetFrame, apple.Rect(right-size.Width, (footer-size.Height)/2, size.Width, size.Height))
 		right -= size.Width + 8
-		content.Send(sel("addSubview:"), b)
+		ffi.SendID(content, sel("addSubview:"), b)
 		return b
 	}
 	if sc.photo != nil {
 		sc.shutter = button(msgs.TakePhoto(), "shutter:", "\r")
-		sc.shutter.Send(sel("setEnabled:"), false)
-		w.Send(sel("setDefaultButtonCell:"), sc.shutter.Send(sel("cell")))
+		ffi.SendBool(sc.shutter, sel("setEnabled:"), false)
+		ffi.SendID(w, sel("setDefaultButtonCell:"), ffi.GetID(sc.shutter, sel("cell")))
 	}
 	cancel := button(msgs.Cancel(), "cancel:", "\x1b")
-	w.Send(sel("setInitialFirstResponder:"), cancel)
+	ffi.SendID(w, sel("setInitialFirstResponder:"), cancel)
 	return w
 }
 
@@ -198,7 +198,7 @@ func (sc *scanner) start() {
 	}
 	running := func() {
 		if sc.s.scanner == sc && sc.shutter != 0 && !sc.shooting {
-			sc.shutter.Send(sel("setEnabled:"), true)
+			ffi.SendBool(sc.shutter, sel("setEnabled:"), true)
 		}
 	}
 	sc.stop = apple.StartCapture(sc.session, running, func() { sc.finish(nil, "the camera cannot be used") })
@@ -210,8 +210,8 @@ func (sc *scanner) shoot() {
 		return
 	}
 	sc.shooting = true
-	sc.shutter.Send(sel("setEnabled:"), false)
-	sc.output.Send(sel("capturePhotoWithSettings:delegate:"), objc.ID(apple.Class("AVCapturePhotoSettings")).Send(sel("photoSettings")), sc.delegate)
+	ffi.SendBool(sc.shutter, sel("setEnabled:"), false)
+	ffi.SendIDID(sc.output, sel("capturePhotoWithSettings:delegate:"), ffi.GetID(objc.ID(apple.Class("AVCapturePhotoSettings")), sel("photoSettings")), sc.delegate)
 }
 
 // photoTaken ends the camera and answers TakePhoto with data, the photo's file, upright and prepared as it asks, or with why it failed.
@@ -259,33 +259,33 @@ func (sc *scanner) end() {
 	}
 	if sc.output != 0 {
 		if sc.photo == nil {
-			sc.output.Send(sel("setMetadataObjectsDelegate:queue:"), objc.ID(0), objc.ID(0))
+			ffi.SendIDID(sc.output, sel("setMetadataObjectsDelegate:queue:"), objc.ID(0), objc.ID(0))
 		}
-		sc.output.Send(selRelease)
+		ffi.Send(sc.output, selRelease)
 	}
 	if sc.window != 0 {
-		sc.window.Send(selSetDelegate, objc.ID(0))
+		ffi.SendID(sc.window, selSetDelegate, objc.ID(0))
 		if sc.parent != 0 {
-			sc.parent.Send(sel("endSheet:"), sc.window)
-			sc.parent.Send(selRelease)
+			ffi.SendID(sc.parent, sel("endSheet:"), sc.window)
+			ffi.Send(sc.parent, selRelease)
 		}
-		sc.window.Send(sel("close"))
-		sc.window.Send(selRelease)
+		ffi.Send(sc.window, sel("close"))
+		ffi.Send(sc.window, selRelease)
 	}
 	if sc.delegate != 0 {
-		sc.delegate.Send(selRelease)
+		ffi.Send(sc.delegate, selRelease)
 	}
 	if sc.stop != nil {
 		sc.stop()
 	} else if sc.session != 0 {
-		sc.session.Send(selRelease)
+		ffi.Send(sc.session, selRelease)
 	}
 }
 
 func registerScanner() {
 	var protocols []*objc.Protocol
 	for _, name := range []string{"AVCaptureMetadataOutputObjectsDelegate", "AVCapturePhotoCaptureDelegate", "NSWindowDelegate"} {
-		if p := objc.GetProtocol(name); p != nil {
+		if p := ffi.GetProtocol(name); p != nil {
 			protocols = append(protocols, p)
 		}
 	}
@@ -334,11 +334,11 @@ func registerScanner() {
 			var data []byte
 			why := ""
 			if err != 0 {
-				if why = apple.GoString(err.Send(sel("localizedDescription"))); why == "" {
+				if why = apple.GoString(ffi.GetID(err, sel("localizedDescription"))); why == "" {
 					why = "the camera could not take the photo"
 				}
 			} else if photo != 0 {
-				data = apple.Bytes(photo.Send(sel("fileDataRepresentation")))
+				data = apple.Bytes(ffi.GetID(photo, sel("fileDataRepresentation")))
 			}
 			apple.OnMain(func() {
 				if sc := scanners[self]; sc != nil {

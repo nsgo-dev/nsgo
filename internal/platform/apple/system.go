@@ -58,7 +58,6 @@ func loadSystem(cf uintptr) {
 	poolPushAddr = symbol(runtimeLib, "objc_autoreleasePoolPush")
 	poolPopAddr = symbol(runtimeLib, "objc_autoreleasePoolPop")
 	msgSend = symbol(runtimeLib, "objc_msgSend")
-	objectGetClass = symbol(runtimeLib, "object_getClass")
 	purego.RegisterLibFunc(&setQOS, lib, "pthread_set_qos_class_self_np")
 }
 
@@ -71,21 +70,6 @@ const qosUserInteractive = 0x21
 // cores, and the quotes benchmark's commits took about 15% longer and
 // varied with the machine's load.
 func RaiseThread() { setQOS(qosUserInteractive, 0) }
-
-// Msg sends sel to id with up to ten arguments and a result that are
-// objects, selectors, pointers, integers or booleans, through ffi.Send,
-// which neither reflects nor allocates. objc.Send
-// and ID.Send work each call out with reflection, which costs several
-// times the message itself; what runs for every changed view of every
-// frame sends with Msg.
-func Msg(id objc.ID, sel objc.SEL, args ...uintptr) uintptr {
-	return ffi.Send(uintptr(id), uintptr(sel), args...)
-}
-
-// MsgBool is Msg for a BOOL result.
-func MsgBool(id objc.ID, sel objc.SEL, args ...uintptr) bool {
-	return byte(Msg(id, sel, args...)) != 0
-}
 
 func scheduleMain() {
 	purego.SyscallN(symCFRunLoopPerform, mainRunLoop, cfCommonModes, uintptr(mainWork))
@@ -113,7 +97,7 @@ func OnMain(fn func()) {
 
 // IsMainThread reports whether the caller is currently executing on the main thread.
 func IsMainThread() bool {
-	return objc.Send[bool](objc.ID(Class("NSThread")), objc.RegisterName("isMainThread"))
+	return ffi.GetBool(objc.ID(Class("NSThread")), ffi.RegisterName("isMainThread"))
 }
 
 // OnMainSync runs fn on the main thread and waits until it returns. When the
@@ -241,13 +225,13 @@ func BeginWithoutAnimation() {
 		tx = objc.ID(Class("CATransaction"))
 		classCATransaction = tx
 	}
-	Msg(tx, selBegin)
-	Msg(tx, selSetDisableActions, 1)
+	ffi.Send(tx, selBegin)
+	ffi.SendUintptr(tx, selSetDisableActions, 1)
 }
 
 // EndTransaction commits the transaction BeginWithoutAnimation opened.
 func EndTransaction() {
-	Msg(classCATransaction, selCommit)
+	ffi.Send(classCATransaction, selCommit)
 }
 
 // WithoutAnimation runs fn with Core Animation's implicit animations off,
@@ -265,13 +249,13 @@ func Observe(center, name objc.ID, fn func(note objc.ID)) (stop func()) {
 		return func() {}
 	}
 	block := objcblock.New(func(_ objc.Block, note objc.ID) { fn(note) })
-	queue := objc.ID(Class("NSOperationQueue")).Send(selMainQueue)
-	token := center.Send(selAddObserver, name, objc.ID(0), queue, block).Send(sel("retain"))
+	queue := ffi.GetID(objc.ID(Class("NSOperationQueue")), selMainQueue)
+	token := ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, name, objc.ID(0), queue, block), sel("retain"))
 	block.Release()
 	return func() {
 		if token != 0 {
-			center.Send(sel("removeObserver:"), token)
-			token.Send(sel("release"))
+			ffi.SendID(center, sel("removeObserver:"), token)
+			ffi.Send(token, sel("release"))
 			token = 0
 		}
 	}
@@ -314,32 +298,32 @@ var (
 // if the process launched while a language was pinned.
 func Locale() (tag string, rtl bool) {
 	nsLocale := objc.ID(Class("NSLocale"))
-	current := nsLocale.Send(sel("currentLocale"))
-	id := GoString(current.Send(sel("localeIdentifier")))
+	current := ffi.GetID(nsLocale, sel("currentLocale"))
+	id := GoString(ffi.GetID(current, sel("localeIdentifier")))
 	if i := strings.IndexByte(id, '@'); i >= 0 {
 		id = id[:i]
 	}
 	tag = strings.ReplaceAll(id, "_", "-")
 	var first objc.ID
 	if lang := userLanguage(); lang != "" {
-		tag = localeTag(lang, GoString(current.Send(sel("countryCode"))))
+		tag = localeTag(lang, GoString(ffi.GetID(current, sel("countryCode"))))
 		first = NSString(lang)
-	} else if langs := nsLocale.Send(sel("preferredLanguages")); objc.Send[uint](langs, selCount) > 0 {
-		first = langs.Send(selObjectAtIndex, uint(0))
+	} else if langs := ffi.GetID(nsLocale, sel("preferredLanguages")); ffi.GetUint(langs, selCount) > 0 {
+		first = ffi.GetIDOfUint(langs, selObjectAtIndex, uint(0))
 	}
 	if first != 0 {
 		const rightToLeft = 2
-		rtl = objc.Send[int](nsLocale, sel("characterDirectionForLanguage:"), first) == rightToLeft
+		rtl = ffi.GetIntOfID(nsLocale, sel("characterDirectionForLanguage:"), first) == rightToLeft
 	}
 	return tag, rtl
 }
 
 func userLanguage() string {
-	id := objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("bundleIdentifier"))
+	id := ffi.GetID(ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle")), sel("bundleIdentifier"))
 	if id == 0 {
 		return ""
 	}
-	defaults := objc.ID(Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
+	defaults := ffi.GetID(objc.ID(Class("NSUserDefaults")), sel("standardUserDefaults"))
 	return preferredLanguage(defaults, id, NSString("NSGlobalDomain"))
 }
 
@@ -352,15 +336,15 @@ func preferredLanguage(defaults, appID, globalID objc.ID) string {
 	if lang := firstLanguage(langs); lang != "" {
 		return lang
 	}
-	global := defaults.Send(sel("persistentDomainForName:"), globalID)
-	return firstLanguage(global.Send(selObjectForKey, NSString(appleLanguagesKey)))
+	global := ffi.GetIDOfID(defaults, sel("persistentDomainForName:"), globalID)
+	return firstLanguage(ffi.GetIDOfID(global, selObjectForKey, NSString(appleLanguagesKey)))
 }
 
 func firstLanguage(langs objc.ID) string {
-	if objc.Send[uint](langs, selCount) == 0 {
+	if ffi.GetUint(langs, selCount) == 0 {
 		return ""
 	}
-	return GoString(langs.Send(selObjectAtIndex, uint(0)))
+	return GoString(ffi.GetIDOfUint(langs, selObjectAtIndex, uint(0)))
 }
 
 // localeTag returns the locale of lang, a preferred language such as
@@ -387,13 +371,13 @@ func localeTag(lang, region string) string {
 // LocaleSettings reads the user's calendar, short date, hour cycle and measurement preferences from Language & Region.
 func LocaleSettings() driver.LocaleSettings {
 	var s driver.LocaleSettings
-	locale := objc.ID(Class("NSLocale")).Send(sel("currentLocale"))
+	locale := ffi.GetID(objc.ID(Class("NSLocale")), sel("currentLocale"))
 	// NSCalendar numbers Sunday 1.
-	if first := objc.Send[int](objc.ID(Class("NSCalendar")).Send(sel("currentCalendar")), sel("firstWeekday")); first >= 1 && first <= 7 {
+	if first := ffi.GetInt(ffi.GetID(objc.ID(Class("NSCalendar")), sel("currentCalendar")), sel("firstWeekday")); first >= 1 && first <= 7 {
 		s.FirstDayOfWeek = (first+5)%7 + 1
 	}
 	s.ShortDatePattern = shortDatePattern(locale)
-	format := GoString(objc.ID(Class("NSDateFormatter")).Send(sel("dateFormatFromTemplate:options:locale:"), NSString("j"), uint(0), locale))
+	format := GoString(ffi.GetIDOfIDUintID(objc.ID(Class("NSDateFormatter")), sel("dateFormatFromTemplate:options:locale:"), NSString("j"), uint(0), locale))
 	for _, r := range format {
 		if c := map[rune]string{'H': "h23", 'h': "h12", 'K': "h11", 'k': "h24"}[r]; c != "" {
 			s.HourCycle = c
@@ -402,7 +386,7 @@ func LocaleSettings() driver.LocaleSettings {
 	}
 	key := Global("/System/Library/Frameworks/Foundation.framework/Foundation", "NSLocaleMeasurementSystem")
 	if key != 0 {
-		switch GoString(locale.Send(sel("objectForKey:"), key)) {
+		switch GoString(ffi.GetIDOfID(locale, sel("objectForKey:"), key)) {
 		case "Metric":
 			s.MeasurementSystem = "metric"
 		case "U.S.":
@@ -418,33 +402,33 @@ func LocaleSettings() driver.LocaleSettings {
 // pattern: the one set in Language & Region (AppleICUDateFormatStrings' "1",
 // where the user changed it), else locale's short date style.
 func shortDatePattern(locale objc.ID) string {
-	defaults := objc.ID(Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
-	if formats := defaults.Send(sel("dictionaryForKey:"), NSString("AppleICUDateFormatStrings")); formats != 0 {
-		if one := formats.Send(sel("objectForKey:"), NSString("1")); one != 0 && objc.Send[bool](one, sel("isKindOfClass:"), objc.ID(Class("NSString"))) {
+	defaults := ffi.GetID(objc.ID(Class("NSUserDefaults")), sel("standardUserDefaults"))
+	if formats := ffi.GetIDOfID(defaults, sel("dictionaryForKey:"), NSString("AppleICUDateFormatStrings")); formats != 0 {
+		if one := ffi.GetIDOfID(formats, sel("objectForKey:"), NSString("1")); one != 0 && ffi.GetBoolOfID(one, sel("isKindOfClass:"), objc.ID(Class("NSString"))) {
 			if p := driver.CleanShortDatePattern(GoString(one)); p != "" {
 				return p
 			}
 		}
 	}
-	formatter := objc.ID(Class("NSDateFormatter")).Send(sel("new"))
+	formatter := ffi.GetID(objc.ID(Class("NSDateFormatter")), sel("new"))
 	if formatter == 0 {
 		return ""
 	}
-	defer formatter.Send(sel("release"))
-	formatter.Send(sel("setLocale:"), locale)
-	formatter.Send(sel("setDateStyle:"), uint(1)) // NSDateFormatterShortStyle
-	formatter.Send(sel("setTimeStyle:"), uint(0)) // NSDateFormatterNoStyle
-	return driver.CleanShortDatePattern(GoString(formatter.Send(sel("dateFormat"))))
+	defer ffi.Send(formatter, sel("release"))
+	ffi.SendID(formatter, sel("setLocale:"), locale)
+	ffi.SendUint(formatter, sel("setDateStyle:"), uint(1)) // NSDateFormatterShortStyle
+	ffi.SendUint(formatter, sel("setTimeStyle:"), uint(0)) // NSDateFormatterNoStyle
+	return driver.CleanShortDatePattern(GoString(ffi.GetID(formatter, sel("dateFormat"))))
 }
 
 // ForEach calls fn with each object of an NSArray or NSSet.
 func ForEach(collection objc.ID, fn func(objc.ID)) {
-	if objc.Send[bool](collection, sel("isKindOfClass:"), Class("NSSet")) {
-		collection = collection.Send(sel("allObjects"))
+	if ffi.GetBoolOfClass(collection, sel("isKindOfClass:"), Class("NSSet")) {
+		collection = ffi.GetID(collection, sel("allObjects"))
 	}
-	n := objc.Send[uint](collection, selCount)
+	n := ffi.GetUint(collection, selCount)
 	for i := range n {
-		fn(collection.Send(selObjectAtIndex, i))
+		fn(ffi.GetIDOfUint(collection, selObjectAtIndex, i))
 	}
 }
 
@@ -488,18 +472,18 @@ type languagePreferences struct {
 func readLanguagePreferences(defaults, id objc.ID) languagePreferences {
 	// The defaults search list would mistake the global languages for an
 	// app-specific choice when the app has none.
-	domain := defaults.Send(sel("persistentDomainForName:"), id)
+	domain := ffi.GetIDOfID(defaults, sel("persistentDomainForName:"), id)
 	return languagePreferences{
-		languages: domain.Send(selObjectForKey, NSString(appleLanguagesKey)),
-		pinned:    domain.Send(selObjectForKey, NSString(pinnedLanguageKey)),
-		saved:     domain.Send(selObjectForKey, NSString(savedLanguagesKey)),
+		languages: ffi.GetIDOfID(domain, selObjectForKey, NSString(appleLanguagesKey)),
+		pinned:    ffi.GetIDOfID(domain, selObjectForKey, NSString(pinnedLanguageKey)),
+		saved:     ffi.GetIDOfID(domain, selObjectForKey, NSString(savedLanguagesKey)),
 	}
 }
 
 func (p languagePreferences) isPinned() bool {
 	// Settings can write a list starting with the same language as the pin.
-	return p.pinned != 0 && objc.Send[uint](p.languages, selCount) == 1 &&
-		objc.Send[bool](p.languages.Send(selObjectAtIndex, uint(0)), sel("isEqualToString:"), p.pinned)
+	return p.pinned != 0 && ffi.GetUint(p.languages, selCount) == 1 &&
+		ffi.GetBoolOfID(ffi.GetIDOfUint(p.languages, selObjectAtIndex, uint(0)), sel("isEqualToString:"), p.pinned)
 }
 
 // PinLanguage keeps lang, the language the app forces, for what the
@@ -510,11 +494,11 @@ func (p languagePreferences) isPinned() bool {
 // System Settings alone. A pseudo locale has no system localization and
 // pins nothing; neither does a process outside a bundle.
 func PinLanguage(lang string) {
-	id := objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("bundleIdentifier"))
+	id := ffi.GetID(ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle")), sel("bundleIdentifier"))
 	if id == 0 {
 		return
 	}
-	defaults := objc.ID(Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
+	defaults := ffi.GetID(objc.ID(Class("NSUserDefaults")), sel("standardUserDefaults"))
 	pinLanguage(defaults, id, lang)
 }
 
@@ -532,14 +516,14 @@ func pinLanguage(defaults, id objc.ID, lang string) {
 		}
 		if owned {
 			if prefs.saved != 0 {
-				defaults.Send(set, prefs.saved, NSString(appleLanguagesKey))
+				ffi.SendIDID(defaults, set, prefs.saved, NSString(appleLanguagesKey))
 			} else {
-				defaults.Send(remove, NSString(appleLanguagesKey))
+				ffi.SendID(defaults, remove, NSString(appleLanguagesKey))
 			}
 		}
-		defaults.Send(remove, NSString(pinnedLanguageKey))
+		ffi.SendID(defaults, remove, NSString(pinnedLanguageKey))
 		if prefs.saved != 0 {
-			defaults.Send(remove, NSString(savedLanguagesKey))
+			ffi.SendID(defaults, remove, NSString(savedLanguagesKey))
 		}
 		return
 	}
@@ -548,14 +532,14 @@ func pinLanguage(defaults, id objc.ID, lang string) {
 			return
 		}
 	} else if prefs.languages != 0 {
-		defaults.Send(set, prefs.languages, NSString(savedLanguagesKey))
+		ffi.SendIDID(defaults, set, prefs.languages, NSString(savedLanguagesKey))
 	} else if prefs.saved != 0 {
-		defaults.Send(remove, NSString(savedLanguagesKey))
+		ffi.SendID(defaults, remove, NSString(savedLanguagesKey))
 	}
 	pin := NSString(lang)
-	langs := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), pin)
-	defaults.Send(set, langs, NSString(appleLanguagesKey))
-	defaults.Send(set, pin, NSString(pinnedLanguageKey))
+	langs := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), pin)
+	ffi.SendIDID(defaults, set, langs, NSString(appleLanguagesKey))
+	ffi.SendIDID(defaults, set, pin, NSString(pinnedLanguageKey))
 }
 
 // BundleName returns the app's name in lang as its bundle's
@@ -580,24 +564,22 @@ var bundleNames sync.Map
 
 // readBundleName reads BundleName's answer from the bundle.
 var readBundleName = func(lang string) string {
-	bundle := objc.ID(Class("NSBundle")).Send(sel("mainBundle"))
-	prefs := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), NSString(lang))
-	locs := objc.ID(Class("NSBundle")).Send(sel("preferredLocalizationsFromArray:forPreferences:"),
-		bundle.Send(sel("localizations")), prefs)
-	if locs == 0 || objc.Send[uint](locs, selCount) == 0 {
+	bundle := ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle"))
+	prefs := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), NSString(lang))
+	locs := ffi.GetIDOfIDID(objc.ID(Class("NSBundle")), sel("preferredLocalizationsFromArray:forPreferences:"), ffi.GetID(bundle, sel("localizations")), prefs)
+	if locs == 0 || ffi.GetUint(locs, selCount) == 0 {
 		return ""
 	}
-	path := bundle.Send(sel("pathForResource:ofType:inDirectory:forLocalization:"), NSString("InfoPlist"), NSString("strings"),
-		objc.ID(0), locs.Send(selObjectAtIndex, uint(0)))
+	path := ffi.GetIDOfIDIDIDID(bundle, sel("pathForResource:ofType:inDirectory:forLocalization:"), NSString("InfoPlist"), NSString("strings"), objc.ID(0), ffi.GetIDOfUint(locs, selObjectAtIndex, uint(0)))
 	if path == 0 {
 		return ""
 	}
-	strs := objc.ID(Class("NSDictionary")).Send(sel("dictionaryWithContentsOfFile:"), path)
+	strs := ffi.GetIDOfID(objc.ID(Class("NSDictionary")), sel("dictionaryWithContentsOfFile:"), path)
 	if strs == 0 {
 		return ""
 	}
 	for _, key := range []string{"CFBundleDisplayName", "CFBundleName"} {
-		if name := GoString(strs.Send(selObjectForKey, NSString(key))); name != "" {
+		if name := GoString(ffi.GetIDOfID(strs, selObjectForKey, NSString(key))); name != "" {
 			return name
 		}
 	}
@@ -606,7 +588,7 @@ var readBundleName = func(lang string) string {
 
 // OSVersion returns the host operating system's major and minor versions.
 func OSVersion() driver.OSVersion {
-	type version struct{ Major, Minor, Patch int }
-	v := objc.Send[version](objc.ID(Class("NSProcessInfo")).Send(sel("processInfo")), sel("operatingSystemVersion"))
-	return driver.OSVersion{Major: v.Major, Minor: v.Minor}
+	// NSOperatingSystemVersion is three NSIntegers: major, minor, patch.
+	v := ffi.GetWords3(ffi.GetID(objc.ID(Class("NSProcessInfo")), sel("processInfo")), sel("operatingSystemVersion"))
+	return driver.OSVersion{Major: int(v.F0), Minor: int(v.F1)}
 }

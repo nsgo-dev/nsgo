@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A canvas's named parts are UIAccessibilityElements the canvas holds as
@@ -86,7 +87,7 @@ func (v *view) setCanvasNodes(nodes []driver.CanvasNode) {
 			nextEls[i] = el
 			continue
 		}
-		el := objc.ID(canvasNodeClass).Send(sel("alloc")).Send(sel("initWithAccessibilityContainer:"), v.native)
+		el := ffi.GetIDOfID(ffi.GetID(objc.ID(canvasNodeClass), sel("alloc")), sel("initWithAccessibilityContainer:"), v.native)
 		applyCanvasNode(el, n)
 		axNodes[el] = axNode{v: v, node: n}
 		nextEls[i] = el
@@ -94,17 +95,17 @@ func (v *view) setCanvasNodes(nodes []driver.CanvasNode) {
 	for j, el := range prevEls {
 		if !reused[j] {
 			delete(axNodes, el)
-			el.Send(selRelease)
+			ffi.Send(el, selRelease)
 		}
 	}
 	v.axNodes = nextEls
 	// A canvas with named parts is their container, not an element.
-	v.native.Send(selSetIsAccessibilityElement, len(v.axNodes) == 0 && v.axElement)
+	ffi.SendBool(v.native, selSetIsAccessibilityElement, len(v.axNodes) == 0 && v.axElement)
 	if !slices.Equal(prevEls, v.axNodes) {
 		if len(v.axNodes) == 0 {
-			v.native.Send(sel("setAccessibilityElements:"), objc.ID(0))
+			ffi.SendID(v.native, sel("setAccessibilityElements:"), objc.ID(0))
 		} else {
-			v.native.Send(sel("setAccessibilityElements:"), nsArray(v.axNodes))
+			ffi.SendID(v.native, sel("setAccessibilityElements:"), nsArray(v.axNodes))
 		}
 	}
 	for _, a := range driver.CanvasLiveChanges(prev, nodes) {
@@ -113,12 +114,12 @@ func (v *view) setCanvasNodes(nodes []driver.CanvasNode) {
 }
 
 func applyCanvasNode(el objc.ID, n driver.CanvasNode) {
-	el.Send(selSetIsAccessibilityElement, true)
-	el.Send(sel("setAccessibilityLabel:"), nsOrNil(n.Label))
-	el.Send(selSetAccessibilityHint, nsOrNil(n.Hint))
-	el.Send(selSetAccessibilityIdentifier, nsOrNil(cmp.Or(n.TestID, n.ID)))
+	ffi.SendBool(el, selSetIsAccessibilityElement, true)
+	ffi.SendID(el, sel("setAccessibilityLabel:"), nsOrNil(n.Label))
+	ffi.SendID(el, selSetAccessibilityHint, nsOrNil(n.Hint))
+	ffi.SendID(el, selSetAccessibilityIdentifier, nsOrNil(cmp.Or(n.TestID, n.ID)))
 	vp := driver.CanvasNodeViewProps(n)
-	el.Send(selSetAccessibilityValue, nsOrNil(spokenValue(&vp)))
+	ffi.SendID(el, selSetAccessibilityValue, nsOrNil(spokenValue(&vp)))
 	var t uint64
 	switch n.Role {
 	case driver.RoleButton, driver.RoleCheckbox, driver.RoleSwitch, driver.RoleRadio, driver.RoleTab,
@@ -153,9 +154,9 @@ func applyCanvasNode(el objc.ID, n driver.CanvasNode) {
 	if n.Busy {
 		t |= traits["UpdatesFrequently"]
 	}
-	el.Send(selSetAccessibilityTraits, t)
+	ffi.SendUint(el, selSetAccessibilityTraits, uint(t))
 	b := n.Bounds
-	el.Send(sel("setAccessibilityFrameInContainerSpace:"), apple.Rect(float64(b.Origin.X), float64(b.Origin.Y),
+	ffi.SendRect(el, sel("setAccessibilityFrameInContainerSpace:"), apple.Rect(float64(b.Origin.X), float64(b.Origin.Y),
 		float64(b.Size.Width), float64(b.Size.Height)))
 }
 
@@ -178,16 +179,16 @@ func (v *view) focusAccessibilityNode(nodeID string) {
 func (v *view) releaseCanvasNodes() {
 	for _, el := range v.axNodes {
 		delete(axNodes, el)
-		el.Send(selRelease)
+		ffi.Send(el, selRelease)
 	}
 	v.axNodes = v.axNodes[:0]
 }
 
 // nsArray returns an autoreleased array of items, empty for none.
 func nsArray(items []objc.ID) objc.ID {
-	a := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	a := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	for _, it := range items {
-		a.Send(sel("addObject:"), it)
+		ffi.SendID(a, sel("addObject:"), it)
 	}
 	return a
 }
@@ -237,9 +238,9 @@ func canvasNodeActivate(self objc.ID, _ objc.SEL) bool {
 	v, b := n.v, n.node.Bounds
 	s := v.surface
 	center := apple.CGPoint{X: float64(b.Origin.X + b.Size.Width/2), Y: float64(b.Origin.Y + b.Size.Height/2)}
-	at := objc.Send[apple.CGPoint](v.native, sel("convertPoint:toView:"), center, s.native)
-	hit := objc.Send[objc.ID](s.native, sel("hitTest:withEvent:"), at, objc.ID(0))
-	for ; hit != 0; hit = hit.Send(selSuperview) {
+	at := ffi.GetPointOfPointID(v.native, sel("convertPoint:toView:"), center, s.native)
+	hit := ffi.GetIDOfPointID(s.native, sel("hitTest:withEvent:"), at, objc.ID(0))
+	for ; hit != 0; hit = ffi.GetID(hit, selSuperview) {
 		w := views[hit]
 		if w == nil || w.native != hit || int(w.id) >= len(s.views) || s.views[w.id] != w {
 			continue
@@ -247,7 +248,7 @@ func canvasNodeActivate(self objc.ID, _ objc.SEL) bool {
 		if !w.events.Has(driver.EventPress) && !w.events.Has(driver.EventPressDown) {
 			continue
 		}
-		p := objc.Send[apple.CGPoint](s.native, sel("convertPoint:toView:"), at, w.native)
+		p := ffi.GetPointOfPointID(s.native, sel("convertPoint:toView:"), at, w.native)
 		e := driver.Event{Point: driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)},
 			Page: driver.Point{X: driver.Points(at.X), Y: driver.Points(at.Y)}, Count: 1}
 		for _, k := range []driver.EventKind{driver.EventPressDown, driver.EventPressUp, driver.EventPress} {

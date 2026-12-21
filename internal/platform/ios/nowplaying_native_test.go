@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestNativeNowPlayingMediaPlayer(t *testing.T) {
@@ -38,18 +39,18 @@ func TestNativeNowPlayingMediaPlayer(t *testing.T) {
 		apple.SetNowPlaying(owner, 1, update, dispatch)
 		apple.ClearNowPlaying(other)
 
-		center := objc.ID(apple.Class("MPNowPlayingInfoCenter")).Send(sel("defaultCenter"))
+		center := ffi.GetID(objc.ID(apple.Class("MPNowPlayingInfoCenter")), sel("defaultCenter"))
 		if center == 0 {
 			t.Fatal("MPNowPlayingInfoCenter.defaultCenter is unavailable")
 		}
-		commands := objc.ID(apple.Class("MPRemoteCommandCenter")).Send(sel("sharedCommandCenter"))
+		commands := ffi.GetID(objc.ID(apple.Class("MPRemoteCommandCenter")), sel("sharedCommandCenter"))
 		if commands == 0 {
 			t.Fatal("MPRemoteCommandCenter.sharedCommandCenter is unavailable")
 		}
 		mpPath := "/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer"
 		key := func(name string) objc.ID { return apple.Global(mpPath, name) }
 		info := func(k objc.ID) objc.ID {
-			return center.Send(sel("nowPlayingInfo")).Send(sel("objectForKey:"), k)
+			return ffi.GetIDOfID(ffi.GetID(center, sel("nowPlayingInfo")), sel("objectForKey:"), k)
 		}
 
 		for k, want := range map[objc.ID]string{
@@ -61,13 +62,13 @@ func TestNativeNowPlayingMediaPlayer(t *testing.T) {
 				t.Errorf("metadata = %q, want %q", got, want)
 			}
 		}
-		if got := objc.Send[float64](info(key("MPNowPlayingInfoPropertyElapsedPlaybackTime")), sel("doubleValue")); got < 10 || got > 4+2*time.Since(update.At).Seconds() {
+		if got := ffi.GetFloat(info(key("MPNowPlayingInfoPropertyElapsedPlaybackTime")), sel("doubleValue")); got < 10 || got > 4+2*time.Since(update.At).Seconds() {
 			t.Errorf("elapsed playback time = %.2f, want >= 10", got)
 		}
-		if !objc.Send[bool](commands.Send(sel("playCommand")), sel("isEnabled")) {
+		if !ffi.GetBool(ffi.GetID(commands, sel("playCommand")), sel("isEnabled")) {
 			t.Error("playCommand was not enabled")
 		}
-		if objc.Send[bool](commands.Send(sel("pauseCommand")), sel("isEnabled")) {
+		if ffi.GetBool(ffi.GetID(commands, sel("pauseCommand")), sel("isEnabled")) {
 			t.Error("pauseCommand was unexpectedly enabled")
 		}
 		if !apple.SendMediaCommand(owner, 1, driver.MediaCommand{Kind: driver.MediaSeek, Position: 12 * time.Second}) {
@@ -78,17 +79,17 @@ func TestNativeNowPlayingMediaPlayer(t *testing.T) {
 		}
 
 		// Wait for asynchronous artwork decoding to attach MPMediaItemArtwork.
-		loop := objc.ID(apple.Class("NSRunLoop")).Send(sel("currentRunLoop"))
+		loop := ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("currentRunLoop"))
 		artKey := key("MPMediaItemPropertyArtwork")
 		for until := time.Now().Add(3 * time.Second); info(artKey) == 0 && time.Now().Before(until); {
-			date := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-			loop.Send(sel("runUntilDate:"), date)
+			date := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+			ffi.SendID(loop, sel("runUntilDate:"), date)
 		}
 		art := info(artKey)
 		if art == 0 {
 			t.Fatal("MPNowPlayingInfoCenter never received artwork")
 		}
-		img := art.Send(sel("imageWithSize:"), apple.CGSize{Width: 16, Height: 9})
+		img := ffi.GetIDOfSize(art, sel("imageWithSize:"), apple.CGSize{Width: 16, Height: 9})
 		if img == 0 {
 			t.Error("MPMediaItemArtwork returned nil UIImage")
 		}
@@ -102,18 +103,18 @@ func TestNativeNowPlayingMediaPlayer(t *testing.T) {
 		apple.SetNowPlaying(other, 1, &live, dispatch)
 		apple.ClearNowPlaying(owner)
 		if info(key("MPMediaItemPropertyPlaybackDuration")) != 0 ||
-			!objc.Send[bool](info(key("MPNowPlayingInfoPropertyIsLiveStream")), sel("boolValue")) {
+			!ffi.GetBool(info(key("MPNowPlayingInfoPropertyIsLiveStream")), sel("boolValue")) {
 			t.Error("live publication did not set IsLiveStream or clear duration")
 		}
 		if info(artKey) != 0 {
 			t.Error("publication without artwork kept previous artwork")
 		}
-		if objc.Send[bool](commands.Send(sel("playCommand")), sel("isEnabled")) {
+		if ffi.GetBool(ffi.GetID(commands, sel("playCommand")), sel("isEnabled")) {
 			t.Error("playCommand stayed enabled without a handler")
 		}
 
 		apple.ClearNowPlaying(other)
-		if center.Send(sel("nowPlayingInfo")) != 0 {
+		if ffi.GetID(center, sel("nowPlayingInfo")) != 0 {
 			t.Error("ClearNowPlaying left nowPlayingInfo set")
 		}
 	})

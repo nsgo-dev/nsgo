@@ -592,7 +592,7 @@ func LanguageAttr() objc.ID { return objc.ID(attrLanguage) }
 // SetKern gives a mutable dictionary of AppKit's or UIKit's text attributes the letter spacing of a core.Text, NSKernAttributeName being kCTKernAttributeName. A kern of 0 would turn the font's own kerning off, so 0 sets none.
 func SetKern(attrs objc.ID, spacing driver.Points) {
 	if spacing != 0 {
-		attrs.Send(sel("setObject:forKey:"), nsNumber(float64(spacing)), objc.ID(attrKern))
+		ffi.SendIDID(attrs, sel("setObject:forKey:"), nsNumber(float64(spacing)), objc.ID(attrKern))
 	}
 }
 
@@ -600,9 +600,9 @@ func SetKern(attrs objc.ID, spacing driver.Points) {
 func KernStorage(storage objc.ID, n uint, spacing driver.Points) {
 	r := NSRange{Length: n}
 	if spacing != 0 {
-		storage.Send(sel("addAttribute:value:range:"), objc.ID(attrKern), nsNumber(float64(spacing)), r)
+		ffi.SendIDIDRange(storage, sel("addAttribute:value:range:"), objc.ID(attrKern), nsNumber(float64(spacing)), r)
 	} else {
-		storage.Send(sel("removeAttribute:range:"), objc.ID(attrKern), r)
+		ffi.SendIDRange(storage, sel("removeAttribute:range:"), objc.ID(attrKern), r)
 	}
 }
 

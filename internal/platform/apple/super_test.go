@@ -8,12 +8,13 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestRegisterClassRejectsDuplicateSelector checks that a class defining a selector twice panics naming it, before the runtime refuses the second method with only its index, as NsgoWindowDelegate once did with windowDidFailToEnterFullScreen: at every macOS app's launch.
 func TestRegisterClassRejectsDuplicateSelector(t *testing.T) {
 	nop := func(objc.ID, objc.SEL, objc.ID) {}
-	cmd := objc.RegisterName("nsgoTestDuplicate:")
+	cmd := ffi.RegisterName("nsgoTestDuplicate:")
 	defer func() {
 		msg, _ := recover().(string)
 		if !strings.Contains(msg, "NsgoTestDuplicateSelector") || !strings.Contains(msg, "nsgoTestDuplicate:") {
@@ -22,7 +23,7 @@ func TestRegisterClassRejectsDuplicateSelector(t *testing.T) {
 	}()
 	RegisterClass("NsgoTestDuplicateSelector", Class("NSObject"), nil, []objc.MethodDef{
 		{Cmd: cmd, Fn: nop},
-		{Cmd: objc.RegisterName("nsgoTestOther:"), Fn: nop},
+		{Cmd: ffi.RegisterName("nsgoTestOther:"), Fn: nop},
 		{Cmd: cmd, Fn: nop},
 	})
 	t.Error("a class defining a selector twice registered")
@@ -32,17 +33,17 @@ func TestRegisterClassRejectsDuplicateSelector(t *testing.T) {
 func TestRegisterClassAnswersNatively(t *testing.T) {
 	var methodImplementation func(objc.Class, objc.SEL) uintptr
 	purego.RegisterLibFunc(&methodImplementation, load("/usr/lib/libobjc.A.dylib"), "class_getMethodImplementation")
-	isProxy, conforms := objc.RegisterName("isProxy"), objc.RegisterName("conformsToProtocol:")
+	isProxy, conforms := ffi.RegisterName("isProxy"), ffi.RegisterName("conformsToProtocol:")
 	class := RegisterClass("NsgoTestAnswers", Class("NSObject"), nil, []objc.MethodDef{
 		{Cmd: isProxy, Fn: AnswerYes},
 		{Cmd: conforms, Fn: AnswerNo},
 	})
-	obj := objc.ID(class).Send(objc.RegisterName("new"))
-	defer obj.Send(objc.RegisterName("release"))
-	if !objc.Send[bool](obj, isProxy) {
+	obj := ffi.GetID(objc.ID(class), ffi.RegisterName("new"))
+	defer ffi.Send(obj, ffi.RegisterName("release"))
+	if !ffi.GetBool(obj, isProxy) {
 		t.Error("isProxy answers NO, want YES")
 	}
-	if objc.Send[bool](obj, conforms, objc.ID(0)) {
+	if ffi.GetBoolOfID(obj, conforms, objc.ID(0)) {
 		t.Error("conformsToProtocol: answers YES, want NO")
 	}
 	if got := methodImplementation(class, isProxy); got != answerYesIMP {
@@ -62,7 +63,7 @@ func TestRegisterClassRejectsAnswerTheSuperclassLacks(t *testing.T) {
 		}
 	}()
 	RegisterClass("NsgoTestAnswerMissing", Class("NSObject"), nil, []objc.MethodDef{
-		{Cmd: objc.RegisterName("nsgoTestNoSuchMethod"), Fn: AnswerYes},
+		{Cmd: ffi.RegisterName("nsgoTestNoSuchMethod"), Fn: AnswerYes},
 	})
 	t.Error("a class answering a selector its superclass lacks registered")
 }

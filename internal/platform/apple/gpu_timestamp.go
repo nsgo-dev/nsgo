@@ -12,6 +12,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const (
@@ -57,7 +58,7 @@ func resetMetalTimestampCache() {
 	metalTimestampProbed = false
 	metalTimestampMu.Unlock()
 	if old != 0 {
-		old.Send(selRelease)
+		ffi.Send(old, selRelease)
 	}
 }
 
@@ -70,7 +71,7 @@ func metalTimestampCounterSetFor(dev objc.ID, devGen uint64) objc.ID {
 	if metalTimestampProbed && metalTimestampDev == dev && metalTimestampGen == devGen {
 		cs := metalTimestampCounterObj
 		if cs != 0 {
-			cs.Send(selRetain)
+			ffi.Send(cs, selRetain)
 		}
 		metalTimestampMu.Unlock()
 		return cs
@@ -79,24 +80,24 @@ func metalTimestampCounterSetFor(dev objc.ID, devGen uint64) objc.ID {
 
 	var probed objc.ID
 	WithPool(func() {
-		if !objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsCounterSampling:")) ||
-			!objc.Send[bool](dev, sel("respondsToSelector:"), sel("counterSets")) ||
-			!objc.Send[bool](dev, sel("respondsToSelector:"), sel("newCounterSampleBufferWithDescriptor:error:")) ||
-			!objc.Send[bool](dev, sel("respondsToSelector:"), sel("sampleTimestamps:gpuTimestamp:")) {
+		if !ffi.GetBoolOfSel(dev, sel("respondsToSelector:"), sel("supportsCounterSampling:")) ||
+			!ffi.GetBoolOfSel(dev, sel("respondsToSelector:"), sel("counterSets")) ||
+			!ffi.GetBoolOfSel(dev, sel("respondsToSelector:"), sel("newCounterSampleBufferWithDescriptor:error:")) ||
+			!ffi.GetBoolOfSel(dev, sel("respondsToSelector:"), sel("sampleTimestamps:gpuTimestamp:")) {
 			return
 		}
-		if !objc.Send[bool](dev, sel("supportsCounterSampling:"), uint(mtlCounterSamplingPointAtStageBoundary)) {
+		if !ffi.GetBoolOfUint(dev, sel("supportsCounterSampling:"), uint(mtlCounterSamplingPointAtStageBoundary)) {
 			return
 		}
-		sets := dev.Send(sel("counterSets"))
+		sets := ffi.GetID(dev, sel("counterSets"))
 		if sets == 0 {
 			return
 		}
 		var found objc.ID
-		n := uint(sets.Send(sel("count")))
+		n := uint(ffi.GetID(sets, sel("count")))
 		for i := range n {
-			cs := sets.Send(sel("objectAtIndex:"), i)
-			if cs != 0 && GoString(cs.Send(sel("name"))) == "timestamp" {
+			cs := ffi.GetIDOfUint(sets, sel("objectAtIndex:"), i)
+			if cs != 0 && GoString(ffi.GetID(cs, sel("name"))) == "timestamp" {
 				found = cs
 				break
 			}
@@ -109,8 +110,8 @@ func metalTimestampCounterSetFor(dev objc.ID, devGen uint64) objc.ID {
 		if probe == 0 {
 			return
 		}
-		probe.Send(selRelease)
-		found.Send(selRetain)
+		ffi.Send(probe, selRelease)
+		ffi.Send(found, selRetain)
 		probed = found
 	})
 
@@ -118,11 +119,11 @@ func metalTimestampCounterSetFor(dev objc.ID, devGen uint64) objc.ID {
 	if metalTimestampProbed && metalTimestampDev == dev && metalTimestampGen == devGen {
 		cs := metalTimestampCounterObj
 		if cs != 0 {
-			cs.Send(selRetain)
+			ffi.Send(cs, selRetain)
 		}
 		metalTimestampMu.Unlock()
 		if probed != 0 {
-			probed.Send(selRelease)
+			ffi.Send(probed, selRelease)
 		}
 		return cs
 	}
@@ -132,11 +133,11 @@ func metalTimestampCounterSetFor(dev objc.ID, devGen uint64) objc.ID {
 	metalTimestampGen = devGen
 	metalTimestampProbed = true
 	if probed != 0 {
-		probed.Send(selRetain)
+		ffi.Send(probed, selRetain)
 	}
 	metalTimestampMu.Unlock()
 	if old != 0 {
-		old.Send(selRelease)
+		ffi.Send(old, selRelease)
 	}
 	return probed
 }
@@ -145,13 +146,13 @@ func newMetalTimestampBufferFor(dev, counterSet objc.ID, count int) objc.ID {
 	if dev == 0 || counterSet == 0 || count <= 0 {
 		return 0
 	}
-	d := objc.ID(Class("MTLCounterSampleBufferDescriptor")).Send(selNew)
-	defer d.Send(selRelease)
-	d.Send(sel("setCounterSet:"), counterSet)
-	d.Send(sel("setStorageMode:"), uint(mtlStorageModeShared))
-	d.Send(sel("setSampleCount:"), uint(count))
+	d := ffi.GetID(objc.ID(Class("MTLCounterSampleBufferDescriptor")), selNew)
+	defer ffi.Send(d, selRelease)
+	ffi.SendID(d, sel("setCounterSet:"), counterSet)
+	ffi.SendUint(d, sel("setStorageMode:"), uint(mtlStorageModeShared))
+	ffi.SendUint(d, sel("setSampleCount:"), uint(count))
 	var errObj objc.ID
-	return dev.Send(sel("newCounterSampleBufferWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
+	return ffi.GetIDOfIDPtr(dev, sel("newCounterSampleBufferWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
 }
 
 func sampleMetalTimestamps() (cpuNS, gpuTicks uint64) {
@@ -159,7 +160,7 @@ func sampleMetalTimestamps() (cpuNS, gpuTicks uint64) {
 	if dev == 0 {
 		return 0, 0
 	}
-	defer dev.Send(selRelease)
+	defer ffi.Send(dev, selRelease)
 	return sampleMetalTimestampsFor(dev)
 }
 
@@ -167,7 +168,7 @@ func sampleMetalTimestampsFor(dev objc.ID) (cpuNS, gpuTicks uint64) {
 	if dev == 0 {
 		return 0, 0
 	}
-	dev.Send(sel("sampleTimestamps:gpuTimestamp:"), unsafe.Pointer(&cpuNS), unsafe.Pointer(&gpuTicks))
+	ffi.SendPtrPtr(dev, sel("sampleTimestamps:gpuTimestamp:"), unsafe.Pointer(&cpuNS), unsafe.Pointer(&gpuTicks))
 	return cpuNS, gpuTicks
 }
 
@@ -210,7 +211,7 @@ func (r *gpuRender) releaseSampleBuffer(sb metalSampleBuf) {
 	r.samplePoolMu.Lock()
 	if r.samplePoolClosed || len(r.samplePool) >= mtlMaxPooledSampleBuffers {
 		r.samplePoolMu.Unlock()
-		sb.buf.Send(selRelease)
+		ffi.Send(sb.buf, selRelease)
 		return
 	}
 	r.samplePool = append(r.samplePool, sb)
@@ -223,7 +224,7 @@ func (r *gpuRender) drainSamplePool() {
 	r.samplePool = nil
 	r.samplePoolMu.Unlock()
 	for _, sb := range pool {
-		sb.buf.Send(selRelease)
+		ffi.Send(sb.buf, selRelease)
 	}
 }
 
@@ -234,7 +235,7 @@ func (r *gpuRender) closeSamplePool() {
 	r.samplePool = nil
 	r.samplePoolMu.Unlock()
 	for _, sb := range pool {
-		sb.buf.Send(selRelease)
+		ffi.Send(sb.buf, selRelease)
 	}
 }
 
@@ -244,15 +245,15 @@ func resolveMetalPassTimings(sb metalSampleBuf, passes []gpuTimedPass, baseCPU, 
 		return nil
 	}
 	totalSamples := len(passes) * mtlTimestampSamplesPerPass
-	data := sb.buf.Send(sel("resolveCounterRange:"), nsRange{Location: 0, Length: uint(totalSamples)})
+	data := getIDOfNsRange(sb.buf, sel("resolveCounterRange:"), nsRange{Location: 0, Length: uint(totalSamples)})
 	if data == 0 {
 		return nil
 	}
-	byteLen := uint(data.Send(sel("length")))
+	byteLen := uint(ffi.GetID(data, sel("length")))
 	if byteLen < uint(totalSamples)*8 {
 		return nil
 	}
-	ptr := objc.Send[unsafe.Pointer](data, sel("bytes"))
+	ptr := ffi.GetPtr(data, sel("bytes"))
 	if ptr == nil {
 		return nil
 	}
@@ -313,4 +314,8 @@ func scaleGPUTicksToDuration(deltaTicks, cpuSpanNS, gpuSpanTicks uint64) time.Du
 		return time.Duration(min(ns, math.MaxInt64))
 	}
 	return time.Duration(min(deltaTicks, math.MaxInt64))
+}
+
+func getIDOfNsRange(id objc.ID, sel objc.SEL, a0 nsRange) objc.ID {
+	return ffi.GetIDOfWords2(id, sel, *(*ffi.Words2)(unsafe.Pointer(&a0)))
 }

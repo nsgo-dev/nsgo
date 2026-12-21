@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -103,5 +104,5 @@ func StretchCanvas(layer objc.ID, d *driver.Drawing) {
 	if !d.Smooth() {
 		filter = "nearest"
 	}
-	layer.Send(sel("setMagnificationFilter:"), NSString(filter))
+	ffi.SendID(layer, sel("setMagnificationFilter:"), NSString(filter))
 }

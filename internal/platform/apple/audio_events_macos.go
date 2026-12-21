@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type macAudioRouteWatcher struct {
@@ -138,25 +139,25 @@ func applyPlayerOutputDevice(player objc.ID, uid string) {
 	if player == 0 {
 		return
 	}
-	if !objc.Send[bool](player, sel("respondsToSelector:"), sel("setAudioOutputDeviceUniqueID:")) {
+	if !ffi.GetBoolOfSel(player, sel("respondsToSelector:"), sel("setAudioOutputDeviceUniqueID:")) {
 		return
 	}
 	if uid == "" {
-		player.Send(sel("setAudioOutputDeviceUniqueID:"), objc.ID(0))
+		ffi.SendID(player, sel("setAudioOutputDeviceUniqueID:"), objc.ID(0))
 		return
 	}
-	player.Send(sel("setAudioOutputDeviceUniqueID:"), NSString(uid))
+	ffi.SendID(player, sel("setAudioOutputDeviceUniqueID:"), NSString(uid))
 }
 
 func (a *Audio) applyEngineOutputDevice(uid string) {
 	if a.engine == 0 || !loadPCMUnit() {
 		return
 	}
-	node := a.engine.Send(sel("outputNode"))
+	node := ffi.GetID(a.engine, sel("outputNode"))
 	if node == 0 {
 		return
 	}
-	unit := uintptr(node.Send(sel("audioUnit")))
+	unit := uintptr(ffi.GetID(node, sel("audioUnit")))
 	if unit == 0 {
 		return
 	}

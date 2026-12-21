@@ -7,14 +7,15 @@ import (
 	"sync"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func television() bool {
 	if runtime.GOOS != "ios" {
 		return false
 	}
-	device := objc.ID(Class("UIDevice")).Send(sel("currentDevice"))
-	return objc.Send[int](device, sel("userInterfaceIdiom")) == 2
+	device := ffi.GetID(objc.ID(Class("UIDevice")), sel("currentDevice"))
+	return ffi.GetInt(device, sel("userInterfaceIdiom")) == 2
 }
 
 var (
@@ -42,11 +43,11 @@ func newTVNowPlaying(player objc.ID) objc.ID {
 	if cls == 0 {
 		return 0
 	}
-	players := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), player)
-	session := objc.ID(cls).Send(sel("alloc")).Send(sel("initWithPlayers:"), players)
+	players := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), player)
+	session := ffi.GetIDOfID(ffi.GetID(objc.ID(cls), sel("alloc")), sel("initWithPlayers:"), players)
 	if session != 0 {
-		session.Send(sel("setAutomaticallyPublishesNowPlayingInfo:"), true)
-		session.Send(sel("becomeActiveIfPossibleWithCompletion:"), uintptr(0))
+		ffi.SendBool(session, sel("setAutomaticallyPublishesNowPlayingInfo:"), true)
+		ffi.SendUintptr(session, sel("becomeActiveIfPossibleWithCompletion:"), uintptr(0))
 	}
 	return session
 }

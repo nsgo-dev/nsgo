@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The caret and pastes of text inputs. A field edits in the surface's
@@ -23,7 +24,7 @@ var classFieldEditor, classFieldCell, classWindowDelegate objc.Class
 func pasteEditorMethods() []objc.MethodDef {
 	paste := func(self objc.ID, cmd objc.SEL, sender objc.ID) {
 		if pasteInto(self) {
-			apple.Super(self, cmd, sender)
+			apple.SuperID(self, cmd, sender)
 		}
 	}
 	return append([]objc.MethodDef{
@@ -40,7 +41,7 @@ func registerPaste() {
 	classFieldEditor = register("NsgoFieldEditor", apple.Class("NSTextView"), nil, append(append(editorCursor(), []objc.MethodDef{
 		{Cmd: sel("resignFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
 			pasteInput(self).commitMarked(self)
-			return apple.SendSuper[bool](self, cmd)
+			return apple.SuperGetBool(self, cmd)
 		}},
 		{Cmd: selUnmarkText, Fn: func(self objc.ID, cmd objc.SEL) {
 			apple.Super(self, cmd)
@@ -57,9 +58,9 @@ func registerPaste() {
 			}
 			s := v.surface
 			if s.fieldEditor == 0 {
-				s.fieldEditor = objc.ID(classFieldEditor).Send(selAlloc).Send(sel("init"))
-				s.fieldEditor.Send(sel("setFieldEditor:"), true)
-				s.fieldEditor.Send(sel("setAllowsUndo:"), true)
+				s.fieldEditor = ffi.GetID(ffi.GetID(objc.ID(classFieldEditor), selAlloc), sel("init"))
+				ffi.SendBool(s.fieldEditor, sel("setFieldEditor:"), true)
+				ffi.SendBool(s.fieldEditor, sel("setAllowsUndo:"), true)
 			}
 			return s.fieldEditor
 		},
@@ -71,7 +72,7 @@ func registerWindowDelegate() {
 		return
 	}
 	classWindowDelegate = register("NsgoWindowDelegate", apple.Class("NSObject"),
-		[]*objc.Protocol{objc.GetProtocol("NSWindowDelegate")}, []objc.MethodDef{{
+		[]*objc.Protocol{ffi.GetProtocol("NSWindowDelegate")}, []objc.MethodDef{{
 			// An opened window's close is the app's to decide
 			// (core.Window.OnClosing), which destroys it.
 			Cmd: sel("windowShouldClose:"),
@@ -117,7 +118,7 @@ func registerWindowDelegate() {
 			// returned.
 			Cmd: sel("windowWillClose:"),
 			Fn: func(self objc.ID, _ objc.SEL, note objc.ID) {
-				s := windowSurface(note.Send(sel("object")))
+				s := windowSurface(ffi.GetID(note, sel("object")))
 				s.commitMarked()
 				if s != nil {
 					s.panelMotion.Stop()
@@ -132,19 +133,19 @@ func registerWindowDelegate() {
 // validatePaste enables Paste for an input that hears pastes, whatever the
 // pasteboard holds: AppKit enables it only for text it could insert.
 func validatePaste(self objc.ID, cmd objc.SEL, item objc.ID) bool {
-	if a := objc.Send[objc.SEL](item, sel("action")); a == sel("paste:") || a == sel("pasteAsPlainText:") {
+	if a := ffi.GetSel(item, sel("action")); a == sel("paste:") || a == sel("pasteAsPlainText:") {
 		if in := pasteInput(self); in != nil && !in.fs.Config.Readonly && in.fs.Events.Has(driver.EventPaste) {
 			return true // images and files too
 		}
 	}
-	return apple.SendSuper[bool](self, cmd, item)
+	return apple.SuperGetBoolOfID(self, cmd, item)
 }
 
 // setWindowDelegate gives s's own window the delegate that ends the app
 // with it, which destroy releases.
 func (s *surface) setWindowDelegate() {
-	d := objc.ID(classWindowDelegate).Send(selAlloc).Send(sel("init"))
-	s.window.Send(selSetDelegate, d)
+	d := ffi.GetID(ffi.GetID(objc.ID(classWindowDelegate), selAlloc), sel("init"))
+	ffi.SendID(s.window, selSetDelegate, d)
 }
 
 // pasteInput returns the input that editor, a text view or the field
@@ -153,7 +154,7 @@ func pasteInput(editor objc.ID) *input {
 	if in := inputOf(editor); in != nil {
 		return in
 	}
-	return inputOf(editor.Send(sel("delegate")))
+	return inputOf(ffi.GetID(editor, sel("delegate")))
 }
 
 // pasteInto reports a paste into editor's input, and whether the editor
@@ -175,14 +176,14 @@ func pasted() *driver.PasteEvent {
 }
 
 func pasteFrom(pb objc.ID) *driver.PasteEvent {
-	p := &driver.PasteEvent{HTML: apple.GoString(pb.Send(sel("stringForType:"), apple.NSString("public.html"))),
-		Text: apple.GoString(pb.Send(sel("stringForType:"), apple.NSString(pasteboardText))),
+	p := &driver.PasteEvent{HTML: apple.GoString(ffi.GetIDOfID(pb, sel("stringForType:"), apple.NSString("public.html"))),
+		Text: apple.GoString(ffi.GetIDOfID(pb, sel("stringForType:"), apple.NSString(pasteboardText))),
 		URIs: fileURLs(pb)}
 	if len(p.URIs) > 0 {
 		return p // a file's icon is no image of the user's
 	}
 	// A PNG or TIFF representation may contain only the first frame of a GIF.
-	if data := apple.Bytes(pb.Send(sel("dataForType:"), apple.NSString("com.compuserve.gif"))); len(data) > 0 {
+	if data := apple.Bytes(ffi.GetIDOfID(pb, sel("dataForType:"), apple.NSString("com.compuserve.gif"))); len(data) > 0 {
 		p.Files = []driver.PastedFile{{MIME: "image/gif", Data: data}}
 		return p
 	}
@@ -190,7 +191,7 @@ func pasteFrom(pb objc.ID) *driver.PasteEvent {
 	if t == "" {
 		return p
 	}
-	data := apple.Bytes(pb.Send(sel("dataForType:"), apple.NSString(t)))
+	data := apple.Bytes(ffi.GetIDOfID(pb, sel("dataForType:"), apple.NSString(t)))
 	switch t {
 	case "public.png":
 		p.Files = []driver.PastedFile{{MIME: "image/png", Data: data}}
@@ -213,16 +214,15 @@ func (in *input) caretMoved() {
 	}
 	v := views[in.field]
 	e := in.editor()
-	if v == nil || e == 0 || v.native.Send(selWindow) == 0 {
+	if v == nil || e == 0 || ffi.GetID(v.native, selWindow) == 0 {
 		return
 	}
-	r := objc.Send[apple.NSRange](e, selSelectedRange)
-	screen := objc.Send[apple.CGRect](e, selFirstRectForRange,
-		apple.NSRange{Location: r.Location + r.Length}, unsafe.Pointer(nil))
+	r := ffi.GetRange(e, selSelectedRange)
+	screen := ffi.GetRectOfRangePtr(e, selFirstRectForRange, apple.NSRange{Location: r.Location + r.Length}, unsafe.Pointer(nil))
 	var at apple.CGRect
 	if screen.Size.Height > 0 {
-		w := objc.Send[apple.CGRect](v.native.Send(selWindow), sel("convertRectFromScreen:"), screen)
-		at = objc.Send[apple.CGRect](v.native, sel("convertRect:fromView:"), w, objc.ID(0))
+		w := ffi.GetRectOfRect(ffi.GetID(v.native, selWindow), sel("convertRectFromScreen:"), screen)
+		at = ffi.GetRectOfRectID(v.native, sel("convertRect:fromView:"), w, objc.ID(0))
 	}
 	in.fs.Dispatch(driver.Event{Kind: driver.EventCaretMove, ID: in.fs.ID,
 		Point: driver.Point{X: driver.Points(at.Origin.X), Y: driver.Points(at.Origin.Y)},

@@ -3,6 +3,7 @@
 package apple
 
 import (
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"slices"
 	"strings"
 )
@@ -38,8 +39,8 @@ func PasteboardTypes(name string) []string {
 	case "text/x-tex", "application/x-tex":
 		add("org.tug.tex")
 	}
-	if ut := UTType().Send(sel("typeWithMIMEType:"), NSString(base)); ut != 0 {
-		add(GoString(ut.Send(sel("identifier"))))
+	if ut := ffi.GetIDOfID(UTType(), sel("typeWithMIMEType:"), NSString(base)); ut != 0 {
+		add(GoString(ffi.GetID(ut, sel("identifier"))))
 	}
 	return out
 }

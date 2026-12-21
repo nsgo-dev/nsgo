@@ -10,6 +10,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // On iOS, tvOS and watchOS, where Go leaves it UTC, time.Local starts as the zone NSTimeZone says.
@@ -18,12 +19,12 @@ func TestTimeLocalStartsAsTheSystemsZone(t *testing.T) {
 		t.Skip("Go reads the zone itself on macOS")
 	}
 	withPool(func() {
-		tz := objc.ID(Class("NSTimeZone")).Send(sel("localTimeZone"))
-		if name := GoString(tz.Send(sel("name"))); time.Local.String() != name {
+		tz := ffi.GetID(objc.ID(Class("NSTimeZone")), sel("localTimeZone"))
+		if name := GoString(ffi.GetID(tz, sel("name"))); time.Local.String() != name {
 			t.Errorf("time.Local is %q, NSTimeZone's zone %q", time.Local, name)
 		}
-		if _, offset := time.Now().Zone(); offset != objc.Send[int](tz, sel("secondsFromGMT")) {
-			t.Errorf("time.Local is %d seconds east of UTC, NSTimeZone's zone %d", offset, objc.Send[int](tz, sel("secondsFromGMT")))
+		if _, offset := time.Now().Zone(); offset != ffi.GetInt(tz, sel("secondsFromGMT")) {
+			t.Errorf("time.Local is %d seconds east of UTC, NSTimeZone's zone %d", offset, ffi.GetInt(tz, sel("secondsFromGMT")))
 		}
 	})
 }
@@ -36,7 +37,7 @@ func TestTimeLocalFollowsAChangeOfZone(t *testing.T) {
 	purego.RegisterLibFunc(&setenv, libc, "setenv")
 	purego.RegisterLibFunc(&unsetenv, libc, "unsetenv")
 	nsTimeZone := objc.ID(Class("NSTimeZone"))
-	center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 	changed := Global(foundationPath, "NSSystemTimeZoneDidChangeNotification")
 	local := time.Local
 	tz, hadTZ := os.LookupEnv("TZ")
@@ -46,7 +47,7 @@ func TestTimeLocalFollowsAChangeOfZone(t *testing.T) {
 		} else {
 			unsetenv("TZ")
 		}
-		withPool(func() { nsTimeZone.Send(sel("resetSystemTimeZone")) })
+		withPool(func() { ffi.Send(nsTimeZone, sel("resetSystemTimeZone")) })
 		time.Local = local
 	})
 	instants := []time.Time{
@@ -58,15 +59,15 @@ func TestTimeLocalFollowsAChangeOfZone(t *testing.T) {
 	for _, name := range []string{"America/Nuuk", "Asia/Kathmandu", "Australia/Lord_Howe", "Europe/Dublin"} {
 		withPool(func() {
 			setenv("TZ", name, 1)
-			nsTimeZone.Send(sel("resetSystemTimeZone"))
-			center.Send(sel("postNotificationName:object:"), changed, objc.ID(0))
+			ffi.Send(nsTimeZone, sel("resetSystemTimeZone"))
+			ffi.SendIDID(center, sel("postNotificationName:object:"), changed, objc.ID(0))
 			if time.Local.String() != name {
 				t.Fatalf("after a change to %s, time.Local is %q", name, time.Local)
 			}
-			zone := nsTimeZone.Send(sel("localTimeZone"))
+			zone := ffi.GetID(nsTimeZone, sel("localTimeZone"))
 			for _, at := range instants {
-				date := objc.ID(Class("NSDate")).Send(sel("dateWithTimeIntervalSince1970:"), float64(at.Unix()))
-				want := objc.Send[int](zone, sel("secondsFromGMTForDate:"), date)
+				date := ffi.GetIDOfFloat(objc.ID(Class("NSDate")), sel("dateWithTimeIntervalSince1970:"), float64(at.Unix()))
+				want := ffi.GetIntOfID(zone, sel("secondsFromGMTForDate:"), date)
 				if _, got := at.In(time.Local).Zone(); got != want {
 					t.Errorf("%s at %v: time.Local is %d seconds east of UTC, NSTimeZone %d", name, at, got, want)
 				}

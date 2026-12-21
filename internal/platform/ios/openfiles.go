@@ -16,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -36,9 +37,9 @@ func importContextFiles(contexts objc.ID) {
 	var urls []objc.ID
 	if contexts != 0 {
 		apple.ForEach(contexts, func(context objc.ID) {
-			u := context.Send(sel("URL"))
-			if u != 0 && objc.Send[bool](u, sel("isFileURL")) {
-				urls = append(urls, u.Send(sel("retain")))
+			u := ffi.GetID(context, sel("URL"))
+			if u != 0 && ffi.GetBool(u, sel("isFileURL")) {
+				urls = append(urls, ffi.GetID(u, sel("retain")))
 			}
 		})
 	}
@@ -69,7 +70,7 @@ func importOpenedFiles() {
 		var paths []string
 		for _, u := range urls {
 			path, err := importOpenedFile(u)
-			u.Send(selRelease)
+			ffi.Send(u, selRelease)
 			if err != nil {
 				logging.Errorf("nsgo: import an opened document: %v", err)
 			} else {
@@ -98,33 +99,31 @@ func (s *surface) sendLaunchFiles() {
 func importOpenedFile(url objc.ID) (path string, err error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-	defer pool.Send(sel("drain"))
-	if scoped := objc.Send[bool](url, sel("startAccessingSecurityScopedResource")); scoped {
-		defer url.Send(sel("stopAccessingSecurityScopedResource"))
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+	defer ffi.Send(pool, sel("drain"))
+	if scoped := ffi.GetBool(url, sel("startAccessingSecurityScopedResource")); scoped {
+		defer ffi.Send(url, sel("stopAccessingSecurityScopedResource"))
 	}
-	name := apple.GoString(url.Send(sel("lastPathComponent")))
+	name := apple.GoString(ffi.GetID(url, sel("lastPathComponent")))
 	if name == "" || name == "." || name == ".." || filepath.Base(name) != name {
 		return "", errors.New("the opened document has no file name")
 	}
-	coordinator := objc.ID(apple.Class("NSFileCoordinator")).Send(selAlloc).
-		Send(sel("initWithFilePresenter:"), objc.ID(0))
+	coordinator := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSFileCoordinator")), selAlloc), sel("initWithFilePresenter:"), objc.ID(0))
 	if coordinator == 0 {
 		return "", errors.New("document coordination is unavailable")
 	}
-	defer coordinator.Send(selRelease)
+	defer ffi.Send(coordinator, selRelease)
 	accessor := objcblock.New(func(_ objc.Block, resolved objc.ID) {
-		path, err = copyOpenedFile(apple.GoString(resolved.Send(sel("path"))), name)
+		path, err = copyOpenedFile(apple.GoString(ffi.GetID(resolved, sel("path"))), name)
 	})
 	defer accessor.Release()
 	var nativeError objc.ID
-	coordinator.Send(sel("coordinateReadingItemAtURL:options:error:byAccessor:"),
-		url, uintptr(0), unsafe.Pointer(&nativeError), accessor)
+	ffi.SendIDUintptrPtrBlock(coordinator, sel("coordinateReadingItemAtURL:options:error:byAccessor:"), url, uintptr(0), unsafe.Pointer(&nativeError), accessor)
 	if nativeError != 0 {
 		if path != "" {
 			os.RemoveAll(filepath.Dir(path))
 		}
-		return "", fmt.Errorf("coordinate the document: %s", apple.GoString(nativeError.Send(sel("localizedDescription"))))
+		return "", fmt.Errorf("coordinate the document: %s", apple.GoString(ffi.GetID(nativeError, sel("localizedDescription"))))
 	}
 	if path == "" && err == nil {
 		err = errors.New("the document coordinator provided no file")

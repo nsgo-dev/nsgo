@@ -6,6 +6,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -13,11 +14,11 @@ import (
 func (s *surface) panelWindow() objc.ID {
 	w := s.window
 	if s.closed || w == 0 || s.kind == driver.SurfaceTrayIcon ||
-		!objc.Send[bool](w, sel("isVisible")) || objc.Send[bool](w, sel("isMiniaturized")) ||
-		objc.Send[bool](nsApp(), sel("isHidden")) {
+		!ffi.GetBool(w, sel("isVisible")) || ffi.GetBool(w, sel("isMiniaturized")) ||
+		ffi.GetBool(nsApp(), sel("isHidden")) {
 		return 0
 	}
-	f := objc.Send[apple.CGRect](w, selFrame)
+	f := ffi.GetRect(w, selFrame)
 	for _, screen := range screenFrames("frame") {
 		if min(f.Origin.X+f.Size.Width, screen.Origin.X+screen.Size.Width) > max(f.Origin.X, screen.Origin.X) &&
 			min(f.Origin.Y+f.Size.Height, screen.Origin.Y+screen.Size.Height) > max(f.Origin.Y, screen.Origin.Y) {
@@ -44,10 +45,10 @@ func (s *surface) beginFilePanel(panel objc.ID, answer func(int)) {
 	done := objcblock.New(func(_ objc.Block, response int) { complete(response) })
 	defer done.Release()
 	if window := s.panelWindow(); window != 0 {
-		panel.Send(sel("beginSheetModalForWindow:completionHandler:"), window, done)
+		ffi.SendIDBlock(panel, sel("beginSheetModalForWindow:completionHandler:"), window, done)
 	} else {
 		activateApp()
-		panel.Send(sel("beginWithCompletionHandler:"), done)
+		ffi.SendBlock(panel, sel("beginWithCompletionHandler:"), done)
 	}
 }
 
@@ -78,15 +79,15 @@ func queueStandaloneAlert(show func()) {
 // closeDialogs cancels only this surface's dialogs, including a standalone alert's modal loop; queued alerts observe closed before showing.
 func (s *surface) closeDialogs() {
 	for panel := range s.filePanels {
-		panel.Send(sel("cancel:"), objc.ID(0))
+		ffi.SendID(panel, sel("cancel:"), objc.ID(0))
 	}
 	for _, shown := range s.alerts {
-		window := shown.alert.Send(selWindow)
-		if parent := window.Send(sel("sheetParent")); parent != 0 {
-			parent.Send(sel("endSheet:returnCode:"), window, 0)
-		} else if nsApp().Send(sel("modalWindow")) == window {
-			nsApp().Send(sel("abortModal"))
-			window.Send(sel("orderOut:"), objc.ID(0))
+		window := ffi.GetID(shown.alert, selWindow)
+		if parent := ffi.GetID(window, sel("sheetParent")); parent != 0 {
+			ffi.SendIDInt(parent, sel("endSheet:returnCode:"), window, 0)
+		} else if ffi.GetID(nsApp(), sel("modalWindow")) == window {
+			ffi.Send(nsApp(), sel("abortModal"))
+			ffi.SendID(window, sel("orderOut:"), objc.ID(0))
 		}
 	}
 }

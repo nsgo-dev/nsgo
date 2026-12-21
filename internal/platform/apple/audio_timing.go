@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // scheduledAudioTime translates the Go clock's remaining interval to AVAudioTime's hardware host clock. Nil plays at the next opportunity.
@@ -21,17 +22,17 @@ func scheduledAudioTime(start time.Time) objc.ID {
 		return 0
 	}
 	now := machTime()
-	offset := objc.Send[uint64](class, sel("hostTimeForSeconds:"), delay.Seconds())
-	return class.Send(sel("timeWithHostTime:"), now+offset)
+	offset := uint64(ffi.GetUintOfFloat(class, sel("hostTimeForSeconds:"), delay.Seconds()))
+	return ffi.GetIDOfUint(class, sel("timeWithHostTime:"), uint(now+offset))
 }
 
 func (a *Audio) outputLatency() time.Duration {
-	node := a.audioEngine().Send(sel("outputNode"))
-	seconds := objc.Send[float64](node, sel("presentationLatency"))
+	node := ffi.GetID(a.audioEngine(), sel("outputNode"))
+	seconds := ffi.GetFloat(node, sel("presentationLatency"))
 	if seconds <= 0 && runtime.GOOS == "ios" {
 		// The session can describe the route before this engine starts.
-		session := objc.ID(Class("AVAudioSession")).Send(sel("sharedInstance"))
-		seconds = objc.Send[float64](session, sel("outputLatency"))
+		session := ffi.GetID(objc.ID(Class("AVAudioSession")), sel("sharedInstance"))
+		seconds = ffi.GetFloat(session, sel("outputLatency"))
 	}
 	if seconds > 0 && seconds < float64(math.MaxInt64)/float64(time.Second) {
 		return time.Duration(seconds * float64(time.Second))

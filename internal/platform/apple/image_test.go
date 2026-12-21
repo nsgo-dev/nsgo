@@ -26,6 +26,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
@@ -67,13 +68,13 @@ func TestDecodePointsPerPixel(t *testing.T) {
 
 // An image view shows pixels at once and swaps a new version in place, reporting no loads.
 func TestImageViewShowsPixelsInPlace(t *testing.T) {
-	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host.Send(selRelease)
+	host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host, selRelease)
 	iv := NewImageView(host)
 	defer iv.Close()
 	var events []driver.EventKind
 	iv.Dispatch = func(ev driver.Event) { events = append(events, ev.Kind) }
-	contents := func() uintptr { return objc.Send[uintptr](iv.picture, sel("contents")) }
+	contents := func() uintptr { return ffi.GetUintptr(iv.picture, sel("contents")) }
 	frame := image.NewRGBA(image.Rect(0, 0, 40, 20))
 	iv.Configure(&driver.ImageConfig{Source: driver.ImageSource{Pixels: frame, Version: 1}, ResizeMode: driver.Contain})
 	iv.Layout(CGSize{Width: 80, Height: 40})
@@ -490,8 +491,8 @@ func TestImageViewDecodedCacheHitAndEvents(t *testing.T) {
 	decodedCache.put(key, d)
 	d.release()
 
-	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host.Send(selRelease)
+	host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host, selRelease)
 	iv := NewImageView(host)
 	defer iv.Close()
 
@@ -502,7 +503,7 @@ func TestImageViewDecodedCacheHitAndEvents(t *testing.T) {
 	iv.Layout(CGSize{Width: 64, Height: 32})
 	iv.Start(2)
 
-	contents := objc.Send[uintptr](iv.picture, sel("contents"))
+	contents := ffi.GetUintptr(iv.picture, sel("contents"))
 	if contents == 0 {
 		t.Fatal("expected synchronous CGImage contents on cache hit")
 	}
@@ -899,8 +900,8 @@ func BenchmarkImageViewRecycleHotReload(b *testing.B) {
 		}
 	}
 
-	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host.Send(selRelease)
+	host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host, selRelease)
 	iv := NewImageView(host)
 	defer iv.Close()
 
@@ -930,7 +931,7 @@ func BenchmarkImageViewRecycleHotReload(b *testing.B) {
 		loaded = false
 		iv.Configure(&driver.ImageConfig{Source: srcs[i%nImages], ResizeMode: driver.Cover})
 		iv.Start(2)
-		if objc.Send[uintptr](iv.picture, sel("contents")) == 0 {
+		if ffi.GetUintptr(iv.picture, sel("contents")) == 0 {
 			blankFlashes++
 		}
 		for !loaded {
@@ -1002,8 +1003,8 @@ func TestImageViewFrameAnimationStability(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host.Send(selRelease)
+	host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host, selRelease)
 	iv := NewImageView(host)
 	defer iv.Close()
 
@@ -1030,13 +1031,13 @@ func TestImageViewFrameAnimationStability(t *testing.T) {
 		if layer == 0 {
 			return 0
 		}
-		return layer.Send(sel("animationForKey:"), NSString(frameAnimationKey))
+		return ffi.GetIDOfID(layer, sel("animationForKey:"), NSString(frameAnimationKey))
 	}
 	frameCount := func(anim objc.ID) int {
 		if anim == 0 {
 			return 0
 		}
-		return objc.Send[int](anim.Send(sel("values")), sel("count"))
+		return ffi.GetInt(ffi.GetID(anim, sel("values")), sel("count"))
 	}
 
 	gif4 := makeAnimatedGIF(t, 32, 32, 4)
@@ -1164,8 +1165,8 @@ func TestImageViewFrameAnimationStability(t *testing.T) {
 	}
 
 	// Close removes nsgoFrames on teardown.
-	host2 := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host2.Send(selRelease)
+	host2 := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host2, selRelease)
 	iv2 := NewImageView(host2)
 	dClose, err := decode(context.Background(), gif4, request{scale: 1, ratio: 1})
 	if err != nil {
@@ -1196,19 +1197,19 @@ func TestImageViewStillOptionAndCacheIsolation(t *testing.T) {
 		if layer == 0 {
 			return 0
 		}
-		return layer.Send(sel("animationForKey:"), NSString(frameAnimationKey))
+		return ffi.GetIDOfID(layer, sel("animationForKey:"), NSString(frameAnimationKey))
 	}
 	frameCount := func(anim objc.ID) int {
 		if anim == 0 {
 			return 0
 		}
-		return objc.Send[int](anim.Send(sel("values")), sel("count"))
+		return ffi.GetInt(ffi.GetID(anim, sel("values")), sel("count"))
 	}
 
 	gif4 := makeAnimatedGIF(t, 32, 32, 4)
 
-	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host.Send(selRelease)
+	host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host, selRelease)
 	iv := NewImageView(host)
 	defer iv.Close()
 
@@ -1284,8 +1285,8 @@ func TestImageViewStillOptionAndCacheIsolation(t *testing.T) {
 	}
 	fileSrc := driver.ImageSource{URI: "file://" + path}
 
-	hostStill := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer hostStill.Send(selRelease)
+	hostStill := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(hostStill, selRelease)
 	ivStill := NewImageView(hostStill)
 	defer ivStill.Close()
 	stillDone := false
@@ -1302,8 +1303,8 @@ func TestImageViewStillOptionAndCacheIsolation(t *testing.T) {
 		t.Fatal("still file view unexpectedly attached nsgoFrames")
 	}
 
-	hostAnim := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer hostAnim.Send(selRelease)
+	hostAnim := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(hostAnim, selRelease)
 	ivAnim := NewImageView(hostAnim)
 	defer ivAnim.Close()
 	animDone := false
@@ -1336,8 +1337,8 @@ func TestImageViewDecodesOneSizeAtATime(t *testing.T) {
 	if err := jpeg.Encode(&buf, pic, nil); err != nil {
 		t.Fatal(err)
 	}
-	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host.Send(selRelease)
+	host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host, selRelease)
 	iv := NewImageView(host)
 	defer iv.Close()
 	iv.Dispatch = func(driver.Event) {}
@@ -1428,7 +1429,7 @@ func TestImageViewDecodesInTheScreensSpace(t *testing.T) {
 		name  string
 		space uintptr
 	}{{"in P3", cgDisplayP3}, {"as decoded", 0}} {
-		host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
+		host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
 		iv := NewImageView(host)
 		loaded := false
 		iv.Dispatch = func(ev driver.Event) { loaded = loaded || ev.Kind == driver.EventLoadEnd }
@@ -1448,7 +1449,7 @@ func TestImageViewDecodesInTheScreensSpace(t *testing.T) {
 			t.Errorf("%s: shown in Display P3 = %v", c.name, inP3)
 		}
 		iv.Close()
-		host.Send(selRelease)
+		ffi.Send(host, selRelease)
 	}
 }
 
@@ -1488,8 +1489,8 @@ func TestInSpaceGuardsAndScreenSpaceLifecycle(t *testing.T) {
 	Release(converted)
 
 	// SetScreenSpace retains until replaced or closed, and ignores calls after Close.
-	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host.Send(selRelease)
+	host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host, selRelease)
 	iv := NewImageView(host)
 	iv.SetScreenSpace(cgDisplayP3)
 	if iv.space != cgDisplayP3 {
@@ -1552,8 +1553,8 @@ func TestImageViewZeroBoundsProbe(t *testing.T) {
 	})
 
 	pngData := makePNGBytes(t, 512, 512, false)
-	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host.Send(selRelease)
+	host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host, selRelease)
 	iv := NewImageView(host)
 	defer iv.Close()
 
@@ -1645,8 +1646,8 @@ func TestImageViewInitialLoadOutgrownRedecode(t *testing.T) {
 	})
 
 	pngData := makePNGBytes(t, 512, 512, false)
-	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host.Send(selRelease)
+	host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host, selRelease)
 
 	waitForWidth := func(t *testing.T, iv *ImageView, want int) {
 		t.Helper()
@@ -1699,8 +1700,8 @@ func TestImageViewDataSourceCacheDeduplication(t *testing.T) {
 	})
 
 	png16 := makePNGBytes(t, 512, 512, true)
-	host := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	defer host.Send(selRelease)
+	host := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	defer ffi.Send(host, selRelease)
 
 	const count = 6
 	views := make([]*ImageView, count)

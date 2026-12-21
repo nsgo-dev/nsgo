@@ -2,7 +2,10 @@
 
 package ios
 
-import "github.com/nsgo-dev/nsgo/internal/platform/apple"
+import (
+	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
+)
 
 // TabBadgeForTest reads the tab's identity, badge and assigned accessibility value from UIKit.
 func TabBadgeForTest(index int) (item uintptr, badge, value string) {
@@ -13,8 +16,8 @@ func TabBadgeForTest(index int) (item uintptr, badge, value string) {
 			}
 			it := bar.items[index]
 			item = uintptr(it)
-			badge = apple.GoString(it.Send(sel("badgeValue")))
-			value = apple.GoString(it.Send(sel("accessibilityValue")))
+			badge = apple.GoString(ffi.GetID(it, sel("badgeValue")))
+			value = apple.GoString(ffi.GetID(it, sel("accessibilityValue")))
 			return
 		}
 	})
@@ -30,9 +33,9 @@ func TabItemForTest(index int) (item uintptr, title, label string, selected bool
 			}
 			it := bar.items[index]
 			item = uintptr(it)
-			title = apple.GoString(it.Send(sel("title")))
-			label = apple.GoString(it.Send(sel("accessibilityLabel")))
-			selected = bar.bar != 0 && bar.bar.Send(sel("selectedItem")) == it
+			title = apple.GoString(ffi.GetID(it, sel("title")))
+			label = apple.GoString(ffi.GetID(it, sel("accessibilityLabel")))
+			selected = bar.bar != 0 && ffi.GetID(bar.bar, sel("selectedItem")) == it
 			return
 		}
 	})

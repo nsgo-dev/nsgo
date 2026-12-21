@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const (
@@ -67,12 +68,12 @@ func ensureToolbarSearchClass() {
 				}
 			}},
 			{Cmd: sel("controlTextDidChange:"), Fn: func(_ objc.ID, _ objc.SEL, notif objc.ID) {
-				field := notif.Send(sel("object"))
+				field := ffi.GetID(notif, sel("object"))
 				s := toolbarSearchByField[field]
 				if s == nil || s.toolbarSearch == nil || s.toolbarSearch.syncing || s.toolbarSearch.activeID == 0 {
 					return
 				}
-				text := apple.GoString(field.Send(sel("stringValue")))
+				text := apple.GoString(ffi.GetID(field, sel("stringValue")))
 				s.engine.Dispatch(driver.Event{
 					Kind:  driver.EventScreenSearch,
 					ID:    s.toolbarSearch.activeID,
@@ -98,7 +99,7 @@ func ensureToolbarSearchClass() {
 				}
 				switch command {
 				case selToolbarInsertNewline:
-					text := apple.GoString(control.Send(sel("stringValue")))
+					text := apple.GoString(ffi.GetID(control, sel("stringValue")))
 					s.engine.Dispatch(driver.Event{
 						Kind:  driver.EventScreenSearch,
 						ID:    s.toolbarSearch.activeID,
@@ -109,10 +110,10 @@ func ensureToolbarSearchClass() {
 				case selToolbarCancelOp:
 					ts := s.toolbarSearch
 					ts.syncing = true
-					control.Send(selToolbarSetStringValue, apple.NSString(""))
+					ffi.SendID(control, selToolbarSetStringValue, apple.NSString(""))
 					ts.syncing = false
 					if s.window != 0 {
-						s.window.Send(sel("makeFirstResponder:"), objc.ID(0))
+						ffi.SendID(s.window, sel("makeFirstResponder:"), objc.ID(0))
 					}
 					s.engine.Dispatch(driver.Event{
 						Kind:  driver.EventScreenSearch,
@@ -128,7 +129,7 @@ func ensureToolbarSearchClass() {
 				if s == nil || s.toolbarSearch == nil || s.toolbarSearch.syncing || s.toolbarSearch.activeID == 0 {
 					return
 				}
-				idx := objc.Send[int](sender, sel("selectedSegment"))
+				idx := ffi.GetInt(sender, sel("selectedSegment"))
 				if idx < 0 {
 					return
 				}
@@ -144,13 +145,13 @@ func ensureToolbarSearchClass() {
 }
 
 func toolbarIdentifiers(s *surface) objc.ID {
-	arr := objc.ID(apple.Class("NSMutableArray")).Send(selNew)
-	arr.Send(sel("addObject:"), apple.NSString(toolbarFlexSpaceItemID))
+	arr := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), selNew)
+	ffi.SendID(arr, sel("addObject:"), apple.NSString(toolbarFlexSpaceItemID))
 	if s != nil && s.toolbarSearch != nil && s.toolbarSearch.hasScopeItem {
-		arr.Send(sel("addObject:"), apple.NSString(toolbarScopesItemID))
+		ffi.SendID(arr, sel("addObject:"), apple.NSString(toolbarScopesItemID))
 	}
-	arr.Send(sel("addObject:"), apple.NSString(toolbarSearchItemID))
-	arr.Send(sel("autorelease"))
+	ffi.SendID(arr, sel("addObject:"), apple.NSString(toolbarSearchItemID))
+	ffi.Send(arr, sel("autorelease"))
 	return arr
 }
 
@@ -239,36 +240,36 @@ func (s *surface) syncWindowSearch() {
 		ts.hasScopeItem = wantScopes
 		if wantScopes {
 			// Insert scope control right before the search item (index 1, after flexible space).
-			ts.toolbar.Send(sel("insertItemWithItemIdentifier:atIndex:"), apple.NSString(toolbarScopesItemID), 1)
+			ffi.SendIDInt(ts.toolbar, sel("insertItemWithItemIdentifier:atIndex:"), apple.NSString(toolbarScopesItemID), 1)
 		} else {
-			ts.toolbar.Send(sel("removeItemAtIndex:"), 1)
+			ffi.SendInt(ts.toolbar, sel("removeItemAtIndex:"), 1)
 		}
 	}
 	field := ts.searchField
 	if ts.applied == nil || ts.applied.Placeholder != cfg.Placeholder {
-		field.Send(sel("setPlaceholderString:"), apple.NSString(cfg.Placeholder))
+		ffi.SendID(field, sel("setPlaceholderString:"), apple.NSString(cfg.Placeholder))
 	}
 	if ts.applied == nil || ts.applied.TestID != cfg.TestID {
-		field.Send(sel("setAccessibilityIdentifier:"), apple.NSString(cfg.TestID))
+		ffi.SendID(field, sel("setAccessibilityIdentifier:"), apple.NSString(cfg.TestID))
 	}
-	if apple.GoString(field.Send(sel("stringValue"))) != cfg.Text {
+	if apple.GoString(ffi.GetID(field, sel("stringValue"))) != cfg.Text {
 		ts.syncing = true
-		field.Send(selToolbarSetStringValue, apple.NSString(cfg.Text))
+		ffi.SendID(field, selToolbarSetStringValue, apple.NSString(cfg.Text))
 		ts.syncing = false
 	}
 	if wantScopes {
 		seg := ts.scopeControl
 		if ts.applied == nil || !slices.Equal(ts.applied.Scopes, cfg.Scopes) {
-			seg.Send(sel("setSegmentCount:"), len(cfg.Scopes))
+			ffi.SendInt(seg, sel("setSegmentCount:"), len(cfg.Scopes))
 			for i, title := range cfg.Scopes {
-				seg.Send(sel("setLabel:forSegment:"), apple.NSString(title), i)
+				ffi.SendIDInt(seg, sel("setLabel:forSegment:"), apple.NSString(title), i)
 			}
-			seg.Send(sel("sizeToFit"))
+			ffi.Send(seg, sel("sizeToFit"))
 		}
 		if idx := clampMacSearchScope(cfg.SelectedScope, cfg.Scopes); idx >= 0 {
-			if objc.Send[int](seg, sel("selectedSegment")) != idx {
+			if ffi.GetInt(seg, sel("selectedSegment")) != idx {
 				ts.syncing = true
-				seg.Send(sel("setSelectedSegment:"), idx)
+				ffi.SendInt(seg, sel("setSelectedSegment:"), idx)
 				ts.syncing = false
 			}
 		}
@@ -282,20 +283,20 @@ func (s *surface) createWindowToolbarSearch(withScopes bool) *windowToolbarSearc
 		return nil
 	}
 	ensureToolbarSearchClass()
-	deleg := objc.ID(classToolbarSearchDeleg).Send(selNew)
-	searchItem := objc.ID(searchClass).Send(selAlloc).Send(sel("initWithItemIdentifier:"), apple.NSString(toolbarSearchItemID))
-	field := searchItem.Send(sel("searchField"))
-	field.Send(sel("setDelegate:"), deleg)
-	field.Send(sel("setSendsSearchStringImmediately:"), true)
-	field.Send(sel("setSendsWholeSearchString:"), false)
+	deleg := ffi.GetID(objc.ID(classToolbarSearchDeleg), selNew)
+	searchItem := ffi.GetIDOfID(ffi.GetID(objc.ID(searchClass), selAlloc), sel("initWithItemIdentifier:"), apple.NSString(toolbarSearchItemID))
+	field := ffi.GetID(searchItem, sel("searchField"))
+	ffi.SendID(field, sel("setDelegate:"), deleg)
+	ffi.SendBool(field, sel("setSendsSearchStringImmediately:"), true)
+	ffi.SendBool(field, sel("setSendsWholeSearchString:"), false)
 
-	seg := objc.ID(apple.Class("NSSegmentedControl")).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 120, 24))
+	seg := ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("NSSegmentedControl")), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 120, 24))
 	const selectOne = 0
-	seg.Send(sel("setTrackingMode:"), selectOne)
-	seg.Send(sel("setTarget:"), deleg)
-	seg.Send(sel("setAction:"), selToolbarScopeChanged)
-	scopeItem := objc.ID(apple.Class("NSToolbarItem")).Send(selAlloc).Send(sel("initWithItemIdentifier:"), apple.NSString(toolbarScopesItemID))
-	scopeItem.Send(sel("setView:"), seg)
+	ffi.SendInt(seg, sel("setTrackingMode:"), selectOne)
+	ffi.SendID(seg, sel("setTarget:"), deleg)
+	ffi.SendSel(seg, sel("setAction:"), selToolbarScopeChanged)
+	scopeItem := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSToolbarItem")), selAlloc), sel("initWithItemIdentifier:"), apple.NSString(toolbarScopesItemID))
+	ffi.SendID(scopeItem, sel("setView:"), seg)
 
 	ts := &windowToolbarSearch{
 		delegate:     deleg,
@@ -309,18 +310,18 @@ func (s *surface) createWindowToolbarSearch(withScopes bool) *windowToolbarSearc
 	toolbarSearchByDelegate[deleg] = s
 	toolbarSearchByField[field] = s
 
-	tb := objc.ID(apple.Class("NSToolbar")).Send(selAlloc).Send(sel("initWithIdentifier:"), apple.NSString(toolbarIdentifier))
+	tb := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSToolbar")), selAlloc), sel("initWithIdentifier:"), apple.NSString(toolbarIdentifier))
 	const displayModeIconOnly = 2
-	tb.Send(sel("setDisplayMode:"), displayModeIconOnly)
-	tb.Send(sel("setAllowsUserCustomization:"), false)
-	tb.Send(sel("setAutosavesConfiguration:"), false)
-	tb.Send(sel("setDelegate:"), deleg)
+	ffi.SendInt(tb, sel("setDisplayMode:"), displayModeIconOnly)
+	ffi.SendBool(tb, sel("setAllowsUserCustomization:"), false)
+	ffi.SendBool(tb, sel("setAutosavesConfiguration:"), false)
+	ffi.SendID(tb, sel("setDelegate:"), deleg)
 	ts.toolbar = tb
 
-	s.window.Send(sel("setToolbar:"), tb)
-	if apple.MsgBool(s.window, sel("respondsToSelector:"), uintptr(sel("setToolbarStyle:"))) {
+	ffi.SendID(s.window, sel("setToolbar:"), tb)
+	if ffi.GetBoolOfUintptr(s.window, sel("respondsToSelector:"), uintptr(sel("setToolbarStyle:"))) {
 		const toolbarStyleUnified = 3
-		s.window.Send(sel("setToolbarStyle:"), toolbarStyleUnified)
+		ffi.SendInt(s.window, sel("setToolbarStyle:"), toolbarStyleUnified)
 	}
 	return ts
 }
@@ -333,28 +334,28 @@ func (s *surface) clearWindowSearch() {
 	}
 	s.toolbarSearch = nil
 	if s.window != 0 {
-		s.window.Send(sel("setToolbar:"), objc.ID(0))
+		ffi.SendID(s.window, sel("setToolbar:"), objc.ID(0))
 	}
 	if ts.searchField != 0 {
 		delete(toolbarSearchByField, ts.searchField)
-		ts.searchField.Send(sel("setDelegate:"), objc.ID(0))
+		ffi.SendID(ts.searchField, sel("setDelegate:"), objc.ID(0))
 	}
 	if ts.scopeControl != 0 {
-		ts.scopeControl.Send(sel("setTarget:"), objc.ID(0))
-		ts.scopeControl.Send(selRelease)
+		ffi.SendID(ts.scopeControl, sel("setTarget:"), objc.ID(0))
+		ffi.Send(ts.scopeControl, selRelease)
 	}
 	if ts.scopeItem != 0 {
-		ts.scopeItem.Send(selRelease)
+		ffi.Send(ts.scopeItem, selRelease)
 	}
 	if ts.searchItem != 0 {
-		ts.searchItem.Send(selRelease)
+		ffi.Send(ts.searchItem, selRelease)
 	}
 	if ts.toolbar != 0 {
-		ts.toolbar.Send(sel("setDelegate:"), objc.ID(0))
-		ts.toolbar.Send(selRelease)
+		ffi.SendID(ts.toolbar, sel("setDelegate:"), objc.ID(0))
+		ffi.Send(ts.toolbar, selRelease)
 	}
 	if ts.delegate != 0 {
 		delete(toolbarSearchByDelegate, ts.delegate)
-		ts.delegate.Send(selRelease)
+		ffi.Send(ts.delegate, selRelease)
 	}
 }

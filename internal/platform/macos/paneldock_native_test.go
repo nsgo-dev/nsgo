@@ -13,14 +13,15 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Read real NSPanel frames after app commands, including content resizing.
 func TestEdgeDockedPanelUsesNativeScreenFrames(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		all := displays()
 		if len(all) == 0 {
 			t.Skip("no native display")
@@ -59,8 +60,8 @@ func TestEdgeDockedPanelUsesNativeScreenFrames(t *testing.T) {
 				if time.Now().After(deadline) {
 					return false
 				}
-				until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-				objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runMode:beforeDate:"), apple.NSString("kCFRunLoopDefaultMode"), until)
+				until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+				ffi.SendIDID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runMode:beforeDate:"), apple.NSString("kCFRunLoopDefaultMode"), until)
 			}
 		}
 		for _, c := range cases {
@@ -85,14 +86,14 @@ func TestEdgeDockedPanelUsesNativeScreenFrames(t *testing.T) {
 				if !settle(func() bool {
 					// The screens as they are now: a runner's Dock and menu bar settle their sizes while the test runs, and the panel follows the visible frame they leave.
 					want, _ = driver.DockWindow(driver.Size{Width: driver.Points(width), Height: driver.Points(height)}, displays(), c.dock)
-					frame = objc.Send[apple.CGRect](panel.window, sel("frame"))
+					frame = ffi.GetRect(panel.window, sel("frame"))
 					main := screenFrames("frame")[0]
 					x, y := frame.Origin.X-main.Origin.X, main.Origin.Y+main.Size.Height-frame.Origin.Y-frame.Size.Height
-					return objc.Send[bool](panel.window, sel("isVisible")) && math.Abs(x-float64(want.X)) <= 1 && math.Abs(y-float64(want.Y)) <= 1 && frame.Size.Width == width && frame.Size.Height == height
+					return ffi.GetBool(panel.window, sel("isVisible")) && math.Abs(x-float64(want.X)) <= 1 && math.Abs(y-float64(want.Y)) <= 1 && frame.Size.Width == width && frame.Size.Height == height
 				}) {
-					t.Fatalf("%s native frame%+v visible%v, want desktop%+v", title, frame, objc.Send[bool](panel.window, sel("isVisible")), want)
+					t.Fatalf("%s native frame%+v visible%v, want desktop%+v", title, frame, ffi.GetBool(panel.window, sel("isVisible")), want)
 				}
-				if objc.Send[bool](panel.window, sel("isKeyWindow")) || objc.Send[bool](panel.window, sel("canBecomeKeyWindow")) {
+				if ffi.GetBool(panel.window, sel("isKeyWindow")) || ffi.GetBool(panel.window, sel("canBecomeKeyWindow")) {
 					t.Errorf("%s became a key panel", title)
 				}
 			}
@@ -106,9 +107,9 @@ func TestEdgeDockedPanelUsesNativeScreenFrames(t *testing.T) {
 					env.ReduceMotion = false
 					return env
 				}
-				before := objc.Send[apple.CGRect](panel.window, sel("frame"))
+				before := ffi.GetRect(panel.window, sel("frame"))
 				panel.command(&driver.WindowCommand{Action: driver.WindowFitSize, Frame: driver.WindowFrame{Width: 150, Height: 64, Animated: true}})
-				if got := objc.Send[apple.CGRect](panel.window, sel("frame")); got != before {
+				if got := ffi.GetRect(panel.window, sel("frame")); got != before {
 					t.Fatalf("%s animated fit moved the panel before its first frame: %+v to %+v", title, before, got)
 				}
 				panel.stepPanelFrame(time.Now().Add(200 * time.Millisecond))
@@ -117,14 +118,14 @@ func TestEdgeDockedPanelUsesNativeScreenFrames(t *testing.T) {
 				check(80, 40)
 			}
 			c.cx.Post(c.panel.Hide)
-			if !settle(func() bool { return !objc.Send[bool](panel.window, sel("isVisible")) }) {
+			if !settle(func() bool { return !ffi.GetBool(panel.window, sel("isVisible")) }) {
 				t.Fatal("the native panel stayed visible after Hide")
 			}
 			c.cx.Post(c.panel.Show)
 			check(80, 40)
 			panel.dock.Display = "nsgo-test-missing-output"
 			c.cx.Post(c.panel.Show)
-			if !settle(func() bool { return !objc.Send[bool](panel.window, sel("isVisible")) }) {
+			if !settle(func() bool { return !ffi.GetBool(panel.window, sel("isVisible")) }) {
 				t.Error("a panel on an unavailable output stayed visible")
 			}
 		}

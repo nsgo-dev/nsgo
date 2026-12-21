@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // headlessGPU is a Metal device of no view, which gpu.HardwareRenderer draws with. It runs frames as a GPU view's layer does, on a render goroutine and a command queue of its own, into a surface texture it never presents.
@@ -35,9 +36,9 @@ func newGPUHeadless(cfg driver.GPUViewConfig, width, height int, emit func(*driv
 	if dev == 0 {
 		return nil, errors.New("this machine has no Metal device")
 	}
-	queue := dev.Send(sel("newCommandQueue"))
+	queue := ffi.GetID(dev, sel("newCommandQueue"))
 	if queue == 0 {
-		dev.Send(selRelease)
+		ffi.Send(dev, selRelease)
 		return nil, errors.New("Metal could not make a command queue")
 	}
 	if cfg.SampleCount != 4 {

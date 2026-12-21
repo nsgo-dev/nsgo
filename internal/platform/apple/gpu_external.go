@@ -9,6 +9,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Importing IOSurfaces and the CVPixelBuffers they back, such as VideoToolbox's frames, as textures (gpu.ExternalIOSurface, #2740).
@@ -136,15 +137,15 @@ func importTexture(dev objc.ID, ext *driver.GPUExternalTextureDesc) (objc.ID, er
 	if w != ext.Width || h != ext.Height {
 		return 0, fmt.Errorf("metal: plane %d of the imported IOSurface is %dx%d, not %dx%d", ext.Plane, w, h, ext.Width, ext.Height)
 	}
-	d := objc.ID(Class("MTLTextureDescriptor")).Send(selNew)
-	defer d.Send(selRelease)
-	d.Send(sel("setTextureType:"), uint(mtlTextureType2D))
-	d.Send(sel("setPixelFormat:"), gpuPixelFormat(ext.Format))
-	d.Send(sel("setWidth:"), uint(w))
-	d.Send(sel("setHeight:"), uint(h))
-	d.Send(sel("setUsage:"), uint(mtlTextureUsageShaderRead))
+	d := ffi.GetID(objc.ID(Class("MTLTextureDescriptor")), selNew)
+	defer ffi.Send(d, selRelease)
+	ffi.SendUint(d, sel("setTextureType:"), uint(mtlTextureType2D))
+	ffi.SendUint(d, sel("setPixelFormat:"), gpuPixelFormat(ext.Format))
+	ffi.SendUint(d, sel("setWidth:"), uint(w))
+	ffi.SendUint(d, sel("setHeight:"), uint(h))
+	ffi.SendUint(d, sel("setUsage:"), uint(mtlTextureUsageShaderRead))
 	// The descriptor keeps its default storage mode, managed on macOS and shared on iOS, which IOSurface textures need.
-	t := dev.Send(sel("newTextureWithDescriptor:iosurface:plane:"), d, surface, uint(ext.Plane))
+	t := ffi.GetIDOfIDUintptrUint(dev, sel("newTextureWithDescriptor:iosurface:plane:"), d, surface, uint(ext.Plane))
 	if t == 0 {
 		return 0, fmt.Errorf("metal: no texture could be made of plane %d of the imported IOSurface", ext.Plane)
 	}

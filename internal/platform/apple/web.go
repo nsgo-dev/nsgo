@@ -21,6 +21,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
 
@@ -114,25 +115,25 @@ func loadWebKit() {
 			if w.loading == navigation {
 				w.loading = 0
 			}
-			domain := GoString(err.Send(sel("domain")))
-			code := objc.Send[int](err, sel("code"))
+			domain := GoString(ffi.GetID(err, sel("domain")))
+			code := ffi.GetInt(err, sel("code"))
 			// WebKit reports an intentional stop or policy interruption as a failed navigation. They are control flow, not page errors.
 			if appleWebCancellation(domain, code) {
 				return
 			}
-			info := err.Send(sel("userInfo"))
+			info := ffi.GetID(err, sel("userInfo"))
 			// NSURLErrorFailingURLStringErrorKey, else NSURLErrorFailingURLErrorKey.
-			url := GoString(info.Send(sel("objectForKey:"), NSString("NSErrorFailingURLStringKey")))
+			url := GoString(ffi.GetIDOfID(info, sel("objectForKey:"), NSString("NSErrorFailingURLStringKey")))
 			if url == "" {
-				url = GoString(info.Send(sel("objectForKey:"), NSString("NSErrorFailingURLKey")).Send(sel("absoluteString")))
+				url = GoString(ffi.GetID(ffi.GetIDOfID(info, sel("objectForKey:"), NSString("NSErrorFailingURLKey")), sel("absoluteString")))
 			}
-			w.Dispatch(driver.Event{Kind: driver.EventError, Text: GoString(err.Send(sel("localizedDescription"))),
+			w.Dispatch(driver.Event{Kind: driver.EventError, Text: GoString(ffi.GetID(err, sel("localizedDescription"))),
 				Data: &driver.WebFailure{Domain: domain, Code: code}, Navigation: &driver.WebNavigation{URL: url}})
 		}
 	}
 	var protocols []*objc.Protocol
 	for _, name := range []string{"WKNavigationDelegate", "WKUIDelegate", "WKScriptMessageHandler", "WKDownloadDelegate", "WKURLSchemeHandler"} {
-		if p := objc.GetProtocol(name); p != nil {
+		if p := ffi.GetProtocol(name); p != nil {
 			protocols = append(protocols, p)
 		}
 	}
@@ -184,10 +185,10 @@ func loadWebKit() {
 					if w.terminated {
 						return
 					}
-					body := message.Send(sel("body"))
-					frame := message.Send(sel("frameInfo"))
-					w.Dispatch(driver.Event{Kind: driver.EventMessage, Text: GoString(body.Send(sel("description"))),
-						Origin: frameOrigin(frame), URL: frameURL(frame), MainFrame: objc.Send[bool](frame, sel("isMainFrame"))})
+					body := ffi.GetID(message, sel("body"))
+					frame := ffi.GetID(message, sel("frameInfo"))
+					w.Dispatch(driver.Event{Kind: driver.EventMessage, Text: GoString(ffi.GetID(body, sel("description"))),
+						Origin: frameOrigin(frame), URL: frameURL(frame), MainFrame: ffi.GetBool(frame, sel("isMainFrame"))})
 				}
 			}},
 			{Cmd: sel("webView:startURLSchemeTask:"), Fn: func(self objc.ID, _ objc.SEL, _, task objc.ID) {
@@ -195,25 +196,25 @@ func loadWebKit() {
 				if w == nil || task == 0 {
 					return
 				}
-				u := task.Send(sel("request")).Send(sel("URL"))
-				raw := GoString(u.Send(sel("absoluteString")))
-				name := strings.ToLower(GoString(u.Send(sel("scheme"))))
+				u := ffi.GetID(ffi.GetID(task, sel("request")), sel("URL"))
+				raw := GoString(ffi.GetID(u, sel("absoluteString")))
+				name := strings.ToLower(GoString(ffi.GetID(u, sel("scheme"))))
 				handler := w.config.SchemeHandlers[name]
 				if handler == nil {
-					task.Send(sel("didFinish"))
+					ffi.Send(task, sel("didFinish"))
 					return
 				}
 				request := &driver.WebSchemeRequest{URL: raw}
-				req := task.Send(sel("request"))
-				request.Method = GoString(req.Send(sel("HTTPMethod")))
-				if fields := req.Send(sel("allHTTPHeaderFields")); fields != 0 {
-					keys := fields.Send(sel("allKeys"))
-					for i := range objc.Send[uint](keys, sel("count")) {
-						k := keys.Send(sel("objectAtIndex:"), i)
+				req := ffi.GetID(task, sel("request"))
+				request.Method = GoString(ffi.GetID(req, sel("HTTPMethod")))
+				if fields := ffi.GetID(req, sel("allHTTPHeaderFields")); fields != 0 {
+					keys := ffi.GetID(fields, sel("allKeys"))
+					for i := range ffi.GetUint(keys, sel("count")) {
+						k := ffi.GetIDOfUint(keys, sel("objectAtIndex:"), i)
 						if request.Headers == nil {
 							request.Headers = map[string]string{}
 						}
-						request.Headers[GoString(k)] = GoString(fields.Send(sel("objectForKey:"), k))
+						request.Headers[GoString(k)] = GoString(ffi.GetIDOfID(fields, sel("objectForKey:"), k))
 					}
 				}
 				resp := handler(request)
@@ -229,31 +230,29 @@ func loadWebKit() {
 				}
 				// A request is answered as HTTP (NSHTTPURLResponse), whose
 				// status and headers the page's fetches see.
-				fields := objc.ID(Class("NSMutableDictionary")).Send(sel("dictionary"))
+				fields := ffi.GetID(objc.ID(Class("NSMutableDictionary")), sel("dictionary"))
 				contentType := resp.Header("Content-Type")
 				if contentType == "" {
-					contentType = driver.WebMIME(GoString(u.Send(sel("path"))), body)
+					contentType = driver.WebMIME(GoString(ffi.GetID(u, sel("path"))), body)
 				}
-				fields.Send(sel("setObject:forKey:"), NSString(contentType), NSString("Content-Type"))
+				ffi.SendIDID(fields, sel("setObject:forKey:"), NSString(contentType), NSString("Content-Type"))
 				if resp != nil {
 					for k, v := range resp.Headers {
 						if !strings.EqualFold(k, "Content-Type") {
-							fields.Send(sel("setObject:forKey:"), NSString(v), NSString(k))
+							ffi.SendIDID(fields, sel("setObject:forKey:"), NSString(v), NSString(k))
 						}
 					}
 				}
-				response := objc.ID(Class("NSHTTPURLResponse")).Send(sel("alloc")).Send(
-					sel("initWithURL:statusCode:HTTPVersion:headerFields:"), u,
-					status, NSString("HTTP/1.1"), fields)
-				task.Send(sel("didReceiveResponse:"), response)
-				response.Send(sel("release"))
+				response := ffi.GetIDOfIDIntIDID(ffi.GetID(objc.ID(Class("NSHTTPURLResponse")), sel("alloc")), sel("initWithURL:statusCode:HTTPVersion:headerFields:"), u, int(status), NSString("HTTP/1.1"), fields)
+				ffi.SendID(task, sel("didReceiveResponse:"), response)
+				ffi.Send(response, sel("release"))
 				var ptr unsafe.Pointer
 				if len(body) > 0 {
 					ptr = unsafe.Pointer(&body[0])
 				}
-				data := objc.ID(Class("NSData")).Send(sel("dataWithBytes:length:"), ptr, uintptr(len(body)))
-				task.Send(sel("didReceiveData:"), data)
-				task.Send(sel("didFinish"))
+				data := ffi.GetIDOfPtrUintptr(objc.ID(Class("NSData")), sel("dataWithBytes:length:"), ptr, uintptr(len(body)))
+				ffi.SendID(task, sel("didReceiveData:"), data)
+				ffi.Send(task, sel("didFinish"))
 			}},
 			{Cmd: sel("webView:stopURLSchemeTask:"), Fn: func(objc.ID, objc.SEL, objc.ID, objc.ID) {}},
 			{Cmd: sel("webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:"), Fn: appleWebOpenWindow},
@@ -278,11 +277,11 @@ func loadWebKit() {
 				// A restricted view's page goes only where its config
 				// allows at the top level; a new window's has no frame.
 				if w := webHandlers[self]; w != nil {
-					frame := action.Send(sel("targetFrame"))
-					if frame == 0 || objc.Send[bool](frame, sel("isMainFrame")) {
-						url := GoString(action.Send(sel("request")).Send(sel("URL")).Send(sel("absoluteString")))
+					frame := ffi.GetID(action, sel("targetFrame"))
+					if frame == 0 || ffi.GetBool(frame, sel("isMainFrame")) {
+						url := GoString(ffi.GetID(ffi.GetID(ffi.GetID(action, sel("request")), sel("URL")), sel("absoluteString")))
 						// The app's source loads in the main frame, so a new window's action is the page's.
-						kind := objc.Send[int](action, sel("navigationType"))
+						kind := ffi.GetInt(action, sel("navigationType"))
 						const other, backForward, reload = -1, 2, 3 // WKNavigationType
 						// A stale reload's policy callback must not consume a superseding load's grant.
 						if frame != 0 && w.ownNavigation && w.ownKind == other && kind == reload {
@@ -298,7 +297,7 @@ func loadWebKit() {
 							item := w.currentHistory()
 							// A reload, the page's own included, loads the current entry again; which entry a page's back-forward action goes to WebKit does not say, so only the app's history commands grant those.
 							own = kind == reload && w.ownHistory[item] != nil &&
-								url == GoString(item.Send(sel("URL")).Send(sel("absoluteString")))
+								url == GoString(ffi.GetID(ffi.GetID(item, sel("URL")), sel("absoluteString")))
 							if own {
 								w.pageSource = *w.ownHistory[item]
 							}
@@ -329,7 +328,7 @@ func loadWebKit() {
 					}
 				}
 				if w := webHandlers[self]; w != nil && w.config.DownloadDir != "" &&
-					objc.Send[bool](action, sel("respondsToSelector:"), sel("shouldPerformDownload")) && objc.Send[bool](action, sel("shouldPerformDownload")) {
+					ffi.GetBoolOfSel(action, sel("respondsToSelector:"), sel("shouldPerformDownload")) && ffi.GetBool(action, sel("shouldPerformDownload")) {
 					policy = download
 				}
 				CallBlock(decide, policy)
@@ -337,8 +336,8 @@ func loadWebKit() {
 			{Cmd: sel("webView:decidePolicyForNavigationResponse:decisionHandler:"), Fn: func(self objc.ID, _ objc.SEL, _, response, decide objc.ID) {
 				const allow, download = 1, 2 // WKNavigationResponsePolicy
 				policy := uintptr(allow)
-				if w := webHandlers[self]; w != nil && w.config.DownloadDir != "" && objc.Send[bool](response, sel("isForMainFrame")) &&
-					(!objc.Send[bool](response, sel("canShowMIMEType")) || attachment(response.Send(sel("response")))) {
+				if w := webHandlers[self]; w != nil && w.config.DownloadDir != "" && ffi.GetBool(response, sel("isForMainFrame")) &&
+					(!ffi.GetBool(response, sel("canShowMIMEType")) || attachment(ffi.GetID(response, sel("response")))) {
 					policy = download
 				}
 				CallBlock(decide, policy)
@@ -365,7 +364,7 @@ func loadWebKit() {
 					}
 					dl.Path = filepath.Join(dir, dl.Filename)
 					w.download(d, &driver.WebDownload{State: driver.WebDownloadStarted, ID: dl.ID, URL: dl.URL, Filename: dl.Filename, Path: dl.Path})
-					CallBlock(done, uintptr(objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), NSString(dl.Path))))
+					CallBlock(done, uintptr(ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("fileURLWithPath:"), NSString(dl.Path))))
 				}},
 			{Cmd: sel("downloadDidFinish:"), Fn: func(self objc.ID, _ objc.SEL, d objc.ID) {
 				if w, dl := webHandlers[self], downloads[d]; w != nil && dl != nil {
@@ -378,7 +377,7 @@ func loadWebKit() {
 			}},
 			{Cmd: sel("download:didFailWithError:resumeData:"), Fn: func(self objc.ID, _ objc.SEL, d, err, _ objc.ID) {
 				if w, dl := webHandlers[self], downloads[d]; w != nil && dl != nil {
-					dl.State, dl.Message = driver.WebDownloadFailed, GoString(err.Send(sel("localizedDescription")))
+					dl.State, dl.Message = driver.WebDownloadFailed, GoString(ffi.GetID(err, sel("localizedDescription")))
 					w.download(d, dl)
 				}
 			}},
@@ -439,20 +438,20 @@ func becameDownload(self objc.ID, _ objc.SEL, _, _, d objc.ID) {
 	}
 	downloadSeq++
 	dl := &driver.WebDownload{ID: strconv.FormatInt(time.Now().UnixMilli(), 36) + "-" + strconv.Itoa(downloadSeq)}
-	if request := d.Send(sel("originalRequest")); request != 0 {
-		dl.URL = GoString(request.Send(sel("URL")).Send(sel("absoluteString")))
+	if request := ffi.GetID(d, sel("originalRequest")); request != 0 {
+		dl.URL = GoString(ffi.GetID(ffi.GetID(request, sel("URL")), sel("absoluteString")))
 	}
-	downloads[d.Send(sel("retain"))] = dl
-	d.Send(sel("setDelegate:"), w.handler)
+	downloads[ffi.GetID(d, sel("retain"))] = dl
+	ffi.SendID(d, sel("setDelegate:"), w.handler)
 }
 
 // attachment reports whether an HTTP response asks to be saved
 // (Content-Disposition: attachment).
 func attachment(response objc.ID) bool {
-	if response == 0 || !objc.Send[bool](response, sel("isKindOfClass:"), Class("NSHTTPURLResponse")) {
+	if response == 0 || !ffi.GetBoolOfClass(response, sel("isKindOfClass:"), Class("NSHTTPURLResponse")) {
 		return false
 	}
-	v := GoString(response.Send(sel("valueForHTTPHeaderField:"), NSString("Content-Disposition")))
+	v := GoString(ffi.GetIDOfID(response, sel("valueForHTTPHeaderField:"), NSString("Content-Disposition")))
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(v)), "attachment")
 }
 
@@ -462,7 +461,7 @@ func (w *Web) download(d objc.ID, dl *driver.WebDownload) {
 	w.Dispatch(driver.Event{Kind: driver.EventDownload, Data: &report})
 	if dl.State != driver.WebDownloadStarted {
 		delete(downloads, d)
-		d.Send(sel("release"))
+		ffi.Send(d, sel("release"))
 	}
 }
 
@@ -470,11 +469,11 @@ func (w *Web) download(d objc.ID, dl *driver.WebDownload) {
 // delegates, as w closes: once the handler goes, nothing would end them.
 func (w *Web) cancelDownloads() {
 	for d := range downloads {
-		if d.Send(sel("delegate")) == w.handler {
+		if ffi.GetID(d, sel("delegate")) == w.handler {
 			delete(downloads, d)
-			d.Send(sel("setDelegate:"), objc.ID(0))
-			d.Send(sel("cancel:"), objc.ID(0))
-			d.Send(sel("release"))
+			ffi.SendID(d, sel("setDelegate:"), objc.ID(0))
+			ffi.SendID(d, sel("cancel:"), objc.ID(0))
+			ffi.Send(d, sel("release"))
 		}
 	}
 }
@@ -518,22 +517,21 @@ func (w *Web) Configure(c *driver.WebConfig) {
 	}
 	if ua == "" {
 		// WebKit's own, which ends in the suffix make gave the configuration.
-		w.web.Send(sel("setCustomUserAgent:"), objc.ID(0))
+		ffi.SendID(w.web, sel("setCustomUserAgent:"), objc.ID(0))
 	} else {
-		w.web.Send(sel("setCustomUserAgent:"), NSString(driver.WebUserAgent(ua, c.UserAgentSuffix)))
+		ffi.SendID(w.web, sel("setCustomUserAgent:"), NSString(driver.WebUserAgent(ua, c.UserAgentSuffix)))
 	}
-	w.web.Send(sel("setAllowsBackForwardNavigationGestures:"), c.BackForwardGestures)
+	ffi.SendBool(w.web, sel("setAllowsBackForwardNavigationGestures:"), c.BackForwardGestures)
 	if runtime.GOOS != "ios" {
-		w.web.Send(sel("setAllowsMagnification:"), c.PinchZoom)
+		ffi.SendBool(w.web, sel("setAllowsMagnification:"), c.PinchZoom)
 	}
-	w.web.Send(sel("configuration")).Send(sel("defaultWebpagePreferences")).
-		Send(sel("setAllowsContentJavaScript:"), !c.NoJavaScript)
+	ffi.SendBool(ffi.GetID(ffi.GetID(w.web, sel("configuration")), sel("defaultWebpagePreferences")), sel("setAllowsContentJavaScript:"), !c.NoJavaScript)
 	if runtime.GOOS == "ios" {
-		w.web.Send(sel("scrollView")).Send(sel("setScrollEnabled:"), !c.NoScroll)
+		ffi.SendBool(ffi.GetID(w.web, sel("scrollView")), sel("setScrollEnabled:"), !c.NoScroll)
 	}
 	const suspend = "setAllMediaPlaybackSuspended:completionHandler:"
 	if c.Muted != old.Muted && responds(w.web, suspend) {
-		w.web.Send(sel(suspend), c.Muted, objc.ID(0))
+		ffi.SendBoolID(w.web, sel(suspend), c.Muted, objc.ID(0))
 	}
 	if first || scripts || c.Source != old.Source || !maps.Equal(c.Headers, old.Headers) {
 		if !first {
@@ -545,19 +543,19 @@ func (w *Web) Configure(c *driver.WebConfig) {
 
 func (w *Web) make() {
 	loadWebKit()
-	config := objc.ID(Class("WKWebViewConfiguration")).Send(sel("new"))
+	config := ffi.GetID(objc.ID(Class("WKWebViewConfiguration")), sel("new"))
 	// On macOS, only a script with a WebKit user gesture may request a
 	// new window. iOS already uses this pop-up policy.
-	config.Send(sel("preferences")).Send(sel("setJavaScriptCanOpenWindowsAutomatically:"), false)
+	ffi.SendBool(ffi.GetID(config, sel("preferences")), sel("setJavaScriptCanOpenWindowsAutomatically:"), false)
 	// WebKit appends the application name to its default user agent after a space, and a view reads it only as it is made; iOS's default name, such as Mobile/15E148, stays before the suffix.
 	if suffix := w.config.UserAgentSuffix; suffix != "" {
-		name := GoString(config.Send(sel("applicationNameForUserAgent")))
-		config.Send(sel("setApplicationNameForUserAgent:"), NSString(driver.WebUserAgent(name, suffix)))
+		name := GoString(ffi.GetID(config, sel("applicationNameForUserAgent")))
+		ffi.SendID(config, sel("setApplicationNameForUserAgent:"), NSString(driver.WebUserAgent(name, suffix)))
 	}
 	ephemeral := w.config.Incognito || (w.config.DataStore == "" && w.config.Proxy.URL != "")
 	var store objc.ID
 	if ephemeral {
-		store = objc.ID(Class("WKWebsiteDataStore")).Send(sel("nonPersistentDataStore"))
+		store = ffi.GetID(objc.ID(Class("WKWebsiteDataStore")), sel("nonPersistentDataStore"))
 	} else if w.config.DataStore != "" {
 		if s, ok := webDataStoreForName(w.config.DataStore); ok {
 			store = s
@@ -571,38 +569,38 @@ func (w *Web) make() {
 		}
 	}
 	if store != 0 {
-		config.Send(sel("setWebsiteDataStore:"), store)
+		ffi.SendID(config, sel("setWebsiteDataStore:"), store)
 	}
-	w.handler = objc.ID(classWebHandler).Send(sel("new"))
+	w.handler = ffi.GetID(objc.ID(classWebHandler), sel("new"))
 	webHandlers[w.handler] = w
-	config.Send(sel("userContentController")).Send(sel("addScriptMessageHandler:name:"), w.handler, NSString(messageHandler))
+	ffi.SendIDID(ffi.GetID(config, sel("userContentController")), sel("addScriptMessageHandler:name:"), w.handler, NSString(messageHandler))
 	for name := range w.config.SchemeHandlers {
 		// WebKit raises NSInvalidArgumentException, which ends the app, for a scheme it handles itself: core refuses those, and this keeps a later WebKit's own from ending it.
-		if objc.Send[bool](objc.ID(Class("WKWebView")), sel("handlesURLScheme:"), NSString(name)) {
+		if ffi.GetBoolOfID(objc.ID(Class("WKWebView")), sel("handlesURLScheme:"), NSString(name)) {
 			logging.Warnf("nsgo: WebKit handles the %q scheme itself: the web view does not serve it", name)
 			continue
 		}
 		schemeHandlers[w.handler] = w
-		config.Send(sel("setURLSchemeHandler:forURLScheme:"), w.handler, NSString(name))
+		ffi.SendIDID(config, sel("setURLSchemeHandler:forURLScheme:"), w.handler, NSString(name))
 	}
-	bounds := objc.Send[CGRect](w.holder, sel("bounds"))
-	w.web = objc.ID(Class("WKWebView")).Send(sel("alloc")).Send(sel("initWithFrame:configuration:"), bounds, config)
-	config.Send(sel("release"))
-	w.web.Send(sel("setNavigationDelegate:"), w.handler)
-	w.web.Send(sel("setUIDelegate:"), w.handler)
+	bounds := ffi.GetRect(w.holder, sel("bounds"))
+	w.web = ffi.GetIDOfRectID(ffi.GetID(objc.ID(Class("WKWebView")), sel("alloc")), sel("initWithFrame:configuration:"), bounds, config)
+	ffi.Send(config, sel("release"))
+	ffi.SendID(w.web, sel("setNavigationDelegate:"), w.handler)
+	ffi.SendID(w.web, sel("setUIDelegate:"), w.handler)
 	for _, key := range webStateKeys {
-		w.web.Send(sel("addObserver:forKeyPath:options:context:"), w.handler, NSString(key), uint(0), uintptr(0))
+		ffi.SendIDIDUintUintptr(w.web, sel("addObserver:forKeyPath:options:context:"), w.handler, NSString(key), uint(0), uintptr(0))
 	}
 	const flexibleSize = 2 | 16 // width and height, in AppKit and UIKit alike
-	w.web.Send(sel("setAutoresizingMask:"), uint(flexibleSize))
+	ffi.SendUint(w.web, sel("setAutoresizingMask:"), uint(flexibleSize))
 	// WebKit paints white otherwise; on macOS a page without a
 	// background shows the view's own, as its style expects. iOS keeps
 	// WebKit's, as NSH does.
 	if runtime.GOOS != "ios" {
-		no := objc.ID(Class("NSNumber")).Send(sel("numberWithBool:"), false)
-		w.web.Send(sel("setValue:forKey:"), no, NSString("drawsBackground"))
+		no := ffi.GetIDOfBool(objc.ID(Class("NSNumber")), sel("numberWithBool:"), false)
+		ffi.SendIDID(w.web, sel("setValue:forKey:"), no, NSString("drawsBackground"))
 	}
-	w.holder.Send(sel("addSubview:"), w.web)
+	ffi.SendID(w.holder, sel("addSubview:"), w.web)
 	w.made = true
 	if p := w.config.Subresources; p != nil {
 		w.restrictSubresources(p)
@@ -613,16 +611,15 @@ func (w *Web) make() {
 func (w *Web) mobile() bool { return w.config.Mobile && runtime.GOOS != "ios" }
 
 func (w *Web) addScripts() {
-	content := w.web.Send(sel("configuration")).Send(sel("userContentController"))
-	content.Send(sel("removeAllUserScripts"))
+	content := ffi.GetID(ffi.GetID(w.web, sel("configuration")), sel("userContentController"))
+	ffi.Send(content, sel("removeAllUserScripts"))
 	addIn := func(source string, at int, mainFrameOnly bool) {
 		if source == "" {
 			return
 		}
-		script := objc.ID(Class("WKUserScript")).Send(sel("alloc")).Send(
-			sel("initWithSource:injectionTime:forMainFrameOnly:"), NSString(source), at, mainFrameOnly)
-		content.Send(sel("addUserScript:"), script)
-		script.Send(sel("release"))
+		script := ffi.GetIDOfIDIntBool(ffi.GetID(objc.ID(Class("WKUserScript")), sel("alloc")), sel("initWithSource:injectionTime:forMainFrameOnly:"), NSString(source), at, mainFrameOnly)
+		ffi.SendID(content, sel("addUserScript:"), script)
+		ffi.Send(script, sel("release"))
 	}
 	add := func(source string, at int) { addIn(source, at, true) }
 	const atStart, atEnd = 0, 1 // WKUserScriptInjectionTime
@@ -676,29 +673,29 @@ func (w *Web) load(src driver.WebSource) {
 			base = nsURL(src.BaseURL)
 			w.fileDir, _ = fileBaseDir(src.BaseURL)
 		}
-		w.ownHTMLNav = w.web.Send(sel("loadHTMLString:baseURL:"), NSString(src.HTML), base)
+		w.ownHTMLNav = ffi.GetIDOfIDID(w.web, sel("loadHTMLString:baseURL:"), NSString(src.HTML), base)
 	case src.Src != "":
 		w.htmlShown = false
 		// A URL NSURL cannot parse loads nothing.
 		if url := nsURL(src.Src); url != 0 {
 			if path, ok := fileURLPath(src.Src); ok {
 				w.fileDir = filepath.Dir(path)
-				access := url.Send(sel("URLByDeletingLastPathComponent"))
-				w.web.Send(sel("loadFileURL:allowingReadAccessToURL:"), url, access)
+				access := ffi.GetID(url, sel("URLByDeletingLastPathComponent"))
+				ffi.SendIDID(w.web, sel("loadFileURL:allowingReadAccessToURL:"), url, access)
 				return
 			}
 			w.ownNavigation = true
-			request := objc.ID(Class("NSMutableURLRequest")).Send(sel("requestWithURL:"), url)
+			request := ffi.GetIDOfID(objc.ID(Class("NSMutableURLRequest")), sel("requestWithURL:"), url)
 			for name, value := range w.config.Headers {
-				request.Send(sel("setValue:forHTTPHeaderField:"), NSString(value), NSString(name))
+				ffi.SendIDID(request, sel("setValue:forHTTPHeaderField:"), NSString(value), NSString(name))
 			}
-			w.web.Send(sel("loadRequest:"), request)
+			ffi.SendID(w.web, sel("loadRequest:"), request)
 		}
 	}
 }
 
 func (w *Web) currentHistory() objc.ID {
-	return w.web.Send(sel("backForwardList")).Send(sel("currentItem"))
+	return ffi.GetID(ffi.GetID(w.web, sel("backForwardList")), sel("currentItem"))
 }
 
 func (w *Web) committed(navigation objc.ID) {
@@ -714,36 +711,36 @@ func (w *Web) committed(navigation objc.ID) {
 	if !w.ownPage && w.htmlStart != nil {
 		w.htmlShown = false
 		if w.htmlAnchor == 0 && item != 0 {
-			w.htmlAnchor = item.Send(sel("retain"))
+			w.htmlAnchor = ffi.GetID(item, sel("retain"))
 		}
 	}
 	if w.ownPage && item != 0 && !(w.htmlShown && w.htmlAnchor != 0) && w.ownHistory[item] == nil {
 		if w.ownHistory == nil {
 			w.ownHistory = make(map[objc.ID]*driver.WebSource)
 		}
-		item.Send(sel("retain"))
+		ffi.Send(item, sel("retain"))
 		src := w.pageSource
 		w.ownHistory[item] = &src
 	}
 }
 
 func (w *Web) pruneHistory() {
-	list := w.web.Send(sel("backForwardList"))
+	list := ffi.GetID(w.web, sel("backForwardList"))
 	live := map[objc.ID]bool{w.currentHistory(): true}
 	for _, name := range []string{"backList", "forwardList"} {
-		items := list.Send(sel(name))
-		for i, n := uint(0), objc.Send[uint](items, sel("count")); i < n; i++ {
-			live[items.Send(sel("objectAtIndex:"), i)] = true
+		items := ffi.GetID(list, sel(name))
+		for i, n := uint(0), ffi.GetUint(items, sel("count")); i < n; i++ {
+			live[ffi.GetIDOfUint(items, sel("objectAtIndex:"), i)] = true
 		}
 	}
 	for item := range w.ownHistory {
 		if !live[item] {
 			delete(w.ownHistory, item)
-			item.Send(sel("release"))
+			ffi.Send(item, sel("release"))
 		}
 	}
 	if w.htmlAnchor != 0 && !live[w.htmlAnchor] {
-		w.htmlAnchor.Send(sel("release"))
+		ffi.Send(w.htmlAnchor, sel("release"))
 		w.htmlStart, w.htmlAnchor, w.htmlShown = nil, 0, false
 	}
 }
@@ -791,16 +788,16 @@ func fileURLInDir(raw, dir string) bool {
 
 // frameOrigin is the origin of a WKFrameInfo's document, as driver.WebOrigin writes it: its security origin's, or for a document whose security origin is opaque, such as a sandboxed one, its URL's.
 func frameOrigin(frame objc.ID) string {
-	origin := frame.Send(sel("securityOrigin"))
-	scheme := GoString(origin.Send(sel("protocol")))
+	origin := ffi.GetID(frame, sel("securityOrigin"))
+	scheme := GoString(ffi.GetID(origin, sel("protocol")))
 	if scheme == "" {
 		return driver.WebOrigin(frameURL(frame))
 	}
-	host := GoString(origin.Send(sel("host")))
+	host := GoString(ffi.GetID(origin, sel("host")))
 	if strings.Contains(host, ":") && !strings.HasPrefix(host, "[") {
 		host = "[" + host + "]"
 	}
-	if port := objc.Send[int](origin, sel("port")); port != 0 {
+	if port := ffi.GetInt(origin, sel("port")); port != 0 {
 		host += ":" + strconv.Itoa(port)
 	}
 	return driver.WebOrigin(scheme + "://" + host + "/")
@@ -808,21 +805,21 @@ func frameOrigin(frame objc.ID) string {
 
 // frameURL is the URL of a WKFrameInfo's document.
 func frameURL(frame objc.ID) string {
-	return GoString(frame.Send(sel("request")).Send(sel("URL")).Send(sel("absoluteString")))
+	return GoString(ffi.GetID(ffi.GetID(ffi.GetID(frame, sel("request")), sel("URL")), sel("absoluteString")))
 }
 
 func nsURL(s string) objc.ID {
-	return objc.ID(Class("NSURL")).Send(sel("URLWithString:"), NSString(s))
+	return ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("URLWithString:"), NSString(s))
 }
 
 // navigation reads the WebKit state the app presents.
 func (w *Web) navigation(loading bool) driver.WebNavigation {
 	nav := driver.WebNavigation{
-		URL:          GoString(w.web.Send(sel("URL")).Send(sel("absoluteString"))),
-		Title:        GoString(w.web.Send(sel("title"))),
+		URL:          GoString(ffi.GetID(ffi.GetID(w.web, sel("URL")), sel("absoluteString"))),
+		Title:        GoString(ffi.GetID(w.web, sel("title"))),
 		Loading:      loading,
-		CanGoBack:    objc.Send[bool](w.web, sel("canGoBack")),
-		CanGoForward: objc.Send[bool](w.web, sel("canGoForward")),
+		CanGoBack:    ffi.GetBool(w.web, sel("canGoBack")),
+		CanGoForward: ffi.GetBool(w.web, sel("canGoForward")),
 	}
 	if w.htmlAnchor != 0 {
 		if w.htmlShown {
@@ -855,7 +852,7 @@ func (w *Web) queueStateChange() {
 			return
 		}
 		w.stateQueued = false
-		if w.web == 0 || w.terminated || w.loading != 0 || objc.Send[bool](w.web, sel("isLoading")) {
+		if w.web == 0 || w.terminated || w.loading != 0 || ffi.GetBool(w.web, sel("isLoading")) {
 			return
 		}
 		nav := w.navigation(false)
@@ -872,8 +869,8 @@ func (w *Web) Command(c driver.WebCommand, value string, data any) {
 	}
 	// stopLoading may call the delegate back at once; the view outlives
 	// the command.
-	web := w.web.Send(sel("retain"))
-	defer web.Send(sel("release"))
+	web := ffi.GetID(w.web, sel("retain"))
+	defer ffi.Send(web, sel("release"))
 	switch c {
 	case driver.WebReload:
 		w.reload()
@@ -882,19 +879,19 @@ func (w *Web) Command(c driver.WebCommand, value string, data any) {
 			w.load(*w.htmlStart)
 			return
 		}
-		w.useHistory(web.Send(sel("backForwardList")).Send(sel("backItem")))
-		web.Send(sel("goBack"))
+		w.useHistory(ffi.GetID(ffi.GetID(web, sel("backForwardList")), sel("backItem")))
+		ffi.Send(web, sel("goBack"))
 	case driver.WebGoForward:
 		if w.htmlShown && w.htmlAnchor != 0 {
 			w.htmlShown = false
 			w.useHistory(w.htmlAnchor)
-			web.Send(sel("goToBackForwardListItem:"), w.htmlAnchor)
+			ffi.SendID(web, sel("goToBackForwardListItem:"), w.htmlAnchor)
 			return
 		}
-		w.useHistory(web.Send(sel("backForwardList")).Send(sel("forwardItem")))
-		web.Send(sel("goForward"))
+		w.useHistory(ffi.GetID(ffi.GetID(web, sel("backForwardList")), sel("forwardItem")))
+		ffi.Send(web, sel("goForward"))
 	case driver.WebStopLoading:
-		web.Send(sel("stopLoading"))
+		ffi.Send(web, sel("stopLoading"))
 	case driver.WebPostMessage:
 		w.evaluate(driver.WebMessageScript(value))
 	case driver.WebInjectJavaScript:
@@ -914,13 +911,13 @@ func (w *Web) reload() {
 	if w.web == 0 {
 		return
 	}
-	shown := w.web.Send(sel("URL"))
+	shown := ffi.GetID(w.web, sel("URL"))
 	if shown == 0 || (w.pageSource.HTML != "" && (w.ownPage || w.currentHistory() == 0)) {
 		w.load(w.pageSource)
 		return
 	}
 	w.ownNavigation, w.ownKind, w.ownStep, w.ownHTMLNav = w.ownPage, 3, "", 0
-	if w.web.Send(sel("reload")) == 0 {
+	if ffi.GetID(w.web, sel("reload")) == 0 {
 		w.load(w.pageSource)
 	}
 }
@@ -936,8 +933,8 @@ func (w *Web) processGone() {
 	w.terminated = true
 	w.processGen++
 	w.stateQueued = false
-	shown := w.web.Send(sel("URL"))
-	url := GoString(shown.Send(sel("absoluteString")))
+	shown := ffi.GetID(w.web, sel("URL"))
+	url := GoString(ffi.GetID(shown, sel("absoluteString")))
 	if url == "" {
 		url = cmp.Or(w.lastState.URL, w.pageSource.Src, w.pageSource.BaseURL)
 	}
@@ -953,12 +950,12 @@ func (w *Web) useHistory(item objc.ID) {
 	w.ownNavigation, w.ownKind, w.ownStep, w.ownHTMLNav = src != nil, 2, "", 0
 	if src != nil {
 		w.pageSource = *src
-		w.ownStep = GoString(item.Send(sel("URL")).Send(sel("absoluteString")))
+		w.ownStep = GoString(ffi.GetID(ffi.GetID(item, sel("URL")), sel("absoluteString")))
 	}
 }
 
 func (w *Web) evaluate(script string) {
-	w.web.Send(sel("evaluateJavaScript:completionHandler:"), NSString(script), objc.ID(0))
+	ffi.SendIDID(w.web, sel("evaluateJavaScript:completionHandler:"), NSString(script), objc.ID(0))
 }
 
 // Close stops the page and lets the WKWebView go.
@@ -980,30 +977,29 @@ func (w *Web) close() {
 	// make observes the view's state with its handler; a view made elsewhere, as a test's, has neither, and removing an observer never added raises.
 	if w.handler != 0 {
 		for _, key := range webStateKeys {
-			w.web.Send(sel("removeObserver:forKeyPath:context:"), w.handler, NSString(key), uintptr(0))
+			ffi.SendIDIDUintptr(w.web, sel("removeObserver:forKeyPath:context:"), w.handler, NSString(key), uintptr(0))
 		}
 		delete(webHandlers, w.handler)
 		delete(schemeHandlers, w.handler)
 	}
-	w.web.Send(sel("setNavigationDelegate:"), objc.ID(0))
-	w.web.Send(sel("setUIDelegate:"), objc.ID(0))
-	w.web.Send(sel("stopLoading"))
+	ffi.SendID(w.web, sel("setNavigationDelegate:"), objc.ID(0))
+	ffi.SendID(w.web, sel("setUIDelegate:"), objc.ID(0))
+	ffi.Send(w.web, sel("stopLoading"))
 	for item := range w.ownHistory {
-		item.Send(sel("release"))
+		ffi.Send(item, sel("release"))
 	}
 	w.ownHistory = nil
 	if w.htmlAnchor != 0 {
-		w.htmlAnchor.Send(sel("release"))
+		ffi.Send(w.htmlAnchor, sel("release"))
 		w.htmlAnchor = 0
 	}
 	// The content controller holds the handler, which would keep it alive.
-	w.web.Send(sel("configuration")).Send(sel("userContentController")).
-		Send(sel("removeScriptMessageHandlerForName:"), NSString(messageHandler))
-	w.web.Send(sel("removeFromSuperview"))
-	w.web.Send(sel("release"))
+	ffi.SendID(ffi.GetID(ffi.GetID(w.web, sel("configuration")), sel("userContentController")), sel("removeScriptMessageHandlerForName:"), NSString(messageHandler))
+	ffi.Send(w.web, sel("removeFromSuperview"))
+	ffi.Send(w.web, sel("release"))
 	w.cancelDownloads()
 	if w.handler != 0 {
-		w.handler.Send(sel("release"))
+		ffi.Send(w.handler, sel("release"))
 	}
 	w.web, w.handler = 0, 0
 }

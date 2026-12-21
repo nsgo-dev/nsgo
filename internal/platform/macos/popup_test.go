@@ -17,13 +17,14 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestSchedulePopupRunsOnceAndAllowsNestedOnMain(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		var runs atomic.Int32
 		var exitNested atomic.Bool
@@ -33,11 +34,11 @@ func TestSchedulePopupRunsOnceAndAllowsNestedOnMain(t *testing.T) {
 		schedulePopup(func() {
 			runs.Add(1)
 			close(entered)
-			loop := objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop"))
+			loop := ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop"))
 			deadline := time.Now().Add(3 * time.Second)
 			for !exitNested.Load() && time.Now().Before(deadline) {
-				until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-				loop.Send(sel("runMode:beforeDate:"), apple.NSString("kCFRunLoopDefaultMode"), until)
+				until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+				ffi.SendIDID(loop, sel("runMode:beforeDate:"), apple.NSString("kCFRunLoopDefaultMode"), until)
 			}
 			close(exited)
 		})
@@ -97,8 +98,8 @@ func TestNestedLoopsRunOnMainWorkQueuedBeforeThem(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			onMain(func() {
 				loadAppKit()
-				pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-				defer pool.Send(sel("drain"))
+				pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+				defer ffi.Send(pool, sel("drain"))
 
 				var queued, later atomic.Bool
 				var nestedSawQueued, nestedSawLater bool
@@ -120,8 +121,8 @@ func TestNestedLoopsRunOnMainWorkQueuedBeforeThem(t *testing.T) {
 func TestPopupMenuQueuesWhileTrackingAndCancelsCleanly(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		events := make(chan driver.Event, 8)
 		s := &surface{}
@@ -188,19 +189,18 @@ func TestPopupMenuTrackingAllowsOnMainAndCloseNative(t *testing.T) {
 
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		nsApp().Send(sel("setActivationPolicy:"), policyRegular)
-		nsApp().Send(sel("finishLaunching"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		ffi.SendInt(nsApp(), sel("setActivationPolicy:"), policyRegular)
+		ffi.Send(nsApp(), sel("finishLaunching"))
 
 		frames := screenFrames("visibleFrame")
 		if len(frames) == 0 {
 			t.Skip("no screens available for native popup")
 		}
 		frame := frames[0]
-		w := objc.ID(unconstrainedTestWindow()).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(frame.Origin.X+80, frame.Origin.Y+80, 320, 200), uint(styleTitled|styleClosable), uint(2), false)
-		w.Send(sel("setReleasedWhenClosed:"), false)
+		w := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(unconstrainedTestWindow()), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(frame.Origin.X+80, frame.Origin.Y+80, 320, 200), uint(styleTitled|styleClosable), uint(2), false)
+		ffi.SendBool(w, sel("setReleasedWhenClosed:"), false)
 
 		events := make(chan driver.Event, 16)
 		s := newSurface(Options{Width: 320, Height: 200}, false)
@@ -208,15 +208,15 @@ func TestPopupMenuTrackingAllowsOnMainAndCloseNative(t *testing.T) {
 		root := s.create(driver.KindView, 1)
 		s.views = []*view{nil, root}
 		s.root = 1
-		w.Send(sel("setContentView:"), s.native)
-		w.Send(sel("orderFrontRegardless"))
+		ffi.SendID(w, sel("setContentView:"), s.native)
+		ffi.Send(w, sel("orderFrontRegardless"))
 		s.engine = engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{
 			Event: func(_ uint32, e driver.Event) { events <- e },
 		})
 		defer func() {
 			s.close()
-			w.Send(sel("close"))
-			w.Send(selRelease)
+			ffi.Send(w, sel("close"))
+			ffi.Send(w, selRelease)
 		}()
 
 		const popupID = 77
@@ -278,7 +278,7 @@ func TestPopupMenuTrackingAllowsOnMainAndCloseNative(t *testing.T) {
 				var title string
 				var stillTracking bool
 				apple.OnMainSync(func() {
-					title = apple.GoString(w.Send(sel("title")))
+					title = apple.GoString(ffi.GetID(w, sel("title")))
 					stillTracking = s.tracking
 				})
 				if title == "Updated While Tracking" {

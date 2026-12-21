@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestOnMainExitPropagation(t *testing.T) {
@@ -90,7 +91,7 @@ func TestOnMainSurvivorChild(t *testing.T) {
 	}
 	var main bool
 	onMain(func() {
-		main = objc.Send[bool](objc.ID(objc.GetClass("NSThread")), objc.RegisterName("isMainThread"))
+		main = ffi.GetBool(objc.ID(ffi.GetClass("NSThread")), ffi.RegisterName("isMainThread"))
 	})
 	if !main {
 		t.Fatal("later native work ran on a different OS thread")

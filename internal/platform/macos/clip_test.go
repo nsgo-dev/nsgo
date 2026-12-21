@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestAHolderIsHitAsItsView hits a view whose children sit in a holder (a clip that keeps the view's shadow, or an effect) as the view itself where no child is: a box-none view lets the pointer through, a pressable one takes it, and a child still takes its own.
@@ -17,28 +18,28 @@ func TestAHolderIsHitAsItsView(t *testing.T) { onMain(func() { aHolderIsHitAsIts
 
 func aHolderIsHitAsItsView(t *testing.T) {
 	loadAppKit()
-	up := objc.ID(classView).Send(selNew)
-	defer up.Send(selRelease)
-	up.Send(selSetFrame, apple.Rect(0, 0, 300, 300))
-	native := objc.ID(classView).Send(selNew)
-	defer native.Send(selRelease)
-	native.Send(selSetFrame, apple.Rect(50, 50, 200, 200))
-	up.Send(selAddSubview, native)
+	up := ffi.GetID(objc.ID(classView), selNew)
+	defer ffi.Send(up, selRelease)
+	ffi.SendRect(up, selSetFrame, apple.Rect(0, 0, 300, 300))
+	native := ffi.GetID(objc.ID(classView), selNew)
+	defer ffi.Send(native, selRelease)
+	ffi.SendRect(native, selSetFrame, apple.Rect(50, 50, 200, 200))
+	ffi.SendID(up, selAddSubview, native)
 	s := &surface{}
 	v := &view{kind: driver.KindView, native: native, content: native, surface: s}
 	views[native] = v
 	defer delete(views, native)
-	childNative := objc.ID(classView).Send(selNew)
-	defer childNative.Send(selRelease)
-	childNative.Send(selSetFrame, apple.Rect(0, 0, 40, 40))
-	native.Send(selAddSubview, childNative)
+	childNative := ffi.GetID(objc.ID(classView), selNew)
+	defer ffi.Send(childNative, selRelease)
+	ffi.SendRect(childNative, selSetFrame, apple.Rect(0, 0, 40, 40))
+	ffi.SendID(native, selAddSubview, childNative)
 	child := &view{kind: driver.KindView, native: childNative, content: childNative, surface: s, up: v}
 	views[childNative] = child
 	defer delete(views, childNative)
 
 	holder := s.container(v)
 	defer delete(views, holder)
-	if holder == native || childNative.Send(selSuperview) != holder {
+	if holder == native || ffi.GetID(childNative, selSuperview) != holder {
 		t.Error("the child did not move into the holder")
 		return
 	}
@@ -65,24 +66,24 @@ func TestAHolderKeepsThePerspective(t *testing.T) { onMain(func() { aHolderKeeps
 
 func aHolderKeepsThePerspective(t *testing.T) {
 	loadAppKit()
-	native := objc.ID(classView).Send(selNew)
-	defer native.Send(selRelease)
-	native.Send(selSetWantsLayer, true)
-	native.Send(selSetFrame, apple.Rect(0, 0, 200, 120))
+	native := ffi.GetID(objc.ID(classView), selNew)
+	defer ffi.Send(native, selRelease)
+	ffi.SendBool(native, selSetWantsLayer, true)
+	ffi.SendRect(native, selSetFrame, apple.Rect(0, 0, 200, 120))
 	s := &surface{}
 	v := &view{kind: driver.KindView, native: native, content: native, surface: s}
 	views[native] = v
 	defer delete(views, native)
 
 	// CATransform3D, by rows.
-	type matrix struct{ M11, M12, M13, M14, M21, M22, M23, M24, M31, M32, M33, M34, M41, M42, M43, M44 float64 }
-	sublayer := func(layer objc.ID) matrix { return objc.Send[matrix](layer, sel("sublayerTransform")) }
+	type matrix = ffi.Transform3D
+	sublayer := func(layer objc.ID) matrix { return ffi.GetTransform3D(layer, sel("sublayerTransform")) }
 	// What a holder of layer's anchor and size takes for the style: the perspective centred on it.
 	want := func(layer objc.ID, vs driver.ViewStyle) matrix {
-		ref := objc.ID(apple.Class("CALayer")).Send(selNew)
-		defer ref.Send(selRelease)
-		ref.Send(sel("setAnchorPoint:"), objc.Send[apple.CGPoint](layer, sel("anchorPoint")))
-		ref.Send(sel("setBounds:"), objc.Send[apple.CGRect](layer, selBounds))
+		ref := ffi.GetID(objc.ID(apple.Class("CALayer")), selNew)
+		defer ffi.Send(ref, selRelease)
+		ffi.SendPoint(ref, sel("setAnchorPoint:"), ffi.GetPoint(layer, sel("anchorPoint")))
+		ffi.SendRect(ref, sel("setBounds:"), ffi.GetRect(layer, selBounds))
 		apple.ClipHolder(ref, &vs, false)
 		return sublayer(ref)
 	}
@@ -95,8 +96,8 @@ func aHolderKeepsThePerspective(t *testing.T) {
 	}
 	holder := v.content
 	defer delete(views, holder)
-	defer apple.ForgetHolder(holder.Send(selLayer))
-	layer := holder.Send(selLayer)
+	defer apple.ForgetHolder(ffi.GetID(holder, selLayer))
+	layer := ffi.GetID(holder, selLayer)
 	if got := sublayer(layer); got.M34 != -1.0/300 {
 		t.Errorf("the held children's perspective m34 = %v, want %v", got.M34, -1.0/300)
 		return
@@ -112,7 +113,7 @@ func aHolderKeepsThePerspective(t *testing.T) {
 		t.Errorf("once the shadow went, the children's perspective m34 = %v, want %v", got.M34, -1.0/300)
 		return
 	}
-	if objc.Send[bool](layer, sel("masksToBounds")) {
+	if ffi.GetBool(layer, sel("masksToBounds")) {
 		t.Error("the holder still clips once the view's own layer does")
 	}
 
@@ -130,10 +131,10 @@ func TestAHolderIsNoTabStop(t *testing.T) { onMain(func() { aHolderIsNoTabStop(t
 
 func aHolderIsNoTabStop(t *testing.T) {
 	loadAppKit()
-	win := objc.ID(apple.Class("NSWindow")).Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 300), uint(0), uint(2), false)
-	win.Send(sel("setReleasedWhenClosed:"), false)
-	defer win.Send(selRelease)
-	root := win.Send(sel("contentView"))
+	win := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), sel("alloc")), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 300), uint(0), uint(2), false)
+	ffi.SendBool(win, sel("setReleasedWhenClosed:"), false)
+	defer ffi.Send(win, selRelease)
+	root := ffi.GetID(win, sel("contentView"))
 	s := &surface{window: win}
 	var made []objc.ID
 	defer func() {
@@ -142,15 +143,15 @@ func aHolderIsNoTabStop(t *testing.T) {
 		}
 	}()
 	card := func(x float64) *view {
-		n := objc.ID(classView).Send(selNew)
-		n.Send(selSetFrame, apple.Rect(x, 10, 80, 80))
-		root.Send(selAddSubview, n)
-		n.Send(selRelease)
+		n := ffi.GetID(objc.ID(classView), selNew)
+		ffi.SendRect(n, selSetFrame, apple.Rect(x, 10, 80, 80))
+		ffi.SendID(root, selAddSubview, n)
+		ffi.Send(n, selRelease)
 		v := &view{kind: driver.KindView, native: n, content: n, surface: s, events: driver.EventMask(1) << driver.EventPress}
-		child := objc.ID(classView).Send(selNew)
-		child.Send(selSetFrame, apple.Rect(0, 0, 20, 20))
-		n.Send(selAddSubview, child)
-		child.Send(selRelease)
+		child := ffi.GetID(objc.ID(classView), selNew)
+		ffi.SendRect(child, selSetFrame, apple.Rect(0, 0, 20, 20))
+		ffi.SendID(n, selAddSubview, child)
+		ffi.Send(child, selRelease)
 		views[n], views[child] = v, &view{kind: driver.KindView, native: child, content: child, surface: s, up: v}
 		made = append(made, n, child)
 		return v
@@ -158,15 +159,15 @@ func aHolderIsNoTabStop(t *testing.T) {
 	a, b, c := card(10), card(110), card(210)
 	holder := s.container(b)
 	made = append(made, holder)
-	if objc.Send[bool](holder, sel("canBecomeKeyView")) || objc.Send[bool](holder, sel("acceptsFirstResponder")) {
+	if ffi.GetBool(holder, sel("canBecomeKeyView")) || ffi.GetBool(holder, sel("acceptsFirstResponder")) {
 		t.Error("the holder of a pressable view's children takes the focus")
 	}
-	win.Send(sel("recalculateKeyViewLoop"))
+	ffi.Send(win, sel("recalculateKeyViewLoop"))
 	names := map[objc.ID]string{a.native: "a", b.native: "b", c.native: "c", holder: "b's holder"}
 	var got []string
 	for at, i := a.native, 0; at != 0 && i < 4; i++ {
 		got = append(got, names[at])
-		at = at.Send(sel("nextValidKeyView"))
+		at = ffi.GetID(at, sel("nextValidKeyView"))
 	}
 	if want := []string{"a", "b", "c", "a"}; !slices.Equal(got, want) {
 		t.Errorf("the key view loop from a is %q, want %q", got, want)
@@ -178,13 +179,13 @@ func TestAnEditorTakesItsOwnHits(t *testing.T) { onMain(func() { anEditorTakesIt
 
 func anEditorTakesItsOwnHits(t *testing.T) {
 	loadAppKit()
-	native := objc.ID(classView).Send(selNew)
-	defer native.Send(selRelease)
-	native.Send(selSetFrame, apple.Rect(50, 50, 200, 40))
-	field := objc.ID(apple.Class("NSTextField")).Send(selNew)
-	defer field.Send(selRelease)
-	field.Send(selSetFrame, apple.Rect(0, 0, 200, 40))
-	native.Send(selAddSubview, field)
+	native := ffi.GetID(objc.ID(classView), selNew)
+	defer ffi.Send(native, selRelease)
+	ffi.SendRect(native, selSetFrame, apple.Rect(50, 50, 200, 40))
+	field := ffi.GetID(objc.ID(apple.Class("NSTextField")), selNew)
+	defer ffi.Send(field, selRelease)
+	ffi.SendRect(field, selSetFrame, apple.Rect(0, 0, 200, 40))
+	ffi.SendID(native, selAddSubview, field)
 	v := &view{kind: driver.KindInput, native: native, content: native, surface: &surface{}, input: &input{field: field, host: field}}
 	views[native], views[field] = v, v
 	defer delete(views, native)

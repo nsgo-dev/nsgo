@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -113,13 +114,13 @@ func embedded(self objc.ID) *surface {
 // keep replaces *slot with a copy of o, retained, releasing the old one.
 func keep(slot *objc.ID, o objc.ID, copy bool) {
 	if *slot != 0 {
-		slot.Send(selRelease)
+		ffi.Send(*slot, selRelease)
 	}
 	if o != 0 {
 		if copy {
-			o = o.Send(sel("copy"))
+			o = ffi.GetID(o, sel("copy"))
 		} else {
-			o = o.Send(sel("retain"))
+			o = ffi.GetID(o, sel("retain"))
 		}
 	}
 	*slot = o
@@ -155,10 +156,10 @@ func embedMethods() []objc.MethodDef {
 		{Cmd: sel("preferredFocusEnvironments"), Fn: func(self objc.ID, cmd objc.SEL) objc.ID {
 			if s := embedded(self); s != nil {
 				if v := s.preferredFocus(); v != 0 {
-					return objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), v)
+					return ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), v)
 				}
 			}
-			return apple.SendSuper[objc.ID](self, cmd)
+			return apple.SuperGetID(self, cmd)
 		}},
 		{Cmd: sel("didMoveToWindow"), Fn: embedMoved},
 		{Cmd: sel("dealloc"), Fn: func(self objc.ID, cmd objc.SEL) {
@@ -180,7 +181,7 @@ func embedMethods() []objc.MethodDef {
 				s.embedStyle()
 				return
 			}
-			apple.Super(self, cmd, style)
+			apple.SuperInt(self, cmd, style)
 		}},
 
 		{Cmd: sel("params"), Fn: getter(func(e *embedState) objc.ID { return e.params })},
@@ -270,7 +271,7 @@ func embedMethods() []objc.MethodDef {
 // embedInit makes an NSGoView's surface around it, for the app Embed
 // keeps.
 func embedInit(self objc.ID, cmd objc.SEL, frame apple.CGRect) objc.ID {
-	self = apple.SendSuper[objc.ID](self, cmd, frame)
+	self = apple.SuperGetIDOfRect(self, cmd, frame)
 	if self == 0 {
 		return 0
 	}
@@ -320,8 +321,8 @@ func embedMoved(self objc.ID, cmd objc.SEL) {
 // dropLink lets the display link go, which holds the view.
 func (s *surface) dropLink() {
 	if s.link != 0 {
-		s.link.Send(sel("invalidate"))
-		s.link.Send(selRelease)
+		ffi.Send(s.link, sel("invalidate"))
+		ffi.Send(s.link, selRelease)
 		s.link = 0
 	}
 	s.ticking = false
@@ -393,16 +394,16 @@ func (s *surface) releaseEmbed() {
 	}
 	for _, o := range []*objc.ID{&e.params, &e.dataDir, &e.locale, &e.tokens, &e.darkTokens, &e.onError, &e.onOpenURL} {
 		if *o != 0 {
-			o.Send(selRelease)
+			ffi.Send(*o, selRelease)
 			*o = 0
 		}
 	}
 	for name, block := range e.handlers {
-		block.Send(selRelease)
+		ffi.Send(block, selRelease)
 		delete(e.handlers, name)
 	}
 	for name, block := range e.factories {
-		block.Send(selRelease)
+		ffi.Send(block, selRelease)
 		delete(e.factories, name)
 	}
 }
@@ -441,7 +442,7 @@ func (s *surface) embedStyle() {
 	case driver.AppearanceDark:
 		style = 2
 	}
-	apple.SendSuper[objc.ID](s.native, sel("setOverrideUserInterfaceStyle:"), style)
+	apple.SuperInt(s.native, sel("setOverrideUserInterfaceStyle:"), style)
 }
 
 // handle has the host's block answer the app's calls of name, on the
@@ -451,7 +452,7 @@ func (s *surface) handle(name string, block objc.ID) {
 	old := s.embed.handlers[name]
 	if block == 0 {
 		if old != 0 {
-			old.Send(selRelease)
+			ffi.Send(old, selRelease)
 		}
 		delete(s.embed.handlers, name)
 		s.host.Channel.RemoveHandler(name)
@@ -488,7 +489,7 @@ func (s *surface) routeURLs(block objc.ID) {
 	s.host.Channel.HandleOpenURL(func(u string, answer func(bool)) {
 		apple.OnMain(func() {
 			b := s.embed.onOpenURL
-			url := objc.ID(apple.Class("NSURL")).Send(sel("URLWithString:"), apple.NSString(u))
+			url := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("URLWithString:"), apple.NSString(u))
 			answer(b != 0 && url != 0 && byte(apple.CallBlock(b, uintptr(url))) != 0)
 		})
 	})
@@ -505,28 +506,28 @@ func (s *surface) hostFactory(name string) driver.NativeFactory {
 		return nil
 	}
 	return func(cx *driver.NativeContext) driver.NativeComponent {
-		ctx := objc.ID(classContext).Send(selNew)
+		ctx := ffi.GetID(objc.ID(classContext), selNew)
 		contexts[ctx] = cx
 		obj := objc.ID(apple.CallBlock(s.embed.factories[name], uintptr(ctx)))
 		if obj == 0 {
 			delete(contexts, ctx)
-			ctx.Send(selRelease)
+			ffi.Send(ctx, selRelease)
 			return nil
 		}
-		return &hostComponent{obj: obj.Send(sel("retain")), cx: ctx}
+		return &hostComponent{obj: ffi.GetID(obj, sel("retain")), cx: ctx}
 	}
 }
 
-func (c *hostComponent) View() any { return c.obj.Send(sel("view")) }
+func (c *hostComponent) View() any { return ffi.GetID(c.obj, sel("view")) }
 
 func (c *hostComponent) SetProp(name string, value any) {
-	c.obj.Send(sel("setProp:value:"), apple.NSString(name), apple.JSONObject(value))
+	ffi.SendIDID(c.obj, sel("setProp:value:"), apple.NSString(name), apple.JSONObject(value))
 }
 
 // SetAnimatedNumber implements driver.AnimatedPropSetter.
 func (c *hostComponent) SetAnimatedNumber(name string, v float64) {
-	if objc.Send[bool](c.obj, sel("respondsToSelector:"), sel("setAnimatedNumber:value:")) {
-		c.obj.Send(sel("setAnimatedNumber:value:"), apple.NSString(name), v)
+	if ffi.GetBoolOfSel(c.obj, sel("respondsToSelector:"), sel("setAnimatedNumber:value:")) {
+		ffi.SendIDFloat(c.obj, sel("setAnimatedNumber:value:"), apple.NSString(name), v)
 		return
 	}
 	c.SetProp(name, v)
@@ -536,24 +537,24 @@ func (c *hostComponent) SetAnimatedNumber(name string, v float64) {
 // 0xAARRGGBB as NSH does.
 func (c *hostComponent) SetAnimatedColor(name string, col driver.Color) {
 	argb := uint32(col)>>8 | uint32(col)<<24
-	if objc.Send[bool](c.obj, sel("respondsToSelector:"), sel("setAnimatedColor:argb:")) {
-		c.obj.Send(sel("setAnimatedColor:argb:"), apple.NSString(name), argb)
+	if ffi.GetBoolOfSel(c.obj, sel("respondsToSelector:"), sel("setAnimatedColor:argb:")) {
+		ffi.SendIDUint(c.obj, sel("setAnimatedColor:argb:"), apple.NSString(name), uint(argb))
 		return
 	}
 	c.SetProp(name, float64(argb))
 }
 
 func (c *hostComponent) Command(name string, args any) {
-	if objc.Send[bool](c.obj, sel("respondsToSelector:"), sel("command:args:")) {
-		c.obj.Send(sel("command:args:"), apple.NSString(name), apple.JSONObject(args))
+	if ffi.GetBoolOfSel(c.obj, sel("respondsToSelector:"), sel("command:args:")) {
+		ffi.SendIDID(c.obj, sel("command:args:"), apple.NSString(name), apple.JSONObject(args))
 	}
 }
 
 func (c *hostComponent) Close() {
-	if objc.Send[bool](c.obj, sel("respondsToSelector:"), sel("destroy")) {
-		c.obj.Send(sel("destroy"))
+	if ffi.GetBoolOfSel(c.obj, sel("respondsToSelector:"), sel("destroy")) {
+		ffi.Send(c.obj, sel("destroy"))
 	}
 	delete(contexts, c.cx)
-	c.cx.Send(selRelease)
-	c.obj.Send(selRelease)
+	ffi.Send(c.cx, selRelease)
+	ffi.Send(c.obj, selRelease)
 }

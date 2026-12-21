@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Acceleration structures are MTLAccelerationStructure objects: a BLAS a primitive one of triangle geometry, a TLAS an instance one whose instances name their BLAS by index and carry the app's custom index as Metal's user ID. Builds and refits run on an MTLAccelerationStructureCommandEncoder of the frame's command buffer, in recorded order with copies and passes, and Metal's hazard tracking orders them with the passes that read them. Compute and render passes bind a TLAS at a buffer index and make the BLAS it names resident with useResource:usage: (compute) or useResource:usage:stages: (render), as the shader reaches them only through the TLAS.
@@ -60,7 +62,7 @@ type gpuAccel struct {
 func (a *gpuAccel) release() {
 	for _, o := range append([]objc.ID{a.object, a.scratch}, a.instanced...) {
 		if o != 0 {
-			o.Send(selRelease)
+			ffi.Send(o, selRelease)
 		}
 	}
 	a.object, a.scratch, a.instanced, a.instObjects = 0, 0, nil, nil
@@ -68,14 +70,14 @@ func (a *gpuAccel) release() {
 
 // metalSupportsRayQuery reports whether dev runs ray queries in compute and render stages: Apple GPUs from Apple7 (A14, M1) on with Metal 2.4+ (macOS 12 / iOS 15 / tvOS 16, which adds user-ID instance descriptors, render-stage ray tracing and intersection_query).
 func metalSupportsRayQuery(dev objc.ID) bool {
-	if dev == 0 || !objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsRaytracing")) || !objc.Send[bool](dev, sel("supportsRaytracing")) {
+	if dev == 0 || !ffi.GetBoolOfSel(dev, sel("respondsToSelector:"), sel("supportsRaytracing")) || !ffi.GetBool(dev, sel("supportsRaytracing")) {
 		return false
 	}
-	if !objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsRaytracingFromRender")) || !objc.Send[bool](dev, sel("supportsRaytracingFromRender")) {
+	if !ffi.GetBoolOfSel(dev, sel("respondsToSelector:"), sel("supportsRaytracingFromRender")) || !ffi.GetBool(dev, sel("supportsRaytracingFromRender")) {
 		return false
 	}
 	cls := objc.ID(Class("MTLInstanceAccelerationStructureDescriptor"))
-	return cls != 0 && objc.Send[bool](cls, sel("instancesRespondToSelector:"), sel("setInstanceDescriptorType:"))
+	return cls != 0 && ffi.GetBoolOfSel(cls, sel("instancesRespondToSelector:"), sel("setInstanceDescriptorType:"))
 }
 
 // metalSupportsHardwareRayQuery reports whether dev traces ray queries on dedicated ray-tracing hardware: Apple GPUs from Apple9 (A17 Pro, M3) on, gated on metalSupportsRayQuery.
@@ -83,8 +85,8 @@ func metalSupportsHardwareRayQuery(dev objc.ID) bool {
 	if !metalSupportsRayQuery(dev) {
 		return false
 	}
-	return objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsFamily:")) &&
-		objc.Send[bool](dev, sel("supportsFamily:"), int(mtlGPUFamilyApple9))
+	return ffi.GetBoolOfSel(dev, sel("respondsToSelector:"), sel("supportsFamily:")) &&
+		ffi.GetBoolOfInt(dev, sel("supportsFamily:"), int(mtlGPUFamilyApple9))
 }
 
 func (r *gpuRender) accelResourceOp(op *driver.GPUResourceOp) {
@@ -108,14 +110,14 @@ func (r *gpuRender) accelResourceOp(op *driver.GPUResourceOp) {
 func (f *frameRun) accelEncoder() objc.ID {
 	if f.accel == 0 {
 		f.endBlit()
-		f.accel = f.commandBuffer().Send(sel("accelerationStructureCommandEncoder"))
+		f.accel = ffi.GetID(f.commandBuffer(), sel("accelerationStructureCommandEncoder"))
 	}
 	return f.accel
 }
 
 func (f *frameRun) endAccel() {
 	if f.accel != 0 {
-		f.accel.Send(selEndEncoding)
+		ffi.Send(f.accel, selEndEncoding)
 		f.accel = 0
 	}
 }
@@ -150,7 +152,7 @@ func (r *gpuRender) accelOp(f *frameRun, op *driver.GPUAccelOp) {
 				refit = false
 			}
 			for _, o := range a.instanced {
-				o.Send(selRelease)
+				ffi.Send(o, selRelease)
 			}
 			a.instanced, a.instObjects = instanced, instObjects
 		}
@@ -159,17 +161,17 @@ func (r *gpuRender) accelOp(f *frameRun, op *driver.GPUAccelOp) {
 		r.fail(driver.GPUErrorInvalidDescriptor, "%v", err)
 		return
 	}
-	defer desc.Send(selRelease)
-	sizes := objc.Send[mtlAccelSizes](r.device, selAccelSizes, desc)
-	if refit && (a.object == 0 || uint(a.object.Send(sel("size"))) < sizes.accel) {
+	defer ffi.Send(desc, selRelease)
+	sizes := getMtlAccelSizesOfID(r.device, selAccelSizes, desc)
+	if refit && (a.object == 0 || uint(ffi.GetID(a.object, sel("size"))) < sizes.accel) {
 		refit = false
 	}
 	allocated := false
-	if !refit && (a.object == 0 || uint(a.object.Send(sel("size"))) < sizes.accel) {
+	if !refit && (a.object == 0 || uint(ffi.GetID(a.object, sel("size"))) < sizes.accel) {
 		if a.object != 0 {
-			a.object.Send(selRelease)
+			ffi.Send(a.object, selRelease)
 		}
-		a.object = r.device.Send(sel("newAccelerationStructureWithSize:"), sizes.accel)
+		a.object = ffi.GetIDOfUint(r.device, sel("newAccelerationStructureWithSize:"), sizes.accel)
 		if a.object == 0 {
 			r.fail(driver.GPUErrorOutOfMemory, "Metal could not allocate a %d-byte acceleration structure", sizes.accel)
 			return
@@ -177,14 +179,14 @@ func (r *gpuRender) accelOp(f *frameRun, op *driver.GPUAccelOp) {
 		allocated = true
 	}
 	need := max(sizes.buildScratch, sizes.refitScratch, 4)
-	if a.scratch == 0 || uint(a.scratch.Send(sel("length"))) < need {
+	if a.scratch == 0 || uint(ffi.GetID(a.scratch, sel("length"))) < need {
 		if a.scratch != 0 {
-			a.scratch.Send(selRelease)
+			ffi.Send(a.scratch, selRelease)
 		}
-		a.scratch = r.device.Send(sel("newBufferWithLength:options:"), need, uint(mtlResourceStorageModePriv))
+		a.scratch = ffi.GetIDOfUintUint(r.device, sel("newBufferWithLength:options:"), need, uint(mtlResourceStorageModePriv))
 		if a.scratch == 0 {
 			if allocated && a.object != 0 {
-				a.object.Send(selRelease)
+				ffi.Send(a.object, selRelease)
 				a.object = 0
 			}
 			r.fail(driver.GPUErrorOutOfMemory, "Metal could not allocate a %d-byte acceleration structure scratch buffer", need)
@@ -193,9 +195,9 @@ func (r *gpuRender) accelOp(f *frameRun, op *driver.GPUAccelOp) {
 	}
 	enc := f.accelEncoder()
 	if refit {
-		enc.Send(selRefitAccel, a.object, desc, objc.ID(0), a.scratch, uint(0))
+		ffi.SendIDIDIDIDUint(enc, selRefitAccel, a.object, desc, objc.ID(0), a.scratch, uint(0))
 	} else {
-		enc.Send(selBuildAccel, a.object, desc, a.scratch, uint(0))
+		ffi.SendIDIDIDUint(enc, selBuildAccel, a.object, desc, a.scratch, uint(0))
 	}
 }
 
@@ -212,55 +214,55 @@ func accelUsage(flags driver.GPUAccelBuildFlags) uint {
 
 // primitiveAccelDesc makes the retained MTLPrimitiveAccelerationStructureDescriptor of a BLAS's geometries.
 func (r *gpuRender) primitiveAccelDesc(flags driver.GPUAccelBuildFlags, geoms []driver.GPUBLASTriangleGeometry) (objc.ID, error) {
-	list := objc.ID(Class("NSMutableArray")).Send(selNew)
-	defer list.Send(selRelease)
+	list := ffi.GetID(objc.ID(Class("NSMutableArray")), selNew)
+	defer ffi.Send(list, selRelease)
 	for i, g := range geoms {
 		vb := r.buffers[g.VertexBuffer]
 		if vb == 0 {
 			return 0, fmt.Errorf("BLAS geometry %d names vertex buffer %d, which does not exist", i, g.VertexBuffer)
 		}
-		gd := objc.ID(Class("MTLAccelerationStructureTriangleGeometryDescriptor")).Send(selNew)
-		gd.Send(sel("setVertexBuffer:"), vb)
-		gd.Send(sel("setVertexBufferOffset:"), uint(g.VertexOffset))
-		gd.Send(sel("setVertexStride:"), uint(g.VertexStride))
+		gd := ffi.GetID(objc.ID(Class("MTLAccelerationStructureTriangleGeometryDescriptor")), selNew)
+		ffi.SendID(gd, sel("setVertexBuffer:"), vb)
+		ffi.SendUint(gd, sel("setVertexBufferOffset:"), uint(g.VertexOffset))
+		ffi.SendUint(gd, sel("setVertexStride:"), uint(g.VertexStride))
 		// A float4 position's x, y and z are a float3's; Metal reads float2 positions where it takes a vertex format.
 		switch g.VertexFormat {
 		case driver.GPUVertexFloat32x2:
-			if !objc.Send[bool](gd, sel("respondsToSelector:"), sel("setVertexFormat:")) {
-				gd.Send(selRelease)
+			if !ffi.GetBoolOfSel(gd, sel("respondsToSelector:"), sel("setVertexFormat:")) {
+				ffi.Send(gd, selRelease)
 				return 0, fmt.Errorf("BLAS geometry %d has 2-component positions, which this Metal version cannot read", i)
 			}
-			gd.Send(sel("setVertexFormat:"), uint(mtlAttributeFormatFloat2))
+			ffi.SendUint(gd, sel("setVertexFormat:"), uint(mtlAttributeFormatFloat2))
 		default:
-			if objc.Send[bool](gd, sel("respondsToSelector:"), sel("setVertexFormat:")) {
-				gd.Send(sel("setVertexFormat:"), uint(mtlAttributeFormatFloat3))
+			if ffi.GetBoolOfSel(gd, sel("respondsToSelector:"), sel("setVertexFormat:")) {
+				ffi.SendUint(gd, sel("setVertexFormat:"), uint(mtlAttributeFormatFloat3))
 			}
 		}
 		triangles := g.VertexCount / 3
 		if g.IndexBuffer != 0 {
 			ib := r.buffers[g.IndexBuffer]
 			if ib == 0 {
-				gd.Send(selRelease)
+				ffi.Send(gd, selRelease)
 				return 0, fmt.Errorf("BLAS geometry %d names index buffer %d, which does not exist", i, g.IndexBuffer)
 			}
-			gd.Send(sel("setIndexBuffer:"), ib)
-			gd.Send(sel("setIndexBufferOffset:"), uint(g.IndexOffset))
+			ffi.SendID(gd, sel("setIndexBuffer:"), ib)
+			ffi.SendUint(gd, sel("setIndexBufferOffset:"), uint(g.IndexOffset))
 			it := uint(mtlIndexTypeUInt32)
 			if g.IndexFormat == driver.GPUIndexUint16 {
 				it = mtlIndexTypeUInt16
 			}
-			gd.Send(sel("setIndexType:"), it)
+			ffi.SendUint(gd, sel("setIndexType:"), it)
 			triangles = g.IndexCount / 3
 		}
-		gd.Send(sel("setTriangleCount:"), uint(triangles))
-		gd.Send(sel("setOpaque:"), g.Flags&driver.GPUAccelGeometryOpaque != 0)
-		gd.Send(sel("setAllowDuplicateIntersectionFunctionInvocation:"), g.Flags&driver.GPUAccelGeometryNoDuplicateAnyHit == 0)
-		list.Send(sel("addObject:"), gd)
-		gd.Send(selRelease)
+		ffi.SendUint(gd, sel("setTriangleCount:"), uint(triangles))
+		ffi.SendBool(gd, sel("setOpaque:"), g.Flags&driver.GPUAccelGeometryOpaque != 0)
+		ffi.SendBool(gd, sel("setAllowDuplicateIntersectionFunctionInvocation:"), g.Flags&driver.GPUAccelGeometryNoDuplicateAnyHit == 0)
+		ffi.SendID(list, sel("addObject:"), gd)
+		ffi.Send(gd, selRelease)
 	}
-	desc := objc.ID(Class("MTLPrimitiveAccelerationStructureDescriptor")).Send(selNew)
-	desc.Send(sel("setGeometryDescriptors:"), list)
-	desc.Send(sel("setUsage:"), accelUsage(flags))
+	desc := ffi.GetID(objc.ID(Class("MTLPrimitiveAccelerationStructureDescriptor")), selNew)
+	ffi.SendID(desc, sel("setGeometryDescriptors:"), list)
+	ffi.SendUint(desc, sel("setUsage:"), accelUsage(flags))
 	return desc, nil
 }
 
@@ -274,7 +276,7 @@ func (r *gpuRender) instanceAccelDesc(f *frameRun, flags driver.GPUAccelBuildFla
 		a := r.accels[inst.BLAS]
 		if a == nil || a.blas == nil || a.object == 0 {
 			for _, o := range objects {
-				o.Send(selRelease)
+				ffi.Send(o, selRelease)
 			}
 			return 0, nil, nil, fmt.Errorf("TLAS instance %d names BLAS %d, which is not built", i, inst.BLAS)
 		}
@@ -283,7 +285,7 @@ func (r *gpuRender) instanceAccelDesc(f *frameRun, flags driver.GPUAccelBuildFla
 		if !ok {
 			k = uint32(len(objects))
 			index[inst.BLAS] = k
-			objects = append(objects, a.object.Send(selRetain))
+			objects = append(objects, ffi.GetID(a.object, selRetain))
 		}
 		d := data[i*mtlInstanceDescriptorSize:]
 		// MTLPackedFloat4x3 holds the transform's four columns.
@@ -301,23 +303,23 @@ func (r *gpuRender) instanceAccelDesc(f *frameRun, flags driver.GPUAccelBuildFla
 	buf, off := f.staging(data, 4)
 	if buf == 0 {
 		for _, o := range objects {
-			o.Send(selRelease)
+			ffi.Send(o, selRelease)
 		}
 		return 0, nil, nil, fmt.Errorf("Metal could not stage %d TLAS instances", len(insts))
 	}
-	list := objc.ID(Class("NSMutableArray")).Send(selNew)
-	defer list.Send(selRelease)
+	list := ffi.GetID(objc.ID(Class("NSMutableArray")), selNew)
+	defer ffi.Send(list, selRelease)
 	for _, o := range objects {
-		list.Send(sel("addObject:"), o)
+		ffi.SendID(list, sel("addObject:"), o)
 	}
-	desc := objc.ID(Class("MTLInstanceAccelerationStructureDescriptor")).Send(selNew)
-	desc.Send(sel("setInstancedAccelerationStructures:"), list)
-	desc.Send(sel("setInstanceCount:"), uint(len(insts)))
-	desc.Send(sel("setInstanceDescriptorBuffer:"), buf)
-	desc.Send(sel("setInstanceDescriptorBufferOffset:"), off)
-	desc.Send(sel("setInstanceDescriptorStride:"), uint(mtlInstanceDescriptorSize))
-	desc.Send(sel("setInstanceDescriptorType:"), uint(mtlInstanceDescriptorUserID))
-	desc.Send(sel("setUsage:"), accelUsage(flags))
+	desc := ffi.GetID(objc.ID(Class("MTLInstanceAccelerationStructureDescriptor")), selNew)
+	ffi.SendID(desc, sel("setInstancedAccelerationStructures:"), list)
+	ffi.SendUint(desc, sel("setInstanceCount:"), uint(len(insts)))
+	ffi.SendID(desc, sel("setInstanceDescriptorBuffer:"), buf)
+	ffi.SendUint(desc, sel("setInstanceDescriptorBufferOffset:"), off)
+	ffi.SendUint(desc, sel("setInstanceDescriptorStride:"), uint(mtlInstanceDescriptorSize))
+	ffi.SendUint(desc, sel("setInstanceDescriptorType:"), uint(mtlInstanceDescriptorUserID))
+	ffi.SendUint(desc, sel("setUsage:"), accelUsage(flags))
 	return desc, objects, instObjects, nil
 }
 
@@ -327,8 +329,13 @@ func (r *gpuRender) bindComputeAccel(enc objc.ID, slot uint32, ge *gpuBindGroupE
 	if a == nil || a.object == 0 {
 		return
 	}
-	Msg(enc, selSetComputeAccelerationStructure, uintptr(a.object), uintptr(slot))
+	ffi.SendIDUint(enc, selSetComputeAccelerationStructure, a.object, uint(slot))
 	for _, o := range a.instanced {
-		Msg(enc, selUseResourceUsage, uintptr(o), uintptr(mtlResourceUsageRead))
+		ffi.SendIDUintptr(enc, selUseResourceUsage, o, mtlResourceUsageRead)
 	}
+}
+
+func getMtlAccelSizesOfID(id objc.ID, sel objc.SEL, a0 objc.ID) mtlAccelSizes {
+	r := ffi.GetWords3OfID(id, sel, a0)
+	return *(*mtlAccelSizes)(unsafe.Pointer(&r))
 }

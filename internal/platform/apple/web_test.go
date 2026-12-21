@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestFileURLPathAndScope(t *testing.T) {
@@ -70,7 +71,7 @@ func TestFileNavigationStaysInAFilePagesDirectory(t *testing.T) {
 func TestWebKitHandlesItsOwnSchemes(t *testing.T) {
 	loadWebKit()
 	handles := func(name string) bool {
-		return objc.Send[bool](objc.ID(Class("WKWebView")), sel("handlesURLScheme:"), NSString(name))
+		return ffi.GetBoolOfID(objc.ID(Class("WKWebView")), sel("handlesURLScheme:"), NSString(name))
 	}
 	// core's webBuiltinSchemes refuses these, as WebKit would end the app.
 	for _, name := range []string{"ws", "wss", "javascript", "ftp", "applewebdata", "webkit-fake-url", "blob", "about", "data", "file", "http", "https"} {
@@ -109,13 +110,13 @@ func TestClosingWebCancelsItsDownloads(t *testing.T) {
 		{Cmd: sel("setDelegate:"), Fn: func(self objc.ID, _ objc.SEL, d objc.ID) { delegates[self] = d }},
 		{Cmd: sel("cancel:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID) { cancelled[self] = true }},
 	})
-	closing, other := objc.ID(Class("NSObject")).Send(sel("new")), objc.ID(Class("NSObject")).Send(sel("new"))
-	defer closing.Send(sel("release"))
-	defer other.Send(sel("release"))
-	mine, theirs := objc.ID(cls).Send(sel("new")), objc.ID(cls).Send(sel("new"))
-	mine.Send(sel("retain"))
-	defer mine.Send(sel("release"))
-	defer theirs.Send(sel("release"))
+	closing, other := ffi.GetID(objc.ID(Class("NSObject")), sel("new")), ffi.GetID(objc.ID(Class("NSObject")), sel("new"))
+	defer ffi.Send(closing, sel("release"))
+	defer ffi.Send(other, sel("release"))
+	mine, theirs := ffi.GetID(objc.ID(cls), sel("new")), ffi.GetID(objc.ID(cls), sel("new"))
+	ffi.Send(mine, sel("retain"))
+	defer ffi.Send(mine, sel("release"))
+	defer ffi.Send(theirs, sel("release"))
 	delegates[mine], delegates[theirs] = closing, other
 	downloads[mine], downloads[theirs] = &driver.WebDownload{ID: "mine"}, &driver.WebDownload{ID: "theirs"}
 	defer delete(downloads, theirs)
@@ -132,8 +133,8 @@ func TestClosingWebCancelsItsDownloads(t *testing.T) {
 func TestWebFailedNavClearsOwnHTMLNavAndStateQueueGeneration(t *testing.T) {
 	WithPool(func() {
 		loadWebKit()
-		h := objc.ID(classWebHandler).Send(sel("new"))
-		defer h.Send(sel("release"))
+		h := ffi.GetID(objc.ID(classWebHandler), sel("new"))
+		defer ffi.Send(h, sel("release"))
 		var events []driver.Event
 		w := &Web{
 			handler:    h,
@@ -145,9 +146,8 @@ func TestWebFailedNavClearsOwnHTMLNavAndStateQueueGeneration(t *testing.T) {
 
 		// A cancelled/failed HTML navigation clears ownHTMLNav so a reused
 		// WKNavigation address cannot later mark an untrusted page as ownPage.
-		cancelErr := objc.ID(Class("NSError")).Send(sel("errorWithDomain:code:userInfo:"),
-			NSString("NSURLErrorDomain"), -999, objc.ID(0))
-		h.Send(sel("webView:didFailProvisionalNavigation:withError:"), objc.ID(0), objc.ID(0x1234), cancelErr)
+		cancelErr := ffi.GetIDOfIDIntID(objc.ID(Class("NSError")), sel("errorWithDomain:code:userInfo:"), NSString("NSURLErrorDomain"), -999, objc.ID(0))
+		ffi.SendIDIDID(h, sel("webView:didFailProvisionalNavigation:withError:"), objc.ID(0), objc.ID(0x1234), cancelErr)
 		if w.ownHTMLNav != 0 {
 			t.Fatalf("ownHTMLNav = %#x after failed provisional navigation, want 0", w.ownHTMLNav)
 		}

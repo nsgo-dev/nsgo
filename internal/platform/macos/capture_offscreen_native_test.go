@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func nearByte(got, want uint8) bool {
@@ -41,12 +42,12 @@ func decodePNG(t *testing.T, data []byte) image.Image {
 func TestCaptureOffscreenNoActivatePanel(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		if len(screenFrames("visibleFrame")) == 0 {
 			t.Skip("no native display")
 		}
-		wasActive := objc.Send[bool](nsApp(), sel("isActive"))
+		wasActive := ffi.GetBool(nsApp(), sel("isActive"))
 
 		var (
 			panelWin    *core.Window
@@ -142,9 +143,9 @@ func TestCaptureOffscreenNoActivatePanel(t *testing.T) {
 					continue
 				}
 				switch {
-				case s.kind == driver.SurfacePanel && !s.excludedFromCapture && objc.Send[bool](s.window, sel("isVisible")):
+				case s.kind == driver.SurfacePanel && !s.excludedFromCapture && ffi.GetBool(s.window, sel("isVisible")):
 					panelSurf = s
-				case s.kind == driver.SurfacePanel && s.excludedFromCapture && objc.Send[bool](s.window, sel("isVisible")):
+				case s.kind == driver.SurfacePanel && s.excludedFromCapture && ffi.GetBool(s.window, sel("isVisible")):
 					exclSurf = s
 				case s.kind == driver.SurfaceWindow:
 					hiddenSurf = s
@@ -155,10 +156,10 @@ func TestCaptureOffscreenNoActivatePanel(t *testing.T) {
 			t.Fatal("off-screen panels and hidden window did not lay out")
 		}
 
-		if windowIntersectsScreens(objc.Send[apple.CGRect](panelSurf.window, sel("frame"))) {
-			t.Fatalf("panel frame %+v unexpectedly intersects a screen", objc.Send[apple.CGRect](panelSurf.window, sel("frame")))
+		if windowIntersectsScreens(ffi.GetRect(panelSurf.window, sel("frame"))) {
+			t.Fatalf("panel frame %+v unexpectedly intersects a screen", ffi.GetRect(panelSurf.window, sel("frame")))
 		}
-		if objc.Send[bool](hiddenSurf.window, sel("isVisible")) {
+		if ffi.GetBool(hiddenSurf.window, sel("isVisible")) {
 			t.Fatal("hidden window unexpectedly became visible")
 		}
 
@@ -180,7 +181,7 @@ func TestCaptureOffscreenNoActivatePanel(t *testing.T) {
 			return data, err
 		}
 
-		scale := objc.Send[float64](panelSurf.window, sel("backingScaleFactor"))
+		scale := ffi.GetFloat(panelSurf.window, sel("backingScaleFactor"))
 		if scale <= 0 {
 			scale = 1
 		}
@@ -271,7 +272,7 @@ func TestCaptureOffscreenNoActivatePanel(t *testing.T) {
 		})
 		panelTestPump(func() bool { return panelSurf.closed && exclSurf.closed && hiddenSurf.closed }, 3*time.Second)
 
-		if !wasActive && objc.Send[bool](nsApp(), sel("isActive")) {
+		if !wasActive && ffi.GetBool(nsApp(), sel("isActive")) {
 			t.Fatal("app became active while capturing off-screen NoActivate panel or hidden window")
 		}
 	})

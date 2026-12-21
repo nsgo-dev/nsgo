@@ -5,6 +5,7 @@ package apple
 import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var symCGPathAddPath uintptr
@@ -71,7 +72,7 @@ func UpdateTextBackgroundLayers(layers *[]objc.ID, l *Layout, box CGRect, attach
 	cur := *layers
 	for i := len(groups); i < len(cur); i++ {
 		if cur[i] != 0 {
-			Msg(cur[i], selRemoveFromSuper)
+			ffi.Send(cur[i], selRemoveFromSuper)
 		}
 	}
 	if len(cur) > len(groups) {
@@ -82,29 +83,29 @@ func UpdateTextBackgroundLayers(layers *[]objc.ID, l *Layout, box CGRect, attach
 		var layer objc.ID
 		if i < len(cur) && cur[i] != 0 {
 			layer = cur[i]
-			MsgSetFloat64(layer, selSetContentsScale, contentScale)
-			MsgSetFloat64(layer, selSetZPos, z)
+			ffi.SendFloat(layer, selSetContentsScale, contentScale)
+			ffi.SendFloat(layer, selSetZPos, z)
 		} else {
-			layer = objc.ID(Class("CAShapeLayer")).Send(selNew)
+			layer = ffi.GetID(objc.ID(Class("CAShapeLayer")), selNew)
 			if actions != 0 {
-				Msg(layer, selSetActions, uintptr(actions))
+				ffi.SendID(layer, selSetActions, actions)
 			}
-			MsgSetFloat64(layer, selSetContentsScale, contentScale)
-			MsgSetFloat64(layer, selSetZPos, z)
+			ffi.SendFloat(layer, selSetContentsScale, contentScale)
+			ffi.SendFloat(layer, selSetZPos, z)
 			attach(layer)
-			Msg(layer, selRelease)
+			ffi.Send(layer, selRelease)
 			if i < len(cur) {
 				cur[i] = layer
 			} else {
 				cur = append(cur, layer)
 			}
 		}
-		MsgRect(layer, selSetFrame, Rect(g.Bounds[0], g.Bounds[1], g.Bounds[2], g.Bounds[3]))
+		ffi.SendRect(layer, selSetFrame, Rect(g.Bounds[0], g.Bounds[1], g.Bounds[2], g.Bounds[3]))
 		path := textBackgroundPath(g.Boxes)
-		Msg(layer, selSetPath, path)
+		ffi.SendUintptr(layer, selSetPath, path)
 		Release(path)
 		color := CGColor(g.Color)
-		Msg(layer, selSetFill, color)
+		ffi.SendUintptr(layer, selSetFill, color)
 		Release(color)
 	}
 	*layers = cur
@@ -115,7 +116,7 @@ func UpdateTextBackgroundLayers(layers *[]objc.ID, l *Layout, box CGRect, attach
 func DropTextBackgroundLayers(layers *[]objc.ID) {
 	for _, l := range *layers {
 		if l != 0 {
-			Msg(l, selRemoveFromSuper)
+			ffi.Send(l, selRemoveFromSuper)
 		}
 	}
 	*layers = nil

@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // configureNative makes a native view's component on its first item and
@@ -63,9 +64,9 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 		}
 		if native := nativeView(v.component.View()); native != 0 {
 			const widthSizable, heightSizable = 2, 16
-			native.Send(sel("setAutoresizingMask:"), uint(widthSizable|heightSizable))
-			native.Send(selSetFrame, objc.Send[apple.CGRect](v.native, selBounds))
-			v.children().Send(selAddSubview, native)
+			ffi.SendUint(native, sel("setAutoresizingMask:"), uint(widthSizable|heightSizable))
+			ffi.SendRect(native, selSetFrame, ffi.GetRect(v.native, selBounds))
+			ffi.SendID(v.children(), selAddSubview, native)
 			v.componentView = native
 			v.surface.directTree(native)
 		}
@@ -99,10 +100,10 @@ func nativeView(view any) objc.ID {
 var pasteboardFileURL = "public.file-url"
 
 func (s *surface) acceptFiles() {
-	types := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
-	types.Send(sel("addObject:"), apple.NSString(pasteboardFileURL))
-	types.Send(sel("addObject:"), apple.NSString(driver.DragValuePasteboardType))
-	s.native.Send(sel("registerForDraggedTypes:"), types)
+	types := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
+	ffi.SendID(types, sel("addObject:"), apple.NSString(pasteboardFileURL))
+	ffi.SendID(types, sel("addObject:"), apple.NSString(driver.DragValuePasteboardType))
+	ffi.SendID(s.native, sel("registerForDraggedTypes:"), types)
 }
 
 func (s *surface) activeDragValueType() string {
@@ -119,20 +120,20 @@ func (s *surface) valueDropTarget(info objc.ID, valueType string, offered driver
 	if valueType == "" || offered == 0 {
 		return nil, 0, driver.Point{}, driver.Point{}
 	}
-	loc := objc.Send[apple.CGPoint](info, sel("draggingLocation"))
-	up := s.native.Send(selSuperview)
+	loc := ffi.GetPoint(info, sel("draggingLocation"))
+	up := ffi.GetID(s.native, selSuperview)
 	if up == 0 {
 		return nil, 0, driver.Point{}, driver.Point{}
 	}
-	p := objc.Send[apple.CGPoint](up, selConvertPoint, loc, objc.ID(0))
+	p := ffi.GetPointOfPointID(up, selConvertPoint, loc, objc.ID(0))
 	rawHit = true
-	hit := s.native.Send(sel("hitTest:"), p)
+	hit := ffi.GetIDOfPoint(s.native, sel("hitTest:"), p)
 	rawHit = false
 	var modal objc.ID
 	if n := len(s.modals); n > 0 {
 		modal = s.modals[n-1].native
 	}
-	for n := hit; n != 0 && n != up; n = n.Send(selSuperview) {
+	for n := hit; n != 0 && n != up; n = ffi.GetID(n, selSuperview) {
 		v := views[n]
 		if v == nil || v.native != n || s.views == nil || int(v.id) >= len(s.views) || s.views[v.id] != v {
 			continue
@@ -141,7 +142,7 @@ func (s *surface) valueDropTarget(info objc.ID, valueType string, offered driver
 			if v.disabled {
 				return nil, 0, driver.Point{}, driver.Point{}
 			}
-			if modal != 0 && !objc.Send[bool](v.native, sel("isDescendantOf:"), modal) {
+			if modal != 0 && !ffi.GetBoolOfID(v.native, sel("isDescendantOf:"), modal) {
 				return nil, 0, driver.Point{}, driver.Point{}
 			}
 			localPt := v.windowPoint(loc)
@@ -231,8 +232,8 @@ func resolveMacValueDrag(info objc.ID) (sessionID uint64, val driver.DragValue, 
 	if info == 0 {
 		return 0, driver.DragValue{}, 0, false, false
 	}
-	if objc.Send[bool](info, sel("respondsToSelector:"), sel("draggingSource")) {
-		if src := info.Send(sel("draggingSource")); src != 0 {
+	if ffi.GetBoolOfSel(info, sel("respondsToSelector:"), sel("draggingSource")) {
+		if src := ffi.GetID(info, sel("draggingSource")); src != 0 {
 			if sess := activeMacDragBySource[src]; sess != nil {
 				if sess.cancelledByApp || sess.ended {
 					return 0, driver.DragValue{}, 0, false, false
@@ -245,26 +246,26 @@ func resolveMacValueDrag(info objc.ID) (sessionID uint64, val driver.DragValue, 
 	if !matched {
 		return 0, driver.DragValue{}, 0, false, false
 	}
-	mask := objc.Send[uint](info, sel("draggingSourceOperationMask"))
+	mask := ffi.GetUint(info, sel("draggingSourceOperationMask"))
 	return 0, v, driverDragActionsFromNS(mask), false, true
 }
 
 // dropTarget returns the view a drag at info's location would drop on.
 func (s *surface) dropTarget(info objc.ID) *view {
-	loc := objc.Send[apple.CGPoint](info, sel("draggingLocation"))
-	up := s.native.Send(selSuperview)
+	loc := ffi.GetPoint(info, sel("draggingLocation"))
+	up := ffi.GetID(s.native, selSuperview)
 	if up == 0 {
 		return nil
 	}
-	p := objc.Send[apple.CGPoint](up, selConvertPoint, loc, objc.ID(0))
+	p := ffi.GetPointOfPointID(up, selConvertPoint, loc, objc.ID(0))
 	rawHit = true
-	hit := s.native.Send(sel("hitTest:"), p)
+	hit := ffi.GetIDOfPoint(s.native, sel("hitTest:"), p)
 	rawHit = false
 	var modal objc.ID
 	if n := len(s.modals); n > 0 {
 		modal = s.modals[n-1].native
 	}
-	for n := hit; n != 0 && n != up; n = n.Send(selSuperview) {
+	for n := hit; n != 0 && n != up; n = ffi.GetID(n, selSuperview) {
 		v := views[n]
 		if v == nil || v.native != n || s.views == nil || int(v.id) >= len(s.views) || s.views[v.id] != v {
 			continue
@@ -273,7 +274,7 @@ func (s *surface) dropTarget(info objc.ID) *view {
 			if v.disabled {
 				return nil
 			}
-			if modal != 0 && !objc.Send[bool](v.native, sel("isDescendantOf:"), modal) {
+			if modal != 0 && !ffi.GetBoolOfID(v.native, sel("isDescendantOf:"), modal) {
 				return nil
 			}
 			return v
@@ -303,7 +304,7 @@ func (s *surface) enter(v *view) {
 const dragCopy = 1
 
 func dragAllowsCopy(info objc.ID) bool {
-	return info != 0 && objc.Send[uint](info, sel("draggingSourceOperationMask"))&dragCopy != 0
+	return info != 0 && ffi.GetUint(info, sel("draggingSourceOperationMask"))&dragCopy != 0
 }
 
 // draggingEntered reads whether the drag carries files or a value drag once, so
@@ -360,7 +361,7 @@ func draggingUpdated(self objc.ID, _ objc.SEL, info objc.ID) uint {
 		}
 		offered := s.dragValueActions
 		if !s.dragInProcess {
-			offered = driverDragActionsFromNS(objc.Send[uint](info, sel("draggingSourceOperationMask")))
+			offered = driverDragActionsFromNS(ffi.GetUint(info, sel("draggingSourceOperationMask")))
 		}
 		v, act, local, page := s.valueDropTarget(info, s.dragValue.Type, offered)
 		if v == nil || act == 0 {
@@ -413,7 +414,7 @@ func prepareForDrag(self objc.ID, _ objc.SEL, info objc.ID) bool {
 		}
 		offered := s.dragValueActions
 		if !s.dragInProcess {
-			offered = driverDragActionsFromNS(objc.Send[uint](info, sel("draggingSourceOperationMask")))
+			offered = driverDragActionsFromNS(ffi.GetUint(info, sel("draggingSourceOperationMask")))
 		}
 		v, act, _, _ := s.valueDropTarget(info, s.dragValue.Type, offered)
 		return v != nil && act != 0
@@ -506,11 +507,11 @@ func droppedValue(info objc.ID) (driver.DragValue, bool) {
 	if info == 0 {
 		return driver.DragValue{}, false
 	}
-	pb := info.Send(sel("draggingPasteboard"))
+	pb := ffi.GetID(info, sel("draggingPasteboard"))
 	if pb == 0 {
 		return driver.DragValue{}, false
 	}
-	raw := apple.Bytes(pb.Send(sel("dataForType:"), apple.NSString(driver.DragValuePasteboardType)))
+	raw := apple.Bytes(ffi.GetIDOfID(pb, sel("dataForType:"), apple.NSString(driver.DragValuePasteboardType)))
 	if len(raw) == 0 {
 		return driver.DragValue{}, false
 	}
@@ -522,7 +523,7 @@ func droppedFiles(info objc.ID) []string {
 	if info == 0 {
 		return nil
 	}
-	return fileURLs(info.Send(sel("draggingPasteboard")))
+	return fileURLs(ffi.GetID(info, sel("draggingPasteboard")))
 }
 
 // fileURLs returns the file: URLs of the local files pasteboard pb holds.
@@ -530,16 +531,16 @@ func fileURLs(pb objc.ID) []string {
 	if pb == 0 {
 		return nil
 	}
-	classes := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), objc.ID(apple.Class("NSURL")))
+	classes := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), objc.ID(apple.Class("NSURL")))
 	key := apple.NSString("NSPasteboardURLReadingFileURLsOnlyKey")
-	yes := objc.ID(apple.Class("NSNumber")).Send(sel("numberWithBool:"), true)
-	opts := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), yes, key)
-	list := pb.Send(sel("readObjectsForClasses:options:"), classes, opts)
-	n := objc.Send[uint](list, sel("count"))
+	yes := ffi.GetIDOfBool(objc.ID(apple.Class("NSNumber")), sel("numberWithBool:"), true)
+	opts := ffi.GetIDOfIDID(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), yes, key)
+	list := ffi.GetIDOfIDID(pb, sel("readObjectsForClasses:options:"), classes, opts)
+	n := ffi.GetUint(list, sel("count"))
 	var uris []string
 	for i := range n {
-		u := list.Send(sel("objectAtIndex:"), i)
-		path := apple.GoString(u.Send(sel("path")))
+		u := ffi.GetIDOfUint(list, sel("objectAtIndex:"), i)
+		path := apple.GoString(ffi.GetID(u, sel("path")))
 		if !strings.HasPrefix(path, "/") {
 			continue
 		}

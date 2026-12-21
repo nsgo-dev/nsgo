@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
 
@@ -39,7 +40,7 @@ func cameraAvailable() bool {
 			if onTV() {
 				return false // UIImagePickerController is unavailable on tvOS.
 			}
-			return objc.Send[bool](objc.ID(apple.Class("UIImagePickerController")), sel("isSourceTypeAvailable:"), sourceCamera)
+			return ffi.GetBoolOfInt(objc.ID(apple.Class("UIImagePickerController")), sel("isSourceTypeAvailable:"), sourceCamera)
 		}()
 	})
 	return cameraAvailableVal
@@ -92,23 +93,23 @@ func (s *surface) presentCamera(r driver.PickRequest, id uint32) {
 		}
 		var protocols []*objc.Protocol
 		for _, name := range []string{"UIImagePickerControllerDelegate", "UINavigationControllerDelegate"} {
-			if p := objc.GetProtocol(name); p != nil {
+			if p := ffi.GetProtocol(name); p != nil {
 				protocols = append(protocols, p)
 			}
 		}
 		answer := func(self, picker, info objc.ID) {
-			picker.Send(sel("dismissViewControllerAnimated:completion:"), true, objc.ID(0))
+			ffi.SendBoolID(picker, sel("dismissViewControllerAnimated:completion:"), true, objc.ID(0))
 			req, ok := cameraRequests[self]
 			if !ok {
 				return
 			}
 			delete(cameraRequests, self)
-			defer self.Send(selRelease)
+			defer ffi.Send(self, selRelease)
 			var data []byte
 			if info != 0 && uiImageJPEG != nil {
 				// The image's orientation goes into the JPEG, which
 				// PreparePicked turns upright as it encodes it again.
-				if img := info.Send(sel("objectForKey:"), apple.NSString("UIImagePickerControllerOriginalImage")); img != 0 {
+				if img := ffi.GetIDOfID(info, sel("objectForKey:"), apple.NSString("UIImagePickerControllerOriginalImage")); img != 0 {
 					data = apple.Bytes(uiImageJPEG(img, 1))
 				}
 			}
@@ -132,11 +133,11 @@ func (s *surface) presentCamera(r driver.PickRequest, id uint32) {
 			Fn:  func(self objc.ID, _ objc.SEL, picker objc.ID) { answer(self, picker, 0) },
 		}})
 	})
-	picker := objc.ID(apple.Class("UIImagePickerController")).Send(selAlloc).Send(sel("init"))
-	defer picker.Send(selRelease)
-	picker.Send(sel("setSourceType:"), sourceCamera)
-	delegate := objc.ID(classCamera).Send(selNew)
+	picker := ffi.GetID(ffi.GetID(objc.ID(apple.Class("UIImagePickerController")), selAlloc), sel("init"))
+	defer ffi.Send(picker, selRelease)
+	ffi.SendInt(picker, sel("setSourceType:"), sourceCamera)
+	delegate := ffi.GetID(objc.ID(classCamera), selNew)
 	cameraRequests[delegate] = pickRequest{r, id}
-	picker.Send(sel("setDelegate:"), delegate)
-	s.topController().Send(sel("presentViewController:animated:completion:"), picker, true, objc.ID(0))
+	ffi.SendID(picker, sel("setDelegate:"), delegate)
+	ffi.SendIDBoolID(s.topController(), sel("presentViewController:animated:completion:"), picker, true, objc.ID(0))
 }

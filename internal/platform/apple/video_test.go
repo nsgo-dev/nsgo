@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestLocate(t *testing.T) {
@@ -61,22 +62,22 @@ func TestClearPlayerLayerDisablesImplicitActions(t *testing.T) {
 	if !loadAVFoundation() {
 		t.Skip("AVFoundation unavailable")
 	}
-	layer := objc.ID(Class("AVPlayerLayer")).Send(sel("layer")).Send(sel("retain"))
-	defer layer.Send(sel("release"))
+	layer := ffi.GetID(ffi.GetID(objc.ID(Class("AVPlayerLayer")), sel("layer")), sel("retain"))
+	defer ffi.Send(layer, sel("release"))
 	clearPlayerLayer(layer)
-	if objc.Send[bool](layer, sel("isOpaque")) {
+	if ffi.GetBool(layer, sel("isOpaque")) {
 		t.Error("AVPlayerLayer.isOpaque = true, want false")
 	}
-	if bg := layer.Send(sel("backgroundColor")); bg != 0 {
+	if bg := ffi.GetID(layer, sel("backgroundColor")); bg != 0 {
 		t.Errorf("AVPlayerLayer.backgroundColor = %#x, want 0", bg)
 	}
-	actions := layer.Send(sel("actions"))
+	actions := ffi.GetID(layer, sel("actions"))
 	if actions == 0 {
 		t.Fatal("AVPlayerLayer.actions = nil, want NSNull action dictionary")
 	}
-	null := objc.ID(Class("NSNull")).Send(sel("null"))
+	null := ffi.GetID(objc.ID(Class("NSNull")), sel("null"))
 	for _, key := range []string{"bounds", "position", "frame", "contents", "sublayers", "hidden", "videoGravity", "sublayerTransform"} {
-		if got := actions.Send(sel("objectForKey:"), NSString(key)); got != null {
+		if got := ffi.GetIDOfID(actions, sel("objectForKey:"), NSString(key)); got != null {
 			t.Errorf("AVPlayerLayer.actions[%q] = %#x, want NSNull (%#x)", key, got, null)
 		}
 	}

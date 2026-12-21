@@ -10,6 +10,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestOnMainNestedRunLoopDrainsPeersAndSync(t *testing.T) {
@@ -29,13 +30,13 @@ func TestOnMainNestedRunLoopDrainsPeersAndSync(t *testing.T) {
 	cfRunLoopAddCommonMode(mainRunLoop, uintptr(trackingMode))
 	var trackingPort objc.ID
 	onMain(func() {
-		trackingPort = objc.ID(Class("NSMachPort")).Send(sel("port")).Send(sel("retain"))
-		objc.ID(Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("addPort:forMode:"), trackingPort, trackingMode)
+		trackingPort = ffi.GetID(ffi.GetID(objc.ID(Class("NSMachPort")), sel("port")), sel("retain"))
+		ffi.SendIDID(ffi.GetID(objc.ID(Class("NSRunLoop")), sel("mainRunLoop")), sel("addPort:forMode:"), trackingPort, trackingMode)
 	})
 	defer func() {
 		onMain(func() {
-			objc.ID(Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("removePort:forMode:"), trackingPort, trackingMode)
-			trackingPort.Send(sel("release"))
+			ffi.SendIDID(ffi.GetID(objc.ID(Class("NSRunLoop")), sel("mainRunLoop")), sel("removePort:forMode:"), trackingPort, trackingMode)
+			ffi.Send(trackingPort, sel("release"))
 		})
 	}()
 
@@ -58,12 +59,12 @@ func TestOnMainNestedRunLoopDrainsPeersAndSync(t *testing.T) {
 			OnMain(func() {
 				OnMain(func() {
 					close(entered)
-					loop := objc.ID(Class("NSRunLoop")).Send(sel("mainRunLoop"))
+					loop := ffi.GetID(objc.ID(Class("NSRunLoop")), sel("mainRunLoop"))
 					deadline := time.Now().Add(3 * time.Second)
 					for !exitNested.Load() && time.Now().Before(deadline) {
 						withPool(func() {
-							until := objc.ID(Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-							loop.Send(sel("runMode:beforeDate:"), tc.mode, until)
+							until := ffi.GetIDOfFloat(objc.ID(Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+							ffi.SendIDID(loop, sel("runMode:beforeDate:"), tc.mode, until)
 						})
 					}
 					close(exited)

@@ -15,21 +15,19 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
 func TestBitmapRepIsAllZero(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		rep := objc.ID(apple.Class("NSBitmapImageRep")).Send(selAlloc).Send(
-			sel("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:"),
-			uintptr(0), 4, 4, 8, 4, true, false, apple.NSString("NSCalibratedRGBColorSpace"), 16, 32,
-		)
+		rep := ffi.GetIDOfUintptrIntIntIntIntBoolBoolIDIntInt(ffi.GetID(objc.ID(apple.Class("NSBitmapImageRep")), selAlloc), sel("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:"), uintptr(0), 4, 4, 8, 4, true, false, apple.NSString("NSCalibratedRGBColorSpace"), 16, 32)
 		if rep == 0 {
 			t.Fatal("failed to allocate NSBitmapImageRep")
 		}
-		defer rep.Send(selRelease)
-		ptr := objc.Send[*byte](rep, sel("bitmapData"))
+		defer ffi.Send(rep, selRelease)
+		ptr := (*byte)(ffi.GetPtr(rep, sel("bitmapData")))
 		buf := unsafe.Slice(ptr, 4*16)
 		clear(buf)
 		if !bitmapRepIsAllZero(rep) {
@@ -46,20 +44,19 @@ func TestBitmapRepIsAllZero(t *testing.T) {
 func TestHiddenWindowSkipsCompositeAndUsesFallback(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 120, 80), uint(styleTitled), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 120, 80), uint(styleTitled), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 120, Height: 80}, false)
 		s.window = window
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer func() {
 			s.close()
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		}()
 
 		// An ordered-out window is not visible, so WindowServer cannot composite it.
-		bounds := objc.Send[apple.CGRect](s.native, selBounds)
+		bounds := ffi.GetRect(s.native, selBounds)
 		if data, retry := s.compositedAttempt(bounds); data != nil || retry {
 			t.Fatalf("hidden window compositedAttempt = (len=%d, retry=%v), want (nil, false)", len(data), retry)
 		}
@@ -75,7 +72,7 @@ var closeWhileCachingView = sync.OnceValue(func() objc.Class {
 	return register("NsgoCloseWhileCachingView", apple.Class("NSView"), nil, []objc.MethodDef{{
 		Cmd: sel("cacheDisplayInRect:toBitmapImageRep:"),
 		Fn: func(self objc.ID, cmd objc.SEL, bounds apple.CGRect, rep objc.ID) {
-			apple.Super(self, cmd, bounds, rep)
+			apple.SuperRectID(self, cmd, bounds, rep)
 			views[self].surface.destroy()
 		},
 	}})
@@ -84,17 +81,16 @@ var closeWhileCachingView = sync.OnceValue(func() objc.Class {
 func TestScreenshotFailsWhenSurfaceCloses(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 120, 80), uint(styleTitled), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 120, 80), uint(styleTitled), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 120, Height: 80}, false)
 		defer s.destroy()
 		s.window = window
 		loadSetClass()
 		objectSetClass(s.native, closeWhileCachingView())
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 
 		// Never order the window in: the real AppKit fallback redraws it
 		// without depending on a WindowServer frame or screen permissions.
@@ -116,7 +112,7 @@ func TestScreenshotFailsWhenSurfaceCloses(t *testing.T) {
 			done <- captures
 		}()
 
-		loop := objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop"))
+		loop := ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop"))
 		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
 			select {
 			case captures := <-done:
@@ -127,8 +123,8 @@ func TestScreenshotFailsWhenSurfaceCloses(t *testing.T) {
 				}
 				return
 			default:
-				date := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01)
-				loop.Send(sel("runUntilDate:"), date)
+				date := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01)
+				ffi.SendID(loop, sel("runUntilDate:"), date)
 			}
 		}
 		t.Fatal("screenshot did not return after the surface closed")
@@ -139,33 +135,32 @@ func TestScreenshotFailsWhenSurfaceCloses(t *testing.T) {
 func TestOffscreenPartOfWindowIsCaptured(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		main := objc.ID(apple.Class("NSScreen")).Send(sel("screens")).Send(sel("objectAtIndex:"), uint(0))
-		screen := objc.Send[apple.CGRect](main, sel("frame"))
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(screen.Origin.X-200, screen.Origin.Y+100, 300, 120), uint(styleTitled), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		main := ffi.GetIDOfUint(ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens")), sel("objectAtIndex:"), uint(0))
+		screen := ffi.GetRect(main, sel("frame"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(screen.Origin.X-200, screen.Origin.Y+100, 300, 120), uint(styleTitled), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 300, Height: 120}, false)
 		s.window = window
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer func() {
 			s.close()
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		}()
-		s.native.Send(selSetWantsLayer, true)
+		ffi.SendBool(s.native, selSetWantsLayer, true)
 		red := apple.CGColor(driver.RGB(0xff0000))
 		defer apple.Release(red)
-		s.native.Send(selLayer).Send(sel("setBackgroundColor:"), red)
-		window.Send(sel("orderFrontRegardless"))
+		ffi.SendUintptr(ffi.GetID(s.native, selLayer), sel("setBackgroundColor:"), red)
+		ffi.Send(window, sel("orderFrontRegardless"))
 		// AppKit keeps a titled window's title bar on the screen but lets its sides go off it; put it back where the test wants it.
-		window.Send(sel("setFrameOrigin:"), apple.CGPoint{X: screen.Origin.X - 200, Y: screen.Origin.Y + 100})
+		ffi.SendPoint(window, sel("setFrameOrigin:"), apple.CGPoint{X: screen.Origin.X - 200, Y: screen.Origin.Y + 100})
 
-		bounds := objc.Send[apple.CGRect](s.native, selBounds)
+		bounds := ffi.GetRect(s.native, selBounds)
 		var data []byte
 		for range 20 {
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05))
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.05))
 			if data, _ = s.compositedAttempt(bounds); data != nil {
 				break
 			}
@@ -173,7 +168,7 @@ func TestOffscreenPartOfWindowIsCaptured(t *testing.T) {
 		if data == nil {
 			t.Skip("WindowServer gives no picture of the window here, so the composited pixels are not checked")
 		}
-		if frame := objc.Send[apple.CGRect](window, sel("frame")); frame.Origin.X >= screen.Origin.X {
+		if frame := ffi.GetRect(window, sel("frame")); frame.Origin.X >= screen.Origin.X {
 			t.Skipf("the window stayed on the screen at %v", frame)
 		}
 		img, err := png.Decode(bytes.NewReader(data))
@@ -194,27 +189,26 @@ func TestOffscreenPartOfWindowIsCaptured(t *testing.T) {
 func TestExcludedWindowSkipsCompositeAndUsesFallback(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(80, 80, 120, 80), uint(styleTitled), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(80, 80, 120, 80), uint(styleTitled), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 120, Height: 80}, false)
 		s.window = window
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer func() {
 			s.close()
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		}()
-		s.native.Send(selSetWantsLayer, true)
+		ffi.SendBool(s.native, selSetWantsLayer, true)
 		red := apple.CGColor(driver.RGB(0xff0000))
 		defer apple.Release(red)
-		s.native.Send(selLayer).Send(sel("setBackgroundColor:"), red)
+		ffi.SendUintptr(ffi.GetID(s.native, selLayer), sel("setBackgroundColor:"), red)
 		s.setExcludedFromCapture(true)
-		window.Send(sel("orderFrontRegardless"))
+		ffi.Send(window, sel("orderFrontRegardless"))
 
-		bounds := objc.Send[apple.CGRect](s.native, selBounds)
+		bounds := ffi.GetRect(s.native, selBounds)
 		if screenshotWindowShareable(window, bounds) {
 			t.Fatal("excluded window reported shareable for WindowServer capture")
 		}

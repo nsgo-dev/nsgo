@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -52,10 +53,10 @@ func (w *Web) Snapshot(opts driver.WebSnapshot, scale float64, done func([]byte,
 			return
 		}
 		var cg uintptr
-		if objc.Send[bool](image, sel("respondsToSelector:"), sel("CGImage")) {
-			cg = uintptr(image.Send(sel("CGImage"))) // UIImage
+		if ffi.GetBoolOfSel(image, sel("respondsToSelector:"), sel("CGImage")) {
+			cg = uintptr(ffi.GetID(image, sel("CGImage"))) // UIImage
 		} else {
-			cg = uintptr(image.Send(sel("CGImageForProposedRect:context:hints:"), uintptr(0), objc.ID(0), objc.ID(0))) // NSImage
+			cg = uintptr(ffi.GetIDOfUintptrIDID(image, sel("CGImageForProposedRect:context:hints:"), uintptr(0), objc.ID(0), objc.ID(0))) // NSImage
 		}
 		if cg == 0 {
 			done(nil, errors.New("apple: the web view rendered no pixels"))
@@ -75,7 +76,7 @@ func (w *Web) Snapshot(opts driver.WebSnapshot, scale float64, done func([]byte,
 		}()
 	})
 	defer answer.Release()
-	w.web.Send(sel("takeSnapshotWithConfiguration:completionHandler:"), objc.ID(0), answer)
+	ffi.SendIDBlock(w.web, sel("takeSnapshotWithConfiguration:completionHandler:"), objc.ID(0), answer)
 }
 
 func (w *Web) snapshotDocument(scale float64, done func([]byte, error)) {
@@ -97,14 +98,14 @@ func (w *Web) snapshotDocument(scale float64, done func([]byte, error)) {
 		}()
 	})
 	defer answer.Release()
-	w.web.Send(sel("createPDFWithConfiguration:completionHandler:"), objc.ID(0), answer)
+	ffi.SendIDBlock(w.web, sel("createPDFWithConfiguration:completionHandler:"), objc.ID(0), answer)
 }
 
 func snapshotError(failure objc.ID) error {
 	if failure == 0 {
 		return errors.New("apple: the web view rendered no pixels")
 	}
-	return errors.New("apple: " + GoString(failure.Send(sel("localizedDescription"))))
+	return errors.New("apple: " + GoString(ffi.GetID(failure, sel("localizedDescription"))))
 }
 
 // rasterizePDF draws the first page of pdf at scale pixels a point and encodes it as a PNG.

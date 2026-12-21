@@ -12,38 +12,38 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The window server counts a quick click where a pushed page has replaced the view that took the one before as a double click; the window makes it the new view's first click, and counts that view's clicks after it from there (#900).
 func TestClicksRestartOnAnotherView(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 200, 100), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 200, 100), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 200, Height: 100}, false)
 		s.window = window
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer func() {
 			s.close()
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		}()
 		// The pages are Go views: the Go pick does not enter plain NSViews, as NSH's root_hit.
 		var sides []objc.ID
 		for i, x := range []float64{0, 100} {
-			side := objc.ID(classView).Send(selNew)
-			side.Send(selSetFrame, apple.Rect(x, 0, 100, 100))
-			s.native.Send(sel("addSubview:"), side)
+			side := ffi.GetID(objc.ID(classView), selNew)
+			ffi.SendRect(side, selSetFrame, apple.Rect(x, 0, 100, 100))
+			ffi.SendID(s.native, sel("addSubview:"), side)
 			views[side] = &view{id: driver.NodeID(i + 1), kind: driver.KindView, native: side, content: side, surface: s,
 				frame:  driver.Bounds{Origin: driver.Point{X: driver.Points(x)}, Size: driver.Size{Width: 100, Height: 100}},
 				framed: true, style: &driver.ViewStyle{Opacity: 1}}
 			sides = append(sides, side)
-			side.Send(selRelease)
+			ffi.Send(side, selRelease)
 		}
 		defer func() {
 			for _, side := range sides {
@@ -65,10 +65,8 @@ func TestClicksRestartOnAnotherView(t *testing.T) {
 			{evLeftDown, right, 2, 2}, // a double click on one view stays one
 			{evLeftDown, left, 3, 1},
 		} {
-			event := objc.ID(apple.Class("NSEvent")).Send(
-				sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-				c.kind, apple.CGPoint{X: c.x, Y: 50}, uint(0), float64(i), objc.Send[int](window, sel("windowNumber")), objc.ID(0), 0, c.reported, float32(1))
-			if got := objc.Send[int](s.restartClicks(event), sel("clickCount")); got != c.delivered {
+			event := ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(objc.ID(apple.Class("NSEvent")), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), c.kind, apple.CGPoint{X: c.x, Y: 50}, uint(0), float64(i), ffi.GetInt(window, sel("windowNumber")), objc.ID(0), 0, c.reported, float32(1))
+			if got := ffi.GetInt(s.restartClicks(event), sel("clickCount")); got != c.delivered {
 				t.Errorf("event %d at %v: clickCount %d, want %d", i, c.x, got, c.delivered)
 			}
 		}
@@ -80,8 +78,8 @@ func TestClicksRestartOnAnotherView(t *testing.T) {
 func TestWindowHoversViewOutsideItsParent(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		var heard []driver.EventKind
 		eng := engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{Event: func(_ uint32, e driver.Event) {
 			if e.Kind == driver.EventMouseEnter || e.Kind == driver.EventMouseMove || e.Kind == driver.EventMouseLeave {
@@ -89,34 +87,33 @@ func TestWindowHoversViewOutsideItsParent(t *testing.T) {
 			}
 		}})
 		defer eng.Close()
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 300, 200), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 300, 200), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 300, Height: 200}, false)
 		s.engine = eng
 		s.views = make([]*view, 3)
 		s.animator = driver.NewAnimator(func(driver.Event) {})
 		s.window = window
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer func() {
 			s.close()
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		}()
 
 		slot := s.create(driver.KindView, 1)
 		s.views[1] = slot
-		slot.native.Send(selSetFrame, apple.Rect(0, 0, 0, 200))
+		ffi.SendRect(slot.native, selSetFrame, apple.Rect(0, 0, 0, 200))
 		slot.frame, slot.framed = driver.Bounds{Size: driver.Size{Height: 200}}, true
 		slot.overflow = driver.Bounds{Size: driver.Size{Width: 120, Height: 200}}
-		s.native.Send(selAddSubview, slot.native)
+		ffi.SendID(s.native, selAddSubview, slot.native)
 		card := s.create(driver.KindView, 2)
 		s.views[2], card.up = card, slot
-		card.native.Send(selSetFrame, apple.Rect(0, 0, 120, 200))
+		ffi.SendRect(card.native, selSetFrame, apple.Rect(0, 0, 120, 200))
 		card.frame, card.framed = driver.Bounds{Size: driver.Size{Width: 120, Height: 200}}, true
-		slot.content.Send(selAddSubview, card.native)
+		ffi.SendID(slot.content, selAddSubview, card.native)
 		card.setEvents(1<<driver.EventMouseEnter | 1<<driver.EventMouseMove | 1<<driver.EventMouseLeave)
 		defer func() {
 			s.delete(card, false)
@@ -124,7 +121,7 @@ func TestWindowHoversViewOutsideItsParent(t *testing.T) {
 		}()
 
 		toWin := func(x, y float64) apple.CGPoint {
-			return objc.Send[apple.CGPoint](s.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
+			return ffi.GetPointOfPointID(s.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
 		}
 		on, off := toWin(60, 100), toWin(200, 100)
 		if !covers(card, s.hitAt(on)) {
@@ -152,8 +149,8 @@ func TestWindowHoversViewOutsideItsParent(t *testing.T) {
 func TestWindowViewLeavesWhenItStopsHearingHovers(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		var heard []driver.EventKind
 		eng := engine.Start(actionEngine{}, func(*core.Scope) core.Node { return core.View{} }, engine.Options{Event: func(_ uint32, e driver.Event) {
 			if e.Kind == driver.EventMouseEnter || e.Kind == driver.EventMouseLeave {
@@ -161,33 +158,32 @@ func TestWindowViewLeavesWhenItStopsHearingHovers(t *testing.T) {
 			}
 		}})
 		defer eng.Close()
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 300, 200), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 300, 200), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 300, Height: 200}, false)
 		s.engine = eng
 		s.views = make([]*view, 2)
 		s.animator = driver.NewAnimator(func(driver.Event) {})
 		s.window = window
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer func() {
 			s.close()
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		}()
 
 		button := s.create(driver.KindView, 1)
 		s.views[1] = button
-		button.native.Send(selSetFrame, apple.Rect(0, 0, 120, 200))
+		ffi.SendRect(button.native, selSetFrame, apple.Rect(0, 0, 120, 200))
 		button.frame, button.framed = driver.Bounds{Size: driver.Size{Width: 120, Height: 200}}, true
-		s.native.Send(selAddSubview, button.native)
+		ffi.SendID(s.native, selAddSubview, button.native)
 		hovers := driver.EventMask(1<<driver.EventMouseEnter | 1<<driver.EventMouseLeave)
 		button.setEvents(hovers)
 		defer s.delete(button, false)
 
-		on := objc.Send[apple.CGPoint](s.native, sel("convertPoint:toView:"), apple.CGPoint{X: 60, Y: 100}, objc.ID(0))
+		on := ffi.GetPointOfPointID(s.native, sel("convertPoint:toView:"), apple.CGPoint{X: 60, Y: 100}, objc.ID(0))
 		s.pick(on, true, true)
 		if fmt.Sprint(heard) != fmt.Sprint([]driver.EventKind{driver.EventMouseEnter}) {
 			t.Fatalf("the pointer coming onto the button reported %v, want an enter", heard)

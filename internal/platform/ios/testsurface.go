@@ -20,6 +20,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
@@ -48,10 +49,10 @@ func scriptedMainSync(fn func()) {
 }
 
 func scriptedTestInputAllowed(window, event objc.ID) bool {
-	kind := objc.Send[int](event, sel("type"))
+	kind := ffi.GetInt(event, sel("type"))
 	var hidEvent uintptr
-	if objc.Send[bool](event, sel("respondsToSelector:"), sel("_hidEvent")) {
-		hidEvent = objc.Send[uintptr](event, sel("_hidEvent"))
+	if ffi.GetBoolOfSel(event, sel("respondsToSelector:"), sel("_hidEvent")) {
+		hidEvent = ffi.GetUintptr(event, sel("_hidEvent"))
 	}
 	var sender, ts uint64
 	hasHID := hidEvent != 0
@@ -97,10 +98,10 @@ func init() {
 			return
 		}
 		const eventTypeTouches = 0 // UIEventTypeTouches
-		if objc.Send[int](event, sel("type")) != eventTypeTouches {
+		if ffi.GetInt(event, sel("type")) != eventTypeTouches {
 			return
 		}
-		touches := event.Send(sel("touchesForWindow:"), window)
+		touches := ffi.GetIDOfID(event, sel("touchesForWindow:"), window)
 		if touches == 0 {
 			return
 		}
@@ -112,7 +113,7 @@ func init() {
 				phaseEnded     = 3 // UITouchPhaseEnded
 				phaseCancelled = 4 // UITouchPhaseCancelled
 			)
-			ph := objc.Send[int](t, sel("phase"))
+			ph := ffi.GetInt(t, sel("phase"))
 			if ph == phaseBegan {
 				began = true
 			}
@@ -231,13 +232,13 @@ const (
 
 // enqueue hands event to UIKit as window w's, then releases it.
 func enqueue(w objc.ID, event uintptr) {
-	context := objc.Send[uint32](w, sel("_contextId"))
+	context := uint32(ffi.GetUint(w, sel("_contextId")))
 	hidSetSender(event, testSender)
 	if testInputFilter != nil && hidGetTimeStamp != nil {
 		scriptedInput.rememberHID(uintptr(w), hidGetTimeStamp(event))
 	}
 	bksDigitizerInfo(event, context, 0, 0, 0, 0, 0)
-	objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication")).Send(sel("_enqueueHIDEvent:"), event)
+	ffi.SendUintptr(ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication")), sel("_enqueueHIDEvent:"), event)
 	apple.Release(event)
 }
 
@@ -303,12 +304,12 @@ func focusAtOnMain(w objc.ID, p driver.Point) {
 	if w == 0 {
 		return
 	}
-	hit := w.Send(sel("hitTest:withEvent:"), apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, objc.ID(0))
+	hit := ffi.GetIDOfPointID(w, sel("hitTest:withEvent:"), apple.CGPoint{X: float64(p.X), Y: float64(p.Y)}, objc.ID(0))
 	field, text := objc.ID(apple.Class("UITextField")), objc.ID(apple.Class("UITextView"))
-	for v := hit; v != 0; v = v.Send(sel("superview")) {
+	for v := hit; v != 0; v = ffi.GetID(v, sel("superview")) {
 		var ed objc.ID
 		switch {
-		case objc.Send[bool](v, sel("isKindOfClass:"), field) || objc.Send[bool](v, sel("isKindOfClass:"), text):
+		case ffi.GetBoolOfID(v, sel("isKindOfClass:"), field) || ffi.GetBoolOfID(v, sel("isKindOfClass:"), text):
 			ed = v
 		default:
 			if nv := views[v]; nv != nil && nv.input != nil && nv.input.field != 0 {
@@ -316,8 +317,8 @@ func focusAtOnMain(w objc.ID, p driver.Point) {
 			}
 		}
 		if ed != 0 {
-			if !objc.Send[bool](ed, sel("isFirstResponder")) && objc.Send[bool](ed, sel("canBecomeFirstResponder")) {
-				ed.Send(sel("becomeFirstResponder"))
+			if !ffi.GetBool(ed, sel("isFirstResponder")) && ffi.GetBool(ed, sel("canBecomeFirstResponder")) {
+				ffi.Send(ed, sel("becomeFirstResponder"))
 			}
 			return
 		}
@@ -326,7 +327,7 @@ func focusAtOnMain(w objc.ID, p driver.Point) {
 
 // focusedEditor returns the active first responder, or the focused NSGo input's editor.
 func (t *testSurface) focusedEditor(w objc.ID) objc.ID {
-	if f := w.Send(sel("firstResponder")); f != 0 {
+	if f := ffi.GetID(w, sel("firstResponder")); f != 0 {
 		return f
 	}
 	for _, v := range t.s.views {
@@ -339,22 +340,22 @@ func (t *testSurface) focusedEditor(w objc.ID) objc.ID {
 
 // surfacePoint converts a point in window w's coordinates to the surface's root view.
 func (t *testSurface) surfacePoint(w objc.ID, at driver.Point) driver.Point {
-	p := objc.Send[apple.CGPoint](t.s.native, sel("convertPoint:fromView:"), apple.CGPoint{X: float64(at.X), Y: float64(at.Y)}, w)
+	p := ffi.GetPointOfPointID(t.s.native, sel("convertPoint:fromView:"), apple.CGPoint{X: float64(at.X), Y: float64(at.Y)}, w)
 	return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
 }
 
 // viewPointAndPage returns at (in window w's coordinates) in v's local coordinates and in v's modal or surface root.
 func (t *testSurface) viewPointAndPage(w objc.ID, v *view, at driver.Point) (local, page apple.CGPoint) {
 	root := t.s.native
-	for n := v.native; n != 0 && n != root; n = n.Send(selSuperview) {
+	for n := v.native; n != 0 && n != root; n = ffi.GetID(n, selSuperview) {
 		if m := views[n]; m != nil && m.native == n && m.kind == driver.KindModal {
 			root = n
 			break
 		}
 	}
 	wp := apple.CGPoint{X: float64(at.X), Y: float64(at.Y)}
-	local = objc.Send[apple.CGPoint](v.native, sel("convertPoint:fromView:"), wp, w)
-	page = objc.Send[apple.CGPoint](root, sel("convertPoint:fromView:"), wp, w)
+	local = ffi.GetPointOfPointID(v.native, sel("convertPoint:fromView:"), wp, w)
+	page = ffi.GetPointOfPointID(root, sel("convertPoint:fromView:"), wp, w)
 	return local, page
 }
 
@@ -363,13 +364,13 @@ func (t *testSurface) pressOutsideAt(hit, w objc.ID, at driver.Point) {
 	wp := apple.CGPoint{X: float64(at.X), Y: float64(at.Y)}
 	surfaceAt := t.surfacePoint(w, at)
 	for _, v := range t.s.views {
-		if v == nil || !v.events.Has(driver.EventPressOutside) || v.native.Send(sel("window")) == 0 {
+		if v == nil || !v.events.Has(driver.EventPressOutside) || ffi.GetID(v.native, sel("window")) == 0 {
 			continue
 		}
-		p := objc.Send[apple.CGPoint](v.native, sel("convertPoint:fromView:"), wp, w)
-		b := objc.Send[apple.CGRect](v.native, selBounds)
+		p := ffi.GetPointOfPointID(v.native, sel("convertPoint:fromView:"), wp, w)
+		b := ffi.GetRect(v.native, selBounds)
 		inside := p.X >= 0 && p.Y >= 0 && p.X < b.Size.Width && p.Y < b.Size.Height
-		if inside || (hit != 0 && objc.Send[bool](hit, sel("isDescendantOfView:"), v.native)) {
+		if inside || (hit != 0 && ffi.GetBoolOfID(hit, sel("isDescendantOfView:"), v.native)) {
 			continue
 		}
 		t.s.engine.Dispatch(driver.Event{Kind: driver.EventPressOutside, ID: v.id, Point: surfaceAt})
@@ -443,8 +444,8 @@ func (t *testSurface) pressSimulatorHID(w objc.ID, at driver.Point, hold time.Du
 	}
 	onMainSync(func() {
 		if hold == 0 && t.s != nil && !t.s.closed && !t.s.ending && len(t.s.alerts) == 0 &&
-			objc.Send[bool](w, selIsKindOf, objc.ID(classWindow)) &&
-			w.Send(sel("hitTest:withEvent:"), apple.CGPoint{X: float64(at.X), Y: float64(at.Y)}, objc.ID(0)) != 0 {
+			ffi.GetBoolOfID(w, selIsKindOf, objc.ID(classWindow)) &&
+			ffi.GetIDOfPointID(w, sel("hitTest:withEvent:"), apple.CGPoint{X: float64(at.X), Y: float64(at.Y)}, objc.ID(0)) != 0 {
 			t.pressID = hidPresses.mark(uintptr(w))
 		}
 		enqueueTouch(w, at, up)
@@ -467,7 +468,7 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 		}
 		t.s.engine.InputModality(driver.ModalityPointer)
 		wp := apple.CGPoint{X: float64(at.X), Y: float64(at.Y)}
-		hit := w.Send(sel("hitTest:withEvent:"), wp, objc.ID(0))
+		hit := ffi.GetIDOfPointID(w, sel("hitTest:withEvent:"), wp, objc.ID(0))
 		t.pressOutsideAt(hit, w, at)
 		listensTouches = t.s.listensTouches()
 		if listensTouches {
@@ -482,18 +483,18 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 		controlClass := objc.ID(apple.Class("UIControl"))
 		var chain []deviceHitNode
 		var ids []objc.ID
-		for n := hit; n != 0; n = n.Send(selSuperview) {
-			isText := objc.Send[bool](n, selIsKindOf, fieldClass) || objc.Send[bool](n, selIsKindOf, textViewClass)
-			isSw := objc.Send[bool](n, selIsKindOf, switchClass)
-			isTab := objc.Send[bool](n, selIsKindOf, tabBarClass)
-			isCtrl := !isText && !isSw && objc.Send[bool](n, selIsKindOf, controlClass)
+		for n := hit; n != 0; n = ffi.GetID(n, selSuperview) {
+			isText := ffi.GetBoolOfID(n, selIsKindOf, fieldClass) || ffi.GetBoolOfID(n, selIsKindOf, textViewClass)
+			isSw := ffi.GetBoolOfID(n, selIsKindOf, switchClass)
+			isTab := ffi.GetBoolOfID(n, selIsKindOf, tabBarClass)
+			isCtrl := !isText && !isSw && ffi.GetBoolOfID(n, selIsKindOf, controlClass)
 			node := deviceHitNode{
 				index:        len(ids),
 				isTextEditor: isText,
 				isSwitch:     isSw,
 				isTabBar:     isTab,
 				isControl:    isCtrl,
-				isAxElement:  objc.Send[bool](n, sel("isAccessibilityElement")),
+				isAxElement:  ffi.GetBool(n, sel("isAccessibilityElement")),
 			}
 			if v := views[n]; v != nil && v.surface == t.s && v.id != 0 {
 				if v.input != nil && v.input.field != 0 {
@@ -525,8 +526,8 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 			if v := views[ed]; v != nil && v.input != nil && v.input.field != 0 {
 				ed = v.input.field
 			}
-			if !objc.Send[bool](ed, sel("isFirstResponder")) && objc.Send[bool](ed, sel("canBecomeFirstResponder")) {
-				ed.Send(sel("becomeFirstResponder"))
+			if !ffi.GetBool(ed, sel("isFirstResponder")) && ffi.GetBool(ed, sel("canBecomeFirstResponder")) {
+				ffi.Send(ed, sel("becomeFirstResponder"))
 			}
 		case devicePressSwitch:
 			targetID := ids[target.index]
@@ -536,11 +537,11 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 					return
 				}
 			}
-			if objc.Send[bool](targetID, sel("isEnabled")) {
-				on := !objc.Send[bool](targetID, sel("isOn"))
-				targetID.Send(sel("setOn:animated:"), on, true)
+			if ffi.GetBool(targetID, sel("isEnabled")) {
+				on := !ffi.GetBool(targetID, sel("isOn"))
+				ffi.SendBoolBool(targetID, sel("setOn:animated:"), on, true)
 				const valueChanged = 1 << 12
-				targetID.Send(sel("sendActionsForControlEvents:"), uint(valueChanged))
+				ffi.SendUint(targetID, sel("sendActionsForControlEvents:"), uint(valueChanged))
 			}
 		case devicePressTabBar:
 			targetID := ids[target.index]
@@ -551,8 +552,8 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 				}
 			}
 			if tb != nil && len(tb.items) > 0 {
-				local := objc.Send[apple.CGPoint](tb.bar, sel("convertPoint:fromView:"), wp, w)
-				b := objc.Send[apple.CGRect](tb.bar, selBounds)
+				local := ffi.GetPointOfPointID(tb.bar, sel("convertPoint:fromView:"), wp, w)
+				b := ffi.GetRect(tb.bar, selBounds)
 				if b.Size.Width > 0 {
 					idx := min(max(int(local.X/b.Size.Width*float64(len(tb.items))), 0), len(tb.items)-1)
 					tb.selected = idx
@@ -562,13 +563,13 @@ func (t *testSurface) pressDevice(w objc.ID, at driver.Point, hold time.Duration
 			}
 		case devicePressControl:
 			targetID := ids[target.index]
-			if objc.Send[bool](targetID, sel("isEnabled")) {
+			if ffi.GetBool(targetID, sel("isEnabled")) {
 				const touchUpInside = 1 << 6
-				targetID.Send(sel("sendActionsForControlEvents:"), uint(touchUpInside))
+				ffi.SendUint(targetID, sel("sendActionsForControlEvents:"), uint(touchUpInside))
 			}
 		case devicePressAccessibility:
 			targetID := ids[target.index]
-			objc.Send[bool](targetID, sel("accessibilityActivate"))
+			ffi.Send(targetID, sel("accessibilityActivate"))
 		case devicePressView:
 			v := views[ids[target.index]]
 			if v == nil {
@@ -727,10 +728,10 @@ func (t *testSurface) pinchDevice(w objc.ID, at driver.Point, scales []float32) 
 			return
 		}
 		wp := apple.CGPoint{X: float64(at.X), Y: float64(at.Y)}
-		hit := w.Send(sel("hitTest:withEvent:"), wp, objc.ID(0))
+		hit := ffi.GetIDOfPointID(w, sel("hitTest:withEvent:"), wp, objc.ID(0))
 		var chain []devicePinchNode
 		var ids []*view
-		for n := hit; n != 0; n = n.Send(selSuperview) {
+		for n := hit; n != 0; n = ffi.GetID(n, selSuperview) {
 			v := views[n]
 			if v == nil || v.surface != t.s || v.id == 0 {
 				continue
@@ -780,8 +781,8 @@ func (t *testSurface) pinchDevice(w objc.ID, at driver.Point, scales []float32) 
 			}
 		case devicePinchScroll:
 			v := ids[target.index]
-			base := objc.Send[float64](v.native, selZoomScale)
-			content := objc.Send[apple.CGPoint](v.sc.zoom, sel("convertPoint:fromView:"), wp, w)
+			base := ffi.GetFloat(v.native, selZoomScale)
+			content := ffi.GetPointOfPointID(v.sc.zoom, sel("convertPoint:fromView:"), wp, w)
 			center := driver.Point{X: driver.Points(content.X), Y: driver.Points(content.Y)}
 			for _, scale := range scales {
 				v.zoomTo(&driver.ZoomRequest{Scale: float32(base * float64(scale)), Center: &center}, false)
@@ -813,8 +814,8 @@ func (t *testSurface) dragDevice(w objc.ID, path []driver.Point) error {
 		}
 		t.s.engine.InputModality(driver.ModalityPointer)
 		wp := apple.CGPoint{X: float64(steps[0].X), Y: float64(steps[0].Y)}
-		hit := w.Send(sel("hitTest:withEvent:"), wp, objc.ID(0))
-		for n := hit; n != 0; n = n.Send(selSuperview) {
+		hit := ffi.GetIDOfPointID(w, sel("hitTest:withEvent:"), wp, objc.ID(0))
+		for n := hit; n != 0; n = ffi.GetID(n, selSuperview) {
 			if v := views[n]; v != nil && v.surface == t.s && v.id != 0 && v.events.Has(driver.EventPan) {
 				panView = v
 				break
@@ -938,11 +939,11 @@ func (t *testSurface) scrollDevice(w objc.ID, at, delta driver.Point) error {
 			return
 		}
 		wp := apple.CGPoint{X: float64(at.X), Y: float64(at.Y)}
-		hit := w.Send(sel("hitTest:withEvent:"), wp, objc.ID(0))
+		hit := ffi.GetIDOfPointID(w, sel("hitTest:withEvent:"), wp, objc.ID(0))
 		scrollClass := objc.ID(apple.Class("UIScrollView"))
 		var firstScroll objc.ID
 		var firstTo driver.Point
-		for n := hit; n != 0; n = n.Send(selSuperview) {
+		for n := hit; n != 0; n = ffi.GetID(n, selSuperview) {
 			if v := views[n]; firstScroll == 0 && v != nil && v.surface == t.s && v.id != 0 && v.events.Has(driver.EventWheel) {
 				local, page := t.viewPointAndPage(w, v, at)
 				// One OnWheel declines goes on to the views around it.
@@ -958,13 +959,13 @@ func (t *testSurface) scrollDevice(w objc.ID, at, delta driver.Point) error {
 				}
 				continue
 			}
-			if !objc.Send[bool](n, selIsKindOf, scrollClass) || !objc.Send[bool](n, sel("isScrollEnabled")) {
+			if !ffi.GetBoolOfID(n, selIsKindOf, scrollClass) || !ffi.GetBool(n, sel("isScrollEnabled")) {
 				continue
 			}
-			cur := objc.Send[apple.CGPoint](n, selContentOffset)
-			size := objc.Send[apple.CGSize](n, sel("contentSize"))
-			in := objc.Send[edgeInsets](n, sel("adjustedContentInset"))
-			seen := objc.Send[apple.CGRect](n, selBounds).Size
+			cur := ffi.GetPoint(n, selContentOffset)
+			size := ffi.GetSize(n, sel("contentSize"))
+			in := getEdgeInsets(n, sel("adjustedContentInset"))
+			seen := ffi.GetRect(n, selBounds).Size
 			to, canMove := clampScrollOffset(
 				driver.Point{X: driver.Points(cur.X), Y: driver.Points(cur.Y)},
 				delta,
@@ -976,12 +977,12 @@ func (t *testSurface) scrollDevice(w objc.ID, at, delta driver.Point) error {
 				firstScroll, firstTo = n, to
 			}
 			if canMove {
-				n.Send(sel("setContentOffset:animated:"), apple.CGPoint{X: float64(to.X), Y: float64(to.Y)}, false)
+				ffi.SendPointBool(n, sel("setContentOffset:animated:"), apple.CGPoint{X: float64(to.X), Y: float64(to.Y)}, false)
 				return
 			}
 		}
 		if firstScroll != 0 {
-			firstScroll.Send(sel("setContentOffset:animated:"), apple.CGPoint{X: float64(firstTo.X), Y: float64(firstTo.Y)}, false)
+			ffi.SendPointBool(firstScroll, sel("setContentOffset:animated:"), apple.CGPoint{X: float64(firstTo.X), Y: float64(firstTo.Y)}, false)
 		}
 	})
 	return nil
@@ -997,7 +998,7 @@ func keyboardImpl() objc.ID {
 	if class == 0 {
 		return 0
 	}
-	return objc.ID(class).Send(sel("activeInstance"))
+	return ffi.GetID(objc.ID(class), sel("activeInstance"))
 }
 
 // typeLatin switches the keyboard to US English as typing starts, so the
@@ -1009,10 +1010,10 @@ func typeLatin() {
 	if ctl == 0 || mode == 0 {
 		return
 	}
-	ctl = ctl.Send(sel("sharedInputModeController"))
-	en := mode.Send(sel("keyboardInputModeWithIdentifier:"), apple.NSString("en_US@sw=QWERTY;hw=Automatic"))
+	ctl = ffi.GetID(ctl, sel("sharedInputModeController"))
+	en := ffi.GetIDOfID(mode, sel("keyboardInputModeWithIdentifier:"), apple.NSString("en_US@sw=QWERTY;hw=Automatic"))
 	if ctl != 0 && en != 0 {
-		ctl.Send(sel("setCurrentInputMode:"), en)
+		ffi.SendID(ctl, sel("setCurrentInputMode:"), en)
 	}
 }
 
@@ -1028,11 +1029,11 @@ func (t *testSurface) Type(text string) error {
 	for _, r := range text {
 		scriptedMainSync(func() {
 			if kb := keyboardImpl(); kb != 0 {
-				kb.Send(sel("addInputString:"), apple.NSString(string(r)))
+				ffi.SendID(kb, sel("addInputString:"), apple.NSString(string(r)))
 				return
 			}
 			if f := t.focusedEditor(w); f != 0 {
-				f.Send(sel("insertText:"), apple.NSString(string(r)))
+				ffi.SendID(f, sel("insertText:"), apple.NSString(string(r)))
 			}
 		})
 		time.Sleep(30 * time.Millisecond)
@@ -1058,12 +1059,12 @@ func (t *testSurface) typeDevice(w objc.ID, text string) error {
 				}
 				nsRange := apple.NSRange{Location: uint(selRange.Start), Length: uint(selRange.End - selRange.Start)}
 				if in.shouldChange(nsRange, s) {
-					f.Send(sel("insertText:"), apple.NSString(s))
+					ffi.SendID(f, sel("insertText:"), apple.NSString(s))
 				}
 				return
 			}
-			if objc.Send[bool](f, sel("respondsToSelector:"), sel("insertText:")) {
-				f.Send(sel("insertText:"), apple.NSString(s))
+			if ffi.GetBoolOfSel(f, sel("respondsToSelector:"), sel("insertText:")) {
+				ffi.SendID(f, sel("insertText:"), apple.NSString(s))
 			}
 		})
 		time.Sleep(15 * time.Millisecond)
@@ -1080,14 +1081,14 @@ func (t *testSurface) Compose(text string) error {
 	}
 	scriptedMainSync(func() {
 		f := t.focusedEditor(w)
-		if f == 0 || !objc.Send[bool](f, sel("respondsToSelector:"), sel("setMarkedText:selectedRange:")) {
+		if f == 0 || !ffi.GetBoolOfSel(f, sel("respondsToSelector:"), sel("setMarkedText:selectedRange:")) {
 			err = errors.New("no text input has the keyboard")
 			return
 		}
 		n := uint(len(utf16.Encode([]rune(text))))
-		f.Send(sel("setMarkedText:selectedRange:"), apple.NSString(text), apple.NSRange{Location: n})
+		ffi.SendIDRange(f, sel("setMarkedText:selectedRange:"), apple.NSString(text), apple.NSRange{Location: n})
 		if text == "" {
-			f.Send(sel("unmarkText"))
+			ffi.Send(f, sel("unmarkText"))
 		}
 	})
 	time.Sleep(30 * time.Millisecond)
@@ -1103,13 +1104,13 @@ func (t *testSurface) Commit(text string) error {
 	}
 	scriptedMainSync(func() {
 		f := t.focusedEditor(w)
-		if f == 0 || !objc.Send[bool](f, sel("respondsToSelector:"), sel("unmarkText")) {
+		if f == 0 || !ffi.GetBoolOfSel(f, sel("respondsToSelector:"), sel("unmarkText")) {
 			err = errors.New("no text input has the keyboard")
 			return
 		}
 		n := uint(len(utf16.Encode([]rune(text))))
-		f.Send(sel("setMarkedText:selectedRange:"), apple.NSString(text), apple.NSRange{Location: n})
-		f.Send(sel("unmarkText"))
+		ffi.SendIDRange(f, sel("setMarkedText:selectedRange:"), apple.NSString(text), apple.NSRange{Location: n})
+		ffi.Send(f, sel("unmarkText"))
 	})
 	time.Sleep(30 * time.Millisecond)
 	return err
@@ -1176,8 +1177,8 @@ func (t *testSurface) softwareKeyBinding(name string, flags uint) bool {
 		if id != 0 {
 			t.s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
 		}
-		if editor != 0 && !objc.Send[bool](editor, sel("isFirstResponder")) {
-			editor.Send(selBecomeFirst)
+		if editor != 0 && !ffi.GetBool(editor, sel("isFirstResponder")) {
+			ffi.Send(editor, selBecomeFirst)
 		}
 	})
 	return true
@@ -1204,7 +1205,7 @@ func (t *testSurface) Key(key string) error {
 		}
 		scriptedMainSync(func() {
 			if f := t.focusedEditor(w); f != 0 {
-				f.Send(sel("selectAll:"), objc.ID(0))
+				ffi.SendID(f, sel("selectAll:"), objc.ID(0))
 			}
 		})
 		return nil
@@ -1215,8 +1216,8 @@ func (t *testSurface) Key(key string) error {
 		}
 		var done bool
 		scriptedMainSync(func() {
-			if kb := keyboardImpl(); kb != 0 && t.s.editing() && w.Send(sel("firstResponder")) != 0 {
-				kb.Send(sel("deleteFromInput"))
+			if kb := keyboardImpl(); kb != 0 && t.s.editing() && ffi.GetID(w, sel("firstResponder")) != 0 {
+				ffi.Send(kb, sel("deleteFromInput"))
 				done = true
 			}
 		})
@@ -1230,8 +1231,8 @@ func (t *testSurface) Key(key string) error {
 			if !t.s.editing() {
 				return
 			}
-			if kb := keyboardImpl(); kb != 0 && t.s.editing() && w.Send(sel("firstResponder")) != 0 {
-				kb.Send(sel("addInputString:"), apple.NSString("\n"))
+			if kb := keyboardImpl(); kb != 0 && t.s.editing() && ffi.GetID(w, sel("firstResponder")) != 0 {
+				ffi.SendID(kb, sel("addInputString:"), apple.NSString("\n"))
 				done = true
 			}
 		})
@@ -1268,8 +1269,8 @@ func (t *testSurface) keyDevice(w objc.ID, key string) error {
 			return nil
 		}
 		scriptedMainSync(func() {
-			if f := t.focusedEditor(w); f != 0 && objc.Send[bool](f, sel("respondsToSelector:"), sel("selectAll:")) {
-				f.Send(sel("selectAll:"), objc.ID(0))
+			if f := t.focusedEditor(w); f != 0 && ffi.GetBoolOfSel(f, sel("respondsToSelector:"), sel("selectAll:")) {
+				ffi.SendID(f, sel("selectAll:"), objc.ID(0))
 			}
 		})
 		return nil
@@ -1288,8 +1289,8 @@ func (t *testSurface) keyDevice(w objc.ID, key string) error {
 				done = true
 				return
 			}
-			if objc.Send[bool](f, sel("respondsToSelector:"), sel("deleteBackward")) {
-				f.Send(sel("deleteBackward"))
+			if ffi.GetBoolOfSel(f, sel("respondsToSelector:"), sel("deleteBackward")) {
+				ffi.Send(f, sel("deleteBackward"))
 				done = true
 			}
 		})
@@ -1314,7 +1315,7 @@ func (t *testSurface) keyDevice(w objc.ID, key string) error {
 					}
 					nsRange := apple.NSRange{Location: uint(selRange.Start), Length: uint(selRange.End - selRange.Start)}
 					if in.shouldChange(nsRange, "\n") {
-						f.Send(sel("insertText:"), apple.NSString("\n"))
+						ffi.SendID(f, sel("insertText:"), apple.NSString("\n"))
 					}
 					done = true
 					return
@@ -1539,15 +1540,15 @@ func (t *testSurface) AnswerInput(id uint32, index int, text string) error {
 			err = fmt.Errorf("no alert %d shows", id)
 			return
 		}
-		fields := shown.ctrl.Send(sel("textFields"))
-		if fields == 0 || objc.Send[uint](fields, sel("count")) == 0 {
+		fields := ffi.GetID(shown.ctrl, sel("textFields"))
+		if fields == 0 || ffi.GetUint(fields, sel("count")) == 0 {
 			err = fmt.Errorf("alert %d shows no text field", id)
 			return
 		}
-		f := fields.Send(sel("firstObject"))
-		f.Send(sel("setText:"), apple.NSString(text))
-		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-		center.Send(sel("postNotificationName:object:"), apple.Global(uikitPath, "UITextFieldTextDidChangeNotification"), f)
+		f := ffi.GetID(fields, sel("firstObject"))
+		ffi.SendID(f, sel("setText:"), apple.NSString(text))
+		center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), sel("defaultCenter"))
+		ffi.SendIDID(center, sel("postNotificationName:object:"), apple.Global(uikitPath, "UITextFieldTextDidChangeNotification"), f)
 	})
 	if err != nil {
 		return err
@@ -1573,7 +1574,7 @@ func (t *testSurface) Answer(id uint32, index int) error {
 			}
 			delete(t.s.alerts, id)
 			if shown.ctrl != 0 {
-				shown.ctrl.Send(sel("dismissViewControllerAnimated:completion:"), false, objc.ID(0))
+				ffi.SendBoolID(shown.ctrl, sel("dismissViewControllerAnimated:completion:"), false, objc.ID(0))
 			}
 			t.s.engine.Dispatch(alertAnswer(shown.ctrl, id, dispatchIdx))
 		})
@@ -1594,13 +1595,13 @@ func (t *testSurface) Answer(id uint32, index int) error {
 			err = resolveErr
 			return
 		}
-		v := findLabel(shown.ctrl.Send(sel("view")), label)
+		v := findLabel(ffi.GetID(shown.ctrl, sel("view")), label)
 		if v == 0 {
 			err = fmt.Errorf("the alert shows no %q", label)
 			return
 		}
-		b := objc.Send[apple.CGRect](v, sel("bounds"))
-		p := objc.Send[apple.CGPoint](v, sel("convertPoint:toView:"), apple.CGPoint{X: b.Size.Width / 2, Y: b.Size.Height / 2}, objc.ID(0))
+		b := ffi.GetRect(v, sel("bounds"))
+		p := ffi.GetPointOfPointID(v, sel("convertPoint:toView:"), apple.CGPoint{X: b.Size.Width / 2, Y: b.Size.Height / 2}, objc.ID(0))
 		at = driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
 	})
 	if err != nil {
@@ -1611,13 +1612,13 @@ func (t *testSurface) Answer(id uint32, index int) error {
 
 // findLabel finds the label reading text in v.
 func findLabel(v objc.ID, text string) objc.ID {
-	if objc.Send[bool](v, sel("isKindOfClass:"), objc.ID(apple.Class("UILabel"))) &&
-		apple.GoString(v.Send(sel("text"))) == text {
+	if ffi.GetBoolOfID(v, sel("isKindOfClass:"), objc.ID(apple.Class("UILabel"))) &&
+		apple.GoString(ffi.GetID(v, sel("text"))) == text {
 		return v
 	}
-	subs := v.Send(sel("subviews"))
-	for i := range objc.Send[uint](subs, sel("count")) {
-		if f := findLabel(subs.Send(sel("objectAtIndex:"), i), text); f != 0 {
+	subs := ffi.GetID(v, sel("subviews"))
+	for i := range ffi.GetUint(subs, sel("count")) {
+		if f := findLabel(ffi.GetIDOfUint(subs, sel("objectAtIndex:"), i), text); f != 0 {
 			return f
 		}
 	}
@@ -1631,20 +1632,20 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 		if closed = t.s.closed; closed || t.s.window == 0 {
 			return
 		}
-		bounds := objc.Send[apple.CGRect](t.s.window, selBounds)
-		format := objc.ID(apple.Class("UIGraphicsImageRendererFormat")).Send(sel("preferredFormat"))
+		bounds := ffi.GetRect(t.s.window, selBounds)
+		format := ffi.GetID(objc.ID(apple.Class("UIGraphicsImageRendererFormat")), sel("preferredFormat"))
 		const standardRange = 2 // UIGraphicsImageRendererFormatRangeStandard
-		format.Send(sel("setPreferredRange:"), standardRange)
-		renderer := objc.ID(apple.Class("UIGraphicsImageRenderer")).Send(selAlloc).Send(sel("initWithBounds:format:"), bounds, format)
+		ffi.SendInt(format, sel("setPreferredRange:"), standardRange)
+		renderer := ffi.GetIDOfRectID(ffi.GetID(objc.ID(apple.Class("UIGraphicsImageRenderer")), selAlloc), sel("initWithBounds:format:"), bounds, format)
 		draw := objcblock.New(func(_ objc.Block, _ objc.ID) {
-			objc.Send[bool](t.s.window, sel("drawViewHierarchyInRect:afterScreenUpdates:"), bounds, true)
+			ffi.SendRectBool(t.s.window, sel("drawViewHierarchyInRect:afterScreenUpdates:"), bounds, true)
 		})
-		data := renderer.Send(sel("PNGDataWithActions:"), draw)
+		data := ffi.GetIDOfBlock(renderer, sel("PNGDataWithActions:"), draw)
 		draw.Release()
 		if data != 0 {
 			png = apple.Bytes(data)
 		}
-		renderer.Send(selRelease)
+		ffi.Send(renderer, selRelease)
 	})
 	if closed {
 		return nil, testhost.ErrSurfaceClosed
@@ -1680,44 +1681,44 @@ func (t *testSurface) Animating() bool {
 			hidPresses.clear()
 			t.pressID = 0
 		}
-		windowAnimating := t.s.window != 0 && (layersAnimating(t.s.window.Send(sel("layer"))) || gliding(t.s.window))
+		windowAnimating := t.s.window != 0 && (layersAnimating(ffi.GetID(t.s.window, sel("layer"))) || gliding(t.s.window))
 		busy = testSurfaceBusy(t.s.batches.Len(), t.s.animator.Ending() || len(t.s.transitions) > 0, len(t.s.motions), len(t.s.ghosts), hidPresses.pending(t.pressID), windowAnimating)
 	})
 	return busy
 }
 
 func layersAnimating(layer objc.ID) bool {
-	if keys := layer.Send(sel("animationKeys")); keys != 0 {
-		for i := range objc.Send[uint](keys, sel("count")) {
-			key := apple.GoString(keys.Send(sel("objectAtIndex:"), i))
-			a := layer.Send(sel("animationForKey:"), keys.Send(sel("objectAtIndex:"), i))
+	if keys := ffi.GetID(layer, sel("animationKeys")); keys != 0 {
+		for i := range ffi.GetUint(keys, sel("count")) {
+			key := apple.GoString(ffi.GetIDOfUint(keys, sel("objectAtIndex:"), i))
+			a := ffi.GetIDOfID(layer, sel("animationForKey:"), ffi.GetIDOfUint(keys, sel("objectAtIndex:"), i))
 			if a == 0 {
 				continue
 			}
 			// tvOS can retain a completed opacity animation in animationKeys after its presentation value has reached the model value. It is no longer work for a test step to wait for; compare the presentation and model values before treating the stale key as active.
 			if key == "nsgo.opacity" {
-				presentation := layer.Send(sel("presentationLayer"))
+				presentation := ffi.GetID(layer, sel("presentationLayer"))
 				if presentation != 0 {
-					shown := objc.Send[float32](presentation, sel("opacity"))
-					model := objc.Send[float32](layer, sel("opacity"))
+					shown := ffi.GetFloat32(presentation, sel("opacity"))
+					model := ffi.GetFloat32(layer, sel("opacity"))
 					if math.Abs(float64(shown-model)) < 0.001 {
 						continue
 					}
 				}
 			}
 			// A caret's blink repeats "forever" as a huge count.
-			repeat, duration := objc.Send[float32](a, sel("repeatCount")), objc.Send[float64](a, sel("duration"))
+			repeat, duration := ffi.GetFloat32(a, sel("repeatCount")), ffi.GetFloat(a, sel("duration"))
 			if repeat < 1e6 && duration < 1e6 && !math.IsInf(duration, 0) {
 				return true
 			}
 		}
 	}
-	subs := layer.Send(sel("sublayers"))
+	subs := ffi.GetID(layer, sel("sublayers"))
 	if subs == 0 {
 		return false
 	}
-	for i := range objc.Send[uint](subs, sel("count")) {
-		if layersAnimating(subs.Send(sel("objectAtIndex:"), i)) {
+	for i := range ffi.GetUint(subs, sel("count")) {
+		if layersAnimating(ffi.GetIDOfUint(subs, sel("objectAtIndex:"), i)) {
 			return true
 		}
 	}
@@ -1725,12 +1726,12 @@ func layersAnimating(layer objc.ID) bool {
 }
 
 func gliding(v objc.ID) bool {
-	if objc.Send[bool](v, sel("isKindOfClass:"), objc.ID(apple.Class("UIScrollView"))) && objc.Send[bool](v, sel("isDecelerating")) {
+	if ffi.GetBoolOfID(v, sel("isKindOfClass:"), objc.ID(apple.Class("UIScrollView"))) && ffi.GetBool(v, sel("isDecelerating")) {
 		return true
 	}
-	subs := v.Send(sel("subviews"))
-	for i := range objc.Send[uint](subs, sel("count")) {
-		if gliding(subs.Send(sel("objectAtIndex:"), i)) {
+	subs := ffi.GetID(v, sel("subviews"))
+	for i := range ffi.GetUint(subs, sel("count")) {
+		if gliding(ffi.GetIDOfUint(subs, sel("objectAtIndex:"), i)) {
 			return true
 		}
 	}
@@ -1749,12 +1750,12 @@ func (t *testSurface) Resize(size driver.Size) error {
 		return err
 	}
 	onMainSync(func() {
-		frame := objc.Send[apple.CGRect](t.s.window, sel("frame"))
+		frame := ffi.GetRect(t.s.window, sel("frame"))
 		frame.Size = apple.CGSize{Width: float64(size.Width), Height: float64(size.Height)}
-		t.s.window.Send(selSetFrame, frame)
-		t.s.window.Send(sel("layoutIfNeeded"))
-		t.s.native.Send(selSetNeedsLayout)
-		t.s.native.Send(sel("layoutIfNeeded"))
+		ffi.SendRect(t.s.window, selSetFrame, frame)
+		ffi.Send(t.s.window, sel("layoutIfNeeded"))
+		ffi.Send(t.s.native, selSetNeedsLayout)
+		ffi.Send(t.s.native, sel("layoutIfNeeded"))
 	})
 	return nil
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestPointerWatchScreenPointWithKeyPanelNative verifies that macEventScreenPoint
@@ -141,8 +142,8 @@ func TestPointerWatchScreenPointWithKeyPanelNative(t *testing.T) {
 		for time.Now().Before(deadline) {
 			main(func() {
 				f := screenWindowFrame(panelSurf.window)
-				becameKey = objc.Send[bool](panelSurf.window, sel("isVisible")) &&
-					objc.Send[bool](panelSurf.window, sel("isKeyWindow")) &&
+				becameKey = ffi.GetBool(panelSurf.window, sel("isVisible")) &&
+					ffi.GetBool(panelSurf.window, sel("isKeyWindow")) &&
 					math.Abs(float64(f.X-panelOrigin.X)) <= 1 &&
 					math.Abs(float64(f.Y-panelOrigin.Y)) <= 1
 			})
@@ -175,13 +176,10 @@ func TestPointerWatchScreenPointWithKeyPanelNative(t *testing.T) {
 				X: f.X + driver.Points(localPt.X),
 				Y: f.Y + f.Height - driver.Points(localPt.Y),
 			}
-			winNum = objc.Send[int](panelSurf.window, sel("windowNumber"))
-			evPanel = objc.ID(apple.Class("NSEvent")).Send(
-				sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-				uint(nsEventLeftMouseDown), localPt, uint(0), 1.0, winNum, objc.ID(0), 0, 1, float32(1),
-			).Send(sel("retain"))
-			if evPanel.Send(selWindow) != panelSurf.window {
-				t.Errorf("synthetic panel event window = %x, want panel %x", evPanel.Send(selWindow), panelSurf.window)
+			winNum = ffi.GetInt(panelSurf.window, sel("windowNumber"))
+			evPanel = ffi.GetID(ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(objc.ID(apple.Class("NSEvent")), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), uint(nsEventLeftMouseDown), localPt, uint(0), 1.0, winNum, objc.ID(0), 0, 1, float32(1)), sel("retain"))
+			if ffi.GetID(evPanel, selWindow) != panelSurf.window {
+				t.Errorf("synthetic panel event window = %x, want panel %x", ffi.GetID(evPanel, selWindow), panelSurf.window)
 			}
 
 			// 1. Direct macEventScreenPoint while panel is key window.
@@ -212,7 +210,7 @@ func TestPointerWatchScreenPointWithKeyPanelNative(t *testing.T) {
 		// 4. Right after the panel hides (orderOut:), queued events carrying the panel's
 		// windowNumber still have window-local locationInWindow and must convert to screen coords.
 		main(func() {
-			panelSurf.window.Send(sel("orderOut:"), objc.ID(0))
+			ffi.SendID(panelSurf.window, sel("orderOut:"), objc.ID(0))
 			gotAfterHide, ok := macEventScreenPoint(evPanel)
 			if !ok || !approxPt(gotAfterHide, wantPt) {
 				t.Errorf("macEventScreenPoint(after orderOut) = (%+v, %v), want (%+v, true)", gotAfterHide, ok, wantPt)
@@ -223,18 +221,15 @@ func TestPointerWatchScreenPointWithKeyPanelNative(t *testing.T) {
 			}
 
 			// 5. Windowless event (another app's window, windowNumber == 0) keeps screen coordinates.
-			screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-			primary := objc.Send[apple.CGRect](screens.Send(sel("objectAtIndex:"), uint(0)), sel("frame"))
+			screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+			primary := ffi.GetRect(ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(0)), sel("frame"))
 			appKitPt := apple.CGPoint{
 				X: primary.Origin.X + float64(wantPt.X),
 				Y: primary.Origin.Y + primary.Size.Height - float64(wantPt.Y),
 			}
-			evOther := objc.ID(apple.Class("NSEvent")).Send(
-				sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-				uint(nsEventMouseMoved), appKitPt, uint(0), 2.0, 0, objc.ID(0), 0, 0, float32(0),
-			)
-			if evOther.Send(selWindow) != 0 {
-				t.Errorf("windowless event window = %x, want 0", evOther.Send(selWindow))
+			evOther := ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(objc.ID(apple.Class("NSEvent")), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), uint(nsEventMouseMoved), appKitPt, uint(0), 2.0, 0, objc.ID(0), 0, 0, float32(0))
+			if ffi.GetID(evOther, selWindow) != 0 {
+				t.Errorf("windowless event window = %x, want 0", ffi.GetID(evOther, selWindow))
 			}
 			gotOther, okOther := macEventScreenPoint(evOther)
 			if !okOther || !approxPt(gotOther, wantPt) {
@@ -245,7 +240,7 @@ func TestPointerWatchScreenPointWithKeyPanelNative(t *testing.T) {
 				t.Errorf("macEventWindowScreenPoint(windowless) = (%+v, %v), want (%+v, true)", gotOtherWin, okOtherWin, wantPt)
 			}
 
-			evPanel.Send(selRelease)
+			ffi.Send(evPanel, selRelease)
 		})
 		errCh <- nil
 	}()

@@ -13,6 +13,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -27,9 +28,9 @@ func TestOpenedDocumentIsAnIndependentCoordinatedCopy(t *testing.T) {
 	}
 	var url objc.ID
 	onMainSync(func() {
-		url = objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(source)).Send(sel("retain"))
+		url = ffi.GetID(ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(source)), sel("retain"))
 	})
-	defer onMainSync(func() { url.Send(selRelease) })
+	defer onMainSync(func() { ffi.Send(url, selRelease) })
 	path, err := importOpenedFile(url)
 	if err != nil {
 		t.Fatal(err)
@@ -54,10 +55,10 @@ func TestOpenedDocumentsRefuseDirectoriesAndMissingFiles(t *testing.T) {
 	for _, source := range []string{t.TempDir(), filepath.Join(t.TempDir(), "missing.nsgo")} {
 		var url objc.ID
 		onMainSync(func() {
-			url = objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(source)).Send(sel("retain"))
+			url = ffi.GetID(ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(source)), sel("retain"))
 		})
 		path, err := importOpenedFile(url)
-		onMainSync(func() { url.Send(selRelease) })
+		onMainSync(func() { ffi.Send(url, selRelease) })
 		if err == nil || path != "" {
 			t.Fatalf("invalid document %q returned %q, %v", source, path, err)
 		}
@@ -84,21 +85,21 @@ func fileContextsForTest(urls []objc.ID) (contexts objc.ID, release func()) {
 		fileTestOptionsClass = register("NsgoFileOpenOptionsForTest", apple.Class("NSObject"), nil,
 			[]objc.MethodDef{{Cmd: sel("URLContexts"), Fn: func(self objc.ID, _ objc.SEL) objc.ID { return fileTestContexts[self] }}})
 	}
-	contexts = objc.ID(apple.Class("NSMutableSet")).Send(selNew)
+	contexts = ffi.GetID(objc.ID(apple.Class("NSMutableSet")), selNew)
 	var objects []objc.ID
 	for _, url := range urls {
-		c := objc.ID(fileTestContextClass).Send(selNew)
-		fileTestURLs[c] = url.Send(sel("retain"))
+		c := ffi.GetID(objc.ID(fileTestContextClass), selNew)
+		fileTestURLs[c] = ffi.GetID(url, sel("retain"))
 		objects = append(objects, c)
-		contexts.Send(sel("addObject:"), c)
+		ffi.SendID(contexts, sel("addObject:"), c)
 	}
 	return contexts, func() {
 		for _, c := range objects {
-			fileTestURLs[c].Send(selRelease)
+			ffi.Send(fileTestURLs[c], selRelease)
 			delete(fileTestURLs, c)
-			c.Send(selRelease)
+			ffi.Send(c, selRelease)
 		}
-		contexts.Send(selRelease)
+		ffi.Send(contexts, selRelease)
 	}
 }
 
@@ -133,12 +134,12 @@ func TestSceneOpenedDocumentsStaySeparateFromLinks(t *testing.T) {
 	})
 	app.WaitFor("text:Document delegate test", 5*time.Second)
 	onMainSync(func() {
-		file := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(source))
-		link := objc.ID(apple.Class("NSURL")).Send(sel("URLWithString:"), apple.NSString("nsgo-test://documents"))
+		file := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(source))
+		link := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("URLWithString:"), apple.NSString("nsgo-test://documents"))
 		contexts, release := fileContextsForTest([]objc.ID{file, link})
 		defer release()
-		scene := runner.window.Send(sel("windowScene"))
-		scene.Send(sel("delegate")).Send(sel("scene:openURLContexts:"), scene, contexts)
+		scene := ffi.GetID(runner.window, sel("windowScene"))
+		ffi.SendIDID(ffi.GetID(scene, sel("delegate")), sel("scene:openURLContexts:"), scene, contexts)
 	})
 	select {
 	case paths := <-files:
@@ -178,11 +179,11 @@ func TestSceneConnectionDocumentsWaitForTheFirstHandler(t *testing.T) {
 	app.WaitFor("text:Waiting for a document handler", 5*time.Second)
 	cx := <-ready
 	onMainSync(func() {
-		url := objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(source))
+		url := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(source))
 		contexts, release := fileContextsForTest([]objc.ID{url})
 		defer release()
-		options := objc.ID(fileTestOptionsClass).Send(selNew)
-		defer options.Send(selRelease)
+		options := ffi.GetID(objc.ID(fileTestOptionsClass), selNew)
+		defer ffi.Send(options, selRelease)
 		fileTestContexts[options] = contexts
 		defer delete(fileTestContexts, options)
 		takeConnectionLinks(options)
@@ -216,15 +217,15 @@ func waitOpenInSheet(t *testing.T, shown bool) {
 		done := false
 		onMainSync(func() {
 			var sheet objc.ID
-			if root := runner.window.Send(sel("rootViewController")); root != 0 {
-				sheet = root.Send(sel("presentedViewController"))
+			if root := ffi.GetID(runner.window, sel("rootViewController")); root != 0 {
+				sheet = ffi.GetID(root, sel("presentedViewController"))
 			}
 			if shown {
-				done = sheet != 0 && !objc.Send[bool](sheet, sel("isBeingPresented"))
+				done = sheet != 0 && !ffi.GetBool(sheet, sel("isBeingPresented"))
 				return
 			}
-			application := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-			done = sheet == 0 && objc.Send[int](application, sel("applicationState")) == 0 && objc.Send[bool](runner.window, sel("isKeyWindow"))
+			application := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+			done = sheet == 0 && ffi.GetInt(application, sel("applicationState")) == 0 && ffi.GetBool(runner.window, sel("isKeyWindow"))
 		})
 		if done {
 			return
@@ -252,8 +253,8 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		active := false
 		onMainSync(func() {
-			application := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-			active = objc.Send[int](application, sel("applicationState")) == 0 && objc.Send[bool](runner.window, sel("isKeyWindow"))
+			application := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+			active = ffi.GetInt(application, sel("applicationState")) == 0 && ffi.GetBool(runner.window, sel("isKeyWindow"))
 		})
 		if active {
 			break
@@ -314,10 +315,10 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 		if controller == 0 {
 			return
 		}
-		t.Logf("native document UTI: %s", apple.GoString(controller.Send(sel("UTI"))))
+		t.Logf("native document UTI: %s", apple.GoString(ffi.GetID(controller, sel("UTI"))))
 		// Dismiss the Open In modal sheet before handing off to Launch Services.
-		controller.Send(sel("dismissMenuAnimated:"), false)
-		if !objc.Send[bool](controller, sel("respondsToSelector:"), action) {
+		ffi.SendBool(controller, sel("dismissMenuAnimated:"), false)
+		if !ffi.GetBoolOfSel(controller, sel("respondsToSelector:"), action) {
 			unavailable = true
 			return
 		}
@@ -338,12 +339,12 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 				},
 			}})
 		}
-		delegate = objc.ID(docSendClass).Send(selNew)
+		delegate = ffi.GetID(objc.ID(docSendClass), selNew)
 		docSendMu.Lock()
 		docSendChannels[delegate] = sent
 		docSendMu.Unlock()
-		controller.Send(sel("retain"))
-		controller.Send(sel("setDelegate:"), delegate)
+		ffi.Send(controller, sel("retain"))
+		ffi.SendID(controller, sel("setDelegate:"), delegate)
 	})
 	if controller == 0 {
 		t.Fatal("UIKit did not retain the document interaction controller")
@@ -370,7 +371,7 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 		go func() {
 			defer close(openDone)
 			apple.WithPool(func() {
-				controller.Send(action)
+				ffi.Send(controller, action)
 			})
 		}()
 		var (
@@ -383,12 +384,12 @@ func TestSystemDocumentOpenInRoutesToRegisteredApp(t *testing.T) {
 				return
 			}
 			onMainSync(func() {
-				controller.Send(sel("setDelegate:"), objc.ID(0))
+				ffi.SendID(controller, sel("setDelegate:"), objc.ID(0))
 				docSendMu.Lock()
 				delete(docSendChannels, delegate)
 				docSendMu.Unlock()
-				delegate.Send(selRelease)
-				controller.Send(selRelease)
+				ffi.Send(delegate, selRelease)
+				ffi.Send(controller, selRelease)
 			})
 		}()
 		// The receiver's cold launch is the slow part, and its time follows the host's load, not this code: on a freshly booted 3-core hosted runner, whose load stays in the hundreds for its first half hour, RunningBoard took 52s, 70s and more than 100s to launch the receiver after lsd issued the open, and under a second once the load fell (#4765). Three minutes covers that; a handoff that never completes still fails here.

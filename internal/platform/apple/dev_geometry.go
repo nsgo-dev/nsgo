@@ -8,6 +8,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // LayerBounds measures the border box through Core Animation's presentation hierarchy, including transforms and moving native scroll containers.
@@ -29,7 +30,7 @@ func LayerGeometry(layer, root objc.ID) (driver.Matrix3D, driver.Size, bool) {
 	if layer == 0 || root == 0 {
 		return driver.Matrix3D{}, driver.Size{}, false
 	}
-	if a, b := layer.Send(Sel("presentationLayer")), root.Send(Sel("presentationLayer")); a != 0 && b != 0 {
+	if a, b := ffi.GetID(layer, Sel("presentationLayer")), ffi.GetID(root, Sel("presentationLayer")); a != 0 && b != 0 {
 		layer, root = a, b
 	}
 	return layerGeometry(layer, root)
@@ -40,7 +41,7 @@ func layerGeometryUncommitted(layer, root objc.ID) bool {
 	if layer == 0 || root == 0 {
 		return false
 	}
-	a, b := layer.Send(Sel("presentationLayer")), root.Send(Sel("presentationLayer"))
+	a, b := ffi.GetID(layer, Sel("presentationLayer")), ffi.GetID(root, Sel("presentationLayer"))
 	if a == 0 || b == 0 {
 		return false
 	}
@@ -50,12 +51,12 @@ func layerGeometryUncommitted(layer, root objc.ID) bool {
 }
 
 func layerGeometry(layer, root objc.ID) (driver.Matrix3D, driver.Size, bool) {
-	b := objc.Send[CGRect](layer, Sel("bounds"))
-	r := objc.Send[CGRect](root, Sel("bounds"))
+	b := ffi.GetRect(layer, Sel("bounds"))
+	r := ffi.GetRect(root, Sel("bounds"))
 	var points [4]driver.Point
 	for i, p := range [4]CGPoint{b.Origin, {X: b.Origin.X + b.Size.Width, Y: b.Origin.Y},
 		{X: b.Origin.X + b.Size.Width, Y: b.Origin.Y + b.Size.Height}, {X: b.Origin.X, Y: b.Origin.Y + b.Size.Height}} {
-		at := objc.Send[CGPoint](layer, Sel("convertPoint:toLayer:"), p, root)
+		at := ffi.GetPointOfPointID(layer, Sel("convertPoint:toLayer:"), p, root)
 		points[i] = driver.Point{X: driver.Points(at.X - r.Origin.X), Y: driver.Points(at.Y - r.Origin.Y)}
 	}
 	size := driver.Size{Width: driver.Points(b.Size.Width), Height: driver.Points(b.Size.Height)}
@@ -70,10 +71,10 @@ func LayerGeometryAnimating(layer objc.ID) bool { return layerGeometryAnimating(
 func LayerGeometryEnding(layer objc.ID) bool { return layerGeometryAnimating(layer, true) }
 
 func layerGeometryAnimating(layer objc.ID, finite bool) bool {
-	keys := layer.Send(Sel("animationKeys"))
-	for i, count := uint(0), keys.Send(Sel("count")); i < uint(count); i++ {
-		key := keys.Send(Sel("objectAtIndex:"), i)
-		if geometryAnimation(layer.Send(Sel("animationForKey:"), key), finite) {
+	keys := ffi.GetID(layer, Sel("animationKeys"))
+	for i, count := uint(0), ffi.GetID(keys, Sel("count")); i < uint(count); i++ {
+		key := ffi.GetIDOfUint(keys, Sel("objectAtIndex:"), i)
+		if geometryAnimation(ffi.GetIDOfID(layer, Sel("animationForKey:"), key), finite) {
 			return true
 		}
 	}
@@ -82,23 +83,23 @@ func layerGeometryAnimating(layer objc.ID, finite bool) bool {
 
 func geometryAnimation(animation objc.ID, finite bool) bool {
 	if finite {
-		repeat := objc.Send[float32](animation, Sel("repeatCount"))
-		duration := objc.Send[float64](animation, Sel("duration"))
-		repeatDuration := objc.Send[float64](animation, Sel("repeatDuration"))
+		repeat := ffi.GetFloat32(animation, Sel("repeatCount"))
+		duration := ffi.GetFloat(animation, Sel("duration"))
+		repeatDuration := ffi.GetFloat(animation, Sel("repeatDuration"))
 		if repeat >= 1e6 || duration >= 1e6 || repeatDuration >= 1e6 || math.IsInf(float64(repeat), 0) || math.IsInf(duration, 0) || math.IsInf(repeatDuration, 0) {
 			return false
 		}
 	}
-	if animation.Send(Sel("respondsToSelector:"), Sel("keyPath")) != 0 {
-		path := GoString(animation.Send(Sel("keyPath")))
+	if ffi.GetIDOfSel(animation, Sel("respondsToSelector:"), Sel("keyPath")) != 0 {
+		path := GoString(ffi.GetID(animation, Sel("keyPath")))
 		if strings.HasPrefix(path, "transform") || strings.HasPrefix(path, "position") || strings.HasPrefix(path, "bounds") || strings.HasPrefix(path, "anchorPoint") {
 			return true
 		}
 	}
-	if animation.Send(Sel("respondsToSelector:"), Sel("animations")) != 0 {
-		children := animation.Send(Sel("animations"))
-		for i, count := uint(0), children.Send(Sel("count")); i < uint(count); i++ {
-			if geometryAnimation(children.Send(Sel("objectAtIndex:"), i), finite) {
+	if ffi.GetIDOfSel(animation, Sel("respondsToSelector:"), Sel("animations")) != 0 {
+		children := ffi.GetID(animation, Sel("animations"))
+		for i, count := uint(0), ffi.GetID(children, Sel("count")); i < uint(count); i++ {
+			if geometryAnimation(ffi.GetIDOfUint(children, Sel("objectAtIndex:"), i), finite) {
 				return true
 			}
 		}
@@ -117,7 +118,7 @@ func ReportLayerGeometry(observer *driver.GeometryObserver, root objc.ID, views 
 	geometry := map[driver.NodeID]driver.ViewGeometry{}
 	uncommitted := false
 	for id, native := range views {
-		layer := native.Send(objc.RegisterName("layer"))
+		layer := ffi.GetID(native, ffi.RegisterName("layer"))
 		if m, size, ok := LayerGeometry(layer, root); ok {
 			geometry[id] = driver.ViewGeometry{Frame: driver.Bounds{Size: size}, Matrix: m}
 		}
@@ -133,7 +134,7 @@ func LayersAnimating(observer *driver.GeometryObserver, views NativeViews) bool 
 		return false
 	}
 	for _, native := range views {
-		if LayerGeometryAnimating(native.Send(objc.RegisterName("layer"))) {
+		if LayerGeometryAnimating(ffi.GetID(native, ffi.RegisterName("layer"))) {
 			return true
 		}
 	}
@@ -143,7 +144,7 @@ func LayersAnimating(observer *driver.GeometryObserver, views NativeViews) bool 
 // LayersEnding reports whether a view's layer runs a finite geometry animation, which a test waits for.
 func LayersEnding(views NativeViews) bool {
 	for _, native := range views {
-		if LayerGeometryEnding(native.Send(objc.RegisterName("layer"))) {
+		if LayerGeometryEnding(ffi.GetID(native, ffi.RegisterName("layer"))) {
 			return true
 		}
 	}

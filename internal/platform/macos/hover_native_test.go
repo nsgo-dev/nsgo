@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A test's hover enters every view under the pointer that follows hovers, as their tracking areas would, not only the pressable ancestor a press goes to: a view inside a button is entered and left with it, while a press still goes to the button (#3039).
@@ -21,14 +22,13 @@ func TestHoverEntersViewsInsidePressables(t *testing.T) {
 
 func hoverEntersViewsInsidePressables(t *testing.T) {
 	loadAppKit()
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-	defer pool.Send(sel("drain"))
-	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(100, 100, 300, 200), uint(0), uint(2), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+	defer ffi.Send(pool, sel("drain"))
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(100, 100, 300, 200), uint(0), uint(2), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 	defer func() {
-		window.Send(sel("close"))
-		window.Send(selRelease)
+		ffi.Send(window, sel("close"))
+		ffi.Send(window, selRelease)
 	}()
 
 	var rowIn, rowOut, iconIn, iconOut atomic.Int32
@@ -46,16 +46,15 @@ func hoverEntersViewsInsidePressables(t *testing.T) {
 		}}
 	}, Options{Width: 300, Height: 200})
 	defer ev.Close()
-	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
-	window.Send(sel("orderFrontRegardless"))
+	ffi.SendID(window, sel("setContentView:"), objc.ID(ev.Handle()))
+	ffi.Send(window, sel("orderFrontRegardless"))
 
 	pump := func(cond func() bool) bool {
 		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
 			if cond() {
 				return true
 			}
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(
-				sel("runUntilDate:"), objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01))
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01))
 		}
 		return cond()
 	}
@@ -72,9 +71,8 @@ func hoverEntersViewsInsidePressables(t *testing.T) {
 	}
 	row, icon, away := find("row"), find("icon"), find("away")
 	middle := func(v *view) driver.Point {
-		b := objc.Send[apple.CGRect](v.native, selBounds)
-		p := objc.Send[apple.CGPoint](v.native, sel("convertPoint:toView:"),
-			apple.CGPoint{X: b.Origin.X + b.Size.Width/2, Y: b.Origin.Y + b.Size.Height/2}, ev.s.native)
+		b := ffi.GetRect(v.native, selBounds)
+		p := ffi.GetPointOfPointID(v.native, sel("convertPoint:toView:"), apple.CGPoint{X: b.Origin.X + b.Size.Width/2, Y: b.Origin.Y + b.Size.Height/2}, ev.s.native)
 		return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
 	}
 	ts := &testSurface{s: ev.s, fixed: true}
@@ -140,14 +138,13 @@ func TestHoverEntersAViewThePickLeft(t *testing.T) {
 
 func hoverEntersAViewThePickLeft(t *testing.T) {
 	loadAppKit()
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-	defer pool.Send(sel("drain"))
-	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(100, 100, 300, 200), uint(0), uint(2), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+	defer ffi.Send(pool, sel("drain"))
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(100, 100, 300, 200), uint(0), uint(2), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 	defer func() {
-		window.Send(sel("close"))
-		window.Send(selRelease)
+		ffi.Send(window, sel("close"))
+		ffi.Send(window, selRelease)
 	}()
 
 	var in, out, moves atomic.Int32
@@ -162,16 +159,15 @@ func hoverEntersAViewThePickLeft(t *testing.T) {
 	}, Options{Width: 300, Height: 200})
 	defer ev.Close()
 	ev.s.testPointer = &apple.CGPoint{X: -1e6, Y: -1e6}
-	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
-	window.Send(sel("orderFrontRegardless"))
+	ffi.SendID(window, sel("setContentView:"), objc.ID(ev.Handle()))
+	ffi.Send(window, sel("orderFrontRegardless"))
 
 	pump := func(cond func() bool) bool {
 		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
 			if cond() {
 				return true
 			}
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(
-				sel("runUntilDate:"), objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01))
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01))
 		}
 		return cond()
 	}
@@ -188,9 +184,8 @@ func hoverEntersAViewThePickLeft(t *testing.T) {
 	}
 	stage, away := find("stage"), find("away")
 	middle := func(v *view) driver.Point {
-		b := objc.Send[apple.CGRect](v.native, selBounds)
-		p := objc.Send[apple.CGPoint](v.native, sel("convertPoint:toView:"),
-			apple.CGPoint{X: b.Origin.X + b.Size.Width/2, Y: b.Origin.Y + b.Size.Height/2}, ev.s.native)
+		b := ffi.GetRect(v.native, selBounds)
+		p := ffi.GetPointOfPointID(v.native, sel("convertPoint:toView:"), apple.CGPoint{X: b.Origin.X + b.Size.Width/2, Y: b.Origin.Y + b.Size.Height/2}, ev.s.native)
 		return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
 	}
 	ts := &testSurface{s: ev.s, fixed: true}

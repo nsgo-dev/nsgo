@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Apple TV remote-surface scrolling for UIScrollView: when a Scroll or List
@@ -33,7 +34,7 @@ var (
 func indirectTouchTypeNumber() objc.ID {
 	indirectTouchTypeNumberOnce.Do(func() {
 		indirectTouchTypeNumberVal = func() objc.ID {
-			return objc.ID(apple.Class("NSNumber")).Send(sel("numberWithInteger:"), int(touchTypeIndirect)).Send(sel("retain"))
+			return ffi.GetID(ffi.GetIDOfInt(objc.ID(apple.Class("NSNumber")), sel("numberWithInteger:"), int(touchTypeIndirect)), sel("retain"))
 		}()
 	})
 	return indirectTouchTypeNumberVal
@@ -45,9 +46,9 @@ func initTVScroll(v *view) {
 	if !onTV() || v.sc == nil {
 		return
 	}
-	if pan := v.native.Send(selPanRecognizer); pan != 0 {
-		if orig := pan.Send(selAllowedTouchTypes); orig != 0 {
-			v.sc.defaultTouchTypes = orig.Send(sel("copy"))
+	if pan := ffi.GetID(v.native, selPanRecognizer); pan != 0 {
+		if orig := ffi.GetID(pan, selAllowedTouchTypes); orig != 0 {
+			v.sc.defaultTouchTypes = ffi.GetID(orig, sel("copy"))
 		}
 	}
 }
@@ -55,7 +56,7 @@ func initTVScroll(v *view) {
 // releaseTVScroll releases retained tvOS scroll state when v is deleted.
 func releaseTVScroll(v *view) {
 	if v.sc != nil && v.sc.defaultTouchTypes != 0 {
-		v.sc.defaultTouchTypes.Send(selRelease)
+		ffi.Send(v.sc.defaultTouchTypes, selRelease)
 		v.sc.defaultTouchTypes = 0
 	}
 }
@@ -67,7 +68,7 @@ func (v *view) setTVIndirectPan(on bool) {
 		return
 	}
 	v.sc.indirectPan = on
-	pan := v.native.Send(selPanRecognizer)
+	pan := ffi.GetID(v.native, selPanRecognizer)
 	if pan == 0 {
 		return
 	}
@@ -76,33 +77,33 @@ func (v *view) setTVIndirectPan(on bool) {
 		var arr objc.ID
 		switch {
 		case v.sc.defaultTouchTypes == 0:
-			arr = objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), num)
-		case objc.Send[bool](v.sc.defaultTouchTypes, sel("containsObject:"), num):
+			arr = ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), num)
+		case ffi.GetBoolOfID(v.sc.defaultTouchTypes, sel("containsObject:"), num):
 			arr = v.sc.defaultTouchTypes
 		default:
-			arr = v.sc.defaultTouchTypes.Send(sel("arrayByAddingObject:"), num)
+			arr = ffi.GetIDOfID(v.sc.defaultTouchTypes, sel("arrayByAddingObject:"), num)
 		}
-		pan.Send(selSetAllowedTouchTypes, arr)
+		ffi.SendID(pan, selSetAllowedTouchTypes, arr)
 		return
 	}
 	if v.sc.defaultTouchTypes != 0 {
-		pan.Send(selSetAllowedTouchTypes, v.sc.defaultTouchTypes)
+		ffi.SendID(pan, selSetAllowedTouchTypes, v.sc.defaultTouchTypes)
 	} else {
-		pan.Send(selSetAllowedTouchTypes, objc.ID(apple.Class("NSArray")).Send(sel("array")))
+		ffi.SendID(pan, selSetAllowedTouchTypes, ffi.GetID(objc.ID(apple.Class("NSArray")), sel("array")))
 	}
 }
 
 // tvScrollEligible reports whether scroll view v is mounted, visible, enabled,
 // interactive and inside the active tvOS focus scope (modal / capture overlay).
 func (v *view) tvScrollEligible() bool {
-	if !onTV() || v.sc == nil || v.native == 0 || v.native.Send(sel("window")) == 0 ||
+	if !onTV() || v.sc == nil || v.native == 0 || ffi.GetID(v.native, sel("window")) == 0 ||
 		hiddenWithin(v.native) || v.viewProps().Disabled || v.viewProps().PointerEvents == driver.PointerEventsNone {
 		return false
 	}
 	capture := v.surface.topmostCapture()
-	inCapture := capture != nil && objc.Send[bool](v.native, sel("isDescendantOfView:"), capture.native)
+	inCapture := capture != nil && ffi.GetBoolOfID(v.native, sel("isDescendantOfView:"), capture.native)
 	top := v.surface.topModal()
-	inModal := top != nil && objc.Send[bool](v.native, sel("isDescendantOfView:"), top.native)
+	inModal := top != nil && ffi.GetBoolOfID(v.native, sel("isDescendantOfView:"), top.native)
 	return tvFocusAllowed(inCapture, capture != nil, inModal, top != nil, v.inTopmostOverlay())
 }
 
@@ -110,7 +111,7 @@ func (v *view) tvScrollEligible() bool {
 // for remote-surface scrolling.
 func (v *view) tvScrollFocusable() bool {
 	return onTV() && v.sc != nil && v.sc.tvFocusable &&
-		v.native != 0 && v.native.Send(sel("window")) != 0 && !hiddenWithin(v.native)
+		v.native != 0 && ffi.GetID(v.native, sel("window")) != 0 && !hiddenWithin(v.native)
 }
 
 // canTakeTVFocus reports whether v may receive focus on tvOS, either as an
@@ -122,11 +123,11 @@ func (v *view) canTakeTVFocus() bool {
 // scrollCanBecomeFocused answers UIView.canBecomeFocused on NsgoScrollView.
 func scrollCanBecomeFocused(self objc.ID, cmd objc.SEL) bool {
 	if !onTV() {
-		return apple.SendSuper[bool](self, cmd)
+		return apple.SuperGetBool(self, cmd)
 	}
 	v := scrollView(self)
 	if v == nil || v.native != self {
-		return apple.SendSuper[bool](self, cmd)
+		return apple.SuperGetBool(self, cmd)
 	}
 	return v.tvScrollFocusable()
 }
@@ -134,7 +135,7 @@ func scrollCanBecomeFocused(self objc.ID, cmd objc.SEL) bool {
 // scrollDidUpdateFocus keeps surface.focused and core focus state in sync when
 // a remote-scrollable NsgoScrollView gains or loses tvOS focus.
 func scrollDidUpdateFocus(self objc.ID, cmd objc.SEL, context, coordinator objc.ID) {
-	apple.Super(self, cmd, context, coordinator)
+	apple.SuperIDID(self, cmd, context, coordinator)
 	if !onTV() {
 		return
 	}
@@ -143,10 +144,10 @@ func scrollDidUpdateFocus(self objc.ID, cmd objc.SEL, context, coordinator objc.
 		return
 	}
 	switch self {
-	case context.Send(sel("nextFocusedView")):
+	case ffi.GetID(context, sel("nextFocusedView")):
 		v.surface.focused = v
 		v.dispatch(driver.EventFocus)
-	case context.Send(sel("previouslyFocusedView")):
+	case ffi.GetID(context, sel("previouslyFocusedView")):
 		if v.surface.focused == v {
 			v.surface.focused = nil
 		}
@@ -184,7 +185,7 @@ func (s *surface) updateTVScrolls() bool {
 
 	scan = func(parent objc.ID) (interactive, focusScroll bool) {
 		for _, sub := range subviews(parent) {
-			if objc.Send[bool](sub, sel("isHidden")) {
+			if ffi.GetBool(sub, sel("isHidden")) {
 				continue
 			}
 			if sv := scrollView(sub); sv != nil && sv.native == sub {
@@ -201,7 +202,7 @@ func (s *surface) updateTVScrolls() bool {
 				if child.native == sub && child.kind != driver.KindInput && child.focusable() {
 					interactive = true
 				}
-			} else if objc.Send[bool](sub, selCanBecomeFocused) {
+			} else if ffi.GetBool(sub, selCanBecomeFocused) {
 				interactive = true
 			}
 			subI, subFS := scan(sub)
@@ -218,9 +219,9 @@ func (s *surface) updateTVScrolls() bool {
 		seen[v] = tvScrollEval{}
 		interactive, focusScroll := scan(v.native)
 		eligible := v.tvScrollEligible()
-		bounds := objc.Send[apple.CGRect](v.native, selBounds).Size
-		content := objc.Send[apple.CGSize](v.native, sel("contentSize"))
-		in := objc.Send[edgeInsets](v.native, sel("adjustedContentInset"))
+		bounds := ffi.GetRect(v.native, selBounds).Size
+		content := ffi.GetSize(v.native, sel("contentSize"))
+		in := getEdgeInsets(v.native, sel("adjustedContentInset"))
 		canPan := tvScrollCanPan(
 			v.sc.config.Horizontal,
 			v.sc.config.Zooms(),

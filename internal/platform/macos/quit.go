@@ -6,6 +6,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const (
@@ -19,16 +20,16 @@ const (
 var forcedQuitEvents []uintptr
 
 func isForcedQuitEvent(event objc.ID) bool {
-	if event == 0 || objc.Send[uint32](event, sel("eventClass")) != quitEventClass || objc.Send[uint32](event, sel("eventID")) != quitEventID {
+	if event == 0 || uint32(ffi.GetUint(event, sel("eventClass"))) != quitEventClass || uint32(ffi.GetUint(event, sel("eventID"))) != quitEventID {
 		return false
 	}
-	reason := event.Send(sel("paramDescriptorForKeyword:"), quitReasonKey)
+	reason := ffi.GetIDOfUint(event, sel("paramDescriptorForKeyword:"), uint(quitReasonKey))
 	if reason == 0 {
-		reason = event.Send(sel("attributeDescriptorForKeyword:"), quitReasonKey)
+		reason = ffi.GetIDOfUint(event, sel("attributeDescriptorForKeyword:"), uint(quitReasonKey))
 	}
-	code := objc.Send[uint32](reason, sel("enumCodeValue"))
+	code := uint32(ffi.GetUint(reason, sel("enumCodeValue")))
 	if code == 0 {
-		code = objc.Send[uint32](reason, sel("typeCodeValue"))
+		code = uint32(ffi.GetUint(reason, sel("typeCodeValue")))
 	}
 	switch code {
 	case 0x6c6f676f, // 'logo', kAELogOut
@@ -43,11 +44,11 @@ func isForcedQuitEvent(event objc.ID) bool {
 }
 
 func suspendForcedQuit() bool {
-	manager := objc.ID(apple.Class("NSAppleEventManager")).Send(sel("sharedAppleEventManager"))
-	if !isForcedQuitEvent(manager.Send(sel("currentAppleEvent"))) {
+	manager := ffi.GetID(objc.ID(apple.Class("NSAppleEventManager")), sel("sharedAppleEventManager"))
+	if !isForcedQuitEvent(ffi.GetID(manager, sel("currentAppleEvent"))) {
 		return false
 	}
-	suspension := objc.Send[uintptr](manager, sel("suspendCurrentAppleEvent"))
+	suspension := ffi.GetUintptr(manager, sel("suspendCurrentAppleEvent"))
 	if suspension == 0 {
 		return false
 	}
@@ -60,15 +61,15 @@ func replyToForcedQuits() {
 	if len(forcedQuitEvents) == 0 {
 		return
 	}
-	manager := objc.ID(apple.Class("NSAppleEventManager")).Send(sel("sharedAppleEventManager"))
+	manager := ffi.GetID(objc.ID(apple.Class("NSAppleEventManager")), sel("sharedAppleEventManager"))
 	for _, suspension := range forcedQuitEvents {
-		reply := manager.Send(sel("replyAppleEventForSuspensionID:"), suspension)
+		reply := ffi.GetIDOfUintptr(manager, sel("replyAppleEventForSuspensionID:"), suspension)
 		const nullDescriptor, errorStringKey = uint32(0x6e756c6c), uint32(0x65727273) // 'null', 'errs'
-		if reply != 0 && objc.Send[uint32](reply, sel("descriptorType")) != nullDescriptor {
-			reply.Send(sel("removeParamDescriptorWithKeyword:"), errorNumberKey)
-			reply.Send(sel("removeParamDescriptorWithKeyword:"), errorStringKey)
+		if reply != 0 && uint32(ffi.GetUint(reply, sel("descriptorType"))) != nullDescriptor {
+			ffi.SendUint(reply, sel("removeParamDescriptorWithKeyword:"), uint(errorNumberKey))
+			ffi.SendUint(reply, sel("removeParamDescriptorWithKeyword:"), uint(errorStringKey))
 		}
-		manager.Send(sel("resumeWithSuspensionID:"), suspension)
+		ffi.SendUintptr(manager, sel("resumeWithSuspensionID:"), suspension)
 	}
 	forcedQuitEvents = nil
 }

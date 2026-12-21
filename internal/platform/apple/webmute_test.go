@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -26,11 +27,11 @@ func TestWebMuteSuspendsMedia(t *testing.T) {
 		onMain(func() {
 			// The test made the view itself, without make's handler and observers, which Close would remove.
 			if web.web != 0 {
-				web.web.Send(sel("stopLoading"))
-				web.web.Send(sel("release"))
+				ffi.Send(web.web, sel("stopLoading"))
+				ffi.Send(web.web, sel("release"))
 			}
-			window.Send(sel("close"))
-			window.Send(sel("release"))
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, sel("release"))
 		})
 	})
 	page := func(title string) driver.WebSource {
@@ -41,19 +42,18 @@ func TestWebMuteSuspendsMedia(t *testing.T) {
 	config := driver.WebConfig{Source: page("first")}
 	onMain(func() {
 		loadWebKit()
-		objc.ID(Class("NSApplication")).Send(sel("sharedApplication"))
+		ffi.Send(objc.ID(Class("NSApplication")), sel("sharedApplication"))
 		frame := Rect(0, 0, 200, 100)
-		window = objc.ID(Class("NSWindow")).Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			frame, uint(1), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
-		params := objc.ID(Class("WKWebViewConfiguration")).Send(sel("new"))
-		defer params.Send(sel("release"))
-		params.Send(sel("setMediaTypesRequiringUserActionForPlayback:"), uint(0))
-		web = Web{web: objc.ID(Class("WKWebView")).Send(sel("alloc")).Send(sel("initWithFrame:configuration:"), frame, params), made: true}
+		window = ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(Class("NSWindow")), sel("alloc")), sel("initWithContentRect:styleMask:backing:defer:"), frame, uint(1), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
+		params := ffi.GetID(objc.ID(Class("WKWebViewConfiguration")), sel("new"))
+		defer ffi.Send(params, sel("release"))
+		ffi.SendUint(params, sel("setMediaTypesRequiringUserActionForPlayback:"), uint(0))
+		web = Web{web: ffi.GetIDOfRectID(ffi.GetID(objc.ID(Class("WKWebView")), sel("alloc")), sel("initWithFrame:configuration:"), frame, params), made: true}
 		supported = responds(web.web, state)
 		if supported {
-			window.Send(sel("setContentView:"), web.web)
-			window.Send(sel("orderFrontRegardless"))
+			ffi.SendID(window, sel("setContentView:"), web.web)
+			ffi.Send(window, sel("orderFrontRegardless"))
 			web.Configure(&config)
 		}
 	})
@@ -71,9 +71,9 @@ func TestWebMuteSuspendsMedia(t *testing.T) {
 		for {
 			onMain(func() {
 				block := objcblock.New(func(_ objc.Block, state int) {
-					states <- playback{title: GoString(web.web.Send(sel("title"))), state: state}
+					states <- playback{title: GoString(ffi.GetID(web.web, sel("title"))), state: state}
 				})
-				web.web.Send(sel(state), block)
+				ffi.SendBlock(web.web, sel(state), block)
 				block.Release()
 			})
 			select {

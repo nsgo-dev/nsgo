@@ -27,44 +27,14 @@ import (
 // and AppKit and UIKit send them from inside the setters that frame,
 // place and release views and layers. Each leaf says why it is one.
 
-// messages are sends to receivers the caller picks: they reenter.
+// Messages are in messages.go. These calls reenter: a transform's
+// implementation may be an NSGo class's override, and CFRelease may free
+// an object of an NSGo class, whose dealloc runs in Go.
 //
 //c0:c
-type messages interface {
-	//c0:fn msgSend
-	send0(id, sel uintptr) uintptr
-	//c0:fn msgSend
-	send1(id, sel, a0 uintptr) uintptr
-	//c0:fn msgSend
-	send2(id, sel, a0, a1 uintptr) uintptr
-	//c0:fn msgSend
-	send3(id, sel, a0, a1, a2 uintptr) uintptr
-	//c0:fn msgSend
-	send4(id, sel, a0, a1, a2, a3 uintptr) uintptr
-	//c0:fn msgSend
-	send10(id, sel, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 uintptr) uintptr
-
-	//c0:fn msgSend
-	sendFloat64(id, sel uintptr) float64
-	//c0:fn msgSend
-	sendSetFloat64(id, sel uintptr, v float64)
-	//c0:fn msgSend
-	sendSetFloat32(id, sel uintptr, v float32)
-	//c0:fn msgSend
-	sendSetSize(id, sel uintptr, v CGSize)
-	//c0:fn msgSend
-	sendSetRect(id, sel uintptr, r CGRect)
-	//c0:fn msgSend
-	sendSetPoint(id, sel uintptr, p CGPoint)
-	//c0:fn msgSend
-	sendPointID(id, sel uintptr, p CGPoint) uintptr
-	//c0:fn msgSend
-	sendSetTransform(id, sel uintptr, m Transform3D)
+type reentrant interface {
 	//c0:fn transformIMP
 	callTransformIMP(id, sel uintptr, m Transform3D)
-
-	// CFRelease may free an object of an NSGo class, whose dealloc runs
-	// in Go.
 	//c0:fn cfRelease
 	release(ref uintptr)
 }
@@ -105,53 +75,6 @@ type layerGeometry interface {
 
 // transformIMP is the implementation SetTransformWith calls.
 var transformIMP uintptr
-
-// Send sends sel to id with up to ten arguments and a result that are
-// objects, selectors, pointers, integers or booleans.
-func Send(id, sel uintptr, args ...uintptr) uintptr {
-	switch len(args) {
-	case 0:
-		return send0(id, sel)
-	case 1:
-		return send1(id, sel, args[0])
-	case 2:
-		return send2(id, sel, args[0], args[1])
-	case 3:
-		return send3(id, sel, args[0], args[1], args[2])
-	case 4:
-		return send4(id, sel, args[0], args[1], args[2], args[3])
-	}
-	var a [10]uintptr
-	if len(args) > len(a) {
-		panic("ffi: too many arguments to Send")
-	}
-	copy(a[:], args)
-	return send10(id, sel, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9])
-}
-
-// SendFloat64 sends a message that takes nothing and returns a double.
-func SendFloat64(id, sel uintptr) float64 { return sendFloat64(id, sel) }
-
-// SendSetFloat64 sends a message that takes a double.
-func SendSetFloat64(id, sel uintptr, v float64) { sendSetFloat64(id, sel, v) }
-
-// SendSetFloat32 sends a message that takes a float.
-func SendSetFloat32(id, sel uintptr, v float32) { sendSetFloat32(id, sel, v) }
-
-// SendSetSize sends a message that takes a CGSize.
-func SendSetSize(id, sel uintptr, v CGSize) { sendSetSize(id, sel, v) }
-
-// SendSetRect sends a message that takes a CGRect.
-func SendSetRect(id, sel uintptr, r CGRect) { sendSetRect(id, sel, r) }
-
-// SendSetPoint sends a message that takes a CGPoint.
-func SendSetPoint(id, sel uintptr, p CGPoint) { sendSetPoint(id, sel, p) }
-
-// SendPointID sends a message that takes a CGPoint and returns an object.
-func SendPointID(id, sel uintptr, p CGPoint) uintptr { return sendPointID(id, sel, p) }
-
-// SendSetTransform sends a message that takes a CATransform3D.
-func SendSetTransform(id, sel uintptr, m Transform3D) { sendSetTransform(id, sel, m) }
 
 // SetTransformWith calls imp, a setTransform: implementation, on layer:
 // past an override, as the method's superclass would. Call it on the main

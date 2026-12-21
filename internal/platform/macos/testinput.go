@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // testInputFilter is installed only by the native test host, on the main thread. Live automation and ordinary applications leave it nil.
@@ -16,7 +17,7 @@ func inputAllowed(event objc.ID) bool {
 	if testInputFilter == nil || event == 0 {
 		return true
 	}
-	kind := objc.Send[uint](event, sel("type"))
+	kind := ffi.GetUint(event, sel("type"))
 	if kind >= 1 && kind <= 12 || kind >= 17 && kind <= 20 || kind >= 22 && kind <= 34 || kind == 37 || kind == 38 {
 		return testInputFilter(event)
 	}
@@ -36,9 +37,9 @@ type scriptedInput struct {
 }
 
 func inputIdentity(event objc.ID) scriptedInput {
-	return scriptedInput{kind: objc.Send[uint](event, sel("type")),
-		window: objc.Send[int](event, sel("windowNumber")),
-		at:     int64(math.Round(objc.Send[float64](event, sel("timestamp")) * 1e9))}
+	return scriptedInput{kind: ffi.GetUint(event, sel("type")),
+		window: ffi.GetInt(event, sel("windowNumber")),
+		at:     int64(math.Round(ffi.GetFloat(event, sel("timestamp")) * 1e9))}
 }
 
 func (c *scriptedInputs) remember(event objc.ID) {

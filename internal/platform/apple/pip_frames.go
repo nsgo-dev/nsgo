@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Sample frames are drawn directly into a locked CVPixelBuffer, with one
@@ -68,10 +69,10 @@ func (p *PictureInPicture) DrawFrame(tree objc.ID, scale float64) bool {
 		return false
 	}
 	p.update()
-	if objc.Send[int](p.layer, sel("status")) == 2 { // AVQueuedSampleBufferRenderingStatusFailed
-		p.layer.Send(sel("flush"))
+	if ffi.GetInt(p.layer, sel("status")) == 2 { // AVQueuedSampleBufferRenderingStatusFailed
+		ffi.Send(p.layer, sel("flush"))
 	}
-	if !objc.Send[bool](p.layer, sel("isReadyForMoreMediaData")) {
+	if !ffi.GetBool(p.layer, sel("isReadyForMoreMediaData")) {
 		return true
 	}
 	c := p.snapshot.Load()
@@ -83,7 +84,7 @@ func (p *PictureInPicture) DrawFrame(tree objc.ID, scale float64) bool {
 		p.fail(err.Error())
 		return false
 	}
-	p.layer.Send(sel("enqueueSampleBuffer:"), sample)
+	ffi.SendUintptr(p.layer, sel("enqueueSampleBuffer:"), sample)
 	Release(sample)
 	if now := time.Now(); !p.lastFrame.IsZero() {
 		p.state.FrameInterval = now.Sub(p.lastFrame)
@@ -125,7 +126,7 @@ func sampleOfLayer(layer objc.ID, w, h int, pointsW, pointsH float64, position t
 	cgContextClearRect(ctx, Rect(0, 0, float64(w), float64(h)))
 	cgContextTranslateCTM(ctx, 0, float64(h))
 	cgContextScaleCTM(ctx, float64(w)/pointsW, -float64(h)/pointsH)
-	layer.Send(sel("renderInContext:"), ctx)
+	ffi.SendUintptr(layer, sel("renderInContext:"), ctx)
 	Release(ctx)
 	if status := cmVideoDescription(0, pixels, &format); status != 0 {
 		return 0, fmt.Errorf("PiP video format: %d", status)
@@ -160,7 +161,7 @@ func (p *PictureInPicture) configureTimebase(c driver.PictureInPictureConfig) {
 			p.fail("PiP sample clock could not be created")
 			return
 		}
-		p.layer.Send(sel("setControlTimebase:"), p.timebase)
+		ffi.SendUintptr(p.layer, sel("setControlTimebase:"), p.timebase)
 	}
 	cmTimebaseSetTime(p.timebase, cmTimeOf(clampPiPPosition(c.Position, c.Duration)))
 	rate := float64(1)

@@ -23,6 +23,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	alphaclips "github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 )
 
@@ -59,7 +60,7 @@ func TestWindowPointerEventsFollowTheMode(t *testing.T) {
 		// main finds the window and its pet once laid out.
 		main := func() (s *surface, pet, alpha, defaultImage *view) {
 			for s := range surfaces {
-				if s.window == 0 || apple.GoString(s.window.Send(sel("title"))) != title {
+				if s.window == 0 || apple.GoString(ffi.GetID(s.window, sel("title"))) != title {
 					continue
 				}
 				for _, v := range s.views {
@@ -102,7 +103,7 @@ func TestWindowPointerEventsFollowTheMode(t *testing.T) {
 			apple.OnMain(func() {
 				defer close(barrier)
 				s, pet, alpha, defaultImage := main()
-				ignores := func() bool { return objc.Send[bool](s.window, sel("ignoresMouseEvents")) }
+				ignores := func() bool { return ffi.GetBool(s.window, sel("ignoresMouseEvents")) }
 				s.setPointerEvents(driver.WindowPointerNone)
 				if !ignores() {
 					err = errors.New("a window that takes no pointer takes AppKit's mouse events")
@@ -114,8 +115,8 @@ func TestWindowPointerEventsFollowTheMode(t *testing.T) {
 					return
 				}
 				toWindow := sel("convertPoint:toView:")
-				onPet := objc.Send[apple.CGPoint](pet.native, toWindow, apple.CGPoint{X: 100, Y: 100}, objc.ID(0))
-				beside := objc.Send[apple.CGPoint](s.native, toWindow, apple.CGPoint{X: 500, Y: 300}, objc.ID(0))
+				onPet := ffi.GetPointOfPointID(pet.native, toWindow, apple.CGPoint{X: 100, Y: 100}, objc.ID(0))
+				beside := ffi.GetPointOfPointID(s.native, toWindow, apple.CGPoint{X: 500, Y: 300}, objc.ID(0))
 				if !s.paintedHit(s.hitAt(onPet)) {
 					err = errors.New("a painted window finds nothing painted over its pet")
 					return
@@ -125,7 +126,7 @@ func TestWindowPointerEventsFollowTheMode(t *testing.T) {
 					return
 				}
 				at := func(v *view, x, y float64) apple.CGPoint {
-					return objc.Send[apple.CGPoint](v.native, toWindow, apple.CGPoint{X: x, Y: y}, objc.ID(0))
+					return ffi.GetPointOfPointID(v.native, toWindow, apple.CGPoint{X: x, Y: y}, objc.ID(0))
 				}
 				transparent := at(alpha, 25, 25)
 				if s.paintedHit(s.hitAt(transparent)) || s.paintedHit(s.hitAt(at(alpha, 75, 75))) {
@@ -218,8 +219,7 @@ func TestWindowPointerUsesVideoAlpha(t *testing.T) {
 					return
 				}
 				point := func(v *view, x, y float64) apple.CGPoint {
-					return objc.Send[apple.CGPoint](v.native, sel("convertPoint:toView:"),
-						apple.CGPoint{X: x, Y: y}, objc.ID(0))
+					return ffi.GetPointOfPointID(v.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
 				}
 				transparent = s.paintedHit(s.hitAt(point(alpha, 36, 12)))
 				letterbox = s.paintedHit(s.hitAt(point(alpha, 12, 48)))

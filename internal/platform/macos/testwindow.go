@@ -4,11 +4,13 @@ package macos
 
 import (
 	"runtime"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -20,13 +22,13 @@ var (
 // through NSInvocation so the Objective-C runtime handles CGRect's different return ABIs
 // on Apple silicon and Intel.
 func unconstrainedFrameForward(self objc.ID, cmd objc.SEL, call objc.ID) {
-	if objc.Send[objc.SEL](call, sel("selector")) != selConstrainFrameRect {
-		apple.Super(self, cmd, call)
+	if ffi.GetSel(call, sel("selector")) != selConstrainFrameRect {
+		apple.SuperID(self, cmd, call)
 		return
 	}
 	var frame apple.CGRect
-	call.Send(sel("getArgument:atIndex:"), &frame, 2)
-	call.Send(sel("setReturnValue:"), &frame)
+	ffi.SendPtrInt(call, sel("getArgument:atIndex:"), unsafe.Pointer(&frame), 2)
+	ffi.SendPtr(call, sel("setReturnValue:"), unsafe.Pointer(&frame))
 }
 
 // installUnconstrainedFrame routes constrainFrameRect:toScreen: on class through

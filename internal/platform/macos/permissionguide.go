@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The permission guide (desktop.GuidePermission) is an NSPanel that never takes the focus, so System Settings stays the active app while the user drags from it. A goroutine follows System Settings through the window server (CGWindowListCopyWindowInfo), which needs no permission, 30 times a second, and has the main thread move the panel under its window as it moves, or hide it while another app is in front. The card holding the app is a view of a class of ours, the drag's source, whose item writes the app to the pasteboard as Finder does. Its look, its place and what it writes follow PermissionFlow through MyGo's port (NOTICE); its pointer stays the arrow.
@@ -144,10 +145,10 @@ func loadGuide() bool {
 
 func registerGuideClasses() {
 	var source, writing []*objc.Protocol
-	if p := objc.GetProtocol("NSDraggingSource"); p != nil {
+	if p := ffi.GetProtocol("NSDraggingSource"); p != nil {
 		source = append(source, p)
 	}
-	if p := objc.GetProtocol("NSPasteboardWriting"); p != nil {
+	if p := ffi.GetProtocol("NSPasteboardWriting"); p != nil {
 		writing = append(writing, p)
 	}
 	register("NsgoPermissionDragView", apple.Class("NSView"), source, []objc.MethodDef{
@@ -178,7 +179,7 @@ func registerGuideClasses() {
 
 // guideDefaultApp is the app the guide holds out when the app names none: its bundle, else its executable, never the app that started it.
 func guideDefaultApp() string {
-	path := apple.GoString(objc.ID(apple.Class("NSBundle")).Send(sel("mainBundle")).Send(sel("bundlePath")))
+	path := apple.GoString(ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSBundle")), sel("mainBundle")), sel("bundlePath")))
 	if strings.HasSuffix(path, ".app") {
 		return path
 	}
@@ -369,13 +370,13 @@ func (g *permissionGuide) finish(status int) {
 // settingsProcess is System Settings' process, 0 when it does not run, and whether it is the app in front.
 func settingsProcess() (pid int32, frontmost bool) {
 	withPool(func() {
-		apps := objc.ID(apple.Class("NSRunningApplication")).Send(sel("runningApplicationsWithBundleIdentifier:"), apple.NSString(settingsBundleID))
-		if apple.Msg(apps, sel("count")) == 0 {
+		apps := ffi.GetIDOfID(objc.ID(apple.Class("NSRunningApplication")), sel("runningApplicationsWithBundleIdentifier:"), apple.NSString(settingsBundleID))
+		if ffi.GetUintptr(apps, sel("count")) == 0 {
 			return
 		}
-		pid = int32(apple.Msg(apps.Send(sel("firstObject")), sel("processIdentifier")))
-		front := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace")).Send(sel("frontmostApplication"))
-		frontmost = front != 0 && int32(apple.Msg(front, sel("processIdentifier"))) == pid
+		pid = int32(ffi.GetInt(ffi.GetID(apps, sel("firstObject")), sel("processIdentifier")))
+		front := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace")), sel("frontmostApplication"))
+		frontmost = front != 0 && int32(ffi.GetInt(front, sel("processIdentifier"))) == pid
 	})
 	return pid, frontmost
 }
@@ -390,19 +391,19 @@ func settingsFrame(pid int32) (r guideRect, ok bool) {
 		defer cfRelease(list)
 		kPID, kLayer, kAlpha, kBounds := apple.NSString("kCGWindowOwnerPID"), apple.NSString("kCGWindowLayer"), apple.NSString("kCGWindowAlpha"), apple.NSString("kCGWindowBounds")
 		number := func(d, key objc.ID) (float64, bool) {
-			v := objc.ID(apple.Msg(d, sel("objectForKey:"), uintptr(key)))
+			v := ffi.GetIDOfID(d, sel("objectForKey:"), key)
 			if v == 0 {
 				return 0, false
 			}
 			return msgSendFloat(v, sel("doubleValue")), true
 		}
 		var windows []settingsWindow
-		for i := range apple.Msg(list, sel("count")) {
-			w := objc.ID(apple.Msg(list, sel("objectAtIndex:"), i))
+		for i := range ffi.GetUintptr(list, sel("count")) {
+			w := ffi.GetIDOfUintptr(list, sel("objectAtIndex:"), i)
 			if owner, ok := number(w, kPID); !ok || int32(owner) != pid {
 				continue
 			}
-			b := objc.ID(apple.Msg(w, sel("objectForKey:"), uintptr(kBounds)))
+			b := ffi.GetIDOfID(w, sel("objectForKey:"), kBounds)
 			if b == 0 {
 				continue
 			}
@@ -440,21 +441,21 @@ func (g *permissionGuide) place(frame guideRect, show bool) {
 	}
 	if !show {
 		if g.panel != 0 && g.shown {
-			g.panel.Send(sel("orderOut:"), objc.ID(0))
+			ffi.SendID(g.panel, sel("orderOut:"), objc.ID(0))
 			g.shown = false
 		}
 		return
 	}
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-	n := objc.Send[uint](screens, sel("count"))
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+	n := ffi.GetUint(screens, sel("count"))
 	if n == 0 {
 		return
 	}
-	mainHeight := objc.Send[apple.CGRect](screens.Send(sel("objectAtIndex:"), uint(0)), sel("frame")).Size.Height
+	mainHeight := ffi.GetRect(ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(0)), sel("frame")).Size.Height
 	settings := flipRect(frame, mainHeight)
 	var visible []guideRect
 	for i := range n {
-		visible = append(visible, fromCG(objc.Send[apple.CGRect](screens.Send(sel("objectAtIndex:"), i), sel("visibleFrame"))))
+		visible = append(visible, fromCG(ffi.GetRect(ffi.GetIDOfUint(screens, sel("objectAtIndex:"), i), sel("visibleFrame"))))
 	}
 	screen := screenOf(settings, visible)
 	w := guideWidth(settings, screen)
@@ -463,10 +464,10 @@ func (g *permissionGuide) place(frame guideRect, show bool) {
 	}
 	g.layout(w)
 	target := guideFrame(settings, screen, guidePadding+g.labelH+8+guideCardHeight+guidePadding)
-	g.panel.Send(sel("setFrame:display:"), cgRect(target), true)
-	g.panel.Send(sel("invalidateShadow"))
+	ffi.SendRectBool(g.panel, sel("setFrame:display:"), cgRect(target), true)
+	ffi.Send(g.panel, sel("invalidateShadow"))
 	if !g.shown {
-		g.panel.Send(sel("orderFrontRegardless"))
+		ffi.Send(g.panel, sel("orderFrontRegardless"))
 		g.shown = true
 	}
 	activeGuide = g
@@ -502,147 +503,146 @@ func paneTitle(msgs locales.Messages, name string, major int) string {
 }
 
 // systemColor is NSColor's color called name, such as labelColor.
-func systemColor(name string) objc.ID { return objc.ID(apple.Class("NSColor")).Send(sel(name)) }
+func systemColor(name string) objc.ID { return ffi.GetID(objc.ID(apple.Class("NSColor")), sel(name)) }
 
 // build makes the panel and its views. Main thread.
 func (g *permissionGuide) build(w float64) {
 	msgs := locales.In(g.lang)
-	panel := objc.ID(apple.Class("NSPanel")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(0, 0, w, 100), uint(nsWindowStyleMaskNonactivatingPanel), uint(nsBackingStoreBuffered), false)
-	panel.Send(sel("setLevel:"), nsFloatingWindowLevel)
-	panel.Send(sel("setReleasedWhenClosed:"), false)
-	panel.Send(sel("setOpaque:"), false)
-	panel.Send(sel("setBackgroundColor:"), systemColor("clearColor"))
-	panel.Send(sel("setHasShadow:"), true)
-	panel.Send(sel("setHidesOnDeactivate:"), false)
-	panel.Send(sel("setCollectionBehavior:"), uint(nsCollectionCanJoinAllSpaces|nsCollectionFullScreenAuxiliary))
-	panel.Send(sel("setMovableByWindowBackground:"), false)
+	panel := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSPanel")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, w, 100), uint(nsWindowStyleMaskNonactivatingPanel), uint(nsBackingStoreBuffered), false)
+	ffi.SendInt(panel, sel("setLevel:"), nsFloatingWindowLevel)
+	ffi.SendBool(panel, sel("setReleasedWhenClosed:"), false)
+	ffi.SendBool(panel, sel("setOpaque:"), false)
+	ffi.SendID(panel, sel("setBackgroundColor:"), systemColor("clearColor"))
+	ffi.SendBool(panel, sel("setHasShadow:"), true)
+	ffi.SendBool(panel, sel("setHidesOnDeactivate:"), false)
+	ffi.SendUint(panel, sel("setCollectionBehavior:"), uint(nsCollectionCanJoinAllSpaces|nsCollectionFullScreenAuxiliary))
+	ffi.SendBool(panel, sel("setMovableByWindowBackground:"), false)
 
-	effect := objc.ID(apple.Class("NSVisualEffectView")).Send(selAlloc).Send(sel("initWithFrame:"), apple.CGRect{})
-	effect.Send(sel("setMaterial:"), nsVisualEffectMaterialPopover)
-	effect.Send(sel("setBlendingMode:"), nsVisualEffectBlendingBehindWindow)
-	effect.Send(sel("setState:"), nsVisualEffectStateActive)
+	effect := ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("NSVisualEffectView")), selAlloc), sel("initWithFrame:"), apple.CGRect{})
+	ffi.SendInt(effect, sel("setMaterial:"), nsVisualEffectMaterialPopover)
+	ffi.SendInt(effect, sel("setBlendingMode:"), nsVisualEffectBlendingBehindWindow)
+	ffi.SendInt(effect, sel("setState:"), nsVisualEffectStateActive)
 	// A layer's corner radius does not clip what the view blurs from behind the window: a mask does, and the shadow follows it.
 	mask := roundedMask(guideRadius)
-	effect.Send(sel("setMaskImage:"), mask)
-	mask.Send(selRelease)
-	panel.Send(sel("setContentView:"), effect)
-	effect.Send(selRelease)
+	ffi.SendID(effect, sel("setMaskImage:"), mask)
+	ffi.Send(mask, selRelease)
+	ffi.SendID(panel, sel("setContentView:"), effect)
+	ffi.Send(effect, selRelease)
 
 	v := &g.views
 	v.border = guideBox(systemColor("clearColor"), guideRadius)
-	effect.Send(sel("addSubview:"), v.border)
-	v.border.Send(selRelease)
+	ffi.SendID(effect, sel("addSubview:"), v.border)
+	ffi.Send(v.border, selRelease)
 
-	text := objc.ID(apple.Class("NSMutableAttributedString")).Send(selAlloc).Send(sel("init"))
+	text := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NSMutableAttributedString")), selAlloc), sel("init"))
 	runs := splitRuns(msgs.GuideDrag(guideAppMarker, guidePermissionMarker),
 		runMarker{guideAppMarker, g.label}, runMarker{guidePermissionMarker, paneTitle(msgs, g.name, osVersion().Major)})
 	for _, r := range runs {
-		font := objc.ID(apple.Class("NSFont")).Send(sel("systemFontOfSize:"), 13.0)
+		font := ffi.GetIDOfFloat(objc.ID(apple.Class("NSFont")), sel("systemFontOfSize:"), 13.0)
 		if r.bold {
-			font = objc.ID(apple.Class("NSFont")).Send(sel("boldSystemFontOfSize:"), 13.0)
+			font = ffi.GetIDOfFloat(objc.ID(apple.Class("NSFont")), sel("boldSystemFontOfSize:"), 13.0)
 		}
-		attrs := objc.ID(apple.Class("NSMutableDictionary")).Send(sel("dictionary"))
-		attrs.Send(sel("setObject:forKey:"), font, apple.NSString("NSFont"))
-		attrs.Send(sel("setObject:forKey:"), systemColor("labelColor"), apple.NSString("NSColor"))
-		part := objc.ID(apple.Class("NSAttributedString")).Send(selAlloc).Send(sel("initWithString:attributes:"), apple.NSString(r.text), attrs)
-		text.Send(sel("appendAttributedString:"), part)
-		part.Send(selRelease)
+		attrs := ffi.GetID(objc.ID(apple.Class("NSMutableDictionary")), sel("dictionary"))
+		ffi.SendIDID(attrs, sel("setObject:forKey:"), font, apple.NSString("NSFont"))
+		ffi.SendIDID(attrs, sel("setObject:forKey:"), systemColor("labelColor"), apple.NSString("NSColor"))
+		part := ffi.GetIDOfIDID(ffi.GetID(objc.ID(apple.Class("NSAttributedString")), selAlloc), sel("initWithString:attributes:"), apple.NSString(r.text), attrs)
+		ffi.SendID(text, sel("appendAttributedString:"), part)
+		ffi.Send(part, selRelease)
 	}
-	label := objc.ID(apple.Class("NSTextField")).Send(sel("wrappingLabelWithString:"), apple.NSString(""))
-	label.Send(sel("setAttributedStringValue:"), text)
-	text.Send(selRelease)
-	effect.Send(sel("addSubview:"), label)
+	label := ffi.GetIDOfID(objc.ID(apple.Class("NSTextField")), sel("wrappingLabelWithString:"), apple.NSString(""))
+	ffi.SendID(label, sel("setAttributedStringValue:"), text)
+	ffi.Send(text, selRelease)
+	ffi.SendID(effect, sel("addSubview:"), label)
 	v.label = label
 
-	closeButton := objc.ID(apple.Class("NSButton")).Send(selAlloc).Send(sel("initWithFrame:"), apple.CGRect{})
-	closeButton.Send(sel("setBordered:"), false)
-	closeButton.Send(sel("setImagePosition:"), nsImageOnly)
+	closeButton := ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("NSButton")), selAlloc), sel("initWithFrame:"), apple.CGRect{})
+	ffi.SendBool(closeButton, sel("setBordered:"), false)
+	ffi.SendInt(closeButton, sel("setImagePosition:"), nsImageOnly)
 	if img := guideSymbol("xmark.circle.fill", msgs.Close()); img != 0 {
-		closeButton.Send(sel("setImage:"), img)
-		closeButton.Send(sel("setContentTintColor:"), systemColor("secondaryLabelColor"))
+		ffi.SendID(closeButton, sel("setImage:"), img)
+		ffi.SendID(closeButton, sel("setContentTintColor:"), systemColor("secondaryLabelColor"))
 	} else {
-		closeButton.Send(sel("setTitle:"), apple.NSString(msgs.Close()))
+		ffi.SendID(closeButton, sel("setTitle:"), apple.NSString(msgs.Close()))
 	}
 	// The target lives as long as the process: buttons do not retain theirs.
-	closeButton.Send(sel("setTarget:"), objc.ID(apple.Class("NsgoPermissionGuideTarget")).Send(selAlloc).Send(sel("init")))
-	closeButton.Send(sel("setAction:"), sel("close:"))
-	effect.Send(sel("addSubview:"), closeButton)
-	closeButton.Send(selRelease)
+	ffi.SendID(closeButton, sel("setTarget:"), ffi.GetID(ffi.GetID(objc.ID(apple.Class("NsgoPermissionGuideTarget")), selAlloc), sel("init")))
+	ffi.SendSel(closeButton, sel("setAction:"), sel("close:"))
+	ffi.SendID(effect, sel("addSubview:"), closeButton)
+	ffi.Send(closeButton, selRelease)
 	v.close = closeButton
 
 	// The card: a box, the app's icon and name, the hint, and over them the view the drag starts from, which gets every click on the card.
-	v.cardBox = guideBox(systemColor("controlBackgroundColor").Send(sel("colorWithAlphaComponent:"), 0.65), 10)
-	effect.Send(sel("addSubview:"), v.cardBox)
-	v.cardBox.Send(selRelease)
+	v.cardBox = guideBox(ffi.GetIDOfFloat(systemColor("controlBackgroundColor"), sel("colorWithAlphaComponent:"), 0.65), 10)
+	ffi.SendID(effect, sel("addSubview:"), v.cardBox)
+	ffi.Send(v.cardBox, selRelease)
 
-	icon := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace")).Send(sel("iconForFile:"), apple.NSString(g.app))
-	v.icon = objc.ID(apple.Class("NSImageView")).Send(sel("imageViewWithImage:"), icon)
-	effect.Send(sel("addSubview:"), v.icon)
+	icon := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace")), sel("iconForFile:"), apple.NSString(g.app))
+	v.icon = ffi.GetIDOfID(objc.ID(apple.Class("NSImageView")), sel("imageViewWithImage:"), icon)
+	ffi.SendID(effect, sel("addSubview:"), v.icon)
 
-	v.name = objc.ID(apple.Class("NSTextField")).Send(sel("labelWithString:"), apple.NSString(g.label))
-	v.name.Send(sel("setFont:"), objc.ID(apple.Class("NSFont")).Send(sel("systemFontOfSize:"), 15.0))
-	effect.Send(sel("addSubview:"), v.name)
+	v.name = ffi.GetIDOfID(objc.ID(apple.Class("NSTextField")), sel("labelWithString:"), apple.NSString(g.label))
+	ffi.SendID(v.name, sel("setFont:"), ffi.GetIDOfFloat(objc.ID(apple.Class("NSFont")), sel("systemFontOfSize:"), 15.0))
+	ffi.SendID(effect, sel("addSubview:"), v.name)
 
-	v.hint = objc.ID(apple.Class("NSTextField")).Send(sel("labelWithString:"), apple.NSString(msgs.GuideDragHint()))
-	v.hint.Send(sel("setFont:"), objc.ID(apple.Class("NSFont")).Send(sel("systemFontOfSize:"), 9.0))
-	v.hint.Send(sel("setTextColor:"), systemColor("secondaryLabelColor"))
-	v.hint.Send(sel("setAlignment:"), nsAlignCenter)
-	effect.Send(sel("addSubview:"), v.hint)
+	v.hint = ffi.GetIDOfID(objc.ID(apple.Class("NSTextField")), sel("labelWithString:"), apple.NSString(msgs.GuideDragHint()))
+	ffi.SendID(v.hint, sel("setFont:"), ffi.GetIDOfFloat(objc.ID(apple.Class("NSFont")), sel("systemFontOfSize:"), 9.0))
+	ffi.SendID(v.hint, sel("setTextColor:"), systemColor("secondaryLabelColor"))
+	ffi.SendInt(v.hint, sel("setAlignment:"), nsAlignCenter)
+	ffi.SendID(effect, sel("addSubview:"), v.hint)
 
 	if img := guideSymbol("hand.draw", msgs.GuideDragHint()); img != 0 {
-		v.hand = objc.ID(apple.Class("NSImageView")).Send(sel("imageViewWithImage:"), img)
-		v.hand.Send(sel("setContentTintColor:"), systemColor("secondaryLabelColor"))
-		effect.Send(sel("addSubview:"), v.hand)
+		v.hand = ffi.GetIDOfID(objc.ID(apple.Class("NSImageView")), sel("imageViewWithImage:"), img)
+		ffi.SendID(v.hand, sel("setContentTintColor:"), systemColor("secondaryLabelColor"))
+		ffi.SendID(effect, sel("addSubview:"), v.hand)
 	}
 
-	v.card = objc.ID(apple.Class("NsgoPermissionDragView")).Send(selAlloc).Send(sel("initWithFrame:"), apple.CGRect{})
-	effect.Send(sel("addSubview:"), v.card)
-	v.card.Send(selRelease)
+	v.card = ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("NsgoPermissionDragView")), selAlloc), sel("initWithFrame:"), apple.CGRect{})
+	ffi.SendID(effect, sel("addSubview:"), v.card)
+	ffi.Send(v.card, selRelease)
 	g.panel = panel
 }
 
 // roundedMask is an image of a rounded rectangle that stretches to any size keeping its corners, for NSVisualEffectView's maskImage.
 func roundedMask(radius float64) objc.ID {
 	side := 2*radius + 1
-	img := objc.ID(apple.Class("NSImage")).Send(selAlloc).Send(sel("initWithSize:"), apple.CGSize{Width: side, Height: side})
-	img.Send(sel("lockFocus"))
-	systemColor("blackColor").Send(sel("set"))
-	objc.ID(apple.Class("NSBezierPath")).Send(sel("bezierPathWithRoundedRect:xRadius:yRadius:"), apple.Rect(0, 0, side, side), radius, radius).Send(sel("fill"))
-	img.Send(sel("unlockFocus"))
-	type edgeInsets struct{ Top, Left, Bottom, Right float64 }
-	img.Send(sel("setCapInsets:"), edgeInsets{radius, radius, radius, radius})
-	img.Send(sel("setResizingMode:"), nsImageResizingModeStretch)
+	img := ffi.GetIDOfSize(ffi.GetID(objc.ID(apple.Class("NSImage")), selAlloc), sel("initWithSize:"), apple.CGSize{Width: side, Height: side})
+	ffi.Send(img, sel("lockFocus"))
+	ffi.Send(systemColor("blackColor"), sel("set"))
+	ffi.Send(ffi.GetIDOfRectFloatFloat(objc.ID(apple.Class("NSBezierPath")), sel("bezierPathWithRoundedRect:xRadius:yRadius:"), apple.Rect(0, 0, side, side), radius, radius), sel("fill"))
+	ffi.Send(img, sel("unlockFocus"))
+	// setCapInsets: takes an NSEdgeInsets: top, left, bottom, right.
+	ffi.SendDoubles4(img, sel("setCapInsets:"), ffi.Doubles4{F0: radius, F1: radius, F2: radius, F3: radius})
+	ffi.SendInt(img, sel("setResizingMode:"), nsImageResizingModeStretch)
 	return img
 }
 
 // guideBox is a rounded box filled with fill and bordered by the separator's color.
 func guideBox(fill objc.ID, radius float64) objc.ID {
-	box := objc.ID(apple.Class("NSBox")).Send(selAlloc).Send(sel("initWithFrame:"), apple.CGRect{})
-	box.Send(sel("setBoxType:"), nsBoxCustom)
-	box.Send(sel("setTitlePosition:"), nsNoTitle)
-	box.Send(sel("setBorderWidth:"), 1.0)
-	box.Send(sel("setCornerRadius:"), radius)
-	box.Send(sel("setBorderColor:"), systemColor("separatorColor"))
-	box.Send(sel("setFillColor:"), fill)
+	box := ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("NSBox")), selAlloc), sel("initWithFrame:"), apple.CGRect{})
+	ffi.SendInt(box, sel("setBoxType:"), nsBoxCustom)
+	ffi.SendInt(box, sel("setTitlePosition:"), nsNoTitle)
+	ffi.SendFloat(box, sel("setBorderWidth:"), 1.0)
+	ffi.SendFloat(box, sel("setCornerRadius:"), radius)
+	ffi.SendID(box, sel("setBorderColor:"), systemColor("separatorColor"))
+	ffi.SendID(box, sel("setFillColor:"), fill)
 	return box
 }
 
 // guideSymbol is the SF Symbol called name, described for VoiceOver, or 0.
 func guideSymbol(name, description string) objc.ID {
-	return objc.ID(apple.Class("NSImage")).Send(sel("imageWithSystemSymbolName:accessibilityDescription:"), apple.NSString(name), apple.NSString(description))
+	return ffi.GetIDOfIDID(objc.ID(apple.Class("NSImage")), sel("imageWithSystemSymbolName:accessibilityDescription:"), apple.NSString(name), apple.NSString(description))
 }
 
 // layout lays the panel out at width w, measuring its text. Main thread.
 func (g *permissionGuide) layout(w float64) {
 	v := &g.views
 	textW := w - 2*guidePadding - guideCloseSize - 6
-	v.label.Send(sel("setPreferredMaxLayoutWidth:"), textW)
-	g.labelH = math.Ceil(objc.Send[apple.CGSize](v.label, sel("fittingSize")).Height)
+	ffi.SendFloat(v.label, sel("setPreferredMaxLayoutWidth:"), textW)
+	g.labelH = math.Ceil(ffi.GetSize(v.label, sel("fittingSize")).Height)
 	h := guidePadding + g.labelH + 8 + guideCardHeight + guidePadding
 	set := func(view objc.ID, r guideRect) {
 		if view != 0 {
-			view.Send(sel("setFrame:"), cgRect(r))
+			ffi.SendRect(view, sel("setFrame:"), cgRect(r))
 		}
 	}
 	card := guideRect{guidePadding, guidePadding, w - 2*guidePadding, guideCardHeight}
@@ -666,9 +666,9 @@ func (g *permissionGuide) destroy() {
 	if g.panel == 0 {
 		return
 	}
-	g.panel.Send(sel("orderOut:"), objc.ID(0))
-	g.panel.Send(sel("close"))
-	g.panel.Send(selRelease)
+	ffi.SendID(g.panel, sel("orderOut:"), objc.ID(0))
+	ffi.Send(g.panel, sel("close"))
+	ffi.Send(g.panel, selRelease)
 	g.panel, g.views = 0, guideViews{}
 }
 
@@ -677,8 +677,8 @@ func (g *permissionGuide) endDrag() {
 	guideDragging.Store(false)
 	g.dragBegan = false
 	if g.panel != 0 {
-		g.panel.Send(sel("setIgnoresMouseEvents:"), false)
-		g.panel.Send(sel("setAlphaValue:"), 1.0)
+		ffi.SendBool(g.panel, sel("setIgnoresMouseEvents:"), false)
+		ffi.SendFloat(g.panel, sel("setAlphaValue:"), 1.0)
 	}
 }
 
@@ -686,9 +686,9 @@ func (g *permissionGuide) endDrag() {
 var guideAppTypes = []string{"public.file-url", "public.url", "NSFilenamesPboardType", "com.apple.pasteboard.promised-file-url", "public.utf8-plain-text"}
 
 func guideWriterTypes(objc.ID, objc.SEL, objc.ID) objc.ID {
-	types := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
+	types := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
 	for _, t := range guideAppTypes {
-		types.Send(sel("addObject:"), apple.NSString(t))
+		ffi.SendID(types, sel("addObject:"), apple.NSString(t))
 	}
 	return types
 }
@@ -700,9 +700,9 @@ func guideWriterPropertyList(_ objc.ID, _ objc.SEL, typ objc.ID) objc.ID {
 	}
 	switch apple.GoString(typ) {
 	case "public.file-url", "public.url", "com.apple.pasteboard.promised-file-url":
-		return objc.ID(apple.Class("NSURL")).Send(sel("fileURLWithPath:"), apple.NSString(g.app)).Send(sel("absoluteString"))
+		return ffi.GetID(ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(g.app)), sel("absoluteString"))
 	case "NSFilenamesPboardType":
-		return objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), apple.NSString(g.app))
+		return ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), apple.NSString(g.app))
 	case "public.utf8-plain-text":
 		return apple.NSString(g.app)
 	}
@@ -711,7 +711,7 @@ func guideWriterPropertyList(_ objc.ID, _ objc.SEL, typ objc.ID) objc.ID {
 
 func guideCardDown(_ objc.ID, _ objc.SEL, event objc.ID) {
 	if g := activeGuide; g != nil {
-		g.dragOrigin = objc.Send[apple.CGPoint](event, sel("locationInWindow"))
+		g.dragOrigin = ffi.GetPoint(event, sel("locationInWindow"))
 		g.dragBegan = false
 	}
 }
@@ -722,23 +722,23 @@ func guideCardDragged(self objc.ID, _ objc.SEL, event objc.ID) {
 	if g == nil || g.dragBegan {
 		return
 	}
-	at := objc.Send[apple.CGPoint](event, sel("locationInWindow"))
+	at := ffi.GetPoint(event, sel("locationInWindow"))
 	if math.Hypot(at.X-g.dragOrigin.X, at.Y-g.dragOrigin.Y) <= 4 {
 		return
 	}
 	g.dragBegan = true
-	writer := objc.ID(apple.Class("NsgoPermissionAppWriter")).Send(selAlloc).Send(sel("init"))
-	item := objc.ID(apple.Class("NSDraggingItem")).Send(selAlloc).Send(sel("initWithPasteboardWriter:"), writer)
-	icon := objc.ID(apple.Class("NSWorkspace")).Send(sel("sharedWorkspace")).Send(sel("iconForFile:"), apple.NSString(g.app))
-	icon.Send(sel("setSize:"), apple.CGSize{Width: guideDragIconSize, Height: guideDragIconSize})
-	p := objc.Send[apple.CGPoint](self, sel("convertPoint:fromView:"), at, objc.ID(0))
-	item.Send(sel("setDraggingFrame:contents:"), apple.Rect(p.X-guideDragIconSize/2, p.Y-guideDragIconSize/2, guideDragIconSize, guideDragIconSize), icon)
-	session := self.Send(sel("beginDraggingSessionWithItems:event:source:"), objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), item), event, self)
-	session.Send(sel("setAnimatesToStartingPositionsOnCancelOrFail:"), true)
-	session.Send(sel("setDraggingFormation:"), nsDraggingFormationNone)
-	item.Send(selRelease)
-	writer.Send(selRelease)
+	writer := ffi.GetID(ffi.GetID(objc.ID(apple.Class("NsgoPermissionAppWriter")), selAlloc), sel("init"))
+	item := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSDraggingItem")), selAlloc), sel("initWithPasteboardWriter:"), writer)
+	icon := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSWorkspace")), sel("sharedWorkspace")), sel("iconForFile:"), apple.NSString(g.app))
+	ffi.SendSize(icon, sel("setSize:"), apple.CGSize{Width: guideDragIconSize, Height: guideDragIconSize})
+	p := ffi.GetPointOfPointID(self, sel("convertPoint:fromView:"), at, objc.ID(0))
+	ffi.SendRectID(item, sel("setDraggingFrame:contents:"), apple.Rect(p.X-guideDragIconSize/2, p.Y-guideDragIconSize/2, guideDragIconSize, guideDragIconSize), icon)
+	session := ffi.GetIDOfIDIDID(self, sel("beginDraggingSessionWithItems:event:source:"), ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), item), event, self)
+	ffi.SendBool(session, sel("setAnimatesToStartingPositionsOnCancelOrFail:"), true)
+	ffi.SendInt(session, sel("setDraggingFormation:"), nsDraggingFormationNone)
+	ffi.Send(item, selRelease)
+	ffi.Send(writer, selRelease)
 	guideDragging.Store(true)
-	g.panel.Send(sel("setIgnoresMouseEvents:"), true)
-	g.panel.Send(sel("setAlphaValue:"), 0.72)
+	ffi.SendBool(g.panel, sel("setIgnoresMouseEvents:"), true)
+	ffi.SendFloat(g.panel, sel("setAlphaValue:"), 0.72)
 }

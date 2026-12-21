@@ -10,6 +10,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestSensorAppleAccelerationAndNorthFrame(t *testing.T) {
@@ -33,12 +34,12 @@ func TestSensorAppleLocationFixtureRejectsOldFixByDefault(t *testing.T) {
 		t.Skip("Core Location unavailable")
 	}
 	withPool(func() {
-		date := objc.ID(Class("NSDate")).Send(sel("dateWithTimeIntervalSince1970:"), float64(1000))
-		fixture := objc.ID(Class("CLLocation")).Send(sel("alloc")).Send(sel("initWithCoordinate:altitude:horizontalAccuracy:verticalAccuracy:timestamp:"), locationCoordinate{Latitude: 51.5, Longitude: -0.12}, float64(35), float64(5), float64(-1), date)
+		date := ffi.GetIDOfFloat(objc.ID(Class("NSDate")), sel("dateWithTimeIntervalSince1970:"), float64(1000))
+		fixture := getIDOfLocationCoordinateFloatFloatFloatID(ffi.GetID(objc.ID(Class("CLLocation")), sel("alloc")), sel("initWithCoordinate:altitude:horizontalAccuracy:verticalAccuracy:timestamp:"), locationCoordinate{Latitude: 51.5, Longitude: -0.12}, float64(35), float64(5), float64(-1), date)
 		if fixture == 0 {
 			t.Fatal("could not create fixture")
 		}
-		defer fixture.Send(selRelease)
+		defer ffi.Send(fixture, selRelease)
 		// A GC may resume this goroutine on another thread unless the
 		// pool pins it there until its objects have been released.
 		runtime.GC()

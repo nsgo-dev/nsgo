@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A scroll view's edge effect is drawn as AppKit draws its own
@@ -52,29 +53,29 @@ func (v *view) placeEdges() {
 			continue
 		}
 		if ev.holder == 0 {
-			ev.holder = objc.ID(classOverlay).Send(selNew)
-			ev.holder.Send(selSetWantsLayer, true)
-			v.native.Send(selAddSubviewPositioned, ev.holder, viewAbove, v.content)
-			ev.holder.Send(selRelease)
-			ev.backdrop = objc.ID(apple.Class("CABackdropLayer")).Send(selNew)
-			ev.holder.Send(selLayer).Send(sel("addSublayer:"), ev.backdrop)
-			ev.backdrop.Send(selRelease)
+			ev.holder = ffi.GetID(objc.ID(classOverlay), selNew)
+			ffi.SendBool(ev.holder, selSetWantsLayer, true)
+			ffi.SendIDIntID(v.native, selAddSubviewPositioned, ev.holder, viewAbove, v.content)
+			ffi.Send(ev.holder, selRelease)
+			ev.backdrop = ffi.GetID(objc.ID(apple.Class("CABackdropLayer")), selNew)
+			ffi.SendID(ffi.GetID(ev.holder, selLayer), sel("addSublayer:"), ev.backdrop)
+			ffi.Send(ev.backdrop, selRelease)
 		}
 		r := driver.BandRect(driver.Side(side), v.frame.Size, band)
 		w, h := float64(r.Size.Width), float64(r.Size.Height)
 		apple.WithoutAnimation(func() {
-			ev.holder.Send(selSetFrame, apple.Rect(float64(r.Origin.X), float64(r.Origin.Y), w, h))
-			ev.backdrop.Send(selSetFrame, apple.Rect(0, 0, w, h))
+			ffi.SendRect(ev.holder, selSetFrame, apple.Rect(float64(r.Origin.X), float64(r.Origin.Y), w, h))
+			ffi.SendRect(ev.backdrop, selSetFrame, apple.Rect(0, 0, w, h))
 			if d := e.Drawn(); d != ev.blur {
-				ev.backdrop.Send(sel("setFilters:"), apple.EdgeBlur(driver.Side(side), d))
+				ffi.SendID(ev.backdrop, sel("setFilters:"), apple.EdgeBlur(driver.Side(side), d))
 				ev.blur, ev.shown = d, -1
 			}
 			fresh := ev.paint.Tint == 0
 			ev.paint.Paint(e, driver.Side(side), w, h)
 			if fresh {
-				layer := ev.holder.Send(selLayer)
-				layer.Send(sel("addSublayer:"), ev.paint.Tint)
-				layer.Send(sel("addSublayer:"), ev.paint.Line)
+				layer := ffi.GetID(ev.holder, selLayer)
+				ffi.SendID(layer, sel("addSublayer:"), ev.paint.Tint)
+				ffi.SendID(layer, sel("addSublayer:"), ev.paint.Line)
 				ev.shown = -1
 			}
 		})
@@ -120,7 +121,7 @@ func (v *view) showEdges() bool {
 		}
 		ev.shown, changed = k, true
 		apple.WithoutAnimation(func() {
-			ev.holder.Send(selSetHidden, k == 0)
+			ffi.SendBool(ev.holder, selSetHidden, k == 0)
 			apple.SetEdgeBlur(ev.backdrop, ev.blur, k)
 			ev.paint.Show(k)
 		})
@@ -142,7 +143,7 @@ func (v *view) fadeContent() {
 		length = v.frame.Size.Width
 	}
 	stops := driver.FadeStops(&s.config.Edges, k, length, s.config.Horizontal)
-	apple.FadeHolder(objc.ID(apple.Msg(v.content, selLayer)), stops, s.config.Horizontal, v.fadeBounds())
+	apple.FadeHolder(ffi.GetID(v.content, selLayer), stops, s.config.Horizontal, v.fadeBounds())
 }
 
 // fadeBounds is where the content's fade goes in the container's layer to
@@ -159,6 +160,6 @@ func (v *view) fadeBounds() apple.CGRect {
 // release takes the side's effect away.
 func (ev *edgeView) release() {
 	ev.paint.Release()
-	ev.holder.Send(sel("removeFromSuperview"))
+	ffi.Send(ev.holder, sel("removeFromSuperview"))
 	*ev = edgeView{}
 }

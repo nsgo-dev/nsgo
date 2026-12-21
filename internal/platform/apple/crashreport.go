@@ -7,6 +7,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // CaptureUncaughtExceptions saves exceptions that reach Foundation's
@@ -20,13 +21,13 @@ func CaptureUncaughtExceptions(record func(string)) func() {
 	previous := get()
 	handler := purego.NewCallback(func(exception objc.ID) {
 		var trace strings.Builder
-		trace.WriteString(GoString(exception.Send(sel("name"))))
+		trace.WriteString(GoString(ffi.GetID(exception, sel("name"))))
 		trace.WriteString(": ")
-		trace.WriteString(GoString(exception.Send(sel("reason"))))
+		trace.WriteString(GoString(ffi.GetID(exception, sel("reason"))))
 		trace.WriteByte('\n')
-		stack := exception.Send(sel("callStackSymbols"))
-		for i := range objc.Send[uint](stack, selCount) {
-			trace.WriteString(GoString(stack.Send(selObjectAtIndex, i)))
+		stack := ffi.GetID(exception, sel("callStackSymbols"))
+		for i := range ffi.GetUint(stack, selCount) {
+			trace.WriteString(GoString(ffi.GetIDOfUint(stack, selObjectAtIndex, i)))
 			trace.WriteByte('\n')
 		}
 		record(trace.String())

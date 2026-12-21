@@ -13,6 +13,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Each child creates and closes many windows in one process; fresh children also exercise the observers installed only when the first window opens.
@@ -38,28 +39,27 @@ func TestWindowObserversSurviveGC(t *testing.T) {
 		var callbacks int
 		onMain(func() {
 			loadAppKit()
-			pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-			defer pool.Send(sel("drain"))
-			window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-				apple.Rect(0, 0, 160, 100), uint(0), uint(2), false)
-			window.Send(sel("setReleasedWhenClosed:"), false)
+			pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+			defer ffi.Send(pool, sel("drain"))
+			window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 160, 100), uint(0), uint(2), false)
+			ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 			s := newSurface(Options{Width: 160, Height: 100}, false)
 			s.window = window
-			window.Send(sel("setContentView:"), s.native)
+			ffi.SendID(window, sel("setContentView:"), s.native)
 			s.observe()
-			center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+			center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), sel("defaultCenter"))
 			name := apple.NSString("NSGoObserverStress")
 			stop := apple.Observe(center, name, func(objc.ID) { callbacks++ })
 			runtime.GC()
-			center.Send(sel("postNotificationName:object:"), name, window)
+			ffi.SendIDID(center, sel("postNotificationName:object:"), name, window)
 			stop()
 			stop()
-			center.Send(sel("postNotificationName:object:"), name, window)
+			ffi.SendIDID(center, sel("postNotificationName:object:"), name, window)
 			s.close()
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		})
 		if callbacks != 1 {
 			t.Fatalf("window %d: observer called %d times, want one before removal", iteration, callbacks)

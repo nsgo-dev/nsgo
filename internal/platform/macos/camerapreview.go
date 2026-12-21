@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
 
@@ -40,8 +41,8 @@ var cameraPreviewRequest = func(answer func(status int)) { privacy.Request(drive
 // cameraPreviewObserve calls devices on the main thread whenever a capture device connects or disconnects, and failed with the session of every capture session runtime error, until stop; a test sets it.
 var cameraPreviewObserve = func(devices func(), failed func(session objc.ID)) (stop func()) {
 	const avFoundation = "/System/Library/Frameworks/AVFoundation.framework/AVFoundation"
-	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-	stops := []func(){apple.Observe(center, apple.Global(avFoundation, "AVCaptureSessionRuntimeErrorNotification"), func(note objc.ID) { failed(note.Send(sel("object"))) })}
+	center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), sel("defaultCenter"))
+	stops := []func(){apple.Observe(center, apple.Global(avFoundation, "AVCaptureSessionRuntimeErrorNotification"), func(note objc.ID) { failed(ffi.GetID(note, sel("object"))) })}
 	for _, name := range []string{"AVCaptureDeviceWasConnectedNotification", "AVCaptureDeviceWasDisconnectedNotification"} {
 		stops = append(stops, apple.Observe(center, apple.Global(avFoundation, name), func(objc.ID) { devices() }))
 	}
@@ -65,12 +66,12 @@ func newCameraPreview(cx *driver.NativeContext) driver.NativeComponent {
 	if !apple.CaptureLoaded() {
 		return nil
 	}
-	p := &cameraPreview{cx: cx, view: objc.ID(apple.Class("NSView")).Send(selNew),
-		layer: objc.ID(apple.Class("AVCaptureVideoPreviewLayer")).Send(selNew)}
-	p.layer.Send(sel("setVideoGravity:"), apple.NSString("AVLayerVideoGravityResizeAspectFill"))
+	p := &cameraPreview{cx: cx, view: ffi.GetID(objc.ID(apple.Class("NSView")), selNew),
+		layer: ffi.GetID(objc.ID(apple.Class("AVCaptureVideoPreviewLayer")), selNew)}
+	ffi.SendID(p.layer, sel("setVideoGravity:"), apple.NSString("AVLayerVideoGravityResizeAspectFill"))
 	// Set before wantsLayer, the view hosts the layer, which then follows its bounds.
-	p.view.Send(sel("setLayer:"), p.layer)
-	p.view.Send(sel("setWantsLayer:"), true)
+	ffi.SendID(p.view, sel("setLayer:"), p.layer)
+	ffi.SendBool(p.view, sel("setWantsLayer:"), true)
 	p.unobserve = cameraPreviewObserve(p.devicesChanged, p.sessionFailed)
 	// The first props reach SetProp before the main queue's next turn, so the session opens on the device they name.
 	p.reopen()
@@ -98,7 +99,7 @@ func (p *cameraPreview) SetProp(name string, value any) {
 		case "stretch":
 			gravity = "AVLayerVideoGravityResize"
 		}
-		p.layer.Send(sel("setVideoGravity:"), apple.NSString(gravity))
+		ffi.SendID(p.layer, sel("setVideoGravity:"), apple.NSString(gravity))
 	}
 }
 
@@ -108,8 +109,8 @@ func (p *cameraPreview) Close() {
 	p.closed = true
 	p.unobserve()
 	p.end()
-	p.view.Send(selRelease)
-	p.layer.Send(selRelease)
+	ffi.Send(p.view, selRelease)
+	ffi.Send(p.layer, selRelease)
 }
 
 // reopen opens the session again on the main queue's next turn, once however many props change before then.
@@ -188,8 +189,8 @@ func (p *cameraPreview) start() {
 		p.fail("failed", why)
 		return
 	}
-	p.layer.Send(sel("setSession:"), session)
-	p.session, p.shown = session, device.Send(sel("retain"))
+	ffi.SendID(p.layer, sel("setSession:"), session)
+	p.session, p.shown = session, ffi.GetID(device, sel("retain"))
 	p.mirror()
 	opened := p.opened
 	p.stop = apple.StartCapture(session, nil, func() {
@@ -201,25 +202,25 @@ func (p *cameraPreview) start() {
 
 // mirror flips the picture as "mirrored" says, through the layer's connection, which a session with the camera's input has.
 func (p *cameraPreview) mirror() {
-	conn := p.layer.Send(sel("connection"))
-	if conn == 0 || !objc.Send[bool](conn, sel("isVideoMirroringSupported")) {
+	conn := ffi.GetID(p.layer, sel("connection"))
+	if conn == 0 || !ffi.GetBool(conn, sel("isVideoMirroringSupported")) {
 		return
 	}
-	conn.Send(sel("setAutomaticallyAdjustsVideoMirroring:"), false)
-	conn.Send(sel("setVideoMirrored:"), p.mirrored)
+	ffi.SendBool(conn, sel("setAutomaticallyAdjustsVideoMirroring:"), false)
+	ffi.SendBool(conn, sel("setVideoMirrored:"), p.mirrored)
 }
 
 // end takes the session off the layer and stops it.
 func (p *cameraPreview) end() {
 	if p.shown != 0 {
-		p.shown.Send(selRelease)
+		ffi.Send(p.shown, selRelease)
 		p.shown = 0
 	}
 	p.session = 0
 	if p.stop == nil {
 		return
 	}
-	p.layer.Send(sel("setSession:"), objc.ID(0))
+	ffi.SendID(p.layer, sel("setSession:"), objc.ID(0))
 	p.stop()
 	p.stop = nil
 }

@@ -8,22 +8,23 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestMaxRefreshRateReadsEveryMode checks that each display's maximum comes from its modes at the current pixel size, not NSScreen's ceiling for the selected mode, which a 120 Hz panel set to 60 Hz reports as 60. A mode can report no rate, as scaled modes on Apple silicon do, so the check compares only the rates it has.
 func TestMaxRefreshRateReadsEveryMode(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-		count := objc.Send[uint](screens, sel("count"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+		count := ffi.GetUint(screens, sel("count"))
 		if count == 0 {
 			t.Skip("no display")
 		}
 		bindDisplayMode()
 		for i := range count {
-			screen := screens.Send(sel("objectAtIndex:"), i)
+			screen := ffi.GetIDOfUint(screens, sel("objectAtIndex:"), i)
 			number := screenNumber(screen)
 			if number == 0 {
 				continue

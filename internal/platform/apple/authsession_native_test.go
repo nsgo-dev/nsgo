@@ -8,6 +8,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The system's callback matcher can be tested without a sign-in sheet, a real
@@ -18,17 +19,17 @@ func TestHTTPSAuthCallbackMatchesThePreparedPath(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	pool := objc.ID(Class("NSAutoreleasePool")).Send(sel("new"))
-	defer pool.Send(sel("drain"))
+	pool := ffi.GetID(objc.ID(Class("NSAutoreleasePool")), sel("new"))
+	defer ffi.Send(pool, sel("drain"))
 	for _, path := range []string{"/oauth", "/before/../戻る/%2F"} {
 		request := driver.AuthRequest{Scheme: "https", Host: "auth.example.com", Path: path}
 		callback := httpsAuthCallback(request)
-		uri := objc.ID(Class("NSURL")).Send(sel("URLWithString:"), NSString(driver.AuthRedirectURI(request)))
-		if callback == 0 || uri == 0 || !objc.Send[bool](callback, sel("matchesURL:"), uri) {
+		uri := ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("URLWithString:"), NSString(driver.AuthRedirectURI(request)))
+		if callback == 0 || uri == 0 || !ffi.GetBoolOfID(callback, sel("matchesURL:"), uri) {
 			t.Errorf("the native HTTPS callback did not match the prepared path %q", path)
 		}
-		other := objc.ID(Class("NSURL")).Send(sel("URLWithString:"), NSString("https://auth.example.com/elsewhere"))
-		if objc.Send[bool](callback, sel("matchesURL:"), other) {
+		other := ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("URLWithString:"), NSString("https://auth.example.com/elsewhere"))
+		if ffi.GetBoolOfID(callback, sel("matchesURL:"), other) {
 			t.Error("the native HTTPS callback matched another path")
 		}
 	}

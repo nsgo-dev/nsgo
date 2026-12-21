@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -87,16 +88,16 @@ func TestInteractiveLiquidGlassRoutesTouches(t *testing.T) {
 			failMsg = "expected UIVisualEffectView backdrop for Liquid Glass"
 			return
 		}
-		effect := glassView.backdrop.Send(sel("effect"))
-		if !objc.Send[bool](effect, sel("respondsToSelector:"), selSetInteractive) {
+		effect := ffi.GetID(glassView.backdrop, sel("effect"))
+		if !ffi.GetBoolOfSel(effect, sel("respondsToSelector:"), selSetInteractive) {
 			skipMsg = "UIGlassEffect.setInteractive: unavailable"
 			return
 		}
-		if !objc.Send[bool](effect, sel("isInteractive")) {
+		if !ffi.GetBool(effect, sel("isInteractive")) {
 			failMsg = "UIGlassEffect.isInteractive = false, want true"
 			return
 		}
-		if !objc.Send[bool](glassView.backdrop, sel("isUserInteractionEnabled")) {
+		if !ffi.GetBool(glassView.backdrop, sel("isUserInteractionEnabled")) {
 			failMsg = "UIVisualEffectView.isUserInteractionEnabled = false, want true"
 			return
 		}
@@ -108,14 +109,14 @@ func TestInteractiveLiquidGlassRoutesTouches(t *testing.T) {
 			{"bare glass", apple.CGPoint{X: 50, Y: 80}},
 			{"non-pressable label", apple.CGPoint{X: 30, Y: 25}},
 		} {
-			hit := glassView.native.Send(sel("hitTest:withEvent:"), pt.p, objc.ID(0))
+			hit := ffi.GetIDOfPointID(glassView.native, sel("hitTest:withEvent:"), pt.p, objc.ID(0))
 			if !glassView.isBackdropHit(hit) {
 				failMsg = fmt.Sprintf("hitTest(%s) = %v, want descendant of backdrop %v", pt.name, hit, glassView.backdrop)
 				return
 			}
 		}
 		// Pressable child keeps its own hit target.
-		if hit := glassView.native.Send(sel("hitTest:withEvent:"), apple.CGPoint{X: 145, Y: 30}, objc.ID(0)); hit != childBtn.native {
+		if hit := ffi.GetIDOfPointID(glassView.native, sel("hitTest:withEvent:"), apple.CGPoint{X: 145, Y: 30}, objc.ID(0)); hit != childBtn.native {
 			failMsg = fmt.Sprintf("hitTest(pressable child) = %v, want childBtn.native %v", hit, childBtn.native)
 			return
 		}
@@ -140,16 +141,16 @@ func TestInteractiveLiquidGlassRoutesTouches(t *testing.T) {
 	app.Settle()
 	onMainSync(func() {
 		glassView := findView("glass")
-		effect := glassView.backdrop.Send(sel("effect"))
-		if objc.Send[bool](effect, sel("isInteractive")) {
+		effect := ffi.GetID(glassView.backdrop, sel("effect"))
+		if ffi.GetBool(effect, sel("isInteractive")) {
 			failMsg = "UIGlassEffect.isInteractive stayed true after disabling"
 			return
 		}
-		if objc.Send[bool](glassView.backdrop, sel("isUserInteractionEnabled")) {
+		if ffi.GetBool(glassView.backdrop, sel("isUserInteractionEnabled")) {
 			failMsg = "UIVisualEffectView.isUserInteractionEnabled stayed true after disabling"
 			return
 		}
-		if hit := glassView.native.Send(sel("hitTest:withEvent:"), apple.CGPoint{X: 50, Y: 80}, objc.ID(0)); hit != glassView.native {
+		if hit := ffi.GetIDOfPointID(glassView.native, sel("hitTest:withEvent:"), apple.CGPoint{X: 50, Y: 80}, objc.ID(0)); hit != glassView.native {
 			failMsg = fmt.Sprintf("hitTest after disabling GlassInteractive = %v, want glassView.native %v", hit, glassView.native)
 			return
 		}

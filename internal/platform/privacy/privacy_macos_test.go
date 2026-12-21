@@ -11,9 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ebitengine/purego/objc"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestBundleDeclares(t *testing.T) {
@@ -99,9 +98,9 @@ func TestCentralManagerOptionsTurnThePowerAlertOff(t *testing.T) {
 		t.Fatal("CoreBluetooth exports no CBCentralManagerOptionShowPowerAlertKey")
 	}
 	options := centralManagerOptions()
-	defer options.Send(sel("release"))
-	value := options.Send(sel("objectForKey:"), key)
-	if value == 0 || objc.Send[bool](value, sel("boolValue")) {
+	defer ffi.Send(options, sel("release"))
+	value := ffi.GetIDOfID(options, sel("objectForKey:"), key)
+	if value == 0 || ffi.GetBool(value, sel("boolValue")) {
 		t.Errorf("the power alert option is %#x, want NO", value)
 	}
 }

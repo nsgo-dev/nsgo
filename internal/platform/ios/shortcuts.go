@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // shortcutLinkKey is the UIApplicationShortcutItem.userInfo key holding the app
@@ -40,13 +41,13 @@ func setIOSAppShortcuts(shortcuts []driver.AppShortcut) error {
 				err = driver.ErrShortcutsUnavailable
 				return
 			}
-			app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
+			app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
 			if app == 0 {
 				err = driver.ErrShortcutsUnavailable
 				return
 			}
 			iconClass := apple.Class("UIApplicationShortcutIcon")
-			arr := objc.ID(apple.Class("NSMutableArray")).Send(sel("arrayWithCapacity:"), uint(len(shortcuts)))
+			arr := ffi.GetIDOfUint(objc.ID(apple.Class("NSMutableArray")), sel("arrayWithCapacity:"), uint(len(shortcuts)))
 			for _, s := range shortcuts {
 				var subtitle objc.ID
 				if s.Subtitle != "" {
@@ -54,27 +55,16 @@ func setIOSAppShortcuts(shortcuts []driver.AppShortcut) error {
 				}
 				var icon objc.ID
 				if s.Icon != "" && iconClass != 0 {
-					icon = objc.ID(iconClass).Send(sel("iconWithSystemImageName:"), apple.NSString(s.Icon))
+					icon = ffi.GetIDOfID(objc.ID(iconClass), sel("iconWithSystemImageName:"), apple.NSString(s.Icon))
 				}
-				userInfo := objc.ID(apple.Class("NSDictionary")).Send(
-					sel("dictionaryWithObject:forKey:"),
-					apple.NSString(s.Link),
-					apple.NSString(shortcutLinkKey),
-				)
-				item := objc.ID(itemClass).Send(sel("alloc")).Send(
-					sel("initWithType:localizedTitle:localizedSubtitle:icon:userInfo:"),
-					apple.NSString(s.ID),
-					apple.NSString(s.Title),
-					subtitle,
-					icon,
-					userInfo,
-				)
+				userInfo := ffi.GetIDOfIDID(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), apple.NSString(s.Link), apple.NSString(shortcutLinkKey))
+				item := ffi.GetIDOfIDIDIDIDID(ffi.GetID(objc.ID(itemClass), sel("alloc")), sel("initWithType:localizedTitle:localizedSubtitle:icon:userInfo:"), apple.NSString(s.ID), apple.NSString(s.Title), subtitle, icon, userInfo)
 				if item != 0 {
-					arr.Send(sel("addObject:"), item)
-					item.Send(sel("release"))
+					ffi.SendID(arr, sel("addObject:"), item)
+					ffi.Send(item, sel("release"))
 				}
 			}
-			app.Send(sel("setShortcutItems:"), arr)
+			ffi.SendID(app, sel("setShortcutItems:"), arr)
 		})
 	})
 	return err
@@ -86,12 +76,12 @@ func shortcutItemLink(item objc.ID) string {
 	if item == 0 {
 		return ""
 	}
-	userInfo := item.Send(sel("userInfo"))
+	userInfo := ffi.GetID(item, sel("userInfo"))
 	if userInfo == 0 {
 		return ""
 	}
-	val := userInfo.Send(sel("objectForKey:"), apple.NSString(shortcutLinkKey))
-	if val == 0 || !objc.Send[bool](val, sel("isKindOfClass:"), objc.ID(apple.Class("NSString"))) {
+	val := ffi.GetIDOfID(userInfo, sel("objectForKey:"), apple.NSString(shortcutLinkKey))
+	if val == 0 || !ffi.GetBoolOfID(val, sel("isKindOfClass:"), objc.ID(apple.Class("NSString"))) {
 		return ""
 	}
 	return apple.GoString(val)
@@ -104,7 +94,7 @@ func takeConnectionShortcut(options objc.ID) {
 	if options == 0 || onTV() {
 		return
 	}
-	item := options.Send(sel("shortcutItem"))
+	item := ffi.GetID(options, sel("shortcutItem"))
 	if link := shortcutItemLink(item); link != "" {
 		recordOpenedURL(link)
 		launchLinks = append(launchLinks, link)

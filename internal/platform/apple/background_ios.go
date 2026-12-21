@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -40,12 +41,12 @@ func StartBackgroundRefresh(storage BackgroundRefreshStorage) {
 		if _, err := loadOptional(backgroundTasksPath); err != nil || Class("BGTaskScheduler") == 0 {
 			return
 		}
-		scheduler := objc.ID(Class("BGTaskScheduler")).Send(sel("sharedScheduler"))
+		scheduler := ffi.GetID(objc.ID(Class("BGTaskScheduler")), sel("sharedScheduler"))
 		backgroundRefresh.scheduler = scheduler
 		if wantRefresh {
 			// The scheduler runs the handler on a queue of its own, as the queue is nil.
 			launch := objcblock.New(func(_ objc.Block, task objc.ID) { runBackgroundRefreshTask(task) })
-			registered := objc.Send[bool](scheduler, sel("registerForTaskWithIdentifier:usingQueue:launchHandler:"), NSString(id), objc.ID(0), launch)
+			registered := ffi.GetBoolOfIDIDBlock(scheduler, sel("registerForTaskWithIdentifier:usingQueue:launchHandler:"), NSString(id), objc.ID(0), launch)
 			launch.Release()
 			if registered {
 				backgroundRefresh.id = id
@@ -54,22 +55,22 @@ func StartBackgroundRefresh(storage BackgroundRefreshStorage) {
 						var err error
 						WithPool(func() {
 							key := NSString(backgroundRefreshIntervalKey)
-							same := objc.Send[float64](userDefaults(), sel("doubleForKey:"), key) == every.Seconds()
+							same := ffi.GetFloatOfID(userDefaults(), sel("doubleForKey:"), key) == every.Seconds()
 							// A new request starts the wait anew, so the one pending for the same interval stays.
 							if same && backgroundRefreshPending() {
 								return
 							}
 							err = submitBackgroundRefresh(every)
 							if err == nil {
-								userDefaults().Send(sel("setDouble:forKey:"), every.Seconds(), key)
+								ffi.SendFloatID(userDefaults(), sel("setDouble:forKey:"), every.Seconds(), key)
 							}
 						})
 						return err
 					},
 					Cancel: func() error {
 						WithPool(func() {
-							userDefaults().Send(sel("removeObjectForKey:"), NSString(backgroundRefreshIntervalKey))
-							scheduler.Send(sel("cancelTaskRequestWithIdentifier:"), NSString(id))
+							ffi.SendID(userDefaults(), sel("removeObjectForKey:"), NSString(backgroundRefreshIntervalKey))
+							ffi.SendID(scheduler, sel("cancelTaskRequestWithIdentifier:"), NSString(id))
 						})
 						return nil
 					},
@@ -82,7 +83,7 @@ func StartBackgroundRefresh(storage BackgroundRefreshStorage) {
 		}
 		if wantProcessing {
 			launch := objcblock.New(func(_ objc.Block, task objc.ID) { runBackgroundProcessingTask(task) })
-			registered := objc.Send[bool](scheduler, sel("registerForTaskWithIdentifier:usingQueue:launchHandler:"), NSString(procID), objc.ID(0), launch)
+			registered := ffi.GetBoolOfIDIDBlock(scheduler, sel("registerForTaskWithIdentifier:usingQueue:launchHandler:"), NSString(procID), objc.ID(0), launch)
 			launch.Release()
 			if registered {
 				backgroundRefresh.procID = procID
@@ -94,7 +95,7 @@ func StartBackgroundRefresh(storage BackgroundRefreshStorage) {
 					},
 					Cancel: func() error {
 						WithPool(func() {
-							scheduler.Send(sel("cancelTaskRequestWithIdentifier:"), NSString(procID))
+							ffi.SendID(scheduler, sel("cancelTaskRequestWithIdentifier:"), NSString(procID))
 						})
 						return nil
 					},
@@ -110,15 +111,15 @@ func StartBackgroundRefresh(storage BackgroundRefreshStorage) {
 
 // permitsBackgroundTask reports whether Info.plist's BGTaskSchedulerPermittedIdentifiers lists id, without which BGTaskScheduler refuses to register it.
 func permitsBackgroundTask(id string) bool {
-	ids := objc.ID(Class("NSBundle")).Send(sel("mainBundle")).Send(sel("objectForInfoDictionaryKey:"), NSString("BGTaskSchedulerPermittedIdentifiers"))
-	if ids == 0 || !objc.Send[bool](ids, sel("isKindOfClass:"), objc.ID(Class("NSArray"))) {
+	ids := ffi.GetIDOfID(ffi.GetID(objc.ID(Class("NSBundle")), sel("mainBundle")), sel("objectForInfoDictionaryKey:"), NSString("BGTaskSchedulerPermittedIdentifiers"))
+	if ids == 0 || !ffi.GetBoolOfID(ids, sel("isKindOfClass:"), objc.ID(Class("NSArray"))) {
 		return false
 	}
-	return objc.Send[bool](ids, sel("containsObject:"), NSString(id))
+	return ffi.GetBoolOfID(ids, sel("containsObject:"), NSString(id))
 }
 
 func userDefaults() objc.ID {
-	return objc.ID(Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
+	return ffi.GetID(objc.ID(Class("NSUserDefaults")), sel("standardUserDefaults"))
 }
 
 // backgroundRefreshPending reports whether the scheduler holds a request for the app's refresh, waiting a second at most for its answer, which comes on a queue of its own.
@@ -127,11 +128,11 @@ func backgroundRefreshPending() bool {
 	got := objcblock.New(func(_ objc.Block, requests objc.ID) {
 		pending := false
 		ForEach(requests, func(r objc.ID) {
-			pending = pending || GoString(r.Send(sel("identifier"))) == backgroundRefresh.id
+			pending = pending || GoString(ffi.GetID(r, sel("identifier"))) == backgroundRefresh.id
 		})
 		answer <- pending
 	})
-	backgroundRefresh.scheduler.Send(sel("getPendingTaskRequestsWithCompletionHandler:"), got)
+	ffi.SendBlock(backgroundRefresh.scheduler, sel("getPendingTaskRequestsWithCompletionHandler:"), got)
 	got.Release()
 	select {
 	case pending := <-answer:
@@ -143,18 +144,18 @@ func backgroundRefreshPending() bool {
 
 // submitBackgroundRefresh asks for the next run no earlier than every from now, replacing the request pending.
 func submitBackgroundRefresh(every time.Duration) error {
-	request := objc.ID(Class("BGAppRefreshTaskRequest")).Send(sel("alloc")).Send(sel("initWithIdentifier:"), NSString(backgroundRefresh.id))
-	defer request.Send(sel("release"))
-	request.Send(sel("setEarliestBeginDate:"), objc.ID(Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), every.Seconds()))
+	request := ffi.GetIDOfID(ffi.GetID(objc.ID(Class("BGAppRefreshTaskRequest")), sel("alloc")), sel("initWithIdentifier:"), NSString(backgroundRefresh.id))
+	defer ffi.Send(request, sel("release"))
+	ffi.SendID(request, sel("setEarliestBeginDate:"), ffi.GetIDOfFloat(objc.ID(Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), every.Seconds()))
 	var failure objc.ID
-	if !objc.Send[bool](backgroundRefresh.scheduler, sel("submitTaskRequest:error:"), request, unsafe.Pointer(&failure)) {
+	if !ffi.GetBoolOfIDPtr(backgroundRefresh.scheduler, sel("submitTaskRequest:error:"), request, unsafe.Pointer(&failure)) {
 		// BGTaskSchedulerErrorCode: unavailable (1), as in the simulator or with Background App Refresh off, too many pending (2), not permitted (3).
-		if failure != 0 && objc.Send[int](failure, sel("code")) == 1 {
+		if failure != 0 && ffi.GetInt(failure, sel("code")) == 1 {
 			return driver.ErrBackgroundRefreshUnavailable
 		}
 		message := "the system refused the request"
 		if failure != 0 {
-			message = GoString(failure.Send(sel("localizedDescription")))
+			message = GoString(ffi.GetID(failure, sel("localizedDescription")))
 		}
 		return errors.New("apple: background refresh: " + message)
 	}
@@ -163,42 +164,42 @@ func submitBackgroundRefresh(every time.Duration) error {
 
 // runBackgroundRefreshTask runs the app's handler for a BGAppRefreshTask, its context cancelled by the task's expiration, submits the next run while the schedule stands, and completes the task.
 func runBackgroundRefreshTask(task objc.ID) {
-	task.Send(sel("retain"))
+	ffi.Send(task, sel("retain"))
 	ctx, cancel := context.WithCancel(context.Background())
 	expire := objcblock.New(func(objc.Block) { cancel() })
-	task.Send(sel("setExpirationHandler:"), expire)
+	ffi.SendBlock(task, sel("setExpirationHandler:"), expire)
 	expire.Release()
 	go func() {
 		err := driver.RunBackgroundRefresh(ctx)
 		cancel()
 		WithPool(func() {
 			// Before the task completes, as the system may suspend the app as soon as it does.
-			if every := objc.Send[float64](userDefaults(), sel("doubleForKey:"), NSString(backgroundRefreshIntervalKey)); every > 0 {
+			if every := ffi.GetFloatOfID(userDefaults(), sel("doubleForKey:"), NSString(backgroundRefreshIntervalKey)); every > 0 {
 				_ = submitBackgroundRefresh(time.Duration(every * float64(time.Second)))
 			}
-			task.Send(sel("setTaskCompletedWithSuccess:"), err == nil)
-			task.Send(sel("release"))
+			ffi.SendBool(task, sel("setTaskCompletedWithSuccess:"), err == nil)
+			ffi.Send(task, sel("release"))
 		})
 	}()
 }
 
 // submitBackgroundProcessing submits a BGProcessingTaskRequest with opts, replacing any pending processing request.
 func submitBackgroundProcessing(opts driver.BackgroundProcessingOptions) error {
-	request := objc.ID(Class("BGProcessingTaskRequest")).Send(sel("alloc")).Send(sel("initWithIdentifier:"), NSString(backgroundRefresh.procID))
-	defer request.Send(sel("release"))
+	request := ffi.GetIDOfID(ffi.GetID(objc.ID(Class("BGProcessingTaskRequest")), sel("alloc")), sel("initWithIdentifier:"), NSString(backgroundRefresh.procID))
+	defer ffi.Send(request, sel("release"))
 	if opts.Earliest > 0 {
-		request.Send(sel("setEarliestBeginDate:"), objc.ID(Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), opts.Earliest.Seconds()))
+		ffi.SendID(request, sel("setEarliestBeginDate:"), ffi.GetIDOfFloat(objc.ID(Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), opts.Earliest.Seconds()))
 	}
-	request.Send(sel("setRequiresNetworkConnectivity:"), opts.NeedsNetwork)
-	request.Send(sel("setRequiresExternalPower:"), opts.NeedsPower)
+	ffi.SendBool(request, sel("setRequiresNetworkConnectivity:"), opts.NeedsNetwork)
+	ffi.SendBool(request, sel("setRequiresExternalPower:"), opts.NeedsPower)
 	var failure objc.ID
-	if !objc.Send[bool](backgroundRefresh.scheduler, sel("submitTaskRequest:error:"), request, unsafe.Pointer(&failure)) {
-		if failure != 0 && objc.Send[int](failure, sel("code")) == 1 {
+	if !ffi.GetBoolOfIDPtr(backgroundRefresh.scheduler, sel("submitTaskRequest:error:"), request, unsafe.Pointer(&failure)) {
+		if failure != 0 && ffi.GetInt(failure, sel("code")) == 1 {
 			return driver.ErrBackgroundProcessingUnavailable
 		}
 		message := "the system refused the request"
 		if failure != 0 {
-			message = GoString(failure.Send(sel("localizedDescription")))
+			message = GoString(ffi.GetID(failure, sel("localizedDescription")))
 		}
 		return errors.New("apple: background processing: " + message)
 	}
@@ -207,17 +208,17 @@ func submitBackgroundProcessing(opts driver.BackgroundProcessingOptions) error {
 
 // runBackgroundProcessingTask runs the app's processing handler for a BGProcessingTask, cancelling its context on expiration and completing the task when it returns.
 func runBackgroundProcessingTask(task objc.ID) {
-	task.Send(sel("retain"))
+	ffi.Send(task, sel("retain"))
 	ctx, cancel := context.WithCancel(context.Background())
 	expire := objcblock.New(func(objc.Block) { cancel() })
-	task.Send(sel("setExpirationHandler:"), expire)
+	ffi.SendBlock(task, sel("setExpirationHandler:"), expire)
 	expire.Release()
 	go func() {
 		err := driver.RunBackgroundProcessing(ctx)
 		cancel()
 		WithPool(func() {
-			task.Send(sel("setTaskCompletedWithSuccess:"), err == nil)
-			task.Send(sel("release"))
+			ffi.SendBool(task, sel("setTaskCompletedWithSuccess:"), err == nil)
+			ffi.Send(task, sel("release"))
 		})
 	}()
 }

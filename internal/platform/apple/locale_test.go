@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The system's regional settings read as Intl names them.
@@ -33,24 +34,24 @@ func TestLocaleSettingsReadTheSystems(t *testing.T) {
 // The user's own short date format, set in Language & Region, wins over the locale's short style.
 func TestShortDatePatternReadsTheUsersDefault(t *testing.T) {
 	withPool(func() {
-		defaults := objc.ID(Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
+		defaults := ffi.GetID(objc.ID(Class("NSUserDefaults")), sel("standardUserDefaults"))
 		key := NSString("AppleICUDateFormatStrings")
 		// Keep a value an earlier run left, as setting the key releases it.
-		old := defaults.Send(sel("objectForKey:"), key)
+		old := ffi.GetIDOfID(defaults, sel("objectForKey:"), key)
 		if old != 0 {
-			old.Send(sel("retain"))
+			ffi.Send(old, sel("retain"))
 		}
 		defer func() {
 			if old == 0 {
-				defaults.Send(sel("removeObjectForKey:"), key)
+				ffi.SendID(defaults, sel("removeObjectForKey:"), key)
 				return
 			}
-			defaults.Send(sel("setObject:forKey:"), old, key)
-			old.Send(sel("release"))
+			ffi.SendIDID(defaults, sel("setObject:forKey:"), old, key)
+			ffi.Send(old, sel("release"))
 		}()
 		const pattern = "yyyy 'q' MM 'w' dd"
-		formats := objc.ID(Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), NSString(pattern), NSString("1"))
-		defaults.Send(sel("setObject:forKey:"), formats, key)
+		formats := ffi.GetIDOfIDID(objc.ID(Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), NSString(pattern), NSString("1"))
+		ffi.SendIDID(defaults, sel("setObject:forKey:"), formats, key)
 		if got := LocaleSettings().ShortDatePattern; got != pattern {
 			t.Errorf("ShortDatePattern = %q, want %q", got, pattern)
 		}
@@ -142,8 +143,8 @@ func TestLocalePinPreservesUserLanguage(t *testing.T) {
 					} else {
 						pinLanguage(defaults, appID, s.pin)
 					}
-					domain := defaults.Send(sel("persistentDomainForName:"), appID)
-					value := domain.Send(selObjectForKey, NSString(appleLanguagesKey))
+					domain := ffi.GetIDOfID(defaults, sel("persistentDomainForName:"), appID)
+					value := ffi.GetIDOfID(domain, selObjectForKey, NSString(appleLanguagesKey))
 					var got []string
 					ForEach(value, func(lang objc.ID) { got = append(got, GoString(lang)) })
 					if (s.want == nil) != (value == 0) || !slices.Equal(got, s.want) {
@@ -151,7 +152,7 @@ func TestLocalePinPreservesUserLanguage(t *testing.T) {
 					}
 					// A fresh defaults reader sees what the app would follow
 					// at launch, including while its native language is pinned.
-					reader := objc.ID(Class("NSUserDefaults")).Send(sel("alloc")).Send(sel("initWithSuiteName:"), appID).Send(sel("autorelease"))
+					reader := ffi.GetID(ffi.GetIDOfID(ffi.GetID(objc.ID(Class("NSUserDefaults")), sel("alloc")), sel("initWithSuiteName:"), appID), sel("autorelease"))
 					if got := preferredLanguage(reader, appID, globalID); got != s.follow {
 						t.Errorf("step %d: following language = %q, want %q", i+1, got, s.follow)
 					}
@@ -163,26 +164,26 @@ func TestLocalePinPreservesUserLanguage(t *testing.T) {
 
 func newLocaleDefaultsSuite(t *testing.T) (defaults, id objc.ID, cleanup func()) {
 	t.Helper()
-	id = objc.ID(Class("NSUUID")).Send(sel("UUID")).Send(sel("UUIDString"))
-	defaults = objc.ID(Class("NSUserDefaults")).Send(sel("alloc")).Send(sel("initWithSuiteName:"), id)
+	id = ffi.GetID(ffi.GetID(objc.ID(Class("NSUUID")), sel("UUID")), sel("UUIDString"))
+	defaults = ffi.GetIDOfID(ffi.GetID(objc.ID(Class("NSUserDefaults")), sel("alloc")), sel("initWithSuiteName:"), id)
 	if defaults == 0 {
 		t.Fatal("cannot open an isolated defaults suite")
 	}
 	return defaults, id, func() {
-		defaults.Send(sel("removePersistentDomainForName:"), id)
-		defaults.Send(sel("release"))
+		ffi.SendID(defaults, sel("removePersistentDomainForName:"), id)
+		ffi.Send(defaults, sel("release"))
 	}
 }
 
 func setLocaleDefaults(defaults objc.ID, languages []string) {
 	key := NSString(appleLanguagesKey)
 	if languages == nil {
-		defaults.Send(sel("removeObjectForKey:"), key)
+		ffi.SendID(defaults, sel("removeObjectForKey:"), key)
 		return
 	}
-	array := objc.ID(Class("NSMutableArray")).Send(sel("arrayWithCapacity:"), uint(len(languages)))
+	array := ffi.GetIDOfUint(objc.ID(Class("NSMutableArray")), sel("arrayWithCapacity:"), uint(len(languages)))
 	for _, lang := range languages {
-		array.Send(sel("addObject:"), NSString(lang))
+		ffi.SendID(array, sel("addObject:"), NSString(lang))
 	}
-	defaults.Send(sel("setObject:forKey:"), array, key)
+	ffi.SendIDID(defaults, sel("setObject:forKey:"), array, key)
 }

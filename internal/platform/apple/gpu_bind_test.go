@@ -9,6 +9,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
@@ -800,25 +801,25 @@ fn fs_main() -> @location(0) vec4<f32> {
 
 func TestMetalCompileOptionsAndLibraryCachePreciseMath(t *testing.T) {
 	if opts := gpuMetalCompileOptions(false); opts != 0 {
-		opts.Send(selRelease)
+		ffi.Send(opts, selRelease)
 		t.Fatalf("gpuMetalCompileOptions(false) = %v, want 0", opts)
 	}
 	opts := gpuMetalCompileOptions(true)
 	if opts == 0 {
 		t.Fatal("gpuMetalCompileOptions(true) = 0, want non-nil MTLCompileOptions")
 	}
-	defer opts.Send(selRelease)
-	if objc.Send[bool](opts, sel("respondsToSelector:"), sel("mathMode")) {
-		if got := objc.Send[int](opts, sel("mathMode")); got != mtlMathModeSafe {
+	defer ffi.Send(opts, selRelease)
+	if ffi.GetBoolOfSel(opts, sel("respondsToSelector:"), sel("mathMode")) {
+		if got := ffi.GetInt(opts, sel("mathMode")); got != mtlMathModeSafe {
 			t.Fatalf("MTLCompileOptions.mathMode = %d, want MTLMathModeSafe (%d)", got, mtlMathModeSafe)
 		}
-		if objc.Send[bool](opts, sel("respondsToSelector:"), sel("mathFloatingPointFunctions")) {
-			if got := objc.Send[int](opts, sel("mathFloatingPointFunctions")); got != mtlMathFloatingPointFunctionsPrecise {
+		if ffi.GetBoolOfSel(opts, sel("respondsToSelector:"), sel("mathFloatingPointFunctions")) {
+			if got := ffi.GetInt(opts, sel("mathFloatingPointFunctions")); got != mtlMathFloatingPointFunctionsPrecise {
 				t.Fatalf("MTLCompileOptions.mathFloatingPointFunctions = %d, want MTLMathFloatingPointFunctionsPrecise (%d)", got, mtlMathFloatingPointFunctionsPrecise)
 			}
 		}
-	} else if objc.Send[bool](opts, sel("respondsToSelector:"), sel("fastMathEnabled")) {
-		if got := objc.Send[bool](opts, sel("fastMathEnabled")); got {
+	} else if ffi.GetBoolOfSel(opts, sel("respondsToSelector:"), sel("fastMathEnabled")) {
+		if got := ffi.GetBool(opts, sel("fastMathEnabled")); got {
 			t.Fatalf("MTLCompileOptions.fastMathEnabled = true, want false")
 		}
 	}
@@ -827,7 +828,7 @@ func TestMetalCompileOptionsAndLibraryCachePreciseMath(t *testing.T) {
 	if dev == 0 {
 		t.Skip("no Metal device available")
 	}
-	defer dev.Send(selRelease)
+	defer ffi.Send(dev, selRelease)
 	const src = `
 #include <metal_stdlib>
 using namespace metal;
@@ -839,13 +840,13 @@ kernel void noop(device uint* out [[buffer(0)]]) {
 	if err != nil {
 		t.Fatalf("gpuGetMetalLibrary(precise=false): %v", err)
 	}
-	defer fastLib.Send(selRelease)
+	defer ffi.Send(fastLib, selRelease)
 
 	preciseLib, err := gpuGetMetalLibrary(dev, devGen, src, true)
 	if err != nil {
 		t.Fatalf("gpuGetMetalLibrary(precise=true): %v", err)
 	}
-	defer preciseLib.Send(selRelease)
+	defer ffi.Send(preciseLib, selRelease)
 
 	if fastLib == preciseLib {
 		t.Fatalf("mtlLibCache returned identical MTLLibrary for preciseMath=false and true")
@@ -855,7 +856,7 @@ kernel void noop(device uint* out [[buffer(0)]]) {
 	if err != nil {
 		t.Fatalf("gpuGetMetalLibrary(precise=true) second call: %v", err)
 	}
-	defer preciseLib2.Send(selRelease)
+	defer ffi.Send(preciseLib2, selRelease)
 	if preciseLib2 != preciseLib {
 		t.Fatalf("mtlLibCache missed on repeated preciseMath=true lookup")
 	}

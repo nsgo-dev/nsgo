@@ -13,22 +13,23 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
 // SceneReconnectForTest disconnects the app's scene and connects it again through the scene delegate's methods, as UIKit does with a scene it releases in the background and brings back as the user returns. It reports whether the surface kept its engine and whether its view shows in a new key window of the scene.
 func SceneReconnectForTest() (kept, shown bool) {
 	onMainSync(func() {
-		old, e := runner.window.Send(sel("retain")), runner.engine
-		defer old.Send(selRelease)
-		scene := old.Send(sel("windowScene"))
-		delegate := scene.Send(sel("delegate"))
-		if objc.Send[bool](delegate, sel("respondsToSelector:"), sel("sceneDidDisconnect:")) {
-			delegate.Send(sel("sceneDidDisconnect:"), scene)
+		old, e := ffi.GetID(runner.window, sel("retain")), runner.engine
+		defer ffi.Send(old, selRelease)
+		scene := ffi.GetID(old, sel("windowScene"))
+		delegate := ffi.GetID(scene, sel("delegate"))
+		if ffi.GetBoolOfSel(delegate, sel("respondsToSelector:"), sel("sceneDidDisconnect:")) {
+			ffi.SendID(delegate, sel("sceneDidDisconnect:"), scene)
 		}
-		delegate.Send(sel("scene:willConnectToSession:options:"), scene, scene.Send(sel("session")), objc.ID(0))
+		ffi.SendIDIDID(delegate, sel("scene:willConnectToSession:options:"), scene, ffi.GetID(scene, sel("session")), objc.ID(0))
 		kept = runner.engine == e
-		shown = runner.window != 0 && runner.window != old && runner.uiWindow() == runner.window && objc.Send[bool](runner.window, sel("isKeyWindow"))
+		shown = runner.window != 0 && runner.window != old && runner.uiWindow() == runner.window && ffi.GetBool(runner.window, sel("isKeyWindow"))
 	})
 	return kept, shown
 }
@@ -37,7 +38,7 @@ func SceneReconnectForTest() (kept, shown bool) {
 func SystemGestureEdgesForTest() uint {
 	var edges uint
 	onMainSync(func() {
-		edges = objc.Send[uint](runner.controller, sel("preferredScreenEdgesDeferringSystemGestures"))
+		edges = ffi.GetUint(runner.controller, sel("preferredScreenEdgesDeferringSystemGestures"))
 	})
 	return edges
 }
@@ -80,7 +81,7 @@ func MultipleScenesForTest() bool {
 	var ok bool
 	onMainSync(func() {
 		const pad = 1
-		ok = multipleScenes() && objc.Send[int](objc.ID(apple.Class("UIDevice")).Send(sel("currentDevice")), sel("userInterfaceIdiom")) == pad
+		ok = multipleScenes() && ffi.GetInt(ffi.GetID(objc.ID(apple.Class("UIDevice")), sel("currentDevice")), sel("userInterfaceIdiom")) == pad
 	})
 	return ok
 }
@@ -89,8 +90,8 @@ func MultipleScenesForTest() bool {
 func ScenesForTest() []SceneForTest {
 	var out []SceneForTest
 	onMainSync(func() {
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-		apple.ForEach(app.Send(sel("connectedScenes")), func(scene objc.ID) { out = append(out, sceneState(scene)) })
+		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+		apple.ForEach(ffi.GetID(app, sel("connectedScenes")), func(scene objc.ID) { out = append(out, sceneState(scene)) })
 	})
 	slices.SortFunc(out, func(a, b SceneForTest) int {
 		if a.Surface != b.Surface {
@@ -113,23 +114,23 @@ func (sc SceneForTest) Refresh() SceneForTest {
 
 func sceneState(scene objc.ID) SceneForTest {
 	sc := SceneForTest{Scene: scene}
-	state := objc.Send[int](scene, sel("activationState"))
+	state := ffi.GetInt(scene, sel("activationState"))
 	sc.Foreground = state == 0 || state == 1
-	apple.ForEach(scene.Send(sel("windows")), func(w objc.ID) {
-		if objc.Send[bool](w, sel("isKeyWindow")) || sc.Window == 0 && !objc.Send[bool](w, sel("isHidden")) {
+	apple.ForEach(ffi.GetID(scene, sel("windows")), func(w objc.ID) {
+		if ffi.GetBool(w, sel("isKeyWindow")) || sc.Window == 0 && !ffi.GetBool(w, sel("isHidden")) {
 			sc.Window = w
 		}
 	})
 	if sc.Window == 0 {
 		return sc
 	}
-	ctrl := sc.Window.Send(sel("rootViewController"))
+	ctrl := ffi.GetID(sc.Window, sel("rootViewController"))
 	if ctrl == 0 {
 		return sc
 	}
-	sc.View = ctrl.Send(sel("viewIfLoaded"))
-	sc.StatusBar = objc.Send[int](ctrl, sel("preferredStatusBarStyle"))
-	sc.Orientations = objc.Send[uint](ctrl, sel("supportedInterfaceOrientations"))
+	sc.View = ffi.GetID(ctrl, sel("viewIfLoaded"))
+	sc.StatusBar = ffi.GetInt(ctrl, sel("preferredStatusBarStyle"))
+	sc.Orientations = ffi.GetUint(ctrl, sel("supportedInterfaceOrientations"))
 	v := views[sc.View]
 	if v == nil || v.surface.native != sc.View {
 		return sc
@@ -158,10 +159,10 @@ func requestScene(session objc.ID) error {
 	failed := make(chan string, 1)
 	onMainSync(func() {
 		handler := objcblock.New(func(_ objc.Block, err objc.ID) {
-			failed <- apple.GoString(err.Send(sel("localizedDescription")))
+			failed <- apple.GoString(ffi.GetID(err, sel("localizedDescription")))
 		})
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-		app.Send(sel("requestSceneSessionActivation:userActivity:options:errorHandler:"), session, objc.ID(0), objc.ID(0), handler)
+		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+		ffi.SendIDIDIDBlock(app, sel("requestSceneSessionActivation:userActivity:options:errorHandler:"), session, objc.ID(0), objc.ID(0), handler)
 		handler.Release()
 	})
 	select {
@@ -194,13 +195,13 @@ func OpenSceneForTest(wait time.Duration) (SceneForTest, error) {
 // ActivateSceneForTest brings sc to the front and waits up to wait for it to be active.
 func ActivateSceneForTest(sc SceneForTest, wait time.Duration) error {
 	var session objc.ID
-	onMainSync(func() { session = sc.Scene.Send(sel("session")) })
+	onMainSync(func() { session = ffi.GetID(sc.Scene, sel("session")) })
 	if err := requestScene(session); err != nil {
 		return err
 	}
 	return waitScenes(wait, "the scene did not come to the front", func([]SceneForTest) bool {
 		var active bool
-		onMainSync(func() { active = objc.Send[int](sc.Scene, sel("activationState")) == 0 })
+		onMainSync(func() { active = ffi.GetInt(sc.Scene, sel("activationState")) == 0 })
 		return active
 	})
 }
@@ -223,18 +224,18 @@ func CloseSceneForTest(sc, keep SceneForTest, wait time.Duration) error {
 		if v := views[sc.View]; v != nil {
 			surface = v.surface
 		}
-		session = keep.Scene.Send(sel("session"))
-		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		session = ffi.GetID(keep.Scene, sel("session"))
+		center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), sel("defaultCenter"))
 		stop = apple.Observe(center, apple.Global(uikitPath, "UISceneDidDisconnectNotification"), func(note objc.ID) {
-			if note.Send(sel("object")) == sc.Scene {
+			if ffi.GetID(note, sel("object")) == sc.Scene {
 				finish(nil)
 			}
 		})
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
+		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
 		handler := objcblock.New(func(_ objc.Block, err objc.ID) {
-			finish(fmt.Errorf("closing a scene failed: %s", apple.GoString(err.Send(sel("localizedDescription")))))
+			finish(fmt.Errorf("closing a scene failed: %s", apple.GoString(ffi.GetID(err, sel("localizedDescription")))))
 		})
-		app.Send(sel("requestSceneSessionDestruction:options:errorHandler:"), sc.Scene.Send(sel("session")), objc.ID(0), handler)
+		ffi.SendIDIDBlock(app, sel("requestSceneSessionDestruction:options:errorHandler:"), ffi.GetID(sc.Scene, sel("session")), objc.ID(0), handler)
 		handler.Release()
 	})
 	defer onMainSync(stop)
@@ -263,7 +264,7 @@ func CloseSceneForTest(sc, keep SceneForTest, wait time.Duration) error {
 	}
 	return waitScenes(wait, "the kept scene did not come to the front", func([]SceneForTest) bool {
 		var active bool
-		onMainSync(func() { active = objc.Send[int](keep.Scene, sel("activationState")) == 0 })
+		onMainSync(func() { active = ffi.GetInt(keep.Scene, sel("activationState")) == 0 })
 		return active
 	})
 }
@@ -293,7 +294,7 @@ func runnerScene() objc.ID {
 	var scene objc.ID
 	onMainSync(func() {
 		if runner.window != 0 {
-			scene = runner.window.Send(sel("windowScene"))
+			scene = ffi.GetID(runner.window, sel("windowScene"))
 		}
 	})
 	return scene
@@ -301,10 +302,10 @@ func runnerScene() objc.ID {
 
 // DisconnectSceneForTest calls the scene delegate's sceneDidDisconnect: for sc, as UIKit does as it releases a scene in the background, and returns what connects it again through scene:willConnectToSession:options:, as UIKit does as the user returns to it.
 func DisconnectSceneForTest(sc SceneForTest) (reconnect func()) {
-	onMainSync(func() { sc.Scene.Send(sel("delegate")).Send(sel("sceneDidDisconnect:"), sc.Scene) })
+	onMainSync(func() { ffi.SendID(ffi.GetID(sc.Scene, sel("delegate")), sel("sceneDidDisconnect:"), sc.Scene) })
 	return func() {
 		onMainSync(func() {
-			sc.Scene.Send(sel("delegate")).Send(sel("scene:willConnectToSession:options:"), sc.Scene, sc.Scene.Send(sel("session")), objc.ID(0))
+			ffi.SendIDIDID(ffi.GetID(sc.Scene, sel("delegate")), sel("scene:willConnectToSession:options:"), sc.Scene, ffi.GetID(sc.Scene, sel("session")), objc.ID(0))
 		})
 	}
 }
@@ -312,11 +313,11 @@ func DisconnectSceneForTest(sc SceneForTest) (reconnect func()) {
 // DiscardSceneSessionForTest tells the app the system discarded sc's session while its scene stays connected, as iPadOS does with the session it restores for an app the user killed.
 func DiscardSceneSessionForTest(sc SceneForTest) {
 	onMainSync(func() {
-		sessions := objc.ID(apple.Class("NSMutableSet")).Send(selNew)
-		sessions.Send(sel("addObject:"), sc.Scene.Send(sel("session")))
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-		app.Send(sel("delegate")).Send(sel("application:didDiscardSceneSessions:"), app, sessions)
-		sessions.Send(selRelease)
+		sessions := ffi.GetID(objc.ID(apple.Class("NSMutableSet")), selNew)
+		ffi.SendID(sessions, sel("addObject:"), ffi.GetID(sc.Scene, sel("session")))
+		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+		ffi.SendIDID(ffi.GetID(app, sel("delegate")), sel("application:didDiscardSceneSessions:"), app, sessions)
+		ffi.Send(sessions, selRelease)
 	})
 }
 
@@ -338,8 +339,8 @@ func PressInSceneForTest(sc SceneForTest, testID string) error {
 			return
 		}
 		n := s.views[i].native
-		b := objc.Send[apple.CGRect](n, selBounds)
-		p := objc.Send[apple.CGPoint](n, sel("convertPoint:toView:"), apple.CGPoint{X: b.Size.Width / 2, Y: b.Size.Height / 2}, objc.ID(0))
+		b := ffi.GetRect(n, selBounds)
+		p := ffi.GetPointOfPointID(n, sel("convertPoint:toView:"), apple.CGPoint{X: b.Size.Width / 2, Y: b.Size.Height / 2}, objc.ID(0))
 		at = driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}
 	})
 	if err != nil {

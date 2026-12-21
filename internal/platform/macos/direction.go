@@ -6,6 +6,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // NSUserInterfaceLayoutDirection's and NSWritingDirection's values.
@@ -44,26 +45,26 @@ func (s *surface) directTree(v objc.ID) {
 		return
 	}
 	want := s.layoutDirection()
-	if objc.Send[int](v, selLayoutDirection) != want {
-		v.Send(selSetLayoutDirection, want)
+	if ffi.GetInt(v, selLayoutDirection) != want {
+		ffi.SendInt(v, selSetLayoutDirection, want)
 	}
-	subs := v.Send(sel("subviews"))
-	n := objc.Send[uint](subs, sel("count"))
+	subs := ffi.GetID(v, sel("subviews"))
+	n := ffi.GetUint(subs, sel("count"))
 	for i := range n {
-		s.directTree(subs.Send(sel("objectAtIndex:"), i))
+		s.directTree(ffi.GetIDOfUint(subs, sel("objectAtIndex:"), i))
 	}
 }
 
 // inheritLayoutDirection propagates a view's userInterfaceLayoutDirection to
 // subviews AppKit adds lazily (such as NSTextField's internal label subview).
 func inheritLayoutDirection(self objc.ID, cmd objc.SEL, sub objc.ID) {
-	apple.Super(self, cmd, sub)
+	apple.SuperID(self, cmd, sub)
 	if sub == 0 {
 		return
 	}
-	want := objc.Send[int](self, selLayoutDirection)
-	if objc.Send[int](sub, selLayoutDirection) != want {
-		sub.Send(selSetLayoutDirection, want)
+	want := ffi.GetInt(self, selLayoutDirection)
+	if ffi.GetInt(sub, selLayoutDirection) != want {
+		ffi.SendInt(sub, selSetLayoutDirection, want)
 	}
 }
 
@@ -73,10 +74,10 @@ func (s *surface) directMenu(m objc.ID) {
 	if !s.directed || m == 0 {
 		return
 	}
-	m.Send(selSetLayoutDirection, s.layoutDirection())
-	items := m.Send(sel("itemArray"))
-	n := objc.Send[uint](items, sel("count"))
+	ffi.SendInt(m, selSetLayoutDirection, s.layoutDirection())
+	items := ffi.GetID(m, sel("itemArray"))
+	n := ffi.GetUint(items, sel("count"))
 	for i := range n {
-		s.directMenu(items.Send(sel("objectAtIndex:"), i).Send(sel("submenu")))
+		s.directMenu(ffi.GetID(ffi.GetIDOfUint(items, sel("objectAtIndex:"), i), sel("submenu")))
 	}
 }

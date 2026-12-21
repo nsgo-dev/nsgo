@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/svgdecode"
 )
@@ -45,7 +46,7 @@ func menuIconPut(key string, img objc.ID) {
 	if el, ok := menuIconCache.entries[key]; ok {
 		ent := el.Value.(*menuIconEntry)
 		if ent.image != 0 && ent.image != img {
-			ent.image.Send(selRelease)
+			ffi.Send(ent.image, selRelease)
 		}
 		ent.image = img
 		menuIconCache.order.MoveToFront(el)
@@ -59,7 +60,7 @@ func menuIconPut(key string, img objc.ID) {
 		menuIconCache.order.Remove(back)
 		delete(menuIconCache.entries, ent.key)
 		if ent.image != 0 {
-			ent.image.Send(selRelease)
+			ffi.Send(ent.image, selRelease)
 		}
 	}
 }
@@ -67,7 +68,7 @@ func menuIconPut(key string, img objc.ID) {
 func clearMenuIconCache() {
 	for el := menuIconCache.order.Front(); el != nil; el = el.Next() {
 		if img := el.Value.(*menuIconEntry).image; img != 0 {
-			img.Send(selRelease)
+			ffi.Send(img, selRelease)
 		}
 	}
 	menuIconCache.order.Init()
@@ -77,10 +78,10 @@ func clearMenuIconCache() {
 // setMenuIcon attaches icon to an NSMenuItem when icon is non-empty and decodes cleanly.
 func setMenuIcon(it objc.ID, icon driver.MenuIcon) {
 	if img := menuIconNSImage(icon); img != 0 {
-		it.Send(sel("setImage:"), img)
+		ffi.SendID(it, sel("setImage:"), img)
 		// AppKit 27’s automatic policy can hide an assigned image.
-		if objc.Send[bool](it, sel("respondsToSelector:"), sel("setPreferredImageVisibility:")) {
-			it.Send(sel("setPreferredImageVisibility:"), 1) // NSMenuItemImageVisibilityVisible
+		if ffi.GetBoolOfSel(it, sel("respondsToSelector:"), sel("setPreferredImageVisibility:")) {
+			ffi.SendInt(it, sel("setPreferredImageVisibility:"), 1) // NSMenuItemImageVisibilityVisible
 		}
 	}
 }
@@ -101,7 +102,7 @@ func menuIconNSImage(icon driver.MenuIcon) objc.ID {
 
 func buildMenuNSImage(icon driver.MenuIcon) objc.ID {
 	nsSize := apple.CGSize{Width: menuIconPoints, Height: menuIconPoints}
-	nsImg := objc.ID(apple.Class("NSImage")).Send(selAlloc).Send(sel("initWithSize:"), nsSize)
+	nsImg := ffi.GetIDOfSize(ffi.GetID(objc.ID(apple.Class("NSImage")), selAlloc), sel("initWithSize:"), nsSize)
 	if nsImg == 0 {
 		return 0
 	}
@@ -115,13 +116,13 @@ func buildMenuNSImage(icon driver.MenuIcon) objc.ID {
 			return
 		}
 		defer apple.Release(cg)
-		rep := objc.ID(apple.Class("NSBitmapImageRep")).Send(selAlloc).Send(sel("initWithCGImage:"), objc.ID(cg))
+		rep := ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSBitmapImageRep")), selAlloc), sel("initWithCGImage:"), objc.ID(cg))
 		if rep == 0 {
 			return
 		}
-		defer rep.Send(selRelease)
-		rep.Send(sel("setSize:"), nsSize)
-		nsImg.Send(sel("addRepresentation:"), rep)
+		defer ffi.Send(rep, selRelease)
+		ffi.SendSize(rep, sel("setSize:"), nsSize)
+		ffi.SendID(nsImg, sel("addRepresentation:"), rep)
 		added = true
 	}
 
@@ -146,10 +147,10 @@ func buildMenuNSImage(icon driver.MenuIcon) objc.ID {
 	}
 
 	if !added {
-		nsImg.Send(selRelease)
+		ffi.Send(nsImg, selRelease)
 		return 0
 	}
-	nsImg.Send(sel("setTemplate:"), icon.IsTemplate())
+	ffi.SendBool(nsImg, sel("setTemplate:"), icon.IsTemplate())
 	return nsImg
 }
 

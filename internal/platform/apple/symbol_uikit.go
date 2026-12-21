@@ -6,6 +6,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // UISymbolWeight is UIKit's UIImageSymbolWeight of a CSS weight: ultra
@@ -22,10 +23,10 @@ func UISymbolImage(c driver.SymbolConfig, config objc.ID) objc.ID {
 	if class == 0 {
 		return 0
 	}
-	if c.Variable && objc.Send[bool](class, Sel("respondsToSelector:"), Sel("systemImageNamed:variableValue:withConfiguration:")) {
-		return class.Send(Sel("systemImageNamed:variableValue:withConfiguration:"), NSString(c.Name), c.Value, config)
+	if c.Variable && ffi.GetBoolOfSel(class, Sel("respondsToSelector:"), Sel("systemImageNamed:variableValue:withConfiguration:")) {
+		return ffi.GetIDOfIDFloatID(class, Sel("systemImageNamed:variableValue:withConfiguration:"), NSString(c.Name), c.Value, config)
 	}
-	return class.Send(Sel("systemImageNamed:withConfiguration:"), NSString(c.Name), config)
+	return ffi.GetIDOfIDID(class, Sel("systemImageNamed:withConfiguration:"), NSString(c.Name), config)
 }
 
 // MeasureUISymbol measures the UIImage config configures: its size and its
@@ -35,10 +36,10 @@ func MeasureUISymbol(c driver.SymbolConfig, config objc.ID) (driver.SymbolMetric
 	if img == 0 {
 		return driver.SymbolMetrics{}, false
 	}
-	size := objc.Send[CGSize](img, Sel("size"))
+	size := ffi.GetSize(img, Sel("size"))
 	m := driver.SymbolMetrics{Size: driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)}}
-	if objc.Send[bool](img, Sel("hasBaseline")) {
-		m.Baseline = driver.Points(MsgFloat64(img, Sel("baselineOffsetFromBottom")))
+	if ffi.GetBool(img, Sel("hasBaseline")) {
+		m.Baseline = driver.Points(ffi.GetFloat(img, Sel("baselineOffsetFromBottom")))
 	}
 	return m, true
 }

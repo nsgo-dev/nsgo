@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shader"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
@@ -55,49 +56,47 @@ func drawMetal(t *testing.T, ir *shaderir.Program, lanes []float64, textures []o
 	if state == 0 {
 		t.Fatal(msg)
 	}
-	defer state.Send(selRelease)
-	desc := objc.ID(objc.GetClass("MTLTextureDescriptor")).Send(
-		sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(w), uint(h), false)
+	defer ffi.Send(state, selRelease)
+	desc := ffi.GetIDOfUintUintUintBool(objc.ID(ffi.GetClass("MTLTextureDescriptor")), sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(w), uint(h), false)
 	const usageRenderTarget, usageShaderRead = 4, 1
-	desc.Send(sel("setUsage:"), uint(usageRenderTarget|usageShaderRead))
-	target := mtlDevice.Send(sel("newTextureWithDescriptor:"), desc)
+	ffi.SendUint(desc, sel("setUsage:"), uint(usageRenderTarget|usageShaderRead))
+	target := ffi.GetIDOfID(mtlDevice, sel("newTextureWithDescriptor:"), desc)
 	if target == 0 {
 		t.Fatal("no render target")
 	}
-	defer target.Send(selRelease)
+	defer ffi.Send(target, selRelease)
 	offsets, size := msl.UniformLanes(ir)
 	buf := make([]byte, max(size, 16))
 	shaderir.PutLanes(buf, offsets, ir.LaneTypes(), lanes, 1)
-	pass := objc.ID(objc.GetClass("MTLRenderPassDescriptor")).Send(sel("renderPassDescriptor"))
-	att := pass.Send(selColorAttachments).Send(selObjectAtIndexedSubscript, uint(0))
-	att.Send(sel("setTexture:"), target)
-	att.Send(sel("setLoadAction:"), uint(mtlLoadActionClear))
-	att.Send(sel("setStoreAction:"), uint(mtlStoreActionStore))
-	cb := mtlQueue.Send(sel("commandBuffer"))
-	enc := cb.Send(sel("renderCommandEncoderWithDescriptor:"), pass)
-	enc.Send(sel("setRenderPipelineState:"), state)
-	enc.Send(sel("setFragmentBytes:length:atIndex:"), unsafe.Pointer(&buf[0]), uint(len(buf)), uint(0))
+	pass := ffi.GetID(objc.ID(ffi.GetClass("MTLRenderPassDescriptor")), sel("renderPassDescriptor"))
+	att := ffi.GetIDOfUint(ffi.GetID(pass, selColorAttachments), selObjectAtIndexedSubscript, uint(0))
+	ffi.SendID(att, sel("setTexture:"), target)
+	ffi.SendUint(att, sel("setLoadAction:"), uint(mtlLoadActionClear))
+	ffi.SendUint(att, sel("setStoreAction:"), uint(mtlStoreActionStore))
+	cb := ffi.GetID(mtlQueue, sel("commandBuffer"))
+	enc := ffi.GetIDOfID(cb, sel("renderCommandEncoderWithDescriptor:"), pass)
+	ffi.SendID(enc, sel("setRenderPipelineState:"), state)
+	ffi.SendPtrUintUint(enc, sel("setFragmentBytes:length:atIndex:"), unsafe.Pointer(&buf[0]), uint(len(buf)), uint(0))
 	for i, tex := range textures {
-		enc.Send(sel("setFragmentTexture:atIndex:"), tex, uint(i))
+		ffi.SendIDUint(enc, sel("setFragmentTexture:atIndex:"), tex, uint(i))
 	}
-	enc.Send(sel("drawPrimitives:vertexStart:vertexCount:"), uint(mtlPrimitiveTypeTriangle), uint(0), uint(3))
-	enc.Send(sel("endEncoding"))
+	ffi.SendUintUintUint(enc, sel("drawPrimitives:vertexStart:vertexCount:"), uint(mtlPrimitiveTypeTriangle), uint(0), uint(3))
+	ffi.Send(enc, sel("endEncoding"))
 	// Intel textures default to managed storage, whose CPU copy remains stale after a GPU write until a blit synchronizes it. Apple silicon uses shared storage, so only waiting for completion is needed there.
 	const mtlStorageModeManaged = 1
-	if objc.Send[uint](target, sel("storageMode")) == mtlStorageModeManaged {
-		blit := cb.Send(sel("blitCommandEncoder"))
-		blit.Send(sel("synchronizeResource:"), target)
-		blit.Send(sel("endEncoding"))
+	if ffi.GetUint(target, sel("storageMode")) == mtlStorageModeManaged {
+		blit := ffi.GetID(cb, sel("blitCommandEncoder"))
+		ffi.SendID(blit, sel("synchronizeResource:"), target)
+		ffi.Send(blit, sel("endEncoding"))
 	}
-	cb.Send(sel("commit"))
-	cb.Send(sel("waitUntilCompleted"))
+	ffi.Send(cb, sel("commit"))
+	ffi.Send(cb, sel("waitUntilCompleted"))
 	const mtlCommandBufferStatusCompleted = 4
-	if status := objc.Send[uint](cb, sel("status")); status != mtlCommandBufferStatusCompleted {
-		t.Fatalf("Metal command status %d: %s", status, GoString(cb.Send(sel("error")).Send(sel("localizedDescription"))))
+	if status := ffi.GetUint(cb, sel("status")); status != mtlCommandBufferStatusCompleted {
+		t.Fatalf("Metal command status %d: %s", status, GoString(ffi.GetID(ffi.GetID(cb, sel("error")), sel("localizedDescription"))))
 	}
 	pix := make([]byte, w*h*4)
-	target.Send(sel("getBytes:bytesPerRow:fromRegion:mipmapLevel:"), unsafe.Pointer(&pix[0]), uint(w*4),
-		mtlRegion{W: uint(w), H: uint(h), D: 1}, uint(0))
+	sendPtrUintMtlRegionUint(target, sel("getBytes:bytesPerRow:fromRegion:mipmapLevel:"), unsafe.Pointer(&pix[0]), uint(w*4), mtlRegion{W: uint(w), H: uint(h), D: 1}, uint(0))
 	return pix
 }
 
@@ -125,11 +124,10 @@ fn shade(uv: vec2f) -> vec4f { return vec4f(uv.x, 0.0, 1.0, uniforms.alpha); }`)
 		t.Fatal(err)
 	}
 	solid := func(b, g, r, a byte) objc.ID {
-		desc := objc.ID(objc.GetClass("MTLTextureDescriptor")).Send(
-			sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(2), uint(2), false)
-		tex := mtlDevice.Send(sel("newTextureWithDescriptor:"), desc)
+		desc := ffi.GetIDOfUintUintUintBool(objc.ID(ffi.GetClass("MTLTextureDescriptor")), sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(2), uint(2), false)
+		tex := ffi.GetIDOfID(mtlDevice, sel("newTextureWithDescriptor:"), desc)
 		px := []byte{b, g, r, a, b, g, r, a, b, g, r, a, b, g, r, a}
-		tex.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 2, H: 2, D: 1}, uint(0), unsafe.Pointer(&px[0]), uint(8))
+		sendMtlRegionUintPtrUint(tex, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 2, H: 2, D: 1}, uint(0), unsafe.Pointer(&px[0]), uint(8))
 		return tex
 	}
 	from, to := solid(0, 0, 255, 255), solid(255, 0, 0, 255) // red, blue
@@ -227,14 +225,14 @@ func TestPictureTakesLayers(t *testing.T) {
 	if !loadMetal() {
 		t.Skip("no Metal device")
 	}
-	root := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	root.Send(sel("setGeometryFlipped:"), true)
-	root.Send(sel("setFrame:"), Rect(0, 0, 20, 10))
-	top := objc.ID(objc.GetClass("CALayer")).Send(selNew)
-	top.Send(sel("setFrame:"), Rect(0, 0, 20, 5))
-	top.Send(sel("setBackgroundColor:"), CGColor(driver.RGB(0xff0000)))
-	root.Send(sel("addSublayer:"), top)
-	root.Send(sel("setMask:"), objc.ID(objc.GetClass("CALayer")).Send(selNew))
+	root := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	ffi.SendBool(root, sel("setGeometryFlipped:"), true)
+	ffi.SendRect(root, sel("setFrame:"), Rect(0, 0, 20, 10))
+	top := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
+	ffi.SendRect(top, sel("setFrame:"), Rect(0, 0, 20, 5))
+	ffi.SendUintptr(top, sel("setBackgroundColor:"), CGColor(driver.RGB(0xff0000)))
+	ffi.SendID(root, sel("addSublayer:"), top)
+	ffi.SendID(root, sel("setMask:"), ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew))
 	var p Picture
 	defer p.Release()
 	if !p.Take(root, -2, -2, 24, 14, 2, 0) {
@@ -255,7 +253,7 @@ func TestPictureTakesLayers(t *testing.T) {
 	if c := at(1, 8); c[3] != 0 {
 		t.Errorf("the overflow is %v, want clear", c)
 	}
-	if root.Send(sel("mask")) == 0 {
+	if ffi.GetID(root, sel("mask")) == 0 {
 		t.Error("the mask was not put back")
 	}
 }
@@ -269,9 +267,8 @@ func TestKageEffectMatchesWGSLTwinOnMetal(t *testing.T) {
 	}
 	const w, h = 8, 4
 	makeTex := func(fill func(x, y int) [4]byte) objc.ID {
-		desc := objc.ID(objc.GetClass("MTLTextureDescriptor")).Send(
-			sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(w), uint(h), false)
-		tex := mtlDevice.Send(sel("newTextureWithDescriptor:"), desc)
+		desc := ffi.GetIDOfUintUintUintBool(objc.ID(ffi.GetClass("MTLTextureDescriptor")), sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatBGRA8Unorm), uint(w), uint(h), false)
+		tex := ffi.GetIDOfID(mtlDevice, sel("newTextureWithDescriptor:"), desc)
 		px := make([]byte, w*h*4)
 		for y := range h {
 			for x := range w {
@@ -279,7 +276,7 @@ func TestKageEffectMatchesWGSLTwinOnMetal(t *testing.T) {
 				copy(px[(y*w+x)*4:], c[:])
 			}
 		}
-		tex.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: w, H: h, D: 1}, uint(0), unsafe.Pointer(&px[0]), uint(w*4))
+		sendMtlRegionUintPtrUint(tex, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: w, H: h, D: 1}, uint(0), unsafe.Pointer(&px[0]), uint(w*4))
 		return tex
 	}
 
@@ -290,7 +287,7 @@ func TestKageEffectMatchesWGSLTwinOnMetal(t *testing.T) {
 		}
 		return [4]byte{0, 255, 0, 255} // green in BGRA
 	})
-	defer content.Send(selRelease)
+	defer ffi.Send(content, selRelease)
 
 	wgslGray, err := wgsl.Compile(`fn shade(uv: vec2f) -> vec4f {
 	let c = sample_content(uv);
@@ -331,13 +328,12 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	}
 
 	// 2. Kage effect with auxiliary image1 palette lookup: maps red -> blue, green -> yellow.
-	palDesc := objc.ID(objc.GetClass("MTLTextureDescriptor")).Send(
-		sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatRGBA8Unorm), uint(2), uint(1), false)
-	palTex := mtlDevice.Send(sel("newTextureWithDescriptor:"), palDesc)
-	defer palTex.Send(selRelease)
+	palDesc := ffi.GetIDOfUintUintUintBool(objc.ID(ffi.GetClass("MTLTextureDescriptor")), sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"), uint(mtlPixelFormatRGBA8Unorm), uint(2), uint(1), false)
+	palTex := ffi.GetIDOfID(mtlDevice, sel("newTextureWithDescriptor:"), palDesc)
+	defer ffi.Send(palTex, selRelease)
 	// RGBA: texel 0 = yellow (255,255,0,255), texel 1 = blue (0,0,255,255).
 	palPx := []byte{255, 255, 0, 255, 0, 0, 255, 255}
-	palTex.Send(sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 2, H: 1, D: 1}, uint(0), unsafe.Pointer(&palPx[0]), uint(8))
+	sendMtlRegionUintPtrUint(palTex, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: 2, H: 1, D: 1}, uint(0), unsafe.Pointer(&palPx[0]), uint(8))
 
 	kageLut, err := shader.CompileFragment([]byte(`package main
 
@@ -366,8 +362,8 @@ func Fragment(dst vec4, pos vec2) vec4 {
 	// 3. Kage transition (image0=from, image1=to, var Progress float) matches WGSL Crossfade.
 	fromTex := makeTex(func(int, int) [4]byte { return [4]byte{0, 0, 255, 255} })
 	toTex := makeTex(func(int, int) [4]byte { return [4]byte{255, 0, 0, 255} })
-	defer fromTex.Send(selRelease)
-	defer toTex.Send(selRelease)
+	defer ffi.Send(fromTex, selRelease)
+	defer ffi.Send(toTex, selRelease)
 
 	wgslCross, err := wgsl.Compile(wgsl.Crossfade)
 	if err != nil {
@@ -484,59 +480,58 @@ fn all_atomics(
 	}
 
 	var errObj objc.ID
-	lib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(mslOut.Source), objc.ID(0), unsafe.Pointer(&errObj))
+	lib := ffi.GetIDOfIDIDPtr(mtlDevice, sel("newLibraryWithSource:options:error:"), NSString(mslOut.Source), objc.ID(0), unsafe.Pointer(&errObj))
 	if lib == 0 {
-		t.Fatalf("Metal compile error: %s\n%s", GoString(errObj.Send(sel("localizedDescription"))), mslOut.Source)
+		t.Fatalf("Metal compile error: %s\n%s", GoString(ffi.GetID(errObj, sel("localizedDescription"))), mslOut.Source)
 	}
-	defer lib.Send(selRelease)
-	fn := lib.Send(sel("newFunctionWithName:"), NSString(mslOut.ComputeEntry))
+	defer ffi.Send(lib, selRelease)
+	fn := ffi.GetIDOfID(lib, sel("newFunctionWithName:"), NSString(mslOut.ComputeEntry))
 	if fn == 0 {
 		t.Fatalf("Metal missing compute entry %q", mslOut.ComputeEntry)
 	}
-	defer fn.Send(selRelease)
-	pso := mtlDevice.Send(sel("newComputePipelineStateWithFunction:error:"), fn, unsafe.Pointer(&errObj))
+	defer ffi.Send(fn, selRelease)
+	pso := ffi.GetIDOfIDPtr(mtlDevice, sel("newComputePipelineStateWithFunction:error:"), fn, unsafe.Pointer(&errObj))
 	if pso == 0 {
-		t.Fatalf("Metal compute PSO error: %s", GoString(errObj.Send(sel("localizedDescription"))))
+		t.Fatalf("Metal compute PSO error: %s", GoString(ffi.GetID(errObj, sel("localizedDescription"))))
 	}
-	defer pso.Send(selRelease)
+	defer ffi.Send(pso, selRelease)
 
 	// Dispatch 2 threadgroups of 8 threads (= 16 invocations) and verify GPU results.
 	ubufData := [4]uint32{}
 	ibufData := [4]int32{}
 	indData := [4]uint32{3, 0, 0, 0}
 	mkBuf := func(ptr unsafe.Pointer, size uint) objc.ID {
-		b := mtlDevice.Send(sel("newBufferWithBytes:length:options:"), ptr, size, uint(0))
+		b := ffi.GetIDOfPtrUintUint(mtlDevice, sel("newBufferWithBytes:length:options:"), ptr, size, uint(0))
 		if b == 0 {
 			t.Fatal("Metal newBufferWithBytes failed")
 		}
 		return b
 	}
 	b0 := mkBuf(unsafe.Pointer(&ubufData[0]), 16)
-	defer b0.Send(selRelease)
+	defer ffi.Send(b0, selRelease)
 	b1 := mkBuf(unsafe.Pointer(&ibufData[0]), 16)
-	defer b1.Send(selRelease)
+	defer ffi.Send(b1, selRelease)
 	b2 := mkBuf(unsafe.Pointer(&indData[0]), 16)
-	defer b2.Send(selRelease)
+	defer ffi.Send(b2, selRelease)
 
-	cb := mtlQueue.Send(sel("commandBuffer"))
-	enc := cb.Send(sel("computeCommandEncoder"))
-	enc.Send(sel("setComputePipelineState:"), pso)
-	enc.Send(sel("setBuffer:offset:atIndex:"), b0, uint(0), uint(0))
-	enc.Send(sel("setBuffer:offset:atIndex:"), b1, uint(0), uint(1))
-	enc.Send(sel("setBuffer:offset:atIndex:"), b2, uint(0), uint(2))
-	type mtlSize struct{ W, H, D uint }
-	enc.Send(sel("dispatchThreadgroups:threadsPerThreadgroup:"), mtlSize{2, 1, 1}, mtlSize{8, 1, 1})
-	enc.Send(sel("endEncoding"))
-	cb.Send(sel("commit"))
-	cb.Send(sel("waitUntilCompleted"))
+	cb := ffi.GetID(mtlQueue, sel("commandBuffer"))
+	enc := ffi.GetID(cb, sel("computeCommandEncoder"))
+	ffi.SendID(enc, sel("setComputePipelineState:"), pso)
+	ffi.SendIDUintUint(enc, sel("setBuffer:offset:atIndex:"), b0, uint(0), uint(0))
+	ffi.SendIDUintUint(enc, sel("setBuffer:offset:atIndex:"), b1, uint(0), uint(1))
+	ffi.SendIDUintUint(enc, sel("setBuffer:offset:atIndex:"), b2, uint(0), uint(2))
+	ffi.SendWords3Words3(enc, sel("dispatchThreadgroups:threadsPerThreadgroup:"), ffi.Words3{F0: 2, F1: 1, F2: 1}, ffi.Words3{F0: 8, F1: 1, F2: 1})
+	ffi.Send(enc, sel("endEncoding"))
+	ffi.Send(cb, sel("commit"))
+	ffi.Send(cb, sel("waitUntilCompleted"))
 	const mtlCommandBufferStatusCompleted = 4
-	if status := objc.Send[uint](cb, sel("status")); status != mtlCommandBufferStatusCompleted {
-		t.Fatalf("Metal compute command status %d: %s", status, GoString(cb.Send(sel("error")).Send(sel("localizedDescription"))))
+	if status := ffi.GetUint(cb, sel("status")); status != mtlCommandBufferStatusCompleted {
+		t.Fatalf("Metal compute command status %d: %s", status, GoString(ffi.GetID(ffi.GetID(cb, sel("error")), sel("localizedDescription"))))
 	}
 
-	gotU := unsafe.Slice((*uint32)(objc.Send[unsafe.Pointer](b0, sel("contents"))), 4)
-	gotI := unsafe.Slice((*int32)(objc.Send[unsafe.Pointer](b1, sel("contents"))), 4)
-	gotInd := unsafe.Slice((*uint32)(objc.Send[unsafe.Pointer](b2, sel("contents"))), 4)
+	gotU := unsafe.Slice((*uint32)(ffi.GetPtr(b0, sel("contents"))), 4)
+	gotI := unsafe.Slice((*int32)(ffi.GetPtr(b1, sel("contents"))), 4)
+	gotInd := unsafe.Slice((*uint32)(ffi.GetPtr(b2, sel("contents"))), 4)
 	if gotU[0] != 99 || gotU[1] != 7 || gotU[2] != 16 {
 		t.Errorf("Metal ubuf = %v, want [99 7 16 0]", gotU)
 	}
@@ -601,21 +596,21 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 	}
 
 	var errObj objc.ID
-	lib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(mslOut.Source), objc.ID(0), unsafe.Pointer(&errObj))
+	lib := ffi.GetIDOfIDIDPtr(mtlDevice, sel("newLibraryWithSource:options:error:"), NSString(mslOut.Source), objc.ID(0), unsafe.Pointer(&errObj))
 	if lib == 0 {
-		t.Fatalf("Metal compile error: %s\n%s", GoString(errObj.Send(sel("localizedDescription"))), mslOut.Source)
+		t.Fatalf("Metal compile error: %s\n%s", GoString(ffi.GetID(errObj, sel("localizedDescription"))), mslOut.Source)
 	}
-	defer lib.Send(selRelease)
-	fn := lib.Send(sel("newFunctionWithName:"), NSString(mslOut.ComputeEntry))
+	defer ffi.Send(lib, selRelease)
+	fn := ffi.GetIDOfID(lib, sel("newFunctionWithName:"), NSString(mslOut.ComputeEntry))
 	if fn == 0 {
 		t.Fatalf("Metal missing compute entry %q", mslOut.ComputeEntry)
 	}
-	defer fn.Send(selRelease)
-	pso := mtlDevice.Send(sel("newComputePipelineStateWithFunction:error:"), fn, unsafe.Pointer(&errObj))
+	defer ffi.Send(fn, selRelease)
+	pso := ffi.GetIDOfIDPtr(mtlDevice, sel("newComputePipelineStateWithFunction:error:"), fn, unsafe.Pointer(&errObj))
 	if pso == 0 {
-		t.Fatalf("Metal compute PSO error: %s", GoString(errObj.Send(sel("localizedDescription"))))
+		t.Fatalf("Metal compute PSO error: %s", GoString(ffi.GetID(errObj, sel("localizedDescription"))))
 	}
-	defer pso.Send(selRelease)
+	defer ffi.Send(pso, selRelease)
 
 	const (
 		dstElems  = 64 // > 16 elements (256 bytes)
@@ -628,18 +623,18 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 	sbufInit := make([]byte, sbufBytes)
 	tinyInit := make([]byte, tinyBytes)
 	mkBuf := func(data []byte) objc.ID {
-		b := mtlDevice.Send(sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&data[0]), uint(len(data)), uint(0))
+		b := ffi.GetIDOfPtrUintUint(mtlDevice, sel("newBufferWithBytes:length:options:"), unsafe.Pointer(&data[0]), uint(len(data)), uint(0))
 		if b == 0 {
 			t.Fatal("Metal newBufferWithBytes failed")
 		}
 		return b
 	}
 	b0 := mkBuf(dstInit)
-	defer b0.Send(selRelease)
+	defer ffi.Send(b0, selRelease)
 	b1 := mkBuf(sbufInit)
-	defer b1.Send(selRelease)
+	defer ffi.Send(b1, selRelease)
 	b2 := mkBuf(tinyInit)
-	defer b2.Send(selRelease)
+	defer ffi.Send(b2, selRelease)
 
 	byteSizes := map[uint32]uint32{
 		0: dstBytes,
@@ -651,24 +646,23 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 		sizes[i] = byteSizes[bs.Binding]
 	}
 
-	cb := mtlQueue.Send(sel("commandBuffer"))
-	enc := cb.Send(sel("computeCommandEncoder"))
-	enc.Send(sel("setComputePipelineState:"), pso)
-	enc.Send(sel("setBuffer:offset:atIndex:"), b0, uint(0), uint(0))
-	enc.Send(sel("setBuffer:offset:atIndex:"), b1, uint(0), uint(1))
-	enc.Send(sel("setBuffer:offset:atIndex:"), b2, uint(0), uint(2))
-	enc.Send(sel("setBytes:length:atIndex:"), unsafe.Pointer(&sizes[0]), uint(len(sizes)*4), uint(mslOut.BufferSizesSlot))
-	type mtlSize struct{ W, H, D uint }
-	enc.Send(sel("dispatchThreadgroups:threadsPerThreadgroup:"), mtlSize{dstElems / 8, 1, 1}, mtlSize{8, 1, 1})
-	enc.Send(sel("endEncoding"))
-	cb.Send(sel("commit"))
-	cb.Send(sel("waitUntilCompleted"))
+	cb := ffi.GetID(mtlQueue, sel("commandBuffer"))
+	enc := ffi.GetID(cb, sel("computeCommandEncoder"))
+	ffi.SendID(enc, sel("setComputePipelineState:"), pso)
+	ffi.SendIDUintUint(enc, sel("setBuffer:offset:atIndex:"), b0, uint(0), uint(0))
+	ffi.SendIDUintUint(enc, sel("setBuffer:offset:atIndex:"), b1, uint(0), uint(1))
+	ffi.SendIDUintUint(enc, sel("setBuffer:offset:atIndex:"), b2, uint(0), uint(2))
+	ffi.SendPtrUintUint(enc, sel("setBytes:length:atIndex:"), unsafe.Pointer(&sizes[0]), uint(len(sizes)*4), uint(mslOut.BufferSizesSlot))
+	ffi.SendWords3Words3(enc, sel("dispatchThreadgroups:threadsPerThreadgroup:"), ffi.Words3{F0: uint64(dstElems / 8), F1: 1, F2: 1}, ffi.Words3{F0: 8, F1: 1, F2: 1})
+	ffi.Send(enc, sel("endEncoding"))
+	ffi.Send(cb, sel("commit"))
+	ffi.Send(cb, sel("waitUntilCompleted"))
 	const mtlCommandBufferStatusCompleted = 4
-	if status := objc.Send[uint](cb, sel("status")); status != mtlCommandBufferStatusCompleted {
-		t.Fatalf("Metal compute command status %d: %s", status, GoString(cb.Send(sel("error")).Send(sel("localizedDescription"))))
+	if status := ffi.GetUint(cb, sel("status")); status != mtlCommandBufferStatusCompleted {
+		t.Fatalf("Metal compute command status %d: %s", status, GoString(ffi.GetID(ffi.GetID(cb, sel("error")), sel("localizedDescription"))))
 	}
 
-	gotDst := unsafe.Slice((*uint32)(objc.Send[unsafe.Pointer](b0, sel("contents"))), dstElems)
+	gotDst := unsafe.Slice((*uint32)(ffi.GetPtr(b0, sel("contents"))), dstElems)
 	for i := range dstElems {
 		want := uint32(dstElems + i)
 		if gotDst[i] != want {
@@ -676,11 +670,11 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 		}
 	}
 
-	sbufWords := unsafe.Slice((*uint32)(objc.Send[unsafe.Pointer](b1, sel("contents"))), sbufBytes/4)
+	sbufWords := unsafe.Slice((*uint32)(ffi.GetPtr(b1, sel("contents"))), sbufBytes/4)
 	if sbufWords[0] != itemElems {
 		t.Fatalf("sbuf.count = %d, want %d", sbufWords[0], itemElems)
 	}
-	sbufFloats := unsafe.Slice((*float32)(objc.Send[unsafe.Pointer](b1, sel("contents"))), sbufBytes/4)
+	sbufFloats := unsafe.Slice((*float32)(ffi.GetPtr(b1, sel("contents"))), sbufBytes/4)
 	if got := sbufFloats[4]; got != 0 {
 		t.Fatalf("sbuf.items[0].x (tiny underflow guard) = %v, want 0", got)
 	}
@@ -735,16 +729,16 @@ fn half() -> f32 {
 		t.Fatalf("msl.CompilePipeline: %v", err)
 	}
 	var errObj objc.ID
-	lib := mtlDevice.Send(sel("newLibraryWithSource:options:error:"), NSString(out.Source), objc.ID(0), unsafe.Pointer(&errObj))
+	lib := ffi.GetIDOfIDIDPtr(mtlDevice, sel("newLibraryWithSource:options:error:"), NSString(out.Source), objc.ID(0), unsafe.Pointer(&errObj))
 	if lib == 0 {
-		t.Fatalf("Metal compile error: %s\n%s", GoString(errObj.Send(sel("localizedDescription"))), out.Source)
+		t.Fatalf("Metal compile error: %s\n%s", GoString(ffi.GetID(errObj, sel("localizedDescription"))), out.Source)
 	}
-	defer lib.Send(selRelease)
+	defer ffi.Send(lib, selRelease)
 	for _, entry := range []string{out.VertexEntry, out.FragmentEntry} {
-		fn := lib.Send(sel("newFunctionWithName:"), NSString(entry))
+		fn := ffi.GetIDOfID(lib, sel("newFunctionWithName:"), NSString(entry))
 		if fn == 0 {
 			t.Fatalf("Metal library has no %q", entry)
 		}
-		fn.Send(selRelease)
+		ffi.Send(fn, selRelease)
 	}
 }

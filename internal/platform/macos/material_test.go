@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // AppKit uses the window's active appearance for both its chrome and its
@@ -24,27 +25,26 @@ func TestLiquidGlassNativeInactiveAppearance(t *testing.T) {
 		if glassClass == 0 {
 			t.Skip("NSGlassEffectView requires macOS 26 or later")
 		}
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
-		host := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 200, 120), uint(styleTitled|styleClosable), uint(2), false)
-		host.Send(sel("setReleasedWhenClosed:"), false)
-		defer host.Send(selRelease)
-		defer host.Send(sel("close"))
+		host := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 200, 120), uint(styleTitled|styleClosable), uint(2), false)
+		ffi.SendBool(host, sel("setReleasedWhenClosed:"), false)
+		defer ffi.Send(host, selRelease)
+		defer ffi.Send(host, sel("close"))
 		active := sel("_hasActiveAppearance")
 		for _, selector := range []objc.SEL{active, sel("_setForceMainAppearance:")} {
-			if !objc.Send[bool](host, sel("respondsToSelector:"), selector) {
+			if !ffi.GetBoolOfSel(host, sel("respondsToSelector:"), selector) {
 				t.Skip("AppKit does not expose the active appearance selectors")
 			}
 		}
-		hostWasActive := objc.Send[bool](host, active)
+		hostWasActive := ffi.GetBool(host, active)
 		glass := func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{Width: core.Pt(80), Height: core.Pt(48), GlassEffect: core.GlassRegular}}
 		}
 		hasGlass := func(s *surface) bool {
 			for _, v := range s.views {
-				if v != nil && v.backdrop != 0 && objc.Send[bool](v.backdrop, sel("isKindOfClass:"), glassClass) {
+				if v != nil && v.backdrop != 0 && ffi.GetBoolOfClass(v.backdrop, sel("isKindOfClass:"), glassClass) {
 					return true
 				}
 			}
@@ -52,7 +52,7 @@ func TestLiquidGlassNativeInactiveAppearance(t *testing.T) {
 		}
 		embedded := NewView(glass, Options{})
 		defer embedded.Close()
-		host.Send(sel("setContentView:"), objc.ID(embedded.Handle()))
+		ffi.SendID(host, sel("setContentView:"), objc.ID(embedded.Handle()))
 
 		const mainTitle, optedOutTitle, defaultTitle = "Glass main", "Glass opt-out", "Glass default"
 		previousOwn, previousDir, previousID, previousCache := own, macDownloadDir, macDownloadID, macCacheDir
@@ -75,7 +75,7 @@ func TestLiquidGlassNativeInactiveAppearance(t *testing.T) {
 		if !panelTestPump(func() bool {
 			for s := range surfaces {
 				if s.windowOwner == owner && s.window != 0 && hasGlass(s) {
-					windows[apple.GoString(s.window.Send(sel("title")))] = s.window
+					windows[apple.GoString(ffi.GetID(s.window, sel("title")))] = s.window
 				}
 			}
 			return len(windows) == 3 && hasGlass(embedded.s)
@@ -84,13 +84,13 @@ func TestLiquidGlassNativeInactiveAppearance(t *testing.T) {
 		}
 		check := func(w objc.ID, label string, wantActive bool) {
 			t.Helper()
-			if w == 0 || w.Send(sel("standardWindowButton:"), uint(0)) == 0 {
+			if w == 0 || ffi.GetIDOfUint(w, sel("standardWindowButton:"), uint(0)) == 0 {
 				t.Fatalf("%s is missing its native close button", label)
 			}
-			if objc.Send[bool](w, sel("isKeyWindow")) || objc.Send[bool](w, sel("isMainWindow")) {
+			if ffi.GetBool(w, sel("isKeyWindow")) || ffi.GetBool(w, sel("isMainWindow")) {
 				t.Fatalf("%s took focus", label)
 			}
-			if got := objc.Send[bool](w, active); got != wantActive {
+			if got := ffi.GetBool(w, active); got != wantActive {
 				t.Errorf("%s active appearance = %t, want %t", label, got, wantActive)
 			}
 		}
@@ -202,10 +202,10 @@ func TestABareBackdropBlurFollowsItsRadius(t *testing.T) {
 
 func aBareBackdropBlurFollowsItsRadius(t *testing.T) {
 	loadAppKit()
-	native := objc.ID(classView).Send(selNew)
-	defer native.Send(selRelease)
-	native.Send(selSetWantsLayer, true)
-	native.Send(selSetFrame, apple.Rect(0, 0, 200, 120))
+	native := ffi.GetID(objc.ID(classView), selNew)
+	defer ffi.Send(native, selRelease)
+	ffi.SendBool(native, selSetWantsLayer, true)
+	ffi.SendRect(native, selSetFrame, apple.Rect(0, 0, 200, 120))
 	v := &view{kind: driver.KindView, native: native, content: native, surface: &surface{}}
 	views[native] = v
 	defer delete(views, native)
@@ -219,17 +219,17 @@ func aBareBackdropBlurFollowsItsRadius(t *testing.T) {
 		v.styleLayer(&vs, 0)
 	}
 	isA := func(o objc.ID, class objc.Class) bool {
-		return o != 0 && objc.Send[bool](o, sel("isKindOfClass:"), class)
+		return o != 0 && ffi.GetBoolOfClass(o, sel("isKindOfClass:"), class)
 	}
 	radius := func() float64 {
-		filters := v.backdropLayer.Send(sel("filters"))
-		if apple.Msg(filters, selCount) != 1 {
+		filters := ffi.GetID(v.backdropLayer, sel("filters"))
+		if ffi.GetUintptr(filters, selCount) != 1 {
 			return -1
 		}
-		f := filters.Send(selObjectAtIndex, uint(0))
-		return objc.Send[float64](f.Send(sel("valueForKey:"), apple.NSString("inputRadius")), sel("doubleValue"))
+		f := ffi.GetIDOfUint(filters, selObjectAtIndex, uint(0))
+		return ffi.GetFloat(ffi.GetIDOfID(f, sel("valueForKey:"), apple.NSString("inputRadius")), sel("doubleValue"))
 	}
-	ownBackground := func() bool { return native.Send(selLayer).Send(sel("backgroundColor")) != 0 }
+	ownBackground := func() bool { return ffi.GetID(ffi.GetID(native, selLayer), sel("backgroundColor")) != 0 }
 
 	apply(6, driver.BackdropUltraThin)
 	if !isA(v.backdrop, classOverlay) || !isA(v.backdropLayer, apple.Class("CABackdropLayer")) {
@@ -238,16 +238,16 @@ func aBareBackdropBlurFollowsItsRadius(t *testing.T) {
 	if got := radius(); got != 6 {
 		t.Fatalf("a blur of 6 blurs by %v", got)
 	}
-	if got := v.backdrop.Send(sel("hitTest:"), apple.CGPoint{X: 100, Y: 60}); got != 0 {
+	if got := ffi.GetIDOfPoint(v.backdrop, sel("hitTest:"), apple.CGPoint{X: 100, Y: 60}); got != 0 {
 		t.Fatalf("the blur took the pointer: %v", got)
 	}
 	if ownBackground() {
 		t.Fatal("the view's own layer draws its background under the blur, which blurs it and shows it twice")
 	}
-	if v.tint == 0 || v.tint.Send(selLayer).Send(sel("backgroundColor")) == 0 {
+	if v.tint == 0 || ffi.GetID(ffi.GetID(v.tint, selLayer), sel("backgroundColor")) == 0 {
 		t.Fatal("the background is not drawn over the blur")
 	}
-	if got, want := objc.Send[apple.CGRect](v.backdropLayer, selFrame), objc.Send[apple.CGRect](v.backdrop, selBounds); got != want {
+	if got, want := ffi.GetRect(v.backdropLayer, selFrame), ffi.GetRect(v.backdrop, selBounds); got != want {
 		t.Fatalf("the blur's layer is at %v, want the holder's bounds %v", got, want)
 	}
 
@@ -285,29 +285,29 @@ func TestBackdropColorFiltersChangeWhatIsBehind(t *testing.T) {
 
 func backdropColorFiltersChangeWhatIsBehind(t *testing.T) {
 	loadAppKit()
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-	defer pool.Send(sel("drain"))
-	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(200, 200, 200, 100), uint(0), uint(2), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+	defer ffi.Send(pool, sel("drain"))
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(200, 200, 200, 100), uint(0), uint(2), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 	defer func() {
-		window.Send(sel("close"))
-		window.Send(selRelease)
+		ffi.Send(window, sel("close"))
+		ffi.Send(window, selRelease)
 	}()
-	root := window.Send(sel("contentView"))
-	root.Send(selSetWantsLayer, true)
+	root := ffi.GetID(window, sel("contentView"))
+	ffi.SendBool(root, selSetWantsLayer, true)
 	red := apple.CGColor(driver.RGB(0xff0000))
 	defer apple.Release(red)
-	root.Send(selLayer).Send(sel("setBackgroundColor:"), red)
-	native := objc.ID(classView).Send(selNew)
-	native.Send(selSetWantsLayer, true)
-	native.Send(selSetFrame, apple.Rect(100, 0, 100, 100))
-	root.Send(selAddSubview, native)
-	native.Send(selRelease)
+	ffi.SendUintptr(ffi.GetID(root, selLayer), sel("setBackgroundColor:"), red)
+	native := ffi.GetID(objc.ID(classView), selNew)
+	ffi.SendBool(native, selSetWantsLayer, true)
+	ffi.SendRect(native, selSetFrame, apple.Rect(100, 0, 100, 100))
+	ffi.SendID(root, selAddSubview, native)
+	ffi.Send(native, selRelease)
 	v := &view{kind: driver.KindView, native: native, content: native, surface: &surface{window: window}}
 	views[native] = v
 	defer delete(views, native)
 	defer v.setBackdrop(&driver.ViewStyle{})
-	window.Send(sel("orderFrontRegardless"))
+	ffi.Send(window, sel("orderFrontRegardless"))
 
 	// shown applies filters and returns the colors composited behind the plain left half and the filtered right half, ok false when WindowServer gives no picture of the window.
 	shown := func(m driver.BackdropMaterial, filters ...driver.Filter) (left, right color.RGBA, ok bool) {
@@ -316,7 +316,7 @@ func backdropColorFiltersChangeWhatIsBehind(t *testing.T) {
 		v.setBackdrop(&vs)
 		v.styleLayer(&vs, 0)
 		for range 20 {
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05))
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.05))
 		}
 		img := captureView(root)
 		if img == nil {
@@ -342,7 +342,7 @@ func backdropColorFiltersChangeWhatIsBehind(t *testing.T) {
 	if _, right, _ := shown(driver.BackdropUltraThin, driver.Filter{Kind: driver.FilterBlur, Amount: 8}, driver.Filter{Kind: driver.FilterSaturate, Amount: 0}); absDiff(right.R, right.G) > 30 || absDiff(right.G, right.B) > 30 {
 		t.Errorf("blur(8) saturate(0) over red shows %v, want a grey", right)
 	}
-	if _, right, _ := shown(driver.BackdropThin, driver.Filter{Kind: driver.FilterBrightness, Amount: 0.5}); !objc.Send[bool](v.backdrop, sel("isKindOfClass:"), classOverlay) || int(right.R) > int(left.R)*3/4 {
+	if _, right, _ := shown(driver.BackdropThin, driver.Filter{Kind: driver.FilterBrightness, Amount: 0.5}); !ffi.GetBoolOfClass(v.backdrop, sel("isKindOfClass:"), classOverlay) || int(right.R) > int(left.R)*3/4 {
 		t.Errorf("brightness(0.5) with a named material shows %v in %v, want the darker red of a CABackdropLayer", right, v.backdrop)
 	}
 	if left, right, _ := shown(driver.BackdropUltraThin); v.backdrop != 0 || absDiff(left.R, right.R) > 10 || absDiff(left.G, right.G) > 10 {
@@ -364,22 +364,22 @@ func TestMaterialsBlendBehindATransparentPanel(t *testing.T) {
 
 func materialsBlendBehindATransparentPanel(t *testing.T) {
 	loadAppKit()
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-	defer pool.Send(sel("drain"))
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+	defer ffi.Send(pool, sel("drain"))
 	panel := newPanel(driver.SurfaceConfig{Kind: driver.SurfacePanel, Width: 240, Height: 160, Transparent: true}, false)
-	panel.Send(sel("setReleasedWhenClosed:"), false)
+	ffi.SendBool(panel, sel("setReleasedWhenClosed:"), false)
 	defer func() {
-		panel.Send(sel("close"))
-		panel.Send(selRelease)
+		ffi.Send(panel, sel("close"))
+		ffi.Send(panel, selRelease)
 	}()
-	panel.Send(sel("setFrameOrigin:"), apple.CGPoint{X: 240, Y: 240})
-	root := panel.Send(sel("contentView"))
-	root.Send(selSetWantsLayer, true)
-	native := objc.ID(classView).Send(selNew)
-	native.Send(selSetWantsLayer, true)
-	native.Send(selSetFrame, apple.Rect(20, 20, 200, 120))
-	root.Send(selAddSubview, native)
-	native.Send(selRelease)
+	ffi.SendPoint(panel, sel("setFrameOrigin:"), apple.CGPoint{X: 240, Y: 240})
+	root := ffi.GetID(panel, sel("contentView"))
+	ffi.SendBool(root, selSetWantsLayer, true)
+	native := ffi.GetID(objc.ID(classView), selNew)
+	ffi.SendBool(native, selSetWantsLayer, true)
+	ffi.SendRect(native, selSetFrame, apple.Rect(20, 20, 200, 120))
+	ffi.SendID(root, selAddSubview, native)
+	ffi.Send(native, selRelease)
 	s := &surface{window: panel, transparent: true}
 	v := &view{kind: driver.KindView, native: native, content: native, surface: s}
 	s.views = []*view{nil, v}
@@ -394,22 +394,22 @@ func materialsBlendBehindATransparentPanel(t *testing.T) {
 		v.setBackdrop(&vs)
 		v.styleLayer(&vs, 0)
 	}
-	mask := func() objc.ID { return v.backdrop.Send(sel("maskImage")) }
-	maskSide := func() float64 { return objc.Send[apple.CGSize](mask(), sel("size")).Width }
+	mask := func() objc.ID { return ffi.GetID(v.backdrop, sel("maskImage")) }
+	maskSide := func() float64 { return ffi.GetSize(mask(), sel("size")).Width }
 	apply(16)
-	if !objc.Send[bool](v.backdrop, sel("isKindOfClass:"), classMaterial) {
+	if !ffi.GetBoolOfClass(v.backdrop, sel("isKindOfClass:"), classMaterial) {
 		t.Fatalf("a material's backdrop is %v, want an NSVisualEffectView", v.backdrop)
 	}
-	if mode := objc.Send[int](v.backdrop, sel("blendingMode")); mode != blendingBehindWindow {
+	if mode := ffi.GetInt(v.backdrop, sel("blendingMode")); mode != blendingBehindWindow {
 		t.Errorf("a material in a transparent panel blends in mode %d, want behind the window (%d)", mode, blendingBehindWindow)
 	}
 	if mask() == 0 || maskSide() != 33 {
 		t.Fatalf("a material of radius 16 behind the window has mask %v, want a stretchable 33-point rounded square", mask())
 	}
 
-	panel.Send(sel("orderFrontRegardless"))
+	ffi.Send(panel, sel("orderFrontRegardless"))
 	for range 20 {
-		objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05))
+		ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.05))
 	}
 	if img := captureView(native); img == nil {
 		t.Log("WindowServer gives no picture of the panel here, so its corners' pixels are not checked")
@@ -428,12 +428,12 @@ func materialsBlendBehindATransparentPanel(t *testing.T) {
 	}
 
 	// A pill's radius is clamped to half its height, as the layer's is, and follows the frame as it changes.
-	native.Send(selSetFrame, apple.Rect(20, 20, 200, 40))
+	ffi.SendRect(native, selSetFrame, apple.Rect(20, 20, 200, 40))
 	apply(999)
 	if maskSide() != 41 {
 		t.Errorf("a 200x40 pill of radius 999 has a mask %v points wide, want 41", maskSide())
 	}
-	native.Send(selSetFrame, apple.Rect(20, 20, 200, 24))
+	ffi.SendRect(native, selSetFrame, apple.Rect(20, 20, 200, 24))
 	v.fitBackdrop(v.viewStyle())
 	if maskSide() != 25 {
 		t.Errorf("a pill shrunk to 24 points high keeps a mask %v points wide, want 25", maskSide())
@@ -441,7 +441,7 @@ func materialsBlendBehindATransparentPanel(t *testing.T) {
 
 	s.transparent = false
 	s.reblend()
-	if mode := objc.Send[int](v.backdrop, sel("blendingMode")); mode != blendingWithinWindow || mask() != 0 {
+	if mode := ffi.GetInt(v.backdrop, sel("blendingMode")); mode != blendingWithinWindow || mask() != 0 {
 		t.Errorf("a window framed again blends its material in mode %d with mask %v, want within the window (%d) with none", mode, mask(), blendingWithinWindow)
 	}
 }
@@ -461,15 +461,14 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 	if apple.Class("NSGlassEffectView") == 0 {
 		t.Skip("NSGlassEffectView requires macOS 26 or later")
 	}
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-	defer pool.Send(sel("drain"))
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+	defer ffi.Send(pool, sel("drain"))
 
-	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(100, 100, 300, 200), uint(0), uint(2), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(100, 100, 300, 200), uint(0), uint(2), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 	defer func() {
-		window.Send(sel("close"))
-		window.Send(selRelease)
+		ffi.Send(window, sel("close"))
+		ffi.Send(window, selRelease)
 	}()
 
 	var (
@@ -524,8 +523,8 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 	}, Options{Width: 300, Height: 200})
 	defer ev.Close()
 
-	window.Send(sel("setContentView:"), objc.ID(ev.Handle()))
-	window.Send(sel("orderFrontRegardless"))
+	ffi.SendID(window, sel("setContentView:"), objc.ID(ev.Handle()))
+	ffi.Send(window, sel("orderFrontRegardless"))
 
 	pump := func(cond func() bool) {
 		deadline := time.Now().Add(3 * time.Second)
@@ -533,8 +532,7 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 			if cond() {
 				return
 			}
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(
-				sel("runUntilDate:"), objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.01))
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.01))
 		}
 	}
 	findView := func(id string) *view {
@@ -560,11 +558,11 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 
 	rootNative := ev.s.native
 	hitAt := func(x, y float64) objc.ID {
-		p := objc.Send[apple.CGPoint](rootNative.Send(selSuperview), sel("convertPoint:fromView:"), apple.CGPoint{X: x, Y: y}, rootNative)
-		return rootNative.Send(sel("hitTest:"), p)
+		p := ffi.GetPointOfPointID(ffi.GetID(rootNative, selSuperview), sel("convertPoint:fromView:"), apple.CGPoint{X: x, Y: y}, rootNative)
+		return ffi.GetIDOfPoint(rootNative, sel("hitTest:"), p)
 	}
 
-	if !objc.Send[bool](glassView.backdrop, sel("respondsToSelector:"), selSetEffectIsInteractive) {
+	if !ffi.GetBoolOfSel(glassView.backdrop, sel("respondsToSelector:"), selSetEffectIsInteractive) {
 		if glassView.glassInteractive {
 			t.Fatal("glassInteractive should remain false when setEffectIsInteractive: is unavailable")
 		}
@@ -574,13 +572,13 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 		t.Skip("NSGlassEffectView.setEffectIsInteractive: requires macOS 27 or later")
 	}
 
-	if !objc.Send[bool](glassView.backdrop, sel("effectIsInteractive")) {
+	if !ffi.GetBool(glassView.backdrop, sel("effectIsInteractive")) {
 		t.Fatal("NSGlassEffectView.effectIsInteractive = false, want true")
 	}
-	if !objc.Send[bool](glassView.glassContent, sel("acceptsFirstMouse:"), objc.ID(0)) {
+	if !ffi.GetBoolOfID(glassView.glassContent, sel("acceptsFirstMouse:"), objc.ID(0)) {
 		t.Fatal("glassContent.acceptsFirstMouse: = false, want true")
 	}
-	if objc.Send[bool](glassView.glassContent, sel("mouseDownCanMoveWindow")) {
+	if ffi.GetBool(glassView.glassContent, sel("mouseDownCanMoveWindow")) {
 		t.Fatal("glassContent.mouseDownCanMoveWindow = true, want false")
 	}
 
@@ -597,14 +595,14 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 		if got != glassView.glassContent {
 			t.Fatalf("hitTest(%s) = %v, want glassContent %v", pt.name, got, glassView.glassContent)
 		}
-		if !objc.Send[bool](got, sel("isDescendantOf:"), glassView.backdrop) {
+		if !ffi.GetBoolOfID(got, sel("isDescendantOf:"), glassView.backdrop) {
 			t.Fatalf("hitTest(%s) = %v is not a descendant of NSGlassEffectView %v", pt.name, got, glassView.backdrop)
 		}
 	}
 
 	// Responder chain from glassContent must reach glassView.native.
 	reaches := false
-	for r := glassView.glassContent; r != 0; r = r.Send(sel("nextResponder")) {
+	for r := glassView.glassContent; r != 0; r = ffi.GetID(r, sel("nextResponder")) {
 		if r == glassView.native {
 			reaches = true
 			break
@@ -623,15 +621,13 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 	// Send real leftMouseDown + leftMouseUp events through NSWindow to verify
 	// OnPress fires for glassView (bare glass + label) and for childBtn.
 	sendClick := func(x, y float64) {
-		winPt := objc.Send[apple.CGPoint](rootNative, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
-		wn := objc.Send[int](window, sel("windowNumber"))
+		winPt := ffi.GetPointOfPointID(rootNative, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
+		wn := ffi.GetInt(window, sel("windowNumber"))
 		mk := func(kind uint) objc.ID {
-			return objc.ID(apple.Class("NSEvent")).Send(
-				sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-				kind, winPt, uint(0), 0.0, wn, objc.ID(0), 1, 1, float32(1))
+			return ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(objc.ID(apple.Class("NSEvent")), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), kind, winPt, uint(0), 0.0, wn, objc.ID(0), 1, 1, float32(1))
 		}
-		window.Send(sel("sendEvent:"), mk(evLeftDown))
-		window.Send(sel("sendEvent:"), mk(evLeftUp))
+		ffi.SendID(window, sel("sendEvent:"), mk(evLeftDown))
+		ffi.SendID(window, sel("sendEvent:"), mk(evLeftUp))
 	}
 
 	sendClick(70, 100)
@@ -655,7 +651,7 @@ func interactiveLiquidGlassRoutesPresses(t *testing.T) {
 	// Turning GlassInteractive off restores effectIsInteractive=false and normal hitTest.
 	scope.Post(func() { interSig.Set(false) })
 	pump(func() bool { return !glassView.glassInteractive })
-	if objc.Send[bool](glassView.backdrop, sel("effectIsInteractive")) {
+	if ffi.GetBool(glassView.backdrop, sel("effectIsInteractive")) {
 		t.Fatal("NSGlassEffectView.effectIsInteractive stayed true after disabling")
 	}
 	if got := hitAt(70, 100); got != glassView.native {
@@ -683,21 +679,21 @@ func TestInteractiveGlassAnswersChildPresses(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		glass := objc.ID(apple.Class("NSGlassEffectView"))
-		if glass == 0 || !objc.Send[bool](glass, sel("instancesRespondToSelector:"), selSetEffectIsInteractive) {
+		if glass == 0 || !ffi.GetBoolOfSel(glass, sel("instancesRespondToSelector:"), selSetEffectIsInteractive) {
 			t.Skip("Liquid Glass answers presses from macOS 27")
 		}
 		s := &surface{}
 		makeView := func(parent *view, f driver.Bounds) *view {
-			n := objc.ID(classView).Send(selNew)
-			n.Send(selSetWantsLayer, true)
+			n := ffi.GetID(objc.ID(classView), selNew)
+			ffi.SendBool(n, selSetWantsLayer, true)
 			v := &view{native: n, content: n, surface: s, kind: driver.KindView, up: parent, frame: f, framed: true,
 				style: &driver.ViewStyle{Opacity: 1}}
 			views[n] = v
-			n.Send(selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y), float64(f.Size.Width), float64(f.Size.Height)))
+			ffi.SendRect(n, selSetFrame, apple.Rect(float64(f.Origin.X), float64(f.Origin.Y), float64(f.Size.Width), float64(f.Size.Height)))
 			if parent != nil {
-				parent.childHost().Send(selAddSubview, n)
+				ffi.SendID(parent.childHost(), selAddSubview, n)
 			}
-			t.Cleanup(func() { onMain(func() { delete(views, n); n.Send(selRelease) }) })
+			t.Cleanup(func() { onMain(func() { delete(views, n); ffi.Send(n, selRelease) }) })
 			return v
 		}
 		root := makeView(nil, driver.Bounds{Size: driver.Size{Width: 400, Height: 400}})
@@ -707,13 +703,13 @@ func TestInteractiveGlassAnswersChildPresses(t *testing.T) {
 		child.events = driver.EventMask(1) << driver.EventPress
 		onButton, onChild := apple.CGPoint{X: 130, Y: 130}, apple.CGPoint{X: 270, Y: 130}
 		hit := func(p apple.CGPoint) objc.ID { return hitView(root, root.native, p, false) }
-		interactive := func() bool { return objc.Send[bool](button.backdrop, sel("effectIsInteractive")) }
+		interactive := func() bool { return ffi.GetBool(button.backdrop, sel("effectIsInteractive")) }
 		inGlass := func(n objc.ID) bool {
-			return n != 0 && objc.Send[bool](n, sel("isDescendantOf:"), button.backdrop.Send(sel("contentView")))
+			return n != 0 && ffi.GetBoolOfID(n, sel("isDescendantOf:"), ffi.GetID(button.backdrop, sel("contentView")))
 		}
 		childFrame := func() apple.CGRect {
-			bounds := objc.Send[apple.CGRect](child.native, selBounds)
-			return objc.Send[apple.CGRect](child.native, sel("convertRect:toView:"), bounds, root.native)
+			bounds := ffi.GetRect(child.native, selBounds)
+			return ffi.GetRectOfRectID(child.native, sel("convertRect:toView:"), bounds, root.native)
 		}
 		before := childFrame()
 
@@ -731,7 +727,7 @@ func TestInteractiveGlassAnswersChildPresses(t *testing.T) {
 
 		vs.Clip = true
 		button.setBackdrop(&vs)
-		root.native.Send(sel("layoutSubtreeIfNeeded"))
+		ffi.Send(root.native, sel("layoutSubtreeIfNeeded"))
 		if !interactive() {
 			t.Fatal("the glass does not answer presses")
 		}
@@ -784,7 +780,7 @@ func TestInteractiveGlassAnswersChildPresses(t *testing.T) {
 		if got := hit(onChild); got != child.native {
 			t.Fatalf("with its glass gone the child's press goes to %v, want the child %v", got, child.native)
 		}
-		if objc.Send[objc.ID](child.native, selSuperview) != button.native {
+		if ffi.GetID(child.native, selSuperview) != button.native {
 			t.Fatal("the child went with the glass")
 		}
 	})

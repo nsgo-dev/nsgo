@@ -12,6 +12,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Native touch injection for the watchOS simulator. Under SwiftUI on the
@@ -73,17 +74,17 @@ func watchResponds(obj objc.ID, selName string) bool {
 	if obj == 0 {
 		return false
 	}
-	return objc.Send[bool](obj, objc.RegisterName("respondsToSelector:"), objc.RegisterName(selName))
+	return ffi.GetBoolOfSel(obj, ffi.RegisterName("respondsToSelector:"), ffi.RegisterName(selName))
 }
 
 func watchWindowContext(w objc.ID) uint32 {
 	if !watchResponds(w, "_contextId") {
 		return 0
 	}
-	if watchResponds(w, "isHidden") && objc.Send[bool](w, objc.RegisterName("isHidden")) {
+	if watchResponds(w, "isHidden") && ffi.GetBool(w, ffi.RegisterName("isHidden")) {
 		return 0
 	}
-	return objc.Send[uint32](w, objc.RegisterName("_contextId"))
+	return uint32(ffi.GetUint(w, ffi.RegisterName("_contextId")))
 }
 
 // watchHostWindowTarget returns the shared UIApplication and the active
@@ -94,24 +95,24 @@ func watchHostWindowTarget() (app objc.ID, contextID uint32) {
 	if cls == 0 {
 		return 0, 0
 	}
-	app = objc.ID(cls).Send(objc.RegisterName("sharedApplication"))
+	app = ffi.GetID(objc.ID(cls), ffi.RegisterName("sharedApplication"))
 	if !watchResponds(app, "_enqueueHIDEvent:") {
 		return 0, 0
 	}
 	if watchResponds(app, "connectedScenes") {
-		scenes := app.Send(objc.RegisterName("connectedScenes"))
+		scenes := ffi.GetID(app, ffi.RegisterName("connectedScenes"))
 		apple.ForEach(scenes, func(scene objc.ID) {
 			if contextID != 0 {
 				return
 			}
 			if watchResponds(scene, "keyWindow") {
-				if ctx := watchWindowContext(scene.Send(objc.RegisterName("keyWindow"))); ctx != 0 {
+				if ctx := watchWindowContext(ffi.GetID(scene, ffi.RegisterName("keyWindow"))); ctx != 0 {
 					contextID = ctx
 					return
 				}
 			}
 			if watchResponds(scene, "windows") {
-				apple.ForEach(scene.Send(objc.RegisterName("windows")), func(w objc.ID) {
+				apple.ForEach(ffi.GetID(scene, ffi.RegisterName("windows")), func(w objc.ID) {
 					if contextID == 0 {
 						contextID = watchWindowContext(w)
 					}
@@ -120,10 +121,10 @@ func watchHostWindowTarget() (app objc.ID, contextID uint32) {
 		})
 	}
 	if contextID == 0 && watchResponds(app, "keyWindow") {
-		contextID = watchWindowContext(app.Send(objc.RegisterName("keyWindow")))
+		contextID = watchWindowContext(ffi.GetID(app, ffi.RegisterName("keyWindow")))
 	}
 	if contextID == 0 && watchResponds(app, "windows") {
-		apple.ForEach(app.Send(objc.RegisterName("windows")), func(w objc.ID) {
+		apple.ForEach(ffi.GetID(app, ffi.RegisterName("windows")), func(w objc.ID) {
 			if contextID == 0 {
 				contextID = watchWindowContext(w)
 			}
@@ -181,7 +182,7 @@ func postWatchHIDTouchOnMain(p driver.Point, ph watchHIDPhase) bool {
 
 	watchHIDSetSender(hand, watchHIDTestSenderID)
 	watchBKSDigitizer(hand, ctxID, 0, 0, 0, 0, 0)
-	app.Send(objc.RegisterName("_enqueueHIDEvent:"), hand)
+	ffi.SendUintptr(app, ffi.RegisterName("_enqueueHIDEvent:"), hand)
 	apple.Release(hand)
 	return true
 }

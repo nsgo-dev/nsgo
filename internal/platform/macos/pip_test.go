@@ -14,6 +14,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 )
 
@@ -41,7 +42,7 @@ func TestVideoPictureInPicture(t *testing.T) {
 		_, err := purego.Dlopen("/System/Library/Frameworks/AVKit.framework/AVKit", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 		if err == nil {
 			class := apple.Class("AVPictureInPictureController")
-			available = class != 0 && objc.Send[bool](objc.ID(class), apple.Sel("isPictureInPictureSupported"))
+			available = class != 0 && ffi.GetBool(objc.ID(class), apple.Sel("isPictureInPictureSupported"))
 		}
 	})
 	if !available {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 	"github.com/nsgo-dev/nsgo/internal/shaderir/msl"
@@ -283,11 +284,11 @@ func (p *gpuPipeline) slotsFor(group uint32) []gpuBindingSlot {
 }
 
 func (p *gpuPipeline) release() {
-	p.vertex.Send(selRelease)
-	p.fragment.Send(selRelease)
-	p.depthState.Send(selRelease)
+	ffi.Send(p.vertex, selRelease)
+	ffi.Send(p.fragment, selRelease)
+	ffi.Send(p.depthState, selRelease)
 	for _, s := range p.states {
-		s.Send(selRelease)
+		ffi.Send(s, selRelease)
 	}
 }
 
@@ -297,24 +298,24 @@ func NewGPULayer(cfg driver.GPUViewConfig, emit func(*driver.GPUEvent)) *GPULaye
 	if dev == 0 {
 		return nil
 	}
-	queue := dev.Send(sel("newCommandQueue"))
+	queue := ffi.GetID(dev, sel("newCommandQueue"))
 	if queue == 0 {
-		dev.Send(selRelease)
+		ffi.Send(dev, selRelease)
 		return nil
 	}
 	format, colorSpace, cgSpace, edr := resolveAppleGPUSurface(cfg)
 	if cfg.SampleCount != 4 {
 		cfg.SampleCount = 1
 	}
-	layer := objc.ID(Class("CAMetalLayer")).Send(selNew)
-	layer.Send(sel("setDevice:"), dev)
-	layer.Send(sel("setPixelFormat:"), gpuPixelFormat(format))
+	layer := ffi.GetID(objc.ID(Class("CAMetalLayer")), selNew)
+	ffi.SendID(layer, sel("setDevice:"), dev)
+	ffi.SendUint(layer, sel("setPixelFormat:"), gpuPixelFormat(format))
 	// A presenting frame copies the surface into the drawable.
-	layer.Send(sel("setFramebufferOnly:"), false)
-	layer.Send(sel("setOpaque:"), false)
-	layer.Send(sel("setColorspace:"), cgSpace)
-	if edr && objc.Send[bool](layer, sel("respondsToSelector:"), sel("setWantsExtendedDynamicRangeContent:")) {
-		layer.Send(sel("setWantsExtendedDynamicRangeContent:"), true)
+	ffi.SendBool(layer, sel("setFramebufferOnly:"), false)
+	ffi.SendBool(layer, sel("setOpaque:"), false)
+	ffi.SendUintptr(layer, sel("setColorspace:"), cgSpace)
+	if edr && ffi.GetBoolOfSel(layer, sel("respondsToSelector:"), sel("setWantsExtendedDynamicRangeContent:")) {
+		ffi.SendBool(layer, sel("setWantsExtendedDynamicRangeContent:"), true)
 	}
 	r := newGPURender(dev, devGen, layer, queue, cfg, format, colorSpace, emit)
 	go r.loop()
@@ -400,13 +401,13 @@ func resolveAppleGPUSurface(cfg driver.GPUViewConfig) (driver.GPUTextureFormat, 
 
 // Resize sizes the layer's drawable for w by h points at scale, on the main thread. The first nonzero size makes the view's device ready; later ones report a resize.
 func (l *GPULayer) Resize(w, h, scale float64) {
-	l.Layer.Send(sel("setContentsScale:"), scale)
+	ffi.SendFloat(l.Layer, sel("setContentsScale:"), scale)
 	width, height := int(math.Round(w*scale)), int(math.Round(h*scale))
 	if width <= 0 || height <= 0 || l.ready && width == l.width && height == l.height {
 		return
 	}
 	l.width, l.height = width, height
-	l.Layer.Send(sel("setDrawableSize:"), CGSize{Width: float64(width), Height: float64(height)})
+	ffi.SendSize(l.Layer, sel("setDrawableSize:"), CGSize{Width: float64(width), Height: float64(height)})
 	r := l.render
 	r.mu.Lock()
 	r.width, r.height = width, height
@@ -424,14 +425,14 @@ func metalCompressionFeaturesFor(dev objc.ID) (bc, etc2, astc bool) {
 	if dev == 0 {
 		return false, false, false
 	}
-	if objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsBCTextureCompression")) {
-		bc = objc.Send[bool](dev, sel("supportsBCTextureCompression"))
-	} else if objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsFamily:")) {
-		bc = objc.Send[bool](dev, sel("supportsFamily:"), int(mtlGPUFamilyMac2))
+	if ffi.GetBoolOfSel(dev, sel("respondsToSelector:"), sel("supportsBCTextureCompression")) {
+		bc = ffi.GetBool(dev, sel("supportsBCTextureCompression"))
+	} else if ffi.GetBoolOfSel(dev, sel("respondsToSelector:"), sel("supportsFamily:")) {
+		bc = ffi.GetBoolOfInt(dev, sel("supportsFamily:"), int(mtlGPUFamilyMac2))
 	}
-	if objc.Send[bool](dev, sel("respondsToSelector:"), sel("supportsFamily:")) {
+	if ffi.GetBoolOfSel(dev, sel("respondsToSelector:"), sel("supportsFamily:")) {
 		// MTLGPUFamilyApple2 (1002) and later guarantee ETC2 and ASTC LDR support (iOS, tvOS, Apple Silicon).
-		apple2 := objc.Send[bool](dev, sel("supportsFamily:"), int(mtlGPUFamilyApple2))
+		apple2 := ffi.GetBoolOfInt(dev, sel("supportsFamily:"), int(mtlGPUFamilyApple2))
 		etc2 = apple2
 		astc = apple2
 	}
@@ -447,7 +448,7 @@ func appleSupportsCompressedFormat(f driver.GPUTextureFormat) bool {
 	if dev == 0 {
 		return false
 	}
-	defer dev.Send(selRelease)
+	defer ffi.Send(dev, selRelease)
 	bc, etc2, astc := metalCompressionFeaturesFor(dev)
 	return (driver.GPUFeatures{
 		TextureCompressionBC:   bc,
@@ -461,13 +462,13 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 	r.mu.Lock()
 	dev := r.device
 	if dev != 0 {
-		dev.Send(selRetain)
+		ffi.Send(dev, selRetain)
 	}
 	hasTimestamps := r.timestampCounterSet != 0
 	gen := r.generation.Load()
 	r.mu.Unlock()
 	if dev != 0 {
-		defer dev.Send(selRelease)
+		defer ffi.Send(dev, selRelease)
 	}
 	ev := &driver.GPUEvent{Kind: driver.GPUEventDeviceReady, Generation: gen, Width: width, Height: height, SurfaceFormat: r.format, SurfaceColorSpace: r.colorSpace}
 	ev.Limits = driver.DefaultGPULimits()
@@ -475,7 +476,7 @@ func (r *gpuRender) readyEvent(width, height int) *driver.GPUEvent {
 	ev.Limits.MaxTextureDimension3D = 2048
 	if dev != 0 {
 		// Metal binds a buffer of any length it can allocate, so one storage binding may span a whole buffer.
-		if n := uint64(dev.Send(sel("maxBufferLength"))); n > ev.Limits.MaxBufferSize {
+		if n := uint64(ffi.GetID(dev, sel("maxBufferLength"))); n > ev.Limits.MaxBufferSize {
 			ev.Limits.MaxBufferSize = min(n, 1<<32-4)
 			ev.Limits.MaxStorageBufferBindingSize = ev.Limits.MaxBufferSize
 		}
@@ -511,12 +512,12 @@ func metalAdapterFor(dev objc.ID) driver.GPUAdapterInfo {
 	if dev == 0 {
 		return driver.GPUAdapterInfo{}
 	}
-	name := GoString(dev.Send(sel("name")))
+	name := GoString(ffi.GetID(dev, sel("name")))
 	arch := ""
 	selArch := sel("architecture")
-	if MsgBool(dev, sel("respondsToSelector:"), uintptr(selArch)) {
-		if a := dev.Send(selArch); a != 0 {
-			arch = GoString(a.Send(sel("name")))
+	if ffi.GetBoolOfUintptr(dev, sel("respondsToSelector:"), uintptr(selArch)) {
+		if a := ffi.GetID(dev, selArch); a != 0 {
+			arch = GoString(ffi.GetID(a, sel("name")))
 		}
 	}
 	return metalAdapterInfo(name, arch)
@@ -582,7 +583,7 @@ func (r *gpuRender) enqueue(w gpuWork) bool {
 
 // Release detaches the layer, on the main thread; its render goroutine then lets every Metal resource go.
 func (l *GPULayer) Release() {
-	l.Layer.Send(sel("removeFromSuperlayer"))
+	ffi.Send(l.Layer, sel("removeFromSuperlayer"))
 	l.render.close()
 }
 
@@ -637,7 +638,7 @@ func notifyMetalDeviceLost(failedDevGen uint64, reason driver.GPUDeviceLostReaso
 	if len(renders) == 0 {
 		dev, _ := acquireOrRecreateMetalDevice(failedDevGen)
 		if dev != 0 {
-			dev.Send(selRelease)
+			ffi.Send(dev, selRelease)
 		}
 		return
 	}
@@ -719,13 +720,13 @@ func (r *gpuRender) releaseResources(closing bool) {
 		r.drainStagingPool()
 	}
 	for _, b := range r.buffers {
-		b.Send(selRelease)
+		ffi.Send(b, selRelease)
 	}
 	for _, t := range r.textures {
-		t.object.Send(selRelease)
+		ffi.Send(t.object, selRelease)
 	}
 	for _, s := range r.samplers {
-		s.Send(selRelease)
+		ffi.Send(s, selRelease)
 	}
 	for _, p := range r.pipelines {
 		p.release()
@@ -747,13 +748,13 @@ func (r *gpuRender) releaseResources(closing bool) {
 	clear(r.computePipelines)
 	for _, t := range []*gpuTexture{r.surface, r.msaa, r.depth} {
 		if t != nil {
-			t.object.Send(selRelease)
+			ffi.Send(t.object, selRelease)
 		}
 	}
 	r.surface, r.msaa, r.depth = nil, nil, nil
 	r.freshColor, r.freshDepth = true, true
 	if r.queue != 0 {
-		r.queue.Send(selRelease)
+		ffi.Send(r.queue, selRelease)
 		r.queue = 0
 	}
 	r.mu.Lock()
@@ -764,10 +765,10 @@ func (r *gpuRender) releaseResources(closing bool) {
 	r.calCPU, r.calGPU = 0, 0
 	r.mu.Unlock()
 	if oldCS != 0 {
-		oldCS.Send(selRelease)
+		ffi.Send(oldCS, selRelease)
 	}
 	if oldDev != 0 {
-		oldDev.Send(selRelease)
+		ffi.Send(oldDev, selRelease)
 	}
 }
 
@@ -788,8 +789,8 @@ func (r *gpuRender) recoverDevice(failedDevGen uint64, reason driver.GPUDeviceLo
 	}
 	r.sourceWG.Wait()
 	if r.last != 0 {
-		r.last.Send(sel("waitUntilCompleted"))
-		r.last.Send(selRelease)
+		ffi.Send(r.last, sel("waitUntilCompleted"))
+		ffi.Send(r.last, selRelease)
 		r.last = 0
 	}
 	r.inflight.Wait()
@@ -842,9 +843,9 @@ func (r *gpuRender) recoverDevice(failedDevGen uint64, reason driver.GPUDeviceLo
 		r.mu.Unlock()
 		return
 	}
-	newQueue := newDev.Send(sel("newCommandQueue"))
+	newQueue := ffi.GetID(newDev, sel("newCommandQueue"))
 	if newQueue == 0 {
-		newDev.Send(selRelease)
+		ffi.Send(newDev, selRelease)
 		r.mu.Lock()
 		r.deviceGen = newDevGen
 		r.mu.Unlock()
@@ -852,7 +853,7 @@ func (r *gpuRender) recoverDevice(failedDevGen uint64, reason driver.GPUDeviceLo
 	}
 	if r.layer != 0 {
 		WithoutAnimation(func() {
-			r.layer.Send(sel("setDevice:"), newDev)
+			ffi.SendID(r.layer, sel("setDevice:"), newDev)
 		})
 	}
 	cs := metalTimestampCounterSetFor(newDev, newDevGen)
@@ -868,10 +869,10 @@ func (r *gpuRender) recoverDevice(failedDevGen uint64, reason driver.GPUDeviceLo
 		r.mu.Unlock()
 		newCancel()
 		if cs != 0 {
-			cs.Send(selRelease)
+			ffi.Send(cs, selRelease)
 		}
-		newQueue.Send(selRelease)
-		newDev.Send(selRelease)
+		ffi.Send(newQueue, selRelease)
+		ffi.Send(newDev, selRelease)
 		return
 	}
 	r.device = newDev
@@ -961,14 +962,14 @@ func (r *gpuRender) loop() {
 	defer poolPop(pool)
 	r.sourceWG.Wait()
 	if r.last != 0 {
-		r.last.Send(sel("waitUntilCompleted"))
-		r.last.Send(selRelease)
+		ffi.Send(r.last, sel("waitUntilCompleted"))
+		ffi.Send(r.last, selRelease)
 		r.last = 0
 	}
 	r.inflight.Wait()
 	r.releaseResources(true)
 	if r.layer != 0 {
-		r.layer.Send(selRelease)
+		ffi.Send(r.layer, selRelease)
 		r.layer = 0
 	}
 }
@@ -1095,28 +1096,28 @@ func gpuNewTexture(dev objc.ID, desc driver.GPUTextureDesc) objc.ID {
 	if dev == 0 {
 		return 0
 	}
-	d := objc.ID(Class("MTLTextureDescriptor")).Send(selNew)
-	defer d.Send(selRelease)
+	d := ffi.GetID(objc.ID(Class("MTLTextureDescriptor")), selNew)
+	defer ffi.Send(d, selRelease)
 	kind, layers := uint(mtlTextureType2D), uint(1)
 	switch {
 	case desc.SampleCount > 1:
 		kind = mtlTextureType2DMultisample
-		d.Send(sel("setSampleCount:"), uint(desc.SampleCount))
+		ffi.SendUint(d, sel("setSampleCount:"), uint(desc.SampleCount))
 	case desc.Dimension == driver.GPUDimCube:
 		kind = mtlTextureTypeCube
 	case desc.Dimension == driver.GPUDim2DArray:
 		kind, layers = mtlTextureType2DArray, uint(max(desc.Layers, 1))
 	case desc.Dimension == driver.GPUDim3D:
 		kind = mtlTextureType3D
-		d.Send(sel("setDepth:"), uint(max(desc.Depth, 1)))
+		ffi.SendUint(d, sel("setDepth:"), uint(max(desc.Depth, 1)))
 	}
-	d.Send(sel("setTextureType:"), kind)
-	d.Send(sel("setPixelFormat:"), gpuPixelFormat(desc.Format))
-	d.Send(sel("setWidth:"), uint(desc.Width))
-	d.Send(sel("setHeight:"), uint(desc.Height))
-	d.Send(sel("setArrayLength:"), layers)
+	ffi.SendUint(d, sel("setTextureType:"), kind)
+	ffi.SendUint(d, sel("setPixelFormat:"), gpuPixelFormat(desc.Format))
+	ffi.SendUint(d, sel("setWidth:"), uint(desc.Width))
+	ffi.SendUint(d, sel("setHeight:"), uint(desc.Height))
+	ffi.SendUint(d, sel("setArrayLength:"), layers)
 	if desc.SampleCount <= 1 {
-		d.Send(sel("setMipmapLevelCount:"), uint(max(desc.MipLevels, 1)))
+		ffi.SendUint(d, sel("setMipmapLevelCount:"), uint(max(desc.MipLevels, 1)))
 	}
 	var usage uint
 	if desc.Usage&driver.GPUTextureSampled != 0 || desc.Usage&driver.GPUTextureRenderAttachment == 0 {
@@ -1128,34 +1129,34 @@ func gpuNewTexture(dev objc.ID, desc driver.GPUTextureDesc) objc.ID {
 	if desc.Usage&driver.GPUTextureStorage != 0 {
 		usage |= mtlTextureUsageShaderRead | mtlTextureUsageShaderWrite
 	}
-	d.Send(sel("setUsage:"), usage)
+	ffi.SendUint(d, sel("setUsage:"), usage)
 	// Uploads and readbacks blit through buffers, so no texture needs the CPU.
-	d.Send(sel("setStorageMode:"), uint(mtlStorageModePrivate))
-	return dev.Send(sel("newTextureWithDescriptor:"), d)
+	ffi.SendUint(d, sel("setStorageMode:"), uint(mtlStorageModePrivate))
+	return ffi.GetIDOfID(dev, sel("newTextureWithDescriptor:"), d)
 }
 
 func gpuNewSampler(dev objc.ID, s *driver.GPUSamplerDesc) objc.ID {
 	if dev == 0 {
 		return 0
 	}
-	d := objc.ID(Class("MTLSamplerDescriptor")).Send(selNew)
-	defer d.Send(selRelease)
-	d.Send(sel("setMinFilter:"), uint(s.MinFilter))
-	d.Send(sel("setMagFilter:"), uint(s.MagFilter))
-	d.Send(sel("setMipFilter:"), uint(s.MipmapFilter)+mtlSamplerMipFilterNearest)
+	d := ffi.GetID(objc.ID(Class("MTLSamplerDescriptor")), selNew)
+	defer ffi.Send(d, selRelease)
+	ffi.SendUint(d, sel("setMinFilter:"), uint(s.MinFilter))
+	ffi.SendUint(d, sel("setMagFilter:"), uint(s.MagFilter))
+	ffi.SendUint(d, sel("setMipFilter:"), uint(s.MipmapFilter)+mtlSamplerMipFilterNearest)
 	address := [...]uint{0, 2, 3} // ClampToEdge, Repeat, MirrorRepeat
 	if int(s.AddressU) < len(address) && int(s.AddressV) < len(address) && int(s.AddressW) < len(address) {
-		d.Send(sel("setSAddressMode:"), address[s.AddressU])
-		d.Send(sel("setTAddressMode:"), address[s.AddressV])
-		d.Send(sel("setRAddressMode:"), address[s.AddressW])
+		ffi.SendUint(d, sel("setSAddressMode:"), address[s.AddressU])
+		ffi.SendUint(d, sel("setTAddressMode:"), address[s.AddressV])
+		ffi.SendUint(d, sel("setRAddressMode:"), address[s.AddressW])
 	}
 	if s.Compare != driver.GPUCompareUndefined {
-		d.Send(sel("setCompareFunction:"), gpuCompare(s.Compare, 0))
+		ffi.SendUint(d, sel("setCompareFunction:"), gpuCompare(s.Compare, 0))
 	}
 	if s.MaxAnisotropy > 1 {
-		d.Send(sel("setMaxAnisotropy:"), uint(min(s.MaxAnisotropy, 16)))
+		ffi.SendUint(d, sel("setMaxAnisotropy:"), uint(min(s.MaxAnisotropy, 16)))
 	}
-	return dev.Send(sel("newSamplerStateWithDescriptor:"), d)
+	return ffi.GetIDOfID(dev, sel("newSamplerStateWithDescriptor:"), d)
 }
 
 type compiledMetalPipeline struct {
@@ -1395,7 +1396,7 @@ func clearMetalLibCache() {
 	mtlLibCacheGen = 0
 	mtlLibCacheMu.Unlock()
 	for _, lib := range old {
-		lib.Send(selRelease)
+		ffi.Send(lib, selRelease)
 	}
 }
 
@@ -1408,17 +1409,17 @@ func gpuMetalCompileOptions(preciseMath bool) objc.ID {
 	if cls == 0 {
 		return 0
 	}
-	opts := objc.ID(cls).Send(selNew)
+	opts := ffi.GetID(objc.ID(cls), selNew)
 	if opts == 0 {
 		return 0
 	}
-	if objc.Send[bool](opts, sel("respondsToSelector:"), sel("setMathMode:")) {
-		opts.Send(sel("setMathMode:"), int(mtlMathModeSafe))
-		if objc.Send[bool](opts, sel("respondsToSelector:"), sel("setMathFloatingPointFunctions:")) {
-			opts.Send(sel("setMathFloatingPointFunctions:"), int(mtlMathFloatingPointFunctionsPrecise))
+	if ffi.GetBoolOfSel(opts, sel("respondsToSelector:"), sel("setMathMode:")) {
+		ffi.SendInt(opts, sel("setMathMode:"), int(mtlMathModeSafe))
+		if ffi.GetBoolOfSel(opts, sel("respondsToSelector:"), sel("setMathFloatingPointFunctions:")) {
+			ffi.SendInt(opts, sel("setMathFloatingPointFunctions:"), int(mtlMathFloatingPointFunctionsPrecise))
 		}
-	} else if objc.Send[bool](opts, sel("respondsToSelector:"), sel("setFastMathEnabled:")) {
-		opts.Send(sel("setFastMathEnabled:"), false)
+	} else if ffi.GetBoolOfSel(opts, sel("respondsToSelector:"), sel("setFastMathEnabled:")) {
+		ffi.SendBool(opts, sel("setFastMathEnabled:"), false)
 	}
 	return opts
 }
@@ -1441,7 +1442,7 @@ func gpuGetMetalLibrary(dev objc.ID, devGen uint64, source string, preciseMath b
 	mtlLibCacheMu.Lock()
 	if mtlLibCacheDev != dev || mtlLibCacheGen != devGen {
 		for k, lib := range mtlLibCache {
-			lib.Send(selRelease)
+			ffi.Send(lib, selRelease)
 			delete(mtlLibCache, k)
 		}
 		mtlLibCacheOrder = nil
@@ -1449,7 +1450,7 @@ func gpuGetMetalLibrary(dev objc.ID, devGen uint64, source string, preciseMath b
 		mtlLibCacheGen = devGen
 	}
 	if cached, ok := mtlLibCache[key]; ok && cached != 0 {
-		cached.Send(selRetain)
+		ffi.Send(cached, selRetain)
 		mtlLibCacheMu.Unlock()
 		return cached, nil
 	}
@@ -1458,13 +1459,13 @@ func gpuGetMetalLibrary(dev objc.ID, devGen uint64, source string, preciseMath b
 	compileSource := source
 	opts := gpuMetalCompileOptions(preciseMath)
 	if opts != 0 {
-		defer opts.Send(selRelease)
+		defer ffi.Send(opts, selRelease)
 	}
 	if preciseMath {
 		compileSource = gpuMetalPreciseSource(source)
 	}
 	var errObj objc.ID
-	lib := dev.Send(sel("newLibraryWithSource:options:error:"), NSString(compileSource), opts, unsafe.Pointer(&errObj))
+	lib := ffi.GetIDOfIDIDPtr(dev, sel("newLibraryWithSource:options:error:"), NSString(compileSource), opts, unsafe.Pointer(&errObj))
 	if lib == 0 {
 		return 0, fmt.Errorf("%s", errorText(errObj))
 	}
@@ -1476,11 +1477,11 @@ func gpuGetMetalLibrary(dev objc.ID, devGen uint64, source string, preciseMath b
 				evict := mtlLibCacheOrder[0]
 				mtlLibCacheOrder = mtlLibCacheOrder[1:]
 				if old := mtlLibCache[evict]; old != 0 {
-					old.Send(selRelease)
+					ffi.Send(old, selRelease)
 				}
 				delete(mtlLibCache, evict)
 			}
-			lib.Send(selRetain)
+			ffi.Send(lib, selRetain)
 			mtlLibCache[key] = lib
 			mtlLibCacheOrder = append(mtlLibCacheOrder, key)
 		}
@@ -1494,7 +1495,7 @@ func gpuLoadMetalBinaryArchive(dev objc.ID, data []byte) objc.ID {
 		return 0
 	}
 	cls := Class("MTLBinaryArchiveDescriptor")
-	if cls == 0 || !objc.Send[bool](dev, sel("respondsToSelector:"), sel("newBinaryArchiveWithDescriptor:error:")) {
+	if cls == 0 || !ffi.GetBoolOfSel(dev, sel("respondsToSelector:"), sel("newBinaryArchiveWithDescriptor:error:")) {
 		return 0
 	}
 	tmp, err := os.CreateTemp("", "nsgo-mtl-archive-*.metallib")
@@ -1510,15 +1511,15 @@ func gpuLoadMetalBinaryArchive(dev objc.ID, data []byte) objc.ID {
 	if err := tmp.Close(); err != nil {
 		return 0
 	}
-	desc := objc.ID(cls).Send(selNew)
+	desc := ffi.GetID(objc.ID(cls), selNew)
 	if desc == 0 {
 		return 0
 	}
-	defer desc.Send(selRelease)
-	url := objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), NSString(tmpPath))
-	desc.Send(sel("setUrl:"), url)
+	defer ffi.Send(desc, selRelease)
+	url := ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("fileURLWithPath:"), NSString(tmpPath))
+	ffi.SendID(desc, sel("setUrl:"), url)
 	var errObj objc.ID
-	return dev.Send(sel("newBinaryArchiveWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
+	return ffi.GetIDOfIDPtr(dev, sel("newBinaryArchiveWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
 }
 
 func gpuSaveMetalBinaryArchive(dev objc.ID, pipeDesc objc.ID) []byte {
@@ -1534,22 +1535,22 @@ func gpuSaveMetalBinaryArchiveWith(dev objc.ID, pipeDesc objc.ID, addSel objc.SE
 		return nil
 	}
 	cls := Class("MTLBinaryArchiveDescriptor")
-	if cls == 0 || !objc.Send[bool](dev, sel("respondsToSelector:"), sel("newBinaryArchiveWithDescriptor:error:")) {
+	if cls == 0 || !ffi.GetBoolOfSel(dev, sel("respondsToSelector:"), sel("newBinaryArchiveWithDescriptor:error:")) {
 		return nil
 	}
-	desc := objc.ID(cls).Send(selNew)
+	desc := ffi.GetID(objc.ID(cls), selNew)
 	if desc == 0 {
 		return nil
 	}
-	defer desc.Send(selRelease)
+	defer ffi.Send(desc, selRelease)
 	var errObj objc.ID
-	archive := dev.Send(sel("newBinaryArchiveWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
+	archive := ffi.GetIDOfIDPtr(dev, sel("newBinaryArchiveWithDescriptor:error:"), desc, unsafe.Pointer(&errObj))
 	if archive == 0 {
 		return nil
 	}
-	defer archive.Send(selRelease)
+	defer ffi.Send(archive, selRelease)
 	errObj = 0
-	if !objc.Send[bool](archive, addSel, pipeDesc, unsafe.Pointer(&errObj)) {
+	if !ffi.GetBoolOfIDPtr(archive, addSel, pipeDesc, unsafe.Pointer(&errObj)) {
 		return nil
 	}
 	tmp, err := os.CreateTemp("", "nsgo-mtl-archive-*.metallib")
@@ -1559,9 +1560,9 @@ func gpuSaveMetalBinaryArchiveWith(dev objc.ID, pipeDesc objc.ID, addSel objc.SE
 	tmpPath := tmp.Name()
 	_ = tmp.Close()
 	defer os.Remove(tmpPath)
-	url := objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:"), NSString(tmpPath))
+	url := ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("fileURLWithPath:"), NSString(tmpPath))
 	errObj = 0
-	if !objc.Send[bool](archive, sel("serializeToURL:error:"), url, unsafe.Pointer(&errObj)) {
+	if !ffi.GetBoolOfIDPtr(archive, sel("serializeToURL:error:"), url, unsafe.Pointer(&errObj)) {
 		return nil
 	}
 	data, err := os.ReadFile(tmpPath)
@@ -1583,7 +1584,7 @@ func gpuNewPipeline(dev objc.ID, devGen uint64, p *driver.GPUPipelineDesc) (*gpu
 	if err != nil {
 		return nil, err
 	}
-	defer vsLib.Send(selRelease)
+	defer ffi.Send(vsLib, selRelease)
 
 	gp := &gpuPipeline{
 		device:              dev,
@@ -1594,19 +1595,19 @@ func gpuNewPipeline(dev objc.ID, devGen uint64, p *driver.GPUPipelineDesc) (*gpu
 		states:              map[uint]objc.ID{},
 	}
 	gp.indexSlots()
-	gp.vertex = vsLib.Send(sel("newFunctionWithName:"), NSString(compiled.vertexEntry))
+	gp.vertex = ffi.GetIDOfID(vsLib, sel("newFunctionWithName:"), NSString(compiled.vertexEntry))
 	hasFrag := compiled.fragmentEntry != ""
 	if hasFrag {
 		if compiled.sharedSource {
-			gp.fragment = vsLib.Send(sel("newFunctionWithName:"), NSString(compiled.fragmentEntry))
+			gp.fragment = ffi.GetIDOfID(vsLib, sel("newFunctionWithName:"), NSString(compiled.fragmentEntry))
 		} else {
 			fsLib, err := gpuGetMetalLibrary(dev, devGen, compiled.fragmentSource, p.PreciseMath)
 			if err != nil {
 				gp.release()
 				return nil, err
 			}
-			defer fsLib.Send(selRelease)
-			gp.fragment = fsLib.Send(sel("newFunctionWithName:"), NSString(compiled.fragmentEntry))
+			defer ffi.Send(fsLib, selRelease)
+			gp.fragment = ffi.GetIDOfID(fsLib, sel("newFunctionWithName:"), NSString(compiled.fragmentEntry))
 		}
 	}
 	if gp.vertex == 0 || hasFrag && gp.fragment == 0 {
@@ -1614,13 +1615,13 @@ func gpuNewPipeline(dev objc.ID, devGen uint64, p *driver.GPUPipelineDesc) (*gpu
 		return nil, fmt.Errorf("the Metal library lacks the pipeline's entry points")
 	}
 	// A pipeline without depth gets the descriptor's default, which always passes and writes nothing: Metal rejects a nil depth state.
-	d := objc.ID(Class("MTLDepthStencilDescriptor")).Send(selNew)
+	d := ffi.GetID(objc.ID(Class("MTLDepthStencilDescriptor")), selNew)
 	if ds := p.DepthStencil; ds != nil {
-		d.Send(sel("setDepthCompareFunction:"), gpuCompare(ds.DepthCompare, 1))
-		d.Send(sel("setDepthWriteEnabled:"), ds.DepthWrite)
+		ffi.SendUint(d, sel("setDepthCompareFunction:"), gpuCompare(ds.DepthCompare, 1))
+		ffi.SendBool(d, sel("setDepthWriteEnabled:"), ds.DepthWrite)
 	}
-	gp.depthState = dev.Send(sel("newDepthStencilStateWithDescriptor:"), d)
-	d.Send(selRelease)
+	gp.depthState = ffi.GetIDOfID(dev, sel("newDepthStencilStateWithDescriptor:"), d)
+	ffi.Send(d, selRelease)
 	return gp, nil
 }
 
@@ -1629,14 +1630,14 @@ func (p *gpuPipeline) state(depth uint) (objc.ID, error) {
 	if s, ok := p.states[depth]; ok {
 		return s, nil
 	}
-	d := objc.ID(Class("MTLRenderPipelineDescriptor")).Send(selNew)
-	defer d.Send(selRelease)
-	d.Send(sel("setVertexFunction:"), p.vertex)
-	d.Send(sel("setFragmentFunction:"), p.fragment)
-	d.Send(sel("setRasterSampleCount:"), uint(max(p.desc.SampleCount, 1)))
+	d := ffi.GetID(objc.ID(Class("MTLRenderPipelineDescriptor")), selNew)
+	defer ffi.Send(d, selRelease)
+	ffi.SendID(d, sel("setVertexFunction:"), p.vertex)
+	ffi.SendID(d, sel("setFragmentFunction:"), p.fragment)
+	ffi.SendUint(d, sel("setRasterSampleCount:"), uint(max(p.desc.SampleCount, 1)))
 	for i, t := range p.desc.Targets {
-		a := d.Send(selColorAttachments).Send(selObjectAtIndexedSubscript, uint(i))
-		a.Send(sel("setPixelFormat:"), gpuPixelFormat(t.Format))
+		a := ffi.GetIDOfUint(ffi.GetID(d, selColorAttachments), selObjectAtIndexedSubscript, uint(i))
+		ffi.SendUint(a, sel("setPixelFormat:"), gpuPixelFormat(t.Format))
 		// MTLColorWriteMask counts its channels from alpha up.
 		var mask uint
 		for bit := range 4 {
@@ -1644,44 +1645,44 @@ func (p *gpuPipeline) state(depth uint) (objc.ID, error) {
 				mask |= 8 >> bit
 			}
 		}
-		a.Send(sel("setWriteMask:"), mask)
+		ffi.SendUint(a, sel("setWriteMask:"), mask)
 		if b := t.Blend; b != nil {
-			a.Send(sel("setBlendingEnabled:"), true)
-			a.Send(sel("setSourceRGBBlendFactor:"), gpuBlendFactor(b.Color.SrcFactor))
-			a.Send(sel("setDestinationRGBBlendFactor:"), gpuBlendFactor(b.Color.DstFactor))
-			a.Send(sel("setRgbBlendOperation:"), uint(b.Color.Operation))
-			a.Send(sel("setSourceAlphaBlendFactor:"), gpuBlendFactor(b.Alpha.SrcFactor))
-			a.Send(sel("setDestinationAlphaBlendFactor:"), gpuBlendFactor(b.Alpha.DstFactor))
-			a.Send(sel("setAlphaBlendOperation:"), uint(b.Alpha.Operation))
+			ffi.SendBool(a, sel("setBlendingEnabled:"), true)
+			ffi.SendUint(a, sel("setSourceRGBBlendFactor:"), gpuBlendFactor(b.Color.SrcFactor))
+			ffi.SendUint(a, sel("setDestinationRGBBlendFactor:"), gpuBlendFactor(b.Color.DstFactor))
+			ffi.SendUint(a, sel("setRgbBlendOperation:"), uint(b.Color.Operation))
+			ffi.SendUint(a, sel("setSourceAlphaBlendFactor:"), gpuBlendFactor(b.Alpha.SrcFactor))
+			ffi.SendUint(a, sel("setDestinationAlphaBlendFactor:"), gpuBlendFactor(b.Alpha.DstFactor))
+			ffi.SendUint(a, sel("setAlphaBlendOperation:"), uint(b.Alpha.Operation))
 		}
 	}
-	d.Send(sel("setDepthAttachmentPixelFormat:"), depth)
+	ffi.SendUint(d, sel("setDepthAttachmentPixelFormat:"), depth)
 	if depth == mtlPixelFormatDepth32FloatStencil {
-		d.Send(sel("setStencilAttachmentPixelFormat:"), depth)
+		ffi.SendUint(d, sel("setStencilAttachmentPixelFormat:"), depth)
 	}
 	if len(p.desc.VertexBuffers) > 0 {
-		vd := objc.ID(Class("MTLVertexDescriptor")).Send(sel("vertexDescriptor"))
+		vd := ffi.GetID(objc.ID(Class("MTLVertexDescriptor")), sel("vertexDescriptor"))
 		formats := [...]uint{0, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 9}
 		for i, b := range p.desc.VertexBuffers {
-			l := vd.Send(sel("layouts")).Send(selObjectAtIndexedSubscript, uint(i))
-			l.Send(sel("setStride:"), uint(b.Stride))
+			l := ffi.GetIDOfUint(ffi.GetID(vd, sel("layouts")), selObjectAtIndexedSubscript, uint(i))
+			ffi.SendUint(l, sel("setStride:"), uint(b.Stride))
 			if b.StepMode == driver.GPUStepInstance {
-				l.Send(sel("setStepFunction:"), uint(mtlVertexStepFunctionPerInstance))
-				l.Send(sel("setStepRate:"), uint(max(b.StepRate, 1)))
+				ffi.SendUint(l, sel("setStepFunction:"), uint(mtlVertexStepFunctionPerInstance))
+				ffi.SendUint(l, sel("setStepRate:"), uint(max(b.StepRate, 1)))
 			} else {
-				l.Send(sel("setStepFunction:"), uint(mtlVertexStepFunctionPerVertex))
+				ffi.SendUint(l, sel("setStepFunction:"), uint(mtlVertexStepFunctionPerVertex))
 			}
 			for _, a := range b.Attributes {
 				if int(a.Format) >= len(formats) {
 					return 0, fmt.Errorf("vertex attribute %d has an unknown format", a.Location)
 				}
-				at := vd.Send(sel("attributes")).Send(selObjectAtIndexedSubscript, uint(a.Location))
-				at.Send(sel("setBufferIndex:"), uint(i))
-				at.Send(sel("setOffset:"), uint(a.Offset))
-				at.Send(sel("setFormat:"), formats[a.Format])
+				at := ffi.GetIDOfUint(ffi.GetID(vd, sel("attributes")), selObjectAtIndexedSubscript, uint(a.Location))
+				ffi.SendUint(at, sel("setBufferIndex:"), uint(i))
+				ffi.SendUint(at, sel("setOffset:"), uint(a.Offset))
+				ffi.SendUint(at, sel("setFormat:"), formats[a.Format])
 			}
 		}
-		d.Send(sel("setVertexDescriptor:"), vd)
+		ffi.SendID(d, sel("setVertexDescriptor:"), vd)
 	}
 	var (
 		archive objc.ID
@@ -1691,19 +1692,19 @@ func (p *gpuPipeline) state(depth uint) (objc.ID, error) {
 		blobKey = fmt.Sprintf("%s_d%d", p.desc.CacheKey, depth)
 		if data, ok := p.desc.BlobCache.GetBackendBlob(blobKey, "metal"); ok && len(data) > 0 {
 			if archive = gpuLoadMetalBinaryArchive(p.device, data); archive != 0 {
-				defer archive.Send(selRelease)
-				arr := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), archive)
-				d.Send(sel("setBinaryArchives:"), arr)
+				defer ffi.Send(archive, selRelease)
+				arr := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), archive)
+				ffi.SendID(d, sel("setBinaryArchives:"), arr)
 			}
 		}
 	}
 	var errObj objc.ID
-	s := p.device.Send(sel("newRenderPipelineStateWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
+	s := ffi.GetIDOfIDPtr(p.device, sel("newRenderPipelineStateWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
 	if s == 0 && archive != 0 {
 		// Stale or incompatible binary archive: retry cleanly without it.
-		d.Send(sel("setBinaryArchives:"), objc.ID(0))
+		ffi.SendID(d, sel("setBinaryArchives:"), objc.ID(0))
 		errObj = 0
-		s = p.device.Send(sel("newRenderPipelineStateWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
+		s = ffi.GetIDOfIDPtr(p.device, sel("newRenderPipelineStateWithDescriptor:error:"), d, unsafe.Pointer(&errObj))
 		archive = 0
 	}
 	if s == 0 {
@@ -1730,7 +1731,7 @@ func gpuBlendFactor(f driver.GPUBlendFactor) uint {
 }
 
 func gpuBytes(buffer objc.ID, length int) []byte {
-	p := objc.Send[unsafe.Pointer](buffer, sel("contents"))
+	p := ffi.GetPtr(buffer, sel("contents"))
 	return unsafe.Slice((*byte)(p), length)
 }
 
@@ -1776,7 +1777,7 @@ type frameRun struct {
 
 func (f *frameRun) commandBuffer() objc.ID {
 	if f.cb == 0 {
-		f.cb = f.r.queue.Send(sel("commandBuffer"))
+		f.cb = ffi.GetID(f.r.queue, sel("commandBuffer"))
 	}
 	return f.cb
 }
@@ -1784,14 +1785,14 @@ func (f *frameRun) commandBuffer() objc.ID {
 func (f *frameRun) blitter() objc.ID {
 	if f.blit == 0 {
 		f.endAccel()
-		f.blit = f.commandBuffer().Send(sel("blitCommandEncoder"))
+		f.blit = ffi.GetID(f.commandBuffer(), sel("blitCommandEncoder"))
 	}
 	return f.blit
 }
 
 func (f *frameRun) endBlit() {
 	if f.blit != 0 {
-		f.blit.Send(sel("endEncoding"))
+		ffi.Send(f.blit, sel("endEncoding"))
 		f.blit = 0
 	}
 }
@@ -1891,8 +1892,8 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 	if f.cb != 0 {
 		r.commit(f.cb, frame.OnComplete, f.sampleBuf, f.timedPasses, f.stagingChunks)
 		if len(f.readbacks) > 0 {
-			f.cb.Send(sel("waitUntilCompleted"))
-			ok = f.cb.Send(sel("status")) == mtlCommandBufferStatusCompleted
+			ffi.Send(f.cb, sel("waitUntilCompleted"))
+			ok = ffi.GetID(f.cb, sel("status")) == mtlCommandBufferStatusCompleted
 		}
 	} else {
 		r.releaseSampleBuffer(f.sampleBuf)
@@ -1909,7 +1910,7 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 			if rb.raw {
 				what = "buffer"
 			}
-			ev.Message = "Metal could not read the " + what + " back: " + errorText(f.cb.Send(sel("error")))
+			ev.Message = "Metal could not read the " + what + " back: " + errorText(ffi.GetID(f.cb, sel("error")))
 		case rb.raw:
 			ev.Pixels = make([]byte, rb.row)
 			if rb.buffer != 0 {
@@ -1928,7 +1929,7 @@ func (r *gpuRender) run(frame driver.GPUFrame) {
 			}
 		}
 		if rb.buffer != 0 {
-			rb.buffer.Send(selRelease)
+			ffi.Send(rb.buffer, selRelease)
 		}
 		r.emit(ev)
 	}
@@ -1941,7 +1942,7 @@ func (r *gpuRender) sizeSurface(width, height int) {
 	}
 	for _, t := range []*gpuTexture{r.surface, r.msaa, r.depth} {
 		if t != nil {
-			t.object.Send(selRelease)
+			ffi.Send(t.object, selRelease)
 		}
 	}
 	r.surface, r.msaa, r.depth = nil, nil, nil
@@ -1972,7 +1973,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		}
 		size := max(op.Buffer.Size, uint64(len(op.Buffer.Data)), 4)
 		// Whole 4-byte words let a blit copy any range of it on macOS (readBuffer).
-		b := r.device.Send(sel("newBufferWithLength:options:"), alignUpUint(uint(size), 4), uint(0))
+		b := ffi.GetIDOfUintUint(r.device, sel("newBufferWithLength:options:"), alignUpUint(uint(size), 4), uint(0))
 		if b == 0 {
 			r.fail(driver.GPUErrorOutOfMemory, "Metal could not allocate a %d-byte buffer", size)
 			return
@@ -1989,16 +1990,16 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		if b == 0 || len(op.Data) == 0 {
 			return
 		}
-		if op.Offset+uint64(len(op.Data)) > uint64(b.Send(sel("length"))) {
+		if op.Offset+uint64(len(op.Data)) > uint64(ffi.GetID(b, sel("length"))) {
 			r.fail(driver.GPUErrorInvalidDescriptor, "a write to buffer %d runs past its end", op.ID)
 			return
 		}
 		// A blit keeps the write after the frames already committed, which may still read the buffer.
 		if s, off := f.staging(op.Data, mtlBufferStagingAlign); s != 0 {
-			f.blitter().Send(sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), s, off, b, uint(op.Offset), uint(len(op.Data)))
+			ffi.SendIDUintIDUintUint(f.blitter(), sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), s, off, b, uint(op.Offset), uint(len(op.Data)))
 		}
 	case driver.GPUOpDestroyBuffer:
-		r.buffers[op.ID].Send(selRelease)
+		ffi.Send(r.buffers[op.ID], selRelease)
 		delete(r.buffers, op.ID)
 		delete(r.bufferSizes, op.ID)
 	case driver.GPUOpCreateTexture:
@@ -2011,7 +2012,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 			return
 		}
 		if old := r.textures[op.ID]; old != nil {
-			old.object.Send(selRelease)
+			ffi.Send(old.object, selRelease)
 		}
 		r.textures[op.ID] = &gpuTexture{object: o, desc: *op.Texture}
 	case driver.GPUOpImportTexture:
@@ -2024,7 +2025,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 			return
 		}
 		if old := r.textures[op.ID]; old != nil {
-			old.object.Send(selRelease)
+			ffi.Send(old.object, selRelease)
 		}
 		ext := op.External
 		r.textures[op.ID] = &gpuTexture{object: o, desc: driver.GPUTextureDesc{
@@ -2040,7 +2041,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		r.writeTexture(f, op)
 	case driver.GPUOpDestroyTexture:
 		if t := r.textures[op.ID]; t != nil {
-			t.object.Send(selRelease)
+			ffi.Send(t.object, selRelease)
 		}
 		delete(r.textures, op.ID)
 	case driver.GPUOpCreateSampler:
@@ -2049,7 +2050,7 @@ func (r *gpuRender) op(f *frameRun, op *driver.GPUResourceOp) {
 		}
 		r.replace(r.samplers, op.ID, gpuNewSampler(r.device, op.Sampler))
 	case driver.GPUOpDestroySampler:
-		r.samplers[op.ID].Send(selRelease)
+		ffi.Send(r.samplers[op.ID], selRelease)
 		delete(r.samplers, op.ID)
 	case driver.GPUOpCreateBindGroupLayout:
 		if op.BindGroupLayout == nil {
@@ -2117,7 +2118,7 @@ func (r *gpuRender) replace(m map[driver.GPUID]objc.ID, id driver.GPUID, o objc.
 		r.fail(driver.GPUErrorOutOfMemory, "Metal could not allocate GPU resource %d", id)
 		return
 	}
-	m[id].Send(selRelease)
+	ffi.Send(m[id], selRelease)
 	m[id] = o
 }
 
@@ -2181,9 +2182,7 @@ func (r *gpuRender) writeTexture(f *frameRun, op *driver.GPUResourceOp) {
 		if s == 0 {
 			return
 		}
-		f.blitter().Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-			s, off, uint(stride), uint(sliceBytes), gpuOrigin{X: uint(width), Y: uint(rows), Z: uint(depth)},
-			t.object, uint(0), uint(op.TextureDst.MipLevel), gpuOrigin{X: uint(ox), Y: uint(oy), Z: uint(oz)})
+		sendIDUintUintUintGpuOriginIDUintUintGpuOrigin(f.blitter(), sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"), s, off, uint(stride), uint(sliceBytes), gpuOrigin{X: uint(width), Y: uint(rows), Z: uint(depth)}, t.object, uint(0), uint(op.TextureDst.MipLevel), gpuOrigin{X: uint(ox), Y: uint(oy), Z: uint(oz)})
 		return
 	}
 	// The rows the data holds whole, up to the texture's edge.
@@ -2195,9 +2194,7 @@ func (r *gpuRender) writeTexture(f *frameRun, op *driver.GPUResourceOp) {
 	if s == 0 {
 		return
 	}
-	f.blitter().Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-		s, off, uint(stride), uint(stride*rows), gpuOrigin{X: uint(width), Y: uint(rows), Z: 1},
-		t.object, uint(op.TextureDst.ArrayLayer), uint(op.TextureDst.MipLevel), gpuOrigin{X: uint(ox), Y: uint(oy)})
+	sendIDUintUintUintGpuOriginIDUintUintGpuOrigin(f.blitter(), sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"), s, off, uint(stride), uint(stride*rows), gpuOrigin{X: uint(width), Y: uint(rows), Z: 1}, t.object, uint(op.TextureDst.ArrayLayer), uint(op.TextureDst.MipLevel), gpuOrigin{X: uint(ox), Y: uint(oy)})
 }
 
 func (r *gpuRender) writeCompressedTexture(f *frameRun, t *gpuTexture, op *driver.GPUResourceOp) {
@@ -2242,9 +2239,7 @@ func (r *gpuRender) writeCompressedTexture(f *frameRun, t *gpuTexture, op *drive
 	if s == 0 {
 		return
 	}
-	f.blitter().Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-		s, off, uint(stride), uint(stride*availBlocksY), gpuOrigin{X: uint(regionW), Y: uint(copyH), Z: 1},
-		t.object, uint(op.TextureDst.ArrayLayer), uint(op.TextureDst.MipLevel), gpuOrigin{X: uint(ox), Y: uint(oy)})
+	sendIDUintUintUintGpuOriginIDUintUintGpuOrigin(f.blitter(), sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"), s, off, uint(stride), uint(stride*availBlocksY), gpuOrigin{X: uint(regionW), Y: uint(copyH), Z: 1}, t.object, uint(op.TextureDst.ArrayLayer), uint(op.TextureDst.MipLevel), gpuOrigin{X: uint(ox), Y: uint(oy)})
 }
 
 func (r *gpuRender) readTexture(f *frameRun, op *driver.GPUResourceOp) {
@@ -2294,14 +2289,12 @@ func (r *gpuRender) readTexture(f *frameRun, op *driver.GPUResourceOp) {
 	}
 	rb.row, rb.rows = uint(reg.Width)*uint(t.desc.Format.BytesPerPixel()), uint(reg.Height)
 	rb.stride = (rb.row + mtlReadbackAlignment - 1) &^ (mtlReadbackAlignment - 1)
-	rb.buffer = r.device.Send(sel("newBufferWithLength:options:"), rb.stride*rb.rows, uint(0))
+	rb.buffer = ffi.GetIDOfUintUint(r.device, sel("newBufferWithLength:options:"), rb.stride*rb.rows, uint(0))
 	if rb.buffer == 0 {
 		rb.failure = "Metal could not allocate the readback buffer"
 		return
 	}
-	f.blitter().Send(sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:"),
-		t.object, slice, uint(reg.MipLevel), gpuOrigin{X: uint(reg.X), Y: uint(reg.Y), Z: oz},
-		gpuOrigin{X: uint(reg.Width), Y: uint(reg.Height), Z: 1}, rb.buffer, uint(0), rb.stride, rb.stride*rb.rows)
+	sendIDUintUintGpuOriginGpuOriginIDUintUintUint(f.blitter(), sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:"), t.object, slice, uint(reg.MipLevel), gpuOrigin{X: uint(reg.X), Y: uint(reg.Y), Z: oz}, gpuOrigin{X: uint(reg.Width), Y: uint(reg.Height), Z: 1}, rb.buffer, uint(0), rb.stride, rb.stride*rb.rows)
 }
 
 func (r *gpuRender) copyOp(f *frameRun, cp *driver.GPUCopyOp) {
@@ -2312,7 +2305,7 @@ func (r *gpuRender) copyOp(f *frameRun, cp *driver.GPUCopyOp) {
 			r.fail(driver.GPUErrorInvalidDescriptor, "a buffer copy names a buffer that does not exist")
 			return
 		}
-		f.blitter().Send(sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), src, uint(cp.SrcOffset), dst, uint(cp.DstOffset), uint(cp.Size))
+		ffi.SendIDUintIDUintUint(f.blitter(), sel("copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:"), src, uint(cp.SrcOffset), dst, uint(cp.DstOffset), uint(cp.Size))
 	case driver.GPUCopyBufferToTexture:
 		src, dst := r.buffers[cp.SrcID], r.textures[cp.DstTex.Texture]
 		if src == 0 || dst == nil {
@@ -2337,15 +2330,11 @@ func (r *gpuRender) copyOp(f *frameRun, cp *driver.GPUCopyOp) {
 			image = stride * uint(max(cp.SrcLayout.RowsPerImage, cp.Height))
 		}
 		if dst.desc.Dimension == driver.GPUDim3D {
-			f.blitter().Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-				src, uint(cp.SrcLayout.Offset), stride, image, gpuOrigin{X: uint(cp.Width), Y: uint(cp.Height), Z: uint(max(cp.Layers, 1))},
-				dst.object, uint(0), uint(cp.DstTex.MipLevel), gpuOrigin{X: uint(cp.DstTex.OriginX), Y: uint(cp.DstTex.OriginY), Z: uint(cp.DstTex.OriginZ)})
+			sendIDUintUintUintGpuOriginIDUintUintGpuOrigin(f.blitter(), sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"), src, uint(cp.SrcLayout.Offset), stride, image, gpuOrigin{X: uint(cp.Width), Y: uint(cp.Height), Z: uint(max(cp.Layers, 1))}, dst.object, uint(0), uint(cp.DstTex.MipLevel), gpuOrigin{X: uint(cp.DstTex.OriginX), Y: uint(cp.DstTex.OriginY), Z: uint(cp.DstTex.OriginZ)})
 			return
 		}
 		for l := range uint(max(cp.Layers, 1)) {
-			f.blitter().Send(sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-				src, uint(cp.SrcLayout.Offset)+l*image, stride, image, gpuOrigin{X: uint(cp.Width), Y: uint(cp.Height), Z: 1},
-				dst.object, uint(cp.DstTex.ArrayLayer)+l, uint(cp.DstTex.MipLevel), gpuOrigin{X: uint(cp.DstTex.OriginX), Y: uint(cp.DstTex.OriginY)})
+			sendIDUintUintUintGpuOriginIDUintUintGpuOrigin(f.blitter(), sel("copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"), src, uint(cp.SrcLayout.Offset)+l*image, stride, image, gpuOrigin{X: uint(cp.Width), Y: uint(cp.Height), Z: 1}, dst.object, uint(cp.DstTex.ArrayLayer)+l, uint(cp.DstTex.MipLevel), gpuOrigin{X: uint(cp.DstTex.OriginX), Y: uint(cp.DstTex.OriginY)})
 		}
 	case driver.GPUCopyTextureToTexture:
 		src, dst := r.textures[cp.SrcTex.Texture], r.textures[cp.DstTex.Texture]
@@ -2354,10 +2343,7 @@ func (r *gpuRender) copyOp(f *frameRun, cp *driver.GPUCopyOp) {
 			return
 		}
 		if src.desc.Dimension == driver.GPUDim3D && dst.desc.Dimension == driver.GPUDim3D {
-			f.blitter().Send(sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-				src.object, uint(0), uint(cp.SrcTex.MipLevel), gpuOrigin{X: uint(cp.SrcTex.OriginX), Y: uint(cp.SrcTex.OriginY), Z: uint(cp.SrcTex.OriginZ)},
-				gpuOrigin{X: uint(cp.Width), Y: uint(cp.Height), Z: uint(max(cp.Layers, 1))},
-				dst.object, uint(0), uint(cp.DstTex.MipLevel), gpuOrigin{X: uint(cp.DstTex.OriginX), Y: uint(cp.DstTex.OriginY), Z: uint(cp.DstTex.OriginZ)})
+			sendIDUintUintGpuOriginGpuOriginIDUintUintGpuOrigin(f.blitter(), sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"), src.object, uint(0), uint(cp.SrcTex.MipLevel), gpuOrigin{X: uint(cp.SrcTex.OriginX), Y: uint(cp.SrcTex.OriginY), Z: uint(cp.SrcTex.OriginZ)}, gpuOrigin{X: uint(cp.Width), Y: uint(cp.Height), Z: uint(max(cp.Layers, 1))}, dst.object, uint(0), uint(cp.DstTex.MipLevel), gpuOrigin{X: uint(cp.DstTex.OriginX), Y: uint(cp.DstTex.OriginY), Z: uint(cp.DstTex.OriginZ)})
 			return
 		}
 		for l := range uint(max(cp.Layers, 1)) {
@@ -2369,10 +2355,7 @@ func (r *gpuRender) copyOp(f *frameRun, cp *driver.GPUCopyOp) {
 			if dst.desc.Dimension == driver.GPUDim3D {
 				dstSlice, dstZ = 0, uint(cp.DstTex.OriginZ)+l
 			}
-			f.blitter().Send(sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-				src.object, srcSlice, uint(cp.SrcTex.MipLevel), gpuOrigin{X: uint(cp.SrcTex.OriginX), Y: uint(cp.SrcTex.OriginY), Z: srcZ},
-				gpuOrigin{X: uint(cp.Width), Y: uint(cp.Height), Z: 1},
-				dst.object, dstSlice, uint(cp.DstTex.MipLevel), gpuOrigin{X: uint(cp.DstTex.OriginX), Y: uint(cp.DstTex.OriginY), Z: dstZ})
+			sendIDUintUintGpuOriginGpuOriginIDUintUintGpuOrigin(f.blitter(), sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"), src.object, srcSlice, uint(cp.SrcTex.MipLevel), gpuOrigin{X: uint(cp.SrcTex.OriginX), Y: uint(cp.SrcTex.OriginY), Z: srcZ}, gpuOrigin{X: uint(cp.Width), Y: uint(cp.Height), Z: 1}, dst.object, dstSlice, uint(cp.DstTex.MipLevel), gpuOrigin{X: uint(cp.DstTex.OriginX), Y: uint(cp.DstTex.OriginY), Z: dstZ})
 		}
 	}
 }
@@ -2419,7 +2402,7 @@ type passState struct {
 }
 
 func (r *gpuRender) pass(f *frameRun, passIdx int, p *driver.GPUPass) {
-	desc := objc.ID(Class("MTLRenderPassDescriptor")).Send(sel("renderPassDescriptor"))
+	desc := ffi.GetID(objc.ID(Class("MTLRenderPassDescriptor")), sel("renderPassDescriptor"))
 	var ps passState
 	colors := p.ColorAttachments
 	// A pass with neither color nor depth draws into the view; a depth-only pass, such as a shadow map's, has no color attachment at all.
@@ -2428,7 +2411,7 @@ func (r *gpuRender) pass(f *frameRun, passIdx int, p *driver.GPUPass) {
 	}
 	surface := false
 	for i, ca := range colors {
-		a := desc.Send(selColorAttachments).Send(selObjectAtIndexedSubscript, uint(i))
+		a := ffi.GetIDOfUint(ffi.GetID(desc, selColorAttachments), selObjectAtIndexedSubscript, uint(i))
 		var target, resolve *gpuTexture
 		fresh := false
 		if ca.Texture == 0 {
@@ -2446,20 +2429,20 @@ func (r *gpuRender) pass(f *frameRun, passIdx int, p *driver.GPUPass) {
 			}
 			return
 		}
-		a.Send(sel("setTexture:"), target.object)
-		a.Send(sel("setLevel:"), uint(ca.MipLevel))
+		ffi.SendID(a, sel("setTexture:"), target.object)
+		ffi.SendUint(a, sel("setLevel:"), uint(ca.MipLevel))
 		if target.desc.Dimension == driver.GPUDim3D {
-			a.Send(sel("setDepthPlane:"), uint(ca.ArrayLayer))
+			ffi.SendUint(a, sel("setDepthPlane:"), uint(ca.ArrayLayer))
 		} else {
-			a.Send(sel("setSlice:"), uint(ca.ArrayLayer))
+			ffi.SendUint(a, sel("setSlice:"), uint(ca.ArrayLayer))
 		}
-		a.Send(sel("setLoadAction:"), gpuLoad(ca.LoadOp, fresh))
-		a.Send(sel("setStoreAction:"), gpuStore(ca.StoreOp, resolve != nil))
+		ffi.SendUint(a, sel("setLoadAction:"), gpuLoad(ca.LoadOp, fresh))
+		ffi.SendUint(a, sel("setStoreAction:"), gpuStore(ca.StoreOp, resolve != nil))
 		if resolve != nil {
-			a.Send(sel("setResolveTexture:"), resolve.object)
+			ffi.SendID(a, sel("setResolveTexture:"), resolve.object)
 		}
 		red, green, blue, alpha := ca.ClearColor.Components()
-		a.Send(sel("setClearColor:"), mtlClearColor{R: red, G: green, B: blue, A: alpha})
+		sendMtlClearColor(a, sel("setClearColor:"), mtlClearColor{R: red, G: green, B: blue, A: alpha})
 		if i == 0 {
 			ps.width, ps.height = mipSize(target.desc, ca.MipLevel)
 		}
@@ -2483,37 +2466,37 @@ func (r *gpuRender) pass(f *frameRun, passIdx int, p *driver.GPUPass) {
 				ps.width, ps.height = mipSize(depth.desc, 0)
 			}
 			ps.depthFormat = gpuPixelFormat(depth.desc.Format)
-			a := desc.Send(sel("depthAttachment"))
-			a.Send(sel("setTexture:"), depth.object)
-			a.Send(sel("setLoadAction:"), gpuLoad(ds.DepthLoadOp, depthFresh))
-			a.Send(sel("setStoreAction:"), gpuStore(ds.DepthStoreOp, false))
+			a := ffi.GetID(desc, sel("depthAttachment"))
+			ffi.SendID(a, sel("setTexture:"), depth.object)
+			ffi.SendUint(a, sel("setLoadAction:"), gpuLoad(ds.DepthLoadOp, depthFresh))
+			ffi.SendUint(a, sel("setStoreAction:"), gpuStore(ds.DepthStoreOp, false))
 			clearDepth := float64(ds.ClearDepth)
 			if ds.DepthLoadOp != driver.GPULoadClear {
 				clearDepth = 1
 			}
-			a.Send(sel("setClearDepth:"), clearDepth)
+			ffi.SendFloat(a, sel("setClearDepth:"), clearDepth)
 			if ps.depthFormat == mtlPixelFormatDepth32FloatStencil {
-				s := desc.Send(sel("stencilAttachment"))
-				s.Send(sel("setTexture:"), depth.object)
-				s.Send(sel("setLoadAction:"), gpuLoad(ds.StencilLoadOp, depthFresh))
-				s.Send(sel("setStoreAction:"), gpuStore(ds.StencilStoreOp, false))
-				s.Send(sel("setClearStencil:"), uint32(ds.ClearStencil))
+				s := ffi.GetID(desc, sel("stencilAttachment"))
+				ffi.SendID(s, sel("setTexture:"), depth.object)
+				ffi.SendUint(s, sel("setLoadAction:"), gpuLoad(ds.StencilLoadOp, depthFresh))
+				ffi.SendUint(s, sel("setStoreAction:"), gpuStore(ds.StencilStoreOp, false))
+				ffi.SendUint(s, sel("setClearStencil:"), uint(uint32(ds.ClearStencil)))
 			}
 		}
 	}
 	timed := f.sampleBuf.buf != 0 && (p.TimingLabel != "" || p.TimestampQueryID != 0)
 	sampleBase := len(f.timedPasses) * mtlTimestampSamplesPerPass
 	if timed && sampleBase+mtlTimestampSamplesPerPass <= f.sampleBuf.capacity {
-		sa := desc.Send(sel("sampleBufferAttachments")).Send(selObjectAtIndexedSubscript, uint(0))
-		sa.Send(sel("setSampleBuffer:"), f.sampleBuf.buf)
-		sa.Send(sel("setStartOfVertexSampleIndex:"), uint(sampleBase))
-		sa.Send(sel("setEndOfVertexSampleIndex:"), uint(sampleBase+1))
-		sa.Send(sel("setStartOfFragmentSampleIndex:"), uint(sampleBase+2))
-		sa.Send(sel("setEndOfFragmentSampleIndex:"), uint(sampleBase+3))
+		sa := ffi.GetIDOfUint(ffi.GetID(desc, sel("sampleBufferAttachments")), selObjectAtIndexedSubscript, uint(0))
+		ffi.SendID(sa, sel("setSampleBuffer:"), f.sampleBuf.buf)
+		ffi.SendUint(sa, sel("setStartOfVertexSampleIndex:"), uint(sampleBase))
+		ffi.SendUint(sa, sel("setEndOfVertexSampleIndex:"), uint(sampleBase+1))
+		ffi.SendUint(sa, sel("setStartOfFragmentSampleIndex:"), uint(sampleBase+2))
+		ffi.SendUint(sa, sel("setEndOfFragmentSampleIndex:"), uint(sampleBase+3))
 	} else {
 		timed = false
 	}
-	ps.enc = f.commandBuffer().Send(sel("renderCommandEncoderWithDescriptor:"), desc)
+	ps.enc = ffi.GetIDOfID(f.commandBuffer(), sel("renderCommandEncoderWithDescriptor:"), desc)
 	if ps.enc == 0 {
 		r.fail(driver.GPUErrorFailed, "Metal could not begin a render pass")
 		return
@@ -2538,21 +2521,21 @@ func (r *gpuRender) pass(f *frameRun, passIdx int, p *driver.GPUPass) {
 			break
 		}
 	}
-	Msg(ps.enc, selEndEncoding)
+	ffi.Send(ps.enc, selEndEncoding)
 }
 
 func (r *gpuRender) command(ps *passState, c driver.GPUCommand) error {
 	e := ps.enc
 	switch c.Kind {
 	case driver.GPUCmdSetViewport:
-		e.Send(sel("setViewport:"), gpuViewport{X: float64(c.F0), Y: float64(c.F1), Width: float64(c.F2), Height: float64(c.F3), MinDepth: float64(c.F4), MaxDepth: float64(c.F5)})
+		sendGpuViewport(e, sel("setViewport:"), gpuViewport{X: float64(c.F0), Y: float64(c.F1), Width: float64(c.F2), Height: float64(c.F3), MinDepth: float64(c.F4), MaxDepth: float64(c.F5)})
 	case driver.GPUCmdSetScissor:
 		// Metal wants the rectangle within the attachment.
 		x0, y0 := min(max(c.I0, 0), int32(ps.width)), min(max(c.I1, 0), int32(ps.height))
 		x1, y1 := min(max(c.I0+c.I2, 0), int32(ps.width)), min(max(c.I1+c.I3, 0), int32(ps.height))
 		ps.noScissor = x1 <= x0 || y1 <= y0
 		if !ps.noScissor {
-			e.Send(sel("setScissorRect:"), gpuScissor{X: uint(x0), Y: uint(y0), Width: uint(x1 - x0), Height: uint(y1 - y0)})
+			sendGpuScissor(e, sel("setScissorRect:"), gpuScissor{X: uint(x0), Y: uint(y0), Width: uint(x1 - x0), Height: uint(y1 - y0)})
 		}
 	case driver.GPUCmdSetPipeline:
 		p := r.pipelines[c.ID]
@@ -2570,13 +2553,13 @@ func (r *gpuRender) command(ps *passState, c driver.GPUCommand) error {
 			ps.dirtyExtra = len(ps.extraGroups) > 0
 			ps.dirtyBufferSizes = len(p.vertexBufferSizes.bindings) > 0 || (p.fragment != 0 && len(p.fragmentBufferSizes.bindings) > 0)
 		}
-		Msg(e, selSetRenderPipelineState, uintptr(state))
-		Msg(e, selSetDepthStencilState, uintptr(p.depthState))
+		ffi.SendID(e, selSetRenderPipelineState, state)
+		ffi.SendID(e, selSetDepthStencilState, p.depthState)
 		// MTLWinding has clockwise first.
-		Msg(e, selSetFrontFacingWinding, uintptr(1-p.desc.Primitive.FrontFace))
-		Msg(e, selSetCullMode, uintptr(p.desc.Primitive.CullMode))
+		ffi.SendUint(e, selSetFrontFacingWinding, uint(1-p.desc.Primitive.FrontFace))
+		ffi.SendUint(e, selSetCullMode, uint(p.desc.Primitive.CullMode))
 		if ds := p.desc.DepthStencil; ds != nil && (ds.DepthBias != 0 || ds.DepthBiasSlopeScale != 0) {
-			e.Send(sel("setDepthBias:slopeScale:clamp:"), float32(ds.DepthBias), ds.DepthBiasSlopeScale, float32(0))
+			ffi.SendFloat32Float32Float32(e, sel("setDepthBias:slopeScale:clamp:"), float32(ds.DepthBias), ds.DepthBiasSlopeScale, float32(0))
 		}
 	case driver.GPUCmdSetBindGroup:
 		if r.groups[c.ID] == nil {
@@ -2602,7 +2585,7 @@ func (r *gpuRender) command(ps *passState, c driver.GPUCommand) error {
 		if b == 0 {
 			return fmt.Errorf("a render pass sets vertex buffer %d, which does not exist", c.ID)
 		}
-		Msg(e, selSetVertexBufferOffsetAtIndex, uintptr(b), uintptr(c.Offset), uintptr(c.Slot))
+		ffi.SendIDUintUint(e, selSetVertexBufferOffsetAtIndex, b, uint(c.Offset), uint(c.Slot))
 	case driver.GPUCmdSetIndexBuffer:
 		b := r.buffers[c.ID]
 		if b == 0 {
@@ -2610,9 +2593,9 @@ func (r *gpuRender) command(ps *passState, c driver.GPUCommand) error {
 		}
 		ps.index, ps.indexOffset, ps.indexFormat = b, c.Offset, c.IndexFormat
 	case driver.GPUCmdSetStencilReference:
-		Msg(e, selSetStencilReferenceValue, uintptr(c.U0))
+		ffi.SendUint(e, selSetStencilReferenceValue, uint(c.U0))
 	case driver.GPUCmdSetBlendConstant:
-		e.Send(sel("setBlendColorRed:green:blue:alpha:"), c.F0, c.F1, c.F2, c.F3)
+		ffi.SendFloat32Float32Float32Float32(e, sel("setBlendColorRed:green:blue:alpha:"), c.F0, c.F1, c.F2, c.F3)
 	case driver.GPUCmdDraw, driver.GPUCmdDrawInstanced, driver.GPUCmdDrawIndexed, driver.GPUCmdDrawIndexedInstanced, driver.GPUCmdDrawIndirect, driver.GPUCmdDrawIndexedIndirect:
 		return r.draw(ps, c)
 	}
@@ -2637,23 +2620,23 @@ func (r *gpuRender) draw(ps *passState, c driver.GPUCommand) error {
 	primitive := topology[ps.pipeline.desc.Primitive.Topology]
 	switch c.Kind {
 	case driver.GPUCmdDraw:
-		Msg(e, selDrawPrimitives, uintptr(primitive), uintptr(c.U1), uintptr(c.U0))
+		ffi.SendUintUintUint(e, selDrawPrimitives, primitive, uint(c.U1), uint(c.U0))
 	case driver.GPUCmdDrawInstanced:
 		if c.U3 == 0 {
-			Msg(e, selDrawPrimitivesInstanced, uintptr(primitive), uintptr(c.U2), uintptr(c.U0), uintptr(c.U1))
+			ffi.SendUintUintUintUint(e, selDrawPrimitivesInstanced, primitive, uint(c.U2), uint(c.U0), uint(c.U1))
 		} else {
-			Msg(e, selDrawPrimitivesInstancedBase, uintptr(primitive), uintptr(c.U2), uintptr(c.U0), uintptr(c.U1), uintptr(c.U3))
+			ffi.SendUintUintUintUintUint(e, selDrawPrimitivesInstancedBase, primitive, uint(c.U2), uint(c.U0), uint(c.U1), uint(c.U3))
 		}
 	case driver.GPUCmdDrawIndirect:
 		indirect := r.buffers[c.ID]
 		if indirect == 0 {
 			return fmt.Errorf("a render pass draws indirectly from buffer %d, which does not exist", c.ID)
 		}
-		length := uint64(Msg(indirect, selMTLLength))
+		length := uint64(ffi.GetUint(indirect, selMTLLength))
 		if c.Offset%4 != 0 || c.Offset > length || length-c.Offset < 16 {
 			return fmt.Errorf("indirect draw offset %d exceeds buffer %d length %d", c.Offset, c.ID, length)
 		}
-		Msg(e, selDrawPrimitivesIndirect, uintptr(primitive), uintptr(indirect), uintptr(c.Offset))
+		ffi.SendUintIDUint(e, selDrawPrimitivesIndirect, primitive, indirect, uint(c.Offset))
 	case driver.GPUCmdDrawIndexedIndirect:
 		if ps.index == 0 {
 			return fmt.Errorf("a render pass draws indexed without an index buffer")
@@ -2662,12 +2645,11 @@ func (r *gpuRender) draw(ps *passState, c driver.GPUCommand) error {
 		if indirect == 0 {
 			return fmt.Errorf("a render pass draws indirectly from buffer %d, which does not exist", c.ID)
 		}
-		length := uint64(Msg(indirect, selMTLLength))
+		length := uint64(ffi.GetUint(indirect, selMTLLength))
 		if c.Offset%4 != 0 || c.Offset > length || length-c.Offset < 20 {
 			return fmt.Errorf("indirect indexed draw offset %d exceeds buffer %d length %d", c.Offset, c.ID, length)
 		}
-		Msg(e, selDrawIndexedPrimitivesIndirect,
-			uintptr(primitive), uintptr(ps.indexFormat), uintptr(ps.index), uintptr(ps.indexOffset), uintptr(indirect), uintptr(c.Offset))
+		ffi.SendUintUintIDUintIDUint(e, selDrawIndexedPrimitivesIndirect, primitive, uint(ps.indexFormat), ps.index, uint(ps.indexOffset), indirect, uint(c.Offset))
 	default:
 		if ps.index == 0 {
 			return fmt.Errorf("a render pass draws indexed without an index buffer")
@@ -2682,11 +2664,9 @@ func (r *gpuRender) draw(ps *passState, c driver.GPUCommand) error {
 		}
 		offset := uint(ps.indexOffset + uint64(first)*size)
 		if c.I0 == 0 && firstInstance == 0 {
-			Msg(e, selDrawIndexedPrimitives,
-				uintptr(primitive), uintptr(count), uintptr(ps.indexFormat), uintptr(ps.index), uintptr(offset), uintptr(instances))
+			ffi.SendUintUintUintIDUintUint(e, selDrawIndexedPrimitives, primitive, uint(count), uint(ps.indexFormat), ps.index, offset, uint(instances))
 		} else {
-			Msg(e, selDrawIndexedPrimitivesBase,
-				uintptr(primitive), uintptr(count), uintptr(ps.indexFormat), uintptr(ps.index), uintptr(offset), uintptr(instances), uintptr(int(c.I0)), uintptr(firstInstance))
+			ffi.SendUintUintUintIDUintUintIntUint(e, selDrawIndexedPrimitivesBase, primitive, uint(count), uint(ps.indexFormat), ps.index, offset, uint(instances), int(c.I0), uint(firstInstance))
 		}
 	}
 	return nil
@@ -2792,7 +2772,7 @@ func (r *gpuRender) bufferSize(id driver.GPUID, b objc.ID) uint64 {
 		return sz
 	}
 	if r.bindRecorder == nil && r.bindSizesRecorder == nil && b != 0 {
-		return uint64(Msg(b, selMTLLength))
+		return uint64(ffi.GetUint(b, selMTLLength))
 	}
 	return 0
 }
@@ -2807,10 +2787,10 @@ func (r *gpuRender) encBindBufferSizes(e objc.ID, stage driver.GPUShaderStageFla
 	}
 	byteLen := uint(len(sizes) * 4)
 	if stage&driver.GPUStageVertex != 0 {
-		e.Send(selSetVertexBytesLengthAtIndex, unsafe.Pointer(&sizes[0]), byteLen, slot)
+		ffi.SendPtrUintUint(e, selSetVertexBytesLengthAtIndex, unsafe.Pointer(&sizes[0]), byteLen, slot)
 	}
 	if stage&driver.GPUStageFragment != 0 {
-		e.Send(selSetFragmentBytesLengthAtIndex, unsafe.Pointer(&sizes[0]), byteLen, slot)
+		ffi.SendPtrUintUint(e, selSetFragmentBytesLengthAtIndex, unsafe.Pointer(&sizes[0]), byteLen, slot)
 	}
 	runtime.KeepAlive(sizes)
 }
@@ -2928,46 +2908,45 @@ func (r *gpuRender) encBind(e objc.ID, op gpuBindOp) {
 	}
 	switch op.kind {
 	case gpuBindVertexBuffer:
-		Msg(e, selSetVertexBufferOffsetAtIndex, uintptr(op.obj), uintptr(op.offset), uintptr(op.slot))
+		ffi.SendIDUintUint(e, selSetVertexBufferOffsetAtIndex, op.obj, op.offset, op.slot)
 	case gpuBindFragmentBuffer:
-		Msg(e, selSetFragmentBufferOffsetAtIndex, uintptr(op.obj), uintptr(op.offset), uintptr(op.slot))
+		ffi.SendIDUintUint(e, selSetFragmentBufferOffsetAtIndex, op.obj, op.offset, op.slot)
 	case gpuBindVertexBufferOffset:
-		Msg(e, selSetVertexBufferOffsetOnly, uintptr(op.offset), uintptr(op.slot))
+		ffi.SendUintUint(e, selSetVertexBufferOffsetOnly, op.offset, op.slot)
 	case gpuBindFragmentBufferOffset:
-		Msg(e, selSetFragmentBufferOffsetOnly, uintptr(op.offset), uintptr(op.slot))
+		ffi.SendUintUint(e, selSetFragmentBufferOffsetOnly, op.offset, op.slot)
 	case gpuBindVertexTexture:
-		Msg(e, selSetVertexTextureAtIndex, uintptr(op.obj), uintptr(op.slot))
+		ffi.SendIDUint(e, selSetVertexTextureAtIndex, op.obj, op.slot)
 	case gpuBindFragmentTexture:
-		Msg(e, selSetFragmentTextureAtIndex, uintptr(op.obj), uintptr(op.slot))
+		ffi.SendIDUint(e, selSetFragmentTextureAtIndex, op.obj, op.slot)
 	case gpuBindVertexSampler:
-		Msg(e, selSetVertexSamplerStateAtIndex, uintptr(op.obj), uintptr(op.slot))
+		ffi.SendIDUint(e, selSetVertexSamplerStateAtIndex, op.obj, op.slot)
 	case gpuBindFragmentSampler:
-		Msg(e, selSetFragmentSamplerStateAtIndex, uintptr(op.obj), uintptr(op.slot))
+		ffi.SendIDUint(e, selSetFragmentSamplerStateAtIndex, op.obj, op.slot)
 	case gpuBindVertexAccel:
-		Msg(e, selSetVertexAccelerationStructure, uintptr(op.obj), uintptr(op.slot))
+		ffi.SendIDUint(e, selSetVertexAccelerationStructure, op.obj, op.slot)
 	case gpuBindFragmentAccel:
-		Msg(e, selSetFragmentAccelerationStructure, uintptr(op.obj), uintptr(op.slot))
+		ffi.SendIDUint(e, selSetFragmentAccelerationStructure, op.obj, op.slot)
 	case gpuBindUseResource:
-		Msg(e, selUseResourceUsageStages, uintptr(op.obj), uintptr(mtlResourceUsageRead), uintptr(op.stages))
+		ffi.SendIDUintptrUint(e, selUseResourceUsageStages, op.obj, mtlResourceUsageRead, op.stages)
 	}
 }
 
 // present copies the surface into the layer's next drawable and presents it.
 func (r *gpuRender) present(f *frameRun) {
-	drawable := r.layer.Send(selNextDrawable)
+	drawable := ffi.GetID(r.layer, selNextDrawable)
 	if drawable == 0 {
 		return
 	}
-	target := drawable.Send(sel("texture"))
-	w := min(uint(target.Send(sel("width"))), uint(r.surface.desc.Width))
-	h := min(uint(target.Send(sel("height"))), uint(r.surface.desc.Height))
+	target := ffi.GetID(drawable, sel("texture"))
+	w := min(uint(ffi.GetID(target, sel("width"))), uint(r.surface.desc.Width))
+	h := min(uint(ffi.GetID(target, sel("height"))), uint(r.surface.desc.Height))
 	if w > 0 && h > 0 {
-		blit := f.commandBuffer().Send(sel("blitCommandEncoder"))
-		blit.Send(sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"),
-			r.surface.object, uint(0), uint(0), gpuOrigin{}, gpuOrigin{X: w, Y: h, Z: 1}, target, uint(0), uint(0), gpuOrigin{})
-		blit.Send(sel("endEncoding"))
+		blit := ffi.GetID(f.commandBuffer(), sel("blitCommandEncoder"))
+		sendIDUintUintGpuOriginGpuOriginIDUintUintGpuOrigin(blit, sel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"), r.surface.object, uint(0), uint(0), gpuOrigin{}, gpuOrigin{X: w, Y: h, Z: 1}, target, uint(0), uint(0), gpuOrigin{})
+		ffi.Send(blit, sel("endEncoding"))
 	}
-	f.cb.Send(sel("presentDrawable:"), drawable)
+	ffi.SendID(f.cb, sel("presentDrawable:"), drawable)
 }
 
 // metalCommandBufferLostReason maps fatal Metal command buffer errors to a GPUDeviceLostReason.
@@ -3020,17 +2999,17 @@ func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, ti
 		}
 		return
 	}
-	cb.Send(selRetain)
+	ffi.Send(cb, selRetain)
 	gen, devGen, emit := r.generation.Load(), r.deviceGen, r.emit
 	dev := r.device
 	if dev != 0 {
-		dev.Send(selRetain)
+		ffi.Send(dev, selRetain)
 	}
 	baseCPU, baseGPU := r.calCPU, r.calGPU
 	r.inflight.Add(1)
 	finish := sync.OnceFunc(func() {
 		if dev != 0 {
-			dev.Send(selRelease)
+			ffi.Send(dev, selRelease)
 		}
 		if sampleBuf.buf != 0 {
 			r.releaseSampleBuffer(sampleBuf)
@@ -3045,12 +3024,12 @@ func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, ti
 	})
 	completed := objcblock.NewWithCleanup(func(_ objc.Block, buffer objc.ID) {
 		defer finish()
-		status := buffer.Send(sel("status"))
+		status := ffi.GetID(buffer, sel("status"))
 		if status == mtlCommandBufferStatusError {
-			err := buffer.Send(sel("error"))
+			err := ffi.GetID(buffer, sel("error"))
 			var errCode uintptr
 			if err != 0 {
-				errCode = uintptr(err.Send(sel("code")))
+				errCode = uintptr(ffi.GetID(err, sel("code")))
 			}
 			r.handleCommandBufferError(gen, devGen, errCode, errorText(err))
 			return
@@ -3066,11 +3045,39 @@ func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, ti
 			}
 		}
 	}, finish)
-	cb.Send(sel("addCompletedHandler:"), completed)
+	ffi.SendBlock(cb, sel("addCompletedHandler:"), completed)
 	completed.Release()
-	cb.Send(sel("commit"))
+	ffi.Send(cb, sel("commit"))
 	if r.last != 0 {
-		r.last.Send(selRelease)
+		ffi.Send(r.last, selRelease)
 	}
 	r.last = cb
+}
+
+func sendGpuOriginGpuOrigin(id objc.ID, sel objc.SEL, a0 gpuOrigin, a1 gpuOrigin) {
+	ffi.SendWords3Words3(id, sel, *(*ffi.Words3)(unsafe.Pointer(&a0)), *(*ffi.Words3)(unsafe.Pointer(&a1)))
+}
+
+func sendGpuScissor(id objc.ID, sel objc.SEL, a0 gpuScissor) {
+	ffi.SendWords4(id, sel, *(*ffi.Words4)(unsafe.Pointer(&a0)))
+}
+
+func sendGpuViewport(id objc.ID, sel objc.SEL, a0 gpuViewport) {
+	ffi.SendDoubles6(id, sel, *(*ffi.Doubles6)(unsafe.Pointer(&a0)))
+}
+
+func sendIDUintGpuOrigin(id objc.ID, sel objc.SEL, a0 objc.ID, a1 uint, a2 gpuOrigin) {
+	ffi.SendIDUintWords3(id, sel, a0, a1, *(*ffi.Words3)(unsafe.Pointer(&a2)))
+}
+
+func sendIDUintUintGpuOriginGpuOriginIDUintUintGpuOrigin(id objc.ID, sel objc.SEL, a0 objc.ID, a1 uint, a2 uint, a3 gpuOrigin, a4 gpuOrigin, a5 objc.ID, a6 uint, a7 uint, a8 gpuOrigin) {
+	ffi.SendIDUintUintWords3Words3IDUintUintWords3(id, sel, a0, a1, a2, *(*ffi.Words3)(unsafe.Pointer(&a3)), *(*ffi.Words3)(unsafe.Pointer(&a4)), a5, a6, a7, *(*ffi.Words3)(unsafe.Pointer(&a8)))
+}
+
+func sendIDUintUintGpuOriginGpuOriginIDUintUintUint(id objc.ID, sel objc.SEL, a0 objc.ID, a1 uint, a2 uint, a3 gpuOrigin, a4 gpuOrigin, a5 objc.ID, a6 uint, a7 uint, a8 uint) {
+	ffi.SendIDUintUintWords3Words3IDUintUintUint(id, sel, a0, a1, a2, *(*ffi.Words3)(unsafe.Pointer(&a3)), *(*ffi.Words3)(unsafe.Pointer(&a4)), a5, a6, a7, a8)
+}
+
+func sendIDUintUintUintGpuOriginIDUintUintGpuOrigin(id objc.ID, sel objc.SEL, a0 objc.ID, a1 uint, a2 uint, a3 uint, a4 gpuOrigin, a5 objc.ID, a6 uint, a7 uint, a8 gpuOrigin) {
+	ffi.SendIDUintUintUintWords3IDUintUintWords3(id, sel, a0, a1, a2, a3, *(*ffi.Words3)(unsafe.Pointer(&a4)), a5, a6, a7, *(*ffi.Words3)(unsafe.Pointer(&a8)))
 }

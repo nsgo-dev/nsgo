@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestAnInputScrolledIntoSightDrawsBeforeTheCommit checks that a text
@@ -19,18 +20,17 @@ func TestAnInputScrolledIntoSightDrawsBeforeTheCommit(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		const width, height = 300, 300
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(40, 40, width, height), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(40, 40, width, height), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: width, Height: height}, false)
 		s.window = window
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer func() {
 			s.close()
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 			delete(views, s.native)
-			s.native.Send(selRelease)
+			ffi.Send(s.native, selRelease)
 		}()
 		style := driver.DefaultViewStyle
 		config := driver.ScrollConfig{ZoomScale: 1}
@@ -54,12 +54,12 @@ func TestAnInputScrolledIntoSightDrawsBeforeTheCommit(t *testing.T) {
 			{Kind: driver.ItemInputValue, ID: 3, Value: "WWWWWWWWWW", Count: 1},
 			{Kind: driver.ItemScrollContent, ID: 2, Size: driver.Size{Width: width, Height: 2000}},
 		}})
-		window.Send(sel("orderFront:"), objc.ID(0))
+		ffi.SendID(window, sel("orderFront:"), objc.ID(0))
 		settle := func() {
-			window.Send(sel("displayIfNeeded"))
-			objc.ID(apple.Class("CATransaction")).Send(sel("flush"))
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05)
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+			ffi.Send(window, sel("displayIfNeeded"))
+			ffi.Send(objc.ID(apple.Class("CATransaction")), sel("flush"))
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.05)
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
 		}
 		settle()
 		// A user's scroll shows as the container's translation, which
@@ -83,15 +83,15 @@ func darkPixels(t *testing.T, s *surface) int {
 	armed := s.armed
 	s.armed = nil
 	defer func() { s.armed = armed }()
-	bounds := objc.Send[apple.CGRect](s.native, selBounds)
+	bounds := ffi.GetRect(s.native, selBounds)
 	for range 20 {
 		data, retry := s.compositedAttempt(bounds)
 		if data == nil {
 			if !retry {
 				t.Fatal("no capture")
 			}
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05)
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.05)
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
 			continue
 		}
 		img, err := png.Decode(bytes.NewReader(data))

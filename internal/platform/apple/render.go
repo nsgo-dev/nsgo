@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -131,7 +132,7 @@ func (r *drawingRenderer) image(src driver.ImageSource, ratio float64) *loadedIm
 			premultiplied:    base.premultiplied,
 		}
 		if base.metal != 0 {
-			base.metal.Send(sel("retain"))
+			ffi.Send(base.metal, sel("retain"))
 			img.metal = base.metal
 		}
 		r.images[key] = img

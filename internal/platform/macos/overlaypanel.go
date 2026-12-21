@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -84,13 +85,13 @@ func registerOverlayPanels() {
 				p.ordering = true
 				defer func() { p.ordering = prev }()
 			}
-			apple.Super(self, cmd, place, other)
+			apple.SuperIntInt(self, cmd, place, other)
 		}},
 		{Cmd: sel("makeFirstResponder:"), Fn: func(self objc.ID, cmd objc.SEL, responder objc.ID) bool {
 			if p := overlayPanelOfWindow(self); p != nil && p.ordering && responder != 0 && responder != self {
 				return false
 			}
-			return apple.SendSuper[bool](self, cmd, responder)
+			return apple.SuperGetBoolOfID(self, cmd, responder)
 		}},
 		{Cmd: sel("forwardInvocation:"), Fn: unconstrainedFrameForward},
 	})
@@ -123,9 +124,9 @@ func (s *surface) syncOverlayPanels() {
 		}
 	}
 	if root != nil && s.window != 0 && s.beyondCount > 0 {
-		subs := root.childHost().Send(selSubviews)
-		for i := range apple.Msg(subs, selCount) {
-			v := views[subs.Send(selObjectAtIndex, i)]
+		subs := ffi.GetID(root.childHost(), selSubviews)
+		for i := range ffi.GetUintptr(subs, selCount) {
+			v := views[ffi.GetIDOfUintptr(subs, selObjectAtIndex, i)]
 			if v != nil && v.surface == s && v.up == root && showsBeyond(v) && overlayPanelOf(v) == nil {
 				s.openOverlayPanel(root, v)
 			}
@@ -154,7 +155,7 @@ func showsBeyond(v *view) bool { return v.viewProps().BeyondWindow && !v.viewSty
 func (p *overlayPanel) keeps(root *view) bool {
 	v := p.v
 	return root != nil && views[v.native] == v && v.up == root && p.s.window == p.owner &&
-		v.native.Send(selSuperview) == p.host && showsBeyond(v)
+		ffi.GetID(v.native, selSuperview) == p.host && showsBeyond(v)
 }
 
 // tellOverlayArea gives the root view the visible area of its window's
@@ -164,10 +165,10 @@ func (s *surface) tellOverlayArea(root *view) {
 	var area driver.Bounds
 	ok := false
 	if root != nil && s.window != 0 && s.kind != driver.SurfaceTrayIcon && !s.closed {
-		if screen := s.window.Send(sel("screen")); screen != 0 {
-			visible := objc.Send[apple.CGRect](screen, sel("visibleFrame"))
-			in := objc.Send[apple.CGRect](s.window, sel("convertRectFromScreen:"), visible)
-			r := objc.Send[apple.CGRect](root.native, sel("convertRect:fromView:"), in, objc.ID(0))
+		if screen := ffi.GetID(s.window, sel("screen")); screen != 0 {
+			visible := ffi.GetRect(screen, sel("visibleFrame"))
+			in := ffi.GetRectOfRect(s.window, sel("convertRectFromScreen:"), visible)
+			r := ffi.GetRectOfRectID(root.native, sel("convertRect:fromView:"), in, objc.ID(0))
 			area, ok = cgBounds(r), true
 		}
 	}
@@ -192,32 +193,31 @@ func cgBounds(r apple.CGRect) driver.Bounds {
 func (s *surface) openOverlayPanel(root, v *view) {
 	registerOverlayPanels()
 	const borderless, nonactivating, buffered = 0, 1 << 7, 2
-	panel := objc.ID(classOverlayPanel).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(0, 0, 1, 1), uint(borderless|nonactivating), uint(buffered), false)
-	panel.Send(sel("setReleasedWhenClosed:"), false)
-	panel.Send(sel("setOpaque:"), false)
-	panel.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("NSColor")).Send(sel("clearColor")))
+	panel := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classOverlayPanel), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 1, 1), uint(borderless|nonactivating), uint(buffered), false)
+	ffi.SendBool(panel, sel("setReleasedWhenClosed:"), false)
+	ffi.SendBool(panel, sel("setOpaque:"), false)
+	ffi.SendID(panel, sel("setBackgroundColor:"), ffi.GetID(objc.ID(apple.Class("NSColor")), sel("clearColor")))
 	// The overlay draws its own shadow, as on every other platform; the
 	// window's would outline the whole clear panel.
-	panel.Send(sel("setHasShadow:"), false)
-	panel.Send(sel("setHidesOnDeactivate:"), false)
-	panel.Send(sel("setBecomesKeyOnlyIfNeeded:"), true)
-	panel.Send(sel("setAcceptsMouseMovedEvents:"), true)
+	ffi.SendBool(panel, sel("setHasShadow:"), false)
+	ffi.SendBool(panel, sel("setHidesOnDeactivate:"), false)
+	ffi.SendBool(panel, sel("setBecomesKeyOnlyIfNeeded:"), true)
+	ffi.SendBool(panel, sel("setAcceptsMouseMovedEvents:"), true)
 	const transient, ignoresCycle, fullScreenAuxiliary = 1 << 3, 1 << 6, 1 << 8
-	panel.Send(sel("setCollectionBehavior:"), uint(transient|ignoresCycle|fullScreenAuxiliary))
+	ffi.SendUint(panel, sel("setCollectionBehavior:"), uint(transient|ignoresCycle|fullScreenAuxiliary))
 	if s.embedded {
-		panel.Send(selSetAppearance, s.native.Send(sel("appearance")))
+		ffi.SendID(panel, selSetAppearance, ffi.GetID(s.native, sel("appearance")))
 	}
-	host := objc.ID(classOverlayHost).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 1, 1))
-	panel.Send(sel("setContentView:"), host)
-	host.Send(selRelease)
+	host := ffi.GetIDOfRect(ffi.GetID(objc.ID(classOverlayHost), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 1, 1))
+	ffi.SendID(panel, sel("setContentView:"), host)
+	ffi.Send(host, selRelease)
 	p := &overlayPanel{s: s, v: v, owner: s.window, panel: panel, host: host}
 	// A view of the overlay that has the focus already, focused as it
 	// opened, keeps it in the panel.
 	focused := s.firstResponder()
-	if objc.Send[bool](focused, sel("isKindOfClass:"), apple.Class("NSTextView")) &&
-		objc.Send[bool](focused, sel("isFieldEditor")) {
-		focused = focused.Send(sel("delegate"))
+	if ffi.GetBoolOfClass(focused, sel("isKindOfClass:"), apple.Class("NSTextView")) &&
+		ffi.GetBool(focused, sel("isFieldEditor")) {
+		focused = ffi.GetID(focused, sel("delegate"))
 	}
 	if !isViewIn(focused, v.native) {
 		focused = 0
@@ -228,8 +228,8 @@ func (s *surface) openOverlayPanel(root, v *view) {
 	// A child window stays above its parent and moves with it.
 	const above = 1
 	p.ordering = true
-	s.window.Send(sel("addChildWindow:ordered:"), panel, above)
-	panel.Send(sel("orderFront:"), objc.ID(0))
+	ffi.SendIDInt(s.window, sel("addChildWindow:ordered:"), panel, above)
+	ffi.SendID(panel, sel("orderFront:"), objc.ID(0))
 	p.ordering = false
 	if focused != 0 {
 		prev := s.focusRequest
@@ -241,8 +241,8 @@ func (s *surface) openOverlayPanel(root, v *view) {
 
 // isViewIn reports whether responder n is a view in view in.
 func isViewIn(n, in objc.ID) bool {
-	return n != 0 && objc.Send[bool](n, sel("isKindOfClass:"), apple.Class("NSView")) &&
-		objc.Send[bool](n, sel("isDescendantOf:"), in)
+	return n != 0 && ffi.GetBoolOfClass(n, sel("isKindOfClass:"), apple.Class("NSView")) &&
+		ffi.GetBoolOfID(n, sel("isDescendantOf:"), in)
 }
 
 // close puts p's overlay back in its root view while it stays there, and
@@ -259,28 +259,28 @@ func (p *overlayPanel) close() {
 	// Detach from overlayPanels before AppKit calls (makeKeyWindow, orderOut:)
 	// that synchronously post window notifications and re-enter syncOverlayPanels.
 	overlayPanels = slices.DeleteFunc(overlayPanels, func(q *overlayPanel) bool { return q == p })
-	isKey := objc.Send[bool](panel, sel("isKeyWindow"))
+	isKey := ffi.GetBool(panel, sel("isKeyWindow"))
 	if focused || isKey {
 		// The keyboard focus in it goes back to the window.
-		panel.Send(selMakeFirstResponer, objc.ID(0))
+		ffi.SendID(panel, selMakeFirstResponer, objc.ID(0))
 		if isKey && !s.closed && s.window == p.owner && s.window != 0 {
-			s.window.Send(sel("makeKeyWindow"))
+			ffi.Send(s.window, sel("makeKeyWindow"))
 		}
 	}
-	if p.v != nil && views[p.v.native] == p.v && p.v.native.Send(selSuperview) == p.host {
-		apple.Msg(p.v.native, selRemoveFromSuperview)
+	if p.v != nil && views[p.v.native] == p.v && ffi.GetID(p.v.native, selSuperview) == p.host {
+		ffi.Send(p.v.native, selRemoveFromSuperview)
 		if !s.closed {
 			if root := s.rootView(); root != nil && p.v.up == root {
-				apple.Msg(root.childHost(), selAddSubview, uintptr(p.v.native))
+				ffi.SendID(root.childHost(), selAddSubview, p.v.native)
 				p.v.reblendSubtree()
 			}
 		}
 	}
 	if p.owner != 0 {
-		p.owner.Send(sel("removeChildWindow:"), panel)
+		ffi.SendID(p.owner, sel("removeChildWindow:"), panel)
 	}
-	panel.Send(sel("orderOut:"), objc.ID(0))
-	panel.Send(selRelease)
+	ffi.SendID(panel, sel("orderOut:"), objc.ID(0))
+	ffi.Send(panel, selRelease)
 	followOverlayPanels()
 }
 
@@ -294,22 +294,22 @@ func (p *overlayPanel) place() {
 	f := p.v.nativeFrame()
 	mx, my := overlayMargin(p.v)
 	area := apple.Rect(float64(f.Origin.X)-mx, float64(f.Origin.Y)-my, float64(f.Size.Width)+2*mx, float64(f.Size.Height)+2*my)
-	in := objc.Send[apple.CGRect](root.native, sel("convertRect:toView:"), area, objc.ID(0))
-	on := objc.Send[apple.CGRect](p.owner, sel("convertRectToScreen:"), in)
-	if objc.Send[apple.CGRect](p.panel, selFrame) != on {
-		p.panel.Send(sel("setFrame:display:"), on, true)
+	in := ffi.GetRectOfRectID(root.native, sel("convertRect:toView:"), area, objc.ID(0))
+	on := ffi.GetRectOfRect(p.owner, sel("convertRectToScreen:"), in)
+	if ffi.GetRect(p.panel, selFrame) != on {
+		ffi.SendRectBool(p.panel, sel("setFrame:display:"), on, true)
 	}
 	// Read back the actual screen frame (AppKit may round fractional origins)
 	// so the host's bounds stay aligned with the owner window's coordinates.
-	actual := objc.Send[apple.CGRect](p.panel, selFrame)
-	actualIn := objc.Send[apple.CGRect](p.owner, sel("convertRectFromScreen:"), actual)
-	actualArea := objc.Send[apple.CGRect](root.native, sel("convertRect:fromView:"), actualIn, objc.ID(0))
+	actual := ffi.GetRect(p.panel, selFrame)
+	actualIn := ffi.GetRectOfRect(p.owner, sel("convertRectFromScreen:"), actual)
+	actualArea := ffi.GetRectOfRectID(root.native, sel("convertRect:fromView:"), actualIn, objc.ID(0))
 	// The host's coordinates are the root view's over the panel: the
 	// overlay keeps its frame.
-	p.host.Send(sel("setFrame:"), apple.Rect(0, 0, actual.Size.Width, actual.Size.Height))
-	p.host.Send(sel("setBoundsOrigin:"), actualArea.Origin)
-	if p.v.native.Send(selSuperview) != p.host {
-		apple.Msg(p.host, selAddSubview, uintptr(p.v.native))
+	ffi.SendRect(p.host, sel("setFrame:"), apple.Rect(0, 0, actual.Size.Width, actual.Size.Height))
+	ffi.SendPoint(p.host, sel("setBoundsOrigin:"), actualArea.Origin)
+	if ffi.GetID(p.v.native, selSuperview) != p.host {
+		ffi.SendID(p.host, selAddSubview, p.v.native)
 	}
 }
 
@@ -356,10 +356,10 @@ func drawnBox(v *view) (l, t, r, b float64) {
 	if st.Clip {
 		return
 	}
-	subs := v.childHost().Send(selSubviews)
-	for i := range apple.Msg(subs, selCount) {
-		c := views[subs.Send(selObjectAtIndex, i)]
-		if c == nil || c.viewStyle().Hidden || c.native.Send(selSuperview) != v.childHost() {
+	subs := ffi.GetID(v.childHost(), selSubviews)
+	for i := range ffi.GetUintptr(subs, selCount) {
+		c := views[ffi.GetIDOfUintptr(subs, selObjectAtIndex, i)]
+		if c == nil || c.viewStyle().Hidden || ffi.GetID(c.native, selSuperview) != v.childHost() {
 			continue
 		}
 		cf := c.nativeFrame()
@@ -407,11 +407,11 @@ func (s *surface) owns(w objc.ID) bool {
 // point of the backend's input is: one in an overlay's panel is taken
 // into the window the panel belongs to.
 func eventLocation(event objc.ID) apple.CGPoint {
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
+	loc := ffi.GetPoint(event, selLocationInWindow)
 	if len(overlayPanels) == 0 {
 		return loc
 	}
-	w := event.Send(selWindow)
+	w := ffi.GetID(event, selWindow)
 	if p := overlayPanelOfWindow(w); p != nil && p.owner != 0 {
 		return windowToWindow(w, p.owner, loc)
 	}
@@ -420,20 +420,20 @@ func eventLocation(event objc.ID) apple.CGPoint {
 
 // windowToWindow takes point at of window from into window to.
 func windowToWindow(from, to objc.ID, at apple.CGPoint) apple.CGPoint {
-	screen := objc.Send[apple.CGPoint](from, sel("convertPointToScreen:"), at)
-	return objc.Send[apple.CGPoint](to, sel("convertPointFromScreen:"), screen)
+	screen := ffi.GetPointOfPoint(from, sel("convertPointToScreen:"), at)
+	return ffi.GetPointOfPoint(to, sel("convertPointFromScreen:"), screen)
 }
 
 // fromWindow takes loc, a point of the window view n's surface is in, into
 // n's coordinates, n in that window or in an overlay's panel of it.
 func fromWindow(n objc.ID, loc apple.CGPoint) apple.CGPoint {
 	if len(overlayPanels) != 0 {
-		w := n.Send(selWindow)
+		w := ffi.GetID(n, selWindow)
 		if p := overlayPanelOfWindow(w); p != nil && p.owner != 0 {
 			loc = windowToWindow(p.owner, w, loc)
 		}
 	}
-	return objc.Send[apple.CGPoint](n, selConvertPoint, loc, objc.ID(0))
+	return ffi.GetPointOfPointID(n, selConvertPoint, loc, objc.ID(0))
 }
 
 // adopted reports whether v's view is in a popup's panel, where it is the
@@ -486,7 +486,7 @@ func (s *surface) focusWindow() objc.ID {
 	}
 	// A text field clicked in a panel made it key itself.
 	for _, p := range overlayPanels {
-		if p.s == s && !p.focused && objc.Send[bool](p.panel, sel("isKeyWindow")) {
+		if p.s == s && !p.focused && ffi.GetBool(p.panel, sel("isKeyWindow")) {
 			for _, q := range overlayPanels {
 				if q.s == s {
 					q.focused = q == p
@@ -495,8 +495,8 @@ func (s *surface) focusWindow() objc.ID {
 		}
 	}
 	// A view of the window took the focus itself, as a click focuses one.
-	if s.window != 0 && objc.Send[bool](s.window, sel("isKeyWindow")) {
-		if first := s.window.Send(sel("firstResponder")); first != 0 && first != s.window {
+	if s.window != 0 && ffi.GetBool(s.window, sel("isKeyWindow")) {
+		if first := ffi.GetID(s.window, sel("firstResponder")); first != 0 && first != s.window {
 			for _, p := range overlayPanels {
 				if p.s == s {
 					p.focused = false
@@ -519,20 +519,20 @@ func (s *surface) firstResponder() objc.ID {
 	if w == 0 {
 		return 0
 	}
-	return w.Send(sel("firstResponder"))
+	return ffi.GetID(w, sel("firstResponder"))
 }
 
 // holds reports whether responder n is a view of the surface: in its view,
 // or in a panel of its overlayPanels.
 func (s *surface) holds(n objc.ID) bool {
-	if n == 0 || !objc.Send[bool](n, sel("isKindOfClass:"), apple.Class("NSView")) {
+	if n == 0 || !ffi.GetBoolOfClass(n, sel("isKindOfClass:"), apple.Class("NSView")) {
 		return false
 	}
-	if objc.Send[bool](n, sel("isDescendantOf:"), s.native) {
+	if ffi.GetBoolOfID(n, sel("isDescendantOf:"), s.native) {
 		return true
 	}
 	for _, p := range overlayPanels {
-		if p.s == s && objc.Send[bool](n, sel("isDescendantOf:"), p.host) {
+		if p.s == s && ffi.GetBoolOfID(n, sel("isDescendantOf:"), p.host) {
 			return true
 		}
 	}
@@ -546,32 +546,32 @@ func (s *surface) holds(n objc.ID) bool {
 // text field edits in it.
 func (s *surface) makeFirstResponder(n objc.ID) bool {
 	if len(overlayPanels) == 0 || s.window == 0 {
-		return s.window != 0 && objc.Send[bool](s.window, selMakeFirstResponer, n)
+		return s.window != 0 && ffi.GetBoolOfID(s.window, selMakeFirstResponer, n)
 	}
 	into := s.focusWindow()
-	if n != 0 && objc.Send[bool](n, sel("isKindOfClass:"), apple.Class("NSView")) {
-		into = n.Send(selWindow)
+	if n != 0 && ffi.GetBoolOfClass(n, sel("isKindOfClass:"), apple.Class("NSView")) {
+		into = ffi.GetID(n, selWindow)
 	}
 	if !s.owns(into) {
-		return objc.Send[bool](s.window, selMakeFirstResponer, n)
+		return ffi.GetBoolOfID(s.window, selMakeFirstResponer, n)
 	}
 	from := s.focusWindow()
 	if from != into {
-		from.Send(selMakeFirstResponer, objc.ID(0))
+		ffi.SendID(from, selMakeFirstResponer, objc.ID(0))
 	}
 	for _, p := range overlayPanels {
 		if p.s == s {
 			p.focused = p.panel == into
 		}
 	}
-	ok := objc.Send[bool](into, selMakeFirstResponer, n)
-	key := objc.Send[bool](s.window, sel("isKeyWindow")) || overlayPanelKey(s)
+	ok := ffi.GetBoolOfID(into, selMakeFirstResponer, n)
+	key := ffi.GetBool(s.window, sel("isKeyWindow")) || overlayPanelKey(s)
 	switch {
 	case !key:
 	case into != s.window && windowEditingIn(into):
-		into.Send(sel("makeKeyWindow"))
-	case into != s.window || !objc.Send[bool](s.window, sel("isKeyWindow")):
-		s.window.Send(sel("makeKeyWindow"))
+		ffi.Send(into, sel("makeKeyWindow"))
+	case into != s.window || !ffi.GetBool(s.window, sel("isKeyWindow")):
+		ffi.Send(s.window, sel("makeKeyWindow"))
 	}
 	return ok
 }
@@ -580,7 +580,7 @@ func (s *surface) makeFirstResponder(n objc.ID) bool {
 // window: the surface has the keyboard.
 func overlayPanelKey(s *surface) bool {
 	for _, p := range overlayPanels {
-		if p.s == s && objc.Send[bool](p.panel, sel("isKeyWindow")) {
+		if p.s == s && ffi.GetBool(p.panel, sel("isKeyWindow")) {
 			return true
 		}
 	}
@@ -597,18 +597,18 @@ func (s *surface) keyToPanel() bool {
 	if overlayPanelKey(s) {
 		return true
 	}
-	e := nsApp().Send(sel("currentEvent"))
+	e := ffi.GetID(nsApp(), sel("currentEvent"))
 	if e == 0 {
 		return false
 	}
-	p := overlayPanelOfWindow(e.Send(selWindow))
+	p := overlayPanelOfWindow(ffi.GetID(e, selWindow))
 	return p != nil && p.s == s
 }
 
 // windowEditingIn reports whether window w's first responder edits text.
 func windowEditingIn(w objc.ID) bool {
-	first := w.Send(sel("firstResponder"))
-	return objc.Send[bool](first, sel("isKindOfClass:"), apple.Class("NSText"))
+	first := ffi.GetID(w, sel("firstResponder"))
+	return ffi.GetBoolOfClass(first, sel("isKindOfClass:"), apple.Class("NSText"))
 }
 
 // keyToOverlayPanel hands key event event, which the surface's window got, to the
@@ -616,18 +616,18 @@ func windowEditingIn(w objc.ID) bool {
 // and reports whether it did.
 func (s *surface) keyToOverlayPanel(event objc.ID) bool {
 	w := s.focusWindow()
-	if w == s.window || objc.Send[bool](w, sel("isKeyWindow")) {
+	if w == s.window || ffi.GetBool(w, sel("isKeyWindow")) {
 		return false
 	}
-	first := w.Send(sel("firstResponder"))
+	first := ffi.GetID(w, sel("firstResponder"))
 	if first == 0 || first == w {
 		return false
 	}
 	const keyDown = 10
-	if objc.Send[uint](event, sel("type")) == keyDown {
-		first.Send(sel("keyDown:"), event)
+	if ffi.GetUint(event, sel("type")) == keyDown {
+		ffi.SendID(first, sel("keyDown:"), event)
 	} else {
-		first.Send(sel("keyUp:"), event)
+		ffi.SendID(first, sel("keyUp:"), event)
 	}
 	return true
 }
@@ -639,8 +639,8 @@ func followOverlayPanels() {
 	if len(overlayPanels) == 0 {
 		nsEvent := objc.ID(apple.Class("NSEvent"))
 		for _, m := range overlayMonitors {
-			nsEvent.Send(sel("removeMonitor:"), m)
-			m.Send(selRelease)
+			ffi.SendID(nsEvent, sel("removeMonitor:"), m)
+			ffi.Send(m, selRelease)
 		}
 		overlayMonitors = nil
 		return
@@ -653,7 +653,7 @@ func followOverlayPanels() {
 	mask := uint64(leftDown | leftUp | rightDown | rightUp | moved | otherDown | otherUp)
 	local := objcblock.New(func(_ objc.Block, event objc.ID) objc.ID {
 		if isPress(event) {
-			pressedBeyond(event.Send(selWindow))
+			pressedBeyond(ffi.GetID(event, selWindow))
 		} else {
 			followPointer()
 		}
@@ -667,11 +667,11 @@ func followOverlayPanels() {
 		}
 	})
 	nsEvent := objc.ID(apple.Class("NSEvent"))
-	if m := nsEvent.Send(sel("addLocalMonitorForEventsMatchingMask:handler:"), mask, local); m != 0 {
-		overlayMonitors = append(overlayMonitors, m.Send(sel("retain")))
+	if m := ffi.GetIDOfUintBlock(nsEvent, sel("addLocalMonitorForEventsMatchingMask:handler:"), uint(mask), local); m != 0 {
+		overlayMonitors = append(overlayMonitors, ffi.GetID(m, sel("retain")))
 	}
-	if m := nsEvent.Send(sel("addGlobalMonitorForEventsMatchingMask:handler:"), mask, global); m != 0 {
-		overlayMonitors = append(overlayMonitors, m.Send(sel("retain")))
+	if m := ffi.GetIDOfUintBlock(nsEvent, sel("addGlobalMonitorForEventsMatchingMask:handler:"), uint(mask), global); m != 0 {
+		overlayMonitors = append(overlayMonitors, ffi.GetID(m, sel("retain")))
 	}
 	local.Release()
 	global.Release()
@@ -681,7 +681,7 @@ func followOverlayPanels() {
 // isPress reports whether event is a mouse button going down.
 func isPress(event objc.ID) bool {
 	const leftDown, rightDown, otherDown = 1, 3, 25
-	switch objc.Send[uint](event, sel("type")) {
+	switch ffi.GetUint(event, sel("type")) {
 	case leftDown, rightDown, otherDown:
 		return true
 	}
@@ -693,22 +693,22 @@ func isPress(event objc.ID) bool {
 // stays with the window it went to.
 func followPointer() {
 	nsEvent := objc.ID(apple.Class("NSEvent"))
-	if objc.Send[uint](nsEvent, sel("pressedMouseButtons")) != 0 {
+	if ffi.GetUint(nsEvent, sel("pressedMouseButtons")) != 0 {
 		return
 	}
-	screen := objc.Send[apple.CGPoint](nsEvent, sel("mouseLocation"))
+	screen := ffi.GetPoint(nsEvent, sel("mouseLocation"))
 	for _, p := range overlayPanels {
 		if p.owner == 0 {
 			continue
 		}
-		loc := objc.Send[apple.CGPoint](p.owner, sel("convertPointFromScreen:"), screen)
+		loc := ffi.GetPointOfPoint(p.owner, sel("convertPointFromScreen:"), screen)
 		if p.s.testPointer != nil {
 			// A test's pointer, which its events carry.
 			loc = *p.s.testPointer
 		}
 		takes := p.takesPointer(loc)
-		if objc.Send[bool](p.panel, sel("ignoresMouseEvents")) == takes {
-			p.panel.Send(sel("setIgnoresMouseEvents:"), !takes)
+		if ffi.GetBool(p.panel, sel("ignoresMouseEvents")) == takes {
+			ffi.SendBool(p.panel, sel("setIgnoresMouseEvents:"), !takes)
 		}
 	}
 }
@@ -733,7 +733,7 @@ func pressedBeyond(w objc.ID) {
 func (s *surface) pressOutsideAll() {
 	far := driver.Point{X: -1e6, Y: -1e6}
 	for _, v := range s.views {
-		if v != nil && v.events.Has(driver.EventPressOutside) && v.native.Send(selWindow) != 0 {
+		if v != nil && v.events.Has(driver.EventPressOutside) && ffi.GetID(v.native, selWindow) != 0 {
 			s.engine.Dispatch(driver.Event{Kind: driver.EventPressOutside, ID: v.id, Point: far})
 		}
 	}

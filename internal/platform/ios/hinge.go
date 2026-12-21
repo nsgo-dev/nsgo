@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -24,11 +25,11 @@ func (s *surface) reservedRegions() []reservedRegion {
 		regionKinds.loaded = true
 		if c := apple.Class("UIViewReservedRegionKind"); c != 0 {
 			// The kinds come autoreleased: keep them for the life of the app.
-			regionKinds.occlusion = objc.ID(c).Send(sel("occlusionRegionKind")).Send(sel("retain"))
-			regionKinds.division = objc.ID(c).Send(sel("divisionRegionKind")).Send(sel("retain"))
+			regionKinds.occlusion = ffi.GetID(ffi.GetID(objc.ID(c), sel("occlusionRegionKind")), sel("retain"))
+			regionKinds.division = ffi.GetID(ffi.GetID(objc.ID(c), sel("divisionRegionKind")), sel("retain"))
 		}
 	}
-	if regionKinds.occlusion == 0 || !objc.Send[bool](s.native, sel("respondsToSelector:"), sel("reservedRegionsOfKind:")) {
+	if regionKinds.occlusion == 0 || !ffi.GetBoolOfSel(s.native, sel("respondsToSelector:"), sel("reservedRegionsOfKind:")) {
 		return nil
 	}
 	var out []reservedRegion
@@ -36,13 +37,13 @@ func (s *surface) reservedRegions() []reservedRegion {
 		id       objc.ID
 		division bool
 	}{{regionKinds.occlusion, false}, {regionKinds.division, true}} {
-		list := s.native.Send(sel("reservedRegionsOfKind:"), kind.id)
-		for i := range objc.Send[uint](list, sel("count")) {
-			r := list.Send(sel("objectAtIndex:"), i)
-			if !objc.Send[bool](r, sel("isActive")) {
+		list := ffi.GetIDOfID(s.native, sel("reservedRegionsOfKind:"), kind.id)
+		for i := range ffi.GetUint(list, sel("count")) {
+			r := ffi.GetIDOfUint(list, sel("objectAtIndex:"), i)
+			if !ffi.GetBool(r, sel("isActive")) {
 				continue
 			}
-			f := objc.Send[apple.CGRect](r, sel("frame"))
+			f := ffi.GetRect(r, sel("frame"))
 			out = append(out, reservedRegion{division: kind.division, frame: driver.Bounds{
 				Origin: driver.Point{X: driver.Points(f.Origin.X), Y: driver.Points(f.Origin.Y)},
 				Size:   driver.Size{Width: driver.Points(f.Size.Width), Height: driver.Points(f.Size.Height)},
@@ -66,7 +67,7 @@ func (s *surface) geometry(size driver.Size) driver.Geometry {
 			regions = nil
 		}
 	}
-	in := objc.Send[edgeInsets](s.native, sel("safeAreaInsets"))
+	in := getEdgeInsets(s.native, sel("safeAreaInsets"))
 	safe := driver.Edges{Top: driver.Points(in.Top), Right: driver.Points(in.Right), Bottom: driver.Points(in.Bottom), Left: driver.Points(in.Left)}
 	return foldGeometry(size, safe, regions, s.hinge)
 }
@@ -78,7 +79,7 @@ func (s *surface) layOutAfter(delays ...time.Duration) {
 		time.AfterFunc(d, func() {
 			apple.OnMain(func() {
 				if !s.closed && s.regionClock.since == since {
-					s.native.Send(sel("setNeedsLayout"))
+					ffi.Send(s.native, sel("setNeedsLayout"))
 				}
 			})
 		})
@@ -92,50 +93,50 @@ func (s *surface) watchHinge() {
 		return
 	}
 	handler := objcblock.New(func(_ objc.Block, _, update objc.ID) {
-		h := update.Send(sel("hinge"))
+		h := ffi.GetID(update, sel("hinge"))
 		if h == 0 {
 			s.hinge = hingeReading{}
 		} else {
-			s.hinge = hingeReading{known: true, status: objc.Send[int](h, sel("status")), angle: objc.Send[float64](h, sel("angle"))}
+			s.hinge = hingeReading{known: true, status: ffi.GetInt(h, sel("status")), angle: ffi.GetFloat(h, sel("angle"))}
 		}
-		s.native.Send(sel("setNeedsLayout"))
+		ffi.Send(s.native, sel("setNeedsLayout"))
 	})
-	interaction := objc.ID(c).Send(selAlloc).Send(sel("initWithUpdateHandler:"), handler)
+	interaction := ffi.GetIDOfBlock(ffi.GetID(objc.ID(c), selAlloc), sel("initWithUpdateHandler:"), handler)
 	handler.Release()
-	s.native.Send(sel("addInteraction:"), interaction)
-	interaction.Send(selRelease)
+	ffi.SendID(s.native, sel("addInteraction:"), interaction)
+	ffi.Send(interaction, selRelease)
 }
 
 // watchVerticalBarEdge subscribes to the system traits that affect verticalBarEdge on iOS 27.1 and later, so changes reach Env.VerticalBarEdge even if UIKit skips the deprecated traitCollectionDidChange:.
 func (s *surface) watchVerticalBarEdge() {
 	tc := apple.Class("UITraitCollection")
-	if tc == 0 || !objc.Send[bool](objc.ID(tc), sel("respondsToSelector:"), sel("systemTraitsAffectingVerticalBarEdge")) ||
-		!objc.Send[bool](s.native, sel("respondsToSelector:"), sel("registerForTraitChanges:withHandler:")) {
+	if tc == 0 || !ffi.GetBoolOfSel(objc.ID(tc), sel("respondsToSelector:"), sel("systemTraitsAffectingVerticalBarEdge")) ||
+		!ffi.GetBoolOfSel(s.native, sel("respondsToSelector:"), sel("registerForTraitChanges:withHandler:")) {
 		return
 	}
-	traits := objc.ID(tc).Send(sel("systemTraitsAffectingVerticalBarEdge"))
+	traits := ffi.GetID(objc.ID(tc), sel("systemTraitsAffectingVerticalBarEdge"))
 	if traits == 0 {
 		return
 	}
 	handler := objcblock.New(func(_ objc.Block, _, _ objc.ID) {
 		s.layoutChanged()
 	})
-	reg := s.native.Send(sel("registerForTraitChanges:withHandler:"), traits, handler)
+	reg := ffi.GetIDOfIDBlock(s.native, sel("registerForTraitChanges:withHandler:"), traits, handler)
 	handler.Release()
-	if reg != 0 && objc.Send[bool](s.native, sel("respondsToSelector:"), sel("unregisterForTraitChanges:")) {
-		reg.Send(sel("retain"))
+	if reg != 0 && ffi.GetBoolOfSel(s.native, sel("respondsToSelector:"), sel("unregisterForTraitChanges:")) {
+		ffi.Send(reg, sel("retain"))
 		native := s.native
 		s.stops = append(s.stops, func() {
-			native.Send(sel("unregisterForTraitChanges:"), reg)
-			reg.Send(selRelease)
+			ffi.SendID(native, sel("unregisterForTraitChanges:"), reg)
+			ffi.Send(reg, selRelease)
 		})
 	}
 }
 
 // verticalBarEdge is the edge the system chose for a vertical bar, from the trait collection on iOS 27.1.
 func verticalBarEdge(traits objc.ID) driver.VerticalBarEdge {
-	if !objc.Send[bool](traits, sel("respondsToSelector:"), sel("verticalBarEdge")) {
+	if !ffi.GetBoolOfSel(traits, sel("respondsToSelector:"), sel("verticalBarEdge")) {
 		return driver.VerticalBarUnspecified
 	}
-	return mapVerticalBarEdge(objc.Send[int](traits, sel("verticalBarEdge")))
+	return mapVerticalBarEdge(ffi.GetInt(traits, sel("verticalBarEdge")))
 }

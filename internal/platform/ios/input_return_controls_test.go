@@ -7,10 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego/objc"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -68,7 +67,7 @@ func TestSoftwareReturnCompositionKeepsItsCandidates(t *testing.T) {
 	onMainSync(func() {
 		in := returnInput()
 		_, composing = in.markedText()
-		views[in.field].native.Send(sel("textFieldShouldReturn:"), in.field)
+		ffi.SendID(views[in.field].native, sel("textFieldShouldReturn:"), in.field)
 	})
 	app.Settle()
 	if !composing || e.bound.Load() != 0 || e.submits.Load() != 0 || e.blurs.Load() != 0 {
@@ -98,7 +97,7 @@ func TestSoftwareReturnTextViewKeepsCompositionAndProgrammaticEdits(t *testing.T
 	onMainSync(func() {
 		in := returnInput()
 		in.applying = true
-		in.field.Send(sel("insertText:"), apple.NSString("\n"))
+		ffi.SendID(in.field, sel("insertText:"), apple.NSString("\n"))
 		in.applying = false
 	})
 	app.Settle()
@@ -136,7 +135,7 @@ func TestSoftwareReturnDeviceFallbackDoesNotLeaveAKeyHeld(t *testing.T) {
 		t.Fatalf("bound=%d submits=%d blurs=%d held=%v", e.bound.Load(), e.submits.Load(), e.blurs.Load(), held)
 	}
 	var focused bool
-	onMainSync(func() { focused = objc.Send[bool](returnInput().field, sel("isFirstResponder")) })
+	onMainSync(func() { focused = ffi.GetBool(returnInput().field, sel("isFirstResponder")) })
 	if !focused {
 		t.Fatal("software Return blurred the native editor")
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // SymbolKit is what showing an SF Symbol differs in between AppKit and
@@ -51,29 +52,37 @@ func (k *SymbolKit) SymbolConfiguration(c driver.SymbolConfig, colors bool) objc
 	case driver.SymbolScaleLarge:
 		scale = 3
 	}
-	config := class.Send(Sel("configurationWithPointSize:weight:scale:"), float64(c.Size), k.Weight(c.Weight), scale)
+	// AppKit's weight is an NSFontWeight, a CGFloat; UIKit's a
+	// UIImageSymbolWeight, an NSInteger.
+	var config objc.ID
+	switch w := k.Weight(c.Weight).(type) {
+	case float64:
+		config = ffi.GetIDOfFloatFloatInt(class, Sel("configurationWithPointSize:weight:scale:"), float64(c.Size), w, scale)
+	case int:
+		config = ffi.GetIDOfFloatIntInt(class, Sel("configurationWithPointSize:weight:scale:"), float64(c.Size), w, scale)
+	}
 	if !colors || len(c.Colors) == 0 {
 		return config
 	}
 	var look objc.ID
 	switch c.Mode {
 	case driver.SymbolHierarchical:
-		look = class.Send(Sel("configurationWithHierarchicalColor:"), k.Color(c.Colors[0]))
+		look = ffi.GetIDOfID(class, Sel("configurationWithHierarchicalColor:"), k.Color(c.Colors[0]))
 	case driver.SymbolPalette:
-		list := objc.ID(Class("NSMutableArray")).Send(Sel("array"))
+		list := ffi.GetID(objc.ID(Class("NSMutableArray")), Sel("array"))
 		for _, col := range c.Colors {
-			list.Send(Sel("addObject:"), k.Color(col))
+			ffi.SendID(list, Sel("addObject:"), k.Color(col))
 		}
-		look = class.Send(Sel("configurationWithPaletteColors:"), list)
+		look = ffi.GetIDOfID(class, Sel("configurationWithPaletteColors:"), list)
 	case driver.SymbolMulticolor:
-		look = class.Send(Sel("configurationPreferringMulticolor"))
+		look = ffi.GetID(class, Sel("configurationPreferringMulticolor"))
 	default:
-		if objc.Send[bool](class, Sel("respondsToSelector:"), Sel("configurationPreferringMonochrome")) {
-			look = class.Send(Sel("configurationPreferringMonochrome"))
+		if ffi.GetBoolOfSel(class, Sel("respondsToSelector:"), Sel("configurationPreferringMonochrome")) {
+			look = ffi.GetID(class, Sel("configurationPreferringMonochrome"))
 		}
 	}
 	if look != 0 {
-		config = config.Send(Sel("configurationByApplyingConfiguration:"), look)
+		config = ffi.GetIDOfID(config, Sel("configurationByApplyingConfiguration:"), look)
 	}
 	return config
 }
@@ -148,10 +157,10 @@ func (s *SymbolView) SetProp(name string, value any) {
 	old := s.shown
 	s.shown = c
 	if old.Name == "" || !sameLook(old, c) {
-		s.view.Send(s.kit.SetConfiguration, s.kit.SymbolConfiguration(c, true))
+		ffi.SendID(s.view, s.kit.SetConfiguration, s.kit.SymbolConfiguration(c, true))
 	}
 	if len(c.Colors) > 0 && (len(old.Colors) == 0 || old.Colors[0] != c.Colors[0]) {
-		s.view.Send(s.kit.SetTint, s.kit.Color(c.Colors[0]))
+		ffi.SendID(s.view, s.kit.SetTint, s.kit.Color(c.Colors[0]))
 	}
 	if old.Name != c.Name || old.Variable != c.Variable || old.Value != c.Value {
 		s.setImage(old, c)
@@ -175,20 +184,20 @@ func (s *SymbolView) setImage(old, c driver.SymbolConfig) {
 	if img == 0 {
 		return
 	}
-	if old.Name != "" && objc.Send[objc.ID](s.view, Sel("window")) != 0 &&
-		objc.Send[bool](s.view, Sel("respondsToSelector:"), Sel("setSymbolImage:withContentTransition:")) {
+	if old.Name != "" && ffi.GetID(s.view, Sel("window")) != 0 &&
+		ffi.GetBoolOfSel(s.view, Sel("respondsToSelector:"), Sel("setSymbolImage:withContentTransition:")) {
 		var transition objc.ID
 		if old.Name != c.Name {
 			transition = replaceTransition()
 		} else if class := objc.ID(Class("NSSymbolAutomaticContentTransition")); class != 0 {
-			transition = class.Send(Sel("transition"))
+			transition = ffi.GetID(class, Sel("transition"))
 		}
 		if transition != 0 {
-			s.view.Send(Sel("setSymbolImage:withContentTransition:"), img, transition)
+			ffi.SendIDID(s.view, Sel("setSymbolImage:withContentTransition:"), img, transition)
 			return
 		}
 	}
-	s.view.Send(Sel("setImage:"), img)
+	ffi.SendID(s.view, Sel("setImage:"), img)
 }
 
 // replaceTransition is the system's replace transition: the magic one
@@ -198,9 +207,9 @@ func replaceTransition() objc.ID {
 	if replace == 0 {
 		return 0
 	}
-	plain := replace.Send(Sel("transition"))
-	if objc.Send[bool](replace, Sel("respondsToSelector:"), Sel("magicTransitionWithFallback:")) {
-		return replace.Send(Sel("magicTransitionWithFallback:"), plain)
+	plain := ffi.GetID(replace, Sel("transition"))
+	if ffi.GetBoolOfSel(replace, Sel("respondsToSelector:"), Sel("magicTransitionWithFallback:")) {
+		return ffi.GetIDOfID(replace, Sel("magicTransitionWithFallback:"), plain)
 	}
 	return plain
 }
@@ -208,11 +217,11 @@ func replaceTransition() objc.ID {
 // setEffect plays effect for as long as it is set, replacing the one
 // before.
 func (s *SymbolView) setEffect(effect driver.SymbolEffect) {
-	if !objc.Send[bool](s.view, Sel("respondsToSelector:"), Sel("addSymbolEffect:options:animated:")) {
+	if !ffi.GetBoolOfSel(s.view, Sel("respondsToSelector:"), Sel("addSymbolEffect:options:animated:")) {
 		return
 	}
 	if s.effect != driver.SymbolNoEffect {
-		s.view.Send(Sel("removeAllSymbolEffects"))
+		ffi.Send(s.view, Sel("removeAllSymbolEffects"))
 		s.effect = driver.SymbolNoEffect
 	}
 	fx := symbolEffect(effect)
@@ -220,7 +229,7 @@ func (s *SymbolView) setEffect(effect driver.SymbolEffect) {
 		return
 	}
 	s.effect = effect
-	s.view.Send(Sel("addSymbolEffect:options:animated:"), fx, symbolEffectOptions(effect, true), true)
+	ffi.SendIDIDBool(s.view, Sel("addSymbolEffect:options:animated:"), fx, symbolEffectOptions(effect, true), true)
 }
 
 // Command implements driver.NativeComponent: "play" plays a SymbolEffect
@@ -228,20 +237,20 @@ func (s *SymbolView) setEffect(effect driver.SymbolEffect) {
 func (s *SymbolView) Command(name string, args any) {
 	effect, ok := args.(driver.SymbolEffect)
 	if name != "play" || !ok || effect == driver.SymbolScaleUp || effect == driver.SymbolScaleDown ||
-		!objc.Send[bool](s.view, Sel("respondsToSelector:"), Sel("addSymbolEffect:options:animated:")) {
+		!ffi.GetBoolOfSel(s.view, Sel("respondsToSelector:"), Sel("addSymbolEffect:options:animated:")) {
 		return
 	}
 	if fx := symbolEffect(effect); fx != 0 {
-		s.view.Send(Sel("addSymbolEffect:options:animated:"), fx, symbolEffectOptions(effect, false), true)
+		ffi.SendIDIDBool(s.view, Sel("addSymbolEffect:options:animated:"), fx, symbolEffectOptions(effect, false), true)
 	}
 }
 
 // Close implements driver.NativeComponent.
 func (s *SymbolView) Close() {
 	if s.effect != driver.SymbolNoEffect {
-		s.view.Send(Sel("removeAllSymbolEffects"))
+		ffi.Send(s.view, Sel("removeAllSymbolEffects"))
 	}
-	s.view.Send(Sel("release"))
+	ffi.Send(s.view, Sel("release"))
 }
 
 // symbolEffect returns the Symbols framework's effect, or 0 where the
@@ -275,7 +284,7 @@ func symbolEffect(e driver.SymbolEffect) objc.ID {
 	if class == 0 {
 		return 0
 	}
-	return class.Send(Sel(sel))
+	return ffi.GetID(class, Sel(sel))
 }
 
 // symbolEffectOptions returns the options playing effect: once, or for as
@@ -286,13 +295,13 @@ func symbolEffectOptions(e driver.SymbolEffect, indefinite bool) objc.ID {
 		return 0
 	}
 	if !indefinite {
-		return class.Send(Sel("optionsWithNonRepeating"))
+		return ffi.GetID(class, Sel("optionsWithNonRepeating"))
 	}
 	if e != driver.SymbolBounce && e != driver.SymbolWiggle {
-		return class.Send(Sel("options"))
+		return ffi.GetID(class, Sel("options"))
 	}
 	if behavior := objc.ID(Class("NSSymbolEffectOptionsRepeatBehavior")); behavior != 0 {
-		return class.Send(Sel("optionsWithRepeatBehavior:"), behavior.Send(Sel("behaviorPeriodic")))
+		return ffi.GetIDOfID(class, Sel("optionsWithRepeatBehavior:"), ffi.GetID(behavior, Sel("behaviorPeriodic")))
 	}
-	return class.Send(Sel("optionsWithRepeating"))
+	return ffi.GetID(class, Sel("optionsWithRepeating"))
 }

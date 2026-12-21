@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Set by nsgo when the project declares the disk-space category in its
@@ -61,22 +62,22 @@ func volumeDiskSpace(path string, separate bool) (space driver.DiskSpace, err er
 			err = driver.ErrDiskSpaceUnavailable
 			return
 		}
-		nsKeys := objc.ID(Class("NSArray")).Send(sel("arrayWithObjects:count:"), unsafe.Pointer(&usageKeys[0]), uint(len(usageKeys)))
-		url := objc.ID(Class("NSURL")).Send(sel("fileURLWithPath:isDirectory:"), NSString(path), true)
+		nsKeys := ffi.GetIDOfPtrUint(objc.ID(Class("NSArray")), sel("arrayWithObjects:count:"), unsafe.Pointer(&usageKeys[0]), uint(len(usageKeys)))
+		url := ffi.GetIDOfIDBool(objc.ID(Class("NSURL")), sel("fileURLWithPath:isDirectory:"), NSString(path), true)
 		var cause objc.ID
-		values := url.Send(sel("resourceValuesForKeys:error:"), nsKeys, unsafe.Pointer(&cause))
+		values := ffi.GetIDOfIDPtr(url, sel("resourceValuesForKeys:error:"), nsKeys, unsafe.Pointer(&cause))
 		if values == 0 {
 			err = errors.New(describeError(cause, "could not read disk space"))
 			return
 		}
 		bytes := make([]int64, len(usageKeys))
 		for i, key := range usageKeys {
-			value := values.Send(sel("objectForKey:"), key)
+			value := ffi.GetIDOfID(values, sel("objectForKey:"), key)
 			if value == 0 {
 				err = errors.New("volume did not report its capacity")
 				return
 			}
-			bytes[i] = objc.Send[int64](value, sel("longLongValue"))
+			bytes[i] = int64(ffi.GetInt(value, sel("longLongValue")))
 		}
 		space = driver.DiskSpace{Total: bytes[0], Available: bytes[1], Opportunistic: bytes[len(bytes)-1]}
 	})

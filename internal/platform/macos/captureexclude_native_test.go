@@ -15,6 +15,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestWindowExcludedFromScreenCapture reads the screen under an opaque magenta window as another process does, with screencapture: the screen shows the window until it is excluded from capture, what is behind it while it is, and the window again once it is not, unless the window server keeps its sharing type at none, which the surface then reports as still excluded. A window excluded before it first shows never appears in the screen's picture. It needs a display and the Screen Recording permission for the process running it, and skips without them. AppKit's process lifetime is the test's, so it runs in a process of its own (#2826).
@@ -40,32 +41,31 @@ func TestWindowExcludedFromScreenCapture(t *testing.T) {
 	dir := t.TempDir()
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		nsApp().Send(sel("setActivationPolicy:"), policyRegular)
-		nsApp().Send(sel("finishLaunching"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		ffi.SendInt(nsApp(), sel("setActivationPolicy:"), policyRegular)
+		ffi.Send(nsApp(), sel("finishLaunching"))
 		visible := screenFrames("visibleFrame")[0]
 		mainHeight := screenFrames("frame")[0].Size.Height
-		magenta := objc.ID(apple.Class("NSColor")).Send(sel("colorWithSRGBRed:green:blue:alpha:"), 1.0, 0.0, 1.0, 1.0)
+		magenta := ffi.GetIDOfFloatFloatFloatFloat(objc.ID(apple.Class("NSColor")), sel("colorWithSRGBRed:green:blue:alpha:"), 1.0, 0.0, 1.0, 1.0)
 		open := func(deferred bool) objc.ID {
 			const borderless = 0
-			w := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-				apple.Rect(visible.Origin.X+120, visible.Origin.Y+120, 200, 140), uint(borderless), uint(2), deferred)
-			w.Send(sel("setReleasedWhenClosed:"), false)
-			w.Send(sel("setOpaque:"), true)
-			w.Send(sel("setBackgroundColor:"), magenta)
-			w.Send(sel("setLevel:"), levelStatus+1)
+			w := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(visible.Origin.X+120, visible.Origin.Y+120, 200, 140), uint(borderless), uint(2), deferred)
+			ffi.SendBool(w, sel("setReleasedWhenClosed:"), false)
+			ffi.SendBool(w, sel("setOpaque:"), true)
+			ffi.SendID(w, sel("setBackgroundColor:"), magenta)
+			ffi.SendInt(w, sel("setLevel:"), levelStatus+1)
 			return w
 		}
 		show := func(w objc.ID) {
-			w.Send(sel("orderFrontRegardless"))
-			w.Send(sel("display"))
+			ffi.Send(w, sel("orderFrontRegardless"))
+			ffi.Send(w, sel("display"))
 			panelTestPump(func() bool { return windowIsOnScreen(w) }, 2*time.Second)
 		}
 		shots := 0
 		// shown reports whether the middle of the window's frame is magenta in a screenshot screencapture takes of it, in the global top-left coordinates it takes.
 		shown := func(w objc.ID) (bool, string, error) {
-			f := objc.Send[apple.CGRect](w, sel("frame"))
+			f := ffi.GetRect(w, sel("frame"))
 			x, y := int(f.Origin.X+f.Size.Width/2)-10, int(mainHeight-f.Origin.Y-f.Size.Height/2)-10
 			shots++
 			path := filepath.Join(dir, fmt.Sprintf("shot%d.png", shots))
@@ -112,8 +112,8 @@ func TestWindowExcludedFromScreenCapture(t *testing.T) {
 
 		window := open(false)
 		defer func() {
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		}()
 		s := &surface{window: window}
 		show(window)
@@ -135,13 +135,13 @@ func TestWindowExcludedFromScreenCapture(t *testing.T) {
 		} else if ok, seen := wait(window, true, 3*time.Second); !ok {
 			t.Errorf("the screen shows %s under a window no longer excluded; want its magenta", seen)
 		}
-		window.Send(sel("orderOut:"), objc.ID(0))
+		ffi.SendID(window, sel("orderOut:"), objc.ID(0))
 
 		// A deferred window has no window-server window until it first shows, as one NSGo opens with ExcludeFromCapture has none when the option is applied.
 		first := open(true)
 		defer func() {
-			first.Send(sel("close"))
-			first.Send(selRelease)
+			ffi.Send(first, sel("close"))
+			ffi.Send(first, selRelease)
 		}()
 		f := &surface{window: first}
 		f.setExcludedFromCapture(true)

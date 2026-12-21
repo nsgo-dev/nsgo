@@ -14,6 +14,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -42,27 +43,26 @@ func TestWindowServerProbe(t *testing.T) {
 	})
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		app := nsApp()
-		app.Send(sel("setActivationPolicy:"), policyRegular)
-		window := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(200, 200, 240, 160), uint(styleTitled|styleMiniaturizable), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		ffi.SendInt(app, sel("setActivationPolicy:"), policyRegular)
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(200, 200, 240, 160), uint(styleTitled|styleMiniaturizable), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		defer func() {
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		}()
-		window.Send(sel("orderFrontRegardless"))
-		app.Send(sel("activateIgnoringOtherApps:"), true)
-		window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+		ffi.Send(window, sel("orderFrontRegardless"))
+		ffi.SendBool(app, sel("activateIgnoringOtherApps:"), true)
+		ffi.SendID(window, sel("makeKeyAndOrderFront:"), objc.ID(0))
 		// Activation completes only once the app runs its loop, so each check waits
 		// until the launch settles; a window that never becomes key is a machine
 		// without a session rather than a slow one, so the wait is short.
 		reason, checked, settle := "", false, time.Now().Add(4*time.Second)
 		check := objcblock.New(func(_ objc.Block, _ objc.ID) {
 			switch {
-			case !objc.Send[bool](app, sel("isActive")) || !objc.Send[bool](window, sel("isKeyWindow")):
+			case !ffi.GetBool(app, sel("isActive")) || !ffi.GetBool(window, sel("isKeyWindow")):
 				if time.Now().Before(settle) {
 					return
 				}
@@ -70,8 +70,8 @@ func TestWindowServerProbe(t *testing.T) {
 			case !windowIsOnScreen(window):
 				reason = "the window server draws no window this app orders front"
 			default:
-				window.Send(sel("miniaturize:"), objc.ID(0))
-				if !panelTestPump(func() bool { return objc.Send[bool](window, sel("isMiniaturized")) }, 2*time.Second) {
+				ffi.SendID(window, sel("miniaturize:"), objc.ID(0))
+				if !panelTestPump(func() bool { return ffi.GetBool(window, sel("isMiniaturized")) }, 2*time.Second) {
 					reason = "AppKit does not minimise a window here"
 				}
 			}
@@ -82,8 +82,8 @@ func TestWindowServerProbe(t *testing.T) {
 			}
 			reportWindowServer(verdict)
 		})
-		objc.ID(apple.Class("NSTimer")).Send(sel("scheduledTimerWithTimeInterval:repeats:block:"), 0.1, true, check)
-		app.Send(sel("run"))
+		ffi.SendFloatBoolBlock(objc.ID(apple.Class("NSTimer")), sel("scheduledTimerWithTimeInterval:repeats:block:"), 0.1, true, check)
+		ffi.Send(app, sel("run"))
 		if !checked {
 			reportWindowServer("the app's loop returned before the probe could check the session")
 		}
@@ -125,12 +125,12 @@ func windowIsOnScreen(window objc.ID) bool {
 	}
 	// CFArray is toll free bridged, so the window dictionaries answer to NSArray's and NSDictionary's selectors.
 	windows := objc.ID(info)
-	defer windows.Send(selRelease)
+	defer ffi.Send(windows, selRelease)
 	key := apple.NSString("kCGWindowNumber")
-	number := objc.Send[int](window, sel("windowNumber"))
-	for i, count := 0, int(objc.Send[uint](windows, sel("count"))); i < count; i++ {
-		entry := windows.Send(sel("objectAtIndex:"), uint(i))
-		if objc.Send[int](entry.Send(sel("objectForKey:"), key), sel("intValue")) == number {
+	number := ffi.GetInt(window, sel("windowNumber"))
+	for i, count := 0, int(ffi.GetUint(windows, sel("count"))); i < count; i++ {
+		entry := ffi.GetIDOfUint(windows, sel("objectAtIndex:"), uint(i))
+		if ffi.GetInt(ffi.GetIDOfID(entry, sel("objectForKey:"), key), sel("intValue")) == number {
 			return true
 		}
 	}

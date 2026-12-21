@@ -6,6 +6,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // EnterBackgroundForTest simulates the app entering the background through
@@ -15,17 +16,17 @@ import (
 func EnterBackgroundForTest() {
 	onMainSync(func() {
 		if runner != nil && runner.window != 0 {
-			scene := runner.window.Send(sel("windowScene"))
+			scene := ffi.GetID(runner.window, sel("windowScene"))
 			if scene != 0 {
-				delegate := scene.Send(sel("delegate"))
-				if delegate != 0 && objc.Send[bool](delegate, sel("respondsToSelector:"), sel("sceneDidEnterBackground:")) {
-					delegate.Send(sel("sceneDidEnterBackground:"), scene)
+				delegate := ffi.GetID(scene, sel("delegate"))
+				if delegate != 0 && ffi.GetBoolOfSel(delegate, sel("respondsToSelector:"), sel("sceneDidEnterBackground:")) {
+					ffi.SendID(delegate, sel("sceneDidEnterBackground:"), scene)
 				}
 			}
 		}
-		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-		center.Send(sel("postNotificationName:object:"), apple.Global(uikitPath, "UIApplicationDidEnterBackgroundNotification"), app)
+		center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), sel("defaultCenter"))
+		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+		ffi.SendIDID(center, sel("postNotificationName:object:"), apple.Global(uikitPath, "UIApplicationDidEnterBackgroundNotification"), app)
 	})
 }
 
@@ -34,17 +35,17 @@ func EnterBackgroundForTest() {
 func EnterForegroundForTest() {
 	onMainSync(func() {
 		if runner != nil && runner.window != 0 {
-			scene := runner.window.Send(sel("windowScene"))
+			scene := ffi.GetID(runner.window, sel("windowScene"))
 			if scene != 0 {
-				delegate := scene.Send(sel("delegate"))
-				if delegate != 0 && objc.Send[bool](delegate, sel("respondsToSelector:"), sel("sceneWillEnterForeground:")) {
-					delegate.Send(sel("sceneWillEnterForeground:"), scene)
+				delegate := ffi.GetID(scene, sel("delegate"))
+				if delegate != 0 && ffi.GetBoolOfSel(delegate, sel("respondsToSelector:"), sel("sceneWillEnterForeground:")) {
+					ffi.SendID(delegate, sel("sceneWillEnterForeground:"), scene)
 				}
 			}
 		}
-		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-		app := objc.ID(apple.Class("UIApplication")).Send(sel("sharedApplication"))
-		center.Send(sel("postNotificationName:object:"), apple.Global(uikitPath, "UIApplicationWillEnterForegroundNotification"), app)
-		center.Send(sel("postNotificationName:object:"), apple.Global(uikitPath, "UIApplicationDidBecomeActiveNotification"), app)
+		center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), sel("defaultCenter"))
+		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
+		ffi.SendIDID(center, sel("postNotificationName:object:"), apple.Global(uikitPath, "UIApplicationWillEnterForegroundNotification"), app)
+		ffi.SendIDID(center, sel("postNotificationName:object:"), apple.Global(uikitPath, "UIApplicationDidBecomeActiveNotification"), app)
 	})
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // An input that asks for its context menus (EventContextMenu) has them in
@@ -20,14 +21,14 @@ func contextMenuMethods(find func(objc.ID) *input) []objc.MethodDef {
 	return []objc.MethodDef{
 		{Cmd: sel("rightMouseDown:"), Fn: func(self objc.ID, cmd objc.SEL, event objc.ID) {
 			if !find(self).reportMenu(event) {
-				apple.Super(self, cmd, event)
+				apple.SuperID(self, cmd, event)
 			}
 		}},
 		{Cmd: sel("menuForEvent:"), Fn: func(self objc.ID, cmd objc.SEL, event objc.ID) objc.ID {
 			if find(self).reportMenu(event) {
 				return 0
 			}
-			return apple.SendSuper[objc.ID](self, cmd, event)
+			return apple.SuperGetIDOfID(self, cmd, event)
 		}},
 	}
 }
@@ -68,12 +69,12 @@ func (in *input) edits() driver.EditAction {
 	e := in.editor()
 	selected := in.fs.Selection()
 	if e != 0 {
-		if r := objc.Send[apple.NSRange](e, selSelectedRange); r.Location != nsNotFound {
+		if r := ffi.GetRange(e, selSelectedRange); r.Location != nsNotFound {
 			selected = driver.TextRange{Start: int(r.Location), End: int(r.Location + r.Length)}
 		}
-		if um := e.Send(selUndoManager); um != 0 {
-			set(driver.EditUndo, editable && objc.Send[bool](um, selCanUndo))
-			set(driver.EditRedo, editable && objc.Send[bool](um, selCanRedo))
+		if um := ffi.GetID(e, selUndoManager); um != 0 {
+			set(driver.EditUndo, editable && ffi.GetBool(um, selCanUndo))
+			set(driver.EditRedo, editable && ffi.GetBool(um, selCanRedo))
 		}
 	}
 	copies := selected.Start != selected.End && !c.Masked
@@ -82,10 +83,10 @@ func (in *input) edits() driver.EditAction {
 	if editable {
 		pb := generalPasteboard()
 		if in.fs.Events.Has(driver.EventPaste) {
-			types := pb.Send(selPasteboardTypes)
-			set(driver.EditPaste, types != 0 && objc.Send[uint](types, sel("count")) > 0)
+			types := ffi.GetID(pb, selPasteboardTypes)
+			set(driver.EditPaste, types != 0 && ffi.GetUint(types, sel("count")) > 0)
 		} else {
-			set(driver.EditPaste, pb.Send(sel("stringForType:"), apple.NSString(pasteboardText)) != 0)
+			set(driver.EditPaste, ffi.GetIDOfID(pb, sel("stringForType:"), apple.NSString(pasteboardText)) != 0)
 		}
 	}
 	set(driver.EditSelectAll, in.text() != "")
@@ -117,18 +118,18 @@ func (in *input) editCommand(act driver.EditAction) {
 	}
 	switch act {
 	case driver.EditUndo, driver.EditRedo:
-		um := e.Send(selUndoManager)
+		um := ffi.GetID(e, selUndoManager)
 		if um == 0 {
 			return
 		}
 		if act == driver.EditUndo {
-			um.Send(sel("undo"))
+			ffi.Send(um, sel("undo"))
 		} else {
-			um.Send(sel("redo"))
+			ffi.Send(um, sel("redo"))
 		}
 	default:
 		if s, ok := editSelectors[act]; ok {
-			e.Send(s, 0)
+			ffi.SendInt(e, s, 0)
 		}
 	}
 }

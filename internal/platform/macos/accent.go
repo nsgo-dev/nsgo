@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -16,8 +17,8 @@ import (
 // prevents input.followAccent's NSApplication._setAccentColor: override from
 // feeding back into the environment.
 func systemAccentColor(appearance objc.ID) driver.Color {
-	defaults := objc.ID(apple.Class("NSUserDefaults")).Send(sel("standardUserDefaults"))
-	if defaults == 0 || defaults.Send(sel("objectForKey:"), apple.NSString("AppleAccentColor")) == 0 {
+	defaults := ffi.GetID(objc.ID(apple.Class("NSUserDefaults")), sel("standardUserDefaults"))
+	if defaults == 0 || ffi.GetIDOfID(defaults, sel("objectForKey:"), apple.NSString("AppleAccentColor")) == 0 {
 		return 0
 	}
 	return resolveControlAccentColor(appearance)
@@ -26,24 +27,24 @@ func systemAccentColor(appearance objc.ID) driver.Color {
 func resolveControlAccentColor(appearance objc.ID) driver.Color {
 	var out driver.Color
 	resolve := func() {
-		accent := objc.ID(apple.Class("NSColor")).Send(sel("controlAccentColor"))
+		accent := ffi.GetID(objc.ID(apple.Class("NSColor")), sel("controlAccentColor"))
 		if accent == 0 {
 			return
 		}
-		srgb := objc.ID(apple.Class("NSColorSpace")).Send(sel("sRGBColorSpace"))
-		c := accent.Send(sel("colorUsingColorSpace:"), srgb)
+		srgb := ffi.GetID(objc.ID(apple.Class("NSColorSpace")), sel("sRGBColorSpace"))
+		c := ffi.GetIDOfID(accent, sel("colorUsingColorSpace:"), srgb)
 		if c == 0 {
 			return
 		}
 		out = packSRGBOpaque(
-			objc.Send[float64](c, sel("redComponent")),
-			objc.Send[float64](c, sel("greenComponent")),
-			objc.Send[float64](c, sel("blueComponent")),
+			ffi.GetFloat(c, sel("redComponent")),
+			ffi.GetFloat(c, sel("greenComponent")),
+			ffi.GetFloat(c, sel("blueComponent")),
 		)
 	}
-	if appearance != 0 && objc.Send[bool](appearance, sel("respondsToSelector:"), sel("performAsCurrentDrawingAppearance:")) {
+	if appearance != 0 && ffi.GetBoolOfSel(appearance, sel("respondsToSelector:"), sel("performAsCurrentDrawingAppearance:")) {
 		blk := objcblock.New(func(_ objc.Block) { resolve() })
-		appearance.Send(sel("performAsCurrentDrawingAppearance:"), blk)
+		ffi.SendBlock(appearance, sel("performAsCurrentDrawingAppearance:"), blk)
 		blk.Release()
 	} else {
 		resolve()

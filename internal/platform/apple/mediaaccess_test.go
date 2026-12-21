@@ -9,6 +9,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -50,18 +51,18 @@ func TestMediaAccessibilitySymbolsAndNotifications(t *testing.T) {
 	var calls atomic.Int32
 	block := objcblock.New(func(_ objc.Block, _ objc.ID) { calls.Add(1) })
 	defer block.Release()
-	center := objc.ID(Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-	tok1 := center.Send(selAddObserver, captionsNote, objc.ID(0), objc.ID(0), block).Send(sel("retain"))
+	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
+	tok1 := ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, captionsNote, objc.ID(0), objc.ID(0), block), sel("retain"))
 	defer func() {
-		center.Send(sel("removeObserver:"), tok1)
-		tok1.Send(sel("release"))
+		ffi.SendID(center, sel("removeObserver:"), tok1)
+		ffi.Send(tok1, sel("release"))
 	}()
 	var tok2 objc.ID
 	if flashingNote != 0 {
-		tok2 = center.Send(selAddObserver, flashingNote, objc.ID(0), objc.ID(0), block).Send(sel("retain"))
+		tok2 = ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, flashingNote, objc.ID(0), objc.ID(0), block), sel("retain"))
 		defer func() {
-			center.Send(sel("removeObserver:"), tok2)
-			tok2.Send(sel("release"))
+			ffi.SendID(center, sel("removeObserver:"), tok2)
+			ffi.Send(tok2, sel("release"))
 		}()
 	}
 

@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Send real NSEvents through the monitor. F1's handler stalls and F2 queues
@@ -24,14 +25,13 @@ import (
 func TestAppKitKeyDownWait(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		win := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 200, 100), uint(styleTitled), uint(2), false)
-		win.Send(sel("setReleasedWhenClosed:"), false)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		win := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 200, 100), uint(styleTitled), uint(2), false)
+		ffi.SendBool(win, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 200, Height: 100}, false)
 		s.window = win
-		win.Send(sel("setContentView:"), s.native)
+		ffi.SendID(win, sel("setContentView:"), s.native)
 		defer s.destroy()
 
 		hold := make(chan struct{})
@@ -58,14 +58,14 @@ func TestAppKitKeyDownWait(t *testing.T) {
 		s.applyQueued()
 		for _, v := range s.views {
 			if v != nil && v.events.Has(driver.EventKeyDown) {
-				win.Send(sel("makeFirstResponder:"), v.native)
+				ffi.SendID(win, sel("makeFirstResponder:"), v.native)
 			}
 		}
 		if s.keyFocus() == nil {
 			t.Fatal("the listening view did not take focus")
 		}
 
-		number := objc.Send[int](win, sel("windowNumber"))
+		number := ffi.GetInt(win, sel("windowNumber"))
 		send := func(kind uint, code uint16) {
 			s.filter(apple.KeyEvent(kind, 0, 0, number, "", "", false, code))
 		}
@@ -153,12 +153,12 @@ func TestKeysComeUpAsTheWindowResignsKey(t *testing.T) {
 			for time.Now().Before(deadline) {
 				main(func() {
 					for s := range surfaces {
-						if s.window != 0 && strings.HasPrefix(apple.GoString(s.window.Send(sel("title"))), title) {
+						if s.window != 0 && strings.HasPrefix(apple.GoString(ffi.GetID(s.window, sel("title"))), title) {
 							live = s
 						}
 					}
 					if live != nil {
-						last = apple.GoString(live.window.Send(sel("title")))
+						last = apple.GoString(ffi.GetID(live.window, sel("title")))
 					}
 				})
 				if last == want {
@@ -185,7 +185,7 @@ func TestKeysComeUpAsTheWindowResignsKey(t *testing.T) {
 		// key sends the B key's event of kind through the window's filter, as AppKit hands the app its keys.
 		key := func(kind uint, repeat bool) {
 			main(func() {
-				live.filter(apple.KeyEvent(kind, 0, 0, objc.Send[int](live.window, sel("windowNumber")), "b", "b", repeat, 11))
+				live.filter(apple.KeyEvent(kind, 0, 0, ffi.GetInt(live.window, sel("windowNumber")), "b", "b", repeat, 11))
 			})
 		}
 		check := func() error {
@@ -208,8 +208,8 @@ func TestKeysComeUpAsTheWindowResignsKey(t *testing.T) {
 			}
 			var held int
 			main(func() {
-				center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
-				center.Send(sel("postNotificationName:object:"), apple.Global(appKitPath, "NSWindowDidResignKeyNotification"), live.window)
+				center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), sel("defaultCenter"))
+				ffi.SendIDID(center, sel("postNotificationName:object:"), apple.Global(appKitPath, "NSWindowDidResignKeyNotification"), live.window)
 			})
 			if err := wait(title + "|f,d:b/KeyB,d:b/KeyB!,u:b/KeyB,d:b/KeyB,u:b/KeyB|||↩"); err != nil {
 				return err
@@ -298,12 +298,12 @@ func TestCommandReleaseUnsticksNonModifierKeys(t *testing.T) {
 			for time.Now().Before(deadline) {
 				main(func() {
 					for s := range surfaces {
-						if s.window != 0 && strings.HasPrefix(apple.GoString(s.window.Send(sel("title"))), title) {
+						if s.window != 0 && strings.HasPrefix(apple.GoString(ffi.GetID(s.window, sel("title"))), title) {
 							live = s
 						}
 					}
 					if live != nil {
-						last = apple.GoString(live.window.Send(sel("title")))
+						last = apple.GoString(ffi.GetID(live.window, sel("title")))
 					}
 				})
 				if last == want {
@@ -328,12 +328,12 @@ func TestCommandReleaseUnsticksNonModifierKeys(t *testing.T) {
 		}
 		key := func(kind uint, flags uint) {
 			main(func() {
-				live.filter(apple.KeyEvent(kind, flags, 0, objc.Send[int](live.window, sel("windowNumber")), "b", "b", false, 11))
+				live.filter(apple.KeyEvent(kind, flags, 0, ffi.GetInt(live.window, sel("windowNumber")), "b", "b", false, 11))
 			})
 		}
 		mod := func(code uint16, flags uint) {
 			main(func() {
-				live.filter(apple.KeyEvent(evFlagsChanged, flags, 0, objc.Send[int](live.window, sel("windowNumber")), "", "", false, code))
+				live.filter(apple.KeyEvent(evFlagsChanged, flags, 0, ffi.GetInt(live.window, sel("windowNumber")), "", "", false, code))
 			})
 		}
 		check := func() error {
@@ -391,12 +391,11 @@ func TestCommandReleaseUnsticksNonModifierKeys(t *testing.T) {
 
 func newKeyTestSurface(t *testing.T, consume bool, heard *[]string) (*surface, objc.ID, int) {
 	t.Helper()
-	win := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(0, 0, 200, 100), uint(styleTitled), uint(2), false)
-	win.Send(sel("setReleasedWhenClosed:"), false)
+	win := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 200, 100), uint(styleTitled), uint(2), false)
+	ffi.SendBool(win, sel("setReleasedWhenClosed:"), false)
 	s := newSurface(Options{Width: 200, Height: 100}, false)
 	s.window = win
-	win.Send(sel("setContentView:"), s.native)
+	ffi.SendID(win, sel("setContentView:"), s.native)
 	s.engine = engine.Start(s, func(cx *core.Scope) core.Node {
 		return core.View{
 			Focusable: func() bool { return true },
@@ -413,14 +412,14 @@ func newKeyTestSurface(t *testing.T, consume bool, heard *[]string) (*surface, o
 	s.applyQueued()
 	for _, v := range s.views {
 		if v != nil && v.events.Has(driver.EventKeyDown) {
-			win.Send(sel("makeFirstResponder:"), v.native)
+			ffi.SendID(win, sel("makeFirstResponder:"), v.native)
 		}
 	}
 	if s.keyFocus() == nil {
 		s.destroy()
 		t.Fatal("the listening view did not take focus")
 	}
-	return s, win, objc.Send[int](win, sel("windowNumber"))
+	return s, win, ffi.GetInt(win, sel("windowNumber"))
 }
 
 func TestModifierKeyDownFlags(t *testing.T) {
@@ -478,8 +477,8 @@ func TestWindowlessModifierAndKeyRouting(t *testing.T) {
 	const evFlagsChanged = 12
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		var keyHeard, bgHeard []string
 		keySurf, keyWin, _ := newKeyTestSurface(t, false, &keyHeard)
@@ -496,7 +495,7 @@ func TestWindowlessModifierAndKeyRouting(t *testing.T) {
 
 		// Windowless flagsChanged routes only to the active key window's surface.
 		modDown := apple.KeyEvent(evFlagsChanged, flagCommand, 0, 0, "", "", false, 55)
-		if w := objc.ID(apple.Msg(modDown, selWindow)); w != 0 {
+		if w := ffi.GetID(modDown, selWindow); w != 0 {
 			t.Fatalf("expected windowless flagsChanged event, got window %#x", w)
 		}
 		keySurf.filter(modDown)
@@ -515,9 +514,7 @@ func TestWindowlessModifierAndKeyRouting(t *testing.T) {
 		bgSurf.filter(modUp)
 
 		// Windowless mouse events must NOT fall back to the key window.
-		mouseDown := objc.ID(apple.Class("NSEvent")).Send(
-			sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-			uint(evLeftDown), apple.CGPoint{}, uint(0), float64(0), 0, objc.ID(0), 0, 1, float32(1))
+		mouseDown := ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(objc.ID(apple.Class("NSEvent")), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), uint(evLeftDown), apple.CGPoint{}, uint(0), float64(0), 0, objc.ID(0), 0, 1, float32(1))
 		if w := eventWindow(mouseDown, evLeftDown); w != 0 {
 			t.Fatalf("eventWindow(windowless mouseDown) = %#x, want 0", w)
 		}
@@ -547,8 +544,8 @@ func TestModifierKeyDeviceIndependentAndSideDisambiguation(t *testing.T) {
 	)
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		var heard []string
 		s, _, winNum := newKeyTestSurface(t, false, &heard)
@@ -598,8 +595,8 @@ func TestModifierKeyDeviceIndependentAndSideDisambiguation(t *testing.T) {
 func TestKeyDownEmptyNameWithAppKitKeyCode(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		var heard []string
 		s, _, winNum := newKeyTestSurface(t, true, &heard)

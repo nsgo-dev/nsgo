@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -22,24 +23,24 @@ func TestAppClipOverlayStoreKitConfiguration(t *testing.T) {
 			return
 		}
 		for position := range 2 {
-			config := configClass.Send(selAlloc).Send(sel("initWithPosition:"), position)
+			config := ffi.GetIDOfInt(ffi.GetID(configClass, selAlloc), sel("initWithPosition:"), position)
 			if config == 0 {
 				t.Error("StoreKit refused an App Clip configuration")
 				continue
 			}
-			if got := objc.Send[int](config, sel("position")); got != position {
+			if got := ffi.GetInt(config, sel("position")); got != position {
 				t.Errorf("StoreKit position=%d, want %d", got, position)
 			}
-			overlay := overlayClass.Send(selAlloc).Send(sel("initWithConfiguration:"), config)
+			overlay := ffi.GetIDOfID(ffi.GetID(overlayClass, selAlloc), sel("initWithConfiguration:"), config)
 			if overlay == 0 {
 				t.Error("StoreKit refused its App Clip configuration")
 			} else {
-				if overlay.Send(sel("configuration")) == 0 {
+				if ffi.GetID(overlay, sel("configuration")) == 0 {
 					t.Error("overlay lost its configuration")
 				}
-				overlay.Send(selRelease)
+				ffi.Send(overlay, selRelease)
 			}
-			config.Send(selRelease)
+			ffi.Send(config, selRelease)
 		}
 	})
 }
@@ -57,7 +58,7 @@ func TestAppClipOverlaySceneOwnership(t *testing.T) {
 		presented, dismissed := 0, 0
 		fake := register("NsgoAppClipOverlay1472Test", apple.Class("NSObject"), nil, []objc.MethodDef{
 			{Cmd: sel("initWithConfiguration:"), Fn: func(self objc.ID, _ objc.SEL, config objc.ID) objc.ID {
-				positions = append(positions, objc.Send[int](config, sel("position")))
+				positions = append(positions, ffi.GetInt(config, sel("position")))
 				return self
 			}},
 			{Cmd: sel("presentInScene:"), Fn: func(_ objc.ID, _ objc.SEL, scene objc.ID) {

@@ -5,9 +5,11 @@ package apple
 import (
 	"errors"
 	"fmt"
+	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
 
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -20,27 +22,27 @@ type assetTrackResult struct {
 // the AVFoundation media-type code. The caller retains the asset.
 func loadAssetTrack(asset objc.ID, kind string) <-chan assetTrackResult {
 	result := make(chan assetTrackResult, 1)
-	keys := objc.ID(Class("NSArray")).Send(sel("arrayWithObject:"), NSString("tracks"))
+	keys := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), NSString("tracks"))
 	callback := objcblock.New(func(objc.Block) {
 		var failure objc.ID
 		const loaded = 2 // AVKeyValueStatusLoaded
-		status := objc.Send[int](asset, sel("statusOfValueForKey:error:"), NSString("tracks"), &failure)
+		status := ffi.GetIntOfIDPtr(asset, sel("statusOfValueForKey:error:"), NSString("tracks"), unsafe.Pointer(&failure))
 		if status != loaded {
 			message := "cannot load the asset's tracks"
 			if failure != 0 {
-				message = GoString(failure.Send(sel("localizedDescription")))
+				message = GoString(ffi.GetID(failure, sel("localizedDescription")))
 			}
 			result <- assetTrackResult{err: errors.New(message)}
 			return
 		}
-		tracks := asset.Send(sel("tracksWithMediaType:"), NSString(kind))
-		if objc.Send[uint](tracks, sel("count")) == 0 {
+		tracks := ffi.GetIDOfID(asset, sel("tracksWithMediaType:"), NSString(kind))
+		if ffi.GetUint(tracks, sel("count")) == 0 {
 			result <- assetTrackResult{err: errors.New("no matching track")}
 			return
 		}
-		result <- assetTrackResult{track: tracks.Send(sel("objectAtIndex:"), uint(0)).Send(sel("retain"))}
+		result <- assetTrackResult{track: ffi.GetID(ffi.GetIDOfUint(tracks, sel("objectAtIndex:"), uint(0)), sel("retain"))}
 	})
-	asset.Send(sel("loadValuesAsynchronouslyForKeys:completionHandler:"), keys, callback)
+	ffi.SendIDBlock(asset, sel("loadValuesAsynchronouslyForKeys:completionHandler:"), keys, callback)
 	callback.Release()
 	return result
 }
@@ -48,26 +50,26 @@ func loadAssetTrack(asset objc.ID, kind string) <-chan assetTrackResult {
 // composeVideoAndAudio starts both asset loads before returning their
 // cancellation function. A worker assembles the tracks once they are ready.
 func composeVideoAndAudio(video, audio objc.ID, done func(objc.ID, error)) (cancel func()) {
-	video.Send(sel("retain"))
-	audio.Send(sel("retain"))
+	ffi.Send(video, sel("retain"))
+	ffi.Send(audio, sel("retain"))
 	v, a := loadAssetTrack(video, "vide"), loadAssetTrack(audio, "soun")
 	go func() {
 		picture, sound := <-v, <-a
 		withPool(func() {
-			defer picture.track.Send(sel("release"))
-			defer sound.track.Send(sel("release"))
+			defer ffi.Send(picture.track, sel("release"))
+			defer ffi.Send(sound.track, sel("release"))
 			composition, err := combineTracks(picture, sound)
 			OnMain(func() {
-				defer video.Send(sel("release"))
-				defer audio.Send(sel("release"))
-				defer composition.Send(sel("release"))
+				defer ffi.Send(video, sel("release"))
+				defer ffi.Send(audio, sel("release"))
+				defer ffi.Send(composition, sel("release"))
 				done(composition, err)
 			})
 		})
 	}()
 	return func() {
-		video.Send(sel("cancelLoading"))
-		audio.Send(sel("cancelLoading"))
+		ffi.Send(video, sel("cancelLoading"))
+		ffi.Send(audio, sel("cancelLoading"))
 	}
 }
 
@@ -80,22 +82,22 @@ func combineTracks(video, audio assetTrackResult) (objc.ID, error) {
 	if audio.err != nil {
 		return 0, fmt.Errorf("the separate audio track: %w", audio.err)
 	}
-	picture := objc.Send[cmTimeRange](video.track, sel("timeRange"))
-	sound := objc.Send[cmTimeRange](audio.track, sel("timeRange"))
+	picture := getCmTimeRange(video.track, sel("timeRange"))
+	sound := getCmTimeRange(audio.track, sel("timeRange"))
 	if picture.Duration.duration() <= 0 || sound.Duration.duration() <= 0 {
 		return 0, errors.New("separate audio needs tracks with finite durations")
 	}
 	if sound.Duration.duration() > picture.Duration.duration() {
 		sound.Duration = picture.Duration
 	}
-	composition := objc.ID(Class("AVMutableComposition")).Send(sel("composition"))
+	composition := ffi.GetID(objc.ID(Class("AVMutableComposition")), sel("composition"))
 	add := func(kind string, from objc.ID, r cmTimeRange) (objc.ID, error) {
-		track := composition.Send(sel("addMutableTrackWithMediaType:preferredTrackID:"), NSString(kind), int32(0))
+		track := ffi.GetIDOfIDInt(composition, sel("addMutableTrackWithMediaType:preferredTrackID:"), NSString(kind), 0)
 		var failure objc.ID
-		ok := objc.Send[bool](track, sel("insertTimeRange:ofTrack:atTime:error:"), r, from, cmTimeOf(0), &failure)
+		ok := getBoolOfCmTimeRangeIDCmTimePtr(track, sel("insertTimeRange:ofTrack:atTime:error:"), r, from, cmTimeOf(0), unsafe.Pointer(&failure))
 		if !ok {
 			if failure != 0 {
-				return 0, errors.New(GoString(failure.Send(sel("localizedDescription"))))
+				return 0, errors.New(GoString(ffi.GetID(failure, sel("localizedDescription"))))
 			}
 			return 0, errors.New("cannot insert the track")
 		}
@@ -105,9 +107,9 @@ func combineTracks(video, audio assetTrackResult) (objc.ID, error) {
 	if err != nil {
 		return 0, fmt.Errorf("the video track: %w", err)
 	}
-	videoTrack.Send(sel("setPreferredTransform:"), objc.Send[affine](video.track, sel("preferredTransform")))
+	sendAffine(videoTrack, sel("setPreferredTransform:"), getAffine(video.track, sel("preferredTransform")))
 	if _, err := add("soun", audio.track, sound); err != nil {
 		return 0, fmt.Errorf("the separate audio track: %w", err)
 	}
-	return composition.Send(sel("retain")), nil
+	return ffi.GetID(composition, sel("retain")), nil
 }

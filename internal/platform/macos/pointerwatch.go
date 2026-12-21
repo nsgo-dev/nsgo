@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -89,9 +90,9 @@ func (s *surface) startPointerWatch() {
 		handleMacGlobalPointer(event)
 	})
 	nsEvent := objc.ID(apple.Class("NSEvent"))
-	m := nsEvent.Send(sel("addGlobalMonitorForEventsMatchingMask:handler:"), macPointerWatchMask, global)
+	m := ffi.GetIDOfUintBlock(nsEvent, sel("addGlobalMonitorForEventsMatchingMask:handler:"), uint(macPointerWatchMask), global)
 	if m != 0 {
-		m = m.Send(sel("retain"))
+		m = ffi.GetID(m, sel("retain"))
 	}
 	global.Release()
 
@@ -104,8 +105,8 @@ func (s *surface) startPointerWatch() {
 			c.Stop()
 		}
 		if m != 0 {
-			nsEvent.Send(sel("removeMonitor:"), m)
-			m.Send(selRelease)
+			ffi.SendID(nsEvent, sel("removeMonitor:"), m)
+			ffi.Send(m, selRelease)
 		}
 		return
 	}
@@ -135,8 +136,8 @@ func (s *surface) stopPointerWatch() {
 	}
 	if m != 0 {
 		nsEvent := objc.ID(apple.Class("NSEvent"))
-		nsEvent.Send(sel("removeMonitor:"), m)
-		m.Send(selRelease)
+		ffi.SendID(nsEvent, sel("removeMonitor:"), m)
+		ffi.Send(m, selRelease)
 	}
 }
 
@@ -144,7 +145,7 @@ func handleMacGlobalPointer(event objc.ID) {
 	if event == 0 {
 		return
 	}
-	typ := objc.Send[uint](event, sel("type"))
+	typ := ffi.GetUint(event, sel("type"))
 	pt, ok := macEventScreenPoint(event)
 	if !ok {
 		return
@@ -153,19 +154,19 @@ func handleMacGlobalPointer(event objc.ID) {
 	var delta driver.Point
 	switch typ {
 	case nsEventLeftMouseDown, nsEventLeftMouseUp, nsEventRightMouseDown, nsEventRightMouseUp:
-		clicks = objc.Send[int](event, selClickCount)
+		clicks = ffi.GetInt(event, selClickCount)
 	case nsEventOtherMouseDown, nsEventOtherMouseUp:
-		buttonNum = objc.Send[int](event, selButtonNumber)
-		clicks = objc.Send[int](event, selClickCount)
+		buttonNum = ffi.GetInt(event, selButtonNumber)
+		clicks = ffi.GetInt(event, selClickCount)
 	case nsEventOtherMouseDragged:
-		buttonNum = objc.Send[int](event, selButtonNumber)
+		buttonNum = ffi.GetInt(event, selButtonNumber)
 	case nsEventScrollWheel:
 		delta = driver.Point{
-			X: driver.Points(objc.Send[float64](event, selScrollingDeltaX)),
-			Y: driver.Points(objc.Send[float64](event, selScrollingDeltaY)),
+			X: driver.Points(ffi.GetFloat(event, selScrollingDeltaX)),
+			Y: driver.Points(ffi.GetFloat(event, selScrollingDeltaY)),
 		}
 	}
-	ts := objc.Send[float64](event, selTimestamp)
+	ts := ffi.GetFloat(event, selTimestamp)
 	ev, ok := decodeMacPointerEvent(typ, buttonNum, clicks, pt, delta, ts)
 	if !ok {
 		return
@@ -208,7 +209,7 @@ func macEventScreenPoint(event objc.ID) (driver.Point, bool) {
 	if event == 0 {
 		return driver.Point{}, false
 	}
-	if cg := objc.Send[uintptr](event, selCGEvent); cg != 0 {
+	if cg := ffi.GetUintptr(event, selCGEvent); cg != 0 {
 		if loc := loadPointerLock().location; loc != nil {
 			p := loc(cg)
 			return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, true
@@ -218,14 +219,14 @@ func macEventScreenPoint(event objc.ID) (driver.Point, bool) {
 }
 
 func macEventWindowScreenPoint(event objc.ID) (driver.Point, bool) {
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-	if objc.Send[uint](screens, sel("count")) == 0 {
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+	if ffi.GetUint(screens, sel("count")) == 0 {
 		return driver.Point{}, false
 	}
-	primary := objc.Send[apple.CGRect](screens.Send(sel("objectAtIndex:"), uint(0)), sel("frame"))
-	loc := objc.Send[apple.CGPoint](event, selLocationInWindow)
-	if w := event.Send(selWindow); w != 0 {
-		loc = objc.Send[apple.CGPoint](w, sel("convertPointToScreen:"), loc)
+	primary := ffi.GetRect(ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(0)), sel("frame"))
+	loc := ffi.GetPoint(event, selLocationInWindow)
+	if w := ffi.GetID(event, selWindow); w != 0 {
+		loc = ffi.GetPointOfPoint(w, sel("convertPointToScreen:"), loc)
 	}
 	return macScreenPoint(primary, loc), true
 }
@@ -238,15 +239,15 @@ func macScreenPoint(primary apple.CGRect, loc apple.CGPoint) driver.Point {
 }
 
 func macMaxDisplayRate() float64 {
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-	count := objc.Send[uint](screens, sel("count"))
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+	count := ffi.GetUint(screens, sel("count"))
 	var rate float64
 	selMaxFPS := sel("maximumFramesPerSecond")
 	selResponds := sel("respondsToSelector:")
 	for i := range count {
-		screen := screens.Send(sel("objectAtIndex:"), i)
-		if screen != 0 && objc.Send[bool](screen, selResponds, selMaxFPS) {
-			rate = max(rate, float64(objc.Send[int](screen, selMaxFPS)))
+		screen := ffi.GetIDOfUint(screens, sel("objectAtIndex:"), i)
+		if screen != 0 && ffi.GetBoolOfSel(screen, selResponds, selMaxFPS) {
+			rate = max(rate, float64(ffi.GetInt(screen, selMaxFPS)))
 		}
 	}
 	if rate <= 0 {

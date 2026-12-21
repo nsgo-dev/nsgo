@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // KeyboardIMKControllerClass is the InputMethodServerControllerClass declared in
@@ -67,14 +68,14 @@ func RunKeyboard(makeSession keyboardSessionFactory, opts driver.KeyboardRuntime
 
 	registerMacKeyboardClasses(imkControllerClass)
 
-	bundle := objc.ID(apple.Class("NSBundle")).Send(sel("mainBundle"))
+	bundle := ffi.GetID(objc.ID(apple.Class("NSBundle")), sel("mainBundle"))
 	connName := ""
 	bundleID := ""
 	if bundle != 0 {
-		if info := bundle.Send(sel("infoDictionary")); info != 0 {
-			connName = apple.GoString(info.Send(sel("objectForKey:"), apple.NSString("InputMethodConnectionName")))
+		if info := ffi.GetID(bundle, sel("infoDictionary")); info != 0 {
+			connName = apple.GoString(ffi.GetIDOfID(info, sel("objectForKey:"), apple.NSString("InputMethodConnectionName")))
 		}
-		bundleID = apple.GoString(bundle.Send(sel("bundleIdentifier")))
+		bundleID = apple.GoString(ffi.GetID(bundle, sel("bundleIdentifier")))
 	}
 	if bundleID == "" {
 		bundleID = opts.ID
@@ -87,17 +88,13 @@ func RunKeyboard(makeSession keyboardSessionFactory, opts driver.KeyboardRuntime
 		}
 	}
 
-	nsApp := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-	server := objc.ID(imkServerClass).Send(selAlloc).Send(
-		sel("initWithName:bundleIdentifier:"),
-		apple.NSString(connName),
-		apple.NSString(bundleID),
-	)
+	nsApp := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+	server := ffi.GetIDOfIDID(ffi.GetID(objc.ID(imkServerClass), selAlloc), sel("initWithName:bundleIdentifier:"), apple.NSString(connName), apple.NSString(bundleID))
 	if server == 0 {
 		return errors.New("nsgo: failed to initialize IMKServer")
 	}
 	macKeyboardServer = server
-	nsApp.Send(sel("run"))
+	ffi.Send(nsApp, sel("run"))
 	return nil
 }
 
@@ -121,7 +118,7 @@ func registerMacKeyboardClasses(imkControllerClass objc.Class) {
 }
 
 func macIMKInit(self objc.ID, cmd objc.SEL, server, delegate, client objc.ID) objc.ID {
-	self = apple.SendSuper[objc.ID](self, cmd, server, delegate, client)
+	self = apple.SuperGetIDOfIDIDID(self, cmd, server, delegate, client)
 	if self == 0 {
 		return 0
 	}
@@ -215,19 +212,19 @@ func macIMKHandleEvent(self objc.ID, _ objc.SEL, event, sender objc.ID) bool {
 		nsEventTypeKeyUp        = 11
 		nsEventTypeFlagsChanged = 12
 	)
-	typ := objc.Send[uint](event, sel("type"))
+	typ := ffi.GetUint(event, sel("type"))
 	if typ != nsEventTypeKeyDown && typ != nsEventTypeKeyUp && typ != nsEventTypeFlagsChanged {
 		return false
 	}
-	code := objc.Send[uint16](event, sel("keyCode"))
-	flags := objc.Send[uint](event, sel("modifierFlags"))
+	code := uint16(ffi.GetUint(event, sel("keyCode")))
+	flags := ffi.GetUint(event, sel("modifierFlags"))
 	var unshifted, chars string
 	var repeat bool
 	release := typ == nsEventTypeKeyUp
 	if typ == nsEventTypeKeyDown || typ == nsEventTypeKeyUp {
-		unshifted = apple.GoString(event.Send(sel("charactersByApplyingModifiers:"), uint(0)))
-		chars = apple.GoString(event.Send(sel("characters")))
-		repeat = objc.Send[bool](event, sel("isARepeat"))
+		unshifted = apple.GoString(ffi.GetIDOfUint(event, sel("charactersByApplyingModifiers:"), uint(0)))
+		chars = apple.GoString(ffi.GetID(event, sel("characters")))
+		repeat = ffi.GetBool(event, sel("isARepeat"))
 	} else {
 		// FlagsChanged: treat release when the key's modifier bit is cleared.
 		mods := macEventModifiers(flags)
@@ -274,26 +271,26 @@ func (c *macKeyboardController) activeClient() objc.ID {
 	if c.client != 0 {
 		return c.client
 	}
-	if c.self != 0 && objc.Send[bool](c.self, sel("respondsToSelector:"), sel("client")) {
-		return c.self.Send(sel("client"))
+	if c.self != 0 && ffi.GetBoolOfSel(c.self, sel("respondsToSelector:"), sel("client")) {
+		return ffi.GetID(c.self, sel("client"))
 	}
 	return 0
 }
 
 func (c *macKeyboardController) queryCursorRect() driver.Bounds {
 	client := c.activeClient()
-	if client == 0 || !objc.Send[bool](client, sel("respondsToSelector:"), sel("firstRectForCharacterRange:actualRange:")) {
+	if client == 0 || !ffi.GetBoolOfSel(client, sel("respondsToSelector:"), sel("firstRectForCharacterRange:actualRange:")) {
 		return driver.Bounds{}
 	}
 	loc := uint(0)
-	if objc.Send[bool](client, sel("respondsToSelector:"), sel("selectedRange")) {
-		sr := objc.Send[apple.NSRange](client, sel("selectedRange"))
+	if ffi.GetBoolOfSel(client, sel("respondsToSelector:"), sel("selectedRange")) {
+		sr := ffi.GetRange(client, sel("selectedRange"))
 		if sr.Location != nsNotFound {
 			loc = sr.Location
 		}
 	}
 	var actual apple.NSRange
-	rect := objc.Send[apple.CGRect](client, sel("firstRectForCharacterRange:actualRange:"), apple.NSRange{Location: loc, Length: 0}, unsafe.Pointer(&actual))
+	rect := ffi.GetRectOfRangePtr(client, sel("firstRectForCharacterRange:actualRange:"), apple.NSRange{Location: loc, Length: 0}, unsafe.Pointer(&actual))
 	if rect.Size.Width == 0 && rect.Size.Height == 0 && rect.Origin.X == 0 && rect.Origin.Y == 0 {
 		return driver.Bounds{}
 	}
@@ -301,33 +298,33 @@ func (c *macKeyboardController) queryCursorRect() driver.Bounds {
 }
 
 func primaryScreenHeight() float64 {
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-	if screens != 0 && objc.Send[uint](screens, sel("count")) > 0 {
-		first := screens.Send(sel("objectAtIndex:"), uint(0))
-		return objc.Send[apple.CGRect](first, sel("frame")).Size.Height
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+	if screens != 0 && ffi.GetUint(screens, sel("count")) > 0 {
+		first := ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(0))
+		return ffi.GetRect(first, sel("frame")).Size.Height
 	}
-	if main := objc.ID(apple.Class("NSScreen")).Send(sel("mainScreen")); main != 0 {
-		return objc.Send[apple.CGRect](main, sel("frame")).Size.Height
+	if main := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("mainScreen")); main != 0 {
+		return ffi.GetRect(main, sel("frame")).Size.Height
 	}
 	return 900
 }
 
 func visibleScreenBoundsForPoint(pt driver.Point) driver.Bounds {
 	primaryH := primaryScreenHeight()
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
 	if screens != 0 {
-		n := objc.Send[uint](screens, sel("count"))
+		n := ffi.GetUint(screens, sel("count"))
 		for i := range n {
-			scr := screens.Send(sel("objectAtIndex:"), i)
-			vf := objc.Send[apple.CGRect](scr, sel("visibleFrame"))
+			scr := ffi.GetIDOfUint(screens, sel("objectAtIndex:"), i)
+			vf := ffi.GetRect(scr, sel("visibleFrame"))
 			b := appKitToTopLeft(vf.Origin.X, vf.Origin.Y, vf.Size.Width, vf.Size.Height, primaryH)
 			if pt.X >= b.Origin.X && pt.X <= b.Origin.X+b.Size.Width && pt.Y >= b.Origin.Y && pt.Y <= b.Origin.Y+b.Size.Height {
 				return b
 			}
 		}
 	}
-	if main := objc.ID(apple.Class("NSScreen")).Send(sel("mainScreen")); main != 0 {
-		vf := objc.Send[apple.CGRect](main, sel("visibleFrame"))
+	if main := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("mainScreen")); main != 0 {
+		vf := ffi.GetRect(main, sel("visibleFrame"))
 		return appKitToTopLeft(vf.Origin.X, vf.Origin.Y, vf.Size.Width, vf.Size.Height, primaryH)
 	}
 	return driver.Bounds{}
@@ -357,19 +354,13 @@ func newMacKeyboardPanel(app engine.App, hostOpts engine.HostOptions, opts drive
 		nsWindowCollectionFullScreenAux     = 1 << 8
 	)
 	frame := apple.Rect(0, 0, float64(size.Width), float64(size.Height))
-	panel := objc.ID(classKeyboardPanel).Send(selAlloc).Send(
-		sel("initWithContentRect:styleMask:backing:defer:"),
-		frame,
-		uint(nsWindowStyleMaskBorderless|nsWindowStyleMaskNonactivatingPanel),
-		uint(nsBackingStoreBuffered),
-		false,
-	)
-	panel.Send(sel("setLevel:"), int(nsPopUpMenuWindowLevel))
-	panel.Send(sel("setHidesOnDeactivate:"), false)
-	panel.Send(sel("setOpaque:"), false)
-	panel.Send(sel("setHasShadow:"), true)
-	panel.Send(sel("setBackgroundColor:"), objc.ID(apple.Class("NSColor")).Send(sel("clearColor")))
-	panel.Send(sel("setCollectionBehavior:"), uint(nsWindowCollectionCanJoinAllSpaces|nsWindowCollectionFullScreenAux))
+	panel := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classKeyboardPanel), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), frame, uint(nsWindowStyleMaskBorderless|nsWindowStyleMaskNonactivatingPanel), uint(nsBackingStoreBuffered), false)
+	ffi.SendInt(panel, sel("setLevel:"), int(nsPopUpMenuWindowLevel))
+	ffi.SendBool(panel, sel("setHidesOnDeactivate:"), false)
+	ffi.SendBool(panel, sel("setOpaque:"), false)
+	ffi.SendBool(panel, sel("setHasShadow:"), true)
+	ffi.SendID(panel, sel("setBackgroundColor:"), ffi.GetID(objc.ID(apple.Class("NSColor")), sel("clearColor")))
+	ffi.SendUint(panel, sel("setCollectionBehavior:"), uint(nsWindowCollectionCanJoinAllSpaces|nsWindowCollectionFullScreenAux))
 
 	v := NewView(app, Options{
 		Title:      opts.Name,
@@ -381,13 +372,13 @@ func newMacKeyboardPanel(app engine.App, hostOpts engine.HostOptions, opts drive
 		Host:       hostOpts,
 	})
 	native := objc.ID(v.Handle())
-	native.Send(selSetFrame, frame)
+	ffi.SendRect(native, selSetFrame, frame)
 	const (
 		nsViewWidthSizable  = 2
 		nsViewHeightSizable = 16
 	)
-	native.Send(selSetAutoresizingMask, uint(nsViewWidthSizable|nsViewHeightSizable))
-	panel.Send(sel("setContentView:"), native)
+	ffi.SendUint(native, selSetAutoresizingMask, uint(nsViewWidthSizable|nsViewHeightSizable))
+	ffi.SendID(panel, sel("setContentView:"), native)
 	return &macKeyboardPanel{panel: panel, view: v, size: size}
 }
 
@@ -402,7 +393,7 @@ func (p *macKeyboardPanel) show(cursor driver.Bounds, size driver.Size) {
 		p.size.Height = size.Height
 	}
 	p.reposition(cursor)
-	p.panel.Send(sel("orderFrontRegardless"))
+	ffi.Send(p.panel, sel("orderFrontRegardless"))
 	p.visible = true
 }
 
@@ -413,14 +404,14 @@ func (p *macKeyboardPanel) reposition(cursor driver.Bounds) {
 	screen := visibleScreenBoundsForPoint(cursor.Origin)
 	placed := driver.PlaceKeyboardPanel(cursor, screen, p.size, 6)
 	x, y, w, h := topLeftToAppKit(placed, primaryScreenHeight())
-	p.panel.Send(sel("setFrame:display:"), apple.Rect(x, y, w, h), true)
+	ffi.SendRectBool(p.panel, sel("setFrame:display:"), apple.Rect(x, y, w, h), true)
 }
 
 func (p *macKeyboardPanel) hide() {
 	if p == nil || p.panel == 0 || !p.visible {
 		return
 	}
-	p.panel.Send(sel("orderOut:"), objc.ID(0))
+	ffi.SendID(p.panel, sel("orderOut:"), objc.ID(0))
 	p.visible = false
 }
 
@@ -434,8 +425,8 @@ func (p *macKeyboardPanel) close() {
 		p.view = nil
 	}
 	if p.panel != 0 {
-		p.panel.Send(sel("close"))
-		p.panel.Send(selRelease)
+		ffi.Send(p.panel, sel("close"))
+		ffi.Send(p.panel, selRelease)
 		p.panel = 0
 	}
 }
@@ -466,7 +457,7 @@ func (p *macKeyboardProxy) InsertText(text string) {
 		if client == 0 {
 			return
 		}
-		client.Send(sel("insertText:replacementRange:"), apple.NSString(text), apple.NSRange{Location: nsNotFound, Length: 0})
+		ffi.SendIDRange(client, sel("insertText:replacementRange:"), apple.NSString(text), apple.NSRange{Location: nsNotFound, Length: 0})
 	})
 }
 
@@ -476,21 +467,21 @@ func (p *macKeyboardProxy) DeleteBackward(count int) {
 	}
 	apple.OnMain(func() {
 		client := p.ctrl.activeClient()
-		if client == 0 || !objc.Send[bool](client, sel("respondsToSelector:"), sel("selectedRange")) {
+		if client == 0 || !ffi.GetBoolOfSel(client, sel("respondsToSelector:"), sel("selectedRange")) {
 			return
 		}
-		sr := objc.Send[apple.NSRange](client, sel("selectedRange"))
+		sr := ffi.GetRange(client, sel("selectedRange"))
 		if sr.Location == nsNotFound {
 			return
 		}
 		var before string
-		if start, want, need := macDeleteBackwardWindow(sr.Location, sr.Length, count); need && objc.Send[bool](client, sel("respondsToSelector:"), sel("attributedSubstringFromRange:")) {
-			if attr := client.Send(sel("attributedSubstringFromRange:"), apple.NSRange{Location: start, Length: want}); attr != 0 {
-				if nsStr := attr.Send(sel("string")); nsStr != 0 {
-					if n := objc.Send[uint](nsStr, sel("length")); n > 0 {
-						first := objc.Send[uint16](nsStr, sel("characterAtIndex:"), uint(0))
+		if start, want, need := macDeleteBackwardWindow(sr.Location, sr.Length, count); need && ffi.GetBoolOfSel(client, sel("respondsToSelector:"), sel("attributedSubstringFromRange:")) {
+			if attr := ffi.GetIDOfRange(client, sel("attributedSubstringFromRange:"), apple.NSRange{Location: start, Length: want}); attr != 0 {
+				if nsStr := ffi.GetID(attr, sel("string")); nsStr != 0 {
+					if n := ffi.GetUint(nsStr, sel("length")); n > 0 {
+						first := uint16(ffi.GetUintOfUint(nsStr, sel("characterAtIndex:"), uint(0)))
 						if first >= 0xDC00 && first <= 0xDFFF {
-							nsStr = nsStr.Send(sel("substringFromIndex:"), uint(1))
+							nsStr = ffi.GetIDOfUint(nsStr, sel("substringFromIndex:"), uint(1))
 						}
 					}
 					before = apple.GoString(nsStr)
@@ -501,7 +492,7 @@ func (p *macKeyboardProxy) DeleteBackward(count int) {
 		if !ok {
 			return
 		}
-		client.Send(sel("insertText:replacementRange:"), apple.NSString(""), apple.NSRange{Location: loc, Length: length})
+		ffi.SendIDRange(client, sel("insertText:replacementRange:"), apple.NSString(""), apple.NSRange{Location: loc, Length: length})
 	})
 }
 
@@ -515,12 +506,7 @@ func (p *macKeyboardProxy) SetMarkedText(text string, selectedLocation, selected
 		if client == 0 {
 			return
 		}
-		client.Send(
-			sel("setMarkedText:selectionRange:replacementRange:"),
-			apple.NSString(text),
-			apple.NSRange{Location: uint(loc), Length: uint(length)},
-			apple.NSRange{Location: nsNotFound, Length: 0},
-		)
+		ffi.SendIDRangeRange(client, sel("setMarkedText:selectionRange:replacementRange:"), apple.NSString(text), apple.NSRange{Location: uint(loc), Length: uint(length)}, apple.NSRange{Location: nsNotFound, Length: 0})
 	})
 }
 
@@ -535,9 +521,9 @@ func (p *macKeyboardProxy) UnmarkText() {
 			return
 		}
 		if text != "" {
-			client.Send(sel("insertText:replacementRange:"), apple.NSString(text), apple.NSRange{Location: nsNotFound, Length: 0})
+			ffi.SendIDRange(client, sel("insertText:replacementRange:"), apple.NSString(text), apple.NSRange{Location: nsNotFound, Length: 0})
 		} else {
-			client.Send(sel("setMarkedText:selectionRange:replacementRange:"), apple.NSString(""), apple.NSRange{}, apple.NSRange{Location: nsNotFound, Length: 0})
+			ffi.SendIDRangeRange(client, sel("setMarkedText:selectionRange:replacementRange:"), apple.NSString(""), apple.NSRange{}, apple.NSRange{Location: nsNotFound, Length: 0})
 		}
 	})
 }
@@ -548,16 +534,16 @@ func (p *macKeyboardProxy) AdjustCursor(offset int) {
 	}
 	apple.OnMain(func() {
 		client := p.ctrl.activeClient()
-		if client == 0 || !objc.Send[bool](client, sel("respondsToSelector:"), sel("selectedRange")) {
+		if client == 0 || !ffi.GetBoolOfSel(client, sel("respondsToSelector:"), sel("selectedRange")) {
 			return
 		}
-		sr := objc.Send[apple.NSRange](client, sel("selectedRange"))
+		sr := ffi.GetRange(client, sel("selectedRange"))
 		target, ok := macAdjustCursorLocation(sr.Location, offset)
 		if !ok {
 			return
 		}
-		if objc.Send[bool](client, sel("respondsToSelector:"), sel("setSelectedRange:")) {
-			client.Send(sel("setSelectedRange:"), apple.NSRange{Location: target, Length: 0})
+		if ffi.GetBoolOfSel(client, sel("respondsToSelector:"), sel("setSelectedRange:")) {
+			ffi.SendRange(client, sel("setSelectedRange:"), apple.NSRange{Location: target, Length: 0})
 		}
 	})
 }
@@ -567,11 +553,11 @@ func (p *macKeyboardProxy) DocumentContext() driver.KeyboardDocumentContext {
 	apple.OnMainSync(func() {
 		client := p.ctrl.activeClient()
 		if client == 0 ||
-			!objc.Send[bool](client, sel("respondsToSelector:"), sel("selectedRange")) ||
-			!objc.Send[bool](client, sel("respondsToSelector:"), sel("attributedSubstringFromRange:")) {
+			!ffi.GetBoolOfSel(client, sel("respondsToSelector:"), sel("selectedRange")) ||
+			!ffi.GetBoolOfSel(client, sel("respondsToSelector:"), sel("attributedSubstringFromRange:")) {
 			return
 		}
-		sr := objc.Send[apple.NSRange](client, sel("selectedRange"))
+		sr := ffi.GetRange(client, sel("selectedRange"))
 		if sr.Location == nsNotFound {
 			return
 		}
@@ -581,17 +567,17 @@ func (p *macKeyboardProxy) DocumentContext() driver.KeyboardDocumentContext {
 			if sr.Location > maxContext {
 				start = sr.Location - maxContext
 			}
-			if attr := client.Send(sel("attributedSubstringFromRange:"), apple.NSRange{Location: start, Length: sr.Location - start}); attr != 0 {
-				ctx.Before = apple.GoString(attr.Send(sel("string")))
+			if attr := ffi.GetIDOfRange(client, sel("attributedSubstringFromRange:"), apple.NSRange{Location: start, Length: sr.Location - start}); attr != 0 {
+				ctx.Before = apple.GoString(ffi.GetID(attr, sel("string")))
 			}
 		}
 		if sr.Length > 0 {
-			if attr := client.Send(sel("attributedSubstringFromRange:"), sr); attr != 0 {
-				ctx.Selected = apple.GoString(attr.Send(sel("string")))
+			if attr := ffi.GetIDOfRange(client, sel("attributedSubstringFromRange:"), sr); attr != 0 {
+				ctx.Selected = apple.GoString(ffi.GetID(attr, sel("string")))
 			}
 		}
-		if attr := client.Send(sel("attributedSubstringFromRange:"), apple.NSRange{Location: sr.Location + sr.Length, Length: maxContext}); attr != 0 {
-			ctx.After = apple.GoString(attr.Send(sel("string")))
+		if attr := ffi.GetIDOfRange(client, sel("attributedSubstringFromRange:"), apple.NSRange{Location: sr.Location + sr.Length, Length: maxContext}); attr != 0 {
+			ctx.After = apple.GoString(ffi.GetID(attr, sel("string")))
 		}
 		ctx.HasText = ctx.Before != "" || ctx.Selected != "" || ctx.After != "" || sr.Location > 0
 	})
@@ -601,11 +587,11 @@ func (p *macKeyboardProxy) DocumentContext() driver.KeyboardDocumentContext {
 func (p *macKeyboardProxy) Traits() driver.KeyboardTraits {
 	var dark bool
 	apple.OnMainSync(func() {
-		nsApp := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
+		nsApp := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
 		if nsApp != 0 {
-			app := nsApp.Send(sel("effectiveAppearance"))
+			app := ffi.GetID(nsApp, sel("effectiveAppearance"))
 			if app != 0 {
-				name := apple.GoString(app.Send(sel("name")))
+				name := apple.GoString(ffi.GetID(app, sel("name")))
 				dark = name == "NSAppearanceNameDarkAqua" || name == "NSAppearanceNameVibrantDark"
 			}
 		}

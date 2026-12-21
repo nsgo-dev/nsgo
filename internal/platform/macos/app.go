@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -113,17 +114,16 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 		if o.test != nil {
 			class = unconstrainedTestWindow()
 		}
-		window = objc.ID(class).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, float64(cfg.Width), float64(cfg.Height)), style, uint(2), false)
+		window = ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(class), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, float64(cfg.Width), float64(cfg.Height)), style, uint(2), false)
 		title := cfg.Title
 		if title == "" {
 			title = opts.Title
 		}
-		window.Send(sel("setTitle:"), apple.NSString(title))
+		ffi.SendID(window, sel("setTitle:"), apple.NSString(title))
 		// Tab goes through the fields and the views that take presses.
-		window.Send(sel("setAutorecalculatesKeyViewLoop:"), true)
+		ffi.SendBool(window, sel("setAutorecalculatesKeyViewLoop:"), true)
 	}
-	window.Send(sel("setReleasedWhenClosed:"), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 	s := newSurface(opts, false)
 	s.id, s.kind, s.hideOnBlur, s.noActivate = cfg.ID, cfg.Kind, cfg.HideOnBlur, cfg.NoActivate
 	s.nativeInactiveAppearance = cfg.NativeInactiveAppearance
@@ -153,13 +153,13 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 		s.workspaces = driver.WindowWorkspacesAll
 	}
 	s.setWindowDelegate()
-	window.Send(sel("setContentView:"), s.native)
+	ffi.SendID(window, sel("setContentView:"), s.native)
 	if cfg.Kind == driver.SurfacePanel && !s.transparent {
-		layer := s.native.Send(selLayer)
-		if panelRounded(objc.Send[apple.CGRect](window, sel("frame")).Size) {
-			layer.Send(selSetCornerRadius, panelRadius)
+		layer := ffi.GetID(s.native, selLayer)
+		if panelRounded(ffi.GetRect(window, sel("frame")).Size) {
+			ffi.SendFloat(layer, selSetCornerRadius, panelRadius)
 		}
-		layer.Send(sel("setMasksToBounds:"), true)
+		ffi.SendBool(layer, sel("setMasksToBounds:"), true)
 	}
 	s.setMaterial(cfg.Material)
 	s.setPointerEvents(cfg.PointerEvents)
@@ -175,10 +175,10 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 		if cfg.TitleBar == driver.TitleBarHidden {
 			// Before it is placed and attached, so it never shows AppKit's title bar and the app's first layout and environment have the full-size content and the controls' area; the content, now the whole window, keeps the size asked for.
 			s.applyTitleBar()
-			window.Send(sel("setContentSize:"), apple.CGSize{Width: float64(cfg.Width), Height: float64(cfg.Height)})
+			ffi.SendSize(window, sel("setContentSize:"), apple.CGSize{Width: float64(cfg.Width), Height: float64(cfg.Height)})
 		}
 		s.applyBackground()
-		window.Send(selSetHasShadow, !cfg.NoShadow)
+		ffi.SendBool(window, selSetHasShadow, !cfg.NoShadow)
 		s.setSkipTaskbar(cfg.SkipTaskbar)
 		s.setConstraints(cfg.Constraints)
 		if cfg.Main {
@@ -190,7 +190,7 @@ func (o *surface) openSurface(cfg driver.SurfaceConfig) {
 		} else if s.windowParent != nil {
 			s.centerOverParent()
 		} else {
-			window.Send(sel("center"))
+			ffi.Send(window, sel("center"))
 		}
 		if cfg.Maximized {
 			// Zoomed from the frame it would have shown at, which zooming back restores, before it attaches, so the app's first layout and environment already have the zoomed frame and the window never shows at its size first.
@@ -237,25 +237,24 @@ func newPanel(cfg driver.SurfaceConfig, backgroundTest bool) objc.ID {
 	if !cfg.Transparent && panelRounded(size) {
 		style |= panelTitleStyle
 	}
-	p := objc.ID(class).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.CGRect{Size: size}, style, uint(2), false)
+	p := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(class), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.CGRect{Size: size}, style, uint(2), false)
 	if cfg.Transparent {
-		p.Send(selSetOpaque, false)
-		p.Send(selSetBackgroundColor, objc.ID(apple.Class("NSColor")).Send(selClearColor))
-		p.Send(selSetHasShadow, false)
+		ffi.SendBool(p, selSetOpaque, false)
+		ffi.SendID(p, selSetBackgroundColor, ffi.GetID(objc.ID(apple.Class("NSColor")), selClearColor))
+		ffi.SendBool(p, selSetHasShadow, false)
 	} else {
-		p.Send(selSetHasShadow, true)
+		ffi.SendBool(p, selSetHasShadow, true)
 		if style&styleTitled != 0 {
 			setPanelTitlebar(p)
 		}
 	}
-	p.Send(sel("setMovable:"), false)
-	p.Send(sel("setFloatingPanel:"), true)
-	p.Send(sel("setHidesOnDeactivate:"), false)
-	p.Send(sel("setLevel:"), levelStatus)
-	p.Send(sel("setCollectionBehavior:"), uint(joinsAllSpaces|fullScreenAuxiliary))
+	ffi.SendBool(p, sel("setMovable:"), false)
+	ffi.SendBool(p, sel("setFloatingPanel:"), true)
+	ffi.SendBool(p, sel("setHidesOnDeactivate:"), false)
+	ffi.SendInt(p, sel("setLevel:"), levelStatus)
+	ffi.SendUint(p, sel("setCollectionBehavior:"), uint(joinsAllSpaces|fullScreenAuxiliary))
 	if cfg.NoAnimation {
-		p.Send(sel("setAnimationBehavior:"), animationBehaviorNone)
+		ffi.SendInt(p, sel("setAnimationBehavior:"), animationBehaviorNone)
 	}
 	return p
 }
@@ -265,7 +264,7 @@ func newPanel(cfg driver.SurfaceConfig, backgroundTest bool) objc.ID {
 func (s *surface) attach(app *engine.Engine) {
 	s.env = s.environmentLazy()
 	s.engine = app.Attach(s.id, s)
-	size := objc.Send[apple.CGRect](s.native, selBounds).Size
+	size := ffi.GetRect(s.native, selBounds).Size
 	s.engine.Resize(driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)}, driver.Geometry{})
 	s.engine.SetEnvironment(s.env)
 	s.reportFrameWindow(s.env)
@@ -276,10 +275,10 @@ func (s *surface) attach(app *engine.Engine) {
 	s.observe()
 	// The test host controls when panels blur; the user's desktop does not.
 	if s.hideOnBlur && s.test == nil {
-		center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
+		center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), sel("defaultCenter"))
 		s.stops = append(s.stops, apple.Observe(center, apple.Global(appKitPath, "NSWindowDidResignKeyNotification"),
 			func(note objc.ID) {
-				if note.Send(sel("object")) == s.window && !s.settingPanelFrame && objc.Send[bool](s.window, sel("isVisible")) && !s.keyToPanel() {
+				if ffi.GetID(note, sel("object")) == s.window && !s.settingPanelFrame && ffi.GetBool(s.window, sel("isVisible")) && !s.keyToPanel() {
 					s.hidePanel(true)
 				}
 			}))
@@ -302,7 +301,7 @@ func (s *surface) show(anchor uint32) {
 		return
 	}
 	if s.showChildWindow() {
-		s.window.Send(sel("orderFront:"), objc.ID(0))
+		ffi.SendID(s.window, sel("orderFront:"), objc.ID(0))
 		s.syncChildWindows()
 	}
 }
@@ -331,7 +330,7 @@ func (s *surface) showPanel(anchor uint32, at driver.Bounds, side driver.WindowP
 // movePanel moves a panel where showPanel shows it, without showing it.
 func (s *surface) movePanel(anchor uint32, at driver.Bounds, side driver.WindowPlacement, align driver.WindowAlign) {
 	s.panelMotion.Stop()
-	frame := objc.Send[apple.CGRect](s.window, sel("frame"))
+	frame := ffi.GetRect(s.window, sel("frame"))
 	frame.Origin = panelOrigin(anchor, at, side, align, frame.Size)
 	s.applyPanelFrame(frame)
 }
@@ -344,10 +343,10 @@ func panelOrigin(anchor uint32, at driver.Bounds, side driver.WindowPlacement, a
 	frame := apple.CGRect{Size: size}
 	var screen objc.ID
 	if tr := trays[anchor]; tr != nil && tr.item != 0 {
-		if bar := tr.item.Send(sel("button")).Send(selWindow); bar != 0 {
-			icon := objc.Send[apple.CGRect](bar, sel("frame"))
+		if bar := ffi.GetID(ffi.GetID(tr.item, sel("button")), selWindow); bar != 0 {
+			icon := ffi.GetRect(bar, sel("frame"))
 			if icon.Size.Width > 0 && icon.Size.Height > 0 {
-				screen = bar.Send(sel("screen"))
+				screen = ffi.GetID(bar, sel("screen"))
 			}
 			if screen != 0 {
 				frame.Origin.X = icon.Origin.X + icon.Size.Width/2 - frame.Size.Width/2
@@ -356,11 +355,11 @@ func panelOrigin(anchor uint32, at driver.Bounds, side driver.WindowPlacement, a
 		}
 	}
 	if screen == 0 {
-		mouse := objc.Send[apple.CGPoint](objc.ID(apple.Class("NSEvent")), sel("mouseLocation"))
-		screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-		for i := range objc.Send[int](screens, sel("count")) {
-			sc := screens.Send(sel("objectAtIndex:"), i)
-			r := objc.Send[apple.CGRect](sc, sel("frame"))
+		mouse := ffi.GetPoint(objc.ID(apple.Class("NSEvent")), sel("mouseLocation"))
+		screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+		for i := range ffi.GetInt(screens, sel("count")) {
+			sc := ffi.GetIDOfInt(screens, sel("objectAtIndex:"), i)
+			r := ffi.GetRect(sc, sel("frame"))
 			if mouse.X >= r.Origin.X && mouse.X < r.Origin.X+r.Size.Width && mouse.Y >= r.Origin.Y &&
 				mouse.Y < r.Origin.Y+r.Size.Height {
 				screen = sc
@@ -368,15 +367,15 @@ func panelOrigin(anchor uint32, at driver.Bounds, side driver.WindowPlacement, a
 			}
 		}
 		if screen == 0 {
-			screen = objc.ID(apple.Class("NSScreen")).Send(sel("mainScreen"))
+			screen = ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("mainScreen"))
 		}
-		r := objc.Send[apple.CGRect](screen, sel("frame"))
+		r := ffi.GetRect(screen, sel("frame"))
 		frame.Origin.X = r.Origin.X + (r.Size.Width-frame.Size.Width)/2
 		frame.Origin.Y = r.Origin.Y + r.Size.Height*2/3 - frame.Size.Height/2
 	}
 	if screen != 0 {
 		// Inside the screen's visible part.
-		v := objc.Send[apple.CGRect](screen, sel("visibleFrame"))
+		v := ffi.GetRect(screen, sel("visibleFrame"))
 		frame.Origin.X = max(v.Origin.X+8, min(frame.Origin.X, v.Origin.X+v.Size.Width-frame.Size.Width-8))
 		frame.Origin.Y = max(v.Origin.Y+8, min(frame.Origin.Y, v.Origin.Y+v.Size.Height-frame.Size.Height))
 	}
@@ -386,12 +385,12 @@ func panelOrigin(anchor uint32, at driver.Bounds, side driver.WindowPlacement, a
 // fitPanel sizes a panel's content to width by height, the size its content takes (driver.WindowFitSize), keeping its top edge: one that shows beside the rectangle ShowAt placed it at, or under its tray icon, takes its new size there in the same move.
 func (s *surface) fitPanel(f driver.WindowFrame) {
 	w := s.window
-	frame := objc.Send[apple.CGRect](w, sel("frame"))
+	frame := ffi.GetRect(w, sel("frame"))
 	top := frame.Origin.Y + frame.Size.Height
 	// A panel's content fills the frame with either style mask.
 	frame.Size = apple.CGSize{Width: float64(f.Width), Height: float64(f.Height)}
 	frame.Origin.Y = top - frame.Size.Height
-	if objc.Send[bool](w, sel("isVisible")) {
+	if ffi.GetBool(w, sel("isVisible")) {
 		if s.dock.Edge != driver.WindowPlaceDefault {
 			origin, ok := s.dockOrigin(frame.Size)
 			if !ok {
@@ -409,9 +408,9 @@ func (s *surface) fitPanel(f driver.WindowFrame) {
 // orderPanelFront shows a panel in front, as the key window unless it never takes the keyboard: then orderFrontRegardless leaves the key window, and the app in front, as they are. A test's panel takes the keyboard only with the run's opt-in to activation, as making a panel key activates the test app, and hides only on Surface.BlurWindow.
 func (s *surface) orderPanelFront() {
 	if s.noActivate || (s.test != nil && !s.test.activate) {
-		s.window.Send(sel("orderFrontRegardless"))
+		ffi.Send(s.window, sel("orderFrontRegardless"))
 	} else {
-		s.window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0))
+		ffi.SendID(s.window, sel("makeKeyAndOrderFront:"), objc.ID(0))
 		if s.hideOnBlur && s.test == nil {
 			s.watchOutsideClicks()
 		}
@@ -431,15 +430,14 @@ func (s *surface) watchOutsideClicks() {
 			if s.closed || s.outsideClicks == 0 || s.settingPanelFrame {
 				return
 			}
-			if objc.Send[bool](s.window, sel("isVisible")) {
+			if ffi.GetBool(s.window, sel("isVisible")) {
 				s.hidePanel(true)
 			} else {
 				s.stopOutsideClicks()
 			}
 		})
 	})
-	s.outsideClicks = objc.ID(apple.Class("NSEvent")).Send(sel("addGlobalMonitorForEventsMatchingMask:handler:"),
-		uint64(leftDown|rightDown|otherDown), handler).Send(sel("retain"))
+	s.outsideClicks = ffi.GetID(ffi.GetIDOfUintBlock(objc.ID(apple.Class("NSEvent")), sel("addGlobalMonitorForEventsMatchingMask:handler:"), uint(leftDown|rightDown|otherDown), handler), sel("retain"))
 	handler.Release()
 }
 
@@ -448,8 +446,8 @@ func (s *surface) stopOutsideClicks() {
 	if s.outsideClicks == 0 {
 		return
 	}
-	objc.ID(apple.Class("NSEvent")).Send(sel("removeMonitor:"), s.outsideClicks)
-	s.outsideClicks.Send(selRelease)
+	ffi.SendID(objc.ID(apple.Class("NSEvent")), sel("removeMonitor:"), s.outsideClicks)
+	ffi.Send(s.outsideClicks, selRelease)
 	s.outsideClicks = 0
 }
 
@@ -479,7 +477,7 @@ func (s *surface) hidePanel(blurred bool) {
 	s.panelMotion.Stop()
 	s.panelRepickAfter = 0
 	s.stopOutsideClicks()
-	s.window.Send(sel("orderOut:"), objc.ID(0))
+	ffi.SendID(s.window, sel("orderOut:"), objc.ID(0))
 	s.repickPanel()
 	tray := s.blurTray
 	if tray == 0 {
@@ -503,7 +501,7 @@ func (s *surface) destroy() {
 	window := s.window
 	if s.embedded {
 		// The host's View holds the native view until its Close releases it, so an embedded surface whose engine ends on a fault only stops.
-		s.native.Send(selRemoveFromSuperview)
+		ffi.Send(s.native, selRemoveFromSuperview)
 		s.close()
 		return
 	}
@@ -511,23 +509,23 @@ func (s *surface) destroy() {
 		s.clearWindowSearch()
 		s.closePopup()
 		// The window does not retain its delegate (setWindowDelegate).
-		d := window.Send(sel("delegate"))
-		window.Send(selSetDelegate, objc.ID(0))
+		d := ffi.GetID(window, sel("delegate"))
+		ffi.SendID(window, selSetDelegate, objc.ID(0))
 		if d != 0 {
-			d.Send(selRelease)
+			ffi.Send(d, selRelease)
 		}
-		window.Send(sel("orderOut:"), objc.ID(0))
+		ffi.SendID(window, sel("orderOut:"), objc.ID(0))
 	}
 	s.close()
 	native := s.native
 	s.native = 0
 	delete(views, native)
-	native.Send(selRelease)
+	ffi.Send(native, selRelease)
 	if window != 0 {
 		// Closed once the batch that destroyed it has returned.
 		apple.OnMain(func() {
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		})
 	}
 }
@@ -539,10 +537,10 @@ func setDock(on bool) {
 		policy = policyRegular
 	}
 	app := nsApp()
-	if objc.Send[int](app, sel("activationPolicy")) == policy {
+	if ffi.GetInt(app, sel("activationPolicy")) == policy {
 		return
 	}
-	app.Send(sel("setActivationPolicy:"), policy)
+	ffi.SendInt(app, sel("setActivationPolicy:"), policy)
 	if on {
 		// The menu bar becomes the app's once it activates again.
 		activateApp()

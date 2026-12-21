@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestEmbeddedViewCloseIsIdempotent closes an embedded view twice, while its app runs, after its surface stopped and after its engine ended on a fault, and checks that the native view is released exactly once.
@@ -22,24 +23,24 @@ func TestEmbeddedViewCloseIsIdempotent(t *testing.T) {
 				loadAppKit()
 				// Each step drains its own pool, so the retain counts below hold only real references.
 				drained := func(fn func()) {
-					pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
+					pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
 					fn()
-					pool.Send(sel("drain"))
+					ffi.Send(pool, sel("drain"))
 				}
 				var parent, native objc.ID
 				var v *View
 				drained(func() {
-					parent = objc.ID(classView).Send(selNew)
+					parent = ffi.GetID(objc.ID(classView), selNew)
 					// No window is needed to exercise native ownership: the host may close a view before its engine starts, too.
 					v = NewView(nil, Options{Width: 160, Height: 100})
 					native = objc.ID(v.Handle())
-					parent.Send(selAddSubview, native)
+					ffi.SendID(parent, selAddSubview, native)
 					// The test keeps a reference of its own, so a release too many shows in the retain count instead of freeing the view under the test.
-					native.Send(sel("retain"))
+					ffi.Send(native, sel("retain"))
 				})
-				defer parent.Send(selRelease)
-				retained := func() uint { return uint(native.Send(sel("retainCount"))) }
-				inHost := func() bool { return parent.Send(sel("subviews")).Send(sel("count")) == 1 }
+				defer ffi.Send(parent, selRelease)
+				retained := func() uint { return uint(ffi.GetID(native, sel("retainCount"))) }
+				inHost := func() bool { return ffi.GetID(ffi.GetID(parent, sel("subviews")), sel("count")) == 1 }
 				// The view's own reference, the host's and the test's.
 				start := retained()
 				drained(func() {
@@ -62,7 +63,7 @@ func TestEmbeddedViewCloseIsIdempotent(t *testing.T) {
 					t.Errorf("the app's end released the view the host still holds: retain count %d, want %d", got, want)
 					return
 				}
-				defer native.Send(selRelease)
+				defer ffi.Send(native, selRelease)
 				drained(v.Close)
 				// Close drops the view's own reference and the host's.
 				want = start - 2
@@ -76,7 +77,7 @@ func TestEmbeddedViewCloseIsIdempotent(t *testing.T) {
 					t.Error("Close left a native handle to the released view")
 				}
 				var count objc.ID
-				drained(func() { count = parent.Send(sel("subviews")).Send(sel("count")) })
+				drained(func() { count = ffi.GetID(ffi.GetID(parent, sel("subviews")), sel("count")) })
 				if count != 0 {
 					t.Errorf("Close left %d views in the host", count)
 				}
@@ -129,20 +130,16 @@ func newEmbeddedScrollFixture(t *testing.T) *embeddedScrollFixture {
 		loadTestScrollCG()
 		f = &embeddedScrollFixture{}
 		const titled, backingBuffered = 1, 2
-		f.window = objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(
-			sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(200, 200, 300, 300), uint(titled), uint(backingBuffered), false)
-		f.window.Send(sel("setReleasedWhenClosed:"), false)
+		f.window = ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(200, 200, 300, 300), uint(titled), uint(backingBuffered), false)
+		ffi.SendBool(f.window, sel("setReleasedWhenClosed:"), false)
 
-		f.hostScroll = objc.ID(apple.Class("NSScrollView")).Send(selAlloc).Send(
-			sel("initWithFrame:"), apple.Rect(0, 0, 300, 300))
-		f.hostScroll.Send(sel("setHasVerticalScroller:"), true)
-		f.hostScroll.Send(sel("setHasHorizontalScroller:"), false)
+		f.hostScroll = ffi.GetIDOfRect(ffi.GetID(objc.ID(apple.Class("NSScrollView")), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 300, 300))
+		ffi.SendBool(f.hostScroll, sel("setHasVerticalScroller:"), true)
+		ffi.SendBool(f.hostScroll, sel("setHasHorizontalScroller:"), false)
 		// Flipped document view so origin.y grows downward as the host scrolls down.
-		f.hostDoc = objc.ID(classContainer).Send(selAlloc).Send(
-			sel("initWithFrame:"), apple.Rect(0, 0, 300, 1200))
-		f.hostScroll.Send(sel("setDocumentView:"), f.hostDoc)
-		f.hostClip = f.hostScroll.Send(sel("contentView"))
+		f.hostDoc = ffi.GetIDOfRect(ffi.GetID(objc.ID(classContainer), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 300, 1200))
+		ffi.SendID(f.hostScroll, sel("setDocumentView:"), f.hostDoc)
+		f.hostClip = ffi.GetID(f.hostScroll, sel("contentView"))
 
 		app := func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Width: core.Pt(300), Height: core.Pt(500)}, Children: []core.Node{
@@ -161,14 +158,14 @@ func newEmbeddedScrollFixture(t *testing.T) *embeddedScrollFixture {
 		f.view = NewView(app, Options{Width: 300, Height: 500})
 		f.surface = f.view.s
 		native := objc.ID(f.view.Handle())
-		native.Send(selSetFrame, apple.Rect(0, 100, 300, 500))
-		f.hostDoc.Send(selAddSubview, native)
-		f.window.Send(sel("setContentView:"), f.hostScroll)
-		f.window.Send(sel("layoutIfNeeded"))
+		ffi.SendRect(native, selSetFrame, apple.Rect(0, 100, 300, 500))
+		ffi.SendID(f.hostDoc, selAddSubview, native)
+		ffi.SendID(f.window, sel("setContentView:"), f.hostScroll)
+		ffi.Send(f.window, sel("layoutIfNeeded"))
 		// Prime NSApplication's event queue once so queued scroll events are not discarded on the very first nextEventMatchingMask: call.
-		appObj := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-		past := objc.ID(apple.Class("NSDate")).Send(sel("distantPast"))
-		appObj.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), past, apple.NSString("kCFRunLoopDefaultMode"), true)
+		appObj := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+		past := ffi.GetID(objc.ID(apple.Class("NSDate")), sel("distantPast"))
+		ffi.SendUintIDIDBool(appObj, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(^uint64(0)), past, apple.NSString("kCFRunLoopDefaultMode"), true)
 	})
 	t.Cleanup(func() {
 		onMain(func() {
@@ -176,14 +173,14 @@ func newEmbeddedScrollFixture(t *testing.T) *embeddedScrollFixture {
 				f.view.Close()
 			}
 			if f.window != 0 {
-				f.window.Send(sel("close"))
-				f.window.Send(selRelease)
+				ffi.Send(f.window, sel("close"))
+				ffi.Send(f.window, selRelease)
 			}
 			if f.hostScroll != 0 {
-				f.hostScroll.Send(selRelease)
+				ffi.Send(f.hostScroll, selRelease)
 			}
 			if f.hostDoc != 0 {
-				f.hostDoc.Send(selRelease)
+				ffi.Send(f.hostDoc, selRelease)
 			}
 		})
 	})
@@ -192,8 +189,8 @@ func newEmbeddedScrollFixture(t *testing.T) *embeddedScrollFixture {
 	for time.Now().Before(deadline) {
 		var ready bool
 		onMain(func() {
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.02)
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.02)
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
 			for _, v := range f.surface.views {
 				if v == nil || !v.framed {
 					continue
@@ -219,20 +216,20 @@ func newEmbeddedScrollFixture(t *testing.T) *embeddedScrollFixture {
 }
 
 func (f *embeddedScrollFixture) hostY() float64 {
-	return objc.Send[apple.CGRect](f.hostClip, selBounds).Origin.Y
+	return ffi.GetRect(f.hostClip, selBounds).Origin.Y
 }
 
 func (f *embeddedScrollFixture) setHostY(y float64) {
-	f.hostClip.Send(sel("scrollToPoint:"), apple.CGPoint{X: 0, Y: y})
-	f.hostScroll.Send(sel("reflectScrolledClipView:"), f.hostClip)
+	ffi.SendPoint(f.hostClip, sel("scrollToPoint:"), apple.CGPoint{X: 0, Y: y})
+	ffi.SendID(f.hostScroll, sel("reflectScrolledClipView:"), f.hostClip)
 }
 
 func (f *embeddedScrollFixture) screenPointInEmbedded(x, y float64) (apple.CGPoint, apple.CGPoint) {
-	winPt := objc.Send[apple.CGPoint](f.surface.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
-	sp := objc.Send[apple.CGPoint](f.window, sel("convertPointToScreen:"), winPt)
-	screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-	main := screens.Send(sel("objectAtIndex:"), uint(0))
-	h := objc.Send[apple.CGRect](main, sel("frame")).Size.Height
+	winPt := ffi.GetPointOfPointID(f.surface.native, sel("convertPoint:toView:"), apple.CGPoint{X: x, Y: y}, objc.ID(0))
+	sp := ffi.GetPointOfPoint(f.window, sel("convertPointToScreen:"), winPt)
+	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+	main := ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(0))
+	h := ffi.GetRect(main, sel("frame")).Size.Height
 	return winPt, apple.CGPoint{X: sp.X, Y: h - sp.Y}
 }
 
@@ -257,7 +254,7 @@ func (f *embeddedScrollFixture) makeScrollEvent(x, y float64, dx, dy int32, cont
 	}
 	_, screenPt := f.screenPointInEmbedded(x, y)
 	testCGSetLocation(ev, screenPt)
-	return objc.ID(apple.Class("NSEvent")).Send(sel("eventWithCGEvent:"), ev)
+	return ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), ev)
 }
 
 // sendScroll dispatches a synthetic scroll wheel NSEvent through the surface's event monitor (filterEvent) and then to the hit view's scrollWheel:, matching AppKit's real delivery order.
@@ -271,11 +268,11 @@ func (f *embeddedScrollFixture) deliverScroll(x, y float64, ns objc.ID) {
 		return
 	}
 	winPt, _ := f.screenPointInEmbedded(x, y)
-	hit := f.hostScroll.Send(sel("hitTest:"), objc.Send[apple.CGPoint](f.hostScroll.Send(selSuperview), selConvertPoint, winPt, objc.ID(0)))
+	hit := ffi.GetIDOfPoint(f.hostScroll, sel("hitTest:"), ffi.GetPointOfPointID(ffi.GetID(f.hostScroll, selSuperview), selConvertPoint, winPt, objc.ID(0)))
 	if hit == 0 {
 		hit = f.surface.native
 	}
-	hit.Send(sel("scrollWheel:"), ns)
+	ffi.SendID(hit, sel("scrollWheel:"), ns)
 }
 
 // dispatchTrackpadGesture posts a full trackpad gesture through NSApp's event queue so AppKit's NSScrollView tracking loop receives phaseChanged and phaseEnded just as with a real trackpad.
@@ -283,10 +280,10 @@ func (f *embeddedScrollFixture) dispatchTrackpadGesture(x, y float64, deltas [][
 	// CoreGraphics kCGScrollPhase* and kCGMomentumScrollPhase* values (AppKit translates these into NSEventPhase* bitmasks inside eventWithCGEvent:).
 	const cgMayBegin, cgBegan, cgChanged, cgEnded = 128, 1, 2, 4
 	const cgMomBegan, cgMomContinue, cgMomEnd = 1, 2, 3
-	app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
+	app := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
 	add := func(dx, dy int32, phase, mom int64) {
 		ev := f.makeScrollEvent(x, y, dx, dy, true, phase, mom)
-		app.Send(sel("postEvent:atStart:"), ev, false)
+		ffi.SendIDBool(app, sel("postEvent:atStart:"), ev, false)
 	}
 	if mayBegin {
 		add(0, 0, cgMayBegin, 0)
@@ -308,22 +305,22 @@ func (f *embeddedScrollFixture) dispatchTrackpadGesture(x, y float64, deltas [][
 	}
 	const anyEventMask = ^uint64(0)
 	const modeDefault = "kCFRunLoopDefaultMode"
-	distantPast := objc.ID(apple.Class("NSDate")).Send(sel("distantPast"))
+	distantPast := ffi.GetID(objc.ID(apple.Class("NSDate")), sel("distantPast"))
 	for {
-		ev := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), anyEventMask, distantPast, apple.NSString(modeDefault), true)
+		ev := ffi.GetIDOfUintIDIDBool(app, sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), uint(anyEventMask), distantPast, apple.NSString(modeDefault), true)
 		if ev == 0 {
 			break
 		}
 		const typeScrollWheel = 22
-		if objc.Send[uint](ev, sel("type")) == typeScrollWheel {
+		if ffi.GetUint(ev, sel("type")) == typeScrollWheel {
 			f.deliverScroll(x, y, ev)
 		} else {
-			app.Send(sel("sendEvent:"), ev)
+			ffi.SendID(app, sel("sendEvent:"), ev)
 		}
 	}
 	// Let AppKit's NSScrollView flush any display-synced scroll updates.
-	until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.05)
-	objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+	until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.05)
+	ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
 }
 
 // TestEmbeddedScrollMouseWheelPassthrough verifies that mouse wheel events an embedded macOS view cannot consume pass up to an enclosing AppKit NSScrollView, while events an inner scroll view can take stay inside the embedded view.
@@ -559,10 +556,10 @@ func customScrollHostClass() objc.Class {
 			{Cmd: sel("scrollWheel:"), Fn: func(self objc.ID, _ objc.SEL, event objc.ID) {
 				if rec := customHostRecords[self]; rec != nil {
 					*rec = append(*rec, recordedScroll{
-						phase:    objc.Send[uint](event, sel("phase")),
-						momentum: objc.Send[uint](event, sel("momentumPhase")),
-						dx:       objc.Send[float64](event, sel("scrollingDeltaX")),
-						dy:       objc.Send[float64](event, sel("scrollingDeltaY")),
+						phase:    ffi.GetUint(event, sel("phase")),
+						momentum: ffi.GetUint(event, sel("momentumPhase")),
+						dx:       ffi.GetFloat(event, sel("scrollingDeltaX")),
+						dy:       ffi.GetFloat(event, sel("scrollingDeltaY")),
 					})
 				}
 			}},
@@ -586,13 +583,10 @@ func TestEmbeddedScrollCustomHostResponderAndMomentum(t *testing.T) {
 		loadAppKit()
 		loadTestScrollCG()
 		const titled, backingBuffered = 1, 2
-		window = objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(
-			sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(200, 200, 200, 200), uint(titled), uint(backingBuffered), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		window = ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(200, 200, 200, 200), uint(titled), uint(backingBuffered), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 
-		host = objc.ID(customScrollHostClass()).Send(selAlloc).Send(
-			sel("initWithFrame:"), apple.Rect(0, 0, 200, 200))
+		host = ffi.GetIDOfRect(ffi.GetID(objc.ID(customScrollHostClass()), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 200, 200))
 		customHostRecords[host] = &got
 
 		app := func(cx *core.Scope) core.Node {
@@ -603,9 +597,9 @@ func TestEmbeddedScrollCustomHostResponderAndMomentum(t *testing.T) {
 		viewHandle = NewView(app, Options{Width: 200, Height: 200})
 		s = viewHandle.s
 		native := objc.ID(viewHandle.Handle())
-		host.Send(selAddSubview, native)
-		window.Send(sel("setContentView:"), host)
-		window.Send(sel("layoutIfNeeded"))
+		ffi.SendID(host, selAddSubview, native)
+		ffi.SendID(window, sel("setContentView:"), host)
+		ffi.Send(window, sel("layoutIfNeeded"))
 	})
 	t.Cleanup(func() {
 		onMain(func() {
@@ -614,11 +608,11 @@ func TestEmbeddedScrollCustomHostResponderAndMomentum(t *testing.T) {
 				viewHandle.Close()
 			}
 			if window != 0 {
-				window.Send(sel("close"))
-				window.Send(selRelease)
+				ffi.Send(window, sel("close"))
+				ffi.Send(window, selRelease)
 			}
 			if host != 0 {
-				host.Send(selRelease)
+				ffi.Send(host, selRelease)
 			}
 		})
 	})
@@ -627,8 +621,8 @@ func TestEmbeddedScrollCustomHostResponderAndMomentum(t *testing.T) {
 	for time.Now().Before(deadline) {
 		var ready bool
 		onMain(func() {
-			until := objc.ID(apple.Class("NSDate")).Send(sel("dateWithTimeIntervalSinceNow:"), 0.02)
-			objc.ID(apple.Class("NSRunLoop")).Send(sel("mainRunLoop")).Send(sel("runUntilDate:"), until)
+			until := ffi.GetIDOfFloat(objc.ID(apple.Class("NSDate")), sel("dateWithTimeIntervalSinceNow:"), 0.02)
+			ffi.SendID(ffi.GetID(objc.ID(apple.Class("NSRunLoop")), sel("mainRunLoop")), sel("runUntilDate:"), until)
 			for _, v := range s.views {
 				if v != nil && v.framed && v.viewProps().TestID == "inner" && v.sc.content.Height > 500 {
 					vScroll = v
@@ -655,18 +649,18 @@ func TestEmbeddedScrollCustomHostResponderAndMomentum(t *testing.T) {
 		if mom != 0 {
 			testCGSetIntField(ev, fieldMomentumPhase, mom)
 		}
-		winPt := objc.Send[apple.CGPoint](s.native, sel("convertPoint:toView:"), apple.CGPoint{X: 100, Y: 100}, objc.ID(0))
-		sp := objc.Send[apple.CGPoint](window, sel("convertPointToScreen:"), winPt)
-		screens := objc.ID(apple.Class("NSScreen")).Send(sel("screens"))
-		main := screens.Send(sel("objectAtIndex:"), uint(0))
-		h := objc.Send[apple.CGRect](main, sel("frame")).Size.Height
+		winPt := ffi.GetPointOfPointID(s.native, sel("convertPoint:toView:"), apple.CGPoint{X: 100, Y: 100}, objc.ID(0))
+		sp := ffi.GetPointOfPoint(window, sel("convertPointToScreen:"), winPt)
+		screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
+		main := ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(0))
+		h := ffi.GetRect(main, sel("frame")).Size.Height
 		testCGSetLocation(ev, apple.CGPoint{X: sp.X, Y: h - sp.Y})
-		return objc.ID(apple.Class("NSEvent")).Send(sel("eventWithCGEvent:"), ev)
+		return ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), ev)
 	}
 
 	// deliver simulates both the window's local event monitor (wheelContinues check + stale momentum clearing) and responder chain scrollWheel: delivery.
 	deliver := func(ev objc.ID) {
-		phase, mom := objc.Send[uint](ev, sel("phase")), objc.Send[uint](ev, sel("momentumPhase"))
+		phase, mom := ffi.GetUint(ev, sel("phase")), ffi.GetUint(ev, sel("momentumPhase"))
 		if mom == 0 && phase&(phaseBegan|phaseMayBegin) != 0 {
 			s.endMomentum()
 			s.wheels.taker = nil
@@ -674,7 +668,7 @@ func TestEmbeddedScrollCustomHostResponderAndMomentum(t *testing.T) {
 		if s.wheelContinues(phase, mom) && s.wheelEvent(ev) {
 			return
 		}
-		vScroll.native.Send(sel("scrollWheel:"), ev)
+		ffi.SendID(vScroll.native, sel("scrollWheel:"), ev)
 	}
 
 	onMain(func() {
@@ -759,27 +753,25 @@ func TestEmbeddedScrollInNonScrollingHostStillBounces(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
 		const titled, backingBuffered = 1, 2
-		win := objc.ID(apple.Class("NSWindow")).Send(selAlloc).Send(
-			sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(200, 200, 200, 200), uint(titled), uint(backingBuffered), false)
-		win.Send(sel("setReleasedWhenClosed:"), false)
+		win := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(200, 200, 200, 200), uint(titled), uint(backingBuffered), false)
+		ffi.SendBool(win, sel("setReleasedWhenClosed:"), false)
 		defer func() {
-			win.Send(sel("close"))
-			win.Send(selRelease)
+			ffi.Send(win, sel("close"))
+			ffi.Send(win, selRelease)
 		}()
 		s := &surface{
-			native: objc.ID(classView).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 200, 200)),
+			native: ffi.GetIDOfRect(ffi.GetID(objc.ID(classView), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 200, 200)),
 			window: win, embedded: true,
 			animator: driver.NewAnimator(nil),
 		}
 		defer func() {
 			s.closed = true
-			s.native.Send(sel("removeFromSuperview"))
-			s.native.Send(selRelease)
+			ffi.Send(s.native, sel("removeFromSuperview"))
+			ffi.Send(s.native, selRelease)
 		}()
-		win.Send(sel("contentView")).Send(selAddSubview, s.native)
+		ffi.SendID(ffi.GetID(win, sel("contentView")), selAddSubview, s.native)
 		v := s.create(driver.KindScroll, 1)
-		defer v.native.Send(selRelease)
+		defer ffi.Send(v.native, selRelease)
 		defer delete(views, v.native)
 		s.views = []*view{nil, v}
 		v.frame = driver.Bounds{Size: driver.Size{Width: 200, Height: 200}}
@@ -798,11 +790,11 @@ func TestEmbeddedScrollInNonScrollingHostStillBounces(t *testing.T) {
 func TestStandaloneScrollStillBouncesAtEdge(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-		defer s.native.Send(selRelease)
+		s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+		defer ffi.Send(s.native, selRelease)
 		defer func() { s.closed = true }()
 		v := s.create(driver.KindScroll, 1)
-		defer v.native.Send(selRelease)
+		defer ffi.Send(v.native, selRelease)
 		defer delete(views, v.native)
 		s.views = []*view{nil, v}
 		v.frame = driver.Bounds{Size: driver.Size{Width: 100, Height: 200}}

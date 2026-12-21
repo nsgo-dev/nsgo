@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A transparent window is a borderless NsgoWindow, which the class lets take the keyboard, with a clear background and no opaque content behind the app's views, so the desktop shows wherever they draw nothing. AppKit casts its shadow from what the window draws but keeps it until told otherwise, so a transparent window's shadow is recomputed after each batch, as a pet's pose changes; motion between batches, such as a running animation, catches up at the next one. Leaving transparency puts the title bar back, keeping the content's size and where it is. A window off the taskbar is out of the Window menu and Cmd+`; the Dock is the app's activation policy (setDockVisible).
@@ -17,15 +18,15 @@ var selSetHasShadow = sel("setHasShadow:")
 // applyBackground makes the window clear behind the app's views while it is transparent or shows a material, else opaque in the color along the top of its content where the default title bar blends with it (blendsTitleBar), or in AppKit's window color.
 func (s *surface) applyBackground() {
 	clear := s.transparent || s.effect != 0
-	color := objc.ID(apple.Class("NSColor")).Send(sel("windowBackgroundColor"))
+	color := ffi.GetID(objc.ID(apple.Class("NSColor")), sel("windowBackgroundColor"))
 	switch {
 	case clear:
-		color = objc.ID(apple.Class("NSColor")).Send(selClearColor)
+		color = ffi.GetID(objc.ID(apple.Class("NSColor")), selClearColor)
 	case s.blendsTitleBar():
 		color = nsColor(s.background)
 	}
-	s.window.Send(selSetOpaque, !clear)
-	s.window.Send(selSetBackgroundColor, color)
+	ffi.SendBool(s.window, selSetOpaque, !clear)
+	ffi.SendID(s.window, selSetBackgroundColor, color)
 }
 
 // setTransparent makes a window borderless and clear, or gives it back its title bar and background.
@@ -35,15 +36,15 @@ func (s *surface) setTransparent(on bool) {
 		return
 	}
 	s.transparent = on
-	content := objc.Send[apple.CGRect](w, sel("contentRectForFrameRect:"), objc.Send[apple.CGRect](w, sel("frame")))
-	mask := objc.Send[uint](w, selStyleMask)
+	content := ffi.GetRectOfRect(w, sel("contentRectForFrameRect:"), ffi.GetRect(w, sel("frame")))
+	mask := ffi.GetUint(w, selStyleMask)
 	if on {
 		mask &^= styleTitled | styleClosable | maskFullSize
 	} else {
 		mask |= styleTitled | styleClosable
 	}
-	w.Send(sel("setStyleMask:"), mask)
-	w.Send(sel("setFrame:display:"), objc.Send[apple.CGRect](w, sel("frameRectForContentRect:"), content), true)
+	ffi.SendUint(w, sel("setStyleMask:"), mask)
+	ffi.SendRectBool(w, sel("setFrame:display:"), ffi.GetRectOfRect(w, sel("frameRectForContentRect:"), content), true)
 	s.applyBackground()
 	s.reblend()
 	if !on {
@@ -56,8 +57,8 @@ func (s *surface) setTransparent(on bool) {
 
 // reshadow has AppKit cast a transparent window's shadow again from what the window now draws.
 func (s *surface) reshadow() {
-	if s.transparent && s.window != 0 && objc.Send[bool](s.window, sel("hasShadow")) {
-		s.window.Send(sel("invalidateShadow"))
+	if s.transparent && s.window != 0 && ffi.GetBool(s.window, sel("hasShadow")) {
+		ffi.Send(s.window, sel("invalidateShadow"))
 	}
 }
 
@@ -65,15 +66,15 @@ func (s *surface) reshadow() {
 func (s *surface) setSkipTaskbar(on bool) {
 	w := s.window
 	s.skipTaskbar = on
-	w.Send(sel("setExcludedFromWindowsMenu:"), on)
-	behavior := objc.Send[uint](w, sel("collectionBehavior"))
+	ffi.SendBool(w, sel("setExcludedFromWindowsMenu:"), on)
+	behavior := ffi.GetUint(w, sel("collectionBehavior"))
 	if on {
 		behavior |= ignoresCycle
-	} else if objc.Send[int](w, sel("level")) >= levelNormal {
+	} else if ffi.GetInt(w, sel("level")) >= levelNormal {
 		// A window at the desktop's level stays out of Cmd+` (setLevel).
 		behavior &^= ignoresCycle
 	}
-	w.Send(sel("setCollectionBehavior:"), behavior)
+	ffi.SendUint(w, sel("setCollectionBehavior:"), behavior)
 }
 
 // Window sharing types AppKit uses for setSharingType:/sharingType.
@@ -95,8 +96,8 @@ func (s *surface) setExcludedFromCapture(on bool) {
 	if on {
 		sharing = windowSharingNone
 	}
-	s.window.Send(sel("setSharingType:"), sharing)
-	got := objc.Send[uint](s.window, sel("sharingType"))
+	ffi.SendUint(s.window, sel("setSharingType:"), sharing)
+	got := ffi.GetUint(s.window, sel("sharingType"))
 	s.excludedFromCapture = got == windowSharingNone
 	if got != sharing {
 		logging.Warnf("nsgo: the window reports sharing type %d after it was set to %d; excluded from capture: %t", got, sharing, s.excludedFromCapture)

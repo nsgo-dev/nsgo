@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestAppleGPUHDRLayerConfig(t *testing.T) {
@@ -92,8 +92,8 @@ func TestAppleGPUHDRLayerConfig(t *testing.T) {
 			if ready.SurfaceColorSpace != tc.wantCS {
 				t.Fatalf("SurfaceColorSpace = %v, want %v", ready.SurfaceColorSpace, tc.wantCS)
 			}
-			if objc.Send[bool](layer.Layer, sel("respondsToSelector:"), sel("wantsExtendedDynamicRangeContent")) {
-				gotEDR := objc.Send[bool](layer.Layer, sel("wantsExtendedDynamicRangeContent"))
+			if ffi.GetBoolOfSel(layer.Layer, sel("respondsToSelector:"), sel("wantsExtendedDynamicRangeContent")) {
+				gotEDR := ffi.GetBool(layer.Layer, sel("wantsExtendedDynamicRangeContent"))
 				if gotEDR != tc.wantEDR {
 					t.Fatalf("wantsExtendedDynamicRangeContent = %v, want %v", gotEDR, tc.wantEDR)
 				}

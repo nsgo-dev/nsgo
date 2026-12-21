@@ -8,6 +8,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -42,8 +43,8 @@ var displayModes struct {
 
 func displayRates(screen objc.ID, number uint32) (rate, maximum float64) {
 	// NSScreen's maximum is the selected mode's ceiling: 60 on a 120 Hz panel the user set to 60 Hz.
-	if selector := sel("maximumFramesPerSecond"); objc.Send[bool](screen, sel("respondsToSelector:"), selector) {
-		maximum = float64(max(0, objc.Send[int](screen, selector)))
+	if selector := sel("maximumFramesPerSecond"); ffi.GetBoolOfSel(screen, sel("respondsToSelector:"), selector) {
+		maximum = float64(max(0, ffi.GetInt(screen, selector)))
 	}
 	bindDisplayMode()
 	if cgDisplayCopyMode != nil && number != 0 {
@@ -66,8 +67,7 @@ func fastestDisplayMode(key displayModeKey) float64 {
 	if maximum, ok := displayModes.maximum[key]; ok {
 		return maximum
 	}
-	options := objc.ID(apple.Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"),
-		objc.ID(apple.Class("NSNumber")).Send(sel("numberWithBool:"), true), apple.NSString("kCGDisplayShowDuplicateLowResolutionModes"))
+	options := ffi.GetIDOfIDID(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), ffi.GetIDOfBool(objc.ID(apple.Class("NSNumber")), sel("numberWithBool:"), true), apple.NSString("kCGDisplayShowDuplicateLowResolutionModes"))
 	modes := cgDisplayCopyAllModes(key.number, uintptr(options))
 	if modes == 0 {
 		return 0
@@ -75,8 +75,8 @@ func fastestDisplayMode(key displayModeKey) float64 {
 	defer apple.Release(modes)
 	maximum := 0.0
 	list := objc.ID(modes)
-	for i, count := uint(0), objc.Send[uint](list, sel("count")); i < count; i++ {
-		mode := uintptr(list.Send(sel("objectAtIndex:"), i))
+	for i, count := uint(0), ffi.GetUint(list, sel("count")); i < count; i++ {
+		mode := uintptr(ffi.GetIDOfUint(list, sel("objectAtIndex:"), i))
 		if cgDisplayModeWidth(mode) == key.width && cgDisplayModeHeight(mode) == key.height {
 			maximum = max(maximum, cgDisplayModeRate(mode))
 		}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestBackdropTintFollowsTransitionsAndAnimatedBackgrounds(t *testing.T) {
@@ -21,12 +22,12 @@ func TestBackdropTintFollowsTransitionsAndAnimatedBackgrounds(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			onMain(func() {
 				loadAppKit()
-				s := &surface{native: objc.ID(classView).Send(selNew), animator: driver.NewAnimator(nil)}
-				defer s.native.Send(selRelease)
+				s := &surface{native: ffi.GetID(objc.ID(classView), selNew), animator: driver.NewAnimator(nil)}
+				defer ffi.Send(s.native, selRelease)
 				v := s.create(driver.KindView, 1)
 				s.views = []*view{nil, v}
 				defer s.delete(v, false)
-				v.native.Send(selSetFrame, apple.Rect(0, 0, 200, 120))
+				ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, 200, 120))
 				style := driver.ViewStyle{Opacity: 1, Background: driver.RGBA(0, 0.2), Material: material,
 					Effects: &driver.Effects{BackdropFilters: []driver.Filter{{Kind: driver.FilterBlur, Amount: 10}}},
 					Transition: driver.Transition{Duration: time.Second, Delay: 100 * time.Millisecond,
@@ -35,13 +36,13 @@ func TestBackdropTintFollowsTransitionsAndAnimatedBackgrounds(t *testing.T) {
 					s.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{{Kind: driver.ItemViewStyle, ID: 1, ViewStyle: &style}}})
 				}
 				animation := func() objc.ID {
-					return v.tint.Send(selLayer).Send(sel("animationForKey:"), apple.NSString("nsgo.backgroundColor"))
+					return ffi.GetIDOfID(ffi.GetID(v.tint, selLayer), sel("animationForKey:"), apple.NSString("nsgo.backgroundColor"))
 				}
 				color := func(got objc.ID, want driver.Color) {
 					t.Helper()
 					expected := apple.CGColor(want)
 					defer apple.Release(expected)
-					if got == 0 || !objc.Send[bool](got, sel("isEqual:"), expected) {
+					if got == 0 || !ffi.GetBoolOfUintptr(got, sel("isEqual:"), expected) {
 						t.Errorf("tint color %v does not match %#x", got, want)
 					}
 				}
@@ -52,7 +53,7 @@ func TestBackdropTintFollowsTransitionsAndAnimatedBackgrounds(t *testing.T) {
 				if animation() != 0 {
 					t.Error("initial style starts a transition")
 				}
-				color(v.tint.Send(selLayer).Send(sel("backgroundColor")), style.Background)
+				color(ffi.GetID(ffi.GetID(v.tint, selLayer), sel("backgroundColor")), style.Background)
 				from := style.Background
 				style.Background = driver.RGBA(0x224466, 0.8)
 				apply()
@@ -60,40 +61,40 @@ func TestBackdropTintFollowsTransitionsAndAnimatedBackgrounds(t *testing.T) {
 				if anim == 0 {
 					t.Fatal("a backdrop background change starts no tint transition")
 				}
-				color(anim.Send(sel("fromValue")), from)
-				if got := objc.Send[float64](anim, sel("duration")); got != 1 {
+				color(ffi.GetID(anim, sel("fromValue")), from)
+				if got := ffi.GetFloat(anim, sel("duration")); got != 1 {
 					t.Errorf("duration = %v, want 1 second", got)
 				}
-				if objc.Send[float64](anim, sel("beginTime")) == 0 || apple.GoString(anim.Send(sel("fillMode"))) != "backwards" {
+				if ffi.GetFloat(anim, sel("beginTime")) == 0 || apple.GoString(ffi.GetID(anim, sel("fillMode"))) != "backwards" {
 					t.Error("the tint transition lost its delay")
 				}
 				// An opacity-only animation frame must not restart or remove the tint transition.
-				before := objc.Send[float64](anim, sel("beginTime"))
+				before := ffi.GetFloat(anim, sel("beginTime"))
 				v.animated = driver.AnimatedValues{Set: 1 << driver.PropOpacity, Opacity: 0.5}
 				apple.WithoutAnimation(v.restyle)
-				if animation() == 0 || objc.Send[float64](animation(), sel("beginTime")) != before {
+				if animation() == 0 || ffi.GetFloat(animation(), sel("beginTime")) != before {
 					t.Error("an unrelated animated property replaced the tint transition")
 				}
 				// Background values override both the model style and any active tint transition.
 				v.animated = driver.AnimatedValues{Set: 1 << driver.PropBackground, Background: driver.RGB(0xff0000)}
 				apply()
-				color(v.tint.Send(selLayer).Send(sel("backgroundColor")), v.animated.Background)
+				color(ffi.GetID(ffi.GetID(v.tint, selLayer), sel("backgroundColor")), v.animated.Background)
 				if animation() != 0 {
 					t.Error("a background binding left the style transition running")
 				}
 				v.animated.Background = driver.RGB(0x00ff00)
 				apple.WithoutAnimation(v.restyle)
-				color(v.tint.Send(selLayer).Send(sel("backgroundColor")), v.animated.Background)
+				color(ffi.GetID(ffi.GetID(v.tint, selLayer), sel("backgroundColor")), v.animated.Background)
 				v.animated = driver.AnimatedValues{}
 				apple.WithoutAnimation(v.restyle)
-				color(v.tint.Send(selLayer).Send(sel("backgroundColor")), style.Background)
+				color(ffi.GetID(ffi.GetID(v.tint, selLayer), sel("backgroundColor")), style.Background)
 				style.Transition.Properties = driver.TransitionOpacity
 				style.Background = driver.RGB(0x0000ff)
 				apply()
 				if animation() != 0 {
 					t.Error("a transition excluding background animates the tint")
 				}
-				color(v.tint.Send(selLayer).Send(sel("backgroundColor")), style.Background)
+				color(ffi.GetID(ffi.GetID(v.tint, selLayer), sel("backgroundColor")), style.Background)
 				style.Transition.Properties = 0 // Default transitions include background.
 				style.Background = driver.RGB(0xffffff)
 				apply()
@@ -103,7 +104,7 @@ func TestBackdropTintFollowsTransitionsAndAnimatedBackgrounds(t *testing.T) {
 				style.Transition = driver.Transition{}
 				style.Background = 0
 				apply()
-				if animation() != 0 || v.tint.Send(selLayer).Send(sel("backgroundColor")) != 0 {
+				if animation() != 0 || ffi.GetID(ffi.GetID(v.tint, selLayer), sel("backgroundColor")) != 0 {
 					t.Error("clearing the background without a transition leaves a tint")
 				}
 				style.Effects = nil
@@ -118,7 +119,7 @@ func TestBackdropTintFollowsTransitionsAndAnimatedBackgrounds(t *testing.T) {
 				if animation() != 0 {
 					t.Error("a recreated tint starts a transition")
 				}
-				color(v.tint.Send(selLayer).Send(sel("backgroundColor")), style.Background)
+				color(ffi.GetID(ffi.GetID(v.tint, selLayer), sel("backgroundColor")), style.Background)
 			})
 		})
 	}

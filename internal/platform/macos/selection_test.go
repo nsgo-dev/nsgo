@@ -14,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type selectionHarness struct {
@@ -28,13 +29,12 @@ type selectionHarness struct {
 func newSelectionHarness(t *testing.T, text string) *selectionHarness {
 	t.Helper()
 	loadAppKit()
-	_ = objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-	window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-	window.Send(sel("setReleasedWhenClosed:"), false)
+	_ = ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+	ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 	s := newSurface(Options{Width: 400, Height: 200}, false)
 	s.window = window
-	window.Send(sel("setContentView:"), s.native)
+	ffi.SendID(window, sel("setContentView:"), s.native)
 
 	style := driver.TextStyle{Font: driver.Font{Size: 18}, Color: driver.RGB(0)}
 	prepared := apple.TextEngine{}.Prepare(&driver.AttributedText{Text: text, Style: style})
@@ -42,9 +42,9 @@ func newSelectionHarness(t *testing.T, text string) *selectionHarness {
 	layout := prepared.Layout(size).(*apple.Layout)
 	prepared.Release()
 
-	areaNative := objc.ID(classView).Send(selNew)
-	areaNative.Send(selSetFrame, apple.Rect(0, 0, 400, 200))
-	s.native.Send(selAddSubview, areaNative)
+	areaNative := ffi.GetID(objc.ID(classView), selNew)
+	ffi.SendRect(areaNative, selSetFrame, apple.Rect(0, 0, 400, 200))
+	ffi.SendID(s.native, selAddSubview, areaNative)
 	area := &view{
 		surface: s,
 		id:      1,
@@ -56,9 +56,9 @@ func newSelectionHarness(t *testing.T, text string) *selectionHarness {
 	}
 	views[areaNative] = area
 
-	textNative := objc.ID(classView).Send(selNew)
-	textNative.Send(selSetFrame, apple.Rect(20, 20, float64(size.Width), float64(size.Height)))
-	areaNative.Send(selAddSubview, textNative)
+	textNative := ffi.GetID(objc.ID(classView), selNew)
+	ffi.SendRect(textNative, selSetFrame, apple.Rect(20, 20, float64(size.Width), float64(size.Height)))
+	ffi.SendID(areaNative, selAddSubview, textNative)
 	tv := &view{
 		surface:    s,
 		id:         2,
@@ -85,9 +85,9 @@ func newSelectionHarness(t *testing.T, text string) *selectionHarness {
 			s.clearSelection()
 			s.close()
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		},
 	}
 }
@@ -97,27 +97,25 @@ func (h *selectionHarness) selectAll() {
 	h.surface.selecting = sl
 	sl.list()
 	sl.model.SelectAll(sl)
-	h.window.Send(selMakeFirstResponer, h.surface.native)
+	ffi.SendID(h.window, selMakeFirstResponer, h.surface.native)
 }
 
 func (h *selectionHarness) rightClickInSurface(p apple.CGPoint) objc.ID {
-	loc := objc.Send[apple.CGPoint](h.surface.native, sel("convertPoint:toView:"), p, objc.ID(0))
-	return objc.ID(apple.Class("NSEvent")).Send(
-		sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-		evRightDown, loc, uint(0), 0.0, objc.Send[int](h.window, sel("windowNumber")), objc.ID(0), 0, 1, float32(1))
+	loc := ffi.GetPointOfPointID(h.surface.native, sel("convertPoint:toView:"), p, objc.ID(0))
+	return ffi.GetIDOfIntPointUintFloatIntIDIntIntFloat32(objc.ID(apple.Class("NSEvent")), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), evRightDown, loc, uint(0), 0.0, ffi.GetInt(h.window, sel("windowNumber")), objc.ID(0), 0, 1, float32(1))
 }
 
 func TestSelectionGeometryUsesAreaCoordinates(t *testing.T) {
 	onMain(func() {
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 		h := newSelectionHarness(t, "hello world")
 		defer h.cleanup()
 		h.selectAll()
 		s := h.surface.selecting
 		s.tell(s.model.Extent(s))
 		before := s.toldGeometry
-		h.textView.native.Send(sel("scaleUnitSquareToSize:"), apple.CGSize{Width: 2, Height: 2})
+		ffi.SendSize(h.textView.native, sel("scaleUnitSquareToSize:"), apple.CGSize{Width: 2, Height: 2})
 		s.list()
 		s.tell(s.model.Extent(s))
 		after := s.toldGeometry
@@ -130,8 +128,8 @@ func TestSelectionGeometryUsesAreaCoordinates(t *testing.T) {
 
 func TestSelectionMenuOffersTextServices(t *testing.T) {
 	onMain(func() {
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		h := newSelectionHarness(t, "hello world")
 		defer h.cleanup()
@@ -139,23 +137,23 @@ func TestSelectionMenuOffersTextServices(t *testing.T) {
 
 		// Right-click over the selected text.
 		ev := h.rightClickInSurface(apple.CGPoint{X: 30, Y: 28})
-		menu := h.textView.native.Send(sel("menuForEvent:"), ev)
+		menu := ffi.GetIDOfID(h.textView.native, sel("menuForEvent:"), ev)
 		if menu == 0 {
 			t.Fatal("menuForEvent: over an active selection returned nil")
 		}
-		if !objc.Send[bool](menu, sel("allowsContextMenuPlugIns")) {
+		if !ffi.GetBool(menu, sel("allowsContextMenuPlugIns")) {
 			t.Error("selection menu disabled context menu plug-ins (macOS Services)")
 		}
 
 		var hasLookUp, hasTranslate, hasCopy, hasShare bool
 		var prevSep bool
-		count := objc.Send[int](menu, sel("numberOfItems"))
+		count := ffi.GetInt(menu, sel("numberOfItems"))
 		if count == 0 {
 			t.Fatal("selection menu is empty")
 		}
 		for i := range count {
-			item := menu.Send(sel("itemAtIndex:"), i)
-			if objc.Send[bool](item, sel("isSeparatorItem")) {
+			item := ffi.GetIDOfInt(menu, sel("itemAtIndex:"), i)
+			if ffi.GetBool(item, sel("isSeparatorItem")) {
 				if i == 0 || i == count-1 || prevSep {
 					t.Errorf("unexpected separator at index %d (count %d)", i, count)
 				}
@@ -163,11 +161,11 @@ func TestSelectionMenuOffersTextServices(t *testing.T) {
 				continue
 			}
 			prevSep = false
-			title := apple.GoString(item.Send(sel("title")))
-			action := objc.Send[objc.SEL](item, sel("action"))
+			title := apple.GoString(ffi.GetID(item, sel("title")))
+			action := ffi.GetSel(item, sel("action"))
 			switch action {
 			case sel("_rvMenuItemAction"):
-				cls := apple.GoString(item.Send(sel("className")))
+				cls := apple.GoString(ffi.GetID(item, sel("className")))
 				if strings.Contains(cls, "Translate") || strings.Contains(title, "Translate") {
 					hasTranslate = true
 				} else {
@@ -175,7 +173,7 @@ func TestSelectionMenuOffersTextServices(t *testing.T) {
 				}
 			case sel("copy:"):
 				hasCopy = true
-				if got := item.Send(sel("target")); got != h.surface.native {
+				if got := ffi.GetID(item, sel("target")); got != h.surface.native {
 					t.Errorf("Copy target = %v, want surface %v", got, h.surface.native)
 				}
 			case sel("_performStandardShareMenuItem:"):
@@ -201,19 +199,19 @@ func TestSelectionMenuOffersTextServices(t *testing.T) {
 		if h.surface.selHelper == 0 {
 			t.Fatal("selection helper was not created")
 		}
-		if hit := h.surface.selHelper.Send(sel("hitTest:"), apple.CGPoint{X: 1, Y: 1}); hit != 0 {
+		if hit := ffi.GetIDOfPoint(h.surface.selHelper, sel("hitTest:"), apple.CGPoint{X: 1, Y: 1}); hit != 0 {
 			t.Errorf("selection helper took hitTest: %v", hit)
 		}
-		if objc.Send[bool](h.surface.selHelper, sel("acceptsFirstResponder")) {
+		if ffi.GetBool(h.surface.selHelper, sel("acceptsFirstResponder")) {
 			t.Error("selection helper accepts first responder")
 		}
-		if objc.Send[bool](h.surface.selHelper, sel("isAccessibilityElement")) {
+		if ffi.GetBool(h.surface.selHelper, sel("isAccessibilityElement")) {
 			t.Error("selection helper exposes an accessibility element")
 		}
 
 		// Right-click outside the selection highlight returns no selection menu.
 		offEv := h.rightClickInSurface(apple.CGPoint{X: 350, Y: 180})
-		if off := h.textView.native.Send(sel("menuForEvent:"), offEv); off != 0 {
+		if off := ffi.GetIDOfID(h.textView.native, sel("menuForEvent:"), offEv); off != 0 {
 			t.Errorf("menuForEvent: outside selection returned %v, want nil", off)
 		}
 		if !h.surface.selectionMenuAt(ev) || h.surface.selectionMenuAt(offEv) {
@@ -222,7 +220,7 @@ func TestSelectionMenuOffersTextServices(t *testing.T) {
 
 		// An app's own OnContextMenu takes precedence over the selection menu.
 		h.textView.events |= 1 << driver.EventContextMenu
-		if appOwned := h.textView.native.Send(sel("menuForEvent:"), ev); appOwned != 0 {
+		if appOwned := ffi.GetIDOfID(h.textView.native, sel("menuForEvent:"), ev); appOwned != 0 {
 			t.Errorf("menuForEvent: with EventContextMenu returned %v, want nil", appOwned)
 		}
 		if h.surface.selectionMenuAt(ev) {
@@ -232,7 +230,7 @@ func TestSelectionMenuOffersTextServices(t *testing.T) {
 
 		// Clearing the selection removes the selection menu.
 		h.surface.clearSelection()
-		if cleared := h.textView.native.Send(sel("menuForEvent:"), ev); cleared != 0 {
+		if cleared := ffi.GetIDOfID(h.textView.native, sel("menuForEvent:"), ev); cleared != 0 {
 			t.Errorf("menuForEvent: with empty selection returned %v, want nil", cleared)
 		}
 	})
@@ -240,29 +238,29 @@ func TestSelectionMenuOffersTextServices(t *testing.T) {
 
 func TestSelectionMenuWhitespaceFallback(t *testing.T) {
 	onMain(func() {
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		h := newSelectionHarness(t, "   ")
 		defer h.cleanup()
 		h.selectAll()
 
 		ev := h.rightClickInSurface(apple.CGPoint{X: 25, Y: 28})
-		menu := h.textView.native.Send(sel("menuForEvent:"), ev)
+		menu := ffi.GetIDOfID(h.textView.native, sel("menuForEvent:"), ev)
 		if menu == 0 {
 			t.Fatal("menuForEvent: over whitespace selection returned nil")
 		}
 		hasCopy := false
-		count := objc.Send[int](menu, sel("numberOfItems"))
+		count := ffi.GetInt(menu, sel("numberOfItems"))
 		for i := range count {
-			item := menu.Send(sel("itemAtIndex:"), i)
-			if objc.Send[bool](item, sel("isSeparatorItem")) {
+			item := ffi.GetIDOfInt(menu, sel("itemAtIndex:"), i)
+			if ffi.GetBool(item, sel("isSeparatorItem")) {
 				if i == 0 || i == count-1 {
 					t.Errorf("edge separator at index %d of %d", i, count)
 				}
 				continue
 			}
-			if objc.Send[objc.SEL](item, sel("action")) == sel("copy:") {
+			if ffi.GetSel(item, sel("action")) == sel("copy:") {
 				hasCopy = true
 			}
 		}
@@ -274,73 +272,72 @@ func TestSelectionMenuWhitespaceFallback(t *testing.T) {
 
 func TestSelectionServicesRequestorAndPasteboard(t *testing.T) {
 	onMain(func() {
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		h := newSelectionHarness(t, "Bonjour le monde")
 		defer h.cleanup()
 
 		// Without a selection, no requestor is offered and Copy is disabled.
-		if req := h.surface.native.Send(sel("validRequestorForSendType:returnType:"), apple.NSString(pasteboardText), objc.ID(0)); req != 0 {
+		if req := ffi.GetIDOfIDID(h.surface.native, sel("validRequestorForSendType:returnType:"), apple.NSString(pasteboardText), objc.ID(0)); req != 0 {
 			t.Fatalf("validRequestor without selection = %v, want nil", req)
 		}
-		copyItem := objc.ID(apple.Class("NSMenuItem")).Send(selAlloc).Send(
-			sel("initWithTitle:action:keyEquivalent:"), apple.NSString("Copy"), sel("copy:"), apple.NSString(""))
-		defer copyItem.Send(selRelease)
-		if objc.Send[bool](h.surface.native, sel("validateMenuItem:"), copyItem) {
+		copyItem := ffi.GetIDOfIDSelID(ffi.GetID(objc.ID(apple.Class("NSMenuItem")), selAlloc), sel("initWithTitle:action:keyEquivalent:"), apple.NSString("Copy"), sel("copy:"), apple.NSString(""))
+		defer ffi.Send(copyItem, selRelease)
+		if ffi.GetBoolOfID(h.surface.native, sel("validateMenuItem:"), copyItem) {
 			t.Error("Copy validated true with no selection")
 		}
 
 		h.selectAll()
-		if !objc.Send[bool](h.surface.native, sel("validateMenuItem:"), copyItem) {
+		if !ffi.GetBoolOfID(h.surface.native, sel("validateMenuItem:"), copyItem) {
 			t.Error("Copy validated false with active selection")
 		}
 
 		// Both modern and legacy string pasteboard types resolve to the surface,
 		// including when queried from a descendant view up the responder chain.
 		for _, sendType := range []string{pasteboardText, pasteboardLegacyText} {
-			if req := h.textView.native.Send(sel("validRequestorForSendType:returnType:"), apple.NSString(sendType), objc.ID(0)); req != h.surface.native {
+			if req := ffi.GetIDOfIDID(h.textView.native, sel("validRequestorForSendType:returnType:"), apple.NSString(sendType), objc.ID(0)); req != h.surface.native {
 				t.Errorf("validRequestor(%q, nil) from child = %v, want surface %v", sendType, req, h.surface.native)
 			}
 			// A return type implies editing/replacing text, which a read-only selection refuses.
-			if req := h.surface.native.Send(sel("validRequestorForSendType:returnType:"), apple.NSString(sendType), apple.NSString(sendType)); req != 0 {
+			if req := ffi.GetIDOfIDID(h.surface.native, sel("validRequestorForSendType:returnType:"), apple.NSString(sendType), apple.NSString(sendType)); req != 0 {
 				t.Errorf("validRequestor(%q, %q) = %v, want nil", sendType, sendType, req)
 			}
 		}
-		if req := h.surface.native.Send(sel("validRequestorForSendType:returnType:"), apple.NSString("public.png"), objc.ID(0)); req != 0 {
+		if req := ffi.GetIDOfIDID(h.surface.native, sel("validRequestorForSendType:returnType:"), apple.NSString("public.png"), objc.ID(0)); req != 0 {
 			t.Errorf("validRequestor(public.png, nil) = %v, want nil", req)
 		}
 
 		// writeSelectionToPasteboard:types: writes the selection for both string types.
 		for _, requested := range []string{pasteboardText, pasteboardLegacyText} {
-			pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
-			types := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), apple.NSString(requested))
-			if !objc.Send[bool](h.surface.native, sel("writeSelectionToPasteboard:types:"), pb, types) {
+			pb := ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("pasteboardWithUniqueName"))
+			types := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), apple.NSString(requested))
+			if !ffi.GetBoolOfIDID(h.surface.native, sel("writeSelectionToPasteboard:types:"), pb, types) {
 				t.Errorf("writeSelectionToPasteboard for %q returned false", requested)
 			}
-			if got := apple.GoString(pb.Send(sel("stringForType:"), apple.NSString(pasteboardText))); got != "Bonjour le monde" {
+			if got := apple.GoString(ffi.GetIDOfID(pb, sel("stringForType:"), apple.NSString(pasteboardText))); got != "Bonjour le monde" {
 				t.Errorf("pasteboard (%q) UTF-8 string = %q, want %q", requested, got, "Bonjour le monde")
 			}
-			if got := apple.GoString(pb.Send(sel("stringForType:"), apple.NSString(pasteboardLegacyText))); got != "Bonjour le monde" {
+			if got := apple.GoString(ffi.GetIDOfID(pb, sel("stringForType:"), apple.NSString(pasteboardLegacyText))); got != "Bonjour le monde" {
 				t.Errorf("pasteboard (%q) legacy string = %q, want %q", requested, got, "Bonjour le monde")
 			}
-			pb.Send(sel("releaseGlobally"))
+			ffi.Send(pb, sel("releaseGlobally"))
 		}
 
 		// Non-text types are rejected.
-		pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("pasteboardWithUniqueName"))
-		pngTypes := objc.ID(apple.Class("NSArray")).Send(sel("arrayWithObject:"), apple.NSString("public.png"))
-		if objc.Send[bool](h.surface.native, sel("writeSelectionToPasteboard:types:"), pb, pngTypes) {
+		pb := ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("pasteboardWithUniqueName"))
+		pngTypes := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), apple.NSString("public.png"))
+		if ffi.GetBoolOfIDID(h.surface.native, sel("writeSelectionToPasteboard:types:"), pb, pngTypes) {
 			t.Error("writeSelectionToPasteboard accepted public.png")
 		}
-		pb.Send(sel("releaseGlobally"))
+		ffi.Send(pb, sel("releaseGlobally"))
 	})
 }
 
 func TestRefreshSelectionSkipsUnchangedRedraw(t *testing.T) {
 	onMain(func() {
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		h := newSelectionHarness(t, "hello world")
 		defer h.cleanup()
@@ -349,12 +346,12 @@ func TestRefreshSelectionSkipsUnchangedRedraw(t *testing.T) {
 		h.textView.frame = driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: h.textView.box.Size}
 		h.textView.display()
 		layer := h.textView.contentLayer
-		layer.Send(sel("displayIfNeeded"))
+		ffi.Send(layer, sel("displayIfNeeded"))
 
 		h.selectAll()
 		h.surface.selecting.show()
-		layer.Send(sel("displayIfNeeded"))
-		if objc.Send[bool](layer, sel("needsDisplay")) {
+		ffi.Send(layer, sel("displayIfNeeded"))
+		if ffi.GetBool(layer, sel("needsDisplay")) {
 			t.Fatal("content layer remained dirty after displayIfNeeded")
 		}
 
@@ -364,7 +361,7 @@ func TestRefreshSelectionSkipsUnchangedRedraw(t *testing.T) {
 		if h.textView.selStart != 0 || h.textView.selEnd != len("hello world") {
 			t.Fatalf("selection range after refresh = (%d, %d), want (0, %d)", h.textView.selStart, h.textView.selEnd, len("hello world"))
 		}
-		if objc.Send[bool](layer, sel("needsDisplay")) {
+		if ffi.GetBool(layer, sel("needsDisplay")) {
 			t.Fatal("refreshSelection dirtied unchanged selected text")
 		}
 	})
@@ -372,8 +369,8 @@ func TestRefreshSelectionSkipsUnchangedRedraw(t *testing.T) {
 
 func TestSelectionUpdatesShapeLayerWithoutRedrawingContent(t *testing.T) {
 	onMain(func() {
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
 
 		h := newSelectionHarness(t, "hello world selection layer")
 		defer h.cleanup()
@@ -382,8 +379,8 @@ func TestSelectionUpdatesShapeLayerWithoutRedrawingContent(t *testing.T) {
 		h.textView.frame = driver.Bounds{Origin: driver.Point{X: 20, Y: 20}, Size: h.textView.box.Size}
 		h.textView.display()
 		content := h.textView.contentLayer
-		content.Send(sel("displayIfNeeded"))
-		if objc.Send[bool](content, sel("needsDisplay")) {
+		ffi.Send(content, sel("displayIfNeeded"))
+		if ffi.GetBool(content, sel("needsDisplay")) {
 			t.Fatal("content layer remained dirty after initial display")
 		}
 
@@ -394,32 +391,32 @@ func TestSelectionUpdatesShapeLayerWithoutRedrawingContent(t *testing.T) {
 		if selLayer == 0 {
 			t.Fatal("selectionLayer was not created")
 		}
-		if zSel, zContent := objc.Send[float64](selLayer, sel("zPosition")), objc.Send[float64](content, sel("zPosition")); zSel >= zContent {
+		if zSel, zContent := ffi.GetFloat(selLayer, sel("zPosition")), ffi.GetFloat(content, sel("zPosition")); zSel >= zContent {
 			t.Fatalf("selectionLayer zPosition = %v, want < contentLayer zPosition %v", zSel, zContent)
 		}
-		if selLayer.Send(sel("path")) == 0 {
+		if ffi.GetID(selLayer, sel("path")) == 0 {
 			t.Fatal("selectionLayer path is nil")
 		}
-		if objc.Send[bool](content, sel("needsDisplay")) {
+		if ffi.GetBool(content, sel("needsDisplay")) {
 			t.Fatal("selecting text dirtied contentLayer")
 		}
 
-		frame1 := objc.Send[apple.CGRect](selLayer, sel("frame"))
+		frame1 := ffi.GetRect(selLayer, sel("frame"))
 		h.textView.setSelected(0, 15)
 		if h.textView.selectionLayer != selLayer {
 			t.Fatal("selectionLayer was recreated instead of updated in place")
 		}
-		frame2 := objc.Send[apple.CGRect](selLayer, sel("frame"))
+		frame2 := ffi.GetRect(selLayer, sel("frame"))
 		if frame2.Size.Width <= frame1.Size.Width {
 			t.Fatalf("extended selection width = %v, want > %v", frame2.Size.Width, frame1.Size.Width)
 		}
-		if objc.Send[bool](content, sel("needsDisplay")) {
+		if ffi.GetBool(content, sel("needsDisplay")) {
 			t.Fatal("extending selection dirtied contentLayer")
 		}
 
 		h.textView.selColor = driver.RGBA(0x0066ff, 0.3)
 		h.textView.updateSelectionLayer()
-		if objc.Send[bool](content, sel("needsDisplay")) {
+		if ffi.GetBool(content, sel("needsDisplay")) {
 			t.Fatal("changing SelectionColor dirtied contentLayer")
 		}
 
@@ -427,7 +424,7 @@ func TestSelectionUpdatesShapeLayerWithoutRedrawingContent(t *testing.T) {
 		if h.textView.selectionLayer != 0 {
 			t.Fatal("clearing selection did not remove selectionLayer")
 		}
-		if objc.Send[bool](content, sel("needsDisplay")) {
+		if ffi.GetBool(content, sel("needsDisplay")) {
 			t.Fatal("clearing selection dirtied contentLayer")
 		}
 	})
@@ -436,23 +433,22 @@ func TestSelectionUpdatesShapeLayerWithoutRedrawingContent(t *testing.T) {
 func TestSelectionShowsAboveOpaqueSpanBackground(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		_ = objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		_ = ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 400, Height: 200}, false)
 		s.env.PixelRatio = 2
 		s.window = window
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer func() {
 			s.clearSelection()
 			s.close()
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		}()
 
 		const text = "   MMMM   "
@@ -478,28 +474,28 @@ func TestSelectionShowsAboveOpaqueSpanBackground(t *testing.T) {
 		v := s.create(driver.KindText, 1)
 		s.views, s.root = []*view{nil, v}, 1
 		defer s.delete(v, false)
-		s.native.Send(selAddSubview, v.native)
+		ffi.SendID(s.native, selAddSubview, v.native)
 		v.frame = driver.Bounds{Size: size}
 		v.box = driver.Bounds{Size: size}
 		v.layout = layout
 		v.plain = text
 		v.selectable = driver.SelectableOn
 		v.selColor = driver.RGB(0x3366FF)
-		v.native.Send(selSetFrame, apple.Rect(0, 0, float64(size.Width), float64(size.Height)))
-		s.native.Send(sel("layoutSubtreeIfNeeded"))
+		ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, float64(size.Width), float64(size.Height)))
+		ffi.Send(s.native, sel("layoutSubtreeIfNeeded"))
 		v.updateTextBackgrounds()
 		v.display()
 		content := v.contentLayer
-		content.Send(sel("displayIfNeeded"))
+		ffi.Send(content, sel("displayIfNeeded"))
 
 		if len(v.bgLayers) != 1 {
 			t.Fatalf("bgLayers count = %d, want 1", len(v.bgLayers))
 		}
-		bgFrame := objc.Send[apple.CGRect](v.bgLayers[0], sel("frame"))
+		bgFrame := ffi.GetRect(v.bgLayers[0], sel("frame"))
 		const scale = 2.0
 		snapshot := func() image.Image {
 			t.Helper()
-			cgImg := apple.LayerImage(v.native.Send(selLayer), float64(size.Width), float64(size.Height), scale)
+			cgImg := apple.LayerImage(ffi.GetID(v.native, selLayer), float64(size.Width), float64(size.Height), scale)
 			if cgImg == 0 {
 				t.Fatal("LayerImage returned nil")
 			}
@@ -561,17 +557,17 @@ func TestSelectionShowsAboveOpaqueSpanBackground(t *testing.T) {
 
 		assertLayerOrder := func(hostLayer objc.ID) {
 			t.Helper()
-			bgZ := objc.Send[float64](v.bgLayers[0], sel("zPosition"))
-			selZ := objc.Send[float64](v.selectionLayer, sel("zPosition"))
-			contentZVal := objc.Send[float64](content, sel("zPosition"))
+			bgZ := ffi.GetFloat(v.bgLayers[0], sel("zPosition"))
+			selZ := ffi.GetFloat(v.selectionLayer, sel("zPosition"))
+			contentZVal := ffi.GetFloat(content, sel("zPosition"))
 			if !(bgZ < selZ && selZ < contentZVal) {
 				t.Fatalf("layer z order = bg(%g) sel(%g) content(%g), want bg < sel < content", bgZ, selZ, contentZVal)
 			}
-			subs := hostLayer.Send(sel("sublayers"))
-			n := objc.Send[uint](subs, sel("count"))
+			subs := ffi.GetID(hostLayer, sel("sublayers"))
+			n := ffi.GetUint(subs, sel("count"))
 			bgIdx, selIdx, contentIdx := -1, -1, -1
 			for i := range n {
-				sub := subs.Send(sel("objectAtIndex:"), i)
+				sub := ffi.GetIDOfUint(subs, sel("objectAtIndex:"), i)
 				switch sub {
 				case v.bgLayers[0]:
 					bgIdx = int(i)
@@ -590,10 +586,10 @@ func TestSelectionShowsAboveOpaqueSpanBackground(t *testing.T) {
 		// 2. Opaque selection: selection renders ABOVE opaque pill and BELOW glyphs,
 		// with zero contentLayer redraws.
 		v.setSelected(0, len(text))
-		if objc.Send[bool](content, sel("needsDisplay")) {
+		if ffi.GetBool(content, sel("needsDisplay")) {
 			t.Fatal("selecting over opaque span background dirtied contentLayer")
 		}
-		assertLayerOrder(v.native.Send(selLayer))
+		assertLayerOrder(ffi.GetID(v.native, selLayer))
 		pillPx, selPx, _, glyphPx = countInterior(snapshot())
 		if selPx == 0 || pillPx != 0 || glyphPx == 0 {
 			t.Fatalf("opaque-selected interior pixels: pill=%d sel=%d glyph=%d, want pill=0 sel>0 glyph>0", pillPx, selPx, glyphPx)
@@ -602,7 +598,7 @@ func TestSelectionShowsAboveOpaqueSpanBackground(t *testing.T) {
 		// 3. Translucent selection: blends visibly above opaque pill while glyphs stay dark.
 		v.selColor = driver.RGBA(0x3366FF, 0.5)
 		v.updateSelectionLayer()
-		if objc.Send[bool](content, sel("needsDisplay")) {
+		if ffi.GetBool(content, sel("needsDisplay")) {
 			t.Fatal("updating SelectionColor over opaque span background dirtied contentLayer")
 		}
 		pillPx, _, blueShiftPx, glyphPx := countInterior(snapshot())
@@ -615,7 +611,7 @@ func TestSelectionShowsAboveOpaqueSpanBackground(t *testing.T) {
 		if v.selectionLayer != 0 {
 			t.Fatal("clearing selection left selectionLayer attached")
 		}
-		if objc.Send[bool](content, sel("needsDisplay")) {
+		if ffi.GetBool(content, sel("needsDisplay")) {
 			t.Fatal("clearing selection over opaque span background dirtied contentLayer")
 		}
 		pillPx, selPx, _, glyphPx = countInterior(snapshot())
@@ -632,7 +628,7 @@ func TestSelectionShowsAboveOpaqueSpanBackground(t *testing.T) {
 		if len(v.bgLayers) != 1 {
 			t.Fatalf("late bgLayers count = %d, want 1", len(v.bgLayers))
 		}
-		assertLayerOrder(v.native.Send(selLayer))
+		assertLayerOrder(ffi.GetID(v.native, selLayer))
 		pillPx, selPx, _, glyphPx = countInterior(snapshot())
 		if selPx == 0 || pillPx != 0 || glyphPx == 0 {
 			t.Fatalf("late-bg selected interior pixels: pill=%d sel=%d glyph=%d, want pill=0 sel>0 glyph>0", pillPx, selPx, glyphPx)
@@ -643,9 +639,9 @@ func TestSelectionShowsAboveOpaqueSpanBackground(t *testing.T) {
 		if holder == 0 || holder == v.native {
 			t.Fatalf("container returned %#x (native=%#x), want dedicated holder", holder, v.native)
 		}
-		s.native.Send(sel("layoutSubtreeIfNeeded"))
-		window.Send(sel("displayIfNeeded"))
-		assertLayerOrder(holder.Send(selLayer))
+		ffi.Send(s.native, sel("layoutSubtreeIfNeeded"))
+		ffi.Send(window, sel("displayIfNeeded"))
+		assertLayerOrder(ffi.GetID(holder, selLayer))
 		pillPx, selPx, _, glyphPx = countInterior(snapshot())
 		if selPx == 0 || pillPx != 0 || glyphPx == 0 {
 			t.Fatalf("clip-holder selected interior pixels: pill=%d sel=%d glyph=%d, want pill=0 sel>0 glyph>0", pillPx, selPx, glyphPx)
@@ -656,23 +652,22 @@ func TestSelectionShowsAboveOpaqueSpanBackground(t *testing.T) {
 func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 	onMain(func() {
 		loadAppKit()
-		pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(selNew)
-		defer pool.Send(sel("drain"))
-		_ = objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-		window := objc.ID(classWindow).Send(selAlloc).Send(sel("initWithContentRect:styleMask:backing:defer:"),
-			apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
-		window.Send(sel("setReleasedWhenClosed:"), false)
+		pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), selNew)
+		defer ffi.Send(pool, sel("drain"))
+		_ = ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+		window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(classWindow), selAlloc), sel("initWithContentRect:styleMask:backing:defer:"), apple.Rect(0, 0, 400, 200), uint(0), uint(2), false)
+		ffi.SendBool(window, sel("setReleasedWhenClosed:"), false)
 		s := newSurface(Options{Width: 400, Height: 200}, false)
 		s.env.PixelRatio = 2
 		s.window = window
-		window.Send(sel("setContentView:"), s.native)
+		ffi.SendID(window, sel("setContentView:"), s.native)
 		defer func() {
 			s.clearSelection()
 			s.close()
 			delete(views, s.native)
-			s.native.Send(selRelease)
-			window.Send(sel("close"))
-			window.Send(selRelease)
+			ffi.Send(s.native, selRelease)
+			ffi.Send(window, sel("close"))
+			ffi.Send(window, selRelease)
 		}()
 
 		s.views = make([]*view, 3)
@@ -701,18 +696,18 @@ func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 
 			v := s.create(driver.KindText, id)
 			s.views[id] = v
-			s.native.Send(selAddSubview, v.native)
+			ffi.SendID(s.native, selAddSubview, v.native)
 			v.frame = driver.Bounds{Size: size}
 			v.box = driver.Bounds{Size: size}
 			v.layout = layout
 			v.plain = text
 			v.selectable = driver.SelectableOn
 			v.selColor = driver.RGB(0x3366FF)
-			v.native.Send(selSetFrame, apple.Rect(0, 0, float64(size.Width), float64(size.Height)))
-			s.native.Send(sel("layoutSubtreeIfNeeded"))
+			ffi.SendRect(v.native, selSetFrame, apple.Rect(0, 0, float64(size.Width), float64(size.Height)))
+			ffi.Send(s.native, sel("layoutSubtreeIfNeeded"))
 			v.updateTextBackgrounds()
 			v.display()
-			v.contentLayer.Send(sel("displayIfNeeded"))
+			ffi.Send(v.contentLayer, sel("displayIfNeeded"))
 			if selected {
 				v.setSelected(0, len(text))
 				if v.selectionLayer == 0 {
@@ -722,7 +717,7 @@ func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 			if len(v.bgLayers) != 1 {
 				t.Fatalf("bgLayers count = %d, want 1", len(v.bgLayers))
 			}
-			bgFrame := objc.Send[apple.CGRect](v.bgLayers[0], sel("frame"))
+			bgFrame := ffi.GetRect(v.bgLayers[0], sel("frame"))
 			return v, bgFrame, size
 		}
 
@@ -777,12 +772,12 @@ func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 		// Case 1: Deleting a selected text with kept=true (fade-out ghost) clears Go
 		// references but leaves bgLayers and selectionLayer attached to the native view.
 		v1, bgFrame1, size1 := makeTextView(1, true)
-		native1 := v1.native.Send(sel("retain"))
+		native1 := ffi.GetID(v1.native, sel("retain"))
 		defer func() {
-			native1.Send(selRemoveFromSuperview)
-			native1.Send(selRelease)
+			ffi.Send(native1, selRemoveFromSuperview)
+			ffi.Send(native1, selRelease)
 		}()
-		hostLayer1 := native1.Send(selLayer)
+		hostLayer1 := ffi.GetID(native1, selLayer)
 		bgLayer1 := v1.bgLayers[0]
 		selLayer1 := v1.selectionLayer
 
@@ -790,10 +785,10 @@ func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 		if v1.selectionLayer != 0 || len(v1.bgLayers) != 0 || v1.contentLayer != 0 {
 			t.Fatalf("forgetContent left Go references: sel=%#x bg=%d content=%#x", v1.selectionLayer, len(v1.bgLayers), v1.contentLayer)
 		}
-		if got := bgLayer1.Send(sel("superlayer")); got != hostLayer1 {
+		if got := ffi.GetID(bgLayer1, sel("superlayer")); got != hostLayer1 {
 			t.Fatalf("exiting bgLayer detached: superlayer=%#x, want %#x", got, hostLayer1)
 		}
-		if got := selLayer1.Send(sel("superlayer")); got != hostLayer1 {
+		if got := ffi.GetID(selLayer1, sel("superlayer")); got != hostLayer1 {
 			t.Fatalf("exiting selectionLayer detached: superlayer=%#x, want %#x", got, hostLayer1)
 		}
 		if _, selPx, glyphPx := snapshotAndCount(hostLayer1, bgFrame1, size1); selPx == 0 || glyphPx == 0 {
@@ -803,16 +798,16 @@ func TestExitTransitionKeepsSpanBackgroundAndSelectionLayers(t *testing.T) {
 		// Case 2: Deleting an unselected text with opaque span background (kept=true)
 		// keeps the pill background painted on the exiting native view.
 		v2, bgFrame2, size2 := makeTextView(2, false)
-		native2 := v2.native.Send(sel("retain"))
+		native2 := ffi.GetID(v2.native, sel("retain"))
 		defer func() {
-			native2.Send(selRemoveFromSuperview)
-			native2.Send(selRelease)
+			ffi.Send(native2, selRemoveFromSuperview)
+			ffi.Send(native2, selRelease)
 		}()
-		hostLayer2 := native2.Send(selLayer)
+		hostLayer2 := ffi.GetID(native2, selLayer)
 		bgLayer2 := v2.bgLayers[0]
 
 		s.delete(v2, true)
-		if got := bgLayer2.Send(sel("superlayer")); got != hostLayer2 {
+		if got := ffi.GetID(bgLayer2, sel("superlayer")); got != hostLayer2 {
 			t.Fatalf("exiting unselected bgLayer detached: superlayer=%#x, want %#x", got, hostLayer2)
 		}
 		if pillPx, _, glyphPx := snapshotAndCount(hostLayer2, bgFrame2, size2); pillPx == 0 || glyphPx == 0 {

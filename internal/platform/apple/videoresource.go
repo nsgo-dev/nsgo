@@ -17,6 +17,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A videoResource supplies the byte ranges AVFoundation needs for a remote file with app-supplied headers. The loader and requests belong to the main queue. Each transfer runs in the resource's URLSession, the system's HTTP client, so no app links Go's (TestMinimalAppLinks).
@@ -53,15 +54,14 @@ func newVideoResource(source *url.URL, fields *driver.VideoHeaders) *videoResour
 		}
 	}
 	withPool(func() {
-		config := objc.ID(Class("NSURLSessionConfiguration")).Send(sel("ephemeralSessionConfiguration"))
-		config.Send(sel("setURLCache:"), objc.ID(0))
-		config.Send(sel("setRequestCachePolicy:"), uint(1)) // NSURLRequestReloadIgnoringLocalCacheData
+		config := ffi.GetID(objc.ID(Class("NSURLSessionConfiguration")), sel("ephemeralSessionConfiguration"))
+		ffi.SendID(config, sel("setURLCache:"), objc.ID(0))
+		ffi.SendUint(config, sel("setRequestCachePolicy:"), uint(1)) // NSURLRequestReloadIgnoringLocalCacheData
 		// Only the app's headers carry cookies.
-		config.Send(sel("setHTTPCookieStorage:"), objc.ID(0))
-		config.Send(sel("setHTTPShouldSetCookies:"), false)
+		ffi.SendID(config, sel("setHTTPCookieStorage:"), objc.ID(0))
+		ffi.SendBool(config, sel("setHTTPShouldSetCookies:"), false)
 		// A nil queue is a serial one the session makes.
-		r.session = objc.ID(Class("NSURLSession")).Send(sel("sessionWithConfiguration:delegate:delegateQueue:"),
-			config, videoTransferDelegate(), objc.ID(0)).Send(sel("retain"))
+		r.session = ffi.GetID(ffi.GetIDOfIDIDID(objc.ID(Class("NSURLSession")), sel("sessionWithConfiguration:delegate:delegateQueue:"), config, videoTransferDelegate(), objc.ID(0)), sel("retain"))
 	})
 	return r
 }
@@ -72,21 +72,21 @@ func (t *videoTransfer) redirect(proposed objc.ID) objc.ID {
 	if t.redirects > 10 {
 		return 0 // The redirect response arrives as the response, and fails.
 	}
-	req := proposed.Send(sel("mutableCopy")).Send(sel("autorelease"))
-	target, err := url.Parse(GoString(req.Send(sel("URL")).Send(sel("absoluteString"))))
+	req := ffi.GetID(ffi.GetID(proposed, sel("mutableCopy")), sel("autorelease"))
+	target, err := url.Parse(GoString(ffi.GetID(ffi.GetID(req, sel("URL")), sel("absoluteString"))))
 	sameOrigin := err == nil && sameVideoOrigin(t.resource.source, target)
 	if !sameOrigin {
-		req.Send(sel("setValue:forHTTPHeaderField:"), objc.ID(0), NSString("Referer"))
+		ffi.SendIDID(req, sel("setValue:forHTTPHeaderField:"), objc.ID(0), NSString("Referer"))
 	}
 	for _, h := range t.resource.headers {
 		if sameOrigin {
-			req.Send(sel("setValue:forHTTPHeaderField:"), NSString(h[1]), NSString(h[0]))
+			ffi.SendIDID(req, sel("setValue:forHTTPHeaderField:"), NSString(h[1]), NSString(h[0]))
 		} else {
-			req.Send(sel("setValue:forHTTPHeaderField:"), objc.ID(0), NSString(h[0]))
+			ffi.SendIDID(req, sel("setValue:forHTTPHeaderField:"), objc.ID(0), NSString(h[0]))
 		}
 	}
-	req.Send(sel("setValue:forHTTPHeaderField:"), NSString("identity"), NSString("Accept-Encoding"))
-	req.Send(sel("setValue:forHTTPHeaderField:"), NSString(t.byteRange), NSString("Range"))
+	ffi.SendIDID(req, sel("setValue:forHTTPHeaderField:"), NSString("identity"), NSString("Accept-Encoding"))
+	ffi.SendIDID(req, sel("setValue:forHTTPHeaderField:"), NSString(t.byteRange), NSString("Range"))
 	return req
 }
 
@@ -124,21 +124,21 @@ func (r *videoResource) asset() objc.ID {
 	if location == 0 {
 		return 0
 	}
-	asset := objc.ID(Class("AVURLAsset")).Send(sel("URLAssetWithURL:options:"), location, objc.ID(0))
+	asset := ffi.GetIDOfIDID(objc.ID(Class("AVURLAsset")), sel("URLAssetWithURL:options:"), location, objc.ID(0))
 	if asset == 0 {
 		return 0
 	}
 	if videoResourceClass == 0 {
 		videoResourceClass = RegisterClass("NsgoVideoResourceDelegate", Class("NSObject"),
-			[]*objc.Protocol{objc.GetProtocol("AVAssetResourceLoaderDelegate")}, []objc.MethodDef{
+			[]*objc.Protocol{ffi.GetProtocol("AVAssetResourceLoaderDelegate")}, []objc.MethodDef{
 				{Cmd: sel("resourceLoader:shouldWaitForLoadingOfRequestedResource:"), Fn: startVideoResourceRequest},
 				{Cmd: sel("resourceLoader:didCancelLoadingRequest:"), Fn: cancelVideoResourceRequest},
 			})
 	}
-	r.delegate = objc.ID(videoResourceClass).Send(sel("new"))
-	r.loader = asset.Send(sel("resourceLoader")).Send(sel("retain"))
+	r.delegate = ffi.GetID(objc.ID(videoResourceClass), sel("new"))
+	r.loader = ffi.GetID(ffi.GetID(asset, sel("resourceLoader")), sel("retain"))
 	videoResources[r.delegate] = r
-	r.loader.Send(sel("setDelegate:queue:"), r.delegate, MainQueue())
+	ffi.SendIDID(r.loader, sel("setDelegate:queue:"), r.delegate, MainQueue())
 	return asset
 }
 
@@ -148,11 +148,11 @@ func (r *videoResource) close() {
 	}
 	clear(r.requests)
 	delete(videoResources, r.delegate)
-	r.loader.Send(sel("setDelegate:queue:"), objc.ID(0), objc.ID(0))
-	r.loader.Send(sel("release"))
-	r.delegate.Send(sel("release"))
-	r.session.Send(sel("invalidateAndCancel"))
-	r.session.Send(sel("release"))
+	ffi.SendIDID(r.loader, sel("setDelegate:queue:"), objc.ID(0), objc.ID(0))
+	ffi.Send(r.loader, sel("release"))
+	ffi.Send(r.delegate, sel("release"))
+	ffi.Send(r.session, sel("invalidateAndCancel"))
+	ffi.Send(r.session, sel("release"))
 }
 
 func cancelVideoResourceRequest(self objc.ID, _ objc.SEL, _ objc.ID, request objc.ID) {
@@ -174,38 +174,37 @@ func startVideoResourceRequest(self objc.ID, _ objc.SEL, _ objc.ID, request objc
 	if r == nil {
 		return false
 	}
-	info := request.Send(sel("contentInformationRequest"))
-	data := request.Send(sel("dataRequest"))
+	info := ffi.GetID(request, sel("contentInformationRequest"))
+	data := ffi.GetID(request, sel("dataRequest"))
 	if info == 0 && data == 0 {
 		return false
 	}
 	span := videoResourceRange{length: 2} // Metadata probing requires only the response headers.
 	if data != 0 {
-		requested := objc.Send[int64](data, sel("requestedOffset"))
-		span.offset = max(requested, objc.Send[int64](data, sel("currentOffset")))
-		span.length = max(int64(objc.Send[int](data, sel("requestedLength")))-(span.offset-requested), 0)
-		span.toEnd = objc.Send[bool](data, sel("requestsAllDataToEndOfResource"))
+		requested := int64(ffi.GetInt(data, sel("requestedOffset")))
+		span.offset = max(requested, int64(ffi.GetInt(data, sel("currentOffset"))))
+		span.length = max(int64(ffi.GetInt(data, sel("requestedLength")))-(span.offset-requested), 0)
+		span.toEnd = ffi.GetBool(data, sel("requestsAllDataToEndOfResource"))
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r.requests[request] = cancel
-	request.Send(sel("retain"))
+	ffi.Send(request, sel("retain"))
 	go func() {
 		err := r.load(ctx, span, info, data)
 		OnMain(func() {
-			defer request.Send(sel("release"))
+			defer ffi.Send(request, sel("release"))
 			if r.requests[request] == nil {
 				return
 			}
 			delete(r.requests, request)
 			cancel()
 			if err == nil {
-				request.Send(sel("finishLoading"))
+				ffi.Send(request, sel("finishLoading"))
 				return
 			}
-			details := objc.ID(Class("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"),
-				NSString(err.Error()), NSString("NSLocalizedDescription"))
-			failure := objc.ID(Class("NSError")).Send(sel("errorWithDomain:code:userInfo:"), NSString("NSGoVideoHTTP"), 1, details)
-			request.Send(sel("finishLoadingWithError:"), failure)
+			details := ffi.GetIDOfIDID(objc.ID(Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), NSString(err.Error()), NSString("NSLocalizedDescription"))
+			failure := ffi.GetIDOfIDIntID(objc.ID(Class("NSError")), sel("errorWithDomain:code:userInfo:"), NSString("NSGoVideoHTTP"), 1, details)
+			ffi.SendID(request, sel("finishLoadingWithError:"), failure)
 		})
 	}()
 	return true
@@ -257,7 +256,7 @@ func videoTransferDelegate() objc.ID {
 	}
 	videoTransfers.byTask = map[objc.ID]*videoTransfer{}
 	class := RegisterClass("NsgoVideoTransferDelegate", Class("NSObject"),
-		[]*objc.Protocol{objc.GetProtocol("NSURLSessionDataDelegate")}, []objc.MethodDef{
+		[]*objc.Protocol{ffi.GetProtocol("NSURLSessionDataDelegate")}, []objc.MethodDef{
 			{Cmd: sel("URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:"),
 				Fn: func(_ objc.ID, _ objc.SEL, _, task, _, proposed, handler objc.ID) {
 					var next objc.ID
@@ -275,11 +274,11 @@ func videoTransferDelegate() objc.ID {
 						return
 					}
 					field := func(name string) string {
-						return GoString(response.Send(sel("valueForHTTPHeaderField:"), NSString(name)))
+						return GoString(ffi.GetIDOfID(response, sel("valueForHTTPHeaderField:"), NSString(name)))
 					}
 					t.head <- videoResponseHead{
-						status: objc.Send[int](response, sel("statusCode")), contentRange: field("Content-Range"),
-						contentType: field("Content-Type"), contentLength: objc.Send[int64](response, sel("expectedContentLength")),
+						status: ffi.GetInt(response, sel("statusCode")), contentRange: field("Content-Range"),
+						contentType: field("Content-Type"), contentLength: int64(ffi.GetInt(response, sel("expectedContentLength"))),
 					}
 					CallBlock(handler, allow)
 				}},
@@ -301,12 +300,12 @@ func videoTransferDelegate() objc.ID {
 				}
 				var err error
 				if failure != 0 {
-					err = errors.New(GoString(failure.Send(sel("localizedDescription"))))
+					err = errors.New(GoString(ffi.GetID(failure, sel("localizedDescription"))))
 				}
 				t.done <- err
 			}},
 		})
-	videoTransfers.delegate = objc.ID(class).Send(sel("new"))
+	videoTransfers.delegate = ffi.GetID(objc.ID(class), sel("new"))
 	return videoTransfers.delegate
 }
 
@@ -323,24 +322,24 @@ func (r *videoResource) response(ctx context.Context, span videoResourceRange) (
 		t.byteRange += fmt.Sprint(span.offset + span.length - 1)
 	}
 	withPool(func() {
-		u := objc.ID(Class("NSURL")).Send(sel("URLWithString:"), NSString(r.source.String()))
+		u := ffi.GetIDOfID(objc.ID(Class("NSURL")), sel("URLWithString:"), NSString(r.source.String()))
 		if u == 0 {
 			return
 		}
-		req := objc.ID(Class("NSMutableURLRequest")).Send(sel("requestWithURL:"), u)
+		req := ffi.GetIDOfID(objc.ID(Class("NSMutableURLRequest")), sel("requestWithURL:"), u)
 		for _, h := range r.headers {
-			req.Send(sel("setValue:forHTTPHeaderField:"), NSString(h[1]), NSString(h[0]))
+			ffi.SendIDID(req, sel("setValue:forHTTPHeaderField:"), NSString(h[1]), NSString(h[0]))
 		}
-		req.Send(sel("setValue:forHTTPHeaderField:"), NSString("identity"), NSString("Accept-Encoding"))
-		req.Send(sel("setValue:forHTTPHeaderField:"), NSString(t.byteRange), NSString("Range"))
-		t.task = r.session.Send(sel("dataTaskWithRequest:"), req).Send(sel("retain"))
+		ffi.SendIDID(req, sel("setValue:forHTTPHeaderField:"), NSString("identity"), NSString("Accept-Encoding"))
+		ffi.SendIDID(req, sel("setValue:forHTTPHeaderField:"), NSString(t.byteRange), NSString("Range"))
+		t.task = ffi.GetID(ffi.GetIDOfID(r.session, sel("dataTaskWithRequest:"), req), sel("retain"))
 		if t.task == 0 {
 			return
 		}
 		videoTransfers.Lock()
 		videoTransfers.byTask[t.task] = t
 		videoTransfers.Unlock()
-		t.task.Send(sel("resume"))
+		ffi.Send(t.task, sel("resume"))
 	})
 	if t.task == 0 {
 		return nil, videoResponseHead{}, 0, errors.New("invalid media URL")
@@ -398,8 +397,8 @@ func (t *videoTransfer) Read(p []byte) (int, error) {
 func (t *videoTransfer) Close() error {
 	t.stopped.Do(func() {
 		close(t.stop)
-		t.task.Send(sel("cancel"))
-		t.task.Send(sel("release"))
+		ffi.Send(t.task, sel("cancel"))
+		ffi.Send(t.task, sel("release"))
 	})
 	return nil
 }
@@ -414,10 +413,10 @@ func (r *videoResource) load(ctx context.Context, span videoResourceRange, info,
 		contentType, _, _ := mime.ParseMediaType(head.contentType)
 		if !onVideoResourceMain(ctx, func() {
 			if kind := mediaResourceType(contentType, path.Ext(r.source.Path)); kind != 0 {
-				info.Send(sel("setContentType:"), kind)
+				ffi.SendID(info, sel("setContentType:"), kind)
 			}
-			info.Send(sel("setContentLength:"), length)
-			info.Send(sel("setByteRangeAccessSupported:"), head.status == 206)
+			ffi.SendInt(info, sel("setContentLength:"), int(length))
+			ffi.SendBool(info, sel("setByteRangeAccessSupported:"), head.status == 206)
 		}) {
 			return ctx.Err()
 		}
@@ -436,7 +435,7 @@ func (r *videoResource) load(ctx context.Context, span videoResourceRange, info,
 		if err != nil {
 			return errors.New("media response ended before the requested byte range")
 		}
-		if !onVideoResourceMain(ctx, func() { data.Send(sel("respondWithData:"), NSData(buf[:n])) }) {
+		if !onVideoResourceMain(ctx, func() { ffi.SendID(data, sel("respondWithData:"), NSData(buf[:n])) }) {
 			return ctx.Err()
 		}
 		remaining -= int64(n)
@@ -447,11 +446,11 @@ func (r *videoResource) load(ctx context.Context, span videoResourceRange, info,
 func mediaResourceType(contentType, extension string) objc.ID {
 	class := UTType()
 	if contentType != "" && contentType != "application/octet-stream" {
-		if typ := class.Send(sel("typeWithMIMEType:"), NSString(contentType)); typ != 0 {
-			return typ.Send(sel("identifier"))
+		if typ := ffi.GetIDOfID(class, sel("typeWithMIMEType:"), NSString(contentType)); typ != 0 {
+			return ffi.GetID(typ, sel("identifier"))
 		}
 	}
-	return class.Send(sel("typeWithFilenameExtension:"), NSString(strings.TrimPrefix(extension, "."))).Send(sel("identifier"))
+	return ffi.GetID(ffi.GetIDOfID(class, sel("typeWithFilenameExtension:"), NSString(strings.TrimPrefix(extension, "."))), sel("identifier"))
 }
 
 // Wait for AVFoundation to consume one chunk before reusing its buffer.

@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A selection area (a view with SelectionArea, or a selectable text
@@ -87,11 +88,11 @@ func registerServicesMenuSendTypes(app objc.ID) {
 	if app == 0 {
 		return
 	}
-	sendTypes := objc.ID(apple.Class("NSMutableArray")).Send(sel("array"))
-	sendTypes.Send(sel("addObject:"), apple.NSString(pasteboardText))
-	sendTypes.Send(sel("addObject:"), apple.NSString(pasteboardLegacyText))
-	returnTypes := objc.ID(apple.Class("NSArray")).Send(sel("array"))
-	app.Send(sel("registerServicesMenuSendTypes:returnTypes:"), sendTypes, returnTypes)
+	sendTypes := ffi.GetID(objc.ID(apple.Class("NSMutableArray")), sel("array"))
+	ffi.SendID(sendTypes, sel("addObject:"), apple.NSString(pasteboardText))
+	ffi.SendID(sendTypes, sel("addObject:"), apple.NSString(pasteboardLegacyText))
+	returnTypes := ffi.GetID(objc.ID(apple.Class("NSArray")), sel("array"))
+	ffi.SendIDID(app, sel("registerServicesMenuSendTypes:returnTypes:"), sendTypes, returnTypes)
 }
 
 // Len implements core.SelectionTexts.
@@ -145,8 +146,8 @@ func (s *selection) list() {
 		v := views[n]
 		if v != nil && v.native == n && v.kind == driver.KindText {
 			if v.layout != nil && v.selectable != driver.SelectableOff &&
-				!objc.Send[bool](n, sel("isHiddenOrHasHiddenAncestor")) {
-				r := objc.Send[apple.CGRect](s.area.native, sel("convertRect:fromView:"), boxRect(v.box), n)
+				!ffi.GetBool(n, sel("isHiddenOrHasHiddenAncestor")) {
+				r := ffi.GetRectOfRectID(s.area.native, sel("convertRect:fromView:"), boxRect(v.box), n)
 				s.texts = append(s.texts, v)
 				s.frames = append(s.frames, driver.Bounds{
 					Origin: driver.Point{X: driver.Points(r.Origin.X), Y: driver.Points(r.Origin.Y)},
@@ -252,7 +253,7 @@ func (v *view) setSelected(start, end int) {
 // press target it hit in the area, if any: a pressable view, or a text's
 // link. A field or a gesture inside the area keeps the press.
 func (s *surface) areaAt(event objc.ID) (area, press *view) {
-	up := s.native.Send(selSuperview)
+	up := ffi.GetID(s.native, selSuperview)
 	if up == 0 {
 		return nil, nil
 	}
@@ -260,7 +261,7 @@ func (s *surface) areaAt(event objc.ID) (area, press *view) {
 	hit := s.hitTestAt(at, true)
 	var text *view
 	taken := false
-	for n := hit; n != 0 && n != s.native; n = n.Send(selSuperview) {
+	for n := hit; n != 0 && n != s.native; n = ffi.GetID(n, selSuperview) {
 		v := views[n]
 		if v == nil || v.native != n && !v.isEditor(n) {
 			continue
@@ -304,15 +305,15 @@ func (s *surface) selectPress(event objc.ID) bool {
 	sl := s.selecting
 	sl.list()
 	const shift = 1 << 17
-	extend := objc.Send[uint](event, sel("modifierFlags"))&shift != 0
-	sl.model.Press(sl, sl.point(event), objc.Send[int](event, sel("clickCount")), extend)
+	extend := ffi.GetUint(event, sel("modifierFlags"))&shift != 0
+	sl.model.Press(sl, sl.point(event), ffi.GetInt(event, sel("clickCount")), extend)
 	sl.down, sl.dragging, sl.press = true, press == nil, press
 	// The drag starts where the press is: the frame clock may scroll
 	// before the first drag event, from where the last drag ended.
 	sl.from = eventLocation(event)
 	sl.at = sl.from
 	sl.show()
-	s.window.Send(selMakeFirstResponer, s.native)
+	ffi.SendID(s.window, selMakeFirstResponer, s.native)
 	return press == nil
 }
 
@@ -402,18 +403,18 @@ func (s *surface) selectUp() bool {
 // whether it took the key. The Edit menu's Copy and Select All reach the
 // same methods; keys go here first, so menus without them work too.
 func (s *surface) selectKey(event objc.ID) bool {
-	if s.selecting == nil || s.window.Send(sel("firstResponder")) != s.native {
+	if s.selecting == nil || ffi.GetID(s.window, sel("firstResponder")) != s.native {
 		return false
 	}
 	const shift, control, option, command = 1 << 17, 1 << 18, 1 << 19, 1 << 20
 	const escape = 53
-	mods := objc.Send[uint](event, sel("modifierFlags")) & (shift | control | option | command)
-	switch key := apple.GoString(event.Send(sel("charactersIgnoringModifiers"))); {
+	mods := ffi.GetUint(event, sel("modifierFlags")) & (shift | control | option | command)
+	switch key := apple.GoString(ffi.GetID(event, sel("charactersIgnoringModifiers"))); {
 	case mods == command && key == "c":
 		surfaceCopy(s.native, 0, 0)
 	case mods == command && key == "a":
 		surfaceSelectAll(s.native, 0, 0)
-	case mods == 0 && objc.Send[uint16](event, sel("keyCode")) == escape && !s.selecting.model.IsEmpty():
+	case mods == 0 && uint16(ffi.GetUint(event, sel("keyCode"))) == escape && !s.selecting.model.IsEmpty():
 		s.clearSelection()
 	default:
 		return false
@@ -428,7 +429,7 @@ func (s *surface) refreshSelection() {
 	if sl == nil {
 		return
 	}
-	if s.views[sl.area.id] != sl.area || sl.area.native.Send(selWindow) == 0 {
+	if s.views[sl.area.id] != sl.area || ffi.GetID(sl.area.native, selWindow) == 0 {
 		s.clearSelection()
 		return
 	}
@@ -455,7 +456,7 @@ func surfaceCopy(self objc.ID, _ objc.SEL, _ objc.ID) {
 		return
 	}
 	s.selecting.list()
-	pb := objc.ID(apple.Class("NSPasteboard")).Send(sel("generalPasteboard"))
+	pb := ffi.GetID(objc.ID(apple.Class("NSPasteboard")), sel("generalPasteboard"))
 	if item, ok := s.selecting.model.ClipboardItem(s.selecting); ok {
 		if err := writeClipboardItems(pb, []driver.ClipboardItem{item}); err == nil {
 			return
@@ -491,7 +492,7 @@ func surfaceValidateMenuItem(self objc.ID, _ objc.SEL, item objc.ID) bool {
 		return false
 	}
 	s := v.surface
-	switch objc.Send[objc.SEL](item, sel("action")) {
+	switch ffi.GetSel(item, sel("action")) {
 	case sel("copy:"):
 		return s.selecting != nil && !s.selecting.model.IsEmpty()
 	case sel("selectAll:"):
@@ -507,8 +508,8 @@ func (s *surface) selectionActionName(item objc.ID) string {
 	if s == nil || s.selecting == nil || s.selecting.model.IsEmpty() || s.selecting.area == nil || item == 0 {
 		return ""
 	}
-	rep := item.Send(sel("representedObject"))
-	if rep == 0 || !objc.Send[bool](rep, sel("isKindOfClass:"), apple.Class("NSString")) {
+	rep := ffi.GetID(item, sel("representedObject"))
+	if rep == 0 || !ffi.GetBoolOfClass(rep, sel("isKindOfClass:"), apple.Class("NSString")) {
 		return ""
 	}
 	if name := apple.GoString(rep); driver.OffersSelectionAction(s.selecting.area.selActions, name) {
@@ -558,7 +559,7 @@ func surfaceValidRequestor(self objc.ID, cmd objc.SEL, sendType, returnType objc
 			return self
 		}
 	}
-	return apple.SendSuper[objc.ID](self, cmd, sendType, returnType)
+	return apple.SuperGetIDOfIDID(self, cmd, sendType, returnType)
 }
 
 // surfaceWriteSelection implements NSServicesMenuRequestor's
@@ -572,8 +573,8 @@ func surfaceWriteSelection(self objc.ID, _ objc.SEL, pb, types objc.ID) bool {
 	if text == "" {
 		return false
 	}
-	pb.Send(sel("clearContents"))
-	return objc.Send[bool](pb, sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
+	ffi.Send(pb, sel("clearContents"))
+	return ffi.GetBoolOfIDID(pb, sel("setString:forType:"), apple.NSString(text), apple.NSString(pasteboardText))
 }
 
 func (s *selection) selectedText() string {
@@ -589,7 +590,7 @@ func (s *selection) rectAt(event objc.ID) (apple.CGRect, bool) {
 		return apple.CGRect{}, false
 	}
 	surfaceView := s.area.surface.native
-	loc := objc.Send[apple.CGPoint](surfaceView, selConvertPoint, eventLocation(event), objc.ID(0))
+	loc := ffi.GetPointOfPointID(surfaceView, selConvertPoint, eventLocation(event), objc.ID(0))
 	hit := false
 	hasRect := false
 	var minX, minY, maxX, maxY float64
@@ -599,7 +600,7 @@ func (s *selection) rectAt(event objc.ID) (apple.CGRect, bool) {
 			continue
 		}
 		for _, b := range v.layout.SelectionRects(r.Start, r.End, boxRect(v.box)) {
-			sr := objc.Send[apple.CGRect](surfaceView, sel("convertRect:fromView:"), b, v.native)
+			sr := ffi.GetRectOfRectID(surfaceView, sel("convertRect:fromView:"), b, v.native)
 			if !hasRect {
 				minX, minY = sr.Origin.X, sr.Origin.Y
 				maxX, maxY = sr.Origin.X+sr.Size.Width, sr.Origin.Y+sr.Size.Height
@@ -642,7 +643,7 @@ func menuForEvent(self objc.ID, cmd objc.SEL, event objc.ID) objc.ID {
 			return menu
 		}
 	}
-	return apple.SendSuper[objc.ID](self, cmd, event)
+	return apple.SuperGetIDOfID(self, cmd, event)
 }
 
 // quickLookWithEvent opens macOS's dictionary panel on a three-finger tap or
@@ -651,7 +652,7 @@ func quickLookWithEvent(self objc.ID, cmd objc.SEL, event objc.ID) {
 	if v := views[self]; v != nil && v.surface != nil && v.surface.lookUpSelection(event) {
 		return
 	}
-	apple.Super(self, cmd, event)
+	apple.SuperID(self, cmd, event)
 }
 
 func (s *surface) lookUpSelection(event objc.ID) bool {
@@ -678,22 +679,22 @@ func (s *surface) lookUpSelection(event objc.ID) bool {
 func (s *surface) ensureSelectionHelper() objc.ID {
 	if s.selHelper == 0 {
 		registerSelection()
-		h := objc.ID(classSelectionHelper).Send(selAlloc).Send(sel("initWithFrame:"), apple.Rect(0, 0, 1, 1))
-		h.Send(selSetEditable, false)
-		h.Send(sel("setSelectable:"), true)
-		h.Send(sel("setRichText:"), false)
-		h.Send(sel("setDrawsBackground:"), false)
-		h.Send(selSetTextColor, objc.ID(apple.Class("NSColor")).Send(sel("clearColor")))
-		h.Send(sel("setSelectedTextAttributes:"), objc.ID(apple.Class("NSDictionary")).Send(sel("dictionary")))
-		h.Send(sel("setTextContainerInset:"), apple.CGSize{})
-		if tc := h.Send(sel("textContainer")); tc != 0 {
-			tc.Send(sel("setLineFragmentPadding:"), 0.0)
+		h := ffi.GetIDOfRect(ffi.GetID(objc.ID(classSelectionHelper), selAlloc), sel("initWithFrame:"), apple.Rect(0, 0, 1, 1))
+		ffi.SendBool(h, selSetEditable, false)
+		ffi.SendBool(h, sel("setSelectable:"), true)
+		ffi.SendBool(h, sel("setRichText:"), false)
+		ffi.SendBool(h, sel("setDrawsBackground:"), false)
+		ffi.SendID(h, selSetTextColor, ffi.GetID(objc.ID(apple.Class("NSColor")), sel("clearColor")))
+		ffi.SendID(h, sel("setSelectedTextAttributes:"), ffi.GetID(objc.ID(apple.Class("NSDictionary")), sel("dictionary")))
+		ffi.SendSize(h, sel("setTextContainerInset:"), apple.CGSize{})
+		if tc := ffi.GetID(h, sel("textContainer")); tc != 0 {
+			ffi.SendFloat(tc, sel("setLineFragmentPadding:"), 0.0)
 		}
-		h.Send(selSetAccessibilityElement, false)
+		ffi.SendBool(h, selSetAccessibilityElement, false)
 		s.selHelper = h
 	}
-	if s.selHelper.Send(selSuperview) != s.native && s.native != 0 {
-		s.native.Send(selAddSubview, s.selHelper)
+	if ffi.GetID(s.selHelper, selSuperview) != s.native && s.native != 0 {
+		ffi.SendID(s.native, selAddSubview, s.selHelper)
 	}
 	return s.selHelper
 }
@@ -717,20 +718,20 @@ func (s *surface) selectionMenu(event objc.ID) objc.ID {
 	}
 	helper := s.ensureSelectionHelper()
 	frame := apple.Rect(rect.Origin.X, rect.Origin.Y, max(rect.Size.Width, 1), max(rect.Size.Height, 1))
-	helper.Send(selSetFrame, frame)
-	helper.Send(selSetStringText, apple.NSString(text))
-	if lm, tc := helper.Send(sel("layoutManager")), helper.Send(sel("textContainer")); lm != 0 && tc != 0 {
-		lm.Send(sel("ensureLayoutForTextContainer:"), tc)
+	ffi.SendRect(helper, selSetFrame, frame)
+	ffi.SendID(helper, selSetStringText, apple.NSString(text))
+	if lm, tc := ffi.GetID(helper, sel("layoutManager")), ffi.GetID(helper, sel("textContainer")); lm != 0 && tc != 0 {
+		ffi.SendID(lm, sel("ensureLayoutForTextContainer:"), tc)
 	}
-	helper.Send(selSetSelRange, apple.NSRange{Location: 0, Length: uint(len(utf16.Encode([]rune(text))))})
+	ffi.SendRange(helper, selSetSelRange, apple.NSRange{Location: 0, Length: uint(len(utf16.Encode([]rune(text))))})
 
-	menu := helper.Send(sel("menuForEvent:"), event)
+	menu := ffi.GetIDOfID(helper, sel("menuForEvent:"), event)
 	if menu == 0 {
-		menu = objc.ID(apple.Class("NSMenu")).Send(selAlloc).Send(sel("initWithTitle:"), apple.NSString("")).Send(sel("autorelease"))
+		menu = ffi.GetID(ffi.GetIDOfID(ffi.GetID(objc.ID(apple.Class("NSMenu")), selAlloc), sel("initWithTitle:"), apple.NSString("")), sel("autorelease"))
 	}
 	s.filterSelectionMenu(menu, helper)
 	s.appendSelectionActions(menu, sl.area.selActions)
-	menu.Send(sel("setAllowsContextMenuPlugIns:"), true)
+	ffi.SendBool(menu, sel("setAllowsContextMenuPlugIns:"), true)
 	s.directMenu(menu)
 	return menu
 }
@@ -741,17 +742,14 @@ func (s *surface) appendSelectionActions(menu objc.ID, actions []driver.Selectio
 		if a.Name == "" || a.Label == "" {
 			continue
 		}
-		if !added && objc.Send[int](menu, sel("numberOfItems")) > 0 {
-			menu.Send(sel("addItem:"), objc.ID(apple.Class("NSMenuItem")).Send(sel("separatorItem")))
+		if !added && ffi.GetInt(menu, sel("numberOfItems")) > 0 {
+			ffi.SendID(menu, sel("addItem:"), ffi.GetID(objc.ID(apple.Class("NSMenuItem")), sel("separatorItem")))
 		}
-		item := objc.ID(apple.Class("NSMenuItem")).Send(selAlloc).Send(
-			sel("initWithTitle:action:keyEquivalent:"),
-			apple.NSString(a.Label), sel("nsgoSelectionAction:"), apple.NSString(""),
-		)
-		item.Send(selSetTarget, s.native)
-		item.Send(sel("setRepresentedObject:"), apple.NSString(a.Name))
-		menu.Send(sel("addItem:"), item)
-		item.Send(selRelease)
+		item := ffi.GetIDOfIDSelID(ffi.GetID(objc.ID(apple.Class("NSMenuItem")), selAlloc), sel("initWithTitle:action:keyEquivalent:"), apple.NSString(a.Label), sel("nsgoSelectionAction:"), apple.NSString(""))
+		ffi.SendID(item, selSetTarget, s.native)
+		ffi.SendID(item, sel("setRepresentedObject:"), apple.NSString(a.Name))
+		ffi.SendID(menu, sel("addItem:"), item)
+		ffi.Send(item, selRelease)
 		added = true
 	}
 }
@@ -760,41 +758,39 @@ func (s *surface) appendSelectionActions(menu objc.ID, actions []driver.Selectio
 // menu (Look Up, Translate, Copy, Share and Speech) and strips editing items.
 func (s *surface) filterSelectionMenu(menu, helper objc.ID) {
 	hasCopy := false
-	for i := objc.Send[int](menu, sel("numberOfItems")) - 1; i >= 0; i-- {
-		item := menu.Send(sel("itemAtIndex:"), i)
-		if objc.Send[bool](item, sel("isSeparatorItem")) {
+	for i := ffi.GetInt(menu, sel("numberOfItems")) - 1; i >= 0; i-- {
+		item := ffi.GetIDOfInt(menu, sel("itemAtIndex:"), i)
+		if ffi.GetBool(item, sel("isSeparatorItem")) {
 			continue
 		}
-		action := objc.Send[objc.SEL](item, sel("action"))
+		action := ffi.GetSel(item, sel("action"))
 		switch {
 		case action == sel("_rvMenuItemAction"):
 			// Look Up and Translate items constructed by AppKit's Reveal integration.
 		case action == sel("copy:"):
-			item.Send(selSetTarget, s.native)
+			ffi.SendID(item, selSetTarget, s.native)
 			hasCopy = true
 		case action == sel("_performStandardShareMenuItem:"):
 			// Share…
-		case objc.Send[bool](item, sel("hasSubmenu")) && isSpeechSubmenu(item.Send(sel("submenu"))):
-			retargetSubmenu(item.Send(sel("submenu")), helper)
+		case ffi.GetBool(item, sel("hasSubmenu")) && isSpeechSubmenu(ffi.GetID(item, sel("submenu"))):
+			retargetSubmenu(ffi.GetID(item, sel("submenu")), helper)
 		default:
-			menu.Send(sel("removeItemAtIndex:"), i)
+			ffi.SendInt(menu, sel("removeItemAtIndex:"), i)
 		}
 	}
 	if !hasCopy {
-		copyItem := objc.ID(apple.Class("NSMenuItem")).Send(selAlloc).Send(
-			sel("initWithTitle:action:keyEquivalent:"),
-			apple.NSString(locales.In(s.language).Copy()), sel("copy:"), apple.NSString(""))
-		copyItem.Send(selSetTarget, s.native)
-		menu.Send(sel("addItem:"), copyItem)
-		copyItem.Send(selRelease)
+		copyItem := ffi.GetIDOfIDSelID(ffi.GetID(objc.ID(apple.Class("NSMenuItem")), selAlloc), sel("initWithTitle:action:keyEquivalent:"), apple.NSString(locales.In(s.language).Copy()), sel("copy:"), apple.NSString(""))
+		ffi.SendID(copyItem, selSetTarget, s.native)
+		ffi.SendID(menu, sel("addItem:"), copyItem)
+		ffi.Send(copyItem, selRelease)
 	}
 	// Remove leading, trailing and consecutive separators left by stripped items.
 	prevSep := true
-	for i := 0; i < objc.Send[int](menu, sel("numberOfItems")); {
-		item := menu.Send(sel("itemAtIndex:"), i)
-		if objc.Send[bool](item, sel("isSeparatorItem")) {
+	for i := 0; i < ffi.GetInt(menu, sel("numberOfItems")); {
+		item := ffi.GetIDOfInt(menu, sel("itemAtIndex:"), i)
+		if ffi.GetBool(item, sel("isSeparatorItem")) {
 			if prevSep {
-				menu.Send(sel("removeItemAtIndex:"), i)
+				ffi.SendInt(menu, sel("removeItemAtIndex:"), i)
 				continue
 			}
 			prevSep = true
@@ -803,11 +799,11 @@ func (s *surface) filterSelectionMenu(menu, helper objc.ID) {
 		}
 		i++
 	}
-	for n := objc.Send[int](menu, sel("numberOfItems")); n > 0; n-- {
-		if !objc.Send[bool](menu.Send(sel("itemAtIndex:"), n-1), sel("isSeparatorItem")) {
+	for n := ffi.GetInt(menu, sel("numberOfItems")); n > 0; n-- {
+		if !ffi.GetBool(ffi.GetIDOfInt(menu, sel("itemAtIndex:"), n-1), sel("isSeparatorItem")) {
 			break
 		}
-		menu.Send(sel("removeItemAtIndex:"), n-1)
+		ffi.SendInt(menu, sel("removeItemAtIndex:"), n-1)
 	}
 }
 
@@ -815,9 +811,9 @@ func isSpeechSubmenu(sub objc.ID) bool {
 	if sub == 0 {
 		return false
 	}
-	n := objc.Send[int](sub, sel("numberOfItems"))
+	n := ffi.GetInt(sub, sel("numberOfItems"))
 	for i := range n {
-		if objc.Send[objc.SEL](sub.Send(sel("itemAtIndex:"), i), sel("action")) == sel("startSpeaking:") {
+		if ffi.GetSel(ffi.GetIDOfInt(sub, sel("itemAtIndex:"), i), sel("action")) == sel("startSpeaking:") {
 			return true
 		}
 	}
@@ -828,11 +824,11 @@ func retargetSubmenu(sub, target objc.ID) {
 	if sub == 0 {
 		return
 	}
-	n := objc.Send[int](sub, sel("numberOfItems"))
+	n := ffi.GetInt(sub, sel("numberOfItems"))
 	for i := range n {
-		item := sub.Send(sel("itemAtIndex:"), i)
-		if !objc.Send[bool](item, sel("isSeparatorItem")) {
-			item.Send(selSetTarget, target)
+		item := ffi.GetIDOfInt(sub, sel("itemAtIndex:"), i)
+		if !ffi.GetBool(item, sel("isSeparatorItem")) {
+			ffi.SendID(item, selSetTarget, target)
 		}
 	}
 }
@@ -844,8 +840,8 @@ func (v *view) selectionColor() (color uintptr, owned bool) {
 	if v.selColor != 0 {
 		return apple.CGColor(v.selColor.SelectionHighlight(driver.HighlightTint)), true
 	}
-	ns := objc.ID(apple.Class("NSColor")).Send(sel("selectedTextBackgroundColor"))
-	return objc.Send[uintptr](ns, sel("CGColor")), false
+	ns := ffi.GetID(objc.ID(apple.Class("NSColor")), sel("selectedTextBackgroundColor"))
+	return ffi.GetUintptr(ns, sel("CGColor")), false
 }
 
 // updateSelectionLayer keeps v's selection highlight CAShapeLayer in sync

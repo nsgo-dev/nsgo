@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestMenuAutoEditingKey presses ⌘Z, as AppKit delivers it, against an app's own Undo item (mod+z, MenuAuto) with no role: with a field focused the field undoes its typing and the item does not run, with a view focused the item runs, and clicked with the field focused the item runs too. Run owns AppKit's process lifetime, so the test gets a process of its own.
@@ -67,12 +68,12 @@ func TestMenuAutoEditingKey(t *testing.T) {
 			for time.Now().Before(deadline) {
 				main(func() {
 					for s := range surfaces {
-						if s.window != 0 && strings.HasPrefix(apple.GoString(s.window.Send(sel("title"))), title) {
+						if s.window != 0 && strings.HasPrefix(apple.GoString(ffi.GetID(s.window, sel("title"))), title) {
 							live = s
 						}
 					}
 					if live != nil {
-						last = apple.GoString(live.window.Send(sel("title")))
+						last = apple.GoString(ffi.GetID(live.window, sel("title")))
 					}
 				})
 				if last == want {
@@ -101,15 +102,14 @@ func TestMenuAutoEditingKey(t *testing.T) {
 			main(func() {
 				const keyDown, command, keyZ = 10, 1 << 20, 6
 				z := apple.NSString("z")
-				e := objc.ID(apple.Class("NSEvent")).Send(sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
-					uint(keyDown), apple.CGPoint{}, uint(command), float64(0), objc.Send[int](live.window, sel("windowNumber")), objc.ID(0), z, z, false, uint16(keyZ))
-				nsApp().Send(sel("postEvent:atStart:"), e, false)
+				e := ffi.GetIDOfUintPointUintFloatIntIDIDIDBoolUint(objc.ID(apple.Class("NSEvent")), sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"), uint(keyDown), apple.CGPoint{}, uint(command), float64(0), ffi.GetInt(live.window, sel("windowNumber")), objc.ID(0), z, z, false, uint(uint16(keyZ)))
+				ffi.SendIDBool(nsApp(), sel("postEvent:atStart:"), e, false)
 			})
 		}
 		text := func() (got string) {
 			main(func() {
-				if e := live.window.Send(sel("firstResponder")); objc.Send[bool](e, sel("isKindOfClass:"), apple.Class("NSText")) {
-					got = apple.GoString(e.Send(sel("string")))
+				if e := ffi.GetID(live.window, sel("firstResponder")); ffi.GetBoolOfClass(e, sel("isKindOfClass:"), apple.Class("NSText")) {
+					got = apple.GoString(ffi.GetID(e, sel("string")))
 				}
 			})
 			return got
@@ -118,15 +118,15 @@ func TestMenuAutoEditingKey(t *testing.T) {
 			if err := wait(title + "|ready|0"); err != nil {
 				return err
 			}
-			main(func() { live.window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0)) })
+			main(func() { ffi.SendID(live.window, sel("makeKeyAndOrderFront:"), objc.ID(0)) })
 			binding("mod+f")
 			if err := wait(title + "|field|0"); err != nil {
 				return err
 			}
 			main(func() {
-				editor := live.window.Send(sel("firstResponder"))
-				editor.Send(sel("setSelectedRange:"), apple.NSRange{Location: uint(len("hello"))})
-				editor.Send(sel("insertText:"), apple.NSString(" world"))
+				editor := ffi.GetID(live.window, sel("firstResponder"))
+				ffi.SendRange(editor, sel("setSelectedRange:"), apple.NSRange{Location: uint(len("hello"))})
+				ffi.SendID(editor, sel("insertText:"), apple.NSString(" world"))
 			})
 			if got := text(); got != "hello world" {
 				return fmt.Errorf("the field shows %q after typing, want %q", got, "hello world")
@@ -148,20 +148,19 @@ func TestMenuAutoEditingKey(t *testing.T) {
 			// Clicked, the item is the app's even with the field focused. A click is AppKit's current event while the item is chosen; a queued event of the app's own stands for it, so ⌘Z is no longer the current event. AppKit may take an event of its own (NSEventTypeAppKitDefined, such as an activation) right after the queued one, so the wait is for ⌘Z to stop being the current event, which is what the menu reads, and the item is chosen in the same turn of the main queue.
 			const keyDown, appDefined = 10, 15 // NSEventTypeKeyDown, NSEventTypeApplicationDefined
 			main(func() {
-				e := objc.ID(apple.Class("NSEvent")).Send(sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
-					uint(appDefined), apple.CGPoint{}, uint(0), float64(0), objc.Send[int](live.window, sel("windowNumber")), objc.ID(0), int16(0), 0, 0)
-				nsApp().Send(sel("postEvent:atStart:"), e, false)
+				e := ffi.GetIDOfUintPointUintFloatIntIDIntIntInt(objc.ID(apple.Class("NSEvent")), sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"), uint(appDefined), apple.CGPoint{}, uint(0), float64(0), ffi.GetInt(live.window, sel("windowNumber")), objc.ID(0), 0, 0, 0)
+				ffi.SendIDBool(nsApp(), sel("postEvent:atStart:"), e, false)
 			})
 			for chosen, deadline := false, time.Now().Add(5*time.Second); !chosen; time.Sleep(10 * time.Millisecond) {
 				if time.Now().After(deadline) {
 					return fmt.Errorf("AppKit did not take the queued event: ⌘Z is still the current event")
 				}
 				main(func() {
-					if e := nsApp().Send(sel("currentEvent")); e != 0 && objc.Send[uint](e, sel("type")) == keyDown {
+					if e := ffi.GetID(nsApp(), sel("currentEvent")); e != 0 && ffi.GetUint(e, sel("type")) == keyDown {
 						return
 					}
-					edit := nsApp().Send(sel("mainMenu")).Send(selItemAtIndex, 0).Send(sel("submenu"))
-					edit.Send(sel("performActionForItemAtIndex:"), 0)
+					edit := ffi.GetID(ffi.GetIDOfInt(ffi.GetID(nsApp(), sel("mainMenu")), selItemAtIndex, 0), sel("submenu"))
+					ffi.SendInt(edit, sel("performActionForItemAtIndex:"), 0)
 					chosen = true
 				})
 			}
@@ -250,7 +249,7 @@ func TestMenuAutoEditingKeyOtherWindow(t *testing.T) {
 						if s.window == 0 || s.closed {
 							continue
 						}
-						switch t := apple.GoString(s.window.Send(sel("title"))); {
+						switch t := apple.GoString(ffi.GetID(s.window, sel("title"))); {
 						case strings.HasPrefix(t, title):
 							live = s
 						case t == otherTitle:
@@ -258,7 +257,7 @@ func TestMenuAutoEditingKeyOtherWindow(t *testing.T) {
 						}
 					}
 					if live != nil && second != nil {
-						last = apple.GoString(live.window.Send(sel("title")))
+						last = apple.GoString(ffi.GetID(live.window, sel("title")))
 					}
 				})
 				if last == want {
@@ -288,25 +287,24 @@ func TestMenuAutoEditingKeyOtherWindow(t *testing.T) {
 			main(func() {
 				const keyDown, command, keyZ = 10, 1 << 20, 6
 				z := apple.NSString("z")
-				e := objc.ID(apple.Class("NSEvent")).Send(sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
-					uint(keyDown), apple.CGPoint{}, uint(command), float64(0), objc.Send[int](second.window, sel("windowNumber")), objc.ID(0), z, z, false, uint16(keyZ))
-				nsApp().Send(sel("postEvent:atStart:"), e, false)
+				e := ffi.GetIDOfUintPointUintFloatIntIDIDIDBoolUint(objc.ID(apple.Class("NSEvent")), sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"), uint(keyDown), apple.CGPoint{}, uint(command), float64(0), ffi.GetInt(second.window, sel("windowNumber")), objc.ID(0), z, z, false, uint(uint16(keyZ)))
+				ffi.SendIDBool(nsApp(), sel("postEvent:atStart:"), e, false)
 			})
 		}
 		// text returns what the field focused in s's window shows, or "".
 		text := func(s *surface) (got string) {
 			main(func() {
-				if e := s.window.Send(sel("firstResponder")); objc.Send[bool](e, sel("isKindOfClass:"), apple.Class("NSText")) {
-					got = apple.GoString(e.Send(sel("string")))
+				if e := ffi.GetID(s.window, sel("firstResponder")); ffi.GetBoolOfClass(e, sel("isKindOfClass:"), apple.Class("NSText")) {
+					got = apple.GoString(ffi.GetID(e, sel("string")))
 				}
 			})
 			return got
 		}
 		typeIn := func(s *surface, at int, add string) {
 			main(func() {
-				editor := s.window.Send(sel("firstResponder"))
-				editor.Send(sel("setSelectedRange:"), apple.NSRange{Location: uint(at)})
-				editor.Send(sel("insertText:"), apple.NSString(add))
+				editor := ffi.GetID(s.window, sel("firstResponder"))
+				ffi.SendRange(editor, sel("setSelectedRange:"), apple.NSRange{Location: uint(at)})
+				ffi.SendID(editor, sel("insertText:"), apple.NSString(add))
 			})
 		}
 		// undoOther presses ⌘Z for the second window and waits for its field to show want; the marker's key then comes after any report the press made, so the count is final once the marker shows.
@@ -339,7 +337,7 @@ func TestMenuAutoEditingKeyOtherWindow(t *testing.T) {
 			if err := wait(title + "|other|0"); err != nil {
 				return err
 			}
-			main(func() { second.window.Send(sel("makeKeyAndOrderFront:"), objc.ID(0)) })
+			main(func() { ffi.SendID(second.window, sel("makeKeyAndOrderFront:"), objc.ID(0)) })
 			typeIn(second, len("bee"), " sting")
 			if got := text(second); got != "bee sting" {
 				return fmt.Errorf("the second window's field shows %q after typing, want %q", got, "bee sting")
