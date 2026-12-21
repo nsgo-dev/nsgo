@@ -21,6 +21,7 @@ import (
 )
 
 type linuxBackend struct {
+	scanMu     sync.Mutex
 	mu         sync.Mutex
 	bus        *dbus.Conn
 	adapter    *bluetooth.Adapter
@@ -74,6 +75,7 @@ func (b *linuxBackend) close() {
 		return
 	}
 	b.closed = true
+	bus := b.bus
 	conns := make([]*linuxConn, 0, len(b.conns))
 	for _, c := range b.conns {
 		conns = append(conns, c)
@@ -95,6 +97,9 @@ func (b *linuxBackend) close() {
 	}
 	for _, s := range servers {
 		go s.stop()
+	}
+	if bus != nil {
+		go bus.Close()
 	}
 }
 
@@ -221,7 +226,10 @@ func (b *linuxBackend) watchState(fn func(AdapterState)) func() {
 			select {
 			case <-done:
 				return
-			case <-ch:
+			case _, ok := <-ch:
+				if !ok {
+					return
+				}
 				report(queryAdapterState(bus))
 			case <-ticker.C:
 				report(queryAdapterState(bus))
@@ -356,76 +364,6 @@ func decodeDeviceID(id DeviceID) (string, error) {
 
 func convertUUID(u bluetooth.UUID) UUID {
 	return UUID(u.BytesBigEndian())
-}
-
-func convertScanResult(res bluetooth.ScanResult) ScanResult {
-	out := ScanResult{
-		DeviceID:         encodeDeviceID(res.Address.String()),
-		Name:             res.LocalName(),
-		RSSI:             int(res.RSSI),
-		Connectable:      false,
-		ConnectableKnown: false,
-	}
-	for _, u := range res.ServiceUUIDs() {
-		out.ServiceUUIDs = append(out.ServiceUUIDs, convertUUID(u))
-	}
-	for _, m := range res.ManufacturerData() {
-		out.ManufacturerData = append(out.ManufacturerData, ManufacturerData{
-			CompanyID: m.CompanyID,
-			Data:      bytes.Clone(m.Data),
-		})
-	}
-	return out
-}
-
-func (b *linuxBackend) startScan(opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (func(), error) {
-	if opts.Transport == TransportClassic {
-		return b.startClassicScan(onResult, onEnded)
-	}
-	stopCh := make(chan struct{})
-	var stopOnce sync.Once
-	stop := func() { stopOnce.Do(func() { close(stopCh) }) }
-	go func() {
-		ad, err := b.tinyAdapter()
-		if err != nil {
-			onEnded(err)
-			return
-		}
-		select {
-		case <-stopCh:
-			onEnded(nil)
-			return
-		default:
-		}
-		scanDone := make(chan struct{})
-		go func() {
-			select {
-			case <-stopCh:
-				for {
-					err := ad.StopScan()
-					if err == nil {
-						return
-					}
-					if strings.Contains(err.Error(), "there is no scan in progress") {
-						select {
-						case <-scanDone:
-							return
-						case <-time.After(5 * time.Millisecond):
-							continue
-						}
-					}
-					return
-				}
-			case <-scanDone:
-			}
-		}()
-		err = ad.Scan(func(_ *bluetooth.Adapter, res bluetooth.ScanResult) {
-			onResult(convertScanResult(res))
-		})
-		close(scanDone)
-		onEnded(mapBackendErr(err))
-	}()
-	return stop, nil
 }
 
 type linuxConn struct {

@@ -65,6 +65,16 @@ A catalog message with the same key, such as `NSCameraUsageDescription`, transla
 
 Under `nsgo dev`, macOS asks on behalf of your terminal; build the app to test its own permissions.
 
+## Bluetooth on Linux
+
+The experimental `github.com/nsgo-dev/nsgo/ble` package uses BlueZ on Linux. Check `ble.Supported(cx)` for an adapter and read `ble.State(cx)` to track its radio state. Other targets return `ble.ErrUnsupported` for Bluetooth operations. Scanning, connecting, advertising and serving check `core.AccessBluetooth` and request `core.PermissionBluetooth`. Handle both an immediate error and later errors from the callback.
+
+Use `ble.StartScan` for Low Energy or set `ScanOptions.Transport` to `ble.TransportClassic` for Classic Bluetooth. A second scan returns `ble.ErrBusy`. Stop the first with `Scan.Stop` or replace it with `ble.ReplaceScan`. Pass the result's opaque `DeviceID` to `ble.Connect` and set `ConnectionOptions.Transport` to the result's transport. Classic supports discovery and connection only.
+
+For Low Energy, discover services and characteristics on the connection, then read, write or subscribe. Check `Connection.MaxWriteLength` before writing. Oversized writes return `ble.ErrPayloadTooLarge`. To act as a peripheral, register local characteristics with `ble.StartServer` and advertise with `ble.StartAdvertising`. Wait for the server's ready callback before calling `LocalCharacteristic.Notify`.
+
+Use these handles on the engine goroutine. Disposing the owning scope closes them. Scans, connections and subscriptions have no background or restoration guarantees.
+
 ## The local network
 
 On iOS and macOS 15+, local network connections fail until the user allows them, and the system does not say whether it asked. Ask for `core.PermissionLocalNetwork` before the first connection:

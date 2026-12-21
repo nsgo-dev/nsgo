@@ -13,10 +13,7 @@
 // are called on the engine's goroutine; other goroutines reach them through
 // core.Scope.Post.
 //
-// On Linux the backend uses tinygo.org/x/bluetooth for BLE central
-// operations and BlueZ over D-Bus for adapter state, Classic discovery,
-// connection bearer selection, connectable advertisements and the GATT
-// server. Other targets report ErrUnsupported.
+// On Linux the backend uses BlueZ over D-Bus for discovery, adapter state, bearer selection, advertising and the GATT server. It uses TinyGo Bluetooth for connections and remote GATT operations. Other targets report ErrUnsupported.
 //
 // Experimental: this package's API may change without a deprecation window
 // while cross-platform BLE support settles.
@@ -383,7 +380,7 @@ func NewLocalCharacteristic(spec CharacteristicSpec) *LocalCharacteristic {
 // Notify pushes data to subscribed clients. It copies data before returning.
 // It is called on the engine's goroutine.
 func (c *LocalCharacteristic) Notify(data []byte) error {
-	if c == nil || c.server == nil || c.server.closed || c.server.rt == nil || c.server.rt.closed {
+	if c == nil || c.server == nil || !c.server.ready || c.server.closed || c.server.rt == nil || c.server.rt.closed {
 		return ErrClosed
 	}
 	if c.Properties&(PropertyNotify|PropertyIndicate) == 0 {
@@ -414,6 +411,7 @@ type Server struct {
 	ctx     context.Context
 	id      uint64
 	native  uint64
+	ready   bool
 	stopFn  func() error
 	cleanup func()
 	closed  bool
@@ -528,17 +526,6 @@ func runtimeFor(cx *core.Scope) *runtimeState {
 		stateKey.Provide(root, rt)
 	})
 	return rt
-}
-
-func (rt *runtimeState) post(fn func()) {
-	if rt == nil || rt.closed || rt.root == nil || rt.root.Disposed() || fn == nil {
-		return
-	}
-	rt.root.Post(func() {
-		if !rt.closed {
-			fn()
-		}
-	})
 }
 
 func (rt *runtimeState) close() {
@@ -764,6 +751,12 @@ func startScan(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEn
 			s.stopInternal(nil, false)
 		}
 	}
+	opts.Services = slices.Clone(opts.Services)
+	opts.ManufacturerData = slices.Clone(opts.ManufacturerData)
+	for i, f := range opts.ManufacturerData {
+		opts.ManufacturerData[i].Data = bytes.Clone(f.Data)
+		opts.ManufacturerData[i].Mask = bytes.Clone(f.Mask)
+	}
 	s := &Scan{
 		rt:       rt,
 		cx:       cx,
@@ -781,9 +774,9 @@ func startScan(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEn
 		}
 		stopFn, err := rt.backend.startScan(opts, func(res ScanResult) {
 			copied := cloneScanResult(res)
-			rt.post(func() { s.result(copied) })
+			cx.Post(func() { s.result(copied) })
 		}, func(err error) {
-			rt.post(func() { s.finish(err) })
+			cx.Post(func() { s.finish(err) })
 		})
 		if err != nil {
 			s.finish(err)
@@ -919,16 +912,16 @@ func Connect(cx *core.Scope, device DeviceID, opts ConnectionOptions) (*Connecti
 			return
 		}
 		native, stop, err := rt.backend.connect(device, opts.Transport, timeout, func(st ConnectionState, err error) {
-			rt.post(func() { c.backendState(st, err) })
+			cx.Post(func() { c.backendState(st, err) })
 		})
 		if err != nil {
-			rt.post(func() { c.disconnected(err) })
+			cx.Post(func() { c.disconnected(err) })
 			return
 		}
 		c.native = native
 		c.stopFn = stop
 	}, func(err error) {
-		rt.post(func() { c.disconnected(err) })
+		cx.Post(func() { c.disconnected(err) })
 	})
 	return c, nil
 }
@@ -1108,7 +1101,7 @@ func (c *Connection) DiscoverServices(done func([]Service, error)) error {
 	}
 	return c.ready(func() {
 		c.rt.backend.discoverServices(c.native, func(list []serviceInfo, err error) {
-			c.rt.post(func() {
+			c.cx.Post(func() {
 				if c.closed {
 					if done != nil {
 						done(nil, closedErr(c.err))
@@ -1150,8 +1143,11 @@ func (s Service) DiscoverCharacteristics(done func([]Characteristic, error)) err
 	if c == nil || s.handle == 0 {
 		return ErrNotFound
 	}
+	if c.closed || c.cx.Disposed() {
+		return closedErr(c.err)
+	}
 	if err := c.rt.backend.discoverCharacteristics(c.native, s.handle, func(list []characteristicInfo, err error) {
-		c.rt.post(func() {
+		c.cx.Post(func() {
 			if c.closed {
 				if done != nil {
 					done(nil, closedErr(c.err))
@@ -1196,7 +1192,7 @@ func (ch Characteristic) Read(done func([]byte, error)) error {
 	return c.ready(func() {
 		c.rt.backend.read(c.native, ch.handle, func(data []byte, err error) {
 			copied := bytes.Clone(data)
-			c.rt.post(func() {
+			c.cx.Post(func() {
 				if done == nil {
 					return
 				}
@@ -1242,7 +1238,7 @@ func (ch Characteristic) Write(data []byte, opts WriteOptions, done func(error))
 	withoutResponse := opts.Type == WriteWithoutResponse
 	return c.ready(func() {
 		c.rt.backend.write(c.native, ch.handle, copied, withoutResponse, func(err error) {
-			c.rt.post(func() {
+			c.cx.Post(func() {
 				if done == nil {
 					return
 				}
@@ -1292,7 +1288,7 @@ func (ch Characteristic) Subscribe(onValue func([]byte), onEnded func(error)) (*
 	// it in a goroutine and reports enabling failures through onEnded.
 	stop, err = c.rt.backend.subscribe(c.native, ch.handle, func(data []byte) {
 		copied := bytes.Clone(data)
-		c.rt.post(func() {
+		c.cx.Post(func() {
 			if sub.closed || c.closed {
 				return
 			}
@@ -1301,7 +1297,7 @@ func (ch Characteristic) Subscribe(onValue func([]byte), onEnded func(error)) (*
 			}
 		})
 	}, func(err error) {
-		c.rt.post(func() {
+		c.cx.Post(func() {
 			if sub.closed || c.closed {
 				return
 			}
@@ -1367,6 +1363,11 @@ func StartAdvertising(cx *core.Scope, opts AdvertiseOptions, onEnded func(error)
 	if !rt.backend.supported() {
 		return nil, ErrUnsupported
 	}
+	opts.ServiceUUIDs = slices.Clone(opts.ServiceUUIDs)
+	opts.ManufacturerData = slices.Clone(opts.ManufacturerData)
+	for i, m := range opts.ManufacturerData {
+		opts.ManufacturerData[i].Data = bytes.Clone(m.Data)
+	}
 	a := &Advertising{
 		rt:      rt,
 		cx:      cx,
@@ -1381,7 +1382,7 @@ func StartAdvertising(cx *core.Scope, opts AdvertiseOptions, onEnded func(error)
 			return
 		}
 		stopFn, err := rt.backend.startAdvertising(opts, func(err error) {
-			rt.post(func() {
+			cx.Post(func() {
 				if a.stopped {
 					return
 				}
@@ -1456,6 +1457,7 @@ func validateServerOptions(opts ServerOptions) error {
 	if len(opts.Services) == 0 {
 		return fmt.Errorf("%w: no services", ErrInvalidOptions)
 	}
+	seen := make(map[*LocalCharacteristic]bool)
 	for _, svc := range opts.Services {
 		if svc.UUID == (UUID{}) {
 			return fmt.Errorf("%w: empty service UUID", ErrInvalidOptions)
@@ -1470,6 +1472,10 @@ func validateServerOptions(opts ServerOptions) error {
 			if ch.UUID == (UUID{}) {
 				return fmt.Errorf("%w: empty characteristic UUID", ErrInvalidOptions)
 			}
+			if seen[ch] {
+				return fmt.Errorf("%w: repeated characteristic %s", ErrInvalidOptions, ch.UUID)
+			}
+			seen[ch] = true
 		}
 	}
 	return nil
@@ -1510,7 +1516,6 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 	}
 	services := make([]localServiceInfo, len(opts.Services))
 	var handle uint64
-	assigned := make([]*LocalCharacteristic, 0)
 	for i, svc := range opts.Services {
 		services[i].UUID = svc.UUID
 		services[i].Primary = svc.Primary
@@ -1519,8 +1524,7 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 			handle++
 			spec := ch.spec
 			ch.handle = handle
-			ch.server = nil
-			assigned = append(assigned, ch)
+			ch.server = srv
 			info := localCharacteristicInfo{
 				Handle:     handle,
 				UUID:       ch.UUID,
@@ -1561,7 +1565,7 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 			return
 		}
 		native, stopFn, err := rt.backend.startServer(services, func(err error) {
-			rt.post(func() {
+			cx.Post(func() {
 				if srv.closed {
 					return
 				}
@@ -1572,9 +1576,7 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 					}
 					return
 				}
-				for _, ch := range assigned {
-					ch.server = srv
-				}
+				srv.ready = true
 				if onReady != nil {
 					onReady(nil)
 				}
@@ -1590,6 +1592,9 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 		srv.native = native
 		srv.stopFn = stopFn
 	}, func(err error) {
+		if srv.closed {
+			return
+		}
 		srv.closeInternal()
 		if onReady != nil {
 			onReady(err)

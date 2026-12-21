@@ -52,6 +52,7 @@ Every public library package in [`api-stability.yaml`](../../api-stability.yaml)
 | `gpu_and_3d_surfaces` | **Experimental** | Non-blocking | `experimental` | `core-repo` | `gpu`, `gpu/headless` |
 | `native_extensions` | **Experimental** | Non-blocking | `experimental` | `extraction-candidate` | `nativeext` |
 | `keyboard_extensions` | **Experimental** | Non-blocking | `experimental` | `extraction-candidate` | `keyboard` |
+| `bluetooth` | **Experimental** | Non-blocking | `experimental` | `extraction-candidate` | `ble` |
 | `screen_capture` | **Experimental** | Non-blocking | `experimental` | `extraction-candidate` | `screencapture` |
 | `camera_streaming` | **Experimental** | Non-blocking | `experimental` | `extraction-candidate` | `camera` |
 | `full_duplex_voice` | **Experimental** | Non-blocking | `experimental` | `core-repo` | `audio/voice` |

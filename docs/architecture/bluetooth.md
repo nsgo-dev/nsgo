@@ -1,32 +1,46 @@
 # Bluetooth Low Energy
 
-This is the design for issue [#58](https://github.com/nsgo-dev/nsgo/issues/58). It is not an implemented API. The first scope is the central role: discover peripherals, connect to one, discover its GATT database, read and write characteristics, and subscribe to notifications. Peripheral advertising and acting as a GATT server are separate work. The questions it leaves open are in [Open questions](../../ARCHITECTURE.md#open-questions).
+The experimental `ble` package implements [#5148](https://github.com/nsgo-dev/nsgo/issues/5148) on Linux. It supports Low Energy central and peripheral roles, plus Classic discovery and connections. Other targets return `ErrUnsupported`. See [Bluetooth on Linux](../public/en/permissions.md#bluetooth-on-linux) for the app API.
 
-Background scanning and connections depend on the Android engine/view lifetime work in [#12](https://github.com/nsgo-dev/nsgo/issues/12); this document does not promise a background process before that dependency is decided.
+## Linux implementation
 
-## Layers
+`ble` owns one backend per engine. Scanning, connecting, advertising and serving check `core.AccessBluetooth` and request `core.PermissionBluetooth`. Scans, connections, advertisements and servers belong to the creating scope. Backend callbacks return through that scope's `Post` so disposal suppresses queued results. State is reactive. Scope disposal tears down active handles and closing the engine releases its D-Bus connection.
 
-The service has three layers:
+BlueZ handles discovery over D-Bus. `StartScan` returns `ErrBusy` if a scan is active. `ReplaceScan` stops it explicitly. Each bus client has one discovery filter, so a replacement waits for the previous scan's cleanup before switching between LE and BR/EDR. The caller can filter results by service UUID, manufacturer data or name.
 
-1. `core` owns a provider-neutral session and the app-visible state machine. It exposes stable handles for a scan, connection, service, characteristic and subscription, runs callbacks on the engine goroutine and closes handles with their scope.
+The backend selects a bearer where supported, then uses TinyGo Bluetooth for connections and remote GATT operations. `Connect` defaults to a 20-second timeout. The connection queues discovery while connecting. Operation identifiers stay internal and each request has its own callback. `Connection.MaxWriteLength` defaults to 20 bytes on Linux and grows when characteristic discovery reports a larger MTU. An oversized write fails with `ErrPayloadTooLarge` without splitting the message. Classic connections do not provide a profile data channel.
+
+The peripheral role uses BlueZ advertising and GATT managers. A local characteristic belongs to one server from registration until close. Registration, reads, writes and notification delivery require an adapter that supports the corresponding capabilities. Foreground operation has no restoration, background scanning or background notification guarantee.
+
+Headless tests exercise the public contract, including scope disposal and buffer ownership. Linux tests cover BlueZ property conversion and, when an adapter is present, adapter state and powered-off errors. Real central and peripheral interoperability still needs controlled hardware.
+
+## Apple and Android design
+
+The rest of this document describes proposed backends for [#58](https://github.com/nsgo-dev/nsgo/issues/58). Background scanning and connections depend on the Android engine/view lifetime work in [#12](https://github.com/nsgo-dev/nsgo/issues/12).
+
+### Layers
+
+The proposed backends would use three layers.
+
+1. `ble` owns a provider-neutral session and the app-visible state machine. It exposes stable handles for a scan, connection, service, characteristic and subscription, runs callbacks on the engine goroutine and closes handles with their scope.
 2. `internal/driver` carries commands and events as Go values with numeric handles, opaque device IDs, UUIDs and byte payloads. It does not expose CoreBluetooth objects, Android `BluetoothGatt` instances or platform addresses.
 3. A backend owns the platform queue and translates state and errors into driver events. `internal/platform/apple`, which macOS and iOS share, uses `CBCentralManager` and `CBPeripheral`; Android uses `BluetoothLeScanner` and `BluetoothGatt` in the Java runtime, which serializes commands and events through the pipe's encoding (`internal/platform/android/protocol.go`).
 
 Every operation is asynchronous. A backend never blocks the engine goroutine while scanning, connecting, discovering, reading, writing or subscribing. `core` copies the bytes a write takes and gives each value event a slice of its own, so an app may reuse its input after a write returns and keep a value it received. Notifications preserve their arrival order per characteristic; events from different characteristics may interleave.
 
-## Targets
+### Targets
 
 | Target | First scope |
 | --- | --- |
 | iOS, macOS | `internal/platform/apple`; the Info.plist declares `NSBluetoothAlwaysUsageDescription` (`apple.info`) |
 | Android | The Java runtime, with `classes.dex` rebuilt |
-| tvOS, watchOS, Windows, Linux, the web, mini programs | Unavailable, recorded in the [roadmap](../roadmap.md#finish-the-existing-platforms) |
+| tvOS, watchOS, Windows, the web, mini programs | Unavailable, recorded in the [roadmap](../roadmap.md#finish-the-existing-platforms) |
 
-An `Env` flag says the platform has the service, as `Env.CanRecognizeSpeech` does for speech; elsewhere `core` answers availability as unsupported and fails a scan or connection at once, without asking the platform. Windows (`Windows.Devices.Bluetooth`) and Linux (BlueZ over D-Bus) can follow. The web's Web Bluetooth picks one device in the browser's own chooser after a user gesture rather than scanning with the app's filters, so it would need an API of its own; mini programs' Bluetooth is each host's.
+`ble.Supported` reports availability. Windows could use `Windows.Devices.Bluetooth`. The web's Web Bluetooth picks one device in the browser's own chooser after a user gesture rather than scanning with the app's filters, so it would need an API of its own; mini programs' Bluetooth is each host's.
 
 A Mac App Store build is sandboxed and needs `com.apple.security.device.bluetooth`. `sandboxEntitlements` (`cmd/nsgo/macstore.go`) adds only the microphone and camera entitlements from `apple.info`, so the tool should add Bluetooth's where the Info.plist declares `NSBluetoothAlwaysUsageDescription`; until then an app adds it through `macos.entitlements`.
 
-## Identity and handles
+### Identity and handles
 
 The API cannot use a MAC address as its public identity: iOS does not expose one, and Android addresses can change or be restricted. A scan result therefore has a backend-generated device ID, an opaque string the app must not parse, and a display name, advertised service UUIDs, RSSI and connectability.
 
@@ -34,25 +48,21 @@ The device ID lasts across the app's launches where the platform keeps one: on A
 
 Handles are opaque integers owned by one engine and last only for its process. A scan handle ends when stopped or its owner is disposed. A connection handle owns its discovered services and characteristics; closing it cancels pending operations, removes notification subscriptions and disconnects the peripheral. A stale event is ignored after the handle is closed. The backend may report a disconnect and a final error once, then all child handles become invalid.
 
-The final API must choose whether a write or read callback identifies the operation explicitly or whether ordering on a characteristic is sufficient. The driver protocol should carry an operation ID even if the first public API does not expose it, so a late platform callback cannot answer a newer request by mistake.
-
-## Scanning
-
-Scanning takes filters that the app supplies: service UUIDs, manufacturer data and an optional name predicate. The backend does not scan continuously by default. Starting a second scan either replaces the first or returns an error; the final API must choose one behavior and document its power cost.
+### Scanning
 
 Results are coalesced by the backend's device ID and carry the latest RSSI and advertisement data. The core does not infer proximity, deduplicate by name or keep a device alive merely because it was seen. A scan can finish with a normal stop, an unavailable radio, a denied permission or a provider error.
 
 On Apple, the radio's state exists only on a `CBCentralManager`, and creating the first one while the authorization is not determined shows the system's prompt. The backend therefore reads the permission from the class property `CBManager.authorization` without a manager, and creates its manager, with `CBCentralManagerOptionShowPowerAlertKey` false, only once the permission is granted or a scan, connection or permission request asks for it. A new manager starts in `unknown`, a temporary state in which CoreBluetooth ignores a scan, so the backend holds commands until the first state update; it then maps `poweredOff`, `unauthorized` and `unsupported` to stable core errors, and `resetting` fails the pending operations and closes the connections, as the system drops them. On Android, the backend checks the adapter and the runtime permissions before `BluetoothLeScanner.startScan`; it must not request a permission from a background callback.
 
-## GATT operations
+### GATT operations
 
 After connecting, the app asks for service and characteristic discovery. The backend reports the UUID, service type and characteristic properties without exposing platform objects. Reads and writes carry the characteristic handle and bytes. A write says whether it requests a response; the backend rejects a request the characteristic's properties do not allow before calling the platform.
 
 Subscriptions are explicit, and each backend enables them the platform's way. Android calls `setCharacteristicNotification` and writes the client characteristic configuration descriptor (0x2902), choosing indications or notifications as the characteristic allows. Apple cannot write that descriptor: `writeValue:forDescriptor:` refuses it, so the backend calls `setNotifyValue:forCharacteristic:`, which enables notifications whenever the characteristic allows both. The app therefore never requests indications: the core only reports which were enabled. Each value event carries the characteristic handle and a copied byte slice. Unsubscribing is idempotent and is also performed when the connection closes.
 
-Provider-specific limits stay in the backend: maximum write length, prepare-write support, MTU negotiation, retry behavior and descriptor ordering. The core may expose a negotiated maximum later, but it must not silently split an application message into writes without an API that reports boundaries and failure.
+Each backend should report its maximum write size through `Connection.MaxWriteLength` and keep MTU negotiation, retry behavior and descriptor ordering internal.
 
-## Permissions and lifecycle
+### Permissions and lifecycle
 
 The permission is `core.PermissionBluetooth` ([permissions](services.md#permissions)), so the service adds no permission API of its own: `Scope.PermissionStatus` reads it without asking, and `RequestPermission` asks without scanning, through the manager `internal/platform/privacy` already creates on Apple platforms with the power alert off, which the service shares. The API reports the radio's availability separately from the permission and from a scan or connection error. As the other services do, the first scan or connection asks with the system's prompt when the permission is not determined yet, as `TakePhoto` asks for the camera and a speech session for the microphone. A denied permission fails the scan or connection with a permission error and asks no more.
 
@@ -62,15 +72,15 @@ Android 12 and later require the `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` runtim
 
 The first scope runs on today's Android lifetime: each `NsgoView` starts the app's process, and `stop` or the process's end ends it ([embedding](embedding.md)), so a connection lasts no longer than its view's process and the runtime closes its `BluetoothGatt` objects as the process ends. Background work waits for the process/view split of #12: a background owner may continue a connection only after the lifecycle design defines its execution budget, storage for pending events and app restart behavior. Until then the target reports background operation as unavailable rather than starting an unowned process.
 
-## Security and data
+### Security and data
 
-Bluetooth bytes are untrusted input. The API does not decode a characteristic as text, JSON or an image, and it does not treat a device name as authentication. Apps verify their own protocol, pair or bond as the platform requires, enforce message size limits and clear sensitive buffers when their own policy needs it. A package capability for Bluetooth data is distinct from network access; the final access model must decide whether it is one `AccessBluetooth` capability or separate scan and connect grants.
+Bluetooth bytes are untrusted input. The API does not decode a characteristic as text, JSON or an image, and it does not treat a device name as authentication. Apps verify their own protocol, pair or bond as the platform requires, enforce message size limits and clear sensitive buffers when their own policy needs it. The `core.AccessBluetooth` capability is distinct from network access.
 
-## Verification
+### Verification
 
 The implementation is complete only when these checks exist:
 
-- headless `core` tests cover handle ownership, scan filters, coalesced results, connection state, operation IDs, operation cancellation, stale events, subscription cleanup, empty values and byte preservation;
+- headless `ble` tests cover handle ownership, scan filters, coalesced results, connection state, operation IDs, operation cancellation, stale events, subscription cleanup, empty values and byte preservation;
 - `nsgotest` answers from its model: availability, scan results, connections and their failures, read values and notifications, and it records writes, with the permission and its answer in `Permissions` and `PermissionAnswers` as every permission's are; and `examples/gallery` checks a Bluetooth part of its System page with it;
 - Apple tests use fake central and peripheral delegates to cover authorization read without a manager, the `unknown` state before the first update, powered-off state, discovery, read/write ordering, subscriptions through `setNotifyValue:forCharacteristic:` and disconnects;
 - Android tests cover the pipe's encoding of UUIDs, empty values and large payloads, `protocol_test.go` holds the new kinds in `Protocol.java` to the driver's, and a fake scanner and GATT client cover API 31 permissions, the install-time permissions and location-gated scans before it, adapter state, reconnect and cleanup without a device; and

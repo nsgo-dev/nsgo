@@ -3,6 +3,7 @@
 package ble
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 	"time"
@@ -14,23 +15,36 @@ import (
 
 func TestClassicScanResultConversion(t *testing.T) {
 	props := map[string]dbus.Variant{
-		"Address":     dbus.MakeVariant("3C:CA:61:19:A3:7C"),
-		"Name":        dbus.MakeVariant("TECNO SPARK 20"),
+		"Address":     dbus.MakeVariant("12:34:56:78:9A:BC"),
+		"Name":        dbus.MakeVariant("Classic headset"),
 		"RSSI":        dbus.MakeVariant(int16(-51)),
 		"UUIDs":       dbus.MakeVariant([]string{"0000110a-0000-1000-8000-00805f9b34fb", "bad"}),
 		"Class":       dbus.MakeVariant(uint32(0x005a020c)),
 		"Connectable": dbus.MakeVariant(true),
 	}
-	res, ok := classicScanResult(props)
+	res, ok := bluezScanResult(TransportClassic, props)
 	if !ok {
-		t.Fatal("classicScanResult returned !ok")
+		t.Fatal("bluezScanResult returned !ok")
 	}
-	if res.Transport != TransportClassic || res.Name != "TECNO SPARK 20" || res.RSSI != -51 || len(res.ServiceUUIDs) != 1 || !res.Connectable {
-		t.Fatalf("classicScanResult = %+v", res)
+	if res.Transport != TransportClassic || res.Name != "Classic headset" || res.RSSI != -51 || len(res.ServiceUUIDs) != 1 || !res.Connectable {
+		t.Fatalf("bluezScanResult = %+v", res)
 	}
 	mac, err := decodeDeviceID(res.DeviceID)
-	if err != nil || mac != "3C:CA:61:19:A3:7C" {
+	if err != nil || mac != "12:34:56:78:9A:BC" {
 		t.Fatalf("decodeDeviceID(%q) = %q, %v", res.DeviceID, mac, err)
+	}
+}
+
+func TestLEScanResultConversion(t *testing.T) {
+	data := []byte{1, 2}
+	res, ok := bluezScanResult(TransportLE, map[string]dbus.Variant{
+		"Address":          dbus.MakeVariant("12:34:56:78:9A:BC"),
+		"Alias":            dbus.MakeVariant("Heart rate monitor"),
+		"ManufacturerData": dbus.MakeVariant(map[uint16]dbus.Variant{42: dbus.MakeVariant(data)}),
+	})
+	data[0] = 0
+	if !ok || res.Transport != TransportLE || res.Name != "Heart rate monitor" || len(res.ManufacturerData) != 1 || res.ManufacturerData[0].CompanyID != 42 || !bytes.Equal(res.ManufacturerData[0].Data, []byte{1, 2}) {
+		t.Fatalf("LE device = %+v", res)
 	}
 }
 
@@ -54,7 +68,10 @@ func TestLinuxBlueZAdapterState(t *testing.T) {
 	app.PostTest(func() { supported = Supported(root) })
 	app.Settle()
 	if !supported {
-		t.Fatal("Supported = false on Linux with BlueZ")
+		if queryAdapterState(bus) == AdapterUnsupported {
+			t.Skip("BlueZ has no adapter")
+		}
+		t.Fatal("Supported = false on Linux with a BlueZ adapter")
 	}
 	var state AdapterState
 	deadline := time.Now().Add(5 * time.Second)

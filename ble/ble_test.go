@@ -358,6 +358,106 @@ func TestScanPermissionDenied(t *testing.T) {
 	}
 }
 
+func TestDiscoveryDropsLateResultsAfterScopeDisposal(t *testing.T) {
+	var complete func([]serviceInfo, error)
+	app, root := startTest(t, &fakeBackend{
+		supportedFlag: true,
+		connectFn: func(_ DeviceID, _ Transport, _ time.Duration, state func(ConnectionState, error)) (uint64, func() error, error) {
+			state(ConnectionConnected, nil)
+			return 1, nil, nil
+		},
+		servicesFn: func(_ uint64, done func([]serviceInfo, error)) error {
+			complete = done
+			return nil
+		},
+	})
+	var owner *core.Scope
+	app.PostTest(func() {
+		owner = root.Child()
+		conn, err := Connect(owner, "device", ConnectionOptions{})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if err := conn.DiscoverServices(func([]Service, error) {
+			t.Error("discovery callback after owner disposal")
+		}); err != nil {
+			t.Error(err)
+		}
+	})
+	app.Settle()
+	if complete == nil {
+		t.Fatal("discovery did not start")
+	}
+	app.PostTest(owner.Dispose)
+	app.Settle()
+	complete(nil, nil)
+	app.Settle()
+}
+
+func TestScanAndAdvertisementCopyOptions(t *testing.T) {
+	var deliver func(ScanResult)
+	var ad AdvertiseOptions
+	app, root := startTest(t, &fakeBackend{
+		supportedFlag: true,
+		scanFn: func(_ ScanOptions, result func(ScanResult), _ func(error)) (func(), error) {
+			deliver = result
+			return nil, nil
+		},
+		advertiseFn: func(opts AdvertiseOptions, _ func(error)) (func() error, error) {
+			ad = opts
+			return nil, nil
+		},
+	})
+	var received bool
+	id := MustParseUUID("180d")
+	app.PostTest(func() {
+		ids, data, mask := []UUID{id}, []byte{1}, []byte{0xff}
+		_, err := StartScan(root, ScanOptions{Services: ids, ManufacturerData: []ManufacturerFilter{{Data: data, Mask: mask}}}, func(ScanResult) { received = true }, nil)
+		if err != nil {
+			t.Error(err)
+		}
+		_, err = StartAdvertising(root, AdvertiseOptions{ServiceUUIDs: ids, ManufacturerData: []ManufacturerData{{Data: data}}}, nil)
+		if err != nil {
+			t.Error(err)
+		}
+		ids[0], data[0], mask[0] = UUID{}, 2, 0
+	})
+	app.Settle()
+	if deliver == nil || len(ad.ServiceUUIDs) != 1 || len(ad.ManufacturerData) != 1 {
+		t.Fatal("scan or advertisement did not start")
+	}
+	if ad.ServiceUUIDs[0] != id || !bytes.Equal(ad.ManufacturerData[0].Data, []byte{1}) {
+		t.Error("advertisement reused caller buffers")
+	}
+	deliver(ScanResult{ServiceUUIDs: []UUID{id}, ManufacturerData: []ManufacturerData{{Data: []byte{1}}}})
+	app.Settle()
+	if !received {
+		t.Error("scan filters reused caller buffers")
+	}
+}
+
+func TestServerReservesCharacteristicsUntilClosed(t *testing.T) {
+	app, root := startTest(t, &fakeBackend{supportedFlag: true})
+	ch := NewLocalCharacteristic(CharacteristicSpec{UUID: MustParseUUID("2a37"), Properties: PropertyNotify})
+	opts := ServerOptions{Services: []LocalService{{UUID: MustParseUUID("180d"), Characteristics: []*LocalCharacteristic{ch}}}}
+	app.PostTest(func() {
+		srv, err := StartServer(root, opts, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if _, err := StartServer(root, opts, nil); !errors.Is(err, ErrBusy) {
+			t.Errorf("second server with pending characteristic = %v, want ErrBusy", err)
+		}
+		srv.Close()
+		if _, err := StartServer(root, opts, nil); err != nil {
+			t.Errorf("reuse after close: %v", err)
+		}
+	})
+	app.Settle()
+}
+
 func TestConnectionFlowAndGATT(t *testing.T) {
 	var mu sync.Mutex
 	var connCb func(ConnectionState, error)

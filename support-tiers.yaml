@@ -653,6 +653,25 @@ features:
       - docs/architecture/support-tiers.md
     notes: System-level custom keyboard extensions and input methods (iOS keyboard-service, macOS InputMethodKit, Linux IBus).
 
+  bluetooth:
+    tier: experimental
+    blocks_release: false
+    owner: platform-experimental
+    module_boundary: extraction-candidate
+    packages:
+      - ble
+    ci_workflows:
+      - .github/workflows/check.yml
+      - .github/workflows/test.yml
+    ci_gate: Vet the public API across targets and run the backend tests on Linux without a physical adapter.
+    test_gate: Headless scope, permission, discovery, GATT, advertising and server tests plus Linux BlueZ data conversion tests.
+    perf_gate: Hardware discovery and connection latencies have no release-blocking budget.
+    compat_gate: The experimental ble package returns ErrUnsupported on targets without a backend.
+    docs:
+      - docs/architecture/bluetooth.md
+      - docs/public/en/permissions.md
+    notes: Bluetooth Low Energy central and peripheral roles and Classic discovery and connection on Linux.
+
   screen_capture:
     tier: experimental
     blocks_release: false
