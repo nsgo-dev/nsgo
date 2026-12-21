@@ -28,7 +28,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## 반복 재생
 
-`audio.Voice.Loop`는 소리를 반복합니다. 인트로가 있는 곡은 `audio.PlayerOptions.LoopStart`를 설정하고 `SetLoop(true)`를 호출하면 두 번째부터 거기서 시작합니다. 대부분의 플랫폼은 끊김 없이 반복합니다.
+`audio.Voice.Loop`는 소리를 반복합니다. 인트로가 있는 곡은 `audio.PlayerOptions.LoopStart`를 설정하고 `SetLoop(true)`를 호출하면 두 번째부터 거기서 시작합니다. `LoopEnd`는 각 반복을 더 일찍 끝냅니다. 인코더가 끝에 여백을 붙이는 AAC나 MP3 음악의 실제 끝이 그 예입니다. 대부분의 플랫폼은 끊김 없이 반복합니다.
 
 ## 오디오 타이밍
 

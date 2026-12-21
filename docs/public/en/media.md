@@ -39,7 +39,7 @@ On native targets, `stream.Open` from `github.com/nsgo-dev/nsgo/audio/stream` pr
 
 ## Looping audio
 
-`audio.Voice.Loop` repeats a sound. For music with an intro, set `audio.PlayerOptions.LoopStart` and call `SetLoop(true)`: later passes start there. Most platforms loop without a gap.
+`audio.Voice.Loop` repeats a sound. For music with an intro, set `audio.PlayerOptions.LoopStart` and call `SetLoop(true)`: later passes start there. `LoopEnd` ends each pass early, such as at the musical end of AAC or MP3 music, which the encoder pads. Most platforms loop without a gap.
 
 ## Audio timing
 

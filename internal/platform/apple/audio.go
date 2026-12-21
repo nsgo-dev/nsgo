@@ -233,7 +233,7 @@ func (a *Audio) Handle(id uint32, r *driver.AudioRequest) {
 			old.close()
 		}
 		a.players[id] = &audioPlayer{audio: a, id: id, src: r.Source, volume: r.Volume, rate: r.Rate, loop: r.Loop,
-			session: r.Session, interval: max(r.ProgressInterval, 16*time.Millisecond), position: r.Position, loopStart: r.LoopStart}
+			session: r.Session, interval: max(r.ProgressInterval, 16*time.Millisecond), position: r.Position, loopStart: r.LoopStart, loopEnd: r.LoopEnd}
 	case driver.AudioClose:
 		if p := a.players[id]; p != nil {
 			delete(a.players, id)
@@ -1176,6 +1176,7 @@ type audioPlayer struct {
 	looper          objc.ID
 	intro           objc.ID
 	loopStart       time.Duration
+	loopEnd         time.Duration
 	loopBase        uint32
 	seekSerial      uint64
 	seeking         bool
@@ -1484,6 +1485,7 @@ func (p *audioPlayer) check() {
 		if p.audio.mono {
 			p.applyMono()
 		}
+		p.applyLoopEnd()
 		p.prepareNativeLoop()
 		if p.position > 0 {
 			if d > 0 {
@@ -1616,7 +1618,11 @@ func (p *audioPlayer) stopped() {
 	if p.seeking || objc.Send[int](p.player, sel("timeControlStatus")) == waitingToPlay {
 		return
 	}
+	// A loop's pass ends at its loop end, the first pass's end time.
 	at, d := p.now(), p.duration()
+	if p.loop {
+		d = p.loopTo()
+	}
 	if d > 0 && at >= d-50*time.Millisecond {
 		// Should no notification come, it paused just before its end.
 		generation := p.generation

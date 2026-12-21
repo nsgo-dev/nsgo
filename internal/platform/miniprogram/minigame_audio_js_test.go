@@ -466,6 +466,51 @@ func TestMiniGamePlayerLoopsFromLoopStart(t *testing.T) {
 	}
 }
 
+// TestMiniGamePlayerLoopsAtLoopEnd seeks a loop back to LoopStart as it reaches LoopEnd, before the end of the track, which the context's own loop and onEnded know nothing of.
+func TestMiniGamePlayerLoopsAtLoopEnd(t *testing.T) {
+	h := newAudioHarness(t)
+	h.do(1, driver.AudioRequest{Command: driver.AudioOpen, Source: driver.ImageSource{URI: "asset:a.mp3"}, Volume: 1, Rate: 1, Loop: true,
+		LoopEnd: 2 * time.Second, ProgressInterval: 20 * time.Millisecond})
+	h.do(1, driver.AudioRequest{Command: driver.AudioResume})
+	c := h.inner(0)
+	c.Set("duration", 3)
+	c.Call("emit", "Canplay")
+	h.wait(1, driver.AudioPlaying)
+	if c.Get("loop").Bool() {
+		t.Error("the context loops at the end of the track though the loop ends earlier")
+	}
+	// lapped is the first progress report of a lap, waiting up to within for one.
+	lapped := func(within time.Duration) (driver.AudioEvent, bool) {
+		for deadline := time.Now().Add(within); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			h.mu.Lock()
+			for _, e := range h.events {
+				if e.id == 1 && e.Phase == driver.AudioProgress && e.Laps > 0 {
+					h.mu.Unlock()
+					return e.AudioEvent, true
+				}
+			}
+			h.mu.Unlock()
+		}
+		return driver.AudioEvent{}, false
+	}
+	h.mu.Lock()
+	c.Set("currentTime", 1.5)
+	h.mu.Unlock()
+	if e, ok := lapped(200 * time.Millisecond); ok {
+		t.Fatalf("looped before the loop end: %+v", e)
+	}
+	h.mu.Lock()
+	c.Set("currentTime", 2.0)
+	h.mu.Unlock()
+	e, ok := lapped(2 * time.Second)
+	if !ok || e.Laps != 1 || e.Position != 0 {
+		t.Fatalf("at the loop end, reported %+v", e)
+	}
+	if got := calls(c); !slices.Contains(got, "seek 0") || h.count(1, driver.AudioEnded) != 0 {
+		t.Errorf("calls %v", got)
+	}
+}
+
 func TestMiniGameAudioFollowsTheLifecycle(t *testing.T) {
 	h := newAudioHarness(t)
 	h.do(1, loadData(make([]byte, 5)))

@@ -58,6 +58,7 @@ func writeAudio(w *writer, id uint32, r *driver.AudioRequest) {
 		w.u64(uint64(r.ProgressInterval.Milliseconds()))
 		w.u64(uint64(r.Position.Milliseconds()))
 		w.u64(uint64(r.LoopStart.Milliseconds()))
+		w.u64(uint64(r.LoopEnd.Milliseconds()))
 	case driver.AudioSeek:
 		w.u64(uint64(r.Position.Milliseconds()))
 	case driver.AudioSet:

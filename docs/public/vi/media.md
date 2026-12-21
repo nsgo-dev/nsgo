@@ -28,7 +28,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## Âm thanh lặp
 
-`audio.Voice.Loop` lặp lại âm thanh. Với nhạc có đoạn dạo đầu, đặt `audio.PlayerOptions.LoopStart` và gọi `SetLoop(true)`: các lượt sau bắt đầu từ đó. Hầu hết nền tảng lặp không có khoảng ngắt.
+`audio.Voice.Loop` lặp lại âm thanh. Với nhạc có đoạn dạo đầu, đặt `audio.PlayerOptions.LoopStart` và gọi `SetLoop(true)`: các lượt sau bắt đầu từ đó. `LoopEnd` kết thúc mỗi lượt sớm hơn, chẳng hạn ở điểm kết thúc thật của nhạc AAC hoặc MP3 mà bộ mã hóa đã chèn thêm khoảng lặng. Hầu hết nền tảng lặp không có khoảng ngắt.
 
 ## Định thời âm thanh
 

@@ -48,12 +48,12 @@ type AudioPlayer struct {
 	Position, Duration time.Duration
 	Volume, Rate       float32
 	Loop               bool
-	// LoopStart is where playback returns after its first pass.
-	LoopStart time.Duration
-	Loaded    bool
-	Playing   bool
-	Closed    bool
-	id        uint32
+	// LoopStart is where playback returns after its first pass, and LoopEnd where a pass returns to it, the track's end when 0 or outside the loop (driver.AudioLoopEnd).
+	LoopStart, LoopEnd time.Duration
+	Loaded             bool
+	Playing            bool
+	Closed             bool
+	id                 uint32
 	// interval is the time between its progress reports and since the time since the last.
 	interval, since time.Duration
 	seeks, laps     uint32
@@ -151,7 +151,7 @@ func (a *App) audio(id uint32, r driver.AudioRequest) {
 		return
 	case driver.AudioOpen:
 		a.Players = append(a.Players, &AudioPlayer{Source: core.AudioSource{URI: r.Source.URI, Data: r.Source.Data}, Session: r.Session,
-			Position: r.Position, Volume: r.Volume, Rate: r.Rate, Loop: r.Loop, LoopStart: r.LoopStart, interval: r.ProgressInterval, id: id})
+			Position: r.Position, Volume: r.Volume, Rate: r.Rate, Loop: r.Loop, LoopStart: r.LoopStart, LoopEnd: r.LoopEnd, interval: r.ProgressInterval, id: id})
 	}
 	i := slices.IndexFunc(a.Players, func(p *AudioPlayer) bool { return p.id == id })
 	if i < 0 {
@@ -323,15 +323,19 @@ func (a *App) playAudio(d time.Duration) {
 				Data: &driver.AudioEvent{Phase: phase, Position: p.Position, Duration: p.Duration, Seeks: p.seeks, Laps: p.laps}})
 		}
 		p.Position += time.Duration(float64(d) * float64(p.Rate))
-		if p.Duration > 0 && p.Position >= p.Duration {
+		start := driver.AudioLoopStart(p.LoopStart, p.Duration)
+		end := p.Duration
+		if p.Loop {
+			end = driver.AudioLoopEnd(start, p.LoopEnd, p.Duration)
+		}
+		if p.Duration > 0 && p.Position >= end {
 			if !p.Loop {
 				p.Position, p.Playing, p.ended = p.Duration, false, true
 				report(driver.AudioEnded)
 				continue
 			}
-			start := driver.AudioLoopStart(p.LoopStart, p.Duration)
-			repeat := p.Duration - start
-			excess := p.Position - p.Duration
+			repeat := end - start
+			excess := p.Position - end
 			p.laps += 1 + uint32(excess/repeat)
 			p.Position = start + excess%repeat
 		}

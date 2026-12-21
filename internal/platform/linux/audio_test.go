@@ -719,6 +719,49 @@ func TestLinuxAudioPlayerLoopsFromItsStart(t *testing.T) {
 	}
 }
 
+// TestLinuxAudioPlayerLoopsAtItsLoopEnd repeats from LoopStart once a pass reaches LoopEnd, before the end of the track, as music an encoder padded loops at its musical end.
+func TestLinuxAudioPlayerLoopsAtItsLoopEnd(t *testing.T) {
+	_, cx := audioTestWindow(t)
+	const loopStart, loopEnd = 200 * time.Millisecond, 700 * time.Millisecond
+	played, ended := make(chan error, 1), make(chan struct{}, 1)
+	progress := make(chan time.Duration, 256)
+	var p *core.AudioPlayer
+	cx.Post(func() {
+		p = cx.NewAudioPlayer(core.AudioSource{Data: audioTestWAV(1200 * time.Millisecond)}, core.AudioPlayerOptions{
+			LoopStart: loopStart, LoopEnd: loopEnd, ProgressInterval: 50 * time.Millisecond,
+			OnProgress: func(pos, _ time.Duration) { progress <- pos }, OnEnd: func() { ended <- struct{}{} },
+		})
+		p.SetLoop(true)
+		p.Play(func(err error) { played <- err })
+	})
+	defer cx.Post(func() { p.Close() })
+	if err := awaitAudio(t, played); err != nil {
+		t.Fatal(err)
+	}
+	var last time.Duration
+	laps := 0
+	deadline := time.After(6 * time.Second)
+	for laps < 2 {
+		select {
+		case pos := <-progress:
+			if pos > loopEnd {
+				t.Fatalf("the player played on to %v, past its loop end %v", pos, loopEnd)
+			}
+			if pos < last {
+				if pos < loopStart-20*time.Millisecond {
+					t.Fatalf("a repeat started at %v, before the loop start %v", pos, loopStart)
+				}
+				laps++
+			}
+			last = pos
+		case <-ended:
+			t.Fatal("a player looping at its loop end reported completion")
+		case <-deadline:
+			t.Fatalf("the player repeated %d times before the deadline", laps)
+		}
+	}
+}
+
 // audioTestPlayer is the window's only native player.
 func audioTestPlayer(t *testing.T, w *window) (p *linuxPlayer) {
 	t.Helper()

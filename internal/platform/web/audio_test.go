@@ -780,6 +780,71 @@ func TestWebAudioPlayerLoopKeepsPitch(t *testing.T) {
 	a.handle(1, &driver.AudioRequest{Command: driver.AudioClose})
 }
 
+// TestWebAudioPlayerLoopsAtLoopEnd loops a track from 0 to a LoopEnd before its end, as music an encoder padded loops at its musical end: the decoded track's node repeats at LoopEnd, as does the element at a rate other than 1, and a LoopEnd past the track loops at the track's end.
+func TestWebAudioPlayerLoopsAtLoopEnd(t *testing.T) {
+	doc := js.Global().Get("document")
+	var reports []driver.AudioEvent
+	a := newWebAudio(doc, func(e driver.Event) { reports = append(reports, *e.Data.(*driver.AudioEvent)) }, false)
+	defer a.close()
+	const loopEnd = 250 * time.Millisecond
+	open := func(rate float32, end time.Duration) *webAudioPlayer {
+		reports = nil
+		a.handle(1, &driver.AudioRequest{Command: driver.AudioOpen, Volume: 1, Rate: rate, Loop: true, LoopEnd: end,
+			ProgressInterval: 20 * time.Millisecond, Source: driver.ImageSource{Data: audioWAV(400 * time.Millisecond)}})
+		p := a.players[1]
+		a.handle(1, &driver.AudioRequest{Command: driver.AudioPreload})
+		audioWait(t, "the decoded track", func() bool { return p.track.Truthy() && p.loaded })
+		return p
+	}
+	// repeats plays two passes and checks that none went past the loop end by more than within, nor ended.
+	repeats := func(what string, within time.Duration) {
+		t.Helper()
+		audioWait(t, what+" to repeat twice", func() bool {
+			return len(reports) > 0 && reports[len(reports)-1].Laps >= 2
+		})
+		a.handle(1, &driver.AudioRequest{Command: driver.AudioPause})
+		for _, e := range reports {
+			if e.Phase == driver.AudioEnded || e.Phase == driver.AudioFailure {
+				t.Fatalf("%s reported %+v", what, e)
+			}
+			if e.Phase == driver.AudioProgress && e.Position > loopEnd+within {
+				t.Fatalf("%s played on to %s, past its loop end %s", what, e.Position, loopEnd)
+			}
+		}
+		a.handle(1, &driver.AudioRequest{Command: driver.AudioClose})
+	}
+
+	p := open(1, loopEnd)
+	pressAudio(t, doc, a, func() { a.handle(1, &driver.AudioRequest{Command: driver.AudioResume}) })
+	if !p.node.Truthy() {
+		t.Fatal("the looping player did not play its decoded track")
+	}
+	if got := p.node.Get("loopEnd").Float(); math.Abs(got-loopEnd.Seconds()) > 1e-6 {
+		t.Fatalf("the node loops at %v s, want the loop end %v s", got, loopEnd.Seconds())
+	}
+	if got := p.node.Get("loopStart").Float(); got != 0 {
+		t.Fatalf("the node loops from %v s, want 0", got)
+	}
+	repeats("the node", 0)
+
+	// The element keeps the pitch at 1.5, and its own loop knows only the track's end.
+	p = open(1.5, loopEnd)
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioResume})
+	audioWait(t, "the element to play", func() bool { return p.playing })
+	if p.node.Truthy() || !p.el.Truthy() || p.el.Get("loop").Bool() {
+		t.Fatal("the element plays the loop with its own loop, which repeats at the track's end")
+	}
+	repeats("the element", 50*time.Millisecond)
+
+	p = open(1, 2*time.Second)
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioResume})
+	audioWait(t, "the node to play", func() bool { return p.node.Truthy() })
+	if got, want := p.node.Get("loopEnd").Float(), p.track.Get("duration").Float(); got != want {
+		t.Fatalf("a loop end past the track loops at %v s, want the track's end %v s", got, want)
+	}
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioClose})
+}
+
 // TestWebAudioPlayerTrackLengthTimesOut loops a track whose metadata does not load in time through the element instead of waiting for it.
 func TestWebAudioPlayerTrackLengthTimesOut(t *testing.T) {
 	defer func(wait time.Duration) { trackLengthWait = wait }(trackLengthWait)

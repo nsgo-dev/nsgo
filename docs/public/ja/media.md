@@ -28,7 +28,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## ループ再生
 
-`audio.Voice.Loop` は音を繰り返します。イントロのある曲では `audio.PlayerOptions.LoopStart` を設定して `SetLoop(true)` を呼ぶと、2 周目以降はそこから始まります。ほとんどのプラットフォームは途切れずにループします。
+`audio.Voice.Loop` は音を繰り返します。イントロのある曲では `audio.PlayerOptions.LoopStart` を設定して `SetLoop(true)` を呼ぶと、2 周目以降はそこから始まります。`LoopEnd` は各周を早めに終えます。エンコーダーが末尾に無音を足す AAC や MP3 の曲本来の終わりなどに使います。ほとんどのプラットフォームは途切れずにループします。
 
 ## オーディオのタイミング
 

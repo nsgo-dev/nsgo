@@ -11,9 +11,9 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// webAudioPlayer streams in a browser audio element. Its generation guards late play-promise replies after a pause or a fresh element.
+// webAudioPlayer streams in a browser audio element. Its generation guards late play-promise replies after a pause or a fresh element. timer reports its progress, and loopTimer starts an element's loop over at a loop end before the track's end.
 //
-// A looping player decodes its whole track into an AudioBuffer, within driver.MaxGaplessLoopBytes and driver.MaxGaplessLoopDuration, and plays it from an AudioBufferSourceNode, whose loop repeats from the loop start without a gap; once it has the track it plays every pass from it at rate 1. A node's playbackRate shifts the pitch, while the element's keeps it, so at any other rate the element plays, as does a track it cannot decode whole, with the gap of a seek at each repeat.
+// A looping player decodes its whole track into an AudioBuffer, within driver.MaxGaplessLoopBytes and driver.MaxGaplessLoopDuration, and plays it from an AudioBufferSourceNode, whose loop repeats from the loop start to the loop end without a gap; once it has the track it plays every pass from it at rate 1. A node's playbackRate shifts the pitch, while the element's keeps it, so at any other rate the element plays, as does a track it cannot decode whole, with the gap of a seek at each repeat.
 type webAudioPlayer struct {
 	audio                                                   *webAudio
 	id                                                      uint32
@@ -23,12 +23,12 @@ type webAudioPlayer struct {
 	elURL                                                   string
 	objectURL                                               string
 	listeners                                               listeners
-	timer                                                   js.Value
-	tick                                                    js.Func
+	timer, loopTimer                                        js.Value
+	tick, loopTick                                          js.Func
 	volume, rate                                            float32
 	interval                                                time.Duration
 	position, duration                                      time.Duration
-	loopStart                                               time.Duration
+	loopStart, loopEnd                                      time.Duration
 	seeks, laps                                             uint32
 	generation                                              uint64
 	loop, loaded, wanted, playing, buffering, ended, failed bool
@@ -65,6 +65,10 @@ func (p *webAudioPlayer) apply(r *driver.AudioRequest) {
 			return
 		}
 		p.settings()
+		// A loop turned on past its loop end starts over at the loop start, where a node would play on to the track's end.
+		if p.node.Truthy() && p.loop && p.position >= p.loopTo() {
+			p.startNode()
+		}
 	}
 }
 
@@ -144,6 +148,7 @@ func (p *webAudioPlayer) preload() bool {
 		p.buffer(false)
 		if p.wanted {
 			p.startTimer()
+			p.watchLoopEnd()
 		}
 	})
 	p.listen("pause", func() {
@@ -157,16 +162,7 @@ func (p *webAudioPlayer) preload() bool {
 			return
 		}
 		if p.loop {
-			if p.trackPlays() && p.output() {
-				// The track decoded while the element played: it takes over at the loop start.
-				p.laps++
-				p.position = p.loopFrom()
-				p.releaseElement()
-				p.startNode()
-				p.report(driver.AudioProgress)
-				return
-			}
-			p.loopAgain()
+			p.elementLooped()
 			return
 		}
 		p.stopTimer()
@@ -284,25 +280,83 @@ func (p *webAudioPlayer) settings() {
 	if p.el.Truthy() {
 		p.el.Set("volume", p.volume)
 		p.el.Set("playbackRate", p.rate)
-		// The element's own loop is seamless but always restarts at 0, so a loop that starts later restarts from the ended event, as does one the decoded track takes over at the end.
-		p.el.Set("loop", p.loop && p.loopFrom() == 0 && !p.trackPlays())
+		// The element's own loop is seamless but always restarts at 0 from the track's end, so a loop that starts later restarts from the ended event, one that ends earlier from watchLoopEnd, and one the decoded track takes over at its next pass from either.
+		p.el.Set("loop", p.loop && p.loopFrom() == 0 && p.loopTo() == p.duration && !p.trackPlays())
 		if p.loop && p.loaded {
 			p.decodeTrack()
 		}
+		p.watchLoopEnd()
 	}
 	if p.node.Truthy() {
 		p.gain.Get("gain").Set("value", p.volume)
 		p.node.Get("playbackRate").Set("value", p.rate)
-		// The node repeats from the loop start to the end of the track.
+		// The node repeats from the loop start to the loop end, the track's own length when the loop ends there.
 		p.node.Set("loop", p.loop)
 		p.node.Set("loopStart", p.loopFrom().Seconds())
-		p.node.Set("loopEnd", p.track.Get("duration"))
+		if end := p.loopTo(); end < p.duration {
+			p.node.Set("loopEnd", end.Seconds())
+		} else {
+			p.node.Set("loopEnd", p.track.Get("duration"))
+		}
 	}
 }
 
 // loopFrom is where a looping player starts over: LoopStart inside a known duration, else 0.
 func (p *webAudioPlayer) loopFrom() time.Duration {
 	return driver.AudioLoopStart(p.loopStart, p.duration)
+}
+
+// loopTo is where a looping player's pass ends: LoopEnd after the loop start inside a known duration, else the duration.
+func (p *webAudioPlayer) loopTo() time.Duration {
+	return driver.AudioLoopEnd(p.loopFrom(), p.loopEnd, p.duration)
+}
+
+// elementLooped starts a looping element's next pass at the loop start, at the track's end or its loop end. A track that decoded while the element played takes over there.
+func (p *webAudioPlayer) elementLooped() {
+	if p.trackPlays() && p.output() {
+		p.laps++
+		p.position = p.loopFrom()
+		p.releaseElement()
+		p.startNode()
+		p.report(driver.AudioProgress)
+		return
+	}
+	p.loopAgain()
+}
+
+// watchLoopEnd starts a playing element's loop over at a loop end before the track's end, which neither its own loop nor its ended event know: it checks again when the element should reach the loop end at its rate.
+func (p *webAudioPlayer) watchLoopEnd() {
+	p.stopLoopTimer()
+	if !p.el.Truthy() || !p.loop || !p.wanted || !p.loaded || p.el.Get("seeking").Bool() {
+		return
+	}
+	end := p.loopTo()
+	if end >= p.duration {
+		return
+	}
+	// Timers are coarser than a millisecond, so one that wakes within it of the loop end starts the loop over.
+	left := end - mediaTime(p.el.Get("currentTime"))
+	if left <= time.Millisecond {
+		p.elementLooped()
+		return
+	}
+	if !p.loopTick.Truthy() {
+		p.loopTick = js.FuncOf(func(js.Value, []js.Value) any {
+			p.loopTimer = js.Undefined()
+			if !p.failed {
+				p.watchLoopEnd()
+			}
+			return nil
+		})
+	}
+	p.loopTimer = js.Global().Call("setTimeout", p.loopTick, float64(left)/float64(time.Millisecond)/float64(p.rate))
+}
+
+func (p *webAudioPlayer) stopLoopTimer() {
+	if p.loopTimer.Truthy() {
+		js.Global().Call("clearTimeout", p.loopTimer)
+		p.loopTimer = js.Undefined()
+	}
 }
 
 // loopAgain starts a looping player over at its loop start after the element ended, counting the lap. play goes first, since on an ended element it seeks to 0, which the later seek replaces.
@@ -320,6 +374,7 @@ func (p *webAudioPlayer) loopAgain() {
 	}
 	p.el.Set("currentTime", start.Seconds())
 	p.report(driver.AudioProgress)
+	p.watchLoopEnd()
 }
 
 func (p *webAudioPlayer) resume() {
@@ -399,7 +454,7 @@ func (p *webAudioPlayer) startNode() {
 	// The track's length can differ from the element's that played before it, as by an MP3's padding; the node loops at the track's.
 	p.duration = mediaTime(p.track.Get("duration"))
 	from := min(p.position, p.duration)
-	if p.loop && from >= p.duration {
+	if p.loop && from >= p.loopTo() {
 		from = p.loopFrom()
 	}
 	node, gain := a.output.Call("createBufferSource"), a.output.Call("createGain")
@@ -424,18 +479,22 @@ func (p *webAudioPlayer) startNode() {
 	}
 }
 
-// trackPosition is where the playing node is in the track at the output context's time now, and how many times it started over since at: it plays on from the anchor at its rate, then ends at the track's end or wraps back to the loop start.
+// trackPosition is where the playing node is in the track at the output context's time now, and how many times it started over since at: it plays on from the anchor at its rate, then ends at the track's end or wraps from the loop end back to the loop start.
 func (p *webAudioPlayer) trackPosition(now float64) (time.Duration, uint32) {
 	elapsed := max(0, now-p.at) * float64(p.rate)
 	position := p.from + time.Duration(elapsed*float64(time.Second))
-	if position < p.duration {
+	end := p.duration
+	if p.loop {
+		end = p.loopTo()
+	}
+	if position < end {
 		return position, 0
 	}
 	start := p.loopFrom()
-	if !p.loop || p.duration <= start {
+	if !p.loop || end <= start {
 		return p.duration, 0
 	}
-	over, span := position-p.duration, p.duration-start
+	over, span := position-end, end-start
 	return start + over%span, uint32(over/span) + 1
 }
 
@@ -517,6 +576,7 @@ func (p *webAudioPlayer) progress() {
 	}
 	p.readPosition()
 	p.report(driver.AudioProgress)
+	p.watchLoopEnd()
 }
 
 // readPosition reads where the player is. A playing node's position becomes its new anchor, so that its rate and loop can change from there.
@@ -576,6 +636,7 @@ func (p *webAudioPlayer) stopTimer() {
 		js.Global().Call("clearInterval", p.timer)
 		p.timer = js.Undefined()
 	}
+	p.stopLoopTimer()
 }
 
 // release stops the player and frees its element and node; a decoded track stays for the next play.
@@ -586,6 +647,10 @@ func (p *webAudioPlayer) release() {
 	if p.tick.Truthy() {
 		p.tick.Release()
 		p.tick = js.Func{}
+	}
+	if p.loopTick.Truthy() {
+		p.loopTick.Release()
+		p.loopTick = js.Func{}
 	}
 	p.stopNode()
 	p.releaseElement()

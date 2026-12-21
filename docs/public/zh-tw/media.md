@@ -28,7 +28,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## 迴圈播放
 
-`audio.Voice.Loop` 讓音效迴圈。帶前奏的音樂，設定 `audio.PlayerOptions.LoopStart` 並呼叫 `SetLoop(true)`：之後每一遍從那裡開始。大多數平台無縫迴圈。
+`audio.Voice.Loop` 讓音效迴圈。帶前奏的音樂，設定 `audio.PlayerOptions.LoopStart` 並呼叫 `SetLoop(true)`：之後每一遍從那裡開始。`LoopEnd` 讓每一遍提前結束，比如在編碼器補了靜音的 AAC 或 MP3 音樂真正的結尾處。大多數平台無縫迴圈。
 
 ## 音訊定時
 

@@ -22,7 +22,7 @@ type (
 	Voice = core.SoundVoice
 	// Player plays long audio, as a Video without a picture. It loads nothing until Play or Preload; Pause, Seek (clamped to the duration), SetVolume, SetRate and SetLoop are commands in the batch, and a seek while paused or before the duration is known applies once the platform can seek, Play starting from there. Position, Duration (0 until loaded) and State are what core kept from the platform's events, so reading them asks no platform. GTK's Linux player plays at 1×. Close stops it and releases the platform's player, as the owner that made it does as it goes, so a window or an embedded view that closes stops its audio.
 	Player = core.AudioPlayer
-	// PlayerOptions are a Player's callbacks, progress interval, audio session and the position it returns to when looping.
+	// PlayerOptions are a Player's callbacks, progress interval, audio session and the positions a loop returns to and starts over at.
 	PlayerOptions = core.AudioPlayerOptions
 	// PlayerState is where a player is: PlayerIdle to PlayerFailed.
 	PlayerState = core.AudioPlayerState

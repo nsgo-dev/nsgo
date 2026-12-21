@@ -115,6 +115,8 @@ func (s AudioPlayerState) String() string {
 type AudioPlayerOptions struct {
 	// LoopStart is where playback returns when looping is enabled. The first pass starts normally. Zero loops the full track.
 	LoopStart time.Duration
+	// LoopEnd is where a looping player returns to LoopStart, such as the musical end of a track that its encoder padded. Zero, or a value at or before LoopStart or at or past the track's end, loops at the track's end. A player that does not loop plays to the track's end.
+	LoopEnd time.Duration
 	// OnLoad runs once the player knows its duration, 0 for a stream without one.
 	OnLoad func(duration time.Duration)
 	// OnProgress receives the position and the duration every ProgressInterval while the player plays, and once more as it pauses or ends. The position goes back only with a seek or a loop starting over.
@@ -1169,7 +1171,7 @@ func (p *AudioPlayer) open() {
 	p.rt.audioState().syncMono(p.tree)
 	p.rt.audioState().syncOutputDevice(p.tree)
 	p.tree.sendAudio(p.id, driver.AudioRequest{Command: driver.AudioOpen, Source: audioSrc,
-		Volume: p.effectiveVolume(), Rate: p.rate, Loop: p.loop, LoopStart: max(0, p.opts.LoopStart), Session: p.opts.AudioSession, ProgressInterval: p.opts.ProgressInterval,
+		Volume: p.effectiveVolume(), Rate: p.rate, Loop: p.loop, LoopStart: max(0, p.opts.LoopStart), LoopEnd: max(0, p.opts.LoopEnd), Session: p.opts.AudioSession, ProgressInterval: p.opts.ProgressInterval,
 		Position: p.position})
 }
 
@@ -1269,7 +1271,7 @@ func (p *AudioPlayer) SetMuted(muted bool) { p.set(p.volume, p.rate, p.loop, mut
 // SetRate sets the playback speed, from 0.5 to 2; 0 is 1, as Video's, and other values are clamped.
 func (p *AudioPlayer) SetRate(r float32) { p.set(p.volume, audioRate(r), p.loop, p.muted) }
 
-// SetLoop repeats playback from the configured LoopStart at the end, with no OnEnd.
+// SetLoop repeats playback from the configured LoopStart at LoopEnd or the end, with no OnEnd.
 func (p *AudioPlayer) SetLoop(loop bool) { p.set(p.volume, p.rate, loop, p.muted) }
 
 func (p *AudioPlayer) effectiveVolume() float32 {

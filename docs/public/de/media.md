@@ -28,7 +28,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## Audio in Schleife
 
-`audio.Voice.Loop` wiederholt einen Ton. Für Musik mit Intro setze `audio.PlayerOptions.LoopStart` und rufe `SetLoop(true)` auf: Spätere Durchläufe beginnen dort. Die meisten Plattformen schleifen ohne Lücke.
+`audio.Voice.Loop` wiederholt einen Ton. Für Musik mit Intro setze `audio.PlayerOptions.LoopStart` und rufe `SetLoop(true)` auf: Spätere Durchläufe beginnen dort. `LoopEnd` beendet jeden Durchlauf früher, etwa am musikalischen Ende von AAC- oder MP3-Musik, die der Encoder auffüllt. Die meisten Plattformen schleifen ohne Lücke.
 
 ## Audio-Timing
 

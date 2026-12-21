@@ -121,7 +121,7 @@ func (a *webAudio) handle(id uint32, r *driver.AudioRequest) {
 	case driver.AudioOpen:
 		a.closePlayer(id)
 		a.players[id] = &webAudioPlayer{audio: a, id: id, source: r.Source,
-			volume: r.Volume, rate: r.Rate, loop: r.Loop, loopStart: r.LoopStart, interval: r.ProgressInterval, position: r.Position}
+			volume: r.Volume, rate: r.Rate, loop: r.Loop, loopStart: r.LoopStart, loopEnd: r.LoopEnd, interval: r.ProgressInterval, position: r.Position}
 	case driver.AudioClose:
 		a.closePlayer(id)
 	default:

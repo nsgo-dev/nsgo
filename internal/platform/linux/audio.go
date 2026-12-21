@@ -150,7 +150,7 @@ func (w *window) audioCommand(id uint32, req *driver.AudioRequest) {
 		a.unload(id)
 	case driver.AudioOpen:
 		a.players[id] = &linuxPlayer{owner: w, audio: a, id: id, source: req.Source, interval: req.ProgressInterval,
-			volume: req.Volume, loop: req.Loop, loopStart: req.LoopStart, position: req.Position, pendingSeek: req.Position > 0}
+			volume: req.Volume, loop: req.Loop, loopStart: req.LoopStart, loopEnd: req.LoopEnd, position: req.Position, pendingSeek: req.Position > 0}
 		warnAudioRate(req.Rate)
 	case driver.AudioClose:
 		if p := a.players[id]; p != nil {

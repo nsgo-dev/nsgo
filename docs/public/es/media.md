@@ -28,7 +28,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## Audio en bucle
 
-`audio.Voice.Loop` repite un sonido. Para música con introducción, fija `audio.PlayerOptions.LoopStart` y llama a `SetLoop(true)`: las pasadas siguientes empiezan ahí. La mayoría de plataformas repiten sin cortes.
+`audio.Voice.Loop` repite un sonido. Para música con introducción, fija `audio.PlayerOptions.LoopStart` y llama a `SetLoop(true)`: las pasadas siguientes empiezan ahí. `LoopEnd` termina cada pasada antes, como en el final musical de un AAC o MP3, que el codificador rellena con silencio. La mayoría de plataformas repiten sin cortes.
 
 ## Sincronía del audio
 

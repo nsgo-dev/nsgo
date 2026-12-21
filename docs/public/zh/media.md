@@ -33,7 +33,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## 循环播放
 
-`audio.Voice.Loop` 让音效循环。带前奏的音乐，设置 `audio.PlayerOptions.LoopStart` 并调用 `SetLoop(true)`：之后每一遍从那里开始。大多数平台无缝循环。
+`audio.Voice.Loop` 让音效循环。带前奏的音乐，设置 `audio.PlayerOptions.LoopStart` 并调用 `SetLoop(true)`：之后每一遍从那里开始。`LoopEnd` 让每一遍提前结束，比如在编码器补了静音的 AAC 或 MP3 音乐真正的结尾处。大多数平台无缝循环。
 
 ## 音频定时
 

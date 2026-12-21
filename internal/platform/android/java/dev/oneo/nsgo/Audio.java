@@ -475,7 +475,7 @@ final class Audio {
                 float volume = in.readFloat(), rate = in.readFloat();
                 boolean loop = in.readBoolean();
                 int session = in.readUnsignedByte();
-                long interval = in.readLong(), position = in.readLong(), loopStart = in.readLong();
+                long interval = in.readLong(), position = in.readLong(), loopStart = in.readLong(), loopEnd = in.readLong();
                 if (media == null) {
                     playerThread = new HandlerThread("nsgo-audio-player");
                     playerThread.start();
@@ -485,7 +485,7 @@ final class Audio {
                 AudioDeviceInfo preferred = preferredOutputDevice;
                 handler.post(() -> {
                     AudioPlayer p = new AudioPlayer(this, context, handler, owner, id,
-                            source, volume, rate, loop, loopStart, session, interval, position);
+                            source, volume, rate, loop, loopStart, loopEnd, session, interval, position);
                     if (preferred != null) p.setPreferredDevice(preferred);
                     players.put(id, p);
                 });

@@ -15,7 +15,25 @@ func exactAudioTime(d time.Duration) cmTime {
 	return cmTime{Value: d.Nanoseconds(), Timescale: int32(time.Second), Flags: 1}
 }
 
-// prepareNativeLoop appends prepared replicas after the first pass. Its item is already ready, so the looper can read the asset's duration.
+// loopTo is where a loop's pass ends: loopEnd after the loop start inside the track, else the track's end.
+func (p *audioPlayer) loopTo() time.Duration {
+	duration := p.duration()
+	return driver.AudioLoopEnd(driver.AudioLoopStart(p.loopStart, duration), p.loopEnd, duration)
+}
+
+// applyLoopEnd has the first pass of a loop that ends before the track's end end there, as its forward playback end time, after which the native loop's replicas play or reachedEnd seeks back; without the loop it plays to the track's end. The time is set on the intro the queue plays, also one resetLoopQueue makes.
+func (p *audioPlayer) applyLoopEnd() {
+	if p.intro == 0 {
+		return
+	}
+	end := cmTime{} // kCMTimeInvalid: the item's own end
+	if duration := p.duration(); p.loop && duration > 0 && p.loopTo() < duration {
+		end = exactAudioTime(p.loopTo())
+	}
+	p.intro.Send(sel("setForwardPlaybackEndTime:"), end)
+}
+
+// prepareNativeLoop appends prepared replicas after the first pass, each playing from the loop start to the loop end. Its item is already ready, so the looper can read the asset's duration.
 func (p *audioPlayer) prepareNativeLoop() {
 	if !p.loop || p.looper != 0 {
 		return
@@ -27,7 +45,7 @@ func (p *audioPlayer) prepareNativeLoop() {
 		return
 	}
 	start := driver.AudioLoopStart(p.loopStart, duration)
-	loopRange := cmTimeRange{Start: exactAudioTime(start), Duration: exactAudioTime(duration - start)}
+	loopRange := cmTimeRange{Start: exactAudioTime(start), Duration: exactAudioTime(p.loopTo() - start)}
 	const loopItemsFollow = 1 // AVPlayerLooperItemOrderingLoopingItemsFollowExistingItems
 	p.loopBase = p.laps
 	p.looper = class.Send(sel("alloc")).Send(init, p.player, p.item, loopRange, loopItemsFollow)
@@ -52,9 +70,12 @@ func (p *audioPlayer) setLoop(loop bool) {
 		return
 	}
 	if loop {
+		p.applyLoopEnd()
 		p.prepareNativeLoop()
 	} else if p.looper != 0 {
 		p.resetLoopQueue(p.now())
+	} else {
+		p.applyLoopEnd()
 	}
 }
 
@@ -79,6 +100,7 @@ func (p *audioPlayer) resetLoopQueue(position time.Duration) {
 		applyItemMono(intro, true)
 	}
 	p.openQueue(intro)
+	p.applyLoopEnd()
 	p.prepareNativeLoop()
 	p.seekTime(position, true)
 }

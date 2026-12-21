@@ -28,8 +28,8 @@ final class AudioPlayer {
     private final AudioAttributes attributes;
     private final int session;
     private final long interval;
-    /** loopStart is where a loop starts over once a pass ends, in milliseconds. */
-    private final long loopStart;
+    /** loopStart is where a loop starts over once a pass ends, at loopEnd or the end of the track (driver.AudioLoopEnd), in milliseconds. */
+    private final long loopStart, loopEnd;
     private String source;
     private String sourceError = "", sourceMessage = "";
     private MediaPlayer player;
@@ -44,6 +44,7 @@ final class AudioPlayer {
     private boolean holdsCommMode;
     private AudioDeviceInfo preferredDevice;
     private final Runnable progress = this::progress;
+    private final Runnable loopEndCheck = this::loopEndCheck;
     private final Runnable timeout = () -> fail(
             AudioSource.remote(source) ? "network" : "failed", "audio preparation timed out");
     private final BroadcastReceiver route = new BroadcastReceiver() {
@@ -56,7 +57,7 @@ final class AudioPlayer {
     };
 
     AudioPlayer(Audio audio, Context context, Handler media, int owner, int id, String source,
-            float volume, float rate, boolean loop, long loopStart, int session, long interval, long position) {
+            float volume, float rate, boolean loop, long loopStart, long loopEnd, int session, long interval, long position) {
         this.audio = audio;
         this.context = context;
         this.media = media;
@@ -67,6 +68,7 @@ final class AudioPlayer {
         this.rate = rate;
         this.loop = loop;
         this.loopStart = Math.max(0, loopStart);
+        this.loopEnd = Math.max(0, loopEnd);
         this.session = session;
         this.interval = Math.max(16, interval);
         this.position = position;
@@ -210,6 +212,7 @@ final class AudioPlayer {
                 report(Audio.PLAYING, false);
                 scheduleProgress();
             }
+            scheduleLoopEnd();
         } catch (RuntimeException e) {
             fail("failed", e.toString());
         }
@@ -293,6 +296,7 @@ final class AudioPlayer {
         try {
             player.setVolume(volume, volume);
             if (playing) applyRate();
+            scheduleLoopEnd();
         } catch (RuntimeException e) {
             fail("failed", e.toString());
         }
@@ -308,13 +312,14 @@ final class AudioPlayer {
         if (loop) {
             try {
                 // A loop starts over at its LoopStart, within the track (driver.AudioLoopStart), with the short gap of a seek.
-                position = loopStart < duration ? loopStart : 0;
+                position = loopFrom();
                 laps++;
                 if (position > 0) p.seekTo((int) position);
                 p.start();
                 applyRate();
                 report(Audio.PROGRESS, false);
                 scheduleProgress();
+                scheduleLoopEnd();
             } catch (RuntimeException e) {
                 fail("failed", e.toString());
             }
@@ -331,6 +336,42 @@ final class AudioPlayer {
     private void scheduleProgress() {
         media.removeCallbacks(progress);
         media.postDelayed(progress, interval);
+    }
+
+    /** loopFrom is where a loop starts over: loopStart inside the track, else 0 (driver.AudioLoopStart). */
+    private long loopFrom() {
+        return loopStart < duration ? loopStart : 0;
+    }
+
+    /** loopTo is where a loop's pass ends: loopEnd after loopFrom inside the track, else the track's end (driver.AudioLoopEnd). */
+    private long loopTo() {
+        return loopEnd <= loopFrom() || loopEnd >= duration ? duration : loopEnd;
+    }
+
+    /** scheduleLoopEnd wakes a playing loop as it should reach a loop end before the track's end, which MediaPlayer plays past, at its rate. */
+    private void scheduleLoopEnd() {
+        media.removeCallbacks(loopEndCheck);
+        if (!playing || !loop || seeking || pendingSeek || loopTo() >= duration) return;
+        long left = loopTo() - Math.max(0, player.getCurrentPosition());
+        media.postDelayed(loopEndCheck, Math.max(1, (long) (left / Math.max(rate, 0.5f))));
+    }
+
+    /** loopEndCheck starts a loop over at its loop end before the track's end, with the short gap of a seek, as at the track's end. */
+    private void loopEndCheck() {
+        if (!playing || !loop || seeking || pendingSeek || loopTo() >= duration) return;
+        try {
+            if (player.getCurrentPosition() < loopTo() - 1) {
+                scheduleLoopEnd();
+                return;
+            }
+            laps++;
+            position = loopFrom();
+            pendingSeek = true;
+            applySeek();
+            report(Audio.PROGRESS, false);
+        } catch (RuntimeException e) {
+            fail("failed", e.toString());
+        }
     }
 
     private void progress() {
@@ -387,6 +428,7 @@ final class AudioPlayer {
 
     private void releaseOutput(boolean abandonFocus) {
         media.removeCallbacks(progress);
+        media.removeCallbacks(loopEndCheck);
         if (abandonFocus && focus != null) {
             AudioManager manager = context.getSystemService(AudioManager.class);
             if (manager != null) manager.abandonAudioFocusRequest(focus);

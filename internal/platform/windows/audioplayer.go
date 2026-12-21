@@ -46,8 +46,10 @@ type winAudioPlayer struct {
 	seeks, laps         uint32
 	position, duration  time.Duration
 	interval            time.Duration
-	// loopStart is where a loop starts over once the first pass ends.
-	loopStart time.Duration
+	// loopStart is where a loop starts over once a pass ends, at loopEnd or the end of the track (driver.AudioLoopEnd).
+	loopStart, loopEnd time.Duration
+	// ticked is when the ticker last reported progress.
+	ticked time.Time
 	// downmix is the engine's audio effect that mixes it down to mono while the surface's output is.
 	downmix *monoTransform
 }
@@ -72,6 +74,10 @@ func (p *winAudioPlayer) apply(r *driver.AudioRequest) {
 	case driver.AudioSet:
 		p.volume, p.rate, p.loop = r.Volume, r.Rate, r.Loop
 		p.applySettings()
+		// A new rate or loop moves when a loop end comes.
+		if p.ticker != nil {
+			p.tickLater()
+		}
 	}
 }
 
@@ -341,10 +347,11 @@ func (p *winAudioPlayer) notified(event uint32, param1, param2 uintptr) {
 		}
 	case mediaPlaying:
 		if p.wanted && p.playSent {
-			if !p.playing {
+			starts := !p.playing
+			p.playing = true
+			if starts {
 				p.tickLater()
 			}
-			p.playing = true
 			p.report(driver.AudioEvent{Phase: driver.AudioPlaying})
 		}
 		p.setBuffering(false)
@@ -358,6 +365,10 @@ func (p *winAudioPlayer) notified(event uint32, param1, param2 uintptr) {
 		if p.seeking && !p.media.isTrue(meIsSeeking) {
 			p.seeking = false
 			p.reportPosition(driver.AudioProgress)
+			// The ticker waits for the loop end from the new position.
+			if p.ticker != nil {
+				p.tickLater()
+			}
 		}
 	case mediaEnded:
 		if p.wanted && p.media.isTrue(meIsEnded) {
@@ -387,7 +398,7 @@ func (p *winAudioPlayer) finished() {
 	if p.loop {
 		// A loop starts over at its LoopStart, with the short gap of a seek.
 		p.laps++
-		p.ended, p.seekQueued, p.position = false, true, driver.AudioLoopStart(p.loopStart, p.duration)
+		p.ended, p.seekQueued, p.position = false, true, p.loopFrom()
 		p.seek()
 		p.start()
 		return
@@ -396,18 +407,46 @@ func (p *winAudioPlayer) finished() {
 	p.report(driver.AudioEvent{Phase: driver.AudioEnded})
 }
 
+// loopFrom is where a looping player starts over: loopStart inside a known duration, else 0.
+func (p *winAudioPlayer) loopFrom() time.Duration {
+	return driver.AudioLoopStart(p.loopStart, p.duration)
+}
+
+// untilLoopEnd is how long a playing loop takes at its rate to reach a loop end before the track's end, which Media Foundation plays past, and whether it has one.
+func (p *winAudioPlayer) untilLoopEnd() (time.Duration, bool) {
+	end := driver.AudioLoopEnd(p.loopFrom(), p.loopEnd, p.duration)
+	if !p.loop || !p.playing || end >= p.duration || p.seekQueued || p.seeking {
+		return 0, false
+	}
+	position := max(0, seconds(finite(p.media.getDouble(meGetCurrentTime))))
+	return time.Duration(float64(end-position) / float64(max(p.rate, 0.5))), true
+}
+
+// tickLater reports progress every interval and wakes at a loop end before the track's end to start the loop over there, with the short gap of a seek, as at the track's end.
 func (p *winAudioPlayer) tickLater() {
-	interval := p.interval
-	if interval <= 0 {
+	p.stopTicker()
+	interval := max(p.interval, 16*time.Millisecond)
+	if p.interval <= 0 {
 		interval = 250 * time.Millisecond
 	}
+	delay := interval
+	if left, ok := p.untilLoopEnd(); ok {
+		delay = max(min(delay, left), time.Millisecond)
+	}
 	var timer *time.Timer
-	timer = time.AfterFunc(max(interval, 16*time.Millisecond), func() {
+	timer = time.AfterFunc(delay, func() {
 		p.a.w.post(func() {
 			if p.ticker != timer {
 				return
 			}
-			p.reportPosition(driver.AudioProgress)
+			if left, ok := p.untilLoopEnd(); ok && left <= time.Millisecond {
+				p.laps++
+				p.seekQueued, p.position = true, p.loopFrom()
+				p.seek()
+			} else if now := time.Now(); now.Sub(p.ticked) >= interval-time.Millisecond {
+				p.ticked = now
+				p.reportPosition(driver.AudioProgress)
+			}
 			p.tickLater()
 		})
 	})

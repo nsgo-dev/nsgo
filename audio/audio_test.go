@@ -210,6 +210,59 @@ func TestAPlayerLoopsFromAfterItsIntro(t *testing.T) {
 	}
 }
 
+// A loop with an end starts over at LoopStart there, before the padded end of the track; one that ends outside the loop plays to the track's end.
+func TestAPlayerLoopsAtItsLoopEnd(t *testing.T) {
+	const start, end = 200 * time.Millisecond, 700 * time.Millisecond
+	for _, c := range []struct {
+		name              string
+		loopEnd, position time.Duration
+		laps              int
+	}{
+		// 1.2 s is the first pass to 700 ms, a 500 ms pass back from 200 ms, and 0 more: 200 ms in the third pass.
+		{"before the track's end", end, start, 2},
+		// Zero, at or before LoopStart, or at or past the track's end, loops at the track's 1 s end: 200 ms past it, 400 ms into the second pass.
+		{"zero", 0, start + 200*time.Millisecond, 1},
+		{"at the loop start", start, start + 200*time.Millisecond, 1},
+		{"before the loop start", start / 2, start + 200*time.Millisecond, 1},
+		{"at the track's end", time.Second, start + 200*time.Millisecond, 1},
+		{"past the track's end", 2 * time.Second, start + 200*time.Millisecond, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var player *audio.Player
+			var laps int
+			var last time.Duration
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				player = audio.NewPlayer(cx, audio.Source{URI: "asset:music.m4a"}, audio.PlayerOptions{
+					LoopStart: start, LoopEnd: c.loopEnd, ProgressInterval: 20 * time.Millisecond,
+					OnProgress: func(position, _ time.Duration) {
+						if position < last {
+							laps++
+						}
+						last = position
+					},
+				})
+				player.SetLoop(true)
+				player.Play(nil)
+				return core.View{}
+			}, playsAudio, func(a *nsgotest.App) {
+				a.AudioDurations = map[string]time.Duration{"asset:music.m4a": time.Second}
+			})
+			if p := app.Players[0]; p.LoopEnd != c.loopEnd {
+				t.Fatalf("the platform's player has LoopEnd %s, want %s", p.LoopEnd, c.loopEnd)
+			}
+			for range 60 {
+				app.Advance(20 * time.Millisecond)
+				if player.Position() > end && c.loopEnd == end {
+					t.Fatalf("the loop played on to %s, past its end %s", player.Position(), end)
+				}
+			}
+			if got := app.Players[0].Position; got < c.position-time.Millisecond || got > c.position+time.Millisecond || laps != c.laps {
+				t.Fatalf("after 1.2 s, position %s after %d laps, want %s after %d", got, laps, c.position, c.laps)
+			}
+		})
+	}
+}
+
 func TestAPlayerTheBrowserRefuses(t *testing.T) {
 	var player *audio.Player
 	var errs []error

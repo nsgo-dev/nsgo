@@ -2,7 +2,7 @@
 
 package linux
 
-// GtkMediaFile loops with a seek at the end of the track, which drops the output for a moment. A looping player decodes its whole track instead, within driver.MaxGaplessLoopBytes and driver.MaxGaplessLoopDuration, and plays it through the sound mixer, queuing sample-contiguous pieces that wrap from the end of the track to the loop start; once it has the track it plays every pass from it. A track over those limits streams through a decoder of its own instead (audiostream.go), and one GStreamer cannot read at all loops through GtkMediaFile.
+// GtkMediaFile loops with a seek at the end of the track, which drops the output for a moment. A looping player decodes its whole track instead, within driver.MaxGaplessLoopBytes and driver.MaxGaplessLoopDuration, and plays it through the sound mixer, queuing sample-contiguous pieces that wrap from the loop end, the end of the track unless LoopEnd comes before it, to the loop start; once it has the track it plays every pass from it. A track over those limits streams through a decoder of its own instead (audiostream.go), and one GStreamer cannot read at all loops through GtkMediaFile.
 
 import (
 	"context"
@@ -127,12 +127,21 @@ func trackTime(n int64) time.Duration {
 	return time.Duration(n * int64(time.Second) / soundRate)
 }
 
-// fill queues the track from v.next until soundLoopAhead past now, wrapping to loopFrom at the end while loop, or queuing the end of the stream otherwise. A streamed track may have no frames ready yet, as after its seek back to the loop start: the voice queues them on a later tick, from what it already queued.
-func (v *trackVoice) fill(now time.Time, track trackFrames, loop bool, loopFrom func() int) bool {
+// fill queues the track from v.next until soundLoopAhead past now, wrapping to loopFrom at loopEnd, or at the end of the track when loopEnd is -1, while loop, or queuing the end of the stream otherwise. A streamed track may have no frames ready yet, as after its seek back to the loop start: the voice queues them on a later tick, from what it already queued.
+func (v *trackVoice) fill(now time.Time, track trackFrames, loop bool, loopFrom, loopEnd func() int) bool {
 	for !v.eos && trackTime(v.queued) < now.Sub(v.started)+soundLoopAhead {
-		pcm, end, ok := track.frames(v.next, trackPiece)
-		if !ok {
-			return false
+		n, end := trackPiece, false
+		if loop {
+			if to := loopEnd(); to >= 0 {
+				n, end = min(n, to-v.next), v.next >= to
+			}
+		}
+		var pcm []byte
+		if !end {
+			var ok bool
+			if pcm, end, ok = track.frames(v.next, n); !ok {
+				return false
+			}
 		}
 		if end {
 			if !loop {
@@ -146,7 +155,7 @@ func (v *trackVoice) fill(now time.Time, track trackFrames, loop bool, loopFrom 
 			v.next, v.lap = loopFrom(), true
 			continue
 		}
-		n := len(pcm) / soundFrameBytes
+		n = len(pcm) / soundFrameBytes
 		if n == 0 {
 			return true
 		}
@@ -361,7 +370,7 @@ func (p *linuxPlayer) startTrack() {
 	// The track's length can differ from the stream's that played before it; the voice wraps at the track's.
 	p.duration = p.trackDuration()
 	from := p.clampPosition(p.position)
-	if p.loop && p.duration > 0 && from >= p.duration {
+	if p.loop && p.duration > 0 && from >= p.loopTo() {
 		from = p.loopFrom()
 	}
 	v.next = int(int64(from) * soundRate / int64(time.Second))
@@ -385,13 +394,17 @@ func (p *linuxPlayer) trackDuration() time.Duration {
 	return p.duration
 }
 
-// feed queues the voice ahead of its playback. The loop start is read at the wrap, as a streamed track may learn its length only at its end.
+// feed queues the voice ahead of its playback. The loop start and end are read as it queues, as a streamed track may learn its length only at its end.
 func (p *linuxPlayer) feed(now time.Time) bool {
 	loopFrom := func() int {
 		p.duration = p.trackDuration()
 		return int(int64(p.loopFrom()) * soundRate / int64(time.Second))
 	}
-	if !p.voice.fill(now, p.track, p.loop, loopFrom) {
+	loopEnd := func() int {
+		p.duration = p.trackDuration()
+		return p.loopEndFrame()
+	}
+	if !p.voice.fill(now, p.track, p.loop, loopFrom, loopEnd) {
 		p.fail(driver.AudioFailed, "GStreamer did not play the player's audio")
 		return false
 	}

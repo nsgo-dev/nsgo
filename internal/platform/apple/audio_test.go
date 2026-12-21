@@ -741,6 +741,42 @@ func TestAPlayerQueuesLoopsAfterTheIntro(t *testing.T) {
 	ta.wait(1, driver.AudioEnded, 3*time.Second, nil)
 }
 
+// TestAPlayerLoopsAtItsLoopEnd repeats from LoopStart once a pass reaches LoopEnd, before the end of the track, in the native queue's first pass and its replicas, and plays to the track's end once the loop is off.
+func TestAPlayerLoopsAtItsLoopEnd(t *testing.T) {
+	ta := newTestAudio(t)
+	const start, end = 200 * time.Millisecond, 500 * time.Millisecond
+	ta.send(1, driver.AudioRequest{Command: driver.AudioOpen, Source: driver.ImageSource{Data: wav(time.Second)},
+		Loop: true, LoopStart: start, LoopEnd: end, Volume: 0.01, Rate: 1, ProgressInterval: 20 * time.Millisecond})
+	ta.send(1, driver.AudioRequest{Command: driver.AudioResume})
+	ta.wait(1, driver.AudioPlaying, 5*time.Second, nil)
+	var last time.Duration
+	var laps uint32
+	for deadline := time.Now().Add(5 * time.Second); laps < 2; {
+		if time.Now().After(deadline) {
+			t.Fatalf("the player repeated %d times before the deadline", laps)
+		}
+		e := ta.wait(1, driver.AudioProgress, time.Second, func(event driver.AudioEvent) {
+			if event.Phase == driver.AudioEnded || event.Phase == driver.AudioFailure {
+				t.Fatalf("a player looping at its loop end reported %+v", event)
+			}
+		})
+		// The time observer reports at 20 ms, so a pass may be seen just past its end before the next starts.
+		if e.Position > end+30*time.Millisecond {
+			t.Fatalf("the player played on to %v, past its loop end %v", e.Position, end)
+		}
+		if e.Position < last {
+			if e.Position < start-20*time.Millisecond {
+				t.Fatalf("a repeat started at %v, before the loop start %v", e.Position, start)
+			}
+			laps++
+		}
+		last = e.Position
+	}
+	ta.send(1, driver.AudioRequest{Command: driver.AudioSet, Volume: 0.01, Rate: 1})
+	ta.wait(1, driver.AudioEnded, 3*time.Second, nil)
+	ta.send(1, driver.AudioRequest{Command: driver.AudioClose})
+}
+
 func TestAPlayerSeeksBeforeItLoads(t *testing.T) {
 	ta := newTestAudio(t)
 	ta.send(1, driver.AudioRequest{Command: driver.AudioOpen, Source: driver.ImageSource{Data: wav(time.Second)}, Volume: 0.01, Rate: 1,

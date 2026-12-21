@@ -39,10 +39,10 @@ type linuxPlayer struct {
 	decoding                    context.CancelFunc
 	noTrack, loadWanted, opened bool
 
-	volume    float32
-	loop      bool
-	loopStart time.Duration
-	interval  time.Duration
+	volume             float32
+	loop               bool
+	loopStart, loopEnd time.Duration
+	interval           time.Duration
 
 	loading, loaded, wanted, playing, ended, buffering, closed bool
 	loadDeadline, lastProgress                                 time.Time
@@ -144,8 +144,8 @@ func (p *linuxPlayer) command(req *driver.AudioRequest) {
 		warnAudioRate(req.Rate)
 		if v := p.voice; v != nil {
 			v.setVolume(p.volume)
-			// What the voice queued past now no longer follows the loop: a lap it should not play, or the end of a track it should repeat.
-			if looped && (p.loop && v.eos || !p.loop && v.lapAhead()) {
+			// What the voice queued past now no longer follows the loop: a lap it should not play, or the end of a track, or what follows a loop end, it should repeat.
+			if end := p.loopEndFrame(); looped && (p.loop && (v.eos || end >= 0 && v.next > end) || !p.loop && v.lapAhead()) {
 				p.startTrack()
 			}
 		}
@@ -173,6 +173,19 @@ func (p *linuxPlayer) setStreamLoop() {}
 // loopFrom is where a looping player starts over: loopStart inside a known duration, else 0.
 func (p *linuxPlayer) loopFrom() time.Duration {
 	return driver.AudioLoopStart(p.loopStart, p.duration)
+}
+
+// loopTo is where a looping player's pass ends: loopEnd after the loop start inside a known duration, else the duration.
+func (p *linuxPlayer) loopTo() time.Duration {
+	return driver.AudioLoopEnd(p.loopFrom(), p.loopEnd, p.duration)
+}
+
+// loopEndFrame is the track's frame where a looping player's pass ends before the end of the track, or -1 when it ends at the end of the track.
+func (p *linuxPlayer) loopEndFrame() int {
+	if end := p.loopTo(); end < p.duration {
+		return int(int64(end) * soundRate / int64(time.Second))
+	}
+	return -1
 }
 
 // loopAgain seeks an ended player to its loop start and plays on, counting the lap, as tick plays again once the seek lands; a stream that cannot seek ends instead.
@@ -411,6 +424,10 @@ func (p *linuxPlayer) tick(now time.Time) bool {
 	}
 	if !p.playing {
 		return p.seeking
+	}
+	// A loop that ends before the end of the track starts over once the stream reaches its loop end, which posts no end of stream.
+	if p.loop && !p.streamEnded && (p.streamSeekable || p.track != nil) && p.loopTo() < p.duration && p.timestamp() >= p.loopTo() {
+		p.streamEnded = true
 	}
 	if p.streamEnded {
 		if p.loop && p.track != nil {

@@ -28,7 +28,7 @@ audio.LoadSound(cx, audio.Source{URI: "asset:sounds/click.wav"}, func(click *aud
 
 ## Audio berulang
 
-`audio.Voice.Loop` mengulang suara. Untuk musik dengan intro, atur `audio.PlayerOptions.LoopStart` dan panggil `SetLoop(true)`: putaran berikutnya dimulai dari sana. Sebagian besar platform mengulang tanpa jeda.
+`audio.Voice.Loop` mengulang suara. Untuk musik dengan intro, atur `audio.PlayerOptions.LoopStart` dan panggil `SetLoop(true)`: putaran berikutnya dimulai dari sana. `LoopEnd` mengakhiri setiap putaran lebih awal, misalnya di akhir musik AAC atau MP3 yang diberi bantalan oleh encoder. Sebagian besar platform mengulang tanpa jeda.
 
 ## Timing audio
 

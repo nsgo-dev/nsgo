@@ -180,7 +180,7 @@ func (a *gameAudio) handle(id uint32, r *driver.AudioRequest) {
 	case driver.AudioOpen:
 		a.closePlayer(id)
 		p := &gamePlayer{audio: a, id: id, source: r.Source, volume: r.Volume, rate: r.Rate, loop: r.Loop,
-			loopStart: r.LoopStart, interval: r.ProgressInterval, position: r.Position, session: r.Session}
+			loopStart: r.LoopStart, loopEnd: r.LoopEnd, interval: r.ProgressInterval, position: r.Position, session: r.Session}
 		a.players[id] = p
 		p.awaitAsset()
 	case driver.AudioClose:
