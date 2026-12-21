@@ -319,8 +319,9 @@ func TestUIAppLinks(t *testing.T) {
 }
 
 // TestCLDRTablesLinkOnUse verifies that each CLDR table links only into
-// an app that formats with it: dates, units, relative times and lists
-// each reach their own table alone, and none links golang.org/x/text.
+// an app that formats or collates with it: dates, units, relative times,
+// lists and collation's decompositions each reach their own table alone,
+// and none links golang.org/x/text.
 func TestCLDRTablesLinkOnUse(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
@@ -332,6 +333,7 @@ func TestCLDRTablesLinkOnUse(t *testing.T) {
 		"i18nunit":     cldr + "unitTable",
 		"i18nrelative": cldr + "relativeTable",
 		"i18nlist":     cldr + "listTable",
+		"i18ncollate":  cldr + "decompRunes",
 	}
 	for tag := range tables {
 		t.Run(tag, func(t *testing.T) {
