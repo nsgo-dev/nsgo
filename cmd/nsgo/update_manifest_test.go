@@ -305,6 +305,10 @@ func TestSignUpdates(t *testing.T) {
 	run("requires a desktop target", "-o", commands, "-version", "1.0.0", "android_arm64:binary="+filepath.Join(dir, "app.deb"))
 	run("", "-o", commands, "-version", "1.0.0", "-app", "dev.example.helper", "linux_x64:binary="+filepath.Join(dir, "app.deb"), "windows_x64:binary="+filepath.Join(dir, "App Portable.exe"), "macos_arm64:binary="+filepath.Join(dir, "sub", "app.dmg"))
 	signed := readRelease(t, commands)
+	if signed.App != "dev.example.helper" {
+		t.Fatalf("wrong component ID %q", signed.App)
+	}
+	run("is the manifest of", "-o", commands, "-app", "dev.example.other")
 	if err := signed.Verify(ed.Public()); err != nil {
 		t.Fatal(err)
 	}
