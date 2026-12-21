@@ -10,7 +10,8 @@ import (
 
 // The render layer is a web view, so a view's style is its inline CSS,
 // written as the web backend's classes are: background, border, corners,
-// shadows, gradients, filters, transforms, transitions and clipping.
+// shadows, gradients, filters, transforms, transitions, clipping and clip
+// paths.
 
 // css builds declarations.
 type css struct{ strings.Builder }
@@ -70,6 +71,13 @@ func viewCSS(v *view, parent *view) string {
 		if f := webstyle.Filter(e.BackdropFilters); f != "" {
 			c.add("backdrop-filter", f)
 			c.add("-webkit-backdrop-filter", f)
+		}
+		// The clip path cuts what the view draws after its filters; CSS
+		// moves it in the transition, and its filter only toward a lone
+		// blur or none (webstyle.ViewTransition).
+		if p := webstyle.ClipPath(e.ClipPath); p != "" {
+			c.add("clip-path", p)
+			c.add("-webkit-clip-path", p)
 		}
 		if e.Mask != nil {
 			m := webstyle.Gradient(e.Mask, v.frame.Size)

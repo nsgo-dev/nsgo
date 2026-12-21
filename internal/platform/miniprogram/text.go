@@ -458,30 +458,34 @@ type line struct {
 	segments []segment
 	width    driver.Points
 	trimmed  driver.Points
-	para     int // paragraph index in prepared.paragraphs
-	start    int // its first byte
-	end      int // past its last
-	cut      bool
+	// lead is how far the line starts in from its leading edge: its
+	// paragraph's indent on the first line, past which width counts.
+	lead  driver.Points
+	para  int // paragraph index in prepared.paragraphs
+	start int // its first byte
+	end   int // past its last
+	cut   bool
 }
 
 // lines breaks the text at maxWidth (Auto: only at line breaks), with
 // the line limit applied; cut marks a last line that lost what followed.
 func (p *prepared) lines(maxWidth driver.Points) []line {
 	limit := !maxWidth.IsAuto()
+	indent := max(p.t.Style.Indent, 0)
 	var out []line
 	for k, pieces := range p.paragraphs {
-		ln := line{para: k, start: p.starts[k], end: p.starts[k]}
+		ln := line{para: k, start: p.starts[k], end: p.starts[k], lead: indent}
 		push := func() {
 			out = append(out, ln)
 			ln = line{para: k, start: ln.end, end: ln.end}
 		}
 		for _, pc := range pieces {
-			if limit && len(ln.segments) > 0 && ln.width+pc.trimmed > maxWidth+0.01 {
+			if limit && len(ln.segments) > 0 && ln.lead+ln.width+pc.trimmed > maxWidth+0.01 {
 				push()
 			}
 			// A piece wider than the line breaks between its characters.
-			if limit && len(ln.segments) == 0 && pc.trimmed > maxWidth+0.01 {
-				for _, part := range p.split(pc, maxWidth) {
+			if limit && len(ln.segments) == 0 && ln.lead+pc.trimmed > maxWidth+0.01 {
+				for _, part := range p.split(pc, maxWidth-ln.lead, maxWidth) {
 					if len(ln.segments) > 0 {
 						push()
 					}
@@ -513,13 +517,20 @@ func (ln *line) add(pc piece) {
 	ln.end = pc.segments[len(pc.segments)-1].end
 }
 
-// split cuts pc into pieces that fit maxWidth, at least a character each.
-func (p *prepared) split(pc piece, maxWidth driver.Points) []piece {
+// split cuts pc into pieces that fit maxWidth, the first first, at least
+// a character each.
+func (p *prepared) split(pc piece, first, maxWidth driver.Points) []piece {
 	var out []piece
 	var cur piece
+	room := func() driver.Points {
+		if len(out) == 0 {
+			return first
+		}
+		return maxWidth
+	}
 	for _, sg := range pc.segments {
 		if sg.attachment >= 0 {
-			if len(cur.segments) > 0 && cur.width+sg.width > maxWidth {
+			if len(cur.segments) > 0 && cur.width+sg.width > room() {
 				out, cur = append(out, cur), piece{}
 			}
 			cur.segments = append(cur.segments, sg)
@@ -531,7 +542,7 @@ func (p *prepared) split(pc piece, maxWidth driver.Points) []piece {
 		for i := sg.start; i < sg.end; {
 			_, n := utf8.DecodeRuneInString(p.t.Text[i:])
 			w := p.e.width(st, p.t.Text[i:i+n])
-			if len(cur.segments) > 0 && cur.width+w > maxWidth+0.01 {
+			if len(cur.segments) > 0 && cur.width+w > room()+0.01 {
 				out, cur = append(out, cur), piece{}
 			}
 			if last := len(cur.segments) - 1; last >= 0 && cur.segments[last].style == sg.style && cur.segments[last].attachment < 0 {
@@ -591,7 +602,7 @@ func (p *prepared) Measure(maxWidth driver.Points) driver.Size {
 	var s driver.Size
 	for _, ln := range lines {
 		h, _ := p.metrics(&ln)
-		s.Width = max(s.Width, ln.trimmed)
+		s.Width = max(s.Width, ln.lead+ln.trimmed)
 		s.Height += h
 	}
 	s.Width = driver.Points(math.Ceil(float64(s.Width)*100-0.001) / 100)
@@ -671,7 +682,12 @@ func (p *prepared) Layout(size driver.Size) driver.TextLayout {
 	for i := range lines {
 		ln := &lines[i]
 		h, base := p.metrics(ln)
-		x := p.lineStart(ln.trimmed, size.Width)
+		// The indent is on the leading side: the left of a left-to-right
+		// line, right of a right-to-left one's text.
+		x := p.lineStart(ln.lead+ln.trimmed, size.Width)
+		if !p.t.Style.RTL {
+			x += ln.lead
+		}
 		placed[i] = laid{x, h, base}
 		cx := x
 		for _, sg := range ln.segments {
@@ -804,6 +820,9 @@ func (p *prepared) cutHeadMiddle(lines []line, maxWidth driver.Points) (*driver.
 // ln's paragraph from ln.start onward that fits maxWidth with an ellipsis.
 // Stopping at the paragraph boundary preserves explicit line breaks.
 func (p *prepared) truncateTail(ln *line, maxWidth driver.Points) {
+	if !maxWidth.IsAuto() {
+		maxWidth -= ln.lead
+	}
 	var rest []segment
 	if ln.para >= 0 && ln.para < len(p.paragraphs) {
 		for _, pc := range p.paragraphs[ln.para] {

@@ -186,6 +186,17 @@ func (p *screenPainter) view(v *view, alpha float64) {
 			c.set("globalCompositeOperation", composite)
 		}
 	}
+	if cp := st.ClipPath(); cp != nil {
+		// A clip path cuts the view, its shadows and its children to its
+		// rounded inset rectangle, as CSS's clip-path does.
+		r, corners := cp.Rect(f.Size)
+		roundRect(c, float64(r.Origin.X), float64(r.Origin.Y), float64(r.Size.Width), float64(r.Size.Height), corners)
+		c.call("clip")
+		savedClip := p.clip
+		defer func() { p.clip = savedClip }()
+		x0, y0, x1, y1 := p.mat.times(affine{1, 0, 0, 1, float64(r.Origin.X), float64(r.Origin.Y)}).bounds(float64(r.Size.Width), float64(r.Size.Height))
+		p.clip = [4]float64{math.Max(p.clip[0], x0), math.Max(p.clip[1], y0), math.Min(p.clip[2], x1), math.Min(p.clip[3], y1)}
+	}
 	radii := st.Radii(f.Size)
 	p.shadows(&st, w, h, radii, false)
 	if st.Background&0xff != 0 {
