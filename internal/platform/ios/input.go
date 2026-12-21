@@ -590,6 +590,7 @@ func (in *input) focusChanged(focused bool) {
 	in.focused = focused
 	v := views[in.field]
 	if focused {
+		v.surface.nativeFocusCame(v)
 		v.dispatch(driver.EventFocus)
 		in.selectionMoved()
 		v.surface.keepFocusedClear()

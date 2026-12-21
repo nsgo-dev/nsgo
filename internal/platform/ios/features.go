@@ -243,6 +243,7 @@ func (*surface) EnableNative() {
 		},
 		close: func(v *view) {
 			if v.component != nil {
+				v.surface.nativeGone(v)
 				v.component.Close()
 				v.component = nil
 			}

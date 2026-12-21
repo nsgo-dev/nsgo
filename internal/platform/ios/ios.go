@@ -330,6 +330,9 @@ type surface struct {
 	// modals are those shown, oldest first; topmostCaptures are input-capturing Topmost overlays shown, oldest first; focusScope is the active capture overlay or modal (on an Apple TV); focused is the explicitly focused view, or tvOS focus engine's, and focusBack the one to give it back to as a scope goes.
 	modals, topmostCaptures        []*view
 	focusScope, focused, focusBack *view
+	// nativeFocus is the native view whose component holds the keyboard focus, in its view or, nativeHanded, in a view of its own; nativeHanding is the one whose component moves the focus in now (nativefocus.go).
+	nativeFocus, nativeHanding *view
+	nativeHanded               bool
 
 	// What a batch touched, finished once its frames are set.
 	images, presenting []*view
@@ -2531,7 +2534,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 		case driver.ItemBlur:
 			if v.input != nil {
 				v.input.field.Send(selResign)
-			} else if !onTV() && s.focused == v {
+			} else if !onTV() && s.focused == v && !s.blurNative(v) {
 				v.native.Send(selResign)
 				s.viewController().Send(selBecomeFirst)
 			}

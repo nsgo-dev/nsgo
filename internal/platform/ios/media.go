@@ -605,12 +605,20 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 		}
 		e := s.engine
 		id := v.id
-		v.component = factory(driver.NewNativeContext(
+		ctx := driver.NewNativeContext(
 			func(name string, data any) {
 				e.Dispatch(driver.Event{Kind: driver.EventNative, ID: id, Text: name, Data: data})
 			},
 			func(size driver.Size) { e.Dispatch(driver.Event{Kind: driver.EventNativeSize, ID: id, Size: size}) },
-		))
+		)
+		driver.SetNativeFocusBeside(ctx, func(back bool) {
+			apple.OnMain(func() {
+				if v := s.views[id]; v != nil && !onTV() && v.native != 0 {
+					s.focusBeside(v, back)
+				}
+			})
+		})
+		v.component = factory(ctx)
 		if v.component == nil {
 			return
 		}
