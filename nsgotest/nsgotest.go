@@ -1132,6 +1132,7 @@ func start(t testing.TB, view func(cx *core.Scope) core.Node, fn func(app *core.
 	env.ClipboardItems = true
 	env.ClipboardFiles = true
 	env.ClipboardWriteResult = true
+	env.TreeOrder = true
 	a.tree.SetEnvironment(env)
 	if desktop {
 		// The app's own surface runs the app's function, as on a desktop; a root view is one showing it as the main view, as nsgo.Run makes it.
@@ -1876,6 +1877,7 @@ func (a *App) surfaceEnv(surface *core.Tree, env driver.Environment) driver.Envi
 	env.ClipboardItems = true
 	env.ClipboardFiles = true
 	env.ClipboardWriteResult = true
+	env.TreeOrder = true
 	env.WindowTransparent = a.clear[surface.ID()]
 	if a.maximized[surface.ID()] {
 		env.Maximized = true
@@ -2031,6 +2033,7 @@ func (a *App) SetEnvironment(env driver.Environment) {
 	env.ClipboardItems = true
 	env.ClipboardFiles = true
 	env.ClipboardWriteResult = true
+	env.TreeOrder = true
 	if a.cloud != nil {
 		a.cloud.setAvailable(env.CloudStorage)
 	}

@@ -741,6 +741,8 @@ type window struct {
 	touching *touchScroll
 	// blockNative is set while the touch responder keeps the scroll views from the touches (ItemBlockNative).
 	blockNative bool
+	// treeOrders are the children's ids in the tree's order of the views whose children a ZIndex stacks in another (driver.ItemTreeOrder), kept off view, which most never need.
+	treeOrders map[*view][]driver.NodeID
 	// uia are the UI Automation elements made for the views (uia.go).
 	uia                map[uint64]*uiaElement
 	uiaChildren        map[*uiaElement]uiaChildList
@@ -1789,6 +1791,15 @@ func (w *window) point(x, y int32) driver.Point {
 	return driver.Point{X: driver.Points(float64(x) / w.scale), Y: driver.Points(float64(y) / w.scale)}
 }
 
+// treeChildren returns v's children in the tree's order, which Tab and
+// UI Automation follow where a ZIndex stacks them in another.
+func (v *view) treeChildren() []*view {
+	if v.window == nil || len(v.window.treeOrders) == 0 {
+		return v.children
+	}
+	return driver.InTreeOrder(v.children, v.window.treeOrders[v], func(c *view) driver.NodeID { return c.id })
+}
+
 func (w *window) view(id driver.NodeID) *view {
 	if int(id) < len(w.views) {
 		return w.views[id]
@@ -2231,10 +2242,21 @@ func (w *window) apply(b *driver.MountBatch) {
 					lb.inserted = append(lb.inserted, v)
 				}
 			}
+		case driver.ItemTreeOrder:
+			if order := it.TreeOrder(); len(order) > 0 {
+				if w.treeOrders == nil {
+					w.treeOrders = map[*view][]driver.NodeID{}
+				}
+				w.treeOrders[v] = order
+			} else {
+				delete(w.treeOrders, v)
+			}
+			structure = true
 		case driver.ItemRemove:
 			detached.Detach(&v.parent)
 		case driver.ItemDelete:
 			w.animator.Forget(v.id)
+			delete(w.treeOrders, v)
 			w.forgetElements(v)
 			structure = true
 			isModal := v.kind == driver.KindModal

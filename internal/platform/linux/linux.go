@@ -463,10 +463,12 @@ type window struct {
 	wheelGesture bool
 	// roles are the accessible roles of the views the batch being applied
 	// creates (access.go).
-	roles           map[driver.NodeID]int32
-	longPress       uint64 // counts long presses waited for, to cancel the last
-	focus           *view  // the entry with keyboard focus
-	controlFocus    *view  // the ordinary widget with keyboard focus
+	roles     map[driver.NodeID]int32
+	longPress uint64 // counts long presses waited for, to cancel the last
+	focus     *view  // the entry with keyboard focus
+	// treeOrders are the children's ids in the tree's order of the views whose children a ZIndex stacks in another (driver.ItemTreeOrder), kept off view, which most never need.
+	treeOrders      map[*view][]driver.NodeID
+	controlFocus    *view // the ordinary widget with keyboard focus
 	focusScopeCache *view
 	focusScopeValid bool
 	modalCount      int // live KindModal views in this window
@@ -2052,6 +2054,15 @@ func (w *window) apply(b *driver.MountBatch) {
 					w.present(v)
 				}
 			}
+		case driver.ItemTreeOrder:
+			if order := it.TreeOrder(); len(order) > 0 {
+				if w.treeOrders == nil {
+					w.treeOrders = map[*view][]driver.NodeID{}
+				}
+				w.treeOrders[v] = order
+			} else {
+				delete(w.treeOrders, v)
+			}
 		case driver.ItemRemove:
 			oldParent := v.parent
 			detached.Detach(&v.parent)
@@ -2070,6 +2081,7 @@ func (w *window) apply(b *driver.MountBatch) {
 			pointerTargetsDirty, cursorDirty, inputRegionDirty = true, true, true
 		case driver.ItemDelete:
 			w.animator.Forget(v.id)
+			delete(w.treeOrders, v)
 			isModal := v.kind == driver.KindModal
 			oldParent := v.parent
 			hadBlend := v.viewStyle().BlendMode != driver.BlendNormal

@@ -883,3 +883,12 @@ func (w *window) setCursor(v *view) {
 	}
 	gtkWidgetSetCursorFromName(v.widget, nil)
 }
+
+// treeChildren returns v's children in the tree's order, which Tab
+// follows where a ZIndex stacks them in another.
+func (v *view) treeChildren() []*view {
+	if v.win == nil || len(v.win.treeOrders) == 0 {
+		return v.children
+	}
+	return driver.InTreeOrder(v.children, v.win.treeOrders[v], func(c *view) driver.NodeID { return c.id })
+}

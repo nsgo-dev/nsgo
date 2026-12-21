@@ -1889,7 +1889,7 @@ func (a *App) moveFocus(back bool) {
 	}
 	var stops []*View
 	at := -1
-	for _, v := range a.tabOrder(shown) {
+	for _, v := range a.tabOrder(a.inTreeOrder(shown)) {
 		if !focusable(v) {
 			continue
 		}
@@ -1916,6 +1916,42 @@ func (a *App) moveFocus(back bool) {
 		}
 	}
 	a.setFocus(stops[next], true)
+}
+
+// inTreeOrder returns views in the tree's order, where a ZIndex has
+// views stack in another (driver.ItemTreeOrder), as Tab and screen
+// readers follow it.
+func (a *App) inTreeOrder(views []*View) []*View {
+	ordered := false
+	for _, v := range a.views {
+		if v.order != nil {
+			ordered = true
+			break
+		}
+	}
+	root := a.views[a.rootID]
+	if !ordered || root == nil {
+		return views
+	}
+	rank := map[*View]int{}
+	var walk func(v *View)
+	walk = func(v *View) {
+		rank[v] = len(rank)
+		for _, c := range v.treeChildren() {
+			walk(c)
+		}
+	}
+	walk(root)
+	out := slices.Clone(views)
+	slices.SortStableFunc(out, func(x, y *View) int {
+		rx, okx := rank[x]
+		ry, oky := rank[y]
+		if !okx || !oky {
+			return 0
+		}
+		return rx - ry
+	})
+	return out
 }
 
 // tabOrder puts views, in tree order, in the Tab order: each dialog

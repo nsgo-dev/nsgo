@@ -1335,6 +1335,8 @@ type sent struct {
 	transformed bool
 	// removed is set from removal until the view is inserted again.
 	removed bool
+	// treeOrder is set while ItemTreeOrder gave the children an order of the tree's own.
+	treeOrder bool
 }
 
 // NewTree returns an empty tree under root, laying text out with text.
@@ -1572,6 +1574,14 @@ func (t *Tree) SetEnvironment(env Environment) {
 		t.setHapticPattern(nil)
 	}
 	t.updateAppAddress(previous, env)
+	if env.TreeOrder && !previous.TreeOrder && t.hasStacked {
+		// The platform takes the tree's order now: tell it where a ZIndex stacks children in another.
+		for _, n := range t.nodes {
+			if n != nil && !n.deleted && n.created && len(n.sent.children) > 1 {
+				t.reorder(n)
+			}
+		}
+	}
 	safe, headers := e.safe.GetUntracked(), e.headers
 	// In one batch, so what reads the environment sees all of it new.
 	rt := t.rt

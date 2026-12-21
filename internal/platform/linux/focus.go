@@ -333,7 +333,7 @@ func (w *window) tab(back bool) bool {
 				}
 			}
 		}
-		for _, c := range v.children {
+		for _, c := range v.treeChildren() {
 			walk(c)
 		}
 	}

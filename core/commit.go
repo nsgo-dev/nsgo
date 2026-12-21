@@ -1368,6 +1368,9 @@ func (t *Tree) emit(n *node) bool {
 		} else {
 			t.syncChildren(n, kids)
 		}
+		if t.hasStacked && t.reported.TreeOrder {
+			t.syncTreeOrder(n)
+		}
 		n.childrenDirty = false
 		n.flags &^= flagChildrenQueued
 		kidsMoved = true
@@ -2039,6 +2042,27 @@ func (t *Tree) emitDeletes() {
 			t.items = append(t.items, driver.MountItem{Kind: driver.ItemDelete, ID: id})
 		}
 	}
+}
+
+// syncTreeOrder tells the platform the tree's order of n's native
+// children when a ZIndex has them stack in another (ItemTreeOrder), and
+// that they no longer do.
+func (t *Tree) syncTreeOrder(n *node) {
+	sent := n.sent.children
+	order := n.nativeChildrenWith(false)
+	if slices.Equal(order, sent) || len(order) != len(sent) {
+		if n.sent.treeOrder {
+			n.sent.treeOrder = false
+			t.items = append(t.items, driver.MountItem{Kind: driver.ItemTreeOrder, ID: n.id})
+		}
+		return
+	}
+	ids := make([]NodeID, len(order))
+	for i, c := range order {
+		ids[i] = c.id
+	}
+	n.sent.treeOrder = true
+	t.items = append(t.items, driver.MountItem{Kind: driver.ItemTreeOrder, ID: n.id, Payload: ids})
 }
 
 // syncChildren inserts, moves and removes p's native children so they

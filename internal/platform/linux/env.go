@@ -222,6 +222,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 	caps := w.windowCapabilities()
 	return driver.Environment{
 		LaunchedAtLogin:         w.opts.LaunchedAtLogin,
+		TreeOrder:               true,
 		DeviceName:              deviceName,
 		DeviceModel:             deviceModel,
 		HardwareConcurrency:     hardwareConcurrency,

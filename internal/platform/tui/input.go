@@ -81,7 +81,7 @@ func (t *tree) tab(back bool) {
 		if focusable(v) {
 			stops = append(stops, v)
 		}
-		for _, c := range v.children {
+		for _, c := range t.treeChildren(v) {
 			visit(c)
 		}
 	}

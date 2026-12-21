@@ -126,6 +126,7 @@ const (
 	payloadWindowCommand
 	payloadMenuEntries
 	payloadMenuEntriesOptional
+	payloadNodeIDsOptional
 	payloadTrayMenu
 	payloadWebConfig
 	payloadWebCommand
@@ -187,6 +188,7 @@ var itemSpecs = [256]itemSpec{
 	ItemCreate:             {DomainRender, payloadNone},
 	ItemInsert:             {DomainRender, payloadNone},
 	ItemRemove:             {DomainRender, payloadNone},
+	ItemTreeOrder:          {DomainRender, payloadNodeIDsOptional},
 	ItemDelete:             {DomainRender, payloadNone},
 	ItemFrame:              {DomainRender, payloadLayoutTransitionOptional},
 	ItemViewStyle:          {DomainRender, payloadNone},
@@ -517,6 +519,12 @@ func validatePayload(m *MountItem, pk payloadKind) error {
 		if p != nil {
 			if _, ok := p.([]MenuEntry); !ok {
 				return payloadMismatch(m.Kind, "nil or []driver.MenuEntry", p)
+			}
+		}
+	case payloadNodeIDsOptional:
+		if p != nil {
+			if _, ok := p.([]NodeID); !ok {
+				return payloadMismatch(m.Kind, "nil or []driver.NodeID", p)
 			}
 		}
 	case payloadTrayMenu:

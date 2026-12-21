@@ -33,7 +33,7 @@ var unsupportedItems = map[string]string{
 		ItemInputSource
 		ItemNativeCommand ItemBlockNative ItemShader ItemShaderInput
 		ItemShaderTransition ItemGPU`,
-	"accessibility":            `ItemAccessibilityFocus`,
+	"accessibility":            `ItemAccessibilityFocus ItemTreeOrder`,
 	"notifications and badges": `ItemBadge ItemCloseNotification ItemHaptic`,
 	"desktop only": `ItemAppIcon ItemDock ItemMenu ItemLaunchAtLogin
 		ItemSetLaunchAtLogin ItemOpenSurface ItemQuit ItemTray ItemTrayMenu

@@ -152,7 +152,9 @@ func (v *view) ownProps() *driver.ViewProps {
 }
 
 type tree struct {
-	views                   map[driver.NodeID]*view
+	views map[driver.NodeID]*view
+	// treeOrders are the children's ids in the tree's order of the views whose children a ZIndex stacks in another (driver.ItemTreeOrder), kept off view, which most never need.
+	treeOrders              map[*view][]driver.NodeID
 	root                    driver.NodeID
 	focus, pressed, hovered *view
 	keys                    []driver.KeyBinding
@@ -324,6 +326,15 @@ func (t *tree) apply(b *driver.MountBatch) {
 					t.covers = append(t.covers, cover{modal: v, focus: t.focus})
 					presented = append(presented, v)
 				}
+			case driver.ItemTreeOrder:
+				if order := it.TreeOrder(); len(order) > 0 {
+					if t.treeOrders == nil {
+						t.treeOrders = map[*view][]driver.NodeID{}
+					}
+					t.treeOrders[v] = order
+				} else {
+					delete(t.treeOrders, v)
+				}
 			case driver.ItemRemove:
 				detached.Detach(&v.parent)
 			case driver.ItemDelete:
@@ -349,6 +360,7 @@ func (t *tree) apply(b *driver.MountBatch) {
 				v.drawing = nil
 				t.animator.Forget(v.id)
 				delete(t.views, it.ID)
+				delete(t.treeOrders, v)
 			case driver.ItemFrame:
 				if v.frame.Size != it.Frame.Size {
 					v.dots = nil
@@ -691,4 +703,13 @@ func (t *tree) render(width, height int) *grid {
 	draw(t.views[t.root], driver.Identity3D, nil)
 	t.drawOverlays(g)
 	return g
+}
+
+// treeChildren returns v's children in the tree's order, which Tab
+// follows where a ZIndex stacks them in another.
+func (t *tree) treeChildren(v *view) []*view {
+	if len(t.treeOrders) == 0 {
+		return v.children
+	}
+	return driver.InTreeOrder(v.children, t.treeOrders[v], func(c *view) driver.NodeID { return c.id })
 }

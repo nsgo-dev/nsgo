@@ -15,13 +15,21 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
+// treeChildren returns v's children in the tree's order, which a ZIndex
+// may stack in another.
+func (v *View) treeChildren() []*View {
+	return driver.InTreeOrder(v.Children, v.order, func(c *View) driver.NodeID { return c.ID })
+}
+
 // View is the model of one native view, as the last batch left it.
 type View struct {
 	ID       driver.NodeID
 	Kind     ViewKind
 	Parent   *View
 	Children []*View
-	Frame    driver.Bounds
+	// order is Children's ids in the tree's order where a ZIndex stacks them in another (driver.ItemTreeOrder), nil otherwise.
+	order []driver.NodeID
+	Frame driver.Bounds
 	// ShownFrame is the frame the view shows now: mid layout transition or layout animation, or Frame when none is running.
 	ShownFrame driver.Bounds
 	Style      ViewStyle
@@ -833,6 +841,8 @@ func (a *App) apply(b *driver.MountBatch) {
 			n := driver.UTF16Len(v.Text)
 			r := it.Selection
 			v.Selection = driver.TextRange{Start: min(max(r.Start, 0), n), End: min(max(r.End, 0), n)}
+		case driver.ItemTreeOrder:
+			v.order = it.TreeOrder()
 		case driver.ItemInsertText:
 			if a.target == nil {
 				a.insertText(v, it.Value)

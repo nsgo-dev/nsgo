@@ -178,6 +178,9 @@ type Environment struct {
 	CanSkipTaskbar            bool
 	// CanSetAppIcon says ItemAppIcon changes the running app's icon: the Dock's on macOS, and every window's, its taskbar button's and Alt+Tab's on Windows; false in an embedded view, whose icon is its host's, and elsewhere (see desktop.CanSetAppIcon).
 	CanSetAppIcon bool
+	// TreeOrder says the platform takes ItemTreeOrder, as its Tab or its
+	// screen reader walks the native children, which a ZIndex reorders.
+	TreeOrder bool
 	// CanExcludeFromCapture says SurfaceConfig.ExcludeFromCapture and WindowSetExcludedFromCapture keep the surface's window or panel out of screenshots, screen recordings and screen sharing: on macOS, and on Windows 10 version 2004 and later; false without a desktop window or panel of the surface's own (an embedded view, the app's own hidden surface, a tray icon), on Windows before 2004, Linux, phones and the web (see desktop.CanExcludeWindowsFromCapture).
 	CanExcludeFromCapture bool
 	// VerticalBarEdge is the edge the system chose for a vertical bar where it may place one, as iOS 27.1 does; Unspecified elsewhere. It is not geometry: Tree.Resize reports that.
@@ -598,6 +601,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.CanMakeWindowsTransparent == other.CanMakeWindowsTransparent &&
 		e.CanSkipTaskbar == other.CanSkipTaskbar &&
 		e.CanSetAppIcon == other.CanSetAppIcon &&
+		e.TreeOrder == other.TreeOrder &&
 		e.CanExcludeFromCapture == other.CanExcludeFromCapture &&
 		e.VerticalBarEdge == other.VerticalBarEdge &&
 		e.InterfaceOrientation == other.InterfaceOrientation &&

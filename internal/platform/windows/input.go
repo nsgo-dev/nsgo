@@ -1200,7 +1200,7 @@ func (w *window) tab(back bool) bool {
 		if w.focusableIn(v, modalScope) {
 			stops = append(stops, v)
 		}
-		for _, c := range v.children {
+		for _, c := range v.treeChildren() {
 			collect(c)
 		}
 	}
