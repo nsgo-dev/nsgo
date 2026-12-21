@@ -138,3 +138,45 @@ func matrixNames(entries []string, target string) bool {
 	}
 	return false
 }
+
+// The device end-to-end tests of cmd/nsgo build for the device's system and declare no targets, as an environment variable opts into them, so a step that runs them names the system in NSGO_FULL_MATRIX or the guard refuses their builds. Pull requests skip those jobs.
+func TestDeviceEndToEndStepsNameTheirTarget(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(moduleRoot, ".github", "workflows", "test.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string            `yaml:"name"`
+				Env  map[string]string `yaml:"env"`
+				With map[string]string `yaml:"with"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatal(err)
+	}
+	var android, ios int
+	for _, job := range wf.Jobs {
+		for _, s := range job.Steps {
+			if s.Env["NSGO_SIMULATOR_E2E"] != "" {
+				ios++
+				if !matrixNames(matrixList(s.Env["NSGO_FULL_MATRIX"]), "ios") {
+					t.Errorf("step %q runs simulator end-to-end tests without ios in NSGO_FULL_MATRIX", s.Name)
+				}
+			}
+			for line := range strings.Lines(s.With["script"]) {
+				if strings.Contains(line, "NSGO_ANDROID_E2E=1") {
+					android++
+					if !strings.Contains(line, "NSGO_FULL_MATRIX=android ") {
+						t.Errorf("step %q runs an Android end-to-end test without NSGO_FULL_MATRIX=android: %s", s.Name, strings.TrimSpace(line))
+					}
+				}
+			}
+		}
+	}
+	if android == 0 || ios == 0 {
+		t.Fatalf("found %d Android and %d simulator end-to-end commands in test.yml, want some of each", android, ios)
+	}
+}

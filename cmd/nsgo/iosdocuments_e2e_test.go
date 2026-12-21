@@ -18,7 +18,7 @@ import (
 // UIKit creates the real scene contexts; the sender uses a test-only native
 // default-recipient action because Open In's picker lives out of process.
 //
-//	NSGO_SIMULATOR_E2E=1 go tool nsgo test -run '^TestIOSDocumentTypesEndToEnd$' ./cmd/nsgo
+//	NSGO_FULL_MATRIX=ios NSGO_SIMULATOR_E2E=1 go tool nsgo test -run '^TestIOSDocumentTypesEndToEnd$' ./cmd/nsgo
 func TestIOSDocumentTypesEndToEnd(t *testing.T) {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || os.Getenv("NSGO_SIMULATOR_E2E") != "1" {
 		t.Skip("set NSGO_SIMULATOR_E2E=1 on an Apple silicon Mac to test native document delivery")
