@@ -1717,6 +1717,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		WebInputFeatures:        driver.WebInputFeaturesAll,
 		CanLockPointer:          true,
 		CanRenderDrawings:       true,
+		CanvasBackend:           driver.CanvasBackendCoreGraphics,
 		WideColor:               screenWideColor(currentScreen),
 		HasWebView:              true,
 		HasIsolatedWebDataStore: isolatedWebStore,

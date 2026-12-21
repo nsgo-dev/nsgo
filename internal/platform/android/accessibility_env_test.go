@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -71,6 +72,8 @@ func TestAccessibilityPreferencesEnvironmentTail(t *testing.T) {
 	lr := reader{buf: legacy.buf}
 	if got := readEnvironment(&lr); got.Captions || got.MonoAudio || got.SwitchControl || len(lr.buf) != 0 {
 		t.Fatalf("legacy tail = captions:%v mono:%v switch:%v remaining:%d", got.Captions, got.MonoAudio, got.SwitchControl, len(lr.buf))
+	} else if got.CanvasBackend != driver.CanvasBackendSkia {
+		t.Errorf("CanvasBackend = %q, want %q", got.CanvasBackend, driver.CanvasBackendSkia)
 	}
 
 	// Every combination of the three Android accessibility bits decodes cleanly.

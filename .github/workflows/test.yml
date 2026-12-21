@@ -194,7 +194,7 @@ jobs:
           GSK_RENDERER: cairo
         run: |
           xvfb-run -a bash -euo pipefail <<'SCRIPT'
-          "$NSGO" test -target linux -run '^(TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly|TestNativeUnderlineClearsDescenders)$' ./internal/testhost/testdata/capture
+          "$NSGO" test -target linux -run '^(TestCanvasBackend|TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly|TestNativeUnderlineClearsDescenders)$' ./internal/testhost/testdata/capture
           LIBGL_ALWAYS_SOFTWARE=1 "$NSGO" test -target linux ./internal/testhost/testdata/shaderpixels
           "$NSGO" test -target linux -timeout 1m ./internal/testhost/testdata/frameclock
           "$NSGO" test -target linux -timeout 1m ./testdata/devtools-geometry
@@ -363,7 +363,7 @@ jobs:
           "$NSGO" test -target web ./internal/testhost/testdata/press
           "$NSGO" test -target web ./internal/testhost/testdata/keys
           "$NSGO" test -target web -run '^TestRootViewScopeCleanup$' ./internal/testhost/testdata/windowstate
-          "$NSGO" test -target web -run '^(TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly)$' ./internal/testhost/testdata/capture
+          "$NSGO" test -target web -run '^(TestCanvasBackend|TestCanvasAtlas(MatchesDrawImageFrom|Sampling)|TestCanvasImageTint|TestCanvasGeometricTextMovesSmoothly)$' ./internal/testhost/testdata/capture
           "$NSGO" test -target web ./internal/testhost/testdata/soundlimits
           "$NSGO" test -target web -run '^(TestRadioGroupIsOneStopItsArrowsMoveThrough|TestTabsTakeHomeEndAndSwapLeftAndRightRightToLeft)$' ./base
           "$NSGO" test -target web -timeout 1m ./internal/testhost/testdata/frameclock
@@ -616,7 +616,7 @@ jobs:
           # the rest of its tests.
           script: |
             go tool nsgo test -target android -device emulator-5554 -timeout 10m -run '(^TestStandaloneRuntimeHasNoProprietaryPlaySDK$)|(^TestCanvasAtlasWire$)|(^TestHardwareKeys|^TestTabBarBadgesNative$)|(^TestNotificationPressIntentsKeepCollidingIDs$)|(^TestTextRPC)|(^TestMountFlushesDeferredShaderPixels$|^TestSendExtended)|(^Test(DetachedViewReleasesWidgetsAndResyncsItsLiveGraph|EmbeddedVideoBackground(Playback|Surface))$)|(^TestNativeAndroid(Sound|PlaybackControls|Player|MonoPlayer|PlayerTurnsMono|OutputLatency|BackgroundAudioPlayback|NowPlayingBackgroundPlayback)$)|(ListTouchStopsMomentum$)|(^TestIME|^TestHardwareEnter|^TestImmersiveAndroidSystemBars$)|(^TestDirectionMirrorsNativeControls$)|(^Test(ImageFileDecodesInJava|LocalImageSource|LoadSendsAFile|CanvasImageFlags))' ./internal/platform/android -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
-            go tool nsgo test -target android -device emulator-5554 -timeout 5m -run '(^TestCanvasAtlas(MatchesDrawImageFrom|Sampling)$)|(^TestClipKeepsOuterDecoration$)|(^TestCanvasImageTint$)|(^TestCanvasResolutionScale$)|(^TestCanvasGeometricText(MovesSmoothly|KeepsPaints)$)|(^TestNativeUnderlineClearsDescenders$)' ./internal/testhost/testdata/capture -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
+            go tool nsgo test -target android -device emulator-5554 -timeout 5m -run '(^TestCanvasBackend$)|(^TestCanvasAtlas(MatchesDrawImageFrom|Sampling)$)|(^TestClipKeepsOuterDecoration$)|(^TestCanvasImageTint$)|(^TestCanvasResolutionScale$)|(^TestCanvasGeometricText(MovesSmoothly|KeepsPaints)$)|(^TestNativeUnderlineClearsDescenders$)' ./internal/testhost/testdata/capture -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/soundlimits -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
             go tool nsgo test -target android -device emulator-5554 -timeout 2m ./internal/testhost/testdata/websource -- -failfast || { adb logcat -d -v brief -s nsgo:V AndroidRuntime:E libc:F DEBUG:F; exit 1; }
 
@@ -904,7 +904,7 @@ jobs:
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/deviceidentity
           go tool nsgo test -target ios_simulator -timeout 1m -run '^(TestKeyCodesFollowPositionsOnIOS|TestInputCommitComposition)$' ./internal/testhost/testdata/keys
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/richeditor
-          go tool nsgo test -target ios_simulator -timeout 3m -run '^Test(IOSCaptureIsSRGB|Apple(Content|Native|Image|Scroll)ClipKeepsOuterDecoration|CanvasAtlas(MatchesDrawImageFrom|Sampling)|CanvasImageTint|CanvasGeometricTextMovesSmoothly|NativeUnderlineClearsDescenders)$' ./internal/testhost/testdata/capture
+          go tool nsgo test -target ios_simulator -timeout 3m -run '^Test(CanvasBackend|IOSCaptureIsSRGB|Apple(Content|Native|Image|Scroll)ClipKeepsOuterDecoration|CanvasAtlas(MatchesDrawImageFrom|Sampling)|CanvasImageTint|CanvasGeometricTextMovesSmoothly|NativeUnderlineClearsDescenders)$' ./internal/testhost/testdata/capture
           go tool nsgo test -target ios_simulator -timeout 1m -run '^Test((Scroll|List)PastItsEndComesBackToIt|NestedScrollDragOwnership)$' ./nsgotest
           go tool nsgo test -target ios_simulator -timeout 1m ./internal/testhost/testdata/frameclock
           go tool nsgo test -target ios_simulator -timeout 2m -run '^(TestPressAtFindsZoomedScrollContent|TestPanEndsAtTheLastOffset|TestPinchReportsScaleAndPhase|TestPressesCountConsecutiveClicks)$' ./internal/testhost/testdata/press
@@ -1060,7 +1060,7 @@ jobs:
       - name: Test native Windows rendering, discovery, DevTools and window state
         shell: bash
         run: |
-          "$NSGO" test -target windows -run '^(TestNativeUnderlineClearsDescenders|TestImageSampling|TestCanvasAtlasSampling|TestCanvasGeometricText(MovesSmoothly|KeepsPaints))$' ./internal/testhost/testdata/capture
+          "$NSGO" test -target windows -run '^(TestCanvasBackend|TestNativeUnderlineClearsDescenders|TestImageSampling|TestCanvasAtlasSampling|TestCanvasGeometricText(MovesSmoothly|KeepsPaints))$' ./internal/testhost/testdata/capture
           "$NSGO" test -target windows -timeout 1m ./internal/testhost/testdata/discovery
           "$NSGO" test -target windows -timeout 1m ./testdata/devtools-geometry
           "$NSGO" test -target windows -run '^(TestWindowStateReadsNativeVisibility|TestWindowOpensMaximized|TestWindowOpensWithHiddenTitleBar|TestAppScopeCleanup(MainWindow|PanelOnly))$' ./internal/testhost/testdata/windowstate

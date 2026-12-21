@@ -265,6 +265,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		WebInputFeatures:      driver.WebInputFeaturesAll,
 		CanLockPointer:        true,
 		CanRenderDrawings:     true,
+		CanvasBackend:         driver.CanvasBackendDirect2D,
 		WideColor:             displayWideColor(displays, displayID),
 		OSVersion:             osVersion(),
 		Idiom:                 driver.IdiomDesktop,

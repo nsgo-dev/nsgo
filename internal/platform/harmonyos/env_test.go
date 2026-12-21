@@ -34,6 +34,9 @@ func TestBuildEnvironmentHarmonyOSCapabilities(t *testing.T) {
 	if !phone.Camera {
 		t.Error("HarmonyOS: Camera = false, want true")
 	}
+	if phone.CanvasBackend != driver.CanvasBackendCanvas2D {
+		t.Errorf("HarmonyOS: CanvasBackend = %q, want %q (ArkUI's 2D context)", phone.CanvasBackend, driver.CanvasBackendCanvas2D)
+	}
 	if phone.Audio || phone.Speak || phone.Speech || phone.ScanCode ||
 		phone.CustomCursor || phone.SignInWithApple || phone.Purchases ||
 		phone.ScheduledNotifications || phone.CanSendInput {

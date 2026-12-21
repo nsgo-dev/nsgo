@@ -1312,6 +1312,7 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		Idiom:                     idiom,
 		Gamepads:                  true,
 		CanRenderDrawings:         true,
+		CanvasBackend:             driver.CanvasBackendCoreGraphics,
 		WideColor:                 objc.Send[int](traits, sel("displayGamut")) == 1,
 		CanRequestReview:          reviewOK,
 		CloudStorage:              cloudOK,

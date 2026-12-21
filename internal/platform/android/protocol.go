@@ -1060,6 +1060,7 @@ const capDataSync = 128
 func readEnvironmentCapabilities(r *reader) (driver.Environment, byte, byte) {
 	env := driver.Environment{
 		OS:                     driver.OSAndroid,
+		CanvasBackend:          driver.CanvasBackendSkia,
 		AccessibilityDocuments: true,
 		HasWebView:             true,
 		WebViewCapabilities:    driver.WebViewCapabilities{FilterNavigation: true},

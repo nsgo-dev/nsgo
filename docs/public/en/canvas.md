@@ -48,6 +48,7 @@ d.DrawSVGIn(badge, 12, 12, 180, 60)
 ```
 
 - `SetImageSmoothing(false)` keeps pixel art sharp.
+- `cx.Env().CanvasBackend()` names the 2D API that draws the canvas: `core.CanvasBackendCoreGraphics` on Apple's platforms, `CanvasBackendDirect2D` on Windows, `CanvasBackendCairo` on Linux, `CanvasBackendSkia` on Android, `CanvasBackendCanvas2D` on the web, mini programs and HarmonyOS, and `CanvasBackendTerminal` in a terminal.
 - `ImageSource.ColorSpace` and `Drawing.SetColorSpace` tag pixel buffers and canvas image draws as `core.ImageColorSpaceSRGB` (the default), `core.ImageColorSpaceDisplayP3` or `core.ImageColorSpaceExtendedLinearSRGB` on Apple, Windows, Android and the web; Linux (Cairo) draws sRGB only. Check `cx.Env().WideColor()` to see whether the current surface can display colors outside sRGB.
 - `DrawAtlas` draws many sprites from one image with per-sprite 2×3 affine transforms (`core.AtlasTransform`, including mirroring) and multiply tint colors (`core.AtlasSprite`); `DrawVertices` draws a textured mesh; `DrawTintedImage` tints one.
 - `SetTextRendering(core.TextRenderingGeometricPrecision)` lets moving text glide instead of snapping to pixels.

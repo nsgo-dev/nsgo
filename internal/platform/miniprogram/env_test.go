@@ -91,6 +91,9 @@ func TestBuildEnvironmentCapabilities(t *testing.T) {
 		if env.Camera != tc.wantCamera {
 			t.Errorf("%s: Camera = %v, want %v", tc.name, env.Camera, tc.wantCamera)
 		}
+		if env.CanvasBackend != driver.CanvasBackendCanvas2D {
+			t.Errorf("%s: CanvasBackend = %q, want %q", tc.name, env.CanvasBackend, driver.CanvasBackendCanvas2D)
+		}
 		if env.Audio || env.Speak || env.Speech || env.ScanCode || env.HasWebView ||
 			env.CustomCursor || env.SignInWithApple || env.Purchases || env.ScheduledNotifications {
 			t.Errorf("%s: reported unsupported capabilities as true: %+v", tc.name, env)

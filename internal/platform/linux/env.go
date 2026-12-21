@@ -245,6 +245,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		DisplayServer:           displayServer(),
 		CanLockPointer:          w.canLockPointer(),
 		CanRenderDrawings:       true,
+		CanvasBackend:           driver.CanvasBackendCairo,
 		HasWebView:              true,
 		HasIsolatedWebDataStore: true,
 		WebViewCapabilities: driver.WebViewCapabilities{

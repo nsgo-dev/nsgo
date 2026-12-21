@@ -671,7 +671,7 @@ func newWindow(opts Options, embedded bool) *window {
 		textGate: newTextWaitGate(),
 
 		actionRefs: map[uintptr]menuRef{},
-		env:        driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop, AccessibilityDocuments: true, CanStartDrag: true, CustomCursor: true, HardwareKeyboard: true, Gamepads: true},
+		env:        driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop, AccessibilityDocuments: true, CanStartDrag: true, CustomCursor: true, HardwareKeyboard: true, Gamepads: true, CanvasBackend: driver.CanvasBackendCairo},
 		components: opts.Components,
 		epoch:      time.Now(),
 		embedded:   embedded,

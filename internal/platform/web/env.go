@@ -443,6 +443,7 @@ func (s *surface) environment() driver.Environment {
 		AudioSchedule:         webAudioAvailable(),
 		CanLockPointer:        webCanLockPointer(s.doc),
 		CanRenderDrawings:     true,
+		CanvasBackend:         driver.CanvasBackendCanvas2D,
 		WideColor:             webWideColor(g, s.doc),
 		AudioPlaybackControls: webAudioAvailable(),
 		AudioRequiresGesture:  webAudioAvailable() && !s.audioGesture,

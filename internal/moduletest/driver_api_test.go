@@ -14,7 +14,7 @@ func allowedPublicDriverType(name string) bool {
 		"AnimatedPropSetter", "Animation", "AnimationKind",
 		"Appearance", "AtlasSprite", "AtlasSprites", "AtlasTransform", "Attester", "AttributedText", "AudioSession", "AutoCapitalize",
 		"AutoComplete", "BackdropMaterial", "Battery", "BatteryState", "BlendMode", "BorderStyle",
-		"Bounds", "BoxShadow", "CanvasAction", "CanvasGradient", "CanvasNode",
+		"Bounds", "BoxShadow", "CanvasAction", "CanvasBackend", "CanvasGradient", "CanvasNode",
 		"Caret", "Channel", "CheckedState", "ClipboardImage", "ClipboardItem", "ClipboardRepresentation", "CodeKind",
 		"Color", "ColorMatrix", "ColorScheme", "ColorSpace", "ColorStop",
 		"CompositeOp", "CompositionClause", "CompositionUnderline", "CompressedFormat", "CompressedImage", "CompressedLevel", "Corners", "Cursor", "Curve",

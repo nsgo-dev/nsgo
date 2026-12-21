@@ -316,3 +316,10 @@ func TestTerminalEnvironmentHasNoAccent(t *testing.T) {
 		t.Fatalf("AccentColor = %#x, want 0", uint32(env.AccentColor))
 	}
 }
+
+// A terminal's canvases play on its own Braille player.
+func TestTerminalEnvironmentCanvasBackend(t *testing.T) {
+	if got := terminalEnvironment().CanvasBackend; got != driver.CanvasBackendTerminal {
+		t.Fatalf("CanvasBackend = %q, want %q", got, driver.CanvasBackendTerminal)
+	}
+}

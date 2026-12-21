@@ -118,6 +118,7 @@ type Env struct {
 	customCursor      *Signal[bool]
 	documents         *Signal[bool]
 	canRenderDrawings *Signal[bool]
+	canvasBackend     *Signal[CanvasBackend]
 	wideColor         *Signal[bool]
 	secureRandom      *Signal[bool]
 	// systemDark is the system's appearance, which a forced one hides, except
@@ -265,6 +266,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		customCursor:              f(),
 		documents:                 f(),
 		canRenderDrawings:         f(),
+		canvasBackend:             NewSignal(cx, CanvasBackend("")),
 		wideColor:                 f(),
 		secureRandom:              NewSignal(cx, true),
 		appearance:                NewSignal(cx, AppearanceSystem),
@@ -457,6 +459,7 @@ func (e *Env) set(v Environment) {
 	e.customCursor.Set(supportsCustomCursor(v))
 	e.documents.Set(v.AccessibilityDocuments)
 	e.canRenderDrawings.Set(v.CanRenderDrawings)
+	e.canvasBackend.Set(v.CanvasBackend)
 	e.wideColor.Set(v.WideColor)
 	e.secureRandom.Set(!v.WeakRandom)
 	e.material.Set(v.WindowMaterial)
@@ -1007,6 +1010,9 @@ func (e *Env) SupportsCustomCursor() bool { return e.customCursor.Get() }
 // the web. Elsewhere RenderDrawing fails with CodeUnavailable without asking
 // the platform.
 func (e *Env) CanRenderDrawings() bool { return e.canRenderDrawings.Get() }
+
+// CanvasBackend returns the 2D graphics API the platform plays Canvas drawings into, as the platform reports it from the player it uses: CanvasBackendCoreGraphics on macOS, iOS, tvOS and watchOS, CanvasBackendDirect2D on Windows, CanvasBackendCairo on Linux, CanvasBackendSkia on Android, CanvasBackendCanvas2D on the web, mini programs, mini games and HarmonyOS, and CanvasBackendTerminal in a terminal; empty where nothing plays canvases, as in a headless nsgotest run whose environment names none.
+func (e *Env) CanvasBackend() CanvasBackend { return e.canvasBackend.Get() }
 
 // WideColor reports whether this surface can display colors outside sRGB (such
 // as Display P3). It is false on Linux (Cairo is sRGB-only) and on displays or

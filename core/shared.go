@@ -12,6 +12,8 @@ type (
 	CameraDevice = driver.CameraDevice
 	// CameraPreviewError is what CameraPreview's component emits as "error", which a test reports with nsgotest's App.Emit and the preview turns into the error OnError receives.
 	CameraPreviewError = driver.CameraPreviewError
+	// CanvasBackend names the 2D graphics API the platform plays canvases into, which Env.CanvasBackend reports.
+	CanvasBackend = driver.CanvasBackend
 	// FrontmostAppInfo is the application in front on the desktop, which Scope.FrontmostApp returns: the core's part of desktop.FrontmostAppInfo.
 	FrontmostAppInfo = driver.FrontmostAppInfo
 	// AndroidEventMapper is implemented by an Android component that
@@ -546,6 +548,15 @@ const (
 	OSWindows = driver.OSWindows
 	OSLinux   = driver.OSLinux
 	OSWeb     = driver.OSWeb
+)
+
+const (
+	CanvasBackendCanvas2D     = driver.CanvasBackendCanvas2D
+	CanvasBackendCoreGraphics = driver.CanvasBackendCoreGraphics
+	CanvasBackendDirect2D     = driver.CanvasBackendDirect2D
+	CanvasBackendCairo        = driver.CanvasBackendCairo
+	CanvasBackendSkia         = driver.CanvasBackendSkia
+	CanvasBackendTerminal     = driver.CanvasBackendTerminal
 )
 
 const (

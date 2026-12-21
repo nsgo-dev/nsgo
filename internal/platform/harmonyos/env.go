@@ -50,6 +50,8 @@ func buildEnvironment(env driver.Environment, d deviceData) driver.Environment {
 	env.FontScale = float32(d.FontScale)
 	env.RTL = d.RTL
 	env.ScreenReader = d.ScreenReader
+	// The host plays canvases on ArkUI's CanvasRenderingContext2D.
+	env.CanvasBackend = driver.CanvasBackendCanvas2D
 	// The camera picker is the platform's, on every device that has one.
 	env.Camera = true
 	// ArkWeb hosts core.WebView nodes through ItemWeb and ItemWebCommand.

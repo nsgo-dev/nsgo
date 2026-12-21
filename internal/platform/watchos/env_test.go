@@ -17,6 +17,9 @@ func TestBuildEnvironmentWatchOSCapabilities(t *testing.T) {
 	if env.OS != driver.OSIOS || env.Idiom != driver.IdiomWatch || env.Simulated {
 		t.Fatalf("identity = OS %q Idiom %v Simulated %v, want ios / IdiomWatch / false", env.OS, env.Idiom, env.Simulated)
 	}
+	if env.CanvasBackend != driver.CanvasBackendCoreGraphics {
+		t.Errorf("CanvasBackend = %q, want %q", env.CanvasBackend, driver.CanvasBackendCoreGraphics)
+	}
 	if !env.Dark || !env.ReduceMotion || !env.ScreenReader || !env.IncreaseContrast || !env.DifferentiateWithoutColor || !env.SwitchControl {
 		t.Errorf("traits = dark:%v reduce:%v reader:%v contrast:%v diffColor:%v switch:%v, want all true",
 			env.Dark, env.ReduceMotion, env.ScreenReader, env.IncreaseContrast, env.DifferentiateWithoutColor, env.SwitchControl)

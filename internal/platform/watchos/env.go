@@ -27,6 +27,7 @@ func buildEnvironment(scale float64, safe driver.Edges, flags uint32, locale str
 		OS:                        driver.OSIOS,
 		OSVersion:                 version,
 		Idiom:                     driver.IdiomWatch,
+		CanvasBackend:             driver.CanvasBackendCoreGraphics,
 		Lifecycle:                 lifecycle,
 		Speak:                     true,
 		// watchOS has no clipboard, so it answers every write as refused.

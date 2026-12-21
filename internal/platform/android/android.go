@@ -439,7 +439,7 @@ func connect(opts Options) *surface {
 		in:            in,
 		out:           out,
 		started:       make(chan struct{}),
-		env:           driver.Environment{OS: driver.OSAndroid, AccessibilityDocuments: true, HasWebView: true, WebViewCapabilities: driver.WebViewCapabilities{FilterNavigation: true}, ScheduledNotifications: true, NotificationActions: true, NotificationReply: true, NotificationSound: true, Gamepads: true},
+		env:           driver.Environment{OS: driver.OSAndroid, CanvasBackend: driver.CanvasBackendSkia, AccessibilityDocuments: true, HasWebView: true, WebViewCapabilities: driver.WebViewCapabilities{FilterNavigation: true}, ScheduledNotifications: true, NotificationActions: true, NotificationReply: true, NotificationSound: true, Gamepads: true},
 		main:          treeView{images: map[driver.NodeID]*imageView{}},
 		overlays:      map[uint32]*overlay{},
 		pendingScenes: map[uint32]*overlay{},

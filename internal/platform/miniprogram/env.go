@@ -50,6 +50,8 @@ func buildEnvironment(env driver.Environment, d deviceInfo) driver.Environment {
 	env.OSVersion = osVersion(d.OSVersion)
 	env.DeviceModel = d.DeviceModel
 	env.Network = d.Network
+	// Canvases play on the host's CanvasRenderingContext2D (canvas2d.Player), a mini game's on a 2D canvas even when WebGL composites its screen.
+	env.CanvasBackend = driver.CanvasBackendCanvas2D
 	env.Idiom = driver.IdiomPhone
 	if d.Tablet {
 		env.Idiom = driver.IdiomTablet

@@ -253,6 +253,8 @@ type Environment struct {
 	AccessibilityDocuments bool
 	// CanRenderDrawings says ItemRenderDrawing plays a drawing into pixels off the screen here.
 	CanRenderDrawings bool
+	// CanvasBackend is the 2D graphics API the platform plays canvases into (core.Env.CanvasBackend), empty where none plays them.
+	CanvasBackend CanvasBackend
 	// WideColor says the surface can show colors outside sRGB (such as Display P3).
 	// False on Linux (Cairo is sRGB-only) and on sRGB-only displays or contexts.
 	WideColor bool
@@ -638,6 +640,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.CustomCursor == other.CustomCursor &&
 		e.AccessibilityDocuments == other.AccessibilityDocuments &&
 		e.CanRenderDrawings == other.CanRenderDrawings &&
+		e.CanvasBackend == other.CanvasBackend &&
 		e.WideColor == other.WideColor &&
 		e.WeakRandom == other.WeakRandom &&
 		e.Lazy == other.Lazy
@@ -732,6 +735,24 @@ const (
 	OSWindows OS = "windows"
 	OSLinux   OS = "linux"
 	OSWeb     OS = "web"
+)
+
+// CanvasBackend names the 2D graphics API a platform plays canvas drawings into, which the platform sets from the player it uses; the zero value is a host that plays none, as headless tests are.
+type CanvasBackend string
+
+const (
+	// CanvasBackendCanvas2D is a CanvasRenderingContext2D: the browser's on the web, the host's in mini programs and mini games, and ArkUI's on HarmonyOS.
+	CanvasBackendCanvas2D CanvasBackend = "canvas2d"
+	// CanvasBackendCoreGraphics is Core Graphics, on macOS, iOS, tvOS and watchOS.
+	CanvasBackendCoreGraphics CanvasBackend = "coregraphics"
+	// CanvasBackendDirect2D is Direct2D, on Windows.
+	CanvasBackendDirect2D CanvasBackend = "direct2d"
+	// CanvasBackendCairo is Cairo, on Linux.
+	CanvasBackendCairo CanvasBackend = "cairo"
+	// CanvasBackendSkia is Android's android.graphics.Canvas, which Skia draws.
+	CanvasBackendSkia CanvasBackend = "skia"
+	// CanvasBackendTerminal is the terminal target's own player, which draws canvases in Braille dots.
+	CanvasBackendTerminal CanvasBackend = "terminal"
 )
 
 // Idiom is the kind of device, which decides how components present.
