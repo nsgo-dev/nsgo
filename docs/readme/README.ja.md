@@ -118,6 +118,10 @@ go tool nsgo test                   # すべてのパッケージのテストを
 
 質問やアイデア、NSGo で作ったものは Telegram グループ [@nsgo_dev](https://t.me/nsgo_dev) で歓迎しています。バグの報告や変更の提案は [issues](https://github.com/nsgo-dev/nsgo/issues) へどうぞ。作者を [GitHub](https://github.com/oneo-me)、[ブログ](https://oneo.me)、[X](https://x.com/oneo666) でフォローするか、[GitHub Sponsors](https://github.com/sponsors/oneo-me) でスポンサーになってください。
 
+## スポンサー
+
+<a href="https://blacksmith.sh"><img src="../../.github/sponsors/blacksmith-powered-wob.png" alt="CI powered by Blacksmith" width="300"></a>
+
 ## ライセンス
 
 [Apache License, Version 2.0](../../LICENSE) のもとでライセンスされています。NSGo は NSH の移植であり、移植に伴う帰属表示は [NOTICE](../../NOTICE) に記載しています。NSGo の名称とロゴは ONEO の商標でありライセンスの対象外です。使い方は [TRADEMARKS.md](../../TRADEMARKS.md) を参照してください。

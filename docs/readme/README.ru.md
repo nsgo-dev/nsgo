@@ -118,6 +118,10 @@ go tool nsgo test                   # тесты каждого пакета
 
 Вопросы, идеи и то, что вы создаёте с NSGo, приветствуются в группе Telegram [@nsgo_dev](https://t.me/nsgo_dev); об ошибках сообщайте и предлагайте изменения в [issues](https://github.com/nsgo-dev/nsgo/issues). Следите за автором в [GitHub](https://github.com/oneo-me), [блоге](https://oneo.me) и [X](https://x.com/oneo666) или поддерживайте проект через [GitHub Sponsors](https://github.com/sponsors/oneo-me).
 
+## Спонсоры
+
+<a href="https://blacksmith.sh"><img src="../../.github/sponsors/blacksmith-powered-wob.png" alt="CI powered by Blacksmith" width="300"></a>
+
 ## Лицензия
 
 Распространяется по [лицензии Apache версии 2.0](../../LICENSE). NSGo — порт NSH, и в [NOTICE](../../NOTICE) указано авторство, которым этот порт обязан. Название и логотип NSGo — товарные знаки ONEO, на которые лицензия не распространяется; как их использовать, описано в [TRADEMARKS.md](../../TRADEMARKS.md).

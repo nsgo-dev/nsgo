@@ -118,6 +118,10 @@ go tool nsgo test                   # 執行所有套件的測試
 
 歡迎到 Telegram 群組 [@nsgo_dev](https://t.me/nsgo_dev) 提問、交流想法，或分享你用 NSGo 打造的作品；Bug 與修改建議請提交到 [issues](https://github.com/nsgo-dev/nsgo/issues)。在 [GitHub](https://github.com/oneo-me)、[部落格](https://oneo.me)和 [X](https://x.com/oneo666) 關注作者，或在 [GitHub 贊助](https://github.com/sponsors/oneo-me)支持開發。
 
+## 贊助
+
+<a href="https://blacksmith.sh"><img src="../../.github/sponsors/blacksmith-powered-wob.png" alt="CI powered by Blacksmith" width="300"></a>
+
 ## 授權
 
 本專案採用 [Apache License 2.0](../../LICENSE) 授權。NSGo 是 NSH 的移植版本，[NOTICE](../../NOTICE) 記載了移植所需的署名。NSGo 名稱與標誌是 ONEO 的商標，不在授權範圍內，使用方式請見 [TRADEMARKS.md](../../TRADEMARKS.md)。

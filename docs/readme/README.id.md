@@ -118,6 +118,10 @@ Jalankan `go tool nsgo check` dan `go tool nsgo test` pada commit yang Anda push
 
 Pertanyaan, ide, dan apa yang Anda bangun dengan NSGo disambut di grup Telegram [@nsgo_dev](https://t.me/nsgo_dev); laporkan bug dan usulkan perubahan di [issue](https://github.com/nsgo-dev/nsgo/issues). Ikuti penulisnya di [GitHub](https://github.com/oneo-me), [blog](https://oneo.me), dan [X](https://x.com/oneo666), atau sponsori di [GitHub Sponsors](https://github.com/sponsors/oneo-me).
 
+## Sponsor
+
+<a href="https://blacksmith.sh"><img src="../../.github/sponsors/blacksmith-powered-wob.png" alt="CI powered by Blacksmith" width="300"></a>
+
 ## Lisensi
 
 Dilisensikan di bawah [Apache License, Version 2.0](../../LICENSE). NSGo adalah port dari NSH, dan [NOTICE](../../NOTICE) mencatat atribusi yang menjadi kewajiban port tersebut. Nama dan logo NSGo adalah merek dagang ONEO yang tidak dicakup lisensi; [TRADEMARKS.md](../../TRADEMARKS.md) menjelaskan cara Anda boleh menggunakannya.

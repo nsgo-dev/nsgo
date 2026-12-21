@@ -118,6 +118,10 @@ Führen Sie `go tool nsgo check` und `go tool nsgo test` auf dem Commit aus, den
 
 Fragen, Ideen und alles, was Sie mit NSGo bauen, sind in der Telegram-Gruppe [@nsgo_dev](https://t.me/nsgo_dev) willkommen; melden Sie Fehler und schlagen Sie Änderungen in den [Issues](https://github.com/nsgo-dev/nsgo/issues) vor. Folgen Sie dem Autor auf [GitHub](https://github.com/oneo-me), im [Blog](https://oneo.me) und auf [X](https://x.com/oneo666), oder unterstützen Sie über [GitHub Sponsors](https://github.com/sponsors/oneo-me).
 
+## Sponsoren
+
+<a href="https://blacksmith.sh"><img src="../../.github/sponsors/blacksmith-powered-wob.png" alt="CI powered by Blacksmith" width="300"></a>
+
 ## Lizenz
 
 Lizenziert unter der [Apache License, Version 2.0](../../LICENSE). NSGo ist eine Portierung von NSH, und [NOTICE](../../NOTICE) hält die Namensnennung fest, die diese Portierung schuldet. Name und Logo von NSGo sind Marken von ONEO, die die Lizenz nicht abdeckt; [TRADEMARKS.md](../../TRADEMARKS.md) beschreibt, wie Sie sie verwenden dürfen.
