@@ -11,7 +11,7 @@ import (
 
 // setupDock assigns the Wayland role before GTK first realizes the panel.
 func (w *window) setupDock() {
-	if w.dock.Edge == driver.WindowPlaceDefault || drawsOnX11() {
+	if (!w.floating && w.dock.Edge == driver.WindowPlaceDefault) || drawsOnX11() {
 		return
 	}
 	loaded := loadLayerShell()
@@ -21,7 +21,7 @@ func (w *window) setupDock() {
 	}
 	api := loaded.api
 	if api.supported() == 0 {
-		w.dockIssue = "the Wayland compositor does not support layer-shell panel docking"
+		w.dockIssue = "the Wayland compositor does not support layer-shell panels"
 		return
 	}
 	api.initWindow(w.win)
@@ -29,7 +29,7 @@ func (w *window) setupDock() {
 		w.dockIssue = "GTK could not assign the panel's layer-shell role"
 		return
 	}
-	w.dockLayer = true
+	w.dockLayer, w.floatingLayer = !w.floating, w.floating
 	name := desktopAppID(w.appID)
 	if name == "" {
 		name = "nsgo"
@@ -45,11 +45,16 @@ func (w *window) setupDock() {
 	case driver.WindowPlaceRight:
 		edge = 1
 	}
+	if w.floatingLayer {
+		api.setAnchor(w.win, 0, 1)
+	}
 	api.setAnchor(w.win, edge, 1)
 	api.setExclusiveZone(w.win, 0) // A popup panel reserves no desktop space.
 	mode := int32(1)               // EXCLUSIVE: a focusable layer keeps the keyboard until hidden.
 	if w.noActivate {
 		mode = 0
+	} else if w.floatingLayer {
+		mode = 2 // ON_DEMAND
 	}
 	api.setKeyboardMode(w.win, mode)
 	if api.setRespectClose != nil {

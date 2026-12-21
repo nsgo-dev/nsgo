@@ -111,10 +111,15 @@ type PanelOptions struct {
 	// CloseOnBlur closes the panel as it loses the focus, as a transient popup
 	// window does. Like HideOnBlur, it does nothing when NoActivate is set.
 	CloseOnBlur bool
-	// NoActivate keeps the panel from ever taking the keyboard or activating the app, shown, focused or clicked, so the app the user types in keeps its focus and caret, as an input method's candidate window or an on-screen keyboard needs. Focus and Toggle then only bring it to the front, and HideOnBlur never hides it, as it never has the focus to lose. Linux supports this on X11 and on a Wayland panel with Dock and layer-shell; an ordinary Wayland toplevel may take focus as it shows.
+	// NoActivate keeps the panel from ever taking the keyboard or activating the app, shown, focused or clicked, so the app the user types in keeps its focus and caret, as an input method's candidate window or an on-screen keyboard needs. Focus and Toggle then only bring it to the front, and HideOnBlur never hides it, as it never has the focus to lose. Linux supports this on X11 and on a Wayland panel with Dock or Floating and layer-shell; an ordinary Wayland toplevel may take focus as it shows.
 	NoActivate bool
 	// NoAnimation turns off the platform's show and hide transition for the panel (NSWindowAnimationBehaviorNone on macOS, DWM transitions disabled on Windows), so an overlay appears and disappears on the first frame without fading.
 	NoAnimation bool
+	// Floating opens a free-positioned, always-on-top panel movable with SetFrame
+	// and WindowDrag. On Wayland it uses zwlr_layer_shell_v1 with top-left
+	// anchors and dynamic margins. If unavailable, the panel stays hidden and
+	// reports OnPlacementError. Dock.Edge takes precedence over Floating.
+	Floating bool
 	// Dock keeps the panel at a screen edge through Show, Focus, Toggle and content resizing. A docked panel cannot use ShowAt or MoveTo. Wayland needs gtk4-layer-shell and a supporting compositor; an unavailable dock is reported to Window.OnPlacementError and stays hidden.
 	Dock PanelDock
 	// Material is the material behind the content (WindowMaterial).
@@ -264,7 +269,7 @@ func (cx *Scope) OpenPanel(opts PanelOptions, content func(cx *Scope) Node) *Win
 		frame = WindowFrame{X: opts.Frame.X, Y: opts.Frame.Y, Move: true, Width: opts.Width, Height: opts.Height}
 	}
 	cfg := driver.SurfaceConfig{Kind: driver.SurfacePanel, Width: opts.Width, Height: opts.Height, Frame: frame, Hidden: true,
-		HideOnBlur: opts.HideOnBlur || opts.CloseOnBlur, NoActivate: opts.NoActivate, NoAnimation: opts.NoAnimation, Material: opts.Material,
+		HideOnBlur: opts.HideOnBlur || opts.CloseOnBlur, NoActivate: opts.NoActivate, Floating: opts.Floating && !docked, NoAnimation: opts.NoAnimation, Material: opts.Material,
 		PointerEvents: cx.windowPointer(opts.PointerEvents), Transparent: opts.Transparent, ExcludeFromCapture: opts.ExcludeFromCapture}
 	if docked {
 		margin := opts.Dock.Margin

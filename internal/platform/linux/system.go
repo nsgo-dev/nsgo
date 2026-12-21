@@ -5,6 +5,7 @@ package linux
 import (
 	"bytes"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -900,6 +901,20 @@ func (w *window) setAppearance(a driver.Appearance) {
 
 // setFrame sizes the window and positions it on X11 when Move is set. A Wayland toplevel keeps the position its compositor chooses.
 func (w *window) setFrame(f driver.WindowFrame) {
+	if w.floatingLayer {
+		if f.Width > 0 && f.Height > 0 {
+			w.fitWidth, w.fitHeight = int32(math.Ceil(float64(f.Width))), int32(math.Ceil(float64(f.Height)))
+			gtkWindowSetDefaultSize(w.win, w.fitWidth, w.fitHeight)
+		}
+		if f.Move {
+			w.panelFramed = true
+			w.panelOrigin = driver.Point{X: f.X, Y: f.Y}
+		}
+		if w.visible {
+			w.placeFloatingLayer()
+		}
+		return
+	}
 	var width, height int32
 	gtkWindowGetDefaultSize(w.win, &width, &height)
 	if f.Width > 0 {

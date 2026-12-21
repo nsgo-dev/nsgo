@@ -263,7 +263,7 @@ func newPanel(cfg driver.SurfaceConfig, backgroundTest bool) objc.ID {
 			setPanelTitlebar(p)
 		}
 	}
-	p.Send(sel("setMovable:"), false)
+	p.Send(sel("setMovable:"), cfg.Floating)
 	p.Send(sel("setFloatingPanel:"), true)
 	p.Send(sel("setHidesOnDeactivate:"), false)
 	p.Send(sel("setLevel:"), levelStatus)

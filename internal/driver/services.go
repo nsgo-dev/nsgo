@@ -333,6 +333,8 @@ type SurfaceConfig struct {
 	HideOnBlur bool
 	// NoActivate keeps a panel from ever taking the keyboard or activating the app, shown, focused or clicked.
 	NoActivate bool
+	// Floating requests a freely positioned, draggable panel above normal windows.
+	Floating bool
 	// NoAnimation turns off the platform's show and hide transition for a panel (NSWindowAnimationBehaviorNone on macOS, DWMWA_TRANSITIONS_FORCEDISABLED on Windows).
 	NoAnimation bool
 	// Dock attaches a panel to a display's usable edge instead of an anchor rectangle.

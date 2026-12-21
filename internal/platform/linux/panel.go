@@ -152,6 +152,10 @@ func (w *window) showPanel(at driver.Bounds, side driver.WindowPlacement, align 
 		w.showDockedPanel()
 		return
 	}
+	if w.floating && !drawsOnX11() {
+		w.showFloatingLayer()
+		return
+	}
 	w.anchorBounds, w.panelSide, w.panelAlign = at, side, align
 	if side != driver.WindowPlaceDefault {
 		w.panelFramed = false
@@ -242,6 +246,12 @@ func (w *window) applyFit() {
 		return
 	}
 	gtkWindowSetDefaultSize(w.win, w.fitWidth, w.fitHeight)
+	if w.floatingLayer {
+		if w.visible {
+			w.placeFloatingLayer()
+		}
+		return
+	}
 	bindWindowLimits()
 	if gtkWidgetGetRealized(w.win) == 0 {
 		return

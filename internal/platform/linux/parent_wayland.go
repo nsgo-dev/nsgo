@@ -30,7 +30,7 @@ var (
 
 // waylandToplevel is the GdkToplevel of the window's surface on a Wayland display, 0 elsewhere, for a layer-shell panel (which has no xdg_toplevel role), or before it is realized.
 func (w *window) waylandToplevel() uintptr {
-	if w.dockLayer || (w.win == 0 && w.surface == 0) {
+	if w.dockLayer || w.floatingLayer || (w.win == 0 && w.surface == 0) {
 		return 0
 	}
 	display := gdkDisplayGetDefault()

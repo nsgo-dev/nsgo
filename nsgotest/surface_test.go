@@ -84,13 +84,14 @@ func TestSurfaceConfigRecordsExactFramePanel(t *testing.T) {
 		cx.SetMainView(func(*core.Scope) core.Node { return core.View{} })
 		desktop.OpenPanel(cx, desktop.PanelOptions{
 			Frame:       frame,
+			Floating:    true,
 			Transparent: true,
 			NoAnimation: true,
 		}, func(*core.Scope) core.Node { return core.View{} })
 	}, Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	config := app.Surface("index:1").Config()
 	if config.Kind != SurfacePanel || config.Frame != frame || config.Width != 1728 || config.Height != 1117 ||
-		!config.Transparent || !config.NoAnimation {
+		!config.Floating || !config.Transparent || !config.NoAnimation {
 		t.Fatalf("exact-frame panel opened as %+v", config)
 	}
 }

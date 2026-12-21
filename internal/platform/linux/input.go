@@ -192,6 +192,7 @@ func (w *window) pointerDown(at driver.Point, button uint32, device uintptr, sta
 }
 
 func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, state uint32, clicks int, fromPopup bool) {
+	w.endFloatingDrag()
 	w.shieldScroll.reset()
 	w.lastPointer, w.pressConsumed, w.pressedDown, w.pressDownView, w.windowMove = at, false, false, nil, nil
 	w.pressFrom = w.pressTarget(at)
@@ -393,6 +394,7 @@ func clickReleasedCallback(gesture uintptr, n int32, x, y float64, data uintptr)
 
 // pointerUp follows the release of a press at surface point at.
 func (w *window) pointerUp(at driver.Point) {
+	w.endFloatingDrag()
 	if w.captionRelease(at, 1) {
 		w.windowMove, w.dragOut.from = nil, nil
 		return
@@ -447,6 +449,7 @@ func leaveCallback(controller uintptr, data uintptr) {
 	if w == nil || w.ignoreTestInput() {
 		return
 	}
+	w.endFloatingDrag()
 	w.pointerIn = false
 	w.wheelGesture = false
 	w.wheelLast = time.Time{}
@@ -484,8 +487,12 @@ func dragUpdateCallback(gesture uintptr, offsetX, offsetY float64, data uintptr)
 		return
 	}
 	if w.windowMove != nil {
-		if math.Hypot(offsetX, offsetY) > windowMoveSlop {
-			w.moveWindow()
+		if w.windowMove.dragging || math.Hypot(offsetX, offsetY) > windowMoveSlop {
+			if w.floatingLayer || w.floating && w.unmanaged {
+				w.dragFloating(offsetX, offsetY)
+			} else {
+				w.moveWindow()
+			}
 		}
 		return
 	}
@@ -553,6 +560,7 @@ func dragEndCallback(gesture uintptr, offsetX, offsetY float64, data uintptr) {
 		return
 	}
 	// GTK's click gesture may not report a release that moved, which ends a press that never moved the window too.
+	w.endFloatingDrag()
 	w.windowMove = nil
 	w.selectUp()
 	if w != nil && w.touchUp() {
@@ -1269,8 +1277,11 @@ func pinchTimeoutCallback(data uintptr) int32 {
 
 // windowMove is a press of the first button on a window drag region, at surface point at, that moves the window once the pointer travels past windowMoveSlop, as GTK's own GtkWindowHandle does. A move started as the button goes down takes the pointer from the window on Wayland, so the next press would start a new row of clicks and a double click could never be told.
 type windowMove struct {
-	device uintptr
-	at     driver.Point
+	dragging bool
+	tick     uint32
+	dx, dy   int32
+	device   uintptr
+	at       driver.Point
 }
 
 // windowMoveSlop is how far a press on a window drag region travels before it moves the window, in points, as GTK's drag threshold.

@@ -29,6 +29,7 @@ type SurfaceConfig struct {
 	Material                            core.WindowMaterial
 	Constraints                         core.WindowConstraints
 	HideOnBlur, NoActivate, NoAnimation bool
+	Floating                            bool
 	Dock                                core.PanelDock
 	PointerEvents                       core.WindowPointerEvents
 	Transparent, NoShadow               bool
@@ -60,7 +61,7 @@ func surfaceRecord(c *driver.SurfaceConfig) SurfaceConfig {
 		ID: c.ID, Kind: surfaceKinds[c.Kind], Title: c.Title,
 		Width: c.Width, Height: c.Height, Frame: c.Frame, Hidden: c.Hidden,
 		Focusable: c.Focusable, Passive: c.Passive, Accessible: c.Accessible,
-		Material: c.Material, Constraints: c.Constraints, HideOnBlur: c.HideOnBlur, NoActivate: c.NoActivate, NoAnimation: c.NoAnimation,
+		Material: c.Material, Constraints: c.Constraints, HideOnBlur: c.HideOnBlur, NoActivate: c.NoActivate, Floating: c.Floating, NoAnimation: c.NoAnimation,
 		Dock:          core.PanelDock{Edge: dockEdge(c.Dock.Edge), Display: c.Dock.Display, Margin: c.Dock.Margin},
 		PointerEvents: c.PointerEvents, Transparent: c.Transparent, NoShadow: c.NoShadow, SkipTaskbar: c.SkipTaskbar,
 		ExcludeFromCapture: c.ExcludeFromCapture, Maximized: c.Maximized, TitleBar: c.TitleBar, TitleBarHeight: c.TitleBarHeight, Tray: c.Tray, Scene: c.Scene, Workspaces: c.Workspaces, Main: c.Main,

@@ -183,15 +183,18 @@ type window struct {
 	noActivate bool
 	dock       driver.PanelDock
 	// fitWidth and fitHeight are a fitted panel's last WindowFitSize in GTK's logical pixels, 0 before one (fitPanel).
-	fitWidth, fitHeight int32
-	dockLayer           bool
-	dockIssue           string
-	unmanaged           bool
-	anchorBounds        driver.Bounds
-	panelSide           driver.WindowPlacement
-	panelFramed         bool
-	panelOrigin         driver.Point
-	panelAlign          driver.WindowAlign
+	fitWidth, fitHeight     int32
+	dockLayer               bool
+	floating, floatingLayer bool
+	floatGeometry           gdkMonitorRectangle
+	floatX, floatY          int32
+	dockIssue               string
+	unmanaged               bool
+	anchorBounds            driver.Bounds
+	panelSide               driver.WindowPlacement
+	panelFramed             bool
+	panelOrigin             driver.Point
+	panelAlign              driver.WindowAlign
 	// level is the level SetWindowLevel last asked for, which X11 asks the window manager for again as the window maps once levelWatched.
 	level        driver.WindowLevel
 	levelWatched bool
@@ -776,6 +779,7 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 	}
 	child.kind, child.hideOnBlur, child.noActivate, child.opts = cfg.Kind, cfg.HideOnBlur, cfg.NoActivate, opts
 	child.dock = cfg.Dock
+	child.floating = cfg.Floating && cfg.Dock.Edge == driver.WindowPlaceDefault
 	if cfg.Kind == driver.SurfacePanel && cfg.Frame.Move && cfg.Dock.Edge == driver.WindowPlaceDefault {
 		child.panelFramed = true
 		child.panelOrigin = driver.Point{X: cfg.Frame.X, Y: cfg.Frame.Y}
@@ -805,6 +809,9 @@ func (w *window) openSurface(cfg driver.SurfaceConfig) {
 		gtkWindowSetDecorated(child.win, 0)
 		if cfg.NoActivate {
 			child.unmanaged = child.leaveUnmanaged()
+		}
+		if child.floating && !child.unmanaged && drawsOnX11() {
+			child.setLevel(driver.WindowLevelFloating)
 		}
 		// A transparent panel keeps its background where nothing would show through it (SurfaceConfig.Transparent).
 		if cfg.Transparent && displayComposites() {
@@ -1558,6 +1565,7 @@ func (w *window) shutdown(forced bool) {
 
 // destroy ends an opened surface once its tree is gone (WindowDestroy): its views, its window and the handle its callbacks find it by go with it.
 func (w *window) destroy() {
+	w.endFloatingDrag()
 	w.showFirst.cancel()
 	if w.testID != 0 {
 		delete(w.opts.test.windows, w.testID)
@@ -2786,6 +2794,7 @@ func (w *window) windowCommand(c *driver.WindowCommand) {
 		gtkWidgetSetVisible(w.win, 1)
 		gtkWindowPresent(w.win)
 	case driver.WindowHide:
+		w.endFloatingDrag()
 		w.visible = false
 		gtkWidgetSetVisible(w.win, 0)
 		// GTK may leave the hidden window's is-active set, so its focus loss is not notified: read every window's focus again now.

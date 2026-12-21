@@ -12,10 +12,10 @@ func TestEdgeDockedPanelKeepsItsPlacementContract(t *testing.T) {
 	var inside *Scope
 	opts := PanelDock{Edge: PlaceBottom, Display: "screen-2", Margin: 12}
 	w := newWindows(t, func(cx *Scope) {
-		panel = cx.OpenPanel(PanelOptions{Width: 120, Height: 60, NoActivate: true, Dock: opts}, func(cx *Scope) Node { inside = cx; return View{} })
+		panel = cx.OpenPanel(PanelOptions{Width: 120, Height: 60, NoActivate: true, Floating: true, Dock: opts}, func(cx *Scope) Node { inside = cx; return View{} })
 	})
 	opened := w.take(0, driver.ItemOpenSurface)
-	if len(opened) != 1 || opened[0].Surface().Dock != (driver.PanelDock{Edge: driver.WindowPlaceBottom, Display: "screen-2", Margin: 12}) || !opened[0].Surface().NoActivate {
+	if len(opened) != 1 || opened[0].Surface().Dock != (driver.PanelDock{Edge: driver.WindowPlaceBottom, Display: "screen-2", Margin: 12}) || !opened[0].Surface().NoActivate || opened[0].Surface().Floating {
 		t.Fatalf("panel config: %+v", opened)
 	}
 	if err := panel.ShowAt(Bounds{}, PlaceTop); err == nil {
@@ -39,6 +39,24 @@ func TestEdgeDockedPanelKeepsItsPlacementContract(t *testing.T) {
 	commands = w.take(panel.t.id, driver.ItemWindow)
 	if len(commands) != 1 || commands[0].Window().Action != driver.WindowFitSize || commands[0].Window().Frame != (WindowFrame{Width: 200, Height: 60, Animated: true}) {
 		t.Fatalf("docked size change: %+v", commands)
+	}
+}
+
+func TestFloatingPanelFrame(t *testing.T) {
+	var panel *Window
+	w := newWindows(t, func(cx *Scope) {
+		panel = cx.OpenPanel(PanelOptions{Floating: true}, func(*Scope) Node { return View{} })
+	})
+	opened := w.take(0, driver.ItemOpenSurface)
+	if len(opened) != 1 || !opened[0].Surface().Floating {
+		t.Fatalf("floating config: %+v", opened)
+	}
+	frame := WindowFrame{X: -40, Y: 75, Move: true, Width: 300, Height: 100}
+	panel.SetFrame(frame)
+	w.commit()
+	cmds := w.take(panel.t.id, driver.ItemWindow)
+	if len(cmds) != 1 || cmds[0].Window().Action != driver.WindowSetFrame || cmds[0].Window().Frame != frame {
+		t.Fatalf("floating frame: %+v", cmds)
 	}
 }
 
