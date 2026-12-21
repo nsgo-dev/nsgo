@@ -19,6 +19,15 @@ type look struct {
 	inset     driver.Edges
 	radii     driver.Corners
 	transform [6]float64
+	// clipPath says a clip path cuts the node, what it draws and its
+	// children to pathRect, in its own coordinates, with pathRadii's
+	// corners (driver.ClipPath.Rect).
+	clipPath  bool
+	pathRect  driver.Bounds
+	pathRadii driver.Corners
+	// blur is the radius its widest blur filter blurs it by, after what it
+	// draws and its children, before the clip path.
+	blur float64
 }
 
 // boxKey is the style and size boxOps last drew.
@@ -793,6 +802,14 @@ func computeLook(kind driver.ViewKind, f driver.Bounds, st driver.ViewStyle, k d
 	if a, b, c, d, e, ff, ok := m.Affine(); ok {
 		l.transform = [6]float64{a, b, c, d, e, ff}
 	}
+	if cp := st.ClipPath(); cp != nil {
+		l.clipPath = true
+		l.pathRect, l.pathRadii = cp.Rect(f.Size)
+	}
+	if st.Effects != nil {
+		_, _, blur, _ := driver.SplitFilters(st.Effects.Filters)
+		l.blur = float64(blur)
+	}
 	return l
 }
 
@@ -823,6 +840,11 @@ func (t *watchTree) writeNodeLook(n *watchNode, now time.Time) (driver.Bounds, d
 		in := l.inset
 		t.w.f64(float64(in.Top), float64(in.Left), float64(in.Bottom), float64(in.Right))
 		t.w.f64(l.transform[:]...)
+		t.w.flag(l.clipPath)
+		pr, pc := l.pathRect, l.pathRadii
+		t.w.f64(float64(pr.Origin.X), float64(pr.Origin.Y), float64(pr.Size.Width), float64(pr.Size.Height))
+		t.w.f64(float64(pc.TopLeft), float64(pc.BottomLeft), float64(pc.BottomRight), float64(pc.TopRight))
+		t.w.f64(l.blur)
 	}
 	return f, st
 }
