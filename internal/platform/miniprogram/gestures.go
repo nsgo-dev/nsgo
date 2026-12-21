@@ -139,7 +139,7 @@ func (in *screenInput) began(changed, all []finger, now time.Duration) {
 	}
 	var scrolls []*view
 	for v := hit; v != nil; v = v.parent {
-		if v.kind == driver.KindScroll && !v.scrollBehavior.NoScroll && v.props.PointerEvents != driver.PointerEventsNone {
+		if v.kind == driver.KindScroll && !v.scrollConfig().Behavior.NoScroll && v.viewProps().PointerEvents != driver.PointerEventsNone {
 			scrolls = append(scrolls, v)
 		}
 		if v.kind == driver.KindModal {
@@ -206,7 +206,7 @@ func (in *screenInput) capturing(finger int) bool {
 	if p == nil || p.pan == nil || p.panState < 0 {
 		return false
 	}
-	pa := p.pan.props.PanActivation
+	pa := p.pan.viewProps().PanActivation
 	return p.panState == 1 || pa.FailOffsetY == 0 && pa.ActiveOffsetX == 0
 }
 
@@ -287,7 +287,7 @@ func (in *screenInput) endDrag(now time.Duration) {
 		m.send(v, driver.Event{Kind: driver.EventRefresh})
 		vel = driver.Point{}
 	}
-	if v.scrollBehavior.Paging {
+	if v.scrollConfig().Behavior.Paging {
 		in.moveTo(v, in.page(v, vel), now)
 		return
 	}
@@ -455,7 +455,7 @@ func (in *screenInput) stepMotion(v *view, mv *scrollMotion, now time.Duration) 
 	mv.velocity.Y = driver.Points(float64(mv.velocity.Y) * keep)
 	inside := in.rest(v, to)
 	if inside != to {
-		if v.scrollBehavior.NoBounces {
+		if v.scrollConfig().Behavior.NoBounces {
 			to = inside
 			mv.velocity = driver.Point{}
 		} else {
@@ -509,7 +509,7 @@ func (in *screenInput) rubber(v *view, offset float64, horizontal bool) float64 
 	if horizontal {
 		end, size = float64(l.X), float64(v.frame.Size.Width)
 	}
-	if v.scrollBehavior.NoBounces || size <= 0 {
+	if v.scrollConfig().Behavior.NoBounces || size <= 0 {
 		return math.Min(math.Max(offset, 0), end)
 	}
 	band := func(past float64) float64 { return (1 - 1/(past*0.55/size+1)) * size }

@@ -44,7 +44,8 @@ func TestTextIndentsEachParagraphsFirstLine(t *testing.T) {
 }
 
 func TestViewCSSWritesItsClipPath(t *testing.T) {
-	v := &view{style: driver.DefaultViewStyle}
+	st := driver.DefaultViewStyle
+	v := &view{style: &st}
 	v.style.Effects = &driver.Effects{ClipPath: &driver.ClipPath{Insets: driver.Edges{Top: 4}, Fractions: driver.Edges{Left: .1}, Radii: driver.Corners{TopLeft: 6}}}
 	v.style.Transition = driver.Transition{Duration: 200e6}
 	css := viewCSS(v, nil)

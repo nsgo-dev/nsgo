@@ -121,7 +121,7 @@ func (m *mounter) beginKeyDown(key, code string, timeStamp float64) *pendingKeyD
 	hears := !editing && v != nil && v.events.Has(driver.EventKeyDown)
 	var focusUse driver.KeyUse
 	if v != nil {
-		focusUse = driver.FocusKeyUse(v.kind, v.props.Role, v.events.Pressable())
+		focusUse = driver.FocusKeyUse(v.kind, v.viewProps().Role, v.events.Pressable())
 	}
 	at := keyEventTime(timeStamp, m.wallNow)
 	var names []string

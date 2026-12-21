@@ -231,7 +231,7 @@ func (sc surfaceContent) image(v *view, c *driver.ImageConfig, box driver.Size) 
 		}
 	}
 	fit := c.ResizeMode.Fit(natural, box, c.Position)
-	if tint := v.style.TintColor; tint != 0 && !ranking {
+	if tint := v.viewStyle().TintColor; tint != 0 && !ranking {
 		img = sc.tinted(img, tintKey{key, tint, int(math.Ceil(float64(fit.Size.Width) * sc.ratio)), int(math.Ceil(float64(fit.Size.Height) * sc.ratio))})
 	}
 	ctx.Call("save")

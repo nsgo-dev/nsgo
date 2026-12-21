@@ -13,7 +13,7 @@ var defaultSelectionColor = driver.RGBA(0x007aff, 0.22)
 // isSelectionTrigger reports whether v starts its own selection area: either a
 // container with SelectionArea or a standalone selectable Text view.
 func isSelectionTrigger(v *view) bool {
-	return v != nil && (v.props.SelectionArea || (v.kind == driver.KindText && v.props.Selectable == driver.SelectableOn))
+	return v != nil && (v.viewProps().SelectionArea || (v.kind == driver.KindText && v.viewProps().Selectable == driver.SelectableOn))
 }
 
 // selectionAreaAt returns the selection area a gesture on v at page point p
@@ -37,9 +37,9 @@ func (m *mounter) selectionAreaAt(v *view, p driver.Point) *view {
 			return textselect.Keeps
 		case cur.events.Has(driver.EventLongPress) || cur.events.Has(driver.EventPan) || m.animator.PanBound(cur.id):
 			return textselect.Keeps
-		case cur.props.SelectionArea:
+		case cur.viewProps().SelectionArea:
 			return textselect.Area
-		case cur.kind == driver.KindText && cur.props.Selectable == driver.SelectableOn:
+		case cur.kind == driver.KindText && cur.viewProps().Selectable == driver.SelectableOn:
 			return textselect.SelectableText
 		}
 		return textselect.Passes
@@ -60,11 +60,11 @@ func (m *mounter) listSelection(sl *textselect.Selection) {
 	}
 	var walk func(v *view)
 	walk = func(v *view) {
-		if v == nil || v.style.Hidden {
+		if v == nil || v.viewStyle().Hidden {
 			return
 		}
 		if v.kind == driver.KindText {
-			if v.layout != nil && v.text != nil && v.props.Selectable != driver.SelectableOff {
+			if v.layout != nil && v.text != nil && v.viewProps().Selectable != driver.SelectableOff {
 				o := m.origin(v)
 				box := v.text.Content
 				if box.Size.Width <= 0 && box.Size.Height <= 0 {
@@ -261,7 +261,7 @@ func (m *mounter) sendHighlight(v *view, start, end int) {
 		}
 		return
 	}
-	c := v.props.SelectionColor.SelectionHighlight(driver.HighlightTint)
+	c := v.viewProps().SelectionColor.SelectionHighlight(driver.HighlightTint)
 	if c == 0 {
 		c = defaultSelectionColor
 	}
@@ -352,8 +352,8 @@ func (m *mounter) sendHandles() {
 // first text's SelectionColor's handles, else the default highlight's.
 func (m *mounter) selectionHandleColor(sl *textselect.Selection) driver.Color {
 	for _, t := range sl.Texts {
-		if v := m.view(t.ID); v != nil && v.props.SelectionColor != 0 {
-			return v.props.SelectionColor.SelectionHandle()
+		if v := m.view(t.ID); v != nil && v.viewProps().SelectionColor != 0 {
+			return v.viewProps().SelectionColor.SelectionHandle()
 		}
 	}
 	return defaultSelectionColor.SelectionHandle()
@@ -412,7 +412,7 @@ func (m *mounter) refreshSelection() {
 // isShown reports whether v is attached to the active tree and not hidden.
 func (m *mounter) isShown(v *view) bool {
 	for cur := v; cur != nil; cur = cur.parent {
-		if cur.style.Hidden {
+		if cur.viewStyle().Hidden {
 			return false
 		}
 		if cur.id == m.root || cur.kind == driver.KindModal {
