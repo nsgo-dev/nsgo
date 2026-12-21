@@ -3238,9 +3238,10 @@ func (s *surface) mouseButtonUp(e js.Value) {
 	if h, ok := s.mouseHeld[btn]; ok {
 		delete(s.mouseHeld, btn)
 		if h.v != nil && s.views[h.id] == h.v {
+			// Dispatched as it is: EventMouseUp is in no view's mask, which send checks.
 			ev := s.pointerAt(h.v, driver.EventMouseUp, x, y, e)
-			ev.Button, ev.Count = btn, clicks
-			s.send(h.v, ev)
+			ev.ID, ev.Button, ev.Count = h.v.id, btn, clicks
+			s.engine.Dispatch(ev)
 			return
 		}
 		s.engine.Dispatch(driver.Event{
@@ -3255,8 +3256,8 @@ func (s *surface) mouseButtonUp(e js.Value) {
 	}
 	if v := s.mouseViewFor(e.Get("target")); v != nil {
 		ev := s.pointerAt(v, driver.EventMouseUp, x, y, e)
-		ev.Button, ev.Count = btn, clicks
-		s.send(v, ev)
+		ev.ID, ev.Button, ev.Count = v.id, btn, clicks
+		s.engine.Dispatch(ev)
 	}
 }
 
