@@ -72,15 +72,15 @@ func testPixelBuffer(t *testing.T, pixel uint32, width, height int, fill func(pl
 	purego.RegisterLibFunc(&stride, cv, "CVPixelBufferGetBytesPerRowOfPlane")
 	purego.RegisterLibFunc(&planeRow, cv, "CVPixelBufferGetHeightOfPlane")
 	empty := cfDictionaryCreate(0, nil, nil, 0, keyCallBacks, valueCBs)
-	defer cfRelease(empty)
+	defer Release(empty)
 	key := constant(cv, "kCVPixelBufferIOSurfacePropertiesKey")
 	attrs := cfDictionaryCreate(0, &key, &empty, 1, keyCallBacks, valueCBs)
-	defer cfRelease(attrs)
+	defer Release(attrs)
 	var pb uintptr
 	if rc := create(0, width, height, pixel, attrs, &pb); rc != 0 || pb == 0 {
 		t.Skipf("CVPixelBufferCreate(%q) = %d", string(binary.BigEndian.AppendUint32(nil, pixel)), rc)
 	}
-	t.Cleanup(func() { cfRelease(pb) })
+	t.Cleanup(func() { Release(pb) })
 	if lock(pb, 0) != 0 {
 		t.Fatal("CVPixelBufferLockBaseAddress failed")
 	}
@@ -215,7 +215,7 @@ func TestMetalImportIOSurface(t *testing.T) {
 	}
 
 	notSurface := CFString("frame")
-	t.Cleanup(func() { cfRelease(notSurface) })
+	t.Cleanup(func() { Release(notSurface) })
 	const width, height = 6, 4
 	for _, c := range []struct {
 		name    string

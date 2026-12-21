@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/videoalpha/clips"
 )
 
@@ -56,7 +57,7 @@ func testPictureInPictureComposite(t *testing.T, separateAudio bool) {
 		video.Seek(250 * time.Millisecond)
 		overlay := objc.ID(Class("CALayer")).Send(sel("new"))
 		overlay.Send(sel("setFrame:"), Rect(2, 2, 4, 4))
-		red := cgColorCreateSRGB(1, 0, 0, 1)
+		red := ffi.ColorSRGB(1, 0, 0, 1)
 		overlay.Send(sel("setBackgroundColor:"), red)
 		Release(red)
 		root.Send(sel("addSublayer:"), overlay)

@@ -2,7 +2,11 @@
 
 package apple
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
+)
 
 func TestDrawImageFillingFillsTheContext(t *testing.T) {
 	bitmapsLoaded.Do(loadBitmaps)
@@ -15,7 +19,7 @@ func TestDrawImageFillingFillsTheContext(t *testing.T) {
 		return ctx
 	}
 	src := bitmap(4)
-	red := cgColorCreateSRGB(1, 0, 0, 1)
+	red := ffi.ColorSRGB(1, 0, 0, 1)
 	cgContextSetFillColor(src, red)
 	Release(red)
 	cgContextFillRect(src, Rect(0, 0, 4, 4))
@@ -58,7 +62,7 @@ func TestDrawImageFillingWithoutShaderOrAtlasInit(t *testing.T) {
 	if src == 0 {
 		t.Fatal("no source bitmap context")
 	}
-	blue := cgColorCreateSRGB(0, 0, 1, 1)
+	blue := ffi.ColorSRGB(0, 0, 1, 1)
 	cgContextSetFillColor(src, blue)
 	Release(blue)
 	cgContextFillRect(src, Rect(0, 0, 4, 4))

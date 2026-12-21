@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -160,7 +161,7 @@ func TestPictureInPictureFramesContainUpdatedPixels(t *testing.T) {
 		r, g, b float64
 		want    [3]byte
 	}{{1, 0, 0, [3]byte{0, 0, 255}}, {0, 0, 1, [3]byte{255, 0, 0}}} {
-		c := cgColorCreateSRGB(color.r, color.g, color.b, 1)
+		c := ffi.ColorSRGB(color.r, color.g, color.b, 1)
 		WithoutAnimation(func() { layer.Send(sel("setBackgroundColor:"), c) })
 		Release(c)
 		sample, err := sampleOfLayer(layer, 8, 4, 4, 2, 0)

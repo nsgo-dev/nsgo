@@ -16,6 +16,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -899,7 +900,7 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 			continue
 		}
 		above, below := at.Extent(fonts[i])
-		d := runDelegate(extent{above: float64(above), below: float64(below), width: float64(at.Size.Width)})
+		d := runDelegate(extent{Ascent: float64(above), Descent: float64(below), Width: float64(at.Size.Width)})
 		st := placeholderStyle(t, at.Offset)
 		st.Color = 0
 		a := runAttributes(st, []uintptr{attrRunDelegate}, []uintptr{d}, true, false)
@@ -1102,7 +1103,7 @@ func createFramesetter(str uintptr, utf16Len int) uintptr {
 		return ctFramesetterCreate(str)
 	}
 	fs := ctFramesetterCreateWithTypesetter(ts)
-	cfRelease(ts)
+	ffi.Release(ts)
 	if fs == 0 {
 		return ctFramesetterCreate(str)
 	}
@@ -1358,7 +1359,7 @@ func (p *prepared) layout(size driver.Size) *Layout {
 	if width := float64(size.Width) + wrapSlack; p.fitsOneLine(width) {
 		// Drawn as the last line of a limited text is, where a frame of
 		// that width puts it.
-		l.truncated, l.shown = cfRetain(p.line), 1
+		l.truncated, l.shown = ffi.Retain(p.line), 1
 		var penX float64
 		if !hasTrailingSpace(p.text) {
 			if p.flush != 0 {
@@ -1377,7 +1378,7 @@ func (p *prepared) layout(size driver.Size) *Layout {
 	if p.maxLines <= 0 && len(p.decos) == 0 && len(p.atts) == 0 {
 		// Drawing or reading it makes its frame: a long transcript's texts
 		// wrap again at each width of a drag, off the screen too.
-		l.str, l.box = cfRetain(p.str), box
+		l.str, l.box = ffi.Retain(p.str), box
 		return l
 	}
 	if p.maxLines <= 0 {
@@ -1432,7 +1433,7 @@ func (p *prepared) layout(size driver.Size) *Layout {
 	}
 	l.lines = make([]uintptr, p.maxLines-1)
 	for i := range l.lines {
-		l.lines[i] = cfRetain(cfArrayGetValueAtIndex(lines, i))
+		l.lines[i] = ffi.Retain(cfArrayGetValueAtIndex(lines, i))
 	}
 	if l.truncated == 0 {
 		l.shown = len(l.lines)

@@ -10,6 +10,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Run delegates size inline attachments. NSGo draws span backgrounds and decorations from the positioned CoreText lines.
@@ -36,13 +37,8 @@ func loadInline(ct, cg uintptr) {
 	reg(&ctFontGetBoundingRectsForGlyphs, ct, "CTFontGetBoundingRectsForGlyphs")
 	reg(&cgContextSetLineDash, cg, "CGContextSetLineDash")
 	attrRunDelegate = constant(ct, "kCTRunDelegateAttributeName")
-	delegateCallbacks = runDelegateCallbacks{
-		version:    1, // kCTRunDelegateVersion1
-		dealloc:    purego.NewCallback(func(ref uintptr) { extents.Delete(ref) }),
-		getAscent:  purego.NewCallback(func(ref uintptr) cgFloat { return cgFloat{V: extentOf(ref).above} }),
-		getDescent: purego.NewCallback(func(ref uintptr) cgFloat { return cgFloat{V: extentOf(ref).below} }),
-		getWidth:   purego.NewCallback(func(ref uintptr) cgFloat { return cgFloat{V: extentOf(ref).width} }),
-	}
+	delegateCallbacks.version = 1 // kCTRunDelegateVersion1
+	delegateCallbacks.dealloc, delegateCallbacks.getAscent, delegateCallbacks.getDescent, delegateCallbacks.getWidth = ffi.RunDelegateCallbacks()
 }
 
 // runDelegateCallbacks is CTRunDelegateCallbacks. It lives in a global, so
@@ -55,38 +51,19 @@ type runDelegateCallbacks struct {
 
 var delegateCallbacks runDelegateCallbacks
 
-// cgFloat returns a CGFloat from a callback: purego returns floats from
-// callbacks only inside structs, which the ABI returns in a float
-// register.
-type cgFloat struct {
-	_ structs.HostLayout
-	V float64
-}
-
-// extents holds each run delegate's metrics by its refCon, until
-// CoreText deallocates the delegate.
-var (
-	extents    sync.Map // uintptr → extent
-	nextExtent uintptr
-	extentMu   sync.Mutex
-)
-
-type extent struct{ above, below, width float64 }
-
-func extentOf(ref uintptr) extent {
-	e, _ := extents.Load(ref)
-	x, _ := e.(extent)
-	return x
-}
+// extent is a run delegate's metrics: CoreText reads them from C memory
+// through native getters, and frees that memory with the delegate
+// (ffi.NewRunMetrics).
+type extent = ffi.RunMetrics
 
 // runDelegate returns a new CTRunDelegate of e. The caller releases it.
 func runDelegate(e extent) uintptr {
-	extentMu.Lock()
-	nextExtent++
-	ref := nextExtent
-	extentMu.Unlock()
-	extents.Store(ref, e)
-	return ctRunDelegateCreate(&delegateCallbacks, ref)
+	ref := ffi.NewRunMetrics(e)
+	d := ctRunDelegateCreate(&delegateCallbacks, ref)
+	if d == 0 {
+		ffi.FreeRunMetrics(ref)
+	}
+	return d
 }
 
 // fontExtent returns the metrics an attachment is placed against in st's

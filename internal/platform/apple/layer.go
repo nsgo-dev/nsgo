@@ -4,20 +4,21 @@ package apple
 
 import (
 	"math"
-	"runtime"
 	"strings"
-	"structs"
 	"time"
-	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
 	sel = Sel
+
+	// caCurrentMediaTime is Core Animation's clock, a variable for tests.
+	caCurrentMediaTime = ffi.MediaTime
 
 	selSetBackgroundColor = sel("setBackgroundColor:")
 	selSetCornerRadius    = sel("setCornerRadius:")
@@ -34,16 +35,6 @@ var (
 	selValueForKey        = sel("valueForKey:")
 	selBounds             = sel("bounds")
 
-	caCurrentMediaTime func() float64
-	// msgSendFloat64 is objc_msgSend for a message that takes nothing and returns a double, registered once for per-frame reads.
-	msgSendFloat64 func(objc.ID, objc.SEL) float64
-	// msgSendSetFloat64, msgSendSetFloat32, msgSendSetSize and msgSendSetRect are objc_msgSend registrations for hot-path layer and frame setters.
-	msgSendSetFloat64             func(objc.ID, objc.SEL, float64)
-	msgSendSetFloat32             func(objc.ID, objc.SEL, float32)
-	msgSendSetSize                func(objc.ID, objc.SEL, CGSize)
-	msgSendSetRect                func(objc.ID, objc.SEL, CGRect)
-	msgSendSetPoint               func(objc.ID, objc.SEL, CGPoint)
-	msgSendPointID                func(objc.ID, objc.SEL, CGPoint) objc.ID
 	selTargetTimestamp            = sel("targetTimestamp")
 	selSetPreferredFrameRateRange = sel("setPreferredFrameRateRange:")
 	selMaximumFramesPerSecond     = sel("maximumFramesPerSecond")
@@ -460,10 +451,7 @@ func timing(c driver.Curve) objc.ID {
 }
 
 // transform3D is CATransform3D, which multiplies row vectors.
-type transform3D struct {
-	_                                                                              structs.HostLayout
-	M11, M12, M13, M14, M21, M22, M23, M24, M31, M32, M33, M34, M41, M42, M43, M44 float64
-}
+type transform3D = ffi.Transform3D
 
 // TransformGeometry holds a CALayer's bounds size and anchor point so animated
 // frames compute transforms from Go state without reading structs through
@@ -514,13 +502,13 @@ func resolveTransformGeometry(layer objc.ID, geom *TransformGeometry) (CGSize, C
 		bindTransforms()
 	}
 	if needSize {
-		size = layerBounds(layer, selBounds).Size
+		size = ffi.LayerBounds(uintptr(layer)).Size
 		layerBoundsReads++
 	} else {
 		size = geom.Size
 	}
 	if needAnchor {
-		anchor = layerAnchor(layer, selAnchorPoint)
+		anchor = ffi.LayerAnchor(uintptr(layer))
 		layerAnchorReads++
 		if geom != nil {
 			geom.Anchor = anchor
@@ -604,59 +592,39 @@ func PointerMatrix(layer objc.ID) driver.Matrix3D {
 	return driver.Translate3D(x, y, 0).Mul(m).Mul(driver.Translate3D(-x, -y, 0))
 }
 
-// The messages that move a layer every frame of an animation, registered
-// once: objc.Send registers a function, checking a struct's fields, on
-// every call.
+// The messages that move a layer every frame of an animation go through
+// internal/platform/apple/ffi, which passes the 128-byte matrix without reflection or
+// allocation on both architectures.
 var (
 	selAnchorPoint, selSetTransform, selSetSublayerTransform objc.SEL
-	layerBounds                                              func(objc.ID, objc.SEL) CGRect
-	layerAnchor                                              func(objc.ID, objc.SEL) CGPoint
-	msgSendSetSublayerTransform                              func(objc.ID, objc.SEL, transform3D)
 	classGetMethodImplementation                             func(objc.Class, objc.SEL) uintptr
 	// setTransforms are the setTransform: implementations SetTransform
 	// calls, by the layer's class.
 	setTransforms = map[objc.Class]setTransformImp{}
-	// transformArg and transformCall hold the matrix and syscall arguments
-	// setLayerTransform passes on the main thread, avoiding a per-frame slice
-	// allocation from purego.SyscallN's uintptrescapes variadic parameter.
-	transformArg  transform3D
-	transformCall [3]uintptr
 	// layerBoundsReads and layerAnchorReads count Core Animation struct reads
 	// made when cached geometry is absent, for tests verifying the fast path.
 	layerBoundsReads uint64
 	layerAnchorReads uint64
 )
 
-// setTransformImp is a class's setTransform: implementation: its address,
-// and the function that calls it with reflection where it cannot be
-// called through purego.SyscallN.
+// setTransformImp is a class's setTransform: implementation's address.
 type setTransformImp struct {
 	imp uintptr
-	fn  func(objc.ID, objc.SEL, transform3D)
 }
 
 func bindTransforms() {
-	if layerBounds != nil {
+	if classGetMethodImplementation != nil {
 		return
 	}
 	lib := load("/usr/lib/libobjc.A.dylib")
 	selAnchorPoint, selSetTransform, selSetSublayerTransform = sel("anchorPoint"), sel("setTransform:"), sel("setSublayerTransform:")
-	// A CGRect comes back through memory on x86-64 (objc_msgSend_stret)
-	// and in registers on arm64.
-	rect := "objc_msgSend"
-	if runtime.GOARCH == "amd64" {
-		rect = "objc_msgSend_stret"
-	}
-	purego.RegisterLibFunc(&layerBounds, lib, rect)
-	purego.RegisterLibFunc(&layerAnchor, lib, "objc_msgSend")
-	purego.RegisterLibFunc(&msgSendSetSublayerTransform, lib, "objc_msgSend")
 	purego.RegisterLibFunc(&classGetMethodImplementation, lib, "class_getMethodImplementation")
 }
 
-// setLayerOpacity sets layer's opacity through a typed registration so animated
-// fades do not box float32 into ID.Send's variadic interface slice.
+// setLayerOpacity sets layer's opacity without boxing float32 into
+// ID.Send's variadic interface slice.
 func setLayerOpacity(layer objc.ID, opacity float32) {
-	msgSendSetFloat32(layer, selSetOpacity, opacity)
+	ffi.SendSetFloat32(uintptr(layer), uintptr(selSetOpacity), opacity)
 }
 
 // setLayerTransform sets layer's transform to m. On a layer of an NSGo
@@ -682,9 +650,6 @@ func setLayerTransform(layer objc.ID, m transform3D, geom *TransformGeometry) {
 				k = c
 			}
 			imp.imp = classGetMethodImplementation(k, selSetTransform)
-			if runtime.GOARCH != "arm64" {
-				purego.RegisterFunc(&imp.fn, imp.imp)
-			}
 			setTransforms[c] = imp
 		}
 		if geom != nil {
@@ -692,17 +657,7 @@ func setLayerTransform(layer objc.ID, m transform3D, geom *TransformGeometry) {
 			geom.impLayer = layer
 		}
 	}
-	if imp.fn != nil {
-		imp.fn(layer, selSetTransform, m)
-		return
-	}
-	// arm64 passes a struct of over 16 bytes that is no homogeneous
-	// aggregate of four floats or fewer as the address of a copy.
-	transformArg = m
-	transformCall[0] = uintptr(layer)
-	transformCall[1] = uintptr(selSetTransform)
-	transformCall[2] = uintptr(unsafe.Pointer(&transformArg))
-	purego.SyscallN(imp.imp, transformCall[:]...)
+	ffi.SetTransformWith(imp.imp, uintptr(layer), uintptr(selSetTransform), m)
 }
 
 // move is a transform transition on a layer, from one style to another
@@ -807,15 +762,7 @@ func ForgetTransform(layer objc.ID) {
 func SetSublayerTranslation(layer objc.ID, dx, dy float64) {
 	bindTransforms()
 	m := transform3D{M11: 1, M22: 1, M33: 1, M44: 1, M41: dx, M42: dy}
-	if runtime.GOARCH == "arm64" {
-		transformArg = m
-		transformCall[0] = uintptr(layer)
-		transformCall[1] = uintptr(selSetSublayerTransform)
-		transformCall[2] = uintptr(unsafe.Pointer(&transformArg))
-		purego.SyscallN(msgSend, transformCall[:]...)
-		return
-	}
-	msgSendSetSublayerTransform(layer, selSetSublayerTransform, m)
+	ffi.SendSetTransform(uintptr(layer), uintptr(selSetSublayerTransform), m)
 }
 
 // RotateLayer turns layer by radians around its anchor point.
@@ -840,41 +787,41 @@ func (r CAFrameRateRange) Clamped(screen float32) CAFrameRateRange {
 		Preferred: min(max(1, r.Preferred), screen)}
 }
 
-// MsgFloat64 sends a zero-argument Objective-C message returning float64
-// through a function registered once instead of objc.Send's per-call
-// registration.
+// MsgFloat64 sends a zero-argument Objective-C message returning float64.
+// It and the Msg helpers below go through c0 (c0.go), with no reflection
+// and no allocation, where objc.Send works each call out again.
 func MsgFloat64(id objc.ID, sel objc.SEL) float64 {
-	return msgSendFloat64(id, sel)
+	return ffi.SendFloat64(uintptr(id), uintptr(sel))
 }
 
-// MsgSetFloat64 sends a message that takes a float64 and returns nothing through an objc_msgSend registered once.
+// MsgSetFloat64 sends a message that takes a float64 and returns nothing.
 func MsgSetFloat64(id objc.ID, sel objc.SEL, v float64) {
-	msgSendSetFloat64(id, sel, v)
+	ffi.SendSetFloat64(uintptr(id), uintptr(sel), v)
 }
 
-// MsgSetFloat32 sends a message that takes a float32 and returns nothing through an objc_msgSend registered once.
+// MsgSetFloat32 sends a message that takes a float32 and returns nothing.
 func MsgSetFloat32(id objc.ID, sel objc.SEL, v float32) {
-	msgSendSetFloat32(id, sel, v)
+	ffi.SendSetFloat32(uintptr(id), uintptr(sel), v)
 }
 
-// MsgSetSize sends a message that takes a CGSize and returns nothing through an objc_msgSend registered once.
+// MsgSetSize sends a message that takes a CGSize and returns nothing.
 func MsgSetSize(id objc.ID, sel objc.SEL, v CGSize) {
-	msgSendSetSize(id, sel, v)
+	ffi.SendSetSize(uintptr(id), uintptr(sel), v)
 }
 
-// MsgRect sends a message that takes a CGRect and returns nothing through an objc_msgSend registered once, rather than one objc.Send registers on every call.
+// MsgRect sends a message that takes a CGRect and returns nothing.
 func MsgRect(id objc.ID, sel objc.SEL, r CGRect) {
-	msgSendSetRect(id, sel, r)
+	ffi.SendSetRect(uintptr(id), uintptr(sel), r)
 }
 
-// MsgSetPoint sends a message that takes a CGPoint and returns nothing through an objc_msgSend registered once.
+// MsgSetPoint sends a message that takes a CGPoint and returns nothing.
 func MsgSetPoint(id objc.ID, sel objc.SEL, p CGPoint) {
-	msgSendSetPoint(id, sel, p)
+	ffi.SendSetPoint(uintptr(id), uintptr(sel), p)
 }
 
-// MsgPointID sends a message that takes a CGPoint and returns an objc.ID through an objc_msgSend registered once.
+// MsgPointID sends a message that takes a CGPoint and returns an objc.ID.
 func MsgPointID(id objc.ID, sel objc.SEL, p CGPoint) objc.ID {
-	return msgSendPointID(id, sel, p)
+	return objc.ID(ffi.SendPointID(uintptr(id), uintptr(sel), p))
 }
 
 // FrameRateRange is the range that keeps motion smooth on a screen whose highest rate is maximum, in Hz: at least 80 Hz, as ProMotion needs, up to the screen's highest.
@@ -908,6 +855,6 @@ func SetAnimationFrameRate(anim objc.ID, rate int) {
 
 // LinkFrameTime returns when the frame of a display link (a CADisplayLink, or the one an NSView makes) will show, its targetTimestamp, on time.Now's base: a frame's time for engine.Engine.FrameAt, from within the link's callback.
 func LinkFrameTime(link objc.ID) time.Time {
-	target := time.Duration(msgSendFloat64(link, selTargetTimestamp) * float64(time.Second))
+	target := time.Duration(MsgFloat64(link, selTargetTimestamp) * float64(time.Second))
 	return driver.DisplayTime(target, MediaTime())
 }

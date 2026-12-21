@@ -9,6 +9,8 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Classes NSGo registers call their superclass's methods through
@@ -50,7 +52,7 @@ func loadSuper() {
 }
 
 // RegisterClass registers an Objective-C class whose methods may call
-// SendSuper. A method whose Fn is an Answer is native (answer.go). A selector defined twice panics naming it: the runtime refuses the second method with only its index, and the class is registered at launch, so every app would fail to start.
+// SendSuper. A method whose Fn is an Answer or a Native is native (answer.go). A selector defined twice panics naming it: the runtime refuses the second method with only its index, and the class is registered at launch, so every app would fail to start.
 func RegisterClass(name string, super objc.Class, protocols []*objc.Protocol, methods []objc.MethodDef) objc.Class {
 	if cmd, ok := duplicateSelector(methods); ok {
 		var selName func(objc.SEL) string
@@ -62,9 +64,10 @@ func RegisterClass(name string, super objc.Class, protocols []*objc.Protocol, me
 	}
 	var answers, calls []objc.MethodDef
 	for _, m := range methods {
-		if _, ok := m.Fn.(Answer); ok {
+		switch m.Fn.(type) {
+		case Answer, Native:
 			answers = append(answers, m)
-		} else {
+		default:
 			calls = append(calls, m)
 		}
 	}
@@ -91,8 +94,7 @@ func duplicateSelector(methods []objc.MethodDef) (objc.SEL, bool) {
 
 // ClassOf returns the runtime class of self without purego reflection.
 func ClassOf(self objc.ID) objc.Class {
-	c, _, _ := purego.SyscallN(objectGetClass, uintptr(self))
-	return objc.Class(c)
+	return objc.Class(ffi.ClassOf(uintptr(self)))
 }
 
 // ownClass returns the nearest class of self's that NSGo registered.

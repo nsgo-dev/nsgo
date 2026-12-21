@@ -5,6 +5,8 @@ package apple
 import (
 	"container/list"
 	"sync"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // refCache is a bounded LRU of CoreFoundation objects. Each entry keeps
@@ -41,7 +43,7 @@ func (c *refCache[K]) get(k K) uintptr {
 		return 0
 	}
 	c.order.MoveToFront(e)
-	return cfRetain(e.Value.(refEntry[K]).value)
+	return ffi.Retain(e.Value.(refEntry[K]).value)
 }
 
 // put stores v for k and returns a reference for the caller. It takes
@@ -52,7 +54,7 @@ func (c *refCache[K]) put(k K, v uintptr) uintptr {
 	defer c.mu.Unlock()
 	if e, ok := c.entries[k]; ok {
 		c.order.MoveToFront(e)
-		kept := cfRetain(e.Value.(refEntry[K]).value)
+		kept := ffi.Retain(e.Value.(refEntry[K]).value)
 		Release(v)
 		return kept
 	}
@@ -64,7 +66,7 @@ func (c *refCache[K]) put(k K, v uintptr) uintptr {
 		Release(e.value)
 	}
 	c.entries[k] = c.order.PushFront(refEntry[K]{key: k, value: v})
-	return cfRetain(v)
+	return ffi.Retain(v)
 }
 
 // len is the number of entries.

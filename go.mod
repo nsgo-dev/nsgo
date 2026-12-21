@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	cloud.google.com/go/compute/metadata v0.10.0
+	ekesti.dev/c0 v0.0.0-20261220150011-984c5bb075ea
 	github.com/MoeForge/moejs v0.1.1
 	github.com/alecthomas/chroma/v2 v2.27.0
 	github.com/andybalholm/brotli v1.3.0
@@ -56,4 +57,7 @@ require (
 	tinygo.org/x/espradio v0.5.0 // indirect
 )
 
-tool github.com/nsgo-dev/nsgo/cmd/nsgo
+tool (
+	ekesti.dev/c0/cmd/c0
+	github.com/nsgo-dev/nsgo/cmd/nsgo
+)

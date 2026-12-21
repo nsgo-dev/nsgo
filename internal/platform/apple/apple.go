@@ -8,7 +8,6 @@
 package apple
 
 import (
-	"runtime"
 	"structs"
 	"sync"
 	"unsafe"
@@ -17,25 +16,16 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // CGPoint, CGSize and CGRect match CoreGraphics' layouts on 64-bit Apple
 // platforms.
-type CGPoint struct {
-	_    structs.HostLayout
-	X, Y float64
-}
-
-type CGSize struct {
-	_             structs.HostLayout
-	Width, Height float64
-}
-
-type CGRect struct {
-	_      structs.HostLayout
-	Origin CGPoint
-	Size   CGSize
-}
+type (
+	CGPoint = ffi.CGPoint
+	CGSize  = ffi.CGSize
+	CGRect  = ffi.CGRect
+)
 
 // Rect returns a CGRect.
 func Rect(x, y, w, h float64) CGRect {
@@ -53,23 +43,17 @@ type cfRange struct {
 	Location, Length int
 }
 
-const utf8Encoding = 0x08000100
-
 var (
-	cfRelease                  func(uintptr)
-	cfRetain                   func(uintptr) uintptr
-	symCFStringCreateWithBytes uintptr
-	zeroByte                   byte
-	selAutorelease             = sel("autorelease")
-	selUTF8String              = sel("UTF8String")
-	cfDictionaryCreate         func(alloc uintptr, keys, values *uintptr, n int, keyCB, valueCB uintptr) uintptr
-	cfNumberCreate             func(alloc uintptr, kind int, value unsafe.Pointer) uintptr
-	cgColorCreateSRGB          func(r, g, b, a float64) uintptr
-	keyCallBacks, valueCBs     uintptr
-	cfArrayCreate              func(alloc uintptr, values *uintptr, n int, cb uintptr) uintptr
-	cfDataCreate               func(alloc uintptr, bytes *byte, n int) uintptr
-	arrayCallBacks             uintptr
-	contentsFormatRGBA8        uintptr
+	zeroByte               byte
+	selAutorelease         = sel("autorelease")
+	selUTF8String          = sel("UTF8String")
+	cfDictionaryCreate     func(alloc uintptr, keys, values *uintptr, n int, keyCB, valueCB uintptr) uintptr
+	cfNumberCreate         func(alloc uintptr, kind int, value unsafe.Pointer) uintptr
+	keyCallBacks, valueCBs uintptr
+	cfArrayCreate          func(alloc uintptr, values *uintptr, n int, cb uintptr) uintptr
+	cfDataCreate           func(alloc uintptr, bytes *byte, n int) uintptr
+	arrayCallBacks         uintptr
+	contentsFormatRGBA8    uintptr
 )
 
 var (
@@ -113,8 +97,8 @@ func symbol(lib uintptr, name string) uintptr {
 }
 
 // registerSyscall sets fn, a pointer to a func variable of one of the
-// types below, to call lib's function name through purego.SyscallN, as
-// purego.RegisterLibFunc would through reflection. Only functions whose
+// types below, to call lib's function name, as purego.RegisterLibFunc
+// would through reflection. Only functions whose
 // arguments and result are pointers and integers can go this way;
 // RegisterLibFunc builds every call's arguments with reflection and
 // allocates, at twice the cost of the call or more, and canvases make
@@ -132,26 +116,30 @@ func registerOptionalSyscall(fn any, lib uintptr, name string) {
 	}
 }
 
+// registerSyscallAt binds fn to sym through ffi.Call, which neither
+// reflects nor allocates, and reenters, as any of these functions may
+// call back into Go (CFRelease freeing an object of an NSGo class, for
+// one).
 func registerSyscallAt(fn any, sym uintptr) {
 	switch fn := fn.(type) {
 	case *func(uintptr):
-		*fn = func(a uintptr) { purego.SyscallN(sym, a) }
+		*fn = func(a uintptr) { ffi.Call(sym, a) }
 	case *func(uintptr) uintptr:
-		*fn = func(a uintptr) uintptr { r, _, _ := purego.SyscallN(sym, a); return r }
+		*fn = func(a uintptr) uintptr { return ffi.Call(sym, a) }
 	case *func(uintptr) bool:
-		*fn = func(a uintptr) bool { r, _, _ := purego.SyscallN(sym, a); return byte(r) != 0 }
+		*fn = func(a uintptr) bool { return byte(ffi.Call(sym, a)) != 0 }
 	case *func(uintptr) int:
-		*fn = func(a uintptr) int { r, _, _ := purego.SyscallN(sym, a); return int(r) }
+		*fn = func(a uintptr) int { return int(ffi.Call(sym, a)) }
 	case *func(uintptr, int) uintptr:
-		*fn = func(a uintptr, i int) uintptr { r, _, _ := purego.SyscallN(sym, a, uintptr(i)); return r }
+		*fn = func(a uintptr, i int) uintptr { return ffi.Call(sym, a, uintptr(i)) }
 	case *func(uintptr, uintptr, uintptr) uintptr:
-		*fn = func(a, b, c uintptr) uintptr { r, _, _ := purego.SyscallN(sym, a, b, c); return r }
+		*fn = func(a, b, c uintptr) uintptr { return ffi.Call(sym, a, b, c) }
 	case *func(uintptr, uintptr) uintptr:
-		*fn = func(a, b uintptr) uintptr { r, _, _ := purego.SyscallN(sym, a, b); return r }
+		*fn = func(a, b uintptr) uintptr { return ffi.Call(sym, a, b) }
 	case *func(uintptr, uintptr):
-		*fn = func(a, b uintptr) { purego.SyscallN(sym, a, b) }
+		*fn = func(a, b uintptr) { ffi.Call(sym, a, b) }
 	case *func(uintptr, int32):
-		*fn = func(a uintptr, v int32) { purego.SyscallN(sym, a, uintptr(v)) }
+		*fn = func(a uintptr, v int32) { ffi.Call(sym, a, uintptr(uint32(v))) }
 	default:
 		panic("apple: registerSyscall of an unknown function type")
 	}
@@ -178,9 +166,6 @@ func init() {
 	cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 	cfLib = cf
 	cgLib = cg
-	registerSyscall(&cfRelease, cf, "CFRelease")
-	registerSyscall(&cfRetain, cf, "CFRetain")
-	symCFStringCreateWithBytes = symbol(cf, "CFStringCreateWithBytes")
 	purego.RegisterLibFunc(&cfDictionaryCreate, cf, "CFDictionaryCreate")
 	purego.RegisterLibFunc(&cfNumberCreate, cf, "CFNumberCreate")
 	keyCallBacks = symbol(cf, "kCFTypeDictionaryKeyCallBacks")
@@ -188,7 +173,6 @@ func init() {
 	purego.RegisterLibFunc(&cfArrayCreate, cf, "CFArrayCreate")
 	purego.RegisterLibFunc(&cfDataCreate, cf, "CFDataCreate")
 	arrayCallBacks = symbol(cf, "kCFTypeArrayCallBacks")
-	purego.RegisterLibFunc(&cgColorCreateSRGB, cg, "CGColorCreateSRGB")
 	loadText(cf, cg)
 	loadWord(cf)
 	loadSystem(cf)
@@ -198,18 +182,9 @@ func init() {
 	loadSelectionLayer(cg)
 	loadTextBackgroundLayer(cg)
 	qc := load("/System/Library/Frameworks/QuartzCore.framework/QuartzCore")
-	purego.RegisterLibFunc(&caCurrentMediaTime, qc, "CACurrentMediaTime")
 	if addr, err := purego.Dlsym(qc, "kCAContentsFormatRGBA8Uint"); err == nil && addr != 0 {
 		contentsFormatRGBA8 = **(**uintptr)(unsafe.Pointer(&addr))
 	}
-	libObjc := load("/usr/lib/libobjc.A.dylib")
-	purego.RegisterLibFunc(&msgSendFloat64, libObjc, "objc_msgSend")
-	purego.RegisterLibFunc(&msgSendSetFloat64, libObjc, "objc_msgSend")
-	purego.RegisterLibFunc(&msgSendSetFloat32, libObjc, "objc_msgSend")
-	purego.RegisterLibFunc(&msgSendSetSize, libObjc, "objc_msgSend")
-	purego.RegisterLibFunc(&msgSendSetRect, libObjc, "objc_msgSend")
-	purego.RegisterLibFunc(&msgSendSetPoint, libObjc, "objc_msgSend")
-	purego.RegisterLibFunc(&msgSendPointID, libObjc, "objc_msgSend")
 	loadTimeZone()
 }
 
@@ -218,13 +193,13 @@ func Retain(ref uintptr) uintptr {
 	if ref == 0 {
 		return 0
 	}
-	return cfRetain(ref)
+	return ffi.Retain(ref)
 }
 
 // Release calls CFRelease on a CoreFoundation object.
 func Release(ref uintptr) {
 	if ref != 0 {
-		cfRelease(ref)
+		ffi.Release(ref)
 	}
 }
 
@@ -254,12 +229,9 @@ func int32Number(v int32) uintptr     { return cfNumberCreate(0, 3, unsafe.Point
 // releases it.
 func CFString(s string) uintptr {
 	if len(s) == 0 {
-		r, _, _ := purego.SyscallN(symCFStringCreateWithBytes, 0, uintptr(unsafe.Pointer(&zeroByte)), 0, utf8Encoding, 0)
-		return r
+		return ffi.String(&zeroByte, 0)
 	}
-	r, _, _ := purego.SyscallN(symCFStringCreateWithBytes, 0, uintptr(unsafe.Pointer(unsafe.StringData(s))), uintptr(len(s)), utf8Encoding, 0)
-	runtime.KeepAlive(s)
-	return r
+	return ffi.String(unsafe.StringData(s), len(s))
 }
 
 // NSString returns an autoreleased NSString holding s.
@@ -288,7 +260,7 @@ func GoString(ns objc.ID) string {
 // CGColor returns a new CGColor of c. The caller releases it.
 func CGColor(c driver.Color) uintptr {
 	r, g, b, a := c.Components()
-	return cgColorCreateSRGB(r, g, b, a)
+	return ffi.ColorSRGB(r, g, b, a)
 }
 
 // Modifiers returns the modifier keys among the flags AppKit and UIKit

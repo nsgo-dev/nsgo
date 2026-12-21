@@ -101,7 +101,7 @@ func TestLongParagraphLaysOutWithoutCoreTextLimit(t *testing.T) {
 					t.Fatal("CTTypesetterCreateWithAttributedStringAndOptions returned nil")
 				}
 				unboundedFS := ctFramesetterCreateWithTypesetter(unboundedTS)
-				cfRelease(unboundedTS)
+				Release(unboundedTS)
 				if unboundedFS == 0 {
 					t.Fatal("CTFramesetterCreateWithTypesetter returned nil")
 				}

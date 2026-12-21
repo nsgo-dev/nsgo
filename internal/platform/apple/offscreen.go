@@ -11,6 +11,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
@@ -87,7 +88,7 @@ func offscreenImage(src driver.ImageSource, host CanvasHost) (img uintptr, width
 
 	offscreenMu.Lock()
 	if e := offscreenCache[off.ID]; e != nil && e.version == off.Version {
-		cfRetain(e.image)
+		ffi.Retain(e.image)
 		img, width, height = e.image, e.width, e.height
 		offscreenMu.Unlock()
 		return img, width, height, points, false
@@ -139,7 +140,7 @@ func offscreenImage(src driver.ImageSource, host CanvasHost) (img uintptr, width
 			if old := offscreenCache[off.ID]; old != nil {
 				Release(old.image)
 			}
-			cfRetain(img)
+			ffi.Retain(img)
 			offscreenCache[off.ID] = &offscreenEntry{
 				version: off.Version,
 				image:   img,

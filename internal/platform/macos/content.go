@@ -119,7 +119,7 @@ func (v *view) redrawAnimated() {
 	case whole:
 		v.display()
 	case area.Size.Width > 0:
-		v.drawLayer().Send(selSetNeedsDisplayInRect, area)
+		apple.MsgRect(v.drawLayer(), selSetNeedsDisplayInRect, area)
 	}
 }
 

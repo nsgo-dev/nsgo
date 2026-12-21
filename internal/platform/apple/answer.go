@@ -23,6 +23,13 @@ const (
 	AnswerNo  Answer = false
 )
 
+// Native, as a MethodDef's Fn, is the address of a C-callable function
+// that implements the method, such as a callback c0 generates
+// (ekesti.dev/c0), which calls into Go without purego's reflection.
+// RegisterClass adds it as it adds an Answer, with the type encoding of
+// the superclass's method of the same selector.
+type Native uintptr
+
 // answerYesIMP and answerNoIMP are the native functions' addresses
 // (answer_*.s).
 var answerYesIMP, answerNoIMP uintptr
@@ -47,9 +54,15 @@ func addAnswers(name string, class, super objc.Class, answers []objc.MethodDef) 
 		answerFunctionsReady = true
 	}
 	for _, m := range answers {
-		imp := answerNoIMP
-		if m.Fn.(Answer) {
-			imp = answerYesIMP
+		var imp uintptr
+		switch fn := m.Fn.(type) {
+		case Native:
+			imp = uintptr(fn)
+		case Answer:
+			imp = answerNoIMP
+			if fn {
+				imp = answerYesIMP
+			}
 		}
 		method := classInstanceMethod(super, m.Cmd)
 		if method == 0 {

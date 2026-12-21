@@ -13,6 +13,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -71,37 +72,14 @@ const qosUserInteractive = 0x21
 // varied with the machine's load.
 func RaiseThread() { setQOS(qosUserInteractive, 0) }
 
-// Msg sends sel to id with up to six arguments and a result that are
-// objects, selectors, pointers, integers or booleans, through
-// purego.SyscallN. objc.Send and ID.Send work each call out with
-// reflection, which costs several times the message itself; what runs for
-// every changed view of every frame sends with Msg.
+// Msg sends sel to id with up to ten arguments and a result that are
+// objects, selectors, pointers, integers or booleans, through ffi.Send,
+// which neither reflects nor allocates. objc.Send
+// and ID.Send work each call out with reflection, which costs several
+// times the message itself; what runs for every changed view of every
+// frame sends with Msg.
 func Msg(id objc.ID, sel objc.SEL, args ...uintptr) uintptr {
-	switch len(args) {
-	case 0:
-		r, _, _ := purego.SyscallN(msgSend, uintptr(id), uintptr(sel))
-		return r
-	case 1:
-		r, _, _ := purego.SyscallN(msgSend, uintptr(id), uintptr(sel), args[0])
-		return r
-	case 2:
-		r, _, _ := purego.SyscallN(msgSend, uintptr(id), uintptr(sel), args[0], args[1])
-		return r
-	case 3:
-		r, _, _ := purego.SyscallN(msgSend, uintptr(id), uintptr(sel), args[0], args[1], args[2])
-		return r
-	case 4:
-		r, _, _ := purego.SyscallN(msgSend, uintptr(id), uintptr(sel), args[0], args[1], args[2], args[3])
-		return r
-	}
-	var all [12]uintptr
-	if len(args) > len(all)-2 {
-		panic("apple: too many arguments to Msg")
-	}
-	all[0], all[1] = uintptr(id), uintptr(sel)
-	n := 2 + copy(all[2:], args)
-	r, _, _ := purego.SyscallN(msgSend, all[:n]...)
-	return r
+	return ffi.Send(uintptr(id), uintptr(sel), args...)
 }
 
 // MsgBool is Msg for a BOOL result.

@@ -1,5 +1,7 @@
 cloud.google.com/go/compute/metadata v0.10.0 h1:pyKMUQSwchgkIBBJGdILqQbs/BNJXqwSA7Ej6LAvvtY=
 cloud.google.com/go/compute/metadata v0.10.0/go.mod h1:rGFHRrIif570kSibjFTMbt6/4/tzgJWFGI/HVol4GIk=
+ekesti.dev/c0 v0.0.0-20261220150011-984c5bb075ea h1:U7bSpTgymle1RC4pR6rlba7oBTonNoPw6xrUqcA224g=
+ekesti.dev/c0 v0.0.0-20261220150011-984c5bb075ea/go.mod h1:DBPG11e0zIA0SZPTw+e0ZUhM9WT8Vviicv5unk1uJlY=
 github.com/MoeForge/moego v0.1.0-alpha.3 h1:sn8Kg4qY/gqGXU4CCJWfgzouaim6alkvXcob0uFDohg=
 github.com/MoeForge/moego v0.1.0-alpha.3/go.mod h1:SBNiQjCpWC3IEBMKFBOwOyhhQ3jywMrISqCwJTdr4aA=
 github.com/MoeForge/moejs v0.1.1 h1:JwZrwHU9kOzUguJiQ9xJULfDnMXxxarhgb3ADyjfkoQ=

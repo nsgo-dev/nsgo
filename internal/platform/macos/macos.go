@@ -20,6 +20,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/finger"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/loopback"
@@ -681,8 +682,13 @@ func loadAppKit() {
 			v.surface.requestRefresh()
 		}
 	}
+	// hitTest: runs for every press and pointer lookup: a native
+	// implementation calling Go without purego's reflection (ffi).
+	ffi.RootHitTest = func(self, cmd uintptr, p apple.CGPoint) uintptr {
+		return uintptr(rootHitTest(objc.ID(self), objc.SEL(cmd), p))
+	}
 	classSurface = register("NsgoSurface", nsView, nil, append(common,
-		objc.MethodDef{Cmd: sel("hitTest:"), Fn: rootHitTest},
+		objc.MethodDef{Cmd: sel("hitTest:"), Fn: apple.Native(ffi.RootHitTestIMP())},
 		objc.MethodDef{Cmd: sel("setFrameSize:"), Fn: surfaceSetFrameSize},
 		objc.MethodDef{Cmd: sel("viewDidMoveToWindow"), Fn: surfaceMoved},
 		objc.MethodDef{Cmd: selApply, Fn: surfaceApply},

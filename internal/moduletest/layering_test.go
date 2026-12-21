@@ -100,6 +100,7 @@ var layers = []struct {
 	{"internal/platform/applelog", nil},
 	{"internal/platform/authscheme", []string{"internal/driver"}},
 	{"internal/platform/apple", append([]string{"internal/driver"}, platformShared...)},
+	{"internal/platform/apple/ffi", nil},
 	{"internal/platform/caption", []string{"internal/driver"}},
 	{"internal/platform/canvas2d", []string{"internal/driver", "internal/platform/canvaslang", "internal/platform/canvasmesh", "internal/platform/wasmhost", "internal/platform/webstyle"}},
 	{"internal/platform/canvaslang", nil},
@@ -224,7 +225,7 @@ var diagnostics = "internal/logging"
 var platformShared = []string{
 	"internal/appstartup",
 	"internal/platform/authscheme",
-	"internal/audiosession", "internal/platform/apple", "internal/platform/canvas2d", "internal/platform/canvaslang", "internal/platform/canvasmesh", "internal/platform/canvasshade", "internal/platform/canvastest", "internal/platform/caption", "internal/platform/codescan", "internal/platform/field", "internal/platform/finger",
+	"internal/audiosession", "internal/platform/apple", "internal/platform/apple/ffi", "internal/platform/canvas2d", "internal/platform/canvaslang", "internal/platform/canvasmesh", "internal/platform/canvasshade", "internal/platform/canvastest", "internal/platform/caption", "internal/platform/codescan", "internal/platform/field", "internal/platform/finger",
 	"internal/platform/appimage", "internal/platform/fontfile", "internal/platform/hover", "internal/platform/icu", "internal/platform/imagedecode", "internal/platform/svgdecode", "internal/platform/imageload", "internal/platform/knownfolder", "internal/platform/loopback", "internal/platform/menuspeech", "internal/platform/menutext", "internal/platform/objcblock", "internal/platform/perfhud", "internal/platform/picked", "internal/platform/privacy", "internal/platform/queue", "internal/platform/raster", "internal/platform/raster/gofallback", "internal/platform/scrollbar", "internal/platform/shareinbox", "internal/platform/speechd",
 	"internal/platform/ops", "internal/platform/pcmoutput", "internal/platform/textruns", "internal/platform/textselect", "internal/platform/unixinstance", "internal/platform/updatedownload", "internal/platform/updatefeed", "internal/platform/updates", "internal/platform/videoalpha", "internal/platform/videoplay", "internal/platform/viewtree", "internal/platform/vkgpu", "internal/platform/wasmhost", "internal/platform/glgpu", "internal/platform/webgl", "internal/platform/webpcm", "internal/platform/webstorage", "internal/platform/webstyle", "internal/shaderir/",
 }
@@ -233,6 +234,9 @@ var platformShared = []string{
 var owned = map[string][]string{
 	"github.com/andybalholm/brotli": {"cmd/"},
 	"github.com/gdamore/tcell/v3":   {"internal/platform/tui"},
+	// c0's runtime is a platform's ffi package's alone, where its
+	// declarations live (docs/architecture/pure-go-ffi.md, c0 bindings).
+	"ekesti.dev/c0": {"internal/platform/apple/ffi"},
 }
 
 // portable lists the packages that build unchanged for every target: no
@@ -609,7 +613,8 @@ func platformImport(imp string) bool {
 	case "C", "unsafe", "syscall", "syscall/js":
 		return true
 	}
-	return imp == "github.com/ebitengine/purego" || strings.HasPrefix(imp, "github.com/ebitengine/purego/")
+	return imp == "github.com/ebitengine/purego" || strings.HasPrefix(imp, "github.com/ebitengine/purego/") ||
+		strings.HasPrefix(imp, "ekesti.dev/c0/")
 }
 
 // TestCoreInternalDAG enforces the package-level internal boundary rules for
