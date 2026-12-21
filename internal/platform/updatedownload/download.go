@@ -128,6 +128,15 @@ var SourceStall = 30 * time.Second
 // interrupted transfers are retained in caller-supplied directories so
 // retries resume instead of starting from zero.
 func Download(ctx context.Context, update driver.Update, dir string, progress func(driver.UpdateDownloadProgress)) (string, error) {
+	return download(ctx, update, dir, progress, true)
+}
+
+// DownloadBinary checks the signed length and digest of a standalone executable. It neither interprets it as an installer nor registers it for installation.
+func DownloadBinary(ctx context.Context, update driver.Update, dir string) (string, error) {
+	return download(ctx, update, dir, nil, false)
+}
+
+func download(ctx context.Context, update driver.Update, dir string, progress func(driver.UpdateDownloadProgress), installer bool) (string, error) {
 	if update.Version == "" || update.Download == "" {
 		return "", errors.New("updater: update has no downloadable package")
 	}
@@ -164,7 +173,9 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 	}()
 
 	partBase, partName, metaName := partPaths(dir, update)
-	pruneOtherParts(dir, partBase)
+	if installer {
+		pruneOtherParts(dir, partBase)
+	}
 
 	report := func(loaded, total int64) {
 		if total <= 0 {
@@ -181,9 +192,9 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 		existing = 0
 	}
 	if existing == update.Size {
-		if verified, err := verifyFile(partName, update); err == nil {
+		if verified, err := verifyFile(partName, update, installer); err == nil {
 			report(existing, existing)
-			dst, err := commitVerified(dir, urls[0].Path, partName, metaName, verified)
+			dst, err := commitVerified(dir, urls[0].Path, partName, metaName, verified, installer)
 			if err != nil {
 				return "", err
 			}
@@ -195,9 +206,9 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 
 	var errs []error
 	for i, source := range urls {
-		verified, err := downloadFrom(ctx, source, i == len(urls)-1, dir, partName, metaName, update, report)
+		verified, err := downloadFrom(ctx, source, i == len(urls)-1, dir, partName, metaName, update, report, installer)
 		if err == nil {
-			dst, err := commitVerified(dir, urls[0].Path, partName, metaName, verified)
+			dst, err := commitVerified(dir, urls[0].Path, partName, metaName, verified, installer)
 			if err != nil {
 				removePart(partName, metaName)
 				return "", err
@@ -217,7 +228,7 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 }
 
 // downloadFrom reads the rest of the package at partName from source, which last says is the last source to try, and verifies it. A source other than the last that sends nothing for SourceStall is left. Bytes that fail verification are removed; when they were resumed, source is asked once more for the whole package.
-func downloadFrom(ctx context.Context, source *url.URL, last bool, dir, partName, metaName string, update driver.Update, report imageload.Progress) (Verified, error) {
+func downloadFrom(ctx context.Context, source *url.URL, last bool, dir, partName, metaName string, update driver.Update, report imageload.Progress, installer bool) (Verified, error) {
 	if !last {
 		var stop func()
 		ctx, report, stop = stallGuard(ctx, report)
@@ -232,7 +243,7 @@ func downloadFrom(ctx context.Context, source *url.URL, last bool, dir, partName
 	if err != nil {
 		return Verified{}, err
 	}
-	verified, err := verifyFile(partName, update)
+	verified, err := verifyFile(partName, update, installer)
 	if err == nil {
 		return verified, nil
 	}
@@ -244,7 +255,7 @@ func downloadFrom(ctx context.Context, source *url.URL, last bool, dir, partName
 	if _, err := fetchFullToFile(ctx, source, partName, metaName, report); err != nil {
 		return Verified{}, err
 	}
-	verified, err = verifyFile(partName, update)
+	verified, err = verifyFile(partName, update, installer)
 	if err != nil {
 		removePart(partName, metaName)
 		return Verified{}, err
@@ -266,7 +277,7 @@ func stallGuard(ctx context.Context, report imageload.Progress) (context.Context
 	return ctx, guarded, func() { timer.Stop(); cancel(nil) }
 }
 
-func commitVerified(dir, urlPath, partName, metaName string, verified Verified) (string, error) {
+func commitVerified(dir, urlPath, partName, metaName string, verified Verified, installer bool) (string, error) {
 	dst, err := unpredictableStagedPath(dir, urlPath)
 	if err != nil {
 		return "", err
@@ -275,7 +286,9 @@ func commitVerified(dir, urlPath, partName, metaName string, verified Verified) 
 		return "", fmt.Errorf("updater: commit download: %w", err)
 	}
 	_ = os.Remove(metaName)
-	recordVerified(dst, verified)
+	if installer {
+		recordVerified(dst, verified)
+	}
 	return dst, nil
 }
 
@@ -659,8 +672,8 @@ func normalizeSHA256(digest string) (string, error) {
 	return digest, nil
 }
 
-// verifyFile checks the file at path against the size and SHA-256 the verified release manifest lists for update, then the platform's package metadata (VerifyPackage).
-func verifyFile(path string, update driver.Update) (Verified, error) {
+// verifyFile checks the file at path against the size and SHA-256 the verified release manifest lists for update, then, for an installer, the platform's package metadata (VerifyPackage).
+func verifyFile(path string, update driver.Update, installer bool) (Verified, error) {
 	want, err := normalizeSHA256(update.SHA256)
 	if err != nil {
 		return Verified{}, err
@@ -689,7 +702,7 @@ func verifyFile(path string, update driver.Update) (Verified, error) {
 	if subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
 		return Verified{}, fmt.Errorf("updater: SHA-256 mismatch: got %s, want %s", got, want)
 	}
-	if VerifyPackage != nil {
+	if installer && VerifyPackage != nil {
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
 			return Verified{}, fmt.Errorf("updater: rewind verified download: %w", err)
 		}

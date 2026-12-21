@@ -38,6 +38,8 @@ type Kind string
 
 // The kinds a manifest lists.
 const (
+	// Binary is a standalone desktop executable. No application installer handles it.
+	Binary Kind = "binary"
 	// DMG is a macOS disk image holding the app.
 	DMG Kind = "dmg"
 	// Zip is a zip archive holding the macOS app.

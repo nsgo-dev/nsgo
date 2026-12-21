@@ -454,7 +454,7 @@ func signUpdates(args []string, stdout io.Writer) error {
 	notes := stringListFlag(fs, "release-notes", "a Markdown `file` of the release's notes, or LANG=FILE of its notes in LANG, a BCP 47 tag such as zh-Hans; repeat for more languages, and give the default notes, which other languages show, as FILE")
 	published := fs.String("published", "", "when the release was made, an RFC 3339 `time` (default: the base manifest's, else now)")
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "usage: nsgo sign updates [flags] [TARGET[:KIND]=PACKAGE | MANIFEST ...]\n\nWrites and signs the update manifest of a release with NSGO_UPDATES_KEY's secret keys, separated by spaces.\nTARGET=PACKAGE lists a package of the target, such as linux_x64=app.deb; KIND is one of dmg, zip, setup, exe, deb, pacman, appimage or apk (default: by the file's name, a .exe being a setup).\nMANIFEST merges the targets of another manifest.\n\n")
+		fmt.Fprintf(fs.Output(), "usage: nsgo sign updates [flags] [TARGET[:KIND]=PACKAGE | MANIFEST ...]\n\nWrites and signs the update manifest of a release with NSGO_UPDATES_KEY's secret keys, separated by spaces.\nTARGET=PACKAGE lists a package of the target, such as linux_x64=app.deb; KIND is one of dmg, zip, setup, exe, deb, pacman, appimage or apk (default: by the file's name, a .exe being a setup).\nUse TARGET:binary=FILE for a standalone desktop executable managed by the app.\nMANIFEST merges the targets of another manifest.\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -512,6 +512,10 @@ func signUpdates(args []string, stdout io.Writer) error {
 			var ok bool
 			if kind, ok = packageKind(system, file); !ok {
 				return fmt.Errorf("%s: give the package's kind, as %s:KIND=%s", arg, target, file)
+			}
+		} else if kind == updatemanifest.Binary {
+			if system != "macos" && system != "windows" && system != "linux" {
+				return fmt.Errorf("%s: a standalone binary requires a desktop target", arg)
 			}
 		} else if kind.System() != system {
 			return fmt.Errorf("%s: a %s package does not install on %s", arg, kind, system)
