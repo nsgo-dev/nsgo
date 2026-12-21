@@ -6338,7 +6338,7 @@ func RoGetActivationFactory(h uintptr, iid unsafe.Pointer, f unsafe.Pointer) uin
 }
 
 func RoInitialize(multiThreaded uintptr) uintptr {
-	return c0rt.ReenterGP1(uintptr(procRoInitialize.Addr()), multiThreaded)
+	return c0rt.ReenterGP1(uintptr(ProcRoInitialize.Addr()), multiThreaded)
 }
 
 func RoUninitialize() { c0rt.ReenterGP0(uintptr(procRoUninitialize.Addr())) }
@@ -6401,7 +6401,7 @@ func D2D1CreateFactory(singleThreaded uintptr, iidD2D1Factory1 unsafe.Pointer, a
 func CreateDirect3D11DeviceFromDXGIDevice(dxgi uintptr, winrt unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = winrt
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateDirect3D11DeviceFromDXGIDevice.Addr()), GP: [8]uintptr{dxgi, uintptr(winrt)}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcCreateDirect3D11DeviceFromDXGIDevice.Addr()), GP: [8]uintptr{dxgi, uintptr(winrt)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -6781,6 +6781,74 @@ func SetPixelFormat(hdc uintptr, pf uintptr, pfd unsafe.Pointer) uintptr {
 
 func SetTextColor(dc uintptr, a1 uintptr) { c0rt.GP2(uintptr(procSetTextColor.Addr()), dc, a1) }
 
+func HidD_GetProductString(h uintptr, buf unsafe.Pointer, size uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = buf
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcHidDGetProductString.Addr()), GP: [8]uintptr{h, uintptr(buf), size}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func HidD_GetFeature(h uintptr, report unsafe.Pointer, size uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = report
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procHidDGetFeature.Addr()), GP: [8]uintptr{h, uintptr(report), size}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func HidP_GetCaps(preparsed unsafe.Pointer, caps unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(ProcHidPGetCaps.Addr()), uintptr(preparsed), uintptr(caps))
+	runtime.KeepAlive(preparsed)
+	runtime.KeepAlive(caps)
+	return _c0_r
+}
+
+func HidP_GetButtonCaps(reportType uintptr, caps unsafe.Pointer, n *uint16, preparsed unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP4(uintptr(procHidPGetButtonCaps.Addr()), reportType, uintptr(caps), uintptr(unsafe.Pointer(n)), uintptr(preparsed))
+	runtime.KeepAlive(caps)
+	runtime.KeepAlive(n)
+	runtime.KeepAlive(preparsed)
+	return _c0_r
+}
+
+func HidP_GetValueCaps(reportType uintptr, caps unsafe.Pointer, n *uint16, preparsed unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP4(uintptr(procHidPGetValueCaps.Addr()), reportType, uintptr(caps), uintptr(unsafe.Pointer(n)), uintptr(preparsed))
+	runtime.KeepAlive(caps)
+	runtime.KeepAlive(n)
+	runtime.KeepAlive(preparsed)
+	return _c0_r
+}
+
+func HidP_GetUsages(reportType uintptr, usagePage uintptr, collection uintptr, usages *uint16, n *uint32, preparsed unsafe.Pointer, report unsafe.Pointer, size uintptr) uintptr {
+	_c0_r := c0rt.GP8(uintptr(procHidPGetUsages.Addr()), reportType, usagePage, collection, uintptr(unsafe.Pointer(usages)), uintptr(unsafe.Pointer(n)), uintptr(preparsed), uintptr(report), size)
+	runtime.KeepAlive(usages)
+	runtime.KeepAlive(n)
+	runtime.KeepAlive(preparsed)
+	runtime.KeepAlive(report)
+	return _c0_r
+}
+
+func HidP_GetUsageValue(reportType uintptr, usagePage uintptr, collection uintptr, usage uintptr, value *uint32, preparsed unsafe.Pointer, report unsafe.Pointer, size uintptr) uintptr {
+	_c0_r := c0rt.GP8(uintptr(procHidPGetUsageValue.Addr()), reportType, usagePage, collection, usage, uintptr(unsafe.Pointer(value)), uintptr(preparsed), uintptr(report), size)
+	runtime.KeepAlive(value)
+	runtime.KeepAlive(preparsed)
+	runtime.KeepAlive(report)
+	return _c0_r
+}
+
+func HidP_GetScaledUsageValue(reportType uintptr, usagePage uintptr, collection uintptr, usage uintptr, value *int32, preparsed unsafe.Pointer, report unsafe.Pointer, size uintptr) uintptr {
+	_c0_r := c0rt.GP8(uintptr(ProcHidPGetScaledUsageValue.Addr()), reportType, usagePage, collection, usage, uintptr(unsafe.Pointer(value)), uintptr(preparsed), uintptr(report), size)
+	runtime.KeepAlive(value)
+	runtime.KeepAlive(preparsed)
+	runtime.KeepAlive(report)
+	return _c0_r
+}
+
 func UcalGetTimeZoneIDForWindowsID(in *uint16, a1 uintptr, regionPtr uintptr, out *uint16, a4 uintptr, status *int32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
@@ -6806,6 +6874,28 @@ func UcalGetTimeZoneIDForWindowsID(in *uint16, a1 uintptr, regionPtr uintptr, ou
 		c0rt.Release(_c0_hf)
 		return _c0_ret
 	}
+}
+
+func UbrkOpen(kind int32, locale *byte, text *uint16, length int32, status *int32) uintptr {
+	_c0_r := c0rt.GP5(uintptr(ProcUbrkOpen.Addr()), uintptr(kind), uintptr(unsafe.Pointer(locale)), uintptr(unsafe.Pointer(text)), uintptr(length), uintptr(unsafe.Pointer(status)))
+	runtime.KeepAlive(locale)
+	runtime.KeepAlive(text)
+	runtime.KeepAlive(status)
+	return _c0_r
+}
+
+func UbrkClose(bi uintptr) { c0rt.GP1(uintptr(ProcUbrkClose.Addr()), bi) }
+
+func UbrkFirst(bi uintptr) int32 { return int32(c0rt.GP1(uintptr(ProcUbrkFirst.Addr()), bi)) }
+
+func UbrkNext(bi uintptr) int32 { return int32(c0rt.GP1(uintptr(ProcUbrkNext.Addr()), bi)) }
+
+func UbrkFollowing(bi uintptr, offset int32) int32 {
+	return int32(c0rt.GP2(uintptr(ProcUbrkFollowing.Addr()), bi, uintptr(offset)))
+}
+
+func UbrkPreceding(bi uintptr, offset int32) int32 {
+	return int32(c0rt.GP2(uintptr(ProcUbrkPreceding.Addr()), bi, uintptr(offset)))
 }
 
 func ImmAssociateContextEx(hwnd uintptr, a1 uintptr, flags uintptr) {
@@ -7088,6 +7178,42 @@ func WaitForSingleObject(stopEvt uintptr, pollMs uintptr) uintptr {
 
 func LstrlenW(lParam uintptr) uintptr { return c0rt.GP1(uintptr(procLstrlenW.Addr()), lParam) }
 
+func GetVolumePathNameW(path *uint16, root *uint16, size uintptr) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procGetVolumePathNameW.Addr()), uintptr(unsafe.Pointer(path)), uintptr(unsafe.Pointer(root)), size)
+	runtime.KeepAlive(path)
+	runtime.KeepAlive(root)
+	return _c0_r
+}
+
+func GetDriveTypeW(root *uint16) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procGetDriveTypeW.Addr()), uintptr(unsafe.Pointer(root)))
+	runtime.KeepAlive(root)
+	return _c0_r
+}
+
+func K32GetProcessMemoryInfo(process uintptr, counters unsafe.Pointer, size uintptr) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procK32GetProcessMemoryInfo.Addr()), process, uintptr(counters), size)
+	runtime.KeepAlive(counters)
+	return _c0_r
+}
+
+func CreatePseudoConsole(size uintptr, in uintptr, out uintptr, flags uintptr, console *uintptr) uintptr {
+	_c0_r := c0rt.GP5(uintptr(ProcCreatePseudoConsole.Addr()), size, in, out, flags, uintptr(unsafe.Pointer(console)))
+	runtime.KeepAlive(console)
+	return _c0_r
+}
+
+func ResizePseudoConsole(console uintptr, size uintptr) uintptr {
+	return c0rt.GP2(uintptr(procResizePseudoConsole.Addr()), console, size)
+}
+
+func ClosePseudoConsole(console uintptr) { c0rt.GP1(uintptr(procClosePseudoConsole.Addr()), console) }
+
+func DeleteProcThreadAttributeList(list *byte) {
+	c0rt.GP1(uintptr(procDeleteProcThreadAttributeList.Addr()), uintptr(unsafe.Pointer(list)))
+	runtime.KeepAlive(list)
+}
+
 func ConnectNamedPipe(pipe uintptr, a1 uintptr) (uintptr, uintptr) {
 	_c0_f := c0rt.Frame{Fn: uintptr(procConnectNamedPipe.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{pipe, a1}}
 	_c0_f.Exec()
@@ -7254,6 +7380,44 @@ func WriteFile(h uintptr, data *byte, a2 uintptr, written *uint32, a4 uintptr) (
 	}
 }
 
+func InitializeProcThreadAttributeList(list *byte, count uintptr, flags uintptr, size *uintptr) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procInitializeProcThreadAttributeList.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(list)), count, flags, uintptr(unsafe.Pointer(size))}}
+	_c0_f.Exec()
+	runtime.KeepAlive(list)
+	runtime.KeepAlive(size)
+	return _c0_f.GR[0], _c0_f.Errno
+}
+
+func UpdateProcThreadAttribute(list *byte, flags uintptr, attribute uintptr, value uintptr, size uintptr, previous uintptr, returnSize uintptr) (uintptr, uintptr) {
+	if runtime.GOARCH == "arm64" {
+		_c0_f := c0rt.Frame{Fn: uintptr(procUpdateProcThreadAttribute.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(list)), flags, attribute, value, size, previous, returnSize}}
+		_c0_f.Exec()
+		runtime.KeepAlive(list)
+		return _c0_f.GR[0], _c0_f.Errno
+	} else {
+		var _c0_buf [24]byte
+		_c0_bp := unsafe.Pointer(&_c0_buf[0])
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(size))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(previous))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(returnSize))
+		_c0_f := c0rt.Frame{Fn: uintptr(procUpdateProcThreadAttribute.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(list)), flags, attribute, value}, Stack: _c0_bp, StackSz: 24}
+		_c0_f.Exec()
+		runtime.KeepAlive(list)
+		return _c0_f.GR[0], _c0_f.Errno
+	}
+}
+
+func LoadLibraryExW(name *uint16, file uintptr, flags uintptr) (uintptr, uintptr) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(name)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procLoadLibraryExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(name)), file, flags}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	_c0_errno := _c0_hf.Errno
+	c0rt.Release(_c0_hf)
+	return _c0_ret, _c0_errno
+}
+
 func MFEnumDeviceSources(attrs uintptr, devices unsafe.Pointer, count *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = devices
@@ -7330,6 +7494,8 @@ func MFStartup(mfVersion uintptr, mfStartupFull uintptr) uintptr {
 	return c0rt.ReenterGP2(uintptr(ProcMFStartup.Addr()), mfVersion, mfStartupFull)
 }
 
+func MFShutdown() uintptr { return c0rt.ReenterGP0(uintptr(procMFShutdown.Addr())) }
+
 func MFCreateSourceReaderFromByteStream(bytes uintptr, a1 uintptr, reader unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = reader
@@ -7345,6 +7511,16 @@ func MFCreateSourceReaderFromURL(url *uint16, attributes uintptr, reader unsafe.
 	_c0_hf.Pins[0] = unsafe.Pointer(url)
 	_c0_hf.Pins[1] = reader
 	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateSourceReaderFromURL.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(url)), attributes, uintptr(reader)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func MFCreateSourceReaderFromMediaSource(source uintptr, attributes uintptr, reader unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = reader
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateSourceReaderFromMediaSource.Addr()), GP: [8]uintptr{source, attributes, uintptr(reader)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -7489,6 +7665,16 @@ func ReleaseStgMedium(m unsafe.Pointer) {
 
 func RevokeDragDrop(hwnd uintptr) uintptr {
 	return c0rt.ReenterGP1(uintptr(procRevokeDragDrop.Addr()), hwnd)
+}
+
+func CoIncrementMTAUsage(cookie *uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(cookie)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcCoIncrementMTAUsage.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(cookie))}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
 }
 
 func CLSIDFromString(class *uint16, want unsafe.Pointer) uintptr {
@@ -8064,7 +8250,7 @@ func CreateRandomAccessStreamOverStream(stream uintptr, a1 uintptr, iidCoverStre
 }
 
 func GetDpiForMonitor(monitor uintptr, a1 uintptr, dpi *uint32, dpiY *uint32) uintptr {
-	_c0_r := c0rt.GP4(uintptr(procGetDpiForMonitor.Addr()), monitor, a1, uintptr(unsafe.Pointer(dpi)), uintptr(unsafe.Pointer(dpiY)))
+	_c0_r := c0rt.GP4(uintptr(ProcGetDpiForMonitor.Addr()), monitor, a1, uintptr(unsafe.Pointer(dpi)), uintptr(unsafe.Pointer(dpiY)))
 	runtime.KeepAlive(dpi)
 	runtime.KeepAlive(dpiY)
 	return _c0_r
@@ -8193,6 +8379,17 @@ func ShellNotifyIconW(nimDelete uintptr, data unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = data
 	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procShellNotifyIconW.Addr()), GP: [8]uintptr{nimDelete, uintptr(data)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func SHGetKnownFolderPath(folder unsafe.Pointer, flags uintptr, token uintptr, path **uint16) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = folder
+	_c0_hf.Pins[1] = unsafe.Pointer(path)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHGetKnownFolderPath.Addr()), GP: [8]uintptr{uintptr(folder), flags, token, uintptr(unsafe.Pointer(path))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -8569,12 +8766,14 @@ func GetWindowTextLengthW(hwnd uintptr) uintptr {
 	return c0rt.ReenterGP1(uintptr(procGetWindowTextLengthW.Addr()), hwnd)
 }
 
-func GetWindowTextW(hwnd uintptr, buf *uint16, a2 uintptr) {
+func GetWindowTextW(hwnd uintptr, buf *uint16, a2 uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = unsafe.Pointer(buf)
 	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetWindowTextW.Addr()), GP: [8]uintptr{hwnd, uintptr(unsafe.Pointer(buf)), a2}}
 	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
+	return _c0_ret
 }
 
 func InsertMenuItemW(menu uintptr, pos uintptr, a2 uintptr, mi unsafe.Pointer) {
@@ -8838,6 +9037,17 @@ func KeybdEvent(vkEscape uintptr, scan uintptr, keyUp uintptr, a3 uintptr) {
 
 func MouseEvent(leftUp uintptr, a1 uintptr, a2 uintptr, data uintptr, a4 uintptr) {
 	c0rt.ReenterGP5(uintptr(procMouseEvent.Addr()), leftUp, a1, a2, data, a4)
+}
+
+func EnumDisplayDevicesW(device *uint16, index uintptr, dd unsafe.Pointer, flags uintptr) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(device)
+	_c0_hf.Pins[1] = dd
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procEnumDisplayDevicesW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(device)), index, uintptr(dd), flags}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
 }
 
 func CreateDesktopW(a0 *uint16, a1 uintptr, a2 uintptr, a3 uintptr, genericAll uintptr, a5 uintptr) (uintptr, uintptr) {
@@ -9397,6 +9607,24 @@ func WindowFromPoint(pt Point) uintptr {
 	return _c0_f.GR[0]
 }
 
+func GetShellWindow() uintptr { return c0rt.GP0(uintptr(procGetShellWindow.Addr())) }
+
+func GetActiveWindow() uintptr { return c0rt.GP0(uintptr(procGetActiveWindow.Addr())) }
+
+func GetRawInputDeviceList(list unsafe.Pointer, count *uint32, size uintptr) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procGetRawInputDeviceList.Addr()), uintptr(list), uintptr(unsafe.Pointer(count)), size)
+	runtime.KeepAlive(list)
+	runtime.KeepAlive(count)
+	return _c0_r
+}
+
+func GetRawInputDeviceInfoW(device uintptr, command uintptr, data unsafe.Pointer, size *uint32) uintptr {
+	_c0_r := c0rt.GP4(uintptr(procGetRawInputDeviceInfoW.Addr()), device, command, uintptr(data), uintptr(unsafe.Pointer(size)))
+	runtime.KeepAlive(data)
+	runtime.KeepAlive(size)
+	return _c0_r
+}
+
 func GetRegisteredRawInputDevices(devices unsafe.Pointer, count *uint32, size uintptr) (uintptr, uintptr) {
 	_c0_f := c0rt.Frame{Fn: uintptr(procGetRegisteredRawInputDevices.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(devices), uintptr(unsafe.Pointer(count)), size}}
 	_c0_f.Exec()
@@ -9664,6 +9892,24 @@ func XAudio2CreateWithVersionInfo(engine unsafe.Pointer, a1 uintptr, a2 uintptr,
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
+}
+
+func XInputGetState(user uintptr, state unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procXInputGetState.Addr()), user, uintptr(state))
+	runtime.KeepAlive(state)
+	return _c0_r
+}
+
+func XInputGetCapabilities(user uintptr, flags uintptr, caps unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procXInputGetCapabilities.Addr()), user, flags, uintptr(caps))
+	runtime.KeepAlive(caps)
+	return _c0_r
+}
+
+func XInputSetState(user uintptr, vibration unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procXInputSetState.Addr()), user, uintptr(vibration))
+	runtime.KeepAlive(vibration)
+	return _c0_r
 }
 
 var (
@@ -14923,6 +15169,492 @@ func wndProcCBAddr() uintptr {
 }
 
 var (
+	_c0_wincb_voiceNotifyQueryInterfaceCB_go   uintptr
+	_c0_wincb_voiceNotifyQueryInterfaceCB_once sync.Once
+	_c0_cb_voiceNotifyQueryInterfaceCB_abi0    uintptr
+)
+
+func _c0_wincb_voiceNotifyQueryInterfaceCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
+	res := voiceNotifyQueryInterface(a0, a1, a2)
+	return uintptr(res)
+}
+
+func voiceNotifyQueryInterfaceCBAddr() uintptr {
+	_c0_wincb_voiceNotifyQueryInterfaceCB_once.Do(func() {
+		_c0_wincb_voiceNotifyQueryInterfaceCB_go = syscall.NewCallback(_c0_wincb_voiceNotifyQueryInterfaceCB_wrap)
+	})
+	return _c0_cb_voiceNotifyQueryInterfaceCB_abi0
+}
+
+var (
+	_c0_wincb_voiceNotifyAddRefCB_go   uintptr
+	_c0_wincb_voiceNotifyAddRefCB_once sync.Once
+	_c0_cb_voiceNotifyAddRefCB_abi0    uintptr
+)
+
+func _c0_wincb_voiceNotifyAddRefCB_wrap(a0 uintptr) uintptr {
+	res := voiceNotifyAddRef(a0)
+	return uintptr(res)
+}
+
+func voiceNotifyAddRefCBAddr() uintptr {
+	_c0_wincb_voiceNotifyAddRefCB_once.Do(func() {
+		_c0_wincb_voiceNotifyAddRefCB_go = syscall.NewCallback(_c0_wincb_voiceNotifyAddRefCB_wrap)
+	})
+	return _c0_cb_voiceNotifyAddRefCB_abi0
+}
+
+var (
+	_c0_wincb_voiceNotifyReleaseCB_go   uintptr
+	_c0_wincb_voiceNotifyReleaseCB_once sync.Once
+	_c0_cb_voiceNotifyReleaseCB_abi0    uintptr
+)
+
+func _c0_wincb_voiceNotifyReleaseCB_wrap(a0 uintptr) uintptr {
+	res := voiceNotifyRelease(a0)
+	return uintptr(res)
+}
+
+func voiceNotifyReleaseCBAddr() uintptr {
+	_c0_wincb_voiceNotifyReleaseCB_once.Do(func() {
+		_c0_wincb_voiceNotifyReleaseCB_go = syscall.NewCallback(_c0_wincb_voiceNotifyReleaseCB_wrap)
+	})
+	return _c0_cb_voiceNotifyReleaseCB_abi0
+}
+
+var (
+	_c0_wincb_voiceNotifyDeviceStateChangedCB_go   uintptr
+	_c0_wincb_voiceNotifyDeviceStateChangedCB_once sync.Once
+	_c0_cb_voiceNotifyDeviceStateChangedCB_abi0    uintptr
+)
+
+func _c0_wincb_voiceNotifyDeviceStateChangedCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
+	res := voiceNotifyDeviceStateChanged(a0, a1, a2)
+	return uintptr(res)
+}
+
+func voiceNotifyDeviceStateChangedCBAddr() uintptr {
+	_c0_wincb_voiceNotifyDeviceStateChangedCB_once.Do(func() {
+		_c0_wincb_voiceNotifyDeviceStateChangedCB_go = syscall.NewCallback(_c0_wincb_voiceNotifyDeviceStateChangedCB_wrap)
+	})
+	return _c0_cb_voiceNotifyDeviceStateChangedCB_abi0
+}
+
+var (
+	_c0_wincb_voiceNotifyDeviceAddedCB_go   uintptr
+	_c0_wincb_voiceNotifyDeviceAddedCB_once sync.Once
+	_c0_cb_voiceNotifyDeviceAddedCB_abi0    uintptr
+)
+
+func _c0_wincb_voiceNotifyDeviceAddedCB_wrap(a0 uintptr, a1 uintptr) uintptr {
+	res := voiceNotifyDeviceAdded(a0, a1)
+	return uintptr(res)
+}
+
+func voiceNotifyDeviceAddedCBAddr() uintptr {
+	_c0_wincb_voiceNotifyDeviceAddedCB_once.Do(func() {
+		_c0_wincb_voiceNotifyDeviceAddedCB_go = syscall.NewCallback(_c0_wincb_voiceNotifyDeviceAddedCB_wrap)
+	})
+	return _c0_cb_voiceNotifyDeviceAddedCB_abi0
+}
+
+var (
+	_c0_wincb_voiceNotifyDeviceRemovedCB_go   uintptr
+	_c0_wincb_voiceNotifyDeviceRemovedCB_once sync.Once
+	_c0_cb_voiceNotifyDeviceRemovedCB_abi0    uintptr
+)
+
+func _c0_wincb_voiceNotifyDeviceRemovedCB_wrap(a0 uintptr, a1 uintptr) uintptr {
+	res := voiceNotifyDeviceRemoved(a0, a1)
+	return uintptr(res)
+}
+
+func voiceNotifyDeviceRemovedCBAddr() uintptr {
+	_c0_wincb_voiceNotifyDeviceRemovedCB_once.Do(func() {
+		_c0_wincb_voiceNotifyDeviceRemovedCB_go = syscall.NewCallback(_c0_wincb_voiceNotifyDeviceRemovedCB_wrap)
+	})
+	return _c0_cb_voiceNotifyDeviceRemovedCB_abi0
+}
+
+var (
+	_c0_wincb_voiceNotifyDefaultDeviceChangedCB_go   uintptr
+	_c0_wincb_voiceNotifyDefaultDeviceChangedCB_once sync.Once
+	_c0_cb_voiceNotifyDefaultDeviceChangedCB_abi0    uintptr
+)
+
+func _c0_wincb_voiceNotifyDefaultDeviceChangedCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+	res := voiceNotifyDefaultDeviceChanged(a0, a1, a2, a3)
+	return uintptr(res)
+}
+
+func voiceNotifyDefaultDeviceChangedCBAddr() uintptr {
+	_c0_wincb_voiceNotifyDefaultDeviceChangedCB_once.Do(func() {
+		_c0_wincb_voiceNotifyDefaultDeviceChangedCB_go = syscall.NewCallback(_c0_wincb_voiceNotifyDefaultDeviceChangedCB_wrap)
+	})
+	return _c0_cb_voiceNotifyDefaultDeviceChangedCB_abi0
+}
+
+var (
+	_c0_wincb_microphoneNotifyQueryInterfaceCB_go   uintptr
+	_c0_wincb_microphoneNotifyQueryInterfaceCB_once sync.Once
+	_c0_cb_microphoneNotifyQueryInterfaceCB_abi0    uintptr
+)
+
+func _c0_wincb_microphoneNotifyQueryInterfaceCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
+	res := microphoneNotifyQueryInterface(a0, a1, a2)
+	return uintptr(res)
+}
+
+func microphoneNotifyQueryInterfaceCBAddr() uintptr {
+	_c0_wincb_microphoneNotifyQueryInterfaceCB_once.Do(func() {
+		_c0_wincb_microphoneNotifyQueryInterfaceCB_go = syscall.NewCallback(_c0_wincb_microphoneNotifyQueryInterfaceCB_wrap)
+	})
+	return _c0_cb_microphoneNotifyQueryInterfaceCB_abi0
+}
+
+var (
+	_c0_wincb_microphoneNotifyAddRefCB_go   uintptr
+	_c0_wincb_microphoneNotifyAddRefCB_once sync.Once
+	_c0_cb_microphoneNotifyAddRefCB_abi0    uintptr
+)
+
+func _c0_wincb_microphoneNotifyAddRefCB_wrap(a0 uintptr) uintptr {
+	res := microphoneNotifyAddRef(a0)
+	return uintptr(res)
+}
+
+func microphoneNotifyAddRefCBAddr() uintptr {
+	_c0_wincb_microphoneNotifyAddRefCB_once.Do(func() {
+		_c0_wincb_microphoneNotifyAddRefCB_go = syscall.NewCallback(_c0_wincb_microphoneNotifyAddRefCB_wrap)
+	})
+	return _c0_cb_microphoneNotifyAddRefCB_abi0
+}
+
+var (
+	_c0_wincb_microphoneNotifyReleaseCB_go   uintptr
+	_c0_wincb_microphoneNotifyReleaseCB_once sync.Once
+	_c0_cb_microphoneNotifyReleaseCB_abi0    uintptr
+)
+
+func _c0_wincb_microphoneNotifyReleaseCB_wrap(a0 uintptr) uintptr {
+	res := microphoneNotifyRelease(a0)
+	return uintptr(res)
+}
+
+func microphoneNotifyReleaseCBAddr() uintptr {
+	_c0_wincb_microphoneNotifyReleaseCB_once.Do(func() {
+		_c0_wincb_microphoneNotifyReleaseCB_go = syscall.NewCallback(_c0_wincb_microphoneNotifyReleaseCB_wrap)
+	})
+	return _c0_cb_microphoneNotifyReleaseCB_abi0
+}
+
+var (
+	_c0_wincb_microphoneNotifyDeviceStateChangedCB_go   uintptr
+	_c0_wincb_microphoneNotifyDeviceStateChangedCB_once sync.Once
+	_c0_cb_microphoneNotifyDeviceStateChangedCB_abi0    uintptr
+)
+
+func _c0_wincb_microphoneNotifyDeviceStateChangedCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
+	res := microphoneNotifyDeviceStateChanged(a0, a1, a2)
+	return uintptr(res)
+}
+
+func microphoneNotifyDeviceStateChangedCBAddr() uintptr {
+	_c0_wincb_microphoneNotifyDeviceStateChangedCB_once.Do(func() {
+		_c0_wincb_microphoneNotifyDeviceStateChangedCB_go = syscall.NewCallback(_c0_wincb_microphoneNotifyDeviceStateChangedCB_wrap)
+	})
+	return _c0_cb_microphoneNotifyDeviceStateChangedCB_abi0
+}
+
+var (
+	_c0_wincb_microphoneNotifyDeviceAddedCB_go   uintptr
+	_c0_wincb_microphoneNotifyDeviceAddedCB_once sync.Once
+	_c0_cb_microphoneNotifyDeviceAddedCB_abi0    uintptr
+)
+
+func _c0_wincb_microphoneNotifyDeviceAddedCB_wrap(a0 uintptr, a1 uintptr) uintptr {
+	res := microphoneNotifyDeviceAdded(a0, a1)
+	return uintptr(res)
+}
+
+func microphoneNotifyDeviceAddedCBAddr() uintptr {
+	_c0_wincb_microphoneNotifyDeviceAddedCB_once.Do(func() {
+		_c0_wincb_microphoneNotifyDeviceAddedCB_go = syscall.NewCallback(_c0_wincb_microphoneNotifyDeviceAddedCB_wrap)
+	})
+	return _c0_cb_microphoneNotifyDeviceAddedCB_abi0
+}
+
+var (
+	_c0_wincb_microphoneNotifyDeviceRemovedCB_go   uintptr
+	_c0_wincb_microphoneNotifyDeviceRemovedCB_once sync.Once
+	_c0_cb_microphoneNotifyDeviceRemovedCB_abi0    uintptr
+)
+
+func _c0_wincb_microphoneNotifyDeviceRemovedCB_wrap(a0 uintptr, a1 uintptr) uintptr {
+	res := microphoneNotifyDeviceRemoved(a0, a1)
+	return uintptr(res)
+}
+
+func microphoneNotifyDeviceRemovedCBAddr() uintptr {
+	_c0_wincb_microphoneNotifyDeviceRemovedCB_once.Do(func() {
+		_c0_wincb_microphoneNotifyDeviceRemovedCB_go = syscall.NewCallback(_c0_wincb_microphoneNotifyDeviceRemovedCB_wrap)
+	})
+	return _c0_cb_microphoneNotifyDeviceRemovedCB_abi0
+}
+
+var (
+	_c0_wincb_microphoneNotifyDefaultDeviceChangedCB_go   uintptr
+	_c0_wincb_microphoneNotifyDefaultDeviceChangedCB_once sync.Once
+	_c0_cb_microphoneNotifyDefaultDeviceChangedCB_abi0    uintptr
+)
+
+func _c0_wincb_microphoneNotifyDefaultDeviceChangedCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+	res := microphoneNotifyDefaultDeviceChanged(a0, a1, a2, a3)
+	return uintptr(res)
+}
+
+func microphoneNotifyDefaultDeviceChangedCBAddr() uintptr {
+	_c0_wincb_microphoneNotifyDefaultDeviceChangedCB_once.Do(func() {
+		_c0_wincb_microphoneNotifyDefaultDeviceChangedCB_go = syscall.NewCallback(_c0_wincb_microphoneNotifyDefaultDeviceChangedCB_wrap)
+	})
+	return _c0_cb_microphoneNotifyDefaultDeviceChangedCB_abi0
+}
+
+var (
+	_c0_wincb_screenCaptureEventQueryInterfaceCB_go   uintptr
+	_c0_wincb_screenCaptureEventQueryInterfaceCB_once sync.Once
+	_c0_cb_screenCaptureEventQueryInterfaceCB_abi0    uintptr
+)
+
+func _c0_wincb_screenCaptureEventQueryInterfaceCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
+	res := screenCaptureEventQueryInterface(a0, a1, a2)
+	return uintptr(res)
+}
+
+func screenCaptureEventQueryInterfaceCBAddr() uintptr {
+	_c0_wincb_screenCaptureEventQueryInterfaceCB_once.Do(func() {
+		_c0_wincb_screenCaptureEventQueryInterfaceCB_go = syscall.NewCallback(_c0_wincb_screenCaptureEventQueryInterfaceCB_wrap)
+	})
+	return _c0_cb_screenCaptureEventQueryInterfaceCB_abi0
+}
+
+var (
+	_c0_wincb_screenCaptureEventAddRefCB_go   uintptr
+	_c0_wincb_screenCaptureEventAddRefCB_once sync.Once
+	_c0_cb_screenCaptureEventAddRefCB_abi0    uintptr
+)
+
+func _c0_wincb_screenCaptureEventAddRefCB_wrap(a0 uintptr) uintptr {
+	res := screenCaptureEventAddRef(a0)
+	return uintptr(res)
+}
+
+func screenCaptureEventAddRefCBAddr() uintptr {
+	_c0_wincb_screenCaptureEventAddRefCB_once.Do(func() {
+		_c0_wincb_screenCaptureEventAddRefCB_go = syscall.NewCallback(_c0_wincb_screenCaptureEventAddRefCB_wrap)
+	})
+	return _c0_cb_screenCaptureEventAddRefCB_abi0
+}
+
+var (
+	_c0_wincb_screenCaptureEventReleaseCB_go   uintptr
+	_c0_wincb_screenCaptureEventReleaseCB_once sync.Once
+	_c0_cb_screenCaptureEventReleaseCB_abi0    uintptr
+)
+
+func _c0_wincb_screenCaptureEventReleaseCB_wrap(a0 uintptr) uintptr {
+	res := screenCaptureEventRelease(a0)
+	return uintptr(res)
+}
+
+func screenCaptureEventReleaseCBAddr() uintptr {
+	_c0_wincb_screenCaptureEventReleaseCB_once.Do(func() {
+		_c0_wincb_screenCaptureEventReleaseCB_go = syscall.NewCallback(_c0_wincb_screenCaptureEventReleaseCB_wrap)
+	})
+	return _c0_cb_screenCaptureEventReleaseCB_abi0
+}
+
+var (
+	_c0_wincb_screenCaptureEventInvokeCB_go   uintptr
+	_c0_wincb_screenCaptureEventInvokeCB_once sync.Once
+	_c0_cb_screenCaptureEventInvokeCB_abi0    uintptr
+)
+
+func _c0_wincb_screenCaptureEventInvokeCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
+	res := screenCaptureEventInvoke(a0, a1, a2)
+	return uintptr(res)
+}
+
+func screenCaptureEventInvokeCBAddr() uintptr {
+	_c0_wincb_screenCaptureEventInvokeCB_once.Do(func() {
+		_c0_wincb_screenCaptureEventInvokeCB_go = syscall.NewCallback(_c0_wincb_screenCaptureEventInvokeCB_wrap)
+	})
+	return _c0_cb_screenCaptureEventInvokeCB_abi0
+}
+
+var (
+	_c0_wincb_screenCaptureMonitorFoundCB_go   uintptr
+	_c0_wincb_screenCaptureMonitorFoundCB_once sync.Once
+	_c0_cb_screenCaptureMonitorFoundCB_abi0    uintptr
+)
+
+func _c0_wincb_screenCaptureMonitorFoundCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+	res := screenCaptureMonitorFound(a0, a1, a2, a3)
+	return uintptr(res)
+}
+
+func screenCaptureMonitorFoundCBAddr() uintptr {
+	_c0_wincb_screenCaptureMonitorFoundCB_once.Do(func() {
+		_c0_wincb_screenCaptureMonitorFoundCB_go = syscall.NewCallback(_c0_wincb_screenCaptureMonitorFoundCB_wrap)
+	})
+	return _c0_cb_screenCaptureMonitorFoundCB_abi0
+}
+
+var (
+	_c0_wincb_screenCaptureWindowFoundCB_go   uintptr
+	_c0_wincb_screenCaptureWindowFoundCB_once sync.Once
+	_c0_cb_screenCaptureWindowFoundCB_abi0    uintptr
+)
+
+func _c0_wincb_screenCaptureWindowFoundCB_wrap(a0 uintptr, a1 uintptr) uintptr {
+	res := screenCaptureWindowFound(a0, a1)
+	return uintptr(res)
+}
+
+func screenCaptureWindowFoundCBAddr() uintptr {
+	_c0_wincb_screenCaptureWindowFoundCB_once.Do(func() {
+		_c0_wincb_screenCaptureWindowFoundCB_go = syscall.NewCallback(_c0_wincb_screenCaptureWindowFoundCB_wrap)
+	})
+	return _c0_cb_screenCaptureWindowFoundCB_abi0
+}
+
+var (
+	_c0_wincb_gamepadWndProcCB_go   uintptr
+	_c0_wincb_gamepadWndProcCB_once sync.Once
+	_c0_cb_gamepadWndProcCB_abi0    uintptr
+)
+
+func _c0_wincb_gamepadWndProcCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+	res := gamepadWndProc(a0, a1, a2, a3)
+	return uintptr(res)
+}
+
+func gamepadWndProcCBAddr() uintptr {
+	_c0_wincb_gamepadWndProcCB_once.Do(func() {
+		_c0_wincb_gamepadWndProcCB_go = syscall.NewCallback(_c0_wincb_gamepadWndProcCB_wrap)
+	})
+	return _c0_cb_gamepadWndProcCB_abi0
+}
+
+var (
+	_c0_wincb_nativeExtLogCB_go   uintptr
+	_c0_wincb_nativeExtLogCB_once sync.Once
+	_c0_cb_nativeExtLogCB_abi0    uintptr
+)
+
+func _c0_wincb_nativeExtLogCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+	res := nativeExtLog(a0, a1, a2, a3)
+	return uintptr(res)
+}
+
+func nativeExtLogCBAddr() uintptr {
+	_c0_wincb_nativeExtLogCB_once.Do(func() {
+		_c0_wincb_nativeExtLogCB_go = syscall.NewCallback(_c0_wincb_nativeExtLogCB_wrap)
+	})
+	return _c0_cb_nativeExtLogCB_abi0
+}
+
+var (
+	_c0_wincb_nativeExtPostEngineCB_go   uintptr
+	_c0_wincb_nativeExtPostEngineCB_once sync.Once
+	_c0_cb_nativeExtPostEngineCB_abi0    uintptr
+)
+
+func _c0_wincb_nativeExtPostEngineCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+	res := nativeExtPostEngine(a0, a1, a2, a3)
+	return uintptr(res)
+}
+
+func nativeExtPostEngineCBAddr() uintptr {
+	_c0_wincb_nativeExtPostEngineCB_once.Do(func() {
+		_c0_wincb_nativeExtPostEngineCB_go = syscall.NewCallback(_c0_wincb_nativeExtPostEngineCB_wrap)
+	})
+	return _c0_cb_nativeExtPostEngineCB_abi0
+}
+
+var (
+	_c0_wincb_nativeExtCancelTaskCB_go   uintptr
+	_c0_wincb_nativeExtCancelTaskCB_once sync.Once
+	_c0_cb_nativeExtCancelTaskCB_abi0    uintptr
+)
+
+func _c0_wincb_nativeExtCancelTaskCB_wrap(a0 uintptr, a1 uintptr) uintptr {
+	res := nativeExtCancelTask(a0, a1)
+	return uintptr(res)
+}
+
+func nativeExtCancelTaskCBAddr() uintptr {
+	_c0_wincb_nativeExtCancelTaskCB_once.Do(func() {
+		_c0_wincb_nativeExtCancelTaskCB_go = syscall.NewCallback(_c0_wincb_nativeExtCancelTaskCB_wrap)
+	})
+	return _c0_cb_nativeExtCancelTaskCB_abi0
+}
+
+var (
+	_c0_wincb_nativeExtInvokeHostCB_go   uintptr
+	_c0_wincb_nativeExtInvokeHostCB_once sync.Once
+	_c0_cb_nativeExtInvokeHostCB_abi0    uintptr
+)
+
+func _c0_wincb_nativeExtInvokeHostCB_wrap(a0 uintptr, a1 uintptr) uintptr {
+	res := nativeExtInvokeHost(a0, a1)
+	return uintptr(res)
+}
+
+func nativeExtInvokeHostCBAddr() uintptr {
+	_c0_wincb_nativeExtInvokeHostCB_once.Do(func() {
+		_c0_wincb_nativeExtInvokeHostCB_go = syscall.NewCallback(_c0_wincb_nativeExtInvokeHostCB_wrap)
+	})
+	return _c0_cb_nativeExtInvokeHostCB_abi0
+}
+
+var (
+	_c0_wincb_nativeExtCreateResourceCB_go   uintptr
+	_c0_wincb_nativeExtCreateResourceCB_once sync.Once
+	_c0_cb_nativeExtCreateResourceCB_abi0    uintptr
+)
+
+func _c0_wincb_nativeExtCreateResourceCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr {
+	res := nativeExtCreateResource(a0, a1, a2, a3, a4)
+	return uintptr(res)
+}
+
+func nativeExtCreateResourceCBAddr() uintptr {
+	_c0_wincb_nativeExtCreateResourceCB_once.Do(func() {
+		_c0_wincb_nativeExtCreateResourceCB_go = syscall.NewCallback(_c0_wincb_nativeExtCreateResourceCB_wrap)
+	})
+	return _c0_cb_nativeExtCreateResourceCB_abi0
+}
+
+var (
+	_c0_wincb_nativeExtReleaseHandleCB_go   uintptr
+	_c0_wincb_nativeExtReleaseHandleCB_once sync.Once
+	_c0_cb_nativeExtReleaseHandleCB_abi0    uintptr
+)
+
+func _c0_wincb_nativeExtReleaseHandleCB_wrap(a0 uintptr, a1 uintptr) uintptr {
+	res := nativeExtReleaseHandle(a0, a1)
+	return uintptr(res)
+}
+
+func nativeExtReleaseHandleCBAddr() uintptr {
+	_c0_wincb_nativeExtReleaseHandleCB_once.Do(func() {
+		_c0_wincb_nativeExtReleaseHandleCB_go = syscall.NewCallback(_c0_wincb_nativeExtReleaseHandleCB_wrap)
+	})
+	return _c0_cb_nativeExtReleaseHandleCB_abi0
+}
+
+var (
 	_c0_wincb_monoTransformSetOutputBoundsCB_go   uintptr
 	_c0_wincb_monoTransformSetOutputBoundsCB_once sync.Once
 	_c0_cb_monoTransformSetOutputBoundsCB_abi0    uintptr
@@ -15191,4 +15923,22 @@ func uiaTextFindAttributeCBAddr() uintptr {
 		_c0_wincb_uiaTextFindAttributeCB_go = syscall.NewCallback(_c0_wincb_uiaTextFindAttributeCB_wrap)
 	})
 	return _c0_cb_uiaTextFindAttributeCB_abi0
+}
+
+var (
+	_c0_wincb_ignoredPropertyValueChangedCB_go   uintptr
+	_c0_wincb_ignoredPropertyValueChangedCB_once sync.Once
+	_c0_cb_ignoredPropertyValueChangedCB_abi0    uintptr
+)
+
+func _c0_wincb_ignoredPropertyValueChangedCB_wrap(a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
+	res := ignoredPropertyValueChanged(a0, a1, a2)
+	return uintptr(res)
+}
+
+func ignoredPropertyValueChangedCBAddr() uintptr {
+	_c0_wincb_ignoredPropertyValueChangedCB_once.Do(func() {
+		_c0_wincb_ignoredPropertyValueChangedCB_go = syscall.NewCallback(_c0_wincb_ignoredPropertyValueChangedCB_wrap)
+	})
+	return _c0_cb_ignoredPropertyValueChangedCB_abi0
 }

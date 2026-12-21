@@ -2,35 +2,39 @@
 
 package gameservices
 
-import "github.com/ebitengine/purego/objc"
+import (
+	"github.com/ebitengine/purego/objc"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
+)
 
 func presentGameCenterVC(vc objc.ID) {
 	if vc == 0 {
 		return
 	}
-	dcCls := objc.GetClass("GKDialogController")
+	dcCls := ffi.GetClass("GKDialogController")
 	if dcCls == 0 || !responds(objc.ID(dcCls), sel("sharedDialogController")) {
 		return
 	}
-	dc := objc.ID(dcCls).Send(sel("sharedDialogController"))
+	dc := ffi.GetID(objc.ID(dcCls), sel("sharedDialogController"))
 	if dc == 0 {
 		return
 	}
-	if appCls := objc.GetClass("NSApplication"); appCls != 0 && responds(objc.ID(appCls), sel("sharedApplication")) {
-		app := objc.ID(appCls).Send(sel("sharedApplication"))
+	if appCls := ffi.GetClass("NSApplication"); appCls != 0 && responds(objc.ID(appCls), sel("sharedApplication")) {
+		app := ffi.GetID(objc.ID(appCls), sel("sharedApplication"))
 		var win objc.ID
 		if responds(app, sel("keyWindow")) {
-			win = app.Send(sel("keyWindow"))
+			win = ffi.GetID(app, sel("keyWindow"))
 		}
 		if win == 0 && responds(app, sel("mainWindow")) {
-			win = app.Send(sel("mainWindow"))
+			win = ffi.GetID(app, sel("mainWindow"))
 		}
 		if win != 0 && responds(dc, sel("setParentWindow:")) {
-			dc.Send(sel("setParentWindow:"), win)
+			ffi.SendID(dc, sel("setParentWindow:"), win)
 		}
 	}
 	if responds(dc, sel("presentViewController:")) {
-		dc.Send(sel("presentViewController:"), vc)
+		ffi.SendID(dc, sel("presentViewController:"), vc)
 	}
 }
 
@@ -38,12 +42,12 @@ func dismissGameCenterVC(vc objc.ID) {
 	if vc == 0 {
 		return
 	}
-	dcCls := objc.GetClass("GKDialogController")
+	dcCls := ffi.GetClass("GKDialogController")
 	if dcCls == 0 || !responds(objc.ID(dcCls), sel("sharedDialogController")) {
 		return
 	}
-	dc := objc.ID(dcCls).Send(sel("sharedDialogController"))
+	dc := ffi.GetID(objc.ID(dcCls), sel("sharedDialogController"))
 	if responds(dc, sel("dismiss:")) {
-		dc.Send(sel("dismiss:"), vc)
+		ffi.SendID(dc, sel("dismiss:"), vc)
 	}
 }

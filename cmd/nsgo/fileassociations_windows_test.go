@@ -15,6 +15,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestWindowsFileAssociationsNative installs an isolated Go installer, opens a spaced/Unicode path through its ProgID, upgrades its declarations and uninstalls it. Only the Test workflow opts into writing test keys.
@@ -185,12 +187,11 @@ func openAssociation(t *testing.T, progID, verb, file string) {
 	t.Helper()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	ole := windows.NewLazySystemDLL("ole32.dll")
-	hr, _, _ := ole.NewProc("CoInitializeEx").Call(0, 2)
+	hr := ffi.CoInitializeEx(0, 2)
 	if int32(hr) < 0 {
 		t.Fatalf("CoInitializeEx: %#x", hr)
 	}
-	defer ole.NewProc("CoUninitialize").Call()
+	defer ffi.CoUninitialize()
 	type shellExecuteInfo struct {
 		Size, Mask                        uint32
 		Wnd                               windows.Handle
@@ -205,9 +206,9 @@ func openAssociation(t *testing.T, progID, verb, file string) {
 	}
 	info := shellExecuteInfo{Mask: 0x541, Show: 0, File: windows.StringToUTF16Ptr(file), Class: windows.StringToUTF16Ptr(progID), Verb: windows.StringToUTF16Ptr(verb)}
 	info.Size = uint32(unsafe.Sizeof(info))
-	ok, _, err := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW").Call(uintptr(unsafe.Pointer(&info)))
+	ok, errno := ffi.ShellExecuteExW(unsafe.Pointer(&info))
 	if ok == 0 {
-		t.Fatalf("ShellExecuteEx: %v", err)
+		t.Fatalf("ShellExecuteEx: %v", windows.Errno(errno))
 	}
 	defer windows.CloseHandle(info.Process)
 	if state, err := windows.WaitForSingleObject(info.Process, 10000); err != nil || state != windows.WAIT_OBJECT_0 {

@@ -1466,3 +1466,138 @@ func WndProc(fn func(uintptr, uint32, uintptr, uintptr) uintptr) uintptr {
 	wndProcFn = fn
 	return syscall.NewCallback(wndProc)
 }
+
+func VoiceNotifyQueryInterface(fn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr) uintptr {
+	voiceNotifyQueryInterfaceFn = fn
+	return syscall.NewCallback(voiceNotifyQueryInterface)
+}
+
+func VoiceNotifyAddRef(fn func(unsafe.Pointer) uintptr) uintptr {
+	voiceNotifyAddRefFn = fn
+	return syscall.NewCallback(voiceNotifyAddRef)
+}
+
+func VoiceNotifyRelease(fn func(unsafe.Pointer) uintptr) uintptr {
+	voiceNotifyReleaseFn = fn
+	return syscall.NewCallback(voiceNotifyRelease)
+}
+
+func VoiceNotifyDeviceStateChanged(fn func(unsafe.Pointer, *uint16, uint32) uintptr) uintptr {
+	voiceNotifyDeviceStateChangedFn = fn
+	return syscall.NewCallback(voiceNotifyDeviceStateChanged)
+}
+
+func VoiceNotifyDeviceAdded(fn func(unsafe.Pointer, *uint16) uintptr) uintptr {
+	voiceNotifyDeviceAddedFn = fn
+	return syscall.NewCallback(voiceNotifyDeviceAdded)
+}
+
+func VoiceNotifyDeviceRemoved(fn func(unsafe.Pointer, *uint16) uintptr) uintptr {
+	voiceNotifyDeviceRemovedFn = fn
+	return syscall.NewCallback(voiceNotifyDeviceRemoved)
+}
+
+func VoiceNotifyDefaultDeviceChanged(fn func(unsafe.Pointer, uint32, uint32, *uint16) uintptr) uintptr {
+	voiceNotifyDefaultDeviceChangedFn = fn
+	return syscall.NewCallback(voiceNotifyDefaultDeviceChanged)
+}
+
+func MicrophoneNotifyQueryInterface(fn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr) uintptr {
+	microphoneNotifyQueryInterfaceFn = fn
+	return syscall.NewCallback(microphoneNotifyQueryInterface)
+}
+
+func MicrophoneNotifyAddRef(fn func(unsafe.Pointer) uintptr) uintptr {
+	microphoneNotifyAddRefFn = fn
+	return syscall.NewCallback(microphoneNotifyAddRef)
+}
+
+func MicrophoneNotifyRelease(fn func(unsafe.Pointer) uintptr) uintptr {
+	microphoneNotifyReleaseFn = fn
+	return syscall.NewCallback(microphoneNotifyRelease)
+}
+
+func MicrophoneNotifyDeviceStateChanged(fn func(unsafe.Pointer, *uint16, uint32) uintptr) uintptr {
+	microphoneNotifyDeviceStateChangedFn = fn
+	return syscall.NewCallback(microphoneNotifyDeviceStateChanged)
+}
+
+func MicrophoneNotifyDeviceAdded(fn func(unsafe.Pointer, *uint16) uintptr) uintptr {
+	microphoneNotifyDeviceAddedFn = fn
+	return syscall.NewCallback(microphoneNotifyDeviceAdded)
+}
+
+func MicrophoneNotifyDeviceRemoved(fn func(unsafe.Pointer, *uint16) uintptr) uintptr {
+	microphoneNotifyDeviceRemovedFn = fn
+	return syscall.NewCallback(microphoneNotifyDeviceRemoved)
+}
+
+func MicrophoneNotifyDefaultDeviceChanged(fn func(unsafe.Pointer, uint32, uint32, *uint16) uintptr) uintptr {
+	microphoneNotifyDefaultDeviceChangedFn = fn
+	return syscall.NewCallback(microphoneNotifyDefaultDeviceChanged)
+}
+
+func ScreenCaptureEventQueryInterface(fn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr) uintptr {
+	screenCaptureEventQueryInterfaceFn = fn
+	return syscall.NewCallback(screenCaptureEventQueryInterface)
+}
+
+func ScreenCaptureEventAddRef(fn func(unsafe.Pointer) uintptr) uintptr {
+	screenCaptureEventAddRefFn = fn
+	return syscall.NewCallback(screenCaptureEventAddRef)
+}
+
+func ScreenCaptureEventRelease(fn func(unsafe.Pointer) uintptr) uintptr {
+	screenCaptureEventReleaseFn = fn
+	return syscall.NewCallback(screenCaptureEventRelease)
+}
+
+func ScreenCaptureEventInvoke(fn func(unsafe.Pointer, uintptr, uintptr) uintptr) uintptr {
+	screenCaptureEventInvokeFn = fn
+	return syscall.NewCallback(screenCaptureEventInvoke)
+}
+
+func ScreenCaptureMonitorFound(fn func(uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
+	screenCaptureMonitorFoundFn = fn
+	return syscall.NewCallback(screenCaptureMonitorFound)
+}
+
+func ScreenCaptureWindowFound(fn func(uintptr, uintptr) uintptr) uintptr {
+	screenCaptureWindowFoundFn = fn
+	return syscall.NewCallback(screenCaptureWindowFound)
+}
+
+func GamepadWndProc(fn func(uintptr, uint32, uintptr, uintptr) uintptr) uintptr {
+	gamepadWndProcFn = fn
+	return syscall.NewCallback(gamepadWndProc)
+}
+
+func NativeExtLog(fn func(uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
+	nativeExtLogFn = fn
+	return syscall.NewCallback(nativeExtLog)
+}
+
+func NativeExtPostEngine(fn func(uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
+	nativeExtPostEngineFn = fn
+	return syscall.NewCallback(nativeExtPostEngine)
+}
+
+func NativeExtCancelTask(fn func(uintptr, uintptr) uintptr) uintptr {
+	nativeExtCancelTaskFn = fn
+	return syscall.NewCallback(nativeExtCancelTask)
+}
+
+func NativeExtInvokeHost(fn func(uintptr, uintptr) uintptr) uintptr {
+	nativeExtInvokeHostFn = fn
+	return syscall.NewCallback(nativeExtInvokeHost)
+}
+
+func NativeExtCreateResource(fn func(uintptr, uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
+	nativeExtCreateResourceFn = fn
+	return syscall.NewCallback(nativeExtCreateResource)
+}
+
+func NativeExtReleaseHandle(fn func(uintptr, uintptr) uintptr) uintptr {
+	nativeExtReleaseHandleFn = fn
+	return syscall.NewCallback(nativeExtReleaseHandle)
+}

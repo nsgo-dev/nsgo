@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/apple"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -25,8 +26,8 @@ func TestHeadlessOnMainRunsOnTheMainThreadInOrder(t *testing.T) {
 	go func() {
 		for i := range n {
 			apple.OnMain(func() {
-				thread := objc.ID(objc.GetClass("NSThread"))
-				calls <- call{i, byte(thread.Send(objc.RegisterName("isMainThread"))) != 0}
+				thread := objc.ID(ffi.GetClass("NSThread"))
+				calls <- call{i, ffi.GetBool(thread, ffi.RegisterName("isMainThread"))}
 			})
 		}
 	}()

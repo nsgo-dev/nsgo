@@ -67,6 +67,12 @@ type coreGraphicsCallsMacos interface {
 	optCGWindowListCreateImage(bounds CGRect, option uint32, window uint32, imageOption uint32) uintptr
 	//c0:fn symCGWindowListCreateImageFromArray
 	optCGWindowListCreateImageFromArray(bounds CGRect, windows uintptr, imageOption uint32) uintptr
+	//c0:fn symCGDisplayBounds
+	CGDisplayBounds(a0 uint32) CGRect
+	//c0:fn symCGDisplayIsBuiltin
+	CGDisplayIsBuiltin(a0 uint32) bool
+	//c0:fn symCGDisplayModeGetWidth
+	CGDisplayModeGetWidth(a0 uintptr) uintptr
 }
 
 // HasCGWindowListCreateImage reports whether CGWindowListCreateImage exists, once LoadCoreGraphics has run.
@@ -116,6 +122,9 @@ var (
 	symCGWindowListCopyWindowInfo             uintptr
 	symCGWindowListCreateImage                uintptr
 	symCGWindowListCreateImageFromArray       uintptr
+	symCGDisplayBounds                        uintptr
+	symCGDisplayIsBuiltin                     uintptr
+	symCGDisplayModeGetWidth                  uintptr
 )
 
 func init() {
@@ -147,4 +156,7 @@ func init() {
 	coreGraphicsLib.bind(&symCGWindowListCopyWindowInfo, "CGWindowListCopyWindowInfo")
 	coreGraphicsLib.bind(&symCGWindowListCreateImage, "CGWindowListCreateImage")
 	coreGraphicsLib.bind(&symCGWindowListCreateImageFromArray, "CGWindowListCreateImageFromArray")
+	coreGraphicsLib.bind(&symCGDisplayBounds, "CGDisplayBounds")
+	coreGraphicsLib.bind(&symCGDisplayIsBuiltin, "CGDisplayIsBuiltin")
+	coreGraphicsLib.bind(&symCGDisplayModeGetWidth, "CGDisplayModeGetWidth")
 }

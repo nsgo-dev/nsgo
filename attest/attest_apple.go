@@ -10,6 +10,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -26,10 +27,10 @@ const (
 	dcErrorServerUnavailable    = 4
 )
 
-func sel(name string) objc.SEL { return objc.RegisterName(name) }
+func sel(name string) objc.SEL { return ffi.RegisterName(name) }
 
 func responds(obj objc.ID, s objc.SEL) bool {
-	return obj != 0 && objc.Send[bool](obj, sel("respondsToSelector:"), s)
+	return obj != 0 && ffi.GetBoolOfSel(obj, sel("respondsToSelector:"), s)
 }
 
 var (
@@ -44,7 +45,7 @@ func loadDeviceCheck() bool {
 		if err != nil {
 			return
 		}
-		dcLoaded = objc.GetClass("DCAppAttestService") != 0 || objc.GetClass("DCDevice") != 0
+		dcLoaded = ffi.GetClass("DCAppAttestService") != 0 || ffi.GetClass("DCDevice") != 0
 		if addr, err := purego.Dlsym(lib, "DCErrorDomain"); err == nil && addr != 0 {
 			if dom := objc.ID(**(**uintptr)(unsafe.Pointer(&addr))); dom != 0 {
 				dcErrorDomain = goString(dom)
@@ -55,45 +56,45 @@ func loadDeviceCheck() bool {
 }
 
 func withAutoreleasePool(fn func()) {
-	cls := objc.GetClass("NSAutoreleasePool")
+	cls := ffi.GetClass("NSAutoreleasePool")
 	if cls == 0 {
 		fn()
 		return
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	pool := objc.ID(cls).Send(sel("alloc")).Send(sel("init"))
-	defer pool.Send(sel("drain"))
+	pool := ffi.GetID(ffi.GetID(objc.ID(cls), sel("alloc")), sel("init"))
+	defer ffi.Send(pool, sel("drain"))
 	fn()
 }
 
 // newNSString returns a retained NSString containing s. Callers release it.
 func newNSString(s string) objc.ID {
-	cls := objc.GetClass("NSString")
+	cls := ffi.GetClass("NSString")
 	if cls == 0 {
 		return 0
 	}
-	alloc := objc.ID(cls).Send(sel("alloc"))
+	alloc := ffi.GetID(objc.ID(cls), sel("alloc"))
 	if len(s) == 0 {
-		return alloc.Send(sel("init"))
+		return ffi.GetID(alloc, sel("init"))
 	}
 	b := []byte(s)
-	id := alloc.Send(sel("initWithBytes:length:encoding:"), unsafe.Pointer(unsafe.SliceData(b)), uint(len(b)), uint(nsUTF8StringEncoding))
+	id := ffi.GetIDOfPtrUintUint(alloc, sel("initWithBytes:length:encoding:"), unsafe.Pointer(unsafe.SliceData(b)), uint(len(b)), uint(nsUTF8StringEncoding))
 	runtime.KeepAlive(b)
 	return id
 }
 
 // newNSData returns a retained NSData copying b. Callers release it.
 func newNSData(b []byte) objc.ID {
-	cls := objc.GetClass("NSData")
+	cls := ffi.GetClass("NSData")
 	if cls == 0 {
 		return 0
 	}
-	alloc := objc.ID(cls).Send(sel("alloc"))
+	alloc := ffi.GetID(objc.ID(cls), sel("alloc"))
 	if len(b) == 0 {
-		return alloc.Send(sel("init"))
+		return ffi.GetID(alloc, sel("init"))
 	}
-	id := alloc.Send(sel("initWithBytes:length:"), unsafe.Pointer(unsafe.SliceData(b)), uint(len(b)))
+	id := ffi.GetIDOfPtrUint(alloc, sel("initWithBytes:length:"), unsafe.Pointer(unsafe.SliceData(b)), uint(len(b)))
 	runtime.KeepAlive(b)
 	return id
 }
@@ -102,7 +103,7 @@ func goString(ns objc.ID) string {
 	if ns == 0 || !responds(ns, sel("UTF8String")) {
 		return ""
 	}
-	p := objc.Send[*byte](ns, sel("UTF8String"))
+	p := (*byte)(ffi.GetPtr(ns, sel("UTF8String")))
 	if p == nil {
 		return ""
 	}
@@ -117,11 +118,11 @@ func goBytes(data objc.ID) []byte {
 	if data == 0 || !responds(data, sel("length")) || !responds(data, sel("bytes")) {
 		return nil
 	}
-	n := objc.Send[uint](data, sel("length"))
+	n := ffi.GetUint(data, sel("length"))
 	if n == 0 {
 		return nil
 	}
-	p := objc.Send[*byte](data, sel("bytes"))
+	p := (*byte)(ffi.GetPtr(data, sel("bytes")))
 	if p == nil {
 		return nil
 	}
@@ -156,37 +157,37 @@ func nsError(err objc.ID) error {
 	}
 	domain := ""
 	if responds(err, sel("domain")) {
-		domain = goString(err.Send(sel("domain")))
+		domain = goString(ffi.GetID(err, sel("domain")))
 	}
 	code := dcErrorUnknownSystemFailure
 	if responds(err, sel("code")) {
-		code = objc.Send[int](err, sel("code"))
+		code = ffi.GetInt(err, sel("code"))
 	}
 	desc := ""
 	if responds(err, sel("localizedDescription")) {
-		desc = goString(err.Send(sel("localizedDescription")))
+		desc = goString(ffi.GetID(err, sel("localizedDescription")))
 	}
 	return mapDCError(domain, code, desc)
 }
 
 func appAttestService() objc.ID {
-	cls := objc.GetClass("DCAppAttestService")
+	cls := ffi.GetClass("DCAppAttestService")
 	if cls == 0 || !responds(objc.ID(cls), sel("sharedService")) {
 		return 0
 	}
-	return objc.ID(cls).Send(sel("sharedService"))
+	return ffi.GetID(objc.ID(cls), sel("sharedService"))
 }
 
 func currentDevice() objc.ID {
-	cls := objc.GetClass("DCDevice")
+	cls := ffi.GetClass("DCDevice")
 	if cls == 0 || !responds(objc.ID(cls), sel("currentDevice")) {
 		return 0
 	}
-	return objc.ID(cls).Send(sel("currentDevice"))
+	return ffi.GetID(objc.ID(cls), sel("currentDevice"))
 }
 
 func isObjCSupported(obj objc.ID) bool {
-	return obj != 0 && responds(obj, sel("isSupported")) && objc.Send[bool](obj, sel("isSupported"))
+	return obj != 0 && responds(obj, sel("isSupported")) && ffi.GetBool(obj, sel("isSupported"))
 }
 
 func platformAppleSupported() bool {
@@ -226,8 +227,8 @@ func platformGenerateKey(done func(string, error)) {
 			}
 			finish(goString(keyID), nil)
 		})
-		svc.Send(sel("generateKeyWithCompletionHandler:"), block)
-		block.Release()
+		ffi.SendBlock(svc, sel("generateKeyWithCompletionHandler:"), block)
+		ffi.BlockRelease(block)
 	})
 }
 
@@ -243,9 +244,9 @@ func platformAttestKey(keyID string, clientDataHash []byte, done func([]byte, er
 			return
 		}
 		nsKey := newNSString(keyID)
-		defer nsKey.Send(sel("release"))
+		defer ffi.Send(nsKey, sel("release"))
 		nsHash := newNSData(clientDataHash)
-		defer nsHash.Send(sel("release"))
+		defer ffi.Send(nsHash, sel("release"))
 		var once sync.Once
 		finish := func(data []byte, err error) {
 			once.Do(func() { done(data, err) })
@@ -257,8 +258,8 @@ func platformAttestKey(keyID string, clientDataHash []byte, done func([]byte, er
 			}
 			finish(goBytes(data), nil)
 		})
-		svc.Send(sel("attestKey:clientDataHash:completionHandler:"), nsKey, nsHash, block)
-		block.Release()
+		ffi.SendIDIDBlock(svc, sel("attestKey:clientDataHash:completionHandler:"), nsKey, nsHash, block)
+		ffi.BlockRelease(block)
 	})
 }
 
@@ -274,9 +275,9 @@ func platformAssert(keyID string, clientDataHash []byte, done func([]byte, error
 			return
 		}
 		nsKey := newNSString(keyID)
-		defer nsKey.Send(sel("release"))
+		defer ffi.Send(nsKey, sel("release"))
 		nsHash := newNSData(clientDataHash)
-		defer nsHash.Send(sel("release"))
+		defer ffi.Send(nsHash, sel("release"))
 		var once sync.Once
 		finish := func(data []byte, err error) {
 			once.Do(func() { done(data, err) })
@@ -288,8 +289,8 @@ func platformAssert(keyID string, clientDataHash []byte, done func([]byte, error
 			}
 			finish(goBytes(data), nil)
 		})
-		svc.Send(sel("generateAssertion:clientDataHash:completionHandler:"), nsKey, nsHash, block)
-		block.Release()
+		ffi.SendIDIDBlock(svc, sel("generateAssertion:clientDataHash:completionHandler:"), nsKey, nsHash, block)
+		ffi.BlockRelease(block)
 	})
 }
 
@@ -315,8 +316,8 @@ func platformDeviceToken(done func([]byte, error)) {
 			}
 			finish(goBytes(data), nil)
 		})
-		dev.Send(sel("generateTokenWithCompletionHandler:"), block)
-		block.Release()
+		ffi.SendBlock(dev, sel("generateTokenWithCompletionHandler:"), block)
+		ffi.BlockRelease(block)
 	})
 }
 

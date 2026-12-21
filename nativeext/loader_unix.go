@@ -34,13 +34,3 @@ func closeLibrary(lib uintptr) error {
 	}
 	return purego.Dlclose(lib)
 }
-
-//go:uintptrescapes
-func callNative(fn uintptr, args ...uintptr) uintptr {
-	r, _, _ := purego.SyscallN(fn, args...)
-	return r
-}
-
-func newNativeCallback(fn any) uintptr {
-	return purego.NewCallback(fn)
-}

@@ -48,6 +48,8 @@ type coreFoundationCalls interface {
 	CFStringTokenizerGoToTokenAtIndex(tok uintptr, index int) uintptr
 	//c0:fn symCFURLCreateFromFileSystemRepresentation
 	CFURLCreateFromFileSystemRepresentation(alloc uintptr, buf *byte, n int, dir bool) uintptr
+	//c0:fn symCFStringCreateWithCString
+	CFStringCreateWithCString(alloc uintptr, text *byte, encoding uint32) uintptr
 }
 
 // CoreFoundation's functions that are leaves, each group saying why.
@@ -155,6 +157,7 @@ var (
 	symCFStringTokenizerGetCurrentTokenRange     uintptr
 	symCFStringTokenizerGoToTokenAtIndex         uintptr
 	symCFURLCreateFromFileSystemRepresentation   uintptr
+	symCFStringCreateWithCString                 uintptr
 )
 
 func init() {
@@ -202,4 +205,5 @@ func init() {
 	coreFoundationLib.bind(&symCFStringTokenizerGetCurrentTokenRange, "CFStringTokenizerGetCurrentTokenRange")
 	coreFoundationLib.bind(&symCFStringTokenizerGoToTokenAtIndex, "CFStringTokenizerGoToTokenAtIndex")
 	coreFoundationLib.bind(&symCFURLCreateFromFileSystemRepresentation, "CFURLCreateFromFileSystemRepresentation")
+	coreFoundationLib.bind(&symCFStringCreateWithCString, "CFStringCreateWithCString")
 }

@@ -15,6 +15,11 @@ func call(fn uintptr, args ...uintptr) uintptr {
 	return r
 }
 
-func registerFunc(fptr any, addr uintptr)  { purego.RegisterFunc(fptr, addr) }
-func newCallback(_ string, fn any) uintptr { return purego.NewCallback(fn) }
-func setupPlatform()                       {}
+func registerFunc(fptr any, addr uintptr)     { purego.RegisterFunc(fptr, addr) }
+func newCallback(_, _ string, fn any) uintptr { return purego.NewCallback(fn) }
+func setupPlatform()                          {}
+
+// callLeaf is call: Android's purego has no leaf calls.
+//
+//go:uintptrescapes
+func callLeaf(fn uintptr, args ...uintptr) uintptr { return call(fn, args...) }

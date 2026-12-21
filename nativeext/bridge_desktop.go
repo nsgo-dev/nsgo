@@ -149,27 +149,27 @@ func lookupExtensionHandle(h Handle) *Extension {
 
 func ensureTrampolines() {
 	trampolinesOnce.Do(func() {
-		cbLog = newNativeCallback(func(hostHandle, level, msgPtr, msgLen uintptr) (ret uintptr) {
+		cbLog = logCallback(func(hostHandle, level, msgPtr, msgLen uintptr) (ret uintptr) {
 			defer recoverCallbackStatus(&ret)
 			return uintptr(handleHostLog(Handle(hostHandle), LogLevel(level), msgPtr, uint64(msgLen)))
 		})
-		cbPostEngine = newNativeCallback(func(hostHandle, taskFn, userData, outTaskID uintptr) (ret uintptr) {
+		cbPostEngine = postEngineCallback(func(hostHandle, taskFn, userData, outTaskID uintptr) (ret uintptr) {
 			defer recoverCallbackStatus(&ret)
 			return uintptr(handleHostPostEngine(Handle(hostHandle), taskFn, userData, outTaskID))
 		})
-		cbCancelTask = newNativeCallback(func(hostHandle, taskID uintptr) (ret uintptr) {
+		cbCancelTask = cancelTaskCallback(func(hostHandle, taskID uintptr) (ret uintptr) {
 			defer recoverCallbackStatus(&ret)
 			return uintptr(handleHostCancelTask(Handle(hostHandle), uint64(taskID)))
 		})
-		cbInvokeHost = newNativeCallback(func(hostHandle, reqPtr uintptr) (ret uintptr) {
+		cbInvokeHost = invokeHostCallback(func(hostHandle, reqPtr uintptr) (ret uintptr) {
 			defer recoverCallbackStatus(&ret)
 			return uintptr(handleHostInvoke(Handle(hostHandle), reqPtr))
 		})
-		cbCreateRes = newNativeCallback(func(hostHandle, kind, releaseFn, userData, outHandle uintptr) (ret uintptr) {
+		cbCreateRes = createResourceCallback(func(hostHandle, kind, releaseFn, userData, outHandle uintptr) (ret uintptr) {
 			defer recoverCallbackStatus(&ret)
 			return uintptr(handleHostCreateResource(Handle(hostHandle), uint32(kind), releaseFn, userData, outHandle))
 		})
-		cbReleaseHandle = newNativeCallback(func(hostHandle, resHandle uintptr) (ret uintptr) {
+		cbReleaseHandle = releaseHandleCallback(func(hostHandle, resHandle uintptr) (ret uintptr) {
 			defer recoverCallbackStatus(&ret)
 			return uintptr(handleHostReleaseHandle(Handle(hostHandle), Handle(resHandle)))
 		})

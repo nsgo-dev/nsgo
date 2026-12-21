@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -198,37 +199,6 @@ type winHIDPValueCaps struct {
 	dataIndexMax    uint16
 }
 
-var (
-	winUser32   = syscall.NewLazyDLL("user32.dll")
-	winKernel32 = syscall.NewLazyDLL("kernel32.dll")
-	winHIDDLL   = syscall.NewLazyDLL("hid.dll")
-
-	procRegisterClassExW        = winUser32.NewProc("RegisterClassExW")
-	procCreateWindowExW         = winUser32.NewProc("CreateWindowExW")
-	procDefWindowProcW          = winUser32.NewProc("DefWindowProcW")
-	procGetMessageW             = winUser32.NewProc("GetMessageW")
-	procTranslateMessage        = winUser32.NewProc("TranslateMessage")
-	procDispatchMessageW        = winUser32.NewProc("DispatchMessageW")
-	procRegisterRawInputDevices = winUser32.NewProc("RegisterRawInputDevices")
-	procGetRawInputDeviceList   = winUser32.NewProc("GetRawInputDeviceList")
-	procGetRawInputDeviceInfoW  = winUser32.NewProc("GetRawInputDeviceInfoW")
-	procGetRawInputData         = winUser32.NewProc("GetRawInputData")
-
-	procGetModuleHandleW = winKernel32.NewProc("GetModuleHandleW")
-	procCreateFileW      = winKernel32.NewProc("CreateFileW")
-	procWriteFile        = winKernel32.NewProc("WriteFile")
-	procCloseHandle      = winKernel32.NewProc("CloseHandle")
-
-	procHidPGetCaps             = winHIDDLL.NewProc("HidP_GetCaps")
-	procHidPGetButtonCaps       = winHIDDLL.NewProc("HidP_GetButtonCaps")
-	procHidPGetValueCaps        = winHIDDLL.NewProc("HidP_GetValueCaps")
-	procHidPGetUsages           = winHIDDLL.NewProc("HidP_GetUsages")
-	procHidPGetUsageValue       = winHIDDLL.NewProc("HidP_GetUsageValue")
-	procHidPGetScaledUsageValue = winHIDDLL.NewProc("HidP_GetScaledUsageValue")
-	procHidDGetProductString    = winHIDDLL.NewProc("HidD_GetProductString")
-	procHidDGetFeature          = winHIDDLL.NewProc("HidD_GetFeature")
-)
-
 type winHIDAxisSpec struct {
 	usage      uint16
 	usagePage  uint16
@@ -313,36 +283,25 @@ func (m *winHIDManager) runLoop() {
 	}
 	defer signalReady()
 
-	if procRegisterClassExW.Find() != nil || procCreateWindowExW.Find() != nil ||
-		procRegisterRawInputDevices.Find() != nil || procGetRawInputData.Find() != nil ||
-		procHidPGetCaps.Find() != nil {
+	if ffi.ProcHidPGetCaps.Find() != nil {
 		return
 	}
 
-	hInst, _, _ := procGetModuleHandleW.Call(0)
+	hInst := ffi.GetModuleHandleW(0)
 	clsName, err := syscall.UTF16PtrFromString("NSGoGamepadRawInput")
 	if err != nil {
 		return
 	}
-	m.wndProc = syscall.NewCallback(m.handleWindowMessage)
+	m.wndProc = ffi.GamepadWndProc(m.handleWindowMessage)
 	wc := winWndClassExW{
 		size:      uint32(unsafe.Sizeof(winWndClassExW{})),
 		wndProc:   m.wndProc,
 		instance:  hInst,
 		className: clsName,
 	}
-	_, _, _ = procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+	ffi.RegisterClassExW(unsafe.Pointer(&wc))
 
-	hwnd, _, _ := procCreateWindowExW.Call(
-		0,
-		uintptr(unsafe.Pointer(clsName)),
-		uintptr(unsafe.Pointer(clsName)),
-		0, 0, 0, 0, 0,
-		winHWNDMessage,
-		0,
-		hInst,
-		0,
-	)
+	hwnd, _ := ffi.CreateWindowExW(0, clsName, clsName, 0, 0, 0, 0, 0, winHWNDMessage, 0, hInst, 0)
 	if hwnd == 0 {
 		return
 	}
@@ -352,11 +311,7 @@ func (m *winHIDManager) runLoop() {
 		{usagePage: winHIDUsagePageGenericDesktop, usage: winHIDUsageGamePad, flags: winRIDEVInputSink | winRIDEVDevNotify, target: hwnd},
 		{usagePage: winHIDUsagePageGenericDesktop, usage: winHIDUsageMultiAxis, flags: winRIDEVInputSink | winRIDEVDevNotify, target: hwnd},
 	}
-	ok, _, _ := procRegisterRawInputDevices.Call(
-		uintptr(unsafe.Pointer(&rids[0])),
-		uintptr(len(rids)),
-		unsafe.Sizeof(winRawInputDevice{}),
-	)
+	ok := ffi.RegisterRawInputDevices(unsafe.Pointer(&rids[0]), uintptr(len(rids)), unsafe.Sizeof(winRawInputDevice{}))
 	if ok == 0 {
 		return
 	}
@@ -366,12 +321,12 @@ func (m *winHIDManager) runLoop() {
 
 	var msg winMsg
 	for {
-		ret, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&msg)), hwnd, 0, 0)
+		ret := ffi.GetMessageW(unsafe.Pointer(&msg), hwnd, 0, 0)
 		if int32(ret) <= 0 {
 			return
 		}
-		_, _, _ = procTranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
-		_, _, _ = procDispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
+		ffi.TranslateMessage(unsafe.Pointer(&msg))
+		ffi.DispatchMessageW(unsafe.Pointer(&msg))
 	}
 }
 
@@ -393,19 +348,19 @@ func (m *winHIDManager) handleWindowMessage(hwnd uintptr, msg uint32, wParam, lP
 		}
 		return 0
 	}
-	r, _, _ := procDefWindowProcW.Call(hwnd, uintptr(msg), wParam, lParam)
+	r := ffi.DefWindowProcW(hwnd, uintptr(msg), wParam, lParam)
 	return r
 }
 
 func (m *winHIDManager) enumerateInitialDevices() {
 	var count uint32
 	elemSize := unsafe.Sizeof(winRawInputDeviceList{})
-	_, _, _ = procGetRawInputDeviceList.Call(0, uintptr(unsafe.Pointer(&count)), elemSize)
+	ffi.GetRawInputDeviceList(nil, &count, elemSize)
 	if count == 0 {
 		return
 	}
 	list := make([]winRawInputDeviceList, count)
-	n, _, _ := procGetRawInputDeviceList.Call(uintptr(unsafe.Pointer(&list[0])), uintptr(unsafe.Pointer(&count)), elemSize)
+	n := ffi.GetRawInputDeviceList(unsafe.Pointer(&list[0]), &count, elemSize)
 	if n == ^uintptr(0) {
 		return
 	}
@@ -430,7 +385,7 @@ func (m *winHIDManager) addDevice(hDevice uintptr) bool {
 	var info winRIDDeviceInfo
 	info.size = uint32(unsafe.Sizeof(info))
 	infoSize := info.size
-	r, _, _ := procGetRawInputDeviceInfoW.Call(hDevice, uintptr(winRIDIDeviceInfo), uintptr(unsafe.Pointer(&info)), uintptr(unsafe.Pointer(&infoSize)))
+	r := ffi.GetRawInputDeviceInfoW(hDevice, uintptr(winRIDIDeviceInfo), unsafe.Pointer(&info), &infoSize)
 	if r == ^uintptr(0) || info.typ != winRIMTypeHID {
 		return false
 	}
@@ -475,7 +430,7 @@ func (m *winHIDManager) addDevice(hDevice uintptr) bool {
 	if _, exists := m.devices[hDevice]; exists {
 		m.mu.Unlock()
 		if fh != syscall.InvalidHandle {
-			_, _, _ = procCloseHandle.Call(uintptr(fh))
+			ffi.CloseHandle(uintptr(fh))
 		}
 		return false
 	}
@@ -547,7 +502,7 @@ func (d *winHIDDevice) closeFile() {
 	fh := d.fileHandle
 	d.fileHandle = syscall.InvalidHandle
 	if fh != syscall.InvalidHandle {
-		_, _, _ = procCloseHandle.Call(uintptr(fh))
+		ffi.CloseHandle(uintptr(fh))
 	}
 	d.ioMu.Unlock()
 }
@@ -579,12 +534,12 @@ func (m *winHIDManager) nextFreeIDLocked() int {
 func (m *winHIDManager) onRawInput(lParam uintptr) {
 	var size uint32
 	hdrSize := unsafe.Sizeof(winRawInputHeader{})
-	r, _, _ := procGetRawInputData.Call(lParam, uintptr(winRIDInput), 0, uintptr(unsafe.Pointer(&size)), hdrSize)
+	r := ffi.GetRawInputData(lParam, uintptr(winRIDInput), nil, &size, hdrSize)
 	if r != 0 || size < uint32(hdrSize)+8 {
 		return
 	}
 	buf := make([]byte, size)
-	r, _, _ = procGetRawInputData.Call(lParam, uintptr(winRIDInput), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), hdrSize)
+	r = ffi.GetRawInputData(lParam, uintptr(winRIDInput), unsafe.Pointer(&buf[0]), &size, hdrSize)
 	if r == ^uintptr(0) || r < hdrSize+8 {
 		return
 	}
@@ -625,7 +580,7 @@ func (d *winHIDDevice) initializeDevice() {
 			// Reading feature report 0x02 switches DualShock 4 over BT to full 0x11 reports.
 			var feat [37]byte
 			feat[0] = 0x02
-			_, _, _ = procHidDGetFeature.Call(uintptr(d.fileHandle), uintptr(unsafe.Pointer(&feat[0])), uintptr(len(feat)))
+			ffi.HidD_GetFeature(uintptr(d.fileHandle), unsafe.Pointer(&feat[0]), uintptr(len(feat)))
 		}
 		if d.canWrite {
 			pkt := buildDualShock4OutputReport(d.bluetooth, 0, 0, d.ledR, d.ledG, d.ledB)
@@ -636,7 +591,7 @@ func (d *winHIDDevice) initializeDevice() {
 			// Reading feature report 0x05 switches DualSense over BT to full 0x31 reports.
 			var feat [41]byte
 			feat[0] = 0x05
-			_, _, _ = procHidDGetFeature.Call(uintptr(d.fileHandle), uintptr(unsafe.Pointer(&feat[0])), uintptr(len(feat)))
+			ffi.HidD_GetFeature(uintptr(d.fileHandle), unsafe.Pointer(&feat[0]), uintptr(len(feat)))
 		}
 		if d.canWrite {
 			pkt := buildDualSenseOutputReport(d.bluetooth, 0, 0, d.ledR, d.ledG, d.ledB)
@@ -749,23 +704,14 @@ func (d *winHIDDevice) parseGenericHIDReport(report []byte) rawGamepadInput {
 	if len(d.preparsed) == 0 || len(report) == 0 {
 		return raw
 	}
-	pp := uintptr(unsafe.Pointer(&d.preparsed[0]))
-	repPtr := uintptr(unsafe.Pointer(&report[0]))
+	pp := unsafe.Pointer(&d.preparsed[0])
+	repPtr := unsafe.Pointer(&report[0])
 	repLen := uintptr(len(report))
 
 	if d.numButtons > 0 {
 		usageList := make([]uint16, d.numButtons)
 		usageLen := uint32(len(usageList))
-		st, _, _ := procHidPGetUsages.Call(
-			winHIDPInput,
-			uintptr(winHIDUsagePageButton),
-			0,
-			uintptr(unsafe.Pointer(&usageList[0])),
-			uintptr(unsafe.Pointer(&usageLen)),
-			pp,
-			repPtr,
-			repLen,
-		)
+		st := ffi.HidP_GetUsages(winHIDPInput, uintptr(winHIDUsagePageButton), 0, &usageList[0], &usageLen, pp, repPtr, repLen)
 		if uint32(st) == winHIDPStatusSuccess {
 			for _, u := range usageList[:min(int(usageLen), len(usageList))] {
 				if u >= 1 && int(u-1) < len(raw.Buttons) {
@@ -776,33 +722,15 @@ func (d *winHIDDevice) parseGenericHIDReport(report []byte) rawGamepadInput {
 	}
 
 	for i, ax := range d.axes {
-		if ax.signed && procHidPGetScaledUsageValue.Find() == nil {
+		if ax.signed && ffi.ProcHidPGetScaledUsageValue.Find() == nil {
 			var sv int32
-			st, _, _ := procHidPGetScaledUsageValue.Call(
-				winHIDPInput,
-				uintptr(ax.usagePage),
-				0,
-				uintptr(ax.usage),
-				uintptr(unsafe.Pointer(&sv)),
-				pp,
-				repPtr,
-				repLen,
-			)
+			st := ffi.HidP_GetScaledUsageValue(winHIDPInput, uintptr(ax.usagePage), 0, uintptr(ax.usage), &sv, pp, repPtr, repLen)
 			if uint32(st) == winHIDPStatusSuccess {
 				raw.Axes[i] = normalizeHIDAxis(sv, ax.logicalMin, ax.logicalMax)
 			}
 		} else {
 			var uv uint32
-			st, _, _ := procHidPGetUsageValue.Call(
-				winHIDPInput,
-				uintptr(ax.usagePage),
-				0,
-				uintptr(ax.usage),
-				uintptr(unsafe.Pointer(&uv)),
-				pp,
-				repPtr,
-				repLen,
-			)
+			st := ffi.HidP_GetUsageValue(winHIDPInput, uintptr(ax.usagePage), 0, uintptr(ax.usage), &uv, pp, repPtr, repLen)
 			if uint32(st) == winHIDPStatusSuccess {
 				raw.Axes[i] = normalizeHIDAxis(int32(uv), ax.logicalMin, ax.logicalMax)
 			}
@@ -811,16 +739,7 @@ func (d *winHIDDevice) parseGenericHIDReport(report []byte) rawGamepadInput {
 
 	for i, hat := range d.hats {
 		var uv uint32
-		st, _, _ := procHidPGetUsageValue.Call(
-			winHIDPInput,
-			uintptr(hat.usagePage),
-			0,
-			uintptr(hat.usage),
-			uintptr(unsafe.Pointer(&uv)),
-			pp,
-			repPtr,
-			repLen,
-		)
+		st := ffi.HidP_GetUsageValue(winHIDPInput, uintptr(hat.usagePage), 0, uintptr(hat.usage), &uv, pp, repPtr, repLen)
 		if uint32(st) == winHIDPStatusSuccess {
 			raw.Hats[i] = hidHatToSDL(int32(uv), hat.logicalMin, hat.logicalMax)
 		}
@@ -945,12 +864,12 @@ func (d *winHIDDevice) buildRumblePacketLocked(lowFreq, highFreq float32) []byte
 
 func queryRawInputDevicePath(hDevice uintptr) string {
 	var chars uint32
-	_, _, _ = procGetRawInputDeviceInfoW.Call(hDevice, uintptr(winRIDIDeviceName), 0, uintptr(unsafe.Pointer(&chars)))
+	ffi.GetRawInputDeviceInfoW(hDevice, uintptr(winRIDIDeviceName), nil, &chars)
 	if chars == 0 || chars > 4096 {
 		return ""
 	}
 	buf := make([]uint16, chars)
-	r, _, _ := procGetRawInputDeviceInfoW.Call(hDevice, uintptr(winRIDIDeviceName), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&chars)))
+	r := ffi.GetRawInputDeviceInfoW(hDevice, uintptr(winRIDIDeviceName), unsafe.Pointer(&buf[0]), &chars)
 	if r == ^uintptr(0) {
 		return ""
 	}
@@ -959,12 +878,12 @@ func queryRawInputDevicePath(hDevice uintptr) string {
 
 func queryRawInputPreparsed(hDevice uintptr) []byte {
 	var size uint32
-	_, _, _ = procGetRawInputDeviceInfoW.Call(hDevice, uintptr(winRIDIPreparsed), 0, uintptr(unsafe.Pointer(&size)))
+	ffi.GetRawInputDeviceInfoW(hDevice, uintptr(winRIDIPreparsed), nil, &size)
 	if size == 0 || size > 1<<20 {
 		return nil
 	}
 	buf := make([]byte, size)
-	r, _, _ := procGetRawInputDeviceInfoW.Call(hDevice, uintptr(winRIDIPreparsed), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
+	r := ffi.GetRawInputDeviceInfoW(hDevice, uintptr(winRIDIPreparsed), unsafe.Pointer(&buf[0]), &size)
 	if r == ^uintptr(0) {
 		return nil
 	}
@@ -979,37 +898,21 @@ func openWindowsHIDFile(path string) (syscall.Handle, bool) {
 	if err != nil {
 		return syscall.InvalidHandle, false
 	}
-	h, _, _ := procCreateFileW.Call(
-		uintptr(unsafe.Pointer(p)),
-		uintptr(winGenericRead|winGenericWrite),
-		uintptr(winFileShareRead|winFileShareWrite),
-		0,
-		uintptr(winOpenExisting),
-		0,
-		0,
-	)
+	h, _ := ffi.CreateFileW((*uint16)(unsafe.Pointer(p)), uintptr(winGenericRead|winGenericWrite), uintptr(winFileShareRead|winFileShareWrite), 0, uintptr(winOpenExisting), 0, 0)
 	if syscall.Handle(h) != syscall.InvalidHandle {
 		return syscall.Handle(h), true
 	}
 	// Fall back to metadata-only handle so HidD_GetProductString still works.
-	h, _, _ = procCreateFileW.Call(
-		uintptr(unsafe.Pointer(p)),
-		0,
-		uintptr(winFileShareRead|winFileShareWrite),
-		0,
-		uintptr(winOpenExisting),
-		0,
-		0,
-	)
+	h, _ = ffi.CreateFileW((*uint16)(unsafe.Pointer(p)), 0, uintptr(winFileShareRead|winFileShareWrite), 0, uintptr(winOpenExisting), 0, 0)
 	return syscall.Handle(h), false
 }
 
 func queryHIDProductString(h syscall.Handle) string {
-	if h == syscall.InvalidHandle || procHidDGetProductString.Find() != nil {
+	if h == syscall.InvalidHandle || ffi.ProcHidDGetProductString.Find() != nil {
 		return ""
 	}
 	var buf [128]uint16
-	ok, _, _ := procHidDGetProductString.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)*2))
+	ok := ffi.HidD_GetProductString(uintptr(h), unsafe.Pointer(&buf[0]), uintptr(len(buf)*2))
 	if ok == 0 {
 		return ""
 	}
@@ -1021,22 +924,16 @@ func writeWindowsHID(h syscall.Handle, data []byte) {
 		return
 	}
 	var written uint32
-	_, _, _ = procWriteFile.Call(
-		uintptr(h),
-		uintptr(unsafe.Pointer(&data[0])),
-		uintptr(len(data)),
-		uintptr(unsafe.Pointer(&written)),
-		0,
-	)
+	ffi.WriteFile(uintptr(h), &data[0], uintptr(len(data)), &written, 0)
 }
 
 func parseHIDCaps(preparsed []byte) (numButtons int, axes []winHIDAxisSpec, hats []winHIDAxisSpec) {
 	if len(preparsed) == 0 {
 		return 0, nil, nil
 	}
-	pp := uintptr(unsafe.Pointer(&preparsed[0]))
+	pp := unsafe.Pointer(&preparsed[0])
 	var caps winHIDPCaps
-	st, _, _ := procHidPGetCaps.Call(pp, uintptr(unsafe.Pointer(&caps)))
+	st := ffi.HidP_GetCaps(pp, unsafe.Pointer(&caps))
 	if uint32(st) != winHIDPStatusSuccess {
 		return 0, nil, nil
 	}
@@ -1044,7 +941,7 @@ func parseHIDCaps(preparsed []byte) (numButtons int, axes []winHIDAxisSpec, hats
 	if caps.numberInputButtonCaps > 0 {
 		bcaps := make([]winHIDPButtonCaps, caps.numberInputButtonCaps)
 		n := caps.numberInputButtonCaps
-		st, _, _ := procHidPGetButtonCaps.Call(winHIDPInput, uintptr(unsafe.Pointer(&bcaps[0])), uintptr(unsafe.Pointer(&n)), pp)
+		st := ffi.HidP_GetButtonCaps(winHIDPInput, unsafe.Pointer(&bcaps[0]), &n, pp)
 		if uint32(st) == winHIDPStatusSuccess {
 			for _, bc := range bcaps[:n] {
 				if bc.usagePage != winHIDUsagePageButton {
@@ -1064,7 +961,7 @@ func parseHIDCaps(preparsed []byte) (numButtons int, axes []winHIDAxisSpec, hats
 	if caps.numberInputValueCaps > 0 {
 		vcaps := make([]winHIDPValueCaps, caps.numberInputValueCaps)
 		n := caps.numberInputValueCaps
-		st, _, _ := procHidPGetValueCaps.Call(winHIDPInput, uintptr(unsafe.Pointer(&vcaps[0])), uintptr(unsafe.Pointer(&n)), pp)
+		st := ffi.HidP_GetValueCaps(winHIDPInput, unsafe.Pointer(&vcaps[0]), &n, pp)
 		if uint32(st) == winHIDPStatusSuccess {
 			seenUsage := map[uint16]bool{}
 			for _, vc := range vcaps[:n] {

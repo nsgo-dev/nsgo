@@ -18,6 +18,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -40,23 +41,21 @@ func runActivationHelper() {
 		fmt.Fprintf(os.Stderr, "activation helper: load AppKit: %v\n", err)
 		os.Exit(2)
 	}
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(objc.RegisterName("new"))
-	defer pool.Send(objc.RegisterName("drain"))
-	app := objc.ID(apple.Class("NSApplication")).Send(objc.RegisterName("sharedApplication"))
-	app.Send(objc.RegisterName("setActivationPolicy:"), int(0)) // regular
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), ffi.RegisterName("new"))
+	defer ffi.Send(pool, ffi.RegisterName("drain"))
+	app := ffi.GetID(objc.ID(apple.Class("NSApplication")), ffi.RegisterName("sharedApplication"))
+	ffi.SendInt(app, ffi.RegisterName("setActivationPolicy:"), int(0)) // regular
 	const styleTitled = 1
-	window := objc.ID(apple.Class("NSWindow")).Send(objc.RegisterName("alloc")).Send(
-		objc.RegisterName("initWithContentRect:styleMask:backing:defer:"),
-		apple.Rect(200, 200, 120, 80), uint(styleTitled), uint(2), false)
-	window.Send(objc.RegisterName("setReleasedWhenClosed:"), false)
-	window.Send(objc.RegisterName("orderFrontRegardless"))
+	window := ffi.GetIDOfRectUintUintBool(ffi.GetID(objc.ID(apple.Class("NSWindow")), ffi.RegisterName("alloc")), ffi.RegisterName("initWithContentRect:styleMask:backing:defer:"), apple.Rect(200, 200, 120, 80), uint(styleTitled), uint(2), false)
+	ffi.SendBool(window, ffi.RegisterName("setReleasedWhenClosed:"), false)
+	ffi.Send(window, ffi.RegisterName("orderFrontRegardless"))
 	activate := func() {
-		if objc.Send[bool](app, objc.RegisterName("respondsToSelector:"), objc.RegisterName("activateIgnoringOtherApps:")) {
-			app.Send(objc.RegisterName("activateIgnoringOtherApps:"), true)
+		if ffi.GetBoolOfSel(app, ffi.RegisterName("respondsToSelector:"), ffi.RegisterName("activateIgnoringOtherApps:")) {
+			ffi.SendBool(app, ffi.RegisterName("activateIgnoringOtherApps:"), true)
 		} else {
-			app.Send(objc.RegisterName("activate"))
+			ffi.Send(app, ffi.RegisterName("activate"))
 		}
-		window.Send(objc.RegisterName("makeKeyAndOrderFront:"), objc.ID(0))
+		ffi.SendID(window, ffi.RegisterName("makeKeyAndOrderFront:"), objc.ID(0))
 	}
 	// Exit promptly once the parent test finishes or dies.
 	go func() {
@@ -70,8 +69,8 @@ func runActivationHelper() {
 		var active, key bool
 		for {
 			apple.OnMainSync(func() {
-				active = objc.Send[bool](app, objc.RegisterName("isActive"))
-				key = objc.Send[bool](window, objc.RegisterName("isKeyWindow"))
+				active = ffi.GetBool(app, ffi.RegisterName("isActive"))
+				key = ffi.GetBool(window, ffi.RegisterName("isKeyWindow"))
 				if !active || !key {
 					activate()
 				}
@@ -87,7 +86,7 @@ func runActivationHelper() {
 			time.Sleep(25 * time.Millisecond)
 		}
 	}()
-	app.Send(objc.RegisterName("run"))
+	ffi.Send(app, ffi.RegisterName("run"))
 }
 
 // startActivationHelper launches a fresh helper process of this test binary and
@@ -183,17 +182,17 @@ func activateSelf(t *testing.T) {
 		}
 		done := make(chan state, 1)
 		apple.OnMain(func() {
-			app := objc.ID(apple.Class("NSApplication")).Send(objc.RegisterName("sharedApplication"))
-			if objc.Send[bool](app, objc.RegisterName("respondsToSelector:"), objc.RegisterName("activateIgnoringOtherApps:")) {
-				app.Send(objc.RegisterName("activateIgnoringOtherApps:"), true)
+			app := ffi.GetID(objc.ID(apple.Class("NSApplication")), ffi.RegisterName("sharedApplication"))
+			if ffi.GetBoolOfSel(app, ffi.RegisterName("respondsToSelector:"), ffi.RegisterName("activateIgnoringOtherApps:")) {
+				ffi.SendBool(app, ffi.RegisterName("activateIgnoringOtherApps:"), true)
 			} else {
-				app.Send(objc.RegisterName("activate"))
+				ffi.Send(app, ffi.RegisterName("activate"))
 			}
-			windows := app.Send(objc.RegisterName("windows"))
+			windows := ffi.GetID(app, ffi.RegisterName("windows"))
 			var win objc.ID
-			for i := range objc.Send[int](windows, objc.RegisterName("count")) {
-				candidate := windows.Send(objc.RegisterName("objectAtIndex:"), i)
-				if apple.GoString(candidate.Send(objc.RegisterName("title"))) == "NSGo test" {
+			for i := range ffi.GetInt(windows, ffi.RegisterName("count")) {
+				candidate := ffi.GetIDOfInt(windows, ffi.RegisterName("objectAtIndex:"), i)
+				if apple.GoString(ffi.GetID(candidate, ffi.RegisterName("title"))) == "NSGo test" {
 					win = candidate
 					break
 				}
@@ -202,11 +201,11 @@ func activateSelf(t *testing.T) {
 				}
 			}
 			if win != 0 {
-				win.Send(objc.RegisterName("makeKeyWindow"))
+				ffi.Send(win, ffi.RegisterName("makeKeyWindow"))
 			}
 			done <- state{
-				active: objc.Send[bool](app, objc.RegisterName("isActive")),
-				key:    app.Send(objc.RegisterName("keyWindow")) != 0,
+				active: ffi.GetBool(app, ffi.RegisterName("isActive")),
+				key:    ffi.GetID(app, ffi.RegisterName("keyWindow")) != 0,
 			}
 		})
 		st := <-done
@@ -234,22 +233,22 @@ func deactivate(t *testing.T) {
 		}
 		done := make(chan state, 1)
 		apple.OnMain(func() {
-			app := objc.ID(apple.Class("NSApplication")).Send(objc.RegisterName("sharedApplication"))
+			app := ffi.GetID(objc.ID(apple.Class("NSApplication")), ffi.RegisterName("sharedApplication"))
 			// Without -activate (the e2e test sets 0), a prohibited app can never activate, so its field clicks meet an inactive app on every Mac, even one where AppKit would make an inactive window key.
 			if os.Getenv("NSGO_TEST_ACTIVATE") == "0" {
-				app.Send(objc.RegisterName("setActivationPolicy:"), int(2)) // prohibited
+				ffi.SendInt(app, ffi.RegisterName("setActivationPolicy:"), int(2)) // prohibited
 			}
 			if !activateMode {
-				app.Send(objc.RegisterName("deactivate"))
+				ffi.Send(app, ffi.RegisterName("deactivate"))
 			}
-			active := objc.Send[bool](app, objc.RegisterName("isActive"))
-			w := app.Send(objc.RegisterName("keyWindow"))
+			active := ffi.GetBool(app, ffi.RegisterName("isActive"))
+			w := ffi.GetID(app, ffi.RegisterName("keyWindow"))
 			if w != 0 && (!active || !activateMode) {
-				w.Send(objc.RegisterName("resignKeyWindow"))
+				ffi.Send(w, ffi.RegisterName("resignKeyWindow"))
 			}
 			done <- state{
-				active: objc.Send[bool](app, objc.RegisterName("isActive")),
-				key:    app.Send(objc.RegisterName("keyWindow")) != 0,
+				active: ffi.GetBool(app, ffi.RegisterName("isActive")),
+				key:    ffi.GetID(app, ffi.RegisterName("keyWindow")) != 0,
 			}
 		})
 		st := <-done
@@ -268,8 +267,8 @@ func requireKeyboard(t *testing.T) {
 	t.Helper()
 	done := make(chan bool, 1)
 	apple.OnMain(func() {
-		app := objc.ID(apple.Class("NSApplication")).Send(objc.RegisterName("sharedApplication"))
-		done <- objc.Send[bool](app, objc.RegisterName("isActive")) && app.Send(objc.RegisterName("keyWindow")) != 0
+		app := ffi.GetID(objc.ID(apple.Class("NSApplication")), ffi.RegisterName("sharedApplication"))
+		done <- ffi.GetBool(app, ffi.RegisterName("isActive")) && ffi.GetID(app, ffi.RegisterName("keyWindow")) != 0
 	})
 	if !<-done {
 		t.Fatal("the focus step left the native app without the keyboard")

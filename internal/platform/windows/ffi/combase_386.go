@@ -17,7 +17,7 @@ func RoGetActivationFactory(h uintptr, iid unsafe.Pointer, f unsafe.Pointer) uin
 }
 
 func RoInitialize(multiThreaded uintptr) uintptr {
-	r, _, _ := procRoInitialize.Call(multiThreaded)
+	r, _, _ := ProcRoInitialize.Call(multiThreaded)
 	return r
 }
 

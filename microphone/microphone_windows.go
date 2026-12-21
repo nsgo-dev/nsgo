@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -45,21 +47,6 @@ const (
 	errHandleDiskFull syscall.Errno = 39
 
 	consentStoreMic = `Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone`
-)
-
-var (
-	ole32DLL       = syscall.NewLazyDLL("ole32.dll")
-	coInitializeEx = ole32DLL.NewProc("CoInitializeEx")
-	coUninitialize = ole32DLL.NewProc("CoUninitialize")
-	coCreateInst   = ole32DLL.NewProc("CoCreateInstance")
-	coTaskMemFree  = ole32DLL.NewProc("CoTaskMemFree")
-
-	kernel32DLL                 = syscall.NewLazyDLL("kernel32.dll")
-	createEventW                = kernel32DLL.NewProc("CreateEventW")
-	setEventProc                = kernel32DLL.NewProc("SetEvent")
-	waitForMultipleObjects      = kernel32DLL.NewProc("WaitForMultipleObjects")
-	getCurrentPackageFamilyName = kernel32DLL.NewProc("GetCurrentPackageFamilyName")
-	getDiskFreeSpaceExW         = kernel32DLL.NewProc("GetDiskFreeSpaceExW")
 )
 
 type comGUID struct {
@@ -98,8 +85,7 @@ type wasapiObj struct{ vtbl *[32]uintptr }
 func (o *wasapiObj) call(method int, args ...uintptr) uintptr {
 	var buf [10]uintptr
 	all := append(buf[:0], uintptr(unsafe.Pointer(o)))
-	r, _, _ := syscall.SyscallN(o.vtbl[method], append(all, args...)...)
-	return r
+	return ffi.Call(o.vtbl[method], append(all, args...)...)
 }
 
 func (o *wasapiObj) release() {
@@ -130,7 +116,7 @@ func Supported() bool {
 	if reachable() {
 		return recorderSupported()
 	}
-	return ole32DLL.Load() == nil
+	return ffi.ModOle32.Load() == nil
 }
 
 // Allowed says Windows' capability access manager lets this process record,
@@ -139,7 +125,7 @@ func Allowed() bool {
 	if reachable() {
 		return recorderAllowed()
 	}
-	return ole32DLL.Load() == nil && !windowsMicDenied()
+	return ffi.ModOle32.Load() == nil && !windowsMicDenied()
 }
 
 // Authorize checks Windows' microphone permission, returning nil when the
@@ -152,7 +138,7 @@ func Authorize() error {
 }
 
 func authorizeSystem() error {
-	if err := ole32DLL.Load(); err != nil {
+	if err := ffi.ModOle32.Load(); err != nil {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	if windowsMicDenied() {
@@ -182,16 +168,16 @@ func windowsConsentDenied(machine, user, app string) bool {
 }
 
 func packageFamilyName() string {
-	if getCurrentPackageFamilyName.Find() != nil {
+	if ffi.ProcGetCurrentPackageFamilyName.Find() != nil {
 		return ""
 	}
 	var n uint32
-	getCurrentPackageFamilyName.Call(uintptr(unsafe.Pointer(&n)), 0)
+	ffi.GetCurrentPackageFamilyName(&n, nil)
 	if n == 0 {
 		return ""
 	}
 	buf := make([]uint16, n)
-	if r, _, _ := getCurrentPackageFamilyName.Call(uintptr(unsafe.Pointer(&n)), uintptr(unsafe.Pointer(&buf[0]))); r != 0 {
+	if r := ffi.GetCurrentPackageFamilyName(&n, &buf[0]); r != 0 {
 		return ""
 	}
 	return syscall.UTF16ToString(buf)
@@ -263,14 +249,14 @@ type wasapiStartResult struct {
 }
 
 func openWASAPICapture(deviceID string, requestedRate, requestedChannels int, exactChannels bool, onSamples func([]int16), onError func(error)) (*captureSession, error) {
-	stopEvent, _, err := createEventW.Call(0, 1 /*manual-reset*/, 0, 0)
+	stopEvent, errno := ffi.CreateEventW(0, 1 /*manual-reset*/, 0, 0)
 	if stopEvent == 0 {
-		return nil, fmt.Errorf("microphone: CreateEventW: %w", err)
+		return nil, fmt.Errorf("microphone: CreateEventW: %w", syscall.Errno(errno))
 	}
-	audioEvent, _, err := createEventW.Call(0, 0 /*auto-reset*/, 0, 0)
+	audioEvent, errno := ffi.CreateEventW(0, 0 /*auto-reset*/, 0, 0)
 	if audioEvent == 0 {
 		syscall.CloseHandle(syscall.Handle(stopEvent))
-		return nil, fmt.Errorf("microphone: CreateEventW: %w", err)
+		return nil, fmt.Errorf("microphone: CreateEventW: %w", syscall.Errno(errno))
 	}
 
 	started := make(chan wasapiStartResult, 1)
@@ -288,24 +274,18 @@ func openWASAPICapture(deviceID string, requestedRate, requestedChannels int, ex
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 
-		hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+		hr := ffi.CoInitializeEx(0, coinitMultithreaded)
 		comInit := !failedHR(hr)
 		if !comInit && uint32(hr) != rpcEChangedMode {
 			started <- wasapiStartResult{err: mapWASAPIError("CoInitializeEx", hr)}
 			return
 		}
 		if comInit {
-			defer coUninitialize.Call()
+			defer ffi.CoUninitialize()
 		}
 
 		var enumerator *wasapiObj
-		hr, _, _ = coCreateInst.Call(
-			uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)),
-			0,
-			clsctxAll,
-			uintptr(unsafe.Pointer(&iidIMMDeviceEnumerator)),
-			uintptr(unsafe.Pointer(&enumerator)),
-		)
+		hr = ffi.CoCreateInstance(unsafe.Pointer(&clsidMMDeviceEnumerator), 0, clsctxAll, unsafe.Pointer(&iidIMMDeviceEnumerator), unsafe.Pointer(&enumerator))
 		if failedHR(hr) || enumerator == nil {
 			started <- wasapiStartResult{err: mapWASAPIError("CoCreateInstance(MMDeviceEnumerator)", hr)}
 			return
@@ -348,7 +328,7 @@ func openWASAPICapture(deviceID string, requestedRate, requestedChannels int, ex
 			started <- wasapiStartResult{err: mapWASAPIError("IAudioClient::GetMixFormat", hr)}
 			return
 		}
-		defer coTaskMemFree.Call(uintptr(mixFmtPtr))
+		defer ffi.CoTaskMemFree(mixFmtPtr)
 
 		srcFmt, err := readWASAPIMixFormat(mixFmtPtr)
 		if err != nil {
@@ -397,7 +377,7 @@ func openWASAPICapture(deviceID string, requestedRate, requestedChannels int, ex
 
 		handles := [2]uintptr{stopEvent, audioEvent}
 		for !stopped.Load() {
-			r, _, _ := waitForMultipleObjects.Call(2, uintptr(unsafe.Pointer(&handles[0])), 0, 200)
+			r := ffi.WaitForMultipleObjects(2, &handles[0], 0, 200)
 			if r == waitObject0 || stopped.Load() {
 				break
 			}
@@ -418,7 +398,7 @@ func openWASAPICapture(deviceID string, requestedRate, requestedChannels int, ex
 
 	stop := sync.OnceFunc(func() {
 		stopped.Store(true)
-		setEventProc.Call(stopEvent)
+		ffi.SetEvent(stopEvent)
 		<-done
 		syscall.CloseHandle(syscall.Handle(audioEvent))
 		syscall.CloseHandle(syscall.Handle(stopEvent))
@@ -508,7 +488,7 @@ func wasapiRuntimeError(hr uintptr) error {
 }
 
 func availableDiskSpace(dir string) int64 {
-	if dir == "" || getDiskFreeSpaceExW.Find() != nil {
+	if dir == "" {
 		return -1
 	}
 	if filepath.VolumeName(dir) == dir {
@@ -519,7 +499,7 @@ func availableDiskSpace(dir string) int64 {
 		return -1
 	}
 	var available uint64
-	ok, _, _ := getDiskFreeSpaceExW.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&available)), 0, 0)
+	ok, _ := ffi.GetDiskFreeSpaceExW(p, &available, nil, nil)
 	if ok == 0 {
 		return -1
 	}

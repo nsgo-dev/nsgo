@@ -13,13 +13,14 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // This fixture is installed under its own unsigned test identity. It exercises
 // the public API only in a real MSIX, so an unpackaged run never writes a Run key.
 func main() {
 	var size uint32
-	status, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetCurrentPackageFullName").Call(uintptr(unsafe.Pointer(&size)), 0)
+	status := nativeCall(syscall.NewLazyDLL("kernel32.dll").NewProc("GetCurrentPackageFullName").Addr(), uintptr(unsafe.Pointer(&size)), 0)
 	if status != 122 { // ERROR_INSUFFICIENT_BUFFER means this process has package identity.
 		fmt.Fprintln(os.Stderr, "startup fixture must run from its MSIX package")
 		os.Exit(2)
@@ -53,3 +54,9 @@ func App(cx *core.Scope) {
 		})
 	})
 }
+
+// nativeCall calls fn, found at run time, through c0, keeping the Go
+// memory its pointer arguments point to alive through the call.
+//
+//go:uintptrescapes
+func nativeCall(fn uintptr, args ...uintptr) uintptr { return ffi.Call(fn, args...) }

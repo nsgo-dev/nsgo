@@ -2,6 +2,8 @@
 
 package ffi
 
+import "unsafe"
+
 // System's functions NSGo calls that may call back into Go, or that NSGo does not
 // know cannot: they reenter.
 //
@@ -11,6 +13,8 @@ type systemCallsMacos interface {
 	ProcPidpath(pid int32, buf *byte, size uint32) int32
 	//c0:fn symResponsibilityGetPidResponsibleForPid
 	optResponsibilityGetPidResponsibleForPid(pid int32) int32
+	//c0:fn symProcListallpids
+	ProcListallpids(buf unsafe.Pointer, size int32) int32
 }
 
 // HasResponsibilityGetPidResponsibleForPid reports whether responsibility_get_pid_responsible_for_pid exists, once LoadSystem has run.
@@ -27,9 +31,11 @@ func ResponsibilityGetPidResponsibleForPid(pid int32) int32 {
 var (
 	symProcPidpath                           uintptr
 	symResponsibilityGetPidResponsibleForPid uintptr
+	symProcListallpids                       uintptr
 )
 
 func init() {
 	systemLib.bind(&symProcPidpath, "proc_pidpath")
 	systemLib.bind(&symResponsibilityGetPidResponsibleForPid, "responsibility_get_pid_responsible_for_pid")
+	systemLib.bind(&symProcListallpids, "proc_listallpids")
 }

@@ -14,7 +14,7 @@ type combaseCalls interface {
 	RoActivateInstance(class uintptr, inspectable unsafe.Pointer) uintptr
 	//c0:fn ProcRoGetActivationFactory.Addr()
 	RoGetActivationFactory(h uintptr, iid unsafe.Pointer, f unsafe.Pointer) uintptr
-	//c0:fn procRoInitialize.Addr()
+	//c0:fn ProcRoInitialize.Addr()
 	RoInitialize(multiThreaded uintptr) uintptr
 	//c0:fn procRoUninitialize.Addr()
 	RoUninitialize()

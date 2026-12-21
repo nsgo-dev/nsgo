@@ -9,3 +9,22 @@ type icuCalls interface {
 	//c0:fn ProcUcalGetTimeZoneIDForWindowsID.Addr()
 	UcalGetTimeZoneIDForWindowsID(in *uint16, a1 uintptr, regionPtr uintptr, out *uint16, a4 uintptr, status *int32) uintptr
 }
+
+// icuLeaves are leaves: ICU's break iterators compute on the text they
+// are given.
+//
+//c0:c noreenter
+type icuLeaves interface {
+	//c0:fn ProcUbrkOpen.Addr()
+	UbrkOpen(kind int32, locale *byte, text *uint16, length int32, status *int32) uintptr
+	//c0:fn ProcUbrkClose.Addr()
+	UbrkClose(bi uintptr)
+	//c0:fn ProcUbrkFirst.Addr()
+	UbrkFirst(bi uintptr) int32
+	//c0:fn ProcUbrkNext.Addr()
+	UbrkNext(bi uintptr) int32
+	//c0:fn ProcUbrkFollowing.Addr()
+	UbrkFollowing(bi uintptr, offset int32) int32
+	//c0:fn ProcUbrkPreceding.Addr()
+	UbrkPreceding(bi uintptr, offset int32) int32
+}

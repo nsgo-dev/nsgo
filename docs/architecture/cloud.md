@@ -7,7 +7,7 @@ Package `cloud` provides a provider-neutral asynchronous API for cloud key-value
 - **No silent drops.** Unavailable accounts, missing entitlements, or platforms without a native cloud backend always return `cloud.ErrUnavailable` from every read, write, delete and list call. Writes are never silently ignored or diverted to local storage behind the app's back.
 - **Engine-goroutine delivery.** `Get`, `Set`, `Delete`, `Keys`, `ReadFile`, `WriteFile`, `DeleteFile` and `ListFiles` run I/O off the engine goroutine and post their callbacks through `core.Scope.Post`. `WatchChanges` and `OnConflict` likewise deliver events on the engine goroutine and register `cx.Cleanup` so subscriptions are removed automatically when `cx` is disposed.
 - **Availability signal.** `core.Env.CanUseCloudStorage()` reports whether a cloud backend is available (`driver.Environment.CloudStorage`), updating reactively as availability changes.
-- **Zero hand-written C.** Apple APIs are reached via `purego`, `objc` and `internal/platform/objcblock`; Android reaches its Java runtime over the existing binary pipe via `internal/driver`'s `SendCloudStorage` / `HearCloudStorage` bridge.
+- **Zero hand-written C.** Apple APIs are reached via `internal/platform/apple/ffi`, `objc` and `internal/platform/objcblock`; Android reaches its Java runtime over the existing binary pipe via `internal/driver`'s `SendCloudStorage` / `HearCloudStorage` bridge.
 
 ## Platform backends
 

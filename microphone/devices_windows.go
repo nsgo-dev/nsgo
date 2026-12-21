@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -19,8 +21,6 @@ const (
 )
 
 var (
-	propVariantClear = ole32DLL.NewProc("PropVariantClear")
-
 	iidIUnknown            = parseCOMGUID("00000000-0000-0000-C000-000000000046")
 	iidIMMNotificationCli  = parseCOMGUID("7991EEC9-7E89-4D85-8390-6C703CEC60C0")
 	pkeyDeviceFriendlyName = comPropertyKey{fmtid: parseCOMGUID("A45C254E-DF1C-4EFD-8020-67D146A850E0"), pid: 14}
@@ -64,7 +64,7 @@ func readWASAPIDeviceID(dev *wasapiObj) string {
 	if hr := dev.call(5 /*GetId*/, uintptr(unsafe.Pointer(&idPtr))); failedHR(hr) || idPtr == nil {
 		return ""
 	}
-	defer coTaskMemFree.Call(uintptr(unsafe.Pointer(idPtr)))
+	defer ffi.CoTaskMemFree(unsafe.Pointer(idPtr))
 	return utf16PtrToString(idPtr)
 }
 
@@ -81,7 +81,7 @@ func readWASAPIDeviceName(dev *wasapiObj) string {
 	if hr := store.call(5 /*GetValue*/, uintptr(unsafe.Pointer(&pkeyDeviceFriendlyName)), uintptr(unsafe.Pointer(&pv))); failedHR(hr) {
 		return ""
 	}
-	defer propVariantClear.Call(uintptr(unsafe.Pointer(&pv)))
+	defer ffi.PropVariantClear(unsafe.Pointer(&pv))
 	if pv.vt != vtLPWSTR || pv.val == nil {
 		return ""
 	}
@@ -90,7 +90,7 @@ func readWASAPIDeviceName(dev *wasapiObj) string {
 
 // systemDevices lists active Windows capture endpoints through WASAPI IMMDeviceEnumerator.
 func systemDevices() []Device {
-	if ole32DLL.Load() != nil {
+	if ffi.ModOle32.Load() != nil {
 		return nil
 	}
 	result := make(chan []Device, 1)
@@ -98,24 +98,18 @@ func systemDevices() []Device {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 
-		hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+		hr := ffi.CoInitializeEx(0, coinitMultithreaded)
 		comInit := !failedHR(hr)
 		if !comInit && uint32(hr) != rpcEChangedMode {
 			result <- nil
 			return
 		}
 		if comInit {
-			defer coUninitialize.Call()
+			defer ffi.CoUninitialize()
 		}
 
 		var enumerator *wasapiObj
-		hr, _, _ = coCreateInst.Call(
-			uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)),
-			0,
-			clsctxAll,
-			uintptr(unsafe.Pointer(&iidIMMDeviceEnumerator)),
-			uintptr(unsafe.Pointer(&enumerator)),
-		)
+		hr = ffi.CoCreateInstance(unsafe.Pointer(&clsidMMDeviceEnumerator), 0, clsctxAll, unsafe.Pointer(&iidIMMDeviceEnumerator), unsafe.Pointer(&enumerator))
 		if failedHR(hr) || enumerator == nil {
 			result <- nil
 			return
@@ -179,56 +173,57 @@ func initMicNotifierVtbl() {
 	micNotifierVtblOnce.Do(func() {
 		micNotifierVtbl = [8]uintptr{
 			// 0: QueryInterface
-			syscall.NewCallback(func(this *micDeviceNotifier, riid *comGUID, ppv *uintptr) uintptr {
-				if ppv == nil {
+			ffi.MicrophoneNotifyQueryInterface(func(n, iid unsafe.Pointer, out *unsafe.Pointer) uintptr {
+				riid := (*comGUID)(iid)
+				if out == nil {
 					return eNoInterface
 				}
 				if riid != nil && (*riid == iidIUnknown || *riid == iidIMMNotificationCli) {
-					this.refs.Add(1)
-					*ppv = uintptr(unsafe.Pointer(this))
+					(*micDeviceNotifier)(n).refs.Add(1)
+					*out = n
 					return sOK
 				}
-				*ppv = 0
+				*out = nil
 				return eNoInterface
 			}),
 			// 1: AddRef
-			syscall.NewCallback(func(this *micDeviceNotifier) uintptr {
-				return uintptr(this.refs.Add(1))
+			ffi.MicrophoneNotifyAddRef(func(n unsafe.Pointer) uintptr {
+				return uintptr((*micDeviceNotifier)(n).refs.Add(1))
 			}),
 			// 2: Release
-			syscall.NewCallback(func(this *micDeviceNotifier) uintptr {
-				return uintptr(this.refs.Add(-1))
+			ffi.MicrophoneNotifyRelease(func(n unsafe.Pointer) uintptr {
+				return uintptr((*micDeviceNotifier)(n).refs.Add(-1))
 			}),
 			// 3: OnDeviceStateChanged
-			syscall.NewCallback(func(_ *micDeviceNotifier, _ uintptr, _ uint32) uintptr {
+			ffi.MicrophoneNotifyDeviceStateChanged(func(unsafe.Pointer, *uint16, uint32) uintptr {
 				if !reachable() {
 					devicesChanged()
 				}
 				return sOK
 			}),
 			// 4: OnDeviceAdded
-			syscall.NewCallback(func(_ *micDeviceNotifier, _ uintptr) uintptr {
+			ffi.MicrophoneNotifyDeviceAdded(func(unsafe.Pointer, *uint16) uintptr {
 				if !reachable() {
 					devicesChanged()
 				}
 				return sOK
 			}),
 			// 5: OnDeviceRemoved
-			syscall.NewCallback(func(_ *micDeviceNotifier, _ uintptr) uintptr {
+			ffi.MicrophoneNotifyDeviceRemoved(func(unsafe.Pointer, *uint16) uintptr {
 				if !reachable() {
 					devicesChanged()
 				}
 				return sOK
 			}),
 			// 6: OnDefaultDeviceChanged
-			syscall.NewCallback(func(_ *micDeviceNotifier, flow, role uint32, _ uintptr) uintptr {
+			ffi.MicrophoneNotifyDefaultDeviceChanged(func(_ unsafe.Pointer, flow, role uint32, _ *uint16) uintptr {
 				if flow == eCapture && role == eConsole && !reachable() {
 					devicesChanged()
 				}
 				return sOK
 			}),
 			// 7: OnPropertyValueChanged
-			micNotifyPropertyChangedSlot(),
+			ffi.IgnoredPropertyValueChanged(),
 		}
 	})
 }
@@ -236,7 +231,7 @@ func initMicNotifierVtbl() {
 // watchSystemDevices registers a process-lifetime IMMNotificationClient on WASAPI
 // so WatchDevices hears capture endpoint connect/disconnect and default changes.
 func watchSystemDevices() {
-	if ole32DLL.Load() != nil {
+	if ffi.ModOle32.Load() != nil {
 		return
 	}
 	initMicNotifierVtbl()
@@ -244,23 +239,17 @@ func watchSystemDevices() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 
-		hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+		hr := ffi.CoInitializeEx(0, coinitMultithreaded)
 		comInit := !failedHR(hr)
 		if !comInit && uint32(hr) != rpcEChangedMode {
 			return
 		}
 		if comInit {
-			defer coUninitialize.Call()
+			defer ffi.CoUninitialize()
 		}
 
 		var enumerator *wasapiObj
-		hr, _, _ = coCreateInst.Call(
-			uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)),
-			0,
-			clsctxAll,
-			uintptr(unsafe.Pointer(&iidIMMDeviceEnumerator)),
-			uintptr(unsafe.Pointer(&enumerator)),
-		)
+		hr = ffi.CoCreateInstance(unsafe.Pointer(&clsidMMDeviceEnumerator), 0, clsctxAll, unsafe.Pointer(&iidIMMDeviceEnumerator), unsafe.Pointer(&enumerator))
 		if failedHR(hr) || enumerator == nil {
 			return
 		}

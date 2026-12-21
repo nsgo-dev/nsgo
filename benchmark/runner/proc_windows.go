@@ -1,16 +1,16 @@
 package main
 
 import (
+	"errors"
 	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 	"unsafe"
 
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"golang.org/x/sys/windows"
 )
-
-var getProcessMemoryInfo = windows.NewLazySystemDLL("kernel32.dll").NewProc("K32GetProcessMemoryInfo")
 
 // An elevated runner enables its debug privilege, which opening dwm.exe, a
 // protected process, takes; without it the compositor goes unread.
@@ -75,8 +75,8 @@ type processMemoryCounters struct {
 func (p *process) memory() (int64, error) {
 	var c processMemoryCounters
 	c.cb = uint32(unsafe.Sizeof(c))
-	if r, _, err := getProcessMemoryInfo.Call(uintptr(p.h), uintptr(unsafe.Pointer(&c)), uintptr(c.cb)); r == 0 {
-		return 0, err
+	if ffi.K32GetProcessMemoryInfo(uintptr(p.h), unsafe.Pointer(&c), uintptr(c.cb)) == 0 {
+		return 0, errors.New("K32GetProcessMemoryInfo failed")
 	}
 	return int64(c.workingSetSize), nil
 }

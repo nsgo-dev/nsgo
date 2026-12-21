@@ -43,6 +43,57 @@ func storeKitCall(id uint32, request *byte) {
 	c0rt.Release(_c0_hf)
 }
 
+func widgetsReload(kind *byte) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(kind)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symWidgetsReload), GP: [8]uintptr{uintptr(unsafe.Pointer(kind))}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func activityStart(kind *byte, id *byte, state *byte, push int32) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(kind)
+	_c0_hf.Pins[1] = unsafe.Pointer(id)
+	_c0_hf.Pins[2] = unsafe.Pointer(state)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symActivityStart), GP: [8]uintptr{uintptr(unsafe.Pointer(kind)), uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(state)), uintptr(push)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func activityUpdate(id *byte, state *byte, alert *byte) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(id)
+	_c0_hf.Pins[1] = unsafe.Pointer(state)
+	_c0_hf.Pins[2] = unsafe.Pointer(alert)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symActivityUpdate), GP: [8]uintptr{uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(state)), uintptr(unsafe.Pointer(alert))}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func activityEnd(id *byte, state *byte, final int32, dismissal int32, at float64) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(id)
+	_c0_hf.Pins[1] = unsafe.Pointer(state)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symActivityEnd), Flags: c0rt.FlagsXMM(1), GP: [8]uintptr{uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(state)), uintptr(final), uintptr(dismissal)}, FP: [8]uint64{math.Float64bits(at)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func ActivityList() uintptr { return c0rt.ReenterGP0(uintptr(symActivityList)) }
+
+func ActivityEnabled() int32 { return int32(c0rt.ReenterGP0(uintptr(symActivityEnabled))) }
+
+func WidgetKitFree(p uintptr) { c0rt.ReenterGP1(uintptr(symWidgetKitFree), p) }
+
+func ActivityListen(events uintptr) { c0rt.ReenterGP1(uintptr(symActivityListen), events) }
+
 func callTransformIMP(id uintptr, sel uintptr, m Transform3D) {
 	_c0_hf := c0rt.Acquire()
 	_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
@@ -156,6 +207,99 @@ func AudioUnitSetProperty(a0 uintptr, a1 uint32, a2 uint32, a3 uint32, a4 unsafe
 	return _c0_ret
 }
 
+func AudioUnitGetProperty(a0 uintptr, a1 uint32, a2 uint32, a3 uint32, a4 unsafe.Pointer, a5 *uint32) int32 {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a4
+	_c0_hf.Pins[1] = unsafe.Pointer(a5)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symAudioUnitGetProperty), GP: [8]uintptr{a0, uintptr(a1), uintptr(a2), uintptr(a3), uintptr(a4), uintptr(unsafe.Pointer(a5))}}
+	_c0_hf.Exec()
+	_c0_ret := int32(_c0_hf.GR[0])
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func AudioUnitUninitialize(a0 uintptr) int32 {
+	return int32(c0rt.ReenterGP1(uintptr(symAudioUnitUninitialize), a0))
+}
+
+func AudioUnitRender(unit uintptr, flags *uint32, stamp unsafe.Pointer, bus uint32, frames uint32, data unsafe.Pointer) int32 {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(flags)
+	_c0_hf.Pins[1] = stamp
+	_c0_hf.Pins[2] = data
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symAudioUnitRender), GP: [8]uintptr{unit, uintptr(unsafe.Pointer(flags)), uintptr(stamp), uintptr(bus), uintptr(frames), uintptr(data)}}
+	_c0_hf.Exec()
+	_c0_ret := int32(_c0_hf.GR[0])
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func AudioQueueNewInput(format unsafe.Pointer, callback uintptr, user uintptr, runLoop uintptr, mode uintptr, flags uint32, queue *uintptr) int32 {
+	_c0_hf := c0rt.Acquire()
+	_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+	_c0_hf.Pins[0] = format
+	_c0_hf.Pins[1] = unsafe.Pointer(queue)
+	c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(queue))))
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symAudioQueueNewInput), GP: [8]uintptr{uintptr(format), callback, user, runLoop, mode, uintptr(flags)}, Stack: _c0_bp, StackSz: 8}
+	_c0_hf.Exec()
+	_c0_ret := int32(_c0_hf.GR[0])
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func AudioQueueAllocateBuffer(queue uintptr, size uint32, buffer unsafe.Pointer) int32 {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = buffer
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symAudioQueueAllocateBuffer), GP: [8]uintptr{queue, uintptr(size), uintptr(buffer)}}
+	_c0_hf.Exec()
+	_c0_ret := int32(_c0_hf.GR[0])
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func AudioQueueEnqueueBuffer(queue uintptr, buffer unsafe.Pointer, packets uint32, descriptions uintptr) int32 {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = buffer
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symAudioQueueEnqueueBuffer), GP: [8]uintptr{queue, uintptr(buffer), uintptr(packets), descriptions}}
+	_c0_hf.Exec()
+	_c0_ret := int32(_c0_hf.GR[0])
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func AudioQueueStart(queue uintptr, startTime uintptr) int32 {
+	return int32(c0rt.ReenterGP2(uintptr(symAudioQueueStart), queue, startTime))
+}
+
+func AudioQueueStop(queue uintptr, immediate bool) int32 {
+	return int32(c0rt.ReenterGP2(uintptr(symAudioQueueStop), queue, c0rt.Bool(immediate)))
+}
+
+func AudioQueueDispose(queue uintptr, immediate bool) int32 {
+	return int32(c0rt.ReenterGP2(uintptr(symAudioQueueDispose), queue, c0rt.Bool(immediate)))
+}
+
+func AudioQueueSetProperty(queue uintptr, property uint32, data unsafe.Pointer, size uint32) int32 {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = data
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symAudioQueueSetProperty), GP: [8]uintptr{queue, uintptr(property), uintptr(data), uintptr(size)}}
+	_c0_hf.Exec()
+	_c0_ret := int32(_c0_hf.GR[0])
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func AudioQueueGetProperty(queue uintptr, property uint32, data unsafe.Pointer, size *uint32) int32 {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = data
+	_c0_hf.Pins[1] = unsafe.Pointer(size)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symAudioQueueGetProperty), GP: [8]uintptr{queue, uintptr(property), uintptr(data), uintptr(unsafe.Pointer(size))}}
+	_c0_hf.Exec()
+	_c0_ret := int32(_c0_hf.GR[0])
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
 func BKSHIDEventSetDigitizerInfo(event uintptr, context uint32, gesturePossible uint8, gestureChange uint8, display uintptr, initial float64, force float32) {
 	c0rt.ReenterGPFP(uintptr(symBKSHIDEventSetDigitizerInfo), [6]uintptr{event, uintptr(context), uintptr(gesturePossible), uintptr(gestureChange), display}, [8]uint64{math.Float64bits(initial), uint64(math.Float32bits(force))})
 }
@@ -226,6 +370,16 @@ func CFURLCreateFromFileSystemRepresentation(alloc uintptr, buf *byte, n int, di
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = unsafe.Pointer(buf)
 	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symCFURLCreateFromFileSystemRepresentation), GP: [8]uintptr{alloc, uintptr(unsafe.Pointer(buf)), uintptr(n), c0rt.Bool(dir)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func CFStringCreateWithCString(alloc uintptr, text *byte, encoding uint32) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(text)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symCFStringCreateWithCString), GP: [8]uintptr{alloc, uintptr(unsafe.Pointer(text)), uintptr(encoding)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -880,6 +1034,17 @@ func CMTimebaseGetTime(a0 uintptr) CMTime {
 	return _c0_ret
 }
 
+func CMSampleBufferGetPresentationTimeStamp(a0 uintptr) CMTime {
+	var _c0_ret CMTime
+	_c0_f := c0rt.Frame{Fn: uintptr(symCMSampleBufferGetPresentationTimeStamp), GP: [8]uintptr{uintptr(unsafe.Pointer(&_c0_ret)), a0}}
+	_c0_f.Exec()
+	return _c0_ret
+}
+
+func CMVideoFormatDescriptionGetDimensions(a0 uintptr) int64 {
+	return int64(c0rt.GP1(uintptr(symCMVideoFormatDescriptionGetDimensions), a0))
+}
+
 func CTFontManagerCopyAvailableFontFamilyNames() uintptr {
 	return c0rt.ReenterGP0(uintptr(symCTFontManagerCopyAvailableFontFamilyNames))
 }
@@ -1251,6 +1416,10 @@ func CVPixelBufferUnlockBaseAddress(a0 uintptr, a1 uint64) int32 {
 	return int32(c0rt.GP2(uintptr(symCVPixelBufferUnlockBaseAddress), a0, uintptr(a1)))
 }
 
+func CVPixelBufferIsPlanar(a0 uintptr) bool {
+	return uint8(c0rt.GP1(uintptr(symCVPixelBufferIsPlanar), a0)) != 0
+}
+
 func NSGetUncaughtExceptionHandler() uintptr {
 	return c0rt.ReenterGP0(uintptr(symNSGetUncaughtExceptionHandler))
 }
@@ -1506,6 +1675,34 @@ func ObjcAutoreleasePoolPush() uintptr { return c0rt.ReenterGP0(uintptr(symObjcA
 
 func ObjectSetClass(obj objc.ID, class objc.Class) objc.Class {
 	return objc.Class(c0rt.ReenterGP2(uintptr(symObjectSetClass), uintptr(obj), uintptr(class)))
+}
+
+func ObjcInitWeak(location *objc.ID, obj objc.ID) objc.ID {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(location)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symObjcInitWeak), GP: [8]uintptr{uintptr(unsafe.Pointer(location)), uintptr(obj)}}
+	_c0_hf.Exec()
+	_c0_ret := objc.ID(_c0_hf.GR[0])
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func ObjcLoadWeakRetained(location *objc.ID) objc.ID {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(location)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symObjcLoadWeakRetained), GP: [8]uintptr{uintptr(unsafe.Pointer(location))}}
+	_c0_hf.Exec()
+	_c0_ret := objc.ID(_c0_hf.GR[0])
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func ObjcDestroyWeak(location *objc.ID) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(location)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(symObjcDestroyWeak), GP: [8]uintptr{uintptr(unsafe.Pointer(location))}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
 }
 
 func SecCertificateCopyData(certificate uintptr) uintptr {
@@ -3255,6 +3452,76 @@ func msgRect_WP(id uintptr, sel uintptr, a0 uintptr, a1 unsafe.Pointer) CGRect {
 	return _c0_ret
 }
 
+func msgV_WP(id uintptr, sel uintptr, a0 uintptr, a1 unsafe.Pointer) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a1
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, uintptr(a1)}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_CMTime(id uintptr, sel uintptr, a0 CMTime) {
+	_c0_hf := c0rt.Acquire()
+	_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+	c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a0), 0, 24)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel}, Stack: _c0_bp, StackSz: 24}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_DP(id uintptr, sel uintptr, a0 float64, a1 unsafe.Pointer) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a1
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(1), GP: [8]uintptr{id, sel, uintptr(a1)}, FP: [8]uint64{math.Float64bits(a0)}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgV_WWRangeW(id uintptr, sel uintptr, a0 uintptr, a1 uintptr, a2 NSRange, a3 uintptr) {
+	_c0_hf := c0rt.Acquire()
+	_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+	c0rt.WriteU64(_c0_bp, 0, 8, uint64(a3))
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0, a1, uintptr(c0rt.ReadU64(unsafe.Pointer(&a2), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&a2), 8, 8))}, Stack: _c0_bp, StackSz: 8}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func msgW_DP(id uintptr, sel uintptr, a0 float64, a1 unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a1
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(1), GP: [8]uintptr{id, sel, uintptr(a1)}, FP: [8]uint64{math.Float64bits(a0)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_WCMTime(id uintptr, sel uintptr, a0 uintptr, a1 CMTime) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+	c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a1), 0, 24)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), GP: [8]uintptr{id, sel, a0}, Stack: _c0_bp, StackSz: 24}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgCMTime_(id uintptr, sel uintptr) CMTime {
+	_c0_hf := c0rt.Acquire()
+	_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{uintptr(_c0_bp), id, sel}}
+	_c0_hf.Exec()
+	_c0_ret := *(*CMTime)(_c0_bp)
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func msgW_WD(id uintptr, sel uintptr, a0 uintptr, a1 float64) uintptr {
+	_c0_gr, _ := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel, a0}, [8]uint64{math.Float64bits(a1)})
+	return _c0_gr
+}
+
 func selRegisterName(name *byte) uintptr {
 	_c0_r := c0rt.GP1(uintptr(selRegisterNameFn), uintptr(unsafe.Pointer(name)))
 	runtime.KeepAlive(name)
@@ -3356,6 +3623,22 @@ func WatchScheduleRefresh(delayMs int64) {
 }
 
 func WatchFinishRefresh(id uint64) { c0rt.ReenterGP1(uintptr(symWatchFinishRefresh), uintptr(id)) }
+
+type _c0_cbframe_activityEventCB struct {
+	_  structs.HostLayout
+	a0 int32
+	a1 uintptr
+	a2 uintptr
+}
+
+func _c0_cb_activityEventCB_wrap(f *_c0_cbframe_activityEventCB) {
+	activityEvent(f.a0, f.a1, f.a2)
+}
+
+var _c0_cb_activityEventCB_call = _c0_cb_activityEventCB_wrap
+var _c0_cb_activityEventCB_abi0 uintptr
+
+func activityEventCBAddr() uintptr { return _c0_cb_activityEventCB_abi0 }
 
 type _c0_cbframe_ageRangeAnsweredCB struct {
 	_  structs.HostLayout
@@ -3607,6 +3890,65 @@ var _c0_cb_darwinNotificationCB_call = _c0_cb_darwinNotificationCB_wrap
 var _c0_cb_darwinNotificationCB_abi0 uintptr
 
 func darwinNotificationCBAddr() uintptr { return _c0_cb_darwinNotificationCB_abi0 }
+
+type _c0_cbframe_voiceRenderCB struct {
+	_   structs.HostLayout
+	a0  uintptr
+	a1  *uint32
+	a2  unsafe.Pointer
+	a3  uint32
+	a4  uint32
+	a5  unsafe.Pointer
+	ret int32
+}
+
+func _c0_cb_voiceRenderCB_wrap(f *_c0_cbframe_voiceRenderCB) {
+	f.ret = voiceRender(f.a0, f.a1, f.a2, f.a3, f.a4, f.a5)
+}
+
+var _c0_cb_voiceRenderCB_call = _c0_cb_voiceRenderCB_wrap
+var _c0_cb_voiceRenderCB_abi0 uintptr
+
+func voiceRenderCBAddr() uintptr { return _c0_cb_voiceRenderCB_abi0 }
+
+type _c0_cbframe_voiceInputCB struct {
+	_   structs.HostLayout
+	a0  uintptr
+	a1  *uint32
+	a2  unsafe.Pointer
+	a3  uint32
+	a4  uint32
+	a5  unsafe.Pointer
+	ret int32
+}
+
+func _c0_cb_voiceInputCB_wrap(f *_c0_cbframe_voiceInputCB) {
+	f.ret = voiceInput(f.a0, f.a1, f.a2, f.a3, f.a4, f.a5)
+}
+
+var _c0_cb_voiceInputCB_call = _c0_cb_voiceInputCB_wrap
+var _c0_cb_voiceInputCB_abi0 uintptr
+
+func voiceInputCBAddr() uintptr { return _c0_cb_voiceInputCB_abi0 }
+
+type _c0_cbframe_microphoneInputCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 uintptr
+	a2 unsafe.Pointer
+	a3 uintptr
+	a4 uint32
+	a5 uintptr
+}
+
+func _c0_cb_microphoneInputCB_wrap(f *_c0_cbframe_microphoneInputCB) {
+	microphoneInput(f.a0, f.a1, f.a2, f.a3, f.a4, f.a5)
+}
+
+var _c0_cb_microphoneInputCB_call = _c0_cb_microphoneInputCB_wrap
+var _c0_cb_microphoneInputCB_abi0 uintptr
+
+func microphoneInputCBAddr() uintptr { return _c0_cb_microphoneInputCB_abi0 }
 
 type _c0_cbframe_blockDisposeCB struct {
 	_  structs.HostLayout

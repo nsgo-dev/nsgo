@@ -10,7 +10,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
@@ -79,43 +79,17 @@ type auBufferList struct {
 }
 
 var appleVoiceLib struct {
-	once    sync.Once
-	ok      bool
-	find    func(uintptr, *auComponentDesc) uintptr
-	create  func(uintptr, *uintptr) int32
-	dispose func(uintptr) int32
-	set     func(uintptr, uint32, uint32, uint32, unsafe.Pointer, uint32) int32
-	get     func(uintptr, uint32, uint32, uint32, unsafe.Pointer, *uint32) int32
-	init    func(uintptr) int32
-	uninit  func(uintptr) int32
-	reset   func(uintptr, uint32, uint32) int32
-	render  func(uintptr, *uint32, *auTimestamp, uint32, uint32, *auBufferList) int32
-	start   func(uintptr) int32
-	stop    func(uintptr) int32
-
-	renderCB uintptr
-	inputCB  uintptr
+	once sync.Once
+	ok   bool
 }
 
 func loadAppleVoice() bool {
 	appleVoiceLib.once.Do(func() {
-		lib, err := purego.Dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
+		if !ffi.LoadAudioToolbox() {
 			return
 		}
-		purego.RegisterLibFunc(&appleVoiceLib.find, lib, "AudioComponentFindNext")
-		purego.RegisterLibFunc(&appleVoiceLib.create, lib, "AudioComponentInstanceNew")
-		purego.RegisterLibFunc(&appleVoiceLib.dispose, lib, "AudioComponentInstanceDispose")
-		purego.RegisterLibFunc(&appleVoiceLib.set, lib, "AudioUnitSetProperty")
-		purego.RegisterLibFunc(&appleVoiceLib.get, lib, "AudioUnitGetProperty")
-		purego.RegisterLibFunc(&appleVoiceLib.init, lib, "AudioUnitInitialize")
-		purego.RegisterLibFunc(&appleVoiceLib.uninit, lib, "AudioUnitUninitialize")
-		purego.RegisterLibFunc(&appleVoiceLib.reset, lib, "AudioUnitReset")
-		purego.RegisterLibFunc(&appleVoiceLib.render, lib, "AudioUnitRender")
-		purego.RegisterLibFunc(&appleVoiceLib.start, lib, "AudioOutputUnitStart")
-		purego.RegisterLibFunc(&appleVoiceLib.stop, lib, "AudioOutputUnitStop")
-		appleVoiceLib.renderCB = purego.NewCallback(appleVoiceRenderCB)
-		appleVoiceLib.inputCB = purego.NewCallback(appleVoiceInputCB)
+		ffi.VoiceRender = appleVoiceRenderCB
+		ffi.VoiceInput = appleVoiceInputCB
 		appleVoiceLib.ok = true
 	})
 	return appleVoiceLib.ok
@@ -183,8 +157,10 @@ func (t *appleVoiceTable) lookup(id uintptr) *appleVoiceSession {
 }
 
 type appleVoiceSession struct {
-	id            uintptr
-	unit          uintptr
+	id   uintptr
+	unit uintptr
+	// abl is the input callback's buffer list, which AudioUnitRender fills.
+	abl           auBufferList
 	cfg           Config
 	fmt           Format
 	onInterrupt   func(error)
@@ -241,11 +217,11 @@ func platformOpen(cfg Config, onInterrupt func(error), onRouteChange func(driver
 		return nil, err
 	}
 
-	comp := appleVoiceLib.find(0, &auComponentDesc{
+	comp := ffi.AudioComponentFindNext(0, unsafe.Pointer(&auComponentDesc{
 		kind:         auTypeOutput,
 		subtype:      auSubTypeVoiceProcIO,
 		manufacturer: auManufApple,
-	})
+	}))
 	if comp == 0 {
 		return nil, ErrUnavailable
 	}
@@ -256,12 +232,12 @@ func platformOpen(cfg Config, onInterrupt func(error), onRouteChange func(driver
 		onRouteChange: onRouteChange,
 		route:         cfg.Route,
 	}
-	if status := appleVoiceLib.create(comp, &s.unit); status != 0 || s.unit == 0 {
+	if status := ffi.AudioComponentInstanceNew(comp, &s.unit); status != 0 || s.unit == 0 {
 		return nil, fmt.Errorf("%w: AudioComponentInstanceNew OSStatus %d", ErrUnavailable, status)
 	}
 
 	if _, err := appleVoiceStreams.register(s); err != nil {
-		appleVoiceLib.dispose(s.unit)
+		ffi.AudioComponentInstanceDispose(s.unit)
 		return nil, err
 	}
 
@@ -277,10 +253,10 @@ func platformOpen(cfg Config, onInterrupt func(error), onRouteChange func(driver
 func (s *appleVoiceSession) configure() error {
 	// Enable input on bus 1 (microphone) and output on bus 0 (speaker).
 	enable := uint32(1)
-	if st := appleVoiceLib.set(s.unit, auPropEnableIO, auScopeInput, 1, unsafe.Pointer(&enable), 4); st != 0 {
+	if st := ffi.AudioUnitSetProperty(s.unit, auPropEnableIO, auScopeInput, 1, unsafe.Pointer(&enable), 4); st != 0 {
 		return fmt.Errorf("%w: enable VPIO input OSStatus %d", ErrUnavailable, st)
 	}
-	if st := appleVoiceLib.set(s.unit, auPropEnableIO, auScopeOutput, 0, unsafe.Pointer(&enable), 4); st != 0 {
+	if st := ffi.AudioUnitSetProperty(s.unit, auPropEnableIO, auScopeOutput, 0, unsafe.Pointer(&enable), 4); st != 0 {
 		return fmt.Errorf("%w: enable VPIO output OSStatus %d", ErrUnavailable, st)
 	}
 
@@ -317,8 +293,8 @@ func (s *appleVoiceSession) configure() error {
 			channels:     uint32(cand.channels),
 			bits:         32,
 		}
-		stOut := appleVoiceLib.set(s.unit, auPropStreamFormat, auScopeInput, 0, unsafe.Pointer(&desc), uint32(unsafe.Sizeof(desc)))
-		stIn := appleVoiceLib.set(s.unit, auPropStreamFormat, auScopeOutput, 1, unsafe.Pointer(&desc), uint32(unsafe.Sizeof(desc)))
+		stOut := ffi.AudioUnitSetProperty(s.unit, auPropStreamFormat, auScopeInput, 0, unsafe.Pointer(&desc), uint32(unsafe.Sizeof(desc)))
+		stIn := ffi.AudioUnitSetProperty(s.unit, auPropStreamFormat, auScopeOutput, 1, unsafe.Pointer(&desc), uint32(unsafe.Sizeof(desc)))
 		if stOut == 0 && stIn == 0 {
 			negotiated = cand
 			formatOK = true
@@ -336,7 +312,7 @@ func (s *appleVoiceSession) configure() error {
 
 	// Configure maximum frames per slice so our preallocated capture buffer always fits.
 	maxFrames := uint32(auMaxCaptureFrames)
-	_ = appleVoiceLib.set(s.unit, auPropMaxFramesPerSlice, auScopeGlobal, 0, unsafe.Pointer(&maxFrames), 4)
+	_ = ffi.AudioUnitSetProperty(s.unit, auPropMaxFramesPerSlice, auScopeGlobal, 0, unsafe.Pointer(&maxFrames), 4)
 
 	// Configure OS 3A (AEC/NS via bypass flag, AGC via dedicated property).
 	req := s.cfg.requestedProcessing()
@@ -344,36 +320,36 @@ func (s *appleVoiceSession) configure() error {
 	if !req.EchoCancellation && !req.NoiseSuppression {
 		bypass = 1
 	}
-	_ = appleVoiceLib.set(s.unit, auPropVoiceBypassProcessing, auScopeGlobal, 0, unsafe.Pointer(&bypass), 4)
+	_ = ffi.AudioUnitSetProperty(s.unit, auPropVoiceBypassProcessing, auScopeGlobal, 0, unsafe.Pointer(&bypass), 4)
 
 	agc := uint32(0)
 	if req.AutoGainControl {
 		agc = 1
 	}
-	_ = appleVoiceLib.set(s.unit, auPropVoiceEnableAGC, auScopeGlobal, 0, unsafe.Pointer(&agc), 4)
+	_ = ffi.AudioUnitSetProperty(s.unit, auPropVoiceEnableAGC, auScopeGlobal, 0, unsafe.Pointer(&agc), 4)
 
 	// Register output render callback and input capture callback.
-	renderCB := auRenderCallback{fun: appleVoiceLib.renderCB, ctx: s.id}
-	if st := appleVoiceLib.set(s.unit, auPropSetRenderCallback, auScopeInput, 0, unsafe.Pointer(&renderCB), uint32(unsafe.Sizeof(renderCB))); st != 0 {
+	renderCB := auRenderCallback{fun: ffi.VoiceRenderCallback(), ctx: s.id}
+	if st := ffi.AudioUnitSetProperty(s.unit, auPropSetRenderCallback, auScopeInput, 0, unsafe.Pointer(&renderCB), uint32(unsafe.Sizeof(renderCB))); st != 0 {
 		return fmt.Errorf("%w: set VPIO render callback OSStatus %d", ErrUnavailable, st)
 	}
-	inputCB := auRenderCallback{fun: appleVoiceLib.inputCB, ctx: s.id}
-	if st := appleVoiceLib.set(s.unit, auPropSetInputCallback, auScopeGlobal, 1, unsafe.Pointer(&inputCB), uint32(unsafe.Sizeof(inputCB))); st != 0 {
+	inputCB := auRenderCallback{fun: ffi.VoiceInputCallback(), ctx: s.id}
+	if st := ffi.AudioUnitSetProperty(s.unit, auPropSetInputCallback, auScopeGlobal, 1, unsafe.Pointer(&inputCB), uint32(unsafe.Sizeof(inputCB))); st != 0 {
 		return fmt.Errorf("%w: set VPIO input callback OSStatus %d", ErrUnavailable, st)
 	}
 
-	if st := appleVoiceLib.init(s.unit); st != 0 {
+	if st := ffi.AudioUnitInitialize(s.unit); st != 0 {
 		return fmt.Errorf("%w: AudioUnitInitialize OSStatus %d", ErrUnavailable, st)
 	}
 
 	// Query actual negotiated processing state after initialization.
 	actualBypass := bypass
 	sz := uint32(4)
-	_ = appleVoiceLib.get(s.unit, auPropVoiceBypassProcessing, auScopeGlobal, 0, unsafe.Pointer(&actualBypass), &sz)
+	_ = ffi.AudioUnitGetProperty(s.unit, auPropVoiceBypassProcessing, auScopeGlobal, 0, unsafe.Pointer(&actualBypass), &sz)
 
 	actualAGC := agc
 	sz = 4
-	_ = appleVoiceLib.get(s.unit, auPropVoiceEnableAGC, auScopeGlobal, 0, unsafe.Pointer(&actualAGC), &sz)
+	_ = ffi.AudioUnitGetProperty(s.unit, auPropVoiceEnableAGC, auScopeGlobal, 0, unsafe.Pointer(&actualAGC), &sz)
 
 	procActive := actualBypass == 0
 	frameSize := frameSizeFor(negotiated.rate, s.cfg.FrameDuration)
@@ -395,7 +371,8 @@ func (s *appleVoiceSession) configure() error {
 	return nil
 }
 
-func appleVoiceRenderCB(id uintptr, _ *uint32, _ *auTimestamp, _, frames uint32, output *auBufferList) int32 {
+func appleVoiceRenderCB(id uintptr, _ *uint32, _ unsafe.Pointer, _, frames uint32, data unsafe.Pointer) int32 {
+	output := (*auBufferList)(data)
 	s := appleVoiceStreams.lookup(id)
 	if s == nil || output == nil || output.count == 0 || output.buffer.data == nil {
 		return -50
@@ -417,7 +394,7 @@ func appleVoiceRenderCB(id uintptr, _ *uint32, _ *auTimestamp, _, frames uint32,
 	return 0
 }
 
-func appleVoiceInputCB(id uintptr, actionFlags *uint32, stamp *auTimestamp, busNumber, frames uint32, _ uintptr) int32 {
+func appleVoiceInputCB(id uintptr, actionFlags *uint32, stamp unsafe.Pointer, busNumber, frames uint32, _ unsafe.Pointer) int32 {
 	s := appleVoiceStreams.lookup(id)
 	if s == nil || !s.running.Load() || frames == 0 {
 		return 0
@@ -428,12 +405,14 @@ func appleVoiceInputCB(id uintptr, actionFlags *uint32, stamp *auTimestamp, busN
 		s.stats.captureDrops.Add(int64(frames))
 		return 0
 	}
-	var abl auBufferList
+	// The list lives in the session, as the call keeps a pointer to it on
+	// the heap: a local would move there each callback.
+	abl := &s.abl
 	abl.count = 1
 	abl.buffer.channels = uint32(ch)
 	abl.buffer.bytes = uint32(need * 4)
 	abl.buffer.data = &s.captureBuf[0]
-	if st := appleVoiceLib.render(s.unit, actionFlags, stamp, busNumber, frames, &abl); st != 0 {
+	if st := ffi.AudioUnitRender(s.unit, actionFlags, stamp, busNumber, frames, unsafe.Pointer(abl)); st != 0 {
 		return st
 	}
 	muted := s.muted.Load()
@@ -461,7 +440,7 @@ func (s *appleVoiceSession) Start() error {
 	}
 	s.chunker.reset()
 	s.running.Store(true)
-	if st := appleVoiceLib.start(s.unit); st != 0 {
+	if st := ffi.AudioOutputUnitStart(s.unit); st != 0 {
 		s.running.Store(false)
 		s.releaseSessionLocked()
 		return fmt.Errorf("%w: AudioOutputUnitStart OSStatus %d", ErrUnavailable, st)
@@ -482,8 +461,8 @@ func (s *appleVoiceSession) stopLocked() {
 		return
 	}
 	s.running.Store(false)
-	appleVoiceLib.stop(s.unit)
-	appleVoiceLib.reset(s.unit, auScopeGlobal, 0)
+	ffi.AudioOutputUnitStop(s.unit)
+	ffi.AudioUnitReset(s.unit, auScopeGlobal, 0)
 	s.chunker.reset()
 	s.active = false
 }
@@ -514,8 +493,8 @@ func (s *appleVoiceSession) Close() {
 		unwatch()
 	}
 	if unit != 0 {
-		appleVoiceLib.uninit(unit)
-		appleVoiceLib.dispose(unit)
+		ffi.AudioUnitUninitialize(unit)
+		ffi.AudioComponentInstanceDispose(unit)
 	}
 	appleVoiceStreams.unregister(s)
 }
@@ -531,7 +510,7 @@ func (s *appleVoiceSession) SetMuted(muted bool) {
 		if muted {
 			flag = 1
 		}
-		_ = appleVoiceLib.set(s.unit, auPropVoiceMuteOutput, auScopeGlobal, 0, unsafe.Pointer(&flag), 4)
+		_ = ffi.AudioUnitSetProperty(s.unit, auPropVoiceMuteOutput, auScopeGlobal, 0, unsafe.Pointer(&flag), 4)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -28,7 +29,7 @@ func TestAppleGameKitHelpers(t *testing.T) {
 			t.Fatalf("newNSString(%q) returned 0", want)
 		}
 		got := goString(ns)
-		ns.Send(sel("release"))
+		ffi.Send(ns, sel("release"))
 		if got != want {
 			t.Fatalf("round-trip %q: got %q", want, got)
 		}
@@ -72,13 +73,13 @@ func TestAppleGameKitHelpers(t *testing.T) {
 	if got := goBytes(0); got != nil {
 		t.Fatalf("goBytes(0) = %x, want nil", got)
 	}
-	dataCls := objc.ID(objc.GetClass("NSData"))
-	emptyData := dataCls.Send(sel("data"))
+	dataCls := objc.ID(ffi.GetClass("NSData"))
+	emptyData := ffi.GetID(dataCls, sel("data"))
 	if got := goBytes(emptyData); got != nil {
 		t.Fatalf("goBytes(empty) = %x, want nil", got)
 	}
 	wantBytes := []byte{0x00, 0x01, 0xfe, 0xff, 0x42}
-	nsData := dataCls.Send(sel("dataWithBytes:length:"), unsafe.Pointer(unsafe.SliceData(wantBytes)), uint(len(wantBytes)))
+	nsData := ffi.GetIDOfPtrUint(dataCls, sel("dataWithBytes:length:"), unsafe.Pointer(unsafe.SliceData(wantBytes)), uint(len(wantBytes)))
 	if got := goBytes(nsData); !bytes.Equal(got, wantBytes) {
 		t.Fatalf("goBytes round trip: got %x, want %x", got, wantBytes)
 	}
@@ -89,15 +90,15 @@ func TestAppleGameKitHelpers(t *testing.T) {
 	}
 	wantURL := "https://static.gc.apple.com/public-key/gc-prod-11.cer"
 	nsURLStr := newNSString(wantURL)
-	defer nsURLStr.Send(sel("release"))
-	nsURL := objc.ID(objc.GetClass("NSURL")).Send(sel("URLWithString:"), nsURLStr)
+	defer ffi.Send(nsURLStr, sel("release"))
+	nsURL := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSURL")), sel("URLWithString:"), nsURLStr)
 	if got := nsURLString(nsURL); got != wantURL {
 		t.Fatalf("nsURLString round trip: got %q, want %q", got, wantURL)
 	}
 
 	// Creating and releasing the 5-argument identity verification block must succeed.
 	block := objcblock.New(func(_ objc.Block, _, _, _ objc.ID, _ uint64, _ objc.ID) {})
-	block.Release()
+	ffi.BlockRelease(block)
 }
 
 func TestAppleAuthenticateCoalescesConcurrentCallers(t *testing.T) {
@@ -275,9 +276,7 @@ func TestAppleAuthenticateLocalPlayerObjCBlockFanOut(t *testing.T) {
 	invokeAuthBlock := func(b objc.Block, vc, errObj objc.ID) {
 		raw := *(*unsafe.Pointer)(unsafe.Pointer(&b))
 		header := (*blockHeader)(raw)
-		var fn func(objc.Block, objc.ID, objc.ID)
-		purego.RegisterFunc(&fn, header.invoke)
-		fn(b, vc, errObj)
+		ffi.Call(header.invoke, uintptr(b), uintptr(vc), uintptr(errObj))
 	}
 
 	var (
@@ -288,11 +287,11 @@ func TestAppleAuthenticateLocalPlayerObjCBlockFanOut(t *testing.T) {
 		presentedVCs []objc.ID
 	)
 	fakeID := newNSString("G:fake-player")
-	defer fakeID.Send(sel("release"))
+	defer ffi.Send(fakeID, sel("release"))
 	fakeName := newNSString("Fake Player")
-	defer fakeName.Send(sel("release"))
+	defer ffi.Send(fakeName, sel("release"))
 
-	cls, err := objc.RegisterClass("NsgoFakeGKLocalPlayerAuthTest", objc.GetClass("NSObject"), nil, nil, []objc.MethodDef{
+	cls, err := objcblock.RegisterClass("NsgoFakeGKLocalPlayerAuthTest", ffi.GetClass("NSObject"), nil, []objc.MethodDef{
 		{
 			Cmd: sel("isAuthenticated"),
 			Fn: func(_ objc.ID, _ objc.SEL) bool {
@@ -319,9 +318,9 @@ func TestAppleAuthenticateLocalPlayerObjCBlockFanOut(t *testing.T) {
 				fakeMu.Lock()
 				setCount++
 				if storedBlock != 0 {
-					storedBlock.Release()
+					ffi.BlockRelease(storedBlock)
 				}
-				storedBlock = b.Copy()
+				storedBlock = ffi.BlockCopy(b)
 				fakeMu.Unlock()
 			},
 		},
@@ -329,12 +328,12 @@ func TestAppleAuthenticateLocalPlayerObjCBlockFanOut(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RegisterClass fake local player: %v", err)
 	}
-	lp := objc.ID(cls).Send(sel("new"))
-	defer lp.Send(sel("release"))
+	lp := ffi.GetID(objc.ID(cls), sel("new"))
+	defer ffi.Send(lp, sel("release"))
 	defer func() {
 		fakeMu.Lock()
 		if storedBlock != 0 {
-			storedBlock.Release()
+			ffi.BlockRelease(storedBlock)
 			storedBlock = 0
 		}
 		fakeMu.Unlock()
@@ -370,8 +369,8 @@ func TestAppleAuthenticateLocalPlayerObjCBlockFanOut(t *testing.T) {
 	fakeMu.Unlock()
 
 	// Intermediate sign-in UI callback (vc != 0) presents VC without settling waiters.
-	dummyVC := objc.ID(objc.GetClass("NSObject")).Send(sel("new"))
-	defer dummyVC.Send(sel("release"))
+	dummyVC := ffi.GetID(objc.ID(ffi.GetClass("NSObject")), sel("new"))
+	defer ffi.Send(dummyVC, sel("release"))
 	invokeAuthBlock(blk, dummyVC, 0)
 	if calls1 != 0 || calls2 != 0 {
 		t.Fatalf("callbacks fired on VC presentation: calls1=%d calls2=%d", calls1, calls2)

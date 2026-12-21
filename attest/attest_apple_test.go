@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestAppleDeviceCheckHelpers(t *testing.T) {
@@ -24,14 +24,14 @@ func TestAppleDeviceCheckHelpers(t *testing.T) {
 
 	withAutoreleasePool(func() {
 		ns := newNSString("attest-key-123")
-		defer ns.Send(sel("release"))
+		defer ffi.Send(ns, sel("release"))
 		if got := goString(ns); got != "attest-key-123" {
 			t.Fatalf("goString = %q, want attest-key-123", got)
 		}
 
 		want := []byte{0x01, 0x02, 0x03, 0xff, 0x00, 0x42}
 		nd := newNSData(want)
-		defer nd.Send(sel("release"))
+		defer ffi.Send(nd, sel("release"))
 		if got := goBytes(nd); !bytes.Equal(got, want) {
 			t.Fatalf("goBytes = %x, want %x", got, want)
 		}
@@ -64,12 +64,9 @@ func TestAppleAutoreleasePoolLocksOSThreadStress(t *testing.T) {
 	if !loadDeviceCheck() {
 		t.Skip("DeviceCheck.framework unavailable in this host environment")
 	}
-	sysLib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		t.Skipf("libSystem unavailable: %v", err)
+	if !ffi.LoadSystem() {
+		t.Skip("libSystem unavailable")
 	}
-	var pthreadSelf func() uintptr
-	purego.RegisterLibFunc(&pthreadSelf, sysLib, "pthread_self")
 
 	prev := runtime.GOMAXPROCS(max(runtime.GOMAXPROCS(0), 4))
 	defer runtime.GOMAXPROCS(prev)
@@ -82,9 +79,9 @@ func TestAppleAutoreleasePoolLocksOSThreadStress(t *testing.T) {
 		wg.Go(func() {
 			for i := range 32 {
 				withAutoreleasePool(func() {
-					before := pthreadSelf()
+					before := ffi.PthreadSelf()
 					ns := newNSString("attest-stress")
-					ns.Send(sel("release"))
+					ffi.Send(ns, sel("release"))
 					_ = isObjCSupported(appAttestService())
 
 					mu.Lock()
@@ -94,7 +91,7 @@ func TestAppleAutoreleasePoolLocksOSThreadStress(t *testing.T) {
 						time.Sleep(time.Millisecond)
 					}
 
-					if pthreadSelf() != before {
+					if ffi.PthreadSelf() != before {
 						threadMismatches.Add(1)
 					}
 				})

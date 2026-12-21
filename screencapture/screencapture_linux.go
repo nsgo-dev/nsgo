@@ -16,6 +16,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -59,74 +60,6 @@ var linuxLibs struct {
 	cursorModes   uint32
 	hasVideoScale bool
 
-	// GLib
-	gFree                   func(uintptr)
-	gErrorFree              func(uintptr)
-	gMainContextNew         func() uintptr
-	gMainContextUnref       func(uintptr)
-	gMainContextPushDefault func(uintptr)
-	gMainContextPopDefault  func(uintptr)
-	gMainContextIteration   func(uintptr, int32) int32
-	gMainContextWakeup      func(uintptr)
-	gVariantTypeNew         func(*byte) uintptr
-	gVariantTypeFree        func(uintptr)
-	gVariantNewString       func(*byte) uintptr
-	gVariantNewUint32       func(uint32) uintptr
-	gVariantNewBoolean      func(int32) uintptr
-	gVariantNewObjectPath   func(*byte) uintptr
-	gVariantNewVariant      func(uintptr) uintptr
-	gVariantNewDictEntry    func(uintptr, uintptr) uintptr
-	gVariantNewArray        func(uintptr, *uintptr, uintptr) uintptr
-	gVariantNewTuple        func(*uintptr, uintptr) uintptr
-	gVariantTakeRef         func(uintptr) uintptr
-	gVariantUnref           func(uintptr)
-	gVariantNChildren       func(uintptr) uintptr
-	gVariantGetChildValue   func(uintptr, uintptr) uintptr
-	gVariantLookupValue     func(uintptr, *byte, uintptr) uintptr
-	gVariantGetString       func(uintptr, *uintptr) uintptr
-	gVariantGetUint32       func(uintptr) uint32
-	gVariantGetHandle       func(uintptr) int32
-	gVariantGetVariant      func(uintptr) uintptr
-	gVariantGetTypeString   func(uintptr) uintptr
-
-	// GObject
-	gObjectUnref  func(uintptr)
-	gObjectSetInt func(uintptr, *byte, int32, uintptr)
-	gObjectSetU32 func(uintptr, *byte, uint32, uintptr)
-	gObjectSetStr func(uintptr, *byte, *byte, uintptr)
-
-	// GIO / GDBus
-	gBusGetSync             func(int32, uintptr, *uintptr) uintptr
-	gDBusGetUniqueName      func(uintptr) uintptr
-	gDBusCallSync           func(uintptr, *byte, *byte, *byte, *byte, uintptr, uintptr, uint32, int32, uintptr, *uintptr) uintptr
-	gDBusCallWithFDListSync func(uintptr, *byte, *byte, *byte, *byte, uintptr, uintptr, uint32, int32, uintptr, *uintptr, uintptr, *uintptr) uintptr
-	gDBusSignalSubscribe    func(uintptr, *byte, *byte, *byte, *byte, *byte, uint32, uintptr, uintptr, uintptr) uint32
-	gDBusSignalUnsubscribe  func(uintptr, uint32)
-	gUnixFDListGet          func(uintptr, int32, *uintptr) int32
-
-	// GStreamer
-	gstInitCheck         func(uintptr, uintptr, uintptr) int32
-	gstFactoryFind       func(*byte) uintptr
-	gstFactoryMake       func(*byte, *byte) uintptr
-	gstPipelineNew       func(*byte) uintptr
-	gstBinAdd            func(uintptr, uintptr) int32
-	gstElementLink       func(uintptr, uintptr) int32
-	gstElementSetState   func(uintptr, int32) int32
-	gstElementGetBus     func(uintptr) uintptr
-	gstBusPopFiltered    func(uintptr, uint32) uintptr
-	gstObjectUnref       func(uintptr)
-	gstMiniObjectUnref   func(uintptr)
-	gstCapsFromString    func(*byte) uintptr
-	gstSampleGetCaps     func(uintptr) uintptr
-	gstSampleGetBuffer   func(uintptr) uintptr
-	gstCapsGetStructure  func(uintptr, uint32) uintptr
-	gstStructureGetInt   func(uintptr, *byte, *int32) int32
-	gstBufferExtractDup  func(uintptr, uintptr, uintptr, *uintptr, *uintptr)
-	gstAppSinkSetCaps    func(uintptr, uintptr)
-	gstAppSinkPullSample func(uintptr, uint64) uintptr
-	gstAppSinkIsEOS      func(uintptr) int32
-	gstBufferGetVideoMet func(uintptr) uintptr
-
 	signalCB uintptr
 }
 
@@ -142,13 +75,15 @@ func linuxDlopenFirst(names ...string) (uintptr, error) {
 	return 0, lastErr
 }
 
-func linuxBindSymbols(lib uintptr, syms map[string]any) bool {
-	for name, fn := range syms {
+// linuxBindSymbols stores each symbol's address in lib in the field of
+// ffi.Sym its declaration calls through.
+func linuxBindSymbols(lib uintptr, syms map[string]*uintptr) bool {
+	for name, addr := range syms {
 		sym, err := purego.Dlsym(lib, name)
 		if err != nil {
 			return false
 		}
-		purego.RegisterFunc(fn, sym)
+		*addr = sym
 	}
 	return true
 }
@@ -198,97 +133,95 @@ func loadLinuxCapture() bool {
 			return
 		}
 
-		if !linuxBindSymbols(glib, map[string]any{
-			"g_free":                             &linuxLibs.gFree,
-			"g_error_free":                       &linuxLibs.gErrorFree,
-			"g_main_context_new":                 &linuxLibs.gMainContextNew,
-			"g_main_context_unref":               &linuxLibs.gMainContextUnref,
-			"g_main_context_push_thread_default": &linuxLibs.gMainContextPushDefault,
-			"g_main_context_pop_thread_default":  &linuxLibs.gMainContextPopDefault,
-			"g_main_context_iteration":           &linuxLibs.gMainContextIteration,
-			"g_main_context_wakeup":              &linuxLibs.gMainContextWakeup,
-			"g_variant_type_new":                 &linuxLibs.gVariantTypeNew,
-			"g_variant_type_free":                &linuxLibs.gVariantTypeFree,
-			"g_variant_new_string":               &linuxLibs.gVariantNewString,
-			"g_variant_new_uint32":               &linuxLibs.gVariantNewUint32,
-			"g_variant_new_boolean":              &linuxLibs.gVariantNewBoolean,
-			"g_variant_new_object_path":          &linuxLibs.gVariantNewObjectPath,
-			"g_variant_new_variant":              &linuxLibs.gVariantNewVariant,
-			"g_variant_new_dict_entry":           &linuxLibs.gVariantNewDictEntry,
-			"g_variant_new_array":                &linuxLibs.gVariantNewArray,
-			"g_variant_new_tuple":                &linuxLibs.gVariantNewTuple,
-			"g_variant_take_ref":                 &linuxLibs.gVariantTakeRef,
-			"g_variant_unref":                    &linuxLibs.gVariantUnref,
-			"g_variant_n_children":               &linuxLibs.gVariantNChildren,
-			"g_variant_get_child_value":          &linuxLibs.gVariantGetChildValue,
-			"g_variant_lookup_value":             &linuxLibs.gVariantLookupValue,
-			"g_variant_get_string":               &linuxLibs.gVariantGetString,
-			"g_variant_get_uint32":               &linuxLibs.gVariantGetUint32,
-			"g_variant_get_handle":               &linuxLibs.gVariantGetHandle,
-			"g_variant_get_variant":              &linuxLibs.gVariantGetVariant,
-			"g_variant_get_type_string":          &linuxLibs.gVariantGetTypeString,
+		if !linuxBindSymbols(glib, map[string]*uintptr{
+			"g_free":                             &ffi.Sym.GFree,
+			"g_error_free":                       &ffi.Sym.GErrorFree,
+			"g_main_context_new":                 &ffi.Sym.GMainContextNew,
+			"g_main_context_unref":               &ffi.Sym.GMainContextUnref,
+			"g_main_context_push_thread_default": &ffi.Sym.GMainContextPushThreadDefault,
+			"g_main_context_pop_thread_default":  &ffi.Sym.GMainContextPopThreadDefault,
+			"g_main_context_iteration":           &ffi.Sym.GMainContextIteration,
+			"g_main_context_wakeup":              &ffi.Sym.GMainContextWakeup,
+			"g_variant_type_new":                 &ffi.Sym.GVariantTypeNew,
+			"g_variant_type_free":                &ffi.Sym.GVariantTypeFree,
+			"g_variant_new_string":               &ffi.Sym.GVariantNewString,
+			"g_variant_new_uint32":               &ffi.Sym.GVariantNewUint32,
+			"g_variant_new_boolean":              &ffi.Sym.GVariantNewBoolean,
+			"g_variant_new_object_path":          &ffi.Sym.GVariantNewObjectPath,
+			"g_variant_new_variant":              &ffi.Sym.GVariantNewVariant,
+			"g_variant_new_dict_entry":           &ffi.Sym.GVariantNewDictEntry,
+			"g_variant_new_array":                &ffi.Sym.GVariantNewArray,
+			"g_variant_new_tuple":                &ffi.Sym.GVariantNewTuple,
+			"g_variant_take_ref":                 &ffi.Sym.GVariantTakeRef,
+			"g_variant_unref":                    &ffi.Sym.GVariantUnref,
+			"g_variant_n_children":               &ffi.Sym.GVariantNChildren,
+			"g_variant_get_child_value":          &ffi.Sym.GVariantGetChildValue,
+			"g_variant_lookup_value":             &ffi.Sym.GVariantLookupValue,
+			"g_variant_get_string":               &ffi.Sym.GVariantGetString,
+			"g_variant_get_uint32":               &ffi.Sym.GVariantGetUint32,
+			"g_variant_get_handle":               &ffi.Sym.GVariantGetHandle,
+			"g_variant_get_variant":              &ffi.Sym.GVariantGetVariant,
+			"g_variant_get_type_string":          &ffi.Sym.GVariantGetTypeString,
 		}) {
 			return
 		}
 
-		if !linuxBindSymbols(gobj, map[string]any{
-			"g_object_unref": &linuxLibs.gObjectUnref,
-			"g_object_set":   &linuxLibs.gObjectSetInt,
-		}) {
-			return
-		}
-		purego.RegisterLibFunc(&linuxLibs.gObjectSetU32, gobj, "g_object_set")
-		purego.RegisterLibFunc(&linuxLibs.gObjectSetStr, gobj, "g_object_set")
-
-		if !linuxBindSymbols(gio, map[string]any{
-			"g_bus_get_sync":                                &linuxLibs.gBusGetSync,
-			"g_dbus_connection_get_unique_name":             &linuxLibs.gDBusGetUniqueName,
-			"g_dbus_connection_call_sync":                   &linuxLibs.gDBusCallSync,
-			"g_dbus_connection_call_with_unix_fd_list_sync": &linuxLibs.gDBusCallWithFDListSync,
-			"g_dbus_connection_signal_subscribe":            &linuxLibs.gDBusSignalSubscribe,
-			"g_dbus_connection_signal_unsubscribe":          &linuxLibs.gDBusSignalUnsubscribe,
-			"g_unix_fd_list_get":                            &linuxLibs.gUnixFDListGet,
+		if !linuxBindSymbols(gobj, map[string]*uintptr{
+			"g_object_unref": &ffi.Sym.GObjectUnref,
+			"g_object_set":   &ffi.Sym.GObjectSet,
 		}) {
 			return
 		}
 
-		if !linuxBindSymbols(gst, map[string]any{
-			"gst_init_check":           &linuxLibs.gstInitCheck,
-			"gst_element_factory_find": &linuxLibs.gstFactoryFind,
-			"gst_element_factory_make": &linuxLibs.gstFactoryMake,
-			"gst_pipeline_new":         &linuxLibs.gstPipelineNew,
-			"gst_bin_add":              &linuxLibs.gstBinAdd,
-			"gst_element_link":         &linuxLibs.gstElementLink,
-			"gst_element_set_state":    &linuxLibs.gstElementSetState,
-			"gst_element_get_bus":      &linuxLibs.gstElementGetBus,
-			"gst_bus_pop_filtered":     &linuxLibs.gstBusPopFiltered,
-			"gst_object_unref":         &linuxLibs.gstObjectUnref,
-			"gst_mini_object_unref":    &linuxLibs.gstMiniObjectUnref,
-			"gst_caps_from_string":     &linuxLibs.gstCapsFromString,
-			"gst_sample_get_caps":      &linuxLibs.gstSampleGetCaps,
-			"gst_sample_get_buffer":    &linuxLibs.gstSampleGetBuffer,
-			"gst_caps_get_structure":   &linuxLibs.gstCapsGetStructure,
-			"gst_structure_get_int":    &linuxLibs.gstStructureGetInt,
-			"gst_buffer_extract_dup":   &linuxLibs.gstBufferExtractDup,
+		if !linuxBindSymbols(gio, map[string]*uintptr{
+			"g_bus_get_sync":                                &ffi.Sym.GBusGetSync,
+			"g_dbus_connection_get_unique_name":             &ffi.Sym.GDbusConnectionGetUniqueName,
+			"g_dbus_connection_call_sync":                   &ffi.Sym.GDbusConnectionCallSync,
+			"g_dbus_connection_call_with_unix_fd_list_sync": &ffi.Sym.GDbusConnectionCallWithUnixFdListSync,
+			"g_dbus_connection_signal_subscribe":            &ffi.Sym.GDbusConnectionSignalSubscribe,
+			"g_dbus_connection_signal_unsubscribe":          &ffi.Sym.GDbusConnectionSignalUnsubscribe,
+			"g_unix_fd_list_get":                            &ffi.Sym.GUnixFdListGet,
 		}) {
 			return
 		}
 
-		if !linuxBindSymbols(gstapp, map[string]any{
-			"gst_app_sink_set_caps":        &linuxLibs.gstAppSinkSetCaps,
-			"gst_app_sink_try_pull_sample": &linuxLibs.gstAppSinkPullSample,
-			"gst_app_sink_is_eos":          &linuxLibs.gstAppSinkIsEOS,
+		if !linuxBindSymbols(gst, map[string]*uintptr{
+			"gst_init_check":           &ffi.Sym.GstInitCheck,
+			"gst_element_factory_find": &ffi.Sym.GstElementFactoryFind,
+			"gst_element_factory_make": &ffi.Sym.GstElementFactoryMake,
+			"gst_pipeline_new":         &ffi.Sym.GstPipelineNew,
+			"gst_bin_add":              &ffi.Sym.GstBinAdd,
+			"gst_element_link":         &ffi.Sym.GstElementLink,
+			"gst_element_set_state":    &ffi.Sym.GstElementSetState,
+			"gst_element_get_bus":      &ffi.Sym.GstElementGetBus,
+			"gst_bus_pop_filtered":     &ffi.Sym.GstBusPopFiltered,
+			"gst_object_unref":         &ffi.Sym.GstObjectUnref,
+			"gst_mini_object_unref":    &ffi.Sym.GstMiniObjectUnref,
+			"gst_caps_from_string":     &ffi.Sym.GstCapsFromString,
+			"gst_sample_get_caps":      &ffi.Sym.GstSampleGetCaps,
+			"gst_sample_get_buffer":    &ffi.Sym.GstSampleGetBuffer,
+			"gst_caps_get_structure":   &ffi.Sym.GstCapsGetStructure,
+			"gst_structure_get_int":    &ffi.Sym.GstStructureGetInt,
+			"gst_buffer_extract_dup":   &ffi.Sym.GstBufferExtractDup,
+		}) {
+			return
+		}
+
+		if !linuxBindSymbols(gstapp, map[string]*uintptr{
+			"gst_app_sink_set_caps":        &ffi.Sym.GstAppSinkSetCaps,
+			"gst_app_sink_try_pull_sample": &ffi.Sym.GstAppSinkTryPullSample,
+			"gst_app_sink_is_eos":          &ffi.Sym.GstAppSinkIsEos,
 		}) {
 			return
 		}
 
 		if gstvid, err := linuxDlopenFirst("libgstvideo-1.0.so.0", "libgstvideo-1.0.so"); err == nil {
-			if sym, err := purego.Dlsym(gstvid, "gst_buffer_get_video_meta"); err == nil {
-				purego.RegisterFunc(&linuxLibs.gstBufferGetVideoMet, sym)
-			}
+			linuxBindSymbols(gstvid, map[string]*uintptr{
+				"gst_buffer_get_video_meta": &ffi.Sym.GstBufferGetVideoMeta,
+			})
 		}
 
-		if linuxLibs.gstInitCheck(0, 0, 0) == 0 {
+		if ffi.GstInitCheck(0, 0, nil) == 0 {
 			return
 		}
 		for _, factory := range []string{"pipewiresrc", "videoconvert", "appsink"} {
@@ -300,14 +233,14 @@ func loadLinuxCapture() bool {
 
 		// Probe org.freedesktop.portal.ScreenCast on the session bus.
 		var gerr uintptr
-		bus := linuxLibs.gBusGetSync(linuxBusSession, 0, &gerr)
+		bus := ffi.GBusGetSync(linuxBusSession, 0, &gerr)
 		if gerr != 0 {
-			linuxLibs.gErrorFree(gerr)
+			ffi.GErrorFree(gerr)
 		}
 		if bus == 0 {
 			return
 		}
-		defer linuxLibs.gObjectUnref(bus)
+		defer ffi.GObjectUnref(bus)
 
 		ver, ok := linuxQueryPortalUint32(bus, "version")
 		if !ok || ver < 1 {
@@ -317,33 +250,33 @@ func loadLinuxCapture() bool {
 		if modes, ok := linuxQueryPortalUint32(bus, "AvailableCursorModes"); ok {
 			linuxLibs.cursorModes = modes
 		}
-		linuxLibs.signalCB = purego.NewCallback(linuxOnPortalSignal)
+		linuxLibs.signalCB = ffi.ScreenCapturePortalSignal(linuxOnPortalSignal)
 		linuxLibs.loaded = true
 	})
 	return linuxLibs.loaded
 }
 
 func linuxHasGSTFactory(name string) bool {
-	f := linuxLibs.gstFactoryFind(linuxCStr(name))
+	f := ffi.GstElementFactoryFind(linuxCStr(name))
 	if f == 0 {
 		return false
 	}
-	linuxLibs.gstObjectUnref(f)
+	ffi.GstObjectUnref(f)
 	return true
 }
 
 func linuxQueryPortalUint32(bus uintptr, prop string) (uint32, bool) {
 	args := [2]uintptr{
-		linuxLibs.gVariantTakeRef(linuxLibs.gVariantNewString(linuxCStr(linuxScreenCastIface))),
-		linuxLibs.gVariantTakeRef(linuxLibs.gVariantNewString(linuxCStr(prop))),
+		ffi.GVariantTakeRef(ffi.GVariantNewString(linuxCStr(linuxScreenCastIface))),
+		ffi.GVariantTakeRef(ffi.GVariantNewString(linuxCStr(prop))),
 	}
 	defer func() {
-		linuxLibs.gVariantUnref(args[0])
-		linuxLibs.gVariantUnref(args[1])
+		ffi.GVariantUnref(args[0])
+		ffi.GVariantUnref(args[1])
 	}()
-	params := linuxLibs.gVariantNewTuple(&args[0], 2)
+	params := ffi.GVariantNewTuple(&args[0], 2)
 	var gerr uintptr
-	reply := linuxLibs.gDBusCallSync(
+	reply := ffi.GDbusConnectionCallSync(
 		bus,
 		linuxCStr(linuxPortalBusName),
 		linuxCStr(linuxPortalObjectPath),
@@ -352,51 +285,51 @@ func linuxQueryPortalUint32(bus uintptr, prop string) (uint32, bool) {
 		params, 0, 0, linuxPortalProbeMs, 0, &gerr,
 	)
 	if gerr != 0 {
-		linuxLibs.gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 		return 0, false
 	}
 	if reply == 0 {
 		return 0, false
 	}
-	defer linuxLibs.gVariantUnref(reply)
+	defer ffi.GVariantUnref(reply)
 	return linuxUnwrapUint32(reply)
 }
 
 func linuxUnwrapUint32(tuple uintptr) (uint32, bool) {
-	if tuple == 0 || linuxLibs.gVariantNChildren(tuple) < 1 {
+	if tuple == 0 || ffi.GVariantNChildren(tuple) < 1 {
 		return 0, false
 	}
-	v := linuxLibs.gVariantGetChildValue(tuple, 0)
+	v := ffi.GVariantGetChildValue(tuple, 0)
 	defer func() {
 		if v != 0 {
-			linuxLibs.gVariantUnref(v)
+			ffi.GVariantUnref(v)
 		}
 	}()
-	for v != 0 && linuxGoStr(linuxLibs.gVariantGetTypeString(v)) == "v" {
-		inner := linuxLibs.gVariantGetVariant(v)
-		linuxLibs.gVariantUnref(v)
+	for v != 0 && linuxGoStr(ffi.GVariantGetTypeString(v)) == "v" {
+		inner := ffi.GVariantGetVariant(v)
+		ffi.GVariantUnref(v)
 		v = inner
 	}
-	if v == 0 || linuxGoStr(linuxLibs.gVariantGetTypeString(v)) != "u" {
+	if v == 0 || linuxGoStr(ffi.GVariantGetTypeString(v)) != "u" {
 		return 0, false
 	}
-	return linuxLibs.gVariantGetUint32(v), true
+	return ffi.GVariantGetUint32(v), true
 }
 
 func linuxBuildDict(entries map[string]uintptr) uintptr {
-	entryType := linuxLibs.gVariantTypeNew(linuxCStr("{sv}"))
-	defer linuxLibs.gVariantTypeFree(entryType)
+	entryType := ffi.GVariantTypeNew(linuxCStr("{sv}"))
+	defer ffi.GVariantTypeFree(entryType)
 	if len(entries) == 0 {
-		return linuxLibs.gVariantNewArray(entryType, nil, 0)
+		return ffi.GVariantNewArray(entryType, nil, 0)
 	}
 	children := make([]uintptr, 0, len(entries))
 	for k, val := range entries {
-		keyV := linuxLibs.gVariantNewString(linuxCStr(k))
-		boxed := linuxLibs.gVariantNewVariant(val)
-		entry := linuxLibs.gVariantNewDictEntry(keyV, boxed)
+		keyV := ffi.GVariantNewString(linuxCStr(k))
+		boxed := ffi.GVariantNewVariant(val)
+		entry := ffi.GVariantNewDictEntry(keyV, boxed)
 		children = append(children, entry)
 	}
-	return linuxLibs.gVariantNewArray(entryType, &children[0], uintptr(len(children)))
+	return ffi.GVariantNewArray(entryType, &children[0], uintptr(len(children)))
 }
 
 type linuxPortalResponse struct {
@@ -461,18 +394,18 @@ func linuxWaitPortalRequest(
 	)
 
 	waiterID := registerLinuxWaiter(func(path, _, _ string, params uintptr) {
-		if path != reqPath || got || params == 0 || linuxLibs.gVariantNChildren(params) < 2 {
+		if path != reqPath || got || params == 0 || ffi.GVariantNChildren(params) < 2 {
 			return
 		}
-		codeV := linuxLibs.gVariantGetChildValue(params, 0)
-		respCode = linuxLibs.gVariantGetUint32(codeV)
-		linuxLibs.gVariantUnref(codeV)
-		results = linuxLibs.gVariantGetChildValue(params, 1)
+		codeV := ffi.GVariantGetChildValue(params, 0)
+		respCode = ffi.GVariantGetUint32(codeV)
+		ffi.GVariantUnref(codeV)
+		results = ffi.GVariantGetChildValue(params, 1)
 		got = true
 	})
 	defer unregisterLinuxWaiter(waiterID)
 
-	sub := linuxLibs.gDBusSignalSubscribe(
+	sub := ffi.GDbusConnectionSignalSubscribe(
 		bus,
 		linuxCStr(linuxPortalBusName),
 		linuxCStr(linuxPortalRequestIface),
@@ -482,7 +415,7 @@ func linuxWaitPortalRequest(
 	)
 	defer func() {
 		if sub != 0 {
-			linuxLibs.gDBusSignalUnsubscribe(bus, sub)
+			ffi.GDbusConnectionSignalUnsubscribe(bus, sub)
 		}
 	}()
 
@@ -492,10 +425,10 @@ func linuxWaitPortalRequest(
 	}
 	if actualPath != "" && actualPath != expectedPath {
 		if sub != 0 {
-			linuxLibs.gDBusSignalUnsubscribe(bus, sub)
+			ffi.GDbusConnectionSignalUnsubscribe(bus, sub)
 		}
 		reqPath = actualPath
-		sub = linuxLibs.gDBusSignalSubscribe(
+		sub = ffi.GDbusConnectionSignalSubscribe(
 			bus,
 			linuxCStr(linuxPortalBusName),
 			linuxCStr(linuxPortalRequestIface),
@@ -511,7 +444,7 @@ func linuxWaitPortalRequest(
 		defer close(wakeupDone)
 		select {
 		case <-stopCh:
-			linuxLibs.gMainContextWakeup(mainCtx)
+			ffi.GMainContextWakeup(mainCtx)
 		case <-stopDone:
 		}
 	}()
@@ -527,7 +460,7 @@ func linuxWaitPortalRequest(
 			return 0, 0, nil
 		default:
 		}
-		linuxLibs.gMainContextIteration(mainCtx, 1)
+		ffi.GMainContextIteration(mainCtx, 1)
 	}
 
 	return respCode, results, nil
@@ -537,9 +470,9 @@ func linuxClosePortalRequest(bus uintptr, path string) {
 	if bus == 0 || path == "" {
 		return
 	}
-	params := linuxLibs.gVariantNewTuple(nil, 0)
+	params := ffi.GVariantNewTuple(nil, 0)
 	var gerr uintptr
-	reply := linuxLibs.gDBusCallSync(
+	reply := ffi.GDbusConnectionCallSync(
 		bus,
 		linuxCStr(linuxPortalBusName),
 		linuxCStr(path),
@@ -548,10 +481,10 @@ func linuxClosePortalRequest(bus uintptr, path string) {
 		params, 0, 0, 1000, 0, &gerr,
 	)
 	if gerr != 0 {
-		linuxLibs.gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 	}
 	if reply != 0 {
-		linuxLibs.gVariantUnref(reply)
+		ffi.GVariantUnref(reply)
 	}
 }
 
@@ -559,9 +492,9 @@ func linuxClosePortalSession(bus uintptr, sessionPath string) {
 	if bus == 0 || sessionPath == "" {
 		return
 	}
-	params := linuxLibs.gVariantNewTuple(nil, 0)
+	params := ffi.GVariantNewTuple(nil, 0)
 	var gerr uintptr
-	reply := linuxLibs.gDBusCallSync(
+	reply := ffi.GDbusConnectionCallSync(
 		bus,
 		linuxCStr(linuxPortalBusName),
 		linuxCStr(sessionPath),
@@ -570,32 +503,32 @@ func linuxClosePortalSession(bus uintptr, sessionPath string) {
 		params, 0, 0, 1000, 0, &gerr,
 	)
 	if gerr != 0 {
-		linuxLibs.gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 	}
 	if reply != 0 {
-		linuxLibs.gVariantUnref(reply)
+		ffi.GVariantUnref(reply)
 	}
 }
 
 func linuxPortalCallStringReply(bus uintptr, method string, args ...uintptr) (string, error) {
 	for i, arg := range args {
-		args[i] = linuxLibs.gVariantTakeRef(arg)
+		args[i] = ffi.GVariantTakeRef(arg)
 	}
 	defer func() {
 		for _, arg := range args {
 			if arg != 0 {
-				linuxLibs.gVariantUnref(arg)
+				ffi.GVariantUnref(arg)
 			}
 		}
 	}()
 	var params uintptr
 	if len(args) > 0 {
-		params = linuxLibs.gVariantNewTuple(&args[0], uintptr(len(args)))
+		params = ffi.GVariantNewTuple(&args[0], uintptr(len(args)))
 	} else {
-		params = linuxLibs.gVariantNewTuple(nil, 0)
+		params = ffi.GVariantNewTuple(nil, 0)
 	}
 	var gerr uintptr
-	reply := linuxLibs.gDBusCallSync(
+	reply := ffi.GDbusConnectionCallSync(
 		bus,
 		linuxCStr(linuxPortalBusName),
 		linuxCStr(linuxPortalObjectPath),
@@ -604,92 +537,92 @@ func linuxPortalCallStringReply(bus uintptr, method string, args ...uintptr) (st
 		params, 0, 0, linuxPortalTimeoutMs, 0, &gerr,
 	)
 	if gerr != 0 {
-		linuxLibs.gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 		return "", fmt.Errorf("screencapture: ScreenCast.%s failed", method)
 	}
 	if reply == 0 {
 		return "", fmt.Errorf("screencapture: ScreenCast.%s returned no reply", method)
 	}
-	defer linuxLibs.gVariantUnref(reply)
-	if linuxLibs.gVariantNChildren(reply) < 1 {
+	defer ffi.GVariantUnref(reply)
+	if ffi.GVariantNChildren(reply) < 1 {
 		return "", nil
 	}
-	child := linuxLibs.gVariantGetChildValue(reply, 0)
-	defer linuxLibs.gVariantUnref(child)
-	return linuxGoStr(linuxLibs.gVariantGetString(child, nil)), nil
+	child := ffi.GVariantGetChildValue(reply, 0)
+	defer ffi.GVariantUnref(child)
+	return linuxGoStr(ffi.GVariantGetString(child, 0)), nil
 }
 
 func linuxLookupString(dict uintptr, key string) string {
 	if dict == 0 {
 		return ""
 	}
-	v := linuxLibs.gVariantLookupValue(dict, linuxCStr(key), 0)
+	v := ffi.GVariantLookupValue(dict, linuxCStr(key), 0)
 	if v == 0 {
 		return ""
 	}
 	defer func() {
 		if v != 0 {
-			linuxLibs.gVariantUnref(v)
+			ffi.GVariantUnref(v)
 		}
 	}()
-	for v != 0 && linuxGoStr(linuxLibs.gVariantGetTypeString(v)) == "v" {
-		inner := linuxLibs.gVariantGetVariant(v)
-		linuxLibs.gVariantUnref(v)
+	for v != 0 && linuxGoStr(ffi.GVariantGetTypeString(v)) == "v" {
+		inner := ffi.GVariantGetVariant(v)
+		ffi.GVariantUnref(v)
 		v = inner
 	}
 	if v == 0 {
 		return ""
 	}
-	typ := linuxGoStr(linuxLibs.gVariantGetTypeString(v))
+	typ := linuxGoStr(ffi.GVariantGetTypeString(v))
 	if typ != "s" && typ != "o" {
 		return ""
 	}
-	return linuxGoStr(linuxLibs.gVariantGetString(v, nil))
+	return linuxGoStr(ffi.GVariantGetString(v, 0))
 }
 
 func linuxExtractFirstStreamNodeID(dict uintptr) (uint32, bool) {
 	if dict == 0 {
 		return 0, false
 	}
-	v := linuxLibs.gVariantLookupValue(dict, linuxCStr("streams"), 0)
+	v := ffi.GVariantLookupValue(dict, linuxCStr("streams"), 0)
 	if v == 0 {
 		return 0, false
 	}
 	defer func() {
 		if v != 0 {
-			linuxLibs.gVariantUnref(v)
+			ffi.GVariantUnref(v)
 		}
 	}()
-	for v != 0 && linuxGoStr(linuxLibs.gVariantGetTypeString(v)) == "v" {
-		inner := linuxLibs.gVariantGetVariant(v)
-		linuxLibs.gVariantUnref(v)
+	for v != 0 && linuxGoStr(ffi.GVariantGetTypeString(v)) == "v" {
+		inner := ffi.GVariantGetVariant(v)
+		ffi.GVariantUnref(v)
 		v = inner
 	}
-	if v == 0 || linuxLibs.gVariantNChildren(v) < 1 {
+	if v == 0 || ffi.GVariantNChildren(v) < 1 {
 		return 0, false
 	}
-	entry := linuxLibs.gVariantGetChildValue(v, 0)
-	defer linuxLibs.gVariantUnref(entry)
-	if linuxLibs.gVariantNChildren(entry) < 1 {
+	entry := ffi.GVariantGetChildValue(v, 0)
+	defer ffi.GVariantUnref(entry)
+	if ffi.GVariantNChildren(entry) < 1 {
 		return 0, false
 	}
-	nodeV := linuxLibs.gVariantGetChildValue(entry, 0)
-	defer linuxLibs.gVariantUnref(nodeV)
-	return linuxLibs.gVariantGetUint32(nodeV), true
+	nodeV := ffi.GVariantGetChildValue(entry, 0)
+	defer ffi.GVariantUnref(nodeV)
+	return ffi.GVariantGetUint32(nodeV), true
 }
 
 func linuxOpenPipeWireFD(bus uintptr, sessionPath string) (int32, error) {
 	args := [2]uintptr{
-		linuxLibs.gVariantTakeRef(linuxLibs.gVariantNewObjectPath(linuxCStr(sessionPath))),
-		linuxLibs.gVariantTakeRef(linuxBuildDict(nil)),
+		ffi.GVariantTakeRef(ffi.GVariantNewObjectPath(linuxCStr(sessionPath))),
+		ffi.GVariantTakeRef(linuxBuildDict(nil)),
 	}
 	defer func() {
-		linuxLibs.gVariantUnref(args[0])
-		linuxLibs.gVariantUnref(args[1])
+		ffi.GVariantUnref(args[0])
+		ffi.GVariantUnref(args[1])
 	}()
-	params := linuxLibs.gVariantNewTuple(&args[0], 2)
+	params := ffi.GVariantNewTuple(&args[0], 2)
 	var outFDList, gerr uintptr
-	reply := linuxLibs.gDBusCallWithFDListSync(
+	reply := ffi.GDbusConnectionCallWithUnixFdListSync(
 		bus,
 		linuxCStr(linuxPortalBusName),
 		linuxCStr(linuxPortalObjectPath),
@@ -699,32 +632,32 @@ func linuxOpenPipeWireFD(bus uintptr, sessionPath string) (int32, error) {
 		0, &outFDList, 0, &gerr,
 	)
 	if gerr != 0 {
-		linuxLibs.gErrorFree(gerr)
+		ffi.GErrorFree(gerr)
 		return -1, errors.New("screencapture: OpenPipeWireRemote failed")
 	}
 	if reply == 0 || outFDList == 0 {
 		if reply != 0 {
-			linuxLibs.gVariantUnref(reply)
+			ffi.GVariantUnref(reply)
 		}
 		if outFDList != 0 {
-			linuxLibs.gObjectUnref(outFDList)
+			ffi.GObjectUnref(outFDList)
 		}
 		return -1, errors.New("screencapture: OpenPipeWireRemote returned no file descriptor")
 	}
-	defer linuxLibs.gVariantUnref(reply)
-	defer linuxLibs.gObjectUnref(outFDList)
+	defer ffi.GVariantUnref(reply)
+	defer ffi.GObjectUnref(outFDList)
 
-	if linuxLibs.gVariantNChildren(reply) < 1 {
+	if ffi.GVariantNChildren(reply) < 1 {
 		return -1, errors.New("screencapture: OpenPipeWireRemote reply empty")
 	}
-	handleV := linuxLibs.gVariantGetChildValue(reply, 0)
-	idx := linuxLibs.gVariantGetHandle(handleV)
-	linuxLibs.gVariantUnref(handleV)
+	handleV := ffi.GVariantGetChildValue(reply, 0)
+	idx := ffi.GVariantGetHandle(handleV)
+	ffi.GVariantUnref(handleV)
 
 	var fdErr uintptr
-	fd := linuxLibs.gUnixFDListGet(outFDList, idx, &fdErr)
+	fd := ffi.GUnixFdListGet(outFDList, idx, &fdErr)
 	if fdErr != 0 {
-		linuxLibs.gErrorFree(fdErr)
+		ffi.GErrorFree(fdErr)
 		return -1, errors.New("screencapture: failed to extract PipeWire file descriptor")
 	}
 	if fd < 0 {
@@ -802,29 +735,29 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done f
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 
-		mainCtx := linuxLibs.gMainContextNew()
+		mainCtx := ffi.GMainContextNew()
 		if mainCtx == 0 {
 			done(errors.New("screencapture: failed to create GLib main context"))
 			return
 		}
-		linuxLibs.gMainContextPushDefault(mainCtx)
+		ffi.GMainContextPushThreadDefault(mainCtx)
 		defer func() {
-			linuxLibs.gMainContextPopDefault(mainCtx)
-			linuxLibs.gMainContextUnref(mainCtx)
+			ffi.GMainContextPopThreadDefault(mainCtx)
+			ffi.GMainContextUnref(mainCtx)
 		}()
 
 		var gerr uintptr
-		bus := linuxLibs.gBusGetSync(linuxBusSession, 0, &gerr)
+		bus := ffi.GBusGetSync(linuxBusSession, 0, &gerr)
 		if gerr != 0 {
-			linuxLibs.gErrorFree(gerr)
+			ffi.GErrorFree(gerr)
 		}
 		if bus == 0 {
 			done(ErrUnsupported)
 			return
 		}
-		defer linuxLibs.gObjectUnref(bus)
+		defer ffi.GObjectUnref(bus)
 
-		sender := linuxGoStr(linuxLibs.gDBusGetUniqueName(bus))
+		sender := linuxGoStr(ffi.GDbusConnectionGetUniqueName(bus))
 		if sender == "" {
 			done(errors.New("screencapture: missing D-Bus unique name"))
 			return
@@ -835,8 +768,8 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done f
 		createToken := linuxNextToken("create")
 		code, results, err := linuxWaitPortalRequest(bus, mainCtx, sender, createToken, func(tok string) (string, error) {
 			opts := linuxBuildDict(map[string]uintptr{
-				"handle_token":         linuxLibs.gVariantNewString(linuxCStr(tok)),
-				"session_handle_token": linuxLibs.gVariantNewString(linuxCStr(sessToken)),
+				"handle_token":         ffi.GVariantNewString(linuxCStr(tok)),
+				"session_handle_token": ffi.GVariantNewString(linuxCStr(sessToken)),
 			})
 			return linuxPortalCallStringReply(bus, "CreateSession", opts)
 		}, stopCh)
@@ -847,7 +780,7 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done f
 		select {
 		case <-stopCh:
 			if results != 0 {
-				linuxLibs.gVariantUnref(results)
+				ffi.GVariantUnref(results)
 			}
 			done(nil)
 			return
@@ -855,21 +788,21 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done f
 		}
 		if code == linuxPortalCancelled {
 			if results != 0 {
-				linuxLibs.gVariantUnref(results)
+				ffi.GVariantUnref(results)
 			}
 			done(ErrCancelled)
 			return
 		}
 		if code != linuxPortalResponseOK {
 			if results != 0 {
-				linuxLibs.gVariantUnref(results)
+				ffi.GVariantUnref(results)
 			}
 			done(fmt.Errorf("%w: CreateSession failed with response %d", ErrDenied, code))
 			return
 		}
 		sessionPath := linuxLookupString(results, "session_handle")
 		if results != 0 {
-			linuxLibs.gVariantUnref(results)
+			ffi.GVariantUnref(results)
 		}
 		if sessionPath == "" {
 			sessionPath = portalSessionPath(sender, sessToken)
@@ -885,7 +818,7 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done f
 			}
 		})
 		defer unregisterLinuxWaiter(sessWaiterID)
-		sessSub := linuxLibs.gDBusSignalSubscribe(
+		sessSub := ffi.GDbusConnectionSignalSubscribe(
 			bus,
 			linuxCStr(linuxPortalBusName),
 			linuxCStr(linuxPortalSessionIface),
@@ -895,7 +828,7 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done f
 		)
 		defer func() {
 			if sessSub != 0 {
-				linuxLibs.gDBusSignalUnsubscribe(bus, sessSub)
+				ffi.GDbusConnectionSignalUnsubscribe(bus, sessSub)
 			}
 		}()
 
@@ -903,22 +836,22 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done f
 		selectToken := linuxNextToken("select")
 		code, results, err = linuxWaitPortalRequest(bus, mainCtx, sender, selectToken, func(tok string) (string, error) {
 			dict := map[string]uintptr{
-				"handle_token": linuxLibs.gVariantNewString(linuxCStr(tok)),
-				"types":        linuxLibs.gVariantNewUint32(linuxPortalSourceTypes(o.Sources)),
-				"multiple":     linuxLibs.gVariantNewBoolean(0),
+				"handle_token": ffi.GVariantNewString(linuxCStr(tok)),
+				"types":        ffi.GVariantNewUint32(linuxPortalSourceTypes(o.Sources)),
+				"multiple":     ffi.GVariantNewBoolean(0),
 			}
 			if linuxLibs.portalVersion >= 2 {
 				if mode, ok := linuxPortalCursorMode(o.Cursor, linuxLibs.cursorModes); ok {
-					dict["cursor_mode"] = linuxLibs.gVariantNewUint32(mode)
+					dict["cursor_mode"] = ffi.GVariantNewUint32(mode)
 				}
 			}
 			return linuxPortalCallStringReply(bus, "SelectSources",
-				linuxLibs.gVariantNewObjectPath(linuxCStr(sessionPath)),
+				ffi.GVariantNewObjectPath(linuxCStr(sessionPath)),
 				linuxBuildDict(dict),
 			)
 		}, stopCh)
 		if results != 0 {
-			linuxLibs.gVariantUnref(results)
+			ffi.GVariantUnref(results)
 		}
 		if err != nil {
 			done(err)
@@ -943,17 +876,17 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done f
 		startToken := linuxNextToken("start")
 		code, results, err = linuxWaitPortalRequest(bus, mainCtx, sender, startToken, func(tok string) (string, error) {
 			opts := linuxBuildDict(map[string]uintptr{
-				"handle_token": linuxLibs.gVariantNewString(linuxCStr(tok)),
+				"handle_token": ffi.GVariantNewString(linuxCStr(tok)),
 			})
 			return linuxPortalCallStringReply(bus, "Start",
-				linuxLibs.gVariantNewObjectPath(linuxCStr(sessionPath)),
-				linuxLibs.gVariantNewString(linuxCStr(parentWindow)),
+				ffi.GVariantNewObjectPath(linuxCStr(sessionPath)),
+				ffi.GVariantNewString(linuxCStr(parentWindow)),
 				opts,
 			)
 		}, stopCh)
 		if err != nil {
 			if results != 0 {
-				linuxLibs.gVariantUnref(results)
+				ffi.GVariantUnref(results)
 			}
 			done(err)
 			return
@@ -961,7 +894,7 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done f
 		select {
 		case <-stopCh:
 			if results != 0 {
-				linuxLibs.gVariantUnref(results)
+				ffi.GVariantUnref(results)
 			}
 			done(nil)
 			return
@@ -969,21 +902,21 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done f
 		}
 		if code == linuxPortalCancelled {
 			if results != 0 {
-				linuxLibs.gVariantUnref(results)
+				ffi.GVariantUnref(results)
 			}
 			done(ErrCancelled)
 			return
 		}
 		if code != linuxPortalResponseOK {
 			if results != 0 {
-				linuxLibs.gVariantUnref(results)
+				ffi.GVariantUnref(results)
 			}
 			done(fmt.Errorf("%w: Start failed with response %d", ErrDenied, code))
 			return
 		}
 		nodeID, ok := linuxExtractFirstStreamNodeID(results)
 		if results != 0 {
-			linuxLibs.gVariantUnref(results)
+			ffi.GVariantUnref(results)
 		}
 		if !ok {
 			done(ErrCancelled)
@@ -1015,44 +948,44 @@ func runLinuxPipeWireStream(
 	stopCh <-chan struct{},
 	sessionClosedCh <-chan struct{},
 ) error {
-	pipeline := linuxLibs.gstPipelineNew(linuxCStr("nsgo-screencapture"))
+	pipeline := ffi.GstPipelineNew(linuxCStr("nsgo-screencapture"))
 	if pipeline == 0 {
 		return errors.New("screencapture: failed to create GStreamer pipeline")
 	}
 	defer func() {
-		linuxLibs.gstElementSetState(pipeline, gstStateNull)
-		linuxLibs.gstObjectUnref(pipeline)
+		ffi.GstElementSetState(pipeline, gstStateNull)
+		ffi.GstObjectUnref(pipeline)
 	}()
 
-	src := linuxLibs.gstFactoryMake(linuxCStr("pipewiresrc"), linuxCStr("src"))
-	conv := linuxLibs.gstFactoryMake(linuxCStr("videoconvert"), linuxCStr("conv"))
-	sink := linuxLibs.gstFactoryMake(linuxCStr("appsink"), linuxCStr("sink"))
+	src := ffi.GstElementFactoryMake(linuxCStr("pipewiresrc"), linuxCStr("src"))
+	conv := ffi.GstElementFactoryMake(linuxCStr("videoconvert"), linuxCStr("conv"))
+	sink := ffi.GstElementFactoryMake(linuxCStr("appsink"), linuxCStr("sink"))
 	if src == 0 || conv == 0 || sink == 0 {
 		if src != 0 {
-			linuxLibs.gstObjectUnref(src)
+			ffi.GstObjectUnref(src)
 		}
 		if conv != 0 {
-			linuxLibs.gstObjectUnref(conv)
+			ffi.GstObjectUnref(conv)
 		}
 		if sink != 0 {
-			linuxLibs.gstObjectUnref(sink)
+			ffi.GstObjectUnref(sink)
 		}
 		return errors.New("screencapture: missing required GStreamer elements")
 	}
 
-	linuxLibs.gObjectSetInt(src, linuxCStr("fd"), pwFD, 0)
-	linuxLibs.gObjectSetStr(src, linuxCStr("path"), linuxCStr(strconv.FormatUint(uint64(nodeID), 10)), 0)
-	linuxLibs.gObjectSetInt(src, linuxCStr("do-timestamp"), 1, 0)
+	ffi.GObjectSetInt(src, linuxCStr("fd"), pwFD, 0)
+	ffi.GObjectSetString(src, linuxCStr("path"), linuxCStr(strconv.FormatUint(uint64(nodeID), 10)), 0)
+	ffi.GObjectSetInt(src, linuxCStr("do-timestamp"), 1, 0)
 
-	linuxLibs.gObjectSetInt(sink, linuxCStr("emit-signals"), 0, 0)
-	linuxLibs.gObjectSetInt(sink, linuxCStr("drop"), 1, 0)
-	linuxLibs.gObjectSetU32(sink, linuxCStr("max-buffers"), 2, 0)
-	linuxLibs.gObjectSetInt(sink, linuxCStr("sync"), 0, 0)
+	ffi.GObjectSetInt(sink, linuxCStr("emit-signals"), 0, 0)
+	ffi.GObjectSetInt(sink, linuxCStr("drop"), 1, 0)
+	ffi.GObjectSetInt(sink, linuxCStr("max-buffers"), 2, 0)
+	ffi.GObjectSetInt(sink, linuxCStr("sync"), 0, 0)
 
 	var scaleElem uintptr
 	useGSTScale := o.Width > 0 && o.Height > 0 && linuxLibs.hasVideoScale
 	if useGSTScale {
-		scaleElem = linuxLibs.gstFactoryMake(linuxCStr("videoscale"), linuxCStr("scale"))
+		scaleElem = ffi.GstElementFactoryMake(linuxCStr("videoscale"), linuxCStr("scale"))
 		if scaleElem == 0 {
 			useGSTScale = false
 		}
@@ -1062,38 +995,38 @@ func runLinuxPipeWireStream(
 	if useGSTScale {
 		capsStr = fmt.Sprintf("video/x-raw,format=BGRA,width=%d,height=%d", o.Width, o.Height)
 	}
-	caps := linuxLibs.gstCapsFromString(linuxCStr(capsStr))
+	caps := ffi.GstCapsFromString(linuxCStr(capsStr))
 	if caps != 0 {
-		linuxLibs.gstAppSinkSetCaps(sink, caps)
-		linuxLibs.gstMiniObjectUnref(caps)
+		ffi.GstAppSinkSetCaps(sink, caps)
+		ffi.GstMiniObjectUnref(caps)
 	}
 
-	linuxLibs.gstBinAdd(pipeline, src)
-	linuxLibs.gstBinAdd(pipeline, conv)
+	ffi.GstBinAdd(pipeline, src)
+	ffi.GstBinAdd(pipeline, conv)
 	if useGSTScale {
-		linuxLibs.gstBinAdd(pipeline, scaleElem)
+		ffi.GstBinAdd(pipeline, scaleElem)
 	}
-	linuxLibs.gstBinAdd(pipeline, sink)
+	ffi.GstBinAdd(pipeline, sink)
 
-	linked := linuxLibs.gstElementLink(src, conv) != 0
+	linked := ffi.GstElementLink(src, conv) != 0
 	if linked {
 		if useGSTScale {
-			linked = linuxLibs.gstElementLink(conv, scaleElem) != 0 && linuxLibs.gstElementLink(scaleElem, sink) != 0
+			linked = ffi.GstElementLink(conv, scaleElem) != 0 && ffi.GstElementLink(scaleElem, sink) != 0
 		} else {
-			linked = linuxLibs.gstElementLink(conv, sink) != 0
+			linked = ffi.GstElementLink(conv, sink) != 0
 		}
 	}
 	if !linked {
 		return errors.New("screencapture: failed to link PipeWire GStreamer pipeline")
 	}
 
-	bus := linuxLibs.gstElementGetBus(pipeline)
+	bus := ffi.GstElementGetBus(pipeline)
 	if bus != 0 {
-		defer linuxLibs.gstObjectUnref(bus)
+		defer ffi.GstObjectUnref(bus)
 	}
 
 	const gstStateChangeFailure = int32(0)
-	if linuxLibs.gstElementSetState(pipeline, gstStatePlaying) == gstStateChangeFailure {
+	if ffi.GstElementSetState(pipeline, gstStatePlaying) == gstStateChangeFailure {
 		return errors.New("screencapture: failed to start PipeWire stream")
 	}
 
@@ -1112,7 +1045,7 @@ func runLinuxPipeWireStream(
 
 	for {
 		// Pump any pending portal Session::Closed D-Bus signals non-blockingly.
-		for linuxLibs.gMainContextIteration(mainCtx, 0) != 0 {
+		for ffi.GMainContextIteration(mainCtx, 0) != 0 {
 		}
 		select {
 		case <-stopCh:
@@ -1123,15 +1056,15 @@ func runLinuxPipeWireStream(
 		}
 
 		if bus != 0 {
-			if msg := linuxLibs.gstBusPopFiltered(bus, gstMsgEOS|gstMsgError); msg != 0 {
-				linuxLibs.gstMiniObjectUnref(msg)
+			if msg := ffi.GstBusPopFiltered(bus, gstMsgEOS|gstMsgError); msg != 0 {
+				ffi.GstMiniObjectUnref(msg)
 				return ErrInterrupted
 			}
 		}
 
-		sample := linuxLibs.gstAppSinkPullSample(sink, pullTimeoutNs)
+		sample := ffi.GstAppSinkTryPullSample(sink, pullTimeoutNs)
 		if sample == 0 {
-			if linuxLibs.gstAppSinkIsEOS(sink) != 0 {
+			if ffi.GstAppSinkIsEos(sink) != 0 {
 				return ErrInterrupted
 			}
 			continue
@@ -1139,12 +1072,12 @@ func runLinuxPipeWireStream(
 
 		now := time.Now()
 		if !lastEmitTime.IsZero() && now.Sub(lastEmitTime) < minStep {
-			linuxLibs.gstMiniObjectUnref(sample)
+			ffi.GstMiniObjectUnref(sample)
 			continue
 		}
 
 		f, ok := extractLinuxSampleFrame(sample, o, useGSTScale, &startTime, now)
-		linuxLibs.gstMiniObjectUnref(sample)
+		ffi.GstMiniObjectUnref(sample)
 		if !ok {
 			continue
 		}
@@ -1154,26 +1087,26 @@ func runLinuxPipeWireStream(
 }
 
 func extractLinuxSampleFrame(sample uintptr, o PickOptions, gstScaled bool, startTime *time.Time, now time.Time) (Frame, bool) {
-	caps := linuxLibs.gstSampleGetCaps(sample)
-	buf := linuxLibs.gstSampleGetBuffer(sample)
+	caps := ffi.GstSampleGetCaps(sample)
+	buf := ffi.GstSampleGetBuffer(sample)
 	if caps == 0 || buf == 0 {
 		return Frame{}, false
 	}
-	st := linuxLibs.gstCapsGetStructure(caps, 0)
+	st := ffi.GstCapsGetStructure(caps, 0)
 	if st == 0 {
 		return Frame{}, false
 	}
 	var w, h int32
-	if linuxLibs.gstStructureGetInt(st, linuxCStr("width"), &w) == 0 ||
-		linuxLibs.gstStructureGetInt(st, linuxCStr("height"), &h) == 0 ||
+	if ffi.GstStructureGetInt(st, linuxCStr("width"), &w) == 0 ||
+		ffi.GstStructureGetInt(st, linuxCStr("height"), &h) == 0 ||
 		w <= 0 || h <= 0 {
 		return Frame{}, false
 	}
 
 	offset := uintptr(0)
 	stride := uintptr(w) * 4
-	if linuxLibs.gstBufferGetVideoMet != nil {
-		if meta := linuxLibs.gstBufferGetVideoMet(buf); meta != 0 {
+	if ffi.Sym.GstBufferGetVideoMeta != 0 {
+		if meta := ffi.GstBufferGetVideoMeta(buf); meta != 0 {
 			plane := (*linuxVideoPlane)(linuxCPtr(meta))
 			if int64(plane.stride[0]) >= int64(w)*4 {
 				offset = plane.offset[0]
@@ -1183,11 +1116,11 @@ func extractLinuxSampleFrame(sample uintptr, o PickOptions, gstScaled bool, star
 	}
 	size := stride*uintptr(h-1) + uintptr(w)*4
 	var ptr, copied uintptr
-	linuxLibs.gstBufferExtractDup(buf, offset, size, &ptr, &copied)
+	ffi.GstBufferExtractDup(buf, offset, size, &ptr, &copied)
 	if ptr == 0 {
 		return Frame{}, false
 	}
-	defer linuxLibs.gFree(ptr)
+	defer ffi.GFree(ptr)
 	if copied < size {
 		return Frame{}, false
 	}

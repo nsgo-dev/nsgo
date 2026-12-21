@@ -40,3 +40,8 @@ func MFStartup(mfVersion uintptr, mfStartupFull uintptr) uintptr {
 	r, _, _ := ProcMFStartup.Call(mfVersion, mfStartupFull)
 	return r
 }
+
+func MFShutdown() uintptr {
+	r, _, _ := procMFShutdown.Call()
+	return r
+}

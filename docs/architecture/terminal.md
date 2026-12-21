@@ -1,6 +1,6 @@
 # Terminal
 
-`base/terminal` is a terminal for NSGo apps: a `View` that runs the user's shell, or any program, in a pseudo-terminal, with Ghostty's emulator, libghostty-vt, loaded at run time through purego on native targets or instantiated as WebAssembly in a browser. NSH's `term` module draws a replaceable emulator as native text rows; NSGo uses Ghostty's state and a canvas, with Ghostty as the reference for behavior and names. Read this before changing the package.
+`base/terminal` is a terminal for NSGo apps: a `View` that runs the user's shell, or any program, in a pseudo-terminal, with Ghostty's emulator, libghostty-vt, loaded at run time through c0 bindings on native targets or instantiated as WebAssembly in a browser. NSH's `term` module draws a replaceable emulator as native text rows; NSGo uses Ghostty's state and a canvas, with Ghostty as the reference for behavior and names. Read this before changing the package.
 
 ## Packages
 
@@ -13,7 +13,7 @@
 | `base/terminal/internal/pty` | Pseudo-terminals in pure Go: `/dev/ptmx` on macOS and Linux, ConPTY on Windows |
 | `base/terminal/internal/library` | Provides the embedded browser module, or finds a native library: `$NSGO_GHOSTTY_VT`; the one the nsgo tool put into the app, an iOS or tvOS app's `GhosttyVT.framework` or a macOS app's `Frameworks`, or one beside the executable; else on desktops the build it embeds for the platform, written once into `<cache>/nsgo/libghostty-vt/<sha256>/`; on Linux `terminal.Load` then falls back to the system `libghostty-vt.so.1` |
 
-It is a package under `base` because it links what an app without it should not, and the one there that is not portable: it reaches native libghostty-vt through purego, the browser's guest through `syscall/js`, and programs through `syscall` ([package layers](layers.md)). Desktops run local programs and remote sessions; iOS, tvOS, Android and the browser run remote sessions only (`Options.Conn`), and `New` without one returns an error there. Mini programs and HarmonyOS still return an unsupported error ([roadmap](../roadmap.md#terminal)). It imports `core` and `i18n`. Its only look is the terminal's palette, as `Editor`'s is its highlighting's: `Theme` and `DarkTheme`, Visual Studio Code's colors when unset; the app styles the view around the grid.
+It is a package under `base` because it links what an app without it should not, and the one there that is not portable: it reaches native libghostty-vt through the c0 bindings of `base/terminal/internal/vt/ffi` (NSGo's `internal/purego` on Android arm64), the browser's guest through `syscall/js`, and programs through `syscall` ([package layers](layers.md)). Desktops run local programs and remote sessions; iOS, tvOS, Android and the browser run remote sessions only (`Options.Conn`), and `New` without one returns an error there. Mini programs and HarmonyOS still return an unsupported error ([roadmap](../roadmap.md#terminal)). It imports `core` and `i18n`. Its only look is the terminal's palette, as `Editor`'s is its highlighting's: `Theme` and `DarkTheme`, Visual Studio Code's colors when unset; the app styles the view around the grid.
 
 ## The library
 

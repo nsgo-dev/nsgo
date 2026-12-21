@@ -29,41 +29,43 @@ var layers = []struct {
 	imports []string
 }{
 	{"internal/layout", nil},
-	// Recording reaches Android's runtime, and nsgotest's fake, through the driver's channel outside any surface, asks for its permission as the backends do, and holds iOS's audio session with the backends' videos and speech.
-	{"microphone", []string{"internal/audiosession", "internal/driver", "internal/platform/objcblock", "internal/platform/privacy"}},
-	// Screen capture reaches ScreenCaptureKit and AVFoundation on macOS through purego and objcblock, checks Screen Recording access through privacy, and binds nsgotest's per-app fake through internal/driver.
-	{"screencapture", []string{"core", "internal/driver", "internal/platform/objcblock", "internal/platform/privacy"}},
+	// Recording reaches each platform's audio APIs through its ffi package, Android's runtime, and nsgotest's fake, through the driver's channel outside any surface, asks for its permission as the backends do, and holds iOS's audio session with the backends' videos and speech.
+	{"microphone", []string{"internal/audiosession", "internal/driver", "internal/platform/apple/ffi", "internal/platform/linux/ffi", "internal/platform/objcblock", "internal/platform/privacy", "internal/platform/windows/ffi"}},
+	// Screen capture reaches ScreenCaptureKit and AVFoundation on macOS, the ScreenCast portal and GStreamer on Linux and Windows.Graphics.Capture on Windows through each platform's ffi package and objcblock, checks Screen Recording access through privacy, and binds nsgotest's per-app fake through internal/driver.
+	{"screencapture", []string{"core", "internal/driver", "internal/platform/apple/ffi", "internal/platform/linux/ffi", "internal/platform/objcblock", "internal/platform/privacy", "internal/platform/windows/ffi"}},
 	{"ble", []string{"core", "internal/driver"}},
-	// Camera frame streaming reaches AVFoundation on macOS/iOS through purego, objcblock and privacy, Media Foundation on Windows through syscall/COM, XDG Camera Portal and GStreamer on Linux through purego, Android's Camera2 runtime through internal/driver, navigator.mediaDevices on the web, and nsgotest's per-app fake through internal/driver.
-	{"camera", []string{"core", "internal/driver", "internal/platform/objcblock", "internal/platform/privacy"}},
+	// Camera frame streaming reaches AVFoundation on macOS/iOS with objcblock and privacy, Media Foundation on Windows and XDG Camera Portal and GStreamer on Linux, each through its platform's ffi package, Android's Camera2 runtime through internal/driver, navigator.mediaDevices on the web, and nsgotest's per-app fake through internal/driver.
+	{"camera", []string{"core", "internal/driver", "internal/platform/apple/ffi", "internal/platform/linux/ffi", "internal/platform/objcblock", "internal/platform/privacy", "internal/platform/windows/ffi"}},
 	{"internal/audiosession", []string{"internal/platform/apple/ffi"}},
-	{"internal/crashreport", nil},
+	// Windows file locks come from internal/filelock/ffi, which links neither net nor the backend's declarations.
+	{"internal/crashreport", []string{"internal/filelock/ffi"}},
 	// The automation's protocol, which the nsgo tool and the agent in a running app speak, is the standard library's JSON alone.
 	{"internal/automation", nil},
 	// Widgets take core's colors, edges and fonts, and reach WidgetKit
 	// through the files and the library the tool's extension shares, and
 	// Android's runtime through the driver's Live Updates.
-	{"widget", []string{"core", "internal/driver"}},
+	{"widget", []string{"core", "internal/driver", "internal/platform/apple/ffi"}},
 	// Server-side Game Center and Play Games identity proof verification uses the standard library alone so servers can import it without UI or platform packages.
 	{"gameservices/verify", nil},
-	// Platform game services reach GameKit through purego and objcblock on Apple platforms, Android's runtime through the driver's game services channel, and nsgotest's per-app fake through core.
-	{"gameservices", []string{"core", "internal/driver", "internal/platform/objcblock"}},
-	// Device attestation reaches DeviceCheck (App Attest / DCDevice) through purego and objcblock on Apple platforms, Android's Play Integrity runtime bridge through internal/driver, and nsgotest's per-app fake through core.
-	{"attest", []string{"core", "internal/driver", "internal/platform/objcblock"}},
+	// Platform game services reach GameKit through apple/ffi and objcblock on Apple platforms, Android's runtime through the driver's game services channel, and nsgotest's per-app fake through core.
+	{"gameservices", []string{"core", "internal/driver", "internal/platform/apple/ffi", "internal/platform/objcblock"}},
+	// Device attestation reaches DeviceCheck (App Attest / DCDevice) through apple/ffi and objcblock on Apple platforms, Android's Play Integrity runtime bridge through internal/driver, and nsgotest's per-app fake through core.
+	{"attest", []string{"core", "internal/driver", "internal/platform/apple/ffi", "internal/platform/objcblock"}},
 	// The App Attest server-side verifier is pure Go standard library alone so servers import it without the UI engine or platform bindings.
 	{"attest/appattest", nil},
 	{"miniprogram", []string{"core", "internal/driver"}},
-	// Cloud storage reaches Apple's Foundation/iCloud APIs through purego and objcblock, Android's Play Games runtime bridge through internal/driver, and nsgotest's isolated in-memory store through core.Scope.CloudStore.
-	{"cloud", []string{"core", "internal/driver", "internal/platform/objcblock"}},
-	// Desktop in-process native extensions load versioned C-ABI shared libraries through purego (macOS/Linux) and syscall (Windows), scheduling host callbacks on core.Scope.
-	{"nativeext", []string{"core"}},
+	// Cloud storage reaches Apple's Foundation/iCloud APIs through apple/ffi and objcblock, Android's Play Games runtime bridge through internal/driver, and nsgotest's isolated in-memory store through core.Scope.CloudStore.
+	{"cloud", []string{"core", "internal/driver", "internal/platform/apple/ffi", "internal/platform/objcblock"}},
+	// Desktop in-process native extensions load versioned C-ABI shared libraries, calling them and taking their calls through each platform's ffi package, scheduling host callbacks on core.Scope.
+	{"nativeext", []string{"core", "internal/platform/apple/ffi", "internal/platform/linux/ffi", "internal/platform/windows/ffi"}},
 	{"internal/mimeinfo", nil},
 	// Decoder-only Brotli subset for WOFF2 fonts, using the standard library alone so runtime packages never import net/http through upstream brotli.
 	{"internal/brotli", nil},
 	// The shortcut stroke splitter the runtime, the nsgo tool and the terminal share is the standard library's alone.
 	{"internal/keystroke", nil},
 	{"internal/logging", nil},
-	{"internal/filelock", nil},
+	{"internal/filelock/ffi", nil},
+	{"internal/filelock", []string{"internal/filelock/ffi"}},
 	// Color space conversions are arithmetic on the standard library alone.
 	{"internal/colorspace", nil},
 	{"internal/appstartup", nil},
@@ -114,20 +116,20 @@ var layers = []struct {
 	{"internal/platform/finger", []string{"internal/driver"}},
 	{"internal/platform/fontfile", []string{"internal/driver"}},
 	{"internal/platform/hover", []string{"internal/driver"}},
-	{"internal/platform/icu", []string{"internal/driver", "internal/platform/linux/ffi"}},
+	{"internal/platform/icu", []string{"internal/driver", "internal/platform/linux/ffi", "internal/platform/windows/ffi"}},
 	{"internal/platform/imagedecode", []string{"internal/driver", "internal/platform/svgdecode"}},
 	{"internal/platform/svgdecode", []string{"internal/driver"}},
-	{"internal/platform/imageload", []string{"internal/driver"}},
+	{"internal/platform/imageload", []string{"internal/driver", "internal/platform/windows/ffi"}},
 	{"internal/platform/raster", []string{"internal/driver", "internal/platform/imageload", "internal/platform/svgdecode"}},
 	{"internal/platform/raster/gofallback", []string{"internal/driver", "internal/platform/imageload", "internal/platform/imagedecode", "internal/platform/picked", "internal/platform/raster"}},
-	{"internal/platform/knownfolder", nil},
+	{"internal/platform/knownfolder", []string{"internal/platform/windows/ffi"}},
 	{"internal/platform/loopback", []string{"internal/driver"}},
 	{"internal/platform/menuspeech", nil},
 	{"internal/platform/menutext", []string{"internal/driver", "desktop/locales"}},
 	{"internal/platform/objcblock", []string{"internal/platform/apple/ffi"}},
 	{"internal/platform/pcmoutput", []string{"internal/driver"}},
 	{"internal/platform/webpcm", nil},
-	{"internal/platform/perfhud", []string{"internal/driver", "internal/engine", "internal/platform/apple"}},
+	{"internal/platform/perfhud", []string{"internal/driver", "internal/engine", "internal/platform/apple", "internal/platform/windows/ffi"}},
 	{"internal/platform/picked", []string{"internal/driver"}},
 	{"internal/platform/privacy", []string{"internal/driver", "internal/platform/apple/ffi", "internal/platform/objcblock"}},
 	{"internal/platform/queue", []string{"internal/driver"}},
@@ -173,6 +175,9 @@ var layers = []struct {
 	{"internal/purego/", []string{"internal/purego/"}},
 	// Android arm64's terminal binding reaches bionic through internal/purego until upstream purego ships cgo-free Android support.
 	{"base/terminal/internal/vt", []string{"base/", "internal/purego"}},
+	// libghostty-vt's c0 declarations, which serve every desktop platform, and Windows' pseudo-console through the backend's declarations.
+	{"base/terminal/internal/vt/ffi", nil},
+	{"base/terminal/internal/pty", []string{"base/", "internal/platform/windows/ffi"}},
 	// The terminal reads core's shortcut names with the runtime's stroke splitter.
 	{"base/terminal", []string{"core", "base/", "i18n", "internal/colorspace", "internal/keystroke"}},
 	{"base/", []string{"core", "base/", "i18n", "internal/colorspace"}},
@@ -184,9 +189,9 @@ var layers = []struct {
 	{"audio/stream", []string{"audio"}},
 	{"audio/sequence", nil},
 	// Full-duplex voice I/O reaches Apple VoiceProcessingIO/CoreAudio, Windows WASAPI, Linux GStreamer/PulseAudio, Web AudioWorklet, Android's VoiceSession over internal/driver, iOS's audio session, Apple privacy checks, and nsgotest's per-app fake.
-	{"audio/voice", []string{"core", "internal/audiosession", "internal/driver", "internal/platform/objcblock", "internal/platform/privacy"}},
+	{"audio/voice", []string{"core", "internal/audiosession", "internal/driver", "internal/platform/apple/ffi", "internal/platform/linux/ffi", "internal/platform/objcblock", "internal/platform/privacy", "internal/platform/windows/ffi"}},
 	// Gamepads reach GameController on Apple (with objcblock), XInput on Windows, evdev on Linux, navigator.getGamepads on the web, and the driver's bridge on Android and nsgotest.
-	{"gamepad", []string{"core", "internal/driver", "internal/platform/objcblock"}},
+	{"gamepad", []string{"core", "internal/driver", "internal/platform/apple/ffi", "internal/platform/objcblock", "internal/platform/windows/ffi"}},
 	// Apps calling Apple frameworks NSGo does not wrap get the backends' own block bridge, main-thread queue and autorelease pools, forwarded rather than copied.
 	{"apple", []string{"internal/platform/apple", "internal/platform/objcblock"}},
 	// The headless GPU link imports the host's backend for its init alone, which sets driver.GPUHeadlessHost and starts nothing.
@@ -214,7 +219,7 @@ var layers = []struct {
 	{"project", []string{"targets", "updater/updatekey"}},
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
-	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
+	{"cmd/nsgo/shareextension", []string{"internal/platform/apple/ffi", "internal/platform/objcblock", "internal/platform/shareinbox"}},
 	{"cmd/", []string{"cmd/", "internal/cldr", "internal/icumsg", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/filelock", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "internal/updatemanifest", "internal/updatepatch", "updater/updatekey"}},
 	{"tools/", []string{"core"}},
 }
@@ -236,9 +241,10 @@ var platformShared = []string{
 var owned = map[string][]string{
 	"github.com/andybalholm/brotli": {"cmd/"},
 	"github.com/gdamore/tcell/v3":   {"internal/platform/tui"},
-	// c0's runtime is a platform's ffi package's alone, where its
-	// declarations live (docs/architecture/pure-go-ffi.md, c0 bindings).
-	"ekesti.dev/c0": {"internal/platform/apple/ffi", "internal/platform/linux/ffi", "internal/platform/windows/ffi"},
+	// c0's runtime is an ffi package's alone, where its declarations live:
+	// a platform's, or a sibling's whose importer may not import the
+	// platform's (docs/architecture/pure-go-ffi.md, c0 bindings).
+	"ekesti.dev/c0": {"base/terminal/internal/vt/ffi", "internal/filelock/ffi", "internal/platform/apple/ffi", "internal/platform/linux/ffi", "internal/platform/windows/ffi"},
 }
 
 // portable lists the packages that build unchanged for every target: no

@@ -865,14 +865,16 @@ func (t *Terminal) Activity() uint64 {
 
 func clamp16(v int) int { return max(1, min(v, 0xFFFF)) }
 
-// The callbacks of every terminal, made once: purego's are never freed.
+// The callbacks of every terminal, made once: each is one callback of package
+// ffi, which a second would point elsewhere, and Android's purego never frees
+// its own.
 var (
 	cbWritePTY, cbBell, cbTitleChanged, cbPwdChanged, cbRenderHold, cbClipboardWrite, cbClipboardRead, cbSize,
 	cbColorScheme, cbDeviceAttributes, cbDesktopNotification, cbProgressReport, cbSemanticPrompt, cbNoRead uintptr
 )
 
 func makeCallbacks() {
-	cbSemanticPrompt = newCallback("viii", func(_, id, req uintptr) uintptr {
+	cbSemanticPrompt = newCallback("semantic-prompt", "viii", func(_, id, req uintptr) uintptr {
 		if t := terminalOf(id); t != nil && req != 0 {
 			sp := foreignValue[semanticPrompt](req)
 			kind := SemanticPromptKind(sp.kind)
@@ -892,8 +894,8 @@ func makeCallbacks() {
 	})
 	// A GhosttyMimeReader for PasteEvent, which the library never calls
 	// (it reads nothing for an event); it gives no data if it did.
-	cbNoRead = newCallback("mime-reader", func(_, _, _, _, _ uintptr) uintptr { return 0 })
-	cbWritePTY = newCallback("viiii", func(_, id, data, n uintptr) uintptr {
+	cbNoRead = newCallback("no-read", "mime-reader", func(_, _, _, _, _ uintptr) uintptr { return 0 })
+	cbWritePTY = newCallback("write-pty", "viiii", func(_, id, data, n uintptr) uintptr {
 		if t := terminalOf(id); t != nil && t.effects.WritePTY != nil && n > 0 {
 			p := foreignBytes(data, n)
 			if d := t.deferred; d != nil {
@@ -918,7 +920,7 @@ func makeCallbacks() {
 		}
 		return 0
 	})
-	cbClipboardRead = newCallback("viii", func(_, id, req uintptr) uintptr {
+	cbClipboardRead = newCallback("clipboard-read", "viii", func(_, id, req uintptr) uintptr {
 		r := foreignValue[clipboardRead](req)
 		t := terminalOf(id)
 		if t == nil || t.effects.ClipboardRead == nil {
@@ -977,31 +979,31 @@ func makeCallbacks() {
 		}
 		return 0
 	})
-	cbBell = newCallback("vii", func(_, id uintptr) uintptr {
+	cbBell = newCallback("bell", "vii", func(_, id uintptr) uintptr {
 		if t := terminalOf(id); t != nil && t.effects.Bell != nil {
 			t.effects.Bell()
 		}
 		return 0
 	})
-	cbTitleChanged = newCallback("vii", func(_, id uintptr) uintptr {
+	cbTitleChanged = newCallback("title-changed", "vii", func(_, id uintptr) uintptr {
 		if t := terminalOf(id); t != nil && t.effects.TitleChanged != nil {
 			t.effects.TitleChanged()
 		}
 		return 0
 	})
-	cbPwdChanged = newCallback("vii", func(_, id uintptr) uintptr {
+	cbPwdChanged = newCallback("pwd-changed", "vii", func(_, id uintptr) uintptr {
 		if t := terminalOf(id); t != nil && t.effects.PwdChanged != nil {
 			t.effects.PwdChanged()
 		}
 		return 0
 	})
-	cbRenderHold = newCallback("viii", func(_, id, held uintptr) uintptr {
+	cbRenderHold = newCallback("render-hold", "viii", func(_, id, held uintptr) uintptr {
 		if t := terminalOf(id); t != nil && t.effects.RenderHold != nil {
 			t.effects.RenderHold(cbool(held))
 		}
 		return 0
 	})
-	cbClipboardWrite = newCallback("viii", func(_, id, req uintptr) uintptr {
+	cbClipboardWrite = newCallback("clipboard-write", "viii", func(_, id, req uintptr) uintptr {
 		w := foreignValue[clipboardWrite](req)
 		reply := clipboardWriteReply{size: unsafe.Sizeof(clipboardWriteReply{}), result: 1} // denied
 		t := terminalOf(id)
@@ -1025,7 +1027,7 @@ func makeCallbacks() {
 		call(w.reply, req, uintptr(unsafe.Pointer(&reply)))
 		return 0
 	})
-	cbSize = newCallback("iiii", func(_, id, out uintptr) uintptr {
+	cbSize = newCallback("size", "iiii", func(_, id, out uintptr) uintptr {
 		t := terminalOf(id)
 		if t == nil || t.effects.Size == nil {
 			return 0
@@ -1034,7 +1036,7 @@ func makeCallbacks() {
 		foreignWrite(out, sizeReport{rows: uint16(clamp16(rows)), columns: uint16(clamp16(cols)), cellWidth: uint32(max(cw, 1)), cellHeight: uint32(max(ch, 1))})
 		return 1
 	})
-	cbColorScheme = newCallback("iiii", func(_, id, out uintptr) uintptr {
+	cbColorScheme = newCallback("color-scheme", "iiii", func(_, id, out uintptr) uintptr {
 		t := terminalOf(id)
 		if t == nil || t.effects.Dark == nil {
 			return 0
@@ -1046,7 +1048,7 @@ func makeCallbacks() {
 		foreignWrite(out, v)
 		return 1
 	})
-	cbDeviceAttributes = newCallback("iiii", func(_, id, out uintptr) uintptr {
+	cbDeviceAttributes = newCallback("device-attributes", "iiii", func(_, id, out uintptr) uintptr {
 		// As Ghostty answers: a VT220 with ANSI colors (DA1), of type 1
 		// and version 10 (DA2).
 		da := deviceAttributes{conformance: 62, numFeatures: 1, deviceType: 1, firmware: 10}
@@ -1054,14 +1056,14 @@ func makeCallbacks() {
 		foreignWrite(out, da)
 		return 1
 	})
-	cbDesktopNotification = newCallback("viii", func(_, id, req uintptr) uintptr {
+	cbDesktopNotification = newCallback("desktop-notification", "viii", func(_, id, req uintptr) uintptr {
 		if t := terminalOf(id); t != nil && t.effects.Notify != nil {
 			n := foreignValue[desktopNotification](req)
 			t.effects.Notify(goString(n.title.ptr, n.title.len), goString(n.body.ptr, n.body.len))
 		}
 		return 0
 	})
-	cbProgressReport = newCallback("viii", func(_, id, req uintptr) uintptr {
+	cbProgressReport = newCallback("progress-report", "viii", func(_, id, req uintptr) uintptr {
 		if t := terminalOf(id); t != nil && t.effects.Progress != nil {
 			p := foreignValue[progressReport](req)
 			t.effects.Progress(int(p.state), int(p.progress))

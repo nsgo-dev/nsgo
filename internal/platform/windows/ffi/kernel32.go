@@ -82,6 +82,20 @@ type kernel32Kernel interface {
 	WaitForSingleObject(stopEvt uintptr, pollMs uintptr) uintptr
 	//c0:fn procLstrlenW.Addr()
 	LstrlenW(lParam uintptr) uintptr
+	//c0:fn procGetVolumePathNameW.Addr()
+	GetVolumePathNameW(path *uint16, root *uint16, size uintptr) uintptr
+	//c0:fn procGetDriveTypeW.Addr()
+	GetDriveTypeW(root *uint16) uintptr
+	//c0:fn procK32GetProcessMemoryInfo.Addr()
+	K32GetProcessMemoryInfo(process uintptr, counters unsafe.Pointer, size uintptr) uintptr
+	//c0:fn ProcCreatePseudoConsole.Addr()
+	CreatePseudoConsole(size uintptr, in uintptr, out uintptr, flags uintptr, console *uintptr) uintptr
+	//c0:fn procResizePseudoConsole.Addr()
+	ResizePseudoConsole(console uintptr, size uintptr) uintptr
+	//c0:fn procClosePseudoConsole.Addr()
+	ClosePseudoConsole(console uintptr)
+	//c0:fn procDeleteProcThreadAttributeList.Addr()
+	DeleteProcThreadAttributeList(list *byte)
 }
 
 // Leaves: kernel32's synchronization, memory, time, file, pipe and process functions run no application code on the calling thread; a wait blocks it, which a frame on the stack survives. Their last error is returned after their result.
@@ -122,4 +136,17 @@ type kernel32KernelErrno interface {
 	ReadFile(pipe uintptr, dst *byte, a2 uintptr, read *uint32, a4 uintptr) uintptr
 	//c0:fn procWriteFile.Addr()
 	WriteFile(h uintptr, data *byte, a2 uintptr, written *uint32, a4 uintptr) uintptr
+	//c0:fn procInitializeProcThreadAttributeList.Addr()
+	InitializeProcThreadAttributeList(list *byte, count uintptr, flags uintptr, size *uintptr) uintptr
+	//c0:fn procUpdateProcThreadAttribute.Addr()
+	UpdateProcThreadAttribute(list *byte, flags uintptr, attribute uintptr, value uintptr, size uintptr, previous uintptr, returnSize uintptr) uintptr
+}
+
+// Loading a library reenters: it runs the library's DllMain, which may run
+// any code. Its last error is returned after its result.
+//
+//c0:c errno
+type kernel32Loads interface {
+	//c0:fn procLoadLibraryExW.Addr()
+	LoadLibraryExW(name *uint16, file uintptr, flags uintptr) uintptr
 }

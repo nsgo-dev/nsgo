@@ -10,6 +10,7 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -17,27 +18,27 @@ import (
 func inspect() string {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	pool := objc.ID(apple.Class("NSAutoreleasePool")).Send(objc.RegisterName("new"))
-	defer pool.Send(objc.RegisterName("drain"))
+	pool := ffi.GetID(objc.ID(apple.Class("NSAutoreleasePool")), ffi.RegisterName("new"))
+	defer ffi.Send(pool, ffi.RegisterName("drain"))
 	apple.WatchNotifications()
-	center := objc.ID(apple.Class("UNUserNotificationCenter")).Send(objc.RegisterName("currentNotificationCenter"))
+	center := ffi.GetID(objc.ID(apple.Class("UNUserNotificationCenter")), ffi.RegisterName("currentNotificationCenter"))
 	var lines []string
 	for _, kind := range []string{"pending", "delivered"} {
 		result := make(chan []string, 1)
 		callback := objcblock.New(func(_ objc.Block, items objc.ID) {
 			var entries []string
-			for i := uint(0); i < objc.Send[uint](items, objc.RegisterName("count")); i++ {
-				item := items.Send(objc.RegisterName("objectAtIndex:"), i)
+			for i := uint(0); i < ffi.GetUint(items, ffi.RegisterName("count")); i++ {
+				item := ffi.GetIDOfUint(items, ffi.RegisterName("objectAtIndex:"), i)
 				request := item
 				if kind == "delivered" {
-					request = item.Send(objc.RegisterName("request"))
+					request = ffi.GetID(item, ffi.RegisterName("request"))
 				}
-				id := apple.GoString(request.Send(objc.RegisterName("identifier")))
-				content := request.Send(objc.RegisterName("content"))
-				title := apple.GoString(content.Send(objc.RegisterName("title")))
+				id := apple.GoString(ffi.GetID(request, ffi.RegisterName("identifier")))
+				content := ffi.GetID(request, ffi.RegisterName("content"))
+				title := apple.GoString(ffi.GetID(content, ffi.RegisterName("title")))
 				sound := "none"
-				if s := content.Send(objc.RegisterName("sound")); s != 0 {
-					sound = apple.GoString(s.Send(objc.RegisterName("description")))
+				if s := ffi.GetID(content, ffi.RegisterName("sound")); s != 0 {
+					sound = apple.GoString(ffi.GetID(s, ffi.RegisterName("description")))
 				}
 				entries = append(entries, fmt.Sprintf("%s %s %q sound %s", kind, id, title, sound))
 			}
@@ -47,8 +48,8 @@ func inspect() string {
 		if kind == "delivered" {
 			method = "getDeliveredNotificationsWithCompletionHandler:"
 		}
-		center.Send(objc.RegisterName(method), callback)
-		callback.Release()
+		ffi.SendBlock(center, ffi.RegisterName(method), callback)
+		ffi.BlockRelease(callback)
 		select {
 		case entries := <-result:
 			lines = append(lines, entries...)

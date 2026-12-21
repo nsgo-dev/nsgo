@@ -4292,3 +4292,269 @@ func PointerTestGlobalRemoved(fn func(uintptr, uintptr, uint32)) uintptr {
 	pointerTestGlobalRemovedFn = fn
 	return pointerTestGlobalRemovedCBAddr()
 }
+
+var nativeExtLogFn func(uintptr, uintptr, uintptr, uintptr) uintptr
+
+//c0:callback conv=c target=nativeExtLog
+type nativeExtLogCB func(host, level, msg, n uintptr) uintptr
+
+func nativeExtLog(host, level, msg, n uintptr) uintptr { return nativeExtLogFn(host, level, msg, n) }
+
+// NativeExtLog makes fn what its callback calls, the native extension host's
+// entry package nativeext gives the extensions it loads, and returns the
+// callback's address.
+func NativeExtLog(fn func(uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
+	nativeExtLogFn = fn
+	return nativeExtLogCBAddr()
+}
+
+var nativeExtPostEngineFn func(uintptr, uintptr, uintptr, uintptr) uintptr
+
+//c0:callback conv=c target=nativeExtPostEngine
+type nativeExtPostEngineCB func(host, task, data, outID uintptr) uintptr
+
+func nativeExtPostEngine(host, task, data, outID uintptr) uintptr {
+	return nativeExtPostEngineFn(host, task, data, outID)
+}
+
+// NativeExtPostEngine makes fn what its callback calls, the native extension host's
+// entry package nativeext gives the extensions it loads, and returns the
+// callback's address.
+func NativeExtPostEngine(fn func(uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
+	nativeExtPostEngineFn = fn
+	return nativeExtPostEngineCBAddr()
+}
+
+var nativeExtCancelTaskFn func(uintptr, uintptr) uintptr
+
+//c0:callback conv=c target=nativeExtCancelTask
+type nativeExtCancelTaskCB func(host, id uintptr) uintptr
+
+func nativeExtCancelTask(host, id uintptr) uintptr { return nativeExtCancelTaskFn(host, id) }
+
+// NativeExtCancelTask makes fn what its callback calls, the native extension host's
+// entry package nativeext gives the extensions it loads, and returns the
+// callback's address.
+func NativeExtCancelTask(fn func(uintptr, uintptr) uintptr) uintptr {
+	nativeExtCancelTaskFn = fn
+	return nativeExtCancelTaskCBAddr()
+}
+
+var nativeExtInvokeHostFn func(uintptr, uintptr) uintptr
+
+//c0:callback conv=c target=nativeExtInvokeHost
+type nativeExtInvokeHostCB func(host, request uintptr) uintptr
+
+func nativeExtInvokeHost(host, request uintptr) uintptr { return nativeExtInvokeHostFn(host, request) }
+
+// NativeExtInvokeHost makes fn what its callback calls, the native extension host's
+// entry package nativeext gives the extensions it loads, and returns the
+// callback's address.
+func NativeExtInvokeHost(fn func(uintptr, uintptr) uintptr) uintptr {
+	nativeExtInvokeHostFn = fn
+	return nativeExtInvokeHostCBAddr()
+}
+
+var nativeExtCreateResourceFn func(uintptr, uintptr, uintptr, uintptr, uintptr) uintptr
+
+//c0:callback conv=c target=nativeExtCreateResource
+type nativeExtCreateResourceCB func(host, kind, release, data, outHandle uintptr) uintptr
+
+func nativeExtCreateResource(host, kind, release, data, outHandle uintptr) uintptr {
+	return nativeExtCreateResourceFn(host, kind, release, data, outHandle)
+}
+
+// NativeExtCreateResource makes fn what its callback calls, the native extension host's
+// entry package nativeext gives the extensions it loads, and returns the
+// callback's address.
+func NativeExtCreateResource(fn func(uintptr, uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
+	nativeExtCreateResourceFn = fn
+	return nativeExtCreateResourceCBAddr()
+}
+
+var nativeExtReleaseHandleFn func(uintptr, uintptr) uintptr
+
+//c0:callback conv=c target=nativeExtReleaseHandle
+type nativeExtReleaseHandleCB func(host, handle uintptr) uintptr
+
+func nativeExtReleaseHandle(host, handle uintptr) uintptr {
+	return nativeExtReleaseHandleFn(host, handle)
+}
+
+// NativeExtReleaseHandle makes fn what its callback calls, the native extension host's
+// entry package nativeext gives the extensions it loads, and returns the
+// callback's address.
+func NativeExtReleaseHandle(fn func(uintptr, uintptr) uintptr) uintptr {
+	nativeExtReleaseHandleFn = fn
+	return nativeExtReleaseHandleCBAddr()
+}
+
+var voicePulseNotifyFn func(uintptr, uintptr)
+
+//c0:callback conv=c target=voicePulseNotify
+type voicePulseNotifyCB func(c uintptr, mainloop uintptr)
+
+func voicePulseNotify(c uintptr, mainloop uintptr) { voicePulseNotifyFn(c, mainloop) }
+
+// VoicePulseNotify makes fn what its callback calls, the PulseAudio state callback with which package voice wakes its main loop, and returns the
+// callback's address.
+func VoicePulseNotify(fn func(uintptr, uintptr)) uintptr {
+	voicePulseNotifyFn = fn
+	return voicePulseNotifyCBAddr()
+}
+
+var voicePulseIOFn func(uintptr, uintptr, uintptr)
+
+//c0:callback conv=c target=voicePulseIO
+type voicePulseIOCB func(s uintptr, n uintptr, mainloop uintptr)
+
+func voicePulseIO(s uintptr, n uintptr, mainloop uintptr) { voicePulseIOFn(s, n, mainloop) }
+
+// VoicePulseIO makes fn what its callback calls, the PulseAudio stream callback with which package voice wakes its main loop, and returns the
+// callback's address.
+func VoicePulseIO(fn func(uintptr, uintptr, uintptr)) uintptr {
+	voicePulseIOFn = fn
+	return voicePulseIOCBAddr()
+}
+
+var voicePulseDeviceFn func(uintptr, unsafe.Pointer, int32, uintptr)
+
+//c0:callback conv=c target=voicePulseDevice
+type voicePulseDeviceCB func(c uintptr, info unsafe.Pointer, eol int32, id uintptr)
+
+func voicePulseDevice(c uintptr, info unsafe.Pointer, eol int32, id uintptr) {
+	voicePulseDeviceFn(c, info, eol, id)
+}
+
+// VoicePulseDevice makes fn what its callback calls, the PulseAudio device list callback with which package voice checks the devices it is given, and returns the
+// callback's address.
+func VoicePulseDevice(fn func(uintptr, unsafe.Pointer, int32, uintptr)) uintptr {
+	voicePulseDeviceFn = fn
+	return voicePulseDeviceCBAddr()
+}
+
+var voicePulseSubscribeFn func(uintptr, uint32, uint32, uintptr)
+
+//c0:callback conv=c target=voicePulseSubscribe
+type voicePulseSubscribeCB func(c uintptr, event uint32, index uint32, id uintptr)
+
+func voicePulseSubscribe(c uintptr, event uint32, index uint32, id uintptr) {
+	voicePulseSubscribeFn(c, event, index, id)
+}
+
+// VoicePulseSubscribe makes fn what its callback calls, the PulseAudio subscription callback with which package voice follows route changes, and returns the
+// callback's address.
+func VoicePulseSubscribe(fn func(uintptr, uint32, uint32, uintptr)) uintptr {
+	voicePulseSubscribeFn = fn
+	return voicePulseSubscribeCBAddr()
+}
+
+var microphonePulseNotifyFn func(uintptr, uintptr)
+
+//c0:callback conv=c target=microphonePulseNotify
+type microphonePulseNotifyCB func(c uintptr, mainloop uintptr)
+
+func microphonePulseNotify(c uintptr, mainloop uintptr) { microphonePulseNotifyFn(c, mainloop) }
+
+// MicrophonePulseNotify makes fn what its callback calls, the PulseAudio state callback with which package microphone wakes its main loop, and returns the
+// callback's address.
+func MicrophonePulseNotify(fn func(uintptr, uintptr)) uintptr {
+	microphonePulseNotifyFn = fn
+	return microphonePulseNotifyCBAddr()
+}
+
+var microphonePulseReadFn func(uintptr, uintptr, uintptr)
+
+//c0:callback conv=c target=microphonePulseRead
+type microphonePulseReadCB func(s uintptr, n uintptr, mainloop uintptr)
+
+func microphonePulseRead(s uintptr, n uintptr, mainloop uintptr) {
+	microphonePulseReadFn(s, n, mainloop)
+}
+
+// MicrophonePulseRead makes fn what its callback calls, the PulseAudio read callback with which package microphone wakes its main loop, and returns the
+// callback's address.
+func MicrophonePulseRead(fn func(uintptr, uintptr, uintptr)) uintptr {
+	microphonePulseReadFn = fn
+	return microphonePulseReadCBAddr()
+}
+
+var microphonePulseServerInfoFn func(uintptr, unsafe.Pointer, uintptr)
+
+//c0:callback conv=c target=microphonePulseServerInfo
+type microphonePulseServerInfoCB func(c uintptr, info unsafe.Pointer, id uintptr)
+
+func microphonePulseServerInfo(c uintptr, info unsafe.Pointer, id uintptr) {
+	microphonePulseServerInfoFn(c, info, id)
+}
+
+// MicrophonePulseServerInfo makes fn what its callback calls, the PulseAudio server information callback with which package microphone finds the default source, and returns the
+// callback's address.
+func MicrophonePulseServerInfo(fn func(uintptr, unsafe.Pointer, uintptr)) uintptr {
+	microphonePulseServerInfoFn = fn
+	return microphonePulseServerInfoCBAddr()
+}
+
+var microphonePulseSourceFn func(uintptr, unsafe.Pointer, int32, uintptr)
+
+//c0:callback conv=c target=microphonePulseSource
+type microphonePulseSourceCB func(c uintptr, info unsafe.Pointer, eol int32, id uintptr)
+
+func microphonePulseSource(c uintptr, info unsafe.Pointer, eol int32, id uintptr) {
+	microphonePulseSourceFn(c, info, eol, id)
+}
+
+// MicrophonePulseSource makes fn what its callback calls, the PulseAudio source list callback with which package microphone lists its devices, and returns the
+// callback's address.
+func MicrophonePulseSource(fn func(uintptr, unsafe.Pointer, int32, uintptr)) uintptr {
+	microphonePulseSourceFn = fn
+	return microphonePulseSourceCBAddr()
+}
+
+var microphonePulseSubscribeFn func(uintptr, uint32, uint32, uintptr)
+
+//c0:callback conv=c target=microphonePulseSubscribe
+type microphonePulseSubscribeCB func(c uintptr, event uint32, index uint32, id uintptr)
+
+func microphonePulseSubscribe(c uintptr, event uint32, index uint32, id uintptr) {
+	microphonePulseSubscribeFn(c, event, index, id)
+}
+
+// MicrophonePulseSubscribe makes fn what its callback calls, the PulseAudio subscription callback with which package microphone follows its devices, and returns the
+// callback's address.
+func MicrophonePulseSubscribe(fn func(uintptr, uint32, uint32, uintptr)) uintptr {
+	microphonePulseSubscribeFn = fn
+	return microphonePulseSubscribeCBAddr()
+}
+
+var cameraPortalResponseFn func(uintptr, uintptr, uintptr, uintptr, uintptr, uintptr, uintptr)
+
+//c0:callback conv=c target=cameraPortalResponse
+type cameraPortalResponseCB func(conn uintptr, sender uintptr, path uintptr, iface uintptr, signal uintptr, params uintptr, data uintptr)
+
+func cameraPortalResponse(conn uintptr, sender uintptr, path uintptr, iface uintptr, signal uintptr, params uintptr, data uintptr) {
+	cameraPortalResponseFn(conn, sender, path, iface, signal, params, data)
+}
+
+// CameraPortalResponse makes fn what its callback calls, the portal Response signal callback with which package camera learns the user's answer, and returns the
+// callback's address.
+func CameraPortalResponse(fn func(uintptr, uintptr, uintptr, uintptr, uintptr, uintptr, uintptr)) uintptr {
+	cameraPortalResponseFn = fn
+	return cameraPortalResponseCBAddr()
+}
+
+var screenCapturePortalSignalFn func(uintptr, uintptr, uintptr, uintptr, uintptr, uintptr, uintptr)
+
+//c0:callback conv=c target=screenCapturePortalSignal
+type screenCapturePortalSignalCB func(conn uintptr, sender uintptr, path uintptr, iface uintptr, signal uintptr, params uintptr, data uintptr)
+
+func screenCapturePortalSignal(conn uintptr, sender uintptr, path uintptr, iface uintptr, signal uintptr, params uintptr, data uintptr) {
+	screenCapturePortalSignalFn(conn, sender, path, iface, signal, params, data)
+}
+
+// ScreenCapturePortalSignal makes fn what its callback calls, the portal signal callback with which package screencapture follows its ScreenCast session, and returns the
+// callback's address.
+func ScreenCapturePortalSignal(fn func(uintptr, uintptr, uintptr, uintptr, uintptr, uintptr, uintptr)) uintptr {
+	screenCapturePortalSignalFn = fn
+	return screenCapturePortalSignalCBAddr()
+}

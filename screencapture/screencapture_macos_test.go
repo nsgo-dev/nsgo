@@ -9,40 +9,31 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
-)
-
-var (
-	testCVOnce         sync.Once
-	testCVBufferCreate func(uintptr, int, int, uint32, uintptr, *uintptr) int32
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func createTestBGRAPixelBuffer(t *testing.T, w, h int, b, g, r, a byte) uintptr {
 	t.Helper()
-	testCVOnce.Do(func() {
-		cv, err := purego.Dlopen("/System/Library/Frameworks/CoreVideo.framework/CoreVideo", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
-			t.Fatalf("dlopen CoreVideo: %v", err)
-		}
-		purego.RegisterLibFunc(&testCVBufferCreate, cv, "CVPixelBufferCreate")
-	})
+	if !ffi.LoadCoreVideo() {
+		t.Fatal("cannot load CoreVideo")
+	}
 	var pb uintptr
-	if status := testCVBufferCreate(0, w, h, pixelFormatBGRA, 0, &pb); status != 0 || pb == 0 {
+	if status := ffi.CVPixelBufferCreate(0, w, h, pixelFormatBGRA, 0, &pb); status != 0 || pb == 0 {
 		t.Fatalf("CVPixelBufferCreate(%dx%d) status=%d pb=%#x", w, h, status, pb)
 	}
-	if status := mac.cvPixelLock(pb, 0); status != 0 {
-		mac.cfRelease(pb)
+	if status := ffi.CVPixelBufferLockBaseAddress(pb, 0); status != 0 {
+		ffi.Release(pb)
 		t.Fatalf("CVPixelBufferLockBaseAddress status=%d", status)
 	}
-	base := mac.cvPixelBase(pb)
-	rowBytes := int(mac.cvPixelRow(pb))
+	address := ffi.CVPixelBufferGetBaseAddress(pb)
+	base := *(*unsafe.Pointer)(unsafe.Pointer(&address))
+	rowBytes := int(ffi.CVPixelBufferGetBytesPerRow(pb))
 	buf := unsafe.Slice((*byte)(base), rowBytes*h)
 	for y := range h {
 		row := buf[y*rowBytes : y*rowBytes+w*4]
@@ -54,7 +45,7 @@ func createTestBGRAPixelBuffer(t *testing.T, w, h int, b, g, r, a byte) uintptr 
 			row[off+3] = a
 		}
 	}
-	mac.cvPixelUnlock(pb, 0)
+	ffi.CVPixelBufferUnlockBaseAddress(pb, 0)
 	return pb
 }
 
@@ -66,19 +57,19 @@ func inspectPlayableAsset(t *testing.T, path string) (playable bool, width, heig
 		t.Fatal("mac frameworks failed to load")
 	}
 	withAutoreleasePool(func() {
-		url := objc.ID(objc.GetClass("NSURL")).Send(sel("fileURLWithPath:"), nsString(path))
-		asset := objc.ID(objc.GetClass("AVURLAsset")).Send(sel("assetWithURL:"), url)
+		url := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSURL")), sel("fileURLWithPath:"), ffi.NSString(path))
+		asset := ffi.GetIDOfID(objc.ID(ffi.GetClass("AVURLAsset")), sel("assetWithURL:"), url)
 		if asset == 0 {
 			t.Fatalf("AVURLAsset assetWithURL:%q returned nil", path)
 		}
-		playable = objc.Send[bool](asset, sel("isPlayable"))
-		dur = objc.Send[cmTime](asset, sel("duration")).duration()
-		tracks := asset.Send(sel("tracksWithMediaType:"), mac.avMediaTypeVideo)
-		if objc.Send[uint](tracks, sel("count")) == 0 {
+		playable = ffi.GetBool(asset, sel("isPlayable"))
+		dur = cmDuration(ffi.GetCMTime(asset, sel("duration")))
+		tracks := ffi.GetIDOfID(asset, sel("tracksWithMediaType:"), mac.avMediaTypeVideo)
+		if ffi.GetUint(tracks, sel("count")) == 0 {
 			t.Fatalf("AVURLAsset %q has no video tracks", path)
 		}
-		track := tracks.Send(sel("objectAtIndex:"), uint(0))
-		size := objc.Send[cgSize](track, sel("naturalSize"))
+		track := ffi.GetIDOfUint(tracks, sel("objectAtIndex:"), uint(0))
+		size := ffi.GetSize(track, sel("naturalSize"))
 		width, height = size.Width, size.Height
 	})
 	return playable, width, height, dur
@@ -122,7 +113,7 @@ func TestMacOSVideoWriterH264MP4AndHEVCMOV(t *testing.T) {
 			for i := range frames {
 				pb := createTestBGRAPixelBuffer(t, w, h, byte(i*8), 120, byte(255-i*8), 255)
 				err := writer.appendPixelBuffer(pb, time.Duration(i)*step)
-				mac.cfRelease(pb)
+				ffi.Release(pb)
 				if err != nil {
 					t.Fatalf("appendPixelBuffer(%d): %v", i, err)
 				}
@@ -174,10 +165,10 @@ func TestMacOSVideoWriterSystemInterruptStillPlayable(t *testing.T) {
 	for i := range frames {
 		pb := createTestBGRAPixelBuffer(t, w, h, 40, byte(i*15), 200, 255)
 		if err := writer.appendPixelBuffer(pb, time.Duration(i)*step); err != nil {
-			mac.cfRelease(pb)
+			ffi.Release(pb)
 			t.Fatalf("appendPixelBuffer(%d): %v", i, err)
 		}
-		mac.cfRelease(pb)
+		ffi.Release(pb)
 	}
 	rec, err := writer.finalize(ErrInterrupted)
 	if !errors.Is(err, ErrInterrupted) {
@@ -220,7 +211,7 @@ func TestMacOSVideoWriterRejectsExistingFile(t *testing.T) {
 func forceAVAssetWriterFailed(t *testing.T, w *macVideoWriter) {
 	t.Helper()
 	pb := createTestBGRAPixelBuffer(t, w.width, w.height, 0, 0, 0, 255)
-	defer mac.cfRelease(pb)
+	defer ffi.Release(pb)
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -230,19 +221,19 @@ func forceAVAssetWriterFailed(t *testing.T, w *macVideoWriter) {
 		badPTS := cmTimeNs(max(w.lastPTS/2, time.Millisecond))
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			if objc.Send[int](w.writer, sel("status")) == avAssetWriterStatusFailed {
+			if ffi.GetInt(w.writer, sel("status")) == avAssetWriterStatusFailed {
 				break
 			}
-			if objc.Send[bool](w.input, sel("isReadyForMoreMediaData")) {
-				_ = objc.Send[bool](w.adaptor, sel("appendPixelBuffer:withPresentationTime:"), pb, badPTS)
+			if ffi.GetBool(w.input, sel("isReadyForMoreMediaData")) {
+				_ = ffi.GetBoolOfUintptrCMTime(w.adaptor, sel("appendPixelBuffer:withPresentationTime:"), pb, badPTS)
 			}
-			if objc.Send[int](w.writer, sel("status")) == avAssetWriterStatusFailed {
+			if ffi.GetInt(w.writer, sel("status")) == avAssetWriterStatusFailed {
 				break
 			}
 			time.Sleep(5 * time.Millisecond)
 		}
 	})
-	status := objc.Send[int](w.writer, sel("status"))
+	status := ffi.GetInt(w.writer, sel("status"))
 	if status != avAssetWriterStatusFailed {
 		t.Fatalf("expected AVAssetWriter status %d (Failed), got %d", avAssetWriterStatusFailed, status)
 	}
@@ -285,7 +276,7 @@ func TestMacOSVideoWriterFinalizeAfterFailedStatus(t *testing.T) {
 		for i := range 2 {
 			pb := createTestBGRAPixelBuffer(t, w, h, byte(40+i*40), 100, 200, 255)
 			err := writer.appendPixelBuffer(pb, time.Duration(i)*step)
-			mac.cfRelease(pb)
+			ffi.Release(pb)
 			if err != nil {
 				t.Fatalf("appendPixelBuffer(%d): %v", i, err)
 			}
@@ -336,7 +327,7 @@ func TestMacOSVideoWriterFinalizeAfterFailedStatus(t *testing.T) {
 		// Next append observes Failed status, stores writerErr, and fires onError.
 		pb := createTestBGRAPixelBuffer(t, w, h, 10, 20, 30, 255)
 		appendErr := writer.appendPixelBuffer(pb, 2*step)
-		mac.cfRelease(pb)
+		ffi.Release(pb)
 		if appendErr == nil {
 			t.Fatal("appendPixelBuffer on failed writer returned nil, want error")
 		}
@@ -423,9 +414,9 @@ func TestMacOSVideoWriterFinalizeAfterFailedStatus(t *testing.T) {
 
 		writer.mu.Lock()
 		withAutoreleasePool(func() {
-			writer.writer.Send(sel("cancelWriting"))
+			ffi.Send(writer.writer, sel("cancelWriting"))
 		})
-		status := objc.Send[int](writer.writer, sel("status"))
+		status := ffi.GetInt(writer.writer, sel("status"))
 		writer.mu.Unlock()
 		if status != avAssetWriterStatusCancelled {
 			t.Fatalf("expected AVAssetWriter status %d (Cancelled), got %d", avAssetWriterStatusCancelled, status)
@@ -633,7 +624,7 @@ func TestMacPickerModesAndObserver(t *testing.T) {
 	if got := macPickerModes(SourceWindow); got != scPickerModeWindow {
 		t.Fatalf("macPickerModes(SourceWindow) = %#x", got)
 	}
-	if loadMacFrameworks() && objc.GetClass("SCContentSharingPicker") != 0 && mac.pickerObserverClass == 0 {
+	if loadMacFrameworks() && ffi.GetClass("SCContentSharingPicker") != 0 && mac.pickerObserverClass == 0 {
 		t.Fatal("expected pickerObserverClass to be registered on macOS 14+")
 	}
 }

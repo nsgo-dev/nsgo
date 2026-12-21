@@ -15,6 +15,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -76,24 +77,6 @@ const (
 	winAECSetRenderEndpoint   = 3
 )
 
-var (
-	winOle32                   = syscall.NewLazyDLL("ole32.dll")
-	winCoInitializeEx          = winOle32.NewProc("CoInitializeEx")
-	winCoUninitialize          = winOle32.NewProc("CoUninitialize")
-	winCoCreateInstance        = winOle32.NewProc("CoCreateInstance")
-	winCoTaskMemFree           = winOle32.NewProc("CoTaskMemFree")
-	winKernel32                = syscall.NewLazyDLL("kernel32.dll")
-	winCreateEventW            = winKernel32.NewProc("CreateEventW")
-	winSetEvent                = winKernel32.NewProc("SetEvent")
-	winResetEvent              = winKernel32.NewProc("ResetEvent")
-	winCloseHandle             = winKernel32.NewProc("CloseHandle")
-	winWaitForMultipleObjects  = winKernel32.NewProc("WaitForMultipleObjects")
-	winGetCurrentPkgFamilyName = winKernel32.NewProc("GetCurrentPackageFamilyName")
-	winAvrt                    = syscall.NewLazyDLL("avrt.dll")
-	winAvSetMmThreadCharsW     = winAvrt.NewProc("AvSetMmThreadCharacteristicsW")
-	winAvRevertMmThreadChars   = winAvrt.NewProc("AvRevertMmThreadCharacteristics")
-)
-
 type winGUID struct {
 	a    uint32
 	b, c uint16
@@ -134,8 +117,7 @@ type winCOMObj struct{ vtbl *[32]uintptr }
 func (o *winCOMObj) call(method int, args ...uintptr) uintptr {
 	var buf [10]uintptr
 	all := append(buf[:0], uintptr(unsafe.Pointer(o)))
-	r, _, _ := syscall.SyscallN(o.vtbl[method], append(all, args...)...)
-	return r
+	return ffi.Call(o.vtbl[method], append(all, args...)...)
 }
 
 func (o *winCOMObj) release() {
@@ -201,16 +183,16 @@ func winMicDenied() bool {
 }
 
 func winPackageFamilyName() string {
-	if winGetCurrentPkgFamilyName.Find() != nil {
+	if ffi.ProcGetCurrentPackageFamilyName.Find() != nil {
 		return ""
 	}
 	var n uint32
-	winGetCurrentPkgFamilyName.Call(uintptr(unsafe.Pointer(&n)), 0)
+	ffi.GetCurrentPackageFamilyName(&n, nil)
 	if n == 0 {
 		return ""
 	}
 	buf := make([]uint16, n)
-	if r, _, _ := winGetCurrentPkgFamilyName.Call(uintptr(unsafe.Pointer(&n)), uintptr(unsafe.Pointer(&buf[0]))); r != 0 {
+	if r := ffi.GetCurrentPackageFamilyName(&n, &buf[0]); r != 0 {
 		return ""
 	}
 	return syscall.UTF16ToString(buf)
@@ -253,7 +235,7 @@ func winUTF16ToString(ptr *uint16) string {
 }
 
 func platformSupported() bool {
-	return winOle32.Load() == nil
+	return ffi.ModOle32.Load() == nil
 }
 
 type winCmdKind uint8
@@ -304,20 +286,20 @@ type winVoiceSession struct {
 }
 
 func platformOpen(cfg Config, onInterrupt func(error), onRouteChange func(driver.AudioRouteChange)) (voiceBackend, error) {
-	if err := winOle32.Load(); err != nil {
+	if err := ffi.ModOle32.Load(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	if winMicDenied() {
 		return nil, ErrDenied
 	}
 
-	wakeEv, _, _ := winCreateEventW.Call(0, 0, 0, 0)
-	capEv, _, _ := winCreateEventW.Call(0, 0, 0, 0)
-	renEv, _, _ := winCreateEventW.Call(0, 0, 0, 0)
+	wakeEv, _ := ffi.CreateEventW(0, 0, 0, 0)
+	capEv, _ := ffi.CreateEventW(0, 0, 0, 0)
+	renEv, _ := ffi.CreateEventW(0, 0, 0, 0)
 	if wakeEv == 0 || capEv == 0 || renEv == 0 {
 		for _, h := range []uintptr{wakeEv, capEv, renEv} {
 			if h != 0 {
-				winCloseHandle.Call(h)
+				ffi.CloseHandle(h)
 			}
 		}
 		return nil, fmt.Errorf("%w: CreateEventW failed", ErrUnavailable)
@@ -351,40 +333,34 @@ func (s *winVoiceSession) runWorker(ready chan<- error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer func() {
-		winCloseHandle.Call(s.wakeEvent)
-		winCloseHandle.Call(s.captureEvent)
-		winCloseHandle.Call(s.renderEvent)
+		ffi.CloseHandle(s.wakeEvent)
+		ffi.CloseHandle(s.captureEvent)
+		ffi.CloseHandle(s.renderEvent)
 	}()
 
-	hr, _, _ := winCoInitializeEx.Call(0, winCoinitMultithreaded)
+	hr := ffi.CoInitializeEx(0, winCoinitMultithreaded)
 	comInit := hr == winSOK || hr == winSFalse
 	if !comInit && uint32(hr) != winRPCChangedMode {
 		ready <- mapWinError("CoInitializeEx", hr)
 		return
 	}
 	if comInit {
-		defer winCoUninitialize.Call()
+		defer ffi.CoUninitialize()
 	}
 
 	var mmcss uintptr
-	if winAvSetMmThreadCharsW.Find() == nil {
+	if ffi.ProcAvSetMmThreadCharacteristicsW.Find() == nil {
 		if name, err := syscall.UTF16PtrFromString("Pro Audio"); err == nil {
 			var taskIdx uint32
-			mmcss, _, _ = winAvSetMmThreadCharsW.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&taskIdx)))
+			mmcss = ffi.AvSetMmThreadCharacteristicsW(name, &taskIdx)
 			if mmcss != 0 {
-				defer winAvRevertMmThreadChars.Call(mmcss)
+				defer ffi.AvRevertMmThreadCharacteristics(mmcss)
 			}
 		}
 	}
 
 	var enum *winCOMObj
-	hr, _, _ = winCoCreateInstance.Call(
-		uintptr(unsafe.Pointer(&winCLSIDMMDeviceEnumerator)),
-		0,
-		winClsctxAll,
-		uintptr(unsafe.Pointer(&winIIDMMDeviceEnumerator)),
-		uintptr(unsafe.Pointer(&enum)),
-	)
+	hr = ffi.CoCreateInstance(unsafe.Pointer(&winCLSIDMMDeviceEnumerator), 0, winClsctxAll, unsafe.Pointer(&winIIDMMDeviceEnumerator), unsafe.Pointer(&enum))
 	if winFailed(hr) || enum == nil {
 		ready <- mapWinError("CoCreateInstance(MMDeviceEnumerator)", hr)
 		return
@@ -416,7 +392,7 @@ func (s *winVoiceSession) runWorker(ready chan<- error) {
 		if s.active.Load() {
 			count = 3
 		}
-		wait, _, _ := winWaitForMultipleObjects.Call(count, uintptr(unsafe.Pointer(&handles[0])), 0, 100)
+		wait := ffi.WaitForMultipleObjects(count, &handles[0], 0, 100)
 		if s.handleCommands() {
 			return
 		}
@@ -476,7 +452,7 @@ func (s *winVoiceSession) openEndpoint(flow uint32, deviceID string) (*winCOMObj
 	var idPtr *uint16
 	if hr := dev.call(winDevGetID, uintptr(unsafe.Pointer(&idPtr))); !winFailed(hr) && idPtr != nil {
 		actualID = winUTF16ToString(idPtr)
-		winCoTaskMemFree.Call(uintptr(unsafe.Pointer(idPtr)))
+		ffi.CoTaskMemFree(unsafe.Pointer(idPtr))
 	}
 	return dev, actualID, nil
 }
@@ -686,8 +662,8 @@ func (s *winVoiceSession) startWorker() error {
 		}
 	}
 	s.chunker.reset()
-	winResetEvent.Call(s.captureEvent)
-	winResetEvent.Call(s.renderEvent)
+	ffi.ResetEvent(s.captureEvent)
+	ffi.ResetEvent(s.renderEvent)
 	// Prime the render buffer before starting so playback begins smoothly without an immediate underrun.
 	if err := s.pumpRender(); err != nil {
 		return err
@@ -826,7 +802,7 @@ func (s *winVoiceSession) sendCmd(kind winCmdKind) error {
 	reply := make(chan error, 1)
 	select {
 	case s.cmdCh <- winCmd{kind: kind, reply: reply}:
-		winSetEvent.Call(s.wakeEvent)
+		ffi.SetEvent(s.wakeEvent)
 	case <-s.done:
 		return ErrClosed
 	}
@@ -850,7 +826,7 @@ func (s *winVoiceSession) Close() {
 	reply := make(chan error, 1)
 	select {
 	case s.cmdCh <- winCmd{kind: winCmdClose, reply: reply}:
-		winSetEvent.Call(s.wakeEvent)
+		ffi.SetEvent(s.wakeEvent)
 		select {
 		case <-reply:
 		case <-s.done:
@@ -889,14 +865,22 @@ var (
 func initWinNotifyVtbl() {
 	winNotifyVtblOnce.Do(func() {
 		winNotifyVtbl = [8]uintptr{
-			syscall.NewCallback(winNotifyQI),
-			syscall.NewCallback(winNotifyAddRef),
-			syscall.NewCallback(winNotifyRelease),
-			syscall.NewCallback(winNotifyStateChanged),
-			syscall.NewCallback(winNotifyDeviceAdded),
-			syscall.NewCallback(winNotifyDeviceRemoved),
-			syscall.NewCallback(winNotifyDefaultChanged),
-			winNotifyPropertyChangedSlot(),
+			ffi.VoiceNotifyQueryInterface(func(n, iid unsafe.Pointer, out *unsafe.Pointer) uintptr {
+				return winNotifyQI((*winVoiceNotifier)(n), (*winGUID)(iid), out)
+			}),
+			ffi.VoiceNotifyAddRef(func(n unsafe.Pointer) uintptr { return winNotifyAddRef((*winVoiceNotifier)(n)) }),
+			ffi.VoiceNotifyRelease(func(n unsafe.Pointer) uintptr { return winNotifyRelease((*winVoiceNotifier)(n)) }),
+			ffi.VoiceNotifyDeviceStateChanged(func(n unsafe.Pointer, id *uint16, state uint32) uintptr {
+				return winNotifyStateChanged((*winVoiceNotifier)(n), id, state)
+			}),
+			ffi.VoiceNotifyDeviceAdded(func(n unsafe.Pointer, id *uint16) uintptr { return winNotifyDeviceAdded((*winVoiceNotifier)(n), id) }),
+			ffi.VoiceNotifyDeviceRemoved(func(n unsafe.Pointer, id *uint16) uintptr {
+				return winNotifyDeviceRemoved((*winVoiceNotifier)(n), id)
+			}),
+			ffi.VoiceNotifyDefaultDeviceChanged(func(n unsafe.Pointer, flow, role uint32, id *uint16) uintptr {
+				return winNotifyDefaultChanged((*winVoiceNotifier)(n), flow, role, id)
+			}),
+			ffi.IgnoredPropertyValueChanged(),
 		}
 	})
 }
@@ -983,7 +967,7 @@ func winNotifyDefaultChanged(n *winVoiceNotifier, flow, role uint32, _ *uint16) 
 		}
 		if (flow == winFlowRender && n.owner.cfg.OutputDevice == "") || (flow == winFlowCapture && n.owner.cfg.InputDevice == "") {
 			n.owner.routeSwitched.Store(true)
-			winSetEvent.Call(n.owner.wakeEvent)
+			ffi.SetEvent(n.owner.wakeEvent)
 		}
 	}
 	return winSOK

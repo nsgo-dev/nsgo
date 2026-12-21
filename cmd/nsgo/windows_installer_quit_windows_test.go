@@ -17,6 +17,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestWindowsInstallerQuitsTheAppNative installs, upgrades and uninstalls testdata/installedapp while it runs: the app quits with its handlers run, windows.before_uninstall's command runs before the files go, even when the app is not running and however the command ends, a canceled uninstall does neither, and the login entry goes with the app but not with an upgrade.
@@ -285,11 +287,11 @@ func waitInstallerDialog(t *testing.T, title string, messageBox bool) uintptr {
 func findInstallerDialog(title string, messageBox bool) uintptr {
 	class, text := windows.StringToUTF16Ptr("#32770"), windows.StringToUTF16Ptr(title)
 	for hwnd := uintptr(0); ; {
-		hwnd, _, _ = findWindow.Call(0, hwnd, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(text)))
+		hwnd = nativeCall(findWindow.Addr(), 0, hwnd, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(text)))
 		if hwnd == 0 {
 			return 0
 		}
-		cancel, _, _ := getDlgItem.Call(hwnd, 2) // IDCANCEL
+		cancel := nativeCall(getDlgItem.Addr(), hwnd, 2) // IDCANCEL
 		if (cancel != 0) == messageBox && windows.IsWindowVisible(windows.HWND(hwnd)) {
 			return hwnd
 		}
@@ -297,5 +299,11 @@ func findInstallerDialog(title string, messageBox bool) uintptr {
 }
 
 func postInstallerMessage(hwnd uintptr, message, wparam uintptr) {
-	windows.NewLazySystemDLL("user32.dll").NewProc("PostMessageW").Call(hwnd, message, wparam, 0)
+	nativeCall(windows.NewLazySystemDLL("user32.dll").NewProc("PostMessageW").Addr(), hwnd, message, wparam, 0)
 }
+
+// nativeCall calls fn, found at run time, through c0, keeping the Go
+// memory its pointer arguments point to alive through the call.
+//
+//go:uintptrescapes
+func nativeCall(fn uintptr, args ...uintptr) uintptr { return ffi.Call(fn, args...) }

@@ -12,6 +12,6 @@ func CreateRandomAccessStreamOverStream(stream uintptr, a1 uintptr, iidCoverStre
 }
 
 func GetDpiForMonitor(monitor uintptr, a1 uintptr, dpi *uint32, dpiY *uint32) uintptr {
-	r, _, _ := procGetDpiForMonitor.Call(monitor, a1, uintptr(unsafe.Pointer(dpi)), uintptr(unsafe.Pointer(dpiY)))
+	r, _, _ := ProcGetDpiForMonitor.Call(monitor, a1, uintptr(unsafe.Pointer(dpi)), uintptr(unsafe.Pointer(dpiY)))
 	return r
 }

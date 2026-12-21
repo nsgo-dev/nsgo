@@ -10,7 +10,6 @@ import (
 	"os"
 	"runtime"
 	"strconv"
-	"structs"
 	"sync"
 	"time"
 	"unsafe"
@@ -19,6 +18,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
@@ -35,29 +35,13 @@ const (
 	scShareableStyleWindow = 1
 )
 
-type cgPoint struct {
-	_    structs.HostLayout
-	X, Y float64
-}
+type cgPoint = ffi.CGPoint
 
-type cgSize struct {
-	_             structs.HostLayout
-	Width, Height float64
-}
+type cgSize = ffi.CGSize
 
-type cgRect struct {
-	_      structs.HostLayout
-	Origin cgPoint
-	Size   cgSize
-}
+type cgRect = ffi.CGRect
 
-type cmTime struct {
-	_         structs.HostLayout
-	Value     int64
-	Timescale int32
-	Flags     uint32
-	Epoch     int64
-}
+type cmTime = ffi.CMTime
 
 func cmTimeNs(d time.Duration) cmTime {
 	return cmTime{Value: d.Nanoseconds(), Timescale: int32(time.Second), Flags: 1}
@@ -70,7 +54,7 @@ func cmTimeFPS(fps int) cmTime {
 	return cmTime{Value: 1, Timescale: int32(fps), Flags: 1}
 }
 
-func (t cmTime) duration() time.Duration {
+func cmDuration(t cmTime) time.Duration {
 	const valid, indefinite = 1, 0x10
 	if t.Flags&valid == 0 || t.Flags&indefinite != 0 || t.Timescale == 0 {
 		return 0
@@ -79,49 +63,15 @@ func (t cmTime) duration() time.Duration {
 }
 
 var (
-	selRetain  = objc.RegisterName("retain")
-	selRelease = objc.RegisterName("release")
+	selRetain  = ffi.RegisterName("retain")
+	selRelease = ffi.RegisterName("release")
 )
 
-func sel(name string) objc.SEL { return objc.RegisterName(name) }
+func sel(name string) objc.SEL { return ffi.RegisterName(name) }
 
 var mac struct {
 	once      sync.Once
 	supported bool
-
-	// libobjc & GCD
-	autoreleasePush func() uintptr
-	autoreleasePop  func(uintptr)
-	newQueue        func(string, uintptr) uintptr
-	releaseQueue    func(uintptr)
-
-	// CoreFoundation
-	cfRetain           func(uintptr) uintptr
-	cfRelease          func(uintptr)
-	cfArrayGetCount    func(uintptr) int
-	cfArrayGetValueAt  func(uintptr, int) uintptr
-	cfDictionaryGetVal func(uintptr, uintptr) uintptr
-
-	// CoreGraphics
-	cgMainDisplayID       func() uint32
-	cgDisplayBounds       func(uint32) cgRect
-	cgDisplayIsBuiltin    func(uint32) bool
-	cgDisplayCopyMode     func(uint32) uintptr
-	cgDisplayModeWidth    func(uintptr) uintptr
-	cgDisplayModePixWidth func(uintptr) uintptr
-
-	// CoreVideo
-	cvPixelLock   func(uintptr, uint64) int32
-	cvPixelUnlock func(uintptr, uint64) int32
-	cvPixelBase   func(uintptr) unsafe.Pointer
-	cvPixelRow    func(uintptr) uintptr
-	cvPixelWidth  func(uintptr) int
-	cvPixelHeight func(uintptr) int
-
-	// CoreMedia
-	cmSampleImageBuffer func(uintptr) uintptr
-	cmSamplePTS         func(uintptr) cmTime
-	cmSampleAttachments func(uintptr, bool) uintptr
 
 	// ScreenCaptureKit & AVFoundation string constants
 	scFrameInfoStatus          objc.ID
@@ -155,60 +105,18 @@ func loadMacFrameworks() bool {
 		if err != nil {
 			return
 		}
-		cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
-			return
-		}
-		cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
-			return
-		}
-		cv, err := purego.Dlopen("/System/Library/Frameworks/CoreVideo.framework/CoreVideo", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
-			return
-		}
-		cm, err := purego.Dlopen("/System/Library/Frameworks/CoreMedia.framework/CoreMedia", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
+		if !ffi.LoadObjC() || !ffi.LoadSystem() || !ffi.LoadCoreFoundation() || !ffi.LoadCoreGraphics() || !ffi.LoadCoreVideo() || !ffi.LoadCoreMedia() {
 			return
 		}
 
 		// Require macOS 14+ ScreenCaptureKit (SCShareableContent +infoForFilter:).
-		scContent := objc.GetClass("SCShareableContent")
-		if scContent == 0 || objc.GetClass("SCStream") == 0 || objc.GetClass("AVAssetWriter") == 0 {
+		scContent := ffi.GetClass("SCShareableContent")
+		if scContent == 0 || ffi.GetClass("SCStream") == 0 || ffi.GetClass("AVAssetWriter") == 0 {
 			return
 		}
-		if !objc.Send[bool](objc.ID(scContent), sel("respondsToSelector:"), sel("infoForFilter:")) {
+		if !ffi.GetBoolOfSel(objc.ID(scContent), sel("respondsToSelector:"), sel("infoForFilter:")) {
 			return
 		}
-
-		purego.RegisterLibFunc(&mac.autoreleasePush, purego.RTLD_DEFAULT, "objc_autoreleasePoolPush")
-		purego.RegisterLibFunc(&mac.autoreleasePop, purego.RTLD_DEFAULT, "objc_autoreleasePoolPop")
-		purego.RegisterLibFunc(&mac.newQueue, purego.RTLD_DEFAULT, "dispatch_queue_create")
-		purego.RegisterLibFunc(&mac.releaseQueue, purego.RTLD_DEFAULT, "dispatch_release")
-
-		purego.RegisterLibFunc(&mac.cfRetain, cf, "CFRetain")
-		purego.RegisterLibFunc(&mac.cfRelease, cf, "CFRelease")
-		purego.RegisterLibFunc(&mac.cfArrayGetCount, cf, "CFArrayGetCount")
-		purego.RegisterLibFunc(&mac.cfArrayGetValueAt, cf, "CFArrayGetValueAtIndex")
-		purego.RegisterLibFunc(&mac.cfDictionaryGetVal, cf, "CFDictionaryGetValue")
-
-		purego.RegisterLibFunc(&mac.cgMainDisplayID, cg, "CGMainDisplayID")
-		purego.RegisterLibFunc(&mac.cgDisplayBounds, cg, "CGDisplayBounds")
-		purego.RegisterLibFunc(&mac.cgDisplayIsBuiltin, cg, "CGDisplayIsBuiltin")
-		purego.RegisterLibFunc(&mac.cgDisplayCopyMode, cg, "CGDisplayCopyDisplayMode")
-		purego.RegisterLibFunc(&mac.cgDisplayModeWidth, cg, "CGDisplayModeGetWidth")
-		purego.RegisterLibFunc(&mac.cgDisplayModePixWidth, cg, "CGDisplayModeGetPixelWidth")
-
-		purego.RegisterLibFunc(&mac.cvPixelLock, cv, "CVPixelBufferLockBaseAddress")
-		purego.RegisterLibFunc(&mac.cvPixelUnlock, cv, "CVPixelBufferUnlockBaseAddress")
-		purego.RegisterLibFunc(&mac.cvPixelBase, cv, "CVPixelBufferGetBaseAddress")
-		purego.RegisterLibFunc(&mac.cvPixelRow, cv, "CVPixelBufferGetBytesPerRow")
-		purego.RegisterLibFunc(&mac.cvPixelWidth, cv, "CVPixelBufferGetWidth")
-		purego.RegisterLibFunc(&mac.cvPixelHeight, cv, "CVPixelBufferGetHeight")
-
-		purego.RegisterLibFunc(&mac.cmSampleImageBuffer, cm, "CMSampleBufferGetImageBuffer")
-		purego.RegisterLibFunc(&mac.cmSamplePTS, cm, "CMSampleBufferGetPresentationTimeStamp")
-		purego.RegisterLibFunc(&mac.cmSampleAttachments, cm, "CMSampleBufferGetSampleAttachmentsArray")
 
 		mac.scFrameInfoStatus = globalID(sck, "SCStreamFrameInfoStatus")
 		mac.avFileTypeQuickTimeMovie = globalID(avf, "AVFileTypeQuickTimeMovie")
@@ -240,55 +148,32 @@ func globalID(lib uintptr, name string) objc.ID {
 }
 
 func withAutoreleasePool(fn func()) {
-	if mac.autoreleasePush == nil {
-		fn()
-		return
-	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	pool := mac.autoreleasePush()
-	defer mac.autoreleasePop(pool)
+	pool := ffi.ObjcAutoreleasePoolPush()
+	defer ffi.ObjcAutoreleasePoolPop(pool)
 	fn()
 }
 
-func nsString(s string) objc.ID {
-	return objc.ID(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), s)
-}
-
-func goString(id objc.ID) string {
-	if id == 0 {
-		return ""
-	}
-	ptr := objc.Send[*byte](id, sel("UTF8String"))
-	if ptr == nil {
-		return ""
-	}
-	var n int
-	for *(*byte)(unsafe.Add(unsafe.Pointer(ptr), n)) != 0 {
-		n++
-	}
-	return string(unsafe.Slice(ptr, n))
-}
-
 func nsNumberInt(v int) objc.ID {
-	return objc.ID(objc.GetClass("NSNumber")).Send(sel("numberWithInteger:"), v)
+	return ffi.GetIDOfInt(objc.ID(ffi.GetClass("NSNumber")), sel("numberWithInteger:"), v)
 }
 
 func nsErrorMessage(errObj objc.ID) string {
 	if errObj == 0 {
 		return "unknown error"
 	}
-	if desc := goString(errObj.Send(sel("localizedDescription"))); desc != "" {
+	if desc := ffi.GoString(ffi.GetID(errObj, sel("localizedDescription"))); desc != "" {
 		return desc
 	}
-	return fmt.Sprintf("error code %d", objc.Send[int](errObj, sel("code")))
+	return fmt.Sprintf("error code %d", ffi.GetInt(errObj, sel("code")))
 }
 
 func mapSCError(errObj objc.ID, fallback error) error {
 	if errObj == 0 {
 		return fallback
 	}
-	code := objc.Send[int](errObj, sel("code"))
+	code := ffi.GetInt(errObj, sel("code"))
 	desc := nsErrorMessage(errObj)
 	if code == scErrUserDeclined {
 		return fmt.Errorf("%w: %s", ErrDenied, desc)
@@ -310,16 +195,16 @@ func platformSupported() bool {
 }
 
 func displayScale(displayID uint32) float32 {
-	if displayID == 0 || mac.cgDisplayCopyMode == nil {
+	if displayID == 0 {
 		return 1
 	}
-	mode := mac.cgDisplayCopyMode(displayID)
+	mode := ffi.CGDisplayCopyDisplayMode(displayID)
 	if mode == 0 {
 		return 1
 	}
-	defer mac.cfRelease(mode)
-	ptW := mac.cgDisplayModeWidth(mode)
-	pxW := mac.cgDisplayModePixWidth(mode)
+	defer ffi.Release(mode)
+	ptW := ffi.CGDisplayModeGetWidth(mode)
+	pxW := ffi.CGDisplayModeGetPixelWidth(mode)
 	if ptW == 0 || pxW == 0 {
 		return 1
 	}
@@ -336,26 +221,26 @@ func platformDisplays(done func([]Display, error)) {
 		return
 	}
 	withAutoreleasePool(func() {
-		cls := objc.ID(objc.GetClass("SCShareableContent"))
+		cls := objc.ID(ffi.GetClass("SCShareableContent"))
 		ready := objcblock.New(func(_ objc.Block, content, errObj objc.ID) {
 			withAutoreleasePool(func() {
 				if errObj != 0 || content == 0 {
 					done(nil, mapSCError(errObj, nil))
 					return
 				}
-				mainID := mac.cgMainDisplayID()
-				displays := content.Send(sel("displays"))
-				count := objc.Send[uint](displays, sel("count"))
+				mainID := ffi.CGMainDisplayID()
+				displays := ffi.GetID(content, sel("displays"))
+				count := ffi.GetUint(displays, sel("count"))
 				out := make([]Display, 0, count)
 				for i := range count {
-					d := displays.Send(sel("objectAtIndex:"), i)
-					cgID := objc.Send[uint32](d, sel("displayID"))
-					bounds := mac.cgDisplayBounds(cgID)
+					d := ffi.GetIDOfUint(displays, sel("objectAtIndex:"), i)
+					cgID := uint32(ffi.GetUint(d, sel("displayID")))
+					bounds := ffi.CGDisplayBounds(cgID)
 					if bounds.Size.Width <= 0 || bounds.Size.Height <= 0 {
-						bounds = objc.Send[cgRect](d, sel("frame"))
+						bounds = ffi.GetRect(d, sel("frame"))
 					}
 					name := fmt.Sprintf("Display %d", i+1)
-					if mac.cgDisplayIsBuiltin != nil && mac.cgDisplayIsBuiltin(cgID) {
+					if ffi.CGDisplayIsBuiltin(cgID) {
 						name = "Built-in Display"
 					}
 					out = append(out, Display{
@@ -372,8 +257,8 @@ func platformDisplays(done func([]Display, error)) {
 				done(out, nil)
 			})
 		})
-		cls.Send(sel("getShareableContentWithCompletionHandler:"), ready)
-		ready.Release()
+		ffi.SendBlock(cls, sel("getShareableContentWithCompletionHandler:"), ready)
+		ffi.BlockRelease(ready)
 	})
 }
 
@@ -387,47 +272,47 @@ func platformWindows(done func([]Window, error)) {
 		return
 	}
 	withAutoreleasePool(func() {
-		cls := objc.ID(objc.GetClass("SCShareableContent"))
+		cls := objc.ID(ffi.GetClass("SCShareableContent"))
 		ready := objcblock.New(func(_ objc.Block, content, errObj objc.ID) {
 			withAutoreleasePool(func() {
 				if errObj != 0 || content == 0 {
 					done(nil, mapSCError(errObj, nil))
 					return
 				}
-				windows := content.Send(sel("windows"))
-				count := objc.Send[uint](windows, sel("count"))
+				windows := ffi.GetID(content, sel("windows"))
+				count := ffi.GetUint(windows, sel("count"))
 				out := make([]Window, 0, count)
 				for i := range count {
-					w := windows.Send(sel("objectAtIndex:"), i)
-					if objc.Send[int](w, sel("windowLayer")) != 0 {
+					w := ffi.GetIDOfUint(windows, sel("objectAtIndex:"), i)
+					if ffi.GetInt(w, sel("windowLayer")) != 0 {
 						continue
 					}
-					owner := w.Send(sel("owningApplication"))
+					owner := ffi.GetID(w, sel("owningApplication"))
 					if owner == 0 {
 						continue
 					}
-					frame := objc.Send[cgRect](w, sel("frame"))
+					frame := ffi.GetRect(w, sel("frame"))
 					if frame.Size.Width <= 0 || frame.Size.Height <= 0 {
 						continue
 					}
 					out = append(out, Window{
-						ID:       WindowID(objc.Send[uint32](w, sel("windowID"))),
-						Title:    goString(w.Send(sel("title"))),
-						AppName:  goString(owner.Send(sel("applicationName"))),
-						BundleID: goString(owner.Send(sel("bundleIdentifier"))),
-						PID:      int(objc.Send[int32](owner, sel("processID"))),
+						ID:       WindowID(uint32(ffi.GetUint(w, sel("windowID")))),
+						Title:    ffi.GoString(ffi.GetID(w, sel("title"))),
+						AppName:  ffi.GoString(ffi.GetID(owner, sel("applicationName"))),
+						BundleID: ffi.GoString(ffi.GetID(owner, sel("bundleIdentifier"))),
+						PID:      int(int32(ffi.GetInt(owner, sel("processID")))),
 						Frame: core.Bounds{
 							Origin: core.Point{X: core.Points(frame.Origin.X), Y: core.Points(frame.Origin.Y)},
 							Size:   core.Size{Width: core.Points(frame.Size.Width), Height: core.Points(frame.Size.Height)},
 						},
-						OnScreen: objc.Send[bool](w, sel("isOnScreen")),
+						OnScreen: ffi.GetBool(w, sel("isOnScreen")),
 					})
 				}
 				done(out, nil)
 			})
 		})
-		cls.Send(sel("getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:"), true, false, ready)
-		ready.Release()
+		ffi.SendBoolBoolBlock(cls, sel("getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:"), true, false, ready)
+		ffi.BlockRelease(ready)
 	})
 }
 
@@ -438,17 +323,17 @@ var activeSessions struct {
 }
 
 func registerStreamDelegateClass() objc.Class {
-	if existing := objc.GetClass("NsgoScreenCaptureDelegate"); existing != 0 {
+	if existing := ffi.GetClass("NsgoScreenCaptureDelegate"); existing != 0 {
 		return existing
 	}
 	var protocols []*objc.Protocol
-	if p := objc.GetProtocol("SCStreamOutput"); p != nil {
+	if p := ffi.GetProtocol("SCStreamOutput"); p != nil {
 		protocols = append(protocols, p)
 	}
-	if p := objc.GetProtocol("SCStreamDelegate"); p != nil {
+	if p := ffi.GetProtocol("SCStreamDelegate"); p != nil {
 		protocols = append(protocols, p)
 	}
-	cls, err := objc.RegisterClass("NsgoScreenCaptureDelegate", objc.GetClass("NSObject"), protocols, nil, []objc.MethodDef{
+	cls, err := objcblock.RegisterClass("NsgoScreenCaptureDelegate", ffi.GetClass("NSObject"), protocols, []objc.MethodDef{
 		{
 			Cmd: sel("stream:didOutputSampleBuffer:ofType:"),
 			Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, sampleBuffer uintptr, outputType int) {
@@ -476,7 +361,7 @@ func registerStreamDelegateClass() objc.Class {
 		},
 	})
 	if err != nil {
-		return objc.GetClass("NsgoScreenCaptureDelegate")
+		return ffi.GetClass("NsgoScreenCaptureDelegate")
 	}
 	return cls
 }
@@ -542,7 +427,7 @@ func platformRecord(path string, o Options, done func(Recording, error)) (stop f
 
 func (s *macCaptureSession) start() {
 	withAutoreleasePool(func() {
-		cls := objc.ID(objc.GetClass("SCShareableContent"))
+		cls := objc.ID(ffi.GetClass("SCShareableContent"))
 		ready := objcblock.New(func(_ objc.Block, content, errObj objc.ID) {
 			withAutoreleasePool(func() {
 				s.mu.Lock()
@@ -559,8 +444,8 @@ func (s *macCaptureSession) start() {
 				s.configureAndStart(content)
 			})
 		})
-		cls.Send(sel("getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:"), false, false, ready)
-		ready.Release()
+		ffi.SendBoolBoolBlock(cls, sel("getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:"), false, false, ready)
+		ffi.BlockRelease(ready)
 	})
 }
 
@@ -574,7 +459,7 @@ func (s *macCaptureSession) configureAndStart(content objc.ID) {
 }
 
 func (s *macCaptureSession) startWithFilter(filter objc.ID, targetW, targetH, scale float64, isWindow bool) {
-	defer filter.Send(selRelease)
+	defer ffi.Send(filter, selRelease)
 
 	recording := s.recordOut != ""
 	crop, hasCrop, outW, outH, err := resolveCaptureGeometry(targetW, targetH, scale, s.opts, recording)
@@ -583,21 +468,21 @@ func (s *macCaptureSession) startWithFilter(filter objc.ID, targetW, targetH, sc
 		return
 	}
 
-	config := objc.ID(objc.GetClass("SCStreamConfiguration")).Send(sel("new"))
-	defer config.Send(selRelease)
-	config.Send(sel("setWidth:"), uint(outW))
-	config.Send(sel("setHeight:"), uint(outH))
-	config.Send(sel("setMinimumFrameInterval:"), cmTimeFPS(s.opts.FPS))
-	config.Send(sel("setPixelFormat:"), pixelFormatBGRA)
-	config.Send(sel("setShowsCursor:"), s.opts.Cursor)
-	config.Send(sel("setScalesToFit:"), true)
-	config.Send(sel("setQueueDepth:"), int(6))
-	config.Send(sel("setCapturesAudio:"), false)
+	config := ffi.GetID(objc.ID(ffi.GetClass("SCStreamConfiguration")), sel("new"))
+	defer ffi.Send(config, selRelease)
+	ffi.SendUint(config, sel("setWidth:"), uint(outW))
+	ffi.SendUint(config, sel("setHeight:"), uint(outH))
+	ffi.SendCMTime(config, sel("setMinimumFrameInterval:"), cmTimeFPS(s.opts.FPS))
+	ffi.SendUint(config, sel("setPixelFormat:"), uint(pixelFormatBGRA))
+	ffi.SendBool(config, sel("setShowsCursor:"), s.opts.Cursor)
+	ffi.SendBool(config, sel("setScalesToFit:"), true)
+	ffi.SendInt(config, sel("setQueueDepth:"), int(6))
+	ffi.SendBool(config, sel("setCapturesAudio:"), false)
 	if isWindow {
-		config.Send(sel("setIgnoreShadowsSingleWindow:"), true)
+		ffi.SendBool(config, sel("setIgnoreShadowsSingleWindow:"), true)
 	}
 	if hasCrop {
-		config.Send(sel("setSourceRect:"), cgRect{
+		ffi.SendRect(config, sel("setSourceRect:"), cgRect{
 			Origin: cgPoint{X: float64(crop.Min.X), Y: float64(crop.Min.Y)},
 			Size:   cgSize{Width: float64(crop.Dx()), Height: float64(crop.Dy())},
 		})
@@ -614,13 +499,13 @@ func (s *macCaptureSession) startWithFilter(filter objc.ID, targetW, targetH, sc
 		}
 	}
 
-	delegate := objc.ID(mac.delegateClass).Send(sel("new"))
-	queue := mac.newQueue("dev.nsgo.screencapture", 0)
-	stream := objc.ID(objc.GetClass("SCStream")).Send(sel("alloc")).Send(sel("initWithFilter:configuration:delegate:"), filter, config, delegate)
+	delegate := ffi.GetID(objc.ID(mac.delegateClass), sel("new"))
+	queue := ffi.DispatchQueueCreate("dev.nsgo.screencapture", 0)
+	stream := ffi.GetIDOfIDIDID(ffi.GetID(objc.ID(ffi.GetClass("SCStream")), sel("alloc")), sel("initWithFilter:configuration:delegate:"), filter, config, delegate)
 	if stream == 0 {
-		delegate.Send(selRelease)
+		ffi.Send(delegate, selRelease)
 		if queue != 0 {
-			mac.releaseQueue(queue)
+			ffi.DispatchRelease(queue)
 		}
 		if writer != nil {
 			_, _ = writer.finalize(errors.New("screencapture: failed to initialize SCStream"))
@@ -630,12 +515,12 @@ func (s *macCaptureSession) startWithFilter(filter objc.ID, targetW, targetH, sc
 	}
 
 	var nsErr objc.ID
-	added := objc.Send[bool](stream, sel("addStreamOutput:type:sampleHandlerQueue:error:"), delegate, scStreamOutputScreen, queue, unsafe.Pointer(&nsErr))
+	added := ffi.GetBoolOfIDIntUintptrPtr(stream, sel("addStreamOutput:type:sampleHandlerQueue:error:"), delegate, scStreamOutputScreen, queue, unsafe.Pointer(&nsErr))
 	if !added || nsErr != 0 {
-		stream.Send(selRelease)
-		delegate.Send(selRelease)
+		ffi.Send(stream, selRelease)
+		ffi.Send(delegate, selRelease)
 		if queue != 0 {
-			mac.releaseQueue(queue)
+			ffi.DispatchRelease(queue)
 		}
 		addErr := mapSCError(nsErr, nil)
 		if writer != nil {
@@ -658,10 +543,10 @@ func (s *macCaptureSession) startWithFilter(filter objc.ID, targetW, targetH, sc
 		activeSessions.mu.Lock()
 		delete(activeSessions.byID, delegate)
 		activeSessions.mu.Unlock()
-		stream.Send(selRelease)
-		delegate.Send(selRelease)
+		ffi.Send(stream, selRelease)
+		ffi.Send(delegate, selRelease)
 		if queue != 0 {
-			mac.releaseQueue(queue)
+			ffi.DispatchRelease(queue)
 		}
 		if writer != nil {
 			_, _ = writer.finalize(nil)
@@ -690,25 +575,25 @@ func (s *macCaptureSession) startWithFilter(filter objc.ID, targetW, targetH, sc
 			}
 		})
 	})
-	stream.Send(sel("startCaptureWithCompletionHandler:"), startDone)
-	startDone.Release()
+	ffi.SendBlock(stream, sel("startCaptureWithCompletionHandler:"), startDone)
+	ffi.BlockRelease(startDone)
 }
 
 func buildContentFilter(content objc.ID, o Options) (filter objc.ID, targetW, targetH, scale float64, isWindow bool, err error) {
 	if o.Window != 0 {
-		windows := content.Send(sel("windows"))
-		for i := range objc.Send[uint](windows, sel("count")) {
-			w := windows.Send(sel("objectAtIndex:"), i)
-			if WindowID(objc.Send[uint32](w, sel("windowID"))) == o.Window {
-				f := objc.ID(objc.GetClass("SCContentFilter")).Send(sel("alloc")).Send(sel("initWithDesktopIndependentWindow:"), w)
+		windows := ffi.GetID(content, sel("windows"))
+		for i := range ffi.GetUint(windows, sel("count")) {
+			w := ffi.GetIDOfUint(windows, sel("objectAtIndex:"), i)
+			if WindowID(uint32(ffi.GetUint(w, sel("windowID")))) == o.Window {
+				f := ffi.GetIDOfID(ffi.GetID(objc.ID(ffi.GetClass("SCContentFilter")), sel("alloc")), sel("initWithDesktopIndependentWindow:"), w)
 				if f == 0 {
 					return 0, 0, 0, 0, true, errors.New("screencapture: failed to create window content filter")
 				}
-				rect := objc.Send[cgRect](f, sel("contentRect"))
+				rect := ffi.GetRect(f, sel("contentRect"))
 				if rect.Size.Width <= 0 || rect.Size.Height <= 0 {
-					rect = objc.Send[cgRect](w, sel("frame"))
+					rect = ffi.GetRect(w, sel("frame"))
 				}
-				sc := float64(objc.Send[float32](f, sel("pointPixelScale")))
+				sc := float64(ffi.GetFloat32(f, sel("pointPixelScale")))
 				if sc <= 0 {
 					sc = 1
 				}
@@ -718,12 +603,12 @@ func buildContentFilter(content objc.ID, o Options) (filter objc.ID, targetW, ta
 		return 0, 0, 0, 0, true, fmt.Errorf("%w: window %d", ErrNotFound, o.Window)
 	}
 
-	displays := content.Send(sel("displays"))
+	displays := ffi.GetID(content, sel("displays"))
 	var targetDisplay objc.ID
 	var targetCGID uint32
-	for i := range objc.Send[uint](displays, sel("count")) {
-		d := displays.Send(sel("objectAtIndex:"), i)
-		cgID := objc.Send[uint32](d, sel("displayID"))
+	for i := range ffi.GetUint(displays, sel("count")) {
+		d := ffi.GetIDOfUint(displays, sel("objectAtIndex:"), i)
+		cgID := uint32(ffi.GetUint(d, sel("displayID")))
 		if DisplayID(strconv.FormatUint(uint64(cgID), 10)) == o.Display {
 			targetDisplay = d
 			targetCGID = cgID
@@ -734,46 +619,46 @@ func buildContentFilter(content objc.ID, o Options) (filter objc.ID, targetW, ta
 		return 0, 0, 0, 0, false, fmt.Errorf("%w: display %q", ErrNotFound, o.Display)
 	}
 
-	empty := objc.ID(objc.GetClass("NSArray")).Send(sel("array"))
+	empty := ffi.GetID(objc.ID(ffi.GetClass("NSArray")), sel("array"))
 	var f objc.ID
 	if o.ExcludeSelf {
 		pid := int32(os.Getpid())
-		excludedApps := objc.ID(objc.GetClass("NSMutableArray")).Send(sel("array"))
-		apps := content.Send(sel("applications"))
-		for i := range objc.Send[uint](apps, sel("count")) {
-			app := apps.Send(sel("objectAtIndex:"), i)
-			if objc.Send[int32](app, sel("processID")) == pid {
-				excludedApps.Send(sel("addObject:"), app)
+		excludedApps := ffi.GetID(objc.ID(ffi.GetClass("NSMutableArray")), sel("array"))
+		apps := ffi.GetID(content, sel("applications"))
+		for i := range ffi.GetUint(apps, sel("count")) {
+			app := ffi.GetIDOfUint(apps, sel("objectAtIndex:"), i)
+			if int32(ffi.GetInt(app, sel("processID"))) == pid {
+				ffi.SendID(excludedApps, sel("addObject:"), app)
 			}
 		}
-		if objc.Send[uint](excludedApps, sel("count")) > 0 {
-			f = objc.ID(objc.GetClass("SCContentFilter")).Send(sel("alloc")).Send(sel("initWithDisplay:excludingApplications:exceptingWindows:"), targetDisplay, excludedApps, empty)
+		if ffi.GetUint(excludedApps, sel("count")) > 0 {
+			f = ffi.GetIDOfIDIDID(ffi.GetID(objc.ID(ffi.GetClass("SCContentFilter")), sel("alloc")), sel("initWithDisplay:excludingApplications:exceptingWindows:"), targetDisplay, excludedApps, empty)
 		} else {
-			excludedWins := objc.ID(objc.GetClass("NSMutableArray")).Send(sel("array"))
-			windows := content.Send(sel("windows"))
-			for i := range objc.Send[uint](windows, sel("count")) {
-				w := windows.Send(sel("objectAtIndex:"), i)
-				owner := w.Send(sel("owningApplication"))
-				if owner != 0 && objc.Send[int32](owner, sel("processID")) == pid {
-					excludedWins.Send(sel("addObject:"), w)
+			excludedWins := ffi.GetID(objc.ID(ffi.GetClass("NSMutableArray")), sel("array"))
+			windows := ffi.GetID(content, sel("windows"))
+			for i := range ffi.GetUint(windows, sel("count")) {
+				w := ffi.GetIDOfUint(windows, sel("objectAtIndex:"), i)
+				owner := ffi.GetID(w, sel("owningApplication"))
+				if owner != 0 && int32(ffi.GetInt(owner, sel("processID"))) == pid {
+					ffi.SendID(excludedWins, sel("addObject:"), w)
 				}
 			}
-			f = objc.ID(objc.GetClass("SCContentFilter")).Send(sel("alloc")).Send(sel("initWithDisplay:excludingWindows:"), targetDisplay, excludedWins)
+			f = ffi.GetIDOfIDID(ffi.GetID(objc.ID(ffi.GetClass("SCContentFilter")), sel("alloc")), sel("initWithDisplay:excludingWindows:"), targetDisplay, excludedWins)
 		}
 	} else {
-		f = objc.ID(objc.GetClass("SCContentFilter")).Send(sel("alloc")).Send(sel("initWithDisplay:excludingWindows:"), targetDisplay, empty)
+		f = ffi.GetIDOfIDID(ffi.GetID(objc.ID(ffi.GetClass("SCContentFilter")), sel("alloc")), sel("initWithDisplay:excludingWindows:"), targetDisplay, empty)
 	}
 	if f == 0 {
 		return 0, 0, 0, 0, false, errors.New("screencapture: failed to create display content filter")
 	}
 
-	rect := objc.Send[cgRect](f, sel("contentRect"))
+	rect := ffi.GetRect(f, sel("contentRect"))
 	wPts, hPts := rect.Size.Width, rect.Size.Height
 	if wPts <= 0 || hPts <= 0 {
-		wPts = float64(objc.Send[int](targetDisplay, sel("width")))
-		hPts = float64(objc.Send[int](targetDisplay, sel("height")))
+		wPts = float64(ffi.GetInt(targetDisplay, sel("width")))
+		hPts = float64(ffi.GetInt(targetDisplay, sel("height")))
 	}
-	sc := float64(objc.Send[float32](f, sel("pointPixelScale")))
+	sc := float64(ffi.GetFloat32(f, sel("pointPixelScale")))
 	if sc <= 0 {
 		sc = float64(displayScale(targetCGID))
 	}
@@ -788,11 +673,11 @@ func (s *macCaptureSession) handleSampleBuffer(sampleBuffer uintptr) {
 		if !sampleFrameDeliverable(sampleBuffer) {
 			return
 		}
-		pixelBuf := mac.cmSampleImageBuffer(sampleBuffer)
+		pixelBuf := ffi.CMSampleBufferGetImageBuffer(sampleBuffer)
 		if pixelBuf == 0 {
 			return
 		}
-		pts := mac.cmSamplePTS(sampleBuffer).duration()
+		pts := cmDuration(ffi.CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
 
 		s.mu.Lock()
 		if s.stopped || s.finished {
@@ -826,32 +711,33 @@ func sampleFrameDeliverable(sampleBuffer uintptr) bool {
 	if mac.scFrameInfoStatus == 0 {
 		return true
 	}
-	attachments := mac.cmSampleAttachments(sampleBuffer, false)
-	if attachments == 0 || mac.cfArrayGetCount(attachments) == 0 {
+	attachments := ffi.CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, false)
+	if attachments == 0 || ffi.CFArrayGetCount(attachments) == 0 {
 		return true
 	}
-	dict := mac.cfArrayGetValueAt(attachments, 0)
+	dict := ffi.CFArrayGetValueAtIndex(attachments, 0)
 	if dict == 0 {
 		return true
 	}
-	val := mac.cfDictionaryGetVal(dict, uintptr(mac.scFrameInfoStatus))
+	val := ffi.CFDictionaryGetValue(dict, uintptr(mac.scFrameInfoStatus))
 	if val == 0 {
 		return true
 	}
-	status := objc.Send[int](objc.ID(val), sel("integerValue"))
+	status := ffi.GetInt(objc.ID(val), sel("integerValue"))
 	return status == scFrameStatusComplete || status == scFrameStatusStarted
 }
 
 func copyBGRAFrame(pixelBuf uintptr, ts time.Duration) (Frame, bool) {
-	if mac.cvPixelLock(pixelBuf, cvPixelBufferReadOnly) != 0 {
+	if ffi.CVPixelBufferLockBaseAddress(pixelBuf, cvPixelBufferReadOnly) != 0 {
 		return Frame{}, false
 	}
-	defer mac.cvPixelUnlock(pixelBuf, cvPixelBufferReadOnly)
+	defer ffi.CVPixelBufferUnlockBaseAddress(pixelBuf, cvPixelBufferReadOnly)
 
-	w := mac.cvPixelWidth(pixelBuf)
-	h := mac.cvPixelHeight(pixelBuf)
-	rowBytes := int(mac.cvPixelRow(pixelBuf))
-	base := mac.cvPixelBase(pixelBuf)
+	w := ffi.CVPixelBufferGetWidth(pixelBuf)
+	h := ffi.CVPixelBufferGetHeight(pixelBuf)
+	rowBytes := int(ffi.CVPixelBufferGetBytesPerRow(pixelBuf))
+	address := ffi.CVPixelBufferGetBaseAddress(pixelBuf)
+	base := *(*unsafe.Pointer)(unsafe.Pointer(&address))
 	if w <= 0 || h <= 0 || rowBytes < w*4 || base == nil {
 		return Frame{}, false
 	}
@@ -917,8 +803,8 @@ func (s *macCaptureSession) teardown(cause error, stopStream bool) {
 			block := objcblock.New(func(_ objc.Block, _ objc.ID) {
 				close(stopDone)
 			})
-			stream.Send(sel("stopCaptureWithCompletionHandler:"), block)
-			block.Release()
+			ffi.SendBlock(stream, sel("stopCaptureWithCompletionHandler:"), block)
+			ffi.BlockRelease(block)
 		})
 		select {
 		case <-stopDone:
@@ -940,14 +826,14 @@ func (s *macCaptureSession) teardown(cause error, stopStream bool) {
 
 	withAutoreleasePool(func() {
 		if stream != 0 {
-			stream.Send(selRelease)
+			ffi.Send(stream, selRelease)
 		}
 		if delegate != 0 {
-			delegate.Send(selRelease)
+			ffi.Send(delegate, selRelease)
 		}
 	})
 	if queue != 0 {
-		mac.releaseQueue(queue)
+		ffi.DispatchRelease(queue)
 	}
 
 	s.deliverDone(rec, finalErr)
@@ -967,17 +853,17 @@ var activePickers struct {
 }
 
 func registerPickerObserverClass() objc.Class {
-	if objc.GetClass("SCContentSharingPicker") == 0 {
+	if ffi.GetClass("SCContentSharingPicker") == 0 {
 		return 0
 	}
-	if existing := objc.GetClass("NsgoScreenCapturePickerObserver"); existing != 0 {
+	if existing := ffi.GetClass("NsgoScreenCapturePickerObserver"); existing != 0 {
 		return existing
 	}
 	var protocols []*objc.Protocol
-	if p := objc.GetProtocol("SCContentSharingPickerObserver"); p != nil {
+	if p := ffi.GetProtocol("SCContentSharingPickerObserver"); p != nil {
 		protocols = append(protocols, p)
 	}
-	cls, err := objc.RegisterClass("NsgoScreenCapturePickerObserver", objc.GetClass("NSObject"), protocols, nil, []objc.MethodDef{
+	cls, err := objcblock.RegisterClass("NsgoScreenCapturePickerObserver", ffi.GetClass("NSObject"), protocols, []objc.MethodDef{
 		{
 			Cmd: sel("contentSharingPicker:didUpdateWithFilter:forStream:"),
 			Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, filter objc.ID, _ objc.ID) {
@@ -1013,7 +899,7 @@ func registerPickerObserverClass() objc.Class {
 		},
 	})
 	if err != nil {
-		return objc.GetClass("NsgoScreenCapturePickerObserver")
+		return ffi.GetClass("NsgoScreenCapturePickerObserver")
 	}
 	return cls
 }
@@ -1031,16 +917,16 @@ func macPickerModes(kind SourceKind) uint {
 
 func runOnMacMain(fn func()) {
 	withAutoreleasePool(func() {
-		if objc.Send[bool](objc.ID(objc.GetClass("NSThread")), sel("isMainThread")) {
+		if ffi.GetBool(objc.ID(ffi.GetClass("NSThread")), sel("isMainThread")) {
 			fn()
 			return
 		}
-		q := objc.ID(objc.GetClass("NSOperationQueue")).Send(sel("mainQueue"))
+		q := ffi.GetID(objc.ID(ffi.GetClass("NSOperationQueue")), sel("mainQueue"))
 		block := objcblock.New(func(_ objc.Block) {
 			withAutoreleasePool(fn)
 		})
-		q.Send(sel("addOperationWithBlock:"), block)
-		block.Release()
+		ffi.SendBlock(q, sel("addOperationWithBlock:"), block)
+		ffi.BlockRelease(block)
 	})
 }
 
@@ -1057,7 +943,7 @@ type macPickerSession struct {
 }
 
 func platformPickFrames(_ *core.Scope, o PickOptions, frame func(Frame), done func(error)) (stop func()) {
-	if !loadMacFrameworks() || mac.pickerObserverClass == 0 || objc.GetClass("SCContentSharingPicker") == 0 {
+	if !loadMacFrameworks() || mac.pickerObserverClass == 0 || ffi.GetClass("SCContentSharingPicker") == 0 {
 		done(ErrUnsupported)
 		return func() {}
 	}
@@ -1072,7 +958,7 @@ func platformPickFrames(_ *core.Scope, o PickOptions, frame func(Frame), done fu
 
 func (p *macPickerSession) start() {
 	withAutoreleasePool(func() {
-		obs := objc.ID(mac.pickerObserverClass).Send(sel("new"))
+		obs := ffi.GetID(objc.ID(mac.pickerObserverClass), sel("new"))
 		activePickers.mu.Lock()
 		if activePickers.byID == nil {
 			activePickers.byID = map[objc.ID]*macPickerSession{}
@@ -1093,26 +979,26 @@ func (p *macPickerSession) start() {
 			}
 			p.mu.Unlock()
 
-			cfg := objc.ID(objc.GetClass("SCContentSharingPickerConfiguration")).Send(sel("new"))
-			defer cfg.Send(selRelease)
-			cfg.Send(sel("setAllowedPickerModes:"), macPickerModes(p.opts.Sources))
-			cfg.Send(sel("setAllowsChangingSelectedContent:"), false)
+			cfg := ffi.GetID(objc.ID(ffi.GetClass("SCContentSharingPickerConfiguration")), sel("new"))
+			defer ffi.Send(cfg, selRelease)
+			ffi.SendUint(cfg, sel("setAllowedPickerModes:"), macPickerModes(p.opts.Sources))
+			ffi.SendBool(cfg, sel("setAllowsChangingSelectedContent:"), false)
 			if p.opts.ExcludeSelf {
-				bundle := objc.ID(objc.GetClass("NSBundle")).Send(sel("mainBundle"))
+				bundle := ffi.GetID(objc.ID(ffi.GetClass("NSBundle")), sel("mainBundle"))
 				if bundle != 0 {
-					bid := bundle.Send(sel("bundleIdentifier"))
+					bid := ffi.GetID(bundle, sel("bundleIdentifier"))
 					if bid != 0 {
-						arr := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), bid)
-						cfg.Send(sel("setExcludedBundleIDs:"), arr)
+						arr := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSArray")), sel("arrayWithObject:"), bid)
+						ffi.SendID(cfg, sel("setExcludedBundleIDs:"), arr)
 					}
 				}
 			}
 
-			picker := objc.ID(objc.GetClass("SCContentSharingPicker")).Send(sel("sharedPicker"))
-			picker.Send(sel("setDefaultConfiguration:"), cfg)
-			picker.Send(sel("addObserver:"), obs)
-			picker.Send(sel("setActive:"), true)
-			picker.Send(sel("present"))
+			picker := ffi.GetID(objc.ID(ffi.GetClass("SCContentSharingPicker")), sel("sharedPicker"))
+			ffi.SendID(picker, sel("setDefaultConfiguration:"), cfg)
+			ffi.SendID(picker, sel("addObserver:"), obs)
+			ffi.SendBool(picker, sel("setActive:"), true)
+			ffi.Send(picker, sel("present"))
 		})
 	})
 }
@@ -1130,15 +1016,15 @@ func (p *macPickerSession) detachObserver() {
 	activePickers.mu.Unlock()
 
 	runOnMacMain(func() {
-		picker := objc.ID(objc.GetClass("SCContentSharingPicker")).Send(sel("sharedPicker"))
-		picker.Send(sel("removeObserver:"), obs)
+		picker := ffi.GetID(objc.ID(ffi.GetClass("SCContentSharingPicker")), sel("sharedPicker"))
+		ffi.SendID(picker, sel("removeObserver:"), obs)
 		activePickers.mu.Lock()
 		empty := len(activePickers.byID) == 0
 		activePickers.mu.Unlock()
 		if empty {
-			picker.Send(sel("setActive:"), false)
+			ffi.SendBool(picker, sel("setActive:"), false)
 		}
-		obs.Send(selRelease)
+		ffi.Send(obs, selRelease)
 	})
 }
 
@@ -1155,21 +1041,21 @@ func (p *macPickerSession) handlePicked(filter objc.ID) {
 	p.settled = true
 	p.mu.Unlock()
 
-	filter.Send(selRetain)
+	ffi.Send(filter, selRetain)
 	p.detachObserver()
 
 	withAutoreleasePool(func() {
-		rect := objc.Send[cgRect](filter, sel("contentRect"))
-		sc := float64(objc.Send[float32](filter, sel("pointPixelScale")))
+		rect := ffi.GetRect(filter, sel("contentRect"))
+		sc := float64(ffi.GetFloat32(filter, sel("pointPixelScale")))
 		isWindow := false
-		if info := objc.ID(objc.GetClass("SCShareableContent")).Send(sel("infoForFilter:"), filter); info != 0 {
+		if info := ffi.GetIDOfID(objc.ID(ffi.GetClass("SCShareableContent")), sel("infoForFilter:"), filter); info != 0 {
 			if rect.Size.Width <= 0 || rect.Size.Height <= 0 {
-				rect = objc.Send[cgRect](info, sel("contentRect"))
+				rect = ffi.GetRect(info, sel("contentRect"))
 			}
 			if sc <= 0 {
-				sc = float64(objc.Send[float32](info, sel("pointPixelScale")))
+				sc = float64(ffi.GetFloat32(info, sel("pointPixelScale")))
 			}
-			isWindow = objc.Send[int](info, sel("style")) == scShareableStyleWindow
+			isWindow = ffi.GetInt(info, sel("style")) == scShareableStyleWindow
 		}
 		if sc <= 0 {
 			sc = 1
@@ -1202,7 +1088,7 @@ func (p *macPickerSession) handlePicked(filter objc.ID) {
 		p.mu.Unlock()
 
 		if stoppedNow {
-			filter.Send(selRelease)
+			ffi.Send(filter, selRelease)
 			p.doneFrame(nil)
 			return
 		}

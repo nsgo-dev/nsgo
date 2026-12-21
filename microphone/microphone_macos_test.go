@@ -9,6 +9,8 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
+
 	"github.com/ebitengine/purego"
 )
 
@@ -108,30 +110,24 @@ func TestMacUseDeviceSetsTheQueuesDevice(t *testing.T) {
 	if err := load(); err != nil {
 		t.Skip(err)
 	}
-	toolbox, err := purego.Dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", purego.RTLD_NOW)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var getQueue func(queue uintptr, property uint32, data unsafe.Pointer, size *uint32) int32
-	purego.RegisterLibFunc(&getQueue, toolbox, "AudioQueueGetProperty")
 	format := streamDescription{sampleRate: 16000, formatID: kAudioFormatLinearPCM, formatFlags: kLinearPCMFormatSignedInt | kLinearPCMFormatPacked, bytesPerPacket: 2, framesPerPacket: 1, bytesPerFrame: 2, channelsPerFrame: 1, bitsPerChannel: 16}
 	for _, d := range devices {
 		var queue uintptr
-		if status := system.newInput(&format, system.callback, 0, 0, 0, 0, &queue); status != 0 {
+		if status := ffi.AudioQueueNewInput(unsafe.Pointer(&format), ffi.MicrophoneInputCallback(), 0, 0, 0, 0, &queue); status != 0 {
 			t.Fatalf("AudioQueueNewInput: %d", status)
 		}
 		err := useDevice(queue, d.ID)
 		var current uintptr
 		size := uint32(unsafe.Sizeof(current))
-		status := getQueue(queue, kAudioQueuePropertyCurrentDevice, unsafe.Pointer(&current), &size)
+		status := ffi.AudioQueueGetProperty(queue, kAudioQueuePropertyCurrentDevice, unsafe.Pointer(&current), &size)
 		got := ""
 		if status == 0 && current != 0 {
-			buffer := make([]byte, coreAudio.stringMax(coreAudio.stringLength(current), kCFStringEncodingUTF8)+1)
-			if coreAudio.copyString(current, &buffer[0], len(buffer), kCFStringEncodingUTF8) {
+			buffer := make([]byte, ffi.CFStringGetMaximumSizeForEncoding(ffi.CFStringGetLength(current), kCFStringEncodingUTF8)+1)
+			if ffi.CFStringGetCString(current, &buffer[0], len(buffer), kCFStringEncodingUTF8) {
 				got = string(buffer[:bytes.IndexByte(buffer, 0)])
 			}
 		}
-		system.dispose(queue, true)
+		ffi.AudioQueueDispose(queue, true)
 		if err != nil {
 			t.Errorf("useDevice(%q) = %v", d.ID, err)
 			continue
@@ -172,38 +168,29 @@ func addPrivateAggregateDevice(t *testing.T) (remove func()) {
 	if err := loadCoreAudio(); err != nil {
 		t.Skip(err)
 	}
-	hal, _ := purego.Dlopen("/System/Library/Frameworks/CoreAudio.framework/CoreAudio", purego.RTLD_NOW)
 	cf, _ := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW)
-	var (
-		create      func(description uintptr, device *uint32) int32
-		destroy     func(device uint32) int32
-		newNumber   func(allocator uintptr, kind int, value unsafe.Pointer) uintptr
-		newDict     func(allocator uintptr, keys, values *uintptr, count int, keyCallbacks, valueCallbacks uintptr) uintptr
-		keyCalls, _ = purego.Dlsym(cf, "kCFTypeDictionaryKeyCallBacks")
-		valCalls, _ = purego.Dlsym(cf, "kCFTypeDictionaryValueCallBacks")
-	)
-	purego.RegisterLibFunc(&create, hal, "AudioHardwareCreateAggregateDevice")
-	purego.RegisterLibFunc(&destroy, hal, "AudioHardwareDestroyAggregateDevice")
-	purego.RegisterLibFunc(&newNumber, cf, "CFNumberCreate")
-	purego.RegisterLibFunc(&newDict, cf, "CFDictionaryCreate")
-	text := func(s string) uintptr { return coreAudio.newString(0, &append([]byte(s), 0)[0], kCFStringEncodingUTF8) }
+	keyCalls, _ := purego.Dlsym(cf, "kCFTypeDictionaryKeyCallBacks")
+	valCalls, _ := purego.Dlsym(cf, "kCFTypeDictionaryValueCallBacks")
+	text := func(s string) uintptr {
+		return ffi.CFStringCreateWithCString(0, &append([]byte(s), 0)[0], kCFStringEncodingUTF8)
+	}
 	one := int32(1)
 	keys := []uintptr{text("uid"), text("name"), text("private")}
-	values := []uintptr{text("dev.nsgo.microphone-test"), text("NSGo microphone test"), newNumber(0, 3, unsafe.Pointer(&one))} // kCFNumberSInt32Type
-	description := newDict(0, &keys[0], &values[0], len(keys), keyCalls, valCalls)
+	values := []uintptr{text("dev.nsgo.microphone-test"), text("NSGo microphone test"), ffi.CFNumberCreate(0, 3, unsafe.Pointer(&one))} // kCFNumberSInt32Type
+	description := ffi.CFDictionaryCreate(0, &keys[0], &values[0], len(keys), keyCalls, valCalls)
 	for _, v := range append(keys, values...) {
-		coreAudio.release(v)
+		ffi.Release(v)
 	}
-	defer coreAudio.release(description)
+	defer ffi.Release(description)
 	var device uint32
-	if status := create(description, &device); status != 0 {
+	if status := ffi.AudioHardwareCreateAggregateDevice(description, &device); status != 0 {
 		t.Skipf("AudioHardwareCreateAggregateDevice: %d", status)
 	}
 	destroyed := false
 	remove = func() {
 		if !destroyed {
 			destroyed = true
-			destroy(device)
+			ffi.AudioHardwareDestroyAggregateDevice(device)
 		}
 	}
 	t.Cleanup(remove)

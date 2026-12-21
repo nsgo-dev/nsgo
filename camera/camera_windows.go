@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -88,27 +90,6 @@ const (
 	vt2DBufferUnlock2D = 4
 )
 
-var (
-	ole32DLL       = syscall.NewLazyDLL("ole32.dll")
-	coInitializeEx = ole32DLL.NewProc("CoInitializeEx")
-	coUninitialize = ole32DLL.NewProc("CoUninitialize")
-	coTaskMemFree  = ole32DLL.NewProc("CoTaskMemFree")
-
-	mfplatDLL          = syscall.NewLazyDLL("mfplat.dll")
-	mfStartup          = mfplatDLL.NewProc("MFStartup")
-	mfShutdown         = mfplatDLL.NewProc("MFShutdown")
-	mfCreateAttributes = mfplatDLL.NewProc("MFCreateAttributes")
-	mfCreateMediaType  = mfplatDLL.NewProc("MFCreateMediaType")
-
-	mfDLL               = syscall.NewLazyDLL("mf.dll")
-	mfEnumDeviceSources = mfDLL.NewProc("MFEnumDeviceSources")
-
-	mfReadWriteDLL                  = syscall.NewLazyDLL("mfreadwrite.dll")
-	mfCreateSourceReaderFromSource  = mfReadWriteDLL.NewProc("MFCreateSourceReaderFromMediaSource")
-	kernel32DLL                     = syscall.NewLazyDLL("kernel32.dll")
-	getCurrentPackageFamilyNameProc = kernel32DLL.NewProc("GetCurrentPackageFamilyName")
-)
-
 type comGUID struct {
 	a    uint32
 	b, c uint16
@@ -159,8 +140,7 @@ type comObj struct {
 func (o *comObj) call(method int, args ...uintptr) uintptr {
 	var buf [12]uintptr
 	all := append(buf[:0], uintptr(unsafe.Pointer(o)))
-	r, _, _ := syscall.SyscallN(o.vtbl[method], append(all, args...)...)
-	return r
+	return ffi.Call(o.vtbl[method], append(all, args...)...)
 }
 
 func (o *comObj) query(iid *comGUID) *comObj {
@@ -183,14 +163,11 @@ func (o *comObj) release() {
 func failedHR(hr uintptr) bool { return int32(hr) < 0 }
 
 func mfAvailable() bool {
-	return ole32DLL.Load() == nil &&
-		mfplatDLL.Load() == nil &&
-		mfDLL.Load() == nil &&
-		mfReadWriteDLL.Load() == nil &&
-		mfStartup.Find() == nil &&
-		mfCreateAttributes.Find() == nil &&
-		mfEnumDeviceSources.Find() == nil &&
-		mfCreateSourceReaderFromSource.Find() == nil
+	return ffi.ModOle32.Load() == nil &&
+		ffi.ProcMFStartup.Find() == nil &&
+		ffi.ProcMFCreateAttributes.Find() == nil &&
+		ffi.ProcMFEnumDeviceSources.Find() == nil &&
+		ffi.ProcMFCreateSourceReaderFromMediaSource.Find() == nil
 }
 
 func windowsCameraDenied() bool {
@@ -210,16 +187,16 @@ func windowsCameraDenied() bool {
 }
 
 func windowsPackageFamilyName() string {
-	if getCurrentPackageFamilyNameProc.Find() != nil {
+	if ffi.ProcGetCurrentPackageFamilyName.Find() != nil {
 		return ""
 	}
 	var n uint32
-	getCurrentPackageFamilyNameProc.Call(uintptr(unsafe.Pointer(&n)), 0)
+	ffi.GetCurrentPackageFamilyName(&n, nil)
 	if n == 0 || n > maxWindowsCameraDeviceLength {
 		return ""
 	}
 	buf := make([]uint16, n)
-	if r, _, _ := getCurrentPackageFamilyNameProc.Call(uintptr(unsafe.Pointer(&n)), uintptr(unsafe.Pointer(&buf[0]))); r != 0 {
+	if r := ffi.GetCurrentPackageFamilyName(&n, &buf[0]); r != 0 {
 		return ""
 	}
 	return syscall.UTF16ToString(buf)
@@ -260,7 +237,7 @@ func getAttrString(attr *comObj, key *comGUID) string {
 	if failedHR(attr.call(vtAttrGetAllocatedString, uintptr(unsafe.Pointer(key)), uintptr(unsafe.Pointer(&ptr)), uintptr(unsafe.Pointer(&n)))) || ptr == nil {
 		return ""
 	}
-	defer coTaskMemFree.Call(uintptr(unsafe.Pointer(ptr)))
+	defer ffi.CoTaskMemFree(unsafe.Pointer(ptr))
 	if n == 0 {
 		return ""
 	}
@@ -275,26 +252,26 @@ func withWindowsMF(fn func() error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	hr, _, _ := coInitializeEx.Call(0, coinitMultithreaded)
+	hr := ffi.CoInitializeEx(0, coinitMultithreaded)
 	coInited := !failedHR(hr)
 	if !coInited && uint32(hr) != rpcEChangedMode {
 		return fmt.Errorf("camera: CoInitializeEx failed: HRESULT 0x%08x", uint32(hr))
 	}
 	if coInited {
-		defer coUninitialize.Call()
+		defer ffi.CoUninitialize()
 	}
 
-	hr, _, _ = mfStartup.Call(mfVersion, mfStartupFull)
+	hr = ffi.MFStartup(mfVersion, mfStartupFull)
 	if failedHR(hr) {
 		return fmt.Errorf("camera: MFStartup failed: HRESULT 0x%08x", uint32(hr))
 	}
-	defer mfShutdown.Call()
+	defer ffi.MFShutdown()
 	return fn()
 }
 
 func enumWindowsActivates() ([]*comObj, []Device, error) {
 	var attrs *comObj
-	hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&attrs)), 1)
+	hr := ffi.MFCreateAttributes(unsafe.Pointer(&attrs), 1)
 	if failedHR(hr) || attrs == nil {
 		return nil, nil, fmt.Errorf("camera: MFCreateAttributes failed: HRESULT 0x%08x", uint32(hr))
 	}
@@ -306,7 +283,7 @@ func enumWindowsActivates() ([]*comObj, []Device, error) {
 
 	var raw **comObj
 	var count uint32
-	hr, _, _ = mfEnumDeviceSources.Call(uintptr(unsafe.Pointer(attrs)), uintptr(unsafe.Pointer(&raw)), uintptr(unsafe.Pointer(&count)))
+	hr = ffi.MFEnumDeviceSources(uintptr(unsafe.Pointer(attrs)), unsafe.Pointer(&raw), &count)
 	if failedHR(hr) {
 		if uint32(hr) == hrAccessDenied {
 			return nil, nil, ErrDenied
@@ -316,7 +293,7 @@ func enumWindowsActivates() ([]*comObj, []Device, error) {
 	if raw == nil || count == 0 {
 		return nil, nil, nil
 	}
-	defer coTaskMemFree.Call(uintptr(unsafe.Pointer(raw)))
+	defer ffi.CoTaskMemFree(unsafe.Pointer(raw))
 
 	slice := unsafe.Slice(raw, count)
 	activates := make([]*comObj, count)
@@ -446,17 +423,13 @@ func runWindowsCameraStream(o Options, stopped *atomic.Bool, onFrame func(Frame)
 		}()
 
 		var readerAttrs *comObj
-		if hr, _, _ := mfCreateAttributes.Call(uintptr(unsafe.Pointer(&readerAttrs)), 1); !failedHR(hr) && readerAttrs != nil {
+		if hr := ffi.MFCreateAttributes(unsafe.Pointer(&readerAttrs), 1); !failedHR(hr) && readerAttrs != nil {
 			defer readerAttrs.release()
 			readerAttrs.call(vtAttrSetUINT32, uintptr(unsafe.Pointer(&mfAttrEnableVideoProc)), 1)
 		}
 
 		var reader *comObj
-		hr, _, _ := mfCreateSourceReaderFromSource.Call(
-			uintptr(unsafe.Pointer(source)),
-			uintptr(unsafe.Pointer(readerAttrs)),
-			uintptr(unsafe.Pointer(&reader)),
-		)
+		hr := ffi.MFCreateSourceReaderFromMediaSource(uintptr(unsafe.Pointer(source)), uintptr(unsafe.Pointer(readerAttrs)), unsafe.Pointer(&reader))
 		if failedHR(hr) || reader == nil {
 			if uint32(hr) == hrAccessDenied {
 				return ErrDenied
@@ -601,7 +574,7 @@ func configureWindowsReaderMediaType(reader *comObj, o Options) (PixelFormat, in
 	}
 	for _, sub := range candidates {
 		var mt *comObj
-		if hr, _, _ := mfCreateMediaType.Call(uintptr(unsafe.Pointer(&mt))); failedHR(hr) || mt == nil {
+		if hr := ffi.MFCreateMediaType(unsafe.Pointer(&mt)); failedHR(hr) || mt == nil {
 			continue
 		}
 		mt.call(vtAttrSetGUID, uintptr(unsafe.Pointer(&mfMTMajorType)), uintptr(unsafe.Pointer(&mfMediaTypeVideo)))

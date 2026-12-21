@@ -14,6 +14,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // TestWindowsURLSchemesNative installs an isolated Go installer, opens a link of its scheme through the shell, drops the scheme in an upgrade and uninstalls it, keeping a scheme another app took meanwhile. Only the Test workflow opts into writing test keys.
@@ -131,12 +133,11 @@ func openLink(t *testing.T, link string) {
 	t.Helper()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	ole := windows.NewLazySystemDLL("ole32.dll")
-	hr, _, _ := ole.NewProc("CoInitializeEx").Call(0, 2)
+	hr := ffi.CoInitializeEx(0, 2)
 	if int32(hr) < 0 {
 		t.Fatalf("CoInitializeEx: %#x", hr)
 	}
-	defer ole.NewProc("CoUninitialize").Call()
+	defer ffi.CoUninitialize()
 	type shellExecuteInfo struct {
 		Size, Mask                        uint32
 		Wnd                               windows.Handle
@@ -152,9 +153,9 @@ func openLink(t *testing.T, link string) {
 	// SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI
 	info := shellExecuteInfo{Mask: 0x540, File: windows.StringToUTF16Ptr(link), Verb: windows.StringToUTF16Ptr("open")}
 	info.Size = uint32(unsafe.Sizeof(info))
-	ok, _, err := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW").Call(uintptr(unsafe.Pointer(&info)))
+	ok, errno := ffi.ShellExecuteExW(unsafe.Pointer(&info))
 	if ok == 0 {
-		t.Fatalf("ShellExecuteEx: %v", err)
+		t.Fatalf("ShellExecuteEx: %v", windows.Errno(errno))
 	}
 	if info.Process == 0 {
 		t.Fatal("ShellExecuteEx started no process")

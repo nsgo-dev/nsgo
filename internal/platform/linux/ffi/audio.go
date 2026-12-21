@@ -6,52 +6,62 @@ import "unsafe"
 
 // audioSymbols holds the addresses of PulseAudio and ALSA's functions.
 type audioSymbols struct {
-	PaContextConnect          uintptr // pa_context_connect
-	PaContextDisconnect       uintptr // pa_context_disconnect
-	PaContextGetServerInfo    uintptr // pa_context_get_server_info
-	PaContextGetSinkInfoList  uintptr // pa_context_get_sink_info_list
-	PaContextGetState         uintptr // pa_context_get_state
-	PaContextNew              uintptr // pa_context_new
-	PaContextSetStateCallback uintptr // pa_context_set_state_callback
-	PaContextUnref            uintptr // pa_context_unref
-	PaOperationGetState       uintptr // pa_operation_get_state
-	PaOperationUnref          uintptr // pa_operation_unref
-	PaStreamConnectPlayback   uintptr // pa_stream_connect_playback
-	PaStreamCork              uintptr // pa_stream_cork
-	PaStreamDisconnect        uintptr // pa_stream_disconnect
-	PaStreamFlush             uintptr // pa_stream_flush
-	PaStreamGetLatency        uintptr // pa_stream_get_latency
-	PaStreamGetState          uintptr // pa_stream_get_state
-	PaStreamNew               uintptr // pa_stream_new
-	PaStreamSetStateCallback  uintptr // pa_stream_set_state_callback
-	PaStreamSetWriteCallback  uintptr // pa_stream_set_write_callback
-	PaStreamUnref             uintptr // pa_stream_unref
-	PaStreamWritableSize      uintptr // pa_stream_writable_size
-	PaStreamWrite             uintptr // pa_stream_write
-	PaThreadedMainloopFree    uintptr // pa_threaded_mainloop_free
-	PaThreadedMainloopGetApi  uintptr // pa_threaded_mainloop_get_api
-	PaThreadedMainloopLock    uintptr // pa_threaded_mainloop_lock
-	PaThreadedMainloopNew     uintptr // pa_threaded_mainloop_new
-	PaThreadedMainloopSignal  uintptr // pa_threaded_mainloop_signal
-	PaThreadedMainloopStart   uintptr // pa_threaded_mainloop_start
-	PaThreadedMainloopStop    uintptr // pa_threaded_mainloop_stop
-	PaThreadedMainloopUnlock  uintptr // pa_threaded_mainloop_unlock
-	PaThreadedMainloopWait    uintptr // pa_threaded_mainloop_wait
-	SndPcmAvail               uintptr // snd_pcm_avail
-	SndPcmAvailDelay          uintptr // snd_pcm_avail_delay
-	SndPcmClose               uintptr // snd_pcm_close
-	SndPcmDelay               uintptr // snd_pcm_delay
-	SndPcmDrop                uintptr // snd_pcm_drop
-	SndPcmGetParams           uintptr // snd_pcm_get_params
-	SndPcmOpen                uintptr // snd_pcm_open
-	SndPcmPause               uintptr // snd_pcm_pause
-	SndPcmPrepare             uintptr // snd_pcm_prepare
-	SndPcmResume              uintptr // snd_pcm_resume
-	SndPcmSetParams           uintptr // snd_pcm_set_params
-	SndPcmState               uintptr // snd_pcm_state
-	SndPcmWait                uintptr // snd_pcm_wait
-	SndPcmWritei              uintptr // snd_pcm_writei
-	SndStrerror               uintptr // snd_strerror
+	PaContextConnect              uintptr // pa_context_connect
+	PaContextDisconnect           uintptr // pa_context_disconnect
+	PaContextGetServerInfo        uintptr // pa_context_get_server_info
+	PaContextGetSinkInfoList      uintptr // pa_context_get_sink_info_list
+	PaContextGetState             uintptr // pa_context_get_state
+	PaContextNew                  uintptr // pa_context_new
+	PaContextSetStateCallback     uintptr // pa_context_set_state_callback
+	PaContextUnref                uintptr // pa_context_unref
+	PaOperationGetState           uintptr // pa_operation_get_state
+	PaOperationUnref              uintptr // pa_operation_unref
+	PaStreamConnectPlayback       uintptr // pa_stream_connect_playback
+	PaStreamCork                  uintptr // pa_stream_cork
+	PaStreamDisconnect            uintptr // pa_stream_disconnect
+	PaStreamFlush                 uintptr // pa_stream_flush
+	PaStreamGetLatency            uintptr // pa_stream_get_latency
+	PaStreamGetState              uintptr // pa_stream_get_state
+	PaStreamNew                   uintptr // pa_stream_new
+	PaStreamSetStateCallback      uintptr // pa_stream_set_state_callback
+	PaStreamSetWriteCallback      uintptr // pa_stream_set_write_callback
+	PaStreamUnref                 uintptr // pa_stream_unref
+	PaStreamWritableSize          uintptr // pa_stream_writable_size
+	PaStreamWrite                 uintptr // pa_stream_write
+	PaThreadedMainloopFree        uintptr // pa_threaded_mainloop_free
+	PaThreadedMainloopGetApi      uintptr // pa_threaded_mainloop_get_api
+	PaThreadedMainloopLock        uintptr // pa_threaded_mainloop_lock
+	PaThreadedMainloopNew         uintptr // pa_threaded_mainloop_new
+	PaThreadedMainloopSignal      uintptr // pa_threaded_mainloop_signal
+	PaThreadedMainloopStart       uintptr // pa_threaded_mainloop_start
+	PaThreadedMainloopStop        uintptr // pa_threaded_mainloop_stop
+	PaThreadedMainloopUnlock      uintptr // pa_threaded_mainloop_unlock
+	PaThreadedMainloopWait        uintptr // pa_threaded_mainloop_wait
+	SndPcmAvail                   uintptr // snd_pcm_avail
+	SndPcmAvailDelay              uintptr // snd_pcm_avail_delay
+	SndPcmClose                   uintptr // snd_pcm_close
+	SndPcmDelay                   uintptr // snd_pcm_delay
+	SndPcmDrop                    uintptr // snd_pcm_drop
+	SndPcmGetParams               uintptr // snd_pcm_get_params
+	SndPcmOpen                    uintptr // snd_pcm_open
+	SndPcmPause                   uintptr // snd_pcm_pause
+	SndPcmPrepare                 uintptr // snd_pcm_prepare
+	SndPcmResume                  uintptr // snd_pcm_resume
+	SndPcmSetParams               uintptr // snd_pcm_set_params
+	SndPcmState                   uintptr // snd_pcm_state
+	SndPcmWait                    uintptr // snd_pcm_wait
+	SndPcmWritei                  uintptr // snd_pcm_writei
+	SndStrerror                   uintptr // snd_strerror
+	PaContextSubscribe            uintptr // pa_context_subscribe
+	PaContextSetSubscribeCallback uintptr // pa_context_set_subscribe_callback
+	PaContextGetSourceInfoList    uintptr // pa_context_get_source_info_list
+	PaStreamSetReadCallback       uintptr // pa_stream_set_read_callback
+	PaStreamConnectRecord         uintptr // pa_stream_connect_record
+	PaStreamPeek                  uintptr // pa_stream_peek
+	PaStreamDrop                  uintptr // pa_stream_drop
+	PaContextErrno                uintptr // pa_context_errno
+	SndPcmReadi                   uintptr // snd_pcm_readi
+	SndPcmRecover                 uintptr // snd_pcm_recover
 }
 
 // audioCalls can run Go on the calling goroutine, through signals, vfuncs, main-loop sources or finalizers NSGo implements, or are not shown not to: they reenter.
@@ -120,6 +130,22 @@ type audioCalls interface {
 	PaThreadedMainloopUnlock(m uintptr)
 	//c0:fn Sym.PaThreadedMainloopWait
 	PaThreadedMainloopWait(m uintptr)
+	//c0:fn Sym.PaContextSubscribe
+	PaContextSubscribe(c uintptr, mask uint32, cb uintptr, userdata uintptr) uintptr
+	//c0:fn Sym.PaContextSetSubscribeCallback
+	PaContextSetSubscribeCallback(c uintptr, cb uintptr, userdata uintptr)
+	//c0:fn Sym.PaContextGetSourceInfoList
+	PaContextGetSourceInfoList(c uintptr, cb uintptr, userdata uintptr) uintptr
+	//c0:fn Sym.PaStreamSetReadCallback
+	PaStreamSetReadCallback(s uintptr, cb uintptr, userdata uintptr)
+	//c0:fn Sym.PaStreamConnectRecord
+	PaStreamConnectRecord(s uintptr, dev *byte, attr unsafe.Pointer, flags uint32) int32
+	//c0:fn Sym.PaStreamPeek
+	PaStreamPeek(s uintptr, data *unsafe.Pointer, nbytes *uintptr) int32
+	//c0:fn Sym.PaStreamDrop
+	PaStreamDrop(s uintptr) int32
+	//c0:fn Sym.PaContextErrno
+	PaContextErrno(c uintptr) int32
 }
 
 // alsaLeaves are leaves: NSGo sets no asynchronous handler on ALSA's devices.
@@ -156,4 +182,8 @@ type alsaLeaves interface {
 	SndPcmWritei(pcm uintptr, buffer unsafe.Pointer, size uint) int
 	//c0:fn Sym.SndStrerror
 	SndStrerror(errnum int32) uintptr
+	//c0:fn Sym.SndPcmReadi
+	SndPcmReadi(pcm uintptr, buf unsafe.Pointer, frames uint64) int64
+	//c0:fn Sym.SndPcmRecover
+	SndPcmRecover(pcm uintptr, errCode int32, silent int32) int32
 }

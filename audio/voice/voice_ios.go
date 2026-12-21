@@ -9,6 +9,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/audiosession"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -50,16 +51,16 @@ var (
 
 func isAppleVoiceUnsupported() bool {
 	iosTVOnce.Do(func() {
-		cls := objc.GetClass("UIDevice")
+		cls := ffi.GetClass("UIDevice")
 		if cls == 0 {
 			return
 		}
-		dev := objc.ID(cls).Send(objc.RegisterName("currentDevice"))
+		dev := ffi.GetID(objc.ID(cls), ffi.RegisterName("currentDevice"))
 		if dev == 0 {
 			return
 		}
 		const uiUserInterfaceIdiomTV = 2
-		iosIsTV = objc.Send[int](dev, objc.RegisterName("userInterfaceIdiom")) == uiUserInterfaceIdiomTV
+		iosIsTV = ffi.GetInt(dev, ffi.RegisterName("userInterfaceIdiom")) == uiUserInterfaceIdiomTV
 	})
 	return iosIsTV
 }
@@ -116,48 +117,48 @@ func observeIOSNotification(center objc.ID, name objc.ID, fn func(objc.ID)) func
 	blk := objcblock.New(func(_ objc.Block, note objc.ID) {
 		fn(note)
 	})
-	obs := center.Send(objc.RegisterName("addObserverForName:object:queue:usingBlock:"), name, objc.ID(0), objc.ID(0), blk)
-	blk.Release()
+	obs := ffi.GetIDOfIDIDIDBlock(center, ffi.RegisterName("addObserverForName:object:queue:usingBlock:"), name, objc.ID(0), objc.ID(0), blk)
+	ffi.BlockRelease(blk)
 	if obs == 0 {
 		return func() {}
 	}
-	obs.Send(objc.RegisterName("retain"))
+	ffi.Send(obs, ffi.RegisterName("retain"))
 	return func() {
-		center.Send(objc.RegisterName("removeObserver:"), obs)
-		obs.Send(objc.RegisterName("release"))
+		ffi.SendID(center, ffi.RegisterName("removeObserver:"), obs)
+		ffi.Send(obs, ffi.RegisterName("release"))
 	}
 }
 
 func watchAppleRoute(s *appleVoiceSession) func() {
-	cls := objc.GetClass("NSNotificationCenter")
+	cls := ffi.GetClass("NSNotificationCenter")
 	if cls == 0 {
 		return nil
 	}
-	center := objc.ID(cls).Send(objc.RegisterName("defaultCenter"))
+	center := ffi.GetID(objc.ID(cls), ffi.RegisterName("defaultCenter"))
 	if center == 0 {
 		return nil
 	}
 	stopInt := observeIOSNotification(center, iosAVName("AVAudioSessionInterruptionNotification"), func(note objc.ID) {
-		info := note.Send(objc.RegisterName("userInfo"))
+		info := ffi.GetID(note, ffi.RegisterName("userInfo"))
 		if info == 0 {
 			return
 		}
-		val := info.Send(objc.RegisterName("objectForKey:"), iosAVName("AVAudioSessionInterruptionTypeKey"))
+		val := ffi.GetIDOfID(info, ffi.RegisterName("objectForKey:"), iosAVName("AVAudioSessionInterruptionTypeKey"))
 		// AVAudioSessionInterruptionTypeBegan == 1
-		if val != 0 && objc.Send[uint](val, objc.RegisterName("unsignedIntegerValue")) == 1 {
+		if val != 0 && ffi.GetUint(val, ffi.RegisterName("unsignedIntegerValue")) == 1 {
 			go s.interrupt(ErrInterrupted)
 		}
 	})
 	stopRoute := observeIOSNotification(center, iosAVName("AVAudioSessionRouteChangeNotification"), func(note objc.ID) {
-		info := note.Send(objc.RegisterName("userInfo"))
+		info := ffi.GetID(note, ffi.RegisterName("userInfo"))
 		if info == 0 {
 			return
 		}
-		val := info.Send(objc.RegisterName("objectForKey:"), iosAVName("AVAudioSessionRouteChangeReasonKey"))
+		val := ffi.GetIDOfID(info, ffi.RegisterName("objectForKey:"), iosAVName("AVAudioSessionRouteChangeReasonKey"))
 		if val == 0 {
 			return
 		}
-		reason := objc.Send[uint](val, objc.RegisterName("unsignedIntegerValue"))
+		reason := ffi.GetUint(val, ffi.RegisterName("unsignedIntegerValue"))
 		switch reason {
 		case 2: // OldDeviceUnavailable
 			go s.notifyRouteChange(driver.AudioRouteDeviceUnavailable)

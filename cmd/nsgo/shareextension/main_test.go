@@ -17,6 +17,7 @@ import (
 	_ "github.com/nsgo-dev/nsgo" // Register the UIKit test host for this library package.
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/shareinbox"
 	"github.com/nsgo-dev/nsgo/mobile"
@@ -83,11 +84,11 @@ func TestNativeURLAndFileCopies(t *testing.T) {
 	mainThread(func() {
 		// UniformTypeIdentifiers is not needed until the extension imports items.
 		_ = apple.UTType()
-		url := objc.ID(objc.GetClass("NSURL")).Send(sel("URLWithString:"), ns("https://example.com"))
+		url := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSURL")), sel("URLWithString:"), ns("https://example.com"))
 		if copyError = copyItem(batch, url, "public.url"); copyError != nil {
 			return
 		}
-		file := objc.ID(objc.GetClass("NSURL")).Send(sel("fileURLWithPath:"), ns(path))
+		file := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSURL")), sel("fileURLWithPath:"), ns(path))
 		copyError = copyItem(batch, file, "com.adobe.pdf")
 	})
 	if copyError != nil {
@@ -120,7 +121,7 @@ func TestNativeUnscopedPrivateFilesAreRefused(t *testing.T) {
 	var denied error
 	mainThread(func() {
 		_ = apple.UTType()
-		file := objc.ID(objc.GetClass("NSURL")).Send(sel("fileURLWithPath:"), ns(path))
+		file := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSURL")), sel("fileURLWithPath:"), ns(path))
 		denied = copyItem(batch, file, "public.plain-text")
 	})
 	if denied == nil {
@@ -170,11 +171,11 @@ func (c cancelled) Error() string { return fmt.Sprintf("cancelled (%d): %s", c.c
 func registerContext() {
 	contextOnce.Do(func() {
 		var err error
-		contextClass, err = objc.RegisterClass("NSGoShareTestContext", objc.GetClass("NSObject"), []*objc.Protocol{}, []objc.FieldDef{}, []objc.MethodDef{
+		contextClass, err = objcblock.RegisterClass("NSGoShareTestContext", ffi.GetClass("NSObject"), []*objc.Protocol{}, []objc.MethodDef{
 			{Cmd: sel("inputItems"), Fn: func(self objc.ID, _ objc.SEL) objc.ID { return contexts[self].items }},
 			{Cmd: sel("completeRequestReturningItems:completionHandler:"), Fn: func(self objc.ID, _ objc.SEL, _, _ objc.ID) { contexts[self].done <- nil }},
 			{Cmd: sel("cancelRequestWithError:"), Fn: func(self objc.ID, _ objc.SEL, failure objc.ID) {
-				contexts[self].done <- cancelled{code: objc.Send[int](failure, sel("code")), text: text(failure.Send(sel("userInfo")).Send(sel("objectForKey:"), ns("NSDebugDescription")))}
+				contexts[self].done <- cancelled{code: ffi.GetInt(failure, sel("code")), text: text(ffi.GetIDOfID(ffi.GetID(failure, sel("userInfo")), sel("objectForKey:"), ns("NSDebugDescription")))}
 			}},
 		})
 		if err != nil {
@@ -188,24 +189,24 @@ func newContext(t *testing.T, providers []objc.ID, done chan error) objc.ID {
 	var context objc.ID
 	mainThread(func() {
 		registerContext()
-		array := objc.ID(objc.GetClass("NSMutableArray")).Send(sel("array"))
+		array := ffi.GetID(objc.ID(ffi.GetClass("NSMutableArray")), sel("array"))
 		for _, provider := range providers {
-			array.Send(sel("addObject:"), provider)
+			ffi.SendID(array, sel("addObject:"), provider)
 		}
-		item := objc.ID(objc.GetClass("NSExtensionItem")).Send(sel("new"))
-		item.Send(sel("setAttachments:"), array)
-		items := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), item)
-		items.Send(sel("retain"))
-		item.Send(sel("release"))
-		context = objc.ID(contextClass).Send(sel("new"))
+		item := ffi.GetID(objc.ID(ffi.GetClass("NSExtensionItem")), sel("new"))
+		ffi.SendID(item, sel("setAttachments:"), array)
+		items := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSArray")), sel("arrayWithObject:"), item)
+		ffi.Send(items, sel("retain"))
+		ffi.Send(item, sel("release"))
+		context = ffi.GetID(objc.ID(contextClass), sel("new"))
 		contexts[context] = inputContext{items: items, done: done}
-		context.Send(sel("retain"))
+		ffi.Send(context, sel("retain"))
 	})
 	t.Cleanup(func() {
 		mainThread(func() {
-			contexts[context].items.Send(sel("release"))
+			ffi.Send(contexts[context].items, sel("release"))
 			delete(contexts, context)
-			context.Send(sel("release"))
+			ffi.Send(context, sel("release"))
 		})
 	})
 	return context
@@ -213,9 +214,9 @@ func newContext(t *testing.T, providers []objc.ID, done chan error) objc.ID {
 
 // acceptedTypes are the test extension's apple.share_types.
 func acceptedTypes() objc.ID {
-	types := objc.ID(objc.GetClass("NSMutableArray")).Send(sel("array"))
+	types := ffi.GetID(objc.ID(ffi.GetClass("NSMutableArray")), sel("array"))
 	for _, uti := range []string{"public.url", "public.plain-text", "public.data"} {
-		types.Send(sel("addObject:"), ns(uti))
+		ffi.SendID(types, sel("addObject:"), ns(uti))
 	}
 	return types
 }
@@ -230,29 +231,29 @@ func importProviders(t *testing.T, file, group string) {
 	done := make(chan error, 1)
 	var providers []objc.ID
 	mainThread(func() {
-		array := objc.ID(objc.GetClass("NSMutableArray")).Send(sel("array"))
+		array := ffi.GetID(objc.ID(ffi.GetClass("NSMutableArray")), sel("array"))
 		for _, url := range []objc.ID{
-			objc.ID(objc.GetClass("NSURL")).Send(sel("URLWithString:"), ns("https://example.com/shared")),
-			objc.ID(objc.GetClass("NSURL")).Send(sel("fileURLWithPath:"), ns(file)),
+			ffi.GetIDOfID(objc.ID(ffi.GetClass("NSURL")), sel("URLWithString:"), ns("https://example.com/shared")),
+			ffi.GetIDOfID(objc.ID(ffi.GetClass("NSURL")), sel("fileURLWithPath:"), ns(file)),
 		} {
 			var provider objc.ID
-			if objc.Send[bool](url, sel("isFileURL")) {
-				provider = objc.ID(objc.GetClass("NSItemProvider")).Send(sel("alloc")).Send(sel("initWithContentsOfURL:"), url)
-				provider.Send(sel("setPreferredPresentationStyle:"), int(2))
+			if ffi.GetBool(url, sel("isFileURL")) {
+				provider = ffi.GetIDOfID(ffi.GetID(objc.ID(ffi.GetClass("NSItemProvider")), sel("alloc")), sel("initWithContentsOfURL:"), url)
+				ffi.SendInt(provider, sel("setPreferredPresentationStyle:"), int(2))
 			} else {
-				provider = objc.ID(objc.GetClass("NSItemProvider")).Send(sel("alloc")).Send(sel("initWithObject:"), url)
+				provider = ffi.GetIDOfID(ffi.GetID(objc.ID(ffi.GetClass("NSItemProvider")), sel("alloc")), sel("initWithObject:"), url)
 			}
-			array.Send(sel("addObject:"), provider)
-			provider.Send(sel("release"))
+			ffi.SendID(array, sel("addObject:"), provider)
+			ffi.Send(provider, sel("release"))
 		}
-		plain := objc.ID(objc.GetClass("NSItemProvider")).Send(sel("alloc")).Send(sel("initWithObject:"), ns("https://example.com/plain-text"))
-		array.Send(sel("addObject:"), plain)
-		plain.Send(sel("release"))
-		array.Send(sel("retain"))
-		for i := range objc.Send[uint](array, sel("count")) {
-			providers = append(providers, array.Send(sel("objectAtIndex:"), i))
+		plain := ffi.GetIDOfID(ffi.GetID(objc.ID(ffi.GetClass("NSItemProvider")), sel("alloc")), sel("initWithObject:"), ns("https://example.com/plain-text"))
+		ffi.SendID(array, sel("addObject:"), plain)
+		ffi.Send(plain, sel("release"))
+		ffi.Send(array, sel("retain"))
+		for i := range ffi.GetUint(array, sel("count")) {
+			providers = append(providers, ffi.GetIDOfUint(array, sel("objectAtIndex:"), i))
 		}
-		t.Cleanup(func() { mainThread(func() { array.Send(sel("release")) }) })
+		t.Cleanup(func() { mainThread(func() { ffi.Send(array, sel("release")) }) })
 	})
 	context := newContext(t, providers, done)
 	mainThread(func() {
@@ -329,15 +330,15 @@ func TestNativeSilentProviderTimesOut(t *testing.T) {
 	group, cache := t.TempDir(), t.TempDir()
 	var provider objc.ID
 	mainThread(func() {
-		provider = objc.ID(objc.GetClass("NSItemProvider")).Send(sel("new"))
+		provider = ffi.GetID(objc.ID(ffi.GetClass("NSItemProvider")), sel("new"))
 		silent := objcblock.New(func(_ objc.Block, _, _, _ objc.ID) {})
-		provider.Send(sel("registerItemForTypeIdentifier:loadHandler:"), ns("public.plain-text"), silent)
-		silent.Release()
+		ffi.SendIDBlock(provider, sel("registerItemForTypeIdentifier:loadHandler:"), ns("public.plain-text"), silent)
+		ffi.BlockRelease(silent)
 	})
 	done := make(chan error, 1)
 	context := newContext(t, []objc.ID{provider}, done)
 	mainThread(func() {
-		provider.Send(sel("release"))
+		ffi.Send(provider, sel("release"))
 		receiveInto(context, group, acceptedTypes(), finishing(context), running)
 	})
 	select {
@@ -357,13 +358,13 @@ func TestNativeSilentProviderTimesOut(t *testing.T) {
 func TestNativeTooLargeShareIsCancelled(t *testing.T) {
 	var provider objc.ID
 	mainThread(func() {
-		provider = objc.ID(objc.GetClass("NSItemProvider")).Send(sel("alloc")).Send(sel("initWithObject:"), ns(strings.Repeat("x", shareinbox.MaxTextBytes+1)))
+		provider = ffi.GetIDOfID(ffi.GetID(objc.ID(ffi.GetClass("NSItemProvider")), sel("alloc")), sel("initWithObject:"), ns(strings.Repeat("x", shareinbox.MaxTextBytes+1)))
 	})
 	done := make(chan error, 1)
 	context := newContext(t, []objc.ID{provider}, done)
 	var result error
 	mainThread(func() {
-		provider.Send(sel("release"))
+		ffi.Send(provider, sel("release"))
 		receiveInto(context, t.TempDir(), acceptedTypes(), func(err error) { result = err; finish(context, err) }, running)
 	})
 	select {
@@ -385,13 +386,13 @@ func TestNativeStoppedImportSavesNothing(t *testing.T) {
 	group, cache := t.TempDir(), t.TempDir()
 	var provider objc.ID
 	mainThread(func() {
-		provider = objc.ID(objc.GetClass("NSItemProvider")).Send(sel("alloc")).Send(sel("initWithObject:"), ns("https://example.com/cancelled"))
+		provider = ffi.GetIDOfID(ffi.GetID(objc.ID(ffi.GetClass("NSItemProvider")), sel("alloc")), sel("initWithObject:"), ns("https://example.com/cancelled"))
 	})
 	done := make(chan error, 1)
 	context := newContext(t, []objc.ID{provider}, done)
 	reported := make(chan error, 1)
 	mainThread(func() {
-		provider.Send(sel("release"))
+		ffi.Send(provider, sel("release"))
 		receiveInto(context, group, acceptedTypes(), func(err error) { reported <- err }, func() bool { return true })
 	})
 	select {

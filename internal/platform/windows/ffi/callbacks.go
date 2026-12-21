@@ -2699,3 +2699,300 @@ func WndProc(fn func(uintptr, uint32, uintptr, uintptr) uintptr) uintptr {
 	wndProcFn = fn
 	return wndProcCBAddr()
 }
+
+// voiceNotifyQueryInterfaceCB is IMMNotificationClient::QueryInterface of package voice's device notifier.
+//
+//c0:callback target=voiceNotifyQueryInterface
+type voiceNotifyQueryInterfaceCB func(n uintptr, iid uintptr, out uintptr) uintptr
+
+// VoiceNotifyQueryInterface makes fn what its callback calls and returns the callback's address.
+func VoiceNotifyQueryInterface(fn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr) uintptr {
+	voiceNotifyQueryInterfaceFn = fn
+	return voiceNotifyQueryInterfaceCBAddr()
+}
+
+// voiceNotifyAddRefCB is IMMNotificationClient::AddRef of package voice's device notifier.
+//
+//c0:callback target=voiceNotifyAddRef
+type voiceNotifyAddRefCB func(n uintptr) uintptr
+
+// VoiceNotifyAddRef makes fn what its callback calls and returns the callback's address.
+func VoiceNotifyAddRef(fn func(unsafe.Pointer) uintptr) uintptr {
+	voiceNotifyAddRefFn = fn
+	return voiceNotifyAddRefCBAddr()
+}
+
+// voiceNotifyReleaseCB is IMMNotificationClient::Release of package voice's device notifier.
+//
+//c0:callback target=voiceNotifyRelease
+type voiceNotifyReleaseCB func(n uintptr) uintptr
+
+// VoiceNotifyRelease makes fn what its callback calls and returns the callback's address.
+func VoiceNotifyRelease(fn func(unsafe.Pointer) uintptr) uintptr {
+	voiceNotifyReleaseFn = fn
+	return voiceNotifyReleaseCBAddr()
+}
+
+// voiceNotifyDeviceStateChangedCB is IMMNotificationClient::OnDeviceStateChanged of package voice's device notifier.
+//
+//c0:callback target=voiceNotifyDeviceStateChanged
+type voiceNotifyDeviceStateChangedCB func(n uintptr, id uintptr, state uintptr) uintptr
+
+// VoiceNotifyDeviceStateChanged makes fn what its callback calls and returns the callback's address.
+func VoiceNotifyDeviceStateChanged(fn func(unsafe.Pointer, *uint16, uint32) uintptr) uintptr {
+	voiceNotifyDeviceStateChangedFn = fn
+	return voiceNotifyDeviceStateChangedCBAddr()
+}
+
+// voiceNotifyDeviceAddedCB is IMMNotificationClient::OnDeviceAdded of package voice's device notifier.
+//
+//c0:callback target=voiceNotifyDeviceAdded
+type voiceNotifyDeviceAddedCB func(n uintptr, id uintptr) uintptr
+
+// VoiceNotifyDeviceAdded makes fn what its callback calls and returns the callback's address.
+func VoiceNotifyDeviceAdded(fn func(unsafe.Pointer, *uint16) uintptr) uintptr {
+	voiceNotifyDeviceAddedFn = fn
+	return voiceNotifyDeviceAddedCBAddr()
+}
+
+// voiceNotifyDeviceRemovedCB is IMMNotificationClient::OnDeviceRemoved of package voice's device notifier.
+//
+//c0:callback target=voiceNotifyDeviceRemoved
+type voiceNotifyDeviceRemovedCB func(n uintptr, id uintptr) uintptr
+
+// VoiceNotifyDeviceRemoved makes fn what its callback calls and returns the callback's address.
+func VoiceNotifyDeviceRemoved(fn func(unsafe.Pointer, *uint16) uintptr) uintptr {
+	voiceNotifyDeviceRemovedFn = fn
+	return voiceNotifyDeviceRemovedCBAddr()
+}
+
+// voiceNotifyDefaultDeviceChangedCB is IMMNotificationClient::OnDefaultDeviceChanged of package voice's device notifier.
+//
+//c0:callback target=voiceNotifyDefaultDeviceChanged
+type voiceNotifyDefaultDeviceChangedCB func(n uintptr, flow uintptr, role uintptr, id uintptr) uintptr
+
+// VoiceNotifyDefaultDeviceChanged makes fn what its callback calls and returns the callback's address.
+func VoiceNotifyDefaultDeviceChanged(fn func(unsafe.Pointer, uint32, uint32, *uint16) uintptr) uintptr {
+	voiceNotifyDefaultDeviceChangedFn = fn
+	return voiceNotifyDefaultDeviceChangedCBAddr()
+}
+
+// microphoneNotifyQueryInterfaceCB is IMMNotificationClient::QueryInterface of package microphone's device notifier.
+//
+//c0:callback target=microphoneNotifyQueryInterface
+type microphoneNotifyQueryInterfaceCB func(n uintptr, iid uintptr, out uintptr) uintptr
+
+// MicrophoneNotifyQueryInterface makes fn what its callback calls and returns the callback's address.
+func MicrophoneNotifyQueryInterface(fn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr) uintptr {
+	microphoneNotifyQueryInterfaceFn = fn
+	return microphoneNotifyQueryInterfaceCBAddr()
+}
+
+// microphoneNotifyAddRefCB is IMMNotificationClient::AddRef of package microphone's device notifier.
+//
+//c0:callback target=microphoneNotifyAddRef
+type microphoneNotifyAddRefCB func(n uintptr) uintptr
+
+// MicrophoneNotifyAddRef makes fn what its callback calls and returns the callback's address.
+func MicrophoneNotifyAddRef(fn func(unsafe.Pointer) uintptr) uintptr {
+	microphoneNotifyAddRefFn = fn
+	return microphoneNotifyAddRefCBAddr()
+}
+
+// microphoneNotifyReleaseCB is IMMNotificationClient::Release of package microphone's device notifier.
+//
+//c0:callback target=microphoneNotifyRelease
+type microphoneNotifyReleaseCB func(n uintptr) uintptr
+
+// MicrophoneNotifyRelease makes fn what its callback calls and returns the callback's address.
+func MicrophoneNotifyRelease(fn func(unsafe.Pointer) uintptr) uintptr {
+	microphoneNotifyReleaseFn = fn
+	return microphoneNotifyReleaseCBAddr()
+}
+
+// microphoneNotifyDeviceStateChangedCB is IMMNotificationClient::OnDeviceStateChanged of package microphone's device notifier.
+//
+//c0:callback target=microphoneNotifyDeviceStateChanged
+type microphoneNotifyDeviceStateChangedCB func(n uintptr, id uintptr, state uintptr) uintptr
+
+// MicrophoneNotifyDeviceStateChanged makes fn what its callback calls and returns the callback's address.
+func MicrophoneNotifyDeviceStateChanged(fn func(unsafe.Pointer, *uint16, uint32) uintptr) uintptr {
+	microphoneNotifyDeviceStateChangedFn = fn
+	return microphoneNotifyDeviceStateChangedCBAddr()
+}
+
+// microphoneNotifyDeviceAddedCB is IMMNotificationClient::OnDeviceAdded of package microphone's device notifier.
+//
+//c0:callback target=microphoneNotifyDeviceAdded
+type microphoneNotifyDeviceAddedCB func(n uintptr, id uintptr) uintptr
+
+// MicrophoneNotifyDeviceAdded makes fn what its callback calls and returns the callback's address.
+func MicrophoneNotifyDeviceAdded(fn func(unsafe.Pointer, *uint16) uintptr) uintptr {
+	microphoneNotifyDeviceAddedFn = fn
+	return microphoneNotifyDeviceAddedCBAddr()
+}
+
+// microphoneNotifyDeviceRemovedCB is IMMNotificationClient::OnDeviceRemoved of package microphone's device notifier.
+//
+//c0:callback target=microphoneNotifyDeviceRemoved
+type microphoneNotifyDeviceRemovedCB func(n uintptr, id uintptr) uintptr
+
+// MicrophoneNotifyDeviceRemoved makes fn what its callback calls and returns the callback's address.
+func MicrophoneNotifyDeviceRemoved(fn func(unsafe.Pointer, *uint16) uintptr) uintptr {
+	microphoneNotifyDeviceRemovedFn = fn
+	return microphoneNotifyDeviceRemovedCBAddr()
+}
+
+// microphoneNotifyDefaultDeviceChangedCB is IMMNotificationClient::OnDefaultDeviceChanged of package microphone's device notifier.
+//
+//c0:callback target=microphoneNotifyDefaultDeviceChanged
+type microphoneNotifyDefaultDeviceChangedCB func(n uintptr, flow uintptr, role uintptr, id uintptr) uintptr
+
+// MicrophoneNotifyDefaultDeviceChanged makes fn what its callback calls and returns the callback's address.
+func MicrophoneNotifyDefaultDeviceChanged(fn func(unsafe.Pointer, uint32, uint32, *uint16) uintptr) uintptr {
+	microphoneNotifyDefaultDeviceChangedFn = fn
+	return microphoneNotifyDefaultDeviceChangedCBAddr()
+}
+
+// screenCaptureEventQueryInterfaceCB is IUnknown::QueryInterface of package screencapture's WinRT event handlers.
+//
+//c0:callback target=screenCaptureEventQueryInterface
+type screenCaptureEventQueryInterfaceCB func(h uintptr, iid uintptr, out uintptr) uintptr
+
+// ScreenCaptureEventQueryInterface makes fn what its callback calls and returns the callback's address.
+func ScreenCaptureEventQueryInterface(fn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr) uintptr {
+	screenCaptureEventQueryInterfaceFn = fn
+	return screenCaptureEventQueryInterfaceCBAddr()
+}
+
+// screenCaptureEventAddRefCB is IUnknown::AddRef of package screencapture's WinRT event handlers.
+//
+//c0:callback target=screenCaptureEventAddRef
+type screenCaptureEventAddRefCB func(h uintptr) uintptr
+
+// ScreenCaptureEventAddRef makes fn what its callback calls and returns the callback's address.
+func ScreenCaptureEventAddRef(fn func(unsafe.Pointer) uintptr) uintptr {
+	screenCaptureEventAddRefFn = fn
+	return screenCaptureEventAddRefCBAddr()
+}
+
+// screenCaptureEventReleaseCB is IUnknown::Release of package screencapture's WinRT event handlers.
+//
+//c0:callback target=screenCaptureEventRelease
+type screenCaptureEventReleaseCB func(h uintptr) uintptr
+
+// ScreenCaptureEventRelease makes fn what its callback calls and returns the callback's address.
+func ScreenCaptureEventRelease(fn func(unsafe.Pointer) uintptr) uintptr {
+	screenCaptureEventReleaseFn = fn
+	return screenCaptureEventReleaseCBAddr()
+}
+
+// screenCaptureEventInvokeCB is the Invoke of package screencapture's WinRT event handlers.
+//
+//c0:callback target=screenCaptureEventInvoke
+type screenCaptureEventInvokeCB func(h uintptr, sender uintptr, args uintptr) uintptr
+
+// ScreenCaptureEventInvoke makes fn what its callback calls and returns the callback's address.
+func ScreenCaptureEventInvoke(fn func(unsafe.Pointer, uintptr, uintptr) uintptr) uintptr {
+	screenCaptureEventInvokeFn = fn
+	return screenCaptureEventInvokeCBAddr()
+}
+
+// screenCaptureMonitorFoundCB is the MONITORENUMPROC with which package screencapture lists displays.
+//
+//c0:callback target=screenCaptureMonitorFound
+type screenCaptureMonitorFoundCB func(monitor uintptr, dc uintptr, rect uintptr, data uintptr) uintptr
+
+// ScreenCaptureMonitorFound makes fn what its callback calls and returns the callback's address.
+func ScreenCaptureMonitorFound(fn func(uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
+	screenCaptureMonitorFoundFn = fn
+	return screenCaptureMonitorFoundCBAddr()
+}
+
+// screenCaptureWindowFoundCB is the WNDENUMPROC with which package screencapture lists windows.
+//
+//c0:callback target=screenCaptureWindowFound
+type screenCaptureWindowFoundCB func(hwnd uintptr, data uintptr) uintptr
+
+// ScreenCaptureWindowFound makes fn what its callback calls and returns the callback's address.
+func ScreenCaptureWindowFound(fn func(uintptr, uintptr) uintptr) uintptr {
+	screenCaptureWindowFoundFn = fn
+	return screenCaptureWindowFoundCBAddr()
+}
+
+// gamepadWndProcCB is the window procedure of package gamepad's raw input window.
+//
+//c0:callback target=gamepadWndProc
+type gamepadWndProcCB func(hwnd uintptr, msg uintptr, wParam uintptr, lParam uintptr) uintptr
+
+// GamepadWndProc makes fn what its callback calls and returns the callback's address.
+func GamepadWndProc(fn func(uintptr, uint32, uintptr, uintptr) uintptr) uintptr {
+	gamepadWndProcFn = fn
+	return gamepadWndProcCBAddr()
+}
+
+// nativeExtLogCB is the native extension host's Log entry, which package nativeext gives the extensions it loads.
+//
+//c0:callback target=nativeExtLog
+type nativeExtLogCB func(host uintptr, level uintptr, msg uintptr, n uintptr) uintptr
+
+// NativeExtLog makes fn what its callback calls and returns the callback's address.
+func NativeExtLog(fn func(uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
+	nativeExtLogFn = fn
+	return nativeExtLogCBAddr()
+}
+
+// nativeExtPostEngineCB is the native extension host's PostEngine entry, which package nativeext gives the extensions it loads.
+//
+//c0:callback target=nativeExtPostEngine
+type nativeExtPostEngineCB func(host uintptr, task uintptr, data uintptr, outID uintptr) uintptr
+
+// NativeExtPostEngine makes fn what its callback calls and returns the callback's address.
+func NativeExtPostEngine(fn func(uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
+	nativeExtPostEngineFn = fn
+	return nativeExtPostEngineCBAddr()
+}
+
+// nativeExtCancelTaskCB is the native extension host's CancelTask entry, which package nativeext gives the extensions it loads.
+//
+//c0:callback target=nativeExtCancelTask
+type nativeExtCancelTaskCB func(host uintptr, id uintptr) uintptr
+
+// NativeExtCancelTask makes fn what its callback calls and returns the callback's address.
+func NativeExtCancelTask(fn func(uintptr, uintptr) uintptr) uintptr {
+	nativeExtCancelTaskFn = fn
+	return nativeExtCancelTaskCBAddr()
+}
+
+// nativeExtInvokeHostCB is the native extension host's InvokeHost entry, which package nativeext gives the extensions it loads.
+//
+//c0:callback target=nativeExtInvokeHost
+type nativeExtInvokeHostCB func(host uintptr, request uintptr) uintptr
+
+// NativeExtInvokeHost makes fn what its callback calls and returns the callback's address.
+func NativeExtInvokeHost(fn func(uintptr, uintptr) uintptr) uintptr {
+	nativeExtInvokeHostFn = fn
+	return nativeExtInvokeHostCBAddr()
+}
+
+// nativeExtCreateResourceCB is the native extension host's CreateResource entry, which package nativeext gives the extensions it loads.
+//
+//c0:callback target=nativeExtCreateResource
+type nativeExtCreateResourceCB func(host uintptr, kind uintptr, release uintptr, data uintptr, outHandle uintptr) uintptr
+
+// NativeExtCreateResource makes fn what its callback calls and returns the callback's address.
+func NativeExtCreateResource(fn func(uintptr, uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
+	nativeExtCreateResourceFn = fn
+	return nativeExtCreateResourceCBAddr()
+}
+
+// nativeExtReleaseHandleCB is the native extension host's ReleaseHandle entry, which package nativeext gives the extensions it loads.
+//
+//c0:callback target=nativeExtReleaseHandle
+type nativeExtReleaseHandleCB func(host uintptr, handle uintptr) uintptr
+
+// NativeExtReleaseHandle makes fn what its callback calls and returns the callback's address.
+func NativeExtReleaseHandle(fn func(uintptr, uintptr) uintptr) uintptr {
+	nativeExtReleaseHandleFn = fn
+	return nativeExtReleaseHandleCBAddr()
+}

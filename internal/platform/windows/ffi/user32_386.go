@@ -473,8 +473,9 @@ func GetWindowTextLengthW(hwnd uintptr) uintptr {
 	return r
 }
 
-func GetWindowTextW(hwnd uintptr, buf *uint16, a2 uintptr) {
-	procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(buf)), a2)
+func GetWindowTextW(hwnd uintptr, buf *uint16, a2 uintptr) uintptr {
+	r, _, _ := procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(buf)), a2)
+	return r
 }
 
 func GetWindowThreadProcessId(fg uintptr, pid *uint32) uintptr {
@@ -850,3 +851,28 @@ var (
 	procGetWindowLongW = ModUser32.NewProc("GetWindowLongW")
 	procSetWindowLongW = ModUser32.NewProc("SetWindowLongW")
 )
+
+func EnumDisplayDevicesW(device *uint16, index uintptr, dd unsafe.Pointer, flags uintptr) uintptr {
+	r, _, _ := procEnumDisplayDevicesW.Call(uintptr(unsafe.Pointer(device)), index, uintptr(dd), flags)
+	return r
+}
+
+func GetShellWindow() uintptr {
+	r, _, _ := procGetShellWindow.Call()
+	return r
+}
+
+func GetActiveWindow() uintptr {
+	r, _, _ := procGetActiveWindow.Call()
+	return r
+}
+
+func GetRawInputDeviceList(list unsafe.Pointer, count *uint32, size uintptr) uintptr {
+	r, _, _ := procGetRawInputDeviceList.Call(uintptr(list), uintptr(unsafe.Pointer(count)), size)
+	return r
+}
+
+func GetRawInputDeviceInfoW(device uintptr, command uintptr, data unsafe.Pointer, size *uint32) uintptr {
+	r, _, _ := procGetRawInputDeviceInfoW.Call(device, command, uintptr(data), uintptr(unsafe.Pointer(size)))
+	return r
+}

@@ -142,3 +142,9 @@ func UIATextFindAttribute(fn func(unsafe.Pointer, int32, unsafe.Pointer, int32, 
 func uiaTextFindAttributeWords(t unsafe.Pointer, id int32, v0, v1, v2, v3 uintptr, backward int32, out *unsafe.Pointer) uintptr {
 	return uiaTextFindAttributeFn(t, id, unsafe.Pointer(&[4]uintptr{v0, v1, v2, v3}), backward, out)
 }
+
+func IgnoredPropertyValueChanged() uintptr {
+	return syscall.NewCallback(ignoredPropertyValueChangedWords)
+}
+
+func ignoredPropertyValueChangedWords(n, id, k0, k1, k2, k3, k4 uintptr) uintptr { return 0 }

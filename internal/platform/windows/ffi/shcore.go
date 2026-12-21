@@ -18,6 +18,6 @@ type shcoreCalls interface {
 //
 //c0:c noreenter
 type shcoreQueries interface {
-	//c0:fn procGetDpiForMonitor.Addr()
+	//c0:fn ProcGetDpiForMonitor.Addr()
 	GetDpiForMonitor(monitor uintptr, a1 uintptr, dpi *uint32, dpiY *uint32) uintptr
 }

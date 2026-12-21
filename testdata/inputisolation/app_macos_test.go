@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
@@ -49,9 +50,9 @@ func TestScriptedKeysReachANonKeyWindow(t *testing.T) {
 	app.Settle()
 	var key bool
 	withTestWindow(t, func(window objc.ID) {
-		window.Send(apple.Sel("makeFirstResponder:"), objc.ID(0))
-		window.Send(apple.Sel("resignKeyWindow"))
-		key = objc.Send[bool](window, apple.Sel("isKeyWindow"))
+		ffi.SendID(window, apple.Sel("makeFirstResponder:"), objc.ID(0))
+		ffi.Send(window, apple.Sel("resignKeyWindow"))
+		key = ffi.GetBool(window, apple.Sel("isKeyWindow"))
 	})
 	if key {
 		t.Fatal("the test window did not resign its key status")
@@ -65,7 +66,7 @@ func TestScriptedKeysReachANonKeyWindow(t *testing.T) {
 	app.Key("x")
 	app.Find("text:2")
 	withTestWindow(t, func(window objc.ID) {
-		window.Send(apple.Sel("makeFirstResponder:"), objc.ID(0))
+		ffi.SendID(window, apple.Sel("makeFirstResponder:"), objc.ID(0))
 	})
 	app.Key("shift+tab")
 	if !app.Find("id:add").Focused {
@@ -111,8 +112,8 @@ func TestHideOnBlurPanelIgnoresDesktopFocus(t *testing.T) {
 	onAppKit(t, func() error {
 		// The same notification AppKit sends when the desktop takes focus back,
 		// without activating another app or relying on the user's input.
-		center := objc.ID(apple.Class("NSNotificationCenter")).Send(apple.Sel("defaultCenter"))
-		center.Send(apple.Sel("postNotificationName:object:"), apple.NSString("NSWindowDidResignKeyNotification"), objc.ID(native.Object))
+		center := ffi.GetID(objc.ID(apple.Class("NSNotificationCenter")), apple.Sel("defaultCenter"))
+		ffi.SendIDID(center, apple.Sel("postNotificationName:object:"), apple.NSString("NSWindowDidResignKeyNotification"), objc.ID(native.Object))
 		return nil
 	})
 	if state := popup.WindowState(); !state.Visible {
@@ -151,23 +152,21 @@ func postForeign(t *testing.T, kinds ...uint) {
 	t.Helper()
 	withTestWindow(t, func(window objc.ID) {
 		sel := apple.Sel
-		app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-		number := objc.Send[int](window, sel("windowNumber"))
+		app := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+		number := ffi.GetInt(window, sel("windowNumber"))
 		events := objc.ID(apple.Class("NSEvent"))
 		now := func() float64 {
-			return objc.Send[float64](objc.ID(apple.Class("NSProcessInfo")).Send(sel("processInfo")), sel("systemUptime"))
+			return ffi.GetFloat(ffi.GetID(objc.ID(apple.Class("NSProcessInfo")), sel("processInfo")), sel("systemUptime"))
 		}
-		at := objc.Send[apple.CGPoint](window.Send(sel("contentView")), sel("convertPoint:toView:"),
-			apple.CGPoint{X: 40, Y: 40}, objc.ID(0))
+		at := ffi.GetPointOfPointID(ffi.GetID(window, sel("contentView")), sel("convertPoint:toView:"), apple.CGPoint{X: 40, Y: 40}, objc.ID(0))
 		for _, kind := range kinds {
 			var event objc.ID
 			if kind == 10 || kind == 11 {
 				event = apple.KeyEvent(kind, 0, now(), number, "x", "x", false, 7)
 			} else {
-				event = events.Send(sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
-					kind, at, uint(0), now(), number, objc.ID(0), 0, 1, float32(1))
+				event = ffi.GetIDOfUintPointUintFloatIntIDIntIntFloat32(events, sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"), kind, at, uint(0), now(), number, objc.ID(0), 0, 1, float32(1))
 			}
-			app.Send(sel("postEvent:atStart:"), event, false)
+			ffi.SendIDBool(app, sel("postEvent:atStart:"), event, false)
 		}
 	})
 }
@@ -176,12 +175,12 @@ func withTestWindow(t *testing.T, fn func(objc.ID)) {
 	t.Helper()
 	onAppKit(t, func() error {
 		sel := apple.Sel
-		app := objc.ID(apple.Class("NSApplication")).Send(sel("sharedApplication"))
-		windows := app.Send(sel("windows"))
+		app := ffi.GetID(objc.ID(apple.Class("NSApplication")), sel("sharedApplication"))
+		windows := ffi.GetID(app, sel("windows"))
 		var window objc.ID
-		for i := range objc.Send[int](windows, sel("count")) {
-			candidate := windows.Send(sel("objectAtIndex:"), i)
-			if apple.GoString(candidate.Send(sel("title"))) == "NSGo test" {
+		for i := range ffi.GetInt(windows, sel("count")) {
+			candidate := ffi.GetIDOfInt(windows, sel("objectAtIndex:"), i)
+			if apple.GoString(ffi.GetID(candidate, sel("title"))) == "NSGo test" {
 				window = candidate
 				break
 			}

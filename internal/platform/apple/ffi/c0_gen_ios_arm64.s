@@ -4,6 +4,25 @@
 
 #include "textflag.h"
 
+GLOBL ·_c0_cb_activityEventCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_activityEventCB_abi0(SB)/8, $_c0_cb_activityEventCB<>(SB)
+TEXT  _c0_cb_activityEventCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $64, RSP
+	STP (R27, R30), 32(RSP)
+	MOVD R29, 48(RSP)
+	MOVW R0, 0(RSP)
+	MOVD R1, 8(RSP)
+	MOVD R2, 16(RSP)
+	MOVD ·_c0_cb_activityEventCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 48(RSP), R29
+	LDP 32(RSP), (R27, R30)
+	ADD $64, RSP
+	RET
+
 GLOBL ·_c0_cb_ageRangeAnsweredCB_abi0(SB), NOPTR|RODATA, $8
 DATA  ·_c0_cb_ageRangeAnsweredCB_abi0(SB)/8, $_c0_cb_ageRangeAnsweredCB<>(SB)
 TEXT  _c0_cb_ageRangeAnsweredCB<>(SB), NOSPLIT|NOFRAME, $0
@@ -297,6 +316,74 @@ TEXT  _c0_cb_darwinNotificationCB<>(SB), NOSPLIT|NOFRAME, $0
 	MOVD 64(RSP), R29
 	LDP 48(RSP), (R27, R30)
 	ADD $80, RSP
+	RET
+
+GLOBL ·_c0_cb_voiceRenderCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voiceRenderCB_abi0(SB)/8, $_c0_cb_voiceRenderCB<>(SB)
+TEXT  _c0_cb_voiceRenderCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $96, RSP
+	STP (R27, R30), 64(RSP)
+	MOVD R29, 80(RSP)
+	MOVD R0, 0(RSP)
+	MOVD R1, 8(RSP)
+	MOVD R2, 16(RSP)
+	MOVW R3, 24(RSP)
+	MOVW R4, 28(RSP)
+	MOVD R5, 32(RSP)
+	MOVD ·_c0_cb_voiceRenderCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVWU 40(RSP), R0
+	MOVD 80(RSP), R29
+	LDP 64(RSP), (R27, R30)
+	ADD $96, RSP
+	RET
+
+GLOBL ·_c0_cb_voiceInputCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voiceInputCB_abi0(SB)/8, $_c0_cb_voiceInputCB<>(SB)
+TEXT  _c0_cb_voiceInputCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $96, RSP
+	STP (R27, R30), 64(RSP)
+	MOVD R29, 80(RSP)
+	MOVD R0, 0(RSP)
+	MOVD R1, 8(RSP)
+	MOVD R2, 16(RSP)
+	MOVW R3, 24(RSP)
+	MOVW R4, 28(RSP)
+	MOVD R5, 32(RSP)
+	MOVD ·_c0_cb_voiceInputCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVWU 40(RSP), R0
+	MOVD 80(RSP), R29
+	LDP 64(RSP), (R27, R30)
+	ADD $96, RSP
+	RET
+
+GLOBL ·_c0_cb_microphoneInputCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphoneInputCB_abi0(SB)/8, $_c0_cb_microphoneInputCB<>(SB)
+TEXT  _c0_cb_microphoneInputCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $96, RSP
+	STP (R27, R30), 64(RSP)
+	MOVD R29, 80(RSP)
+	MOVD R0, 0(RSP)
+	MOVD R1, 8(RSP)
+	MOVD R2, 16(RSP)
+	MOVD R3, 24(RSP)
+	MOVW R4, 32(RSP)
+	MOVD R5, 40(RSP)
+	MOVD ·_c0_cb_microphoneInputCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 80(RSP), R29
+	LDP 64(RSP), (R27, R30)
+	ADD $96, RSP
 	RET
 
 GLOBL ·_c0_cb_blockDisposeCB_abi0(SB), NOPTR|RODATA, $8

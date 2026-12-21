@@ -480,6 +480,22 @@ type messages interface {
 	msgShapeDDDI_(id, sel uintptr) ShapeDDDI
 	//c0:fn msgSendBig
 	msgRect_WP(id, sel uintptr, a0 uintptr, a1 unsafe.Pointer) CGRect
+	//c0:fn msgSend
+	msgV_WP(id, sel uintptr, a0 uintptr, a1 unsafe.Pointer)
+	//c0:fn msgSend
+	msgV_CMTime(id, sel uintptr, a0 CMTime)
+	//c0:fn msgSend
+	msgV_DP(id, sel uintptr, a0 float64, a1 unsafe.Pointer)
+	//c0:fn msgSend
+	msgV_WWRangeW(id, sel uintptr, a0 uintptr, a1 uintptr, a2 NSRange, a3 uintptr)
+	//c0:fn msgSend
+	msgW_DP(id, sel uintptr, a0 float64, a1 unsafe.Pointer) uintptr
+	//c0:fn msgSend
+	msgW_WCMTime(id, sel uintptr, a0 uintptr, a1 CMTime) uintptr
+	//c0:fn msgSendBig
+	msgCMTime_(id, sel uintptr) CMTime
+	//c0:fn msgSend
+	msgW_WD(id, sel uintptr, a0 uintptr, a1 float64) uintptr
 }
 
 func GetBool(id objc.ID, sel objc.SEL) bool { return byte(msgW_(uintptr(id), uintptr(sel))) != 0 }
@@ -1389,4 +1405,42 @@ func GetShapeDDDI(id objc.ID, sel objc.SEL) ShapeDDDI {
 }
 func GetRectOfUintPtr(id objc.ID, sel objc.SEL, a0 uint, a1 unsafe.Pointer) CGRect {
 	return msgRect_WP(uintptr(id), uintptr(sel), uintptr(a0), a1)
+}
+func SendIDPtr(id objc.ID, sel objc.SEL, a0 objc.ID, a1 unsafe.Pointer) {
+	msgV_WP(uintptr(id), uintptr(sel), uintptr(a0), a1)
+}
+func GetBoolOfFloatPtr(id objc.ID, sel objc.SEL, a0 float64, a1 unsafe.Pointer) bool {
+	return byte(msgW_DP(uintptr(id), uintptr(sel), a0, a1)) != 0
+}
+func GetBoolOfIDIntUintptrPtr(id objc.ID, sel objc.SEL, a0 objc.ID, a1 int, a2 uintptr, a3 unsafe.Pointer) bool {
+	return byte(msgW_WWWP(uintptr(id), uintptr(sel), uintptr(a0), uintptr(a1), a2, a3)) != 0
+}
+func GetBoolOfUintptrCMTime(id objc.ID, sel objc.SEL, a0 uintptr, a1 CMTime) bool {
+	return byte(msgW_WCMTime(uintptr(id), uintptr(sel), a0, a1)) != 0
+}
+func GetCMTime(id objc.ID, sel objc.SEL) CMTime { return msgCMTime_(uintptr(id), uintptr(sel)) }
+func GetIDOfIDIntInt(id objc.ID, sel objc.SEL, a0 objc.ID, a1 int, a2 int) objc.ID {
+	return objc.ID(msgW_WWW(uintptr(id), uintptr(sel), uintptr(a0), uintptr(a1), uintptr(a2)))
+}
+func GetIDOfIntPtr(id objc.ID, sel objc.SEL, a0 int, a1 unsafe.Pointer) objc.ID {
+	return objc.ID(msgW_WP(uintptr(id), uintptr(sel), uintptr(a0), a1))
+}
+func SendBoolBoolBlock(id objc.ID, sel objc.SEL, a0 bool, a1 bool, a2 objc.Block) {
+	msgV_WWW(uintptr(id), uintptr(sel), word(a0), word(a1), uintptr(a2))
+}
+func SendCMTime(id objc.ID, sel objc.SEL, a0 CMTime) { msgV_CMTime(uintptr(id), uintptr(sel), a0) }
+func SendFloatPtr(id objc.ID, sel objc.SEL, a0 float64, a1 unsafe.Pointer) {
+	msgV_DP(uintptr(id), uintptr(sel), a0, a1)
+}
+func SendIntIntRangeBlock(id objc.ID, sel objc.SEL, a0 int, a1 int, a2 NSRange, a3 objc.Block) {
+	msgV_WWRangeW(uintptr(id), uintptr(sel), uintptr(a0), uintptr(a1), a2, uintptr(a3))
+}
+func SendIntUintIDIDBlock(id objc.ID, sel objc.SEL, a0 int, a1 uint, a2 objc.ID, a3 objc.ID, a4 objc.Block) {
+	msgV_WWWWW(uintptr(id), uintptr(sel), uintptr(a0), uintptr(a1), uintptr(a2), uintptr(a3), uintptr(a4))
+}
+func GetIDOfIDFloat(id objc.ID, sel objc.SEL, a0 objc.ID, a1 float64) objc.ID {
+	return objc.ID(msgW_WD(uintptr(id), uintptr(sel), uintptr(a0), a1))
+}
+func SendClassBlock(id objc.ID, sel objc.SEL, a0 objc.Class, a1 objc.Block) {
+	msgV_WW(uintptr(id), uintptr(sel), uintptr(a0), uintptr(a1))
 }

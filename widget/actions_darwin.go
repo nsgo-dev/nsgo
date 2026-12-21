@@ -5,7 +5,7 @@ package widget
 import (
 	"sync"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var actionListening sync.Once
@@ -20,11 +20,10 @@ func listen() {
 		if err != nil {
 			return
 		}
-		fn, err := purego.Dlsym(lib, "nsgo_activity_listen")
-		if err != nil {
+		if ffi.BindActivityListen(lib) != "" {
 			return
 		}
-		cb := purego.NewCallback(func(event int32, id, value uintptr) {
+		ffi.ActivityEvent = func(event int32, id, value uintptr) {
 			a, v := cString(id), cString(value)
 			switch event {
 			case eventPress:
@@ -34,7 +33,7 @@ func listen() {
 			case eventStartToken:
 				tokenChanged(PushToken{Token: v})
 			}
-		})
-		purego.SyscallN(fn, cb)
+		}
+		ffi.ActivityListen(ffi.ActivityEventCallback())
 	})
 }

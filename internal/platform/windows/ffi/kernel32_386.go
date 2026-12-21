@@ -258,3 +258,51 @@ func LstrlenW(lParam uintptr) uintptr {
 	r, _, _ := procLstrlenW.Call(lParam)
 	return r
 }
+
+func GetVolumePathNameW(path *uint16, root *uint16, size uintptr) uintptr {
+	r, _, _ := procGetVolumePathNameW.Call(uintptr(unsafe.Pointer(path)), uintptr(unsafe.Pointer(root)), size)
+	return r
+}
+
+func GetDriveTypeW(root *uint16) uintptr {
+	r, _, _ := procGetDriveTypeW.Call(uintptr(unsafe.Pointer(root)))
+	return r
+}
+
+func K32GetProcessMemoryInfo(process uintptr, counters unsafe.Pointer, size uintptr) uintptr {
+	r, _, _ := procK32GetProcessMemoryInfo.Call(process, uintptr(counters), size)
+	return r
+}
+
+func CreatePseudoConsole(size uintptr, in uintptr, out uintptr, flags uintptr, console *uintptr) uintptr {
+	r, _, _ := ProcCreatePseudoConsole.Call(size, in, out, flags, uintptr(unsafe.Pointer(console)))
+	return r
+}
+
+func ResizePseudoConsole(console uintptr, size uintptr) uintptr {
+	r, _, _ := procResizePseudoConsole.Call(console, size)
+	return r
+}
+
+func ClosePseudoConsole(console uintptr) {
+	procClosePseudoConsole.Call(console)
+}
+
+func InitializeProcThreadAttributeList(list *byte, count uintptr, flags uintptr, size *uintptr) (uintptr, uintptr) {
+	r, _, err := procInitializeProcThreadAttributeList.Call(uintptr(unsafe.Pointer(list)), count, flags, uintptr(unsafe.Pointer(size)))
+	return r, uintptr(err.(syscall.Errno))
+}
+
+func UpdateProcThreadAttribute(list *byte, flags uintptr, attribute uintptr, value uintptr, size uintptr, previous uintptr, returnSize uintptr) (uintptr, uintptr) {
+	r, _, err := procUpdateProcThreadAttribute.Call(uintptr(unsafe.Pointer(list)), flags, attribute, value, size, previous, returnSize)
+	return r, uintptr(err.(syscall.Errno))
+}
+
+func DeleteProcThreadAttributeList(list *byte) {
+	procDeleteProcThreadAttributeList.Call(uintptr(unsafe.Pointer(list)))
+}
+
+func LoadLibraryExW(name *uint16, file uintptr, flags uintptr) (uintptr, uintptr) {
+	r, _, err := procLoadLibraryExW.Call(uintptr(unsafe.Pointer(name)), file, flags)
+	return r, uintptr(err.(syscall.Errno))
+}

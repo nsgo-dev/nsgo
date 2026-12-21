@@ -15,6 +15,8 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -106,35 +108,68 @@ func loadPulse() error {
 			pulseLib.err = err
 			return
 		}
-		purego.RegisterLibFunc(&pulseLib.ops.mainloopNew, lib, "pa_threaded_mainloop_new")
-		purego.RegisterLibFunc(&pulseLib.ops.mainloopFree, lib, "pa_threaded_mainloop_free")
-		purego.RegisterLibFunc(&pulseLib.ops.mainloopStart, lib, "pa_threaded_mainloop_start")
-		purego.RegisterLibFunc(&pulseLib.ops.mainloopStop, lib, "pa_threaded_mainloop_stop")
-		purego.RegisterLibFunc(&pulseLib.ops.mainloopLock, lib, "pa_threaded_mainloop_lock")
-		purego.RegisterLibFunc(&pulseLib.ops.mainloopUnlock, lib, "pa_threaded_mainloop_unlock")
-		purego.RegisterLibFunc(&pulseLib.ops.mainloopWait, lib, "pa_threaded_mainloop_wait")
-		purego.RegisterLibFunc(&pulseLib.ops.mainloopSignal, lib, "pa_threaded_mainloop_signal")
-		purego.RegisterLibFunc(&pulseLib.ops.mainloopGetAPI, lib, "pa_threaded_mainloop_get_api")
-		purego.RegisterLibFunc(&pulseLib.ops.contextNew, lib, "pa_context_new")
-		purego.RegisterLibFunc(&pulseLib.ops.contextUnref, lib, "pa_context_unref")
-		purego.RegisterLibFunc(&pulseLib.ops.contextSetStateCallback, lib, "pa_context_set_state_callback")
-		purego.RegisterLibFunc(&pulseLib.ops.contextConnect, lib, "pa_context_connect")
-		purego.RegisterLibFunc(&pulseLib.ops.contextDisconnect, lib, "pa_context_disconnect")
-		purego.RegisterLibFunc(&pulseLib.ops.contextGetState, lib, "pa_context_get_state")
-		purego.RegisterLibFunc(&pulseLib.ops.contextErrno, lib, "pa_context_errno")
-		purego.RegisterLibFunc(&pulseLib.ops.streamNew, lib, "pa_stream_new")
-		purego.RegisterLibFunc(&pulseLib.ops.streamUnref, lib, "pa_stream_unref")
-		purego.RegisterLibFunc(&pulseLib.ops.streamSetStateCallback, lib, "pa_stream_set_state_callback")
-		purego.RegisterLibFunc(&pulseLib.ops.streamSetReadCallback, lib, "pa_stream_set_read_callback")
-		purego.RegisterLibFunc(&pulseLib.ops.streamConnectRecord, lib, "pa_stream_connect_record")
-		purego.RegisterLibFunc(&pulseLib.ops.streamDisconnect, lib, "pa_stream_disconnect")
-		purego.RegisterLibFunc(&pulseLib.ops.streamGetState, lib, "pa_stream_get_state")
-		purego.RegisterLibFunc(&pulseLib.ops.streamPeek, lib, "pa_stream_peek")
-		purego.RegisterLibFunc(&pulseLib.ops.streamDrop, lib, "pa_stream_drop")
-		pulseLib.ops.notifyCB = purego.NewCallback(func(_, mainloop uintptr) {
+		if !(bindSym(lib, &ffi.Sym.PaThreadedMainloopNew, "pa_threaded_mainloop_new") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopFree, "pa_threaded_mainloop_free") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopStart, "pa_threaded_mainloop_start") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopStop, "pa_threaded_mainloop_stop") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopLock, "pa_threaded_mainloop_lock") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopUnlock, "pa_threaded_mainloop_unlock") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopWait, "pa_threaded_mainloop_wait") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopSignal, "pa_threaded_mainloop_signal") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopGetApi, "pa_threaded_mainloop_get_api") &&
+			bindSym(lib, &ffi.Sym.PaContextNew, "pa_context_new") &&
+			bindSym(lib, &ffi.Sym.PaContextUnref, "pa_context_unref") &&
+			bindSym(lib, &ffi.Sym.PaContextSetStateCallback, "pa_context_set_state_callback") &&
+			bindSym(lib, &ffi.Sym.PaContextConnect, "pa_context_connect") &&
+			bindSym(lib, &ffi.Sym.PaContextDisconnect, "pa_context_disconnect") &&
+			bindSym(lib, &ffi.Sym.PaContextGetState, "pa_context_get_state") &&
+			bindSym(lib, &ffi.Sym.PaContextErrno, "pa_context_errno") &&
+			bindSym(lib, &ffi.Sym.PaStreamNew, "pa_stream_new") &&
+			bindSym(lib, &ffi.Sym.PaStreamUnref, "pa_stream_unref") &&
+			bindSym(lib, &ffi.Sym.PaStreamSetStateCallback, "pa_stream_set_state_callback") &&
+			bindSym(lib, &ffi.Sym.PaStreamSetReadCallback, "pa_stream_set_read_callback") &&
+			bindSym(lib, &ffi.Sym.PaStreamConnectRecord, "pa_stream_connect_record") &&
+			bindSym(lib, &ffi.Sym.PaStreamDisconnect, "pa_stream_disconnect") &&
+			bindSym(lib, &ffi.Sym.PaStreamGetState, "pa_stream_get_state") &&
+			bindSym(lib, &ffi.Sym.PaStreamPeek, "pa_stream_peek") &&
+			bindSym(lib, &ffi.Sym.PaStreamDrop, "pa_stream_drop")) {
+			pulseLib.err = errors.New("libpulse lacks a function microphone calls")
+			return
+		}
+		o := &pulseLib.ops
+		o.mainloopNew = ffi.PaThreadedMainloopNew
+		o.mainloopFree = ffi.PaThreadedMainloopFree
+		o.mainloopStart = ffi.PaThreadedMainloopStart
+		o.mainloopStop = ffi.PaThreadedMainloopStop
+		o.mainloopLock = ffi.PaThreadedMainloopLock
+		o.mainloopUnlock = ffi.PaThreadedMainloopUnlock
+		o.mainloopWait = ffi.PaThreadedMainloopWait
+		o.mainloopSignal = ffi.PaThreadedMainloopSignal
+		o.mainloopGetAPI = ffi.PaThreadedMainloopGetApi
+		o.contextNew = ffi.PaContextNew
+		o.contextUnref = ffi.PaContextUnref
+		o.contextSetStateCallback = ffi.PaContextSetStateCallback
+		o.contextConnect = ffi.PaContextConnect
+		o.contextDisconnect = ffi.PaContextDisconnect
+		o.contextGetState = ffi.PaContextGetState
+		o.contextErrno = ffi.PaContextErrno
+		o.streamNew = func(c uintptr, name *byte, ss *paSampleSpec, channelMap uintptr) uintptr {
+			return ffi.PaStreamNew(c, name, unsafe.Pointer(ss), channelMap)
+		}
+		o.streamUnref = ffi.PaStreamUnref
+		o.streamSetStateCallback = ffi.PaStreamSetStateCallback
+		o.streamSetReadCallback = ffi.PaStreamSetReadCallback
+		o.streamConnectRecord = func(s uintptr, dev *byte, attr *paBufferAttr, flags uint32) int32 {
+			return ffi.PaStreamConnectRecord(s, dev, unsafe.Pointer(attr), flags)
+		}
+		o.streamDisconnect = ffi.PaStreamDisconnect
+		o.streamGetState = ffi.PaStreamGetState
+		o.streamPeek = ffi.PaStreamPeek
+		o.streamDrop = ffi.PaStreamDrop
+		pulseLib.ops.notifyCB = ffi.MicrophonePulseNotify(func(_, mainloop uintptr) {
 			pulseLib.ops.mainloopSignal(mainloop, 0)
 		})
-		pulseLib.ops.readCB = purego.NewCallback(func(_, _, mainloop uintptr) {
+		pulseLib.ops.readCB = ffi.MicrophonePulseRead(func(_, _, mainloop uintptr) {
 			pulseLib.ops.mainloopSignal(mainloop, 0)
 		})
 	})
@@ -164,13 +199,24 @@ func loadALSA() error {
 			alsaLib.err = err
 			return
 		}
-		purego.RegisterLibFunc(&alsaLib.ops.open, lib, "snd_pcm_open")
-		purego.RegisterLibFunc(&alsaLib.ops.setParams, lib, "snd_pcm_set_params")
-		purego.RegisterLibFunc(&alsaLib.ops.prepare, lib, "snd_pcm_prepare")
-		purego.RegisterLibFunc(&alsaLib.ops.wait, lib, "snd_pcm_wait")
-		purego.RegisterLibFunc(&alsaLib.ops.readi, lib, "snd_pcm_readi")
-		purego.RegisterLibFunc(&alsaLib.ops.recover, lib, "snd_pcm_recover")
-		purego.RegisterLibFunc(&alsaLib.ops.close, lib, "snd_pcm_close")
+		if !(bindSym(lib, &ffi.Sym.SndPcmOpen, "snd_pcm_open") &&
+			bindSym(lib, &ffi.Sym.SndPcmSetParams, "snd_pcm_set_params") &&
+			bindSym(lib, &ffi.Sym.SndPcmPrepare, "snd_pcm_prepare") &&
+			bindSym(lib, &ffi.Sym.SndPcmWait, "snd_pcm_wait") &&
+			bindSym(lib, &ffi.Sym.SndPcmReadi, "snd_pcm_readi") &&
+			bindSym(lib, &ffi.Sym.SndPcmRecover, "snd_pcm_recover") &&
+			bindSym(lib, &ffi.Sym.SndPcmClose, "snd_pcm_close")) {
+			alsaLib.err = errors.New("libasound lacks a function microphone calls")
+			return
+		}
+		o := &alsaLib.ops
+		o.open = ffi.SndPcmOpen
+		o.setParams = ffi.SndPcmSetParams
+		o.prepare = ffi.SndPcmPrepare
+		o.wait = ffi.SndPcmWait
+		o.readi = ffi.SndPcmReadi
+		o.recover = ffi.SndPcmRecover
+		o.close = ffi.SndPcmClose
 	})
 	return alsaLib.err
 }
@@ -605,14 +651,28 @@ type linuxVolumeStats struct {
 }
 
 var linuxStatvfs = sync.OnceValue(func() func(string, *linuxVolumeStats) int32 {
-	sym, err := purego.Dlsym(purego.RTLD_DEFAULT, "statvfs")
-	if err != nil {
+	if !bindSym(purego.RTLD_DEFAULT, &ffi.Sym.Statvfs, "statvfs") {
 		return nil
 	}
-	var fn func(string, *linuxVolumeStats) int32
-	purego.RegisterFunc(&fn, sym)
-	return fn
+	return func(path string, st *linuxVolumeStats) int32 {
+		p, err := syscall.BytePtrFromString(path)
+		if err != nil {
+			return -1
+		}
+		return ffi.Statvfs(p, unsafe.Pointer(st))
+	}
 })
+
+// bindSym finds sym in lib and stores its address in addr, the field of
+// ffi.Sym its declaration calls through.
+func bindSym(lib uintptr, addr *uintptr, sym string) bool {
+	a, err := purego.Dlsym(lib, sym)
+	if err != nil {
+		return false
+	}
+	*addr = a
+	return true
+}
 
 func availableDiskSpace(dir string) int64 {
 	stat := linuxStatvfs()

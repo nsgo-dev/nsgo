@@ -8,11 +8,11 @@ import (
 	"slices"
 	"structs"
 	"sync"
-	"syscall"
 	"time"
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -72,32 +72,8 @@ type xinputCapabilities struct {
 }
 
 var (
-	xinputOnce            sync.Once
-	xinputGetState        *syscall.LazyProc
-	xinputGetCapabilities *syscall.LazyProc
-	xinputSetState        *syscall.LazyProc
-	winDefault            = &windowsSource{}
+	winDefault = &windowsSource{}
 )
-
-func loadXInput() *syscall.LazyProc {
-	xinputOnce.Do(func() {
-		for _, name := range []string{"xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"} {
-			dll := syscall.NewLazyDLL(name)
-			getState := dll.NewProc("XInputGetState")
-			if getState.Find() == nil {
-				xinputGetState = getState
-				if p := dll.NewProc("XInputGetCapabilities"); p.Find() == nil {
-					xinputGetCapabilities = p
-				}
-				if p := dll.NewProc("XInputSetState"); p.Find() == nil {
-					xinputSetState = p
-				}
-				return
-			}
-		}
-	})
-	return xinputGetState
-}
 
 func platformSource() driver.GamepadSource {
 	return winDefault
@@ -113,10 +89,10 @@ type windowsSource struct {
 
 func (w *windowsSource) Poll() []driver.GamepadState {
 	var out []driver.GamepadState
-	if proc := loadXInput(); proc != nil {
+	if ffi.LoadXInput() {
 		for slot := range xinputMaxUsers {
 			var st xinputState
-			r, _, _ := proc.Call(uintptr(slot), uintptr(unsafe.Pointer(&st)))
+			r := ffi.XInputGetState(uintptr(slot), unsafe.Pointer(&st))
 			if r != 0 {
 				w.mu.Lock()
 				if w.connected[slot] {
@@ -155,11 +131,11 @@ func (w *windowsSource) Poll() []driver.GamepadState {
 }
 
 func queryXInputCanRumble(slot int) bool {
-	if xinputSetState == nil || xinputGetCapabilities == nil {
+	if !ffi.HasXInputRumble() {
 		return false
 	}
 	var caps xinputCapabilities
-	r, _, _ := xinputGetCapabilities.Call(uintptr(slot), 0, uintptr(unsafe.Pointer(&caps)))
+	r := ffi.XInputGetCapabilities(uintptr(slot), 0, unsafe.Pointer(&caps))
 	if r != 0 {
 		return false
 	}
@@ -167,14 +143,13 @@ func queryXInputCanRumble(slot int) bool {
 }
 
 func (w *windowsSource) connectedMask() uint8 {
-	proc := loadXInput()
-	if proc == nil {
+	if !ffi.LoadXInput() {
 		return 0
 	}
 	var mask uint8
 	for slot := range xinputMaxUsers {
 		var st xinputState
-		if r, _, _ := proc.Call(uintptr(slot), uintptr(unsafe.Pointer(&st))); r == 0 {
+		if r := ffi.XInputGetState(uintptr(slot), unsafe.Pointer(&st)); r == 0 {
 			mask |= 1 << slot
 		}
 	}
@@ -187,7 +162,7 @@ func (w *windowsSource) Watch(onChange func()) func() {
 	}
 	stopHID := winHID.watch(onChange)
 	var stopXInput func()
-	if loadXInput() != nil {
+	if ffi.LoadXInput() {
 		done := make(chan struct{})
 		last := w.connectedMask()
 		go func() {
@@ -220,7 +195,7 @@ func (w *windowsSource) Rumble(id int, lowFreq, highFreq float32, duration time.
 		winHID.rumble(id, lowFreq, highFreq, duration)
 		return
 	}
-	if loadXInput() == nil || xinputSetState == nil || id < 0 {
+	if !ffi.LoadXInput() || !ffi.HasXInputRumble() || id < 0 {
 		return
 	}
 	vib := xinputVibration{
@@ -234,7 +209,7 @@ func (w *windowsSource) Rumble(id int, lowFreq, highFreq float32, duration time.
 	}
 	w.gens[id]++
 	gen := w.gens[id]
-	_, _, _ = xinputSetState.Call(uintptr(id), uintptr(unsafe.Pointer(&vib)))
+	ffi.XInputSetState(uintptr(id), unsafe.Pointer(&vib))
 	if duration > 0 && (vib.leftMotorSpeed != 0 || vib.rightMotorSpeed != 0) {
 		w.timers[id] = time.AfterFunc(duration, func() {
 			w.mu.Lock()
@@ -244,7 +219,7 @@ func (w *windowsSource) Rumble(id int, lowFreq, highFreq float32, duration time.
 			}
 			w.timers[id] = nil
 			var zero xinputVibration
-			_, _, _ = xinputSetState.Call(uintptr(id), uintptr(unsafe.Pointer(&zero)))
+			ffi.XInputSetState(uintptr(id), unsafe.Pointer(&zero))
 			w.mu.Unlock()
 		})
 	}
@@ -256,7 +231,7 @@ func (w *windowsSource) StopRumble(id int) {
 		winHID.stopRumble(id)
 		return
 	}
-	if loadXInput() == nil || xinputSetState == nil || id < 0 {
+	if !ffi.LoadXInput() || !ffi.HasXInputRumble() || id < 0 {
 		return
 	}
 	w.mu.Lock()
@@ -266,7 +241,7 @@ func (w *windowsSource) StopRumble(id int) {
 	}
 	w.gens[id]++
 	var zero xinputVibration
-	_, _, _ = xinputSetState.Call(uintptr(id), uintptr(unsafe.Pointer(&zero)))
+	ffi.XInputSetState(uintptr(id), unsafe.Pointer(&zero))
 	w.mu.Unlock()
 }
 

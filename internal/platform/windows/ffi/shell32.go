@@ -30,6 +30,8 @@ type shell32Calls interface {
 	ShellNotifyIconGetRect(identifier unsafe.Pointer, bounds unsafe.Pointer) uintptr
 	//c0:fn procShellNotifyIconW.Addr()
 	ShellNotifyIconW(nimDelete uintptr, data unsafe.Pointer) uintptr
+	//c0:fn procSHGetKnownFolderPath.Addr()
+	SHGetKnownFolderPath(folder unsafe.Pointer, flags uintptr, token uintptr, path **uint16) uintptr
 }
 
 // The functions of shell32.dll reenter: they may run Go on the calling goroutine, or no one has shown they cannot. Their last error is returned after their result.

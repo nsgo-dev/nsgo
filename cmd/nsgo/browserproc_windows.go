@@ -135,7 +135,7 @@ func runWatchedChild(cmd *exec.Cmd, kind watchdogKind) (killedByOwner bool, err 
 			switch kind {
 			case watchdogService:
 				const ctrlBreakEvent = 1
-				_, _, _ = procGenerateConsoleCtrlEvent.Call(ctrlBreakEvent, uintptr(uint32(cmd.Process.Pid)))
+				_ = windows.GenerateConsoleCtrlEvent(ctrlBreakEvent, uint32(cmd.Process.Pid))
 				io.Copy(io.Discard, os.Stdin)
 			default:
 				_ = cmd.Process.Kill()

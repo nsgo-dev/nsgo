@@ -144,8 +144,8 @@ func registerFunc(pointer any, fn uintptr) {
 	}
 }
 
-// newCallback installs a typed Wasm trampoline in the guest's function table. A JavaScript function alone is not a valid table entry.
-func newCallback(signature string, callback any) uintptr {
+// newCallback installs a typed Wasm trampoline, of the signature given, in the guest's function table; the name serves native targets. A JavaScript function alone is not a valid table entry.
+func newCallback(_, signature string, callback any) uintptr {
 	noRead := signature == "mime-reader"
 	if noRead {
 		signature = "iiii"
@@ -208,7 +208,7 @@ func callbackModule(signature string) []byte {
 
 // Browser modules have no OS entropy source. Supply the C API's secure random effect through Go's browser crypto adapter, never through Math.random.
 func setupPlatform() {
-	callback := newCallback("iiii", func(_, data, n uintptr) uintptr {
+	callback := newCallback("random", "iiii", func(_, data, n uintptr) uintptr {
 		bytes := make([]byte, n)
 		if _, err := rand.Read(bytes); err != nil {
 			return 0
@@ -218,3 +218,6 @@ func setupPlatform() {
 	})
 	call(fnSysSet, sysRandomSecure, callback)
 }
+
+// callLeaf is call: a WebAssembly guest's functions are called alike.
+func callLeaf(fn uintptr, args ...uintptr) uintptr { return call(fn, args...) }

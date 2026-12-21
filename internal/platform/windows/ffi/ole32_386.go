@@ -84,3 +84,8 @@ func RevokeDragDrop(hwnd uintptr) uintptr {
 	r, _, _ := procRevokeDragDrop.Call(hwnd)
 	return r
 }
+
+func CoIncrementMTAUsage(cookie *uintptr) uintptr {
+	r, _, _ := ProcCoIncrementMTAUsage.Call(uintptr(unsafe.Pointer(cookie)))
+	return r
+}

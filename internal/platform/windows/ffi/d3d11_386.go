@@ -7,7 +7,7 @@ import (
 )
 
 func CreateDirect3D11DeviceFromDXGIDevice(dxgi uintptr, winrt unsafe.Pointer) uintptr {
-	r, _, _ := procCreateDirect3D11DeviceFromDXGIDevice.Call(dxgi, uintptr(winrt))
+	r, _, _ := ProcCreateDirect3D11DeviceFromDXGIDevice.Call(dxgi, uintptr(winrt))
 	return r
 }
 

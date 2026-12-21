@@ -174,3 +174,13 @@ func UIATextFindAttribute(fn func(unsafe.Pointer, int32, unsafe.Pointer, int32, 
 	uiaTextFindAttributeFn = fn
 	return uiaTextFindAttributeCBAddr()
 }
+
+// ignoredPropertyValueChangedCB is IMMNotificationClient::OnPropertyValueChanged for a notifier that ignores it, such as packages voice's and microphone's, whose 20-byte PROPERTYKEY amd64 and arm64 pass by pointer.
+//
+//c0:callback target=ignoredPropertyValueChanged
+type ignoredPropertyValueChangedCB func(n uintptr, id uintptr, key uintptr) uintptr
+
+func ignoredPropertyValueChanged(n uintptr, id uintptr, key uintptr) uintptr { return 0 }
+
+// IgnoredPropertyValueChanged returns the address of an IMMNotificationClient::OnPropertyValueChanged that returns S_OK and does nothing else.
+func IgnoredPropertyValueChanged() uintptr { return ignoredPropertyValueChangedCBAddr() }

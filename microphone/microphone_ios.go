@@ -8,6 +8,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/audiosession"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
@@ -21,7 +22,7 @@ const (
 
 var errSession = errors.New("microphone: cannot activate the audio session")
 
-func sel(name string) objc.SEL { return objc.RegisterName(name) }
+func sel(name string) objc.SEL { return ffi.RegisterName(name) }
 
 // global reads the object a framework exports under name, 0 if it has none.
 func global(path, name string) objc.ID {
@@ -42,15 +43,15 @@ func enterSession(onInterrupt func(silenced bool)) (leave func(), err error) {
 	if err != nil {
 		return nil, errSession
 	}
-	center := objc.ID(objc.GetClass("NSNotificationCenter")).Send(sel("defaultCenter"))
+	center := ffi.GetID(objc.ID(ffi.GetClass("NSNotificationCenter")), sel("defaultCenter"))
 	interruptionTypeKey := global(foundationPath, "AVAudioSessionInterruptionTypeKey")
 	interruptionBlock := objcblock.New(func(_ objc.Block, notification objc.ID) {
 		silenced := true
 		if notification != 0 && interruptionTypeKey != 0 {
-			if info := notification.Send(sel("userInfo")); info != 0 {
-				if val := info.Send(sel("objectForKey:"), interruptionTypeKey); val != 0 {
+			if info := ffi.GetID(notification, sel("userInfo")); info != 0 {
+				if val := ffi.GetIDOfID(info, sel("objectForKey:"), interruptionTypeKey); val != 0 {
 					// AVAudioSessionInterruptionTypeEnded == 0, Began == 1.
-					if objc.Send[uint](val, sel("unsignedIntegerValue")) == 0 {
+					if ffi.GetUint(val, sel("unsignedIntegerValue")) == 0 {
 						silenced = false
 					}
 				}
@@ -66,19 +67,19 @@ func enterSession(onInterrupt func(silenced bool)) (leave func(), err error) {
 		if name == 0 {
 			return
 		}
-		token := center.Send(sel("addObserverForName:object:queue:usingBlock:"), name, objc.ID(0), objc.ID(0), block)
-		tokens = append(tokens, token.Send(sel("retain")))
+		token := ffi.GetIDOfIDIDIDBlock(center, sel("addObserverForName:object:queue:usingBlock:"), name, objc.ID(0), objc.ID(0), block)
+		tokens = append(tokens, ffi.GetID(token, sel("retain")))
 	}
 	add(global(foundationPath, "AVAudioSessionInterruptionNotification"), interruptionBlock)
 	add(global(uikitPath, "UIApplicationDidEnterBackgroundNotification"), bgBlock)
 	add(global(uikitPath, "UIApplicationWillEnterForegroundNotification"), fgBlock)
-	interruptionBlock.Release()
-	bgBlock.Release()
-	fgBlock.Release()
+	ffi.BlockRelease(interruptionBlock)
+	ffi.BlockRelease(bgBlock)
+	ffi.BlockRelease(fgBlock)
 	return func() {
 		for _, token := range tokens {
-			center.Send(sel("removeObserver:"), token)
-			token.Send(sel("release"))
+			ffi.SendID(center, sel("removeObserver:"), token)
+			ffi.Send(token, sel("release"))
 		}
 		go release()
 	}, nil

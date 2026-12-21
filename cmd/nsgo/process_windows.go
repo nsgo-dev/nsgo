@@ -6,11 +6,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
-)
 
-var (
-	procKernel32                 = syscall.NewLazyDLL("kernel32.dll")
-	procGenerateConsoleCtrlEvent = procKernel32.NewProc("GenerateConsoleCtrlEvent")
+	"golang.org/x/sys/windows"
 )
 
 // processAlive reports whether a process runs as pid. One the caller may not open, another user's or an elevated one's, runs too: sessionLive's token check then decides whether it is the session's.
@@ -37,7 +34,7 @@ func prepareChildProcess(cmd *exec.Cmd) {
 func stopChildProcess(cmd *exec.Cmd, done <-chan struct{}) {
 	const ctrlBreakEvent = 1
 	pid := cmd.Process.Pid
-	if r, _, _ := procGenerateConsoleCtrlEvent.Call(ctrlBreakEvent, uintptr(uint32(pid))); r != 0 {
+	if windows.GenerateConsoleCtrlEvent(ctrlBreakEvent, uint32(pid)) == nil {
 		select {
 		case <-done:
 			return

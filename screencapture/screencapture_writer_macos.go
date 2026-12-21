@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -93,12 +94,12 @@ func newMacVideoWriter(targetPath string, width, height, fps int, codec Codec, k
 			initErr = ErrUnsupported
 			return
 		}
-		fileURL := objc.ID(objc.GetClass("NSURL")).Send(sel("fileURLWithPath:"), nsString(tempPath))
+		fileURL := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSURL")), sel("fileURLWithPath:"), ffi.NSString(tempPath))
 		var nsErr objc.ID
-		w := objc.ID(objc.GetClass("AVAssetWriter")).Send(sel("alloc")).Send(sel("initWithURL:fileType:error:"), fileURL, fileType, unsafe.Pointer(&nsErr))
+		w := ffi.GetIDOfIDIDPtr(ffi.GetID(objc.ID(ffi.GetClass("AVAssetWriter")), sel("alloc")), sel("initWithURL:fileType:error:"), fileURL, fileType, unsafe.Pointer(&nsErr))
 		if w == 0 || nsErr != 0 {
 			if w != 0 {
-				w.Send(selRelease)
+				ffi.Send(w, selRelease)
 			}
 			initErr = fmt.Errorf("screencapture: AVAssetWriter init failed: %s", nsErrorMessage(nsErr))
 			return
@@ -112,53 +113,53 @@ func newMacVideoWriter(targetPath string, width, height, fps int, codec Codec, k
 		bitrate := int(float64(width*height) * float64(fps) * 0.14)
 		bitrate = max(1_000_000, min(50_000_000, bitrate))
 
-		compProps := objc.ID(objc.GetClass("NSMutableDictionary")).Send(sel("dictionary"))
+		compProps := ffi.GetID(objc.ID(ffi.GetClass("NSMutableDictionary")), sel("dictionary"))
 		if mac.avVideoExpectedFPSKey != 0 {
-			compProps.Send(sel("setObject:forKey:"), nsNumberInt(fps), mac.avVideoExpectedFPSKey)
+			ffi.SendIDID(compProps, sel("setObject:forKey:"), nsNumberInt(fps), mac.avVideoExpectedFPSKey)
 		}
 		if mac.avVideoMaxKeyFrameInterval != 0 {
-			compProps.Send(sel("setObject:forKey:"), nsNumberInt(fps*2), mac.avVideoMaxKeyFrameInterval)
+			ffi.SendIDID(compProps, sel("setObject:forKey:"), nsNumberInt(fps*2), mac.avVideoMaxKeyFrameInterval)
 		}
 		if mac.avVideoAverageBitRateKey != 0 {
-			compProps.Send(sel("setObject:forKey:"), nsNumberInt(bitrate), mac.avVideoAverageBitRateKey)
+			ffi.SendIDID(compProps, sel("setObject:forKey:"), nsNumberInt(bitrate), mac.avVideoAverageBitRateKey)
 		}
 
-		settings := objc.ID(objc.GetClass("NSMutableDictionary")).Send(sel("dictionary"))
-		settings.Send(sel("setObject:forKey:"), codecVal, mac.avVideoCodecKey)
-		settings.Send(sel("setObject:forKey:"), nsNumberInt(width), mac.avVideoWidthKey)
-		settings.Send(sel("setObject:forKey:"), nsNumberInt(height), mac.avVideoHeightKey)
+		settings := ffi.GetID(objc.ID(ffi.GetClass("NSMutableDictionary")), sel("dictionary"))
+		ffi.SendIDID(settings, sel("setObject:forKey:"), codecVal, mac.avVideoCodecKey)
+		ffi.SendIDID(settings, sel("setObject:forKey:"), nsNumberInt(width), mac.avVideoWidthKey)
+		ffi.SendIDID(settings, sel("setObject:forKey:"), nsNumberInt(height), mac.avVideoHeightKey)
 		if mac.avVideoCompressionKey != 0 {
-			settings.Send(sel("setObject:forKey:"), compProps, mac.avVideoCompressionKey)
+			ffi.SendIDID(settings, sel("setObject:forKey:"), compProps, mac.avVideoCompressionKey)
 		}
 
-		in := objc.ID(objc.GetClass("AVAssetWriterInput")).Send(sel("assetWriterInputWithMediaType:outputSettings:"), mac.avMediaTypeVideo, settings)
+		in := ffi.GetIDOfIDID(objc.ID(ffi.GetClass("AVAssetWriterInput")), sel("assetWriterInputWithMediaType:outputSettings:"), mac.avMediaTypeVideo, settings)
 		if in == 0 {
-			w.Send(selRelease)
+			ffi.Send(w, selRelease)
 			initErr = errors.New("screencapture: failed to create AVAssetWriterInput")
 			return
 		}
-		in.Send(sel("setExpectsMediaDataInRealTime:"), keepalive)
-		if !objc.Send[bool](w, sel("canAddInput:"), in) {
-			w.Send(selRelease)
+		ffi.SendBool(in, sel("setExpectsMediaDataInRealTime:"), keepalive)
+		if !ffi.GetBoolOfID(w, sel("canAddInput:"), in) {
+			ffi.Send(w, selRelease)
 			initErr = errors.New("screencapture: AVAssetWriter rejected video input")
 			return
 		}
-		ad := objc.ID(objc.GetClass("AVAssetWriterInputPixelBufferAdaptor")).Send(sel("assetWriterInputPixelBufferAdaptorWithAssetWriterInput:sourcePixelBufferAttributes:"), in, objc.ID(0))
+		ad := ffi.GetIDOfIDID(objc.ID(ffi.GetClass("AVAssetWriterInputPixelBufferAdaptor")), sel("assetWriterInputPixelBufferAdaptorWithAssetWriterInput:sourcePixelBufferAttributes:"), in, objc.ID(0))
 		if ad == 0 {
-			w.Send(selRelease)
+			ffi.Send(w, selRelease)
 			initErr = errors.New("screencapture: failed to create pixel buffer adaptor")
 			return
 		}
-		w.Send(sel("addInput:"), in)
-		if !objc.Send[bool](w, sel("startWriting")) {
-			errObj := w.Send(sel("error"))
-			w.Send(selRelease)
+		ffi.SendID(w, sel("addInput:"), in)
+		if !ffi.GetBool(w, sel("startWriting")) {
+			errObj := ffi.GetID(w, sel("error"))
+			ffi.Send(w, selRelease)
 			initErr = fmt.Errorf("screencapture: AVAssetWriter failed to start: %s", nsErrorMessage(errObj))
 			return
 		}
 
-		in.Send(selRetain)
-		ad.Send(selRetain)
+		ffi.Send(in, selRetain)
+		ffi.Send(ad, selRetain)
 		writer, input, adaptor = w, in, ad
 	})
 	if initErr != nil {
@@ -219,9 +220,9 @@ func (w *macVideoWriter) appendPixelBuffer(pixelBuf uintptr, pts time.Duration) 
 
 	// Retain latest pixel buffer so static-screen keepalive can emit skip frames.
 	if w.keepalive {
-		mac.cfRetain(pixelBuf)
+		ffi.Retain(pixelBuf)
 		if w.lastPixelBuf != 0 {
-			mac.cfRelease(w.lastPixelBuf)
+			ffi.Release(w.lastPixelBuf)
 		}
 		w.lastPixelBuf = pixelBuf
 	}
@@ -237,7 +238,7 @@ func (w *macVideoWriter) appendPixelBuffer(pixelBuf uintptr, pts time.Duration) 
 }
 
 func writerStatusError(writer objc.ID, status int, prefix string) error {
-	errObj := writer.Send(sel("error"))
+	errObj := ffi.GetID(writer, sel("error"))
 	if errObj != 0 {
 		return fmt.Errorf("%s: %s", prefix, nsErrorMessage(errObj))
 	}
@@ -259,44 +260,44 @@ func (w *macVideoWriter) appendLocked(pixelBuf uintptr, rel time.Duration) error
 	}
 	var err error
 	withAutoreleasePool(func() {
-		if status := objc.Send[int](w.writer, sel("status")); status != avAssetWriterStatusWriting {
+		if status := ffi.GetInt(w.writer, sel("status")); status != avAssetWriterStatusWriting {
 			err = writerStatusError(w.writer, status, "screencapture: video encode failed")
 			return
 		}
 		if !w.sessionStarted {
-			w.writer.Send(sel("startSessionAtSourceTime:"), cmTimeNs(0))
+			ffi.SendCMTime(w.writer, sel("startSessionAtSourceTime:"), cmTimeNs(0))
 			w.sessionStarted = true
 		}
-		if !objc.Send[bool](w.input, sel("isReadyForMoreMediaData")) {
+		if !ffi.GetBool(w.input, sel("isReadyForMoreMediaData")) {
 			// For real-time streams drop the frame when encoder is backpressured;
 			// non-realtime (test) callers spin briefly until ready.
 			if w.keepalive {
-				if status := objc.Send[int](w.writer, sel("status")); status != avAssetWriterStatusWriting {
+				if status := ffi.GetInt(w.writer, sel("status")); status != avAssetWriterStatusWriting {
 					err = writerStatusError(w.writer, status, "screencapture: video encode failed")
 				}
 				return
 			}
 			for range 2000 {
-				if objc.Send[bool](w.input, sel("isReadyForMoreMediaData")) || objc.Send[int](w.writer, sel("status")) != avAssetWriterStatusWriting {
+				if ffi.GetBool(w.input, sel("isReadyForMoreMediaData")) || ffi.GetInt(w.writer, sel("status")) != avAssetWriterStatusWriting {
 					break
 				}
 				time.Sleep(time.Millisecond)
 			}
-			if status := objc.Send[int](w.writer, sel("status")); status != avAssetWriterStatusWriting {
+			if status := ffi.GetInt(w.writer, sel("status")); status != avAssetWriterStatusWriting {
 				err = writerStatusError(w.writer, status, "screencapture: video encode failed")
 				return
 			}
-			if !objc.Send[bool](w.input, sel("isReadyForMoreMediaData")) {
+			if !ffi.GetBool(w.input, sel("isReadyForMoreMediaData")) {
 				return
 			}
 		}
-		if status := objc.Send[int](w.writer, sel("status")); status != avAssetWriterStatusWriting {
+		if status := ffi.GetInt(w.writer, sel("status")); status != avAssetWriterStatusWriting {
 			err = writerStatusError(w.writer, status, "screencapture: video encode failed")
 			return
 		}
-		ok := objc.Send[bool](w.adaptor, sel("appendPixelBuffer:withPresentationTime:"), pixelBuf, cmTimeNs(rel))
+		ok := ffi.GetBoolOfUintptrCMTime(w.adaptor, sel("appendPixelBuffer:withPresentationTime:"), pixelBuf, cmTimeNs(rel))
 		if !ok {
-			if status := objc.Send[int](w.writer, sel("status")); status != avAssetWriterStatusWriting {
+			if status := ffi.GetInt(w.writer, sel("status")); status != avAssetWriterStatusWriting {
 				err = writerStatusError(w.writer, status, "screencapture: video encode failed")
 			}
 			return
@@ -373,7 +374,7 @@ func (w *macVideoWriter) finalize(cause error) (Recording, error) {
 		if endRel > w.lastPTS+2*time.Millisecond {
 			var status int
 			withAutoreleasePool(func() {
-				status = objc.Send[int](w.writer, sel("status"))
+				status = ffi.GetInt(w.writer, sel("status"))
 			})
 			if status == avAssetWriterStatusWriting {
 				if err := w.appendLocked(w.lastPixelBuf, endRel); err != nil {
@@ -390,7 +391,7 @@ func (w *macVideoWriter) finalize(cause error) (Recording, error) {
 	}
 	writerErr := w.writerErr
 	if w.lastPixelBuf != 0 {
-		mac.cfRelease(w.lastPixelBuf)
+		ffi.Release(w.lastPixelBuf)
 		w.lastPixelBuf = 0
 	}
 	writer, input, adaptor := w.writer, w.input, w.adaptor
@@ -409,12 +410,12 @@ func (w *macVideoWriter) finalize(cause error) (Recording, error) {
 	withAutoreleasePool(func() {
 		defer func() {
 			if adaptor != 0 {
-				adaptor.Send(selRelease)
+				ffi.Send(adaptor, selRelease)
 			}
 			if input != 0 {
-				input.Send(selRelease)
+				ffi.Send(input, selRelease)
 			}
-			writer.Send(selRelease)
+			ffi.Send(writer, selRelease)
 		}()
 
 		failFinalize := func(status int) {
@@ -438,14 +439,14 @@ func (w *macVideoWriter) finalize(cause error) (Recording, error) {
 		// finishWritingWithCompletionHandler: unless status is Writing;
 		// calling them on a Failed/Cancelled/Unknown writer throws an
 		// uncaught NSInternalInconsistencyException across purego.
-		status := objc.Send[int](writer, sel("status"))
+		status := ffi.GetInt(writer, sel("status"))
 		if status != avAssetWriterStatusWriting {
 			failFinalize(status)
 			return
 		}
 
 		if !sessionStarted || frames == 0 || writerErr != nil {
-			writer.Send(sel("cancelWriting"))
+			ffi.Send(writer, sel("cancelWriting"))
 			os.Remove(w.tempPath)
 			if cause != nil {
 				finishErr = cause
@@ -455,13 +456,13 @@ func (w *macVideoWriter) finalize(cause error) (Recording, error) {
 			return
 		}
 
-		input.Send(sel("markAsFinished"))
-		if status = objc.Send[int](writer, sel("status")); status != avAssetWriterStatusWriting {
+		ffi.Send(input, sel("markAsFinished"))
+		if status = ffi.GetInt(writer, sel("status")); status != avAssetWriterStatusWriting {
 			failFinalize(status)
 			return
 		}
-		writer.Send(sel("endSessionAtSourceTime:"), cmTimeNs(duration))
-		if status = objc.Send[int](writer, sel("status")); status != avAssetWriterStatusWriting {
+		ffi.SendCMTime(writer, sel("endSessionAtSourceTime:"), cmTimeNs(duration))
+		if status = ffi.GetInt(writer, sel("status")); status != avAssetWriterStatusWriting {
 			failFinalize(status)
 			return
 		}
@@ -470,11 +471,11 @@ func (w *macVideoWriter) finalize(cause error) (Recording, error) {
 		block := objcblock.New(func(_ objc.Block) {
 			close(doneCh)
 		})
-		writer.Send(sel("finishWritingWithCompletionHandler:"), block)
-		block.Release()
+		ffi.SendBlock(writer, sel("finishWritingWithCompletionHandler:"), block)
+		ffi.BlockRelease(block)
 		<-doneCh
 
-		status = objc.Send[int](writer, sel("status"))
+		status = ffi.GetInt(writer, sel("status"))
 		if status != avAssetWriterStatusCompleted {
 			failFinalize(status)
 			return

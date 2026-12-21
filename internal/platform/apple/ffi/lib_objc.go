@@ -19,6 +19,12 @@ type objCCalls interface {
 	ObjcAutoreleasePoolPush() uintptr
 	//c0:fn symObjectSetClass
 	ObjectSetClass(obj objc.ID, class objc.Class) objc.Class
+	//c0:fn symObjcInitWeak
+	ObjcInitWeak(location *objc.ID, obj objc.ID) objc.ID
+	//c0:fn symObjcLoadWeakRetained
+	ObjcLoadWeakRetained(location *objc.ID) objc.ID
+	//c0:fn symObjcDestroyWeak
+	ObjcDestroyWeak(location *objc.ID)
 }
 
 var (
@@ -26,6 +32,9 @@ var (
 	symObjcAutoreleasePoolPop       uintptr
 	symObjcAutoreleasePoolPush      uintptr
 	symObjectSetClass               uintptr
+	symObjcInitWeak                 uintptr
+	symObjcLoadWeakRetained         uintptr
+	symObjcDestroyWeak              uintptr
 )
 
 func init() {
@@ -33,4 +42,7 @@ func init() {
 	objCLib.bind(&symObjcAutoreleasePoolPop, "objc_autoreleasePoolPop")
 	objCLib.bind(&symObjcAutoreleasePoolPush, "objc_autoreleasePoolPush")
 	objCLib.bind(&symObjectSetClass, "object_setClass")
+	objCLib.bind(&symObjcInitWeak, "objc_initWeak")
+	objCLib.bind(&symObjcLoadWeakRetained, "objc_loadWeakRetained")
+	objCLib.bind(&symObjcDestroyWeak, "objc_destroyWeak")
 }

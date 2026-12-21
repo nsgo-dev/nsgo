@@ -15,6 +15,10 @@ func call(uintptr, ...uintptr) uintptr { panic("vt: libghostty-vt is not support
 
 func registerFunc(any, uintptr) {}
 
-func newCallback(string, any) uintptr { return 0 }
+func newCallback(string, string, any) uintptr { return 0 }
 
 func setupPlatform() {}
+
+func callLeaf(uintptr, ...uintptr) uintptr {
+	panic("vt: libghostty-vt is not supported on this platform")
+}

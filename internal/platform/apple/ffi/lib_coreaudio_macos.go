@@ -19,13 +19,19 @@ type coreAudioCallsMacos interface {
 	AudioObjectGetPropertyDataSize(a0 uint32, a1 unsafe.Pointer, a2 uint32, a3 unsafe.Pointer, a4 *uint32) int32
 	//c0:fn symAudioObjectRemovePropertyListener
 	AudioObjectRemovePropertyListener(a0 uint32, a1 unsafe.Pointer, a2 uintptr, a3 uintptr) int32
+	//c0:fn symAudioHardwareCreateAggregateDevice
+	AudioHardwareCreateAggregateDevice(description uintptr, device *uint32) int32
+	//c0:fn symAudioHardwareDestroyAggregateDevice
+	AudioHardwareDestroyAggregateDevice(device uint32) int32
 }
 
 var (
-	symAudioObjectAddPropertyListener    uintptr
-	symAudioObjectGetPropertyData        uintptr
-	symAudioObjectGetPropertyDataSize    uintptr
-	symAudioObjectRemovePropertyListener uintptr
+	symAudioObjectAddPropertyListener      uintptr
+	symAudioObjectGetPropertyData          uintptr
+	symAudioObjectGetPropertyDataSize      uintptr
+	symAudioObjectRemovePropertyListener   uintptr
+	symAudioHardwareCreateAggregateDevice  uintptr
+	symAudioHardwareDestroyAggregateDevice uintptr
 )
 
 func init() {
@@ -33,4 +39,6 @@ func init() {
 	coreAudioLib.bind(&symAudioObjectGetPropertyData, "AudioObjectGetPropertyData")
 	coreAudioLib.bind(&symAudioObjectGetPropertyDataSize, "AudioObjectGetPropertyDataSize")
 	coreAudioLib.bind(&symAudioObjectRemovePropertyListener, "AudioObjectRemovePropertyListener")
+	coreAudioLib.bind(&symAudioHardwareCreateAggregateDevice, "AudioHardwareCreateAggregateDevice")
+	coreAudioLib.bind(&symAudioHardwareDestroyAggregateDevice, "AudioHardwareDestroyAggregateDevice")
 }

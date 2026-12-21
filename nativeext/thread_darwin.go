@@ -2,25 +2,11 @@
 
 package nativeext
 
-import (
-	"sync"
-
-	"github.com/ebitengine/purego"
-)
-
-var (
-	darwinThreadOnce sync.Once
-	pthreadSelf      func() uintptr
-)
+import "github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 func currentThreadID() uint64 {
-	darwinThreadOnce.Do(func() {
-		if sym, err := purego.Dlsym(purego.RTLD_DEFAULT, "pthread_self"); err == nil && sym != 0 {
-			purego.RegisterFunc(&pthreadSelf, sym)
-		}
-	})
-	if pthreadSelf == nil {
+	if !ffi.LoadSystem() {
 		return 0
 	}
-	return uint64(pthreadSelf())
+	return uint64(ffi.PthreadSelf())
 }

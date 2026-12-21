@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
+
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -51,13 +53,6 @@ type queueBuffer struct {
 var system struct {
 	once       sync.Once
 	err        error
-	newInput   func(format *streamDescription, callback, user, runLoop, mode uintptr, flags uint32, queue *uintptr) int32
-	allocate   func(queue uintptr, size uint32, buffer **queueBuffer) int32
-	enqueue    func(queue uintptr, buffer *queueBuffer, packets uint32, descriptions uintptr) int32
-	start      func(queue, startTime uintptr) int32
-	stop       func(queue uintptr, immediate bool) int32
-	dispose    func(queue uintptr, immediate bool) int32
-	callback   uintptr
 	nextID     atomic.Uintptr
 	recordings sync.Map // of *recording, by id
 }
@@ -69,9 +64,8 @@ type recording struct {
 
 func load() error {
 	system.once.Do(func() {
-		toolbox, err := purego.Dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", purego.RTLD_NOW)
-		if err != nil {
-			system.err = err
+		if !ffi.LoadAudioToolbox() {
+			system.err = errors.New("cannot load AudioToolbox")
 			return
 		}
 		foundation, err := purego.Dlopen("/System/Library/Frameworks/AVFoundation.framework/AVFoundation", purego.RTLD_NOW)
@@ -79,18 +73,13 @@ func load() error {
 			system.err = err
 			return
 		}
-		purego.RegisterLibFunc(&system.newInput, toolbox, "AudioQueueNewInput")
-		purego.RegisterLibFunc(&system.allocate, toolbox, "AudioQueueAllocateBuffer")
-		purego.RegisterLibFunc(&system.enqueue, toolbox, "AudioQueueEnqueueBuffer")
-		purego.RegisterLibFunc(&system.start, toolbox, "AudioQueueStart")
-		purego.RegisterLibFunc(&system.stop, toolbox, "AudioQueueStop")
-		purego.RegisterLibFunc(&system.dispose, toolbox, "AudioQueueDispose")
 		if _, err := purego.Dlsym(foundation, "AVMediaTypeAudio"); err != nil {
 			system.err = err
 			return
 		}
-		// One callback serves every recording, as callbacks are never freed.
-		system.callback = purego.NewCallback(func(user, queue uintptr, buffer *queueBuffer, _ uintptr, _ uint32, _ uintptr) {
+		// One callback serves every recording.
+		ffi.MicrophoneInput = func(user, queue uintptr, data unsafe.Pointer, _ uintptr, _ uint32, _ uintptr) {
+			buffer := (*queueBuffer)(data)
 			v, ok := system.recordings.Load(user)
 			if !ok {
 				return
@@ -102,8 +91,8 @@ func load() error {
 			if buffer.size > 0 {
 				r.samples(append([]int16(nil), unsafe.Slice((*int16)(buffer.data), buffer.size/2)...))
 			}
-			system.enqueue(queue, buffer, 0, 0)
-		})
+			ffi.AudioQueueEnqueueBuffer(queue, data, 0, 0)
+		}
 	})
 	return system.err
 }
@@ -199,14 +188,20 @@ type audioQueueOps struct {
 
 func systemAudioQueueOps() audioQueueOps {
 	return audioQueueOps{
-		newInput:  system.newInput,
-		allocate:  system.allocate,
-		enqueue:   system.enqueue,
-		start:     system.start,
-		stop:      system.stop,
-		dispose:   system.dispose,
+		newInput: func(format *streamDescription, callback, user, runLoop, mode uintptr, flags uint32, queue *uintptr) int32 {
+			return ffi.AudioQueueNewInput(unsafe.Pointer(format), callback, user, runLoop, mode, flags, queue)
+		},
+		allocate: func(queue uintptr, size uint32, buffer **queueBuffer) int32 {
+			return ffi.AudioQueueAllocateBuffer(queue, size, unsafe.Pointer(buffer))
+		},
+		enqueue: func(queue uintptr, buffer *queueBuffer, packets uint32, descriptions uintptr) int32 {
+			return ffi.AudioQueueEnqueueBuffer(queue, unsafe.Pointer(buffer), packets, descriptions)
+		},
+		start:     ffi.AudioQueueStart,
+		stop:      ffi.AudioQueueStop,
+		dispose:   ffi.AudioQueueDispose,
 		useDevice: useDevice,
-		callback:  system.callback,
+		callback:  ffi.MicrophoneInputCallback(),
 	}
 }
 

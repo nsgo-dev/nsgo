@@ -92,6 +92,9 @@ type gstreamerSymbols struct {
 	GstStructureSet                         uintptr // gst_structure_set
 	GstUriHandlerGetUri                     uintptr // gst_uri_handler_get_uri
 	GstVersion                              uintptr // gst_version
+	GstStructureGetString                   uintptr // gst_structure_get_string
+	GstPipelineNew                          uintptr // gst_pipeline_new
+	GstElementLink                          uintptr // gst_element_link
 }
 
 // gstreamerCalls can run Go on the calling goroutine, through signals, vfuncs, main-loop sources or finalizers NSGo implements, or are not shown not to: they reenter.
@@ -270,4 +273,10 @@ type gstreamerCalls interface {
 	GstUriHandlerGetUri(a0 uintptr) uintptr
 	//c0:fn Sym.GstVersion
 	GstVersion(a0 *uint32, a1 *uint32, a2 *uint32, a3 *uint32)
+	//c0:fn Sym.GstStructureGetString
+	GstStructureGetString(s uintptr, field *byte) *byte
+	//c0:fn Sym.GstPipelineNew
+	GstPipelineNew(a0 *byte) uintptr
+	//c0:fn Sym.GstElementLink
+	GstElementLink(a0 uintptr, a1 uintptr) int32
 }

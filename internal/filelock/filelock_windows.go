@@ -8,18 +8,11 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/filelock/ffi"
 )
 
 const supported = true
-
-// LockFileEx and UnlockFileEx are reached through syscall rather than
-// golang.org/x/sys/windows, which imports net and would link it into every
-// offline app on Windows.
-var (
-	kernel32         = syscall.NewLazyDLL("kernel32.dll")
-	procLockFileEx   = kernel32.NewProc("LockFileEx")
-	procUnlockFileEx = kernel32.NewProc("UnlockFileEx")
-)
 
 const (
 	lockfileFailImmediately = 0x1
@@ -40,15 +33,12 @@ func fileLockRange() *syscall.Overlapped {
 // drops the lock when its process ends, however it ends.
 func Lock(f *os.File) error {
 	ov := fileLockRange()
-	r, _, err := procLockFileEx.Call(f.Fd(), lockfileExclusiveLock, 0, 1, 0, uintptr(unsafe.Pointer(ov)))
+	r, errno := ffi.LockFileEx(f.Fd(), lockfileExclusiveLock, 0, 1, 0, unsafe.Pointer(ov))
 	runtime.KeepAlive(f)
 	if r != 0 {
 		return nil
 	}
-	if errno, ok := err.(syscall.Errno); ok && errno == 0 {
-		return syscall.EINVAL
-	}
-	return err
+	return lockError(errno)
 }
 
 // TryLock takes f's exclusive lock without waiting, reporting false when
@@ -56,32 +46,35 @@ func Lock(f *os.File) error {
 // however it ends.
 func TryLock(f *os.File) (bool, error) {
 	ov := fileLockRange()
-	r, _, err := procLockFileEx.Call(f.Fd(), lockfileExclusiveLock|lockfileFailImmediately, 0, 1, 0, uintptr(unsafe.Pointer(ov)))
+	r, errno := ffi.LockFileEx(f.Fd(), lockfileExclusiveLock|lockfileFailImmediately, 0, 1, 0, unsafe.Pointer(ov))
 	runtime.KeepAlive(f)
 	if r != 0 {
 		return true, nil
 	}
-	if errors.Is(err, errorLockViolation) {
+	if syscall.Errno(errno) == errorLockViolation {
 		return false, nil
 	}
-	if errno, ok := err.(syscall.Errno); ok && errno == 0 {
-		return false, syscall.EINVAL
-	}
-	return false, err
+	return false, lockError(errno)
 }
 
 // Unlock releases f's lock.
 func Unlock(f *os.File) error {
 	ov := fileLockRange()
-	r, _, err := procUnlockFileEx.Call(f.Fd(), 0, 1, 0, uintptr(unsafe.Pointer(ov)))
+	r, errno := ffi.UnlockFileEx(f.Fd(), 0, 1, 0, unsafe.Pointer(ov))
 	runtime.KeepAlive(f)
 	if r != 0 {
 		return nil
 	}
-	if errno, ok := err.(syscall.Errno); ok && errno == 0 {
+	return lockError(errno)
+}
+
+// lockError is the error of a lock call that failed with errno, EINVAL
+// when it set none.
+func lockError(errno uintptr) error {
+	if errno == 0 {
 		return syscall.EINVAL
 	}
-	return err
+	return syscall.Errno(errno)
 }
 
 // ChmodFile is a no-op on Windows, where POSIX file permission bits do not

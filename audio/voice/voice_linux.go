@@ -16,6 +16,7 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -76,42 +77,6 @@ type paDeviceInfoPrefix struct {
 }
 
 type pulseVoiceOps struct {
-	mainloopNew             func() uintptr
-	mainloopFree            func(m uintptr)
-	mainloopStart           func(m uintptr) int32
-	mainloopStop            func(m uintptr)
-	mainloopLock            func(m uintptr)
-	mainloopUnlock          func(m uintptr)
-	mainloopWait            func(m uintptr)
-	mainloopSignal          func(m uintptr, waitForAccept int32)
-	mainloopGetAPI          func(m uintptr) uintptr
-	contextNew              func(api uintptr, name *byte) uintptr
-	contextUnref            func(c uintptr)
-	contextSetStateCallback func(c, cb, userdata uintptr)
-	contextConnect          func(c uintptr, server *byte, flags uint32, api uintptr) int32
-	contextDisconnect       func(c uintptr)
-	contextGetState         func(c uintptr) int32
-	contextSubscribe        func(c uintptr, mask uint32, cb, userdata uintptr) uintptr
-	contextSetSubCallback   func(c, cb, userdata uintptr)
-	contextGetSourceList    func(c, cb, userdata uintptr) uintptr
-	contextGetSinkList      func(c, cb, userdata uintptr) uintptr
-	operationUnref          func(op uintptr)
-	operationGetState       func(op uintptr) int32
-	streamNew               func(c uintptr, name *byte, ss *paSampleSpec, channelMap uintptr) uintptr
-	streamUnref             func(s uintptr)
-	streamSetStateCallback  func(s, cb, userdata uintptr)
-	streamSetReadCallback   func(s, cb, userdata uintptr)
-	streamSetWriteCallback  func(s, cb, userdata uintptr)
-	streamConnectRecord     func(s uintptr, dev *byte, attr *paBufferAttr, flags uint32) int32
-	streamConnectPlayback   func(s uintptr, dev *byte, attr *paBufferAttr, flags uint32, vol, sync uintptr) int32
-	streamDisconnect        func(s uintptr) int32
-	streamGetState          func(s uintptr) int32
-	streamPeek              func(s uintptr, data *unsafe.Pointer, nbytes *uintptr) int32
-	streamDrop              func(s uintptr) int32
-	streamWritableSize      func(s uintptr) uintptr
-	streamWrite             func(s uintptr, data unsafe.Pointer, nbytes uintptr, freeCB uintptr, offset int64, seek int32) int32
-	streamCork              func(s uintptr, b int32, cb, userdata uintptr) uintptr
-
 	notifyCB uintptr
 	ioCB     uintptr
 	listCB   uintptr
@@ -137,13 +102,14 @@ var (
 	pulseSubs     sync.Map // uintptr -> *pulseVoiceSession
 )
 
-func regSym(lib uintptr, fn any, sym string) (ok bool) {
-	defer func() {
-		if recover() != nil {
-			ok = false
-		}
-	}()
-	purego.RegisterLibFunc(fn, lib, sym)
+// bindSym finds sym in lib and stores its address in addr, the field of
+// ffi.Sym its declaration calls through.
+func bindSym(lib uintptr, addr *uintptr, sym string) bool {
+	a, err := purego.Dlsym(lib, sym)
+	if err != nil {
+		return false
+	}
+	*addr = a
 	return true
 }
 
@@ -171,51 +137,51 @@ func loadPulseVoice() bool {
 			return
 		}
 		o := &pulseVoice.ops
-		ok := regSym(lib, &o.mainloopNew, "pa_threaded_mainloop_new") &&
-			regSym(lib, &o.mainloopFree, "pa_threaded_mainloop_free") &&
-			regSym(lib, &o.mainloopStart, "pa_threaded_mainloop_start") &&
-			regSym(lib, &o.mainloopStop, "pa_threaded_mainloop_stop") &&
-			regSym(lib, &o.mainloopLock, "pa_threaded_mainloop_lock") &&
-			regSym(lib, &o.mainloopUnlock, "pa_threaded_mainloop_unlock") &&
-			regSym(lib, &o.mainloopWait, "pa_threaded_mainloop_wait") &&
-			regSym(lib, &o.mainloopSignal, "pa_threaded_mainloop_signal") &&
-			regSym(lib, &o.mainloopGetAPI, "pa_threaded_mainloop_get_api") &&
-			regSym(lib, &o.contextNew, "pa_context_new") &&
-			regSym(lib, &o.contextUnref, "pa_context_unref") &&
-			regSym(lib, &o.contextSetStateCallback, "pa_context_set_state_callback") &&
-			regSym(lib, &o.contextConnect, "pa_context_connect") &&
-			regSym(lib, &o.contextDisconnect, "pa_context_disconnect") &&
-			regSym(lib, &o.contextGetState, "pa_context_get_state") &&
-			regSym(lib, &o.contextSubscribe, "pa_context_subscribe") &&
-			regSym(lib, &o.contextSetSubCallback, "pa_context_set_subscribe_callback") &&
-			regSym(lib, &o.contextGetSourceList, "pa_context_get_source_info_list") &&
-			regSym(lib, &o.contextGetSinkList, "pa_context_get_sink_info_list") &&
-			regSym(lib, &o.operationUnref, "pa_operation_unref") &&
-			regSym(lib, &o.operationGetState, "pa_operation_get_state") &&
-			regSym(lib, &o.streamNew, "pa_stream_new") &&
-			regSym(lib, &o.streamUnref, "pa_stream_unref") &&
-			regSym(lib, &o.streamSetStateCallback, "pa_stream_set_state_callback") &&
-			regSym(lib, &o.streamSetReadCallback, "pa_stream_set_read_callback") &&
-			regSym(lib, &o.streamSetWriteCallback, "pa_stream_set_write_callback") &&
-			regSym(lib, &o.streamConnectRecord, "pa_stream_connect_record") &&
-			regSym(lib, &o.streamConnectPlayback, "pa_stream_connect_playback") &&
-			regSym(lib, &o.streamDisconnect, "pa_stream_disconnect") &&
-			regSym(lib, &o.streamGetState, "pa_stream_get_state") &&
-			regSym(lib, &o.streamPeek, "pa_stream_peek") &&
-			regSym(lib, &o.streamDrop, "pa_stream_drop") &&
-			regSym(lib, &o.streamWritableSize, "pa_stream_writable_size") &&
-			regSym(lib, &o.streamWrite, "pa_stream_write") &&
-			regSym(lib, &o.streamCork, "pa_stream_cork")
+		ok := bindSym(lib, &ffi.Sym.PaThreadedMainloopNew, "pa_threaded_mainloop_new") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopFree, "pa_threaded_mainloop_free") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopStart, "pa_threaded_mainloop_start") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopStop, "pa_threaded_mainloop_stop") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopLock, "pa_threaded_mainloop_lock") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopUnlock, "pa_threaded_mainloop_unlock") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopWait, "pa_threaded_mainloop_wait") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopSignal, "pa_threaded_mainloop_signal") &&
+			bindSym(lib, &ffi.Sym.PaThreadedMainloopGetApi, "pa_threaded_mainloop_get_api") &&
+			bindSym(lib, &ffi.Sym.PaContextNew, "pa_context_new") &&
+			bindSym(lib, &ffi.Sym.PaContextUnref, "pa_context_unref") &&
+			bindSym(lib, &ffi.Sym.PaContextSetStateCallback, "pa_context_set_state_callback") &&
+			bindSym(lib, &ffi.Sym.PaContextConnect, "pa_context_connect") &&
+			bindSym(lib, &ffi.Sym.PaContextDisconnect, "pa_context_disconnect") &&
+			bindSym(lib, &ffi.Sym.PaContextGetState, "pa_context_get_state") &&
+			bindSym(lib, &ffi.Sym.PaContextSubscribe, "pa_context_subscribe") &&
+			bindSym(lib, &ffi.Sym.PaContextSetSubscribeCallback, "pa_context_set_subscribe_callback") &&
+			bindSym(lib, &ffi.Sym.PaContextGetSourceInfoList, "pa_context_get_source_info_list") &&
+			bindSym(lib, &ffi.Sym.PaContextGetSinkInfoList, "pa_context_get_sink_info_list") &&
+			bindSym(lib, &ffi.Sym.PaOperationUnref, "pa_operation_unref") &&
+			bindSym(lib, &ffi.Sym.PaStreamNew, "pa_stream_new") &&
+			bindSym(lib, &ffi.Sym.PaStreamUnref, "pa_stream_unref") &&
+			bindSym(lib, &ffi.Sym.PaStreamSetStateCallback, "pa_stream_set_state_callback") &&
+			bindSym(lib, &ffi.Sym.PaStreamSetReadCallback, "pa_stream_set_read_callback") &&
+			bindSym(lib, &ffi.Sym.PaStreamSetWriteCallback, "pa_stream_set_write_callback") &&
+			bindSym(lib, &ffi.Sym.PaStreamConnectRecord, "pa_stream_connect_record") &&
+			bindSym(lib, &ffi.Sym.PaStreamConnectPlayback, "pa_stream_connect_playback") &&
+			bindSym(lib, &ffi.Sym.PaStreamDisconnect, "pa_stream_disconnect") &&
+			bindSym(lib, &ffi.Sym.PaStreamGetState, "pa_stream_get_state") &&
+			bindSym(lib, &ffi.Sym.PaStreamPeek, "pa_stream_peek") &&
+			bindSym(lib, &ffi.Sym.PaStreamDrop, "pa_stream_drop") &&
+			bindSym(lib, &ffi.Sym.PaStreamWritableSize, "pa_stream_writable_size") &&
+			bindSym(lib, &ffi.Sym.PaStreamWrite, "pa_stream_write") &&
+			bindSym(lib, &ffi.Sym.PaStreamCork, "pa_stream_cork")
 		if !ok {
 			return
 		}
-		o.notifyCB = purego.NewCallback(func(_, ml uintptr) {
-			pulseVoice.ops.mainloopSignal(ml, 0)
+		o.notifyCB = ffi.VoicePulseNotify(func(_, ml uintptr) {
+			ffi.PaThreadedMainloopSignal(ml, 0)
 		})
-		o.ioCB = purego.NewCallback(func(_, _, ml uintptr) {
-			pulseVoice.ops.mainloopSignal(ml, 0)
+		o.ioCB = ffi.VoicePulseIO(func(_, _, ml uintptr) {
+			ffi.PaThreadedMainloopSignal(ml, 0)
 		})
-		o.listCB = purego.NewCallback(func(_ uintptr, info *paDeviceInfoPrefix, eol int32, id uintptr) {
+		o.listCB = ffi.VoicePulseDevice(func(_ uintptr, p unsafe.Pointer, eol int32, id uintptr) {
+			info := (*paDeviceInfoPrefix)(p)
 			v, ok := pulseEnums.Load(id)
 			if !ok {
 				return
@@ -223,14 +189,14 @@ func loadPulseVoice() bool {
 			en := v.(*pulseDevEnum)
 			if eol != 0 {
 				en.done = true
-				pulseVoice.ops.mainloopSignal(en.ml, 0)
+				ffi.PaThreadedMainloopSignal(en.ml, 0)
 				return
 			}
 			if info != nil && info.name != nil {
 				en.names = append(en.names, goString(info.name))
 			}
 		})
-		o.subCB = purego.NewCallback(func(_ uintptr, evType uint32, _ uint32, id uintptr) {
+		o.subCB = ffi.VoicePulseSubscribe(func(_ uintptr, evType uint32, _ uint32, id uintptr) {
 			v, ok := pulseSubs.Load(id)
 			if !ok {
 				return
@@ -249,25 +215,9 @@ func loadPulseVoice() bool {
 
 // GStreamer webrtcechoprobe + webrtcdsp bindings (optional OS 3A path on Linux).
 var gstVoice struct {
-	once           sync.Once
-	ok             bool
-	hasWebRTC3A    bool
-	initCheck      func(argc, argv, gerr uintptr) int32
-	findFactory    func(name *byte) uintptr
-	parseLaunch    func(desc *byte, gerr *uintptr) uintptr
-	binGetByName   func(bin uintptr, name *byte) uintptr
-	setState       func(elem uintptr, state int32) int32
-	getState       func(elem uintptr, state, pending *int32, timeout uint64) int32
-	objectUnref    func(obj uintptr)
-	miniObjUnref   func(obj uintptr)
-	bufNewAlloc    func(allocator uintptr, size uintptr, params uintptr) uintptr
-	bufFill        func(buf uintptr, offset uintptr, src unsafe.Pointer, size uintptr) uintptr
-	bufGetSize     func(buf uintptr) uintptr
-	bufExtract     func(buf uintptr, offset uintptr, dest unsafe.Pointer, size uintptr) uintptr
-	sampleGetBuf   func(sample uintptr) uintptr
-	appSrcPushBuf  func(appsrc, buf uintptr) int32
-	appSinkTryPull func(appsink uintptr, timeout uint64) uintptr
-	errorFree      func(gerr uintptr)
+	once        sync.Once
+	ok          bool
+	hasWebRTC3A bool
 }
 
 func loadGstVoice() bool {
@@ -284,36 +234,35 @@ func loadGstVoice() bool {
 		if err != nil {
 			return
 		}
-		ok := regSym(gstLib, &gstVoice.initCheck, "gst_init_check") &&
-			regSym(gstLib, &gstVoice.findFactory, "gst_element_factory_find") &&
-			regSym(gstLib, &gstVoice.parseLaunch, "gst_parse_launch") &&
-			regSym(gstLib, &gstVoice.binGetByName, "gst_bin_get_by_name") &&
-			regSym(gstLib, &gstVoice.setState, "gst_element_set_state") &&
-			regSym(gstLib, &gstVoice.getState, "gst_element_get_state") &&
-			regSym(gstLib, &gstVoice.objectUnref, "gst_object_unref") &&
-			regSym(gstLib, &gstVoice.miniObjUnref, "gst_mini_object_unref") &&
-			regSym(gstLib, &gstVoice.bufNewAlloc, "gst_buffer_new_allocate") &&
-			regSym(gstLib, &gstVoice.bufFill, "gst_buffer_fill") &&
-			regSym(gstLib, &gstVoice.bufGetSize, "gst_buffer_get_size") &&
-			regSym(gstLib, &gstVoice.bufExtract, "gst_buffer_extract") &&
-			regSym(gstLib, &gstVoice.sampleGetBuf, "gst_sample_get_buffer") &&
-			regSym(appLib, &gstVoice.appSrcPushBuf, "gst_app_src_push_buffer") &&
-			regSym(appLib, &gstVoice.appSinkTryPull, "gst_app_sink_try_pull_sample") &&
-			regSym(glibLib, &gstVoice.errorFree, "g_error_free")
+		ok := bindSym(gstLib, &ffi.Sym.GstInitCheck, "gst_init_check") &&
+			bindSym(gstLib, &ffi.Sym.GstElementFactoryFind, "gst_element_factory_find") &&
+			bindSym(gstLib, &ffi.Sym.GstParseLaunch, "gst_parse_launch") &&
+			bindSym(gstLib, &ffi.Sym.GstBinGetByName, "gst_bin_get_by_name") &&
+			bindSym(gstLib, &ffi.Sym.GstElementSetState, "gst_element_set_state") &&
+			bindSym(gstLib, &ffi.Sym.GstObjectUnref, "gst_object_unref") &&
+			bindSym(gstLib, &ffi.Sym.GstMiniObjectUnref, "gst_mini_object_unref") &&
+			bindSym(gstLib, &ffi.Sym.GstBufferNewAllocate, "gst_buffer_new_allocate") &&
+			bindSym(gstLib, &ffi.Sym.GstBufferFill, "gst_buffer_fill") &&
+			bindSym(gstLib, &ffi.Sym.GstBufferGetSize, "gst_buffer_get_size") &&
+			bindSym(gstLib, &ffi.Sym.GstBufferExtract, "gst_buffer_extract") &&
+			bindSym(gstLib, &ffi.Sym.GstSampleGetBuffer, "gst_sample_get_buffer") &&
+			bindSym(appLib, &ffi.Sym.GstAppSrcPushBuffer, "gst_app_src_push_buffer") &&
+			bindSym(appLib, &ffi.Sym.GstAppSinkTryPullSample, "gst_app_sink_try_pull_sample") &&
+			bindSym(glibLib, &ffi.Sym.GErrorFree, "g_error_free")
 		if !ok {
 			return
 		}
-		if gstVoice.initCheck(0, 0, 0) == 0 {
+		if ffi.GstInitCheck(0, 0, nil) == 0 {
 			return
 		}
 		gstVoice.ok = true
-		dsp := gstVoice.findFactory(cstr("webrtcdsp"))
-		probe := gstVoice.findFactory(cstr("webrtcechoprobe"))
+		dsp := ffi.GstElementFactoryFind(cstr("webrtcdsp"))
+		probe := ffi.GstElementFactoryFind(cstr("webrtcechoprobe"))
 		if dsp != 0 {
-			gstVoice.objectUnref(dsp)
+			ffi.GstObjectUnref(dsp)
 		}
 		if probe != 0 {
-			gstVoice.objectUnref(probe)
+			ffi.GstObjectUnref(probe)
 		}
 		gstVoice.hasWebRTC3A = dsp != 0 && probe != 0
 	})
@@ -351,38 +300,38 @@ func platformOpen(cfg Config, onInterrupt func(error), onRouteChange func(driver
 
 func validatePulseDevices(inputDev, outputDev string) error {
 	o := &pulseVoice.ops
-	ml := o.mainloopNew()
+	ml := ffi.PaThreadedMainloopNew()
 	if ml == 0 {
 		return ErrUnavailable
 	}
-	defer o.mainloopFree(ml)
-	ctx := o.contextNew(o.mainloopGetAPI(ml), cstr("nsgo-voice-probe"))
+	defer ffi.PaThreadedMainloopFree(ml)
+	ctx := ffi.PaContextNew(ffi.PaThreadedMainloopGetApi(ml), cstr("nsgo-voice-probe"))
 	if ctx == 0 {
 		return ErrUnavailable
 	}
-	defer o.contextUnref(ctx)
-	o.contextSetStateCallback(ctx, o.notifyCB, ml)
-	if o.contextConnect(ctx, nil, 0, 0) < 0 {
+	defer ffi.PaContextUnref(ctx)
+	ffi.PaContextSetStateCallback(ctx, o.notifyCB, ml)
+	if ffi.PaContextConnect(ctx, nil, 0, 0) < 0 {
 		return ErrUnavailable
 	}
-	if o.mainloopStart(ml) < 0 {
+	if ffi.PaThreadedMainloopStart(ml) < 0 {
 		return ErrUnavailable
 	}
-	defer o.mainloopStop(ml)
+	defer ffi.PaThreadedMainloopStop(ml)
 
-	o.mainloopLock(ml)
-	defer o.mainloopUnlock(ml)
+	ffi.PaThreadedMainloopLock(ml)
+	defer ffi.PaThreadedMainloopUnlock(ml)
 	for {
-		st := o.contextGetState(ctx)
+		st := ffi.PaContextGetState(ctx)
 		if st == paContextReady {
 			break
 		}
 		if st == paContextFailed || st == paContextTerminated {
 			return ErrUnavailable
 		}
-		o.mainloopWait(ml)
+		ffi.PaThreadedMainloopWait(ml)
 	}
-	defer o.contextDisconnect(ctx)
+	defer ffi.PaContextDisconnect(ctx)
 
 	query := func(listFn func(uintptr, uintptr, uintptr) uintptr) []string {
 		en := &pulseDevEnum{ml: ml}
@@ -394,23 +343,23 @@ func validatePulseDevices(inputDev, outputDev string) error {
 			return nil
 		}
 		for !en.done {
-			st := o.contextGetState(ctx)
+			st := ffi.PaContextGetState(ctx)
 			if st == paContextFailed || st == paContextTerminated {
 				break
 			}
-			o.mainloopWait(ml)
+			ffi.PaThreadedMainloopWait(ml)
 		}
-		o.operationUnref(op)
+		ffi.PaOperationUnref(op)
 		return en.names
 	}
 
 	if inputDev != "" {
-		if !slices.Contains(query(o.contextGetSourceList), inputDev) {
+		if !slices.Contains(query(ffi.PaContextGetSourceInfoList), inputDev) {
 			return fmt.Errorf("%w: input %q", ErrNoDevice, inputDev)
 		}
 	}
 	if outputDev != "" {
-		if !slices.Contains(query(o.contextGetSinkList), outputDev) {
+		if !slices.Contains(query(ffi.PaContextGetSinkInfoList), outputDev) {
 			return fmt.Errorf("%w: output %q", ErrNoDevice, outputDev)
 		}
 	}
@@ -461,32 +410,32 @@ func openGstVoiceSession(cfg Config, onInterrupt func(error), onRouteChange func
 	)
 
 	var gerr uintptr
-	pipe := gstVoice.parseLaunch(cstr(desc), &gerr)
+	pipe := ffi.GstParseLaunch(cstr(desc), &gerr)
 	if gerr != 0 {
-		gstVoice.errorFree(gerr)
+		ffi.GErrorFree(gerr)
 	}
 	if pipe == 0 {
 		return nil, fmt.Errorf("%w: GStreamer webrtcdsp pipeline unavailable", ErrUnavailable)
 	}
-	appsrc := gstVoice.binGetByName(pipe, cstr("nsgo_src"))
-	appsink := gstVoice.binGetByName(pipe, cstr("nsgo_sink"))
+	appsrc := ffi.GstBinGetByName(pipe, cstr("nsgo_src"))
+	appsink := ffi.GstBinGetByName(pipe, cstr("nsgo_sink"))
 	if appsrc == 0 || appsink == 0 {
 		if appsrc != 0 {
-			gstVoice.objectUnref(appsrc)
+			ffi.GstObjectUnref(appsrc)
 		}
 		if appsink != 0 {
-			gstVoice.objectUnref(appsink)
+			ffi.GstObjectUnref(appsink)
 		}
-		gstVoice.setState(pipe, gstStateNull)
-		gstVoice.objectUnref(pipe)
+		ffi.GstElementSetState(pipe, gstStateNull)
+		ffi.GstObjectUnref(pipe)
 		return nil, fmt.Errorf("%w: GStreamer voice endpoints missing", ErrUnavailable)
 	}
 
-	if gstVoice.setState(pipe, gstStateReady) == 0 {
-		gstVoice.objectUnref(appsrc)
-		gstVoice.objectUnref(appsink)
-		gstVoice.setState(pipe, gstStateNull)
-		gstVoice.objectUnref(pipe)
+	if ffi.GstElementSetState(pipe, gstStateReady) == 0 {
+		ffi.GstObjectUnref(appsrc)
+		ffi.GstObjectUnref(appsink)
+		ffi.GstElementSetState(pipe, gstStateNull)
+		ffi.GstObjectUnref(pipe)
 		return nil, fmt.Errorf("%w: GStreamer voice pipeline failed READY", ErrUnavailable)
 	}
 
@@ -519,7 +468,7 @@ func (s *gstVoiceSession) Start() error {
 	if s.active {
 		return nil
 	}
-	if gstVoice.setState(s.pipeline, gstStatePlaying) == 0 {
+	if ffi.GstElementSetState(s.pipeline, gstStatePlaying) == 0 {
 		return fmt.Errorf("%w: GStreamer pipeline failed PLAYING", ErrUnavailable)
 	}
 	stopCh := make(chan struct{})
@@ -551,13 +500,13 @@ func (s *gstVoiceSession) renderLoop(stopCh <-chan struct{}) {
 		case <-ticker.C:
 			renderInto(s.cfg.OnRender, pcm, frames, ch, &s.stats)
 			encodeFloat32LE(raw, pcm)
-			buf := gstVoice.bufNewAlloc(0, uintptr(len(raw)), 0)
+			buf := ffi.GstBufferNewAllocate(0, uintptr(len(raw)), 0)
 			if buf == 0 {
 				continue
 			}
-			gstVoice.bufFill(buf, 0, unsafe.Pointer(&raw[0]), uintptr(len(raw)))
+			ffi.GstBufferFill(buf, 0, unsafe.Pointer(&raw[0]), uintptr(len(raw)))
 			runtime.KeepAlive(raw)
-			if gstVoice.appSrcPushBuf(s.appsrc, buf) != 0 {
+			if ffi.GstAppSrcPushBuffer(s.appsrc, buf) != 0 {
 				// Pipeline stopped or errored.
 				return
 			}
@@ -579,20 +528,20 @@ func (s *gstVoiceSession) captureLoop(stopCh <-chan struct{}) {
 			return
 		default:
 		}
-		sample := gstVoice.appSinkTryPull(s.appsink, pullTimeout)
+		sample := ffi.GstAppSinkTryPullSample(s.appsink, pullTimeout)
 		if sample == 0 {
 			continue
 		}
-		buf := gstVoice.sampleGetBuf(sample)
+		buf := ffi.GstSampleGetBuffer(sample)
 		if buf != 0 {
-			sz := int(gstVoice.bufGetSize(buf))
+			sz := int(ffi.GstBufferGetSize(buf))
 			if sz >= 4 {
 				if cap(raw) < sz {
 					raw = make([]byte, sz)
 				} else {
 					raw = raw[:sz]
 				}
-				copied := int(gstVoice.bufExtract(buf, 0, unsafe.Pointer(&raw[0]), uintptr(sz)))
+				copied := int(ffi.GstBufferExtract(buf, 0, unsafe.Pointer(&raw[0]), uintptr(sz)))
 				n := copied / 4
 				if cap(pcm) < n {
 					pcm = make([]float32, n)
@@ -606,7 +555,7 @@ func (s *gstVoiceSession) captureLoop(stopCh <-chan struct{}) {
 				})
 			}
 		}
-		gstVoice.miniObjUnref(sample)
+		ffi.GstMiniObjectUnref(sample)
 	}
 }
 
@@ -622,7 +571,7 @@ func (s *gstVoiceSession) Pause() {
 	close(stopCh)
 	s.wg.Wait()
 	if !s.closed && s.pipeline != 0 {
-		gstVoice.setState(s.pipeline, gstStatePaused)
+		ffi.GstElementSetState(s.pipeline, gstStatePaused)
 	}
 }
 
@@ -646,16 +595,16 @@ func (s *gstVoiceSession) Close() {
 	s.mu.Unlock()
 
 	if pipe != 0 {
-		gstVoice.setState(pipe, gstStateNull)
+		ffi.GstElementSetState(pipe, gstStateNull)
 	}
 	if src != 0 {
-		gstVoice.objectUnref(src)
+		ffi.GstObjectUnref(src)
 	}
 	if sink != 0 {
-		gstVoice.objectUnref(sink)
+		ffi.GstObjectUnref(sink)
 	}
 	if pipe != 0 {
-		gstVoice.objectUnref(pipe)
+		ffi.GstObjectUnref(pipe)
 	}
 }
 
@@ -690,57 +639,57 @@ type pulseVoiceSession struct {
 
 func openPulseVoiceSession(cfg Config, onInterrupt func(error), onRouteChange func(driver.AudioRouteChange)) (voiceBackend, error) {
 	o := &pulseVoice.ops
-	ml := o.mainloopNew()
+	ml := ffi.PaThreadedMainloopNew()
 	if ml == 0 {
 		return nil, ErrUnavailable
 	}
-	ctx := o.contextNew(o.mainloopGetAPI(ml), cstr("nsgo-voice"))
+	ctx := ffi.PaContextNew(ffi.PaThreadedMainloopGetApi(ml), cstr("nsgo-voice"))
 	if ctx == 0 {
-		o.mainloopFree(ml)
+		ffi.PaThreadedMainloopFree(ml)
 		return nil, ErrUnavailable
 	}
-	o.contextSetStateCallback(ctx, o.notifyCB, ml)
-	if o.contextConnect(ctx, nil, 0, 0) < 0 {
-		o.contextUnref(ctx)
-		o.mainloopFree(ml)
+	ffi.PaContextSetStateCallback(ctx, o.notifyCB, ml)
+	if ffi.PaContextConnect(ctx, nil, 0, 0) < 0 {
+		ffi.PaContextUnref(ctx)
+		ffi.PaThreadedMainloopFree(ml)
 		return nil, ErrUnavailable
 	}
-	if o.mainloopStart(ml) < 0 {
-		o.contextDisconnect(ctx)
-		o.contextUnref(ctx)
-		o.mainloopFree(ml)
+	if ffi.PaThreadedMainloopStart(ml) < 0 {
+		ffi.PaContextDisconnect(ctx)
+		ffi.PaContextUnref(ctx)
+		ffi.PaThreadedMainloopFree(ml)
 		return nil, ErrUnavailable
 	}
 
 	cleanup := func(rec, play uintptr) {
-		o.mainloopLock(ml)
+		ffi.PaThreadedMainloopLock(ml)
 		if rec != 0 {
-			o.streamDisconnect(rec)
-			o.streamUnref(rec)
+			ffi.PaStreamDisconnect(rec)
+			ffi.PaStreamUnref(rec)
 		}
 		if play != 0 {
-			o.streamDisconnect(play)
-			o.streamUnref(play)
+			ffi.PaStreamDisconnect(play)
+			ffi.PaStreamUnref(play)
 		}
-		o.contextDisconnect(ctx)
-		o.mainloopUnlock(ml)
-		o.mainloopStop(ml)
-		o.contextUnref(ctx)
-		o.mainloopFree(ml)
+		ffi.PaContextDisconnect(ctx)
+		ffi.PaThreadedMainloopUnlock(ml)
+		ffi.PaThreadedMainloopStop(ml)
+		ffi.PaContextUnref(ctx)
+		ffi.PaThreadedMainloopFree(ml)
 	}
 
-	o.mainloopLock(ml)
+	ffi.PaThreadedMainloopLock(ml)
 	for {
-		st := o.contextGetState(ctx)
+		st := ffi.PaContextGetState(ctx)
 		if st == paContextReady {
 			break
 		}
 		if st == paContextFailed || st == paContextTerminated {
-			o.mainloopUnlock(ml)
+			ffi.PaThreadedMainloopUnlock(ml)
 			cleanup(0, 0)
 			return nil, ErrUnavailable
 		}
-		o.mainloopWait(ml)
+		ffi.PaThreadedMainloopWait(ml)
 	}
 
 	ss := paSampleSpec{
@@ -758,18 +707,18 @@ func openPulseVoiceSession(cfg Config, onInterrupt func(error), onRouteChange fu
 		fragsize:  blockBytes,
 	}
 
-	rec := o.streamNew(ctx, cstr("nsgo-voice-capture"), &ss, 0)
-	play := o.streamNew(ctx, cstr("nsgo-voice-playback"), &ss, 0)
+	rec := paStreamNew(ctx, cstr("nsgo-voice-capture"), &ss, 0)
+	play := paStreamNew(ctx, cstr("nsgo-voice-playback"), &ss, 0)
 	if rec == 0 || play == 0 {
-		o.mainloopUnlock(ml)
+		ffi.PaThreadedMainloopUnlock(ml)
 		cleanup(rec, play)
 		return nil, ErrUnavailable
 	}
 
-	o.streamSetStateCallback(rec, o.notifyCB, ml)
-	o.streamSetReadCallback(rec, o.ioCB, ml)
-	o.streamSetStateCallback(play, o.notifyCB, ml)
-	o.streamSetWriteCallback(play, o.ioCB, ml)
+	ffi.PaStreamSetStateCallback(rec, o.notifyCB, ml)
+	ffi.PaStreamSetReadCallback(rec, o.ioCB, ml)
+	ffi.PaStreamSetStateCallback(play, o.notifyCB, ml)
+	ffi.PaStreamSetWriteCallback(play, o.ioCB, ml)
 
 	var inDev, outDev *byte
 	if cfg.InputDevice != "" {
@@ -779,24 +728,24 @@ func openPulseVoiceSession(cfg Config, onInterrupt func(error), onRouteChange fu
 		outDev = cstr(cfg.OutputDevice)
 	}
 	flags := uint32(paStreamStartCorked | paStreamAdjustLatency)
-	if o.streamConnectRecord(rec, inDev, &attr, flags) < 0 || o.streamConnectPlayback(play, outDev, &attr, flags, 0, 0) < 0 {
-		o.mainloopUnlock(ml)
+	if paStreamConnectRecord(rec, inDev, &attr, flags) < 0 || paStreamConnectPlayback(play, outDev, &attr, flags, 0, 0) < 0 {
+		ffi.PaThreadedMainloopUnlock(ml)
 		cleanup(rec, play)
 		return nil, ErrUnavailable
 	}
 
 	for {
-		rs := o.streamGetState(rec)
-		ps := o.streamGetState(play)
+		rs := ffi.PaStreamGetState(rec)
+		ps := ffi.PaStreamGetState(play)
 		if rs == paStreamReady && ps == paStreamReady {
 			break
 		}
 		if rs == paStreamFailed || rs == paStreamTerminated || ps == paStreamFailed || ps == paStreamTerminated {
-			o.mainloopUnlock(ml)
+			ffi.PaThreadedMainloopUnlock(ml)
 			cleanup(rec, play)
 			return nil, ErrUnavailable
 		}
-		o.mainloopWait(ml)
+		ffi.PaThreadedMainloopWait(ml)
 	}
 
 	s := &pulseVoiceSession{
@@ -820,11 +769,11 @@ func openPulseVoiceSession(cfg Config, onInterrupt func(error), onRouteChange fu
 	}
 	s.subID = pulseSubNext.Add(1)
 	pulseSubs.Store(s.subID, s)
-	o.contextSetSubCallback(ctx, o.subCB, s.subID)
-	if op := o.contextSubscribe(ctx, paSubMaskSink|paSubMaskSource|paSubMaskServer, 0, 0); op != 0 {
-		o.operationUnref(op)
+	ffi.PaContextSetSubscribeCallback(ctx, o.subCB, s.subID)
+	if op := ffi.PaContextSubscribe(ctx, paSubMaskSink|paSubMaskSource|paSubMaskServer, 0, 0); op != 0 {
+		ffi.PaOperationUnref(op)
 	}
-	o.mainloopUnlock(ml)
+	ffi.PaThreadedMainloopUnlock(ml)
 
 	s.stats.latencyNanos.Store(int64(time.Duration(frameSize*2) * time.Second / time.Duration(cfg.SampleRate)))
 	go s.pumpLoop()
@@ -833,7 +782,6 @@ func openPulseVoiceSession(cfg Config, onInterrupt func(error), onRouteChange fu
 
 func (s *pulseVoiceSession) pumpLoop() {
 	defer close(s.done)
-	o := &pulseVoice.ops
 	ch := s.fmt.Channels
 	chunker := newFrameChunker(s.fmt.FrameSize, ch)
 	renderBuf := make([]float32, s.fmt.FrameSize*ch)
@@ -846,12 +794,12 @@ func (s *pulseVoiceSession) pumpLoop() {
 		default:
 		}
 
-		o.mainloopLock(s.ml)
-		stCtx := o.contextGetState(s.ctx)
-		stRec := o.streamGetState(s.rec)
-		stPlay := o.streamGetState(s.play)
+		ffi.PaThreadedMainloopLock(s.ml)
+		stCtx := ffi.PaContextGetState(s.ctx)
+		stRec := ffi.PaStreamGetState(s.rec)
+		stPlay := ffi.PaStreamGetState(s.play)
 		if stCtx != paContextReady || stRec != paStreamReady || stPlay != paStreamReady {
-			o.mainloopUnlock(s.ml)
+			ffi.PaThreadedMainloopUnlock(s.ml)
 			wasActive := s.active.Swap(false)
 			if wasActive && s.onInterrupt != nil {
 				go s.onInterrupt(ErrInterrupted)
@@ -862,23 +810,23 @@ func (s *pulseVoiceSession) pumpLoop() {
 		didWork := false
 		if s.active.Load() {
 			// Feed playback if writable.
-			if writable := int(o.streamWritableSize(s.play)); writable >= ch*4 {
+			if writable := int(ffi.PaStreamWritableSize(s.play)); writable >= ch*4 {
 				frames := min(writable/(ch*4), s.fmt.FrameSize)
 				if frames > 0 {
 					didWork = true
-					o.mainloopUnlock(s.ml)
+					ffi.PaThreadedMainloopUnlock(s.ml)
 					renderInto(s.cfg.OnRender, renderBuf, frames, ch, &s.stats)
-					o.mainloopLock(s.ml)
-					if s.active.Load() && o.streamGetState(s.play) == paStreamReady {
+					ffi.PaThreadedMainloopLock(s.ml)
+					if s.active.Load() && ffi.PaStreamGetState(s.play) == paStreamReady {
 						nbytes := uintptr(frames * ch * 4)
-						o.streamWrite(s.play, unsafe.Pointer(&renderBuf[0]), nbytes, 0, 0, paSeekRelative)
+						ffi.PaStreamWrite(s.play, unsafe.Pointer(&renderBuf[0]), nbytes, 0, 0, paSeekRelative)
 					}
 				}
 			}
 			// Drain captured audio.
 			var ptr unsafe.Pointer
 			var nbytes uintptr
-			if o.streamPeek(s.rec, &ptr, &nbytes) == 0 && nbytes > 0 {
+			if ffi.PaStreamPeek(s.rec, &ptr, &nbytes) == 0 && nbytes > 0 {
 				didWork = true
 				n := int(nbytes) / 4
 				if cap(capScratch) < n {
@@ -891,8 +839,8 @@ func (s *pulseVoiceSession) pumpLoop() {
 				} else {
 					clear(capScratch)
 				}
-				o.streamDrop(s.rec)
-				o.mainloopUnlock(s.ml)
+				ffi.PaStreamDrop(s.rec)
+				ffi.PaThreadedMainloopUnlock(s.ml)
 				muted := s.muted.Load()
 				chunker.push(capScratch, func(block []float32) {
 					deliverCapture(s.cfg.OnCapture, block, len(block)/ch, ch, muted, &s.stats)
@@ -904,27 +852,26 @@ func (s *pulseVoiceSession) pumpLoop() {
 		if !didWork {
 			select {
 			case <-s.stopCh:
-				o.mainloopUnlock(s.ml)
+				ffi.PaThreadedMainloopUnlock(s.ml)
 				return
 			default:
 			}
-			o.mainloopWait(s.ml)
+			ffi.PaThreadedMainloopWait(s.ml)
 		}
-		o.mainloopUnlock(s.ml)
+		ffi.PaThreadedMainloopUnlock(s.ml)
 	}
 }
 
 func (s *pulseVoiceSession) setCorked(corked int32) {
-	o := &pulseVoice.ops
-	o.mainloopLock(s.ml)
-	defer o.mainloopUnlock(s.ml)
-	if op := o.streamCork(s.play, corked, 0, 0); op != 0 {
-		o.operationUnref(op)
+	ffi.PaThreadedMainloopLock(s.ml)
+	defer ffi.PaThreadedMainloopUnlock(s.ml)
+	if op := ffi.PaStreamCork(s.play, corked, 0, 0); op != 0 {
+		ffi.PaOperationUnref(op)
 	}
-	if op := o.streamCork(s.rec, corked, 0, 0); op != 0 {
-		o.operationUnref(op)
+	if op := ffi.PaStreamCork(s.rec, corked, 0, 0); op != 0 {
+		ffi.PaOperationUnref(op)
 	}
-	o.mainloopSignal(s.ml, 0)
+	ffi.PaThreadedMainloopSignal(s.ml, 0)
 }
 
 func (s *pulseVoiceSession) Start() error {
@@ -963,26 +910,25 @@ func (s *pulseVoiceSession) Close() {
 	s.closed = true
 	s.active.Store(false)
 	close(s.stopCh)
-	o := &pulseVoice.ops
-	o.mainloopLock(s.ml)
-	o.mainloopSignal(s.ml, 0)
-	o.mainloopUnlock(s.ml)
+	ffi.PaThreadedMainloopLock(s.ml)
+	ffi.PaThreadedMainloopSignal(s.ml, 0)
+	ffi.PaThreadedMainloopUnlock(s.ml)
 	s.mu.Unlock()
 
 	<-s.done
 
 	pulseSubs.Delete(s.subID)
-	o.mainloopLock(s.ml)
-	o.contextSetSubCallback(s.ctx, 0, 0)
-	o.streamDisconnect(s.rec)
-	o.streamUnref(s.rec)
-	o.streamDisconnect(s.play)
-	o.streamUnref(s.play)
-	o.contextDisconnect(s.ctx)
-	o.mainloopUnlock(s.ml)
-	o.mainloopStop(s.ml)
-	o.contextUnref(s.ctx)
-	o.mainloopFree(s.ml)
+	ffi.PaThreadedMainloopLock(s.ml)
+	ffi.PaContextSetSubscribeCallback(s.ctx, 0, 0)
+	ffi.PaStreamDisconnect(s.rec)
+	ffi.PaStreamUnref(s.rec)
+	ffi.PaStreamDisconnect(s.play)
+	ffi.PaStreamUnref(s.play)
+	ffi.PaContextDisconnect(s.ctx)
+	ffi.PaThreadedMainloopUnlock(s.ml)
+	ffi.PaThreadedMainloopStop(s.ml)
+	ffi.PaContextUnref(s.ctx)
+	ffi.PaThreadedMainloopFree(s.ml)
 }
 
 func (s *pulseVoiceSession) Format() Format                   { return s.fmt }
@@ -995,4 +941,18 @@ func (s *pulseVoiceSession) notifyRouteChange(change driver.AudioRouteChange) {
 	if s.onRouteChange != nil {
 		s.onRouteChange(change)
 	}
+}
+
+// The declarations that take a pointer to a struct of this package's own.
+
+func paStreamNew(c uintptr, name *byte, ss *paSampleSpec, channelMap uintptr) uintptr {
+	return ffi.PaStreamNew(c, name, unsafe.Pointer(ss), channelMap)
+}
+
+func paStreamConnectRecord(s uintptr, dev *byte, attr *paBufferAttr, flags uint32) int32 {
+	return ffi.PaStreamConnectRecord(s, dev, unsafe.Pointer(attr), flags)
+}
+
+func paStreamConnectPlayback(s uintptr, dev *byte, attr *paBufferAttr, flags uint32, vol uintptr, sync uintptr) int32 {
+	return ffi.PaStreamConnectPlayback(s, dev, unsafe.Pointer(attr), flags, vol, sync)
 }

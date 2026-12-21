@@ -2,12 +2,8 @@ package imageload
 
 import (
 	"syscall"
-	"unsafe"
-)
 
-var (
-	getVolumePathName = syscall.NewLazyDLL("kernel32.dll").NewProc("GetVolumePathNameW")
-	getDriveType      = syscall.NewLazyDLL("kernel32.dll").NewProc("GetDriveTypeW")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // driveRemote is DRIVE_REMOTE: a mapped network drive or a UNC share.
@@ -20,9 +16,8 @@ func onNetworkVolume(path string) bool {
 	}
 	// The volume's root is never longer than the path and its separator.
 	root := make([]uint16, len(p)+1)
-	if ok, _, _ := getVolumePathName.Call(uintptr(unsafe.Pointer(&p[0])), uintptr(unsafe.Pointer(&root[0])), uintptr(len(root))); ok == 0 {
+	if ffi.GetVolumePathNameW(&p[0], &root[0], uintptr(len(root))) == 0 {
 		return false
 	}
-	t, _, _ := getDriveType.Call(uintptr(unsafe.Pointer(&root[0])))
-	return t == driveRemote
+	return ffi.GetDriveTypeW(&root[0]) == driveRemote
 }

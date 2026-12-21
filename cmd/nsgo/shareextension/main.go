@@ -14,11 +14,12 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/internal/platform/shareinbox"
 )
 
-var sel = objc.RegisterName
+var sel = ffi.RegisterName
 var ns = shareinbox.String
 var text = shareinbox.GoString
 var loadTypes = sync.OnceFunc(func() {
@@ -31,7 +32,8 @@ var loadTypes = sync.OnceFunc(func() {
 func Register() {
 	uikit()
 	loadTypes()
-	if _, err := objc.RegisterClass("NSGoShareController", objc.GetClass("UIViewController"), []*objc.Protocol{}, []objc.FieldDef{}, []objc.MethodDef{
+	var err error
+	if shareController, err = objcblock.RegisterClass("NSGoShareController", ffi.GetClass("UIViewController"), []*objc.Protocol{}, []objc.MethodDef{
 		{Cmd: sel("viewDidLoad"), Fn: loaded},
 		{Cmd: sel("viewDidAppear:"), Fn: appeared},
 		{Cmd: sel("viewDidDisappear:"), Fn: disappeared},
@@ -41,14 +43,17 @@ func Register() {
 	}
 }
 
+// shareController is NSGoShareController, whose methods send to UIViewController's.
+var shareController objc.Class
+
 // controllers holds each controller's request, from viewDidLoad until they complete.
 var controllers sync.Map // objc.ID → *request
 
 func loaded(self objc.ID, _ objc.SEL) {
-	objc.SendSuper[objc.ID](self, sel("viewDidLoad"))
+	ffi.Super(self, shareController, sel("viewDidLoad"))
 	sheet := newSheet(self)
-	context := self.Send(sel("extensionContext"))
-	context.Send(sel("retain"))
+	context := ffi.GetID(self, sel("extensionContext"))
+	ffi.Send(context, sel("retain"))
 	r := newRequest(sheet.show, func(err error) {
 		controllers.Delete(self)
 		finish(context, err)
@@ -61,7 +66,7 @@ func loaded(self objc.ID, _ objc.SEL) {
 }
 
 func appeared(self objc.ID, _ objc.SEL, animated bool) {
-	objc.SendSuper[objc.ID](self, sel("viewDidAppear:"), animated)
+	ffi.SuperBool(self, shareController, sel("viewDidAppear:"), animated)
 	if r, ok := controllers.Load(self); ok {
 		r.(*request).appear()
 	}
@@ -69,7 +74,7 @@ func appeared(self objc.ID, _ objc.SEL, animated bool) {
 
 // disappeared completes a request whose view the host took away before it did, so the share sheet does not wait on it.
 func disappeared(self objc.ID, _ objc.SEL, animated bool) {
-	objc.SendSuper[objc.ID](self, sel("viewDidDisappear:"), animated)
+	ffi.SuperBool(self, shareController, sel("viewDidDisappear:"), animated)
 	if r, ok := controllers.Load(self); ok {
 		r.(*request).close()
 	}
@@ -97,22 +102,22 @@ func receiveInto(context objc.ID, group string, accepted objc.ID, done func(erro
 		done(err)
 		return
 	}
-	items := context.Send(sel("inputItems"))
+	items := ffi.GetID(context, sel("inputItems"))
 	type itemLoad struct {
 		provider objc.ID
 		uti      string
 		file     bool
 	}
 	var loads []itemLoad
-	for i := uint(0); i < objc.Send[uint](items, sel("count")); i++ {
-		attachments := items.Send(sel("objectAtIndex:"), i).Send(sel("attachments"))
-		for j := uint(0); j < objc.Send[uint](attachments, sel("count")); j++ {
-			provider := attachments.Send(sel("objectAtIndex:"), j)
-			for k := uint(0); k < objc.Send[uint](accepted, sel("count")); k++ {
-				uti := accepted.Send(sel("objectAtIndex:"), k)
-				if objc.Send[bool](provider, sel("hasItemConformingToTypeIdentifier:"), uti) {
-					provider.Send(sel("retain"))
-					loads = append(loads, itemLoad{provider: provider, uti: representationType(provider, uti), file: !inlineType(uti) || objc.Send[int](provider, sel("preferredPresentationStyle")) == 2})
+	for i := uint(0); i < ffi.GetUint(items, sel("count")); i++ {
+		attachments := ffi.GetID(ffi.GetIDOfUint(items, sel("objectAtIndex:"), i), sel("attachments"))
+		for j := uint(0); j < ffi.GetUint(attachments, sel("count")); j++ {
+			provider := ffi.GetIDOfUint(attachments, sel("objectAtIndex:"), j)
+			for k := uint(0); k < ffi.GetUint(accepted, sel("count")); k++ {
+				uti := ffi.GetIDOfUint(accepted, sel("objectAtIndex:"), k)
+				if ffi.GetBoolOfID(provider, sel("hasItemConformingToTypeIdentifier:"), uti) {
+					ffi.Send(provider, sel("retain"))
+					loads = append(loads, itemLoad{provider: provider, uti: representationType(provider, uti), file: !inlineType(uti) || ffi.GetInt(provider, sel("preferredPresentationStyle")) == 2})
 					break
 				}
 			}
@@ -138,7 +143,7 @@ func receiveInto(context objc.ID, group string, accepted objc.ID, done func(erro
 		// fail ends the import at this item: with err, or saving nothing once the request has stopped.
 		fail := func(err error) {
 			for _, remaining := range loads[index+1:] {
-				remaining.provider.Send(sel("release"))
+				ffi.Send(remaining.provider, sel("release"))
 			}
 			batch.Abort()
 			if !stopped() {
@@ -149,7 +154,7 @@ func receiveInto(context objc.ID, group string, accepted objc.ID, done func(erro
 		timeout := time.AfterFunc(loadTimeout, func() {
 			// The provider keeps its own references while it loads; a late answer finds once done and is dropped.
 			once.Do(func() {
-				item.provider.Send(sel("release"))
+				ffi.Send(item.provider, sel("release"))
 				fail(fmt.Errorf("%w: %s within %v", errTimedOut, item.uti, loadTimeout))
 			})
 		})
@@ -161,11 +166,11 @@ func receiveInto(context objc.ID, group string, accepted objc.ID, done func(erro
 				case stopped():
 					err = errCancelled
 				case failure != 0 || value == 0:
-					err = fmt.Errorf("provider could not load %s: %s", item.uti, text(failure.Send(sel("description"))))
+					err = fmt.Errorf("provider could not load %s: %s", item.uti, text(ffi.GetID(failure, sel("description"))))
 				default:
 					err = copyItem(batch, value, item.uti)
 				}
-				item.provider.Send(sel("release"))
+				ffi.Send(item.provider, sel("release"))
 				if err != nil {
 					fail(err)
 				} else {
@@ -173,34 +178,34 @@ func receiveInto(context objc.ID, group string, accepted objc.ID, done func(erro
 				}
 			})
 		})
-		uti := objc.ID(objc.GetClass("UTType")).Send(sel("typeWithIdentifier:"), ns(item.uti))
-		url := objc.ID(objc.GetClass("UTType")).Send(sel("typeWithIdentifier:"), ns("public.url"))
-		isURL := objc.Send[bool](uti, sel("conformsToType:"), url)
+		uti := ffi.GetIDOfID(objc.ID(ffi.GetClass("UTType")), sel("typeWithIdentifier:"), ns(item.uti))
+		url := ffi.GetIDOfID(objc.ID(ffi.GetClass("UTType")), sel("typeWithIdentifier:"), ns("public.url"))
+		isURL := ffi.GetBoolOfID(uti, sel("conformsToType:"), url)
 		// A file-URL representation describes the source file. Decode the NSURL itself, rather than writing its URL descriptor to a file.
 		if item.file && !isURL {
-			item.provider.Send(sel("loadFileRepresentationForTypeIdentifier:completionHandler:"), ns(item.uti), callback)
+			ffi.SendIDBlock(item.provider, sel("loadFileRepresentationForTypeIdentifier:completionHandler:"), ns(item.uti), callback)
 		} else {
-			class := objc.GetClass("NSString")
+			class := ffi.GetClass("NSString")
 			if isURL {
-				class = objc.GetClass("NSURL")
+				class = ffi.GetClass("NSURL")
 			}
 			// Ask for the public object class when available. loadItem's generic NSData form may be an archive of a URL, rather than its UTF-8 bytes; loadObject performs the provider's decoding.
-			if objc.Send[bool](item.provider, sel("canLoadObjectOfClass:"), class) {
-				item.provider.Send(sel("loadObjectOfClass:completionHandler:"), class, callback)
+			if ffi.GetBoolOfClass(item.provider, sel("canLoadObjectOfClass:"), class) {
+				ffi.SendClassBlock(item.provider, sel("loadObjectOfClass:completionHandler:"), class, callback)
 			} else {
-				item.provider.Send(sel("loadItemForTypeIdentifier:options:completionHandler:"), ns(item.uti), objc.ID(0), callback)
+				ffi.SendIDIDBlock(item.provider, sel("loadItemForTypeIdentifier:options:completionHandler:"), ns(item.uti), objc.ID(0), callback)
 			}
 		}
-		callback.Release()
+		ffi.BlockRelease(callback)
 	}
 	load(0)
 }
 
 func inlineType(identifier objc.ID) bool {
-	class := objc.ID(objc.GetClass("UTType"))
-	uti := class.Send(sel("typeWithIdentifier:"), identifier)
+	class := objc.ID(ffi.GetClass("UTType"))
+	uti := ffi.GetIDOfID(class, sel("typeWithIdentifier:"), identifier)
 	for _, kind := range []string{"public.url", "public.text"} {
-		if objc.Send[bool](uti, sel("conformsToType:"), class.Send(sel("typeWithIdentifier:"), ns(kind))) {
+		if ffi.GetBoolOfID(uti, sel("conformsToType:"), ffi.GetIDOfID(class, sel("typeWithIdentifier:"), ns(kind))) {
 			return true
 		}
 	}
@@ -209,13 +214,13 @@ func inlineType(identifier objc.ID) bool {
 
 // Prefer a registered concrete representation over a broad accepted UTI so file providers retain their real media type and preferred extension.
 func representationType(provider objc.ID, accepted objc.ID) string {
-	class := objc.ID(objc.GetClass("UTType"))
-	wanted := class.Send(sel("typeWithIdentifier:"), accepted)
-	registered := provider.Send(sel("registeredTypeIdentifiers"))
-	for i := uint(0); i < objc.Send[uint](registered, sel("count")); i++ {
-		identifier := registered.Send(sel("objectAtIndex:"), i)
-		candidate := class.Send(sel("typeWithIdentifier:"), identifier)
-		if objc.Send[bool](candidate, sel("conformsToType:"), wanted) {
+	class := objc.ID(ffi.GetClass("UTType"))
+	wanted := ffi.GetIDOfID(class, sel("typeWithIdentifier:"), accepted)
+	registered := ffi.GetID(provider, sel("registeredTypeIdentifiers"))
+	for i := uint(0); i < ffi.GetUint(registered, sel("count")); i++ {
+		identifier := ffi.GetIDOfUint(registered, sel("objectAtIndex:"), i)
+		candidate := ffi.GetIDOfID(class, sel("typeWithIdentifier:"), identifier)
+		if ffi.GetBoolOfID(candidate, sel("conformsToType:"), wanted) {
 			return text(identifier)
 		}
 	}
@@ -223,39 +228,39 @@ func representationType(provider objc.ID, accepted objc.ID) string {
 }
 
 func copyItem(batch *shareinbox.Batch, value objc.ID, uti string) error {
-	typeInfo := objc.ID(objc.GetClass("UTType")).Send(sel("typeWithIdentifier:"), ns(uti))
-	mime := text(typeInfo.Send(sel("preferredMIMEType")))
-	if objc.Send[bool](value, sel("isKindOfClass:"), objc.GetClass("NSData")) {
-		if objc.Send[uint](value, sel("length")) > shareinbox.MaxTextBytes {
+	typeInfo := ffi.GetIDOfID(objc.ID(ffi.GetClass("UTType")), sel("typeWithIdentifier:"), ns(uti))
+	mime := text(ffi.GetID(typeInfo, sel("preferredMIMEType")))
+	if ffi.GetBoolOfClass(value, sel("isKindOfClass:"), ffi.GetClass("NSData")) {
+		if ffi.GetUint(value, sel("length")) > shareinbox.MaxTextBytes {
 			return fmt.Errorf("%w: shared text", shareinbox.ErrTooLarge)
 		}
-		isText := objc.Send[bool](typeInfo, sel("conformsToType:"), objc.ID(objc.GetClass("UTType")).Send(sel("typeWithIdentifier:"), ns("public.text")))
-		isURL := objc.Send[bool](typeInfo, sel("conformsToType:"), objc.ID(objc.GetClass("UTType")).Send(sel("typeWithIdentifier:"), ns("public.url")))
+		isText := ffi.GetBoolOfID(typeInfo, sel("conformsToType:"), ffi.GetIDOfID(objc.ID(ffi.GetClass("UTType")), sel("typeWithIdentifier:"), ns("public.text")))
+		isURL := ffi.GetBoolOfID(typeInfo, sel("conformsToType:"), ffi.GetIDOfID(objc.ID(ffi.GetClass("UTType")), sel("typeWithIdentifier:"), ns("public.url")))
 		if !isText && !isURL {
 			return errors.New("unsupported shared data representation")
 		}
-		decoded := objc.ID(objc.GetClass("NSString")).Send(sel("alloc")).Send(sel("initWithData:encoding:"), value, uint(4))
+		decoded := ffi.GetIDOfIDUint(ffi.GetID(objc.ID(ffi.GetClass("NSString")), sel("alloc")), sel("initWithData:encoding:"), value, uint(4))
 		if decoded == 0 {
 			return errors.New("shared text is not UTF-8")
 		}
-		defer decoded.Send(sel("release"))
+		defer ffi.Send(decoded, sel("release"))
 		return storeText(batch, decoded, mime)
 	}
-	if objc.Send[bool](value, sel("isKindOfClass:"), objc.GetClass("NSString")) {
+	if ffi.GetBoolOfClass(value, sel("isKindOfClass:"), ffi.GetClass("NSString")) {
 		if mime == "" {
 			mime = "text/plain"
 		}
 		return storeText(batch, value, mime)
 	}
-	if objc.Send[bool](value, sel("isKindOfClass:"), objc.GetClass("NSURL")) {
-		if !objc.Send[bool](value, sel("isFileURL")) {
-			return storeText(batch, value.Send(sel("absoluteString")), "text/plain")
+	if ffi.GetBoolOfClass(value, sel("isKindOfClass:"), ffi.GetClass("NSURL")) {
+		if !ffi.GetBool(value, sel("isFileURL")) {
+			return storeText(batch, ffi.GetID(value, sel("absoluteString")), "text/plain")
 		}
-		scoped := objc.Send[bool](value, sel("startAccessingSecurityScopedResource"))
+		scoped := ffi.GetBool(value, sel("startAccessingSecurityScopedResource"))
 		if scoped {
-			defer value.Send(sel("stopAccessingSecurityScopedResource"))
+			defer ffi.Send(value, sel("stopAccessingSecurityScopedResource"))
 		}
-		path := text(value.Send(sel("path")))
+		path := text(ffi.GetID(value, sel("path")))
 		// Unscoped provider representations must be temporary copies, never a sender-chosen URL into the extension's App Group or private storage.
 		temporary, tmpErr := filepath.EvalSymlinks(os.TempDir())
 		resolved, pathErr := filepath.EvalSymlinks(path)
@@ -267,8 +272,8 @@ func copyItem(batch *shareinbox.Batch, value objc.ID, uti string) error {
 			return errors.New("shared file has no read grant")
 		}
 		if ext := strings.TrimPrefix(filepath.Ext(path), "."); ext != "" {
-			actual := objc.ID(objc.GetClass("UTType")).Send(sel("typeWithFilenameExtension:"), ns(ext))
-			if preferred := text(actual.Send(sel("preferredMIMEType"))); preferred != "" {
+			actual := ffi.GetIDOfID(objc.ID(ffi.GetClass("UTType")), sel("typeWithFilenameExtension:"), ns(ext))
+			if preferred := text(ffi.GetID(actual, sel("preferredMIMEType"))); preferred != "" {
 				mime = preferred
 			}
 		}
@@ -281,7 +286,7 @@ func copyItem(batch *shareinbox.Batch, value objc.ID, uti string) error {
 }
 
 func storeText(batch *shareinbox.Batch, value objc.ID, mime string) error {
-	if objc.Send[uint](value, sel("lengthOfBytesUsingEncoding:"), uint(4)) > shareinbox.MaxTextBytes {
+	if ffi.GetUintOfUint(value, sel("lengthOfBytesUsingEncoding:"), uint(4)) > shareinbox.MaxTextBytes {
 		return fmt.Errorf("%w: shared text", shareinbox.ErrTooLarge)
 	}
 	return batch.Text(text(value), mime)
@@ -291,17 +296,17 @@ func storeText(batch *shareinbox.Batch, value objc.ID, mime string) error {
 func openApp(controller objc.ID, link string, done func(bool)) {
 	onMain(func() {
 		app := controller
-		for app != 0 && !objc.Send[bool](app, sel("isKindOfClass:"), objc.GetClass("UIApplication")) {
-			app = app.Send(sel("nextResponder"))
+		for app != 0 && !ffi.GetBoolOfClass(app, sel("isKindOfClass:"), ffi.GetClass("UIApplication")) {
+			app = ffi.GetID(app, sel("nextResponder"))
 		}
-		url := objc.ID(objc.GetClass("NSURL")).Send(sel("URLWithString:"), ns(link))
-		if app == 0 || url == 0 || !objc.Send[bool](app, sel("respondsToSelector:"), sel("openURL:options:completionHandler:")) {
+		url := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSURL")), sel("URLWithString:"), ns(link))
+		if app == 0 || url == 0 || !ffi.GetBoolOfSel(app, sel("respondsToSelector:"), sel("openURL:options:completionHandler:")) {
 			done(false)
 			return
 		}
 		handler := objcblock.New(func(_ objc.Block, opened bool) { done(opened) })
-		app.Send(sel("openURL:options:completionHandler:"), url, objc.ID(objc.GetClass("NSDictionary")).Send(sel("dictionary")), handler)
-		handler.Release()
+		ffi.SendIDIDBlock(app, sel("openURL:options:completionHandler:"), url, ffi.GetID(objc.ID(ffi.GetClass("NSDictionary")), sel("dictionary")), handler)
+		ffi.BlockRelease(handler)
 	})
 }
 
@@ -309,19 +314,19 @@ func finish(context objc.ID, err error) {
 	// UIKit completion belongs on its main operation queue, including callbacks from providers that perform their work on a background queue.
 	block := objcblock.New(func(objc.Block) {
 		if err == nil {
-			context.Send(sel("completeRequestReturningItems:completionHandler:"), objc.ID(0), objc.ID(0))
+			ffi.SendIDID(context, sel("completeRequestReturningItems:completionHandler:"), objc.ID(0), objc.ID(0))
 		} else {
 			// NSUserCancelledError for a request the user closed, which hosts do not report as a failure; NSFileReadUnknownError otherwise.
 			code := 256
 			if errors.Is(err, errCancelled) {
 				code = 3072
 			}
-			info := objc.ID(objc.GetClass("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), ns(err.Error()), ns("NSDebugDescription"))
-			failure := objc.ID(objc.GetClass("NSError")).Send(sel("errorWithDomain:code:userInfo:"), ns("NSCocoaErrorDomain"), code, info)
-			context.Send(sel("cancelRequestWithError:"), failure)
+			info := ffi.GetIDOfIDID(objc.ID(ffi.GetClass("NSDictionary")), sel("dictionaryWithObject:forKey:"), ns(err.Error()), ns("NSDebugDescription"))
+			failure := ffi.GetIDOfIDIntID(objc.ID(ffi.GetClass("NSError")), sel("errorWithDomain:code:userInfo:"), ns("NSCocoaErrorDomain"), code, info)
+			ffi.SendID(context, sel("cancelRequestWithError:"), failure)
 		}
-		context.Send(sel("release"))
+		ffi.Send(context, sel("release"))
 	})
-	objc.ID(objc.GetClass("NSOperationQueue")).Send(sel("mainQueue")).Send(sel("addOperationWithBlock:"), block)
-	block.Release()
+	ffi.SendBlock(ffi.GetID(objc.ID(ffi.GetClass("NSOperationQueue")), sel("mainQueue")), sel("addOperationWithBlock:"), block)
+	ffi.BlockRelease(block)
 }

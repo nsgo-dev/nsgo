@@ -87,7 +87,7 @@ type user32Calls interface {
 	//c0:fn procGetWindowTextLengthW.Addr()
 	GetWindowTextLengthW(hwnd uintptr) uintptr
 	//c0:fn procGetWindowTextW.Addr()
-	GetWindowTextW(hwnd uintptr, buf *uint16, a2 uintptr)
+	GetWindowTextW(hwnd uintptr, buf *uint16, a2 uintptr) uintptr
 	//c0:fn procInsertMenuItemW.Addr()
 	InsertMenuItemW(menu uintptr, pos uintptr, a2 uintptr, mi unsafe.Pointer)
 	//c0:fn procLoadKeyboardLayoutW.Addr()
@@ -170,6 +170,8 @@ type user32Calls interface {
 	KeybdEvent(vkEscape uintptr, scan uintptr, keyUp uintptr, a3 uintptr)
 	//c0:fn procMouseEvent.Addr()
 	MouseEvent(leftUp uintptr, a1 uintptr, a2 uintptr, data uintptr, a4 uintptr)
+	//c0:fn procEnumDisplayDevicesW.Addr()
+	EnumDisplayDevicesW(device *uint16, index uintptr, dd unsafe.Pointer, flags uintptr) uintptr
 }
 
 // The functions of user32.dll reenter: they may run Go on the calling goroutine, or no one has shown they cannot. Their last error is returned after their result.
@@ -388,6 +390,14 @@ type user32Queries interface {
 	ToUnicodeEx(vk uintptr, scan uintptr, state *byte, chars *uint16, a4 uintptr, keepKeyboardState uintptr, layout uintptr) uintptr
 	//c0:fn procWindowFromPoint.Addr()
 	WindowFromPoint(pt Point) uintptr
+	//c0:fn procGetShellWindow.Addr()
+	GetShellWindow() uintptr
+	//c0:fn procGetActiveWindow.Addr()
+	GetActiveWindow() uintptr
+	//c0:fn procGetRawInputDeviceList.Addr()
+	GetRawInputDeviceList(list unsafe.Pointer, count *uint32, size uintptr) uintptr
+	//c0:fn procGetRawInputDeviceInfoW.Addr()
+	GetRawInputDeviceInfoW(device uintptr, command uintptr, data unsafe.Pointer, size *uint32) uintptr
 }
 
 // Leaves: reading window, input, monitor and keyboard state sends no message to a window, so no window procedure runs. Their last error is returned after their result.

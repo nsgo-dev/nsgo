@@ -1835,3 +1835,165 @@ var wndProcFn func(uintptr, uint32, uintptr, uintptr) uintptr
 func wndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uintptr) uintptr {
 	return wndProcFn(hwnd, message, wParam, lParam)
 }
+
+var voiceNotifyQueryInterfaceFn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr
+
+func voiceNotifyQueryInterface(n uintptr, iid uintptr, out uintptr) uintptr {
+	return voiceNotifyQueryInterfaceFn(ptr(n), ptr(iid), (*unsafe.Pointer)(ptr(out)))
+}
+
+var voiceNotifyAddRefFn func(unsafe.Pointer) uintptr
+
+func voiceNotifyAddRef(n uintptr) uintptr {
+	return voiceNotifyAddRefFn(ptr(n))
+}
+
+var voiceNotifyReleaseFn func(unsafe.Pointer) uintptr
+
+func voiceNotifyRelease(n uintptr) uintptr {
+	return voiceNotifyReleaseFn(ptr(n))
+}
+
+var voiceNotifyDeviceStateChangedFn func(unsafe.Pointer, *uint16, uint32) uintptr
+
+func voiceNotifyDeviceStateChanged(n uintptr, id uintptr, state uintptr) uintptr {
+	return voiceNotifyDeviceStateChangedFn(ptr(n), (*uint16)(ptr(id)), uint32(state))
+}
+
+var voiceNotifyDeviceAddedFn func(unsafe.Pointer, *uint16) uintptr
+
+func voiceNotifyDeviceAdded(n uintptr, id uintptr) uintptr {
+	return voiceNotifyDeviceAddedFn(ptr(n), (*uint16)(ptr(id)))
+}
+
+var voiceNotifyDeviceRemovedFn func(unsafe.Pointer, *uint16) uintptr
+
+func voiceNotifyDeviceRemoved(n uintptr, id uintptr) uintptr {
+	return voiceNotifyDeviceRemovedFn(ptr(n), (*uint16)(ptr(id)))
+}
+
+var voiceNotifyDefaultDeviceChangedFn func(unsafe.Pointer, uint32, uint32, *uint16) uintptr
+
+func voiceNotifyDefaultDeviceChanged(n uintptr, flow uintptr, role uintptr, id uintptr) uintptr {
+	return voiceNotifyDefaultDeviceChangedFn(ptr(n), uint32(flow), uint32(role), (*uint16)(ptr(id)))
+}
+
+var microphoneNotifyQueryInterfaceFn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr
+
+func microphoneNotifyQueryInterface(n uintptr, iid uintptr, out uintptr) uintptr {
+	return microphoneNotifyQueryInterfaceFn(ptr(n), ptr(iid), (*unsafe.Pointer)(ptr(out)))
+}
+
+var microphoneNotifyAddRefFn func(unsafe.Pointer) uintptr
+
+func microphoneNotifyAddRef(n uintptr) uintptr {
+	return microphoneNotifyAddRefFn(ptr(n))
+}
+
+var microphoneNotifyReleaseFn func(unsafe.Pointer) uintptr
+
+func microphoneNotifyRelease(n uintptr) uintptr {
+	return microphoneNotifyReleaseFn(ptr(n))
+}
+
+var microphoneNotifyDeviceStateChangedFn func(unsafe.Pointer, *uint16, uint32) uintptr
+
+func microphoneNotifyDeviceStateChanged(n uintptr, id uintptr, state uintptr) uintptr {
+	return microphoneNotifyDeviceStateChangedFn(ptr(n), (*uint16)(ptr(id)), uint32(state))
+}
+
+var microphoneNotifyDeviceAddedFn func(unsafe.Pointer, *uint16) uintptr
+
+func microphoneNotifyDeviceAdded(n uintptr, id uintptr) uintptr {
+	return microphoneNotifyDeviceAddedFn(ptr(n), (*uint16)(ptr(id)))
+}
+
+var microphoneNotifyDeviceRemovedFn func(unsafe.Pointer, *uint16) uintptr
+
+func microphoneNotifyDeviceRemoved(n uintptr, id uintptr) uintptr {
+	return microphoneNotifyDeviceRemovedFn(ptr(n), (*uint16)(ptr(id)))
+}
+
+var microphoneNotifyDefaultDeviceChangedFn func(unsafe.Pointer, uint32, uint32, *uint16) uintptr
+
+func microphoneNotifyDefaultDeviceChanged(n uintptr, flow uintptr, role uintptr, id uintptr) uintptr {
+	return microphoneNotifyDefaultDeviceChangedFn(ptr(n), uint32(flow), uint32(role), (*uint16)(ptr(id)))
+}
+
+var screenCaptureEventQueryInterfaceFn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr
+
+func screenCaptureEventQueryInterface(h uintptr, iid uintptr, out uintptr) uintptr {
+	return screenCaptureEventQueryInterfaceFn(ptr(h), ptr(iid), (*unsafe.Pointer)(ptr(out)))
+}
+
+var screenCaptureEventAddRefFn func(unsafe.Pointer) uintptr
+
+func screenCaptureEventAddRef(h uintptr) uintptr {
+	return screenCaptureEventAddRefFn(ptr(h))
+}
+
+var screenCaptureEventReleaseFn func(unsafe.Pointer) uintptr
+
+func screenCaptureEventRelease(h uintptr) uintptr {
+	return screenCaptureEventReleaseFn(ptr(h))
+}
+
+var screenCaptureEventInvokeFn func(unsafe.Pointer, uintptr, uintptr) uintptr
+
+func screenCaptureEventInvoke(h uintptr, sender uintptr, args uintptr) uintptr {
+	return screenCaptureEventInvokeFn(ptr(h), sender, args)
+}
+
+var screenCaptureMonitorFoundFn func(uintptr, uintptr, uintptr, uintptr) uintptr
+
+func screenCaptureMonitorFound(monitor uintptr, dc uintptr, rect uintptr, data uintptr) uintptr {
+	return screenCaptureMonitorFoundFn(monitor, dc, rect, data)
+}
+
+var screenCaptureWindowFoundFn func(uintptr, uintptr) uintptr
+
+func screenCaptureWindowFound(hwnd uintptr, data uintptr) uintptr {
+	return screenCaptureWindowFoundFn(hwnd, data)
+}
+
+var gamepadWndProcFn func(uintptr, uint32, uintptr, uintptr) uintptr
+
+func gamepadWndProc(hwnd uintptr, msg uintptr, wParam uintptr, lParam uintptr) uintptr {
+	return gamepadWndProcFn(hwnd, uint32(msg), wParam, lParam)
+}
+
+var nativeExtLogFn func(uintptr, uintptr, uintptr, uintptr) uintptr
+
+func nativeExtLog(host uintptr, level uintptr, msg uintptr, n uintptr) uintptr {
+	return nativeExtLogFn(host, level, msg, n)
+}
+
+var nativeExtPostEngineFn func(uintptr, uintptr, uintptr, uintptr) uintptr
+
+func nativeExtPostEngine(host uintptr, task uintptr, data uintptr, outID uintptr) uintptr {
+	return nativeExtPostEngineFn(host, task, data, outID)
+}
+
+var nativeExtCancelTaskFn func(uintptr, uintptr) uintptr
+
+func nativeExtCancelTask(host uintptr, id uintptr) uintptr {
+	return nativeExtCancelTaskFn(host, id)
+}
+
+var nativeExtInvokeHostFn func(uintptr, uintptr) uintptr
+
+func nativeExtInvokeHost(host uintptr, request uintptr) uintptr {
+	return nativeExtInvokeHostFn(host, request)
+}
+
+var nativeExtCreateResourceFn func(uintptr, uintptr, uintptr, uintptr, uintptr) uintptr
+
+func nativeExtCreateResource(host uintptr, kind uintptr, release uintptr, data uintptr, outHandle uintptr) uintptr {
+	return nativeExtCreateResourceFn(host, kind, release, data, outHandle)
+}
+
+var nativeExtReleaseHandleFn func(uintptr, uintptr) uintptr
+
+func nativeExtReleaseHandle(host uintptr, handle uintptr) uintptr {
+	return nativeExtReleaseHandleFn(host, handle)
+}

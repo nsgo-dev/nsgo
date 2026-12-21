@@ -4,6 +4,22 @@
 
 #include "textflag.h"
 
+GLOBL ·_c0_cb_activityEventCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_activityEventCB_abi0(SB)/8, $_c0_cb_activityEventCB<>(SB)
+TEXT  _c0_cb_activityEventCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVL DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ ·_c0_cb_activityEventCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $40, SP
+	RET
+
 GLOBL ·_c0_cb_ageRangeAnsweredCB_abi0(SB), NOPTR|RODATA, $8
 DATA  ·_c0_cb_ageRangeAnsweredCB_abi0(SB)/8, $_c0_cb_ageRangeAnsweredCB<>(SB)
 TEXT  _c0_cb_ageRangeAnsweredCB<>(SB), NOSPLIT|NOFRAME, $0
@@ -257,6 +273,65 @@ TEXT  _c0_cb_darwinNotificationCB<>(SB), NOSPLIT|NOFRAME, $0
 	MOVQ CX, 24(SP)
 	MOVQ R8, 32(SP)
 	MOVQ ·_c0_cb_darwinNotificationCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $56, SP
+	RET
+
+GLOBL ·_c0_cb_voiceRenderCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voiceRenderCB_abi0(SB)/8, $_c0_cb_voiceRenderCB<>(SB)
+TEXT  _c0_cb_voiceRenderCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $56, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVL CX, 24(SP)
+	MOVL R8, 28(SP)
+	MOVQ R9, 32(SP)
+	MOVQ ·_c0_cb_voiceRenderCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVL 40(SP), AX
+	ADDQ $56, SP
+	RET
+
+GLOBL ·_c0_cb_voiceInputCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voiceInputCB_abi0(SB)/8, $_c0_cb_voiceInputCB<>(SB)
+TEXT  _c0_cb_voiceInputCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $56, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVL CX, 24(SP)
+	MOVL R8, 28(SP)
+	MOVQ R9, 32(SP)
+	MOVQ ·_c0_cb_voiceInputCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVL 40(SP), AX
+	ADDQ $56, SP
+	RET
+
+GLOBL ·_c0_cb_microphoneInputCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphoneInputCB_abi0(SB)/8, $_c0_cb_microphoneInputCB<>(SB)
+TEXT  _c0_cb_microphoneInputCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $56, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ CX, 24(SP)
+	MOVL R8, 32(SP)
+	MOVQ R9, 40(SP)
+	MOVQ ·_c0_cb_microphoneInputCB_call(SB), DI
 	MOVQ (DI), DI
 	MOVQ SP, SI
 	XORL DX, DX

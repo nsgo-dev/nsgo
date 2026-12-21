@@ -2,33 +2,37 @@
 
 package gameservices
 
-import "github.com/ebitengine/purego/objc"
+import (
+	"github.com/ebitengine/purego/objc"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
+)
 
 func topViewController() objc.ID {
-	appCls := objc.GetClass("UIApplication")
+	appCls := ffi.GetClass("UIApplication")
 	if appCls == 0 || !responds(objc.ID(appCls), sel("sharedApplication")) {
 		return 0
 	}
-	app := objc.ID(appCls).Send(sel("sharedApplication"))
+	app := ffi.GetID(objc.ID(appCls), sel("sharedApplication"))
 	if app == 0 {
 		return 0
 	}
 	var win objc.ID
 	if responds(app, sel("connectedScenes")) {
-		scenes := app.Send(sel("connectedScenes"))
+		scenes := ffi.GetID(app, sel("connectedScenes"))
 		if responds(scenes, sel("allObjects")) {
-			arr := scenes.Send(sel("allObjects"))
-			n := objc.Send[uint](arr, sel("count"))
+			arr := ffi.GetID(scenes, sel("allObjects"))
+			n := ffi.GetUint(arr, sel("count"))
 			for i := range n {
-				scene := arr.Send(sel("objectAtIndex:"), i)
+				scene := ffi.GetIDOfUint(arr, sel("objectAtIndex:"), i)
 				if !responds(scene, sel("windows")) {
 					continue
 				}
-				wins := scene.Send(sel("windows"))
-				wn := objc.Send[uint](wins, sel("count"))
+				wins := ffi.GetID(scene, sel("windows"))
+				wn := ffi.GetUint(wins, sel("count"))
 				for j := range wn {
-					w := wins.Send(sel("objectAtIndex:"), j)
-					if responds(w, sel("isKeyWindow")) && objc.Send[bool](w, sel("isKeyWindow")) {
+					w := ffi.GetIDOfUint(wins, sel("objectAtIndex:"), j)
+					if responds(w, sel("isKeyWindow")) && ffi.GetBool(w, sel("isKeyWindow")) {
 						win = w
 						break
 					}
@@ -43,14 +47,14 @@ func topViewController() objc.ID {
 		}
 	}
 	if win == 0 && responds(app, sel("keyWindow")) {
-		win = app.Send(sel("keyWindow"))
+		win = ffi.GetID(app, sel("keyWindow"))
 	}
 	if win == 0 || !responds(win, sel("rootViewController")) {
 		return 0
 	}
-	top := win.Send(sel("rootViewController"))
+	top := ffi.GetID(win, sel("rootViewController"))
 	for top != 0 && responds(top, sel("presentedViewController")) {
-		next := top.Send(sel("presentedViewController"))
+		next := ffi.GetID(top, sel("presentedViewController"))
 		if next == 0 {
 			break
 		}
@@ -65,12 +69,12 @@ func presentGameCenterVC(vc objc.ID) {
 	}
 	top := topViewController()
 	if responds(top, sel("presentViewController:animated:completion:")) {
-		top.Send(sel("presentViewController:animated:completion:"), vc, true, objc.ID(0))
+		ffi.SendIDBoolID(top, sel("presentViewController:animated:completion:"), vc, true, objc.ID(0))
 	}
 }
 
 func dismissGameCenterVC(vc objc.ID) {
 	if responds(vc, sel("dismissViewControllerAnimated:completion:")) {
-		vc.Send(sel("dismissViewControllerAnimated:completion:"), true, objc.ID(0))
+		ffi.SendBoolID(vc, sel("dismissViewControllerAnimated:completion:"), true, objc.ID(0))
 	}
 }

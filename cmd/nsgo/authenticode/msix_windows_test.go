@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"unsafe"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 type msixTrustGUID struct {
@@ -64,12 +66,18 @@ func TestMSIXVerifiesWithWindows(t *testing.T) {
 			pins.Pin(&file)
 			pins.Pin(&data)
 			defer pins.Unpin()
-			got, _, _ := verify.Call(^uintptr(0), uintptr(unsafe.Pointer(&action)), uintptr(unsafe.Pointer(&data)))
+			got := nativeCall(verify.Addr(), ^uintptr(0), uintptr(unsafe.Pointer(&action)), uintptr(unsafe.Pointer(&data)))
 			data.Action = 2 // WTD_STATEACTION_CLOSE releases the verification state.
-			verify.Call(^uintptr(0), uintptr(unsafe.Pointer(&action)), uintptr(unsafe.Pointer(&data)))
+			nativeCall(verify.Addr(), ^uintptr(0), uintptr(unsafe.Pointer(&action)), uintptr(unsafe.Pointer(&data)))
 			if uint32(got) != want {
 				t.Fatalf("WinVerifyTrust = %#08x, want %#08x", uint32(got), want)
 			}
 		})
 	}
 }
+
+// nativeCall calls fn, found at run time, through c0, keeping the Go
+// memory its pointer arguments point to alive through the call.
+//
+//go:uintptrescapes
+func nativeCall(fn uintptr, args ...uintptr) uintptr { return ffi.Call(fn, args...) }

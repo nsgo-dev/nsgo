@@ -3216,6 +3216,303 @@ TEXT  _c0_cb_wndProcCB<>(SB), NOSPLIT|NOFRAME, $0
 	ADD $16, RSP
 	RET
 
+GLOBL ·_c0_cb_voiceNotifyQueryInterfaceCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voiceNotifyQueryInterfaceCB_abi0(SB)/8, $_c0_cb_voiceNotifyQueryInterfaceCB<>(SB)
+TEXT  _c0_cb_voiceNotifyQueryInterfaceCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_voiceNotifyQueryInterfaceCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_voiceNotifyAddRefCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voiceNotifyAddRefCB_abi0(SB)/8, $_c0_cb_voiceNotifyAddRefCB<>(SB)
+TEXT  _c0_cb_voiceNotifyAddRefCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_voiceNotifyAddRefCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_voiceNotifyReleaseCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voiceNotifyReleaseCB_abi0(SB)/8, $_c0_cb_voiceNotifyReleaseCB<>(SB)
+TEXT  _c0_cb_voiceNotifyReleaseCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_voiceNotifyReleaseCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_voiceNotifyDeviceStateChangedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voiceNotifyDeviceStateChangedCB_abi0(SB)/8, $_c0_cb_voiceNotifyDeviceStateChangedCB<>(SB)
+TEXT  _c0_cb_voiceNotifyDeviceStateChangedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_voiceNotifyDeviceStateChangedCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_voiceNotifyDeviceAddedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voiceNotifyDeviceAddedCB_abi0(SB)/8, $_c0_cb_voiceNotifyDeviceAddedCB<>(SB)
+TEXT  _c0_cb_voiceNotifyDeviceAddedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_voiceNotifyDeviceAddedCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_voiceNotifyDeviceRemovedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voiceNotifyDeviceRemovedCB_abi0(SB)/8, $_c0_cb_voiceNotifyDeviceRemovedCB<>(SB)
+TEXT  _c0_cb_voiceNotifyDeviceRemovedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_voiceNotifyDeviceRemovedCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_voiceNotifyDefaultDeviceChangedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voiceNotifyDefaultDeviceChangedCB_abi0(SB)/8, $_c0_cb_voiceNotifyDefaultDeviceChangedCB<>(SB)
+TEXT  _c0_cb_voiceNotifyDefaultDeviceChangedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_voiceNotifyDefaultDeviceChangedCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_microphoneNotifyQueryInterfaceCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphoneNotifyQueryInterfaceCB_abi0(SB)/8, $_c0_cb_microphoneNotifyQueryInterfaceCB<>(SB)
+TEXT  _c0_cb_microphoneNotifyQueryInterfaceCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_microphoneNotifyQueryInterfaceCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_microphoneNotifyAddRefCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphoneNotifyAddRefCB_abi0(SB)/8, $_c0_cb_microphoneNotifyAddRefCB<>(SB)
+TEXT  _c0_cb_microphoneNotifyAddRefCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_microphoneNotifyAddRefCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_microphoneNotifyReleaseCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphoneNotifyReleaseCB_abi0(SB)/8, $_c0_cb_microphoneNotifyReleaseCB<>(SB)
+TEXT  _c0_cb_microphoneNotifyReleaseCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_microphoneNotifyReleaseCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_microphoneNotifyDeviceStateChangedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphoneNotifyDeviceStateChangedCB_abi0(SB)/8, $_c0_cb_microphoneNotifyDeviceStateChangedCB<>(SB)
+TEXT  _c0_cb_microphoneNotifyDeviceStateChangedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_microphoneNotifyDeviceStateChangedCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_microphoneNotifyDeviceAddedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphoneNotifyDeviceAddedCB_abi0(SB)/8, $_c0_cb_microphoneNotifyDeviceAddedCB<>(SB)
+TEXT  _c0_cb_microphoneNotifyDeviceAddedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_microphoneNotifyDeviceAddedCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_microphoneNotifyDeviceRemovedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphoneNotifyDeviceRemovedCB_abi0(SB)/8, $_c0_cb_microphoneNotifyDeviceRemovedCB<>(SB)
+TEXT  _c0_cb_microphoneNotifyDeviceRemovedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_microphoneNotifyDeviceRemovedCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_microphoneNotifyDefaultDeviceChangedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphoneNotifyDefaultDeviceChangedCB_abi0(SB)/8, $_c0_cb_microphoneNotifyDefaultDeviceChangedCB<>(SB)
+TEXT  _c0_cb_microphoneNotifyDefaultDeviceChangedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_microphoneNotifyDefaultDeviceChangedCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_screenCaptureEventQueryInterfaceCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_screenCaptureEventQueryInterfaceCB_abi0(SB)/8, $_c0_cb_screenCaptureEventQueryInterfaceCB<>(SB)
+TEXT  _c0_cb_screenCaptureEventQueryInterfaceCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_screenCaptureEventQueryInterfaceCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_screenCaptureEventAddRefCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_screenCaptureEventAddRefCB_abi0(SB)/8, $_c0_cb_screenCaptureEventAddRefCB<>(SB)
+TEXT  _c0_cb_screenCaptureEventAddRefCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_screenCaptureEventAddRefCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_screenCaptureEventReleaseCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_screenCaptureEventReleaseCB_abi0(SB)/8, $_c0_cb_screenCaptureEventReleaseCB<>(SB)
+TEXT  _c0_cb_screenCaptureEventReleaseCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_screenCaptureEventReleaseCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_screenCaptureEventInvokeCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_screenCaptureEventInvokeCB_abi0(SB)/8, $_c0_cb_screenCaptureEventInvokeCB<>(SB)
+TEXT  _c0_cb_screenCaptureEventInvokeCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_screenCaptureEventInvokeCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_screenCaptureMonitorFoundCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_screenCaptureMonitorFoundCB_abi0(SB)/8, $_c0_cb_screenCaptureMonitorFoundCB<>(SB)
+TEXT  _c0_cb_screenCaptureMonitorFoundCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_screenCaptureMonitorFoundCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_screenCaptureWindowFoundCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_screenCaptureWindowFoundCB_abi0(SB)/8, $_c0_cb_screenCaptureWindowFoundCB<>(SB)
+TEXT  _c0_cb_screenCaptureWindowFoundCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_screenCaptureWindowFoundCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_gamepadWndProcCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_gamepadWndProcCB_abi0(SB)/8, $_c0_cb_gamepadWndProcCB<>(SB)
+TEXT  _c0_cb_gamepadWndProcCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_gamepadWndProcCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_nativeExtLogCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_nativeExtLogCB_abi0(SB)/8, $_c0_cb_nativeExtLogCB<>(SB)
+TEXT  _c0_cb_nativeExtLogCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_nativeExtLogCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_nativeExtPostEngineCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_nativeExtPostEngineCB_abi0(SB)/8, $_c0_cb_nativeExtPostEngineCB<>(SB)
+TEXT  _c0_cb_nativeExtPostEngineCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_nativeExtPostEngineCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_nativeExtCancelTaskCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_nativeExtCancelTaskCB_abi0(SB)/8, $_c0_cb_nativeExtCancelTaskCB<>(SB)
+TEXT  _c0_cb_nativeExtCancelTaskCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_nativeExtCancelTaskCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_nativeExtInvokeHostCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_nativeExtInvokeHostCB_abi0(SB)/8, $_c0_cb_nativeExtInvokeHostCB<>(SB)
+TEXT  _c0_cb_nativeExtInvokeHostCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_nativeExtInvokeHostCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_nativeExtCreateResourceCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_nativeExtCreateResourceCB_abi0(SB)/8, $_c0_cb_nativeExtCreateResourceCB<>(SB)
+TEXT  _c0_cb_nativeExtCreateResourceCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_nativeExtCreateResourceCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_nativeExtReleaseHandleCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_nativeExtReleaseHandleCB_abi0(SB)/8, $_c0_cb_nativeExtReleaseHandleCB<>(SB)
+TEXT  _c0_cb_nativeExtReleaseHandleCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_nativeExtReleaseHandleCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
 GLOBL ·_c0_cb_monoTransformSetOutputBoundsCB_abi0(SB), NOPTR|RODATA, $8
 DATA  ·_c0_cb_monoTransformSetOutputBoundsCB_abi0(SB)/8, $_c0_cb_monoTransformSetOutputBoundsCB<>(SB)
 TEXT  _c0_cb_monoTransformSetOutputBoundsCB<>(SB), NOSPLIT|NOFRAME, $0
@@ -3562,6 +3859,17 @@ TEXT  _c0_cb_uiaTextFindAttributeCB<>(SB), NOSPLIT|NOFRAME, $0
 	SUB $16, RSP
 	STP (R27, R30), 0(RSP)
 	MOVD ·_c0_wincb_uiaTextFindAttributeCB_go(SB), R9
+	BL (R9)
+	LDP 0(RSP), (R27, R30)
+	ADD $16, RSP
+	RET
+
+GLOBL ·_c0_cb_ignoredPropertyValueChangedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_ignoredPropertyValueChangedCB_abi0(SB)/8, $_c0_cb_ignoredPropertyValueChangedCB<>(SB)
+TEXT  _c0_cb_ignoredPropertyValueChangedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $16, RSP
+	STP (R27, R30), 0(RSP)
+	MOVD ·_c0_wincb_ignoredPropertyValueChangedCB_go(SB), R9
 	BL (R9)
 	LDP 0(RSP), (R27, R30)
 	ADD $16, RSP

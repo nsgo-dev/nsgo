@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"math"
 	"runtime"
-	"structs"
 	"sync"
 	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
@@ -36,15 +36,9 @@ const (
 	uiUserInterfaceIdiomTV = 2
 )
 
-type cmTime struct {
-	_         structs.HostLayout
-	Value     int64
-	Timescale int32
-	Flags     uint32
-	Epoch     int64
-}
+type cmTime = ffi.CMTime
 
-func (t cmTime) duration() time.Duration {
+func cmDuration(t cmTime) time.Duration {
 	const valid, indefinite = 1, 0x10
 	if t.Flags&valid == 0 || t.Flags&indefinite != 0 || t.Timescale == 0 {
 		return 0
@@ -53,41 +47,17 @@ func (t cmTime) duration() time.Duration {
 }
 
 var (
-	selRetain  = objc.RegisterName("retain")
-	selRelease = objc.RegisterName("release")
+	selRetain  = ffi.RegisterName("retain")
+	selRelease = ffi.RegisterName("release")
 )
 
-func sel(name string) objc.SEL { return objc.RegisterName(name) }
+func sel(name string) objc.SEL { return ffi.RegisterName(name) }
 
 var appleCam struct {
 	once      sync.Once
 	supported bool
 
-	// libobjc & GCD
-	autoreleasePush func() uintptr
-	autoreleasePop  func(uintptr)
-	newQueue        func(string, uintptr) uintptr
-	releaseQueue    func(uintptr)
-
-	// CoreVideo
-	cvPixelLock          func(uintptr, uint64) int32
-	cvPixelUnlock        func(uintptr, uint64) int32
-	cvPixelIsPlanar      func(uintptr) bool
-	cvPixelPlaneCount    func(uintptr) uintptr
-	cvPixelWidth         func(uintptr) int
-	cvPixelHeight        func(uintptr) int
-	cvPixelRow           func(uintptr) uintptr
-	cvPixelBase          func(uintptr) unsafe.Pointer
-	cvPixelPlaneHeight   func(uintptr, uintptr) int
-	cvPixelPlaneRow      func(uintptr, uintptr) uintptr
-	cvPixelPlaneBase     func(uintptr, uintptr) unsafe.Pointer
-	cvPixelFormatType    func(uintptr) uint32
 	cvPixelFormatTypeKey objc.ID
-
-	// CoreMedia
-	cmSampleImageBuffer func(uintptr) uintptr
-	cmSamplePTS         func(uintptr) cmTime
-	cmVideoDims         func(uintptr) int64
 
 	// AVFoundation constants
 	avMediaTypeVideo             objc.ID
@@ -110,15 +80,15 @@ func isAppleTV() bool {
 	if runtime.GOOS != "ios" {
 		return false
 	}
-	cls := objc.GetClass("UIDevice")
+	cls := ffi.GetClass("UIDevice")
 	if cls == 0 {
 		return false
 	}
-	dev := objc.ID(cls).Send(sel("currentDevice"))
+	dev := ffi.GetID(objc.ID(cls), sel("currentDevice"))
 	if dev == 0 {
 		return false
 	}
-	return objc.Send[int](dev, sel("userInterfaceIdiom")) == uiUserInterfaceIdiomTV
+	return ffi.GetInt(dev, sel("userInterfaceIdiom")) == uiUserInterfaceIdiomTV
 }
 
 func loadAppleCamera() bool {
@@ -137,36 +107,11 @@ func loadAppleCamera() bool {
 		if err != nil {
 			return
 		}
-		cm, err := purego.Dlopen("/System/Library/Frameworks/CoreMedia.framework/CoreMedia", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
-			return
-		}
-		if objc.GetClass("AVCaptureSession") == 0 || objc.GetClass("AVCaptureDevice") == 0 || objc.GetClass("AVCaptureVideoDataOutput") == 0 {
+		if ffi.GetClass("AVCaptureSession") == 0 || ffi.GetClass("AVCaptureDevice") == 0 || ffi.GetClass("AVCaptureVideoDataOutput") == 0 {
 			return
 		}
 
-		purego.RegisterLibFunc(&appleCam.autoreleasePush, purego.RTLD_DEFAULT, "objc_autoreleasePoolPush")
-		purego.RegisterLibFunc(&appleCam.autoreleasePop, purego.RTLD_DEFAULT, "objc_autoreleasePoolPop")
-		purego.RegisterLibFunc(&appleCam.newQueue, purego.RTLD_DEFAULT, "dispatch_queue_create")
-		purego.RegisterLibFunc(&appleCam.releaseQueue, purego.RTLD_DEFAULT, "dispatch_release")
-
-		purego.RegisterLibFunc(&appleCam.cvPixelLock, cv, "CVPixelBufferLockBaseAddress")
-		purego.RegisterLibFunc(&appleCam.cvPixelUnlock, cv, "CVPixelBufferUnlockBaseAddress")
-		purego.RegisterLibFunc(&appleCam.cvPixelIsPlanar, cv, "CVPixelBufferIsPlanar")
-		purego.RegisterLibFunc(&appleCam.cvPixelPlaneCount, cv, "CVPixelBufferGetPlaneCount")
-		purego.RegisterLibFunc(&appleCam.cvPixelWidth, cv, "CVPixelBufferGetWidth")
-		purego.RegisterLibFunc(&appleCam.cvPixelHeight, cv, "CVPixelBufferGetHeight")
-		purego.RegisterLibFunc(&appleCam.cvPixelRow, cv, "CVPixelBufferGetBytesPerRow")
-		purego.RegisterLibFunc(&appleCam.cvPixelBase, cv, "CVPixelBufferGetBaseAddress")
-		purego.RegisterLibFunc(&appleCam.cvPixelPlaneHeight, cv, "CVPixelBufferGetHeightOfPlane")
-		purego.RegisterLibFunc(&appleCam.cvPixelPlaneRow, cv, "CVPixelBufferGetBytesPerRowOfPlane")
-		purego.RegisterLibFunc(&appleCam.cvPixelPlaneBase, cv, "CVPixelBufferGetBaseAddressOfPlane")
-		purego.RegisterLibFunc(&appleCam.cvPixelFormatType, cv, "CVPixelBufferGetPixelFormatType")
 		appleCam.cvPixelFormatTypeKey = globalObjCID(cv, "kCVPixelBufferPixelFormatTypeKey")
-
-		purego.RegisterLibFunc(&appleCam.cmSampleImageBuffer, cm, "CMSampleBufferGetImageBuffer")
-		purego.RegisterLibFunc(&appleCam.cmSamplePTS, cm, "CMSampleBufferGetPresentationTimeStamp")
-		purego.RegisterLibFunc(&appleCam.cmVideoDims, cm, "CMVideoFormatDescriptionGetDimensions")
 
 		appleCam.avMediaTypeVideo = globalObjCID(avf, "AVMediaTypeVideo")
 		appleCam.avDeviceBuiltInWide = globalObjCID(avf, "AVCaptureDeviceTypeBuiltInWideAngleCamera")
@@ -199,38 +144,15 @@ func globalObjCID(lib uintptr, name string) objc.ID {
 }
 
 func withAutoreleasePool(fn func()) {
-	if appleCam.autoreleasePush == nil {
-		fn()
-		return
-	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	pool := appleCam.autoreleasePush()
-	defer appleCam.autoreleasePop(pool)
+	pool := ffi.ObjcAutoreleasePoolPush()
+	defer ffi.ObjcAutoreleasePoolPop(pool)
 	fn()
 }
 
-func nsString(s string) objc.ID {
-	return objc.ID(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), s)
-}
-
-func goString(id objc.ID) string {
-	if id == 0 {
-		return ""
-	}
-	ptr := objc.Send[*byte](id, sel("UTF8String"))
-	if ptr == nil {
-		return ""
-	}
-	var n int
-	for *(*byte)(unsafe.Add(unsafe.Pointer(ptr), n)) != 0 {
-		n++
-	}
-	return string(unsafe.Slice(ptr, n))
-}
-
 func responds(o objc.ID, name string) bool {
-	return o != 0 && objc.Send[bool](o, sel("respondsToSelector:"), sel(name))
+	return o != 0 && ffi.GetBoolOfSel(o, sel("respondsToSelector:"), sel(name))
 }
 
 var warnUndeclaredCameraOnce sync.Once
@@ -268,7 +190,7 @@ func platformSupported() bool {
 }
 
 func appleFacingForDevice(d objc.ID) Facing {
-	pos := objc.Send[int](d, sel("position"))
+	pos := ffi.GetInt(d, sel("position"))
 	switch pos {
 	case avCaptureDevicePositionFront:
 		return FacingFront
@@ -276,12 +198,12 @@ func appleFacingForDevice(d objc.ID) Facing {
 		return FacingBack
 	}
 	if responds(d, "deviceType") {
-		dt := d.Send(sel("deviceType"))
-		if dt != 0 && appleCam.avDeviceExternal != 0 && objc.Send[bool](dt, sel("isEqualToString:"), appleCam.avDeviceExternal) {
+		dt := ffi.GetID(d, sel("deviceType"))
+		if dt != 0 && appleCam.avDeviceExternal != 0 && ffi.GetBoolOfID(dt, sel("isEqualToString:"), appleCam.avDeviceExternal) {
 			return FacingExternal
 		}
 	}
-	return inferFacingFromName(goString(d.Send(sel("localizedName"))))
+	return inferFacingFromName(ffi.GoString(ffi.GetID(d, sel("localizedName"))))
 }
 
 func discoverAppleDevices() []Device {
@@ -291,10 +213,10 @@ func discoverAppleDevices() []Device {
 	var out []Device
 	withAutoreleasePool(func() {
 		defaultID := ""
-		if def := objc.ID(objc.GetClass("AVCaptureDevice")).Send(sel("defaultDeviceWithMediaType:"), appleCam.avMediaTypeVideo); def != 0 {
-			defaultID = goString(def.Send(sel("uniqueID")))
+		if def := ffi.GetIDOfID(objc.ID(ffi.GetClass("AVCaptureDevice")), sel("defaultDeviceWithMediaType:"), appleCam.avMediaTypeVideo); def != 0 {
+			defaultID = ffi.GoString(ffi.GetID(def, sel("uniqueID")))
 		}
-		types := objc.ID(objc.GetClass("NSMutableArray")).Send(sel("array"))
+		types := ffi.GetID(objc.ID(ffi.GetClass("NSMutableArray")), sel("array"))
 		for _, t := range []objc.ID{
 			appleCam.avDeviceBuiltInWide,
 			appleCam.avDeviceBuiltInUltraWide,
@@ -302,7 +224,7 @@ func discoverAppleDevices() []Device {
 			appleCam.avDeviceExternal,
 		} {
 			if t != 0 {
-				types.Send(sel("addObject:"), t)
+				ffi.SendID(types, sel("addObject:"), t)
 			}
 		}
 		seen := map[DeviceID]bool{}
@@ -310,31 +232,31 @@ func discoverAppleDevices() []Device {
 			if d == 0 {
 				return
 			}
-			id := DeviceID(goString(d.Send(sel("uniqueID"))))
+			id := DeviceID(ffi.GoString(ffi.GetID(d, sel("uniqueID"))))
 			if id == "" || seen[id] {
 				return
 			}
 			seen[id] = true
 			out = append(out, Device{
 				ID:      id,
-				Name:    goString(d.Send(sel("localizedName"))),
+				Name:    ffi.GoString(ffi.GetID(d, sel("localizedName"))),
 				Facing:  appleFacingForDevice(d),
 				Default: string(id) == defaultID,
 			})
 		}
-		discovery := objc.GetClass("AVCaptureDeviceDiscoverySession")
-		if discovery != 0 && objc.Send[uint](types, sel("count")) > 0 {
-			session := objc.ID(discovery).Send(sel("discoverySessionWithDeviceTypes:mediaType:position:"), types, appleCam.avMediaTypeVideo, avCaptureDevicePositionUnspecified)
+		discovery := ffi.GetClass("AVCaptureDeviceDiscoverySession")
+		if discovery != 0 && ffi.GetUint(types, sel("count")) > 0 {
+			session := ffi.GetIDOfIDIDInt(objc.ID(discovery), sel("discoverySessionWithDeviceTypes:mediaType:position:"), types, appleCam.avMediaTypeVideo, avCaptureDevicePositionUnspecified)
 			if session != 0 {
-				devices := session.Send(sel("devices"))
-				count := objc.Send[uint](devices, sel("count"))
+				devices := ffi.GetID(session, sel("devices"))
+				count := ffi.GetUint(devices, sel("count"))
 				for i := range count {
-					appendDevice(devices.Send(sel("objectAtIndex:"), i))
+					appendDevice(ffi.GetIDOfUint(devices, sel("objectAtIndex:"), i))
 				}
 			}
 		}
 		if len(out) == 0 {
-			if def := objc.ID(objc.GetClass("AVCaptureDevice")).Send(sel("defaultDeviceWithMediaType:"), appleCam.avMediaTypeVideo); def != 0 {
+			if def := ffi.GetIDOfID(objc.ID(ffi.GetClass("AVCaptureDevice")), sel("defaultDeviceWithMediaType:"), appleCam.avMediaTypeVideo); def != 0 {
 				appendDevice(def)
 			}
 		}
@@ -379,14 +301,14 @@ var appleCameraSessions struct {
 }
 
 func registerAppleCameraDelegate() objc.Class {
-	if existing := objc.GetClass("NsgoCameraVideoDelegate"); existing != 0 {
+	if existing := ffi.GetClass("NsgoCameraVideoDelegate"); existing != 0 {
 		return existing
 	}
 	var protocols []*objc.Protocol
-	if p := objc.GetProtocol("AVCaptureVideoDataOutputSampleBufferDelegate"); p != nil {
+	if p := ffi.GetProtocol("AVCaptureVideoDataOutputSampleBufferDelegate"); p != nil {
 		protocols = append(protocols, p)
 	}
-	cls, err := objc.RegisterClass("NsgoCameraVideoDelegate", objc.GetClass("NSObject"), protocols, nil, []objc.MethodDef{
+	cls, err := objcblock.RegisterClass("NsgoCameraVideoDelegate", ffi.GetClass("NSObject"), protocols, []objc.MethodDef{
 		{
 			Cmd: sel("captureOutput:didOutputSampleBuffer:fromConnection:"),
 			Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, sampleBuffer uintptr, connection objc.ID) {
@@ -403,7 +325,7 @@ func registerAppleCameraDelegate() objc.Class {
 		},
 	})
 	if err != nil {
-		return objc.GetClass("NsgoCameraVideoDelegate")
+		return ffi.GetClass("NsgoCameraVideoDelegate")
 	}
 	return cls
 }
@@ -472,51 +394,51 @@ func (s *appleCameraSession) start() {
 			return
 		}
 
-		dev := objc.ID(objc.GetClass("AVCaptureDevice")).Send(sel("deviceWithUniqueID:"), nsString(string(chosen.ID)))
-		if dev == 0 || !objc.Send[bool](dev, sel("isConnected")) {
+		dev := ffi.GetIDOfID(objc.ID(ffi.GetClass("AVCaptureDevice")), sel("deviceWithUniqueID:"), ffi.NSString(string(chosen.ID)))
+		if dev == 0 || !ffi.GetBool(dev, sel("isConnected")) {
 			s.finish(fmt.Errorf("%w: device %q", ErrNotFound, chosen.ID))
 			return
 		}
 
 		var nsErr objc.ID
-		input := objc.ID(objc.GetClass("AVCaptureDeviceInput")).Send(sel("deviceInputWithDevice:error:"), dev, unsafe.Pointer(&nsErr))
+		input := ffi.GetIDOfIDPtr(objc.ID(ffi.GetClass("AVCaptureDeviceInput")), sel("deviceInputWithDevice:error:"), dev, unsafe.Pointer(&nsErr))
 		if input == 0 {
 			s.finish(errors.New("camera: failed to open capture device input"))
 			return
 		}
 
-		session := objc.ID(objc.GetClass("AVCaptureSession")).Send(sel("new"))
+		session := ffi.GetID(objc.ID(ffi.GetClass("AVCaptureSession")), sel("new"))
 		if session == 0 {
 			s.finish(errors.New("camera: failed to create AVCaptureSession"))
 			return
 		}
-		if !objc.Send[bool](session, sel("canAddInput:"), input) {
-			session.Send(selRelease)
+		if !ffi.GetBoolOfID(session, sel("canAddInput:"), input) {
+			ffi.Send(session, selRelease)
 			s.finish(errors.New("camera: capture session rejected device input"))
 			return
 		}
-		session.Send(sel("beginConfiguration"))
-		session.Send(sel("addInput:"), input)
+		ffi.Send(session, sel("beginConfiguration"))
+		ffi.SendID(session, sel("addInput:"), input)
 
-		output := objc.ID(objc.GetClass("AVCaptureVideoDataOutput")).Send(sel("new"))
-		if output == 0 || !objc.Send[bool](session, sel("canAddOutput:"), output) {
-			session.Send(sel("commitConfiguration"))
+		output := ffi.GetID(objc.ID(ffi.GetClass("AVCaptureVideoDataOutput")), sel("new"))
+		if output == 0 || !ffi.GetBoolOfID(session, sel("canAddOutput:"), output) {
+			ffi.Send(session, sel("commitConfiguration"))
 			if output != 0 {
-				output.Send(selRelease)
+				ffi.Send(output, selRelease)
 			}
-			session.Send(selRelease)
+			ffi.Send(session, selRelease)
 			s.finish(errors.New("camera: capture session rejected video data output"))
 			return
 		}
-		output.Send(sel("setAlwaysDiscardsLateVideoFrames:"), true)
+		ffi.SendBool(output, sel("setAlwaysDiscardsLateVideoFrames:"), true)
 		configureAppleOutputFormat(output, s.opts.Format)
-		session.Send(sel("addOutput:"), output)
+		ffi.SendID(session, sel("addOutput:"), output)
 		configureAppleDeviceFormat(dev, session, s.opts)
-		session.Send(sel("commitConfiguration"))
+		ffi.Send(session, sel("commitConfiguration"))
 
-		delegate := objc.ID(appleCam.delegateClass).Send(sel("new"))
-		queue := appleCam.newQueue("dev.nsgo.camera", 0)
-		output.Send(sel("setSampleBufferDelegate:queue:"), delegate, queue)
+		delegate := ffi.GetID(objc.ID(appleCam.delegateClass), sel("new"))
+		queue := ffi.DispatchQueueCreate("dev.nsgo.camera", 0)
+		ffi.SendIDUintptr(output, sel("setSampleBufferDelegate:queue:"), delegate, queue)
 
 		appleCameraSessions.mu.Lock()
 		if appleCameraSessions.byID == nil {
@@ -525,7 +447,7 @@ func (s *appleCameraSession) start() {
 		appleCameraSessions.byID[delegate] = s
 		appleCameraSessions.mu.Unlock()
 
-		dev.Send(selRetain)
+		ffi.Send(dev, selRetain)
 		observers := s.installObservers(session, dev)
 
 		s.runMu.Lock()
@@ -545,12 +467,12 @@ func (s *appleCameraSession) start() {
 		s.facing = chosen.Facing
 		s.queue = queue
 		s.observers = observers
-		session.Send(selRetain)
+		ffi.Send(session, selRetain)
 		s.mu.Unlock()
 
-		session.Send(sel("startRunning"))
-		running := objc.Send[bool](session, sel("isRunning"))
-		session.Send(selRelease)
+		ffi.Send(session, sel("startRunning"))
+		running := ffi.GetBool(session, sel("isRunning"))
+		ffi.Send(session, selRelease)
 		s.runMu.Unlock()
 		if !running {
 			s.mu.Lock()
@@ -585,10 +507,10 @@ func configureAppleOutputFormat(output objc.ID, format PixelFormat) {
 			want = cvPixelFormat32BGRA
 		}
 	}
-	num := objc.ID(objc.GetClass("NSNumber")).Send(sel("numberWithUnsignedInt:"), want)
-	dict := objc.ID(objc.GetClass("NSDictionary")).Send(sel("dictionaryWithObject:forKey:"), num, appleCam.cvPixelFormatTypeKey)
+	num := ffi.GetIDOfUint(objc.ID(ffi.GetClass("NSNumber")), sel("numberWithUnsignedInt:"), uint(want))
+	dict := ffi.GetIDOfIDID(objc.ID(ffi.GetClass("NSDictionary")), sel("dictionaryWithObject:forKey:"), num, appleCam.cvPixelFormatTypeKey)
 	if dict != 0 {
-		output.Send(sel("setVideoSettings:"), dict)
+		ffi.SendID(output, sel("setVideoSettings:"), dict)
 	}
 }
 
@@ -596,14 +518,14 @@ func appleOutputSupportsPixelFormat(output objc.ID, fourcc uint32) bool {
 	if !responds(output, "availableVideoCVPixelFormatTypes") {
 		return true
 	}
-	arr := output.Send(sel("availableVideoCVPixelFormatTypes"))
+	arr := ffi.GetID(output, sel("availableVideoCVPixelFormatTypes"))
 	if arr == 0 {
 		return true
 	}
-	n := objc.Send[uint](arr, sel("count"))
+	n := ffi.GetUint(arr, sel("count"))
 	for i := range n {
-		el := arr.Send(sel("objectAtIndex:"), i)
-		if el != 0 && objc.Send[uint32](el, sel("unsignedIntValue")) == fourcc {
+		el := ffi.GetIDOfUint(arr, sel("objectAtIndex:"), i)
+		if el != 0 && uint32(ffi.GetUint(el, sel("unsignedIntValue"))) == fourcc {
 			return true
 		}
 	}
@@ -615,24 +537,24 @@ func configureAppleDeviceFormat(dev, session objc.ID, o Options) {
 		return
 	}
 	var lockErr objc.ID
-	if !objc.Send[bool](dev, sel("lockForConfiguration:"), unsafe.Pointer(&lockErr)) {
+	if !ffi.GetBoolOfPtr(dev, sel("lockForConfiguration:"), unsafe.Pointer(&lockErr)) {
 		applyApplePresetFallback(session, o)
 		return
 	}
-	defer dev.Send(sel("unlockForConfiguration"))
+	defer ffi.Send(dev, sel("unlockForConfiguration"))
 
-	if o.Width > 0 && o.Height > 0 && responds(dev, "formats") && appleCam.cmVideoDims != nil {
-		formats := dev.Send(sel("formats"))
-		count := objc.Send[uint](formats, sel("count"))
+	if o.Width > 0 && o.Height > 0 && responds(dev, "formats") {
+		formats := ffi.GetID(dev, sel("formats"))
+		count := ffi.GetUint(formats, sel("count"))
 		var best objc.ID
 		bestScore := math.MaxFloat64
 		for i := range count {
-			f := formats.Send(sel("objectAtIndex:"), i)
-			desc := objc.Send[uintptr](f, sel("formatDescription"))
+			f := ffi.GetIDOfUint(formats, sel("objectAtIndex:"), i)
+			desc := ffi.GetUintptr(f, sel("formatDescription"))
 			if desc == 0 {
 				continue
 			}
-			dims := appleCam.cmVideoDims(desc)
+			dims := ffi.CMVideoFormatDescriptionGetDimensions(desc)
 			w := int(int32(dims & 0xffffffff))
 			h := int(int32(dims >> 32))
 			if w <= 0 || h <= 0 {
@@ -647,22 +569,22 @@ func configureAppleDeviceFormat(dev, session objc.ID, o Options) {
 			}
 		}
 		if best != 0 {
-			dev.Send(sel("setActiveFormat:"), best)
+			ffi.SendID(dev, sel("setActiveFormat:"), best)
 		}
 	}
 
 	if o.FPS > 0 && responds(dev, "activeFormat") {
-		active := dev.Send(sel("activeFormat"))
+		active := ffi.GetID(dev, sel("activeFormat"))
 		if active != 0 && responds(active, "videoSupportedFrameRateRanges") {
-			ranges := active.Send(sel("videoSupportedFrameRateRanges"))
-			count := objc.Send[uint](ranges, sel("count"))
+			ranges := ffi.GetID(active, sel("videoSupportedFrameRateRanges"))
+			count := ffi.GetUint(ranges, sel("count"))
 			wantFPS := float64(o.FPS)
 			chosenFPS := 0.0
 			bestDist := math.MaxFloat64
 			for i := range count {
-				r := ranges.Send(sel("objectAtIndex:"), i)
-				minRate := objc.Send[float64](r, sel("minFrameRate"))
-				maxRate := objc.Send[float64](r, sel("maxFrameRate"))
+				r := ffi.GetIDOfUint(ranges, sel("objectAtIndex:"), i)
+				minRate := ffi.GetFloat(r, sel("minFrameRate"))
+				maxRate := ffi.GetFloat(r, sel("maxFrameRate"))
 				if maxRate <= 0 {
 					continue
 				}
@@ -675,8 +597,8 @@ func configureAppleDeviceFormat(dev, session objc.ID, o Options) {
 			}
 			if chosenFPS >= 1 {
 				dur := cmTime{Value: 1, Timescale: int32(math.Round(chosenFPS)), Flags: 1}
-				dev.Send(sel("setActiveVideoMinFrameDuration:"), dur)
-				dev.Send(sel("setActiveVideoMaxFrameDuration:"), dur)
+				ffi.SendCMTime(dev, sel("setActiveVideoMinFrameDuration:"), dur)
+				ffi.SendCMTime(dev, sel("setActiveVideoMaxFrameDuration:"), dur)
 			}
 		}
 	}
@@ -692,13 +614,13 @@ func applyApplePresetFallback(session objc.ID, o Options) {
 	default:
 		preset = appleCam.avCaptureSessionPresetHigh
 	}
-	if preset != 0 && objc.Send[bool](session, sel("canSetSessionPreset:"), preset) {
-		session.Send(sel("setSessionPreset:"), preset)
+	if preset != 0 && ffi.GetBoolOfID(session, sel("canSetSessionPreset:"), preset) {
+		ffi.SendID(session, sel("setSessionPreset:"), preset)
 	}
 }
 
 func (s *appleCameraSession) installObservers(session, dev objc.ID) []objc.ID {
-	center := objc.ID(objc.GetClass("NSNotificationCenter")).Send(sel("defaultCenter"))
+	center := ffi.GetID(objc.ID(ffi.GetClass("NSNotificationCenter")), sel("defaultCenter"))
 	if center == 0 {
 		return nil
 	}
@@ -710,10 +632,10 @@ func (s *appleCameraSession) installObservers(session, dev objc.ID) []objc.ID {
 		block := objcblock.New(func(_ objc.Block, _ objc.ID) {
 			go s.teardown(ErrInterrupted)
 		})
-		token := center.Send(sel("addObserverForName:object:queue:usingBlock:"), name, obj, objc.ID(0), block)
-		block.Release()
+		token := ffi.GetIDOfIDIDIDBlock(center, sel("addObserverForName:object:queue:usingBlock:"), name, obj, objc.ID(0), block)
+		ffi.BlockRelease(block)
 		if token != 0 {
-			token.Send(selRetain)
+			ffi.Send(token, selRetain)
 			tokens = append(tokens, token)
 		}
 	}
@@ -725,11 +647,11 @@ func (s *appleCameraSession) installObservers(session, dev objc.ID) []objc.ID {
 
 func (s *appleCameraSession) handleSampleBuffer(sampleBuffer uintptr, connection objc.ID) {
 	withAutoreleasePool(func() {
-		pixelBuf := appleCam.cmSampleImageBuffer(sampleBuffer)
+		pixelBuf := ffi.CMSampleBufferGetImageBuffer(sampleBuffer)
 		if pixelBuf == 0 {
 			return
 		}
-		pts := appleCam.cmSamplePTS(sampleBuffer).duration()
+		pts := cmDuration(ffi.CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
 
 		s.mu.Lock()
 		if s.stopped || s.finished {
@@ -763,13 +685,13 @@ func (s *appleCameraSession) handleSampleBuffer(sampleBuffer uintptr, connection
 }
 
 func extractApplePixelBuffer(pixelBuf uintptr, ts time.Duration, connection objc.ID, facing Facing) (Frame, bool) {
-	if appleCam.cvPixelLock(pixelBuf, cvPixelBufferLockReadOnly) != 0 {
+	if ffi.CVPixelBufferLockBaseAddress(pixelBuf, cvPixelBufferLockReadOnly) != 0 {
 		return Frame{}, false
 	}
-	defer appleCam.cvPixelUnlock(pixelBuf, cvPixelBufferLockReadOnly)
+	defer ffi.CVPixelBufferUnlockBaseAddress(pixelBuf, cvPixelBufferLockReadOnly)
 
-	w := appleCam.cvPixelWidth(pixelBuf)
-	h := appleCam.cvPixelHeight(pixelBuf)
+	w := ffi.CVPixelBufferGetWidth(pixelBuf)
+	h := ffi.CVPixelBufferGetHeight(pixelBuf)
 	if w <= 0 || h <= 0 {
 		return Frame{}, false
 	}
@@ -778,9 +700,9 @@ func extractApplePixelBuffer(pixelBuf uintptr, ts time.Duration, connection objc
 	mirrored := facing == FacingFront
 	if connection != 0 {
 		if responds(connection, "videoRotationAngle") {
-			rotation = normalizeRotation(int(math.Round(objc.Send[float64](connection, sel("videoRotationAngle")))))
+			rotation = normalizeRotation(int(math.Round(ffi.GetFloat(connection, sel("videoRotationAngle")))))
 		} else if responds(connection, "videoOrientation") {
-			switch objc.Send[int](connection, sel("videoOrientation")) {
+			switch ffi.GetInt(connection, sel("videoOrientation")) {
 			case 2: // PortraitUpsideDown
 				rotation = 180
 			case 3: // LandscapeRight
@@ -790,24 +712,24 @@ func extractApplePixelBuffer(pixelBuf uintptr, ts time.Duration, connection objc
 			}
 		}
 		if responds(connection, "isVideoMirrored") {
-			mirrored = objc.Send[bool](connection, sel("isVideoMirrored"))
+			mirrored = ffi.GetBool(connection, sel("isVideoMirrored"))
 		}
 	}
 
-	fourcc := appleCam.cvPixelFormatType(pixelBuf)
-	if appleCam.cvPixelIsPlanar(pixelBuf) {
-		planeCount := int(appleCam.cvPixelPlaneCount(pixelBuf))
+	fourcc := ffi.CVPixelBufferGetPixelFormatType(pixelBuf)
+	if ffi.CVPixelBufferIsPlanar(pixelBuf) {
+		planeCount := int(ffi.CVPixelBufferGetPlaneCount(pixelBuf))
 		switch {
 		case (fourcc == cvPixelFormat420v || fourcc == cvPixelFormat420f) && planeCount >= 2:
-			yBase := appleCam.cvPixelPlaneBase(pixelBuf, 0)
-			uvBase := appleCam.cvPixelPlaneBase(pixelBuf, 1)
+			yBase := ffi.CVPixelBufferGetBaseAddressOfPlane(pixelBuf, 0)
+			uvBase := ffi.CVPixelBufferGetBaseAddressOfPlane(pixelBuf, 1)
 			if yBase == nil || uvBase == nil {
 				return Frame{}, false
 			}
-			yStride := int(appleCam.cvPixelPlaneRow(pixelBuf, 0))
-			yRows := appleCam.cvPixelPlaneHeight(pixelBuf, 0)
-			uvStride := int(appleCam.cvPixelPlaneRow(pixelBuf, 1))
-			uvRows := appleCam.cvPixelPlaneHeight(pixelBuf, 1)
+			yStride := int(ffi.CVPixelBufferGetBytesPerRowOfPlane(pixelBuf, 0))
+			yRows := ffi.CVPixelBufferGetHeightOfPlane(pixelBuf, 0)
+			uvStride := int(ffi.CVPixelBufferGetBytesPerRowOfPlane(pixelBuf, 1))
+			uvRows := ffi.CVPixelBufferGetHeightOfPlane(pixelBuf, 1)
 			uvW := ((w + 1) / 2) * 2
 			uvH := (h + 1) / 2
 			if yStride < w || yRows <= 0 || uvStride < uvW || uvRows <= 0 {
@@ -840,12 +762,12 @@ func extractApplePixelBuffer(pixelBuf uintptr, ts time.Duration, connection objc
 			planes, total := i420Planes(w, h)
 			data := make([]byte, total)
 			for i := range 3 {
-				base := appleCam.cvPixelPlaneBase(pixelBuf, uintptr(i))
+				base := ffi.CVPixelBufferGetBaseAddressOfPlane(pixelBuf, i)
 				if base == nil {
 					return Frame{}, false
 				}
-				srcStride := int(appleCam.cvPixelPlaneRow(pixelBuf, uintptr(i)))
-				srcRows := appleCam.cvPixelPlaneHeight(pixelBuf, uintptr(i))
+				srcStride := int(ffi.CVPixelBufferGetBytesPerRowOfPlane(pixelBuf, i))
+				srcRows := ffi.CVPixelBufferGetHeightOfPlane(pixelBuf, i)
 				dstStride := planes[i].Stride
 				dstRows := planes[i].Rows
 				if srcStride < dstStride || srcRows <= 0 {
@@ -872,11 +794,12 @@ func extractApplePixelBuffer(pixelBuf uintptr, ts time.Duration, connection objc
 		return Frame{}, false
 	}
 
-	base := appleCam.cvPixelBase(pixelBuf)
+	address := ffi.CVPixelBufferGetBaseAddress(pixelBuf)
+	base := *(*unsafe.Pointer)(unsafe.Pointer(&address))
 	if base == nil {
 		return Frame{}, false
 	}
-	srcStride := int(appleCam.cvPixelRow(pixelBuf))
+	srcStride := int(ffi.CVPixelBufferGetBytesPerRow(pixelBuf))
 	rowBytes := w * 4
 	if srcStride < rowBytes {
 		return Frame{}, false
@@ -938,12 +861,12 @@ func (s *appleCameraSession) teardown(cause error) {
 
 func (s *appleCameraSession) cleanupObjects(session, output, delegate, dev objc.ID, queue uintptr, observers []objc.ID) {
 	if len(observers) > 0 {
-		center := objc.ID(objc.GetClass("NSNotificationCenter")).Send(sel("defaultCenter"))
+		center := ffi.GetID(objc.ID(ffi.GetClass("NSNotificationCenter")), sel("defaultCenter"))
 		for _, tok := range observers {
 			if center != 0 {
-				center.Send(sel("removeObserver:"), tok)
+				ffi.SendID(center, sel("removeObserver:"), tok)
 			}
-			tok.Send(selRelease)
+			ffi.Send(tok, selRelease)
 		}
 	}
 	if delegate != 0 {
@@ -952,25 +875,25 @@ func (s *appleCameraSession) cleanupObjects(session, output, delegate, dev objc.
 		appleCameraSessions.mu.Unlock()
 	}
 	if output != 0 {
-		output.Send(sel("setSampleBufferDelegate:queue:"), objc.ID(0), uintptr(0))
+		ffi.SendIDUintptr(output, sel("setSampleBufferDelegate:queue:"), objc.ID(0), uintptr(0))
 	}
 	if session != 0 {
 		s.runMu.Lock()
-		session.Send(sel("stopRunning"))
+		ffi.Send(session, sel("stopRunning"))
 		s.runMu.Unlock()
-		session.Send(selRelease)
+		ffi.Send(session, selRelease)
 	}
 	if output != 0 {
-		output.Send(selRelease)
+		ffi.Send(output, selRelease)
 	}
 	if delegate != 0 {
-		delegate.Send(selRelease)
+		ffi.Send(delegate, selRelease)
 	}
 	if dev != 0 {
-		dev.Send(selRelease)
+		ffi.Send(dev, selRelease)
 	}
 	if queue != 0 {
-		appleCam.releaseQueue(queue)
+		ffi.DispatchRelease(queue)
 	}
 }
 

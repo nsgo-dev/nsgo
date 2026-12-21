@@ -4,12 +4,12 @@ package gameservices
 
 import (
 	"fmt"
-	"structs"
 	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -36,45 +36,39 @@ const (
 	gkTimeScopeAllTime = 2
 )
 
-type nsRange struct {
-	_                structs.HostLayout
-	Location, Length uint
-}
+type nsRange = ffi.NSRange
 
-func sel(name string) objc.SEL { return objc.RegisterName(name) }
+func sel(name string) objc.SEL { return ffi.RegisterName(name) }
 
 func responds(obj objc.ID, s objc.SEL) bool {
-	return obj != 0 && objc.Send[bool](obj, sel("respondsToSelector:"), s)
+	return obj != 0 && ffi.GetBoolOfSel(obj, sel("respondsToSelector:"), s)
 }
 
 var loadGameKit = sync.OnceValue(func() bool {
 	if _, err := purego.Dlopen(gameKitPath, purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
 		return false
 	}
-	return objc.GetClass("GKLocalPlayer") != 0
+	return ffi.GetClass("GKLocalPlayer") != 0
 })
 
 var (
-	mainOnce       sync.Once
-	mainMu         sync.Mutex
-	mainFuncs      []func()
-	dispatchAsyncF func(queue, ctx, work uintptr)
-	mainQueue      uintptr
-	mainWork       uintptr
+	mainOnce  sync.Once
+	mainMu    sync.Mutex
+	mainFuncs []func()
+	mainQueue objc.ID
+	mainWork  objc.Block
 )
 
+// initMainDispatch finds the main operation queue, which runs a block on
+// the main thread in the run loop's common modes, as the main dispatch
+// queue does, and the one block that runs what onMain queued.
 func initMainDispatch() {
-	lib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
+	cls := ffi.GetClass("NSOperationQueue")
+	if cls == 0 {
 		return
 	}
-	q, err := purego.Dlsym(lib, "_dispatch_main_q")
-	if err != nil {
-		return
-	}
-	purego.RegisterLibFunc(&dispatchAsyncF, lib, "dispatch_async_f")
-	mainQueue = q
-	mainWork = purego.NewCallback(func(uintptr) {
+	mainQueue = ffi.GetID(objc.ID(cls), sel("mainQueue"))
+	mainWork = objcblock.New(func(objc.Block) {
 		mainMu.Lock()
 		fns := mainFuncs
 		mainFuncs = nil
@@ -87,7 +81,7 @@ func initMainDispatch() {
 
 func onMain(fn func()) {
 	mainOnce.Do(initMainDispatch)
-	if dispatchAsyncF == nil || mainQueue == 0 {
+	if mainQueue == 0 {
 		fn()
 		return
 	}
@@ -96,29 +90,29 @@ func onMain(fn func()) {
 	first := len(mainFuncs) == 1
 	mainMu.Unlock()
 	if first {
-		dispatchAsyncF(mainQueue, 0, mainWork)
+		ffi.SendBlock(mainQueue, sel("addOperationWithBlock:"), mainWork)
 	}
 }
 
 // newNSString returns a retained NSString containing s. Callers release it.
 func newNSString(s string) objc.ID {
-	cls := objc.GetClass("NSString")
+	cls := ffi.GetClass("NSString")
 	if cls == 0 {
 		return 0
 	}
-	alloc := objc.ID(cls).Send(sel("alloc"))
+	alloc := ffi.GetID(objc.ID(cls), sel("alloc"))
 	if len(s) == 0 {
-		return alloc.Send(sel("init"))
+		return ffi.GetID(alloc, sel("init"))
 	}
 	b := []byte(s)
-	return alloc.Send(sel("initWithBytes:length:encoding:"), unsafe.Pointer(unsafe.SliceData(b)), uint(len(b)), uint(nsUTF8StringEncoding))
+	return ffi.GetIDOfPtrUintUint(alloc, sel("initWithBytes:length:encoding:"), unsafe.Pointer(unsafe.SliceData(b)), uint(len(b)), uint(nsUTF8StringEncoding))
 }
 
 func goString(ns objc.ID) string {
 	if ns == 0 || !responds(ns, sel("UTF8String")) {
 		return ""
 	}
-	p := objc.Send[*byte](ns, sel("UTF8String"))
+	p := (*byte)(ffi.GetPtr(ns, sel("UTF8String")))
 	if p == nil {
 		return ""
 	}
@@ -133,11 +127,11 @@ func goBytes(data objc.ID) []byte {
 	if data == 0 || !responds(data, sel("length")) || !responds(data, sel("bytes")) {
 		return nil
 	}
-	n := objc.Send[uint](data, sel("length"))
+	n := ffi.GetUint(data, sel("length"))
 	if n == 0 {
 		return nil
 	}
-	p := objc.Send[*byte](data, sel("bytes"))
+	p := (*byte)(ffi.GetPtr(data, sel("bytes")))
 	if p == nil {
 		return nil
 	}
@@ -150,19 +144,19 @@ func nsURLString(u objc.ID) string {
 	if u == 0 || !responds(u, sel("absoluteString")) {
 		return ""
 	}
-	return goString(u.Send(sel("absoluteString")))
+	return goString(ffi.GetID(u, sel("absoluteString")))
 }
 
 func mainBundleID() string {
-	cls := objc.GetClass("NSBundle")
+	cls := ffi.GetClass("NSBundle")
 	if cls == 0 || !responds(objc.ID(cls), sel("mainBundle")) {
 		return ""
 	}
-	bundle := objc.ID(cls).Send(sel("mainBundle"))
+	bundle := ffi.GetID(objc.ID(cls), sel("mainBundle"))
 	if bundle == 0 || !responds(bundle, sel("bundleIdentifier")) {
 		return ""
 	}
-	return goString(bundle.Send(sel("bundleIdentifier")))
+	return goString(ffi.GetID(bundle, sel("bundleIdentifier")))
 }
 
 func readTeamPlayerID(p objc.ID) string {
@@ -170,12 +164,12 @@ func readTeamPlayerID(p objc.ID) string {
 		return ""
 	}
 	if responds(p, sel("teamPlayerID")) {
-		if id := goString(p.Send(sel("teamPlayerID"))); id != "" {
+		if id := goString(ffi.GetID(p, sel("teamPlayerID"))); id != "" {
 			return id
 		}
 	}
 	if responds(p, sel("playerID")) {
-		return goString(p.Send(sel("playerID")))
+		return goString(ffi.GetID(p, sel("playerID")))
 	}
 	return ""
 }
@@ -186,11 +180,11 @@ func nsError(err objc.ID) error {
 	}
 	code := 0
 	if responds(err, sel("code")) {
-		code = objc.Send[int](err, sel("code"))
+		code = ffi.GetInt(err, sel("code"))
 	}
 	desc := ""
 	if responds(err, sel("localizedDescription")) {
-		desc = goString(err.Send(sel("localizedDescription")))
+		desc = goString(ffi.GetID(err, sel("localizedDescription")))
 	}
 	switch code {
 	case gkErrorCancelled:
@@ -205,15 +199,15 @@ func nsError(err objc.ID) error {
 }
 
 func localPlayer() objc.ID {
-	cls := objc.GetClass("GKLocalPlayer")
+	cls := ffi.GetClass("GKLocalPlayer")
 	if cls == 0 || !responds(objc.ID(cls), sel("localPlayer")) {
 		return 0
 	}
-	return objc.ID(cls).Send(sel("localPlayer"))
+	return ffi.GetID(objc.ID(cls), sel("localPlayer"))
 }
 
 func isAuthenticated(lp objc.ID) bool {
-	return lp != 0 && responds(lp, sel("isAuthenticated")) && objc.Send[bool](lp, sel("isAuthenticated"))
+	return lp != 0 && responds(lp, sel("isAuthenticated")) && ffi.GetBool(lp, sel("isAuthenticated"))
 }
 
 func readPlayer(p objc.ID) Player {
@@ -223,18 +217,18 @@ func readPlayer(p objc.ID) Player {
 	var id string
 	switch {
 	case responds(p, sel("gamePlayerID")):
-		id = goString(p.Send(sel("gamePlayerID")))
+		id = goString(ffi.GetID(p, sel("gamePlayerID")))
 	case responds(p, sel("teamPlayerID")):
-		id = goString(p.Send(sel("teamPlayerID")))
+		id = goString(ffi.GetID(p, sel("teamPlayerID")))
 	case responds(p, sel("playerID")):
-		id = goString(p.Send(sel("playerID")))
+		id = goString(ffi.GetID(p, sel("playerID")))
 	}
 	var name string
 	switch {
 	case responds(p, sel("displayName")):
-		name = goString(p.Send(sel("displayName")))
+		name = goString(ffi.GetID(p, sel("displayName")))
 	case responds(p, sel("alias")):
-		name = goString(p.Send(sel("alias")))
+		name = goString(ffi.GetID(p, sel("alias")))
 	}
 	return Player{
 		ID:            id,
@@ -262,10 +256,10 @@ func gkTimeScope(scope TimeScope) int {
 
 var gameCenterDelegate = sync.OnceValue(func() objc.ID {
 	var protocols []*objc.Protocol
-	if p := objc.GetProtocol("GKGameCenterControllerDelegate"); p != nil {
+	if p := ffi.GetProtocol("GKGameCenterControllerDelegate"); p != nil {
 		protocols = append(protocols, p)
 	}
-	cls, err := objc.RegisterClass("NsgoGameCenterDelegate", objc.GetClass("NSObject"), protocols, nil, []objc.MethodDef{
+	cls, err := objcblock.RegisterClass("NsgoGameCenterDelegate", ffi.GetClass("NSObject"), protocols, []objc.MethodDef{
 		{
 			Cmd: sel("gameCenterViewControllerDidFinish:"),
 			Fn: func(_ objc.ID, _ objc.SEL, vc objc.ID) {
@@ -274,12 +268,12 @@ var gameCenterDelegate = sync.OnceValue(func() objc.ID {
 		},
 	})
 	if err != nil {
-		cls = objc.GetClass("NsgoGameCenterDelegate")
+		cls = ffi.GetClass("NsgoGameCenterDelegate")
 	}
 	if cls == 0 {
 		return 0
 	}
-	return objc.ID(cls).Send(sel("new"))
+	return ffi.GetID(objc.ID(cls), sel("new"))
 })
 
 // appleAuthCoordinator coalesces concurrent Game Center Authenticate calls so
@@ -378,8 +372,8 @@ func authenticateLocalPlayer(c *appleAuthCoordinator, lp objc.ID, done func(Play
 				}
 				finish(Player{}, ErrUnauthenticated)
 			})
-			lp.Send(sel("setAuthenticateHandler:"), block)
-			block.Release()
+			ffi.SendBlock(lp, sel("setAuthenticateHandler:"), block)
+			ffi.BlockRelease(block)
 			return true
 		},
 	)
@@ -441,8 +435,8 @@ func platformIdentityProof(done func(Proof, error)) {
 			}
 			done(proof, nil)
 		})
-		lp.Send(method, block)
-		block.Release()
+		ffi.SendBlock(lp, method, block)
+		ffi.BlockRelease(block)
 	})
 }
 
@@ -457,41 +451,41 @@ func platformReportAchievement(id string, percent float64, done func(error)) {
 			done(ErrUnauthenticated)
 			return
 		}
-		achCls := objc.GetClass("GKAchievement")
+		achCls := ffi.GetClass("GKAchievement")
 		if achCls == 0 || !responds(objc.ID(achCls), sel("reportAchievements:withCompletionHandler:")) {
 			done(ErrUnavailable)
 			return
 		}
-		alloc := objc.ID(achCls).Send(sel("alloc"))
+		alloc := ffi.GetID(objc.ID(achCls), sel("alloc"))
 		if !responds(alloc, sel("initWithIdentifier:")) {
-			alloc.Send(sel("release"))
+			ffi.Send(alloc, sel("release"))
 			done(ErrUnavailable)
 			return
 		}
 		nsID := newNSString(id)
-		defer nsID.Send(sel("release"))
-		ach := alloc.Send(sel("initWithIdentifier:"), nsID)
+		defer ffi.Send(nsID, sel("release"))
+		ach := ffi.GetIDOfID(alloc, sel("initWithIdentifier:"), nsID)
 		if ach == 0 {
 			done(ErrUnavailable)
 			return
 		}
 		if responds(ach, sel("setPercentComplete:")) {
-			ach.Send(sel("setPercentComplete:"), percent)
+			ffi.SendFloat(ach, sel("setPercentComplete:"), percent)
 		}
 		if percent >= 100 && responds(ach, sel("setShowsCompletionBanner:")) {
-			ach.Send(sel("setShowsCompletionBanner:"), true)
+			ffi.SendBool(ach, sel("setShowsCompletionBanner:"), true)
 		}
-		arr := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), ach)
+		arr := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSArray")), sel("arrayWithObject:"), ach)
 		block := objcblock.New(func(_ objc.Block, err objc.ID) {
-			onMain(func() { ach.Send(sel("release")) })
+			onMain(func() { ffi.Send(ach, sel("release")) })
 			if err != 0 {
 				done(nsError(err))
 				return
 			}
 			done(nil)
 		})
-		objc.ID(achCls).Send(sel("reportAchievements:withCompletionHandler:"), arr, block)
-		block.Release()
+		ffi.SendIDBlock(objc.ID(achCls), sel("reportAchievements:withCompletionHandler:"), arr, block)
+		ffi.BlockRelease(block)
 	})
 }
 
@@ -507,12 +501,12 @@ func platformSubmitScore(leaderboardID string, score int64, done func(error)) {
 			return
 		}
 		nsID := newNSString(leaderboardID)
-		defer nsID.Send(sel("release"))
+		defer ffi.Send(nsID, sel("release"))
 
 		// Prefer the modern iOS 14 / macOS 11 GKLeaderboard submission API.
-		if lbCls := objc.GetClass("GKLeaderboard"); lbCls != 0 &&
+		if lbCls := ffi.GetClass("GKLeaderboard"); lbCls != 0 &&
 			responds(objc.ID(lbCls), sel("submitScore:context:player:leaderboardIDs:completionHandler:")) {
-			ids := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), nsID)
+			ids := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSArray")), sel("arrayWithObject:"), nsID)
 			block := objcblock.New(func(_ objc.Block, err objc.ID) {
 				if err != 0 {
 					done(nsError(err))
@@ -520,43 +514,42 @@ func platformSubmitScore(leaderboardID string, score int64, done func(error)) {
 				}
 				done(nil)
 			})
-			objc.ID(lbCls).Send(sel("submitScore:context:player:leaderboardIDs:completionHandler:"),
-				int(score), uint(0), lp, ids, block)
-			block.Release()
+			ffi.SendIntUintIDIDBlock(objc.ID(lbCls), sel("submitScore:context:player:leaderboardIDs:completionHandler:"), int(score), uint(0), lp, ids, block)
+			ffi.BlockRelease(block)
 			return
 		}
 
 		// Legacy GKScore fallback for older OS versions.
-		scoreCls := objc.GetClass("GKScore")
+		scoreCls := ffi.GetClass("GKScore")
 		if scoreCls == 0 || !responds(objc.ID(scoreCls), sel("reportScores:withCompletionHandler:")) {
 			done(ErrUnavailable)
 			return
 		}
-		alloc := objc.ID(scoreCls).Send(sel("alloc"))
+		alloc := ffi.GetID(objc.ID(scoreCls), sel("alloc"))
 		if !responds(alloc, sel("initWithLeaderboardIdentifier:")) {
-			alloc.Send(sel("release"))
+			ffi.Send(alloc, sel("release"))
 			done(ErrUnavailable)
 			return
 		}
-		gkScore := alloc.Send(sel("initWithLeaderboardIdentifier:"), nsID)
+		gkScore := ffi.GetIDOfID(alloc, sel("initWithLeaderboardIdentifier:"), nsID)
 		if gkScore == 0 {
 			done(ErrUnavailable)
 			return
 		}
 		if responds(gkScore, sel("setValue:")) {
-			gkScore.Send(sel("setValue:"), score)
+			ffi.SendInt(gkScore, sel("setValue:"), int(score))
 		}
-		arr := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), gkScore)
+		arr := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSArray")), sel("arrayWithObject:"), gkScore)
 		block := objcblock.New(func(_ objc.Block, err objc.ID) {
-			onMain(func() { gkScore.Send(sel("release")) })
+			onMain(func() { ffi.Send(gkScore, sel("release")) })
 			if err != 0 {
 				done(nsError(err))
 				return
 			}
 			done(nil)
 		})
-		objc.ID(scoreCls).Send(sel("reportScores:withCompletionHandler:"), arr, block)
-		block.Release()
+		ffi.SendIDBlock(objc.ID(scoreCls), sel("reportScores:withCompletionHandler:"), arr, block)
+		ffi.BlockRelease(block)
 	})
 }
 
@@ -565,32 +558,32 @@ func platformShowAchievements() {
 		if !loadGameKit() || !isAuthenticated(localPlayer()) {
 			return
 		}
-		vcCls := objc.GetClass("GKGameCenterViewController")
+		vcCls := ffi.GetClass("GKGameCenterViewController")
 		if vcCls == 0 {
 			return
 		}
-		alloc := objc.ID(vcCls).Send(sel("alloc"))
+		alloc := ffi.GetID(objc.ID(vcCls), sel("alloc"))
 		var vc objc.ID
 		switch {
 		case responds(alloc, sel("initWithState:")):
-			vc = alloc.Send(sel("initWithState:"), int(gkVCStateAchievements))
+			vc = ffi.GetIDOfInt(alloc, sel("initWithState:"), int(gkVCStateAchievements))
 		case responds(alloc, sel("init")):
-			vc = alloc.Send(sel("init"))
+			vc = ffi.GetID(alloc, sel("init"))
 			if responds(vc, sel("setViewState:")) {
-				vc.Send(sel("setViewState:"), int(gkVCStateAchievements))
+				ffi.SendInt(vc, sel("setViewState:"), int(gkVCStateAchievements))
 			}
 		default:
-			alloc.Send(sel("release"))
+			ffi.Send(alloc, sel("release"))
 			return
 		}
 		if vc == 0 {
 			return
 		}
 		if d := gameCenterDelegate(); d != 0 && responds(vc, sel("setGameCenterDelegate:")) {
-			vc.Send(sel("setGameCenterDelegate:"), d)
+			ffi.SendID(vc, sel("setGameCenterDelegate:"), d)
 		}
 		presentGameCenterVC(vc)
-		vc.Send(sel("release"))
+		ffi.Send(vc, sel("release"))
 	})
 }
 
@@ -599,38 +592,37 @@ func platformShowLeaderboard(leaderboardID string) {
 		if !loadGameKit() || !isAuthenticated(localPlayer()) {
 			return
 		}
-		vcCls := objc.GetClass("GKGameCenterViewController")
+		vcCls := ffi.GetClass("GKGameCenterViewController")
 		if vcCls == 0 {
 			return
 		}
 		nsID := newNSString(leaderboardID)
-		defer nsID.Send(sel("release"))
-		alloc := objc.ID(vcCls).Send(sel("alloc"))
+		defer ffi.Send(nsID, sel("release"))
+		alloc := ffi.GetID(objc.ID(vcCls), sel("alloc"))
 		var vc objc.ID
 		switch {
 		case responds(alloc, sel("initWithLeaderboardID:playerScope:timeScope:")):
-			vc = alloc.Send(sel("initWithLeaderboardID:playerScope:timeScope:"),
-				nsID, int(gkPlayerScopeGlobal), int(gkTimeScopeAllTime))
+			vc = ffi.GetIDOfIDIntInt(alloc, sel("initWithLeaderboardID:playerScope:timeScope:"), nsID, int(gkPlayerScopeGlobal), int(gkTimeScopeAllTime))
 		case responds(alloc, sel("init")):
-			vc = alloc.Send(sel("init"))
+			vc = ffi.GetID(alloc, sel("init"))
 			if responds(vc, sel("setViewState:")) {
-				vc.Send(sel("setViewState:"), int(gkVCStateLeaderboards))
+				ffi.SendInt(vc, sel("setViewState:"), int(gkVCStateLeaderboards))
 			}
 			if responds(vc, sel("setLeaderboardIdentifier:")) {
-				vc.Send(sel("setLeaderboardIdentifier:"), nsID)
+				ffi.SendID(vc, sel("setLeaderboardIdentifier:"), nsID)
 			}
 		default:
-			alloc.Send(sel("release"))
+			ffi.Send(alloc, sel("release"))
 			return
 		}
 		if vc == 0 {
 			return
 		}
 		if d := gameCenterDelegate(); d != 0 && responds(vc, sel("setGameCenterDelegate:")) {
-			vc.Send(sel("setGameCenterDelegate:"), d)
+			ffi.SendID(vc, sel("setGameCenterDelegate:"), d)
 		}
 		presentGameCenterVC(vc)
-		vc.Send(sel("release"))
+		ffi.Send(vc, sel("release"))
 	})
 }
 
@@ -644,24 +636,24 @@ func platformLoadScores(leaderboardID string, scope PlayerScope, timeScope TimeS
 			done(nil, ErrUnauthenticated)
 			return
 		}
-		lbCls := objc.GetClass("GKLeaderboard")
+		lbCls := ffi.GetClass("GKLeaderboard")
 		if lbCls == 0 || !responds(objc.ID(lbCls), sel("loadLeaderboardsWithIDs:completionHandler:")) {
 			done(nil, ErrUnavailable)
 			return
 		}
 		nsID := newNSString(leaderboardID)
-		defer nsID.Send(sel("release"))
-		ids := objc.ID(objc.GetClass("NSArray")).Send(sel("arrayWithObject:"), nsID)
+		defer ffi.Send(nsID, sel("release"))
+		ids := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSArray")), sel("arrayWithObject:"), nsID)
 		loadBlock := objcblock.New(func(_ objc.Block, boards, err objc.ID) {
 			if err != 0 {
 				done(nil, nsError(err))
 				return
 			}
-			if boards == 0 || !responds(boards, sel("count")) || objc.Send[uint](boards, sel("count")) == 0 {
+			if boards == 0 || !responds(boards, sel("count")) || ffi.GetUint(boards, sel("count")) == 0 {
 				done(nil, nil)
 				return
 			}
-			lb := boards.Send(sel("objectAtIndex:"), uint(0))
+			lb := ffi.GetIDOfUint(boards, sel("objectAtIndex:"), uint(0))
 			if !responds(lb, sel("loadEntriesForPlayerScope:timeScope:range:completionHandler:")) {
 				done(nil, ErrUnavailable)
 				return
@@ -675,22 +667,22 @@ func platformLoadScores(leaderboardID string, scope PlayerScope, timeScope TimeS
 					done(nil, nil)
 					return
 				}
-				n := objc.Send[uint](entries, sel("count"))
+				n := ffi.GetUint(entries, sel("count"))
 				out := make([]ScoreEntry, 0, n)
 				for i := range n {
-					e := entries.Send(sel("objectAtIndex:"), i)
+					e := ffi.GetIDOfUint(entries, sel("objectAtIndex:"), i)
 					if e == 0 {
 						continue
 					}
 					entry := ScoreEntry{LeaderboardID: leaderboardID}
 					if responds(e, sel("score")) {
-						entry.Score = int64(objc.Send[int](e, sel("score")))
+						entry.Score = int64(ffi.GetInt(e, sel("score")))
 					}
 					if responds(e, sel("rank")) {
-						entry.Rank = objc.Send[int](e, sel("rank"))
+						entry.Rank = ffi.GetInt(e, sel("rank"))
 					}
 					if responds(e, sel("player")) {
-						p := readPlayer(e.Send(sel("player")))
+						p := readPlayer(ffi.GetID(e, sel("player")))
 						entry.PlayerID = p.ID
 						entry.DisplayName = p.DisplayName
 					}
@@ -698,11 +690,10 @@ func platformLoadScores(leaderboardID string, scope PlayerScope, timeScope TimeS
 				}
 				done(out, nil)
 			})
-			lb.Send(sel("loadEntriesForPlayerScope:timeScope:range:completionHandler:"),
-				gkPlayerScope(scope), gkTimeScope(timeScope), nsRange{Location: 1, Length: uint(limit)}, entriesBlock)
-			entriesBlock.Release()
+			ffi.SendIntIntRangeBlock(lb, sel("loadEntriesForPlayerScope:timeScope:range:completionHandler:"), gkPlayerScope(scope), gkTimeScope(timeScope), nsRange{Location: 1, Length: uint(limit)}, entriesBlock)
+			ffi.BlockRelease(entriesBlock)
 		})
-		objc.ID(lbCls).Send(sel("loadLeaderboardsWithIDs:completionHandler:"), ids, loadBlock)
-		loadBlock.Release()
+		ffi.SendIDBlock(objc.ID(lbCls), sel("loadLeaderboardsWithIDs:completionHandler:"), ids, loadBlock)
+		ffi.BlockRelease(loadBlock)
 	})
 }

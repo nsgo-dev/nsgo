@@ -11,34 +11,26 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/apple"
 )
 
-var (
-	sel                  = objc.RegisterName
-	objcInitWeak         func(location *objc.ID, obj objc.ID) objc.ID
-	objcLoadWeakRetained func(location *objc.ID) objc.ID
-	objcDestroyWeak      func(location *objc.ID)
-)
+var sel = ffi.RegisterName
 
-func class(name string) objc.ID { return objc.ID(objc.GetClass(name)) }
+func class(name string) objc.ID { return objc.ID(ffi.GetClass(name)) }
 
 func TestMain(m *testing.M) {
 	if _, err := purego.Dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
 		panic(err)
 	}
-	runtimeLib, err := purego.Dlopen("/usr/lib/libobjc.A.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		panic(err)
+	if !ffi.LoadObjC() {
+		panic("cannot load the Objective-C runtime")
 	}
-	purego.RegisterLibFunc(&objcInitWeak, runtimeLib, "objc_initWeak")
-	purego.RegisterLibFunc(&objcLoadWeakRetained, runtimeLib, "objc_loadWeakRetained")
-	purego.RegisterLibFunc(&objcDestroyWeak, runtimeLib, "objc_destroyWeak")
 	os.Exit(m.Run())
 }
 
-func isMainThread() bool { return byte(class("NSThread").Send(sel("isMainThread"))) != 0 }
+func isMainThread() bool { return ffi.GetBool(class("NSThread"), sel("isMainThread")) }
 
 // churn moves the calling goroutine's stack and collects garbage several times.
 func churn() {
@@ -59,9 +51,9 @@ func growStack(n int) int {
 }
 
 func TestNewBlockRunsOnAnotherThreadAfterGCAndStackGrowth(t *testing.T) {
-	queue := class("NSOperationQueue").Send(sel("new"))
-	defer queue.Send(sel("release"))
-	queue.Send(sel("setSuspended:"), true)
+	queue := ffi.GetID(class("NSOperationQueue"), sel("new"))
+	defer ffi.Send(queue, sel("release"))
+	ffi.SendBool(queue, sel("setSuspended:"), true)
 	offset := new(int64)
 	*offset = 40
 	ran := make(chan int64, 2)
@@ -73,11 +65,11 @@ func TestNewBlockRunsOnAnotherThreadAfterGCAndStackGrowth(t *testing.T) {
 		}
 		ran <- value
 	}, func() { cleaned <- struct{}{} })
-	apple.WithAutoreleasePool(func() { queue.Send(sel("addOperationWithBlock:"), block) })
+	apple.WithAutoreleasePool(func() { ffi.SendBlock(queue, sel("addOperationWithBlock:"), block) })
 	// The queue copied the block, so only its copy keeps the callback from here on.
-	block.Release()
+	ffi.BlockRelease(block)
 	churn()
-	queue.Send(sel("setSuspended:"), false)
+	ffi.SendBool(queue, sel("setSuspended:"), false)
 	select {
 	case got := <-ran:
 		if got != 42 {
@@ -86,7 +78,7 @@ func TestNewBlockRunsOnAnotherThreadAfterGCAndStackGrowth(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the operation queue did not run the block")
 	}
-	queue.Send(sel("waitUntilAllOperationsAreFinished"))
+	ffi.Send(queue, sel("waitUntilAllOperationsAreFinished"))
 	select {
 	case <-cleaned:
 	case <-time.After(10 * time.Second):
@@ -112,7 +104,7 @@ func TestNewBlockReceivesItsArgumentsFromFoundation(t *testing.T) {
 	offset := new(int64)
 	*offset = 1000
 	block := apple.NewBlock(func(_ objc.Block, number objc.ID, index uint, stop *bool) {
-		value := int64(number.Send(sel("longLongValue")))
+		value := int64(ffi.GetID(number, sel("longLongValue")))
 		mu.Lock()
 		defer mu.Unlock()
 		calls++
@@ -120,15 +112,15 @@ func TestNewBlockReceivesItsArgumentsFromFoundation(t *testing.T) {
 			seen[index] = value + *offset
 		}
 	})
-	defer block.Release()
+	defer ffi.BlockRelease(block)
 	churn()
 	apple.WithAutoreleasePool(func() {
-		numbers := class("NSMutableArray").Send(sel("array"))
+		numbers := ffi.GetID(class("NSMutableArray"), sel("array"))
 		for i := range n {
-			numbers.Send(sel("addObject:"), class("NSNumber").Send(sel("numberWithLongLong:"), int64(i*3)))
+			ffi.SendID(numbers, sel("addObject:"), ffi.GetIDOfInt(class("NSNumber"), sel("numberWithLongLong:"), int(int64(i*3))))
 		}
 		const enumerationConcurrent = 1
-		numbers.Send(sel("enumerateObjectsWithOptions:usingBlock:"), uint(enumerationConcurrent), block)
+		ffi.SendUintBlock(numbers, sel("enumerateObjectsWithOptions:usingBlock:"), uint(enumerationConcurrent), block)
 	})
 	// The enumeration's threads wrote these under mu; only native code orders those writes before this read.
 	mu.Lock()
@@ -145,11 +137,11 @@ func TestNewBlockReceivesItsArgumentsFromFoundation(t *testing.T) {
 
 func TestWithAutoreleasePoolDrainsWhatItAutoreleases(t *testing.T) {
 	alive := func(weak *objc.ID) bool {
-		object := objcLoadWeakRetained(weak)
+		object := ffi.ObjcLoadWeakRetained(weak)
 		if object == 0 {
 			return false
 		}
-		object.Send(sel("release"))
+		ffi.Send(object, sel("release"))
 		return true
 	}
 	done := make(chan string, 1)
@@ -158,13 +150,13 @@ func TestWithAutoreleasePoolDrainsWhatItAutoreleases(t *testing.T) {
 		defer runtime.KeepAlive(weak)
 		inside := false
 		apple.WithAutoreleasePool(func() {
-			object := class("NSObject").Send(sel("new"))
-			objcInitWeak(weak, object)
-			object.Send(sel("autorelease"))
+			object := ffi.GetID(class("NSObject"), sel("new"))
+			ffi.ObjcInitWeak(weak, object)
+			ffi.Send(object, sel("autorelease"))
 			inside = alive(weak)
 		})
 		after := alive(weak)
-		objcDestroyWeak(weak)
+		ffi.ObjcDestroyWeak(weak)
 		switch {
 		case !inside:
 			done <- "the object was released before the pool drained"

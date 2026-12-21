@@ -13,12 +13,12 @@ import (
 
 func TestAppleCMTimeDuration(t *testing.T) {
 	ct := cmTime{Value: 3000, Timescale: 600, Flags: 1}
-	if got := ct.duration(); got != 5*time.Second {
-		t.Fatalf("cmTime.duration() = %v, want 5s", got)
+	if got := cmDuration(ct); got != 5*time.Second {
+		t.Fatalf("cmDuration = %v, want 5s", got)
 	}
 	invalid := cmTime{Value: 100, Timescale: 600, Flags: 0}
-	if got := invalid.duration(); got != 0 {
-		t.Fatalf("invalid cmTime.duration() = %v, want 0", got)
+	if got := cmDuration(invalid); got != 0 {
+		t.Fatalf("invalid cmDuration = %v, want 0", got)
 	}
 }
 

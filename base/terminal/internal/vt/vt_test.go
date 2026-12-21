@@ -12,7 +12,7 @@ import (
 
 // loadLib loads the terminal's libghostty-vt, or the one $NSGO_GHOSTTY_VT
 // names.
-func loadLib(t *testing.T) {
+func loadLib(t testing.TB) {
 	t.Helper()
 	if !Supported {
 		t.Skip("no libghostty-vt here")

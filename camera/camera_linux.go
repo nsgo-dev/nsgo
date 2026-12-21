@@ -19,6 +19,8 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -49,52 +51,6 @@ var linuxCam struct {
 	once   sync.Once
 	gstOK  bool
 	dbusOK bool
-
-	// GStreamer
-	gstInitCheck         func(argc, argv, gerr uintptr) int32
-	gstFactoryFind       func(name *byte) uintptr
-	gstObjectUnref       func(obj uintptr)
-	gstMiniObjectUnref   func(obj uintptr)
-	gstParseLaunch       func(desc *byte, gerr *uintptr) uintptr
-	gstBinGetByName      func(bin uintptr, name *byte) uintptr
-	gstElementSetState   func(el uintptr, state int32) int32
-	gstElementGetBus     func(el uintptr) uintptr
-	gstBusPopFiltered    func(bus uintptr, types uint32) uintptr
-	gstAppSinkTryPull    func(sink uintptr, timeout uint64) uintptr
-	gstAppSinkIsEOS      func(sink uintptr) int32
-	gstSampleGetCaps     func(sample uintptr) uintptr
-	gstSampleGetBuffer   func(sample uintptr) uintptr
-	gstCapsGetStructure  func(caps uintptr, idx uint32) uintptr
-	gstStructureGetInt   func(s uintptr, field *byte, val *int32) int32
-	gstStructureGetStr   func(s uintptr, field *byte) *byte
-	gstBufferGetSize     func(buf uintptr) uintptr
-	gstBufferExtract     func(buf uintptr, offset uintptr, dest unsafe.Pointer, size uintptr) uintptr
-	gErrorFree           func(err uintptr)
-	gObjectUnref         func(obj uintptr)
-	gVariantNewString    func(s *byte) uintptr
-	gVariantNewTuple     func(children *uintptr, n uintptr) uintptr
-	gVariantNewParsed    func(format *byte) uintptr
-	gVariantTakeRef      func(v uintptr) uintptr
-	gVariantUnref        func(v uintptr)
-	gVariantNChildren    func(v uintptr) uintptr
-	gVariantGetChildVal  func(v uintptr, idx uintptr) uintptr
-	gVariantGetVariant   func(v uintptr) uintptr
-	gVariantGetBool      func(v uintptr) int32
-	gVariantGetHandle    func(v uintptr) int32
-	gVariantGetUint32    func(v uintptr) uint32
-	gBusGetSync          func(busType int32, cancellable uintptr, gerr *uintptr) uintptr
-	gDBusCallSync        func(conn uintptr, busName, objPath, iface, method *byte, params, replyType uintptr, flags uint32, timeout int32, cancellable uintptr, gerr *uintptr) uintptr
-	gDBusCallWithFDList  func(conn uintptr, busName, objPath, iface, method *byte, params, replyType uintptr, flags uint32, timeout int32, inFDList uintptr, outFDList *uintptr, cancellable uintptr, gerr *uintptr) uintptr
-	gDBusGetUniqueName   func(conn uintptr) *byte
-	gDBusSignalSubscribe func(conn uintptr, sender, iface, member, objPath, arg0 *byte, flags uint32, cb, userData, destroy uintptr) uint32
-	gDBusSignalUnsub     func(conn uintptr, id uint32)
-	gUnixFDListGet       func(list uintptr, idx int32, gerr *uintptr) int32
-	gMainContextNew      func() uintptr
-	gMainContextUnref    func(ctx uintptr)
-	gMainContextPush     func(ctx uintptr)
-	gMainContextPop      func(ctx uintptr)
-	gMainContextIter     func(ctx uintptr, mayBlock int32) int32
-	gMainContextWakeup   func(ctx uintptr)
 }
 
 func cstr(s string) *byte {
@@ -140,7 +96,7 @@ func loadLinuxCamera() bool {
 		gobjLib, _ := purego.Dlopen("libgobject-2.0.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL)
 		gioLib, _ := purego.Dlopen("libgio-2.0.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL)
 
-		bind := func(fn any, lib uintptr, symName string) bool {
+		bind := func(addr *uintptr, lib uintptr, symName string) bool {
 			if lib == 0 {
 				return false
 			}
@@ -148,42 +104,42 @@ func loadLinuxCamera() bool {
 			if err != nil {
 				return false
 			}
-			purego.RegisterFunc(fn, sym)
+			*addr = sym
 			return true
 		}
 
 		for _, item := range []struct {
-			fn   any
+			addr *uintptr
 			lib  uintptr
 			name string
 		}{
-			{&linuxCam.gstInitCheck, gstLib, "gst_init_check"},
-			{&linuxCam.gstFactoryFind, gstLib, "gst_element_factory_find"},
-			{&linuxCam.gstObjectUnref, gstLib, "gst_object_unref"},
-			{&linuxCam.gstMiniObjectUnref, gstLib, "gst_mini_object_unref"},
-			{&linuxCam.gstParseLaunch, gstLib, "gst_parse_launch"},
-			{&linuxCam.gstBinGetByName, gstLib, "gst_bin_get_by_name"},
-			{&linuxCam.gstElementSetState, gstLib, "gst_element_set_state"},
-			{&linuxCam.gstElementGetBus, gstLib, "gst_element_get_bus"},
-			{&linuxCam.gstBusPopFiltered, gstLib, "gst_bus_pop_filtered"},
-			{&linuxCam.gstSampleGetCaps, gstLib, "gst_sample_get_caps"},
-			{&linuxCam.gstSampleGetBuffer, gstLib, "gst_sample_get_buffer"},
-			{&linuxCam.gstCapsGetStructure, gstLib, "gst_caps_get_structure"},
-			{&linuxCam.gstStructureGetInt, gstLib, "gst_structure_get_int"},
-			{&linuxCam.gstStructureGetStr, gstLib, "gst_structure_get_string"},
-			{&linuxCam.gstBufferGetSize, gstLib, "gst_buffer_get_size"},
-			{&linuxCam.gstBufferExtract, gstLib, "gst_buffer_extract"},
-			{&linuxCam.gstAppSinkTryPull, gstAppLib, "gst_app_sink_try_pull_sample"},
-			{&linuxCam.gstAppSinkIsEOS, gstAppLib, "gst_app_sink_is_eos"},
+			{&ffi.Sym.GstInitCheck, gstLib, "gst_init_check"},
+			{&ffi.Sym.GstElementFactoryFind, gstLib, "gst_element_factory_find"},
+			{&ffi.Sym.GstObjectUnref, gstLib, "gst_object_unref"},
+			{&ffi.Sym.GstMiniObjectUnref, gstLib, "gst_mini_object_unref"},
+			{&ffi.Sym.GstParseLaunch, gstLib, "gst_parse_launch"},
+			{&ffi.Sym.GstBinGetByName, gstLib, "gst_bin_get_by_name"},
+			{&ffi.Sym.GstElementSetState, gstLib, "gst_element_set_state"},
+			{&ffi.Sym.GstElementGetBus, gstLib, "gst_element_get_bus"},
+			{&ffi.Sym.GstBusPopFiltered, gstLib, "gst_bus_pop_filtered"},
+			{&ffi.Sym.GstSampleGetCaps, gstLib, "gst_sample_get_caps"},
+			{&ffi.Sym.GstSampleGetBuffer, gstLib, "gst_sample_get_buffer"},
+			{&ffi.Sym.GstCapsGetStructure, gstLib, "gst_caps_get_structure"},
+			{&ffi.Sym.GstStructureGetInt, gstLib, "gst_structure_get_int"},
+			{&ffi.Sym.GstStructureGetString, gstLib, "gst_structure_get_string"},
+			{&ffi.Sym.GstBufferGetSize, gstLib, "gst_buffer_get_size"},
+			{&ffi.Sym.GstBufferExtract, gstLib, "gst_buffer_extract"},
+			{&ffi.Sym.GstAppSinkTryPullSample, gstAppLib, "gst_app_sink_try_pull_sample"},
+			{&ffi.Sym.GstAppSinkIsEos, gstAppLib, "gst_app_sink_is_eos"},
 		} {
-			if !bind(item.fn, item.lib, item.name) {
+			if !bind(item.addr, item.lib, item.name) {
 				return
 			}
 		}
 		if glibLib != 0 {
-			bind(&linuxCam.gErrorFree, glibLib, "g_error_free")
+			bind(&ffi.Sym.GErrorFree, glibLib, "g_error_free")
 		}
-		if linuxCam.gstInitCheck(0, 0, 0) == 0 {
+		if ffi.GstInitCheck(0, 0, nil) == 0 {
 			return
 		}
 		linuxCam.gstOK = true
@@ -192,37 +148,37 @@ func loadLinuxCamera() bool {
 		if glibLib != 0 && gobjLib != 0 && gioLib != 0 {
 			dbusAll := true
 			for _, item := range []struct {
-				fn   any
+				addr *uintptr
 				lib  uintptr
 				name string
 			}{
-				{&linuxCam.gObjectUnref, gobjLib, "g_object_unref"},
-				{&linuxCam.gVariantNewString, glibLib, "g_variant_new_string"},
-				{&linuxCam.gVariantNewTuple, glibLib, "g_variant_new_tuple"},
-				{&linuxCam.gVariantNewParsed, glibLib, "g_variant_new_parsed"},
-				{&linuxCam.gVariantTakeRef, glibLib, "g_variant_take_ref"},
-				{&linuxCam.gVariantUnref, glibLib, "g_variant_unref"},
-				{&linuxCam.gVariantNChildren, glibLib, "g_variant_n_children"},
-				{&linuxCam.gVariantGetChildVal, glibLib, "g_variant_get_child_value"},
-				{&linuxCam.gVariantGetVariant, glibLib, "g_variant_get_variant"},
-				{&linuxCam.gVariantGetBool, glibLib, "g_variant_get_boolean"},
-				{&linuxCam.gVariantGetHandle, glibLib, "g_variant_get_handle"},
-				{&linuxCam.gVariantGetUint32, glibLib, "g_variant_get_uint32"},
-				{&linuxCam.gMainContextNew, glibLib, "g_main_context_new"},
-				{&linuxCam.gMainContextUnref, glibLib, "g_main_context_unref"},
-				{&linuxCam.gMainContextPush, glibLib, "g_main_context_push_thread_default"},
-				{&linuxCam.gMainContextPop, glibLib, "g_main_context_pop_thread_default"},
-				{&linuxCam.gMainContextIter, glibLib, "g_main_context_iteration"},
-				{&linuxCam.gMainContextWakeup, glibLib, "g_main_context_wakeup"},
-				{&linuxCam.gBusGetSync, gioLib, "g_bus_get_sync"},
-				{&linuxCam.gDBusCallSync, gioLib, "g_dbus_connection_call_sync"},
-				{&linuxCam.gDBusCallWithFDList, gioLib, "g_dbus_connection_call_with_unix_fd_list_sync"},
-				{&linuxCam.gDBusGetUniqueName, gioLib, "g_dbus_connection_get_unique_name"},
-				{&linuxCam.gDBusSignalSubscribe, gioLib, "g_dbus_connection_signal_subscribe"},
-				{&linuxCam.gDBusSignalUnsub, gioLib, "g_dbus_connection_signal_unsubscribe"},
-				{&linuxCam.gUnixFDListGet, gioLib, "g_unix_fd_list_get"},
+				{&ffi.Sym.GObjectUnref, gobjLib, "g_object_unref"},
+				{&ffi.Sym.GVariantNewString, glibLib, "g_variant_new_string"},
+				{&ffi.Sym.GVariantNewTuple, glibLib, "g_variant_new_tuple"},
+				{&ffi.Sym.GVariantNewParsed, glibLib, "g_variant_new_parsed"},
+				{&ffi.Sym.GVariantTakeRef, glibLib, "g_variant_take_ref"},
+				{&ffi.Sym.GVariantUnref, glibLib, "g_variant_unref"},
+				{&ffi.Sym.GVariantNChildren, glibLib, "g_variant_n_children"},
+				{&ffi.Sym.GVariantGetChildValue, glibLib, "g_variant_get_child_value"},
+				{&ffi.Sym.GVariantGetVariant, glibLib, "g_variant_get_variant"},
+				{&ffi.Sym.GVariantGetBoolean, glibLib, "g_variant_get_boolean"},
+				{&ffi.Sym.GVariantGetHandle, glibLib, "g_variant_get_handle"},
+				{&ffi.Sym.GVariantGetUint32, glibLib, "g_variant_get_uint32"},
+				{&ffi.Sym.GMainContextNew, glibLib, "g_main_context_new"},
+				{&ffi.Sym.GMainContextUnref, glibLib, "g_main_context_unref"},
+				{&ffi.Sym.GMainContextPushThreadDefault, glibLib, "g_main_context_push_thread_default"},
+				{&ffi.Sym.GMainContextPopThreadDefault, glibLib, "g_main_context_pop_thread_default"},
+				{&ffi.Sym.GMainContextIteration, glibLib, "g_main_context_iteration"},
+				{&ffi.Sym.GMainContextWakeup, glibLib, "g_main_context_wakeup"},
+				{&ffi.Sym.GBusGetSync, gioLib, "g_bus_get_sync"},
+				{&ffi.Sym.GDbusConnectionCallSync, gioLib, "g_dbus_connection_call_sync"},
+				{&ffi.Sym.GDbusConnectionCallWithUnixFdListSync, gioLib, "g_dbus_connection_call_with_unix_fd_list_sync"},
+				{&ffi.Sym.GDbusConnectionGetUniqueName, gioLib, "g_dbus_connection_get_unique_name"},
+				{&ffi.Sym.GDbusConnectionSignalSubscribe, gioLib, "g_dbus_connection_signal_subscribe"},
+				{&ffi.Sym.GDbusConnectionSignalUnsubscribe, gioLib, "g_dbus_connection_signal_unsubscribe"},
+				{&ffi.Sym.GUnixFdListGet, gioLib, "g_unix_fd_list_get"},
 			} {
-				if !bind(item.fn, item.lib, item.name) {
+				if !bind(item.addr, item.lib, item.name) {
 					dbusAll = false
 					break
 				}
@@ -237,11 +193,11 @@ func gstHasFeature(name string) bool {
 	if !loadLinuxCamera() {
 		return false
 	}
-	f := linuxCam.gstFactoryFind(cstr(name))
+	f := ffi.GstElementFactoryFind(cstr(name))
 	if f == 0 {
 		return false
 	}
-	linuxCam.gstObjectUnref(f)
+	ffi.GstObjectUnref(f)
 	return true
 }
 
@@ -266,9 +222,9 @@ func linuxSessionBus() uintptr {
 	}
 	const gBusTypeSession = 2
 	var gerr uintptr
-	bus := linuxCam.gBusGetSync(gBusTypeSession, 0, &gerr)
-	if gerr != 0 && linuxCam.gErrorFree != nil {
-		linuxCam.gErrorFree(gerr)
+	bus := ffi.GBusGetSync(gBusTypeSession, 0, &gerr)
+	if gerr != 0 && ffi.Sym.GErrorFree != 0 {
+		ffi.GErrorFree(gerr)
 	}
 	return bus
 }
@@ -278,36 +234,36 @@ func portalCameraPresent(bus uintptr) bool {
 		return false
 	}
 	args := [2]uintptr{
-		linuxCam.gVariantTakeRef(linuxCam.gVariantNewString(cstr(linuxCameraIface))),
-		linuxCam.gVariantTakeRef(linuxCam.gVariantNewString(cstr("IsCameraPresent"))),
+		ffi.GVariantTakeRef(ffi.GVariantNewString(cstr(linuxCameraIface))),
+		ffi.GVariantTakeRef(ffi.GVariantNewString(cstr("IsCameraPresent"))),
 	}
-	defer linuxCam.gVariantUnref(args[0])
-	defer linuxCam.gVariantUnref(args[1])
-	params := linuxCam.gVariantNewTuple(&args[0], 2)
+	defer ffi.GVariantUnref(args[0])
+	defer ffi.GVariantUnref(args[1])
+	params := ffi.GVariantNewTuple(&args[0], 2)
 	var gerr uintptr
-	reply := linuxCam.gDBusCallSync(bus, cstr(linuxPortalDest), cstr(linuxPortalPath),
+	reply := ffi.GDbusConnectionCallSync(bus, cstr(linuxPortalDest), cstr(linuxPortalPath),
 		cstr(linuxDBusProps), cstr("Get"), params, 0, 0, 250, 0, &gerr)
 	if gerr != 0 {
-		if linuxCam.gErrorFree != nil {
-			linuxCam.gErrorFree(gerr)
+		if ffi.Sym.GErrorFree != 0 {
+			ffi.GErrorFree(gerr)
 		}
 		return false
 	}
 	if reply == 0 {
 		return false
 	}
-	defer linuxCam.gVariantUnref(reply)
-	if linuxCam.gVariantNChildren(reply) < 1 {
+	defer ffi.GVariantUnref(reply)
+	if ffi.GVariantNChildren(reply) < 1 {
 		return false
 	}
-	outer := linuxCam.gVariantGetChildVal(reply, 0)
-	defer linuxCam.gVariantUnref(outer)
-	inner := linuxCam.gVariantGetVariant(outer)
+	outer := ffi.GVariantGetChildValue(reply, 0)
+	defer ffi.GVariantUnref(outer)
+	inner := ffi.GVariantGetVariant(outer)
 	if inner == 0 {
 		return false
 	}
-	defer linuxCam.gVariantUnref(inner)
-	return linuxCam.gVariantGetBool(inner) != 0
+	defer ffi.GVariantUnref(inner)
+	return ffi.GVariantGetBoolean(inner) != 0
 }
 
 // discoverV4L2Devices enumerates Linux video capture devices from /sys/class/video4linux.
@@ -409,7 +365,7 @@ func platformDevices(done func([]Device, error)) {
 						Default: true,
 					}}
 				}
-				linuxCam.gObjectUnref(bus)
+				ffi.GObjectUnref(bus)
 			}
 		}
 		done(devs, nil)
@@ -433,7 +389,7 @@ type portalWait struct {
 
 func registerPortalCallback() uintptr {
 	portalCBOnce.Do(func() {
-		portalRespCB = purego.NewCallback(func(_, _, _, _, _, params, data uintptr) {
+		portalRespCB = ffi.CameraPortalResponse(func(_, _, _, _, _, params, data uintptr) {
 			portalWaitMu.Lock()
 			w := portalWaiters[data]
 			portalWaitMu.Unlock()
@@ -441,15 +397,15 @@ func registerPortalCallback() uintptr {
 				return
 			}
 			var code uint32 = 2
-			if params != 0 && linuxCam.gVariantNChildren(params) >= 1 {
-				child := linuxCam.gVariantGetChildVal(params, 0)
-				code = linuxCam.gVariantGetUint32(child)
-				linuxCam.gVariantUnref(child)
+			if params != 0 && ffi.GVariantNChildren(params) >= 1 {
+				child := ffi.GVariantGetChildValue(params, 0)
+				code = ffi.GVariantGetUint32(child)
+				ffi.GVariantUnref(child)
 			}
 			w.code = code
 			w.done.Store(true)
 			if w.ctx != 0 {
-				linuxCam.gMainContextWakeup(w.ctx)
+				ffi.GMainContextWakeup(w.ctx)
 			}
 		})
 	})
@@ -464,7 +420,7 @@ func openPortalPipeWireFD(stopped *atomic.Bool) (int32, error) {
 	if bus == 0 {
 		return -1, errors.New("camera: D-Bus session bus is unavailable")
 	}
-	defer linuxCam.gObjectUnref(bus)
+	defer ffi.GObjectUnref(bus)
 
 	// Fast path: OpenPipeWireRemote works immediately if permission was already granted.
 	if fd, err := callOpenPipeWireRemote(bus); fd >= 0 {
@@ -473,7 +429,8 @@ func openPortalPipeWireFD(stopped *atomic.Bool) (int32, error) {
 		// Fall through to AccessCamera to prompt or confirm denial.
 	}
 
-	unique := goCString(linuxCam.gDBusGetUniqueName(bus))
+	uniqueAddr := ffi.GDbusConnectionGetUniqueName(bus)
+	unique := goCString(*(**byte)(unsafe.Pointer(&uniqueAddr)))
 	if unique == "" {
 		return -1, errors.New("camera: D-Bus unique name unavailable")
 	}
@@ -484,10 +441,10 @@ func openPortalPipeWireFD(stopped *atomic.Bool) (int32, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	ctx := linuxCam.gMainContextNew()
-	defer linuxCam.gMainContextUnref(ctx)
-	linuxCam.gMainContextPush(ctx)
-	defer linuxCam.gMainContextPop(ctx)
+	ctx := ffi.GMainContextNew()
+	defer ffi.GMainContextUnref(ctx)
+	ffi.GMainContextPushThreadDefault(ctx)
+	defer ffi.GMainContextPopThreadDefault(ctx)
 
 	cb := registerPortalCallback()
 	wait := &portalWait{ctx: ctx}
@@ -501,36 +458,36 @@ func openPortalPipeWireFD(stopped *atomic.Bool) (int32, error) {
 		portalWaitMu.Unlock()
 	}()
 
-	sub := linuxCam.gDBusSignalSubscribe(bus, cstr(linuxPortalDest), cstr(linuxRequestIface),
+	sub := ffi.GDbusConnectionSignalSubscribe(bus, cstr(linuxPortalDest), cstr(linuxRequestIface),
 		cstr("Response"), cstr(reqPath), nil, 0, cb, key, 0)
 	if sub == 0 {
 		return -1, errors.New("camera: failed to subscribe to portal response")
 	}
-	defer linuxCam.gDBusSignalUnsub(bus, sub)
+	defer ffi.GDbusConnectionSignalUnsubscribe(bus, sub)
 
-	opts := linuxCam.gVariantNewParsed(cstr(fmt.Sprintf("{'handle_token': <'%s'>}", token)))
+	opts := ffi.GVariantNewParsed(cstr(fmt.Sprintf("{'handle_token': <'%s'>}", token)))
 	if opts == 0 {
 		return -1, errors.New("camera: failed to construct portal options")
 	}
-	args := [1]uintptr{linuxCam.gVariantTakeRef(opts)}
-	defer linuxCam.gVariantUnref(args[0])
-	params := linuxCam.gVariantNewTuple(&args[0], 1)
+	args := [1]uintptr{ffi.GVariantTakeRef(opts)}
+	defer ffi.GVariantUnref(args[0])
+	params := ffi.GVariantNewTuple(&args[0], 1)
 	var gerr uintptr
-	reply := linuxCam.gDBusCallSync(bus, cstr(linuxPortalDest), cstr(linuxPortalPath),
+	reply := ffi.GDbusConnectionCallSync(bus, cstr(linuxPortalDest), cstr(linuxPortalPath),
 		cstr(linuxCameraIface), cstr("AccessCamera"), params, 0, 0, 10_000, 0, &gerr)
 	if gerr != 0 {
-		if linuxCam.gErrorFree != nil {
-			linuxCam.gErrorFree(gerr)
+		if ffi.Sym.GErrorFree != 0 {
+			ffi.GErrorFree(gerr)
 		}
 		return -1, errors.New("camera: AccessCamera portal call failed")
 	}
 	if reply != 0 {
-		linuxCam.gVariantUnref(reply)
+		ffi.GVariantUnref(reply)
 	}
 
 	deadline := time.Now().Add(2 * time.Minute)
 	for !wait.done.Load() && !stopped.Load() && time.Now().Before(deadline) {
-		linuxCam.gMainContextIter(ctx, 0)
+		ffi.GMainContextIteration(ctx, 0)
 		if !wait.done.Load() {
 			time.Sleep(10 * time.Millisecond)
 		}
@@ -552,47 +509,47 @@ func openPortalPipeWireFD(stopped *atomic.Bool) (int32, error) {
 }
 
 func callOpenPipeWireRemote(bus uintptr) (int32, error) {
-	opts := linuxCam.gVariantNewParsed(cstr("@a{sv} {}"))
+	opts := ffi.GVariantNewParsed(cstr("@a{sv} {}"))
 	if opts == 0 {
 		return -1, errors.New("camera: failed to build portal options")
 	}
-	args := [1]uintptr{linuxCam.gVariantTakeRef(opts)}
-	defer linuxCam.gVariantUnref(args[0])
-	params := linuxCam.gVariantNewTuple(&args[0], 1)
+	args := [1]uintptr{ffi.GVariantTakeRef(opts)}
+	defer ffi.GVariantUnref(args[0])
+	params := ffi.GVariantNewTuple(&args[0], 1)
 	var outFDList, gerr uintptr
-	reply := linuxCam.gDBusCallWithFDList(bus, cstr(linuxPortalDest), cstr(linuxPortalPath),
+	reply := ffi.GDbusConnectionCallWithUnixFdListSync(bus, cstr(linuxPortalDest), cstr(linuxPortalPath),
 		cstr(linuxCameraIface), cstr("OpenPipeWireRemote"), params, 0, 0, 5_000, 0, &outFDList, 0, &gerr)
 	if gerr != 0 {
-		if linuxCam.gErrorFree != nil {
-			linuxCam.gErrorFree(gerr)
+		if ffi.Sym.GErrorFree != 0 {
+			ffi.GErrorFree(gerr)
 		}
 		if outFDList != 0 {
-			linuxCam.gObjectUnref(outFDList)
+			ffi.GObjectUnref(outFDList)
 		}
 		return -1, ErrDenied
 	}
 	if reply == 0 {
 		if outFDList != 0 {
-			linuxCam.gObjectUnref(outFDList)
+			ffi.GObjectUnref(outFDList)
 		}
 		return -1, errors.New("camera: OpenPipeWireRemote returned no reply")
 	}
-	defer linuxCam.gVariantUnref(reply)
+	defer ffi.GVariantUnref(reply)
 	if outFDList == 0 {
 		return -1, errors.New("camera: OpenPipeWireRemote returned no file descriptor")
 	}
-	defer linuxCam.gObjectUnref(outFDList)
-	if linuxCam.gVariantNChildren(reply) < 1 {
+	defer ffi.GObjectUnref(outFDList)
+	if ffi.GVariantNChildren(reply) < 1 {
 		return -1, errors.New("camera: empty OpenPipeWireRemote reply")
 	}
-	child := linuxCam.gVariantGetChildVal(reply, 0)
-	defer linuxCam.gVariantUnref(child)
-	idx := linuxCam.gVariantGetHandle(child)
+	child := ffi.GVariantGetChildValue(reply, 0)
+	defer ffi.GVariantUnref(child)
+	idx := ffi.GVariantGetHandle(child)
 	var fdErr uintptr
-	fd := linuxCam.gUnixFDListGet(outFDList, idx, &fdErr)
+	fd := ffi.GUnixFdListGet(outFDList, idx, &fdErr)
 	if fdErr != 0 {
-		if linuxCam.gErrorFree != nil {
-			linuxCam.gErrorFree(fdErr)
+		if ffi.Sym.GErrorFree != 0 {
+			ffi.GErrorFree(fdErr)
 		}
 		return -1, errors.New("camera: failed to extract PipeWire file descriptor")
 	}
@@ -707,36 +664,36 @@ func runLinuxCameraStream(o Options, stopped *atomic.Bool, onFrame func(Frame)) 
 
 	desc, outFmt := buildLinuxPipelineDesc(source, o)
 	var gerr uintptr
-	pipeline := linuxCam.gstParseLaunch(cstr(desc), &gerr)
+	pipeline := ffi.GstParseLaunch(cstr(desc), &gerr)
 	if gerr != 0 {
-		if linuxCam.gErrorFree != nil {
-			linuxCam.gErrorFree(gerr)
+		if ffi.Sym.GErrorFree != 0 {
+			ffi.GErrorFree(gerr)
 		}
 		if pipeline != 0 {
-			linuxCam.gstObjectUnref(pipeline)
+			ffi.GstObjectUnref(pipeline)
 		}
 		return errors.New("camera: failed to start GStreamer pipeline")
 	}
 	if pipeline == 0 {
 		return errors.New("camera: failed to create GStreamer pipeline")
 	}
-	sink := linuxCam.gstBinGetByName(pipeline, cstr("sink"))
+	sink := ffi.GstBinGetByName(pipeline, cstr("sink"))
 	if sink == 0 {
-		linuxCam.gstObjectUnref(pipeline)
+		ffi.GstObjectUnref(pipeline)
 		return errors.New("camera: GStreamer appsink missing")
 	}
-	bus := linuxCam.gstElementGetBus(pipeline)
+	bus := ffi.GstElementGetBus(pipeline)
 
 	defer func() {
-		linuxCam.gstElementSetState(pipeline, gstStateNull)
+		ffi.GstElementSetState(pipeline, gstStateNull)
 		if bus != 0 {
-			linuxCam.gstObjectUnref(bus)
+			ffi.GstObjectUnref(bus)
 		}
-		linuxCam.gstObjectUnref(sink)
-		linuxCam.gstObjectUnref(pipeline)
+		ffi.GstObjectUnref(sink)
+		ffi.GstObjectUnref(pipeline)
 	}()
 
-	if linuxCam.gstElementSetState(pipeline, gstStatePlaying) == gstStateChangeFailure {
+	if ffi.GstElementSetState(pipeline, gstStatePlaying) == gstStateChangeFailure {
 		return errors.New("camera: GStreamer pipeline failed to start")
 	}
 	startTime := time.Now()
@@ -744,20 +701,20 @@ func runLinuxCameraStream(o Options, stopped *atomic.Bool, onFrame func(Frame)) 
 
 	for !stopped.Load() {
 		if bus != 0 {
-			if msg := linuxCam.gstBusPopFiltered(bus, gstMessageError|gstMessageEOS); msg != 0 {
-				linuxCam.gstMiniObjectUnref(msg)
+			if msg := ffi.GstBusPopFiltered(bus, gstMessageError|gstMessageEOS); msg != 0 {
+				ffi.GstMiniObjectUnref(msg)
 				return ErrInterrupted
 			}
 		}
-		sample := linuxCam.gstAppSinkTryPull(sink, linuxPullTimeoutNS)
+		sample := ffi.GstAppSinkTryPullSample(sink, linuxPullTimeoutNS)
 		if sample == 0 {
-			if linuxCam.gstAppSinkIsEOS(sink) != 0 {
+			if ffi.GstAppSinkIsEos(sink) != 0 {
 				return ErrInterrupted
 			}
 			continue
 		}
 		f, ok := extractLinuxGSTSample(sample, outFmt, time.Since(startTime), mirrored)
-		linuxCam.gstMiniObjectUnref(sample)
+		ffi.GstMiniObjectUnref(sample)
 		if !ok {
 			continue
 		}
@@ -772,20 +729,20 @@ func runLinuxCameraStream(o Options, stopped *atomic.Bool, onFrame func(Frame)) 
 }
 
 func extractLinuxGSTSample(sample uintptr, fallbackFmt PixelFormat, ts time.Duration, mirrored bool) (Frame, bool) {
-	caps := linuxCam.gstSampleGetCaps(sample)
+	caps := ffi.GstSampleGetCaps(sample)
 	if caps == 0 {
 		return Frame{}, false
 	}
-	st := linuxCam.gstCapsGetStructure(caps, 0)
+	st := ffi.GstCapsGetStructure(caps, 0)
 	if st == 0 {
 		return Frame{}, false
 	}
 	var w, h int32
-	if linuxCam.gstStructureGetInt(st, cstr("width"), &w) == 0 || linuxCam.gstStructureGetInt(st, cstr("height"), &h) == 0 || w <= 0 || h <= 0 {
+	if ffi.GstStructureGetInt(st, cstr("width"), &w) == 0 || ffi.GstStructureGetInt(st, cstr("height"), &h) == 0 || w <= 0 || h <= 0 {
 		return Frame{}, false
 	}
 	format := fallbackFmt
-	if fmtName := goCString(linuxCam.gstStructureGetStr(st, cstr("format"))); fmtName != "" {
+	if fmtName := goCString(ffi.GstStructureGetString(st, cstr("format"))); fmtName != "" {
 		switch fmtName {
 		case "BGRA":
 			format = FormatBGRA
@@ -797,11 +754,11 @@ func extractLinuxGSTSample(sample uintptr, fallbackFmt PixelFormat, ts time.Dura
 			format = FormatI420
 		}
 	}
-	buf := linuxCam.gstSampleGetBuffer(sample)
+	buf := ffi.GstSampleGetBuffer(sample)
 	if buf == 0 {
 		return Frame{}, false
 	}
-	size := int(linuxCam.gstBufferGetSize(buf))
+	size := int(ffi.GstBufferGetSize(buf))
 	width, height := int(w), int(h)
 	var need int
 	var planes []Plane
@@ -824,7 +781,7 @@ func extractLinuxGSTSample(sample uintptr, fallbackFmt PixelFormat, ts time.Dura
 		return Frame{}, false
 	}
 	data := make([]byte, need)
-	if int(linuxCam.gstBufferExtract(buf, 0, unsafe.Pointer(&data[0]), uintptr(need))) < need {
+	if int(ffi.GstBufferExtract(buf, 0, unsafe.Pointer(&data[0]), uintptr(need))) < need {
 		return Frame{}, false
 	}
 	return Frame{

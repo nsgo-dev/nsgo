@@ -11,6 +11,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func TestWindowsShellLoadsGeneratedIndex(t *testing.T) {
@@ -25,7 +27,7 @@ func TestWindowsShellLoadsGeneratedIndex(t *testing.T) {
 	}
 	source, _ := syscall.UTF16PtrFromString("@{" + file + "?ms-resource://NSGoFixture/Resources/AppDisplayName}")
 	result := make([]uint16, 512)
-	hr, _, _ := syscall.NewLazyDLL("shlwapi.dll").NewProc("SHLoadIndirectString").Call(uintptr(unsafe.Pointer(source)), uintptr(unsafe.Pointer(&result[0])), uintptr(len(result)), 0)
+	hr := nativeCall(syscall.NewLazyDLL("shlwapi.dll").NewProc("SHLoadIndirectString").Addr(), uintptr(unsafe.Pointer(source)), uintptr(unsafe.Pointer(&result[0])), uintptr(len(result)), 0)
 	if int32(hr) < 0 {
 		t.Fatalf("SHLoadIndirectString: HRESULT=%08x", uint32(hr))
 	}
@@ -91,9 +93,9 @@ func TestWindowsMRMSelectsLanguageAndScale(t *testing.T) {
 			t.Fatalf("%s HRESULT=%08x", name, uint32(hr))
 		}
 	}
-	hr, _, _ := syscall.NewLazyDLL("ole32.dll").NewProc("CoInitializeEx").Call(0, 0)
+	hr := nativeCall(syscall.NewLazyDLL("ole32.dll").NewProc("CoInitializeEx").Addr(), 0, 0)
 	check("CoInitializeEx", hr)
-	defer syscall.NewLazyDLL("ole32.dll").NewProc("CoUninitialize").Call()
+	defer nativeCall(syscall.NewLazyDLL("ole32.dll").NewProc("CoUninitialize").Addr())
 	text := func(value string) *uint16 {
 		p, err := syscall.UTF16PtrFromString(value)
 		if err != nil {
@@ -117,26 +119,26 @@ func TestWindowsMRMSelectsLanguageAndScale(t *testing.T) {
 		t.Fatal(err)
 	}
 	var manager, context uintptr
-	hr, _, _ = proc("MrmCreateResourceManager").Call(uintptr(unsafe.Pointer(text(file))), uintptr(unsafe.Pointer(&manager)))
+	hr = nativeCall(proc("MrmCreateResourceManager").Addr(), uintptr(unsafe.Pointer(text(file))), uintptr(unsafe.Pointer(&manager)))
 	check("MrmCreateResourceManager", hr)
-	defer proc("MrmDestroyResourceManager").Call(manager)
-	hr, _, _ = proc("MrmCreateResourceContext").Call(manager, uintptr(unsafe.Pointer(&context)))
+	defer nativeCall(proc("MrmDestroyResourceManager").Addr(), manager)
+	hr = nativeCall(proc("MrmCreateResourceContext").Addr(), manager, uintptr(unsafe.Pointer(&context)))
 	check("MrmCreateResourceContext", hr)
-	defer proc("MrmDestroyResourceContext").Call(context)
+	defer nativeCall(proc("MrmDestroyResourceContext").Addr(), context)
 	load := func(id string) string {
 		t.Helper()
 		var value *uint16
-		hr, _, _ := proc("MrmLoadStringResource").Call(manager, context, 0, uintptr(unsafe.Pointer(text(id))), uintptr(unsafe.Pointer(&value)))
+		hr := nativeCall(proc("MrmLoadStringResource").Addr(), manager, context, 0, uintptr(unsafe.Pointer(text(id))), uintptr(unsafe.Pointer(&value)))
 		check("MrmLoadStringResource", hr)
 		if value == nil {
 			t.Fatal("MRT returned nil text")
 		}
-		defer proc("MrmFreeResource").Call(uintptr(unsafe.Pointer(value)))
+		defer nativeCall(proc("MrmFreeResource").Addr(), uintptr(unsafe.Pointer(value)))
 		return windows.UTF16PtrToString(value)
 	}
 	set := func(key, value string) {
 		t.Helper()
-		hr, _, _ := proc("MrmSetQualifier").Call(context, uintptr(unsafe.Pointer(text(key))), uintptr(unsafe.Pointer(text(value))))
+		hr := nativeCall(proc("MrmSetQualifier").Addr(), context, uintptr(unsafe.Pointer(text(key))), uintptr(unsafe.Pointer(text(value))))
 		check("MrmSetQualifier", hr)
 	}
 	for _, v := range []struct{ lang, want string }{{"en-US", "Fixture App"}, {"zh-CN", "测试应用 🧪"}, {"ja-JP", "Fixture App"}} {
@@ -161,3 +163,9 @@ func TestWindowsMRMSelectsLanguageAndScale(t *testing.T) {
 		}
 	}
 }
+
+// nativeCall calls fn, found at run time, through c0, keeping the Go
+// memory its pointer arguments point to alive through the call.
+//
+//go:uintptrescapes
+func nativeCall(fn uintptr, args ...uintptr) uintptr { return ffi.Call(fn, args...) }

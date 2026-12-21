@@ -5,11 +5,8 @@ import (
 	"strings"
 	"syscall"
 	"unsafe"
-)
 
-var (
-	procSHGetKnownFolderPath = syscall.NewLazyDLL("shell32.dll").NewProc("SHGetKnownFolderPath")
-	procCoTaskMemFree        = syscall.NewLazyDLL("ole32.dll").NewProc("CoTaskMemFree")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func path(id string) string {
@@ -18,9 +15,9 @@ func path(id string) string {
 		return ""
 	}
 	var p *uint16
-	hr, _, _ := procSHGetKnownFolderPath.Call(uintptr(unsafe.Pointer(&folder)), 0, 0, uintptr(unsafe.Pointer(&p)))
+	hr := ffi.SHGetKnownFolderPath(unsafe.Pointer(&folder), 0, 0, &p)
 	if p != nil {
-		defer procCoTaskMemFree.Call(uintptr(unsafe.Pointer(p)))
+		defer ffi.CoTaskMemFree(unsafe.Pointer(p))
 	}
 	if int32(hr) < 0 || p == nil {
 		return ""

@@ -226,6 +226,7 @@ type glibSymbols struct {
 	GVariantNewInt32                      uintptr // g_variant_new_int32
 	GVariantNewInt64                      uintptr // g_variant_new_int64
 	GVariantNewObjectPath                 uintptr // g_variant_new_object_path
+	GVariantNewParsed                     uintptr // g_variant_new_parsed
 	GVariantNewString                     uintptr // g_variant_new_string
 	GVariantNewTuple                      uintptr // g_variant_new_tuple
 	GVariantNewUint16                     uintptr // g_variant_new_uint16
@@ -626,6 +627,8 @@ type glibCalls interface {
 	GVariantNewInt64(v int64) uintptr
 	//c0:fn Sym.GVariantNewObjectPath
 	GVariantNewObjectPath(path *byte) uintptr
+	//c0:fn Sym.GVariantNewParsed
+	GVariantNewParsed(format *byte) uintptr
 	//c0:fn Sym.GVariantNewString
 	GVariantNewString(a0 *byte) uintptr
 	//c0:fn Sym.GVariantNewTuple

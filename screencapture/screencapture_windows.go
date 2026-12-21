@@ -18,49 +18,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
-)
-
-var (
-	winUser32   = syscall.NewLazyDLL("user32.dll")
-	winShcore   = syscall.NewLazyDLL("shcore.dll")
-	winDwmapi   = syscall.NewLazyDLL("dwmapi.dll")
-	winKernel32 = syscall.NewLazyDLL("kernel32.dll")
-	winOle32    = syscall.NewLazyDLL("ole32.dll")
-	winCombase  = syscall.NewLazyDLL("combase.dll")
-	winD3D11    = syscall.NewLazyDLL("d3d11.dll")
-
-	procEnumDisplayMonitors      = winUser32.NewProc("EnumDisplayMonitors")
-	procGetMonitorInfoW          = winUser32.NewProc("GetMonitorInfoW")
-	procMonitorFromWindow        = winUser32.NewProc("MonitorFromWindow")
-	procEnumDisplayDevicesW      = winUser32.NewProc("EnumDisplayDevicesW")
-	procEnumWindows              = winUser32.NewProc("EnumWindows")
-	procIsWindow                 = winUser32.NewProc("IsWindow")
-	procIsWindowVisible          = winUser32.NewProc("IsWindowVisible")
-	procIsIconic                 = winUser32.NewProc("IsIconic")
-	procGetWindowTextLengthW     = winUser32.NewProc("GetWindowTextLengthW")
-	procGetWindowTextW           = winUser32.NewProc("GetWindowTextW")
-	procGetWindowThreadProcessID = winUser32.NewProc("GetWindowThreadProcessId")
-	procGetWindowRect            = winUser32.NewProc("GetWindowRect")
-	procGetWindowLongW           = winUser32.NewProc("GetWindowLongW")
-	procGetShellWindow           = winUser32.NewProc("GetShellWindow")
-	procGetActiveWindow          = winUser32.NewProc("GetActiveWindow")
-	procGetForegroundWindow      = winUser32.NewProc("GetForegroundWindow")
-
-	procGetDpiForMonitor           = winShcore.NewProc("GetDpiForMonitor")
-	procDwmGetWindowAttribute      = winDwmapi.NewProc("DwmGetWindowAttribute")
-	procOpenProcess                = winKernel32.NewProc("OpenProcess")
-	procQueryFullProcessImageNameW = winKernel32.NewProc("QueryFullProcessImageNameW")
-	procCloseHandle                = winKernel32.NewProc("CloseHandle")
-
-	procCoIncrementMTAUsage    = winOle32.NewProc("CoIncrementMTAUsage")
-	procRoInitialize           = winCombase.NewProc("RoInitialize")
-	procRoGetActivationFactory = winCombase.NewProc("RoGetActivationFactory")
-	procRoActivateInstance     = winCombase.NewProc("RoActivateInstance")
-	procWindowsCreateString    = winCombase.NewProc("WindowsCreateString")
-	procWindowsDeleteString    = winCombase.NewProc("WindowsDeleteString")
-
-	procD3D11CreateDevice      = winD3D11.NewProc("D3D11CreateDevice")
-	procCreateWinRTDirect3DDev = winD3D11.NewProc("CreateDirect3D11DeviceFromDXGIDevice")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 type winGUID struct {
@@ -174,8 +132,7 @@ type winCOM struct{ vtbl *[128]uintptr }
 func (o *winCOM) call(method int, args ...uintptr) uintptr {
 	var buf [12]uintptr
 	all := append(buf[:0], uintptr(unsafe.Pointer(o)))
-	r, _, _ := syscall.SyscallN(o.vtbl[method], append(all, args...)...)
-	return r
+	return ffi.Call(o.vtbl[method], append(all, args...)...)
 }
 
 func (o *winCOM) release() {
@@ -210,13 +167,13 @@ func winHString(s string) uintptr {
 		return 0
 	}
 	var h uintptr
-	procWindowsCreateString.Call(uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)), uintptr(unsafe.Pointer(&h)))
+	ffi.WindowsCreateString(&u[0], uintptr(len(u)), &h)
 	return h
 }
 
 func winDeleteHString(h uintptr) {
 	if h != 0 {
-		procWindowsDeleteString.Call(h)
+		ffi.WindowsDeleteString(h)
 	}
 }
 
@@ -224,7 +181,7 @@ func winActivationFactory(name string, iid *winGUID) *winCOM {
 	h := winHString(name)
 	defer winDeleteHString(h)
 	var f *winCOM
-	if hr, _, _ := procRoGetActivationFactory.Call(h, uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&f))); winFailed(hr) {
+	if hr := ffi.RoGetActivationFactory(h, unsafe.Pointer(iid), unsafe.Pointer(&f)); winFailed(hr) {
 		return nil
 	}
 	return f
@@ -234,7 +191,7 @@ func winActivateInstance(name string) (*winCOM, uintptr) {
 	h := winHString(name)
 	defer winDeleteHString(h)
 	var inst *winCOM
-	hr, _, _ := procRoActivateInstance.Call(h, uintptr(unsafe.Pointer(&inst)))
+	hr := ffi.RoActivateInstance(h, unsafe.Pointer(&inst))
 	if winFailed(hr) {
 		return nil, hr
 	}
@@ -263,16 +220,16 @@ var winMTA struct {
 
 func ensureWinMTA() bool {
 	winMTA.once.Do(func() {
-		if err := procCoIncrementMTAUsage.Find(); err == nil {
-			hr, _, _ := procCoIncrementMTAUsage.Call(uintptr(unsafe.Pointer(&winMTA.cookie)))
+		if err := ffi.ProcCoIncrementMTAUsage.Find(); err == nil {
+			hr := ffi.CoIncrementMTAUsage(&winMTA.cookie)
 			if !winFailed(hr) {
 				winMTA.ok = true
 				return
 			}
 		}
-		if err := procRoInitialize.Find(); err == nil {
+		if err := ffi.ProcRoInitialize.Find(); err == nil {
 			const roInitMultiThreaded = 1
-			hr, _, _ := procRoInitialize.Call(roInitMultiThreaded)
+			hr := ffi.RoInitialize(roInitMultiThreaded)
 			// S_OK, S_FALSE, or RPC_E_CHANGED_MODE all mean COM/WinRT is initialized.
 			if !winFailed(hr) || uint32(hr) == 0x80010106 {
 				winMTA.ok = true
@@ -292,7 +249,7 @@ func winWGCSupported() bool {
 		if !ensureWinMTA() {
 			return
 		}
-		if err := procCreateWinRTDirect3DDev.Find(); err != nil {
+		if err := ffi.ProcCreateDirect3D11DeviceFromDXGIDevice.Find(); err != nil {
 			return
 		}
 		statics := winActivationFactory("Windows.Graphics.Capture.GraphicsCaptureSession", &iidWinCaptureStatics)
@@ -315,7 +272,7 @@ func winWGCSupported() bool {
 }
 
 // Agile WinRT event handler COM object using a single package-level vtable so
-// Go's finite syscall.NewCallback pool is never exhausted across sessions.
+// its callbacks are made once, however many sessions run.
 type winEventHandler struct {
 	vtbl   *[4]uintptr
 	refs   int32
@@ -325,10 +282,14 @@ type winEventHandler struct {
 
 var (
 	winEventVtbl = [4]uintptr{
-		syscall.NewCallback(winEventQueryInterface),
-		syscall.NewCallback(winEventAddRef),
-		syscall.NewCallback(winEventRelease),
-		syscall.NewCallback(winEventInvoke),
+		ffi.ScreenCaptureEventQueryInterface(func(h, iid unsafe.Pointer, out *unsafe.Pointer) uintptr {
+			return winEventQueryInterface((*winEventHandler)(h), (*winGUID)(iid), out)
+		}),
+		ffi.ScreenCaptureEventAddRef(func(h unsafe.Pointer) uintptr { return winEventAddRef((*winEventHandler)(h)) }),
+		ffi.ScreenCaptureEventRelease(func(h unsafe.Pointer) uintptr { return winEventRelease((*winEventHandler)(h)) }),
+		ffi.ScreenCaptureEventInvoke(func(h unsafe.Pointer, sender, args uintptr) uintptr {
+			return winEventInvoke((*winEventHandler)(h), sender, args)
+		}),
 	}
 	winEventHandlersMu sync.Mutex
 	winEventHandlers   = map[*winEventHandler]struct{}{}
@@ -422,10 +383,10 @@ var winMonitorsState struct {
 	list []winFoundMonitor
 }
 
-var winMonitorEnumCB = syscall.NewCallback(func(mon, _, _, _ uintptr) uintptr {
+var winMonitorEnumCB = ffi.ScreenCaptureMonitorFound(func(mon, _, _, _ uintptr) uintptr {
 	var info winMonitorInfoEx
 	info.Size = uint32(unsafe.Sizeof(info))
-	if ok, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&info))); ok != 0 {
+	if ok := ffi.GetMonitorInfoW(mon, unsafe.Pointer(&info)); ok != 0 {
 		winMonitorsState.list = append(winMonitorsState.list, winFoundMonitor{handle: mon, info: info})
 	}
 	return 1
@@ -441,7 +402,7 @@ func winMonitorID(handle uintptr, device [32]uint16) DisplayID {
 func winMonitorFriendlyName(device [32]uint16, fallback string) string {
 	var dd winDisplayDeviceW
 	dd.Size = uint32(unsafe.Sizeof(dd))
-	if ok, _, _ := procEnumDisplayDevicesW.Call(uintptr(unsafe.Pointer(&device[0])), 0, uintptr(unsafe.Pointer(&dd)), 0); ok != 0 {
+	if ok := ffi.EnumDisplayDevicesW(&device[0], 0, unsafe.Pointer(&dd), 0); ok != 0 {
 		if s := strings.TrimSpace(syscall.UTF16ToString(dd.DeviceString[:])); s != "" {
 			return s
 		}
@@ -452,7 +413,7 @@ func winMonitorFriendlyName(device [32]uint16, fallback string) string {
 func enumerateWinDisplays() []winDisplayEntry {
 	winMonitorsState.mu.Lock()
 	winMonitorsState.list = nil
-	procEnumDisplayMonitors.Call(0, 0, winMonitorEnumCB, 0)
+	ffi.EnumDisplayMonitors(0, 0, winMonitorEnumCB, 0)
 	raw := winMonitorsState.list
 	winMonitorsState.list = nil
 	winMonitorsState.mu.Unlock()
@@ -461,12 +422,12 @@ func enumerateWinDisplays() []winDisplayEntry {
 		return nil
 	}
 	scales := make([]float64, len(raw))
-	hasDPI := procGetDpiForMonitor.Find() == nil
+	hasDPI := ffi.ProcGetDpiForMonitor.Find() == nil
 	for i, m := range raw {
 		scales[i] = 1
 		if hasDPI {
 			var dpiX, dpiY uint32
-			if r, _, _ := procGetDpiForMonitor.Call(m.handle, 0, uintptr(unsafe.Pointer(&dpiX)), uintptr(unsafe.Pointer(&dpiY))); r == 0 && dpiX > 0 {
+			if r := ffi.GetDpiForMonitor(m.handle, 0, &dpiX, &dpiY); r == 0 && dpiX > 0 {
 				scales[i] = float64(dpiX) / 96.0
 			}
 		}
@@ -548,32 +509,32 @@ var winWindowsState struct {
 	list     []Window
 }
 
-var winWindowEnumCB = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+var winWindowEnumCB = ffi.ScreenCaptureWindowFound(func(hwnd, _ uintptr) uintptr {
 	if hwnd == 0 || hwnd == winWindowsState.shell {
 		return 1
 	}
-	if vis, _, _ := procIsWindowVisible.Call(hwnd); vis == 0 {
+	if vis := ffi.IsWindowVisible(hwnd); vis == 0 {
 		return 1
 	}
-	exStyle, _, _ := procGetWindowLongW.Call(hwnd, winGWLExStyle)
+	exStyle := ffi.GetWindowLongPtrW(hwnd, winGWLExStyle)
 	if exStyle&winWSExToolWindow != 0 {
 		return 1
 	}
-	if procDwmGetWindowAttribute.Find() == nil {
+	if ffi.ProcDwmGetWindowAttribute.Find() == nil {
 		var cloaked uint32
-		if hr, _, _ := procDwmGetWindowAttribute.Call(hwnd, winDWMCloaked, uintptr(unsafe.Pointer(&cloaked)), unsafe.Sizeof(cloaked)); !winFailed(hr) && cloaked != 0 {
+		if hr := ffi.DwmGetWindowAttribute(hwnd, winDWMCloaked, unsafe.Pointer(&cloaked), unsafe.Sizeof(cloaked)); !winFailed(hr) && cloaked != 0 {
 			return 1
 		}
 	}
 	var rect winRect
 	gotRect := false
-	if procDwmGetWindowAttribute.Find() == nil {
-		if hr, _, _ := procDwmGetWindowAttribute.Call(hwnd, winDWMExtFrameBounds, uintptr(unsafe.Pointer(&rect)), unsafe.Sizeof(rect)); !winFailed(hr) {
+	if ffi.ProcDwmGetWindowAttribute.Find() == nil {
+		if hr := ffi.DwmGetWindowAttribute(hwnd, winDWMExtFrameBounds, unsafe.Pointer(&rect), unsafe.Sizeof(rect)); !winFailed(hr) {
 			gotRect = true
 		}
 	}
 	if !gotRect {
-		if ok, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rect))); ok == 0 {
+		if ok, _ := ffi.GetWindowRect(hwnd, unsafe.Pointer(&rect)); ok == 0 {
 			return 1
 		}
 	}
@@ -582,14 +543,14 @@ var winWindowEnumCB = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
 	}
 	title := winWindowTitle(hwnd)
 	var pid uint32
-	procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	ffi.GetWindowThreadProcessId(hwnd, &pid)
 	appName := winProcessName(pid)
 	if title == "" && appName == "" {
 		return 1
 	}
-	mon, _, _ := procMonitorFromWindow.Call(hwnd, winMonitorDefaultNear)
+	mon := ffi.MonitorFromWindow(hwnd, winMonitorDefaultNear)
 	frame, _ := winRectToLogical(rect, mon, winWindowsState.displays)
-	iconic, _, _ := procIsIconic.Call(hwnd)
+	iconic := ffi.IsIconic(hwnd)
 	winWindowsState.list = append(winWindowsState.list, Window{
 		ID:       WindowID(hwnd),
 		Title:    title,
@@ -602,12 +563,12 @@ var winWindowEnumCB = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
 })
 
 func winWindowTitle(hwnd uintptr) string {
-	n, _, _ := procGetWindowTextLengthW.Call(hwnd)
+	n := ffi.GetWindowTextLengthW(hwnd)
 	if n == 0 {
 		return ""
 	}
 	buf := make([]uint16, n+1)
-	copied, _, _ := procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+	copied := ffi.GetWindowTextW(hwnd, &buf[0], uintptr(len(buf)))
 	if copied == 0 {
 		return ""
 	}
@@ -618,14 +579,14 @@ func winProcessName(pid uint32) string {
 	if pid == 0 {
 		return ""
 	}
-	h, _, _ := procOpenProcess.Call(winProcQueryLimited, 0, uintptr(pid))
+	h, _ := ffi.OpenProcess(winProcQueryLimited, 0, uintptr(pid))
 	if h == 0 {
 		return ""
 	}
-	defer procCloseHandle.Call(h)
+	defer ffi.CloseHandle(h)
 	buf := make([]uint16, 512)
 	size := uint32(len(buf))
-	if ok, _, _ := procQueryFullProcessImageNameW.Call(h, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size))); ok == 0 || size == 0 {
+	if ok := ffi.QueryFullProcessImageNameW(h, 0, &buf[0], &size); ok == 0 || size == 0 {
 		return ""
 	}
 	base := filepath.Base(syscall.UTF16ToString(buf[:size]))
@@ -658,12 +619,12 @@ func platformWindows(done func([]Window, error)) {
 	}
 	go func() {
 		displays := enumerateWinDisplays()
-		shell, _, _ := procGetShellWindow.Call()
+		shell := ffi.GetShellWindow()
 		winWindowsState.mu.Lock()
 		winWindowsState.shell = shell
 		winWindowsState.displays = displays
 		winWindowsState.list = nil
-		procEnumWindows.Call(winWindowEnumCB, 0)
+		ffi.EnumWindows(winWindowEnumCB, 0)
 		out := winWindowsState.list
 		winWindowsState.list = nil
 		winWindowsState.displays = nil
@@ -704,12 +665,12 @@ func platformFrames(o Options, frame func(Frame), done func(error)) (stop func()
 
 		if o.Window != 0 {
 			hwnd := uintptr(o.Window)
-			if ok, _, _ := procIsWindow.Call(hwnd); ok == 0 {
+			if ok := ffi.IsWindow(hwnd); ok == 0 {
 				done(fmt.Errorf("%w: window %d", ErrNotFound, o.Window))
 				return
 			}
 			displays := enumerateWinDisplays()
-			mon, _, _ := procMonitorFromWindow.Call(hwnd, winMonitorDefaultNear)
+			mon := ffi.MonitorFromWindow(hwnd, winMonitorDefaultNear)
 			for _, d := range displays {
 				if d.handle == mon {
 					targetScale = d.scale
@@ -764,10 +725,10 @@ func platformPickFrames(cx *core.Scope, o PickOptions, frame func(Frame), done f
 		})
 	}
 	if ownerHWND == 0 {
-		ownerHWND, _, _ = procGetActiveWindow.Call()
+		ownerHWND = ffi.GetActiveWindow()
 	}
 	if ownerHWND == 0 {
-		ownerHWND, _, _ = procGetForegroundWindow.Call()
+		ownerHWND = ffi.GetForegroundWindow()
 	}
 
 	stopCh := make(chan struct{})
@@ -876,11 +837,7 @@ type winTexture2DDesc struct {
 func createWinD3D11Device() (*winCOM, error) {
 	for _, driverType := range []uintptr{wgcD3DDriverHardware, wgcD3DDriverWARP} {
 		var dev *winCOM
-		hr, _, _ := procD3D11CreateDevice.Call(
-			0, driverType, 0, wgcD3DCreateBGRADevice,
-			0, 0, wgcD3DSDKVersion,
-			uintptr(unsafe.Pointer(&dev)), 0, 0,
-		)
+		hr := ffi.D3D11CreateDevice(0, driverType, 0, wgcD3DCreateBGRADevice, 0, 0, wgcD3DSDKVersion, unsafe.Pointer(&dev), 0, 0)
 		if !winFailed(hr) && dev != nil {
 			return dev, nil
 		}
@@ -949,7 +906,7 @@ func runWinCaptureSession(
 	defer dxgi.release()
 
 	var winrtDev *winCOM
-	if hr, _, _ := procCreateWinRTDirect3DDev.Call(dxgi.ptr(), uintptr(unsafe.Pointer(&winrtDev))); winFailed(hr) || winrtDev == nil {
+	if hr := ffi.CreateDirect3D11DeviceFromDXGIDevice(dxgi.ptr(), unsafe.Pointer(&winrtDev)); winFailed(hr) || winrtDev == nil {
 		done(winHRError("CreateDirect3D11DeviceFromDXGIDevice", hr))
 		return
 	}

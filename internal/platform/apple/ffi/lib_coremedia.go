@@ -37,6 +37,10 @@ type coreMediaLeaves interface {
 	CMTimebaseCreateWithSourceClock(a0 uintptr, a1 uintptr, a2 *uintptr) int32
 	//c0:fn symCMTimebaseGetTime
 	CMTimebaseGetTime(a0 uintptr) CMTime
+	//c0:fn symCMSampleBufferGetPresentationTimeStamp
+	CMSampleBufferGetPresentationTimeStamp(a0 uintptr) CMTime
+	//c0:fn symCMVideoFormatDescriptionGetDimensions
+	CMVideoFormatDescriptionGetDimensions(a0 uintptr) int64
 }
 
 var (
@@ -49,6 +53,8 @@ var (
 	symCMTimebaseSetRate                            uintptr
 	symCMTimebaseSetTime                            uintptr
 	symCMVideoFormatDescriptionCreateForImageBuffer uintptr
+	symCMSampleBufferGetPresentationTimeStamp       uintptr
+	symCMVideoFormatDescriptionGetDimensions        uintptr
 )
 
 func init() {
@@ -61,4 +67,6 @@ func init() {
 	coreMediaLib.bind(&symCMTimebaseSetRate, "CMTimebaseSetRate")
 	coreMediaLib.bind(&symCMTimebaseSetTime, "CMTimebaseSetTime")
 	coreMediaLib.bind(&symCMVideoFormatDescriptionCreateForImageBuffer, "CMVideoFormatDescriptionCreateForImageBuffer")
+	coreMediaLib.bind(&symCMSampleBufferGetPresentationTimeStamp, "CMSampleBufferGetPresentationTimeStamp")
+	coreMediaLib.bind(&symCMVideoFormatDescriptionGetDimensions, "CMVideoFormatDescriptionGetDimensions")
 }

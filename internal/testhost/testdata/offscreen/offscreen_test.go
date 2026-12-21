@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	_ "github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
@@ -46,22 +47,22 @@ func TestOffscreenPress(t *testing.T) {
 func checkHidden(t *testing.T) {
 	t.Helper()
 	apple.OnMainSync(func() {
-		app := objc.ID(apple.Class("NSApplication")).Send(apple.Sel("sharedApplication"))
+		app := ffi.GetID(objc.ID(apple.Class("NSApplication")), apple.Sel("sharedApplication"))
 		const accessory = 1
-		if objc.Send[int](app, apple.Sel("activationPolicy")) != accessory {
+		if ffi.GetInt(app, apple.Sel("activationPolicy")) != accessory {
 			t.Error("offscreen host can appear in the Dock")
 		}
-		if objc.Send[bool](app, apple.Sel("isActive")) || app.Send(apple.Sel("keyWindow")) != 0 {
+		if ffi.GetBool(app, apple.Sel("isActive")) || ffi.GetID(app, apple.Sel("keyWindow")) != 0 {
 			t.Error("offscreen host took focus")
 		}
-		windows := app.Send(apple.Sel("windows"))
+		windows := ffi.GetID(app, apple.Sel("windows"))
 		found := false
-		for i := range objc.Send[uint](windows, apple.Sel("count")) {
-			w := windows.Send(apple.Sel("objectAtIndex:"), i)
-			if objc.Send[bool](w, apple.Sel("isVisible")) {
+		for i := range ffi.GetUint(windows, apple.Sel("count")) {
+			w := ffi.GetIDOfUint(windows, apple.Sel("objectAtIndex:"), i)
+			if ffi.GetBool(w, apple.Sel("isVisible")) {
 				t.Error("offscreen host showed a window")
 			}
-			if objc.Send[bool](w, apple.Sel("isKindOfClass:"), apple.Class("NsgoWindow")) {
+			if ffi.GetBoolOfClass(w, apple.Sel("isKindOfClass:"), apple.Class("NsgoWindow")) {
 				found = true
 			}
 		}

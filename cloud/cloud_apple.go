@@ -17,6 +17,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -54,13 +55,13 @@ func initApple() {
 			return
 		}
 		appleLib = lib
-		selAlloc = objc.RegisterName("alloc")
-		selInit = objc.RegisterName("init")
-		selRetain = objc.RegisterName("retain")
-		selRelease = objc.RegisterName("release")
-		selDrain = objc.RegisterName("drain")
-		selCount = objc.RegisterName("count")
-		selObjectAtIdx = objc.RegisterName("objectAtIndex:")
+		selAlloc = ffi.RegisterName("alloc")
+		selInit = ffi.RegisterName("init")
+		selRetain = ffi.RegisterName("retain")
+		selRelease = ffi.RegisterName("release")
+		selDrain = ffi.RegisterName("drain")
+		selCount = ffi.RegisterName("count")
+		selObjectAtIdx = ffi.RegisterName("objectAtIndex:")
 
 		kvDidChangeNotification = foundationConst(lib, "NSUbiquitousKeyValueStoreDidChangeExternallyNotification")
 		kvChangeReasonKey = foundationConst(lib, "NSUbiquitousKeyValueStoreChangeReasonKey")
@@ -84,30 +85,30 @@ func foundationConst(lib uintptr, name string) objc.ID {
 	return objc.ID(**(**uintptr)(unsafe.Pointer(&addr)))
 }
 
-func sel(name string) objc.SEL { return objc.RegisterName(name) }
+func sel(name string) objc.SEL { return ffi.RegisterName(name) }
 
 func withAutoreleasePool(fn func()) {
 	initApple()
-	cls := objc.GetClass("NSAutoreleasePool")
+	cls := ffi.GetClass("NSAutoreleasePool")
 	if cls == 0 {
 		fn()
 		return
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	pool := objc.ID(cls).Send(selAlloc).Send(selInit)
-	defer pool.Send(selDrain)
+	pool := ffi.GetID(ffi.GetID(objc.ID(cls), selAlloc), selInit)
+	defer ffi.Send(pool, selDrain)
 	fn()
 }
 
 func newNSString(s string) objc.ID {
-	cls := objc.ID(objc.GetClass("NSString"))
+	cls := objc.ID(ffi.GetClass("NSString"))
 	if len(s) == 0 {
-		return cls.Send(selAlloc).Send(selInit)
+		return ffi.GetID(ffi.GetID(cls, selAlloc), selInit)
 	}
 	b := []byte(s)
 	const nsUTF8StringEncoding = uint(4)
-	ns := cls.Send(selAlloc).Send(sel("initWithBytes:length:encoding:"), unsafe.Pointer(&b[0]), uint(len(b)), nsUTF8StringEncoding)
+	ns := ffi.GetIDOfPtrUintUint(ffi.GetID(cls, selAlloc), sel("initWithBytes:length:encoding:"), unsafe.Pointer(&b[0]), uint(len(b)), nsUTF8StringEncoding)
 	runtime.KeepAlive(b)
 	return ns
 }
@@ -116,7 +117,7 @@ func goString(ns objc.ID) string {
 	if ns == 0 {
 		return ""
 	}
-	p := objc.Send[*byte](ns, sel("UTF8String"))
+	p := (*byte)(ffi.GetPtr(ns, sel("UTF8String")))
 	if p == nil {
 		return ""
 	}
@@ -128,11 +129,11 @@ func goString(ns objc.ID) string {
 }
 
 func newNSData(b []byte) objc.ID {
-	cls := objc.ID(objc.GetClass("NSData"))
+	cls := objc.ID(ffi.GetClass("NSData"))
 	if len(b) == 0 {
-		return cls.Send(selAlloc).Send(selInit)
+		return ffi.GetID(ffi.GetID(cls, selAlloc), selInit)
 	}
-	d := cls.Send(selAlloc).Send(sel("initWithBytes:length:"), unsafe.Pointer(&b[0]), uint(len(b)))
+	d := ffi.GetIDOfPtrUint(ffi.GetID(cls, selAlloc), sel("initWithBytes:length:"), unsafe.Pointer(&b[0]), uint(len(b)))
 	runtime.KeepAlive(b)
 	return d
 }
@@ -141,11 +142,11 @@ func goBytes(data objc.ID) []byte {
 	if data == 0 {
 		return nil
 	}
-	n := objc.Send[uint](data, sel("length"))
+	n := ffi.GetUint(data, sel("length"))
 	if n == 0 {
 		return []byte{}
 	}
-	p := objc.Send[*byte](data, sel("bytes"))
+	p := (*byte)(ffi.GetPtr(data, sel("bytes")))
 	if p == nil {
 		return []byte{}
 	}
@@ -158,7 +159,7 @@ func nsDateToTime(date objc.ID) time.Time {
 	if date == 0 {
 		return time.Time{}
 	}
-	secs := objc.Send[float64](date, sel("timeIntervalSince1970"))
+	secs := ffi.GetFloat(date, sel("timeIntervalSince1970"))
 	return time.UnixMicro(int64(secs * 1e6)).UTC()
 }
 
@@ -166,7 +167,7 @@ func nsError(errID objc.ID) error {
 	if errID == 0 {
 		return nil
 	}
-	desc := goString(errID.Send(sel("localizedDescription")))
+	desc := goString(ffi.GetID(errID, sel("localizedDescription")))
 	if desc == "" {
 		return errors.New("cloud: Foundation error")
 	}
@@ -175,26 +176,26 @@ func nsError(errID objc.ID) error {
 
 func appleCloudAvailable() bool {
 	initApple()
-	fmClass := objc.GetClass("NSFileManager")
+	fmClass := ffi.GetClass("NSFileManager")
 	if fmClass == 0 {
 		return false
 	}
-	fm := objc.ID(fmClass).Send(sel("defaultManager"))
+	fm := ffi.GetID(objc.ID(fmClass), sel("defaultManager"))
 	if fm == 0 {
 		return false
 	}
-	return fm.Send(sel("ubiquityIdentityToken")) != 0
+	return ffi.GetID(fm, sel("ubiquityIdentityToken")) != 0
 }
 
 func kvDefaultStore() (objc.ID, error) {
 	if !appleCloudAvailable() {
 		return 0, ErrUnavailable
 	}
-	cls := objc.GetClass("NSUbiquitousKeyValueStore")
+	cls := ffi.GetClass("NSUbiquitousKeyValueStore")
 	if cls == 0 {
 		return 0, ErrUnavailable
 	}
-	store := objc.ID(cls).Send(sel("defaultStore"))
+	store := ffi.GetID(objc.ID(cls), sel("defaultStore"))
 	if store == 0 {
 		return 0, ErrUnavailable
 	}
@@ -209,21 +210,21 @@ func platformGet(key string) (val []byte, err error) {
 			return
 		}
 		k := newNSString(key)
-		defer k.Send(selRelease)
-		if data := store.Send(sel("dataForKey:"), k); data != 0 {
+		defer ffi.Send(k, selRelease)
+		if data := ffi.GetIDOfID(store, sel("dataForKey:"), k); data != 0 {
 			val = goBytes(data)
 			return
 		}
-		if str := store.Send(sel("stringForKey:"), k); str != 0 {
+		if str := ffi.GetIDOfID(store, sel("stringForKey:"), k); str != 0 {
 			val = []byte(goString(str))
 			return
 		}
-		obj := store.Send(sel("objectForKey:"), k)
+		obj := ffi.GetIDOfID(store, sel("objectForKey:"), k)
 		if obj == 0 {
 			err = ErrNotFound
 			return
 		}
-		val = []byte(goString(obj.Send(sel("description"))))
+		val = []byte(goString(ffi.GetID(obj, sel("description"))))
 	})
 	return val, err
 }
@@ -236,11 +237,11 @@ func platformSet(key string, value []byte) (err error) {
 			return
 		}
 		k := newNSString(key)
-		defer k.Send(selRelease)
+		defer ffi.Send(k, selRelease)
 		d := newNSData(value)
-		defer d.Send(selRelease)
-		store.Send(sel("setObject:forKey:"), d, k)
-		if !objc.Send[bool](store, sel("synchronize")) {
+		defer ffi.Send(d, selRelease)
+		ffi.SendIDID(store, sel("setObject:forKey:"), d, k)
+		if !ffi.GetBool(store, sel("synchronize")) {
 			err = ErrUnavailable
 		}
 	})
@@ -255,9 +256,9 @@ func platformDelete(key string) (err error) {
 			return
 		}
 		k := newNSString(key)
-		defer k.Send(selRelease)
-		store.Send(sel("removeObjectForKey:"), k)
-		if !objc.Send[bool](store, sel("synchronize")) {
+		defer ffi.Send(k, selRelease)
+		ffi.SendID(store, sel("removeObjectForKey:"), k)
+		if !ffi.GetBool(store, sel("synchronize")) {
 			err = ErrUnavailable
 		}
 	})
@@ -271,16 +272,16 @@ func platformKeys() (keys []string, err error) {
 			err = e
 			return
 		}
-		dict := store.Send(sel("dictionaryRepresentation"))
+		dict := ffi.GetID(store, sel("dictionaryRepresentation"))
 		if dict == 0 {
 			keys = []string{}
 			return
 		}
-		allKeys := dict.Send(sel("allKeys"))
-		n := objc.Send[uint](allKeys, selCount)
+		allKeys := ffi.GetID(dict, sel("allKeys"))
+		n := ffi.GetUint(allKeys, selCount)
 		keys = make([]string, 0, n)
 		for i := range n {
-			item := allKeys.Send(selObjectAtIdx, i)
+			item := ffi.GetIDOfUint(allKeys, selObjectAtIdx, i)
 			keys = append(keys, goString(item))
 		}
 		slices.Sort(keys)
@@ -292,21 +293,21 @@ func ubiquityDocumentsDir() (string, error) {
 	if !appleCloudAvailable() {
 		return "", ErrUnavailable
 	}
-	fm := objc.ID(objc.GetClass("NSFileManager")).Send(sel("defaultManager"))
+	fm := ffi.GetID(objc.ID(ffi.GetClass("NSFileManager")), sel("defaultManager"))
 	if fm == 0 {
 		return "", ErrUnavailable
 	}
-	rootURL := fm.Send(sel("URLForUbiquityContainerIdentifier:"), objc.ID(0))
+	rootURL := ffi.GetIDOfID(fm, sel("URLForUbiquityContainerIdentifier:"), objc.ID(0))
 	if rootURL == 0 {
 		return "", ErrUnavailable
 	}
 	docsName := newNSString("Documents")
-	defer docsName.Send(selRelease)
-	docsURL := rootURL.Send(sel("URLByAppendingPathComponent:isDirectory:"), docsName, true)
+	defer ffi.Send(docsName, selRelease)
+	docsURL := ffi.GetIDOfIDBool(rootURL, sel("URLByAppendingPathComponent:isDirectory:"), docsName, true)
 	if docsURL == 0 {
 		return "", ErrUnavailable
 	}
-	docsPath := goString(docsURL.Send(sel("path")))
+	docsPath := goString(ffi.GetID(docsURL, sel("path")))
 	if docsPath == "" {
 		return "", ErrUnavailable
 	}
@@ -318,13 +319,13 @@ func ubiquityDocumentsDir() (string, error) {
 
 func fileURLForPath(p string) objc.ID {
 	ns := newNSString(p)
-	defer ns.Send(selRelease)
-	return objc.ID(objc.GetClass("NSURL")).Send(sel("fileURLWithPath:"), ns)
+	defer ffi.Send(ns, selRelease)
+	return ffi.GetIDOfID(objc.ID(ffi.GetClass("NSURL")), sel("fileURLWithPath:"), ns)
 }
 
 // checkAppleFileConflict inspects NSFileVersion.unresolvedConflictVersionsOfItemAtURL: for fullPath. If unresolved conflicts exist, it notifies registered OnConflict handlers and returns a *ConflictError.
 func checkAppleFileConflict(name, fullPath string) *ConflictError {
-	verCls := objc.GetClass("NSFileVersion")
+	verCls := ffi.GetClass("NSFileVersion")
 	if verCls == 0 {
 		return nil
 	}
@@ -332,11 +333,11 @@ func checkAppleFileConflict(name, fullPath string) *ConflictError {
 	if url == 0 {
 		return nil
 	}
-	conflicts := objc.ID(verCls).Send(sel("unresolvedConflictVersionsOfItemAtURL:"), url)
+	conflicts := ffi.GetIDOfID(objc.ID(verCls), sel("unresolvedConflictVersionsOfItemAtURL:"), url)
 	if conflicts == 0 {
 		return nil
 	}
-	n := objc.Send[uint](conflicts, selCount)
+	n := ffi.GetUint(conflicts, selCount)
 	if n == 0 {
 		return nil
 	}
@@ -345,11 +346,11 @@ func checkAppleFileConflict(name, fullPath string) *ConflictError {
 	if info, err := os.Stat(fullPath); err == nil {
 		localTime = info.ModTime().UTC()
 	}
-	first := conflicts.Send(selObjectAtIdx, uint(0))
-	remoteURL := first.Send(sel("URL"))
-	remotePath := goString(remoteURL.Send(sel("path")))
+	first := ffi.GetIDOfUint(conflicts, selObjectAtIdx, uint(0))
+	remoteURL := ffi.GetID(first, sel("URL"))
+	remotePath := goString(ffi.GetID(remoteURL, sel("path")))
 	remoteData, _ := os.ReadFile(remotePath)
-	remoteTime := nsDateToTime(first.Send(sel("modificationDate")))
+	remoteTime := nsDateToTime(ffi.GetID(first, sel("modificationDate")))
 
 	conflict := Conflict{
 		Name:       name,
@@ -381,21 +382,21 @@ func resolveAppleFileConflict(fullPath string, chosen []byte) (err error) {
 			err = werr
 			return
 		}
-		verCls := objc.GetClass("NSFileVersion")
+		verCls := ffi.GetClass("NSFileVersion")
 		if verCls == 0 {
 			return
 		}
 		url := fileURLForPath(fullPath)
-		conflicts := objc.ID(verCls).Send(sel("unresolvedConflictVersionsOfItemAtURL:"), url)
+		conflicts := ffi.GetIDOfID(objc.ID(verCls), sel("unresolvedConflictVersionsOfItemAtURL:"), url)
 		if conflicts != 0 {
-			n := objc.Send[uint](conflicts, selCount)
+			n := ffi.GetUint(conflicts, selCount)
 			for i := range n {
-				v := conflicts.Send(selObjectAtIdx, i)
-				v.Send(sel("setResolved:"), true)
+				v := ffi.GetIDOfUint(conflicts, selObjectAtIdx, i)
+				ffi.SendBool(v, sel("setResolved:"), true)
 			}
 		}
 		var nsErr objc.ID
-		ok := objc.Send[bool](objc.ID(verCls), sel("removeOtherVersionsOfItemAtURL:error:"), url, unsafe.Pointer(&nsErr))
+		ok := ffi.GetBoolOfIDPtr(objc.ID(verCls), sel("removeOtherVersionsOfItemAtURL:error:"), url, unsafe.Pointer(&nsErr))
 		if !ok && nsErr != 0 {
 			err = nsError(nsErr)
 		}
@@ -459,23 +460,23 @@ func icloudPlaceholderPath(fullPath string) string {
 }
 
 func startAppleDownload(placeholder, full string) {
-	fmCls := objc.GetClass("NSFileManager")
+	fmCls := ffi.GetClass("NSFileManager")
 	if fmCls == 0 {
 		return
 	}
-	fm := objc.ID(fmCls).Send(sel("defaultManager"))
+	fm := ffi.GetID(objc.ID(fmCls), sel("defaultManager"))
 	if fm == 0 {
 		return
 	}
 	if url := fileURLForPath(placeholder); url != 0 {
 		var nsErr objc.ID
-		if objc.Send[bool](fm, sel("startDownloadingUbiquitousItemAtURL:error:"), url, unsafe.Pointer(&nsErr)) {
+		if ffi.GetBoolOfIDPtr(fm, sel("startDownloadingUbiquitousItemAtURL:error:"), url, unsafe.Pointer(&nsErr)) {
 			return
 		}
 	}
 	if url := fileURLForPath(full); url != 0 {
 		var nsErr objc.ID
-		fm.Send(sel("startDownloadingUbiquitousItemAtURL:error:"), url, unsafe.Pointer(&nsErr))
+		ffi.SendIDPtr(fm, sel("startDownloadingUbiquitousItemAtURL:error:"), url, unsafe.Pointer(&nsErr))
 	}
 }
 
@@ -610,11 +611,11 @@ var appleWatch struct {
 var appleMainQueue = defaultAppleMainQueue
 
 func defaultAppleMainQueue() objc.ID {
-	opQueueCls := objc.GetClass("NSOperationQueue")
+	opQueueCls := ffi.GetClass("NSOperationQueue")
 	if opQueueCls == 0 {
 		return 0
 	}
-	return objc.ID(opQueueCls).Send(sel("mainQueue"))
+	return ffi.GetID(objc.ID(opQueueCls), sel("mainQueue"))
 }
 
 func detachAppleObserversLocked() (kvObs, query objc.ID, mdObs []objc.ID) {
@@ -714,11 +715,11 @@ func startAppleObservers(gen uint64) {
 		if !appleCloudAvailable() {
 			return
 		}
-		centerCls := objc.GetClass("NSNotificationCenter")
+		centerCls := ffi.GetClass("NSNotificationCenter")
 		if centerCls == 0 {
 			return
 		}
-		center := objc.ID(centerCls).Send(sel("defaultCenter"))
+		center := ffi.GetID(objc.ID(centerCls), sel("defaultCenter"))
 		if center == 0 {
 			return
 		}
@@ -729,20 +730,20 @@ func startAppleObservers(gen uint64) {
 			block := objcblock.New(func(_ objc.Block, note objc.ID) {
 				handleAppleKVChange(note)
 			})
-			obs := center.Send(sel("addObserverForName:object:queue:usingBlock:"), kvDidChangeNotification, store, objc.ID(0), block)
-			block.Release()
+			obs := ffi.GetIDOfIDIDIDBlock(center, sel("addObserverForName:object:queue:usingBlock:"), kvDidChangeNotification, store, objc.ID(0), block)
+			ffi.BlockRelease(block)
 			if obs != 0 {
-				obs.Send(selRetain)
+				ffi.Send(obs, selRetain)
 				appleWatch.mu.Lock()
 				if appleWatch.generation != gen || len(appleWatch.watchers) == 0 {
 					appleWatch.mu.Unlock()
-					center.Send(sel("removeObserver:"), obs)
-					obs.Send(selRelease)
+					ffi.SendID(center, sel("removeObserver:"), obs)
+					ffi.Send(obs, selRelease)
 					return
 				}
 				appleWatch.kvObserver = obs
 				appleWatch.mu.Unlock()
-				objc.Send[bool](store, sel("synchronize"))
+				ffi.Send(store, sel("synchronize"))
 			}
 		}
 
@@ -752,22 +753,25 @@ func startAppleObservers(gen uint64) {
 }
 
 func startAppleMetadataQuery(center objc.ID, gen uint64) {
-	queryCls := objc.GetClass("NSMetadataQuery")
-	predCls := objc.GetClass("NSPredicate")
-	arrCls := objc.GetClass("NSArray")
+	queryCls := ffi.GetClass("NSMetadataQuery")
+	predCls := ffi.GetClass("NSPredicate")
+	arrCls := ffi.GetClass("NSArray")
 	if queryCls == 0 || predCls == 0 || arrCls == 0 || mdScopeUbiquitousDocs == 0 || mdItemFSNameKey == 0 {
 		return
 	}
-	query := objc.ID(queryCls).Send(selAlloc).Send(selInit)
+	query := ffi.GetID(ffi.GetID(objc.ID(queryCls), selAlloc), selInit)
 	if query == 0 {
 		return
 	}
-	scopes := objc.ID(arrCls).Send(sel("arrayWithObject:"), mdScopeUbiquitousDocs)
-	query.Send(sel("setSearchScopes:"), scopes)
+	scopes := ffi.GetIDOfID(objc.ID(arrCls), sel("arrayWithObject:"), mdScopeUbiquitousDocs)
+	ffi.SendID(query, sel("setSearchScopes:"), scopes)
 	fmtStr := newNSString("%K LIKE '*'")
-	pred := objc.ID(predCls).Send(sel("predicateWithFormat:"), fmtStr, mdItemFSNameKey)
-	fmtStr.Send(selRelease)
-	query.Send(sel("setPredicate:"), pred)
+	// predicateWithFormat: is variadic, whose arguments arm64 passes on the
+	// stack rather than in registers: pass them as an array instead.
+	args := ffi.GetIDOfID(objc.ID(arrCls), sel("arrayWithObject:"), mdItemFSNameKey)
+	pred := ffi.GetIDOfIDID(objc.ID(predCls), sel("predicateWithFormat:argumentArray:"), fmtStr, args)
+	ffi.Send(fmtStr, selRelease)
+	ffi.SendID(query, sel("setPredicate:"), pred)
 
 	var observers []objc.ID
 	for _, pair := range []struct {
@@ -784,10 +788,10 @@ func startAppleMetadataQuery(center objc.ID, gen uint64) {
 		b := objcblock.New(func(_ objc.Block, note objc.ID) {
 			handleAppleMetadataQuery(query, note, reason)
 		})
-		obs := center.Send(sel("addObserverForName:object:queue:usingBlock:"), pair.note, query, objc.ID(0), b)
-		b.Release()
+		obs := ffi.GetIDOfIDIDIDBlock(center, sel("addObserverForName:object:queue:usingBlock:"), pair.note, query, objc.ID(0), b)
+		ffi.BlockRelease(b)
 		if obs != 0 {
-			observers = append(observers, obs.Send(selRetain))
+			observers = append(observers, ffi.GetID(obs, selRetain))
 		}
 	}
 
@@ -797,10 +801,10 @@ func startAppleMetadataQuery(center objc.ID, gen uint64) {
 	if appleWatch.generation != gen || len(appleWatch.watchers) == 0 {
 		appleWatch.mu.Unlock()
 		for _, obs := range observers {
-			center.Send(sel("removeObserver:"), obs)
-			obs.Send(selRelease)
+			ffi.SendID(center, sel("removeObserver:"), obs)
+			ffi.Send(obs, selRelease)
 		}
-		query.Send(selRelease)
+		ffi.Send(query, selRelease)
 		return
 	}
 	appleWatch.mdQuery = query
@@ -808,24 +812,24 @@ func startAppleMetadataQuery(center objc.ID, gen uint64) {
 	if mainQ != 0 {
 		// Retain query for the queued start block before unlocking so stopAppleObservers
 		// cannot release it out from under the pending main-queue operation.
-		query.Send(selRetain)
+		ffi.Send(query, selRetain)
 	}
 	appleWatch.mu.Unlock()
 
 	// NSMetadataQuery must start and stop on a thread with an active run loop (the main queue).
 	if mainQ != 0 {
 		startBlock := objcblock.New(func(_ objc.Block) {
-			defer query.Send(selRelease)
+			defer ffi.Send(query, selRelease)
 			appleWatch.mu.Lock()
 			active := appleWatch.generation == gen && appleWatch.mdQuery == query
 			appleWatch.mu.Unlock()
 			if !active {
 				return
 			}
-			query.Send(sel("startQuery"))
+			ffi.Send(query, sel("startQuery"))
 		})
-		mainQ.Send(sel("addOperationWithBlock:"), startBlock)
-		startBlock.Release()
+		ffi.SendBlock(mainQ, sel("addOperationWithBlock:"), startBlock)
+		ffi.BlockRelease(startBlock)
 	}
 }
 
@@ -835,36 +839,36 @@ func stopAppleMetadataQuery(query objc.ID) {
 	}
 	if mainQ := appleMainQueue(); mainQ != 0 {
 		stopBlock := objcblock.New(func(_ objc.Block) {
-			defer query.Send(selRelease)
-			query.Send(sel("stopQuery"))
+			defer ffi.Send(query, selRelease)
+			ffi.Send(query, sel("stopQuery"))
 		})
-		mainQ.Send(sel("addOperationWithBlock:"), stopBlock)
-		stopBlock.Release()
+		ffi.SendBlock(mainQ, sel("addOperationWithBlock:"), stopBlock)
+		ffi.BlockRelease(stopBlock)
 		return
 	}
-	query.Send(sel("stopQuery"))
-	query.Send(selRelease)
+	ffi.Send(query, sel("stopQuery"))
+	ffi.Send(query, selRelease)
 }
 
 func stopAppleObservers(kvObs, query objc.ID, mdObs []objc.ID) {
 	withAutoreleasePool(func() {
-		centerCls := objc.GetClass("NSNotificationCenter")
+		centerCls := ffi.GetClass("NSNotificationCenter")
 		var center objc.ID
 		if centerCls != 0 {
-			center = objc.ID(centerCls).Send(sel("defaultCenter"))
+			center = ffi.GetID(objc.ID(centerCls), sel("defaultCenter"))
 		}
 		if kvObs != 0 {
 			if center != 0 {
-				center.Send(sel("removeObserver:"), kvObs)
+				ffi.SendID(center, sel("removeObserver:"), kvObs)
 			}
-			kvObs.Send(selRelease)
+			ffi.Send(kvObs, selRelease)
 		}
 		for _, obs := range mdObs {
 			if obs != 0 {
 				if center != 0 {
-					center.Send(sel("removeObserver:"), obs)
+					ffi.SendID(center, sel("removeObserver:"), obs)
 				}
-				obs.Send(selRelease)
+				ffi.Send(obs, selRelease)
 			}
 		}
 		if query != 0 {
@@ -877,14 +881,14 @@ func handleAppleKVChange(note objc.ID) {
 	if note == 0 {
 		return
 	}
-	userInfo := note.Send(sel("userInfo"))
+	userInfo := ffi.GetID(note, sel("userInfo"))
 	if userInfo == 0 {
 		return
 	}
 	reason := ChangeServer
 	if kvChangeReasonKey != 0 {
-		if num := userInfo.Send(sel("objectForKey:"), kvChangeReasonKey); num != 0 {
-			switch objc.Send[int](num, sel("integerValue")) {
+		if num := ffi.GetIDOfID(userInfo, sel("objectForKey:"), kvChangeReasonKey); num != 0 {
+			switch ffi.GetInt(num, sel("integerValue")) {
 			case 0:
 				reason = ChangeServer
 			case 1:
@@ -898,11 +902,11 @@ func handleAppleKVChange(note objc.ID) {
 	}
 	var keys []string
 	if kvChangedKeysKey != 0 {
-		if arr := userInfo.Send(sel("objectForKey:"), kvChangedKeysKey); arr != 0 {
-			n := objc.Send[uint](arr, selCount)
+		if arr := ffi.GetIDOfID(userInfo, sel("objectForKey:"), kvChangedKeysKey); arr != 0 {
+			n := ffi.GetUint(arr, selCount)
 			keys = make([]string, 0, n)
 			for i := range n {
-				keys = append(keys, goString(arr.Send(selObjectAtIdx, i)))
+				keys = append(keys, goString(ffi.GetIDOfUint(arr, selObjectAtIdx, i)))
 			}
 			slices.Sort(keys)
 		}
@@ -914,8 +918,8 @@ func handleAppleMetadataQuery(query, note objc.ID, reason ChangeReason) {
 	if query == 0 {
 		return
 	}
-	query.Send(sel("disableUpdates"))
-	defer query.Send(sel("enableUpdates"))
+	ffi.Send(query, sel("disableUpdates"))
+	defer ffi.Send(query, sel("enableUpdates"))
 
 	docsPath, err := ubiquityDocumentsDir()
 	if err != nil {
@@ -927,17 +931,17 @@ func handleAppleMetadataQuery(query, note objc.ID, reason ChangeReason) {
 		if arr == 0 {
 			return
 		}
-		n := objc.Send[uint](arr, selCount)
+		n := ffi.GetUint(arr, selCount)
 		for i := range n {
-			item := arr.Send(selObjectAtIdx, i)
+			item := ffi.GetIDOfUint(arr, selObjectAtIdx, i)
 			if item == 0 || mdItemURLKey == 0 {
 				continue
 			}
-			url := item.Send(sel("valueForAttribute:"), mdItemURLKey)
+			url := ffi.GetIDOfID(item, sel("valueForAttribute:"), mdItemURLKey)
 			if url == 0 {
 				continue
 			}
-			p := goString(url.Send(sel("path")))
+			p := goString(ffi.GetID(url, sel("path")))
 			if p == "" {
 				continue
 			}
@@ -955,12 +959,12 @@ func handleAppleMetadataQuery(query, note objc.ID, reason ChangeReason) {
 		}
 	}
 	if reason == ChangeInitialSync {
-		collect(query.Send(sel("results")))
+		collect(ffi.GetID(query, sel("results")))
 	} else if note != 0 {
-		if info := note.Send(sel("userInfo")); info != 0 {
+		if info := ffi.GetID(note, sel("userInfo")); info != 0 {
 			for _, k := range []objc.ID{mdUpdateAddedKey, mdUpdateChangedKey, mdUpdateRemovedKey} {
 				if k != 0 {
-					collect(info.Send(sel("objectForKey:"), k))
+					collect(ffi.GetIDOfID(info, sel("objectForKey:"), k))
 				}
 			}
 		}

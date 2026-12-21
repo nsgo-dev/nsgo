@@ -48,6 +48,8 @@ type coreVideoLeaves interface {
 	CVPixelBufferLockBaseAddress(a0 uintptr, a1 uint64) int32
 	//c0:fn symCVPixelBufferUnlockBaseAddress
 	CVPixelBufferUnlockBaseAddress(a0 uintptr, a1 uint64) int32
+	//c0:fn symCVPixelBufferIsPlanar
+	CVPixelBufferIsPlanar(a0 uintptr) bool
 }
 
 var (
@@ -66,6 +68,7 @@ var (
 	symCVPixelBufferGetWidth              uintptr
 	symCVPixelBufferLockBaseAddress       uintptr
 	symCVPixelBufferUnlockBaseAddress     uintptr
+	symCVPixelBufferIsPlanar              uintptr
 )
 
 func init() {
@@ -84,4 +87,5 @@ func init() {
 	coreVideoLib.bind(&symCVPixelBufferGetWidth, "CVPixelBufferGetWidth")
 	coreVideoLib.bind(&symCVPixelBufferLockBaseAddress, "CVPixelBufferLockBaseAddress")
 	coreVideoLib.bind(&symCVPixelBufferUnlockBaseAddress, "CVPixelBufferUnlockBaseAddress")
+	coreVideoLib.bind(&symCVPixelBufferIsPlanar, "CVPixelBufferIsPlanar")
 }

@@ -60,3 +60,8 @@ func ShellNotifyIconW(nimDelete uintptr, data unsafe.Pointer) uintptr {
 	r, _, _ := procShellNotifyIconW.Call(nimDelete, uintptr(data))
 	return r
 }
+
+func SHGetKnownFolderPath(folder unsafe.Pointer, flags uintptr, token uintptr, path **uint16) uintptr {
+	r, _, _ := procSHGetKnownFolderPath.Call(uintptr(folder), flags, token, uintptr(unsafe.Pointer(path)))
+	return r
+}

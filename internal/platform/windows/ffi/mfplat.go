@@ -24,4 +24,6 @@ type mfplatCalls interface {
 	MFCreateSample(sample unsafe.Pointer) uintptr
 	//c0:fn ProcMFStartup.Addr()
 	MFStartup(mfVersion uintptr, mfStartupFull uintptr) uintptr
+	//c0:fn procMFShutdown.Addr()
+	MFShutdown() uintptr
 }

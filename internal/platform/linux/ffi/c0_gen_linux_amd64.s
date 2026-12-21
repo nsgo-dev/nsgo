@@ -4922,3 +4922,294 @@ TEXT  _c0_cb_pointerTestGlobalRemovedCB<>(SB), NOSPLIT|NOFRAME, $0
 	ADDQ $40, SP
 	RET
 
+GLOBL ·_c0_cb_nativeExtLogCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_nativeExtLogCB_abi0(SB)/8, $_c0_cb_nativeExtLogCB<>(SB)
+TEXT  _c0_cb_nativeExtLogCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $56, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ CX, 24(SP)
+	MOVQ ·_c0_cb_nativeExtLogCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVQ 32(SP), AX
+	ADDQ $56, SP
+	RET
+
+GLOBL ·_c0_cb_nativeExtPostEngineCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_nativeExtPostEngineCB_abi0(SB)/8, $_c0_cb_nativeExtPostEngineCB<>(SB)
+TEXT  _c0_cb_nativeExtPostEngineCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $56, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ CX, 24(SP)
+	MOVQ ·_c0_cb_nativeExtPostEngineCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVQ 32(SP), AX
+	ADDQ $56, SP
+	RET
+
+GLOBL ·_c0_cb_nativeExtCancelTaskCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_nativeExtCancelTaskCB_abi0(SB)/8, $_c0_cb_nativeExtCancelTaskCB<>(SB)
+TEXT  _c0_cb_nativeExtCancelTaskCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ ·_c0_cb_nativeExtCancelTaskCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVQ 16(SP), AX
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_nativeExtInvokeHostCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_nativeExtInvokeHostCB_abi0(SB)/8, $_c0_cb_nativeExtInvokeHostCB<>(SB)
+TEXT  _c0_cb_nativeExtInvokeHostCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ ·_c0_cb_nativeExtInvokeHostCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVQ 16(SP), AX
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_nativeExtCreateResourceCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_nativeExtCreateResourceCB_abi0(SB)/8, $_c0_cb_nativeExtCreateResourceCB<>(SB)
+TEXT  _c0_cb_nativeExtCreateResourceCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $56, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ CX, 24(SP)
+	MOVQ R8, 32(SP)
+	MOVQ ·_c0_cb_nativeExtCreateResourceCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVQ 40(SP), AX
+	ADDQ $56, SP
+	RET
+
+GLOBL ·_c0_cb_nativeExtReleaseHandleCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_nativeExtReleaseHandleCB_abi0(SB)/8, $_c0_cb_nativeExtReleaseHandleCB<>(SB)
+TEXT  _c0_cb_nativeExtReleaseHandleCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ ·_c0_cb_nativeExtReleaseHandleCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVQ 16(SP), AX
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_voicePulseNotifyCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voicePulseNotifyCB_abi0(SB)/8, $_c0_cb_voicePulseNotifyCB<>(SB)
+TEXT  _c0_cb_voicePulseNotifyCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $24, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ ·_c0_cb_voicePulseNotifyCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $24, SP
+	RET
+
+GLOBL ·_c0_cb_voicePulseIOCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voicePulseIOCB_abi0(SB)/8, $_c0_cb_voicePulseIOCB<>(SB)
+TEXT  _c0_cb_voicePulseIOCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ ·_c0_cb_voicePulseIOCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_voicePulseDeviceCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voicePulseDeviceCB_abi0(SB)/8, $_c0_cb_voicePulseDeviceCB<>(SB)
+TEXT  _c0_cb_voicePulseDeviceCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVL DX, 16(SP)
+	MOVQ CX, 24(SP)
+	MOVQ ·_c0_cb_voicePulseDeviceCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_voicePulseSubscribeCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_voicePulseSubscribeCB_abi0(SB)/8, $_c0_cb_voicePulseSubscribeCB<>(SB)
+TEXT  _c0_cb_voicePulseSubscribeCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVQ DI, 0(SP)
+	MOVL SI, 8(SP)
+	MOVL DX, 12(SP)
+	MOVQ CX, 16(SP)
+	MOVQ ·_c0_cb_voicePulseSubscribeCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_microphonePulseNotifyCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphonePulseNotifyCB_abi0(SB)/8, $_c0_cb_microphonePulseNotifyCB<>(SB)
+TEXT  _c0_cb_microphonePulseNotifyCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $24, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ ·_c0_cb_microphonePulseNotifyCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $24, SP
+	RET
+
+GLOBL ·_c0_cb_microphonePulseReadCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphonePulseReadCB_abi0(SB)/8, $_c0_cb_microphonePulseReadCB<>(SB)
+TEXT  _c0_cb_microphonePulseReadCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ ·_c0_cb_microphonePulseReadCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_microphonePulseServerInfoCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphonePulseServerInfoCB_abi0(SB)/8, $_c0_cb_microphonePulseServerInfoCB<>(SB)
+TEXT  _c0_cb_microphonePulseServerInfoCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ ·_c0_cb_microphonePulseServerInfoCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_microphonePulseSourceCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphonePulseSourceCB_abi0(SB)/8, $_c0_cb_microphonePulseSourceCB<>(SB)
+TEXT  _c0_cb_microphonePulseSourceCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVL DX, 16(SP)
+	MOVQ CX, 24(SP)
+	MOVQ ·_c0_cb_microphonePulseSourceCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_microphonePulseSubscribeCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_microphonePulseSubscribeCB_abi0(SB)/8, $_c0_cb_microphonePulseSubscribeCB<>(SB)
+TEXT  _c0_cb_microphonePulseSubscribeCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVQ DI, 0(SP)
+	MOVL SI, 8(SP)
+	MOVL DX, 12(SP)
+	MOVQ CX, 16(SP)
+	MOVQ ·_c0_cb_microphonePulseSubscribeCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_cameraPortalResponseCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_cameraPortalResponseCB_abi0(SB)/8, $_c0_cb_cameraPortalResponseCB<>(SB)
+TEXT  _c0_cb_cameraPortalResponseCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $72, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ CX, 24(SP)
+	MOVQ R8, 32(SP)
+	MOVQ R9, 40(SP)
+	MOVQ 80(SP), R10
+	MOVQ R10, 48(SP)
+	MOVQ ·_c0_cb_cameraPortalResponseCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $72, SP
+	RET
+
+GLOBL ·_c0_cb_screenCapturePortalSignalCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_screenCapturePortalSignalCB_abi0(SB)/8, $_c0_cb_screenCapturePortalSignalCB<>(SB)
+TEXT  _c0_cb_screenCapturePortalSignalCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $72, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ CX, 24(SP)
+	MOVQ R8, 32(SP)
+	MOVQ R9, 40(SP)
+	MOVQ 80(SP), R10
+	MOVQ R10, 48(SP)
+	MOVQ ·_c0_cb_screenCapturePortalSignalCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $72, SP
+	RET
+

@@ -12,7 +12,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // On iOS, ActivityKit starts, updates and ends activities through the
@@ -27,13 +27,6 @@ import (
 var kitFns struct {
 	once sync.Once
 	err  error
-
-	start   func(kind, id, state string, push int32) uintptr
-	update  func(id, state, alert string) uintptr
-	end     func(id, state string, final int32, dismissal int32, at float64) uintptr
-	list    func() uintptr
-	enabled func() int32
-	free    func(p uintptr)
 }
 
 // The events nsgo_activity_listen's callback reports.
@@ -59,18 +52,11 @@ func activityKit() error {
 			kitFns.err = err
 			return
 		}
-		defer func() {
-			if r := recover(); r != nil {
-				kitFns.err = errors.New("widget: the app's NSGoWidgetKit has no Live Activities: build it again")
-			}
-		}()
-		purego.RegisterLibFunc(&kitFns.start, lib, "nsgo_activity_start")
-		purego.RegisterLibFunc(&kitFns.update, lib, "nsgo_activity_update")
-		purego.RegisterLibFunc(&kitFns.end, lib, "nsgo_activity_end")
-		purego.RegisterLibFunc(&kitFns.list, lib, "nsgo_activity_list")
-		purego.RegisterLibFunc(&kitFns.enabled, lib, "nsgo_activity_enabled")
-		purego.RegisterLibFunc(&kitFns.free, lib, "nsgo_free")
-		if kitFns.enabled() < 0 {
+		if ffi.BindActivities(lib) != "" {
+			kitFns.err = errors.New("widget: the app's NSGoWidgetKit has no Live Activities: build it again")
+			return
+		}
+		if ffi.ActivityEnabled() < 0 {
 			kitFns.err = ErrActivitiesUnsupported
 		}
 	})
@@ -83,7 +69,7 @@ func answer(p uintptr) string {
 		return ""
 	}
 	s := cString(p)
-	kitFns.free(p)
+	ffi.WidgetKitFree(p)
 	return s
 }
 
@@ -223,7 +209,7 @@ func startActivity(a *Activity, c ActivityContent, o ActivityOptions) error {
 	if err := activityKit(); err != nil {
 		return err
 	}
-	if kitFns.enabled() == 0 {
+	if ffi.ActivityEnabled() == 0 {
 		return ErrActivitiesDisabled
 	}
 	pruneActivities()
@@ -242,7 +228,7 @@ func startActivity(a *Activity, c ActivityContent, o ActivityOptions) error {
 		push = 1
 		listen()
 	}
-	if err := failure(answer(kitFns.start(a.kind, a.id, st, push))); err != nil {
+	if err := failure(answer(ffi.ActivityStart(a.kind, a.id, st, push))); err != nil {
 		os.RemoveAll(dir)
 		return err
 	}
@@ -269,7 +255,7 @@ func updateActivity(a *Activity, c ActivityContent, alert *activityAlert) error 
 		b, _ := json.Marshal(alert)
 		al = string(b)
 	}
-	if err := failure(answer(kitFns.update(a.id, st, al))); err != nil {
+	if err := failure(answer(ffi.ActivityUpdate(a.id, st, al))); err != nil {
 		if errors.Is(err, ErrActivityEnded) {
 			activityImages.forget(a.id)
 		}
@@ -308,7 +294,7 @@ func endActivity(a *Activity, final *ActivityContent, d Dismissal) error {
 	case !d.at.IsZero():
 		policy, at = 2, float64(d.at.UnixNano())/1e9
 	}
-	if err := failure(answer(kitFns.end(a.id, st, has, policy, at))); err != nil {
+	if err := failure(answer(ffi.ActivityEnd(a.id, st, has, policy, at))); err != nil {
 		if errors.Is(err, ErrActivityEnded) {
 			activityImages.forget(a.id)
 		}
@@ -329,7 +315,7 @@ func list() []listed {
 		return nil
 	}
 	var out []listed
-	json.Unmarshal([]byte(answer(kitFns.list())), &out)
+	json.Unmarshal([]byte(answer(ffi.ActivityList())), &out)
 	return out
 }
 
@@ -360,7 +346,7 @@ func pruneActivities() {
 	}
 }
 
-func activitiesEnabled() bool { return activityKit() == nil && kitFns.enabled() > 0 }
+func activitiesEnabled() bool { return activityKit() == nil && ffi.ActivityEnabled() > 0 }
 
 // activityByID returns the running activity id, or one of an unknown kind.
 func activityByID(id string) *Activity {

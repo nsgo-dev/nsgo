@@ -38,6 +38,8 @@ type ole32Calls interface {
 	ReleaseStgMedium(m unsafe.Pointer)
 	//c0:fn procRevokeDragDrop.Addr()
 	RevokeDragDrop(hwnd uintptr) uintptr
+	//c0:fn ProcCoIncrementMTAUsage.Addr()
+	CoIncrementMTAUsage(cookie *uintptr) uintptr
 }
 
 // Leaves: allocating and freeing memory and strings releases no object.

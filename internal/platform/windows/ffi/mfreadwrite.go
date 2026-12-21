@@ -14,4 +14,6 @@ type mfreadwriteCalls interface {
 	MFCreateSourceReaderFromByteStream(bytes uintptr, a1 uintptr, reader unsafe.Pointer) uintptr
 	//c0:fn ProcMFCreateSourceReaderFromURL.Addr()
 	MFCreateSourceReaderFromURL(url *uint16, attributes uintptr, reader unsafe.Pointer) uintptr
+	//c0:fn ProcMFCreateSourceReaderFromMediaSource.Addr()
+	MFCreateSourceReaderFromMediaSource(source uintptr, attributes uintptr, reader unsafe.Pointer) uintptr
 }

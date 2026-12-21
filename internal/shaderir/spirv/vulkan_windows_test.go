@@ -10,6 +10,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 	"github.com/nsgo-dev/nsgo/internal/shaderir"
 )
@@ -410,14 +411,14 @@ func newVKHarness(t *testing.T) *vkHarness {
 		pApplicationInfo: uintptr(unsafe.Pointer(&appInfo)),
 	}
 	var inst uintptr
-	r, _, _ := createInst.Call(uintptr(unsafe.Pointer(&instInfo)), 0, uintptr(unsafe.Pointer(&inst)))
+	r := vkCall(createInst.Addr(), uintptr(unsafe.Pointer(&instInfo)), 0, uintptr(unsafe.Pointer(&inst)))
 	if int32(r) != 0 || inst == 0 {
 		t.Skipf("vkCreateInstance failed: %d", int32(r))
 	}
 
 	instProc := func(name string) uintptr {
 		p := cstr(name)
-		addr, _, _ := getInstProc.Call(inst, uintptr(unsafe.Pointer(p)))
+		addr := vkCall(getInstProc.Addr(), inst, uintptr(unsafe.Pointer(p)))
 		return addr
 	}
 	destroyInst := instProc("vkDestroyInstance")
@@ -429,15 +430,15 @@ func newVKHarness(t *testing.T) *vkHarness {
 	getDevProc := instProc("vkGetDeviceProcAddr")
 
 	var devCount uint32
-	r, _, _ = syscall.SyscallN(enumDevs, inst, uintptr(unsafe.Pointer(&devCount)), 0)
+	r = vkCall(enumDevs, inst, uintptr(unsafe.Pointer(&devCount)), 0)
 	if int32(r) != 0 || devCount == 0 {
-		syscall.SyscallN(destroyInst, inst, 0)
+		vkCall(destroyInst, inst, 0)
 		t.Skip("no Vulkan physical devices available")
 	}
 	devs := make([]uintptr, devCount)
-	r, _, _ = syscall.SyscallN(enumDevs, inst, uintptr(unsafe.Pointer(&devCount)), uintptr(unsafe.Pointer(&devs[0])))
+	r = vkCall(enumDevs, inst, uintptr(unsafe.Pointer(&devCount)), uintptr(unsafe.Pointer(&devs[0])))
 	if int32(r) != 0 {
-		syscall.SyscallN(destroyInst, inst, 0)
+		vkCall(destroyInst, inst, 0)
 		t.Fatalf("vkEnumeratePhysicalDevices failed: %d", int32(r))
 	}
 
@@ -447,9 +448,9 @@ func newVKHarness(t *testing.T) *vkHarness {
 	chosenRQ := false
 	for _, pd := range devs {
 		var qCount uint32
-		syscall.SyscallN(getQueueProps, pd, uintptr(unsafe.Pointer(&qCount)), 0)
+		vkCall(getQueueProps, pd, uintptr(unsafe.Pointer(&qCount)), 0)
 		qProps := make([]vkQueueFamilyProps, qCount)
-		syscall.SyscallN(getQueueProps, pd, uintptr(unsafe.Pointer(&qCount)), uintptr(unsafe.Pointer(&qProps[0])))
+		vkCall(getQueueProps, pd, uintptr(unsafe.Pointer(&qCount)), uintptr(unsafe.Pointer(&qProps[0])))
 		qf := -1
 		for i, qp := range qProps {
 			if qp.queueFlags&vkQueueComputeBit != 0 {
@@ -461,10 +462,10 @@ func newVKHarness(t *testing.T) *vkHarness {
 			continue
 		}
 		var eCount uint32
-		syscall.SyscallN(enumDevExts, pd, 0, uintptr(unsafe.Pointer(&eCount)), 0)
+		vkCall(enumDevExts, pd, 0, uintptr(unsafe.Pointer(&eCount)), 0)
 		exts := make([]vkExtProps, eCount)
 		if eCount > 0 {
-			syscall.SyscallN(enumDevExts, pd, 0, uintptr(unsafe.Pointer(&eCount)), uintptr(unsafe.Pointer(&exts[0])))
+			vkCall(enumDevExts, pd, 0, uintptr(unsafe.Pointer(&eCount)), uintptr(unsafe.Pointer(&exts[0])))
 		}
 		hasAS, hasRQ, hasDHO := false, false, false
 		for i := range exts {
@@ -488,12 +489,12 @@ func newVKHarness(t *testing.T) *vkHarness {
 		}
 	}
 	if chosen == 0 {
-		syscall.SyscallN(destroyInst, inst, 0)
+		vkCall(destroyInst, inst, 0)
 		t.Skip("no Vulkan device with compute queue")
 	}
 
 	var memProps vkPhysicalDeviceMemoryProps
-	syscall.SyscallN(getMemProps, chosen, uintptr(unsafe.Pointer(&memProps)))
+	vkCall(getMemProps, chosen, uintptr(unsafe.Pointer(&memProps)))
 
 	prio := float32(1.0)
 	qci := vkDeviceQueueCreateInfo{
@@ -541,9 +542,9 @@ func newVKHarness(t *testing.T) *vkHarness {
 		dci.ppEnabledExtensionNames = uintptr(unsafe.Pointer(&extPtrs[0]))
 	}
 	var dev uintptr
-	r, _, _ = syscall.SyscallN(createDevice, chosen, uintptr(unsafe.Pointer(&dci)), 0, uintptr(unsafe.Pointer(&dev)))
+	r = vkCall(createDevice, chosen, uintptr(unsafe.Pointer(&dci)), 0, uintptr(unsafe.Pointer(&dev)))
 	if int32(r) != 0 || dev == 0 {
-		syscall.SyscallN(destroyInst, inst, 0)
+		vkCall(destroyInst, inst, 0)
 		t.Fatalf("vkCreateDevice failed: %d", int32(r))
 	}
 
@@ -577,17 +578,17 @@ func newVKHarness(t *testing.T) *vkHarness {
 		"vkQueueSubmit", "vkDeviceWaitIdle",
 	} {
 		p := cstr(name)
-		addr, _, _ := syscall.SyscallN(getDevProc, dev, uintptr(unsafe.Pointer(p)))
+		addr := vkCall(getDevProc, dev, uintptr(unsafe.Pointer(p)))
 		if addr == 0 {
 			t.Fatalf("vkGetDeviceProcAddr(%s) returned 0", name)
 		}
 		h.fn[name] = addr
 	}
 
-	syscall.SyscallN(h.fn["vkGetDeviceQueue"], dev, uintptr(chosenQF), 0, uintptr(unsafe.Pointer(&h.queue)))
+	vkCall(h.fn["vkGetDeviceQueue"], dev, uintptr(chosenQF), 0, uintptr(unsafe.Pointer(&h.queue)))
 
 	cpInfo := vkCommandPoolCreateInfo{sType: vkStructureTypeCommandPoolCreateInfo, queueFamilyIndex: chosenQF}
-	r, _, _ = syscall.SyscallN(h.fn["vkCreateCommandPool"], dev, uintptr(unsafe.Pointer(&cpInfo)), 0, uintptr(unsafe.Pointer(&h.cmdPool)))
+	r = vkCall(h.fn["vkCreateCommandPool"], dev, uintptr(unsafe.Pointer(&cpInfo)), 0, uintptr(unsafe.Pointer(&h.cmdPool)))
 	if int32(r) != 0 {
 		t.Fatalf("vkCreateCommandPool: %d", int32(r))
 	}
@@ -602,17 +603,17 @@ func newVKHarness(t *testing.T) *vkHarness {
 		poolSizeCount: uint32(len(poolSizes)),
 		pPoolSizes:    uintptr(unsafe.Pointer(&poolSizes[0])),
 	}
-	r, _, _ = syscall.SyscallN(h.fn["vkCreateDescriptorPool"], dev, uintptr(unsafe.Pointer(&dpInfo)), 0, uintptr(unsafe.Pointer(&h.descPool)))
+	r = vkCall(h.fn["vkCreateDescriptorPool"], dev, uintptr(unsafe.Pointer(&dpInfo)), 0, uintptr(unsafe.Pointer(&h.descPool)))
 	if int32(r) != 0 {
 		t.Fatalf("vkCreateDescriptorPool: %d", int32(r))
 	}
 
 	t.Cleanup(func() {
-		syscall.SyscallN(h.fn["vkDeviceWaitIdle"], h.device)
-		syscall.SyscallN(h.fn["vkDestroyDescriptorPool"], h.device, uintptr(h.descPool), 0)
-		syscall.SyscallN(h.fn["vkDestroyCommandPool"], h.device, uintptr(h.cmdPool), 0)
-		syscall.SyscallN(h.fn["vkDestroyDevice"], h.device, 0)
-		syscall.SyscallN(destroyInst, h.instance, 0)
+		vkCall(h.fn["vkDeviceWaitIdle"], h.device)
+		vkCall(h.fn["vkDestroyDescriptorPool"], h.device, uintptr(h.descPool), 0)
+		vkCall(h.fn["vkDestroyCommandPool"], h.device, uintptr(h.cmdPool), 0)
+		vkCall(h.fn["vkDestroyDevice"], h.device, 0)
+		vkCall(destroyInst, h.instance, 0)
 	})
 	return h
 }
@@ -647,7 +648,7 @@ func (h *vkHarness) buildComputePipeline(t *testing.T, mod ComputeModule) (shade
 		codeSize: uintptr(len(mod.Words) * 4),
 		pCode:    uintptr(unsafe.Pointer(&mod.Words[0])),
 	}
-	r, _, _ := syscall.SyscallN(h.fn["vkCreateShaderModule"], h.device, uintptr(unsafe.Pointer(&smInfo)), 0, uintptr(unsafe.Pointer(&shaderMod)))
+	r := vkCall(h.fn["vkCreateShaderModule"], h.device, uintptr(unsafe.Pointer(&smInfo)), 0, uintptr(unsafe.Pointer(&shaderMod)))
 	if int32(r) != 0 {
 		t.Fatalf("vkCreateShaderModule failed: %d", int32(r))
 	}
@@ -668,7 +669,7 @@ func (h *vkHarness) buildComputePipeline(t *testing.T, mod ComputeModule) (shade
 	if len(bindings) > 0 {
 		dslInfo.pBindings = uintptr(unsafe.Pointer(&bindings[0]))
 	}
-	r, _, _ = syscall.SyscallN(h.fn["vkCreateDescriptorSetLayout"], h.device, uintptr(unsafe.Pointer(&dslInfo)), 0, uintptr(unsafe.Pointer(&dsl)))
+	r = vkCall(h.fn["vkCreateDescriptorSetLayout"], h.device, uintptr(unsafe.Pointer(&dslInfo)), 0, uintptr(unsafe.Pointer(&dsl)))
 	if int32(r) != 0 {
 		t.Fatalf("vkCreateDescriptorSetLayout failed: %d", int32(r))
 	}
@@ -678,7 +679,7 @@ func (h *vkHarness) buildComputePipeline(t *testing.T, mod ComputeModule) (shade
 		setLayoutCount: 1,
 		pSetLayouts:    uintptr(unsafe.Pointer(&dsl)),
 	}
-	r, _, _ = syscall.SyscallN(h.fn["vkCreatePipelineLayout"], h.device, uintptr(unsafe.Pointer(&plInfo)), 0, uintptr(unsafe.Pointer(&pipeLayout)))
+	r = vkCall(h.fn["vkCreatePipelineLayout"], h.device, uintptr(unsafe.Pointer(&plInfo)), 0, uintptr(unsafe.Pointer(&pipeLayout)))
 	if int32(r) != 0 {
 		t.Fatalf("vkCreatePipelineLayout failed: %d", int32(r))
 	}
@@ -695,7 +696,7 @@ func (h *vkHarness) buildComputePipeline(t *testing.T, mod ComputeModule) (shade
 		layout:            pipeLayout,
 		basePipelineIndex: -1,
 	}
-	r, _, _ = syscall.SyscallN(h.fn["vkCreateComputePipelines"], h.device, 0, 1, uintptr(unsafe.Pointer(&cpInfo)), 0, uintptr(unsafe.Pointer(&pipeline)))
+	r = vkCall(h.fn["vkCreateComputePipelines"], h.device, 0, 1, uintptr(unsafe.Pointer(&cpInfo)), 0, uintptr(unsafe.Pointer(&pipeline)))
 	if int32(r) != 0 || pipeline == 0 {
 		t.Fatalf("vkCreateComputePipelines failed for entry %q: VkResult=%d", mod.EntryPoint, int32(r))
 	}
@@ -704,16 +705,16 @@ func (h *vkHarness) buildComputePipeline(t *testing.T, mod ComputeModule) (shade
 
 func (h *vkHarness) destroyPipeline(shaderMod, dsl, pipeLayout, pipeline uint64) {
 	if pipeline != 0 {
-		syscall.SyscallN(h.fn["vkDestroyPipeline"], h.device, uintptr(pipeline), 0)
+		vkCall(h.fn["vkDestroyPipeline"], h.device, uintptr(pipeline), 0)
 	}
 	if pipeLayout != 0 {
-		syscall.SyscallN(h.fn["vkDestroyPipelineLayout"], h.device, uintptr(pipeLayout), 0)
+		vkCall(h.fn["vkDestroyPipelineLayout"], h.device, uintptr(pipeLayout), 0)
 	}
 	if dsl != 0 {
-		syscall.SyscallN(h.fn["vkDestroyDescriptorSetLayout"], h.device, uintptr(dsl), 0)
+		vkCall(h.fn["vkDestroyDescriptorSetLayout"], h.device, uintptr(dsl), 0)
 	}
 	if shaderMod != 0 {
-		syscall.SyscallN(h.fn["vkDestroyShaderModule"], h.device, uintptr(shaderMod), 0)
+		vkCall(h.fn["vkDestroyShaderModule"], h.device, uintptr(shaderMod), 0)
 	}
 }
 
@@ -738,12 +739,12 @@ func (h *vkHarness) createHostBuffer(t *testing.T, usage uint32, size uint64, in
 		sharingMode: vkSharingModeExclusive,
 	}
 	var buf uint64
-	r, _, _ := syscall.SyscallN(h.fn["vkCreateBuffer"], h.device, uintptr(unsafe.Pointer(&bci)), 0, uintptr(unsafe.Pointer(&buf)))
+	r := vkCall(h.fn["vkCreateBuffer"], h.device, uintptr(unsafe.Pointer(&bci)), 0, uintptr(unsafe.Pointer(&buf)))
 	if int32(r) != 0 {
 		t.Fatalf("vkCreateBuffer: %d", int32(r))
 	}
 	var req vkMemoryRequirements
-	syscall.SyscallN(h.fn["vkGetBufferMemoryRequirements"], h.device, uintptr(buf), uintptr(unsafe.Pointer(&req)))
+	vkCall(h.fn["vkGetBufferMemoryRequirements"], h.device, uintptr(buf), uintptr(unsafe.Pointer(&req)))
 
 	wantFlags := uint32(vkMemoryHostVisibleBit | vkMemoryHostCoherentBit)
 	memIdx := -1
@@ -762,24 +763,24 @@ func (h *vkHarness) createHostBuffer(t *testing.T, usage uint32, size uint64, in
 		memoryTypeIndex: uint32(memIdx),
 	}
 	var mem uint64
-	r, _, _ = syscall.SyscallN(h.fn["vkAllocateMemory"], h.device, uintptr(unsafe.Pointer(&mai)), 0, uintptr(unsafe.Pointer(&mem)))
+	r = vkCall(h.fn["vkAllocateMemory"], h.device, uintptr(unsafe.Pointer(&mai)), 0, uintptr(unsafe.Pointer(&mem)))
 	if int32(r) != 0 {
 		t.Fatalf("vkAllocateMemory: %d", int32(r))
 	}
-	r, _, _ = syscall.SyscallN(h.fn["vkBindBufferMemory"], h.device, uintptr(buf), uintptr(mem), 0)
+	r = vkCall(h.fn["vkBindBufferMemory"], h.device, uintptr(buf), uintptr(mem), 0)
 	if int32(r) != 0 {
 		t.Fatalf("vkBindBufferMemory: %d", int32(r))
 	}
 
 	var mapped unsafe.Pointer
-	r, _, _ = syscall.SyscallN(h.fn["vkMapMemory"], h.device, uintptr(mem), 0, uintptr(size), 0, uintptr(unsafe.Pointer(&mapped)))
+	r = vkCall(h.fn["vkMapMemory"], h.device, uintptr(mem), 0, uintptr(size), 0, uintptr(unsafe.Pointer(&mapped)))
 	if int32(r) != 0 {
 		t.Fatalf("vkMapMemory: %d", int32(r))
 	}
 	dst := unsafe.Slice((*byte)(mapped), int(size))
 	clear(dst)
 	copy(dst, initial)
-	syscall.SyscallN(h.fn["vkUnmapMemory"], h.device, uintptr(mem))
+	vkCall(h.fn["vkUnmapMemory"], h.device, uintptr(mem))
 
 	return vkBuf{handle: buf, mem: mem, size: size}
 }
@@ -787,19 +788,19 @@ func (h *vkHarness) createHostBuffer(t *testing.T, usage uint32, size uint64, in
 func (h *vkHarness) readBuffer(t *testing.T, b vkBuf) []byte {
 	t.Helper()
 	var mapped unsafe.Pointer
-	r, _, _ := syscall.SyscallN(h.fn["vkMapMemory"], h.device, uintptr(b.mem), 0, uintptr(b.size), 0, uintptr(unsafe.Pointer(&mapped)))
+	r := vkCall(h.fn["vkMapMemory"], h.device, uintptr(b.mem), 0, uintptr(b.size), 0, uintptr(unsafe.Pointer(&mapped)))
 	if int32(r) != 0 {
 		t.Fatalf("vkMapMemory: %d", int32(r))
 	}
 	out := make([]byte, int(b.size))
 	copy(out, unsafe.Slice((*byte)(mapped), int(b.size)))
-	syscall.SyscallN(h.fn["vkUnmapMemory"], h.device, uintptr(b.mem))
+	vkCall(h.fn["vkUnmapMemory"], h.device, uintptr(b.mem))
 	return out
 }
 
 func (h *vkHarness) destroyBuffer(b vkBuf) {
-	syscall.SyscallN(h.fn["vkDestroyBuffer"], h.device, uintptr(b.handle), 0)
-	syscall.SyscallN(h.fn["vkFreeMemory"], h.device, uintptr(b.mem), 0)
+	vkCall(h.fn["vkDestroyBuffer"], h.device, uintptr(b.handle), 0)
+	vkCall(h.fn["vkFreeMemory"], h.device, uintptr(b.mem), 0)
 }
 
 func (h *vkHarness) dispatchCompute(t *testing.T, mod ComputeModule, bufs []vkBuf, gx, gy, gz uint32) {
@@ -814,7 +815,7 @@ func (h *vkHarness) dispatchCompute(t *testing.T, mod ComputeModule, bufs []vkBu
 		pSetLayouts:        uintptr(unsafe.Pointer(&dsl)),
 	}
 	var descSet uint64
-	r, _, _ := syscall.SyscallN(h.fn["vkAllocateDescriptorSets"], h.device, uintptr(unsafe.Pointer(&dsai)), uintptr(unsafe.Pointer(&descSet)))
+	r := vkCall(h.fn["vkAllocateDescriptorSets"], h.device, uintptr(unsafe.Pointer(&dsai)), uintptr(unsafe.Pointer(&descSet)))
 	if int32(r) != 0 {
 		t.Fatalf("vkAllocateDescriptorSets: %d", int32(r))
 	}
@@ -833,7 +834,7 @@ func (h *vkHarness) dispatchCompute(t *testing.T, mod ComputeModule, bufs []vkBu
 		}
 	}
 	if len(writes) > 0 {
-		syscall.SyscallN(h.fn["vkUpdateDescriptorSets"], h.device, uintptr(len(writes)), uintptr(unsafe.Pointer(&writes[0])), 0, 0)
+		vkCall(h.fn["vkUpdateDescriptorSets"], h.device, uintptr(len(writes)), uintptr(unsafe.Pointer(&writes[0])), 0, 0)
 	}
 
 	cbai := vkCommandBufferAllocateInfo{
@@ -843,43 +844,43 @@ func (h *vkHarness) dispatchCompute(t *testing.T, mod ComputeModule, bufs []vkBu
 		commandBufferCount: 1,
 	}
 	var cmdBuf uintptr
-	r, _, _ = syscall.SyscallN(h.fn["vkAllocateCommandBuffers"], h.device, uintptr(unsafe.Pointer(&cbai)), uintptr(unsafe.Pointer(&cmdBuf)))
+	r = vkCall(h.fn["vkAllocateCommandBuffers"], h.device, uintptr(unsafe.Pointer(&cbai)), uintptr(unsafe.Pointer(&cmdBuf)))
 	if int32(r) != 0 {
 		t.Fatalf("vkAllocateCommandBuffers: %d", int32(r))
 	}
-	defer syscall.SyscallN(h.fn["vkFreeCommandBuffers"], h.device, uintptr(h.cmdPool), 1, uintptr(unsafe.Pointer(&cmdBuf)))
+	defer vkCall(h.fn["vkFreeCommandBuffers"], h.device, uintptr(h.cmdPool), 1, uintptr(unsafe.Pointer(&cmdBuf)))
 
 	beginInfo := vkCommandBufferBeginInfo{sType: vkStructureTypeCommandBufferBeginInfo, flags: vkCmdBufOneTimeSubmitBit}
-	r, _, _ = syscall.SyscallN(h.fn["vkBeginCommandBuffer"], cmdBuf, uintptr(unsafe.Pointer(&beginInfo)))
+	r = vkCall(h.fn["vkBeginCommandBuffer"], cmdBuf, uintptr(unsafe.Pointer(&beginInfo)))
 	if int32(r) != 0 {
 		t.Fatalf("vkBeginCommandBuffer: %d", int32(r))
 	}
-	syscall.SyscallN(h.fn["vkCmdBindPipeline"], cmdBuf, vkPipelineBindCompute, uintptr(pipe))
-	syscall.SyscallN(h.fn["vkCmdBindDescriptorSets"], cmdBuf, vkPipelineBindCompute, uintptr(pl), 0, 1, uintptr(unsafe.Pointer(&descSet)), 0, 0)
-	syscall.SyscallN(h.fn["vkCmdDispatch"], cmdBuf, uintptr(gx), uintptr(gy), uintptr(gz))
-	r, _, _ = syscall.SyscallN(h.fn["vkEndCommandBuffer"], cmdBuf)
+	vkCall(h.fn["vkCmdBindPipeline"], cmdBuf, vkPipelineBindCompute, uintptr(pipe))
+	vkCall(h.fn["vkCmdBindDescriptorSets"], cmdBuf, vkPipelineBindCompute, uintptr(pl), 0, 1, uintptr(unsafe.Pointer(&descSet)), 0, 0)
+	vkCall(h.fn["vkCmdDispatch"], cmdBuf, uintptr(gx), uintptr(gy), uintptr(gz))
+	r = vkCall(h.fn["vkEndCommandBuffer"], cmdBuf)
 	if int32(r) != 0 {
 		t.Fatalf("vkEndCommandBuffer: %d", int32(r))
 	}
 
 	fci := vkFenceCreateInfo{sType: vkStructureTypeFenceCreateInfo}
 	var fence uint64
-	r, _, _ = syscall.SyscallN(h.fn["vkCreateFence"], h.device, uintptr(unsafe.Pointer(&fci)), 0, uintptr(unsafe.Pointer(&fence)))
+	r = vkCall(h.fn["vkCreateFence"], h.device, uintptr(unsafe.Pointer(&fci)), 0, uintptr(unsafe.Pointer(&fence)))
 	if int32(r) != 0 {
 		t.Fatalf("vkCreateFence: %d", int32(r))
 	}
-	defer syscall.SyscallN(h.fn["vkDestroyFence"], h.device, uintptr(fence), 0)
+	defer vkCall(h.fn["vkDestroyFence"], h.device, uintptr(fence), 0)
 
 	si := vkSubmitInfo{
 		sType:              vkStructureTypeSubmitInfo,
 		commandBufferCount: 1,
 		pCommandBuffers:    uintptr(unsafe.Pointer(&cmdBuf)),
 	}
-	r, _, _ = syscall.SyscallN(h.fn["vkQueueSubmit"], h.queue, 1, uintptr(unsafe.Pointer(&si)), uintptr(fence))
+	r = vkCall(h.fn["vkQueueSubmit"], h.queue, 1, uintptr(unsafe.Pointer(&si)), uintptr(fence))
 	if int32(r) != 0 {
 		t.Fatalf("vkQueueSubmit: %d", int32(r))
 	}
-	r, _, _ = syscall.SyscallN(h.fn["vkWaitForFences"], h.device, 1, uintptr(unsafe.Pointer(&fence)), 1, ^uintptr(0))
+	r = vkCall(h.fn["vkWaitForFences"], h.device, 1, uintptr(unsafe.Pointer(&fence)), 1, ^uintptr(0))
 	if int32(r) != 0 {
 		t.Fatalf("vkWaitForFences: %d", int32(r))
 	}
@@ -1799,3 +1800,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 		}
 	})
 }
+
+// vkCall calls a Vulkan function through c0 as a leaf, as the test installs
+// no debug messenger or allocation callbacks; its pointer arguments stay
+// alive through the call.
+//
+//go:uintptrescapes
+func vkCall(fn uintptr, args ...uintptr) uintptr { return ffi.CallLeaf(fn, args...) }

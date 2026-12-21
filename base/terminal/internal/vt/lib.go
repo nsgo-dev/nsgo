@@ -1,4 +1,4 @@
-// Package vt binds libghostty-vt, Ghostty's terminal emulator, through purego on native targets and an embedded WebAssembly module in a browser: no cgo. Native structs mirror its C ABI; the browser marshals the separate guest memory. Both validate the library's type manifest before use.
+// Package vt binds libghostty-vt, Ghostty's terminal emulator, through c0 bindings (package ffi) on native targets, NSGo's internal/purego on Android arm64, and an embedded WebAssembly module in a browser: no cgo. Native structs mirror its C ABI; the browser marshals the separate guest memory. Both validate the library's type manifest before use.
 //
 // Nothing here is safe for concurrent use: callers serialize the calls on a
 // Terminal and on what is made from it.

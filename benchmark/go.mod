@@ -4,7 +4,6 @@ go 1.27.5
 
 require (
 	fyne.io/fyne/v2 v2.8.4
-	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v1.0.0-beta.10
 	github.com/nsgo-dev/nsgo v0.0.0
 	github.com/wailsapp/wails/v3 v3.1.0
@@ -12,6 +11,7 @@ require (
 )
 
 require (
+	ekesti.dev/c0 v0.0.0-20261220150011-984c5bb075ea // indirect
 	fyne.io/systray v1.12.3-0.20260810170012-af4e8e793ec4 // indirect
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/anthonynsimon/bild v0.14.0 // indirect
@@ -19,6 +19,7 @@ require (
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/coder/websocket v1.8.14 // indirect
 	github.com/davecgh/go-spew v1.1.1 // indirect
+	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/fyne-io/gl-js v0.2.1-0.20261121122654-840fe93a293a // indirect
 	github.com/fyne-io/glfw-js v0.4.0 // indirect

@@ -12,6 +12,18 @@ import (
 // hands the callback's address to the system, so the backend keeps the
 // implementation, a closure included.
 
+// ActivityEvent hears NSGoWidgetKit's presses of Live Activities' buttons
+// and push tokens, set by package widget.
+var ActivityEvent func(event int32, id, value uintptr)
+
+//c0:callback conv=c target=activityEvent
+type activityEventCB func(event int32, id, value uintptr)
+
+func activityEvent(event int32, id, value uintptr) { ActivityEvent(event, id, value) }
+
+// ActivityEventCallback returns the C function calling ActivityEvent.
+func ActivityEventCallback() uintptr { return activityEventCBAddr() }
+
 // AgeRangeAnswered hears an answer of the app's NSGoDeclaredAgeRange
 // library, set by internal/platform/apple.
 var AgeRangeAnswered func(id uint32, data *byte, n int)
@@ -195,3 +207,42 @@ func darwinNotification(center, observer uintptr, name objc.ID, object, userInfo
 
 // DarwinNotificationCallback returns the C function calling DarwinNotification.
 func DarwinNotificationCallback() uintptr { return darwinNotificationCBAddr() }
+
+// VoiceRender is the voice processing unit's render callback, on the audio render thread, set by package audio/voice.
+var VoiceRender func(refCon uintptr, flags *uint32, stamp unsafe.Pointer, bus uint32, frames uint32, data unsafe.Pointer) int32
+
+//c0:callback conv=c target=voiceRender
+type voiceRenderCB func(refCon uintptr, flags *uint32, stamp unsafe.Pointer, bus uint32, frames uint32, data unsafe.Pointer) int32
+
+func voiceRender(refCon uintptr, flags *uint32, stamp unsafe.Pointer, bus uint32, frames uint32, data unsafe.Pointer) int32 {
+	return VoiceRender(refCon, flags, stamp, bus, frames, data)
+}
+
+// VoiceRenderCallback returns the C function calling VoiceRender.
+func VoiceRenderCallback() uintptr { return voiceRenderCBAddr() }
+
+// VoiceInput is the voice processing unit's input callback, on the audio render thread, set by package audio/voice.
+var VoiceInput func(refCon uintptr, flags *uint32, stamp unsafe.Pointer, bus uint32, frames uint32, data unsafe.Pointer) int32
+
+//c0:callback conv=c target=voiceInput
+type voiceInputCB func(refCon uintptr, flags *uint32, stamp unsafe.Pointer, bus uint32, frames uint32, data unsafe.Pointer) int32
+
+func voiceInput(refCon uintptr, flags *uint32, stamp unsafe.Pointer, bus uint32, frames uint32, data unsafe.Pointer) int32 {
+	return VoiceInput(refCon, flags, stamp, bus, frames, data)
+}
+
+// VoiceInputCallback returns the C function calling VoiceInput.
+func VoiceInputCallback() uintptr { return voiceInputCBAddr() }
+
+// MicrophoneInput is an input audio queue's callback, set by package microphone.
+var MicrophoneInput func(user uintptr, queue uintptr, buffer unsafe.Pointer, start uintptr, packets uint32, descriptions uintptr)
+
+//c0:callback conv=c target=microphoneInput
+type microphoneInputCB func(user uintptr, queue uintptr, buffer unsafe.Pointer, start uintptr, packets uint32, descriptions uintptr)
+
+func microphoneInput(user uintptr, queue uintptr, buffer unsafe.Pointer, start uintptr, packets uint32, descriptions uintptr) {
+	MicrophoneInput(user, queue, buffer, start, packets, descriptions)
+}
+
+// MicrophoneInputCallback returns the C function calling MicrophoneInput.
+func MicrophoneInputCallback() uintptr { return microphoneInputCBAddr() }

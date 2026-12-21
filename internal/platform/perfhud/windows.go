@@ -6,11 +6,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
-)
 
-var (
-	kernel32             = syscall.NewLazyDLL("kernel32.dll")
-	getProcessMemoryInfo = kernel32.NewProc("K32GetProcessMemoryInfo")
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 // cpuTime is the kernel and user time the process used.
@@ -50,7 +47,7 @@ func ProcessMemory() (uint64, bool) {
 	}
 	var c processMemoryCounters
 	c.cb = uint32(unsafe.Sizeof(c))
-	if r, _, _ := getProcessMemoryInfo.Call(uintptr(process), uintptr(unsafe.Pointer(&c)), uintptr(c.cb)); r == 0 {
+	if ffi.K32GetProcessMemoryInfo(uintptr(process), unsafe.Pointer(&c), uintptr(c.cb)) == 0 {
 		return 0, false
 	}
 	return uint64(c.workingSetSize), true

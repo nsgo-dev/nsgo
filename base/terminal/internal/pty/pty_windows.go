@@ -9,17 +9,8 @@ import (
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
-)
 
-var (
-	kernel32                              = syscall.NewLazyDLL("kernel32.dll") // a KnownDLL
-	procCreatePseudoConsole               = kernel32.NewProc("CreatePseudoConsole")
-	procResizePseudoConsole               = kernel32.NewProc("ResizePseudoConsole")
-	procClosePseudoConsole                = kernel32.NewProc("ClosePseudoConsole")
-	procInitializeProcThreadAttributeList = kernel32.NewProc("InitializeProcThreadAttributeList")
-	procUpdateProcThreadAttribute         = kernel32.NewProc("UpdateProcThreadAttribute")
-	procDeleteProcThreadAttributeList     = kernel32.NewProc("DeleteProcThreadAttributeList")
-	procRtlGetVersion                     = syscall.NewLazyDLL("ntdll.dll").NewProc("RtlGetVersion") // a KnownDLL
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 const (
@@ -43,7 +34,7 @@ type sys struct {
 }
 
 func (p *PTY) start(o Options) error {
-	if err := procCreatePseudoConsole.Find(); err != nil {
+	if err := ffi.ProcCreatePseudoConsole.Find(); err != nil {
 		return errors.New("pty: ConPTY needs Windows 10 1809 or later")
 	}
 	// The console reads what is typed from inR and writes the output to
@@ -58,7 +49,7 @@ func (p *PTY) start(o Options) error {
 		return fmt.Errorf("pty: %w", err)
 	}
 	var console uintptr
-	r, _, _ := procCreatePseudoConsole.Call(coord(o.Cols, o.Rows), uintptr(inR), uintptr(outW), 0, uintptr(unsafe.Pointer(&console)))
+	r := ffi.CreatePseudoConsole(coord(o.Cols, o.Rows), uintptr(inR), uintptr(outW), 0, &console)
 	// The console has its own copies of its ends.
 	syscall.CloseHandle(inR)
 	syscall.CloseHandle(outW)
@@ -79,14 +70,14 @@ func (p *PTY) start(o Options) error {
 
 func (p *PTY) spawn(o Options) error {
 	var size uintptr
-	procInitializeProcThreadAttributeList.Call(0, 1, 0, uintptr(unsafe.Pointer(&size)))
+	ffi.InitializeProcThreadAttributeList(nil, 1, 0, &size)
 	list := make([]byte, size)
-	if r, _, err := procInitializeProcThreadAttributeList.Call(uintptr(unsafe.Pointer(&list[0])), 1, 0, uintptr(unsafe.Pointer(&size))); r == 0 {
-		return fmt.Errorf("pty: InitializeProcThreadAttributeList: %w", err)
+	if r, errno := ffi.InitializeProcThreadAttributeList(&list[0], 1, 0, &size); r == 0 {
+		return fmt.Errorf("pty: InitializeProcThreadAttributeList: %w", syscall.Errno(errno))
 	}
-	defer procDeleteProcThreadAttributeList.Call(uintptr(unsafe.Pointer(&list[0])))
-	if r, _, err := procUpdateProcThreadAttribute.Call(uintptr(unsafe.Pointer(&list[0])), 0, procThreadAttributePseudoConsole, p.console, unsafe.Sizeof(p.console), 0, 0); r == 0 {
-		return fmt.Errorf("pty: UpdateProcThreadAttribute: %w", err)
+	defer ffi.DeleteProcThreadAttributeList(&list[0])
+	if r, errno := ffi.UpdateProcThreadAttribute(&list[0], 0, procThreadAttributePseudoConsole, p.console, unsafe.Sizeof(p.console), 0, 0); r == 0 {
+		return fmt.Errorf("pty: UpdateProcThreadAttribute: %w", syscall.Errno(errno))
 	}
 	si := startupInfoEx{attributes: uintptr(unsafe.Pointer(&list[0]))}
 	si.Cb = uint32(unsafe.Sizeof(si))
@@ -150,7 +141,7 @@ func (p *PTY) Resize(cols, rows, width, height int) error {
 	if p.console == 0 {
 		return ErrClosed
 	}
-	if r, _, _ := procResizePseudoConsole.Call(p.console, coord(cols, rows)); r != 0 {
+	if r := ffi.ResizePseudoConsole(p.console, coord(cols, rows)); r != 0 {
 		return fmt.Errorf("pty: ResizePseudoConsole: %w", syscall.Errno(r&0xFFFF))
 	}
 	return nil
@@ -192,7 +183,7 @@ var windowsBuild = sync.OnceValue(func() uint32 {
 		servicePack                         [128]uint16
 	}
 	v.size = uint32(unsafe.Sizeof(v))
-	procRtlGetVersion.Call(uintptr(unsafe.Pointer(&v)))
+	ffi.RtlGetVersion(unsafe.Pointer(&v))
 	switch {
 	case v.major > 10:
 		return ^uint32(0)
@@ -220,7 +211,7 @@ func (p *PTY) Close() error {
 	// before 11 24H2: Read keeps reading meanwhile, until the end of the
 	// output, then the pipe goes.
 	go func() {
-		procClosePseudoConsole.Call(console)
+		ffi.ClosePseudoConsole(console)
 		p.out.Close()
 	}()
 	return nil

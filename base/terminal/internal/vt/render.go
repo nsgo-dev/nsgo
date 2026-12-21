@@ -42,14 +42,14 @@ const (
 // NewRenderState makes an empty render state.
 func NewRenderState() (*RenderState, error) {
 	r := &RenderState{}
-	if err := result(call(fnRenderStateNew, 0, uintptr(unsafe.Pointer(&r.h)))); err != nil {
+	if err := result(callLeaf(fnRenderStateNew, 0, uintptr(unsafe.Pointer(&r.h)))); err != nil {
 		return nil, err
 	}
-	if err := result(call(fnRowIteratorNew, 0, uintptr(unsafe.Pointer(&r.rows)))); err != nil {
+	if err := result(callLeaf(fnRowIteratorNew, 0, uintptr(unsafe.Pointer(&r.rows)))); err != nil {
 		r.Free()
 		return nil, err
 	}
-	if err := result(call(fnRowCellsNew, 0, uintptr(unsafe.Pointer(&r.cells)))); err != nil {
+	if err := result(callLeaf(fnRowCellsNew, 0, uintptr(unsafe.Pointer(&r.cells)))); err != nil {
 		r.Free()
 		return nil, err
 	}
@@ -59,13 +59,13 @@ func NewRenderState() (*RenderState, error) {
 // Free frees the render state.
 func (r *RenderState) Free() {
 	if r.cells != 0 {
-		call(fnRowCellsFree, r.cells)
+		callLeaf(fnRowCellsFree, r.cells)
 	}
 	if r.rows != 0 {
-		call(fnRowIteratorFree, r.rows)
+		callLeaf(fnRowIteratorFree, r.rows)
 	}
 	if r.h != 0 {
-		call(fnRenderStateFree, r.h)
+		callLeaf(fnRenderStateFree, r.h)
 	}
 	*r = RenderState{}
 }
@@ -73,11 +73,11 @@ func (r *RenderState) Free() {
 // BeginUpdate copies the terminal's state, the only step that needs the
 // terminal; EndUpdate finishes the update without it.
 func (r *RenderState) BeginUpdate(t *Terminal) error {
-	return result(call(fnRenderStateBeginUpdate, r.h, t.h))
+	return result(callLeaf(fnRenderStateBeginUpdate, r.h, t.h))
 }
 
 // EndUpdate finishes the update BeginUpdate started.
-func (r *RenderState) EndUpdate() { call(fnRenderStateEndUpdate, r.h) }
+func (r *RenderState) EndUpdate() { callLeaf(fnRenderStateEndUpdate, r.h) }
 
 // Update updates the render state from the terminal in one step.
 func (r *RenderState) Update(t *Terminal) error {
@@ -89,10 +89,10 @@ func (r *RenderState) Update(t *Terminal) error {
 }
 
 // Clean marks everything drawn.
-func (r *RenderState) Clean() { call(fnRenderStateClean, r.h) }
+func (r *RenderState) Clean() { callLeaf(fnRenderStateClean, r.h) }
 
 func (r *RenderState) get(data int, out unsafe.Pointer) error {
-	return result(call(fnRenderStateGet, r.h, uintptr(data), uintptr(out)))
+	return result(callLeaf(fnRenderStateGet, r.h, uintptr(data), uintptr(out)))
 }
 
 // Dirty is how much of a frame changed.
@@ -164,10 +164,10 @@ func (r *RenderState) Cursor() Cursor {
 func (r *RenderState) Rows() { r.get(rsDataRowIterator, unsafe.Pointer(&r.rows)) }
 
 // NextRow moves to the next row, and reports whether there is one.
-func (r *RenderState) NextRow() bool { return cbool(call(fnRowIteratorNext, r.rows)) }
+func (r *RenderState) NextRow() bool { return cbool(callLeaf(fnRowIteratorNext, r.rows)) }
 
 func (r *RenderState) rowGet(data int, out unsafe.Pointer) bool {
-	return ok(call(fnRowGet, r.rows, uintptr(data), uintptr(out)))
+	return ok(callLeaf(fnRowGet, r.rows, uintptr(data), uintptr(out)))
 }
 
 // RowDirty reports whether the row changed since the last Clean.
@@ -183,7 +183,7 @@ func (r *RenderState) RowWrapped() bool {
 		return false
 	}
 	var v bool
-	return ok(call(fnRowData, uintptr(raw), rowDataWrap, uintptr(unsafe.Pointer(&v)))) && v
+	return ok(callLeaf(fnRowData, uintptr(raw), rowDataWrap, uintptr(unsafe.Pointer(&v)))) && v
 }
 
 // RowPrompt returns how the row belongs to a shell's prompt.
@@ -193,7 +193,7 @@ func (r *RenderState) RowPrompt() RowPrompt {
 		return NoPrompt
 	}
 	v := NoPrompt
-	if !ok(call(fnRowData, uintptr(raw), rowDataSemanticPrompt, uintptr(unsafe.Pointer(&v)))) {
+	if !ok(callLeaf(fnRowData, uintptr(raw), rowDataSemanticPrompt, uintptr(unsafe.Pointer(&v)))) {
 		return NoPrompt
 	}
 	return v
@@ -354,8 +354,8 @@ func (s Style) SGR() string {
 // CellStyle returns the style of cell x of the row RowCells read.
 func (r *RenderState) CellStyle(x int) Style {
 	var s style
-	if ok(call(fnRowCellsSelect, r.cells, uintptr(x))) {
-		call(fnRowCellsGet, r.cells, cellDataStyle, uintptr(unsafe.Pointer(&s)))
+	if ok(callLeaf(fnRowCellsSelect, r.cells, uintptr(x))) {
+		callLeaf(fnRowCellsGet, r.cells, cellDataStyle, uintptr(unsafe.Pointer(&s)))
 	}
 	return Style{
 		FG: s.fg.color(), BG: s.bg.color(), UnderlineColor: s.underlineColor.color(),
@@ -374,14 +374,14 @@ func (r *RenderState) CellStyle(x int) Style {
 // CellGraphemes appends the codepoints of cell x of the row RowCells read
 // to buf.
 func (r *RenderState) CellGraphemes(x int, buf []rune) []rune {
-	if !ok(call(fnRowCellsSelect, r.cells, uintptr(x))) {
+	if !ok(callLeaf(fnRowCellsSelect, r.cells, uintptr(x))) {
 		return buf
 	}
 	var stack [16]uint32
 	cps := stack[:]
 	for {
 		b := codepointBuffer{ptr: &cps[0], cap: uintptr(len(cps))}
-		res := Result(int32(call(fnRowCellsGet, r.cells, cellDataGraphemesBuf, uintptr(unsafe.Pointer(&b)))))
+		res := Result(int32(callLeaf(fnRowCellsGet, r.cells, cellDataGraphemesBuf, uintptr(unsafe.Pointer(&b)))))
 		if res == OutOfSpace && int(b.len) > len(cps) {
 			cps = make([]uint32, b.len)
 			continue

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
@@ -33,15 +33,13 @@ func initTestAppleRuntime(t *testing.T) {
 	t.Helper()
 	initApple()
 	testAppleOnce.Do(func() {
-		sysLib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err == nil {
-			purego.RegisterLibFunc(&pthreadSelfFn, sysLib, "pthread_self")
+		if ffi.LoadSystem() {
+			pthreadSelfFn = ffi.PthreadSelf
 		}
-		objcLib, err := purego.Dlopen("/usr/lib/libobjc.A.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err == nil {
-			purego.RegisterLibFunc(&objcInitWeak, objcLib, "objc_initWeak")
-			purego.RegisterLibFunc(&objcLoadWeakRetained, objcLib, "objc_loadWeakRetained")
-			purego.RegisterLibFunc(&objcDestroyWeak, objcLib, "objc_destroyWeak")
+		if ffi.LoadObjC() {
+			objcInitWeak = ffi.ObjcInitWeak
+			objcLoadWeakRetained = ffi.ObjcLoadWeakRetained
+			objcDestroyWeak = ffi.ObjcDestroyWeak
 		}
 	})
 }
@@ -71,16 +69,16 @@ func TestMain(m *testing.M) {
 	testMainLoop.wake = make(chan struct{}, 1)
 	initApple()
 	go func() { os.Exit(m.Run()) }()
-	loopCls := objc.GetClass("NSRunLoop")
-	portCls := objc.GetClass("NSMachPort")
-	dateCls := objc.GetClass("NSDate")
+	loopCls := ffi.GetClass("NSRunLoop")
+	portCls := ffi.GetClass("NSMachPort")
+	dateCls := ffi.GetClass("NSDate")
 	if loopCls == 0 || portCls == 0 || dateCls == 0 {
 		select {}
 	}
-	loop := objc.ID(loopCls).Send(sel("mainRunLoop"))
+	loop := ffi.GetID(objc.ID(loopCls), sel("mainRunLoop"))
 	mode := newNSString("kCFRunLoopDefaultMode")
-	defer mode.Send(selRelease)
-	loop.Send(sel("addPort:forMode:"), objc.ID(portCls).Send(sel("port")), mode)
+	defer ffi.Send(mode, selRelease)
+	ffi.SendIDID(loop, sel("addPort:forMode:"), ffi.GetID(objc.ID(portCls), sel("port")), mode)
 	for {
 		if testMainLoop.holds.Load() == 0 {
 			<-testMainLoop.wake
@@ -89,8 +87,8 @@ func TestMain(m *testing.M) {
 		testMainLoop.running.Lock()
 		if testMainLoop.holds.Load() > 0 {
 			withAutoreleasePool(func() {
-				until := objc.ID(dateCls).Send(sel("dateWithTimeIntervalSinceNow:"), 0.02)
-				loop.Send(sel("runMode:beforeDate:"), mode, until)
+				until := ffi.GetIDOfFloat(objc.ID(dateCls), sel("dateWithTimeIntervalSinceNow:"), 0.02)
+				ffi.SendIDID(loop, sel("runMode:beforeDate:"), mode, until)
 			})
 		}
 		testMainLoop.running.Unlock()
@@ -107,8 +105,8 @@ func drainMainQueue(t *testing.T) {
 	block := objcblock.New(func(_ objc.Block) {
 		close(done)
 	})
-	mainQ.Send(sel("addOperationWithBlock:"), block)
-	block.Release()
+	ffi.SendBlock(mainQ, sel("addOperationWithBlock:"), block)
+	ffi.BlockRelease(block)
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
@@ -172,17 +170,17 @@ func TestAppleMetadataQueryStopBeforeStartNoUAF(t *testing.T) {
 		t.Skip("libobjc weak reference helpers unavailable")
 	}
 
-	centerCls := objc.GetClass("NSNotificationCenter")
-	opQueueCls := objc.GetClass("NSOperationQueue")
+	centerCls := ffi.GetClass("NSNotificationCenter")
+	opQueueCls := ffi.GetClass("NSOperationQueue")
 	if centerCls == 0 || opQueueCls == 0 {
 		t.Skip("Foundation classes unavailable")
 	}
-	center := objc.ID(centerCls).Send(sel("defaultCenter"))
+	center := ffi.GetID(objc.ID(centerCls), sel("defaultCenter"))
 
-	queue := objc.ID(opQueueCls).Send(sel("new"))
-	defer queue.Send(selRelease)
-	queue.Send(sel("setMaxConcurrentOperationCount:"), 1)
-	queue.Send(sel("setSuspended:"), true)
+	queue := ffi.GetID(objc.ID(opQueueCls), sel("new"))
+	defer ffi.Send(queue, selRelease)
+	ffi.SendInt(queue, sel("setMaxConcurrentOperationCount:"), 1)
+	ffi.SendBool(queue, sel("setSuspended:"), true)
 
 	origQueue := appleMainQueue
 	appleMainQueue = func() objc.ID { return queue }
@@ -227,7 +225,7 @@ func TestAppleMetadataQueryStopBeforeStartNoUAF(t *testing.T) {
 	if alive := objcLoadWeakRetained(&weakQuery); alive == 0 {
 		t.Fatal("NSMetadataQuery was deallocated while main-queue start/stop blocks were still pending")
 	} else {
-		alive.Send(selRelease)
+		ffi.Send(alive, selRelease)
 	}
 
 	// Resume the queue; startBlock must observe cancellation and skip startQuery,
@@ -235,23 +233,23 @@ func TestAppleMetadataQueryStopBeforeStartNoUAF(t *testing.T) {
 	var startedAfterCancel atomic.Bool
 	checkBlock := objcblock.New(func(_ objc.Block) {
 		if alive := objcLoadWeakRetained(&weakQuery); alive != 0 {
-			if objc.Send[bool](alive, sel("isStarted")) {
+			if ffi.GetBool(alive, sel("isStarted")) {
 				startedAfterCancel.Store(true)
 			}
-			alive.Send(selRelease)
+			ffi.Send(alive, selRelease)
 		}
 	})
-	queue.Send(sel("addOperationWithBlock:"), checkBlock)
-	checkBlock.Release()
+	ffi.SendBlock(queue, sel("addOperationWithBlock:"), checkBlock)
+	ffi.BlockRelease(checkBlock)
 
-	queue.Send(sel("setSuspended:"), false)
-	queue.Send(sel("waitUntilAllOperationsAreFinished"))
+	ffi.SendBool(queue, sel("setSuspended:"), false)
+	ffi.Send(queue, sel("waitUntilAllOperationsAreFinished"))
 
 	if startedAfterCancel.Load() {
 		t.Fatal("cancelled NSMetadataQuery was started after stop")
 	}
 	if alive := objcLoadWeakRetained(&weakQuery); alive != 0 {
-		alive.Send(selRelease)
+		ffi.Send(alive, selRelease)
 		t.Fatal("NSMetadataQuery leaked after startBlock and stopBlock drained")
 	}
 }
@@ -262,17 +260,17 @@ func TestAppleMetadataQueryABAGenerationCancelsStaleStart(t *testing.T) {
 		t.Skip("libobjc weak reference helpers unavailable")
 	}
 
-	centerCls := objc.GetClass("NSNotificationCenter")
-	opQueueCls := objc.GetClass("NSOperationQueue")
+	centerCls := ffi.GetClass("NSNotificationCenter")
+	opQueueCls := ffi.GetClass("NSOperationQueue")
 	if centerCls == 0 || opQueueCls == 0 {
 		t.Skip("Foundation classes unavailable")
 	}
-	center := objc.ID(centerCls).Send(sel("defaultCenter"))
+	center := ffi.GetID(objc.ID(centerCls), sel("defaultCenter"))
 
-	queue := objc.ID(opQueueCls).Send(sel("new"))
-	defer queue.Send(selRelease)
-	queue.Send(sel("setMaxConcurrentOperationCount:"), 1)
-	queue.Send(sel("setSuspended:"), true)
+	queue := ffi.GetID(objc.ID(opQueueCls), sel("new"))
+	defer ffi.Send(queue, selRelease)
+	ffi.SendInt(queue, sel("setMaxConcurrentOperationCount:"), 1)
+	ffi.SendBool(queue, sel("setSuspended:"), true)
 
 	origQueue := appleMainQueue
 	appleMainQueue = func() objc.ID { return queue }
@@ -339,15 +337,15 @@ func TestAppleMetadataQueryABAGenerationCancelsStaleStart(t *testing.T) {
 	appleWatch.mu.Unlock()
 	stopAppleObservers(kv2, q2, md2)
 
-	queue.Send(sel("setSuspended:"), false)
-	queue.Send(sel("waitUntilAllOperationsAreFinished"))
+	ffi.SendBool(queue, sel("setSuspended:"), false)
+	ffi.Send(queue, sel("waitUntilAllOperationsAreFinished"))
 
 	if alive := objcLoadWeakRetained(&weak1); alive != 0 {
-		alive.Send(selRelease)
+		ffi.Send(alive, selRelease)
 		t.Fatal("session 1 NSMetadataQuery leaked after ABA cancellation")
 	}
 	if alive := objcLoadWeakRetained(&weak2); alive != 0 {
-		alive.Send(selRelease)
+		ffi.Send(alive, selRelease)
 		t.Fatal("session 2 NSMetadataQuery leaked after stop")
 	}
 }
@@ -360,10 +358,10 @@ func TestAppleConcurrentCloudAndWatchStress(t *testing.T) {
 	release := holdMainLoop()
 	defer release()
 
-	centerCls := objc.GetClass("NSNotificationCenter")
+	centerCls := ffi.GetClass("NSNotificationCenter")
 	var center objc.ID
 	if centerCls != 0 {
-		center = objc.ID(centerCls).Send(sel("defaultCenter"))
+		center = ffi.GetID(objc.ID(centerCls), sel("defaultCenter"))
 	}
 
 	var wg sync.WaitGroup

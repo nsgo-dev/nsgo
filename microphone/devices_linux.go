@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/linux/ffi"
 )
 
 const (
@@ -101,24 +103,23 @@ func loadPulseDeviceOps() bool {
 		if err != nil {
 			return
 		}
-		register := func(fn any, sym string) (ok bool) {
-			defer func() {
-				if recover() != nil {
-					ok = false
-				}
-			}()
-			purego.RegisterLibFunc(fn, lib, sym)
-			return true
-		}
-		if !register(&pulseDeviceLib.ops.getServerInfo, "pa_context_get_server_info") ||
-			!register(&pulseDeviceLib.ops.getSourceInfoList, "pa_context_get_source_info_list") ||
-			!register(&pulseDeviceLib.ops.operationUnref, "pa_operation_unref") ||
-			!register(&pulseDeviceLib.ops.operationGetState, "pa_operation_get_state") ||
-			!register(&pulseDeviceLib.ops.setSubscribeCB, "pa_context_set_subscribe_callback") ||
-			!register(&pulseDeviceLib.ops.subscribe, "pa_context_subscribe") {
+		if !bindSym(lib, &ffi.Sym.PaContextGetServerInfo, "pa_context_get_server_info") ||
+			!bindSym(lib, &ffi.Sym.PaContextGetSourceInfoList, "pa_context_get_source_info_list") ||
+			!bindSym(lib, &ffi.Sym.PaOperationUnref, "pa_operation_unref") ||
+			!bindSym(lib, &ffi.Sym.PaOperationGetState, "pa_operation_get_state") ||
+			!bindSym(lib, &ffi.Sym.PaContextSetSubscribeCallback, "pa_context_set_subscribe_callback") ||
+			!bindSym(lib, &ffi.Sym.PaContextSubscribe, "pa_context_subscribe") {
 			return
 		}
-		pulseDeviceLib.ops.serverInfoCB = purego.NewCallback(func(_ uintptr, info *paServerInfo, id uintptr) {
+		o := &pulseDeviceLib.ops
+		o.getServerInfo = ffi.PaContextGetServerInfo
+		o.getSourceInfoList = ffi.PaContextGetSourceInfoList
+		o.operationUnref = ffi.PaOperationUnref
+		o.operationGetState = ffi.PaOperationGetState
+		o.setSubscribeCB = ffi.PaContextSetSubscribeCallback
+		o.subscribe = ffi.PaContextSubscribe
+		pulseDeviceLib.ops.serverInfoCB = ffi.MicrophonePulseServerInfo(func(_ uintptr, p unsafe.Pointer, id uintptr) {
+			info := (*paServerInfo)(p)
 			if v, ok := pulseEnums.Load(id); ok {
 				st := v.(*pulseEnumState)
 				if info != nil {
@@ -128,7 +129,8 @@ func loadPulseDeviceOps() bool {
 				pulseLib.ops.mainloopSignal(st.ml, 0)
 			}
 		})
-		pulseDeviceLib.ops.sourceInfoListCB = purego.NewCallback(func(_ uintptr, info *paSourceInfo, eol int32, id uintptr) {
+		pulseDeviceLib.ops.sourceInfoListCB = ffi.MicrophonePulseSource(func(_ uintptr, p unsafe.Pointer, eol int32, id uintptr) {
+			info := (*paSourceInfo)(p)
 			if v, ok := pulseEnums.Load(id); ok {
 				st := v.(*pulseEnumState)
 				if eol != 0 {
@@ -148,7 +150,7 @@ func loadPulseDeviceOps() bool {
 				}
 			}
 		})
-		pulseDeviceLib.ops.subscribeCB = purego.NewCallback(func(_ uintptr, _ uint32, _ uint32, _ uintptr) {
+		pulseDeviceLib.ops.subscribeCB = ffi.MicrophonePulseSubscribe(func(_ uintptr, _ uint32, _ uint32, _ uintptr) {
 			if !reachable() {
 				devicesChanged()
 			}

@@ -339,6 +339,48 @@ func PaThreadedMainloopUnlock(m uintptr) { c0rt.ReenterGP1(uintptr(Sym.PaThreade
 
 func PaThreadedMainloopWait(m uintptr) { c0rt.ReenterGP1(uintptr(Sym.PaThreadedMainloopWait), m) }
 
+func PaContextSubscribe(c uintptr, mask uint32, cb uintptr, userdata uintptr) uintptr {
+	return c0rt.ReenterGP4(uintptr(Sym.PaContextSubscribe), c, uintptr(mask), cb, userdata)
+}
+
+func PaContextSetSubscribeCallback(c uintptr, cb uintptr, userdata uintptr) {
+	c0rt.ReenterGP3(uintptr(Sym.PaContextSetSubscribeCallback), c, cb, userdata)
+}
+
+func PaContextGetSourceInfoList(c uintptr, cb uintptr, userdata uintptr) uintptr {
+	return c0rt.ReenterGP3(uintptr(Sym.PaContextGetSourceInfoList), c, cb, userdata)
+}
+
+func PaStreamSetReadCallback(s uintptr, cb uintptr, userdata uintptr) {
+	c0rt.ReenterGP3(uintptr(Sym.PaStreamSetReadCallback), s, cb, userdata)
+}
+
+func PaStreamConnectRecord(s uintptr, dev *byte, attr unsafe.Pointer, flags uint32) int32 {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(dev)
+	_c0_hf.Pins[1] = attr
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(Sym.PaStreamConnectRecord), GP: [8]uintptr{s, uintptr(unsafe.Pointer(dev)), uintptr(attr), uintptr(flags)}}
+	_c0_hf.Exec()
+	_c0_ret := int32(_c0_hf.GR[0])
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func PaStreamPeek(s uintptr, data *unsafe.Pointer, nbytes *uintptr) int32 {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(data)
+	_c0_hf.Pins[1] = unsafe.Pointer(nbytes)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(Sym.PaStreamPeek), GP: [8]uintptr{s, uintptr(unsafe.Pointer(data)), uintptr(unsafe.Pointer(nbytes))}}
+	_c0_hf.Exec()
+	_c0_ret := int32(_c0_hf.GR[0])
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func PaStreamDrop(s uintptr) int32 { return int32(c0rt.ReenterGP1(uintptr(Sym.PaStreamDrop), s)) }
+
+func PaContextErrno(c uintptr) int32 { return int32(c0rt.ReenterGP1(uintptr(Sym.PaContextErrno), c)) }
+
 func SndPcmAvail(pcm uintptr) int { return int(c0rt.GP1(uintptr(Sym.SndPcmAvail), pcm)) }
 
 func SndPcmAvailDelay(pcm uintptr, avail *int, delay *int) int32 {
@@ -397,6 +439,16 @@ func SndPcmWritei(pcm uintptr, buffer unsafe.Pointer, size uint) int {
 }
 
 func SndStrerror(errnum int32) uintptr { return c0rt.GP1(uintptr(Sym.SndStrerror), uintptr(errnum)) }
+
+func SndPcmReadi(pcm uintptr, buf unsafe.Pointer, frames uint64) int64 {
+	_c0_r := c0rt.GP3(uintptr(Sym.SndPcmReadi), pcm, uintptr(buf), uintptr(frames))
+	runtime.KeepAlive(buf)
+	return int64(_c0_r)
+}
+
+func SndPcmRecover(pcm uintptr, errCode int32, silent int32) int32 {
+	return int32(c0rt.GP3(uintptr(Sym.SndPcmRecover), pcm, uintptr(errCode), uintptr(silent)))
+}
 
 func CairoAppendPath(cr uintptr, path uintptr) { c0rt.GP2(uintptr(Sym.CairoAppendPath), cr, path) }
 
@@ -3526,6 +3578,16 @@ func GVariantNewObjectPath(path *byte) uintptr {
 	return _c0_ret
 }
 
+func GVariantNewParsed(format *byte) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(format)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(Sym.GVariantNewParsed), GP: [8]uintptr{uintptr(unsafe.Pointer(format))}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
 func GVariantNewString(a0 *byte) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = unsafe.Pointer(a0)
@@ -4414,6 +4476,30 @@ func GstVersion(a0 *uint32, a1 *uint32, a2 *uint32, a3 *uint32) {
 	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(Sym.GstVersion), GP: [8]uintptr{uintptr(unsafe.Pointer(a0)), uintptr(unsafe.Pointer(a1)), uintptr(unsafe.Pointer(a2)), uintptr(unsafe.Pointer(a3))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
+}
+
+func GstStructureGetString(s uintptr, field *byte) *byte {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(field)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(Sym.GstStructureGetString), GP: [8]uintptr{s, uintptr(unsafe.Pointer(field))}}
+	_c0_hf.Exec()
+	_c0_ret := (*byte)(_c0_hf.RetPtr())
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func GstPipelineNew(a0 *byte) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(a0)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(Sym.GstPipelineNew), GP: [8]uintptr{uintptr(unsafe.Pointer(a0))}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func GstElementLink(a0 uintptr, a1 uintptr) int32 {
+	return int32(c0rt.ReenterGP2(uintptr(Sym.GstElementLink), a0, a1))
 }
 
 func GtkAccessibleAnnounce(a0 uintptr, a1 *byte, a2 int32) {
@@ -13183,3 +13269,292 @@ var _c0_cb_pointerTestGlobalRemovedCB_call = _c0_cb_pointerTestGlobalRemovedCB_w
 var _c0_cb_pointerTestGlobalRemovedCB_abi0 uintptr
 
 func pointerTestGlobalRemovedCBAddr() uintptr { return _c0_cb_pointerTestGlobalRemovedCB_abi0 }
+
+type _c0_cbframe_nativeExtLogCB struct {
+	_   structs.HostLayout
+	a0  uintptr
+	a1  uintptr
+	a2  uintptr
+	a3  uintptr
+	ret uintptr
+}
+
+func _c0_cb_nativeExtLogCB_wrap(f *_c0_cbframe_nativeExtLogCB) {
+	f.ret = nativeExtLog(f.a0, f.a1, f.a2, f.a3)
+}
+
+var _c0_cb_nativeExtLogCB_call = _c0_cb_nativeExtLogCB_wrap
+var _c0_cb_nativeExtLogCB_abi0 uintptr
+
+func nativeExtLogCBAddr() uintptr { return _c0_cb_nativeExtLogCB_abi0 }
+
+type _c0_cbframe_nativeExtPostEngineCB struct {
+	_   structs.HostLayout
+	a0  uintptr
+	a1  uintptr
+	a2  uintptr
+	a3  uintptr
+	ret uintptr
+}
+
+func _c0_cb_nativeExtPostEngineCB_wrap(f *_c0_cbframe_nativeExtPostEngineCB) {
+	f.ret = nativeExtPostEngine(f.a0, f.a1, f.a2, f.a3)
+}
+
+var _c0_cb_nativeExtPostEngineCB_call = _c0_cb_nativeExtPostEngineCB_wrap
+var _c0_cb_nativeExtPostEngineCB_abi0 uintptr
+
+func nativeExtPostEngineCBAddr() uintptr { return _c0_cb_nativeExtPostEngineCB_abi0 }
+
+type _c0_cbframe_nativeExtCancelTaskCB struct {
+	_   structs.HostLayout
+	a0  uintptr
+	a1  uintptr
+	ret uintptr
+}
+
+func _c0_cb_nativeExtCancelTaskCB_wrap(f *_c0_cbframe_nativeExtCancelTaskCB) {
+	f.ret = nativeExtCancelTask(f.a0, f.a1)
+}
+
+var _c0_cb_nativeExtCancelTaskCB_call = _c0_cb_nativeExtCancelTaskCB_wrap
+var _c0_cb_nativeExtCancelTaskCB_abi0 uintptr
+
+func nativeExtCancelTaskCBAddr() uintptr { return _c0_cb_nativeExtCancelTaskCB_abi0 }
+
+type _c0_cbframe_nativeExtInvokeHostCB struct {
+	_   structs.HostLayout
+	a0  uintptr
+	a1  uintptr
+	ret uintptr
+}
+
+func _c0_cb_nativeExtInvokeHostCB_wrap(f *_c0_cbframe_nativeExtInvokeHostCB) {
+	f.ret = nativeExtInvokeHost(f.a0, f.a1)
+}
+
+var _c0_cb_nativeExtInvokeHostCB_call = _c0_cb_nativeExtInvokeHostCB_wrap
+var _c0_cb_nativeExtInvokeHostCB_abi0 uintptr
+
+func nativeExtInvokeHostCBAddr() uintptr { return _c0_cb_nativeExtInvokeHostCB_abi0 }
+
+type _c0_cbframe_nativeExtCreateResourceCB struct {
+	_   structs.HostLayout
+	a0  uintptr
+	a1  uintptr
+	a2  uintptr
+	a3  uintptr
+	a4  uintptr
+	ret uintptr
+}
+
+func _c0_cb_nativeExtCreateResourceCB_wrap(f *_c0_cbframe_nativeExtCreateResourceCB) {
+	f.ret = nativeExtCreateResource(f.a0, f.a1, f.a2, f.a3, f.a4)
+}
+
+var _c0_cb_nativeExtCreateResourceCB_call = _c0_cb_nativeExtCreateResourceCB_wrap
+var _c0_cb_nativeExtCreateResourceCB_abi0 uintptr
+
+func nativeExtCreateResourceCBAddr() uintptr { return _c0_cb_nativeExtCreateResourceCB_abi0 }
+
+type _c0_cbframe_nativeExtReleaseHandleCB struct {
+	_   structs.HostLayout
+	a0  uintptr
+	a1  uintptr
+	ret uintptr
+}
+
+func _c0_cb_nativeExtReleaseHandleCB_wrap(f *_c0_cbframe_nativeExtReleaseHandleCB) {
+	f.ret = nativeExtReleaseHandle(f.a0, f.a1)
+}
+
+var _c0_cb_nativeExtReleaseHandleCB_call = _c0_cb_nativeExtReleaseHandleCB_wrap
+var _c0_cb_nativeExtReleaseHandleCB_abi0 uintptr
+
+func nativeExtReleaseHandleCBAddr() uintptr { return _c0_cb_nativeExtReleaseHandleCB_abi0 }
+
+type _c0_cbframe_voicePulseNotifyCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 uintptr
+}
+
+func _c0_cb_voicePulseNotifyCB_wrap(f *_c0_cbframe_voicePulseNotifyCB) {
+	voicePulseNotify(f.a0, f.a1)
+}
+
+var _c0_cb_voicePulseNotifyCB_call = _c0_cb_voicePulseNotifyCB_wrap
+var _c0_cb_voicePulseNotifyCB_abi0 uintptr
+
+func voicePulseNotifyCBAddr() uintptr { return _c0_cb_voicePulseNotifyCB_abi0 }
+
+type _c0_cbframe_voicePulseIOCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 uintptr
+	a2 uintptr
+}
+
+func _c0_cb_voicePulseIOCB_wrap(f *_c0_cbframe_voicePulseIOCB) {
+	voicePulseIO(f.a0, f.a1, f.a2)
+}
+
+var _c0_cb_voicePulseIOCB_call = _c0_cb_voicePulseIOCB_wrap
+var _c0_cb_voicePulseIOCB_abi0 uintptr
+
+func voicePulseIOCBAddr() uintptr { return _c0_cb_voicePulseIOCB_abi0 }
+
+type _c0_cbframe_voicePulseDeviceCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 unsafe.Pointer
+	a2 int32
+	a3 uintptr
+}
+
+func _c0_cb_voicePulseDeviceCB_wrap(f *_c0_cbframe_voicePulseDeviceCB) {
+	voicePulseDevice(f.a0, f.a1, f.a2, f.a3)
+}
+
+var _c0_cb_voicePulseDeviceCB_call = _c0_cb_voicePulseDeviceCB_wrap
+var _c0_cb_voicePulseDeviceCB_abi0 uintptr
+
+func voicePulseDeviceCBAddr() uintptr { return _c0_cb_voicePulseDeviceCB_abi0 }
+
+type _c0_cbframe_voicePulseSubscribeCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 uint32
+	a2 uint32
+	a3 uintptr
+}
+
+func _c0_cb_voicePulseSubscribeCB_wrap(f *_c0_cbframe_voicePulseSubscribeCB) {
+	voicePulseSubscribe(f.a0, f.a1, f.a2, f.a3)
+}
+
+var _c0_cb_voicePulseSubscribeCB_call = _c0_cb_voicePulseSubscribeCB_wrap
+var _c0_cb_voicePulseSubscribeCB_abi0 uintptr
+
+func voicePulseSubscribeCBAddr() uintptr { return _c0_cb_voicePulseSubscribeCB_abi0 }
+
+type _c0_cbframe_microphonePulseNotifyCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 uintptr
+}
+
+func _c0_cb_microphonePulseNotifyCB_wrap(f *_c0_cbframe_microphonePulseNotifyCB) {
+	microphonePulseNotify(f.a0, f.a1)
+}
+
+var _c0_cb_microphonePulseNotifyCB_call = _c0_cb_microphonePulseNotifyCB_wrap
+var _c0_cb_microphonePulseNotifyCB_abi0 uintptr
+
+func microphonePulseNotifyCBAddr() uintptr { return _c0_cb_microphonePulseNotifyCB_abi0 }
+
+type _c0_cbframe_microphonePulseReadCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 uintptr
+	a2 uintptr
+}
+
+func _c0_cb_microphonePulseReadCB_wrap(f *_c0_cbframe_microphonePulseReadCB) {
+	microphonePulseRead(f.a0, f.a1, f.a2)
+}
+
+var _c0_cb_microphonePulseReadCB_call = _c0_cb_microphonePulseReadCB_wrap
+var _c0_cb_microphonePulseReadCB_abi0 uintptr
+
+func microphonePulseReadCBAddr() uintptr { return _c0_cb_microphonePulseReadCB_abi0 }
+
+type _c0_cbframe_microphonePulseServerInfoCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 unsafe.Pointer
+	a2 uintptr
+}
+
+func _c0_cb_microphonePulseServerInfoCB_wrap(f *_c0_cbframe_microphonePulseServerInfoCB) {
+	microphonePulseServerInfo(f.a0, f.a1, f.a2)
+}
+
+var _c0_cb_microphonePulseServerInfoCB_call = _c0_cb_microphonePulseServerInfoCB_wrap
+var _c0_cb_microphonePulseServerInfoCB_abi0 uintptr
+
+func microphonePulseServerInfoCBAddr() uintptr { return _c0_cb_microphonePulseServerInfoCB_abi0 }
+
+type _c0_cbframe_microphonePulseSourceCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 unsafe.Pointer
+	a2 int32
+	a3 uintptr
+}
+
+func _c0_cb_microphonePulseSourceCB_wrap(f *_c0_cbframe_microphonePulseSourceCB) {
+	microphonePulseSource(f.a0, f.a1, f.a2, f.a3)
+}
+
+var _c0_cb_microphonePulseSourceCB_call = _c0_cb_microphonePulseSourceCB_wrap
+var _c0_cb_microphonePulseSourceCB_abi0 uintptr
+
+func microphonePulseSourceCBAddr() uintptr { return _c0_cb_microphonePulseSourceCB_abi0 }
+
+type _c0_cbframe_microphonePulseSubscribeCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 uint32
+	a2 uint32
+	a3 uintptr
+}
+
+func _c0_cb_microphonePulseSubscribeCB_wrap(f *_c0_cbframe_microphonePulseSubscribeCB) {
+	microphonePulseSubscribe(f.a0, f.a1, f.a2, f.a3)
+}
+
+var _c0_cb_microphonePulseSubscribeCB_call = _c0_cb_microphonePulseSubscribeCB_wrap
+var _c0_cb_microphonePulseSubscribeCB_abi0 uintptr
+
+func microphonePulseSubscribeCBAddr() uintptr { return _c0_cb_microphonePulseSubscribeCB_abi0 }
+
+type _c0_cbframe_cameraPortalResponseCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 uintptr
+	a2 uintptr
+	a3 uintptr
+	a4 uintptr
+	a5 uintptr
+	a6 uintptr
+}
+
+func _c0_cb_cameraPortalResponseCB_wrap(f *_c0_cbframe_cameraPortalResponseCB) {
+	cameraPortalResponse(f.a0, f.a1, f.a2, f.a3, f.a4, f.a5, f.a6)
+}
+
+var _c0_cb_cameraPortalResponseCB_call = _c0_cb_cameraPortalResponseCB_wrap
+var _c0_cb_cameraPortalResponseCB_abi0 uintptr
+
+func cameraPortalResponseCBAddr() uintptr { return _c0_cb_cameraPortalResponseCB_abi0 }
+
+type _c0_cbframe_screenCapturePortalSignalCB struct {
+	_  structs.HostLayout
+	a0 uintptr
+	a1 uintptr
+	a2 uintptr
+	a3 uintptr
+	a4 uintptr
+	a5 uintptr
+	a6 uintptr
+}
+
+func _c0_cb_screenCapturePortalSignalCB_wrap(f *_c0_cbframe_screenCapturePortalSignalCB) {
+	screenCapturePortalSignal(f.a0, f.a1, f.a2, f.a3, f.a4, f.a5, f.a6)
+}
+
+var _c0_cb_screenCapturePortalSignalCB_call = _c0_cb_screenCapturePortalSignalCB_wrap
+var _c0_cb_screenCapturePortalSignalCB_abi0 uintptr
+
+func screenCapturePortalSignalCBAddr() uintptr { return _c0_cb_screenCapturePortalSignalCB_abi0 }

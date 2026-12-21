@@ -11,6 +11,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
@@ -110,66 +111,66 @@ func loadGameController() bool {
 		if err != nil {
 			return
 		}
-		cls := objc.GetClass("GCController")
+		cls := ffi.GetClass("GCController")
 		if cls == 0 {
 			return
 		}
 		gcLib = lib
 		gcClass = cls
-		gcClassXbox = objc.GetClass("GCXboxGamepad")
-		gcClassDualShock = objc.GetClass("GCDualShockGamepad")
-		gcClassDualSense = objc.GetClass("GCDualSenseGamepad")
+		gcClassXbox = ffi.GetClass("GCXboxGamepad")
+		gcClassDualShock = ffi.GetClass("GCDualShockGamepad")
+		gcClassDualSense = ffi.GetClass("GCDualSenseGamepad")
 		gcNoteConnect = frameworkGlobalID(lib, "GCControllerDidConnectNotification")
 		gcNoteDisconn = frameworkGlobalID(lib, "GCControllerDidDisconnectNotification")
 		gcLocalityDefault = frameworkGlobalID(lib, "GCHapticsLocalityDefault")
 		gcLocalityLeft = frameworkGlobalID(lib, "GCHapticsLocalityLeftHandle")
 		gcLocalityRight = frameworkGlobalID(lib, "GCHapticsLocalityRightHandle")
 
-		selControllers = objc.RegisterName("controllers")
-		selCount = objc.RegisterName("count")
-		selObjectAtIndex = objc.RegisterName("objectAtIndex:")
-		selContainsObject = objc.RegisterName("containsObject:")
-		selVendorName = objc.RegisterName("vendorName")
-		selProductCategory = objc.RegisterName("productCategory")
-		selUTF8String = objc.RegisterName("UTF8String")
-		selExtendedGamepad = objc.RegisterName("extendedGamepad")
-		selMicroGamepad = objc.RegisterName("microGamepad")
-		selRespondsToSelector = objc.RegisterName("respondsToSelector:")
-		selIsKindOfClass = objc.RegisterName("isKindOfClass:")
-		selHaptics = objc.RegisterName("haptics")
-		selSupportedLocalities = objc.RegisterName("supportedLocalities")
-		selCreateEngineWithLocality = objc.RegisterName("createEngineWithLocality:")
-		selButtonA = objc.RegisterName("buttonA")
-		selButtonB = objc.RegisterName("buttonB")
-		selButtonX = objc.RegisterName("buttonX")
-		selButtonY = objc.RegisterName("buttonY")
-		selLeftShoulder = objc.RegisterName("leftShoulder")
-		selRightShoulder = objc.RegisterName("rightShoulder")
-		selLeftTrigger = objc.RegisterName("leftTrigger")
-		selRightTrigger = objc.RegisterName("rightTrigger")
-		selButtonOptions = objc.RegisterName("buttonOptions")
-		selButtonMenu = objc.RegisterName("buttonMenu")
-		selButtonHome = objc.RegisterName("buttonHome")
-		selLeftThumbstickButton = objc.RegisterName("leftThumbstickButton")
-		selRightThumbstickButton = objc.RegisterName("rightThumbstickButton")
-		selDPad = objc.RegisterName("dpad")
-		selUp = objc.RegisterName("up")
-		selDown = objc.RegisterName("down")
-		selLeft = objc.RegisterName("left")
-		selRight = objc.RegisterName("right")
-		selLeftThumbstick = objc.RegisterName("leftThumbstick")
-		selRightThumbstick = objc.RegisterName("rightThumbstick")
-		selXAxis = objc.RegisterName("xAxis")
-		selYAxis = objc.RegisterName("yAxis")
-		selValue = objc.RegisterName("value")
-		selDefaultCenter = objc.RegisterName("defaultCenter")
-		selAddObserver = objc.RegisterName("addObserverForName:object:queue:usingBlock:")
-		selRemoveObserver = objc.RegisterName("removeObserver:")
-		selAlloc = objc.RegisterName("alloc")
-		selInit = objc.RegisterName("init")
-		selDrain = objc.RegisterName("drain")
-		selRetain = objc.RegisterName("retain")
-		selRelease = objc.RegisterName("release")
+		selControllers = ffi.RegisterName("controllers")
+		selCount = ffi.RegisterName("count")
+		selObjectAtIndex = ffi.RegisterName("objectAtIndex:")
+		selContainsObject = ffi.RegisterName("containsObject:")
+		selVendorName = ffi.RegisterName("vendorName")
+		selProductCategory = ffi.RegisterName("productCategory")
+		selUTF8String = ffi.RegisterName("UTF8String")
+		selExtendedGamepad = ffi.RegisterName("extendedGamepad")
+		selMicroGamepad = ffi.RegisterName("microGamepad")
+		selRespondsToSelector = ffi.RegisterName("respondsToSelector:")
+		selIsKindOfClass = ffi.RegisterName("isKindOfClass:")
+		selHaptics = ffi.RegisterName("haptics")
+		selSupportedLocalities = ffi.RegisterName("supportedLocalities")
+		selCreateEngineWithLocality = ffi.RegisterName("createEngineWithLocality:")
+		selButtonA = ffi.RegisterName("buttonA")
+		selButtonB = ffi.RegisterName("buttonB")
+		selButtonX = ffi.RegisterName("buttonX")
+		selButtonY = ffi.RegisterName("buttonY")
+		selLeftShoulder = ffi.RegisterName("leftShoulder")
+		selRightShoulder = ffi.RegisterName("rightShoulder")
+		selLeftTrigger = ffi.RegisterName("leftTrigger")
+		selRightTrigger = ffi.RegisterName("rightTrigger")
+		selButtonOptions = ffi.RegisterName("buttonOptions")
+		selButtonMenu = ffi.RegisterName("buttonMenu")
+		selButtonHome = ffi.RegisterName("buttonHome")
+		selLeftThumbstickButton = ffi.RegisterName("leftThumbstickButton")
+		selRightThumbstickButton = ffi.RegisterName("rightThumbstickButton")
+		selDPad = ffi.RegisterName("dpad")
+		selUp = ffi.RegisterName("up")
+		selDown = ffi.RegisterName("down")
+		selLeft = ffi.RegisterName("left")
+		selRight = ffi.RegisterName("right")
+		selLeftThumbstick = ffi.RegisterName("leftThumbstick")
+		selRightThumbstick = ffi.RegisterName("rightThumbstick")
+		selXAxis = ffi.RegisterName("xAxis")
+		selYAxis = ffi.RegisterName("yAxis")
+		selValue = ffi.RegisterName("value")
+		selDefaultCenter = ffi.RegisterName("defaultCenter")
+		selAddObserver = ffi.RegisterName("addObserverForName:object:queue:usingBlock:")
+		selRemoveObserver = ffi.RegisterName("removeObserver:")
+		selAlloc = ffi.RegisterName("alloc")
+		selInit = ffi.RegisterName("init")
+		selDrain = ffi.RegisterName("drain")
+		selRetain = ffi.RegisterName("retain")
+		selRelease = ffi.RegisterName("release")
 		gcReady = true
 	})
 	return gcReady
@@ -184,11 +185,11 @@ func loadCoreHaptics() bool {
 		if err != nil {
 			return
 		}
-		chClassParam = objc.GetClass("CHHapticEventParameter")
-		chClassEvent = objc.GetClass("CHHapticEvent")
-		chClassPattern = objc.GetClass("CHHapticPattern")
-		nsClassArray = objc.GetClass("NSArray")
-		nsClassPool = objc.GetClass("NSAutoreleasePool")
+		chClassParam = ffi.GetClass("CHHapticEventParameter")
+		chClassEvent = ffi.GetClass("CHHapticEvent")
+		chClassPattern = ffi.GetClass("CHHapticPattern")
+		nsClassArray = ffi.GetClass("NSArray")
+		nsClassPool = ffi.GetClass("NSAutoreleasePool")
 		if chClassParam == 0 || chClassEvent == 0 || chClassPattern == 0 || nsClassArray == 0 {
 			return
 		}
@@ -198,16 +199,16 @@ func loadCoreHaptics() bool {
 		if chEventContinuous == 0 || chParamIntensity == 0 || chParamSharpness == 0 || gcLocalityDefault == 0 {
 			return
 		}
-		selArrayWithObjectsCount = objc.RegisterName("arrayWithObjects:count:")
-		selArray = objc.RegisterName("array")
-		selInitParamIDValue = objc.RegisterName("initWithParameterID:value:")
-		selInitEventTypeDur = objc.RegisterName("initWithEventType:parameters:relativeTime:duration:")
-		selInitPatternEvents = objc.RegisterName("initWithEvents:parameters:error:")
-		selStartAndReturnError = objc.RegisterName("startAndReturnError:")
-		selStopWithCompletion = objc.RegisterName("stopWithCompletionHandler:")
-		selCreatePlayerWithPattern = objc.RegisterName("createPlayerWithPattern:error:")
-		selStartAtTimeError = objc.RegisterName("startAtTime:error:")
-		selStopAtTimeError = objc.RegisterName("stopAtTime:error:")
+		selArrayWithObjectsCount = ffi.RegisterName("arrayWithObjects:count:")
+		selArray = ffi.RegisterName("array")
+		selInitParamIDValue = ffi.RegisterName("initWithParameterID:value:")
+		selInitEventTypeDur = ffi.RegisterName("initWithEventType:parameters:relativeTime:duration:")
+		selInitPatternEvents = ffi.RegisterName("initWithEvents:parameters:error:")
+		selStartAndReturnError = ffi.RegisterName("startAndReturnError:")
+		selStopWithCompletion = ffi.RegisterName("stopWithCompletionHandler:")
+		selCreatePlayerWithPattern = ffi.RegisterName("createPlayerWithPattern:error:")
+		selStartAtTimeError = ffi.RegisterName("startAtTime:error:")
+		selStopAtTimeError = ffi.RegisterName("stopAtTime:error:")
 		chReady = true
 	})
 	return chReady
@@ -236,13 +237,13 @@ type appleHaptics struct {
 func (h *appleHaptics) stopPlayers() {
 	var errID objc.ID
 	if h.leftPlay != 0 {
-		objc.Send[bool](h.leftPlay, selStopAtTimeError, float64(0), unsafe.Pointer(&errID))
-		h.leftPlay.Send(selRelease)
+		ffi.SendFloatPtr(h.leftPlay, selStopAtTimeError, float64(0), unsafe.Pointer(&errID))
+		ffi.Send(h.leftPlay, selRelease)
 		h.leftPlay = 0
 	}
 	if h.rightPlay != 0 {
-		objc.Send[bool](h.rightPlay, selStopAtTimeError, float64(0), unsafe.Pointer(&errID))
-		h.rightPlay.Send(selRelease)
+		ffi.SendFloatPtr(h.rightPlay, selStopAtTimeError, float64(0), unsafe.Pointer(&errID))
+		ffi.Send(h.rightPlay, selRelease)
 		h.rightPlay = 0
 	}
 }
@@ -250,13 +251,13 @@ func (h *appleHaptics) stopPlayers() {
 func (h *appleHaptics) destroy() {
 	h.stopPlayers()
 	if h.leftEng != 0 {
-		h.leftEng.Send(selStopWithCompletion, objc.ID(0))
-		h.leftEng.Send(selRelease)
+		ffi.SendID(h.leftEng, selStopWithCompletion, objc.ID(0))
+		ffi.Send(h.leftEng, selRelease)
 		h.leftEng = 0
 	}
 	if h.rightEng != 0 {
-		h.rightEng.Send(selStopWithCompletion, objc.ID(0))
-		h.rightEng.Send(selRelease)
+		ffi.SendID(h.rightEng, selStopWithCompletion, objc.ID(0))
+		ffi.Send(h.rightEng, selRelease)
 		h.rightEng = 0
 	}
 }
@@ -271,7 +272,7 @@ func (a *appleSource) Poll() []driver.GamepadState {
 	if !loadGameController() {
 		return nil
 	}
-	arr := objc.ID(gcClass).Send(selControllers)
+	arr := ffi.GetID(objc.ID(gcClass), selControllers)
 	if arr == 0 {
 		a.mu.Lock()
 		for ptr, h := range a.haptics {
@@ -282,11 +283,11 @@ func (a *appleSource) Poll() []driver.GamepadState {
 		a.mu.Unlock()
 		return nil
 	}
-	n := objc.Send[uint](arr, selCount)
+	n := ffi.GetUint(arr, selCount)
 	seen := make(map[objc.ID]bool, n)
 	controllers := make([]objc.ID, 0, n)
 	for i := range n {
-		ctrl := arr.Send(selObjectAtIndex, i)
+		ctrl := ffi.GetIDOfUint(arr, selObjectAtIndex, i)
 		if ctrl == 0 {
 			continue
 		}
@@ -342,27 +343,27 @@ func (a *appleSource) Watch(onChange func()) func() {
 	if onChange == nil || !loadGameController() {
 		return func() {}
 	}
-	centerCls := objc.GetClass("NSNotificationCenter")
+	centerCls := ffi.GetClass("NSNotificationCenter")
 	if centerCls == 0 {
 		return func() {}
 	}
-	center := objc.ID(centerCls).Send(selDefaultCenter)
+	center := ffi.GetID(objc.ID(centerCls), selDefaultCenter)
 	block := objcblock.New(func(objc.Block, objc.ID) { onChange() })
 	var tokens []objc.ID
 	for _, note := range []objc.ID{gcNoteConnect, gcNoteDisconn} {
 		if note == 0 {
 			continue
 		}
-		tok := center.Send(selAddObserver, note, objc.ID(0), objc.ID(0), block)
+		tok := ffi.GetIDOfIDIDIDBlock(center, selAddObserver, note, objc.ID(0), objc.ID(0), block)
 		if tok != 0 {
-			tokens = append(tokens, tok.Send(selRetain))
+			tokens = append(tokens, ffi.GetID(tok, selRetain))
 		}
 	}
-	block.Release()
+	ffi.BlockRelease(block)
 	return sync.OnceFunc(func() {
 		for _, tok := range tokens {
-			center.Send(selRemoveObserver, tok)
-			tok.Send(selRelease)
+			ffi.SendID(center, selRemoveObserver, tok)
+			ffi.Send(tok, selRelease)
 		}
 	})
 }
@@ -391,8 +392,8 @@ func (a *appleSource) Rumble(id int, lowFreq, highFreq float32, duration time.Du
 	if nsClassPool != 0 {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		pool = objc.ID(nsClassPool).Send(selAlloc).Send(selInit)
-		defer pool.Send(selDrain)
+		pool = ffi.GetID(ffi.GetID(objc.ID(nsClassPool), selAlloc), selInit)
+		defer ffi.Send(pool, selDrain)
 	}
 
 	a.mu.Lock()
@@ -444,39 +445,39 @@ func (a *appleSource) ensureHapticsLocked(ctrl objc.ID) *appleHaptics {
 	if h, ok := a.haptics[ctrl]; ok {
 		return h
 	}
-	if !objc.Send[bool](ctrl, selRespondsToSelector, selHaptics) {
+	if !ffi.GetBoolOfSel(ctrl, selRespondsToSelector, selHaptics) {
 		return nil
 	}
-	devHaptics := ctrl.Send(selHaptics)
+	devHaptics := ffi.GetID(ctrl, selHaptics)
 	if devHaptics == 0 {
 		return nil
 	}
 	dual := false
-	if gcLocalityLeft != 0 && gcLocalityRight != 0 && objc.Send[bool](devHaptics, selRespondsToSelector, selSupportedLocalities) {
-		locs := devHaptics.Send(selSupportedLocalities)
+	if gcLocalityLeft != 0 && gcLocalityRight != 0 && ffi.GetBoolOfSel(devHaptics, selRespondsToSelector, selSupportedLocalities) {
+		locs := ffi.GetID(devHaptics, selSupportedLocalities)
 		if locs != 0 &&
-			objc.Send[bool](locs, selContainsObject, gcLocalityLeft) &&
-			objc.Send[bool](locs, selContainsObject, gcLocalityRight) {
+			ffi.GetBoolOfID(locs, selContainsObject, gcLocalityLeft) &&
+			ffi.GetBoolOfID(locs, selContainsObject, gcLocalityRight) {
 			dual = true
 		}
 	}
 	h := &appleHaptics{dual: dual}
 	if dual {
-		left := devHaptics.Send(selCreateEngineWithLocality, gcLocalityLeft)
-		right := devHaptics.Send(selCreateEngineWithLocality, gcLocalityRight)
+		left := ffi.GetIDOfID(devHaptics, selCreateEngineWithLocality, gcLocalityLeft)
+		right := ffi.GetIDOfID(devHaptics, selCreateEngineWithLocality, gcLocalityRight)
 		if left != 0 && right != 0 {
-			h.leftEng = left.Send(selRetain)
-			h.rightEng = right.Send(selRetain)
+			h.leftEng = ffi.GetID(left, selRetain)
+			h.rightEng = ffi.GetID(right, selRetain)
 			a.haptics[ctrl] = h
 			return h
 		}
 		h.dual = false
 	}
-	eng := devHaptics.Send(selCreateEngineWithLocality, gcLocalityDefault)
+	eng := ffi.GetIDOfID(devHaptics, selCreateEngineWithLocality, gcLocalityDefault)
 	if eng == 0 {
 		return nil
 	}
-	h.leftEng = eng.Send(selRetain)
+	h.leftEng = ffi.GetID(eng, selRetain)
 	a.haptics[ctrl] = h
 	return h
 }
@@ -486,55 +487,55 @@ func startContinuousHaptic(eng objc.ID, intensity, sharpness float32, durSec flo
 		return 0
 	}
 	var errID objc.ID
-	if !objc.Send[bool](eng, selStartAndReturnError, unsafe.Pointer(&errID)) {
+	if !ffi.GetBoolOfPtr(eng, selStartAndReturnError, unsafe.Pointer(&errID)) {
 		return 0
 	}
-	pIntensity := objc.ID(chClassParam).Send(selAlloc).Send(selInitParamIDValue, chParamIntensity, intensity)
+	pIntensity := ffi.GetIDOfIDFloat32(ffi.GetID(objc.ID(chClassParam), selAlloc), selInitParamIDValue, chParamIntensity, intensity)
 	if pIntensity == 0 {
 		return 0
 	}
-	defer pIntensity.Send(selRelease)
-	pSharpness := objc.ID(chClassParam).Send(selAlloc).Send(selInitParamIDValue, chParamSharpness, sharpness)
+	defer ffi.Send(pIntensity, selRelease)
+	pSharpness := ffi.GetIDOfIDFloat32(ffi.GetID(objc.ID(chClassParam), selAlloc), selInitParamIDValue, chParamSharpness, sharpness)
 	if pSharpness == 0 {
 		return 0
 	}
-	defer pSharpness.Send(selRelease)
+	defer ffi.Send(pSharpness, selRelease)
 
 	params := [2]objc.ID{pIntensity, pSharpness}
-	paramArr := objc.ID(nsClassArray).Send(selArrayWithObjectsCount, unsafe.Pointer(&params[0]), uintptr(2))
-	ev := objc.ID(chClassEvent).Send(selAlloc).Send(selInitEventTypeDur, chEventContinuous, paramArr, float64(0), durSec)
+	paramArr := ffi.GetIDOfPtrUintptr(objc.ID(nsClassArray), selArrayWithObjectsCount, unsafe.Pointer(&params[0]), uintptr(2))
+	ev := ffi.GetIDOfIDIDFloatFloat(ffi.GetID(objc.ID(chClassEvent), selAlloc), selInitEventTypeDur, chEventContinuous, paramArr, float64(0), durSec)
 	if ev == 0 {
 		return 0
 	}
-	defer ev.Send(selRelease)
+	defer ffi.Send(ev, selRelease)
 
 	events := [1]objc.ID{ev}
-	evArr := objc.ID(nsClassArray).Send(selArrayWithObjectsCount, unsafe.Pointer(&events[0]), uintptr(1))
-	emptyArr := objc.ID(nsClassArray).Send(selArray)
+	evArr := ffi.GetIDOfPtrUintptr(objc.ID(nsClassArray), selArrayWithObjectsCount, unsafe.Pointer(&events[0]), uintptr(1))
+	emptyArr := ffi.GetID(objc.ID(nsClassArray), selArray)
 	errID = 0
-	pattern := objc.ID(chClassPattern).Send(selAlloc).Send(selInitPatternEvents, evArr, emptyArr, unsafe.Pointer(&errID))
+	pattern := ffi.GetIDOfIDIDPtr(ffi.GetID(objc.ID(chClassPattern), selAlloc), selInitPatternEvents, evArr, emptyArr, unsafe.Pointer(&errID))
 	if pattern == 0 {
 		return 0
 	}
-	defer pattern.Send(selRelease)
+	defer ffi.Send(pattern, selRelease)
 
 	errID = 0
-	player := eng.Send(selCreatePlayerWithPattern, pattern, unsafe.Pointer(&errID))
+	player := ffi.GetIDOfIDPtr(eng, selCreatePlayerWithPattern, pattern, unsafe.Pointer(&errID))
 	if player == 0 {
 		return 0
 	}
 	errID = 0
-	if !objc.Send[bool](player, selStartAtTimeError, float64(0), unsafe.Pointer(&errID)) {
+	if !ffi.GetBoolOfFloatPtr(player, selStartAtTimeError, float64(0), unsafe.Pointer(&errID)) {
 		return 0
 	}
-	return player.Send(selRetain)
+	return ffi.GetID(player, selRetain)
 }
 
 func readGCController(id int, ctrl objc.ID) driver.GamepadState {
-	vendorName := gcNSString(ctrl.Send(selVendorName))
+	vendorName := gcNSString(ffi.GetID(ctrl, selVendorName))
 	var productCategory string
-	if objc.Send[bool](ctrl, selRespondsToSelector, selProductCategory) {
-		productCategory = gcNSString(ctrl.Send(selProductCategory))
+	if ffi.GetBoolOfSel(ctrl, selRespondsToSelector, selProductCategory) {
+		productCategory = gcNSString(ffi.GetID(ctrl, selProductCategory))
 	}
 	name := vendorName
 	if name == "" {
@@ -544,7 +545,7 @@ func readGCController(id int, ctrl objc.ID) driver.GamepadState {
 		name = "Gamepad"
 	}
 
-	ext := ctrl.Send(selExtendedGamepad)
+	ext := ffi.GetID(ctrl, selExtendedGamepad)
 	family := detectAppleFamily(ext, productCategory, vendorName)
 	canRumble := gcCanRumble(ctrl)
 
@@ -557,60 +558,60 @@ func readGCController(id int, ctrl objc.ID) driver.GamepadState {
 	}
 
 	if ext != 0 {
-		st.Buttons[ButtonSouth] = gcButtonVal(ext.Send(selButtonA))
-		st.Buttons[ButtonEast] = gcButtonVal(ext.Send(selButtonB))
-		st.Buttons[ButtonWest] = gcButtonVal(ext.Send(selButtonX))
-		st.Buttons[ButtonNorth] = gcButtonVal(ext.Send(selButtonY))
-		st.Buttons[ButtonLB] = gcButtonVal(ext.Send(selLeftShoulder))
-		st.Buttons[ButtonRB] = gcButtonVal(ext.Send(selRightShoulder))
-		st.Buttons[ButtonLT] = gcButtonVal(ext.Send(selLeftTrigger))
-		st.Buttons[ButtonRT] = gcButtonVal(ext.Send(selRightTrigger))
-		if objc.Send[bool](ext, selRespondsToSelector, selButtonOptions) {
-			st.Buttons[ButtonBack] = gcButtonVal(ext.Send(selButtonOptions))
+		st.Buttons[ButtonSouth] = gcButtonVal(ffi.GetID(ext, selButtonA))
+		st.Buttons[ButtonEast] = gcButtonVal(ffi.GetID(ext, selButtonB))
+		st.Buttons[ButtonWest] = gcButtonVal(ffi.GetID(ext, selButtonX))
+		st.Buttons[ButtonNorth] = gcButtonVal(ffi.GetID(ext, selButtonY))
+		st.Buttons[ButtonLB] = gcButtonVal(ffi.GetID(ext, selLeftShoulder))
+		st.Buttons[ButtonRB] = gcButtonVal(ffi.GetID(ext, selRightShoulder))
+		st.Buttons[ButtonLT] = gcButtonVal(ffi.GetID(ext, selLeftTrigger))
+		st.Buttons[ButtonRT] = gcButtonVal(ffi.GetID(ext, selRightTrigger))
+		if ffi.GetBoolOfSel(ext, selRespondsToSelector, selButtonOptions) {
+			st.Buttons[ButtonBack] = gcButtonVal(ffi.GetID(ext, selButtonOptions))
 		}
-		if objc.Send[bool](ext, selRespondsToSelector, selButtonMenu) {
-			st.Buttons[ButtonStart] = gcButtonVal(ext.Send(selButtonMenu))
+		if ffi.GetBoolOfSel(ext, selRespondsToSelector, selButtonMenu) {
+			st.Buttons[ButtonStart] = gcButtonVal(ffi.GetID(ext, selButtonMenu))
 		}
-		if objc.Send[bool](ext, selRespondsToSelector, selLeftThumbstickButton) {
-			st.Buttons[ButtonLeftStick] = gcButtonVal(ext.Send(selLeftThumbstickButton))
+		if ffi.GetBoolOfSel(ext, selRespondsToSelector, selLeftThumbstickButton) {
+			st.Buttons[ButtonLeftStick] = gcButtonVal(ffi.GetID(ext, selLeftThumbstickButton))
 		}
-		if objc.Send[bool](ext, selRespondsToSelector, selRightThumbstickButton) {
-			st.Buttons[ButtonRightStick] = gcButtonVal(ext.Send(selRightThumbstickButton))
+		if ffi.GetBoolOfSel(ext, selRespondsToSelector, selRightThumbstickButton) {
+			st.Buttons[ButtonRightStick] = gcButtonVal(ffi.GetID(ext, selRightThumbstickButton))
 		}
-		if objc.Send[bool](ext, selRespondsToSelector, selButtonHome) {
-			st.Buttons[ButtonHome] = gcButtonVal(ext.Send(selButtonHome))
+		if ffi.GetBoolOfSel(ext, selRespondsToSelector, selButtonHome) {
+			st.Buttons[ButtonHome] = gcButtonVal(ffi.GetID(ext, selButtonHome))
 		}
-		if dpad := ext.Send(selDPad); dpad != 0 {
-			st.Buttons[ButtonDPadUp] = gcButtonVal(dpad.Send(selUp))
-			st.Buttons[ButtonDPadDown] = gcButtonVal(dpad.Send(selDown))
-			st.Buttons[ButtonDPadLeft] = gcButtonVal(dpad.Send(selLeft))
-			st.Buttons[ButtonDPadRight] = gcButtonVal(dpad.Send(selRight))
+		if dpad := ffi.GetID(ext, selDPad); dpad != 0 {
+			st.Buttons[ButtonDPadUp] = gcButtonVal(ffi.GetID(dpad, selUp))
+			st.Buttons[ButtonDPadDown] = gcButtonVal(ffi.GetID(dpad, selDown))
+			st.Buttons[ButtonDPadLeft] = gcButtonVal(ffi.GetID(dpad, selLeft))
+			st.Buttons[ButtonDPadRight] = gcButtonVal(ffi.GetID(dpad, selRight))
 		}
-		if left := ext.Send(selLeftThumbstick); left != 0 {
-			st.Axes[AxisLeftX] = gcAxisVal(left.Send(selXAxis))
+		if left := ffi.GetID(ext, selLeftThumbstick); left != 0 {
+			st.Axes[AxisLeftX] = gcAxisVal(ffi.GetID(left, selXAxis))
 			// GCController +Y is up; W3C Standard Gamepad +Y is down.
-			st.Axes[AxisLeftY] = clampAxis(-gcAxisVal(left.Send(selYAxis)))
+			st.Axes[AxisLeftY] = clampAxis(-gcAxisVal(ffi.GetID(left, selYAxis)))
 		}
-		if right := ext.Send(selRightThumbstick); right != 0 {
-			st.Axes[AxisRightX] = gcAxisVal(right.Send(selXAxis))
-			st.Axes[AxisRightY] = clampAxis(-gcAxisVal(right.Send(selYAxis)))
+		if right := ffi.GetID(ext, selRightThumbstick); right != 0 {
+			st.Axes[AxisRightX] = gcAxisVal(ffi.GetID(right, selXAxis))
+			st.Axes[AxisRightY] = clampAxis(-gcAxisVal(ffi.GetID(right, selYAxis)))
 		}
 		return st
 	}
 
-	if micro := ctrl.Send(selMicroGamepad); micro != 0 {
-		st.Buttons[ButtonSouth] = gcButtonVal(micro.Send(selButtonA))
-		st.Buttons[ButtonWest] = gcButtonVal(micro.Send(selButtonX))
-		if objc.Send[bool](micro, selRespondsToSelector, selButtonMenu) {
-			st.Buttons[ButtonStart] = gcButtonVal(micro.Send(selButtonMenu))
+	if micro := ffi.GetID(ctrl, selMicroGamepad); micro != 0 {
+		st.Buttons[ButtonSouth] = gcButtonVal(ffi.GetID(micro, selButtonA))
+		st.Buttons[ButtonWest] = gcButtonVal(ffi.GetID(micro, selButtonX))
+		if ffi.GetBoolOfSel(micro, selRespondsToSelector, selButtonMenu) {
+			st.Buttons[ButtonStart] = gcButtonVal(ffi.GetID(micro, selButtonMenu))
 		}
-		if dpad := micro.Send(selDPad); dpad != 0 {
-			st.Buttons[ButtonDPadUp] = gcButtonVal(dpad.Send(selUp))
-			st.Buttons[ButtonDPadDown] = gcButtonVal(dpad.Send(selDown))
-			st.Buttons[ButtonDPadLeft] = gcButtonVal(dpad.Send(selLeft))
-			st.Buttons[ButtonDPadRight] = gcButtonVal(dpad.Send(selRight))
-			st.Axes[AxisLeftX] = gcAxisVal(dpad.Send(selXAxis))
-			st.Axes[AxisLeftY] = clampAxis(-gcAxisVal(dpad.Send(selYAxis)))
+		if dpad := ffi.GetID(micro, selDPad); dpad != 0 {
+			st.Buttons[ButtonDPadUp] = gcButtonVal(ffi.GetID(dpad, selUp))
+			st.Buttons[ButtonDPadDown] = gcButtonVal(ffi.GetID(dpad, selDown))
+			st.Buttons[ButtonDPadLeft] = gcButtonVal(ffi.GetID(dpad, selLeft))
+			st.Buttons[ButtonDPadRight] = gcButtonVal(ffi.GetID(dpad, selRight))
+			st.Axes[AxisLeftX] = gcAxisVal(ffi.GetID(dpad, selXAxis))
+			st.Axes[AxisLeftY] = clampAxis(-gcAxisVal(ffi.GetID(dpad, selYAxis)))
 		}
 	}
 	return st
@@ -618,13 +619,13 @@ func readGCController(id int, ctrl objc.ID) driver.GamepadState {
 
 func detectAppleFamily(ext objc.ID, productCategory, vendorName string) Family {
 	if ext != 0 {
-		if gcClassDualSense != 0 && objc.Send[bool](ext, selIsKindOfClass, gcClassDualSense) {
+		if gcClassDualSense != 0 && ffi.GetBoolOfClass(ext, selIsKindOfClass, gcClassDualSense) {
 			return FamilyPlayStation
 		}
-		if gcClassDualShock != 0 && objc.Send[bool](ext, selIsKindOfClass, gcClassDualShock) {
+		if gcClassDualShock != 0 && ffi.GetBoolOfClass(ext, selIsKindOfClass, gcClassDualShock) {
 			return FamilyPlayStation
 		}
-		if gcClassXbox != 0 && objc.Send[bool](ext, selIsKindOfClass, gcClassXbox) {
+		if gcClassXbox != 0 && ffi.GetBoolOfClass(ext, selIsKindOfClass, gcClassXbox) {
 			return FamilyXbox
 		}
 	}
@@ -638,16 +639,16 @@ func gcCanRumble(ctrl objc.ID) bool {
 	if !loadCoreHaptics() {
 		return false
 	}
-	if !objc.Send[bool](ctrl, selRespondsToSelector, selHaptics) {
+	if !ffi.GetBoolOfSel(ctrl, selRespondsToSelector, selHaptics) {
 		return false
 	}
-	haptics := ctrl.Send(selHaptics)
+	haptics := ffi.GetID(ctrl, selHaptics)
 	if haptics == 0 {
 		return false
 	}
-	if objc.Send[bool](haptics, selRespondsToSelector, selSupportedLocalities) {
-		locs := haptics.Send(selSupportedLocalities)
-		return locs != 0 && objc.Send[uint](locs, selCount) > 0
+	if ffi.GetBoolOfSel(haptics, selRespondsToSelector, selSupportedLocalities) {
+		locs := ffi.GetID(haptics, selSupportedLocalities)
+		return locs != 0 && ffi.GetUint(locs, selCount) > 0
 	}
 	return true
 }
@@ -656,21 +657,21 @@ func gcButtonVal(btn objc.ID) float32 {
 	if btn == 0 {
 		return 0
 	}
-	return clamp01(objc.Send[float32](btn, selValue))
+	return clamp01(ffi.GetFloat32(btn, selValue))
 }
 
 func gcAxisVal(axis objc.ID) float32 {
 	if axis == 0 {
 		return 0
 	}
-	return clampAxis(objc.Send[float32](axis, selValue))
+	return clampAxis(ffi.GetFloat32(axis, selValue))
 }
 
 func gcNSString(s objc.ID) string {
 	if s == 0 {
 		return ""
 	}
-	ptr := objc.Send[*byte](s, selUTF8String)
+	ptr := (*byte)(ffi.GetPtr(s, selUTF8String))
 	if ptr == nil {
 		return ""
 	}

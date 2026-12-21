@@ -12,6 +12,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
 )
 
 func registerFixtureScheme(t *testing.T, scheme string) {
@@ -67,7 +69,7 @@ func launchFixtureURL(uri string) error {
 		return err
 	}
 	shell := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW")
-	result, _, _ := shell.Call(0, uintptr(unsafe.Pointer(open)), uintptr(unsafe.Pointer(address)), 0, 0, 1)
+	result := nativeCall(shell.Addr(), 0, uintptr(unsafe.Pointer(open)), uintptr(unsafe.Pointer(address)), 0, 0, 1)
 	if result <= 32 {
 		return fmt.Errorf("owned URL dispatcher returned %d", result)
 	}
@@ -83,3 +85,9 @@ func fixtureProviderCallback(w http.ResponseWriter, _ *http.Request, callback st
 		}
 	}()
 }
+
+// nativeCall calls fn, found at run time, through c0, keeping the Go
+// memory its pointer arguments point to alive through the call.
+//
+//go:uintptrescapes
+func nativeCall(fn uintptr, args ...uintptr) uintptr { return ffi.Call(fn, args...) }

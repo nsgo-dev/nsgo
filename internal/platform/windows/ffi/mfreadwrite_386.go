@@ -15,3 +15,8 @@ func MFCreateSourceReaderFromURL(url *uint16, attributes uintptr, reader unsafe.
 	r, _, _ := ProcMFCreateSourceReaderFromURL.Call(uintptr(unsafe.Pointer(url)), attributes, uintptr(reader))
 	return r
 }
+
+func MFCreateSourceReaderFromMediaSource(source uintptr, attributes uintptr, reader unsafe.Pointer) uintptr {
+	r, _, _ := ProcMFCreateSourceReaderFromMediaSource.Call(source, attributes, uintptr(reader))
+	return r
+}

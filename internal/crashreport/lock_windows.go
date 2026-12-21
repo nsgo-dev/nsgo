@@ -1,15 +1,13 @@
 package crashreport
 
 import (
-	"errors"
 	"os"
 	"structs"
 	"syscall"
 	"unsafe"
-)
 
-// LockFileEx is reached through syscall rather than golang.org/x/sys/windows, which imports net and would link it into every app that imports core on Windows.
-var lockFileEx = syscall.NewLazyDLL("kernel32.dll").NewProc("LockFileEx")
+	"github.com/nsgo-dev/nsgo/internal/filelock/ffi"
+)
 
 const (
 	lockfileFailImmediately = 0x1
@@ -30,15 +28,15 @@ type overlapped struct {
 func lock(file *os.File) (bool, error) {
 	// Lock a byte beyond the trace, leaving writes through the runtime's duplicated handle and app reads of the diagnostic text alone.
 	position := overlapped{offsetHigh: 1 << 30}
-	r, _, err := lockFileEx.Call(file.Fd(), lockfileExclusiveLock|lockfileFailImmediately, 0, 1, 0, uintptr(unsafe.Pointer(&position)))
+	r, errno := ffi.LockFileEx(file.Fd(), lockfileExclusiveLock|lockfileFailImmediately, 0, 1, 0, unsafe.Pointer(&position))
 	if r != 0 {
 		return true, nil
 	}
-	if errors.Is(err, errorLockViolation) {
+	switch syscall.Errno(errno) {
+	case errorLockViolation:
 		return false, nil
+	case 0:
+		return false, syscall.EINVAL
 	}
-	if errno, ok := err.(syscall.Errno); ok && errno == 0 {
-		err = syscall.EINVAL
-	}
-	return false, err
+	return false, syscall.Errno(errno)
 }
