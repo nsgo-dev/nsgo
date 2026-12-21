@@ -90,20 +90,20 @@ func Root(cx *core.Scope) core.Node {
 	}
 
 	return core.VStack(
-		core.Style{FlexGrow: 1, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16}.WithBg(core.ColorBackground),
+		core.Style{FlexGrow: 1, Background: core.ColorBackground, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16},
 		core.Text{Content: "Todos", Style: core.Style{FontSize: 28, FontWeight: core.FontWeightBold}},
 		core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8},
 			ui.Input{Value: draft.Get, OnChange: draft.Set, Placeholder: "What needs doing?",
 				OnSubmit: func(string) { add() }, TestID: "draft", Style: core.Style{FlexGrow: 1}},
 			ui.Button{Text: "Add", Icon: lucide.Plus, OnPress: add, TestID: "add"},
 		),
-		core.Text{ContentFunc: core.Format("%d left", left), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: core.Format("%d left", left), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 		core.List{
 			Count:         func() int { return len(items.Get()) },
 			Key:           func(i int) any { return items.Get()[i].id },
 			EstimatedSize: 44,
 			Style:         core.Style{FlexGrow: 1},
-			Empty:         core.Text{Content: "Nothing yet. Add one above.", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			Empty:         core.Text{Content: "Nothing yet. Add one above.", Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			Row: func(cx *core.Scope, row core.ListRow) core.Node {
 				current := func() todo { return items.Get()[row.Index()] }
 				return core.View{
@@ -135,7 +135,7 @@ func Root(cx *core.Scope) core.Node {
 - **ビューは flexbox で並ぶ**：ルートの `core.View` は `FlexGrow: 1` でウィンドウを満たし、入力行は `Direction: core.Row` にします。
 - **入力は制御される**：`draft.Get` が値で、`draft.Set` が変更を受け取ります。Return を押すと `OnSubmit` がタスクを追加します。
 - `core.List` はセルを再利用します。テキスト、チェック状態、テスト ID、操作はすべて `current()` から現在の ToDo を取得します。リストが空のときは `Empty` が表示されます。
-- **見た目は `ui` が担う**：コントロールはテーマのライトとダークに従います。アプリが自分で描く部分には `ui.ColorsOf(cx)` が同じ色を返します。
+- **見た目は `ui` が担う**：コントロールはテーマのライトとダークに従います。アプリが自分でスタイルを付けるビューには、`core.Color*` と `ui.Color*` を `core.Style` に指定することで同じテーマカラーを使えます。
 
 ## テストする
 

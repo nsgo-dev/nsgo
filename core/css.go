@@ -168,8 +168,8 @@ func cssAmount(s string) (float32, bool) {
 	return v, ok && isFinite32(v)
 }
 
-func cssColor(s string) (ColorValue, bool) {
-	c, err := ParseColorValue(s)
+func cssColor(s string) (Color, bool) {
+	c, err := ParseColor(s)
 	return c, err == nil
 }
 
@@ -205,7 +205,7 @@ func cssShadowList(s string, allowInsetSpread bool) ([]BoxShadow, bool) {
 // length are rejected. Negative blur radii and duplicate inset are always
 // rejected.
 func cssShadow(s string, allowInsetSpread bool) (BoxShadow, bool) {
-	sh := BoxShadow{DeferredColor: CurrentColor}
+	sh := BoxShadow{Color: CurrentColor}
 	var lengths []Points
 	colorSeen := false
 	for _, w := range words(s) {
@@ -217,7 +217,7 @@ func cssShadow(s string, allowInsetSpread bool) (BoxShadow, bool) {
 		} else if l, ok := cssLength(w); ok {
 			lengths = append(lengths, l)
 		} else if c, ok := cssColor(w); ok && !colorSeen {
-			sh.Color, sh.DeferredColor, colorSeen = c.Color, c.Deferred, true
+			sh.Color, colorSeen = c, true
 		} else {
 			return sh, false
 		}
@@ -344,14 +344,14 @@ func cssGradient(s string) (Gradient, bool) {
 		}
 		modern = modern || !legacyColor(w[0])
 		if len(w) == 1 {
-			g.Stops = append(g.Stops, ColorStop{Color: c.Color, DeferredColor: c.Deferred})
+			g.Stops = append(g.Stops, ColorStop{Color: c})
 		}
 		for _, p := range w[1:] {
 			at, ok := stopPosition(p, g.Kind == GradientConic)
 			if !ok {
 				return g, false
 			}
-			g.Stops = append(g.Stops, ColorStop{Color: c.Color, DeferredColor: c.Deferred, At: at})
+			g.Stops = append(g.Stops, ColorStop{Color: c, At: at})
 		}
 	}
 	switch len(g.Stops) {
@@ -724,7 +724,7 @@ func cssFilter(s string) (Filter, bool) {
 		return HueRotate(d), ok
 	case "drop-shadow":
 		sh, ok := cssShadow(a, false)
-		return Filter{Kind: FilterDropShadow, Shadow: BoxShadow{Offset: sh.Offset, Blur: sh.Blur, Color: sh.Color, DeferredColor: sh.DeferredColor}}, ok
+		return Filter{Kind: FilterDropShadow, Shadow: BoxShadow{Offset: sh.Offset, Blur: sh.Blur, Color: sh.Color}}, ok
 	}
 	return Filter{}, false
 }

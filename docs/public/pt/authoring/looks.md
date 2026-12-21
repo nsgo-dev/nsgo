@@ -9,7 +9,7 @@ Um componente estilizado envolve um sem estilo, em seu próprio pacote como `chi
 
 ## Cores do tema
 
-Leia cores dentro de uma `StyleFunc`, que roda de novo quando o tema ou a aparência muda. Nunca fixe uma cor no código: ela quebra no modo escuro.
+Coloque cores semânticas de tema (`core.ColorAccent`, `ui.ColorInset`, `core.ThemeColor`, compostas com `ui.Alpha` ou `ui.Mix`) diretamente em `core.Style` para que as views acompanhem mudanças de tema e aparência; use `cx.ResolveColor`, `ui.ColorsOf(cx)` ou `ui.FinOf(cx)` apenas para `StyleFunc` guiados por sinais, acabamentos ou `Canvas.Draw`. Nunca fixe uma cor no código: ela quebra no modo escuro.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -25,16 +25,16 @@ func (t Toggle) Render(*core.Scope) core.Node {
 		Class: "flex-row items-center gap-2 rounded-full px-3 py-1",
 		StyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccent)
+				return core.Style{Background: core.ColorAccent}
 			}
-			return core.Style{}.WithBg(ui.ColorInset)
+			return core.Style{Background: ui.ColorInset}
 		},
 		DotClass: "size-2 rounded-full",
 		DotStyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccentText)
+				return core.Style{Background: core.ColorAccentText}
 			}
-			return core.Style{}.WithBg(ui.ColorFaint)
+			return core.Style{Background: ui.ColorFaint}
 		},
 		Children: []core.Node{core.Text{Content: t.Label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}}},
 	}
@@ -52,7 +52,7 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-Leia-a com `cx.Palette().Color("chip")`, que diz se o tema a tem, para recorrer a um papel se não tiver.
+Referencie-a semanticamente com `core.ThemeColor("chip")`, ou leia-a diretamente com `cx.Palette().Color("chip")`, que diz se o tema a tem, para recorrer a um papel se não tiver.
 
 ## Variantes
 

@@ -62,8 +62,8 @@ func picker(cx *core.Scope) core.Node {
 	}
 	picked := core.NewSignal(cx, ids[0])
 	return core.VStack(
-		core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), PaddingEnv: core.EnvAll(core.EnvSafeArea)}.WithBg(core.ColorBackground),
-		core.VStack(core.Style{Padding: core.All(12)}.WithBorderBottom(1, core.ColorBorder),
+		core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), PaddingEnv: core.EnvAll(core.EnvSafeArea), Background: core.ColorBackground},
+		core.VStack(core.Style{Padding: core.All(12), Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: core.ColorBorder}},
 			ui.Select[string]{Options: options, Value: picked.Get, OnChange: picked.Set, Searchable: true, Label: "Preview"},
 		),
 		core.Dynamic(func(*core.Scope) core.Node { return core.Func(stage(picked.Get())) }),
@@ -80,8 +80,8 @@ func add(id string, demo func(cx *core.Scope) core.Node) {
 }
 
 var (
-	textBody  = core.Style{FontSize: 13}.WithColor(core.ColorText)
-	textMuted = core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)
+	textBody  = core.Style{FontSize: 13, Color: core.ColorText}
+	textMuted = core.Style{FontSize: 13, Color: core.ColorTextMuted}
 )
 
 // row and column lay out a demo's controls.

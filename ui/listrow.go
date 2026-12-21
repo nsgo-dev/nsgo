@@ -70,16 +70,7 @@ type ListRow struct {
 }
 
 // Render implements core.Node.
-func (r ListRow) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
-	iconTint := r.IconTint
-	if iconTint == nil {
-		iconTint = colors.Accent
-	}
-	subTint := r.SubtitleIconTint
-	if subTint == nil {
-		subTint = colors.Muted
-	}
+func (r ListRow) Render(_ *core.Scope) core.Node {
 	hasLeading := r.Leading != nil || r.Icon != nil
 	hasSubLeading := r.SubtitleLeading != nil || r.SubtitleIcon != nil
 	slotW := cmp.Or(r.LeadingWidth, listRowLeadingWidth)
@@ -90,9 +81,9 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 		if lead == nil {
 			sz := min(iconSize, slotW)
 			if r.IconTint != nil {
-				lead = core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}, StyleFunc: func() core.Style { return core.Style{Color: iconTint()} }}
+				lead = core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}, StyleFunc: func() core.Style { return core.Style{Color: r.IconTint()} }}
 			} else {
-				lead = core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}.WithColor(core.ColorAccent)}
+				lead = core.Icon{SVGFunc: r.Icon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz), Color: core.ColorAccent}}
 			}
 		}
 		line1Children = append(line1Children, core.View{
@@ -110,7 +101,7 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 		Content:     titleText,
 		ContentFunc: titleFunc,
 		MaxLines:    1,
-		Style:       TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).WithColor(core.ColorText),
+		Style:       TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorText}),
 	})
 	if r.Trailing != nil {
 		line1Children = append(line1Children, core.View{
@@ -146,9 +137,9 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 			} else if r.SubtitleIcon != nil {
 				sz := min(listRowSubIconSize, subSlotW)
 				if r.SubtitleIconTint != nil {
-					slotChildren = []core.Node{core.Icon{SVGFunc: r.SubtitleIcon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}, StyleFunc: func() core.Style { return core.Style{Color: subTint()} }}}
+					slotChildren = []core.Node{core.Icon{SVGFunc: r.SubtitleIcon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}, StyleFunc: func() core.Style { return core.Style{Color: r.SubtitleIconTint()} }}}
 				} else {
-					slotChildren = []core.Node{core.Icon{SVGFunc: r.SubtitleIcon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz)}.WithColor(core.ColorTextMuted)}}
+					slotChildren = []core.Node{core.Icon{SVGFunc: r.SubtitleIcon, Style: core.Style{Width: core.Pt(sz), Height: core.Pt(sz), Color: core.ColorTextMuted}}}
 				}
 			}
 			line2Children = append(line2Children, core.View{
@@ -161,7 +152,7 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 			Content:     subText,
 			ContentFunc: subFunc,
 			MaxLines:    1,
-			Style:       core.Style{FontSize: 11.5, FontWeight: Regular, LineHeight: 15, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.WithColor(core.ColorTextMuted),
+			Style:       core.Style{FontSize: 11.5, FontWeight: Regular, LineHeight: 15, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted},
 		})
 		if r.SubtitleTrailing != nil {
 			line2Children = append(line2Children, core.View{
@@ -231,17 +222,10 @@ func (r ListRow) Render(cx *core.Scope) core.Node {
 		Padding:      core.Symmetric(6, 8),
 		CornerRadius: RadiusControl,
 		Cursor:       core.CursorDefault,
+		Selected:     &core.Style{Background: core.ColorText.Faded(0.1)},
+		FocusVisible: FocusRing(-2),
 	}.Merge(r.Style)
-	rootStyleFunc := func() core.Style {
-		s := core.Style{
-			Selected:     &core.Style{Background: Alpha(colors.Text(), 0.1)},
-			FocusVisible: FocusRing(cx, -2),
-		}
-		if r.StyleFunc != nil {
-			s = s.Merge(r.StyleFunc())
-		}
-		return s
-	}
+	rootStyleFunc := r.StyleFunc
 	if r.OnPress == nil {
 		return core.View{
 			TestID:    r.TestID,

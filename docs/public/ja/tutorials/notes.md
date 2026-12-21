@@ -137,14 +137,14 @@ func listPage(cx *core.Scope, notes func() []note, open func(int), add func()) b
 			EstimatedSize: 48,
 			Style:         core.Style{FlexGrow: 1},
 			Empty: core.VStack(core.Style{Padding: core.All(16)},
-				core.Text{Content: "No notes yet.", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: "No notes yet.", Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			),
 			Row: func(cx *core.Scope, row core.ListRow) core.Node {
 				current := func() note { return notes()[row.Index()] }
 				return core.View{
 					Role:    core.RoleButton,
 					OnPress: func(core.PressEvent) { open(current().ID) },
-					Style:   core.Style{Padding: core.Symmetric(12, 16)}.WithBorderBottom(1, core.ColorBorder),
+					Style:   core.Style{Padding: core.Symmetric(12, 16), Borders: core.Edges{Bottom: 1}, BorderColor: core.ColorBorder},
 					Children: []core.Node{
 						core.Text{ContentFunc: func() string { return current().title() }, Style: core.Style{FontSize: 15}},
 					},

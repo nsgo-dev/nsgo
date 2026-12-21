@@ -140,9 +140,13 @@ type canvasNode struct {
 	pool  []*Drawing
 	fresh bool
 	// paint and color are the paint properties and text color the
-	// canvas inherits, which its drawing's view paints take.
+	// canvas inherits, which its drawing's view paints and deferred
+	// CurrentColor expressions take.
 	paint driver.PaintStyle
 	color Color
+	// pal is the active palette for resolving semantic theme colors in
+	// the canvas's drawing.
+	pal *Palette
 	// paintKey is what paint was resolved from.
 	paintKey canvasPaintKey
 	// em sizes a canvas with Em or EmFunc.
@@ -204,6 +208,14 @@ func (cn *canvasNode) withFrames(d *Drawing) *Drawing {
 	return out
 }
 
+func (cn *canvasNode) painted() *Drawing {
+	return driver.PaintDrawing(cn.drawing, &cn.paint, cn.color, cn.pal.lookup())
+}
+
+func (cn *canvasNode) usesPalette() bool {
+	return driver.DrawingUsesPalette(cn.drawing)
+}
+
 // canvasPaintKey is what a canvas's view paints are resolved from.
 type canvasPaintKey struct {
 	fill, stroke Paint
@@ -213,11 +225,12 @@ type canvasPaintKey struct {
 	background   Color
 }
 
-// resolvePaint takes the paint properties canvas node n inherits, and its
-// own background, and has its drawing sent again when they change what it
-// paints.
-func (t *Tree) resolvePaint(n *node, inherited *textFields, pal driver.ColorLookup) {
+// resolvePaint takes the paint properties canvas node n inherits, its own
+// background, and its subtree palette, and has its drawing sent again when
+// they change what it paints.
+func (t *Tree) resolvePaint(n *node, inherited *textFields, palPtr *Palette) {
 	cn := n.canvas
+	pal := palPtr.lookup()
 	bg := n.style.resolveBackground(n.color, pal)
 	grads := n.style.Gradients
 	if len(grads) > 0 {
@@ -238,19 +251,56 @@ func (t *Tree) resolvePaint(n *node, inherited *textFields, pal driver.ColorLook
 	fill := driver.ResolvePaintPalette(inherited.Fill, n.color, pal)
 	stroke := driver.ResolvePaintPalette(inherited.Stroke, n.color, pal)
 	k := canvasPaintKey{fill, stroke, inherited.StrokeWidth, inherited.StrokeDash, n.color, bg}
-	if k.fill.Equal(cn.paintKey.fill) && k.stroke.Equal(cn.paintKey.stroke) &&
+	paintSame := k.fill.Equal(cn.paintKey.fill) && k.stroke.Equal(cn.paintKey.stroke) &&
 		k.width == cn.paintKey.width && k.dash == cn.paintKey.dash &&
 		k.color == cn.paintKey.color && k.background == cn.paintKey.background &&
-		slices.EqualFunc(grads, cn.paint.Gradients, sameGradient) {
+		slices.EqualFunc(grads, cn.paint.Gradients, sameGradient)
+	palChanged := palPtr != cn.pal
+	if paintSame && !palChanged {
 		return
 	}
-	paint := inherited.paint()
-	paint.Fill, paint.Stroke = fill, stroke
-	cn.paintKey, cn.paint, cn.color = k, paint, n.color
-	cn.paint.Background, cn.paint.Gradients = bg, grads
-	if cn.drawing != nil && len(cn.drawing.ViewPaints) > 0 {
-		cn.fresh = true
+	prevColor := cn.color
+	if !paintSame {
+		paint := inherited.paint()
+		paint.Fill, paint.Stroke = fill, stroke
+		cn.paintKey, cn.paint, cn.color = k, paint, n.color
+		cn.paint.Background, cn.paint.Gradients = bg, grads
 	}
+	cn.pal = palPtr
+	if d := cn.drawing; d != nil {
+		if (!paintSame && len(d.ViewPaints) > 0) ||
+			(palChanged && driver.DrawingUsesPalette(d)) ||
+			(n.color != prevColor && driver.DrawingUsesCurrentColor(d)) {
+			cn.fresh = true
+		}
+	}
+}
+
+// syncCanvasPalette keeps canvas node n subscribed to its subtree's palette
+// binding whenever its recording uses semantic theme colors.
+func (t *Tree) syncCanvasPalette(n *node, d *Drawing, prevUsesPal bool) {
+	usesPal := driver.DrawingUsesPalette(d)
+	if !usesPal && !prevUsesPal {
+		return
+	}
+	cn := n.canvas
+	hasInk := false
+	if n.ink != nil {
+		_, hasInk = n.ink.nodes[n]
+	}
+	if usesPal {
+		b := t.ensurePaletteBinding(t.paletteScope(n.owner))
+		if n.ink != b || !n.hasFlag(flagPaletteSub) {
+			t.setPaletteSub(n, b, hasInk, true)
+		}
+		cn.pal = b.palette
+		return
+	}
+	if n.style.usesPalette() || (n.passed != nil && n.passed.usesPalette()) {
+		return
+	}
+	t.setPaletteSub(n, n.ink, hasInk, false)
+	cn.pal = nil
 }
 
 func sameGradient(a, b Gradient) bool { return gradientEqual(a, b) }
@@ -352,7 +402,9 @@ func (t *Tree) mountCanvas(cx *Scope, parent *node, c Canvas) {
 			driver.MaybeEnableCanvasVertices(p)
 		}
 		d.Resolution, d.Upscale = cn.resolution, cn.sampling
+		prevUsesPal := driver.DrawingUsesPalette(cn.drawing)
 		cn.drawing, cn.fresh = d, true
+		t.syncCanvasPalette(n, d, prevUsesPal)
 		t.touch(n)
 	})
 }

@@ -32,20 +32,12 @@ type Link struct {
 
 // Render implements core.Node.
 func (l Link) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	label := l.Text
 	if l.Label != "" {
 		label = l.Label
 	}
 	return base.Link{Href: l.Href, Title: l.Title, TitleFunc: l.TitleFunc, LinkHint: linkHint, OpenWith: l.OpenWith, LinkSchemes: l.LinkSchemes, Disabled: l.Disabled, OnOpen: l.OnOpen, OnPress: l.OnPress, Label: label, TestID: l.TestID,
-		Style: core.Style{Group: "link", AlignSelf: core.AlignStart, CornerRadius: RadiusSmall, Disabled: Dimmed()}.Merge(l.Style),
-		StyleFunc: func() core.Style {
-			s := core.Style{FocusVisible: FocusRing(cx, 2)}
-			if l.Style.Color == 0 {
-				s.Color = colors.Accent()
-			}
-			return s
-		},
+		Style: core.Style{Group: "link", AlignSelf: core.AlignStart, CornerRadius: RadiusSmall, Color: core.ColorAccent, FocusVisible: FocusRing(2), Disabled: Dimmed()}.Merge(l.Style),
 		Children: []core.Node{core.Text{Content: l.Text, Style: TypeBody.Merge(core.Style{
 			GroupStyle: &core.GroupStyle{Name: "link", Hover: &core.Style{TextDecoration: core.TextDecorationUnderline}},
 		})}}}

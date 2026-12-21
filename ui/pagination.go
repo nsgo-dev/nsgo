@@ -28,8 +28,7 @@ type Pagination struct {
 }
 
 // Render implements core.Node.
-func (p Pagination) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
+func (p Pagination) Render(_ *core.Scope) core.Node {
 	item := func(i base.PaginationItem) core.Node {
 		switch i.Kind {
 		case base.PaginationPrevious:
@@ -45,11 +44,8 @@ func (p Pagination) Render(cx *core.Scope) core.Node {
 		OnChange: p.OnChange, Label: p.Label, PreviousLabel: p.PreviousLabel, NextLabel: p.NextLabel, RenderItem: item, TestID: p.TestID, Children: p.Children,
 		Style: core.Style{AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, Gap: 2}.Merge(p.Style),
 		ItemStyle: core.Style{MinWidth: core.Pt(ButtonHeight), Height: core.Pt(ButtonHeight), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-			CornerRadius: RadiusControl, Transition: quick, Disabled: Dimmed()},
-		ItemStyleFunc: func() core.Style {
-			c := cx.Palette()
-			return core.Style{Color: colors.Text(), Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()},
-				Focus:    FocusRing(cx, 2),
-				Selected: &core.Style{Background: c.Accent, Color: colors.OnAccent(), Hover: &core.Style{Background: c.AccentHover}}}
-		}}
+			CornerRadius: RadiusControl, Transition: quick, Disabled: Dimmed(),
+			Color: core.ColorText, Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed},
+			Focus:    FocusRing(2),
+			Selected: &core.Style{Background: core.ColorAccent, Color: core.ColorAccentText, Hover: &core.Style{Background: core.ColorAccentHover}}}}
 }

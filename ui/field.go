@@ -13,20 +13,9 @@ import (
 type Field base.Input
 
 // Render implements core.Node.
-func (f Field) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
+func (f Field) Render(_ *core.Scope) core.Node {
 	in := base.Input(f)
-	static, own := in.Style, in.StyleFunc
-	in.Style = core.Style{FontSize: 13}.Merge(static)
-	// The caller's style goes over the look's colors as well: the core merges a dynamic style over a static one, so a static color would otherwise lose to the look's.
-	in.StyleFunc = func() core.Style {
-		s := core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: colors.Accent(),
-			Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: RadiusControl, BorderCurve: core.BorderCurveContinuous}
-		s = s.Merge(static)
-		if own != nil {
-			s = s.Merge(own())
-		}
-		return s
-	}
+	in.Style = core.Style{FontSize: 13, Color: core.ColorText, PlaceholderColor: ColorFaint, SelectionColor: core.ColorAccent,
+		Background: ColorField, BorderWidth: 1, BorderColor: ColorFieldBorder, CornerRadius: RadiusControl, BorderCurve: core.BorderCurveContinuous}.Merge(in.Style)
 	return in
 }

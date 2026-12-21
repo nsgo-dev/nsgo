@@ -51,21 +51,13 @@ type List struct {
 
 // rowLook is a row's colors in a List or a Tree: the chosen rows' and the
 // ring of the keyboard's cursor.
-func rowLook(cx *core.Scope, interactive bool, style core.Style, styleFunc func() core.Style) func() core.Style {
-	colors := ColorsOf(cx)
-	return func() core.Style {
-		c := colors.Now()
-		s := core.Style{Color: c.Text}
-		if interactive {
-			s.Selected = &core.Style{Background: Alpha(c.Text, 0.1)}
-			s.Focus = &core.Style{OutlineWidth: 2, OutlineColor: c.Info, OutlineOffset: -2}
-		}
-		s = s.Merge(style)
-		if styleFunc != nil {
-			s = s.Merge(styleFunc())
-		}
-		return s
+func rowLook(interactive bool) core.Style {
+	s := core.Style{Color: core.ColorText}
+	if interactive {
+		s.Selected = &core.Style{Background: Alpha(core.ColorText, 0.1)}
+		s.Focus = &core.Style{OutlineWidth: 2, OutlineColor: ColorInfo, OutlineOffset: -2}
 	}
+	return s
 }
 
 // Render implements core.Node.
@@ -76,6 +68,7 @@ func (l List) Render(cx *core.Scope) core.Node {
 	if interactive {
 		row.Cursor = core.CursorDefault
 	}
+	row = row.Merge(rowLook(interactive)).Merge(l.RowStyle)
 	size := l.EstimatedSize
 	if size == 0 {
 		size = RowHeight
@@ -83,10 +76,9 @@ func (l List) Render(cx *core.Scope) core.Node {
 	return base.List{Count: l.Count, Key: l.Key, Row: l.Row, Selection: l.Selection, OnSelectionChange: l.OnSelectionChange, OnActivate: l.OnActivate, TapSelects: l.TapSelects,
 		RowLabel: l.RowLabel, Columns: l.Columns, EstimatedSize: size, Gap: l.Gap, Header: l.Header, Footer: l.Footer, Empty: l.Empty,
 		OnLoadMore: l.OnLoadMore, Label: l.Label, Ref: l.Ref, TestID: l.TestID,
-		Style:         core.Style{CornerRadius: RadiusControl}.Merge(l.Style),
-		StyleFunc:     func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} },
+		Style:         core.Style{CornerRadius: RadiusControl, FocusVisible: FocusRing(2)}.Merge(l.Style),
 		ListStyle:     core.Style{Padding: core.All(4)}.Merge(l.ListStyle),
 		ListStyleFunc: l.ListStyleFunc,
 		ItemStyle:     row,
-		ItemStyleFunc: rowLook(cx, interactive, l.RowStyle, l.RowStyleFunc)}
+		ItemStyleFunc: l.RowStyleFunc}
 }

@@ -36,7 +36,6 @@ type Collapsible struct {
 
 // Render implements core.Node.
 func (c Collapsible) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	title := c.Trigger
 	if title == nil {
 		title = []core.Node{line(c.Text, TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1)}), 1)}
@@ -57,8 +56,9 @@ func (c Collapsible) Render(cx *core.Scope) core.Node {
 				}
 			},
 			Style: core.Style{Direction: core.Row, AlignSelf: core.AlignStart, AlignItems: core.AlignCenter, Gap: 4,
-				Padding: core.Edges{Top: 4, Right: 8, Bottom: 4, Left: 2}, CornerRadius: RadiusControl, Disabled: Dimmed()},
-			StyleFunc: func() core.Style { return core.Style{Color: colors.Text(), FocusVisible: FocusRing(cx, 2)} }, Children: children}}}
+				Padding: core.Edges{Top: 4, Right: 8, Bottom: 4, Left: 2}, CornerRadius: RadiusControl,
+				Color: core.ColorText, FocusVisible: FocusRing(2), Disabled: Dimmed()},
+			Children: children}}}
 }
 
 // disclosureArrow is the arrow of what open says is open: it points along
@@ -73,7 +73,7 @@ func disclosureArrow(cx *core.Scope, open func() bool) core.Node {
 			}
 			return lucide.ChevronRight()
 		},
-		Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)}.WithColor(core.ColorTextMuted),
+		Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize), Color: core.ColorTextMuted},
 	}
 	s := core.Style{FlexShrink: core.NoShrink}
 	if !ReduceMotion(cx) {

@@ -63,11 +63,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 // it that shows the lines it collapses, its icon pointing the way they come
 // from and its label counting them.
 func separator(cx *core.Scope, s diff.Separator, ref *diff.Ref) core.Node {
-	colors := ui.ColorsOf(cx)
 	place := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1, AlignSelf: core.AlignStretch, Padding: core.Symmetric(0, 8)}
 	if s.Lines == 0 {
 		return core.View{Style: place, Children: []core.Node{core.Text{Content: s.Header, MaxLines: 1,
-			Style: core.Style{FontFamily: ui.Mono, FontSize: 11, FlexShrink: core.Shrink(1)}.WithColor(core.ColorTextMuted)}}}
+			Style: core.Style{FontFamily: ui.Mono, FontSize: 11, FlexShrink: core.Shrink(1), Color: core.ColorTextMuted}}}}
 	}
 	icon := lucide.ChevronsUpDown
 	switch {
@@ -77,14 +76,13 @@ func separator(cx *core.Scope, s diff.Separator, ref *diff.Ref) core.Node {
 		icon = lucide.ChevronDown
 	}
 	place.CornerRadius = 6
+	place.Hover = &core.Style{Background: core.ColorText.Faded(0.08)}
+	place.Active = &core.Style{Background: core.ColorText.Faded(0.14)}
+	place.FocusVisible = ui.FocusRing(-2)
 	return base.Button{Label: locales.DiffExpandAll(cx), OnPress: func(core.PressEvent) { ref.Expand(s.Gap, diff.ExpandEvery, 0) },
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff}, Style: place,
-		StyleFunc: func() core.Style {
-			return core.Style{Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.08)}, Active: &core.Style{Background: ui.Alpha(colors.Text(), 0.14)},
-				FocusVisible: ui.FocusRing(cx, -2)}
-		},
-		Children: []core.Node{core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)},
-			core.Text{Content: locales.DiffUnchangedLines(cx, s.Lines), MaxLines: 1, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)}}}
+		Children: []core.Node{core.Icon{SVGFunc: icon, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}},
+			core.Text{Content: locales.DiffUnchangedLines(cx, s.Lines), MaxLines: 1, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}}}}
 }
 
 // RegionActions are the actions on a diff.Region, for RenderRegionActions:
@@ -107,16 +105,13 @@ func (a RegionActions) Render(cx *core.Scope) core.Node {
 }
 
 // regionAction is a button a line tall, solid over the lines under it.
-func regionAction(cx *core.Scope, label string, press func()) core.Node {
-	colors := ui.ColorsOf(cx)
+func regionAction(_ *core.Scope, label string, press func()) core.Node {
 	return base.Button{OnPress: func(core.PressEvent) { press() }, Label: label,
 		Style: core.Style{Height: core.Pt(20), Padding: core.Symmetric(0, 8), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-			CornerRadius: 5, BorderWidth: 1},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Raised(), BorderColor: colors.Border(), Hover: &core.Style{Background: colors.Hover()},
-				Active: &core.Style{Background: colors.Pressed()}, FocusVisible: ui.FocusRing(cx, -2)}
-		},
-		Children: []core.Node{core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11}.WithColor(core.ColorText)}}}
+			CornerRadius: 5, BorderWidth: 1, Background: ui.ColorRaised, BorderColor: core.ColorBorder,
+			Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed},
+			FocusVisible: ui.FocusRing(-2)},
+		Children: []core.Node{core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11, Color: core.ColorText}}}}
 }
 
 // Styles are View's styles where cx is, for a diff.DiffView the app styles

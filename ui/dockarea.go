@@ -16,31 +16,21 @@ type DockArea dock.Area
 
 // Render implements core.Node.
 func (d DockArea) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	out := dock.Area(d)
-	out.Style = core.Style{}.WithBg(core.ColorBackground).Merge(d.Style)
-	out.GroupStyle = core.Style{}.WithBg(core.ColorSurface).Merge(d.GroupStyle)
-	out.TabBarStyle = core.Style{AlignItems: core.AlignStretch, MinHeight: core.Pt(ButtonHeight + 4), Borders: core.Edges{Bottom: 1}}.Merge(d.TabBarStyle)
-	out.TabBarStyleFunc = over(func() core.Style {
-		return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-	}, d.TabBarStyle, d.TabBarStyleFunc)
+	out.Style = core.Style{Background: core.ColorBackground}.Merge(d.Style)
+	out.GroupStyle = core.Style{Background: core.ColorSurface}.Merge(d.GroupStyle)
+	out.TabBarStyle = core.Style{AlignItems: core.AlignStretch, MinHeight: core.Pt(ButtonHeight + 4), Borders: core.Edges{Bottom: 1},
+		Background: ColorInset, BorderColors: core.EdgeColors{Bottom: ColorLine}}.Merge(d.TabBarStyle)
 	out.TabStyle = TypeLabel.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(0, 12),
-		Borders: core.Edges{Top: 2, Right: 1}, Margin: core.Edges{Bottom: -1}}).Merge(d.TabStyle)
-	out.TabStyleFunc = over(func() core.Style {
-		c := colors.Now()
-		return core.Style{Color: c.Muted, BorderColors: core.EdgeColors{Top: transparent, Right: c.Line},
-			Hover:    &core.Style{Color: c.Text, Background: c.Hover},
-			Selected: &core.Style{Color: c.Text, Background: c.Surface, BorderColors: core.EdgeColors{Top: c.Accent, Right: c.Line}}}
-	}, d.TabStyle, d.TabStyleFunc)
-	out.ContentStyle = core.Style{}.WithBg(core.ColorSurface).Merge(d.ContentStyle)
-	out.DropIndicatorStyle = core.Style{BorderWidth: 2, CornerRadius: RadiusControl}.Merge(d.DropIndicatorStyle)
-	out.DropIndicatorStyleFunc = over(func() core.Style {
-		return core.Style{Background: colors.Now().Selection, BorderColor: colors.Info()}
-	}, d.DropIndicatorStyle, d.DropIndicatorStyleFunc)
-	out.HandleStyleFunc = over(HandleLine(cx), d.HandleStyle, d.HandleStyleFunc)
-	out.HandleThumbStyle = HandleThumb(cx).Merge(d.HandleThumbStyle)
-	out.HandleThumbStyleFunc = over(HandleThumbColor(cx), d.HandleThumbStyle, d.HandleThumbStyleFunc)
-	out.DockStyle = core.Style{}.WithBg(core.ColorSurface).Merge(d.DockStyle)
+		Borders: core.Edges{Top: 2, Right: 1}, Margin: core.Edges{Bottom: -1},
+		Color: core.ColorTextMuted, BorderColors: core.EdgeColors{Top: transparent, Right: ColorLine},
+		Hover:    &core.Style{Color: core.ColorText, Background: core.ColorSurfaceHover},
+		Selected: &core.Style{Color: core.ColorText, Background: core.ColorSurface, BorderColors: core.EdgeColors{Top: core.ColorAccent, Right: ColorLine}}}).Merge(d.TabStyle)
+	out.ContentStyle = core.Style{Background: core.ColorSurface}.Merge(d.ContentStyle)
+	out.DropIndicatorStyle = core.Style{BorderWidth: 2, CornerRadius: RadiusControl, Background: core.ColorSelection, BorderColor: ColorInfo}.Merge(d.DropIndicatorStyle)
+	out.HandleStyle = core.Style{Background: core.ColorBorder}.Merge(d.HandleStyle)
+	out.HandleThumbStyle = handleThumbStyled(cx).Merge(d.HandleThumbStyle)
+	out.DockStyle = core.Style{Background: core.ColorSurface}.Merge(d.DockStyle)
 	out.DrawerStyleFunc = over(func() core.Style { return sheetPanel(cx, core.PlaceLeft) }, d.DrawerStyle, d.DrawerStyleFunc)
 	out.SheetStyle = core.Style{Height: core.Pct(60)}.Merge(d.SheetStyle)
 	out.SheetStyleFunc = over(func() core.Style { return sheetPanel(cx, core.PlaceBottom) }, d.SheetStyle, d.SheetStyleFunc)
@@ -61,8 +51,7 @@ type DockTabLabel struct {
 }
 
 // Render implements core.Node.
-func (l DockTabLabel) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
+func (l DockTabLabel) Render(_ *core.Scope) core.Node {
 	var out []core.Node
 	if l.Icon != nil {
 		out = append(out, core.Icon{SVGFunc: l.Icon, Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)}})
@@ -72,10 +61,8 @@ func (l DockTabLabel) Render(cx *core.Scope) core.Node {
 		out = append(out, core.Show{When: l.Tab.Closable, Then: func(cx *core.Scope) core.Node {
 			return base.Button{Label: l.CloseLabel, OnPress: func(core.PressEvent) { l.Tab.Close() },
 				Style: core.Style{Width: core.Pt(iconSize + 2), Height: core.Pt(iconSize + 2), AlignItems: core.AlignCenter,
-					JustifyContent: core.JustifyCenter, CornerRadius: RadiusSmall, Margin: core.Edges{Right: -4}},
-				StyleFunc: func() core.Style {
-					return core.Style{Color: colors.Muted(), Hover: &core.Style{Background: colors.Pressed(), Color: colors.Text()}}
-				},
+					JustifyContent: core.JustifyCenter, CornerRadius: RadiusSmall, Margin: core.Edges{Right: -4},
+					Color: core.ColorTextMuted, Hover: &core.Style{Background: core.ColorSurfacePressed, Color: core.ColorText}},
 				Children: []core.Node{core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(iconSize - 4), Height: core.Pt(iconSize - 4)}}}}
 		}})
 	}

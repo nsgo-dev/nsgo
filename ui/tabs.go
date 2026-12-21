@@ -66,7 +66,6 @@ type Tabs[T comparable] struct {
 
 // Render implements core.Node.
 func (t Tabs[T]) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	underline := t.Variant == TabsUnderline
 	options := func() []Option[T] {
 		if t.OptionsFunc != nil {
@@ -155,7 +154,7 @@ func (t Tabs[T]) Render(cx *core.Scope) core.Node {
 				}
 			}
 			s.Left, s.Top, s.Width, s.Height = core.Pt(indicatorLeft), core.Pt(f.Origin.Y+f.Size.Height-height), core.Pt(indicatorWidth), core.Pt(height)
-			color := colors.Accent()
+			color := core.ColorAccent
 			if t.IndicatorColor != nil {
 				color = t.IndicatorColor()
 			}
@@ -165,15 +164,18 @@ func (t Tabs[T]) Render(cx *core.Scope) core.Node {
 		s.Left, s.Top, s.Width, s.Height = core.Pt(left), core.Pt(f.Origin.Y), core.Pt(f.Size.Width), core.Pt(f.Size.Height)
 		s.CornerRadius = f.Size.Height / 2
 		if cx.Dark() {
-			s.Background = Alpha(colors.Text(), 0.14)
+			s.Background = Alpha(core.ColorText, 0.14)
 			s.Shadows = shadows(Shadow(0, 1, 2, 0, Black(0.16)))
 			return s.Merge(t.IndicatorStyle)
 		}
 		return FinOf(cx).Pill().Over(s).Merge(t.IndicatorStyle)
 	}}
-	tabLook := func() core.Style {
-		// Selection keeps the weight, so it never moves the labels.
-		return core.Style{Color: Alpha(colors.Text(), 0.6), Selected: &core.Style{Color: colors.Text()}, FocusVisible: FocusRing(cx, -2), Disabled: Dimmed()}
+	// Selection keeps the weight, so it never moves the labels.
+	tabLook := core.Style{Color: Alpha(core.ColorText, 0.6), Selected: &core.Style{Color: core.ColorText}, FocusVisible: FocusRing(-2), Disabled: Dimmed()}
+	mergedTab := tab.Merge(tabLook).Merge(t.TabStyle)
+	if t.TabStyle.Selected != nil {
+		chosen := tabLook.Selected.Merge(*t.TabStyle.Selected)
+		mergedTab.Selected = &chosen
 	}
 	tabs := []core.Node{indicator, core.Each(options, func(o Option[T]) T { return o.Value }, func(rowCx *core.Scope, item func() Option[T], index func() int) core.Node {
 		o := item()
@@ -208,25 +210,17 @@ func (t Tabs[T]) Render(cx *core.Scope) core.Node {
 					t.OnChange(item().Value)
 				}
 			},
-			OnLayout: f.Set, Style: tab.Merge(t.TabStyle), StyleFunc: func() core.Style {
-				look := tabLook()
-				s := look.Merge(t.TabStyle)
-				if t.TabStyle.Selected != nil {
-					chosen := look.Selected.Merge(*t.TabStyle.Selected)
-					s.Selected = &chosen
-				}
-				return s
-			}, Children: children, LabelFunc: label, TestID: o.TestID}
+			OnLayout: f.Set, Style: mergedTab, Children: children, LabelFunc: label, TestID: o.TestID}
 	})}
+	if !underline {
+		list = core.Style{Background: Alpha(core.ColorText, 0.06)}.Merge(list)
+	}
+	var listStyleFunc func() core.Style
+	if t.Equal {
+		listStyleFunc = func() core.Style {
+			return core.Style{GridTemplateColumns: core.GridTracks(fmt.Sprintf("repeat(%d, minmax(0, 1fr))", max(1, len(options()))))}.Merge(t.Style)
+		}
+	}
 	// The tabs always run in a row, so Up and Down stay the page's.
-	return base.Tabs{Axis: new(base.Horizontal), Style: list, StyleFunc: func() core.Style {
-		style := core.Style{}
-		if t.Equal {
-			style.GridTemplateColumns = core.GridTracks(fmt.Sprintf("repeat(%d, minmax(0, 1fr))", max(1, len(options()))))
-		}
-		if underline {
-			return style.Merge(t.Style)
-		}
-		return core.Style{Background: Alpha(colors.Text(), 0.06)}.Merge(style).Merge(t.Style)
-	}, OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) }, Children: tabs, Label: t.Label, LabelFunc: t.LabelFunc, TestID: t.TestID}
+	return base.Tabs{Axis: new(base.Horizontal), Style: list.Merge(t.Style), StyleFunc: listStyleFunc, OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) }, Children: tabs, Label: t.Label, LabelFunc: t.LabelFunc, TestID: t.TestID}
 }

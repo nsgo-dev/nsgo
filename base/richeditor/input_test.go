@@ -270,7 +270,7 @@ func TestSinkViewKeepsVisibleCaretColor(t *testing.T) {
 			name  string
 			style core.Style
 		}{
-			{"CurrentColor", core.Style{DeferredColors: &core.DeferredColors{Background: core.CurrentColor}}},
+			{"CurrentColor", core.Style{Background: core.CurrentColor}},
 			{"zero-alpha", core.Style{Background: core.RGBA(0x1f6feb, 0)}},
 		} {
 			s, err := NewSession(SessionConfig{Extensions: StarterKit(StarterOptions{}), Markdown: "hello\n"})

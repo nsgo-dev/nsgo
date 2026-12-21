@@ -10,7 +10,6 @@ type Input base.Input
 
 // Render implements core.Node.
 func (f Input) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	in := base.Input(f)
 	focused := core.NewSignal(cx, false)
 	onFocus, onBlur := in.OnFocus, in.OnBlur
@@ -35,12 +34,12 @@ func (f Input) Render(cx *core.Scope) core.Node {
 	static, own := in.Style, in.StyleFunc
 	in.Style = shape.Merge(static)
 	in.StyleFunc = func() core.Style {
-		s := core.Style{PlaceholderColor: colors.Faint(), SelectionColor: cx.Palette().Selection, CaretColor: colors.Accent(),
-			Color: colors.Text(), Background: colors.Field(),
-			BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: RadiusControl,
-			Hover: &core.Style{BorderColor: Mix(colors.FieldBorder(), colors.Text(), 0.25)}}
+		s := core.Style{PlaceholderColor: ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent,
+			Color: core.ColorText, Background: ColorField,
+			BorderWidth: 1, BorderColor: ColorFieldBorder, CornerRadius: RadiusControl,
+			Hover: &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)}}
 		if focused.Get() {
-			s.BorderColor, s.Hover = colors.Accent(), nil
+			s.BorderColor, s.Hover = core.ColorAccent, nil
 		}
 		s = s.Merge(static)
 		if own != nil {

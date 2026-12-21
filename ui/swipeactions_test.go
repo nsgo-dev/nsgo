@@ -62,7 +62,7 @@ func TestSwipeActionsStyledAndContextMenu(t *testing.T) {
 					},
 					Child: core.View{
 						Style:    core.Style{Height: core.Pt(48), Padding: core.Symmetric(0, 14), JustifyContent: core.JustifyCenter},
-						Children: []core.Node{core.Text{ContentFunc: name, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}},
+						Children: []core.Node{core.Text{ContentFunc: name, Style: core.Style{FontSize: 13, Color: core.ColorText}}},
 					},
 				}
 			},

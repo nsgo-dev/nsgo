@@ -97,7 +97,7 @@ func commitGraphDemo(cx *core.Scope) core.Node {
 	selection := ui.NewSelection(cx, false)
 	return stagePage(cx,
 		core.View{
-			Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, FlexShrink: core.Shrink(1)}.WithBorder(1, core.ColorBorder).WithBg(core.ColorSurface),
+			Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, FlexShrink: core.Shrink(1), BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
 			StyleFunc: func() core.Style { return fin.Card().Style() },
 			Children: []core.Node{
 				uigraph.View{Label: tr.CommitGraphHistory(), TestID: "commits", Selection: selection,

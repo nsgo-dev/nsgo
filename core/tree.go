@@ -853,19 +853,7 @@ type textFitState struct {
 }
 
 type textNode struct {
-	// fonts is the tree's fonts it was prepared with.
-	fonts uint32
-	// minScale is the least fit shrinks the text to.
-	minScale  float32
-	content   string
-	maxLines  int
-	ellipsize EllipsizeMode
-	// noScale and maxScale limit the user's text size setting.
-	noScale bool
-	// fit shrinks the text into its box, down to minScale.
-	fit      bool
-	alignV   TextAlignVertical
-	maxScale float32
+	content  string
 	lines    func([]TextLine) // OnTextLayout
 	spans    []spanNode
 	text     driver.AttributedText // what was prepared
@@ -873,42 +861,56 @@ type textNode struct {
 	// layout is the layout sent last, which Ref's text queries read.
 	layout driver.TextLayout
 	// fitState holds fit-to-box state, allocated lazily only when fit is used.
-	fitState  *textFitState
-	stale     bool // content or style changed since prepared
-	fontStale bool // a font family this text depends on changed
-	box       Bounds
-	sentBox   Bounds
-	shownBox  Bounds // where the layout went: box, moved by its vertical alignment
-	resent    bool   // a new prepared text needs a new layout
+	fitState *textFitState
 	// An attachment reads the line's baseline before the text is sent. Keep that layout for emission, and its baseline for later commits.
 	pending  *driver.TextContent
 	baseline *textBaseline
-	// attachments counts the spans that are attachments.
-	attachments int
 	// mouse follows the mouse on its spans, made for the first that
 	// follows it.
 	mouse *spanMouse
-	// selectable is the text's own Selectable, over the UserSelect it
-	// inherits.
-	selectable Selectable
-	// noWrap keeps the lines unwrapped (WhiteSpaceNoWrap).
-	noWrap bool
+	// engine measures the words of minContent, whose width minWidth
+	// caches while it is not negative.
+	engine driver.TextEngine
+	// hash is text's layout hash, which measures keys its sizes by.
+	hash     uint64
+	measures *coretext.MeasureCache
+
+	// maxLines and attachments fit comfortably in int32 and keep textNode compact.
+	maxLines    int32
+	attachments int32
+	// fonts is the tree's fonts it was prepared with.
+	fonts uint32
+	// minScale is the least fit shrinks the text to.
+	minScale float32
+	maxScale float32
 	// attachWidth is the content width its attachments are laid out in,
 	// its box's in its last layout, once attachLaid says it has one; until
 	// then they take their max-content width. settledWidth is the width a
 	// text sized by its content took from attachments sized by its width,
 	// which fits them no more.
 	attachWidth, settledWidth Points
-	attachLaid                bool
-	// engine measures the words of minContent, whose width minWidth
-	// caches while it is not negative.
-	engine   driver.TextEngine
-	minWidth Points
+	minWidth                  Points
 	// ratio is the device pixels per point its sizes round up to.
-	ratio float32
-	// hash is text's layout hash, which measures keys its sizes by.
-	hash     uint64
-	measures *coretext.MeasureCache
+	ratio    float32
+	box      Bounds
+	sentBox  Bounds
+	shownBox Bounds // where the layout went: box, moved by its vertical alignment
+
+	ellipsize EllipsizeMode
+	alignV    TextAlignVertical
+	// selectable is the text's own Selectable, over the UserSelect it
+	// inherits.
+	selectable Selectable
+	// noScale and maxScale limit the user's text size setting.
+	noScale bool
+	// fit shrinks the text into its box, down to minScale.
+	fit       bool
+	stale     bool // content or style changed since prepared
+	fontStale bool // a font family this text depends on changed
+	resent    bool // a new prepared text needs a new layout
+	// noWrap keeps the lines unwrapped (WhiteSpaceNoWrap).
+	noWrap     bool
+	attachLaid bool
 }
 
 func (tn *textNode) ensureFitState() *textFitState {
@@ -2189,8 +2191,12 @@ func (t *Tree) bindStylePtr(cx *Scope, n *node, base *Style, fn func() Style) {
 				n.style.Animated == nil && n.style.GroupStyle == nil &&
 				n.base.GroupStyle == nil && n.dyn.GroupStyle == nil &&
 				!n.base.hasStateStyles() && !n.dyn.hasStateStyles() &&
-				n.style.DeferredColors == nil && t.sscratch.DeferredColors == nil && !n.style.hasDeferredEffects() &&
-				!n.passed.SelectionColorDeferred.IsSet() &&
+				!n.style.hasDeferredColorFields() && !t.sscratch.hasDeferredColorFields() &&
+				!n.style.hasDeferredEffects() &&
+				!n.passed.SelectionColor.IsDeferred() &&
+				!n.passed.TextDecorationColor.IsDeferred() &&
+				!n.passed.TextShadowColor.IsDeferred() &&
+				!n.passed.PlaceholderColor.IsDeferred() &&
 				n.style.Color != 0 && t.sscratch.Color != 0 {
 				savedColor := t.sscratch.Color
 				t.sscratch.Color = n.dyn.Color
@@ -3055,7 +3061,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 	}
 	setSelectionBlock(n, v.SelectionBlock, v.SelectionBlockFunc)
 	t.setRef(n, v.Ref)
-	n.text = &textNode{content: v.Content, maxLines: v.MaxLines, ellipsize: v.EllipsizeMode,
+	n.text = &textNode{content: v.Content, maxLines: int32(v.MaxLines), ellipsize: v.EllipsizeMode,
 		noScale: v.NoFontScaling, maxScale: v.MaxFontSizeMultiplier,
 		fit: v.AdjustsFontSizeToFit, minScale: max(v.MinimumFontScale, 0.1), lines: v.OnTextLayout, stale: true,
 		selectable: v.Selectable, minWidth: -1}
@@ -3194,7 +3200,7 @@ func (t *Tree) mountText(cx *Scope, parent *node, v *Text) {
 					t.discard(old.attach)
 				}
 			}
-			n.text.attachments = k
+			n.text.attachments = int32(k)
 			if k > 0 {
 				t.hasAttachments = true
 			}

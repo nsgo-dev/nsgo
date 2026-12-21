@@ -237,7 +237,6 @@ func (t *pageTimer) cancel() {
 // type, after a dot, Ctrl+Space) and inline completion (Tab).
 func editorDemo(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	language := core.NewSignal(cx, "typescript")
 	softWrap, noLineNumbers := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	whitespaces, readOnly := core.NewSignal(cx, false), core.NewSignal(cx, false)
@@ -335,8 +334,8 @@ func editorDemo(cx *core.Scope) core.Node {
 			out = append(out, editor.Decoration{Range: editor.Range{Start: h.at, End: h.at}, Inlay: h.label, InlaySide: side})
 		}
 		if lit := flash.Get(); lit != nil {
-			out = append(out, editor.Decoration{Range: *lit, Style: core.Style{Background: ui.Alpha(colors.Accent(), 0.25)},
-				LineStyle: core.Style{Background: ui.Alpha(colors.Accent(), 0.1)}})
+			out = append(out, editor.Decoration{Range: *lit, Style: core.Style{Background: ui.Alpha(core.ColorAccent, 0.25)},
+				LineStyle: core.Style{Background: ui.Alpha(core.ColorAccent, 0.1)}})
 		}
 		return out
 	}
@@ -487,7 +486,7 @@ func editorDemo(cx *core.Scope) core.Node {
 	// source is the editor of the sample shown: switching remounts it, so
 	// each keeps its undo history out of the others'.
 	source := core.View{
-		Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden}.WithBorder(1, core.ColorBorder).WithBg(core.ColorSurface),
+		Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
 		StyleFunc: func() core.Style { return ui.FinOf(cx).Card().Style() },
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
@@ -581,7 +580,7 @@ func editorDemo(cx *core.Scope) core.Node {
 						})
 					},
 					OnCompletionAccept: func(e editor.CompletionAcceptEvent) { last.Set(tr.EditorCompleted() + e.Item.Label) },
-					Style:              core.Style{FlexGrow: 1}.WithColor(core.ColorText),
+					Style:              core.Style{FlexGrow: 1, Color: core.ColorText},
 				}
 				if lsp {
 					e.Completion = true
@@ -609,8 +608,8 @@ func editorDemo(cx *core.Scope) core.Node {
 	}
 
 	dot := func(s editor.Severity) core.Node {
-		c := [...]core.ColorSource{core.ColorDanger, core.ColorWarning, ui.ColorInfo, core.ColorTextMuted}[min(s, editor.SeverityHint)]
-		return core.View{Style: core.Style{Margin: core.Edges{Top: 5}, Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}.WithBg(c)}
+		c := [...]core.Color{core.ColorDanger, core.ColorWarning, ui.ColorInfo, core.ColorTextMuted}[min(s, editor.SeverityHint)]
+		return core.View{Style: core.Style{Margin: core.Edges{Top: 5}, Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, Background: c}}
 	}
 	// hoverCard is the server's answer and the problems at the word, over
 	// it: the problems with their sources, codes (a link to the rule's
@@ -622,27 +621,27 @@ func editorDemo(cx *core.Scope) core.Node {
 			return nil
 		}
 		env := cx.Env()
-		fixHover := core.Style{}.WithBg(core.ColorText.Faded(0.15))
+		fixHover := core.Style{Background: core.ColorText.Faded(0.15)}
 		var children []core.Node
 		for _, d := range card.diagnostics {
-			meta := []core.Node{core.Text{Content: d.Source, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)}}
+			meta := []core.Node{core.Text{Content: d.Source, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}}}
 			switch {
 			case d.Code != "" && d.CodeDescription != nil:
 				href := d.CodeDescription.Href
 				meta = append(meta, base.Button{Label: tr.EditorOpenTheDescriptionOf() + d.Code, OnPress: func(core.PressEvent) { openRule(href) },
 					Style: core.Style{CornerRadius: 2, Active: &core.Style{Opacity: core.Alpha(0.7)}},
 					Children: []core.Node{
-						core.Text{Content: d.Code, Style: core.Style{FontSize: 12, TextDecoration: core.TextDecorationUnderline}.WithColor(ui.ColorInfo)},
+						core.Text{Content: d.Code, Style: core.Style{FontSize: 12, TextDecoration: core.TextDecorationUnderline, Color: ui.ColorInfo}},
 					}})
 			case d.Code != "":
-				meta = append(meta, core.Text{Content: "(" + d.Code + ")", Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)})
+				meta = append(meta, core.Text{Content: "(" + d.Code + ")", Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}})
 			}
 			var fixes []core.Node
 			for _, fix := range fixesFor(d) {
 				fixes = append(fixes, base.Button{Label: fix.title, OnPress: func(core.PressEvent) { apply(fix); hover.Set(nil) },
 					Style: core.Style{CornerRadius: 6, Padding: core.Symmetric(4, 8),
-						Hover: &fixHover, Active: &core.Style{Opacity: core.Alpha(0.7)}}.WithBg(core.ColorAccent.Faded(0.14)),
-					Children: []core.Node{core.Text{Content: fix.title, Style: core.Style{FontSize: 12}.WithColor(core.ColorText)}}})
+						Hover: &fixHover, Active: &core.Style{Opacity: core.Alpha(0.7)}, Background: core.ColorAccent.Faded(0.14)},
+					Children: []core.Node{core.Text{Content: fix.title, Style: core.Style{FontSize: 12, Color: core.ColorText}}}})
 			}
 			children = append(children, core.VStack(
 				core.Style{Gap: 6},
@@ -651,7 +650,7 @@ func editorDemo(cx *core.Scope) core.Node {
 					dot(d.Severity),
 					core.VStack(
 						core.Style{FlexGrow: 1, Gap: 2},
-						core.Text{Content: d.Message, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+						core.Text{Content: d.Message, Style: core.Style{FontSize: 13, Color: core.ColorText}},
 						core.HStack(core.Style{Wrap: core.Wrap, Gap: 4}, meta...),
 					),
 				),
@@ -661,7 +660,7 @@ func editorDemo(cx *core.Scope) core.Node {
 		if card.markdown != "" {
 			docs := textview.TextView{Markdown: card.markdown, Selectable: true, StyleOf: readingStyles(cx), Highlighter: highlight.New(cx)}
 			if len(card.diagnostics) > 0 {
-				children = append(children, core.VStack(core.Style{Padding: core.Edges{Top: 8}}.WithBorderTop(1, core.ColorBorder), docs))
+				children = append(children, core.VStack(core.Style{Padding: core.Edges{Top: 8}, Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: core.ColorBorder}}, docs))
 			} else {
 				children = append(children, docs)
 			}
@@ -671,7 +670,7 @@ func editorDemo(cx *core.Scope) core.Node {
 		// would leave the message's growing text no room.
 		panel := core.View{
 			TestID: "hover-card",
-			Style:  core.Style{Gap: 8, CornerRadius: 8, Padding: core.All(12)}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorRaised),
+			Style:  core.Style{Gap: 8, CornerRadius: 8, Padding: core.All(12), BorderWidth: 1, BorderColor: core.ColorBorder, Background: ui.ColorRaised},
 			StyleFunc: func() core.Style {
 				return ui.FinOf(cx).Raised().Over(core.Style{Width: core.Pt(min(400, env.Window().Width-16))})
 			},
@@ -691,13 +690,13 @@ func editorDemo(cx *core.Scope) core.Node {
 			return nil
 		}
 		dismiss := func() { quickFixes.Set(nil) }
-		rowHover := core.Style{}.WithBg(core.ColorText.Faded(0.1))
-		rowActive := core.Style{}.WithBg(core.ColorText.Faded(0.15))
+		rowHover := core.Style{Background: core.ColorText.Faded(0.1)}
+		rowActive := core.Style{Background: core.ColorText.Faded(0.15)}
 		var rows []core.Node
 		for _, a := range menu.actions {
 			rows = append(rows, base.Button{Label: a.title, OnPress: func(core.PressEvent) { dismiss(); apply(a) },
 				Style:    core.Style{CornerRadius: 6, Padding: core.Symmetric(8, 12), Hover: &rowHover, Active: &rowActive},
-				Children: []core.Node{core.Text{Content: a.title, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}}})
+				Children: []core.Node{core.Text{Content: a.title, Style: core.Style{FontSize: 13, Color: core.ColorText}}}})
 		}
 		anchor := menu.anchor
 		return core.Overlay{AnchorBounds: func() core.Bounds { return core.Bounds{Origin: anchor} }, Placement: core.PlaceBottom, Align: core.AlignStart,
@@ -706,7 +705,7 @@ func editorDemo(cx *core.Scope) core.Node {
 				core.View{
 					Role:      core.RoleMenu,
 					TestID:    "quick-fixes",
-					Style:     core.Style{MinWidth: core.Pt(224), CornerRadius: 8, Padding: core.All(4)}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorRaised),
+					Style:     core.Style{MinWidth: core.Pt(224), CornerRadius: 8, Padding: core.All(4), BorderWidth: 1, BorderColor: core.ColorBorder, Background: ui.ColorRaised},
 					StyleFunc: func() core.Style { return ui.FinOf(cx).Raised().Style() },
 					Children:  rows,
 				},
@@ -726,8 +725,8 @@ func editorDemo(cx *core.Scope) core.Node {
 		return ui.Input{Ref: r, Label: label, Placeholder: label, Value: value.Get, OnChange: value.Set, OnSubmit: func(string) { submit() },
 			AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true}
 	}
-	status := func(fn func() string, c core.ColorSource) core.Node {
-		return core.Text{ContentFunc: fn, MaxLines: 1, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(c)}
+	status := func(fn func() string, c core.Color) core.Node {
+		return core.Text{ContentFunc: fn, MaxLines: 1, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, FontVariant: core.FontTabularNums, Color: c}}
 	}
 	languages := make([]ui.Option[string], len(editorLanguages))
 	for i, lang := range editorLanguages {

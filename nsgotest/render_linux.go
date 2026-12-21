@@ -27,7 +27,7 @@ func RegisterFont(data []byte) error { return linux.RegisterFont(data) }
 func Render(d *core.Drawing, size core.Size, scale float64) (*image.RGBA, error) {
 	// Render bypasses core, which enables canvas shading before an ItemRenderDrawing of a drawing that shades, so it enables it itself: until then the player draws shaded ops plain.
 	linux.EnableCanvasShaders()
-	return linux.RenderDrawing(d, size, scale)
+	return linux.RenderDrawing(resolveStandaloneDrawing(d), size, scale)
 }
 
 func canRenderDrawings() bool { return linux.PlatformTextEngine() != nil }

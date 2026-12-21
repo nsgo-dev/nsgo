@@ -46,7 +46,7 @@ func TestMenuFace(t *testing.T) {
 		app, _ := start(t, e, func(cx *core.Scope) core.Node {
 			zone := core.NewSignal(cx, "UTC")
 			return core.View{Style: core.Style{AlignItems: core.AlignStart}, Children: []core.Node{
-				Menu{TestID: "menu", Label: "Zone", MaxHeight: 100, Face: core.Text{ContentFunc: zone.Get, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}, Children: []core.Node{
+				Menu{TestID: "menu", Label: "Zone", MaxHeight: 100, Face: core.Text{ContentFunc: zone.Get, Style: core.Style{FontSize: 13, Color: core.ColorText}}, Children: []core.Node{
 					MenuItem{Text: "Tokyo", OnSelect: func() { zone.Set("Tokyo") }},
 				}},
 			}}

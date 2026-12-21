@@ -66,7 +66,7 @@ func (s *state) openSelected() {
 	desktop.OpenWindow(s.app, desktop.WindowOptions{Title: it.Title, Width: 520, Height: 420, Key: "item-" + it.ID}, func(cx *core.Scope) core.Node {
 		return core.View{
 			TestID:   "item-window",
-			Style:    core.Style{FlexGrow: 1}.WithBg(core.ColorBackground).WithColor(core.ColorText),
+			Style:    core.Style{FlexGrow: 1, Background: core.ColorBackground, Color: core.ColorText},
 			Children: []core.Node{Detail{Item: it}},
 		}
 	})

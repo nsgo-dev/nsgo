@@ -367,7 +367,6 @@ func (ts Toasts) Render(cx *core.Scope) core.Node {
 // item is one toast.
 func (ts Toasts) item(cx *core.Scope, e func() toastEntry) core.Node {
 	t := ts.Toaster
-	colors := ColorsOf(cx)
 	id := core.Untracked(cx, e).ID
 	motion := ts.Motion
 	if motion.Duration == 0 {
@@ -406,12 +405,12 @@ func (ts Toasts) item(cx *core.Scope, e func() toastEntry) core.Node {
 		return style
 	}
 	// The title and description take the surface's Color when the app sets one, so text stays legible on a surface of the app's own, such as a dark pill.
-	titleColor := func() core.Color { return cmp.Or(custom().Color, colors.Text()) }
+	titleColor := func() core.Color { return cmp.Or(custom().Color, core.ColorText) }
 	detailColor := func() core.Color {
 		if c := custom().Color; c != 0 {
 			return Alpha(c, 0.7)
 		}
-		return colors.Muted()
+		return core.ColorTextMuted
 	}
 	textBody := core.Dynamic(func(*core.Scope) core.Node {
 		c := content.Get()
@@ -501,7 +500,7 @@ func (ts Toasts) item(cx *core.Scope, e func() toastEntry) core.Node {
 			}
 			return core.Style{Direction: core.Row, AlignItems: align, Gap: 12,
 				Padding: core.Edges{Top: 12, Right: 8, Bottom: 12, Left: 16}, CornerRadius: RadiusCard, BorderCurve: core.BorderCurveContinuous,
-				BorderWidth: 1, BorderColor: colors.Border(), Background: Alpha(colors.Background(), 0.92), Color: colors.Text(),
+				BorderWidth: 1, BorderColor: core.ColorBorder, Background: Alpha(core.ColorBackground, 0.92), Color: core.ColorText,
 				Shadows: glass.Shadows, BackdropFilters: glass.Backdrop,
 				Transition: core.Transition{Duration: d, Easing: core.EaseOut}}.Merge(custom())
 		},
@@ -514,7 +513,7 @@ func toastLeading(c ToastContent) core.Node {
 		return c.Leading
 	}
 	var name func() *core.SVG
-	var tint core.DeferredColor
+	var tint core.Color
 	switch c.Type {
 	case ToastInfo:
 		name, tint = lucide.Info, core.ColorAccent
@@ -528,5 +527,5 @@ func toastLeading(c ToastContent) core.Node {
 		return nil
 	}
 	return core.View{Style: core.Style{Height: core.Pt(18), JustifyContent: core.JustifyCenter},
-		Children: []core.Node{core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}.WithColor(tint)}}}
+		Children: []core.Node{core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: tint}}}}
 }

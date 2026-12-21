@@ -199,25 +199,24 @@ func chatColumn(width core.Points) core.Style {
 
 // chatJumpButton is the jump to the latest turn: a 32-point circle, on glass over a floating conversation, bottom points up.
 func chatJumpButton(cx *core.Scope, s *ConversationState, label string, bottom func() core.Points, glass bool) core.Node {
-	colors := tonesOf(cx)
-	button := base.Button{Label: label, OnPress: func(core.PressEvent) { s.JumpToLatest() },
-		Style: core.Style{Group: "chat-jump", Width: core.Pt(32), Height: core.Pt(32), CornerRadius: 16, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-		StyleFunc: func() core.Style {
-			st := core.Style{FocusVisible: ui.FocusRing(cx, 2)}
-			if glass {
-				shadow := ui.Black(0.08)
-				if cx.Dark() {
-					shadow = ui.Black(0.22)
-				}
-				st = st.Merge(chatGlass(ui.Alpha(colors.Background(), 0.75)))
-				st.Hover = &core.Style{Background: ui.Alpha(colors.Background(), 0.85)}
-				st.Shadows = []core.BoxShadow{ui.Shadow(0, 1, 2, 0, shadow)}
-				return st
+	style := core.Style{Group: "chat-jump", Width: core.Pt(32), Height: core.Pt(32), CornerRadius: 16, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FocusVisible: ui.FocusRing(2)}
+	var styleFunc func() core.Style
+	if glass {
+		style = style.Merge(chatGlass(ui.Alpha(core.ColorBackground, 0.75)))
+		style.Hover = &core.Style{Background: ui.Alpha(core.ColorBackground, 0.85)}
+		styleFunc = func() core.Style {
+			shadow := ui.Black(0.08)
+			if cx.Dark() {
+				shadow = ui.Black(0.22)
 			}
-			st.Background = colors.Hover()
-			return st
-		},
-		Children: []core.Node{core.Icon{SVGFunc: lucide.ArrowDown, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}.WithColor(core.ColorText)}}}
+			return core.Style{Shadows: []core.BoxShadow{ui.Shadow(0, 1, 2, 0, shadow)}}
+		}
+	} else {
+		style.Background = core.ColorSurfaceHover
+	}
+	button := base.Button{Label: label, OnPress: func(core.PressEvent) { s.JumpToLatest() },
+		Style: style, StyleFunc: styleFunc,
+		Children: []core.Node{core.Icon{SVGFunc: lucide.ArrowDown, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: core.ColorText}}}}
 	return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), AlignItems: core.AlignCenter},
 		StyleFunc: func() core.Style { return core.Style{Bottom: core.Pt(bottom())} },
 		Children:  []core.Node{ui.Tooltip{Text: label, Trigger: button}}}
@@ -345,9 +344,9 @@ type GlassPanel struct {
 
 // Render implements core.Node.
 func (p GlassPanel) Render(cx *core.Scope) core.Node {
-	colors := tonesOf(cx)
 	const radius = 8
-	surface := core.Style{MinWidth: core.Pt(0), Padding: core.Symmetric(8, 12), CornerRadius: radius, BorderWidth: 1}
+	surface := core.Style{MinWidth: core.Pt(0), Padding: core.Symmetric(8, 12), CornerRadius: radius, BorderWidth: 1}.
+		Merge(chatGlass(ui.Alpha(core.ColorSurface, 0.6)))
 	children := p.Children
 	if p.Flush {
 		// Clipped inside the surface, which keeps its shadow.
@@ -356,7 +355,7 @@ func (p GlassPanel) Render(cx *core.Scope) core.Node {
 	}
 	return core.View{TestID: p.TestID, Style: surface,
 		StyleFunc: func() core.Style {
-			st := chatGlass(ui.Alpha(colors.Surface(), 0.6)).Merge(core.Style{BorderColor: chatGlassEdge(cx, colors.Border())})
+			st := core.Style{BorderColor: chatGlassEdge(cx, core.ColorBorder)}
 			if p.StyleFunc != nil {
 				st = st.Merge(p.StyleFunc())
 			}

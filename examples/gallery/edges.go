@@ -38,15 +38,15 @@ func edgeEffects(cx *core.Scope) core.Node {
 	for i := range 3 * len(edgeMessages) {
 		m := edgeMessages[i%len(edgeMessages)]
 		rows = append(rows, core.HStack(
-			core.Style{Gap: 12, Padding: core.All(12), CornerRadius: 14}.WithBg(m.tone.Role()),
+			core.Style{Gap: 12, Padding: core.All(12), CornerRadius: 14, Background: m.tone.Role()},
 			core.VStack(
-				core.Style{Width: core.Pt(36), Height: core.Pt(36), CornerRadius: 18, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(core.ColorSurface),
-				core.Text{Content: m.from[:1], Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(m.tone.Role())},
+				core.Style{Width: core.Pt(36), Height: core.Pt(36), CornerRadius: 18, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: core.ColorSurface},
+				core.Text{Content: m.from[:1], Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: m.tone.Role()}},
 			),
 			core.VStack(
 				core.Style{FlexGrow: 1, Gap: 2},
-				core.Text{Content: m.from, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(onTone)},
-				core.Text{ContentFunc: core.Format("%s · %d", m.line, i+1), Style: core.Style{FontSize: 13}.WithColor(onTone)},
+				core.Text{Content: m.from, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: onTone}},
+				core.Text{ContentFunc: core.Format("%s · %d", m.line, i+1), Style: core.Style{FontSize: 13, Color: onTone}},
 			),
 		))
 	}
@@ -78,7 +78,7 @@ func edgeEffects(cx *core.Scope) core.Node {
 				bar(core.SideTop,
 					core.VStack(
 						core.Style{FlexGrow: 1},
-						core.Text{Content: tr.EdgesInbox(), Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+						core.Text{Content: tr.EdgesInbox(), Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
 					),
 					ui.IconButton{Icon: lucide.Search, Label: tr.EdgesSearch(), Variant: ui.IconButtonRaised, Size: 36, OnPress: func() {}},
 				),

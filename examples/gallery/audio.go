@@ -242,8 +242,8 @@ func playerCard(cx *core.Scope) core.Node {
 				}, Variant: ui.MeterAccent},
 				core.HStack(
 					core.Style{AlignItems: core.AlignStretch},
-					core.Text{ContentFunc: func() string { return clockText(pos.Get()) }, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorTextMuted)},
-					core.Text{ContentFunc: func() string { return clockText(dur.Get()) }, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+					core.Text{ContentFunc: func() string { return clockText(pos.Get()) }, Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorTextMuted}},
+					core.Text{ContentFunc: func() string { return clockText(dur.Get()) }, Style: core.Style{FontSize: 13, Color: ui.ColorFaint}},
 				),
 			),
 			ui.Button{Text: tr.MediaRestart(), Variant: ui.ButtonSecondary, OnPress: func() { p.Seek(0); pos.Set(0) }},

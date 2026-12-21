@@ -75,7 +75,6 @@ type EmojiPicker struct {
 
 // Render implements core.Node.
 func (p EmojiPicker) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	ref := p.Ref
 	if ref == nil {
 		ref = new(base.EmojiPickerRef)
@@ -93,16 +92,12 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 					JustifyContent: core.JustifyCenter,
 					CornerRadius:   RadiusControl - 2,
 					FlexShrink:     core.NoShrink,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{
-						Hover:        &core.Style{Background: colors.Hover()},
-						Active:       &core.Style{Background: colors.Pressed()},
-						FocusVisible: FocusRing(cx, -1),
-					}
+					Hover:          &core.Style{Background: core.ColorSurfaceHover},
+					Active:         &core.Style{Background: core.ColorSurfacePressed},
+					FocusVisible:   FocusRing(-1),
 				},
 				OnPress:  func(core.PressEvent) { ref.SetQuery("") },
-				Children: []core.Node{core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13)}.WithColor(core.ColorTextMuted)}},
+				Children: []core.Node{core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), Color: core.ColorTextMuted}}},
 			}
 		},
 	}
@@ -150,20 +145,13 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 			MaxWidth:     core.Pct(100),
 			CornerRadius: RadiusCard,
 			BorderWidth:  1,
+			Background:   core.ColorSurface,
+			BorderColor:  core.ColorBorder,
+			FocusVisible: FocusRing(1),
 			Overflow:     core.Hidden,
 			Disabled:     Dimmed(),
 		}.Merge(p.Style),
-		StyleFunc: func() core.Style {
-			s := core.Style{
-				Background:   colors.Surface(),
-				BorderColor:  colors.Border(),
-				FocusVisible: FocusRing(cx, 1),
-			}
-			if p.StyleFunc != nil {
-				s = s.Merge(p.StyleFunc())
-			}
-			return s
-		},
+		StyleFunc: p.StyleFunc,
 
 		SearchBarStyle: core.Style{
 			Direction:    core.Row,
@@ -176,44 +164,34 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 			BorderWidth:  1,
 			FlexShrink:   core.NoShrink,
 			Transition:   quick,
+			Background:   ColorField,
+			BorderColor:  ColorFieldBorder,
+			Hover:        &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)},
+			FocusWithin:  &core.Style{BorderColor: core.ColorAccent},
 		},
-		SearchBarStyleFunc: func() core.Style {
-			return core.Style{
-				Background:  colors.Field(),
-				BorderColor: colors.FieldBorder(),
-				Hover:       &core.Style{BorderColor: Mix(colors.FieldBorder(), colors.Text(), 0.25)},
-				FocusWithin: &core.Style{BorderColor: colors.Accent()},
-			}
-		},
-		SearchPrefix: core.Icon{SVGFunc: lucide.Search, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)},
+		SearchPrefix: core.Icon{SVGFunc: lucide.Search, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}},
 		SearchSuffix: clearBtn,
 		SearchField: func(in core.Input) core.Node {
 			in.Style = TypeBody.Merge(core.Style{
-				FlexGrow:    1,
-				FlexShrink:  core.Shrink(1),
-				MinWidth:    core.Pt(0),
-				Padding:     core.All(0),
-				BorderWidth: 0,
-				Background:  core.Transparent,
+				FlexGrow:         1,
+				FlexShrink:       core.Shrink(1),
+				MinWidth:         core.Pt(0),
+				Padding:          core.All(0),
+				BorderWidth:      0,
+				Background:       core.Transparent,
+				Color:            core.ColorText,
+				PlaceholderColor: ColorFaint,
+				CaretColor:       core.ColorAccent,
+				SelectionColor:   core.ColorSelection,
 			})
-			in.StyleFunc = func() core.Style {
-				return core.Style{
-					Color:            colors.Text(),
-					PlaceholderColor: colors.Faint(),
-					CaretColor:       colors.Accent(),
-					SelectionColor:   colors.Now().Selection,
-				}
-			}
 			return in
 		},
 
 		CategoriesStyle: core.Style{
-			Padding:    core.Symmetric(4, 8),
-			Borders:    core.Edges{Bottom: 1},
-			FlexShrink: core.NoShrink,
-		},
-		CategoriesStyleFunc: func() core.Style {
-			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
+			Padding:      core.Symmetric(4, 8),
+			Borders:      core.Edges{Bottom: 1},
+			BorderColors: core.EdgeColors{Bottom: ColorLine},
+			FlexShrink:   core.NoShrink,
 		},
 		CategoryStyle: core.Style{
 			FlexGrow:       1,
@@ -221,15 +199,11 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifyCenter,
 			CornerRadius:   RadiusControl - 2,
-		},
-		CategoryStyleFunc: func() core.Style {
-			return core.Style{
-				Color:        colors.Muted(),
-				Hover:        &core.Style{Background: colors.Hover(), Color: colors.Text()},
-				Active:       &core.Style{Background: colors.Pressed()},
-				Selected:     &core.Style{Background: Alpha(colors.Accent(), 0.14), Color: colors.Accent()},
-				FocusVisible: FocusRing(cx, -1),
-			}
+			Color:          core.ColorTextMuted,
+			Hover:          &core.Style{Background: core.ColorSurfaceHover, Color: core.ColorText},
+			Active:         &core.Style{Background: core.ColorSurfacePressed},
+			Selected:       &core.Style{Background: core.ColorAccent.Faded(0.14), Color: core.ColorAccent},
+			FocusVisible:   FocusRing(-1),
 		},
 		RenderCategory: func(cat base.EmojiCategory, _ string) core.Node {
 			return core.Icon{SVG: emojiCategoryIcon(cat)(), Style: core.Style{Width: core.Pt(15), Height: core.Pt(15)}}
@@ -241,7 +215,8 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 		SectionStyle: TypeCaption.Merge(core.Style{
 			Padding:    core.Edges{Top: 8, Right: 4, Bottom: 4, Left: 4},
 			FontWeight: Medium,
-		}).WithColor(core.ColorTextMuted),
+			Color:      core.ColorTextMuted,
+		}),
 		RowStyle: core.Style{
 			Gap:    2,
 			Margin: core.Edges{Bottom: 2},
@@ -253,11 +228,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 			CornerRadius:   RadiusControl - 2,
 			FontSize:       20,
 			TextAlign:      core.TextAlignCenter,
-		},
-		ItemStyleFunc: func() core.Style {
-			return core.Style{
-				Selected: &core.Style{Background: Alpha(colors.Accent(), 0.14)},
-			}
+			Selected:       &core.Style{Background: Alpha(core.ColorAccent, 0.14)},
 		},
 
 		Empty: core.View{
@@ -272,21 +243,19 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 				core.Text{
 					LiveRegion:  core.LiveRegionPolite,
 					ContentFunc: func() string { return locales.EmojiNoMatches(cx) },
-					Style:       TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter}).WithColor(core.ColorTextMuted),
+					Style:       TypeBody.Merge(core.Style{TextAlign: core.TextAlignCenter, Color: core.ColorTextMuted}),
 				},
 			},
 		},
 
 		FooterBarStyle: core.Style{
-			Direction:  core.Row,
-			AlignItems: core.AlignCenter,
-			Gap:        8,
-			Padding:    core.Symmetric(6, 10),
-			Borders:    core.Edges{Top: 1},
-			FlexShrink: core.NoShrink,
-		},
-		FooterBarStyleFunc: func() core.Style {
-			return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          8,
+			Padding:      core.Symmetric(6, 10),
+			Borders:      core.Edges{Top: 1},
+			BorderColors: core.EdgeColors{Top: ColorLine},
+			FlexShrink:   core.NoShrink,
 		},
 		PreviewStyle: core.Style{
 			Direction:  core.Row,
@@ -309,13 +278,9 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 			CornerRadius:   (emojiSwatchSize + 4) / 2,
 			BorderWidth:    1.5,
 			BorderColor:    core.Transparent,
-		},
-		SkinToneStyleFunc: func() core.Style {
-			return core.Style{
-				Hover:        &core.Style{Background: colors.Hover()},
-				Selected:     &core.Style{BorderColor: colors.Accent()},
-				FocusVisible: FocusRing(cx, 1),
-			}
+			Hover:          &core.Style{Background: core.ColorSurfaceHover},
+			Selected:       &core.Style{BorderColor: core.ColorAccent},
+			FocusVisible:   FocusRing(1),
 		},
 		RenderSkinTone: func(tone base.EmojiSkinTone, _ string) core.Node {
 			return core.View{
@@ -367,7 +332,7 @@ func (p EmojiPicker) Render(cx *core.Scope) core.Node {
 						}
 						return ""
 					},
-					Style: TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}).WithColor(core.ColorTextMuted),
+					Style: TypeCaption.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted}),
 				},
 			},
 		}

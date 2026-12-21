@@ -23,12 +23,11 @@ func Root(cx *core.Scope) core.Node {
 	last := core.NewSignal(cx, "none")
 	pressed := core.NewSignal(cx, 0)
 	busy := core.NewSignal(cx, true)
-	colors := ui.ColorsOf(cx)
 
 	font := core.Font{Size: 13}
 	box := func(d *core.Drawing, b core.Bounds, fill core.Color, text string) {
 		d.SetFillColor(fill).FillRect(float32(b.Origin.X), float32(b.Origin.Y), float32(b.Size.Width), float32(b.Size.Height))
-		d.SetFillColor(colors.Text()).SetTextBaseline(core.BaselineMiddle).
+		d.SetFillColor(core.ColorText).SetTextBaseline(core.BaselineMiddle).
 			FillText(text, float32(b.Origin.X)+8, float32(b.Origin.Y+b.Size.Height/2), font)
 	}
 	at := func(x, y, w core.Points) core.Bounds {
@@ -41,7 +40,7 @@ func Root(cx *core.Scope) core.Node {
 		Label:  "Mixer",
 		Style:  core.Style{Width: core.Pt(360), Height: core.Pt(324)},
 		Draw: func(d *core.Drawing, _ core.Size) {
-			fill := ui.Alpha(colors.Accent(), 0.15)
+			fill := ui.Alpha(core.ColorAccent, 0.15)
 			v := volume.Get()
 			b := at(10, 10, 220)
 			box(d, b, fill, fmt.Sprintf("Master volume %.0f%%", v))
@@ -57,7 +56,7 @@ func Root(cx *core.Scope) core.Node {
 			d.Node(core.CanvasNode{ID: "menu", Bounds: b, Role: core.RoleButton, Label: "Graphics", Expanded: expanded.Get()})
 
 			b = at(10, 112, 220)
-			box(d, b, ui.Alpha(colors.Muted(), 0.15), "Continue (disabled)")
+			box(d, b, ui.Alpha(core.ColorTextMuted, 0.15), "Continue (disabled)")
 			d.Node(core.CanvasNode{ID: "locked", Bounds: b, Role: core.RoleButton, Label: "Continue", Disabled: true})
 
 			b = at(10, 146, 220)
@@ -66,7 +65,7 @@ func Root(cx *core.Scope) core.Node {
 				ValueText: fmt.Sprint(score.Get()), Live: core.LiveRegionPolite})
 
 			b = at(10, 180, 220)
-			box(d, b, ui.Alpha(colors.Danger(), 0.15), "Alert: "+alert.Get())
+			box(d, b, ui.Alpha(core.ColorDanger, 0.15), "Alert: "+alert.Get())
 			d.Node(core.CanvasNode{ID: "alert", Bounds: b, Role: core.RoleAlert, Label: alert.Get(), Live: core.LiveRegionAssertive})
 
 			b = at(feedX.Get(), 214, 160)
@@ -120,7 +119,7 @@ func Root(cx *core.Scope) core.Node {
 		OnPress: func(core.PressEvent) { pressed.Update(func(n int) int { return n + 1 }); last.Set("plain press") },
 		Draw: func(d *core.Drawing, _ core.Size) {
 			b := at(10, 8, 220)
-			box(d, b, ui.Alpha(colors.Accent(), 0.15), fmt.Sprintf("Plain button (%d)", pressed.Get()))
+			box(d, b, ui.Alpha(core.ColorAccent, 0.15), fmt.Sprintf("Plain button (%d)", pressed.Get()))
 			d.Node(core.CanvasNode{ID: "plain", Bounds: b, Role: core.RoleButton, Label: "Plain button"})
 		},
 	}
@@ -128,23 +127,19 @@ func Root(cx *core.Scope) core.Node {
 	button := func(id, text string, press func()) core.Node {
 		return ui.Button{Text: text, TestID: id, OnPress: press}
 	}
-	return core.View{
-		StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pct(100), Height: core.Pct(100), Gap: 10, Padding: core.All(16),
-				Background: cx.Palette().Background, Color: colors.Text()}
-		},
-		Children: []core.Node{
-			canvas,
-			fallback,
-			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
-				button("bump", "Score +10", func() { score.Update(func(n int) int { return n + 10 }) }),
-				button("warn", "Raise alert", func() { alert.Set(fmt.Sprintf("Low health %d", score.Get())) }),
-				button("move", "Move log", func() { feedX.Update(func(x core.Points) core.Points { return 200 - x + 10 }) }),
-				button("toggle", "Add/remove bonus", func() { extra.Update(func(b bool) bool { return !b }) }),
-				button("busy", "Toggle busy", func() { busy.Update(func(b bool) bool { return !b }) }),
-				button("focus", "Focus volume", func() { hud.SetAccessibilityFocusNode("volume") }),
-			}},
-			core.Text{TestID: "last", ContentFunc: func() string { return "Last action: " + last.Get() }},
-		},
-	}
+	return core.VStack(
+		core.Style{Width: core.Pct(100), Height: core.Pct(100), Gap: 10, Padding: core.All(16),
+			Background: core.ColorBackground, Color: core.ColorText},
+		canvas,
+		fallback,
+		core.HStack(core.Style{Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignStretch},
+			button("bump", "Score +10", func() { score.Update(func(n int) int { return n + 10 }) }),
+			button("warn", "Raise alert", func() { alert.Set(fmt.Sprintf("Low health %d", score.Get())) }),
+			button("move", "Move log", func() { feedX.Update(func(x core.Points) core.Points { return 200 - x + 10 }) }),
+			button("toggle", "Add/remove bonus", func() { extra.Update(func(b bool) bool { return !b }) }),
+			button("busy", "Toggle busy", func() { busy.Update(func(b bool) bool { return !b }) }),
+			button("focus", "Focus volume", func() { hud.SetAccessibilityFocusNode("volume") }),
+		),
+		core.Text{TestID: "last", ContentFunc: core.Format("Last action: %s", last)},
+	)
 }

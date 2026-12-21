@@ -578,18 +578,18 @@ func TestSidedAlignFollowsTheDirection(t *testing.T) {
 }
 
 func TestCurrentColorInAStyle(t *testing.T) {
-	mix, err := ParseColorValue("color-mix(in srgb, currentColor 50%, #0000ff)")
+	mix, err := ParseColor("color-mix(in srgb, currentColor 50%, #0000ff)")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !mix.IsDeferred() || mix.Color != 0 {
-		t.Fatalf("mix = %+v, want deferred color without literal RGBA payload", mix)
+	if !mix.IsDeferred() {
+		t.Fatalf("mix = %#x, want deferred color", mix)
 	}
 	g, _ := ParseGradients("linear-gradient(currentColor, #0000ff)")
 	s := Style{
-		DeferredColors: &DeferredColors{Background: mix.Deferred},
-		Gradients:      g,
-		Filters:        []Filter{{Kind: FilterDropShadow, Shadow: BoxShadow{Blur: 1, DeferredColor: CurrentColor}}},
+		Background: mix,
+		Gradients:  g,
+		Filters:    []Filter{{Kind: FilterDropShadow, Shadow: BoxShadow{Blur: 1, Color: CurrentColor}}},
 	}
 	v := s.viewStyle(Size{Width: 10, Height: 10}, RGB(0x00ff00), false)
 	want(t, "mix", v.Background, RGB(0x008080))
@@ -597,12 +597,12 @@ func TestCurrentColorInAStyle(t *testing.T) {
 		t.Errorf("stop %x", c)
 	}
 	want(t, "drop shadow", v.Effects.Filters[0].Shadow.Color, RGB(0x00ff00))
-	if v.Effects.Filters[0].Shadow.DeferredColor.IsSet() {
+	if v.Effects.Filters[0].Shadow.Color.IsDeferred() {
 		t.Error("resolved drop shadow kept deferred color")
 	}
 	sh, _ := ParseBoxShadows("1px 2px")
-	if sh[0].Color != 0 || !sh[0].DeferredColor.IsCurrentColor() {
-		t.Errorf("a shadow without a color = %+v, want DeferredColor=CurrentColor", sh[0])
+	if sh[0].Color != CurrentColor {
+		t.Errorf("a shadow without a color = %+v, want Color=CurrentColor", sh[0])
 	}
 }
 

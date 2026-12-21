@@ -22,14 +22,14 @@ type SkeletonBlock struct {
 
 // Render implements core.Node.
 func (b SkeletonBlock) Render(cx *core.Scope) core.Node {
-	s := core.Style{Width: b.Width, Height: b.Height, CornerRadius: RadiusSmall}
+	s := core.Style{Width: b.Width, Height: b.Height, CornerRadius: RadiusSmall, Background: core.ColorBorder}
 	if b.Round {
 		s.CornerRadius, s.FlexShrink = RadiusFull, core.NoShrink
 	}
 	if !ReduceMotion(cx) {
 		s.Animation = core.KeyframeAnimation{Keyframes: core.KeyframesPulse, Delay: time.Duration(b.Index) * skeletonStagger}
 	}
-	return core.View{Style: s.WithBg(core.ColorBorder).Merge(b.Style)}
+	return core.View{Style: s.Merge(b.Style)}
 }
 
 // Skeleton is a placeholder for text still loading: Lines bars (3 when 0,

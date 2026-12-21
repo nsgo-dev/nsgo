@@ -14,9 +14,8 @@ type ResizablePanelGroup base.ResizablePanelGroup
 // Render implements core.Node.
 func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 	out := base.ResizablePanelGroup(g)
-	out.HandleStyleFunc = over(HandleLine(cx), g.HandleStyle, g.HandleStyleFunc)
-	out.HandleThumbStyle = HandleThumb(cx).Merge(g.HandleThumbStyle)
-	out.HandleThumbStyleFunc = over(HandleThumbColor(cx), g.HandleThumbStyle, g.HandleThumbStyleFunc)
+	out.HandleStyle = core.Style{Background: core.ColorBorder}.Merge(g.HandleStyle)
+	out.HandleThumbStyle = handleThumbStyled(cx).Merge(g.HandleThumbStyle)
 	return out
 }
 

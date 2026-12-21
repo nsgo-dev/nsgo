@@ -77,7 +77,7 @@ func storageDemo(cx *core.Scope) core.Node {
 				}
 				return "openings"
 			}},
-			core.Text{ContentFunc: func() string { return fmt.Sprintf("SetItem(%q, %q)", launchesKey, strconv.Itoa(shown.Get())) }, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}.WithColor(core.ColorTextMuted)},
+			core.Text{ContentFunc: func() string { return fmt.Sprintf("SetItem(%q, %q)", launchesKey, strconv.Itoa(shown.Get())) }, Style: core.Style{FontSize: 12, FontFamily: ui.Mono, Color: core.ColorTextMuted}},
 		}}
 	}
 
@@ -89,20 +89,20 @@ func storageDemo(cx *core.Scope) core.Node {
 			core.HStack(
 				core.Style{Gap: 6, MinHeight: core.Pt(16)},
 				core.Show{When: func() bool { return saved.Get() == "saved" }, Then: func(*core.Scope) core.Node {
-					return core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorSuccess)}
+					return core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorSuccess}}
 				}},
 				core.Text{ContentFunc: func() string {
 					return map[string]string{"": "", "saved": tr.StorageSaved(), "failed": tr.StorageNotSaved()}[saved.Get()]
 				}, Style: core.Style{FlexGrow: 1, FontSize: 12}, StyleFunc: func() core.Style {
 					switch saved.Get() {
 					case "failed":
-						return core.Style{}.WithColor(core.ColorDanger)
+						return core.Style{Color: core.ColorDanger}
 					case "saved":
-						return core.Style{}.WithColor(core.ColorSuccess)
+						return core.Style{Color: core.ColorSuccess}
 					}
-					return core.Style{}.WithColor(ui.ColorFaint)
+					return core.Style{Color: ui.ColorFaint}
 				}},
-				core.Text{ContentFunc: func() string { return tr.StorageChars(len([]rune(note()))) }, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+				core.Text{ContentFunc: func() string { return tr.StorageChars(len([]rune(note()))) }, Style: core.Style{FontSize: 12, Color: ui.ColorFaint}},
 			),
 		}}
 	}
@@ -137,16 +137,16 @@ func storageDemo(cx *core.Scope) core.Node {
 							func(cx *core.Scope, e func() entry, i func() int) core.Node {
 								return core.Dynamic(func(*core.Scope) core.Node {
 									return Row{First: i() == 0, Children: []core.Node{
-										core.Text{ContentFunc: func() string { return e().key }, MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 13, FontFamily: ui.Mono}.WithColor(core.ColorText)},
-										core.Text{ContentFunc: func() string { return tr.StorageChars(e().length) }, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+										core.Text{ContentFunc: func() string { return e().key }, MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 13, FontFamily: ui.Mono, Color: core.ColorText}},
+										core.Text{ContentFunc: func() string { return tr.StorageChars(e().length) }, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 									}}
 								})
 							}),
 					)
 				}},
-			core.Text{ContentFunc: func() string { return tr.StorageKeysChars(len(store.Keys()), total()) }, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+			core.Text{ContentFunc: func() string { return tr.StorageKeysChars(len(store.Keys()), total()) }, Style: core.Style{FontSize: 13, Color: ui.ColorFaint}},
 			ui.Button{Text: tr.StorageClearAll(), Variant: ui.ButtonSecondary, Disabled: func() bool { return len(store.Keys()) == 0 }, OnPress: clearAll},
-			core.Text{Content: tr.StorageTheDataStaysOnThis(), Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+			core.Text{Content: tr.StorageTheDataStaysOnThis(), Style: core.Style{FontSize: 12, Color: ui.ColorFaint}},
 		}}
 	}
 

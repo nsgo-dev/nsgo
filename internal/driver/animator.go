@@ -193,8 +193,8 @@ func (v AnimatedValues) Apply(vs ViewStyle) ViewStyle {
 		vs.ShadowRadius = v.ShadowRadius
 	}
 	if v.Has(PropShadowOpacity) {
-		a := math.Round(float64(vs.ShadowColor&0xff) * float64(min(max(v.ShadowOpacity, 0), 1)))
-		vs.ShadowColor = vs.ShadowColor&^0xff | Color(a)
+		a := uint32(math.Round(float64(vs.ShadowColor&0xff) * float64(min(max(v.ShadowOpacity, 0), 1))))
+		vs.ShadowColor = Color(uint32(vs.ShadowColor)&^0xff | a)
 	}
 	if v.Has(PropRotateX) {
 		t.RotateX = v.RotateX

@@ -62,17 +62,16 @@ type NavHeader struct {
 
 // Render implements core.Node.
 func (h NavHeader) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	var children []core.Node
 	if h.OnBack != nil {
 		children = append(children, IconButton{Icon: lucide.ChevronLeft, Label: h.BackLabel, LabelFunc: h.BackLabelFunc, Size: 32, OnPress: h.OnBack})
 	}
 	children = append(children, h.Leading...)
 	children = append(children, core.Text{Content: h.Title, ContentFunc: h.TitleFunc, MaxLines: 1, Role: core.RoleHeader,
-		Style: TypeTitle.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}).WithColor(core.ColorText)})
+		Style: TypeTitle.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Color: core.ColorText})})
 	var scopeRow core.Node
 	if h.Search != nil {
-		fieldNode, scopesNode := renderNavHeaderSearch(cx, colors, *h.Search)
+		fieldNode, scopesNode := renderNavHeaderSearch(cx, *h.Search)
 		children = append(children, fieldNode)
 		scopeRow = scopesNode
 	}
@@ -82,18 +81,16 @@ func (h NavHeader) Render(cx *core.Scope) core.Node {
 		Children: children}
 	if scopeRow == nil {
 		return core.View{TestID: h.TestID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
-			MinHeight: core.Pt(44), Padding: core.Symmetric(0, 12), PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea, Right: core.EnvSafeArea}, Borders: core.Edges{Bottom: 1}},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-			}, Children: children}
+			MinHeight: core.Pt(44), Padding: core.Symmetric(0, 12), PaddingEnv: core.EnvEdges{Left: core.EnvSafeArea, Right: core.EnvSafeArea},
+			Borders: core.Edges{Bottom: 1}, Background: core.ColorSurface, BorderColors: core.EdgeColors{Bottom: ColorLine}},
+			Children: children}
 	}
-	return core.View{TestID: h.TestID, Style: core.Style{Direction: core.Column, Borders: core.Edges{Bottom: 1}},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-		}, Children: []core.Node{barRow, scopeRow}}
+	return core.View{TestID: h.TestID, Style: core.Style{Direction: core.Column, Borders: core.Edges{Bottom: 1},
+		Background: core.ColorSurface, BorderColors: core.EdgeColors{Bottom: ColorLine}},
+		Children: []core.Node{barRow, scopeRow}}
 }
 
-func renderNavHeaderSearch(cx *core.Scope, colors Colors, hs core.HeaderSearch) (core.Node, core.Node) {
+func renderNavHeaderSearch(cx *core.Scope, hs core.HeaderSearch) (core.Node, core.Node) {
 	hs.Scopes = slices.Clone(hs.Scopes)
 	localText := core.NewSignal(cx, hs.Text)
 	localScope := core.NewSignal(cx, hs.SelectedScope)
@@ -152,31 +149,30 @@ func renderNavHeaderSearch(cx *core.Scope, colors Colors, hs core.HeaderSearch) 
 
 	searchBox := core.View{
 		Style: core.Style{
-			Direction:  core.Row,
-			AlignItems: core.AlignCenter,
-			Gap:        6,
-			Height:     core.Pt(fieldHeight(cx)),
-			MinWidth:   core.Pt(140),
-			Width:      core.Pt(220),
-			FlexShrink: core.Shrink(1),
-			Padding:    core.Symmetric(0, 8),
+			Direction:    core.Row,
+			AlignItems:   core.AlignCenter,
+			Gap:          6,
+			Height:       core.Pt(fieldHeight(cx)),
+			MinWidth:     core.Pt(140),
+			Width:        core.Pt(220),
+			FlexShrink:   core.Shrink(1),
+			Padding:      core.Symmetric(0, 8),
+			Background:   ColorField,
+			BorderWidth:  1,
+			CornerRadius: RadiusControl,
 		},
 		StyleFunc: func() core.Style {
-			s := core.Style{
-				Background:   colors.Field(),
-				BorderWidth:  1,
-				BorderColor:  colors.FieldBorder(),
-				CornerRadius: RadiusControl,
-				Hover:        &core.Style{BorderColor: Mix(colors.FieldBorder(), colors.Text(), 0.25)},
-			}
 			if focused.Get() {
-				s.BorderColor, s.Hover = colors.Accent(), nil
+				return core.Style{BorderColor: core.ColorAccent}
 			}
-			return s
+			return core.Style{
+				BorderColor: ColorFieldBorder,
+				Hover:       &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)},
+			}
 		},
 		Children: []core.Node{
 			escapeKey,
-			core.Icon{SVGFunc: lucide.Search, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)},
+			core.Icon{SVGFunc: lucide.Search, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}},
 			core.Input{
 				Ref:             fieldRef,
 				Value:           getText,
@@ -190,14 +186,15 @@ func renderNavHeaderSearch(cx *core.Scope, colors Colors, hs core.HeaderSearch) 
 				OnSubmit:        hs.OnSubmit,
 				OnFocus:         func() { focused.Set(true) },
 				OnBlur:          func() { focused.Set(false) },
-				Style:           core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Height: core.Pt(fieldHeight(cx) - 2), FontSize: 13},
-				StyleFunc: func() core.Style {
-					return core.Style{
-						Color:            colors.Text(),
-						PlaceholderColor: colors.Faint(),
-						SelectionColor:   cx.Palette().Selection,
-						CaretColor:       colors.Accent(),
-					}
+				Style: core.Style{
+					FlexGrow:         1,
+					FlexShrink:       core.Shrink(1),
+					Height:           core.Pt(fieldHeight(cx) - 2),
+					FontSize:         13,
+					Color:            core.ColorText,
+					PlaceholderColor: ColorFaint,
+					SelectionColor:   core.ColorSelection,
+					CaretColor:       core.ColorAccent,
 				},
 			},
 			core.Show{When: func() bool { return getText() != "" }, Then: func(cx *core.Scope) core.Node {
@@ -243,9 +240,9 @@ func renderNavHeaderSearch(cx *core.Scope, colors Colors, hs core.HeaderSearch) 
 							},
 							StyleFunc: func() core.Style {
 								if getScope() == idx {
-									return core.Style{Background: colors.AccentFill()}
+									return core.Style{Background: ColorAccentFill}
 								}
-								return core.Style{Background: colors.Field()}
+								return core.Style{Background: ColorField}
 							},
 							Children: []core.Node{
 								core.Text{
@@ -253,9 +250,9 @@ func renderNavHeaderSearch(cx *core.Scope, colors Colors, hs core.HeaderSearch) 
 									Style:   TypeCaption,
 									StyleFunc: func() core.Style {
 										if getScope() == idx {
-											return core.Style{Color: colors.OnAccent()}
+											return core.Style{Color: core.ColorAccentText}
 										}
-										return core.Style{Color: colors.Text()}
+										return core.Style{Color: core.ColorText}
 									},
 								},
 							},

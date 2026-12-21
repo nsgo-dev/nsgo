@@ -270,7 +270,7 @@ func Root(cx *core.Scope) core.Node {
 	})
 
 	return core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-		core.View{Style: core.Style{Padding: core.All(24), Gap: 16}, Children: []core.Node{
+		core.VStack(core.Style{Padding: core.All(24), Gap: 16},
 			core.Text{Content: "Now Playing", Style: ui.TypeHeading},
 			core.Text{
 				TestID: "support-status",
@@ -287,12 +287,12 @@ func Root(cx *core.Scope) core.Node {
 					return "Published — Paused"
 				},
 			},
-			core.View{Style: core.Style{Direction: core.Row, Gap: 16, AlignItems: core.AlignCenter}, Children: []core.Node{
+			core.HStack(core.Style{Gap: 16},
 				core.Image{
 					SourceFunc: func() core.ImageSource { return core.ImageSource{Pixels: artworks[index.Get()]} },
 					Style:      core.Style{Width: core.Pt(88), Height: core.Pt(88), CornerRadius: 12},
 				},
-				core.View{Style: core.Style{FlexGrow: 1, Gap: 4}, Children: []core.Node{
+				core.VStack(core.Style{FlexGrow: 1, Gap: 4},
 					core.Text{TestID: "track-title", ContentFunc: func() string { return playlist[index.Get()].title }, Style: ui.TypeHeading},
 					core.Text{TestID: "track-artist", ContentFunc: func() string { return playlist[index.Get()].artist }},
 					core.Text{TestID: "track-album", ContentFunc: func() string { return playlist[index.Get()].album }},
@@ -302,9 +302,9 @@ func Root(cx *core.Scope) core.Node {
 							return fmt.Sprintf("%s / %s", formatClock(position.Get()), formatClock(playlist[index.Get()].duration))
 						},
 					},
-				}},
-			}},
-			core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+				),
+			),
+			core.HStack(core.Style{Gap: 8, AlignItems: core.AlignStretch},
 				ui.Button{TestID: "prev", Text: "Prev", OnPress: func() { stepTrack(-1) }},
 				ui.Button{
 					TestID: "play-pause",
@@ -320,16 +320,16 @@ func Root(cx *core.Scope) core.Node {
 					},
 				},
 				ui.Button{TestID: "next", Text: "Next", OnPress: func() { stepTrack(1) }},
-			}},
-			core.View{Style: core.Style{Direction: core.Row, Gap: 8}, Children: []core.Node{
+			),
+			core.HStack(core.Style{Gap: 8, AlignItems: core.AlignStretch},
 				ui.Button{TestID: "skip-back", Text: "-15s", OnPress: func() { seekTo(position.Get() - 15*time.Second) }},
 				ui.Button{TestID: "skip-fwd", Text: "+15s", OnPress: func() { seekTo(position.Get() + 15*time.Second) }},
 				ui.Button{TestID: "clear", Text: "Clear", OnPress: clearPlayback},
-			}},
-			core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+			),
+			core.VStack(core.Style{Gap: 4},
 				core.Text{Content: "Last system media command:"},
 				core.Text{TestID: "last-command", ContentFunc: lastCommand.Get},
-			}},
-		}},
+			),
+		),
 	}}
 }

@@ -34,7 +34,7 @@ func dots(cx *core.Scope) core.Node {
 // stage is the darker surface a demo plays on, for a StyleFunc.
 func stage(cx *core.Scope, height core.Points) core.Style {
 	return core.Style{Height: core.Pt(height), CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden,
-		Shadows: ui.FinOf(cx).Track().Shadows}.WithBg(core.ColorBackground).WithBorder(1, ui.ColorLine)
+		Shadows: ui.FinOf(cx).Track().Shadows, Background: core.ColorBackground, BorderWidth: 1, BorderColor: ui.ColorLine}
 }
 
 // centered is a stage with its content centered, for a StyleFunc.
@@ -70,7 +70,7 @@ func transformable(cx *core.Scope) core.Node {
 		last.Set(result{scale: 1})
 	}
 	degrees := core.Mul(angle, core.Constant(180/math.Pi))
-	outline := core.View{Style: core.Style{Width: core.Pt(200), Height: core.Pt(150), CornerRadius: 18, Position: core.Absolute, BorderStyle: core.BorderDashed}.WithBorder(1, ui.ColorFaint)}
+	outline := core.View{Style: core.Style{Width: core.Pt(200), Height: core.Pt(150), CornerRadius: 18, Position: core.Absolute, BorderStyle: core.BorderDashed, BorderWidth: 1, BorderColor: ui.ColorFaint}}
 	outline.PointerEvents = core.PointerEventsNone
 	return Card{Title: tr.GestPanPinchAndRotation(), Description: tr.GestThreeRecognizersOnOneView(), Children: []core.Node{
 		core.View{
@@ -105,8 +105,7 @@ func transformable(cx *core.Scope) core.Node {
 						}
 					},
 					Style: core.Style{Width: core.Pt(200), Height: core.Pt(150), CornerRadius: 18, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden,
-						Animated: &core.AnimatedStyle{TranslateX: x, TranslateY: y, Scale: scale, Rotate: degrees}}.
-						WithBorder(1, core.ColorBorder).WithBg(ui.ColorRaised),
+						Animated: &core.AnimatedStyle{TranslateX: x, TranslateY: y, Scale: scale, Rotate: degrees}, BorderWidth: 1, BorderColor: core.ColorBorder, Background: ui.ColorRaised},
 					Children: []core.Node{core.Image{Source: core.Src("https://picsum.photos/seed/nsh-card/400/300"), Style: core.Style{FlexGrow: 1}}},
 				},
 			},
@@ -176,7 +175,7 @@ func ball(cx *core.Scope) core.Node {
 							}}
 					},
 					Children: []core.Node{
-						core.View{Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), CornerRadius: 9}.WithBg(core.RGBA(0x1e1408, 0.35))},
+						core.View{Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), CornerRadius: 9, Background: core.RGBA(0x1e1408, 0.35)}},
 					},
 				},
 			},
@@ -232,12 +231,12 @@ func touchPad(cx *core.Scope) core.Node {
 			Children: []core.Node{
 				dots(cx),
 				core.Show{When: func() bool { return len(fingers.Get()) == 0 }, Then: func(*core.Scope) core.Node {
-					return core.Text{Content: Hint(cx, tr.GestTouchHereTryTwoFingers(), tr.GestPressAndDragHereWith()), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
+					return core.Text{Content: Hint(cx, tr.GestTouchHereTryTwoFingers(), tr.GestPressAndDragHereWith()), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}}
 				}},
 				core.Each(fingers.Get, func(f finger) int { return f.id }, func(cx *core.Scope, f func() finger, _ func() int) core.Node {
 					tints := ui.TintsOf(cx)
 					v := core.View{
-						Style: core.Style{Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 26}.WithBorder(2, core.ColorAccent),
+						Style: core.Style{Width: core.Pt(52), Height: core.Pt(52), CornerRadius: 26, BorderWidth: 2, BorderColor: core.ColorAccent},
 						StyleFunc: func() core.Style {
 							return core.Style{Position: core.Absolute, Left: core.Pt(f().x - 26), Top: core.Pt(f().y - 26), Background: tints.Accent()}
 						},
@@ -252,18 +251,18 @@ func touchPad(cx *core.Scope) core.Node {
 			core.Dynamic(func(*core.Scope) core.Node {
 				l := log.Get()
 				if len(l) == 0 {
-					return core.Text{Content: tr.GestNoTouchesYet(), Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)}
+					return core.Text{Content: tr.GestNoTouchesYet(), Style: core.Style{FontSize: 13, Color: ui.ColorFaint}}
 				}
 				var rows []core.Node
 				for i, e := range l {
-					var c, n core.ColorSource = ui.ColorFaint, ui.ColorFaint
+					var c, n core.Color = ui.ColorFaint, ui.ColorFaint
 					if i == 0 {
 						c, n = core.ColorText, core.ColorAccent
 					}
 					rows = append(rows, core.HStack(
 						core.Style{AlignItems: core.AlignBaseline, Gap: 8},
-						core.Text{Content: e.name, Style: core.Style{Width: core.Pt(52), FontSize: 12, FontFamily: ui.Mono}.WithColor(n)},
-						core.Text{Content: e.text, MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(c)},
+						core.Text{Content: e.name, Style: core.Style{Width: core.Pt(52), FontSize: 12, FontFamily: ui.Mono, Color: n}},
+						core.Text{Content: e.text, MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 13, Color: c}},
 					))
 				}
 				return core.Group(rows)
@@ -298,15 +297,15 @@ func pressEvents(cx *core.Scope) core.Node {
 	var chips []core.Node
 	for i, name := range names {
 		chips = append(chips, core.View{
-			Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), Height: core.Pt(30), CornerRadius: 15, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorRaised),
+			Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), Height: core.Pt(30), CornerRadius: 15, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, BorderWidth: 1, BorderColor: core.ColorBorder, Background: ui.ColorRaised},
 			StyleFunc: func() core.Style {
 				return core.Style{Shadows: fin.Raised().Shadows,
 					Animated: &core.AnimatedStyle{Background: core.Interpolate(flashes[i], core.Interpolation{Input: []float64{0, 1}, Colors: []core.Color{colors.Raised(), colors.AccentFill()}})}}
 			},
-			Children: []core.Node{core.Text{Content: name, Style: core.Style{FontSize: 11, FontFamily: ui.Mono}.WithColor(core.ColorText)}},
+			Children: []core.Node{core.Text{Content: name, Style: core.Style{FontSize: 11, FontFamily: ui.Mono, Color: core.ColorText}}},
 		})
 	}
-	activeBorder := core.Style{}.WithBg(core.ColorBorder)
+	activeBorder := core.Style{Background: core.ColorBorder}
 	return Card{Title: tr.GestPressEvents(), Description: tr.GestInPressLongPressAnd(), Actions: []core.Node{ui.Badge{TextFunc: func() string { return itoa(n.Get()) }}}, Children: []core.Node{
 		core.View{
 			Role:        core.RoleButton,
@@ -317,10 +316,10 @@ func pressEvents(cx *core.Scope) core.Node {
 			OnPress:     func(core.PressEvent) { fire("press") },
 			OnLongPress: func(core.PressEvent) { fire("longPress") },
 			Style: core.Style{Height: core.Pt(64), CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous,
-				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Active: &core.Style{Opacity: core.Alpha(0.55)}}.WithBg(ui.ColorLight),
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Active: &core.Style{Opacity: core.Alpha(0.55)}, Background: ui.ColorLight},
 			StyleFunc: func() core.Style { return fin.Light().Style() },
 			Children: []core.Node{
-				core.Text{Content: Hint(cx, tr.GestTapHoldOrSlideOff(), tr.GestClickHoldOrSlideOff()), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(ui.ColorOnLight)},
+				core.Text{Content: Hint(cx, tr.GestTapHoldOrSlideOff(), tr.GestClickHoldOrSlideOff()), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: ui.ColorOnLight}},
 			},
 		},
 		core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 6}, chips...),
@@ -329,7 +328,7 @@ func pressEvents(cx *core.Scope) core.Node {
 				return strings.Join(l, " · ")
 			}
 			return tr.GestNoEventsYet()
-		}, MaxLines: 1, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}.WithColor(ui.ColorFaint)},
+		}, MaxLines: 1, Style: core.Style{FontSize: 12, FontFamily: ui.Mono, Color: ui.ColorFaint}},
 		core.HStack(
 			core.Style{AlignItems: core.AlignStretch, Gap: 10},
 			core.View{
@@ -340,12 +339,11 @@ func pressEvents(cx *core.Scope) core.Node {
 				DelayLongPress: 250 * time.Millisecond,
 				Android:        core.AndroidViewProps{Ripple: &core.Ripple{Color: ui.Alpha(colors.AccentFill(), 0.25)}},
 				Style: core.Style{FlexGrow: 1, Height: core.Pt(56), CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous,
-					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 2, Active: &activeBorder}.
-					WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 2, Active: &activeBorder, Background: ui.ColorRaised, BorderWidth: 1, BorderColor: core.ColorBorder},
 				StyleFunc: func() core.Style { return fin.Raised().Style() },
 				Children: []core.Node{
-					core.Text{Content: tr.GestRipple(), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
-					core.Text{Content: tr.GestLongPressAfter250Ms(), Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+					core.Text{Content: tr.GestRipple(), Style: core.Style{FontSize: 13, Color: core.ColorText}},
+					core.Text{Content: tr.GestLongPressAfter250Ms(), Style: core.Style{FontSize: 12, Color: ui.ColorFaint}},
 				},
 			},
 			core.View{
@@ -355,11 +353,11 @@ func pressEvents(cx *core.Scope) core.Node {
 				Android: core.AndroidViewProps{Ripple: &core.Ripple{Borderless: true, Radius: 40}},
 				Style:   core.Style{Width: core.Pt(56), Height: core.Pt(56), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Active: &core.Style{Opacity: core.Alpha(0.4)}},
 				Children: []core.Node{
-					core.Icon{SVGFunc: lucide.Star, Style: core.Style{Width: core.Pt(24), Height: core.Pt(24)}.WithColor(core.ColorWarning)},
+					core.Icon{SVGFunc: lucide.Star, Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), Color: core.ColorWarning}},
 				},
 			},
 		),
-		core.Text{Content: tr.GestPressableTextDimmedWhilePressed(), OnPress: func(core.PressEvent) { fire("text") }, Role: core.RoleLink, Style: core.Style{FontSize: 13, Padding: core.Symmetric(12, 0), AlignSelf: core.AlignStart}.WithColor(core.ColorAccent)},
+		core.Text{Content: tr.GestPressableTextDimmedWhilePressed(), OnPress: func(core.PressEvent) { fire("text") }, Role: core.RoleLink, Style: core.Style{FontSize: 13, Padding: core.Symmetric(12, 0), AlignSelf: core.AlignStart, Color: core.ColorAccent}},
 	}}
 }
 
@@ -377,8 +375,8 @@ func hitSlop(cx *core.Scope) core.Node {
 	), 0), nil)
 	cx.Cleanup(run.Stop)
 	ringView := core.View{
-		Style:     core.Style{Width: core.Pt(72), Height: core.Pt(72), CornerRadius: 36, Position: core.Absolute, BorderStyle: core.BorderDashed, Animated: &core.AnimatedStyle{Opacity: ui.Lerp(ring, 0.45, 1), Scale: ui.Lerp(ring, 0.96, 1.04)}}.WithBorder(1, core.ColorDanger),
-		StyleFunc: func() core.Style { return core.Style{}.WithBg(tints.Danger()) },
+		Style:     core.Style{Width: core.Pt(72), Height: core.Pt(72), CornerRadius: 36, Position: core.Absolute, BorderStyle: core.BorderDashed, Animated: &core.AnimatedStyle{Opacity: ui.Lerp(ring, 0.45, 1), Scale: ui.Lerp(ring, 0.96, 1.04)}, BorderWidth: 1, BorderColor: core.ColorDanger},
+		StyleFunc: func() core.Style { return core.Style{Background: tints.Danger()} },
 	}
 	ringView.PointerEvents = core.PointerEventsNone
 	return Card{Title: tr.GestHitSlop(), Description: Hint(cx, tr.GestA12PtDotThat(), tr.GestA12PtDotThat2()), Actions: []core.Node{
@@ -397,7 +395,7 @@ func hitSlop(cx *core.Scope) core.Node {
 				ringView,
 				ui.Press{HitSlop: 30, Scale: 0.8, OnPress: func() { taps.Update(func(n int) int { return n + 1 }) }, Label: tr.GestTinyDot(), Children: []core.Node{
 					core.View{
-						Style:     core.Style{Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 6}.WithBg(core.ColorDanger),
+						Style:     core.Style{Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 6, Background: core.ColorDanger},
 						StyleFunc: func() core.Style { return core.Style{Shadows: knobShadows(cx)} },
 					},
 				}},
@@ -436,10 +434,10 @@ func pointerEventsCard(cx *core.Scope) core.Node {
 			core.Style{Height: core.Pt(88)},
 			ui.Press{OnPress: func() { through.Update(func(n int) int { return n + 1 }) }, Scale: 0.98, Label: tr.GestButtonUnderAnOverlay(), Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 				core.View{
-					Style:     core.Style{FlexGrow: 1, CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBorder(1, core.ColorSuccess),
-					StyleFunc: func() core.Style { return core.Style{}.WithBg(tints.Up()) },
+					Style:     core.Style{FlexGrow: 1, CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, BorderWidth: 1, BorderColor: core.ColorSuccess},
+					StyleFunc: func() core.Style { return core.Style{Background: tints.Up()} },
 					Children: []core.Node{
-						core.Text{Content: tr.GestButtonUnderAnOverlay(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorSuccess)},
+						core.Text{Content: tr.GestButtonUnderAnOverlay(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorSuccess}},
 					},
 				},
 			}},
@@ -454,7 +452,7 @@ func hover(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	over := core.NewSignal(cx, false)
 	at := core.NewSignal(cx, core.Point{})
-	hoverBg := core.Style{}.WithBg(core.ColorSurface)
+	hoverBg := core.Style{Background: core.ColorSurface}
 	return Card{Title: tr.GestHover(), Description: Hint(cx, tr.GestAPointerOverAView(), tr.GestTheMouseOverAView()), Actions: []core.Node{
 		core.Dynamic(func(*core.Scope) core.Node {
 			if over.Get() {
@@ -478,7 +476,7 @@ func hover(cx *core.Scope) core.Node {
 					}
 					p := at.Get()
 					return tr.GestPointerAt(fmt.Sprintf("%.0f, %.0f", p.X, p.Y))
-				}, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+				}, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			},
 		},
 		APILine{Label: tr.GestInMoveAndOut(), Names: "OnMouseEnter · OnMouseMove · OnMouseLeave"},
@@ -501,7 +499,7 @@ func fileDrop(cx *core.Scope) core.Node {
 			StyleFunc: func() core.Style {
 				s := stage(cx, 120).Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, BorderWidth: 2, BorderStyle: core.BorderDashed})
 				if over.Get() {
-					s = s.WithBorderColor(core.ColorAccent)
+					s.BorderColor = core.ColorAccent
 					s.Background = tints.Accent()
 				}
 				return s
@@ -512,7 +510,7 @@ func fileDrop(cx *core.Scope) core.Node {
 						return tr.GestReleaseToDrop()
 					}
 					return Hint(cx, tr.GestDesktopsAndTheWebTake(), tr.GestDropFilesHere())
-				}, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+				}, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			},
 		},
 		core.Text{ContentFunc: func() string {
@@ -525,7 +523,7 @@ func fileDrop(cx *core.Scope) core.Node {
 				names[i] = fileName(u)
 			}
 			return strings.Join(names, ", ")
-		}, TestID: "dropped", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		}, TestID: "dropped", Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 		APILine{Label: tr.GestOnTheWebBlobUrls(), Names: "OnFileDrop"},
 	}}
 }
@@ -562,10 +560,10 @@ func accessibleRows(cx *core.Scope) core.Node {
 					core.Dynamic(func(*core.Scope) core.Node {
 						if last.Get() == it.label {
 							return core.View{
-								Style:     core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBorder(1, core.ColorBorder).WithBg(ui.ColorRaised),
+								Style:     core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 10, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, BorderWidth: 1, BorderColor: core.ColorBorder, Background: ui.ColorRaised},
 								StyleFunc: func() core.Style { return fin.Raised().Style() },
 								Children: []core.Node{
-									core.Icon{SVGFunc: it.icon, Style: core.Style{Width: core.Pt(17), Height: core.Pt(17)}.WithColor(core.ColorAccent)},
+									core.Icon{SVGFunc: it.icon, Style: core.Style{Width: core.Pt(17), Height: core.Pt(17), Color: core.ColorAccent}},
 								},
 							}
 						}
@@ -573,10 +571,10 @@ func accessibleRows(cx *core.Scope) core.Node {
 					}),
 					core.VStack(
 						core.Style{FlexGrow: 1, Gap: 1},
-						core.Text{Content: it.label, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
-						core.Text{Content: it.hint, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+						core.Text{Content: it.label, Style: core.Style{FontSize: 13, Color: core.ColorText}},
+						core.Text{Content: it.hint, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 					),
-					core.Text{Content: "button", Style: core.Style{FontSize: 11, FontFamily: ui.Mono}.WithColor(ui.ColorFaint)},
+					core.Text{Content: "button", Style: core.Style{FontSize: 11, FontFamily: ui.Mono, Color: ui.ColorFaint}},
 				}},
 			},
 		}

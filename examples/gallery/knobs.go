@@ -66,7 +66,7 @@ func numberKnob(name string, s *core.Signal[float64], lo, hi, step float64) core
 	return Knob{Name: name, Tight: true, Control: core.Func(func(cx *core.Scope) core.Node {
 		return core.HStack(
 			core.Style{Gap: 8, MaxWidth: core.Pct(100)},
-			core.Text{ContentFunc: core.Format("%.4g", s), Style: core.Style{FontSize: 12, TextAlign: core.TextAlignEnd, FontVariant: core.FontTabularNums, MinWidth: core.Pt(32)}.WithColor(core.ColorTextMuted)},
+			core.Text{ContentFunc: core.Format("%.4g", s), Style: core.Style{FontSize: 12, TextAlign: core.TextAlignEnd, FontVariant: core.FontTabularNums, MinWidth: core.Pt(32), Color: core.ColorTextMuted}},
 			ui.Slider{Label: name, Min: lo, Max: hi, Step: step, Value: s.Get, OnChange: s.Set, Style: core.Style{Width: core.Pt(knobSliderWidth), FlexShrink: core.Shrink(1)}},
 		)
 	})}
@@ -204,7 +204,7 @@ func (p *Playground) adapt(cx *core.Scope) {
 // Render implements core.Node.
 func (p Playground) Render(cx *core.Scope) core.Node {
 	p.adapt(cx)
-	hairline := core.View{Style: core.Style{Height: core.Pt(1)}.WithBg(ui.ColorLine)}
+	hairline := core.View{Style: core.Style{Height: core.Pt(1), Background: ui.ColorLine}}
 	form := Form{Name: p.Title, Fill: p.Fill, Start: p.Start, Stage: p.Stage, Sizes: p.Sizes}
 	stages := []core.Node{form.stage("")}
 	var actions []core.Node
@@ -228,7 +228,7 @@ func (p Playground) Render(cx *core.Scope) core.Node {
 	}
 	knobs := slices.Clone(p.BaseKnobs)
 	if len(knobs) > 0 && len(p.Knobs) > 0 {
-		knobs = append(knobs, core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Symmetric(4, 0)}.WithBg(ui.ColorLine)})
+		knobs = append(knobs, core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Symmetric(4, 0), Background: ui.ColorLine}})
 	}
 	knobs = append(knobs, p.Knobs...)
 	var footer []core.Node
@@ -269,7 +269,7 @@ func (f Form) stage(caption string) core.Node {
 // card's stages are by their card.
 func (f Form) panelStage(cx *core.Scope, caption string) core.Node {
 	return core.VStack(
-		core.Style{CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden}.WithBorder(1, core.ColorBorder),
+		core.Style{CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder},
 		f.stage(caption),
 	)
 }
@@ -280,13 +280,13 @@ func eventLine(cx *core.Scope, last func() string) core.Node {
 	tr := locales.For(cx)
 	return core.HStack(
 		core.Style{Gap: 8, Padding: core.Symmetric(8, 16)},
-		core.Text{Content: tr.LastEvent(), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+		core.Text{Content: tr.LastEvent(), Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 		core.Text{ContentFunc: func() string {
 			if e := last(); e != "" {
 				return e
 			}
 			return "—"
-		}, TestID: "last-event", MaxLines: 1, Style: core.Style{FontSize: 12, FontFamily: ui.Mono, FlexShrink: core.Shrink(1)}.WithColor(core.ColorText)},
+		}, TestID: "last-event", MaxLines: 1, Style: core.Style{FontSize: 12, FontFamily: ui.Mono, FlexShrink: core.Shrink(1), Color: core.ColorText}},
 	)
 }
 
@@ -304,7 +304,7 @@ func (g *gallery) wideStage() bool {
 // pane is wide enough and under it where not.
 func stagePage(cx *core.Scope, stage core.Node, panel ...core.Node) core.Node {
 	return core.View{
-		Style: fillPage.WithBg(core.ColorBackground),
+		Style: fillPage.Merge(core.Style{Background: core.ColorBackground}),
 		StyleFunc: func() core.Style {
 			if shell.wideStage() {
 				return core.Style{Direction: core.Row}
@@ -340,7 +340,7 @@ func stagePage(cx *core.Scope, stage core.Node, panel ...core.Node) core.Node {
 func statusLine(cx *core.Scope, label, id string, value func() string) core.Node {
 	return core.HStack(
 		core.Style{AlignItems: core.AlignStretch, Gap: 8, Padding: core.Symmetric(4, 0)},
-		core.Text{Content: label, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
-		core.Text{ContentFunc: value, TestID: id, Style: core.Style{FlexGrow: 1, FontSize: 12, FontFamily: ui.Mono, TextAlign: core.TextAlignEnd}.WithColor(core.ColorText)},
+		core.Text{Content: label, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
+		core.Text{ContentFunc: value, TestID: id, Style: core.Style{FlexGrow: 1, FontSize: 12, FontFamily: ui.Mono, TextAlign: core.TextAlignEnd, Color: core.ColorText}},
 	)
 }

@@ -865,7 +865,7 @@ func (n *node) layoutContentBox() Bounds {
 
 // paddingOffset maps a UTF-16 caret between the app's text and the engine's text. The two extra code units at each padded edge collapse to the same logical caret. Its affinity chooses which side of the edge it belongs to.
 func (tn *textNode) paddingOffset(offset int, toLayout, upstream bool) int {
-	if len(tn.text.Attachments) == tn.attachments {
+	if len(tn.text.Attachments) == int(tn.attachments) {
 		return offset
 	}
 	text := tn.text.Text

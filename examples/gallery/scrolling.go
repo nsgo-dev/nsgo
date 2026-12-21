@@ -78,7 +78,7 @@ func surfaceBox(cx *core.Scope, height core.Points) core.Style {
 func surfaceInk(cx *core.Scope) func() core.Style {
 	fin := ui.FinOf(cx)
 	return func() core.Style {
-		return core.Style{Shadows: fin.Card().Shadows}.WithBg(core.ColorSurface).WithBorderColor(ui.ColorLine)
+		return core.Style{Shadows: fin.Card().Shadows, Background: core.ColorSurface, BorderColor: ui.ColorLine}
 	}
 }
 
@@ -97,10 +97,10 @@ func pager(cx *core.Scope) core.Node {
 	}
 	dots := make([]core.Node, 0, len(pagerPages)+1)
 	for range pagerPages {
-		dots = append(dots, core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}.WithBg(ui.ColorRaised)})
+		dots = append(dots, core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, Background: ui.ColorRaised}})
 	}
 	dots = append(dots, core.View{
-		Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}.WithBg(core.ColorAccent),
+		Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, Background: core.ColorAccent},
 		StyleFunc: func() core.Style {
 			last := float64(len(pagerPages) - 1)
 			return core.Style{
@@ -129,7 +129,7 @@ func pager(cx *core.Scope) core.Node {
 									Opacity:    core.Interpolate(x, core.Interpolation{Input: rng, Output: []float64{0.1, 1, 0.1}, Extrapolate: core.ExtrapolateClamp}),
 									TranslateX: core.Interpolate(x, core.Interpolation{Input: rng, Output: []float64{-w * 0.35, 0, w * 0.35}, Extrapolate: core.ExtrapolateClamp}),
 								}},
-								core.Text{Content: tr.ScrollPageOf(p.title(tr), i+1, len(pagerPages)), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+								core.Text{Content: tr.ScrollPageOf(p.title(tr), i+1, len(pagerPages)), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 								Figure{Value: label(p.value), Note: label(p.note), Tone: p.tone},
 							),
 						))
@@ -140,7 +140,7 @@ func pager(cx *core.Scope) core.Node {
 		core.HStack(
 			core.Style{},
 			core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: step - 8}, dots...),
-			core.Text{ContentFunc: func() string { return tr.ScrollSettledOnPage(page.Get() + 1) }, Style: core.Style{FlexGrow: 1, TextAlign: core.TextAlignEnd, FontSize: 13}.WithColor(ui.ColorFaint)},
+			core.Text{ContentFunc: func() string { return tr.ScrollSettledOnPage(page.Get() + 1) }, Style: core.Style{FlexGrow: 1, TextAlign: core.TextAlignEnd, FontSize: 13, Color: ui.ColorFaint}},
 		),
 	)
 }
@@ -165,19 +165,19 @@ func snapCards(cx *core.Scope) core.Node {
 					fin := ui.FinOf(cx)
 					t := func() Tone { return scrollTones[r.Index()%len(scrollTones)] }
 					return core.View{
-						Style:     core.Style{Width: core.Pt(size), Height: core.Pt(128), CornerRadius: 18, BorderCurve: core.BorderCurveContinuous, Padding: core.All(16), JustifyContent: core.JustifySpaceBetween, Overflow: core.Hidden}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+						Style:     core.Style{Width: core.Pt(size), Height: core.Pt(128), CornerRadius: 18, BorderCurve: core.BorderCurveContinuous, Padding: core.All(16), JustifyContent: core.JustifySpaceBetween, Overflow: core.Hidden, Background: ui.ColorRaised, BorderWidth: 1, BorderColor: core.ColorBorder},
 						StyleFunc: func() core.Style { return fin.Raised().Style() },
 						Children: []core.Node{
 							core.View{
 								Style:     core.Style{Width: core.Pt(3), Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Bottom: core.Pt(0)},
-								StyleFunc: func() core.Style { return core.Style{}.WithBg(t().Color(cx)) },
+								StyleFunc: func() core.Style { return core.Style{Background: t().Color(cx)} },
 							},
 							core.HStack(
 								core.Style{},
-								core.Text{ContentFunc: func() string { return fmt.Sprintf("at %d pt", r.Index()*(size+gap)) }, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(ui.ColorFaint)},
+								core.Text{ContentFunc: func() string { return fmt.Sprintf("at %d pt", r.Index()*(size+gap)) }, Style: core.Style{FlexGrow: 1, FontSize: 13, Color: ui.ColorFaint}},
 								core.Dynamic(func(*core.Scope) core.Node { return ui.Badge{Text: toneNames[t()], Variant: t().Badge()} }),
 							),
-							core.Text{ContentFunc: func() string { return tr.ListsCard(r.Index() + 1) }, Style: core.Style{FontSize: 24, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+							core.Text{ContentFunc: func() string { return tr.ListsCard(r.Index() + 1) }, Style: core.Style{FontSize: 24, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
 						},
 					}
 				}},
@@ -220,8 +220,8 @@ func scrollEvents(cx *core.Scope) core.Node {
 	for i := 1; i <= 30; i++ {
 		rows = append(rows, core.HStack(
 			core.Style{Gap: 12, Height: core.Pt(32), Padding: core.Symmetric(0, 12)},
-			core.Text{Content: itoa(i), Style: core.Style{Width: core.Pt(24), FontSize: 12, TextAlign: core.TextAlignEnd}.WithColor(ui.ColorFaint)},
-			core.View{Style: core.Style{Height: core.Pt(4), CornerRadius: 2, Width: core.Pct(float32(20 + (i*37)%70))}.WithBg(ui.ColorRaised)},
+			core.Text{Content: itoa(i), Style: core.Style{Width: core.Pt(24), FontSize: 12, TextAlign: core.TextAlignEnd, Color: ui.ColorFaint}},
+			core.View{Style: core.Style{Height: core.Pt(4), CornerRadius: 2, Width: core.Pct(float32(20 + (i*37)%70)), Background: ui.ColorRaised}},
 		))
 	}
 	return core.VStack(
@@ -242,7 +242,7 @@ func scrollEvents(cx *core.Scope) core.Node {
 					return tr.ScrollViewportPt()
 				}
 				return tr.ScrollViewport(fmt.Sprintf("%.0f", offset.Get().Size.Height))
-			}, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+			}, Style: core.Style{FontSize: 13, Color: ui.ColorFaint}},
 		),
 		ui.Meter{Value: progress, Variant: ui.MeterInfo},
 		core.Scroll{TestID: "events-scroll", Style: surfaceBox(cx, 180), StyleFunc: surfaceInk(cx),
@@ -264,15 +264,15 @@ func scrollEvents(cx *core.Scope) core.Node {
 			core.Dynamic(func(*core.Scope) core.Node {
 				l := log.Get()
 				if len(l) == 0 {
-					return core.Text{Content: tr.ScrollNoDragsYet(), Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)}
+					return core.Text{Content: tr.ScrollNoDragsYet(), Style: core.Style{FontSize: 13, Color: ui.ColorFaint}}
 				}
 				var lines []core.Node
 				for i, e := range l {
 					lines = append(lines, core.HStack(
 						core.Style{Gap: 8, Height: core.Pt(20), Opacity: core.Alpha(1 - float32(i)*0.16)},
-						core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 2.5}.WithBg(e.tone.Role())},
-						core.Text{Content: e.name, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorTextMuted)},
-						core.Text{ContentFunc: core.Format("at %d pt", e.y), Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+						core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 2.5, Background: e.tone.Role()}},
+						core.Text{Content: e.name, Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorTextMuted}},
+						core.Text{ContentFunc: core.Format("at %d pt", e.y), Style: core.Style{FontSize: 13, Color: ui.ColorFaint}},
 					))
 				}
 				return core.Group(lines)
@@ -308,11 +308,11 @@ func zoom(cx *core.Scope) core.Node {
 				}
 				ref.ZoomTo(to, &at, true)
 			},
-			Style:     core.Style{Width: core.Pt(74), Height: core.Pt(50), CornerRadius: 10, BorderCurve: core.BorderCurveContinuous, Padding: core.All(6), JustifyContent: core.JustifySpaceBetween}.WithBorder(1, core.ColorBorder),
-			StyleFunc: func() core.Style { return core.Style{}.WithBg(t.Tint(cx)) },
+			Style:     core.Style{Width: core.Pt(74), Height: core.Pt(50), CornerRadius: 10, BorderCurve: core.BorderCurveContinuous, Padding: core.All(6), JustifyContent: core.JustifySpaceBetween, BorderWidth: 1, BorderColor: core.ColorBorder},
+			StyleFunc: func() core.Style { return core.Style{Background: t.Tint(cx)} },
 			Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pt(12), Height: core.Pt(3), CornerRadius: 1.5}.WithBg(t.Role())},
-				core.Text{Content: tr.ScrollTile(i + 1), Style: core.Style{FontSize: 11}.WithColor(core.ColorText)},
+				core.View{Style: core.Style{Width: core.Pt(12), Height: core.Pt(3), CornerRadius: 1.5, Background: t.Role()}},
+				core.Text{Content: tr.ScrollTile(i + 1), Style: core.Style{FontSize: 11, Color: core.ColorText}},
 			},
 		})
 	}
@@ -335,7 +335,7 @@ func zoom(cx *core.Scope) core.Node {
 					return Figure{Value: label(fmt.Sprintf("%.2f", s)), Unit: "×", Note: label(noteText), Tone: t}
 				}),
 			),
-			core.Text{Content: tr.Scroll05To5(), Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)},
+			core.Text{Content: tr.Scroll05To5(), Style: core.Style{FontSize: 13, Color: ui.ColorFaint}},
 		),
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			// The scroll view takes NoBouncesZoom as it mounts.
@@ -396,27 +396,27 @@ func feed(cx *core.Scope) core.Node {
 			Row: func(cx *core.Scope, r core.ListRow) core.Node {
 				p := func() post { return posts.Get()[r.Index()] }
 				return core.HStack(
-					core.Style{Gap: 10, Height: core.Pt(48), Padding: core.Symmetric(0, 14)}.WithBorderBottom(1, ui.ColorLine),
+					core.Style{Gap: 10, Height: core.Pt(48), Padding: core.Symmetric(0, 14), Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: ui.ColorLine}},
 					core.View{
 						Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4},
 						StyleFunc: func() core.Style {
 							if p().fresh {
-								return core.Style{}.WithBg(core.ColorAccent)
+								return core.Style{Background: core.ColorAccent}
 							}
-							return core.Style{}.WithBg(ui.ColorRaised)
+							return core.Style{Background: ui.ColorRaised}
 						},
 					},
 					core.Text{ContentFunc: func() string { return p().label }, Style: core.Style{FlexGrow: 1, FontSize: 13}, StyleFunc: func() core.Style {
 						if p().fresh {
-							return core.Style{}.WithColor(core.ColorText)
+							return core.Style{Color: core.ColorText}
 						}
-						return core.Style{}.WithColor(core.ColorTextMuted)
+						return core.Style{Color: core.ColorTextMuted}
 					}},
 					core.Dynamic(func(*core.Scope) core.Node {
 						if p().fresh {
 							return ui.Badge{Text: "new", Variant: ui.BadgeAccent}
 						}
-						return core.Text{ContentFunc: core.Format("#%d", p().id), Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)}
+						return core.Text{ContentFunc: core.Format("#%d", p().id), Style: core.Style{FontSize: 13, Color: ui.ColorFaint}}
 					}),
 				)
 			}},
@@ -429,14 +429,13 @@ func feed(cx *core.Scope) core.Node {
 // snapping, zoom, the scroll events, prepending and taps with the keyboard
 // up.
 func scrollingDemo(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	taps := core.NewSignal(cx, core.KeyboardTapsNever)
 	presses := core.NewSignal(cx, 0)
 	countColor := func() core.Color {
 		if cx.Dark() {
-			return ui.Mix(colors.Faint(), colors.Background(), 0.5)
+			return ui.Mix(ui.ColorFaint, core.ColorBackground, 0.5)
 		}
-		return colors.Faint()
+		return ui.ColorFaint
 	}
 	return demoPage(cx, pageProps{still: true, bottom: 16,
 		behaviorFunc: func() core.ScrollBehavior { return core.ScrollBehavior{KeyboardShouldPersistTaps: taps.Get()} }},
@@ -466,7 +465,6 @@ func scrollingDemo(cx *core.Scope) core.Node {
 		},
 		func(cx *core.Scope) core.Node {
 			tr := locales.For(cx)
-			colors := ui.ColorsOf(cx)
 			fin := ui.FinOf(cx)
 			return Section{Title: tr.ScrollTapsWithTheKeyboardUp(), Children: []core.Node{
 				API{Text: "KeyboardShouldPersistTaps"},
@@ -480,19 +478,19 @@ func scrollingDemo(cx *core.Scope) core.Node {
 						return tr.ScrollTapsNeverHideTheKeyboard()
 					}
 					return tr.ScrollATapOutsideTheInput()
-				}, Style: core.Style{FontSize: 13, LineHeight: 18}.WithColor(core.ColorTextMuted)},
+				}, Style: core.Style{FontSize: 13, LineHeight: 18, Color: core.ColorTextMuted}},
 				base.Input{Placeholder: Hint(cx, tr.ScrollTypeHereThenTapThe(), tr.ScrollTypeHereThenClickThe()),
 					StyleFunc: func() core.Style {
-						return fin.Field().Over(core.Style{PlaceholderColor: colors.Faint(), SelectionColor: colors.Accent(), Height: core.Pt(44), FontSize: 13, Color: colors.Text(),
-							Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: ui.RadiusControl, Padding: core.Symmetric(0, 14)})
+						return fin.Field().Over(core.Style{PlaceholderColor: ui.ColorFaint, SelectionColor: core.ColorAccent, Height: core.Pt(44), FontSize: 13, Color: core.ColorText,
+							Background: ui.ColorField, BorderWidth: 1, BorderColor: ui.ColorFieldBorder, CornerRadius: ui.RadiusControl, Padding: core.Symmetric(0, 14)})
 					}},
 				ui.Press{OnPress: func() { presses.Update(func(n int) int { return n + 1 }) }, Label: tr.ScrollCountATap(), Children: []core.Node{
 					core.View{
-						Style:     core.Style{Direction: core.Row, Height: core.Pt(44), CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8}.WithBg(ui.ColorLight),
+						Style:     core.Style{Direction: core.Row, Height: core.Pt(44), CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Background: ui.ColorLight},
 						StyleFunc: func() core.Style { return fin.Light().Style() },
 						Children: []core.Node{
-							core.Text{Content: Hint(cx, tr.ScrollTapMe(), tr.ScrollClickMe()), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(ui.ColorOnLight)},
-							core.Text{ContentFunc: func() string { return itoa(presses.Get()) }, Style: core.Style{FontSize: 13}, StyleFunc: func() core.Style { return core.Style{}.WithColor(countColor()) }},
+							core.Text{Content: Hint(cx, tr.ScrollTapMe(), tr.ScrollClickMe()), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: ui.ColorOnLight}},
+							core.Text{ContentFunc: func() string { return itoa(presses.Get()) }, Style: core.Style{FontSize: 13}, StyleFunc: func() core.Style { return core.Style{Color: countColor()} }},
 						},
 					},
 				}},

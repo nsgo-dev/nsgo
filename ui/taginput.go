@@ -32,7 +32,6 @@ type TagInput struct {
 
 // Render implements core.Node.
 func (in TagInput) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	const chipSize = ButtonHeight - 8
 	draft, focused := core.NewSignal(cx, ""), core.NewSignal(cx, false)
 	tags := func() []string {
@@ -73,27 +72,21 @@ func (in TagInput) Render(cx *core.Scope) core.Node {
 		}
 		remove := base.Button{Label: label, Disabled: in.Disabled,
 			Style: core.Style{Width: core.Pt(chipSize - 6), Height: core.Pt(chipSize - 6), CornerRadius: RadiusFull,
-				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Transition: quick},
-			StyleFunc: func() core.Style {
-				return core.Style{Color: colors.Muted(), Hover: &core.Style{Background: colors.Pressed(), Color: colors.Text()}, FocusVisible: FocusRing(cx, 0)}
-			},
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Transition: quick,
+				Color: core.ColorTextMuted, Hover: &core.Style{Background: core.ColorSurfacePressed, Color: core.ColorText}, FocusVisible: FocusRing(0)},
 			OnPress: func(core.PressEvent) {
 				gone := core.Untracked(cx, tag)
 				set(slices.DeleteFunc(slices.Clone(core.Untracked(cx, tags)), func(s string) bool { return s == gone }))
 			}, Children: []core.Node{core.Icon{SVGFunc: lucide.X, Style: core.Style{Width: core.Pt(TypeCaption.FontSize), Height: core.Pt(TypeCaption.FontSize)}}}}
 		return core.View{Style: TypeBody.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Height: core.Pt(chipSize),
-			Padding: core.Edges{Left: 8, Right: 2}, CornerRadius: RadiusSmall, BorderWidth: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Cursor: core.CursorDefault}),
-			StyleFunc: func() core.Style {
-				return core.Style{BorderColor: colors.Border(), Background: colors.Raised(), Color: colors.Text()}
-			},
+			Padding: core.Edges{Left: 8, Right: 2}, CornerRadius: RadiusSmall, BorderWidth: 1, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), Cursor: core.CursorDefault,
+			BorderColor: core.ColorBorder, Background: ColorRaised, Color: core.ColorText}),
 			Children: []core.Node{core.Text{ContentFunc: tag, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1)}}, remove}}
 	}
 	field := base.Input{Value: draft.Get, Placeholder: in.Placeholder, Disabled: in.Disabled, Label: in.Label,
 		Style: TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(80), MinWidth: core.Pt(80), Height: core.Pt(chipSize),
-			Padding: core.Symmetric(0, 4)}),
-		StyleFunc: func() core.Style {
-			return core.Style{Color: colors.Text(), PlaceholderColor: colors.Faint(), SelectionColor: colors.Now().Selection, CaretColor: colors.Accent()}
-		},
+			Padding: core.Symmetric(0, 4),
+			Color:   core.ColorText, PlaceholderColor: ColorFaint, SelectionColor: core.ColorSelection, CaretColor: core.ColorAccent}),
 		OnChange: func(s string) {
 			if i := strings.LastIndexAny(s, ",\n"); i >= 0 {
 				kept := add(s[:i])
@@ -125,13 +118,11 @@ func (in TagInput) Render(cx *core.Scope) core.Node {
 	}
 	return core.View{TestID: in.TestID, Disabled: in.Disabled,
 		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, AlignContent: core.AlignCenter, Gap: 4, MinHeight: core.Pt(least),
-			Padding: core.Symmetric(3, 4), CornerRadius: RadiusControl, BorderWidth: 1, Cursor: core.CursorText, Transition: quick},
-		StyleFunc: func() core.Style {
-			return core.Style{BorderColor: colors.FieldBorder(), Background: colors.Field(), Color: colors.Text(),
-				Hover:    &core.Style{BorderColor: Mix(colors.FieldBorder(), colors.Text(), 0.25)},
-				Focus:    &core.Style{BorderColor: colors.Accent()},
-				Disabled: &core.Style{Opacity: core.Alpha(0.5), Background: colors.Inset(), BorderColor: colors.Border()}}.Merge(in.Style)
-		},
+			Padding: core.Symmetric(3, 4), CornerRadius: RadiusControl, BorderWidth: 1, Cursor: core.CursorText, Transition: quick,
+			BorderColor: ColorFieldBorder, Background: ColorField, Color: core.ColorText,
+			Hover:    &core.Style{BorderColor: Mix(ColorFieldBorder, core.ColorText, 0.25)},
+			Focus:    &core.Style{BorderColor: core.ColorAccent},
+			Disabled: &core.Style{Opacity: core.Alpha(0.5), Background: ColorInset, BorderColor: core.ColorBorder}}.Merge(in.Style),
 		PartStates: func() core.PartStates { return core.PartStates{Focused: focused.Get()} },
 		Children:   []core.Node{core.Each(tags, func(s string) string { return s }, chip), field}}
 }

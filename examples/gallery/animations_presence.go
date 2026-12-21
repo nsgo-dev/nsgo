@@ -12,7 +12,7 @@ func exits(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	fin := ui.FinOf(cx)
 	shown := core.NewSignal(cx, true)
-	tone := motionTones(cx)[1]
+	tone := motionTones[1]
 	return Card{Title: tr.AnimExits(), Description: tr.AnimWhatARegionHeldLeaves(), Children: []core.Node{
 		core.VStack(
 			core.Style{Height: core.Pt(96), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
@@ -22,12 +22,12 @@ func exits(cx *core.Scope) core.Node {
 				m.Exit(core.FadeOutDown.Spec())
 				return core.View{
 					TestID: "exit-card",
-					Style:  core.Style{Height: core.Pt(56), Padding: core.Symmetric(0, 20), CornerRadius: 14, BorderCurve: core.BorderCurveContinuous, JustifyContent: core.JustifyCenter, Position: core.Absolute, Animated: m.Style()},
+					Style:  core.Style{Height: core.Pt(56), Padding: core.Symmetric(0, 20), CornerRadius: 14, BorderCurve: core.BorderCurveContinuous, JustifyContent: core.JustifyCenter, Position: core.Absolute, Background: tone, Animated: m.Style()},
 					StyleFunc: func() core.Style {
-						return core.Style{Background: tone(), Shadows: fin.Knob().Shadows}
+						return core.Style{Shadows: fin.Knob().Shadows}
 					},
 					Children: []core.Node{
-						core.Text{Content: tr.AnimChangesSaved(), Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold}, StyleFunc: func() core.Style { return core.Style{}.WithColor(onTone(cx)()) }},
+						core.Text{Content: tr.AnimChangesSaved(), Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold}, StyleFunc: func() core.Style { return core.Style{Color: onTone(cx)()} }},
 					},
 				}
 			}},
@@ -48,7 +48,6 @@ func exits(cx *core.Scope) core.Node {
 func sharedElements(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	fin := ui.FinOf(cx)
-	tones := motionTones(cx)
 	open := core.NewSignal(cx, -1)
 	choose := func(i int) {
 		cx.AnimateLayout(core.LayoutSpringPreset)
@@ -59,12 +58,12 @@ func sharedElements(cx *core.Scope) core.Node {
 		v := core.View{
 			TestID:  "tile-" + itoa(i),
 			OnPress: func(core.PressEvent) { onPress() },
-			Style:   core.Style{CornerRadius: 12, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(style),
+			Style:   core.Style{CornerRadius: 12, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: motionTones[i%len(motionTones)]}.Merge(style),
 			StyleFunc: func() core.Style {
-				return core.Style{Background: tones[i%len(tones)](), Shadows: fin.Knob().Shadows}
+				return core.Style{Shadows: fin.Knob().Shadows}
 			},
 			Children: []core.Node{
-				core.Text{Content: itoa(i + 1), Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold}, StyleFunc: func() core.Style { return core.Style{}.WithColor(onTone(cx)()) }},
+				core.Text{Content: itoa(i + 1), Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold}, StyleFunc: func() core.Style { return core.Style{Color: onTone(cx)()} }},
 			},
 		}
 		v.MatchID = "tile-" + itoa(i)
@@ -111,7 +110,7 @@ func resistingDrags(cx *core.Scope) core.Node {
 	shown := core.Resist(x, -reach, reach, 160)
 	knobView := core.View{
 		TestID:    "resist-knob",
-		Style:     core.Style{Width: core.Pt(knob), Height: core.Pt(knob), CornerRadius: knob / 2, Position: core.Absolute, Animated: &core.AnimatedStyle{TranslateX: shown}}.WithBg(core.ColorAccent),
+		Style:     core.Style{Width: core.Pt(knob), Height: core.Pt(knob), CornerRadius: knob / 2, Position: core.Absolute, Animated: &core.AnimatedStyle{TranslateX: shown}, Background: core.ColorAccent},
 		StyleFunc: func() core.Style { return fin.Knob().Style() },
 	}
 	knobView.PanValues = core.AnimatedXY{X: x}
@@ -124,7 +123,7 @@ func resistingDrags(cx *core.Scope) core.Node {
 	return Card{Title: tr.AnimResistingDrags(), Description: tr.AnimADragSlowsPastItsEnds(), Children: []core.Node{
 		core.VStack(
 			core.Style{Height: core.Pt(72), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-			core.View{Style: core.Style{Width: core.Pt(2*reach + knob), Height: core.Pt(knob), CornerRadius: knob / 2}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder)},
+			core.View{Style: core.Style{Width: core.Pt(2*reach + knob), Height: core.Pt(knob), CornerRadius: knob / 2, Background: ui.ColorRaised, BorderWidth: 1, BorderColor: core.ColorBorder}},
 			knobView,
 		),
 		APILine{Label: tr.AnimOnTheFrameClockNoCommits(), Names: "Resist · PanValues"},

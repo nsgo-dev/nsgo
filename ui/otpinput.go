@@ -43,7 +43,6 @@ type OtpInput struct {
 
 // Render implements core.Node.
 func (o OtpInput) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	cell := o.Size
 	if cell == 0 {
 		cell = ButtonHeight + 8
@@ -69,10 +68,8 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 		Style:      core.Style{Direction: core.Row, AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, Gap: 12}.Merge(o.Style),
 		GroupStyle: core.Style{Direction: core.Row, Gap: 6},
 		CellStyle: text.Merge(core.Style{Width: core.Pt(cmp.Or(o.CellWidth, cell)), Height: core.Pt(cmp.Or(o.CellHeight, cell)),
-			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: cmp.Or(o.CornerRadius, RadiusControl), BorderWidth: 1, Transition: quick, Disabled: Dimmed()}),
-		CellStyleFunc: func() core.Style {
-			return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder(),
-				Focus: &core.Style{BorderColor: colors.Accent()}}
-		},
-		CaretStyle: core.Style{Width: core.Pt(1.5), Height: core.Pt(caretHeight)}.WithBg(core.ColorAccent)}
+			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: cmp.Or(o.CornerRadius, RadiusControl), BorderWidth: 1, Transition: quick, Disabled: Dimmed(),
+			Color: core.ColorText, Background: ColorField, BorderColor: ColorFieldBorder,
+			Focus: &core.Style{BorderColor: core.ColorAccent}}),
+		CaretStyle: core.Style{Width: core.Pt(1.5), Height: core.Pt(caretHeight), Background: core.ColorAccent}}
 }

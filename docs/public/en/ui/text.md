@@ -8,8 +8,8 @@ order: 42
 `core.Text` draws a line or paragraph of text; `core.Format` formats signals and getters into `ContentFunc`, and semantic colors follow the theme.
 
 ```go preview=text/basic
-core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
-core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold, Color: core.ColorText}}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}}
 ```
 
 `core.Text` also takes `MaxLines`, `EllipsizeMode` and `Spans`:

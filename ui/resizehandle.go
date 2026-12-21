@@ -26,12 +26,22 @@ func HandleThumbColor(cx *core.Scope) func() core.Style {
 	if !Touch(cx) {
 		return nil
 	}
-	return func() core.Style { return core.Style{}.WithBg(core.ColorTextMuted) }
+	return func() core.Style { return core.Style{Background: core.ColorTextMuted} }
 }
 
 // HandleLine is a handle's line, which stays as it is. It is a StyleFunc.
 func HandleLine(*core.Scope) func() core.Style {
-	return func() core.Style { return core.Style{}.WithBg(core.ColorBorder) }
+	return func() core.Style { return core.Style{Background: core.ColorBorder} }
+}
+
+// handleThumbStyled is HandleThumb with its muted fill on touch screens,
+// without needing a ThumbStyleFunc closure.
+func handleThumbStyled(cx *core.Scope) core.Style {
+	s := HandleThumb(cx)
+	if Touch(cx) {
+		s.Background = core.ColorTextMuted
+	}
+	return s
 }
 
 // ResizeHandle is base.ResizeHandle with ui's line.
@@ -40,8 +50,7 @@ type ResizeHandle base.ResizeHandle
 // Render implements core.Node.
 func (h ResizeHandle) Render(cx *core.Scope) core.Node {
 	out := base.ResizeHandle(h)
-	out.StyleFunc = over(HandleLine(cx), h.Style, h.StyleFunc)
-	out.ThumbStyle = HandleThumb(cx).Merge(h.ThumbStyle)
-	out.ThumbStyleFunc = over(HandleThumbColor(cx), h.ThumbStyle, h.ThumbStyleFunc)
+	out.Style = core.Style{Background: core.ColorBorder}.Merge(h.Style)
+	out.ThumbStyle = handleThumbStyled(cx).Merge(h.ThumbStyle)
 	return out
 }

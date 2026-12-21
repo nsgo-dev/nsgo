@@ -90,20 +90,20 @@ func Root(cx *core.Scope) core.Node {
 	}
 
 	return core.VStack(
-		core.Style{FlexGrow: 1, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16}.WithBg(core.ColorBackground),
+		core.Style{FlexGrow: 1, Background: core.ColorBackground, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16},
 		core.Text{Content: "Todos", Style: core.Style{FontSize: 28, FontWeight: core.FontWeightBold}},
 		core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8},
 			ui.Input{Value: draft.Get, OnChange: draft.Set, Placeholder: "What needs doing?",
 				OnSubmit: func(string) { add() }, TestID: "draft", Style: core.Style{FlexGrow: 1}},
 			ui.Button{Text: "Add", Icon: lucide.Plus, OnPress: add, TestID: "add"},
 		),
-		core.Text{ContentFunc: core.Format("%d left", left), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: core.Format("%d left", left), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 		core.List{
 			Count:         func() int { return len(items.Get()) },
 			Key:           func(i int) any { return items.Get()[i].id },
 			EstimatedSize: 44,
 			Style:         core.Style{FlexGrow: 1},
-			Empty:         core.Text{Content: "Nothing yet. Add one above.", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			Empty:         core.Text{Content: "Nothing yet. Add one above.", Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			Row: func(cx *core.Scope, row core.ListRow) core.Node {
 				current := func() todo { return items.Get()[row.Index()] }
 				return core.View{
@@ -135,7 +135,7 @@ func Root(cx *core.Scope) core.Node {
 - **뷰는 flexbox로 배치**: 루트 `core.View`는 `FlexGrow: 1`로 창을 채우고, 입력 행은 `Direction: core.Row`를 씁니다.
 - **입력은 제어된다**: `draft.Get`이 값이고 `draft.Set`이 변경을 받습니다. Return을 누르면 `OnSubmit`이 할 일을 추가합니다.
 - `core.List`는 셀을 재사용합니다. 텍스트, 체크 상태, 테스트 ID와 동작은 모두 `current()`로 현재 할 일을 읽습니다. 목록이 비면 `Empty`가 표시됩니다.
-- **외형은 `ui`가 담당**: 컨트롤이 테마의 라이트와 다크를 따릅니다. 앱이 직접 그리는 부분에는 `ui.ColorsOf(cx)`가 같은 색을 줍니다.
+- **외형은 `ui`가 담당**: 컨트롤이 테마의 라이트와 다크를 따릅니다. 앱이 직접 스타일을 지정하는 뷰에서는 `core.Style`에 `core.Color*`와 `ui.Color*`를 넣어 같은 테마 색상을 쓸 수 있습니다.
 
 ## 테스트
 

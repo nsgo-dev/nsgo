@@ -1923,7 +1923,7 @@ func (e *tokenInput) sinkView() core.Node {
 			}
 			rs := e.resolvedStyle()
 			caret := rs.CaretColor
-			if (rs.DeferredColors != nil && rs.DeferredColors.CaretColor.IsSet()) || caret&0xff == 0 {
+			if caret.IsDeferred() || caret&0xff == 0 {
 				caret = 0
 			}
 			return core.Style{
@@ -2044,33 +2044,21 @@ func (e *tokenInput) view() core.Node {
 	// Without a SelectionColor, the selection is the text color at 30%, as base has no theme to take one from.
 	selHighlight := func() core.Style {
 		s := e.resolvedStyle()
-		if s.DeferredColors != nil && s.DeferredColors.SelectionColor.IsSet() {
-			return core.Style{DeferredColors: &core.DeferredColors{Background: s.DeferredColors.SelectionColor.WithAlpha(0.3)}}
-		}
 		c := cmp.Or(s.SelectionColor, s.Color)
 		if c == 0 {
-			return core.Style{DeferredColors: &core.DeferredColors{Background: core.CurrentColor}, Opacity: core.Alpha(0.3)}
+			return core.Style{Background: core.CurrentColor, Opacity: core.Alpha(0.3)}
+		}
+		if c.IsDeferred() {
+			return core.Style{Background: c.Faded(0.3)}
 		}
 		if _, _, _, a := c.Components(); a >= 1 {
 			return core.Style{Background: c.Faded(0.3)}
 		}
 		return core.Style{Background: c}
 	}
-	caretBackground := func() (core.Color, core.DeferredColor) {
+	caretBackground := func() core.Color {
 		s := e.resolvedStyle()
-		if s.DeferredColors != nil && s.DeferredColors.CaretColor.IsSet() {
-			return 0, s.DeferredColors.CaretColor
-		}
-		if s.CaretColor != 0 {
-			return s.CaretColor, core.DeferredColor{}
-		}
-		if s.DeferredColors != nil && s.DeferredColors.Color.IsSet() {
-			return 0, s.DeferredColors.Color
-		}
-		if s.Color != 0 {
-			return s.Color, core.DeferredColor{}
-		}
-		return 0, core.CurrentColor
+		return cmp.Or(s.CaretColor, s.Color, core.CurrentColor)
 	}
 	textStyle := func() core.Style {
 		s := e.resolvedStyle()
@@ -2137,19 +2125,14 @@ func (e *tokenInput) view() core.Node {
 							Size:   core.Size{Width: 1.5, Height: e.lineHeight()},
 						}
 					}
-					bg, bgDef := caretBackground()
-					st := core.Style{
+					return core.Style{
 						Position:   core.Absolute,
 						Left:       core.Pt(local.Origin.X),
 						Top:        core.Pt(local.Origin.Y),
 						Width:      core.Pt(1.5),
 						Height:     core.Pt(local.Size.Height),
-						Background: bg,
+						Background: caretBackground(),
 					}
-					if bgDef.IsSet() {
-						st.DeferredColors = &core.DeferredColors{Background: bgDef}
-					}
-					return st
 				},
 			}
 		},

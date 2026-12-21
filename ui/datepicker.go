@@ -56,7 +56,6 @@ func (d DatePicker) Render(cx *core.Scope) core.Node { return compactForms(cx, d
 
 // render is the date picker in a small window's forms (Adapt.Compact) or not.
 func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
-	colors := ColorsOf(cx)
 	own := core.NewSignal(cx, d.DefaultValue)
 	value := func() base.DateValue {
 		if d.Value != nil {
@@ -87,7 +86,7 @@ func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 		}
 	}
 	text := func() string { return value().Format(format) }
-	box, look, segment, segmentLook := timeBox(cx)
+	box, segment := timeBox()
 	present := presentation(compact)
 	popup, backdrop := pickerSurface(cx, present)
 	var end core.Style
@@ -116,19 +115,17 @@ func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 			}
 		},
 		Offset: 4, Margin: 8, Label: label, TestID: d.TestID, RootStyle: root,
-		Style: core.Style{Group: "button", CornerRadius: RadiusControl}, StyleFunc: func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} },
+		Style:          core.Style{Group: "button", CornerRadius: RadiusControl, FocusVisible: FocusRing(2)},
 		Trigger:        pickerField(cx, field, nil, pickerText(cx, field, text, d.Placeholder, nil), lucide.Calendar, shown),
 		PopupStyle:     core.Style{Padding: core.All(12), Gap: 8},
 		PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end, ContentStyle: core.Style{Direction: core.Row, Gap: 12},
 		PresetsStyle: core.Style{Gap: 2, MinWidth: core.Pt(96)},
-		PresetStyle:  TypeBody.Merge(core.Style{Padding: core.Symmetric(6, 8), CornerRadius: RadiusControl - 2}),
-		PresetStyleFunc: func() core.Style {
-			return core.Style{Color: colors.Text(), Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
-		},
-		TimeStyle: core.Style{Margin: core.Edges{Top: 8}}, TimeFieldStyle: box, TimeFieldStyleFunc: look,
-		SegmentStyle: segment, SegmentStyleFunc: segmentLook, SeparatorStyle: TypeBody, TimeFieldLabel: d.TimeLabel}
+		PresetStyle: TypeBody.Merge(core.Style{Padding: core.Symmetric(6, 8), CornerRadius: RadiusControl - 2,
+			Color: core.ColorText, Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}}),
+		TimeStyle: core.Style{Margin: core.Edges{Top: 8}}, TimeFieldStyle: box,
+		SegmentStyle: segment, SeparatorStyle: TypeBody, TimeFieldLabel: d.TimeLabel}
 	if d.TimeLabel != "" {
-		b.TimeLabel = core.Text{Content: d.TimeLabel, Style: TypeBody.WithColor(core.ColorTextMuted)}
+		b.TimeLabel = core.Text{Content: d.TimeLabel, Style: TypeBody.Merge(core.Style{Color: core.ColorTextMuted})}
 	}
 	if d.Cleanable {
 		b.ClearButton, b.ClearButtonStyle, b.ClearButtonLabel = clearMark(cx), clearStyle, locales.ListClear(cx)

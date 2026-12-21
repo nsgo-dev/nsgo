@@ -42,15 +42,15 @@ func listPage(cx *core.Scope, notes *Notes, nav *base.Nav[int]) base.NavPage {
 			Role:    core.RoleButton,
 			OnPress: func(core.PressEvent) { nav.Push(id) },
 			TestID:  fmt.Sprint("note-", id),
-			Style:   core.Style{Gap: 2, Padding: core.Symmetric(12, 16)}.WithBorderBottom(1, ui.ColorLine),
+			Style:   core.Style{Gap: 2, Padding: core.Symmetric(12, 16), Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: ui.ColorLine}},
 			Children: []core.Node{
-				core.Text{ContentFunc: func() string { return note().Heading() }, Style: ui.TypeTitle.WithColor(core.ColorText), MaxLines: 1},
-				core.Text{ContentFunc: func() string { return note().Preview() }, Style: ui.TypeBody.WithColor(core.ColorTextMuted), MaxLines: 1},
+				core.Text{ContentFunc: func() string { return note().Heading() }, Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorText}), MaxLines: 1},
+				core.Text{ContentFunc: func() string { return note().Preview() }, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted}), MaxLines: 1},
 			},
 		}
 	}
 	empty := core.VStack(core.Style{Gap: 12, Padding: core.All(32), AlignItems: core.AlignCenter},
-		core.Text{Content: "No notes yet", Style: ui.TypeTitle.WithColor(core.ColorTextMuted), TestID: "empty"},
+		core.Text{Content: "No notes yet", Style: ui.TypeTitle.Merge(core.Style{Color: core.ColorTextMuted}), TestID: "empty"},
 		ui.Button{Text: "New note", Variant: ui.ButtonOutline, OnPress: add, TestID: "add-first"},
 	)
 	return ui.NavPage(cx, base.NavPage{
@@ -127,6 +127,6 @@ func editorPage(cx *core.Scope, notes *Notes, nav *base.Nav[int], id int) base.N
 // problem says in red why the notes cannot be read or saved, and shows nothing while they can.
 func problem(_ *core.Scope, notes *Notes, style core.Style) core.Node {
 	return core.Show{When: func() bool { return notes.Problem() != "" }, Then: func(*core.Scope) core.Node {
-		return core.Text{ContentFunc: notes.Problem, Style: style.WithColor(core.ColorDanger), TestID: "problem"}
+		return core.Text{ContentFunc: notes.Problem, Style: style.Merge(core.Style{Color: core.ColorDanger}), TestID: "problem"}
 	}}
 }

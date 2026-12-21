@@ -52,7 +52,7 @@ func layoutAnimations(cx *core.Scope) core.Node {
 						return core.Style{Background: t.Tint(cx), Shadows: []core.BoxShadow{highlight}}
 					},
 					Children: []core.Node{
-						core.Text{ContentFunc: func() string { return itoa(n()) }, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold}.WithColor(t.Role())},
+						core.Text{ContentFunc: func() string { return itoa(n()) }, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, Color: t.Role()}},
 					},
 				}
 			}),
@@ -88,10 +88,10 @@ func pressableSheet(cx *core.Scope) core.Node {
 			OnPress:   func(core.PressEvent) { open.Set(true) },
 			Role:      core.RoleButton,
 			Label:     tr.CompOpenASheet(),
-			Style:     core.Style{Direction: core.Row, Height: core.Pt(48), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, CornerRadius: 12, Transition: core.Transition{Duration: 150e6}}.WithBg(ui.ColorAccentFill).WithActive(core.Style{Transform: core.Transform{Scale: 0.97}}.WithBg(core.ColorAccentPressed)),
+			Style:     core.Style{Direction: core.Row, Height: core.Pt(48), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, CornerRadius: 12, Transition: core.Transition{Duration: 150e6}, Background: ui.ColorAccentFill, Active: &core.Style{Transform: core.Transform{Scale: 0.97}, Background: core.ColorAccentPressed}},
 			StyleFunc: func() core.Style { return fin.Accent().Style() },
 			Children: []core.Node{
-				core.Text{Content: tr.CompOpenASheet(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorAccentText)},
+				core.Text{Content: tr.CompOpenASheet(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorAccentText}},
 			},
 		},
 		Caption{Label: tr.CompScalesAndDarkensWhilePressed(), Note: func() string { return "Active: scale 0.97" }},
@@ -99,14 +99,14 @@ func pressableSheet(cx *core.Scope) core.Node {
 			BackdropStyle: core.Style{Background: ui.Black(0.5)},
 			PopupStyleFunc: func() core.Style {
 				return core.Style{Gap: 16, Padding: core.Edges{Top: 20, Right: 20, Bottom: env.SafeArea().Bottom + 20, Left: 20},
-					CornerRadii: core.Corners{TopLeft: 24, TopRight: 24}}.WithBg(core.ColorBackground)
+					CornerRadii: core.Corners{TopLeft: 24, TopRight: 24}, Background: core.ColorBackground}
 			},
 			Children: []core.Node{
 				core.VStack(
 					core.Style{Gap: 8},
 					core.HStack(core.Style{AlignItems: core.AlignStretch}, ui.Badge{Text: tr.CompSheet(), Variant: ui.BadgeAccent}),
-					core.Text{Content: tr.CompASheet(), Style: core.Style{FontSize: 28, FontWeight: core.FontWeightBold, LetterSpacing: -0.5}.WithColor(core.ColorText)},
-					core.Text{Content: Hint(cx, tr.CompTapOutsideItOrPress(), tr.CompPressEscapeOrClickOutside()), Style: core.Style{FontSize: 13, LineHeight: 21}.WithColor(core.ColorTextMuted)},
+					core.Text{Content: tr.CompASheet(), Style: core.Style{FontSize: 28, FontWeight: core.FontWeightBold, LetterSpacing: -0.5, Color: core.ColorText}},
+					core.Text{Content: Hint(cx, tr.CompTapOutsideItOrPress(), tr.CompPressEscapeOrClickOutside()), Style: core.Style{FontSize: 13, LineHeight: 21, Color: core.ColorTextMuted}},
 				),
 				ui.Button{Text: tr.CompClose(), OnPress: func() { open.Set(false) }},
 			}},
@@ -118,7 +118,7 @@ func pressTile(cx *core.Scope, title func() string, noteText string, right core.
 	children := []core.Node{
 		core.VStack(
 			core.Style{FlexGrow: 1, Gap: 2},
-			core.Text{ContentFunc: title, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+			core.Text{ContentFunc: title, Style: core.Style{FontSize: 13, Color: core.ColorText}},
 			API{Text: noteText},
 		),
 	}
@@ -131,8 +131,7 @@ func pressTile(cx *core.Scope, title func() string, noteText string, right core.
 // tileStyle is the raised highlight without its gradient, so an underlay
 // color shows. Read it in a StyleFunc.
 func tileStyle(cx *core.Scope) core.Style {
-	return core.Style{CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous, Shadows: ui.FinOf(cx).Raised().Shadows}.
-		WithBorder(1, core.ColorBorder).WithBg(core.ColorSurface)
+	return core.Style{CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous, Shadows: ui.FinOf(cx).Raised().Shadows, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface}
 }
 
 // pressFeedback is press feedback drawn by the platform: opacity, an
@@ -145,7 +144,7 @@ func pressFeedback(cx *core.Scope) core.Node {
 	fade := func() core.Style { s := tileStyle(cx); s.Active = &core.Style{Opacity: core.Alpha(0.4)}; return s }
 	under := func() core.Style {
 		s := tileStyle(cx)
-		active := core.Style{}.WithBg(ui.ColorRaised)
+		active := core.Style{Background: ui.ColorRaised}
 		s.Active = &active
 		return s
 	}
@@ -208,12 +207,12 @@ func accessory(cx *core.Scope) core.Node {
 	return Card{Title: tr.CompInputAccessory(), Description: tr.CompABarOverTheSoftware(), Actions: []core.Node{ui.Badge{Text: "iOS · Android"}}, Children: []core.Node{
 		ui.Input{Ref: input, Value: value.Get, OnChange: value.Set, Placeholder: tr.CompFocusMe(), InputAccessoryViewID: "counter", TestID: "accessory-field"},
 		Caption{Label: captionText, Note: func() string { return `InputAccessoryViewID: "counter"` }},
-		mobile.InputAccessoryView{ID: "counter", TestID: "accessory-bar", StyleFunc: func() core.Style { return core.Style{}.WithBg(core.ColorSurface) }, Children: []core.Node{
+		mobile.InputAccessoryView{ID: "counter", TestID: "accessory-bar", StyleFunc: func() core.Style { return core.Style{Background: core.ColorSurface} }, Children: []core.Node{
 			core.View{
-				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 16)}.WithBorderTop(hairline(env), core.ColorBorder),
+				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 16), Borders: core.Edges{Top: hairline(env)}, BorderColors: core.EdgeColors{Top: core.ColorBorder}},
 				StyleFunc: func() core.Style { return core.Style{Borders: core.Edges{Top: hairline(env)}} },
 				Children: []core.Node{
-					core.Text{ContentFunc: func() string { return tr.CompCharacters(len([]rune(value.Get()))) }, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorTextMuted)},
+					core.Text{ContentFunc: func() string { return tr.CompCharacters(len([]rune(value.Get()))) }, Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorTextMuted}},
 					ui.Button{Text: tr.CompClear(), Variant: ui.ButtonSecondary, OnPress: func() { value.Set("") }},
 					ui.Button{Text: tr.CompDone(), OnPress: input.Blur},
 				},
@@ -239,13 +238,13 @@ func avoidingPage(cx *core.Scope) base.NavPage {
 		}
 		return core.View{
 			Style:     style,
-			StyleFunc: func() core.Style { return core.Style{}.WithBg(tints.Info()) },
+			StyleFunc: func() core.Style { return core.Style{Background: tints.Info()} },
 			Children: []core.Node{
 				core.VStack(
 					core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 16},
 					Card{Title: tr.CompRoom() + title, Description: tr.CompFocusTheFieldAtThe(), Children: []core.Node{
 						ui.Tabs[bool]{Equal: true, Options: []ui.Option[bool]{{Value: false, Label: "padding"}, {Value: true, Label: "margin"}}, Value: margin.Get, OnChange: margin.Set},
-						core.Text{Content: note, Style: core.Style{FontSize: 13, LineHeight: 20}.WithColor(core.ColorTextMuted)},
+						core.Text{Content: note, Style: core.Style{FontSize: 13, LineHeight: 20, Color: core.ColorTextMuted}},
 					}},
 					core.Spacer(),
 					ui.Input{Placeholder: tr.CompTypeHere()},
@@ -257,11 +256,9 @@ func avoidingPage(cx *core.Scope) base.NavPage {
 
 func modalOptions(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	visible, translucent := core.NewSignal(cx, false), core.NewSignal(cx, false)
-	bg := func() core.Color { return ui.Mix(colors.Background(), colors.AccentFill(), 0.08) }
 	return Card{Title: tr.CompDialogOptions(), Description: tr.CompStatusbartranslucentOrientations(), Actions: []core.Node{ui.Switch{Checked: translucent.Get, OnChange: translucent.Set, Label: "StatusBarTranslucent"}}, Children: []core.Node{
-		core.Text{Content: tr.CompAndroidTranslucentContentReachesUnder(), Style: core.Style{FontSize: 13, LineHeight: 20}.WithColor(core.ColorTextMuted)},
+		core.Text{Content: tr.CompAndroidTranslucentContentReachesUnder(), Style: core.Style{FontSize: 13, LineHeight: 20, Color: core.ColorTextMuted}},
 		Caption{Label: "StatusBarTranslucent", Note: func() string { return fmt.Sprint(translucent.Get()) }},
 		ui.Button{Text: tr.CompOpenTheDialog(), Variant: ui.ButtonSecondary, OnPress: func() { visible.Set(true) }},
 		core.Dynamic(func(*core.Scope) core.Node {
@@ -272,23 +269,20 @@ func modalOptions(cx *core.Scope) core.Node {
 				OnOpenChange: func(o bool, _ base.Reason) { visible.Set(o) },
 				PopupStyle:   core.Style{FlexGrow: 1, AlignSelf: core.AlignStretch},
 				Children: []core.Node{
-					core.View{
-						Style:     core.Style{FlexGrow: 1},
-						StyleFunc: func() core.Style { return core.Style{}.WithBg(bg()) },
-						Children: []core.Node{
-							core.VStack(
-								core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 12, PaddingEnv: core.EnvAll(core.EnvSafeArea)},
-								core.HStack(
-									core.Style{AlignItems: core.AlignStretch, Padding: core.Edges{Top: 8}},
-									ui.Badge{Text: map[bool]string{true: "translucent", false: tr.CompOpaqueBar()}[t], Variant: ui.BadgeAccent},
-								),
-								core.Text{Content: tr.CompADialog(), Style: core.Style{FontSize: 28, FontWeight: core.FontWeightBold, LetterSpacing: -0.5}.WithColor(core.ColorText)},
-								core.Text{Content: map[bool]string{true: tr.CompOliveUnder(), false: tr.CompOliveBelow()}[t], Style: core.Style{FontSize: 13, LineHeight: 21}.WithColor(core.ColorTextMuted)},
-								core.Spacer(),
-								ui.Button{Text: tr.CompClose(), OnPress: func() { visible.Set(false) }},
+					core.VStack(
+						core.Style{FlexGrow: 1, Background: ui.Mix(core.ColorBackground, ui.ColorAccentFill, 0.08)},
+						core.VStack(
+							core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 12, PaddingEnv: core.EnvAll(core.EnvSafeArea)},
+							core.HStack(
+								core.Style{AlignItems: core.AlignStretch, Padding: core.Edges{Top: 8}},
+								ui.Badge{Text: map[bool]string{true: "translucent", false: tr.CompOpaqueBar()}[t], Variant: ui.BadgeAccent},
 							),
-						},
-					},
+							core.Text{Content: tr.CompADialog(), Style: core.Style{FontSize: 28, FontWeight: core.FontWeightBold, LetterSpacing: -0.5, Color: core.ColorText}},
+							core.Text{Content: map[bool]string{true: tr.CompOliveUnder(), false: tr.CompOliveBelow()}[t], Style: core.Style{FontSize: 13, LineHeight: 21, Color: core.ColorTextMuted}},
+							core.Spacer(),
+							ui.Button{Text: tr.CompClose(), OnPress: func() { visible.Set(false) }},
+						),
+					),
 				}}
 		}),
 	}}
@@ -315,20 +309,20 @@ func platformInfo(cx *core.Scope) core.Node {
 	}
 	announced := 0
 	target := &core.Ref{}
-	noteText := core.Text{Content: tr.CompWithVoiceoverOrTalkbackOn(), Style: core.Style{FontSize: 13, LineHeight: 18}.WithColor(ui.ColorFaint)}
+	noteText := core.Text{Content: tr.CompWithVoiceoverOrTalkbackOn(), Style: core.Style{FontSize: 13, LineHeight: 18, Color: ui.ColorFaint}}
 	noteText.Ref = target
 	return Card{Title: tr.CompPlatform(), Description: tr.CompTheEnvironmentPixelratioAnnounce(), Actions: []core.Node{ui.Badge{Text: osName(env.OS()), Variant: ui.BadgeAccent}}, Children: []core.Node{
 		core.Dynamic(func(*core.Scope) core.Node {
 			var nodes []core.Node
 			for i, r := range rows() {
 				nodes = append(nodes, Row{First: i == 0, Children: []core.Node{
-					core.Text{Content: r[0], MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 12, FontFamily: ui.Mono}.WithColor(core.ColorTextMuted)},
-					core.Text{Content: r[1], MaxLines: 1, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+					core.Text{Content: r[0], MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 12, FontFamily: ui.Mono, Color: core.ColorTextMuted}},
+					core.Text{Content: r[1], MaxLines: 1, Style: core.Style{FontSize: 13, Color: core.ColorText}},
 				}})
 			}
 			return core.VStack(core.Style{}, nodes...)
 		}),
-		core.View{Style: core.Style{}.WithBg(core.ColorAccent), StyleFunc: func() core.Style { return core.Style{Height: core.Pt(hairline(env))} }},
+		core.View{Style: core.Style{Background: core.ColorAccent}, StyleFunc: func() core.Style { return core.Style{Height: core.Pt(hairline(env))} }},
 		Caption{Label: tr.CompTheLineAboveIsOne(), Note: func() string { return fmt.Sprintf("%.3f pt", hairline(env)) }},
 		core.HStack(
 			core.Style{AlignItems: core.AlignStretch, Gap: 8},

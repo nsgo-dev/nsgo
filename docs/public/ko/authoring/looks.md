@@ -9,7 +9,7 @@ order: 102
 
 ## 테마의 색
 
-색은 `StyleFunc` 안에서 읽습니다. 테마나 외형이 바뀌면 다시 실행됩니다. 색을 하드코딩하지 마세요. 다크 모드에서 깨집니다.
+시맨틱 테마 색상(`core.ColorAccent`, `ui.ColorInset`, `core.ThemeColor`, `ui.Alpha`나 `ui.Mix`로 합성한 색상)을 `core.Style`에 직접 지정하면 뷰가 테마와 외형 변화에 따릅니다. `cx.ResolveColor`, `ui.ColorsOf(cx)`, `ui.FinOf(cx)`는 시그널 기반 `StyleFunc`, 피니시, `Canvas.Draw`에만 사용합니다. 색을 하드코딩하지 마세요. 다크 모드에서 깨집니다.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -25,16 +25,16 @@ func (t Toggle) Render(*core.Scope) core.Node {
 		Class: "flex-row items-center gap-2 rounded-full px-3 py-1",
 		StyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccent)
+				return core.Style{Background: core.ColorAccent}
 			}
-			return core.Style{}.WithBg(ui.ColorInset)
+			return core.Style{Background: ui.ColorInset}
 		},
 		DotClass: "size-2 rounded-full",
 		DotStyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccentText)
+				return core.Style{Background: core.ColorAccentText}
 			}
-			return core.Style{}.WithBg(ui.ColorFaint)
+			return core.Style{Background: ui.ColorFaint}
 		},
 		Children: []core.Node{core.Text{Content: t.Label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}}},
 	}
@@ -52,7 +52,7 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-`cx.Palette().Color("chip")`으로 읽습니다. 테마에 있는지도 알려 주므로 없으면 역할로 돌아갈 수 있습니다.
+`core.ThemeColor("chip")`으로 시맨틱하게 참조하거나 `cx.Palette().Color("chip")`으로 직접 읽습니다. 테마에 있는지도 알려 주므로 없으면 역할로 돌아갈 수 있습니다.
 
 ## 변형
 

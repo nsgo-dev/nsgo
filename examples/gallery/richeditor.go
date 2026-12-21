@@ -135,8 +135,7 @@ func richEditorDemo(cx *core.Scope) core.Node {
 				}
 				return core.Bounds{}
 			},
-			Style: core.Style{CornerRadius: ui.RadiusControl, Padding: core.All(4), Width: core.Pt(220)}.
-				WithBg(core.ColorSurface).WithBorder(1, core.ColorBorder),
+			Style: core.Style{CornerRadius: ui.RadiusControl, Padding: core.All(4), Width: core.Pt(220), Background: core.ColorSurface, BorderWidth: 1, BorderColor: core.ColorBorder},
 			Children: []core.Node{
 				core.Each(matches, func(s string) string { return s }, func(cx *core.Scope, name func() string, i func() int) core.Node {
 					item := core.View{
@@ -145,7 +144,7 @@ func richEditorDemo(cx *core.Scope) core.Node {
 						Style:   core.Style{Padding: core.Symmetric(4, 8), CornerRadius: ui.RadiusControl - 2},
 						StyleFunc: func() core.Style {
 							if i() == picked.Get() {
-								return core.Style{}.WithBg(core.ColorAccent.Faded(0.15))
+								return core.Style{Background: core.ColorAccent.Faded(0.15)}
 							}
 							return core.Style{}
 						},
@@ -186,7 +185,7 @@ func richEditorDemo(cx *core.Scope) core.Node {
 			Role:  core.RoleButton,
 			Style: core.Style{Width: core.Pt(14), Height: core.Pt(20), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 			Children: []core.Node{
-				core.Icon{SVGFunc: lucide.GripVertical, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)},
+				core.Icon{SVGFunc: lucide.GripVertical, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}},
 			},
 		}
 		grip.NoFocus = true
@@ -207,22 +206,22 @@ func richEditorDemo(cx *core.Scope) core.Node {
 			Children: []core.Node{grip}}
 	}}
 	source := core.Show{When: func() bool { return mode.Get() == "markdown" }, Then: func(*core.Scope) core.Node {
-		md := core.Text{ContentFunc: func() string { rev.Get(); return session.Markdown() }, Style: ui.TypeCode.Merge(core.Style{Padding: core.All(12)}).WithColor(core.ColorText)}
+		md := core.Text{ContentFunc: func() string { rev.Get(); return session.Markdown() }, Style: ui.TypeCode.Merge(core.Style{Padding: core.All(12), Color: core.ColorText})}
 		md.Selectable = core.SelectableOn
 		return core.Scroll{
-			Style:    core.Style{FlexBasis: core.Pt(180), FlexShrink: core.NoShrink, CornerRadius: ui.RadiusControl}.WithBorder(1, core.ColorBorder),
+			Style:    core.Style{FlexBasis: core.Pt(180), FlexShrink: core.NoShrink, CornerRadius: ui.RadiusControl, BorderWidth: 1, BorderColor: core.ColorBorder},
 			Children: []core.Node{md},
 		}
 	}}
 	status := core.Text{ContentFunc: func() string {
 		rev.Get()
 		return tr.RichCount(richeditor.Words(session.State()), richeditor.Characters(session.State(), false))
-	}, Style: ui.TypeBody.WithColor(core.ColorTextMuted)}
+	}, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted})}
 	return stagePage(cx, core.VStack(
 		core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Gap: 8},
 		bar,
 		core.VStack(
-			core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden}.WithBorder(1, core.ColorBorder).WithBg(core.ColorSurface),
+			core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorSurface},
 			editor,
 		),
 		mentions,

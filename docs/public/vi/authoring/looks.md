@@ -9,7 +9,7 @@ Thành phần có kiểu dáng bọc thành phần không kiểu dáng, trong pa
 
 ## Màu từ chủ đề
 
-Đọc màu trong `StyleFunc`, hàm chạy lại khi chủ đề hoặc chế độ hiển thị đổi. Đừng bao giờ viết cứng màu: nó hỏng ở chế độ tối.
+Đặt trực tiếp các màu chủ đề ngữ nghĩa (`core.ColorAccent`, `ui.ColorInset`, `core.ThemeColor`, kết hợp với `ui.Alpha` hoặc `ui.Mix`) vào `core.Style` để view theo kịp thay đổi chủ đề và chế độ hiển thị; chỉ dùng `cx.ResolveColor`, `ui.ColorsOf(cx)` hoặc `ui.FinOf(cx)` cho `StyleFunc` theo tín hiệu, hiệu ứng bề mặt hoặc `Canvas.Draw`. Đừng bao giờ viết cứng màu: nó hỏng ở chế độ tối.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -25,16 +25,16 @@ func (t Toggle) Render(*core.Scope) core.Node {
 		Class: "flex-row items-center gap-2 rounded-full px-3 py-1",
 		StyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccent)
+				return core.Style{Background: core.ColorAccent}
 			}
-			return core.Style{}.WithBg(ui.ColorInset)
+			return core.Style{Background: ui.ColorInset}
 		},
 		DotClass: "size-2 rounded-full",
 		DotStyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccentText)
+				return core.Style{Background: core.ColorAccentText}
 			}
-			return core.Style{}.WithBg(ui.ColorFaint)
+			return core.Style{Background: ui.ColorFaint}
 		},
 		Children: []core.Node{core.Text{Content: t.Label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}}},
 	}
@@ -52,7 +52,7 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-Đọc nó bằng `cx.Palette().Color("chip")`, hàm cho biết chủ đề có màu đó không, để bạn lùi về một vai trò.
+Tham chiếu nó theo ngữ nghĩa bằng `core.ThemeColor("chip")`, hoặc đọc trực tiếp bằng `cx.Palette().Color("chip")`, hàm cho biết chủ đề có màu đó không, để bạn lùi về một vai trò.
 
 ## Biến thể
 

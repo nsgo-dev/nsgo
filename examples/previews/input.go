@@ -57,7 +57,7 @@ func init() {
 						err.Set("")
 					}
 				}},
-			core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12}.WithColor(core.ColorDanger)},
+			core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12, Color: core.ColorDanger}},
 		))
 	})
 }

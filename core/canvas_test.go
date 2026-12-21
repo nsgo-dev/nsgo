@@ -341,3 +341,180 @@ func BenchmarkDrawingTextMetrics(b *testing.B) {
 		}
 	})
 }
+
+func TestCanvasSemanticColorsFollowThemeAndInkWithoutRedraw(t *testing.T) {
+	img := Src("asset:sprite.png")
+	var subScope *Scope
+	var inkSig *Signal[Color]
+	var useSem *Signal[bool]
+	rootDraws, subDraws, inkDraws := 0, 0, 0
+
+	drawSemantic := func(d *Drawing) {
+		grad := CanvasLinear(0, 0, 20, 20,
+			GradientStop{Offset: 0, Color: ColorAccent},
+			GradientStop{Offset: 1, Color: CurrentColor},
+		)
+		d.SetFillColor(ColorAccent)
+		d.SetStrokeColor(ThemeColor("inset"))
+		d.SetShadow(ColorText.Faded(0.25), 0, 2, 4)
+		d.SetFillGradient(grad)
+		d.DrawTintedImage(img, ColorDanger, 0, 0)
+		d.DrawAtlas(img, []AtlasSprite{{
+			Rect:      Bounds{Size: Size{Width: 4, Height: 4}},
+			Transform: AtlasTransform{A: 1, D: 1},
+			Color:     ColorSuccess,
+		}})
+		d.DrawVertices(img, []CanvasVertex{
+			{Position: Point{X: 0, Y: 0}, TexCoord: Point{X: 0, Y: 0}, Color: CurrentColor},
+			{Position: Point{X: 10, Y: 0}, TexCoord: Point{X: 10, Y: 0}},
+			{Position: Point{X: 0, Y: 10}, TexCoord: Point{X: 0, Y: 10}},
+		})
+	}
+
+	h := newHost(t, Size{Width: 200, Height: 200}, func(cx *Scope) Node {
+		inkSig = NewSignal(cx, RGB(0x112233))
+		useSem = NewSignal(cx, true)
+		return View{Children: []Node{
+			Canvas{TestID: "root-canvas", Style: Style{Width: Pt(40), Height: Pt(40)}, Draw: func(d *Drawing, _ Size) {
+				rootDraws++
+				if useSem.Get() {
+					drawSemantic(d)
+				} else {
+					d.SetFillColor(RGB(0xabcdef)).FillRect(0, 0, 10, 10)
+				}
+			}},
+			Func(func(cx *Scope) Node {
+				subScope = cx
+				cx.SetTheme(nil)
+				return Canvas{TestID: "sub-canvas", Style: Style{Width: Pt(40), Height: Pt(40)}, Draw: func(d *Drawing, _ Size) {
+					subDraws++
+					drawSemantic(d)
+				}}
+			}),
+			View{StyleFunc: func() Style { return Style{Color: inkSig.Get()} }, Children: []Node{
+				Canvas{TestID: "ink-canvas", Style: Style{Width: Pt(40), Height: Pt(40)}, Draw: func(d *Drawing, _ Size) {
+					inkDraws++
+					d.SetFillColor(CurrentColor).FillRect(0, 0, 10, 10)
+				}},
+			}},
+		}}
+	})
+
+	emitted := func(b *driver.MountBatch, testID string) *Drawing {
+		if b == nil {
+			return nil
+		}
+		id := h.find(testID).id
+		var last *Drawing
+		for _, it := range b.Items {
+			if it.Kind == driver.ItemCanvas && it.ID == id {
+				last = it.Drawing
+			}
+		}
+		return last
+	}
+	checkSemantic := func(label string, d *Drawing, pal Palette, current Color) {
+		t.Helper()
+		if d == nil {
+			t.Fatalf("%s: no ItemCanvas emitted", label)
+		}
+		if driver.DrawingHasDeferredColors(d) {
+			t.Fatalf("%s: emitted drawing still has deferred colors", label)
+		}
+		inset, _ := pal.Color("inset")
+		if d.Ops[0].Color != pal.Accent {
+			t.Errorf("%s: fill = %#x, want %#x", label, d.Ops[0].Color, pal.Accent)
+		}
+		if d.Ops[1].Color != inset {
+			t.Errorf("%s: stroke = %#x, want %#x", label, d.Ops[1].Color, inset)
+		}
+		if want := pal.Text.Faded(0.25); d.Ops[2].Color != want {
+			t.Errorf("%s: shadow = %#x, want %#x", label, d.Ops[2].Color, want)
+		}
+		if g := d.Ops[4].Gradient; g.Stops[0].Color != pal.Accent || g.Stops[1].Color != current {
+			t.Errorf("%s: gradient stops = (%#x, %#x), want (%#x, %#x)", label, g.Stops[0].Color, g.Stops[1].Color, pal.Accent, current)
+		}
+		if d.Ops[5].Color != pal.Danger {
+			t.Errorf("%s: tint = %#x, want %#x", label, d.Ops[5].Color, pal.Danger)
+		}
+		if d.Sprites[0].Color != pal.Success {
+			t.Errorf("%s: sprite = %#x, want %#x", label, d.Sprites[0].Color, pal.Success)
+		}
+		if d.Vertices[0].Color != current {
+			t.Errorf("%s: vertex = %#x, want %#x", label, d.Vertices[0].Color, current)
+		}
+	}
+
+	def := DefaultTheme()
+	b := h.commit()
+	checkSemantic("light-root", emitted(b, "root-canvas"), def.Light, def.Light.Text)
+	checkSemantic("light-sub", emitted(b, "sub-canvas"), def.Light, def.Light.Text)
+	if d := emitted(b, "ink-canvas"); d == nil || d.Ops[0].Color != RGB(0x112233) {
+		t.Fatalf("initial ink-canvas = %+v", d)
+	}
+	if rootDraws != 1 || subDraws != 1 || inkDraws != 1 {
+		t.Fatalf("initial draws = (%d, %d, %d), want (1, 1, 1)", rootDraws, subDraws, inkDraws)
+	}
+
+	// Switch Light -> Dark: re-emits resolved drawings with 0 extra Draw callbacks.
+	h.tree.SetEnvironment(Environment{Dark: true})
+	b = h.commit()
+	checkSemantic("dark-root", emitted(b, "root-canvas"), def.Dark, def.Dark.Text)
+	checkSemantic("dark-sub", emitted(b, "sub-canvas"), def.Dark, def.Dark.Text)
+	if emitted(b, "ink-canvas") != nil {
+		t.Fatal("explicit-ink CurrentColor canvas needlessly re-emitted on appearance change")
+	}
+	if rootDraws != 1 || subDraws != 1 || inkDraws != 1 {
+		t.Fatalf("after Dark switch draws = (%d, %d, %d), want (1, 1, 1)", rootDraws, subDraws, inkDraws)
+	}
+
+	// Switch Dark -> Light.
+	h.tree.SetEnvironment(Environment{Dark: false})
+	b = h.commit()
+	checkSemantic("light2-root", emitted(b, "root-canvas"), def.Light, def.Light.Text)
+	checkSemantic("light2-sub", emitted(b, "sub-canvas"), def.Light, def.Light.Text)
+	if rootDraws != 1 || subDraws != 1 || inkDraws != 1 {
+		t.Fatalf("after Light switch draws = (%d, %d, %d), want (1, 1, 1)", rootDraws, subDraws, inkDraws)
+	}
+
+	// Subtree SetTheme changing only palette roles (keeping Light.Text identical).
+	custom := DefaultTheme()
+	custom.Light.Accent = RGB(0x9900ff)
+	custom.Light.Danger = RGB(0xaa1122)
+	custom.Light.Success = RGB(0x22aa44)
+	custom.Light.SetColor("inset", RGB(0xe0e0f0))
+	subScope.SetTheme(custom)
+	b = h.commit()
+	checkSemantic("custom-sub", emitted(b, "sub-canvas"), custom.Light, custom.Light.Text)
+	if emitted(b, "root-canvas") != nil {
+		t.Fatal("root-canvas needlessly re-emitted on subtree SetTheme")
+	}
+	if rootDraws != 1 || subDraws != 1 {
+		t.Fatalf("after subtree SetTheme draws = (%d, %d), want (1, 1)", rootDraws, subDraws)
+	}
+
+	// Inherited ink change updates CurrentColor-only canvas without redrawing.
+	inkSig.Set(RGB(0x445566))
+	b = h.commit()
+	if d := emitted(b, "ink-canvas"); d == nil || d.Ops[0].Color != RGB(0x445566) {
+		t.Fatalf("after ink change ink-canvas = %+v", d)
+	}
+	if inkDraws != 1 {
+		t.Fatalf("ink-canvas redrew %d times, want 1", inkDraws)
+	}
+
+	// Switching a canvas back to literal-only colors drops its palette subscription.
+	useSem.Set(false)
+	b = h.commit()
+	if d := emitted(b, "root-canvas"); d == nil || d.Ops[0].Color != RGB(0xabcdef) {
+		t.Fatalf("literal root-canvas = %+v", d)
+	}
+	if h.find("root-canvas").hasFlag(flagPaletteSub) {
+		t.Fatal("literal-only canvas retained flagPaletteSub")
+	}
+	h.tree.SetEnvironment(Environment{Dark: true})
+	b = h.commit()
+	if emitted(b, "root-canvas") != nil {
+		t.Fatal("literal-only canvas re-emitted on appearance switch")
+	}
+}

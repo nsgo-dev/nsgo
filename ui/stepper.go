@@ -128,16 +128,11 @@ func (s Stepper) Render(cx *core.Scope) core.Node {
 	}
 	if s.OnSelect != nil {
 		head.Group = "step"
+		head.FocusVisible = FocusRing(4)
 	}
 	items := make([]core.Node, 0, len(s.Steps))
 	for i, step := range s.Steps {
 		v := core.View{Style: head, Hint: step.Description, Children: s.head(cx, i, current, delay, ring),
-			StyleFunc: func() core.Style {
-				if s.OnSelect == nil {
-					return core.Style{}
-				}
-				return core.Style{FocusVisible: FocusRing(cx, 4)}
-			},
 			LabelFunc: func() string {
 				if s.StatusText == nil {
 					return step.Label
@@ -177,7 +172,6 @@ func (s Stepper) Render(cx *core.Scope) core.Node {
 
 // head is what step i shows: its marker and text.
 func (s Stepper) head(cx *core.Scope, i int, current func() int, delay func(int) time.Duration, ringDelay func() time.Duration) []core.Node {
-	colors := ColorsOf(cx)
 	step := s.Steps[i]
 	st := func() StepStatus { return s.status(i, current()) }
 	last := i == len(s.Steps)-1
@@ -194,26 +188,26 @@ func (s Stepper) head(cx *core.Scope, i int, current func() int, delay func(int)
 	if s.Compact {
 		return head
 	}
+	detailColor := core.ColorTextMuted
+	if step.Error != "" {
+		detailColor = core.ColorDanger
+	}
 	text := core.View{Style: core.Style{MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
 		core.Text{Content: step.Label, Style: TypeLabel, StyleFunc: func() core.Style {
-			c := colors.Muted()
+			c := core.ColorTextMuted
 			switch st() {
 			case StepCurrent, StepFailed:
-				c = colors.Text()
+				c = core.ColorText
 			case StepComplete:
-				c = Mix(colors.Muted(), colors.Text(), 0.5)
+				c = Mix(core.ColorTextMuted, core.ColorText, 0.5)
 			}
 			return core.Style{Color: c}
 		}},
-		core.Text{ContentFunc: detail, Style: TypeCaption, StyleFunc: func() core.Style {
-			s := core.Style{Color: colors.Muted()}
-			if step.Error != "" {
-				s.Color = colors.Danger()
-			}
+		core.Text{ContentFunc: detail, Style: TypeCaption.Merge(core.Style{Color: detailColor}), StyleFunc: func() core.Style {
 			if detail() == "" {
-				s.Display = core.DisplayNone
+				return core.Style{Display: core.DisplayNone}
 			}
-			return s
+			return core.Style{}
 		}},
 	}}
 	switch {
@@ -248,8 +242,7 @@ func (s Stepper) item(cx *core.Scope, i int, current func() int, delay func(int)
 
 // connector is the track from step i's marker to the next one's, with
 // the accent filling it once progress passes step i, even if it failed.
-func (s Stepper) connector(cx *core.Scope, i int, current func() int, delay func(int) time.Duration) core.Node {
-	colors := ColorsOf(cx)
+func (s Stepper) connector(_ *core.Scope, i int, current func() int, delay func(int) time.Duration) core.Node {
 	var track, fill core.Style
 	if s.Vertical {
 		track = core.Style{Position: core.Absolute, Left: core.Pt((stepMarker - stepTrack) / 2), Width: core.Pt(stepTrack),
@@ -260,10 +253,10 @@ func (s Stepper) connector(cx *core.Scope, i int, current func() int, delay func
 			Left: core.Pt(stepMarker + stepHalo + stepGap/2), Right: core.Pt(stepHalo + stepGap/2)}
 		fill = core.Style{TransformOrigin: core.ObjectPosition{X: core.PositionAxis{Offset: core.Pct(0)}}}
 	}
-	track.CornerRadius, track.Overflow = stepTrack/2, core.Hidden
-	fill.Position, fill.Left, fill.Right, fill.Top, fill.Bottom = core.Absolute, core.Pt(0), core.Pt(0), core.Pt(0), core.Pt(0)
+	track.CornerRadius, track.Overflow, track.Background = stepTrack/2, core.Hidden, core.ColorBorder
+	fill.Position, fill.Left, fill.Right, fill.Top, fill.Bottom, fill.Background = core.Absolute, core.Pt(0), core.Pt(0), core.Pt(0), core.Pt(0), ColorAccentFill
 	vertical := s.Vertical
-	return core.View{PointerEvents: core.PointerEventsNone, Style: track.WithBg(core.ColorBorder), Children: []core.Node{
+	return core.View{PointerEvents: core.PointerEventsNone, Style: track, Children: []core.Node{
 		core.View{Style: fill, StyleFunc: func() core.Style {
 			// A scale of 0 is unset, so an empty track scales to almost none.
 			scale := float32(0.0001)
@@ -274,7 +267,7 @@ func (s Stepper) connector(cx *core.Scope, i int, current func() int, delay func
 			if vertical {
 				t = core.Transform{ScaleY: scale}
 			}
-			return core.Style{Background: colors.AccentFill(), Transform: t,
+			return core.Style{Transform: t,
 				Transition: core.Transition{Duration: 400 * time.Millisecond, Delay: delay(i), Easing: stepEase,
 					Properties: core.TransitionTransform | core.TransitionBackground}}
 		}},
@@ -284,8 +277,7 @@ func (s Stepper) connector(cx *core.Scope, i int, current func() int, delay func
 // marker is step i's disc and glyph and, on the current step, the ring
 // that grows out from behind it. The number, the check and the alert
 // share one spot: the outgoing glyph shrinks away as the next pops in.
-func (s Stepper) marker(cx *core.Scope, i int, current func() int, delay func(int) time.Duration, ringDelay func() time.Duration) core.Node {
-	colors := ColorsOf(cx)
+func (s Stepper) marker(_ *core.Scope, i int, current func() int, delay func(int) time.Duration, ringDelay func() time.Duration) core.Node {
 	shown := func(on bool, rest float32, d time.Duration) core.Style {
 		if on {
 			return core.Style{Opacity: core.Alpha(1), Transform: core.Transform{Scale: 1},
@@ -306,42 +298,39 @@ func (s Stepper) marker(cx *core.Scope, i int, current func() int, delay func(in
 	ink := func() core.Color {
 		switch s.status(i, current()) {
 		case StepCurrent:
-			return colors.Text()
+			return core.ColorText
 		case StepComplete:
-			return colors.OnAccent()
+			return core.ColorAccentText
 		case StepFailed:
-			return colors.Danger()
+			return core.ColorDanger
 		}
-		return colors.Muted()
+		return core.ColorTextMuted
 	}
 	inkStyle := func() core.Style { return core.Style{Color: ink()} }
 	number := core.Text{Content: strconv.Itoa(i + 1), Style: core.Style{FontSize: 12, FontWeight: Medium, FontVariant: core.FontTabularNums}, StyleFunc: inkStyle}
 	alert := core.Text{Content: "!", Style: core.Style{FontSize: 14, FontWeight: Bold}, StyleFunc: inkStyle}
+	ringColor := Alpha(core.ColorAccent, 0.18)
+	if s.Steps[i].Error != "" {
+		ringColor = Alpha(core.ColorDanger, 0.16)
+	}
 	ring := core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(-stepHalo), Top: core.Pt(-stepHalo),
-		Width: core.Pt(stepMarker + 2*stepHalo), Height: core.Pt(stepMarker + 2*stepHalo), CornerRadius: RadiusFull},
-		StyleFunc: func() core.Style {
-			c := Alpha(colors.Accent(), 0.18)
-			if s.Steps[i].Error != "" {
-				c = Alpha(colors.Danger(), 0.16)
-			}
-			return core.Style{Background: c}.Merge(shown(i == current(), 0.6, ringDelay()))
-		}}
+		Width: core.Pt(stepMarker + 2*stepHalo), Height: core.Pt(stepMarker + 2*stepHalo), CornerRadius: RadiusFull, Background: ringColor},
+		StyleFunc: func() core.Style { return shown(i == current(), 0.6, ringDelay()) }}
 	disc := core.View{Style: core.Style{Width: core.Pt(stepMarker), Height: core.Pt(stepMarker), CornerRadius: RadiusFull},
 		StyleFunc: func() core.Style {
-			bg, border, width := colors.Surface(), Mix(colors.Border(), colors.Text(), 0.25), core.Points(1)
+			bg, border, width := core.ColorSurface, Mix(core.ColorBorder, core.ColorText, 0.25), core.Points(1)
 			var hover *core.GroupStyle
 			switch s.status(i, current()) {
 			case StepCurrent:
-				border, width = colors.Accent(), 1.5
+				border, width = core.ColorAccent, 1.5
 			case StepComplete:
-				p := cx.Palette()
-				bg, border = p.Accent, p.Accent
+				bg, border = core.ColorAccent, core.ColorAccent
 				if s.OnSelect != nil {
-					hover = &core.GroupStyle{Hover: &core.Style{Background: p.AccentHover, BorderColor: p.AccentHover},
-						Active: &core.Style{Background: p.AccentPressed, BorderColor: p.AccentPressed, Transform: core.Transform{Scale: 0.92}}}
+					hover = &core.GroupStyle{Hover: &core.Style{Background: core.ColorAccentHover, BorderColor: core.ColorAccentHover},
+						Active: &core.Style{Background: core.ColorAccentPressed, BorderColor: core.ColorAccentPressed, Transform: core.Transform{Scale: 0.92}}}
 				}
 			case StepFailed:
-				bg, border, width = Mix(colors.Surface(), colors.Danger(), 0.1), colors.Danger(), 1.5
+				bg, border, width = Mix(core.ColorSurface, core.ColorDanger, 0.1), core.ColorDanger, 1.5
 			}
 			return core.Style{Background: bg, BorderColor: border, BorderWidth: width, GroupStyle: hover, Transition: stepColor}
 		},
@@ -356,15 +345,14 @@ func (s Stepper) marker(cx *core.Scope, i int, current func() int, delay func(in
 
 // caption names the current step under a compact row of markers, and
 // its description or error under that.
-func (s Stepper) caption(cx *core.Scope, current func() int) core.Node {
-	colors := ColorsOf(cx)
+func (s Stepper) caption(_ *core.Scope, current func() int) core.Node {
 	step := func() (StepperStep, bool) {
 		if c := current(); c < len(s.Steps) {
 			return s.Steps[c], true
 		}
 		return StepperStep{}, false
 	}
-	title := core.Text{Style: TypeLabel.WithColor(core.ColorText), ContentFunc: func() string {
+	title := core.Text{Style: TypeLabel.Merge(core.Style{Color: core.ColorText}), ContentFunc: func() string {
 		if st, ok := step(); ok {
 			return st.Label
 		}
@@ -378,9 +366,9 @@ func (s Stepper) caption(cx *core.Scope, current func() int) core.Node {
 		return st.Description
 	}, StyleFunc: func() core.Style {
 		st, _ := step()
-		c := colors.Muted()
+		c := core.ColorTextMuted
 		if st.Error != "" {
-			c = colors.Danger()
+			c = core.ColorDanger
 		}
 		s := core.Style{Color: c}
 		if st.Error == "" && st.Description == "" {

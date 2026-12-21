@@ -10,12 +10,17 @@ order: 22
 `core.Style` holds a box's layout, look and text in one Go value. Unset fields stay unset, so styles combine: `Merge` takes only what the later style sets, and children inherit text fields.
 
 ```go
-card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder)
+card := core.Style{
+	Background:   core.ColorSurface,
+	CornerRadius: 12,
+	Padding:      core.All(16),
+	Gap:          12,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+}
 ```
 
-- **Colors**: `core.RGB`, `core.RGBA`, `core.ParseColor` (or `core.ParseColorValue` for `currentColor` and deferred `color-mix()`); `core.Transparent` clears one, and deferred colors such as `core.CurrentColor` go in `Style.DeferredColors`.
+- **Colors**: `core.RGB`, `core.RGBA`, `core.ParseColor` (`currentColor` and `color-mix()` included), `core.CurrentColor`; `core.Transparent` clears one.
 - **Shapes**: corners, borders, outlines, shadows and gradients, as in CSS. `BorderCurveContinuous` rounds corners as iOS does.
 - **Effects**: filters, masks, blend modes, 3D transforms and transitions.
 - **Backdrops**: `BackdropFilters` blurs what is behind a view; `BackdropMaterial` picks an iOS or macOS system material (blending behind transparent windows, panels and anchored overlay panels on macOS). `GlassEffect` draws Liquid Glass on macOS and iOS 26 and a refractive shader on Android 13 or later. `GlassRegular` diffuses more of the backdrop than `GlassClear`. Set `GlassInteractive` for press feedback on macOS 27, iOS 26 and Android 13 or later. Supply a blur in `BackdropFilters` for Android 12.
@@ -86,22 +91,27 @@ cx.SetTheme(theme)
 
 ## Colors in components
 
-Pass semantic colors to `Style` helpers (`WithBg`, `WithColor`, `WithBorder`, `WithBorderColor`, `WithHover`, `WithActive`, `WithSelected`, `WithFocusVisible`) so views follow theme and appearance changes without `StyleFunc`:
+Semantic theme colors (`core.Color*`, `ui.Color*`, `core.ThemeColor`) are `core.Color` values placed directly in `Style` fields (`Background`, `Color`, `BorderColor`, `Hover`, etc.), so views follow theme and appearance changes without `StyleFunc`:
 
 ```go
-row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder).
-	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+row := core.Style{
+	Gap:          12,
+	Padding:      core.Symmetric(12, 16),
+	CornerRadius: 8,
+	Background:   core.ColorSurface,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+	Hover:        &core.Style{Background: core.ColorSurfaceHover},
+}
 
 core.HStack(row,
-	core.Text{Content: "Hello", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+	core.Text{Content: "Hello", Style: core.Style{FontSize: 15, Color: core.ColorText}},
 )
 ```
 
-- `core.Color*` (`ColorBackground`, `ColorSurface`, `ColorText`, `ColorTextMuted`, `ColorBorder`, `ColorAccent`, `ColorDanger` and others) and `ui.Color*` (`ColorInset`, `ColorRaised`, `ColorLine`, `ColorFaint`, `ColorCode` and others) resolve from the scope's palette at commit time and follow light, dark and custom themes without `StyleFunc`.
-- `core.ThemeColor("card")` looks up any `Palette.Colors` token (including shadcn/ui names), and `.Faded(0.15)` scales a color's alpha.
-- For dynamic mixes or signal-driven colors, read `ui.ColorsOf(cx)` (and `ui.TintsOf(cx)`) inside `StyleFunc`.
+- `core.Color*` (`ColorBackground`, `ColorSurface`, `ColorText`, `ColorTextMuted`, `ColorBorder`, `ColorAccent`, `ColorDanger` and others) and `ui.Color*` (`ColorInset`, `ColorRaised`, `ColorLine`, `ColorFaint`, `ColorCode` and others) are `core.Color` values placed directly in `Style` fields, resolving from the scope's palette at commit time across light, dark and custom themes without `StyleFunc`.
+- `core.ThemeColor("card")` returns a `core.Color` for any `Palette.Colors` token (including shadcn/ui names), and `.Faded(0.15)`, `.WithAlpha`, `.Mix` (`ui.Mix`) and `.Over` compose directly on semantic colors.
+- For signal-driven colors or canvas drawing, resolve roles with `cx.ResolveColor` or read `ui.ColorsOf(cx)` (and `ui.TintsOf(cx)`) inside `StyleFunc` or `Canvas.Draw`.
 
 ## Cursors
 

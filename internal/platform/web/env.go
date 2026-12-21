@@ -511,7 +511,9 @@ func (s *surface) environment() driver.Environment {
 	}
 	// Check the inline declaration first. An unsupported system color would otherwise resolve to inherited text.
 	if w.probe.Get("style").Get("color").String() != "" {
-		env.AccentColor, _ = driver.ParseColor(css.Get("color").String())
+		if c, err := driver.ParseColor(css.Get("color").String()); err == nil && !c.IsDeferred() {
+			env.AccentColor = c
+		}
 	}
 	if lang := g.Get("navigator").Get("language"); lang.Type() == js.TypeString {
 		env.Locale = lang.String()

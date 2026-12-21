@@ -205,10 +205,8 @@ func TestThemeMappedRestylesMountedViews(t *testing.T) {
 			TestID: "box",
 			StyleFunc: func() Style {
 				return Style{
-					Background: cx.Palette().Accent,
-					DeferredColors: &DeferredColors{
-						BorderColor: CurrentColor,
-					},
+					Background:  cx.Palette().Accent,
+					BorderColor: CurrentColor,
 					BorderWidth: 1,
 				}
 			},

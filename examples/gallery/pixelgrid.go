@@ -39,5 +39,5 @@ func (g PixelGrid) Render(cx *core.Scope) core.Node {
 		core.Canvas{Style: core.Style{FlexGrow: 1}, Draw: draw},
 	)
 	grid.PointerEvents = core.PointerEventsNone
-	return core.View{TestID: g.TestID, Style: g.Style.WithBg(core.ColorBackground), Children: append([]core.Node{grid}, g.Children...)}
+	return core.View{TestID: g.TestID, Style: g.Style.Merge(core.Style{Background: core.ColorBackground}), Children: append([]core.Node{grid}, g.Children...)}
 }

@@ -1772,7 +1772,7 @@ func (t *Tree) applyElementProp(cx *Scope, n *node, prop ElementProp) elemDirty 
 		if n.kind != driver.KindText {
 			return 0
 		}
-		v := int(prop.num)
+		v := int32(prop.num)
 		if n.text.maxLines == v {
 			return 0
 		}

@@ -32,14 +32,14 @@ func liveDot(cx *core.Scope, running func() bool, size core.Points) core.Node {
 	p := livePulse(cx, running)
 	return core.VStack(
 		core.Style{Width: core.Pt(size * 2.5), Height: core.Pt(size * 2.5), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-		core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, Position: core.Absolute, Animated: &core.AnimatedStyle{Opacity: ui.Lerp(p, 0.55, 0), Scale: ui.Lerp(p, 1, 2.5)}}.WithBg(core.ColorAccent)},
+		core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, Position: core.Absolute, Animated: &core.AnimatedStyle{Opacity: ui.Lerp(p, 0.55, 0), Scale: ui.Lerp(p, 1, 2.5)}, Background: core.ColorAccent}},
 		core.View{
 			Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2},
 			StyleFunc: func() core.Style {
 				if running() {
-					return core.Style{}.WithBg(core.ColorAccent)
+					return core.Style{Background: core.ColorAccent}
 				}
-				return core.Style{}.WithBg(ui.ColorFaint)
+				return core.Style{Background: ui.ColorFaint}
 			},
 		},
 	)
@@ -94,7 +94,7 @@ func gridColor(cx *core.Scope) core.Color {
 // springBar is a bar that grows from one edge of its track to share
 // (0 to 1) with a spring on the platform: the bar is the track's width
 // and slides in, clipped.
-func springBar(share func() float64, c func() core.Color, fromRight bool, height, radius core.Points) core.Node {
+func springBar(share func() float64, c core.Color, fromRight bool, height, radius core.Points) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		x := core.NewAnimatedValue(cx, 0)
 		var width core.Points
@@ -126,8 +126,7 @@ func springBar(share func() float64, c func() core.Color, fromRight bool, height
 		track := core.VStack(
 			core.Style{Height: core.Pt(height), Overflow: core.Hidden, CornerRadius: radius},
 			core.View{
-				Style:     core.Style{CornerRadius: radius, Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Animated: &core.AnimatedStyle{TranslateX: x}},
-				StyleFunc: func() core.Style { return core.Style{}.WithBg(c()) },
+				Style: core.Style{CornerRadius: radius, Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Background: c, Animated: &core.AnimatedStyle{TranslateX: x}},
 			},
 		)
 		track.OnLayout = func(b core.Bounds) { width = b.Size.Width; place() }
@@ -169,15 +168,15 @@ func (c *calmRange) reset() { c.set = false }
 func block(cx *core.Scope, title string, noteFn func() string, right core.Node, first bool, children ...core.Node) core.Node {
 	v := core.View{Style: core.Style{Padding: core.Symmetric(14, 16), Gap: 10}}
 	if !first {
-		v.Style = v.Style.WithBorderTop(1, ui.ColorLine)
+		v.Style.Borders.Top, v.Style.BorderColors.Top = 1, ui.ColorLine
 	}
 	if title != "" {
 		row := core.HStack(
 			core.Style{Gap: 8, MinHeight: core.Pt(22)},
-			core.Text{Content: title, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexGrow: 1}.WithColor(core.ColorText)},
+			core.Text{Content: title, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexGrow: 1, Color: core.ColorText}},
 		)
 		if noteFn != nil {
-			row.Children = append(row.Children, core.Text{ContentFunc: noteFn, Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)})
+			row.Children = append(row.Children, core.Text{ContentFunc: noteFn, Style: core.Style{FontSize: 12, Color: ui.ColorFaint}})
 		}
 		if right != nil {
 			row.Children = append(row.Children, right)
@@ -190,7 +189,7 @@ func block(cx *core.Scope, title string, noteFn func() string, right core.Node, 
 
 // head is a quiet header for columns: SYMBOL, LAST.
 func head(cx *core.Scope, label string, width core.Points, grow float32, align core.TextAlign) core.Node {
-	t := core.Text{Content: label, Style: core.Style{FontSize: 11, FlexGrow: grow, FlexShrink: core.Shrink(grow), TextAlign: align, LetterSpacing: 0.6}.WithColor(ui.ColorFaint)}
+	t := core.Text{Content: label, Style: core.Style{FontSize: 11, FlexGrow: grow, FlexShrink: core.Shrink(grow), TextAlign: align, LetterSpacing: 0.6, Color: ui.ColorFaint}}
 	if width > 0 {
 		t.Style.Width = core.Pt(width)
 	}

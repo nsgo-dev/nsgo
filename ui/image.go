@@ -73,7 +73,7 @@ func (i Image) Render(cx *core.Scope) core.Node {
 				}
 				return lucide.Image()
 			},
-			Style: core.Style{Width: core.Pt(ButtonHeight), Height: core.Pt(ButtonHeight)}.WithColor(ColorFaint),
+			Style: core.Style{Width: core.Pt(ButtonHeight), Height: core.Pt(ButtonHeight), Color: ColorFaint},
 		}
 	}
 	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0)}
@@ -100,7 +100,7 @@ func (i Image) Render(cx *core.Scope) core.Node {
 				}}
 		}})
 	}
-	return core.View{Style: core.Style{AspectRatio: ratio, Overflow: core.Hidden, CornerRadius: RadiusControl}.WithBg(ColorInset).Merge(i.Style),
+	return core.View{Style: core.Style{AspectRatio: ratio, Overflow: core.Hidden, CornerRadius: RadiusControl, Background: ColorInset}.Merge(i.Style),
 		Children: children}
 }
 

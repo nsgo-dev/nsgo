@@ -90,20 +90,20 @@ func Root(cx *core.Scope) core.Node {
 	}
 
 	return core.VStack(
-		core.Style{FlexGrow: 1, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16}.WithBg(core.ColorBackground),
+		core.Style{FlexGrow: 1, Background: core.ColorBackground, Padding: core.All(24), PaddingEnv: core.EnvAll(core.EnvSafeArea), Gap: 16},
 		core.Text{Content: "Todos", Style: core.Style{FontSize: 28, FontWeight: core.FontWeightBold}},
 		core.HStack(core.Style{AlignItems: core.AlignStretch, Gap: 8},
 			ui.Input{Value: draft.Get, OnChange: draft.Set, Placeholder: "What needs doing?",
 				OnSubmit: func(string) { add() }, TestID: "draft", Style: core.Style{FlexGrow: 1}},
 			ui.Button{Text: "Add", Icon: lucide.Plus, OnPress: add, TestID: "add"},
 		),
-		core.Text{ContentFunc: core.Format("%d left", left), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: core.Format("%d left", left), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 		core.List{
 			Count:         func() int { return len(items.Get()) },
 			Key:           func(i int) any { return items.Get()[i].id },
 			EstimatedSize: 44,
 			Style:         core.Style{FlexGrow: 1},
-			Empty:         core.Text{Content: "Nothing yet. Add one above.", Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			Empty:         core.Text{Content: "Nothing yet. Add one above.", Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			Row: func(cx *core.Scope, row core.ListRow) core.Node {
 				current := func() todo { return items.Get()[row.Index()] }
 				return core.View{
@@ -135,7 +135,7 @@ Guarda y la app se reinicia. Escribe una tarea, pulsa **Add** y márcala.
 - **Las vistas se colocan con flexbox.** La `core.View` raíz llena la ventana con `FlexGrow: 1`; la fila de entrada usa `Direction: core.Row`.
 - **La entrada es controlada.** `draft.Get` es su valor y `draft.Set` recibe cada cambio. `OnSubmit` añade la tarea al pulsar Retorno.
 - `core.List` reutiliza las celdas. El texto, la marca, el ID de prueba y las acciones consultan la tarea actual mediante `current()`. Si la lista está vacía, se muestra `Empty`.
-- **`ui` da la apariencia.** Sus controles siguen el tema, claro u oscuro. `ui.ColorsOf(cx)` da los mismos colores para lo que la app dibuja por sí misma.
+- **`ui` da la apariencia.** Sus controles siguen el tema, claro u oscuro. `core.Color*` y `ui.Color*` dan los mismos colores del tema en `core.Style` para las vistas a las que la app da estilo por sí misma.
 
 ## Probarla
 

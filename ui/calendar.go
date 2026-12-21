@@ -51,11 +51,8 @@ func calendarStyle(months int) core.Style {
 
 // calendarConfig is a calendar's parts in ui's look.
 func calendarConfig(cx *core.Scope, months, firstDay int, disabled func(time.Time) bool, month time.Time) base.CalendarConfig {
-	colors := ColorsOf(cx)
 	cell := core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: RadiusControl - 2, Disabled: Dimmed()}
-	strong := func() core.Style {
-		return core.Style{Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}, FocusVisible: FocusRing(cx, -1)}
-	}
+	strong := core.Style{Hover: &core.Style{Background: core.ColorSurfaceHover}, Active: &core.Style{Background: core.ColorSurfacePressed}, FocusVisible: FocusRing(-1)}
 	return base.CalendarConfig{NumberOfMonths: months, FirstDayOfWeek: firstDay, DisabledMatcher: disabled, DefaultMonth: month,
 		PreviousLabel: locales.CalendarPrevious(cx), NextLabel: locales.CalendarNext(cx),
 		HeaderStyle: core.Style{Height: core.Pt(32), Margin: core.Edges{Bottom: 8}},
@@ -66,35 +63,35 @@ func calendarConfig(cx *core.Scope, months, firstDay int, disabled func(time.Tim
 			case base.CalendarWeekday:
 				return core.Style{MinHeight: core.Pt(16), Margin: core.Edges{Bottom: 8}, Disabled: &core.Style{}}
 			case base.CalendarPrevious, base.CalendarNext:
-				return strong().Merge(core.Style{Width: core.Pt(28), Height: core.Pt(32)})
+				return strong.Merge(core.Style{Width: core.Pt(28), Height: core.Pt(32)})
 			case base.CalendarMonthToggle, base.CalendarYearToggle:
-				return strong().Merge(core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 6)})
+				return strong.Merge(core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 6)})
 			case base.CalendarDay:
-				return strong().Merge(core.Style{MinHeight: core.Pt(28), BorderWidth: 1, BorderColor: core.Transparent, Color: colors.Text(),
-					Selected: &core.Style{Background: colors.AccentFill(), Color: colors.OnAccent()},
-					Data: []core.DataStyle{{Name: "outside", Style: &core.Style{Color: colors.Faint()}},
-						{Name: "range-middle", Style: &core.Style{Background: Alpha(colors.Accent(), 0.16), Color: colors.Text()}},
-						{Name: "today", Style: &core.Style{BorderColor: colors.Accent()}}}})
+				return strong.Merge(core.Style{MinHeight: core.Pt(28), BorderWidth: 1, BorderColor: core.Transparent, Color: core.ColorText,
+					Selected: &core.Style{Background: ColorAccentFill, Color: core.ColorAccentText},
+					Data: []core.DataStyle{{Name: "outside", Style: &core.Style{Color: ColorFaint}},
+						{Name: "range-middle", Style: &core.Style{Background: Alpha(core.ColorAccent, 0.16), Color: core.ColorText}},
+						{Name: "today", Style: &core.Style{BorderColor: core.ColorAccent}}}})
 			}
-			return strong().Merge(core.Style{MinHeight: core.Pt(36), Color: colors.Text(),
-				Selected: &core.Style{Background: colors.AccentFill(), Color: colors.OnAccent()}})
+			return strong.Merge(core.Style{MinHeight: core.Pt(36), Color: core.ColorText,
+				Selected: &core.Style{Background: ColorAccentFill, Color: core.ColorAccentText}})
 		},
 		RenderItem: func(e base.CalendarEntry) core.Node { return calendarItem(cx, e, months > 1) }}
 }
 
 // calendarItem is what an item of a calendar says.
 func calendarItem(cx *core.Scope, e base.CalendarEntry, titled bool) core.Node {
-	text := func(s string, style core.Style, color core.ColorSource) core.Node {
-		return core.Text{Content: s, MaxLines: 1, Style: TypeBody.Merge(style).WithColor(color)}
+	text := func(s string, style core.Style, color core.Color) core.Node {
+		return core.Text{Content: s, MaxLines: 1, Style: TypeBody.Merge(style).Merge(core.Style{Color: color})}
 	}
 	day := func(month int) time.Time {
 		return time.Date(e.Year, time.Month(max(month, 1)), 1, 0, 0, 0, 0, time.UTC)
 	}
 	switch e.Kind {
 	case base.CalendarPrevious:
-		return core.Icon{SVGFunc: lucide.ChevronLeft, Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)}.WithColor(core.ColorTextMuted)}
+		return core.Icon{SVGFunc: lucide.ChevronLeft, Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize), Color: core.ColorTextMuted}}
 	case base.CalendarNext:
-		return core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize)}.WithColor(core.ColorTextMuted)}
+		return core.Icon{SVGFunc: lucide.ChevronRight, Style: core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize), Color: core.ColorTextMuted}}
 	case base.CalendarMonthToggle:
 		if titled {
 			return text(locales.CalendarMonth(cx, day(e.Month)), core.Style{FontWeight: Medium}, core.ColorText)

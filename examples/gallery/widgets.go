@@ -380,13 +380,13 @@ func widgetsDemo(cx *core.Scope) core.Node {
 				core.Style{Gap: 6},
 				core.Dynamic(func(*core.Scope) core.Node {
 					if failed.Get() {
-						return core.Icon{SVGFunc: lucide.CircleAlert, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorDanger)}
+						return core.Icon{SVGFunc: lucide.CircleAlert, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorDanger}}
 					}
-					return core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorSuccess)}
+					return core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorSuccess}}
 				}),
-				core.Text{ContentFunc: status.Get, TestID: "widgets-status", Style: core.Style{FlexGrow: 1, FontSize: 12}.WithColor(core.ColorTextMuted)},
+				core.Text{ContentFunc: status.Get, TestID: "widgets-status", Style: core.Style{FlexGrow: 1, FontSize: 12, Color: core.ColorTextMuted}},
 			),
-			core.Text{Content: tr.WidgetsHowToAdd(), Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)},
+			core.Text{Content: tr.WidgetsHowToAdd(), Style: core.Style{FontSize: 12, Color: ui.ColorFaint}},
 		}}
 	}
 
@@ -412,10 +412,10 @@ func widgetsDemo(cx *core.Scope) core.Node {
 					core.Style{FlexGrow: 1, Gap: 2},
 					core.HStack(
 						core.Style{Gap: 6},
-						core.Text{Content: f.kind, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
+						core.Text{Content: f.kind, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: core.ColorText}},
 						Code{Text: f.family},
 					),
-					core.Text{Content: f.detail(), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+					core.Text{Content: f.detail(), Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 				),
 			}}
 		}

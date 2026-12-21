@@ -116,7 +116,7 @@ func conversationDemo(cx *core.Scope) core.Node {
 	}
 	note := func(text string) chat.View {
 		return func(*core.Scope) core.Node {
-			return core.Text{Content: text, Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)}
+			return core.Text{Content: text, Style: core.Style{FontSize: 13, Color: ui.ColorFaint}}
 		}
 	}
 
@@ -194,10 +194,10 @@ func conversationDemo(cx *core.Scope) core.Node {
 			Role:     core.RoleButton,
 			Label:    string(name),
 			Selected: func() bool { return model.Get() == name },
-			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: ui.RadiusControl}.WithHover(core.Style{}.WithBg(core.ColorSurfacePressed)).WithSelected(core.Style{}.WithBg(core.ColorSurfacePressed)),
+			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(6, 8), CornerRadius: ui.RadiusControl, Hover: &core.Style{Background: core.ColorSurfacePressed}, Selected: &core.Style{Background: core.ColorSurfacePressed}},
 			Children: []core.Node{
-				core.Text{Content: string(name), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
-				core.Text{Content: chatTokens(chatWindows[name]), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: string(name), Style: core.Style{FontSize: 13, Color: core.ColorText}},
+				core.Text{Content: chatTokens(chatWindows[name]), Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 			},
 		}
 	}
@@ -235,7 +235,7 @@ func conversationDemo(cx *core.Scope) core.Node {
 	quota := chat.Quota{ID: "demo", Title: tr.ChatQuotaAccount(), RefreshLabel: tr.ChatQuotaRefresh(), OpenLabel: tr.ChatQuotaOpen(),
 		Countdown: func() string { return "04:32" },
 		Leading: func(_ *core.Scope, size core.Points) core.Node {
-			return core.Icon{SVGFunc: lucide.Gauge, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}.WithColor(core.ColorTextMuted)}
+			return core.Icon{SVGFunc: lucide.Gauge, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), Color: core.ColorTextMuted}}
 		},
 		Rows: func() []chat.QuotaRow {
 			return []chat.QuotaRow{
@@ -258,7 +258,7 @@ func conversationDemo(cx *core.Scope) core.Node {
 			nodes = append(nodes, core.HStack(
 				core.Style{Gap: 6, Margin: core.Edges{Left: 7}},
 				ui.Switch{Checked: worktree.Get, OnChange: worktree.Set, Label: tr.ChatWorktree(), Size: ui.SizeSmall},
-				core.Text{Content: tr.ChatWorktree(), Style: core.Style{FontSize: 12.5}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: tr.ChatWorktree(), Style: core.Style{FontSize: 12.5, Color: core.ColorTextMuted}},
 			))
 		}
 		nodes = append(nodes, core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}})
@@ -276,8 +276,8 @@ func conversationDemo(cx *core.Scope) core.Node {
 		chat.GlassPanel{TestID: "conversation-panel", Children: []core.Node{
 			core.HStack(
 				core.Style{Gap: 8},
-				core.Icon{SVGFunc: lucide.CircleAlert, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorDanger)},
-				core.Text{Content: tr.ChatYourMessageSendsWhenThe(), Style: core.Style{FontSize: 12.5}.WithColor(core.ColorDanger)},
+				core.Icon{SVGFunc: lucide.CircleAlert, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorDanger}},
+				core.Text{Content: tr.ChatYourMessageSendsWhenThe(), Style: core.Style{FontSize: 12.5, Color: core.ColorDanger}},
 			),
 		}},
 		chat.Composer{Draft: draft.Get, OnDraftChange: draft.Set, Label: tr.ChatMessage(), Placeholder: tr.ChatPlaceholder(), SendLabel: tr.ChatSend(), StopLabel: tr.ChatStop(),
@@ -289,7 +289,7 @@ func conversationDemo(cx *core.Scope) core.Node {
 	)
 
 	return core.VStack(
-		fillPage.WithBg(core.ColorBackground),
+		fillPage.Merge(core.Style{Background: core.ColorBackground}),
 		core.VStack(
 			fillPage.Merge(core.Style{PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}}),
 			chat.FloatingConversation{State: state, JumpLabel: tr.ChatJumpToTheLatestMessage(), ContentWidth: chatWidth, TestID: "conversation", Children: []core.Node{transcript}, Composer: []core.Node{composer}},

@@ -460,8 +460,6 @@ NewPlaceholder NoShrink
 NewPlaceholder Style
 NewPlaceholder Style.FlexShrink
 NewPlaceholder Style.Height
-PaintDeferred DeferredColor
-ParseColorValue ColorValue
 Tree.newPlaceholderRow NoShrink
 Tree.newPlaceholderRow Style
 Tree.newPlaceholderRow Style.FlexShrink
@@ -1419,10 +1417,6 @@ parseTokens Tokens.Values
 layout -> reconciler
 EdgeBar Ref
 Style AnimatedStyle
-Style.Box Node
-Style.Box View
-Style.Box View.Children
-Style.Box View.Style
 Style.effectsWithPalette AnimatedStyle.Background
 Tree.SetDevGeometrySource Tree
 Tree.SetDevGeometrySource Tree.devDrawn
@@ -2445,11 +2439,10 @@ Tree.emitParts Tree.pickScale
 Tree.emitParts Tree.refuseImage
 Tree.emitParts Tree.refuseSource
 Tree.emitParts Tree.restrictWeb
-Tree.emitParts canvasNode.color
 Tree.emitParts canvasNode.drawing
 Tree.emitParts canvasNode.frames
 Tree.emitParts canvasNode.fresh
-Tree.emitParts canvasNode.paint
+Tree.emitParts canvasNode.painted
 Tree.emitParts canvasNode.scaled
 Tree.emitParts canvasNode.withFrames
 Tree.emitParts cloneWebHeaders
@@ -2497,6 +2490,7 @@ Tree.resolveNode Tree.setInputFontDeps
 Tree.resolveNode Tree.setTextFontDeps
 Tree.resolveNode canvasNode.em
 Tree.resolveNode canvasNode.measureFont
+Tree.resolveNode canvasNode.usesPalette
 Tree.resolveNode emNode.fontSize
 Tree.resolveNode iconNode.color
 Tree.resolveNode iconNode.fontSize

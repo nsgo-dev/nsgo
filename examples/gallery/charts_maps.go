@@ -58,7 +58,6 @@ func away(v float64) core.Align {
 // name lit at the rim.
 func factorsCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	peers := core.NewSignal(cx, false)
 	hover := core.NewSignal(cx, -1)
 	shown := func() (factor, bool) {
@@ -106,15 +105,11 @@ func factorsCard(cx *core.Scope) core.Node {
 	rim := func() core.Length { return core.Pct(78) }
 	accent := chartSeriesColor(cx, 0)
 	children := []core.Node{
-		plot.RadialGrid{Rings: func() []float64 { return []float64{25, 50, 75} }, OuterRadius: rim, StyleFunc: gridStyle(cx)},
-		plot.RadialGrid{Rings: func() []float64 { return []float64{100} }, Spokes: true, OuterRadius: rim, StyleFunc: baselineStyle(cx)},
+		plot.RadialGrid{Rings: func() []float64 { return []float64{25, 50, 75} }, OuterRadius: rim, Style: gridStyle},
+		plot.RadialGrid{Rings: func() []float64 { return []float64{100} }, Spokes: true, OuterRadius: rim, Style: baselineStyle},
 		plot.RadialLine{Radius: func() []float64 { return column(factors, theirsOf) }, Closed: true, OuterRadius: rim,
-			StyleFunc: func() core.Style {
-				return core.Style{Stroke: core.PaintColor(colors.Muted()), StrokeDash: []core.Points{3, 3}, Fill: core.PaintColor(ui.Alpha(colors.Muted(), 0.06))}
-			},
-			HoverDotStyleFunc: func() core.Style {
-				return core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4, BorderWidth: 1.5, BorderColor: colors.Surface(), Background: colors.Muted()}
-			}},
+			Style:         core.Style{Stroke: core.PaintColor(core.ColorTextMuted), StrokeDash: []core.Points{3, 3}, Fill: core.PaintColor(ui.Alpha(core.ColorTextMuted, 0.06))},
+			HoverDotStyle: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 4, BorderWidth: 1.5, BorderColor: core.ColorSurface, Background: core.ColorTextMuted}},
 		plot.RadialLine{Radius: func() []float64 { return column(factors, func(f factor) float64 { return f.ours }) }, Closed: true, OuterRadius: rim, Dot: true,
 			DotStyleFunc: func() core.Style {
 				return core.Style{Width: core.Pt(4), Height: core.Pt(4), CornerRadius: 2, Background: accent()}
@@ -124,7 +119,7 @@ func factorsCard(cx *core.Scope) core.Node {
 			},
 			StyleFunc: func() core.Style { return core.Style{Stroke: core.PaintColor(accent()), StrokeWidth: 2} },
 			HoverDotStyleFunc: func() core.Style {
-				return core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5, BorderWidth: 2, BorderColor: colors.Surface(), Background: accent()}
+				return core.Style{Width: core.Pt(10), Height: core.Pt(10), CornerRadius: 5, BorderWidth: 2, BorderColor: core.ColorSurface, Background: accent()}
 			}},
 	}
 	// Each factor's name past the rim at its angle, growing away from the
@@ -140,9 +135,9 @@ func factorsCard(cx *core.Scope) core.Node {
 		}
 		v := core.VStack(
 			core.Style{Width: core.Pt(0), Height: core.Pt(0), Position: core.Absolute, Left: core.Pct(float32(50 + labelAt*sin)), Top: core.Pct(float32(50 - labelAt*cos)), AlignItems: away(sin), JustifyContent: core.Justify(away(-cos))},
-			core.Text{Content: f.name, Style: core.Style{Width: core.Pt(64), FontSize: 10.5, FontFamily: ui.Mono, NumberOfLines: 1, TextAlign: align}.WithColor(ui.ColorFaint), StyleFunc: func() core.Style {
+			core.Text{Content: f.name, Style: core.Style{Width: core.Pt(64), FontSize: 10.5, FontFamily: ui.Mono, NumberOfLines: 1, TextAlign: align, Color: ui.ColorFaint}, StyleFunc: func() core.Style {
 				if hover.Get() == i {
-					return core.Style{}.WithColor(accent())
+					return core.Style{Color: accent()}
 				}
 				return core.Style{}
 			}},
@@ -194,18 +189,18 @@ func factorsCard(cx *core.Scope) core.Node {
 						return upper(tr.ChartsAllSixFactors())
 					}),
 					baseline(8,
-						core.Text{ContentFunc: func() string { return fixed(ours(), 1) }, Style: core.Style{FontSize: 26, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, LetterSpacing: -0.6}.WithColor(core.ColorText)},
+						core.Text{ContentFunc: func() string { return fixed(ours(), 1) }, Style: core.Style{FontSize: 26, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, LetterSpacing: -0.6, Color: core.ColorText}},
 						core.Text{ContentFunc: func() string {
 							if _, ok := shown(); ok {
 								return tr.ChartsScore()
 							}
 							return tr.ChartsMeanScore()
-						}, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)}),
+						}, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}}),
 				),
 				core.VStack(
 					core.Style{Gap: 6},
 					chartLegend(cx, accent, constant(tr.ChartsPortfolio()), func() string { return fixed(ours(), 1) }),
-					chartLegend(cx, colors.Muted, benchName, func() string { return fixed(theirs(), 1) }),
+					chartLegend(cx, fixedColor(core.ColorTextMuted), benchName, func() string { return fixed(theirs(), 1) }),
 				),
 				chartFigures(cx, 0,
 					chartFigure(cx, tr.ChartsSpread(), func() string { return sign(spread(), 1) }, func() Tone { return upDown(spread()) }),
@@ -270,7 +265,6 @@ func billions(v float64) string { return "$" + fixed(v, 1) + "B" }
 // move into each other.
 func flowsCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	quarter := core.NewSignal(cx, "Q3")
 	hover := core.NewSignal(cx, -1)
 	revenue := func() float64 { return through(quarter.Get(), 2) }
@@ -338,7 +332,7 @@ func flowsCard(cx *core.Scope) core.Node {
 						}
 						return out
 					},
-					NodeLabelStyleFunc: axisColored(cx, core.Style{Padding: core.All(5), NumberOfLines: 2}, colors.Muted),
+					NodeLabelStyle: axisText(cx).Merge(core.Style{Padding: core.All(5), NumberOfLines: 2, Color: core.ColorTextMuted}),
 				},
 			},
 		},
@@ -559,9 +553,7 @@ func marketCard(cx *core.Scope) core.Node {
 					DarkLabelStyle:  core.Style{Color: core.RGB(0xffffff)},
 					GroupLabel:      func() []string { return dirs(rows.Get(), func(r mapRow) string { return r.name }) },
 					GroupLabelStyle: core.Style{FontSize: 10.5, FontFamily: ui.Mono, LineHeight: 18, LetterSpacing: 0.6, Padding: core.Symmetric(0, 4)},
-					HoverStyleFunc: func() core.Style {
-						return core.Style{CornerRadius: 2, OutlineWidth: 2, OutlineColor: colors.Text()}
-					},
+					HoverStyle:      core.Style{CornerRadius: 2, OutlineWidth: 2, OutlineColor: core.ColorText},
 				},
 			},
 		},
@@ -570,10 +562,7 @@ func marketCard(cx *core.Scope) core.Node {
 		core.VStack(
 			keyStyle,
 			core.View{
-				Style: core.Style{Height: core.Pt(8), CornerRadius: 4},
-				StyleFunc: func() core.Style {
-					return core.Style{Gradients: []core.Gradient{{Angle: 90, Stops: []core.ColorStop{{Color: colors.Down()}, {Color: colors.Inset()}, {Color: colors.Up()}}}}}
-				},
+				Style: core.Style{Height: core.Pt(8), CornerRadius: 4, Gradients: []core.Gradient{{Angle: 90, Stops: []core.ColorStop{{Color: ui.ColorDown}, {Color: ui.ColorInset}, {Color: core.ColorSuccess}}}}},
 			},
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				r := mapRange[period.Get()]
@@ -662,7 +651,6 @@ func kUSD(k float64) string {
 // values, growing the ones bought since and shrinking the ones sold.
 func allocationCard(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	lastYear := core.NewSignal(cx, false)
 	tip := core.NewSignal(cx, 0)
 	rows := core.NewMemoFunc(cx, func() []allocationRow { return allocationRows(lastYear.Get()) }, nil)
@@ -740,8 +728,8 @@ func allocationCard(cx *core.Scope) core.Node {
 					}
 					return s.id + " · " + upper(s.class)
 				}),
-				core.Text{ContentFunc: func() string { return shown().name }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
-				core.Text{ContentFunc: func() string { return tr.ChartsOfThePortfolio(kUSD(valueOf(shown())), weight(valueOf(shown()))) }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums}.WithColor(core.ColorTextMuted)}),
+				core.Text{ContentFunc: func() string { return shown().name }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: core.ColorText}},
+				core.Text{ContentFunc: func() string { return tr.ChartsOfThePortfolio(kUSD(valueOf(shown())), weight(valueOf(shown()))) }, Style: core.Style{FontSize: 12, FontVariant: core.FontTabularNums, Color: core.ColorTextMuted}}),
 			LabelFunc: func() string { return tr.ChartsAllocationLabel(kUSD(total()), itoa(len(assetClasses))) },
 			AccessibilityValue: func() core.AccessibilityValue {
 				s := shown()
@@ -769,9 +757,7 @@ func allocationCard(cx *core.Scope) core.Node {
 					DarkLabelStyle:  core.Style{Color: core.RGB(0xffffff)},
 					GroupLabel:      func() []string { return dirs(rows.Get(), func(r allocationRow) string { return r.name }) },
 					GroupLabelStyle: core.Style{Padding: core.Symmetric(0, 8), FontSize: 11, FontWeight: ui.Medium, LineHeight: 20},
-					HoverStyleFunc: func() core.Style {
-						return core.Style{CornerRadius: 6, OutlineWidth: 2, OutlineColor: colors.Text()}
-					},
+					HoverStyle:      core.Style{CornerRadius: 6, OutlineWidth: 2, OutlineColor: core.ColorText},
 				},
 			},
 		},
@@ -850,17 +836,16 @@ func watchlistCard(cx *core.Scope) core.Node {
 			core.List{TestID: "watchlist", Count: func() int { return len(watchlist) },
 				Key: func(i int) any { return watchlist[i].symbol }, EstimatedSize: watchRow, Style: core.Style{Height: core.Pt(watchRow * 5)},
 				Row: func(cx *core.Scope, r core.ListRow) core.Node {
-					colors := ui.ColorsOf(cx)
 					w := func() watched { return watchlist[r.Index()] }
 					closes := func() []float64 { return w().closes[span.Get()] }
 					change := func() float64 { c := closes(); return (c[len(c)-1]/c[0] - 1) * 100 }
-					tone := func() core.Color { return upDown(change()).Color(cx) }
+					tone := func() core.Color { return upDown(change()).Role() }
 					return core.HStack(
-						core.Style{Gap: 12, Height: core.Pt(watchRow)}.WithBorderBottom(1, ui.ColorLine),
+						core.Style{Gap: 12, Height: core.Pt(watchRow), Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: ui.ColorLine}},
 						core.VStack(
 							core.Style{FlexGrow: 1, Gap: 2},
-							core.Text{ContentFunc: func() string { return w().symbol }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FontFamily: ui.Mono}.WithColor(core.ColorText)},
-							core.Text{ContentFunc: func() string { return w().name }, MaxLines: 1, Style: core.Style{FontSize: 11.5}.WithColor(ui.ColorFaint)},
+							core.Text{ContentFunc: func() string { return w().symbol }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FontFamily: ui.Mono, Color: core.ColorText}},
+							core.Text{ContentFunc: func() string { return w().name }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Color: ui.ColorFaint}},
 						),
 						plot.Plot{
 							Y:                closes,
@@ -870,17 +855,16 @@ func watchlistCard(cx *core.Scope) core.Node {
 							LabelFunc:        func() string { return w().symbol + ", " + watchSpans[span.Get()].name + ": " + pct(change(), 2) },
 							Style:            core.Style{Width: core.Pt(width), Height: core.Pt(28)},
 							Children: []core.Node{
-								plot.Grid{Y: func() []float64 { return closes()[:1] }, StyleFunc: func() core.Style {
-									return core.Style{Stroke: core.PaintColor(colors.Line()), StrokeDash: []core.Points{1, 3}}
-								}},
+								plot.Grid{Y: func() []float64 { return closes()[:1] },
+									Style: core.Style{Stroke: core.PaintColor(ui.ColorLine), StrokeDash: []core.Points{1, 3}}},
 								plot.Area{BackgroundStyleFunc: func() core.Style { return wash(tone(), 0.16) }, HoverDotStyle: hidden},
 								plot.Line{StyleFunc: func() core.Style { return core.Style{Stroke: core.PaintColor(tone()), StrokeWidth: 1.5} }},
 							},
 						},
 						core.VStack(
 							core.Style{Width: core.Pt(72), AlignItems: core.AlignEnd, Gap: 2},
-							core.Text{ContentFunc: func() string { return fixed(w().last, 2) }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums}.WithColor(core.ColorText)},
-							core.Text{ContentFunc: func() string { return pct(change(), 2) }, Style: core.Style{FontSize: 11.5, FontVariant: core.FontTabularNums}, StyleFunc: func() core.Style { return core.Style{}.WithColor(tone()) }},
+							core.Text{ContentFunc: func() string { return fixed(w().last, 2) }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums, Color: core.ColorText}},
+							core.Text{ContentFunc: func() string { return pct(change(), 2) }, Style: core.Style{FontSize: 11.5, FontVariant: core.FontTabularNums}, StyleFunc: func() core.Style { return core.Style{Color: tone()} }},
 						),
 					)
 				}},

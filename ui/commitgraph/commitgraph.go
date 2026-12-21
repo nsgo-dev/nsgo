@@ -134,7 +134,6 @@ type commitRow struct {
 
 // Render implements core.Node.
 func (r commitRow) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	refs := core.NewMemoFunc(cx, func() []Ref { return r.commit().Refs }, slices.Equal[[]Ref])
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
 		commitgraph.Graph{History: r.history, Item: r.item, Color: lineColor,
@@ -150,16 +149,15 @@ func (r commitRow) Render(cx *core.Scope) core.Node {
 				})
 			}},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(120), Gap: 4}, Children: []core.Node{
-				core.Text{ContentFunc: func() string { return r.commit().Subject }, MaxLines: 1, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				core.Text{ContentFunc: func() string { return r.commit().Subject }, MaxLines: 1, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorText},
 					StyleFunc: func() core.Style {
-						s := core.Style{Color: colors.Text()}
 						if r.commit().Head {
-							s.FontWeight = ui.Bold
+							return core.Style{FontWeight: ui.Bold}
 						}
-						return s
+						return core.Style{}
 					}},
 				core.Show{When: func() bool { return r.commit().More }, Then: func(cx *core.Scope) core.Node {
-					return core.Icon{SVGFunc: lucide.CornerDownLeft, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}.WithColor(ui.ColorFaint)}
+					return core.Icon{SVGFunc: lucide.CornerDownLeft, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: ui.ColorFaint}}
 				}},
 			}},
 			core.Show{When: r.wide, Then: func(cx *core.Scope) core.Node { return r.details(cx) },
@@ -185,13 +183,13 @@ func (r commitRow) avatar(cx *core.Scope) core.Node {
 func (r commitRow) details(cx *core.Scope) core.Node {
 	muted := func(fn func() string, width core.Points, style core.Style) core.Node {
 		return core.Text{ContentFunc: fn, MaxLines: 1,
-			Style: core.Style{FontSize: 12, Width: core.Pt(width), FlexShrink: core.NoShrink}.Merge(style).WithColor(core.ColorTextMuted)}
+			Style: core.Style{FontSize: 12, Width: core.Pt(width), FlexShrink: core.NoShrink}.Merge(style).Merge(core.Style{Color: core.ColorTextMuted})}
 	}
 	return core.Group{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Width: core.Pt(140), FlexShrink: core.NoShrink, Gap: 6}, Children: []core.Node{
 			r.avatar(cx),
 			core.Text{ContentFunc: func() string { return r.commit().Author }, MaxLines: 1,
-				Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.WithColor(core.ColorTextMuted)},
+				Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted}},
 		}},
 		muted(func() string { return shortHash(r.commit()) }, 76, core.Style{FontFamily: ui.Mono}),
 		muted(func() string { return commitgraph.FormatDate(cx, r.commit().Date) }, 124, core.Style{TextAlign: core.TextAlignEnd, FontVariant: core.FontTabularNums}),
@@ -232,8 +230,8 @@ func (p refPills) Render(cx *core.Scope) core.Node {
 				return core.Style{BorderColor: border, Background: background}
 			},
 			Children: []core.Node{
-				core.Icon{SVGFunc: refIcon(ref.Kind), Style: core.Style{Width: core.Pt(11), Height: core.Pt(11)}.WithColor(core.ColorText)},
-				core.Text{Content: ref.Name, Style: core.Style{FontSize: 11, FontWeight: weight}.WithColor(core.ColorText)},
+				core.Icon{SVGFunc: refIcon(ref.Kind), Style: core.Style{Width: core.Pt(11), Height: core.Pt(11), Color: core.ColorText}},
+				core.Text{Content: ref.Name, Style: core.Style{FontSize: 11, FontWeight: weight, Color: core.ColorText}},
 			}}
 	}
 	return core.View{Children: pills, Style: core.Style{Direction: core.Row, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(320), Gap: 4, Overflow: core.Hidden}}

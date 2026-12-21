@@ -124,3 +124,61 @@ func TestRenderDrawingEnablesCanvasAndFiltersAccess(t *testing.T) {
 		t.Errorf("allowed URI was dropped: %v", img)
 	}
 }
+
+func TestRenderDrawingResolvesSemanticColorsUntracked(t *testing.T) {
+	custom := DefaultTheme()
+	custom.Dark.Accent = RGB(0x12aa99)
+	custom.Dark.SetColor("inset", RGB(0x334455))
+	var subCx *Scope
+	effectRuns := 0
+	var trigger *Signal[int]
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		trigger = NewSignal(cx, 0)
+		return Func(func(cx *Scope) Node {
+			subCx = cx
+			cx.SetTheme(custom)
+			cx.SetSubtreeAppearance(AppearanceDark)
+			cx.Effect(func() {
+				_ = trigger.Get()
+				effectRuns++
+				d := &Drawing{}
+				d.SetFillColor(ColorAccent).SetStrokeColor(ThemeColor("inset")).SetShadow(CurrentColor.Faded(0.5), 0, 1, 2)
+				cx.RenderDrawing(d, Size{Width: 10, Height: 10}, 1, func(image.Image, error) {})
+			})
+			return View{}
+		})
+	})
+	h.commit()
+	h.drain()
+	h.tree.SetEnvironment(Environment{CanRenderDrawings: true})
+	trigger.Set(1)
+	h.drain()
+	b := h.commit()
+	item := command(b, driver.ItemRenderDrawing)
+	if item == nil || item.RenderDrawing() == nil {
+		t.Fatal("missing ItemRenderDrawing")
+	}
+	dr := item.RenderDrawing().Drawing
+	if driver.DrawingHasDeferredColors(dr) {
+		t.Fatal("ItemRenderDrawing still has deferred colors")
+	}
+	if dr.Ops[0].Color != custom.Dark.Accent {
+		t.Errorf("fill = %#x, want %#x", dr.Ops[0].Color, custom.Dark.Accent)
+	}
+	if inset, _ := custom.Dark.Color("inset"); dr.Ops[1].Color != inset {
+		t.Errorf("stroke = %#x, want %#x", dr.Ops[1].Color, inset)
+	}
+	if want := custom.Dark.Text.Faded(0.5); dr.Ops[2].Color != want {
+		t.Errorf("shadow = %#x, want %#x", dr.Ops[2].Color, want)
+	}
+	// Changing theme must NOT re-trigger the effect that called RenderDrawing.
+	before := effectRuns
+	other := DefaultTheme()
+	other.Dark.Accent = RGB(0xabcdef)
+	subCx.SetTheme(other)
+	h.commit()
+	h.drain()
+	if effectRuns != before {
+		t.Fatalf("RenderDrawing subscribed enclosing effect to theme changes: runs %d -> %d", before, effectRuns)
+	}
+}

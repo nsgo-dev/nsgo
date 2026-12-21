@@ -44,8 +44,7 @@ func filledStar() *core.SVG {
 }
 
 // Render implements core.Node.
-func (r Rating) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
+func (r Rating) Render(_ *core.Scope) core.Node {
 	const size = iconSize + 3
 	var value func() float64
 	if r.Value != nil {
@@ -57,20 +56,18 @@ func (r Rating) Render(cx *core.Scope) core.Node {
 	if r.ValueText != nil {
 		valueText = func(v float64) string { return r.ValueText(int(v)) }
 	}
+	style := core.Style{AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, CornerRadius: RadiusSmall,
+		Disabled: &core.Style{Opacity: core.Alpha(0.45)}}
+	if !r.Readonly {
+		style.FocusVisible = FocusRing(2)
+	}
 	return base.Rating{Value: value, Max: r.Max, Readonly: r.Readonly, Disabled: r.Disabled, ValueText: valueText, Label: r.Label, TestID: r.TestID,
 		OnChange: func(v float64) {
 			if r.OnChange != nil {
 				r.OnChange(int(v))
 			}
 		},
-		Style: core.Style{AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, CornerRadius: RadiusSmall,
-			Disabled: &core.Style{Opacity: core.Alpha(0.45)}}.Merge(r.Style),
-		StyleFunc: func() core.Style {
-			if r.Readonly {
-				return core.Style{}
-			}
-			return core.Style{FocusVisible: FocusRing(cx, 2)}
-		},
+		Style:     style.Merge(r.Style),
 		StarStyle: core.Style{Padding: core.All(2)},
 		Star: func(_ int, fill func() float64) core.Node {
 			return core.Icon{SVGFunc: func() *core.SVG {
@@ -81,9 +78,9 @@ func (r Rating) Render(cx *core.Scope) core.Node {
 			}, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)},
 				StyleFunc: func() core.Style {
 					if fill() > 0 {
-						return core.Style{Color: colors.Warn()}
+						return core.Style{Color: core.ColorWarning}
 					}
-					return core.Style{Color: colors.Faint()}
+					return core.Style{Color: ColorFaint}
 				}}
 		}}
 }

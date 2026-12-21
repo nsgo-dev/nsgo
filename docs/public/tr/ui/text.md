@@ -8,8 +8,8 @@ order: 42
 `core.Text` bir satır veya paragraf metin çizer; `core.Format` sinyalleri ve alıcıları `ContentFunc` için biçimlendirir ve anlamsal renkler temayı izler.
 
 ```go preview=text/basic
-core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
-core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold, Color: core.ColorText}}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}}
 ```
 
 `core.Text` ayrıca `MaxLines`, `EllipsizeMode` ve `Spans` alır:

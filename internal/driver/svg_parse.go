@@ -778,7 +778,7 @@ func svgAlpha(c Color, alpha float32) Color {
 		return c
 	}
 	a := float32(c&0xff) * alpha
-	return c&^0xff | Color(uint32(a+0.5))
+	return Color(uint32(c)&^0xff | uint32(a+0.5))
 }
 
 func (p *svgParser) op(o DrawOp) { p.ops = append(p.ops, o) }

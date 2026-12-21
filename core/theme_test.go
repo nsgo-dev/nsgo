@@ -18,7 +18,7 @@ func TestDefaultTextColorFollowsPalette(t *testing.T) {
 		explicit = NewSignal(cx, RGB(0x345678))
 		pair := func(prefix string) Node {
 			return View{Style: Style{Direction: Row}, Children: []Node{
-				Text{TestID: prefix + "text", Content: "text", Spans: []Span{{Content: "span"}}, Style: Style{DeferredColors: &DeferredColors{Background: CurrentColor}}},
+				Text{TestID: prefix + "text", Content: "text", Spans: []Span{{Content: "span"}}, Style: Style{Background: CurrentColor}},
 				Icon{TestID: prefix + "icon", SVG: svg},
 				Input{TestID: prefix + "input", Value: func() string { return "input" }},
 			}}

@@ -234,8 +234,8 @@ func mapRGB(c Color, f func(colorspace.RGB) colorspace.RGB) Color {
 		return 0
 	}
 	rgb := f(colorRGB(c))
-	channel := func(v float64) Color { return Color(math.Round(min(max(v, 0), 1) * 255)) }
-	return channel(rgb[0])<<24 | channel(rgb[1])<<16 | channel(rgb[2])<<8 | c&0xff
+	channel := func(v float64) uint32 { return uint32(math.Round(min(max(v, 0), 1) * 255)) }
+	return Color(channel(rgb[0])<<24 | channel(rgb[1])<<16 | channel(rgb[2])<<8 | uint32(c)&0xff)
 }
 
 func colorRGB(c Color) colorspace.RGB {

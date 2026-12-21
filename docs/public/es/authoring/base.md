@@ -17,9 +17,9 @@ Los controles toman `Invalid` para seguir una señal de validación, con estilo 
 base.Button{
 	Label:   "Save",
 	OnPress: func(core.PressEvent) { save() },
-	Style: core.Style{Padding: core.Symmetric(8, 14), CornerRadius: 8, AlignSelf: core.AlignStart,
-		Active: &core.Style{Opacity: core.Alpha(0.85)}}.WithBg(core.ColorAccent),
-	Children: []core.Node{core.Text{Content: "Save", Style: core.Style{}.WithColor(core.ColorAccentText)}},
+	Style: core.Style{Background: core.ColorAccent, Padding: core.Symmetric(8, 14), CornerRadius: 8, AlignSelf: core.AlignStart,
+		Active: &core.Style{Opacity: core.Alpha(0.85)}},
+	Children: []core.Node{core.Text{Content: "Save", Style: core.Style{Color: core.ColorAccentText}}},
 }
 ```
 
@@ -123,7 +123,7 @@ Los elementos con el mismo `Group` comparten encabezado; `SearchField` añade b�
 `base.Tabs` contiene `base.Tab` y dibuja el indicador desde `IndicatorStyle`:
 
 ```go
-base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2)}.WithBg(core.ColorAccent), Children: []core.Node{
+base.Tabs{Label: "Sections", IndicatorStyle: core.Style{Height: core.Pt(2), Background: core.ColorAccent}, Children: []core.Node{
 	base.Tab{Label: "Overview", Selected: func() bool { return section.Get() == "overview" },
 		OnPress: func(core.PressEvent) { section.Set("overview") }, Children: []core.Node{core.Text{Content: "Overview"}}},
 	base.Tab{Label: "Activity", Selected: func() bool { return section.Get() == "activity" },

@@ -499,14 +499,14 @@ func TestCommandFilterRecyclesRowsWithoutWarning(t *testing.T) {
 					item.Leading = core.Text{Content: "★"}
 					item.Trailing = Badge{Text: fmt.Sprintf("Tag %02d", i)}
 				case 1:
-					item.Leading = core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)}
+					item.Leading = core.Icon{SVGFunc: lucide.Check, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}}
 					item.Trailing = core.Text{Content: fmt.Sprintf("#%02d", i)}
 				case 2:
 					item.Leading = core.View{TestID: fmt.Sprintf("dot-%02d", i), Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4, Background: colors.Accent()}}
-					item.Trailing = core.Icon{SVGFunc: lucide.ArrowRight, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)}
+					item.Trailing = core.Icon{SVGFunc: lucide.ArrowRight, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}}
 				default:
 					// Keeps Icon visible (Leading == nil) with a text trailing label.
-					item.Trailing = core.Text{Content: fmt.Sprintf("End %02d", i), Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)}
+					item.Trailing = core.Text{Content: fmt.Sprintf("End %02d", i), Style: core.Style{FontSize: 11, Color: core.ColorTextMuted}}
 				}
 				items = append(items, item)
 			}

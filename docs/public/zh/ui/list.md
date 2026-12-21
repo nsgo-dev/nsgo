@@ -63,10 +63,10 @@ ui.List{
 ui.ListRow{
 	Icon:             lucide.Folder,
 	Title:            task.Title,
-	Trailing:         core.Text{Content: task.Age, Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
+	Trailing:         core.Text{Content: task.Age, Style: core.Style{FontSize: 11, Color: core.ColorTextMuted}},
 	SubtitleIcon:     lucide.GitBranch,
 	Subtitle:         task.Branch,
-	SubtitleTrailing: core.Text{Content: task.Status, Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
+	SubtitleTrailing: core.Text{Content: task.Status, Style: core.Style{FontSize: 11, Color: core.ColorTextMuted}},
 	Dimmed:           task.Done.Get,
 }
 ```

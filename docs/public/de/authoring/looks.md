@@ -9,7 +9,7 @@ Eine gestylte Komponente umschließt eine ungestylte, in einem eigenen Paket wie
 
 ## Farben aus dem Theme
 
-Lies Farben in einer `StyleFunc`, die erneut läuft, wenn sich Theme oder Erscheinungsbild ändern. Codiere nie eine Farbe fest: Sie bricht im Dunkelmodus.
+Setze semantische Theme-Farben (`core.ColorAccent`, `ui.ColorInset`, `core.ThemeColor`, kombiniert mit `ui.Alpha` oder `ui.Mix`) direkt auf `core.Style`, damit Views Theme- und Erscheinungsbildwechseln folgen; nutze `cx.ResolveColor`, `ui.ColorsOf(cx)` oder `ui.FinOf(cx)` nur für signalgesteuerte `StyleFunc`, Oberflächen-Finishes oder `Canvas.Draw`. Codiere nie eine Farbe fest: Sie bricht im Dunkelmodus.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -25,16 +25,16 @@ func (t Toggle) Render(*core.Scope) core.Node {
 		Class: "flex-row items-center gap-2 rounded-full px-3 py-1",
 		StyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccent)
+				return core.Style{Background: core.ColorAccent}
 			}
-			return core.Style{}.WithBg(ui.ColorInset)
+			return core.Style{Background: ui.ColorInset}
 		},
 		DotClass: "size-2 rounded-full",
 		DotStyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccentText)
+				return core.Style{Background: core.ColorAccentText}
 			}
-			return core.Style{}.WithBg(ui.ColorFaint)
+			return core.Style{Background: ui.ColorFaint}
 		},
 		Children: []core.Node{core.Text{Content: t.Label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}}},
 	}
@@ -52,7 +52,7 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-Lies sie mit `cx.Palette().Color("chip")`, das sagt, ob das Theme sie hat, damit du auf eine Rolle zurückfallen kannst.
+Referenziere sie semantisch mit `core.ThemeColor("chip")` oder lies sie direkt mit `cx.Palette().Color("chip")`, das sagt, ob das Theme sie hat, damit du auf eine Rolle zurückfallen kannst.
 
 ## Varianten
 

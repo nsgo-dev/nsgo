@@ -89,7 +89,7 @@ core.VStack(core.Style{Gap: 4},
 				err.Set("")
 			}
 		}},
-	core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12}.WithColor(core.ColorDanger)},
+	core.Text{ContentFunc: err.Get, Style: core.Style{FontSize: 12, Color: core.ColorDanger}},
 )
 ```
 

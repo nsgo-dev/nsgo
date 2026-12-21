@@ -35,11 +35,6 @@ type ProgressRing struct {
 
 // Render implements core.Node.
 func (p ProgressRing) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
-	tint := p.Tint
-	if tint == nil {
-		tint = colors.Accent
-	}
 	size := p.Size
 	if size <= 0 {
 		size = ringSize
@@ -64,7 +59,6 @@ func (p ProgressRing) Render(cx *core.Scope) core.Node {
 			core.Stops(0, turnTo)...), nil)
 	}
 	draw := func(d *core.Drawing, s core.Size) {
-		c := colors.Now()
 		dia := float32(min(s.Width, s.Height))
 		if dia <= 0 {
 			return
@@ -77,7 +71,12 @@ func (p ProgressRing) Render(cx *core.Scope) core.Node {
 		r := (dia - width) / 2
 		x, y := float32(s.Width)/2, float32(s.Height)/2
 		d.SetLineWidth(width).SetLineCap(core.CapRound)
-		arc, track := tint(), c.Line
+		arc := core.ColorAccent
+		if p.Tint != nil {
+			arc = p.Tint()
+		}
+		arc = cx.ResolveColor(arc)
+		track := cx.ResolveColor(ColorLine)
 		if p.Tint != nil {
 			// A track of the tint's own, as the theme's line can vanish on what the tint is chosen for.
 			track = Alpha(arc, 0.25)
@@ -96,16 +95,20 @@ func (p ProgressRing) Render(cx *core.Scope) core.Node {
 		}
 		d.BeginPath().Arc(x, y, r, start, end, p.CounterClockwise).SetStrokeColor(arc).Stroke()
 	}
+	var styleFunc func() core.Style
+	if p.Indeterminate != nil {
+		styleFunc = func() core.Style {
+			if !p.Indeterminate() {
+				return core.Style{}
+			}
+			return core.Style{Animated: &core.AnimatedStyle{Rotate: turn}}
+		}
+	}
 	// The ring is drawn; base's bar is its semantics.
 	return base.Progress{TestID: p.TestID, Label: p.Label, LabelFunc: p.LabelFunc, Value: value, Indeterminate: p.Indeterminate,
 		ValueText:  func(v float32) string { return fmt.Sprintf("%d%%", int(v+0.5)) },
 		TrackStyle: core.Style{Display: core.DisplayNone},
 		Style:      core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink}.Merge(p.Style),
-		StyleFunc: func() core.Style {
-			if !is(p.Indeterminate) {
-				return core.Style{}
-			}
-			return core.Style{Animated: &core.AnimatedStyle{Rotate: turn}}
-		},
-		Children: []core.Node{core.Canvas{Draw: draw, Style: core.Style{FlexGrow: 1}}}}
+		StyleFunc:  styleFunc,
+		Children:   []core.Node{core.Canvas{Draw: draw, Style: core.Style{FlexGrow: 1}}}}
 }

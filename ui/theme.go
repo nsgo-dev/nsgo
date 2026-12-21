@@ -16,7 +16,7 @@ type Colors struct{ cx *core.Scope }
 // ColorsOf is ui's colors where cx is.
 func ColorsOf(cx *core.Scope) Colors { return Colors{cx} }
 
-// Pass these semantic colors from core.DefaultTheme's Palette.Colors to Style.WithBg, Style.WithColor or Style.WithBorder to follow theme changes without StyleFunc closures.
+// Pass these semantic colors from core.DefaultTheme's Palette.Colors directly to core.Style color fields (Background, Color, BorderColor, etc.) to follow theme changes without StyleFunc closures.
 var (
 	ColorInset       = core.ThemeColor("inset")
 	ColorRaised      = core.ThemeColor("raised")
@@ -227,19 +227,10 @@ func (f Fins) floating(fin Finish) Finish {
 }
 
 // Alpha returns c at opacity a.
-func Alpha(c core.Color, a float32) core.Color {
-	r, g, b, _ := c.Components()
-	return core.RGBA(uint32(r*255+0.5)<<16|uint32(g*255+0.5)<<8|uint32(b*255+0.5), a)
-}
+func Alpha(c core.Color, a float32) core.Color { return c.WithAlpha(a) }
 
 // Mix is a mixed with b by t, from 0 (a) to 1 (b), alpha included.
-func Mix(a, b core.Color, t float32) core.Color {
-	ar, ag, ab, aa := a.Components()
-	br, bg, bb, ba := b.Components()
-	f := float64(t)
-	m := func(x, y float64) uint32 { return uint32((x+(y-x)*f)*255 + 0.5) }
-	return core.RGBA(m(ar, br)<<16|m(ag, bg)<<8|m(ab, bb), float32(aa+(ba-aa)*f))
-}
+func Mix(a, b core.Color, t float32) core.Color { return a.Mix(b, t) }
 
 // Finish is a surface's light and depth: a gradient over its color, its
 // shadows, a rim and, for glass, a blur and optional system material of
@@ -346,15 +337,13 @@ func Lerp(v core.AnimatedNode, from, to float64) core.AnimatedNode {
 }
 
 // Hovered is a pressable under the pointer: a whisper of the text color
-// over its surface, quieter than pressed and than selected. Like the rest
-// of a style, read it in a StyleFunc.
-func Hovered(cx *core.Scope) *core.Style {
-	return &core.Style{Background: Alpha(ColorsOf(cx).Text(), 0.05)}
+// over its surface, quieter than pressed and than selected.
+func Hovered() *core.Style {
+	return &core.Style{Background: core.ColorText.Faded(0.05)}
 }
 
 // FocusRing is the keyboard focus, for a FocusVisible style: a 2-point ring of info inside the
-// view's edge (offset 2 puts it outside, around a filled button), read in
-// a StyleFunc.
-func FocusRing(cx *core.Scope, offset core.Points) *core.Style {
-	return &core.Style{OutlineWidth: 2, OutlineColor: ColorsOf(cx).Info(), OutlineOffset: offset}
+// view's edge (offset 2 puts it outside, around a filled button).
+func FocusRing(offset core.Points) *core.Style {
+	return &core.Style{OutlineWidth: 2, OutlineColor: ColorInfo, OutlineOffset: offset}
 }

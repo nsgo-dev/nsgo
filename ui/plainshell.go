@@ -23,11 +23,10 @@ type PlainShell struct {
 // Render implements core.Node.
 func (p PlainShell) Render(cx *core.Scope) core.Node {
 	hideTitleBar(cx)
-	colors := ColorsOf(cx)
 	lead := p.Leading
 	if lead == nil && p.Title != "" {
 		lead = []core.Node{core.Text{Content: p.Title, MaxLines: 1, Role: core.RoleHeader,
-			Style: TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1)}).WithColor(core.ColorText)}}
+			Style: TypeLabel.Merge(core.Style{FlexShrink: core.Shrink(1), Color: core.ColorText})}}
 	}
 	head := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, FlexGrow: 1,
 		FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pct(100), Overflow: core.Hidden}, Children: lead}}
@@ -36,21 +35,21 @@ func (p PlainShell) Render(cx *core.Scope) core.Node {
 		if desktop.ShowsMaterial(cx) {
 			return 0
 		}
-		return colors.Background()
+		return core.ColorBackground
 	}
 	fill := page
 	if p.BehindHeader {
 		fill = func() core.Color { return 0 }
 	}
 	bar := shellHeader(cx, "shell-header", func() core.Points { return controlsEnd(cx) }, true, fill, head)
-	body := core.View{Style: FillRest.WithBg(core.ColorBackground), Children: p.Content}
+	body := core.View{Style: FillRest.Merge(core.Style{Background: core.ColorBackground}), Children: p.Content}
 	children := []core.Node{bar, body}
 	if p.BehindHeader {
 		bar = core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0)},
 			Children: []core.Node{bar}}
 		children = []core.Node{body, bar}
 	}
-	return core.View{TestID: p.TestID, Style: FillRest, StyleFunc: func() core.Style {
-		return core.Style{Background: page(), Color: colors.Text()}
+	return core.View{TestID: p.TestID, Style: FillRest.Merge(core.Style{Color: core.ColorText}), StyleFunc: func() core.Style {
+		return core.Style{Background: page()}
 	}, Children: children}
 }

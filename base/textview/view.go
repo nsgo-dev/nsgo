@@ -2025,7 +2025,7 @@ func (r *renderer) spoiler(out []core.Span, s Spoiler, c inlineContext, keep *ke
 						if b := bar(); b != 0 {
 							st.Background = b
 						} else if partClass == "" {
-							st.DeferredColors = &core.DeferredColors{Background: core.CurrentColor}
+							st.Background = core.CurrentColor
 						}
 						return st
 					},
@@ -2047,12 +2047,11 @@ func (r *renderer) spoiler(out []core.Span, s Spoiler, c inlineContext, keep *ke
 			}
 			st.TextDecoration, st.TextDecorationColor = core.TextDecorationNone, 0
 			if b := bar(); b != 0 {
-				st.Color, st.Background, st.DeferredColors = core.SetColor(b.Faded(0)), b, nil
+				st.Color, st.Background = core.SetColor(b.Faded(0)), b
 			} else if partClass != "" {
-				st.Color, st.Background, st.DeferredColors = core.Transparent, 0, nil
+				st.Color, st.Background = core.Transparent, 0
 			} else {
-				st.Color, st.Background = 0, 0
-				st.DeferredColors = &core.DeferredColors{Background: core.CurrentColor}
+				st.Color, st.Background = 0, core.CurrentColor
 			}
 			return st
 		}

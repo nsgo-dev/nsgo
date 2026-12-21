@@ -10,12 +10,17 @@ order: 22
 `core.Style` guarda el diseño, la apariencia y el texto de una caja en un valor de Go. Los campos sin establecer quedan sin establecer, así que los estilos se combinan: `Merge` toma solo lo que establece el estilo posterior, y los hijos heredan los campos de texto.
 
 ```go
-card := core.Style{CornerRadius: 12, Padding: core.All(16), Gap: 12}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder)
+card := core.Style{
+	Background:   core.ColorSurface,
+	CornerRadius: 12,
+	Padding:      core.All(16),
+	Gap:          12,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+}
 ```
 
-- **Colores**: `core.RGB`, `core.RGBA`, `core.ParseColor`; `core.Transparent` borra uno.
+- **Colores**: `core.RGB`, `core.RGBA`, `core.ParseColor` (incluidos `currentColor` y `color-mix()`), `core.CurrentColor`; `core.Transparent` borra uno.
 - **Formas**: esquinas, bordes, contornos, sombras y degradados, como en CSS. `BorderCurveContinuous` redondea las esquinas como iOS.
 - **Efectos**: filtros, máscaras, modos de fusión, transformaciones 3D y transiciones.
 - **Fondos**: `BackdropFilters` desenfoca lo que hay detrás de una vista. `GlassEffect` dibuja Liquid Glass en macOS e iOS 26, y una imitación en otros sitios.
@@ -82,22 +87,27 @@ cx.SetTheme(theme)
 
 ## Colores en componentes
 
-Pasa colores semánticos a los ayudantes de `Style` (`WithBg`, `WithColor`, `WithBorder`, `WithBorderColor`, `WithHover`, `WithActive`, `WithSelected`, `WithFocusVisible`) para que las vistas sigan los cambios de tema y apariencia sin `StyleFunc`:
+Los colores semánticos del tema (`core.Color*`, `ui.Color*`, `core.ThemeColor`) son valores `core.Color` que se colocan directamente en los campos de `Style` (`Background`, `Color`, `BorderColor`, `Hover`, etc.), para que las vistas sigan los cambios de tema y apariencia sin `StyleFunc`:
 
 ```go
-row := core.Style{Gap: 12, Padding: core.Symmetric(12, 16), CornerRadius: 8}.
-	WithBg(core.ColorSurface).
-	WithBorder(1, core.ColorBorder).
-	WithHover(core.Style{}.WithBg(core.ColorSurfaceHover))
+row := core.Style{
+	Gap:          12,
+	Padding:      core.Symmetric(12, 16),
+	CornerRadius: 8,
+	Background:   core.ColorSurface,
+	BorderWidth:  1,
+	BorderColor:  core.ColorBorder,
+	Hover:        &core.Style{Background: core.ColorSurfaceHover},
+}
 
 core.HStack(row,
-	core.Text{Content: "Hello", Style: core.Style{FontSize: 15}.WithColor(core.ColorText)},
+	core.Text{Content: "Hello", Style: core.Style{FontSize: 15, Color: core.ColorText}},
 )
 ```
 
-- `core.Color*` (`ColorBackground`, `ColorSurface`, `ColorText`, `ColorTextMuted`, `ColorBorder`, `ColorAccent`, `ColorDanger` y otros) y `ui.Color*` (`ColorInset`, `ColorRaised`, `ColorLine`, `ColorFaint`, `ColorCode` y otros) se resuelven desde la paleta del ámbito al confirmar y siguen temas claros, oscuros y personalizados sin `StyleFunc`.
-- `core.ThemeColor("card")` busca cualquier token de `Palette.Colors` (incluidos nombres de shadcn/ui), y `.Faded(0.15)` escala el alfa de un color.
-- Para mezclas dinámicas o colores guiados por señales, lee `ui.ColorsOf(cx)` (y `ui.TintsOf(cx)`) dentro de `StyleFunc`.
+- `core.Color*` (`ColorBackground`, `ColorSurface`, `ColorText`, `ColorTextMuted`, `ColorBorder`, `ColorAccent`, `ColorDanger` y otros) y `ui.Color*` (`ColorInset`, `ColorRaised`, `ColorLine`, `ColorFaint`, `ColorCode` y otros) son valores `core.Color` asignados directamente en campos de `Style`, resueltos desde la paleta del ámbito al confirmar en temas claros, oscuros y personalizados sin `StyleFunc`.
+- `core.ThemeColor("card")` devuelve un `core.Color` para cualquier token de `Palette.Colors` (incluidos nombres de shadcn/ui), y `.Faded(0.15)`, `.WithAlpha`, `.Mix` (`ui.Mix`) y `.Over` se componen directamente sobre colores semánticos.
+- Para colores guiados por señales o dibujo en lienzo, resuelve roles con `cx.ResolveColor` o lee `ui.ColorsOf(cx)` (y `ui.TintsOf(cx)`) dentro de `StyleFunc` o `Canvas.Draw`.
 
 ## Cursores
 

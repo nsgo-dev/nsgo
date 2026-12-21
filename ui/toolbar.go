@@ -18,13 +18,9 @@ type Toolbar struct {
 }
 
 // Render implements core.Node.
-func (t Toolbar) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
+func (t Toolbar) Render(_ *core.Scope) core.Node {
 	return base.Toolbar{Axis: t.Axis, Disabled: t.Disabled, Label: t.Label, TestID: t.TestID, Children: t.Children,
-		Style: core.Style{AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, Gap: 2, Padding: core.All(2), CornerRadius: RadiusControl + 2},
-		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Inset()}.Merge(t.Style)
-		}}
+		Style: core.Style{AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, Gap: 2, Padding: core.All(2), CornerRadius: RadiusControl + 2, Background: ColorInset}.Merge(t.Style)}
 }
 
 // ToolbarGroup is a run of related items in a Toolbar, read as one unit.
@@ -49,5 +45,5 @@ type ToolbarSeparator struct {
 // Render implements core.Node.
 func (t ToolbarSeparator) Render(*core.Scope) core.Node {
 	return base.ToolbarSeparator{TestID: t.TestID,
-		Style: core.Style{Width: core.Pt(1), Height: core.Pt(16), Margin: core.Symmetric(0, 4)}.WithBg(ColorLine)}
+		Style: core.Style{Width: core.Pt(1), Height: core.Pt(16), Margin: core.Symmetric(0, 4), Background: ColorLine}}
 }

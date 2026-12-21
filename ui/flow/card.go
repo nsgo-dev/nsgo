@@ -37,8 +37,7 @@ type Card struct {
 var cardSmall = core.Style{FontSize: 11, LineHeight: 15}
 
 // Render implements core.Node.
-func (c Card) Render(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
+func (c Card) Render(_ *core.Scope) core.Node {
 	width := c.Width
 	if width <= 0 {
 		width = 240
@@ -48,10 +47,10 @@ func (c Card) Render(cx *core.Scope) core.Node {
 		var lines core.Group
 		if c.Title != "" {
 			lines = append(lines, core.Text{Content: c.Title, MaxLines: 1,
-				Style: ui.TypeBody.Merge(core.Style{FontWeight: ui.Semibold}).WithColor(core.ColorText)})
+				Style: ui.TypeBody.Merge(core.Style{FontWeight: ui.Semibold, Color: core.ColorText})})
 		}
 		if c.Description != "" {
-			lines = append(lines, core.Text{Content: c.Description, MaxLines: 1, Style: cardSmall.WithColor(core.ColorTextMuted)})
+			lines = append(lines, core.Text{Content: c.Description, MaxLines: 1, Style: cardSmall.Merge(core.Style{Color: core.ColorTextMuted})})
 		}
 		body = lines
 	}
@@ -76,17 +75,15 @@ func (c Card) Render(cx *core.Scope) core.Node {
 		rows = append(rows, core.View{Style: core.Style{Direction: core.Row, Gap: 10}, Children: main})
 	}
 	if c.Footer != nil {
-		rows = append(rows, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}.Merge(cardSmall).WithColor(core.ColorTextMuted),
+		rows = append(rows, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Color: core.ColorTextMuted}.Merge(cardSmall),
 			Children: []core.Node{c.Footer}})
 	}
-	return core.View{Style: core.Style{Width: core.Pt(width), Padding: core.All(12), Gap: 10, CornerRadius: CardRadius, BorderWidth: 1},
-		StyleFunc: func() core.Style {
-			border := colors.Border().Faded(.7)
-			if c.Variant == CardAccent {
-				border = colors.Accent().Faded(.6)
-			}
-			return core.Style{Background: colors.Surface(), BorderColor: border,
-				Shadows: []core.BoxShadow{ui.Shadow(0, 2, 12, 0, ui.Black(.05))}}
-		},
+	border := core.ColorBorder.Faded(.7)
+	if c.Variant == CardAccent {
+		border = core.ColorAccent.Faded(.6)
+	}
+	return core.View{Style: core.Style{Width: core.Pt(width), Padding: core.All(12), Gap: 10, CornerRadius: CardRadius, BorderWidth: 1,
+		Background: core.ColorSurface, BorderColor: border,
+		Shadows: []core.BoxShadow{ui.Shadow(0, 2, 12, 0, ui.Black(.05))}},
 		Children: rows}
 }

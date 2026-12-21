@@ -57,7 +57,7 @@ func start(t *testing.T, e core.Environment, content func(cx *core.Scope) core.N
 		SetAdapt(cx, Adapt{Touch: TouchAuto, Compact: CompactAuto})
 		colors := ColorsOf(cx)
 		shown = core.Untracked(cx, colors.Now)
-		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 12}.WithBg(core.ColorBackground),
+		return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(16), Gap: 12, Background: core.ColorBackground},
 			Children: []core.Node{core.Func(content)}}
 	}, append([]nsgotest.Option{size(e), nsgotest.Environment(e)}, opts...)...)
 	return app, shown

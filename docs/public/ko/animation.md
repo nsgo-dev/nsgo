@@ -13,10 +13,12 @@ order: 30
 
 ```go
 core.View{Style: core.Style{
+	Background:   core.ColorSurface,
 	CornerRadius: 12,
 	Transition:   core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionBackground | core.TransitionTransform},
 	Transform:    core.Transform{Scale: 1},
-}.WithBg(core.ColorSurface).WithHover(core.Style{Transform: core.Transform{Scale: 1.02}}.WithBg(core.ColorSurfaceHover))}
+	Hover:        &core.Style{Background: core.ColorSurfaceHover, Transform: core.Transform{Scale: 1.02}},
+}}
 ```
 
 `Properties`로 움직일 것을 정하며, 0은 크기와 위치를 뺀 전부입니다.

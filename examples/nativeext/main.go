@@ -144,57 +144,53 @@ func AppRoot(manifestPath string, onHost func(*nativeext.Host, *nativeext.Extens
 			result.Set("Command unavailable")
 		}
 
-		return core.View{
-			Style: core.Style{Padding: core.All(24), Gap: 16},
-			Children: []core.Node{
-				core.Text{TestID: "status", ContentFunc: statusText.Get},
-				core.Text{TestID: "note", ContentFunc: note.Get},
-				core.Text{TestID: "result", ContentFunc: result.Get},
-				core.View{
-					Style: core.Style{Direction: core.Row, Gap: 8},
-					Children: []core.Node{
-						ui.Button{
-							TestID: "toggle-ext",
-							TextFunc: func() string {
-								if active.Get() {
-									return "Deactivate"
-								}
-								return "Activate"
-							},
-							OnPress: func() {
-								if ext == nil {
-									return
-								}
-								if active.Get() {
-									_ = ext.Deactivate()
-								} else {
-									_ = ext.Activate()
-								}
-								updateStatus()
-							},
-						},
+		return core.VStack(
+			core.Style{Padding: core.All(24), Gap: 16},
+			core.Text{TestID: "status", ContentFunc: statusText.Get},
+			core.Text{TestID: "note", ContentFunc: note.Get},
+			core.Text{TestID: "result", ContentFunc: result.Get},
+			core.HStack(
+				core.Style{Gap: 8, AlignItems: core.AlignStretch},
+				ui.Button{
+					TestID: "toggle-ext",
+					TextFunc: func() string {
+						if active.Get() {
+							return "Deactivate"
+						}
+						return "Activate"
+					},
+					OnPress: func() {
+						if ext == nil {
+							return
+						}
+						if active.Get() {
+							_ = ext.Deactivate()
+						} else {
+							_ = ext.Activate()
+						}
+						updateStatus()
 					},
 				},
-				core.Each(panels.Get, func(p panelContribution) string { return p.ID },
-					func(_ *core.Scope, item func() panelContribution, _ func() int) core.Node {
-						p := item()
-						return core.View{
-							TestID: "panel-" + p.ID,
-							Style:  core.Style{Padding: core.All(12), Gap: 8},
-							Children: []core.Node{
-								core.Text{TestID: "panel-title-" + p.ID, Content: p.Title},
-								core.Text{Content: p.Description},
-								ui.Button{
-									TestID:  "panel-action-" + p.ID,
-									Text:    p.ActionLabel,
-									OnPress: func() { runCommand(p.CommandID) },
-								},
+			),
+			core.Each(panels.Get, func(p panelContribution) string { return p.ID },
+				func(_ *core.Scope, item func() panelContribution, _ func() int) core.Node {
+					p := item()
+					return core.View{
+						TestID: "panel-" + p.ID,
+						Style:  core.Style{Padding: core.All(12), Gap: 8},
+						Children: []core.Node{
+							core.Text{TestID: "panel-title-" + p.ID, Content: p.Title},
+							core.Text{Content: p.Description},
+							ui.Button{
+								TestID:  "panel-action-" + p.ID,
+								Text:    p.ActionLabel,
+								OnPress: func() { runCommand(p.CommandID) },
 							},
-						}
-					},
-				),
-			},
-		}
+						},
+					}
+				},
+			),
+		)
 	}
 }
 

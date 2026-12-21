@@ -56,7 +56,7 @@ func (d Diagram) Render(cx *core.Scope) core.Node {
 		if text == "" {
 			text = "—"
 		}
-		empty = core.Text{Content: text, Style: ui.TypeBody.WithColor(core.ColorTextMuted)}
+		empty = core.Text{Content: text, Style: ui.TypeBody.Merge(core.Style{Color: core.ColorTextMuted})}
 	}
 	return baseflow.View{Data: d.Data, Direction: d.Direction, NodeGap: d.NodeGap, RankGap: d.RankGap,
 		Selected: d.Selected, OnSelect: d.OnSelect, OnOpen: d.OnOpen, State: d.State, Camera: d.Camera, Origin: d.Origin, Empty: empty,
@@ -65,12 +65,8 @@ func (d Diagram) Render(cx *core.Scope) core.Node {
 			return baseflow.Look{Line: ui.Mix(colors.Muted(), colors.Background(), .45), Emphasis: colors.Accent().Faded(.85),
 				Label: colors.Muted(), LabelBackground: colors.Background(), LabelBorder: colors.Border().Faded(.7)}
 		},
-		NodeStyleFunc: func() core.Style {
-			return core.Style{CornerRadius: CardRadius, FocusVisible: ui.FocusRing(cx, 2)}
-		},
-		RingStyleFunc: func() core.Style {
-			return core.Style{BorderWidth: 2, BorderColor: colors.Accent().Faded(.7), CornerRadius: CardRadius + 3}
-		}}
+		NodeStyle: core.Style{CornerRadius: CardRadius, FocusVisible: ui.FocusRing(2)},
+		RingStyle: core.Style{BorderWidth: 2, BorderColor: core.ColorAccent.Faded(.7), CornerRadius: CardRadius + 3}}
 }
 
 // overlayInset keeps the overlay from the view's corner.

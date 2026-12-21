@@ -346,7 +346,7 @@ func (s *surface) pickScreenColor(id uint32) {
 		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Finished: finished, Data: data})
 	}
 	then(js.Global().Get("EyeDropper").New().Call("open"), func(result js.Value) {
-		if c, err := driver.ParseColor(result.Get("sRGBHex").String()); err == nil {
+		if c, err := driver.ParseColor(result.Get("sRGBHex").String()); err == nil && !c.IsDeferred() {
 			answer(c, true)
 			return
 		}

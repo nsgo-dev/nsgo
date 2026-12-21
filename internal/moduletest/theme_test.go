@@ -15,8 +15,15 @@ import (
 	"testing"
 )
 
-// themeReaders are what reads the app's theme, which no base component may (docs/architecture/themes.md): the scope's methods and core's functions, by name.
-var themeReaders = []string{"Scope.Palette", "Scope.Theme", "DefaultTheme"}
+// themeReaders are what reads the app's theme, which no base component may (docs/architecture/themes.md): the scope's methods, core's functions, and semantic theme colors, by name.
+var themeReaders = []string{
+	"Scope.Palette", "Scope.Theme", "Scope.ResolveColor", "DefaultTheme", "ThemeColor",
+	"ColorBackground", "ColorSurface", "ColorSurfaceHover", "ColorSurfacePressed",
+	"ColorBorder", "ColorText", "ColorTextMuted",
+	"ColorAccent", "ColorAccentHover", "ColorAccentPressed", "ColorAccentText",
+	"ColorDanger", "ColorWarning", "ColorSuccess",
+	"ColorSelection", "ColorFocus", "ColorScrollbar",
+}
 
 // syntaxThemeAware is the one base package that reads the subtree's appearance
 // and theme syntax group (docs/architecture/themes.md): code highlighting in

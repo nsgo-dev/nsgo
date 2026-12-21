@@ -8,8 +8,8 @@ order: 42
 `core.Text` zeichnet eine Zeile oder einen Absatz Text; `core.Format` formatiert Signale und Getter für `ContentFunc`, und semantische Farben folgen dem Theme.
 
 ```go preview=text/basic
-core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
-core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
+core.Text{Content: "Settings", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold, Color: core.ColorText}}
+core.Text{ContentFunc: core.Format("%d files", n), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}}
 ```
 
 `core.Text` nimmt auch `MaxLines`, `EllipsizeMode` und `Spans`:

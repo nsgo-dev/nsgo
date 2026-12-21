@@ -59,15 +59,15 @@ func (g *gallery) watchIndex(cx *core.Scope) core.Node {
 			if watchPages[d.name] == nil {
 				continue
 			}
-			title := core.Text{Content: d.title(tr), MaxLines: 1, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)}.WithColor(core.ColorText)}
+			title := core.Text{Content: d.title(tr), MaxLines: 1, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), Color: core.ColorText}}
 			demos = append(demos, core.View{
 				Role:    core.RoleButton,
 				Label:   d.title(tr),
 				TestID:  "nav-" + d.name,
 				OnPress: func(core.PressEvent) { g.nav.Push(route{demo: d.name}) },
-				Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(40), Padding: core.Symmetric(6, 10), CornerRadius: 12}.WithBg(ui.ColorInset),
+				Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(40), Padding: core.Symmetric(6, 10), CornerRadius: 12, Background: ui.ColorInset},
 				Children: []core.Node{
-					core.Icon{SVGFunc: d.icon, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}.WithColor(core.ColorAccent)},
+					core.Icon{SVGFunc: d.icon, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: core.ColorAccent}},
 					title,
 				},
 			})
@@ -75,7 +75,7 @@ func (g *gallery) watchIndex(cx *core.Scope) core.Node {
 		if len(demos) == 0 {
 			continue
 		}
-		heading := core.Text{Content: grp.title(tr), Role: core.RoleHeader, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, Padding: core.Edges{Top: 6, Left: 4}}.WithColor(core.ColorTextMuted)}
+		heading := core.Text{Content: grp.title(tr), Role: core.RoleHeader, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, Padding: core.Edges{Top: 6, Left: 4}, Color: core.ColorTextMuted}}
 		rows = append(rows, heading)
 		rows = append(rows, demos...)
 	}
@@ -93,7 +93,7 @@ func watchScroll(testID string, children ...core.Node) core.Node {
 func watchSection(cx *core.Scope, name string, children ...core.Node) core.Node {
 	return core.VStack(
 		core.Style{Gap: 6, Padding: core.Edges{Top: 6}},
-		append([]core.Node{core.Text{Content: name, Style: core.Style{FontSize: 11, FontFamily: ui.Mono}.WithColor(ui.ColorFaint)}}, children...)...,
+		append([]core.Node{core.Text{Content: name, Style: core.Style{FontSize: 11, FontFamily: ui.Mono, Color: ui.ColorFaint}}}, children...)...,
 	)
 }
 
@@ -131,7 +131,7 @@ func watchIcon(cx *core.Scope) core.Node {
 		return icon
 	}
 	playground := core.HStack(
-		core.Style{JustifyContent: core.JustifyCenter, Gap: 12}.Merge(core.Style{}.WithColor(core.ColorText)),
+		core.Style{JustifyContent: core.JustifyCenter, Gap: 12}.Merge(core.Style{Color: core.ColorText}),
 		core.Icon{TestID: "symbol", Ref: &ref, Style: core.Style{FontSize: 40},
 			LabelFunc: func() string { return symbolNames[name.Get()].name },
 			SVGFunc:   func() *core.SVG { return symbolNames[name.Get()].svg() },
@@ -149,7 +149,7 @@ func watchIcon(cx *core.Scope) core.Node {
 	return watchScroll("demo-scroll",
 		watchSection(cx, "Symbol", playground),
 		watchSection(cx, "Mode", core.VStack(
-			core.Style{}.WithColor(core.ColorText),
+			core.Style{Color: core.ColorText},
 			watchWrap(
 				symbol("Palette", 28, core.Icon{SVGFunc: lucide.Heart, SymbolFunc: func() *core.Symbol {
 					return &core.Symbol{Name: "heart.fill", Mode: core.SymbolPalette, Colors: []core.Color{colors.Danger()}}
@@ -161,14 +161,14 @@ func watchIcon(cx *core.Scope) core.Node {
 			),
 		)),
 		watchSection(cx, "Effect", core.VStack(
-			core.Style{}.WithColor(core.ColorText),
+			core.Style{Color: core.ColorText},
 			watchWrap(
 				symbol("Value 0.5", 28, core.Icon{SVGFunc: lucide.Volume2, Symbol: &core.Symbol{Name: "speaker.wave.3.fill", Variable: true, Value: 0.5}}),
 				symbol("Pulse", 28, core.Icon{SVGFunc: lucide.Star, Symbol: &core.Symbol{Name: "star.fill", Effect: core.SymbolPulse}}),
 				symbol("Rotate", 28, core.Icon{SVGFunc: lucide.RefreshCw, Symbol: &core.Symbol{Name: "arrow.clockwise", Effect: core.SymbolRotate}}),
 			),
 		)),
-		core.Text{TestID: "symbol-inline", Style: core.Style{FontSize: 15}.WithColor(core.ColorText), Spans: []core.Span{
+		core.Text{TestID: "symbol-inline", Style: core.Style{FontSize: 15, Color: core.ColorText}, Spans: []core.Span{
 			{Content: tr.IconSymbolInText() + " "},
 			{Attachment: core.Icon{SVGFunc: lucide.CircleCheck, Symbol: &core.Symbol{Name: "checkmark.circle.fill", Mode: core.SymbolHierarchical}}},
 		}},
@@ -187,7 +187,7 @@ func watchToggles(cx *core.Scope) core.Node {
 		watchSection(cx, "Switch", core.HStack(
 			core.Style{Gap: 8},
 			ui.Switch{Label: tr.LibStarred(), Checked: on.Get, OnChange: on.Set, TestID: "switch"},
-			core.Text{Content: tr.LibStarred(), Style: core.Style{FontSize: 14}.WithColor(core.ColorText)},
+			core.Text{Content: tr.LibStarred(), Style: core.Style{FontSize: 14, Color: core.ColorText}},
 		)),
 		watchSection(cx, "RadioGroup", ui.RadioGroup{Label: tr.LibFruit(), Children: radios}),
 	)
@@ -198,7 +198,7 @@ func watchSlider(cx *core.Scope) core.Node {
 	volume, stars := core.NewSignal(cx, 30.0), core.NewSignal(cx, 3)
 	return watchScroll("demo-scroll",
 		watchSection(cx, "Slider", ui.Slider{Label: tr.LibVolume(), Value: volume.Get, OnChange: volume.Set, TestID: "slider"},
-			core.Text{ContentFunc: func() string { return itoa(int(volume.Get())) }, Style: core.Style{FontSize: 13, FontFamily: ui.Mono, TextAlign: core.TextAlignCenter}.WithColor(core.ColorTextMuted)}),
+			core.Text{ContentFunc: func() string { return itoa(int(volume.Get())) }, Style: core.Style{FontSize: 13, FontFamily: ui.Mono, TextAlign: core.TextAlignCenter, Color: core.ColorTextMuted}}),
 		watchSection(cx, "Rating", watchWrap(ui.Rating{Label: tr.KitRating(), Value: stars.Get, OnChange: stars.Set})),
 	)
 }
@@ -254,19 +254,19 @@ func watchDialog(cx *core.Scope) core.Node {
 				}
 			})
 		}},
-		core.Text{ContentFunc: answer.Get, TestID: "alert-answer", Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}.WithColor(core.ColorTextMuted)},
+		core.Text{ContentFunc: answer.Get, TestID: "alert-answer", Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter, Color: core.ColorTextMuted}},
 	))
 }
 
 func watchText(cx *core.Scope) core.Node {
 	tr := locales.For(cx)
 	line := func(size core.Points, weight core.FontWeight, family string) core.Node {
-		return core.Text{Content: tr.DemoTextDetail(), Style: core.Style{FontSize: size, FontWeight: weight, FontFamily: family}.WithColor(core.ColorText)}
+		return core.Text{Content: tr.DemoTextDetail(), Style: core.Style{FontSize: size, FontWeight: weight, FontFamily: family, Color: core.ColorText}}
 	}
 	return watchScroll("demo-scroll",
 		watchSection(cx, "Title", line(20, ui.Bold, "")),
 		watchSection(cx, "Body", line(15, ui.Regular, "")),
 		watchSection(cx, "Mono", line(12, ui.Regular, ui.Mono)),
-		watchSection(cx, "MaxLines = 1", core.Text{Content: tr.DemoTextDetail(), MaxLines: 1, Style: core.Style{FontSize: 15}.WithColor(core.ColorTextMuted)}),
+		watchSection(cx, "MaxLines = 1", core.Text{Content: tr.DemoTextDetail(), MaxLines: 1, Style: core.Style{FontSize: 15, Color: core.ColorTextMuted}}),
 	)
 }

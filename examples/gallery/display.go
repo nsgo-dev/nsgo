@@ -82,9 +82,9 @@ func imagePlayground(cx *core.Scope) core.Node {
 func swatch(cx *core.Scope, t Tone, text string) core.Node {
 	return core.View{
 		Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(120), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: ui.RadiusInset},
-		StyleFunc: func() core.Style { return core.Style{}.WithBg(t.Tint(cx)) },
+		StyleFunc: func() core.Style { return core.Style{Background: t.Tint(cx)} },
 		Children: []core.Node{
-			core.Text{Content: text, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold}.WithColor(t.Role())},
+			core.Text{Content: text, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, Color: t.Role()}},
 		},
 	}
 }
@@ -132,7 +132,7 @@ func listCard(cx *core.Scope) core.Node {
 					return core.HStack(
 						core.Style{Gap: 8},
 						ui.Avatar{Name: demoPeople[core.Untracked(cx, row.Index)], Size: 22},
-						core.Text{ContentFunc: func() string { return demoPeople[row.Index()] }, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+						core.Text{ContentFunc: func() string { return demoPeople[row.Index()] }, Style: core.Style{FontSize: 13, Color: core.ColorText}},
 					)
 				},
 				Style: core.Style{Height: core.Pt(180)}}
@@ -160,10 +160,10 @@ func listRowPlayground(cx *core.Scope) core.Node {
 			nodes[i] = ui.ListRow{
 				Icon:             r.icon,
 				Title:            r.title,
-				Trailing:         core.Text{Content: r.time, Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
+				Trailing:         core.Text{Content: r.time, Style: core.Style{FontSize: 11, Color: core.ColorTextMuted}},
 				SubtitleIcon:     r.subIcon,
 				Subtitle:         r.sub,
-				SubtitleTrailing: core.Text{Content: r.status, Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)},
+				SubtitleTrailing: core.Text{Content: r.status, Style: core.Style{FontSize: 11, Color: core.ColorTextMuted}},
 				Selected:         func() bool { return selected.Get() == idx },
 				Dimmed:           func() bool { return dimmed.Get() || idx == 2 },
 				OnPress:          func() { selected.Set(idx) },
@@ -179,11 +179,11 @@ func masonryPlayground(cx *core.Scope) core.Node {
 	width, gap := core.NewSignal(cx, 160.0), core.NewSignal(cx, 12.0)
 	card := func(name string) core.Node {
 		return core.VStack(
-			core.Style{Gap: 10, Padding: core.All(12), CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous}.WithBorder(1, ui.ColorLine),
+			core.Style{Gap: 10, Padding: core.All(12), CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1, BorderColor: ui.ColorLine},
 			core.HStack(
 				core.Style{Gap: 8},
 				ui.Avatar{Name: name, Size: 22},
-				core.Text{Content: name, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
+				core.Text{Content: name, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: core.ColorText}},
 			),
 			ui.Skeleton{Lines: 1 + len(name)%4},
 		)
@@ -253,7 +253,7 @@ func swipeActionsCard(cx *core.Scope) core.Node {
 						},
 						Child: core.HStack(
 							core.Style{Height: core.Pt(44), Padding: core.Symmetric(0, 12), Gap: 8},
-							core.Text{ContentFunc: name, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+							core.Text{ContentFunc: name, Style: core.Style{FontSize: 13, Color: core.ColorText}},
 						),
 					}
 				},
@@ -298,8 +298,8 @@ func treeCard(cx *core.Scope) core.Node {
 							return lucide.Folder()
 						}
 						return lucide.File()
-					}, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14)}.WithColor(core.ColorTextMuted)},
-					core.Text{ContentFunc: func() string { return fmt.Sprint(item.Key()) }, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+					}, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: core.ColorTextMuted}},
+					core.Text{ContentFunc: func() string { return fmt.Sprint(item.Key()) }, Style: core.Style{FontSize: 13, Color: core.ColorText}},
 				)
 			},
 			Style: core.Style{Height: core.Pt(220)}}

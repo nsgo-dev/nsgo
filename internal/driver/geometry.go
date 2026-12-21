@@ -232,10 +232,11 @@ func (l Length) Resolve(base Points) Points {
 	return Auto
 }
 
-// Color is an sRGB color packed as 0xRRGGBBAA, the wire form of mount
-// items. Its zero value is unset: no background, or text color inherited
-// from the parent.
-type Color uint32
+// Color is an sRGB color packed as 0xRRGGBBAA in its low 32 bits, or a
+// semantic/deferred color expression packed in its high 32 bits (resolved
+// by core before reaching platform backends). Its zero value is unset: no
+// background, or text color inherited from the parent.
+type Color uint64
 
 // RGB returns an opaque color from 0xRRGGBB.
 func RGB(hex uint32) Color { return Color(hex<<8 | 0xff) }
@@ -246,14 +247,35 @@ func RGBA(hex uint32, alpha float32) Color {
 	return Color(hex<<8 | a)
 }
 
+// IsDeferred reports whether c is a semantic theme color or CSS currentColor
+// expression rather than a concrete 32-bit RGBA literal.
+func (c Color) IsDeferred() bool { return uint32(c>>32) != 0 }
+
 // Faded returns c with its alpha multiplied by f, from 0 to 1.
 func (c Color) Faded(f float32) Color {
+	if c.IsDeferred() {
+		return fadeDeferredColor(c, f)
+	}
 	a := uint32(float32(c&0xff)*min(max(f, 0), 1) + 0.5)
-	return c&^0xff | Color(a)
+	return Color(uint32(c)&^0xff | a)
 }
+
+// WithAlpha returns c with its alpha set to a, from 0 to 1.
+func (c Color) WithAlpha(a float32) Color { return ColorWithAlpha(c, a) }
+
+// Mix returns c mixed with other by t, from 0 (c) to 1 (other), alpha included.
+func (c Color) Mix(other Color, t float32) Color { return MixColors(c, other, t, blendChannels) }
 
 // Over returns c drawn over an opaque under.
 func (c Color) Over(under Color) Color {
+	if c.IsDeferred() || under.IsDeferred() {
+		return makeDeferredColor(deferredColor{
+			kind:        deferredOver,
+			a:           c,
+			b:           under,
+			usesPalette: ColorUsesPalette(c) || ColorUsesPalette(under),
+		})
+	}
 	a := uint32(c & 0xff)
 	mix := func(shift uint) Color {
 		top, bottom := uint32(c>>shift&0xff), uint32(under>>shift&0xff)
@@ -264,12 +286,18 @@ func (c Color) Over(under Color) Color {
 
 // Dark reports whether black text on c would contrast less than white text: its relative luminance, as WCAG computes it, is below the one at which both contrast the same.
 func (c Color) Dark() bool {
+	if c.IsDeferred() {
+		panic("core: cannot read literal RGBA channels of unresolved semantic or currentColor Color; call Scope.ResolveColor first")
+	}
 	r, g, b, _ := c.Components()
 	return colorspace.RGB{r, g, b}.Luminance() < 0.179
 }
 
 // Components returns the red, green, blue and alpha channels from 0 to 1.
 func (c Color) Components() (r, g, b, a float64) {
+	if c.IsDeferred() {
+		panic("core: cannot read literal RGBA channels of unresolved semantic or currentColor Color; call Scope.ResolveColor first")
+	}
 	return float64(c>>24&0xff) / 255, float64(c>>16&0xff) / 255,
 		float64(c>>8&0xff) / 255, float64(c&0xff) / 255
 }

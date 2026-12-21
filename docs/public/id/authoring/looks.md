@@ -9,7 +9,7 @@ Komponen bergaya membungkus komponen tanpa gaya, di paket sendiri seperti `chips
 
 ## Warna dari tema
 
-Baca warna di dalam `StyleFunc`, yang berjalan lagi saat tema atau mode tampilan berubah. Jangan pernah menulis warna secara tetap: ia rusak di mode gelap.
+Tempatkan warna tema semantik (`core.ColorAccent`, `ui.ColorInset`, `core.ThemeColor`, digabungkan dengan `ui.Alpha` atau `ui.Mix`) langsung di `core.Style` agar view mengikuti perubahan tema dan mode tampilan; gunakan `cx.ResolveColor`, `ui.ColorsOf(cx)`, atau `ui.FinOf(cx)` hanya untuk `StyleFunc` berbasis sinyal, efek permukaan, atau `Canvas.Draw`. Jangan pernah menulis warna secara tetap: ia rusak di mode gelap.
 
 ```go
 // Toggle is chips.Toggle in the theme's colors.
@@ -25,16 +25,16 @@ func (t Toggle) Render(*core.Scope) core.Node {
 		Class: "flex-row items-center gap-2 rounded-full px-3 py-1",
 		StyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccent)
+				return core.Style{Background: core.ColorAccent}
 			}
-			return core.Style{}.WithBg(ui.ColorInset)
+			return core.Style{Background: ui.ColorInset}
 		},
 		DotClass: "size-2 rounded-full",
 		DotStyleFunc: func() core.Style {
 			if on() {
-				return core.Style{}.WithBg(core.ColorAccentText)
+				return core.Style{Background: core.ColorAccentText}
 			}
-			return core.Style{}.WithBg(ui.ColorFaint)
+			return core.Style{Background: ui.ColorFaint}
 		},
 		Children: []core.Node{core.Text{Content: t.Label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}}},
 	}
@@ -52,7 +52,7 @@ theme.Dark.SetColor("chip", core.RGB(0x1b2a3d))
 cx.SetTheme(theme)
 ```
 
-Baca dengan `cx.Palette().Color("chip")`, yang memberi tahu apakah tema memilikinya, agar Anda bisa kembali ke sebuah peran.
+Rujuk secara semantik dengan `core.ThemeColor("chip")`, atau baca langsung dengan `cx.Palette().Color("chip")`, yang memberi tahu apakah tema memilikinya, agar Anda bisa kembali ke sebuah peran.
 
 ## Varian
 

@@ -47,15 +47,10 @@ func TestLayoutHelpersHStackVStackZStackSpacerAndBox(t *testing.T) {
 		t.Fatalf("Spacer FlexGrow = %v, want 1", sp.Style.FlexGrow)
 	}
 
-	// Box (Tailwind class track) and Style.Box (typed Style track).
+	// Box (Tailwind class track).
 	bClass := Box("flex-row gap-2", Text{Content: "c"})
 	if bClass.Class != "flex-row gap-2" || len(bClass.Children) != 1 {
 		t.Fatalf("Box = %+v", bClass)
-	}
-	cardStyle := Style{Padding: All(12), CornerRadius: 8}.WithBg(ColorSurface)
-	bStyle := cardStyle.Box(Text{Content: "d"})
-	if bStyle.Style.Padding != All(12) || bStyle.Style.CornerRadius != 8 || len(bStyle.Children) != 1 {
-		t.Fatalf("Style.Box = %+v", bStyle)
 	}
 
 	// Mount HStack + Spacer end-to-end and verify Spacer fills remaining width.
@@ -92,7 +87,7 @@ func TestZStackOverlaySizingAlignmentAndHitTest(t *testing.T) {
 
 			// Auto-sized ZStack sizes to largest child (100x80), and unsized bg stretches to match.
 			View{TestID: "z-auto", Style: Style{Display: DisplayOverlay}, Children: []Node{
-				View{TestID: "auto-bg", Style: Style{}.WithBg(ColorSurface)},
+				View{TestID: "auto-bg", Style: Style{Background: ColorSurface}},
 				View{TestID: "auto-wide", Style: Style{Width: Pt(100), Height: Pt(60)}},
 				View{TestID: "auto-tall", Style: Style{Width: Pt(40), Height: Pt(80)}},
 			}},
@@ -395,28 +390,30 @@ func TestSemanticThemeColorsResolveAndRestyleInPlace(t *testing.T) {
 					Gap:          12,
 					Padding:      All(16),
 					CornerRadius: 12,
-				}.WithBg(ColorSurface).
-					WithBorder(1, ColorBorder).
-					WithHover(Style{}.WithBg(ColorSurfaceHover).WithBorderColor(ColorAccent)),
+					Background:   ColorSurface,
+					BorderWidth:  1,
+					BorderColor:  ColorBorder,
+					Hover:        &Style{Background: ColorSurfaceHover, BorderColor: ColorAccent},
+				},
 				Children: []Node{
-					Text{TestID: "title", Content: "Title", Style: Style{FontSize: 16, FontWeight: FontWeightSemibold}.WithColor(ColorText)},
-					Text{TestID: "sub", Content: "Subtitle", Style: Style{FontSize: 13}.WithColor(ColorTextMuted)},
-					Text{TestID: "named", Content: "Custom", Style: Style{}.WithColor(ThemeColor("inset"))},
-					Text{TestID: "faded", Content: "Faded", Style: Style{}.WithColor(ColorAccent.Faded(0.5))},
+					Text{TestID: "title", Content: "Title", Style: Style{FontSize: 16, FontWeight: FontWeightSemibold, Color: ColorText}},
+					Text{TestID: "sub", Content: "Subtitle", Style: Style{FontSize: 13, Color: ColorTextMuted}},
+					Text{TestID: "named", Content: "Custom", Style: Style{Color: ThemeColor("inset")}},
+					Text{TestID: "faded", Content: "Faded", Style: Style{Color: ColorAccent.Faded(0.5)}},
 				},
 			},
-			View{TestID: "danger", Style: Style{}.WithBg(ColorDanger)},
-			View{TestID: "warning", Style: Style{}.WithBg(ColorWarning)},
-			View{TestID: "success", Style: Style{}.WithBg(ColorSuccess)},
-			View{TestID: "accent", Style: Style{}.WithBg(ColorAccent)},
-			View{TestID: "accent-hover", Style: Style{}.WithBg(ColorAccentHover)},
-			View{TestID: "accent-pressed", Style: Style{}.WithBg(ColorAccentPressed)},
-			View{TestID: "accent-text", Style: Style{}.WithBg(ColorAccentText)},
-			View{TestID: "surface-pressed", Style: Style{}.WithBg(ColorSurfacePressed)},
-			View{TestID: "bg", Style: Style{}.WithBg(ColorBackground)},
-			View{TestID: "selection", Style: Style{}.WithBg(ColorSelection)},
-			View{TestID: "focus", Style: Style{}.WithBg(ColorFocus)},
-			View{TestID: "scrollbar", Style: Style{}.WithBg(ColorScrollbar)},
+			View{TestID: "danger", Style: Style{Background: ColorDanger}},
+			View{TestID: "warning", Style: Style{Background: ColorWarning}},
+			View{TestID: "success", Style: Style{Background: ColorSuccess}},
+			View{TestID: "accent", Style: Style{Background: ColorAccent}},
+			View{TestID: "accent-hover", Style: Style{Background: ColorAccentHover}},
+			View{TestID: "accent-pressed", Style: Style{Background: ColorAccentPressed}},
+			View{TestID: "accent-text", Style: Style{Background: ColorAccentText}},
+			View{TestID: "surface-pressed", Style: Style{Background: ColorSurfacePressed}},
+			View{TestID: "bg", Style: Style{Background: ColorBackground}},
+			View{TestID: "selection", Style: Style{Background: ColorSelection}},
+			View{TestID: "focus", Style: Style{Background: ColorFocus}},
+			View{TestID: "scrollbar", Style: Style{Background: ColorScrollbar}},
 		)
 	})
 	h.commit()
@@ -516,16 +513,16 @@ func TestSemanticThemeSubtreeIsolationAndCustomThemeSwitch(t *testing.T) {
 	h := newHost(t, Size{Width: 400, Height: 200}, func(cx *Scope) Node {
 		rootScope = cx
 		return HStack(Style{},
-			View{TestID: "main-box", Style: Style{}.WithBg(ColorSurface), Children: []Node{
-				Text{TestID: "main-text", Content: "main", Style: Style{}.WithColor(ColorText)},
+			View{TestID: "main-box", Style: Style{Background: ColorSurface}, Children: []Node{
+				Text{TestID: "main-text", Content: "main", Style: Style{Color: ColorText}},
 			}},
 			Func(func(cx *Scope) Node {
 				sideScope = cx
 				cx.SetTheme(custom)
 				cx.SetSubtreeAppearance(AppearanceDark)
-				return View{TestID: "side-box", Style: Style{}.WithBg(ColorSurface), Children: []Node{
-					Text{TestID: "side-text", Content: "side", Style: Style{}.WithColor(ColorText)},
-					View{TestID: "side-brand", Style: Style{}.WithBg(ThemeColor("brand"))},
+				return View{TestID: "side-box", Style: Style{Background: ColorSurface}, Children: []Node{
+					Text{TestID: "side-text", Content: "side", Style: Style{Color: ColorText}},
+					View{TestID: "side-brand", Style: Style{Background: ThemeColor("brand")}},
 				}}
 			}),
 		)
@@ -568,89 +565,68 @@ func TestSemanticThemeSubtreeIsolationAndCustomThemeSwitch(t *testing.T) {
 	}
 }
 
-func TestStyleOwnsDeferredColors(t *testing.T) {
-	for name, build := range map[string]func() Style{
-		"background": func() Style { return Style{}.WithBg(ColorAccent) },
-		"text":       func() Style { return Style{}.WithColor(ColorAccent) },
-		"border":     func() Style { return Style{}.WithBorderColor(ColorAccent) },
-		"edge":       func() Style { return Style{}.WithBorderTop(1, ColorAccent) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			a, b := build(), build()
-			if a.DeferredColors == nil || a.DeferredColors == b.DeferredColors {
-				t.Fatal("independent styles must own their writable deferred colors")
-			}
-			a.DeferredColors.Background = ColorDanger
-			if b.DeferredColors.Background == ColorDanger || build().DeferredColors.Background == ColorDanger {
-				t.Fatal("a mutation leaked into a sibling or future style")
-			}
-		})
-	}
-}
-
-func TestStyleHelpersWithColorSourceStatesAndNonAliasing(t *testing.T) {
-	// Literal overrides semantic role and vice versa cleanly.
-	s := Style{}.WithBg(ColorSurface).WithColor(ColorText).WithBorder(2, ColorBorder)
-	if s.Background != 0 || s.DeferredColors == nil || !s.DeferredColors.Background.UsesPalette() {
-		t.Fatalf("WithBg(ColorSurface) = bg:%#x deferred:%+v", s.Background, s.DeferredColors)
-	}
-	s = s.WithBg(RGB(0x112233))
-	if s.Background != RGB(0x112233) || s.DeferredColors.Background.IsSet() {
-		t.Fatalf("WithBg(literal) did not clear deferred background: bg:%#x deferred:%+v", s.Background, s.DeferredColors)
-	}
-	s = s.WithColor(RGB(0x445566)).WithBorderColor(RGB(0x778899))
-	if s.DeferredColors != nil {
-		t.Fatalf("clearing all deferred fields left non-nil DeferredColors: %+v", s.DeferredColors)
+func TestSemanticColorsDirectStyleFieldsEffectsAndMerge(t *testing.T) {
+	// Semantic colors sit directly on Style Color fields.
+	s := Style{Background: ColorSurface, Color: ColorText, BorderWidth: 2, BorderColor: ColorBorder}
+	if !s.usesPalette() {
+		t.Fatal("semantic Style did not report usesPalette() == true")
 	}
 
-	// Deriving a style must leave the original colors intact.
-	a := Style{}.WithBg(ColorSurface)
-	b := a.WithColor(ColorAccent)
-	c := Style{}.WithBg(ColorSurface)
-	if a.DeferredColors.Color.IsSet() || c.DeferredColors.Color.IsSet() {
-		t.Fatalf("background colors aliased: a=%+v c=%+v", a.DeferredColors, c.DeferredColors)
+	// Merging literal over semantic, semantic over literal, and semantic over CurrentColor.
+	litOverSem := s.Merge(Style{Background: RGB(0x112233), Color: RGB(0x445566), BorderColor: RGB(0x778899)})
+	if litOverSem.Background != RGB(0x112233) || litOverSem.Color != RGB(0x445566) || litOverSem.BorderColor != RGB(0x778899) || litOverSem.usesPalette() {
+		t.Fatalf("lit over semantic merge failed: %+v", litOverSem)
 	}
-	if !b.DeferredColors.Background.IsSet() || !b.DeferredColors.Color.IsSet() {
-		t.Fatalf("derived copy lost deferred fields: b=%+v", b.DeferredColors)
+	cur := Style{Background: CurrentColor}
+	semOverCur := cur.Merge(Style{Background: ColorSurface})
+	if semOverCur.Background != ColorSurface {
+		t.Fatalf("semantic over CurrentColor merge = bg:%#x", semOverCur.Background)
 	}
-
-	// Check single-edge overrides as well.
-	e1 := Style{}.WithBorderTop(1, ColorBorder)
-	e2 := e1.WithBorderBottom(2, ColorAccent)
-	e3 := Style{}.WithBorderTop(1, ColorBorder)
-	if e1.DeferredColors.BorderColors.Bottom.IsSet() || e3.DeferredColors.BorderColors.Bottom.IsSet() {
-		t.Fatalf("border colors aliased: e1=%+v e3=%+v", e1.DeferredColors, e3.DeferredColors)
-	}
-	if !e2.DeferredColors.BorderColors.Top.IsSet() || !e2.DeferredColors.BorderColors.Bottom.IsSet() {
-		t.Fatalf("derived border copy lost edge colors: e2=%+v", e2.DeferredColors)
+	curOverSem := Style{Background: ColorSurface}.Merge(cur)
+	if curOverSem.Background != CurrentColor {
+		t.Fatalf("CurrentColor over semantic merge = bg:%#x", curOverSem.Background)
 	}
 
-	// Value-safe state style helpers.
-	base := Style{}.WithHover(Style{}.WithBg(ColorSurfaceHover))
-	derived := base.
-		WithHover(Style{}.WithBorderColor(ColorAccent)).
-		WithActive(Style{}.WithBg(ColorSurfacePressed)).
-		WithSelected(Style{}.WithBg(ColorAccent)).
-		WithFocusVisible(Style{OutlineWidth: 2})
-	if base.Hover == nil || base.Hover.DeferredColors.BorderColor.IsSet() {
-		t.Fatalf("WithHover mutated original Style: %+v", base.Hover)
-	}
-	if derived.Hover == nil || !derived.Hover.DeferredColors.Background.IsSet() || !derived.Hover.DeferredColors.BorderColor.IsSet() {
-		t.Fatalf("derived WithHover did not merge: %+v", derived.Hover)
-	}
-	if derived.Active == nil || derived.Selected == nil || derived.FocusVisible == nil || derived.FocusVisible.OutlineWidth != 2 {
-		t.Fatalf("derived state styles missing: active=%v sel=%v focus=%v", derived.Active, derived.Selected, derived.FocusVisible)
-	}
-
-	// DeferredColors OutlineColor and TintColor resolve semantic colors too.
-	s2 := Style{OutlineWidth: 2, DeferredColors: &DeferredColors{OutlineColor: ColorFocus, TintColor: ColorAccent}}
+	// Direct semantic colors on OutlineColor, TintColor, Ring, BoxShadow, LinearGradient, and PaintColor.
 	p := DefaultTheme().Light
+	s2 := Style{
+		OutlineWidth: 2,
+		OutlineColor: ColorFocus,
+		TintColor:    ColorAccent,
+		Shadows:      []BoxShadow{Ring(2, ColorAccent), {Blur: 6, Color: ColorDanger.Faded(0.5)}},
+		Gradients:    []Gradient{LinearGradient(90, ColorSurface, ColorBackground)},
+		Fill:         PaintColor(ColorAccent),
+	}
+	if !s2.usesPalette() || !s2.hasDeferredEffects() || !driver.PaintUsesPalette(s2.Fill) {
+		t.Fatalf("s2 palette/effects detection: usesPalette=%v hasDeferredEffects=%v fill=%v", s2.usesPalette(), s2.hasDeferredEffects(), driver.PaintUsesPalette(s2.Fill))
+	}
 	vs := s2.viewStyleWithPalette(Size{Width: 40, Height: 20}, p.Text, false, p.lookup())
 	if vs.Outline.Color != p.Focus {
 		t.Errorf("Outline.Color = %#x, want %#x", vs.Outline.Color, p.Focus)
 	}
 	if vs.TintColor != p.Accent {
 		t.Errorf("TintColor = %#x, want %#x", vs.TintColor, p.Accent)
+	}
+	if vs.Effects == nil || len(vs.Effects.Shadows) != 2 {
+		t.Fatalf("Effects.Shadows = %+v, want 2 resolved shadows", vs.Effects)
+	}
+	if vs.Effects.Shadows[0].Color != p.Accent {
+		t.Errorf("Ring shadow color = %#x, want %#x", vs.Effects.Shadows[0].Color, p.Accent)
+	}
+	if vs.Effects.Shadows[1].Color != p.Danger.Faded(0.5) {
+		t.Errorf("Faded shadow color = %#x, want %#x", vs.Effects.Shadows[1].Color, p.Danger.Faded(0.5))
+	}
+	if len(vs.Effects.Gradients) != 1 || len(vs.Effects.Gradients[0].Stops) < 2 {
+		t.Fatalf("Effects.Gradients = %+v", vs.Effects.Gradients)
+	}
+	if got := vs.Effects.Gradients[0].Stops[0].Color; got != p.Surface {
+		t.Errorf("gradient start = %#x, want %#x", got, p.Surface)
+	}
+	if got := vs.Effects.Gradients[0].Stops[len(vs.Effects.Gradients[0].Stops)-1].Color; got != p.Background {
+		t.Errorf("gradient end = %#x, want %#x", got, p.Background)
+	}
+	if got := driver.ResolvePaintPalette(s2.Fill, p.Text, p.lookup()).Color(p.Text); got != p.Accent {
+		t.Errorf("PaintColor(ColorAccent) resolved = %#x, want %#x", got, p.Accent)
 	}
 
 	// ThemeColor normalizes built-in camelCase & kebab-case roles and resolves
@@ -668,30 +644,30 @@ func TestStyleHelpersWithColorSourceStatesAndNonAliasing(t *testing.T) {
 		{"dark", th.Dark},
 	} {
 		for _, tok := range []string{"card", "muted-foreground", "destructive", "primary", "ring"} {
-			sTok := Style{}.WithBg(ThemeColor(tok))
+			sTok := Style{Background: ThemeColor(tok)}
 			got := sTok.viewStyleWithPalette(Size{Width: 10, Height: 10}, tc.p.Text, false, tc.p.lookup()).Background
 			want := tc.p.Colors[tok]
 			if got != want || want == 0 {
 				t.Errorf("%s ThemeColor(%q) = %#x, want %#x", tc.name, tok, got, want)
 			}
 		}
-		sFaded := Style{}.WithBg(ColorAccent.Faded(0.5))
+		sFaded := Style{Background: ColorAccent.Faded(0.5)}
 		faded := sFaded.viewStyleWithPalette(Size{Width: 10, Height: 10}, tc.p.Text, false, tc.p.lookup()).Background
 		if faded != tc.p.Accent.Faded(0.5) {
 			t.Errorf("%s ColorAccent.Faded(0.5) = %#x, want %#x", tc.name, faded, tc.p.Accent.Faded(0.5))
 		}
-		sFadedShadcn := Style{}.WithBg(ThemeColor("card").Faded(0.5))
+		sFadedShadcn := Style{Background: ThemeColor("card").Faded(0.5)}
 		fadedShadcn := sFadedShadcn.viewStyleWithPalette(Size{Width: 10, Height: 10}, tc.p.Text, false, tc.p.lookup()).Background
 		if fadedShadcn != tc.p.Colors["card"].Faded(0.5) {
 			t.Errorf("%s ThemeColor(card).Faded(0.5) = %#x, want %#x", tc.name, fadedShadcn, tc.p.Colors["card"].Faded(0.5))
 		}
 	}
 
-	// Color remains strictly literal with zero marker bits.
+	// Literal 32-bit RGBA colors occupy only the low 32 bits with zero collision.
 	for _, c := range []Color{0x00000100, 0x01020304, 0xffffffff, RGB(0x123456)} {
-		st := Style{}.WithBg(c)
-		if st.Background != c || st.DeferredColors != nil {
-			t.Errorf("literal color %#x altered: bg=%#x deferred=%+v", c, st.Background, st.DeferredColors)
+		st := Style{Background: c}
+		if st.Background != c || st.usesPalette() || st.hasDeferredColorFields() {
+			t.Errorf("literal color %#x misclassified: bg=%#x usesPalette=%v", c, st.Background, st.usesPalette())
 		}
 	}
 }
@@ -702,30 +678,38 @@ func TestBorderOverrideDirectionsAndSingleEdgeThemeSwitch(t *testing.T) {
 	h := newHost(t, Size{Width: 240, Height: 200}, func(cx *Scope) Node {
 		cx.SetTheme(theme)
 		return VStack(Style{},
-			// All 4 single-edge helpers with mixed semantic, named, and literal colors.
+			// All 4 per-edge borders with mixed semantic, named, and literal colors.
 			View{
 				TestID: "edges",
-				Style: Style{Width: Pt(100), Height: Pt(40)}.
-					WithBg(ColorSurface).
-					WithBorderTop(1, ColorBorder).
-					WithBorderBottom(2, ThemeColor("line")).
-					WithBorderLeft(3, ColorAccent).
-					WithBorderRight(4, lit),
+				Style: Style{
+					Width:        Pt(100),
+					Height:       Pt(40),
+					Background:   ColorSurface,
+					Borders:      Edges{Top: 1, Right: 4, Bottom: 2, Left: 3},
+					BorderColors: EdgeColors{Top: ColorBorder, Right: lit, Bottom: ThemeColor("line"), Left: ColorAccent},
+				},
 			},
-			// Uniform WithBorder followed by single-edge override preserves other 3 edges.
+			// Uniform BorderColor with single-edge override preserves other 3 edges.
 			View{
 				TestID: "uniform-then-edge",
-				Style: Style{Width: Pt(80), Height: Pt(30)}.
-					WithBorder(1, ColorBorder).
-					WithBorderTop(2, ColorAccent),
+				Style: Style{
+					Width:        Pt(80),
+					Height:       Pt(30),
+					BorderWidth:  1,
+					BorderColor:  ColorBorder,
+					Borders:      Edges{Top: 2, Right: 1, Bottom: 1, Left: 1},
+					BorderColors: EdgeColors{Top: ColorAccent},
+				},
 			},
-			// Single-edge followed by uniform WithBorder clears per-edge overrides.
+			// Uniform border with AllColors resolves to uniform ViewStyle border.
 			View{
 				TestID: "edge-then-uniform",
-				Style: Style{Width: Pt(80), Height: Pt(30)}.
-					WithBorderTop(2, ColorAccent).
-					WithBorderBottom(3, ColorDanger).
-					WithBorder(1, ColorBorder),
+				Style: Style{
+					Width:        Pt(80),
+					Height:       Pt(30),
+					Borders:      All(1),
+					BorderColors: AllColors(ColorBorder),
+				},
 			},
 		)
 	})
@@ -839,14 +823,14 @@ func TestIconStaticFastPathReactiveAndThemeSwitch(t *testing.T) {
 			Icon{
 				TestID:  "ptr",
 				SVG:     svgSmall,
-				Style:   Style{Width: Pt(20), Height: Pt(20)}.WithColor(ColorAccent),
+				Style:   Style{Width: Pt(20), Height: Pt(20), Color: ColorAccent},
 				Label:   "Static icon",
 				OnPress: func(PressEvent) { pressed = true },
 			},
 			Icon{
 				TestID:  "static-fn",
 				SVGFunc: staticAccessor,
-				Style:   Style{Width: Pt(16), Height: Pt(16)}.WithColor(ThemeColor("info")),
+				Style:   Style{Width: Pt(16), Height: Pt(16), Color: ThemeColor("info")},
 			},
 			Icon{TestID: "sig", SVGFunc: sig.Get},
 			Icon{
@@ -951,15 +935,15 @@ func TestSemanticThemeDynamicSubtreeInstallAndMigration(t *testing.T) {
 	var subScope *Scope
 	h := newHost(t, Size{Width: 300, Height: 200}, func(cx *Scope) Node {
 		return VStack(Style{},
-			View{TestID: "outer-box", Style: Style{}.WithBg(ColorSurface), Children: []Node{
-				Text{TestID: "outer-text", Content: "outer", Style: Style{}.WithColor(ColorText)},
+			View{TestID: "outer-box", Style: Style{Background: ColorSurface}, Children: []Node{
+				Text{TestID: "outer-text", Content: "outer", Style: Style{Color: ColorText}},
 			}},
 			Func(func(cx *Scope) Node {
 				subScope = cx
 				// No SetTheme / SetSubtreeAppearance during initial mount:
 				// nodes start subscribed to root's palette binding.
-				return View{TestID: "inner-box", Style: Style{}.WithBg(ColorSurface), Children: []Node{
-					Text{TestID: "inner-text", Content: "inner", Style: Style{}.WithColor(ColorText)},
+				return View{TestID: "inner-box", Style: Style{Background: ColorSurface}, Children: []Node{
+					Text{TestID: "inner-text", Content: "inner", Style: Style{Color: ColorText}},
 				}}
 			}),
 		)
@@ -1019,10 +1003,10 @@ func TestDeferredColorFadedZeroInternGrowthAndComposition(t *testing.T) {
 	for i := range steps {
 		a := float32(i) / float32(steps-1)
 		faded := ColorAccent.Faded(a)
-		if !faded.IsSet() || !faded.UsesPalette() {
-			t.Fatalf("step %d: IsSet=%v UsesPalette=%v", i, faded.IsSet(), faded.UsesPalette())
+		if !faded.IsDeferred() || !driver.ColorUsesPalette(faded) {
+			t.Fatalf("step %d: IsDeferred=%v UsesPalette=%v", i, faded.IsDeferred(), driver.ColorUsesPalette(faded))
 		}
-		got := driver.ResolveDeferredColor(faded, pal.Text, lookup)
+		got := driver.ResolveColor(faded, pal.Text, lookup)
 		want := pal.Accent.Faded(a)
 		if got != want {
 			t.Fatalf("step %d (a=%v): got %#x, want %#x", i, a, got, want)
@@ -1031,22 +1015,66 @@ func TestDeferredColorFadedZeroInternGrowthAndComposition(t *testing.T) {
 
 	// Composition: .Faded(a).Faded(b) multiplies alphas accurately without intern growth.
 	comp := ColorAccent.Faded(0.5).Faded(0.5)
-	if got, want := driver.ResolveDeferredColor(comp, pal.Text, lookup), pal.Accent.Faded(0.25); got != want {
+	if got, want := driver.ResolveColor(comp, pal.Text, lookup), pal.Accent.Faded(0.25); got != want {
 		t.Fatalf("ColorAccent.Faded(0.5).Faded(0.5) = %#x, want %#x", got, want)
 	}
-	if compZero := ColorAccent.Faded(0).Faded(0.5); driver.ResolveDeferredColor(compZero, pal.Text, lookup) != pal.Accent.Faded(0) {
-		t.Fatalf("ColorAccent.Faded(0).Faded(0.5) = %#x, want %#x", driver.ResolveDeferredColor(compZero, pal.Text, lookup), pal.Accent.Faded(0))
+	if compZero := ColorAccent.Faded(0).Faded(0.5); driver.ResolveColor(compZero, pal.Text, lookup) != pal.Accent.Faded(0) {
+		t.Fatalf("ColorAccent.Faded(0).Faded(0.5) = %#x, want %#x", driver.ResolveColor(compZero, pal.Text, lookup), pal.Accent.Faded(0))
 	}
-	if CurrentColor.Faded(0.5).IsCurrentColor() {
-		t.Fatal("CurrentColor.Faded(0.5).IsCurrentColor() = true, want false")
+	if CurrentColor.Faded(0.5) == CurrentColor {
+		t.Fatal("CurrentColor.Faded(0.5) == CurrentColor, want distinct faded Color")
 	}
-	if !CurrentColor.Faded(1).IsCurrentColor() {
-		t.Fatal("CurrentColor.Faded(1).IsCurrentColor() = false, want true")
+	if CurrentColor.Faded(1) != CurrentColor {
+		t.Fatal("CurrentColor.Faded(1) != CurrentColor, want identical Color")
 	}
-	if got, want := driver.ResolveDeferredColor(CurrentColor.Faded(0.5), RGB(0x224466), nil), RGB(0x224466).Faded(0.5); got != want {
+	if got, want := driver.ResolveColor(CurrentColor.Faded(0.5), RGB(0x224466), nil), RGB(0x224466).Faded(0.5); got != want {
 		t.Fatalf("CurrentColor.Faded(0.5) = %#x, want %#x", got, want)
 	}
+}
 
+func TestScopeResolveColor(t *testing.T) {
+	var gotLit, gotAccent, gotFaded, gotOver, gotCurrent Color
+	var runs int
+	var app *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(cx *Scope) Node {
+		app = cx
+		return View{StyleFunc: func() Style {
+			runs++
+			gotLit = cx.ResolveColor(RGB(0x112233))
+			gotAccent = cx.ResolveColor(ColorAccent)
+			gotFaded = cx.ResolveColor(ColorAccent.Faded(0.5))
+			gotOver = cx.ResolveColor(ColorText.Faded(0.12).Over(ColorSurface))
+			gotCurrent = cx.ResolveColor(CurrentColor)
+			return Style{Background: gotAccent}
+		}}
+	})
+	h.commit()
+	light := DefaultTheme().Light
+	if gotLit != RGB(0x112233) {
+		t.Errorf("ResolveColor(literal) = %#x, want %#x", gotLit, RGB(0x112233))
+	}
+	if gotAccent != light.Accent {
+		t.Errorf("ResolveColor(ColorAccent) = %#x, want %#x", gotAccent, light.Accent)
+	}
+	if gotFaded != light.Accent.Faded(0.5) {
+		t.Errorf("ResolveColor(ColorAccent.Faded(0.5)) = %#x, want %#x", gotFaded, light.Accent.Faded(0.5))
+	}
+	if gotOver != light.Text.Faded(0.12).Over(light.Surface) {
+		t.Errorf("ResolveColor(Over) = %#x, want %#x", gotOver, light.Text.Faded(0.12).Over(light.Surface))
+	}
+	if gotCurrent != light.Text {
+		t.Errorf("ResolveColor(CurrentColor) = %#x, want %#x", gotCurrent, light.Text)
+	}
+
+	app.SetAppearance(AppearanceDark)
+	h.commit()
+	dark := DefaultTheme().Dark
+	if runs < 2 {
+		t.Fatalf("Scope.ResolveColor did not subscribe to appearance changes (runs=%d)", runs)
+	}
+	if gotAccent != dark.Accent || gotFaded != dark.Accent.Faded(0.5) || gotOver != dark.Text.Faded(0.12).Over(dark.Surface) || gotCurrent != dark.Text {
+		t.Errorf("dark ResolveColor = accent:%#x faded:%#x over:%#x cur:%#x", gotAccent, gotFaded, gotOver, gotCurrent)
+	}
 }
 
 func TestSemanticThemeMultiSurfaceRootSetTheme(t *testing.T) {
@@ -1056,7 +1084,7 @@ func TestSemanticThemeMultiSurfaceRootSetTheme(t *testing.T) {
 	mainTree := NewTree(root, ApproxTextEngine{})
 	mainTree.Resize(Size{Width: 200, Height: 100}, Geometry{})
 	mainTree.Mount(func(cx *Scope) Node {
-		return View{TestID: "main-box", Style: Style{}.WithBg(ColorSurface)}
+		return View{TestID: "main-box", Style: Style{Background: ColorSurface}}
 	})
 
 	secScope := &Scope{}
@@ -1065,7 +1093,7 @@ func TestSemanticThemeMultiSurfaceRootSetTheme(t *testing.T) {
 	root.rt.surfaces = append(root.rt.surfaces, secTree)
 	secTree.Resize(Size{Width: 200, Height: 100}, Geometry{})
 	secTree.Mount(func(cx *Scope) Node {
-		return View{TestID: "sec-box", Style: Style{}.WithBg(ColorSurface)}
+		return View{TestID: "sec-box", Style: Style{Background: ColorSurface}}
 	})
 
 	mainTree.Commit()
@@ -1104,16 +1132,16 @@ func TestSemanticThemeMultiSurfaceRootSetTheme(t *testing.T) {
 }
 
 func TestStyleDataAndGroupStyleUsesPalette(t *testing.T) {
-	ds := Style{Data: []DataStyle{{Name: "active", Style: &Style{DeferredColors: &DeferredColors{Background: ColorAccent}}}}}
+	ds := Style{Data: []DataStyle{{Name: "active", Style: &Style{Background: ColorAccent}}}}
 	if !ds.usesPalette() {
-		t.Fatal("Style.Data with palette DeferredColor did not report usesPalette() == true")
+		t.Fatal("Style.Data with palette Color did not report usesPalette() == true")
 	}
-	gs := Style{GroupStyle: &GroupStyle{Hover: &Style{DeferredColors: &DeferredColors{Background: ColorSurfaceHover}}}}
+	gs := Style{GroupStyle: &GroupStyle{Hover: &Style{Background: ColorSurfaceHover}}}
 	if !gs.usesPalette() {
-		t.Fatal("Style.GroupStyle.Hover with palette DeferredColor did not report usesPalette() == true")
+		t.Fatal("Style.GroupStyle.Hover with palette Color did not report usesPalette() == true")
 	}
-	gds := Style{GroupStyle: &GroupStyle{Data: []DataStyle{{Name: "open", Style: &Style{DeferredColors: &DeferredColors{Color: ColorTextMuted}}}}}}
+	gds := Style{GroupStyle: &GroupStyle{Data: []DataStyle{{Name: "open", Style: &Style{Color: ColorTextMuted}}}}}
 	if !gds.usesPalette() {
-		t.Fatal("Style.GroupStyle.Data with palette DeferredColor did not report usesPalette() == true")
+		t.Fatal("Style.GroupStyle.Data with palette Color did not report usesPalette() == true")
 	}
 }

@@ -413,7 +413,7 @@ func dotMatrix(cx *core.Scope) core.Node {
 	for i := range len(levels(cx)) {
 		swatches = append(swatches, core.View{
 			Style:     core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 2.5},
-			StyleFunc: func() core.Style { return core.Style{}.WithBg(levels(cx)[i]) },
+			StyleFunc: func() core.Style { return core.Style{Background: levels(cx)[i]} },
 		})
 	}
 	return Card{Title: tr.CanvasBeaconUptime(), Description: tr.CanvasDotMatrixOneColumnA(), Children: []core.Node{
@@ -421,8 +421,8 @@ func dotMatrix(cx *core.Scope) core.Node {
 		core.Canvas{Style: core.Style{Height: core.Pt(96)}, Draw: draw, Label: tr.CanvasUptimeMatrix()},
 		core.HStack(
 			core.Style{Gap: 6},
-			append(append([]core.Node{core.Text{Content: tr.CanvasLess(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}}, swatches...),
-				core.Text{Content: tr.CanvasMore(), Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorTextMuted)}, Legend{Color: colors.Danger, Label: tr.CanvasIncident()})...,
+			append(append([]core.Node{core.Text{Content: tr.CanvasLess(), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}}}, swatches...),
+				core.Text{Content: tr.CanvasMore(), Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorTextMuted}}, Legend{Color: colors.Danger, Label: tr.CanvasIncident()})...,
 		),
 	}}
 }
@@ -553,7 +553,7 @@ func paths(cx *core.Scope) core.Node {
 		tiles = append(tiles, core.VStack(
 			core.Style{AlignItems: core.AlignCenter, Gap: 8},
 			core.View{
-				Style:     core.Style{Width: core.Pt(60), Height: core.Pt(60), CornerRadius: 18, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+				Style:     core.Style{Width: core.Pt(60), Height: core.Pt(60), CornerRadius: 18, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: ui.ColorRaised, BorderWidth: 1, BorderColor: core.ColorBorder},
 				StyleFunc: func() core.Style { return fin.Raised().Style() },
 				Children: []core.Node{
 					core.Canvas{Style: core.Style{Width: core.Pt(30), Height: core.Pt(30)}, Label: g.name(locales.For(cx)), Draw: func(d *core.Drawing, _ core.Size) {
@@ -567,7 +567,7 @@ func paths(cx *core.Scope) core.Node {
 					}},
 				},
 			},
-			core.Text{Content: g.name(locales.For(cx)), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			core.Text{Content: g.name(locales.For(cx)), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 		))
 	}
 	return Card{Title: tr.CanvasPaths(), Description: tr.CanvasSvgPathDataParsedBy(), Children: []core.Node{
@@ -609,9 +609,9 @@ func compositing(cx *core.Scope) core.Node {
 		core.Canvas{Style: core.Style{Height: core.Pt(120)}, Draw: draw, Label: tr.CanvasCompositing()},
 		core.HStack(
 			core.Style{AlignItems: core.AlignStretch, JustifyContent: core.JustifySpaceBetween},
-			core.Text{Content: tr.CanvasClippedImage(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
-			core.Text{Content: tr.CanvasCutOut(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
-			core.Text{Content: tr.CanvasRadialGradient(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+			core.Text{Content: tr.CanvasClippedImage(), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
+			core.Text{Content: tr.CanvasCutOut(), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
+			core.Text{Content: tr.CanvasRadialGradient(), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 		),
 	}}
 }

@@ -25,7 +25,7 @@ func dialogCard(cx *core.Scope) core.Node {
 			NoCloseOnEscape: noEscape.Get(), NoCloseOnBackdropPress: noBackdrop.Get(),
 			OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 			Children: []core.Node{
-				core.Text{Content: tr.ControlsDeployedToProduction(), Style: core.Style{FontSize: 13}.WithColor(core.ColorText)},
+				core.Text{Content: tr.ControlsDeployedToProduction(), Style: core.Style{FontSize: 13, Color: core.ColorText}},
 			}}
 		if footer.Get() {
 			d.Footer = []core.Node{core.Spacer(), ui.Button{Text: tr.OverlayDone(), OnPress: close}}
@@ -61,7 +61,7 @@ func popoverPlayground(cx *core.Scope) core.Node {
 		return ui.Popover{Trigger: ui.Button{Text: tr.OverlayShowThePopover(), Variant: ui.ButtonSecondary}, Placement: placement.Get(), Align: align.Get(),
 			Label: tr.OverlayPopover(),
 			Children: []core.Node{
-				core.Text{Content: tr.OverlayAPressOutsideEscapeOr(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: tr.OverlayAPressOutsideEscapeOr(), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			}}
 	}, BaseKnobs: []core.Node{choiceKnob("Placement", placement, placements...), choiceKnob("Align", align, aligns...)}}
 }
@@ -112,7 +112,7 @@ func contextMenuCard(cx *core.Scope) core.Node {
 		return ui.ContextMenu{Disabled: off.Get(), Children: menuItems(cx, last, checked, disabled),
 			Trigger: core.VStack(
 				core.Style{Height: core.Pt(64), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-				core.Text{Content: Hint(cx, tr.KitLongPressHere(), tr.KitRightClickHere()), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: Hint(cx, tr.KitLongPressHere(), tr.KitRightClickHere()), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			)}
 	}, BaseKnobs: []core.Node{boolKnob("Disabled", off)}}
 }

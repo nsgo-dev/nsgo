@@ -13,10 +13,12 @@ order: 30
 
 ```go
 core.View{Style: core.Style{
+	Background:   core.ColorSurface,
 	CornerRadius: 12,
 	Transition:   core.Transition{Duration: 200 * time.Millisecond, Properties: core.TransitionBackground | core.TransitionTransform},
 	Transform:    core.Transform{Scale: 1},
-}.WithBg(core.ColorSurface).WithHover(core.Style{Transform: core.Transform{Scale: 1.02}}.WithBg(core.ColorSurfaceHover))}
+	Hover:        &core.Style{Background: core.ColorSurfaceHover, Transform: core.Transform{Scale: 1.02}},
+}}
 ```
 
 `Properties` 指定哪些屬性動；0 表示除尺寸和位置外的所有屬性。

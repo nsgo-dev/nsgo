@@ -51,27 +51,28 @@ func (v View) Render(cx *core.Scope) core.Node {
 // then the picture sits in the line, a line's height and its own width, else
 // square while it loads. A press selects the node, the accent its outline.
 func image(cx *core.Scope, p richeditor.NodeProps) core.Node {
-	colors := ui.ColorsOf(cx)
 	natural := core.NewSignal(cx, core.Size{})
-	return core.View{StyleFunc: func() core.Style {
-		st := core.Style{AlignSelf: core.AlignStart, CornerRadius: ui.RadiusControl, Overflow: core.Hidden}
-		if p.Selected() {
-			st.OutlineWidth, st.OutlineColor = 2, colors.Accent()
-		}
-		return st
-	}, Children: []core.Node{core.Image{ResizeMode: core.Contain, Label: p.Node().AttrStr("alt"),
-		SourceFunc: func() core.ImageSource { return core.Src(p.Node().AttrStr("src")) },
-		OnLoad:     natural.Set,
+	return core.View{
+		Style: core.Style{AlignSelf: core.AlignStart, CornerRadius: ui.RadiusControl, Overflow: core.Hidden},
 		StyleFunc: func() core.Style {
-			if !p.Node().IsInline() {
-				return core.Style{MaxWidth: core.Pct(100), Height: core.Pt(200), Width: core.Pct(100)}
+			if p.Selected() {
+				return core.Style{OutlineWidth: 2, OutlineColor: core.ColorAccent}
 			}
-			s := core.Style{Height: core.Pt(20), Width: core.Pt(20)}
-			if n := natural.Get(); n.Width > 0 && n.Height > 0 {
-				s.Width, s.AspectRatio = core.Length{}, float32(n.Width/n.Height)
-			}
-			return s
-		}}}}
+			return core.Style{}
+		},
+		Children: []core.Node{core.Image{ResizeMode: core.Contain, Label: p.Node().AttrStr("alt"),
+			SourceFunc: func() core.ImageSource { return core.Src(p.Node().AttrStr("src")) },
+			OnLoad:     natural.Set,
+			StyleFunc: func() core.Style {
+				if !p.Node().IsInline() {
+					return core.Style{MaxWidth: core.Pct(100), Height: core.Pt(200), Width: core.Pct(100)}
+				}
+				s := core.Style{Height: core.Pt(20), Width: core.Pt(20)}
+				if n := natural.Get(); n.Width > 0 && n.Height > 0 {
+					s.Width, s.AspectRatio = core.Length{}, float32(n.Width/n.Height)
+				}
+				return s
+			}}}}
 }
 
 func styles(cx *core.Scope) richeditor.Styles {

@@ -31,7 +31,7 @@ func RegisterFont(data []byte) error { return windows.RegisterFont(data) }
 func Render(d *core.Drawing, size core.Size, scale float64) (*image.RGBA, error) {
 	// Render bypasses core, which enables canvas shading before an ItemRenderDrawing of a drawing that shades, so it enables it itself: until then the player draws shaded ops plain.
 	windows.EnableCanvasShaders()
-	return windows.RenderDrawing(d, size, scale)
+	return windows.RenderDrawing(resolveStandaloneDrawing(d), size, scale)
 }
 
 func canRenderDrawings() bool { return true }

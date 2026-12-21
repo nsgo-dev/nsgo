@@ -81,7 +81,6 @@ func (s Slider) step() float64 {
 
 // Render implements core.Node.
 func (s Slider) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	ranged := s.High != nil
 	read := func(fn func() float64) float64 {
 		if fn == nil {
@@ -141,7 +140,8 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 					}
 					mark.Top, mark.Left, mark.Margin = core.Pt(sliderTrack/2+10), core.Pct(f*100), core.Edges{Left: -1}
 				}
-				marks = append(marks, core.View{PointerEvents: core.PointerEventsNone, Style: mark.WithBg(ColorTrack)})
+				mark.Background = ColorTrack
+				marks = append(marks, core.View{PointerEvents: core.PointerEventsNone, Style: mark})
 			}
 		}
 		return core.Group(marks)
@@ -174,21 +174,20 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 		rail = core.Style{Width: core.Pt(sliderTrack), Margin: core.Edges{Left: (height - sliderTrack) / 2, Top: sliderKnobW / 2, Bottom: sliderKnobW / 2}}
 		knobW, knobH = sliderKnobH, sliderKnobW
 	}
-	rail.CornerRadius = sliderTrack / 2
+	rail.CornerRadius, rail.Background = sliderTrack/2, ColorLine
 	return base.Slider{Value: value, OnChange: change, Axis: s.Axis, Inverted: s.Inverted,
 		Min: func() float64 { lo, _ := s.bounds(); return lo }, Max: func() float64 { _, hi := s.bounds(); return hi }, Step: s.step, Disabled: s.Disabled,
 		ThumbRef: s.ThumbRef, StartThumbRef: s.StartThumbRef, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Label: label, LabelFunc: labelFunc, StartLabel: startLabel, StartLabelFunc: startLabelFunc, ValueText: s.ValueText, TestID: s.TestID, ThumbTestID: thumb, StartThumbTestID: startThumb, Marks: []core.Node{marks},
 		Style:          box.Merge(core.Style{Disabled: Dimmed()}).Merge(s.Style),
 		StyleFunc:      sizeStyle,
 		TrackStyle:     track,
-		IndicatorStyle: rail.WithBg(ColorLine),
-		RangeStyle:     core.Style{CornerRadius: sliderTrack / 2}.WithBg(ColorAccentFill),
+		IndicatorStyle: rail,
+		RangeStyle:     core.Style{CornerRadius: sliderTrack / 2, Background: ColorAccentFill},
 		ThumbStyle: core.Style{Width: core.Pt(knobW), Height: core.Pt(knobH), CornerRadius: sliderKnobH / 2,
+			Background: ColorKnob, BorderWidth: 1, BorderColor: core.ColorBorder, FocusVisible: FocusRing(2),
+			Active:     &core.Style{Transform: core.Transform{Scale: 1.3, TranslateXPercent: -50, TranslateYPercent: -50}, Shadows: []core.BoxShadow{Shadow(0, 6, 14, -3, Black(0.18))}},
 			Transition: core.Transition{Duration: quick.Duration, Easing: core.EaseOut, Properties: core.TransitionTransform}},
-		ThumbStyleFunc: func() core.Style {
-			return FinOf(cx).Knob().Over(core.Style{Background: colors.Knob(), BorderWidth: 1, BorderColor: colors.Border(), FocusVisible: FocusRing(cx, 2),
-				Active: &core.Style{Transform: core.Transform{Scale: 1.3, TranslateXPercent: -50, TranslateYPercent: -50}, Shadows: []core.BoxShadow{Shadow(0, 6, 14, -3, Black(0.18))}}})
-		}}
+		ThumbStyleFunc: func() core.Style { return FinOf(cx).Knob().Style() }}
 }
 
 // sliderThumbLabel combines a range's name and each thumb's suffix.

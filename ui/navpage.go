@@ -9,15 +9,7 @@ import (
 
 // NavPage returns p, a page of a base.Nav, on the page's background under header, a NavHeader whose title and ends default to p's, unless p has a Header of its own. On iOS and Android a page's own Header becomes the system header's title view, filling the room between its ends when its views grow or take a percentage width and taking its content's size otherwise; it takes precedence over HeaderTitle and keeps p's left and right views, and only header's Scroll is used. Otherwise header supplies the title and ends. The system's back button pops the page, and the transparent header lies over the page, which scrolls under it with a progressive blur. Elsewhere the page's own Header, or NavHeader, is drawn above the page.
 func NavPage(cx *core.Scope, p base.NavPage, header NavHeader) base.NavPage {
-	colors := ColorsOf(cx)
-	app := p.StyleFunc
-	p.StyleFunc = func() core.Style {
-		s := core.Style{Background: colors.Background()}
-		if app != nil {
-			s = s.Merge(app())
-		}
-		return s
-	}
+	p.Style = core.Style{Background: core.ColorBackground}.Merge(p.Style)
 	search := p.Search
 	if search == nil {
 		search = header.Search
@@ -58,23 +50,13 @@ func NavPage(cx *core.Scope, p base.NavPage, header NavHeader) base.NavPage {
 
 // systemNavPage shows header in the system's header. On iOS and Android it is transparent over p, with a bar under it that blurs the page's scroll view as far as the header reaches, the blur's tail included.
 func systemNavPage(cx *core.Scope, p base.NavPage, header NavHeader) base.NavPage {
-	colors := ColorsOf(cx)
 	p.Header = nil
 	transparent := transparentHeader(cx)
-	appStyle := p.HeaderStyle
-	appHeader := p.HeaderStyleFunc
-	p.HeaderStyle = core.Style{}
-	p.HeaderStyleFunc = func() core.Style {
-		s := core.Style{Color: colors.Text(), TintColor: colors.Text()}
-		if !transparent {
-			s.Background = colors.Surface()
-		}
-		s = s.Merge(appStyle)
-		if appHeader != nil {
-			s = s.Merge(appHeader())
-		}
-		return s
+	hdr := core.Style{Color: core.ColorText, TintColor: core.ColorText}
+	if !transparent {
+		hdr.Background = core.ColorSurface
 	}
+	p.HeaderStyle = hdr.Merge(p.HeaderStyle)
 	if header.Title != "" {
 		p.Title = header.Title
 	}

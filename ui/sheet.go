@@ -26,7 +26,6 @@ type Sheet struct {
 
 // Render implements core.Node.
 func (s Sheet) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
 	env := cx.Env()
 	return base.Sheet{
 		Open:         s.Open,
@@ -43,14 +42,14 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 		PopupStyleFunc: func() core.Style {
 			bottomSafe := max(env.SafeArea().Bottom-max(env.KeyboardHeight(), 0), 0)
 			style := core.Style{Gap: 12, Padding: core.Edges{Top: 8, Right: 16, Bottom: bottomSafe + 16, Left: 16},
-				CornerRadii: core.Corners{TopLeft: 16, TopRight: 16}, Background: colors.Surface()}
+				CornerRadii: core.Corners{TopLeft: 16, TopRight: 16}, Background: core.ColorSurface}
 			style = mergeSheetSurface(style, s.Style)
 			if s.StyleFunc != nil {
 				style = mergeSheetSurface(style, s.StyleFunc())
 			}
 			return style
 		},
-		Children: append([]core.Node{core.View{Style: core.Style{Width: core.Pt(36), Height: core.Pt(5), CornerRadius: 3, AlignSelf: core.AlignCenter}.WithBg(core.ColorBorder)}}, s.Children...),
+		Children: append([]core.Node{core.View{Style: core.Style{Width: core.Pt(36), Height: core.Pt(5), CornerRadius: 3, AlignSelf: core.AlignCenter, Background: core.ColorBorder}}}, s.Children...),
 	}
 }
 

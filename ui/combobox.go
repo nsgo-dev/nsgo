@@ -51,8 +51,8 @@ func (c Combobox[T]) Render(cx *core.Scope) core.Node { return compactForms(cx, 
 // render is the combobox in a small window's forms (Adapt.Compact) or not.
 func (c Combobox[T]) render(cx *core.Scope, compact bool) core.Node {
 	present := presentation(compact)
-	row, look := listRowStyle(cx, present)
-	group, groupLook := listGroupStyle(cx)
+	row := listRowStyle(present)
+	group := listGroupStyle()
 	popup, backdrop := pickerSurface(cx, present)
 	var end core.Style
 	if present != base.PresentSheet {
@@ -101,11 +101,11 @@ func (c Combobox[T]) render(cx *core.Scope, compact bool) core.Node {
 			in.Style = in.Style.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Padding: core.Edges{Left: 10, Right: 28}})
 			return Input(in)
 		},
-		TriggerButton: core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(iconSize - 2), Height: core.Pt(iconSize - 2)}.WithColor(core.ColorTextMuted)},
+		TriggerButton: core.Icon{SVGFunc: lucide.ChevronDown, Style: core.Style{Width: core.Pt(iconSize - 2), Height: core.Pt(iconSize - 2), Color: core.ColorTextMuted}},
 		TriggerButtonStyle: core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(0), Width: core.Pt(28),
 			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 		PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end, ListStyle: core.Style{MaxHeight: core.Pt(320)}, Empty: emptyList(cx, empty),
-		ItemStyle: row, ItemStyleFunc: look, GroupStyle: group, GroupStyleFunc: groupLook,
+		ItemStyle: row, GroupStyle: group,
 		RenderItem: func(e base.SelectEntry) core.Node {
 			opts := core.Untracked(cx, options)
 			if e.Index < 0 || e.Index >= len(opts) {

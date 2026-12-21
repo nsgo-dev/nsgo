@@ -34,7 +34,7 @@ func BenchmarkHStackCard(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		benchLayoutNodeSink = HStack(
-			Style{Gap: 12, Padding: All(16), CornerRadius: 12}.WithBg(ColorSurface),
+			Style{Gap: 12, Padding: All(16), Background: ColorSurface, CornerRadius: 12},
 			a, c,
 		)
 	}
@@ -62,7 +62,7 @@ func BenchmarkHStackBorderTopNamedThemeColor(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		benchLayoutNodeSink = HStack(
-			Style{Gap: 12, Padding: All(16), CornerRadius: 12}.WithBorderTop(1, line),
+			Style{Gap: 12, Padding: All(16), CornerRadius: 12, Borders: Edges{Top: 1}, BorderColors: EdgeColors{Top: line}},
 			a, c,
 		)
 	}
@@ -106,9 +106,9 @@ func BenchmarkFullCardHStack(b *testing.B) {
 		name := benchCardNames[i&1]
 		email := benchCardEmails[i&1]
 		benchLayoutNodeSink = HStack(
-			Style{Gap: 12, Padding: All(16), CornerRadius: 12}.WithBg(ColorSurface),
-			Text{Content: name, Style: Style{FontSize: 16, FontWeight: FontWeightSemibold}.WithColor(ColorText)},
-			Text{Content: email, Style: Style{FontSize: 13}.WithColor(ColorTextMuted)},
+			Style{Gap: 12, Padding: All(16), Background: ColorSurface, CornerRadius: 12},
+			Text{Content: name, Style: Style{FontSize: 16, FontWeight: FontWeightSemibold, Color: ColorText}},
+			Text{Content: email, Style: Style{FontSize: 13, Color: ColorTextMuted}},
 		)
 	}
 }
@@ -141,11 +141,11 @@ func BenchmarkThemeSwitchSteadyState(b *testing.B) {
 	tree.Resize(Size{Width: 400, Height: 300}, Geometry{})
 	tree.Mount(func(cx *Scope) Node {
 		return VStack(Style{Padding: All(16)},
-			HStack(Style{Gap: 12, Padding: All(16), CornerRadius: 12}.WithBg(ColorSurface),
-				View{Style: Style{Width: Pt(48), Height: Pt(48), CornerRadius: 24}.WithBg(ColorAccent)},
-				View{Style: Style{Width: Pt(120), Height: Pt(40), CornerRadius: 8}.WithBg(ColorSurface).WithBorder(1, ColorBorder)},
+			HStack(Style{Gap: 12, Padding: All(16), Background: ColorSurface, CornerRadius: 12},
+				View{Style: Style{Width: Pt(48), Height: Pt(48), CornerRadius: 24, Background: ColorAccent}},
+				View{Style: Style{Width: Pt(120), Height: Pt(40), CornerRadius: 8, Background: ColorSurface, BorderWidth: 1, BorderColor: ColorBorder}},
 				Spacer(),
-				View{Style: Style{Width: Pt(64), Height: Pt(28), CornerRadius: 6}.WithBg(ColorSurfaceHover)},
+				View{Style: Style{Width: Pt(64), Height: Pt(28), CornerRadius: 6, Background: ColorSurfaceHover}},
 			),
 		)
 	})
@@ -181,7 +181,7 @@ func BenchmarkFormatIntSteadyState(b *testing.B) {
 	tree.Mount(func(cx *Scope) Node {
 		count = NewSignal(cx, 10)
 		return HStack(Style{Padding: All(8)},
-			Text{ContentFunc: Format("Count: %d", count), Style: Style{}.WithColor(ColorText)},
+			Text{ContentFunc: Format("Count: %d", count), Style: Style{Color: ColorText}},
 		)
 	})
 	tree.CommitShared()
@@ -202,7 +202,7 @@ func BenchmarkIconStaticFunc(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		benchLayoutNodeSink = Icon{SVGFunc: accessor, Style: Style{Width: Pt(16), Height: Pt(16)}.WithColor(ColorText)}
+		benchLayoutNodeSink = Icon{SVGFunc: accessor, Style: Style{Width: Pt(16), Height: Pt(16), Color: ColorText}}
 	}
 }
 
@@ -219,8 +219,8 @@ func BenchmarkIconStaticThemeSwitchSteadyState(b *testing.B) {
 	tree.Resize(Size{Width: 400, Height: 300}, Geometry{})
 	tree.Mount(func(cx *Scope) Node {
 		return HStack(Style{Gap: 8},
-			Icon{SVGFunc: accessor, Style: Style{Width: Pt(16), Height: Pt(16)}.WithColor(ColorText)},
-			Icon{SVG: svg, Style: Style{Width: Pt(16), Height: Pt(16)}.WithColor(ColorAccent)},
+			Icon{SVGFunc: accessor, Style: Style{Width: Pt(16), Height: Pt(16), Color: ColorText}},
+			Icon{SVG: svg, Style: Style{Width: Pt(16), Height: Pt(16), Color: ColorAccent}},
 		)
 	})
 	tree.CommitShared()

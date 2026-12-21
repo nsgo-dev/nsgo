@@ -60,7 +60,7 @@ func cameraDemo(cx *core.Scope) core.Node {
 			TestID: "board-" + id,
 			Style:  core.Style{Gap: 10},
 			Children: []core.Node{
-				core.Text{Content: name, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: name, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorTextMuted}},
 				body,
 			},
 		}
@@ -75,15 +75,15 @@ func cameraDemo(cx *core.Scope) core.Node {
 				weight = ui.Semibold
 			}
 			lines = append(lines, core.VStack(
-				core.Style{Padding: core.Symmetric(10, 12), CornerRadius: 10}.WithBg(ui.ColorInset),
-				core.Text{Content: l(tr), Style: core.Style{FontSize: 13, FontWeight: weight}.WithColor(core.ColorText)},
+				core.Style{Padding: core.Symmetric(10, 12), CornerRadius: 10, Background: ui.ColorInset},
+				core.Text{Content: l(tr), Style: core.Style{FontSize: 13, FontWeight: weight, Color: core.ColorText}},
 			))
 		}
 		return item(s.id, s.name(tr), core.View{
-			Style: core.Style{Width: core.Pt(240), Height: core.Pt(420), Padding: core.All(16), Gap: 10, CornerRadius: 28, BorderCurve: core.BorderCurveContinuous}.WithBg(core.ColorSurface).WithBorder(1, core.ColorBorder),
+			Style: core.Style{Width: core.Pt(240), Height: core.Pt(420), Padding: core.All(16), Gap: 10, CornerRadius: 28, BorderCurve: core.BorderCurveContinuous, Background: core.ColorSurface, BorderWidth: 1, BorderColor: core.ColorBorder},
 			StyleFunc: func() core.Style {
 				if selected.Get() == s.id {
-					return core.Style{}.WithBorderColor(core.ColorAccent)
+					return core.Style{BorderColor: core.ColorAccent}
 				}
 				return core.Style{}
 			},
@@ -155,7 +155,7 @@ func cameraDemo(cx *core.Scope) core.Node {
 		return ui.IconButton{Icon: icon, Label: label, OnPress: press, Disabled: func() bool { return enabled != nil && !enabled() }}
 	}
 	toolbar := core.View{
-		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Gap: 2, Padding: core.All(4), CornerRadius: ui.RadiusControl + 4, Position: core.Absolute, Top: core.Pt(8), Right: core.Pt(8)}.WithBg(core.ColorSurface).WithBorder(1, core.ColorBorder),
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignStretch, Gap: 2, Padding: core.All(4), CornerRadius: ui.RadiusControl + 4, Position: core.Absolute, Top: core.Pt(8), Right: core.Pt(8), Background: core.ColorSurface, BorderWidth: 1, BorderColor: core.ColorBorder},
 		StyleFunc: func() core.Style { return fin.Raised().Style() },
 		Children: []core.Node{
 			tool(lucide.ZoomOut, tr.FlowZoomOut(), nil, cam.ZoomOut),
@@ -178,7 +178,7 @@ func cameraDemo(cx *core.Scope) core.Node {
 		Children: []core.Node{toolbar}}
 	return stagePage(cx,
 		core.View{
-			Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, FlexShrink: core.Shrink(1)}.WithBorder(1, core.ColorBorder).WithBg(core.ColorBackground),
+			Style:     core.Style{FlexGrow: 1, MinHeight: core.Pt(0), CornerRadius: ui.RadiusInset, Overflow: core.Hidden, FlexShrink: core.Shrink(1), BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorBackground},
 			StyleFunc: func() core.Style { return fin.Card().Style() },
 			Children:  []core.Node{PixelGrid{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{plane}}},
 		},

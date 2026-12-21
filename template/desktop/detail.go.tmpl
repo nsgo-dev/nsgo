@@ -14,7 +14,7 @@ type Detail struct {
 func (d Detail) Render(*core.Scope) core.Node {
 	children := []core.Node{
 		core.HStack(core.Style{Gap: 10},
-			core.Icon{SVGFunc: d.Item.Icon, Style: core.Style{Width: core.Pt(22), Height: core.Pt(22)}.WithColor(core.ColorAccent)},
+			core.Icon{SVGFunc: d.Item.Icon, Style: core.Style{Width: core.Pt(22), Height: core.Pt(22), Color: core.ColorAccent}},
 			core.Text{Content: d.Item.Title, Style: ui.TypeHeading, Role: core.RoleHeader, TestID: "detail-title"},
 		),
 	}

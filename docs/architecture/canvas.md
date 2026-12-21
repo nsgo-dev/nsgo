@@ -47,6 +47,8 @@ A drawing answers without the platform, during `Draw` and after it, so `OnPress`
 
 `FillBackgroundFromView(area)` fills the current path with the view's own `Background` and `Gradients`, placed over `area` as over a box of that size, as CSS's `clip-path` shows a box's background: a chart's wash under its line. The recorder leaves a transparent fill the core expands into a fill per paint, the gradients turned into `CanvasGradient`s, and moves the slots after it along. The view is then sent without its background, so it is drawn once, inside the shape; a drawing with nothing to fill yet records the fill over an empty path so the box never shows.
 
+Deferred semantic theme colors and `CurrentColor` in fill, stroke, shadow, tint, gradient-stop, atlas-sprite, and mesh-vertex colors resolve through `Drawing.Painted` against the canvas's inherited ink and subtree palette (or the default light palette in standalone `nsgotest.Render`). Literal-color drawings with no view paints take the zero-allocation fast path, and theme, appearance, or ink changes re-emit the resolved recording without running `Draw` again.
+
 ## Animated arguments
 
 `Drawing.Bind(arg, node)` has the platform read argument `arg` (`ArgX` to `ArgColor`) of the last operation from an animated node. The drawing carries the bindings as `DrawSlot`s; the backend registers them with `Animator.BindCanvas` and, when `ChangedCanvases` reports a canvas, plays a copy from `CanvasOps` with the values patched in. The canvas redraws on the frame clock without a commit. Android's Java animator patches the encoded operations in place by their byte offsets.

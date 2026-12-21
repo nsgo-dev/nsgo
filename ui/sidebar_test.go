@@ -344,10 +344,10 @@ func TestSidebarTwoLineItem(t *testing.T) {
 							TestID:           "t1",
 							Icon:             lucide.Folder,
 							Text:             "Implement masonry layout and compact two-line row",
-							Trailing:         core.View{TestID: "t1-trail", Style: core.Style{Width: core.Pt(24), Height: core.Pt(12)}, Children: []core.Node{core.Text{Content: "2m", Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)}}},
+							Trailing:         core.View{TestID: "t1-trail", Style: core.Style{Width: core.Pt(24), Height: core.Pt(12)}, Children: []core.Node{core.Text{Content: "2m", Style: core.Style{FontSize: 11, Color: core.ColorTextMuted}}}},
 							SubtitleIcon:     lucide.GitBranch,
 							Subtitle:         "nsgo-dev/nsgo · heron/add-masonry-two-line-row",
-							SubtitleTrailing: core.View{TestID: "t1-sub-trail", Style: core.Style{Width: core.Pt(36), Height: core.Pt(12)}, Children: []core.Node{core.Text{Content: "Open", Style: core.Style{FontSize: 11}.WithColor(core.ColorTextMuted)}}},
+							SubtitleTrailing: core.View{TestID: "t1-sub-trail", Style: core.Style{Width: core.Pt(36), Height: core.Pt(12)}, Children: []core.Node{core.Text{Content: "Open", Style: core.Style{FontSize: 11, Color: core.ColorTextMuted}}}},
 						},
 						{
 							ID:           "t2",

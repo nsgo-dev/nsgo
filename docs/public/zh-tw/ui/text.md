@@ -8,8 +8,8 @@ order: 42
 `core.Text` 繪製單行或段落文字；`core.Format` 將 signal 和讀取函式格式化給 `ContentFunc`，語意顏色自動跟隨主題。
 
 ```go preview=text/basic
-core.Text{Content: "設定", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)}
-core.Text{ContentFunc: core.Format("%d 個檔案", n), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)}
+core.Text{Content: "設定", Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold, Color: core.ColorText}}
+core.Text{ContentFunc: core.Format("%d 個檔案", n), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}}
 ```
 
 `core.Text` 還接受 `MaxLines`、`EllipsizeMode` 和 `Spans`：

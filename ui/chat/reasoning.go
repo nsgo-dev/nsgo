@@ -41,7 +41,6 @@ type Reasoning struct {
 
 // Render implements core.Node.
 func (r Reasoning) Render(cx *core.Scope) core.Node {
-	colors := tonesOf(cx)
 	status := func() Status {
 		if r.Status == nil {
 			return Completed
@@ -137,23 +136,17 @@ func (r Reasoning) Render(cx *core.Scope) core.Node {
 	row := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(24)}, Children: []core.Node{
 		core.Show{When: running, Then: func(cx *core.Scope) core.Node { return chatPulseDot(cx) }},
 		base.Button{Expanded: open.Get, LabelFunc: label, OnPress: func(core.PressEvent) { toggle() },
-			Style:     core.Style{Group: "chat-reasoning", Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(24), Gap: 5, MinWidth: core.Pt(0)},
-			StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} },
+			Style: core.Style{Group: "chat-reasoning", Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(24), Gap: 5, MinWidth: core.Pt(0), FocusVisible: ui.FocusRing(2)},
 			Children: []core.Node{
-				core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: ui.Medium, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)},
-					StyleFunc: func() core.Style {
-						return core.Style{Color: colors.chatSecondary(), GroupStyle: &core.GroupStyle{Name: "chat-reasoning",
-							Hover: &core.Style{Color: colors.Text()}, Focus: &core.Style{Color: colors.Text()}}}
-					}},
-				core.Icon{SVGFunc: chatDisclosure(open.Get), Style: core.Style{Width: core.Pt(10), Height: core.Pt(10)}.WithColor(core.ColorTextMuted)},
+				core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5, FontWeight: ui.Medium, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1),
+					Color: chatSecondary, GroupStyle: &core.GroupStyle{Name: "chat-reasoning",
+						Hover: &core.Style{Color: core.ColorText}, Focus: &core.Style{Color: core.ColorText}}}},
+				core.Icon{SVGFunc: chatDisclosure(open.Get), Style: core.Style{Width: core.Pt(10), Height: core.Pt(10), Color: core.ColorTextMuted}},
 			}},
 	}}
 	detail := core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{MinWidth: core.Pt(0), Margin: core.Edges{Left: 3}, Padding: core.Edges{Left: 11, Bottom: 2},
-			Borders: core.Edges{Left: 1}},
-			StyleFunc: func() core.Style {
-				return core.Style{BorderColors: core.EdgeColors{Left: colors.chatStrongBorder()}, Color: colors.chatSecondary()}
-			},
+			Borders: core.Edges{Left: 1}, BorderColors: core.EdgeColors{Left: chatStrongBorder}, Color: chatSecondary},
 			Children: []core.Node{core.Func(body)}}
 	}}
 	return core.Show{When: reasoned, Then: func(*core.Scope) core.Node {

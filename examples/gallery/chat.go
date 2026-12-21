@@ -581,7 +581,7 @@ func chatDemo(cx *core.Scope) core.Node {
 						return core.HStack(
 							core.Style{Gap: 6},
 							ui.Spinner{Size: 12},
-							core.Text{Content: tr.ChatWaitingForAConnection(), Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+							core.Text{Content: tr.ChatWaitingForAConnection(), Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 						)
 					}},
 					core.Show{When: func() bool { return status.Get() == chat.Failed }, Then: func(cx *core.Scope) core.Node {
@@ -593,7 +593,7 @@ func chatDemo(cx *core.Scope) core.Node {
 						}, func() { retry(core.Untracked(cx, m)) })
 					}},
 					core.Show{When: func() bool { return status.Get() == chat.Cancelled }, Then: func(cx *core.Scope) core.Node {
-						return core.Text{Content: tr.ChatYouStoppedThisReply(), Style: core.Style{FontSize: 13}.WithColor(ui.ColorFaint)}
+						return core.Text{Content: tr.ChatYouStoppedThisReply(), Style: core.Style{FontSize: 13, Color: ui.ColorFaint}}
 					}},
 				}
 			},
@@ -632,12 +632,12 @@ func chatDemo(cx *core.Scope) core.Node {
 			Appear{Index: i + 1, Children: []core.Node{
 				ui.Press{OnPress: func() { play(s.id) }, Label: s.chip, Children: []core.Node{
 					core.View{
-						Style:     core.Style{MinHeight: core.Pt(104), Padding: core.All(12), Gap: 8, CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous}.WithBg(core.ColorSurface).WithBorder(1, core.ColorBorder),
+						Style:     core.Style{MinHeight: core.Pt(104), Padding: core.All(12), Gap: 8, CornerRadius: ui.RadiusInset, BorderCurve: core.BorderCurveContinuous, Background: core.ColorSurface, BorderWidth: 1, BorderColor: core.ColorBorder},
 						StyleFunc: func() core.Style { return fin.Card().Style() },
 						Children: []core.Node{
-							core.Icon{SVGFunc: f.icon, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18)}.WithColor(core.ColorAccent)},
-							core.Text{Content: s.chip, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-							core.Text{Content: f.note, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+							core.Icon{SVGFunc: f.icon, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: core.ColorAccent}},
+							core.Text{Content: s.chip, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+							core.Text{Content: f.note, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 						},
 					},
 				}},
@@ -660,7 +660,7 @@ func chatDemo(cx *core.Scope) core.Node {
 					Style:     core.Style{Height: core.Pt(36), Padding: core.Symmetric(0, 14), CornerRadius: 18, JustifyContent: core.JustifyCenter, BorderWidth: 1},
 					StyleFunc: func() core.Style { return fin.Pill().Style() },
 					Children: []core.Node{
-						core.Text{Content: c.label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium}.WithColor(core.ColorText)},
+						core.Text{Content: c.label, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, Color: core.ColorText}},
 					},
 				},
 			}})
@@ -677,8 +677,8 @@ func chatDemo(cx *core.Scope) core.Node {
 							core.VStack(
 								core.Style{AlignItems: core.AlignCenter, Gap: 12},
 								IconTile{Icon: lucide.Sparkles, Size: 56},
-								core.Text{Content: tr.ChatHowCanIHelp(), Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-								core.Text{Content: emptyText, Style: core.Style{FontSize: 13, LineHeight: 21, TextAlign: core.TextAlignCenter}.WithColor(core.ColorTextMuted)},
+								core.Text{Content: tr.ChatHowCanIHelp(), Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+								core.Text{Content: emptyText, Style: core.Style{FontSize: 13, LineHeight: 21, TextAlign: core.TextAlignCenter, Color: core.ColorTextMuted}},
 							),
 						}},
 						core.HStack(core.Style{AlignItems: core.AlignStretch, Wrap: core.Wrap, Gap: 12}, featuredTiles...),
@@ -759,7 +759,7 @@ func chatDemo(cx *core.Scope) core.Node {
 			return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 		},
 		Leading: func(_ *core.Scope, size core.Points) core.Node {
-			return core.Icon{SVGFunc: lucide.Gauge, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}.WithColor(core.ColorTextMuted)}
+			return core.Icon{SVGFunc: lucide.Gauge, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), Color: core.ColorTextMuted}}
 		},
 		Rows: func() []chat.QuotaRow {
 			return []chat.QuotaRow{
@@ -792,9 +792,7 @@ func chatDemo(cx *core.Scope) core.Node {
 			nodes = append(nodes, core.HStack(
 				core.Style{Gap: 6, Margin: core.Edges{Left: 7}},
 				ui.Switch{Checked: worktree.Get, OnChange: worktree.Set, Label: tr.ChatWorktree(), Size: ui.SizeSmall},
-				core.Text{Content: tr.ChatWorktree(), Style: core.Style{FontSize: 12.5}, StyleFunc: func() core.Style {
-					return core.Style{}.WithColor(ui.Mix(colors.Text(), colors.Muted(), 0.45))
-				}},
+				core.Text{Content: tr.ChatWorktree(), Style: core.Style{FontSize: 12.5, Color: ui.Mix(core.ColorText, core.ColorTextMuted, 0.45)}},
 			))
 		}
 		nodes = append(nodes, core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}})
@@ -843,13 +841,13 @@ func chatDemo(cx *core.Scope) core.Node {
 				Children: []core.Node{
 					core.View{
 						Style:     core.Style{Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 14, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-						StyleFunc: func() core.Style { return core.Style{}.WithBg(t.Tint(cx)) },
-						Children:  []core.Node{core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(15), Height: core.Pt(15)}.WithColor(t.Role())}},
+						StyleFunc: func() core.Style { return core.Style{Background: t.Tint(cx)} },
+						Children:  []core.Node{core.Icon{SVGFunc: name, Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), Color: t.Role()}}},
 					},
 					core.VStack(
 						core.Style{FlexGrow: 1, Gap: 1},
-						core.Text{Content: title, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-						core.Text{Content: detail, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+						core.Text{Content: title, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+						core.Text{Content: detail, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 					),
 				},
 			}
@@ -857,7 +855,7 @@ func chatDemo(cx *core.Scope) core.Node {
 	)
 	banner.PointerEvents = core.PointerEventsNone
 	pane := core.VStack(
-		fillPage.WithBg(core.ColorBackground),
+		fillPage.Merge(core.Style{Background: core.ColorBackground}),
 		core.VStack(
 			fillPage.Merge(core.Style{PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}}),
 			chat.FloatingConversation{State: conversation, JumpLabel: tr.ChatJumpToTheLatestMessage(), ContentWidth: chatWidth, TestID: "messages",
@@ -905,37 +903,35 @@ func chatDemo(cx *core.Scope) core.Node {
 			Role:     core.RoleButton,
 			Label:    c.label,
 			Selected: sel,
-			Style:    core.Style{Padding: core.Symmetric(9, 12), CornerRadius: ui.RadiusControl, Gap: 2}.WithSelected(core.Style{}.WithBg(core.ColorSurfacePressed)),
+			Style:    core.Style{Padding: core.Symmetric(9, 12), CornerRadius: ui.RadiusControl, Gap: 2, Selected: &core.Style{Background: core.ColorSurfacePressed}},
 			Children: []core.Node{
-				core.Text{Content: c.label, MaxLines: 1, Style: core.Style{FontSize: 13}.WithColor(core.ColorText), StyleFunc: func() core.Style {
+				core.Text{Content: c.label, MaxLines: 1, Style: core.Style{FontSize: 13, Color: core.ColorText}, StyleFunc: func() core.Style {
 					if sel() {
 						return core.Style{FontWeight: ui.Semibold}
 					}
 					return core.Style{}
 				}},
-				core.Text{Content: detail, MaxLines: 1, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: detail, MaxLines: 1, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}},
 			},
 		})
 	}
 	return core.HStack(
-		core.Style{AlignItems: core.AlignStretch}.Merge(fillPage).WithBg(core.ColorBackground),
-		core.Scroll{StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(280), MinWidth: core.Pt(280), Borders: core.Edges{Right: 1}, BorderColors: core.EdgeColors{Right: colors.Line()}}
-		}, Children: []core.Node{
+		fillPage.Merge(core.Style{AlignItems: core.AlignStretch, Background: core.ColorBackground}),
+		core.Scroll{Style: core.Style{Width: core.Pt(280), MinWidth: core.Pt(280), Borders: core.Edges{Right: 1}, BorderColors: core.EdgeColors{Right: ui.ColorLine}}, Children: []core.Node{
 			core.VStack(
 				core.Style{Padding: core.All(12), Gap: 2},
 				append([]core.Node{
 					ui.Press{OnPress: newChat, Label: tr.ChatNewChat(), Children: []core.Node{
 						core.View{
-							Style:     core.Style{Direction: core.Row, Height: core.Pt(40), CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8}.WithBg(ui.ColorRaised).WithBorder(1, core.ColorBorder),
+							Style:     core.Style{Direction: core.Row, Height: core.Pt(40), CornerRadius: ui.RadiusControl, BorderCurve: core.BorderCurveContinuous, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Background: ui.ColorRaised, BorderWidth: 1, BorderColor: core.ColorBorder},
 							StyleFunc: func() core.Style { return fin.Raised().Style() },
 							Children: []core.Node{
-								core.Icon{SVGFunc: lucide.Plus, Style: core.Style{Width: core.Pt(15), Height: core.Pt(15)}.WithColor(core.ColorText)},
-								core.Text{Content: tr.ChatNewChat(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
+								core.Icon{SVGFunc: lucide.Plus, Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), Color: core.ColorText}},
+								core.Text{Content: tr.ChatNewChat(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
 							},
 						},
 					}},
-					core.Text{Content: tr.ChatConversations(), Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Padding: core.Edges{Top: 18, Right: 12, Bottom: 6, Left: 12}, LetterSpacing: 0.6}.WithColor(ui.ColorFaint)},
+					core.Text{Content: tr.ChatConversations(), Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Padding: core.Edges{Top: 18, Right: 12, Bottom: 6, Left: 12}, LetterSpacing: 0.6, Color: ui.ColorFaint}},
 				}, convs...)...,
 			),
 		}},

@@ -72,7 +72,6 @@ func (d Dialog) Render(cx *core.Scope) core.Node { return compactForms(cx, d.ren
 
 // render is the dialog in a small window's forms (Adapt.Compact) or not.
 func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
-	colors := ColorsOf(cx)
 	label := d.Label
 	labelFunc := d.LabelFunc
 	if label == "" && labelFunc == nil {
@@ -85,7 +84,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 	if d.Title != "" || d.TitleFunc != nil || d.Description != "" || d.DescriptionFunc != nil {
 		var head []core.Node
 		if d.Title != "" || d.TitleFunc != nil {
-			title := core.Text{Content: d.Title, ContentFunc: d.TitleFunc, Role: core.RoleHeader, Style: TypeTitle.WithColor(core.ColorText).Merge(d.TitleStyle), StyleFunc: d.TitleStyleFunc}
+			title := core.Text{Content: d.Title, ContentFunc: d.TitleFunc, Role: core.RoleHeader, Style: TypeTitle.Merge(core.Style{Color: core.ColorText}).Merge(d.TitleStyle), StyleFunc: d.TitleStyleFunc}
 			if d.Leading != nil || d.Trailing != nil {
 				// Two sides that grow alike keep the title in the middle; the title shrinks and wraps between them.
 				side := func(id string, justify core.Justify, children []core.Node) core.Node {
@@ -100,7 +99,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 			}
 		}
 		if d.Description != "" || d.DescriptionFunc != nil {
-			head = append(head, core.Text{Content: d.Description, ContentFunc: d.DescriptionFunc, Style: TypeBody.WithColor(core.ColorTextMuted)})
+			head = append(head, core.Text{Content: d.Description, ContentFunc: d.DescriptionFunc, Style: TypeBody.Merge(core.Style{Color: core.ColorTextMuted})})
 		}
 		body = append(body, core.View{Style: core.Style{Gap: 4}, Children: head})
 	}
@@ -147,7 +146,7 @@ func (d Dialog) render(cx *core.Scope, compact bool) core.Node {
 		PopupStyleFunc: func() core.Style {
 			window, inset := cx.Env().Window(), dialogInset(cx, d.Inset)
 			finish := FinOf(cx).Dialog()
-			return d.surfaceStyle(finish.Over(dialogShape.Merge(core.Style{Background: Alpha(finish.Background, 0.96), Color: colors.Text(),
+			return d.surfaceStyle(finish.Over(dialogShape.Merge(core.Style{Background: Alpha(finish.Background, 0.96), Color: core.ColorText,
 				MaxWidth: core.Pt(max(0, window.Width-2*inset)), MaxHeight: core.Pt(max(0, window.Height-2*inset)), FlexShrink: core.NoShrink})))
 		},
 		LayerStyle: core.Style{JustifyContent: core.JustifyStart}, Before: []core.Node{spacer(above, func(f float32) float32 { return f })},

@@ -293,7 +293,7 @@ func (p Dialog) Render(cx *core.Scope) core.Node {
 			children := []core.Node{p.header(cx, closeIt), divider(cx),
 				core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 					core.View{Style: core.Style{Width: core.Pt(s.width.GetUntracked()), FlexShrink: core.NoShrink, Height: core.Pct(100)}, Children: []core.Node{p.places(cx)}},
-					core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pct(100), FlexShrink: core.NoShrink}.WithBg(core.ColorBorder)},
+					core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pct(100), FlexShrink: core.NoShrink, Background: core.ColorBorder}},
 					p.content(cx, choose),
 				}}}
 			if p.Choose != nil {
@@ -307,12 +307,12 @@ func (p Dialog) Render(cx *core.Scope) core.Node {
 }
 
 func divider(*core.Scope) core.Node {
-	return core.View{Style: core.Style{Height: core.Pt(1), FlexShrink: core.NoShrink}.WithBg(core.ColorBorder)}
+	return core.View{Style: core.Style{Height: core.Pt(1), FlexShrink: core.NoShrink, Background: core.ColorBorder}}
 }
 
 // footer shows the hint beside Cancel and Choose.
 func (p Dialog) footer(cx *core.Scope, closeIt func(), choose func(string)) core.Node {
-	hint := core.Text{Content: p.Hint, MaxLines: 1, Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.WithColor(core.ColorTextMuted)}
+	hint := core.Text{Content: p.Hint, MaxLines: 1, Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Color: core.ColorTextMuted}}
 	return core.View{Style: core.Style{Direction: core.Row, Padding: core.Symmetric(12, 16), Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
 		hint,
 		ui.Button{Text: p.Labels.Cancel, Variant: ui.ButtonSecondary, OnPress: closeIt},
@@ -353,9 +353,8 @@ func (p Dialog) header(cx *core.Scope, closeIt func()) core.Node {
 // crumbs shows the address as breadcrumbs in a field's frame; an ancestor
 // opens with the folder left selected, and the blank space edits the
 // address as text.
-func (p Dialog) crumbs(cx *core.Scope) core.Node {
+func (p Dialog) crumbs(_ *core.Scope) core.Node {
 	s := p.State
-	colors := ui.ColorsOf(cx)
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		folder := s.folder.Get()
 		trail := folder.Trail
@@ -368,13 +367,13 @@ func (p Dialog) crumbs(cx *core.Scope) core.Node {
 		var nodes []core.Node
 		add := func(name string, open func()) {
 			if len(nodes) > 0 {
-				nodes = append(nodes, core.Text{Content: "/", Style: core.Style{FontSize: 12}.WithColor(ui.ColorFaint)})
+				nodes = append(nodes, core.Text{Content: "/", Style: core.Style{FontSize: 12, Color: ui.ColorFaint}})
 			}
 			if open == nil {
-				nodes = append(nodes, core.Text{Content: name, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Medium}.WithColor(core.ColorText)})
+				nodes = append(nodes, core.Text{Content: name, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Medium, Color: core.ColorText}})
 				return
 			}
-			t := core.Text{Content: name, MaxLines: 1, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)}
+			t := core.Text{Content: name, MaxLines: 1, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}}
 			nodes = append(nodes, base.Button{Label: name, OnPress: func(core.PressEvent) { open() }, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{t}})
 		}
 		if p.Device != "" {
@@ -396,10 +395,7 @@ func (p Dialog) crumbs(cx *core.Scope) core.Node {
 			s.address.Set(folder.Path)
 			s.editing.Set(true)
 		}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(ui.ButtonHeight), Padding: core.Symmetric(0, 8), Overflow: core.Hidden,
-			CornerRadius: ui.RadiusControl, BorderWidth: 1},
-			StyleFunc: func() core.Style {
-				return core.Style{BorderColor: colors.Border(), Background: ui.Alpha(colors.Surface(), .5)}
-			}, Children: nodes}
+			CornerRadius: ui.RadiusControl, BorderWidth: 1, BorderColor: core.ColorBorder, Background: ui.Alpha(core.ColorSurface, .5)}, Children: nodes}
 	})
 }
 
@@ -442,8 +438,8 @@ func (p Dialog) sidebar(list []Section) core.Node {
 }
 
 // message is text centered in the content.
-func message(text string, color core.ColorSource) core.Node {
-	t := core.Text{Content: text, Style: core.Style{FontSize: 13}.WithColor(color)}
+func message(text string, color core.Color) core.Node {
+	t := core.Text{Content: text, Style: core.Style{FontSize: 13, Color: color}}
 	return core.View{Style: core.Style{FlexGrow: 1, Padding: core.All(24), JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter}, Children: []core.Node{t}}
 }
 
@@ -499,8 +495,7 @@ func (p Dialog) entryDim(e Entry) core.Style {
 
 // entryList lists entries in rows of the picker's selection: a press selects
 // one and a second activates it. Each row's view is entry's.
-func (p Dialog) entryList(cx *core.Scope, entries []Entry, activate func(Entry), columns int, rowStyle core.Style, entry func(e Entry) core.Node) core.Node {
-	colors := ui.ColorsOf(cx)
+func (p Dialog) entryList(_ *core.Scope, entries []Entry, activate func(Entry), columns int, rowStyle core.Style, entry func(e Entry) core.Node) core.Node {
 	return ui.List{Count: func() int { return len(entries) }, Key: func(i int) any { return entries[i].Path }, Selection: p.State.selected,
 		Columns: columns, TapSelects: true, OnActivate: func(i int) { activate(entries[i]) }, RowLabel: func(i int) string { return entries[i].Name },
 		Row: func(_ *core.Scope, r core.ListRow) core.Node {
@@ -511,8 +506,7 @@ func (p Dialog) entryList(cx *core.Scope, entries []Entry, activate func(Entry),
 				return nil
 			})
 		},
-		Style: core.Style{FlexGrow: 1}, RowStyle: rowStyle,
-		RowStyleFunc: func() core.Style { return core.Style{Selected: &core.Style{Background: ui.Alpha(colors.Text(), .1)}} }}
+		Style: core.Style{FlexGrow: 1}, RowStyle: rowStyle.Merge(core.Style{Selected: &core.Style{Background: ui.Alpha(core.ColorText, .1)}})}
 }
 
 // listView shows entries as rows under column headings.
@@ -525,7 +519,7 @@ func (p Dialog) listView(cx *core.Scope, entries []Entry, activate func(Entry)) 
 		}
 	}
 	head := func(s string) core.Node {
-		return core.Text{Content: s, Style: core.Style{FontSize: 11.5}.WithColor(core.ColorTextMuted)}
+		return core.Text{Content: s, Style: core.Style{FontSize: 11.5, Color: core.ColorTextMuted}}
 	}
 	entry := func(e Entry) core.Node {
 		date, size := "", ""
@@ -535,11 +529,11 @@ func (p Dialog) listView(cx *core.Scope, entries []Entry, activate func(Entry)) 
 		if !e.Dir {
 			size = p.formatSize(e.Size)
 		}
-		name := core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}
+		name := core.Text{Content: e.Name, MaxLines: 1, Style: core.Style{FontSize: 13, Color: core.ColorText}}
 		return core.View{TestID: "filepicker-entry-" + e.Name,
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexGrow: 1, MinWidth: core.Pt(0)}.Merge(p.entryDim(e)),
 			Children: row(core.View{Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter, MinWidth: core.Pt(0)}, Children: []core.Node{p.icon(cx, e, 18), name}},
-				core.Text{Content: date, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)}, core.Text{Content: size, Style: core.Style{FontSize: 12}.WithColor(core.ColorTextMuted)})}
+				core.Text{Content: date, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}}, core.Text{Content: size, Style: core.Style{FontSize: 12, Color: core.ColorTextMuted}})}
 	}
 	return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, Gap: 12, Padding: core.Symmetric(8, 20), FlexShrink: core.NoShrink}, Children: row(head(p.Labels.Name), head(p.Labels.Modified), head(p.Labels.Size))},
@@ -555,7 +549,7 @@ const iconCell = 96
 func (p Dialog) iconView(cx *core.Scope, entries []Entry, activate func(Entry)) core.Node {
 	columns := core.NewSignal(cx, 1)
 	entry := func(e Entry) core.Node {
-		name := core.Text{Content: e.Name, MaxLines: 2, Style: core.Style{FontSize: 12, TextAlign: core.TextAlignCenter}.WithColor(core.ColorText)}
+		name := core.Text{Content: e.Name, MaxLines: 2, Style: core.Style{FontSize: 12, TextAlign: core.TextAlignCenter, Color: core.ColorText}}
 		return core.View{TestID: "filepicker-entry-" + e.Name,
 			Style:    core.Style{Height: core.Pt(88), Gap: 6, AlignItems: core.AlignCenter, FlexGrow: 1, MinWidth: core.Pt(0)}.Merge(p.entryDim(e)),
 			Children: []core.Node{p.icon(cx, e, 44), name}}
@@ -572,9 +566,9 @@ func (p Dialog) icon(cx *core.Scope, e Entry, size core.Points) core.Node {
 		return p.Icon(cx, e, size)
 	}
 	if e.Dir {
-		return core.Icon{SVGFunc: lucide.Folder, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}.WithColor(core.ColorAccent)}
+		return core.Icon{SVGFunc: lucide.Folder, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), Color: core.ColorAccent}}
 	}
-	return core.Icon{SVGFunc: lucide.File, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}.WithColor(core.ColorTextMuted)}
+	return core.Icon{SVGFunc: lucide.File, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), Color: core.ColorTextMuted}}
 }
 
 func (p Dialog) formatTime(at time.Time) string {

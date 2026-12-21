@@ -333,7 +333,7 @@ func dataTableDemo(cx *core.Scope) core.Node {
 		for i, c := range titled {
 			c.FitPadding = 16
 			if toned(c.Key) {
-				c.PositiveStyle, c.NegativeStyle = core.Style{}.WithColor(core.ColorSuccess), core.Style{}.WithColor(ui.ColorDown)
+				c.PositiveStyle, c.NegativeStyle = core.Style{Color: core.ColorSuccess}, core.Style{Color: ui.ColorDown}
 			}
 			columns[i] = c
 		}
@@ -352,8 +352,8 @@ func dataTableDemo(cx *core.Scope) core.Node {
 		}
 		return tr.TableNothingSelected()
 	}
-	status := func(fn func() string, c core.ColorSource) core.Node {
-		return core.Text{ContentFunc: fn, Style: core.Style{FontFamily: ui.Mono, FontSize: 12}.WithColor(c)}
+	status := func(fn func() string, c core.Color) core.Node {
+		return core.Text{ContentFunc: fn, Style: core.Style{FontFamily: ui.Mono, FontSize: 12, Color: c}}
 	}
 	return stagePage(cx, core.VStack(
 		core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
@@ -374,8 +374,7 @@ func dataTableDemo(cx *core.Scope) core.Node {
 			CellRangeSelect: true,
 			Sort:            sort.Get,
 			StylesFunc:      tableStyles(cx),
-			Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), CornerRadius: 8}.
-				WithBorder(1, core.ColorBorder).WithBg(core.ColorBackground).WithColor(core.ColorText),
+			Style:           core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), CornerRadius: 8, BorderWidth: 1, BorderColor: core.ColorBorder, Background: core.ColorBackground, Color: core.ColorText},
 			OnSortChange: func(next datatable.Sort) {
 				sort.Set(next)
 				clear(quotes)
@@ -418,7 +417,7 @@ func tableCard(cx *core.Scope) core.Node {
 	invoices := [][4]string{{"INV001", tr.TablePaid(), tr.TableCard(), "$250.00"}, {"INV002", tr.TablePending(), tr.TableTransfer(), "$150.00"},
 		{"INV003", tr.TableUnpaid(), tr.TableCard(), "$350.00"}, {"INV004", tr.TablePaid(), tr.TableCash(), "$450.00"}}
 	widths := []core.Length{core.Pt(84), {}, core.Pt(84), core.Pt(84)}
-	line := core.Style{Borders: core.Edges{Bottom: 1}}.WithBorderColor(ui.ColorLine)
+	line := core.Style{Borders: core.Edges{Bottom: 1}, BorderColor: ui.ColorLine}
 	cell := func(i int, head, end bool, s string) core.Node {
 		st := core.Style{Padding: core.Symmetric(10, 12)}
 		if i == 1 {
@@ -426,10 +425,10 @@ func tableCard(cx *core.Scope) core.Node {
 		} else {
 			st.Width = widths[i]
 		}
-		lbl := core.Text{Content: s, Style: core.Style{FontSize: 13}.WithColor(core.ColorText)}
+		lbl := core.Text{Content: s, Style: core.Style{FontSize: 13, Color: core.ColorText}}
 		if head {
 			lbl.Style.FontWeight = core.FontWeightMedium
-			lbl.Style = lbl.Style.WithColor(core.ColorTextMuted)
+			lbl.Style.Color = core.ColorTextMuted
 		}
 		if end {
 			lbl.Style.TextAlign = core.TextAlignEnd
@@ -466,7 +465,7 @@ func tableCard(cx *core.Scope) core.Node {
 				}},
 			}},
 			base.TableCaption{Style: core.Style{Padding: core.Symmetric(8, 12)}, Children: []core.Node{
-				core.Text{Content: tr.TableAListOfYourRecent(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: tr.TableAListOfYourRecent(), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 			}},
 		}}
 	}}

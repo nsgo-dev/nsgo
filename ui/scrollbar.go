@@ -7,17 +7,14 @@ import (
 
 // scrollbarLook places a bar over a side of the view and draws its thumb,
 // a capsule that shows while the view scrolls.
-func scrollbarLook(cx *core.Scope, horizontal bool) *base.ScrollbarLook {
-	colors := ColorsOf(cx)
+func scrollbarLook(_ *core.Scope, horizontal bool) *base.ScrollbarLook {
 	s := core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(0), Width: core.Pt(10), Padding: core.Symmetric(2, 3)}
 	if horizontal {
 		s = core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Height: core.Pt(10), Padding: core.Symmetric(3, 2)}
 	}
-	return &base.ScrollbarLook{Style: s, ThumbStyle: core.Style{CornerRadius: RadiusFull},
-		ThumbStyleFunc: func() core.Style {
-			return core.Style{Background: Alpha(colors.Text(), 0.3), Hover: &core.Style{Background: Alpha(colors.Text(), 0.45)},
-				Active: &core.Style{Background: Alpha(colors.Text(), 0.55)}}
-		}}
+	return &base.ScrollbarLook{Style: s, ThumbStyle: core.Style{CornerRadius: RadiusFull,
+		Background: Alpha(core.ColorText, 0.3), Hover: &core.Style{Background: Alpha(core.ColorText, 0.45)},
+		Active: &core.Style{Background: Alpha(core.ColorText, 0.55)}}}
 }
 
 // ScrollbarTheme is ui's bars for every scroll view and list, which

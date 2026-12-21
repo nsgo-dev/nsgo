@@ -446,7 +446,7 @@ func (t *Tree) setText(cx *Scope, n *node, v Text) {
 		spans = v.SpansFunc()
 	}
 	t.setTextSpans(cx, n, tn, spans)
-	tn.content, tn.maxLines, tn.ellipsize = content, v.MaxLines, v.EllipsizeMode
+	tn.content, tn.maxLines, tn.ellipsize = content, int32(v.MaxLines), v.EllipsizeMode
 	tn.noScale, tn.maxScale = v.NoFontScaling, v.MaxFontSizeMultiplier
 	if scale := max(v.MinimumFontScale, 0.1); tn.fit != v.AdjustsFontSizeToFit || tn.minScale != scale {
 		tn.fit, tn.minScale = v.AdjustsFontSizeToFit, scale

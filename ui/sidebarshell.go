@@ -108,7 +108,6 @@ const defaultSidebarWidth core.Points = 240
 // Render implements core.Node.
 func (s SidebarShell) Render(cx *core.Scope) core.Node {
 	hideTitleBar(cx)
-	colors := ColorsOf(cx)
 	env := cx.Env()
 	open := s.Open
 	if open == nil {
@@ -216,13 +215,13 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 	}
 	head := []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
 		FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Height: core.Pct(100), Overflow: core.Hidden}, Children: s.Header}}
-	headerFill := colors.Background
+	headerFill := func() core.Color { return core.ColorBackground }
 	if inset {
 		headerFill = func() core.Color { return 0 }
 	}
 	contentStyle := FillRest.Merge(core.Style{Overflow: core.Hidden})
 	if !inset {
-		contentStyle = contentStyle.WithBg(core.ColorBackground)
+		contentStyle.Background = core.ColorBackground
 	}
 	var content core.Node = core.View{TestID: "content", Style: contentStyle, Children: []core.Node{
 		shellHeader(cx, "content-header", func() core.Points {
@@ -252,11 +251,9 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 	// sidebar's last point; a double click restores the default width.
 	// In the inset variant the band fills the gap before the card, whose
 	// edge is the line there.
-	line := HandleLine(cx)
-	band, lineMargin := core.Points(0), core.Edges{Left: 1}
+	band, lineStyle := core.Points(0), core.Style{Margin: core.Edges{Left: 1}, Background: core.ColorBorder}
 	if inset {
-		line = func() core.Style { return core.Style{} }
-		band, lineMargin = shellInset, core.Edges{}
+		band, lineStyle = shellInset, core.Style{}
 	}
 	var start core.Points
 	var edge core.Node = base.ResizeHandle{Label: s.ResizeLabel, Edge: base.HandleLeading, Thickness: band, Disabled: closed,
@@ -267,10 +264,10 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 		OnDragMove:    func(d core.Points) { resize(min(start+d, env.Window().Width-12)) },
 		OnDragEnd:     func(d core.Points) { resize(min(start+d, env.Window().Width-12)) },
 		OnDoublePress: func() { resize(def) },
-		Style:         core.Style{Margin: lineMargin}, StyleFunc: line,
-		ThumbStyle: HandleThumb(cx), ThumbStyleFunc: HandleThumbColor(cx)}
+		Style:         lineStyle,
+		ThumbStyle:    handleThumbStyled(cx)}
 	if s.Fixed {
-		edge = core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pct(100), Margin: core.Edges{Left: 1}}, StyleFunc: line}
+		edge = core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pct(100), Margin: core.Edges{Left: 1}, Background: lineStyle.Background}}
 	}
 	handle := core.View{TestID: "sidebar-resize", Disabled: closed, StyleFunc: func() core.Style {
 		st := core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Width: core.Pt(3), ZIndex: 1,
@@ -302,11 +299,11 @@ func (s SidebarShell) Render(cx *core.Scope) core.Node {
 	if toggle != nil {
 		children = append(children, toggle)
 	}
-	return core.View{TestID: s.TestID, Style: FillRest, StyleFunc: func() core.Style {
+	return core.View{TestID: s.TestID, Style: FillRest.Merge(core.Style{Color: core.ColorText}), StyleFunc: func() core.Style {
 		if s.ChromeStyle != nil {
-			return s.ChromeStyle().Merge(core.Style{Color: colors.Text()})
+			return s.ChromeStyle().Merge(core.Style{Color: core.ColorText})
 		}
-		return core.Style{Background: Chrome(cx), Color: colors.Text()}
+		return core.Style{Background: Chrome(cx)}
 	}, Children: children}
 }
 
@@ -330,16 +327,14 @@ func clearOfSides(style core.Style, edges func() core.EnvEdges, inner core.View)
 // outside what it holds, so the content keeps the card's whole frame;
 // the shadow is the card's and the clip the content's, so it falls
 // outside.
-func insetCard(cx *core.Scope, content core.View, reveal func() core.Points, margin func() core.Points) core.Node {
-	colors := ColorsOf(cx)
+func insetCard(_ *core.Scope, content core.View, reveal func() core.Points, margin func() core.Points) core.Node {
 	content.TestID = ""
 	content.Style.CornerRadius = shellInsetRadius
 	content.StyleFunc = nil
-	return core.View{TestID: "content", Style: FillRest, Children: []core.Node{content}, StyleFunc: func() core.Style {
-		st := core.Style{Background: Alpha(colors.Background(), 0.9), CornerRadius: shellInsetRadius, Margin: core.Edges{Left: margin()}}
+	return core.View{TestID: "content", Style: FillRest.Merge(core.Style{Background: Alpha(core.ColorBackground, 0.9), CornerRadius: shellInsetRadius}), Children: []core.Node{content}, StyleFunc: func() core.Style {
+		st := core.Style{Margin: core.Edges{Left: margin()}}
 		if k := float32(min(reveal()/insetFade, 1)); k > 0 {
-			line := colors.Line()
-			st.OutlineWidth, st.OutlineColor = 1, Mix(Alpha(line, 0), line, k)
+			st.OutlineWidth, st.OutlineColor = 1, Mix(Alpha(ColorLine, 0), ColorLine, k)
 			st.Shadows = []core.BoxShadow{
 				{Offset: core.Point{Y: 1}, Blur: 2, Color: Black(0.05 * k)},
 				{Offset: core.Point{Y: 4}, Blur: 16, Color: Black(0.07 * k)},
@@ -491,7 +486,6 @@ func (s SidebarShell) rightOpen() bool { return s.RightOpen != nil && s.RightOpe
 // window's edge as the content slides over it, and the handle on the
 // content's edge, whose line moves with the content.
 func (s SidebarShell) rightPanel(cx *core.Scope) (panel, handle core.Node) {
-	colors := ColorsOf(cx)
 	env := cx.Env()
 	def, lo, hi := s.RightDefaultWidth, s.RightMinWidth, s.RightMaxWidth
 	if lo == 0 {
@@ -536,9 +530,11 @@ func (s SidebarShell) rightPanel(cx *core.Scope) (panel, handle core.Node) {
 		return core.Style{Width: core.Pt(w), FlexShrink: core.NoShrink, Height: core.Pct(100), AlignItems: core.AlignEnd, Overflow: core.Hidden}
 	}, Children: []core.Node{core.Show{When: shown.Get, Then: func(cx *core.Scope) core.Node {
 		head := []core.Node{shellHeader(cx, "right-header", func() core.Points { return 0 }, false, func() core.Color { return 0 }, s.RightHeader)}
-		return core.View{TestID: "right-panel", Disabled: closed, StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(width()), FlexShrink: core.NoShrink, Height: core.Pct(100), MinHeight: core.Pt(0), Background: Alpha(colors.Background(), 0.8), Color: colors.Text()}
-		}, Children: append(head, clearOfSides(FillRest, func() core.EnvEdges { return core.EnvEdges{Right: core.EnvSafeArea} }, core.View{Style: FillRest, Children: s.Right}))}
+		return core.View{TestID: "right-panel", Disabled: closed,
+			Style: core.Style{FlexShrink: core.NoShrink, Height: core.Pct(100), MinHeight: core.Pt(0), Background: Alpha(core.ColorBackground, 0.8), Color: core.ColorText},
+			StyleFunc: func() core.Style {
+				return core.Style{Width: core.Pt(width())}
+			}, Children: append(head, clearOfSides(FillRest, func() core.EnvEdges { return core.EnvEdges{Right: core.EnvSafeArea} }, core.View{Style: FillRest, Children: s.Right}))}
 	}}}}
 	handle = core.View{TestID: "right-resize", Disabled: closed, StyleFunc: func() core.Style {
 		st := core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt(0), Width: core.Pt(3), ZIndex: 1}
@@ -554,6 +550,6 @@ func (s SidebarShell) rightPanel(cx *core.Scope) (panel, handle core.Node) {
 		OnDragMove:    func(d core.Points) { resize(min(start-d, env.Window().Width-12)) },
 		OnDragEnd:     func(d core.Points) { resize(min(start-d, env.Window().Width-12)) },
 		OnDoublePress: func() { resize(def) },
-		StyleFunc:     HandleLine(cx), ThumbStyle: HandleThumb(cx), ThumbStyleFunc: HandleThumbColor(cx)}}}
+		Style:         core.Style{Background: core.ColorBorder}, ThumbStyle: handleThumbStyled(cx)}}}
 	return panel, handle
 }

@@ -156,14 +156,6 @@ func (c *styleIntern) cloneImmutable(s *Style) *Style {
 	if cp.FontFeatures != nil {
 		cp.FontFeatures = maps.Clone(cp.FontFeatures)
 	}
-	if cp.DeferredColors != nil {
-		if cp.DeferredColors.isZero() {
-			cp.DeferredColors = nil
-		} else {
-			dc := *cp.DeferredColors
-			cp.DeferredColors = &dc
-		}
-	}
 	if cp.GroupStyle != nil {
 		g := *cp.GroupStyle
 		c.internStateSet(g.states())
@@ -285,7 +277,7 @@ func sameStyle(a, b *Style) bool {
 		a.WhiteSpace != b.WhiteSpace || a.UserSelect != b.UserSelect ||
 		a.NumberOfLines != b.NumberOfLines || a.TextOverflow != b.TextOverflow ||
 		a.PointerEvents != b.PointerEvents || a.ObjectFit != b.ObjectFit || a.WritingDirection != b.WritingDirection ||
-		a.Group != b.Group || !deferredColorsEqual(a.DeferredColors, b.DeferredColors) {
+		a.Group != b.Group {
 		return false
 	}
 	if (a.Gradients == nil) != (b.Gradients == nil) || !slices.EqualFunc(a.Gradients, b.Gradients, gradientEqual) ||
@@ -322,33 +314,6 @@ func gradientEqual(a, b Gradient) bool {
 		a.Circle == b.Circle && a.Extent == b.Extent && a.Center == b.Center &&
 		a.Repeating == b.Repeating && a.Space == b.Space &&
 		(a.Stops == nil) == (b.Stops == nil) && slices.EqualFunc(a.Stops, b.Stops, ColorStop.Equal)
-}
-
-func deferredColorsEqual(a, b *DeferredColors) bool {
-	if a == b {
-		return true
-	}
-	if a.isZero() && b.isZero() {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return a.Background.Equal(b.Background) &&
-		a.BorderColor.Equal(b.BorderColor) &&
-		a.BorderColors.Top.Equal(b.BorderColors.Top) &&
-		a.BorderColors.Right.Equal(b.BorderColors.Right) &&
-		a.BorderColors.Bottom.Equal(b.BorderColors.Bottom) &&
-		a.BorderColors.Left.Equal(b.BorderColors.Left) &&
-		a.OutlineColor.Equal(b.OutlineColor) &&
-		a.ShadowColor.Equal(b.ShadowColor) &&
-		a.TintColor.Equal(b.TintColor) &&
-		a.Color.Equal(b.Color) &&
-		a.TextDecorationColor.Equal(b.TextDecorationColor) &&
-		a.TextShadowColor.Equal(b.TextShadowColor) &&
-		a.SelectionColor.Equal(b.SelectionColor) &&
-		a.CaretColor.Equal(b.CaretColor) &&
-		a.PlaceholderColor.Equal(b.PlaceholderColor)
 }
 
 func groupStyleEqual(a, b *GroupStyle) bool {
@@ -523,25 +488,6 @@ func writeStyleHash(h *maphash.Hash, s *Style) {
 	maphash.WriteComparable(h, s.ObjectFit)
 	maphash.WriteComparable(h, s.WritingDirection)
 	h.WriteString(s.Group)
-	if !s.DeferredColors.isZero() {
-		h.WriteByte(6)
-		d := s.DeferredColors
-		d.Background.WriteHash(h)
-		d.BorderColor.WriteHash(h)
-		d.BorderColors.Top.WriteHash(h)
-		d.BorderColors.Right.WriteHash(h)
-		d.BorderColors.Bottom.WriteHash(h)
-		d.BorderColors.Left.WriteHash(h)
-		d.OutlineColor.WriteHash(h)
-		d.ShadowColor.WriteHash(h)
-		d.TintColor.WriteHash(h)
-		d.Color.WriteHash(h)
-		d.TextDecorationColor.WriteHash(h)
-		d.TextShadowColor.WriteHash(h)
-		d.SelectionColor.WriteHash(h)
-		d.CaretColor.WriteHash(h)
-		d.PlaceholderColor.WriteHash(h)
-	}
 
 	if s.Gradients != nil {
 		maphash.WriteComparable(h, len(s.Gradients)+1)

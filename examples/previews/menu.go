@@ -45,9 +45,7 @@ func init() {
 		l := newLog(cx)
 		open, remove := l.says(tr("Opened report.pdf", "已打开 report.pdf")), l.says(tr("Deleted report.pdf", "已删除 report.pdf"))
 		fileRow := core.HStack(
-			core.Style{Gap: 8, Padding: core.Symmetric(10, 14), CornerRadius: 8}.
-				WithBg(core.ColorSurface).
-				WithBorder(1, core.ColorBorder),
+			core.Style{Gap: 8, Padding: core.Symmetric(10, 14), CornerRadius: 8, Background: core.ColorSurface, BorderWidth: 1, BorderColor: core.ColorBorder},
 			core.Icon{SVGFunc: lucide.FileText, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16)}},
 			core.Text{Content: tr("report.pdf · right-click or long-press", "report.pdf · 右键或长按"), Style: textBody},
 		)

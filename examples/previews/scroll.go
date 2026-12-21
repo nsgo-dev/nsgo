@@ -23,7 +23,7 @@ func init() {
 		for i := range 4 {
 			pages = append(pages, core.VStack(
 				core.Style{Width: core.Pct(100), Height: core.Pct(100), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-				core.Text{Content: fmt.Sprintf(tr("Page %d of 4", "第 %d 页，共 4 页"), i+1), Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold}.WithColor(core.ColorText)},
+				core.Text{Content: fmt.Sprintf(tr("Page %d of 4", "第 %d 页，共 4 页"), i+1), Style: core.Style{FontSize: 20, FontWeight: core.FontWeightBold, Color: core.ColorText}},
 				core.Text{Content: tr("Swipe or scroll up for the next.", "滑动或向上滚动看下一页。"), Style: textMuted},
 			))
 		}

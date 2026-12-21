@@ -707,6 +707,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 	// holds.
 	kids := force || self && n.kind == 0
 	var pal driver.ColorLookup
+	var palPtr *Palette
 	if n.kind != 0 {
 		var ps *Scope
 		var b *textColorBinding
@@ -721,7 +722,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 				wantInk = true
 			}
 		}
-		wantPalette := n.usesPalette(inherited)
+		wantPalette := n.usesPalette(inherited) || (n.canvas != nil && n.canvas.usesPalette())
 		if wantPalette {
 			if b == nil {
 				if ps == nil {
@@ -729,13 +730,14 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 				}
 				b = t.ensurePaletteBinding(ps)
 			}
-			pal = b.palette.lookup()
+			palPtr = b.palette
+			pal = palPtr.lookup()
 		}
 		if wantInk || wantPalette || n.ink != nil {
 			t.setPaletteSub(n, b, wantInk, wantPalette)
 		}
 		inherited = n.style.inheritWithPalette(inherited, pal)
-		if n.style.Color != 0 || (n.style.DeferredColors != nil && n.style.DeferredColors.Color.IsSet() && !n.style.DeferredColors.Color.IsCurrentColor()) {
+		if n.style.Color != 0 && n.style.Color != CurrentColor {
 			inherited.paletteColor = false
 			inheritedPS = nil
 		}
@@ -803,7 +805,7 @@ func (t *Tree) resolveNode(n *node, inherited textFields, inheritedPS *Scope, fo
 		// A symbol stands for a character of its text.
 		t.inheritSymbol(n, t.scaled(inherited.textStyle()))
 	case n.canvas != nil:
-		t.resolvePaint(n, &inherited, pal)
+		t.resolvePaint(n, &inherited, palPtr)
 		if em := n.canvas.em; em != nil {
 			// An Em canvas follows its font as text does, in an attachment as far as the text's own scaling goes.
 			scale := t.fontScale
@@ -1559,7 +1561,7 @@ func (t *Tree) emitParts(n *node) bool {
 	case n.canvas != nil:
 		if cn := n.canvas; cn.fresh && cn.drawing != nil && !t.holdPixels(n, drawingFramesStale(cn.drawing, cn.frames)) {
 			cn.fresh = false
-			add(driver.MountItem{Kind: driver.ItemCanvas, ID: n.id, Drawing: cn.scaled(cn.withFrames(cn.drawing.Painted(&cn.paint, cn.color)))})
+			add(driver.MountItem{Kind: driver.ItemCanvas, ID: n.id, Drawing: cn.scaled(cn.withFrames(cn.painted()))})
 		}
 	case n.shader != nil:
 		if sn := n.shader; sn.fresh && !t.holdPixels(n, shaderFramesStale(sn.sent, sn.frames)) {
@@ -1710,7 +1712,7 @@ func makeTextContent(text *driver.AttributedText, prepared driver.PreparedText, 
 
 // unpadLines maps the engine's byte ranges to the spans supplied by the app, counting real attachments and hidden text. The layout may reuse its slice.
 func (tn *textNode) unpadLines(lines []TextLine) []TextLine {
-	if len(tn.text.Attachments) == tn.attachments {
+	if len(tn.text.Attachments) == int(tn.attachments) {
 		return lines
 	}
 	text := tn.text.Text

@@ -92,7 +92,7 @@ func optionRow[T comparable](_ *core.Scope, o Option[T], id string) core.Node {
 		children = append(children, o.Leading)
 	}
 	children = append(children, core.Text{ContentFunc: o.label, MaxLines: 1,
-		Style: TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}).WithColor(core.ColorText)})
+		Style: TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Color: core.ColorText})})
 	if o.Trailing != nil {
 		children = append(children, o.Trailing)
 	}
@@ -144,8 +144,8 @@ func (s Select[T]) render(cx *core.Scope, compact bool) core.Node {
 	root, field := pickerStyle(s.Style)
 	face := pickerField(cx, field, leading, pickerText(cx, field, title, s.Placeholder, s.PlaceholderFunc), lucide.ChevronDown, shown)
 	present := presentation(compact)
-	row, look := listRowStyle(cx, present)
-	group, groupLook := listGroupStyle(cx)
+	row := listRowStyle(present)
+	group := listGroupStyle()
 	popup, backdrop := pickerSurface(cx, present)
 	if present != base.PresentSheet {
 		surface := popup
@@ -179,10 +179,9 @@ func (s Select[T]) render(cx *core.Scope, compact bool) core.Node {
 			}
 		},
 		Offset: 4, Margin: 8, RootStyle: root,
-		Style:     core.Style{Group: "button", CornerRadius: RadiusControl},
-		StyleFunc: func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} },
-		Trigger:   face, PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end, ListStyle: core.Style{MaxHeight: core.Pt(320)},
-		ItemStyle: row, ItemStyleFunc: look, GroupStyle: group, GroupStyleFunc: groupLook, Ref: s.Ref, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Label: label, LabelFunc: labelFunc, TestID: s.TestID,
+		Style:   core.Style{Group: "button", CornerRadius: RadiusControl, FocusVisible: FocusRing(2)},
+		Trigger: face, PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end, ListStyle: core.Style{MaxHeight: core.Pt(320)},
+		ItemStyle: row, GroupStyle: group, Ref: s.Ref, LabelledBy: s.LabelledBy, Invalid: s.Invalid, Label: label, LabelFunc: labelFunc, TestID: s.TestID,
 		RenderItem: func(e base.SelectEntry) core.Node {
 			options := options()
 			if e.Index < 0 || e.Index >= len(options) {

@@ -18,8 +18,7 @@ type FormSection struct {
 }
 
 // Render implements core.Node.
-func (s FormSection) Render(cx *core.Scope) core.Node {
-	colors := ColorsOf(cx)
+func (s FormSection) Render(_ *core.Scope) core.Node {
 	rows := make([]core.Node, len(s.Children))
 	for i, child := range s.Children {
 		rows[i] = s.divided(child)
@@ -34,14 +33,11 @@ func (s FormSection) Render(cx *core.Scope) core.Node {
 		}})
 	}
 
-	nodes = append(nodes, core.View{Style: core.Style{CornerRadius: RadiusCard, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden},
-		StyleFunc: func() core.Style {
-			style := core.Style{Background: Alpha(colors.Text(), 0.045)}.Merge(s.CardStyle)
-			if s.CardStyleFunc != nil {
-				style = style.Merge(s.CardStyleFunc())
-			}
-			return style
-		}, Children: rows})
+	nodes = append(nodes, core.View{
+		Style:     core.Style{CornerRadius: RadiusCard, BorderCurve: core.BorderCurveContinuous, Overflow: core.Hidden, Background: Alpha(core.ColorText, 0.045)}.Merge(s.CardStyle),
+		StyleFunc: s.CardStyleFunc,
+		Children:  rows,
+	})
 	if s.Footer != "" || s.FooterFunc != nil {
 		nodes = append(nodes, core.Show{When: func() bool { return textValue(s.Footer, s.FooterFunc) != "" }, Then: func(*core.Scope) core.Node {
 			footer := textNode(s.Footer, s.FooterFunc, 11.5, Regular, core.ColorTextMuted)
@@ -79,7 +75,7 @@ func (s FormSection) formDivider(row core.Node) core.Node {
 			inset = value
 		}
 	}
-	return core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset}}.WithBg(ColorLine)}
+	return core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset}, Background: ColorLine}}
 }
 
 // The rows' metrics: their least height, their padding at the sides and

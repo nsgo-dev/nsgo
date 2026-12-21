@@ -14,7 +14,7 @@ var selectionRow = core.Style{Direction: core.Row, AlignItems: core.AlignCenter,
 
 // selectionLabel is a selection control's label: the app's children, or
 // its text, faint while the control is disabled.
-func selectionLabel(cx *core.Scope, content string, contentFunc func() string, children []core.Node) []core.Node {
+func selectionLabel(_ *core.Scope, content string, contentFunc func() string, children []core.Node) []core.Node {
 	if children != nil {
 		return children
 	}
@@ -24,8 +24,9 @@ func selectionLabel(cx *core.Scope, content string, contentFunc func() string, c
 	if contentFunc != nil {
 		content = ""
 	}
-	colors := ColorsOf(cx)
-	return []core.Node{core.Text{Content: content, ContentFunc: contentFunc, Style: TypeBody.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: func() core.Style {
-		return core.Style{Color: colors.Text(), GroupStyle: &core.GroupStyle{Name: selectionGroup, Disabled: &core.Style{Color: colors.Faint()}}}
-	}}}
+	return []core.Node{core.Text{Content: content, ContentFunc: contentFunc, Style: TypeBody.Merge(core.Style{
+		FlexShrink: core.Shrink(1),
+		Color:      core.ColorText,
+		GroupStyle: &core.GroupStyle{Name: selectionGroup, Disabled: &core.Style{Color: ColorFaint}},
+	})}}
 }

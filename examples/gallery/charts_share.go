@@ -66,9 +66,9 @@ func capacityCard(cx *core.Scope) core.Node {
 			core.Style{Gap: 6},
 			core.HStack(
 				core.Style{Gap: 8},
-				core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: func() core.Style { return core.Style{}.WithBg(color()) }},
-				core.Text{Content: r.name, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
-				core.Text{ContentFunc: func() string { return fixed(share(r)*100, 0) + "%" }, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums}.WithColor(core.ColorText)},
+				core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4}, StyleFunc: func() core.Style { return core.Style{Background: color()} }},
+				core.Text{Content: r.name, Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorText}},
+				core.Text{ContentFunc: func() string { return fixed(share(r)*100, 0) + "%" }, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, Color: core.ColorText}},
 			),
 			core.Text{ContentFunc: func() string {
 				return trimFloat(r.used[period.Get()]) + " / " + trimFloat(r.total) + " " + r.unit
@@ -77,8 +77,8 @@ func capacityCard(cx *core.Scope) core.Node {
 	}
 	centerLabel := core.VStack(
 		core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 2, Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
-		core.Text{ContentFunc: func() string { return fixed(average()*100, 0) + "%" }, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, LetterSpacing: -0.4}.WithColor(core.ColorText)},
-		core.Text{Content: upper(tr.ChartsAvgLoad()), Style: core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8}.WithColor(ui.ColorFaint)},
+		core.Text{ContentFunc: func() string { return fixed(average()*100, 0) + "%" }, Style: core.Style{FontSize: 22, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, LetterSpacing: -0.4, Color: core.ColorText}},
+		core.Text{Content: upper(tr.ChartsAvgLoad()), Style: core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8, Color: ui.ColorFaint}},
 	)
 	centerLabel.PointerEvents = core.PointerEventsNone
 	children := append(tracks, loads...)
@@ -196,7 +196,7 @@ func revenueCard(cx *core.Scope) core.Node {
 			StyleFunc: func() core.Style {
 				s := core.Style{Opacity: core.Alpha(1)}
 				if h := hover.Get(); h == i {
-					s = s.WithBg(core.ColorText.Faded(0.05))
+					s.Background = core.ColorText.Faded(0.05)
 				} else if h >= 0 {
 					s.Opacity = core.Alpha(0.45)
 				}
@@ -205,11 +205,11 @@ func revenueCard(cx *core.Scope) core.Node {
 			Children: []core.Node{
 				core.View{
 					Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 2},
-					StyleFunc: func() core.Style { return core.Style{}.WithBg(chartSeriesColor(cx, i)()) },
+					StyleFunc: func() core.Style { return core.Style{Background: chartSeriesColor(cx, i)()} },
 				},
-				core.Text{Content: r.name, MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
-				core.Text{Content: money(r.revenue), Style: core.Style{FontSize: 13, FontVariant: core.FontTabularNums, TextAlign: core.TextAlignEnd}.WithColor(core.ColorText)},
-				core.Text{Content: portion(r.revenue), Style: core.Style{Width: core.Pt(48), FontSize: 13, FontVariant: core.FontTabularNums, TextAlign: core.TextAlignEnd}.WithColor(core.ColorTextMuted)},
+				core.Text{Content: r.name, MaxLines: 1, Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorText}},
+				core.Text{Content: money(r.revenue), Style: core.Style{FontSize: 13, FontVariant: core.FontTabularNums, TextAlign: core.TextAlignEnd, Color: core.ColorText}},
+				core.Text{Content: portion(r.revenue), Style: core.Style{Width: core.Pt(48), FontSize: 13, FontVariant: core.FontTabularNums, TextAlign: core.TextAlignEnd, Color: core.ColorTextMuted}},
 			},
 		})
 	}
@@ -237,13 +237,13 @@ func revenueCard(cx *core.Scope) core.Node {
 					return upper(r.name)
 				}
 				return upper(tr.ChartsTotal())
-			}, Style: core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8}.WithColor(ui.ColorFaint)},
+			}, Style: core.Style{FontSize: 10, FontFamily: ui.Mono, LetterSpacing: 0.8, Color: ui.ColorFaint}},
 			core.Text{ContentFunc: func() string {
 				if r, ok := shown(); ok {
 					return money(r.revenue)
 				}
 				return money(regionsTotal)
-			}, Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, LetterSpacing: -0.4}.WithColor(core.ColorText)},
+			}, Style: core.Style{FontSize: 20, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, LetterSpacing: -0.4, Color: core.ColorText}},
 		},
 	}
 	holeLabel.PointerEvents = core.PointerEventsNone
@@ -300,10 +300,8 @@ func revenueCard(cx *core.Scope) core.Node {
 							}
 							return out
 						},
-						LabelGap: 10,
-						LabelStyleFunc: func() core.Style {
-							return core.Style{Padding: core.Symmetric(0, 4), FontSize: 11, FontFamily: ui.Mono, FontVariant: core.FontTabularNums}.WithColor(core.ColorTextMuted)
-						},
+						LabelGap:   10,
+						LabelStyle: core.Style{Padding: core.Symmetric(0, 4), FontSize: 11, FontFamily: ui.Mono, FontVariant: core.FontTabularNums, Color: core.ColorTextMuted},
 						LabelLineStyleOf: func(row int) core.Style {
 							return core.Style{Stroke: core.PaintColor(chartSeries(cx)[row%5]), StrokeWidth: 1}
 						},

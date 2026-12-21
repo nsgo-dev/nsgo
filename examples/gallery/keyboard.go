@@ -59,7 +59,7 @@ func keyboardDemo(cx *core.Scope) core.Node {
 		PopupStyle: core.Style{FlexGrow: 1, AlignSelf: core.AlignStretch}, Label: tr.FormASheet(),
 		Children: []core.Node{
 			core.VStack(
-				core.Style{FlexGrow: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea)}.WithBg(core.ColorBackground),
+				core.Style{FlexGrow: 1, PaddingEnv: core.EnvAll(core.EnvSafeArea), Background: core.ColorBackground},
 				core.Scroll{Style: core.Style{FlexGrow: 1}, Behavior: core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissInteractive}, Children: []core.Node{
 					core.VStack(
 						core.Style{Padding: core.Edges{Top: 16, Right: 16, Bottom: 40, Left: 16}, Gap: 16},
@@ -67,8 +67,8 @@ func keyboardDemo(cx *core.Scope) core.Node {
 							core.Style{Gap: 12, Padding: core.Edges{Top: 8, Left: 4}},
 							core.VStack(
 								core.Style{FlexGrow: 1, Gap: 2},
-								core.Text{Content: tr.FormASheet(), Style: core.Style{FontSize: 24, FontWeight: core.FontWeightBold, LetterSpacing: -0.4}.WithColor(core.ColorText)},
-								core.Text{Content: tr.FormItsInputsStayAboveThe(), Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+								core.Text{Content: tr.FormASheet(), Style: core.Style{FontSize: 24, FontWeight: core.FontWeightBold, LetterSpacing: -0.4, Color: core.ColorText}},
+								core.Text{Content: tr.FormItsInputsStayAboveThe(), Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 							),
 							ui.Button{Text: tr.FormDone(), Variant: ui.ButtonSecondary, OnPress: func() { sheetOpen.Set(false) }},
 						),
@@ -91,7 +91,6 @@ type message struct {
 // it rides on the keyboard.
 func messageBar(cx *core.Scope) base.NavPage {
 	tr := locales.For(cx)
-	colors := ui.ColorsOf(cx)
 	fin := ui.FinOf(cx)
 	messages := core.NewSignalFunc(cx, []message{
 		{false, tr.FormTheBarBelowSitsOutside()},
@@ -107,11 +106,11 @@ func messageBar(cx *core.Scope) base.NavPage {
 		draft.Set("")
 	}
 	return screen(cx, tr.FormMessageBar(), nil, core.VStack(
-		core.Style{FlexGrow: 1, PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}}.WithBg(core.ColorBackground),
+		core.Style{FlexGrow: 1, PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}, Background: core.ColorBackground},
 		core.Scroll{Style: core.Style{FlexGrow: 1}, Behavior: core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissInteractive}, Children: []core.Node{
 			core.VStack(
 				core.Style{Padding: core.All(16), Gap: 8},
-				core.Text{Content: tr.FormToday(), Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, Padding: core.Edges{Bottom: 8}, AlignSelf: core.AlignCenter}.WithColor(ui.ColorFaint)},
+				core.Text{Content: tr.FormToday(), Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, Padding: core.Edges{Bottom: 8}, AlignSelf: core.AlignCenter, Color: ui.ColorFaint}},
 				core.Each(messages.Get, func(m message) message { return m }, func(cx *core.Scope, m func() message, _ func() int) core.Node {
 					msg := core.Untracked(cx, m)
 					return Appear{Children: []core.Node{bubble(cx, msg)}}
@@ -119,12 +118,12 @@ func messageBar(cx *core.Scope) base.NavPage {
 			),
 		}},
 		core.HStack(
-			core.Style{Gap: 8, Padding: core.Symmetric(8, 16), PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}}.WithBg(core.ColorSurface).WithBorderTop(1, core.ColorBorder),
+			core.Style{Gap: 8, Padding: core.Symmetric(8, 16), PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Background: core.ColorSurface, Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: core.ColorBorder}},
 			base.Input{Value: draft.Get, OnChange: draft.Set, OnSubmit: func(string) { send() }, SubmitBehavior: core.SubmitBehaviorSubmit,
 				Placeholder: tr.FormMessage(), ReturnKeyType: core.ReturnKeySend, TestID: "message",
 				StyleFunc: func() core.Style {
-					return fin.Inset().Over(core.Style{PlaceholderColor: colors.Faint(), SelectionColor: colors.Accent(), FlexGrow: 1, FlexShrink: core.Shrink(1), Height: core.Pt(44),
-						Padding: core.Symmetric(0, 16), FontSize: 13, Color: colors.Text(), Background: colors.Inset(), BorderWidth: 1, BorderColor: colors.Border(), CornerRadius: 22})
+					return fin.Inset().Over(core.Style{PlaceholderColor: ui.ColorFaint, SelectionColor: core.ColorAccent, FlexGrow: 1, FlexShrink: core.Shrink(1), Height: core.Pt(44),
+						Padding: core.Symmetric(0, 16), FontSize: 13, Color: core.ColorText, Background: ui.ColorInset, BorderWidth: 1, BorderColor: core.ColorBorder, CornerRadius: 22})
 				}},
 			ui.IconButton{Variant: ui.IconButtonPrimary, Icon: lucide.ArrowUp, Label: tr.FormSend(), OnPress: send},
 		),
@@ -135,20 +134,20 @@ func messageBar(cx *core.Scope) base.NavPage {
 // left for theirs.
 func bubble(cx *core.Scope, m message) core.Node {
 	fin := ui.FinOf(cx)
-	var fg core.ColorSource = core.ColorText
+	var fg core.Color = core.ColorText
 	v := core.View{Style: core.Style{Padding: core.Symmetric(10, 14), MaxWidth: core.Pct(80), BorderCurve: core.BorderCurveContinuous}}
 	if m.mine {
 		fg = core.ColorAccentText
 		v.Style.AlignSelf = core.AlignEnd
 		v.Style.CornerRadii = core.Corners{TopLeft: 18, TopRight: 18, BottomRight: 6, BottomLeft: 18}
-		v.Style = v.Style.WithBg(ui.ColorAccentFill)
+		v.Style.Background = ui.ColorAccentFill
 		v.StyleFunc = func() core.Style { return fin.Accent().Style() }
 	} else {
 		v.Style.AlignSelf = core.AlignStart
 		v.Style.CornerRadii = core.Corners{TopLeft: 18, TopRight: 18, BottomRight: 18, BottomLeft: 6}
-		v.Style = v.Style.WithBg(ui.ColorRaised)
+		v.Style.Background = ui.ColorRaised
 		v.StyleFunc = func() core.Style { return fin.Raised().Style() }
 	}
-	v.Children = []core.Node{core.Text{Content: m.text, Style: core.Style{FontSize: 13, LineHeight: 20}.WithColor(fg)}}
+	v.Children = []core.Node{core.Text{Content: m.text, Style: core.Style{FontSize: 13, LineHeight: 20, Color: fg}}}
 	return v
 }

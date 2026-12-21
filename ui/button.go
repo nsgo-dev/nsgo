@@ -114,64 +114,62 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 	// A height the app's Style sets keeps the desktop's measures inside it.
 	touch := touchForm(cx) && b.Style.Height == (core.Length{})
 	height := b.Size.heightFor(touch)
-	colors := ColorsOf(cx)
-	fg := colors.Text
+	fg := core.ColorText
 	switch b.Variant {
 	case ButtonPrimary:
-		fg = colors.OnAccent
+		fg = core.ColorAccentText
 	case ButtonTinted:
-		fg = colors.Accent
+		fg = core.ColorAccent
 	case ButtonDanger:
-		fg = colors.Danger
+		fg = core.ColorDanger
 	}
-	// fill is the face at rest, under the pointer and held down.
-	fill := func() (rest, hover, pressed core.Color) {
-		switch b.Variant {
-		case ButtonPrimary:
-			p := cx.Palette()
-			return p.Accent, p.AccentHover, p.AccentPressed
-		case ButtonSecondary:
-			// The text's color at a low opacity, so it holds over any surface.
-			text := colors.Text()
-			return Alpha(text, 0.08), Alpha(text, 0.12), Alpha(text, 0.18)
-		case ButtonTinted, ButtonDanger:
-			tone := fg()
-			return Alpha(tone, 0.12), Alpha(tone, 0.18), Alpha(tone, 0.25)
-		}
-		return 0, colors.Hover(), colors.Pressed()
+	// rest, hover, pressed are the face at rest, under the pointer and held down.
+	var rest, hover, pressed core.Color
+	switch b.Variant {
+	case ButtonPrimary:
+		rest, hover, pressed = core.ColorAccent, core.ColorAccentHover, core.ColorAccentPressed
+	case ButtonSecondary:
+		// The text's color at a low opacity, so it holds over any surface.
+		rest, hover, pressed = Alpha(core.ColorText, 0.08), Alpha(core.ColorText, 0.12), Alpha(core.ColorText, 0.18)
+	case ButtonTinted, ButtonDanger:
+		rest, hover, pressed = Alpha(fg, 0.12), Alpha(fg, 0.18), Alpha(fg, 0.25)
+	default:
+		rest, hover, pressed = 0, core.ColorSurfaceHover, core.ColorSurfacePressed
 	}
 	var children []core.Node
 	if b.Icon != nil {
-		size, tint := b.IconSize, b.Tint
+		size := b.IconSize
 		if size == 0 {
 			size = b.Size.glyph()
 		}
-		if tint == nil {
-			tint = fg
+		icon := core.Icon{
+			SVGFunc: b.Icon,
+			Style:   core.Style{Width: core.Pt(size), Height: core.Pt(size)},
 		}
-		children = append(children, core.Icon{
-			SVGFunc:   b.Icon,
-			Style:     core.Style{Width: core.Pt(size), Height: core.Pt(size)},
-			StyleFunc: func() core.Style { return core.Style{Color: tint()} },
-		})
+		if b.Tint != nil {
+			icon.StyleFunc = func() core.Style { return core.Style{Color: b.Tint()} }
+		} else {
+			icon.Style.Color = fg
+		}
+		children = append(children, icon)
 	}
-	textStyle := core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular}
+	labelColor := cmp.Or(b.TextStyle.Color, fg)
+	textStyle := core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular, Color: labelColor}
 	if touch {
 		// The line the padding goes around, the same on every platform.
 		textStyle.LineHeight = b.Size.text().LineHeight
 	}
 	textStyle = textStyle.Merge(b.TextStyle)
-	labelStyle := func() core.Style { return core.Style{Color: cmp.Or(b.TextStyle.Color, fg())} }
 	hasText := b.Text != "" || b.TextFunc != nil
 	hasShortcut := hasText && b.Shortcut != ""
 	if hasText || b.Icon == nil {
-		content := core.Text{Content: b.Text, ContentFunc: b.TextFunc, Style: textStyle, StyleFunc: labelStyle}
+		content := core.Text{Content: b.Text, ContentFunc: b.TextFunc, Style: textStyle}
 		if content.ContentFunc != nil {
 			content.Content = ""
 		}
 		if hasShortcut {
 			content.MaxLines = 1
-			content.Style = core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.Merge(b.TextStyle)
+			content.Style = core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular, Color: labelColor, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}.Merge(b.TextStyle)
 		}
 		children = append(children, content)
 	}
@@ -181,14 +179,13 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 			When: func() bool { return showShortcuts(cx) },
 			Then: func(cx *core.Scope) core.Node {
 				return core.Text{ContentFunc: func() string { return cx.KeyLabel(b.Shortcut) }, MaxLines: 1, TestID: shortcutTestID(b.TestID),
-					Style:     core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular, FlexShrink: core.NoShrink},
-					StyleFunc: func() core.Style { return core.Style{Color: Alpha(labelStyle().Color, 0.6)} }}
+					Style: core.Style{FontSize: b.Size.text().FontSize, FontWeight: Regular, FlexShrink: core.NoShrink, Color: Alpha(labelColor, 0.6)}}
 			},
 		})
 	}
 	withBusyLabel := b.Busy != nil && (b.BusyLabel != "" || b.BusyLabelFunc != nil)
 	if b.Busy != nil {
-		children = b.busyContent(children, textStyle, labelStyle, withBusyLabel)
+		children = b.busyContent(children, textStyle, labelColor, withBusyLabel)
 	}
 	shape := core.Style{Height: core.Pt(height), Padding: core.Symmetric(0, b.Size.inset())}
 	if touch {
@@ -210,26 +207,23 @@ func (b Button) parts(cx *core.Scope) (core.Style, func() core.Style, core.Node)
 		}
 	}
 	style := core.Style{Group: "button", FlexGrow: b.Flex, FlexShrink: core.Shrink(b.Flex), CornerRadius: RadiusControl,
-		Height: shape.Height, Width: shape.Width, MinWidth: minWidth, Disabled: &core.Style{Opacity: core.Alpha(0.4)}}.Merge(b.Style)
+		Height: shape.Height, Width: shape.Width, MinWidth: minWidth, FocusVisible: FocusRing(2),
+		Disabled: &core.Style{Opacity: core.Alpha(0.4)}}.Merge(b.Style)
 	// Only the pressable takes the app's layout style: repeating a percentage width, margin or padding on the face would size or space it twice. The face's corners follow the pressable's, so the focus ring and the fill agree.
 	shape.Height, shape.Width = core.Length{}, core.Length{}
 	shape.FlexGrow, shape.FlexShrink, shape.MinHeight = 1, core.Shrink(1), core.Pt(0)
 	if hasShortcut {
 		shape.MinWidth = core.Pt(0)
 	}
-	face := func() core.Style {
-		rest, hover, pressed := fill()
-		s := core.Style{CornerRadius: style.CornerRadius, BorderCurve: core.BorderCurveContinuous,
-			Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6,
-			Background: rest, Transition: quick,
-			GroupStyle: &core.GroupStyle{Hover: &core.Style{Background: hover}, Active: &core.Style{Background: pressed}, Expanded: &core.Style{Background: hover}}}
-		// Only an outline has a rim.
-		if b.Variant == ButtonOutline {
-			s.BorderWidth, s.BorderColor = 1, colors.Border()
-		}
-		return shape.Merge(s)
+	face := core.Style{CornerRadius: style.CornerRadius, BorderCurve: core.BorderCurveContinuous,
+		Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6,
+		Background: rest, Transition: quick,
+		GroupStyle: &core.GroupStyle{Hover: &core.Style{Background: hover}, Active: &core.Style{Background: pressed}, Expanded: &core.Style{Background: hover}}}
+	// Only an outline has a rim.
+	if b.Variant == ButtonOutline {
+		face.BorderWidth, face.BorderColor = 1, core.ColorBorder
 	}
-	return style, func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} }, core.View{StyleFunc: face, Children: children}
+	return style, nil, core.View{Style: shape.Merge(face), Children: children}
 }
 
 func (b Button) busyLabel() string {

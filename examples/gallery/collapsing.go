@@ -58,11 +58,11 @@ func collapsingDemo(cx *core.Scope) core.Node {
 		} else {
 			s.Left = core.Pt(left)
 		}
-		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, Opacity: core.Alpha(opacity)}.WithBg(core.ColorAccentText).Merge(s)}
+		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, Opacity: core.Alpha(opacity), Background: core.ColorAccentText}.Merge(s)}
 	}
 	header := core.View{
 		TestID: "header",
-		Style:  core.Style{Height: core.Pt(collapsingOpen), Overflow: core.Hidden, Position: core.Sticky, Top: core.Pt(-collapsingRange)}.WithBg(ui.ColorAccentFill),
+		Style:  core.Style{Height: core.Pt(collapsingOpen), Overflow: core.Hidden, Position: core.Sticky, Top: core.Pt(-collapsingRange), Background: ui.ColorAccentFill},
 		Children: []core.Node{
 			core.VStack(
 				core.Style{Height: core.Pt(collapsingOpen), Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), TransformOrigin: core.ObjectPosition{X: core.PositionCenter, Y: core.PositionEnd}, Animated: &core.AnimatedStyle{
@@ -72,11 +72,11 @@ func collapsingDemo(cx *core.Scope) core.Node {
 				fill(24, 36, 120, false, 0.14),
 				fill(70, 48, 72, true, 0.1),
 			),
-			core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Animated: &core.AnimatedStyle{Opacity: collapsed}}.WithBg(ui.ColorAccentFill)},
-			core.Text{Content: tr.Collapsing160EntriesByWeek(), Style: core.Style{FontSize: 13, Position: core.Absolute, Left: core.Pt(16), Bottom: core.Pt(collapsingBar - 4), Animated: &core.AnimatedStyle{Opacity: lerp(collapsed, [2]float64{0, 0.5}, [2]float64{0.8, 0})}}.WithColor(core.ColorAccentText)},
+			core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Animated: &core.AnimatedStyle{Opacity: collapsed}, Background: ui.ColorAccentFill}},
+			core.Text{Content: tr.Collapsing160EntriesByWeek(), Style: core.Style{FontSize: 13, Position: core.Absolute, Left: core.Pt(16), Bottom: core.Pt(collapsingBar - 4), Animated: &core.AnimatedStyle{Opacity: lerp(collapsed, [2]float64{0, 0.5}, [2]float64{0.8, 0})}, Color: core.ColorAccentText}},
 			core.VStack(
 				core.Style{Height: core.Pt(collapsingBar), JustifyContent: core.JustifyCenter, Position: core.Absolute, Left: core.Pt(16), Right: core.Pt(16), Bottom: core.Pt(0)},
-				core.Text{Content: tr.CollapsingRecent(), Style: core.Style{FontSize: 30, FontWeight: core.FontWeightBold, AlignSelf: core.AlignStart, TransformOrigin: core.ObjectPosition{X: core.PositionStart, Y: core.PositionCenter}, Animated: &core.AnimatedStyle{Scale: lerp(collapsed, [2]float64{0, 1}, [2]float64{1, 0.62})}}.WithColor(core.ColorAccentText)},
+				core.Text{Content: tr.CollapsingRecent(), Style: core.Style{FontSize: 30, FontWeight: core.FontWeightBold, AlignSelf: core.AlignStart, TransformOrigin: core.ObjectPosition{X: core.PositionStart, Y: core.PositionCenter}, Animated: &core.AnimatedStyle{Scale: lerp(collapsed, [2]float64{0, 1}, [2]float64{1, 0.62})}, Color: core.ColorAccentText}},
 			),
 		},
 	}
@@ -89,15 +89,15 @@ func collapsingDemo(cx *core.Scope) core.Node {
 			return core.Show{When: func() bool { return row().week > 0 },
 				Then: func(*core.Scope) core.Node {
 					return core.VStack(
-						core.Style{Height: core.Pt(34), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, 16)}.WithBg(ui.ColorInset),
-						core.Text{ContentFunc: func() string { return tr.ListsWeek(row().week) }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold}.WithColor(core.ColorAccent)},
+						core.Style{Height: core.Pt(34), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, 16), Background: ui.ColorInset},
+						core.Text{ContentFunc: func() string { return tr.ListsWeek(row().week) }, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightBold, Color: core.ColorAccent}},
 					)
 				},
 				Else: func(*core.Scope) core.Node {
 					return core.HStack(
-						core.Style{Height: core.Pt(52), Padding: core.Symmetric(0, 16)}.WithBorderBottom(1, ui.ColorLine),
-						core.Text{ContentFunc: func() string { return row().title }, Style: core.Style{FlexGrow: 1, FontSize: 13}.WithColor(core.ColorText)},
-						core.Text{ContentFunc: func() string { return row().detail }, Style: core.Style{FontSize: 13}.WithColor(core.ColorTextMuted)},
+						core.Style{Height: core.Pt(52), Padding: core.Symmetric(0, 16), Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: ui.ColorLine}},
+						core.Text{ContentFunc: func() string { return row().title }, Style: core.Style{FlexGrow: 1, FontSize: 13, Color: core.ColorText}},
+						core.Text{ContentFunc: func() string { return row().detail }, Style: core.Style{FontSize: 13, Color: core.ColorTextMuted}},
 					)
 				}}
 		}}
@@ -105,10 +105,10 @@ func collapsingDemo(cx *core.Scope) core.Node {
 		TestID: "footer",
 		Style:  core.Style{AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Top: 32, Right: 16, Bottom: 48, Left: 16}},
 		Children: []core.Node{
-			core.Text{Content: tr.CollapsingThatSAll160Entries(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold}.WithColor(core.ColorText)},
-			core.Text{Content: tr.CollapsingAFooterAfterTheList(), Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}.WithColor(core.ColorTextMuted)},
+			core.Text{Content: tr.CollapsingThatSAll160Entries(), Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.ColorText}},
+			core.Text{Content: tr.CollapsingAFooterAfterTheList(), Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter, Color: core.ColorTextMuted}},
 		},
 	}
-	return core.Scroll{TestID: "page", OffsetValues: core.AnimatedXY{Y: scroll}, Style: core.Style{FlexGrow: 1}.WithBg(core.ColorBackground),
+	return core.Scroll{TestID: "page", OffsetValues: core.AnimatedXY{Y: scroll}, Style: core.Style{FlexGrow: 1, Background: core.ColorBackground},
 		Children: []core.Node{header, list, footer}}
 }

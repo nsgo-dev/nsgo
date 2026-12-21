@@ -340,7 +340,7 @@ func TestButtonVariantContrast(t *testing.T) {
 					for _, v := range variants {
 						row = append(row, Button{Variant: v.variant, Text: v.name, TestID: v.name})
 					}
-					return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, Padding: core.All(16)}.WithBg(core.ColorBackground),
+					return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, Padding: core.All(16), Background: core.ColorBackground},
 						Children: row}
 				}, nsgotest.Environment(env), size(env))
 				for _, v := range variants {
