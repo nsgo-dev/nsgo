@@ -227,12 +227,11 @@ func TestNativeAndroidPlaybackControls(t *testing.T) {
 	step(sound.Close)
 }
 
-// TestNativeAndroidPlayer plays through MediaPlayer, and with mono output on through the decoder that mixes it down; mono turned on mid-play moves a player there at its position.
-func TestNativeAndroidPlayer(t *testing.T) {
-	t.Run("stereo", func(t *testing.T) { testNativeAndroidPlayer(t, false) })
-	t.Run("mono", func(t *testing.T) { testNativeAndroidPlayer(t, true) })
-	t.Run("mono mid-play", testNativeAndroidPlayerTurnsMono)
-}
+// TestNativeAndroidPlayer plays through MediaPlayer.
+func TestNativeAndroidPlayer(t *testing.T) { testNativeAndroidPlayer(t, false) }
+
+// TestNativeAndroidMonoPlayer plays with mono output on, through the decoder that mixes the source down, as MediaPlayer cannot.
+func TestNativeAndroidMonoPlayer(t *testing.T) { testNativeAndroidPlayer(t, true) }
 
 func testNativeAndroidPlayer(t *testing.T, mono bool) {
 	app, cx := startAudioTest(t)
@@ -344,7 +343,8 @@ looped:
 	step(p.Close)
 }
 
-func testNativeAndroidPlayerTurnsMono(t *testing.T) {
+// TestNativeAndroidPlayerTurnsMono turns mono output on mid-play, which moves the player from MediaPlayer to the decoder at its position.
+func TestNativeAndroidPlayerTurnsMono(t *testing.T) {
 	app, cx := startAudioTest(t)
 	t.Cleanup(func() { app.Post(func() { cx.SetAudioMonoOutput(false) }); app.Settle() })
 	progress := make(chan time.Duration, 256)
