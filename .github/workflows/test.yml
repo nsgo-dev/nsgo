@@ -348,6 +348,10 @@ jobs:
           NSGO_FULL_MATRIX: '1'
           NSGO_FULL_MATRIX_ONLY: '1'
         run: '"$NSGO" test ./internal/moduletest'
+      # And the release without JSON v2 that its Build and vet builds for the merge queue.
+      - name: Build a release without JSON v2
+        if: inputs.all-jobs
+        run: .github/scripts/build-release-without-jsonv2.sh
 
   # The required check Gallery (web): the gallery and the browser backend in headless Chromium, which need Go alone.
   gallery-web:

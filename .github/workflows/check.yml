@@ -132,21 +132,10 @@ jobs:
           NSGO_FULL_MATRIX: ${{ github.event_name == 'pull_request' && 'darwin/arm64,windows/amd64,android/arm64,js/wasm' || '1' }}
           NSGO_FULL_MATRIX_ONLY: '1'
         run: go tool nsgo test ./internal/moduletest
-      # Only a release links encoding/json without JSON v2 (GOEXPERIMENT=nojsonv2, cmd/nsgo/build.go), which no test or vet builds but mini programs', so this builds the gallery's release for the primary non-Apple targets and checks each binary took it, before a release would find what that breaks. It runs in the merge queue and manual runs.
+      # A release alone links encoding/json without JSON v2; this builds one in the merge queue and manual runs, before a release would find what that breaks.
       - name: Build a release without JSON v2
         if: github.event_name != 'pull_request'
-        working-directory: examples/gallery
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/gallery-release"
-          go tool nsgo build -target linux_x64,windows_x64,android_arm64 -installers=false -open=false -output "$out"
-          unzip -q -o "$out"/Gallery-*-android_arm64/Gallery.apk lib/arm64-v8a/libnsgo.so -d "$out/apk"
-          for bin in "$out"/Gallery-*-linux_x64/Gallery "$out"/Gallery-*-windows_x64/Gallery.exe "$out"/apk/lib/arm64-v8a/libnsgo.so; do
-            if ! grep -q 'GOEXPERIMENT=.*nojsonv2' <<<"$(go version -m "$bin")"; then
-              echo "::error::$bin did not link with GOEXPERIMENT=nojsonv2."
-              exit 1
-            fi
-          done
+        run: .github/scripts/build-release-without-jsonv2.sh
       # An app's go.mod declares the floor, as nsgo init writes it, so an install
       # older than the floor builds by selecting it. This repeats that on the
       # minor below the floor, where a change that only the floor's toolchain
