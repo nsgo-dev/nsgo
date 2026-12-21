@@ -55,7 +55,7 @@ type Device struct {
 	compressedFormats []TextureFormat
 	surfaceFormat     TextureFormat
 	surfaceColorSpace ColorSpace
-	// surfaceSamples is the swapchain's sample count, or 0 when the backend does not say, and surfaceDepth its depth format, empty when it has none.
+	// surfaceSamples is the swapchain's sample count, 1 or 4 once View or a renderer sets it (0, in a device a test builds directly, leaves swapchain passes unchecked), and surfaceDepth its depth format, empty when it has none.
 	surfaceSamples int
 	surfaceDepth   TextureFormat
 	width, height  int
@@ -898,6 +898,9 @@ func (d *Device) SupportsTexture3D() bool {
 
 // SurfaceFormat returns the swapchain's negotiated color texture format.
 func (d *Device) SurfaceFormat() TextureFormat { return d.surfaceFormat }
+
+// SurfaceSampleCount returns the swapchain's resolved MSAA sample count, 1 or 4: 4 only when ViewProps.SampleCount, or NewSoftwareRendererWithConfig's sampleCount, is 4 and Features().MSAA4x holds; a HardwareRenderer's is 1. A pipeline that draws into the swapchain's own attachment sets PipelineDesc.SampleCount to it.
+func (d *Device) SurfaceSampleCount() int { return max(d.surfaceSamples, 1) }
 
 // SurfaceColorSpace returns the swapchain's negotiated color space.
 func (d *Device) SurfaceColorSpace() ColorSpace { return d.surfaceColorSpace }

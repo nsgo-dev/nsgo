@@ -125,9 +125,10 @@ func (t *Tree) mountGPU(cx *Scope, parent *node, v GPUView) {
 	n.setProps(driver.ViewProps{Label: v.Label, TestID: v.TestID})
 	t.bindIllustrationLabel(cx, n, v.LabelFunc)
 
-	samples := v.SampleCount
-	if samples <= 0 {
-		samples = 1
+	// Swapchain MSAA is 4x or none, as package gpu's Device.SurfaceSampleCount reports it, so no backend builds a 2x or 8x swapchain its pipelines cannot match.
+	samples := 1
+	if v.SampleCount == 4 {
+		samples = 4
 	}
 	surf := &GPUSurface{tree: t, node: n}
 	gn := &gpuNode{
