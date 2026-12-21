@@ -450,7 +450,7 @@ func GetWindowDisplayAffinity(hwnd uintptr, got *uint32) uintptr {
 }
 
 func GetWindowLongPtrW(hwnd uintptr, gwlStyle uintptr) uintptr {
-	r, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlStyle)
+	r, _, _ := procGetWindowLongW.Call(hwnd, gwlStyle)
 	return r
 }
 
@@ -746,7 +746,7 @@ func SetWindowDisplayAffinity(hwnd uintptr, affinity uintptr) uintptr {
 }
 
 func SetWindowLongPtrW(hwnd uintptr, gwlStyle uintptr, next uintptr) {
-	procSetWindowLongPtrW.Call(hwnd, gwlStyle, next)
+	procSetWindowLongW.Call(hwnd, gwlStyle, next)
 }
 
 func SetWindowPlacement(hwnd uintptr, savedPlace unsafe.Pointer) {
@@ -843,3 +843,10 @@ func KeybdEvent(vkEscape uintptr, scan uintptr, keyUp uintptr, a3 uintptr) {
 func MouseEvent(leftUp uintptr, a1 uintptr, a2 uintptr, data uintptr, a4 uintptr) {
 	procMouseEvent.Call(leftUp, a1, a2, data, a4)
 }
+
+// 32-bit user32 has no GetWindowLongPtrW or SetWindowLongPtrW, which its
+// headers define as GetWindowLongW and SetWindowLongW.
+var (
+	procGetWindowLongW = ModUser32.NewProc("GetWindowLongW")
+	procSetWindowLongW = ModUser32.NewProc("SetWindowLongW")
+)
