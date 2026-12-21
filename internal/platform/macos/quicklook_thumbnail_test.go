@@ -141,7 +141,7 @@ func TestQuickLookThumbnailProviderReplies(t *testing.T) {
 				reply, failure = r, err
 				close(done)
 			})
-			defer handler.Release()
+			defer ffi.BlockRelease(handler)
 			// QuickLook asks from a thread of its own.
 			go apple.WithPool(func() {
 				var url objc.ID

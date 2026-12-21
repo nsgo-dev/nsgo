@@ -5,6 +5,8 @@ package ffi
 import (
 	"unsafe"
 
+	"github.com/ebitengine/purego/objc"
+
 	c0rt "ekesti.dev/c0/rt"
 )
 
@@ -94,7 +96,7 @@ func Retain(ref uintptr) uintptr { return retain(ref) }
 func Release(ref uintptr)        { release(ref) }
 
 // ClassOf is object_getClass.
-func ClassOf(id uintptr) uintptr { return classOf(id) }
+func ClassOf(id objc.ID) objc.Class { return objc.Class(classOf(uintptr(id))) }
 
 // MediaTime is CACurrentMediaTime, in seconds.
 func MediaTime() float64 { return mediaTime() }

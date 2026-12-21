@@ -110,7 +110,7 @@ func (s *surface) menuSection(entries []driver.MenuEntry) objc.ID {
 			}
 		})
 		action := ffi.GetIDOfIDIDIDBlock(objc.ID(apple.Class("UIAction")), sel("actionWithTitle:image:identifier:handler:"), apple.NSString(e.Label), objc.ID(0), objc.ID(0), handler)
-		handler.Release()
+		ffi.BlockRelease(handler)
 		if e.Subtitle != "" {
 			ffi.SendID(action, sel("setSubtitle:"), apple.NSString(e.Subtitle))
 		}

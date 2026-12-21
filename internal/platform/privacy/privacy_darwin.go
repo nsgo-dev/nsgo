@@ -265,7 +265,7 @@ func Request(name string, answer func(status int)) {
 		device, media := captureDevice(name)
 		block := objcblock.New(func(objc.Block, bool) { answer(Status(name)) })
 		ffi.SendIDBlock(device, sel("requestAccessForMediaType:completionHandler:"), media, block)
-		block.Release()
+		ffi.BlockRelease(block)
 	case driver.PermissionContacts:
 		requestMu.Lock()
 		if contactStore == 0 {
@@ -275,7 +275,7 @@ func Request(name string, answer func(status int)) {
 		requestMu.Unlock()
 		block := objcblock.New(func(objc.Block, bool, objc.ID) { answer(Status(name)) })
 		ffi.SendIntBlock(store, sel("requestAccessForEntityType:completionHandler:"), cnEntityTypeContacts, block)
-		block.Release()
+		ffi.BlockRelease(block)
 	case driver.PermissionCalendars, driver.PermissionReminders:
 		requestMu.Lock()
 		if eventStore == 0 {
@@ -292,7 +292,7 @@ func Request(name string, answer func(status int)) {
 		default:
 			ffi.SendIntBlock(store, sel("requestAccessToEntityType:completion:"), entityType(name), block)
 		}
-		block.Release()
+		ffi.BlockRelease(block)
 	case driver.PermissionPhotos:
 		lib := photoLibraryClass()
 		block := objcblock.New(func(_ objc.Block, status int) { answer(fromTCCLimited(status)) })
@@ -301,7 +301,7 @@ func Request(name string, answer func(status int)) {
 		} else {
 			ffi.SendBlock(lib, sel("requestAuthorization:"), block)
 		}
-		block.Release()
+		ffi.BlockRelease(block)
 	case driver.PermissionBluetooth:
 		requestMu.Lock()
 		if centralManager == 0 {
@@ -461,7 +461,7 @@ func requestTracking(answer func(status int)) {
 		func(done func(int)) {
 			block := objcblock.New(func(_ objc.Block, status uint) { done(fromTrackingStatus(status)) })
 			ffi.SendBlock(mgr, sel("requestTrackingAuthorizationWithCompletionHandler:"), block)
-			block.Release()
+			ffi.BlockRelease(block)
 		},
 	)
 }

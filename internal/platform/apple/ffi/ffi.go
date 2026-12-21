@@ -113,6 +113,7 @@ func init() {
 	caCurrentMediaTime = symbol(open("/System/Library/Frameworks/QuartzCore.framework/QuartzCore"), "CACurrentMediaTime")
 	libc := open("/usr/lib/libSystem.B.dylib")
 	libcMalloc = symbol(libc, "malloc")
+	loadBlocks(libc)
 	libcFree = symbol(libc, "free")
 }
 

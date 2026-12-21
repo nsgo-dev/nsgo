@@ -9,6 +9,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
@@ -90,7 +91,7 @@ func (NetworkWatcher) WatchNetwork(changed func(driver.Network)) (driver.Network
 	})
 	networkAPI.queue(monitor, queue)
 	networkAPI.setup(monitor, handler)
-	handler.Release()
+	ffi.BlockRelease(handler)
 	networkAPI.start(monitor)
 	// Network.framework sends its first path asynchronously. The graph
 	// can read it before building the first view under normal conditions.

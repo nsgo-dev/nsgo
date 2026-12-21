@@ -308,7 +308,7 @@ func installMetalDeviceObservers() {
 					if devices != 0 {
 						ffi.Send(devices, selRelease)
 					}
-					handler.Release()
+					ffi.BlockRelease(handler)
 				}
 			}
 			center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
@@ -326,7 +326,7 @@ func installMetalDeviceObservers() {
 				})
 				// Use a nil queue so delivery is synchronous on the posting thread, working with or without a running main RunLoop.
 				metalNotifToken = ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, name, objc.ID(0), objc.ID(0), block), selRetain)
-				block.Release()
+				ffi.BlockRelease(block)
 			}
 		})
 	})

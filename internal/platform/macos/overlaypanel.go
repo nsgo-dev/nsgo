@@ -673,8 +673,8 @@ func followOverlayPanels() {
 	if m := ffi.GetIDOfUintBlock(nsEvent, sel("addGlobalMonitorForEventsMatchingMask:handler:"), uint(mask), global); m != 0 {
 		overlayMonitors = append(overlayMonitors, ffi.GetID(m, sel("retain")))
 	}
-	local.Release()
-	global.Release()
+	ffi.BlockRelease(local)
+	ffi.BlockRelease(global)
 	followPointer()
 }
 

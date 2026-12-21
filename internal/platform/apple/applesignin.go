@@ -118,7 +118,7 @@ func HandleAppleSignIn(it *driver.MountItem, anchor objc.ID, dispatch func(drive
 			dispatch(ev)
 		})
 		ffi.SendIDBlock(provider, sel("getCredentialStateForUserID:completion:"), NSString(it.Value), block)
-		block.Release()
+		ffi.BlockRelease(block)
 		return
 	}
 	r := it.AppleSignIn()

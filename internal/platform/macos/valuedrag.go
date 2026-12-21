@@ -46,14 +46,10 @@ func hasActiveMacValueDrag() bool {
 
 func nsDragSourceClass() objc.Class {
 	dragSourceClassOnce.Do(func() {
-		cls, err := objc.RegisterClass("NsgoDragSessionSource", apple.Class("NSObject"), nil, nil, []objc.MethodDef{
+		dragSourceClass = apple.RegisterClass("NsgoDragSessionSource", apple.Class("NSObject"), nil, []objc.MethodDef{
 			{Cmd: sel("draggingSession:sourceOperationMaskForDraggingContext:"), Fn: macDragSessionMask},
 			{Cmd: sel("draggingSession:endedAtPoint:operation:"), Fn: macDragSessionEnded},
 		})
-		if err != nil {
-			panic(err)
-		}
-		dragSourceClass = cls
 	})
 	return dragSourceClass
 }

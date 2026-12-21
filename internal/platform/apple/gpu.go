@@ -3046,7 +3046,7 @@ func (r *gpuRender) commit(cb objc.ID, done func(), sampleBuf metalSampleBuf, ti
 		}
 	}, finish)
 	ffi.SendBlock(cb, sel("addCompletedHandler:"), completed)
-	completed.Release()
+	ffi.BlockRelease(completed)
 	ffi.Send(cb, sel("commit"))
 	if r.last != 0 {
 		ffi.Send(r.last, selRelease)

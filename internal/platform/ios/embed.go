@@ -475,7 +475,7 @@ func (s *surface) handle(name string, block objc.ID) {
 				}
 			})
 			apple.CallBlock(b, uintptr(apple.JSONObject(call.Data)), uintptr(reply))
-			reply.Release()
+			ffi.BlockRelease(reply)
 		})
 	})
 }

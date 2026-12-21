@@ -126,7 +126,7 @@ func HandleBiometric(it *driver.MountItem, dispatch func(driver.Event)) {
 		})
 	})
 	ffi.SendIntIDBlock(ctx, sel("evaluatePolicy:localizedReason:reply:"), policy, reason, block)
-	block.Release()
+	ffi.BlockRelease(block)
 }
 
 // LAError codes, from LocalAuthentication's LAPublicDefines.h.

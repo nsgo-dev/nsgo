@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
+	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -67,8 +68,8 @@ func TestAppClipOverlaySceneOwnership(t *testing.T) {
 				}
 			}},
 		})
-		meta := objc.ID(fake).Class()
-		if !meta.AddMethod(sel("dismissOverlayInScene:"), objc.NewIMP(func(_ objc.ID, _ objc.SEL, scene objc.ID) {
+		meta := ffi.ClassOf(objc.ID(fake))
+		if !ffi.AddMethod(meta, sel("dismissOverlayInScene:"), testIMP(func(_ objc.ID, _ objc.SEL, scene objc.ID) {
 			if scene != 0 {
 				dismissed++
 			}
@@ -106,4 +107,13 @@ func TestAppClipOverlaySceneOwnership(t *testing.T) {
 			t.Error("scene retained its old owner")
 		}
 	})
+}
+
+// testIMP implements a method a test adds to a class itself.
+func testIMP(fn any) uintptr {
+	imp, _, ok := objcblock.NewIMP(0, fn)
+	if !ok {
+		panic("testIMP: not a method's function")
+	}
+	return imp
 }

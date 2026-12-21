@@ -286,7 +286,7 @@ func TestNativeDownloadRejectsUntrustedServers(t *testing.T) {
 func TestDownloadBackgroundCompletionWaitsForPublication(t *testing.T) {
 	var calls atomic.Int32
 	done := objcblock.New(func(_ objc.Block) { calls.Add(1) })
-	defer done.Release()
+	defer ffi.BlockRelease(done)
 	host := &downloadHost{finishedEvents: true, publishing: 1}
 	onMain(func() {
 		host.completion = ffi.GetID(objc.ID(done), sel("copy"))
@@ -304,7 +304,7 @@ func TestDownloadBackgroundCompletionWaitsForPublication(t *testing.T) {
 func TestDownloadBackgroundCompletionWaitsForItsOwnEventBatch(t *testing.T) {
 	var calls atomic.Int32
 	done := objcblock.New(func(_ objc.Block) { calls.Add(1) })
-	defer done.Release()
+	defer ffi.BlockRelease(done)
 	onMain(func() {
 		previous := configuredDownloads
 		defer func() { configuredDownloads = previous }()

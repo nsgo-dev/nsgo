@@ -77,7 +77,7 @@ func (s *surface) startPassTimer() {
 		}
 	})
 	t := ffi.GetIDOfFloatBoolBlock(objc.ID(apple.Class("NSTimer")), sel("timerWithTimeInterval:repeats:block:"), passInterval, true, tick)
-	tick.Release()
+	ffi.BlockRelease(tick)
 	s.pointer.timer = ffi.GetID(t, sel("retain"))
 	ffi.SendIDID(mainLoop(), sel("addTimer:forMode:"), t, apple.CommonModes())
 }

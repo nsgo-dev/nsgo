@@ -392,7 +392,7 @@ func TestScheduledSoundsAreHalfASecondApartInTheMixer(t *testing.T) {
 			}
 		})
 		ffi.SendUintUintIDBlock(mixer, sel("installTapOnBus:bufferSize:format:block:"), uint(0), 1024, objc.ID(0), tap)
-		tap.Release()
+		ffi.BlockRelease(tap)
 
 		start := time.Now().Add(time.Second)
 		play := driver.AudioRequest{Command: driver.AudioPlay, Volume: 0.5, Rate: 1, StartAt: start}

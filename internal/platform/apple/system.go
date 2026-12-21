@@ -251,7 +251,7 @@ func Observe(center, name objc.ID, fn func(note objc.ID)) (stop func()) {
 	block := objcblock.New(func(_ objc.Block, note objc.ID) { fn(note) })
 	queue := ffi.GetID(objc.ID(Class("NSOperationQueue")), selMainQueue)
 	token := ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, name, objc.ID(0), queue, block), sel("retain"))
-	block.Release()
+	ffi.BlockRelease(block)
 	return func() {
 		if token != 0 {
 			ffi.SendID(center, sel("removeObserver:"), token)

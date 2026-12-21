@@ -225,7 +225,7 @@ func (h *downloadHost) open() error {
 		})
 	})
 	ffi.SendBlock(h.session, sel("getAllTasksWithCompletionHandler:"), snapshot)
-	snapshot.Release()
+	ffi.BlockRelease(snapshot)
 	return nil
 }
 
@@ -331,7 +331,7 @@ func (h *downloadHost) command(command driver.DownloadCommand) {
 			})
 		})
 		ffi.SendBlock(task.native, sel("cancelByProducingResumeData:"), paused)
-		paused.Release()
+		ffi.BlockRelease(paused)
 	case "resume":
 		if task.State == "paused" && task.stopping == "" {
 			h.start(task)

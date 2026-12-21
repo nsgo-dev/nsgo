@@ -740,7 +740,7 @@ func (sp *splitView) applyVisibility() {
 	}
 	block := objcblock.New(func(objc.Block) { apply() })
 	ffi.SendFloatBlock(objc.ID(apple.Class("UIView")), sel("animateWithDuration:animations:"), 0.3, block)
-	block.Release()
+	ffi.BlockRelease(block)
 }
 
 // showSplitColumns shows the columns visibility shows and hides the

@@ -646,7 +646,7 @@ func setLayerTransform(layer objc.ID, m transform3D, geom *TransformGeometry) {
 		if !ok {
 			k := ownClass(layer)
 			if ownClasses[k] {
-				k = k.SuperClass()
+				k = ffi.SuperClass(k)
 			} else {
 				k = c
 			}

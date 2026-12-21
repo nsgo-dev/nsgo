@@ -59,7 +59,7 @@ func TestQuickLookControllerPreparesAndCleansUpView(t *testing.T) {
 			completed = true
 			gotErr = nsErr
 		})
-		defer done.Release()
+		defer ffi.BlockRelease(done)
 
 		nsURL := ffi.GetIDOfID(objc.ID(apple.Class("NSURL")), sel("fileURLWithPath:"), apple.NSString(sample))
 		ffi.SendIDBlock(ctrl, sel("preparePreviewOfFileAtURL:completionHandler:"), nsURL, done)

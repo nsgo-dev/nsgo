@@ -94,7 +94,7 @@ func (s *surface) startPointerWatch() {
 	if m != 0 {
 		m = ffi.GetID(m, sel("retain"))
 	}
-	global.Release()
+	ffi.BlockRelease(global)
 
 	macPointerWatch.mu.Lock()
 	if len(macPointerWatch.watchers) == 0 {

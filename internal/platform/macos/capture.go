@@ -239,7 +239,7 @@ func captureOwnWindow(number uint32, frame, region apple.CGRect, scale float64, 
 		answer(nil, errors.New("macos: this app's window is unavailable for capture"))
 	})
 	ffi.SendBlock(content, current, ready)
-	ready.Release()
+	ffi.BlockRelease(ready)
 	return true
 }
 
@@ -276,7 +276,7 @@ func captureSCWindow(manager, window objc.ID, frame, region apple.CGRect, scale 
 		}()
 	})
 	ffi.SendIDIDBlock(manager, sel("captureImageWithFilter:configuration:completionHandler:"), filter, config, finished)
-	finished.Release()
+	ffi.BlockRelease(finished)
 	ffi.Send(config, selRelease)
 	ffi.Send(filter, selRelease)
 }

@@ -102,7 +102,7 @@ func (s *surface) watchHinge() {
 		ffi.Send(s.native, sel("setNeedsLayout"))
 	})
 	interaction := ffi.GetIDOfBlock(ffi.GetID(objc.ID(c), selAlloc), sel("initWithUpdateHandler:"), handler)
-	handler.Release()
+	ffi.BlockRelease(handler)
 	ffi.SendID(s.native, sel("addInteraction:"), interaction)
 	ffi.Send(interaction, selRelease)
 }
@@ -122,7 +122,7 @@ func (s *surface) watchVerticalBarEdge() {
 		s.layoutChanged()
 	})
 	reg := ffi.GetIDOfIDBlock(s.native, sel("registerForTraitChanges:withHandler:"), traits, handler)
-	handler.Release()
+	ffi.BlockRelease(handler)
 	if reg != 0 && ffi.GetBoolOfSel(s.native, sel("respondsToSelector:"), sel("unregisterForTraitChanges:")) {
 		ffi.Send(reg, sel("retain"))
 		native := s.native

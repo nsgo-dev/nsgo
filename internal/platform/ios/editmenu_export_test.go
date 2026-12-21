@@ -20,7 +20,7 @@ func NativeEditMenuLabelsForTest() (labels []string) {
 			if ffi.GetBool(view, sel("isHidden")) || ffi.GetFloat(view, sel("alpha")) <= 0 {
 				return
 			}
-			name := apple.GoString(ffi.GetID(objc.ID(view.Class()), sel("description")))
+			name := apple.GoString(ffi.GetID(objc.ID(ffi.ClassOf(view)), sel("description")))
 			menu = menu || strings.Contains(name, "EditMenu") || strings.Contains(name, "ContextMenu")
 			if menu {
 				if ffi.GetBoolOfClass(view, sel("isKindOfClass:"), apple.Class("UILabel")) {

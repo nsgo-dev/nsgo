@@ -415,7 +415,7 @@ func (v *Video) installVideoItem(st *videoStatus, asset objc.ID) {
 	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 	queue := ffi.GetID(objc.ID(Class("NSOperationQueue")), selMainQueue)
 	v.endToken = ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, NSString("AVPlayerItemDidPlayToEndTimeNotification"), ffi.GetID(v.player, sel("currentItem")), queue, ended), sel("retain"))
-	ended.Release()
+	ffi.BlockRelease(ended)
 	// The player's rate changes when its controls, the PiP window, Control Center or the system play or pause it (macOS 12 and iOS 15 say why).
 	rated := objcblock.New(func(_ objc.Block, note objc.ID) {
 		if v.status != st || v.player == 0 {
@@ -433,7 +433,7 @@ func (v *Video) installVideoItem(st *videoStatus, asset objc.ID) {
 		v.rateChanged(reason)
 	})
 	v.rateToken = ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, NSString("AVPlayerRateDidChangeNotification"), v.player, queue, rated), sel("retain"))
-	rated.Release()
+	ffi.BlockRelease(rated)
 	v.watchSystemPauses(st)
 	v.openPiPVideo()
 	v.poll(st, 0)
@@ -828,7 +828,7 @@ func (v *Video) observe() {
 	})
 	// A nil queue is the main queue.
 	v.timeToken = ffi.GetID(getIDOfCmTimeIDBlock(v.player, sel("addPeriodicTimeObserverForInterval:queue:usingBlock:"), cmTimeOf(v.config.ProgressInterval), objc.ID(0), tick), sel("retain"))
-	tick.Release()
+	ffi.BlockRelease(tick)
 }
 
 // avName returns an Apple framework's exported NSString constant, falling back to the constant's documented value on systems that do not export it.
@@ -1053,7 +1053,7 @@ func (v *Video) Seek(position time.Duration) {
 				}
 			})
 			sendCmTimeCmTimeCmTimeBlock(v.player, sel("seekToTime:toleranceBefore:toleranceAfter:completionHandler:"), cmTimeOf(position), zero, zero, complete)
-			complete.Release()
+			ffi.BlockRelease(complete)
 		} else {
 			sendCmTimeCmTimeCmTime(v.player, sel("seekToTime:toleranceBefore:toleranceAfter:"), cmTimeOf(position), zero, zero)
 		}

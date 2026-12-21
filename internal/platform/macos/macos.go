@@ -804,7 +804,7 @@ func makeBackingLayer(self objc.ID, cmd objc.SEL) objc.ID {
 	layer := apple.SuperGetID(self, cmd)
 	if classLayer == 0 {
 		loadSetClass()
-		layerBase = layer.Class()
+		layerBase = ffi.ClassOf(layer)
 		classLayer = register("NsgoLayer", layerBase, nil, apple.HeldTransformMethods())
 		apple.HoldTransforms = holdTransforms
 	}
@@ -2044,7 +2044,7 @@ func (s *surface) observe() {
 	handler := objcblock.New(func(_ objc.Block, event objc.ID) objc.ID { return s.filter(event) })
 	nsEvent := objc.ID(apple.Class("NSEvent"))
 	monitor := ffi.GetID(ffi.GetIDOfUintBlock(nsEvent, sel("addLocalMonitorForEventsMatchingMask:handler:"), uint(keyDown|keyUp|leftDown|leftUp|mouseMoved|leftDragged|rightDown|rightUp|otherDown|otherUp|rightDragged|otherDragged|wheel|flags), handler), sel("retain"))
-	handler.Release()
+	ffi.BlockRelease(handler)
 	s.stops = append(s.stops, func() {
 		ffi.SendID(nsEvent, sel("removeMonitor:"), monitor)
 		ffi.Send(monitor, selRelease)
@@ -2954,7 +2954,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 	}
 	done := objcblock.New(func(_ objc.Block, response int) { answer(response) })
 	ffi.SendIDBlock(alert, sel("beginSheetModalForWindow:completionHandler:"), window, done)
-	done.Release()
+	ffi.BlockRelease(done)
 	placeCaret()
 }
 
@@ -5358,7 +5358,7 @@ func (s *surface) schedulePresent(seq uint64) {
 	})
 	ffi.SendBlock(tx, sel("setCompletionBlock:"), block)
 	ffi.Send(tx, sel("commit"))
-	block.Release()
+	ffi.BlockRelease(block)
 }
 
 // motionReduced uses a test's pinned preference for the renderer too; the system's environment is kept intact for future preference changes.

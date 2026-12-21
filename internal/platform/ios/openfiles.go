@@ -116,7 +116,7 @@ func importOpenedFile(url objc.ID) (path string, err error) {
 	accessor := objcblock.New(func(_ objc.Block, resolved objc.ID) {
 		path, err = copyOpenedFile(apple.GoString(ffi.GetID(resolved, sel("path"))), name)
 	})
-	defer accessor.Release()
+	defer ffi.BlockRelease(accessor)
 	var nativeError objc.ID
 	ffi.SendIDUintptrPtrBlock(coordinator, sel("coordinateReadingItemAtURL:options:error:byAccessor:"), url, uintptr(0), unsafe.Pointer(&nativeError), accessor)
 	if nativeError != 0 {

@@ -550,8 +550,7 @@ var (
 
 func customScrollHostClass() objc.Class {
 	customHostScrollOnce.Do(func() {
-		var err error
-		classCustomScrollHost, err = objc.RegisterClass("NsgoTestScrollHostView", apple.Class("NSView"), nil, nil, []objc.MethodDef{
+		classCustomScrollHost = apple.RegisterClass("NsgoTestScrollHostView", apple.Class("NSView"), nil, []objc.MethodDef{
 			{Cmd: sel("isFlipped"), Fn: func(objc.ID, objc.SEL) bool { return true }},
 			{Cmd: sel("scrollWheel:"), Fn: func(self objc.ID, _ objc.SEL, event objc.ID) {
 				if rec := customHostRecords[self]; rec != nil {
@@ -564,9 +563,6 @@ func customScrollHostClass() objc.Class {
 				}
 			}},
 		})
-		if err != nil {
-			panic(err)
-		}
 	})
 	return classCustomScrollHost
 }

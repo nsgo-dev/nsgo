@@ -1755,7 +1755,7 @@ func fieldSelectionChanged(self objc.ID, cmd objc.SEL, note objc.ID) {
 // cmd.
 func superResponds(self objc.ID, cmd objc.SEL) bool {
 	super := apple.Class("NSTextField")
-	if self.Class() == classSecureField {
+	if ffi.ClassOf(self) == classSecureField {
 		super = apple.Class("NSSecureTextField")
 	}
 	return ffi.GetBoolOfSel(objc.ID(super), sel("instancesRespondToSelector:"), cmd)

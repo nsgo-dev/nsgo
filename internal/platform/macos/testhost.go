@@ -34,15 +34,11 @@ func (h *host) Main(run func() int) {
 	if h.offscreen {
 		// Block implicit ordering and focus as well as the initial show.
 		no := func(objc.ID, objc.SEL) bool { return false }
-		class, err := objc.RegisterClass("NsgoOffscreenWindow", unconstrainedTestWindow(), nil, nil, []objc.MethodDef{
+		classTestWindow = apple.RegisterClassKeepingSuper("NsgoOffscreenWindow", unconstrainedTestWindow(), nil, []objc.MethodDef{
 			{Cmd: sel("canBecomeKeyWindow"), Fn: no},
 			{Cmd: sel("canBecomeMainWindow"), Fn: no},
 			{Cmd: sel("orderWindow:relativeTo:"), Fn: func(objc.ID, objc.SEL, int, int) {}},
 		})
-		if err != nil {
-			panic(err)
-		}
-		classTestWindow = class
 	}
 	testInputFilter = scripted.contains
 	go func() {

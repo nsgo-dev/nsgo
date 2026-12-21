@@ -332,7 +332,7 @@ func replyQuickLookThumbnail(handler objc.ID, image uintptr, scale float64, err 
 		return true
 	}, func() { apple.Release(image) })
 	reply := ffi.GetIDOfSizeBlock(objc.ID(apple.Class("QLThumbnailReply")), sel("replyWithContextSize:drawingBlock:"), size, drawing)
-	drawing.Release()
+	ffi.BlockRelease(drawing)
 	if reply == 0 {
 		apple.CallBlock(handler, 0, uintptr(quickLookNSError("QuickLook thumbnail has no reply")))
 		return

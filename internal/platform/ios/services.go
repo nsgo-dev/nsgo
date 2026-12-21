@@ -178,7 +178,7 @@ func openSystemURL(u string, answer func(opened bool)) {
 	app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
 	opts := ffi.GetID(objc.ID(apple.Class("NSDictionary")), sel("dictionary"))
 	ffi.SendIDIDBlock(app, sel("openURL:options:completionHandler:"), nsURL, opts, done)
-	done.Release()
+	ffi.BlockRelease(done)
 }
 
 // openFile shows the apps that open f, under its name, for the user to
@@ -309,7 +309,7 @@ func (s *surface) picked(req pickRequest, results objc.ID) {
 			wg.Done()
 		})
 		ffi.SendIDBlock(p, sel("loadDataRepresentationForTypeIdentifier:completionHandler:"), apple.NSString("public.image"), done)
-		done.Release()
+		ffi.BlockRelease(done)
 	}
 	go func() {
 		wg.Wait()

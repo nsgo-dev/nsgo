@@ -438,7 +438,7 @@ func (s *surface) watchOutsideClicks() {
 		})
 	})
 	s.outsideClicks = ffi.GetID(ffi.GetIDOfUintBlock(objc.ID(apple.Class("NSEvent")), sel("addGlobalMonitorForEventsMatchingMask:handler:"), uint(leftDown|rightDown|otherDown), handler), sel("retain"))
-	handler.Release()
+	ffi.BlockRelease(handler)
 }
 
 // stopOutsideClicks ends watchOutsideClicks.

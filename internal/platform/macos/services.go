@@ -830,7 +830,7 @@ func (s *surface) pickScreenColor(id uint32) {
 		s.engine.Dispatch(driver.Event{Kind: driver.EventFiles, Count: id, Finished: true, Data: driver.Color(packed)})
 	})
 	ffi.SendBlock(sampler, sel("showSamplerWithSelectionHandler:"), done)
-	done.Release()
+	ffi.BlockRelease(done)
 }
 
 // cursorPoint maps AppKit's location to the same primary-screen coordinates

@@ -150,5 +150,5 @@ func (s *surface) keepFocusedClear() {
 		ffi.SendRectBool(scroll.native, sel("scrollRectToVisible:animated:"), r, false)
 	})
 	ffi.SendFloatBlock(objc.ID(apple.Class("UIView")), sel("animateWithDuration:animations:"), s.keyboardDuration.Seconds(), animations)
-	animations.Release()
+	ffi.BlockRelease(animations)
 }

@@ -31,7 +31,7 @@ func (w *Web) restrictSubresources(p *driver.WebSubresources) {
 			// WebKit calls the handler without checking it, so it takes one that does nothing.
 			removed := objcblock.New(func(objc.Block, objc.ID) {})
 			ffi.SendIDBlock(store, sel("removeContentRuleListForIdentifier:completionHandler:"), NSString(id), removed)
-			removed.Release()
+			ffi.BlockRelease(removed)
 			if w.web != web {
 				return
 			}
@@ -48,6 +48,6 @@ func (w *Web) restrictSubresources(p *driver.WebSubresources) {
 			}
 		})
 	})
-	defer done.Release()
+	defer ffi.BlockRelease(done)
 	ffi.SendIDIDBlock(store, sel("compileContentRuleListForIdentifier:encodedContentRuleList:completionHandler:"), NSString(id), NSString(p.ContentRules()), done)
 }

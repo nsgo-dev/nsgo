@@ -43,7 +43,7 @@ func loadAssetTrack(asset objc.ID, kind string) <-chan assetTrackResult {
 		result <- assetTrackResult{track: ffi.GetID(ffi.GetIDOfUint(tracks, sel("objectAtIndex:"), uint(0)), sel("retain"))}
 	})
 	ffi.SendIDBlock(asset, sel("loadValuesAsynchronouslyForKeys:completionHandler:"), keys, callback)
-	callback.Release()
+	ffi.BlockRelease(callback)
 	return result
 }
 

@@ -431,7 +431,7 @@ func holdPiPRestore(block objc.Block) uint32 {
 		restores.blocks = map[uint32]objc.Block{}
 	}
 	token := restores.next
-	restores.blocks[token] = block.Copy()
+	restores.blocks[token] = ffi.BlockCopy(block)
 	// The owner may never commit again during suspension. Always answer
 	// AVKit; a late engine acknowledgement safely becomes a no-op.
 	time.AfterFunc(5*time.Second, func() { OnMain(func() { completePiPRestore(token, false) }) })
@@ -444,7 +444,7 @@ func completePiPRestore(token uint32, restored bool) {
 	restores.Unlock()
 	if ok {
 		callPiPBoolBlock(b, restored)
-		b.Release()
+		ffi.BlockRelease(b)
 	}
 }
 
@@ -474,7 +474,7 @@ func PictureInPictureRestoreCompletion(token uint32) func() {
 	if !ok {
 		return func() {}
 	}
-	return func() { callPiPBoolBlock(block, true); block.Release() }
+	return func() { callPiPBoolBlock(block, true); ffi.BlockRelease(block) }
 }
 
 func getBoolOfCmTimeRangeIDCmTimePtr(id objc.ID, sel objc.SEL, a0 cmTimeRange, a1 objc.ID, a2 cmTime, a3 unsafe.Pointer) bool {

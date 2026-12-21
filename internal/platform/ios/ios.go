@@ -916,7 +916,7 @@ func withBackgroundTask(name string, fn func()) {
 	}
 	expired := objcblock.New(func(objc.Block) { end() })
 	tid := ffi.GetUintptrOfIDBlock(app, sel("beginBackgroundTaskWithName:expirationHandler:"), apple.NSString(name), expired)
-	expired.Release()
+	ffi.BlockRelease(expired)
 	if tid != invalid {
 		mu.Lock()
 		if ended {
@@ -1552,7 +1552,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 			}
 		})
 		ffi.SendBlock(ctrl, sel("addTextFieldWithConfigurationHandler:"), configure)
-		configure.Release()
+		ffi.BlockRelease(configure)
 	}
 	stopField := func() {}
 	add := func(label string, style, index int) objc.ID {
@@ -1564,7 +1564,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 			s.engine.Dispatch(alertAnswer(ctrl, id, index))
 		})
 		action := ffi.GetIDOfIDIntBlock(objc.ID(apple.Class("UIAlertAction")), sel("actionWithTitle:style:handler:"), apple.NSString(label), style, handler)
-		handler.Release()
+		ffi.BlockRelease(handler)
 		ffi.SendID(ctrl, sel("addAction:"), action)
 		return action
 	}
@@ -1629,7 +1629,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventAlert, Count: id, Index: -1})
 			})
 			action := ffi.GetIDOfIDIntBlock(objc.ID(apple.Class("UIAlertAction")), sel("actionWithTitle:style:handler:"), objc.ID(0), actionCancel, handler)
-			handler.Release()
+			ffi.BlockRelease(handler)
 			ffi.SendID(ctrl, sel("addAction:"), action)
 		}
 		b := ffi.GetRect(s.native, selBounds)
@@ -1653,7 +1653,7 @@ func (s *surface) alert(a *driver.AlertConfig) {
 		}
 	})
 	ffi.SendIDBoolBlock(top, sel("presentViewController:animated:completion:"), ctrl, true, shown)
-	shown.Release()
+	ffi.BlockRelease(shown)
 }
 
 // alertAnswer is the EventAlert answering alert id of controller ctrl with the action at index, carrying the text in its field, if it has one.
@@ -3457,7 +3457,7 @@ func (s *surface) schedulePresent(seq uint64) {
 	})
 	ffi.SendBlock(tx, sel("setCompletionBlock:"), block)
 	ffi.Send(tx, sel("commit"))
-	block.Release()
+	ffi.BlockRelease(block)
 }
 
 func scrolled(self objc.ID, _ objc.SEL, _ objc.ID) {

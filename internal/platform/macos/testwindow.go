@@ -52,7 +52,7 @@ func installUnconstrainedFrame(class, super objc.Class) {
 	purego.RegisterLibFunc(&instanceMethod, lib, "class_getInstanceMethod")
 	purego.RegisterLibFunc(&methodEncoding, lib, "method_getTypeEncoding")
 	encoding := methodEncoding(instanceMethod(super, selConstrainFrameRect))
-	if !class.AddMethod(selConstrainFrameRect, objc.IMP(imp), encoding) {
+	if !ffi.AddMethod(class, selConstrainFrameRect, uintptr(objc.IMP(imp)), encoding) {
 		panic("macos: cannot configure unconstrained window frame")
 	}
 }
@@ -64,14 +64,11 @@ func unconstrainedTestWindow() objc.Class {
 		return classTestWindow
 	}
 	// NsgoWindow's inherited callbacks must continue computing their super
-	// calls from NsgoWindow, so register this subclass directly with purego.
-	class, err := objc.RegisterClass("NsgoTestWindow", classWindow, nil, nil, []objc.MethodDef{{
+	// calls from NsgoWindow.
+	class := apple.RegisterClassKeepingSuper("NsgoTestWindow", classWindow, nil, []objc.MethodDef{{
 		Cmd: sel("forwardInvocation:"),
 		Fn:  unconstrainedFrameForward,
 	}})
-	if err != nil {
-		panic(err)
-	}
 	installUnconstrainedFrame(class, classWindow)
 	classTestWindow = class
 	return class

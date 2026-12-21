@@ -1590,7 +1590,7 @@ func AnimateIn(layer objc.ID, a driver.ModalAnimation, distance float64, rate in
 		ffi.SendBlock(tx, sel("setCompletionBlock:"), block)
 		ffi.SendIDID(layer, selAddAnimation, anim, NSString("nsgoPresent"))
 		ffi.Send(tx, sel("commit"))
-		block.Release()
+		ffi.BlockRelease(block)
 		return
 	}
 	ffi.SendIDID(layer, selAddAnimation, anim, NSString("nsgoPresent"))

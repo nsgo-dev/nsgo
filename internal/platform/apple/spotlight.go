@@ -202,7 +202,7 @@ func awaitSpotlightCompletion(call func(done objc.Block)) error {
 		ch <- errors.New("apple: spotlight: " + msg)
 	})
 	call(block)
-	block.Release()
+	ffi.BlockRelease(block)
 	select {
 	case err := <-ch:
 		return err

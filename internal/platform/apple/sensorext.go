@@ -74,7 +74,7 @@ func (r *appleSensorRun) advancedMotion() {
 		r.manager = ffi.GetID(objc.ID(class), sel("new"))
 		block := objcblock.New(func(objc.Block, objc.ID, objc.ID) {})
 		ffi.SendIDBlock(r.manager, sel("startUpdatesFromDate:withHandler:"), sensorDate(time.Now()), block)
-		block.Release()
+		ffi.BlockRelease(block)
 		r.extraStop = func() { ffi.Send(r.manager, sel("stopUpdates")) }
 		r.pollExtraGrant(class)
 		return
@@ -138,7 +138,7 @@ func (r *appleSensorRun) advancedMotion() {
 		})
 		r.extraStop = func() { ffi.Send(r.manager, sel("stopUpdates")) }
 		ffi.SendIDBlock(r.manager, sel("startUpdatesFromDate:withHandler:"), sensorDate(r.started), block)
-		block.Release()
+		ffi.BlockRelease(block)
 	case driver.SensorActivity:
 		r.queue = ffi.GetID(objc.ID(Class("NSOperationQueue")), sel("new"))
 		ffi.SendInt(r.queue, sel("setMaxConcurrentOperationCount:"), 1)
@@ -151,7 +151,7 @@ func (r *appleSensorRun) advancedMotion() {
 		})
 		r.extraStop = func() { ffi.Send(r.manager, sel("stopActivityUpdates")) }
 		ffi.SendIDBlock(r.manager, sel("startActivityUpdatesToQueue:withHandler:"), r.queue, block)
-		block.Release()
+		ffi.BlockRelease(block)
 	case driver.SensorPressure:
 		r.queue = ffi.GetID(objc.ID(Class("NSOperationQueue")), sel("new"))
 		ffi.SendInt(r.queue, sel("setMaxConcurrentOperationCount:"), 1)
@@ -172,7 +172,7 @@ func (r *appleSensorRun) advancedMotion() {
 		})
 		r.extraStop = func() { ffi.Send(r.manager, sel("stopRelativeAltitudeUpdates")) }
 		ffi.SendIDBlock(r.manager, sel("startRelativeAltitudeUpdatesToQueue:withHandler:"), r.queue, block)
-		block.Release()
+		ffi.BlockRelease(block)
 	}
 	r.pollExtraAuthorization(class)
 }
@@ -281,7 +281,7 @@ func (r *appleSensorRun) requestAccuracy() {
 		})
 	})
 	ffi.SendIDBlock(r.manager, sel("requestTemporaryFullAccuracyAuthorizationWithPurposeKey:completion:"), NSString(r.r.Purpose), block)
-	block.Release()
+	ffi.BlockRelease(block)
 }
 
 type monitoredRegion struct {
@@ -388,7 +388,7 @@ func (r *appleSensorRun) beginMotionLease() bool {
 		})
 	})
 	task := ffi.GetUintptrOfIDBlock(app, sel("beginBackgroundTaskWithName:expirationHandler:"), NSString("NSGo bounded motion"), expired)
-	expired.Release()
+	ffi.BlockRelease(expired)
 	if task == ^uintptr(0) {
 		r.unavailable()
 		return false

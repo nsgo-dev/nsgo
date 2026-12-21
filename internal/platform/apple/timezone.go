@@ -29,7 +29,7 @@ func loadTimeZone() {
 		})
 		center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 		ffi.Send(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, Global(foundationPath, "NSSystemTimeZoneDidChangeNotification"), objc.ID(0), objc.ID(0), block), sel("retain"))
-		block.Release()
+		ffi.BlockRelease(block)
 	})
 }
 

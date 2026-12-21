@@ -50,7 +50,7 @@ func TestMediaAccessibilitySymbolsAndNotifications(t *testing.T) {
 
 	var calls atomic.Int32
 	block := objcblock.New(func(_ objc.Block, _ objc.ID) { calls.Add(1) })
-	defer block.Release()
+	defer ffi.BlockRelease(block)
 	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 	tok1 := ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, captionsNote, objc.ID(0), objc.ID(0), block), sel("retain"))
 	defer func() {

@@ -47,7 +47,7 @@ func StartBackgroundRefresh(storage BackgroundRefreshStorage) {
 			// The scheduler runs the handler on a queue of its own, as the queue is nil.
 			launch := objcblock.New(func(_ objc.Block, task objc.ID) { runBackgroundRefreshTask(task) })
 			registered := ffi.GetBoolOfIDIDBlock(scheduler, sel("registerForTaskWithIdentifier:usingQueue:launchHandler:"), NSString(id), objc.ID(0), launch)
-			launch.Release()
+			ffi.BlockRelease(launch)
 			if registered {
 				backgroundRefresh.id = id
 				driver.ConnectBackgroundRefresh(&driver.BackgroundRefreshHost{
@@ -84,7 +84,7 @@ func StartBackgroundRefresh(storage BackgroundRefreshStorage) {
 		if wantProcessing {
 			launch := objcblock.New(func(_ objc.Block, task objc.ID) { runBackgroundProcessingTask(task) })
 			registered := ffi.GetBoolOfIDIDBlock(scheduler, sel("registerForTaskWithIdentifier:usingQueue:launchHandler:"), NSString(procID), objc.ID(0), launch)
-			launch.Release()
+			ffi.BlockRelease(launch)
 			if registered {
 				backgroundRefresh.procID = procID
 				driver.ConnectBackgroundProcessing(&driver.BackgroundProcessingHost{
@@ -133,7 +133,7 @@ func backgroundRefreshPending() bool {
 		answer <- pending
 	})
 	ffi.SendBlock(backgroundRefresh.scheduler, sel("getPendingTaskRequestsWithCompletionHandler:"), got)
-	got.Release()
+	ffi.BlockRelease(got)
 	select {
 	case pending := <-answer:
 		return pending
@@ -168,7 +168,7 @@ func runBackgroundRefreshTask(task objc.ID) {
 	ctx, cancel := context.WithCancel(context.Background())
 	expire := objcblock.New(func(objc.Block) { cancel() })
 	ffi.SendBlock(task, sel("setExpirationHandler:"), expire)
-	expire.Release()
+	ffi.BlockRelease(expire)
 	go func() {
 		err := driver.RunBackgroundRefresh(ctx)
 		cancel()
@@ -212,7 +212,7 @@ func runBackgroundProcessingTask(task objc.ID) {
 	ctx, cancel := context.WithCancel(context.Background())
 	expire := objcblock.New(func(objc.Block) { cancel() })
 	ffi.SendBlock(task, sel("setExpirationHandler:"), expire)
-	expire.Release()
+	ffi.BlockRelease(expire)
 	go func() {
 		err := driver.RunBackgroundProcessing(ctx)
 		cancel()

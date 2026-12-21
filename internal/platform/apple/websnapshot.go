@@ -75,7 +75,7 @@ func (w *Web) Snapshot(opts driver.WebSnapshot, scale float64, done func([]byte,
 			done(data, err)
 		}()
 	})
-	defer answer.Release()
+	defer ffi.BlockRelease(answer)
 	ffi.SendIDBlock(w.web, sel("takeSnapshotWithConfiguration:completionHandler:"), objc.ID(0), answer)
 }
 
@@ -97,7 +97,7 @@ func (w *Web) snapshotDocument(scale float64, done func([]byte, error)) {
 			done(pngData, err)
 		}()
 	})
-	defer answer.Release()
+	defer ffi.BlockRelease(answer)
 	ffi.SendIDBlock(w.web, sel("createPDFWithConfiguration:completionHandler:"), objc.ID(0), answer)
 }
 

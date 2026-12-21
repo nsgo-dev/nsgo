@@ -776,7 +776,7 @@ func (a *Audio) watchEngine() {
 	})
 	name := avName("AVAudioEngineConfigurationChangeNotification")
 	token := ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, name, a.engine, objc.ID(0), block), sel("retain"))
-	block.Release()
+	ffi.BlockRelease(block)
 	a.unwatchEngine = func() {
 		ffi.SendID(center, sel("removeObserver:"), token)
 		ffi.Send(token, sel("release"))
@@ -970,7 +970,7 @@ func (a *Audio) play(id uint32, r *driver.AudioRequest) {
 			options = loops
 		}
 		ffi.SendIDIDUintIntBlock(v.player, sel("scheduleBuffer:atTime:options:completionCallbackType:completionHandler:"), buffer, objc.ID(0), options, playedBack, completed)
-		completed.Release()
+		ffi.BlockRelease(completed)
 		// A drained player still plays, and plays the buffer at once.
 		if at := scheduledAudioTime(startAt); at != 0 {
 			ffi.SendID(v.player, sel("playAtTime:"), at)
@@ -1388,7 +1388,7 @@ func (p *audioPlayer) observe() {
 	})
 	// A nil queue is the main queue.
 	p.timeToken = ffi.GetID(getIDOfCmTimeIDBlock(p.player, sel("addPeriodicTimeObserverForInterval:queue:usingBlock:"), cmTimeOf(p.interval), objc.ID(0), tick), sel("retain"))
-	tick.Release()
+	ffi.BlockRelease(tick)
 	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 	queue := ffi.GetID(objc.ID(Class("NSOperationQueue")), selMainQueue)
 	watch := func(name string, object objc.ID, fn func(note objc.ID)) {
@@ -1399,7 +1399,7 @@ func (p *audioPlayer) observe() {
 		})
 		// A nil name would observe every notification of the object.
 		token := ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, selAddObserver, avName(name), object, queue, block), sel("retain"))
-		block.Release()
+		ffi.BlockRelease(block)
 		p.stops = append(p.stops, func() {
 			ffi.SendID(center, sel("removeObserver:"), token)
 			ffi.Send(token, sel("release"))
@@ -1530,7 +1530,7 @@ func (p *audioPlayer) seekTime(position time.Duration, resume bool) {
 	})
 	zero := cmTimeOf(0)
 	sendCmTimeCmTimeCmTimeBlock(player, sel("seekToTime:toleranceBefore:toleranceAfter:completionHandler:"), exactAudioTime(position), zero, zero, done)
-	done.Release()
+	ffi.BlockRelease(done)
 }
 
 // finishSeek clears seeking after the latest seek settles and reconciles an end-of-item stop or system pause that arrived before completion ran.

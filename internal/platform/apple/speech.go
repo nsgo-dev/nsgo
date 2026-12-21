@@ -132,7 +132,7 @@ func (s *speechState) authorize(run *speechRun, next func()) {
 			})
 		})
 		ffi.SendBlock(recognizer, sel("requestAuthorization:"), block)
-		block.Release()
+		ffi.BlockRelease(block)
 		return
 	default:
 		s.finish(run, driver.SpeechNotAllowed)
@@ -200,7 +200,7 @@ func (s *speechState) begin(run *speechRun, lang string) {
 	// On the audio thread: the request takes buffers from any thread.
 	tap := objcblock.New(func(_ objc.Block, buffer, _ objc.ID) { ffi.SendID(request, sel("appendAudioPCMBuffer:"), buffer) })
 	ffi.SendUintUintIDBlock(input, sel("installTapOnBus:bufferSize:format:block:"), uint(0), uint(uint32(speechBufSize)), format, tap)
-	tap.Release()
+	ffi.BlockRelease(tap)
 	ffi.Send(run.engine, sel("prepare"))
 	if !ffi.GetBoolOfID(run.engine, sel("startAndReturnError:"), objc.ID(0)) {
 		s.finish(run, driver.SpeechAudioCapture)
@@ -233,7 +233,7 @@ func (s *speechState) begin(run *speechRun, lang string) {
 		})
 	})
 	run.task = ffi.GetID(ffi.GetIDOfIDBlock(run.recognizer, sel("recognitionTaskWithRequest:resultHandler:"), run.request, handler), sel("retain"))
-	handler.Release()
+	ffi.BlockRelease(handler)
 	s.report(run, driver.SpeechEvent{Phase: driver.SpeechStarted})
 }
 

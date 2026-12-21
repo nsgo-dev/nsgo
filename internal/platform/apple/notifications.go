@@ -194,7 +194,7 @@ func NotificationPermission(ask bool, answer func(int)) {
 			}
 		})
 		ffi.SendBlock(center, sel("getNotificationSettingsWithCompletionHandler:"), read)
-		read.Release()
+		ffi.BlockRelease(read)
 	}
 	if !ask {
 		query()
@@ -204,7 +204,7 @@ func NotificationPermission(ask bool, answer func(int)) {
 	const options = 1<<0 | 1<<1 | 1<<2
 	asked := objcblock.New(func(_ objc.Block, _ bool, _ objc.ID) { query() })
 	ffi.SendUintBlock(center, sel("requestAuthorizationWithOptions:completionHandler:"), uint(options), asked)
-	asked.Release()
+	ffi.BlockRelease(asked)
 }
 
 // NotificationsAvailable reports whether the process has a notification center, which also shows the notifications it schedules after the process ends, their actions and image attachments, and plays their sounds from the bundle: Environment.ScheduledNotifications, NotificationActions, NotificationReply, NotificationSound, NotificationIcon and NotificationImage. It leaves the center untouched, as the environment is read before the app uses notifications.
@@ -264,7 +264,7 @@ func postNotification(center objc.ID, n driver.Notification, imagePath string, a
 			answer(failure == 0)
 		})
 		ffi.SendIDBlock(center, sel("addNotificationRequest:withCompletionHandler:"), request, added)
-		added.Release()
+		ffi.BlockRelease(added)
 	}
 	if len(n.Actions) == 0 {
 		add()
@@ -415,7 +415,7 @@ func registerNotificationCategory(center objc.ID, id string, actions []driver.No
 		then()
 	})
 	ffi.SendBlock(center, sel("getNotificationCategoriesWithCompletionHandler:"), got)
-	got.Release()
+	ffi.BlockRelease(got)
 }
 
 // notificationCategory makes the category id of actions, retained: each a background action, destructive where it says, and a text input one for a reply.

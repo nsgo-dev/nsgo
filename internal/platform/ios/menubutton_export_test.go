@@ -61,7 +61,7 @@ func ShownMenuLabelsForTest() []string {
 			if ffi.GetBool(view, sel("isHidden")) || ffi.GetFloat(view, sel("alpha")) <= 0 {
 				return
 			}
-			menu = menu || strings.Contains(apple.GoString(ffi.GetID(objc.ID(view.Class()), sel("description"))), "ContextMenu")
+			menu = menu || strings.Contains(apple.GoString(ffi.GetID(objc.ID(ffi.ClassOf(view)), sel("description"))), "ContextMenu")
 			if menu && ffi.GetBoolOfClass(view, sel("isKindOfClass:"), apple.Class("UILabel")) {
 				if text := apple.GoString(ffi.GetID(view, sel("text"))); text != "" {
 					at := ffi.GetRectOfRectID(view, sel("convertRect:toView:"), ffi.GetRect(view, selBounds), objc.ID(0))

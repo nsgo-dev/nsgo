@@ -137,7 +137,7 @@ func openWebAuth(id uint32, a *webAuth, rawURL string, dispatch func(driver.Even
 			dispatch(ev)
 		})
 	})
-	defer done.Release()
+	defer ffi.BlockRelease(done)
 	var callback objc.ID
 	if strings.EqualFold(a.request.Scheme, "https") {
 		callback = httpsAuthCallback(a.request)

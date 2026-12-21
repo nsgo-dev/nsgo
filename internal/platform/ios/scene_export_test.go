@@ -163,7 +163,7 @@ func requestScene(session objc.ID) error {
 		})
 		app := ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication"))
 		ffi.SendIDIDIDBlock(app, sel("requestSceneSessionActivation:userActivity:options:errorHandler:"), session, objc.ID(0), objc.ID(0), handler)
-		handler.Release()
+		ffi.BlockRelease(handler)
 	})
 	select {
 	case msg := <-failed:
@@ -236,7 +236,7 @@ func CloseSceneForTest(sc, keep SceneForTest, wait time.Duration) error {
 			finish(fmt.Errorf("closing a scene failed: %s", apple.GoString(ffi.GetID(err, sel("localizedDescription")))))
 		})
 		ffi.SendIDIDBlock(app, sel("requestSceneSessionDestruction:options:errorHandler:"), ffi.GetID(sc.Scene, sel("session")), objc.ID(0), handler)
-		handler.Release()
+		ffi.BlockRelease(handler)
 	})
 	defer onMainSync(stop)
 	select {

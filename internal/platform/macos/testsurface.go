@@ -308,7 +308,7 @@ func (t *testSurface) markPress() {
 			return 0
 		})
 		ffi.SendUintBlock(nsEvent, sel("addLocalMonitorForEventsMatchingMask:handler:"), uint(1<<applicationDefined), handler)
-		handler.Release()
+		ffi.BlockRelease(handler)
 	}
 	pressPosted++
 	t.pressID = pressPosted

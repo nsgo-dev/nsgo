@@ -43,7 +43,7 @@ func (s *surface) beginFilePanel(panel objc.ID, answer func(int)) {
 		return
 	}
 	done := objcblock.New(func(_ objc.Block, response int) { complete(response) })
-	defer done.Release()
+	defer ffi.BlockRelease(done)
 	if window := s.panelWindow(); window != 0 {
 		ffi.SendIDBlock(panel, sel("beginSheetModalForWindow:completionHandler:"), window, done)
 	} else {

@@ -14,6 +14,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
+	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
 // Constructed Objective-C providers exercise native message and block ABIs; they never query a user's position or trigger an authorization prompt.
@@ -27,11 +28,11 @@ var extraFixtureClass = sync.OnceValue(func() objc.Class {
 	number := func(v float64) objc.ID {
 		return ffi.GetIDOfFloat(objc.ID(Class("NSNumber")), sel("numberWithDouble:"), v)
 	}
-	capture := func(_ objc.ID, _ objc.SEL, _ objc.ID, b objc.Block) { extraFixture.block = b.Copy() }
+	capture := func(_ objc.ID, _ objc.SEL, _ objc.ID, b objc.Block) { extraFixture.block = ffi.BlockCopy(b) }
 	stop := func(objc.ID, objc.SEL) {
 		extraFixture.stopped++
 		if extraFixture.block != 0 {
-			extraFixture.block.Release()
+			ffi.BlockRelease(extraFixture.block)
 			extraFixture.block = 0
 		}
 	}
@@ -69,10 +70,10 @@ var extraFixtureClass = sync.OnceValue(func() objc.Class {
 		{Cmd: sel("stopRelativeAltitudeUpdates"), Fn: stop},
 		{Cmd: sel("stopActivityUpdates"), Fn: stop},
 	})
-	meta := objc.ID(c).Class()
-	meta.AddMethod(sel("authorizationStatus"), objc.NewIMP(func(objc.ID, objc.SEL) int { return extraFixture.grant }), "q@:")
+	meta := ffi.ClassOf(objc.ID(c))
+	ffi.AddMethod(meta, sel("authorizationStatus"), testIMP(func(objc.ID, objc.SEL) int { return extraFixture.grant }), "q@:")
 	for _, name := range []string{"isStepCountingAvailable", "isActivityAvailable", "isRelativeAltitudeAvailable"} {
-		meta.AddMethod(sel(name), objc.NewIMP(func(objc.ID, objc.SEL) bool { return true }), "B@:")
+		ffi.AddMethod(meta, sel(name), testIMP(func(objc.ID, objc.SEL) bool { return true }), "B@:")
 	}
 	return c
 })
@@ -147,8 +148,8 @@ func TestExtendedAppleNativeProviderBlocksAndStop(t *testing.T) {
 						t.Error("provider did not copy callback")
 						return
 					}
-					retained := extraFixture.block.Copy()
-					defer retained.Release()
+					retained := ffi.BlockCopy(extraFixture.block)
+					defer ffi.BlockRelease(retained)
 					runtime.GC()
 					data := ffi.GetID(objc.ID(extraFixtureClass()), sel("new"))
 					defer ffi.Send(data, selRelease)
@@ -205,7 +206,7 @@ var regionFixtureClass = sync.OnceValue(func() objc.Class {
 		}},
 		{Cmd: sel("requestTemporaryFullAccuracyAuthorizationWithPurposeKey:completion:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, b objc.Block) {
 			regionFixture.precisionCalls++
-			extraFixture.block = b.Copy()
+			extraFixture.block = ffi.BlockCopy(b)
 		}},
 		{Cmd: sel("methodSignatureForSelector:"), Fn: func(self objc.ID, _ objc.SEL, name objc.SEL) objc.ID {
 			if name == sel("maximumRegionMonitoringDistance") {
@@ -218,9 +219,9 @@ var regionFixtureClass = sync.OnceValue(func() objc.Class {
 			ffi.SendPtr(i, sel("setReturnValue:"), unsafe.Pointer(&v))
 		}},
 	})
-	meta := objc.ID(c).Class()
-	meta.AddMethod(sel("locationServicesEnabled"), objc.NewIMP(func(objc.ID, objc.SEL) bool { return true }), "B@:")
-	meta.AddMethod(sel("isMonitoringAvailableForClass:"), objc.NewIMP(func(objc.ID, objc.SEL, objc.Class) bool { return true }), "B@:#")
+	meta := ffi.ClassOf(objc.ID(c))
+	ffi.AddMethod(meta, sel("locationServicesEnabled"), testIMP(func(objc.ID, objc.SEL) bool { return true }), "B@:")
+	ffi.AddMethod(meta, sel("isMonitoringAvailableForClass:"), testIMP(func(objc.ID, objc.SEL, objc.Class) bool { return true }), "B@:#")
 	return c
 })
 
@@ -351,7 +352,7 @@ func TestExtendedAppleAccuracyValidatesPurposeAndIgnoresDisposedAnswer(t *testin
 			var invoke func(objc.Block, objc.ID)
 			purego.RegisterFunc(&invoke, header.Invoke)
 			invoke(retained, 0)
-			retained.Release()
+			ffi.BlockRelease(retained)
 		}
 	})
 	onMain(func() {
@@ -367,13 +368,16 @@ var leaseFixture struct {
 }
 var leaseFixtureClass = sync.OnceValue(func() objc.Class {
 	return RegisterClass("NsgoMotionLeaseFixture", Class("NSObject"), nil, []objc.MethodDef{
-		{Cmd: sel("beginBackgroundTaskWithName:expirationHandler:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, b objc.Block) uintptr { leaseFixture.block = b.Copy(); return 7 }},
+		{Cmd: sel("beginBackgroundTaskWithName:expirationHandler:"), Fn: func(_ objc.ID, _ objc.SEL, _ objc.ID, b objc.Block) uintptr {
+			leaseFixture.block = ffi.BlockCopy(b)
+			return 7
+		}},
 		{Cmd: sel("endBackgroundTask:"), Fn: func(_ objc.ID, _ objc.SEL, task uintptr) {
 			if task == 7 {
 				leaseFixture.ended++
 			}
 			if leaseFixture.block != 0 {
-				leaseFixture.block.Release()
+				ffi.BlockRelease(leaseFixture.block)
 				leaseFixture.block = 0
 			}
 		}},
@@ -410,7 +414,7 @@ func TestExtendedAppleMotionLeaseExpiryAndDisposal(t *testing.T) {
 				oldStop := run.extraStop
 				run.extraStop = func() { oldStop(); ffi.Send(app, selRelease) }
 				if mode == "system" {
-					b := leaseFixture.block.Copy()
+					b := ffi.BlockCopy(leaseFixture.block)
 					header := (*struct {
 						Isa             uintptr
 						Flags, Reserved int32
@@ -419,7 +423,7 @@ func TestExtendedAppleMotionLeaseExpiryAndDisposal(t *testing.T) {
 					var invoke func(objc.Block)
 					purego.RegisterFunc(&invoke, header.Invoke)
 					invoke(b)
-					b.Release()
+					ffi.BlockRelease(b)
 				}
 				if mode == "dispose" {
 					run.close()
@@ -441,4 +445,13 @@ func TestExtendedAppleMotionLeaseExpiryAndDisposal(t *testing.T) {
 			})
 		})
 	}
+}
+
+// testIMP implements a method a test adds to a class itself.
+func testIMP(fn any) uintptr {
+	imp, _, ok := objcblock.NewIMP(0, fn)
+	if !ok {
+		panic("testIMP: not a method's function")
+	}
+	return imp
 }

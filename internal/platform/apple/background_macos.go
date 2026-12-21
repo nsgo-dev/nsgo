@@ -100,7 +100,7 @@ func newBackgroundScheduler(every time.Duration) objc.ID {
 		runBackgroundActivity(scheduler, ffi.GetID(completion, sel("copy")))
 	})
 	ffi.SendBlock(scheduler, sel("scheduleWithBlock:"), run)
-	run.Release()
+	ffi.BlockRelease(run)
 	return scheduler
 }
 

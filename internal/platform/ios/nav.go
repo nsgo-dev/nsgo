@@ -954,7 +954,7 @@ func (s *surface) followLargeTitle(sv *view, offset driver.Points) {
 		ffi.Send(b.bar, sel("layoutIfNeeded"))
 	})
 	ffi.SendFloatBlock(objc.ID(apple.Class("UIView")), sel("animateWithDuration:animations:"), 0.25, animations)
-	animations.Release()
+	ffi.BlockRelease(animations)
 }
 
 // rightItem returns the bar button at the end of screen v's header:
@@ -1517,7 +1517,7 @@ func (s *surface) animateSlide(sl *slide, from, to, seconds float64) {
 		slideLayer(sl.dim, "opacity", (1-from)*dimmed, (1-to)*dimmed, seconds, false, rate)
 	}
 	ffi.Send(tx, sel("commit"))
-	done.Release()
+	ffi.BlockRelease(done)
 }
 
 // slideLayer animates key of view's layer from from to to, over its
@@ -1684,7 +1684,7 @@ func (s *surface) presentSheet(v *view) {
 		}
 	})
 	ffi.SendIDBoolBlock(top, sel("presentViewController:animated:completion:"), ctrl, c.Animation != driver.ModalNone, done)
-	done.Release()
+	ffi.BlockRelease(done)
 }
 
 // dismissSheet takes modal v's sheet away, unless the user did.
@@ -1709,7 +1709,7 @@ func (s *surface) dismissSheet(v *view) {
 				s.engine.Dispatch(driver.Event{Kind: driver.EventModalDismissed, ID: id})
 			})
 			ffi.SendBoolBlock(from, sel("dismissViewControllerAnimated:completion:"), v.modal.Animation != driver.ModalNone, done)
-			done.Release()
+			ffi.BlockRelease(done)
 		}
 	}
 	ffi.Send(sh.controller, selRelease)
@@ -1814,7 +1814,7 @@ func (s *surface) setStatusBar(c *driver.StatusBarConfig) {
 	}
 	block := objcblock.New(func(objc.Block) { update() })
 	ffi.SendFloatBlock(objc.ID(apple.Class("UIView")), sel("animateWithDuration:animations:"), 0.25, block)
-	block.Release()
+	ffi.BlockRelease(block)
 }
 
 // barAnimation is the UIStatusBarAnimation of the last change.

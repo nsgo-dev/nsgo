@@ -126,7 +126,7 @@ func (sc *scanner) showWindow() {
 			}
 		})
 		ffi.SendIDBlock(parent, sel("beginSheet:completionHandler:"), sc.window, done)
-		done.Release()
+		ffi.BlockRelease(done)
 		// A sheet queued behind another one starts when it becomes key.
 		if ffi.GetID(parent, sel("attachedSheet")) == sc.window {
 			sc.start()

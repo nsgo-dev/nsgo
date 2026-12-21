@@ -105,7 +105,7 @@ func deleteWebDataStore(id uint32, name string, dispatch func(driver.Event)) {
 			})
 		})
 		ffi.SendIDBlock(cls, sel("removeDataStoreForIdentifier:completionHandler:"), uuid, done)
-		done.Release()
+		ffi.BlockRelease(done)
 	}
 	// Run on the next main-thread turn so any WKWebView closed earlier in the same mount batch has drained from the current autorelease pool.
 	OnMain(func() { attempt(60) })
@@ -147,7 +147,7 @@ func setWebCookies(id uint32, store objc.ID, cookies []driver.WebCookie, dispatc
 		// WebKit calls the handler on the main thread; OnMain keeps the count there whatever it does.
 		set := objcblock.New(func(objc.Block) { OnMain(finish) })
 		ffi.SendIDBlock(store, sel("setCookie:completionHandler:"), cookie, set)
-		set.Release()
+		ffi.BlockRelease(set)
 	}
 }
 
@@ -156,7 +156,7 @@ func launchNetworkProcess(store objc.ID, next func()) {
 	types := ffi.GetIDOfID(objc.ID(Class("NSSet")), sel("setWithObject:"), Global(webKitPath, "WKWebsiteDataTypeCookies"))
 	fetched := objcblock.New(func(objc.Block, objc.ID) { next() })
 	ffi.SendIDBlock(store, sel("fetchDataRecordsOfTypes:completionHandler:"), types, fetched)
-	fetched.Release()
+	ffi.BlockRelease(fetched)
 }
 
 // listWebCookies answers with the cookies of store that f picks, which getAllCookies: lists whole for FilterWebCookies to filter.
@@ -175,7 +175,7 @@ func listWebCookies(id uint32, store objc.ID, f driver.WebCookieFilter, dispatch
 		})
 	})
 	ffi.SendBlock(store, sel("getAllCookies:"), list)
-	list.Release()
+	ffi.BlockRelease(list)
 }
 
 // clearWebsiteData removes every type of website data store holds, over all time, and answers once WebKit has.
@@ -190,7 +190,7 @@ func clearWebsiteData(id uint32, store objc.ID, dispatch func(driver.Event)) {
 		})
 	})
 	ffi.SendIDIDBlock(store, sel("removeDataOfTypes:modifiedSince:completionHandler:"), types, since, done)
-	done.Release()
+	ffi.BlockRelease(done)
 }
 
 // webCookie reads an NSHTTPCookie. Foundation has a policy for SameSite Lax and Strict alone, so a cookie set with None, like one without the attribute, reads as WebSameSiteDefault.

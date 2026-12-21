@@ -1641,7 +1641,7 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 			ffi.SendRectBool(t.s.window, sel("drawViewHierarchyInRect:afterScreenUpdates:"), bounds, true)
 		})
 		data := ffi.GetIDOfBlock(renderer, sel("PNGDataWithActions:"), draw)
-		draw.Release()
+		ffi.BlockRelease(draw)
 		if data != 0 {
 			png = apple.Bytes(data)
 		}

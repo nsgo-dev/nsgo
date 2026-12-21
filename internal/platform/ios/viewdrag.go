@@ -70,7 +70,7 @@ func viewDragMethods() []objc.MethodDef {
 			ffi.Send(provider, selRelease)
 			blank := objcblock.New(func(objc.Block) objc.ID { return 0 })
 			ffi.SendBlock(item, sel("setPreviewProvider:"), blank)
-			blank.Release()
+			ffi.BlockRelease(blank)
 			items := ffi.GetIDOfID(objc.ID(apple.Class("NSArray")), sel("arrayWithObject:"), item)
 			ffi.Send(item, selRelease)
 			return items

@@ -457,6 +457,12 @@ type messages interface {
 	msgW_WPointWDWWWWB8H16(id, sel uintptr, a0 uintptr, a1 CGPoint, a2 uintptr, a3 float64, a4 uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 bool, a9 uint16) uintptr
 	//c0:fn msgSendBig
 	msgWords3_(id, sel uintptr) Words3
+	//c0:fn msgSend
+	msgD_D(id, sel uintptr, a0 float64) float64
+	//c0:fn msgSend
+	msgPoint_PointD(id, sel uintptr, a0 CGPoint, a1 float64) CGPoint
+	//c0:fn msgSend
+	msgW_ShapeIIDRect(id, sel uintptr, a0 ShapeII, a1 float64, a2 CGRect) uintptr
 }
 
 func GetBool(id objc.ID, sel objc.SEL) bool { return byte(msgW_(uintptr(id), uintptr(sel))) != 0 }
@@ -1363,3 +1369,15 @@ func GetIDOfUintPointUintFloatIntIDIDIDBool8Uint16(id objc.ID, sel objc.SEL, a0 
 	return objc.ID(msgW_WPointWDWWWWB8H16(uintptr(id), uintptr(sel), uintptr(a0), a1, uintptr(a2), a3, uintptr(a4), uintptr(a5), uintptr(a6), uintptr(a7), a8, a9))
 }
 func GetWords3(id objc.ID, sel objc.SEL) Words3 { return msgWords3_(uintptr(id), uintptr(sel)) }
+func GetFloatOfFloat(id objc.ID, sel objc.SEL, a0 float64) float64 {
+	return msgD_D(uintptr(id), uintptr(sel), a0)
+}
+func GetBoolOfBool(id objc.ID, sel objc.SEL, a0 bool) bool {
+	return byte(msgW_W(uintptr(id), uintptr(sel), word(a0))) != 0
+}
+func GetPointOfPointFloat(id objc.ID, sel objc.SEL, a0 CGPoint, a1 float64) CGPoint {
+	return msgPoint_PointD(uintptr(id), uintptr(sel), a0, a1)
+}
+func GetIntOfShapeIIFloatRect(id objc.ID, sel objc.SEL, a0 ShapeII, a1 float64, a2 CGRect) int {
+	return int(msgW_ShapeIIDRect(uintptr(id), uintptr(sel), a0, a1, a2))
+}

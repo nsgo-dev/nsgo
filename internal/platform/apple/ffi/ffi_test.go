@@ -82,7 +82,7 @@ func TestSendAndLeaves(t *testing.T) {
 	if !GetBool(layer, RegisterName("isHidden")) {
 		t.Error("setHidden:YES left the layer shown")
 	}
-	if ClassOf(l) != uintptr(GetClass("CALayer")) {
+	if ClassOf(layer) != GetClass("CALayer") {
 		t.Error("ClassOf a CALayer is not CALayer")
 	}
 	s := "héllo"

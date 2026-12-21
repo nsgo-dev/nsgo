@@ -74,7 +74,7 @@ func TestWebMuteSuspendsMedia(t *testing.T) {
 					states <- playback{title: GoString(ffi.GetID(web.web, sel("title"))), state: state}
 				})
 				ffi.SendBlock(web.web, sel(state), block)
-				block.Release()
+				ffi.BlockRelease(block)
 			})
 			select {
 			case got := <-states:

@@ -37,7 +37,7 @@ func guardWebTracking(web objc.ID) {
 			continue
 		}
 		webTrackers[owner] = web
-		class := owner.Class()
+		class := ffi.ClassOf(owner)
 		if webTrackingOwn[class] {
 			continue
 		}

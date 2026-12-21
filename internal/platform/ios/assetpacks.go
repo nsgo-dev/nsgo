@@ -84,7 +84,7 @@ func iosAssetPackReady(ctx context.Context, name string) (bool, error) {
 			result <- reply{ready: status&downloaded != 0}
 		})
 		ffi.SendIDBlock(manager, sel("getStatusOfAssetPackWithIdentifier:completionHandler:"), apple.NSString(name), done)
-		done.Release()
+		ffi.BlockRelease(done)
 	})
 	select {
 	case r := <-result:

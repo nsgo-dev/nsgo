@@ -45,7 +45,7 @@ func resolveControlAccentColor(appearance objc.ID) driver.Color {
 	if appearance != 0 && ffi.GetBoolOfSel(appearance, sel("respondsToSelector:"), sel("performAsCurrentDrawingAppearance:")) {
 		blk := objcblock.New(func(_ objc.Block) { resolve() })
 		ffi.SendBlock(appearance, sel("performAsCurrentDrawingAppearance:"), blk)
-		blk.Release()
+		ffi.BlockRelease(blk)
 	} else {
 		resolve()
 	}

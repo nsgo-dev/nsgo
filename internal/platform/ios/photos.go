@@ -134,8 +134,8 @@ func (s *surface) savePhoto(r driver.SaveRequest, id uint32) {
 			answer(success, identifier, message)
 		})
 		ffi.SendBlockBlock(shared, sel("performChanges:completionHandler:"), changes, completed)
-		changes.Release()
-		completed.Release()
+		ffi.BlockRelease(changes)
+		ffi.BlockRelease(completed)
 	}
 	status := int64(ffi.GetIntOfInt(libraryClass, sel("authorizationStatusForAccessLevel:"), int(phAccessLevelAddOnly)))
 	if status != phAuthNotDetermined {
@@ -144,5 +144,5 @@ func (s *surface) savePhoto(r driver.SaveRequest, id uint32) {
 	}
 	permission := objcblock.New(func(_ objc.Block, status int64) { go write(status) })
 	ffi.SendIntBlock(libraryClass, sel("requestAuthorizationForAccessLevel:handler:"), int(phAccessLevelAddOnly), permission)
-	permission.Release()
+	ffi.BlockRelease(permission)
 }

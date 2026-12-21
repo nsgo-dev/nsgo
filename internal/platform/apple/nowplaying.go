@@ -316,7 +316,7 @@ func addMediaTarget(command objc.ID, kind driver.MediaCommandKind, input *mediaI
 		}
 		return commandFailed
 	})
-	defer block.Release()
+	defer ffi.BlockRelease(block)
 	return ffi.GetID(ffi.GetIDOfBlock(command, sel("addTargetWithHandler:"), block), sel("retain"))
 }
 
@@ -363,6 +363,6 @@ func (p mediaPlayer) newArtwork(image uintptr, size CGSize) objc.ID {
 	block := objcblock.NewWithCleanup(func(_ objc.Block, requested CGSize) objc.ID {
 		return artworkImage(image, size, requested)
 	}, func() { Release(image) })
-	defer block.Release()
+	defer ffi.BlockRelease(block)
 	return ffi.GetIDOfSizeBlock(ffi.GetID(p.artworkClass, sel("alloc")), sel("initWithBoundsSize:requestHandler:"), size, block)
 }

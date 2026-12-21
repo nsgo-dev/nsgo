@@ -281,7 +281,7 @@ func TestFFIObjCBlockCallbackLifecycleUnderGC(t *testing.T) {
 							*stop = true
 						}
 					})
-					defer block.Release()
+					defer ffi.BlockRelease(block)
 
 					if i%8 == 0 {
 						runtime.GC()

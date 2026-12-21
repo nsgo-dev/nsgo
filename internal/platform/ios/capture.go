@@ -49,7 +49,7 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 			drew = ffi.GetBoolOfRectBool(window, sel("drawViewHierarchyInRect:afterScreenUpdates:"), dst, true)
 		})
 		picture := ffi.GetIDOfBlock(renderer, sel("imageWithActions:"), draw)
-		draw.Release()
+		ffi.BlockRelease(draw)
 		ffi.Send(renderer, selRelease)
 		img := apple.Retain(uintptr(ffi.GetID(picture, sel("CGImage"))))
 		if !drew || img == 0 {

@@ -71,7 +71,7 @@ func platformRequest(name string) int { return Status(name) }
 func platformAskOnce(name string, answer func(int)) {
 	block := objcblock.New(func(objc.Block, int) { answer(Status(name)) })
 	ffi.SendBlock(mediaLibrary(), sel("requestAuthorization:"), block)
-	block.Release()
+	ffi.BlockRelease(block)
 }
 
 // DeclaresUsage reports whether the app's Info.plist declares key, as iOS ends an app that asks for what it declares no reason for.
@@ -96,7 +96,7 @@ func onMainQueue(fn func()) {
 	queue := ffi.GetID(class("NSOperationQueue"), sel("mainQueue"))
 	block := objcblock.New(func(objc.Block) { fn() })
 	ffi.SendBlock(queue, sel("addOperationWithBlock:"), block)
-	block.Release()
+	ffi.BlockRelease(block)
 }
 
 // whenAppActive invokes fn on the main queue once the app is active (UIApplicationStateActive).
@@ -130,7 +130,7 @@ func whenAppActive(fn func()) {
 			})
 		})
 		token = ffi.GetID(ffi.GetIDOfIDIDIDBlock(center, sel("addObserverForName:object:queue:usingBlock:"), noteName, objc.ID(0), queue, block), sel("retain"))
-		block.Release()
+		ffi.BlockRelease(block)
 	}
 	onMainQueue(wait)
 }

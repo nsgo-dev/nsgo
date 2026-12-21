@@ -123,14 +123,14 @@ func TestPictureInPictureDelegateAndOwnership(t *testing.T) {
 	}
 	var skipped bool
 	skip := objcblock.New(func(objc.Block) { skipped = true })
-	defer skip.Release()
+	defer ffi.BlockRelease(skip)
 	sendIDCmTimeBlock(delegate, sel("pictureInPictureController:skipByInterval:completionHandler:"), p.controller, cmTimeOf(-15*time.Second), skip)
 	if !skipped || events[len(events)-1].Time != -15*time.Second {
 		t.Fatal("skip did not complete promptly")
 	}
 	var restored, answered bool
 	restore := objcblock.New(func(_ objc.Block, ok bool) { answered = true; restored = ok })
-	defer restore.Release()
+	defer ffi.BlockRelease(restore)
 	ffi.SendIDBlock(delegate, sel("pictureInPictureController:restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:"), p.controller, restore)
 	if answered {
 		t.Fatal("restoration completed before the engine committed")
@@ -270,7 +270,7 @@ func TestPictureInPictureRestoreSurvivesOwnerDeletion(t *testing.T) {
 	var calls int
 	var restored bool
 	block := objcblock.New(func(_ objc.Block, ok bool) { calls++; restored = ok })
-	defer block.Release()
+	defer ffi.BlockRelease(block)
 	token := holdPiPRestore(block)
 	done := PictureInPictureRestoreCompletion(token)
 	// Closing the owner may race with applying the restoration batch.

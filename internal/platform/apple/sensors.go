@@ -555,7 +555,7 @@ func (r *appleSensorRun) motion() {
 		} else {
 			ffi.SendIDBlock(r.manager, sel(t.start), r.queue, block)
 		}
-		block.Release()
+		ffi.BlockRelease(block)
 	}
 }
 
