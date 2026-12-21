@@ -748,8 +748,11 @@ func adHocSignArgs(path string) []string {
 
 // goArch maps x64, the name packages use, to Go's amd64.
 func goArch(arch string) string {
-	if arch == "x64" {
+	switch arch {
+	case "x64":
 		return "amd64"
+	case "x86":
+		return "386"
 	}
 	return arch
 }

@@ -119,7 +119,8 @@ func (h *Headless) createRawBuffer(size uint64, vkUsage uint32, memReq, memPref,
 	}
 
 	if mapPersistent {
-		r = int32(vkCall(h.fn.mapMemory, h.device, uintptr(mem), 0, uintptr(vkWholeSize), 0, uintptr(unsafe.Pointer(&ptr))))
+		// ^uintptr(0) is VK_WHOLE_SIZE on the 64-bit targets vkgpu runs on.
+		r = int32(vkCall(h.fn.mapMemory, h.device, uintptr(mem), 0, ^uintptr(0), 0, uintptr(unsafe.Pointer(&ptr))))
 		if r != vkSuccess || ptr == nil {
 			vkCall(h.fn.freeMemory, h.device, uintptr(mem), 0)
 			vkCall(h.fn.destroyBuffer, h.device, uintptr(handle), 0)

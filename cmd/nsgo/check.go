@@ -397,7 +397,7 @@ func checkTargetOrder(names, active []string) []int {
 // other targets, but cancellation stops starting new ones.
 func checkTargets(ctx context.Context, p *project, target string, jobs int) error {
 	requested := strings.Split(target, ",")
-	names, err := expandTargets(requested)
+	names, err := expandCheckTargets(requested)
 	if err != nil {
 		return err
 	}
@@ -813,6 +813,34 @@ func moduleRootOf(dir string) string {
 			return dir
 		}
 	}
+}
+
+// checkOnlyTargets are what check vets but nsgo build never packages:
+// windows_x86, 32-bit Windows, which apps build with go build alone and
+// whose backend calls through syscall where the 64-bit targets call through
+// c0 (docs/architecture/pure-go-ffi.md, Targets c0 lacks).
+var checkOnlyTargets = []string{"windows_x86"}
+
+// expandCheckTargets is expandTargets with the check-only targets, which
+// no group names, kept as requested after the rest.
+func expandCheckTargets(requested []string) ([]string, error) {
+	var rest, only []string
+	for _, name := range requested {
+		switch {
+		case !slices.Contains(checkOnlyTargets, name):
+			rest = append(rest, name)
+		case !slices.Contains(only, name):
+			only = append(only, name)
+		}
+	}
+	var names []string
+	if len(rest) > 0 {
+		var err error
+		if names, err = expandTargets(rest); err != nil {
+			return nil, err
+		}
+	}
+	return append(names, only...), nil
 }
 
 // targetSupportsAutomation reports whether checkTargets vets target's live automation build too.

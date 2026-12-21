@@ -118,7 +118,7 @@ func matchLen(a, b []byte) int {
 
 // diff writes the entries that make result from base to w.
 func diff(base, result []byte, w io.Writer) error {
-	if len(base) > 1<<32-2 {
+	if uint64(len(base)) > 1<<32-2 {
 		return errors.New("updatepatch: the base is larger than 4 GiB")
 	}
 	ix := newIndex(base)

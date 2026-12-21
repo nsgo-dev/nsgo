@@ -824,3 +824,25 @@ func TestHasLinkedModuleManifests(t *testing.T) {
 		t.Fatal("missed linked module with nsgo-module.yaml")
 	}
 }
+
+// TestCheckOnlyTargets checks that check vets windows_x86, which no group
+// names and nsgo build does not accept, as 32-bit Windows.
+func TestCheckOnlyTargets(t *testing.T) {
+	got, err := expandCheckTargets([]string{"windows_x86", "windows", "windows_x86"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"windows_arm64", "windows_x64", "windows_x86"}; !slices.Equal(got, want) {
+		t.Errorf("expandCheckTargets = %v, want %v", got, want)
+	}
+	if _, err := expandTargets([]string{"windows_x86"}); err == nil {
+		t.Error("nsgo build accepts windows_x86")
+	}
+	env, err := vetEnv(context.Background(), "windows_x86")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(env, "GOARCH=386") || !slices.Contains(env, "GOOS=windows") {
+		t.Errorf("vetEnv(windows_x86) = %v", env)
+	}
+}

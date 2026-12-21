@@ -352,10 +352,13 @@ func (p *project) ldflags(extra ...string) string {
 	return flags
 }
 
-// goArchName maps Go's amd64 to x64, the name packages use.
+// goArchName maps Go's amd64 to x64 and 386 to x86, the names packages and check use.
 func goArchName(arch string) string {
-	if arch == "amd64" {
+	switch arch {
+	case "amd64":
 		return "x64"
+	case "386":
+		return "x86"
 	}
 	return arch
 }

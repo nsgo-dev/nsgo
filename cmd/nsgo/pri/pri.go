@@ -206,7 +206,8 @@ func file(sections []section) []byte {
 		body.u32(size, 0)
 		body.data = append(body.data, s.data...)
 		body.pad(8)
-		body.u32(0xdef5fade, size)
+		body.data = binary.LittleEndian.AppendUint32(body.data, 0xdef5fade)
+		body.u32(size)
 	}
 	out := new(buffer)
 	out.data = append(out.data, "mrm_pri2"...)
@@ -217,7 +218,8 @@ func file(sections []section) []byte {
 	out.u32(0)
 	out.data = append(out.data, toc.data...)
 	out.data = append(out.data, body.data...)
-	out.u32(0xdefffade, total)
+	out.data = binary.LittleEndian.AppendUint32(out.data, 0xdefffade)
+	out.u32(total)
 	out.data = append(out.data, "mrm_pri2"...)
 	return out.data
 }

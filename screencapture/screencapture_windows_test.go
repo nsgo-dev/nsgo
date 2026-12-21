@@ -9,7 +9,7 @@ import (
 )
 
 func TestWinGUIDAndHelpers(t *testing.T) {
-	if got := packWinSizeInt32(winSizeInt32{Width: 1920, Height: 1080}); uint32(got) != 1920 || uint32(got>>32) != 1080 {
+	if got := uint64(packWinSizeInt32(winSizeInt32{Width: 1920, Height: 1080})); uint32(got) != 1920 || uint32(got>>32) != 1080 {
 		t.Fatalf("packWinSizeInt32(1920,1080) = %#x", got)
 	}
 	if err := winHRError("test", winEAccessDen); !errors.Is(err, ErrDenied) {
