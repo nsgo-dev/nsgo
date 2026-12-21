@@ -221,10 +221,10 @@ func EntryTextNotify(fn func(uintptr, uintptr, uintptr)) uintptr {
 var audioRouteBusMessageFn func(uintptr, uintptr, uintptr) int32
 
 //c0:callback conv=c target=audioRouteBusMessage
-type audioRouteBusMessageCB func(a0 uintptr, msg uintptr, handle uintptr) int32
+type audioRouteBusMessageCB func(bus uintptr, msg uintptr, handle uintptr) int32
 
-func audioRouteBusMessage(a0 uintptr, msg uintptr, handle uintptr) int32 {
-	return audioRouteBusMessageFn(a0, msg, handle)
+func audioRouteBusMessage(bus uintptr, msg uintptr, handle uintptr) int32 {
+	return audioRouteBusMessageFn(bus, msg, handle)
 }
 
 // AudioRouteBusMessage makes fn what its callback calls and returns the callback's address.
@@ -251,9 +251,9 @@ func AudioTick(fn func(uintptr) int32) uintptr {
 var pulseNotifyFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=pulseNotify
-type pulseNotifyCB func(a0 uintptr, ml uintptr)
+type pulseNotifyCB func(context uintptr, ml uintptr)
 
-func pulseNotify(a0 uintptr, ml uintptr) { pulseNotifyFn(a0, ml) }
+func pulseNotify(context uintptr, ml uintptr) { pulseNotifyFn(context, ml) }
 
 // PulseNotify makes fn what its callback calls and returns the callback's address.
 func PulseNotify(fn func(uintptr, uintptr)) uintptr {
@@ -264,9 +264,11 @@ func PulseNotify(fn func(uintptr, uintptr)) uintptr {
 var pulseServerInfoFn func(uintptr, unsafe.Pointer, uintptr)
 
 //c0:callback conv=c target=pulseServerInfo
-type pulseServerInfoCB func(a0 uintptr, info unsafe.Pointer, id uintptr)
+type pulseServerInfoCB func(context uintptr, info unsafe.Pointer, id uintptr)
 
-func pulseServerInfo(a0 uintptr, info unsafe.Pointer, id uintptr) { pulseServerInfoFn(a0, info, id) }
+func pulseServerInfo(context uintptr, info unsafe.Pointer, id uintptr) {
+	pulseServerInfoFn(context, info, id)
+}
 
 // PulseServerInfo makes fn what its callback calls and returns the callback's address.
 func PulseServerInfo(fn func(uintptr, unsafe.Pointer, uintptr)) uintptr {
@@ -277,10 +279,10 @@ func PulseServerInfo(fn func(uintptr, unsafe.Pointer, uintptr)) uintptr {
 var pulseSinkInfoFn func(uintptr, unsafe.Pointer, int32, uintptr)
 
 //c0:callback conv=c target=pulseSinkInfo
-type pulseSinkInfoCB func(a0 uintptr, info unsafe.Pointer, eol int32, id uintptr)
+type pulseSinkInfoCB func(context uintptr, info unsafe.Pointer, eol int32, id uintptr)
 
-func pulseSinkInfo(a0 uintptr, info unsafe.Pointer, eol int32, id uintptr) {
-	pulseSinkInfoFn(a0, info, eol, id)
+func pulseSinkInfo(context uintptr, info unsafe.Pointer, eol int32, id uintptr) {
+	pulseSinkInfoFn(context, info, eol, id)
 }
 
 // PulseSinkInfo makes fn what its callback calls and returns the callback's address.
@@ -292,9 +294,9 @@ func PulseSinkInfo(fn func(uintptr, unsafe.Pointer, int32, uintptr)) uintptr {
 var pulseWriteFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=pulseWrite
-type pulseWriteCB func(a0 uintptr, a1 uintptr, ml uintptr)
+type pulseWriteCB func(stream uintptr, nbytes uintptr, ml uintptr)
 
-func pulseWrite(a0 uintptr, a1 uintptr, ml uintptr) { pulseWriteFn(a0, a1, ml) }
+func pulseWrite(stream uintptr, nbytes uintptr, ml uintptr) { pulseWriteFn(stream, nbytes, ml) }
 
 // PulseWrite makes fn what its callback calls and returns the callback's address.
 func PulseWrite(fn func(uintptr, uintptr, uintptr)) uintptr {
@@ -453,10 +455,10 @@ func ControlFocusCallback(fn func(uintptr, uintptr, uintptr)) uintptr {
 var currentDisplayChangedCallbackFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=currentDisplayChangedCallback
-type currentDisplayChangedCallbackCB func(a0 uintptr, a1 uintptr, data uintptr)
+type currentDisplayChangedCallbackCB func(object uintptr, pspec uintptr, data uintptr)
 
-func currentDisplayChangedCallback(a0 uintptr, a1 uintptr, data uintptr) {
-	currentDisplayChangedCallbackFn(a0, a1, data)
+func currentDisplayChangedCallback(object uintptr, pspec uintptr, data uintptr) {
+	currentDisplayChangedCallbackFn(object, pspec, data)
 }
 
 // CurrentDisplayChangedCallback makes fn what its callback calls and returns the callback's address.
@@ -468,10 +470,10 @@ func CurrentDisplayChangedCallback(fn func(uintptr, uintptr, uintptr)) uintptr {
 var displaysChangedCallbackFn func(uintptr, uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=displaysChangedCallback
-type displaysChangedCallbackCB func(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr)
+type displaysChangedCallbackCB func(list uintptr, position uintptr, removed uintptr, added uintptr)
 
-func displaysChangedCallback(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) {
-	displaysChangedCallbackFn(a0, a1, a2, a3)
+func displaysChangedCallback(list uintptr, position uintptr, removed uintptr, added uintptr) {
+	displaysChangedCallbackFn(list, position, removed, added)
 }
 
 // DisplaysChangedCallback makes fn what its callback calls and returns the callback's address.
@@ -627,10 +629,10 @@ func EntryFocusLeaveCallback(fn func(uintptr, uintptr)) uintptr {
 var frontmostEventFn func(uintptr, uintptr, uintptr) int32
 
 //c0:callback conv=c target=frontmostEvent
-type frontmostEventCB func(a0 uintptr, xevent uintptr, a2 uintptr) int32
+type frontmostEventCB func(display uintptr, xevent uintptr, data uintptr) int32
 
-func frontmostEvent(a0 uintptr, xevent uintptr, a2 uintptr) int32 {
-	return frontmostEventFn(a0, xevent, a2)
+func frontmostEvent(display uintptr, xevent uintptr, data uintptr) int32 {
+	return frontmostEventFn(display, xevent, data)
 }
 
 // FrontmostEvent makes fn what its callback calls and returns the callback's address.
@@ -816,9 +818,9 @@ func MotionCallback(fn func(uintptr, float64, float64, uintptr)) uintptr {
 var pangoWorkCallbackFn func(uintptr) int32
 
 //c0:callback conv=c target=pangoWorkCallback
-type pangoWorkCallbackCB func(a0 uintptr) int32
+type pangoWorkCallbackCB func(data uintptr) int32
 
-func pangoWorkCallback(a0 uintptr) int32 { return pangoWorkCallbackFn(a0) }
+func pangoWorkCallback(data uintptr) int32 { return pangoWorkCallbackFn(data) }
 
 // PangoWorkCallback makes fn what its callback calls and returns the callback's address.
 func PangoWorkCallback(fn func(uintptr) int32) uintptr {
@@ -939,9 +941,9 @@ func RunCallback(fn func(uintptr) int32) uintptr {
 var scrollBeginCallbackFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=scrollBeginCallback
-type scrollBeginCallbackCB func(a0 uintptr, data uintptr)
+type scrollBeginCallbackCB func(controller uintptr, data uintptr)
 
-func scrollBeginCallback(a0 uintptr, data uintptr) { scrollBeginCallbackFn(a0, data) }
+func scrollBeginCallback(controller uintptr, data uintptr) { scrollBeginCallbackFn(controller, data) }
 
 // ScrollBeginCallback makes fn what its callback calls and returns the callback's address.
 func ScrollBeginCallback(fn func(uintptr, uintptr)) uintptr {
@@ -982,9 +984,9 @@ func ScrollDecelerateCallback(fn func(uintptr, float64, float64, uintptr)) uintp
 var scrollEndCallbackFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=scrollEndCallback
-type scrollEndCallbackCB func(a0 uintptr, data uintptr)
+type scrollEndCallbackCB func(controller uintptr, data uintptr)
 
-func scrollEndCallback(a0 uintptr, data uintptr) { scrollEndCallbackFn(a0, data) }
+func scrollEndCallback(controller uintptr, data uintptr) { scrollEndCallbackFn(controller, data) }
 
 // ScrollEndCallback makes fn what its callback calls and returns the callback's address.
 func ScrollEndCallback(fn func(uintptr, uintptr)) uintptr {
@@ -1208,9 +1210,9 @@ func WaylandExportedCallback(fn func(uintptr, uintptr, uintptr)) uintptr {
 var waylandHostPollCallbackFn func(uintptr) int32
 
 //c0:callback conv=c target=waylandHostPollCallback
-type waylandHostPollCallbackCB func(a0 uintptr) int32
+type waylandHostPollCallbackCB func(data uintptr) int32
 
-func waylandHostPollCallback(a0 uintptr) int32 { return waylandHostPollCallbackFn(a0) }
+func waylandHostPollCallback(data uintptr) int32 { return waylandHostPollCallbackFn(data) }
 
 // WaylandHostPollCallback makes fn what its callback calls and returns the callback's address.
 func WaylandHostPollCallback(fn func(uintptr) int32) uintptr {
@@ -1264,9 +1266,9 @@ func X11HotKeyEvent(fn func(uintptr, uintptr, uintptr) int32) uintptr {
 var yieldCallbackFn func(uintptr) int32
 
 //c0:callback conv=c target=yieldCallback
-type yieldCallbackCB func(a0 uintptr) int32
+type yieldCallbackCB func(data uintptr) int32
 
-func yieldCallback(a0 uintptr) int32 { return yieldCallbackFn(a0) }
+func yieldCallback(data uintptr) int32 { return yieldCallbackFn(data) }
 
 // YieldCallback makes fn what its callback calls and returns the callback's address.
 func YieldCallback(fn func(uintptr) int32) uintptr {
@@ -1294,9 +1296,11 @@ func ZoomChangedCallback(fn func(uintptr, float64, uintptr)) uintptr {
 var captionIconThemeChangedFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=captionIconThemeChanged
-type captionIconThemeChangedCB func(a0 uintptr, handle uintptr)
+type captionIconThemeChangedCB func(settings uintptr, handle uintptr)
 
-func captionIconThemeChanged(a0 uintptr, handle uintptr) { captionIconThemeChangedFn(a0, handle) }
+func captionIconThemeChanged(settings uintptr, handle uintptr) {
+	captionIconThemeChangedFn(settings, handle)
+}
 
 // CaptionIconThemeChanged makes fn what its callback calls and returns the callback's address.
 func CaptionIconThemeChanged(fn func(uintptr, uintptr)) uintptr {
@@ -1309,10 +1313,10 @@ func CaptionIconThemeChanged(fn func(uintptr, uintptr)) uintptr {
 var decorationLayoutChangedFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=decorationLayoutChanged
-type decorationLayoutChangedCB func(a0 uintptr, a1 uintptr, data uintptr)
+type decorationLayoutChangedCB func(object uintptr, pspec uintptr, data uintptr)
 
-func decorationLayoutChanged(a0 uintptr, a1 uintptr, data uintptr) {
-	decorationLayoutChangedFn(a0, a1, data)
+func decorationLayoutChanged(object uintptr, pspec uintptr, data uintptr) {
+	decorationLayoutChangedFn(object, pspec, data)
 }
 
 // DecorationLayoutChanged makes fn what its callback calls and returns the callback's address.
@@ -1324,9 +1328,9 @@ func DecorationLayoutChanged(fn func(uintptr, uintptr, uintptr)) uintptr {
 var limitsMappedFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=limitsMapped
-type limitsMappedCB func(a0 uintptr, data uintptr)
+type limitsMappedCB func(widget uintptr, data uintptr)
 
-func limitsMapped(a0 uintptr, data uintptr) { limitsMappedFn(a0, data) }
+func limitsMapped(widget uintptr, data uintptr) { limitsMappedFn(widget, data) }
 
 // LimitsMapped makes fn what its callback calls and returns the callback's address.
 func LimitsMapped(fn func(uintptr, uintptr)) uintptr {
@@ -1337,10 +1341,10 @@ func LimitsMapped(fn func(uintptr, uintptr)) uintptr {
 var limitsXEventFn func(uintptr, uintptr, uintptr) int32
 
 //c0:callback conv=c target=limitsXEvent
-type limitsXEventCB func(a0 uintptr, xevent uintptr, a2 uintptr) int32
+type limitsXEventCB func(display uintptr, xevent uintptr, data uintptr) int32
 
-func limitsXEvent(a0 uintptr, xevent uintptr, a2 uintptr) int32 {
-	return limitsXEventFn(a0, xevent, a2)
+func limitsXEvent(display uintptr, xevent uintptr, data uintptr) int32 {
+	return limitsXEventFn(display, xevent, data)
 }
 
 // LimitsXEvent makes fn what its callback calls and returns the callback's address.
@@ -1369,10 +1373,10 @@ func AvahiCallFinished(fn func(uintptr, uintptr, uintptr)) uintptr {
 var avahiNameAppearedFn func(uintptr, uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=avahiNameAppeared
-type avahiNameAppearedCB func(bus uintptr, a1 uintptr, owner uintptr, token uintptr)
+type avahiNameAppearedCB func(bus uintptr, name uintptr, owner uintptr, token uintptr)
 
-func avahiNameAppeared(bus uintptr, a1 uintptr, owner uintptr, token uintptr) {
-	avahiNameAppearedFn(bus, a1, owner, token)
+func avahiNameAppeared(bus uintptr, name uintptr, owner uintptr, token uintptr) {
+	avahiNameAppearedFn(bus, name, owner, token)
 }
 
 // AvahiNameAppeared makes fn what its callback calls and returns the callback's address.
@@ -1384,9 +1388,11 @@ func AvahiNameAppeared(fn func(uintptr, uintptr, uintptr, uintptr)) uintptr {
 var avahiNameVanishedFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=avahiNameVanished
-type avahiNameVanishedCB func(a0 uintptr, a1 uintptr, token uintptr)
+type avahiNameVanishedCB func(connection uintptr, name uintptr, token uintptr)
 
-func avahiNameVanished(a0 uintptr, a1 uintptr, token uintptr) { avahiNameVanishedFn(a0, a1, token) }
+func avahiNameVanished(connection uintptr, name uintptr, token uintptr) {
+	avahiNameVanishedFn(connection, name, token)
+}
 
 // AvahiNameVanished makes fn what its callback calls and returns the callback's address.
 func AvahiNameVanished(fn func(uintptr, uintptr, uintptr)) uintptr {
@@ -1397,10 +1403,10 @@ func AvahiNameVanished(fn func(uintptr, uintptr, uintptr)) uintptr {
 var avahiObjectSignalFn func(uintptr, uintptr, uintptr, uintptr, uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=avahiObjectSignal
-type avahiObjectSignalCB func(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, signal uintptr, params uintptr, token uintptr)
+type avahiObjectSignalCB func(connection uintptr, senderName uintptr, objectPath uintptr, interfaceName uintptr, signal uintptr, params uintptr, token uintptr)
 
-func avahiObjectSignal(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, signal uintptr, params uintptr, token uintptr) {
-	avahiObjectSignalFn(a0, a1, a2, a3, signal, params, token)
+func avahiObjectSignal(connection uintptr, senderName uintptr, objectPath uintptr, interfaceName uintptr, signal uintptr, params uintptr, token uintptr) {
+	avahiObjectSignalFn(connection, senderName, objectPath, interfaceName, signal, params, token)
 }
 
 // AvahiObjectSignal makes fn what its callback calls and returns the callback's address.
@@ -1562,9 +1568,11 @@ func PreeditCallback(fn func(uintptr, uintptr, uintptr)) uintptr {
 var editorFontFn func(uintptr, uintptr, uintptr) uintptr
 
 //c0:callback conv=c target=editorFont
-type editorFontCB func(a0 uintptr, font uintptr, ctx uintptr) uintptr
+type editorFontCB func(family uintptr, font uintptr, ctx uintptr) uintptr
 
-func editorFont(a0 uintptr, font uintptr, ctx uintptr) uintptr { return editorFontFn(a0, font, ctx) }
+func editorFont(family uintptr, font uintptr, ctx uintptr) uintptr {
+	return editorFontFn(family, font, ctx)
+}
 
 // EditorFont makes fn what its callback calls and returns the callback's address.
 func EditorFont(fn func(uintptr, uintptr, uintptr) uintptr) uintptr {
@@ -1844,10 +1852,10 @@ func WebCreateCallback(fn func(uintptr, uintptr, uintptr) uintptr) uintptr {
 var webDownloadDestinationCallbackFn func(uintptr, uintptr, uintptr) int32
 
 //c0:callback conv=c target=webDownloadDestinationCallback
-type webDownloadDestinationCallbackCB func(download uintptr, suggested uintptr, a2 uintptr) int32
+type webDownloadDestinationCallbackCB func(download uintptr, suggested uintptr, data uintptr) int32
 
-func webDownloadDestinationCallback(download uintptr, suggested uintptr, a2 uintptr) int32 {
-	return webDownloadDestinationCallbackFn(download, suggested, a2)
+func webDownloadDestinationCallback(download uintptr, suggested uintptr, data uintptr) int32 {
+	return webDownloadDestinationCallbackFn(download, suggested, data)
 }
 
 // WebDownloadDestinationCallback makes fn what its callback calls and returns the callback's address.
@@ -1859,10 +1867,10 @@ func WebDownloadDestinationCallback(fn func(uintptr, uintptr, uintptr) int32) ui
 var webDownloadFailedCallbackFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=webDownloadFailedCallback
-type webDownloadFailedCallbackCB func(download uintptr, gerr uintptr, a2 uintptr)
+type webDownloadFailedCallbackCB func(download uintptr, gerr uintptr, data uintptr)
 
-func webDownloadFailedCallback(download uintptr, gerr uintptr, a2 uintptr) {
-	webDownloadFailedCallbackFn(download, gerr, a2)
+func webDownloadFailedCallback(download uintptr, gerr uintptr, data uintptr) {
+	webDownloadFailedCallbackFn(download, gerr, data)
 }
 
 // WebDownloadFailedCallback makes fn what its callback calls and returns the callback's address.
@@ -1874,10 +1882,10 @@ func WebDownloadFailedCallback(fn func(uintptr, uintptr, uintptr)) uintptr {
 var webDownloadFinishedCallbackFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=webDownloadFinishedCallback
-type webDownloadFinishedCallbackCB func(download uintptr, a1 uintptr)
+type webDownloadFinishedCallbackCB func(download uintptr, data uintptr)
 
-func webDownloadFinishedCallback(download uintptr, a1 uintptr) {
-	webDownloadFinishedCallbackFn(download, a1)
+func webDownloadFinishedCallback(download uintptr, data uintptr) {
+	webDownloadFinishedCallbackFn(download, data)
 }
 
 // WebDownloadFinishedCallback makes fn what its callback calls and returns the callback's address.
@@ -1889,10 +1897,10 @@ func WebDownloadFinishedCallback(fn func(uintptr, uintptr)) uintptr {
 var webDownloadReceivedCallbackFn func(uint64, uint64, uintptr)
 
 //c0:callback conv=c target=webDownloadReceivedCallback
-type webDownloadReceivedCallbackCB func(download uint64, a1 uint64, a2 uintptr)
+type webDownloadReceivedCallbackCB func(download uint64, dataLength uint64, data uintptr)
 
-func webDownloadReceivedCallback(download uint64, a1 uint64, a2 uintptr) {
-	webDownloadReceivedCallbackFn(download, a1, a2)
+func webDownloadReceivedCallback(download uint64, dataLength uint64, data uintptr) {
+	webDownloadReceivedCallbackFn(download, dataLength, data)
 }
 
 // WebDownloadReceivedCallback makes fn what its callback calls and returns the callback's address.
@@ -1904,10 +1912,10 @@ func WebDownloadReceivedCallback(fn func(uint64, uint64, uintptr)) uintptr {
 var webDownloadStartedCallbackFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=webDownloadStartedCallback
-type webDownloadStartedCallbackCB func(a0 uintptr, download uintptr, a2 uintptr)
+type webDownloadStartedCallbackCB func(session uintptr, download uintptr, data uintptr)
 
-func webDownloadStartedCallback(a0 uintptr, download uintptr, a2 uintptr) {
-	webDownloadStartedCallbackFn(a0, download, a2)
+func webDownloadStartedCallback(session uintptr, download uintptr, data uintptr) {
+	webDownloadStartedCallbackFn(session, download, data)
 }
 
 // WebDownloadStartedCallback makes fn what its callback calls and returns the callback's address.
@@ -1945,10 +1953,10 @@ func WebFocusOutCallback(fn func(uintptr, uintptr)) uintptr {
 var webHistoryChangedCallbackFn func(uintptr, uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=webHistoryChangedCallback
-type webHistoryChangedCallbackCB func(list uintptr, a1 uintptr, a2 uintptr, data uintptr)
+type webHistoryChangedCallbackCB func(list uintptr, itemAdded uintptr, itemsRemoved uintptr, data uintptr)
 
-func webHistoryChangedCallback(list uintptr, a1 uintptr, a2 uintptr, data uintptr) {
-	webHistoryChangedCallbackFn(list, a1, a2, data)
+func webHistoryChangedCallback(list uintptr, itemAdded uintptr, itemsRemoved uintptr, data uintptr) {
+	webHistoryChangedCallbackFn(list, itemAdded, itemsRemoved, data)
 }
 
 // WebHistoryChangedCallback makes fn what its callback calls and returns the callback's address.
@@ -2048,10 +2056,10 @@ func WebMotionCallback(fn func(uintptr, float64, float64, uintptr)) uintptr {
 var webNavigationChangedCallbackFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=webNavigationChangedCallback
-type webNavigationChangedCallbackCB func(instance uintptr, a1 uintptr, data uintptr)
+type webNavigationChangedCallbackCB func(instance uintptr, pspec uintptr, data uintptr)
 
-func webNavigationChangedCallback(instance uintptr, a1 uintptr, data uintptr) {
-	webNavigationChangedCallbackFn(instance, a1, data)
+func webNavigationChangedCallback(instance uintptr, pspec uintptr, data uintptr) {
+	webNavigationChangedCallbackFn(instance, pspec, data)
 }
 
 // WebNavigationChangedCallback makes fn what its callback calls and returns the callback's address.
@@ -2123,9 +2131,9 @@ func WebResourceStartedCallback(fn func(uintptr, uintptr, uintptr, uintptr)) uin
 var webSchemeCallbackFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=webSchemeCallback
-type webSchemeCallbackCB func(request uintptr, a1 uintptr)
+type webSchemeCallbackCB func(request uintptr, data uintptr)
 
-func webSchemeCallback(request uintptr, a1 uintptr) { webSchemeCallbackFn(request, a1) }
+func webSchemeCallback(request uintptr, data uintptr) { webSchemeCallbackFn(request, data) }
 
 // WebSchemeCallback makes fn what its callback calls and returns the callback's address.
 func WebSchemeCallback(fn func(uintptr, uintptr)) uintptr {
@@ -2290,9 +2298,9 @@ func FrameMappedCallback(fn func(uintptr, uintptr)) uintptr {
 var wlFrontmostAppIDFn func(uintptr, uintptr, *byte)
 
 //c0:callback conv=c target=wlFrontmostAppID
-type wlFrontmostAppIDCB func(a0 uintptr, handle uintptr, id *byte)
+type wlFrontmostAppIDCB func(data uintptr, handle uintptr, id *byte)
 
-func wlFrontmostAppID(a0 uintptr, handle uintptr, id *byte) { wlFrontmostAppIDFn(a0, handle, id) }
+func wlFrontmostAppID(data uintptr, handle uintptr, id *byte) { wlFrontmostAppIDFn(data, handle, id) }
 
 // WlFrontmostAppID makes fn what its callback calls and returns the callback's address.
 func WlFrontmostAppID(fn func(uintptr, uintptr, *byte)) uintptr {
@@ -2303,9 +2311,9 @@ func WlFrontmostAppID(fn func(uintptr, uintptr, *byte)) uintptr {
 var wlFrontmostClosedFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=wlFrontmostClosed
-type wlFrontmostClosedCB func(a0 uintptr, handle uintptr)
+type wlFrontmostClosedCB func(data uintptr, handle uintptr)
 
-func wlFrontmostClosed(a0 uintptr, handle uintptr) { wlFrontmostClosedFn(a0, handle) }
+func wlFrontmostClosed(data uintptr, handle uintptr) { wlFrontmostClosedFn(data, handle) }
 
 // WlFrontmostClosed makes fn what its callback calls and returns the callback's address.
 func WlFrontmostClosed(fn func(uintptr, uintptr)) uintptr {
@@ -2316,9 +2324,9 @@ func WlFrontmostClosed(fn func(uintptr, uintptr)) uintptr {
 var wlFrontmostDoneFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=wlFrontmostDone
-type wlFrontmostDoneCB func(a0 uintptr, handle uintptr)
+type wlFrontmostDoneCB func(data uintptr, handle uintptr)
 
-func wlFrontmostDone(a0 uintptr, handle uintptr) { wlFrontmostDoneFn(a0, handle) }
+func wlFrontmostDone(data uintptr, handle uintptr) { wlFrontmostDoneFn(data, handle) }
 
 // WlFrontmostDone makes fn what its callback calls and returns the callback's address.
 func WlFrontmostDone(fn func(uintptr, uintptr)) uintptr {
@@ -2329,9 +2337,9 @@ func WlFrontmostDone(fn func(uintptr, uintptr)) uintptr {
 var wlFrontmostFinishedFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=wlFrontmostFinished
-type wlFrontmostFinishedCB func(a0 uintptr, manager uintptr)
+type wlFrontmostFinishedCB func(data uintptr, manager uintptr)
 
-func wlFrontmostFinished(a0 uintptr, manager uintptr) { wlFrontmostFinishedFn(a0, manager) }
+func wlFrontmostFinished(data uintptr, manager uintptr) { wlFrontmostFinishedFn(data, manager) }
 
 // WlFrontmostFinished makes fn what its callback calls and returns the callback's address.
 func WlFrontmostFinished(fn func(uintptr, uintptr)) uintptr {
@@ -2342,10 +2350,10 @@ func WlFrontmostFinished(fn func(uintptr, uintptr)) uintptr {
 var wlFrontmostGlobalFn func(uintptr, uintptr, uint32, *byte, uint32)
 
 //c0:callback conv=c target=wlFrontmostGlobal
-type wlFrontmostGlobalCB func(a0 uintptr, registry uintptr, name uint32, iface *byte, version uint32)
+type wlFrontmostGlobalCB func(data uintptr, registry uintptr, name uint32, iface *byte, version uint32)
 
-func wlFrontmostGlobal(a0 uintptr, registry uintptr, name uint32, iface *byte, version uint32) {
-	wlFrontmostGlobalFn(a0, registry, name, iface, version)
+func wlFrontmostGlobal(data uintptr, registry uintptr, name uint32, iface *byte, version uint32) {
+	wlFrontmostGlobalFn(data, registry, name, iface, version)
 }
 
 // WlFrontmostGlobal makes fn what its callback calls and returns the callback's address.
@@ -2357,10 +2365,10 @@ func WlFrontmostGlobal(fn func(uintptr, uintptr, uint32, *byte, uint32)) uintptr
 var wlFrontmostGlobalRemovedFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=wlFrontmostGlobalRemoved
-type wlFrontmostGlobalRemovedCB func(a0 uintptr, registry uintptr, name uint32)
+type wlFrontmostGlobalRemovedCB func(data uintptr, registry uintptr, name uint32)
 
-func wlFrontmostGlobalRemoved(a0 uintptr, registry uintptr, name uint32) {
-	wlFrontmostGlobalRemovedFn(a0, registry, name)
+func wlFrontmostGlobalRemoved(data uintptr, registry uintptr, name uint32) {
+	wlFrontmostGlobalRemovedFn(data, registry, name)
 }
 
 // WlFrontmostGlobalRemoved makes fn what its callback calls and returns the callback's address.
@@ -2372,9 +2380,11 @@ func WlFrontmostGlobalRemoved(fn func(uintptr, uintptr, uint32)) uintptr {
 var wlFrontmostOutputFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=wlFrontmostOutput
-type wlFrontmostOutputCB func(a0 uintptr, a1 uintptr, a2 uintptr)
+type wlFrontmostOutputCB func(data uintptr, handle uintptr, output uintptr)
 
-func wlFrontmostOutput(a0 uintptr, a1 uintptr, a2 uintptr) { wlFrontmostOutputFn(a0, a1, a2) }
+func wlFrontmostOutput(data uintptr, handle uintptr, output uintptr) {
+	wlFrontmostOutputFn(data, handle, output)
+}
 
 // WlFrontmostOutput makes fn what its callback calls and returns the callback's address.
 func WlFrontmostOutput(fn func(uintptr, uintptr, uintptr)) uintptr {
@@ -2385,10 +2395,10 @@ func WlFrontmostOutput(fn func(uintptr, uintptr, uintptr)) uintptr {
 var wlFrontmostStateFn func(uintptr, uintptr, unsafe.Pointer)
 
 //c0:callback conv=c target=wlFrontmostState
-type wlFrontmostStateCB func(a0 uintptr, handle uintptr, states unsafe.Pointer)
+type wlFrontmostStateCB func(data uintptr, handle uintptr, states unsafe.Pointer)
 
-func wlFrontmostState(a0 uintptr, handle uintptr, states unsafe.Pointer) {
-	wlFrontmostStateFn(a0, handle, states)
+func wlFrontmostState(data uintptr, handle uintptr, states unsafe.Pointer) {
+	wlFrontmostStateFn(data, handle, states)
 }
 
 // WlFrontmostState makes fn what its callback calls and returns the callback's address.
@@ -2400,9 +2410,11 @@ func WlFrontmostState(fn func(uintptr, uintptr, unsafe.Pointer)) uintptr {
 var wlFrontmostTitleFn func(uintptr, uintptr, *byte)
 
 //c0:callback conv=c target=wlFrontmostTitle
-type wlFrontmostTitleCB func(a0 uintptr, a1 uintptr, a2 *byte)
+type wlFrontmostTitleCB func(data uintptr, handle uintptr, title *byte)
 
-func wlFrontmostTitle(a0 uintptr, a1 uintptr, a2 *byte) { wlFrontmostTitleFn(a0, a1, a2) }
+func wlFrontmostTitle(data uintptr, handle uintptr, title *byte) {
+	wlFrontmostTitleFn(data, handle, title)
+}
 
 // WlFrontmostTitle makes fn what its callback calls and returns the callback's address.
 func WlFrontmostTitle(fn func(uintptr, uintptr, *byte)) uintptr {
@@ -2413,10 +2425,10 @@ func WlFrontmostTitle(fn func(uintptr, uintptr, *byte)) uintptr {
 var wlFrontmostToplevelFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=wlFrontmostToplevel
-type wlFrontmostToplevelCB func(a0 uintptr, manager uintptr, handle uintptr)
+type wlFrontmostToplevelCB func(data uintptr, manager uintptr, handle uintptr)
 
-func wlFrontmostToplevel(a0 uintptr, manager uintptr, handle uintptr) {
-	wlFrontmostToplevelFn(a0, manager, handle)
+func wlFrontmostToplevel(data uintptr, manager uintptr, handle uintptr) {
+	wlFrontmostToplevelFn(data, manager, handle)
 }
 
 // WlFrontmostToplevel makes fn what its callback calls and returns the callback's address.
@@ -2430,9 +2442,11 @@ func WlFrontmostToplevel(fn func(uintptr, uintptr, uintptr)) uintptr {
 var glycinMimesReadyFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=glycinMimesReady
-type glycinMimesReadyCB func(a0 uintptr, res uintptr, a2 uintptr)
+type glycinMimesReadyCB func(sourceObject uintptr, res uintptr, data uintptr)
 
-func glycinMimesReady(a0 uintptr, res uintptr, a2 uintptr) { glycinMimesReadyFn(a0, res, a2) }
+func glycinMimesReady(sourceObject uintptr, res uintptr, data uintptr) {
+	glycinMimesReadyFn(sourceObject, res, data)
+}
 
 // GlycinMimesReady makes fn what its callback calls and returns the callback's address.
 func GlycinMimesReady(fn func(uintptr, uintptr, uintptr)) uintptr {
@@ -2445,10 +2459,10 @@ func GlycinMimesReady(fn func(uintptr, uintptr, uintptr)) uintptr {
 var wlCMDescFailedFn func(uintptr, uintptr, uint32, *byte)
 
 //c0:callback conv=c target=wlCMDescFailed
-type wlCMDescFailedCB func(a0 uintptr, desc uintptr, a2 uint32, a3 *byte)
+type wlCMDescFailedCB func(data uintptr, desc uintptr, cause uint32, msg *byte)
 
-func wlCMDescFailed(a0 uintptr, desc uintptr, a2 uint32, a3 *byte) {
-	wlCMDescFailedFn(a0, desc, a2, a3)
+func wlCMDescFailed(data uintptr, desc uintptr, cause uint32, msg *byte) {
+	wlCMDescFailedFn(data, desc, cause, msg)
 }
 
 // WlCMDescFailed makes fn what its callback calls and returns the callback's address.
@@ -2460,9 +2474,11 @@ func WlCMDescFailed(fn func(uintptr, uintptr, uint32, *byte)) uintptr {
 var wlCMDescReadyFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=wlCMDescReady
-type wlCMDescReadyCB func(a0 uintptr, desc uintptr, a2 uint32)
+type wlCMDescReadyCB func(data uintptr, desc uintptr, identity uint32)
 
-func wlCMDescReady(a0 uintptr, desc uintptr, a2 uint32) { wlCMDescReadyFn(a0, desc, a2) }
+func wlCMDescReady(data uintptr, desc uintptr, identity uint32) {
+	wlCMDescReadyFn(data, desc, identity)
+}
 
 // WlCMDescReady makes fn what its callback calls and returns the callback's address.
 func WlCMDescReady(fn func(uintptr, uintptr, uint32)) uintptr {
@@ -2473,9 +2489,9 @@ func WlCMDescReady(fn func(uintptr, uintptr, uint32)) uintptr {
 var wlCMFeatureFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=wlCMFeature
-type wlCMFeatureCB func(a0 uintptr, manager uintptr, f uint32)
+type wlCMFeatureCB func(data uintptr, manager uintptr, f uint32)
 
-func wlCMFeature(a0 uintptr, manager uintptr, f uint32) { wlCMFeatureFn(a0, manager, f) }
+func wlCMFeature(data uintptr, manager uintptr, f uint32) { wlCMFeatureFn(data, manager, f) }
 
 // WlCMFeature makes fn what its callback calls and returns the callback's address.
 func WlCMFeature(fn func(uintptr, uintptr, uint32)) uintptr {
@@ -2486,10 +2502,10 @@ func WlCMFeature(fn func(uintptr, uintptr, uint32)) uintptr {
 var wlCMGlobalFn func(uintptr, uintptr, uint32, *byte, uint32)
 
 //c0:callback conv=c target=wlCMGlobal
-type wlCMGlobalCB func(a0 uintptr, registry uintptr, name uint32, iface *byte, version uint32)
+type wlCMGlobalCB func(data uintptr, registry uintptr, name uint32, iface *byte, version uint32)
 
-func wlCMGlobal(a0 uintptr, registry uintptr, name uint32, iface *byte, version uint32) {
-	wlCMGlobalFn(a0, registry, name, iface, version)
+func wlCMGlobal(data uintptr, registry uintptr, name uint32, iface *byte, version uint32) {
+	wlCMGlobalFn(data, registry, name, iface, version)
 }
 
 // WlCMGlobal makes fn what its callback calls and returns the callback's address.
@@ -2501,10 +2517,10 @@ func WlCMGlobal(fn func(uintptr, uintptr, uint32, *byte, uint32)) uintptr {
 var wlCMGlobalRemovedFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=wlCMGlobalRemoved
-type wlCMGlobalRemovedCB func(a0 uintptr, registry uintptr, name uint32)
+type wlCMGlobalRemovedCB func(data uintptr, registry uintptr, name uint32)
 
-func wlCMGlobalRemoved(a0 uintptr, registry uintptr, name uint32) {
-	wlCMGlobalRemovedFn(a0, registry, name)
+func wlCMGlobalRemoved(data uintptr, registry uintptr, name uint32) {
+	wlCMGlobalRemovedFn(data, registry, name)
 }
 
 // WlCMGlobalRemoved makes fn what its callback calls and returns the callback's address.
@@ -2516,9 +2532,9 @@ func WlCMGlobalRemoved(fn func(uintptr, uintptr, uint32)) uintptr {
 var wlCMIgnoredUFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=wlCMIgnoredU
-type wlCMIgnoredUCB func(a0 uintptr, a1 uintptr, a2 uint32)
+type wlCMIgnoredUCB func(data uintptr, manager uintptr, value uint32)
 
-func wlCMIgnoredU(a0 uintptr, a1 uintptr, a2 uint32) { wlCMIgnoredUFn(a0, a1, a2) }
+func wlCMIgnoredU(data uintptr, manager uintptr, value uint32) { wlCMIgnoredUFn(data, manager, value) }
 
 // WlCMIgnoredU makes fn what its callback calls and returns the callback's address.
 func WlCMIgnoredU(fn func(uintptr, uintptr, uint32)) uintptr {
@@ -2529,9 +2545,9 @@ func WlCMIgnoredU(fn func(uintptr, uintptr, uint32)) uintptr {
 var wlCMInfoDoneFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=wlCMInfoDone
-type wlCMInfoDoneCB func(a0 uintptr, info uintptr)
+type wlCMInfoDoneCB func(data uintptr, info uintptr)
 
-func wlCMInfoDone(a0 uintptr, info uintptr) { wlCMInfoDoneFn(a0, info) }
+func wlCMInfoDone(data uintptr, info uintptr) { wlCMInfoDoneFn(data, info) }
 
 // WlCMInfoDone makes fn what its callback calls and returns the callback's address.
 func WlCMInfoDone(fn func(uintptr, uintptr)) uintptr {
@@ -2542,10 +2558,10 @@ func WlCMInfoDone(fn func(uintptr, uintptr)) uintptr {
 var wlCMInfoIgnored8IFn func(uintptr, uintptr, int32, int32, int32, int32, int32, int32, int32, int32)
 
 //c0:callback conv=c target=wlCMInfoIgnored8I
-type wlCMInfoIgnored8ICB func(a0 uintptr, a1 uintptr, a2 int32, a3 int32, a4 int32, a5 int32, a6 int32, a7 int32, a8 int32, a9 int32)
+type wlCMInfoIgnored8ICB func(data uintptr, info uintptr, rX int32, rY int32, gX int32, gY int32, bX int32, bY int32, wX int32, wY int32)
 
-func wlCMInfoIgnored8I(a0 uintptr, a1 uintptr, a2 int32, a3 int32, a4 int32, a5 int32, a6 int32, a7 int32, a8 int32, a9 int32) {
-	wlCMInfoIgnored8IFn(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)
+func wlCMInfoIgnored8I(data uintptr, info uintptr, rX int32, rY int32, gX int32, gY int32, bX int32, bY int32, wX int32, wY int32) {
+	wlCMInfoIgnored8IFn(data, info, rX, rY, gX, gY, bX, bY, wX, wY)
 }
 
 // WlCMInfoIgnored8I makes fn what its callback calls and returns the callback's address.
@@ -2557,10 +2573,10 @@ func WlCMInfoIgnored8I(fn func(uintptr, uintptr, int32, int32, int32, int32, int
 var wlCMInfoIgnoredHUFn func(uintptr, uintptr, int32, uint32)
 
 //c0:callback conv=c target=wlCMInfoIgnoredHU
-type wlCMInfoIgnoredHUCB func(a0 uintptr, a1 uintptr, a2 int32, a3 uint32)
+type wlCMInfoIgnoredHUCB func(data uintptr, info uintptr, hi int32, lo uint32)
 
-func wlCMInfoIgnoredHU(a0 uintptr, a1 uintptr, a2 int32, a3 uint32) {
-	wlCMInfoIgnoredHUFn(a0, a1, a2, a3)
+func wlCMInfoIgnoredHU(data uintptr, info uintptr, hi int32, lo uint32) {
+	wlCMInfoIgnoredHUFn(data, info, hi, lo)
 }
 
 // WlCMInfoIgnoredHU makes fn what its callback calls and returns the callback's address.
@@ -2572,9 +2588,11 @@ func WlCMInfoIgnoredHU(fn func(uintptr, uintptr, int32, uint32)) uintptr {
 var wlCMInfoIgnoredUFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=wlCMInfoIgnoredU
-type wlCMInfoIgnoredUCB func(a0 uintptr, a1 uintptr, a2 uint32)
+type wlCMInfoIgnoredUCB func(data uintptr, info uintptr, value uint32)
 
-func wlCMInfoIgnoredU(a0 uintptr, a1 uintptr, a2 uint32) { wlCMInfoIgnoredUFn(a0, a1, a2) }
+func wlCMInfoIgnoredU(data uintptr, info uintptr, value uint32) {
+	wlCMInfoIgnoredUFn(data, info, value)
+}
 
 // WlCMInfoIgnoredU makes fn what its callback calls and returns the callback's address.
 func WlCMInfoIgnoredU(fn func(uintptr, uintptr, uint32)) uintptr {
@@ -2585,10 +2603,10 @@ func WlCMInfoIgnoredU(fn func(uintptr, uintptr, uint32)) uintptr {
 var wlCMInfoLuminancesFn func(uintptr, uintptr, uint32, uint32, uint32)
 
 //c0:callback conv=c target=wlCMInfoLuminances
-type wlCMInfoLuminancesCB func(a0 uintptr, info uintptr, a2 uint32, maxLum uint32, refLum uint32)
+type wlCMInfoLuminancesCB func(data uintptr, info uintptr, minLum uint32, maxLum uint32, refLum uint32)
 
-func wlCMInfoLuminances(a0 uintptr, info uintptr, a2 uint32, maxLum uint32, refLum uint32) {
-	wlCMInfoLuminancesFn(a0, info, a2, maxLum, refLum)
+func wlCMInfoLuminances(data uintptr, info uintptr, minLum uint32, maxLum uint32, refLum uint32) {
+	wlCMInfoLuminancesFn(data, info, minLum, maxLum, refLum)
 }
 
 // WlCMInfoLuminances makes fn what its callback calls and returns the callback's address.
@@ -2600,10 +2618,10 @@ func WlCMInfoLuminances(fn func(uintptr, uintptr, uint32, uint32, uint32)) uintp
 var wlCMInfoPrimariesNamedFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=wlCMInfoPrimariesNamed
-type wlCMInfoPrimariesNamedCB func(a0 uintptr, info uintptr, p uint32)
+type wlCMInfoPrimariesNamedCB func(data uintptr, info uintptr, p uint32)
 
-func wlCMInfoPrimariesNamed(a0 uintptr, info uintptr, p uint32) {
-	wlCMInfoPrimariesNamedFn(a0, info, p)
+func wlCMInfoPrimariesNamed(data uintptr, info uintptr, p uint32) {
+	wlCMInfoPrimariesNamedFn(data, info, p)
 }
 
 // WlCMInfoPrimariesNamed makes fn what its callback calls and returns the callback's address.
@@ -2615,9 +2633,9 @@ func WlCMInfoPrimariesNamed(fn func(uintptr, uintptr, uint32)) uintptr {
 var wlCMInfoTFNamedFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=wlCMInfoTFNamed
-type wlCMInfoTFNamedCB func(a0 uintptr, info uintptr, tf uint32)
+type wlCMInfoTFNamedCB func(data uintptr, info uintptr, tf uint32)
 
-func wlCMInfoTFNamed(a0 uintptr, info uintptr, tf uint32) { wlCMInfoTFNamedFn(a0, info, tf) }
+func wlCMInfoTFNamed(data uintptr, info uintptr, tf uint32) { wlCMInfoTFNamedFn(data, info, tf) }
 
 // WlCMInfoTFNamed makes fn what its callback calls and returns the callback's address.
 func WlCMInfoTFNamed(fn func(uintptr, uintptr, uint32)) uintptr {
@@ -2628,10 +2646,10 @@ func WlCMInfoTFNamed(fn func(uintptr, uintptr, uint32)) uintptr {
 var wlCMInfoTargetLuminanceFn func(uintptr, uintptr, uint32, uint32)
 
 //c0:callback conv=c target=wlCMInfoTargetLuminance
-type wlCMInfoTargetLuminanceCB func(a0 uintptr, info uintptr, a2 uint32, maxLum uint32)
+type wlCMInfoTargetLuminanceCB func(data uintptr, info uintptr, minLum uint32, maxLum uint32)
 
-func wlCMInfoTargetLuminance(a0 uintptr, info uintptr, a2 uint32, maxLum uint32) {
-	wlCMInfoTargetLuminanceFn(a0, info, a2, maxLum)
+func wlCMInfoTargetLuminance(data uintptr, info uintptr, minLum uint32, maxLum uint32) {
+	wlCMInfoTargetLuminanceFn(data, info, minLum, maxLum)
 }
 
 // WlCMInfoTargetLuminance makes fn what its callback calls and returns the callback's address.
@@ -2643,9 +2661,9 @@ func WlCMInfoTargetLuminance(fn func(uintptr, uintptr, uint32, uint32)) uintptr 
 var wlCMManagerDoneFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=wlCMManagerDone
-type wlCMManagerDoneCB func(a0 uintptr, manager uintptr)
+type wlCMManagerDoneCB func(data uintptr, manager uintptr)
 
-func wlCMManagerDone(a0 uintptr, manager uintptr) { wlCMManagerDoneFn(a0, manager) }
+func wlCMManagerDone(data uintptr, manager uintptr) { wlCMManagerDoneFn(data, manager) }
 
 // WlCMManagerDone makes fn what its callback calls and returns the callback's address.
 func WlCMManagerDone(fn func(uintptr, uintptr)) uintptr {
@@ -2656,9 +2674,9 @@ func WlCMManagerDone(fn func(uintptr, uintptr)) uintptr {
 var wlCMOutputChangedFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=wlCMOutputChanged
-type wlCMOutputChangedCB func(a0 uintptr, output uintptr)
+type wlCMOutputChangedCB func(data uintptr, output uintptr)
 
-func wlCMOutputChanged(a0 uintptr, output uintptr) { wlCMOutputChangedFn(a0, output) }
+func wlCMOutputChanged(data uintptr, output uintptr) { wlCMOutputChangedFn(data, output) }
 
 // WlCMOutputChanged makes fn what its callback calls and returns the callback's address.
 func WlCMOutputChanged(fn func(uintptr, uintptr)) uintptr {
@@ -2669,9 +2687,11 @@ func WlCMOutputChanged(fn func(uintptr, uintptr)) uintptr {
 var wlCMPrimariesNamedFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=wlCMPrimariesNamed
-type wlCMPrimariesNamedCB func(a0 uintptr, manager uintptr, p uint32)
+type wlCMPrimariesNamedCB func(data uintptr, manager uintptr, p uint32)
 
-func wlCMPrimariesNamed(a0 uintptr, manager uintptr, p uint32) { wlCMPrimariesNamedFn(a0, manager, p) }
+func wlCMPrimariesNamed(data uintptr, manager uintptr, p uint32) {
+	wlCMPrimariesNamedFn(data, manager, p)
+}
 
 // WlCMPrimariesNamed makes fn what its callback calls and returns the callback's address.
 func WlCMPrimariesNamed(fn func(uintptr, uintptr, uint32)) uintptr {
@@ -2682,9 +2702,9 @@ func WlCMPrimariesNamed(fn func(uintptr, uintptr, uint32)) uintptr {
 var wlCMTFNamedFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=wlCMTFNamed
-type wlCMTFNamedCB func(a0 uintptr, manager uintptr, tf uint32)
+type wlCMTFNamedCB func(data uintptr, manager uintptr, tf uint32)
 
-func wlCMTFNamed(a0 uintptr, manager uintptr, tf uint32) { wlCMTFNamedFn(a0, manager, tf) }
+func wlCMTFNamed(data uintptr, manager uintptr, tf uint32) { wlCMTFNamedFn(data, manager, tf) }
 
 // WlCMTFNamed makes fn what its callback calls and returns the callback's address.
 func WlCMTFNamed(fn func(uintptr, uintptr, uint32)) uintptr {
@@ -2727,9 +2747,9 @@ func InputBeforePaintCallback(fn func(uintptr, uintptr)) uintptr {
 var ibusIdleCallbackFn func(uintptr) int32
 
 //c0:callback conv=c target=ibusIdleCallback
-type ibusIdleCallbackCB func(a0 uintptr) int32
+type ibusIdleCallbackCB func(data uintptr) int32
 
-func ibusIdleCallback(a0 uintptr) int32 { return ibusIdleCallbackFn(a0) }
+func ibusIdleCallback(data uintptr) int32 { return ibusIdleCallbackFn(data) }
 
 // IbusIdleCallback makes fn what its callback calls and returns the callback's address.
 func IbusIdleCallback(fn func(uintptr) int32) uintptr {
@@ -2740,10 +2760,10 @@ func IbusIdleCallback(fn func(uintptr) int32) uintptr {
 var ibusMethodCallFn func(uintptr, uintptr, uintptr, uintptr, uintptr, uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=ibusMethodCall
-type ibusMethodCallCB func(a0 uintptr, a1 uintptr, pathPtr uintptr, ifacePtr uintptr, methodPtr uintptr, params uintptr, invocation uintptr, a7 uintptr)
+type ibusMethodCallCB func(connection uintptr, sender uintptr, pathPtr uintptr, ifacePtr uintptr, methodPtr uintptr, params uintptr, invocation uintptr, data uintptr)
 
-func ibusMethodCall(a0 uintptr, a1 uintptr, pathPtr uintptr, ifacePtr uintptr, methodPtr uintptr, params uintptr, invocation uintptr, a7 uintptr) {
-	ibusMethodCallFn(a0, a1, pathPtr, ifacePtr, methodPtr, params, invocation, a7)
+func ibusMethodCall(connection uintptr, sender uintptr, pathPtr uintptr, ifacePtr uintptr, methodPtr uintptr, params uintptr, invocation uintptr, data uintptr) {
+	ibusMethodCallFn(connection, sender, pathPtr, ifacePtr, methodPtr, params, invocation, data)
 }
 
 // IbusMethodCall makes fn what its callback calls and returns the callback's address.
@@ -2885,10 +2905,10 @@ func LoginPortalMethod(fn func(uintptr, uintptr, uintptr, uintptr, uintptr, uint
 var linuxNetworkChangedFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=linuxNetworkChanged
-type linuxNetworkChangedCB func(monitor uintptr, a1 uintptr, id uintptr)
+type linuxNetworkChangedCB func(monitor uintptr, networkAvailable uintptr, id uintptr)
 
-func linuxNetworkChanged(monitor uintptr, a1 uintptr, id uintptr) {
-	linuxNetworkChangedFn(monitor, a1, id)
+func linuxNetworkChanged(monitor uintptr, networkAvailable uintptr, id uintptr) {
+	linuxNetworkChangedFn(monitor, networkAvailable, id)
 }
 
 // LinuxNetworkChanged makes fn what its callback calls and returns the callback's address.
@@ -3063,10 +3083,10 @@ func PermissionPortalResponse(fn func(uintptr, uintptr, uintptr, uintptr, uintpt
 var wlPointerGlobalFn func(uintptr, uintptr, uint32, *byte, uint32)
 
 //c0:callback conv=c target=wlPointerGlobal
-type wlPointerGlobalCB func(a0 uintptr, registry uintptr, name uint32, iface *byte, a4 uint32)
+type wlPointerGlobalCB func(data uintptr, registry uintptr, name uint32, iface *byte, version uint32)
 
-func wlPointerGlobal(a0 uintptr, registry uintptr, name uint32, iface *byte, a4 uint32) {
-	wlPointerGlobalFn(a0, registry, name, iface, a4)
+func wlPointerGlobal(data uintptr, registry uintptr, name uint32, iface *byte, version uint32) {
+	wlPointerGlobalFn(data, registry, name, iface, version)
 }
 
 // WlPointerGlobal makes fn what its callback calls and returns the callback's address.
@@ -3078,10 +3098,10 @@ func WlPointerGlobal(fn func(uintptr, uintptr, uint32, *byte, uint32)) uintptr {
 var wlPointerGlobalRemovedFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=wlPointerGlobalRemoved
-type wlPointerGlobalRemovedCB func(a0 uintptr, registry uintptr, name uint32)
+type wlPointerGlobalRemovedCB func(data uintptr, registry uintptr, name uint32)
 
-func wlPointerGlobalRemoved(a0 uintptr, registry uintptr, name uint32) {
-	wlPointerGlobalRemovedFn(a0, registry, name)
+func wlPointerGlobalRemoved(data uintptr, registry uintptr, name uint32) {
+	wlPointerGlobalRemovedFn(data, registry, name)
 }
 
 // WlPointerGlobalRemoved makes fn what its callback calls and returns the callback's address.
@@ -3106,10 +3126,10 @@ func WlPointerLocked(fn func(uintptr, uintptr)) uintptr {
 var wlPointerMotionFn func(uintptr, uintptr, uint32, uint32, int32, int32, int32, int32)
 
 //c0:callback conv=c target=wlPointerMotion
-type wlPointerMotionCB func(data uintptr, proxy uintptr, a2 uint32, a3 uint32, a4 int32, a5 int32, dx int32, dy int32)
+type wlPointerMotionCB func(data uintptr, proxy uintptr, utimeHi uint32, utimeLo uint32, dxAccel int32, dyAccel int32, dxUnaccel int32, dyUnaccel int32)
 
-func wlPointerMotion(data uintptr, proxy uintptr, a2 uint32, a3 uint32, a4 int32, a5 int32, dx int32, dy int32) {
-	wlPointerMotionFn(data, proxy, a2, a3, a4, a5, dx, dy)
+func wlPointerMotion(data uintptr, proxy uintptr, utimeHi uint32, utimeLo uint32, dxAccel int32, dyAccel int32, dxUnaccel int32, dyUnaccel int32) {
+	wlPointerMotionFn(data, proxy, utimeHi, utimeLo, dxAccel, dyAccel, dxUnaccel, dyUnaccel)
 }
 
 // WlPointerMotion makes fn what its callback calls and returns the callback's address.
@@ -3149,10 +3169,10 @@ func WlPointerUnlocked(fn func(uintptr, uintptr)) uintptr {
 var xPointerEventFn func(uintptr, uintptr, uintptr) int32
 
 //c0:callback conv=c target=xPointerEvent
-type xPointerEventCB func(a0 uintptr, event uintptr, data uintptr) int32
+type xPointerEventCB func(display uintptr, event uintptr, data uintptr) int32
 
-func xPointerEvent(a0 uintptr, event uintptr, data uintptr) int32 {
-	return xPointerEventFn(a0, event, data)
+func xPointerEvent(display uintptr, event uintptr, data uintptr) int32 {
+	return xPointerEventFn(display, event, data)
 }
 
 // XPointerEvent makes fn what its callback calls and returns the callback's address.
@@ -3166,10 +3186,10 @@ func XPointerEvent(fn func(uintptr, uintptr, uintptr) int32) uintptr {
 var x11PointerWatchEventFn func(uintptr, uintptr, uintptr) int32
 
 //c0:callback conv=c target=x11PointerWatchEvent
-type x11PointerWatchEventCB func(a0 uintptr, event uintptr, a2 uintptr) int32
+type x11PointerWatchEventCB func(display uintptr, event uintptr, data uintptr) int32
 
-func x11PointerWatchEvent(a0 uintptr, event uintptr, a2 uintptr) int32 {
-	return x11PointerWatchEventFn(a0, event, a2)
+func x11PointerWatchEvent(display uintptr, event uintptr, data uintptr) int32 {
+	return x11PointerWatchEventFn(display, event, data)
 }
 
 // X11PointerWatchEvent makes fn what its callback calls and returns the callback's address.
@@ -3320,9 +3340,9 @@ func SaveDialogResponse(fn func(uintptr, int32, uintptr)) uintptr {
 var scanCancelClickedFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=scanCancelClicked
-type scanCancelClickedCB func(a0 uintptr, data uintptr)
+type scanCancelClickedCB func(button uintptr, data uintptr)
 
-func scanCancelClicked(a0 uintptr, data uintptr) { scanCancelClickedFn(a0, data) }
+func scanCancelClicked(button uintptr, data uintptr) { scanCancelClickedFn(button, data) }
 
 // ScanCancelClicked makes fn what its callback calls and returns the callback's address.
 func ScanCancelClicked(fn func(uintptr, uintptr)) uintptr {
@@ -3333,9 +3353,9 @@ func ScanCancelClicked(fn func(uintptr, uintptr)) uintptr {
 var scanCloseRequestFn func(uintptr, uintptr) int32
 
 //c0:callback conv=c target=scanCloseRequest
-type scanCloseRequestCB func(a0 uintptr, data uintptr) int32
+type scanCloseRequestCB func(window uintptr, data uintptr) int32
 
-func scanCloseRequest(a0 uintptr, data uintptr) int32 { return scanCloseRequestFn(a0, data) }
+func scanCloseRequest(window uintptr, data uintptr) int32 { return scanCloseRequestFn(window, data) }
 
 // ScanCloseRequest makes fn what its callback calls and returns the callback's address.
 func ScanCloseRequest(fn func(uintptr, uintptr) int32) uintptr {
@@ -3346,10 +3366,10 @@ func ScanCloseRequest(fn func(uintptr, uintptr) int32) uintptr {
 var scanKeyPressedFn func(uintptr, uintptr, uintptr, uintptr, uintptr) int32
 
 //c0:callback conv=c target=scanKeyPressed
-type scanKeyPressedCB func(a0 uintptr, keyval uintptr, a2 uintptr, a3 uintptr, data uintptr) int32
+type scanKeyPressedCB func(controller uintptr, keyval uintptr, keycode uintptr, state uintptr, data uintptr) int32
 
-func scanKeyPressed(a0 uintptr, keyval uintptr, a2 uintptr, a3 uintptr, data uintptr) int32 {
-	return scanKeyPressedFn(a0, keyval, a2, a3, data)
+func scanKeyPressed(controller uintptr, keyval uintptr, keycode uintptr, state uintptr, data uintptr) int32 {
+	return scanKeyPressedFn(controller, keyval, keycode, state, data)
 }
 
 // ScanKeyPressed makes fn what its callback calls and returns the callback's address.
@@ -3376,9 +3396,9 @@ func ScanPortalResponse(fn func(uintptr, uintptr, uintptr, uintptr, uintptr, uin
 var scanShutterClickedFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=scanShutterClicked
-type scanShutterClickedCB func(a0 uintptr, data uintptr)
+type scanShutterClickedCB func(button uintptr, data uintptr)
 
-func scanShutterClicked(a0 uintptr, data uintptr) { scanShutterClickedFn(a0, data) }
+func scanShutterClicked(button uintptr, data uintptr) { scanShutterClickedFn(button, data) }
 
 // ScanShutterClicked makes fn what its callback calls and returns the callback's address.
 func ScanShutterClicked(fn func(uintptr, uintptr)) uintptr {
@@ -3840,9 +3860,9 @@ func VfuncNoop(fn func(uintptr, int32, int32, int32)) uintptr {
 var videoClassInitFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=videoClassInit
-type videoClassInitCB func(class uintptr, a1 uintptr)
+type videoClassInitCB func(class uintptr, classData uintptr)
 
-func videoClassInit(class uintptr, a1 uintptr) { videoClassInitFn(class, a1) }
+func videoClassInit(class uintptr, classData uintptr) { videoClassInitFn(class, classData) }
 
 // VideoClassInit makes fn what its callback calls and returns the callback's address.
 func VideoClassInit(fn func(uintptr, uintptr)) uintptr {
@@ -3853,9 +3873,9 @@ func VideoClassInit(fn func(uintptr, uintptr)) uintptr {
 var videoContentsChangedFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=videoContentsChanged
-type videoContentsChangedCB func(a0 uintptr, stream uintptr)
+type videoContentsChangedCB func(adapter uintptr, stream uintptr)
 
-func videoContentsChanged(a0 uintptr, stream uintptr) { videoContentsChangedFn(a0, stream) }
+func videoContentsChanged(adapter uintptr, stream uintptr) { videoContentsChangedFn(adapter, stream) }
 
 // VideoContentsChanged makes fn what its callback calls and returns the callback's address.
 func VideoContentsChanged(fn func(uintptr, uintptr)) uintptr {
@@ -3892,9 +3912,11 @@ func VideoHeight(fn func(uintptr) int32) uintptr {
 var videoMediaInfoFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=videoMediaInfo
-type videoMediaInfoCB func(a0 uintptr, info uintptr, stream uintptr)
+type videoMediaInfoCB func(adapter uintptr, info uintptr, stream uintptr)
 
-func videoMediaInfo(a0 uintptr, info uintptr, stream uintptr) { videoMediaInfoFn(a0, info, stream) }
+func videoMediaInfo(adapter uintptr, info uintptr, stream uintptr) {
+	videoMediaInfoFn(adapter, info, stream)
+}
 
 // VideoMediaInfo makes fn what its callback calls and returns the callback's address.
 func VideoMediaInfo(fn func(uintptr, uintptr, uintptr)) uintptr {
@@ -3905,9 +3927,9 @@ func VideoMediaInfo(fn func(uintptr, uintptr, uintptr)) uintptr {
 var videoPaintableInitFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=videoPaintableInit
-type videoPaintableInitCB func(iface uintptr, a1 uintptr)
+type videoPaintableInitCB func(iface uintptr, ifaceData uintptr)
 
-func videoPaintableInit(iface uintptr, a1 uintptr) { videoPaintableInitFn(iface, a1) }
+func videoPaintableInit(iface uintptr, ifaceData uintptr) { videoPaintableInitFn(iface, ifaceData) }
 
 // VideoPaintableInit makes fn what its callback calls and returns the callback's address.
 func VideoPaintableInit(fn func(uintptr, uintptr)) uintptr {
@@ -3918,9 +3940,9 @@ func VideoPaintableInit(fn func(uintptr, uintptr)) uintptr {
 var videoSampleReadyFn func(uintptr, uintptr) int32
 
 //c0:callback conv=c target=videoSampleReady
-type videoSampleReadyCB func(a0 uintptr, key uintptr) int32
+type videoSampleReadyCB func(sink uintptr, key uintptr) int32
 
-func videoSampleReady(a0 uintptr, key uintptr) int32 { return videoSampleReadyFn(a0, key) }
+func videoSampleReady(sink uintptr, key uintptr) int32 { return videoSampleReadyFn(sink, key) }
 
 // VideoSampleReady makes fn what its callback calls and returns the callback's address.
 func VideoSampleReady(fn func(uintptr, uintptr) int32) uintptr {
@@ -3946,9 +3968,9 @@ func VideoSeekDone(fn func(uintptr, uint64, uintptr)) uintptr {
 var videoSizeChangedFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=videoSizeChanged
-type videoSizeChangedCB func(a0 uintptr, stream uintptr)
+type videoSizeChangedCB func(adapter uintptr, stream uintptr)
 
-func videoSizeChanged(a0 uintptr, stream uintptr) { videoSizeChangedFn(a0, stream) }
+func videoSizeChanged(adapter uintptr, stream uintptr) { videoSizeChangedFn(adapter, stream) }
 
 // VideoSizeChanged makes fn what its callback calls and returns the callback's address.
 func VideoSizeChanged(fn func(uintptr, uintptr)) uintptr {
@@ -3974,10 +3996,10 @@ func VideoSnapshot(fn func(uintptr, uintptr, float64, float64)) uintptr {
 var videoSourceAddedFn func(uintptr, uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=videoSourceAdded
-type videoSourceAddedCB func(a0 uintptr, bin uintptr, element uintptr, a3 uintptr)
+type videoSourceAddedCB func(pipeline uintptr, bin uintptr, element uintptr, data uintptr)
 
-func videoSourceAdded(a0 uintptr, bin uintptr, element uintptr, a3 uintptr) {
-	videoSourceAddedFn(a0, bin, element, a3)
+func videoSourceAdded(pipeline uintptr, bin uintptr, element uintptr, data uintptr) {
+	videoSourceAddedFn(pipeline, bin, element, data)
 }
 
 // VideoSourceAdded makes fn what its callback calls and returns the callback's address.
@@ -3989,10 +4011,10 @@ func VideoSourceAdded(fn func(uintptr, uintptr, uintptr, uintptr)) uintptr {
 var videoStateChangedFn func(uintptr, int32, uintptr)
 
 //c0:callback conv=c target=videoStateChanged
-type videoStateChangedCB func(a0 uintptr, state int32, stream uintptr)
+type videoStateChangedCB func(adapter uintptr, state int32, stream uintptr)
 
-func videoStateChanged(a0 uintptr, state int32, stream uintptr) {
-	videoStateChangedFn(a0, state, stream)
+func videoStateChanged(adapter uintptr, state int32, stream uintptr) {
+	videoStateChangedFn(adapter, state, stream)
 }
 
 // VideoStateChanged makes fn what its callback calls and returns the callback's address.
@@ -4019,10 +4041,10 @@ func VideoStreamAudio(fn func(uintptr, int32, float64)) uintptr {
 var videoStreamBufferFn func(uintptr, int32, uintptr)
 
 //c0:callback conv=c target=videoStreamBuffer
-type videoStreamBufferCB func(a0 uintptr, percent int32, stream uintptr)
+type videoStreamBufferCB func(adapter uintptr, percent int32, stream uintptr)
 
-func videoStreamBuffer(a0 uintptr, percent int32, stream uintptr) {
-	videoStreamBufferFn(a0, percent, stream)
+func videoStreamBuffer(adapter uintptr, percent int32, stream uintptr) {
+	videoStreamBufferFn(adapter, percent, stream)
 }
 
 // VideoStreamBuffer makes fn what its callback calls and returns the callback's address.
@@ -4034,9 +4056,9 @@ func VideoStreamBuffer(fn func(uintptr, int32, uintptr)) uintptr {
 var videoStreamEndFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=videoStreamEnd
-type videoStreamEndCB func(a0 uintptr, stream uintptr)
+type videoStreamEndCB func(adapter uintptr, stream uintptr)
 
-func videoStreamEnd(a0 uintptr, stream uintptr) { videoStreamEndFn(a0, stream) }
+func videoStreamEnd(adapter uintptr, stream uintptr) { videoStreamEndFn(adapter, stream) }
 
 // VideoStreamEnd makes fn what its callback calls and returns the callback's address.
 func VideoStreamEnd(fn func(uintptr, uintptr)) uintptr {
@@ -4047,10 +4069,10 @@ func VideoStreamEnd(fn func(uintptr, uintptr)) uintptr {
 var videoStreamErrorFn func(uintptr, uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=videoStreamError
-type videoStreamErrorCB func(a0 uintptr, err uintptr, a2 uintptr, stream uintptr)
+type videoStreamErrorCB func(adapter uintptr, err uintptr, details uintptr, stream uintptr)
 
-func videoStreamError(a0 uintptr, err uintptr, a2 uintptr, stream uintptr) {
-	videoStreamErrorFn(a0, err, a2, stream)
+func videoStreamError(adapter uintptr, err uintptr, details uintptr, stream uintptr) {
+	videoStreamErrorFn(adapter, err, details, stream)
 }
 
 // VideoStreamError makes fn what its callback calls and returns the callback's address.
@@ -4101,10 +4123,10 @@ func VideoStreamSeek(fn func(uintptr, int64)) uintptr {
 var videoTimeChangedFn func(uintptr, uint64, uintptr)
 
 //c0:callback conv=c target=videoTimeChanged
-type videoTimeChangedCB func(a0 uintptr, nanos uint64, stream uintptr)
+type videoTimeChangedCB func(adapter uintptr, nanos uint64, stream uintptr)
 
-func videoTimeChanged(a0 uintptr, nanos uint64, stream uintptr) {
-	videoTimeChangedFn(a0, nanos, stream)
+func videoTimeChanged(adapter uintptr, nanos uint64, stream uintptr) {
+	videoTimeChangedFn(adapter, nanos, stream)
 }
 
 // VideoTimeChanged makes fn what its callback calls and returns the callback's address.
@@ -4131,10 +4153,10 @@ func VideoWidth(fn func(uintptr) int32) uintptr {
 var videoFilterHTTPEventFn func(uintptr, uintptr, uintptr) int32
 
 //c0:callback conv=c target=videoFilterHTTPEvent
-type videoFilterHTTPEventCB func(a0 uintptr, info uintptr, a2 uintptr) int32
+type videoFilterHTTPEventCB func(pad uintptr, info uintptr, data uintptr) int32
 
-func videoFilterHTTPEvent(a0 uintptr, info uintptr, a2 uintptr) int32 {
-	return videoFilterHTTPEventFn(a0, info, a2)
+func videoFilterHTTPEvent(pad uintptr, info uintptr, data uintptr) int32 {
+	return videoFilterHTTPEventFn(pad, info, data)
 }
 
 // VideoFilterHTTPEvent makes fn what its callback calls and returns the callback's address.
@@ -4163,9 +4185,9 @@ func VideoSourceSetup(fn func(uintptr, uintptr, uintptr)) uintptr {
 var videoBlockSourceFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=videoBlockSource
-type videoBlockSourceCB func(a0 uintptr, a1 uintptr, a2 uintptr)
+type videoBlockSourceCB func(pad uintptr, info uintptr, data uintptr)
 
-func videoBlockSource(a0 uintptr, a1 uintptr, a2 uintptr) { videoBlockSourceFn(a0, a1, a2) }
+func videoBlockSource(pad uintptr, info uintptr, data uintptr) { videoBlockSourceFn(pad, info, data) }
 
 // VideoBlockSource makes fn what its callback calls and returns the callback's address.
 func VideoBlockSource(fn func(uintptr, uintptr, uintptr)) uintptr {
@@ -4176,9 +4198,11 @@ func VideoBlockSource(fn func(uintptr, uintptr, uintptr)) uintptr {
 var videoHoldStateFn func(uintptr, uintptr, uintptr)
 
 //c0:callback conv=c target=videoHoldState
-type videoHoldStateCB func(bin uintptr, a1 uintptr, a2 uintptr)
+type videoHoldStateCB func(bin uintptr, oldState uintptr, newState uintptr)
 
-func videoHoldState(bin uintptr, a1 uintptr, a2 uintptr) { videoHoldStateFn(bin, a1, a2) }
+func videoHoldState(bin uintptr, oldState uintptr, newState uintptr) {
+	videoHoldStateFn(bin, oldState, newState)
+}
 
 // VideoHoldState makes fn what its callback calls and returns the callback's address.
 func VideoHoldState(fn func(uintptr, uintptr, uintptr)) uintptr {
@@ -4189,9 +4213,9 @@ func VideoHoldState(fn func(uintptr, uintptr, uintptr)) uintptr {
 var videoWeakNotifyFn func(uintptr, uintptr)
 
 //c0:callback conv=c target=videoWeakNotify
-type videoWeakNotifyCB func(a0 uintptr, object uintptr)
+type videoWeakNotifyCB func(data uintptr, object uintptr)
 
-func videoWeakNotify(a0 uintptr, object uintptr) { videoWeakNotifyFn(a0, object) }
+func videoWeakNotify(data uintptr, object uintptr) { videoWeakNotifyFn(data, object) }
 
 // VideoWeakNotify makes fn what its callback calls and returns the callback's address.
 func VideoWeakNotify(fn func(uintptr, uintptr)) uintptr {
@@ -4236,10 +4260,10 @@ func SystemWakeProxySignal(fn func(uintptr, uintptr, uintptr, uintptr, uintptr))
 var wlProbeGlobalFn func(uintptr, uintptr, uint32, *byte, uint32)
 
 //c0:callback conv=c target=wlProbeGlobal
-type wlProbeGlobalCB func(a0 uintptr, registry uintptr, a2 uint32, iface *byte, version uint32)
+type wlProbeGlobalCB func(data uintptr, registry uintptr, name uint32, iface *byte, version uint32)
 
-func wlProbeGlobal(a0 uintptr, registry uintptr, a2 uint32, iface *byte, version uint32) {
-	wlProbeGlobalFn(a0, registry, a2, iface, version)
+func wlProbeGlobal(data uintptr, registry uintptr, name uint32, iface *byte, version uint32) {
+	wlProbeGlobalFn(data, registry, name, iface, version)
 }
 
 // WlProbeGlobal makes fn what its callback calls and returns the callback's address.
@@ -4251,9 +4275,11 @@ func WlProbeGlobal(fn func(uintptr, uintptr, uint32, *byte, uint32)) uintptr {
 var wlProbeGlobalRemovedFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=wlProbeGlobalRemoved
-type wlProbeGlobalRemovedCB func(a0 uintptr, a1 uintptr, a2 uint32)
+type wlProbeGlobalRemovedCB func(data uintptr, registry uintptr, name uint32)
 
-func wlProbeGlobalRemoved(a0 uintptr, a1 uintptr, a2 uint32) { wlProbeGlobalRemovedFn(a0, a1, a2) }
+func wlProbeGlobalRemoved(data uintptr, registry uintptr, name uint32) {
+	wlProbeGlobalRemovedFn(data, registry, name)
+}
 
 // WlProbeGlobalRemoved makes fn what its callback calls and returns the callback's address.
 func WlProbeGlobalRemoved(fn func(uintptr, uintptr, uint32)) uintptr {
@@ -4266,10 +4292,10 @@ func WlProbeGlobalRemoved(fn func(uintptr, uintptr, uint32)) uintptr {
 var pointerTestGlobalFn func(uintptr, uintptr, uint32, *byte, uint32)
 
 //c0:callback conv=c target=pointerTestGlobal
-type pointerTestGlobalCB func(a0 uintptr, r uintptr, name uint32, iface *byte, a4 uint32)
+type pointerTestGlobalCB func(data uintptr, r uintptr, name uint32, iface *byte, version uint32)
 
-func pointerTestGlobal(a0 uintptr, r uintptr, name uint32, iface *byte, a4 uint32) {
-	pointerTestGlobalFn(a0, r, name, iface, a4)
+func pointerTestGlobal(data uintptr, r uintptr, name uint32, iface *byte, version uint32) {
+	pointerTestGlobalFn(data, r, name, iface, version)
 }
 
 // PointerTestGlobal makes fn what its callback calls and returns the callback's address.
@@ -4281,10 +4307,10 @@ func PointerTestGlobal(fn func(uintptr, uintptr, uint32, *byte, uint32)) uintptr
 var pointerTestGlobalRemovedFn func(uintptr, uintptr, uint32)
 
 //c0:callback conv=c target=pointerTestGlobalRemoved
-type pointerTestGlobalRemovedCB func(a0 uintptr, a1 uintptr, a2 uint32)
+type pointerTestGlobalRemovedCB func(data uintptr, registry uintptr, name uint32)
 
-func pointerTestGlobalRemoved(a0 uintptr, a1 uintptr, a2 uint32) {
-	pointerTestGlobalRemovedFn(a0, a1, a2)
+func pointerTestGlobalRemoved(data uintptr, registry uintptr, name uint32) {
+	pointerTestGlobalRemovedFn(data, registry, name)
 }
 
 // PointerTestGlobalRemoved makes fn what its callback calls and returns the callback's address.

@@ -166,13 +166,13 @@ type glLeaves interface {
 	//c0:fn Sym.EGLBindAPI
 	EGLBindAPI(api uint32) uint32
 	//c0:fn Sym.EGLChooseConfig
-	EGLChooseConfig(dpy uintptr, attribs *int32, configs *uintptr, size int32, num *int32) uint32
+	EGLChooseConfig(dpy uintptr, attribList *int32, configs *uintptr, configSize int32, numConfig *int32) uint32
 	//c0:fn Sym.EGLCreateContext
-	EGLCreateContext(dpy uintptr, config uintptr, share uintptr, attribs *int32) uintptr
+	EGLCreateContext(dpy uintptr, config uintptr, shareContext uintptr, attribList *int32) uintptr
 	//c0:fn Sym.EGLCreateImageKHR
-	EGLCreateImageKHR(dpy uintptr, ctx uintptr, target uint32, buffer uintptr, attribs *int32) uintptr
+	EGLCreateImageKHR(dpy uintptr, ctx uintptr, target uint32, buffer uintptr, attribList *int32) uintptr
 	//c0:fn Sym.EGLCreatePbufferSurface
-	EGLCreatePbufferSurface(dpy uintptr, config uintptr, attribs *int32) uintptr
+	EGLCreatePbufferSurface(dpy uintptr, config uintptr, attribList *int32) uintptr
 	//c0:fn Sym.EGLDestroyContext
 	EGLDestroyContext(dpy uintptr, ctx uintptr) uint32
 	//c0:fn Sym.EGLDestroyImageKHR
@@ -182,11 +182,11 @@ type glLeaves interface {
 	//c0:fn Sym.EGLGetCurrentDisplay
 	EGLGetCurrentDisplay() uintptr
 	//c0:fn Sym.EGLGetDisplay
-	EGLGetDisplay(native uintptr) uintptr
+	EGLGetDisplay(displayId uintptr) uintptr
 	//c0:fn Sym.EGLGetError
 	EGLGetError() int32
 	//c0:fn Sym.EGLGetPlatformDisplayEXT
-	EGLGetPlatformDisplayEXT(platform uint32, native uintptr, attribs *int32) uintptr
+	EGLGetPlatformDisplayEXT(platform uint32, nativeDisplay uintptr, attribList *int32) uintptr
 	//c0:fn Sym.EGLInitialize
 	EGLInitialize(dpy uintptr, major *int32, minor *int32) uint32
 	//c0:fn Sym.EGLMakeCurrent
@@ -214,35 +214,35 @@ type glLeaves interface {
 	//c0:fn Sym.GbmDeviceDestroy
 	GbmDeviceDestroy(dev uintptr)
 	//c0:fn Sym.GLActiveTexture
-	GLActiveTexture(unit uint32)
+	GLActiveTexture(texture uint32)
 	//c0:fn Sym.GLAttachShader
-	GLAttachShader(prog uint32, shader uint32)
+	GLAttachShader(program uint32, shader uint32)
 	//c0:fn Sym.GLBeginQuery
 	GLBeginQuery(target uint32, id uint32)
 	//c0:fn Sym.GLBindBuffer
-	GLBindBuffer(target uint32, id uint32)
+	GLBindBuffer(target uint32, buffer uint32)
 	//c0:fn Sym.GLBindBufferBase
-	GLBindBufferBase(target uint32, index uint32, id uint32)
+	GLBindBufferBase(target uint32, index uint32, buffer uint32)
 	//c0:fn Sym.GLBindBufferRange
-	GLBindBufferRange(target uint32, index uint32, id uint32, offset int, size int)
+	GLBindBufferRange(target uint32, index uint32, buffer uint32, offset int, size int)
 	//c0:fn Sym.GLBindFramebuffer
-	GLBindFramebuffer(target uint32, id uint32)
+	GLBindFramebuffer(target uint32, framebuffer uint32)
 	//c0:fn Sym.GLBindImageTexture
 	GLBindImageTexture(unit uint32, texture uint32, level int32, layered uint8, layer int32, access uint32, format uint32)
 	//c0:fn Sym.GLBindRenderbuffer
-	GLBindRenderbuffer(target uint32, id uint32)
+	GLBindRenderbuffer(target uint32, renderbuffer uint32)
 	//c0:fn Sym.GLBindSampler
 	GLBindSampler(unit uint32, sampler uint32)
 	//c0:fn Sym.GLBindTexture
-	GLBindTexture(target uint32, id uint32)
+	GLBindTexture(target uint32, texture uint32)
 	//c0:fn Sym.GLBindVertexArray
-	GLBindVertexArray(id uint32)
+	GLBindVertexArray(array uint32)
 	//c0:fn Sym.GLBlendColor
-	GLBlendColor(r float32, g float32, b float32, a float32)
+	GLBlendColor(red float32, green float32, blue float32, alpha float32)
 	//c0:fn Sym.GLBlendEquationSeparate
-	GLBlendEquationSeparate(modeRGB uint32, modeA uint32)
+	GLBlendEquationSeparate(modeRGB uint32, modeAlpha uint32)
 	//c0:fn Sym.GLBlendFuncSeparate
-	GLBlendFuncSeparate(srcRGB uint32, dstRGB uint32, srcA uint32, dstA uint32)
+	GLBlendFuncSeparate(sfactorRGB uint32, dfactorRGB uint32, sfactorAlpha uint32, dfactorAlpha uint32)
 	//c0:fn Sym.GLBlitFramebuffer
 	GLBlitFramebuffer(srcX0 int32, srcY0 int32, srcX1 int32, srcY1 int32, dstX0 int32, dstY0 int32, dstX1 int32, dstY1 int32, mask uint32, filter uint32)
 	//c0:fn Sym.GLBufferData
@@ -254,89 +254,89 @@ type glLeaves interface {
 	//c0:fn Sym.GLClear
 	GLClear(mask uint32)
 	//c0:fn Sym.GLClearColor
-	GLClearColor(r float32, g float32, b float32, a float32)
+	GLClearColor(red float32, green float32, blue float32, alpha float32)
 	//c0:fn Sym.GLClearDepth
-	GLClearDepth(d float64)
+	GLClearDepth(depth float64)
 	//c0:fn Sym.GLClearDepthf
 	GLClearDepthf(d float32)
 	//c0:fn Sym.GLClearStencil
 	GLClearStencil(s int32)
 	//c0:fn Sym.GLColorMask
-	GLColorMask(r uint8, g uint8, b uint8, a uint8)
+	GLColorMask(red uint8, green uint8, blue uint8, alpha uint8)
 	//c0:fn Sym.GLCompileShader
 	GLCompileShader(shader uint32)
 	//c0:fn Sym.GLCompressedTexImage2D
-	GLCompressedTexImage2D(target uint32, level int32, internalFormat uint32, w int32, h int32, border int32, imageSize int32, data unsafe.Pointer)
+	GLCompressedTexImage2D(target uint32, level int32, internalformat uint32, width int32, height int32, border int32, imageSize int32, data unsafe.Pointer)
 	//c0:fn Sym.GLCompressedTexImage3D
-	GLCompressedTexImage3D(target uint32, level int32, internalFormat uint32, w int32, h int32, d int32, border int32, imageSize int32, data unsafe.Pointer)
+	GLCompressedTexImage3D(target uint32, level int32, internalformat uint32, width int32, height int32, depth int32, border int32, imageSize int32, data unsafe.Pointer)
 	//c0:fn Sym.GLCompressedTexSubImage2D
-	GLCompressedTexSubImage2D(target uint32, level int32, x int32, y int32, w int32, h int32, format uint32, imageSize int32, data unsafe.Pointer)
+	GLCompressedTexSubImage2D(target uint32, level int32, xoffset int32, yoffset int32, width int32, height int32, format uint32, imageSize int32, data unsafe.Pointer)
 	//c0:fn Sym.GLCompressedTexSubImage3D
-	GLCompressedTexSubImage3D(target uint32, level int32, x int32, y int32, z int32, w int32, h int32, d int32, format uint32, imageSize int32, data unsafe.Pointer)
+	GLCompressedTexSubImage3D(target uint32, level int32, xoffset int32, yoffset int32, zoffset int32, width int32, height int32, depth int32, format uint32, imageSize int32, data unsafe.Pointer)
 	//c0:fn Sym.GLCopyBufferSubData
 	GLCopyBufferSubData(readTarget uint32, writeTarget uint32, readOffset int, writeOffset int, size int)
 	//c0:fn Sym.GLCreateProgram
 	GLCreateProgram() uint32
 	//c0:fn Sym.GLCreateShader
-	GLCreateShader(kind uint32) uint32
+	GLCreateShader(typ uint32) uint32
 	//c0:fn Sym.GLCullFace
 	GLCullFace(mode uint32)
 	//c0:fn Sym.GLDeleteBuffers
-	GLDeleteBuffers(n int32, ids *uint32)
+	GLDeleteBuffers(n int32, buffers *uint32)
 	//c0:fn Sym.GLDeleteFramebuffers
-	GLDeleteFramebuffers(n int32, ids *uint32)
+	GLDeleteFramebuffers(n int32, framebuffers *uint32)
 	//c0:fn Sym.GLDeleteProgram
-	GLDeleteProgram(prog uint32)
+	GLDeleteProgram(program uint32)
 	//c0:fn Sym.GLDeleteQueries
 	GLDeleteQueries(n int32, ids *uint32)
 	//c0:fn Sym.GLDeleteRenderbuffers
-	GLDeleteRenderbuffers(n int32, ids *uint32)
+	GLDeleteRenderbuffers(n int32, renderbuffers *uint32)
 	//c0:fn Sym.GLDeleteSamplers
-	GLDeleteSamplers(n int32, ids *uint32)
+	GLDeleteSamplers(count int32, samplers *uint32)
 	//c0:fn Sym.GLDeleteShader
 	GLDeleteShader(shader uint32)
 	//c0:fn Sym.GLDeleteTextures
-	GLDeleteTextures(n int32, ids *uint32)
+	GLDeleteTextures(n int32, textures *uint32)
 	//c0:fn Sym.GLDeleteVertexArrays
-	GLDeleteVertexArrays(n int32, ids *uint32)
+	GLDeleteVertexArrays(n int32, arrays *uint32)
 	//c0:fn Sym.GLDepthFunc
 	GLDepthFunc(fn uint32)
 	//c0:fn Sym.GLDepthMask
 	GLDepthMask(flag uint8)
 	//c0:fn Sym.GLDepthRange
-	GLDepthRange(near float64, far float64)
+	GLDepthRange(nearVal float64, farVal float64)
 	//c0:fn Sym.GLDepthRangef
-	GLDepthRangef(near float32, far float32)
+	GLDepthRangef(n float32, f float32)
 	//c0:fn Sym.GLDisable
-	GLDisable(cap_ uint32)
+	GLDisable(capArg uint32)
 	//c0:fn Sym.GLDisableVertexAttribArray
 	GLDisableVertexAttribArray(index uint32)
 	//c0:fn Sym.GLDispatchCompute
-	GLDispatchCompute(x uint32, y uint32, z uint32)
+	GLDispatchCompute(numGroupsX uint32, numGroupsY uint32, numGroupsZ uint32)
 	//c0:fn Sym.GLDispatchComputeIndirect
-	GLDispatchComputeIndirect(offset uintptr)
+	GLDispatchComputeIndirect(indirect uintptr)
 	//c0:fn Sym.GLDrawArrays
 	GLDrawArrays(mode uint32, first int32, count int32)
 	//c0:fn Sym.GLDrawArraysIndirect
-	GLDrawArraysIndirect(mode uint32, offset uintptr)
+	GLDrawArraysIndirect(mode uint32, indirect uintptr)
 	//c0:fn Sym.GLDrawArraysInstanced
-	GLDrawArraysInstanced(mode uint32, first int32, count int32, instanceCount int32)
+	GLDrawArraysInstanced(mode uint32, first int32, count int32, instancecount int32)
 	//c0:fn Sym.GLDrawBuffers
 	GLDrawBuffers(n int32, bufs *uint32)
 	//c0:fn Sym.GLDrawElements
-	GLDrawElements(mode uint32, count int32, typ uint32, offset uintptr)
+	GLDrawElements(mode uint32, count int32, typ uint32, indices uintptr)
 	//c0:fn Sym.GLDrawElementsBaseVertex
-	GLDrawElementsBaseVertex(mode uint32, count int32, typ uint32, offset uintptr, baseVertex int32)
+	GLDrawElementsBaseVertex(mode uint32, count int32, typ uint32, indices uintptr, basevertex int32)
 	//c0:fn Sym.GLDrawElementsIndirect
-	GLDrawElementsIndirect(mode uint32, typ uint32, offset uintptr)
+	GLDrawElementsIndirect(mode uint32, typ uint32, indirect uintptr)
 	//c0:fn Sym.GLDrawElementsInstanced
-	GLDrawElementsInstanced(mode uint32, count int32, typ uint32, offset uintptr, instanceCount int32)
+	GLDrawElementsInstanced(mode uint32, count int32, typ uint32, indices uintptr, instancecount int32)
 	//c0:fn Sym.GLDrawElementsInstancedBaseVertex
-	GLDrawElementsInstancedBaseVertex(mode uint32, count int32, typ uint32, offset uintptr, instanceCount int32, baseVertex int32)
+	GLDrawElementsInstancedBaseVertex(mode uint32, count int32, typ uint32, indices uintptr, instancecount int32, basevertex int32)
 	//c0:fn Sym.GLEGLImageTargetTexture2DOES
 	GLEGLImageTargetTexture2DOES(target uint32, image uintptr)
 	//c0:fn Sym.GLEnable
-	GLEnable(cap_ uint32)
+	GLEnable(capArg uint32)
 	//c0:fn Sym.GLEnableVertexAttribArray
 	GLEnableVertexAttribArray(index uint32)
 	//c0:fn Sym.GLEndQuery
@@ -344,27 +344,27 @@ type glLeaves interface {
 	//c0:fn Sym.GLFinish
 	GLFinish()
 	//c0:fn Sym.GLFramebufferRenderbuffer
-	GLFramebufferRenderbuffer(target uint32, attachment uint32, renderbufferTarget uint32, renderbuffer uint32)
+	GLFramebufferRenderbuffer(target uint32, attachment uint32, renderbuffertarget uint32, renderbuffer uint32)
 	//c0:fn Sym.GLFramebufferTexture2D
-	GLFramebufferTexture2D(target uint32, attachment uint32, texTarget uint32, texture uint32, level int32)
+	GLFramebufferTexture2D(target uint32, attachment uint32, textarget uint32, texture uint32, level int32)
 	//c0:fn Sym.GLFramebufferTextureLayer
 	GLFramebufferTextureLayer(target uint32, attachment uint32, texture uint32, level int32, layer int32)
 	//c0:fn Sym.GLFrontFace
 	GLFrontFace(mode uint32)
 	//c0:fn Sym.GLGenBuffers
-	GLGenBuffers(n int32, out *uint32)
+	GLGenBuffers(n int32, buffers *uint32)
 	//c0:fn Sym.GLGenFramebuffers
-	GLGenFramebuffers(n int32, out *uint32)
+	GLGenFramebuffers(n int32, framebuffers *uint32)
 	//c0:fn Sym.GLGenQueries
 	GLGenQueries(n int32, ids *uint32)
 	//c0:fn Sym.GLGenRenderbuffers
-	GLGenRenderbuffers(n int32, out *uint32)
+	GLGenRenderbuffers(n int32, renderbuffers *uint32)
 	//c0:fn Sym.GLGenSamplers
-	GLGenSamplers(n int32, out *uint32)
+	GLGenSamplers(count int32, samplers *uint32)
 	//c0:fn Sym.GLGenTextures
-	GLGenTextures(n int32, out *uint32)
+	GLGenTextures(n int32, textures *uint32)
 	//c0:fn Sym.GLGenVertexArrays
-	GLGenVertexArrays(n int32, out *uint32)
+	GLGenVertexArrays(n int32, arrays *uint32)
 	//c0:fn Sym.GLGetError
 	GLGetError() uint32
 	//c0:fn Sym.GLGetGraphicsResetStatus
@@ -380,13 +380,13 @@ type glLeaves interface {
 	//c0:fn Sym.GlGetIntegeriV
 	GlGetIntegeriV(target uint32, index uint32, data *int32)
 	//c0:fn Sym.GLGetIntegerv
-	GLGetIntegerv(pname uint32, data *int32)
+	GLGetIntegerv(pname uint32, params *int32)
 	//c0:fn Sym.GLGetProgramBinary
-	GLGetProgramBinary(prog uint32, bufSize int32, length *int32, binaryFormat *uint32, binary unsafe.Pointer)
+	GLGetProgramBinary(program uint32, bufSize int32, length *int32, binaryFormat *uint32, binary unsafe.Pointer)
 	//c0:fn Sym.GLGetProgramInfoLog
-	GLGetProgramInfoLog(prog uint32, size int32, length *int32, log *byte)
+	GLGetProgramInfoLog(program uint32, bufSize int32, length *int32, infoLog *byte)
 	//c0:fn Sym.GLGetProgramiv
-	GLGetProgramiv(prog uint32, name uint32, out *int32)
+	GLGetProgramiv(program uint32, pname uint32, params *int32)
 	//c0:fn Sym.GLGetQueryObjectui64v
 	GLGetQueryObjectui64v(id uint32, pname uint32, params *uint64)
 	//c0:fn Sym.GLGetQueryObjectui64vEXT
@@ -396,19 +396,19 @@ type glLeaves interface {
 	//c0:fn Sym.GLGetQueryiv
 	GLGetQueryiv(target uint32, pname uint32, params *int32)
 	//c0:fn Sym.GLGetShaderInfoLog
-	GLGetShaderInfoLog(shader uint32, size int32, length *int32, log *byte)
+	GLGetShaderInfoLog(shader uint32, bufSize int32, length *int32, infoLog *byte)
 	//c0:fn Sym.GLGetShaderiv
-	GLGetShaderiv(shader uint32, name uint32, out *int32)
+	GLGetShaderiv(shader uint32, pname uint32, params *int32)
 	//c0:fn Sym.GLGetString
 	GLGetString(name uint32) uintptr
 	//c0:fn Sym.GLGetStringi
 	GLGetStringi(name uint32, index uint32) uintptr
 	//c0:fn Sym.GLGetUniformBlockIndex
-	GLGetUniformBlockIndex(prog uint32, name *byte) uint32
+	GLGetUniformBlockIndex(program uint32, uniformBlockName *byte) uint32
 	//c0:fn Sym.GLGetUniformLocation
-	GLGetUniformLocation(prog uint32, name *byte) int32
+	GLGetUniformLocation(program uint32, name *byte) int32
 	//c0:fn Sym.GLLinkProgram
-	GLLinkProgram(prog uint32)
+	GLLinkProgram(program uint32)
 	//c0:fn Sym.GLMapBufferRange
 	GLMapBufferRange(target uint32, offset int, length int, access uint32) uintptr
 	//c0:fn Sym.GLMemoryBarrier
@@ -418,55 +418,55 @@ type glLeaves interface {
 	//c0:fn Sym.GLPolygonOffset
 	GLPolygonOffset(factor float32, units float32)
 	//c0:fn Sym.GLProgramBinary
-	GLProgramBinary(prog uint32, binaryFormat uint32, binary unsafe.Pointer, length int32)
+	GLProgramBinary(program uint32, binaryFormat uint32, binary unsafe.Pointer, length int32)
 	//c0:fn Sym.GLProgramParameteri
-	GLProgramParameteri(prog uint32, pname uint32, value int32)
+	GLProgramParameteri(program uint32, pname uint32, value int32)
 	//c0:fn Sym.GLReadBuffer
-	GLReadBuffer(src uint32)
+	GLReadBuffer(mode uint32)
 	//c0:fn Sym.GLReadPixels
-	GLReadPixels(x int32, y int32, width int32, height int32, format uint32, typ uint32, data unsafe.Pointer)
+	GLReadPixels(x int32, y int32, width int32, height int32, format uint32, typ uint32, pixels unsafe.Pointer)
 	//c0:fn Sym.GLRenderbufferStorageMultisample
-	GLRenderbufferStorageMultisample(target uint32, samples int32, internalFormat uint32, width int32, height int32)
+	GLRenderbufferStorageMultisample(target uint32, samples int32, internalformat uint32, width int32, height int32)
 	//c0:fn Sym.GLSamplerParameterf
 	GLSamplerParameterf(sampler uint32, pname uint32, param float32)
 	//c0:fn Sym.GLSamplerParameteri
 	GLSamplerParameteri(sampler uint32, pname uint32, param int32)
 	//c0:fn Sym.GLScissor
-	GLScissor(x int32, y int32, w int32, h int32)
+	GLScissor(x int32, y int32, width int32, height int32)
 	//c0:fn Sym.GLShaderSource
-	GLShaderSource(shader uint32, count int32, src **byte, length *int32)
+	GLShaderSource(shader uint32, count int32, stringArg **byte, length *int32)
 	//c0:fn Sym.GLTexImage2D
-	GLTexImage2D(target uint32, level int32, internal int32, w int32, h int32, border int32, format uint32, typ uint32, data unsafe.Pointer)
+	GLTexImage2D(target uint32, level int32, internalFormat int32, width int32, height int32, border int32, format uint32, typ uint32, pixels unsafe.Pointer)
 	//c0:fn Sym.GLTexImage3D
-	GLTexImage3D(target uint32, level int32, internal int32, w int32, h int32, d int32, border int32, format uint32, typ uint32, data unsafe.Pointer)
+	GLTexImage3D(target uint32, level int32, internalformat int32, width int32, height int32, depth int32, border int32, format uint32, typ uint32, pixels unsafe.Pointer)
 	//c0:fn Sym.GLTexParameteri
-	GLTexParameteri(target uint32, name uint32, v int32)
+	GLTexParameteri(target uint32, pname uint32, param int32)
 	//c0:fn Sym.GLTexStorage2D
-	GLTexStorage2D(target uint32, levels int32, internalFormat uint32, width int32, height int32)
+	GLTexStorage2D(target uint32, levels int32, internalformat uint32, width int32, height int32)
 	//c0:fn Sym.GLTexSubImage2D
-	GLTexSubImage2D(target uint32, level int32, x int32, y int32, w int32, h int32, format uint32, typ uint32, data unsafe.Pointer)
+	GLTexSubImage2D(target uint32, level int32, xoffset int32, yoffset int32, width int32, height int32, format uint32, typ uint32, pixels unsafe.Pointer)
 	//c0:fn Sym.GLTexSubImage2D
-	GLTexSubImage2DOffset(target uint32, level int32, x int32, y int32, w int32, h int32, format uint32, typ uint32, offset uintptr)
+	GLTexSubImage2DOffset(target uint32, level int32, xoffset int32, yoffset int32, width int32, height int32, format uint32, typ uint32, pixels uintptr)
 	//c0:fn Sym.GLTexSubImage3D
-	GLTexSubImage3D(target uint32, level int32, x int32, y int32, z int32, w int32, h int32, d int32, format uint32, typ uint32, data unsafe.Pointer)
+	GLTexSubImage3D(target uint32, level int32, xoffset int32, yoffset int32, zoffset int32, width int32, height int32, depth int32, format uint32, typ uint32, pixels unsafe.Pointer)
 	//c0:fn Sym.GLTexSubImage3D
-	GLTexSubImage3DOffset(target uint32, level int32, x int32, y int32, z int32, w int32, h int32, d int32, format uint32, typ uint32, offset uintptr)
+	GLTexSubImage3DOffset(target uint32, level int32, xoffset int32, yoffset int32, zoffset int32, width int32, height int32, depth int32, format uint32, typ uint32, pixels uintptr)
 	//c0:fn Sym.GLUniform1f
-	GLUniform1f(loc int32, v float32)
+	GLUniform1f(location int32, v0 float32)
 	//c0:fn Sym.GLUniform1i
-	GLUniform1i(loc int32, v int32)
+	GLUniform1i(location int32, v0 int32)
 	//c0:fn Sym.GLUniformBlockBinding
-	GLUniformBlockBinding(prog uint32, index uint32, binding uint32)
+	GLUniformBlockBinding(program uint32, uniformBlockIndex uint32, uniformBlockBinding uint32)
 	//c0:fn Sym.GLUnmapBuffer
 	GLUnmapBuffer(target uint32) uint8
 	//c0:fn Sym.GLUseProgram
-	GLUseProgram(prog uint32)
+	GLUseProgram(program uint32)
 	//c0:fn Sym.GLVertexAttribDivisor
 	GLVertexAttribDivisor(index uint32, divisor uint32)
 	//c0:fn Sym.GLVertexAttribIPointer
-	GLVertexAttribIPointer(index uint32, size int32, typ uint32, stride int32, offset uintptr)
+	GLVertexAttribIPointer(index uint32, size int32, typ uint32, stride int32, pointer uintptr)
 	//c0:fn Sym.GLVertexAttribPointer
-	GLVertexAttribPointer(index uint32, size int32, typ uint32, normalized uint8, stride int32, offset uintptr)
+	GLVertexAttribPointer(index uint32, size int32, typ uint32, normalized uint8, stride int32, pointer uintptr)
 	//c0:fn Sym.GLViewport
-	GLViewport(x int32, y int32, w int32, h int32)
+	GLViewport(x int32, y int32, width int32, height int32)
 }

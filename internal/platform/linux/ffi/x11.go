@@ -81,119 +81,119 @@ type x11Symbols struct {
 //c0:c
 type x11Calls interface {
 	//c0:fn Sym.XChangeProperty
-	XChangeProperty(display uintptr, window uintptr, property uintptr, typ uintptr, format int32, mode int32, data *byte, n int32) int32
+	XChangeProperty(display uintptr, w uintptr, property uintptr, typ uintptr, format int32, mode int32, data *byte, nelements int32) int32
 	//c0:fn Sym.XChangeProperty
-	XChangePropertyLongs(display uintptr, window uintptr, property uintptr, typ uintptr, format int32, mode int32, data *int, n int32) int32
+	XChangePropertyLongs(display uintptr, w uintptr, property uintptr, typ uintptr, format int32, mode int32, data *int, nelements int32) int32
 	//c0:fn Sym.XChangeWindowAttributes
-	XChangeWindowAttributes(display uintptr, window uintptr, mask uintptr, attributes unsafe.Pointer) int32
+	XChangeWindowAttributes(display uintptr, w uintptr, valuemask uintptr, attributes unsafe.Pointer) int32
 	//c0:fn Sym.XCloseDisplay
 	XCloseDisplay(display uintptr) int32
 	//c0:fn Sym.XCreateBitmapFromData
-	XCreateBitmapFromData(display uintptr, drawable uintptr, bits *byte, width uint32, height uint32) uintptr
+	XCreateBitmapFromData(display uintptr, d uintptr, data *byte, width uint32, height uint32) uintptr
 	//c0:fn Sym.XCreatePixmapCursor
-	XCreatePixmapCursor(display uintptr, src uintptr, mask uintptr, fg unsafe.Pointer, bg unsafe.Pointer, x uint32, y uint32) uintptr
+	XCreatePixmapCursor(display uintptr, source uintptr, mask uintptr, foregroundColor unsafe.Pointer, backgroundColor unsafe.Pointer, x uint32, y uint32) uintptr
 	//c0:fn Sym.XCreateSimpleWindow
-	XCreateSimpleWindow(display uintptr, parent uintptr, x int32, y int32, width uint32, height uint32, border uint32, borderPixel uintptr, background uintptr) uintptr
+	XCreateSimpleWindow(display uintptr, parent uintptr, x int32, y int32, width uint32, height uint32, borderWidth uint32, border uintptr, background uintptr) uintptr
 	//c0:fn Sym.XCreateWindow
-	XCreateWindow(display uintptr, parent uintptr, x int32, y int32, width uint32, height uint32, border uint32, depth int32, class uint32, visual uintptr, mask uintptr, attrs unsafe.Pointer) uintptr
+	XCreateWindow(display uintptr, parent uintptr, x int32, y int32, width uint32, height uint32, borderWidth uint32, depth int32, class uint32, visual uintptr, valuemask uintptr, attributes unsafe.Pointer) uintptr
 	//c0:fn Sym.XDeleteProperty
-	XDeleteProperty(display uintptr, window uintptr, property uintptr) int32
+	XDeleteProperty(display uintptr, w uintptr, property uintptr) int32
 	//c0:fn Sym.XDestroyImage
-	XDestroyImage(a0 uintptr) int32
+	XDestroyImage(ximage uintptr) int32
 	//c0:fn Sym.XDestroyWindow
-	XDestroyWindow(display uintptr, resource uintptr) int32
+	XDestroyWindow(display uintptr, w uintptr) int32
 	//c0:fn Sym.XESetWireToEventCookie
-	XESetWireToEventCookie(a0 uintptr, a1 int32, a2 uintptr) uintptr
+	XESetWireToEventCookie(display uintptr, extension int32, proc uintptr) uintptr
 	//c0:fn Sym.XFlush
 	XFlush(display uintptr) int32
 	//c0:fn Sym.XFreeCursor
-	XFreeCursor(display uintptr, resource uintptr) int32
+	XFreeCursor(display uintptr, cursor uintptr) int32
 	//c0:fn Sym.XFreeEventData
-	XFreeEventData(display uintptr, event unsafe.Pointer)
+	XFreeEventData(dpy uintptr, cookie unsafe.Pointer)
 	//c0:fn Sym.XFreePixmap
-	XFreePixmap(display uintptr, resource uintptr) int32
+	XFreePixmap(display uintptr, pixmap uintptr) int32
 	//c0:fn Sym.XGetClassHint
-	XGetClassHint(display uintptr, window uintptr, hint unsafe.Pointer) int32
+	XGetClassHint(display uintptr, w uintptr, classHintsReturn unsafe.Pointer) int32
 	//c0:fn Sym.XGetClassHint
-	XGetClassHintPair(a0 uintptr, a1 uintptr, a2 *[2]uintptr) int32
+	XGetClassHintPair(display uintptr, w uintptr, classHintsReturn *[2]uintptr) int32
 	//c0:fn Sym.XGetEventData
-	XGetEventData(display uintptr, event unsafe.Pointer) int32
+	XGetEventData(dpy uintptr, cookie unsafe.Pointer) int32
 	//c0:fn Sym.XGetGeometry
-	XGetGeometry(a0 uintptr, a1 uintptr, a2 *uintptr, a3 *int32, a4 *int32, a5 *uint32, a6 *uint32, a7 *uint32, a8 *uint32) int32
+	XGetGeometry(display uintptr, d uintptr, rootReturn *uintptr, xReturn *int32, yReturn *int32, widthReturn *uint32, heightReturn *uint32, borderWidthReturn *uint32, depthReturn *uint32) int32
 	//c0:fn Sym.XGetImage
-	XGetImage(a0 uintptr, a1 uintptr, a2 int32, a3 int32, a4 uint32, a5 uint32, a6 uintptr, a7 int32) uintptr
+	XGetImage(display uintptr, d uintptr, x int32, y int32, width uint32, height uint32, planeMask uintptr, format int32) uintptr
 	//c0:fn Sym.XGetInputFocus
-	XGetInputFocus(display uintptr, focus *uintptr, revert *int32) int32
+	XGetInputFocus(display uintptr, focusReturn *uintptr, revertToReturn *int32) int32
 	//c0:fn Sym.XGetPixel
-	XGetPixel(a0 uintptr, a1 int32, a2 int32) uintptr
+	XGetPixel(ximage uintptr, x int32, y int32) uintptr
 	//c0:fn Sym.XGetSelectionOwner
 	XGetSelectionOwner(display uintptr, selection uintptr) uintptr
 	//c0:fn Sym.XGetWMNormalHints
-	XGetWMNormalHints(a0 uintptr, a1 uintptr, a2 unsafe.Pointer, a3 *int) int32
+	XGetWMNormalHints(display uintptr, w uintptr, hintsReturn unsafe.Pointer, suppliedReturn *int) int32
 	//c0:fn Sym.XGetWindowAttributes
-	XGetWindowAttributes(display uintptr, window uintptr, attributes unsafe.Pointer) int32
+	XGetWindowAttributes(display uintptr, w uintptr, windowAttributesReturn unsafe.Pointer) int32
 	//c0:fn Sym.XGetWindowProperty
-	XGetWindowProperty(display uintptr, window uintptr, property uintptr, offset int, length int, delete_ int32, requested uintptr, actual *uintptr, format *int32, count *uint, after *uint, data *uintptr) int32
+	XGetWindowProperty(display uintptr, w uintptr, property uintptr, longOffset int, longLength int, deleteArg int32, reqType uintptr, actualTypeReturn *uintptr, actualFormatReturn *int32, nitemsReturn *uint, bytesAfterReturn *uint, propReturn *uintptr) int32
 	//c0:fn Sym.XGetWindowProperty
-	XGetWindowPropertyBytes(display uintptr, window uintptr, property uintptr, offset int, length int, del int32, reqType uintptr, actualType *uintptr, actualFormat *int32, n *uint, after *uint, data **byte) int32
+	XGetWindowPropertyBytes(display uintptr, w uintptr, property uintptr, longOffset int, longLength int, deleteArg int32, reqType uintptr, actualTypeReturn *uintptr, actualFormatReturn *int32, nitemsReturn *uint, bytesAfterReturn *uint, propReturn **byte) int32
 	//c0:fn Sym.XGrabKey
-	XGrabKey(display uintptr, keycode int32, modifiers uint32, root uintptr, ownerEvents int32, pointerMode int32, keyboardMode int32) int32
+	XGrabKey(display uintptr, keycode int32, modifiers uint32, grabWindow uintptr, ownerEvents int32, pointerMode int32, keyboardMode int32) int32
 	//c0:fn Sym.XGrabPointer
-	XGrabPointer(display uintptr, window uintptr, owner int32, mask uint32, pointerMode int32, keyboardMode int32, confine uintptr, cursor uintptr, time uintptr) int32
+	XGrabPointer(display uintptr, grabWindow uintptr, ownerEvents int32, eventMask uint32, pointerMode int32, keyboardMode int32, confineTo uintptr, cursor uintptr, time uintptr) int32
 	//c0:fn Sym.XGrabServer
-	XGrabServer(a0 uintptr) int32
+	XGrabServer(display uintptr) int32
 	//c0:fn Sym.XIFreeDeviceInfo
-	XIFreeDeviceInfo(a0 unsafe.Pointer)
+	XIFreeDeviceInfo(info unsafe.Pointer)
 	//c0:fn Sym.XIGetSelectedEvents
-	XIGetSelectedEvents(display uintptr, window uintptr, count *int32) uintptr
+	XIGetSelectedEvents(dpy uintptr, win uintptr, numMasksReturn *int32) uintptr
 	//c0:fn Sym.XIQueryDevice
-	XIQueryDevice(a0 uintptr, a1 int32, a2 *int32) unsafe.Pointer
+	XIQueryDevice(dpy uintptr, deviceid int32, ndevicesReturn *int32) unsafe.Pointer
 	//c0:fn Sym.XISelectEvents
-	XISelectEvents(display uintptr, window uintptr, masks unsafe.Pointer, count int32) int32
+	XISelectEvents(dpy uintptr, win uintptr, masks unsafe.Pointer, numMasks int32) int32
 	//c0:fn Sym.XInternAtom
-	XInternAtom(display uintptr, name *byte, onlyIfExists int32) uintptr
+	XInternAtom(display uintptr, atomName *byte, onlyIfExists int32) uintptr
 	//c0:fn Sym.XKeysymToKeycode
 	XKeysymToKeycode(display uintptr, keysym uintptr) uint8
 	//c0:fn Sym.XMapWindow
-	XMapWindow(display uintptr, resource uintptr) int32
+	XMapWindow(display uintptr, w uintptr) int32
 	//c0:fn Sym.XMoveResizeWindow
-	XMoveResizeWindow(display uintptr, window uintptr, x int32, y int32, width uint32, height uint32) int32
+	XMoveResizeWindow(display uintptr, w uintptr, x int32, y int32, width uint32, height uint32) int32
 	//c0:fn Sym.XMoveWindow
-	XMoveWindow(display uintptr, window uintptr, x int32, y int32) int32
+	XMoveWindow(display uintptr, w uintptr, x int32, y int32) int32
 	//c0:fn Sym.XNextEvent
-	XNextEvent(display uintptr, event unsafe.Pointer) int32
+	XNextEvent(display uintptr, eventReturn unsafe.Pointer) int32
 	//c0:fn Sym.XNextRequest
-	XNextRequest(a0 uintptr) uintptr
+	XNextRequest(display uintptr) uintptr
 	//c0:fn Sym.XOpenDisplay
-	XOpenDisplay(name *byte) uintptr
+	XOpenDisplay(displayName *byte) uintptr
 	//c0:fn Sym.XPending
 	XPending(display uintptr) int32
 	//c0:fn Sym.XQueryExtension
-	XQueryExtension(display uintptr, name *byte, opcode *int32, firstEvent *int32, firstError *int32) int32
+	XQueryExtension(display uintptr, name *byte, majorOpcodeReturn *int32, firstEventReturn *int32, firstErrorReturn *int32) int32
 	//c0:fn Sym.XQueryPointer
-	XQueryPointer(display uintptr, window uintptr, root *uintptr, child *uintptr, rootX *int32, rootY *int32, x *int32, y *int32, mask *uint32) int32
+	XQueryPointer(display uintptr, w uintptr, rootReturn *uintptr, childReturn *uintptr, rootXReturn *int32, rootYReturn *int32, winXReturn *int32, winYReturn *int32, maskReturn *uint32) int32
 	//c0:fn Sym.XQueryTree
-	XQueryTree(display uintptr, window uintptr, root *uintptr, parent *uintptr, children *uintptr, nchildren *uint32) int32
+	XQueryTree(display uintptr, w uintptr, rootReturn *uintptr, parentReturn *uintptr, childrenReturn *uintptr, nchildrenReturn *uint32) int32
 	//c0:fn Sym.XRaiseWindow
-	XRaiseWindow(a0 uintptr, a1 uintptr) int32
+	XRaiseWindow(display uintptr, w uintptr) int32
 	//c0:fn Sym.XResizeWindow
-	XResizeWindow(display uintptr, window uintptr, width uint32, height uint32) int32
+	XResizeWindow(display uintptr, w uintptr, width uint32, height uint32) int32
 	//c0:fn Sym.XScreenSaverQueryExtension
 	XScreenSaverQueryExtension(display uintptr, eventBase *int32, errorBase *int32) int32
 	//c0:fn Sym.XScreenSaverQueryInfo
 	XScreenSaverQueryInfo(display uintptr, drawable uintptr, info unsafe.Pointer) int32
 	//c0:fn Sym.XSelectInput
-	XSelectInput(display uintptr, window uintptr, mask int) int32
+	XSelectInput(display uintptr, w uintptr, eventMask int) int32
 	//c0:fn Sym.XSendEvent
-	XSendEvent(display uintptr, window uintptr, propagate int32, mask int, event unsafe.Pointer) int32
+	XSendEvent(display uintptr, w uintptr, propagate int32, eventMask int, eventSend unsafe.Pointer) int32
 	//c0:fn Sym.XSetInputFocus
-	XSetInputFocus(display uintptr, focus uintptr, revert int32, time uintptr) int32
+	XSetInputFocus(display uintptr, focus uintptr, revertTo int32, time uintptr) int32
 	//c0:fn Sym.XSetSelectionOwner
-	XSetSelectionOwner(display uintptr, selection uintptr, owner uintptr, timestamp uintptr) int32
+	XSetSelectionOwner(display uintptr, selection uintptr, owner uintptr, time uintptr) int32
 	//c0:fn Sym.XSetWMNormalHints
-	XSetWMNormalHints(a0 uintptr, a1 uintptr, a2 unsafe.Pointer)
+	XSetWMNormalHints(display uintptr, w uintptr, hints unsafe.Pointer)
 	//c0:fn Sym.XStringToKeysym
-	XStringToKeysym(name *byte) uintptr
+	XStringToKeysym(stringArg *byte) uintptr
 	//c0:fn Sym.XSync
 	XSync(display uintptr, discard int32) int32
 	//c0:fn Sym.XTestFakeButtonEvent
@@ -203,21 +203,21 @@ type x11Calls interface {
 	//c0:fn Sym.XTestFakeMotionEvent
 	XTestFakeMotionEvent(display uintptr, screen int32, x int32, y int32, delay uintptr) int32
 	//c0:fn Sym.XTestFakeRelativeMotionEvent
-	XTestFakeRelativeMotionEvent(a0 uintptr, a1 int32, a2 int32, a3 uintptr) int32
+	XTestFakeRelativeMotionEvent(display uintptr, x int32, y int32, delay uintptr) int32
 	//c0:fn Sym.XTestQueryExtension
 	XTestQueryExtension(display uintptr, eventBase *int32, errorBase *int32, major *int32, minor *int32) int32
 	//c0:fn Sym.XTranslateCoordinates
-	XTranslateCoordinates(display uintptr, from uintptr, to uintptr, x int32, y int32, intoX *int32, intoY *int32, child *uintptr) int32
+	XTranslateCoordinates(display uintptr, srcW uintptr, destW uintptr, srcX int32, srcY int32, destXReturn *int32, destYReturn *int32, childReturn *uintptr) int32
 	//c0:fn Sym.XUngrabKey
-	XUngrabKey(display uintptr, keycode int32, modifiers uint32, root uintptr) int32
+	XUngrabKey(display uintptr, keycode int32, modifiers uint32, grabWindow uintptr) int32
 	//c0:fn Sym.XUngrabPointer
 	XUngrabPointer(display uintptr, time uintptr) int32
 	//c0:fn Sym.XUngrabServer
-	XUngrabServer(a0 uintptr) int32
+	XUngrabServer(display uintptr) int32
 	//c0:fn Sym.XWarpPointer
-	XWarpPointer(display uintptr, from uintptr, to uintptr, fromX int32, fromY int32, fromWidth uint32, fromHeight uint32, x int32, y int32) int32
+	XWarpPointer(display uintptr, srcW uintptr, destW uintptr, srcX int32, srcY int32, srcWidth uint32, srcHeight uint32, destX int32, destY int32) int32
 	//c0:fn Sym.PreviousWireToEvent
-	PreviousWireToEvent(a0 uintptr, a1 unsafe.Pointer, a2 uintptr) int32
+	PreviousWireToEvent(display uintptr, re unsafe.Pointer, event uintptr) int32
 }
 
 // xlibLeaves are leaves: These free and read the display's fields without a round trip, which could run an event translator NSGo installs in tests.

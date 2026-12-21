@@ -99,87 +99,87 @@ type cairoLeaves interface {
 	//c0:fn Sym.CairoAppendPath
 	CairoAppendPath(cr uintptr, path uintptr)
 	//c0:fn Sym.CairoArc
-	CairoArc(a0 uintptr, a1 float64, a2 float64, a3 float64, a4 float64, a5 float64)
+	CairoArc(cr uintptr, xc float64, yc float64, radius float64, angle1 float64, angle2 float64)
 	//c0:fn Sym.CairoArcNegative
-	CairoArcNegative(a0 uintptr, a1 float64, a2 float64, a3 float64, a4 float64, a5 float64)
+	CairoArcNegative(cr uintptr, xc float64, yc float64, radius float64, angle1 float64, angle2 float64)
 	//c0:fn Sym.CairoClip
-	CairoClip(a0 uintptr)
+	CairoClip(cr uintptr)
 	//c0:fn Sym.CairoClipExtents
-	CairoClipExtents(cr uintptr, x0 *float64, y0 *float64, x1 *float64, y1 *float64)
+	CairoClipExtents(cr uintptr, x1 *float64, y1 *float64, x2 *float64, y2 *float64)
 	//c0:fn Sym.CairoClosePath
-	CairoClosePath(a0 uintptr)
+	CairoClosePath(cr uintptr)
 	//c0:fn Sym.CairoCopyPath
 	CairoCopyPath(cr uintptr) uintptr
 	//c0:fn Sym.CairoCreate
-	CairoCreate(a0 uintptr) uintptr
+	CairoCreate(target uintptr) uintptr
 	//c0:fn Sym.CairoCurveTo
-	CairoCurveTo(a0 uintptr, a1 float64, a2 float64, a3 float64, a4 float64, a5 float64, a6 float64)
+	CairoCurveTo(cr uintptr, x1 float64, y1 float64, x2 float64, y2 float64, x3 float64, y3 float64)
 	//c0:fn Sym.CairoDestroy
-	CairoDestroy(a0 uintptr)
+	CairoDestroy(cr uintptr)
 	//c0:fn Sym.CairoFill
-	CairoFill(a0 uintptr)
+	CairoFill(cr uintptr)
 	//c0:fn Sym.CairoFillPreserve
-	CairoFillPreserve(a0 uintptr)
+	CairoFillPreserve(cr uintptr)
 	//c0:fn Sym.CairoFontOptionsCreate
 	CairoFontOptionsCreate() uintptr
 	//c0:fn Sym.CairoFontOptionsGetHintMetrics
-	CairoFontOptionsGetHintMetrics(a0 uintptr) int32
+	CairoFontOptionsGetHintMetrics(options uintptr) int32
 	//c0:fn Sym.CairoFontOptionsGetHintStyle
-	CairoFontOptionsGetHintStyle(a0 uintptr) int32
+	CairoFontOptionsGetHintStyle(options uintptr) int32
 	//c0:fn Sym.CairoFontOptionsSetHintMetrics
-	CairoFontOptionsSetHintMetrics(options uintptr, metrics int32)
+	CairoFontOptionsSetHintMetrics(options uintptr, hintMetrics int32)
 	//c0:fn Sym.CairoFontOptionsSetHintStyle
-	CairoFontOptionsSetHintStyle(options uintptr, style int32)
+	CairoFontOptionsSetHintStyle(options uintptr, hintStyle int32)
 	//c0:fn Sym.CairoGetCurrentPoint
-	CairoGetCurrentPoint(a0 uintptr, a1 *float64, a2 *float64)
+	CairoGetCurrentPoint(cr uintptr, x *float64, y *float64)
 	//c0:fn Sym.CairoGetMatrix
-	CairoGetMatrix(cr uintptr, m unsafe.Pointer)
+	CairoGetMatrix(cr uintptr, matrix unsafe.Pointer)
 	//c0:fn Sym.CairoGetSource
-	CairoGetSource(a0 uintptr) uintptr
+	CairoGetSource(cr uintptr) uintptr
 	//c0:fn Sym.CairoGetTarget
 	CairoGetTarget(cr uintptr) uintptr
 	//c0:fn Sym.CairoIdentityMatrix
-	CairoIdentityMatrix(a0 uintptr)
+	CairoIdentityMatrix(cr uintptr)
 	//c0:fn Sym.CairoImageSurfaceCreate
-	CairoImageSurfaceCreate(a0 int32, a1 int32, a2 int32) uintptr
+	CairoImageSurfaceCreate(format int32, width int32, height int32) uintptr
 	//c0:fn Sym.CairoImageSurfaceCreateForData
-	CairoImageSurfaceCreateForData(data unsafe.Pointer, format int32, w int32, h int32, stride int32) uintptr
+	CairoImageSurfaceCreateForData(data unsafe.Pointer, format int32, width int32, height int32, stride int32) uintptr
 	//c0:fn Sym.CairoImageSurfaceGetData
-	CairoImageSurfaceGetData(a0 uintptr) uintptr
+	CairoImageSurfaceGetData(surface uintptr) uintptr
 	//c0:fn Sym.CairoImageSurfaceGetStride
-	CairoImageSurfaceGetStride(a0 uintptr) int32
+	CairoImageSurfaceGetStride(surface uintptr) int32
 	//c0:fn Sym.CairoLineTo
-	CairoLineTo(a0 uintptr, a1 float64, a2 float64)
+	CairoLineTo(cr uintptr, x float64, y float64)
 	//c0:fn Sym.CairoMask
 	CairoMask(cr uintptr, pattern uintptr)
 	//c0:fn Sym.CairoMaskSurface
-	CairoMaskSurface(cr uintptr, surface uintptr, x float64, y float64)
+	CairoMaskSurface(cr uintptr, surface uintptr, surfaceX float64, surfaceY float64)
 	//c0:fn Sym.CairoMeshPatternBeginPatch
-	CairoMeshPatternBeginPatch(p uintptr)
+	CairoMeshPatternBeginPatch(pattern uintptr)
 	//c0:fn Sym.CairoMeshPatternCurveTo
-	CairoMeshPatternCurveTo(p uintptr, x1 float64, y1 float64, x2 float64, y2 float64, x float64, y float64)
+	CairoMeshPatternCurveTo(pattern uintptr, x1 float64, y1 float64, x2 float64, y2 float64, x3 float64, y3 float64)
 	//c0:fn Sym.CairoMeshPatternEndPatch
-	CairoMeshPatternEndPatch(p uintptr)
+	CairoMeshPatternEndPatch(pattern uintptr)
 	//c0:fn Sym.CairoMeshPatternLineTo
-	CairoMeshPatternLineTo(p uintptr, x float64, y float64)
+	CairoMeshPatternLineTo(pattern uintptr, x float64, y float64)
 	//c0:fn Sym.CairoMeshPatternMoveTo
-	CairoMeshPatternMoveTo(p uintptr, x float64, y float64)
+	CairoMeshPatternMoveTo(pattern uintptr, x float64, y float64)
 	//c0:fn Sym.CairoMeshPatternSetCornerColorRgba
-	CairoMeshPatternSetCornerColorRgba(p uintptr, corner uint32, r float64, g float64, b float64, a float64)
+	CairoMeshPatternSetCornerColorRgba(pattern uintptr, cornerNum uint32, red float64, green float64, blue float64, alpha float64)
 	//c0:fn Sym.CairoMoveTo
-	CairoMoveTo(a0 uintptr, a1 float64, a2 float64)
+	CairoMoveTo(cr uintptr, x float64, y float64)
 	//c0:fn Sym.CairoNewPath
-	CairoNewPath(a0 uintptr)
+	CairoNewPath(cr uintptr)
 	//c0:fn Sym.CairoNewSubPath
-	CairoNewSubPath(a0 uintptr)
+	CairoNewSubPath(cr uintptr)
 	//c0:fn Sym.CairoPaint
-	CairoPaint(a0 uintptr)
+	CairoPaint(cr uintptr)
 	//c0:fn Sym.CairoPaintWithAlpha
-	CairoPaintWithAlpha(a0 uintptr, a1 float64)
+	CairoPaintWithAlpha(cr uintptr, alpha float64)
 	//c0:fn Sym.CairoPathDestroy
 	CairoPathDestroy(path uintptr)
 	//c0:fn Sym.CairoPatternAddColorStopRgba
-	CairoPatternAddColorStopRgba(p uintptr, offset float64, r float64, g float64, b float64, a float64)
+	CairoPatternAddColorStopRgba(pattern uintptr, offset float64, red float64, green float64, blue float64, alpha float64)
 	//c0:fn Sym.CairoPatternCreateForSurface
 	CairoPatternCreateForSurface(surface uintptr) uintptr
 	//c0:fn Sym.CairoPatternCreateLinear
@@ -187,81 +187,81 @@ type cairoLeaves interface {
 	//c0:fn Sym.CairoPatternCreateMesh
 	CairoPatternCreateMesh() uintptr
 	//c0:fn Sym.CairoPatternCreateRadial
-	CairoPatternCreateRadial(x0 float64, y0 float64, r0 float64, x1 float64, y1 float64, r1 float64) uintptr
+	CairoPatternCreateRadial(cx0 float64, cy0 float64, radius0 float64, cx1 float64, cy1 float64, radius1 float64) uintptr
 	//c0:fn Sym.CairoPatternDestroy
-	CairoPatternDestroy(p uintptr)
+	CairoPatternDestroy(pattern uintptr)
 	//c0:fn Sym.CairoPatternSetExtend
-	CairoPatternSetExtend(p uintptr, extend int32)
+	CairoPatternSetExtend(pattern uintptr, extend int32)
 	//c0:fn Sym.CairoPatternSetFilter
-	CairoPatternSetFilter(a0 uintptr, a1 int32)
+	CairoPatternSetFilter(pattern uintptr, filter int32)
 	//c0:fn Sym.CairoPatternSetMatrix
-	CairoPatternSetMatrix(p uintptr, m unsafe.Pointer)
+	CairoPatternSetMatrix(pattern uintptr, matrix unsafe.Pointer)
 	//c0:fn Sym.CairoPopGroup
 	CairoPopGroup(cr uintptr) uintptr
 	//c0:fn Sym.CairoPopGroupToSource
-	CairoPopGroupToSource(a0 uintptr)
+	CairoPopGroupToSource(cr uintptr)
 	//c0:fn Sym.CairoPushGroup
-	CairoPushGroup(a0 uintptr)
+	CairoPushGroup(cr uintptr)
 	//c0:fn Sym.CairoRectangle
-	CairoRectangle(a0 uintptr, a1 float64, a2 float64, a3 float64, a4 float64)
+	CairoRectangle(cr uintptr, x float64, y float64, width float64, height float64)
 	//c0:fn Sym.CairoRegionCreate
 	CairoRegionCreate() uintptr
 	//c0:fn Sym.CairoRegionDestroy
 	CairoRegionDestroy(region uintptr)
 	//c0:fn Sym.CairoRegionUnionRectangle
-	CairoRegionUnionRectangle(region uintptr, r unsafe.Pointer) int32
+	CairoRegionUnionRectangle(dst uintptr, rectangle unsafe.Pointer) int32
 	//c0:fn Sym.CairoRestore
-	CairoRestore(a0 uintptr)
+	CairoRestore(cr uintptr)
 	//c0:fn Sym.CairoRotate
-	CairoRotate(a0 uintptr, a1 float64)
+	CairoRotate(cr uintptr, angle float64)
 	//c0:fn Sym.CairoSave
-	CairoSave(a0 uintptr)
+	CairoSave(cr uintptr)
 	//c0:fn Sym.CairoScale
-	CairoScale(a0 uintptr, a1 float64, a2 float64)
+	CairoScale(cr uintptr, sx float64, sy float64)
 	//c0:fn Sym.CairoSetDash
-	CairoSetDash(cr uintptr, dashes *float64, n int32, offset float64)
+	CairoSetDash(cr uintptr, dashes *float64, numDashes int32, offset float64)
 	//c0:fn Sym.CairoSetFillRule
-	CairoSetFillRule(a0 uintptr, a1 int32)
+	CairoSetFillRule(cr uintptr, fillRule int32)
 	//c0:fn Sym.CairoSetLineCap
-	CairoSetLineCap(a0 uintptr, a1 int32)
+	CairoSetLineCap(cr uintptr, lineCap int32)
 	//c0:fn Sym.CairoSetLineJoin
-	CairoSetLineJoin(a0 uintptr, a1 int32)
+	CairoSetLineJoin(cr uintptr, lineJoin int32)
 	//c0:fn Sym.CairoSetLineWidth
-	CairoSetLineWidth(a0 uintptr, a1 float64)
+	CairoSetLineWidth(cr uintptr, width float64)
 	//c0:fn Sym.CairoSetMatrix
-	CairoSetMatrix(cr uintptr, m unsafe.Pointer)
+	CairoSetMatrix(cr uintptr, matrix unsafe.Pointer)
 	//c0:fn Sym.CairoSetMiterLimit
 	CairoSetMiterLimit(cr uintptr, limit float64)
 	//c0:fn Sym.CairoSetOperator
-	CairoSetOperator(a0 uintptr, a1 int32)
+	CairoSetOperator(cr uintptr, op int32)
 	//c0:fn Sym.CairoSetSource
-	CairoSetSource(cr uintptr, pattern uintptr)
+	CairoSetSource(cr uintptr, source uintptr)
 	//c0:fn Sym.CairoSetSourceRgba
-	CairoSetSourceRgba(a0 uintptr, a1 float64, a2 float64, a3 float64, a4 float64)
+	CairoSetSourceRgba(cr uintptr, red float64, green float64, blue float64, alpha float64)
 	//c0:fn Sym.CairoSetSourceSurface
-	CairoSetSourceSurface(a0 uintptr, a1 uintptr, a2 float64, a3 float64)
+	CairoSetSourceSurface(cr uintptr, surface uintptr, x float64, y float64)
 	//c0:fn Sym.CairoStroke
-	CairoStroke(a0 uintptr)
+	CairoStroke(cr uintptr)
 	//c0:fn Sym.CairoStrokePreserve
 	CairoStrokePreserve(cr uintptr)
 	//c0:fn Sym.CairoSurfaceDestroy
-	CairoSurfaceDestroy(a0 uintptr)
+	CairoSurfaceDestroy(surface uintptr)
 	//c0:fn Sym.CairoSurfaceFlush
-	CairoSurfaceFlush(a0 uintptr)
+	CairoSurfaceFlush(surface uintptr)
 	//c0:fn Sym.CairoSurfaceGetDeviceOffset
-	CairoSurfaceGetDeviceOffset(surface uintptr, x *float64, y *float64)
+	CairoSurfaceGetDeviceOffset(surface uintptr, xOffset *float64, yOffset *float64)
 	//c0:fn Sym.CairoSurfaceGetDeviceScale
-	CairoSurfaceGetDeviceScale(surface uintptr, x *float64, y *float64)
+	CairoSurfaceGetDeviceScale(surface uintptr, xScale *float64, yScale *float64)
 	//c0:fn Sym.CairoSurfaceMarkDirty
-	CairoSurfaceMarkDirty(a0 uintptr)
+	CairoSurfaceMarkDirty(surface uintptr)
 	//c0:fn Sym.CairoSurfaceSetDeviceScale
-	CairoSurfaceSetDeviceScale(surface uintptr, x float64, y float64)
+	CairoSurfaceSetDeviceScale(surface uintptr, xScale float64, yScale float64)
 	//c0:fn Sym.CairoSurfaceStatus
 	CairoSurfaceStatus(surface uintptr) int32
 	//c0:fn Sym.CairoSurfaceWriteToPng
-	CairoSurfaceWriteToPng(a0 uintptr, a1 *byte) int32
+	CairoSurfaceWriteToPng(surface uintptr, filename *byte) int32
 	//c0:fn Sym.CairoTransform
-	CairoTransform(cr uintptr, m unsafe.Pointer)
+	CairoTransform(cr uintptr, matrix unsafe.Pointer)
 	//c0:fn Sym.CairoTranslate
-	CairoTranslate(a0 uintptr, a1 float64, a2 float64)
+	CairoTranslate(cr uintptr, tx float64, ty float64)
 }

@@ -444,15 +444,15 @@ type gtkSymbols struct {
 //c0:c
 type gtkCalls interface {
 	//c0:fn Sym.GtkAccessibleAnnounce
-	GtkAccessibleAnnounce(a0 uintptr, a1 *byte, a2 int32)
+	GtkAccessibleAnnounce(self uintptr, message *byte, priority int32)
 	//c0:fn Sym.GtkAccessibleGetAccessibleRole
-	GtkAccessibleGetAccessibleRole(a0 uintptr) int32
+	GtkAccessibleGetAccessibleRole(self uintptr) int32
 	//c0:fn Sym.GtkAccessibleGetType
 	GtkAccessibleGetType() uintptr
 	//c0:fn Sym.GtkAccessibleListGetType
 	GtkAccessibleListGetType() uintptr
 	//c0:fn Sym.GtkAccessibleListNewFromList
-	GtkAccessibleListNewFromList(a0 uintptr) uintptr
+	GtkAccessibleListNewFromList(list uintptr) uintptr
 	//c0:fn Sym.GtkAccessiblePropertyGetType
 	GtkAccessiblePropertyGetType() uintptr
 	//c0:fn Sym.GtkAccessibleRangeGetType
@@ -460,141 +460,141 @@ type gtkCalls interface {
 	//c0:fn Sym.GtkAccessibleRelationGetType
 	GtkAccessibleRelationGetType() uintptr
 	//c0:fn Sym.GtkAccessibleResetProperty
-	GtkAccessibleResetProperty(a0 uintptr, a1 int32)
+	GtkAccessibleResetProperty(self uintptr, property int32)
 	//c0:fn Sym.GtkAccessibleResetRelation
-	GtkAccessibleResetRelation(a0 uintptr, a1 int32)
+	GtkAccessibleResetRelation(self uintptr, relation int32)
 	//c0:fn Sym.GtkAccessibleResetState
-	GtkAccessibleResetState(a0 uintptr, a1 int32)
+	GtkAccessibleResetState(self uintptr, state int32)
 	//c0:fn Sym.GtkAccessibleRoleGetType
 	GtkAccessibleRoleGetType() uintptr
 	//c0:fn Sym.GtkAccessibleStateGetType
 	GtkAccessibleStateGetType() uintptr
 	//c0:fn Sym.GtkAccessibleTextUpdateCaretPosition
-	GtkAccessibleTextUpdateCaretPosition(a0 uintptr)
+	GtkAccessibleTextUpdateCaretPosition(self uintptr)
 	//c0:fn Sym.GtkAccessibleTextUpdateContents
-	GtkAccessibleTextUpdateContents(a0 uintptr, a1 int32, a2 uint32, a3 uint32)
+	GtkAccessibleTextUpdateContents(self uintptr, change int32, start uint32, end uint32)
 	//c0:fn Sym.GtkAccessibleTextUpdateSelectionBound
-	GtkAccessibleTextUpdateSelectionBound(a0 uintptr)
+	GtkAccessibleTextUpdateSelectionBound(self uintptr)
 	//c0:fn Sym.GtkAccessibleTristateGetType
 	GtkAccessibleTristateGetType() uintptr
 	//c0:fn Sym.GtkAccessibleUpdatePropertyValue
-	GtkAccessibleUpdatePropertyValue(a0 uintptr, a1 int32, a2 *int32, a3 unsafe.Pointer)
+	GtkAccessibleUpdatePropertyValue(self uintptr, nProperties int32, properties *int32, values unsafe.Pointer)
 	//c0:fn Sym.GtkAccessibleUpdateRelationValue
-	GtkAccessibleUpdateRelationValue(a0 uintptr, a1 int32, a2 *int32, a3 unsafe.Pointer)
+	GtkAccessibleUpdateRelationValue(self uintptr, nRelations int32, relations *int32, values unsafe.Pointer)
 	//c0:fn Sym.GtkAccessibleUpdateStateValue
-	GtkAccessibleUpdateStateValue(a0 uintptr, a1 int32, a2 *int32, a3 unsafe.Pointer)
+	GtkAccessibleUpdateStateValue(self uintptr, nStates int32, states *int32, values unsafe.Pointer)
 	//c0:fn Sym.GtkAdjustmentGetLower
-	GtkAdjustmentGetLower(a0 uintptr) float64
+	GtkAdjustmentGetLower(adjustment uintptr) float64
 	//c0:fn Sym.GtkAdjustmentGetPageSize
-	GtkAdjustmentGetPageSize(a0 uintptr) float64
+	GtkAdjustmentGetPageSize(adjustment uintptr) float64
 	//c0:fn Sym.GtkAdjustmentGetUpper
-	GtkAdjustmentGetUpper(a0 uintptr) float64
+	GtkAdjustmentGetUpper(adjustment uintptr) float64
 	//c0:fn Sym.GtkAdjustmentGetValue
-	GtkAdjustmentGetValue(a0 uintptr) float64
+	GtkAdjustmentGetValue(adjustment uintptr) float64
 	//c0:fn Sym.GtkAdjustmentSetValue
-	GtkAdjustmentSetValue(a0 uintptr, a1 float64)
+	GtkAdjustmentSetValue(adjustment uintptr, value float64)
 	//c0:fn Sym.GtkAlertDialogChoose
-	GtkAlertDialogChoose(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr)
+	GtkAlertDialogChoose(self uintptr, parent uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GtkAlertDialogChooseFinish
-	GtkAlertDialogChooseFinish(a0 uintptr, a1 uintptr, a2 uintptr) int32
+	GtkAlertDialogChooseFinish(self uintptr, result uintptr, errorArg uintptr) int32
 	//c0:fn Sym.GtkAlertDialogNew
 	GtkAlertDialogNew(format *byte) uintptr
 	//c0:fn Sym.GtkAlertDialogSetButtons
-	GtkAlertDialogSetButtons(a0 uintptr, a1 uintptr)
+	GtkAlertDialogSetButtons(self uintptr, labels uintptr)
 	//c0:fn Sym.GtkAlertDialogSetCancelButton
-	GtkAlertDialogSetCancelButton(a0 uintptr, a1 int32)
+	GtkAlertDialogSetCancelButton(self uintptr, button int32)
 	//c0:fn Sym.GtkAlertDialogSetDefaultButton
-	GtkAlertDialogSetDefaultButton(a0 uintptr, a1 int32)
+	GtkAlertDialogSetDefaultButton(self uintptr, button int32)
 	//c0:fn Sym.GtkAlertDialogSetDetail
-	GtkAlertDialogSetDetail(a0 uintptr, a1 *byte)
+	GtkAlertDialogSetDetail(self uintptr, detail *byte)
 	//c0:fn Sym.GtkAlertDialogSetMessage
-	GtkAlertDialogSetMessage(a0 uintptr, a1 *byte)
+	GtkAlertDialogSetMessage(self uintptr, message *byte)
 	//c0:fn Sym.GtkBoxAppend
-	GtkBoxAppend(a0 uintptr, a1 uintptr)
+	GtkBoxAppend(box uintptr, child uintptr)
 	//c0:fn Sym.GtkBoxNew
-	GtkBoxNew(a0 int32, a1 int32) uintptr
+	GtkBoxNew(orientation int32, spacing int32) uintptr
 	//c0:fn Sym.GtkBoxPrepend
-	GtkBoxPrepend(a0 uintptr, a1 uintptr)
+	GtkBoxPrepend(box uintptr, child uintptr)
 	//c0:fn Sym.GtkBoxRemove
-	GtkBoxRemove(a0 uintptr, a1 uintptr)
+	GtkBoxRemove(box uintptr, child uintptr)
 	//c0:fn Sym.GtkButtonGetChild
-	GtkButtonGetChild(a0 uintptr) uintptr
+	GtkButtonGetChild(button uintptr) uintptr
 	//c0:fn Sym.GtkButtonGetIconName
-	GtkButtonGetIconName(a0 uintptr) uintptr
+	GtkButtonGetIconName(button uintptr) uintptr
 	//c0:fn Sym.GtkButtonGetLabel
-	GtkButtonGetLabel(b uintptr) uintptr
+	GtkButtonGetLabel(button uintptr) uintptr
 	//c0:fn Sym.GtkButtonGetType
 	GtkButtonGetType() uintptr
 	//c0:fn Sym.GtkButtonNewWithLabel
 	GtkButtonNewWithLabel(label *byte) uintptr
 	//c0:fn Sym.GtkCssProviderLoadFromString
-	GtkCssProviderLoadFromString(a0 uintptr, a1 *byte)
+	GtkCssProviderLoadFromString(cssProvider uintptr, stringArg *byte)
 	//c0:fn Sym.GtkCssProviderNew
 	GtkCssProviderNew() uintptr
 	//c0:fn Sym.GtkCssProviderToString
 	GtkCssProviderToString(provider uintptr) uintptr
 	//c0:fn Sym.GtkDialogAddButton
-	GtkDialogAddButton(dialog uintptr, label *byte, response int32) uintptr
+	GtkDialogAddButton(dialog uintptr, buttonText *byte, responseId int32) uintptr
 	//c0:fn Sym.GtkDialogErrorQuark
 	GtkDialogErrorQuark() uint32
 	//c0:fn Sym.GtkDialogGetContentArea
 	GtkDialogGetContentArea(dialog uintptr) uintptr
 	//c0:fn Sym.GtkDialogResponse
-	GtkDialogResponse(dialog uintptr, response int32)
+	GtkDialogResponse(dialog uintptr, responseId int32)
 	//c0:fn Sym.GtkDragIconSetFromPaintable
 	GtkDragIconSetFromPaintable(drag uintptr, paintable uintptr, hotX int32, hotY int32)
 	//c0:fn Sym.GtkDragSourceGetActions
-	GtkDragSourceGetActions(a0 uintptr) uint32
+	GtkDragSourceGetActions(source uintptr) uint32
 	//c0:fn Sym.GtkDragSourceNew
 	GtkDragSourceNew() uintptr
 	//c0:fn Sym.GtkDragSourceSetActions
-	GtkDragSourceSetActions(a0 uintptr, a1 uint32)
+	GtkDragSourceSetActions(source uintptr, actions uint32)
 	//c0:fn Sym.GtkDropTargetAsyncNew
-	GtkDropTargetAsyncNew(a0 uintptr, a1 uint32) uintptr
+	GtkDropTargetAsyncNew(formats uintptr, actions uint32) uintptr
 	//c0:fn Sym.GtkDropTargetNew
-	GtkDropTargetNew(a0 uintptr, a1 uint32) uintptr
+	GtkDropTargetNew(typ uintptr, actions uint32) uintptr
 	//c0:fn Sym.GtkDropTargetSetGtypes
-	GtkDropTargetSetGtypes(a0 uintptr, a1 *uintptr, a2 uintptr)
+	GtkDropTargetSetGtypes(self uintptr, types *uintptr, nTypes uintptr)
 	//c0:fn Sym.GtkEditableDeleteSelection
-	GtkEditableDeleteSelection(a0 uintptr) int32
+	GtkEditableDeleteSelection(editable uintptr) int32
 	//c0:fn Sym.GtkEditableGetDelegate
-	GtkEditableGetDelegate(a0 uintptr) uintptr
+	GtkEditableGetDelegate(editable uintptr) uintptr
 	//c0:fn Sym.GtkEditableGetPosition
-	GtkEditableGetPosition(text uintptr) int32
+	GtkEditableGetPosition(editable uintptr) int32
 	//c0:fn Sym.GtkEditableGetSelectionBounds
-	GtkEditableGetSelectionBounds(a0 uintptr, a1 *int32, a2 *int32) int32
+	GtkEditableGetSelectionBounds(editable uintptr, startPos *int32, endPos *int32) int32
 	//c0:fn Sym.GtkEditableGetText
-	GtkEditableGetText(a0 uintptr) uintptr
+	GtkEditableGetText(editable uintptr) uintptr
 	//c0:fn Sym.GtkEditableInsertText
-	GtkEditableInsertText(text uintptr, s *byte, length int32, position *int32)
+	GtkEditableInsertText(editable uintptr, text *byte, length int32, position *int32)
 	//c0:fn Sym.GtkEditableSelectRegion
-	GtkEditableSelectRegion(a0 uintptr, a1 int32, a2 int32)
+	GtkEditableSelectRegion(editable uintptr, startPos int32, endPos int32)
 	//c0:fn Sym.GtkEditableSetEditable
-	GtkEditableSetEditable(a0 uintptr, a1 int32)
+	GtkEditableSetEditable(editable uintptr, isEditable int32)
 	//c0:fn Sym.GtkEditableSetPosition
-	GtkEditableSetPosition(text uintptr, position int32)
+	GtkEditableSetPosition(editable uintptr, position int32)
 	//c0:fn Sym.GtkEditableSetText
-	GtkEditableSetText(a0 uintptr, a1 *byte)
+	GtkEditableSetText(editable uintptr, text *byte)
 	//c0:fn Sym.GtkEntryGrabFocusWithoutSelecting
-	GtkEntryGrabFocusWithoutSelecting(a0 uintptr) int32
+	GtkEntryGrabFocusWithoutSelecting(entry uintptr) int32
 	//c0:fn Sym.GtkEntryNew
 	GtkEntryNew() uintptr
 	//c0:fn Sym.GtkEntrySetAlignment
-	GtkEntrySetAlignment(a0 uintptr, a1 float32)
+	GtkEntrySetAlignment(entry uintptr, xalign float32)
 	//c0:fn Sym.GtkEntrySetAttributes
-	GtkEntrySetAttributes(a0 uintptr, a1 uintptr)
+	GtkEntrySetAttributes(entry uintptr, attrs uintptr)
 	//c0:fn Sym.GtkEntrySetInputHints
-	GtkEntrySetInputHints(a0 uintptr, a1 int32)
+	GtkEntrySetInputHints(entry uintptr, hints int32)
 	//c0:fn Sym.GtkEntrySetInputPurpose
-	GtkEntrySetInputPurpose(a0 uintptr, a1 int32)
+	GtkEntrySetInputPurpose(entry uintptr, purpose int32)
 	//c0:fn Sym.GtkEntrySetPlaceholderText
-	GtkEntrySetPlaceholderText(a0 uintptr, a1 *byte)
+	GtkEntrySetPlaceholderText(entry uintptr, text *byte)
 	//c0:fn Sym.GtkEntrySetVisibility
-	GtkEntrySetVisibility(a0 uintptr, a1 int32)
+	GtkEntrySetVisibility(entry uintptr, visible int32)
 	//c0:fn Sym.GtkEventControllerFocusNew
 	GtkEventControllerFocusNew() uintptr
 	//c0:fn Sym.GtkEventControllerKeyGetImContext
-	GtkEventControllerKeyGetImContext(a0 uintptr) uintptr
+	GtkEventControllerKeyGetImContext(controller uintptr) uintptr
 	//c0:fn Sym.GtkEventControllerKeyGetType
 	GtkEventControllerKeyGetType() uintptr
 	//c0:fn Sym.GtkEventControllerKeyNew
@@ -604,13 +604,13 @@ type gtkCalls interface {
 	//c0:fn Sym.GtkEventControllerMotionNew
 	GtkEventControllerMotionNew() uintptr
 	//c0:fn Sym.GtkEventControllerScrollNew
-	GtkEventControllerScrollNew(a0 int32) uintptr
+	GtkEventControllerScrollNew(flags int32) uintptr
 	//c0:fn Sym.GtkEventControllerScrollSetFlags
-	GtkEventControllerScrollSetFlags(a0 uintptr, a1 int32)
+	GtkEventControllerScrollSetFlags(scroll uintptr, flags int32)
 	//c0:fn Sym.GtkEventControllerSetPropagationPhase
-	GtkEventControllerSetPropagationPhase(a0 uintptr, a1 int32)
+	GtkEventControllerSetPropagationPhase(controller uintptr, phase int32)
 	//c0:fn Sym.GtkFileChooserDialogNew
-	GtkFileChooserDialogNew(title *byte, parent uintptr, action int32, firstButton *byte) uintptr
+	GtkFileChooserDialogNew(title *byte, parent uintptr, action int32, firstButtonText *byte) uintptr
 	//c0:fn Sym.GtkFileChooserGetAction
 	GtkFileChooserGetAction(chooser uintptr) int32
 	//c0:fn Sym.GtkFileChooserGetCurrentFolder
@@ -618,47 +618,47 @@ type gtkCalls interface {
 	//c0:fn Sym.GtkFileChooserGetFile
 	GtkFileChooserGetFile(chooser uintptr) uintptr
 	//c0:fn Sym.GtkFileChooserSetCurrentFolder
-	GtkFileChooserSetCurrentFolder(chooser uintptr, folder uintptr, err uintptr) int32
+	GtkFileChooserSetCurrentFolder(chooser uintptr, file uintptr, errorArg uintptr) int32
 	//c0:fn Sym.GtkFileChooserSetCurrentName
 	GtkFileChooserSetCurrentName(chooser uintptr, name *byte)
 	//c0:fn Sym.GtkFileChooserSetFile
-	GtkFileChooserSetFile(chooser uintptr, file uintptr, err uintptr) int32
+	GtkFileChooserSetFile(chooser uintptr, file uintptr, errorArg uintptr) int32
 	//c0:fn Sym.GtkFileDialogNew
 	GtkFileDialogNew() uintptr
 	//c0:fn Sym.GtkFileDialogOpen
-	GtkFileDialogOpen(dialog uintptr, parent uintptr, cancellable uintptr, callback uintptr, data uintptr)
+	GtkFileDialogOpen(self uintptr, parent uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GtkFileDialogOpenFinish
-	GtkFileDialogOpenFinish(dialog uintptr, result uintptr, err uintptr) uintptr
+	GtkFileDialogOpenFinish(self uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GtkFileDialogOpenMultiple
-	GtkFileDialogOpenMultiple(dialog uintptr, parent uintptr, cancellable uintptr, callback uintptr, data uintptr)
+	GtkFileDialogOpenMultiple(self uintptr, parent uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GtkFileDialogOpenMultipleFinish
-	GtkFileDialogOpenMultipleFinish(dialog uintptr, result uintptr, err uintptr) uintptr
+	GtkFileDialogOpenMultipleFinish(self uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GtkFileDialogSave
-	GtkFileDialogSave(dialog uintptr, parent uintptr, cancellable uintptr, callback uintptr, data uintptr)
+	GtkFileDialogSave(self uintptr, parent uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GtkFileDialogSaveFinish
-	GtkFileDialogSaveFinish(dialog uintptr, result uintptr, err uintptr) uintptr
+	GtkFileDialogSaveFinish(self uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GtkFileDialogSelectFolder
-	GtkFileDialogSelectFolder(dialog uintptr, parent uintptr, cancellable uintptr, callback uintptr, data uintptr)
+	GtkFileDialogSelectFolder(self uintptr, parent uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GtkFileDialogSelectFolderFinish
-	GtkFileDialogSelectFolderFinish(dialog uintptr, result uintptr, err uintptr) uintptr
+	GtkFileDialogSelectFolderFinish(self uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GtkFileDialogSelectMultipleFolders
-	GtkFileDialogSelectMultipleFolders(dialog uintptr, parent uintptr, cancellable uintptr, callback uintptr, data uintptr)
+	GtkFileDialogSelectMultipleFolders(self uintptr, parent uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GtkFileDialogSelectMultipleFoldersFinish
-	GtkFileDialogSelectMultipleFoldersFinish(dialog uintptr, result uintptr, err uintptr) uintptr
+	GtkFileDialogSelectMultipleFoldersFinish(self uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GtkFileDialogSetAcceptLabel
-	GtkFileDialogSetAcceptLabel(dialog uintptr, label *byte)
+	GtkFileDialogSetAcceptLabel(self uintptr, acceptLabel *byte)
 	//c0:fn Sym.GtkFileDialogSetDefaultFilter
-	GtkFileDialogSetDefaultFilter(dialog uintptr, filter uintptr)
+	GtkFileDialogSetDefaultFilter(self uintptr, filter uintptr)
 	//c0:fn Sym.GtkFileDialogSetInitialFolder
-	GtkFileDialogSetInitialFolder(dialog uintptr, folder uintptr)
+	GtkFileDialogSetInitialFolder(self uintptr, folder uintptr)
 	//c0:fn Sym.GtkFileDialogSetInitialName
-	GtkFileDialogSetInitialName(dialog uintptr, name *byte)
+	GtkFileDialogSetInitialName(self uintptr, name *byte)
 	//c0:fn Sym.GtkFileDialogSetModal
-	GtkFileDialogSetModal(dialog uintptr, modal int32)
+	GtkFileDialogSetModal(self uintptr, modal int32)
 	//c0:fn Sym.GtkFileDialogSetTitle
-	GtkFileDialogSetTitle(dialog uintptr, title *byte)
+	GtkFileDialogSetTitle(self uintptr, title *byte)
 	//c0:fn Sym.GtkFileFilterAddMimeType
-	GtkFileFilterAddMimeType(filter uintptr, mime *byte)
+	GtkFileFilterAddMimeType(filter uintptr, mimeType *byte)
 	//c0:fn Sym.GtkFileFilterAddSuffix
 	GtkFileFilterAddSuffix(filter uintptr, suffix *byte)
 	//c0:fn Sym.GtkFileFilterNew
@@ -666,187 +666,187 @@ type gtkCalls interface {
 	//c0:fn Sym.GtkFileFilterSetName
 	GtkFileFilterSetName(filter uintptr, name *byte)
 	//c0:fn Sym.GtkFileLauncherLaunch
-	GtkFileLauncherLaunch(launcher uintptr, parent uintptr, cancellable uintptr, callback uintptr, data uintptr)
+	GtkFileLauncherLaunch(self uintptr, parent uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GtkFileLauncherLaunchFinish
-	GtkFileLauncherLaunchFinish(launcher uintptr, result uintptr, err uintptr) int32
+	GtkFileLauncherLaunchFinish(self uintptr, result uintptr, errorArg uintptr) int32
 	//c0:fn Sym.GtkFileLauncherNew
 	GtkFileLauncherNew(file uintptr) uintptr
 	//c0:fn Sym.GtkFileLauncherOpenContainingFolder
-	GtkFileLauncherOpenContainingFolder(launcher uintptr, parent uintptr, cancellable uintptr, callback uintptr, data uintptr)
+	GtkFileLauncherOpenContainingFolder(self uintptr, parent uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GtkFileLauncherOpenContainingFolderFinish
-	GtkFileLauncherOpenContainingFolderFinish(launcher uintptr, result uintptr, err uintptr) int32
+	GtkFileLauncherOpenContainingFolderFinish(self uintptr, result uintptr, errorArg uintptr) int32
 	//c0:fn Sym.GtkGestureClickNew
 	GtkGestureClickNew() uintptr
 	//c0:fn Sym.GtkGestureDragNew
 	GtkGestureDragNew() uintptr
 	//c0:fn Sym.GtkGestureGetDevice
-	GtkGestureGetDevice(a0 uintptr) uintptr
+	GtkGestureGetDevice(gesture uintptr) uintptr
 	//c0:fn Sym.GtkGestureRotateNew
 	GtkGestureRotateNew() uintptr
 	//c0:fn Sym.GtkGestureSetState
-	GtkGestureSetState(a0 uintptr, a1 int32) int32
+	GtkGestureSetState(gesture uintptr, state int32) int32
 	//c0:fn Sym.GtkGestureSingleSetButton
-	GtkGestureSingleSetButton(a0 uintptr, a1 uint32)
+	GtkGestureSingleSetButton(gesture uintptr, button uint32)
 	//c0:fn Sym.GtkGestureZoomNew
 	GtkGestureZoomNew() uintptr
 	//c0:fn Sym.GtkGlAreaGetContext
-	GtkGlAreaGetContext(a0 uintptr) uintptr
+	GtkGlAreaGetContext(area uintptr) uintptr
 	//c0:fn Sym.GtkGlAreaGetError
-	GtkGlAreaGetError(a0 uintptr) uintptr
+	GtkGlAreaGetError(area uintptr) uintptr
 	//c0:fn Sym.GtkGlAreaMakeCurrent
-	GtkGlAreaMakeCurrent(a0 uintptr)
+	GtkGlAreaMakeCurrent(area uintptr)
 	//c0:fn Sym.GtkGlAreaNew
 	GtkGlAreaNew() uintptr
 	//c0:fn Sym.GtkGlAreaQueueRender
-	GtkGlAreaQueueRender(a0 uintptr)
+	GtkGlAreaQueueRender(area uintptr)
 	//c0:fn Sym.GtkGlAreaSetAllowedApis
-	GtkGlAreaSetAllowedApis(a0 uintptr, a1 uint32)
+	GtkGlAreaSetAllowedApis(area uintptr, apis uint32)
 	//c0:fn Sym.GtkGlAreaSetAutoRender
-	GtkGlAreaSetAutoRender(a0 uintptr, a1 int32)
+	GtkGlAreaSetAutoRender(area uintptr, autoRender int32)
 	//c0:fn Sym.GtkGlAreaSetHasDepthBuffer
-	GtkGlAreaSetHasDepthBuffer(a0 uintptr, a1 int32)
+	GtkGlAreaSetHasDepthBuffer(area uintptr, hasDepthBuffer int32)
 	//c0:fn Sym.GtkGlAreaSetHasStencilBuffer
-	GtkGlAreaSetHasStencilBuffer(a0 uintptr, a1 int32)
+	GtkGlAreaSetHasStencilBuffer(area uintptr, hasStencilBuffer int32)
 	//c0:fn Sym.GtkHeaderBarGetDecorationLayout
-	GtkHeaderBarGetDecorationLayout(a0 uintptr) uintptr
+	GtkHeaderBarGetDecorationLayout(bar uintptr) uintptr
 	//c0:fn Sym.GtkHeaderBarNew
 	GtkHeaderBarNew() uintptr
 	//c0:fn Sym.GtkHeaderBarSetDecorationLayout
-	GtkHeaderBarSetDecorationLayout(a0 uintptr, a1 *byte)
+	GtkHeaderBarSetDecorationLayout(bar uintptr, layout *byte)
 	//c0:fn Sym.GtkIconPaintableGetIconName
-	GtkIconPaintableGetIconName(a0 uintptr) uintptr
+	GtkIconPaintableGetIconName(self uintptr) uintptr
 	//c0:fn Sym.GtkIconThemeGetForDisplay
-	GtkIconThemeGetForDisplay(a0 uintptr) uintptr
+	GtkIconThemeGetForDisplay(display uintptr) uintptr
 	//c0:fn Sym.GtkIconThemeGetResourcePath
-	GtkIconThemeGetResourcePath(a0 uintptr) unsafe.Pointer
+	GtkIconThemeGetResourcePath(self uintptr) unsafe.Pointer
 	//c0:fn Sym.GtkIconThemeGetSearchPath
-	GtkIconThemeGetSearchPath(a0 uintptr) unsafe.Pointer
+	GtkIconThemeGetSearchPath(self uintptr) unsafe.Pointer
 	//c0:fn Sym.GtkIconThemeLookupIcon
-	GtkIconThemeLookupIcon(a0 uintptr, a1 *byte, a2 uintptr, a3 int32, a4 int32, a5 int32, a6 uint32) uintptr
+	GtkIconThemeLookupIcon(self uintptr, iconName *byte, fallbacks uintptr, size int32, scale int32, direction int32, flags uint32) uintptr
 	//c0:fn Sym.GtkIconThemeSetResourcePath
-	GtkIconThemeSetResourcePath(a0 uintptr, a1 unsafe.Pointer)
+	GtkIconThemeSetResourcePath(self uintptr, path unsafe.Pointer)
 	//c0:fn Sym.GtkIconThemeSetSearchPath
-	GtkIconThemeSetSearchPath(a0 uintptr, a1 unsafe.Pointer)
+	GtkIconThemeSetSearchPath(self uintptr, path unsafe.Pointer)
 	//c0:fn Sym.GtkImContextReset
-	GtkImContextReset(a0 uintptr)
+	GtkImContextReset(context uintptr)
 	//c0:fn Sym.GtkImageGetGicon
-	GtkImageGetGicon(a0 uintptr) uintptr
+	GtkImageGetGicon(image uintptr) uintptr
 	//c0:fn Sym.GtkImageGetType
 	GtkImageGetType() uintptr
 	//c0:fn Sym.GtkInitCheck
 	GtkInitCheck() int32
 	//c0:fn Sym.GtkLabelGetText
-	GtkLabelGetText(label uintptr) uintptr
+	GtkLabelGetText(self uintptr) uintptr
 	//c0:fn Sym.GtkLabelGetType
 	GtkLabelGetType() uintptr
 	//c0:fn Sym.GtkLabelGetXalign
-	GtkLabelGetXalign(a0 uintptr) float32
+	GtkLabelGetXalign(self uintptr) float32
 	//c0:fn Sym.GtkLabelGetYalign
-	GtkLabelGetYalign(a0 uintptr) float32
+	GtkLabelGetYalign(self uintptr) float32
 	//c0:fn Sym.GtkLabelNew
-	GtkLabelNew(a0 *byte) uintptr
+	GtkLabelNew(str *byte) uintptr
 	//c0:fn Sym.GtkLabelSetAttributes
-	GtkLabelSetAttributes(a0 uintptr, a1 uintptr)
+	GtkLabelSetAttributes(self uintptr, attrs uintptr)
 	//c0:fn Sym.GtkLabelSetEllipsize
-	GtkLabelSetEllipsize(a0 uintptr, a1 int32)
+	GtkLabelSetEllipsize(self uintptr, mode int32)
 	//c0:fn Sym.GtkLabelSetJustify
-	GtkLabelSetJustify(a0 uintptr, a1 int32)
+	GtkLabelSetJustify(self uintptr, jtype int32)
 	//c0:fn Sym.GtkLabelSetLines
-	GtkLabelSetLines(a0 uintptr, a1 int32)
+	GtkLabelSetLines(self uintptr, lines int32)
 	//c0:fn Sym.GtkLabelSetMarkup
-	GtkLabelSetMarkup(a0 uintptr, a1 *byte)
+	GtkLabelSetMarkup(self uintptr, str *byte)
 	//c0:fn Sym.GtkLabelSetText
-	GtkLabelSetText(a0 uintptr, a1 *byte)
+	GtkLabelSetText(self uintptr, str *byte)
 	//c0:fn Sym.GtkLabelSetWrap
-	GtkLabelSetWrap(a0 uintptr, a1 int32)
+	GtkLabelSetWrap(self uintptr, wrap int32)
 	//c0:fn Sym.GtkLabelSetXalign
-	GtkLabelSetXalign(a0 uintptr, a1 float32)
+	GtkLabelSetXalign(self uintptr, xalign float32)
 	//c0:fn Sym.GtkLabelSetYalign
-	GtkLabelSetYalign(a0 uintptr, a1 float32)
+	GtkLabelSetYalign(self uintptr, yalign float32)
 	//c0:fn Sym.GtkLayerInitForWindow
-	GtkLayerInitForWindow(a0 uintptr)
+	GtkLayerInitForWindow(window uintptr)
 	//c0:fn Sym.GtkLayerIsLayerWindow
-	GtkLayerIsLayerWindow(a0 uintptr) int32
+	GtkLayerIsLayerWindow(window uintptr) int32
 	//c0:fn Sym.GtkLayerIsSupported
 	GtkLayerIsSupported() int32
 	//c0:fn Sym.GtkLayerSetAnchor
-	GtkLayerSetAnchor(a0 uintptr, a1 int32, a2 int32)
+	GtkLayerSetAnchor(window uintptr, edge int32, anchorToEdge int32)
 	//c0:fn Sym.GtkLayerSetExclusiveZone
-	GtkLayerSetExclusiveZone(a0 uintptr, a1 int32)
+	GtkLayerSetExclusiveZone(window uintptr, exclusiveZone int32)
 	//c0:fn Sym.GtkLayerSetKeyboardMode
-	GtkLayerSetKeyboardMode(a0 uintptr, a1 int32)
+	GtkLayerSetKeyboardMode(window uintptr, mode int32)
 	//c0:fn Sym.GtkLayerSetLayer
-	GtkLayerSetLayer(a0 uintptr, a1 int32)
+	GtkLayerSetLayer(window uintptr, layer int32)
 	//c0:fn Sym.GtkLayerSetMargin
-	GtkLayerSetMargin(a0 uintptr, a1 int32, a2 int32)
+	GtkLayerSetMargin(window uintptr, edge int32, marginSize int32)
 	//c0:fn Sym.GtkLayerSetMonitor
-	GtkLayerSetMonitor(a0 uintptr, a1 uintptr)
+	GtkLayerSetMonitor(window uintptr, monitor uintptr)
 	//c0:fn Sym.GtkLayerSetNamespace
-	GtkLayerSetNamespace(a0 uintptr, a1 *byte)
+	GtkLayerSetNamespace(window uintptr, nameSpace *byte)
 	//c0:fn Sym.GtkLayerSetRespectClose
-	GtkLayerSetRespectClose(a0 uintptr, a1 int32)
+	GtkLayerSetRespectClose(window uintptr, respectClose int32)
 	//c0:fn Sym.GtkMediaFileClear
-	GtkMediaFileClear(a0 uintptr)
+	GtkMediaFileClear(self uintptr)
 	//c0:fn Sym.GtkMediaFileNewForFile
-	GtkMediaFileNewForFile(a0 uintptr) uintptr
+	GtkMediaFileNewForFile(file uintptr) uintptr
 	//c0:fn Sym.GtkMediaStreamGerror
-	GtkMediaStreamGerror(a0 uintptr, a1 uintptr)
+	GtkMediaStreamGerror(self uintptr, errorArg uintptr)
 	//c0:fn Sym.GtkMediaStreamGetDuration
-	GtkMediaStreamGetDuration(a0 uintptr) int64
+	GtkMediaStreamGetDuration(self uintptr) int64
 	//c0:fn Sym.GtkMediaStreamGetEnded
-	GtkMediaStreamGetEnded(a0 uintptr) int32
+	GtkMediaStreamGetEnded(self uintptr) int32
 	//c0:fn Sym.GtkMediaStreamGetError
-	GtkMediaStreamGetError(a0 uintptr) uintptr
+	GtkMediaStreamGetError(self uintptr) uintptr
 	//c0:fn Sym.GtkMediaStreamGetLoop
-	GtkMediaStreamGetLoop(a0 uintptr) int32
+	GtkMediaStreamGetLoop(self uintptr) int32
 	//c0:fn Sym.GtkMediaStreamGetPlaying
-	GtkMediaStreamGetPlaying(a0 uintptr) int32
+	GtkMediaStreamGetPlaying(self uintptr) int32
 	//c0:fn Sym.GtkMediaStreamGetTimestamp
-	GtkMediaStreamGetTimestamp(a0 uintptr) int64
+	GtkMediaStreamGetTimestamp(self uintptr) int64
 	//c0:fn Sym.GtkMediaStreamGetType
 	GtkMediaStreamGetType() uintptr
 	//c0:fn Sym.GtkMediaStreamHasAudio
-	GtkMediaStreamHasAudio(a0 uintptr) int32
+	GtkMediaStreamHasAudio(self uintptr) int32
 	//c0:fn Sym.GtkMediaStreamHasVideo
-	GtkMediaStreamHasVideo(a0 uintptr) int32
+	GtkMediaStreamHasVideo(self uintptr) int32
 	//c0:fn Sym.GtkMediaStreamIsPrepared
-	GtkMediaStreamIsPrepared(a0 uintptr) int32
+	GtkMediaStreamIsPrepared(self uintptr) int32
 	//c0:fn Sym.GtkMediaStreamIsSeekable
-	GtkMediaStreamIsSeekable(a0 uintptr) int32
+	GtkMediaStreamIsSeekable(self uintptr) int32
 	//c0:fn Sym.GtkMediaStreamIsSeeking
-	GtkMediaStreamIsSeeking(a0 uintptr) int32
+	GtkMediaStreamIsSeeking(self uintptr) int32
 	//c0:fn Sym.GtkMediaStreamSeek
-	GtkMediaStreamSeek(a0 uintptr, a1 int64)
+	GtkMediaStreamSeek(self uintptr, timestamp int64)
 	//c0:fn Sym.GtkMediaStreamSeekSuccess
-	GtkMediaStreamSeekSuccess(a0 uintptr)
+	GtkMediaStreamSeekSuccess(self uintptr)
 	//c0:fn Sym.GtkMediaStreamSetLoop
-	GtkMediaStreamSetLoop(a0 uintptr, a1 int32)
+	GtkMediaStreamSetLoop(self uintptr, loop int32)
 	//c0:fn Sym.GtkMediaStreamSetMuted
-	GtkMediaStreamSetMuted(a0 uintptr, a1 int32)
+	GtkMediaStreamSetMuted(self uintptr, muted int32)
 	//c0:fn Sym.GtkMediaStreamSetPlaying
-	GtkMediaStreamSetPlaying(a0 uintptr, a1 int32)
+	GtkMediaStreamSetPlaying(self uintptr, playing int32)
 	//c0:fn Sym.GtkMediaStreamSetVolume
-	GtkMediaStreamSetVolume(a0 uintptr, a1 float64)
+	GtkMediaStreamSetVolume(self uintptr, volume float64)
 	//c0:fn Sym.GtkMediaStreamStreamEnded
-	GtkMediaStreamStreamEnded(a0 uintptr)
+	GtkMediaStreamStreamEnded(self uintptr)
 	//c0:fn Sym.GtkMediaStreamStreamPrepared
-	GtkMediaStreamStreamPrepared(a0 uintptr, a1 int32, a2 int32, a3 int32, a4 int64)
+	GtkMediaStreamStreamPrepared(self uintptr, hasAudio int32, hasVideo int32, seekable int32, duration int64)
 	//c0:fn Sym.GtkMediaStreamUpdate
-	GtkMediaStreamUpdate(a0 uintptr, a1 int64)
+	GtkMediaStreamUpdate(self uintptr, timestamp int64)
 	//c0:fn Sym.GtkNativeGetRenderer
-	GtkNativeGetRenderer(a0 uintptr) uintptr
+	GtkNativeGetRenderer(self uintptr) uintptr
 	//c0:fn Sym.GtkPictureNew
 	GtkPictureNew() uintptr
 	//c0:fn Sym.GtkPictureSetCanShrink
-	GtkPictureSetCanShrink(a0 uintptr, a1 int32)
+	GtkPictureSetCanShrink(self uintptr, canShrink int32)
 	//c0:fn Sym.GtkPictureSetContentFit
-	GtkPictureSetContentFit(a0 uintptr, a1 int32)
+	GtkPictureSetContentFit(self uintptr, contentFit int32)
 	//c0:fn Sym.GtkPictureSetPaintable
-	GtkPictureSetPaintable(a0 uintptr, a1 uintptr)
+	GtkPictureSetPaintable(self uintptr, paintable uintptr)
 	//c0:fn Sym.GtkPopoverGetType
 	GtkPopoverGetType() uintptr
 	//c0:fn Sym.GtkPopoverMenuBarNewFromModel
-	GtkPopoverMenuBarNewFromModel(a0 uintptr) uintptr
+	GtkPopoverMenuBarNewFromModel(model uintptr) uintptr
 	//c0:fn Sym.GtkPopoverMenuNewFromModel
 	GtkPopoverMenuNewFromModel(model uintptr) uintptr
 	//c0:fn Sym.GtkPopoverMenuNewFromModelFull
@@ -858,235 +858,235 @@ type gtkCalls interface {
 	//c0:fn Sym.GtkPopoverPopup
 	GtkPopoverPopup(popover uintptr)
 	//c0:fn Sym.GtkPopoverPresent
-	GtkPopoverPresent(a0 uintptr)
+	GtkPopoverPresent(popover uintptr)
 	//c0:fn Sym.GtkPopoverSetAutohide
-	GtkPopoverSetAutohide(a0 uintptr, a1 int32)
+	GtkPopoverSetAutohide(popover uintptr, autohide int32)
 	//c0:fn Sym.GtkPopoverSetCascadePopdown
-	GtkPopoverSetCascadePopdown(a0 uintptr, a1 int32)
+	GtkPopoverSetCascadePopdown(popover uintptr, cascadePopdown int32)
 	//c0:fn Sym.GtkPopoverSetChild
-	GtkPopoverSetChild(a0 uintptr, a1 uintptr)
+	GtkPopoverSetChild(popover uintptr, child uintptr)
 	//c0:fn Sym.GtkPopoverSetHasArrow
-	GtkPopoverSetHasArrow(popover uintptr, on int32)
+	GtkPopoverSetHasArrow(popover uintptr, hasArrow int32)
 	//c0:fn Sym.GtkPopoverSetOffset
-	GtkPopoverSetOffset(a0 uintptr, a1 int32, a2 int32)
+	GtkPopoverSetOffset(popover uintptr, xOffset int32, yOffset int32)
 	//c0:fn Sym.GtkPopoverSetPointingTo
 	GtkPopoverSetPointingTo(popover uintptr, rect unsafe.Pointer)
 	//c0:fn Sym.GtkPopoverSetPosition
 	GtkPopoverSetPosition(popover uintptr, position int32)
 	//c0:fn Sym.GtkRecentInfoCreateAppInfo
-	GtkRecentInfoCreateAppInfo(info uintptr, app *byte, err *uintptr) uintptr
+	GtkRecentInfoCreateAppInfo(info uintptr, appName *byte, errorArg *uintptr) uintptr
 	//c0:fn Sym.GtkRecentInfoUnref
 	GtkRecentInfoUnref(info uintptr)
 	//c0:fn Sym.GtkRecentManagerAddFull
-	GtkRecentManagerAddFull(manager uintptr, uri *byte, data unsafe.Pointer) int32
+	GtkRecentManagerAddFull(manager uintptr, uri *byte, recentData unsafe.Pointer) int32
 	//c0:fn Sym.GtkRecentManagerGetDefault
 	GtkRecentManagerGetDefault() uintptr
 	//c0:fn Sym.GtkRecentManagerLookupItem
-	GtkRecentManagerLookupItem(manager uintptr, uri *byte, err *uintptr) uintptr
+	GtkRecentManagerLookupItem(manager uintptr, uri *byte, errorArg *uintptr) uintptr
 	//c0:fn Sym.GtkScrolledWindowGetVadjustment
-	GtkScrolledWindowGetVadjustment(a0 uintptr) uintptr
+	GtkScrolledWindowGetVadjustment(scrolledWindow uintptr) uintptr
 	//c0:fn Sym.GtkScrolledWindowNew
 	GtkScrolledWindowNew() uintptr
 	//c0:fn Sym.GtkScrolledWindowSetChild
-	GtkScrolledWindowSetChild(a0 uintptr, a1 uintptr)
+	GtkScrolledWindowSetChild(scrolledWindow uintptr, child uintptr)
 	//c0:fn Sym.GtkScrolledWindowSetPolicy
-	GtkScrolledWindowSetPolicy(a0 uintptr, a1 int32, a2 int32)
+	GtkScrolledWindowSetPolicy(scrolledWindow uintptr, hscrollbarPolicy int32, vscrollbarPolicy int32)
 	//c0:fn Sym.GtkSettingsGetDefault
 	GtkSettingsGetDefault() uintptr
 	//c0:fn Sym.GtkSettingsResetProperty
-	GtkSettingsResetProperty(a0 uintptr, a1 *byte)
+	GtkSettingsResetProperty(settings uintptr, name *byte)
 	//c0:fn Sym.GtkStyleContextAddProvider
-	GtkStyleContextAddProvider(a0 uintptr, a1 uintptr, a2 uint32)
+	GtkStyleContextAddProvider(context uintptr, provider uintptr, priority uint32)
 	//c0:fn Sym.GtkStyleContextAddProviderForDisplay
-	GtkStyleContextAddProviderForDisplay(a0 uintptr, a1 uintptr, a2 uint32)
+	GtkStyleContextAddProviderForDisplay(display uintptr, provider uintptr, priority uint32)
 	//c0:fn Sym.GtkStyleContextRemoveProviderForDisplay
-	GtkStyleContextRemoveProviderForDisplay(a0 uintptr, a1 uintptr)
+	GtkStyleContextRemoveProviderForDisplay(display uintptr, provider uintptr)
 	//c0:fn Sym.GtkSwitchNew
 	GtkSwitchNew() uintptr
 	//c0:fn Sym.GtkSymbolicPaintableSnapshotSymbolic
-	GtkSymbolicPaintableSnapshotSymbolic(a0 uintptr, a1 uintptr, a2 float64, a3 float64, a4 unsafe.Pointer, a5 uintptr)
+	GtkSymbolicPaintableSnapshotSymbolic(paintable uintptr, snapshot uintptr, width float64, height float64, colors unsafe.Pointer, nColors uintptr)
 	//c0:fn Sym.GtkTextBufferApplyTag
-	GtkTextBufferApplyTag(a0 uintptr, a1 uintptr, a2 unsafe.Pointer, a3 unsafe.Pointer)
+	GtkTextBufferApplyTag(buffer uintptr, tag uintptr, start unsafe.Pointer, end unsafe.Pointer)
 	//c0:fn Sym.GtkTextBufferBeginUserAction
-	GtkTextBufferBeginUserAction(a0 uintptr)
+	GtkTextBufferBeginUserAction(buffer uintptr)
 	//c0:fn Sym.GtkTextBufferDelete
-	GtkTextBufferDelete(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer)
+	GtkTextBufferDelete(buffer uintptr, start unsafe.Pointer, end unsafe.Pointer)
 	//c0:fn Sym.GtkTextBufferDeleteSelection
 	GtkTextBufferDeleteSelection(buffer uintptr, interactive int32, defaultEditable int32) int32
 	//c0:fn Sym.GtkTextBufferEndUserAction
-	GtkTextBufferEndUserAction(a0 uintptr)
+	GtkTextBufferEndUserAction(buffer uintptr)
 	//c0:fn Sym.GtkTextBufferGetBounds
-	GtkTextBufferGetBounds(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer)
+	GtkTextBufferGetBounds(buffer uintptr, start unsafe.Pointer, end unsafe.Pointer)
 	//c0:fn Sym.GtkTextBufferGetCanRedo
-	GtkTextBufferGetCanRedo(a0 uintptr) int32
+	GtkTextBufferGetCanRedo(buffer uintptr) int32
 	//c0:fn Sym.GtkTextBufferGetCanUndo
-	GtkTextBufferGetCanUndo(a0 uintptr) int32
+	GtkTextBufferGetCanUndo(buffer uintptr) int32
 	//c0:fn Sym.GtkTextBufferGetInsert
-	GtkTextBufferGetInsert(a0 uintptr) uintptr
+	GtkTextBufferGetInsert(buffer uintptr) uintptr
 	//c0:fn Sym.GtkTextBufferGetIterAtOffset
-	GtkTextBufferGetIterAtOffset(a0 uintptr, a1 unsafe.Pointer, a2 int32)
+	GtkTextBufferGetIterAtOffset(buffer uintptr, iter unsafe.Pointer, charOffset int32)
 	//c0:fn Sym.GtkTextBufferGetSelectionBounds
-	GtkTextBufferGetSelectionBounds(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer) int32
+	GtkTextBufferGetSelectionBounds(buffer uintptr, start unsafe.Pointer, end unsafe.Pointer) int32
 	//c0:fn Sym.GtkTextBufferGetTagTable
-	GtkTextBufferGetTagTable(a0 uintptr) uintptr
+	GtkTextBufferGetTagTable(buffer uintptr) uintptr
 	//c0:fn Sym.GtkTextBufferGetText
-	GtkTextBufferGetText(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer, a3 int32) uintptr
+	GtkTextBufferGetText(buffer uintptr, start unsafe.Pointer, end unsafe.Pointer, includeHiddenChars int32) uintptr
 	//c0:fn Sym.GtkTextBufferInsert
-	GtkTextBufferInsert(a0 uintptr, a1 uintptr, a2 *byte, a3 int32)
+	GtkTextBufferInsert(buffer uintptr, iter uintptr, text *byte, lenArg int32)
 	//c0:fn Sym.GtkTextBufferInsertAtCursor
-	GtkTextBufferInsertAtCursor(a0 uintptr, a1 *byte, a2 int32)
+	GtkTextBufferInsertAtCursor(buffer uintptr, text *byte, lenArg int32)
 	//c0:fn Sym.GtkTextBufferRemoveTag
-	GtkTextBufferRemoveTag(a0 uintptr, a1 uintptr, a2 unsafe.Pointer, a3 unsafe.Pointer)
+	GtkTextBufferRemoveTag(buffer uintptr, tag uintptr, start unsafe.Pointer, end unsafe.Pointer)
 	//c0:fn Sym.GtkTextBufferSelectRange
-	GtkTextBufferSelectRange(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer)
+	GtkTextBufferSelectRange(buffer uintptr, ins unsafe.Pointer, bound unsafe.Pointer)
 	//c0:fn Sym.GtkTextBufferSetText
-	GtkTextBufferSetText(a0 uintptr, a1 *byte, a2 int32)
+	GtkTextBufferSetText(buffer uintptr, text *byte, lenArg int32)
 	//c0:fn Sym.GtkTextBufferUndo
-	GtkTextBufferUndo(a0 uintptr)
+	GtkTextBufferUndo(buffer uintptr)
 	//c0:fn Sym.GtkTextComputeCursorExtents
-	GtkTextComputeCursorExtents(a0 uintptr, a1 uintptr, a2 unsafe.Pointer, a3 unsafe.Pointer)
+	GtkTextComputeCursorExtents(self uintptr, position uintptr, strong unsafe.Pointer, weak unsafe.Pointer)
 	//c0:fn Sym.GtkTextIterGetOffset
-	GtkTextIterGetOffset(a0 uintptr) int32
+	GtkTextIterGetOffset(iter uintptr) int32
 	//c0:fn Sym.GtkTextTagNew
-	GtkTextTagNew(a0 *byte) uintptr
+	GtkTextTagNew(name *byte) uintptr
 	//c0:fn Sym.GtkTextTagTableAdd
-	GtkTextTagTableAdd(a0 uintptr, a1 uintptr) int32
+	GtkTextTagTableAdd(table uintptr, tag uintptr) int32
 	//c0:fn Sym.GtkTextViewBufferToWindowCoords
-	GtkTextViewBufferToWindowCoords(a0 uintptr, a1 int32, a2 int32, a3 int32, a4 *int32, a5 *int32)
+	GtkTextViewBufferToWindowCoords(textView uintptr, win int32, bufferX int32, bufferY int32, windowX *int32, windowY *int32)
 	//c0:fn Sym.GtkTextViewGetBuffer
-	GtkTextViewGetBuffer(a0 uintptr) uintptr
+	GtkTextViewGetBuffer(textView uintptr) uintptr
 	//c0:fn Sym.GtkTextViewGetCursorLocations
-	GtkTextViewGetCursorLocations(a0 uintptr, a1 uintptr, a2 unsafe.Pointer, a3 unsafe.Pointer)
+	GtkTextViewGetCursorLocations(textView uintptr, iter uintptr, strong unsafe.Pointer, weak unsafe.Pointer)
 	//c0:fn Sym.GtkTextViewGetJustification
-	GtkTextViewGetJustification(a0 uintptr) int32
+	GtkTextViewGetJustification(textView uintptr) int32
 	//c0:fn Sym.GtkTextViewGetLineYrange
-	GtkTextViewGetLineYrange(tv uintptr, iter unsafe.Pointer, y *int32, h *int32)
+	GtkTextViewGetLineYrange(textView uintptr, iter unsafe.Pointer, y *int32, height *int32)
 	//c0:fn Sym.GtkTextViewNew
 	GtkTextViewNew() uintptr
 	//c0:fn Sym.GtkTextViewResetImContext
-	GtkTextViewResetImContext(a0 uintptr)
+	GtkTextViewResetImContext(textView uintptr)
 	//c0:fn Sym.GtkTextViewScrollMarkOnscreen
-	GtkTextViewScrollMarkOnscreen(a0 uintptr, a1 uintptr)
+	GtkTextViewScrollMarkOnscreen(textView uintptr, mark uintptr)
 	//c0:fn Sym.GtkTextViewSetAcceptsTab
-	GtkTextViewSetAcceptsTab(a0 uintptr, a1 int32)
+	GtkTextViewSetAcceptsTab(textView uintptr, acceptsTab int32)
 	//c0:fn Sym.GtkTextViewSetBottomMargin
-	GtkTextViewSetBottomMargin(a0 uintptr, a1 int32)
+	GtkTextViewSetBottomMargin(textView uintptr, bottomMargin int32)
 	//c0:fn Sym.GtkTextViewSetCursorVisible
-	GtkTextViewSetCursorVisible(a0 uintptr, a1 int32)
+	GtkTextViewSetCursorVisible(textView uintptr, setting int32)
 	//c0:fn Sym.GtkTextViewSetEditable
-	GtkTextViewSetEditable(a0 uintptr, a1 int32)
+	GtkTextViewSetEditable(textView uintptr, setting int32)
 	//c0:fn Sym.GtkTextViewSetInputHints
-	GtkTextViewSetInputHints(a0 uintptr, a1 int32)
+	GtkTextViewSetInputHints(textView uintptr, hints int32)
 	//c0:fn Sym.GtkTextViewSetInputPurpose
-	GtkTextViewSetInputPurpose(a0 uintptr, a1 int32)
+	GtkTextViewSetInputPurpose(textView uintptr, purpose int32)
 	//c0:fn Sym.GtkTextViewSetJustification
-	GtkTextViewSetJustification(a0 uintptr, a1 int32)
+	GtkTextViewSetJustification(textView uintptr, justification int32)
 	//c0:fn Sym.GtkTextViewSetLeftMargin
-	GtkTextViewSetLeftMargin(a0 uintptr, a1 int32)
+	GtkTextViewSetLeftMargin(textView uintptr, leftMargin int32)
 	//c0:fn Sym.GtkTextViewSetRightMargin
-	GtkTextViewSetRightMargin(a0 uintptr, a1 int32)
+	GtkTextViewSetRightMargin(textView uintptr, rightMargin int32)
 	//c0:fn Sym.GtkTextViewSetTopMargin
-	GtkTextViewSetTopMargin(a0 uintptr, a1 int32)
+	GtkTextViewSetTopMargin(textView uintptr, topMargin int32)
 	//c0:fn Sym.GtkTextViewSetWrapMode
-	GtkTextViewSetWrapMode(a0 uintptr, a1 int32)
+	GtkTextViewSetWrapMode(textView uintptr, wrapMode int32)
 	//c0:fn Sym.GtkToggleButtonGetActive
-	GtkToggleButtonGetActive(button uintptr) int32
+	GtkToggleButtonGetActive(toggleButton uintptr) int32
 	//c0:fn Sym.GtkUriLauncherLaunch
-	GtkUriLauncherLaunch(launcher uintptr, parent uintptr, cancellable uintptr, callback uintptr, data uintptr)
+	GtkUriLauncherLaunch(self uintptr, parent uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GtkUriLauncherLaunchFinish
-	GtkUriLauncherLaunchFinish(launcher uintptr, result uintptr, err uintptr) int32
+	GtkUriLauncherLaunchFinish(self uintptr, result uintptr, errorArg uintptr) int32
 	//c0:fn Sym.GtkUriLauncherNew
 	GtkUriLauncherNew(uri *byte) uintptr
 	//c0:fn Sym.GtkVideoNew
 	GtkVideoNew() uintptr
 	//c0:fn Sym.GtkVideoSetAutoplay
-	GtkVideoSetAutoplay(a0 uintptr, a1 int32)
+	GtkVideoSetAutoplay(self uintptr, autoplay int32)
 	//c0:fn Sym.GtkVideoSetLoop
-	GtkVideoSetLoop(a0 uintptr, a1 int32)
+	GtkVideoSetLoop(self uintptr, loop int32)
 	//c0:fn Sym.GtkVideoSetMediaStream
-	GtkVideoSetMediaStream(a0 uintptr, a1 uintptr)
+	GtkVideoSetMediaStream(self uintptr, stream uintptr)
 	//c0:fn Sym.GtkWidgetActionSetEnabled
-	GtkWidgetActionSetEnabled(a0 uintptr, a1 *byte, a2 int32)
+	GtkWidgetActionSetEnabled(widget uintptr, actionName *byte, enabled int32)
 	//c0:fn Sym.GtkWidgetActivate
-	GtkWidgetActivate(a0 uintptr) int32
+	GtkWidgetActivate(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetActivateAction
-	GtkWidgetActivateAction(a0 uintptr, a1 *byte, a2 uintptr) int32
+	GtkWidgetActivateAction(widget uintptr, name *byte, formatString uintptr) int32
 	//c0:fn Sym.GtkWidgetAddController
-	GtkWidgetAddController(a0 uintptr, a1 uintptr)
+	GtkWidgetAddController(widget uintptr, controller uintptr)
 	//c0:fn Sym.GtkWidgetAddCssClass
-	GtkWidgetAddCssClass(widget uintptr, class *byte)
+	GtkWidgetAddCssClass(widget uintptr, cssClass *byte)
 	//c0:fn Sym.GtkWidgetAddTickCallback
-	GtkWidgetAddTickCallback(widget uintptr, callback uintptr, data uintptr, destroy uintptr) uint32
+	GtkWidgetAddTickCallback(widget uintptr, callback uintptr, userData uintptr, notify uintptr) uint32
 	//c0:fn Sym.GtkWidgetAllocate
-	GtkWidgetAllocate(a0 uintptr, a1 int32, a2 int32, a3 int32, a4 uintptr)
+	GtkWidgetAllocate(widget uintptr, width int32, height int32, baseline int32, transform uintptr)
 	//c0:fn Sym.GtkWidgetGetCanTarget
-	GtkWidgetGetCanTarget(a0 uintptr) int32
+	GtkWidgetGetCanTarget(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetGetChildVisible
-	GtkWidgetGetChildVisible(a0 uintptr) int32
+	GtkWidgetGetChildVisible(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetGetClipboard
-	GtkWidgetGetClipboard(a0 uintptr) uintptr
+	GtkWidgetGetClipboard(widget uintptr) uintptr
 	//c0:fn Sym.GtkWidgetGetCssName
-	GtkWidgetGetCssName(widget uintptr) uintptr
+	GtkWidgetGetCssName(self uintptr) uintptr
 	//c0:fn Sym.GtkWidgetGetCursor
-	GtkWidgetGetCursor(a0 uintptr) uintptr
+	GtkWidgetGetCursor(widget uintptr) uintptr
 	//c0:fn Sym.GtkWidgetGetDefaultDirection
 	GtkWidgetGetDefaultDirection() int32
 	//c0:fn Sym.GtkWidgetGetDisplay
-	GtkWidgetGetDisplay(a0 uintptr) uintptr
+	GtkWidgetGetDisplay(widget uintptr) uintptr
 	//c0:fn Sym.GtkWidgetGetFrameClock
 	GtkWidgetGetFrameClock(widget uintptr) uintptr
 	//c0:fn Sym.GtkWidgetGetPreferredSize
-	GtkWidgetGetPreferredSize(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer)
+	GtkWidgetGetPreferredSize(widget uintptr, minimumSize unsafe.Pointer, naturalSize unsafe.Pointer)
 	//c0:fn Sym.GtkWidgetGrabFocus
-	GtkWidgetGrabFocus(a0 uintptr) int32
+	GtkWidgetGrabFocus(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetInsertActionGroup
-	GtkWidgetInsertActionGroup(a0 uintptr, a1 *byte, a2 uintptr)
+	GtkWidgetInsertActionGroup(widget uintptr, name *byte, group uintptr)
 	//c0:fn Sym.GtkWidgetInsertBefore
-	GtkWidgetInsertBefore(a0 uintptr, a1 uintptr, a2 uintptr)
+	GtkWidgetInsertBefore(widget uintptr, parent uintptr, nextSibling uintptr)
 	//c0:fn Sym.GtkWidgetMap
-	GtkWidgetMap(a0 uintptr)
+	GtkWidgetMap(widget uintptr)
 	//c0:fn Sym.GtkWidgetMeasure
-	GtkWidgetMeasure(widget uintptr, orientation int32, forSize int32, min *int32, nat *int32, minBaseline *int32, natBaseline *int32)
+	GtkWidgetMeasure(widget uintptr, orientation int32, forSize int32, minimum *int32, natural *int32, minimumBaseline *int32, naturalBaseline *int32)
 	//c0:fn Sym.GtkWidgetObserveControllers
-	GtkWidgetObserveControllers(a0 uintptr) uintptr
+	GtkWidgetObserveControllers(widget uintptr) uintptr
 	//c0:fn Sym.GtkWidgetPaintableNew
-	GtkWidgetPaintableNew(a0 uintptr) uintptr
+	GtkWidgetPaintableNew(widget uintptr) uintptr
 	//c0:fn Sym.GtkWidgetPick
-	GtkWidgetPick(a0 uintptr, a1 float64, a2 float64, a3 int32) uintptr
+	GtkWidgetPick(widget uintptr, x float64, y float64, flags int32) uintptr
 	//c0:fn Sym.GtkWidgetQueueAllocate
-	GtkWidgetQueueAllocate(a0 uintptr)
+	GtkWidgetQueueAllocate(widget uintptr)
 	//c0:fn Sym.GtkWidgetQueueDraw
-	GtkWidgetQueueDraw(a0 uintptr)
+	GtkWidgetQueueDraw(widget uintptr)
 	//c0:fn Sym.GtkWidgetQueueResize
 	GtkWidgetQueueResize(widget uintptr)
 	//c0:fn Sym.GtkWidgetRealize
 	GtkWidgetRealize(widget uintptr)
 	//c0:fn Sym.GtkWidgetRemoveController
-	GtkWidgetRemoveController(a0 uintptr, a1 uintptr)
+	GtkWidgetRemoveController(widget uintptr, controller uintptr)
 	//c0:fn Sym.GtkWidgetRemoveCssClass
-	GtkWidgetRemoveCssClass(widget uintptr, class *byte)
+	GtkWidgetRemoveCssClass(widget uintptr, cssClass *byte)
 	//c0:fn Sym.GtkWidgetRemoveTickCallback
 	GtkWidgetRemoveTickCallback(widget uintptr, id uint32)
 	//c0:fn Sym.GtkWidgetSetCanFocus
-	GtkWidgetSetCanFocus(a0 uintptr, a1 int32)
+	GtkWidgetSetCanFocus(widget uintptr, canFocus int32)
 	//c0:fn Sym.GtkWidgetSetCanTarget
-	GtkWidgetSetCanTarget(a0 uintptr, a1 int32)
+	GtkWidgetSetCanTarget(widget uintptr, canTarget int32)
 	//c0:fn Sym.GtkWidgetSetChildVisible
-	GtkWidgetSetChildVisible(a0 uintptr, a1 int32)
+	GtkWidgetSetChildVisible(widget uintptr, childVisible int32)
 	//c0:fn Sym.GtkWidgetSetCursor
-	GtkWidgetSetCursor(a0 uintptr, a1 uintptr)
+	GtkWidgetSetCursor(widget uintptr, cursor uintptr)
 	//c0:fn Sym.GtkWidgetSetCursorFromName
-	GtkWidgetSetCursorFromName(a0 uintptr, a1 *byte)
+	GtkWidgetSetCursorFromName(widget uintptr, name *byte)
 	//c0:fn Sym.GtkWidgetSetDefaultDirection
-	GtkWidgetSetDefaultDirection(a0 int32)
+	GtkWidgetSetDefaultDirection(dir int32)
 	//c0:fn Sym.GtkWidgetSetDirection
-	GtkWidgetSetDirection(a0 uintptr, a1 int32)
+	GtkWidgetSetDirection(widget uintptr, dir int32)
 	//c0:fn Sym.GtkWidgetSetFocusable
-	GtkWidgetSetFocusable(a0 uintptr, a1 int32)
+	GtkWidgetSetFocusable(widget uintptr, focusable int32)
 	//c0:fn Sym.GtkWidgetSetHalign
 	GtkWidgetSetHalign(widget uintptr, align int32)
 	//c0:fn Sym.GtkWidgetSetHexpand
-	GtkWidgetSetHexpand(a0 uintptr, a1 int32)
+	GtkWidgetSetHexpand(widget uintptr, expand int32)
 	//c0:fn Sym.GtkWidgetSetMarginBottom
 	GtkWidgetSetMarginBottom(widget uintptr, margin int32)
 	//c0:fn Sym.GtkWidgetSetMarginEnd
@@ -1096,93 +1096,93 @@ type gtkCalls interface {
 	//c0:fn Sym.GtkWidgetSetMarginTop
 	GtkWidgetSetMarginTop(widget uintptr, margin int32)
 	//c0:fn Sym.GtkWidgetSetName
-	GtkWidgetSetName(a0 uintptr, a1 *byte)
+	GtkWidgetSetName(widget uintptr, name *byte)
 	//c0:fn Sym.GtkWidgetSetOverflow
-	GtkWidgetSetOverflow(a0 uintptr, a1 int32)
+	GtkWidgetSetOverflow(widget uintptr, overflow int32)
 	//c0:fn Sym.GtkWidgetSetParent
-	GtkWidgetSetParent(a0 uintptr, a1 uintptr)
+	GtkWidgetSetParent(widget uintptr, parent uintptr)
 	//c0:fn Sym.GtkWidgetSetSensitive
-	GtkWidgetSetSensitive(a0 uintptr, a1 int32)
+	GtkWidgetSetSensitive(widget uintptr, sensitive int32)
 	//c0:fn Sym.GtkWidgetSetSizeRequest
-	GtkWidgetSetSizeRequest(a0 uintptr, a1 int32, a2 int32)
+	GtkWidgetSetSizeRequest(widget uintptr, width int32, height int32)
 	//c0:fn Sym.GtkWidgetSetValign
-	GtkWidgetSetValign(a0 uintptr, a1 int32)
+	GtkWidgetSetValign(widget uintptr, align int32)
 	//c0:fn Sym.GtkWidgetSetVexpand
-	GtkWidgetSetVexpand(a0 uintptr, a1 int32)
+	GtkWidgetSetVexpand(widget uintptr, expand int32)
 	//c0:fn Sym.GtkWidgetSetVisible
-	GtkWidgetSetVisible(a0 uintptr, a1 int32)
+	GtkWidgetSetVisible(widget uintptr, visible int32)
 	//c0:fn Sym.GtkWidgetShow
-	GtkWidgetShow(a0 uintptr)
+	GtkWidgetShow(widget uintptr)
 	//c0:fn Sym.GtkWidgetSnapshotChild
-	GtkWidgetSnapshotChild(a0 uintptr, a1 uintptr, a2 uintptr)
+	GtkWidgetSnapshotChild(widget uintptr, child uintptr, snapshot uintptr)
 	//c0:fn Sym.GtkWidgetUnparent
-	GtkWidgetUnparent(a0 uintptr)
+	GtkWidgetUnparent(widget uintptr)
 	//c0:fn Sym.GtkWidgetUnrealize
-	GtkWidgetUnrealize(a0 uintptr)
+	GtkWidgetUnrealize(widget uintptr)
 	//c0:fn Sym.GtkWindowClose
-	GtkWindowClose(a0 uintptr)
+	GtkWindowClose(window uintptr)
 	//c0:fn Sym.GtkWindowControlsNew
-	GtkWindowControlsNew(a0 int32) uintptr
+	GtkWindowControlsNew(side int32) uintptr
 	//c0:fn Sym.GtkWindowDestroy
-	GtkWindowDestroy(a0 uintptr)
+	GtkWindowDestroy(window uintptr)
 	//c0:fn Sym.GtkWindowFullscreen
-	GtkWindowFullscreen(a0 uintptr)
+	GtkWindowFullscreen(window uintptr)
 	//c0:fn Sym.GtkWindowFullscreenOnMonitor
-	GtkWindowFullscreenOnMonitor(a0 uintptr, a1 uintptr)
+	GtkWindowFullscreenOnMonitor(window uintptr, monitor uintptr)
 	//c0:fn Sym.GtkWindowGetDecorated
 	GtkWindowGetDecorated(window uintptr) int32
 	//c0:fn Sym.GtkWindowGetDefaultSize
-	GtkWindowGetDefaultSize(a0 uintptr, a1 *int32, a2 *int32)
+	GtkWindowGetDefaultSize(window uintptr, width *int32, height *int32)
 	//c0:fn Sym.GtkWindowGetFocus
-	GtkWindowGetFocus(a0 uintptr) uintptr
+	GtkWindowGetFocus(window uintptr) uintptr
 	//c0:fn Sym.GtkWindowGetModal
-	GtkWindowGetModal(a0 uintptr) int32
+	GtkWindowGetModal(window uintptr) int32
 	//c0:fn Sym.GtkWindowGetResizable
-	GtkWindowGetResizable(a0 uintptr) int32
+	GtkWindowGetResizable(window uintptr) int32
 	//c0:fn Sym.GtkWindowGetTitle
-	GtkWindowGetTitle(a0 uintptr) uintptr
+	GtkWindowGetTitle(window uintptr) uintptr
 	//c0:fn Sym.GtkWindowGetTitlebar
-	GtkWindowGetTitlebar(a0 uintptr) uintptr
+	GtkWindowGetTitlebar(window uintptr) uintptr
 	//c0:fn Sym.GtkWindowGetToplevels
 	GtkWindowGetToplevels() uintptr
 	//c0:fn Sym.GtkWindowGetTransientFor
-	GtkWindowGetTransientFor(a0 uintptr) uintptr
+	GtkWindowGetTransientFor(window uintptr) uintptr
 	//c0:fn Sym.GtkWindowIsActive
-	GtkWindowIsActive(a0 uintptr) int32
+	GtkWindowIsActive(window uintptr) int32
 	//c0:fn Sym.GtkWindowIsFullscreen
-	GtkWindowIsFullscreen(a0 uintptr) int32
+	GtkWindowIsFullscreen(window uintptr) int32
 	//c0:fn Sym.GtkWindowIsMaximized
-	GtkWindowIsMaximized(a0 uintptr) int32
+	GtkWindowIsMaximized(window uintptr) int32
 	//c0:fn Sym.GtkWindowMaximize
-	GtkWindowMaximize(a0 uintptr)
+	GtkWindowMaximize(window uintptr)
 	//c0:fn Sym.GtkWindowMinimize
-	GtkWindowMinimize(a0 uintptr)
+	GtkWindowMinimize(window uintptr)
 	//c0:fn Sym.GtkWindowNew
 	GtkWindowNew() uintptr
 	//c0:fn Sym.GtkWindowPresent
-	GtkWindowPresent(a0 uintptr)
+	GtkWindowPresent(window uintptr)
 	//c0:fn Sym.GtkWindowSetChild
-	GtkWindowSetChild(a0 uintptr, a1 uintptr)
+	GtkWindowSetChild(window uintptr, child uintptr)
 	//c0:fn Sym.GtkWindowSetDecorated
-	GtkWindowSetDecorated(a0 uintptr, a1 int32)
+	GtkWindowSetDecorated(window uintptr, setting int32)
 	//c0:fn Sym.GtkWindowSetDefaultSize
-	GtkWindowSetDefaultSize(a0 uintptr, a1 int32, a2 int32)
+	GtkWindowSetDefaultSize(window uintptr, width int32, height int32)
 	//c0:fn Sym.GtkWindowSetFocus
-	GtkWindowSetFocus(a0 uintptr, a1 uintptr)
+	GtkWindowSetFocus(window uintptr, focus uintptr)
 	//c0:fn Sym.GtkWindowSetModal
 	GtkWindowSetModal(window uintptr, modal int32)
 	//c0:fn Sym.GtkWindowSetResizable
-	GtkWindowSetResizable(a0 uintptr, a1 int32)
+	GtkWindowSetResizable(window uintptr, resizable int32)
 	//c0:fn Sym.GtkWindowSetTitle
-	GtkWindowSetTitle(a0 uintptr, a1 *byte)
+	GtkWindowSetTitle(window uintptr, title *byte)
 	//c0:fn Sym.GtkWindowSetTitlebar
-	GtkWindowSetTitlebar(a0 uintptr, a1 uintptr)
+	GtkWindowSetTitlebar(window uintptr, titlebar uintptr)
 	//c0:fn Sym.GtkWindowSetTransientFor
-	GtkWindowSetTransientFor(win uintptr, parent uintptr)
+	GtkWindowSetTransientFor(window uintptr, parent uintptr)
 	//c0:fn Sym.GtkWindowUnfullscreen
-	GtkWindowUnfullscreen(a0 uintptr)
+	GtkWindowUnfullscreen(window uintptr)
 	//c0:fn Sym.GtkWindowUnmaximize
-	GtkWindowUnmaximize(a0 uintptr)
+	GtkWindowUnmaximize(window uintptr)
 }
 
 // gtkGetters are leaves: These read a widget's or controller's state without measuring, allocating or emitting.
@@ -1190,65 +1190,65 @@ type gtkCalls interface {
 //c0:c noreenter
 type gtkGetters interface {
 	//c0:fn Sym.GtkEventControllerGetCurrentEvent
-	GtkEventControllerGetCurrentEvent(a0 uintptr) uintptr
+	GtkEventControllerGetCurrentEvent(controller uintptr) uintptr
 	//c0:fn Sym.GtkEventControllerGetCurrentEventState
-	GtkEventControllerGetCurrentEventState(a0 uintptr) uint32
+	GtkEventControllerGetCurrentEventState(controller uintptr) uint32
 	//c0:fn Sym.GtkEventControllerScrollGetUnit
-	GtkEventControllerScrollGetUnit(a0 uintptr) int32
+	GtkEventControllerScrollGetUnit(scroll uintptr) int32
 	//c0:fn Sym.GtkGestureGetBoundingBoxCenter
-	GtkGestureGetBoundingBoxCenter(a0 uintptr, a1 *float64, a2 *float64) int32
+	GtkGestureGetBoundingBoxCenter(gesture uintptr, x *float64, y *float64) int32
 	//c0:fn Sym.GtkGestureSingleGetCurrentButton
-	GtkGestureSingleGetCurrentButton(a0 uintptr) uint32
+	GtkGestureSingleGetCurrentButton(gesture uintptr) uint32
 	//c0:fn Sym.GtkGetMinorVersion
 	GtkGetMinorVersion() uint32
 	//c0:fn Sym.GtkNativeGetSurface
-	GtkNativeGetSurface(a0 uintptr) uintptr
+	GtkNativeGetSurface(self uintptr) uintptr
 	//c0:fn Sym.GtkNativeGetSurfaceTransform
-	GtkNativeGetSurfaceTransform(a0 uintptr, a1 *float64, a2 *float64)
+	GtkNativeGetSurfaceTransform(self uintptr, x *float64, y *float64)
 	//c0:fn Sym.GtkStyleContextLookupColor
-	GtkStyleContextLookupColor(context uintptr, name *byte, color unsafe.Pointer) int32
+	GtkStyleContextLookupColor(context uintptr, colorName *byte, color unsafe.Pointer) int32
 	//c0:fn Sym.GtkWidgetComputeBounds
-	GtkWidgetComputeBounds(a0 uintptr, a1 uintptr, a2 unsafe.Pointer) int32
+	GtkWidgetComputeBounds(widget uintptr, target uintptr, outBounds unsafe.Pointer) int32
 	//c0:fn Sym.GtkWidgetComputePoint
-	GtkWidgetComputePoint(a0 uintptr, a1 uintptr, a2 unsafe.Pointer, a3 unsafe.Pointer) int32
+	GtkWidgetComputePoint(widget uintptr, target uintptr, point unsafe.Pointer, outPoint unsafe.Pointer) int32
 	//c0:fn Sym.GtkWidgetGetColor
 	GtkWidgetGetColor(widget uintptr, color unsafe.Pointer)
 	//c0:fn Sym.GtkWidgetGetDirection
-	GtkWidgetGetDirection(a0 uintptr) int32
+	GtkWidgetGetDirection(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetGetFirstChild
-	GtkWidgetGetFirstChild(a0 uintptr) uintptr
+	GtkWidgetGetFirstChild(widget uintptr) uintptr
 	//c0:fn Sym.GtkWidgetGetFocusable
-	GtkWidgetGetFocusable(a0 uintptr) int32
+	GtkWidgetGetFocusable(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetGetHeight
-	GtkWidgetGetHeight(a0 uintptr) int32
+	GtkWidgetGetHeight(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetGetMapped
-	GtkWidgetGetMapped(a0 uintptr) int32
+	GtkWidgetGetMapped(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetGetNative
-	GtkWidgetGetNative(a0 uintptr) uintptr
+	GtkWidgetGetNative(widget uintptr) uintptr
 	//c0:fn Sym.GtkWidgetGetNextSibling
-	GtkWidgetGetNextSibling(a0 uintptr) uintptr
+	GtkWidgetGetNextSibling(widget uintptr) uintptr
 	//c0:fn Sym.GtkWidgetGetParent
-	GtkWidgetGetParent(a0 uintptr) uintptr
+	GtkWidgetGetParent(widget uintptr) uintptr
 	//c0:fn Sym.GtkWidgetGetRealized
-	GtkWidgetGetRealized(a0 uintptr) int32
+	GtkWidgetGetRealized(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetGetRoot
-	GtkWidgetGetRoot(a0 uintptr) uintptr
+	GtkWidgetGetRoot(widget uintptr) uintptr
 	//c0:fn Sym.GtkWidgetGetScaleFactor
-	GtkWidgetGetScaleFactor(a0 uintptr) int32
+	GtkWidgetGetScaleFactor(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetGetSensitive
-	GtkWidgetGetSensitive(a0 uintptr) int32
+	GtkWidgetGetSensitive(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetGetStyleContext
-	GtkWidgetGetStyleContext(a0 uintptr) uintptr
+	GtkWidgetGetStyleContext(widget uintptr) uintptr
 	//c0:fn Sym.GtkWidgetGetType
 	GtkWidgetGetType() uintptr
 	//c0:fn Sym.GtkWidgetGetVisible
-	GtkWidgetGetVisible(a0 uintptr) int32
+	GtkWidgetGetVisible(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetGetWidth
-	GtkWidgetGetWidth(a0 uintptr) int32
+	GtkWidgetGetWidth(widget uintptr) int32
 	//c0:fn Sym.GtkWidgetHasCssClass
-	GtkWidgetHasCssClass(widget uintptr, class *byte) int32
+	GtkWidgetHasCssClass(widget uintptr, cssClass *byte) int32
 	//c0:fn Sym.GtkWidgetHasFocus
-	GtkWidgetHasFocus(a0 uintptr) int32
+	GtkWidgetHasFocus(widget uintptr) int32
 }
 
 // gtkSnapshot are leaves: A GtkSnapshot records nodes; only gtk_snapshot_append_paintable, declared with the calls, runs a paintable, which NSGo may implement.
@@ -1256,65 +1256,65 @@ type gtkGetters interface {
 //c0:c noreenter
 type gtkSnapshot interface {
 	//c0:fn Sym.GtkSnapshotAppendBorder
-	GtkSnapshotAppendBorder(a0 uintptr, a1 unsafe.Pointer, a2 *[4]float32, a3 unsafe.Pointer)
+	GtkSnapshotAppendBorder(snapshot uintptr, outline unsafe.Pointer, borderWidth *[4]float32, borderColor unsafe.Pointer)
 	//c0:fn Sym.GtkSnapshotAppendCairo
-	GtkSnapshotAppendCairo(a0 uintptr, a1 unsafe.Pointer) uintptr
+	GtkSnapshotAppendCairo(snapshot uintptr, bounds unsafe.Pointer) uintptr
 	//c0:fn Sym.GtkSnapshotAppendColor
-	GtkSnapshotAppendColor(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer)
+	GtkSnapshotAppendColor(snapshot uintptr, color unsafe.Pointer, bounds unsafe.Pointer)
 	//c0:fn Sym.GtkSnapshotAppendConicGradient
-	GtkSnapshotAppendConicGradient(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer, a3 float32, a4 unsafe.Pointer, a5 uintptr)
+	GtkSnapshotAppendConicGradient(snapshot uintptr, bounds unsafe.Pointer, center unsafe.Pointer, rotation float32, stops unsafe.Pointer, nStops uintptr)
 	//c0:fn Sym.GtkSnapshotAppendFill
-	GtkSnapshotAppendFill(a0 uintptr, a1 uintptr, a2 int32, a3 unsafe.Pointer)
+	GtkSnapshotAppendFill(snapshot uintptr, path uintptr, fillRule int32, color unsafe.Pointer)
 	//c0:fn Sym.GtkSnapshotAppendInsetShadow
-	GtkSnapshotAppendInsetShadow(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer, a3 float32, a4 float32, a5 float32, a6 float32)
+	GtkSnapshotAppendInsetShadow(snapshot uintptr, outline unsafe.Pointer, color unsafe.Pointer, dx float32, dy float32, spread float32, blurRadius float32)
 	//c0:fn Sym.GtkSnapshotAppendLayout
-	GtkSnapshotAppendLayout(a0 uintptr, a1 uintptr, a2 unsafe.Pointer)
+	GtkSnapshotAppendLayout(snapshot uintptr, layout uintptr, color unsafe.Pointer)
 	//c0:fn Sym.GtkSnapshotAppendLinearGradient
-	GtkSnapshotAppendLinearGradient(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer, a3 unsafe.Pointer, a4 unsafe.Pointer, a5 uintptr)
+	GtkSnapshotAppendLinearGradient(snapshot uintptr, bounds unsafe.Pointer, startPoint unsafe.Pointer, endPoint unsafe.Pointer, stops unsafe.Pointer, nStops uintptr)
 	//c0:fn Sym.GtkSnapshotAppendNode
-	GtkSnapshotAppendNode(a0 uintptr, a1 uintptr)
+	GtkSnapshotAppendNode(snapshot uintptr, node uintptr)
 	//c0:fn Sym.GtkSnapshotAppendOutsetShadow
-	GtkSnapshotAppendOutsetShadow(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer, a3 float32, a4 float32, a5 float32, a6 float32)
+	GtkSnapshotAppendOutsetShadow(snapshot uintptr, outline unsafe.Pointer, color unsafe.Pointer, dx float32, dy float32, spread float32, blurRadius float32)
 	//c0:fn Sym.GtkSnapshotAppendRadialGradient
-	GtkSnapshotAppendRadialGradient(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer, a3 float32, a4 float32, a5 float32, a6 float32, a7 unsafe.Pointer, a8 uintptr)
+	GtkSnapshotAppendRadialGradient(snapshot uintptr, bounds unsafe.Pointer, center unsafe.Pointer, hradius float32, vradius float32, start float32, end float32, stops unsafe.Pointer, nStops uintptr)
 	//c0:fn Sym.GtkSnapshotAppendScaledTexture
-	GtkSnapshotAppendScaledTexture(snap uintptr, texture uintptr, filter int32, bounds unsafe.Pointer)
+	GtkSnapshotAppendScaledTexture(snapshot uintptr, texture uintptr, filter int32, bounds unsafe.Pointer)
 	//c0:fn Sym.GtkSnapshotAppendStroke
-	GtkSnapshotAppendStroke(a0 uintptr, a1 uintptr, a2 uintptr, a3 unsafe.Pointer)
+	GtkSnapshotAppendStroke(snapshot uintptr, path uintptr, stroke uintptr, color unsafe.Pointer)
 	//c0:fn Sym.GtkSnapshotAppendTexture
-	GtkSnapshotAppendTexture(snap uintptr, texture uintptr, bounds unsafe.Pointer)
+	GtkSnapshotAppendTexture(snapshot uintptr, texture uintptr, bounds unsafe.Pointer)
 	//c0:fn Sym.GtkSnapshotFreeToNode
-	GtkSnapshotFreeToNode(a0 uintptr) uintptr
+	GtkSnapshotFreeToNode(snapshot uintptr) uintptr
 	//c0:fn Sym.GtkSnapshotNew
 	GtkSnapshotNew() uintptr
 	//c0:fn Sym.GtkSnapshotPop
-	GtkSnapshotPop(a0 uintptr)
+	GtkSnapshotPop(snapshot uintptr)
 	//c0:fn Sym.GtkSnapshotPushBlend
-	GtkSnapshotPushBlend(a0 uintptr, a1 int32)
+	GtkSnapshotPushBlend(snapshot uintptr, blendMode int32)
 	//c0:fn Sym.GtkSnapshotPushBlur
-	GtkSnapshotPushBlur(a0 uintptr, a1 float64)
+	GtkSnapshotPushBlur(snapshot uintptr, radius float64)
 	//c0:fn Sym.GtkSnapshotPushClip
-	GtkSnapshotPushClip(a0 uintptr, a1 unsafe.Pointer)
+	GtkSnapshotPushClip(snapshot uintptr, bounds unsafe.Pointer)
 	//c0:fn Sym.GtkSnapshotPushColorMatrix
-	GtkSnapshotPushColorMatrix(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer)
+	GtkSnapshotPushColorMatrix(snapshot uintptr, colorMatrix unsafe.Pointer, colorOffset unsafe.Pointer)
 	//c0:fn Sym.GtkSnapshotPushFill
-	GtkSnapshotPushFill(a0 uintptr, a1 uintptr, a2 int32)
+	GtkSnapshotPushFill(snapshot uintptr, path uintptr, fillRule int32)
 	//c0:fn Sym.GtkSnapshotPushMask
-	GtkSnapshotPushMask(a0 uintptr, a1 int32)
+	GtkSnapshotPushMask(snapshot uintptr, maskMode int32)
 	//c0:fn Sym.GtkSnapshotPushOpacity
-	GtkSnapshotPushOpacity(a0 uintptr, a1 float64)
+	GtkSnapshotPushOpacity(snapshot uintptr, opacity float64)
 	//c0:fn Sym.GtkSnapshotPushRoundedClip
-	GtkSnapshotPushRoundedClip(a0 uintptr, a1 unsafe.Pointer)
+	GtkSnapshotPushRoundedClip(snapshot uintptr, bounds unsafe.Pointer)
 	//c0:fn Sym.GtkSnapshotPushShadow
-	GtkSnapshotPushShadow(a0 uintptr, a1 unsafe.Pointer, a2 uintptr)
+	GtkSnapshotPushShadow(snapshot uintptr, shadow unsafe.Pointer, nShadows uintptr)
 	//c0:fn Sym.GtkSnapshotRestore
-	GtkSnapshotRestore(a0 uintptr)
+	GtkSnapshotRestore(snapshot uintptr)
 	//c0:fn Sym.GtkSnapshotSave
-	GtkSnapshotSave(a0 uintptr)
+	GtkSnapshotSave(snapshot uintptr)
 	//c0:fn Sym.GtkSnapshotScale
-	GtkSnapshotScale(a0 uintptr, a1 float32, a2 float32)
+	GtkSnapshotScale(snapshot uintptr, factorX float32, factorY float32)
 	//c0:fn Sym.GtkSnapshotTransform
-	GtkSnapshotTransform(a0 uintptr, a1 uintptr)
+	GtkSnapshotTransform(snapshot uintptr, transform uintptr)
 	//c0:fn Sym.GtkSnapshotTranslate
-	GtkSnapshotTranslate(a0 uintptr, a1 unsafe.Pointer)
+	GtkSnapshotTranslate(snapshot uintptr, point unsafe.Pointer)
 }

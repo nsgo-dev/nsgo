@@ -154,69 +154,69 @@ type gdkSymbols struct {
 //c0:c
 type gdkCalls interface {
 	//c0:fn Sym.GdkClipboardGetContent
-	GdkClipboardGetContent(clip uintptr) uintptr
+	GdkClipboardGetContent(clipboard uintptr) uintptr
 	//c0:fn Sym.GdkClipboardGetFormats
-	GdkClipboardGetFormats(a0 uintptr) uintptr
+	GdkClipboardGetFormats(clipboard uintptr) uintptr
 	//c0:fn Sym.GdkClipboardReadAsync
-	GdkClipboardReadAsync(a0 uintptr, a1 uintptr, a2 int32, a3 uintptr, a4 uintptr, a5 uintptr)
+	GdkClipboardReadAsync(clipboard uintptr, mimeTypes uintptr, ioPriority int32, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GdkClipboardReadFinish
-	GdkClipboardReadFinish(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr
+	GdkClipboardReadFinish(clipboard uintptr, result uintptr, outMimeType uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GdkClipboardReadTextAsync
-	GdkClipboardReadTextAsync(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr)
+	GdkClipboardReadTextAsync(clipboard uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GdkClipboardReadTextFinish
-	GdkClipboardReadTextFinish(a0 uintptr, a1 uintptr, a2 uintptr) uintptr
+	GdkClipboardReadTextFinish(clipboard uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GdkClipboardReadTextureAsync
-	GdkClipboardReadTextureAsync(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr)
+	GdkClipboardReadTextureAsync(clipboard uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GdkClipboardReadTextureFinish
-	GdkClipboardReadTextureFinish(a0 uintptr, a1 uintptr, a2 uintptr) uintptr
+	GdkClipboardReadTextureFinish(clipboard uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GdkClipboardReadValueAsync
-	GdkClipboardReadValueAsync(a0 uintptr, a1 uintptr, a2 int32, a3 uintptr, a4 uintptr, a5 uintptr)
+	GdkClipboardReadValueAsync(clipboard uintptr, typ uintptr, ioPriority int32, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GdkClipboardReadValueFinish
-	GdkClipboardReadValueFinish(a0 uintptr, a1 uintptr, a2 uintptr) uintptr
+	GdkClipboardReadValueFinish(clipboard uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GdkClipboardSetContent
-	GdkClipboardSetContent(a0 uintptr, a1 uintptr) int32
+	GdkClipboardSetContent(clipboard uintptr, provider uintptr) int32
 	//c0:fn Sym.GdkClipboardSetText
-	GdkClipboardSetText(a0 uintptr, a1 *byte)
+	GdkClipboardSetText(clipboard uintptr, text *byte)
 	//c0:fn Sym.GdkClipboardSetTexture
-	GdkClipboardSetTexture(clip uintptr, texture uintptr)
+	GdkClipboardSetTexture(clipboard uintptr, texture uintptr)
 	//c0:fn Sym.GdkContentFormatsContainGtype
-	GdkContentFormatsContainGtype(a0 uintptr, a1 uintptr) int32
+	GdkContentFormatsContainGtype(formats uintptr, typ uintptr) int32
 	//c0:fn Sym.GdkContentFormatsContainMimeType
-	GdkContentFormatsContainMimeType(a0 uintptr, a1 *byte) int32
+	GdkContentFormatsContainMimeType(formats uintptr, mimeType *byte) int32
 	//c0:fn Sym.GdkContentFormatsGetMimeTypes
-	GdkContentFormatsGetMimeTypes(a0 uintptr, a1 *uintptr) uintptr
+	GdkContentFormatsGetMimeTypes(formats uintptr, nMimeTypes *uintptr) uintptr
 	//c0:fn Sym.GdkContentProviderNewForBytes
-	GdkContentProviderNewForBytes(a0 *byte, a1 uintptr) uintptr
+	GdkContentProviderNewForBytes(mimeType *byte, bytes uintptr) uintptr
 	//c0:fn Sym.GdkContentProviderNewForValue
-	GdkContentProviderNewForValue(a0 unsafe.Pointer) uintptr
+	GdkContentProviderNewForValue(value unsafe.Pointer) uintptr
 	//c0:fn Sym.GdkContentProviderNewUnion
-	GdkContentProviderNewUnion(a0 *uintptr, a1 uintptr) uintptr
+	GdkContentProviderNewUnion(providers *uintptr, nProviders uintptr) uintptr
 	//c0:fn Sym.GdkCursorGetName
-	GdkCursorGetName(a0 uintptr) uintptr
+	GdkCursorGetName(cursor uintptr) uintptr
 	//c0:fn Sym.GdkCursorNewFromName
-	GdkCursorNewFromName(a0 *byte, a1 uintptr) uintptr
+	GdkCursorNewFromName(name *byte, fallback uintptr) uintptr
 	//c0:fn Sym.GdkCursorNewFromTexture
-	GdkCursorNewFromTexture(a0 uintptr, a1 int32, a2 int32, a3 uintptr) uintptr
+	GdkCursorNewFromTexture(texture uintptr, hotspotX int32, hotspotY int32, fallback uintptr) uintptr
 	//c0:fn Sym.GdkDeviceGetActiveLayoutIndex
-	GdkDeviceGetActiveLayoutIndex(a0 uintptr) int32
+	GdkDeviceGetActiveLayoutIndex(device uintptr) int32
 	//c0:fn Sym.GdkDeviceGetSource
-	GdkDeviceGetSource(a0 uintptr) int32
+	GdkDeviceGetSource(device uintptr) int32
 	//c0:fn Sym.GdkDeviceGetSurfaceAtPosition
-	GdkDeviceGetSurfaceAtPosition(a0 uintptr, a1 *float64, a2 *float64) uintptr
+	GdkDeviceGetSurfaceAtPosition(device uintptr, winX *float64, winY *float64) uintptr
 	//c0:fn Sym.GdkDeviceToolGetToolType
-	GdkDeviceToolGetToolType(a0 uintptr) int32
+	GdkDeviceToolGetToolType(tool uintptr) int32
 	//c0:fn Sym.GdkDisplayCreateGlContext
-	GdkDisplayCreateGlContext(display uintptr, err *uintptr) uintptr
+	GdkDisplayCreateGlContext(self uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.GdkDisplayGetClipboard
-	GdkDisplayGetClipboard(a0 uintptr) uintptr
+	GdkDisplayGetClipboard(display uintptr) uintptr
 	//c0:fn Sym.GdkDisplayGetDefault
 	GdkDisplayGetDefault() uintptr
 	//c0:fn Sym.GdkDisplayGetDefaultSeat
 	GdkDisplayGetDefaultSeat(display uintptr) uintptr
 	//c0:fn Sym.GdkDisplayGetMonitorAtSurface
-	GdkDisplayGetMonitorAtSurface(a0 uintptr, a1 uintptr) uintptr
+	GdkDisplayGetMonitorAtSurface(display uintptr, surface uintptr) uintptr
 	//c0:fn Sym.GdkDisplayGetMonitors
-	GdkDisplayGetMonitors(a0 uintptr) uintptr
+	GdkDisplayGetMonitors(self uintptr) uintptr
 	//c0:fn Sym.GdkDisplayIsComposited
 	GdkDisplayIsComposited(display uintptr) int32
 	//c0:fn Sym.GdkDisplayIsRgba
@@ -224,127 +224,127 @@ type gdkCalls interface {
 	//c0:fn Sym.GdkDisplayManagerGet
 	GdkDisplayManagerGet() uintptr
 	//c0:fn Sym.GdkDisplayManagerSetDefaultDisplay
-	GdkDisplayManagerSetDefaultDisplay(a0 uintptr, a1 uintptr)
+	GdkDisplayManagerSetDefaultDisplay(manager uintptr, display uintptr)
 	//c0:fn Sym.GdkDisplayMapKeyval
 	GdkDisplayMapKeyval(display uintptr, keyval uint32, keys unsafe.Pointer, nKeys *int32) int32
 	//c0:fn Sym.GdkDisplayOpen
-	GdkDisplayOpen(a0 *byte) uintptr
+	GdkDisplayOpen(displayName *byte) uintptr
 	//c0:fn Sym.GdkDisplaySync
 	GdkDisplaySync(display uintptr)
 	//c0:fn Sym.GdkDisplayTranslateKey
-	GdkDisplayTranslateKey(a0 uintptr, a1 uint32, a2 uint32, a3 int32, a4 *uint32, a5 *int32, a6 *int32, a7 *uint32) int32
+	GdkDisplayTranslateKey(display uintptr, keycode uint32, state uint32, group int32, keyval *uint32, effectiveGroup *int32, level *int32, consumed *uint32) int32
 	//c0:fn Sym.GdkDragBegin
 	GdkDragBegin(surface uintptr, device uintptr, content uintptr, actions uint32, dx float64, dy float64) uintptr
 	//c0:fn Sym.GdkDragDropDone
 	GdkDragDropDone(drag uintptr, success int32)
 	//c0:fn Sym.GdkDragGetSelectedAction
-	GdkDragGetSelectedAction(a0 uintptr) uint32
+	GdkDragGetSelectedAction(drag uintptr) uint32
 	//c0:fn Sym.GdkDropFinish
-	GdkDropFinish(a0 uintptr, a1 uint32)
+	GdkDropFinish(self uintptr, action uint32)
 	//c0:fn Sym.GdkDropGetActions
-	GdkDropGetActions(a0 uintptr) uint32
+	GdkDropGetActions(self uintptr) uint32
 	//c0:fn Sym.GdkDropGetDrag
-	GdkDropGetDrag(a0 uintptr) uintptr
+	GdkDropGetDrag(self uintptr) uintptr
 	//c0:fn Sym.GdkDropGetFormats
-	GdkDropGetFormats(a0 uintptr) uintptr
+	GdkDropGetFormats(self uintptr) uintptr
 	//c0:fn Sym.GdkDropReadAsync
-	GdkDropReadAsync(a0 uintptr, a1 uintptr, a2 int32, a3 uintptr, a4 uintptr, a5 uintptr)
+	GdkDropReadAsync(self uintptr, mimeTypes uintptr, ioPriority int32, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GdkDropReadFinish
-	GdkDropReadFinish(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr
+	GdkDropReadFinish(self uintptr, result uintptr, outMimeType uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GdkFileListGetFiles
-	GdkFileListGetFiles(a0 uintptr) uintptr
+	GdkFileListGetFiles(fileList uintptr) uintptr
 	//c0:fn Sym.GdkFileListGetType
 	GdkFileListGetType() uintptr
 	//c0:fn Sym.GdkFileListNewFromArray
-	GdkFileListNewFromArray(a0 *uintptr, a1 uintptr) uintptr
+	GdkFileListNewFromArray(files *uintptr, nFiles uintptr) uintptr
 	//c0:fn Sym.GdkFrameClockGetFrameCounter
-	GdkFrameClockGetFrameCounter(a0 uintptr) int64
+	GdkFrameClockGetFrameCounter(frameClock uintptr) int64
 	//c0:fn Sym.GdkFrameClockGetFrameTime
-	GdkFrameClockGetFrameTime(clock uintptr) int64
+	GdkFrameClockGetFrameTime(frameClock uintptr) int64
 	//c0:fn Sym.GdkFrameClockGetRefreshInfo
-	GdkFrameClockGetRefreshInfo(clock uintptr, base int64, interval *int64, presentation *int64)
+	GdkFrameClockGetRefreshInfo(frameClock uintptr, baseTime int64, refreshIntervalReturn *int64, presentationTimeReturn *int64)
 	//c0:fn Sym.GdkGlContextClearCurrent
 	GdkGlContextClearCurrent()
 	//c0:fn Sym.GdkGlContextGetCurrent
 	GdkGlContextGetCurrent() uintptr
 	//c0:fn Sym.GdkGlContextGetUseEs
-	GdkGlContextGetUseEs(a0 uintptr) int32
+	GdkGlContextGetUseEs(context uintptr) int32
 	//c0:fn Sym.GdkGlContextMakeCurrent
-	GdkGlContextMakeCurrent(ctx uintptr)
+	GdkGlContextMakeCurrent(context uintptr)
 	//c0:fn Sym.GdkGlContextRealize
-	GdkGlContextRealize(ctx uintptr, err *uintptr) int32
+	GdkGlContextRealize(context uintptr, errorArg *uintptr) int32
 	//c0:fn Sym.GdkGlContextSetAllowedApis
-	GdkGlContextSetAllowedApis(ctx uintptr, apis uint32)
+	GdkGlContextSetAllowedApis(self uintptr, apis uint32)
 	//c0:fn Sym.GdkPaintableGetIntrinsicHeight
-	GdkPaintableGetIntrinsicHeight(a0 uintptr) int32
+	GdkPaintableGetIntrinsicHeight(paintable uintptr) int32
 	//c0:fn Sym.GdkPaintableGetIntrinsicWidth
-	GdkPaintableGetIntrinsicWidth(a0 uintptr) int32
+	GdkPaintableGetIntrinsicWidth(paintable uintptr) int32
 	//c0:fn Sym.GdkPaintableGetType
 	GdkPaintableGetType() uintptr
 	//c0:fn Sym.GdkPaintableInvalidateContents
-	GdkPaintableInvalidateContents(a0 uintptr)
+	GdkPaintableInvalidateContents(paintable uintptr)
 	//c0:fn Sym.GdkPaintableInvalidateSize
-	GdkPaintableInvalidateSize(a0 uintptr)
+	GdkPaintableInvalidateSize(paintable uintptr)
 	//c0:fn Sym.GdkPaintableSnapshot
-	GdkPaintableSnapshot(a0 uintptr, a1 uintptr, a2 float64, a3 float64)
+	GdkPaintableSnapshot(paintable uintptr, snapshot uintptr, width float64, height float64)
 	//c0:fn Sym.GdkPopupGetPositionX
-	GdkPopupGetPositionX(a0 uintptr) int32
+	GdkPopupGetPositionX(popup uintptr) int32
 	//c0:fn Sym.GdkPopupGetPositionY
-	GdkPopupGetPositionY(a0 uintptr) int32
+	GdkPopupGetPositionY(popup uintptr) int32
 	//c0:fn Sym.GdkPopupGetRectAnchor
-	GdkPopupGetRectAnchor(a0 uintptr) int32
+	GdkPopupGetRectAnchor(popup uintptr) int32
 	//c0:fn Sym.GdkScrollEventIsStop
-	GdkScrollEventIsStop(a0 uintptr) int32
+	GdkScrollEventIsStop(event uintptr) int32
 	//c0:fn Sym.GdkSeatGetKeyboard
-	GdkSeatGetKeyboard(a0 uintptr) uintptr
+	GdkSeatGetKeyboard(seat uintptr) uintptr
 	//c0:fn Sym.GdkSeatGetPointer
 	GdkSeatGetPointer(seat uintptr) uintptr
 	//c0:fn Sym.GdkSurfaceGetCursor
-	GdkSurfaceGetCursor(a0 uintptr) uintptr
+	GdkSurfaceGetCursor(surface uintptr) uintptr
 	//c0:fn Sym.GdkSurfaceGetDisplay
 	GdkSurfaceGetDisplay(surface uintptr) uintptr
 	//c0:fn Sym.GdkSurfaceGetFrameClock
-	GdkSurfaceGetFrameClock(a0 uintptr) uintptr
+	GdkSurfaceGetFrameClock(surface uintptr) uintptr
 	//c0:fn Sym.GdkSurfaceSetCursor
-	GdkSurfaceSetCursor(a0 uintptr, a1 uintptr)
+	GdkSurfaceSetCursor(surface uintptr, cursor uintptr)
 	//c0:fn Sym.GdkSurfaceSetInputRegion
 	GdkSurfaceSetInputRegion(surface uintptr, region uintptr)
 	//c0:fn Sym.GdkTextureDownload
 	GdkTextureDownload(texture uintptr, data unsafe.Pointer, stride uintptr)
 	//c0:fn Sym.GdkTextureNewFromBytes
-	GdkTextureNewFromBytes(bytes uintptr, err uintptr) uintptr
+	GdkTextureNewFromBytes(bytes uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GdkTextureSaveToPngBytes
-	GdkTextureSaveToPngBytes(a0 uintptr) uintptr
+	GdkTextureSaveToPngBytes(texture uintptr) uintptr
 	//c0:fn Sym.GdkToplevelBeginMove
-	GdkToplevelBeginMove(a0 uintptr, a1 uintptr, a2 int32, a3 float64, a4 float64, a5 uint32)
+	GdkToplevelBeginMove(toplevel uintptr, device uintptr, button int32, x float64, y float64, timestamp uint32)
 	//c0:fn Sym.GdkToplevelBeginResize
-	GdkToplevelBeginResize(a0 uintptr, a1 int32, a2 uintptr, a3 int32, a4 float64, a5 float64, a6 uint32)
+	GdkToplevelBeginResize(toplevel uintptr, edge int32, device uintptr, button int32, x float64, y float64, timestamp uint32)
 	//c0:fn Sym.GdkToplevelGetCapabilities
-	GdkToplevelGetCapabilities(a0 uintptr) uint32
+	GdkToplevelGetCapabilities(toplevel uintptr) uint32
 	//c0:fn Sym.GdkToplevelGetState
-	GdkToplevelGetState(a0 uintptr) uint32
+	GdkToplevelGetState(toplevel uintptr) uint32
 	//c0:fn Sym.GdkToplevelLower
-	GdkToplevelLower(a0 uintptr) int32
+	GdkToplevelLower(toplevel uintptr) int32
 	//c0:fn Sym.GdkToplevelShowWindowMenu
-	GdkToplevelShowWindowMenu(a0 uintptr, a1 uintptr) int32
+	GdkToplevelShowWindowMenu(toplevel uintptr, event uintptr) int32
 	//c0:fn Sym.GdkWaylandDeviceGetWlPointer
-	GdkWaylandDeviceGetWlPointer(a0 uintptr) uintptr
+	GdkWaylandDeviceGetWlPointer(device uintptr) uintptr
 	//c0:fn Sym.GdkWaylandDisplayGetType
 	GdkWaylandDisplayGetType() uintptr
 	//c0:fn Sym.GdkWaylandDisplayGetWlDisplay
-	GdkWaylandDisplayGetWlDisplay(a0 uintptr) uintptr
+	GdkWaylandDisplayGetWlDisplay(display uintptr) uintptr
 	//c0:fn Sym.GdkWaylandMonitorGetType
 	GdkWaylandMonitorGetType() uintptr
 	//c0:fn Sym.GdkWaylandMonitorGetWlOutput
-	GdkWaylandMonitorGetWlOutput(a0 uintptr) uintptr
+	GdkWaylandMonitorGetWlOutput(monitor uintptr) uintptr
 	//c0:fn Sym.GdkWaylandSurfaceGetType
 	GdkWaylandSurfaceGetType() uintptr
 	//c0:fn Sym.GdkWaylandSurfaceGetWlSurface
-	GdkWaylandSurfaceGetWlSurface(a0 uintptr) uintptr
+	GdkWaylandSurfaceGetWlSurface(surface uintptr) uintptr
 	//c0:fn Sym.GdkWaylandToplevelExportHandle
-	GdkWaylandToplevelExportHandle(toplevel uintptr, callback uintptr, data uintptr, destroy uintptr) int32
+	GdkWaylandToplevelExportHandle(toplevel uintptr, callback uintptr, userData uintptr, destroyFunc uintptr) int32
 	//c0:fn Sym.GdkWaylandToplevelSetApplicationId
-	GdkWaylandToplevelSetApplicationId(a0 uintptr, a1 *byte)
+	GdkWaylandToplevelSetApplicationId(toplevel uintptr, applicationId *byte)
 	//c0:fn Sym.GdkX11DisplayErrorTrapPop
 	GdkX11DisplayErrorTrapPop(display uintptr) int32
 	//c0:fn Sym.GdkX11DisplayErrorTrapPush
@@ -358,19 +358,19 @@ type gdkCalls interface {
 	//c0:fn Sym.GdkX11MonitorGetType
 	GdkX11MonitorGetType() uintptr
 	//c0:fn Sym.GdkX11MonitorGetWorkarea
-	GdkX11MonitorGetWorkarea(a0 uintptr, a1 unsafe.Pointer)
+	GdkX11MonitorGetWorkarea(monitor uintptr, workarea unsafe.Pointer)
 	//c0:fn Sym.GdkX11ScreenGetCurrentDesktop
 	GdkX11ScreenGetCurrentDesktop(screen uintptr) uint32
 	//c0:fn Sym.GdkX11ScreenSupportsNetWmHint
-	GdkX11ScreenSupportsNetWmHint(screen uintptr, property *byte) int32
+	GdkX11ScreenSupportsNetWmHint(screen uintptr, propertyName *byte) int32
 	//c0:fn Sym.GdkX11SurfaceGetXid
 	GdkX11SurfaceGetXid(surface uintptr) uintptr
 	//c0:fn Sym.GdkX11SurfaceLookupForDisplay
-	GdkX11SurfaceLookupForDisplay(display uintptr, xid uintptr) uintptr
+	GdkX11SurfaceLookupForDisplay(display uintptr, window uintptr) uintptr
 	//c0:fn Sym.GdkX11SurfaceMoveToDesktop
 	GdkX11SurfaceMoveToDesktop(surface uintptr, desktop uint32)
 	//c0:fn Sym.GdkX11SurfaceSetSkipTaskbarHint
-	GdkX11SurfaceSetSkipTaskbarHint(surface uintptr, skip int32)
+	GdkX11SurfaceSetSkipTaskbarHint(surface uintptr, skipsTaskbar int32)
 }
 
 // gdkGetters are leaves: GDK's events, colors, rectangles, key values, textures, surfaces' scale and size and monitors' geometry are read without a round trip to the display server.
@@ -378,67 +378,67 @@ type gdkCalls interface {
 //c0:c noreenter
 type gdkGetters interface {
 	//c0:fn Sym.GdkButtonEventGetButton
-	GdkButtonEventGetButton(a0 uintptr) uint32
+	GdkButtonEventGetButton(event uintptr) uint32
 	//c0:fn Sym.GdkEventGetAxis
-	GdkEventGetAxis(a0 uintptr, a1 int32, a2 *float64) int32
+	GdkEventGetAxis(event uintptr, axisUse int32, value *float64) int32
 	//c0:fn Sym.GdkEventGetDevice
-	GdkEventGetDevice(a0 uintptr) uintptr
+	GdkEventGetDevice(event uintptr) uintptr
 	//c0:fn Sym.GdkEventGetDeviceTool
-	GdkEventGetDeviceTool(a0 uintptr) uintptr
+	GdkEventGetDeviceTool(event uintptr) uintptr
 	//c0:fn Sym.GdkEventGetEventSequence
-	GdkEventGetEventSequence(a0 uintptr) uintptr
+	GdkEventGetEventSequence(event uintptr) uintptr
 	//c0:fn Sym.GdkEventGetEventType
-	GdkEventGetEventType(a0 uintptr) int32
+	GdkEventGetEventType(event uintptr) int32
 	//c0:fn Sym.GdkEventGetHistory
-	GdkEventGetHistory(a0 uintptr, a1 *uint32) uintptr
+	GdkEventGetHistory(event uintptr, outNCoords *uint32) uintptr
 	//c0:fn Sym.GdkEventGetModifierState
-	GdkEventGetModifierState(a0 uintptr) uint32
+	GdkEventGetModifierState(event uintptr) uint32
 	//c0:fn Sym.GdkEventGetPosition
-	GdkEventGetPosition(a0 uintptr, a1 *float64, a2 *float64) int32
+	GdkEventGetPosition(event uintptr, x *float64, y *float64) int32
 	//c0:fn Sym.GdkEventGetSurface
-	GdkEventGetSurface(a0 uintptr) uintptr
+	GdkEventGetSurface(event uintptr) uintptr
 	//c0:fn Sym.GdkEventGetTime
-	GdkEventGetTime(a0 uintptr) uint32
+	GdkEventGetTime(event uintptr) uint32
 	//c0:fn Sym.GdkEventRef
-	GdkEventRef(a0 uintptr) uintptr
+	GdkEventRef(event uintptr) uintptr
 	//c0:fn Sym.GdkEventUnref
-	GdkEventUnref(a0 uintptr)
+	GdkEventUnref(event uintptr)
 	//c0:fn Sym.GdkKeyEventGetKeycode
-	GdkKeyEventGetKeycode(a0 uintptr) uint32
+	GdkKeyEventGetKeycode(event uintptr) uint32
 	//c0:fn Sym.GdkKeyEventGetLayout
-	GdkKeyEventGetLayout(a0 uintptr) uint32
+	GdkKeyEventGetLayout(event uintptr) uint32
 	//c0:fn Sym.GdkKeyvalToUnicode
-	GdkKeyvalToUnicode(a0 uint32) uint32
+	GdkKeyvalToUnicode(keyval uint32) uint32
 	//c0:fn Sym.GdkMemoryTextureNew
-	GdkMemoryTextureNew(w int32, h int32, format int32, bytes uintptr, stride uintptr) uintptr
+	GdkMemoryTextureNew(width int32, height int32, format int32, bytes uintptr, stride uintptr) uintptr
 	//c0:fn Sym.GdkMonitorGetConnector
-	GdkMonitorGetConnector(a0 uintptr) uintptr
+	GdkMonitorGetConnector(monitor uintptr) uintptr
 	//c0:fn Sym.GdkMonitorGetGeometry
-	GdkMonitorGetGeometry(a0 uintptr, a1 unsafe.Pointer)
+	GdkMonitorGetGeometry(monitor uintptr, geometry unsafe.Pointer)
 	//c0:fn Sym.GdkMonitorGetRefreshRate
-	GdkMonitorGetRefreshRate(a0 uintptr) int32
+	GdkMonitorGetRefreshRate(monitor uintptr) int32
 	//c0:fn Sym.GdkMonitorGetScale
-	GdkMonitorGetScale(a0 uintptr) float64
+	GdkMonitorGetScale(monitor uintptr) float64
 	//c0:fn Sym.GdkMonitorGetScaleFactor
-	GdkMonitorGetScaleFactor(a0 uintptr) int32
+	GdkMonitorGetScaleFactor(monitor uintptr) int32
 	//c0:fn Sym.GdkScrollEventGetDeltas
-	GdkScrollEventGetDeltas(a0 uintptr, a1 *float64, a2 *float64)
+	GdkScrollEventGetDeltas(event uintptr, deltaX *float64, deltaY *float64)
 	//c0:fn Sym.GdkScrollEventGetDirection
-	GdkScrollEventGetDirection(a0 uintptr) int32
+	GdkScrollEventGetDirection(event uintptr) int32
 	//c0:fn Sym.GdkScrollEventGetUnit
-	GdkScrollEventGetUnit(a0 uintptr) int32
+	GdkScrollEventGetUnit(event uintptr) int32
 	//c0:fn Sym.GdkSurfaceGetHeight
-	GdkSurfaceGetHeight(a0 uintptr) int32
+	GdkSurfaceGetHeight(surface uintptr) int32
 	//c0:fn Sym.GdkSurfaceGetScale
-	GdkSurfaceGetScale(a0 uintptr) float64
+	GdkSurfaceGetScale(surface uintptr) float64
 	//c0:fn Sym.GdkSurfaceGetWidth
-	GdkSurfaceGetWidth(a0 uintptr) int32
+	GdkSurfaceGetWidth(surface uintptr) int32
 	//c0:fn Sym.GdkTextureGetHeight
-	GdkTextureGetHeight(a0 uintptr) int32
+	GdkTextureGetHeight(texture uintptr) int32
 	//c0:fn Sym.GdkTextureGetType
 	GdkTextureGetType() uintptr
 	//c0:fn Sym.GdkTextureGetWidth
-	GdkTextureGetWidth(a0 uintptr) int32
+	GdkTextureGetWidth(texture uintptr) int32
 	//c0:fn Sym.GdkTouchpadEventGetGesturePhase
-	GdkTouchpadEventGetGesturePhase(a0 uintptr) int32
+	GdkTouchpadEventGetGesturePhase(event uintptr) int32
 }

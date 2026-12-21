@@ -30,15 +30,15 @@ type fontconfigLeaves interface {
 	//c0:fn Sym.FcConfigAppFontAddFile
 	FcConfigAppFontAddFile(config uintptr, file *byte) int32
 	//c0:fn Sym.FcConfigSubstitute
-	FcConfigSubstitute(config uintptr, pattern uintptr, kind int32) int32
+	FcConfigSubstitute(config uintptr, p uintptr, kind int32) int32
 	//c0:fn Sym.FcDefaultSubstitute
 	FcDefaultSubstitute(pattern uintptr)
 	//c0:fn Sym.FcFontList
-	FcFontList(config uintptr, pattern uintptr, os uintptr) unsafe.Pointer
+	FcFontList(config uintptr, p uintptr, os uintptr) unsafe.Pointer
 	//c0:fn Sym.FcFontMatch
-	FcFontMatch(config uintptr, pattern uintptr, result *int32) uintptr
+	FcFontMatch(config uintptr, p uintptr, result *int32) uintptr
 	//c0:fn Sym.FcFontSetDestroy
-	FcFontSetDestroy(fs unsafe.Pointer)
+	FcFontSetDestroy(s unsafe.Pointer)
 	//c0:fn Sym.FcGetVersion
 	FcGetVersion() int32
 	//c0:fn Sym.FcNameParse
@@ -52,9 +52,9 @@ type fontconfigLeaves interface {
 	//c0:fn Sym.FcPatternCreate
 	FcPatternCreate() uintptr
 	//c0:fn Sym.FcPatternDestroy
-	FcPatternDestroy(pattern uintptr)
+	FcPatternDestroy(p uintptr)
 	//c0:fn Sym.FcPatternGetInteger
-	FcPatternGetInteger(pattern uintptr, object *byte, n int32, i *int32) int32
+	FcPatternGetInteger(p uintptr, object *byte, n int32, i *int32) int32
 	//c0:fn Sym.FcPatternGetString
-	FcPatternGetString(pattern uintptr, object *byte, n int32, s *uintptr) int32
+	FcPatternGetString(p uintptr, object *byte, n int32, s *uintptr) int32
 }

@@ -37,51 +37,51 @@ type atspiSymbols struct {
 //c0:c
 type atspiCalls interface {
 	//c0:fn Sym.AtspiAccessibleClearCache
-	AtspiAccessibleClearCache(a0 uintptr)
+	AtspiAccessibleClearCache(obj uintptr)
 	//c0:fn Sym.AtspiAccessibleGetAttributes
-	AtspiAccessibleGetAttributes(a0 uintptr, a1 *uintptr) uintptr
+	AtspiAccessibleGetAttributes(obj uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.AtspiAccessibleGetChildAtIndex
-	AtspiAccessibleGetChildAtIndex(a0 uintptr, a1 int32, a2 *uintptr) uintptr
+	AtspiAccessibleGetChildAtIndex(obj uintptr, childIndex int32, errorArg *uintptr) uintptr
 	//c0:fn Sym.AtspiAccessibleGetChildCount
-	AtspiAccessibleGetChildCount(a0 uintptr, a1 *uintptr) int32
+	AtspiAccessibleGetChildCount(obj uintptr, errorArg *uintptr) int32
 	//c0:fn Sym.AtspiAccessibleGetDescription
-	AtspiAccessibleGetDescription(a0 uintptr, a1 *uintptr) uintptr
+	AtspiAccessibleGetDescription(obj uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.AtspiAccessibleGetName
-	AtspiAccessibleGetName(a0 uintptr, a1 *uintptr) uintptr
+	AtspiAccessibleGetName(obj uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.AtspiAccessibleGetRelationSet
-	AtspiAccessibleGetRelationSet(a0 uintptr, a1 *uintptr) unsafe.Pointer
+	AtspiAccessibleGetRelationSet(obj uintptr, errorArg *uintptr) unsafe.Pointer
 	//c0:fn Sym.AtspiAccessibleGetRoleName
-	AtspiAccessibleGetRoleName(a0 uintptr, a1 *uintptr) uintptr
+	AtspiAccessibleGetRoleName(obj uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.AtspiAccessibleGetStateSet
-	AtspiAccessibleGetStateSet(a0 uintptr) uintptr
+	AtspiAccessibleGetStateSet(obj uintptr) uintptr
 	//c0:fn Sym.AtspiAccessibleGetTextIface
-	AtspiAccessibleGetTextIface(a0 uintptr) uintptr
+	AtspiAccessibleGetTextIface(obj uintptr) uintptr
 	//c0:fn Sym.AtspiComponentGetExtents
-	AtspiComponentGetExtents(a0 uintptr, a1 int32, a2 *uintptr) unsafe.Pointer
+	AtspiComponentGetExtents(obj uintptr, ctype int32, errorArg *uintptr) unsafe.Pointer
 	//c0:fn Sym.AtspiGetDesktop
-	AtspiGetDesktop(a0 int32) uintptr
+	AtspiGetDesktop(i int32) uintptr
 	//c0:fn Sym.AtspiInit
 	AtspiInit() int32
 	//c0:fn Sym.AtspiRelationGetNTargets
-	AtspiRelationGetNTargets(a0 uintptr) int32
+	AtspiRelationGetNTargets(obj uintptr) int32
 	//c0:fn Sym.AtspiRelationGetRelationType
-	AtspiRelationGetRelationType(a0 uintptr) int32
+	AtspiRelationGetRelationType(obj uintptr) int32
 	//c0:fn Sym.AtspiRelationGetTarget
-	AtspiRelationGetTarget(a0 uintptr, a1 int32) uintptr
+	AtspiRelationGetTarget(obj uintptr, i int32) uintptr
 	//c0:fn Sym.AtspiStateSetContains
-	AtspiStateSetContains(a0 uintptr, a1 int32) int32
+	AtspiStateSetContains(set uintptr, state int32) int32
 	//c0:fn Sym.AtspiTextGetCaretOffset
-	AtspiTextGetCaretOffset(a0 uintptr, a1 *uintptr) int32
+	AtspiTextGetCaretOffset(obj uintptr, errorArg *uintptr) int32
 	//c0:fn Sym.AtspiTextGetCharacterCount
-	AtspiTextGetCharacterCount(a0 uintptr, a1 *uintptr) int32
+	AtspiTextGetCharacterCount(obj uintptr, errorArg *uintptr) int32
 	//c0:fn Sym.AtspiTextGetNSelections
-	AtspiTextGetNSelections(a0 uintptr, a1 *uintptr) int32
+	AtspiTextGetNSelections(obj uintptr, errorArg *uintptr) int32
 	//c0:fn Sym.AtspiTextGetRangeExtents
-	AtspiTextGetRangeExtents(a0 uintptr, a1 int32, a2 int32, a3 int32, a4 *uintptr) *[4]int32
+	AtspiTextGetRangeExtents(obj uintptr, startOffset int32, endOffset int32, typ int32, errorArg *uintptr) *[4]int32
 	//c0:fn Sym.AtspiTextGetSelection
-	AtspiTextGetSelection(a0 uintptr, a1 int32, a2 *uintptr) *[2]int32
+	AtspiTextGetSelection(obj uintptr, selectionNum int32, errorArg *uintptr) *[2]int32
 	//c0:fn Sym.AtspiTextGetStringAtOffset
-	AtspiTextGetStringAtOffset(a0 uintptr, a1 int32, a2 int32, a3 *uintptr) unsafe.Pointer
+	AtspiTextGetStringAtOffset(obj uintptr, offset int32, granularity int32, errorArg *uintptr) unsafe.Pointer
 	//c0:fn Sym.AtspiTextGetText
-	AtspiTextGetText(a0 uintptr, a1 int32, a2 int32, a3 *uintptr) uintptr
+	AtspiTextGetText(obj uintptr, startOffset int32, endOffset int32, errorArg *uintptr) uintptr
 }

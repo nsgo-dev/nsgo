@@ -131,7 +131,7 @@ type pangoLeaves interface {
 	//c0:fn Sym.HbFontGetFace
 	HbFontGetFace(font uintptr) uintptr
 	//c0:fn Sym.HbOtColorGlyphGetLayers
-	HbOtColorGlyphGetLayers(face uintptr, glyph uint32, start uint32, count *uint32, layers uintptr) uint32
+	HbOtColorGlyphGetLayers(face uintptr, glyph uint32, startOffset uint32, layerCount *uint32, layers uintptr) uint32
 	//c0:fn Sym.HbOtColorGlyphHasPaint
 	HbOtColorGlyphHasPaint(face uintptr, glyph uint32) int32
 	//c0:fn Sym.HbOtColorGlyphReferenceSvg
@@ -147,51 +147,51 @@ type pangoLeaves interface {
 	//c0:fn Sym.HbVersionString
 	HbVersionString() uintptr
 	//c0:fn Sym.PangoAttrAllowBreaksNew
-	PangoAttrAllowBreaksNew(a0 int32) uintptr
+	PangoAttrAllowBreaksNew(allowBreaks int32) uintptr
 	//c0:fn Sym.PangoAttrFamilyNew
-	PangoAttrFamilyNew(a0 *byte) uintptr
+	PangoAttrFamilyNew(family *byte) uintptr
 	//c0:fn Sym.PangoAttrFontDescNew
-	PangoAttrFontDescNew(a0 uintptr) uintptr
+	PangoAttrFontDescNew(desc uintptr) uintptr
 	//c0:fn Sym.PangoAttrFontFeaturesNew
-	PangoAttrFontFeaturesNew(a0 *byte) uintptr
+	PangoAttrFontFeaturesNew(features *byte) uintptr
 	//c0:fn Sym.PangoAttrForegroundAlphaNew
-	PangoAttrForegroundAlphaNew(a0 uint16) uintptr
+	PangoAttrForegroundAlphaNew(alpha uint16) uintptr
 	//c0:fn Sym.PangoAttrForegroundNew
-	PangoAttrForegroundNew(a0 uint16, a1 uint16, a2 uint16) uintptr
+	PangoAttrForegroundNew(red uint16, green uint16, blue uint16) uintptr
 	//c0:fn Sym.PangoAttrLanguageNew
-	PangoAttrLanguageNew(a0 uintptr) uintptr
+	PangoAttrLanguageNew(language uintptr) uintptr
 	//c0:fn Sym.PangoAttrLetterSpacingNew
-	PangoAttrLetterSpacingNew(a0 int32) uintptr
+	PangoAttrLetterSpacingNew(letterSpacing int32) uintptr
 	//c0:fn Sym.PangoAttrLineHeightNew
-	PangoAttrLineHeightNew(a0 int32) uintptr
+	PangoAttrLineHeightNew(factor int32) uintptr
 	//c0:fn Sym.PangoAttrLineHeightNewAbsolute
-	PangoAttrLineHeightNewAbsolute(a0 int32) uintptr
+	PangoAttrLineHeightNewAbsolute(height int32) uintptr
 	//c0:fn Sym.PangoAttrListInsert
-	PangoAttrListInsert(a0 uintptr, a1 uintptr)
+	PangoAttrListInsert(list uintptr, attr uintptr)
 	//c0:fn Sym.PangoAttrListNew
 	PangoAttrListNew() uintptr
 	//c0:fn Sym.PangoAttrListUnref
-	PangoAttrListUnref(a0 uintptr)
+	PangoAttrListUnref(list uintptr)
 	//c0:fn Sym.PangoAttrRiseNew
-	PangoAttrRiseNew(a0 int32) uintptr
+	PangoAttrRiseNew(rise int32) uintptr
 	//c0:fn Sym.PangoAttrShapeNew
-	PangoAttrShapeNew(a0 unsafe.Pointer, a1 unsafe.Pointer) uintptr
+	PangoAttrShapeNew(inkRect unsafe.Pointer, logicalRect unsafe.Pointer) uintptr
 	//c0:fn Sym.PangoAttrSizeNewAbsolute
-	PangoAttrSizeNewAbsolute(a0 int32) uintptr
+	PangoAttrSizeNewAbsolute(size int32) uintptr
 	//c0:fn Sym.PangoAttrStrikethroughColorNew
-	PangoAttrStrikethroughColorNew(a0 uint16, a1 uint16, a2 uint16) uintptr
+	PangoAttrStrikethroughColorNew(red uint16, green uint16, blue uint16) uintptr
 	//c0:fn Sym.PangoAttrStrikethroughNew
-	PangoAttrStrikethroughNew(a0 int32) uintptr
+	PangoAttrStrikethroughNew(strikethrough int32) uintptr
 	//c0:fn Sym.PangoAttrStyleNew
-	PangoAttrStyleNew(a0 int32) uintptr
+	PangoAttrStyleNew(style int32) uintptr
 	//c0:fn Sym.PangoAttrUnderlineNew
-	PangoAttrUnderlineNew(a0 int32) uintptr
+	PangoAttrUnderlineNew(underline int32) uintptr
 	//c0:fn Sym.PangoAttrWeightNew
-	PangoAttrWeightNew(a0 int32) uintptr
+	PangoAttrWeightNew(weight int32) uintptr
 	//c0:fn Sym.PangoCairoContextSetFontOptions
 	PangoCairoContextSetFontOptions(context uintptr, options uintptr)
 	//c0:fn Sym.PangoCairoCreateLayout
-	PangoCairoCreateLayout(a0 uintptr) uintptr
+	PangoCairoCreateLayout(cr uintptr) uintptr
 	//c0:fn Sym.PangoCairoFontMapGetDefault
 	PangoCairoFontMapGetDefault() uintptr
 	//c0:fn Sym.PangoCairoFontMapNew
@@ -201,13 +201,13 @@ type pangoLeaves interface {
 	//c0:fn Sym.PangoCairoLayoutPath
 	PangoCairoLayoutPath(cr uintptr, layout uintptr)
 	//c0:fn Sym.PangoCairoShowGlyphItem
-	PangoCairoShowGlyphItem(a0 uintptr, a1 uintptr, a2 uintptr)
+	PangoCairoShowGlyphItem(cr uintptr, text uintptr, glyphItem uintptr)
 	//c0:fn Sym.PangoCairoShowLayout
-	PangoCairoShowLayout(a0 uintptr, a1 uintptr)
+	PangoCairoShowLayout(cr uintptr, layout uintptr)
 	//c0:fn Sym.PangoCairoUpdateContext
-	PangoCairoUpdateContext(a0 uintptr, a1 uintptr)
+	PangoCairoUpdateContext(cr uintptr, context uintptr)
 	//c0:fn Sym.PangoCairoUpdateLayout
-	PangoCairoUpdateLayout(a0 uintptr, a1 uintptr)
+	PangoCairoUpdateLayout(cr uintptr, layout uintptr)
 	//c0:fn Sym.PangoContextGetBaseDir
 	PangoContextGetBaseDir(context uintptr) int32
 	//c0:fn Sym.PangoContextGetFontMap
@@ -215,137 +215,137 @@ type pangoLeaves interface {
 	//c0:fn Sym.PangoContextGetMetrics
 	PangoContextGetMetrics(context uintptr, desc uintptr, language uintptr) uintptr
 	//c0:fn Sym.PangoContextSetBaseDir
-	PangoContextSetBaseDir(a0 uintptr, a1 int32)
+	PangoContextSetBaseDir(context uintptr, direction int32)
 	//c0:fn Sym.PangoContextSetRoundGlyphPositions
-	PangoContextSetRoundGlyphPositions(a0 uintptr, a1 int32)
+	PangoContextSetRoundGlyphPositions(context uintptr, roundPositions int32)
 	//c0:fn Sym.PangoFcFontMapConfigChanged
-	PangoFcFontMapConfigChanged(fontMap uintptr)
+	PangoFcFontMapConfigChanged(fcfontmap uintptr)
 	//c0:fn Sym.PangoFontDescribeWithAbsoluteSize
-	PangoFontDescribeWithAbsoluteSize(a0 uintptr) uintptr
+	PangoFontDescribeWithAbsoluteSize(font uintptr) uintptr
 	//c0:fn Sym.PangoFontDescriptionFree
-	PangoFontDescriptionFree(a0 uintptr)
+	PangoFontDescriptionFree(desc uintptr)
 	//c0:fn Sym.PangoFontDescriptionFromString
-	PangoFontDescriptionFromString(a0 *byte) uintptr
+	PangoFontDescriptionFromString(str *byte) uintptr
 	//c0:fn Sym.PangoFontDescriptionGetFamily
-	PangoFontDescriptionGetFamily(a0 uintptr) uintptr
+	PangoFontDescriptionGetFamily(desc uintptr) uintptr
 	//c0:fn Sym.PangoFontDescriptionNew
 	PangoFontDescriptionNew() uintptr
 	//c0:fn Sym.PangoFontDescriptionSetAbsoluteSize
-	PangoFontDescriptionSetAbsoluteSize(a0 uintptr, a1 float64)
+	PangoFontDescriptionSetAbsoluteSize(desc uintptr, size float64)
 	//c0:fn Sym.PangoFontDescriptionSetFamily
-	PangoFontDescriptionSetFamily(a0 uintptr, a1 *byte)
+	PangoFontDescriptionSetFamily(desc uintptr, family *byte)
 	//c0:fn Sym.PangoFontDescriptionSetStyle
-	PangoFontDescriptionSetStyle(a0 uintptr, a1 int32)
+	PangoFontDescriptionSetStyle(desc uintptr, style int32)
 	//c0:fn Sym.PangoFontDescriptionSetVariations
-	PangoFontDescriptionSetVariations(a0 uintptr, a1 *byte)
+	PangoFontDescriptionSetVariations(desc uintptr, variations *byte)
 	//c0:fn Sym.PangoFontDescriptionSetWeight
-	PangoFontDescriptionSetWeight(a0 uintptr, a1 int32)
+	PangoFontDescriptionSetWeight(desc uintptr, weight int32)
 	//c0:fn Sym.PangoFontDescriptionToString
-	PangoFontDescriptionToString(a0 uintptr) uintptr
+	PangoFontDescriptionToString(desc uintptr) uintptr
 	//c0:fn Sym.PangoFontGetFontMap
-	PangoFontGetFontMap(a0 uintptr) uintptr
+	PangoFontGetFontMap(font uintptr) uintptr
 	//c0:fn Sym.PangoFontGetHbFont
 	PangoFontGetHbFont(font uintptr) uintptr
 	//c0:fn Sym.PangoFontGetMetrics
 	PangoFontGetMetrics(font uintptr, language uintptr) uintptr
 	//c0:fn Sym.PangoFontMapCreateContext
-	PangoFontMapCreateContext(a0 uintptr) uintptr
+	PangoFontMapCreateContext(fontmap uintptr) uintptr
 	//c0:fn Sym.PangoFontMapLoadFont
-	PangoFontMapLoadFont(a0 uintptr, a1 uintptr, a2 uintptr) uintptr
+	PangoFontMapLoadFont(fontmap uintptr, context uintptr, desc uintptr) uintptr
 	//c0:fn Sym.PangoFontMapReloadFont
-	PangoFontMapReloadFont(a0 uintptr, a1 uintptr, a2 float64, a3 uintptr, a4 uintptr) uintptr
+	PangoFontMapReloadFont(fontmap uintptr, font uintptr, scale float64, context uintptr, variations uintptr) uintptr
 	//c0:fn Sym.PangoFontMetricsGetDescent
-	PangoFontMetricsGetDescent(a0 uintptr) int32
+	PangoFontMetricsGetDescent(metrics uintptr) int32
 	//c0:fn Sym.PangoFontMetricsGetStrikethroughPosition
-	PangoFontMetricsGetStrikethroughPosition(a0 uintptr) int32
+	PangoFontMetricsGetStrikethroughPosition(metrics uintptr) int32
 	//c0:fn Sym.PangoFontMetricsGetStrikethroughThickness
-	PangoFontMetricsGetStrikethroughThickness(a0 uintptr) int32
+	PangoFontMetricsGetStrikethroughThickness(metrics uintptr) int32
 	//c0:fn Sym.PangoFontMetricsGetUnderlinePosition
-	PangoFontMetricsGetUnderlinePosition(a0 uintptr) int32
+	PangoFontMetricsGetUnderlinePosition(metrics uintptr) int32
 	//c0:fn Sym.PangoFontMetricsGetUnderlineThickness
-	PangoFontMetricsGetUnderlineThickness(a0 uintptr) int32
+	PangoFontMetricsGetUnderlineThickness(metrics uintptr) int32
 	//c0:fn Sym.PangoFontMetricsUnref
-	PangoFontMetricsUnref(a0 uintptr)
+	PangoFontMetricsUnref(metrics uintptr)
 	//c0:fn Sym.PangoGlyphStringFree
-	PangoGlyphStringFree(a0 uintptr)
+	PangoGlyphStringFree(stringArg uintptr)
 	//c0:fn Sym.PangoGlyphStringNew
 	PangoGlyphStringNew() uintptr
 	//c0:fn Sym.PangoGlyphStringSetSize
-	PangoGlyphStringSetSize(a0 uintptr, a1 int32)
+	PangoGlyphStringSetSize(stringArg uintptr, newLen int32)
 	//c0:fn Sym.PangoItemGetCharOffset
-	PangoItemGetCharOffset(a0 unsafe.Pointer) int32
+	PangoItemGetCharOffset(item unsafe.Pointer) int32
 	//c0:fn Sym.PangoLanguageFromString
-	PangoLanguageFromString(a0 *byte) uintptr
+	PangoLanguageFromString(language *byte) uintptr
 	//c0:fn Sym.PangoLayoutContextChanged
-	PangoLayoutContextChanged(a0 uintptr)
+	PangoLayoutContextChanged(layout uintptr)
 	//c0:fn Sym.PangoLayoutGetBaseline
-	PangoLayoutGetBaseline(a0 uintptr) int32
+	PangoLayoutGetBaseline(layout uintptr) int32
 	//c0:fn Sym.PangoLayoutGetContext
-	PangoLayoutGetContext(a0 uintptr) uintptr
+	PangoLayoutGetContext(layout uintptr) uintptr
 	//c0:fn Sym.PangoLayoutGetExtents
-	PangoLayoutGetExtents(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer)
+	PangoLayoutGetExtents(layout uintptr, inkRect unsafe.Pointer, logicalRect unsafe.Pointer)
 	//c0:fn Sym.PangoLayoutGetIter
-	PangoLayoutGetIter(a0 uintptr) uintptr
+	PangoLayoutGetIter(layout uintptr) uintptr
 	//c0:fn Sym.PangoLayoutGetLineCount
-	PangoLayoutGetLineCount(a0 uintptr) int32
+	PangoLayoutGetLineCount(layout uintptr) int32
 	//c0:fn Sym.PangoLayoutGetSize
-	PangoLayoutGetSize(a0 uintptr, a1 *int32, a2 *int32)
+	PangoLayoutGetSize(layout uintptr, width *int32, height *int32)
 	//c0:fn Sym.PangoLayoutGetText
-	PangoLayoutGetText(a0 uintptr) uintptr
+	PangoLayoutGetText(layout uintptr) uintptr
 	//c0:fn Sym.PangoLayoutIndexToPos
-	PangoLayoutIndexToPos(a0 uintptr, a1 int32, a2 unsafe.Pointer)
+	PangoLayoutIndexToPos(layout uintptr, index int32, pos unsafe.Pointer)
 	//c0:fn Sym.PangoLayoutIterFree
-	PangoLayoutIterFree(a0 uintptr)
+	PangoLayoutIterFree(iter uintptr)
 	//c0:fn Sym.PangoLayoutIterGetBaseline
-	PangoLayoutIterGetBaseline(a0 uintptr) int32
+	PangoLayoutIterGetBaseline(iter uintptr) int32
 	//c0:fn Sym.PangoLayoutIterGetClusterExtents
-	PangoLayoutIterGetClusterExtents(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer)
+	PangoLayoutIterGetClusterExtents(iter uintptr, inkRect unsafe.Pointer, logicalRect unsafe.Pointer)
 	//c0:fn Sym.PangoLayoutIterGetIndex
-	PangoLayoutIterGetIndex(a0 uintptr) int32
+	PangoLayoutIterGetIndex(iter uintptr) int32
 	//c0:fn Sym.PangoLayoutIterGetLineExtents
-	PangoLayoutIterGetLineExtents(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer)
+	PangoLayoutIterGetLineExtents(iter uintptr, inkRect unsafe.Pointer, logicalRect unsafe.Pointer)
 	//c0:fn Sym.PangoLayoutIterGetLineReadonly
-	PangoLayoutIterGetLineReadonly(a0 uintptr) uintptr
+	PangoLayoutIterGetLineReadonly(iter uintptr) uintptr
 	//c0:fn Sym.PangoLayoutIterGetRunBaseline
-	PangoLayoutIterGetRunBaseline(a0 uintptr) int32
+	PangoLayoutIterGetRunBaseline(iter uintptr) int32
 	//c0:fn Sym.PangoLayoutIterGetRunExtents
-	PangoLayoutIterGetRunExtents(a0 uintptr, a1 unsafe.Pointer, a2 unsafe.Pointer)
+	PangoLayoutIterGetRunExtents(iter uintptr, inkRect unsafe.Pointer, logicalRect unsafe.Pointer)
 	//c0:fn Sym.PangoLayoutIterGetRunReadonly
-	PangoLayoutIterGetRunReadonly(a0 uintptr) uintptr
+	PangoLayoutIterGetRunReadonly(iter uintptr) uintptr
 	//c0:fn Sym.PangoLayoutIterNextCluster
-	PangoLayoutIterNextCluster(a0 uintptr) int32
+	PangoLayoutIterNextCluster(iter uintptr) int32
 	//c0:fn Sym.PangoLayoutIterNextLine
-	PangoLayoutIterNextLine(a0 uintptr) int32
+	PangoLayoutIterNextLine(iter uintptr) int32
 	//c0:fn Sym.PangoLayoutIterNextRun
-	PangoLayoutIterNextRun(a0 uintptr) int32
+	PangoLayoutIterNextRun(iter uintptr) int32
 	//c0:fn Sym.PangoLayoutLineGetXRanges
-	PangoLayoutLineGetXRanges(a0 uintptr, a1 int32, a2 int32, a3 *uintptr, a4 *int32)
+	PangoLayoutLineGetXRanges(line uintptr, startIndex int32, endIndex int32, ranges *uintptr, nRanges *int32)
 	//c0:fn Sym.PangoLayoutNew
-	PangoLayoutNew(a0 uintptr) uintptr
+	PangoLayoutNew(context uintptr) uintptr
 	//c0:fn Sym.PangoLayoutSetAlignment
-	PangoLayoutSetAlignment(a0 uintptr, a1 int32)
+	PangoLayoutSetAlignment(layout uintptr, alignment int32)
 	//c0:fn Sym.PangoLayoutSetAttributes
-	PangoLayoutSetAttributes(a0 uintptr, a1 uintptr)
+	PangoLayoutSetAttributes(layout uintptr, attrs uintptr)
 	//c0:fn Sym.PangoLayoutSetAutoDir
-	PangoLayoutSetAutoDir(a0 uintptr, a1 int32)
+	PangoLayoutSetAutoDir(layout uintptr, autoDir int32)
 	//c0:fn Sym.PangoLayoutSetEllipsize
-	PangoLayoutSetEllipsize(a0 uintptr, a1 int32)
+	PangoLayoutSetEllipsize(layout uintptr, ellipsize int32)
 	//c0:fn Sym.PangoLayoutSetFontDescription
-	PangoLayoutSetFontDescription(a0 uintptr, a1 uintptr)
+	PangoLayoutSetFontDescription(layout uintptr, desc uintptr)
 	//c0:fn Sym.PangoLayoutSetHeight
-	PangoLayoutSetHeight(a0 uintptr, a1 int32)
+	PangoLayoutSetHeight(layout uintptr, height int32)
 	//c0:fn Sym.PangoLayoutSetIndent
-	PangoLayoutSetIndent(a0 uintptr, a1 int32)
+	PangoLayoutSetIndent(layout uintptr, indent int32)
 	//c0:fn Sym.PangoLayoutSetJustify
-	PangoLayoutSetJustify(a0 uintptr, a1 int32)
+	PangoLayoutSetJustify(layout uintptr, justify int32)
 	//c0:fn Sym.PangoLayoutSetSpacing
-	PangoLayoutSetSpacing(a0 uintptr, a1 int32)
+	PangoLayoutSetSpacing(layout uintptr, spacing int32)
 	//c0:fn Sym.PangoLayoutSetText
-	PangoLayoutSetText(a0 uintptr, a1 *byte, a2 int32)
+	PangoLayoutSetText(layout uintptr, text *byte, length int32)
 	//c0:fn Sym.PangoLayoutSetWidth
-	PangoLayoutSetWidth(a0 uintptr, a1 int32)
+	PangoLayoutSetWidth(layout uintptr, width int32)
 	//c0:fn Sym.PangoLayoutSetWrap
-	PangoLayoutSetWrap(a0 uintptr, a1 int32)
+	PangoLayoutSetWrap(layout uintptr, wrap int32)
 	//c0:fn Sym.PangoLayoutXyToIndex
-	PangoLayoutXyToIndex(a0 uintptr, a1 int32, a2 int32, a3 *int32, a4 *int32) int32
+	PangoLayoutXyToIndex(layout uintptr, x int32, y int32, index *int32, trailing *int32) int32
 }

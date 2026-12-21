@@ -1538,8 +1538,8 @@ func formatEnumClone(e uintptr, out uintptr) uintptr {
 
 var formatEnumNextFn func(unsafe.Pointer, uintptr, unsafe.Pointer, *uint32) uintptr
 
-func formatEnumNext(e uintptr, celtArg uintptr, rgelt uintptr, pceltFetched uintptr) uintptr {
-	return formatEnumNextFn(ptr(e), celtArg, ptr(rgelt), (*uint32)(ptr(pceltFetched)))
+func formatEnumNext(e uintptr, celt uintptr, rgelt uintptr, pceltFetched uintptr) uintptr {
+	return formatEnumNextFn(ptr(e), celt, ptr(rgelt), (*uint32)(ptr(pceltFetched)))
 }
 
 var formatEnumQueryInterfaceFn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr
@@ -1562,8 +1562,8 @@ func formatEnumReset(e uintptr) uintptr {
 
 var formatEnumSkipFn func(unsafe.Pointer, uintptr) uintptr
 
-func formatEnumSkip(e uintptr, celtArg uintptr) uintptr {
-	return formatEnumSkipFn(ptr(e), celtArg)
+func formatEnumSkip(e uintptr, celt uintptr) uintptr {
+	return formatEnumSkipFn(ptr(e), celt)
 }
 
 var valueDataAddRefFn func(unsafe.Pointer) uintptr

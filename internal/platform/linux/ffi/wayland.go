@@ -24,13 +24,13 @@ type waylandSymbols struct {
 //c0:c
 type waylandCalls interface {
 	//c0:fn Sym.WlDisplayConnect
-	WlDisplayConnect(a0 *byte) uintptr
+	WlDisplayConnect(name *byte) uintptr
 	//c0:fn Sym.WlDisplayDisconnect
-	WlDisplayDisconnect(a0 uintptr)
+	WlDisplayDisconnect(display uintptr)
 	//c0:fn Sym.WlDisplayDispatchQueuePending
-	WlDisplayDispatchQueuePending(a0 uintptr, a1 uintptr) int32
+	WlDisplayDispatchQueuePending(display uintptr, queue uintptr) int32
 	//c0:fn Sym.WlDisplayRoundtripQueue
-	WlDisplayRoundtripQueue(a0 uintptr, a1 uintptr) int32
+	WlDisplayRoundtripQueue(display uintptr, queue uintptr) int32
 }
 
 // waylandLeaves are leaves: These send requests and manage proxies and queues without dispatching events, which would run listeners.
@@ -38,17 +38,17 @@ type waylandCalls interface {
 //c0:c noreenter
 type waylandLeaves interface {
 	//c0:fn Sym.WlDisplayCreateQueue
-	WlDisplayCreateQueue(a0 uintptr) uintptr
+	WlDisplayCreateQueue(display uintptr) uintptr
 	//c0:fn Sym.WlDisplayFlush
-	WlDisplayFlush(a0 uintptr) int32
+	WlDisplayFlush(display uintptr) int32
 	//c0:fn Sym.WlEventQueueDestroy
-	WlEventQueueDestroy(a0 uintptr)
+	WlEventQueueDestroy(queue uintptr)
 	//c0:fn Sym.WlProxyAddListener
-	WlProxyAddListener(a0 uintptr, a1 *uintptr, a2 uintptr) int32
+	WlProxyAddListener(proxy uintptr, implementation *uintptr, data uintptr) int32
 	//c0:fn Sym.WlProxyDestroy
-	WlProxyDestroy(a0 uintptr)
+	WlProxyDestroy(proxy uintptr)
 	//c0:fn Sym.WlProxyMarshalArrayFlags
-	WlProxyMarshalArrayFlags(a0 uintptr, a1 uint32, a2 unsafe.Pointer, a3 uint32, a4 uint32, a5 *uintptr) uintptr
+	WlProxyMarshalArrayFlags(proxy uintptr, opcode uint32, interfaceArg unsafe.Pointer, version uint32, flags uint32, args *uintptr) uintptr
 	//c0:fn Sym.WlProxySetQueue
-	WlProxySetQueue(a0 uintptr, a1 uintptr)
+	WlProxySetQueue(proxy uintptr, queue uintptr)
 }

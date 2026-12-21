@@ -16,9 +16,9 @@ type libcSymbols struct {
 //c0:c noreenter
 type libcLeaves interface {
 	//c0:fn Sym.NlLanginfo
-	NlLanginfo(a0 int32) uintptr
+	NlLanginfo(item int32) uintptr
 	//c0:fn Sym.Setlocale
-	Setlocale(a0 int32, a1 *byte) uintptr
+	Setlocale(category int32, locale *byte) uintptr
 	//c0:fn Sym.Statvfs
-	Statvfs(a0 *byte, a1 unsafe.Pointer) int32
+	Statvfs(file *byte, buf unsafe.Pointer) int32
 }

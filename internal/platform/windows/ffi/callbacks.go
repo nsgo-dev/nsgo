@@ -2254,7 +2254,7 @@ func FormatEnumClone(fn func(unsafe.Pointer, *unsafe.Pointer) uintptr) uintptr {
 }
 
 //c0:callback target=formatEnumNext
-type formatEnumNextCB func(e uintptr, celtArg uintptr, rgelt uintptr, pceltFetched uintptr) uintptr
+type formatEnumNextCB func(e uintptr, celt uintptr, rgelt uintptr, pceltFetched uintptr) uintptr
 
 // FormatEnumNext makes fn what its callback calls and returns the callback's address.
 func FormatEnumNext(fn func(unsafe.Pointer, uintptr, unsafe.Pointer, *uint32) uintptr) uintptr {
@@ -2290,7 +2290,7 @@ func FormatEnumReset(fn func(unsafe.Pointer) uintptr) uintptr {
 }
 
 //c0:callback target=formatEnumSkip
-type formatEnumSkipCB func(e uintptr, celtArg uintptr) uintptr
+type formatEnumSkipCB func(e uintptr, celt uintptr) uintptr
 
 // FormatEnumSkip makes fn what its callback calls and returns the callback's address.
 func FormatEnumSkip(fn func(unsafe.Pointer, uintptr) uintptr) uintptr {

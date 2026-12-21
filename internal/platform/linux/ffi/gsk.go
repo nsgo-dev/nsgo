@@ -43,13 +43,13 @@ type gskSymbols struct {
 type gskCalls interface {
 	// gsk_render_replay_filter_node calls the replay's font filter, which can be Go's (editorFont).
 	//c0:fn Sym.GskRenderReplayFilterNode
-	GskRenderReplayFilterNode(a0 uintptr, a1 uintptr) uintptr
+	GskRenderReplayFilterNode(self uintptr, node uintptr) uintptr
 	//c0:fn Sym.GskCairoRendererNew
 	GskCairoRendererNew() uintptr
 	//c0:fn Sym.GskRendererRealizeForDisplay
-	GskRendererRealizeForDisplay(renderer uintptr, display uintptr, err *uintptr) int32
+	GskRendererRealizeForDisplay(renderer uintptr, display uintptr, errorArg *uintptr) int32
 	//c0:fn Sym.GskRendererRenderTexture
-	GskRendererRenderTexture(renderer uintptr, node uintptr, viewport unsafe.Pointer) uintptr
+	GskRendererRenderTexture(renderer uintptr, root uintptr, viewport unsafe.Pointer) uintptr
 }
 
 // gskNodes are leaves: GSK builds, reads and frees render nodes, paths and transforms, which hold no object an NSGo class implements.
@@ -57,53 +57,53 @@ type gskCalls interface {
 //c0:c noreenter
 type gskNodes interface {
 	//c0:fn Sym.GskPathBuilderClose
-	GskPathBuilderClose(a0 uintptr)
+	GskPathBuilderClose(self uintptr)
 	//c0:fn Sym.GskPathBuilderCubicTo
-	GskPathBuilderCubicTo(a0 uintptr, a1 float32, a2 float32, a3 float32, a4 float32, a5 float32, a6 float32)
+	GskPathBuilderCubicTo(self uintptr, x1 float32, y1 float32, x2 float32, y2 float32, x3 float32, y3 float32)
 	//c0:fn Sym.GskPathBuilderFreeToPath
-	GskPathBuilderFreeToPath(a0 uintptr) uintptr
+	GskPathBuilderFreeToPath(self uintptr) uintptr
 	//c0:fn Sym.GskPathBuilderLineTo
-	GskPathBuilderLineTo(a0 uintptr, a1 float32, a2 float32)
+	GskPathBuilderLineTo(self uintptr, x float32, y float32)
 	//c0:fn Sym.GskPathBuilderMoveTo
-	GskPathBuilderMoveTo(a0 uintptr, a1 float32, a2 float32)
+	GskPathBuilderMoveTo(self uintptr, x float32, y float32)
 	//c0:fn Sym.GskPathBuilderNew
 	GskPathBuilderNew() uintptr
 	//c0:fn Sym.GskPathUnref
-	GskPathUnref(a0 uintptr)
+	GskPathUnref(self uintptr)
 	//c0:fn Sym.GskRenderNodeDraw
-	GskRenderNodeDraw(a0 uintptr, a1 uintptr)
+	GskRenderNodeDraw(node uintptr, cr uintptr)
 	//c0:fn Sym.GskRenderNodeGetBounds
-	GskRenderNodeGetBounds(a0 uintptr, a1 unsafe.Pointer)
+	GskRenderNodeGetBounds(node uintptr, bounds unsafe.Pointer)
 	//c0:fn Sym.GskRenderNodeRef
-	GskRenderNodeRef(a0 uintptr) uintptr
+	GskRenderNodeRef(node uintptr) uintptr
 	//c0:fn Sym.GskRenderNodeUnref
-	GskRenderNodeUnref(a0 uintptr)
+	GskRenderNodeUnref(node uintptr)
 	//c0:fn Sym.GskRenderReplayFree
-	GskRenderReplayFree(a0 uintptr)
+	GskRenderReplayFree(self uintptr)
 	//c0:fn Sym.GskRenderReplayNew
 	GskRenderReplayNew() uintptr
 	//c0:fn Sym.GskRenderReplaySetFontFilter
-	GskRenderReplaySetFontFilter(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr)
+	GskRenderReplaySetFontFilter(self uintptr, filter uintptr, userData uintptr, userDestroy uintptr)
 	//c0:fn Sym.GskStrokeFree
-	GskStrokeFree(a0 uintptr)
+	GskStrokeFree(self uintptr)
 	//c0:fn Sym.GskStrokeNew
-	GskStrokeNew(a0 float32) uintptr
+	GskStrokeNew(lineWidth float32) uintptr
 	//c0:fn Sym.GskStrokeSetDash
-	GskStrokeSetDash(a0 uintptr, a1 *float32, a2 uintptr)
+	GskStrokeSetDash(self uintptr, dash *float32, nDash uintptr)
 	//c0:fn Sym.GskStrokeSetLineCap
-	GskStrokeSetLineCap(a0 uintptr, a1 int32)
+	GskStrokeSetLineCap(self uintptr, lineCap int32)
 	//c0:fn Sym.GskTextNodeNew
-	GskTextNodeNew(a0 uintptr, a1 uintptr, a2 unsafe.Pointer, a3 unsafe.Pointer) uintptr
+	GskTextNodeNew(font uintptr, glyphs uintptr, color unsafe.Pointer, offset unsafe.Pointer) uintptr
 	//c0:fn Sym.GskTransformMatrix
-	GskTransformMatrix(a0 uintptr, a1 unsafe.Pointer) uintptr
+	GskTransformMatrix(next uintptr, matrix unsafe.Pointer) uintptr
 	//c0:fn Sym.GskTransformRotate
-	GskTransformRotate(a0 uintptr, a1 float32) uintptr
+	GskTransformRotate(next uintptr, angle float32) uintptr
 	//c0:fn Sym.GskTransformScale
-	GskTransformScale(a0 uintptr, a1 float32, a2 float32) uintptr
+	GskTransformScale(next uintptr, factorX float32, factorY float32) uintptr
 	//c0:fn Sym.GskTransformSkew
-	GskTransformSkew(a0 uintptr, a1 float32, a2 float32) uintptr
+	GskTransformSkew(next uintptr, skewX float32, skewY float32) uintptr
 	//c0:fn Sym.GskTransformTranslate
-	GskTransformTranslate(a0 uintptr, a1 unsafe.Pointer) uintptr
+	GskTransformTranslate(next uintptr, point unsafe.Pointer) uintptr
 	//c0:fn Sym.GskTransformUnref
-	GskTransformUnref(a0 uintptr)
+	GskTransformUnref(self uintptr)
 }

@@ -254,401 +254,401 @@ type glibCalls interface {
 	//c0:fn Sym.GActionGetState
 	GActionGetState(action uintptr) uintptr
 	//c0:fn Sym.GActionGroupActivateAction
-	GActionGroupActivateAction(group uintptr, name *byte, parameter uintptr)
+	GActionGroupActivateAction(actionGroup uintptr, actionName *byte, parameter uintptr)
 	//c0:fn Sym.GActionMapAddAction
-	GActionMapAddAction(a0 uintptr, a1 uintptr)
+	GActionMapAddAction(actionMap uintptr, action uintptr)
 	//c0:fn Sym.GActionMapRemoveAction
-	GActionMapRemoveAction(a0 uintptr, a1 *byte)
+	GActionMapRemoveAction(actionMap uintptr, actionName *byte)
 	//c0:fn Sym.GAppInfoGetCommandline
-	GAppInfoGetCommandline(app uintptr) uintptr
+	GAppInfoGetCommandline(appinfo uintptr) uintptr
 	//c0:fn Sym.GAppInfoGetDisplayName
-	GAppInfoGetDisplayName(a0 uintptr) uintptr
+	GAppInfoGetDisplayName(appinfo uintptr) uintptr
 	//c0:fn Sym.GArrayUnref
-	GArrayUnref(a0 unsafe.Pointer)
+	GArrayUnref(array unsafe.Pointer)
 	//c0:fn Sym.GBookmarkFileFree
 	GBookmarkFileFree(bookmark uintptr)
 	//c0:fn Sym.GBookmarkFileGetApplications
-	GBookmarkFileGetApplications(bookmark uintptr, uri *byte, n *uintptr, err *uintptr) uintptr
+	GBookmarkFileGetApplications(bookmark uintptr, uri *byte, length *uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.GBookmarkFileGetUris
-	GBookmarkFileGetUris(bookmark uintptr, n *uintptr) uintptr
+	GBookmarkFileGetUris(bookmark uintptr, length *uintptr) uintptr
 	//c0:fn Sym.GBookmarkFileHasApplication
-	GBookmarkFileHasApplication(bookmark uintptr, uri *byte, app *byte, err *uintptr) int32
+	GBookmarkFileHasApplication(bookmark uintptr, uri *byte, name *byte, errorArg *uintptr) int32
 	//c0:fn Sym.GBookmarkFileLoadFromFile
-	GBookmarkFileLoadFromFile(bookmark uintptr, filename *byte, err *uintptr) int32
+	GBookmarkFileLoadFromFile(bookmark uintptr, filename *byte, errorArg *uintptr) int32
 	//c0:fn Sym.GBookmarkFileNew
 	GBookmarkFileNew() uintptr
 	//c0:fn Sym.GBookmarkFileRemoveApplication
-	GBookmarkFileRemoveApplication(bookmark uintptr, uri *byte, app *byte, err *uintptr) int32
+	GBookmarkFileRemoveApplication(bookmark uintptr, uri *byte, name *byte, errorArg *uintptr) int32
 	//c0:fn Sym.GBookmarkFileRemoveItem
-	GBookmarkFileRemoveItem(bookmark uintptr, uri *byte, err *uintptr) int32
+	GBookmarkFileRemoveItem(bookmark uintptr, uri *byte, errorArg *uintptr) int32
 	//c0:fn Sym.GBookmarkFileToData
-	GBookmarkFileToData(bookmark uintptr, length *uintptr, err *uintptr) uintptr
+	GBookmarkFileToData(bookmark uintptr, length *uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.GBusGetSync
-	GBusGetSync(busType int32, cancellable uintptr, err *uintptr) uintptr
+	GBusGetSync(busType int32, cancellable uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.GBusOwnNameOnConnection
-	GBusOwnNameOnConnection(conn uintptr, name *byte, flags uint32, acquired uintptr, lost uintptr, data uintptr, destroy uintptr) uint32
+	GBusOwnNameOnConnection(connection uintptr, name *byte, flags uint32, nameAcquiredHandler uintptr, nameLostHandler uintptr, userData uintptr, userDataFreeFunc uintptr) uint32
 	//c0:fn Sym.GBusUnownName
-	GBusUnownName(owner uint32)
+	GBusUnownName(ownerId uint32)
 	//c0:fn Sym.GBusUnwatchName
-	GBusUnwatchName(watcher uint32)
+	GBusUnwatchName(watcherId uint32)
 	//c0:fn Sym.GBusWatchName
-	GBusWatchName(busType int32, name *byte, flags uint32, appeared uintptr, vanished uintptr, data uintptr, destroy uintptr) uint32
+	GBusWatchName(busType int32, name *byte, flags uint32, nameAppearedHandler uintptr, nameVanishedHandler uintptr, userData uintptr, userDataFreeFunc uintptr) uint32
 	//c0:fn Sym.GBytesIconGetType
 	GBytesIconGetType() uintptr
 	//c0:fn Sym.GBytesIconNew
-	GBytesIconNew(a0 uintptr) uintptr
+	GBytesIconNew(bytes uintptr) uintptr
 	//c0:fn Sym.GBytesNewTake
 	GBytesNewTake(data uintptr, size uintptr) uintptr
 	//c0:fn Sym.GBytesNewWithFreeFunc
-	GBytesNewWithFreeFunc(data uintptr, size uintptr, free uintptr, user uintptr) uintptr
+	GBytesNewWithFreeFunc(data uintptr, size uintptr, freeFunc uintptr, userData uintptr) uintptr
 	//c0:fn Sym.GBytesRef
 	GBytesRef(bytes uintptr) uintptr
 	//c0:fn Sym.GBytesUnref
 	GBytesUnref(bytes uintptr)
 	//c0:fn Sym.GCancellableCancel
-	GCancellableCancel(c uintptr)
+	GCancellableCancel(cancellable uintptr)
 	//c0:fn Sym.GCancellableNew
 	GCancellableNew() uintptr
 	//c0:fn Sym.GContentTypeGetMimeType
-	GContentTypeGetMimeType(contentType uintptr) uintptr
+	GContentTypeGetMimeType(typ uintptr) uintptr
 	//c0:fn Sym.GContentTypeGuess
-	GContentTypeGuess(filename *byte, data uintptr, size uintptr, uncertain *int32) uintptr
+	GContentTypeGuess(filename *byte, data uintptr, dataSize uintptr, resultUncertain *int32) uintptr
 	//c0:fn Sym.GDateTimeNewFromUnixUtc
-	GDateTimeNewFromUnixUtc(unix int64) uintptr
+	GDateTimeNewFromUnixUtc(t int64) uintptr
 	//c0:fn Sym.GDateTimeToUnix
-	GDateTimeToUnix(dateTime uintptr) int64
+	GDateTimeToUnix(datetime uintptr) int64
 	//c0:fn Sym.GDateTimeUnref
-	GDateTimeUnref(dateTime uintptr)
+	GDateTimeUnref(datetime uintptr)
 	//c0:fn Sym.GDbusAddressGetForBusSync
-	GDbusAddressGetForBusSync(busType int32, cancellable uintptr, err *uintptr) uintptr
+	GDbusAddressGetForBusSync(busType int32, cancellable uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.GDbusConnectionCall
-	GDbusConnectionCall(bus uintptr, name *byte, path *byte, iface *byte, method *byte, params uintptr, replyType uintptr, flags uint32, timeout int32, cancellable uintptr, callback uintptr, data uintptr)
+	GDbusConnectionCall(connection uintptr, busName *byte, objectPath *byte, interfaceName *byte, methodName *byte, parameters uintptr, replyType uintptr, flags uint32, timeoutMsec int32, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GDbusConnectionCallFinish
-	GDbusConnectionCallFinish(bus uintptr, result uintptr, err *uintptr) uintptr
+	GDbusConnectionCallFinish(connection uintptr, res uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.GDbusConnectionCallSync
-	GDbusConnectionCallSync(conn uintptr, name *byte, path *byte, iface *byte, method *byte, params uintptr, replyType uintptr, flags uint32, timeout int32, cancellable uintptr, err *uintptr) uintptr
+	GDbusConnectionCallSync(connection uintptr, busName *byte, objectPath *byte, interfaceName *byte, methodName *byte, parameters uintptr, replyType uintptr, flags uint32, timeoutMsec int32, cancellable uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.GDbusConnectionCallWithUnixFdListSync
-	GDbusConnectionCallWithUnixFdListSync(conn uintptr, busName *byte, objectPath *byte, iface *byte, method *byte, params uintptr, replyType uintptr, flags uint32, timeout int32, inFDList uintptr, outFDList *uintptr, cancellable uintptr, err *uintptr) uintptr
+	GDbusConnectionCallWithUnixFdListSync(connection uintptr, busName *byte, objectPath *byte, interfaceName *byte, methodName *byte, parameters uintptr, replyType uintptr, flags uint32, timeoutMsec int32, fdList uintptr, outFdList *uintptr, cancellable uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.GDbusConnectionCloseSync
-	GDbusConnectionCloseSync(conn uintptr, cancellable uintptr, err *uintptr) int32
+	GDbusConnectionCloseSync(connection uintptr, cancellable uintptr, errorArg *uintptr) int32
 	//c0:fn Sym.GDbusConnectionEmitSignal
-	GDbusConnectionEmitSignal(conn uintptr, destination *byte, path *byte, iface *byte, signal *byte, params uintptr, err *uintptr) int32
+	GDbusConnectionEmitSignal(connection uintptr, destinationBusName *byte, objectPath *byte, interfaceName *byte, signalName *byte, parameters uintptr, errorArg *uintptr) int32
 	//c0:fn Sym.GDbusConnectionGetUniqueName
-	GDbusConnectionGetUniqueName(conn uintptr) uintptr
+	GDbusConnectionGetUniqueName(connection uintptr) uintptr
 	//c0:fn Sym.GDbusConnectionNewForAddressSync
-	GDbusConnectionNewForAddressSync(address *byte, flags uint32, observer uintptr, cancellable uintptr, err *uintptr) uintptr
+	GDbusConnectionNewForAddressSync(address *byte, flags uint32, observer uintptr, cancellable uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.GDbusConnectionRegisterObject
-	GDbusConnectionRegisterObject(conn uintptr, path *byte, info uintptr, vtable unsafe.Pointer, data uintptr, destroy uintptr, err *uintptr) uint32
+	GDbusConnectionRegisterObject(connection uintptr, objectPath *byte, interfaceInfo uintptr, vtable unsafe.Pointer, userData uintptr, userDataFreeFunc uintptr, errorArg *uintptr) uint32
 	//c0:fn Sym.GDbusConnectionSignalSubscribe
-	GDbusConnectionSignalSubscribe(conn uintptr, sender *byte, iface *byte, member *byte, path *byte, arg0 *byte, flags uint32, callback uintptr, data uintptr, destroy uintptr) uint32
+	GDbusConnectionSignalSubscribe(connection uintptr, sender *byte, interfaceName *byte, member *byte, objectPath *byte, arg0 *byte, flags uint32, callback uintptr, userData uintptr, userDataFreeFunc uintptr) uint32
 	//c0:fn Sym.GDbusConnectionSignalUnsubscribe
-	GDbusConnectionSignalUnsubscribe(conn uintptr, subscription uint32)
+	GDbusConnectionSignalUnsubscribe(connection uintptr, subscriptionId uint32)
 	//c0:fn Sym.GDbusConnectionUnregisterObject
-	GDbusConnectionUnregisterObject(conn uintptr, registration uint32) int32
+	GDbusConnectionUnregisterObject(connection uintptr, registrationId uint32) int32
 	//c0:fn Sym.GDbusMethodInvocationReturnDbusError
-	GDbusMethodInvocationReturnDbusError(invocation uintptr, name *byte, message *byte)
+	GDbusMethodInvocationReturnDbusError(invocation uintptr, errorName *byte, errorMessage *byte)
 	//c0:fn Sym.GDbusMethodInvocationReturnValue
-	GDbusMethodInvocationReturnValue(invocation uintptr, value uintptr)
+	GDbusMethodInvocationReturnValue(invocation uintptr, parameters uintptr)
 	//c0:fn Sym.GDbusNodeInfoLookupInterface
 	GDbusNodeInfoLookupInterface(info uintptr, name *byte) uintptr
 	//c0:fn Sym.GDbusNodeInfoNewForXml
-	GDbusNodeInfoNewForXml(xml *byte, err *uintptr) uintptr
+	GDbusNodeInfoNewForXml(xmlData *byte, errorArg *uintptr) uintptr
 	//c0:fn Sym.GDbusProxyGetCachedProperty
-	GDbusProxyGetCachedProperty(proxy uintptr, name *byte) uintptr
+	GDbusProxyGetCachedProperty(proxy uintptr, propertyName *byte) uintptr
 	//c0:fn Sym.GDbusProxyGetNameOwner
 	GDbusProxyGetNameOwner(proxy uintptr) uintptr
 	//c0:fn Sym.GDbusProxyNewForBus
-	GDbusProxyNewForBus(bus int32, flags uint32, info uintptr, name *byte, path *byte, iface *byte, cancel uintptr, callback uintptr, data uintptr)
+	GDbusProxyNewForBus(busType int32, flags uint32, info uintptr, name *byte, objectPath *byte, interfaceName *byte, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GDbusProxyNewForBusFinish
-	GDbusProxyNewForBusFinish(result uintptr, err *uintptr) uintptr
+	GDbusProxyNewForBusFinish(res uintptr, errorArg *uintptr) uintptr
 	//c0:fn Sym.GDesktopAppInfoNew
-	GDesktopAppInfoNew(a0 *byte) uintptr
+	GDesktopAppInfoNew(desktopId *byte) uintptr
 	//c0:fn Sym.GDgettext
-	GDgettext(domain *byte, message *byte) *byte
+	GDgettext(domain *byte, msgid *byte) *byte
 	//c0:fn Sym.GEnumGetValueByNick
-	GEnumGetValueByNick(a0 uintptr, a1 *byte) unsafe.Pointer
+	GEnumGetValueByNick(enumClass uintptr, nick *byte) unsafe.Pointer
 	//c0:fn Sym.GErrorCopy
-	GErrorCopy(a0 uintptr) uintptr
+	GErrorCopy(errorArg uintptr) uintptr
 	//c0:fn Sym.GErrorFree
-	GErrorFree(err uintptr)
+	GErrorFree(errorArg uintptr)
 	//c0:fn Sym.GErrorNewLiteral
-	GErrorNewLiteral(a0 uint32, a1 int32, a2 *byte) uintptr
+	GErrorNewLiteral(domain uint32, code int32, message *byte) uintptr
 	//c0:fn Sym.GFileGetPath
-	GFileGetPath(a0 uintptr) uintptr
+	GFileGetPath(file uintptr) uintptr
 	//c0:fn Sym.GFileGetType
 	GFileGetType() uintptr
 	//c0:fn Sym.GFileGetUri
-	GFileGetUri(a0 uintptr) uintptr
+	GFileGetUri(file uintptr) uintptr
 	//c0:fn Sym.GFileNewForPath
 	GFileNewForPath(path *byte) uintptr
 	//c0:fn Sym.GFileNewForUri
-	GFileNewForUri(a0 *byte) uintptr
+	GFileNewForUri(uri *byte) uintptr
 	//c0:fn Sym.GFileTrash
-	GFileTrash(file uintptr, cancellable uintptr, err uintptr) int32
+	GFileTrash(file uintptr, cancellable uintptr, errorArg uintptr) int32
 	//c0:fn Sym.GFilenameToUri
-	GFilenameToUri(a0 *byte, a1 uintptr, a2 uintptr) uintptr
+	GFilenameToUri(filename *byte, hostname uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GHashTableLookup
-	GHashTableLookup(a0 uintptr, a1 *byte) uintptr
+	GHashTableLookup(hashTable uintptr, key *byte) uintptr
 	//c0:fn Sym.GHashTableUnref
-	GHashTableUnref(a0 uintptr)
+	GHashTableUnref(hashTable uintptr)
 	//c0:fn Sym.GHostnameIsIpAddress
 	GHostnameIsIpAddress(hostname *byte) int32
 	//c0:fn Sym.GInitiallyUnownedGetType
 	GInitiallyUnownedGetType() uintptr
 	//c0:fn Sym.GInputStreamClose
-	GInputStreamClose(stream uintptr, cancellable uintptr, gerr *uintptr) int32
+	GInputStreamClose(stream uintptr, cancellable uintptr, errorArg *uintptr) int32
 	//c0:fn Sym.GInputStreamCloseAsync
-	GInputStreamCloseAsync(a0 uintptr, a1 int32, a2 uintptr, a3 uintptr, a4 uintptr)
+	GInputStreamCloseAsync(stream uintptr, ioPriority int32, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GInputStreamRead
-	GInputStreamRead(stream uintptr, buf unsafe.Pointer, count uintptr, cancellable uintptr, gerr *uintptr) int
+	GInputStreamRead(stream uintptr, buffer unsafe.Pointer, count uintptr, cancellable uintptr, errorArg *uintptr) int
 	//c0:fn Sym.GInputStreamReadBytesAsync
-	GInputStreamReadBytesAsync(a0 uintptr, a1 uintptr, a2 int32, a3 uintptr, a4 uintptr, a5 uintptr)
+	GInputStreamReadBytesAsync(stream uintptr, count uintptr, ioPriority int32, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.GInputStreamReadBytesFinish
-	GInputStreamReadBytesFinish(a0 uintptr, a1 uintptr, a2 uintptr) uintptr
+	GInputStreamReadBytesFinish(stream uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.GIoErrorQuark
 	GIoErrorQuark() uint32
 	//c0:fn Sym.GKeyFileFree
-	GKeyFileFree(kf uintptr)
+	GKeyFileFree(keyFile uintptr)
 	//c0:fn Sym.GKeyFileGetString
-	GKeyFileGetString(kf uintptr, group *byte, key *byte, gerr *uintptr) uintptr
+	GKeyFileGetString(keyFile uintptr, groupName *byte, key *byte, errorArg *uintptr) uintptr
 	//c0:fn Sym.GKeyFileLoadFromData
-	GKeyFileLoadFromData(kf uintptr, data *byte, length uintptr, flags int32, gerr *uintptr) int32
+	GKeyFileLoadFromData(keyFile uintptr, data *byte, length uintptr, flags int32, errorArg *uintptr) int32
 	//c0:fn Sym.GKeyFileNew
 	GKeyFileNew() uintptr
 	//c0:fn Sym.GListModelGetItem
-	GListModelGetItem(model uintptr, i uint32) uintptr
+	GListModelGetItem(list uintptr, position uint32) uintptr
 	//c0:fn Sym.GListModelGetNItems
-	GListModelGetNItems(model uintptr) uint32
+	GListModelGetNItems(list uintptr) uint32
 	//c0:fn Sym.GMainContextFindSourceByUserData
-	GMainContextFindSourceByUserData(a0 uintptr, a1 uintptr) uintptr
+	GMainContextFindSourceByUserData(context uintptr, userData uintptr) uintptr
 	//c0:fn Sym.GMainContextIteration
-	GMainContextIteration(ctx uintptr, mayBlock int32) int32
+	GMainContextIteration(context uintptr, mayBlock int32) int32
 	//c0:fn Sym.GMainContextNew
 	GMainContextNew() uintptr
 	//c0:fn Sym.GMainContextPopThreadDefault
-	GMainContextPopThreadDefault(ctx uintptr)
+	GMainContextPopThreadDefault(context uintptr)
 	//c0:fn Sym.GMainContextPushThreadDefault
-	GMainContextPushThreadDefault(ctx uintptr)
+	GMainContextPushThreadDefault(context uintptr)
 	//c0:fn Sym.GMainContextUnref
-	GMainContextUnref(ctx uintptr)
+	GMainContextUnref(context uintptr)
 	//c0:fn Sym.GMemoryInputStreamNewFromBytes
-	GMemoryInputStreamNewFromBytes(a0 uintptr) uintptr
+	GMemoryInputStreamNewFromBytes(bytes uintptr) uintptr
 	//c0:fn Sym.GMenuAppend
-	GMenuAppend(a0 uintptr, a1 *byte, a2 *byte)
+	GMenuAppend(menu uintptr, label *byte, detailedAction *byte)
 	//c0:fn Sym.GMenuAppendItem
-	GMenuAppendItem(a0 uintptr, a1 uintptr)
+	GMenuAppendItem(menu uintptr, item uintptr)
 	//c0:fn Sym.GMenuAppendSection
-	GMenuAppendSection(a0 uintptr, a1 *byte, a2 uintptr)
+	GMenuAppendSection(menu uintptr, label *byte, section uintptr)
 	//c0:fn Sym.GMenuAppendSubmenu
-	GMenuAppendSubmenu(a0 uintptr, a1 *byte, a2 uintptr)
+	GMenuAppendSubmenu(menu uintptr, label *byte, submenu uintptr)
 	//c0:fn Sym.GMenuInsertItem
-	GMenuInsertItem(a0 uintptr, a1 int32, a2 uintptr)
+	GMenuInsertItem(menu uintptr, position int32, item uintptr)
 	//c0:fn Sym.GMenuInsertSection
-	GMenuInsertSection(a0 uintptr, a1 int32, a2 *byte, a3 uintptr)
+	GMenuInsertSection(menu uintptr, position int32, label *byte, section uintptr)
 	//c0:fn Sym.GMenuInsertSubmenu
-	GMenuInsertSubmenu(a0 uintptr, a1 int32, a2 *byte, a3 uintptr)
+	GMenuInsertSubmenu(menu uintptr, position int32, label *byte, submenu uintptr)
 	//c0:fn Sym.GMenuItemNew
-	GMenuItemNew(a0 *byte, a1 *byte) uintptr
+	GMenuItemNew(label *byte, detailedAction *byte) uintptr
 	//c0:fn Sym.GMenuItemNewSubmenu
-	GMenuItemNewSubmenu(a0 *byte, a1 uintptr) uintptr
+	GMenuItemNewSubmenu(label *byte, submenu uintptr) uintptr
 	//c0:fn Sym.GMenuItemSetAttributeValue
-	GMenuItemSetAttributeValue(a0 uintptr, a1 *byte, a2 uintptr)
+	GMenuItemSetAttributeValue(menuItem uintptr, attribute *byte, value uintptr)
 	//c0:fn Sym.GMenuItemSetIcon
-	GMenuItemSetIcon(a0 uintptr, a1 uintptr)
+	GMenuItemSetIcon(menuItem uintptr, icon uintptr)
 	//c0:fn Sym.GMenuModelGetItemAttributeValue
-	GMenuModelGetItemAttributeValue(model uintptr, itemIndex int32, attr *byte, expectedType uintptr) uintptr
+	GMenuModelGetItemAttributeValue(model uintptr, itemIndex int32, attribute *byte, expectedType uintptr) uintptr
 	//c0:fn Sym.GMenuModelGetItemLink
 	GMenuModelGetItemLink(model uintptr, itemIndex int32, link *byte) uintptr
 	//c0:fn Sym.GMenuNew
 	GMenuNew() uintptr
 	//c0:fn Sym.GMenuRemove
-	GMenuRemove(a0 uintptr, a1 int32)
+	GMenuRemove(menu uintptr, position int32)
 	//c0:fn Sym.GNetworkMonitorGetDefault
 	GNetworkMonitorGetDefault() uintptr
 	//c0:fn Sym.GNetworkMonitorGetNetworkAvailable
-	GNetworkMonitorGetNetworkAvailable(a0 uintptr) int32
+	GNetworkMonitorGetNetworkAvailable(monitor uintptr) int32
 	//c0:fn Sym.GNetworkMonitorGetNetworkMetered
-	GNetworkMonitorGetNetworkMetered(a0 uintptr) int32
+	GNetworkMonitorGetNetworkMetered(monitor uintptr) int32
 	//c0:fn Sym.GObjectClassFindProperty
-	GObjectClassFindProperty(a0 uintptr, a1 *byte) uintptr
+	GObjectClassFindProperty(oclass uintptr, propertyName *byte) uintptr
 	//c0:fn Sym.GObjectGet
-	GObjectGet(a0 uintptr, a1 *byte, a2 unsafe.Pointer, a3 uintptr)
+	GObjectGet(object uintptr, firstPropertyName *byte, value unsafe.Pointer, end uintptr)
 	//c0:fn Sym.GObjectNew
-	GObjectNew(a0 uintptr, a1 *byte, a2 uintptr, a3 uintptr) uintptr
+	GObjectNew(objectType uintptr, firstPropertyName *byte, value uintptr, end uintptr) uintptr
 	//c0:fn Sym.GObjectNotify
-	GObjectNotify(a0 uintptr, a1 *byte)
+	GObjectNotify(object uintptr, propertyName *byte)
 	//c0:fn Sym.GObjectRunDispose
-	GObjectRunDispose(a0 uintptr)
+	GObjectRunDispose(object uintptr)
 	//c0:fn Sym.GObjectSet
-	GObjectSetInt(object uintptr, name *byte, value int32, end uintptr)
+	GObjectSetInt(object uintptr, firstPropertyName *byte, value int32, end uintptr)
 	//c0:fn Sym.GObjectSet
-	GObjectSetPointer(a0 uintptr, a1 *byte, a2 uintptr, a3 uintptr)
+	GObjectSetPointer(object uintptr, firstPropertyName *byte, value uintptr, end uintptr)
 	//c0:fn Sym.GObjectSet
-	GObjectSetString(object uintptr, name *byte, value *byte, end uintptr)
+	GObjectSetString(object uintptr, firstPropertyName *byte, value *byte, end uintptr)
 	//c0:fn Sym.GObjectSetData
-	GObjectSetData(a0 uintptr, a1 *byte, a2 uintptr)
+	GObjectSetData(object uintptr, key *byte, data uintptr)
 	//c0:fn Sym.GObjectSetProperty
-	GObjectSetProperty(a0 uintptr, a1 *byte, a2 unsafe.Pointer)
+	GObjectSetProperty(object uintptr, propertyName *byte, value unsafe.Pointer)
 	//c0:fn Sym.GObjectUnref
 	GObjectUnref(object uintptr)
 	//c0:fn Sym.GObjectWeakRef
-	GObjectWeakRef(a0 uintptr, a1 uintptr, a2 uintptr)
+	GObjectWeakRef(object uintptr, notify uintptr, data uintptr)
 	//c0:fn Sym.GPtrArrayForeach
-	GPtrArrayForeach(array uintptr, fn uintptr, data uintptr)
+	GPtrArrayForeach(array uintptr, fn uintptr, userData uintptr)
 	//c0:fn Sym.GPtrArraySetSize
-	GPtrArraySetSize(array uintptr, n int32)
+	GPtrArraySetSize(array uintptr, length int32)
 	//c0:fn Sym.GPtrArraySizedNew
-	GPtrArraySizedNew(n uint32) uintptr
+	GPtrArraySizedNew(reservedSize uint32) uintptr
 	//c0:fn Sym.GPtrArrayUnref
 	GPtrArrayUnref(array uintptr)
 	//c0:fn Sym.GQuarkToString
-	GQuarkToString(a0 uint32) uintptr
+	GQuarkToString(quark uint32) uintptr
 	//c0:fn Sym.GSetPrgname
-	GSetPrgname(a0 *byte)
+	GSetPrgname(prgname *byte)
 	//c0:fn Sym.GSettingsGetBoolean
-	GSettingsGetBoolean(a0 uintptr, a1 *byte) int32
+	GSettingsGetBoolean(settings uintptr, key *byte) int32
 	//c0:fn Sym.GSettingsGetString
-	GSettingsGetString(a0 uintptr, a1 *byte) uintptr
+	GSettingsGetString(settings uintptr, key *byte) uintptr
 	//c0:fn Sym.GSettingsNew
-	GSettingsNew(a0 *byte) uintptr
+	GSettingsNew(schemaId *byte) uintptr
 	//c0:fn Sym.GSettingsSchemaHasKey
-	GSettingsSchemaHasKey(a0 uintptr, a1 *byte) int32
+	GSettingsSchemaHasKey(schema uintptr, name *byte) int32
 	//c0:fn Sym.GSettingsSchemaSourceGetDefault
 	GSettingsSchemaSourceGetDefault() uintptr
 	//c0:fn Sym.GSettingsSchemaSourceLookup
-	GSettingsSchemaSourceLookup(a0 uintptr, a1 *byte, a2 int32) uintptr
+	GSettingsSchemaSourceLookup(source uintptr, schemaId *byte, recursive int32) uintptr
 	//c0:fn Sym.GSettingsSchemaUnref
-	GSettingsSchemaUnref(a0 uintptr)
+	GSettingsSchemaUnref(schema uintptr)
 	//c0:fn Sym.GShellParseArgv
-	GShellParseArgv(command uintptr, argc *int32, argv *uintptr, gerr *uintptr) int32
+	GShellParseArgv(commandLine uintptr, argcp *int32, argvp *uintptr, errorArg *uintptr) int32
 	//c0:fn Sym.GSignalConnectData
-	GSignalConnectData(a0 uintptr, a1 *byte, a2 uintptr, a3 uintptr, a4 uintptr, a5 uint32) uint64
+	GSignalConnectData(instance uintptr, detailedSignal *byte, cHandler uintptr, data uintptr, destroyData uintptr, connectFlags uint32) uint64
 	//c0:fn Sym.GSignalConnectObject
-	GSignalConnectObject(a0 uintptr, a1 *byte, a2 uintptr, a3 uintptr, a4 uint32) uint64
+	GSignalConnectObject(instance uintptr, detailedSignal *byte, cHandler uintptr, gobject uintptr, connectFlags uint32) uint64
 	//c0:fn Sym.GSignalEmitByName
-	GSignalEmitByName(a0 uintptr, a1 *byte)
+	GSignalEmitByName(instance uintptr, detailedSignal *byte)
 	//c0:fn Sym.GSignalEmitByName
-	GSignalEmitByNameInt(a0 uintptr, a1 *byte, a2 int32)
+	GSignalEmitByNameInt(instance uintptr, detailedSignal *byte, value int32)
 	//c0:fn Sym.GSignalEmitByName
-	GSignalEmitByNameInts(a0 uintptr, a1 *byte, a2 int32, a3 int32, a4 int32)
+	GSignalEmitByNameInts(instance uintptr, detailedSignal *byte, step int32, count int32, extendSelection int32)
 	//c0:fn Sym.GSignalEmitByName
-	GSignalEmitByNameString(a0 uintptr, a1 *byte, a2 *byte)
+	GSignalEmitByNameString(instance uintptr, detailedSignal *byte, value *byte)
 	//c0:fn Sym.GSignalHandlerDisconnect
-	GSignalHandlerDisconnect(a0 uintptr, a1 uint64)
+	GSignalHandlerDisconnect(instance uintptr, handlerId uint64)
 	//c0:fn Sym.GSignalHandlerFind
-	GSignalHandlerFind(a0 uintptr, a1 uint32, a2 uint32, a3 uint32, a4 uintptr, a5 uintptr, a6 uintptr) uint64
+	GSignalHandlerFind(instance uintptr, mask uint32, signalId uint32, detail uint32, closure uintptr, fn uintptr, data uintptr) uint64
 	//c0:fn Sym.GSignalHandlerIsConnected
-	GSignalHandlerIsConnected(a0 uintptr, a1 uint64) int32
+	GSignalHandlerIsConnected(instance uintptr, handlerId uint64) int32
 	//c0:fn Sym.GSignalStopEmissionByName
-	GSignalStopEmissionByName(a0 uintptr, a1 *byte)
+	GSignalStopEmissionByName(instance uintptr, detailedSignal *byte)
 	//c0:fn Sym.GSimpleActionGroupNew
 	GSimpleActionGroupNew() uintptr
 	//c0:fn Sym.GSimpleActionNew
-	GSimpleActionNew(a0 *byte, a1 uintptr) uintptr
+	GSimpleActionNew(name *byte, parameterType uintptr) uintptr
 	//c0:fn Sym.GSimpleActionNewStateful
 	GSimpleActionNewStateful(name *byte, parameterType *byte, state uintptr) uintptr
 	//c0:fn Sym.GSimpleActionSetEnabled
-	GSimpleActionSetEnabled(a0 uintptr, a1 int32)
+	GSimpleActionSetEnabled(simple uintptr, enabled int32)
 	//c0:fn Sym.GSimpleActionSetState
-	GSimpleActionSetState(a0 uintptr, a1 uintptr)
+	GSimpleActionSetState(simple uintptr, value uintptr)
 	//c0:fn Sym.GSourceDestroy
-	GSourceDestroy(a0 uintptr)
+	GSourceDestroy(source uintptr)
 	//c0:fn Sym.GSourceRemove
-	GSourceRemove(a0 uint32)
+	GSourceRemove(tag uint32)
 	//c0:fn Sym.GTryMalloc
-	GTryMalloc(size uintptr) uintptr
+	GTryMalloc(nBytes uintptr) uintptr
 	//c0:fn Sym.GTypeAddInterfaceStatic
-	GTypeAddInterfaceStatic(a0 uintptr, a1 uintptr, a2 unsafe.Pointer)
+	GTypeAddInterfaceStatic(instanceType uintptr, interfaceType uintptr, info unsafe.Pointer)
 	//c0:fn Sym.GTypeCheckValueHolds
-	GTypeCheckValueHolds(a0 uintptr, a1 uintptr) int32
+	GTypeCheckValueHolds(value uintptr, typ uintptr) int32
 	//c0:fn Sym.GTypeClassRef
-	GTypeClassRef(a0 uintptr) uintptr
+	GTypeClassRef(typ uintptr) uintptr
 	//c0:fn Sym.GTypeNameFromInstance
 	GTypeNameFromInstance(instance uintptr) uintptr
 	//c0:fn Sym.GTypeRegisterStaticSimple
-	GTypeRegisterStaticSimple(a0 uintptr, a1 *byte, a2 uint32, a3 uintptr, a4 uint32, a5 uintptr, a6 uint32) uintptr
+	GTypeRegisterStaticSimple(parentType uintptr, typeName *byte, classSize uint32, classInit uintptr, instanceSize uint32, instanceInit uintptr, flags uint32) uintptr
 	//c0:fn Sym.GUnixFdListAppend
-	GUnixFdListAppend(list uintptr, fd int32, err *uintptr) int32
+	GUnixFdListAppend(list uintptr, fd int32, errorArg *uintptr) int32
 	//c0:fn Sym.GUnixFdListGet
-	GUnixFdListGet(list uintptr, index int32, err *uintptr) int32
+	GUnixFdListGet(list uintptr, index int32, errorArg *uintptr) int32
 	//c0:fn Sym.GUnixFdListNew
 	GUnixFdListNew() uintptr
 	//c0:fn Sym.GValueSetObject
-	GValueSetObject(a0 unsafe.Pointer, a1 uintptr)
+	GValueSetObject(value unsafe.Pointer, vObject uintptr)
 	//c0:fn Sym.GValueTakeBoxed
-	GValueTakeBoxed(a0 unsafe.Pointer, a1 uintptr)
+	GValueTakeBoxed(value unsafe.Pointer, vBoxed uintptr)
 	//c0:fn Sym.GValueTakeObject
-	GValueTakeObject(a0 unsafe.Pointer, a1 uintptr)
+	GValueTakeObject(value unsafe.Pointer, vObject uintptr)
 	//c0:fn Sym.GValueUnset
-	GValueUnset(a0 unsafe.Pointer)
+	GValueUnset(value unsafe.Pointer)
 	//c0:fn Sym.GVariantGetBoolean
-	GVariantGetBoolean(v uintptr) int32
+	GVariantGetBoolean(value uintptr) int32
 	//c0:fn Sym.GVariantGetChildValue
-	GVariantGetChildValue(v uintptr, i uintptr) uintptr
+	GVariantGetChildValue(value uintptr, index uintptr) uintptr
 	//c0:fn Sym.GVariantGetDouble
-	GVariantGetDouble(v uintptr) float64
+	GVariantGetDouble(value uintptr) float64
 	//c0:fn Sym.GVariantGetFixedArray
-	GVariantGetFixedArray(v uintptr, n *uintptr, elementSize uintptr) uintptr
+	GVariantGetFixedArray(value uintptr, nElements *uintptr, elementSize uintptr) uintptr
 	//c0:fn Sym.GVariantGetHandle
-	GVariantGetHandle(v uintptr) int32
+	GVariantGetHandle(value uintptr) int32
 	//c0:fn Sym.GVariantGetInt32
-	GVariantGetInt32(v uintptr) int32
+	GVariantGetInt32(value uintptr) int32
 	//c0:fn Sym.GVariantGetString
-	GVariantGetString(v uintptr, length uintptr) uintptr
+	GVariantGetString(value uintptr, length uintptr) uintptr
 	//c0:fn Sym.GVariantGetTypeString
-	GVariantGetTypeString(v uintptr) uintptr
+	GVariantGetTypeString(value uintptr) uintptr
 	//c0:fn Sym.GVariantGetUint16
-	GVariantGetUint16(a0 uintptr) uint16
+	GVariantGetUint16(value uintptr) uint16
 	//c0:fn Sym.GVariantGetUint32
-	GVariantGetUint32(v uintptr) uint32
+	GVariantGetUint32(value uintptr) uint32
 	//c0:fn Sym.GVariantGetUint64
-	GVariantGetUint64(v uintptr) uint64
+	GVariantGetUint64(value uintptr) uint64
 	//c0:fn Sym.GVariantGetVariant
-	GVariantGetVariant(v uintptr) uintptr
+	GVariantGetVariant(value uintptr) uintptr
 	//c0:fn Sym.GVariantLookupValue
-	GVariantLookupValue(value uintptr, key *byte, expectedType uintptr) uintptr
+	GVariantLookupValue(dictionary uintptr, key *byte, expectedType uintptr) uintptr
 	//c0:fn Sym.GVariantNChildren
-	GVariantNChildren(v uintptr) uintptr
+	GVariantNChildren(value uintptr) uintptr
 	//c0:fn Sym.GVariantNewArray
-	GVariantNewArray(childType uintptr, children *uintptr, n uintptr) uintptr
+	GVariantNewArray(childType uintptr, children *uintptr, nChildren uintptr) uintptr
 	//c0:fn Sym.GVariantNewBoolean
-	GVariantNewBoolean(a0 int32) uintptr
+	GVariantNewBoolean(value int32) uintptr
 	//c0:fn Sym.GVariantNewDictEntry
 	GVariantNewDictEntry(key uintptr, value uintptr) uintptr
 	//c0:fn Sym.GVariantNewDouble
-	GVariantNewDouble(v float64) uintptr
+	GVariantNewDouble(value float64) uintptr
 	//c0:fn Sym.GVariantNewFixedArray
-	GVariantNewFixedArray(elementType uintptr, data unsafe.Pointer, n uintptr, elementSize uintptr) uintptr
+	GVariantNewFixedArray(elementType uintptr, elements unsafe.Pointer, nElements uintptr, elementSize uintptr) uintptr
 	//c0:fn Sym.GVariantNewHandle
-	GVariantNewHandle(v int32) uintptr
+	GVariantNewHandle(value int32) uintptr
 	//c0:fn Sym.GVariantNewInt32
-	GVariantNewInt32(v int32) uintptr
+	GVariantNewInt32(value int32) uintptr
 	//c0:fn Sym.GVariantNewInt64
-	GVariantNewInt64(v int64) uintptr
+	GVariantNewInt64(value int64) uintptr
 	//c0:fn Sym.GVariantNewObjectPath
-	GVariantNewObjectPath(path *byte) uintptr
+	GVariantNewObjectPath(objectPath *byte) uintptr
 	//c0:fn Sym.GVariantNewParsed
 	GVariantNewParsed(format *byte) uintptr
 	//c0:fn Sym.GVariantNewString
-	GVariantNewString(a0 *byte) uintptr
+	GVariantNewString(stringArg *byte) uintptr
 	//c0:fn Sym.GVariantNewTuple
-	GVariantNewTuple(children *uintptr, n uintptr) uintptr
+	GVariantNewTuple(children *uintptr, nChildren uintptr) uintptr
 	//c0:fn Sym.GVariantNewUint16
-	GVariantNewUint16(a0 uint16) uintptr
+	GVariantNewUint16(value uint16) uintptr
 	//c0:fn Sym.GVariantNewUint32
-	GVariantNewUint32(v uint32) uintptr
+	GVariantNewUint32(value uint32) uintptr
 	//c0:fn Sym.GVariantNewVariant
-	GVariantNewVariant(v uintptr) uintptr
+	GVariantNewVariant(value uintptr) uintptr
 	//c0:fn Sym.GVariantParse
-	GVariantParse(typ uintptr, text *byte, limit *byte, end *byte, err *uintptr) uintptr
+	GVariantParse(typ uintptr, text *byte, limit *byte, endptr *byte, errorArg *uintptr) uintptr
 	//c0:fn Sym.GVariantTakeRef
 	GVariantTakeRef(value uintptr) uintptr
 	//c0:fn Sym.GVariantTypeFree
-	GVariantTypeFree(t uintptr)
+	GVariantTypeFree(typ uintptr)
 	//c0:fn Sym.GVariantTypeNew
-	GVariantTypeNew(t *byte) uintptr
+	GVariantTypeNew(typeString *byte) uintptr
 	//c0:fn Sym.GVariantUnref
-	GVariantUnref(v uintptr)
+	GVariantUnref(value uintptr)
 }
 
 // glibLeaves are leaves: These allocate, copy, read type data and GValues, or add sources without dispatching them; none frees an object.
@@ -664,63 +664,63 @@ type glibLeaves interface {
 	//c0:fn Sym.GGetMonotonicTime
 	GGetMonotonicTime() int64
 	//c0:fn Sym.GGetenv
-	GGetenv(a0 *byte) uintptr
+	GGetenv(variable *byte) uintptr
 	//c0:fn Sym.GIdleAdd
-	GIdleAdd(a0 uintptr, a1 uintptr) uint32
+	GIdleAdd(function uintptr, data uintptr) uint32
 	//c0:fn Sym.GIdleAddFull
-	GIdleAddFull(a0 int32, a1 uintptr, a2 uintptr, a3 uintptr) uint32
+	GIdleAddFull(priority int32, function uintptr, data uintptr, notify uintptr) uint32
 	//c0:fn Sym.GListAppend
-	GListAppend(a0 uintptr, a1 uintptr) uintptr
+	GListAppend(list uintptr, data uintptr) uintptr
 	//c0:fn Sym.GListFree
-	GListFree(a0 uintptr)
+	GListFree(list uintptr)
 	//c0:fn Sym.GMainContextWakeup
-	GMainContextWakeup(ctx uintptr)
+	GMainContextWakeup(context uintptr)
 	//c0:fn Sym.GMalloc
-	GMalloc(size uintptr) uintptr
+	GMalloc(nBytes uintptr) uintptr
 	//c0:fn Sym.GMalloc0
-	GMalloc0(a0 uintptr) uintptr
+	GMalloc0(nBytes uintptr) uintptr
 	//c0:fn Sym.GObjectGetData
-	GObjectGetData(a0 uintptr, a1 *byte) uintptr
+	GObjectGetData(object uintptr, key *byte) uintptr
 	//c0:fn Sym.GObjectRef
-	GObjectRef(a0 uintptr) uintptr
+	GObjectRef(object uintptr) uintptr
 	//c0:fn Sym.GObjectRefSink
-	GObjectRefSink(a0 uintptr) uintptr
+	GObjectRefSink(object uintptr) uintptr
 	//c0:fn Sym.GSetenv
-	GSetenv(a0 *byte, a1 *byte, a2 int32) int32
+	GSetenv(variable *byte, value *byte, overwrite int32) int32
 	//c0:fn Sym.GSlistFree
-	GSlistFree(a0 uintptr)
+	GSlistFree(list uintptr)
 	//c0:fn Sym.GStrdup
-	GStrdup(a0 *byte) uintptr
+	GStrdup(str *byte) uintptr
 	//c0:fn Sym.GStrfreev
-	GStrfreev(strv uintptr)
+	GStrfreev(strArray uintptr)
 	//c0:fn Sym.GTimeoutAdd
-	GTimeoutAdd(a0 uint32, a1 uintptr, a2 uintptr) uint32
+	GTimeoutAdd(interval uint32, function uintptr, data uintptr) uint32
 	//c0:fn Sym.GTypeCheckInstanceIsA
-	GTypeCheckInstanceIsA(instance uintptr, gtype uintptr) int32
+	GTypeCheckInstanceIsA(instance uintptr, ifaceType uintptr) int32
 	//c0:fn Sym.GTypeClassPeekParent
-	GTypeClassPeekParent(a0 uintptr) uintptr
+	GTypeClassPeekParent(gClass uintptr) uintptr
 	//c0:fn Sym.GTypeInterfacePeek
-	GTypeInterfacePeek(a0 uintptr, a1 uintptr) uintptr
+	GTypeInterfacePeek(instanceClass uintptr, ifaceType uintptr) uintptr
 	//c0:fn Sym.GTypeQuery
-	GTypeQuery(a0 uintptr, a1 unsafe.Pointer)
+	GTypeQuery(typ uintptr, query unsafe.Pointer)
 	//c0:fn Sym.GUnsetenv
-	GUnsetenv(a0 *byte)
+	GUnsetenv(variable *byte)
 	//c0:fn Sym.GUtf8Strlen
-	GUtf8Strlen(a0 uintptr, a1 int) int
+	GUtf8Strlen(p uintptr, maxArg int) int
 	//c0:fn Sym.GValueGetBoxed
-	GValueGetBoxed(a0 uintptr) uintptr
+	GValueGetBoxed(value uintptr) uintptr
 	//c0:fn Sym.GValueGetObject
-	GValueGetObject(a0 uintptr) uintptr
+	GValueGetObject(value uintptr) uintptr
 	//c0:fn Sym.GValueGetObject
-	GValueGetObjectAt(a0 unsafe.Pointer) uintptr
+	GValueGetObjectAt(value unsafe.Pointer) uintptr
 	//c0:fn Sym.GValueInit
-	GValueInit(a0 unsafe.Pointer, a1 uintptr)
+	GValueInit(value unsafe.Pointer, gType uintptr)
 	//c0:fn Sym.GValueSetBoolean
-	GValueSetBoolean(a0 unsafe.Pointer, a1 int32)
+	GValueSetBoolean(value unsafe.Pointer, vBoolean int32)
 	//c0:fn Sym.GValueSetDouble
-	GValueSetDouble(a0 unsafe.Pointer, a1 float64)
+	GValueSetDouble(value unsafe.Pointer, vDouble float64)
 	//c0:fn Sym.GValueSetInt
-	GValueSetInt(a0 unsafe.Pointer, a1 int32)
+	GValueSetInt(value unsafe.Pointer, vInt int32)
 	//c0:fn Sym.GValueSetString
-	GValueSetString(a0 unsafe.Pointer, a1 *byte)
+	GValueSetString(value unsafe.Pointer, vString *byte)
 }

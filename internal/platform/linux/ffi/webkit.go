@@ -147,7 +147,7 @@ type webkitSymbols struct {
 //c0:c
 type webkitCalls interface {
 	//c0:fn Sym.JscValueToString
-	JscValueToString(a0 uintptr) uintptr
+	JscValueToString(value uintptr) uintptr
 	//c0:fn Sym.SoupCookieFree
 	SoupCookieFree(cookie uintptr)
 	//c0:fn Sym.SoupCookieGetDomain
@@ -189,7 +189,7 @@ type webkitCalls interface {
 	//c0:fn Sym.SoupMessageHeadersIterNext
 	SoupMessageHeadersIterNext(iter *[4]uintptr, name *uintptr, value *uintptr) int32
 	//c0:fn Sym.SoupMessageHeadersNew
-	SoupMessageHeadersNew(a0 int32) uintptr
+	SoupMessageHeadersNew(typ int32) uintptr
 	//c0:fn Sym.SoupMessageNew
 	SoupMessageNew(method *byte, uri *byte) uintptr
 	//c0:fn Sym.SoupMessageSetFlags
@@ -203,219 +203,219 @@ type webkitCalls interface {
 	//c0:fn Sym.SoupTldDomainIsPublicSuffix
 	SoupTldDomainIsPublicSuffix(domain *byte) int32
 	//c0:fn Sym.WebkitBackForwardListGetBackItem
-	WebkitBackForwardListGetBackItem(a0 uintptr) uintptr
+	WebkitBackForwardListGetBackItem(backForwardList uintptr) uintptr
 	//c0:fn Sym.WebkitBackForwardListGetCurrentItem
-	WebkitBackForwardListGetCurrentItem(a0 uintptr) uintptr
+	WebkitBackForwardListGetCurrentItem(backForwardList uintptr) uintptr
 	//c0:fn Sym.WebkitBackForwardListGetForwardItem
-	WebkitBackForwardListGetForwardItem(a0 uintptr) uintptr
+	WebkitBackForwardListGetForwardItem(backForwardList uintptr) uintptr
 	//c0:fn Sym.WebkitBackForwardListGetNthItem
-	WebkitBackForwardListGetNthItem(a0 uintptr, a1 int32) uintptr
+	WebkitBackForwardListGetNthItem(backForwardList uintptr, index int32) uintptr
 	//c0:fn Sym.WebkitBackForwardListItemGetUri
-	WebkitBackForwardListItemGetUri(a0 uintptr) uintptr
+	WebkitBackForwardListItemGetUri(listItem uintptr) uintptr
 	//c0:fn Sym.WebkitCookieManagerAddCookie
-	WebkitCookieManagerAddCookie(manager uintptr, cookie uintptr, cancellable uintptr, callback uintptr, data uintptr)
+	WebkitCookieManagerAddCookie(cookieManager uintptr, cookie uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.WebkitCookieManagerAddCookieFinish
-	WebkitCookieManagerAddCookieFinish(manager uintptr, result uintptr, gerr uintptr) int32
+	WebkitCookieManagerAddCookieFinish(cookieManager uintptr, result uintptr, errorArg uintptr) int32
 	//c0:fn Sym.WebkitCookieManagerGetAllCookies
-	WebkitCookieManagerGetAllCookies(manager uintptr, cancellable uintptr, callback uintptr, data uintptr)
+	WebkitCookieManagerGetAllCookies(cookieManager uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.WebkitCookieManagerGetAllCookiesFinish
-	WebkitCookieManagerGetAllCookiesFinish(manager uintptr, result uintptr, gerr uintptr) uintptr
+	WebkitCookieManagerGetAllCookiesFinish(cookieManager uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.WebkitCookieManagerSetPersistentStorage
-	WebkitCookieManagerSetPersistentStorage(a0 uintptr, a1 *byte, a2 int32)
+	WebkitCookieManagerSetPersistentStorage(cookieManager uintptr, filename *byte, storage int32)
 	//c0:fn Sym.WebkitDownloadCancel
-	WebkitDownloadCancel(a0 uintptr)
+	WebkitDownloadCancel(download uintptr)
 	//c0:fn Sym.WebkitDownloadGetDestination
-	WebkitDownloadGetDestination(a0 uintptr) uintptr
+	WebkitDownloadGetDestination(download uintptr) uintptr
 	//c0:fn Sym.WebkitDownloadGetReceivedDataLength
-	WebkitDownloadGetReceivedDataLength(a0 uintptr) uint64
+	WebkitDownloadGetReceivedDataLength(download uintptr) uint64
 	//c0:fn Sym.WebkitDownloadGetRequest
-	WebkitDownloadGetRequest(a0 uintptr) uintptr
+	WebkitDownloadGetRequest(download uintptr) uintptr
 	//c0:fn Sym.WebkitDownloadGetWebView
-	WebkitDownloadGetWebView(a0 uintptr) uintptr
+	WebkitDownloadGetWebView(download uintptr) uintptr
 	//c0:fn Sym.WebkitDownloadSetDestination
-	WebkitDownloadSetDestination(a0 uintptr, a1 *byte)
+	WebkitDownloadSetDestination(download uintptr, destination *byte)
 	//c0:fn Sym.WebkitNavigationActionGetNavigationType
-	WebkitNavigationActionGetNavigationType(a0 uintptr) uint32
+	WebkitNavigationActionGetNavigationType(navigation uintptr) uint32
 	//c0:fn Sym.WebkitNavigationActionGetRequest
-	WebkitNavigationActionGetRequest(a0 uintptr) uintptr
+	WebkitNavigationActionGetRequest(navigation uintptr) uintptr
 	//c0:fn Sym.WebkitNavigationActionIsUserGesture
-	WebkitNavigationActionIsUserGesture(a0 uintptr) int32
+	WebkitNavigationActionIsUserGesture(navigation uintptr) int32
 	//c0:fn Sym.WebkitNavigationPolicyDecisionGetNavigationAction
-	WebkitNavigationPolicyDecisionGetNavigationAction(a0 uintptr) uintptr
+	WebkitNavigationPolicyDecisionGetNavigationAction(decision uintptr) uintptr
 	//c0:fn Sym.WebkitNetworkErrorQuark
 	WebkitNetworkErrorQuark() uint32
 	//c0:fn Sym.WebkitNetworkProxySettingsFree
-	WebkitNetworkProxySettingsFree(a0 uintptr)
+	WebkitNetworkProxySettingsFree(proxySettings uintptr)
 	//c0:fn Sym.WebkitNetworkProxySettingsNew
-	WebkitNetworkProxySettingsNew(a0 *byte, a1 uintptr) uintptr
+	WebkitNetworkProxySettingsNew(defaultProxyUri *byte, ignoreHosts uintptr) uintptr
 	//c0:fn Sym.WebkitNetworkSessionGetCookieManager
-	WebkitNetworkSessionGetCookieManager(a0 uintptr) uintptr
+	WebkitNetworkSessionGetCookieManager(session uintptr) uintptr
 	//c0:fn Sym.WebkitNetworkSessionGetWebsiteDataManager
 	WebkitNetworkSessionGetWebsiteDataManager(session uintptr) uintptr
 	//c0:fn Sym.WebkitNetworkSessionNew
-	WebkitNetworkSessionNew(a0 *byte, a1 *byte) uintptr
+	WebkitNetworkSessionNew(dataDirectory *byte, cacheDirectory *byte) uintptr
 	//c0:fn Sym.WebkitNetworkSessionNewEphemeral
 	WebkitNetworkSessionNewEphemeral() uintptr
 	//c0:fn Sym.WebkitNetworkSessionSetProxySettings
-	WebkitNetworkSessionSetProxySettings(a0 uintptr, a1 int32, a2 uintptr)
+	WebkitNetworkSessionSetProxySettings(session uintptr, proxyMode int32, proxySettings uintptr)
 	//c0:fn Sym.WebkitPermissionRequestAllow
-	WebkitPermissionRequestAllow(a0 uintptr)
+	WebkitPermissionRequestAllow(request uintptr)
 	//c0:fn Sym.WebkitPermissionRequestDeny
-	WebkitPermissionRequestDeny(a0 uintptr)
+	WebkitPermissionRequestDeny(request uintptr)
 	//c0:fn Sym.WebkitPolicyDecisionIgnore
-	WebkitPolicyDecisionIgnore(a0 uintptr)
+	WebkitPolicyDecisionIgnore(decision uintptr)
 	//c0:fn Sym.WebkitPolicyErrorQuark
 	WebkitPolicyErrorQuark() uint32
 	//c0:fn Sym.WebkitResponsePolicyDecisionGetRequest
-	WebkitResponsePolicyDecisionGetRequest(a0 uintptr) uintptr
+	WebkitResponsePolicyDecisionGetRequest(decision uintptr) uintptr
 	//c0:fn Sym.WebkitResponsePolicyDecisionIsMainFrameMainResource
-	WebkitResponsePolicyDecisionIsMainFrameMainResource(a0 uintptr) int32
+	WebkitResponsePolicyDecisionIsMainFrameMainResource(decision uintptr) int32
 	//c0:fn Sym.WebkitSecurityManagerRegisterUriSchemeAsCorsEnabled
-	WebkitSecurityManagerRegisterUriSchemeAsCorsEnabled(a0 uintptr, a1 *byte)
+	WebkitSecurityManagerRegisterUriSchemeAsCorsEnabled(securityManager uintptr, scheme *byte)
 	//c0:fn Sym.WebkitSettingsGetUserAgent
-	WebkitSettingsGetUserAgent(a0 uintptr) uintptr
+	WebkitSettingsGetUserAgent(settings uintptr) uintptr
 	//c0:fn Sym.WebkitSettingsSetEnableBackForwardNavigationGestures
-	WebkitSettingsSetEnableBackForwardNavigationGestures(a0 uintptr, a1 int32)
+	WebkitSettingsSetEnableBackForwardNavigationGestures(settings uintptr, enabled int32)
 	//c0:fn Sym.WebkitSettingsSetEnableJavascriptMarkup
-	WebkitSettingsSetEnableJavascriptMarkup(a0 uintptr, a1 int32)
+	WebkitSettingsSetEnableJavascriptMarkup(settings uintptr, enabled int32)
 	//c0:fn Sym.WebkitSettingsSetEnableMediaStream
-	WebkitSettingsSetEnableMediaStream(a0 uintptr, a1 int32)
+	WebkitSettingsSetEnableMediaStream(settings uintptr, enabled int32)
 	//c0:fn Sym.WebkitSettingsSetUserAgent
-	WebkitSettingsSetUserAgent(a0 uintptr, a1 *byte)
+	WebkitSettingsSetUserAgent(settings uintptr, userAgent *byte)
 	//c0:fn Sym.WebkitUriRequestGetHttpHeaders
-	WebkitUriRequestGetHttpHeaders(a0 uintptr) uintptr
+	WebkitUriRequestGetHttpHeaders(request uintptr) uintptr
 	//c0:fn Sym.WebkitUriRequestGetUri
-	WebkitUriRequestGetUri(a0 uintptr) uintptr
+	WebkitUriRequestGetUri(request uintptr) uintptr
 	//c0:fn Sym.WebkitUriRequestNew
-	WebkitUriRequestNew(a0 *byte) uintptr
+	WebkitUriRequestNew(uri *byte) uintptr
 	//c0:fn Sym.WebkitUriSchemeRequestFinishError
-	WebkitUriSchemeRequestFinishError(a0 uintptr, a1 uintptr)
+	WebkitUriSchemeRequestFinishError(request uintptr, errorArg uintptr)
 	//c0:fn Sym.WebkitUriSchemeRequestFinishWithResponse
-	WebkitUriSchemeRequestFinishWithResponse(a0 uintptr, a1 uintptr)
+	WebkitUriSchemeRequestFinishWithResponse(request uintptr, response uintptr)
 	//c0:fn Sym.WebkitUriSchemeRequestGetHttpHeaders
-	WebkitUriSchemeRequestGetHttpHeaders(a0 uintptr) uintptr
+	WebkitUriSchemeRequestGetHttpHeaders(request uintptr) uintptr
 	//c0:fn Sym.WebkitUriSchemeRequestGetHttpMethod
-	WebkitUriSchemeRequestGetHttpMethod(a0 uintptr) uintptr
+	WebkitUriSchemeRequestGetHttpMethod(request uintptr) uintptr
 	//c0:fn Sym.WebkitUriSchemeRequestGetUri
-	WebkitUriSchemeRequestGetUri(a0 uintptr) uintptr
+	WebkitUriSchemeRequestGetUri(request uintptr) uintptr
 	//c0:fn Sym.WebkitUriSchemeRequestGetWebView
-	WebkitUriSchemeRequestGetWebView(a0 uintptr) uintptr
+	WebkitUriSchemeRequestGetWebView(request uintptr) uintptr
 	//c0:fn Sym.WebkitUriSchemeResponseNew
-	WebkitUriSchemeResponseNew(a0 uintptr, a1 int64) uintptr
+	WebkitUriSchemeResponseNew(inputStream uintptr, streamLength int64) uintptr
 	//c0:fn Sym.WebkitUriSchemeResponseSetContentType
-	WebkitUriSchemeResponseSetContentType(a0 uintptr, a1 *byte)
+	WebkitUriSchemeResponseSetContentType(response uintptr, contentType *byte)
 	//c0:fn Sym.WebkitUriSchemeResponseSetHttpHeaders
-	WebkitUriSchemeResponseSetHttpHeaders(a0 uintptr, a1 uintptr)
+	WebkitUriSchemeResponseSetHttpHeaders(response uintptr, headers uintptr)
 	//c0:fn Sym.WebkitUriSchemeResponseSetStatus
-	WebkitUriSchemeResponseSetStatus(a0 uintptr, a1 int32, a2 *byte)
+	WebkitUriSchemeResponseSetStatus(response uintptr, statusCode int32, reasonPhrase *byte)
 	//c0:fn Sym.WebkitUserContentFilterStoreNew
-	WebkitUserContentFilterStoreNew(path *byte) uintptr
+	WebkitUserContentFilterStoreNew(storagePath *byte) uintptr
 	//c0:fn Sym.WebkitUserContentFilterStoreRemove
-	WebkitUserContentFilterStoreRemove(store uintptr, id *byte, cancellable uintptr, callback uintptr, data uintptr)
+	WebkitUserContentFilterStoreRemove(store uintptr, identifier *byte, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.WebkitUserContentFilterStoreSave
-	WebkitUserContentFilterStoreSave(store uintptr, id *byte, source uintptr, cancellable uintptr, callback uintptr, data uintptr)
+	WebkitUserContentFilterStoreSave(store uintptr, identifier *byte, source uintptr, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.WebkitUserContentFilterStoreSaveFinish
-	WebkitUserContentFilterStoreSaveFinish(store uintptr, result uintptr, gerr uintptr) uintptr
+	WebkitUserContentFilterStoreSaveFinish(store uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.WebkitUserContentFilterUnref
-	WebkitUserContentFilterUnref(filter uintptr)
+	WebkitUserContentFilterUnref(userContentFilter uintptr)
 	//c0:fn Sym.WebkitUserContentManagerAddFilter
-	WebkitUserContentManagerAddFilter(content uintptr, filter uintptr)
+	WebkitUserContentManagerAddFilter(manager uintptr, filter uintptr)
 	//c0:fn Sym.WebkitUserContentManagerAddScript
-	WebkitUserContentManagerAddScript(a0 uintptr, a1 uintptr)
+	WebkitUserContentManagerAddScript(manager uintptr, script uintptr)
 	//c0:fn Sym.WebkitUserContentManagerAddStyleSheet
-	WebkitUserContentManagerAddStyleSheet(a0 uintptr, a1 uintptr)
+	WebkitUserContentManagerAddStyleSheet(manager uintptr, stylesheet uintptr)
 	//c0:fn Sym.WebkitUserContentManagerRegisterScriptMessageHandler
-	WebkitUserContentManagerRegisterScriptMessageHandler(a0 uintptr, a1 *byte, a2 *byte) int32
+	WebkitUserContentManagerRegisterScriptMessageHandler(manager uintptr, name *byte, worldName *byte) int32
 	//c0:fn Sym.WebkitUserContentManagerRemoveAllScripts
-	WebkitUserContentManagerRemoveAllScripts(a0 uintptr)
+	WebkitUserContentManagerRemoveAllScripts(manager uintptr)
 	//c0:fn Sym.WebkitUserContentManagerRemoveAllStyleSheets
-	WebkitUserContentManagerRemoveAllStyleSheets(a0 uintptr)
+	WebkitUserContentManagerRemoveAllStyleSheets(manager uintptr)
 	//c0:fn Sym.WebkitUserContentManagerUnregisterScriptMessageHandler
-	WebkitUserContentManagerUnregisterScriptMessageHandler(a0 uintptr, a1 *byte, a2 *byte)
+	WebkitUserContentManagerUnregisterScriptMessageHandler(manager uintptr, name *byte, worldName *byte)
 	//c0:fn Sym.WebkitUserMediaPermissionIsForAudioDevice
-	WebkitUserMediaPermissionIsForAudioDevice(a0 uintptr) int32
+	WebkitUserMediaPermissionIsForAudioDevice(request uintptr) int32
 	//c0:fn Sym.WebkitUserMediaPermissionIsForDisplayDevice
-	WebkitUserMediaPermissionIsForDisplayDevice(a0 uintptr) int32
+	WebkitUserMediaPermissionIsForDisplayDevice(request uintptr) int32
 	//c0:fn Sym.WebkitUserMediaPermissionIsForVideoDevice
-	WebkitUserMediaPermissionIsForVideoDevice(a0 uintptr) int32
+	WebkitUserMediaPermissionIsForVideoDevice(request uintptr) int32
 	//c0:fn Sym.WebkitUserMediaPermissionRequestGetType
 	WebkitUserMediaPermissionRequestGetType() uintptr
 	//c0:fn Sym.WebkitUserScriptNew
-	WebkitUserScriptNew(a0 *byte, a1 int32, a2 int32, a3 uintptr, a4 uintptr) uintptr
+	WebkitUserScriptNew(source *byte, injectedFrames int32, injectionTime int32, allowList uintptr, blockList uintptr) uintptr
 	//c0:fn Sym.WebkitUserScriptUnref
-	WebkitUserScriptUnref(a0 uintptr)
+	WebkitUserScriptUnref(userScript uintptr)
 	//c0:fn Sym.WebkitUserStyleSheetNew
-	WebkitUserStyleSheetNew(a0 *byte, a1 int32, a2 int32, a3 uintptr, a4 uintptr) uintptr
+	WebkitUserStyleSheetNew(source *byte, injectedFrames int32, level int32, allowList uintptr, blockList uintptr) uintptr
 	//c0:fn Sym.WebkitUserStyleSheetUnref
-	WebkitUserStyleSheetUnref(a0 uintptr)
+	WebkitUserStyleSheetUnref(userStyleSheet uintptr)
 	//c0:fn Sym.WebkitWebContextGetSecurityManager
-	WebkitWebContextGetSecurityManager(a0 uintptr) uintptr
+	WebkitWebContextGetSecurityManager(context uintptr) uintptr
 	//c0:fn Sym.WebkitWebContextRegisterUriScheme
-	WebkitWebContextRegisterUriScheme(a0 uintptr, a1 *byte, a2 uintptr, a3 uintptr, a4 uintptr)
+	WebkitWebContextRegisterUriScheme(context uintptr, scheme *byte, callback uintptr, userData uintptr, userDataDestroyFunc uintptr)
 	//c0:fn Sym.WebkitWebViewCanGoBack
-	WebkitWebViewCanGoBack(a0 uintptr) int32
+	WebkitWebViewCanGoBack(webView uintptr) int32
 	//c0:fn Sym.WebkitWebViewCanGoForward
-	WebkitWebViewCanGoForward(a0 uintptr) int32
+	WebkitWebViewCanGoForward(webView uintptr) int32
 	//c0:fn Sym.WebkitWebViewEvaluateJavascript
-	WebkitWebViewEvaluateJavascript(a0 uintptr, a1 *byte, a2 int, a3 *byte, a4 *byte, a5 uintptr, a6 uintptr, a7 uintptr)
+	WebkitWebViewEvaluateJavascript(webView uintptr, script *byte, length int, worldName *byte, sourceUri *byte, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.WebkitWebViewEvaluateJavascriptFinish
-	WebkitWebViewEvaluateJavascriptFinish(view uintptr, result uintptr, gerr uintptr) uintptr
+	WebkitWebViewEvaluateJavascriptFinish(webView uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.WebkitWebViewExecuteEditingCommand
-	WebkitWebViewExecuteEditingCommand(a0 uintptr, a1 *byte)
+	WebkitWebViewExecuteEditingCommand(webView uintptr, command *byte)
 	//c0:fn Sym.WebkitWebViewExecuteEditingCommandWithArgument
-	WebkitWebViewExecuteEditingCommandWithArgument(a0 uintptr, a1 *byte, a2 *byte)
+	WebkitWebViewExecuteEditingCommandWithArgument(webView uintptr, command *byte, argument *byte)
 	//c0:fn Sym.WebkitWebViewGetBackForwardList
-	WebkitWebViewGetBackForwardList(a0 uintptr) uintptr
+	WebkitWebViewGetBackForwardList(webView uintptr) uintptr
 	//c0:fn Sym.WebkitWebViewGetBackgroundColor
-	WebkitWebViewGetBackgroundColor(a0 uintptr, a1 *[4]float32)
+	WebkitWebViewGetBackgroundColor(webView uintptr, rgba *[4]float32)
 	//c0:fn Sym.WebkitWebViewGetContext
-	WebkitWebViewGetContext(a0 uintptr) uintptr
+	WebkitWebViewGetContext(webView uintptr) uintptr
 	//c0:fn Sym.WebkitWebViewGetIsMuted
-	WebkitWebViewGetIsMuted(a0 uintptr) int32
+	WebkitWebViewGetIsMuted(webView uintptr) int32
 	//c0:fn Sym.WebkitWebViewGetMainResource
-	WebkitWebViewGetMainResource(a0 uintptr) uintptr
+	WebkitWebViewGetMainResource(webView uintptr) uintptr
 	//c0:fn Sym.WebkitWebViewGetSettings
-	WebkitWebViewGetSettings(a0 uintptr) uintptr
+	WebkitWebViewGetSettings(webView uintptr) uintptr
 	//c0:fn Sym.WebkitWebViewGetSnapshot
-	WebkitWebViewGetSnapshot(view uintptr, region int32, options int32, cancellable uintptr, callback uintptr, data uintptr)
+	WebkitWebViewGetSnapshot(webView uintptr, region int32, options int32, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.WebkitWebViewGetSnapshotFinish
-	WebkitWebViewGetSnapshotFinish(view uintptr, result uintptr, gerr uintptr) uintptr
+	WebkitWebViewGetSnapshotFinish(webView uintptr, result uintptr, errorArg uintptr) uintptr
 	//c0:fn Sym.WebkitWebViewGetTitle
-	WebkitWebViewGetTitle(a0 uintptr) uintptr
+	WebkitWebViewGetTitle(webView uintptr) uintptr
 	//c0:fn Sym.WebkitWebViewGetType
 	WebkitWebViewGetType() uintptr
 	//c0:fn Sym.WebkitWebViewGetUri
-	WebkitWebViewGetUri(a0 uintptr) uintptr
+	WebkitWebViewGetUri(webView uintptr) uintptr
 	//c0:fn Sym.WebkitWebViewGetUserContentManager
-	WebkitWebViewGetUserContentManager(a0 uintptr) uintptr
+	WebkitWebViewGetUserContentManager(webView uintptr) uintptr
 	//c0:fn Sym.WebkitWebViewGetZoomLevel
-	WebkitWebViewGetZoomLevel(a0 uintptr) float64
+	WebkitWebViewGetZoomLevel(webView uintptr) float64
 	//c0:fn Sym.WebkitWebViewGoBack
-	WebkitWebViewGoBack(a0 uintptr)
+	WebkitWebViewGoBack(webView uintptr)
 	//c0:fn Sym.WebkitWebViewGoForward
-	WebkitWebViewGoForward(a0 uintptr)
+	WebkitWebViewGoForward(webView uintptr)
 	//c0:fn Sym.WebkitWebViewGoToBackForwardListItem
-	WebkitWebViewGoToBackForwardListItem(a0 uintptr, a1 uintptr)
+	WebkitWebViewGoToBackForwardListItem(webView uintptr, listItem uintptr)
 	//c0:fn Sym.WebkitWebViewIsLoading
-	WebkitWebViewIsLoading(a0 uintptr) int32
+	WebkitWebViewIsLoading(webView uintptr) int32
 	//c0:fn Sym.WebkitWebViewLoadHtml
-	WebkitWebViewLoadHtml(a0 uintptr, a1 *byte, a2 *byte)
+	WebkitWebViewLoadHtml(webView uintptr, content *byte, baseUri *byte)
 	//c0:fn Sym.WebkitWebViewLoadRequest
-	WebkitWebViewLoadRequest(a0 uintptr, a1 uintptr)
+	WebkitWebViewLoadRequest(webView uintptr, request uintptr)
 	//c0:fn Sym.WebkitWebViewLoadUri
-	WebkitWebViewLoadUri(a0 uintptr, a1 *byte)
+	WebkitWebViewLoadUri(webView uintptr, uri *byte)
 	//c0:fn Sym.WebkitWebViewReload
-	WebkitWebViewReload(a0 uintptr)
+	WebkitWebViewReload(webView uintptr)
 	//c0:fn Sym.WebkitWebViewSetBackgroundColor
-	WebkitWebViewSetBackgroundColor(a0 uintptr, a1 *[4]float32)
+	WebkitWebViewSetBackgroundColor(webView uintptr, rgba *[4]float32)
 	//c0:fn Sym.WebkitWebViewSetIsMuted
-	WebkitWebViewSetIsMuted(a0 uintptr, a1 int32)
+	WebkitWebViewSetIsMuted(webView uintptr, muted int32)
 	//c0:fn Sym.WebkitWebViewStopLoading
-	WebkitWebViewStopLoading(a0 uintptr)
+	WebkitWebViewStopLoading(webView uintptr)
 	//c0:fn Sym.WebkitWebViewTerminateWebProcess
-	WebkitWebViewTerminateWebProcess(a0 uintptr)
+	WebkitWebViewTerminateWebProcess(webView uintptr)
 	//c0:fn Sym.WebkitWebsiteDataManagerClear
-	WebkitWebsiteDataManagerClear(manager uintptr, types uint32, timespan int64, cancellable uintptr, callback uintptr, data uintptr)
+	WebkitWebsiteDataManagerClear(manager uintptr, types uint32, timespan int64, cancellable uintptr, callback uintptr, userData uintptr)
 	//c0:fn Sym.WebkitWebsiteDataManagerClearFinish
-	WebkitWebsiteDataManagerClearFinish(manager uintptr, result uintptr, gerr uintptr) int32
+	WebkitWebsiteDataManagerClearFinish(manager uintptr, result uintptr, errorArg uintptr) int32
 }
