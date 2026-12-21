@@ -312,7 +312,7 @@ ui.DatePicker.TimeLabel ui.DockArea.HandleLabel ui.DockTabLabel.CloseLabel
 ui.HoldToConfirm.ConfirmedText ui.ImageCompare.BeforeLabel ui.ImageCompare.AfterLabel
 ui.NumberInput.IncrementLabel ui.NumberInput.LeadingText ui.NumberInput.DecrementLabel
 ui.Pagination.PreviousLabel ui.Pagination.NextLabel ui.ResizablePanelGroup.HandleLabel
-ui.ScrollView.TopBarLabel ui.ScrollView.BottomBarLabel
+ui.ScrollView.TopBarLabel ui.ScrollView.BottomBarLabel ui.SplitView.HandleLabel
 ui.Settings.SearchPlaceholder ui.Settings.EmptyText ui.Settings.SearchLabel ui.Settings.CloseLabel ui.Settings.ResultsTitle
 ui.SidebarShell.ResizeLabel ui.SidebarShell.RightResizeLabel ui.SidebarShell.ToggleLabel ui.SidebarShell.RightToggleLabel
 ui.Stepper.CompleteLabel ui.Toasts.CloseLabel ui.Tree.ToggleLabel

@@ -2,6 +2,7 @@ package base_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -17,7 +18,16 @@ func splitStack(nav *base.Nav[string]) core.Node {
 	})
 }
 
+// resizableSplit skips a test of the resizable columns where SplitView is
+// iOS's own.
+func resizableSplit(t *testing.T) {
+	if strings.HasPrefix(nsgotest.Target(), "ios") {
+		t.Skip("SplitView is a UISplitViewController on iOS")
+	}
+}
+
 func TestSplitViewColumnsStandSideBySideAndFollowTheirVisibility(t *testing.T) {
+	resizableSplit(t)
 	var visibility *core.Signal[base.ColumnVisibility]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		visibility = core.NewSignal(cx, base.AllColumns)
@@ -67,6 +77,7 @@ func TestSplitViewColumnsStandSideBySideAndFollowTheirVisibility(t *testing.T) {
 }
 
 func TestSplitViewShowsOneColumnBelowItsCompactWidthKeepingEachStack(t *testing.T) {
+	resizableSplit(t)
 	var visibility *core.Signal[base.ColumnVisibility]
 	var detail *base.Nav[string]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -124,6 +135,7 @@ func TestSplitViewShowsOneColumnBelowItsCompactWidthKeepingEachStack(t *testing.
 }
 
 func TestSplitViewWithTwoColumnsTreatsDoubleColumnAsAll(t *testing.T) {
+	resizableSplit(t)
 	var visibility *core.Signal[base.ColumnVisibility]
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		visibility = core.NewSignal(cx, base.DoubleColumn)
@@ -149,6 +161,7 @@ func TestSplitViewWithTwoColumnsTreatsDoubleColumnAsAll(t *testing.T) {
 }
 
 func TestSplitViewColumnsKeepTheirWidthBounds(t *testing.T) {
+	resizableSplit(t)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return base.SplitView{TestID: "split",
 			SidebarWidth: base.SplitColumnWidth{Min: 150, Ideal: 250, Max: 300},
@@ -173,5 +186,112 @@ func TestSplitViewColumnsKeepTheirWidthBounds(t *testing.T) {
 	app.Pan("id:split-center-handle-0", core.Point{X: -40})
 	if c := width("content"); c != 72 {
 		t.Errorf("a narrow content column dragged below its ideal: %v", c)
+	}
+}
+
+// iosSplit runs a split of three columns as iOS shows it, its visibility
+// the app's when held, recording what it reports.
+func iosSplit(t *testing.T, held bool) (app *nsgotest.App, visibility *core.Signal[base.ColumnVisibility], reported *[]base.ColumnVisibility) {
+	if nsgotest.Target() != "" {
+		t.Skip("checks the headless model of iOS's split")
+	}
+	reported = new([]base.ColumnVisibility)
+	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		visibility = core.NewSignal(cx, base.AllColumns)
+		split := base.SplitView{TestID: "split", CompactWidth: 600,
+			OnVisibilityChange: func(v base.ColumnVisibility) { *reported = append(*reported, v) },
+			SidebarWidth:       base.SplitColumnWidth{Min: 300, Ideal: 250, Max: 280},
+			SidebarStyle:       core.Style{Background: core.RGB(0x112233)},
+			Sidebar:            splitStack(base.NewNav(cx, "folders")),
+			Content:            splitStack(base.NewNav(cx, "messages")),
+			Detail:             splitStack(base.NewNav(cx, "message"))}
+		if held {
+			split.Visibility = visibility.Get
+		}
+		return split
+	}, nsgotest.Size(1000, 600), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet}))
+	return app, visibility, reported
+}
+
+func TestSplitViewOnIOSIsTheSystemSplitOfTheColumnsBoxes(t *testing.T) {
+	app, visibility, reported := iosSplit(t, true)
+	split := app.FindMounted("id:split-split")
+	if split.Component != core.SplitViewComponent {
+		t.Fatalf("the split is %q", split.Component)
+	}
+	props := split.NativeProps
+	for _, column := range []string{"sidebar", "content", "detail"} {
+		if id, ok := props[column].(core.NodeID); !ok || id != app.FindMounted("id:split-"+column).ID {
+			t.Errorf("the %s prop is %v, want its box's view", column, props[column])
+		}
+	}
+	if props["visibility"] != "all" || props["compact"] != false || props["revision"] != 0 {
+		t.Errorf("props %v", props)
+	}
+	if w, _ := props["sidebarWidth"].([]float64); !slices.Equal(w, []float64{280, 280, 280}) {
+		t.Errorf("the sidebar's widths %v, want them normalized", w)
+	}
+	if w, _ := props["contentWidth"].([]float64); w != nil {
+		t.Errorf("an unset content width is %v", props["contentWidth"])
+	}
+	if app.Exists("role:adjustable") {
+		t.Error("a handle shows beside UIKit's split")
+	}
+	if got := app.FindMounted("id:split-sidebar").Style.Background; got != core.RGB(0x112233) {
+		t.Errorf("the sidebar's box is on %x", got)
+	}
+	if f := app.FindMounted("id:split-detail").Frame; f.Size.Width != 1000 || f.Size.Height != 600 {
+		t.Errorf("before the split lays them out the boxes fill the view: %v", f)
+	}
+	for _, id := range []string{"folders", "messages", "message"} {
+		if !app.Exists("id:" + id) {
+			t.Errorf("the %s page does not show", id)
+		}
+	}
+
+	// The boxes go where the split puts the columns.
+	app.Emit("id:split-split", "layout", map[string][]float64{
+		"sidebar": {0, 0, 280, 600}, "content": {280, 0, 320, 600}, "detail": {600, 0, 400, 600}})
+	if f := app.FindMounted("id:split-detail").Frame; f != (core.Bounds{Origin: core.Point{X: 600}, Size: core.Size{Width: 400, Height: 600}}) {
+		t.Errorf("the detail's box is at %v", f)
+	}
+
+	// The user's change is reported, and the app's value shows again
+	// when it keeps it.
+	app.Emit("id:split-split", "visibility", "detailOnly")
+	if !slices.Equal(*reported, []base.ColumnVisibility{base.DetailOnly}) {
+		t.Errorf("reported %v", *reported)
+	}
+	if got := app.FindMounted("id:split-split").NativeProps["revision"]; got != 1 {
+		t.Errorf("a kept visibility is not shown again: revision %v", got)
+	}
+	app.Emit("id:split-split", "visibility", "doubleColumn")
+	app.Post(func() { visibility.Set(base.DoubleColumn) })
+	app.Settle()
+	props = app.FindMounted("id:split-split").NativeProps
+	if props["visibility"] != "doubleColumn" {
+		t.Errorf("the app's new visibility is %v", props["visibility"])
+	}
+
+	// Going back a column in the collapsed split.
+	app.Resize(500, 600)
+	if app.FindMounted("id:split-split").NativeProps["compact"] != true {
+		t.Error("below CompactWidth the split does not collapse")
+	}
+	app.Emit("id:split-split", "compactColumn", 0)
+	if got := (*reported)[len(*reported)-1]; got != base.AllColumns {
+		t.Errorf("going back to the sidebar reported %v", got)
+	}
+}
+
+func TestSplitViewOnIOSKeepsWhatTheUserShowsWithoutVisibility(t *testing.T) {
+	app, _, reported := iosSplit(t, false)
+	app.Emit("id:split-split", "compactColumn", 1)
+	props := app.FindMounted("id:split-split").NativeProps
+	if props["visibility"] != "doubleColumn" || props["revision"] != 0 {
+		t.Errorf("the view's own visibility is %v, revision %v", props["visibility"], props["revision"])
+	}
+	if !slices.Equal(*reported, []base.ColumnVisibility{base.DoubleColumn}) {
+		t.Errorf("reported %v", *reported)
 	}
 }

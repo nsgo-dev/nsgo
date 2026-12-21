@@ -163,10 +163,13 @@ type view struct {
 
 	// frame is where the view shows now; style its own style, which its
 	// animated values and a layout animation draw over.
-	frame       driver.Bounds
-	framed      bool
-	layerGeom   apple.TransformGeometry
-	shift       driver.Point // a sticky cell's, from frame
+	frame     driver.Bounds
+	framed    bool
+	layerGeom apple.TransformGeometry
+	shift     driver.Point // a sticky cell's, from frame
+	// split is the split that shows this box of a column in its own
+	// controllers rather than in the box's parent (split.go).
+	split       *splitView
 	style       *driver.ViewStyle
 	animated    driver.AnimatedValues
 	bound       uint16
@@ -191,6 +194,8 @@ type view struct {
 }
 
 type surface struct {
+	// splits are the surface's base.SplitView splits (split.go).
+	splits map[*splitView]bool
 	// commitPool drains Objective-C autoreleased objects created on the engine
 	// goroutine during each commit (BeginCommit/EndCommit).
 	commitPool apple.CommitPool
@@ -1835,6 +1840,9 @@ func (s *surface) apply(b *driver.MountBatch) {
 		s.inBatch = false
 		clear(s.batchAnnounced)
 	}()
+	if len(s.splits) > 0 {
+		defer s.settleSplits()
+	}
 	type activeChange struct {
 		v    *view
 		prev driver.NodeID
@@ -2204,6 +2212,12 @@ func (s *surface) apply(b *driver.MountBatch) {
 				s.touchStack(s.stackOf(v))
 				s.touchStack(s.views[it.Parent])
 				s.reportScreenInsets(v)
+			}
+			if v.split != nil {
+				// A split's column box shows in the split, wherever the core puts it.
+				v.split.placeBox(v)
+				s.appear(v, lb, it.Parent)
+				break
 			}
 			parent := s.views[it.Parent].children()
 			if it.Before == 0 {

@@ -22,7 +22,10 @@ type Native struct {
 	// set to nil. Values cross to Android as JSON. A prop whose value is
 	// an AnimatedNode is bound to it instead: the platform's frame clock
 	// hands the component its number or color on the frames it changes,
-	// with no work for the engine (driver.AnimatedPropSetter).
+	// with no work for the engine (driver.AnimatedPropSetter). A prop whose
+	// value is a *Ref reaches the component as the ID of the view it
+	// names, 0 until it mounts: the platform's own components, such as
+	// base.SplitView's on iOS, place those views.
 	Props     map[string]any
 	PropsFunc func() map[string]any
 	Style     Style
@@ -84,6 +87,22 @@ func (t *Tree) mountNative(cx *Scope, parent *node, v Native) {
 	}
 }
 
+// SplitViewComponent is base.SplitView's native component on iOS, a
+// UISplitViewController holding the views of the columns its props name.
+const SplitViewComponent = driver.SplitViewComponent
+
+// sendable is prop value v as it reaches the component: a *Ref as the ID
+// of the view it names.
+func sendable(v any) any {
+	if r, ok := v.(*Ref); ok {
+		if r == nil || r.n == nil || r.n.deleted {
+			return NodeID(0)
+		}
+		return r.n.id
+	}
+	return v
+}
+
 // changes returns the props that differ from those sent, or nil, and
 // records them as sent.
 func (nn *nativeNode) changes() map[string]any {
@@ -94,7 +113,17 @@ func (nn *nativeNode) changes() map[string]any {
 		}
 		out[k] = v
 	}
-	for k, v := range nn.props {
+	props := nn.props
+	for _, v := range nn.props {
+		if _, ok := v.(*Ref); ok {
+			props = make(map[string]any, len(nn.props))
+			for k, v := range nn.props {
+				props[k] = sendable(v)
+			}
+			break
+		}
+	}
+	for k, v := range props {
 		if old, ok := nn.sent[k]; !ok || !reflect.DeepEqual(old, v) {
 			// A bound prop is not sent; a value replacing a node is.
 			if !isBound(v) {
@@ -103,13 +132,13 @@ func (nn *nativeNode) changes() map[string]any {
 		}
 	}
 	for k := range nn.sent {
-		if _, ok := nn.props[k]; !ok {
+		if _, ok := props[k]; !ok {
 			set(k, nil)
 		}
 	}
-	if out != nil || !maps.EqualFunc(nn.props, nn.sent, func(a, b any) bool { return reflect.DeepEqual(a, b) }) {
-		nn.sent = make(map[string]any, len(nn.props))
-		maps.Copy(nn.sent, nn.props)
+	if out != nil || !maps.EqualFunc(props, nn.sent, func(a, b any) bool { return reflect.DeepEqual(a, b) }) {
+		nn.sent = make(map[string]any, len(props))
+		maps.Copy(nn.sent, props)
 	}
 	return out
 }

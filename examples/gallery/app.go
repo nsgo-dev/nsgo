@@ -133,6 +133,7 @@ func init() {
 				{"Tabs", m.DemoTabs, m.DemoTabsDetail, lucide.NotebookTabs, cardsDemo(tabsCard)},
 				{"Breadcrumbs", m.DemoBreadcrumbs, m.DemoBreadcrumbsDetail, lucide.ChevronRight, cardsDemo(breadcrumbsCard, paginationCard, stepperPlayground)},
 				{"Sidebar", m.DemoSidebar, m.DemoSidebarDetail, lucide.PanelLeft, cardsDemo(sidebarCard)},
+				{"SplitView", m.DemoSplitView, m.DemoSplitViewDetail, lucide.Columns3, cardsDemo(splitViewPlayground)},
 				{"NavStack", m.DemoNavStack, m.DemoNavStackDetail, lucide.PanelsTopLeft, navigationDemo},
 			}},
 			{"Documents", m.GroupDocuments, []demo{

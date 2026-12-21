@@ -133,6 +133,9 @@ type AndroidEventMapper interface {
 // TabBarComponent is the native component iOS and Android register for core.TabBar: the system's tab bar. Its props are "items", a list of {"title", "icon", "drawing"} maps, where "drawing" is an optional *Drawing of the tab's SVG that iOS and Android show when "icon" names no SF Symbol or drawable, "selectedIndex", "edge" ("bottom", "leading" or "trailing"), "labelVisibility" ("visible" or "hidden"), and "tint", the selected tab's Color as a number (0: the system's); it emits "change" with the index the user chose.
 const TabBarComponent = "nsgo/tab-bar"
 
+// SplitViewComponent is the native component iOS registers for base.SplitView: a UISplitViewController whose columns are the views its props "sidebar", "content" (0 for two columns) and "detail" name (NodeIDs, from core's *Ref props), each laid out where the split's last "layout" event put it. Its other props are "visibility" ("all", "doubleColumn" or "detailOnly"), "revision", a number bumped to show "visibility" again over what the user showed, "compact", whether the split collapses into one navigation stack, "showSidebarLabel" and "hideSidebarLabel", what its sidebar button says, and "sidebarWidth" and "contentWidth", each nil or []float64{min, ideal, max} with 0 for an unset bound. It emits "layout" with a map of "sidebar", "content" and "detail" to []float64{x, y, width, height} in the view's points, "visibility" with the name of what the user or the system showed, and "compactColumn" with the index of the column the user went back to in the collapsed split (0 the sidebar).
+const SplitViewComponent = "nsgo/split-view"
+
 // SwitchComponent is the native component macOS and iOS register for
 // core.SystemSwitch: NSSwitch or UISwitch. Its props are "checked",
 // "disabled" and "size" ("small" or "large", which only macOS has); it

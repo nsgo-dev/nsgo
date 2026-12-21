@@ -202,3 +202,9 @@ editPaste:
 editSelectAll:
   message: "Select All"
   description: Select the whole document, from an editor's context menu.
+splitViewShowSidebar:
+  message: "Show Sidebar"
+  description: The button of iOS's split view that shows its sidebar.
+splitViewHideSidebar:
+  message: "Hide Sidebar"
+  description: The button of iOS's split view that hides its sidebar.

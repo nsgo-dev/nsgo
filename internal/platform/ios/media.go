@@ -497,6 +497,9 @@ func (v *view) place(f driver.Bounds) {
 	if v.backdrop != 0 {
 		v.fitBackdrop(v.viewStyle(), float64(f.Size.Width), float64(f.Size.Height))
 	}
+	if v.split != nil {
+		v.split.follow(v)
+	}
 	if v.componentView != 0 {
 		apple.MsgRect(v.componentView, selSetFrame, apple.Rect(0, 0, float64(f.Size.Width), float64(f.Size.Height)))
 	}
@@ -583,6 +586,9 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 		}
 		if factory == nil && c.Component == driver.TabBarComponent {
 			factory = newTabBar
+		}
+		if factory == nil && c.Component == driver.SplitViewComponent {
+			factory = func(cx *driver.NativeContext) driver.NativeComponent { return newSplitView(s, cx) }
 		}
 		if factory == nil && c.Component == driver.SwitchComponent {
 			factory = newSwitch
