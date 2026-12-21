@@ -321,10 +321,11 @@ func (tn *textNode) attachmentLabels() []string {
 	return labels
 }
 
-// AccessibilityDocument is a custom editor's displayed document, which its hidden Input reports to screen readers (Input.AccessibilityDocument): its Text, the Selection in UTF-16 units of it, and Runs saying which elements show which parts, so a screen reader finds any range on screen.
+// AccessibilityDocument is a custom editor's displayed document, which its hidden Input reports to screen readers (Input.AccessibilityDocument): its Text, the Selection in UTF-16 units of it, and Runs saying which elements show which parts, so a screen reader finds any range on screen. Value is the part of Text the Input's own value stands for: the value is those units one for one when it is as long, as a window of lines around the caret is, and else replaces them, as an empty value replaces a selection. A backend that shows the document in the field itself, as the web does, maps edits there back to the value through it.
 type AccessibilityDocument struct {
 	Text      string
 	Selection TextRange
+	Value     TextRange
 	Runs      []AccessibilityRun
 }
 
@@ -337,7 +338,7 @@ type AccessibilityRun struct {
 
 // native is d as the platforms read it, with each run on its element's node. Runs whose element is not mounted are left out.
 func (d AccessibilityDocument) native() driver.AccessibilityDocument {
-	out := driver.AccessibilityDocument{Text: d.Text, Selection: d.Selection}
+	out := driver.AccessibilityDocument{Text: d.Text, Selection: d.Selection, Value: d.Value}
 	for _, r := range d.Runs {
 		if r.Ref == nil || r.Ref.n == nil || r.Ref.n.deleted {
 			continue

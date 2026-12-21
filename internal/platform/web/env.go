@@ -465,6 +465,7 @@ func (s *surface) environment() driver.Environment {
 		FontScale:               float32(length("width") / 16),
 		PixelRatio:              float32(g.Get("devicePixelRatio").Float()),
 		OS:                      driver.OSWeb,
+		AccessibilityDocuments:  true,
 		CanSetPageHead:          s.whole,
 		HasWebView:              true,
 		HasIsolatedWebDataStore: false,

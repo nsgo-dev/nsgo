@@ -6,7 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// accessibleDocument is what the sink reports to screen readers: the whole text, the primary selection in UTF-16 units of it, and the rows in view placed on their texts.
+// accessibleDocument is what the sink reports to screen readers: the whole text, the primary selection in UTF-16 units of it, the part the sink's text stands for, and the rows in view placed on their texts.
 func (e *ed) accessibleDocument() core.AccessibilityDocument {
 	e.textRev.Get()
 	e.editRev.Get()
@@ -34,7 +34,14 @@ func (e *ed) accessibleDocument() core.AccessibilityDocument {
 	}
 	s := e.st.primary()
 	start, end := r.clamp(s.start()), r.clamp(s.end())
-	doc := core.AccessibilityDocument{Text: b.String(), Selection: core.TextRange{Start: at(start.line, start.col), End: at(end.line, end.col)}}
+	sel := core.TextRange{Start: at(start.line, start.col), End: at(end.line, end.col)}
+	// The sink holds what was typed just before the caret (sinkFits), else
+	// nothing, which typing puts in place of the selection.
+	value := sel
+	if t := e.sink.Get(); t != "" && e.sinkFits() {
+		value.Start -= utf16Len(t)
+	}
+	doc := core.AccessibilityDocument{Text: b.String(), Selection: sel, Value: value}
 	if count == 0 {
 		return doc
 	}

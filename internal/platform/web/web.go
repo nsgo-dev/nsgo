@@ -2323,6 +2323,7 @@ func (s *surface) mount(b *driver.MountBatch) {
 			s.setPointer(v, it.ViewProps)
 			if v.input != nil {
 				v.input.props = it.ViewProps
+				s.setFieldDocument(v, it.ViewProps.Document)
 			}
 			s.setSelection(v, it.ViewProps)
 			if v.panActivation != it.ViewProps.PanActivation {

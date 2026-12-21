@@ -682,6 +682,9 @@ func (e *ed) moved() {
 // selMoved follows a move of the selections that leaves the scrolling
 // alone, as a drag's does.
 func (e *ed) selMoved() {
+	if !e.sinkFits() {
+		e.clearSink()
+	}
 	if e.snip != nil && !e.snip.holds(e.st.primary()) {
 		// The caret left the snippet: Tab and Escape are the text's again.
 		e.endSnippet()
@@ -840,10 +843,27 @@ func (e *ed) flushSink() {
 	}
 	e.typeText(text[common:])
 	e.typed = text
-	if len(text) > 256 {
+	if len(text) > 256 || !e.sinkFits() {
 		e.typed = ""
 		e.sink.Set("")
 	}
+}
+
+// sinkFits reports whether the sink's text is what stands just before the
+// primary caret, as typing leaves it: the part of the text the sink stands
+// for (AccessibilityDocument.Value). A move elsewhere, or typing the editor
+// changed, such as an indent, empties it.
+func (e *ed) sinkFits() bool {
+	t := e.sink.GetUntracked()
+	if t == "" {
+		return true
+	}
+	s := e.st.primary()
+	if !s.empty() {
+		return false
+	}
+	h := e.st.r().clamp(s.head)
+	return strings.HasSuffix(e.st.line(h.line)[:h.col], t)
 }
 
 func (e *ed) clearSink() {

@@ -62,6 +62,8 @@ type webInput struct {
 	inserting bool
 	// refocusing is commitComposition taking the focus away and back, which the app does not hear.
 	refocusing bool
+	// doc is the custom editor's document the field shows in place of its value (docfield.go), nil for none.
+	doc *fieldDoc
 }
 
 // createInput puts an <input> in v's element.
@@ -108,7 +110,7 @@ func (s *surface) setFieldElement(v *view, tag string) {
 		if in.inserting {
 			return
 		}
-		in.fs.Edited(el.Get("value").String())
+		s.fieldEdited(v)
 		s.fieldSelection(v)
 	})
 	on("compositionstart", func(e js.Value) { s.compose(v, true, eventData(e)) })
@@ -116,7 +118,7 @@ func (s *surface) setFieldElement(v *view, tag string) {
 	on("compositionend", func(js.Value) {
 		// The committed text goes first; browsers differ in whether its
 		// input event comes before or after this.
-		in.fs.Edited(el.Get("value").String())
+		s.fieldEdited(v)
 		s.compose(v, false, "")
 	})
 	on("keydown", func(e js.Value) {
@@ -128,7 +130,7 @@ func (s *surface) setFieldElement(v *view, tag string) {
 				return
 			}
 			lineBreak := tag == "textarea" && (e.Get("shiftKey").Bool() || e.Get("altKey").Bool())
-			insert, blur := in.fs.Return(el.Get("value").String(), lineBreak)
+			insert, blur := in.fs.Return(s.fieldText(v), lineBreak)
 			if insert {
 				in.fs.Key("Enter")
 				return
@@ -186,6 +188,14 @@ func eventData(e js.Value) string {
 
 func (s *surface) compose(v *view, composing bool, text string) {
 	el := v.inner
+	if in := v.input; in.doc != nil {
+		// A value the app set meanwhile is the document's, which comes in now.
+		in.fs.Compose(composing, text, nil, in.fs.Known())
+		if !composing {
+			s.showDocument(v)
+		}
+		return
+	}
 	if value, apply := v.input.fs.Compose(composing, text, nil, el.Get("value").String()); apply && el.Get("value").String() != value {
 		el.Set("value", value)
 	}
@@ -197,11 +207,102 @@ func (s *surface) fieldSelection(v *view) {
 	if !v.input.fs.Events.Has(driver.EventSelectionChange) || el.Get("selectionStart").IsNull() {
 		return
 	}
-	v.input.fs.Selected(driver.TextRange{Start: el.Get("selectionStart").Int(), End: el.Get("selectionEnd").Int()})
+	r := driver.TextRange{Start: el.Get("selectionStart").Int(), End: el.Get("selectionEnd").Int()}
+	if in := v.input; in.doc != nil {
+		var ok bool
+		if r, ok = in.doc.toValue(r, in.fs.Known()); !ok {
+			return
+		}
+	}
+	v.input.fs.Selected(r)
+}
+
+// fieldText is the text v's field holds: its element's, or the value a field showing a document stands for.
+func (s *surface) fieldText(v *view) string {
+	if v.input.doc != nil {
+		return v.input.fs.Known()
+	}
+	return v.inner.Get("value").String()
+}
+
+// fieldEdited reports the user's edit of v's field. In a field showing a document, the edit goes to the value; one outside what the value stands for, which the app cannot take, is undone.
+func (s *surface) fieldEdited(v *view) {
+	in, el := v.input, v.inner
+	now := el.Get("value").String()
+	if in.doc == nil {
+		in.fs.Edited(now)
+		return
+	}
+	value, ok := in.doc.edited(in.fs.Known(), now)
+	if !ok {
+		el.Set("value", in.doc.shown)
+		r := in.doc.toField(in.fs.Selection(), in.fs.Known())
+		el.Call("setSelectionRange", r.Start, r.End)
+		return
+	}
+	in.fs.Edited(value)
+}
+
+// setFieldDocument is ViewProps.Document for v's field: the field shows the document in a textarea, which holds its lines, in place of its value.
+func (s *surface) setFieldDocument(v *view, d *driver.AccessibilityDocument) {
+	in := v.input
+	if (d == nil) == (in.doc == nil) {
+		if d != nil {
+			in.doc.latest = d
+			s.showDocument(v)
+		}
+		return
+	}
+	focused := v.inner.Truthy() && v.inner.Equal(s.doc.Get("activeElement"))
+	if d == nil {
+		in.doc = nil
+	} else {
+		in.doc = &fieldDoc{latest: d}
+	}
+	if in.config != nil {
+		s.setInput(v, in.config)
+	}
+	if d == nil {
+		// The field shows its value again.
+		v.inner.Set("value", in.fs.Known())
+		r := in.fs.Selection()
+		v.inner.Call("setSelectionRange", r.Start, r.End)
+	} else {
+		s.showDocument(v)
+	}
+	if focused && !v.inner.Equal(s.doc.Get("activeElement")) {
+		in.refocusing = true
+		v.inner.Call("focus", map[string]any{"preventScroll": true})
+		in.refocusing = false
+	}
+}
+
+// showDocument shows the latest document in v's field, with its selection, once no input method composes there and the value it goes with has come.
+func (s *surface) showDocument(v *view) {
+	in, el := v.input, v.inner
+	f := in.doc
+	if f == nil || in.fs.Composing() || !f.current(in.fs.Known()) || el.Get("localName").String() != "textarea" {
+		return
+	}
+	f.show()
+	d := f.latest
+	if el.Get("value").String() != d.Text {
+		el.Set("value", d.Text)
+	}
+	if ss, se := el.Get("selectionStart"), el.Get("selectionEnd"); ss.Type() != js.TypeNumber || ss.Int() != d.Selection.Start || se.Int() != d.Selection.End {
+		el.Call("setSelectionRange", d.Selection.Start, d.Selection.End)
+	}
 }
 
 // inputValue is ItemInputValue.
 func (s *surface) inputValue(v *view, text string, count uint32) {
+	if v.input.doc != nil {
+		// The field shows the document that goes with the value.
+		if v.input.fs.Value(text, count) {
+			s.showDocument(v)
+		}
+		return
+	}
 	// Setting the text the field shows would move the caret.
 	if v.input.fs.Value(text, count) && v.inner.Get("value").String() != text {
 		v.inner.Set("value", text)
@@ -210,10 +311,15 @@ func (s *surface) inputValue(v *view, text string, count uint32) {
 
 // selectInput is ItemSelection.
 func (s *surface) selectInput(v *view, r driver.TextRange) {
-	n := driver.UTF16Len(v.inner.Get("value").String())
+	in := v.input
+	n := driver.UTF16Len(s.fieldText(v))
 	start := min(max(r.Start, 0), n)
 	end := min(max(r.End, start), n)
-	v.input.fs.SetSelection(driver.TextRange{Start: start, End: end})
+	in.fs.SetSelection(driver.TextRange{Start: start, End: end})
+	if in.doc != nil {
+		f := in.doc.toField(driver.TextRange{Start: start, End: end}, in.fs.Known())
+		start, end = f.Start, f.End
+	}
 	v.inner.Call("setSelectionRange", start, end)
 }
 
@@ -245,8 +351,12 @@ func (s *surface) insertInput(v *view, text string) {
 		return
 	}
 	if in.fs.Composing() {
-		in.fs.Edited(el.Get("value").String())
+		s.fieldEdited(v)
 		s.compose(v, false, "")
+	}
+	if in.doc != nil {
+		s.insertDocumentInput(v, text)
+		return
 	}
 	current := el.Get("value").String()
 	selRange := in.fs.Selection()
@@ -299,6 +409,37 @@ func (s *surface) insertInput(v *view, text string) {
 	s.caretMoved(v)
 }
 
+// insertDocumentInput is insertInput in a field showing a document: the edit is the value's, made where the value stands in the document.
+func (s *surface) insertDocumentInput(v *view, text string) {
+	in, el := v.input, v.inner
+	known := in.fs.Known()
+	edit, ok := driver.ApplyInsert(known, in.fs.Selection(), text, in.fs.Config)
+	if !ok {
+		return
+	}
+	r := in.doc.toField(driver.TextRange{Start: edit.Start, End: edit.End}, known)
+	in.inserting = true
+	el.Call("setSelectionRange", r.Start, r.End)
+	usedExec := false
+	if el.Equal(s.doc.Get("activeElement")) && s.doc.Get("execCommand").Type() == js.TypeFunction {
+		if edit.Text == "" {
+			usedExec = r.Start == r.End || s.doc.Call("execCommand", "delete", false, nil).Bool()
+		} else {
+			usedExec = s.doc.Call("execCommand", "insertText", false, edit.Text).Bool()
+		}
+	}
+	if !usedExec {
+		el.Call("setRangeText", edit.Text, r.Start, r.End, "end")
+	}
+	in.inserting = false
+	s.fieldEdited(v)
+	caret := driver.TextRange{Start: edit.Caret, End: edit.Caret}
+	in.fs.SetSelection(caret)
+	c := in.doc.toField(caret, in.fs.Known())
+	el.Call("setSelectionRange", c.Start, c.End)
+	s.caretMoved(v)
+}
+
 // fieldBox returns the box the field element fills: the padding box for a
 // multiline textarea so its scroll bar runs along the edges and its text
 // scrolls under the padding, or the content box for a single-line input.
@@ -321,7 +462,7 @@ func (s *surface) setInput(v *view, c *driver.InputConfig) {
 	v.input.config = c
 	in := v.input
 	tag := "input"
-	if c.Multiline {
+	if c.Multiline || in.doc != nil {
 		tag = "textarea"
 	}
 	if v.inner.Get("localName").String() != tag {
@@ -330,7 +471,13 @@ func (s *surface) setInput(v *view, c *driver.InputConfig) {
 	in.fs.Config = *c
 	el := v.inner
 	setStyle(el, frameStyle(fieldBox(c)))
-	if !c.Multiline {
+	wrap := ""
+	if in.doc != nil {
+		// A document's lines stay lines, as screen readers read them.
+		wrap = "off"
+	}
+	setAttr(el, "wrap", wrap)
+	if tag == "input" {
 		// A search field stays type=text with ARIA's searchbox role (setViewProps): type=search would add the browser's clear button and look, and clear the field on Escape.
 		kind := "text"
 		if c.Masked {
@@ -412,6 +559,9 @@ func (s *surface) setInput(v *view, c *driver.InputConfig) {
 		classes.Call("remove", "nsgo-no-bar")
 	}
 	s.setClass(el, &in.look, s.sortedCSS(css))
+	if in.doc != nil {
+		s.showDocument(v)
+	}
 }
 
 func (s *surface) inputScrollMetrics(v *view) (offset driver.Point, maxY driver.Points) {

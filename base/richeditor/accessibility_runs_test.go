@@ -91,3 +91,38 @@ func TestAccessibilityDocumentRuns(t *testing.T) {
 		t.Errorf("selection %+v", got)
 	}
 }
+
+// The document says which of its units the sink's text stands for, which the sink writes as the document does, mentions included, so a backend showing the document in the field maps edits there back to the sink. A block the document reads as a line of its own ends the sink's window.
+func TestAccessibilityDocumentValueIsTheSink(t *testing.T) {
+	exts := append(richeditor.StarterKit(richeditor.StarterOptions{}), richeditor.Mention(richeditor.MentionOptions{}))
+	s, err := richeditor.NewSession(richeditor.SessionConfig{Extensions: exts, JSON: `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"intro"}]},{"type":"image","attrs":{"src":"bike.png","alt":"A bike"}},{"type":"paragraph","content":[{"type":"text","text":"🚲 "},{"type":"mention","attrs":{"id":"7","label":"Alice"}},{"type":"text","text":" now"}]},{"type":"paragraph","content":[{"type":"text","text":"next"}]}]}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := nsgotest.Start(t, view(s, func(v *richeditor.View) { v.AutoFocus = true }), desktop())
+	app.Settle()
+	// The caret after "now".
+	app.Post(func() { s.Dispatch(s.State().Tr().SetSelection(richeditor.TextSelectionAt(s.State().Doc, 21, 21))) })
+	app.Settle()
+	field := findView(app.Find("id:rich"), func(v *nsgotest.View) bool { return v.Props.Document != nil })
+	doc := field.Props.Document
+	if doc.Text != "intro\nA bike\n🚲 @Alice now\nnext" {
+		t.Fatalf("text %q", doc.Text)
+	}
+	if field.Text != "🚲 @Alice now\u2029next" {
+		t.Fatalf("sink %q", field.Text)
+	}
+	if got := units(doc.Text, doc.Value.Start, doc.Value.End); got != "🚲 @Alice now\nnext" {
+		t.Fatalf("value stands for %q (%+v)", got, doc.Value)
+	}
+	if doc.Selection.Start-doc.Value.Start != field.Selection.Start {
+		t.Fatalf("selection %+v in the document, %+v in the sink at %d", doc.Selection, field.Selection, doc.Value.Start)
+	}
+	// A selection empties the sink, which typing puts in its place.
+	app.Post(func() { s.Dispatch(s.State().Tr().SetSelection(richeditor.TextSelectionAt(s.State().Doc, 18, 21))) })
+	app.Settle()
+	field = findView(app.Find("id:rich"), func(v *nsgotest.View) bool { return v.Props.Document != nil })
+	if field.Text != "" || field.Props.Document.Value != field.Props.Document.Selection {
+		t.Fatalf("sink %q, value %+v, selection %+v", field.Text, field.Props.Document.Value, field.Props.Document.Selection)
+	}
+}

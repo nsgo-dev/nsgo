@@ -539,8 +539,11 @@ func (v *Session) MoveWord(dir int, extend bool) {
 	v.setHead(r.Start(r.Depth)+atoms.docOffset(next), extend, dir)
 }
 
+// wordAtom is a non-text child of a textblock in a text made of it: at
+// doc in the textblock's content, size positions there, and len UTF-16
+// units of the text from text.
 type wordAtom struct {
-	doc, text, size int
+	doc, text, size, len int
 }
 
 type wordAtoms []wordAtom
@@ -548,6 +551,11 @@ type wordAtoms []wordAtom
 // wordText gives every non-text child one word boundary, even when its
 // document node occupies more than one position.
 func wordText(parent *Node) (string, wordAtoms) {
+	return inlineText(parent, func(*Node) string { return "\ufffc" })
+}
+
+// inlineText is parent's text, each non-text child written as leaf says.
+func inlineText(parent *Node, leaf func(*Node) string) (string, wordAtoms) {
 	if parent.ChildCount() == 1 && parent.FirstChild().IsText() {
 		return parent.FirstChild().Text, nil
 	}
@@ -560,11 +568,13 @@ func wordText(parent *Node) (string, wordAtoms) {
 			text.WriteString(child.Text)
 			offset += size
 		} else {
-			if size > 1 {
-				atoms = append(atoms, wordAtom{doc: doc, text: offset, size: size})
+			t := leaf(child)
+			n := utf16Len(t)
+			if size != n {
+				atoms = append(atoms, wordAtom{doc: doc, text: offset, size: size, len: n})
 			}
-			text.WriteRune('\ufffc')
-			offset++
+			text.WriteString(t)
+			offset += n
 		}
 		doc += size
 	}
@@ -580,18 +590,28 @@ func (atoms wordAtoms) textOffset(doc int) int {
 		if doc < a.doc+a.size {
 			return a.text
 		}
-		offset -= a.size - 1
+		offset += a.len - a.size
 	}
 	return offset
 }
 
-func (atoms wordAtoms) docOffset(text int) int {
+// docOffset is the position of text's offset; one within an atom's text is
+// the atom's start, or its end when up.
+func (atoms wordAtoms) docOffset(text int) int { return atoms.docOffsetBy(text, false) }
+
+func (atoms wordAtoms) docOffsetBy(text int, up bool) int {
 	offset := text
 	for _, a := range atoms {
 		if text <= a.text {
 			break
 		}
-		offset += a.size - 1
+		if text < a.text+a.len {
+			if up {
+				return a.doc + a.size
+			}
+			return a.doc
+		}
+		offset += a.size - a.len
 	}
 	return offset
 }
