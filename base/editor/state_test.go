@@ -709,3 +709,190 @@ func TestRebaseRandomizedHistoryInvariants(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchingBracketEmptyAdjacentNestedAndMultibyte(t *testing.T) {
+	jump := func(s *state, p pos) (pos, bool) {
+		_, m, ok := s.matchingBracket(p)
+		if !ok {
+			return p, false
+		}
+		return m.from, true
+	}
+
+	// Empty ASCII pairs toggle cleanly from open, between, and after close.
+	for _, pair := range []string{"()", "{}", "[]"} {
+		s := goState(pair)
+		p := pos{0, 0}
+		for _, want := range []pos{{0, 1}, {0, 0}, {0, 1}, {0, 0}} {
+			got, ok := jump(s, p)
+			if !ok || got != want {
+				t.Fatalf("%q from %v: got (%v, %v), want (%v, true)", pair, p, got, ok, want)
+			}
+			p = got
+		}
+		p = pos{0, 2}
+		for _, want := range []pos{{0, 0}, {0, 1}, {0, 0}} {
+			got, ok := jump(s, p)
+			if !ok || got != want {
+				t.Fatalf("%q after close from %v: got (%v, %v), want (%v, true)", pair, p, got, ok, want)
+			}
+			p = got
+		}
+	}
+
+	// Adjacent empty pairs: between them prefers the second opening bracket.
+	s := goState("()()")
+	for _, tc := range []struct{ start, first, second pos }{
+		{pos{0, 0}, pos{0, 1}, pos{0, 0}},
+		{pos{0, 2}, pos{0, 3}, pos{0, 2}},
+		{pos{0, 4}, pos{0, 2}, pos{0, 3}},
+	} {
+		g1, ok := jump(s, tc.start)
+		if !ok || g1 != tc.first {
+			t.Fatalf("adjacent %v -> (%v, %v), want %v", tc.start, g1, ok, tc.first)
+		}
+		g2, ok := jump(s, g1)
+		if !ok || g2 != tc.second {
+			t.Fatalf("adjacent %v -> %v -> (%v, %v), want %v", tc.start, g1, g2, ok, tc.second)
+		}
+	}
+
+	// Nested empty pairs toggle independently.
+	s = goState("(())")
+	for _, tc := range []struct{ start, first, second pos }{
+		{pos{0, 0}, pos{0, 3}, pos{0, 0}},
+		{pos{0, 1}, pos{0, 2}, pos{0, 1}},
+		{pos{0, 4}, pos{0, 0}, pos{0, 3}},
+	} {
+		g1, ok := jump(s, tc.start)
+		if !ok || g1 != tc.first {
+			t.Fatalf("nested %v -> (%v, %v), want %v", tc.start, g1, ok, tc.first)
+		}
+		g2, ok := jump(s, g1)
+		if !ok || g2 != tc.second {
+			t.Fatalf("nested %v -> %v -> (%v, %v), want %v", tc.start, g1, g2, ok, tc.second)
+		}
+	}
+
+	// Non-empty pair across all positions, plus interior non-match.
+	s = goState("(foo)")
+	for _, tc := range []struct{ from, want pos }{
+		{pos{0, 0}, pos{0, 4}},
+		{pos{0, 1}, pos{0, 4}},
+		{pos{0, 4}, pos{0, 0}},
+		{pos{0, 5}, pos{0, 0}},
+	} {
+		got, ok := jump(s, tc.from)
+		if !ok || got != tc.want {
+			t.Fatalf("(foo) from %v -> (%v, %v), want %v", tc.from, got, ok, tc.want)
+		}
+	}
+	if _, ok := jump(s, pos{0, 2}); ok {
+		t.Fatal("(foo) matched inside word")
+	}
+
+	// Multi-byte non-bracket character before caret does not split a rune or match.
+	s = goState("a你")
+	if _, ok := jump(s, pos{0, len("a你")}); ok {
+		t.Fatal("non-bracket multi-byte text matched")
+	}
+
+	// Multi-byte bracket pairs: empty, non-empty, nested, multiline, spans and expand.
+	wide := &language{name: "wide", brackets: [][2]string{{"（", "）"}}}
+	w := len("（")
+
+	s = newState("（）")
+	s.lang = wide
+	a, b, ok := s.matchingBracket(pos{0, 0})
+	if !ok || a != (span{pos{0, 0}, pos{0, w}}) || b != (span{pos{0, w}, pos{0, 2 * w}}) {
+		t.Fatalf("empty wide spans = (%+v, %+v, %v)", a, b, ok)
+	}
+	p := pos{0, 0}
+	for _, want := range []pos{{0, w}, {0, 0}, {0, w}} {
+		got, ok := jump(s, p)
+		if !ok || got != want {
+			t.Fatalf("empty wide from %v -> (%v, %v), want %v", p, got, ok, want)
+		}
+		p = got
+	}
+	p = pos{0, 2 * w}
+	for _, want := range []pos{{0, 0}, {0, w}} {
+		got, ok := jump(s, p)
+		if !ok || got != want {
+			t.Fatalf("empty wide after close from %v -> (%v, %v), want %v", p, got, ok, want)
+		}
+		p = got
+	}
+
+	s = newState("（中）")
+	s.lang = wide
+	closeCol := len("（中")
+	for _, tc := range []struct{ from, want pos }{
+		{pos{0, 0}, pos{0, closeCol}},
+		{pos{0, w}, pos{0, closeCol}},
+		{pos{0, closeCol}, pos{0, 0}},
+		{pos{0, len("（中）")}, pos{0, 0}},
+	} {
+		got, ok := jump(s, tc.from)
+		if !ok || got != tc.want {
+			t.Fatalf("wide non-empty from %v -> (%v, %v), want %v", tc.from, got, ok, tc.want)
+		}
+	}
+
+	// Multiline nested multi-byte brackets.
+	s = newState("（\n（中）\n）")
+	s.lang = wide
+	if got, ok := jump(s, pos{0, 0}); !ok || got != (pos{2, 0}) {
+		t.Fatalf("multiline wide open -> (%v, %v), want 2:0", got, ok)
+	}
+	if got, ok := jump(s, pos{2, w}); !ok || got != (pos{0, 0}) {
+		t.Fatalf("multiline wide close -> (%v, %v), want 0:0", got, ok)
+	}
+
+	// ExpandSelection over multi-byte brackets does not split UTF-8 characters.
+	s = newState("（中）")
+	s.lang = wide
+	s.setSels([]selection{caret(pos{0, w})})
+	s.expand()
+	if got := s.selectedText(); got != "中" {
+		t.Fatalf("first expand = %q, want 中", got)
+	}
+	s.expand()
+	if got := s.selectedText(); got != "（中）" {
+		t.Fatalf("second expand = %q, want （中）", got)
+	}
+}
+
+func TestEchoQueueWrapAndCap(t *testing.T) {
+	var q echoQueue
+	// Push past cap and verify oldest entries were evicted while newest remain.
+	total := unechoedLimit + 50
+	for i := range total {
+		q.push(echoKey{length: i, hash: uint64(i * 17)})
+	}
+	if q.count != unechoedLimit {
+		t.Fatalf("count = %d, want %d", q.count, unechoedLimit)
+	}
+	if q.match(echoKey{length: 0, hash: 0}) {
+		t.Fatal("evicted entry matched")
+	}
+	// Matching a mid-queue entry drains everything before it.
+	target := 60
+	if !q.match(echoKey{length: target, hash: uint64(target * 17)}) {
+		t.Fatalf("entry %d did not match", target)
+	}
+	if want := total - target - 1; q.count != want {
+		t.Fatalf("count after mid match = %d, want %d", q.count, want)
+	}
+	if q.match(echoKey{length: target - 1, hash: uint64((target - 1) * 17)}) {
+		t.Fatal("drained entry matched")
+	}
+	// Match the newest entry and verify queue empties cleanly.
+	last := total - 1
+	if !q.match(echoKey{length: last, hash: uint64(last * 17)}) {
+		t.Fatal("last entry did not match")
+	}
+	if q.count != 0 {
+		t.Fatalf("count after draining last = %d, want 0", q.count)
+	}
+}

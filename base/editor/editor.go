@@ -3,6 +3,7 @@ package editor
 import (
 	"cmp"
 	"github.com/nsgo-dev/nsgo/base/internal/syntax"
+	"hash/maphash"
 	"reflect"
 	"regexp"
 	"slices"
@@ -40,7 +41,63 @@ const (
 	edgeTick         = 16 * time.Millisecond
 	edgeMin, edgeMax = 12, 64
 	edgeRamp         = 80
+	// unechoedLimit is how many earlier OnChange reports a controlled editor
+	// remembers by (length, hash) so late echoes during a long typing burst
+	// are not mistaken for new external text.
+	unechoedLimit = 4096
 )
+
+// echoKey identifies a reported text by byte length and hash so unechoed
+// controlled-editor reports keep no copies of the document.
+type echoKey struct {
+	length int
+	hash   uint64
+}
+
+// echoQueue is a bounded ring buffer of unechoed controlled-editor reports.
+type echoQueue struct {
+	buf   []echoKey
+	head  int
+	count int
+}
+
+func (q *echoQueue) push(k echoKey) {
+	if q.count == unechoedLimit {
+		q.buf[q.head] = k
+		q.head = (q.head + 1) % len(q.buf)
+		return
+	}
+	if q.count == len(q.buf) {
+		next := make([]echoKey, min(max(len(q.buf)*2, 16), unechoedLimit))
+		for i := range q.count {
+			next[i] = q.buf[(q.head+i)%len(q.buf)]
+		}
+		q.buf = next
+		q.head = 0
+	}
+	q.buf[(q.head+q.count)%len(q.buf)] = k
+	q.count++
+}
+
+func (q *echoQueue) match(k echoKey) bool {
+	n := len(q.buf)
+	for i := range q.count {
+		if q.buf[(q.head+i)%n] == k {
+			q.head = (q.head + i + 1) % n
+			q.count -= i + 1
+			if q.count == 0 {
+				q.head = 0
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func (q *echoQueue) clear() {
+	q.head = 0
+	q.count = 0
+}
 
 // mark is a diagnostic or decoration resolved to the text and carried
 // through edits.
@@ -96,9 +153,14 @@ type ed struct {
 	charW, lh            float32
 	widest               int
 	widestPx             float32
-	// The last text OnChange/Value synced, to know its echo when Value != nil.
+	// The last text OnChange/Value synced, to know its echo when Value != nil,
+	// plus hashes of earlier reports still awaiting an echo during a burst.
 	reported        string
 	reportedVersion int
+	reportedPending bool
+	echoes          bool
+	echoSeed        maphash.Seed
+	unechoed        echoQueue
 	langName        string
 	// Search.
 	search         Search
@@ -182,7 +244,7 @@ func newEd(cx *core.Scope, p Editor) *ed {
 		text = core.Untracked(cx, p.Value)
 		reported = text
 	}
-	e := &ed{p: p, cx: cx, st: newState(text), reported: reported, looks: stylesMemo(cx, p.Under, p.Styles, p.StylesFunc),
+	e := &ed{p: p, cx: cx, st: newState(text), reported: reported, echoSeed: maphash.MakeSeed(), looks: stylesMemo(cx, p.Under, p.Styles, p.StylesFunc),
 		textRev: core.NewSignal(cx, 0), editRev: core.NewSignal(cx, 0), selRev: core.NewSignal(cx, 0), hlRev: core.NewSignal(cx, 0),
 		marksRev: core.NewSignal(cx, 0), matchRev: core.NewSignal(cx, 0), compRev: core.NewSignal(cx, 0),
 		scrollX: core.NewSignal(cx, core.Points(0)), scrollY: core.NewSignal(cx, core.Points(0)),
@@ -331,11 +393,21 @@ func (e *ed) follow() {
 			v := e.p.Value()
 			e.cx.Untrack(func() {
 				if v == e.reported && e.st.buf.version == e.reportedVersion {
+					if e.reportedPending {
+						e.reportedPending = false
+						e.echoes = true
+						e.unechoed.clear()
+					}
+					return
+				}
+				if e.echoes && e.unechoed.count > 0 && e.unechoed.match(e.echoKey(v)) {
 					return
 				}
 				e.reported = v
+				e.reportedPending = false
+				e.unechoed.clear()
 				// The app's text is not the user's edit: undo keeps its own steps.
-				e.changed(e.st.replaceText(v, false), false)
+				e.replaceText(v, false, false)
 				e.reportedVersion = e.st.buf.version
 			})
 		})
@@ -445,9 +517,38 @@ func (e *ed) position(p pos) Position {
 
 func (e *ed) rangeOf(s span) Range { return Range{e.position(s.from), e.position(s.to)} }
 
+// echoKey hashes text for unechoed controlled-editor echo matching.
+func (e *ed) echoKey(text string) echoKey {
+	return echoKey{length: len(text), hash: maphash.String(e.echoSeed, text)}
+}
+
+// replaceText applies a programmatic full-text replacement (controlled Value,
+// Ref.SetValue or Ref.SetValueOutsideHistory). When the text changes, it ends
+// active completion, inline completion and snippet sessions, empties the sink,
+// publishes updated revisions and reports derived state.
+func (e *ed) replaceText(text string, recorded, report bool) {
+	changes := e.st.replaceText(text, recorded)
+	if len(changes) == 0 {
+		return
+	}
+	e.endCompletion()
+	e.endSnippet()
+	e.clearSink()
+	if e.hoverStop != nil {
+		e.hoverStop()
+		e.hoverStop = nil
+	}
+	e.applyChanged(changes, report, true)
+	e.reportFolds()
+}
+
 // changed follows changes of the text: the highlighting, marks, matches,
 // completion and the app.
 func (e *ed) changed(changes []change, report bool) {
+	e.applyChanged(changes, report, false)
+}
+
+func (e *ed) applyChanged(changes []change, report, bumpMarks bool) {
 	if len(changes) == 0 {
 		e.selRev.Update(inc)
 		e.reportSelection()
@@ -512,7 +613,7 @@ func (e *ed) changed(changes []change, report bool) {
 			e.textRev.Update(inc)
 		}
 		e.selRev.Update(inc)
-		if marksMoved || len(e.marks) > 0 && !rowLocal {
+		if bumpMarks || marksMoved || len(e.marks) > 0 && !rowLocal {
 			e.marksRev.Update(inc)
 		}
 		if matchesChanged {
@@ -526,8 +627,12 @@ func (e *ed) changed(changes []change, report bool) {
 	if report && e.p.OnChange != nil {
 		text := e.st.r().text()
 		if e.p.Value != nil {
+			if e.reportedPending {
+				e.unechoed.push(e.echoKey(e.reported))
+			}
 			e.reported = text
 			e.reportedVersion = e.st.buf.version
+			e.reportedPending = true
 		}
 		e.p.OnChange(text)
 	}
@@ -736,7 +841,7 @@ func (e *ed) flushSink() {
 }
 
 func (e *ed) clearSink() {
-	if e.composing.GetUntracked() == "" && e.sink.GetUntracked() != "" {
+	if e.composing.GetUntracked() == "" && (e.sink.GetUntracked() != "" || e.typed != "") {
 		e.typed = ""
 		e.sink.Set("")
 	}
@@ -793,7 +898,7 @@ func (e *ed) run(c Command) {
 	case MoveToMatchingBracket:
 		move(false, func(p pos) pos {
 			if _, m, ok := s.matchingBracket(p); ok {
-				return m
+				return m.from
 			}
 			return p
 		})
@@ -1799,6 +1904,10 @@ func (e *ed) foldsChanged() {
 	e.rebuildGeometry()
 	e.textRev.Update(inc)
 	e.selRev.Update(inc)
+	e.reportFolds()
+}
+
+func (e *ed) reportFolds() {
 	if e.p.OnFoldChange != nil {
 		e.p.OnFoldChange(e.folds())
 	}

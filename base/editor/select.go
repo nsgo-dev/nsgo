@@ -74,9 +74,9 @@ func (s *state) units(cur span) []span {
 		if !ok {
 			break
 		}
-		inner := span{pos{open.line, open.col + 1}, close}
-		out = append(out, inner, span{open, pos{close.line, close.col + 1}})
-		from, to = open, pos{close.line, close.col + 1}
+		inner := span{open.to, close.from}
+		out = append(out, inner, span{open.from, close.to})
+		from, to = open.from, close.to
 	}
 	end := pos{cur.to.line + 1, 0}
 	if end.line >= s.r().lines() {
@@ -88,38 +88,39 @@ func (s *state) units(cur span) []span {
 
 // enclosing is the innermost pair of brackets around from to to: the
 // opening bracket before from and its partner at or after to.
-func (s *state) enclosing(from, to pos) (pos, pos, bool) {
+func (s *state) enclosing(from, to pos) (span, span, bool) {
 	depth := map[string]int{}
 	p := from
 	for range 100_000 {
 		if p == (pos{}) {
-			return pos{}, pos{}, false
+			return span{}, span{}, false
 		}
 		p = s.prevChar(p)
 		l := s.line(p.line)
 		if p.col >= len(l) {
 			continue
 		}
-		ch := l[p.col : p.col+1]
+		rest := l[p.col:]
 		for _, b := range s.lang.brackets {
-			if len(b[0]) != 1 || b[0] == b[1] {
+			if b[0] == "" || b[1] == "" || b[0] == b[1] {
 				continue
 			}
-			switch ch {
-			case b[1]:
+			switch {
+			case strings.HasPrefix(rest, b[1]):
 				depth[b[0]]++
-			case b[0]:
+			case strings.HasPrefix(rest, b[0]):
 				if depth[b[0]] > 0 {
 					depth[b[0]]--
 					continue
 				}
 				if m, ok := s.scanBracket(p, b, 1); ok && !m.less(to) {
-					return p, m, true
+					return span{p, pos{p.line, p.col + len(b[0])}},
+						span{m, pos{m.line, m.col + len(b[1])}}, true
 				}
 			}
 		}
 	}
-	return pos{}, pos{}, false
+	return span{}, span{}, false
 }
 
 // blockSels is a block drag's selections: one per display row from the

@@ -694,8 +694,8 @@ func (e *ed) bracketRects() []rect {
 		return nil
 	}
 	var out []rect
-	for _, x := range []pos{a, b} {
-		out = e.spanRects(x, pos{x.line, x.col + 1}, &e.styles().MatchingBracket, e.p.Classes.MatchingBracket, out)
+	for _, x := range []span{a, b} {
+		out = e.spanRects(x.from, x.to, &e.styles().MatchingBracket, e.p.Classes.MatchingBracket, out)
 	}
 	return out
 }
@@ -1348,7 +1348,7 @@ func (r *Ref) Value() string {
 // SetValue replaces the text, as an edit undo takes back.
 func (r *Ref) SetValue(text string) {
 	if r.e != nil {
-		r.e.changed(r.e.st.replaceText(text, true), true)
+		r.e.replaceText(text, true, true)
 	}
 }
 
@@ -1359,7 +1359,7 @@ func (r *Ref) SetValue(text string) {
 // user's own edits. The editor's Value does the same.
 func (r *Ref) SetValueOutsideHistory(text string) {
 	if r.e != nil {
-		r.e.changed(r.e.st.replaceText(text, false), true)
+		r.e.replaceText(text, false, true)
 	}
 }
 

@@ -1288,65 +1288,133 @@ func (s *state) selectLine() {
 	s.setSels(next)
 }
 
-// matchingBracket is the bracket matching the one at or before p.
-func (s *state) matchingBracket(p pos) (pos, pos, bool) {
+// matchingBracket is the bracket at or before p and its partner.
+func (s *state) matchingBracket(p pos) (span, span, bool) {
 	l := s.line(p.line)
-	try := func(at int) (pos, pos, bool) {
-		if at < 0 || at >= len(l) {
-			return pos{}, pos{}, false
-		}
-		ch := l[at : at+1]
+	if p.col >= 0 && p.col < len(l) {
+		rest := l[p.col:]
 		for _, b := range s.lang.brackets {
-			if len(b[0]) != 1 || b[0] == b[1] {
+			if b[0] == "" || b[1] == "" || b[0] == b[1] {
 				continue
 			}
-			if ch == b[0] {
-				if m, ok := s.scanBracket(pos{p.line, at}, b, 1); ok {
-					return pos{p.line, at}, m, true
+			if strings.HasPrefix(rest, b[0]) {
+				if m, ok := s.scanBracket(pos{p.line, p.col}, b, 1); ok {
+					return span{pos{p.line, p.col}, pos{p.line, p.col + len(b[0])}},
+						span{m, pos{m.line, m.col + len(b[1])}}, true
 				}
 			}
-			if ch == b[1] {
-				if m, ok := s.scanBracket(pos{p.line, at}, b, -1); ok {
-					return pos{p.line, at}, m, true
+			if strings.HasPrefix(rest, b[1]) {
+				if m, ok := s.scanBracket(pos{p.line, p.col}, b, -1); ok {
+					return span{pos{p.line, p.col}, pos{p.line, p.col + len(b[1])}},
+						span{m, pos{m.line, m.col + len(b[0])}}, true
 				}
 			}
 		}
-		return pos{}, pos{}, false
 	}
-	if a, b, ok := try(p.col); ok {
-		return a, b, true
+	if p.col > 0 && p.col <= len(l) {
+		before := l[:p.col]
+		for _, b := range s.lang.brackets {
+			if b[0] == "" || b[1] == "" || b[0] == b[1] {
+				continue
+			}
+			if strings.HasSuffix(before, b[0]) {
+				at := p.col - len(b[0])
+				if m, ok := s.scanBracket(pos{p.line, at}, b, 1); ok {
+					return span{pos{p.line, at}, pos{p.line, p.col}},
+						span{m, pos{m.line, m.col + len(b[1])}}, true
+				}
+			}
+			if strings.HasSuffix(before, b[1]) {
+				at := p.col - len(b[1])
+				if m, ok := s.scanBracket(pos{p.line, at}, b, -1); ok {
+					return span{pos{p.line, at}, pos{p.line, p.col}},
+						span{m, pos{m.line, m.col + len(b[0])}}, true
+				}
+			}
+		}
 	}
-	return try(p.col - 1)
+	return span{}, span{}, false
 }
 
 // scanBracket finds the partner of the bracket at p, scanning in dir up to
-// 5000 lines.
+// 5000 lines without splitting UTF-8 characters.
 func (s *state) scanBracket(p pos, b [2]string, dir int) (pos, bool) {
 	depth := 0
 	n := s.r().lines()
+	ascii := len(b[0]) == 1 && len(b[1]) == 1 && b[0][0] < utf8.RuneSelf && b[1][0] < utf8.RuneSelf
 	for line, steps := p.line, 0; line >= 0 && line < n && steps < 5000; line, steps = line+dir, steps+1 {
 		l := s.line(line)
-		start, end := 0, len(l)
-		if line == p.line {
-			if dir > 0 {
-				start = p.col
-			} else {
-				end = p.col + 1
+		if ascii {
+			open, close := b[0][0], b[1][0]
+			start, end := 0, len(l)
+			if line == p.line {
+				if dir > 0 {
+					start = p.col
+				} else {
+					end = min(p.col+1, len(l))
+				}
 			}
+			for i := range end - start {
+				at := start + i
+				if dir < 0 {
+					at = end - 1 - i
+				}
+				switch l[at] {
+				case open:
+					depth += dir
+					if depth == 0 {
+						return pos{line, at}, true
+					}
+				case close:
+					depth -= dir
+					if depth == 0 {
+						return pos{line, at}, true
+					}
+				}
+			}
+			continue
 		}
-		for i := range end - start {
-			at := start + i
-			if dir < 0 {
-				at = end - 1 - i
+		if dir > 0 {
+			at := 0
+			if line == p.line {
+				at = p.col
 			}
-			switch l[at : at+1] {
-			case b[0]:
-				depth += dir
-			case b[1]:
-				depth -= dir
+			for at < len(l) {
+				switch {
+				case strings.HasPrefix(l[at:], b[0]):
+					depth++
+					at += len(b[0])
+				case strings.HasPrefix(l[at:], b[1]):
+					depth--
+					if depth == 0 {
+						return pos{line, at}, true
+					}
+					at += len(b[1])
+				default:
+					_, w := utf8.DecodeRuneInString(l[at:])
+					at += max(w, 1)
+				}
 			}
-			if depth == 0 {
-				return pos{line, at}, true
+		} else {
+			end := len(l)
+			if line == p.line {
+				end = min(p.col+len(b[1]), len(l))
+			}
+			for end > 0 {
+				switch {
+				case strings.HasSuffix(l[:end], b[1]):
+					depth++
+					end -= len(b[1])
+				case strings.HasSuffix(l[:end], b[0]):
+					depth--
+					end -= len(b[0])
+					if depth == 0 {
+						return pos{line, end}, true
+					}
+				default:
+					_, w := utf8.DecodeLastRuneInString(l[:end])
+					end -= max(w, 1)
+				}
 			}
 		}
 	}
