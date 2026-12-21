@@ -38,7 +38,7 @@ func TestCheckWorkflowVetsEveryTargetOnce(t *testing.T) {
 				list, _, _ = strings.Cut(list, " ")
 				// A group such as tui stands for its targets, as nsgo check expands it; each name expands on its own so a target listed twice still shows twice.
 				for name := range strings.SplitSeq(strings.TrimSpace(list), ",") {
-					expanded, err := expandTargets([]string{name})
+					expanded, err := expandCheckTargets([]string{name})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -48,7 +48,7 @@ func TestCheckWorkflowVetsEveryTargetOnce(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	want := append(goAndXcodeTargets(), "harmonyos")
+	want := slices.Concat(goAndXcodeTargets(), []string{"harmonyos"}, checkOnlyTargets)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
 		t.Errorf("check.yml vets %v, want each required target %v once", got, want)
