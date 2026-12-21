@@ -27,6 +27,11 @@ func documentAttribute(d *driver.AccessibilityDocument, name string) (objc.ID, b
 	start := min(max(d.Selection.Start, 0), length)
 	end := min(max(d.Selection.End, start), length)
 	switch name {
+	case "AXRole":
+		// A document has lines, as NSTextView's has: VoiceOver calls it a text area and reads it line by line.
+		return apple.NSString("AXTextArea"), true
+	case "AXRoleDescription":
+		return axRoleDescription()(apple.NSString("AXTextArea"), 0), true
 	case "AXValue":
 		return t, true
 	case "AXNumberOfCharacters":

@@ -95,6 +95,12 @@ func TestInputAccessibilityLabel(t *testing.T) {
 			if c.name == "field" {
 				doc := driver.AccessibilityDocument{Text: "🚲 @Alice\nnow", Selection: driver.TextRange{Start: 3, End: 9}}
 				v.setProps(&driver.ViewProps{Role: driver.RoleTextField, Label: "Search", TestID: "search", Document: &doc})
+				if got := axAttr(field, "AXRole"); got != "AXTextArea" {
+					t.Errorf("document role %q, want AXTextArea", got)
+				}
+				if got, want := axAttr(field, "AXRoleDescription"), apple.GoString(axRoleDescription()(apple.NSString("AXTextArea"), 0)); got != want {
+					t.Errorf("document role description %q, want %q", got, want)
+				}
 				if got := axAttr(field, "AXSelectedText"); got != "@Alice" {
 					t.Errorf("selected text %q", got)
 				}
@@ -114,6 +120,9 @@ func TestInputAccessibilityLabel(t *testing.T) {
 					t.Errorf("second line %q", got)
 				}
 				v.setProps(&driver.ViewProps{Role: driver.RoleTextField, Label: "Search", TestID: "search"})
+				if got := axAttr(field, "AXRole"); got != c.role {
+					t.Errorf("role without a document %q, want %q", got, c.role)
+				}
 			}
 			if !slices.Contains(axAttrNames(field), "AXPlaceholderValue") {
 				t.Errorf("%s: native attributes lack AXPlaceholderValue", c.name)
