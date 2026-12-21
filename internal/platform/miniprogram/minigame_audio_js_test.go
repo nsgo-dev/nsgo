@@ -511,6 +511,43 @@ func TestMiniGamePlayerLoopsAtLoopEnd(t *testing.T) {
 	}
 }
 
+// TestMiniGamePlayerLoopsAtLoopEndAfterASeek starts a loop over at LoopEnd soon after a seek or a start puts the player there, not a whole ProgressInterval later, which would play on past the loop end.
+func TestMiniGamePlayerLoopsAtLoopEndAfterASeek(t *testing.T) {
+	h := newAudioHarness(t)
+	h.do(1, driver.AudioRequest{Command: driver.AudioOpen, Source: driver.ImageSource{URI: "asset:a.mp3"}, Volume: 1, Rate: 1, Loop: true,
+		LoopEnd: 2 * time.Second, ProgressInterval: 10 * time.Second})
+	h.do(1, driver.AudioRequest{Command: driver.AudioResume})
+	c := h.inner(0)
+	c.Set("duration", 3)
+	c.Call("emit", "Canplay")
+	h.wait(1, driver.AudioPlaying)
+	// lapped says whether a progress report counts laps laps within a second.
+	lapped := func(laps uint32) bool {
+		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			h.mu.Lock()
+			for _, e := range h.events {
+				if e.id == 1 && e.Phase == driver.AudioProgress && e.Laps == laps {
+					h.mu.Unlock()
+					return true
+				}
+			}
+			h.mu.Unlock()
+		}
+		return false
+	}
+	h.do(1, driver.AudioRequest{Command: driver.AudioSeek, Position: 2 * time.Second})
+	if !lapped(1) {
+		t.Fatalf("a seek to the loop end did not start the loop over; calls %v", calls(c))
+	}
+	h.do(1, driver.AudioRequest{Command: driver.AudioPause})
+	letHostAnswer()
+	h.do(1, driver.AudioRequest{Command: driver.AudioSeek, Position: 2 * time.Second})
+	h.do(1, driver.AudioRequest{Command: driver.AudioResume})
+	if !lapped(2) {
+		t.Fatalf("a start at the loop end did not start the loop over; calls %v", calls(c))
+	}
+}
+
 func TestMiniGameAudioFollowsTheLifecycle(t *testing.T) {
 	h := newAudioHarness(t)
 	h.do(1, loadData(make([]byte, 5)))

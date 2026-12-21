@@ -48,7 +48,7 @@ type winAudioPlayer struct {
 	interval            time.Duration
 	// loopStart is where a loop starts over once a pass ends, at loopEnd or the end of the track (driver.AudioLoopEnd).
 	loopStart, loopEnd time.Duration
-	// ticked is when the ticker last reported progress.
+	// ticked is when the ticker last reported progress, or started.
 	ticked time.Time
 	// downmix is the engine's audio effect that mixes it down to mono while the surface's output is.
 	downmix *monoTransform
@@ -72,10 +72,11 @@ func (p *winAudioPlayer) apply(r *driver.AudioRequest) {
 		p.seekQueued, p.ended, p.position = true, false, r.Position
 		p.seek()
 	case driver.AudioSet:
+		moved := r.Rate != p.rate || r.Loop != p.loop
 		p.volume, p.rate, p.loop = r.Volume, r.Rate, r.Loop
 		p.applySettings()
 		// A new rate or loop moves when a loop end comes.
-		if p.ticker != nil {
+		if moved && p.ticker != nil {
 			p.tickLater()
 		}
 	}
@@ -422,14 +423,19 @@ func (p *winAudioPlayer) untilLoopEnd() (time.Duration, bool) {
 	return time.Duration(float64(end-position) / float64(max(p.rate, 0.5))), true
 }
 
-// tickLater reports progress every interval and wakes at a loop end before the track's end to start the loop over there, with the short gap of a seek, as at the track's end.
+// tickLater reports progress every interval and wakes at a loop end before the track's end to start the loop over there, with the short gap of a seek, as at the track's end. A ticker that runs keeps its cadence, so that restarting it for a loop end does not put the next report off.
 func (p *winAudioPlayer) tickLater() {
-	p.stopTicker()
 	interval := max(p.interval, 16*time.Millisecond)
 	if p.interval <= 0 {
 		interval = 250 * time.Millisecond
 	}
 	delay := interval
+	if p.ticker != nil {
+		delay = max(interval-time.Since(p.ticked), time.Millisecond)
+	} else {
+		p.ticked = time.Now()
+	}
+	p.stopTicker()
 	if left, ok := p.untilLoopEnd(); ok {
 		delay = max(min(delay, left), time.Millisecond)
 	}

@@ -38,6 +38,8 @@ type gamePlayer struct {
 	loopSeek bool
 	// tick stops the progress timer.
 	tick chan struct{}
+	// wake has the progress timer wait for the loop end again from where a seek put the player.
+	wake chan struct{}
 	// held are the requests made while the subpackage holding an asset: source loads (awaitAsset), carried out in order once it has; nil when nothing is loading.
 	held []driver.AudioRequest
 }
@@ -432,6 +434,12 @@ func (p *gamePlayer) seek(position time.Duration) {
 	}
 	p.applyPosition(position)
 	p.report(driver.AudioProgress)
+	if p.wake != nil {
+		select {
+		case p.wake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (p *gamePlayer) applyPosition(position time.Duration) {
@@ -483,19 +491,32 @@ func (p *gamePlayer) startTimer() {
 	if p.tick != nil {
 		return
 	}
-	stop := make(chan struct{})
-	p.tick = stop
+	stop, wake := make(chan struct{}), make(chan struct{}, 1)
+	p.tick, p.wake = stop, wake
 	a := p.audio
+	// The timer also wakes at a loop end before the end of the track, starting the loop over there with the short gap of a seek.
+	interval := max(16*time.Millisecond, p.interval)
+	first := interval
+	if left, ok := p.untilLoopEnd(); ok {
+		first = max(min(first, left), time.Millisecond)
+	}
 	go func() {
-		// The timer also wakes at a loop end before the end of the track, starting the loop over there with the short gap of a seek.
-		interval := max(16*time.Millisecond, p.interval)
-		timer := time.NewTimer(interval)
+		timer := time.NewTimer(first)
 		defer timer.Stop()
 		ticked := time.Now()
 		for {
 			select {
 			case <-stop:
 				return
+			case <-wake:
+				// A seek moved the loop end; the progress reports keep their cadence.
+				next := max(interval-time.Since(ticked), time.Millisecond)
+				a.mu.Lock()
+				if left, ok := p.untilLoopEnd(); ok && p.tick == stop {
+					next = max(min(next, left), time.Millisecond)
+				}
+				a.mu.Unlock()
+				timer.Reset(next)
 			case now := <-timer.C:
 				next := interval
 				a.mu.Lock()
@@ -522,7 +543,7 @@ func (p *gamePlayer) startTimer() {
 func (p *gamePlayer) stopTimer() {
 	if p.tick != nil {
 		close(p.tick)
-		p.tick = nil
+		p.tick, p.wake = nil, nil
 	}
 }
 
