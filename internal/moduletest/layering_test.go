@@ -65,6 +65,8 @@ var layers = []struct {
 	{"internal/logging", nil},
 	{"internal/filelock", nil},
 	// Whether a run builds every target and tag combination or only this machine's, which tests and nsgo check share, is the environment's alone.
+	// The go the guard puts on PATH is the package's.
+	{"internal/fullmatrix/goguard", []string{"internal/fullmatrix"}},
 	{"internal/fullmatrix", nil},
 	// Color space conversions are arithmetic on the standard library alone.
 	{"internal/colorspace", nil},

@@ -136,16 +136,8 @@ func TestCallsAMethodNamedLikeAFunction(t *testing.T) { var f fixture; f.helper(
 // The package's own tests always run under the guard, whatever On says, so CI tests it too.
 func TestMain(m *testing.M) { os.Exit(install()(m.Run())) }
 
-func TestGuardScript(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows runs no shell scripts and goes unguarded")
-	}
-	dir := t.TempDir()
-	real := filepath.Join(dir, "real go")
-	os.WriteFile(real, []byte("#!/bin/sh\necho real \"$@\"\n"), 0o755)
-	refused := filepath.Join(dir, "it's refused")
-	script := filepath.Join(dir, "go")
-	os.WriteFile(script, []byte(guardScript(real, refused, []string{"darwin/arm64", "android/*", "js/wasm"})), 0o755)
+func TestGuardRefuses(t *testing.T) {
+	allowed := []string{"darwin/arm64", "android/*", "js/wasm"}
 	for _, tc := range []struct {
 		args       []string
 		goos, arch string
@@ -163,21 +155,16 @@ func TestGuardScript(t *testing.T) {
 		{[]string{"install", "."}, "windows", "", true},
 		{[]string{"list", "-deps", "."}, "linux", "", false},
 		{[]string{"list", "-export", "."}, "linux", "", true},
-		{[]string{"list", "-compiled=true", "."}, "linux", "", true},
+		{[]string{"list", "--compiled=true", "."}, "linux", "", true},
+		{[]string{"list", "-compiled=false", "."}, "linux", "", false},
 		{[]string{"env", "GOROOT"}, "linux", "", false},
 		{[]string{"version"}, "", "", false},
+		{nil, "linux", "", false},
 	} {
-		os.Remove(refused)
-		cmd := exec.Command(script, tc.args...)
-		cmd.Env = append(os.Environ(), "GOOS="+tc.goos, "GOARCH="+tc.arch)
-		out, err := cmd.CombinedOutput()
-		record, _ := os.ReadFile(refused)
-		if tc.refuse {
-			if err == nil || !strings.Contains(string(out), "fullmatrix: refused go "+strings.Join(tc.args, " ")) || !strings.Contains(string(record), strings.Join(tc.args, " ")) {
-				t.Errorf("%q with GOOS=%q GOARCH=%q went through: %v %q, record %q", tc.args, tc.goos, tc.arch, err, out, record)
-			}
-		} else if err != nil || string(out) != "real "+strings.Join(tc.args, " ")+"\n" || len(record) > 0 {
-			t.Errorf("%q with GOOS=%q GOARCH=%q was refused: %v %q, record %q", tc.args, tc.goos, tc.arch, err, out, record)
+		env := map[string]string{"GOOS": tc.goos, "GOARCH": tc.arch}
+		target, refused := refuses(tc.args, func(k string) string { return env[k] }, allowed)
+		if refused != tc.refuse {
+			t.Errorf("%q with GOOS=%q GOARCH=%q: refused %t for %q, want %t", tc.args, tc.goos, tc.arch, refused, target, tc.refuse)
 		}
 	}
 }
@@ -185,7 +172,7 @@ func TestGuardScript(t *testing.T) {
 func TestGuardRefusesOtherSystemsBuilds(t *testing.T) {
 	dir := os.Getenv(guardEnv)
 	if dir == "" {
-		t.Skip("the guard is not installed: Windows, or no go on PATH")
+		t.Skip("the guard is not installed: no go on PATH")
 	}
 	other := "plan9"
 	if runtime.GOOS == other {
@@ -194,9 +181,20 @@ func TestGuardRefusesOtherSystemsBuilds(t *testing.T) {
 	mod := t.TempDir()
 	os.WriteFile(filepath.Join(mod, "go.mod"), []byte("module guarded\n\ngo 1.26\n"), 0o644)
 	os.WriteFile(filepath.Join(mod, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644)
-	// The real go answers what does not build.
+	if path, err := exec.LookPath("go"); err != nil || filepath.Dir(path) != dir {
+		t.Fatalf("go on PATH is %q, %v; want the guard's in %s", path, err, dir)
+	}
+	// The real go answers what does not build, and builds this machine's target, with its exit code.
 	if out, err := exec.Command("go", "env", "GOROOT").Output(); err != nil || len(bytes.TrimSpace(out)) == 0 {
 		t.Fatalf("go env GOROOT through the guard: %q, %v", out, err)
+	}
+	host := exec.Command("go", "build", "-o", os.DevNull, ".")
+	host.Dir = mod
+	if out, err := host.CombinedOutput(); err != nil {
+		t.Fatalf("this machine's build through the guard: %v\n%s", err, out)
+	}
+	if err := exec.Command("go", "nosuchcommand").Run(); err == nil || err.(*exec.ExitError).ExitCode() != 2 {
+		t.Fatalf("go nosuchcommand through the guard: %v, want exit status 2", err)
 	}
 	cmd := exec.Command("go", "build", "-o", os.DevNull, ".")
 	cmd.Dir = mod

@@ -114,7 +114,7 @@ nsgo
 │   ├── internal/automation              Requests the nsgo tool sends a running dev build's agent
 │   ├── internal/crashreport             Crash output and pending report files
 │   ├── internal/filelock                Cross-process advisory file locks and atomic replacement shared by engine and tool
-│   ├── internal/fullmatrix              Whether a run builds every target and tag combination, shared by the tool and tests
+│   ├── internal/fullmatrix              Whether a run builds every target and tag combination, shared by the tool and tests, and the guard's go (goguard)
 │   ├── internal/appcast                 Appcast XML and build ordering shared by the tool and runtime
 │   ├── internal/appstartup              Packaged startup identities shared by the tool and runtime
 │   ├── internal/processstart            Process launch timestamp, with no backend dependency
