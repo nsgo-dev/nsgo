@@ -157,6 +157,31 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     private final SparseArray<Node> nodes = new SparseArray<>();
     /** The node each node's view is, for a group to find its children's hit slop and areas. */
     private final java.util.HashMap<View, Node> byView = new java.util.HashMap<>();
+    /** The native element whose component holds the keyboard focus; tabDirection is the direction of the Tab being handled, 0 for none. */
+    private final NativeFocusRoute<Node> nativeFocus = new NativeFocusRoute<>(new NativeFocusRoute.Host<Node>() {
+        @Override
+        public void focused(Node n) {
+            report(n, Protocol.EVENT_FOCUS);
+        }
+
+        @Override
+        public void blurred(Node n, boolean report) {
+            if (n.embedded != null) n.embedded.blur();
+            if (report) report(n, Protocol.EVENT_BLUR);
+        }
+
+        @Override
+        public void hand(Node n, int direction) {
+            post(() -> handNativeFocus(n, direction));
+        }
+
+        @Override
+        public void beside(Node n, boolean backward) {
+            focusBeside(n, backward);
+        }
+    });
+    private boolean followsNativeFocus;
+    private int tabDirection;
     /**
      * The first view, which the engine serves, for an overlay's view: null for the first view itself. The first view receives every message and hands an overlay's batches and images on to its view, whose events name its surface.
      */
@@ -1879,6 +1904,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             if (n.web != null) n.web.destroy();
             if (n.video != null) n.video.destroy();
             if (n.gpu != null) n.gpu.destroy();
+            nativeGone(n);
             if (n.embedded != null) n.embedded.destroy();
             n.embedded = null;
         }
@@ -1913,6 +1939,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 n.gpu = null;
             }
             if (n.embedded != null) {
+                nativeGone(n);
                 n.embedded.destroy();
                 n.embedded = null;
             }
@@ -5047,6 +5074,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 }
                 if (n.video != null) n.video.destroy();
                 if (n.gpu != null) n.gpu.destroy();
+                nativeGone(n);
                 if (n.embedded != null) n.embedded.destroy();
                 if (n.modal >= 0) event(Protocol.EVENT_MODAL_DISMISSED, n.id, 0, 0, 0, "");
                 break;
@@ -6516,12 +6544,31 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                             false);
             if (className.startsWith("host:")) {
                 // A component of the embedding app's own: it emits one value.
-                n.embedded = hostComponent(className.substring(5), (name, data) -> emit.emit(name, Host.json(data)));
+                n.embedded = hostComponent(className.substring(5), new NsgoComponent.Events() {
+                    @Override
+                    public void emit(String name, Object data) {
+                        emit.emit(name, Host.json(data));
+                    }
+
+                    @Override
+                    public void focusNext() {
+                        post(() -> focusBeside(n, false));
+                    }
+
+                    @Override
+                    public void focusPrevious() {
+                        post(() -> focusBeside(n, true));
+                    }
+                });
             } else {
                 n.embedded = Embedded.build(getContext(), className, emit);
             }
             if (n.embedded != null) {
                 n.children.addView(n.embedded.view, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+                if (n.embedded.focuses() && !followsNativeFocus) {
+                    followsNativeFocus = true;
+                    getViewTreeObserver().addOnGlobalFocusChangeListener(this::nativeFocusMoved);
+                }
             }
         }
         for (int i = 0, count = in.readInt(); i < count; i++) {
@@ -7437,6 +7484,11 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (!inputGate.allowInput()) return true;
         if (gamepads != null && gamepads.onKeyEvent(e)) return true;
+        if (e.getKeyCode() == KeyEvent.KEYCODE_TAB && e.getAction() == KeyEvent.ACTION_DOWN && followsNativeFocus) {
+            // The focus moves this Tab makes, Android's own search after the key included, happen before the next turn.
+            tabDirection = e.isShiftPressed() ? View.FOCUS_BACKWARD : View.FOCUS_FORWARD;
+            post(() -> tabDirection = 0);
+        }
         mouse.keyEvent(e);
         // A key the window delivers is the keyboard's input, unless it is a shortcut (HardwareKeys.holdsShortcut). An IME's action or committed Return, which a field offers to keyBinding, leaves the modality, as a software Return does on iOS.
         if (e.getAction() == KeyEvent.ACTION_DOWN && !KeyEvent.isModifierKey(e.getKeyCode()) && !HardwareKeys.holdsShortcut(e.getMetaState(), e.getUnicodeChar(e.getMetaState()), e.getUnicodeChar(0))) modality(Protocol.MODALITY_KEYBOARD);
@@ -7471,11 +7523,116 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (focused != null && focused.isInTouchMode()) focused.requestFocusFromTouch();
                 View next = (focused == null ? this : focused).focusSearch(direction);
                 if (next != null && next != focused) {
-                    return next.isInTouchMode() ? next.requestFocusFromTouch() : next.requestFocus(direction);
+                    int was = tabDirection;
+                    if (event.getKeyCode() == KeyEvent.KEYCODE_TAB) tabDirection = direction;
+                    try {
+                        return next.isInTouchMode() ? next.requestFocusFromTouch() : next.requestFocus(direction);
+                    } finally {
+                        tabDirection = was;
+                    }
                 }
             }
         }
         return false;
+    }
+
+    /** The focusing native element whose view is or holds view, or null for one in another element's view. */
+    private Node nativeHolder(View view) {
+        for (View v = view; v != null; ) {
+            Node n = byView.get(v);
+            if (n != null) {
+                return nodes.get(n.id) == n && n.embedded != null && n.embedded.focuses() ? n : null;
+            }
+            ViewParent parent = v.getParent();
+            v = parent instanceof View ? (View) parent : null;
+        }
+        return null;
+    }
+
+    private static boolean isIn(View view, View ancestor) {
+        for (View v = view; v != null; ) {
+            if (v == ancestor) return true;
+            ViewParent parent = v.getParent();
+            v = parent instanceof View ? (View) parent : null;
+        }
+        return false;
+    }
+
+    /** The window's focus moved to newFocus: the native route follows it (NativeFocusRoute.moved). */
+    private void nativeFocusMoved(View oldFocus, View newFocus) {
+        Node to = nativeHolder(newFocus);
+        nativeFocus.moved(to, to != null && newFocus == to.view, tabDirection);
+    }
+
+    /** Asks n's component to move the focus into a view of its own, if the focus is still n's. */
+    private void handNativeFocus(Node n, int direction) {
+        View focused = findFocus();
+        if (nativeFocus.holder() != n || nodes.get(n.id) != n || n.embedded == null || focused == null || !isIn(focused, n.view)) return;
+        n.embedded.focus(direction);
+        // What has the focus now decides, whatever focus returned.
+        View now = findFocus();
+        nativeFocus.handedIn(n, now != null && now != n.view && isIn(now, n.view));
+    }
+
+    /** n's component goes: it blurs if it holds the focus. */
+    private void nativeGone(Node n) {
+        nativeFocus.gone(n);
+    }
+
+    /** Moves the focus to the stop after n's view, or with backward before it, past the views in it. */
+    private void focusBeside(Node n, boolean backward) {
+        if (nodes.get(n.id) != n) return;
+        int direction = backward ? View.FOCUS_BACKWARD : View.FOCUS_FORWARD;
+        // Search from the focused view in the component: in touch mode its view, having passed the focus in, is no
+        // longer a focusable, and a search from it would wrap to the window's last or first stop.
+        View from = findFocus();
+        if (from == null || !isIn(from, n.view)) from = n.view;
+        View next = from.focusSearch(direction);
+        for (int i = 0; next != null && isIn(next, n.view) && i < 256; i++) next = next.focusSearch(direction);
+        if (next == null || isIn(next, n.view)) {
+            View focused = findFocus();
+            if (focused != null && isIn(focused, n.view)) focused.clearFocus();
+            return;
+        }
+        int was = tabDirection;
+        tabDirection = direction;
+        try {
+            if (next.isInTouchMode()) {
+                next.requestFocusFromTouch();
+            } else {
+                next.requestFocus(direction);
+            }
+        } finally {
+            tabDirection = was;
+        }
+    }
+
+    /**
+     * Moves the keyboard focus to the stop after the native component whose view is or holds view, as Tab from it does:
+     * for an NsgoFocusable view, once its last control passes it on. Runs on the UI thread's next turn.
+     */
+    public static void focusNext(View view) {
+        focusBeside(view, false);
+    }
+
+    /** Moves the keyboard focus to the stop before the native component whose view is or holds view, as Shift+Tab does. */
+    public static void focusPrevious(View view) {
+        focusBeside(view, true);
+    }
+
+    private static void focusBeside(View view, boolean backward) {
+        view.post(() -> {
+            for (View v = view; v != null; ) {
+                ViewParent parent = v.getParent();
+                if (parent instanceof NsgoView) {
+                    NsgoView nsgo = (NsgoView) parent;
+                    Node n = nsgo.nativeHolder(view);
+                    if (n != null) nsgo.focusBeside(n, backward);
+                    return;
+                }
+                v = parent instanceof View ? (View) parent : null;
+            }
+        });
     }
 
     @Override
@@ -8058,6 +8215,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         byView.put(view, n);
         view.setOnFocusChangeListener((v, focused) -> {
             if (!focused) v.setFocusableInTouchMode(false);
+            // A component that takes the focus into its own views reports it as it comes and goes (nativeFocusMoved).
+            if (n.embedded != null && n.embedded.focuses()) return;
             report(n, focused ? Protocol.EVENT_FOCUS : Protocol.EVENT_BLUR);
         });
         if (view instanceof Group) ((Group) view).node = n;

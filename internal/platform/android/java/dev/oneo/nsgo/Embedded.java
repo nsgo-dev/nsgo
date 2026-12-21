@@ -56,6 +56,31 @@ final class Embedded {
         return new Embedded(c.view(), c);
     }
 
+    /** Whether the component takes the keyboard focus into views of its own (NsgoComponent.focus, NsgoFocusable). */
+    boolean focuses() {
+        if (hosted == null) return view instanceof NsgoFocusable;
+        try {
+            return hosted.getClass().getMethod("focus", int.class).getDeclaringClass() != NsgoComponent.class;
+        } catch (NoSuchMethodException e) {
+            return false;
+        }
+    }
+
+    /** Asks the component to move the focus into a view of its own, reporting whether it did. */
+    boolean focus(int direction) {
+        if (hosted != null) return hosted.focus(direction);
+        return view instanceof NsgoFocusable && ((NsgoFocusable) view).focus(direction);
+    }
+
+    /** Tells the component the focus left its views. */
+    void blur() {
+        if (hosted != null) {
+            hosted.blur();
+        } else if (view instanceof NsgoFocusable) {
+            ((NsgoFocusable) view).blur();
+        }
+    }
+
     /** Destroys the embedding app's component; a view built by reflection only goes. */
     void destroy() {
         if (hosted != null) hosted.destroy();
