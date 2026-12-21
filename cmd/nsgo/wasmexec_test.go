@@ -103,6 +103,7 @@ func TestRunTestsStartsJSWasmUnderALargeEnvironment(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go test")
 	}
+	fullmatrix.Needs(t, "js/wasm")
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("no node to run js/wasm tests with")
 	}
