@@ -62,6 +62,7 @@ Shortcut hints in `ui` follow `Env.HardwareKeyboard()` (tracked reactively, so a
 | `base/editor` | Press places the caret, drag selects | Tap, long press and selection handles |
 | `base/terminal` | No key bar | A bar of keys over the software keyboard, unless `NoKeyBar` is set |
 | `base/camera` pan inertia | Mouse and pen pans stop where released | Touch and touchpad pans glide on with inertia (`PanEvent.Pointer`) |
+| `base/textview` code block actions | 2-point hit slop a side (28-point press floor) | 10-point hit slop a side (44-point press floor), decided by `Env.Pointer() == core.PointerCoarse` |
 
 ## Keyboard and focus
 

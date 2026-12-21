@@ -74,6 +74,7 @@ func TestMarkdownStreamDifferentialAllConstructs(t *testing.T) {
 		"\tprintln(\"hello **not bold**\")",
 		"}",
 		"```",
+		"### After a fence",
 		"",
 		"  ~~~python",
 		"  def f(x):",

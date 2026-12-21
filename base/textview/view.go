@@ -932,7 +932,13 @@ func (r *renderer) code(cx *core.Scope, c CodeBlock, live func() CodeBlock, care
 		}
 		return r.caretSpans(parts.spans(c.Code, highlights), hasCaret(caret))
 	}
-	code := r.searched(cx, at, core.Text{SpansFunc: spans, Class: r.class(PartCodeBlockCode), StyleFunc: func() core.Style { return r.style(PartCodeBlockCode) },
+	// Code reads left to right in every language, as a browser shows <pre>
+	// in an RTL page with dir="ltr": unpinned, the bidi algorithm moves a
+	// line's trailing punctuation to its other end.
+	code := r.searched(cx, at, core.Text{SpansFunc: spans, Class: r.class(PartCodeBlockCode),
+		StyleFunc: func() core.Style {
+			return core.Style{WritingDirection: core.WritingLTR}.Merge(r.style(PartCodeBlockCode))
+		},
 		SelectionBlockFunc: func() *core.SelectionBlock {
 			cur := current()
 			var inlines []core.SelectionInline
@@ -973,11 +979,11 @@ func (r *renderer) code(cx *core.Scope, c CodeBlock, live func() CodeBlock, care
 		})
 	}
 	return core.View{Class: r.class(PartCodeBlock), StyleFunc: func() core.Style {
-		s := r.style(PartCodeBlock)
+		s := core.Style{LayoutDirection: core.DirectionLTR}
 		if r.tv.CodeBlockMaxLines > 0 {
-			s = core.Style{FlexShrink: core.NoShrink}.Merge(s)
+			s.FlexShrink = core.NoShrink
 		}
-		return s
+		return s.Merge(r.style(PartCodeBlock))
 	}, Children: children}
 }
 
@@ -1044,7 +1050,21 @@ func (r *renderer) codeAction(cx *core.Scope, action CodeAction, latest func() C
 	if r.tv.RenderCodeBlockAction != nil {
 		content = r.tv.RenderCodeBlockAction(cx, a)
 	}
-	return core.View{Class: r.class(PartCodeBlockAction), StyleFunc: func() core.Style { return r.style(PartCodeBlockAction) }, Role: core.RoleButton, Label: label,
+	return core.View{
+		Class:     r.class(PartCodeBlockAction),
+		StyleFunc: func() core.Style { return r.style(PartCodeBlockAction) },
+		// Reach the accessibility press floor around small code block actions
+		// (44 pt on coarse/touch pointers, 28 pt on fine pointers) without
+		// changing the drawn frame; hit slop never takes a press from a
+		// neighbor whose own bounds hold the point.
+		HitSlopFunc: func() core.Edges {
+			if cx.Env().Pointer() == core.PointerCoarse {
+				return core.All(10)
+			}
+			return core.All(2)
+		},
+		Role:  core.RoleButton,
+		Label: label,
 		OnPress: func(core.PressEvent) {
 			c := latest()
 			if name == CopyAction {
@@ -1248,41 +1268,138 @@ func codeSpans(code string, highlights []Highlight) []core.Span {
 	return out
 }
 
+// tableGridChunk is the number of rows placed in each grid block of a
+// streaming table, keeping layout updates bounded to the active block.
+const tableGridChunk = 32
+
 type tableTracks struct {
 	tracks string
 	total  core.Points
 }
 
+// columnFloorEm is a column's minimum width in ems from its widest line's
+// estimated width: narrow columns stay whole, medium ones wrap at 10 em,
+// and wide ones cap at 30 em.
+func columnFloorEm(content float64) float64 {
+	return min(content+2, min(max(content/2, 10), 30))
+}
+
+// columnShareEm is a column's estimated unwrapped width in ems (widest line
+// plus 2 em padding), at least its floor and 1, used as its fr track weight.
+func columnShareEm(content, floorEm float64) float64 {
+	return max(content+2, floorEm, 1)
+}
+
+// formatTableTracks builds grid-template-columns tracks and their total floor
+// width. Each column is minmax(floor, share fr), sharing spare width in
+// proportion to estimated content rather than measured auto max-content so
+// growing cells and re-measured rows never shift columns on every update.
+func formatTableTracks(content []float64, em core.Points) tableTracks {
+	var tracks strings.Builder
+	var total float64
+	for i, c := range content {
+		floorEm := columnFloorEm(c)
+		floorPx := floorEm * float64(em)
+		share := columnShareEm(c, floorEm)
+		total += floorPx
+		if i > 0 {
+			tracks.WriteByte(' ')
+		}
+		fmt.Fprintf(&tracks, "minmax(%.2fpx, %.2ffr)", floorPx, share)
+	}
+	return tableTracks{tracks: tracks.String(), total: core.Points(total)}
+}
+
 func tableGridTracks(t Table, em core.Points) tableTracks {
 	cols := t.Columns()
-	floors := make([]float64, cols)
+	content := make([]float64, cols)
 	rows := append([][]TableCell{t.Head}, t.Rows...)
 	for _, row := range rows {
 		col := 0
 		for _, c := range row {
 			if c.span() == 1 && col < cols {
-				floors[col] = max(floors[col], textWidth(PlainText(c.Content)))
+				content[col] = max(content[col], textWidth(PlainText(c.Content)))
 			}
 			col += c.span()
 		}
 	}
-	var tracks strings.Builder
-	var total float64
-	for i, f := range floors {
-		f = min(f+2, min(max(f/2, 10), 30)) * float64(em)
-		total += f
-		if i > 0 {
-			tracks.WriteByte(' ')
-		}
-		fmt.Fprintf(&tracks, "minmax(%gpx, auto)", f)
-	}
-	return tableTracks{tracks: tracks.String(), total: core.Points(total)}
+	return formatTableTracks(content, em)
 }
 
-// table lays the cells out as one grid, so columns line up across rows:
-// each column fits its content when there is room and shrinks, its cells
-// wrapping, down to a floor estimated from its text; below the floors the
-// grid scrolls. live, when set, updates rows and cells in place as it grows.
+type tableRowEntry struct {
+	cells   []TableCell
+	content []float64 // running max textWidth per column through this row
+}
+
+// tableRowCache maintains running per-column estimated widths across streaming
+// table updates so appending or editing the tail row does not rescan settled
+// rows, and shrinking or replacing the tail restores prior maxima directly.
+type tableRowCache struct {
+	cols int
+	rows []tableRowEntry
+}
+
+func sameTableRow(a, b []TableCell) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 || &a[0] == &b[0] {
+		return true
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+func (c *tableRowCache) update(t Table) []float64 {
+	cols := t.Columns()
+	if cols == 0 {
+		c.cols = 0
+		c.rows = nil
+		return nil
+	}
+	if c.cols != cols {
+		c.cols = cols
+		c.rows = c.rows[:0]
+	}
+	totalRows := 1 + len(t.Rows)
+	rowAt := func(i int) []TableCell {
+		if i == 0 {
+			return t.Head
+		}
+		return t.Rows[i-1]
+	}
+	same := 0
+	for same < len(c.rows) && same < totalRows && sameTableRow(c.rows[same].cells, rowAt(same)) {
+		same++
+	}
+	c.rows = c.rows[:same]
+	for i := same; i < totalRows; i++ {
+		row := rowAt(i)
+		widths := make([]float64, cols)
+		if i > 0 {
+			copy(widths, c.rows[i-1].content)
+		}
+		col := 0
+		for _, cell := range row {
+			if cell.span() == 1 && col < cols {
+				if w := textWidth(PlainText(cell.Content)); w > widths[col] {
+					widths[col] = w
+				}
+			}
+			col += cell.span()
+		}
+		c.rows = append(c.rows, tableRowEntry{cells: row, content: widths})
+	}
+	if len(c.rows) == 0 {
+		return nil
+	}
+	return c.rows[len(c.rows)-1].content
+}
+
+// table lays the cells out on shared column tracks, so columns line up across
+// rows: each column takes a share of width proportional to its estimated
+// content, wraps down to a floor when narrower, and below the floors the table
+// scrolls. live, when set, lays rows out in fixed-size grid blocks and updates
+// rows and cells in place as the table grows.
 func (r *renderer) table(cx *core.Scope, t Table, live func() Table, caret func() bool, at TextRef) core.Node {
 	// The floors are estimates, made with the font size at hand.
 	cellEm := func() core.Points {
@@ -1294,12 +1411,14 @@ func (r *renderer) table(cx *core.Scope, t Table, live func() Table, caret func(
 	if live == nil {
 		return r.staticTable(cx, t, core.Untracked(cx, cellEm), caret, at)
 	}
-	tracks := core.NewMemo(cx, func() tableTracks { return tableGridTracks(live(), cellEm()) })
+	var rowCache tableRowCache
+	tracks := core.NewMemo(cx, func() tableTracks { return formatTableTracks(rowCache.update(live()), cellEm()) })
 	cols := core.NewMemo(cx, func() int { return live().Columns() })
 	align := core.NewMemoFunc(cx, func() []ColumnAlign { return live().Align }, slices.Equal)
 	rowCount := core.NewMemo(cx, func() int { return 1 + len(live().Rows) })
-	rowIndices := func() []int {
-		n := rowCount.Get()
+	chunkCount := core.NewMemo(cx, func() int { return (rowCount.Get() + tableGridChunk - 1) / tableGridChunk })
+	chunkIndices := func() []int {
+		n := chunkCount.Get()
 		out := make([]int, n)
 		for i := range n {
 			out[i] = i
@@ -1313,106 +1432,135 @@ func (r *renderer) table(cx *core.Scope, t Table, live func() Table, caret func(
 	type cellPos struct {
 		col, span int
 	}
-	children := []core.Node{core.Each(rowIndices, func(i int) int { return i },
-		func(cx *core.Scope, rowIdx func() int, _ func() int) core.Node {
-			i := rowIdx()
-			line := core.GridLines{Start: core.GridLine(i + 1)}
-			rowParts, cellParts := []Part{PartTableRow}, []Part{PartTableCell}
-			if i == 0 {
-				rowParts, cellParts = append(rowParts, PartTableHead), append(cellParts, PartTableHeaderCell)
-			}
-			rowBg := core.View{Class: r.class(rowParts...), StyleFunc: func() core.Style {
-				return r.style(rowParts...).Merge(core.Style{GridRow: line, GridColumn: core.GridLines{Start: core.GridLine(1), End: core.GridLine(-1)}})
-			}}
-			rowCells := core.NewMemoFunc(cx, func() []TableCell {
-				cur := live()
-				if i == 0 {
-					return cur.Head
+	// Rows sit in fixed-size grid blocks sharing the same column tracks: a
+	// streamed update dirties only the active block while settled blocks stay
+	// cached in layout.
+	chunks := []core.Node{core.Each(chunkIndices, func(c int) int { return c },
+		func(cx *core.Scope, chunkIdx func() int, _ func() int) core.Node {
+			ci := chunkIdx()
+			start := ci * tableGridChunk
+			end := core.NewMemo(cx, func() int { return min(start+tableGridChunk, rowCount.Get()) })
+			rowIndices := func() []int {
+				e := end.Get()
+				if e <= start {
+					return nil
 				}
-				if i-1 < len(cur.Rows) {
-					return cur.Rows[i-1]
-				}
-				return nil
-			}, equal[[]TableCell])
-			cellCount := core.NewMemo(cx, func() int { return len(rowCells.Get()) })
-			cellIndices := func() []int {
-				n := cellCount.Get()
-				out := make([]int, n)
-				for k := range n {
-					out[k] = k
+				out := make([]int, e-start)
+				for i := range out {
+					out[i] = start + i
 				}
 				return out
 			}
-			cells := core.Each(cellIndices, func(k int) int { return k },
-				func(cx *core.Scope, colIdx func() int, _ func() int) core.Node {
-					k := colIdx()
-					place := at.child(i, k)
-					entry := core.NewMemoFunc(cx, func() cellEntry {
-						row := rowCells.Get()
-						if k >= len(row) {
-							return cellEntry{}
-						}
-						col := 0
-						for j := range k {
-							col += row[j].span()
-						}
-						return cellEntry{col: col, cell: row[k]}
-					}, equal[cellEntry])
-					pos := core.NewMemo(cx, func() cellPos {
-						e := entry.Get()
-						return cellPos{col: e.col, span: e.cell.span()}
-					})
-					s := func() core.Style {
-						s := r.style(cellParts...)
-						p := pos.Get()
-						al := align.Get()
-						if p.col < len(al) {
-							s.TextAlign = [...]core.TextAlign{AlignNone: s.TextAlign, AlignLeft: core.TextAlignStart,
-								AlignCenter: core.TextAlignCenter, AlignRight: core.TextAlignEnd}[al[p.col]]
-						}
-						s.GridRow = line
-						s.GridColumn = core.GridLines{Start: core.GridLine(p.col + 1), End: core.GridSpan(p.span)}
-						return s
+			chunkRows := core.Each(rowIndices, func(i int) int { return i },
+				func(cx *core.Scope, rowIdx func() int, _ func() int) core.Node {
+					i := rowIdx()
+					line := core.GridLines{Start: core.GridLine(i%tableGridChunk + 1)}
+					rowParts, cellParts := []Part{PartTableRow}, []Part{PartTableCell}
+					if i == 0 {
+						rowParts, cellParts = append(rowParts, PartTableHead), append(cellParts, PartTableHeaderCell)
 					}
-					var lastCell func() bool
-					if caret != nil {
-						lastCell = core.NewMemo(cx, func() bool {
-							p := pos.Get()
-							return caret() && i == rowCount.Get()-1 && p.col+p.span >= cols.Get()
-						}).Get
-					}
-					initEntry := entry.GetUntracked()
-					initPos := pos.GetUntracked()
-					content := func() []Inline { return entry.Get().cell.Content }
-					txt := r.inlineText(cx, place, initEntry.cell.Content, content, lastCell,
-						core.SelectionBlock{Kind: core.SelectionBlockTableCell, Header: i == 0, Row: i, Col: initPos.col, ColSpan: initPos.span},
-						core.Text{Class: r.class(cellParts...), StyleFunc: s})
-					if prevSel := txt.SelectionBlockFunc; prevSel != nil {
-						txt.SelectionBlockFunc = func() *core.SelectionBlock {
-							b := prevSel()
-							p := pos.Get()
-							b.Col, b.ColSpan = p.col, p.span
-							return b
+					rowBg := core.View{Class: r.class(rowParts...), StyleFunc: func() core.Style {
+						return r.style(rowParts...).Merge(core.Style{GridRow: line, GridColumn: core.GridLines{Start: core.GridLine(1), End: core.GridLine(-1)}})
+					}}
+					rowCells := core.NewMemoFunc(cx, func() []TableCell {
+						cur := live()
+						if i == 0 {
+							return cur.Head
 						}
+						if i-1 < len(cur.Rows) {
+							return cur.Rows[i-1]
+						}
+						return nil
+					}, sameTableRow)
+					cellCount := core.NewMemo(cx, func() int { return len(rowCells.Get()) })
+					cellIndices := func() []int {
+						n := cellCount.Get()
+						out := make([]int, n)
+						for k := range n {
+							out[k] = k
+						}
+						return out
 					}
-					return txt
+					cells := core.Each(cellIndices, func(k int) int { return k },
+						func(cx *core.Scope, colIdx func() int, _ func() int) core.Node {
+							k := colIdx()
+							place := at.child(i, k)
+							entry := core.NewMemoFunc(cx, func() cellEntry {
+								row := rowCells.Get()
+								if k >= len(row) {
+									return cellEntry{}
+								}
+								col := 0
+								for j := range k {
+									col += row[j].span()
+								}
+								return cellEntry{col: col, cell: row[k]}
+							}, equal[cellEntry])
+							pos := core.NewMemo(cx, func() cellPos {
+								e := entry.Get()
+								return cellPos{col: e.col, span: e.cell.span()}
+							})
+							s := func() core.Style {
+								s := r.style(cellParts...)
+								p := pos.Get()
+								al := align.Get()
+								if p.col < len(al) {
+									s.TextAlign = [...]core.TextAlign{AlignNone: s.TextAlign, AlignLeft: core.TextAlignStart,
+										AlignCenter: core.TextAlignCenter, AlignRight: core.TextAlignEnd}[al[p.col]]
+								}
+								s.GridRow = line
+								s.GridColumn = core.GridLines{Start: core.GridLine(p.col + 1), End: core.GridSpan(p.span)}
+								return s
+							}
+							var lastCell func() bool
+							if caret != nil {
+								lastCell = core.NewMemo(cx, func() bool {
+									p := pos.Get()
+									return caret() && i == rowCount.Get()-1 && p.col+p.span >= cols.Get()
+								}).Get
+							}
+							initEntry := entry.GetUntracked()
+							initPos := pos.GetUntracked()
+							content := func() []Inline { return entry.Get().cell.Content }
+							txt := r.inlineText(cx, place, initEntry.cell.Content, content, lastCell,
+								core.SelectionBlock{Kind: core.SelectionBlockTableCell, Header: i == 0, Row: i, Col: initPos.col, ColSpan: initPos.span},
+								core.Text{Class: r.class(cellParts...), StyleFunc: s})
+							if prevSel := txt.SelectionBlockFunc; prevSel != nil {
+								txt.SelectionBlockFunc = func() *core.SelectionBlock {
+									b := prevSel()
+									p := pos.Get()
+									b.Col, b.ColSpan = p.col, p.span
+									return b
+								}
+							}
+							return txt
+						})
+					return core.Group{rowBg, cells}
 				})
-			return core.Group{rowBg, cells}
+			return core.View{
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Display:             core.DisplayGrid,
+						GridTemplateColumns: core.GridTracks(tracks.Get().tracks),
+						Width:               core.Pct(100),
+					}
+				},
+				Children: []core.Node{chunkRows},
+			}
 		})}
-	gridStyle := func() core.Style {
-		tr := tracks.Get()
-		s := core.Style{Display: core.DisplayGrid, GridTemplateColumns: core.GridTracks(tr.tracks), Width: core.Pct(100)}
+	frameStyle := func() core.Style {
+		s := core.Style{Width: core.Pct(100)}
 		if !r.tv.NoTableScroll {
-			s.MinWidth = core.Pt(tr.total)
+			s.MinWidth = core.Pt(tracks.Get().total)
 		}
 		return s
 	}
 	var body core.Node
 	if r.tv.NoTableScroll {
-		body = core.View{StyleFunc: gridStyle, Children: children}
+		body = core.View{StyleFunc: frameStyle, Children: chunks}
 	} else {
 		body = core.Scroll{Horizontal: true, HideIndicator: r.tv.NoTableScrollbar, Class: r.class(PartTableScroll), StyleFunc: func() core.Style { return r.style(PartTableScroll) },
-			Children: []core.Node{core.View{StyleFunc: gridStyle, Children: children}}}
+			Children: []core.Node{core.View{StyleFunc: frameStyle, Children: chunks}}}
 	}
 	nodes := []core.Node{body}
 	if r.tv.RenderTableActions != nil {

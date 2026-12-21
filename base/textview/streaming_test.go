@@ -294,3 +294,127 @@ func TestRepairLeavesStarsInsideWords(t *testing.T) {
 		{"x*y and *more", "x*y and *more*"},
 	})
 }
+
+func TestRepairHoldsHeadingMarkers(t *testing.T) {
+	checkRepair(t, [][2]string{
+		// A heading's markers alone: no empty heading until its text arrives.
+		{"para\n\n#", "para\n\n"},
+		{"para\n\n###", "para\n\n"},
+		{"para\n\n### ", "para\n\n"},
+		{"para\n\n###\t", "para\n\n"},
+		{"para\n\n######", "para\n\n"},
+		{"para\n#", "para"},
+		{"> - ##", ""},
+		{"### **", ""},
+		{"```\ncode\n```\n###", "```\ncode\n```\n"},
+		{"### T", "### T"},
+		{"#######", "#######"},
+		{"#tag", "#tag"},
+		// Ended, the line means what it says.
+		{"- one\n-\n", "- one\n-\n"},
+		{"#\n", "#\n"},
+		// A line that had ended before a held one stays.
+		{"Title\n---\n#", "Title\n---"},
+		{"---\n#", "---"},
+		{"#\n#", "#"},
+		{"#\n**", "#"},
+		{"- one\n-\n-", "- one\n-"},
+		{"[a\n- **", "a"},
+		{"[a\n### **", "a"},
+		{"#\n```py", "#"},
+		{"Title\n---\n```py", "Title\n---"},
+		// Indented code: its hashes are no heading's markers.
+		{"    #", "    #"},
+		{"    x\n    ###", "    x\n    ###"},
+		{"\t###", "\t###"},
+		{"   ###", ""},
+	})
+}
+
+func TestStreamedHeadingMarkersNeverFlashEmptyHeadings(t *testing.T) {
+	for _, tc := range []struct {
+		source string
+		level  int
+	}{
+		{"Intro\n\n### Title", 3},
+		{"```\ncode\n```\n## Title", 2},
+	} {
+		stream := NewMarkdownStream(Options{Streaming: true})
+		for i := 1; i <= len(tc.source); i++ {
+			prefix := tc.source[:i]
+			for _, doc := range []Document{
+				ParseWith(prefix, Options{Streaming: true}),
+				stream.Update(prefix),
+			} {
+				type h struct {
+					level int
+					n     int
+				}
+				var got []h
+				for _, b := range doc.Blocks {
+					if hd, ok := b.(Heading); ok {
+						got = append(got, h{hd.Level, len(hd.Content)})
+					}
+				}
+				var want []h
+				if strings.Contains(prefix, "# T") {
+					want = []h{{tc.level, 1}}
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("prefix %q: headings = %+v, want %+v", prefix, got, want)
+				}
+			}
+		}
+	}
+	// Finished, CommonMark as written.
+	doc := Parse("###")
+	if len(doc.Blocks) != 1 {
+		t.Fatalf("Parse(\"###\") blocks = %#v, want 1 heading", doc.Blocks)
+	}
+	if hd, ok := doc.Blocks[0].(Heading); !ok || hd.Level != 3 || len(hd.Content) != 0 {
+		t.Fatalf("Parse(\"###\") = %#v, want empty level-3 heading", doc.Blocks[0])
+	}
+}
+
+func TestTableGridTracksAndRowCache(t *testing.T) {
+	tr := formatTableTracks([]float64{22, 2}, 10)
+	// Column 0: content=22 -> floor=min(24, clamp(11,10,30))=11em=110px, share=24fr.
+	// Column 1: content=2  -> floor=min(4, 10)=4em=40px, share=4fr.
+	wantTracks := "minmax(110.00px, 24.00fr) minmax(40.00px, 4.00fr)"
+	if tr.tracks != wantTracks || tr.total != 150 {
+		t.Fatalf("formatTableTracks = %+v, want tracks %q total 150", tr, wantTracks)
+	}
+
+	// tableRowCache reuses settled prefix rows, restores maxima on tail shrink
+	// or truncation, and matches full tableGridTracks on every step.
+	var cache tableRowCache
+	tbl := Table{
+		Head: []TableCell{{Content: []Inline{Text{Text: "Name"}}}, {Content: []Inline{Text{Text: "Notes"}}}},
+		Rows: [][]TableCell{
+			{{Content: []Inline{Text{Text: "alpha"}}}, {Content: []Inline{Text{Text: "short"}}}},
+			{{Content: []Inline{Text{Text: "beta"}}}, {Content: []Inline{Text{Text: "a much wider cell than before"}}}},
+		},
+	}
+	checkMatches := func(step string) {
+		t.Helper()
+		got := formatTableTracks(cache.update(tbl), 14)
+		want := tableGridTracks(tbl, 14)
+		if got != want {
+			t.Fatalf("%s: cached tracks = %+v, want %+v", step, got, want)
+		}
+	}
+	checkMatches("initial")
+	firstRowPtr := &cache.rows[1].cells[0]
+	// Narrowing the last row restores row 1's maxima without rescanning row 1.
+	tbl.Rows[1] = []TableCell{{Content: []Inline{Text{Text: "beta"}}}, {Content: []Inline{Text{Text: "tiny"}}}}
+	checkMatches("narrowed tail")
+	if &cache.rows[1].cells[0] != firstRowPtr {
+		t.Fatal("row 1 cache entry was not reused")
+	}
+	// Truncating back to the header restores header widths.
+	tbl.Rows = nil
+	checkMatches("truncated")
+	if len(cache.rows) != 1 {
+		t.Fatalf("cached rows after truncate = %d, want 1", len(cache.rows))
+	}
+}

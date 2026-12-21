@@ -243,3 +243,114 @@ func TestTextViewStreamsTableUpdatesColumnTracksOnFontSizeChange(t *testing.T) {
 		t.Fatalf("default font size grid width = %v, want %v", got, wantDefault)
 	}
 }
+
+func TestTextViewStreamsTableInBlocksOfGrids(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("| Name | Type | Notes |\n| --- | --- | --- |\n")
+	for n := range 40 {
+		notes := "short"
+		if n == 5 {
+			notes = "a much longer note than the rest of the table"
+		}
+		fmt.Fprintf(&sb, "| n%d | t%d | %s %d |\n", n, n, notes, n)
+	}
+	initial := sb.String() + "| tail | tt | being writ"
+
+	var md *core.Signal[string]
+	var selection core.TextSelection
+	var traceBuf bytes.Buffer
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		md = core.NewSignal(cx, initial)
+		return textview.TextView{
+			TestID:          "doc",
+			MarkdownFunc:    md.Get,
+			Options:         textview.Options{Streaming: true},
+			Selectable:      true,
+			OnTextSelection: func(s core.TextSelection) { selection = s },
+		}
+	}, nsgotest.Size(420, 2000), nsgotest.Offscreen(), nsgotest.Trace(&traceBuf))
+
+	// Row n1 (global row 2) sits in grid block 0; row n38 (global row 39) sits in block 1.
+	n1 := app.Find("text:/^n1$/")
+	n38 := app.Find("text:/^n38$/")
+	if n1.Parent == n38.Parent {
+		t.Fatal("rows 1 and 38 share one grid view; want 32-row grid blocks")
+	}
+
+	// Columns align identically across blocks.
+	for _, pair := range [][2]string{
+		{"text:/^n1$/", "text:/^n38$/"},
+		{"text:/^t1$/", "text:/^t38$/"},
+		{"text:/^short 1$/", "text:/^short 38$/"},
+		{"text:/^t30$/", "text:/^t31$/"},
+	} {
+		a := app.Find(pair[0]).Bounds()
+		b := app.Find(pair[1]).Bounds()
+		if a.Origin.X != b.Origin.X || a.Size.Width != b.Size.Width {
+			t.Errorf("column mismatch %s (%v) vs %s (%v)", pair[0], a, pair[1], b)
+		}
+	}
+
+	// Consecutive single-line row steps stay uniform across the 32-row block boundary.
+	var lo, hi core.Points = 1e9, 0
+	for n := 1; n < 39; n++ {
+		if n == 5 {
+			continue // wraps onto multiple lines
+		}
+		y0 := app.Find(fmt.Sprintf("text:/^n%d$/", n)).Bounds().Origin.Y
+		y1 := app.Find(fmt.Sprintf("text:/^n%d$/", n+1)).Bounds().Origin.Y
+		step := y1 - y0
+		if step <= 0 {
+			t.Fatalf("non-positive row step between n%d and n%d: %v", n, n+1, step)
+		}
+		lo = min(lo, step)
+		hi = max(hi, step)
+	}
+	if hi-lo > 1 {
+		t.Errorf("row steps vary across block edge: min=%v max=%v", lo, hi)
+	}
+
+	// Continuing the tail row in block 1 creates/removes no views and keeps block 0 mounted.
+	traceBuf.Reset()
+	app.Post(func() { md.Set(initial + "ten") })
+	app.Settle()
+	if got := app.Find("text:/^n1$/"); got != n1 || got.ID != n1.ID {
+		t.Fatalf("block 0 row remounted during block 1 tail continuation")
+	}
+	for ln := range strings.SplitSeq(traceBuf.String(), "\n") {
+		f := strings.Fields(ln)
+		if len(f) > 0 && (f[0] == "create" || f[0] == "remove") {
+			t.Fatalf("tail continuation recreated views: %s", ln)
+		}
+	}
+
+	// Multi-cell text selection across block boundaries keeps one Markdown/HTML table.
+	app.SelectTextRange("id:doc", "text:/^Name$/", 0, "text:/^n38$/", len("n38"))
+	if !strings.Contains(selection.Markdown, "| Name | Type | Notes |") || !strings.Contains(selection.Markdown, "| n38 |") {
+		t.Errorf("cross-block selection lost Markdown table: %q", selection.Markdown)
+	}
+	if !strings.Contains(selection.HTML, "<table>") || !strings.Contains(selection.HTML, "<td>n38</td>") {
+		t.Errorf("cross-block selection lost HTML table: %q", selection.HTML)
+	}
+}
+
+func TestTextViewTableColumnsShareWidthByEstimatedContent(t *testing.T) {
+	const md = "| ID | Description |\n| --- | --- |\n| 1 | A much longer description column for testing flexible width shares |\n"
+	measure := func(streaming bool) (idW, descW core.Points) {
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return textview.TextView{
+				Markdown: md,
+				Options:  textview.Options{Streaming: streaming},
+			}
+		}, nsgotest.Size(640, 200))
+		return app.Find("text:ID").Frame.Size.Width, app.Find("text:Description").Frame.Size.Width
+	}
+	staticID, staticDesc := measure(false)
+	streamID, streamDesc := measure(true)
+	if staticDesc <= staticID*2 {
+		t.Errorf("wide description column (%v) did not get a larger share than narrow ID column (%v)", staticDesc, staticID)
+	}
+	if staticID != streamID || staticDesc != streamDesc {
+		t.Errorf("streaming tracks (%v, %v) differ from static (%v, %v)", streamID, streamDesc, staticID, staticDesc)
+	}
+}

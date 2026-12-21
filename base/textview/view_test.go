@@ -908,3 +908,81 @@ func TestTextViewCodeBlockMaxLinesEdgeCases(t *testing.T) {
 		}
 	})
 }
+
+func TestTextViewCodeBlockActionHitSlop(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return textview.TextView{
+			Markdown: "```go\nx := 1\n```",
+			CodeBlockActions: []textview.CodeAction{
+				{ID: textview.CopyAction, Label: "Copy"},
+				{ID: "export", Label: "Export"},
+			},
+		}
+	}, nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop}))
+
+	copyBtn := app.Find("label:Copy")
+	exportBtn := app.Find("label:Export")
+	copyID := copyBtn.ID
+	if got, want := copyBtn.Props.HitSlop, core.All(2); got != want {
+		t.Fatalf("desktop Copy HitSlop = %v, want %v", got, want)
+	}
+	if got, want := exportBtn.Props.HitSlop, core.All(2); got != want {
+		t.Fatalf("desktop Export HitSlop = %v, want %v", got, want)
+	}
+
+	// Coarse pointer (touch) expands hit slop to 10 pt a side in place.
+	app.SetEnvironment(core.Environment{Idiom: core.IdiomPhone})
+	copyBtn = app.Find("label:Copy")
+	if copyBtn.ID != copyID {
+		t.Fatalf("Copy button remounted on pointer change: %d -> %d", copyID, copyBtn.ID)
+	}
+	if got, want := copyBtn.Props.HitSlop, core.All(10); got != want {
+		t.Fatalf("phone Copy HitSlop = %v, want %v", got, want)
+	}
+	if got, want := app.Find("label:Export").Props.HitSlop, core.All(10); got != want {
+		t.Fatalf("phone Export HitSlop = %v, want %v", got, want)
+	}
+
+	// Explicit coarse pointer on web/desktop takes 10 pt; Mac idiom takes 2 pt.
+	app.SetEnvironment(core.Environment{OS: core.OSWeb, Idiom: core.IdiomDesktop, Pointer: core.PointerCoarse})
+	if got, want := app.Find("label:Copy").Props.HitSlop, core.All(10); got != want {
+		t.Fatalf("coarse web Copy HitSlop = %v, want %v", got, want)
+	}
+	app.SetEnvironment(core.Environment{Idiom: core.IdiomMac})
+	if got, want := app.Find("label:Copy").Props.HitSlop, core.All(2); got != want {
+		t.Fatalf("mac-idiom Copy HitSlop = %v, want %v", got, want)
+	}
+}
+
+func TestTextViewCodeBlockPinsLTRInRTLContainer(t *testing.T) {
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return core.View{
+			Style: core.Style{LayoutDirection: core.DirectionRTL, Width: core.Pt(320)},
+			Children: []core.Node{
+				textview.TextView{
+					Markdown:         "Paragraph.\n\n```go\nreturn f(x);\n```",
+					CodeBlockActions: []textview.CodeAction{{ID: textview.CopyAction, Label: "Copy"}},
+					Styles: textview.Styles{
+						textview.PartCodeBlockAction: {Width: core.Pt(40), Height: core.Pt(24)},
+					},
+				},
+			},
+		}
+	}, nsgotest.Size(320, 200))
+
+	para := app.Find("text:Paragraph.")
+	if !para.TextStyle.RTL {
+		t.Fatal("paragraph inside RTL container should lay out RTL")
+	}
+	code := app.Find("text:/return f\\(x\\);/")
+	if code.TextStyle.RTL {
+		t.Fatal("code block text must stay LTR inside an RTL container")
+	}
+	copyBtn := app.Find("label:Copy")
+	block := code.Parent.Parent
+	btnLeft := copyBtn.Bounds().Origin.X
+	blockMid := block.Bounds().Origin.X + block.Frame.Size.Width/2
+	if btnLeft < blockMid {
+		t.Fatalf("code block action x=%v should stay on right side (>= %v) in RTL container", btnLeft, blockMid)
+	}
+}

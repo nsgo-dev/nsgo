@@ -111,3 +111,64 @@ func TestTextViewSpoilerBarOpaqueInLightAndDark(t *testing.T) {
 		}
 	})
 }
+
+func TestTextViewRTLListQuoteAndCode(t *testing.T) {
+	for _, rtl := range []bool{false, true} {
+		name := "ltr"
+		dir := core.DirectionLTR
+		if rtl {
+			name = "rtl"
+			dir = core.DirectionRTL
+		}
+		t.Run(name, func(t *testing.T) {
+			app, _ := start(t, core.Environment{RTL: false}, func(cx *core.Scope) core.Node {
+				return core.View{
+					Style: core.Style{
+						Width:           core.Pt(320),
+						Padding:         core.Symmetric(0, 40),
+						LayoutDirection: dir,
+					},
+					Children: []core.Node{
+						TextView{
+							TestID:   "doc",
+							Markdown: "- Point one\n\n1. Step one\n\n> Quoted line\n\n```go\nreturn f(x);\n```",
+						},
+					},
+				}
+			})
+
+			for _, pair := range [][2]string{
+				{"text:•", "text:Point one"},
+				{"text:1.", "text:Step one"},
+			} {
+				marker := app.Find(pair[0]).Bounds()
+				item := app.Find(pair[1]).Bounds()
+				if rtl {
+					if marker.Origin.X < item.Origin.X+item.Size.Width {
+						t.Errorf("RTL marker %s (%v) must sit right of item %s (%v)", pair[0], marker, pair[1], item)
+					}
+				} else {
+					if marker.Origin.X+marker.Size.Width > item.Origin.X {
+						t.Errorf("LTR marker %s (%v) must sit left of item %s (%v)", pair[0], marker, pair[1], item)
+					}
+				}
+			}
+
+			quote := app.Find("text:Quoted line").Parent
+			if rtl {
+				if quote.Style.Borders.Right != 3 || quote.Style.Borders.Left != 0 {
+					t.Errorf("RTL quote bar borders = %+v, want right=3 left=0", quote.Style.Borders)
+				}
+			} else {
+				if quote.Style.Borders.Left != 3 || quote.Style.Borders.Right != 0 {
+					t.Errorf("LTR quote bar borders = %+v, want left=3 right=0", quote.Style.Borders)
+				}
+			}
+
+			code := app.Find("text:/return f\\(x\\);/")
+			if code.TextStyle.RTL {
+				t.Errorf("code block text must stay LTR in %s container", name)
+			}
+		})
+	}
+}
