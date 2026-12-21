@@ -7,6 +7,10 @@ import (
 )
 
 func TestFadesReuseBaseExpression(t *testing.T) {
+	const ink = Color(0x123456ff)
+	if got, want := CurrentColor.Faded(0.7).Resolve(ink), ink.Faded(0.7); got != want {
+		t.Fatalf("deferred fade = %#x, literal fade = %#x", got, want)
+	}
 	for _, base := range []DeferredColor{ColorAccent, CurrentColor, ThemeColor("custom")} {
 		for i := range 10000 {
 			faded := base.Faded(float32(i) / 9999).Faded(0.5)

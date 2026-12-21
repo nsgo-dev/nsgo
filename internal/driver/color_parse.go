@@ -473,8 +473,6 @@ var (
 	paletteRoleByAny   map[string]uint8
 )
 
-const deferredFadeMax = 0xffff
-
 // Built-in semantic theme colors resolved against the active Palette.
 var (
 	ColorBackground     = paletteColor(PaletteRoleBackground)
@@ -529,7 +527,7 @@ func PaletteRoleNames() []string {
 }
 
 func makeDeferredColor(e deferredColor) DeferredColor {
-	return DeferredColor{expr: unique.Make(e)}
+	return DeferredColor{expr: unique.Make(e), opacity: 1}
 }
 
 func (d DeferredColor) value() deferredColor {
@@ -580,10 +578,10 @@ type ColorLookup interface {
 	LookupColorRole(role uint8, name string) Color
 }
 
-// DeferredColor holds an immutable expression for currentColor, a palette role or a color mix. A separate inverse opacity lets fades share the expression without interning each step. The zero value is unset.
+// DeferredColor holds an immutable expression for currentColor, a palette role or a color mix. A separate opacity multiplier lets fades share the expression without interning each step. The zero value is unset.
 type DeferredColor struct {
 	expr    unique.Handle[deferredColor]
-	invFade uint16
+	opacity float32
 }
 
 type deferredColorKind uint8
@@ -638,9 +636,9 @@ func (d DeferredColor) WithAlpha(alpha float32) DeferredColor {
 		return d
 	}
 	if alpha <= 0 || alpha != alpha {
-		d.invFade = deferredFadeMax
+		d.opacity = 0
 	} else {
-		d.invFade = deferredFadeMax - uint16(float64(deferredFadeMax-d.invFade)*float64(alpha)+0.5)
+		d.opacity *= alpha
 	}
 	return d
 }
@@ -673,13 +671,7 @@ func ResolveDeferredColor(d DeferredColor, current Color, pal ColorLookup) Color
 	default:
 		return 0
 	}
-	if invFade := d.invFade; invFade != 0 {
-		if invFade == deferredFadeMax {
-			return c &^ 0xff
-		}
-		return fadeColor(c, float32(deferredFadeMax-invFade)/float32(deferredFadeMax))
-	}
-	return c
+	return fadeColor(c, d.opacity)
 }
 
 func resolveColorValue(v ColorValue, current Color, pal ColorLookup) Color {
@@ -702,7 +694,7 @@ func (d DeferredColor) WriteHash(h *maphash.Hash) {
 	}
 	v := d.value()
 	h.WriteByte(1)
-	maphash.WriteComparable(h, d.invFade)
+	maphash.WriteComparable(h, d.opacity)
 	maphash.WriteComparable(h, v.kind)
 	maphash.WriteComparable(h, v.role)
 	h.WriteString(v.name)
