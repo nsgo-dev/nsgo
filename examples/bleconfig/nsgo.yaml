@@ -1,0 +1,9 @@
+name: Bluetooth Config
+id: dev.oneo.nsgo.bleconfig
+version: 0.1.0
+
+dev:
+  target: native
+
+i18n:
+  coverage: off

@@ -55,6 +55,8 @@ var layers = []struct {
 	{"miniprogram", []string{"core", "internal/driver"}},
 	// Cloud storage reaches Apple's Foundation/iCloud APIs through purego and objcblock, Android's Play Games runtime bridge through internal/driver, and nsgotest's isolated in-memory store through core.Scope.CloudStore.
 	{"cloud", []string{"core", "internal/driver", "internal/platform/objcblock"}},
+	// Bluetooth reaches TinyGo Bluetooth and BlueZ D-Bus on Linux, scheduling callbacks through internal/driver.
+	{"ble", []string{"core", "internal/driver"}},
 	// Desktop in-process native extensions load versioned C-ABI shared libraries through purego (macOS/Linux) and syscall (Windows), scheduling host callbacks on core.Scope.
 	{"nativeext", []string{"core"}},
 	{"internal/mimeinfo", nil},
@@ -207,7 +209,7 @@ var layers = []struct {
 	{"ui/", []string{"core", "base/", "ui/", "mobile", "mobile/locales", "desktop", "icons/"}},
 	// Apps use the public packages only, and the hosts that embed an
 	// example app its package.
-	{"examples/", []string{"", "attest", "attest/appattest", "audio", "audio/voice", "camera", "cloud", "automation", "core", "base/", "ui/", "devtools", "gpu", "mobile", "desktop", "desktop/locales", "web", "gamepad", "gameservices", "i18n", "icons/", "image/svg", "keyboard", "nativeext", "nsgotest", "screencapture", "updater", "widget", "examples/"}},
+	{"examples/", []string{"", "attest", "attest/appattest", "audio", "audio/voice", "ble", "camera", "cloud", "automation", "core", "base/", "ui/", "devtools", "gpu", "mobile", "desktop", "desktop/locales", "web", "gamepad", "gameservices", "i18n", "icons/", "image/svg", "keyboard", "nativeext", "nsgotest", "screencapture", "updater", "widget", "examples/"}},
 	{"project", []string{"targets", "updater/updatekey"}},
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
