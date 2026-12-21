@@ -16,6 +16,7 @@ import (
 
 	"github.com/andybalholm/brotli"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 	"github.com/nsgo-dev/nsgo/toolplugin"
 )
 
@@ -1231,6 +1232,7 @@ func TestMiniProgramGameWarning(t *testing.T) {
 
 // TestMiniProgramGameCanvasWarning checks that build and dev print miniProgramGameWarning once for each mini program a game targets that shows canvases as pictures, and never for WeChat, an app that is no game or a mini game.
 func TestMiniProgramGameCanvasWarning(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for mini programs")
 	t.Setenv("GOWORK", "off")
 	for _, tc := range []struct {
 		name, target string
@@ -1309,6 +1311,7 @@ func TestMiniProgramBuildStopsAtAPluginRefusal(t *testing.T) {
 }
 
 func TestMiniProgramBuildTagUnsupportedChecks(t *testing.T) {
+	fullmatrix.Skip(t, "core and ui with nsgo_noshader")
 	t.Parallel()
 	repoRoot, err := filepath.Abs("../..")
 	if err != nil {

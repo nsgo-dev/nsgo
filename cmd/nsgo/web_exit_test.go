@@ -68,7 +68,7 @@ export function onExit(code) { globalThis.events.push(["exit", code]); }
 	}
 	build := exec.CommandContext(ctx, "go", "build", "-o", "app.wasm", ".")
 	build.Dir = dir
-	build.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS=")
+	build.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS="+goFlagsWith())
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}

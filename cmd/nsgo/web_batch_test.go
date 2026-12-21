@@ -7,11 +7,14 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // TestWebBatchesUnderStrictCSP exercises a real packaged app, then reuses
 // its Wasm to test two embedded surfaces and a host without the loader.
 func TestWebBatchesUnderStrictCSP(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds an app for the web")
 	}

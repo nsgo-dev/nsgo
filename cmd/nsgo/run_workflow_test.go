@@ -238,7 +238,7 @@ func workflowPackageTests(t *testing.T, run workflowRun) []string {
 	cmd := exec.Command("go", append([]string{"list", "-e", "-json=Dir,TestGoFiles,XTestGoFiles", "-tags", strings.Join(run.tags, ",")}, run.packages...)...)
 	cmd.Dir = "../.."
 	// Listing reads build constraints only; cgo stays on so a cgo package's files list as its runner builds them.
-	cmd.Env = append(os.Environ(), "GOOS="+run.goos, "GOARCH="+run.goarch, "CGO_ENABLED=1", "GOFLAGS=")
+	cmd.Env = append(os.Environ(), "GOOS="+run.goos, "GOARCH="+run.goarch, "CGO_ENABLED=1", "GOFLAGS="+goFlagsWith())
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("go list %v for %s/%s: %v", run.packages, run.goos, run.goarch, err)

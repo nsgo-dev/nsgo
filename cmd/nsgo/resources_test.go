@@ -36,7 +36,7 @@ func TestWalkMobileResourcesLeavesOutExcludedPaths(t *testing.T) {
 
 func TestPackagedResourceSafety(t *testing.T) {
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	files := map[string]string{
 		"launch":                  "executable fixture",
 		".env":                    "unshipped fixture",

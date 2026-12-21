@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestEmbedOnly(t *testing.T) {
@@ -115,6 +117,7 @@ func TestEmbedTVOSMinimumValidation(t *testing.T) {
 }
 
 func TestEmbedHeaderCompilesForAppleTargets(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for iOS and tvOS")
 	if runtime.GOOS != "darwin" {
 		t.Skip("requires macOS with Xcode SDKs")
 	}
@@ -168,6 +171,7 @@ func TestEmbedHeaderCompilesForAppleTargets(t *testing.T) {
 }
 
 func TestEmbedTVOSXCFramework(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for tvOS")
 	if testing.Short() {
 		t.Skip("builds real tvOS XCFrameworks with Go and Xcode")
 	}

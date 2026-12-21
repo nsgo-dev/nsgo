@@ -49,7 +49,7 @@ func TestGoFlagTagsMatchTheGoCommand(t *testing.T) {
 }
 
 func TestGoTagsMergeEnvironmentAndProject(t *testing.T) {
-	t.Setenv("GOFLAGS", "-mod=mod -tags=demo_lite,netgo")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod", "-tags=demo_lite,netgo"))
 	p := &project{Dir: t.TempDir()}
 	p.Build.Tags = []string{"demo_lite", "timetzdata"}
 	tags, err := goTags(t.Context(), p, nil, "nsgodev", "timetzdata")
@@ -165,7 +165,7 @@ func TestBuildTagsReachEveryGoCommand(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
 	}
-	t.Setenv("GOFLAGS", "-tags=from_env -mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-tags=from_env", "-mod=mod"))
 	p := tagsApp(t)
 	ctx := t.Context()
 
@@ -216,7 +216,7 @@ func TestBuildTagsReachEveryGoCommand(t *testing.T) {
 	}
 
 	// Without build.tags or GOFLAGS's tag, the app's main package does not compile.
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod"))
 	p.Build.Tags = nil
 	if err := goToolWithTags(ctx, p, nil, nil, "vet", "."); err == nil {
 		t.Error("vet without the tag passed; the fixture does not depend on it")
@@ -224,7 +224,7 @@ func TestBuildTagsReachEveryGoCommand(t *testing.T) {
 }
 
 func TestReleaseTagsSelectCompiledFiles(t *testing.T) {
-	t.Setenv("GOFLAGS", "-mod=mod -tags=from_env")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod", "-tags=from_env"))
 	target := tuiTarget(runtime.GOOS, runtime.GOARCH)
 	if target == "" {
 		t.Skip("needs a native TUI target")
@@ -286,7 +286,7 @@ func TestReleaseTagsSelectCompiledFiles(t *testing.T) {
 }
 
 func TestReleaseTagsVetBothVariants(t *testing.T) {
-	t.Setenv("GOFLAGS", "-tags=from_env -mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-tags=from_env", "-mod=mod"))
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"nsgo.yaml":  "name: Tags\nbuild:\n  tags: [project_tag]\n  release_tags: [release]\n",
@@ -510,12 +510,23 @@ func TestCachedGoEnvTracksDefaultEnvFile(t *testing.T) {
 		if i < 0 || cmd.Args[i+1] != strings.Join(wantBuildTags, ",") {
 			t.Errorf("%s: goBuildCommand args %q, want -tags %s", stage, cmd.Args, strings.Join(wantBuildTags, ","))
 		}
+		// Only a release adds nojsonv2, to the experiments go env -w set.
+		if gotCmdExp := lastEnvValue(cmd.Env, "GOEXPERIMENT"); gotCmdExp != "" {
+			t.Errorf("%s: goBuildCommand GOEXPERIMENT = %q, want none", stage, gotCmdExp)
+		}
+		release := *p
+		release.Release = true
+		cmd, done, err = goBuildCommand(t.Context(), &release, filepath.Join(t.TempDir(), "app"), nil, buildExtra{})
+		if err != nil {
+			t.Fatalf("%s: release goBuildCommand: %v", stage, err)
+		}
+		done()
 		wantSmallJSONExp := ""
 		if !strings.Contains(wantExp, "jsonv2") {
 			wantSmallJSONExp = experiments(wantExp, "nojsonv2")
 		}
 		if gotCmdExp := lastEnvValue(cmd.Env, "GOEXPERIMENT"); gotCmdExp != wantSmallJSONExp {
-			t.Errorf("%s: goBuildCommand GOEXPERIMENT = %q, want %q", stage, gotCmdExp, wantSmallJSONExp)
+			t.Errorf("%s: release goBuildCommand GOEXPERIMENT = %q, want %q", stage, gotCmdExp, wantSmallJSONExp)
 		}
 	}
 

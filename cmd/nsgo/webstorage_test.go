@@ -11,11 +11,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // Exercise the packaged loader in both standalone and embedded pages. The
 // same Chrome context stays open across navigations, but the Go store does not.
 func TestWebStoragePersistence(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds a web app")
 	}
@@ -37,7 +40,7 @@ func TestWebStoragePersistence(t *testing.T) {
 		"nsgo.yaml": "name: Storage\nid: com.example.storage\nweb:\n  storage: indexeddb\n",
 		"main.go":   storageTestApp,
 	})
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod"))
 	t.Setenv("GOWORK", "off")
 	p, err := load(app)
 	if err != nil {

@@ -37,7 +37,8 @@ func TestReleaseBuildsLinkNoDevClient(t *testing.T) {
 			args = append(args, "-tags", tags)
 		}
 		build := exec.Command("go", append(args, "../../examples/hello")...)
-		build.Env = append(os.Environ(), "GOFLAGS=")
+		// An empty -tags after the caller's GOFLAGS drops their tags and keeps the rest, such as -trimpath, so the build shares their cache.
+		build.Env = append(os.Environ(), "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -tags="))
 		if out, err := build.CombinedOutput(); err != nil {
 			return buildResult{err: fmt.Errorf("go build %s: %v\n%s", tags, err, out)}
 		}

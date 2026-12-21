@@ -22,7 +22,7 @@ const (
 func webPublicFixture(t *testing.T, web string) *project {
 	t.Helper()
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"nsgo.yaml": "name: Public\nversion: 1.0.0\n" + web,

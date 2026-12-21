@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 	androidruntime "github.com/nsgo-dev/nsgo/internal/platform/android/runtime"
 )
 
@@ -173,6 +174,7 @@ func TestAndroidGhosttyLibrary(t *testing.T) {
 
 // TestAndroidTerminalPackagingAndBionicELF verifies that android_arm64 APK, AAB and AAR builds package libghostty-vt.so only when base/terminal is imported, and that the cgo-free arm64 executable links bionic's linker64, libdl.so and libc.so (with __errno rather than glibc's __errno_location).
 func TestAndroidTerminalPackagingAndBionicELF(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for Android")
 	wantGhostty, err := os.ReadFile(filepath.Join("..", "..", "base", "terminal", "internal", "library", "lib", "android-arm64", "libghostty-vt.so"))
 	if err != nil {
 		t.Fatal(err)

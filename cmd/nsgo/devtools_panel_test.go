@@ -12,6 +12,8 @@ import (
 )
 
 func TestDevAndBuildPanelOverlayInjection(t *testing.T) {
+	// The app picks its encoding/json, so a release's build lists no packages for it, which this module-less fixture could not.
+	t.Setenv("GOEXPERIMENT", "jsonv2")
 	dir := t.TempDir()
 	yamlText := "name: PanelApp\nid: dev.example.panel\ndev:\n  panel: true\n"
 	if err := os.WriteFile(filepath.Join(dir, "nsgo.yaml"), []byte(yamlText), 0o644); err != nil {

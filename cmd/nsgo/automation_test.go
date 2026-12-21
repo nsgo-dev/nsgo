@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/automation"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // startHub starts a dev server on any port with an automation hub.
@@ -785,6 +786,7 @@ func TestCheckDevAutomation(t *testing.T) {
 }
 
 func TestWindowsAutomationCrossBuilds(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for Windows")
 	if testing.Short() {
 		t.Skip("cross-builds a Windows automation binary")
 	}

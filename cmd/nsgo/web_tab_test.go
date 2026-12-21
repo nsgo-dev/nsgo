@@ -8,10 +8,13 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // TestWebTabNavigation runs testdata/keytab in a browser, where the test host's keys are trusted CDP input and Tab moves the focus by the browser's own navigation, which synthetic DOM key events never trigger. It covers the reproduction from #554.
 func TestWebTabNavigation(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds and runs native focus tests in a browser")
 	}

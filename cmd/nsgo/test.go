@@ -190,7 +190,6 @@ func testFlagSet(o *testOptions) *flag.FlagSet {
 }
 
 func runTests(ctx context.Context, p *project, opts testOptions) error {
-	ctx = withSmallJSONCache(ctx)
 	// -target is normalized and checked before the project is touched:
 	// an arch-qualified spelling runs the target of its OS, -activate
 	// goes with macos, and an architecture the target cannot run is
@@ -283,9 +282,7 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	if opts.target != "" {
 		return runTargetTests(ctx, p, opts)
 	}
-	// The parent owns go test's work directory. A fail-fast run kills the
-	// process group, so the child cannot remove its work directory. It
-	// stays under the GOTMPDIR the user chose, such as one off a noexec /tmp.
+	// The parent owns go test's work directory, which stays the same from run to run so the test cache holds (testWorkDir).
 	var goEnv map[string]string
 	if !hasCustomRunner(ctx) {
 		val, err := cachedGoEnv(ctx, p.Dir, opts.env)
@@ -305,11 +302,11 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 			return err
 		}
 	}
-	workDir, err := os.MkdirTemp(goEnv["GOTMPDIR"], "nsgo-test-work-")
+	workDir, releaseWorkDir, err := testWorkDir(goEnv["GOTMPDIR"], p.Dir)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(workDir)
+	defer releaseWorkDir()
 	if p.testEntry != nil {
 		_, tests, err := p.pluginTests(ctx)
 		if err != nil {
@@ -359,24 +356,17 @@ func runTests(ctx context.Context, p *project, opts testOptions) error {
 	}
 	args = append(args, overlayFlags...)
 	// Keep core's graph ownership checks even when the command line replaces the app's tags.
-	runTags, flags, listFlags, profile := testTagArgs(p.Dir, tags, opts.args)
+	runTags, flags, profile := testTagArgs(p.Dir, tags, opts.args)
 	// Tags after the directory replace the earlier ones, as go test's do, but not those of the command's own -tags.
 	runTags = uniqueTags(append(runTags, opts.tags...))
 	command := func(patterns []string, tags, testFlags []string) (*exec.Cmd, error) {
 		tagFlags := tagsArgs(tags)
-		// Probe the same test packages, leaving package load errors to go test's reporter.
-		list := append([]string{"-e", "-test"}, tagFlags...)
-		list = append(append(list, overlayFlags...), listFlags...)
-		env, err := smallJSON(ctx, p.Dir, opts.env, append(list, patterns...)...)
-		if err != nil {
-			return nil, err
-		}
 		a := append(slices.Clone(args), tagFlags...)
 		// Packages precede flags a test binary may take, including -args.
 		a = append(append(a, patterns...), testFlags...)
 		cmd := exec.Command("go", a...)
 		cmd.Dir = p.Dir
-		cmd.Env = append(append(os.Environ(), env...), execEnv...)
+		cmd.Env = append(append(os.Environ(), opts.env...), execEnv...)
 		cmd.Env = append(cmd.Env, "NSGO_TEST_RESOURCES="+filepath.Join(p.Dir, resourcesDir))
 		if opts.trace {
 			cmd.Env = append(cmd.Env, "NSGO_TEST_TRACE=1")
@@ -593,8 +583,8 @@ func stripVerboseFlag(args []string) (rest []string, verbose, set bool) {
 }
 
 // testTagArgs lets command-line tags replace earlier ones without dropping the tool's tags.
-// It separates flags needed by go list and resolves the coverage path against -outputdir and dir.
-func testTagArgs(dir string, tags, args []string) (runTags, flags, listFlags []string, cover string) {
+// It resolves the coverage path against -outputdir and dir.
+func testTagArgs(dir string, tags, args []string) (runTags, flags []string, cover string) {
 	var outputDir string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -602,7 +592,6 @@ func testTagArgs(dir string, tags, args []string) (runTags, flags, listFlags []s
 			flags = append(flags, args[i:]...)
 			break
 		}
-		start := i
 		flag, value, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
 		name := strings.TrimPrefix(flag, "test.")
 		if name == "tags" || name == "coverprofile" {
@@ -626,10 +615,6 @@ func testTagArgs(dir string, tags, args []string) (runTags, flags, listFlags []s
 		if name == "outputdir" {
 			outputDir = value
 		}
-		switch flag {
-		case "asan", "compiler", "mod", "modfile", "msan", "overlay", "p", "race":
-			listFlags = append(listFlags, args[start:i+1]...)
-		}
 	}
 	if cover != "" {
 		if !filepath.IsAbs(cover) {
@@ -639,7 +624,7 @@ func testTagArgs(dir string, tags, args []string) (runTags, flags, listFlags []s
 			cover = filepath.Join(outputDir, cover)
 		}
 	}
-	return uniqueTags(tags), flags, listFlags, cover
+	return uniqueTags(tags), flags, cover
 }
 
 // appendCoverProfile adds the blocks of the coverage profile at from to the one at to, as go test joins its packages' profiles, or moves it there when the first run wrote none.
@@ -1187,6 +1172,19 @@ func commonIndent(lines []string) string {
 	return strings.Repeat(" ", n)
 }
 
+// cached reports whether pkg, a package's result, came from go test's cache, which says so on its ok line.
+func (pkg *testResult) cached() bool {
+	if pkg.Status != "pass" {
+		return false
+	}
+	for line := range strings.Lines(pkg.Output) {
+		if strings.HasPrefix(line, "ok ") && strings.Contains(line, "\t(cached)") {
+			return true
+		}
+	}
+	return false
+}
+
 // finish prints the tally, writes the JUnit report and reports failure.
 func (r *testRun) finish(opts testOptions, waitErr error) error {
 	var passed, failed, skipped int
@@ -1205,6 +1203,7 @@ func (r *testRun) finish(opts testOptions, waitErr error) error {
 		}
 	}
 	pkgFailed, unbuilt := false, false
+	cached := 0
 	names := make([]string, 0, len(r.packages))
 	for name := range r.packages {
 		names = append(names, name)
@@ -1219,8 +1218,19 @@ func (r *testRun) finish(opts testOptions, waitErr error) error {
 			unbuilt = unbuilt || r.unbuilt[name]
 			fmt.Fprintf(r.out, "%s✗ %s\n%s", margin, name, indent(pkg.Output))
 		}
+		if pkg.cached() {
+			cached++
+		}
 	}
-	fmt.Fprintf(r.out, "%s%d passed, %d failed, %d skipped\n", margin, passed, failed, skipped)
+	tally := fmt.Sprintf("%d passed, %d failed, %d skipped", passed, failed, skipped)
+	switch {
+	case cached == 0:
+	case cached == len(names):
+		tally += " (cached)"
+	default:
+		tally += fmt.Sprintf(" (%d of %d packages cached)", cached, len(names))
+	}
+	fmt.Fprintf(r.out, "%s%s\n", margin, tally)
 	if opts.junit != "" {
 		if err := writeJUnit(opts.junit, r.results, r.packages); err != nil {
 			return err

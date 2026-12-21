@@ -65,7 +65,7 @@ func buildV060Updater(t *testing.T) string {
 	cmd := exec.Command("go", "build", "-o", exe, ".")
 	cmd.Dir = filepath.Join("testdata", "v060updater")
 	// The module is its own: no workspace, and v0.6.0 from the module proxy rather than this checkout.
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=readonly", "CGO_ENABLED=0")
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS="+goFlagsWith("-mod=readonly"), "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building v0.6.0's updater: %v\n%s", err, out)
 	}

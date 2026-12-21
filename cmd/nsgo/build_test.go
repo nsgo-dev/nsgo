@@ -223,7 +223,7 @@ func TestVerificationUsesPackagedJSON(t *testing.T) {
 		t.Skip("vets and tests a real Go module")
 	}
 	t.Setenv("GOEXPERIMENT", "")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	t.Setenv("GOWORK", "off")
 	setGoEnv(t, "")
 
@@ -248,11 +248,6 @@ func TestCause(t *testing.T) {
 	}
 }
 `,
-		"decode/v2_test.go": `//go:build usejsonv2
-
-package decode
-import _ "encoding/json/v2"
-`,
 	})
 	p, err := load(dir)
 	if err != nil {
@@ -260,26 +255,20 @@ import _ "encoding/json/v2"
 	}
 	ctx := t.Context()
 	const diagnostic = ".Err undefined"
-	for _, target := range []string{"", "web"} {
-		if err := check(ctx, p, target, 0); err == nil || !strings.Contains(err.Error(), diagnostic) {
-			t.Errorf("check %q should reject a JSON v2-only API by default: %v", target, err)
-		}
+	// A target check vets with the JSON a release links, so it catches the API; a host check and the tests build with Go's default, as the go command does, and share its build cache.
+	if err := check(ctx, p, "web", 0); err == nil || !strings.Contains(err.Error(), diagnostic) {
+		t.Errorf("check web should reject a JSON v2-only API by default: %v", err)
 	}
-	var testErr error
-	out := captureStderr(t, func() { testErr = runTests(ctx, p, testOptions{}) })
-	if testErr == nil || !strings.Contains(out, diagnostic) {
-		t.Errorf("headless test should reject a JSON v2-only API by default: %v\n%s", testErr, out)
+	if err := check(ctx, p, "", 0); err != nil {
+		t.Errorf("a host check vetted with the release's JSON: %v", err)
 	}
-	if err := runTests(ctx, p, testOptions{args: []string{"-tags=usejsonv2"}}); err != nil {
-		t.Errorf("headless test did not honor a tagged test's JSON v2 import: %v", err)
+	if err := runTests(ctx, p, testOptions{}); err != nil {
+		t.Errorf("headless test built with the release's JSON: %v", err)
 	}
 
 	t.Setenv("GOEXPERIMENT", "jsonv2")
 	if err := check(ctx, p, "web", 0); err != nil {
 		t.Errorf("check ignored explicit GOEXPERIMENT=jsonv2: %v", err)
-	}
-	if err := runTests(ctx, p, testOptions{}); err != nil {
-		t.Errorf("headless test ignored explicit GOEXPERIMENT=jsonv2: %v", err)
 	}
 	if err := check(ctx, p, "miniprogram_wechat", 0); err == nil || !strings.Contains(err.Error(), diagnostic) {
 		t.Errorf("check should reject JSON v2-only APIs in mini programs: %v", err)

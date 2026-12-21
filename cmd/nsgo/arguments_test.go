@@ -287,7 +287,7 @@ func TestDeadline(t *testing.T) {
 			args := append([]string{"-test.run=^TestCLIProcess$", "--", "test"}, tc.args...)
 			cmd := exec.CommandContext(t.Context(), exe, append(args, "-count=1")...)
 			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS="+tc.goflags, "NSGO_CLI_PROCESS=1", "NSGO_WANT_TIMEOUT="+tc.want)
+			cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS="+goFlagsWith(tc.goflags), "NSGO_CLI_PROCESS=1", "NSGO_WANT_TIMEOUT="+tc.want)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("nsgo test %v: %v\n%s", tc.args, err, out)
 			}
@@ -422,7 +422,7 @@ func BenchmarkSample(b *testing.B) {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), exe, append([]string{"-test.run=^TestCLIProcess$", "--", "test"}, args...)...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "NSGO_CLI_PROCESS=1")
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS="+goFlagsWith(), "NSGO_CLI_PROCESS=1")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("nsgo test %q: %v\n%s", args, err, out)

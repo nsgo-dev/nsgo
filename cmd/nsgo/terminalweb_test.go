@@ -21,10 +21,12 @@ import (
 	"golang.org/x/net/websocket"
 
 	terminalview "github.com/nsgo-dev/nsgo/base/terminal"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // TestTerminalBrowserSession runs a real local shell in a PTY and transports its mirror over a real WebSocket to the browser's own libghostty-vt module.
 func TestTerminalBrowserSession(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() || runtime.GOOS == "windows" {
 		t.Skip("runs /bin/sh and a browser")
 	}

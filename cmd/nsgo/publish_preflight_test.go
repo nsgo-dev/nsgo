@@ -13,6 +13,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/playpreflight"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 	androidruntime "github.com/nsgo-dev/nsgo/internal/platform/android/runtime"
 )
 
@@ -412,6 +413,7 @@ func TestPublishPreflightCLIProcess(t *testing.T) {
 }
 
 func TestTemplateAppStoreAABPassesPreflight(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for Android")
 	if testing.Short() {
 		t.Skip("builds an Android App Bundle with Go")
 	}

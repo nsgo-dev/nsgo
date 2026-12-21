@@ -64,6 +64,8 @@ var layers = []struct {
 	{"internal/keystroke", nil},
 	{"internal/logging", nil},
 	{"internal/filelock", nil},
+	// Whether a run builds every target and tag combination or only this machine's, which tests and nsgo check share, is the environment's alone.
+	{"internal/fullmatrix", nil},
 	// Color space conversions are arithmetic on the standard library alone.
 	{"internal/colorspace", nil},
 	{"internal/appstartup", nil},
@@ -212,7 +214,7 @@ var layers = []struct {
 	{"targets", nil},
 	// The nsgo tool links no component or runtime, so changing them does not build it again; its plugins, such as nsgo-tsx's, do what needs them.
 	{"cmd/nsgo/shareextension", []string{"internal/platform/objcblock", "internal/platform/shareinbox"}},
-	{"cmd/", []string{"cmd/", "internal/cldr", "internal/icumsg", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/filelock", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "internal/updatemanifest", "internal/updatepatch", "updater/updatekey"}},
+	{"cmd/", []string{"cmd/", "internal/cldr", "internal/icumsg", "project", "targets", "toolplugin", "internal/automation", "internal/appcast", "internal/appstartup", "internal/colorspace", "internal/filelock", "internal/fullmatrix", "internal/keystroke", "internal/mimeinfo", "internal/platform/android/runtime", "internal/shader", "internal/shader/wgsl", "internal/shaderir", "internal/updatemanifest", "internal/updatepatch", "updater/updatekey"}},
 	{"tools/", []string{"core"}},
 }
 

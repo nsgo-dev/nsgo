@@ -14,7 +14,7 @@ import (
 func ghosttyProject(t *testing.T, linked bool) *project {
 	t.Helper()
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod"))
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)

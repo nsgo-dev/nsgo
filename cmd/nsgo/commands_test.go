@@ -69,7 +69,7 @@ func commandFixture(t *testing.T) *project {
 		"lib/lib.go":       "package lib\n",
 	})
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	return &project{Dir: dir, Name: "App", ID: "dev.example.app", Version: "1.0.0", Release: true}
 }
 

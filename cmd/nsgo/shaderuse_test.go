@@ -36,7 +36,7 @@ func TestShaderUse(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
 	}
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	for _, c := range []struct{ name, main, want string }{
 		{"core alone", "package main\n\nimport \"" + nsgoModule + "/core\"\n\nfunc main() { core.Run() }\n", ""},
 		{"compiles", "package main\n\nimport \"" + nsgoModule + "/core\"\n\nvar p = core.MustCompileWGSL(\"\")\n\nfunc main() { core.Run() }\n", nsgoModule + "/app (core.MustCompileWGSL)"},

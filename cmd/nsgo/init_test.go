@@ -10,10 +10,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // TestInitTemplates writes each template's app, the built-in ones and the module templates of this checkout, and runs its tests against this checkout of NSGo.
 func TestInitTemplates(t *testing.T) {
+	fullmatrix.Skip(t, "and tests each template's app, a module of its own")
 	if testing.Short() {
 		t.Skip("builds an app of each template")
 	}
@@ -57,12 +60,7 @@ func TestInitTemplates(t *testing.T) {
 				cmd := exec.Command("go", args...)
 				cmd.Dir = dir
 				// Out of any workspace, and with the module proxy on: a fresh runner's cache lacks go.mod files that tidy reads for modules the build never compiles.
-				// Server templates' SQLite uses json/v2, so clear nsgo test's nojsonv2 only for them; other templates share the warm build cache.
-				cmdEnv := append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off")
-				if strings.HasPrefix(kind, "server") {
-					cmdEnv = append(cmdEnv, "GOEXPERIMENT=")
-				}
-				cmd.Env = cmdEnv
+				cmd.Env = append(os.Environ(), "GOFLAGS="+goFlagsWith("-mod=mod"), "GOWORK=off")
 				return cmd
 			}
 			run := func(args ...string) {
@@ -116,6 +114,7 @@ func TestInitTemplates(t *testing.T) {
 
 // A module template written into a module that already builds NSGo apps imports its packages by their path there, and go get adds the modules it imports, so the app vets with no other command and the rest of the module is left untidied.
 func TestInitServerTemplateIntoAnEnclosingModule(t *testing.T) {
+	fullmatrix.Skip(t, "and tests the server template's app, a module of its own")
 	if testing.Short() {
 		t.Skip("builds an app of the server template")
 	}
@@ -134,8 +133,7 @@ func TestInitServerTemplateIntoAnEnclosingModule(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command("go", args...)
 		cmd.Dir = parent
-		// GOEXPERIMENT is the app's own, not the nojsonv2 nsgo test gives this package: the server template's SQLite uses json/v2.
-		cmd.Env = append(os.Environ(), "GOFLAGS="+flags, "GOWORK=off", "GOEXPERIMENT=")
+		cmd.Env = append(os.Environ(), "GOFLAGS="+goFlagsWith(flags), "GOWORK=off")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("go %v: %v\n%s", args, err, out)
 		}
@@ -360,7 +358,7 @@ func offlineInit(t *testing.T, version, proxy string) {
 	t.Helper()
 	t.Setenv("GOPROXY", proxy)
 	t.Setenv("GOSUMDB", "off")
-	t.Setenv("GOFLAGS", os.Getenv("GOFLAGS")+" -modcacherw")
+	t.Setenv("GOFLAGS", goFlagsWith("-modcacherw"))
 	t.Setenv("GOTOOLCHAIN", "local")
 	t.Setenv("GONOPROXY", "")
 	t.Setenv("GOPRIVATE", "")
@@ -612,6 +610,7 @@ func TestInitModuleTemplateAddsItsPlugins(t *testing.T) {
 
 // From an empty directory, nsgo init hello writes an app that builds and passes its tests with no other command, against this checkout served as the running nsgo's version (#2420).
 func TestInitThenBuild(t *testing.T) {
+	fullmatrix.Skip(t, "an app against a copy of NSGo")
 	if testing.Short() {
 		t.Skip("builds an app against a copy of NSGo")
 	}

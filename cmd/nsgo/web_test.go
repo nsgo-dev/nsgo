@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // hostPage embeds examples/embedded through the loader, playing its host.
@@ -46,6 +48,7 @@ window.player = await window.mountApp();
 // with that page's host: parameters, events, calls, posts, URLs, the
 // page's settings and a module the page compiled.
 func TestWebHostChannel(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds an app for the web")
 	}
@@ -227,6 +230,7 @@ const strictPolicy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; 
 
 // TestWebDevClientKeepsItsToken runs examples/hello built by nsgo dev -devtools for the web in a headless browser, opened at the address nsgo dev prints: the page takes the run's token out of its address, and the app's Go, which starts after, still answers DevTools, as it does after a reload, whose address has no token at all.
 func TestWebDevClientKeepsItsToken(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds an app for the web")
 	}

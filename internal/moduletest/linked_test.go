@@ -8,9 +8,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // unlinked lists what an app that shows one text must not link, by
@@ -552,7 +555,7 @@ func TestPrecompiledShaderWebLinksNoParser(t *testing.T) {
 		t.Parallel()
 		cmd := exec.Command("go", "list", "-deps", "-tags=nsgo_nokage", "-f", "{{.ImportPath}}", "./testdata/shaderir", modulePath+"/core", modulePath+"/gpu")
 		cmd.Dir = moduleRoot
-		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0", "GOFLAGS=")
+		cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()
@@ -592,7 +595,7 @@ func TestCoreImportsNoNet(t *testing.T) {
 			t.Parallel()
 			cmd := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", modulePath+"/core")
 			cmd.Dir = moduleRoot
-			cmd.Env = append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=0", "GOFLAGS=")
+			cmd.Env = append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=0")
 			var stderr bytes.Buffer
 			cmd.Stderr = &stderr
 			out, err := cmd.Output()
@@ -713,6 +716,19 @@ func linkedPackagesOf(t *testing.T, dir, goos, goarch, tags string) map[string]b
 	return packages
 }
 
+// appTags are tags only the testdata apps' own files read: building with them recompiles no package of the module, so a local run builds them too.
+var appTags = map[string]bool{"i18ndate": true, "i18nunit": true, "i18nrelative": true, "i18nlist": true}
+
+// linkedLocally reports whether a local run, without the full matrix, links the app for goos and goarch with tags: this machine's target, with no tags but appTags.
+func linkedLocally(goos, goarch, tags string) bool {
+	for tag := range strings.SplitSeq(tags, ",") {
+		if tag != "" && !appTags[tag] {
+			return false
+		}
+	}
+	return fullmatrix.Local(goos, goarch, "")
+}
+
 type linkedBuildKey struct {
 	dir, goos, goarch, tags string
 }
@@ -734,6 +750,9 @@ var (
 // linkedPackagesAndSymbolsOf also keeps concrete linker symbols for optional backend methods.
 func linkedPackagesAndSymbolsOf(t *testing.T, dir, goos, goarch, tags string) (map[string]bool, map[string]bool) {
 	t.Helper()
+	if !linkedLocally(goos, goarch, tags) {
+		fullmatrix.Skip(t, goos+"/"+goarch+" with tags "+strconv.Quote(tags))
+	}
 	key := linkedBuildKey{dir: dir, goos: goos, goarch: goarch, tags: tags}
 	linkedCacheMu.Lock()
 	entry := linkedCache[key]
@@ -751,10 +770,10 @@ func linkedPackagesAndSymbolsOf(t *testing.T, dir, goos, goarch, tags string) (m
 		linkedBuildSem <- struct{}{}
 		defer func() { <-linkedBuildSem }()
 
-		// GOFLAGS= drops the caller's flags, so the build skips VCS stamping itself: it needs no VCS metadata, which a checkout copied without usable git state cannot give.
+		// The build skips VCS stamping: it needs no VCS metadata, which a checkout copied without usable git state cannot give. The caller's GOFLAGS, such as -trimpath, still apply, so the build shares its cache; the command line's -tags replaces theirs.
 		// -s -w skips DWARF and symbol table emission on the discarded output binary while keeping -dumpdep identical.
 		cmd := exec.Command("go", "build", "-p=2", "-buildvcs=false", "-tags="+tags, "-ldflags=-s -w -dumpdep", "-o", os.DevNull, dir)
-		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0", "GOFLAGS=")
+		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
 		var dump bytes.Buffer
 		cmd.Stderr = &dump
 		if err := cmd.Run(); err != nil {
@@ -1066,8 +1085,8 @@ func TestSoftwareGPUNeedsNoLinkedTranslator(t *testing.T) {
 	}
 	cmd := exec.Command("go", "run", "-buildvcs=false", "./testdata/softgpucache")
 	cmd.Dir = moduleRoot
-	// GOFLAGS= drops the caller's flags, nsgotest's tags among them.
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=")
+	// An empty -tags after the caller's GOFLAGS drops their tags, nsgotest's among them, and keeps the rest, such as -trimpath.
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -tags="))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go run ./testdata/softgpucache: %v\n%s", err, out)
 	}
@@ -1175,10 +1194,13 @@ func TestReleaseBuildsExcludeDevReloadHandoff(t *testing.T) {
 	for _, target := range [][2]string{{"darwin", "arm64"}, {"windows", "amd64"}, {"linux", "amd64"}} {
 		t.Run("binary_"+target[0]+"_"+target[1], func(t *testing.T) {
 			t.Parallel()
+			if !fullmatrix.Local(target[0], target[1], "") {
+				fullmatrix.Skip(t, target[0]+"/"+target[1])
+			}
 			outBin := filepath.Join(t.TempDir(), "minimal")
 			linkedBuildSem <- struct{}{}
 			cmd := exec.Command("go", "build", "-p=2", "-buildvcs=false", "-ldflags=-s -w", "-o", outBin, moduleRoot+"/testdata/minimal")
-			cmd.Env = append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=0", "GOFLAGS=")
+			cmd.Env = append(os.Environ(), "GOOS="+target[0], "GOARCH="+target[1], "CGO_ENABLED=0")
 			out, err := cmd.CombinedOutput()
 			<-linkedBuildSem
 			if err != nil {

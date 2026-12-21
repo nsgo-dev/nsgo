@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestWriteWebWasmCopiesCompressModes(t *testing.T) {
@@ -828,6 +830,7 @@ mount(null, "nsgo.json").catch((e) => { window.failure = String(e?.message ?? e)
 }
 
 func TestWebStaticHostBuildAndLoadTimings(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds a web app and runs it in headless Chrome")
 	}
@@ -871,7 +874,7 @@ func main() {
 }
 `,
 	})
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod"))
 	t.Setenv("GOWORK", "off")
 	p, err := load(appDir)
 	if err != nil {

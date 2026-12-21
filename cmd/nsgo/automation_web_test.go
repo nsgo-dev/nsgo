@@ -18,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/nsgo-dev/nsgo/internal/automation"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // mockCDPServer serves a fake Chrome DevTools Protocol pipe endpoint for unit testing CDP page setup, binding dispatch, console forwarding and close.
@@ -433,6 +434,7 @@ func TestWebAutomationSessionReportsBrowserExit(t *testing.T) {
 
 // TestWebAutomationEndToEnd builds testdata/automation as nsgo dev -target web -automation does, opens it in a real headless Chromium browser over CDP with the nsgoTest binding, and drives it end to end through the automation hub and nsgo mcp.
 func TestWebAutomationEndToEnd(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds an app for the web and drives it in a browser")
 	}
@@ -648,6 +650,7 @@ func TestWebAutomationEndToEnd(t *testing.T) {
 
 // TestWebMCPEndToEnd spawns the real nsgo mcp CLI with -target web, letting it start nsgo dev -automation -target web in headless Chromium, drives the app end to end over MCP stdio (including app-defined tools, input, scrolling, alerts, screenshots, logs and reload), and checks that closing MCP ends the dev session cleanly.
 func TestWebMCPEndToEnd(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("spawns nsgo mcp -target web and drives an app in a browser")
 	}

@@ -17,7 +17,7 @@ import (
 
 func TestLicenseNoticesFollowBuildTags(t *testing.T) {
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	dir := t.TempDir()
 	app := filepath.Join(dir, "app")
 	dep := filepath.Join(dir, "dep")
@@ -101,7 +101,7 @@ func TestLicenseNoticesCopyleftPolicy(t *testing.T) {
 
 func TestLicenseNoticesWorkspaceModules(t *testing.T) {
 	t.Setenv("GOWORK", "")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	copyleftText, err := assets.ReadLicenseFile("License/MPL-2.0/pristine.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -321,7 +321,7 @@ func TestLicenseNoticesWasmOverlay(t *testing.T) {
 		t.Skip("runs small Wasm builds")
 	}
 	t.Setenv("GOENV", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	t.Setenv("GOWORK", "off")
 	dir := t.TempDir()
 	env := []string{"GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"}
@@ -610,7 +610,7 @@ func TestLicenseNoticesExtraAssetsInOverlayBuild(t *testing.T) {
 		t.Skip("runs small Wasm build")
 	}
 	t.Setenv("GOENV", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	t.Setenv("GOWORK", "off")
 	dir := t.TempDir()
 	env := []string{"GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"}

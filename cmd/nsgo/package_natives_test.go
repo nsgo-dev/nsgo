@@ -60,7 +60,7 @@ func nativeDigest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(d
 func nativeFixture(t *testing.T, target, name string, data []byte) *project {
 	t.Helper()
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	dir := t.TempDir()
 	app := filepath.Join(dir, "app")
 	license, err := assets.ReadLicenseFile("License/MIT/pristine.txt")
@@ -152,7 +152,7 @@ func TestPackageNativesLinuxInstallerInputs(t *testing.T) {
 // A version 2 file's linux entries for an architecture join the Debian and Arch packages built for it, after NSGo's own and the app's and each once, from the packages that build links alone: media bundles a library on x64 and needs the system's FFmpeg on arm64, neon is linked only on arm64, and tagged only with its build tag.
 func TestPackageNativesLinuxPackageDependencies(t *testing.T) {
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	license, err := assets.ReadLicenseFile("License/MIT/pristine.txt")
 	if err != nil {
 		t.Fatal(err)

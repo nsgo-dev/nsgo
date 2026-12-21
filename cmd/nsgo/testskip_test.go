@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestTargetAllSkippedSubtests(t *testing.T) {
@@ -146,6 +148,7 @@ func TestDirect(t *testing.T) { t.Skip("direct reason") }
 	for _, target := range []string{"", "web"} {
 		t.Run(map[string]string{"": "headless", "web": "web"}[target], func(t *testing.T) {
 			if target == "web" {
+				fullmatrix.Skip(t, "NSGo for the web")
 				if _, err := findBrowser(); err != nil {
 					t.Skip(err)
 				}

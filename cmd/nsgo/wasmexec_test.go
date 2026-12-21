@@ -120,7 +120,7 @@ func TestRunTestsStartsJSWasmUnderALargeEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	mark := filepath.Join(t.TempDir(), "mark")
-	env := []string{"GOOS=js", "GOARCH=wasm", "GOWORK=off", "GOFLAGS=", "WASM_PROBE=set", "WASM_MARK=" + mark}
+	env := []string{"GOOS=js", "GOARCH=wasm", "GOWORK=off", "GOFLAGS=" + goFlagsWith(), "WASM_PROBE=set", "WASM_MARK=" + mark}
 	if err := runTests(t.Context(), p, testOptions{args: []string{"-count=1"}, env: env}); err != nil {
 		t.Fatalf("runTests: %v", err)
 	}

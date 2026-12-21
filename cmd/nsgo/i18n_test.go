@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 	"github.com/nsgo-dev/nsgo/internal/icumsg"
 )
 
@@ -307,6 +308,7 @@ func TestNSGoCatalogsShippedLanguagesZeroWarnings(t *testing.T) {
 // TestCatalogApp writes an app's catalogs, which supply base's, and runs
 // a test of the code in the app's module.
 func TestCatalogApp(t *testing.T) {
+	fullmatrix.Skip(t, "and tests an app's catalogs in a module of its own")
 	if testing.Short() {
 		t.Skip("builds a module")
 	}
@@ -631,7 +633,7 @@ func TestRuntimePartialMerge(t *testing.T) {
 `,
 	})
 	// The module requires what NSGo's go.mod does once go adds it.
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod"))
 	t.Setenv("GOWORK", "off")
 	p := &project{Dir: dir}
 	p.I18n.Dir, p.I18n.Source = filepath.Join(dir, "locales"), "en"
@@ -1234,7 +1236,7 @@ func TestCollidingPlaceholders(t *testing.T) {
 	if testing.Short() {
 		return
 	}
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod"))
 	t.Setenv("GOWORK", "off")
 	p := &project{Dir: dir}
 	p.I18n.Dir, p.I18n.Source = appDir, "en"

@@ -18,6 +18,8 @@ import (
 	"github.com/google/licenseclassifier/v2/assets"
 	"golang.org/x/mod/module"
 	modzip "golang.org/x/mod/zip"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // checkoutRoot returns the repository root (two levels above cmd/nsgo).
@@ -419,6 +421,7 @@ build:
 // nsgo check, vets android_arm64, reports app catalog supplies, and produces
 // its own THIRD_PARTY_NOTICES.txt section (#2467).
 func TestCopyFieldEndToEndAndNotices(t *testing.T) {
+	fullmatrix.Skip(t, "and tests a copied component in a module of its own")
 	if testing.Short() {
 		t.Skip("runs go vet and nsgo check against real NSGo checkout")
 	}
@@ -653,6 +656,7 @@ func main() {}
 // app's existing version), marks it direct, lists the string literal notice,
 // and compiles cleanly (#2467).
 func TestCopyFormTransitiveAndDependencies(t *testing.T) {
+	fullmatrix.Skip(t, "and tests copied components in a module of its own")
 	if testing.Short() {
 		t.Skip("runs go get and go vet")
 	}
@@ -786,7 +790,7 @@ func TestCopyUnderWorkspaceAndVendor(t *testing.T) {
 		goIn(t, dir, "mod", "tidy")
 		goIn(t, dir, "mod", "vendor")
 		// Ensure GOFLAGS does not contain -mod=mod.
-		t.Setenv("GOFLAGS", "-modcacherw")
+		t.Setenv("GOFLAGS", goFlagsWith("-modcacherw"))
 		plan, err := runAdd(t, dir, addOptions{dryRun: true}, nil, "example.com/plain@v1.1.0#chip")
 		if err != nil {
 			t.Fatalf("vendor plan: %v\n%s", err, plan)

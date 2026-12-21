@@ -21,7 +21,7 @@ func TestLicensesCommandVendoredCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	dir := t.TempDir()
 	app := filepath.Join(dir, "app")
 	writeLicensesFixture(t, dir, filepath.Join(dir, "dep"), string(mit), map[string]string{

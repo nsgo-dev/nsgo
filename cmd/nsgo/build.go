@@ -901,7 +901,8 @@ func goBuildCommand(ctx context.Context, p *project, out string, env []string, e
 	}
 	needsAndroidDNS := slices.Contains(env, "GOOS=android") && !slices.Contains(tags, "nsgo_android_dns") &&
 		!slices.Contains(tags, "nsgodev") && !slices.Contains(tags, "nsgotest")
-	needsSmallJSON := !strings.Contains(curExp, "jsonv2")
+	// Only a release links the smaller encoding/json: other builds, nsgo run's, nsgo dev's and target tests', keep Go's default and share the build cache of the go command and nsgo test.
+	needsSmallJSON := p.Release && !strings.Contains(curExp, "jsonv2")
 	needsLicenses := p.packageLicenses && !p.testBinary
 	needsNatives := nativeTarget(extra.target) != ""
 
@@ -1640,8 +1641,15 @@ func androidDNSTag(ctx context.Context, p *project, env, tags []string) ([]strin
 
 type smallJSONCacheKey struct{}
 
-func withSmallJSONCache(ctx context.Context) context.Context {
+// withSmallJSON has goToolWithTags's vets and fixes in ctx follow smallJSON, as a release's build does, sharing what it lists.
+func withSmallJSON(ctx context.Context) context.Context {
 	return context.WithValue(ctx, smallJSONCacheKey{}, &sync.Map{})
+}
+
+// usesSmallJSON reports whether ctx came from withSmallJSON.
+func usesSmallJSON(ctx context.Context) bool {
+	_, ok := ctx.Value(smallJSONCacheKey{}).(*sync.Map)
+	return ok
 }
 
 // smallJSONCacheKeys returns the exact cache key for listArgs (ignoring -p, which does not affect dependencies) and, when every pattern in listArgs is relative to dir, the corresponding "./..." key so a negative module-wide scan satisfies subset scans under the same environment and build tags.

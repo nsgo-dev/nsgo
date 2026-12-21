@@ -824,3 +824,29 @@ func TestHasLinkedModuleManifests(t *testing.T) {
 		t.Fatal("missed linked module with nsgo-module.yaml")
 	}
 }
+
+// A local nsgo check vets the dev client for this machine's system alone; the full matrix vets it for every system, as CI does.
+func TestDevClientVetsFollowTheFullMatrix(t *testing.T) {
+	systems := func(vets []devClientVet) []string {
+		var out []string
+		for _, v := range vets {
+			out = append(out, v.goos+"/"+v.automation)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		host string
+		all  bool
+		want []string
+	}{
+		{"darwin", false, []string{"darwin/", "darwin/macos"}},
+		{"darwin", true, []string{"darwin/", "darwin/macos", "android/android", "windows/windows", "js/web"}},
+		{"linux", false, []string{"linux/", "linux/linux"}},
+		{"linux", true, []string{"linux/", "darwin/macos", "android/android", "windows/windows", "js/web", "linux/linux"}},
+		{"windows", false, []string{"windows/", "windows/windows"}},
+	} {
+		if got := systems(devClientVets(tc.host, tc.all)); !slices.Equal(got, tc.want) {
+			t.Errorf("devClientVets(%q, %t) = %q, want %q", tc.host, tc.all, got, tc.want)
+		}
+	}
+}

@@ -33,7 +33,7 @@ func cgoAppFixture(t *testing.T, source string) *project {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOSUMDB", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	t.Setenv("GOEXPERIMENT", "")
 	t.Setenv("GOTOOLCHAIN", "local")
 	dir := t.TempDir()
@@ -123,7 +123,7 @@ quicklook:
 
 func TestCgoBuildSQLiteTargetMatrix(t *testing.T) {
 	p := cgoAppFixture(t, "package main\nfunc main() {}\n")
-	t.Setenv("GOFLAGS", "-tags=database")
+	t.Setenv("GOFLAGS", goFlagsWith("-tags=database"))
 	extraDir := t.TempDir()
 	writeFiles(t, extraDir, map[string]string{
 		"db.go": "//go:build database && driver\n\npackage main\n\nimport _ \"" + fixtureDialector + "\"\n",

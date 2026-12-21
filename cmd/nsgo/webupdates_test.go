@@ -11,10 +11,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // Use two actual published apps, not a fake registration: accepting the updater's alert must reload the page and start the newly deployed module.
 func TestPublishedWebUpdateReloadsNewRelease(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds two published web apps")
 	}
@@ -51,7 +54,7 @@ func main(){ nsgo.Run(func(cx *core.Scope) core.Node {
 }) }
 `,
 	})
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod"))
 	t.Setenv("GOWORK", "off")
 	p, err := load(dir)
 	if err != nil {

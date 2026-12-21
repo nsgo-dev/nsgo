@@ -66,7 +66,7 @@ func TestPackageCommandWindowsInstaller(t *testing.T) {
 	appDir, fromDir := writePackageFixture(t)
 	// Packaging must work when outer Go tooling sets GOFLAGS=-mod=vendor and
 	// when -from is read-only.
-	t.Setenv("GOFLAGS", "-mod=vendor")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=vendor"))
 	if err := os.Chmod(fromDir, 0o555); err != nil {
 		t.Fatal(err)
 	}

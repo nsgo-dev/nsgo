@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestWebAddressBase(t *testing.T) {
@@ -38,6 +40,7 @@ func TestWebAddressBase(t *testing.T) {
 	}
 }
 func TestWebAppAddressSurvivesReloadAndSharedLink(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds a browser app")
 	}

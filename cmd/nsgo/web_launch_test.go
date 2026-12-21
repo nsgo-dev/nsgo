@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
@@ -223,6 +224,7 @@ func TestWebLaunchPage(t *testing.T) {
 
 // A published web app shows its styled launch screen while WebAssembly loads, then mounts and lays out its views under a policy that disallows inline styles.
 func TestPublishedWebAppShowsLaunchScreen(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds a published web app")
 	}
@@ -279,7 +281,7 @@ func main() {
 `,
 	})
 	writeLaunchPNG(t, filepath.Join(dir, "assets", "Launch.png"), 512, 512)
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod"))
 	t.Setenv("GOWORK", "off")
 	p, err := load(dir)
 	if err != nil {

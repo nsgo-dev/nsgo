@@ -311,7 +311,7 @@ func TestSub(t *testing.T) { t.Fatal("fuzz run included a subpackage") }
 	cmd := exec.CommandContext(t.Context(), exe, "-test.run=^TestCLIProcess$", "--", "test", "./internal/dev",
 		"-fuzz", "^FuzzX$", "-fuzztime=16x", "-parallel=1", "-timeout=1m")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "NSGO_CLI_PROCESS=1", "FUZZ_MARK="+mark)
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS="+goFlagsWith(), "NSGO_CLI_PROCESS=1", "FUZZ_MARK="+mark)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("headless fuzz: %v\n%s", err, out)
@@ -432,7 +432,7 @@ func TestFixtureTagged(t *testing.T) {}
 				binaryTag = "literal"
 			}
 			err = runTests(t.Context(), p, testOptions{run: c.run, junit: report, patterns: c.patterns,
-				env:  []string{"GOWORK=off", "GOFLAGS=-tags=" + c.tags, "NSGO_FIXTURE_ARG=" + binaryTag, "NSGO_FIXTURE_FAIL=" + map[bool]string{false: "0", true: "1"}[c.fail]},
+				env:  []string{"GOWORK=off", "GOFLAGS=" + goFlagsWith("-tags="+c.tags), "NSGO_FIXTURE_ARG=" + binaryTag, "NSGO_FIXTURE_FAIL=" + map[bool]string{false: "0", true: "1"}[c.fail]},
 				args: append([]string{"-count=1"}, c.args...)})
 			wantFail := c.fail && c.run == ""
 			if (err != nil) != wantFail {
@@ -468,7 +468,7 @@ func TestFixtureTagged(t *testing.T) {}
 			t.Fatal(err)
 		}
 		out := t.TempDir()
-		if err := runTests(t.Context(), p, testOptions{env: []string{"GOWORK=off", "GOFLAGS=", "NSGO_FIXTURE_ARG=", "NSGO_FIXTURE_FAIL=0"},
+		if err := runTests(t.Context(), p, testOptions{env: []string{"GOWORK=off", "GOFLAGS=" + goFlagsWith(), "NSGO_FIXTURE_ARG=", "NSGO_FIXTURE_FAIL=0"},
 			args: []string{"-count=1", "-coverprofile", "cover.out", "-outputdir", out}}); err != nil {
 			t.Fatal(err)
 		}
@@ -515,7 +515,7 @@ func TestTestTagArgs(t *testing.T) {
 		{nil, []string{"-test.coverprofile=c.out", "-outputdir", "out"}, nil, []string{"-outputdir", "out"}, filepath.Join(dir, "out", "c.out")},
 		{nil, []string{"-outputdir=" + abs, "-coverprofile=c.out"}, nil, []string{"-outputdir=" + abs}, filepath.Join(abs, "c.out")},
 	} {
-		tags, flags, _, cover := testTagArgs(dir, c.tags, c.args)
+		tags, flags, cover := testTagArgs(dir, c.tags, c.args)
 		if !slices.Equal(tags, c.wantTags) || !slices.Equal(flags, c.wantFlags) || cover != c.wantCover {
 			t.Errorf("testTagArgs(%q, %q) = %q, %q, %q, want %q, %q, %q", c.tags, c.args, tags, flags, cover, c.wantTags, c.wantFlags, c.wantCover)
 		}
@@ -549,7 +549,7 @@ func TestRunTestsBuildWithChecks(t *testing.T) {
 		{"-tags=fixture", []string{"-tags=other"}, []string{"TestChecked"}},
 	} {
 		report := filepath.Join(t.TempDir(), "tests.xml")
-		err := runTests(t.Context(), p, testOptions{junit: report, env: []string{"GOWORK=off", "GOFLAGS=" + c.goflags}, args: append([]string{"-count=1"}, c.args...)})
+		err := runTests(t.Context(), p, testOptions{junit: report, env: []string{"GOWORK=off", "GOFLAGS=" + goFlagsWith(c.goflags)}, args: append([]string{"-count=1"}, c.args...)})
 		if err != nil {
 			t.Errorf("GOFLAGS %q, args %q: runTests = %v", c.goflags, c.args, err)
 		}
@@ -1112,7 +1112,7 @@ func TestTargetTestsWarnWhenRunningHeadless(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 
 	var runErr error
 	unhostedOut := captureStderr(t, func() {
@@ -1625,7 +1625,7 @@ func TestTestCommandPackagePatterns(t *testing.T) {
 			cliArgs = append(cliArgs, "--", "-count=1")
 			cmd := exec.CommandContext(t.Context(), exe, cliArgs...)
 			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "NSGO_CLI_PROCESS=1")
+			cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS="+goFlagsWith(), "NSGO_CLI_PROCESS=1")
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("nsgo test %q: %v\n%s", tc.args, err, out)
 			}
@@ -1660,7 +1660,7 @@ func TestTargetTestsLoadPackageDirectoryWithoutYAML(t *testing.T) {
 	runCLI := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(t.Context(), exe, append([]string{"-test.run=^TestCLIProcess$", "--"}, args...)...)
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=", "NSGO_CLI_PROCESS=1")
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS="+goFlagsWith(), "NSGO_CLI_PROCESS=1")
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
@@ -1687,7 +1687,7 @@ func TestTargetTestsLoadPackageDirectoryWithoutYAML(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	if err := runTests(t.Context(), p, testOptions{target: "android", run: "^TestPkgOnly$", patterns: []string{"./pkg"}}); err == nil || !strings.Contains(err.Error(), "runs the tests in NSGo's test host") {
 		t.Fatalf("direct runTests(-target android, patterns=./pkg) = %v, want test host error", err)
 	}
@@ -1743,7 +1743,7 @@ func TestRunCoversGatesDevClient(t *testing.T) {
 		"other/other.go":      "package other\n",
 	})
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	dev := nsgoModule + "/internal/dev"
 	for _, tc := range []struct {
 		name     string

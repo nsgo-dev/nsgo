@@ -18,12 +18,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
 // TestWebOfflineRelease exercises packaged apps with HTTP caching disabled.
 // A live old page can still load its assets while a new release installs.
 func TestWebOfflineRelease(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds two web releases")
 	}
@@ -74,7 +76,7 @@ func main() {
 	if err := payload.Close(); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod"))
 	t.Setenv("GOWORK", "off")
 	p, err := load(appDir)
 	if err != nil {
@@ -363,7 +365,7 @@ func TestWriteOfflineWorkerSplit(t *testing.T) {
 
 func TestWebOfflinePrecacheManifest(t *testing.T) {
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 
 	build := func(offlineYAML string) (webApp, []string, []string) {
 		t.Helper()
@@ -449,6 +451,7 @@ func TestWebOfflinePrecacheManifest(t *testing.T) {
 // files plus the module and loader, and visiting level 2 online caches it so
 // level 2 loads offline (including Range requests).
 func TestWebOfflinePrecacheAndRuntimeCache(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds a web release and runs a headless browser")
 	}
@@ -493,7 +496,7 @@ func main() {
 }
 `,
 	})
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod"))
 	t.Setenv("GOWORK", "off")
 	p, err := load(appDir)
 	if err != nil {
@@ -632,7 +635,7 @@ func main() {
 
 func TestWebOfflineSplitBrotliAndLazyPrecache(t *testing.T) {
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 
 	appDir := t.TempDir()
 	writeFiles(t, appDir, map[string]string{

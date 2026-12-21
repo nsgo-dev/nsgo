@@ -62,21 +62,31 @@ func TestSlow(t *testing.T) {
 	t.Setenv("TMPDIR", fresh)
 	t.Setenv("TMP", fresh)
 	t.Setenv("TEMP", fresh)
+	// The run keeps its work directory and the lock beside it, empty, for the next run (testWorkDir).
 	assertEmpty := func(when string) {
 		t.Helper()
 		entries, err := os.ReadDir(fresh)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(entries) != 0 {
-			names := make([]string, 0, len(entries))
-			for _, entry := range entries {
-				names = append(names, entry.Name())
+		var names []string
+		for _, entry := range entries {
+			name := entry.Name()
+			if strings.HasPrefix(name, "nsgo-test-") {
+				if strings.HasSuffix(name, ".lock") {
+					continue
+				}
+				if inside, err := os.ReadDir(filepath.Join(fresh, name)); err == nil && len(inside) == 0 {
+					continue
+				}
 			}
+			names = append(names, name)
+		}
+		if len(names) != 0 {
 			t.Fatalf("%s left %v in TMPDIR", when, names)
 		}
 	}
-	env := []string{"GOWORK=off", "GOFLAGS=", "NSGO_FAILFAST_MARK=" + mark}
+	env := []string{"GOWORK=off", "GOFLAGS=" + goFlagsWith(), "NSGO_FAILFAST_MARK=" + mark}
 
 	err = runTests(t.Context(), p, testOptions{failfast: true, patterns: []string{"./..."}, env: env, args: []string{"-count=1"}})
 	if err == nil || !strings.Contains(err.Error(), "test failed") {
@@ -147,7 +157,7 @@ func TestSlow(t *testing.T) {
 	outDir := t.TempDir()
 	mark := filepath.Join(outDir, "mark")
 	report := filepath.Join(outDir, "report.xml")
-	env := []string{"GOWORK=off", "GOFLAGS=", "NSGO_FAILFAST_MARK=" + mark}
+	env := []string{"GOWORK=off", "GOFLAGS=" + goFlagsWith(), "NSGO_FAILFAST_MARK=" + mark}
 
 	err = runTests(t.Context(), p, testOptions{failfast: true, patterns: []string{"./..."}, junit: report, env: env, args: []string{"-count=1"}})
 	if err == nil || err.Error() != "1 test failed" {

@@ -1247,7 +1247,7 @@ func newOfflineRegistryChecker(t *testing.T, proxyDir string, repoServer *httpte
 		"GOTOOLCHAIN=local",
 		"GOWORK=off",
 		"GOMODCACHE="+t.TempDir(),
-		"GOFLAGS=-modcacherw",
+		"GOFLAGS="+goFlagsWith("-modcacherw"),
 		"GOPRIVATE=",
 		"GONOPROXY=",
 		"GONOSUMDB=",

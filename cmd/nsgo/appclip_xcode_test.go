@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestIOSAppClipSigningProject(t *testing.T) {
@@ -97,6 +99,7 @@ func TestIOSAppClipSigningProject(t *testing.T) {
 // Xcode's generated target graph with signing disabled. Provisioning and device
 // installation require separate account-backed acceptance.
 func TestIOSAppClipXcodeBuild(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for iOS")
 	if runtime.GOOS != "darwin" {
 		t.Skip("needs Xcode")
 	}

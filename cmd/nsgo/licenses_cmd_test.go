@@ -47,7 +47,7 @@ func TestLicensesCommandText(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	dir := t.TempDir()
 	app := writeLicensesFixture(t, dir, filepath.Join(dir, "dep"), string(mit), nil)
 
@@ -111,7 +111,7 @@ func TestLicensesCommandOverlay(t *testing.T) {
 	}
 	t.Setenv("GOENV", "off")
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	dir := t.TempDir()
 	app := writeLicensesFixture(t, filepath.Join(dir, "src"), filepath.Join(dir, "src", "dep"), string(mit), nil)
 
@@ -194,7 +194,7 @@ func TestLicensesCommandOverlay(t *testing.T) {
 	}
 	cmd := exec.CommandContext(t.Context(), "go", "build", "-overlay", filepath.Join(overlay2, "overlay.json"), "-o", built, ".")
 	cmd.Dir = coreDir
-	cmd.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off", "GOENV=off")
+	cmd.Env = append(os.Environ(), "GOFLAGS="+goFlagsWith(), "GOWORK=off", "GOENV=off")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build with overlay: %v\n%s", err, out)
 	}
@@ -214,7 +214,7 @@ func TestLicensesCommandVendorOffline(t *testing.T) {
 	}
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOPROXY", "off")
-	t.Setenv("GOFLAGS", "-mod=vendor")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=vendor"))
 	dir := t.TempDir()
 	app := filepath.Join(dir, "app")
 	writeFiles(t, app, map[string]string{
@@ -242,7 +242,7 @@ func TestLicensesCommandVendorOffline(t *testing.T) {
 
 func TestLicensesCommandUnknownPolicy(t *testing.T) {
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	dir := t.TempDir()
 	app := writeLicensesFixture(t, dir, filepath.Join(dir, "dep"), "A license specific to this fixture.\n", nil)
 	if err := os.WriteFile(filepath.Join(app, "nsgo.yaml"), []byte("name: Fixture\nid: dev.example.fixture\nlicenses: { unknown: error, copyleft: warn }\n"), 0o644); err != nil {
@@ -318,7 +318,7 @@ func TestLicensesCommandMacOSUniversal(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	dir := t.TempDir()
 	app := filepath.Join(dir, "app")
 	armDep := filepath.Join(dir, "armdep")

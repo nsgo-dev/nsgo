@@ -11,11 +11,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestWebHeadBuildReleaseAndDev(t *testing.T) {
 	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOFLAGS", goFlagsWith())
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"go.mod":  "module example.com/webhead\n\ngo 1.27.5\n",
@@ -86,6 +88,7 @@ web:
 // web.head runs before the web loader and its global (window.PokiSDK) already
 // exists when web.host's createHost(player) runs.
 func TestWebHeadPokiSDKAvailableInCreateHost(t *testing.T) {
+	fullmatrix.Skip(t, "NSGo for the web")
 	if testing.Short() {
 		t.Skip("builds a web app and runs a headless browser")
 	}
@@ -151,7 +154,7 @@ func main() {
 `,
 	})
 
-	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOFLAGS", goFlagsWith("-mod=mod"))
 	t.Setenv("GOWORK", "off")
 	p, err := load(appDir)
 	if err != nil {
