@@ -38,6 +38,8 @@ core.Native{
 }
 ```
 
+自身控件会获得键盘焦点的组件（如文本框）实现 `core.NativeFocuser`。设置 `Focusable` 后，Tab 会到达该元素，`Focus` 收到 `core.NativeFocusForward`、`NativeFocusBackward` 或 `NativeFocusProgrammatic`，并返回是否把焦点交给了自己的控件。焦点离开组件的视图前，元素一直保持 `OnFocus`，离开时运行 `Blur`；首尾控件用 `NativeContext.FocusNext` 和 `FocusPrevious` 把焦点交出去。目前由 macOS 路由。
+
 ### 窗口句柄
 
 `desktop.NativeWindow(cx)` 在窗口创建后给出它的系统句柄：macOS 上是 `NSWindow` 和窗口编号，Windows 上是 `HWND`，X11 上是 XID。Wayland、手机和 Web 没有句柄。在 Linux 上发起 XDG 桌面门户请求时，`desktop.PortalParent(cx)`（或 `w.PortalParent()`）在 X11 上返回 `x11:<xid>`，在 Wayland 上于窗口映射后通过 xdg-foreign 返回 `wayland:<handle>`，其他场景返回 `""`。

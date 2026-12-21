@@ -387,7 +387,11 @@ type surface struct {
 	keyLayoutID              string
 	keyLayoutType            uint8
 	webFocus                 *view  // the page holding the window's first responder
-	stopWebFocus             func() // ends first-responder observation in the current window
+	stopResponder            func() // ends first-responder observation in the current window
+	// nativeFocus is the native view whose component holds the keyboard focus, in its view or, nativeHanded, in a view of its own; nativeHanding is the one whose component moves the focus in now, and tabbing a Tab (1) or Shift+Tab (2) being handled (nativefocus.go).
+	nativeFocus, nativeHanding *view
+	nativeHanded               bool
+	tabbing                    uint8
 	// excludedFromCapture keeps the window's contents from other processes, so screenshots and recordings leave it out, and Scope.Capture refuses it (look.go).
 	excludedFromCapture bool
 	toolbarSearch       *windowToolbarSearch
@@ -724,9 +728,7 @@ func loadAppKit() {
 			}
 			if apple.GoString(path) == "firstResponder" {
 				if v := views[objc.ID(ctx)]; v != nil {
-					if wh := webViews.Load(); wh != nil {
-						wh.reportFocus(v.surface)
-					}
+					v.surface.responderChanged()
 				}
 				return
 			}
@@ -987,10 +989,8 @@ func surfaceMoved(self objc.ID, cmd objc.SEL) {
 		s.releasePointerIfLocked(true)
 	}
 	s.window = window
-	if s.engine != nil {
-		if wh := webViews.Load(); wh != nil {
-			wh.observeFocus(s)
-		}
+	if s.engine != nil && s.followsResponder() {
+		s.observeResponder()
 	}
 	if s.window == 0 {
 		return
@@ -1957,13 +1957,13 @@ func (s *surface) reportFrameWindow(env driver.Environment) {
 // key and mouse events.
 func (s *surface) observe() {
 	observeApp()
-	if wh := webViews.Load(); wh != nil {
-		wh.observeFocus(s)
+	if s.followsResponder() {
+		s.observeResponder()
 	}
 	s.stops = append(s.stops, func() {
-		if s.stopWebFocus != nil {
-			s.stopWebFocus()
-			s.stopWebFocus = nil
+		if s.stopResponder != nil {
+			s.stopResponder()
+			s.stopResponder = nil
 		}
 	})
 	center := objc.ID(apple.Class("NSNotificationCenter")).Send(sel("defaultCenter"))
@@ -2160,6 +2160,9 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 	kind := objc.Send[uint](event, sel("type"))
 	if !s.owns(eventWindow(event, kind)) {
 		return event
+	}
+	if kind == typeKeyDown && nativeFocusers.Load() {
+		s.noteTab(event)
 	}
 	if lockedPointer.owner == s {
 		switch kind {

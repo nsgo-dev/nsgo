@@ -38,6 +38,8 @@ core.Native{
 }
 ```
 
+Un composant dont les propres contrôles prennent le focus du clavier, comme un champ de texte, implémente `core.NativeFocuser`. Avec `Focusable`, Tab atteint l'élément, et `Focus` reçoit `core.NativeFocusForward`, `NativeFocusBackward` ou `NativeFocusProgrammatic` et indique s'il a donné le focus à un contrôle à lui. L'élément garde `OnFocus` jusqu'à ce que le focus quitte les vues du composant, où `Blur` s'exécute ; ses premier et dernier contrôles passent le focus avec `NativeContext.FocusNext` et `FocusPrevious`. macOS l'achemine pour l'instant.
+
 ### Le handle d'une fenêtre
 
 `desktop.NativeWindow(cx)` donne le handle système de la fenêtre une fois qu'elle existe : une `NSWindow` et son numéro de fenêtre sur macOS, un `HWND` sur Windows, un XID sur X11. Wayland, les téléphones et le web n'en ont pas.

@@ -88,11 +88,77 @@ type NativeComponent interface {
 	Close()
 }
 
+// NativeFocusDirection is how the keyboard focus came to a native component's
+// view (NativeFocuser.Focus).
+type NativeFocusDirection uint8
+
+const (
+	// NativeFocusProgrammatic is focus Ref.Focus or a press gave.
+	NativeFocusProgrammatic NativeFocusDirection = iota
+	// NativeFocusForward is Tab's: the component focuses its first control.
+	NativeFocusForward
+	// NativeFocusBackward is Shift+Tab's: the component focuses its last control.
+	NativeFocusBackward
+)
+
+// String returns "programmatic", "forward" or "backward".
+func (d NativeFocusDirection) String() string {
+	switch d {
+	case NativeFocusForward:
+		return "forward"
+	case NativeFocusBackward:
+		return "backward"
+	}
+	return "programmatic"
+}
+
+// NativeFocuser is implemented by a component whose own controls take the
+// keyboard focus. Its element is a Tab stop only when it is Focusable.
+// Focus runs on the main thread when the keyboard focus lands on the
+// component's view, from direction; it reports whether the component
+// moved the platform's focus into a view of its own, which keeps the
+// element focused until the focus leaves them all. Blur runs when the
+// focus has left the component's view and the views in it, or the element
+// goes. Without it the component's view keeps the focus. A component
+// whose own controls take Tab hands the focus on with
+// NativeContext.FocusNext and FocusPrevious from its first and last.
+type NativeFocuser interface {
+	Focus(direction NativeFocusDirection) bool
+	Blur()
+}
+
 // NativeContext is how a component talks back to its element. Its
 // methods may be called from any goroutine.
 type NativeContext struct {
 	emit func(name string, data any)
 	size func(Size)
+	// beside moves the focus to the stop after, or with backward before, the component's view; nil where the platform has no keyboard focus for components.
+	beside func(backward bool)
+}
+
+// SetNativeFocusBeside gives c what moves the keyboard focus past its
+// component (NativeContext.FocusNext and FocusPrevious), on platforms
+// where components take part in the keyboard focus. fn runs on any
+// goroutine.
+func SetNativeFocusBeside(c *NativeContext, fn func(backward bool)) { c.beside = fn }
+
+// FocusNext moves the keyboard focus to the stop after the component's
+// view, as Tab from it does: for a component whose own controls take Tab,
+// once its last control passes it on. It does nothing on platforms where
+// components take no keyboard focus.
+func (c *NativeContext) FocusNext() {
+	if c.beside != nil {
+		c.beside(false)
+	}
+}
+
+// FocusPrevious moves the keyboard focus to the stop before the
+// component's view, as Shift+Tab from it does, once its first control
+// passes it back.
+func (c *NativeContext) FocusPrevious() {
+	if c.beside != nil {
+		c.beside(true)
+	}
 }
 
 // NewNativeContext returns the context a platform hands a factory: emit

@@ -43,14 +43,23 @@ func (s *surface) configureNative(v *view, c *driver.NativeConfig) {
 		}
 		e := s.engine
 		id := v.id
-		v.component = factory(driver.NewNativeContext(
+		ctx := driver.NewNativeContext(
 			func(name string, data any) {
 				e.Dispatch(driver.Event{Kind: driver.EventNative, ID: id, Text: name, Data: data})
 			},
 			func(size driver.Size) { e.Dispatch(driver.Event{Kind: driver.EventNativeSize, ID: id, Size: size}) },
-		))
+		)
+		s.setNativeFocusBeside(ctx, id)
+		v.component = factory(ctx)
 		if v.component == nil {
 			return
+		}
+		if _, ok := v.component.(driver.NativeFocuser); ok && !nativeFocusers.Swap(true) {
+			for o := range surfaces {
+				if o.engine != nil && o.stopResponder == nil {
+					o.observeResponder()
+				}
+			}
 		}
 		if native := nativeView(v.component.View()); native != 0 {
 			const widthSizable, heightSizable = 2, 16

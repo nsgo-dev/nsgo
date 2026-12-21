@@ -38,6 +38,8 @@ core.Native{
 }
 ```
 
+Komponen yang kontrolnya sendiri mengambil fokus keyboard, seperti kolom teks, mengimplementasikan `core.NativeFocuser`. Dengan `Focusable`, Tab mencapai elemen, dan `Focus` menerima `core.NativeFocusForward`, `NativeFocusBackward`, atau `NativeFocusProgrammatic` serta melaporkan apakah ia memfokuskan kontrolnya sendiri. Elemen tetap memegang `OnFocus` sampai fokus meninggalkan view komponen, saat `Blur` berjalan; kontrol pertama dan terakhirnya meneruskan fokus dengan `NativeContext.FocusNext` dan `FocusPrevious`. Sejauh ini macOS yang merutekannya.
+
 ### Handle jendela
 
 `desktop.NativeWindow(cx)` memberi handle sistem jendela begitu ada: `NSWindow` dan nomor jendelanya di macOS, `HWND` di Windows, XID di X11. Wayland, ponsel, dan web tidak punya.

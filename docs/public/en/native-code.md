@@ -38,6 +38,8 @@ core.Native{
 }
 ```
 
+A component whose own controls take the keyboard focus, such as a text field, implements `core.NativeFocuser`. With `Focusable` set, Tab reaches the element, and `Focus` hears `core.NativeFocusForward`, `NativeFocusBackward` or `NativeFocusProgrammatic` and reports whether it focused a control of its own. The element keeps `OnFocus` until the focus leaves the component's views, when `Blur` runs; its first and last controls hand the focus on with `NativeContext.FocusNext` and `FocusPrevious`. macOS routes it so far.
+
 ### A window's handle
 
 `desktop.NativeWindow(cx)` gives the window's system handle once it exists: an `NSWindow` and its window number on macOS, an `HWND` on Windows, an XID on X11. Wayland, phones and the web have none. For XDG desktop portal requests on Linux, `desktop.PortalParent(cx)` (or `w.PortalParent()`) returns `x11:<xid>` on X11 and `wayland:<handle>` on Wayland once the window maps, and `""` elsewhere.

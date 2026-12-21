@@ -35,15 +35,23 @@ type Native struct {
 	OnEvent func(name string, data any)
 	// OnError receives an error when the platform cannot host native components,
 	// such as mini programs (matching errors.ErrUnsupported).
-	OnError    func(err error)
-	OnPress    func(PressEvent)
-	OnLayout   func(Bounds)
-	Ref        *Ref
-	Label      string
-	LabelFunc  func() string
-	LabelledBy []*Ref
-	Invalid    func() bool
-	TestID     string
+	OnError  func(err error)
+	OnPress  func(PressEvent)
+	OnLayout func(Bounds)
+	// Focusable, when set, says whether the component's view is a Tab stop
+	// on desktops, following what it reads. A component implementing
+	// NativeFocuser then hands the focus to its own controls, and the
+	// element stays focused while they hold it.
+	Focusable func() bool
+	// OnFocus and OnBlur follow the keyboard focus to and from the
+	// component's view and its own controls.
+	OnFocus, OnBlur func()
+	Ref             *Ref
+	Label           string
+	LabelFunc       func() string
+	LabelledBy      []*Ref
+	Invalid         func() bool
+	TestID          string
 }
 
 // Render implements Node.
@@ -69,7 +77,7 @@ func (t *Tree) mountNative(cx *Scope, parent *node, v Native) {
 	t.setLabels(n, nil, v.LabelledBy)
 	t.bindStyle(cx, n, v.Style, v.StyleFunc)
 	t.setRef(n, v.Ref)
-	n.setHandlers(handlers{press: v.OnPress, layout: v.OnLayout})
+	n.setHandlers(handlers{press: v.OnPress, layout: v.OnLayout, focus: v.OnFocus, blur: v.OnBlur})
 	n.setProps(driver.ViewProps{Label: v.Label, TestID: v.TestID})
 	if v.LabelFunc != nil {
 		t.bindAccessibilityText(cx, n, &n.ownProps().Label, v.LabelFunc)
@@ -77,6 +85,7 @@ func (t *Tree) mountNative(cx *Scope, parent *node, v Native) {
 	if v.Invalid != nil {
 		t.bindBool(cx, n, v.Invalid, &n.ownProps().Invalid)
 	}
+	t.bindFocusable(cx, n, v.Focusable)
 	nn := &nativeNode{component: v.Component, props: v.Props, event: v.OnEvent, onError: v.OnError}
 	n.ownExtra().native = nn
 	if v.PropsFunc != nil {

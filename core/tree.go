@@ -2878,14 +2878,7 @@ func (t *Tree) mountView(cx *Scope, parent *node, v *View) {
 	if v.ScrollTarget != nil {
 		t.bindScrollTarget(cx, n, v.ScrollTarget)
 	}
-	if focusable := v.Focusable; focusable != nil {
-		p := n.ownProps()
-		cx.renderEffect(func() {
-			p.Focusable = focusable()
-			p.NoFocus = !p.Focusable
-			t.restyle(n)
-		})
-	}
+	t.bindFocusable(cx, n, v.Focusable)
 	if v.Selected != nil {
 		t.bindBool(cx, n, v.Selected, &n.ownProps().Selected)
 	}
@@ -4936,4 +4929,17 @@ func maskOf(kinds ...driver.EventKind) driver.EventMask {
 		m |= 1 << k
 	}
 	return m
+}
+
+// bindFocusable makes n a Tab stop while focusable, when set, returns true.
+func (t *Tree) bindFocusable(cx *Scope, n *node, focusable func() bool) {
+	if focusable == nil {
+		return
+	}
+	p := n.ownProps()
+	cx.renderEffect(func() {
+		p.Focusable = focusable()
+		p.NoFocus = !p.Focusable
+		t.restyle(n)
+	})
 }

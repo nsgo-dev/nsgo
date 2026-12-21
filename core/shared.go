@@ -312,6 +312,12 @@ type (
 	MouseButton = driver.MouseButton
 	// NativeComponent is one Native element's platform view.
 	NativeComponent = driver.NativeComponent
+	// NativeFocuser is implemented by a component whose own controls take
+	// the keyboard focus.
+	NativeFocuser = driver.NativeFocuser
+	// NativeFocusDirection is how the keyboard focus came to a native
+	// component's view.
+	NativeFocusDirection = driver.NativeFocusDirection
 	// NativeComponents are the components an app registers with its platform,
 	// by name.
 	NativeComponents = driver.NativeComponents
@@ -520,6 +526,12 @@ type (
 )
 
 // The kinds of NativeHandle: the core's part of desktop.NativeHandleAppKit and the others, which apps use.
+const (
+	NativeFocusProgrammatic = driver.NativeFocusProgrammatic
+	NativeFocusForward      = driver.NativeFocusForward
+	NativeFocusBackward     = driver.NativeFocusBackward
+)
+
 const (
 	NativeHandleNone   = driver.NativeHandleNone
 	NativeHandleAppKit = driver.NativeHandleAppKit

@@ -38,7 +38,8 @@ func focusMethods() []objc.MethodDef {
 			return true
 		}},
 		{Cmd: sel("resignFirstResponder"), Fn: func(self objc.ID, cmd objc.SEL) bool {
-			if v := views[self]; v != nil {
+			// A component moving the focus into its own views keeps the element's (nativefocus.go).
+			if v := views[self]; v != nil && v.surface.nativeHanding != v {
 				v.dispatch(driver.EventBlur)
 			}
 			return true
@@ -274,25 +275,25 @@ func (s *surface) focusKeyUse() driver.KeyUse {
 	return driver.FocusKeyUse(v.kind, v.viewProps().Role, v.pressable())
 }
 
-// observeWebFocus follows NSWindow's KVO-compliant firstResponder, including WebKit's descendants and windows belonging to an embedding host.
-func (s *surface) observeWebFocus() {
-	if s.stopWebFocus != nil {
-		s.stopWebFocus()
-		s.stopWebFocus = nil
+// observeResponder follows NSWindow's KVO-compliant firstResponder, including WebKit's descendants, native components' own views and windows belonging to an embedding host.
+func (s *surface) observeResponder() {
+	if s.stopResponder != nil {
+		s.stopResponder()
+		s.stopResponder = nil
 	}
 	w := s.window
 	if w == 0 {
-		s.reportWebFocus()
+		s.responderChanged()
 		return
 	}
 	key := apple.NSString("firstResponder").Send(sel("retain"))
 	context := uintptr(s.native)
 	w.Send(sel("addObserver:forKeyPath:options:context:"), appObserver, key, uint(0), context)
-	s.stopWebFocus = func() {
+	s.stopResponder = func() {
 		w.Send(sel("removeObserver:forKeyPath:context:"), appObserver, key, context)
 		key.Send(selRelease)
 	}
-	s.reportWebFocus()
+	s.responderChanged()
 }
 
 func (s *surface) reportWebFocus() {

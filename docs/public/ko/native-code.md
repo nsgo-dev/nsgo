@@ -38,6 +38,8 @@ core.Native{
 }
 ```
 
+텍스트 필드처럼 자체 컨트롤이 키보드 포커스를 받는 컴포넌트는 `core.NativeFocuser`를 구현합니다. `Focusable`을 설정하면 Tab이 요소에 도달하고, `Focus`는 `core.NativeFocusForward`, `NativeFocusBackward`, `NativeFocusProgrammatic` 중 하나를 받아 자체 컨트롤에 포커스를 주었는지 반환합니다. 포커스가 컴포넌트의 뷰를 떠날 때까지 요소는 `OnFocus` 상태를 유지하고, 떠나면 `Blur`가 실행됩니다. 첫 번째와 마지막 컨트롤은 `NativeContext.FocusNext`와 `FocusPrevious`로 포커스를 넘깁니다. 현재는 macOS가 지원합니다.
+
 ### 창 핸들
 
 `desktop.NativeWindow(cx)`는 창이 만들어지면 그 시스템 핸들을 줍니다. macOS는 `NSWindow`와 창 번호, Windows는 `HWND`, X11은 XID입니다. Wayland, 휴대폰, 웹에는 없습니다.

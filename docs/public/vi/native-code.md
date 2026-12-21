@@ -38,6 +38,8 @@ core.Native{
 }
 ```
 
+Một component có các control riêng nhận tiêu điểm bàn phím, như ô nhập văn bản, triển khai `core.NativeFocuser`. Khi đặt `Focusable`, Tab đến được phần tử, và `Focus` nhận `core.NativeFocusForward`, `NativeFocusBackward` hoặc `NativeFocusProgrammatic` rồi báo liệu nó đã đặt tiêu điểm vào control của mình chưa. Phần tử giữ `OnFocus` cho đến khi tiêu điểm rời các view của component, lúc đó `Blur` chạy; control đầu và cuối chuyển tiêu điểm đi bằng `NativeContext.FocusNext` và `FocusPrevious`. Hiện macOS hỗ trợ.
+
 ### Handle của cửa sổ
 
 `desktop.NativeWindow(cx)` cho handle hệ thống của cửa sổ khi nó tồn tại: `NSWindow` và số cửa sổ trên macOS, `HWND` trên Windows, XID trên X11. Wayland, điện thoại và web không có.

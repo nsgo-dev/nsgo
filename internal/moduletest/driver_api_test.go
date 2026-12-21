@@ -40,7 +40,7 @@ func allowedPublicDriverType(name string) bool {
 		"MotionOptions", "MotionSample", "MotionSensors", "MouseButton",
 		"StepSample", "ActivityKinds", "ActivityConfidence", "ActivitySample",
 		"PressureSample", "GeofenceRegion", "GeofenceState", "GeofenceOptions", "GeofenceSample", "BackgroundMotionOptions",
-		"NativeComponent", "NativeComponents", "NativeContext", "NativeFactory", "NativeHandle", "NativeHandleKind", "Network",
+		"NativeComponent", "NativeComponents", "NativeContext", "NativeFactory", "NativeFocusDirection", "NativeFocuser", "NativeHandle", "NativeHandleKind", "Network",
 		"NodeID", "OS", "OSVersion", "ObjectPosition",
 		"Obstruction", "OfferPaymentMode", "OfferType", "Opacity", "Orientation", "Outline",
 		"Paint", "PaintStyle", "PanActivation", "PasteBehavior",

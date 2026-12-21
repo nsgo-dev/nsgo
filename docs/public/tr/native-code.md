@@ -38,6 +38,8 @@ core.Native{
 }
 ```
 
+Metin alanı gibi kendi denetimleri klavye odağını alan bir bileşen `core.NativeFocuser` uygular. `Focusable` ayarlandığında Tab öğeye ulaşır; `Focus`, `core.NativeFocusForward`, `NativeFocusBackward` veya `NativeFocusProgrammatic` alır ve kendi denetimlerinden birine odak verip vermediğini bildirir. Odak bileşenin görünümlerinden çıkana kadar öğe `OnFocus` durumunu korur, çıkınca `Blur` çalışır; ilk ve son denetimler odağı `NativeContext.FocusNext` ve `FocusPrevious` ile devreder. Şimdilik macOS yönlendirir.
+
 ### Bir pencerenin tanıtıcısı
 
 `desktop.NativeWindow(cx)`, pencere var olduğunda onun sistem tanıtıcısını verir: macOS'ta bir `NSWindow` ve pencere numarası, Windows'ta bir `HWND`, X11'de bir XID. Wayland, telefonlar ve web'de yoktur.

@@ -107,8 +107,8 @@ func TestWebFocusFollowsTheHostWindow(t *testing.T) {
 		v := &view{surface: s, kind: driver.KindWeb, native: holder}
 		views[web.View()] = v
 		defer delete(views, web.View())
-		s.observeWebFocus()
-		defer func() { s.stopWebFocus() }()
+		s.observeResponder()
+		defer func() { s.stopResponder() }()
 		focus := func(w, responder objc.ID, want *view) {
 			t.Helper()
 			if !objc.Send[bool](w, sel("makeFirstResponder:"), responder) {
@@ -124,7 +124,7 @@ func TestWebFocusFollowsTheHostWindow(t *testing.T) {
 		// Reattaching an embedded surface must stop watching the old window.
 		second.Send(sel("setContentView:"), holder)
 		s.window = second
-		s.observeWebFocus()
+		s.observeResponder()
 		focus(second, web.View(), v)
 		focus(first, first, v)
 		focus(second, second, nil)

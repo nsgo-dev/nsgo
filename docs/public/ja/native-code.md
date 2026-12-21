@@ -38,6 +38,8 @@ core.Native{
 }
 ```
 
+テキストフィールドなど、独自のコントロールがキーボードフォーカスを受け取るコンポーネントは `core.NativeFocuser` を実装します。`Focusable` を設定すると Tab が要素に届き、`Focus` は `core.NativeFocusForward`、`NativeFocusBackward`、`NativeFocusProgrammatic` のいずれかを受け取り、自分のコントロールにフォーカスしたかを返します。フォーカスがコンポーネントのビューを離れるまで要素は `OnFocus` の状態を保ち、離れると `Blur` が呼ばれます。最初と最後のコントロールは `NativeContext.FocusNext` と `FocusPrevious` でフォーカスを渡します。現在は macOS が対応しています。
+
 ### ウィンドウのハンドル
 
 `desktop.NativeWindow(cx)` はウィンドウができるとそのシステムのハンドルを返します。macOS では `NSWindow` とウィンドウ番号、Windows では `HWND`、X11 では XID です。Wayland、スマートフォン、Web にはありません。
