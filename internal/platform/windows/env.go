@@ -250,6 +250,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		Displays:                displays,
 		DisplayID:               displayID,
 		OS:                      driver.OSWindows,
+		AccessibilityDocuments:  true,
 		HasWebView:              true,
 		HasIsolatedWebDataStore: true,
 		WebViewCapabilities: driver.WebViewCapabilities{

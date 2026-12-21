@@ -244,6 +244,8 @@ type Environment struct {
 	CanStartDrag bool
 	// CustomCursor says the platform shows image-based custom cursors (Style.CursorImage): true on macOS, Windows, Linux and the web; false on touch platforms.
 	CustomCursor bool
+	// AccessibilityDocuments says screen readers here read a custom editor's document (ItemViewProps' Document): on macOS, iOS, Windows, Linux and Android.
+	AccessibilityDocuments bool
 	// CanRenderDrawings says ItemRenderDrawing plays a drawing into pixels off the screen here.
 	CanRenderDrawings bool
 	// WideColor says the surface can show colors outside sRGB (such as Display P3).
@@ -627,6 +629,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.CanWatchPointer == other.CanWatchPointer &&
 		e.CanStartDrag == other.CanStartDrag &&
 		e.CustomCursor == other.CustomCursor &&
+		e.AccessibilityDocuments == other.AccessibilityDocuments &&
 		e.CanRenderDrawings == other.CanRenderDrawings &&
 		e.WideColor == other.WideColor &&
 		e.WeakRandom == other.WeakRandom &&

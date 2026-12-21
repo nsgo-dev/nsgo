@@ -497,7 +497,7 @@ func (w *window) makeEditor(v *view, multiline bool) {
 		w.entries[keys] = v
 		gtkWidgetSetName(v.textView, cstr(editorName(v)))
 	} else {
-		v.entry = gtkEntryNew()
+		v.entry = newEntry()
 		gObjectRefSink(v.entry)
 		gSignalConnect(v.entry, "changed", cbEntryChanged, w.handle)
 		gSignalConnect(v.entry, "activate", cbEntryActivate, w.handle)
@@ -517,6 +517,7 @@ func (w *window) makeEditor(v *view, multiline bool) {
 			gSignalConnect(text, "preedit-changed", cbPreedit, w.handle)
 			gSignalConnect(text, "paste-clipboard", cbPasteClipboard, w.handle)
 			w.entries[text] = v
+			trackAccessText(v, v.entry, text)
 		}
 		gtkWidgetSetName(v.entry, cstr(editorName(v)))
 	}
@@ -537,6 +538,7 @@ func (w *window) makeEditor(v *view, multiline bool) {
 // dropEditor unparents and releases v's editor.
 func (w *window) dropEditor(v *view) {
 	w.clearEditorRelations(v)
+	untrackAccessText(v)
 	if w.focus == v {
 		w.focus = nil
 	}

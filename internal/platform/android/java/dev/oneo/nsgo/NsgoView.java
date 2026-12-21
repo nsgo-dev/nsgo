@@ -83,6 +83,7 @@ import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.CaptioningManager;
@@ -2486,9 +2487,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                     | Protocol.CAP_DEVICE_CREDENTIAL
                     | Protocol.CAP_HEADER_SEARCH
                     | (hasPurchases ? Protocol.CAP_PURCHASES : 0));
-            // The sixth capability byte's bits are all taken: a seventh follows. Its bits: Protocol.CAP_FOLDER_WRITE, Protocol.CAP_NOTIFICATION_IMAGE, Protocol.CAP_PAN_SCROLL_HANDOFF, Protocol.CAP_ACTIVE_DESCENDANT, Protocol.CAP_IMAGE_FILE, Protocol.CAP_ALERT_INPUT.
+            // The sixth capability byte's bits are all taken: a seventh follows. Its bits: Protocol.CAP_FOLDER_WRITE, Protocol.CAP_NOTIFICATION_IMAGE, Protocol.CAP_PAN_SCROLL_HANDOFF, Protocol.CAP_ACTIVE_DESCENDANT, Protocol.CAP_IMAGE_FILE, Protocol.CAP_ALERT_INPUT, Protocol.CAP_ACCESSIBILITY_DOCUMENT.
             d.writeByte(Protocol.CAP_FOLDER_WRITE | Protocol.CAP_NOTIFICATION_IMAGE | Protocol.CAP_PAN_SCROLL_HANDOFF | Protocol.CAP_ACTIVE_DESCENDANT
-                    | Protocol.CAP_IMAGE_FILE | Protocol.CAP_ALERT_INPUT);
+                    | Protocol.CAP_IMAGE_FILE | Protocol.CAP_ALERT_INPUT | Protocol.CAP_ACCESSIBILITY_DOCUMENT);
             DynamicColors.write(getContext(), d);
             Protocol.writeString(d, first.shortDatePattern(formatLocale));
         } catch (IOException impossible) {
@@ -8167,6 +8168,15 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             }
 
             @Override
+            public void addExtraDataToAccessibilityNodeInfo(View host, AccessibilityNodeInfo info, String key, android.os.Bundle args) {
+                if (n.field != null && n.document != null && AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY.equals(key)) {
+                    documentLocations(n, info, args);
+                    return;
+                }
+                super.addExtraDataToAccessibilityNodeInfo(host, info, key, args);
+            }
+
+            @Override
             public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
                 String name = actionName(n, action);
                 if (name != null && n.offers(name) && n.has(Protocol.EVENT_ACCESSIBILITY_ACTION)) {
@@ -8763,6 +8773,9 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         int controlCount = in.readInt();
         n.controls = controlCount == 0 ? new int[0] : new int[controlCount];
         for (int i = 0; i < controlCount; i++) n.controls[i] = in.readInt();
+        Accessibility.Document document = Accessibility.Document.read(in);
+        Accessibility.Document previous = n.document;
+        n.document = document;
         if (n.activeDescendant != prevActiveDescendant && n.activeDescendant != 0) {
             batchActiveChanged.add(n);
         }
@@ -8790,6 +8803,13 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         // A group is one stop for TalkBack, which reads its label.
         view.setScreenReaderFocusable(n.accessibleMode == Protocol.ACCESSIBLE_YES);
         describe(n);
+        if (n.field != null && !Accessibility.Document.same(previous, document) && accessibility.isEnabled()) {
+            // The field's own events tell of the few characters it holds; this has TalkBack read the document again.
+            AccessibilityEvent changed = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+            changed.setContentChangeTypes(previous == null || document == null || !previous.text.equals(document.text)
+                    ? AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT : AccessibilityEvent.CONTENT_CHANGE_TYPE_UNDEFINED);
+            n.field.sendAccessibilityEventUnchecked(changed);
+        }
     }
 
     /**
@@ -8952,6 +8972,70 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
             String label = n.actionLabels[i].isEmpty() ? n.actionNames[i] : n.actionLabels[i];
             info.addAction(new AccessibilityNodeInfo.AccessibilityAction(n.actionIDs[i], label));
         }
+        if (n.field != null && n.document != null) describeDocument(n, info);
+    }
+
+    /**
+     * Reports a custom editor's document as its field's text and selection,
+     * in place of the few characters the field holds, and the editor's box
+     * as the field's, which is a point wide.
+     */
+    private void describeDocument(Node n, AccessibilityNodeInfo info) {
+        Accessibility.Document d = n.document;
+        info.setText(d.text);
+        int length = d.text.length();
+        int start = Math.min(Math.max(Math.min(d.start, d.end), 0), length);
+        int end = Math.min(Math.max(Math.max(d.start, d.end), start), length);
+        info.setTextSelection(start, end);
+        if (Build.VERSION.SDK_INT >= 26) {
+            info.setAvailableExtraData(Arrays.asList(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY));
+        }
+        Rect box = documentHost(n);
+        if (box != null) info.setBoundsInScreen(box);
+    }
+
+    /** The screen box of the view that holds a document's field: the editor's. */
+    private Rect documentHost(Node n) {
+        if (!(n.view.getParent() instanceof View)) return null;
+        View host = (View) n.view.getParent();
+        if (!host.isAttachedToWindow()) return null;
+        int[] at = new int[2];
+        host.getLocationOnScreen(at);
+        return new Rect(at[0], at[1], at[0] + host.getWidth(), at[1] + host.getHeight());
+    }
+
+    /**
+     * Answers TalkBack's request for where a document's characters show:
+     * each one's box on the screen where a run of the document places it,
+     * null where none does.
+     */
+    private void documentLocations(Node n, AccessibilityNodeInfo info, android.os.Bundle args) {
+        if (args == null) return;
+        Accessibility.Document d = n.document;
+        int start = args.getInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, -1);
+        int length = args.getInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH, -1);
+        if (start < 0 || length <= 0 || start >= d.text.length()) return;
+        length = Math.min(length, d.text.length() - start);
+        RectF[] boxes = new RectF[length];
+        RectF piece = new RectF();
+        int[] at = new int[2];
+        for (int i = 0; i < length; i++) {
+            int[] pieces = d.pieces(start + i, start + i + 1);
+            RectF box = null;
+            for (int p = 0; p + 2 < pieces.length; p += 3) {
+                Node t = nodes.get(pieces[p]);
+                if (t == null || t.view == null || !t.view.isAttachedToWindow()) continue;
+                if (!(t.view instanceof TextNode) || !((TextNode) t.view).rangeBox(pieces[p + 1], pieces[p + 2], piece)) {
+                    piece.set(0, 0, t.view.getWidth(), t.view.getHeight());
+                }
+                t.view.getLocationOnScreen(at);
+                piece.offset(at[0], at[1]);
+                if (box == null) box = new RectF(piece);
+                else box.union(piece);
+            }
+            boxes[i] = box;
+        }
+        info.getExtras().putParcelableArray(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY, boxes);
     }
 
     /**
@@ -10349,6 +10433,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         boolean panScrollHandoff;
         int[] labelledBy = new int[0];
         int[] controls = new int[0];
+        /** A custom editor's document its field reports, or null (core.Input.AccessibilityDocument). */
+        Accessibility.Document document;
         String label = "", text = "", testID = "";
         String described;
         /** Accessibility beyond the role, label and states, as core.ViewProps has it. */

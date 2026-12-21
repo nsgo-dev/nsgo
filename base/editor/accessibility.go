@@ -6,11 +6,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// readsDocument says whether the platform's screen readers read a sink's document (core.Input.AccessibilityDocument).
-func readsDocument(os core.OS) bool {
-	return os == core.OSMacOS || os == core.OSWindows || os == core.OSIOS
-}
-
 // accessibleDocument is what the sink reports to screen readers: the whole text, the primary selection in UTF-16 units of it, and the rows in view placed on their texts.
 func (e *ed) accessibleDocument() core.AccessibilityDocument {
 	e.textRev.Get()

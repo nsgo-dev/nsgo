@@ -22,7 +22,7 @@ func session(t *testing.T, markdown string) *richeditor.Session {
 }
 
 func desktop() nsgotest.Option {
-	return nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop})
+	return nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, AccessibilityDocuments: true})
 }
 
 func view(s *richeditor.Session, more ...func(*richeditor.View)) func(*core.Scope) core.Node {

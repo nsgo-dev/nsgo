@@ -378,7 +378,7 @@ func (p View) Render(cx *core.Scope) core.Node {
 		touch:     touchState{rev: core.NewSignal(cx, 0)},
 		tableDrag: core.NewSignal(cx, tableDragState{}), blockDrag: core.NewSignal(cx, blockDragState{target: -1}), hovered: core.NewSignal(cx, ""), tableList: core.NewSignalFunc(cx, []*block(nil), slices.Equal[[]*block])}
 	v.looks = core.NewMemoFunc(cx, parseStyles(p), func(a, b *Styles) bool { return false })
-	if os := core.Untracked(cx, cx.Env().OS); os == core.OSMacOS || os == core.OSWindows || os == core.OSIOS {
+	if core.Untracked(cx, cx.Env().ReadsAccessibilityDocuments) {
 		v.access = &spokenDocument{}
 	}
 	v.root = v.newBlock(s.State().Doc, nil)

@@ -664,7 +664,7 @@ func newWindow(opts Options, embedded bool) *window {
 		textGate: newTextWaitGate(),
 
 		actionRefs: map[uintptr]menuRef{},
-		env:        driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop, CanStartDrag: true, CustomCursor: true, HardwareKeyboard: true, Gamepads: true},
+		env:        driver.Environment{OS: driver.OSLinux, Idiom: driver.IdiomDesktop, AccessibilityDocuments: true, CanStartDrag: true, CustomCursor: true, HardwareKeyboard: true, Gamepads: true},
 		components: opts.Components,
 		epoch:      time.Now(),
 		embedded:   embedded,
@@ -2246,12 +2246,16 @@ func (w *window) apply(b *driver.MountBatch) {
 				oldSel := v.viewProps().Selectable
 				oldArea := v.viewProps().SelectionArea
 				oldAcceptsValue := v.viewProps().AcceptsValueDrop
+				oldDocument := v.viewProps().Document
 				if v.viewProps().LabelledBy != it.ViewProps.LabelledBy ||
 					v.viewProps().ActiveDescendant != it.ViewProps.ActiveDescendant ||
 					v.viewProps().Controls != it.ViewProps.Controls {
 					labels = append(labels, v)
 				}
 				v.props = it.ViewProps
+				if oldDocument != v.viewProps().Document {
+					accessDocumentChanged(v, oldDocument)
+				}
 				w.keyframeChanged(v)
 				if v.viewProps().Disabled && w.drop.over == v {
 					w.setDropOver(nil)

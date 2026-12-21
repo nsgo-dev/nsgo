@@ -240,6 +240,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		Displays:                displays(),
 		DisplayID:               w.currentDisplayID(),
 		OS:                      driver.OSLinux,
+		AccessibilityDocuments:  true,
 		DisplayServer:           displayServer(),
 		CanLockPointer:          w.canLockPointer(),
 		CanRenderDrawings:       true,
