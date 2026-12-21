@@ -122,6 +122,7 @@ func newSurface(opts Options) *surface {
 	s.m.anim = s.anim
 	s.m.scene.anim = s.anim
 	s.m.frame = func() { s.frame(time.Time{}) }
+	s.m.clock = s.clock.Elapsed
 	s.env = s.environment()
 	s.size0 = s.size()
 	s.m.packedAtlas = s.device().CanvasAtlas
@@ -258,7 +259,7 @@ func (s *surface) frame(at time.Time) {
 		s.bridge.Call("perf", s.perf.Snapshot().Readings())
 	}
 	// A watched clock keeps the display running while the app is still.
-	if !s.anim.Running() && !s.clock.Watched() {
+	if !s.m.animating() && !s.clock.Watched() {
 		s.bridge.Call("idle")
 	}
 }

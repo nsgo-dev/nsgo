@@ -13,6 +13,7 @@ type measureKey struct {
 	italic bool
 	family string
 	width  driver.Points
+	indent driver.Points
 }
 
 func normalizeMeasureFont(f driver.Font) driver.Font {

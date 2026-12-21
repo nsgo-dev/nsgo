@@ -118,3 +118,23 @@ func TestHarmonyOSLeavesChunkHostNil(t *testing.T) {
 		t.Fatalf("driver.ChunkHost = %T, want nil for unsplit HarmonyOS HAP builds", driver.ChunkHost)
 	}
 }
+
+func TestTextEngineMeasureForwardsIndent(t *testing.T) {
+	var indents []float64
+	bridge := js.Global().Get("Object").New()
+	measureFn := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		indents = append(indents, args[6].Float())
+		return fmt.Sprintf("[%g,%g]", float64(len(args[0].String()))*6+args[6].Float(), 20.0)
+	})
+	defer measureFn.Release()
+	bridge.Set("measure", measureFn)
+	eng := &textEngine{bridge: bridge}
+	plain := eng.measure("abc", driver.TextStyle{}, driver.Auto)
+	indented := eng.measure("abc", driver.TextStyle{Indent: 12}, driver.Auto)
+	if len(indents) != 2 || indents[0] != 0 || indents[1] != 12 {
+		t.Fatalf("indents measured %v, want 0 then 12 in separate cache entries", indents)
+	}
+	if indented.Width != plain.Width+12 {
+		t.Fatalf("indented width %v, plain %v", indented.Width, plain.Width)
+	}
+}
