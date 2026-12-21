@@ -419,8 +419,6 @@ func checkTargetOrder(names, active []string) []int {
 // targets included through all, unavailable SDKs. Failures do not stop the
 // other targets, but cancellation stops starting new ones.
 func checkTargets(ctx context.Context, p *project, target string, jobs int) error {
-	// Target checks, which CI runs, vet with the encoding/json a release links (smallJSON), so code that builds only with json/v2 fails here, not in nsgo build. A host check vets with Go's default, as nsgo test and the go command build, so they share one build cache.
-	ctx = withSmallJSON(ctx)
 	requested := strings.Split(target, ",")
 	names, err := expandTargets(requested)
 	if err != nil {
@@ -904,18 +902,11 @@ func goToolWithTags(ctx context.Context, p *project, env, extra []string, args .
 	args = append(append([]string{args[0]}, tagsArgs(tags)...), args[1:]...)
 	given := env
 	if args[0] == "vet" || args[0] == "fix" {
+		// Mini programs build with the small encoding/json even in development, so their vets do too; the rest vet as the go command builds, with Go's default.
 		if slices.Contains(extra, "nsgominiprogram") {
-			env, err = miniProgramJSONEnv(ctx, p.Dir, env)
-		} else if usesSmallJSON(ctx) {
-			// Include test dependencies and leave package load errors to vet or fix.
-			listArgs := append([]string{"-e", "-test"}, args[1:]...)
-			if args[0] == "fix" {
-				listArgs = slices.DeleteFunc(listArgs, func(a string) bool { return a == "-diff" })
+			if env, err = miniProgramJSONEnv(ctx, p.Dir, env); err != nil {
+				return err
 			}
-			env, err = smallJSON(ctx, p.Dir, env, listArgs...)
-		}
-		if err != nil {
-			return err
 		}
 	}
 	err = goTool(ctx, p.Dir, env, args...)

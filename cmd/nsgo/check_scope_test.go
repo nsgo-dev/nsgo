@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestCheckIndexNarrowsTagVariantsAndOverlays(t *testing.T) {
@@ -173,6 +175,7 @@ func TestCheckIndexFixKeysFollowDependencies(t *testing.T) {
 }
 
 func TestCheckTargetCatchesErrorsInNarrowedTagVariantAndSecondaryFix(t *testing.T) {
+	fullmatrix.Skip(t, "for Windows")
 	if testing.Short() {
 		t.Skip("cross-checks real packages")
 	}
@@ -272,21 +275,6 @@ func TestVetBaseTarget(t *testing.T) {
 	// Standalone tag-variant targets have no base target.
 	if got := vetBaseTarget("tui_macos_arm64", []string{"tui_macos_arm64"}); got != "" {
 		t.Errorf("standalone tui_macos_arm64 base = %q, want empty", got)
-	}
-}
-
-func TestSmallJSONCacheKeys(t *testing.T) {
-	env := []string{"GOOS=darwin", "GOARCH=arm64", "CGO_ENABLED=0"}
-	exact1, all1 := smallJSONCacheKeys("/repo", env, []string{"-e", "-test", "-tags", "nsgotui", "-p", "2", "./..."})
-	exact2, all2 := smallJSONCacheKeys("/repo", env, []string{"-e", "-test", "-tags", "nsgotui", "-p", "4", "./audio/voice", "./camera"})
-	if exact1 == exact2 {
-		t.Fatalf("different package subsets collided: %q", exact1)
-	}
-	if all1 != exact1 {
-		t.Errorf("all1 = %q, want exact1 = %q", all1, exact1)
-	}
-	if all2 != all1 {
-		t.Errorf("subset allKey %q != module allKey %q", all2, all1)
 	}
 }
 

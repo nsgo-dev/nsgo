@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestExpandAllTargets(t *testing.T) {
@@ -170,55 +172,24 @@ func TestLoadExpandsAllTargets(t *testing.T) {
 	}
 }
 
-func TestSmallJSON(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("needs the go command")
-	}
-	const v1 = "package main\n\nimport \"encoding/json\"\n\nfunc main() { json.Marshal(1) }\n"
-	const v2 = "package main\n\nimport \"encoding/json/v2\"\n\nfunc main() { json.Marshal(1) }\n"
-	for _, c := range []struct {
-		name, src string
-		// goenv is the GOEXPERIMENT go env -w set, which smallJSON counts though the process's GOEXPERIMENT is empty.
-		goenv string
-		want  string
+// A release keeps encoding/json/v2 for an app that imports it, or what it imports; the standard library's own imports do not count.
+func TestListedPackagesUseJSONv2(t *testing.T) {
+	for _, tc := range []struct {
+		pkgs []licensePackage
+		want bool
 	}{
-		{"v1", v1, "", "GOEXPERIMENT=nojsonv2"},
-		{"v2", v2, "", ""},
-		{"goenv jsonv2", v1, "jsonv2", ""},
-		{"goenv other", v1, "fieldtrack", "GOEXPERIMENT=fieldtrack,nojsonv2"},
+		{[]licensePackage{{ImportPath: "app", Imports: []string{"encoding/json"}}}, false},
+		{[]licensePackage{{ImportPath: "app", Imports: []string{"encoding/json/v2"}}}, true},
+		{[]licensePackage{{ImportPath: "app/lib", Imports: []string{"encoding/json/jsontext"}}}, true},
+		{[]licensePackage{{ImportPath: "encoding/json", Standard: true, Imports: []string{"encoding/json/v2"}}}, false},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Setenv("GOEXPERIMENT", "")
-			dir := t.TempDir()
-			os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module app\n\ngo 1.26\n"), 0o644)
-			os.WriteFile(filepath.Join(dir, "main.go"), []byte(c.src), 0o644)
-			// Go 1.26 builds encoding/json/v2 only under the jsonv2 experiment, which an app importing it sets, here with go env -w; from Go 1.27 it builds by default and smallJSON finds the import.
-			goenv := c.goenv
-			if c.src == v2 && !jsonv2On(t, dir) {
-				goenv = "jsonv2"
-			}
-			setGoEnv(t, goenv)
-			env, err := smallJSON(t.Context(), dir, []string{"GOOS=js", "GOARCH=wasm"}, ".")
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := ""
-			if e := env[len(env)-1]; strings.HasPrefix(e, "GOEXPERIMENT=") {
-				got = e
-			}
-			if got != c.want {
-				t.Fatalf("env = %v, want GOEXPERIMENT %q", env, c.want)
-			}
-		})
-	}
-	setGoEnv(t, "")
-	t.Setenv("GOEXPERIMENT", "jsonv2")
-	if env, err := smallJSON(t.Context(), t.TempDir(), nil, "."); err != nil || len(env) != 0 {
-		t.Fatalf("with GOEXPERIMENT set, env = %v, %v", env, err)
+		if got := listedPackagesUseJSONv2(tc.pkgs); got != tc.want {
+			t.Errorf("listedPackagesUseJSONv2(%+v) = %t, want %t", tc.pkgs, got, tc.want)
+		}
 	}
 }
 
-func TestVerificationUsesPackagedJSON(t *testing.T) {
+func TestVerificationUsesTheGoCommandsJSON(t *testing.T) {
 	if testing.Short() {
 		t.Skip("vets and tests a real Go module")
 	}
@@ -254,23 +225,19 @@ func TestCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	const diagnostic = ".Err undefined"
-	// A target check vets with the JSON a release links, so it catches the API; a host check and the tests build with Go's default, as the go command does, and share its build cache.
-	if err := check(ctx, p, "web", 0); err == nil || !strings.Contains(err.Error(), diagnostic) {
-		t.Errorf("check web should reject a JSON v2-only API by default: %v", err)
-	}
+	// Checks and tests build as the go command does, with Go's default, and share its build cache.
 	if err := check(ctx, p, "", 0); err != nil {
 		t.Errorf("a host check vetted with the release's JSON: %v", err)
 	}
 	if err := runTests(ctx, p, testOptions{}); err != nil {
 		t.Errorf("headless test built with the release's JSON: %v", err)
 	}
-
-	t.Setenv("GOEXPERIMENT", "jsonv2")
+	fullmatrix.Skip(t, "the web and mini programs")
 	if err := check(ctx, p, "web", 0); err != nil {
-		t.Errorf("check ignored explicit GOEXPERIMENT=jsonv2: %v", err)
+		t.Errorf("a web check vetted with the release's JSON: %v", err)
 	}
-	if err := check(ctx, p, "miniprogram_wechat", 0); err == nil || !strings.Contains(err.Error(), diagnostic) {
+	// Mini programs build with the small encoding/json even in development.
+	if err := check(ctx, p, "miniprogram_wechat", 0); err == nil || !strings.Contains(err.Error(), ".Err undefined") {
 		t.Errorf("check should reject JSON v2-only APIs in mini programs: %v", err)
 	}
 }
@@ -319,18 +286,6 @@ func setGoEnv(t *testing.T, experiment string) {
 		t.Fatal(err)
 	}
 	t.Setenv("GOENV", file)
-}
-
-// jsonv2On reports whether the go command that builds the module in dir has the jsonv2 experiment on with no GOEXPERIMENT set.
-func jsonv2On(t *testing.T, dir string) bool {
-	setGoEnv(t, "")
-	cmd := exec.CommandContext(t.Context(), "go", "list", "-f", `{{join context.ToolTags " "}}`, "encoding/json")
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("go list: %v", err)
-	}
-	return slices.Contains(strings.Fields(string(out)), "goexperiment.jsonv2")
 }
 
 func TestBuildJobs(t *testing.T) {
@@ -393,6 +348,7 @@ func TestGoBuildCommandUsesBuildParallel(t *testing.T) {
 
 // The companion is a console program, which the shell waits for and whose streams and exit code it keeps; the app stays a GUI one.
 func TestBuildWindowsCommand(t *testing.T) {
+	fullmatrix.Skip(t, "for Windows")
 	t.Parallel()
 	dir := t.TempDir()
 	p := &project{Name: "tool"}

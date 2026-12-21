@@ -1,6 +1,6 @@
 ### Changed
 
-- Use encoding/json's smaller implementation only in release builds, so tests share Go's build cache. (#5304)
+- Use encoding/json's smaller implementation only in release builds, so tests and checks share Go's build cache. (#5304)
 
 ### Fixed
 
