@@ -551,7 +551,7 @@ func TestDeleteWithoutLayoutAnimationAndNonEligibleViewsEmitImmediateDelete(t *t
 	}
 	tr.setRootNode(1)
 	tr.setNodeFrame(root, rectBounds(0, 0, 200, 200), nil, t0)
-	hidden.style.Hidden = true
+	hidden.ownStyle().Hidden = true
 	culled.culled = true
 	tr.setNodeFrame(zero, rectBounds(0, 0, 0, 0), nil, t0)
 	tr.flushNodeLooks(t0)

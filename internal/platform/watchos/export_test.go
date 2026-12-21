@@ -12,7 +12,7 @@ func AnimatedForTest(testID string) (driver.AnimatedValues, bool) {
 	)
 	onMainSync(func() {
 		for _, vw := range s.views {
-			if vw != nil && !vw.deleted && vw.props.TestID == testID && vw.animated != nil {
+			if vw != nil && !vw.deleted && vw.viewProps().TestID == testID && vw.animated != nil {
 				v, ok = *vw.animated, true
 				return
 			}
@@ -54,7 +54,7 @@ func SendTextForTest(testID, text string, submit bool) bool {
 	scriptedOnMain(func() {
 		for _, vw := range s.views {
 			v := viewOf(vw)
-			if v != nil && !v.deleted && v.props.TestID == testID && v.field != nil {
+			if v != nil && !v.deleted && v.viewProps().TestID == testID && v.field != nil {
 				found = true
 				kind := textChanged
 				if submit {
@@ -89,7 +89,7 @@ func SymbolForTest(testID string) (driver.SymbolConfig, bool) {
 	)
 	onMainSync(func() {
 		for _, n := range s.views {
-			if v := viewOf(n); v != nil && !v.deleted && v.props.TestID == testID && v.symbol != nil {
+			if v := viewOf(n); v != nil && !v.deleted && v.viewProps().TestID == testID && v.symbol != nil {
 				c, ok = *v.symbol, true
 				return
 			}

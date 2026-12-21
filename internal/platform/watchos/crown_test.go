@@ -14,9 +14,9 @@ func makeCrownNode(id driver.NodeID, kind driver.ViewKind, parent *watchNode, fr
 		kind:   kind,
 		parent: parent,
 		frame:  frame,
-		style:  driver.DefaultViewStyle,
+		style:  &driver.DefaultViewStyle,
 		events: events,
-		props:  props,
+		props:  &props,
 	}
 	if parent != nil {
 		parent.children = append(parent.children, n)
@@ -109,11 +109,11 @@ func TestCrownTargetResolutionAndPriority(t *testing.T) {
 		t.Fatalf("PointerEventsNone view took crown: (%v, %v)", got, kind)
 	}
 	modalPan.props.PointerEvents = driver.PointerEventsAuto
-	modalPan.style.Hidden = true
+	modalPan.ownStyle().Hidden = true
 	if got, kind := resolveCrownTarget(root, nil, modalPan.id, nil); got != nil || kind != crownNone {
 		t.Fatalf("hidden view took crown: (%v, %v)", got, kind)
 	}
-	modalPan.style.Hidden = false
+	modalPan.ownStyle().Hidden = false
 	modalPan.culled = true
 	if got, kind := resolveCrownTarget(root, nil, modalPan.id, nil); got != nil || kind != crownNone {
 		t.Fatalf("culled view took crown: (%v, %v)", got, kind)
