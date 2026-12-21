@@ -304,6 +304,18 @@ func TestSignUpdates(t *testing.T) {
 	t.Setenv("NSGO_UPDATES_KEY", "")
 	run("NSGO_UPDATES_KEY", "-o", out, "-version", "1.0.0", "linux_x64="+filepath.Join(dir, "app.deb"))
 	t.Setenv("NSGO_UPDATES_KEY", ed.String())
+	commands := filepath.Join(dir, "commands.yaml")
+	run("requires a desktop target", "-o", commands, "-version", "1.0.0", "android_arm64:binary="+filepath.Join(dir, "app.deb"))
+	run("", "-o", commands, "-version", "1.0.0", "-app", "dev.example.helper", "linux_x64:binary="+filepath.Join(dir, "app.deb"), "windows_x64:binary="+filepath.Join(dir, "App Portable.exe"), "macos_arm64:binary="+filepath.Join(dir, "sub", "app.dmg"))
+	signed := readRelease(t, commands)
+	if err := signed.Verify(ed.Public()); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"linux_x64", "windows_x64", "macos_arm64"} {
+		if pkgs := signed.Targets[target]; len(pkgs) != 1 || pkgs[0].Kind != updatemanifest.Binary {
+			t.Fatalf("%s: %v", target, pkgs)
+		}
+	}
 	run("-version", "-o", out, "linux_x64="+filepath.Join(dir, "app.deb"))
 	run("give the package's kind", "-o", out, "-version", "1.0.0", "linux_x64="+filepath.Join(dir, "notes.md"))
 	run("does not install on linux", "-o", out, "-version", "1.0.0", "linux_x64:dmg="+filepath.Join(dir, "app.deb"))

@@ -163,6 +163,15 @@ func transient(err error) bool {
 
 // Download streams an update package over HTTPS (rejecting HTTPS-to-HTTP redirects) to a partial file in dir from each of its sources in turn (update.Sources, else update.Download), until one serves it. A source that fails, answers with an error or stalls for SourceStall leaves what it sent for the next to resume with HTTP Range, and a source resumes its own bytes with If-Range too; the final SHA-256 decides, so a mismatch discards the file and starts again from the same source. A round over the sources that failed transiently is retried Retries times, waiting RetryWait and twice as long each time, resuming what the partial file holds, until Quiet passes without a byte. When the installed copy is an earlier version's package (PatchBase) that one of update.Patches makes the new one from, it downloads that patch instead and applies it, falling back to the whole package on any failure. It verifies size, SHA-256 and any platform package metadata directly from the staged file before atomically renaming it to an unpredictable filename in dir. Unverified, rejected, or empty files are removed; non-empty partial files from interrupted transfers are retained in caller-supplied directories so retries resume instead of starting from zero.
 func Download(ctx context.Context, update driver.Update, dir string, progress func(driver.UpdateDownloadProgress)) (string, error) {
+	return download(ctx, update, dir, progress, true)
+}
+
+// DownloadBinary checks the signed length and digest of a standalone executable. It neither interprets it as an installer nor registers it for installation.
+func DownloadBinary(ctx context.Context, update driver.Update, dir string) (string, error) {
+	return download(ctx, update, dir, nil, false)
+}
+
+func download(ctx context.Context, update driver.Update, dir string, progress func(driver.UpdateDownloadProgress), installer bool) (string, error) {
 	if update.Version == "" || update.Download == "" {
 		return "", errors.New("updater: update has no downloadable package")
 	}
@@ -199,7 +208,9 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 		pb, _, _ := partPaths(dir, patchUpdate)
 		keep = append(keep, pb)
 	}
-	pruneOtherParts(dir, keep...)
+	if installer {
+		pruneOtherParts(dir, keep...)
+	}
 
 	report := func(loaded, total int64) {
 		if total <= 0 {
@@ -223,14 +234,14 @@ func Download(ctx context.Context, update driver.Update, dir string, progress fu
 		logging.Warnf("nsgo: updates: the patch from the installed copy failed, downloading the whole package: %v", err)
 	}
 
-	verified, err := fetch(ctx, update, urls, dir, partName, metaName, true, report)
+	verified, err := fetch(ctx, update, urls, dir, partName, metaName, installer, report)
 	if err != nil {
 		if createdTempDir || readPartSize(partName) == 0 {
 			removePart(partName, metaName)
 		}
 		return "", err
 	}
-	dst, err := commitVerified(dir, urls[0].Path, partName, metaName, verified)
+	dst, err := commitVerified(dir, urls[0].Path, partName, metaName, verified, installer)
 	if err != nil {
 		removePart(partName, metaName)
 		return "", err
@@ -429,7 +440,7 @@ func downloadPatched(ctx context.Context, update, patch driver.Update, basePath,
 		_ = os.Remove(outName)
 		return "", err
 	}
-	dst, err := commitVerified(dir, urlPath, outName, "", verified)
+	dst, err := commitVerified(dir, urlPath, outName, "", verified, true)
 	if err != nil {
 		_ = os.Remove(outName)
 		return "", err
@@ -502,7 +513,7 @@ func stallGuard(ctx context.Context, minBytes int64, report imageload.Progress) 
 	return ctx, guarded, func() { timer.Stop(); cancel(nil) }
 }
 
-func commitVerified(dir, urlPath, partName, metaName string, verified Verified) (string, error) {
+func commitVerified(dir, urlPath, partName, metaName string, verified Verified, installer bool) (string, error) {
 	dst, err := unpredictableStagedPath(dir, urlPath)
 	if err != nil {
 		return "", err
@@ -511,7 +522,9 @@ func commitVerified(dir, urlPath, partName, metaName string, verified Verified) 
 		return "", fmt.Errorf("updater: commit download: %w", err)
 	}
 	_ = os.Remove(metaName)
-	recordVerified(dst, verified)
+	if installer {
+		recordVerified(dst, verified)
+	}
 	return dst, nil
 }
 

@@ -102,6 +102,14 @@ nsgo sign updates -o dist/nsgo-update.yaml -app dev.example.hello -version 1.2.0
 - `NSGO_UPDATES_KEY` may hold several secret keys separated by spaces, and each signs. Running the command again with another key adds its signature, for rotating keys or moving to a hybrid one.
 - `-app` names the app's `id`, which `nsgo build` writes on its own: the app refuses a manifest naming another app, so one key can sign several apps' releases. Manifests of different apps neither merge nor join one feed.
 
+For an executable your desktop app manages, sign a separate manifest with a distinct component ID. Give the kind explicitly, even for a Windows executable.
+
+```sh
+nsgo sign updates -o helper.yaml -app dev.example.helper -version 1.2.0 macos_arm64:binary=helper-mac linux_x64:binary=helper-linux windows_x64:binary=helper.exe
+```
+
+Fetch the manifest from a trusted HTTPS location. In `github.com/nsgo-dev/nsgo/updater/component`, set `Request.App`, `Version` and `Target` to the exact component, release and platform you expect, and `ManifestURL` to that location. Call `request.Verify(data, key)` with a trusted `updatekey.PublicKey`, then `binary.Download(ctx, dir)` with a private component directory. The returned file has passed size and SHA-256 checks. Your app sets permissions, tests compatibility, switches executables and handles rollback. This leaves the desktop installer alone.
+
 ### Feeds of several release channels
 
 Release channels are building blocks: NSGo names none but the default stream and does not decide where they are hosted. `nsgo sign feed` merges release manifests into one signed feed that lists each channel's newest release, so you can keep one feed for every channel, or one per channel, on any host:
