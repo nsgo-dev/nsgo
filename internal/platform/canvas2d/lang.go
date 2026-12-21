@@ -1,0 +1,89 @@
+//go:build js && wasm
+
+package canvas2d
+
+import "syscall/js"
+
+// How a context's text takes a language.
+const (
+	langUndetected = iota
+	langContext    // CanvasRenderingContext2D.lang
+	langAttribute  // the lang attribute of the <canvas> the context draws into
+	langNone       // a worker's OffscreenCanvas without lang, or a mini program's canvas
+)
+
+// Lang gives the text a 2D context draws and measures a language, the BCP 47 tag of driver.Font.Language that picks the glyph forms of characters several languages share, such as Han (#5223). It sets the context's lang where the browser has it, and otherwise the lang attribute of the <canvas> the context draws into, against which browsers resolve its font; a worker's OffscreenCanvas has no element, so there only the context's lang applies. It remembers what it last set, so text of one language touches neither the context nor the page again. The zero Lang is ready for a new context.
+type Lang struct {
+	way int
+	// lang is the language the context or its canvas holds, "" for the page's own; known is false until it is read, and after a restore, which may bring back the context's earlier one.
+	lang  string
+	known bool
+}
+
+// Set gives ctx's text language, "" for the page's own, and reports whether it changed what the context or its canvas held.
+func (l *Lang) Set(ctx js.Value, language string) bool {
+	if l.way == langUndetected {
+		l.way = langNone
+		if ctx.Get("lang").Type() == js.TypeString {
+			l.way = langContext
+		} else if c := ctx.Get("canvas"); c.Truthy() && c.Get("setAttribute").Type() == js.TypeFunction {
+			l.way = langAttribute
+		}
+	}
+	switch l.way {
+	case langContext:
+		if !l.known {
+			l.lang, l.known = ctx.Get("lang").String(), true
+			if l.lang == "inherit" {
+				l.lang = ""
+			}
+		}
+		if l.lang == language {
+			return false
+		}
+		if language == "" {
+			ctx.Set("lang", "inherit")
+		} else {
+			ctx.Set("lang", language)
+		}
+	case langAttribute:
+		c := ctx.Get("canvas")
+		if !l.known {
+			l.lang, l.known = "", true
+			if a := c.Call("getAttribute", "lang"); a.Type() == js.TypeString {
+				l.lang = a.String()
+			}
+		}
+		if l.lang == language {
+			return false
+		}
+		if language == "" {
+			c.Call("removeAttribute", "lang")
+		} else {
+			c.Call("setAttribute", "lang", language)
+		}
+	default:
+		return false
+	}
+	l.lang = language
+	return true
+}
+
+// Font sets ctx's font after Set, given what Set reported. A browser resolves a font against its canvas's lang attribute only as the font is set, and skips setting the font it already holds, so after the attribute changed another font goes first.
+func (l *Lang) Font(ctx js.Value, font string, changed bool) {
+	if changed && l.way == langAttribute {
+		other := "10px sans-serif"
+		if font == other {
+			other = "10px serif"
+		}
+		ctx.Set("font", other)
+	}
+	ctx.Set("font", font)
+}
+
+// Restored tells l that ctx.restore ran: the context's lang is part of the state it brings back, its canvas's attribute is not.
+func (l *Lang) Restored() {
+	if l.way == langContext {
+		l.known = false
+	}
+}

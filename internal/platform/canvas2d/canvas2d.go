@@ -69,6 +69,8 @@ type Player struct {
 	tintSource, tintCanvas js.Value
 	tintColor              driver.Color
 	tintColorSpace         driver.ImageColorSpace
+	// lang is the language the text ops gave the context.
+	lang Lang
 }
 
 // NewPlayer returns a player into ctx, whose canvas has ratio pixels per
@@ -91,6 +93,7 @@ func (p *Player) Play(op *driver.DrawOp) {
 		p.widths = append(p.widths, p.width)
 	case driver.DrawRestore:
 		ctx.Call("restore")
+		p.lang.Restored()
 		if n := len(p.saved); n >= 2 {
 			p.fill, p.stroke = p.saved[n-2], p.saved[n-1]
 			p.saved = p.saved[:n-2]
@@ -192,11 +195,11 @@ func (p *Player) Play(op *driver.DrawOp) {
 		ctx.Set("shadowOffsetY", f(op.Y)*p.Ratio)
 		ctx.Set("shadowBlur", f(op.R)*p.Ratio)
 	case driver.DrawFillText:
-		ctx.Set("font", p.Font(op.Font))
+		p.textFont(op.Font)
 		x, y := f(op.X+op.X1), f(op.Y+op.Y1)
 		p.paint(p.fill, func() { drawText(ctx, "fillText", op, x, y) }, false)
 	case driver.DrawStrokeText:
-		ctx.Set("font", p.Font(op.Font))
+		p.textFont(op.Font)
 		x, y := f(op.X+op.X1), f(op.Y+op.Y1)
 		p.paint(p.stroke, func() { drawText(ctx, "strokeText", op, x, y) }, true)
 	case driver.DrawClear:
@@ -222,6 +225,11 @@ func (p *Player) Play(op *driver.DrawOp) {
 	case driver.DrawShader:
 		p.shaded(op)
 	}
+}
+
+// textFont gives the context fnt's language, then its font, which the text the op draws and measures takes.
+func (p *Player) textFont(fnt driver.Font) {
+	p.lang.Font(p.Ctx, p.Font(fnt), p.lang.Set(p.Ctx, fnt.Language))
 }
 
 // shaded runs op through its program with Shade, reporting whether it
