@@ -196,6 +196,8 @@ func TestZStackOverlaySizingAlignmentAndHitTest(t *testing.T) {
 }
 
 func TestFormatReactivityFastPathsAndEdgeCases(t *testing.T) {
+	type quantity func() uint32
+	var missing quantity
 	var name *Signal[string]
 	var count *Signal[int]
 	var big *Signal[int64]
@@ -248,6 +250,8 @@ func TestFormatReactivityFastPathsAndEdgeCases(t *testing.T) {
 			Text{TestID: "f-int-memo", ContentFunc: Format("Double: %d", doubled)},
 			Text{TestID: "f-int-linked", ContentFunc: Format("%d", linkedInt)},
 			Text{TestID: "f-int-fn", ContentFunc: Format("Fn: %d", func() int { return count.Get() + 1 })},
+			Text{TestID: "f-uint32", ContentFunc: Format("%d", func() uint32 { return uint32(count.Get()) })},
+			Text{TestID: "f-named", ContentFunc: Format("%d/%d", quantity(func() uint32 { return uint32(count.Get()) }), missing)},
 			Text{TestID: "f-int64", ContentFunc: Format("Big: %d", big)},
 			Text{TestID: "f-int64-memo", ContentFunc: Format("BigM: %d", bigMemo)},
 			Text{TestID: "f-int64-linked", ContentFunc: Format("BigL: %d", linkedInt64)},
@@ -302,6 +306,8 @@ func TestFormatReactivityFastPathsAndEdgeCases(t *testing.T) {
 	wantText("f-int-memo", "Double: 6")
 	wantText("f-int-linked", "30")
 	wantText("f-int-fn", "Fn: 4")
+	wantText("f-uint32", "3")
+	wantText("f-named", "3/0")
 	wantText("f-int64", "Big: 1000")
 	wantText("f-int64-memo", "BigM: 1001")
 	wantText("f-int64-linked", "BigL: 2000")
@@ -346,6 +352,8 @@ func TestFormatReactivityFastPathsAndEdgeCases(t *testing.T) {
 	wantText("f-int-memo", "Double: 14")
 	wantText("f-int-linked", "70")
 	wantText("f-int-fn", "Fn: 8")
+	wantText("f-uint32", "7")
+	wantText("f-named", "7/0")
 	wantText("f-int64", "Big: 2500")
 	wantText("f-int64-memo", "BigM: 2501")
 	wantText("f-int64-linked", "BigL: 5000")

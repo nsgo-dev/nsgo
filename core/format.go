@@ -2,19 +2,14 @@ package core
 
 import (
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 )
 
-// Format returns a reactive string formatter with fmt.Sprintf semantics,
-// automatically subscribing to any *Signal[T], *Memo[T], *LinkedSignal[T], or
-// zero-argument getter function in args. Use it with any *Func string field
-// such as Text.ContentFunc, ui.Button.TextFunc, ui.Badge.TextFunc, or
-// View.LabelFunc.
+// Format returns a reactive string formatter with fmt.Sprintf semantics, subscribing to any *Signal[T], *Memo[T], *LinkedSignal[T], or zero-argument function returning one value. Use it with string fields such as Text.ContentFunc, ui.Button.TextFunc, ui.Badge.TextFunc, or View.LabelFunc.
 //
-// When no argument is reactive, the string is formatted once and the returned
-// closure always returns the precomputed result. Single-argument %d, %.2f, and
-// %s formats use allocation-lean fast paths without reflection or fmt.Sprintf.
+// When no argument is reactive, the string is formatted once. Common numeric and string getters have fast paths for %d, %.2f, and %s without reflection or fmt.Sprintf.
 func Format(format string, args ...any) func() string {
 	if len(args) == 0 {
 		s := format
@@ -308,6 +303,13 @@ func bindFormatArg(a any) (get func() any, staticVal any, replaceStatic bool) {
 			return nil, nil, true
 		}
 		return v, nil, false
+	}
+	// Named functions and getters returning other types use the same nil and subscription semantics.
+	if fn := reflect.ValueOf(a); fn.Kind() == reflect.Func && fn.Type().NumIn() == 0 && fn.Type().NumOut() == 1 {
+		if fn.IsNil() {
+			return nil, reflect.Zero(fn.Type().Out(0)).Interface(), true
+		}
+		return func() any { return fn.Call(nil)[0].Interface() }, nil, false
 	}
 	return nil, nil, false
 }
