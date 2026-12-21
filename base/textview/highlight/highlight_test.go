@@ -75,8 +75,9 @@ func TestNewLexesUnmeasuredLanguagesOffTheEngine(t *testing.T) {
 }
 
 func TestNewUsesThemeSyntaxColors(t *testing.T) {
-	// Pre-warm go lexer so highlighting runs synchronously.
-	tokensEntry("go", "func f() {}")
+	// Cache the exact block so the first render is independent of measured lexer speed.
+	const code = "// hi\nfunc f() {}"
+	tokensEntry("go", code)
 	custom, err := core.ParseTheme([]byte(`{ "cssVars": {
 		"light": { "syntax": {
 			"keyword": { "color": "#d73a49", "font_weight": 600 },
@@ -96,7 +97,7 @@ func TestNewUsesThemeSyntaxColors(t *testing.T) {
 		cx.SetTheme(custom)
 		h := New(cx)
 		return textview.TextView{
-			Markdown: "```go\n// hi\nfunc f() {}\n```",
+			Markdown: "```go\n" + code + "\n```",
 			Highlighter: func(c textview.CodeBlock) []textview.Highlight {
 				last = h(c)
 				return last
@@ -104,7 +105,6 @@ func TestNewUsesThemeSyntaxColors(t *testing.T) {
 		}
 	})
 	styleFor := func(substr string) (core.Style, bool) {
-		code := "// hi\nfunc f() {}"
 		for _, hl := range last {
 			if hl.End <= len(code) && code[hl.Start:hl.End] == substr {
 				return hl.Style, true
