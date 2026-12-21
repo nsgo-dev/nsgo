@@ -1571,33 +1571,3 @@ func GamepadWndProc(fn func(uintptr, uint32, uintptr, uintptr) uintptr) uintptr 
 	gamepadWndProcFn = fn
 	return syscall.NewCallback(gamepadWndProc)
 }
-
-func NativeExtLog(fn func(uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
-	nativeExtLogFn = fn
-	return syscall.NewCallback(nativeExtLog)
-}
-
-func NativeExtPostEngine(fn func(uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
-	nativeExtPostEngineFn = fn
-	return syscall.NewCallback(nativeExtPostEngine)
-}
-
-func NativeExtCancelTask(fn func(uintptr, uintptr) uintptr) uintptr {
-	nativeExtCancelTaskFn = fn
-	return syscall.NewCallback(nativeExtCancelTask)
-}
-
-func NativeExtInvokeHost(fn func(uintptr, uintptr) uintptr) uintptr {
-	nativeExtInvokeHostFn = fn
-	return syscall.NewCallback(nativeExtInvokeHost)
-}
-
-func NativeExtCreateResource(fn func(uintptr, uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
-	nativeExtCreateResourceFn = fn
-	return syscall.NewCallback(nativeExtCreateResource)
-}
-
-func NativeExtReleaseHandle(fn func(uintptr, uintptr) uintptr) uintptr {
-	nativeExtReleaseHandleFn = fn
-	return syscall.NewCallback(nativeExtReleaseHandle)
-}

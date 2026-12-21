@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"syscall"
 
-	"github.com/nsgo-dev/nsgo/internal/platform/windows/ffi"
+	"github.com/nsgo-dev/nsgo/nativeext/internal/ffi"
 )
 
 // Supported reports whether the current build target supports loading

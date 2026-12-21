@@ -1961,39 +1961,3 @@ var gamepadWndProcFn func(uintptr, uint32, uintptr, uintptr) uintptr
 func gamepadWndProc(hwnd uintptr, msg uintptr, wParam uintptr, lParam uintptr) uintptr {
 	return gamepadWndProcFn(hwnd, uint32(msg), wParam, lParam)
 }
-
-var nativeExtLogFn func(uintptr, uintptr, uintptr, uintptr) uintptr
-
-func nativeExtLog(host uintptr, level uintptr, msg uintptr, n uintptr) uintptr {
-	return nativeExtLogFn(host, level, msg, n)
-}
-
-var nativeExtPostEngineFn func(uintptr, uintptr, uintptr, uintptr) uintptr
-
-func nativeExtPostEngine(host uintptr, task uintptr, data uintptr, outID uintptr) uintptr {
-	return nativeExtPostEngineFn(host, task, data, outID)
-}
-
-var nativeExtCancelTaskFn func(uintptr, uintptr) uintptr
-
-func nativeExtCancelTask(host uintptr, id uintptr) uintptr {
-	return nativeExtCancelTaskFn(host, id)
-}
-
-var nativeExtInvokeHostFn func(uintptr, uintptr) uintptr
-
-func nativeExtInvokeHost(host uintptr, request uintptr) uintptr {
-	return nativeExtInvokeHostFn(host, request)
-}
-
-var nativeExtCreateResourceFn func(uintptr, uintptr, uintptr, uintptr, uintptr) uintptr
-
-func nativeExtCreateResource(host uintptr, kind uintptr, release uintptr, data uintptr, outHandle uintptr) uintptr {
-	return nativeExtCreateResourceFn(host, kind, release, data, outHandle)
-}
-
-var nativeExtReleaseHandleFn func(uintptr, uintptr) uintptr
-
-func nativeExtReleaseHandle(host uintptr, handle uintptr) uintptr {
-	return nativeExtReleaseHandleFn(host, handle)
-}

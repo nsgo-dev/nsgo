@@ -57,7 +57,9 @@ var layers = []struct {
 	// Cloud storage reaches Apple's Foundation/iCloud APIs through apple/ffi and objcblock, Android's Play Games runtime bridge through internal/driver, and nsgotest's isolated in-memory store through core.Scope.CloudStore.
 	{"cloud", []string{"core", "internal/driver", "internal/platform/apple/ffi", "internal/platform/objcblock"}},
 	// Desktop in-process native extensions load versioned C-ABI shared libraries, calling them and taking their calls through each platform's ffi package, scheduling host callbacks on core.Scope.
-	{"nativeext", []string{"core", "internal/platform/apple/ffi", "internal/platform/linux/ffi", "internal/platform/windows/ffi"}},
+	// An extension's calls and the host entries it calls back go through nativeext's own c0 declarations, as nativeext stays clear of the backends.
+	{"nativeext/internal/ffi", nil},
+	{"nativeext", []string{"core", "nativeext/internal/ffi"}},
 	{"internal/mimeinfo", nil},
 	// Decoder-only Brotli subset for WOFF2 fonts, using the standard library alone so runtime packages never import net/http through upstream brotli.
 	{"internal/brotli", nil},
@@ -244,7 +246,7 @@ var owned = map[string][]string{
 	// c0's runtime is an ffi package's alone, where its declarations live:
 	// a platform's, or a sibling's whose importer may not import the
 	// platform's (docs/architecture/pure-go-ffi.md, c0 bindings).
-	"ekesti.dev/c0": {"base/terminal/internal/vt/ffi", "internal/filelock/ffi", "internal/platform/apple/ffi", "internal/platform/linux/ffi", "internal/platform/windows/ffi"},
+	"ekesti.dev/c0": {"base/terminal/internal/vt/ffi", "internal/filelock/ffi", "internal/platform/apple/ffi", "internal/platform/linux/ffi", "internal/platform/windows/ffi", "nativeext/internal/ffi"},
 }
 
 // portable lists the packages that build unchanged for every target: no

@@ -2,11 +2,6 @@
 
 package nativeext
 
-import "github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
+import "github.com/nsgo-dev/nsgo/nativeext/internal/ffi"
 
-func currentThreadID() uint64 {
-	if !ffi.LoadSystem() {
-		return 0
-	}
-	return uint64(ffi.PthreadSelf())
-}
+func currentThreadID() uint64 { return uint64(ffi.PthreadSelf()) }

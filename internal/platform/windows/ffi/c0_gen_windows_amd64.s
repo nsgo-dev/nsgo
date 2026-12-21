@@ -1882,42 +1882,6 @@ TEXT  _c0_cb_gamepadWndProcCB<>(SB), NOSPLIT|NOFRAME, $0
 	MOVQ ·_c0_wincb_gamepadWndProcCB_go(SB), AX
 	JMP  AX
 
-GLOBL ·_c0_cb_nativeExtLogCB_abi0(SB), NOPTR|RODATA, $8
-DATA  ·_c0_cb_nativeExtLogCB_abi0(SB)/8, $_c0_cb_nativeExtLogCB<>(SB)
-TEXT  _c0_cb_nativeExtLogCB<>(SB), NOSPLIT|NOFRAME, $0
-	MOVQ ·_c0_wincb_nativeExtLogCB_go(SB), AX
-	JMP  AX
-
-GLOBL ·_c0_cb_nativeExtPostEngineCB_abi0(SB), NOPTR|RODATA, $8
-DATA  ·_c0_cb_nativeExtPostEngineCB_abi0(SB)/8, $_c0_cb_nativeExtPostEngineCB<>(SB)
-TEXT  _c0_cb_nativeExtPostEngineCB<>(SB), NOSPLIT|NOFRAME, $0
-	MOVQ ·_c0_wincb_nativeExtPostEngineCB_go(SB), AX
-	JMP  AX
-
-GLOBL ·_c0_cb_nativeExtCancelTaskCB_abi0(SB), NOPTR|RODATA, $8
-DATA  ·_c0_cb_nativeExtCancelTaskCB_abi0(SB)/8, $_c0_cb_nativeExtCancelTaskCB<>(SB)
-TEXT  _c0_cb_nativeExtCancelTaskCB<>(SB), NOSPLIT|NOFRAME, $0
-	MOVQ ·_c0_wincb_nativeExtCancelTaskCB_go(SB), AX
-	JMP  AX
-
-GLOBL ·_c0_cb_nativeExtInvokeHostCB_abi0(SB), NOPTR|RODATA, $8
-DATA  ·_c0_cb_nativeExtInvokeHostCB_abi0(SB)/8, $_c0_cb_nativeExtInvokeHostCB<>(SB)
-TEXT  _c0_cb_nativeExtInvokeHostCB<>(SB), NOSPLIT|NOFRAME, $0
-	MOVQ ·_c0_wincb_nativeExtInvokeHostCB_go(SB), AX
-	JMP  AX
-
-GLOBL ·_c0_cb_nativeExtCreateResourceCB_abi0(SB), NOPTR|RODATA, $8
-DATA  ·_c0_cb_nativeExtCreateResourceCB_abi0(SB)/8, $_c0_cb_nativeExtCreateResourceCB<>(SB)
-TEXT  _c0_cb_nativeExtCreateResourceCB<>(SB), NOSPLIT|NOFRAME, $0
-	MOVQ ·_c0_wincb_nativeExtCreateResourceCB_go(SB), AX
-	JMP  AX
-
-GLOBL ·_c0_cb_nativeExtReleaseHandleCB_abi0(SB), NOPTR|RODATA, $8
-DATA  ·_c0_cb_nativeExtReleaseHandleCB_abi0(SB)/8, $_c0_cb_nativeExtReleaseHandleCB<>(SB)
-TEXT  _c0_cb_nativeExtReleaseHandleCB<>(SB), NOSPLIT|NOFRAME, $0
-	MOVQ ·_c0_wincb_nativeExtReleaseHandleCB_go(SB), AX
-	JMP  AX
-
 GLOBL ·_c0_cb_monoTransformSetOutputBoundsCB_abi0(SB), NOPTR|RODATA, $8
 DATA  ·_c0_cb_monoTransformSetOutputBoundsCB_abi0(SB)/8, $_c0_cb_monoTransformSetOutputBoundsCB<>(SB)
 TEXT  _c0_cb_monoTransformSetOutputBoundsCB<>(SB), NOSPLIT|NOFRAME, $0

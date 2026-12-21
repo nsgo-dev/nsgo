@@ -142,8 +142,9 @@ func TestBackendSDKBoundaryDecoupledFromNativeExt(t *testing.T) {
 					t.Errorf("nativeext/%s imports backend/protocol package %q; nativeext must stay strictly separate from the Backend SDK boundary", name, imp)
 				}
 			}
-			if strings.HasPrefix(imp, modulePrefix) && imp != modulePrefix+"core" {
-				t.Errorf("nativeext/%s imports unexpected module package %q; expected only core", name, imp)
+			// nativeext/internal/ffi holds nativeext's own c0 declarations.
+			if strings.HasPrefix(imp, modulePrefix) && imp != modulePrefix+"core" && imp != modulePrefix+"nativeext/internal/ffi" {
+				t.Errorf("nativeext/%s imports unexpected module package %q; expected only core and nativeext/internal/ffi", name, imp)
 			}
 		}
 	}
