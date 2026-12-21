@@ -134,6 +134,11 @@ func clickPressedCallback(gesture uintptr, n int32, x, y float64, data uintptr) 
 		return
 	}
 	if p != nil {
+		// Claim the click on the popover so GTK4 does not bubble it up the
+		// widget hierarchy to w.surface after the menu handles (and closes) it.
+		if gesture != 0 && gtkGestureSetState != nil {
+			gtkGestureSetState(gesture, gestureClaimed)
+		}
 		// Presses on a popup painter never reach native widgets in w.surface:
 		// focus an enabled KindInput inside the popup itself on primary click,
 		// and never let a native widget behind the popup in w.surface swallow
@@ -294,8 +299,8 @@ func (w *window) pointerDownAt(at driver.Point, button uint32, device uintptr, s
 }
 
 // keepsFocusOnPress reports whether a press at at hits a NoFocus interactive
-// view (such as a suggestion row or toolbar button) that should leave a
-// focused text field undisturbed.
+// view (such as a suggestion row or toolbar button) or a menu item that should
+// leave a focused text field undisturbed.
 func (w *window) keepsFocusOnPress(at driver.Point) bool {
 	root := w.view(w.root)
 	if root == nil {
@@ -306,7 +311,14 @@ func (w *window) keepsFocusOnPress(at driver.Point) bool {
 		return v.kind == driver.KindInput || v.kind == driver.KindWeb ||
 			m.Has(driver.EventPress) || m.Has(driver.EventLongPress) || m.Has(driver.EventPressDown) || m.Has(driver.EventPressUp)
 	})
-	return v != nil && v.viewProps().NoFocus
+	if v == nil {
+		return false
+	}
+	p := v.viewProps()
+	return p.NoFocus ||
+		p.Role == driver.RoleMenuItem ||
+		p.Role == driver.RoleMenuItemCheckbox ||
+		p.Role == driver.RoleMenuItemRadio
 }
 
 // pressEdge reports kind, a press going down or up at at, to the innermost
@@ -381,9 +393,13 @@ func (w *window) canReleasePress(v *view) bool {
 }
 
 func clickReleasedCallback(gesture uintptr, n int32, x, y float64, data uintptr) {
+	p := overlayPopups[data]
 	w, x, y := popupInput(data, x, y)
 	if w == nil || w.closing.Load() || w.ignoreTestInput() {
 		return
+	}
+	if p != nil && gesture != 0 && gtkGestureSetState != nil {
+		gtkGestureSetState(gesture, gestureClaimed)
 	}
 	w.noteInputController(gesture)
 	at := driver.Point{X: driver.Points(x), Y: driver.Points(y)}
@@ -2143,6 +2159,11 @@ func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 		if typ == gdkButtonPress {
 			w.engine.InputModality(driver.ModalityPointer)
 		}
+		return false
+	}
+	if !fromPopup && popupEv {
+		// The popover has its own capture shield; skip w.surface's copy so
+		// popup events are not handled twice.
 		return false
 	}
 	fromPopup = fromPopup || popupEv
