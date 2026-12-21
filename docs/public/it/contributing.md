@@ -42,7 +42,7 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 ```
 
 - Passa sempre da `go tool nsgo`, mai direttamente da `go vet` o `go test`.
-- Verifica in un solo comando le piattaforme toccate da una modifica: `check -target web,android -jobs 2`. La CI verifica ogni target.
+- Verifica in un solo comando le piattaforme toccate da una modifica: `check -target web,android -jobs 2`. La CI verifica ogni target. Una modifica al backend Windows verifica anche `windows_x86`, Windows a 32 bit, che solo `check` conosce.
 - In questo repository, `check` verifica il formato `gofmt` dei file Go tracciati da Git ed esegue `go fix -diff`. Usa la versione di Go indicata in `go.mod`.
 - I test dei backend HarmonyOS e miniprogrammi girano sotto WebAssembly:
 

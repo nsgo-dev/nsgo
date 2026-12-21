@@ -42,7 +42,7 @@ go tool nsgo test -bench . ./core  # core's benchmarks
 ```
 
 - Always go through `go tool nsgo`, never `go vet` or `go test` directly.
-- Vet the platforms a change touches in one command: `check -target web,android -jobs 2`. CI vets every target.
+- Vet the platforms a change touches in one command: `check -target web,android -jobs 2`. CI vets every target. After changing the Windows backend, vet `windows_x86` too: 32-bit Windows, a target only `check` knows.
 - In this checkout, `check` verifies `gofmt` formatting for tracked Go files and runs `go fix -diff`. Use the Go version in `go.mod`.
 - The HarmonyOS and mini program backends' tests run under WebAssembly:
 

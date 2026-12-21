@@ -325,6 +325,17 @@ Linux calls every library through c0 bindings (`internal/platform/linux/ffi`); `
 | Switching a windowed chat of 100 messages | 5.97 ms, 11,258 allocations | 5.42 ms, 3,215 |
 | Mounting 1,024 direct children and scrolling them | 52,766 allocations | 7,898 |
 
+Windows calls every system API, COM methods and callbacks through c0 bindings (`internal/platform/windows/ffi`); `BenchmarkCrossing` and `BenchmarkDrawEmojiGrid` on the window's thread of a Windows 11 VM on a Ryzen 9 6900HX with WARP (2026-12-22, 6 alternating runs against `LazyProc.Call`, `SyscallN` and `NewCallback`, medians):
+
+| Reading | syscall | c0 |
+| --- | --- | --- |
+| `SendMessageW` answered by the window procedure, a Go callback | 360 ns, 2 allocations | 329 ns, none |
+| `GetClientRect` into a Go struct, a leaf | 49 ns, an allocation | 37 ns, none |
+| Preparing, measuring and laying out a line through DirectWrite | 29.9 µs, 36 allocations | 30.0 µs, 25 |
+| Hit testing a laid-out line | 201 ns, 3 allocations | 195 ns, 2 |
+| Drawing 80 emoji from the atlas | 146 µs, 249 allocations | 143 µs, 1 |
+| Drawing 80 emoji through DirectWrite's glyph runs | 42.5 ms, 169 allocations | 41.9 ms, 1 |
+
 Name selectors and classes with `apple.Sel` (each backend's `sel`) and `apple.Class`. On per-frame paths, send messages with `apple.Msg` and the typed `apple.Msg*` functions, and add what they lack as a declaration of `internal/platform/apple/ffi` ([c0 bindings](pure-go-ffi.md#c0-bindings)) rather than through purego. Pass runs by pointer, as `CGContextAddLines` takes a polyline's points and `CGContextAddRects` a rectangle, rather than a call for each. Keep immutable CoreFoundation objects, such as fonts, attributes and frame paths, in bounded caches.
 
 ### Checking display timestamps
