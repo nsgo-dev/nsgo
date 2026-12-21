@@ -1066,7 +1066,7 @@ func TestMiniProgramDevBuildWiring(t *testing.T) {
 		"go.mod":  "module mpdevprobe\n\ngo 1.26\n",
 		"main.go": "package main\nfunc main() {}\n",
 	})
-	srv, err := startDevServer("", 0)
+	srv, err := startDevServer("", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

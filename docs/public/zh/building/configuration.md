@@ -141,6 +141,8 @@ icon:
 dev:
   target: native        # native、web、ios、ios_simulator、tvos、tvos_simulator、watchos、watchos_simulator、android、harmonyos、miniprogram_<平台> 或 minigame_<平台>
   hot_reload: true      # false 时只构建一次，不监听文件
+  # strict_port: true  # -port 被占用时退出，而不是改用下一个空闲端口；-strict-port 会替换它
+  # headers: { Content-Security-Policy: "frame-ancestors https://portal.example" }  # 加在开发服务器提供应用的响应上，用于只能由响应头设置的策略
   # icon: { png: assets/Icon-dev.png }  # 在 dev 构建中替换 icon 的文件；默认取 assets/*-dev.*
 build:
   output: dist

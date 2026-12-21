@@ -116,7 +116,7 @@ For Steam, configure `steam.app_id` and `steam.depots` (mapping concrete desktop
 
 Set `web.title` in `nsgo.yaml` for the static page and social card titles in `index.html`, without changing output names. It defaults to `name` and can be used alone. Add `web.url`, `web.description`, `web.image` or `web.locale` for more search and link preview metadata. See [Page metadata](https://nsgo.dev/docs/web.md#page-metadata).
 
-Set `web.head` in `nsgo.yaml` to insert validated `script`, `meta` or `link` tags at the start of `<head>` in release and dev builds before the loader and `web.host` run (for portal SDKs such as Poki, analytics or CSP meta tags). See [Custom head tags](https://nsgo.dev/docs/web.md#custom-head-tags).
+Set `web.head` in `nsgo.yaml` to insert validated `script`, `meta` or `link` tags at the start of `<head>` in release and dev builds before the loader and `web.host` run (for portal SDKs such as Poki, analytics or CSP meta tags). Header-only policies, such as CSP `frame-ancestors`, go in `dev.headers` for the dev server, which sends them with the page, `.wasm`, chunks, worker and resources. See [Custom head tags](https://nsgo.dev/docs/web.md#custom-head-tags).
 
 Put fixed-path web files such as `robots.txt` and `.well-known/security.txt` in `public/` beside `nsgo.yaml`, or set `web.public` to another project-relative directory. The web build and dev server expose them unchanged and reject collisions with generated files. [Fixed-path files](https://nsgo.dev/docs/web.md#fixed-path-files)
 

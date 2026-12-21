@@ -131,6 +131,7 @@ type devFlags struct {
 	hotReload   *boolOverride
 	fps         bool
 	port        int
+	strictPort  *boolOverride
 	host        string
 	open        bool
 	device      string
@@ -189,7 +190,8 @@ func bindDevFlags(fs *flag.FlagSet) *devFlags {
 	f.target = stringFlag(fs, "target", "`target` to use: native, tui, web, ios, ios_simulator, tvos, tvos_simulator, watchos, watchos_simulator, android (a device or emulator), miniprogram_wechat, miniprogram_qq, miniprogram_alipay, miniprogram_douyin, minigame_wechat or minigame_douyin (default: nsgo.yaml's dev.target)")
 	f.hotReload = boolFlag(fs, "hot-reload", "rebuild and restart on changes (default: nsgo.yaml's dev.hot_reload, else true)")
 	fs.BoolVar(&f.fps, "fps", false, "start the app with --nsgo-fps, showing the performance monitor")
-	fs.IntVar(&f.port, "port", 8080, "the dev server's `port`, which serves the web target; the next free one when taken")
+	fs.IntVar(&f.port, "port", 8080, "the dev server's `port`, which serves the web target; the next free one when taken, unless -strict-port")
+	f.strictPort = boolFlag(fs, "strict-port", "exit when -port is taken instead of serving on the next free one (default: nsgo.yaml's dev.strict_port)")
 	fs.StringVar(&f.host, "host", "", "the dev server's bind `address` (default: all interfaces; use 127.0.0.1 for loopback only)")
 	fs.BoolVar(&f.open, "open", true, "open the web target in the browser")
 	fs.StringVar(&f.device, "device", "", "the `device` to run on: an iPhone's name, UDID, serial or ECID, a simulator's name or UDID, or an adb serial or emulator's AVD name (default: the only one connected, or the booted simulator)")
@@ -228,6 +230,7 @@ func (f *devFlags) apply(p *project) error {
 		p.Dev.HotReload = &f.hotReload.value
 	}
 	f.panel.replace(&p.Dev.Panel)
+	f.strictPort.replace(&p.Dev.StrictPort)
 	return nil
 }
 

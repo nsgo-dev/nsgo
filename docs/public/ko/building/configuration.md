@@ -103,6 +103,8 @@ dev:
   hot_reload: true      # false builds once, watching no files
   # services: [{name: db, run: docker compose up db, ready: 127.0.0.1:5432}]  # processes dev runs beside the app (debugging.md#services)
   # env: { SERVER_URL: http://localhost:8080 }  # what the apps dev starts on this machine get in their environment
+  # strict_port: true  # exit when -port is taken rather than serve on the next free one; -strict-port replaces it
+  # headers: { Content-Security-Policy: "frame-ancestors https://portal.example" }  # on the dev server's responses that serve the app, for header-only policies (web.md#custom-head-tags)
   # icon: { png: assets/Icon-dev.png }  # replaces icon's files in dev's builds; defaults to assets/*-dev.*
 build:
   output: dist

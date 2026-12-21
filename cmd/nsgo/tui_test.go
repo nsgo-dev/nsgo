@@ -110,7 +110,7 @@ func TestTUISessionStagesRebuildsAndCleansUp(t *testing.T) {
 		return os.WriteFile(filepath.Join(dir, "libnative.so"), []byte("lib"), 0o600)
 	}
 
-	srv, err := startDevServer("127.0.0.1", 0)
+	srv, err := startDevServer("127.0.0.1", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

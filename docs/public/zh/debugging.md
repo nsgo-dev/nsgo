@@ -26,7 +26,7 @@ nsgo dev -target android            # 通过 adb 在连接的设备或模拟器�
 nsgo dev -target miniprogram_wechat # 在微信开发者工具中（也支持 _qq、_alipay、_douyin）
 ```
 
-`-h` 列出所有参数。`-host 127.0.0.1` 让开发服务器不对网络开放。`--` 之后的参数在桌面或终端应用每次启动时传给它，排在引擎参数之后：`nsgo dev -- notes.md --port 42`。
+`-h` 列出所有参数。`-host 127.0.0.1` 让开发服务器不对网络开放。`-port` 被占用时，开发服务器改用下一个空闲端口；`-strict-port` 或 `nsgo.yaml` 的 `dev.strict_port: true` 让 `nsgo dev` 直接退出，并说出端口和占用它的进程，适合从另一个站点登记过的源嵌入应用的页面。`--` 之后的参数在桌面或终端应用每次启动时传给它，排在引擎参数之后：`nsgo dev -- notes.md --port 42`。
 
 更快的迭代：iOS 模拟器重新构建时只替换可执行文件；`-target android -android-host` 让 Go 在你的电脑上运行，界面在手机上显示。
 

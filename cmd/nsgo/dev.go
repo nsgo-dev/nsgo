@@ -13,6 +13,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	neturl "net/url"
@@ -118,7 +119,7 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 		return err
 	}
 	p.prepareDev(opts)
-	// The services start before the dev server, so a server of the app's on the dev server's port takes it and the dev server the next free one.
+	// The services start before the dev server, so a server of the app's on the dev server's port takes it and the dev server the next free one, or, with dev.strict_port, none.
 	var services *devServices
 	defer func() { services.stop() }()
 	if opts.services {
@@ -143,7 +144,7 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 			}
 		}
 	}
-	srv, err := startDevServer(opts.host, opts.port)
+	srv, err := startDevServer(opts.host, opts.port, p.Dev.StrictPort)
 	if err != nil {
 		return err
 	}
@@ -154,6 +155,7 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 	if opts.services {
 		srv.setAppEnv(devServiceEnv(p.Dev.Env))
 	}
+	srv.setHeaders(p.Dev.Headers)
 	if profile.kind != "" {
 		srv.mu.Lock()
 		srv.profile = &devProfile{opts: profile}
@@ -453,6 +455,7 @@ func dev(ctx context.Context, p *project, opts devOptions) error {
 					services = reloadDevServices(ctx, services, p, next)
 					srv.setAppEnv(devServiceEnv(next.Dev.Env))
 				}
+				srv.setHeaders(next.Dev.Headers)
 				*p = *next
 			}
 		} else {
@@ -638,6 +641,15 @@ type devServer struct {
 	opened []string
 	// appEnv is dev.env as NAME=value, which the apps dev starts on this machine get; it changes with nsgo.yaml.
 	appEnv []string
+	// headers are dev.headers, which the responses serving the app carry and the endpoints under /_nsgo/ do not; they change with nsgo.yaml.
+	headers map[string]string
+}
+
+// setHeaders sets the dev.headers the responses serving the app carry from now on.
+func (s *devServer) setHeaders(headers map[string]string) {
+	s.mu.Lock()
+	s.headers = maps.Clone(headers)
+	s.mu.Unlock()
 }
 
 // setAppEnv sets the dev.env the next app started gets.
@@ -667,9 +679,8 @@ func (s *devServer) setPluginFiles(name string, files map[string]string) {
 	s.mu.Unlock()
 }
 
-// startDevServer listens on host and port, or the next free port on that
-// host; 0 takes any port and an empty host listens on all interfaces.
-func startDevServer(host string, port int) (*devServer, error) {
+// startDevServer listens on host and port, or, unless strict, the next free port on that host; 0 takes any port and an empty host listens on all interfaces.
+func startDevServer(host string, port int, strict bool) (*devServer, error) {
 	bind := net.JoinHostPort(host, strconv.Itoa(port))
 	addr, err := net.ResolveTCPAddr("tcp", bind)
 	if err != nil {
@@ -681,9 +692,16 @@ func startDevServer(host string, port int) (*devServer, error) {
 	}
 	var ln *net.TCPListener
 	for ; addr.Port <= min(port+100, 65535); addr.Port++ {
-		if ln, err = net.ListenTCP("tcp", addr); err == nil || port == 0 {
+		if ln, err = net.ListenTCP("tcp", addr); err == nil || port == 0 || strict {
 			break
 		}
+	}
+	if err != nil && strict && port != 0 {
+		held := ""
+		if holder := portHolder(port); holder != "" {
+			held = ", held by " + holder + ","
+		}
+		return nil, fmt.Errorf("the dev server cannot listen on port %d%s and -strict-port or dev.strict_port keeps it from moving to another: %w", port, held, err)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("listen for the dev server at %s: %w", bind, err)
@@ -712,8 +730,11 @@ func startDevServer(host string, port int) (*devServer, error) {
 	})
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		files := s.files
+		files, headers := s.files, s.headers
 		s.mu.Unlock()
+		for name, value := range headers {
+			w.Header().Set(name, value)
+		}
 		if files == "" {
 			http.NotFound(w, r)
 			return

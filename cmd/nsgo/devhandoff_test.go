@@ -17,7 +17,7 @@ import (
 )
 
 func TestDevReloadMetricsAndEndpoint(t *testing.T) {
-	srv, err := startDevServer("127.0.0.1", 0)
+	srv, err := startDevServer("127.0.0.1", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -604,7 +604,7 @@ func TestWebDevAssetOnlyFastPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := startDevServer("127.0.0.1", 0)
+	srv, err := startDevServer("127.0.0.1", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -660,7 +660,7 @@ func TestWebDevAssetOnlyFastPath(t *testing.T) {
 }
 
 func TestDevStateRefusesAnOversizedBodyWith413(t *testing.T) {
-	srv, err := startDevServer("127.0.0.1", 0)
+	srv, err := startDevServer("127.0.0.1", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

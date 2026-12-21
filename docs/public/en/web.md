@@ -137,6 +137,14 @@ web:
 
 `script` accepts `src` plus `type`, `async`, `defer`, `nomodule`, `integrity`, `crossorigin`, `referrerpolicy`, `fetchpriority` and `data-*` attributes; `meta` takes one of `name`, `property` or `http-equiv` with `content` and optional `media`; `link` takes `rel`, `href` and standard link attributes.
 
+A `<meta>` cannot set what only a response header can, such as a Content-Security-Policy's `frame-ancestors`, or `Cross-Origin-Opener-Policy`, and it covers the page alone, not the `.wasm` or the worker. Under `nsgo dev`, put those in `dev.headers`, which the dev server sends with the page, the `.wasm` and its chunks, the worker and resources, so the app runs under the policy of the site that embeds it; in production, the host that serves the build sets them:
+
+```yaml
+dev:
+  headers:
+    Content-Security-Policy: "frame-ancestors https://portal.example"
+```
+
 ## Offline web packages
 
 Cache the app and its packaged resources on the first visit, so it opens offline:

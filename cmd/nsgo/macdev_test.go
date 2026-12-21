@@ -468,7 +468,7 @@ macos:
 }
 
 func TestDevServerStateHandoffAndOverlapReady(t *testing.T) {
-	srv, err := startDevServer("127.0.0.1", 0)
+	srv, err := startDevServer("127.0.0.1", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

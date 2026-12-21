@@ -9,6 +9,7 @@ import (
 	"math"
 	"mime"
 	"net"
+	"net/textproto"
 	"net/url"
 	"os"
 	"path"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/updater/updatekey"
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/net/http/httpguts"
 )
 
 const (
@@ -849,7 +851,7 @@ func (c *Config) validateCommands() error {
 	return nil
 }
 
-// validateDevServices checks dev.services and dev.env, and makes each service's watch paths absolute.
+// validateDevServices checks dev.services, dev.env and dev.headers, and makes each service's watch paths absolute.
 func (c *Config) validateDevServices() error {
 	for i := range c.Dev.Services {
 		s := &c.Dev.Services[i]
@@ -877,6 +879,31 @@ func (c *Config) validateDevServices() error {
 	for name := range c.Dev.Env {
 		if name == "" || strings.ContainsAny(name, "=\x00") {
 			return fmt.Errorf("dev.env: %q is not an environment variable's name", name)
+		}
+	}
+	return c.validateDevHeaders()
+}
+
+// devServerHeaders are the headers the dev server decides for each response itself, which dev.headers may not set.
+var devServerHeaders = []string{"Cache-Control", "Connection", "Content-Encoding", "Content-Length", "Content-Range", "Content-Type", "Transfer-Encoding"}
+
+// validateDevHeaders checks dev.headers: HTTP header names and values, each name once whatever its case, and none the dev server sets itself.
+func (c *Config) validateDevHeaders() error {
+	seen := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(c.Dev.Headers)) {
+		if !httpguts.ValidHeaderFieldName(name) {
+			return fmt.Errorf("dev.headers: %q is not an HTTP header's name", name)
+		}
+		canonical := textproto.CanonicalMIMEHeaderKey(name)
+		if slices.Contains(devServerHeaders, canonical) {
+			return fmt.Errorf("dev.headers: %s is the dev server's own", canonical)
+		}
+		if other, ok := seen[canonical]; ok {
+			return fmt.Errorf("dev.headers: %s and %s name the same header", other, name)
+		}
+		seen[canonical] = name
+		if !httpguts.ValidHeaderFieldValue(c.Dev.Headers[name]) {
+			return fmt.Errorf("dev.headers: %s's value %q is not an HTTP header's value", name, c.Dev.Headers[name])
 		}
 	}
 	return nil

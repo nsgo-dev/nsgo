@@ -26,7 +26,7 @@ nsgo dev -target android            # on a connected device or emulator, over ad
 nsgo dev -target miniprogram_wechat # in WeChat DevTools (also _qq, _alipay, _douyin)
 ```
 
-`-h` lists every flag. `-host 127.0.0.1` keeps the dev server off the network. Arguments after `--` go to a desktop or terminal app, after the engine's flags, each time it starts: `nsgo dev -- notes.md --port 42`.
+`-h` lists every flag. `-host 127.0.0.1` keeps the dev server off the network. When `-port` is taken, the dev server serves on the next free port; `-strict-port`, or `dev.strict_port: true` in `nsgo.yaml`, makes `nsgo dev` exit instead, naming the port and what holds it, for a page that embeds the app from an origin another site registered. Arguments after `--` go to a desktop or terminal app, after the engine's flags, each time it starts: `nsgo dev -- notes.md --port 42`.
 
 For faster loops: an iOS simulator rebuild replaces only the executable, and `-target android -android-host` runs Go on your machine while the UI runs on the phone.
 

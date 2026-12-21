@@ -327,7 +327,7 @@ func TestWebAutomationSessionLifecycle(t *testing.T) {
 	t.Setenv("NSGO_TEST_CDP_NAV_LOG", navLog)
 	fakeCDPBrowser(t, "ready")
 
-	srv, err := startDevServer("", 0)
+	srv, err := startDevServer("", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestWebAutomationSessionExplicitHost(t *testing.T) {
 	t.Setenv("NSGO_TEST_CDP_NAV_LOG", navLog)
 	fakeCDPBrowser(t, "ready")
 
-	srv, err := startDevServer("127.0.0.1", 0)
+	srv, err := startDevServer("127.0.0.1", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +402,7 @@ func TestWebAutomationSessionExplicitHost(t *testing.T) {
 
 func TestWebAutomationSessionReportsBrowserExit(t *testing.T) {
 	fakeCDPBrowser(t, "exit-after-nav")
-	srv, err := startDevServer("", 0)
+	srv, err := startDevServer("", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +453,7 @@ func TestWebAutomationEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv, err := startDevServer("", 0)
+	srv, err := startDevServer("", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

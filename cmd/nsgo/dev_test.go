@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -52,7 +54,7 @@ func TestDevServerKeepsBindAddressWhenPortIsTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts := f.options()
-	s, err := startDevServer(opts.host, opts.port)
+	s, err := startDevServer(opts.host, opts.port, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,5 +303,169 @@ func TestDevAppArguments(t *testing.T) {
 		if err := checkDevAppArgs(p, devOptions{}); err != nil {
 			t.Errorf("-target %s without app arguments: %v", target, err)
 		}
+	}
+}
+
+func TestDevServerStrictPortRefusesATakenPort(t *testing.T) {
+	busy, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	port := busy.Addr().(*net.TCPAddr).Port
+
+	s, err := startDevServer("127.0.0.1", port, true)
+	if err == nil {
+		s.close()
+		t.Fatalf("a strict dev server listened on %s beside the listener on port %d", s.addr, port)
+	}
+	if !strings.Contains(err.Error(), "port "+strconv.Itoa(port)) || !strings.Contains(err.Error(), "-strict-port") {
+		t.Errorf("error = %q, want it to name port %d and -strict-port", err, port)
+	}
+	_, lsofErr := exec.LookPath("lsof")
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux" && lsofErr == nil {
+		if want := "pid " + strconv.Itoa(os.Getpid()); !strings.Contains(err.Error(), want) {
+			t.Errorf("error = %q, want it to name the holder, %s", err, want)
+		}
+	}
+
+	free, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port = free.Addr().(*net.TCPAddr).Port
+	free.Close()
+	s, err = startDevServer("127.0.0.1", port, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	if s.addr.Port != port {
+		t.Errorf("a strict dev server listened on %s, want port %d", s.addr, port)
+	}
+}
+
+func TestDevStrictPortFlagReplacesNSGoYAML(t *testing.T) {
+	for _, tc := range []struct {
+		args       []string
+		yaml, want bool
+	}{
+		{nil, false, false},
+		{nil, true, true},
+		{[]string{"-strict-port"}, false, true},
+		{[]string{"-strict-port=false"}, true, false},
+	} {
+		fs := flag.NewFlagSet("dev", flag.ContinueOnError)
+		f := bindDevFlags(fs)
+		if err := fs.Parse(tc.args); err != nil {
+			t.Fatal(err)
+		}
+		p := &project{Name: "App"}
+		p.Dev.StrictPort = tc.yaml
+		if err := f.apply(p); err != nil {
+			t.Fatal(err)
+		}
+		if p.Dev.StrictPort != tc.want {
+			t.Errorf("%v with dev.strict_port %v: strict port %v, want %v", tc.args, tc.yaml, p.Dev.StrictPort, tc.want)
+		}
+	}
+}
+
+func TestPortHolderParsers(t *testing.T) {
+	if got := lsofHolder([]byte("p4242\ncpython3\nf3\np4243\ncpython3\nf3\n")); got != "python3 (pid 4242)" {
+		t.Errorf("lsofHolder = %q", got)
+	}
+	if got := lsofHolder(nil); got != "" {
+		t.Errorf("lsofHolder of nothing = %q", got)
+	}
+	netstat := []byte(`
+Active Connections
+
+  Proto  Local Address          Foreign Address        State           PID
+  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1100
+  TCP    127.0.0.1:8080         127.0.0.1:50000        ESTABLISHED     77
+  TCP    [::]:8080              [::]:0                 ABHÖREN         5150
+  TCP    127.0.0.1:18080        0.0.0.0:0              LISTENING       9
+  UDP    0.0.0.0:8080           *:*                                    12
+`)
+	if got := netstatListener(netstat, 8080); got != "5150" {
+		t.Errorf("netstatListener(8080) = %q, want 5150", got)
+	}
+	if got := netstatListener(netstat, 9090); got != "" {
+		t.Errorf("netstatListener(9090) = %q, want none", got)
+	}
+	if got := tasklistHolder([]byte("\"python.exe\",\"5150\",\"Console\",\"1\",\"10,000 K\"\r\n"), "5150"); got != "python.exe (pid 5150)" {
+		t.Errorf("tasklistHolder = %q", got)
+	}
+	if got := tasklistHolder([]byte("INFO: No tasks are running which match the specified criteria.\r\n"), "5150"); got != "pid 5150" {
+		t.Errorf("tasklistHolder without a match = %q", got)
+	}
+}
+
+func TestDevServerHeadersOnTheAppOnly(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"index.html":      "<!doctype html>",
+		"app.wasm":        "\x00asm",
+		"app-1.wasm":      "\x00asm",
+		"nsgo-worker.js":  "// worker",
+		"resources/a.png": "png",
+	})
+	s, err := startDevServer("127.0.0.1", 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	s.serve(dir)
+	const csp = "frame-ancestors https://portal.example"
+	s.setHeaders(map[string]string{"Content-Security-Policy": csp, "Cross-Origin-Opener-Policy": "same-origin"})
+
+	get := func(path, accept string) *http.Response {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		t.Cleanup(cancel)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url()+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if accept != "" {
+			req.Header.Set("Accept", accept)
+		}
+		req.Header.Set(tokenHeader, s.token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+	for _, path := range []string{"/", "/index.html", "/settings", "/app.wasm", "/app-1.wasm", "/nsgo-worker.js", "/resources/a.png"} {
+		resp := get(path, "text/html")
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("GET %s: %s", path, resp.Status)
+		}
+		if got := resp.Header.Get("Content-Security-Policy"); got != csp {
+			t.Errorf("GET %s: Content-Security-Policy %q, want %q", path, got, csp)
+		}
+		if got := resp.Header.Get("Cross-Origin-Opener-Policy"); got != "same-origin" {
+			t.Errorf("GET %s: Cross-Origin-Opener-Policy %q", path, got)
+		}
+		if got := resp.Header.Get("Cache-Control"); got != "no-cache" {
+			t.Errorf("GET %s: Cache-Control %q, want the dev server's no-cache", path, got)
+		}
+	}
+	for _, path := range []string{"/_nsgo/events", "/_nsgo/state", "/_nsgo/metrics", "/_nsgo/devtools/"} {
+		resp := get(path, "")
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("GET %s: %s", path, resp.Status)
+		}
+		if got := resp.Header.Get("Content-Security-Policy"); got != "" {
+			t.Errorf("GET %s carries dev.headers' Content-Security-Policy %q", path, got)
+		}
+	}
+
+	s.setHeaders(nil)
+	if got := get("/", "text/html").Header.Get("Content-Security-Policy"); got != "" {
+		t.Errorf("GET / after nsgo.yaml dropped dev.headers: Content-Security-Policy %q", got)
 	}
 }

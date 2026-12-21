@@ -244,7 +244,7 @@ func TestWebDevClientKeepsItsToken(t *testing.T) {
 	if err := buildWeb(ctx, p, dir, true); err != nil {
 		t.Fatal(err)
 	}
-	s, err := startDevServer("", 0)
+	s, err := startDevServer("", 0, false)
 	if err != nil {
 		t.Fatal(err)
 	}

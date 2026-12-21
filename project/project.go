@@ -285,6 +285,10 @@ type DevConfig struct {
 	Services []DevService `yaml:"services"`
 	// Env is added to the environment of the apps nsgo dev starts on this machine, such as the address of a server Services start; -services=false drops it with them.
 	Env map[string]string `yaml:"env"`
+	// StrictPort makes nsgo dev exit when its -port is taken rather than serve on the next free one, for an origin another site registered; -strict-port replaces it.
+	StrictPort bool `yaml:"strict_port"`
+	// Headers, by name, go on every response of the dev server that serves the app, its page, modules, chunks, worker and resources, for policies only a header sets, such as a Content-Security-Policy with frame-ancestors; the dev server's own endpoints under /_nsgo/ keep theirs.
+	Headers map[string]string `yaml:"headers"`
 }
 
 // DevService is one of nsgo.yaml's dev.services.

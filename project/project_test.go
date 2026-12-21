@@ -433,6 +433,9 @@ dev:
       watch: [server, cmd/server]
   env:
     SERVER_URL: http://localhost:8080
+  strict_port: true
+  headers:
+    Content-Security-Policy: frame-ancestors https://portal.example
 `)
 	cfg, err := project.Load(dir)
 	if err != nil {
@@ -450,6 +453,12 @@ dev:
 	}
 	if got := cfg.Dev.Env["SERVER_URL"]; got != "http://localhost:8080" {
 		t.Errorf("Dev.Env[SERVER_URL] = %q", got)
+	}
+	if !cfg.Dev.StrictPort {
+		t.Error("Dev.StrictPort = false, want true")
+	}
+	if got := cfg.Dev.Headers["Content-Security-Policy"]; got != "frame-ancestors https://portal.example" {
+		t.Errorf("Dev.Headers[Content-Security-Policy] = %q", got)
 	}
 }
 
@@ -469,6 +478,10 @@ func TestDevServicesValidation(t *testing.T) {
 		{"ready other scheme", "  services: [{name: db, run: x, ready: 'postgres://localhost:5432'}]\n", "http or https URL"},
 		{"empty watch", "  services: [{name: db, run: x, watch: ['']}]\n", "watch entry 1 is empty"},
 		{"env name with =", "  env: {'A=B': x}\n", `"A=B" is not an environment variable's name`},
+		{"header name with a space", "  headers: {'X Frame': x}\n", `"X Frame" is not an HTTP header's name`},
+		{"header value with a line break", "  headers: {X-Test: \"a\\r\\nSet-Cookie: b\"}\n", "X-Test's value"},
+		{"header the server sets", "  headers: {cache-control: no-store}\n", "Cache-Control is the dev server's own"},
+		{"header named twice", "  headers: {X-Test: a, x-test: b}\n", "X-Test and x-test name the same header"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
