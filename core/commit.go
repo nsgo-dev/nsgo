@@ -361,6 +361,20 @@ func (t *Tree) checkCommit(needLayout bool) {
 	t.clearFastTexts()
 }
 
+// flushCommands sends the commands queued since the last commit, giving
+// each alert the app's text size as this commit lays text out, so one
+// shown in the same commit as Scope.SetFontScale takes the new size.
+func (t *Tree) flushCommands() {
+	for _, c := range t.commands {
+		if a, ok := c.Payload.(*driver.AlertConfig); ok && c.Kind == driver.ItemAlert {
+			a.FontScale = t.fontScale
+		}
+	}
+	t.items = append(t.items, t.commands...)
+	clear(t.commands)
+	t.commands = t.commands[:0]
+}
+
 func (t *Tree) commitRound() {
 	t.changed = false
 	t.fullRound, t.full = t.full, false
@@ -523,9 +537,7 @@ func (t *Tree) commitRound() {
 	t.emitPageHead()
 	t.emitHistory()
 	t.keepShownMenu()
-	t.items = append(t.items, t.commands...)
-	clear(t.commands)
-	t.commands = t.commands[:0]
+	t.flushCommands()
 	t.emitMatches()
 	t.emitReleased()
 	t.emitDeletes()
@@ -662,9 +674,7 @@ func (t *Tree) commitFastTexts() bool {
 	t.emitPageHead()
 	if len(t.commands) > 0 {
 		t.keepShownMenu()
-		t.items = append(t.items, t.commands...)
-		clear(t.commands)
-		t.commands = t.commands[:0]
+		t.flushCommands()
 	}
 	clear(t.fastTexts)
 	t.fastTexts = t.fastTexts[:0]

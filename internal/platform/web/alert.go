@@ -71,13 +71,16 @@ func (s *surface) showAlert(c *driver.AlertConfig) {
 		attr := map[string]string{"title": "aria-labelledby", "message": "aria-describedby"}[id]
 		box.Call("setAttribute", attr, el.Get("id"))
 	}
-	text("title", c.Title, map[string]string{"font-size": "17px", "font-weight": "600"})
+	// The text, and the room around the fields' and buttons', follow the
+	// app's text size.
+	px := func(n float32) string { return alertPx(n, c.FontScale) }
+	text("title", c.Title, map[string]string{"font-size": px(17), "font-weight": "600"})
 	text("message", c.Message, map[string]string{
-		"font-size": "14px", "line-height": "1.4", "color": muted, "white-space": "pre-wrap",
+		"font-size": px(14), "line-height": "1.4", "color": muted, "white-space": "pre-wrap",
 	})
 	if in := c.Input; in != nil && !c.Sheet {
 		a.input = add("input", box, map[string]string{
-			"font": "inherit", "font-size": "14px", "padding": "6px 8px", "margin-top": "4px", "border-radius": "6px",
+			"font": "inherit", "font-size": px(14), "padding": px(6) + " " + px(8), "margin-top": "4px", "border-radius": "6px",
 			"border": "1px solid " + line, "background": panel, "color": ink, "box-sizing": "border-box", "width": "100%",
 		})
 		a.input.Set("type", "text")
@@ -113,7 +116,7 @@ func (s *surface) showAlert(c *driver.AlertConfig) {
 	for at, i := range order {
 		act := actions[i]
 		b := add("button", row, map[string]string{
-			"font": "inherit", "font-size": "14px", "padding": "8px 16px", "border-radius": "8px",
+			"font": "inherit", "font-size": px(14), "padding": px(8) + " " + px(16), "border-radius": "8px",
 			"border": "1px solid " + line, "background": panel, "color": ink,
 		})
 		b.Set("type", "button")

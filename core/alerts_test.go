@@ -161,3 +161,26 @@ func TestShowAlertRefusesAFieldInAnActionSheet(t *testing.T) {
 	}()
 	cx.ShowAlert(AlertConfig{Sheet: true, Input: &AlertInput{}, Actions: []AlertAction{{Label: "Share"}}}, nil)
 }
+
+func TestShowAlertCarriesTheAppsFontScale(t *testing.T) {
+	var cx *Scope
+	h := newHost(t, Size{Width: 100, Height: 100}, func(c *Scope) Node { cx = c; return View{} })
+	h.tree.SetEnvironment(Environment{FontScale: 1.25})
+	h.commit()
+
+	cx.ShowAlert(AlertConfig{Title: "Saved"}, func(int) {})
+	if it := command(h.commit(), driver.ItemAlert); it == nil || it.Alert().FontScale != 1.25 {
+		t.Fatalf("an alert under the system's 1.25 got %+v", it)
+	}
+	// The app's scale, set in the same commit after the alert, wins.
+	cx.ShowAlert(AlertConfig{Title: "Saved"}, func(int) {})
+	cx.SetFontScale(2)
+	if it := command(h.commit(), driver.ItemAlert); it == nil || it.Alert().FontScale != 2 {
+		t.Fatalf("an alert shown in the commit that set the scale to 2 got %+v", it)
+	}
+	cx.SetFontScale(0)
+	cx.ShowAlert(AlertConfig{Title: "Saved", Sheet: true, Actions: []AlertAction{{Label: "One"}}}, func(int) {})
+	if it := command(h.commit(), driver.ItemAlert); it == nil || it.Alert().FontScale != 1.25 {
+		t.Fatalf("an action sheet after the app's scale was cleared got %+v", it)
+	}
+}

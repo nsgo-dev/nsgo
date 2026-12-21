@@ -109,6 +109,10 @@ type AlertConfig struct {
 	Input *AlertInput
 	// ID numbers the alert; the engine sets it.
 	ID uint32
+	// FontScale is the app's text size multiplier as the commit that sends
+	// the alert lays its text out (core.Env.FontScale), which the engine
+	// sets: a platform that draws the alert's text itself scales it by it.
+	FontScale float32
 }
 
 // AlertInput is the text field of an alert.
