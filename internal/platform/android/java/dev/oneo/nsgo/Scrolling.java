@@ -212,6 +212,12 @@ final class Scrolling {
 
         /** The scroll view's zoom scale changed; texts and canvases inside may need sharper pixels. */
         default void zoomChanged(float zoom) {}
+
+        /** The vertical viewport height the current layout is moving toward, in pixels. */
+        default int scrollTargetHeight() { return Integer.MAX_VALUE; }
+
+        /** Credits completed scroll commands before reporting their new offset. */
+        default void scrollApplied(int count) {}
     }
 
     /** A tap while the keyboard shows dismisses it, as KeyboardShouldPersistTaps says. */
@@ -308,6 +314,7 @@ final class Scrolling {
         private boolean momentum;
         // What ItemScrollBy moved the motion running by, in pixels.
         private int carry;
+        private int resizeTarget, resizeCommands;
         // The pull to refresh, in pixels, and its spinner.
         private float pull, pullTarget;
         private boolean pulling, refreshing;
@@ -329,7 +336,10 @@ final class Scrolling {
             this.frame = frame;
             slop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
             flinger = new OverScroller(view.getContext());
-            layoutListener = (v, l, t, r, b, ol, ot, or, ob) -> updateHandle();
+            layoutListener = (v, l, t, r, b, ol, ot, or, ob) -> {
+                followResize();
+                updateHandle();
+            };
             view.addOnLayoutChangeListener(layoutListener);
             content.addOnLayoutChangeListener(layoutListener);
         }
@@ -512,10 +522,38 @@ final class Scrolling {
 
         void scrollTo(float x, float y, boolean animated) {
             stop();
-            int target = Math.round((horizontal ? x + config.insetLeft : y + config.insetTop) * density);
-            target = Math.min(Math.max(target, 0), range());
-            if (animated) ease(target, ANIMATION, false);
-            else move(target);
+            int target = Math.max(0, Math.round((horizontal ? x + config.insetLeft : y + config.insetTop) * density));
+            int end = range();
+            if (!animated && target > end && shrinking()) {
+                // The core uses the final layout, but Android clamps against the
+                // frame currently on screen. Finish the command as the range grows.
+                resizeTarget = target;
+                resizeCommands = 1;
+                move(end);
+                return;
+            }
+            host.scrollApplied(1);
+            if (animated) ease(Math.min(target, end), ANIMATION, false);
+            else move(Math.min(target, end));
+        }
+
+        private boolean shrinking() {
+            return !horizontal && view.getHeight() > host.scrollTargetHeight();
+        }
+
+        private void followResize() {
+            if (resizeCommands == 0) return;
+            int target = Math.min(resizeTarget, range());
+            boolean finished = target == resizeTarget || !shrinking();
+            if (finished) finishResize();
+            if (pos() != target) move(target);
+            else if (finished) host.scrolled(offsetX(), offsetY(), 1);
+        }
+
+        private void finishResize() {
+            if (resizeCommands == 0) return;
+            host.scrollApplied(resizeCommands);
+            resizeCommands = 0;
         }
 
         void move(int px) {
@@ -526,6 +564,13 @@ final class Scrolling {
         /** ItemScrollBy: a motion in flight carries the shift along; a drag goes on from where it is. */
         void scrollBy(float dx, float dy) {
             int d = Math.round((horizontal ? dx : dy) * density);
+            if (resizeCommands != 0) {
+                resizeTarget = Math.max(0, resizeTarget + d);
+                resizeCommands++;
+                followResize();
+                return;
+            }
+            host.scrollApplied(1);
             if (d == 0) return;
             if (motion != null) carry += d;
             if (handle != null && handle.dragging) handle.shift(d);
@@ -538,6 +583,7 @@ final class Scrolling {
 
         /** Stops a glide or an eased move, which ends its momentum. */
         void stop() {
+            finishResize();
             flinger.forceFinished(true);
             if (motion != null) {
                 view.removeCallbacks(motion);
@@ -1559,11 +1605,13 @@ final class Scrolling {
 
         @Override
         public void scrollToPoints(float x, float y, boolean animated) {
+            host.scrollApplied(1);
             moveTo(Math.round((x + config.insetLeft) * density), Math.round((y + config.insetTop) * density));
         }
 
         @Override
         public void scrollByPoints(float dx, float dy) {
+            host.scrollApplied(1);
             moveTo(getScrollX() + Math.round(dx * density), getScrollY() + Math.round(dy * density));
         }
 

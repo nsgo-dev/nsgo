@@ -5241,11 +5241,10 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 }
                 if (!(n.scroller instanceof Scrolling.Scroller)) break;
                 Scrolling.Scroller scroller = (Scrolling.Scroller) n.scroller;
-                // Scroll views clamp to their content, which takes its new
-                // size at the next layout. Counted as applied, the scroll
-                // reports carry it.
+                // Scroll views clamp to the native bounds, which take their
+                // new size at the next layout (or over an animation).
                 afterLayout(n.scroller, () -> {
-                    n.applied++;
+                    if (n.scroller != scroller || nodes.get(n.id) != n) return;
                     scroller.scrollToPoints(x, y, animated);
                 });
                 break;
@@ -5255,7 +5254,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 if (n == null || !(n.scroller instanceof Scrolling.Scroller)) break;
                 Scrolling.Scroller scroller = (Scrolling.Scroller) n.scroller;
                 afterLayout(n.scroller, () -> {
-                    n.applied++;
+                    if (n.scroller != scroller || nodes.get(n.id) != n) return;
                     scroller.scrollByPoints(x, y);
                 });
                 break;
@@ -10321,6 +10320,17 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
     /** What scroll node n's scroll view asks of the runtime. */
     private Scrolling.Host scrollHost(Node n) {
         return new Scrolling.Host() {
+            @Override
+            public int scrollTargetHeight() {
+                float[] target = n.motion != null ? n.motion.target : n.frame;
+                return target == null ? Integer.MAX_VALUE : px(target[1] + target[3]) - px(target[1]);
+            }
+
+            @Override
+            public void scrollApplied(int count) {
+                n.applied += count;
+            }
+
             @Override
             public void scrollEvent(int kind, float x, float y, float zoom) {
                 if (kind == Protocol.EVENT_SCROLL_END) {

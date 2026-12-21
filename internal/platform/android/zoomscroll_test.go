@@ -17,6 +17,10 @@ func TestScrollKeyboardTaps(t *testing.T) {
 	runScrollCheck(t, "ScrollKeyboardCheck")
 }
 
+func TestScrollFollowsShrinkingViewport(t *testing.T) {
+	runScrollCheck(t, "ScrollResizeCheck")
+}
+
 func TestNestedScrollBeforePan(t *testing.T) {
 	runScrollCheck(t, "NestedScrollCheck")
 }
