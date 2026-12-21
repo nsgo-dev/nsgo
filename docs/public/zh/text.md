@@ -100,7 +100,7 @@ textview.TextView{
 }
 ```
 
-`e.Modifiers` 是按下时按住的修饰键，可以让 Command 点按交给浏览器，普通点按留在应用里。指针停在链接上时，视图用 `LinkHint` 显示它指向哪里，`ui.TextView` 已经设好。
+`e.Modifiers` 是按下时按住的修饰键，可以让 Command 点按交给浏览器，普通点按留在应用里。指针停在链接上时，视图用 `LinkHint` 显示它指向哪里，`ui.TextView` 已经设好。在 macOS、Windows、Linux 和 Android 上，右键点按链接或链接里的图片会打开系统菜单，含“打开链接”和“拷贝链接”；`LinkMenu` 拿到链接的 URL 和这两项，返回要显示的菜单，可以加上应用自己的项，返回 `nil` 则把点按交给平台。空白 URL 没有菜单。
 
 - **公式和图表**：把 [NSGo Rich](https://github.com/nsgo-dev/nsgo-rich)（同时启用两者用 `rich.Plugins()`，或按需单独导入 `nsgo-rich/formula` / `nsgo-rich/diagram` 以隔离链接体积）加入 `Plugins`，即可绘制 TeX 和 Mermaid。任何 `textview.Plugin` 都可以绘制一种代码语言。
 - **流式内容**：`Options.Streaming` 显示分段到达的文档（比如聊天回复），不会闪现写了一半的 Markdown，`TextView` 也会对增长中的 `MarkdownFunc` 自动进行增量解析（缓存已定型的块、围栏代码块和管道表格）。如果在传给 `TextView` 之前需要先变换 `Document`，可使用 `textview.NewMarkdownStream(opts, extensions...)` 并在每个分片调用 `stream.Update(source)`。`FadeIn` 让新字符淡入。

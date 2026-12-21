@@ -106,7 +106,7 @@ textview.TextView{
 }
 ```
 
-`e.Modifiers` holds the keys held with the press, so a Command-click can go to the browser while a plain click stays in the app. Resting the pointer on a link shows where it goes in the `LinkHint` the view draws, which `ui.TextView` sets.
+`e.Modifiers` holds the keys held with the press, so a Command-click can go to the browser while a plain click stays in the app. Resting the pointer on a link shows where it goes in the `LinkHint` the view draws, which `ui.TextView` sets. A secondary click on a link, or on an image in one, opens the platform's menu with Open Link and Copy Link on macOS, Windows, Linux and Android; `LinkMenu` gets the link's URL and those items and returns the menu, adding the app's own items or `nil` to leave the click to the platform. A blank URL has no menu.
 
 - **Formulas and diagrams**: add [NSGo Rich](https://github.com/nsgo-dev/nsgo-rich) (`rich.Plugins()` for both, or `nsgo-rich/formula` / `nsgo-rich/diagram` individually for link isolation) to `Plugins` to draw TeX and Mermaid. Any `textview.Plugin` can draw a code language.
 - **Streaming**: `Options.Streaming` shows a document arriving in pieces, such as a chat reply, without flashing half-written Markdown, while `TextView` parses growing `MarkdownFunc` inputs incrementally (checkpointing settled blocks, fenced code and pipe tables). Apps that transform a streaming `Document` before passing it to `TextView` can use `textview.NewMarkdownStream(opts, extensions...)` and call `stream.Update(source)` on each chunk. `FadeIn` fades new characters in. Set `RenderCustomLive` to update custom blocks in place from a reactive `live func() textview.Custom` getter instead of remounting on every change (returning `nil` falls back to `RenderCustom`).

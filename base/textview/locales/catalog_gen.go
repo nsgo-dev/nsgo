@@ -72,6 +72,8 @@ const (
 	textAlertImportant
 	textAlertWarning
 	textAlertCaution
+	textOpenLink
+	textCopyLink
 	numTexts
 )
 
@@ -83,30 +85,32 @@ var keyOfText = [numTexts]string{
 	"alertImportant",
 	"alertWarning",
 	"alertCaution",
+	"openLink",
+	"copyLink",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("NoteTipImportantWarningCaution",
+var textsEn = i18n.NewTexts("NoteTipImportantWarningCautionOpen LinkCopy Link",
 	[]uint16{
-		4, 3, 9, 7, 7,
+		4, 3, 9, 7, 7, 9, 9,
 	})
 
 // textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("注記ヒント重要警告注意",
+var textsJa = i18n.NewTexts("注記ヒント重要警告注意リンクを開くリンクをコピー",
 	[]uint16{
-		6, 9, 6, 6, 6,
+		6, 9, 6, 6, 6, 18, 21,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("备注提示重要警告注意",
+var textsZhHans = i18n.NewTexts("备注提示重要警告注意打开链接拷贝链接",
 	[]uint16{
-		6, 6, 6, 6, 6,
+		6, 6, 6, 6, 6, 12, 12,
 	})
 
 // textsZhHant are the messages without arguments in zh-Hant.
-var textsZhHant = i18n.NewTexts("備註提示重要警告注意",
+var textsZhHant = i18n.NewTexts("備註提示重要警告注意打開連結複製連結",
 	[]uint16{
-		6, 6, 6, 6, 6,
+		6, 6, 6, 6, 6, 12, 12,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -256,3 +260,21 @@ func AlertCaution(cx *core.Scope) string { return textFor(cx, textAlertCaution) 
 
 // AlertCaution is the package's AlertCaution in the language of msgs.
 func (msgs Messages) AlertCaution() string { return msgs.text(textAlertCaution) }
+
+// OpenLink says "Open Link"
+// in the language the app shows under cx.
+//
+// The item of a link's context menu that opens the link.
+func OpenLink(cx *core.Scope) string { return textFor(cx, textOpenLink) }
+
+// OpenLink is the package's OpenLink in the language of msgs.
+func (msgs Messages) OpenLink() string { return msgs.text(textOpenLink) }
+
+// CopyLink says "Copy Link"
+// in the language the app shows under cx.
+//
+// The item of a link's context menu that copies the link's URL.
+func CopyLink(cx *core.Scope) string { return textFor(cx, textCopyLink) }
+
+// CopyLink is the package's CopyLink in the language of msgs.
+func (msgs Messages) CopyLink() string { return msgs.text(textCopyLink) }

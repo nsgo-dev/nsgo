@@ -13,3 +13,9 @@ alertWarning:
 alertCaution:
   message: Caution
   description: The title of a Markdown alert of an action's risks ("> [!CAUTION]").
+openLink:
+  message: Open Link
+  description: The item of a link's context menu that opens the link.
+copyLink:
+  message: Copy Link
+  description: The item of a link's context menu that copies the link's URL.
