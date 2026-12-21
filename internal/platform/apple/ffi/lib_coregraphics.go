@@ -2,6 +2,8 @@
 
 package ffi
 
+import "unsafe"
+
 // CoreGraphics' functions NSGo calls that may call back into Go, or that NSGo does not
 // know cannot: they reenter.
 //
@@ -208,7 +210,7 @@ type coreGraphicsLeaves interface {
 	//c0:fn symCGBitmapContextGetColorSpace
 	CGBitmapContextGetColorSpace(ctx uintptr) uintptr
 	//c0:fn symCGBitmapContextGetData
-	CGBitmapContextGetData(ctx uintptr) uintptr
+	CGBitmapContextGetData(ctx uintptr) unsafe.Pointer
 	//c0:fn symCGBitmapContextGetHeight
 	CGBitmapContextGetHeight(ctx uintptr) uintptr
 	//c0:fn symCGBitmapContextGetWidth

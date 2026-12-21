@@ -193,7 +193,7 @@ func TestDrawImageFromReusesCrops(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := image.NewRGBA(image.Rect(0, 0, 24, 8))
-		copy(got.Pix, unsafe.Slice((*byte)(unsafe.Pointer(ffi.CGBitmapContextGetData(bitmap))), len(got.Pix)))
+		copy(got.Pix, unsafe.Slice((*byte)(ffi.CGBitmapContextGetData(bitmap)), len(got.Pix)))
 		Release(bitmap)
 		for i, want := range []color.RGBA{{0, 255, 0, 255}, {255, 255, 255, 255}, {255, 0, 0, 255}} {
 			if px := got.RGBAAt(i*8+4, 4); px != want {
@@ -250,7 +250,7 @@ func TestDrawImageFromManyTints(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := image.NewRGBA(image.Rect(0, 0, 8*len(spriteTints), 8))
-		copy(got.Pix, unsafe.Slice((*byte)(unsafe.Pointer(ffi.CGBitmapContextGetData(bitmap))), len(got.Pix)))
+		copy(got.Pix, unsafe.Slice((*byte)(ffi.CGBitmapContextGetData(bitmap)), len(got.Pix)))
 		Release(bitmap)
 		for i, c := range spriteTints {
 			if px, want := got.RGBAAt(i*8+4, 4), rgba(c); !nearRGBA(px, want) {

@@ -242,7 +242,7 @@ func TestPictureTakesLayers(t *testing.T) {
 		t.Fatalf("picture %dx%d", p.w, p.h)
 	}
 	data := ffi.CGBitmapContextGetData(p.ctx)
-	px := unsafe.Slice(*(**byte)(unsafe.Pointer(&data)), p.w*p.h*4)
+	px := unsafe.Slice((*byte)(data), p.w*p.h*4)
 	at := func(x, y int) []byte { return px[(y*p.w+x)*4 : (y*p.w+x)*4+4] }
 	if c := at(24, 8); c[2] != 255 || c[3] != 255 {
 		t.Errorf("the top half is %v, want red (BGRA)", c)

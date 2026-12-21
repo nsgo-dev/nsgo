@@ -48,7 +48,7 @@ func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (out *ima
 			return
 		}
 		defer Release(bitmap)
-		pixels := unsafe.Pointer(ffi.CGBitmapContextGetData(bitmap))
+		pixels := ffi.CGBitmapContextGetData(bitmap)
 		if pixels == nil {
 			err = errors.New("apple: bitmap has no pixels")
 			return

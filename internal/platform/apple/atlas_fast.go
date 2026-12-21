@@ -193,11 +193,11 @@ func (p *player) atlasScratch(op *driver.DrawOp, imgSrc *driver.ImageSource, spr
 	}
 	data := ffi.CGBitmapContextGetData(scratch)
 	bpr := int(ffi.CGBitmapContextGetBytesPerRow(scratch))
-	if data == 0 || bpr < bw*4 {
+	if data == nil || bpr < bw*4 {
 		Release(scratch)
 		return false
 	}
-	dstPix := unsafe.Slice(*(**byte)(unsafe.Pointer(&data)), bh*bpr)
+	dstPix := unsafe.Slice((*byte)(data), bh*bpr)
 	ok := blitAtlasInto(dstPix, bpr, true, dxMin, dyMax, 0, 0, bw, bh,
 		ctm, stateAlpha, op.Sampling == driver.ImageSamplingNearest,
 		srcPix, srcW, srcH, srcStride, points, srcBGRA, sprites)
@@ -227,7 +227,7 @@ func (p *player) atlasScratch(op *driver.DrawOp, imgSrc *driver.ImageSource, spr
 // 8-bit sRGB or DeviceRGB bitmap context in premultiplied BGRA or RGBA order.
 func atlasBitmapTarget(ctx uintptr) (pix []byte, w, h, stride int, dstBGRA, ok bool) {
 	data := ffi.CGBitmapContextGetData(ctx)
-	if data == 0 {
+	if data == nil {
 		return nil, 0, 0, 0, false, false
 	}
 	if ffi.CGBitmapContextGetBitsPerComponent(ctx) != 8 || ffi.CGBitmapContextGetBitsPerPixel(ctx) != 32 {
@@ -275,7 +275,7 @@ func atlasBitmapTarget(ctx uintptr) (pix []byte, w, h, stride int, dstBGRA, ok b
 	if w <= 0 || h <= 0 || stride < w*4 {
 		return nil, 0, 0, 0, false, false
 	}
-	pix = unsafe.Slice(*(**byte)(unsafe.Pointer(&data)), h*stride)
+	pix = unsafe.Slice((*byte)(data), h*stride)
 	return pix, w, h, stride, dstBGRA, true
 }
 

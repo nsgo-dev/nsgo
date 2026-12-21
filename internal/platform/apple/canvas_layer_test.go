@@ -40,7 +40,7 @@ func TestShadowedGradientLayerOfThePathsBounds(t *testing.T) {
 		ffi.CGContextClip(ctx)
 		ffi.CGContextDrawLinearGradient(ctx, grad, shape.Origin.X, shape.Origin.Y, shape.Origin.X+shape.Size.Width, shape.Origin.Y+shape.Size.Height, padEnds)
 		ffi.CGContextEndTransparencyLayer(ctx)
-		return bytes.Clone(unsafe.Slice((*byte)(unsafe.Pointer(ffi.CGBitmapContextGetData(ctx))), w*h*4))
+		return bytes.Clone(unsafe.Slice((*byte)(ffi.CGBitmapContextGetData(ctx)), w*h*4))
 	}
 	for _, scale := range []float64{0.37, 1, 2} {
 		for _, angle := range []float64{0, 0.3} {

@@ -772,8 +772,10 @@ func CGBitmapContextGetColorSpace(ctx uintptr) uintptr {
 	return c0rt.GP1(uintptr(symCGBitmapContextGetColorSpace), ctx)
 }
 
-func CGBitmapContextGetData(ctx uintptr) uintptr {
-	return c0rt.GP1(uintptr(symCGBitmapContextGetData), ctx)
+func CGBitmapContextGetData(ctx uintptr) unsafe.Pointer {
+	_c0_f := c0rt.Frame{Fn: uintptr(symCGBitmapContextGetData), GP: [8]uintptr{ctx}}
+	_c0_f.Exec()
+	return _c0_f.RetPtr()
 }
 
 func CGBitmapContextGetHeight(ctx uintptr) uintptr {

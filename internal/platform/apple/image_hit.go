@@ -45,9 +45,8 @@ func readImageAlpha(image uintptr) imageAlpha {
 	defer Release(ctx)
 	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(a.width), float64(a.height)), image)
 	data := ffi.CGBitmapContextGetData(ctx)
-	if data != 0 {
-		ptr := *(*unsafe.Pointer)(unsafe.Pointer(&data))
-		a.pixels = slices.Clone(unsafe.Slice((*byte)(ptr), a.row*a.height))
+	if data != nil {
+		a.pixels = slices.Clone(unsafe.Slice((*byte)(data), a.row*a.height))
 	}
 	return a
 }

@@ -613,7 +613,7 @@ func copyStillRGBA(img uintptr) (*StillRGBA, error) {
 	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), img)
 	ptr := ffi.CGBitmapContextGetData(ctx)
 	pix := make([]byte, w*h*4)
-	copy(pix, unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&ptr))), w*h*4))
+	copy(pix, unsafe.Slice((*byte)(ptr), w*h*4))
 	return &StillRGBA{
 		Pix:    pix,
 		Width:  w,

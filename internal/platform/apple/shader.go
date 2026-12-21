@@ -700,7 +700,7 @@ func textureOf(image uintptr, w, h int) objc.ID {
 	if t == 0 {
 		return 0
 	}
-	sendMtlRegionUintUintptrUint(t, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(w), H: uint(h), D: 1}, uint(0), ffi.CGBitmapContextGetData(ctx), uint(w*4))
+	sendMtlRegionUintUintptrUint(t, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(w), H: uint(h), D: 1}, uint(0), uintptr(ffi.CGBitmapContextGetData(ctx)), uint(w*4))
 	return t
 }
 

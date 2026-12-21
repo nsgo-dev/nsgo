@@ -73,7 +73,7 @@ func (p *Picture) Take(layer objc.ID, x, y, w, h, scale float64, hide objc.ID) b
 		}
 	})
 	ffi.CGContextRestoreGState(ctx)
-	sendMtlRegionUintUintptrUint(p.tex, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(pw), H: uint(ph), D: 1}, uint(0), ffi.CGBitmapContextGetData(ctx), uint(pw*4))
+	sendMtlRegionUintUintptrUint(p.tex, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(pw), H: uint(ph), D: 1}, uint(0), uintptr(ffi.CGBitmapContextGetData(ctx)), uint(pw*4))
 	return true
 }
 

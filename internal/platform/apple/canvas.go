@@ -1031,7 +1031,7 @@ func tintedImage(image uintptr, tint driver.Color) uintptr {
 	defer Release(ctx)
 	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), image)
 	data := ffi.CGBitmapContextGetData(ctx)
-	pix := unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&data))), w*h*4)
+	pix := unsafe.Slice((*byte)(data), w*h*4)
 	driver.TintImagePixels(pix, pix, tint, false, true)
 	return rgbaImageWithSpace(pix, w, h, space)
 }

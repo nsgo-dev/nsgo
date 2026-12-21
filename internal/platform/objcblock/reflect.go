@@ -87,9 +87,9 @@ func fields(t reflect.Type) []reflect.Kind {
 	switch t.Kind() {
 	case reflect.Struct:
 		var out []reflect.Kind
-		for i := range t.NumField() {
-			if t.Field(i).Type != hostLayout {
-				out = append(out, fields(t.Field(i).Type)...)
+		for field := range t.Fields() {
+			if field.Type != hostLayout {
+				out = append(out, fields(field.Type)...)
 			}
 		}
 		return out
@@ -261,11 +261,11 @@ func encode(t reflect.Type) (string, error) {
 	case reflect.Struct:
 		var b strings.Builder
 		b.WriteString("{" + t.Name() + "=")
-		for i := range t.NumField() {
-			if t.Field(i).Type == hostLayout {
+		for field := range t.Fields() {
+			if field.Type == hostLayout {
 				continue
 			}
-			e, err := encode(t.Field(i).Type)
+			e, err := encode(field.Type)
 			if err != nil {
 				return "", err
 			}

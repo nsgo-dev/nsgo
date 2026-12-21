@@ -135,8 +135,8 @@ func imagePixels(img uintptr, w, h int) []byte {
 	defer Release(ctx)
 	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), img)
 	data := ffi.CGBitmapContextGetData(ctx)
-	if data == 0 {
+	if data == nil {
 		return nil
 	}
-	return bytes.Clone(unsafe.Slice(*(**byte)(unsafe.Pointer(&data)), w*h*4))
+	return bytes.Clone(unsafe.Slice((*byte)(data), w*h*4))
 }

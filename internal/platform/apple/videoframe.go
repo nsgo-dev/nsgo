@@ -118,11 +118,11 @@ func generateVideoFrame(path string, at time.Duration, maxEdge int) (driver.Deco
 	defer Release(ctx)
 	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), picture)
 	data := ffi.CGBitmapContextGetData(ctx)
-	if data == 0 {
+	if data == nil {
 		return frame, errors.New("video frame: cannot read the sRGB bitmap")
 	}
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	copy(img.Pix, unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&data))), w*h*4))
+	copy(img.Pix, unsafe.Slice((*byte)(data), w*h*4))
 	frame.Image = img
 	// Apply the track's preferredTransform to naturalSize so the display size stays upright regardless of MaxEdge.
 	dw := math.Abs(natural.Width*transform.A + natural.Height*transform.C)
