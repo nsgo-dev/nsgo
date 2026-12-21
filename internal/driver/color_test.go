@@ -2,8 +2,36 @@ package driver
 
 import (
 	"hash/maphash"
+	"strconv"
 	"testing"
 )
+
+func TestFadesReuseBaseExpression(t *testing.T) {
+	for _, base := range []DeferredColor{ColorAccent, CurrentColor, ThemeColor("custom")} {
+		for i := range 10000 {
+			faded := base.Faded(float32(i) / 9999).Faded(0.5)
+			if faded.expr != base.expr {
+				t.Fatalf("fade step %d replaced the base expression", i)
+			}
+		}
+	}
+}
+
+func TestDeferredColorsBeyond16BitIDs(t *testing.T) {
+	colors := make([]DeferredColor, 1<<16)
+	for i := range colors {
+		colors[i] = ThemeColor("role-" + strconv.Itoa(i))
+		if !colors[i].IsSet() {
+			t.Fatalf("role %d was dropped", i)
+		}
+	}
+	for i, color := range colors {
+		name := "role-" + strconv.Itoa(i)
+		if color.value().name != name || color != ThemeColor(name) {
+			t.Fatalf("role %d lost its identity", i)
+		}
+	}
+}
 
 // TestModernCSSColors reads oklab(), oklch() and color-mix() as browsers
 // do.

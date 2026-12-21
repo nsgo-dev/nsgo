@@ -568,7 +568,27 @@ func TestSemanticThemeSubtreeIsolationAndCustomThemeSwitch(t *testing.T) {
 	}
 }
 
-func TestStyleHelpersWithColorSourceStatesAndCacheNonAliasing(t *testing.T) {
+func TestStyleOwnsDeferredColors(t *testing.T) {
+	for name, build := range map[string]func() Style{
+		"background": func() Style { return Style{}.WithBg(ColorAccent) },
+		"text":       func() Style { return Style{}.WithColor(ColorAccent) },
+		"border":     func() Style { return Style{}.WithBorderColor(ColorAccent) },
+		"edge":       func() Style { return Style{}.WithBorderTop(1, ColorAccent) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, b := build(), build()
+			if a.DeferredColors == nil || a.DeferredColors == b.DeferredColors {
+				t.Fatal("independent styles must own their writable deferred colors")
+			}
+			a.DeferredColors.Background = ColorDanger
+			if b.DeferredColors.Background == ColorDanger || build().DeferredColors.Background == ColorDanger {
+				t.Fatal("a mutation leaked into a sibling or future style")
+			}
+		})
+	}
+}
+
+func TestStyleHelpersWithColorSourceStatesAndNonAliasing(t *testing.T) {
 	// Literal overrides semantic role and vice versa cleanly.
 	s := Style{}.WithBg(ColorSurface).WithColor(ColorText).WithBorder(2, ColorBorder)
 	if s.Background != 0 || s.DeferredColors == nil || !s.DeferredColors.Background.UsesPalette() {
@@ -583,24 +603,23 @@ func TestStyleHelpersWithColorSourceStatesAndCacheNonAliasing(t *testing.T) {
 		t.Fatalf("clearing all deferred fields left non-nil DeferredColors: %+v", s.DeferredColors)
 	}
 
-	// Single-slot cache non-aliasing: mutating a copy derived from a cached single-slot
-	// Style must not corrupt the cached pointer or sibling copies.
+	// Deriving a style must leave the original colors intact.
 	a := Style{}.WithBg(ColorSurface)
 	b := a.WithColor(ColorAccent)
 	c := Style{}.WithBg(ColorSurface)
 	if a.DeferredColors.Color.IsSet() || c.DeferredColors.Color.IsSet() {
-		t.Fatalf("single-slot cache aliased: a=%+v c=%+v", a.DeferredColors, c.DeferredColors)
+		t.Fatalf("background colors aliased: a=%+v c=%+v", a.DeferredColors, c.DeferredColors)
 	}
 	if !b.DeferredColors.Background.IsSet() || !b.DeferredColors.Color.IsSet() {
 		t.Fatalf("derived copy lost deferred fields: b=%+v", b.DeferredColors)
 	}
 
-	// Same non-aliasing check for single-edge cachedDeferredSide.
+	// Check single-edge overrides as well.
 	e1 := Style{}.WithBorderTop(1, ColorBorder)
 	e2 := e1.WithBorderBottom(2, ColorAccent)
 	e3 := Style{}.WithBorderTop(1, ColorBorder)
 	if e1.DeferredColors.BorderColors.Bottom.IsSet() || e3.DeferredColors.BorderColors.Bottom.IsSet() {
-		t.Fatalf("cachedDeferredSide aliased: e1=%+v e3=%+v", e1.DeferredColors, e3.DeferredColors)
+		t.Fatalf("border colors aliased: e1=%+v e3=%+v", e1.DeferredColors, e3.DeferredColors)
 	}
 	if !e2.DeferredColors.BorderColors.Top.IsSet() || !e2.DeferredColors.BorderColors.Bottom.IsSet() {
 		t.Fatalf("derived border copy lost edge colors: e2=%+v", e2.DeferredColors)
@@ -996,10 +1015,6 @@ func TestDeferredColorFadedZeroInternGrowthAndComposition(t *testing.T) {
 	pal := DefaultTheme().Light
 	lookup := pal.lookup()
 
-	// Warm base table; continuous .Faded(alpha) must add 0 entries to the intern table.
-	_ = ColorAccent.Faded(0.5)
-	before := driver.DeferredColorTableLen()
-
 	const steps = 10000
 	for i := range steps {
 		a := float32(i) / float32(steps-1)
@@ -1012,10 +1027,6 @@ func TestDeferredColorFadedZeroInternGrowthAndComposition(t *testing.T) {
 		if got != want {
 			t.Fatalf("step %d (a=%v): got %#x, want %#x", i, a, got, want)
 		}
-	}
-
-	if after := driver.DeferredColorTableLen(); after != before {
-		t.Fatalf("intern table grew from %d to %d across %d .Faded() calls", before, after, steps)
 	}
 
 	// Composition: .Faded(a).Faded(b) multiplies alphas accurately without intern growth.
@@ -1035,9 +1046,7 @@ func TestDeferredColorFadedZeroInternGrowthAndComposition(t *testing.T) {
 	if got, want := driver.ResolveDeferredColor(CurrentColor.Faded(0.5), RGB(0x224466), nil), RGB(0x224466).Faded(0.5); got != want {
 		t.Fatalf("CurrentColor.Faded(0.5) = %#x, want %#x", got, want)
 	}
-	if after := driver.DeferredColorTableLen(); after != before {
-		t.Fatalf("intern table grew during composition checks: %d -> %d", before, after)
-	}
+
 }
 
 func TestSemanticThemeMultiSurfaceRootSetTheme(t *testing.T) {

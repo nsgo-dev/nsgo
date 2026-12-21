@@ -5,7 +5,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"unicode"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -392,31 +391,6 @@ const (
 	borderSideLeft
 )
 
-const cachedDeferredIDs = 64
-
-var (
-	cachedDeferredBg     [cachedDeferredIDs]atomic.Pointer[DeferredColors]
-	cachedDeferredColor  [cachedDeferredIDs]atomic.Pointer[DeferredColors]
-	cachedDeferredBorder [cachedDeferredIDs]atomic.Pointer[DeferredColors]
-	cachedDeferredSide   [4][cachedDeferredIDs]atomic.Pointer[DeferredColors]
-)
-
-func singleDeferred(table *[cachedDeferredIDs]atomic.Pointer[DeferredColors], d DeferredColor, build func(DeferredColor) DeferredColors) *DeferredColors {
-	id := driver.DeferredColorID(d)
-	if id > 0 && id < cachedDeferredIDs {
-		if p := table[id].Load(); p != nil {
-			return p
-		}
-		dc := build(d)
-		if table[id].CompareAndSwap(nil, &dc) {
-			return &dc
-		}
-		return table[id].Load()
-	}
-	dc := build(d)
-	return &dc
-}
-
 func (s *Style) usesPalette() bool {
 	if s == nil {
 		return false
@@ -569,13 +543,7 @@ func (s *Style) clearDeferredBg() {
 func (s *Style) setBgDeferred(c DeferredColor) {
 	s.Background = 0
 	if c.IsSet() {
-		if s.DeferredColors == nil {
-			s.DeferredColors = singleDeferred(&cachedDeferredBg, c, func(d DeferredColor) DeferredColors {
-				return DeferredColors{Background: d}
-			})
-		} else {
-			s.ownDeferred().Background = c
-		}
+		s.ownDeferred().Background = c
 		return
 	}
 	s.clearDeferredBg()
@@ -591,13 +559,7 @@ func (s *Style) clearDeferredTextColor() {
 func (s *Style) setTextColorDeferred(c DeferredColor) {
 	s.Color = 0
 	if c.IsSet() {
-		if s.DeferredColors == nil {
-			s.DeferredColors = singleDeferred(&cachedDeferredColor, c, func(d DeferredColor) DeferredColors {
-				return DeferredColors{Color: d}
-			})
-		} else {
-			s.ownDeferred().Color = c
-		}
+		s.ownDeferred().Color = c
 		return
 	}
 	s.clearDeferredTextColor()
@@ -613,13 +575,7 @@ func (s *Style) clearDeferredBorderColor() {
 func (s *Style) setBorderColorDeferred(c DeferredColor) {
 	s.BorderColor = 0
 	if c.IsSet() {
-		if s.DeferredColors == nil {
-			s.DeferredColors = singleDeferred(&cachedDeferredBorder, c, func(d DeferredColor) DeferredColors {
-				return DeferredColors{BorderColor: d}
-			})
-		} else {
-			s.ownDeferred().BorderColor = c
-		}
+		s.ownDeferred().BorderColor = c
 		return
 	}
 	s.clearDeferredBorderColor()
@@ -703,15 +659,7 @@ func (s *Style) setBorderSideSource(side borderSide, c ColorSource) {
 	case DeferredColor:
 		*litDst = 0
 		if c.IsSet() {
-			if s.DeferredColors == nil {
-				s.DeferredColors = singleDeferred(&cachedDeferredSide[side], c, func(d DeferredColor) DeferredColors {
-					var dc DeferredColors
-					*deferredBorderSidePtr(&dc, side) = d
-					return dc
-				})
-			} else {
-				*deferredBorderSidePtr(s.ownDeferred(), side) = c
-			}
+			*deferredBorderSidePtr(s.ownDeferred(), side) = c
 		} else {
 			s.clearDeferredBorderSide(side)
 		}
