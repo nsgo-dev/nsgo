@@ -90,7 +90,9 @@ type view struct {
 	masked        bool
 	maxLength     int
 	pasteBehavior driver.PasteBehavior
-	style         driver.ViewStyle
+	// style is the batch's, shared rather than copied; nil stands for the
+	// zero style (viewStyle).
+	style *driver.ViewStyle
 	// styled says the view was given a style, which the next one
 	// transitions from; trans is the transition running, if any.
 	styled    bool
@@ -164,6 +166,14 @@ func (m *mounter) captureTouches(e *driver.Event) {
 	m.scene.captureTouches(e)
 }
 
+// viewStyle is v's style, read-only.
+func (v *view) viewStyle() *driver.ViewStyle {
+	if v.style == nil {
+		return &driver.ZeroViewStyle
+	}
+	return v.style
+}
+
 // mount applies a batch and hands its operations to the render layer.
 func (m *mounter) mount(b *driver.MountBatch) {
 	m.o.reset()
@@ -217,7 +227,7 @@ func (m *mounter) now() time.Duration {
 // filters and a clip path to or from none change at once.
 func (m *mounter) setStyle(v *view, s *driver.ViewStyle) {
 	prev := m.shownStyle(v)
-	v.style = *s
+	v.style = s
 	if !v.styled {
 		v.styled = true
 		return
@@ -226,7 +236,7 @@ func (m *mounter) setStyle(v *view, s *driver.ViewStyle) {
 	if m.anim != nil {
 		anim, _ = m.anim.Values(v.id)
 	}
-	v.trans = driver.StartStyleTransition(v.trans, prev, v.style, m.now(), driver.TransitionDrawn, anim)
+	v.trans = driver.StartStyleTransition(v.trans, prev, *v.style, m.now(), driver.TransitionDrawn, anim)
 	if v.trans != nil {
 		if m.styling == nil {
 			m.styling = map[driver.NodeID]struct{}{}
@@ -239,7 +249,7 @@ func (m *mounter) setStyle(v *view, s *driver.ViewStyle) {
 // without its animated values.
 func (m *mounter) shownStyle(v *view) driver.ViewStyle {
 	if v.trans == nil {
-		return v.style
+		return *v.viewStyle()
 	}
 	st, done := v.trans.At(m.now())
 	if done {
@@ -274,7 +284,7 @@ func (m *mounter) reportScreenInsets() {
 	}
 	safe := m.s.env.SafeArea
 	for _, v := range m.views {
-		if v == nil || v.screen == nil || v.style.Hidden || v.frame.Size.Width <= 0 || v.frame.Size.Height <= 0 {
+		if v == nil || v.screen == nil || v.viewStyle().Hidden || v.frame.Size.Width <= 0 || v.frame.Size.Height <= 0 {
 			continue
 		}
 		var ox, oy driver.Points
@@ -345,7 +355,7 @@ func (m *mounter) reportTabBarSizes() {
 			continue
 		}
 		var overlap driver.Edges
-		if !v.style.Hidden && rw > 0 && rh > 0 && v.frame.Size.Width > 0 && v.frame.Size.Height > 0 {
+		if !v.viewStyle().Hidden && rw > 0 && rh > 0 && v.frame.Size.Width > 0 && v.frame.Size.Height > 0 {
 			var ox, oy driver.Points
 			for p := v; p != nil && p.id != m.root; p = m.views[p.parent] {
 				ox += p.frame.Origin.X
@@ -406,13 +416,13 @@ func (m *mounter) applyAnimated() bool {
 	changed := false
 	for id := range m.styling {
 		if v := m.views[id]; v != nil {
-			m.style(id, &v.style)
+			m.style(id, v.viewStyle())
 			changed = true
 		}
 	}
 	m.anim.Changed(func(id driver.NodeID, _ driver.AnimatedValues) {
 		if v := m.views[id]; v != nil {
-			m.style(id, &v.style)
+			m.style(id, v.viewStyle())
 			changed = true
 		}
 	})
@@ -435,7 +445,7 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 	}
 	switch it.Kind {
 	case driver.ItemCreate:
-		v := &view{id: it.ID, kind: it.View, style: driver.DefaultViewStyle}
+		v := &view{id: it.ID, kind: it.View, style: &driver.DefaultViewStyle}
 		m.views[it.ID] = v
 		if m.anim != nil {
 			m.anim.Touch(it.ID)
@@ -487,13 +497,13 @@ func (m *mounter) item(b *driver.MountBatch, it *driver.MountItem) {
 		// A clip path's rectangle is resolved against the view's size.
 		if v := m.views[it.ID]; v != nil && resized {
 			if st := m.shownStyle(v); st.ClipPath() != nil {
-				m.style(it.ID, &v.style)
+				m.style(it.ID, v.viewStyle())
 			}
 		}
 	case driver.ItemViewStyle:
 		if v := m.views[it.ID]; v != nil {
 			m.setStyle(v, it.ViewStyle)
-			m.style(it.ID, &v.style)
+			m.style(it.ID, v.viewStyle())
 		} else {
 			m.style(it.ID, it.ViewStyle)
 		}
@@ -1315,7 +1325,7 @@ func (m *mounter) inScrollViewports(v *view, p driver.Point) bool {
 	seen := map[driver.NodeID]bool{v.id: true}
 	for a := m.views[v.parent]; a != nil && !seen[a.id]; a = m.views[a.parent] {
 		seen[a.id] = true
-		if a.kind != driver.KindScroll && !a.style.Clip {
+		if a.kind != driver.KindScroll && !a.viewStyle().Clip {
 			continue
 		}
 		if b, _ := m.surfaceBounds(a); !holds(b, p) {

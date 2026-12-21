@@ -6,13 +6,15 @@ import "github.com/nsgo-dev/nsgo/internal/driver"
 
 // touchNode tracks the geometry, transforms, scroll state, pointer events and touch listeners of one HarmonyOS view in Go so EventTouch snapshots follow bound and animated presentation transforms without changing Index.ets.
 type touchNode struct {
-	id              driver.NodeID
-	kind            driver.ViewKind
-	parent          *touchNode
-	children        []*touchNode
-	frame           driver.Bounds
-	style           driver.ViewStyle
-	props           driver.ViewProps
+	id       driver.NodeID
+	kind     driver.ViewKind
+	parent   *touchNode
+	children []*touchNode
+	frame    driver.Bounds
+	// style and props are the batch's, shared rather than copied; nil
+	// stands for the zero value (viewStyle, viewProps).
+	style           *driver.ViewStyle
+	props           *driver.ViewProps
 	events          driver.EventMask
 	overflow        driver.Bounds
 	transformedKids bool
@@ -25,6 +27,20 @@ type touchNode struct {
 	sticky          []driver.StickyCell
 	shift           driver.Point
 	deleted         bool
+}
+
+func (n *touchNode) viewStyle() *driver.ViewStyle {
+	if n.style == nil {
+		return &driver.ZeroViewStyle
+	}
+	return n.style
+}
+
+func (n *touchNode) viewProps() *driver.ViewProps {
+	if n.props == nil {
+		return &driver.ZeroViewProps
+	}
+	return n.props
 }
 
 func (n *touchNode) shownFrame() driver.Bounds {
@@ -81,7 +97,7 @@ func (s *touchScene) applyItem(root driver.NodeID, it *driver.MountItem) {
 		n := &touchNode{
 			id:      it.ID,
 			kind:    it.View,
-			style:   driver.DefaultViewStyle,
+			style:   &driver.DefaultViewStyle,
 			zoom:    1,
 			zoomMin: 1,
 			zoomMax: 1,
@@ -132,11 +148,11 @@ func (s *touchScene) applyItem(root driver.NodeID, it *driver.MountItem) {
 		}
 	case driver.ItemViewStyle:
 		if n := s.nodes[it.ID]; n != nil && it.ViewStyle != nil {
-			n.style = *it.ViewStyle
+			n.style = it.ViewStyle
 		}
 	case driver.ItemViewProps:
 		if n := s.nodes[it.ID]; n != nil && it.ViewProps != nil {
-			n.props = *it.ViewProps
+			n.props = it.ViewProps
 		}
 	case driver.ItemEvents:
 		if n := s.nodes[it.ID]; n != nil {
@@ -232,7 +248,7 @@ func (s *touchScene) stick(n *touchNode) {
 }
 
 func (s *touchScene) shownStyle(n *touchNode) driver.ViewStyle {
-	st := n.style
+	st := *n.viewStyle()
 	if s.anim != nil {
 		if vals, ok := s.anim.Values(n.id); ok {
 			st = vals.Apply(st)
@@ -313,7 +329,7 @@ func (s *touchScene) hit(n *touchNode, p driver.Point) *touchNode {
 	} else if !transformed {
 		transformed = s.hasTransformedDescendant(n)
 	}
-	self, children := driver.ReachView(f.Size, &n.props, area, transformed, st.ClipPath(), local)
+	self, children := driver.ReachView(f.Size, n.viewProps(), area, transformed, st.ClipPath(), local)
 	if children {
 		childPoint := local
 		if n.kind == driver.KindScroll {

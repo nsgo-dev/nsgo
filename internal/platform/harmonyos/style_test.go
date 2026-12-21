@@ -78,7 +78,7 @@ func TestStyleSendsClipPathAndBlur(t *testing.T) {
 func TestStyleTransitionMovesBlurAndClipPath(t *testing.T) {
 	var now time.Duration
 	m := &mounter{views: map[driver.NodeID]*view{}, clock: func() time.Duration { return now }}
-	m.views[3] = &view{id: 3, style: driver.DefaultViewStyle, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 40}}}
+	m.views[3] = &view{id: 3, style: &driver.DefaultViewStyle, frame: driver.Bounds{Size: driver.Size{Width: 100, Height: 40}}}
 	from := driver.DefaultViewStyle
 	from.Effects = &driver.Effects{ClipPath: &driver.ClipPath{}}
 	m.item(&driver.MountBatch{}, &driver.MountItem{Kind: driver.ItemViewStyle, ID: 3, ViewStyle: &from})
