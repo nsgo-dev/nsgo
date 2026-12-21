@@ -14,27 +14,27 @@ type carbonCallsMacos interface {
 	//c0:fn symGetApplicationEventTarget
 	GetApplicationEventTarget() uintptr
 	//c0:fn symGetEventParameter
-	GetEventParameter(event uintptr, name uint32, typ uint32, actual uintptr, size uintptr, actualSize uintptr, data unsafe.Pointer) int32
+	GetEventParameter(inEvent uintptr, inName uint32, inDesiredType uint32, outActualType uintptr, inBufferSize uintptr, outActualSize uintptr, outData unsafe.Pointer) int32
 	//c0:fn symInstallEventHandler
-	InstallEventHandler(target uintptr, handler uintptr, count uint32, types unsafe.Pointer, data uintptr, ref *uintptr) int32
+	InstallEventHandler(inTarget uintptr, inHandler uintptr, inNumTypes uint32, inList unsafe.Pointer, inUserData uintptr, outRef *uintptr) int32
 	//c0:fn symLMGetKbdType
 	LMGetKbdType() uint8
 	//c0:fn symRegisterEventHotKey
-	RegisterEventHotKey(code uint32, modifiers uint32, id uint64, target uintptr, options uint32, ref *uintptr) int32
+	RegisterEventHotKey(inHotKeyCode uint32, inHotKeyModifiers uint32, inHotKeyID uint64, inTarget uintptr, inOptions uint32, outRef *uintptr) int32
 	//c0:fn symTISCopyCurrentKeyboardInputSource
 	TISCopyCurrentKeyboardInputSource() uintptr
 	//c0:fn symTISCopyCurrentKeyboardLayoutInputSource
 	TISCopyCurrentKeyboardLayoutInputSource() uintptr
 	//c0:fn symTISCreateInputSourceList
-	TISCreateInputSourceList(filter uintptr, all bool) uintptr
+	TISCreateInputSourceList(properties uintptr, includeAllInstalled bool) uintptr
 	//c0:fn symTISGetInputSourceProperty
-	TISGetInputSourceProperty(source uintptr, key uintptr) uintptr
+	TISGetInputSourceProperty(inputSource uintptr, propertyKey uintptr) uintptr
 	//c0:fn symTISSelectInputSource
-	TISSelectInputSource(source uintptr) int32
+	TISSelectInputSource(inputSource uintptr) int32
 	//c0:fn symUCKeyTranslate
-	UCKeyTranslate(a0 uintptr, a1 uint16, a2 uint16, a3 uint32, a4 uint32, a5 uint32, a6 *uint32, a7 int, a8 *int, a9 *uint16) int32
+	UCKeyTranslate(keyLayoutPtr uintptr, virtualKeyCode uint16, keyAction uint16, modifierKeyState uint32, keyboardType uint32, keyTranslateOptions uint32, deadKeyState *uint32, maxStringLength int, actualStringLength *int, unicodeString *uint16) int32
 	//c0:fn symUnregisterEventHotKey
-	UnregisterEventHotKey(ref uintptr) int32
+	UnregisterEventHotKey(inHotKey uintptr) int32
 }
 
 var (

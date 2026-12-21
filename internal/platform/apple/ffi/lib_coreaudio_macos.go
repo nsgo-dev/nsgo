@@ -12,17 +12,17 @@ import (
 //c0:c
 type coreAudioCallsMacos interface {
 	//c0:fn symAudioObjectAddPropertyListener
-	AudioObjectAddPropertyListener(a0 uint32, a1 unsafe.Pointer, a2 uintptr, a3 uintptr) int32
+	AudioObjectAddPropertyListener(inObjectID uint32, inAddress unsafe.Pointer, inListener uintptr, inClientData uintptr) int32
 	//c0:fn symAudioObjectGetPropertyData
-	AudioObjectGetPropertyData(a0 uint32, a1 unsafe.Pointer, a2 uint32, a3 unsafe.Pointer, a4 *uint32, a5 unsafe.Pointer) int32
+	AudioObjectGetPropertyData(inObjectID uint32, inAddress unsafe.Pointer, inQualifierDataSize uint32, inQualifierData unsafe.Pointer, ioDataSize *uint32, outData unsafe.Pointer) int32
 	//c0:fn symAudioObjectGetPropertyDataSize
-	AudioObjectGetPropertyDataSize(a0 uint32, a1 unsafe.Pointer, a2 uint32, a3 unsafe.Pointer, a4 *uint32) int32
+	AudioObjectGetPropertyDataSize(inObjectID uint32, inAddress unsafe.Pointer, inQualifierDataSize uint32, inQualifierData unsafe.Pointer, outDataSize *uint32) int32
 	//c0:fn symAudioObjectRemovePropertyListener
-	AudioObjectRemovePropertyListener(a0 uint32, a1 unsafe.Pointer, a2 uintptr, a3 uintptr) int32
+	AudioObjectRemovePropertyListener(inObjectID uint32, inAddress unsafe.Pointer, inListener uintptr, inClientData uintptr) int32
 	//c0:fn symAudioHardwareCreateAggregateDevice
-	AudioHardwareCreateAggregateDevice(description uintptr, device *uint32) int32
+	AudioHardwareCreateAggregateDevice(inDescription uintptr, outDeviceID *uint32) int32
 	//c0:fn symAudioHardwareDestroyAggregateDevice
-	AudioHardwareDestroyAggregateDevice(device uint32) int32
+	AudioHardwareDestroyAggregateDevice(inDeviceID uint32) int32
 }
 
 var (

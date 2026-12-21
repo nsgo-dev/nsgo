@@ -6,62 +6,62 @@ import (
 	"unsafe"
 )
 
-func ImmAssociateContextEx(param0 uintptr, param1 uintptr, param2 uintptr) {
-	procImmAssociateContextEx.Call(param0, param1, param2)
+func ImmAssociateContextEx(hWnd uintptr, hIMC uintptr, dwFlags uintptr) {
+	procImmAssociateContextEx.Call(hWnd, hIMC, dwFlags)
 }
 
-func ImmGetCompositionStringW(param0 uintptr, param1 uintptr, lpBuf *byte, dwBufLen uintptr) uintptr {
-	r, _, _ := procImmGetCompositionStringW.Call(param0, param1, uintptr(unsafe.Pointer(lpBuf)), dwBufLen)
+func ImmGetCompositionStringW(hIMC uintptr, dwIndex uintptr, lpBuf *byte, dwBufLen uintptr) uintptr {
+	r, _, _ := procImmGetCompositionStringW.Call(hIMC, dwIndex, uintptr(unsafe.Pointer(lpBuf)), dwBufLen)
 	return r
 }
 
-func ImmGetCompositionWindow(param0 uintptr, lpCompForm unsafe.Pointer) uintptr {
-	r, _, _ := procImmGetCompositionWindow.Call(param0, uintptr(lpCompForm))
+func ImmGetCompositionWindow(hIMC uintptr, lpCompForm unsafe.Pointer) uintptr {
+	r, _, _ := procImmGetCompositionWindow.Call(hIMC, uintptr(lpCompForm))
 	return r
 }
 
-func ImmGetContext(param0 uintptr) uintptr {
-	r, _, _ := procImmGetContext.Call(param0)
+func ImmGetContext(hWnd uintptr) uintptr {
+	r, _, _ := procImmGetContext.Call(hWnd)
 	return r
 }
 
-func ImmNotifyIME(param0 uintptr, dwAction uintptr, dwIndex uintptr, dwValue uintptr) {
-	procImmNotifyIME.Call(param0, dwAction, dwIndex, dwValue)
+func ImmNotifyIME(hIMC uintptr, dwAction uintptr, dwIndex uintptr, dwValue uintptr) {
+	procImmNotifyIME.Call(hIMC, dwAction, dwIndex, dwValue)
 }
 
-func ImmReleaseContext(param0 uintptr, param1 uintptr) {
-	procImmReleaseContext.Call(param0, param1)
+func ImmReleaseContext(hWnd uintptr, hIMC uintptr) {
+	procImmReleaseContext.Call(hWnd, hIMC)
 }
 
-func ImmSetCandidateWindow(param0 uintptr, lpCandidate unsafe.Pointer) {
-	procImmSetCandidateWindow.Call(param0, uintptr(lpCandidate))
+func ImmSetCandidateWindow(hIMC uintptr, lpCandidate unsafe.Pointer) {
+	procImmSetCandidateWindow.Call(hIMC, uintptr(lpCandidate))
 }
 
-func ImmSetCompositionWindow(param0 uintptr, lpCompForm unsafe.Pointer) {
-	procImmSetCompositionWindow.Call(param0, uintptr(lpCompForm))
+func ImmSetCompositionWindow(hIMC uintptr, lpCompForm unsafe.Pointer) {
+	procImmSetCompositionWindow.Call(hIMC, uintptr(lpCompForm))
 }
 
-func ImmGetOpenStatus(param0 uintptr) uintptr {
-	r, _, _ := procImmGetOpenStatus.Call(param0)
+func ImmGetOpenStatus(hIMC uintptr) uintptr {
+	r, _, _ := procImmGetOpenStatus.Call(hIMC)
 	return r
 }
 
-func ImmIsIME(param0 uintptr) uintptr {
-	r, _, _ := procImmIsIME.Call(param0)
+func ImmIsIME(hKL uintptr) uintptr {
+	r, _, _ := procImmIsIME.Call(hKL)
 	return r
 }
 
-func ImmSetCompositionStringW(param0 uintptr, dwIndex uintptr, lpComp unsafe.Pointer, dwCompLen uintptr, lpRead unsafe.Pointer, dwReadLen uintptr) uintptr {
-	r, _, _ := procImmSetCompositionStringW.Call(param0, dwIndex, uintptr(lpComp), dwCompLen, uintptr(lpRead), dwReadLen)
+func ImmSetCompositionStringW(hIMC uintptr, dwIndex uintptr, lpComp unsafe.Pointer, dwCompLen uintptr, lpRead unsafe.Pointer, dwReadLen uintptr) uintptr {
+	r, _, _ := procImmSetCompositionStringW.Call(hIMC, dwIndex, uintptr(lpComp), dwCompLen, uintptr(lpRead), dwReadLen)
 	return r
 }
 
-func ImmSetOpenStatus(param0 uintptr, param1 uintptr) uintptr {
-	r, _, _ := procImmSetOpenStatus.Call(param0, param1)
+func ImmSetOpenStatus(hIMC uintptr, fOpen uintptr) uintptr {
+	r, _, _ := procImmSetOpenStatus.Call(hIMC, fOpen)
 	return r
 }
 
-func ImmGetCandidateWindow(param0 uintptr, param1 uintptr, lpCandidate unsafe.Pointer) uintptr {
-	r, _, _ := procImmGetCandidateWindow.Call(param0, param1, uintptr(lpCandidate))
+func ImmGetCandidateWindow(hIMC uintptr, dwIndex uintptr, lpCandidate unsafe.Pointer) uintptr {
+	r, _, _ := procImmGetCandidateWindow.Call(hIMC, dwIndex, uintptr(lpCandidate))
 	return r
 }

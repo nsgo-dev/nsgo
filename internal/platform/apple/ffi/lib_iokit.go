@@ -10,11 +10,11 @@ type ioKitCalls interface {
 	//c0:fn symIOPSCopyPowerSourcesInfo
 	IOPSCopyPowerSourcesInfo() uintptr
 	//c0:fn symIOPSCopyPowerSourcesList
-	IOPSCopyPowerSourcesList(a0 uintptr) uintptr
+	IOPSCopyPowerSourcesList(blob uintptr) uintptr
 	//c0:fn symIOPSGetPowerSourceDescription
-	IOPSGetPowerSourceDescription(a0 uintptr, a1 uintptr) uintptr
+	IOPSGetPowerSourceDescription(blob uintptr, ps uintptr) uintptr
 	//c0:fn symIOPSNotificationCreateRunLoopSource
-	IOPSNotificationCreateRunLoopSource(a0 uintptr, a1 uintptr) uintptr
+	IOPSNotificationCreateRunLoopSource(callback uintptr, context uintptr) uintptr
 }
 
 var (

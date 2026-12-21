@@ -6403,10 +6403,10 @@ func SetWindowSubclass(hWnd uintptr, pfnSubclass uintptr, uIdSubclass uintptr, d
 
 func CommDlgExtendedError() uintptr { return c0rt.ReenterGP0(uintptr(procCommDlgExtendedError.Addr())) }
 
-func GetOpenFileNameW(param0 unsafe.Pointer) uintptr {
+func GetOpenFileNameW(lpofn unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = param0
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetOpenFileNameW.Addr()), GP: [8]uintptr{uintptr(param0)}}
+	_c0_hf.Pins[0] = lpofn
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetOpenFileNameW.Addr()), GP: [8]uintptr{uintptr(lpofn)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -6922,72 +6922,72 @@ func UbrkPreceding(bi uintptr, offset int32) int32 {
 	return int32(c0rt.GP2(uintptr(ProcUbrkPreceding.Addr()), bi, uintptr(offset)))
 }
 
-func ImmAssociateContextEx(param0 uintptr, param1 uintptr, param2 uintptr) {
-	c0rt.ReenterGP3(uintptr(procImmAssociateContextEx.Addr()), param0, param1, param2)
+func ImmAssociateContextEx(hWnd uintptr, hIMC uintptr, dwFlags uintptr) {
+	c0rt.ReenterGP3(uintptr(procImmAssociateContextEx.Addr()), hWnd, hIMC, dwFlags)
 }
 
-func ImmGetCompositionStringW(param0 uintptr, param1 uintptr, lpBuf *byte, dwBufLen uintptr) uintptr {
+func ImmGetCompositionStringW(hIMC uintptr, dwIndex uintptr, lpBuf *byte, dwBufLen uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = unsafe.Pointer(lpBuf)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmGetCompositionStringW.Addr()), GP: [8]uintptr{param0, param1, uintptr(unsafe.Pointer(lpBuf)), dwBufLen}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmGetCompositionStringW.Addr()), GP: [8]uintptr{hIMC, dwIndex, uintptr(unsafe.Pointer(lpBuf)), dwBufLen}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ImmGetCandidateWindow(param0 uintptr, param1 uintptr, lpCandidate unsafe.Pointer) uintptr {
+func ImmGetCandidateWindow(hIMC uintptr, dwIndex uintptr, lpCandidate unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = lpCandidate
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmGetCandidateWindow.Addr()), GP: [8]uintptr{param0, param1, uintptr(lpCandidate)}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmGetCandidateWindow.Addr()), GP: [8]uintptr{hIMC, dwIndex, uintptr(lpCandidate)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ImmGetCompositionWindow(param0 uintptr, lpCompForm unsafe.Pointer) uintptr {
+func ImmGetCompositionWindow(hIMC uintptr, lpCompForm unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = lpCompForm
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmGetCompositionWindow.Addr()), GP: [8]uintptr{param0, uintptr(lpCompForm)}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmGetCompositionWindow.Addr()), GP: [8]uintptr{hIMC, uintptr(lpCompForm)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ImmGetContext(param0 uintptr) uintptr {
-	return c0rt.ReenterGP1(uintptr(procImmGetContext.Addr()), param0)
+func ImmGetContext(hWnd uintptr) uintptr {
+	return c0rt.ReenterGP1(uintptr(procImmGetContext.Addr()), hWnd)
 }
 
-func ImmGetOpenStatus(param0 uintptr) uintptr {
-	return c0rt.ReenterGP1(uintptr(procImmGetOpenStatus.Addr()), param0)
+func ImmGetOpenStatus(hIMC uintptr) uintptr {
+	return c0rt.ReenterGP1(uintptr(procImmGetOpenStatus.Addr()), hIMC)
 }
 
-func ImmIsIME(param0 uintptr) uintptr { return c0rt.ReenterGP1(uintptr(procImmIsIME.Addr()), param0) }
+func ImmIsIME(hKL uintptr) uintptr { return c0rt.ReenterGP1(uintptr(procImmIsIME.Addr()), hKL) }
 
-func ImmNotifyIME(param0 uintptr, dwAction uintptr, dwIndex uintptr, dwValue uintptr) {
-	c0rt.ReenterGP4(uintptr(procImmNotifyIME.Addr()), param0, dwAction, dwIndex, dwValue)
+func ImmNotifyIME(hIMC uintptr, dwAction uintptr, dwIndex uintptr, dwValue uintptr) {
+	c0rt.ReenterGP4(uintptr(procImmNotifyIME.Addr()), hIMC, dwAction, dwIndex, dwValue)
 }
 
-func ImmReleaseContext(param0 uintptr, param1 uintptr) {
-	c0rt.ReenterGP2(uintptr(procImmReleaseContext.Addr()), param0, param1)
+func ImmReleaseContext(hWnd uintptr, hIMC uintptr) {
+	c0rt.ReenterGP2(uintptr(procImmReleaseContext.Addr()), hWnd, hIMC)
 }
 
-func ImmSetCandidateWindow(param0 uintptr, lpCandidate unsafe.Pointer) {
+func ImmSetCandidateWindow(hIMC uintptr, lpCandidate unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = lpCandidate
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCandidateWindow.Addr()), GP: [8]uintptr{param0, uintptr(lpCandidate)}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCandidateWindow.Addr()), GP: [8]uintptr{hIMC, uintptr(lpCandidate)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func ImmSetCompositionStringW(param0 uintptr, dwIndex uintptr, lpComp unsafe.Pointer, dwCompLen uintptr, lpRead unsafe.Pointer, dwReadLen uintptr) uintptr {
+func ImmSetCompositionStringW(hIMC uintptr, dwIndex uintptr, lpComp unsafe.Pointer, dwCompLen uintptr, lpRead unsafe.Pointer, dwReadLen uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
 		_c0_hf.Pins[0] = lpComp
 		_c0_hf.Pins[1] = lpRead
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCompositionStringW.Addr()), GP: [8]uintptr{param0, dwIndex, uintptr(lpComp), dwCompLen, uintptr(lpRead), dwReadLen}}
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCompositionStringW.Addr()), GP: [8]uintptr{hIMC, dwIndex, uintptr(lpComp), dwCompLen, uintptr(lpRead), dwReadLen}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6999,7 +6999,7 @@ func ImmSetCompositionStringW(param0 uintptr, dwIndex uintptr, lpComp unsafe.Poi
 		_c0_hf.Pins[1] = lpRead
 		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(lpRead)))
 		c0rt.WriteU64(_c0_bp, 8, 8, uint64(dwReadLen))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCompositionStringW.Addr()), GP: [8]uintptr{param0, dwIndex, uintptr(lpComp), dwCompLen}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCompositionStringW.Addr()), GP: [8]uintptr{hIMC, dwIndex, uintptr(lpComp), dwCompLen}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -7007,16 +7007,16 @@ func ImmSetCompositionStringW(param0 uintptr, dwIndex uintptr, lpComp unsafe.Poi
 	}
 }
 
-func ImmSetCompositionWindow(param0 uintptr, lpCompForm unsafe.Pointer) {
+func ImmSetCompositionWindow(hIMC uintptr, lpCompForm unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = lpCompForm
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCompositionWindow.Addr()), GP: [8]uintptr{param0, uintptr(lpCompForm)}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCompositionWindow.Addr()), GP: [8]uintptr{hIMC, uintptr(lpCompForm)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func ImmSetOpenStatus(param0 uintptr, param1 uintptr) uintptr {
-	return c0rt.ReenterGP2(uintptr(procImmSetOpenStatus.Addr()), param0, param1)
+func ImmSetOpenStatus(hIMC uintptr, fOpen uintptr) uintptr {
+	return c0rt.ReenterGP2(uintptr(procImmSetOpenStatus.Addr()), hIMC, fOpen)
 }
 
 func CancelMibChangeNotify2(notificationHandle uintptr) uintptr {
@@ -7685,10 +7685,10 @@ func RegisterDragDrop(hwnd uintptr, pDropTarget uintptr) uintptr {
 	return c0rt.ReenterGP2(uintptr(procRegisterDragDrop.Addr()), hwnd, pDropTarget)
 }
 
-func ReleaseStgMedium(param0 unsafe.Pointer) {
+func ReleaseStgMedium(pMedium unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = param0
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procReleaseStgMedium.Addr()), GP: [8]uintptr{uintptr(param0)}}
+	_c0_hf.Pins[0] = pMedium
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procReleaseStgMedium.Addr()), GP: [8]uintptr{uintptr(pMedium)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
@@ -8248,24 +8248,24 @@ func WGLCreateContextAttribsARB(fn uintptr, hdc uintptr, share uintptr, attribs 
 	return _c0_r
 }
 
-func WGLCreateContext(param0 uintptr) uintptr {
-	return c0rt.ReenterGP1(uintptr(procWGLCreateContext.Addr()), param0)
+func WGLCreateContext(hdc uintptr) uintptr {
+	return c0rt.ReenterGP1(uintptr(procWGLCreateContext.Addr()), hdc)
 }
 
-func WGLDeleteContext(param0 uintptr) { c0rt.ReenterGP1(uintptr(procWGLDeleteContext.Addr()), param0) }
+func WGLDeleteContext(hglrc uintptr) { c0rt.ReenterGP1(uintptr(procWGLDeleteContext.Addr()), hglrc) }
 
-func WGLGetProcAddress(param0 *byte) uintptr {
+func WGLGetProcAddress(lpszProc *byte) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(param0)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWGLGetProcAddress.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(param0))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpszProc)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWGLGetProcAddress.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(lpszProc))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WGLMakeCurrent(param0 uintptr, param1 uintptr) uintptr {
-	return c0rt.ReenterGP2(uintptr(procWGLMakeCurrent.Addr()), param0, param1)
+func WGLMakeCurrent(hdc uintptr, hglrc uintptr) uintptr {
+	return c0rt.ReenterGP2(uintptr(procWGLMakeCurrent.Addr()), hdc, hglrc)
 }
 
 func CreateRandomAccessStreamOverStream(stream uintptr, options uintptr, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr {
@@ -9182,10 +9182,10 @@ func OpenClipboard(hWndNewOwner uintptr) (uintptr, uintptr) {
 	return _c0_ret, _c0_errno
 }
 
-func RegisterClassExW(param0 unsafe.Pointer) (uintptr, uintptr) {
+func RegisterClassExW(lpwcx unsafe.Pointer) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = param0
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegisterClassExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(param0)}}
+	_c0_hf.Pins[0] = lpwcx
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegisterClassExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(lpwcx)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno

@@ -10,21 +10,21 @@ import "unsafe"
 //c0:c
 type coreGraphicsCalls interface {
 	//c0:fn symCGBitmapContextCreateImage
-	CGBitmapContextCreateImage(ctx uintptr) uintptr
+	CGBitmapContextCreateImage(context uintptr) uintptr
 	//c0:fn symCGContextDrawImage
-	CGContextDrawImage(ctx uintptr, r CGRect, image uintptr)
+	CGContextDrawImage(c uintptr, rect CGRect, image uintptr)
 	//c0:fn symCGContextDrawLayerInRect
-	CGContextDrawLayerInRect(ctx uintptr, r CGRect, layer uintptr)
+	CGContextDrawLayerInRect(context uintptr, rect CGRect, layer uintptr)
 	//c0:fn symCGContextDrawPDFPage
-	CGContextDrawPDFPage(ctx uintptr, page uintptr)
+	CGContextDrawPDFPage(c uintptr, page uintptr)
 	//c0:fn symCGDataProviderCopyData
-	CGDataProviderCopyData(a0 uintptr) uintptr
+	CGDataProviderCopyData(provider uintptr) uintptr
 	//c0:fn symCGDataProviderCreateWithCFData
 	CGDataProviderCreateWithCFData(data uintptr) uintptr
 	//c0:fn symCGFontCreateWithDataProvider
 	CGFontCreateWithDataProvider(provider uintptr) uintptr
 	//c0:fn symCGImageCreate
-	CGImageCreate(w int, h int, bits int, pixelBits int, row int, space uintptr, info uint32, provider uintptr, decode uintptr, interpolate bool, intent int32) uintptr
+	CGImageCreate(width int, height int, bitsPerComponent int, bitsPerPixel int, bytesPerRow int, space uintptr, bitmapInfo uint32, provider uintptr, decode uintptr, shouldInterpolate bool, intent int32) uintptr
 	//c0:fn symCGImageCreateCopyWithColorSpace
 	CGImageCreateCopyWithColorSpace(image uintptr, space uintptr) uintptr
 	//c0:fn symCGLayerCreateWithContext
@@ -34,7 +34,7 @@ type coreGraphicsCalls interface {
 	//c0:fn symCGPDFDocumentCreateWithProvider
 	CGPDFDocumentCreateWithProvider(provider uintptr) uintptr
 	//c0:fn symCGPDFDocumentGetPage
-	CGPDFDocumentGetPage(doc uintptr, number uintptr) uintptr
+	CGPDFDocumentGetPage(document uintptr, pageNumber uintptr) uintptr
 	//c0:fn symCGPDFPageGetBoxRect
 	CGPDFPageGetBoxRect(page uintptr, box int32) CGRect
 }
@@ -47,43 +47,43 @@ type coreGraphicsLeaves interface {
 	// in C alone: NSGo draws only colors, gradients and paths, none of which
 	// call Go.
 	//c0:fn symCGContextAddArc
-	CGContextAddArc(ctx uintptr, x float64, y float64, r float64, a0 float64, a1 float64, clockwise int32)
+	CGContextAddArc(c uintptr, x float64, y float64, radius float64, startAngle float64, endAngle float64, clockwise int32)
 	//c0:fn symCGContextAddCurveToPoint
-	CGContextAddCurveToPoint(ctx uintptr, x1 float64, y1 float64, x2 float64, y2 float64, x float64, y float64)
+	CGContextAddCurveToPoint(c uintptr, cp1x float64, cp1y float64, cp2x float64, cp2y float64, x float64, y float64)
 	//c0:fn symCGContextAddEllipseInRect
-	CGContextAddEllipseInRect(ctx uintptr, r CGRect)
+	CGContextAddEllipseInRect(c uintptr, rect CGRect)
 	//c0:fn symCGContextAddLineToPoint
-	CGContextAddLineToPoint(ctx uintptr, x float64, y float64)
+	CGContextAddLineToPoint(c uintptr, x float64, y float64)
 	//c0:fn symCGContextAddLines
-	CGContextAddLines(ctx uintptr, points *CGPoint, count uintptr)
+	CGContextAddLines(c uintptr, points *CGPoint, count uintptr)
 	//c0:fn symCGContextAddPath
-	CGContextAddPath(ctx uintptr, path uintptr)
+	CGContextAddPath(c uintptr, path uintptr)
 	//c0:fn symCGContextAddQuadCurveToPoint
-	CGContextAddQuadCurveToPoint(ctx uintptr, cx float64, cy float64, x float64, y float64)
+	CGContextAddQuadCurveToPoint(c uintptr, cpx float64, cpy float64, x float64, y float64)
 	//c0:fn symCGContextAddRect
-	CGContextAddRect(ctx uintptr, r CGRect)
+	CGContextAddRect(c uintptr, rect CGRect)
 	//c0:fn symCGContextAddRects
-	CGContextAddRects(ctx uintptr, rects *CGRect, count uintptr)
+	CGContextAddRects(c uintptr, rects *CGRect, count uintptr)
 	//c0:fn symCGContextBeginPath
-	CGContextBeginPath(ctx uintptr)
+	CGContextBeginPath(c uintptr)
 	//c0:fn symCGContextBeginTransparencyLayer
-	CGContextBeginTransparencyLayer(ctx uintptr, aux uintptr)
+	CGContextBeginTransparencyLayer(c uintptr, auxiliaryInfo uintptr)
 	//c0:fn symCGContextBeginTransparencyLayerWithRect
-	CGContextBeginTransparencyLayerWithRect(ctx uintptr, r CGRect, aux uintptr)
+	CGContextBeginTransparencyLayerWithRect(c uintptr, rect CGRect, auxInfo uintptr)
 	//c0:fn symCGContextClearRect
-	CGContextClearRect(ctx uintptr, r CGRect)
+	CGContextClearRect(c uintptr, rect CGRect)
 	//c0:fn symCGContextClip
-	CGContextClip(ctx uintptr)
+	CGContextClip(c uintptr)
 	//c0:fn symCGContextClipToMask
-	CGContextClipToMask(ctx uintptr, r CGRect, mask uintptr)
+	CGContextClipToMask(c uintptr, rect CGRect, mask uintptr)
 	//c0:fn symCGContextClipToRect
-	CGContextClipToRect(ctx uintptr, r CGRect)
+	CGContextClipToRect(c uintptr, rect CGRect)
 	//c0:fn symCGContextClosePath
-	CGContextClosePath(ctx uintptr)
+	CGContextClosePath(c uintptr)
 	//c0:fn symCGContextConcatCTM
-	CGContextConcatCTM(ctx uintptr, m AffineTransform)
+	CGContextConcatCTM(c uintptr, transform AffineTransform)
 	//c0:fn symCGContextCopyPath
-	CGContextCopyPath(ctx uintptr) uintptr
+	CGContextCopyPath(c uintptr) uintptr
 	//c0:fn symCGContextDrawConicGradient
 	optCGContextDrawConicGradient(ctx uintptr, gradient uintptr, x float64, y float64, angle float64)
 	//c0:fn symCGContextDrawLinearGradient
@@ -91,83 +91,83 @@ type coreGraphicsLeaves interface {
 	//c0:fn symCGContextDrawRadialGradient
 	CGContextDrawRadialGradient(ctx uintptr, gradient uintptr, x0 float64, y0 float64, r0 float64, x1 float64, y1 float64, r1 float64, options uint32)
 	//c0:fn symCGContextEOClip
-	CGContextEOClip(ctx uintptr)
+	CGContextEOClip(c uintptr)
 	//c0:fn symCGContextEOFillPath
-	CGContextEOFillPath(ctx uintptr)
+	CGContextEOFillPath(c uintptr)
 	//c0:fn symCGContextEndTransparencyLayer
-	CGContextEndTransparencyLayer(ctx uintptr)
+	CGContextEndTransparencyLayer(c uintptr)
 	//c0:fn symCGContextFillPath
-	CGContextFillPath(ctx uintptr)
+	CGContextFillPath(c uintptr)
 	//c0:fn symCGContextFillRect
-	CGContextFillRect(ctx uintptr, r CGRect)
+	CGContextFillRect(c uintptr, rect CGRect)
 	//c0:fn symCGContextGetCTM
-	CGContextGetCTM(ctx uintptr) AffineTransform
+	CGContextGetCTM(c uintptr) AffineTransform
 	//c0:fn symCGContextGetClipBoundingBox
-	CGContextGetClipBoundingBox(ctx uintptr) CGRect
+	CGContextGetClipBoundingBox(c uintptr) CGRect
 	//c0:fn symCGContextGetPathBoundingBox
-	CGContextGetPathBoundingBox(ctx uintptr) CGRect
+	CGContextGetPathBoundingBox(c uintptr) CGRect
 	//c0:fn symCGContextIsPathEmpty
-	CGContextIsPathEmpty(ctx uintptr) bool
+	CGContextIsPathEmpty(c uintptr) bool
 	//c0:fn symCGContextMoveToPoint
-	CGContextMoveToPoint(ctx uintptr, x float64, y float64)
+	CGContextMoveToPoint(c uintptr, x float64, y float64)
 	//c0:fn symCGContextReplacePathWithStrokedPath
-	CGContextReplacePathWithStrokedPath(ctx uintptr)
+	CGContextReplacePathWithStrokedPath(c uintptr)
 	//c0:fn symCGContextRestoreGState
-	CGContextRestoreGState(a0 uintptr)
+	CGContextRestoreGState(c uintptr)
 	//c0:fn symCGContextRotateCTM
-	CGContextRotateCTM(ctx uintptr, a float64)
+	CGContextRotateCTM(c uintptr, angle float64)
 	//c0:fn symCGContextSaveGState
-	CGContextSaveGState(a0 uintptr)
+	CGContextSaveGState(c uintptr)
 	//c0:fn symCGContextScaleCTM
-	CGContextScaleCTM(ctx uintptr, x float64, y float64)
+	CGContextScaleCTM(c uintptr, sx float64, sy float64)
 	//c0:fn symCGContextSetAllowsFontSmoothing
-	CGContextSetAllowsFontSmoothing(ctx uintptr, allow bool)
+	CGContextSetAllowsFontSmoothing(c uintptr, allowsFontSmoothing bool)
 	//c0:fn symCGContextSetAllowsFontSubpixelQuantization
-	CGContextSetAllowsFontSubpixelQuantization(ctx uintptr, allows int32)
+	CGContextSetAllowsFontSubpixelQuantization(c uintptr, allowsFontSubpixelQuantization int32)
 	//c0:fn symCGContextSetAlpha
-	CGContextSetAlpha(ctx uintptr, a float64)
+	CGContextSetAlpha(c uintptr, alpha float64)
 	//c0:fn symCGContextSetBlendMode
-	CGContextSetBlendMode(ctx uintptr, mode int32)
+	CGContextSetBlendMode(c uintptr, mode int32)
 	//c0:fn symCGContextSetFillColorWithColor
-	CGContextSetFillColorWithColor(ctx uintptr, color uintptr)
+	CGContextSetFillColorWithColor(c uintptr, color uintptr)
 	//c0:fn symCGContextSetInterpolationQuality
-	CGContextSetInterpolationQuality(ctx uintptr, quality int32)
+	CGContextSetInterpolationQuality(c uintptr, quality int32)
 	//c0:fn symCGContextSetLineCap
-	CGContextSetLineCap(ctx uintptr, c int32)
+	CGContextSetLineCap(c uintptr, capArg int32)
 	//c0:fn symCGContextSetLineDash
-	CGContextSetLineDash(ctx uintptr, phase float64, lengths *float64, count uintptr)
+	CGContextSetLineDash(c uintptr, phase float64, lengths *float64, count uintptr)
 	//c0:fn symCGContextSetLineJoin
-	CGContextSetLineJoin(ctx uintptr, j int32)
+	CGContextSetLineJoin(c uintptr, join int32)
 	//c0:fn symCGContextSetLineWidth
-	CGContextSetLineWidth(ctx uintptr, w float64)
+	CGContextSetLineWidth(c uintptr, width float64)
 	//c0:fn symCGContextSetMiterLimit
-	CGContextSetMiterLimit(ctx uintptr, l float64)
+	CGContextSetMiterLimit(c uintptr, limit float64)
 	//c0:fn symCGContextSetShadowWithColor
-	CGContextSetShadowWithColor(ctx uintptr, offset CGSize, blur float64, color uintptr)
+	CGContextSetShadowWithColor(c uintptr, offset CGSize, blur float64, color uintptr)
 	//c0:fn symCGContextSetShouldSmoothFonts
-	CGContextSetShouldSmoothFonts(ctx uintptr, smooth bool)
+	CGContextSetShouldSmoothFonts(c uintptr, shouldSmoothFonts bool)
 	//c0:fn symCGContextSetShouldSubpixelQuantizeFonts
-	CGContextSetShouldSubpixelQuantizeFonts(ctx uintptr, should int32)
+	CGContextSetShouldSubpixelQuantizeFonts(c uintptr, shouldSubpixelQuantizeFonts int32)
 	//c0:fn symCGContextSetStrokeColorWithColor
-	CGContextSetStrokeColorWithColor(ctx uintptr, color uintptr)
+	CGContextSetStrokeColorWithColor(c uintptr, color uintptr)
 	//c0:fn symCGContextSetTextDrawingMode
-	CGContextSetTextDrawingMode(ctx uintptr, mode int32)
+	CGContextSetTextDrawingMode(c uintptr, mode int32)
 	//c0:fn symCGContextSetTextMatrix
-	CGContextSetTextMatrix(ctx uintptr, m AffineTransform)
+	CGContextSetTextMatrix(c uintptr, t AffineTransform)
 	//c0:fn symCGContextSetTextPosition
-	CGContextSetTextPosition(ctx uintptr, x float64, y float64)
+	CGContextSetTextPosition(c uintptr, x float64, y float64)
 	//c0:fn symCGContextStrokePath
-	CGContextStrokePath(ctx uintptr)
+	CGContextStrokePath(c uintptr)
 	//c0:fn symCGContextTranslateCTM
-	CGContextTranslateCTM(ctx uintptr, x float64, y float64)
+	CGContextTranslateCTM(c uintptr, tx float64, ty float64)
 
 	// CoreGraphics paths are built and read in C alone.
 	//c0:fn symCGPathAddCurveToPoint
-	CGPathAddCurveToPoint(path uintptr, m uintptr, x1 float64, y1 float64, x2 float64, y2 float64, x float64, y float64)
+	CGPathAddCurveToPoint(path uintptr, m uintptr, cp1x float64, cp1y float64, cp2x float64, cp2y float64, x float64, y float64)
 	//c0:fn symCGPathAddLineToPoint
 	CGPathAddLineToPoint(path uintptr, m uintptr, x float64, y float64)
 	//c0:fn symCGPathAddPath
-	CGPathAddPath(path uintptr, m *AffineTransform, sub uintptr)
+	CGPathAddPath(path1 uintptr, m *AffineTransform, path2 uintptr)
 	//c0:fn symCGPathAddRects
 	CGPathAddRects(path uintptr, m *AffineTransform, rects *CGRect, count uintptr)
 	//c0:fn symCGPathCloseSubpath
@@ -177,11 +177,11 @@ type coreGraphicsLeaves interface {
 	//c0:fn symCGPathCreateWithRect
 	CGPathCreateWithRect(rect CGRect, transform uintptr) uintptr
 	//c0:fn symCGPathCreateWithRoundedRect
-	CGPathCreateWithRoundedRect(r CGRect, rw float64, rh float64, transform uintptr) uintptr
+	CGPathCreateWithRoundedRect(rect CGRect, cornerWidth float64, cornerHeight float64, transform uintptr) uintptr
 	//c0:fn symCGPathMoveToPoint
 	CGPathMoveToPoint(path uintptr, m uintptr, x float64, y float64)
 	//c0:fn symCGPathRelease
-	CGPathRelease(a0 uintptr)
+	CGPathRelease(path uintptr)
 
 	// CoreGraphics colors, color spaces and gradients are created and read
 	// in C alone.
@@ -192,45 +192,45 @@ type coreGraphicsLeaves interface {
 	//c0:fn symCGColorSpaceGetModel
 	CGColorSpaceGetModel(space uintptr) int32
 	//c0:fn symCGColorSpaceGetName
-	CGColorSpaceGetName(cs uintptr) uintptr
+	CGColorSpaceGetName(space uintptr) uintptr
 	//c0:fn symCGGradientCreateWithColorComponents
 	CGGradientCreateWithColorComponents(space uintptr, components *float64, locations *float64, count uintptr) uintptr
 
 	// Bitmap contexts and images are created and read in C alone.
 	//c0:fn symCGBitmapContextCreate
-	CGBitmapContextCreate(data uintptr, w uintptr, h uintptr, bits uintptr, row uintptr, space uintptr, info uint32) uintptr
+	CGBitmapContextCreate(data uintptr, width uintptr, height uintptr, bitsPerComponent uintptr, bytesPerRow uintptr, space uintptr, bitmapInfo uint32) uintptr
 	//c0:fn symCGBitmapContextGetBitmapInfo
-	CGBitmapContextGetBitmapInfo(ctx uintptr) uint32
+	CGBitmapContextGetBitmapInfo(context uintptr) uint32
 	//c0:fn symCGBitmapContextGetBitsPerComponent
-	CGBitmapContextGetBitsPerComponent(ctx uintptr) uintptr
+	CGBitmapContextGetBitsPerComponent(context uintptr) uintptr
 	//c0:fn symCGBitmapContextGetBitsPerPixel
-	CGBitmapContextGetBitsPerPixel(ctx uintptr) uintptr
+	CGBitmapContextGetBitsPerPixel(context uintptr) uintptr
 	//c0:fn symCGBitmapContextGetBytesPerRow
-	CGBitmapContextGetBytesPerRow(ctx uintptr) uintptr
+	CGBitmapContextGetBytesPerRow(context uintptr) uintptr
 	//c0:fn symCGBitmapContextGetColorSpace
-	CGBitmapContextGetColorSpace(ctx uintptr) uintptr
+	CGBitmapContextGetColorSpace(context uintptr) uintptr
 	//c0:fn symCGBitmapContextGetData
-	CGBitmapContextGetData(ctx uintptr) unsafe.Pointer
+	CGBitmapContextGetData(context uintptr) unsafe.Pointer
 	//c0:fn symCGBitmapContextGetHeight
-	CGBitmapContextGetHeight(ctx uintptr) uintptr
+	CGBitmapContextGetHeight(context uintptr) uintptr
 	//c0:fn symCGBitmapContextGetWidth
-	CGBitmapContextGetWidth(ctx uintptr) uintptr
+	CGBitmapContextGetWidth(context uintptr) uintptr
 	//c0:fn symCGImageCreateWithImageInRect
-	CGImageCreateWithImageInRect(image uintptr, r CGRect) uintptr
+	CGImageCreateWithImageInRect(image uintptr, rect CGRect) uintptr
 	//c0:fn symCGImageGetAlphaInfo
-	CGImageGetAlphaInfo(a0 uintptr) uint32
+	CGImageGetAlphaInfo(image uintptr) uint32
 	//c0:fn symCGImageGetBitsPerComponent
-	CGImageGetBitsPerComponent(a0 uintptr) int
+	CGImageGetBitsPerComponent(image uintptr) int
 	//c0:fn symCGImageGetBytesPerRow
-	CGImageGetBytesPerRow(a0 uintptr) int
+	CGImageGetBytesPerRow(image uintptr) int
 	//c0:fn symCGImageGetColorSpace
-	CGImageGetColorSpace(a0 uintptr) uintptr
+	CGImageGetColorSpace(image uintptr) uintptr
 	//c0:fn symCGImageGetDataProvider
-	CGImageGetDataProvider(a0 uintptr) uintptr
+	CGImageGetDataProvider(image uintptr) uintptr
 	//c0:fn symCGImageGetHeight
-	CGImageGetHeight(a0 uintptr) int
+	CGImageGetHeight(image uintptr) int
 	//c0:fn symCGImageGetWidth
-	CGImageGetWidth(a0 uintptr) int
+	CGImageGetWidth(image uintptr) int
 }
 
 // HasCGContextDrawConicGradient reports whether CGContextDrawConicGradient exists, once LoadCoreGraphics has run.

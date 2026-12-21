@@ -13,19 +13,19 @@ import (
 //c0:c
 type coreFoundationCalls interface {
 	//c0:fn symCFAttributedStringSetAttributes
-	CFAttributedStringSetAttributes(str uintptr, loc int, length int, attrs uintptr, a4 bool)
+	CFAttributedStringSetAttributes(str uintptr, loc int, length int, attrs uintptr, clearOtherAttributes bool)
 	//c0:fn symCFBundleGetIdentifier
 	CFBundleGetIdentifier(bundle uintptr) uintptr
 	//c0:fn symCFBundleGetMainBundle
 	CFBundleGetMainBundle() uintptr
 	//c0:fn symCFDataSetLength
-	CFDataSetLength(data uintptr, n int)
+	CFDataSetLength(theData uintptr, length int)
 	//c0:fn symCFDictionarySetValue
-	CFDictionarySetValue(dict uintptr, key uintptr, val uintptr)
+	CFDictionarySetValue(theDict uintptr, key uintptr, value uintptr)
 	//c0:fn symCFEqual
-	CFEqual(a0 uintptr, a1 uintptr) bool
+	CFEqual(cf1 uintptr, cf2 uintptr) bool
 	//c0:fn symCFNotificationCenterAddObserver
-	CFNotificationCenterAddObserver(a0 uintptr, a1 uintptr, a2 uintptr, a3 objc.ID, a4 uintptr, a5 int)
+	CFNotificationCenterAddObserver(center uintptr, observer uintptr, callBack uintptr, name objc.ID, object uintptr, suspensionBehavior int)
 	//c0:fn symCFNotificationCenterGetDarwinNotifyCenter
 	CFNotificationCenterGetDarwinNotifyCenter() uintptr
 	//c0:fn symCFNotificationCenterGetLocalCenter
@@ -33,9 +33,9 @@ type coreFoundationCalls interface {
 	//c0:fn symCFNotificationCenterPostNotification
 	CFNotificationCenterPostNotification(center uintptr, name objc.ID, object uintptr, userInfo uintptr, deliverImmediately bool)
 	//c0:fn symCFNotificationCenterRemoveObserver
-	CFNotificationCenterRemoveObserver(a0 uintptr, a1 uintptr, a2 objc.ID, a3 uintptr)
+	CFNotificationCenterRemoveObserver(center uintptr, observer uintptr, name objc.ID, object uintptr)
 	//c0:fn symCFRunLoopAddSource
-	CFRunLoopAddSource(a0 uintptr, a1 uintptr, a2 uintptr)
+	CFRunLoopAddSource(rl uintptr, source uintptr, mode uintptr)
 	//c0:fn symCFRunLoopGetMain
 	CFRunLoopGetMain() uintptr
 	//c0:fn symCFRunLoopPerformBlock
@@ -43,13 +43,13 @@ type coreFoundationCalls interface {
 	//c0:fn symCFRunLoopWakeUp
 	CFRunLoopWakeUp(rl uintptr)
 	//c0:fn symCFStringTokenizerAdvanceToNextToken
-	CFStringTokenizerAdvanceToNextToken(tok uintptr) uintptr
+	CFStringTokenizerAdvanceToNextToken(tokenizer uintptr) uintptr
 	//c0:fn symCFStringTokenizerGoToTokenAtIndex
-	CFStringTokenizerGoToTokenAtIndex(tok uintptr, index int) uintptr
+	CFStringTokenizerGoToTokenAtIndex(tokenizer uintptr, index int) uintptr
 	//c0:fn symCFURLCreateFromFileSystemRepresentation
-	CFURLCreateFromFileSystemRepresentation(alloc uintptr, buf *byte, n int, dir bool) uintptr
+	CFURLCreateFromFileSystemRepresentation(allocator uintptr, buffer *byte, bufLen int, isDirectory bool) uintptr
 	//c0:fn symCFStringCreateWithCString
-	CFStringCreateWithCString(alloc uintptr, text *byte, encoding uint32) uintptr
+	CFStringCreateWithCString(alloc uintptr, cStr *byte, encoding uint32) uintptr
 }
 
 // CoreFoundation's functions that are leaves, each group saying why.
@@ -59,57 +59,57 @@ type coreFoundationLeaves interface {
 	// CoreFoundation getters read and creators copy or retain plain
 	// CoreFoundation values: retaining never calls Go.
 	//c0:fn symCFArrayCreate
-	CFArrayCreate(alloc uintptr, values *uintptr, n int, cb uintptr) uintptr
+	CFArrayCreate(allocator uintptr, values *uintptr, numValues int, callBacks uintptr) uintptr
 	//c0:fn symCFArrayGetCount
-	CFArrayGetCount(a0 uintptr) int
+	CFArrayGetCount(theArray uintptr) int
 	//c0:fn symCFArrayGetValueAtIndex
-	CFArrayGetValueAtIndex(arr uintptr, i int) uintptr
+	CFArrayGetValueAtIndex(theArray uintptr, idx int) uintptr
 	//c0:fn symCFAttributedStringCreate
-	CFAttributedStringCreate(alloc uintptr, str uintptr, attrs uintptr) uintptr
+	CFAttributedStringCreate(alloc uintptr, str uintptr, attributes uintptr) uintptr
 	//c0:fn symCFAttributedStringCreateMutableCopy
-	CFAttributedStringCreateMutableCopy(alloc uintptr, a1 int, str uintptr) uintptr
+	CFAttributedStringCreateMutableCopy(alloc uintptr, maxLength int, aStr uintptr) uintptr
 	//c0:fn symCFAttributedStringCreateWithSubstring
 	CFAttributedStringCreateWithSubstring(alloc uintptr, str uintptr, loc int, length int) uintptr
 	//c0:fn symCFAttributedStringGetAttributes
-	CFAttributedStringGetAttributes(str uintptr, loc int, effective *CFRange) uintptr
+	CFAttributedStringGetAttributes(aStr uintptr, loc int, effectiveRange *CFRange) uintptr
 	//c0:fn symCFAttributedStringGetLength
-	CFAttributedStringGetLength(a0 uintptr) int
+	CFAttributedStringGetLength(aStr uintptr) int
 	//c0:fn symCFBooleanGetTypeID
 	CFBooleanGetTypeID() uintptr
 	//c0:fn symCFBooleanGetValue
-	CFBooleanGetValue(b uintptr) bool
+	CFBooleanGetValue(boolean uintptr) bool
 	//c0:fn symCFDataCreate
-	CFDataCreate(alloc uintptr, bytes *byte, n int) uintptr
+	CFDataCreate(allocator uintptr, bytes *byte, length int) uintptr
 	//c0:fn symCFDataCreateMutable
-	CFDataCreateMutable(alloc uintptr, capacity int) uintptr
+	CFDataCreateMutable(allocator uintptr, capacity int) uintptr
 	//c0:fn symCFDataGetBytePtr
-	CFDataGetBytePtr(data uintptr) *byte
+	CFDataGetBytePtr(theData uintptr) *byte
 	//c0:fn symCFDataGetLength
-	CFDataGetLength(data uintptr) int
+	CFDataGetLength(theData uintptr) int
 	//c0:fn symCFDataGetMutableBytePtr
-	CFDataGetMutableBytePtr(data uintptr) unsafe.Pointer
+	CFDataGetMutableBytePtr(theData uintptr) unsafe.Pointer
 	//c0:fn symCFDictionaryCreate
-	CFDictionaryCreate(alloc uintptr, keys *uintptr, values *uintptr, n int, keyCB uintptr, valueCB uintptr) uintptr
+	CFDictionaryCreate(allocator uintptr, keys *uintptr, values *uintptr, numValues int, keyCallBacks uintptr, valueCallBacks uintptr) uintptr
 	//c0:fn symCFDictionaryCreateMutableCopy
-	CFDictionaryCreateMutableCopy(alloc uintptr, a1 int, dict uintptr) uintptr
+	CFDictionaryCreateMutableCopy(allocator uintptr, capacity int, theDict uintptr) uintptr
 	//c0:fn symCFDictionaryGetValue
-	CFDictionaryGetValue(dict uintptr, key uintptr) uintptr
+	CFDictionaryGetValue(theDict uintptr, key uintptr) uintptr
 	//c0:fn symCFGetRetainCount
-	CFGetRetainCount(a0 uintptr) int
+	CFGetRetainCount(cf uintptr) int
 	//c0:fn symCFGetTypeID
-	CFGetTypeID(ref uintptr) uintptr
+	CFGetTypeID(cf uintptr) uintptr
 	//c0:fn symCFNumberCreate
-	CFNumberCreate(alloc uintptr, kind int, value unsafe.Pointer) uintptr
+	CFNumberCreate(allocator uintptr, theType int, valuePtr unsafe.Pointer) uintptr
 	//c0:fn symCFNumberGetValue
-	CFNumberGetValue(num uintptr, kind int, value unsafe.Pointer) bool
+	CFNumberGetValue(number uintptr, theType int, valuePtr unsafe.Pointer) bool
 	//c0:fn symCFStringGetCString
-	CFStringGetCString(str uintptr, buf *byte, size int, encoding uint32) bool
+	CFStringGetCString(theString uintptr, buffer *byte, bufferSize int, encoding uint32) bool
 	//c0:fn symCFStringGetLength
-	CFStringGetLength(str uintptr) int
+	CFStringGetLength(theString uintptr) int
 	//c0:fn symCFStringTokenizerCreate
 	CFStringTokenizerCreate(alloc uintptr, str uintptr, loc int, length int, options uintptr, locale uintptr) uintptr
 	//c0:fn symCFStringTokenizerGetCurrentTokenRange
-	CFStringTokenizerGetCurrentTokenRange(tok uintptr) CFRange
+	CFStringTokenizerGetCurrentTokenRange(tokenizer uintptr) CFRange
 }
 
 var (

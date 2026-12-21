@@ -12,9 +12,9 @@ import (
 //c0:c
 type coreVideoCalls interface {
 	//c0:fn symCVBufferSetAttachment
-	CVBufferSetAttachment(a0 uintptr, a1 uintptr, a2 uintptr, a3 uint32)
+	CVBufferSetAttachment(buffer uintptr, key uintptr, value uintptr, attachmentMode uint32)
 	//c0:fn symCVPixelBufferCreate
-	CVPixelBufferCreate(alloc uintptr, w int, h int, format uint32, attrs uintptr, out *uintptr) int32
+	CVPixelBufferCreate(allocator uintptr, width int, height int, pixelFormatType uint32, pixelBufferAttributes uintptr, pixelBufferOut *uintptr) int32
 }
 
 // CoreVideo's functions that are leaves, each group saying why.
@@ -23,33 +23,33 @@ type coreVideoCalls interface {
 type coreVideoLeaves interface {
 	// Pixel buffers and surfaces are read and locked in C alone.
 	//c0:fn symCVPixelBufferGetBaseAddress
-	CVPixelBufferGetBaseAddress(a0 uintptr) uintptr
+	CVPixelBufferGetBaseAddress(pixelBuffer uintptr) uintptr
 	//c0:fn symCVPixelBufferGetBaseAddressOfPlane
-	CVPixelBufferGetBaseAddressOfPlane(a0 uintptr, a1 int) unsafe.Pointer
+	CVPixelBufferGetBaseAddressOfPlane(pixelBuffer uintptr, planeIndex int) unsafe.Pointer
 	//c0:fn symCVPixelBufferGetBytesPerRow
-	CVPixelBufferGetBytesPerRow(a0 uintptr) uintptr
+	CVPixelBufferGetBytesPerRow(pixelBuffer uintptr) uintptr
 	//c0:fn symCVPixelBufferGetBytesPerRowOfPlane
-	CVPixelBufferGetBytesPerRowOfPlane(a0 uintptr, a1 int) int
+	CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer uintptr, planeIndex int) int
 	//c0:fn symCVPixelBufferGetHeight
-	CVPixelBufferGetHeight(a0 uintptr) int
+	CVPixelBufferGetHeight(pixelBuffer uintptr) int
 	//c0:fn symCVPixelBufferGetHeightOfPlane
-	CVPixelBufferGetHeightOfPlane(a0 uintptr, a1 int) int
+	CVPixelBufferGetHeightOfPlane(pixelBuffer uintptr, planeIndex int) int
 	//c0:fn symCVPixelBufferGetIOSurface
-	CVPixelBufferGetIOSurface(a0 uintptr) uintptr
+	CVPixelBufferGetIOSurface(pixelBuffer uintptr) uintptr
 	//c0:fn symCVPixelBufferGetPixelFormatType
-	CVPixelBufferGetPixelFormatType(a0 uintptr) uint32
+	CVPixelBufferGetPixelFormatType(pixelBuffer uintptr) uint32
 	//c0:fn symCVPixelBufferGetPlaneCount
-	CVPixelBufferGetPlaneCount(a0 uintptr) int
+	CVPixelBufferGetPlaneCount(pixelBuffer uintptr) int
 	//c0:fn symCVPixelBufferGetTypeID
 	CVPixelBufferGetTypeID() uintptr
 	//c0:fn symCVPixelBufferGetWidth
-	CVPixelBufferGetWidth(a0 uintptr) int
+	CVPixelBufferGetWidth(pixelBuffer uintptr) int
 	//c0:fn symCVPixelBufferLockBaseAddress
-	CVPixelBufferLockBaseAddress(a0 uintptr, a1 uint64) int32
+	CVPixelBufferLockBaseAddress(pixelBuffer uintptr, lockFlags uint64) int32
 	//c0:fn symCVPixelBufferUnlockBaseAddress
-	CVPixelBufferUnlockBaseAddress(a0 uintptr, a1 uint64) int32
+	CVPixelBufferUnlockBaseAddress(pixelBuffer uintptr, unlockFlags uint64) int32
 	//c0:fn symCVPixelBufferIsPlanar
-	CVPixelBufferIsPlanar(a0 uintptr) bool
+	CVPixelBufferIsPlanar(pixelBuffer uintptr) bool
 }
 
 var (

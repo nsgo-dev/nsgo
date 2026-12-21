@@ -8,23 +8,23 @@ package ffi
 //c0:c
 type imageIOCalls interface {
 	//c0:fn symCGImageDestinationAddImage
-	CGImageDestinationAddImage(dest uintptr, image uintptr, properties uintptr)
+	CGImageDestinationAddImage(idst uintptr, image uintptr, properties uintptr)
 	//c0:fn symCGImageDestinationCreateWithData
-	CGImageDestinationCreateWithData(data uintptr, uti uintptr, count int, options uintptr) uintptr
+	CGImageDestinationCreateWithData(data uintptr, typ uintptr, count int, options uintptr) uintptr
 	//c0:fn symCGImageDestinationFinalize
-	CGImageDestinationFinalize(dest uintptr) bool
+	CGImageDestinationFinalize(idst uintptr) bool
 	//c0:fn symCGImageSourceCopyPropertiesAtIndex
-	CGImageSourceCopyPropertiesAtIndex(src uintptr, i int, options uintptr) uintptr
+	CGImageSourceCopyPropertiesAtIndex(isrc uintptr, index int, options uintptr) uintptr
 	//c0:fn symCGImageSourceCreateImageAtIndex
-	CGImageSourceCreateImageAtIndex(src uintptr, i int, options uintptr) uintptr
+	CGImageSourceCreateImageAtIndex(isrc uintptr, index int, options uintptr) uintptr
 	//c0:fn symCGImageSourceCreateThumbnailAtIndex
-	CGImageSourceCreateThumbnailAtIndex(src uintptr, i int, options uintptr) uintptr
+	CGImageSourceCreateThumbnailAtIndex(isrc uintptr, index int, options uintptr) uintptr
 	//c0:fn symCGImageSourceCreateWithData
 	CGImageSourceCreateWithData(data uintptr, options uintptr) uintptr
 	//c0:fn symCGImageSourceCreateWithURL
 	CGImageSourceCreateWithURL(url uintptr, options uintptr) uintptr
 	//c0:fn symCGImageSourceGetCount
-	CGImageSourceGetCount(src uintptr) int
+	CGImageSourceGetCount(isrc uintptr) int
 }
 
 var (

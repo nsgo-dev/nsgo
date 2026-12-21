@@ -16,15 +16,15 @@ type ioKitCallsMacos interface {
 	//c0:fn symIOObjectRelease
 	IOObjectRelease(object uint32) int32
 	//c0:fn symIOPMAssertionCreateWithName
-	IOPMAssertionCreateWithName(a0 objc.ID, a1 uint32, a2 objc.ID, a3 *uint32) int32
+	IOPMAssertionCreateWithName(assertionType objc.ID, assertionLevel uint32, assertionName objc.ID, assertionID *uint32) int32
 	//c0:fn symIOPMAssertionRelease
-	IOPMAssertionRelease(a0 uint32) int32
+	IOPMAssertionRelease(assertionID uint32) int32
 	//c0:fn symIORegistryEntryCreateCFProperties
 	IORegistryEntryCreateCFProperties(entry uint32, properties *uintptr, allocator uintptr, options uint32) int32
 	//c0:fn symIORegistryEntryGetChildIterator
 	IORegistryEntryGetChildIterator(entry uint32, plane *byte, iterator *uint32) int32
 	//c0:fn symIOServiceGetMatchingServices
-	IOServiceGetMatchingServices(port uint32, matching uintptr, existing *uint32) int32
+	IOServiceGetMatchingServices(mainPort uint32, matching uintptr, existing *uint32) int32
 	//c0:fn symIOServiceMatching
 	IOServiceMatching(name *byte) uintptr
 }

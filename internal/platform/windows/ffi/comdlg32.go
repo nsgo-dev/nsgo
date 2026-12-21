@@ -13,5 +13,5 @@ type comdlg32Calls interface {
 	//c0:fn procCommDlgExtendedError.Addr()
 	CommDlgExtendedError() uintptr
 	//c0:fn procGetOpenFileNameW.Addr()
-	GetOpenFileNameW(param0 unsafe.Pointer) uintptr
+	GetOpenFileNameW(lpofn unsafe.Pointer) uintptr
 }

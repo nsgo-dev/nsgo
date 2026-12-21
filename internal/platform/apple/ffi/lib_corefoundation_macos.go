@@ -24,7 +24,7 @@ type coreFoundationLeavesMacos interface {
 	//c0:fn symCFNumberGetTypeID
 	CFNumberGetTypeID() uintptr
 	//c0:fn symCFStringGetMaximumSizeForEncoding
-	CFStringGetMaximumSizeForEncoding(a0 int, a1 uint32) int
+	CFStringGetMaximumSizeForEncoding(length int, encoding uint32) int
 	//c0:fn symCFStringGetTypeID
 	CFStringGetTypeID() uintptr
 }

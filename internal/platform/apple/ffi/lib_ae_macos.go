@@ -12,11 +12,11 @@ import (
 //c0:c
 type aeCallsMacos interface {
 	//c0:fn symAECreateDesc
-	AECreateDesc(typeCode uint32, data *byte, size int, result unsafe.Pointer) int32
+	AECreateDesc(typeCode uint32, dataPtr *byte, dataSize int, result unsafe.Pointer) int32
 	//c0:fn symAEDeterminePermissionToAutomateTarget
-	AEDeterminePermissionToAutomateTarget(target unsafe.Pointer, eventClass uint32, eventID uint32, askUserIfNeeded bool) int32
+	AEDeterminePermissionToAutomateTarget(target unsafe.Pointer, theAEEventClass uint32, theAEEventID uint32, askUserIfNeeded bool) int32
 	//c0:fn symAEDisposeDesc
-	AEDisposeDesc(desc unsafe.Pointer) int32
+	AEDisposeDesc(theAEDesc unsafe.Pointer) int32
 }
 
 var (

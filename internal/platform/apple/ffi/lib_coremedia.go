@@ -14,13 +14,13 @@ type coreMediaCalls interface {
 	//c0:fn symCMClockGetHostTimeClock
 	CMClockGetHostTimeClock() uintptr
 	//c0:fn symCMSampleBufferCreateForImageBuffer
-	CMSampleBufferCreateForImageBuffer(a0 uintptr, a1 uintptr, a2 bool, a3 uintptr, a4 uintptr, a5 uintptr, a6 unsafe.Pointer, a7 *uintptr) int32
+	CMSampleBufferCreateForImageBuffer(allocator uintptr, imageBuffer uintptr, dataReady bool, makeDataReadyCallback uintptr, makeDataReadyRefcon uintptr, formatDescription uintptr, sampleTiming unsafe.Pointer, sampleBufferOut *uintptr) int32
 	//c0:fn symCMTimebaseSetRate
-	CMTimebaseSetRate(a0 uintptr, a1 float64) int32
+	CMTimebaseSetRate(timebase uintptr, rate float64) int32
 	//c0:fn symCMTimebaseSetTime
-	CMTimebaseSetTime(a0 uintptr, a1 CMTime) int32
+	CMTimebaseSetTime(timebase uintptr, time CMTime) int32
 	//c0:fn symCMVideoFormatDescriptionCreateForImageBuffer
-	CMVideoFormatDescriptionCreateForImageBuffer(a0 uintptr, a1 uintptr, a2 *uintptr) int32
+	CMVideoFormatDescriptionCreateForImageBuffer(allocator uintptr, imageBuffer uintptr, formatDescriptionOut *uintptr) int32
 }
 
 // CoreMedia's functions that are leaves, each group saying why.
@@ -30,17 +30,17 @@ type coreMediaLeaves interface {
 	// CoreMedia getters read stored values, and a timebase is created in C
 	// alone.
 	//c0:fn symCMSampleBufferGetImageBuffer
-	CMSampleBufferGetImageBuffer(a0 uintptr) uintptr
+	CMSampleBufferGetImageBuffer(sbuf uintptr) uintptr
 	//c0:fn symCMSampleBufferGetSampleAttachmentsArray
-	CMSampleBufferGetSampleAttachmentsArray(a0 uintptr, a1 bool) uintptr
+	CMSampleBufferGetSampleAttachmentsArray(sbuf uintptr, createIfNecessary bool) uintptr
 	//c0:fn symCMTimebaseCreateWithSourceClock
-	CMTimebaseCreateWithSourceClock(a0 uintptr, a1 uintptr, a2 *uintptr) int32
+	CMTimebaseCreateWithSourceClock(allocator uintptr, sourceClock uintptr, timebaseOut *uintptr) int32
 	//c0:fn symCMTimebaseGetTime
-	CMTimebaseGetTime(a0 uintptr) CMTime
+	CMTimebaseGetTime(timebase uintptr) CMTime
 	//c0:fn symCMSampleBufferGetPresentationTimeStamp
-	CMSampleBufferGetPresentationTimeStamp(a0 uintptr) CMTime
+	CMSampleBufferGetPresentationTimeStamp(sbuf uintptr) CMTime
 	//c0:fn symCMVideoFormatDescriptionGetDimensions
-	CMVideoFormatDescriptionGetDimensions(a0 uintptr) int64
+	CMVideoFormatDescriptionGetDimensions(videoDesc uintptr) int64
 }
 
 var (

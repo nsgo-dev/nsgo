@@ -14,7 +14,7 @@ type securityCalls interface {
 	//c0:fn symSecCertificateCopyData
 	SecCertificateCopyData(certificate uintptr) uintptr
 	//c0:fn symSecCertificateCreateWithData
-	SecCertificateCreateWithData(a0 uintptr, a1 objc.ID) uintptr
+	SecCertificateCreateWithData(allocator uintptr, data objc.ID) uintptr
 	//c0:fn symSecCopyErrorMessageString
 	SecCopyErrorMessageString(status int32, reserved uintptr) uintptr
 	//c0:fn symSecItemAdd
@@ -24,23 +24,23 @@ type securityCalls interface {
 	//c0:fn symSecItemDelete
 	SecItemDelete(query objc.ID) int32
 	//c0:fn symSecItemUpdate
-	SecItemUpdate(query objc.ID, change objc.ID) int32
+	SecItemUpdate(query objc.ID, attributesToUpdate objc.ID) int32
 	//c0:fn symSecPolicyCreateSSL
-	SecPolicyCreateSSL(a0 bool, a1 objc.ID) uintptr
+	SecPolicyCreateSSL(server bool, hostname objc.ID) uintptr
 	//c0:fn symSecTrustCreateWithCertificates
-	SecTrustCreateWithCertificates(a0 uintptr, a1 uintptr, a2 *uintptr) int32
+	SecTrustCreateWithCertificates(certificates uintptr, policies uintptr, trust *uintptr) int32
 	//c0:fn symSecTrustEvaluateWithError
-	SecTrustEvaluateWithError(a0 uintptr, a1 uintptr) bool
+	SecTrustEvaluateWithError(trust uintptr, errorArg uintptr) bool
 	//c0:fn symSecTrustGetCertificateAtIndex
-	SecTrustGetCertificateAtIndex(trust uintptr, index int) uintptr
+	SecTrustGetCertificateAtIndex(trust uintptr, ix int) uintptr
 	//c0:fn symSecTrustSetAnchorCertificates
-	SecTrustSetAnchorCertificates(a0 uintptr, a1 objc.ID) int32
+	SecTrustSetAnchorCertificates(trust uintptr, anchorCertificates objc.ID) int32
 	//c0:fn symSecTrustSetAnchorCertificatesOnly
-	SecTrustSetAnchorCertificatesOnly(a0 uintptr, a1 bool) int32
+	SecTrustSetAnchorCertificatesOnly(trust uintptr, anchorCertificatesOnly bool) int32
 	//c0:fn symSecTrustSetNetworkFetchAllowed
-	SecTrustSetNetworkFetchAllowed(a0 uintptr, a1 bool) int32
+	SecTrustSetNetworkFetchAllowed(trust uintptr, allowFetch bool) int32
 	//c0:fn symSecTrustSetVerifyDate
-	SecTrustSetVerifyDate(a0 uintptr, a1 objc.ID) int32
+	SecTrustSetVerifyDate(trust uintptr, verifyDate objc.ID) int32
 }
 
 var (

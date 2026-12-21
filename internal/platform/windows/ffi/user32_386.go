@@ -607,8 +607,8 @@ func QueryDisplayConfig(flags uintptr, numPathArrayElements *uint32, pathArray u
 	return r
 }
 
-func RegisterClassExW(param0 unsafe.Pointer) (uintptr, uintptr) {
-	r, _, err := procRegisterClassExW.Call(uintptr(param0))
+func RegisterClassExW(lpwcx unsafe.Pointer) (uintptr, uintptr) {
+	r, _, err := procRegisterClassExW.Call(uintptr(lpwcx))
 	return r, uintptr(err.(syscall.Errno))
 }
 

@@ -12,39 +12,39 @@ import (
 //c0:c
 type coreGraphicsCallsMacos interface {
 	//c0:fn symCGAssociateMouseAndMouseCursorPosition
-	CGAssociateMouseAndMouseCursorPosition(a0 uint32) int32
+	CGAssociateMouseAndMouseCursorPosition(connected uint32) int32
 	//c0:fn symCGDisplayCopyAllDisplayModes
-	CGDisplayCopyAllDisplayModes(a0 uint32, a1 uintptr) uintptr
+	CGDisplayCopyAllDisplayModes(display uint32, options uintptr) uintptr
 	//c0:fn symCGDisplayCopyDisplayMode
-	CGDisplayCopyDisplayMode(a0 uint32) uintptr
+	CGDisplayCopyDisplayMode(display uint32) uintptr
 	//c0:fn symCGDisplayHideCursor
-	CGDisplayHideCursor(a0 uint32) int32
+	CGDisplayHideCursor(display uint32) int32
 	//c0:fn symCGDisplayModeGetPixelHeight
-	CGDisplayModeGetPixelHeight(a0 uintptr) uintptr
+	CGDisplayModeGetPixelHeight(mode uintptr) uintptr
 	//c0:fn symCGDisplayModeGetPixelWidth
-	CGDisplayModeGetPixelWidth(a0 uintptr) uintptr
+	CGDisplayModeGetPixelWidth(mode uintptr) uintptr
 	//c0:fn symCGDisplayModeGetRefreshRate
-	CGDisplayModeGetRefreshRate(a0 uintptr) float64
+	CGDisplayModeGetRefreshRate(mode uintptr) float64
 	//c0:fn symCGDisplayShowCursor
-	CGDisplayShowCursor(a0 uint32) int32
+	CGDisplayShowCursor(display uint32) int32
 	//c0:fn symCGEventCreate
-	CGEventCreate(a0 uintptr) uintptr
+	CGEventCreate(source uintptr) uintptr
 	//c0:fn symCGEventCreateMouseEvent
-	CGEventCreateMouseEvent(source uintptr, mouseType uint32, pos CGPoint, button uint32) uintptr
+	CGEventCreateMouseEvent(source uintptr, mouseType uint32, mouseCursorPosition CGPoint, mouseButton uint32) uintptr
 	//c0:fn symCGEventCreateScrollWheelEvent2
-	CGEventCreateScrollWheelEvent2(source uintptr, units uint32, count uint32, w1 int32, w2 int32, w3 int32) uintptr
+	CGEventCreateScrollWheelEvent2(source uintptr, units uint32, wheelCount uint32, wheel1 int32, wheel2 int32, wheel3 int32) uintptr
 	//c0:fn symCGEventGetLocation
-	CGEventGetLocation(a0 uintptr) CGPoint
+	CGEventGetLocation(event uintptr) CGPoint
 	//c0:fn symCGEventSetFlags
 	CGEventSetFlags(event uintptr, flags uint64)
 	//c0:fn symCGEventSetIntegerValueField
 	CGEventSetIntegerValueField(event uintptr, field uint32, value int64)
 	//c0:fn symCGEventSetLocation
-	CGEventSetLocation(event uintptr, p CGPoint)
+	CGEventSetLocation(event uintptr, location CGPoint)
 	//c0:fn symCGEventSourceButtonState
-	CGEventSourceButtonState(state int32, button uint32) bool
+	CGEventSourceButtonState(stateID int32, button uint32) bool
 	//c0:fn symCGEventSourceSecondsSinceLastEventType
-	CGEventSourceSecondsSinceLastEventType(a0 int32, a1 uint32) float64
+	CGEventSourceSecondsSinceLastEventType(stateID int32, eventType uint32) float64
 	//c0:fn symCGMainDisplayID
 	CGMainDisplayID() uint32
 	//c0:fn symCGPreflightListenEventAccess
@@ -58,21 +58,21 @@ type coreGraphicsCallsMacos interface {
 	//c0:fn symCGSessionCopyCurrentDictionary
 	CGSessionCopyCurrentDictionary() uintptr
 	//c0:fn symCGWarpMouseCursorPosition
-	CGWarpMouseCursorPosition(a0 CGPoint) int32
+	CGWarpMouseCursorPosition(newCursorPosition CGPoint) int32
 	//c0:fn symCGWindowLevelForKey
 	CGWindowLevelForKey(key int32) int32
 	//c0:fn symCGWindowListCopyWindowInfo
-	CGWindowListCopyWindowInfo(option uint32, relativeTo uint32) objc.ID
+	CGWindowListCopyWindowInfo(option uint32, relativeToWindow uint32) objc.ID
 	//c0:fn symCGWindowListCreateImage
-	optCGWindowListCreateImage(bounds CGRect, option uint32, window uint32, imageOption uint32) uintptr
+	optCGWindowListCreateImage(screenBounds CGRect, listOption uint32, windowID uint32, imageOption uint32) uintptr
 	//c0:fn symCGWindowListCreateImageFromArray
-	optCGWindowListCreateImageFromArray(bounds CGRect, windows uintptr, imageOption uint32) uintptr
+	optCGWindowListCreateImageFromArray(screenBounds CGRect, windowArray uintptr, imageOption uint32) uintptr
 	//c0:fn symCGDisplayBounds
-	CGDisplayBounds(a0 uint32) CGRect
+	CGDisplayBounds(display uint32) CGRect
 	//c0:fn symCGDisplayIsBuiltin
-	CGDisplayIsBuiltin(a0 uint32) bool
+	CGDisplayIsBuiltin(display uint32) bool
 	//c0:fn symCGDisplayModeGetWidth
-	CGDisplayModeGetWidth(a0 uintptr) uintptr
+	CGDisplayModeGetWidth(mode uintptr) uintptr
 }
 
 // HasCGWindowListCreateImage reports whether CGWindowListCreateImage exists, once LoadCoreGraphics has run.

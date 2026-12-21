@@ -191,7 +191,7 @@ type user32CallsErrno interface {
 	//c0:fn procOpenClipboard.Addr()
 	OpenClipboard(hWndNewOwner uintptr) uintptr
 	//c0:fn procRegisterClassExW.Addr()
-	RegisterClassExW(param0 unsafe.Pointer) uintptr
+	RegisterClassExW(lpwcx unsafe.Pointer) uintptr
 	//c0:fn procRegisterHotKey.Addr()
 	RegisterHotKey(hWnd uintptr, id uintptr, fsModifiers uintptr, vk uintptr) uintptr
 	//c0:fn procSendMessageTimeoutW.Addr()

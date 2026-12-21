@@ -12,35 +12,35 @@ import (
 //c0:c
 type systemCalls interface {
 	//c0:fn symDNSServiceBrowse
-	dnsServiceBrowse(a0 *uintptr, a1 uint32, a2 uint32, a3 *byte, a4 *byte, a5 uintptr, a6 uintptr) int32
+	dnsServiceBrowse(sdRef *uintptr, flags uint32, interfaceIndex uint32, regtype *byte, domain *byte, callBack uintptr, context uintptr) int32
 	//c0:fn symDNSServiceRefDeallocate
-	DNSServiceRefDeallocate(a0 uintptr)
+	DNSServiceRefDeallocate(sdRef uintptr)
 	//c0:fn symDNSServiceRegister
-	dnsServiceRegister(a0 *uintptr, a1 uint32, a2 uint32, a3 *byte, a4 *byte, a5 *byte, a6 *byte, a7 uint16, a8 uint16, a9 *byte, a10 uintptr, a11 uintptr) int32
+	dnsServiceRegister(sdRef *uintptr, flags uint32, interfaceIndex uint32, name *byte, regtype *byte, domain *byte, host *byte, port uint16, txtLen uint16, txtRecord *byte, callBack uintptr, context uintptr) int32
 	//c0:fn symDNSServiceResolve
-	dnsServiceResolve(a0 *uintptr, a1 uint32, a2 uint32, a3 *byte, a4 *byte, a5 *byte, a6 uintptr, a7 uintptr) int32
+	dnsServiceResolve(sdRef *uintptr, flags uint32, interfaceIndex uint32, name *byte, regtype *byte, domain *byte, callBack uintptr, context uintptr) int32
 	//c0:fn symDNSServiceSetDispatchQueue
-	DNSServiceSetDispatchQueue(a0 uintptr, a1 uintptr) int32
+	DNSServiceSetDispatchQueue(service uintptr, queue uintptr) int32
 	//c0:fn symOsLogImpl
-	OsLogImpl(dso unsafe.Pointer, log uintptr, kind uint8, format *byte, buf *byte, size uint32)
+	OsLogImpl(dso unsafe.Pointer, log uintptr, typ uint8, format *byte, buf *byte, size uint32)
 	//c0:fn symDispatchQueueCreate
 	dispatchQueueCreate(label *byte, attr uintptr) uintptr
 	//c0:fn symDispatchRelease
-	DispatchRelease(obj uintptr)
+	DispatchRelease(object uintptr)
 	//c0:fn symDispatchResume
-	DispatchResume(obj uintptr)
+	DispatchResume(object uintptr)
 	//c0:fn symDispatchSetContext
-	DispatchSetContext(obj uintptr, ctx uintptr)
+	DispatchSetContext(object uintptr, context uintptr)
 	//c0:fn symDispatchSourceCancel
 	DispatchSourceCancel(source uintptr)
 	//c0:fn symDispatchSourceCreate
-	DispatchSourceCreate(kind uintptr, handle uintptr, mask uintptr, queue uintptr) uintptr
+	DispatchSourceCreate(typ uintptr, handle uintptr, mask uintptr, queue uintptr) uintptr
 	//c0:fn symDispatchSourceGetData
 	DispatchSourceGetData(source uintptr) uintptr
 	//c0:fn symDispatchSourceSetCancelHandlerF
-	DispatchSourceSetCancelHandlerF(source uintptr, fn uintptr)
+	DispatchSourceSetCancelHandlerF(source uintptr, handler uintptr)
 	//c0:fn symDispatchSourceSetEventHandlerF
-	DispatchSourceSetEventHandlerF(source uintptr, fn uintptr)
+	DispatchSourceSetEventHandlerF(source uintptr, handler uintptr)
 	//c0:fn symDladdr
 	Dladdr(addr uintptr, info unsafe.Pointer) int32
 	//c0:fn symOsLogCreate
@@ -50,7 +50,7 @@ type systemCalls interface {
 	//c0:fn symProcPidRusage
 	ProcPidRusage(pid int32, flavor int32, buffer unsafe.Pointer) int32
 	//c0:fn symPthreadSetQosClassSelfNp
-	PthreadSetQosClassSelfNp(class uint32, priority int32) int32
+	PthreadSetQosClassSelfNp(qosClass uint32, relativePriority int32) int32
 	//c0:fn symSetenv
 	setenv(name *byte, value *byte, overwrite int32) int32
 	//c0:fn symUnsetenv
@@ -65,7 +65,7 @@ type systemLeaves interface {
 	//c0:fn symMachAbsoluteTime
 	MachAbsoluteTime() uint64
 	//c0:fn symMachTimebaseInfo
-	MachTimebaseInfo(a0 unsafe.Pointer) int32
+	MachTimebaseInfo(info unsafe.Pointer) int32
 	//c0:fn symPthreadSelf
 	PthreadSelf() uintptr
 }

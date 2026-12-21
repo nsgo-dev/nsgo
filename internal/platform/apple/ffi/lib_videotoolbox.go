@@ -8,7 +8,7 @@ package ffi
 //c0:c
 type videoToolboxCalls interface {
 	//c0:fn symVTCreateCGImageFromCVPixelBuffer
-	VTCreateCGImageFromCVPixelBuffer(a0 uintptr, a1 uintptr, a2 *uintptr) int32
+	VTCreateCGImageFromCVPixelBuffer(pixelBuffer uintptr, options uintptr, imageOut *uintptr) int32
 }
 
 var (

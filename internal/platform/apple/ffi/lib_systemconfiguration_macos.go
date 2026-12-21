@@ -8,7 +8,7 @@ package ffi
 //c0:c
 type systemConfigurationCallsMacos interface {
 	//c0:fn symSCDynamicStoreCopyComputerName
-	SCDynamicStoreCopyComputerName(store uintptr, encoding *uint32) uintptr
+	SCDynamicStoreCopyComputerName(store uintptr, nameEncoding *uint32) uintptr
 }
 
 var (

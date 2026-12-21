@@ -10,11 +10,11 @@ import "unsafe"
 //c0:c
 type systemCallsMacos interface {
 	//c0:fn symProcPidpath
-	ProcPidpath(pid int32, buf *byte, size uint32) int32
+	ProcPidpath(pid int32, buffer *byte, buffersize uint32) int32
 	//c0:fn symResponsibilityGetPidResponsibleForPid
 	optResponsibilityGetPidResponsibleForPid(pid int32) int32
 	//c0:fn symProcListallpids
-	ProcListallpids(buf unsafe.Pointer, size int32) int32
+	ProcListallpids(buffer unsafe.Pointer, buffersize int32) int32
 }
 
 // HasResponsibilityGetPidResponsibleForPid reports whether responsibility_get_pid_responsible_for_pid exists, once LoadSystem has run.

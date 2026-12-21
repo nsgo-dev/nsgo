@@ -16,9 +16,9 @@ type coreTextCalls interface {
 	//c0:fn symCTFontManagerCreateFontDescriptorsFromData
 	CTFontManagerCreateFontDescriptorsFromData(data uintptr) uintptr
 	//c0:fn symCTFontManagerRegisterGraphicsFont
-	CTFontManagerRegisterGraphicsFont(font uintptr, err *uintptr) bool
+	CTFontManagerRegisterGraphicsFont(font uintptr, errorArg *uintptr) bool
 	//c0:fn symCTFrameDraw
-	CTFrameDraw(frame uintptr, ctx uintptr)
+	CTFrameDraw(frame uintptr, context uintptr)
 	//c0:fn symCTFrameGetLineOrigins
 	CTFrameGetLineOrigins(frame uintptr, loc int, length int, origins *CGPoint)
 	//c0:fn symCTFrameGetLines
@@ -26,25 +26,25 @@ type coreTextCalls interface {
 	//c0:fn symCTFramesetterCreateFrame
 	CTFramesetterCreateFrame(fs uintptr, loc int, length int, path uintptr, attrs uintptr) uintptr
 	//c0:fn symCTFramesetterCreateWithAttributedString
-	CTFramesetterCreateWithAttributedString(str uintptr) uintptr
+	CTFramesetterCreateWithAttributedString(attrString uintptr) uintptr
 	//c0:fn symCTFramesetterCreateWithTypesetter
-	CTFramesetterCreateWithTypesetter(a0 uintptr) uintptr
+	CTFramesetterCreateWithTypesetter(typesetter uintptr) uintptr
 	//c0:fn symCTFramesetterSuggestFrameSizeWithConstraints
 	CTFramesetterSuggestFrameSizeWithConstraints(fs uintptr, loc int, length int, attrs uintptr, width float64, height float64, fit uintptr) CGSize
 	//c0:fn symCTLineCreateTruncatedLine
-	CTLineCreateTruncatedLine(line uintptr, width float64, kind uint32, token uintptr) uintptr
+	CTLineCreateTruncatedLine(line uintptr, width float64, truncationType uint32, truncationToken uintptr) uintptr
 	//c0:fn symCTLineCreateWithAttributedString
-	CTLineCreateWithAttributedString(str uintptr) uintptr
+	CTLineCreateWithAttributedString(attrString uintptr) uintptr
 	//c0:fn symCTLineDraw
-	CTLineDraw(line uintptr, ctx uintptr)
+	CTLineDraw(line uintptr, context uintptr)
 	//c0:fn symCTLineGetGlyphRuns
 	CTLineGetGlyphRuns(line uintptr) uintptr
 	//c0:fn symCTLineGetOffsetForStringIndex
-	CTLineGetOffsetForStringIndex(line uintptr, i int, secondary *float64) float64
+	CTLineGetOffsetForStringIndex(line uintptr, charIndex int, secondaryOffset *float64) float64
 	//c0:fn symCTLineGetPenOffsetForFlush
-	CTLineGetPenOffsetForFlush(line uintptr, flush float64, width float64) float64
+	CTLineGetPenOffsetForFlush(line uintptr, flushFactor float64, flushWidth float64) float64
 	//c0:fn symCTLineGetStringIndexForPosition
-	CTLineGetStringIndexForPosition(line uintptr, p CGPoint) int
+	CTLineGetStringIndexForPosition(line uintptr, position CGPoint) int
 	//c0:fn symCTLineGetStringRange
 	CTLineGetStringRange(line uintptr) CFRange
 	//c0:fn symCTLineGetTrailingWhitespaceWidth
@@ -56,7 +56,7 @@ type coreTextCalls interface {
 	//c0:fn symCTRunDraw
 	CTRunDraw(run uintptr, ctx uintptr, loc int, length int)
 	//c0:fn symCTTypesetterCreateWithAttributedStringAndOptions
-	CTTypesetterCreateWithAttributedStringAndOptions(a0 uintptr, a1 uintptr) uintptr
+	CTTypesetterCreateWithAttributedStringAndOptions(stringArg uintptr, options uintptr) uintptr
 }
 
 // CoreText's functions that are leaves, each group saying why.
@@ -70,63 +70,63 @@ type coreTextLeaves interface {
 	//c0:fn symCTFontCopyFontDescriptor
 	CTFontCopyFontDescriptor(font uintptr) uintptr
 	//c0:fn symCTFontCopyGraphicsFont
-	CTFontCopyGraphicsFont(font uintptr, attrs *uintptr) uintptr
+	CTFontCopyGraphicsFont(font uintptr, attributes *uintptr) uintptr
 	//c0:fn symCTFontCopyPostScriptName
 	CTFontCopyPostScriptName(font uintptr) uintptr
 	//c0:fn symCTFontCreateCopyWithAttributes
-	CTFontCreateCopyWithAttributes(font uintptr, size float64, matrix *AffineTransform, desc uintptr) uintptr
+	CTFontCreateCopyWithAttributes(font uintptr, size float64, matrix *AffineTransform, attributes uintptr) uintptr
 	//c0:fn symCTFontCreatePathForGlyph
-	CTFontCreatePathForGlyph(font uintptr, glyph uint16, m *AffineTransform) uintptr
+	CTFontCreatePathForGlyph(font uintptr, glyph uint16, matrix *AffineTransform) uintptr
 	//c0:fn symCTFontCreateUIFontForLanguage
-	CTFontCreateUIFontForLanguage(kind uint32, size float64, lang uintptr) uintptr
+	CTFontCreateUIFontForLanguage(uiType uint32, size float64, language uintptr) uintptr
 	//c0:fn symCTFontCreateWithFontDescriptor
-	CTFontCreateWithFontDescriptor(desc uintptr, size float64, matrix uintptr) uintptr
+	CTFontCreateWithFontDescriptor(descriptor uintptr, size float64, matrix uintptr) uintptr
 	//c0:fn symCTFontCreateWithName
 	CTFontCreateWithName(name uintptr, size float64, matrix uintptr) uintptr
 	//c0:fn symCTFontDescriptorCopyAttribute
-	CTFontDescriptorCopyAttribute(desc uintptr, attr uintptr) uintptr
+	CTFontDescriptorCopyAttribute(descriptor uintptr, attribute uintptr) uintptr
 	//c0:fn symCTFontDescriptorCreateCopyWithAttributes
-	CTFontDescriptorCreateCopyWithAttributes(desc uintptr, attrs uintptr) uintptr
+	CTFontDescriptorCreateCopyWithAttributes(original uintptr, attributes uintptr) uintptr
 	//c0:fn symCTFontDescriptorCreateWithAttributes
-	CTFontDescriptorCreateWithAttributes(attrs uintptr) uintptr
+	CTFontDescriptorCreateWithAttributes(attributes uintptr) uintptr
 	//c0:fn symCTFontGetAscent
-	CTFontGetAscent(a0 uintptr) float64
+	CTFontGetAscent(font uintptr) float64
 	//c0:fn symCTFontGetBoundingRectsForGlyphs
-	CTFontGetBoundingRectsForGlyphs(font uintptr, orientation uint32, glyphs *uint16, rects *CGRect, count int) CGRect
+	CTFontGetBoundingRectsForGlyphs(font uintptr, orientation uint32, glyphs *uint16, boundingRects *CGRect, count int) CGRect
 	//c0:fn symCTFontGetCapHeight
-	CTFontGetCapHeight(a0 uintptr) float64
+	CTFontGetCapHeight(font uintptr) float64
 	//c0:fn symCTFontGetDescent
-	CTFontGetDescent(a0 uintptr) float64
+	CTFontGetDescent(font uintptr) float64
 	//c0:fn symCTFontGetGlyphsForCharacters
-	CTFontGetGlyphsForCharacters(font uintptr, chars *uint16, glyphs *uint16, count int) bool
+	CTFontGetGlyphsForCharacters(font uintptr, characters *uint16, glyphs *uint16, count int) bool
 	//c0:fn symCTFontGetLeading
-	CTFontGetLeading(a0 uintptr) float64
+	CTFontGetLeading(font uintptr) float64
 	//c0:fn symCTFontGetMatrix
-	CTFontGetMatrix(a0 uintptr) AffineTransform
+	CTFontGetMatrix(font uintptr) AffineTransform
 	//c0:fn symCTFontGetSymbolicTraits
-	CTFontGetSymbolicTraits(a0 uintptr) uint32
+	CTFontGetSymbolicTraits(font uintptr) uint32
 	//c0:fn symCTFontGetUnderlinePosition
-	CTFontGetUnderlinePosition(a0 uintptr) float64
+	CTFontGetUnderlinePosition(font uintptr) float64
 	//c0:fn symCTFontGetUnderlineThickness
-	CTFontGetUnderlineThickness(a0 uintptr) float64
+	CTFontGetUnderlineThickness(font uintptr) float64
 	//c0:fn symCTFontGetXHeight
-	CTFontGetXHeight(a0 uintptr) float64
+	CTFontGetXHeight(font uintptr) float64
 	//c0:fn symCTParagraphStyleCreate
-	CTParagraphStyleCreate(settings unsafe.Pointer, n uintptr) uintptr
+	CTParagraphStyleCreate(settings unsafe.Pointer, settingCount uintptr) uintptr
 	//c0:fn symCTRunGetAdvances
-	CTRunGetAdvances(run uintptr, r CFRange, buffer *CGSize)
+	CTRunGetAdvances(run uintptr, rangeArg CFRange, buffer *CGSize)
 	//c0:fn symCTRunGetAttributes
 	CTRunGetAttributes(run uintptr) uintptr
 	//c0:fn symCTRunGetGlyphCount
 	CTRunGetGlyphCount(run uintptr) int
 	//c0:fn symCTRunGetGlyphs
-	CTRunGetGlyphs(run uintptr, r CFRange, buffer *uint16)
+	CTRunGetGlyphs(run uintptr, rangeArg CFRange, buffer *uint16)
 	//c0:fn symCTRunGetPositions
-	CTRunGetPositions(run uintptr, r CFRange, buffer *CGPoint)
+	CTRunGetPositions(run uintptr, rangeArg CFRange, buffer *CGPoint)
 	//c0:fn symCTRunGetStatus
 	CTRunGetStatus(run uintptr) uint32
 	//c0:fn symCTRunGetStringIndices
-	CTRunGetStringIndices(run uintptr, r CFRange, buffer *int)
+	CTRunGetStringIndices(run uintptr, rangeArg CFRange, buffer *int)
 	//c0:fn symCTRunGetStringRange
 	CTRunGetStringRange(run uintptr) CFRange
 	//c0:fn symCTRunGetTypographicBounds

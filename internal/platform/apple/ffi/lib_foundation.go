@@ -10,7 +10,7 @@ type foundationCalls interface {
 	//c0:fn symNSGetUncaughtExceptionHandler
 	NSGetUncaughtExceptionHandler() uintptr
 	//c0:fn symNSSetUncaughtExceptionHandler
-	NSSetUncaughtExceptionHandler(a0 uintptr)
+	NSSetUncaughtExceptionHandler(handler uintptr)
 }
 
 var (

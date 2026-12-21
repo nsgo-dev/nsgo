@@ -193,9 +193,11 @@ func SemanticPrompt(fn func(uintptr, uintptr, uintptr) uintptr) uintptr {
 var noReadFn func(uintptr, uintptr, uintptr, uintptr, uintptr) uintptr
 
 //c0:callback conv=c target=noRead
-type noReadCB func(a0, a1, a2, a3, a4 uintptr) uintptr
+type noReadCB func(userdata, mimePtr, mimeLen, writerWrite, writerUserdata uintptr) uintptr
 
-func noRead(a0, a1, a2, a3, a4 uintptr) uintptr { return noReadFn(a0, a1, a2, a3, a4) }
+func noRead(userdata, mimePtr, mimeLen, writerWrite, writerUserdata uintptr) uintptr {
+	return noReadFn(userdata, mimePtr, mimeLen, writerWrite, writerUserdata)
+}
 
 // NoRead makes fn what the callback of the GhosttyMimeReader of a paste event, which gives no data calls, and returns the
 // callback's address.

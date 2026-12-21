@@ -7,11 +7,11 @@ package ffi
 //c0:c
 type opengl32Calls interface {
 	//c0:fn procWGLCreateContext.Addr()
-	WGLCreateContext(param0 uintptr) uintptr
+	WGLCreateContext(hdc uintptr) uintptr
 	//c0:fn procWGLDeleteContext.Addr()
-	WGLDeleteContext(param0 uintptr)
+	WGLDeleteContext(hglrc uintptr)
 	//c0:fn procWGLGetProcAddress.Addr()
-	WGLGetProcAddress(param0 *byte) uintptr
+	WGLGetProcAddress(lpszProc *byte) uintptr
 	//c0:fn procWGLMakeCurrent.Addr()
-	WGLMakeCurrent(param0 uintptr, param1 uintptr) uintptr
+	WGLMakeCurrent(hdc uintptr, hglrc uintptr) uintptr
 }

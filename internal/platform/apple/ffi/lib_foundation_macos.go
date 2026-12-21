@@ -12,7 +12,7 @@ import (
 //c0:c
 type foundationCallsMacos interface {
 	//c0:fn symNSExtensionMain
-	NSExtensionMain(a0 int, a1 unsafe.Pointer) int
+	NSExtensionMain(argc int, argv unsafe.Pointer) int
 }
 
 var (

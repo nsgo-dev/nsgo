@@ -11,7 +11,7 @@ func CommDlgExtendedError() uintptr {
 	return r
 }
 
-func GetOpenFileNameW(param0 unsafe.Pointer) uintptr {
-	r, _, _ := procGetOpenFileNameW.Call(uintptr(param0))
+func GetOpenFileNameW(lpofn unsafe.Pointer) uintptr {
+	r, _, _ := procGetOpenFileNameW.Call(uintptr(lpofn))
 	return r
 }

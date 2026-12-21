@@ -12,13 +12,13 @@ import (
 //c0:c
 type objCCalls interface {
 	//c0:fn symClassGetMethodImplementation
-	ClassGetMethodImplementation(a0 objc.Class, a1 objc.SEL) uintptr
+	ClassGetMethodImplementation(cls objc.Class, name objc.SEL) uintptr
 	//c0:fn symObjcAutoreleasePoolPop
-	ObjcAutoreleasePoolPop(a0 uintptr)
+	ObjcAutoreleasePoolPop(pool uintptr)
 	//c0:fn symObjcAutoreleasePoolPush
 	ObjcAutoreleasePoolPush() uintptr
 	//c0:fn symObjectSetClass
-	ObjectSetClass(obj objc.ID, class objc.Class) objc.Class
+	ObjectSetClass(obj objc.ID, cls objc.Class) objc.Class
 	//c0:fn symObjcInitWeak
 	ObjcInitWeak(location *objc.ID, obj objc.ID) objc.ID
 	//c0:fn symObjcLoadWeakRetained

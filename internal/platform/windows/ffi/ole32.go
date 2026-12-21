@@ -35,7 +35,7 @@ type ole32Calls interface {
 	//c0:fn procRegisterDragDrop.Addr()
 	RegisterDragDrop(hwnd uintptr, pDropTarget uintptr) uintptr
 	//c0:fn procReleaseStgMedium.Addr()
-	ReleaseStgMedium(param0 unsafe.Pointer)
+	ReleaseStgMedium(pMedium unsafe.Pointer)
 	//c0:fn procRevokeDragDrop.Addr()
 	RevokeDragDrop(hwnd uintptr) uintptr
 	//c0:fn ProcCoIncrementMTAUsage.Addr()

@@ -12,7 +12,7 @@ import (
 //c0:c
 type networkCalls interface {
 	//c0:fn symNwEndpointCreateHost
-	nwEndpointCreateHost(host *byte, port *byte) objc.ID
+	nwEndpointCreateHost(hostname *byte, port *byte) objc.ID
 	//c0:fn symNwPathGetStatus
 	NwPathGetStatus(path uintptr) int32
 	//c0:fn symNwPathIsExpensive
@@ -24,19 +24,19 @@ type networkCalls interface {
 	//c0:fn symNwPathMonitorSetQueue
 	NwPathMonitorSetQueue(monitor uintptr, queue uintptr)
 	//c0:fn symNwPathMonitorSetUpdateHandler
-	NwPathMonitorSetUpdateHandler(monitor uintptr, handler objc.Block)
+	NwPathMonitorSetUpdateHandler(monitor uintptr, updateHandler objc.Block)
 	//c0:fn symNwPathMonitorStart
 	NwPathMonitorStart(monitor uintptr)
 	//c0:fn symNwProxyConfigAddExcludedDomain
-	nwProxyConfigAddExcludedDomain(config objc.ID, domain *byte)
+	nwProxyConfigAddExcludedDomain(config objc.ID, excludedDomain *byte)
 	//c0:fn symNwProxyConfigCreateHttpConnect
-	optNwProxyConfigCreateHttpConnect(endpoint objc.ID, tls objc.ID) objc.ID
+	optNwProxyConfigCreateHttpConnect(proxyEndpoint objc.ID, proxyTlsOptions objc.ID) objc.ID
 	//c0:fn symNwProxyConfigCreateSocksv5
-	optNwProxyConfigCreateSocksv5(endpoint objc.ID) objc.ID
+	optNwProxyConfigCreateSocksv5(proxyEndpoint objc.ID) objc.ID
 	//c0:fn symNwProxyConfigSetUsernameAndPassword
-	nwProxyConfigSetUsernameAndPassword(config objc.ID, user *byte, password *byte)
+	nwProxyConfigSetUsernameAndPassword(proxyConfig objc.ID, username *byte, password *byte)
 	//c0:fn symNwRelease
-	NwRelease(object uintptr)
+	NwRelease(obj uintptr)
 	//c0:fn symNwTlsCreateOptions
 	NwTlsCreateOptions() objc.ID
 }

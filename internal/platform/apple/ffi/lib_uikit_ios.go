@@ -29,11 +29,11 @@ type uiKitCallsIos interface {
 	//c0:fn symUIAccessibilityShouldDifferentiateWithoutColor
 	UIAccessibilityShouldDifferentiateWithoutColor() bool
 	//c0:fn symUIApplicationMain
-	UIApplicationMain(argc int, argv unsafe.Pointer, principal uintptr, delegate uintptr) int
+	UIApplicationMain(argc int, argv unsafe.Pointer, principalClassName uintptr, delegateClassName uintptr) int
 	//c0:fn symUIGraphicsGetCurrentContext
 	UIGraphicsGetCurrentContext() uintptr
 	//c0:fn symUIImageJPEGRepresentation
-	UIImageJPEGRepresentation(image objc.ID, quality float64) objc.ID
+	UIImageJPEGRepresentation(image objc.ID, compressionQuality float64) objc.ID
 	//c0:fn symUIImagePNGRepresentation
 	UIImagePNGRepresentation(image objc.ID) objc.ID
 }

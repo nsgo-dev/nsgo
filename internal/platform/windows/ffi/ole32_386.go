@@ -76,8 +76,8 @@ func RegisterDragDrop(hwnd uintptr, pDropTarget uintptr) uintptr {
 	return r
 }
 
-func ReleaseStgMedium(param0 unsafe.Pointer) {
-	procReleaseStgMedium.Call(uintptr(param0))
+func ReleaseStgMedium(pMedium unsafe.Pointer) {
+	procReleaseStgMedium.Call(uintptr(pMedium))
 }
 
 func RevokeDragDrop(hwnd uintptr) uintptr {

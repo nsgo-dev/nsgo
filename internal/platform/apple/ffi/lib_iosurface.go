@@ -8,19 +8,19 @@ package ffi
 type ioSurfaceLeaves interface {
 	// Pixel buffers and surfaces are read and locked in C alone.
 	//c0:fn symIOSurfaceGetHeight
-	IOSurfaceGetHeight(a0 uintptr) uintptr
+	IOSurfaceGetHeight(buffer uintptr) uintptr
 	//c0:fn symIOSurfaceGetHeightOfPlane
-	IOSurfaceGetHeightOfPlane(a0 uintptr, a1 uintptr) uintptr
+	IOSurfaceGetHeightOfPlane(buffer uintptr, planeIndex uintptr) uintptr
 	//c0:fn symIOSurfaceGetPixelFormat
-	IOSurfaceGetPixelFormat(a0 uintptr) uint32
+	IOSurfaceGetPixelFormat(buffer uintptr) uint32
 	//c0:fn symIOSurfaceGetPlaneCount
-	IOSurfaceGetPlaneCount(a0 uintptr) uintptr
+	IOSurfaceGetPlaneCount(buffer uintptr) uintptr
 	//c0:fn symIOSurfaceGetTypeID
 	IOSurfaceGetTypeID() uintptr
 	//c0:fn symIOSurfaceGetWidth
-	IOSurfaceGetWidth(a0 uintptr) uintptr
+	IOSurfaceGetWidth(buffer uintptr) uintptr
 	//c0:fn symIOSurfaceGetWidthOfPlane
-	IOSurfaceGetWidthOfPlane(a0 uintptr, a1 uintptr) uintptr
+	IOSurfaceGetWidthOfPlane(buffer uintptr, planeIndex uintptr) uintptr
 }
 
 var (

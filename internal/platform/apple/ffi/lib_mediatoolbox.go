@@ -12,9 +12,9 @@ import (
 //c0:c
 type mediaToolboxCalls interface {
 	//c0:fn symMTAudioProcessingTapCreate
-	MTAudioProcessingTapCreate(a0 uintptr, a1 unsafe.Pointer, a2 uint32, a3 *uintptr) int32
+	MTAudioProcessingTapCreate(allocator uintptr, callbacks unsafe.Pointer, flags uint32, tapOut *uintptr) int32
 	//c0:fn symMTAudioProcessingTapGetSourceAudio
-	MTAudioProcessingTapGetSourceAudio(a0 uintptr, a1 int64, a2 unsafe.Pointer, a3 *uint32, a4 uintptr, a5 *int64) int32
+	MTAudioProcessingTapGetSourceAudio(tap uintptr, numberFrames int64, bufferListInOut unsafe.Pointer, flagsOut *uint32, timeRangeOut uintptr, numberFramesOut *int64) int32
 }
 
 var (
