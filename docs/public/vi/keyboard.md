@@ -59,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` đọc vị trí vật lý, bất kể bố cục; `core.KeyCodeLabel` cho nhãn của nó trên bàn phím người dùng.
 - `View.OnMouseDown` và `OnMouseUp` báo mọi nút chuột trên máy tính và web; `core.MouseButtonHeld` đọc chúng.
+- `View.OnAuxClick` nhận cú nhấp nút phải, giữa, lùi, tiến hoặc nút khác sau `OnMouseUp`, trừ khi menu ngữ cảnh nhận nó.
 
 ## Khóa con trỏ
 

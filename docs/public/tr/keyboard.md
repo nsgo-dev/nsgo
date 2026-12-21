@@ -59,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` düzen ne olursa olsun fiziksel bir konumu okur; `core.KeyCodeLabel` onun kullanıcının klavyesindeki etiketini verir.
 - `View.OnMouseDown` ve `OnMouseUp` masaüstünde ve web'de her fare düğmesini bildirir; `core.MouseButtonHeld` onları yoklar.
+- `View.OnAuxClick`, bir bağlam menüsü almadıkça `OnMouseUp` sonrasında sağ, orta, geri, ileri veya başka bir düğmenin tıklamasını alır.
 
 ## İşaretçi kilidi
 

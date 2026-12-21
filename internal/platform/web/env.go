@@ -142,6 +142,7 @@ func (s *surface) watchChanges() {
 	}
 	// A page that loses the focus or hides hears no key or mouse button come up, so every held one comes up then.
 	w.listeners.on(g, "blur", func(js.Value) {
+		s.aux.Cancel()
 		s.releaseKeys(driver.Modifiers{}, true)
 		s.releaseMouseButtons()
 	})

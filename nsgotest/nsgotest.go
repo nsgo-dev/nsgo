@@ -735,6 +735,8 @@ type App struct {
 	heldMouse bool
 	// heldButtons are the mouse buttons MouseDown holds.
 	heldButtons map[driver.MouseButton]heldMouseButton
+	// auxClicks follows the presses of buttons other than the left one toward an aux click.
+	auxClicks driver.AuxClicks
 	// mouseClicks tracks per-button consecutive click counts for MouseDown / MouseUp.
 	mouseClicks map[driver.MouseButton]mouseClickState
 	// activeDrag holds the currently active headless desktop value drag session

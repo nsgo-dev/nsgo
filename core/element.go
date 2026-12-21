@@ -64,6 +64,16 @@ type View struct {
 	// because the window lost focus (Clicks is 0 then). It reports where
 	// OnMouseDown does.
 	OnMouseUp func(MouseButtonEvent)
+	// OnAuxClick hears a click of a mouse button other than the primary
+	// one (right, middle, back, forward or another) on desktops and the
+	// web, as the DOM's auxclick: pressed and released within 10 points
+	// over the view or a view inside it, with no context menu, link or
+	// back navigation of the platform's taking it. It comes after
+	// OnMouseUp and bubbles from the innermost view the press and the
+	// release share out to every enabled view hearing it; moving farther,
+	// the window losing the focus or the pressed view going, even in
+	// OnMouseUp, ends the click.
+	OnAuxClick func(AuxClickEvent)
 	// OnPointerDelta hears relative movement to the right and down while
 	// the view holds a pointer lock (Ref.LockPointer).
 	OnPointerDelta func(dx, dy float64)

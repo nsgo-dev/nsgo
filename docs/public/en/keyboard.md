@@ -96,6 +96,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` reads a physical position, whatever the layout; `core.KeyCodeLabel` gives its label on the user's keyboard.
 - `View.OnMouseDown` and `OnMouseUp` report every mouse button on desktops and the web; `core.MouseButtonHeld` polls them.
+- `View.OnAuxClick` hears a click of the right, middle, back, forward or another button, after `OnMouseUp`, unless a context menu takes it.
 
 ## Pointer lock
 

@@ -427,6 +427,7 @@ func motionCallback(controller uintptr, x, y float64, data uintptr) {
 		state = gtkEventControllerGetCurrentEventState(controller)
 		w.noteDevice(gtkEventControllerGetCurrentEvent(controller), at)
 	}
+	w.aux.Move(at)
 	w.movePointer(at, state)
 	if w.barDrag == nil {
 		w.hoverBars(w.lastPointer)
@@ -1582,6 +1583,7 @@ var cbKeysLeave = newCallback(keysLeaveCallback)
 func keysLeaveCallback(controller, data uintptr) {
 	if w := windowOf(data); w != nil {
 		w.releaseKeys()
+		w.aux.Cancel()
 		if !hasActiveValueDrag() {
 			w.releaseMouseButtons()
 		}
@@ -1648,6 +1650,57 @@ func (w *window) countMouseClicks(btn driver.MouseButton, at driver.Point) uint3
 	c.at, c.when = at, now
 	w.mouseClicks[btn] = c
 	return c.count
+}
+
+// auxButton is the button an aux click of GDK's button number reports:
+// btn, or MouseButtonOther for a number past the forward button's (4 to 7
+// are an X11 wheel's).
+func auxButton(btn driver.MouseButton, number uint32) driver.MouseButton {
+	if btn == driver.MouseButtonNone && number >= 10 {
+		return driver.MouseButtonOther
+	}
+	return btn
+}
+
+// pressAux follows btn (number for a MouseButtonOther) going down at
+// surface point at toward an aux click when a view around the innermost
+// one there hears them, unless the secondary button opens a context menu
+// there: a view's or an input's.
+func (w *window) pressAux(btn driver.MouseButton, number uint32, at driver.Point) {
+	root := w.view(w.root)
+	if root == nil {
+		return
+	}
+	innermost := hit(root, at, func(*view) bool { return true })
+	hears := false
+	for v := innermost; v != nil; v = v.parent {
+		if btn == driver.MouseButtonRight && (v.kind == driver.KindInput || v.events.Has(driver.EventContextMenu)) {
+			hears = false
+			break
+		}
+		hears = hears || v.events.Has(driver.EventAuxClick)
+	}
+	if !hears {
+		w.aux.CancelButton(btn, number)
+		return
+	}
+	w.aux.Press(btn, number, at, innermost.id)
+}
+
+// releaseAux reports btn coming up at surface point at as an aux click,
+// after its mouse up, when its press is still followed.
+func (w *window) releaseAux(btn driver.MouseButton, number uint32, at driver.Point, mods driver.Modifiers) {
+	root := w.view(w.root)
+	if !w.aux.Active() || root == nil || w.engine == nil {
+		return
+	}
+	var id driver.NodeID
+	if v := hit(root, at, func(*view) bool { return true }); v != nil {
+		id = v.id
+	}
+	if ev, ok := w.aux.Release(btn, number, at, id, mods); ok {
+		w.engine.Dispatch(ev)
+	}
 }
 
 // mouseButtonDown reports btn going down at surface point at with modifiers mods.
@@ -2058,7 +2111,20 @@ func (w *window) shieldEvent(event uintptr, fromPopup bool) bool {
 	}
 	// Report mouse button downs and ups for all five buttons directly from GDK button events so simultaneous multi-button holds are not dropped by GtkGestureSingle.
 	if (typ == gdkButtonPress || typ == gdkButtonRelease) && !isTouch(gdkEventGetDevice(event)) {
-		if btn := gtkMouseButton(gdkButtonEventGetButton(event)); btn != driver.MouseButtonNone {
+		number := gdkButtonEventGetButton(event)
+		btn := gtkMouseButton(number)
+		if aux := auxButton(btn, number); aux != driver.MouseButtonNone {
+			if typ == gdkButtonPress {
+				if fromPopup {
+					w.aux.CancelButton(aux, number)
+				} else {
+					w.pressAux(aux, number, at)
+				}
+			} else {
+				defer w.releaseAux(aux, number, at, modifiers(gdkEventGetModifierState(event)))
+			}
+		}
+		if btn != driver.MouseButtonNone {
 			mods := modifiers(gdkEventGetModifierState(event))
 			if typ == gdkButtonPress {
 				native := false

@@ -173,7 +173,9 @@ type Tree struct {
 	heldButtons   uint8
 	heldMouseRead *Signal[[]MouseButton]
 	heldMouse     bool
-	backs         []*backHandler
+	// auxClicks are the aux clicks reported since the last commit, which hands them out once its first round has taken away what the release's OnMouseUp removed.
+	auxClicks []auxClick
+	backs     []*backHandler
 	// regions are the live regions, which the views do not number: an owner may have no view but a region, as a Holder's content may (keyPlaces).
 	regions map[*node]struct{}
 	// placeholderSizers size placeholders from the rows built beside them:
@@ -793,6 +795,7 @@ type handlers struct {
 	focusIn, focusOut                    func()
 	mouseEnter, mouseLeave, mouseMove    func(MouseEvent)
 	mouseDown, mouseUp                   func(MouseButtonEvent)
+	auxClick                             func(AuxClickEvent)
 	pointerDelta                         func(dx, dy float64)
 	pointerUnlock                        func()
 	textSelection                        func(TextSelection)
@@ -827,7 +830,7 @@ func (h *handlers) empty() bool {
 	return h.press == nil && h.longPress == nil && h.pressDown == nil && h.pressUp == nil &&
 		h.focusIn == nil && h.focusOut == nil &&
 		h.mouseEnter == nil && h.mouseLeave == nil && h.mouseMove == nil &&
-		h.mouseDown == nil && h.mouseUp == nil &&
+		h.mouseDown == nil && h.mouseUp == nil && h.auxClick == nil &&
 		h.pointerDelta == nil && h.pointerUnlock == nil &&
 		h.textSelection == nil && h.selectionAction == nil &&
 		h.focus == nil && h.blur == nil &&
@@ -2979,7 +2982,7 @@ func (t *Tree) setViewParts(n *node, v *View) {
 	t.pointersMoved = t.pointerStyled
 	n.setHandlers(handlers{focusIn: v.OnFocusIn, focusOut: v.OnFocusOut, press: v.OnPress, longPress: v.OnLongPress, pressDown: v.OnPressDown, pressUp: v.OnPressUp,
 		mouseEnter: v.OnMouseEnter, mouseLeave: v.OnMouseLeave, mouseMove: v.OnMouseMove, pointerDelta: v.OnPointerDelta, pointerUnlock: v.OnPointerUnlock,
-		mouseDown: v.OnMouseDown, mouseUp: v.OnMouseUp,
+		mouseDown: v.OnMouseDown, mouseUp: v.OnMouseUp, auxClick: v.OnAuxClick,
 		textSelection: v.OnTextSelection, selectionAction: v.OnSelectionAction,
 		layout: v.OnLayout, contextMenu: v.OnContextMenu, touch: v.OnTouch, touchCapture: v.OnTouchCapture,
 		pan: v.OnPan, pinch: v.OnPinch, rotation: v.OnRotation, wheel: v.OnWheel,
@@ -3574,6 +3577,9 @@ func (t *Tree) Dispatch(ev driver.Event) {
 		return
 	case driver.EventMouseUp:
 		t.mouseButton(ev, false)
+		return
+	case driver.EventAuxClick:
+		t.queueAuxClick(ev)
 		return
 	case driver.EventPointerDelta, driver.EventPointerUnlocked:
 		t.pointerLockEvent(ev)
@@ -4845,6 +4851,7 @@ func (n *node) events() driver.EventMask {
 	bit(driver.EventMouseMove, h.mouseMove != nil)
 	// One bit says the view hears mouse buttons, going down and up: EventMouseUp has none.
 	bit(driver.EventMouseDown, h.mouseDown != nil || h.mouseUp != nil)
+	bit(driver.EventAuxClick, h.auxClick != nil && !n.props.Disabled)
 	bit(driver.EventTouch, n.hearsTouches())
 	bit(driver.EventViewDrag, n.drop != nil && n.drop.value != nil && !n.props.Disabled)
 	// The focus of any view that can take it is reported, for the core's

@@ -396,6 +396,9 @@ type surface struct {
 	keysHeld map[uint16]heldKey
 	// mouseHeld are the mouse buttons whose down was reported, by button: the view the down went to (nil/0 for none).
 	mouseHeld map[driver.MouseButton]heldMouseButton
+	// aux follows the presses of buttons other than the left one toward an aux click; auxControl marks a left press made with Control, AppKit's secondary click, which clicks as the right button.
+	aux        driver.AuxClicks
+	auxControl bool
 
 	// What a batch touched, finished once its frames are set.
 	images, presenting []*view
@@ -2025,6 +2028,7 @@ func (s *surface) observe() {
 		if note.Send(sel("object")) == s.window && !s.settingPanelFrame && !s.keyToPanel() {
 			s.commitMarked()
 			s.releaseKeys()
+			s.aux.Cancel()
 			if !hasActiveMacValueDrag() {
 				s.releaseMouseButtons()
 				s.cancelPan()
@@ -2180,6 +2184,7 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 			return 0
 		}
 	case typeMouseMoved:
+		s.moveAux(event)
 		// The hovers the move reports and the cursor follow where the
 		// content shows.
 		s.commitPending()
@@ -2233,6 +2238,11 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		s.engine.InputModality(driver.ModalityPointer)
 		s.keyMatcher.Reset()
 		s.commitPending()
+		// A Control-click is AppKit's secondary click: it clicks as the right button when no context menu takes it.
+		s.auxControl = apple.Modifiers(objc.Send[uint](event, sel("modifierFlags"))).Control
+		if s.auxControl {
+			s.pressAux(driver.MouseButtonRight, 0, event)
+		}
 		s.mouseButtonDown(driver.MouseButtonLeft, event)
 		s.pressOutside(event)
 		if s.pressScrolls(event) {
@@ -2240,14 +2250,20 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		}
 	case typeLeftDragged:
 		s.setLastDragEvent(event)
+		s.moveAux(event)
 		if s.dragScrolls(event) || s.selectDrag(event) {
 			return 0
 		}
 	case typeRightDragged, typeOtherDragged:
+		s.moveAux(event)
 		s.dragMoved(event)
 	case typeLeftUp:
 		s.setLastDragEvent(0)
 		s.mouseButtonUp(driver.MouseButtonLeft, event)
+		if s.auxControl {
+			s.auxControl = false
+			s.releaseAux(driver.MouseButtonRight, 0, event)
+		}
 		s.pick(eventLocation(event), true, false)
 		if s.releaseScrolls() || s.selectUp() {
 			return 0
@@ -2256,23 +2272,31 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		s.engine.InputModality(driver.ModalityPointer)
 		s.keyMatcher.Reset()
 		s.commitPending()
+		s.pressAux(driver.MouseButtonRight, 0, event)
 		s.mouseButtonDown(driver.MouseButtonRight, event)
 		s.pressOutside(event)
 	case typeRightUp:
 		s.mouseButtonUp(driver.MouseButtonRight, event)
+		s.releaseAux(driver.MouseButtonRight, 0, event)
 	case typeOtherDown:
 		s.engine.InputModality(driver.ModalityPointer)
 		s.keyMatcher.Reset()
 		s.commitPending()
-		btn := macMouseButton(objc.Send[int](event, sel("buttonNumber")))
+		number := objc.Send[int](event, sel("buttonNumber"))
+		btn := macMouseButton(number)
+		s.pressAux(auxButton(btn, number), uint32(number), event)
 		heard := s.mouseButtonDown(btn, event)
 		if btn == driver.MouseButtonBack && !heard && s.under(event) {
+			// Back navigation takes the button.
+			s.aux.CancelButton(btn, 0)
 			s.engine.Dispatch(driver.Event{Kind: driver.EventBack})
 			return 0
 		}
 	case typeOtherUp:
-		btn := macMouseButton(objc.Send[int](event, sel("buttonNumber")))
+		number := objc.Send[int](event, sel("buttonNumber"))
+		btn := macMouseButton(number)
 		s.mouseButtonUp(btn, event)
+		s.releaseAux(auxButton(btn, number), uint32(number), event)
 	}
 	return event
 }
@@ -2527,6 +2551,89 @@ func (s *surface) mouseButtonUpAt(btn driver.MouseButton, loc apple.CGPoint, mod
 			Count:        clicks,
 			PointerState: s.device,
 		})
+	}
+}
+
+// auxButton is the button an aux click of AppKit's buttonNumber number
+// reports: btn, or MouseButtonOther for a number past the forward
+// button's.
+func auxButton(btn driver.MouseButton, number int) driver.MouseButton {
+	if btn == driver.MouseButtonNone && number > 4 {
+		return driver.MouseButtonOther
+	}
+	return btn
+}
+
+// auxViewAt returns the innermost view at window point loc and whether a
+// view around it hears aux clicks.
+func (s *surface) auxViewAt(loc apple.CGPoint) (*view, bool) {
+	stop := objc.ID(apple.Msg(s.native, selSuperview))
+	var hit *view
+	for n := s.hitAt(loc); n != 0 && n != stop; n = objc.ID(apple.Msg(n, selSuperview)) {
+		v := views[n]
+		if v == nil || v.native != n || v.surface != s {
+			continue
+		}
+		if hit == nil {
+			hit = v
+		}
+		if v.events.Has(driver.EventAuxClick) {
+			return hit, true
+		}
+	}
+	return hit, false
+}
+
+// pressAux follows btn going down from event toward an aux click when a
+// view around the pointer hears them, and no context menu takes a
+// secondary press.
+func (s *surface) pressAux(btn driver.MouseButton, number uint32, event objc.ID) {
+	s.pressAuxAt(btn, number, eventLocation(event))
+}
+
+// pressAuxAt is pressAux at window point loc.
+func (s *surface) pressAuxAt(btn driver.MouseButton, number uint32, loc apple.CGPoint) {
+	hit, hears := s.auxViewAt(loc)
+	if !hears || btn == driver.MouseButtonRight && (hit.kind == driver.KindInput || s.hasContextViewAt(loc)) {
+		s.aux.CancelButton(btn, number)
+		return
+	}
+	s.aux.Press(btn, number, s.surfacePagePointAt(loc), hit.id)
+}
+
+// moveAux ends the aux clicks the pointer moved too far from.
+func (s *surface) moveAux(event objc.ID) {
+	if s.aux.Active() {
+		s.aux.Move(s.surfacePagePointAt(eventLocation(event)))
+	}
+}
+
+// releaseAux reports btn coming up from event as an aux click, after its
+// mouse up, when its press is still followed.
+func (s *surface) releaseAux(btn driver.MouseButton, number uint32, event objc.ID) {
+	s.releaseAuxAt(btn, number, eventLocation(event), apple.Modifiers(objc.Send[uint](event, sel("modifierFlags"))))
+}
+
+// hasContextViewAt reports whether a view at window point loc takes a secondary click for its context menu.
+func (s *surface) hasContextViewAt(loc apple.CGPoint) bool {
+	v, _ := s.contextViewAtPoint(loc)
+	return v != nil
+}
+
+// releaseAuxAt is releaseAux at window point loc with mods held.
+func (s *surface) releaseAuxAt(btn driver.MouseButton, number uint32, loc apple.CGPoint, mods driver.Modifiers) {
+	if !s.aux.Active() || s.engine == nil {
+		return
+	}
+	hit, _ := s.auxViewAt(loc)
+	if hit == nil {
+		s.aux.CancelButton(btn, number)
+		return
+	}
+	if ev, ok := s.aux.Release(btn, number, s.surfacePagePointAt(loc), hit.id, mods); ok {
+		// The event is in the root view the release is in.
+		ev.Page = hit.page(loc)
+		s.engine.Dispatch(ev)
 	}
 }
 
@@ -4438,7 +4545,11 @@ func (s *surface) contextView(event objc.ID) *view {
 }
 
 func (s *surface) contextViewAt(event objc.ID) (*view, int) {
-	loc := eventLocation(event)
+	return s.contextViewAtPoint(eventLocation(event))
+}
+
+// contextViewAtPoint is contextViewAt at window point loc.
+func (s *surface) contextViewAtPoint(loc apple.CGPoint) (*view, int) {
 	stop := objc.ID(apple.Msg(s.native, selSuperview))
 	for n := s.hitAt(loc); n != 0 && n != stop; n = objc.ID(apple.Msg(n, selSuperview)) {
 		if v := views[n]; v != nil && v.native == n && v.events.Has(driver.EventContextMenu) {

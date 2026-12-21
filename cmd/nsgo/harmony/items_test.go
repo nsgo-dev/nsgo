@@ -64,7 +64,7 @@ var unsupportedEvents = map[string]string{
 		EventPan EventPinch EventRotation EventWheel EventVirtualScroll EventPressOutside
 		EventContextMenu EventFileDragEnter EventFileDragLeave EventFileDrop EventDragFilesEnd
 		EventViewDrag EventValueDragEnter EventValueDragMove EventValueDragLeave EventValueDrop EventDragSessionEnd
-		EventPointerDelta EventPointerUnlocked`,
+		EventPointerDelta EventPointerUnlocked EventAuxClick`,
 	"keyboard, text and selection": `EventKeyPress EventCompositionChange
 		EventCaretMove EventAccessibilityAction EventTextCommand
 		EventSelectionAction EventCaretDrag`,

@@ -59,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` legge una posizione fisica, qualunque sia il layout; `core.KeyCodeLabel` dà la sua etichetta sulla tastiera dell'utente.
 - `View.OnMouseDown` e `OnMouseUp` riportano ogni pulsante del mouse su desktop e web; `core.MouseButtonHeld` li legge.
+- `View.OnAuxClick` riceve un clic del pulsante destro, centrale, indietro, avanti o di un altro dopo `OnMouseUp`, salvo che lo prenda un menu contestuale.
 
 ## Blocco del puntatore
 

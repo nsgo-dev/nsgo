@@ -59,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` lê uma posição física, qualquer que seja o layout; `core.KeyCodeLabel` dá seu rótulo no teclado do usuário.
 - `View.OnMouseDown` e `OnMouseUp` informam cada botão do mouse em desktops e na web; `core.MouseButtonHeld` os lê.
+- `View.OnAuxClick` recebe um clique do botão direito, do meio, voltar, avançar ou outro depois de `OnMouseUp`, a menos que um menu de contexto o tome.
 
 ## Travamento do ponteiro
 

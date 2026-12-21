@@ -319,6 +319,7 @@ type window struct {
 	heldKeys             bool                                // the app follows every key going down and up (driver.MountItem.HeldKeys)
 	heldMouse            bool                                // the app follows every mouse button going down and up (driver.MountItem.HeldMouseButtons)
 	mouseHeld            map[driver.MouseButton]heldMouseBtn // mouse buttons reported going down and not yet up
+	aux                  driver.AuxClicks                    // presses of buttons other than the left one toward an aux click
 	mouseClicks          map[driver.MouseButton]buttonClicks
 	lastPointerDevice    uintptr                // last GdkDevice seen on pointer press/motion (for gdk_drag_begin)
 	device               driver.PointerState    // the pen behind the pointer event being handled, zero for the mouse (pen.go)

@@ -59,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")`는 레이아웃과 관계없이 물리적 위치를 읽고, `core.KeyCodeLabel`은 사용자 키보드에서의 레이블을 줍니다.
 - `View.OnMouseDown`과 `OnMouseUp`은 데스크톱과 웹에서 모든 마우스 버튼을 보고하고, `core.MouseButtonHeld`로 폴링합니다.
+- `View.OnAuxClick`은 컨텍스트 메뉴가 가져가지 않으면 `OnMouseUp` 뒤에 오른쪽, 가운데, 뒤로, 앞으로 또는 다른 버튼의 클릭을 받습니다.
 
 ## 포인터 잠금
 

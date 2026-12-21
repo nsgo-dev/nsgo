@@ -161,6 +161,46 @@ func (w *window) mouseViewAt(at driver.Point) *view {
 	return under[len(under)-1]
 }
 
+// pressAux follows btn going down at client point at toward an aux click
+// when a view around the innermost one there hears them, unless the
+// secondary button opens a context menu there: a view's or a field's.
+func (w *window) pressAux(btn driver.MouseButton, at driver.Point) {
+	root := w.view(w.root)
+	if root == nil {
+		return
+	}
+	hit := pick(root, at)
+	hears := false
+	for v := hit; v != nil; v = v.parent {
+		if btn == driver.MouseButtonRight && (v.field != nil || v.events.Has(driver.EventContextMenu)) {
+			hears = false
+			break
+		}
+		hears = hears || v.events.Has(driver.EventAuxClick)
+	}
+	if !hears {
+		w.aux.CancelButton(btn, 0)
+		return
+	}
+	w.aux.Press(btn, 0, at, hit.id)
+}
+
+// releaseAux reports btn coming up at client point at as an aux click,
+// after its mouse up, when its press is still followed.
+func (w *window) releaseAux(btn driver.MouseButton, at driver.Point) {
+	root := w.view(w.root)
+	if !w.aux.Active() || root == nil || w.engine == nil {
+		return
+	}
+	var id driver.NodeID
+	if hit := pick(root, at); hit != nil {
+		id = hit.id
+	}
+	if ev, ok := w.aux.Release(btn, 0, at, id, modifiers()); ok {
+		w.engine.Dispatch(ev)
+	}
+}
+
 // mouseButtonDown reports btn going down at client point at, returning whether a view heard it.
 func (w *window) mouseButtonDown(btn driver.MouseButton, at driver.Point, clicks uint32) bool {
 	w.keyMatcher.Reset()

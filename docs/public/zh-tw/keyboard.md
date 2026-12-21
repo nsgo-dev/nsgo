@@ -59,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` 讀取物理位置，與鍵盤版面配置無關；`core.KeyCodeLabel` 給出它在使用者鍵盤上的標籤。
 - `View.OnMouseDown` 和 `OnMouseUp` 在桌面和 Web 上報告每個滑鼠按鍵；`core.MouseButtonHeld` 輪詢它們。
+- `View.OnAuxClick` 在 `OnMouseUp` 之後收到右鍵、中鍵、上一頁、下一頁或其他按鍵的點按，除非情境選單接手。
 
 ## 指標鎖定
 

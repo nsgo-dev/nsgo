@@ -94,6 +94,9 @@ func (t *Tree) commit(shared bool) *driver.MountBatch {
 		}
 		t.updateRelationStyles()
 		t.commitRound()
+		if len(t.auxClicks) > 0 {
+			t.deliverAuxClicks()
+		}
 		if t.remounting {
 			if n := t.focus; n != nil && (n.input != nil || !n.created) && !n.deleted && n.hidden {
 				// Remount dropped ItemFocus for this hidden view, so the new

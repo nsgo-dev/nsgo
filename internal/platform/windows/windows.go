@@ -775,8 +775,10 @@ type window struct {
 	keyLayout uintptr
 	keysHeld  map[uint32]heldKey
 	// heldMouse is ItemKeymap's ask for every mouse button's down and up (driver.MountItem.HeldMouseButtons); mouseHeld the buttons reported going down and not yet up.
-	heldMouse   bool
-	mouseHeld   map[driver.MouseButton]heldMouseButton
+	heldMouse bool
+	mouseHeld map[driver.MouseButton]heldMouseButton
+	// aux follows the presses of buttons other than the left one toward an aux click.
+	aux         driver.AuxClicks
 	mouseClicks map[driver.MouseButton]buttonClicks
 }
 
@@ -3662,6 +3664,10 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		}
 		return 0
 	case wmActivate:
+		if wParam&0xffff == 0 {
+			// WA_INACTIVE: a click under way ends.
+			w.aux.Cancel()
+		}
 		if w.engine != nil {
 			w.post(w.reportFrameWindow)
 		}
@@ -3754,6 +3760,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		x, y := int16(lParam&0xffff), int16(lParam>>16&0xffff)
 		at := w.point(int32(x), int32(y))
 		if message == wmRButtonDown {
+			w.pressAux(driver.MouseButtonRight, at)
 			w.mouseButtonDown(driver.MouseButtonRight, at, w.countButtonClicks(driver.MouseButtonRight, lParam))
 		}
 		if message == wmLButtonDown {
@@ -3791,15 +3798,19 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	case wmRButtonUp:
 		w.held = wParam & 0xffff
 		x, y := int16(lParam&0xffff), int16(lParam>>16&0xffff)
-		w.mouseButtonUp(driver.MouseButtonRight, w.point(int32(x), int32(y)))
+		at := w.point(int32(x), int32(y))
+		w.mouseButtonUp(driver.MouseButtonRight, at)
+		w.releaseAux(driver.MouseButtonRight, at)
 	case wmMButtonDown, wmMButtonUp:
 		w.held = wParam & 0xffff
 		x, y := int16(lParam&0xffff), int16(lParam>>16&0xffff)
 		at := w.point(int32(x), int32(y))
 		if message == wmMButtonDown {
+			w.pressAux(driver.MouseButtonMiddle, at)
 			w.mouseButtonDown(driver.MouseButtonMiddle, at, w.countButtonClicks(driver.MouseButtonMiddle, lParam))
 		} else {
 			w.mouseButtonUp(driver.MouseButtonMiddle, at)
+			w.releaseAux(driver.MouseButtonMiddle, at)
 		}
 	case wmXButtonDown, wmXButtonUp:
 		w.held = wParam & 0xffff
@@ -3813,11 +3824,17 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			btn = driver.MouseButtonForward
 		}
 		if message == wmXButtonDown {
+			w.pressAux(btn, at)
 			if w.mouseButtonDown(btn, at, w.countButtonClicks(btn, lParam)) {
 				return 1
 			}
+			if btn == driver.MouseButtonBack {
+				// DefWindowProc makes it WM_APPCOMMAND's back, which goes back.
+				w.aux.CancelButton(btn, 0)
+			}
 		} else {
 			w.mouseButtonUp(btn, at)
+			w.releaseAux(btn, at)
 		}
 	case wmEnterSizeMove:
 		w.cancelPanelFrame()
@@ -3830,6 +3847,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		w.setHover(0) // off the caption buttons
 		x, y := int16(lParam&0xffff), int16(lParam>>16&0xffff)
 		at := w.point(int32(x), int32(y))
+		w.aux.Move(at)
 		w.touch(w.fingers.Move(at))
 		if w.barDrag != nil {
 			w.dragBar(at)
@@ -3899,6 +3917,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			w.releaseBar()
 		}
 		w.captureLost(lParam)
+		if lParam != hwnd {
+			w.aux.Cancel()
+		}
 		if !hasActiveWinValueDrag() {
 			w.panLost()
 			if lParam != hwnd {

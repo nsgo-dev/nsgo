@@ -59,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` lit une position physique, quelle que soit la disposition ; `core.KeyCodeLabel` donne son libellé sur le clavier de l'utilisateur.
 - `View.OnMouseDown` et `OnMouseUp` rapportent chaque bouton de souris sur ordinateur et le web ; `core.MouseButtonHeld` les interroge.
+- `View.OnAuxClick` reçoit un clic du bouton droit, du milieu, précédent, suivant ou d'un autre après `OnMouseUp`, sauf si un menu contextuel le prend.
 
 ## Verrouillage du pointeur
 

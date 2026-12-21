@@ -160,6 +160,16 @@ const (
 	EventFirstFrame
 	// EventViewDrag marks an in-window drag source. A native drag interaction reports its source ID, gesture Phase and surface Point. The value never leaves the engine.
 	EventViewDrag
+	// EventAuxClick reports a click of a mouse button other than the
+	// primary one (Button, Count the platform's number of a
+	// MouseButtonOther), pressed and released within PressSlop with no
+	// action of the platform's taking either, after the release's
+	// EventMouseUp: ID is the innermost view under the release, Index the
+	// innermost view under the press, Page the release in the root view
+	// and Modifiers the keys held. Platforms send it while a view around
+	// the press has the bit (AuxClicks follows the press); the core hands
+	// it to the views that listen from the innermost one both share out.
+	EventAuxClick
 
 	// eventMaskEnd is one past the last view-subscribable EventKind; it
 	// must stay <= 64 so every maskable kind has its own bit in EventMask.
@@ -647,6 +657,9 @@ const (
 	MouseButtonMiddle
 	MouseButtonBack
 	MouseButtonForward
+	// MouseButtonOther is a button beyond those, which only an aux click
+	// reports (EventAuxClick), with the platform's number for it.
+	MouseButtonOther
 )
 
 // String names the mouse button for logs and diagnostics.
@@ -664,6 +677,8 @@ func (b MouseButton) String() string {
 		return "back"
 	case MouseButtonForward:
 		return "forward"
+	case MouseButtonOther:
+		return "other"
 	default:
 		return "unknown"
 	}

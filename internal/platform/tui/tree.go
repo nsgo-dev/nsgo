@@ -157,17 +157,19 @@ type tree struct {
 	focus, pressed, hovered *view
 	keys                    []driver.KeyBinding
 	keyMatcher              driver.KeyMatcher
-	heldKeys                bool
-	send                    func(driver.Event)
-	quit                    func()
-	title                   func(string)
-	clipboard               driver.MemoryClipboard
-	system                  systemClipboard
-	clipboardWaits          []func()
-	clipboardRound          int
-	covers                  []cover
-	alerts                  []*alert
-	menu                    *popup
+	// aux follows the right and middle buttons' presses toward an aux click.
+	aux            driver.AuxClicks
+	heldKeys       bool
+	send           func(driver.Event)
+	quit           func()
+	title          func(string)
+	clipboard      driver.MemoryClipboard
+	system         systemClipboard
+	clipboardWaits []func()
+	clipboardRound int
+	covers         []cover
+	alerts         []*alert
+	menu           *popup
 	// width and height are the screen's in cells, as it last drew;
 	// locale the app's language, for a bare alert's dismissal.
 	width, height int

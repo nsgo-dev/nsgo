@@ -59,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` membaca posisi fisik, apa pun tata letaknya; `core.KeyCodeLabel` memberi labelnya di keyboard pengguna.
 - `View.OnMouseDown` dan `OnMouseUp` melaporkan setiap tombol mouse di desktop dan web; `core.MouseButtonHeld` membacanya.
+- `View.OnAuxClick` menerima klik tombol kanan, tengah, mundur, maju, atau tombol lain setelah `OnMouseUp`, kecuali menu konteks mengambilnya.
 
 ## Kunci penunjuk
 

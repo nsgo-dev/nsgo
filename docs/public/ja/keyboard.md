@@ -59,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` はレイアウトに関係なく物理的な位置を読み、`core.KeyCodeLabel` はユーザーのキーボードでのラベルを返します。
 - `View.OnMouseDown` と `OnMouseUp` はデスクトップと Web ですべてのマウスボタンを報告し、`core.MouseButtonHeld` でポーリングします。
+- `View.OnAuxClick` は右・中・戻る・進む・その他のボタンのクリックを `OnMouseUp` の後に受け取ります（コンテキストメニューが取る場合を除く）。
 
 ## ポインタロック
 

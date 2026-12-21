@@ -287,6 +287,8 @@ type surface struct {
 	keyCodeNames map[string]string
 	heldMouse    bool
 	mouseHeld    map[driver.MouseButton]heldMouseBtn
+	// aux follows the presses of buttons other than the left one toward an aux click.
+	aux driver.AuxClicks
 }
 
 // view is the element of one NodeID.
@@ -3105,8 +3107,12 @@ func (s *surface) listenModifiers(ls *listeners) {
 		if e.Get("pointerType").String() == "mouse" {
 			s.mouse = driver.Point{X: driver.Points(e.Get("clientX").Float()), Y: driver.Points(e.Get("clientY").Float())}
 			s.mouseIn = true
+			if s.aux.Active() {
+				s.aux.Move(s.hostPagePoint(e.Get("clientX").Float(), e.Get("clientY").Float()))
+			}
 		}
 	})
+	ls.on(s.host, "pointercancel", func(js.Value) { s.aux.Cancel() })
 	ls.on(s.host, "pointerleave", func(e js.Value) {
 		if e.Get("pointerType").String() == "mouse" {
 			s.mouseIn = false
@@ -3131,8 +3137,14 @@ func (s *surface) listenModifiers(ls *listeners) {
 	ls.on(s.doc, "keydown", changed)
 	ls.on(s.doc, "keyup", changed)
 	ls.on(s.doc, "selectionchange", func(js.Value) { s.selectionChanged() })
-	ls.on(s.host, "mousedown", func(e js.Value) { s.mouseButtonDown(e) })
-	ls.on(js.Global(), "mouseup", func(e js.Value) { s.mouseButtonUp(e) })
+	ls.on(s.host, "mousedown", func(e js.Value) {
+		s.mouseButtonDown(e)
+		s.pressAux(e)
+	})
+	ls.on(js.Global(), "mouseup", func(e js.Value) {
+		s.mouseButtonUp(e)
+		s.releaseAux(e)
+	})
 }
 
 // heldMouseBtn is a mouse button whose down was reported: the view it went to (nil/0 for none).
@@ -3167,6 +3179,75 @@ func (s *surface) mouseViewFor(target js.Value) *view {
 		}
 	}
 	return nil
+}
+
+// auxButton is the button of DOM button number b an aux click reports,
+// and the number for a MouseButtonOther.
+func auxButton(b int) (driver.MouseButton, uint32) {
+	if b >= 5 {
+		return driver.MouseButtonOther, uint32(b)
+	}
+	return domMouseButton(b), 0
+}
+
+// auxViewFor returns the innermost view from target up to s.host and
+// whether a view around it hears aux clicks, the press of btn on it given
+// way to the context menu of a view or a field, or to the browser's back
+// and forward when no view hears the button.
+func (s *surface) auxViewFor(target js.Value, btn driver.MouseButton) (hit *view, hears bool) {
+	mouse := false
+	for el := target; el.Truthy() && !el.Equal(s.host); el = el.Get("parentElement") {
+		v := s.viewOf(el)
+		if v == nil || !v.el.Equal(el) {
+			continue
+		}
+		if hit == nil {
+			hit = v
+		}
+		if btn == driver.MouseButtonRight && (v.kind == driver.KindInput || v.events.Has(driver.EventContextMenu)) {
+			return hit, false
+		}
+		hears = hears || v.events.Has(driver.EventAuxClick)
+		mouse = mouse || v.events.Has(driver.EventMouseDown)
+	}
+	if (btn == driver.MouseButtonBack || btn == driver.MouseButtonForward) && !mouse {
+		return hit, false
+	}
+	return hit, hears
+}
+
+// pressAux follows mousedown e toward an aux click.
+func (s *surface) pressAux(e js.Value) {
+	btn, number := auxButton(e.Get("button").Int())
+	if btn == driver.MouseButtonNone || btn == driver.MouseButtonLeft || s.engine == nil {
+		return
+	}
+	hit, hears := s.auxViewFor(e.Get("target"), btn)
+	if !hears {
+		s.aux.CancelButton(btn, number)
+		return
+	}
+	s.aux.Press(btn, number, s.hostPagePoint(e.Get("clientX").Float(), e.Get("clientY").Float()), hit.id)
+}
+
+// releaseAux reports mouseup e as an aux click, after its mouse up, when
+// its press is still followed.
+func (s *surface) releaseAux(e js.Value) {
+	if !s.aux.Active() || s.engine == nil {
+		return
+	}
+	btn, number := auxButton(e.Get("button").Int())
+	x, y := e.Get("clientX").Float(), e.Get("clientY").Float()
+	hit, _ := s.auxViewFor(e.Get("target"), driver.MouseButtonNone)
+	if hit == nil {
+		s.aux.CancelButton(btn, number)
+		return
+	}
+	if ev, ok := s.aux.Release(btn, number, s.hostPagePoint(x, y), hit.id, keyModifiers(e)); ok {
+		// The event is in the root view the release is in.
+		ev.Page = s.pointerAt(hit, driver.EventAuxClick, x, y, e).Page
+		s.engine.Dispatch(ev)
+	}
 }
 
 // hostPagePoint converts client coordinates (x, y) into s.host's points.

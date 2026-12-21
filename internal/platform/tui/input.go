@@ -330,6 +330,42 @@ func (t *tree) mouseDown(p driver.Point, mods driver.Modifiers) {
 	t.emit(driver.Event{Kind: driver.EventPressDown, ID: v.id, Page: p, Point: t.local(v, p), Modifiers: mods, Count: 1})
 }
 
+// auxDown follows btn going down at p toward an aux click when a view
+// around the innermost one there hears them, unless an alert or a menu
+// is up or the secondary button opens a context menu there.
+func (t *tree) auxDown(btn driver.MouseButton, p driver.Point) {
+	hit := t.hit(p, func(*view) bool { return true })
+	hears := false
+	for v := hit; v != nil && !t.overlay(); v = v.parent {
+		if btn == driver.MouseButtonRight && enabled(v) && v.events.Has(driver.EventContextMenu) {
+			hears = false
+			break
+		}
+		hears = hears || v.events.Has(driver.EventAuxClick)
+	}
+	if !hears {
+		t.aux.CancelButton(btn, 0)
+		return
+	}
+	t.aux.Press(btn, 0, p, hit.id)
+}
+
+// auxUp reports btn coming up at p as an aux click when its press is still
+// followed and no alert or menu has come up since.
+func (t *tree) auxUp(btn driver.MouseButton, p driver.Point, mods driver.Modifiers) {
+	if !t.aux.Active() {
+		return
+	}
+	hit := t.hit(p, func(*view) bool { return true })
+	if hit == nil || t.overlay() {
+		t.aux.CancelButton(btn, 0)
+		return
+	}
+	if ev, ok := t.aux.Release(btn, 0, p, hit.id, mods); ok {
+		t.emit(ev)
+	}
+}
+
 func (t *tree) mouseUp(p driver.Point, mods driver.Modifiers) {
 	if t.overlay() {
 		t.pressed = nil

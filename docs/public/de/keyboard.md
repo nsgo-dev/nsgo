@@ -59,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` liest eine physische Position, unabhängig vom Layout; `core.KeyCodeLabel` liefert ihre Beschriftung auf der Tastatur des Nutzers.
 - `View.OnMouseDown` und `OnMouseUp` melden jede Maustaste auf Desktops und im Web; `core.MouseButtonHeld` fragt sie ab.
+- `View.OnAuxClick` hört einen Klick der rechten, mittleren, Zurück-, Vor- oder einer anderen Taste nach `OnMouseUp`, sofern kein Kontextmenü ihn nimmt.
 
 ## Zeigersperre
 

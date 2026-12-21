@@ -465,6 +465,7 @@ func (w *surface) event(ev tcell.Event) error {
 			w.engine.SetFrameWindow(true, ev.Focused)
 		}
 		if !ev.Focused {
+			w.tree.aux.Cancel()
 			w.tree.pressed = nil
 			w.buttons = 0
 			for name, id := range w.held {
@@ -537,6 +538,16 @@ func (w *surface) event(ev tcell.Event) error {
 		p := driver.Point{X: (driver.Points(x) + 0.5) * cellWidth, Y: (driver.Points(y) + 0.5) * cellHeight}
 		mods := modifiers(ev.Modifiers())
 		buttons := ev.Buttons()
+		w.tree.aux.Move(p)
+		// Terminals report the secondary (Button2) and middle (Button3) buttons.
+		for _, b := range [...]struct {
+			mask tcell.ButtonMask
+			btn  driver.MouseButton
+		}{{tcell.Button2, driver.MouseButtonRight}, {tcell.Button3, driver.MouseButtonMiddle}} {
+			if buttons&b.mask != 0 && w.buttons&b.mask == 0 {
+				w.tree.auxDown(b.btn, p)
+			}
+		}
 		if buttons&tcell.Button2 != 0 && w.buttons&tcell.Button2 == 0 {
 			w.tree.contextMenu(p, mods)
 		}
@@ -557,6 +568,12 @@ func (w *surface) event(ev tcell.Event) error {
 		}
 		if buttons&tcell.Button1 == 0 && w.buttons&tcell.Button1 != 0 {
 			w.tree.mouseUp(p, mods)
+		}
+		if buttons&tcell.Button2 == 0 && w.buttons&tcell.Button2 != 0 {
+			w.tree.auxUp(driver.MouseButtonRight, p, mods)
+		}
+		if buttons&tcell.Button3 == 0 && w.buttons&tcell.Button3 != 0 {
+			w.tree.auxUp(driver.MouseButtonMiddle, p, mods)
 		}
 		w.tree.hover(p, mods)
 		w.buttons = buttons

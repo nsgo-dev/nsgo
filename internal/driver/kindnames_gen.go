@@ -220,6 +220,7 @@ var eventKindNames = map[EventKind]string{
 	EventWheel:                 "EventWheel",
 	EventFirstFrame:            "EventFirstFrame",
 	EventViewDrag:              "EventViewDrag",
+	EventAuxClick:              "EventAuxClick",
 	EventBack:                  "EventBack",
 	EventBackStarted:           "EventBackStarted",
 	EventBackCancelled:         "EventBackCancelled",

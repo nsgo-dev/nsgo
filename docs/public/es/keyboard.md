@@ -59,6 +59,7 @@ cx.RequestAnimationFrame(loop)
 
 - `core.KeyCodeHeld(cx, "KeyW")` lee una posición física, sea cual sea la distribución; `core.KeyCodeLabel` da su etiqueta en el teclado del usuario.
 - `View.OnMouseDown` y `OnMouseUp` informan de cada botón del ratón en escritorio y web; `core.MouseButtonHeld` los sondea.
+- `View.OnAuxClick` recibe un clic del botón derecho, central, atrás, adelante u otro después de `OnMouseUp`, salvo que lo tome un menú contextual.
 
 ## Bloqueo del puntero
 

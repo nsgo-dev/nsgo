@@ -694,6 +694,7 @@ func (a *App) hoverAt(selector string, local *driver.Point) {
 		}
 	}
 	a.mouseIn = true
+	a.auxClicks.Move(at)
 	a.setHovered(next, at)
 	btn := a.heldMouseButton()
 	for _, h := range next {
@@ -840,6 +841,7 @@ func (a *App) mouseButton(selector string, local *driver.Point, button driver.Mo
 			}
 		}
 		a.keyMatcher.Reset()
+		a.pressAux(button, at)
 		target := a.viewAt(at, func(v *View) bool { return v.Events.Has(driver.EventMouseDown) })
 		var targetID driver.NodeID
 		if target != nil {
@@ -886,7 +888,27 @@ func (a *App) mouseButton(selector string, local *driver.Point, button driver.Mo
 		}
 		h.tree.Dispatch(ev)
 	}
+	if hit := a.viewAt(at, func(*View) bool { return true }); hit != nil {
+		if ev, ok := a.auxClicks.Release(button, 0, at, hit.ID, mods); ok {
+			a.tree.Dispatch(ev)
+		}
+	} else {
+		a.auxClicks.CancelButton(button, 0)
+	}
 	a.done()
+}
+
+// pressAux follows button going down at at toward an aux click, as the
+// platforms do: when a view around the innermost one under the pointer
+// hears aux clicks and no context menu takes a right press.
+func (a *App) pressAux(button driver.MouseButton, at driver.Point) {
+	hit := a.viewAt(at, func(*View) bool { return true })
+	if hit == nil || hit.upTo(func(v *View) bool { return v.Events.Has(driver.EventAuxClick) }) == nil ||
+		button == driver.MouseButtonRight && hit.upTo(func(v *View) bool { return v.Events.Has(driver.EventContextMenu) }) != nil {
+		a.auxClicks.CancelButton(button, 0)
+		return
+	}
+	a.auxClicks.Press(button, 0, at, hit.ID)
 }
 
 // countMouseClick counts consecutive clicks of button on targetID, each within clickInterval and clickDistance of the last, at the surface point at.
@@ -917,6 +939,7 @@ func (a *App) BlurWindow() {
 		return
 	}
 	a.keyMatcher.Reset()
+	a.auxClicks.Cancel()
 	for identity, h := range a.held {
 		delete(a.held, identity)
 		if h.reported && h.tree != nil {
