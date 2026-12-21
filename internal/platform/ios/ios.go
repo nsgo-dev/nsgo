@@ -3232,7 +3232,8 @@ func typesKey(presses objc.ID) bool {
 	typed := false
 	apple.ForEach(presses, func(press objc.ID) {
 		if key := press.Send(sel("key")); key != 0 {
-			if code := objc.Send[int](key, sel("keyCode")); code != 57 && (code < 224 || code > 231) {
+			if code := objc.Send[int](key, sel("keyCode")); code != 57 && (code < 224 || code > 231) &&
+				!apple.Modifiers(objc.Send[uint](key, sel("modifierFlags"))).HoldsShortcut(false) {
 				typed = true
 			}
 		}

@@ -935,7 +935,10 @@ func keyPressedCallback(controller uintptr, keyval, keycode, state uint32, data 
 		w.held[keycode] = heldKey{keyval: keyval}
 	}
 	if keyval < gdkShiftL || keyval > gdkHyperR {
-		w.engine.InputModality(driver.ModalityKeyboard)
+		// A shortcut keeps the modality; AltGr is Level 3, no Alt.
+		if !modifiers(state).HoldsShortcut(false) {
+			w.engine.InputModality(driver.ModalityKeyboard)
+		}
 		w.blinkCaret(w.focus)
 	}
 	if w.inputMenuKey(keyval, state) {

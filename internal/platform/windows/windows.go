@@ -1101,7 +1101,7 @@ func serveMessage(m *msg, own func(t *window) bool) {
 		if t.ignoreTestInput(m.Message) {
 			return
 		}
-		t.reportModality(m.Message, m.WParam)
+		t.reportModality(m.Message, m.WParam, m.LParam)
 		if m.Message == wmKeyDown && t.escapeFullscreenVideo(m.WParam, m.LParam) {
 			return
 		}
@@ -3242,9 +3242,9 @@ func (w *window) modifierKey(vk uintptr) {
 }
 
 // reportModality tells the engine what the user gives input with, a key
-// other than a modifier or a button going down, before the focus moves
-// the message causes.
-func (w *window) reportModality(message uint32, wParam uintptr) {
+// other than a modifier or a shortcut (driver.Modifiers.HoldsShortcut) or
+// a button going down, before the focus moves the message causes.
+func (w *window) reportModality(message uint32, wParam, lParam uintptr) {
 	if w.engine == nil {
 		return
 	}
@@ -3253,7 +3253,10 @@ func (w *window) reportModality(message uint32, wParam uintptr) {
 		switch wParam {
 		case vkShift, vkControl, vkMenu, vkLWin, vkRWin:
 		default:
-			w.engine.InputModality(driver.ModalityKeyboard)
+			mods := keyMessageModifiers(lParam)
+			if !mods.HoldsShortcut(mods.Control && mods.Alt && !mods.Platform && altGraphTypes(wParam, lParam)) {
+				w.engine.InputModality(driver.ModalityKeyboard)
+			}
 		}
 	case wmLButtonDown, wmRButtonDown, wmMButtonDown, wmXButtonDown, wmPointerDown:
 		w.engine.InputModality(driver.ModalityPointer)
@@ -3396,7 +3399,7 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 	if lockedPointer.owner == w && message == wmMouseMove {
 		return 0
 	}
-	w.reportModality(message, wParam)
+	w.reportModality(message, wParam, lParam)
 	w.popupMessage(message)
 	if message == wmMouseActivate && w.kind == driver.SurfacePanel && w.noActivate {
 		return maNoActivate

@@ -7437,8 +7437,8 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (!inputGate.allowInput()) return true;
         if (gamepads != null && gamepads.onKeyEvent(e)) return true;
         mouse.keyEvent(e);
-        // A key the window delivers is the keyboard's input. An IME's action or committed Return, which a field offers to keyBinding, leaves the modality, as a software Return does on iOS.
-        if (e.getAction() == KeyEvent.ACTION_DOWN && !KeyEvent.isModifierKey(e.getKeyCode())) modality(Protocol.MODALITY_KEYBOARD);
+        // A key the window delivers is the keyboard's input, unless it is a shortcut (HardwareKeys.holdsShortcut). An IME's action or committed Return, which a field offers to keyBinding, leaves the modality, as a software Return does on iOS.
+        if (e.getAction() == KeyEvent.ACTION_DOWN && !KeyEvent.isModifierKey(e.getKeyCode()) && !HardwareKeys.holdsShortcut(e.getMetaState(), e.getUnicodeChar(e.getMetaState()), e.getUnicodeChar(0))) modality(Protocol.MODALITY_KEYBOARD);
         if (!deliveringHardwareContinuation && e.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD)
                 && (e.getAction() == KeyEvent.ACTION_DOWN || e.getAction() == KeyEvent.ACTION_UP)) {
             int scan = e.getScanCode(), code = e.getKeyCode();

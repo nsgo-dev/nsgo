@@ -6,6 +6,21 @@ import java.util.LinkedHashMap;
 
 /** Orders hardware keys and their native continuations around Go's asynchronous consume answer, and tracks the keys reported held. UI-thread only. */
 final class HardwareKeys {
+    // KeyEvent's meta state bits holdsShortcut reads.
+    static final int META_ALT_ON = 0x02, META_ALT_RIGHT_ON = 0x20, META_CTRL_ON = 0x1000, META_META_ON = 0x10000;
+
+    /**
+     * Whether a key down with meta state meta is a shortcut, which keeps the input modality as browsers'
+     * :focus-visible does: Control, Alt or Meta is held, and the key does not type from AltGr's level, Right Alt
+     * typing a character (typed, getUnicodeChar(meta)) other than the key's own (own, getUnicodeChar(0)).
+     */
+    static boolean holdsShortcut(int meta, int typed, int own) {
+        if ((meta & (META_CTRL_ON | META_ALT_ON | META_META_ON)) == 0) return false;
+        if ((meta & META_ALT_RIGHT_ON) == 0) return true;
+        boolean altGraph = typed > 0 && !Character.isISOControl(typed) && Character.toLowerCase(typed) != Character.toLowerCase(own);
+        return !altGraph;
+    }
+
     static final class Event {
         /** The physical key, by device and scan code (or key code without one), which pairs a release with its down. */
         final long identity;

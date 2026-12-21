@@ -2203,7 +2203,9 @@ func (s *surface) filterEvent(event objc.ID) objc.ID {
 		if !s.hasKeys() {
 			break
 		}
-		s.engine.InputModality(driver.ModalityKeyboard)
+		if !apple.Modifiers(objc.Send[uint](event, sel("modifierFlags"))).HoldsShortcut(false) {
+			s.engine.InputModality(driver.ModalityKeyboard)
+		}
 		code := objc.Send[uint16](event, sel("keyCode"))
 		if name := keyName(event); (name != "" || driver.AppKitKeyCode(code) != "") && s.keyDown(code, name, event, objc.Send[bool](event, sel("isARepeat"))) {
 			s.keyMatcher.Reset()

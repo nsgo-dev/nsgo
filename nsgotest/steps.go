@@ -1285,14 +1285,17 @@ func (a *App) press(key, code string) {
 	name := key
 	key = a.withHeld(key)
 	k := driver.NormalizeKey(key)
-	a.inputBy(driver.ModalityKeyboard)
+	keyMods, keyName := driver.SplitKeyStroke(k)
+	// A shortcut keeps the modality, as browsers' :focus-visible does.
+	if !a.keyModifiers(keyMods).HoldsShortcut(false) {
+		a.inputBy(driver.ModalityKeyboard)
+	}
 	if (k == "escape" || strings.HasSuffix(k, "+escape")) && a.unlockPointer() {
 		a.keyMatcher.Reset()
 		a.done()
 		return
 	}
 	names := a.keyNames(k)
-	keyMods, keyName := driver.SplitKeyStroke(k)
 	identity := code
 	if identity == "" {
 		name = a.keyName(keyName)

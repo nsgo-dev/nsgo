@@ -488,8 +488,9 @@ const (
 
 // What EventInputModality reports.
 const (
-	// ModalityKeyboard is a key pressed, not a modifier alone: Tab, an
-	// arrow, a shortcut or typing, from a hardware keyboard or a remote.
+	// ModalityKeyboard is a key pressed, not a modifier alone nor a
+	// shortcut (Modifiers.HoldsShortcut): Tab, an arrow or typing, from a
+	// hardware keyboard or a remote.
 	ModalityKeyboard uint32 = iota + 1
 	// ModalityPointer is a mouse button, a pen or a finger going down.
 	ModalityPointer
@@ -624,6 +625,16 @@ type Modifiers struct {
 	// Platform is Command on Apple platforms, the Windows or Super key
 	// elsewhere.
 	Platform bool
+}
+
+// HoldsShortcut reports whether a key pressed with m is a shortcut rather
+// than the keyboard navigating or typing: Control, Alt or Platform is held
+// and the key does not type from the layout's AltGr level (altGraph). Such
+// a key reports no ModalityKeyboard, so a shortcut leaves focus-visible as
+// the last pointer or key decided, as browsers' :focus-visible does. Shift
+// alone is navigation, as Shift+Tab and Shift+arrows are.
+func (m Modifiers) HoldsShortcut(altGraph bool) bool {
+	return (m.Control || m.Alt || m.Platform) && !altGraph
 }
 
 // MouseButton is a button of the mouse; the zero value is none.

@@ -163,3 +163,22 @@ func TestEventBackProgressMergeable(t *testing.T) {
 		}
 	}
 }
+
+func TestModifiersHoldsShortcut(t *testing.T) {
+	for _, c := range []struct {
+		m        Modifiers
+		altGraph bool
+		want     bool
+	}{
+		{Modifiers{}, false, false},
+		{Modifiers{Shift: true}, false, false},
+		{Modifiers{Control: true}, false, true},
+		{Modifiers{Alt: true}, false, true},
+		{Modifiers{Platform: true, Shift: true}, false, true},
+		{Modifiers{Control: true, Alt: true}, true, false},
+	} {
+		if got := c.m.HoldsShortcut(c.altGraph); got != c.want {
+			t.Errorf("%+v.HoldsShortcut(%v) = %v, want %v", c.m, c.altGraph, got, c.want)
+		}
+	}
+}

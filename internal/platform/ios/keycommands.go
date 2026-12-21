@@ -151,7 +151,9 @@ func invokeKeyCommand(self objc.ID, _ objc.SEL, command objc.ID) {
 	s := pressSurface(self)
 	if id := s.keyCommandID(command); id != 0 {
 		s.keyMatcher.Reset()
-		s.engine.InputModality(driver.ModalityKeyboard)
+		if !apple.Modifiers(objc.Send[uint](command, sel("modifierFlags"))).HoldsShortcut(false) {
+			s.engine.InputModality(driver.ModalityKeyboard)
+		}
 		s.engine.Dispatch(driver.Event{Kind: driver.EventKey, Count: id})
 	}
 }

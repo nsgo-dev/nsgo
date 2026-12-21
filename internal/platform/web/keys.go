@@ -106,6 +106,13 @@ func keyModifiers(e js.Value) driver.Modifiers {
 	return driver.Modifiers{Control: e.Get("ctrlKey").Bool(), Alt: e.Get("altKey").Bool(), Shift: e.Get("shiftKey").Bool(), Platform: e.Get("metaKey").Bool()}
 }
 
+// altGraph reports whether e's key types from the layout's AltGr level, so
+// the Control and Alt it holds type text rather than make a shortcut.
+func altGraph(e js.Value) bool {
+	get := e.Get("getModifierState")
+	return get.Type() == js.TypeFunction && e.Call("getModifierState", "AltGraph").Bool()
+}
+
 // fieldOf returns the input view whose field el is, or nil.
 func (s *surface) fieldOf(el js.Value) *view {
 	if !el.Truthy() {

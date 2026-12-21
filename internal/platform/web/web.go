@@ -3747,7 +3747,7 @@ func (s *surface) listen() {
 		}
 		if s.owns() {
 			s.handleAudioGesture(e)
-			if !modifierKey(e.Get("key").String()) {
+			if !modifierKey(e.Get("key").String()) && !keyModifiers(e).HoldsShortcut(altGraph(e)) {
 				s.engine.InputModality(driver.ModalityKeyboard)
 			}
 			if s.focusKeyDown(e) {

@@ -27,6 +27,13 @@ public final class HardwareKeysCheck {
     static void check(boolean value, String why) { if (!value) throw new AssertionError(why); }
 
     public static void main(String[] args) {
+        check(!HardwareKeys.holdsShortcut(0, 'a', 'a'), "a bare key is a shortcut");
+        check(!HardwareKeys.holdsShortcut(1, 'A', 'a'), "Shift is a shortcut");
+        check(HardwareKeys.holdsShortcut(HardwareKeys.META_CTRL_ON, 0, 'c'), "Ctrl+C is no shortcut");
+        check(HardwareKeys.holdsShortcut(HardwareKeys.META_ALT_ON | 0x10, 0, 'f'), "left Alt+F is no shortcut");
+        check(HardwareKeys.holdsShortcut(HardwareKeys.META_META_ON, 0, 'k'), "Meta+K is no shortcut");
+        check(!HardwareKeys.holdsShortcut(HardwareKeys.META_ALT_ON | HardwareKeys.META_ALT_RIGHT_ON, '@', 'q'), "AltGr+Q typing @ is a shortcut");
+        check(HardwareKeys.holdsShortcut(HardwareKeys.META_ALT_ON | HardwareKeys.META_ALT_RIGHT_ON, 0, 'q'), "right Alt with no AltGr character is no shortcut");
         Host host = new Host();
         HardwareKeys keys = new HardwareKeys(host);
         check(keys.dispatch(key(1, "k", true, false)), "focused down was not captured");

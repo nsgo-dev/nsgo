@@ -337,3 +337,36 @@ func TestFocusedRefAndHoldsFocusAgreeInSameStep(t *testing.T) {
 		t.Fatal("settled focus did not land on b")
 	}
 }
+
+func TestShortcutKeepsTheInputModality(t *testing.T) {
+	for _, os := range []driver.OS{driver.OSMacOS, driver.OSWindows, driver.OSLinux, driver.OSWeb} {
+		t.Run(string(os), func(t *testing.T) {
+			var button core.Ref
+			a := Start(t, func(*core.Scope) core.Node {
+				row := core.Style{Width: core.Pt(120), Height: core.Pt(30)}
+				return core.View{Children: []core.Node{
+					core.View{TestID: "other", Style: row, OnPress: func(core.PressEvent) {}},
+					core.View{TestID: "button", Ref: &button, Style: row, OnPress: func(core.PressEvent) {},
+						Class: "focus:bg-[#111111] focus-visible:bg-[#123456]"},
+				}}
+			}, Environment(driver.Environment{OS: os, Idiom: driver.IdiomDesktop}))
+			bg := func() core.Color { return a.Find("id:button").Style.Background }
+			a.Press("id:other")
+			button.Focus()
+			a.Settle()
+			if bg() != driver.RGB(0x111111) {
+				t.Fatalf("focus after a click = %#x, want focus: alone", bg())
+			}
+			for _, chord := range []string{"mod+k", "ctrl+k", "alt+k", "ctrl+shift+k"} {
+				a.Key(chord)
+				if bg() != driver.RGB(0x111111) {
+					t.Fatalf("%s showed the focus (%#x): a shortcut keeps the pointer's modality", chord, bg())
+				}
+			}
+			a.Key("shift+k")
+			if bg() != driver.RGB(0x123456) {
+				t.Fatalf("Shift+K = %#x, want the focus to show", bg())
+			}
+		})
+	}
+}

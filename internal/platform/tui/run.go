@@ -490,7 +490,7 @@ func (w *surface) event(ev tcell.Event) error {
 			w.paste.Reset()
 		}
 	case *tcell.EventKey:
-		if ev.Pressed() {
+		if ev.Pressed() && !modifiers(ev.Modifiers()).HoldsShortcut(false) {
 			w.engine.InputModality(driver.ModalityKeyboard)
 		}
 		name, text := keyOf(ev)
