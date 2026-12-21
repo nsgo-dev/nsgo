@@ -228,6 +228,9 @@ func (p *Player) Play(op *driver.DrawOp) {
 	}
 }
 
+// Done ends a play: the <canvas> its text gave a language takes the one it had again (canvaslang.Lang.Done).
+func (p *Player) Done() { p.lang.Done(p.Ctx) }
+
 // textFont gives the context fnt's language, then its font, which the text the op draws and measures takes.
 func (p *Player) textFont(fnt driver.Font) {
 	p.lang.Font(p.Ctx, p.Font(fnt), p.lang.Set(p.Ctx, fnt.Language))

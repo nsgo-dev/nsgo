@@ -86,6 +86,7 @@ func (s *surface) captureFrame(id driver.NodeID, answer func([]byte, error)) {
 	ctx.Call("scale", ratio, ratio)
 	p := painter{ctx: ctx, x0: left, y0: top, includeEffects: true, pictures: pictures}
 	p.element(root, 1)
+	p.lang.Done(ctx)
 	var result js.Func
 	result = js.FuncOf(func(_ js.Value, args []js.Value) any {
 		result.Release()

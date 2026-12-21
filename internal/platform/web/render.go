@@ -269,6 +269,7 @@ func (r *webDrawingRenderer) playCanvas(d *driver.Drawing, size driver.Size, sca
 			break
 		}
 	}
+	p.Done()
 	return canvas
 }
 

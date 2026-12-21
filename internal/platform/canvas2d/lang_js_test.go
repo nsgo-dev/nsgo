@@ -151,3 +151,48 @@ func TestTextLanguageAfterRestore(t *testing.T) {
 		})
 	}
 }
+
+// Done gives the canvas back the lang attribute it had before the play, so the elements it holds for assistive technology do not take the language of the text drawn last; the context's own lang is part of its state, which the play's restores already bring back (#5223).
+func TestDoneGivesTheCanvasItsLanguageBack(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		withLang bool
+		before   js.Value // the canvas's lang attribute before the play
+		sets     []string
+	}{
+		{"context lang", true, js.Null(), []string{"lang ja"}},
+		{"canvas without lang", false, js.Null(), []string{"attr ja", "remove"}},
+		{"canvas with lang", false, js.ValueOf("en"), []string{"attr ja", "attr en"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := recordingContext(t, tc.withLang)
+			attrs := ctx.Get("canvas").Get("attrs")
+			if !tc.before.IsNull() {
+				attrs.Set("lang", tc.before)
+			}
+			p := NewPlayer(ctx, 1, 100)
+			p.Font = func(driver.Font) string { return "40px sans-serif" }
+			op := textOp(driver.DrawFillText, "直", "ja", false)
+			p.Play(&op)
+			p.Done()
+			if got := jsStrings(ctx.Get("sets")); !slices.Equal(got, tc.sets) {
+				t.Errorf("given %q, want %q", got, tc.sets)
+			}
+			got := ctx.Get("canvas").Call("getAttribute", "lang")
+			if !got.Equal(tc.before) {
+				t.Errorf("canvas lang %v after the play, want %v", got, tc.before)
+			}
+			// The font the context holds was resolved against "ja": text in the canvas's own language after Done is drawn in that language, not in it.
+			own := ""
+			if !tc.before.IsNull() {
+				own = tc.before.String()
+			}
+			op = textOp(driver.DrawFillText, "直", own, false)
+			p.Play(&op)
+			log := jsStrings(ctx.Get("log"))
+			if want := "fill 直 " + own + " 40px sans-serif"; log[len(log)-1] != want {
+				t.Errorf("drawn after Done as %q, want %q", log[len(log)-1], want)
+			}
+		})
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"syscall/js"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/canvaslang"
 	"github.com/nsgo-dev/nsgo/internal/platform/webstyle"
 )
 
@@ -169,6 +170,7 @@ func (s *surface) paintPicture(pic *fxPicture, host *view, ov float64, backdrop 
 			p.node(c, 1)
 		}
 	}
+	p.lang.Done(ctx)
 	if hidden {
 		list.Call("add", "nsgo-fx")
 	}
@@ -186,6 +188,8 @@ type painter struct {
 	stopped        bool
 	includeEffects bool
 	pictures       js.Value // loaded NSGo image layers, when capturing
+	// lang is the language the text painted gave the context, that of the element showing it (#5223).
+	lang canvaslang.Lang
 }
 
 func (p *painter) node(n js.Value, alpha float64) {
@@ -268,6 +272,7 @@ func (p *painter) element(el js.Value, alpha float64) {
 		p.node(c, alpha)
 	}
 	ctx.Call("restore")
+	p.lang.Restored()
 }
 
 // box makes a rounded rectangle the context's path.
@@ -296,7 +301,7 @@ func (p *painter) text(n js.Value, alpha float64) {
 	ctx := p.ctx
 	ctx.Call("save")
 	ctx.Set("globalAlpha", alpha)
-	ctx.Set("font", cs.Get("font").String())
+	p.font(parent, cs)
 	ctx.Set("fillStyle", cs.Get("color").String())
 	ctx.Set("textBaseline", "middle")
 	rng := js.Global().Get("document").Call("createRange")
@@ -308,6 +313,7 @@ func (p *painter) text(n js.Value, alpha float64) {
 			ctx.Call("fillText", strings.TrimRight(s, "\n"), r.Get("left").Float()-p.x0, r.Get("top").Float()-p.y0+r.Get("height").Float()/2)
 		}
 		ctx.Call("restore")
+		p.lang.Restored()
 		return
 	}
 	// Several lines: each run of UTF-16 units on one line goes alone.
@@ -340,6 +346,7 @@ func (p *painter) text(n js.Value, alpha float64) {
 		flush(units, last)
 	}
 	ctx.Call("restore")
+	p.lang.Restored()
 }
 
 // fieldText paints a text field's value, which no text node holds.
@@ -352,11 +359,20 @@ func (p *painter) fieldText(el, cs js.Value, x, y, w, h float64) {
 		return
 	}
 	ctx := p.ctx
-	ctx.Set("font", cs.Get("font").String())
+	p.font(el, cs)
 	ctx.Set("fillStyle", cs.Get("color").String())
 	ctx.Set("textBaseline", "middle")
 	pad := parseNumber(cs.Get("paddingLeft").String(), 0)
 	ctx.Call("fillText", v, x+pad, y+h/2, w)
+}
+
+// font gives the context the language and then the font, cs, of the text el shows: the lang attribute of el or of its nearest element with one, which CSS's font shorthand does not carry.
+func (p *painter) font(el, cs js.Value) {
+	lang := ""
+	if l := el.Call("closest", "[lang]"); !l.IsNull() {
+		lang = l.Call("getAttribute", "lang").String()
+	}
+	p.lang.Font(p.ctx, cs.Get("font").String(), p.lang.Set(p.ctx, lang))
 }
 
 func visibleColor(c string) bool {

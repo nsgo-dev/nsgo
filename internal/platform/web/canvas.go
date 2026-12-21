@@ -84,6 +84,7 @@ func (s *surface) paintChange(v *view) {
 	for range p.Depth() + 1 {
 		ctx.Call("restore")
 	}
+	p.Done()
 	s.canvasImages.endPass()
 	s.svgImages.endPass()
 	s.requestGlassPaint()
@@ -242,6 +243,7 @@ func (s *surface) paint(v *view) {
 			for range p.Depth() + 1 {
 				ctx.Call("restore")
 			}
+			p.Done()
 			if shared && !waited && s.canvasRasters.Seen(key) {
 				s.keepCanvasRaster(key, v.inner)
 			}

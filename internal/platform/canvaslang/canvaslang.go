@@ -1,6 +1,6 @@
 //go:build js && wasm
 
-// Package canvaslang gives the text of a canvas's 2D context a language: canvas2d's player sets it for the text it draws, and the web's text measurement for the text it measures. It is a package of its own, below both, so the web links it without canvas2d, which links only for an app that draws on a canvas (docs/architecture/layers.md, What an app links).
+// Package canvaslang gives the text of a canvas's 2D context a language: canvas2d's player sets it for the text it draws, the web's text measurement for the text it measures, and the web's painter of effect pictures and captures for the DOM text it paints. It is a package of its own, below both, so the web links it without canvas2d, which links only for an app that draws on a canvas (docs/architecture/layers.md, What an app links).
 package canvaslang
 
 import "syscall/js"
@@ -21,6 +21,9 @@ type Lang struct {
 	known bool
 	// touched is whether Set changed the canvas's attribute, and refont whether a restore since may have brought back a font the browser resolved against the attribute's earlier value.
 	touched, refont bool
+	// first is the canvas's attribute as Set first read it, and had whether it had one, which Done puts back.
+	first string
+	had   bool
 }
 
 // Set gives ctx's text language, "" for the page's own, and reports whether it changed what the context or its canvas held.
@@ -53,9 +56,12 @@ func (l *Lang) Set(ctx js.Value, language string) bool {
 		c := ctx.Get("canvas")
 		if !l.known {
 			l.lang, l.known = "", true
-			if a := c.Call("getAttribute", "lang"); a.Type() == js.TypeString {
+			a := c.Call("getAttribute", "lang")
+			l.had = a.Type() == js.TypeString
+			if l.had {
 				l.lang = a.String()
 			}
+			l.first = l.lang
 		}
 		if l.lang == language {
 			return false
@@ -92,6 +98,20 @@ func (l *Lang) Restored() {
 	case langContext:
 		l.known = false
 	case langAttribute:
-		l.refont = l.touched
+		l.refont = l.refont || l.touched
 	}
+}
+
+// Done ends a pass of text: it gives ctx's canvas back the lang attribute Set first read, so the canvas and the elements it holds for assistive technology take the language they inherit again rather than that of the text drawn last. The fonts the browser resolved as they were set keep the attribute's value then; the next font set resolves again.
+func (l *Lang) Done(ctx js.Value) {
+	if l.way != langAttribute || !l.touched {
+		return
+	}
+	c := ctx.Get("canvas")
+	if l.had {
+		c.Call("setAttribute", "lang", l.first)
+	} else {
+		c.Call("removeAttribute", "lang")
+	}
+	l.lang, l.known, l.touched, l.refont = l.first, true, false, true
 }

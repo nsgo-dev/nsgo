@@ -92,6 +92,7 @@ func (s *surface) offscreenCanvas(off *driver.OffscreenCanvas, v *view) (js.Valu
 			p.Play(&off.Drawing.Ops[i])
 		}
 	}
+	p.Done()
 
 	if s.offscreen == nil {
 		s.offscreen = map[uint64]*offscreenEntry{}
