@@ -334,6 +334,30 @@ func TestScanBusyReplaceAndFilters(t *testing.T) {
 	_ = first
 }
 
+func TestReplaceScanRespectsScanStartedByOnEnded(t *testing.T) {
+	app, root := startTest(t, &fakeBackend{
+		supportedFlag: true,
+		scanFn: func(ScanOptions, func(ScanResult), func(error)) (func(), error) {
+			return func() {}, nil
+		},
+	})
+	app.PostTest(func() {
+		_, err := StartScan(root, ScanOptions{}, nil, func(error) {
+			if _, err := StartScan(root, ScanOptions{}, nil, nil); err != nil {
+				t.Errorf("StartScan from onEnded: %v", err)
+			}
+		})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if _, err := ReplaceScan(root, ScanOptions{}, nil, nil); !errors.Is(err, ErrBusy) {
+			t.Errorf("ReplaceScan = %v, want ErrBusy", err)
+		}
+	})
+	app.Settle()
+}
+
 func TestScanPermissionDenied(t *testing.T) {
 	backendCalled := false
 	fb := &fakeBackend{
@@ -798,6 +822,27 @@ func TestServerNotifyAndClose(t *testing.T) {
 	app.Settle()
 	if !stopCalled {
 		t.Fatal("Server.Close did not stop backend server")
+	}
+	late := make(chan error, 2)
+	go func() {
+		_, err := info.OnRead(0, 20)
+		late <- err
+		late <- info.OnWrite([]byte{1}, 0, true)
+	}()
+	for range 2 {
+		deadline := time.Now().Add(5 * time.Second)
+		for len(late) == 0 && time.Now().Before(deadline) {
+			app.Settle()
+			time.Sleep(time.Millisecond)
+		}
+		select {
+		case err := <-late:
+			if !errors.Is(err, ErrClosed) {
+				t.Errorf("late request after Close = %v, want ErrClosed", err)
+			}
+		default:
+			t.Fatal("closed server did not answer late request")
+		}
 	}
 	if err := local.Notify([]byte{1}); !errors.Is(err, ErrClosed) {
 		t.Errorf("Notify after Close = %v, want ErrClosed", err)

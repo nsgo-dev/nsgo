@@ -501,18 +501,18 @@ func parsePropertiesFlags(props map[string]dbus.Variant) (Properties, bool) {
 
 var errBearerUnsupported = errors.New("ble: bearer interface unsupported")
 
-// connectBearer connects over the selected bearer when BlueZ exposes the
-// org.bluez.Bearer.LE1 or org.bluez.Bearer.BREDR1 interface. Dual-mode
-// devices can otherwise have Device1.Connect pick BR/EDR first, which hangs
-// for LE-only configuration services such as G6V2_APP.
-func connectBearer(bus *dbus.Conn, path dbus.ObjectPath, transport Transport, timeout time.Duration) error {
-	iface := "org.bluez.Bearer.LE1"
+// Select the bearer explicitly so dual-mode devices do not try Classic first for LE-only services.
+func bearerInterface(transport Transport) string {
 	if transport == TransportClassic {
-		iface = "org.bluez.Bearer.BREDR1"
+		return "org.bluez.Bearer.BREDR1"
 	}
+	return "org.bluez.Bearer.LE1"
+}
+
+func connectBearer(bus *dbus.Conn, path dbus.ObjectPath, transport Transport, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	err := bus.Object("org.bluez", path).CallWithContext(ctx, iface+".Connect", 0).Err
+	err := bus.Object("org.bluez", path).CallWithContext(ctx, bearerInterface(transport)+".Connect", 0).Err
 	if err == nil {
 		return nil
 	}
@@ -570,6 +570,15 @@ func (b *linuxBackend) connect(device DeviceID, transport Transport, timeout tim
 			c.failConnect(onState, err)
 			return
 		}
+		var bearer *dbus.Conn
+		// Until TinyGo takes ownership, an early close or timeout must release the BlueZ bearer directly.
+		defer func() {
+			if bearer != nil {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = bearer.Object("org.bluez", c.devPath).CallWithContext(ctx, bearerInterface(transport)+".Disconnect", 0).Err
+			}
+		}()
 		if bus, err := b.systemBus(); err == nil {
 			remaining := time.Until(deadline)
 			if remaining <= 0 {
@@ -577,13 +586,16 @@ func (b *linuxBackend) connect(device DeviceID, transport Transport, timeout tim
 				return
 			}
 			err := connectBearer(bus, c.devPath, transport, remaining)
+			if err == nil || errors.Is(err, ErrTimeout) {
+				bearer = bus
+			}
 			if errors.Is(err, errBearerUnsupported) {
 				// BlueZ 5.80-5.84 exposes PreferredBearer instead.
 				bearer := "le"
 				if transport == TransportClassic {
 					bearer = "bredr"
 				}
-				ctx, cancel := context.WithTimeout(context.Background(), remaining)
+				ctx, cancel := context.WithDeadline(context.Background(), deadline)
 				_ = bus.Object("org.bluez", c.devPath).CallWithContext(ctx,
 					"org.freedesktop.DBus.Properties.Set", 0,
 					"org.bluez.Device1", "PreferredBearer", dbus.MakeVariant(bearer)).Err
@@ -604,11 +616,6 @@ func (b *linuxBackend) connect(device DeviceID, transport Transport, timeout tim
 			dev bluetooth.Device
 			err error
 		}
-		connectedCh := make(chan connectResult, 1)
-		go func() {
-			dev, err := ad.Connect(addr, bluetooth.ConnectionParams{})
-			connectedCh <- connectResult{dev: dev, err: err}
-		}()
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
 			c.failConnect(onState, ErrTimeout)
@@ -616,6 +623,11 @@ func (b *linuxBackend) connect(device DeviceID, transport Transport, timeout tim
 		}
 		timer := time.NewTimer(remaining)
 		defer timer.Stop()
+		connectedCh := make(chan connectResult, 1)
+		go func() {
+			dev, err := ad.Connect(addr, bluetooth.ConnectionParams{})
+			connectedCh <- connectResult{dev: dev, err: err}
+		}()
 		var dev bluetooth.Device
 		select {
 		case res := <-connectedCh:
@@ -624,6 +636,7 @@ func (b *linuxBackend) connect(device DeviceID, transport Transport, timeout tim
 				return
 			}
 			dev = res.dev
+			bearer = nil
 		case <-timer.C:
 			c.failConnect(onState, ErrTimeout)
 			go func() {

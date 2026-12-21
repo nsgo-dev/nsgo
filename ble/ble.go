@@ -750,6 +750,13 @@ func startScan(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEn
 		for _, s := range old {
 			s.stopInternal(nil, false)
 		}
+		// An onEnded callback can dispose the owner or start a scan of its own.
+		if cx.Disposed() || rt.closed {
+			return nil, ErrClosed
+		}
+		if len(rt.scans) != 0 {
+			return nil, ErrBusy
+		}
 	}
 	opts.Services = slices.Clone(opts.Services)
 	opts.ManufacturerData = slices.Clone(opts.ManufacturerData)
@@ -1506,7 +1513,6 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 		ctx: scopeContext(cx),
 		id:  rt.takeID(),
 	}
-	ctx := srv.ctx
 	for _, svc := range opts.Services {
 		for _, ch := range svc.Characteristics {
 			if ch.server != nil && !ch.server.closed {
@@ -1535,7 +1541,7 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 				info.OnRead = func(offset, mtu int) ([]byte, error) {
 					var out []byte
 					var err error
-					if !invokeOnEngine(cx, ctx, func() {
+					if !srv.invokeOnEngine(func() {
 						out, err = fn(offset, mtu)
 					}) {
 						return nil, ErrClosed
@@ -1547,7 +1553,7 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 				fn := spec.OnWrite
 				info.OnWrite = func(data []byte, offset int, response bool) error {
 					var err error
-					if !invokeOnEngine(cx, ctx, func() {
+					if !srv.invokeOnEngine(func() {
 						err = fn(bytes.Clone(data), offset, response)
 					}) {
 						return ErrClosed
@@ -1603,19 +1609,23 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 	return srv, nil
 }
 
-func invokeOnEngine(cx *core.Scope, ctx context.Context, fn func()) bool {
-	if cx == nil || cx.Disposed() || ctx == nil || ctx.Err() != nil {
+func (s *Server) invokeOnEngine(fn func()) bool {
+	if s.cx.Disposed() || s.ctx.Err() != nil {
 		return false
 	}
-	done := make(chan struct{})
-	cx.Post(func() {
-		defer close(done)
+	done := make(chan bool, 1)
+	s.cx.Post(func() {
+		if s.closed {
+			done <- false
+			return
+		}
 		fn()
+		done <- true
 	})
 	select {
-	case <-done:
-		return true
-	case <-ctx.Done():
+	case ran := <-done:
+		return ran
+	case <-s.ctx.Done():
 		return false
 	}
 }
