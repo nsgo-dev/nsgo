@@ -113,10 +113,20 @@ func (p *preparedText) lay(width driver.Points) (*textLayout, bool) {
 		columns = max(int(width/cellWidth), 1)
 	}
 	lineHeight := max(cellHeight, driver.Points(math.Ceil(float64(p.text.Style.LineHeight/cellHeight)))*cellHeight)
-	row, x, first, start, startUnits := 0, 0, 0, 0, 0
-	finish := func(end, endUnits int) {
+	indent := indentCells(p.text.Style.Indent)
+	// lead is the cells the line starts in by, its paragraph's indent on
+	// its first line; x counts them.
+	lead := indent
+	row, x, first, start, startUnits := 0, lead, 0, 0, 0
+	finish := func(end, endUnits int, paragraph bool) {
+		// The indent is on the leading side: the left of a left-to-right
+		// line, past its text on the right of a right-to-left one.
+		shift := driver.Points(lead) * cellWidth
+		if p.text.Style.RTL {
+			shift = 0
+		}
 		if order := visualOrder(p.text.Text, l.glyphs[first:], p.text.Style.RTL); order != nil {
-			at := driver.Points(0)
+			at := shift
 			for _, i := range order {
 				g := &l.glyphs[first+i]
 				g.x = at
@@ -153,7 +163,11 @@ func (p *preparedText) lay(width driver.Points) (*textLayout, bool) {
 		l.size.Width = max(l.size.Width, lineWidth)
 		l.size.Height += lineHeight
 		row++
-		x = 0
+		lead = 0
+		if paragraph {
+			lead = indent
+		}
+		x = lead
 		first = len(l.glyphs)
 		start = end
 		startUnits = endUnits
@@ -162,7 +176,7 @@ func (p *preparedText) lay(width driver.Points) (*textLayout, bool) {
 	for _, original := range p.glyphs {
 		g := original
 		if g.text == "\n" {
-			finish(g.end, g.units+driver.UTF16Len(p.text.Text[g.start:g.end]))
+			finish(g.end, g.units+driver.UTF16Len(p.text.Text[g.start:g.end]), true)
 			if p.text.MaxLines > 0 && row >= p.text.MaxLines {
 				truncated = g.end < len(p.text.Text)
 				break
@@ -173,19 +187,22 @@ func (p *preparedText) lay(width driver.Points) (*textLayout, bool) {
 			g.width = 4 - x%4
 			g.text = strings.Repeat(" ", g.width)
 		}
-		if x > 0 && x+g.width > columns {
-			finish(g.start, g.units)
+		if len(l.glyphs) > first && x+g.width > columns {
+			finish(g.start, g.units, false)
 			if p.text.MaxLines > 0 && row >= p.text.MaxLines {
 				truncated = true
 				break
 			}
 		}
-		g.x, g.y = driver.Points(x)*cellWidth, driver.Points(row)*lineHeight
+		g.x, g.y = driver.Points(x-lead)*cellWidth, driver.Points(row)*lineHeight
+		if !p.text.Style.RTL {
+			g.x += driver.Points(lead) * cellWidth
+		}
 		l.glyphs = append(l.glyphs, g)
 		x += g.width
 	}
 	if p.text.MaxLines == 0 || row < p.text.MaxLines {
-		finish(len(p.text.Text), driver.UTF16Len(p.text.Text))
+		finish(len(p.text.Text), driver.UTF16Len(p.text.Text), false)
 	} else if truncated && (p.text.Ellipsize == 0 || p.text.Ellipsize == driver.EllipsizeTail) && len(l.glyphs) > 0 {
 		last := &l.glyphs[len(l.glyphs)-1]
 		line := &l.lines[len(l.lines)-1]
@@ -211,6 +228,15 @@ func (p *preparedText) lay(width driver.Points) (*textLayout, bool) {
 		}
 	}
 	return l, truncated
+}
+
+// indentCells is a paragraph's first-line indent in whole cells, at
+// least one for any indent at all.
+func indentCells(indent driver.Points) int {
+	if indent <= 0 {
+		return 0
+	}
+	return max(int(math.Round(float64(indent/cellWidth))), 1)
 }
 
 // indexAt returns the byte offset of the visible glyph covering p in the

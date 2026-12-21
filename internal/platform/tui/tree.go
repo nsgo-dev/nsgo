@@ -509,6 +509,13 @@ func (t *tree) render(width, height int) *grid {
 			return
 		}
 		matrix := parent.Mul(driver.Translate3D(float64(v.frame.Origin.X), float64(v.frame.Origin.Y), 0)).Mul(st.Matrix(v.frame.Size))
+		if cp := st.ClipPath(); cp != nil {
+			// A clip path keeps the cells whose centers its inset
+			// rectangle holds, of the view and all it draws; cells cannot
+			// show its rounded corners.
+			box, _ := cp.Rect(v.frame.Size)
+			clips = append(slices.Clip(clips), clip{matrix, box})
+		}
 		for y := range g.height {
 			for x := range g.width {
 				p := driver.Point{X: (driver.Points(x) + 0.5) * cellWidth, Y: (driver.Points(y) + 0.5) * cellHeight}
