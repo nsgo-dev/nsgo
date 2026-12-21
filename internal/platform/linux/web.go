@@ -550,7 +550,7 @@ func (w *window) makeWeb(v *view) {
 			wv.proxyErr = err
 		}
 	}
-	wv.widget = gObjectNew(webkitWebViewGetType(), cstr("network-session"), session, uintptr(0))
+	wv.widget = gObjectNew(webkitWebViewGetType(), cstr("network-session"), session, 0)
 	wv.content = webkitWebViewGetUserContentManager(wv.widget)
 	wv.bridge = newWebBridgeState(randomWebToken)
 	wv.page = ""

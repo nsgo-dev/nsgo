@@ -168,7 +168,7 @@ const (
 
 // The bindings of hosted widgets: web view placeholders and videos.
 var (
-	gObjectNew                     func(uintptr, *byte, ...any) uintptr
+	gObjectNew                     func(uintptr, *byte, uintptr, uintptr) uintptr
 	gSignalHandlerDisconnect       func(uintptr, uint64)
 	gFileNewForPath                func(*byte) uintptr
 	gFileNewForURI                 func(*byte) uintptr

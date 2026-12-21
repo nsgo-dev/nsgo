@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 
@@ -41,7 +42,9 @@ var videoGST struct {
 	structureInt                        func(uintptr, *byte, *int32) int32
 	extract                             func(uintptr, uintptr, uintptr, *uintptr, *uintptr)
 
-	setObject                                                 func(uintptr, *byte, ...any)
+	setObjectString                                           func(uintptr, *byte, *byte, uintptr)
+	setObjectPointer                                          func(uintptr, *byte, uintptr, uintptr)
+	setObjectInt                                              func(uintptr, *byte, int32, uintptr)
 	refSink                                                   func(uintptr) uintptr
 	fileURI                                                   func(uintptr) uintptr
 	takeBytes                                                 func(uintptr, uintptr) uintptr
@@ -139,7 +142,9 @@ func bindVideoGST() bool {
 			} {
 				purego.RegisterLibFunc(fn, gtkLib, name)
 			}
-			purego.RegisterLibFunc(&videoGST.setObject, gobjectLib, "g_object_set")
+			purego.RegisterLibFunc(&videoGST.setObjectString, gobjectLib, "g_object_set")
+			purego.RegisterLibFunc(&videoGST.setObjectPointer, gobjectLib, "g_object_set")
+			purego.RegisterLibFunc(&videoGST.setObjectInt, gobjectLib, "g_object_set")
 			purego.RegisterLibFunc(&videoGST.refSink, gobjectLib, "g_object_ref_sink")
 			purego.RegisterLibFunc(&videoGST.runDispose, gobjectLib, "g_object_run_dispose")
 			purego.RegisterLibFunc(&videoGST.findSource, glibLib, "g_main_context_find_source_by_user_data")
@@ -247,11 +252,11 @@ func openGSTVideo(w *window, v *view, file uintptr, headers *driver.VideoHeaders
 		return nil
 	}
 	videoGST.refSink(filter)
-	videoGST.setObject(pipeline, cstr("audio-filter"), filter, uintptr(0))
+	videoGST.setObjectPointer(pipeline, cstr("audio-filter"), filter, 0)
 	gObjectUnref(filter)
 
 	if p.sink = videoGST.element(cstr("gtk4paintablesink"), nil); p.sink != 0 {
-		gObjectGet(p.sink, cstr("paintable"), &p.image, uintptr(0))
+		gObjectGet(p.sink, cstr("paintable"), unsafe.Pointer(&p.image), 0)
 		if p.image == 0 {
 			gObjectUnref(p.sink)
 			p.sink = 0
@@ -266,9 +271,9 @@ func openGSTVideo(w *window, v *view, file uintptr, headers *driver.VideoHeaders
 		return nil
 	}
 	videoGST.refSink(p.sink)
-	videoGST.setObject(pipeline, cstr("video-sink"), p.sink, uintptr(0))
+	videoGST.setObjectPointer(pipeline, cstr("video-sink"), p.sink, 0)
 	gSignalConnect(pipeline, "deep-element-added", videoGST.sourceAdded, 0)
-	p.stream = gObjectNew(videoGST.streamType, nil)
+	p.stream = gObjectNew(videoGST.streamType, nil, 0, 0)
 	gstVideos[p.stream] = p
 	// GtkMediaStream and the play signal adapter both use the GTK main context. Register before setting the URI or prerolling.
 	p.adapter = videoGST.newAdapter(p.play)
@@ -310,8 +315,10 @@ func (p *gstVideo) prepareAppSink() {
 	caps := videoGST.caps(cstr("video/x-raw,format=RGBA"))
 	videoGST.setCaps(p.sink, caps)
 	videoGST.miniUnref(caps)
-	videoGST.setObject(p.sink, cstr("emit-signals"), int32(1), cstr("max-buffers"), uint32(1),
-		cstr("drop"), int32(1), cstr("enable-last-sample"), int32(0), uintptr(0))
+	videoGST.setObjectInt(p.sink, cstr("emit-signals"), 1, 0)
+	videoGST.setObjectInt(p.sink, cstr("max-buffers"), 1, 0)
+	videoGST.setObjectInt(p.sink, cstr("drop"), 1, 0)
+	videoGST.setObjectInt(p.sink, cstr("enable-last-sample"), 0, 0)
 	nextGSTVideo++
 	p.key = nextGSTVideo
 	gstVideoSamples.Store(p.key, p)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
@@ -374,7 +375,7 @@ func (p *linuxPlayer) tick(now time.Time) bool {
 		case asyncDone:
 			var nAudio int32
 			key := cstr("n-audio")
-			gObjectGet(p.stream, key, &nAudio, uintptr(0))
+			gObjectGet(p.stream, key, unsafe.Pointer(&nAudio), 0)
 			runtime.KeepAlive(key)
 			if nAudio <= 0 {
 				p.fail(driver.AudioDecode, "the audio source has no audio stream")

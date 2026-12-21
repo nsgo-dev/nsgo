@@ -881,7 +881,7 @@ func (w *window) insertText(v *view, text string) {
 				gSignalEmitByName(delegate, cstr("backspace"))
 			}
 			if edit.Text != "" {
-				gSignalEmitByName(delegate, cstr("insert-at-cursor"), cstr(edit.Text))
+				gSignalEmitByNameStr(delegate, cstr("insert-at-cursor"), cstr(edit.Text))
 			}
 		} else {
 			if startChar != endChar {

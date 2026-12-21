@@ -602,7 +602,7 @@ func TestCompositionCommitsBeforeBlur(t *testing.T) {
 					return gtkEditableGetDelegate(field.entry)
 				}
 				w.onLoop(t, func() {
-					gSignalEmitByName(imWidget(), cstr("preedit-changed"), cstr("ni"))
+					gSignalEmitByNameStr(imWidget(), cstr("preedit-changed"), cstr("ni"))
 				})
 				waitForTitle(t, w, title+"||focus,comp:ni")
 				switch mode {
@@ -716,7 +716,7 @@ func TestAGrowingTextViewTakesItsPageAsTheCaretScrolls(t *testing.T) {
 	for _, s := range []string{"1", "\n", "2"} {
 		// As typing does: insert, then follow the caret.
 		w.onLoop(t, func() {
-			gSignalEmitByName(tv.textView, cstr("insert-at-cursor"), cstr(s))
+			gSignalEmitByNameStr(tv.textView, cstr("insert-at-cursor"), cstr(s))
 			scrollMark(tv.textView, insertMark(tv.buffer))
 		})
 		time.Sleep(100 * time.Millisecond)

@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 
@@ -99,7 +100,7 @@ func TestMenuIconsAreVisibleInNativeRows(t *testing.T) {
 					}
 					if row != 0 {
 						var text uintptr
-						gObjectGet(row, cstr("text"), &text, uintptr(0))
+						gObjectGet(row, cstr("text"), unsafe.Pointer(&text), 0)
 						found[goString(text)] = nativeRow{row, widget}
 						gFree(text)
 					}
@@ -154,7 +155,9 @@ func TestMenuIconsAreVisibleInNativeRows(t *testing.T) {
 		}{{"Plain", 0}, {"Checked", 1}, {"Radio", 2}} {
 			r := found[tc.name]
 			var role, active, iconic int32
-			gObjectGet(r.row, cstr("role"), &role, cstr("active"), &active, cstr("iconic"), &iconic, uintptr(0))
+			gObjectGet(r.row, cstr("role"), unsafe.Pointer(&role), 0)
+			gObjectGet(r.row, cstr("active"), unsafe.Pointer(&active), 0)
+			gObjectGet(r.row, cstr("iconic"), unsafe.Pointer(&iconic), 0)
 			if role != tc.role || iconic != 0 || (tc.role != 0 && active != 1) {
 				t.Errorf("%s: role=%d active=%d iconic=%d", tc.name, role, active, iconic)
 			}

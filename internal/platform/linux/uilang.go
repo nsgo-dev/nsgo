@@ -1,8 +1,9 @@
 package linux
 
-import "slices"
-
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // gnuLanguageList converts a BCP 47 tag into a colon-separated GNU gettext
 // LANGUAGE priority list (as GTK 4 and GLib read from /usr/share/locale), or

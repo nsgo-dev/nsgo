@@ -134,8 +134,11 @@ var (
 	gObjectRefSink        func(uintptr) uintptr
 	gSignalConnectData    func(uintptr, *byte, uintptr, uintptr, uintptr, uint32) uint64
 	gSignalConnectObj     func(uintptr, *byte, uintptr, uintptr, uint32) uint64
-	gSignalEmitByName     func(uintptr, *byte, ...any)
-	gObjectGet            func(uintptr, ...any)
+	gSignalEmitByName     func(uintptr, *byte)
+	gSignalEmitByNameStr  func(uintptr, *byte, *byte)
+	gSignalEmitByNameInt  func(uintptr, *byte, int32)
+	gSignalEmitByNameInts func(uintptr, *byte, int32, int32, int32)
+	gObjectGet            func(uintptr, *byte, unsafe.Pointer, uintptr)
 	gObjectSetProperty    func(uintptr, *byte, *gValue)
 	gObjectNotify         func(uintptr, *byte)
 	gStrfreev             func(uintptr)
@@ -557,6 +560,9 @@ func bind() {
 	purego.RegisterLibFunc(&gSignalConnectData, gobjectLib, "g_signal_connect_data")
 	purego.RegisterLibFunc(&gSignalConnectObj, gobjectLib, "g_signal_connect_object")
 	purego.RegisterLibFunc(&gSignalEmitByName, gobjectLib, "g_signal_emit_by_name")
+	purego.RegisterLibFunc(&gSignalEmitByNameStr, gobjectLib, "g_signal_emit_by_name")
+	purego.RegisterLibFunc(&gSignalEmitByNameInt, gobjectLib, "g_signal_emit_by_name")
+	purego.RegisterLibFunc(&gSignalEmitByNameInts, gobjectLib, "g_signal_emit_by_name")
 	purego.RegisterLibFunc(&gObjectGet, gobjectLib, "g_object_get")
 	purego.RegisterLibFunc(&gObjectSetProperty, gobjectLib, "g_object_set_property")
 	purego.RegisterLibFunc(&gObjectNotify, gobjectLib, "g_object_notify")

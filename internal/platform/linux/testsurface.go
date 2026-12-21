@@ -444,7 +444,7 @@ func (t *testSurface) Compose(text string) error {
 	t.scripted(func() {
 		var w uintptr
 		if _, w, err = t.imWidget(); err == nil {
-			gSignalEmitByName(w, cstr("preedit-changed"), cstr(text))
+			gSignalEmitByNameStr(w, cstr("preedit-changed"), cstr(text))
 		}
 	})
 	time.Sleep(10 * time.Millisecond)
@@ -462,7 +462,7 @@ func (t *testSurface) Commit(text string) error {
 			return
 		}
 		enter(v, text)
-		gSignalEmitByName(w, cstr("preedit-changed"), cstr(""))
+		gSignalEmitByNameStr(w, cstr("preedit-changed"), cstr(""))
 	})
 	time.Sleep(10 * time.Millisecond)
 	return err
@@ -683,7 +683,7 @@ func (t *testSurface) keyAt(name string, keyval, identity, state uint32, press, 
 		switch {
 		case state == 1<<2 && name == "a":
 			if v.textView != 0 {
-				gSignalEmitByName(edit, cstr("select-all"), int32(1))
+				gSignalEmitByNameInt(edit, cstr("select-all"), 1)
 			} else {
 				gtkEditableSelectRegion(v.entry, 0, -1)
 			}
@@ -694,7 +694,7 @@ func (t *testSurface) keyAt(name string, keyval, identity, state uint32, press, 
 			if state&(1<<2) != 0 {
 				step = m.ctrl
 			}
-			gSignalEmitByName(edit, cstr("move-cursor"), step, m.count, int32(state&1))
+			gSignalEmitByNameInts(edit, cstr("move-cursor"), step, m.count, int32(state&1))
 		case state == 0 && name == "backspace":
 			gSignalEmitByName(edit, cstr("backspace"))
 		case state == 0 && (name == "enter" || name == "return") && v.textView == 0:

@@ -60,8 +60,8 @@ var soup struct {
 	requestHeaders       func(msg uintptr) uintptr
 	responseHeaders      func(msg uintptr) uintptr
 	headersAppend        func(headers uintptr, name, value *byte)
-	headersIterInit      func(iter *[3]uintptr, headers uintptr)
-	headersIterNext      func(iter *[3]uintptr, name, value *uintptr) bool
+	headersIterInit      func(iter *[4]uintptr, headers uintptr)
+	headersIterNext      func(iter *[4]uintptr, name, value *uintptr) int32
 	status               func(msg uintptr) uint32
 	send                 func(session, msg, cancellable uintptr, gerr *uintptr) uintptr
 	inputStreamRead      func(stream uintptr, buf unsafe.Pointer, count uintptr, cancellable uintptr, gerr *uintptr) int
@@ -163,11 +163,11 @@ func httpDo(ctx context.Context, url string, header imageload.Header, noRedirect
 	defer soup.objectUnref(stream)
 	defer soup.inputStreamClose(stream, 0, nil)
 	resp := &imageload.Response{Status: int(soup.status(msg)), Header: imageload.Header{}}
-	var iter [3]uintptr
+	var iter [4]uintptr
 	soup.headersIterInit(&iter, soup.responseHeaders(msg))
 	for {
 		var name, value uintptr
-		if !soup.headersIterNext(&iter, &name, &value) {
+		if soup.headersIterNext(&iter, &name, &value) == 0 {
 			break
 		}
 		resp.Header.Add(goString(name), goString(value))

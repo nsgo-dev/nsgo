@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/core"
@@ -162,7 +163,7 @@ func TestWindowConstraintsFilterNativeHeaderButtons(t *testing.T) {
 	var previous string
 	w.onLoop(t, func() {
 		var text uintptr
-		gObjectGet(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), &text, uintptr(0))
+		gObjectGet(gtkSettingsGetDefault(), cstr("gtk-decoration-layout"), unsafe.Pointer(&text), 0)
 		if text != 0 {
 			previous = goString(text)
 			gFree(text)

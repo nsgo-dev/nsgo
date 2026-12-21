@@ -13,7 +13,7 @@ import (
 var gst struct {
 	once        sync.Once
 	ok          bool
-	initCheck   func(argc, argv, gerr uintptr) int32
+	initCheck   func(argc, argv uintptr, gerr *uintptr) int32
 	factoryFind func(name *byte) uintptr
 	objectUnref func(object uintptr)
 }
@@ -29,7 +29,7 @@ func gstFeature(name string) bool {
 			purego.RegisterLibFunc(&gst.initCheck, h, "gst_init_check")
 			purego.RegisterLibFunc(&gst.factoryFind, h, "gst_element_factory_find")
 			purego.RegisterLibFunc(&gst.objectUnref, h, "gst_object_unref")
-			gst.ok = gst.initCheck(0, 0, 0) != 0
+			gst.ok = gst.initCheck(0, 0, nil) != 0
 			return
 		}
 	})

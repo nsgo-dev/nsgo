@@ -372,9 +372,9 @@ func TestVideoPrerollsWhenItsSourceStartsBeforeItsDecoder(t *testing.T) {
 		videoGST.setState(pipeline, null)
 		gObjectUnref(pipeline)
 	}()
-	videoGST.setObject(pipeline, cstr("uri"), uri,
-		cstr("video-sink"), videoGST.element(cstr("fakesink"), nil),
-		cstr("audio-sink"), videoGST.element(cstr("fakesink"), nil), uintptr(0))
+	videoGST.setObjectPointer(pipeline, cstr("uri"), uri, 0)
+	videoGST.setObjectPointer(pipeline, cstr("video-sink"), videoGST.element(cstr("fakesink"), nil), 0)
+	videoGST.setObjectPointer(pipeline, cstr("audio-sink"), videoGST.element(cstr("fakesink"), nil), 0)
 	gSignalConnect(pipeline, "deep-element-added", videoGST.sourceAdded, 0)
 
 	// uridecodebin3 announces its current URI once it has started the source, before GstBin moves its children to PAUSED: hold the state change there, after the source's state lock is released.

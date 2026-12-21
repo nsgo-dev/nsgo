@@ -260,7 +260,7 @@ func (w *window) openPopup(root, v *view) {
 	h := nextHandle.Add(1)
 	p := &overlayPopup{w: w, v: v, handle: h}
 	overlayPopups[h] = p
-	p.painter = gObjectRef(gObjectNew(painterType, nil))
+	p.painter = gObjectRef(gObjectNew(painterType, nil, 0, 0))
 	setWidget(p.painter, widgetRef{w: w, popup: p})
 	p.popover = gtkPopoverNew()
 	gtkWidgetAddCSSClass(p.popover, cstr("nsgo-popup"))

@@ -195,37 +195,18 @@ func TestSettingHelpersPassTypedPointers(t *testing.T) {
 	var freed []uintptr
 	gFree = func(p uintptr) { freed = append(freed, p) }
 
-	gObjectGet = func(obj uintptr, args ...any) {
+	gObjectGet = func(obj uintptr, key *byte, out unsafe.Pointer, term uintptr) {
 		runtime.GC()
-		if len(args) != 3 {
-			t.Fatalf("gObjectGet arg count = %d, want 3", len(args))
-		}
-		key, ok := args[0].(*byte)
-		if !ok {
-			t.Fatalf("gObjectGet key type = %T, want *byte", args[0])
-		}
-		if term, ok := args[2].(uintptr); !ok || term != 0 {
-			t.Fatalf("gObjectGet terminator = %T(%v), want uintptr(0)", args[2], args[2])
+		if term != 0 {
+			t.Fatalf("gObjectGet terminator = %#x, want 0", term)
 		}
 		switch name := goString(uintptr(unsafe.Pointer(key))); name {
 		case "gtk-enable-animations":
-			out, ok := args[1].(*int32)
-			if !ok {
-				t.Fatalf("settingBool out type = %T, want *int32", args[1])
-			}
-			*out = 1
+			*(*int32)(out) = 1
 		case "gtk-xft-dpi":
-			out, ok := args[1].(*int32)
-			if !ok {
-				t.Fatalf("settingInt out type = %T, want *int32", args[1])
-			}
-			*out = 98304
+			*(*int32)(out) = 98304
 		case "gtk-theme-name":
-			out, ok := args[1].(*uintptr)
-			if !ok {
-				t.Fatalf("settingString out type = %T, want *uintptr", args[1])
-			}
-			*out = uintptr(unsafe.Pointer(&theme[0]))
+			*(*uintptr)(out) = uintptr(unsafe.Pointer(&theme[0]))
 		default:
 			t.Fatalf("unexpected property %q", name)
 		}
@@ -334,14 +315,13 @@ func TestFFIKeepAliveStressGOGC1(t *testing.T) {
 		valStr := append([]byte("12h"), 0)
 		accentStr := append([]byte("orange"), 0)
 		gFree = func(uintptr) {}
-		gObjectGet = func(_ uintptr, args ...any) {
+		gObjectGet = func(_ uintptr, key *byte, out unsafe.Pointer, _ uintptr) {
 			runtime.GC()
-			key := args[0].(*byte)
 			switch goString(uintptr(unsafe.Pointer(key))) {
 			case "gtk-enable-animations":
-				*args[1].(*int32) = 1
+				*(*int32)(out) = 1
 			case "gtk-theme-name":
-				*args[1].(*uintptr) = uintptr(unsafe.Pointer(&valStr[0]))
+				*(*uintptr)(out) = uintptr(unsafe.Pointer(&valStr[0]))
 			}
 		}
 		gSettingsMu.Lock()

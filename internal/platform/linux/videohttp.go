@@ -95,11 +95,11 @@ func videoSourceSetup(pipeline, source, key uintptr) {
 		case "Cookie":
 			// souphttpsrc disables its cookie jar when given explicit cookies.
 			cookies := stringArray([]string{value})
-			videoGST.setObject(source, cstr("cookies"), cookies.array(), uintptr(0))
+			videoGST.setObjectPointer(source, cstr("cookies"), cookies.array(), 0)
 			runtime.KeepAlive(cookies)
 		case "User-Agent":
 			userAgent = true
-			videoGST.setObject(source, cstr("user-agent"), cstr(value), uintptr(0))
+			videoGST.setObjectString(source, cstr("user-agent"), cstr(value), 0)
 		default:
 			const gTypeString = 16 << 2
 			videoHTTP.setHeader(fields, cstr(name), gTypeString, cstr(value), 0)
@@ -109,11 +109,11 @@ func videoSourceSetup(pipeline, source, key uintptr) {
 	// versions with location-trusted do not strip the user-agent property.
 	class := *(*uintptr)(cPointer(source))
 	if userAgent || videoHTTP.findProperty(class, cstr("location-trusted")) == 0 {
-		videoGST.setObject(source, cstr("automatic-redirect"), int32(0), uintptr(0))
+		videoGST.setObjectInt(source, cstr("automatic-redirect"), 0, 0)
 	} else {
-		videoGST.setObject(source, cstr("location-trusted"), int32(0), uintptr(0))
+		videoGST.setObjectInt(source, cstr("location-trusted"), 0, 0)
 	}
-	videoGST.setObject(source, cstr("extra-headers"), fields, uintptr(0))
+	videoGST.setObjectPointer(source, cstr("extra-headers"), fields, 0)
 
 	// Adaptive demuxers use souphttpsrc's HTTP event to copy request headers
 	// to their own segment downloads. Limit the app's headers to this source.

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/speechd"
@@ -781,7 +782,7 @@ func (w *window) reportFrameWindow(env driver.Environment) {
 func settingBool(settings uintptr, name string) bool {
 	var v int32
 	key := cstr(name)
-	gObjectGet(settings, key, &v, uintptr(0))
+	gObjectGet(settings, key, unsafe.Pointer(&v), 0)
 	runtime.KeepAlive(key)
 	return v != 0
 }
@@ -790,7 +791,7 @@ func settingBool(settings uintptr, name string) bool {
 func settingInt(settings uintptr, name string) int32 {
 	var v int32
 	key := cstr(name)
-	gObjectGet(settings, key, &v, uintptr(0))
+	gObjectGet(settings, key, unsafe.Pointer(&v), 0)
 	runtime.KeepAlive(key)
 	return v
 }
@@ -800,7 +801,7 @@ func settingInt(settings uintptr, name string) int32 {
 func settingString(settings uintptr, name string) string {
 	var p uintptr
 	key := cstr(name)
-	gObjectGet(settings, key, &p, uintptr(0))
+	gObjectGet(settings, key, unsafe.Pointer(&p), 0)
 	runtime.KeepAlive(key)
 	s := goString(p)
 	if p != 0 {

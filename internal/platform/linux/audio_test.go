@@ -514,7 +514,7 @@ func TestLinuxAudioPlayer(t *testing.T) {
 		}
 		var volume float64
 		key := cstr("volume")
-		gObjectGet(player.stream, key, &volume, uintptr(0))
+		gObjectGet(player.stream, key, unsafe.Pointer(&volume), 0)
 		runtime.KeepAlive(key)
 		before = player.timestamp()
 		if volume != 0 || !player.streamPlaying {
@@ -543,7 +543,7 @@ func TestLinuxAudioPlayer(t *testing.T) {
 	w.onLoop(t, func() {
 		var volume float64
 		key := cstr("volume")
-		gObjectGet(player.stream, key, &volume, uintptr(0))
+		gObjectGet(player.stream, key, unsafe.Pointer(&volume), 0)
 		runtime.KeepAlive(key)
 		// pulsesink quantizes linear volume through 16-bit cubic pa_volume_t (~1e-5 step).
 		if math.Abs(volume-0.4) > 1e-3 || !player.streamPlaying {

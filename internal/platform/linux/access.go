@@ -319,9 +319,9 @@ func (w *window) prepareRoles(b *driver.MountBatch) {
 // newAccessibleWidget makes an instance of t with role, unless it is -1.
 func newAccessibleWidget(t uintptr, role int32) uintptr {
 	if role < 0 {
-		return gObjectNew(t, nil)
+		return gObjectNew(t, nil, 0, 0)
 	}
-	return gObjectNew(t, cstr("accessible-role"), role, uintptr(0))
+	return gObjectNew(t, cstr("accessible-role"), uintptr(role), 0)
 }
 
 // accessState is what was last given to GTK of a view.

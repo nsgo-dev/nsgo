@@ -134,7 +134,7 @@ func entryTextInit(iface, data uintptr) {
 // newEntry makes a one-line field's GtkEntry: an NsgoEntry where GTK has GtkAccessibleText.
 func newEntry() uintptr {
 	if t := registerEntryType(); t != 0 {
-		return gObjectNew(t, nil)
+		return gObjectNew(t, nil, 0, 0)
 	}
 	return gtkEntryNew()
 }
