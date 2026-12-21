@@ -843,6 +843,16 @@ func TestWebAudioPlayerLoopsAtLoopEnd(t *testing.T) {
 		t.Fatalf("a loop end past the track loops at %v s, want the track's end %v s", got, want)
 	}
 	a.handle(1, &driver.AudioRequest{Command: driver.AudioClose})
+
+	// A loop that plays from past its loop end starts over at the loop start as a lap, else core would drop the position going back.
+	p = open(1, loopEnd)
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioSeek, Position: 300 * time.Millisecond})
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioResume})
+	audioWait(t, "the node to play from the loop start", func() bool { return p.node.Truthy() && p.position < loopEnd })
+	if p.laps == 0 {
+		t.Fatalf("the loop went back from 300ms to %s without counting a lap", p.position)
+	}
+	a.handle(1, &driver.AudioRequest{Command: driver.AudioClose})
 }
 
 // TestWebAudioPlayerTrackLengthTimesOut loops a track whose metadata does not load in time through the element instead of waiting for it.

@@ -370,8 +370,10 @@ func (p *linuxPlayer) startTrack() {
 	// The track's length can differ from the stream's that played before it; the voice wraps at the track's.
 	p.duration = p.trackDuration()
 	from := p.clampPosition(p.position)
+	// A loop that plays from past its loop end starts over at the loop start, as a lap, so core takes the position going back.
 	if p.loop && p.duration > 0 && from >= p.loopTo() {
 		from = p.loopFrom()
+		p.laps++
 	}
 	v.next = int(int64(from) * soundRate / int64(time.Second))
 	p.voice, p.position = v, from

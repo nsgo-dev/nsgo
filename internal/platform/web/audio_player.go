@@ -454,8 +454,10 @@ func (p *webAudioPlayer) startNode() {
 	// The track's length can differ from the element's that played before it, as by an MP3's padding; the node loops at the track's.
 	p.duration = mediaTime(p.track.Get("duration"))
 	from := min(p.position, p.duration)
+	// A loop that plays from past its loop end starts over at the loop start, as a lap, so core takes the position going back.
 	if p.loop && from >= p.loopTo() {
 		from = p.loopFrom()
+		p.laps++
 	}
 	node, gain := a.output.Call("createBufferSource"), a.output.Call("createGain")
 	node.Set("buffer", p.track)
