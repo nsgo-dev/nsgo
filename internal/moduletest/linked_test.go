@@ -318,6 +318,39 @@ func TestUIAppLinks(t *testing.T) {
 	}
 }
 
+// TestCLDRTablesLinkOnUse verifies that each CLDR table links only into
+// an app that formats with it: dates, units, relative times and lists
+// each reach their own table alone, and none links golang.org/x/text.
+func TestCLDRTablesLinkOnUse(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("needs the go command")
+	}
+	t.Parallel()
+	const cldr = "github.com/nsgo-dev/nsgo/internal/cldr."
+	tables := map[string]string{
+		"i18ndate":     cldr + "tables",
+		"i18nunit":     cldr + "unitTable",
+		"i18nrelative": cldr + "relativeTable",
+		"i18nlist":     cldr + "listTable",
+	}
+	for tag := range tables {
+		t.Run(tag, func(t *testing.T) {
+			t.Parallel()
+			linked, syms := linkedPackagesAndSymbolsOf(t, moduleRoot+"/testdata/i18nformats", "darwin", "arm64", tag)
+			for other, sym := range tables {
+				if got := syms[sym]; got != (other == tag) {
+					t.Errorf("an app built with %s links %s: %v", tag, sym, got)
+				}
+			}
+			for pkg := range linked {
+				if strings.HasPrefix(pkg, "golang.org/x/text") {
+					t.Errorf("an app built with %s links %s", tag, pkg)
+				}
+			}
+		})
+	}
+}
+
 func TestMinimalAppLinks(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")

@@ -1,10 +1,11 @@
 // Command gen writes tables.go, the data of the Unicode CLDR package cldr
-// formats dates with, from a pinned release of cldr-json: go generate
-// ./internal/cldr runs it. It reads the npm packages cldr-core,
-// cldr-dates-full and cldr-numbers-full, each checked against its
-// SHA-256, and keeps the locales of CLDR's modern coverage and their
-// parents. A locale keeps only the entries in which it differs from its
-// parent, deflated.
+// formats dates, numbers, units, relative times and lists with, from a
+// pinned release of cldr-json: go generate ./internal/cldr runs it. It
+// reads the npm packages cldr-core, cldr-dates-full, cldr-numbers-full,
+// cldr-units-full and cldr-misc-full, each checked against its SHA-256,
+// and keeps the locales of CLDR's modern coverage and their parents. A
+// locale keeps only the entries in which it differs from its parent,
+// deflated.
 package main
 
 import (
@@ -34,6 +35,8 @@ var packages = map[string]string{
 	"cldr-core":         "5310e0c7a06c1feb83dc8e54c8584bbe0b9c2ea8320172a18d541986b124585d",
 	"cldr-dates-full":   "0256f1cefeca14f7d515be4872dda48fcdd7e75381430f25aafd0143eae5b430",
 	"cldr-numbers-full": "2d17a1453c559a62112caeed52e0bcfe3cb8539c99d239ae7b7ed4d0827679d9",
+	"cldr-units-full":   "754d55f183570c53029a77493302f432fb3e905df35a715f9cb022e2ebcb093c",
+	"cldr-misc-full":    "c6ba8384d7ea8701cf86935db0461379231ddd970cc41c249f4a33b9857ded3c",
 }
 
 func main() {
@@ -105,51 +108,22 @@ func main() {
 	}
 	decode(files, "cldr-core/supplemental/numberingSystems.json", &digits)
 
-	resolved := map[string]map[string]string{}
-	var resolve func(loc string) map[string]string
-	resolve = func(loc string) map[string]string {
-		if r, ok := resolved[loc]; ok {
-			return r
-		}
-		r := map[string]string{}
-		if p := parentOf(loc); p != "" {
-			maps.Copy(r, resolve(p))
-		}
-		maps.Copy(r, entries(files, loc, digits.Supplemental.NumberingSystems))
-		resolved[loc] = r
-		return r
-	}
-
-	var records []string
+	packed := pack(locales, keep, parentOf, func(loc string) map[string]string {
+		return entries(files, loc, digits.Supplemental.NumberingSystems)
+	})
+	packedUnits := pack(locales, keep, parentOf, func(loc string) map[string]string { return unitEntries(files, loc) })
+	packedRelative := pack(locales, keep, parentOf, func(loc string) map[string]string { return relativeEntries(files, loc) })
+	packedLists := pack(locales, keep, parentOf, func(loc string) map[string]string { return listEntries(files, loc) })
 	parentIndex := make([]int, len(locales))
 	for i, loc := range locales {
-		own := resolve(loc)
-		var base map[string]string
 		parentIndex[i] = -1
 		if p := parentOf(loc); p != "" {
 			for !keep[p] {
 				p = parentOf(p)
 			}
-			base = resolve(p)
 			parentIndex[i], _ = slices.BinarySearch(locales, p)
 		}
-		keys := make([]string, 0, len(own))
-		for k, v := range own {
-			if base == nil || base[k] != v {
-				keys = append(keys, k)
-			}
-		}
-		slices.Sort(keys)
-		var fields []string
-		for _, k := range keys {
-			fields = append(fields, k+"\x1f"+own[k])
-		}
-		records = append(records, strings.Join(fields, "\x1e"))
 	}
-	var packed bytes.Buffer
-	w, _ := flate.NewWriter(&packed, flate.BestCompression)
-	w.Write([]byte(strings.Join(records, "\x1d")))
-	w.Close()
 
 	var rules struct {
 		Supplemental struct {
@@ -177,7 +151,11 @@ func main() {
 	b.WriteString("// localeParents is the index of each locale's parent, -1 for und.\n")
 	fmt.Fprintf(&b, "var localeParents = [...]int16{%s}\n\n", joinInts(parentIndex))
 	b.WriteString("// packedLocales is each locale's entries, in which it differs from its\n// parent, deflated: records in localeNames' order separated by \\x1d,\n// entries by \\x1e, a key from its value by \\x1f.\n")
-	fmt.Fprintf(&b, "const packedLocales = %q\n\n", packed.String())
+	fmt.Fprintf(&b, "const packedLocales = %q\n\n", packed)
+	b.WriteString("// packedUnits, packedRelative and packedLists are each locale's unit\n// patterns, relative time patterns and list patterns, packed as\n// packedLocales is, each linked only into an app that formats them.\n")
+	fmt.Fprintf(&b, "const packedUnits = %q\n\n", packedUnits)
+	fmt.Fprintf(&b, "const packedRelative = %q\n\n", packedRelative)
+	fmt.Fprintf(&b, "const packedLists = %q\n\n", packedLists)
 	b.WriteString("// numberFormats are the locales' distinct ways of writing numbers.\n")
 	b.WriteString("var numberFormats = [...]numberFormat{\n")
 	for _, f := range formats {
@@ -215,6 +193,55 @@ func main() {
 	if err := os.WriteFile(filepath.Join(*out, "tables.go"), src, 0o644); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// pack returns the entries own gives each of locales, keeping in each
+// only those in which it differs from its parent, deflated: records in
+// locales' order separated by \x1d, entries by \x1e, a key from its
+// value by \x1f.
+func pack(locales []string, keep map[string]bool, parentOf func(string) string, own func(string) map[string]string) string {
+	resolved := map[string]map[string]string{}
+	var resolve func(loc string) map[string]string
+	resolve = func(loc string) map[string]string {
+		if r, ok := resolved[loc]; ok {
+			return r
+		}
+		r := map[string]string{}
+		if p := parentOf(loc); p != "" {
+			maps.Copy(r, resolve(p))
+		}
+		maps.Copy(r, own(loc))
+		resolved[loc] = r
+		return r
+	}
+	var records []string
+	for _, loc := range locales {
+		mine := resolve(loc)
+		var base map[string]string
+		if p := parentOf(loc); p != "" {
+			for !keep[p] {
+				p = parentOf(p)
+			}
+			base = resolve(p)
+		}
+		keys := make([]string, 0, len(mine))
+		for k, v := range mine {
+			if base == nil || base[k] != v {
+				keys = append(keys, k)
+			}
+		}
+		slices.Sort(keys)
+		var fields []string
+		for _, k := range keys {
+			fields = append(fields, k+"\x1f"+mine[k])
+		}
+		records = append(records, strings.Join(fields, "\x1e"))
+	}
+	var packed bytes.Buffer
+	w, _ := flate.NewWriter(&packed, flate.BestCompression)
+	w.Write([]byte(strings.Join(records, "\x1d")))
+	w.Close()
+	return packed.String()
 }
 
 // writeRegional writes the regions' first days of the week, from
@@ -586,6 +613,150 @@ func decode(files map[string][]byte, name string, v any) {
 	}
 }
 
+// mainFiles are the files of the packages' locales the tables come from.
+var mainFiles = []string{"ca-gregorian.json", "timeZoneNames.json", "numbers.json", "dateFields.json", "units.json", "listPatterns.json"}
+
+// units maps the units Intl.NumberFormat formats, by the names it gives
+// them, which package cldr keys them by, to their CLDR keys: ECMA-402's
+// sanctioned simple units and the compound ones CLDR has patterns of.
+var units = map[string]string{
+	"acre": "area-acre", "bit": "digital-bit", "byte": "digital-byte",
+	"celsius": "temperature-celsius", "centimeter": "length-centimeter",
+	"day": "duration-day", "degree": "angle-degree",
+	"fahrenheit": "temperature-fahrenheit", "fluid-ounce": "volume-fluid-ounce",
+	"foot": "length-foot", "gallon": "volume-gallon", "gigabit": "digital-gigabit",
+	"gigabyte": "digital-gigabyte", "gram": "mass-gram", "hectare": "area-hectare",
+	"hour": "duration-hour", "inch": "length-inch", "kilobit": "digital-kilobit",
+	"kilobyte": "digital-kilobyte", "kilogram": "mass-kilogram",
+	"kilometer": "length-kilometer", "liter": "volume-liter",
+	"megabit": "digital-megabit", "megabyte": "digital-megabyte",
+	"meter": "length-meter", "microsecond": "duration-microsecond",
+	"mile": "length-mile", "mile-scandinavian": "length-mile-scandinavian",
+	"milliliter": "volume-milliliter", "millimeter": "length-millimeter",
+	"millisecond": "duration-millisecond", "minute": "duration-minute",
+	"month": "duration-month", "nanosecond": "duration-nanosecond",
+	"ounce": "mass-ounce", "percent": "concentr-percent",
+	"petabyte": "digital-petabyte", "pound": "mass-pound",
+	"second": "duration-second", "stone": "mass-stone",
+	"terabit": "digital-terabit", "terabyte": "digital-terabyte",
+	"week": "duration-week", "yard": "length-yard", "year": "duration-year",
+	"kilometer-per-hour":  "speed-kilometer-per-hour",
+	"mile-per-hour":       "speed-mile-per-hour",
+	"meter-per-second":    "speed-meter-per-second",
+	"liter-per-kilometer": "consumption-liter-per-kilometer",
+	"mile-per-gallon":     "consumption-mile-per-gallon",
+}
+
+// styleKeys are the widths of the tables' keys: l (long), s (short) and
+// n (narrow), by the suffix CLDR gives a field's or a list's style.
+var styleKeys = map[string]string{"": "l", "-short": "s", "-narrow": "n"}
+
+// unitEntries are a locale's unit patterns, by key: "<width><unit>.<plural
+// category>" the pattern of a count, "<width><unit>.per" the pattern of
+// a unit per it, and "<width>per", the pattern of one unit per another;
+// a width is l, s or n.
+func unitEntries(files map[string][]byte, loc string) map[string]string {
+	out := map[string]string{}
+	path := "cldr-units-full/main/" + loc + "/units.json"
+	if _, ok := files[path]; !ok {
+		return out
+	}
+	var doc map[string]map[string]struct {
+		Units map[string]json.RawMessage `json:"units"`
+	}
+	decode(files, path, &doc)
+	for width, key := range map[string]string{"long": "l", "short": "s", "narrow": "n"} {
+		var byUnit map[string]map[string]string
+		if err := json.Unmarshal(doc["main"][loc].Units[width], &byUnit); err != nil {
+			log.Fatalf("%s: units.%s: %v", loc, width, err)
+		}
+		out[key+"per"] = byUnit["per"]["compoundUnitPattern"]
+		for name, cldrKey := range units {
+			for k, v := range byUnit[cldrKey] {
+				if cat, ok := strings.CutPrefix(k, "unitPattern-count-"); ok {
+					out[key+name+"."+cat] = v
+				} else if k == "perUnitPattern" {
+					out[key+name+".per"] = v
+				}
+			}
+		}
+	}
+	maps.DeleteFunc(out, func(_ string, v string) bool { return v == "" })
+	return out
+}
+
+// relativeEntries are a locale's relative time patterns, by key:
+// "<width><unit>.<f|p>.<plural category>" the pattern of a count in the
+// future or past, and "<width><unit>.<offset>" the name of a time, as
+// "yesterday" is "lday.-1".
+func relativeEntries(files map[string][]byte, loc string) map[string]string {
+	out := map[string]string{}
+	path := "cldr-dates-full/main/" + loc + "/dateFields.json"
+	if _, ok := files[path]; !ok {
+		return out
+	}
+	var doc map[string]map[string]struct {
+		Dates struct {
+			Fields map[string]map[string]json.RawMessage `json:"fields"`
+		} `json:"dates"`
+	}
+	decode(files, path, &doc)
+	fields := doc["main"][loc].Dates.Fields
+	for _, unit := range []string{"second", "minute", "hour", "day", "week", "month", "quarter", "year"} {
+		for suffix, key := range styleKeys {
+			for k, raw := range fields[unit+suffix] {
+				if offset, ok := strings.CutPrefix(k, "relative-type-"); ok {
+					var v string
+					if err := json.Unmarshal(raw, &v); err != nil {
+						log.Fatalf("%s: %s%s.%s: %v", loc, unit, suffix, k, err)
+					}
+					out[key+unit+"."+offset] = v
+					continue
+				}
+				tense, ok := map[string]string{"relativeTime-type-future": "f", "relativeTime-type-past": "p"}[k]
+				if !ok {
+					continue
+				}
+				var forms map[string]string
+				if err := json.Unmarshal(raw, &forms); err != nil {
+					log.Fatalf("%s: %s%s.%s: %v", loc, unit, suffix, k, err)
+				}
+				for c, v := range forms {
+					if cat, ok := strings.CutPrefix(c, "relativeTimePattern-count-"); ok {
+						out[key+unit+"."+tense+"."+cat] = v
+					}
+				}
+			}
+		}
+	}
+	maps.DeleteFunc(out, func(_ string, v string) bool { return v == "" })
+	return out
+}
+
+// listEntries are a locale's list patterns, by key: "<type><width>.<part>"
+// of type a (and), o (or) or u (units), and part s (start), m (middle), e
+// (end) or 2 (a pair).
+func listEntries(files map[string][]byte, loc string) map[string]string {
+	out := map[string]string{}
+	path := "cldr-misc-full/main/" + loc + "/listPatterns.json"
+	if _, ok := files[path]; !ok {
+		return out
+	}
+	var doc map[string]map[string]struct {
+		ListPatterns map[string]map[string]string `json:"listPatterns"`
+	}
+	decode(files, path, &doc)
+	for typ, t := range map[string]string{"standard": "a", "or": "o", "unit": "u"} {
+		for suffix, w := range styleKeys {
+			for part, p := range map[string]string{"start": "s", "middle": "m", "end": "e", "2": "2"} {
+				out[t+w+"."+p] = doc["main"][loc].ListPatterns["listPattern-type-"+typ+suffix][part]
+			}
+		}
+	}
+	maps.DeleteFunc(out, func(_ string, v string) bool { return v == "" })
+	return out
+}
+
 // read reads the JSON files of package name, checked against sum, into
 // files by "<name>/<path in the package>".
 func read(name, sum, cache string, files map[string][]byte) error {
@@ -628,8 +799,7 @@ func read(name, sum, cache string, files map[string][]byte) error {
 		if !ok || !strings.HasSuffix(p, ".json") {
 			continue
 		}
-		if strings.HasPrefix(p, "main/") && !strings.HasSuffix(p, "/ca-gregorian.json") &&
-			!strings.HasSuffix(p, "/timeZoneNames.json") && !strings.HasSuffix(p, "/numbers.json") {
+		if strings.HasPrefix(p, "main/") && !slices.ContainsFunc(mainFiles, func(f string) bool { return strings.HasSuffix(p, "/"+f) }) {
 			continue
 		}
 		b, err := io.ReadAll(tr)

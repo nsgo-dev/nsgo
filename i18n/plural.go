@@ -19,7 +19,12 @@ type pluralOperands struct {
 
 func operandsOf(n float64) pluralOperands {
 	s := strconv.FormatFloat(math.Abs(n), 'f', 3, 64)
-	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	return digitOperands(strings.TrimRight(strings.TrimRight(s, "0"), "."))
+}
+
+// digitOperands returns the operands of a number written in ASCII
+// digits, as rounded for showing: "1.50" has two visible fraction digits.
+func digitOperands(s string) pluralOperands {
 	whole, frac, _ := strings.Cut(s, ".")
 	i, err := strconv.Atoi(whole)
 	if err != nil {
@@ -44,7 +49,11 @@ func cardinalCategory(lang string, n float64) Category {
 	if math.IsNaN(n) || math.IsInf(n, 0) {
 		return Other
 	}
-	op := operandsOf(n)
+	return cardinalOf(lang, operandsOf(n))
+}
+
+// cardinalOf returns the cardinal category of a number of operands op.
+func cardinalOf(lang string, op pluralOperands) Category {
 	i, v, f := op.i, op.v, op.f
 	i10, i100 := i%10, i%100
 
@@ -63,7 +72,12 @@ func cardinalCategory(lang string, n float64) Category {
 		}
 		return Other
 	case "pt":
-		if i == 0 || i == 1 {
+		if t, ok := cldr.ParseTag(lang); ok && t.Region == "PT" {
+			// European Portuguese: one is 1 alone.
+			if i == 1 && v == 0 {
+				return One
+			}
+		} else if i == 0 || i == 1 {
 			return One
 		}
 		if v == 0 && i != 0 && i%1000000 == 0 {
@@ -263,6 +277,13 @@ func cardinalCategory(lang string, n float64) Category {
 			case i >= 7 && i <= 10:
 				return Many
 			}
+		}
+		return Other
+
+	// Danish: n = 1 or t != 0 and i = 0,1.
+	case "da":
+		if i == 1 || i == 0 && f != 0 {
+			return One
 		}
 		return Other
 

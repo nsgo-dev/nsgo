@@ -262,12 +262,21 @@ func splitDecimal(r decimal, shownFrac int, stripIfInteger bool) (whole, frac st
 // FormatNumber writes n in the way of locale: its digits, symbols and
 // grouping, by CLDR's data of its default numbering system.
 func FormatNumber(locale string, n float64, o NumberOptions) string {
+	s, _ := FormatNumberDigits(locale, n, o)
+	return s
+}
+
+// FormatNumberDigits is FormatNumber, also returning the magnitude it
+// writes in ASCII digits, rounded and ungrouped ("1.50" for 1.5 with two
+// fraction digits), whose plural operands choose the words around it;
+// digits is empty for NaN and the infinities.
+func FormatNumberDigits(locale string, n float64, o NumberOptions) (text, digits string) {
 	f := &numberFormats[localeNumbers[find(locale)]]
 	if math.IsNaN(n) {
 		if o.SignDisplay == SignAlways {
-			return f.plus + f.nan
+			return f.plus + f.nan, ""
 		}
-		return f.nan
+		return f.nan, ""
 	}
 	neg := math.Signbit(n)
 	isZero := false
@@ -282,6 +291,10 @@ func FormatNumber(locale string, n float64, o NumberOptions) string {
 		res := resolveRounding(d, o)
 		isZero = res.d.isZero()
 		whole, frac = splitDecimal(res.d, res.shownFrac, o.StripIfInteger)
+		digits = whole
+		if frac != "" {
+			digits += "." + frac
+		}
 		primary, secondary := f.primary, f.secondary
 		if o.Percent {
 			primary, secondary = f.percentPrimary, f.percentSecondary
@@ -344,7 +357,7 @@ func FormatNumber(locale string, n float64, o NumberOptions) string {
 			b.WriteString(f.percentSuffix)
 		}
 	}
-	return b.String()
+	return b.String(), digits
 }
 
 // localize writes the ASCII digits of s in f's.
