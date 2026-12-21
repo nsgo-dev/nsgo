@@ -155,19 +155,35 @@ func (k SourceKind) String() string {
 	}
 }
 
+// PersistMode controls selection persistence on XDG ScreenCast portal v4+.
+type PersistMode uint8
+
+const (
+	PersistNone        PersistMode = iota
+	PersistApplication             // Until the application exits.
+	PersistExplicit                // Until explicitly revoked.
+)
+
 // PickOptions configures PickFrames, which opens the platform's interactive
 // capture picker before streaming BGRA frames.
 //
 // Width and Height optionally set the output pixel dimensions; leaving both
-// zero uses the chosen source's native pixel size. FPS defaults to 30 when
-// zero.
+// zero uses the native size subject to MaxWidth and MaxHeight on Linux.
+// FPS defaults to 30 when zero.
 type PickOptions struct {
-	Sources     SourceKind
-	Width       int
-	Height      int
-	FPS         int
-	Cursor      bool
-	ExcludeSelf bool
+	Sources SourceKind
+	// Optional aspect-preserving limits in pixels. Never upscale.
+	MaxWidth, MaxHeight int
+	Persist             PersistMode
+	RestoreToken        string // Single-use XDG ScreenCast portal v4+ token.
+	// OnRestoreToken runs on the engine goroutine with the replacement token,
+	// or an empty string if the submitted token was consumed without replacement.
+	OnRestoreToken func(string)
+	Width          int
+	Height         int
+	FPS            int
+	Cursor         bool
+	ExcludeSelf    bool
 	// Audio requests system or source audio alongside video when using
 	// PickStream on a platform that supports it.
 	Audio bool
@@ -606,6 +622,15 @@ func validatePickOptions(o PickOptions) error {
 	}
 	if o.Width < 0 || o.Height < 0 || (o.Width == 0) != (o.Height == 0) {
 		return fmt.Errorf("%w: Width and Height must both be zero or both positive", ErrInvalidOptions)
+	}
+	if o.MaxWidth < 0 || o.MaxHeight < 0 {
+		return fmt.Errorf("%w: MaxWidth and MaxHeight must be non-negative", ErrInvalidOptions)
+	}
+	if (o.Width > 0 || o.Height > 0) && (o.MaxWidth > 0 || o.MaxHeight > 0) {
+		return fmt.Errorf("%w: fixed dimensions and maximum dimensions are mutually exclusive", ErrInvalidOptions)
+	}
+	if o.Persist > PersistExplicit {
+		return fmt.Errorf("%w: unsupported persistence mode %d", ErrInvalidOptions, o.Persist)
 	}
 	return nil
 }
