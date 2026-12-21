@@ -13,7 +13,13 @@
 // are called on the engine's goroutine; other goroutines reach them through
 // core.Scope.Post.
 //
-// On Linux the backend uses BlueZ over D-Bus for discovery, adapter state, bearer selection, advertising and the GATT server. It uses TinyGo Bluetooth for connections and remote GATT operations. Other targets report ErrUnsupported.
+// On Linux the backend uses tinygo.org/x/bluetooth for BLE central
+// operations and BlueZ over D-Bus for adapter state and power, Classic
+// discovery, connection bearer selection, pairing and trust of Classic
+// devices, connectable advertisements and the GATT server. On Windows it uses
+// tinygo.org/x/bluetooth and WinRT for BLE central and peripheral operations
+// and adapter power, and Win32/Winsock for Classic discovery and RFCOMM
+// connections. Other targets report ErrUnsupported.
 //
 // Experimental: this package's API may change without a deprecation window
 // while cross-platform BLE support settles.
@@ -220,6 +226,19 @@ type ScanResult struct {
 	ConnectableKnown bool
 }
 
+// Device describes a device the system knows, either connected or remembered
+// from an earlier pairing or saved connection.
+type Device struct {
+	DeviceID  DeviceID
+	Name      string
+	Transport Transport
+	Connected bool
+	Paired    bool
+	Bonded    bool
+	Trusted   bool
+	RSSI      int
+}
+
 // Properties are a characteristic's GATT properties.
 type Properties uint32
 
@@ -266,86 +285,6 @@ type ConnectionOptions struct {
 	OnState func(ConnectionState, error)
 }
 
-// Connection is an open connection to a peripheral.
-type Connection struct {
-	rt      *runtimeState
-	cx      *core.Scope
-	ctx     context.Context
-	id      uint64
-	native  uint64
-	state   *core.Signal[ConnectionState]
-	st      ConnectionState
-	err     error
-	onState func(ConnectionState, error)
-	pending []pendingOp
-	subs    map[uint64]*Subscription
-	stopFn  func() error
-	cleanup func()
-	closed  bool
-}
-
-type pendingOp struct {
-	start func()
-	fail  func(error)
-}
-
-// Service is a GATT service on a connection.
-type Service struct {
-	UUID    UUID
-	Primary bool
-	conn    *Connection
-	handle  uint64
-}
-
-// Characteristic is a GATT characteristic on a connection.
-type Characteristic struct {
-	UUID        UUID
-	ServiceUUID UUID
-	Properties  Properties
-	conn        *Connection
-	handle      uint64
-}
-
-// Subscription receives notifications from a characteristic.
-type Subscription struct {
-	rt      *runtimeState
-	conn    *Connection
-	id      uint64
-	handle  uint64
-	onValue func([]byte)
-	onEnded func(error)
-	stopFn  func() error
-	closed  bool
-}
-
-// Scan is a running scan.
-type Scan struct {
-	rt       *runtimeState
-	cx       *core.Scope
-	ctx      context.Context
-	id       uint64
-	opts     ScanOptions
-	onResult func(ScanResult)
-	onEnded  func(error)
-	stopFn   func()
-	cleanup  func()
-	stopped  bool
-	err      error
-}
-
-// Advertising is a running BLE advertisement.
-type Advertising struct {
-	rt      *runtimeState
-	cx      *core.Scope
-	ctx     context.Context
-	id      uint64
-	onEnded func(error)
-	stopFn  func() error
-	cleanup func()
-	stopped bool
-	err     error
-}
-
 // AdvertiseOptions configures StartAdvertising.
 type AdvertiseOptions struct {
 	Name             string
@@ -363,35 +302,6 @@ type CharacteristicSpec struct {
 	OnWrite    func(data []byte, offset int, response bool) error
 }
 
-// LocalCharacteristic is a local GATT characteristic on a Server.
-type LocalCharacteristic struct {
-	UUID       UUID
-	Properties Properties
-	spec       CharacteristicSpec
-	handle     uint64
-	server     *Server
-}
-
-// NewLocalCharacteristic returns a local characteristic for a Server.
-func NewLocalCharacteristic(spec CharacteristicSpec) *LocalCharacteristic {
-	return &LocalCharacteristic{UUID: spec.UUID, Properties: spec.Properties, spec: spec}
-}
-
-// Notify pushes data to subscribed clients. It copies data before returning.
-// It is called on the engine's goroutine.
-func (c *LocalCharacteristic) Notify(data []byte) error {
-	if c == nil || c.server == nil || !c.server.ready || c.server.closed || c.server.rt == nil || c.server.rt.closed {
-		return ErrClosed
-	}
-	if c.Properties&(PropertyNotify|PropertyIndicate) == 0 {
-		return ErrNotAllowed
-	}
-	if c.handle == 0 {
-		return ErrClosed
-	}
-	return c.server.rt.backend.notify(c.server.native, c.handle, bytes.Clone(data))
-}
-
 // LocalService groups local characteristics for a Server.
 type LocalService struct {
 	UUID            UUID
@@ -404,178 +314,6 @@ type ServerOptions struct {
 	Services []LocalService
 }
 
-// Server is a registered local GATT server.
-type Server struct {
-	rt      *runtimeState
-	cx      *core.Scope
-	ctx     context.Context
-	id      uint64
-	native  uint64
-	ready   bool
-	stopFn  func() error
-	cleanup func()
-	closed  bool
-}
-
-type localCharacteristicInfo struct {
-	Handle     uint64
-	UUID       UUID
-	Properties Properties
-	OnRead     func(offset, mtu int) ([]byte, error)
-	OnWrite    func(data []byte, offset int, response bool) error
-}
-
-type localServiceInfo struct {
-	UUID            UUID
-	Primary         bool
-	Characteristics []localCharacteristicInfo
-}
-
-type serviceInfo struct {
-	UUID    UUID
-	Primary bool
-	handle  uint64
-}
-
-type characteristicInfo struct {
-	UUID        UUID
-	ServiceUUID UUID
-	Properties  Properties
-	handle      uint64
-}
-
-type platformBackend interface {
-	supported() bool
-	watchState(fn func(AdapterState)) (stop func())
-	startScan(opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (stop func(), err error)
-	connect(device DeviceID, transport Transport, timeout time.Duration, onState func(ConnectionState, error)) (uint64, func() error, error)
-	discoverServices(conn uint64, done func([]serviceInfo, error)) error
-	discoverCharacteristics(conn, service uint64, done func([]characteristicInfo, error)) error
-	read(conn, characteristic uint64, done func([]byte, error)) error
-	write(conn, characteristic uint64, data []byte, withoutResponse bool, done func(error)) error
-	maxWriteLength(conn uint64) int
-	subscribe(conn, characteristic uint64, onValue func([]byte), onEnded func(error)) (stop func() error, err error)
-	startAdvertising(opts AdvertiseOptions, onEnded func(error)) (stop func() error, err error)
-	startServer(services []localServiceInfo, onReady func(error)) (uint64, func() error, error)
-	notify(server, characteristic uint64, data []byte) error
-	close()
-}
-
-type runtimeState struct {
-	root      *core.Scope
-	backend   platformBackend
-	state     *core.Signal[AdapterState]
-	watchStop func()
-	nextID    uint64
-	scans     map[uint64]*Scan
-	conns     map[uint64]*Connection
-	ads       map[uint64]*Advertising
-	servers   map[uint64]*Server
-	closed    bool
-}
-
-var (
-	stateKey       = core.NewKey[*runtimeState]("ble.state", nil)
-	backendFactory = newPlatformBackend
-	backendMu      sync.Mutex
-)
-
-func newBackend() platformBackend {
-	backendMu.Lock()
-	defer backendMu.Unlock()
-	return backendFactory()
-}
-
-func runtimeFor(cx *core.Scope) *runtimeState {
-	if cx == nil || cx.Disposed() {
-		return nil
-	}
-	root, _, _ := core.FrameState(cx)
-	if root == nil {
-		return nil
-	}
-	var rt *runtimeState
-	root.Run(func() {
-		rt = stateKey.Use(root)
-		if rt != nil && !rt.closed {
-			return
-		}
-		rt = &runtimeState{
-			root:    root,
-			backend: newBackend(),
-			scans:   map[uint64]*Scan{},
-			conns:   map[uint64]*Connection{},
-			ads:     map[uint64]*Advertising{},
-			servers: map[uint64]*Server{},
-		}
-		initial := AdapterUnknown
-		if !rt.backend.supported() {
-			initial = AdapterUnsupported
-		}
-		rt.state = core.NewSignal(root, initial)
-		root.Cleanup(rt.close)
-		if initial != AdapterUnsupported {
-			rt.watchStop = rt.backend.watchState(func(s AdapterState) {
-				root.Post(func() {
-					if !rt.closed {
-						rt.state.Set(s)
-					}
-				})
-			})
-		}
-		stateKey.Provide(root, rt)
-	})
-	return rt
-}
-
-func (rt *runtimeState) close() {
-	if rt == nil || rt.closed {
-		return
-	}
-	rt.closed = true
-	for _, s := range rt.scans {
-		s.stopSilent()
-	}
-	for _, c := range rt.conns {
-		c.closeInternal(ErrClosed, true)
-	}
-	for _, a := range rt.ads {
-		a.stopInternal(nil, true)
-	}
-	for _, s := range rt.servers {
-		s.closeInternal()
-	}
-	if rt.watchStop != nil {
-		rt.watchStop()
-		rt.watchStop = nil
-	}
-	if rt.backend != nil {
-		rt.backend.close()
-	}
-}
-
-func (rt *runtimeState) takeID() uint64 {
-	rt.nextID++
-	return rt.nextID
-}
-
-func attachCleanup(cx *core.Scope, fn func()) func() {
-	if cx == nil || fn == nil {
-		return nil
-	}
-	if driver.ScopeCleanup != nil {
-		return driver.ScopeCleanup(cx, fn)
-	}
-	cx.Cleanup(fn)
-	return nil
-}
-
-func scopeContext(cx *core.Scope) context.Context {
-	var ctx context.Context
-	cx.Run(func() { ctx = cx.Context() })
-	return ctx
-}
-
 // Supported reports whether this platform has a BLE backend.
 func Supported(cx *core.Scope) bool {
 	rt := runtimeFor(cx)
@@ -583,6 +321,45 @@ func Supported(cx *core.Scope) bool {
 		return false
 	}
 	return rt.backend.supported()
+}
+
+// SetPowered turns the adapter on or off. It validates cx, access and platform
+// support synchronously, asks for Bluetooth permission if needed, and reports
+// the platform result to done on the engine goroutine.
+func SetPowered(cx *core.Scope, on bool, done func(error)) error {
+	if cx == nil || cx.Disposed() {
+		return ErrClosed
+	}
+	if err := cx.CheckAccess(core.AccessRequest{Permission: core.AccessBluetooth}); err != nil {
+		return err
+	}
+	rt := runtimeFor(cx)
+	if rt == nil {
+		return ErrClosed
+	}
+	if !rt.backend.supported() {
+		return ErrUnsupported
+	}
+	requestBluetooth(cx, func() {
+		if rt.closed {
+			return
+		}
+		go func() {
+			err := rt.backend.setPowered(on)
+			rt.post(func() {
+				if done != nil {
+					done(err)
+				}
+			})
+		}()
+	}, func(err error) {
+		rt.post(func() {
+			if done != nil {
+				done(err)
+			}
+		})
+	})
+	return nil
 }
 
 // State reports the adapter state as a tracked reactive read.
@@ -620,30 +397,115 @@ func OnStateChange(cx *core.Scope, fn func(AdapterState)) {
 	})
 }
 
-func requestBluetooth(cx *core.Scope, ready func(), fail func(error)) {
+// Devices lists the devices the system knows: connected devices and devices
+// remembered from earlier connections, with connected devices first. done runs
+// on the engine goroutine.
+func Devices(cx *core.Scope, done func([]Device, error)) error {
 	if cx == nil || cx.Disposed() {
+		return ErrClosed
+	}
+	if err := cx.CheckAccess(core.AccessRequest{Permission: core.AccessBluetooth}); err != nil {
+		return err
+	}
+	rt := runtimeFor(cx)
+	if rt == nil {
+		return ErrClosed
+	}
+	if !rt.backend.supported() {
+		return ErrUnsupported
+	}
+	requestBluetooth(cx, func() {
+		if rt.closed {
+			return
+		}
+		go func() {
+			list, err := rt.backend.listDevices()
+			rt.post(func() {
+				if done != nil {
+					done(list, err)
+				}
+			})
+		}()
+	}, func(err error) {
+		rt.post(func() {
+			if done != nil {
+				done(nil, err)
+			}
+		})
+	})
+	return nil
+}
+
+// OnDevicesChange calls fn on the engine goroutine whenever the connected or
+// remembered device list changes. It starts watching the platform's device
+// list and delivers the current list when non-empty.
+func OnDevicesChange(cx *core.Scope, fn func([]Device)) {
+	if cx == nil || fn == nil || cx.Disposed() {
 		return
 	}
-	cx.RequestPermission(core.PermissionBluetooth, func(st core.PermissionStatus) {
-		if cx.Disposed() {
+	rt := runtimeFor(cx)
+	if rt == nil || !rt.backend.supported() {
+		return
+	}
+	rt.startDevicesWatch()
+	first := true
+	var last []Device
+	cx.Effect(func() {
+		list := rt.devices.Get()
+		if first {
+			first = false
+			last = list
+			if len(list) > 0 {
+				fn(list)
+			}
 			return
 		}
-		if st.Allowed() {
-			ready()
+		if slices.Equal(list, last) {
 			return
 		}
-		if st == core.PermissionUnavailable {
-			fail(ErrUnsupported)
-			return
-		}
-		fail(ErrDenied)
+		last = list
+		fn(list)
 	})
+}
+
+func (rt *runtimeState) startDevicesWatch() {
+	if rt.closed || rt.devicesStop != nil {
+		return
+	}
+	rt.devicesStop = rt.backend.watchDevices(func() {
+		rt.root.Post(func() {
+			if !rt.closed {
+				rt.refreshDevices()
+			}
+		})
+	})
+	rt.refreshDevices()
+}
+
+func (rt *runtimeState) refreshDevices() {
+	rt.devicesSeq++
+	seq := rt.devicesSeq
+	go func() {
+		list, err := rt.backend.listDevices()
+		if err != nil {
+			return
+		}
+		rt.post(func() {
+			if seq == rt.devicesSeq {
+				rt.devices.Set(list)
+			}
+		})
+	}()
 }
 
 func validateScanOptions(opts ScanOptions) error {
 	if opts.Transport != TransportLE && opts.Transport != TransportClassic {
 		return fmt.Errorf("%w: invalid transport", ErrInvalidOptions)
 	}
+	return validateScanFilters(opts)
+}
+
+func validateScanFilters(opts ScanOptions) error {
 	for _, f := range opts.ManufacturerData {
 		if len(f.Mask) != 0 && len(f.Mask) != len(f.Data) {
 			return fmt.Errorf("%w: Mask and Data must have the same length", ErrInvalidOptions)
@@ -712,18 +574,26 @@ func cloneScanResult(r ScanResult) ScanResult {
 	return out
 }
 
-// StartScan starts a BLE scan. It returns ErrBusy if a scan is already active.
+// StartScan starts a scan for opts.Transport, replacing any active scan.
 func StartScan(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (*Scan, error) {
 	return startScan(cx, opts, onResult, onEnded, false)
 }
 
-// ReplaceScan stops an active scan, if any, and starts a new one.
-func ReplaceScan(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (*Scan, error) {
+// StartScanAll starts BLE and Classic scans together, replacing any active
+// scan. ScanOptions.Transport is ignored; each ScanResult carries the
+// Transport that found it.
+func StartScanAll(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (*Scan, error) {
 	return startScan(cx, opts, onResult, onEnded, true)
 }
 
-func startScan(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEnded func(error), replace bool) (*Scan, error) {
-	if err := validateScanOptions(opts); err != nil {
+func startScan(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEnded func(error), all bool) (*Scan, error) {
+	var err error
+	if all {
+		err = validateScanFilters(opts)
+	} else {
+		err = validateScanOptions(opts)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if cx == nil || cx.Disposed() {
@@ -740,9 +610,6 @@ func startScan(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEn
 		return nil, ErrUnsupported
 	}
 	if len(rt.scans) > 0 {
-		if !replace {
-			return nil, ErrBusy
-		}
 		old := make([]*Scan, 0, len(rt.scans))
 		for _, s := range rt.scans {
 			old = append(old, s)
@@ -750,19 +617,6 @@ func startScan(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEn
 		for _, s := range old {
 			s.stopInternal(nil, false)
 		}
-		// An onEnded callback can dispose the owner or start a scan of its own.
-		if cx.Disposed() || rt.closed {
-			return nil, ErrClosed
-		}
-		if len(rt.scans) != 0 {
-			return nil, ErrBusy
-		}
-	}
-	opts.Services = slices.Clone(opts.Services)
-	opts.ManufacturerData = slices.Clone(opts.ManufacturerData)
-	for i, f := range opts.ManufacturerData {
-		opts.ManufacturerData[i].Data = bytes.Clone(f.Data)
-		opts.ManufacturerData[i].Mask = bytes.Clone(f.Mask)
 	}
 	s := &Scan{
 		rt:       rt,
@@ -779,12 +633,19 @@ func startScan(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEn
 		if s.stopped || rt.closed {
 			return
 		}
-		stopFn, err := rt.backend.startScan(opts, func(res ScanResult) {
+		onRes := func(res ScanResult) {
 			copied := cloneScanResult(res)
-			cx.Post(func() { s.result(copied) })
-		}, func(err error) {
-			cx.Post(func() { s.finish(err) })
-		})
+			rt.post(func() { s.result(copied) })
+		}
+		onEnd := func(err error) {
+			rt.post(func() { s.finish(err) })
+		}
+		var stopFn func()
+		if all {
+			stopFn, err = rt.backend.startScanAll(opts, onRes, onEnd)
+		} else {
+			stopFn, err = rt.backend.startScan(opts, onRes, onEnd)
+		}
 		if err != nil {
 			s.finish(err)
 			return
@@ -794,6 +655,21 @@ func startScan(cx *core.Scope, opts ScanOptions, onResult func(ScanResult), onEn
 		s.finish(err)
 	})
 	return s, nil
+}
+
+// Scan is a running scan.
+type Scan struct {
+	rt       *runtimeState
+	cx       *core.Scope
+	ctx      context.Context
+	id       uint64
+	opts     ScanOptions
+	onResult func(ScanResult)
+	onEnded  func(error)
+	stopFn   func()
+	cleanup  func()
+	stopped  bool
+	err      error
 }
 
 func (s *Scan) result(res ScanResult) {
@@ -873,9 +749,109 @@ func (s *Scan) Err() error {
 	return s.err
 }
 
-// Connect starts a connection to device. It returns immediately with a handle
-// in ConnectionConnecting state; results arrive through opts.OnState.
+// Connection is an open connection to a peripheral.
+type Connection struct {
+	rt      *runtimeState
+	cx      *core.Scope
+	ctx     context.Context
+	id      uint64
+	device  DeviceID
+	native  uint64
+	state   *core.Signal[ConnectionState]
+	st      ConnectionState
+	err     error
+	onState func(ConnectionState, error)
+	pending []pendingOp
+	subs    map[uint64]*Subscription
+	stopFn  func() error
+	cleanup func()
+	closed  bool
+}
+
+type pendingOp struct {
+	start func()
+	fail  func(error)
+}
+
+// Connect connects to device and saves it once the connection succeeds. On
+// Linux, unpaired Classic devices are paired and successful connections are
+// marked trusted so BlueZ keeps them in the system list and reconnects them
+// when they power on. It returns immediately with a handle in
+// ConnectionConnecting state; results arrive through opts.OnState.
 func Connect(cx *core.Scope, device DeviceID, opts ConnectionOptions) (*Connection, error) {
+	return connect(cx, device, opts)
+}
+
+// Disconnect disconnects device in the operating system, including a
+// connection the app does not own. done runs on the engine goroutine.
+func Disconnect(cx *core.Scope, device DeviceID, done func(error)) error {
+	return deviceAction(cx, device, done, func(rt *runtimeState, device DeviceID) error {
+		return rt.backend.disconnectDevice(device)
+	})
+}
+
+// Forget disconnects device and removes it from the devices the operating
+// system remembers. done runs on the engine goroutine.
+func Forget(cx *core.Scope, device DeviceID, done func(error)) error {
+	return deviceAction(cx, device, done, func(rt *runtimeState, device DeviceID) error {
+		return rt.backend.forgetDevice(device)
+	})
+}
+
+func deviceAction(cx *core.Scope, device DeviceID, done func(error), action func(*runtimeState, DeviceID) error) error {
+	if device == "" {
+		return ErrUnknownDevice
+	}
+	if cx == nil || cx.Disposed() {
+		return ErrClosed
+	}
+	if err := cx.CheckAccess(core.AccessRequest{Permission: core.AccessBluetooth}); err != nil {
+		return err
+	}
+	rt := runtimeFor(cx)
+	if rt == nil {
+		return ErrClosed
+	}
+	if !rt.backend.supported() {
+		return ErrUnsupported
+	}
+	requestBluetooth(cx, func() {
+		if rt.closed {
+			return
+		}
+		go func() {
+			err := action(rt, device)
+			rt.post(func() {
+				if err == nil {
+					closeDeviceConnections(rt, device)
+				}
+				if done != nil {
+					done(err)
+				}
+			})
+		}()
+	}, func(err error) {
+		rt.post(func() {
+			if done != nil {
+				done(err)
+			}
+		})
+	})
+	return nil
+}
+
+func closeDeviceConnections(rt *runtimeState, device DeviceID) {
+	if rt == nil || rt.closed {
+		return
+	}
+	for _, c := range rt.conns {
+		if c.device == device && !c.closed {
+			c.closeInternal(ErrDisconnected, false)
+		}
+	}
+}
+
+func connect(cx *core.Scope, device DeviceID, opts ConnectionOptions) (*Connection, error) {
 	if device == "" {
 		return nil, fmt.Errorf("%w: empty device ID", ErrInvalidOptions)
 	}
@@ -907,6 +883,7 @@ func Connect(cx *core.Scope, device DeviceID, opts ConnectionOptions) (*Connecti
 		cx:      cx,
 		ctx:     scopeContext(cx),
 		id:      rt.takeID(),
+		device:  device,
 		st:      ConnectionConnecting,
 		onState: opts.OnState,
 		subs:    map[uint64]*Subscription{},
@@ -919,16 +896,16 @@ func Connect(cx *core.Scope, device DeviceID, opts ConnectionOptions) (*Connecti
 			return
 		}
 		native, stop, err := rt.backend.connect(device, opts.Transport, timeout, func(st ConnectionState, err error) {
-			cx.Post(func() { c.backendState(st, err) })
+			rt.post(func() { c.backendState(st, err) })
 		})
 		if err != nil {
-			cx.Post(func() { c.disconnected(err) })
+			rt.post(func() { c.disconnected(err) })
 			return
 		}
 		c.native = native
 		c.stopFn = stop
 	}, func(err error) {
-		cx.Post(func() { c.disconnected(err) })
+		rt.post(func() { c.disconnected(err) })
 	})
 	return c, nil
 }
@@ -1038,6 +1015,15 @@ func (c *Connection) Close() {
 	c.closeInternal(ErrClosed, false)
 }
 
+// Cancel cancels a connection attempt that is still connecting. It does
+// nothing once the connection is connected or closed.
+func (c *Connection) Cancel() {
+	if c == nil || c.closed || c.st != ConnectionConnecting {
+		return
+	}
+	c.closeInternal(ErrClosed, false)
+}
+
 func (c *Connection) closeInternal(err error, silent bool) {
 	if c == nil || c.closed {
 		return
@@ -1108,7 +1094,7 @@ func (c *Connection) DiscoverServices(done func([]Service, error)) error {
 	}
 	return c.ready(func() {
 		c.rt.backend.discoverServices(c.native, func(list []serviceInfo, err error) {
-			c.cx.Post(func() {
+			c.rt.post(func() {
 				if c.closed {
 					if done != nil {
 						done(nil, closedErr(c.err))
@@ -1144,17 +1130,43 @@ func closedErr(err error) error {
 	return ErrClosed
 }
 
+// Service is a GATT service on a connection.
+type Service struct {
+	UUID    UUID
+	Primary bool
+	conn    *Connection
+	handle  uint64
+}
+
+// Characteristic is a GATT characteristic on a connection.
+type Characteristic struct {
+	UUID        UUID
+	ServiceUUID UUID
+	Properties  Properties
+	conn        *Connection
+	handle      uint64
+}
+
+// Subscription receives notifications from a characteristic.
+type Subscription struct {
+	rt      *runtimeState
+	conn    *Connection
+	id      uint64
+	handle  uint64
+	onValue func([]byte)
+	onEnded func(error)
+	stopFn  func() error
+	closed  bool
+}
+
 // DiscoverCharacteristics discovers the service's GATT characteristics.
 func (s Service) DiscoverCharacteristics(done func([]Characteristic, error)) error {
 	c := s.conn
 	if c == nil || s.handle == 0 {
 		return ErrNotFound
 	}
-	if c.closed || c.cx.Disposed() {
-		return closedErr(c.err)
-	}
 	if err := c.rt.backend.discoverCharacteristics(c.native, s.handle, func(list []characteristicInfo, err error) {
-		c.cx.Post(func() {
+		c.rt.post(func() {
 			if c.closed {
 				if done != nil {
 					done(nil, closedErr(c.err))
@@ -1199,7 +1211,7 @@ func (ch Characteristic) Read(done func([]byte, error)) error {
 	return c.ready(func() {
 		c.rt.backend.read(c.native, ch.handle, func(data []byte, err error) {
 			copied := bytes.Clone(data)
-			c.cx.Post(func() {
+			c.rt.post(func() {
 				if done == nil {
 					return
 				}
@@ -1245,7 +1257,7 @@ func (ch Characteristic) Write(data []byte, opts WriteOptions, done func(error))
 	withoutResponse := opts.Type == WriteWithoutResponse
 	return c.ready(func() {
 		c.rt.backend.write(c.native, ch.handle, copied, withoutResponse, func(err error) {
-			c.cx.Post(func() {
+			c.rt.post(func() {
 				if done == nil {
 					return
 				}
@@ -1295,7 +1307,7 @@ func (ch Characteristic) Subscribe(onValue func([]byte), onEnded func(error)) (*
 	// it in a goroutine and reports enabling failures through onEnded.
 	stop, err = c.rt.backend.subscribe(c.native, ch.handle, func(data []byte) {
 		copied := bytes.Clone(data)
-		c.cx.Post(func() {
+		c.rt.post(func() {
 			if sub.closed || c.closed {
 				return
 			}
@@ -1304,7 +1316,7 @@ func (ch Characteristic) Subscribe(onValue func([]byte), onEnded func(error)) (*
 			}
 		})
 	}, func(err error) {
-		c.cx.Post(func() {
+		c.rt.post(func() {
 			if sub.closed || c.closed {
 				return
 			}
@@ -1352,6 +1364,19 @@ func (s *Subscription) endInternal(err error, silent bool) {
 	}
 }
 
+// Advertising is a running BLE advertisement.
+type Advertising struct {
+	rt      *runtimeState
+	cx      *core.Scope
+	ctx     context.Context
+	id      uint64
+	onEnded func(error)
+	stopFn  func() error
+	cleanup func()
+	stopped bool
+	err     error
+}
+
 // StartAdvertising starts a BLE advertisement.
 func StartAdvertising(cx *core.Scope, opts AdvertiseOptions, onEnded func(error)) (*Advertising, error) {
 	if opts.Timeout < 0 {
@@ -1370,11 +1395,6 @@ func StartAdvertising(cx *core.Scope, opts AdvertiseOptions, onEnded func(error)
 	if !rt.backend.supported() {
 		return nil, ErrUnsupported
 	}
-	opts.ServiceUUIDs = slices.Clone(opts.ServiceUUIDs)
-	opts.ManufacturerData = slices.Clone(opts.ManufacturerData)
-	for i, m := range opts.ManufacturerData {
-		opts.ManufacturerData[i].Data = bytes.Clone(m.Data)
-	}
 	a := &Advertising{
 		rt:      rt,
 		cx:      cx,
@@ -1389,7 +1409,7 @@ func StartAdvertising(cx *core.Scope, opts AdvertiseOptions, onEnded func(error)
 			return
 		}
 		stopFn, err := rt.backend.startAdvertising(opts, func(err error) {
-			cx.Post(func() {
+			rt.post(func() {
 				if a.stopped {
 					return
 				}
@@ -1460,11 +1480,51 @@ func (a *Advertising) stopInternal(err error, silent bool) {
 	}
 }
 
+// LocalCharacteristic is a local GATT characteristic on a Server.
+type LocalCharacteristic struct {
+	UUID       UUID
+	Properties Properties
+	spec       CharacteristicSpec
+	handle     uint64
+	server     *Server
+}
+
+// NewLocalCharacteristic returns a local characteristic for a Server.
+func NewLocalCharacteristic(spec CharacteristicSpec) *LocalCharacteristic {
+	return &LocalCharacteristic{UUID: spec.UUID, Properties: spec.Properties, spec: spec}
+}
+
+// Notify pushes data to subscribed clients. It copies data before returning.
+// It is called on the engine's goroutine.
+func (c *LocalCharacteristic) Notify(data []byte) error {
+	if c == nil || c.server == nil || c.server.closed || c.server.rt == nil || c.server.rt.closed {
+		return ErrClosed
+	}
+	if c.Properties&(PropertyNotify|PropertyIndicate) == 0 {
+		return ErrNotAllowed
+	}
+	if c.handle == 0 {
+		return ErrClosed
+	}
+	return c.server.rt.backend.notify(c.server.native, c.handle, bytes.Clone(data))
+}
+
+// Server is a registered local GATT server.
+type Server struct {
+	rt      *runtimeState
+	cx      *core.Scope
+	ctx     context.Context
+	id      uint64
+	native  uint64
+	stopFn  func() error
+	cleanup func()
+	closed  bool
+}
+
 func validateServerOptions(opts ServerOptions) error {
 	if len(opts.Services) == 0 {
 		return fmt.Errorf("%w: no services", ErrInvalidOptions)
 	}
-	seen := make(map[*LocalCharacteristic]bool)
 	for _, svc := range opts.Services {
 		if svc.UUID == (UUID{}) {
 			return fmt.Errorf("%w: empty service UUID", ErrInvalidOptions)
@@ -1479,10 +1539,6 @@ func validateServerOptions(opts ServerOptions) error {
 			if ch.UUID == (UUID{}) {
 				return fmt.Errorf("%w: empty characteristic UUID", ErrInvalidOptions)
 			}
-			if seen[ch] {
-				return fmt.Errorf("%w: repeated characteristic %s", ErrInvalidOptions, ch.UUID)
-			}
-			seen[ch] = true
 		}
 	}
 	return nil
@@ -1513,6 +1569,7 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 		ctx: scopeContext(cx),
 		id:  rt.takeID(),
 	}
+	ctx := srv.ctx
 	for _, svc := range opts.Services {
 		for _, ch := range svc.Characteristics {
 			if ch.server != nil && !ch.server.closed {
@@ -1522,6 +1579,7 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 	}
 	services := make([]localServiceInfo, len(opts.Services))
 	var handle uint64
+	assigned := make([]*LocalCharacteristic, 0)
 	for i, svc := range opts.Services {
 		services[i].UUID = svc.UUID
 		services[i].Primary = svc.Primary
@@ -1530,7 +1588,8 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 			handle++
 			spec := ch.spec
 			ch.handle = handle
-			ch.server = srv
+			ch.server = nil
+			assigned = append(assigned, ch)
 			info := localCharacteristicInfo{
 				Handle:     handle,
 				UUID:       ch.UUID,
@@ -1541,7 +1600,7 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 				info.OnRead = func(offset, mtu int) ([]byte, error) {
 					var out []byte
 					var err error
-					if !srv.invokeOnEngine(func() {
+					if !invokeOnEngine(cx, ctx, func() {
 						out, err = fn(offset, mtu)
 					}) {
 						return nil, ErrClosed
@@ -1553,7 +1612,7 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 				fn := spec.OnWrite
 				info.OnWrite = func(data []byte, offset int, response bool) error {
 					var err error
-					if !srv.invokeOnEngine(func() {
+					if !invokeOnEngine(cx, ctx, func() {
 						err = fn(bytes.Clone(data), offset, response)
 					}) {
 						return ErrClosed
@@ -1571,7 +1630,7 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 			return
 		}
 		native, stopFn, err := rt.backend.startServer(services, func(err error) {
-			cx.Post(func() {
+			rt.post(func() {
 				if srv.closed {
 					return
 				}
@@ -1582,7 +1641,9 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 					}
 					return
 				}
-				srv.ready = true
+				for _, ch := range assigned {
+					ch.server = srv
+				}
 				if onReady != nil {
 					onReady(nil)
 				}
@@ -1598,9 +1659,6 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 		srv.native = native
 		srv.stopFn = stopFn
 	}, func(err error) {
-		if srv.closed {
-			return
-		}
 		srv.closeInternal()
 		if onReady != nil {
 			onReady(err)
@@ -1609,23 +1667,19 @@ func StartServer(cx *core.Scope, opts ServerOptions, onReady func(error)) (*Serv
 	return srv, nil
 }
 
-func (s *Server) invokeOnEngine(fn func()) bool {
-	if s.cx.Disposed() || s.ctx.Err() != nil {
+func invokeOnEngine(cx *core.Scope, ctx context.Context, fn func()) bool {
+	if cx == nil || cx.Disposed() || ctx == nil || ctx.Err() != nil {
 		return false
 	}
-	done := make(chan bool, 1)
-	s.cx.Post(func() {
-		if s.closed {
-			done <- false
-			return
-		}
+	done := make(chan struct{})
+	cx.Post(func() {
+		defer close(done)
 		fn()
-		done <- true
 	})
 	select {
-	case ran := <-done:
-		return ran
-	case <-s.ctx.Done():
+	case <-done:
+		return true
+	case <-ctx.Done():
 		return false
 	}
 }
@@ -1655,4 +1709,259 @@ func (s *Server) closeInternal() {
 	if stop != nil {
 		_ = stop()
 	}
+}
+
+func requestBluetooth(cx *core.Scope, ready func(), fail func(error)) {
+	if cx == nil || cx.Disposed() {
+		return
+	}
+	cx.RequestPermission(core.PermissionBluetooth, func(st core.PermissionStatus) {
+		if cx.Disposed() {
+			return
+		}
+		if st.Allowed() {
+			ready()
+			return
+		}
+		if st == core.PermissionUnavailable {
+			fail(ErrUnsupported)
+			return
+		}
+		fail(ErrDenied)
+	})
+}
+
+type localCharacteristicInfo struct {
+	Handle     uint64
+	UUID       UUID
+	Properties Properties
+	OnRead     func(offset, mtu int) ([]byte, error)
+	OnWrite    func(data []byte, offset int, response bool) error
+}
+
+type localServiceInfo struct {
+	UUID            UUID
+	Primary         bool
+	Characteristics []localCharacteristicInfo
+}
+
+type serviceInfo struct {
+	UUID    UUID
+	Primary bool
+	handle  uint64
+}
+
+type characteristicInfo struct {
+	UUID        UUID
+	ServiceUUID UUID
+	Properties  Properties
+	handle      uint64
+}
+
+type platformBackend interface {
+	supported() bool
+	setPowered(on bool) error
+	watchState(fn func(AdapterState)) (stop func())
+	startScan(opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (stop func(), err error)
+	startScanAll(opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (stop func(), err error)
+	listDevices() ([]Device, error)
+	watchDevices(fn func()) (stop func())
+	connect(device DeviceID, transport Transport, timeout time.Duration, onState func(ConnectionState, error)) (uint64, func() error, error)
+	disconnectDevice(device DeviceID) error
+	forgetDevice(device DeviceID) error
+	discoverServices(conn uint64, done func([]serviceInfo, error)) error
+	discoverCharacteristics(conn, service uint64, done func([]characteristicInfo, error)) error
+	read(conn, characteristic uint64, done func([]byte, error)) error
+	write(conn, characteristic uint64, data []byte, withoutResponse bool, done func(error)) error
+	maxWriteLength(conn uint64) int
+	subscribe(conn, characteristic uint64, onValue func([]byte), onEnded func(error)) (stop func() error, err error)
+	startAdvertising(opts AdvertiseOptions, onEnded func(error)) (stop func() error, err error)
+	startServer(services []localServiceInfo, onReady func(error)) (uint64, func() error, error)
+	notify(server, characteristic uint64, data []byte) error
+	close()
+}
+
+type runtimeState struct {
+	root        *core.Scope
+	backend     platformBackend
+	state       *core.Signal[AdapterState]
+	watchStop   func()
+	devices     *core.Signal[[]Device]
+	devicesStop func()
+	devicesSeq  int
+	nextID      uint64
+	scans       map[uint64]*Scan
+	conns       map[uint64]*Connection
+	ads         map[uint64]*Advertising
+	servers     map[uint64]*Server
+	closed      bool
+}
+
+var (
+	stateKey       = core.NewKey[*runtimeState]("ble.state", nil)
+	backendFactory = newPlatformBackend
+	backendMu      sync.Mutex
+)
+
+func newBackend() platformBackend {
+	backendMu.Lock()
+	defer backendMu.Unlock()
+	return backendFactory()
+}
+
+func runtimeFor(cx *core.Scope) *runtimeState {
+	if cx == nil || cx.Disposed() {
+		return nil
+	}
+	root, _, _ := core.FrameState(cx)
+	if root == nil {
+		return nil
+	}
+	var rt *runtimeState
+	root.Run(func() {
+		rt = stateKey.Use(root)
+		if rt != nil && !rt.closed {
+			return
+		}
+		rt = &runtimeState{
+			root:    root,
+			backend: newBackend(),
+			scans:   map[uint64]*Scan{},
+			conns:   map[uint64]*Connection{},
+			ads:     map[uint64]*Advertising{},
+			servers: map[uint64]*Server{},
+		}
+		initial := AdapterUnknown
+		if !rt.backend.supported() {
+			initial = AdapterUnsupported
+		}
+		rt.state = core.NewSignal(root, initial)
+		rt.devices = core.NewSignalFunc(root, []Device(nil), slices.Equal)
+		root.Cleanup(rt.close)
+		if initial != AdapterUnsupported {
+			rt.watchStop = rt.backend.watchState(func(s AdapterState) {
+				root.Post(func() {
+					if !rt.closed {
+						rt.handleAdapterState(s)
+					}
+				})
+			})
+		}
+		stateKey.Provide(root, rt)
+	})
+	return rt
+}
+
+func (rt *runtimeState) handleAdapterState(s AdapterState) {
+	switch s {
+	case AdapterPoweredOff, AdapterUnsupported, AdapterUnauthorized:
+		var err error
+		switch s {
+		case AdapterPoweredOff:
+			err = ErrPoweredOff
+		case AdapterUnauthorized:
+			err = ErrDenied
+		default:
+			err = ErrUnsupported
+		}
+		scans := make([]*Scan, 0, len(rt.scans))
+		for _, scan := range rt.scans {
+			scans = append(scans, scan)
+		}
+		for _, scan := range scans {
+			scan.stopInternal(err, false)
+		}
+		conns := make([]*Connection, 0, len(rt.conns))
+		for _, conn := range rt.conns {
+			conns = append(conns, conn)
+		}
+		for _, conn := range conns {
+			conn.closeInternal(err, false)
+		}
+		ads := make([]*Advertising, 0, len(rt.ads))
+		for _, adv := range rt.ads {
+			ads = append(ads, adv)
+		}
+		for _, adv := range ads {
+			adv.stopInternal(err, false)
+		}
+		servers := make([]*Server, 0, len(rt.servers))
+		for _, srv := range rt.servers {
+			servers = append(servers, srv)
+		}
+		for _, srv := range servers {
+			srv.closeInternal()
+		}
+	}
+	rt.state.Set(s)
+}
+
+func (rt *runtimeState) post(fn func()) {
+	if rt == nil || rt.closed || rt.root == nil || rt.root.Disposed() || fn == nil {
+		return
+	}
+	rt.root.Post(func() {
+		if !rt.closed {
+			fn()
+		}
+	})
+}
+
+func (rt *runtimeState) close() {
+	if rt == nil || rt.closed {
+		return
+	}
+	rt.closed = true
+	for _, s := range rt.scans {
+		s.stopSilent()
+	}
+	for _, c := range rt.conns {
+		c.closeInternal(ErrClosed, true)
+	}
+	for _, a := range rt.ads {
+		a.stopInternal(nil, true)
+	}
+	for _, s := range rt.servers {
+		s.closeInternal()
+	}
+	if rt.watchStop != nil {
+		rt.watchStop()
+		rt.watchStop = nil
+	}
+	if rt.devicesStop != nil {
+		rt.devicesStop()
+		rt.devicesStop = nil
+	}
+	if rt.backend != nil {
+		rt.backend.close()
+	}
+}
+
+func (rt *runtimeState) takeID() uint64 {
+	rt.nextID++
+	return rt.nextID
+}
+
+func attachCleanup(cx *core.Scope, fn func()) func() {
+	if cx == nil || fn == nil {
+		return nil
+	}
+	// Bind the cleanup to cx itself, not the computation or event handler
+	// running when the handle was created: a connection started from a UI row
+	// must survive the row being rebuilt or moved.
+	var remove func()
+	cx.Run(func() {
+		if driver.ScopeCleanup != nil {
+			remove = driver.ScopeCleanup(cx, fn)
+			return
+		}
+		cx.Cleanup(fn)
+	})
+	return remove
+}
+
+func scopeContext(cx *core.Scope) context.Context {
+	var ctx context.Context
+	cx.Run(func() { ctx = cx.Context() })
+	return ctx
 }

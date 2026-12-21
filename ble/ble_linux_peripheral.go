@@ -297,15 +297,20 @@ func (a *linuxAdv) export() error {
 	if a.opts.Connectable {
 		adType = "peripheral"
 	}
-	spec := prop.Map{
-		"org.bluez.LEAdvertisement1": {
-			"Type":             {Value: adType},
-			"ServiceUUIDs":     {Value: serviceUUIDs},
-			"ManufacturerData": {Value: mfr},
-			"LocalName":        {Value: a.opts.Name},
-			"Timeout":          {Value: uint16(0)},
-		},
+	props := map[string]*prop.Prop{
+		"Type":             {Value: adType},
+		"ServiceUUIDs":     {Value: serviceUUIDs},
+		"ManufacturerData": {Value: mfr},
+		"LocalName":        {Value: a.opts.Name},
+		"Timeout":          {Value: uint16(0)},
 	}
+	if a.opts.Connectable {
+		// Make connectable advertisements discoverable (LE General
+		// Discoverable Mode) even when the adapter itself is not
+		// discoverable, so phones list the peripheral.
+		props["Discoverable"] = &prop.Prop{Value: true}
+	}
+	spec := prop.Map{"org.bluez.LEAdvertisement1": props}
 	if _, err := prop.Export(a.bus, a.path, spec); err != nil {
 		return mapBlueZErr(err)
 	}

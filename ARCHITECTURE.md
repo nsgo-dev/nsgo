@@ -36,7 +36,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `audio/sequence` | — | Continuous stereo PCM across prepared tracks, on one output's frame clock, with bounded lookahead and a WAV reader ([PCM sequences](docs/architecture/audio.md#pcm-sequences)) |
 | `audio/voice` | — | Experimental synchronized full-duplex voice I/O (`voice.Open`) with OS 3A (AEC/NS/AGC) capability reporting and explicit raw-duplex fallback on macOS, iOS, Android, Windows, Linux and the web, `nsgotest` headless fake, and `ErrUnsupported` elsewhere ([full-duplex voice I/O](docs/architecture/audio.md#full-duplex-voice-io)) |
 | `cloud` | — | Provider-neutral cloud key-value and file/snapshot storage: iCloud KV store and ubiquity files on macOS and iOS, Google Play Games Saved Games hook on Android, and isolated per-app in-memory testing in `nsgotest` ([cloud storage](docs/architecture/cloud.md)) |
-| `ble` | — | Experimental Bluetooth LE central and peripheral operations and Classic discovery and connections through BlueZ on Linux, reporting `ErrUnsupported` elsewhere ([Bluetooth](docs/architecture/bluetooth.md)) |
+| `ble` | — | Experimental BLE central/peripheral operations, Classic Bluetooth discovery/connections and adapter power control on Linux (BlueZ) and Windows (WinRT/Win32), with a cross-platform contract ([Bluetooth](docs/architecture/bluetooth.md)) |
 | `gamepad` | — | Connected game controllers (`Pads`) and per-frame button and axis readings (`State`) in the W3C Standard Gamepad layout on macOS, iOS, Windows, Linux, Android and the web |
 | `microphone` | — | Recording the default input (`Capture`) on macOS, iOS, Windows (WASAPI) and Linux (PulseAudio/ALSA), and WAV files (`RecordWAV`) on macOS, iOS, Windows, Linux and Android (in the runtime's foreground service, [Android recording](docs/architecture/android-recording.md)), reporting `ErrUnsupported` elsewhere |
 | `screencapture` | — | Listing displays (matching `Env.Displays` IDs) and other apps' windows, streaming BGRA frames (`Frames`), interactive system-picker frame capture (`PickFrames`) and recording H.264/HEVC `.mov`/`.mp4` files (`Record`): ScreenCaptureKit (`SCContentSharingPicker`) and `AVAssetWriter` on macOS 14+, `Windows.Graphics.Capture` on Windows, XDG `org.freedesktop.portal.ScreenCast` + PipeWire/GStreamer on Linux, `getDisplayMedia` on the web, a per-app headless fake in `nsgotest`, and `ErrUnsupported` elsewhere |
@@ -75,6 +75,7 @@ Apps import the public packages; `internal/` holds the implementation, which onl
 | `examples/embedded`, `examples/embed-*` | `examples/embed-*` | An app to embed, and desktop, iOS and Android apps and a web page embedding it |
 | `examples/gallery-miniprogram` | — | The gallery for mini programs: the components they show, on `base` in `ui`'s look, small enough for their 2 MB package, with tests |
 | `examples/minigame` | — | Catch the Star, the smallest mini game: a star to tap for 20 seconds, the best score in storage and no network, built for WeChat and Douyin, with tests |
+| `examples/bleconfig` | — | A Bluetooth panel to toggle the adapter, scan BLE/Classic/both and connect or disconnect devices, with a UI smoke test |
 | `examples/orbit` | — | Six live native views on a ring in perspective, one animated angle turning the cards, a floor dial shader and the header, with tests |
 | `examples/feed` | — | An adaptive Material 3 community reader UI showcasing fade-through destinations, spring-swiped category tabs with a frame-clock indicator, layered parallax push/pop page transitions, a resizable master-detail split, and an interactive drag-to-dismiss bottom sheet, with tests |
 | `examples/widgets` | — | A counter whose macOS and iOS widgets show its count in each family, and whose Live Activity changes it, with tests |
@@ -182,7 +183,7 @@ Record a design question here, and confirm the answer with the user before choos
 | [Foldable displays](docs/architecture/foldable.md) | Hinge geometry, reserved regions or a hinge's state in the environment |
 | [Mention completion](docs/architecture/mention-completion.md) | `core.Suggest`, `base.SuggestList` or Composer's mentions |
 | [Android recording](docs/architecture/android-recording.md) | Long-running microphone capture, foreground services or level metering |
-| [Bluetooth Low Energy](docs/architecture/bluetooth.md) | Bluetooth central sessions, GATT operations or platform permissions |
+| [Bluetooth](docs/architecture/bluetooth.md) | Bluetooth central/peripheral sessions, Classic discovery, GATT operations or platform permissions |
 | [Updates](docs/architecture/updates.md) | `updater`, an update check, the updaters `nsgo build` bundles or a release channel |
 | [Application and windows](docs/architecture/application.md) | `nsgo.Run`, the windows, panels and tray icons an app opens, global shortcuts or shutdown |
 | [Hosted views](docs/architecture/native-views.md) | `WebView`, `Video` or `Native` components |

@@ -1,4 +1,4 @@
-//go:build !linux || android || nsgoandroidhost || nsgotui
+//go:build nsgotui || nsgoandroidhost || android || (!linux && !windows)
 
 package ble
 
@@ -9,15 +9,29 @@ type unsupportedBackend struct{}
 func newPlatformBackend() platformBackend { return unsupportedBackend{} }
 
 func (unsupportedBackend) supported() bool { return false }
+func (unsupportedBackend) setPowered(bool) error {
+	return ErrUnsupported
+}
 func (unsupportedBackend) watchState(func(AdapterState)) func() {
 	return func() {}
 }
 func (unsupportedBackend) startScan(ScanOptions, func(ScanResult), func(error)) (func(), error) {
 	return nil, ErrUnsupported
 }
+func (unsupportedBackend) startScanAll(ScanOptions, func(ScanResult), func(error)) (func(), error) {
+	return nil, ErrUnsupported
+}
+func (unsupportedBackend) listDevices() ([]Device, error) {
+	return nil, ErrUnsupported
+}
+func (unsupportedBackend) watchDevices(func()) func() {
+	return func() {}
+}
 func (unsupportedBackend) connect(DeviceID, Transport, time.Duration, func(ConnectionState, error)) (uint64, func() error, error) {
 	return 0, nil, ErrUnsupported
 }
+func (unsupportedBackend) disconnectDevice(DeviceID) error { return ErrUnsupported }
+func (unsupportedBackend) forgetDevice(DeviceID) error     { return ErrUnsupported }
 func (unsupportedBackend) discoverServices(uint64, func([]serviceInfo, error)) error {
 	return ErrUnsupported
 }

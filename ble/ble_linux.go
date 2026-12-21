@@ -4,13 +4,10 @@ package ble
 
 import (
 	"bytes"
-	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,7 +18,6 @@ import (
 )
 
 type linuxBackend struct {
-	scanMu     sync.Mutex
 	mu         sync.Mutex
 	bus        *dbus.Conn
 	adapter    *bluetooth.Adapter
@@ -32,13 +28,17 @@ type linuxBackend struct {
 	nextHandle atomic.Uint64
 	ads        map[uint64]*linuxAdv
 	servers    map[uint64]*linuxServer
+	scanSlot   scanSlot
+	agentOnce  sync.Once
+	agentErr   error
 }
 
 func newPlatformBackend() platformBackend {
 	return &linuxBackend{
-		conns:   map[uint64]*linuxConn{},
-		ads:     map[uint64]*linuxAdv{},
-		servers: map[uint64]*linuxServer{},
+		conns:    map[uint64]*linuxConn{},
+		ads:      map[uint64]*linuxAdv{},
+		servers:  map[uint64]*linuxServer{},
+		scanSlot: newScanSlot(),
 	}
 }
 
@@ -75,7 +75,6 @@ func (b *linuxBackend) close() {
 		return
 	}
 	b.closed = true
-	bus := b.bus
 	conns := make([]*linuxConn, 0, len(b.conns))
 	for _, c := range b.conns {
 		conns = append(conns, c)
@@ -97,9 +96,6 @@ func (b *linuxBackend) close() {
 	}
 	for _, s := range servers {
 		go s.stop()
-	}
-	if bus != nil {
-		go bus.Close()
 	}
 }
 
@@ -226,10 +222,7 @@ func (b *linuxBackend) watchState(fn func(AdapterState)) func() {
 			select {
 			case <-done:
 				return
-			case _, ok := <-ch:
-				if !ok {
-					return
-				}
+			case <-ch:
 				report(queryAdapterState(bus))
 			case <-ticker.C:
 				report(queryAdapterState(bus))
@@ -237,6 +230,24 @@ func (b *linuxBackend) watchState(fn func(AdapterState)) func() {
 		}
 	}()
 	return stop
+}
+
+func (b *linuxBackend) setPowered(on bool) error {
+	info, err := b.bluezAdapter()
+	if err != nil {
+		return err
+	}
+	bus, err := b.systemBus()
+	if err != nil {
+		return err
+	}
+	if err := bus.Object("org.bluez", info.path).Call(
+		"org.freedesktop.DBus.Properties.Set", 0,
+		"org.bluez.Adapter1", "Powered", dbus.MakeVariant(on),
+	).Err; err != nil {
+		return mapBlueZErr(err)
+	}
+	return nil
 }
 
 func findAdapterID() string {
@@ -281,6 +292,30 @@ func (b *linuxBackend) adapterIDValue() string {
 		return findAdapterID()
 	}
 	return b.adapterID
+}
+
+func waitDiscoveryStopped(bus *dbus.Conn, path dbus.ObjectPath) {
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		var discovering bool
+		if err := bus.Object("org.bluez", path).Call(
+			"org.freedesktop.DBus.Properties.Get", 0,
+			"org.bluez.Adapter1", "Discovering").Store(&discovering); err != nil || !discovering {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func stopDiscovery(bus *dbus.Conn, path dbus.ObjectPath) {
+	var discovering bool
+	if err := bus.Object("org.bluez", path).Call(
+		"org.freedesktop.DBus.Properties.Get", 0,
+		"org.bluez.Adapter1", "Discovering").Store(&discovering); err == nil && !discovering {
+		return
+	}
+	_ = bus.Object("org.bluez", path).Call("org.bluez.Adapter1.StopDiscovery", 0).Err
+	waitDiscoveryStopped(bus, path)
 }
 
 func mapBackendErr(err error) error {
@@ -332,677 +367,265 @@ func mapBackendErr(err error) error {
 	return err
 }
 
-var deviceKey = []byte("nsgo-ble-device-v1")
-
-func encodeDeviceID(mac string) DeviceID {
-	raw := []byte(strings.ToUpper(mac))
-	out := make([]byte, len(raw))
-	for i := range raw {
-		out[i] = raw[i] ^ deviceKey[i%len(deviceKey)]
-	}
-	return DeviceID("ble1:" + base64.RawURLEncoding.EncodeToString(out))
-}
-
-func decodeDeviceID(id DeviceID) (string, error) {
-	enc, ok := strings.CutPrefix(string(id), "ble1:")
-	if !ok {
-		return "", ErrUnknownDevice
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(enc)
-	if err != nil {
-		return "", ErrUnknownDevice
-	}
-	for i := range raw {
-		raw[i] ^= deviceKey[i%len(deviceKey)]
-	}
-	mac := strings.ToUpper(string(raw))
-	if _, err := bluetooth.ParseMAC(mac); err != nil {
-		return "", ErrUnknownDevice
-	}
-	return mac, nil
-}
-
 func convertUUID(u bluetooth.UUID) UUID {
 	return UUID(u.BytesBigEndian())
 }
 
-type linuxConn struct {
-	b            *linuxBackend
-	id           uint64
-	mac          string
-	devPath      dbus.ObjectPath
-	mu           sync.Mutex
-	device       bluetooth.Device
-	connected    bool
-	closed       bool
-	stopCh       chan struct{}
-	stopOnce     sync.Once
-	maxWrite     int
-	services     map[uint64]bluetooth.DeviceService
-	servicePaths map[uint64]dbus.ObjectPath
-	chars        map[uint64]*linuxChar
-}
-
-type linuxChar struct {
-	device      *bluetooth.DeviceCharacteristic
-	uuid        UUID
-	serviceUUID UUID
-	properties  Properties
-	path        dbus.ObjectPath
-}
-
-func (c *linuxConn) stop() {
-	c.stopOnce.Do(func() {
-		c.mu.Lock()
-		wasConnected := c.connected && !c.closed
-		c.closed = true
-		dev := c.device
-		c.mu.Unlock()
-		close(c.stopCh)
-		c.b.mu.Lock()
-		delete(c.b.conns, c.id)
-		c.b.mu.Unlock()
-		if wasConnected {
-			go func() { _ = dev.Disconnect() }()
-		}
-	})
-}
-
-func (c *linuxConn) lookupService(handle uint64) (bluetooth.DeviceService, dbus.ObjectPath, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	svc, ok := c.services[handle]
-	if !ok {
-		return bluetooth.DeviceService{}, "", false
+func convertScanResult(res bluetooth.ScanResult) ScanResult {
+	out := ScanResult{
+		DeviceID:         encodeDeviceID(res.Address.String()),
+		Name:             res.LocalName(),
+		RSSI:             int(res.RSSI),
+		Connectable:      false,
+		ConnectableKnown: false,
 	}
-	return svc, c.servicePaths[handle], true
+	for _, u := range res.ServiceUUIDs() {
+		out.ServiceUUIDs = append(out.ServiceUUIDs, convertUUID(u))
+	}
+	for _, m := range res.ManufacturerData() {
+		out.ManufacturerData = append(out.ManufacturerData, ManufacturerData{
+			CompanyID: m.CompanyID,
+			Data:      bytes.Clone(m.Data),
+		})
+	}
+	return out
 }
 
-func (c *linuxConn) lookupChar(handle uint64) (*linuxChar, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	ch, ok := c.chars[handle]
-	return ch, ok
+func (b *linuxBackend) startScan(opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (func(), error) {
+	if opts.Transport == TransportClassic {
+		return b.startClassicScan(onResult, onEnded)
+	}
+	stopCh := make(chan struct{})
+	var stopOnce sync.Once
+	stop := func() { stopOnce.Do(func() { close(stopCh) }) }
+	go func() {
+		if !b.scanSlot.acquire(stopCh) {
+			onEnded(nil)
+			return
+		}
+		defer b.scanSlot.release()
+		ad, err := b.tinyAdapter()
+		if err != nil {
+			onEnded(err)
+			return
+		}
+		select {
+		case <-stopCh:
+			onEnded(nil)
+			return
+		default:
+		}
+		scanDone := make(chan struct{})
+		go func() {
+			select {
+			case <-stopCh:
+				for {
+					err := ad.StopScan()
+					if err == nil {
+						return
+					}
+					if strings.Contains(err.Error(), "there is no scan in progress") {
+						select {
+						case <-scanDone:
+							return
+						case <-time.After(5 * time.Millisecond):
+							continue
+						}
+					}
+					return
+				}
+			case <-scanDone:
+			}
+		}()
+		err = ad.Scan(func(_ *bluetooth.Adapter, res bluetooth.ScanResult) {
+			onResult(convertScanResult(res))
+		})
+		close(scanDone)
+		if bus, berr := b.systemBus(); berr == nil {
+			waitDiscoveryStopped(bus, dbus.ObjectPath("/org/bluez/"+b.adapterIDValue()))
+		}
+		onEnded(mapBackendErr(err))
+	}()
+	return stop, nil
 }
 
-func (c *linuxConn) managedObjects() (map[dbus.ObjectPath]map[string]map[string]dbus.Variant, error) {
-	bus, err := c.b.systemBus()
+func boolProp(props map[string]dbus.Variant, key string) bool {
+	v, ok := props[key]
+	if !ok {
+		return false
+	}
+	b, _ := v.Value().(bool)
+	return b
+}
+
+func stringProp(props map[string]dbus.Variant, key string) string {
+	v, ok := props[key]
+	if !ok {
+		return ""
+	}
+	s, _ := v.Value().(string)
+	return s
+}
+
+func intProp(props map[string]dbus.Variant, key string) int {
+	v, ok := props[key]
+	if !ok {
+		return 0
+	}
+	switch x := v.Value().(type) {
+	case int16:
+		return int(x)
+	case int32:
+		return int(x)
+	case int64:
+		return int(x)
+	default:
+		return 0
+	}
+}
+
+func linuxKnownDevice(props map[string]dbus.Variant) (Device, bool) {
+	mac := stringProp(props, "Address")
+	if mac == "" {
+		return Device{}, false
+	}
+	connected := boolProp(props, "Connected")
+	paired := boolProp(props, "Paired")
+	bonded := boolProp(props, "Bonded")
+	trusted := boolProp(props, "Trusted")
+	if !connected && !paired && !bonded && !trusted {
+		return Device{}, false
+	}
+	name := stringProp(props, "Name")
+	if name == "" {
+		name = stringProp(props, "Alias")
+	}
+	transport := TransportLE
+	if _, ok := props["Class"]; ok {
+		transport = TransportClassic
+	}
+	return Device{
+		DeviceID:  encodeDeviceID(mac),
+		Name:      name,
+		Transport: transport,
+		Connected: connected,
+		Paired:    paired,
+		Bonded:    bonded,
+		Trusted:   trusted,
+		RSSI:      intProp(props, "RSSI"),
+	}, true
+}
+
+func devicePropsChanged(changes map[string]dbus.Variant) bool {
+	for _, key := range []string{"Connected", "Paired", "Bonded", "Trusted", "Name", "Alias", "Class", "Address"} {
+		if _, ok := changes[key]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *linuxBackend) watchDevices(fn func()) func() {
+	done := make(chan struct{})
+	var once sync.Once
+	stop := func() { once.Do(func() { close(done) }) }
+	go func() {
+		bus, err := b.systemBus()
+		if err != nil {
+			return
+		}
+		ch := make(chan *dbus.Signal, 64)
+		bus.Signal(ch)
+		defer bus.RemoveSignal(ch)
+		matches := [][]dbus.MatchOption{
+			{
+				dbus.WithMatchSender("org.bluez"),
+				dbus.WithMatchInterface("org.freedesktop.DBus.ObjectManager"),
+				dbus.WithMatchMember("InterfacesAdded"),
+				dbus.WithMatchPathNamespace("/org/bluez"),
+			},
+			{
+				dbus.WithMatchSender("org.bluez"),
+				dbus.WithMatchInterface("org.freedesktop.DBus.ObjectManager"),
+				dbus.WithMatchMember("InterfacesRemoved"),
+				dbus.WithMatchPathNamespace("/org/bluez"),
+			},
+			{
+				dbus.WithMatchSender("org.bluez"),
+				dbus.WithMatchInterface("org.freedesktop.DBus.Properties"),
+				dbus.WithMatchMember("PropertiesChanged"),
+				dbus.WithMatchArg(0, "org.bluez.Device1"),
+				dbus.WithMatchPathNamespace("/org/bluez"),
+			},
+			{
+				dbus.WithMatchSender("org.freedesktop.DBus"),
+				dbus.WithMatchInterface("org.freedesktop.DBus"),
+				dbus.WithMatchMember("NameOwnerChanged"),
+				dbus.WithMatchArg(0, "org.bluez"),
+			},
+		}
+		for _, m := range matches {
+			_ = bus.AddMatchSignal(m...)
+		}
+		defer func() {
+			for _, m := range matches {
+				_ = bus.RemoveMatchSignal(m...)
+			}
+		}()
+		for {
+			select {
+			case <-done:
+				return
+			case sig := <-ch:
+				if sig == nil {
+					continue
+				}
+				if sig.Name == "org.freedesktop.DBus.Properties.PropertiesChanged" && len(sig.Body) >= 2 {
+					changes, ok := sig.Body[1].(map[string]dbus.Variant)
+					if ok && !devicePropsChanged(changes) {
+						continue
+					}
+				}
+				select {
+				case <-done:
+					return
+				default:
+					fn()
+				}
+			}
+		}
+	}()
+	return stop
+}
+
+func (b *linuxBackend) listDevices() ([]Device, error) {
+	info, err := b.bluezAdapter()
+	if err != nil {
+		return nil, err
+	}
+	bus, err := b.systemBus()
 	if err != nil {
 		return nil, err
 	}
 	var objects map[dbus.ObjectPath]map[string]map[string]dbus.Variant
-	if err := bus.Object("org.bluez", "/").Call("org.freedesktop.DBus.ObjectManager.GetManagedObjects", 0).Store(&objects); err != nil {
-		return nil, mapBackendErr(err)
+	if err := bus.Object("org.bluez", "/").Call(
+		"org.freedesktop.DBus.ObjectManager.GetManagedObjects", 0).Store(&objects); err != nil {
+		return nil, mapBlueZErr(err)
 	}
-	return objects, nil
-}
-
-func collectObjectPaths(objects map[dbus.ObjectPath]map[string]map[string]dbus.Variant, prefix, iface string) []dbus.ObjectPath {
-	var out []dbus.ObjectPath
+	prefix := string(info.path) + "/dev_"
+	var out []Device
 	for path, ifaces := range objects {
-		if _, ok := ifaces[iface]; !ok {
+		if !strings.HasPrefix(string(path), prefix) {
 			continue
 		}
-		if strings.HasPrefix(string(path), prefix) {
-			out = append(out, path)
+		props, ok := ifaces["org.bluez.Device1"]
+		if !ok {
+			continue
+		}
+		if dev, ok := linuxKnownDevice(props); ok {
+			out = append(out, dev)
 		}
 	}
-	slices.Sort(out)
-	return out
-}
-
-func objectUUID(objects map[dbus.ObjectPath]map[string]map[string]dbus.Variant, path dbus.ObjectPath, iface string) (UUID, bool) {
-	props, ok := objects[path][iface]
-	if !ok {
-		return UUID{}, false
-	}
-	v, ok := props["UUID"].Value().(string)
-	if !ok {
-		return UUID{}, false
-	}
-	u, err := ParseUUID(v)
-	if err != nil {
-		return UUID{}, false
-	}
-	return u, true
-}
-
-func parsePropertiesFlags(props map[string]dbus.Variant) (Properties, bool) {
-	if props == nil {
-		return 0, false
-	}
-	flags, ok := props["Flags"].Value().([]string)
-	if !ok {
-		return 0, false
-	}
-	var out Properties
-	for _, f := range flags {
-		switch f {
-		case "broadcast":
-			out |= PropertyBroadcast
-		case "read":
-			out |= PropertyRead
-		case "write-without-response":
-			out |= PropertyWriteWithoutResponse
-		case "write":
-			out |= PropertyWrite
-		case "notify":
-			out |= PropertyNotify
-		case "indicate":
-			out |= PropertyIndicate
-		case "authenticated-signed-writes":
-			out |= PropertyAuthenticatedSignedWrites
-		case "extended-properties", "reliable-write", "writable-auxiliaries":
-			out |= PropertyExtendedProperties
-		}
-	}
-	return out, true
-}
-
-var errBearerUnsupported = errors.New("ble: bearer interface unsupported")
-
-// Select the bearer explicitly so dual-mode devices do not try Classic first for LE-only services.
-func bearerInterface(transport Transport) string {
-	if transport == TransportClassic {
-		return "org.bluez.Bearer.BREDR1"
-	}
-	return "org.bluez.Bearer.LE1"
-}
-
-func connectBearer(bus *dbus.Conn, path dbus.ObjectPath, transport Transport, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	err := bus.Object("org.bluez", path).CallWithContext(ctx, bearerInterface(transport)+".Connect", 0).Err
-	if err == nil {
-		return nil
-	}
-	if ctx.Err() == context.DeadlineExceeded {
-		return ErrTimeout
-	}
-	if de, ok := errors.AsType[dbus.Error](err); ok {
-		switch de.Name {
-		case "org.freedesktop.DBus.Error.UnknownInterface",
-			"org.freedesktop.DBus.Error.UnknownMethod",
-			"org.freedesktop.DBus.Error.UnknownObject":
-			return errBearerUnsupported
-		}
-	}
-	return mapBackendErr(err)
-}
-
-func (b *linuxBackend) connect(device DeviceID, transport Transport, timeout time.Duration, onState func(ConnectionState, error)) (uint64, func() error, error) {
-	mac, err := decodeDeviceID(device)
-	if err != nil {
-		return 0, nil, err
-	}
-	if timeout <= 0 {
-		timeout = 20 * time.Second
-	}
-	adapterID := b.adapterIDValue()
-	id := b.nextID.Add(1)
-	c := &linuxConn{
-		b:            b,
-		id:           id,
-		mac:          mac,
-		devPath:      dbus.ObjectPath("/org/bluez/" + adapterID + "/dev_" + strings.ReplaceAll(mac, ":", "_")),
-		stopCh:       make(chan struct{}),
-		maxWrite:     20,
-		services:     map[uint64]bluetooth.DeviceService{},
-		servicePaths: map[uint64]dbus.ObjectPath{},
-		chars:        map[uint64]*linuxChar{},
-	}
-	b.mu.Lock()
-	if b.closed {
-		b.mu.Unlock()
-		return 0, nil, ErrClosed
-	}
-	b.conns[id] = c
-	b.mu.Unlock()
-	go func() {
-		deadline := time.Now().Add(timeout)
-		macAddr, err := bluetooth.ParseMAC(mac)
-		if err != nil {
-			c.failConnect(onState, ErrUnknownDevice)
-			return
-		}
-		ad, err := b.tinyAdapter()
-		if err != nil {
-			c.failConnect(onState, err)
-			return
-		}
-		var bearer *dbus.Conn
-		// Until TinyGo takes ownership, an early close or timeout must release the BlueZ bearer directly.
-		defer func() {
-			if bearer != nil {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				_ = bearer.Object("org.bluez", c.devPath).CallWithContext(ctx, bearerInterface(transport)+".Disconnect", 0).Err
-			}
-		}()
-		if bus, err := b.systemBus(); err == nil {
-			remaining := time.Until(deadline)
-			if remaining <= 0 {
-				c.failConnect(onState, ErrTimeout)
-				return
-			}
-			err := connectBearer(bus, c.devPath, transport, remaining)
-			if err == nil || errors.Is(err, ErrTimeout) {
-				bearer = bus
-			}
-			if errors.Is(err, errBearerUnsupported) {
-				// BlueZ 5.80-5.84 exposes PreferredBearer instead.
-				bearer := "le"
-				if transport == TransportClassic {
-					bearer = "bredr"
-				}
-				ctx, cancel := context.WithDeadline(context.Background(), deadline)
-				_ = bus.Object("org.bluez", c.devPath).CallWithContext(ctx,
-					"org.freedesktop.DBus.Properties.Set", 0,
-					"org.bluez.Device1", "PreferredBearer", dbus.MakeVariant(bearer)).Err
-				cancel()
-			} else if err != nil {
-				c.failConnect(onState, err)
-				return
-			}
-		}
-		c.mu.Lock()
-		if c.closed {
-			c.mu.Unlock()
-			return
-		}
-		c.mu.Unlock()
-		addr := bluetooth.Address{MACAddress: bluetooth.NewMACAddress(macAddr, false)}
-		type connectResult struct {
-			dev bluetooth.Device
-			err error
-		}
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			c.failConnect(onState, ErrTimeout)
-			return
-		}
-		timer := time.NewTimer(remaining)
-		defer timer.Stop()
-		connectedCh := make(chan connectResult, 1)
-		go func() {
-			dev, err := ad.Connect(addr, bluetooth.ConnectionParams{})
-			connectedCh <- connectResult{dev: dev, err: err}
-		}()
-		var dev bluetooth.Device
-		select {
-		case res := <-connectedCh:
-			if res.err != nil {
-				c.failConnect(onState, mapBackendErr(res.err))
-				return
-			}
-			dev = res.dev
-			bearer = nil
-		case <-timer.C:
-			c.failConnect(onState, ErrTimeout)
-			go func() {
-				if res := <-connectedCh; res.err == nil {
-					_ = res.dev.Disconnect()
-				}
-			}()
-			return
-		case <-c.stopCh:
-			go func() {
-				if res := <-connectedCh; res.err == nil {
-					_ = res.dev.Disconnect()
-				}
-			}()
-			return
-		}
-		c.mu.Lock()
-		if c.closed {
-			c.mu.Unlock()
-			go func() { _ = dev.Disconnect() }()
-			return
-		}
-		c.device = dev
-		c.connected = true
-		c.mu.Unlock()
-		onState(ConnectionConnected, nil)
-		ticker := time.NewTicker(500 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-c.stopCh:
-				return
-			case <-ticker.C:
-				ok, err := dev.Connected()
-				if err != nil || !ok {
-					c.mu.Lock()
-					wasOpen := !c.closed
-					c.closed = true
-					c.mu.Unlock()
-					if wasOpen {
-						b.mu.Lock()
-						delete(b.conns, id)
-						b.mu.Unlock()
-						onState(ConnectionDisconnected, ErrDisconnected)
-					}
-					return
-				}
-			}
-		}
-	}()
-	stop := func() error {
-		c.stop()
-		return nil
-	}
-	return id, stop, nil
-}
-
-func (c *linuxConn) failConnect(onState func(ConnectionState, error), err error) {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return
-	}
-	c.closed = true
-	c.mu.Unlock()
-	c.b.mu.Lock()
-	delete(c.b.conns, c.id)
-	c.b.mu.Unlock()
-	onState(ConnectionDisconnected, err)
-}
-
-func (b *linuxBackend) discoverServices(conn uint64, done func([]serviceInfo, error)) error {
-	b.mu.Lock()
-	c := b.conns[conn]
-	b.mu.Unlock()
-	if c == nil {
-		done(nil, ErrClosed)
-		return nil
-	}
-	c.mu.Lock()
-	dev := c.device
-	connected := c.connected && !c.closed
-	c.mu.Unlock()
-	if !connected {
-		done(nil, ErrClosed)
-		return nil
-	}
-	go func() {
-		svcs, err := dev.DiscoverServices(nil)
-		if err != nil {
-			done(nil, mapBackendErr(err))
-			return
-		}
-		objects, _ := c.managedObjects()
-		paths := collectObjectPaths(objects, string(c.devPath)+"/service", "org.bluez.GattService1")
-		c.mu.Lock()
-		out := make([]serviceInfo, 0, len(svcs))
-		for i, svc := range svcs {
-			uuid := convertUUID(svc.UUID())
-			var path dbus.ObjectPath
-			if i < len(paths) {
-				if pu, ok := objectUUID(objects, paths[i], "org.bluez.GattService1"); ok && pu == uuid {
-					path = paths[i]
-				}
-			}
-			if path == "" {
-				for _, p := range paths {
-					if pu, ok := objectUUID(objects, p, "org.bluez.GattService1"); ok && pu == uuid {
-						path = p
-						break
-					}
-				}
-			}
-			primary := true
-			if props, ok := objects[path]["org.bluez.GattService1"]; ok {
-				if p, ok := props["Primary"].Value().(bool); ok {
-					primary = p
-				}
-			}
-			handle := b.nextHandle.Add(1)
-			c.services[handle] = svc
-			c.servicePaths[handle] = path
-			out = append(out, serviceInfo{UUID: uuid, Primary: primary, handle: handle})
-		}
-		c.mu.Unlock()
-		done(out, nil)
-	}()
-	return nil
-}
-
-func (b *linuxBackend) discoverCharacteristics(conn, service uint64, done func([]characteristicInfo, error)) error {
-	b.mu.Lock()
-	c := b.conns[conn]
-	b.mu.Unlock()
-	if c == nil {
-		done(nil, ErrClosed)
-		return nil
-	}
-	svc, servicePath, ok := c.lookupService(service)
-	if !ok {
-		done(nil, ErrNotFound)
-		return nil
-	}
-	c.mu.Lock()
-	svcUUID := convertUUID(svc.UUID())
-	connected := c.connected && !c.closed
-	c.mu.Unlock()
-	if !connected {
-		done(nil, ErrClosed)
-		return nil
-	}
-	go func() {
-		chars, err := svc.DiscoverCharacteristics(nil)
-		if err != nil {
-			done(nil, mapBackendErr(err))
-			return
-		}
-		objects, _ := c.managedObjects()
-		paths := collectObjectPaths(objects, string(servicePath)+"/char", "org.bluez.GattCharacteristic1")
-		out := make([]characteristicInfo, 0, len(chars))
-		for i, ch := range chars {
-			uuid := convertUUID(ch.UUID())
-			var path dbus.ObjectPath
-			if i < len(paths) {
-				if pu, ok := objectUUID(objects, paths[i], "org.bluez.GattCharacteristic1"); ok && pu == uuid {
-					path = paths[i]
-				}
-			}
-			if path == "" {
-				for _, p := range paths {
-					if pu, ok := objectUUID(objects, p, "org.bluez.GattCharacteristic1"); ok && pu == uuid {
-						path = p
-						break
-					}
-				}
-			}
-			props, _ := parsePropertiesFlags(objects[path]["org.bluez.GattCharacteristic1"])
-			ptr := ch
-			handle := b.nextHandle.Add(1)
-			c.mu.Lock()
-			c.chars[handle] = &linuxChar{
-				device:      &ptr,
-				uuid:        uuid,
-				serviceUUID: svcUUID,
-				properties:  props,
-				path:        path,
-			}
-			c.mu.Unlock()
-			if mtu, err := ptr.GetMTU(); err == nil && int(mtu) > 3 {
-				c.mu.Lock()
-				if int(mtu)-3 > c.maxWrite {
-					c.maxWrite = int(mtu) - 3
-				}
-				c.mu.Unlock()
-			}
-			out = append(out, characteristicInfo{
-				UUID:        uuid,
-				ServiceUUID: svcUUID,
-				Properties:  props,
-				handle:      handle,
-			})
-		}
-		done(out, nil)
-	}()
-	return nil
-}
-
-func (b *linuxBackend) read(conn, characteristic uint64, done func([]byte, error)) error {
-	c := b.connLookup(conn)
-	if c == nil {
-		done(nil, ErrClosed)
-		return nil
-	}
-	ch, ok := c.lookupChar(characteristic)
-	if !ok || ch.device == nil {
-		done(nil, ErrNotFound)
-		return nil
-	}
-	go func() {
-		size := 512
-		for {
-			buf := make([]byte, size)
-			n, err := ch.device.Read(buf)
-			if errors.Is(err, io.ErrShortBuffer) && size < 1<<20 {
-				size *= 2
-				continue
-			}
-			if err != nil {
-				done(nil, mapBackendErr(err))
-				return
-			}
-			done(bytes.Clone(buf[:n]), nil)
-			return
-		}
-	}()
-	return nil
-}
-
-func (b *linuxBackend) write(conn, characteristic uint64, data []byte, withoutResponse bool, done func(error)) error {
-	c := b.connLookup(conn)
-	if c == nil {
-		done(ErrClosed)
-		return nil
-	}
-	ch, ok := c.lookupChar(characteristic)
-	if !ok || ch.device == nil {
-		done(ErrNotFound)
-		return nil
-	}
-	payload := bytes.Clone(data)
-	go func() {
-		var err error
-		if withoutResponse {
-			_, err = ch.device.WriteWithoutResponse(payload)
-		} else {
-			_, err = ch.device.Write(payload)
-		}
-		done(mapBackendErr(err))
-	}()
-	return nil
-}
-
-func (b *linuxBackend) maxWriteLength(conn uint64) int {
-	c := b.connLookup(conn)
-	if c == nil {
-		return 0
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.maxWrite <= 0 {
-		return 20
-	}
-	return c.maxWrite
-}
-
-func (b *linuxBackend) connLookup(id uint64) *linuxConn {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.conns[id]
-}
-
-type linuxSub struct {
-	mu        sync.Mutex
-	ch        *bluetooth.DeviceCharacteristic
-	stopping  bool
-	enabled   bool
-	setupDone chan struct{}
-	stopped   atomic.Bool
-}
-
-func (s *linuxSub) stop() {
-	s.stopped.Store(true)
-	s.mu.Lock()
-	if s.stopping {
-		s.mu.Unlock()
-		return
-	}
-	s.stopping = true
-	s.mu.Unlock()
-	<-s.setupDone
-	s.mu.Lock()
-	enabled := s.enabled
-	s.mu.Unlock()
-	if enabled {
-		_ = s.ch.EnableNotifications(nil)
-	}
-}
-
-func (b *linuxBackend) subscribe(conn, characteristic uint64, onValue func([]byte), onEnded func(error)) (func() error, error) {
-	c := b.connLookup(conn)
-	if c == nil {
-		return nil, ErrClosed
-	}
-	ch, ok := c.lookupChar(characteristic)
-	if !ok || ch.device == nil {
-		return nil, ErrNotFound
-	}
-	sub := &linuxSub{
-		ch:        ch.device,
-		setupDone: make(chan struct{}),
-	}
-	go func() {
-		err := sub.ch.EnableNotifications(func(buf []byte) {
-			if !sub.stopped.Load() {
-				onValue(bytes.Clone(buf))
-			}
-		})
-		sub.mu.Lock()
-		enabled := err == nil
-		sub.enabled = enabled
-		stopping := sub.stopping
-		sub.mu.Unlock()
-		close(sub.setupDone)
-		if err != nil && !stopping {
-			onEnded(mapBackendErr(err))
-		}
-	}()
-	var once sync.Once
-	stop := func() error {
-		once.Do(func() { go sub.stop() })
-		return nil
-	}
-	return stop, nil
-}
-
-// Variant helper for peripheral D-Bus method options.
-func variantUint16(v dbus.Variant, fallback uint16) uint16 {
-	switch n := v.Value().(type) {
-	case uint16:
-		return n
-	case int16:
-		if n >= 0 {
-			return uint16(n)
-		}
-	case uint32:
-		return uint16(n)
-	case int32:
-		if n >= 0 {
-			return uint16(n)
-		}
-	case uint64:
-		return uint16(n)
-	case int64:
-		if n >= 0 {
-			return uint16(n)
-		}
-	}
-	return fallback
+	sortDevices(out)
+	return out, nil
 }

@@ -65,11 +65,11 @@ A catalog message with the same key, such as `NSCameraUsageDescription`, transla
 
 Under `nsgo dev`, macOS asks on behalf of your terminal; build the app to test its own permissions.
 
-## Bluetooth on Linux
+## Bluetooth
 
-The experimental `github.com/nsgo-dev/nsgo/ble` package uses BlueZ on Linux. Check `ble.Supported(cx)` for an adapter and read `ble.State(cx)` to track its radio state. Other targets return `ble.ErrUnsupported` for Bluetooth operations. Scanning, connecting, advertising and serving check `core.AccessBluetooth` and request `core.PermissionBluetooth`. Handle both an immediate error and later errors from the callback.
+The experimental `github.com/nsgo-dev/nsgo/ble` package uses BlueZ on Linux and WinRT/Win32 on Windows. Check `ble.Supported(cx)` for an adapter and read `ble.State(cx)` to track its radio state. Other targets return `ble.ErrUnsupported` for Bluetooth operations. Scanning, connecting, advertising and serving check `core.AccessBluetooth` and request `core.PermissionBluetooth`. Handle both an immediate error and later errors from the callback. See [Bluetooth](bluetooth.md) for the full API.
 
-Use `ble.StartScan` for Low Energy or set `ScanOptions.Transport` to `ble.TransportClassic` for Classic Bluetooth. A second scan returns `ble.ErrBusy`. Stop the first with `Scan.Stop` or replace it with `ble.ReplaceScan`. Pass the result's opaque `DeviceID` to `ble.Connect` and set `ConnectionOptions.Transport` to the result's transport. Classic supports discovery and connection only.
+Use `ble.StartScan` for Low Energy or set `ScanOptions.Transport` to `ble.TransportClassic` for Classic Bluetooth. Starting another scan replaces the active one; stop it with `Scan.Stop`. Pass the result's opaque `DeviceID` to `ble.Connect` and set `ConnectionOptions.Transport` to the result's transport. `Connect` saves the device once the connection succeeds; `ble.Disconnect` disconnects it and `ble.Forget` removes it from the system. Classic supports discovery and connection only.
 
 For Low Energy, discover services and characteristics on the connection, then read, write or subscribe. Check `Connection.MaxWriteLength` before writing. Oversized writes return `ble.ErrPayloadTooLarge`. To act as a peripheral, register local characteristics with `ble.StartServer` and advertise with `ble.StartAdvertising`. Wait for the server's ready callback before calling `LocalCharacteristic.Notify`.
 

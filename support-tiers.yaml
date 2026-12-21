@@ -663,14 +663,16 @@ features:
     ci_workflows:
       - .github/workflows/check.yml
       - .github/workflows/test.yml
-    ci_gate: Vet the public API across targets and run the backend tests on Linux without a physical adapter.
-    test_gate: Headless scope, permission, discovery, GATT, advertising and server tests plus Linux BlueZ data conversion tests.
-    perf_gate: Hardware discovery and connection latencies have no release-blocking budget.
-    compat_gate: The experimental ble package returns ErrUnsupported on targets without a backend.
+    ci_gate: Cross-vetted across all targets in check.yml and verified by headless unit tests in test.yml; Bluetooth adapter hardware, power-cycle and device-connection checks never block core releases.
+    test_gate: Headless unit tests cover UUID parsing, permissions and access, adapter state and power, known devices and change notifications, scan filtering and replacement for single and combined scans, connection state, GATT reads/writes/subscriptions, advertising, GATT server and lifecycle; Linux hardware checks skip without an adapter.
+    perf_gate: No release-blocking performance budget until ble stabilizes; backend work stays off the engine goroutine and callbacks run on it.
+    compat_gate: "ble is experimental in api-stability.yaml (Experimental: doc marker), implemented on Linux and returning ErrUnsupported on other targets."
     docs:
+      - ARCHITECTURE.md
       - docs/architecture/bluetooth.md
-      - docs/public/en/permissions.md
-    notes: Bluetooth Low Energy central and peripheral roles and Classic discovery and connection on Linux.
+      - docs/architecture/support-tiers.md
+      - docs/public/en/bluetooth.md
+    notes: Experimental Bluetooth Low Energy central/peripheral, Classic discovery/connection and adapter power control on Linux (BlueZ).
 
   screen_capture:
     tier: experimental

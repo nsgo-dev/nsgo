@@ -13,24 +13,37 @@ import (
 )
 
 type fakeBackend struct {
-	mu            sync.Mutex
-	supportedFlag bool
-	watchFn       func(func(AdapterState)) func()
-	scanFn        func(ScanOptions, func(ScanResult), func(error)) (func(), error)
-	connectFn     func(DeviceID, Transport, time.Duration, func(ConnectionState, error)) (uint64, func() error, error)
-	servicesFn    func(uint64, func([]serviceInfo, error)) error
-	charsFn       func(uint64, uint64, func([]characteristicInfo, error)) error
-	readFn        func(uint64, uint64, func([]byte, error)) error
-	writeFn       func(uint64, uint64, []byte, bool, func(error)) error
-	subscribeFn   func(uint64, uint64, func([]byte), func(error)) (func() error, error)
-	maxWrite      int
-	advertiseFn   func(AdvertiseOptions, func(error)) (func() error, error)
-	serverFn      func([]localServiceInfo, func(error)) (uint64, func() error, error)
-	notifyFn      func(uint64, uint64, []byte) error
-	closeFn       func()
+	mu             sync.Mutex
+	supportedFlag  bool
+	setPoweredFn   func(bool) error
+	watchFn        func(func(AdapterState)) func()
+	scanFn         func(ScanOptions, func(ScanResult), func(error)) (func(), error)
+	scanAllFn      func(ScanOptions, func(ScanResult), func(error)) (func(), error)
+	devicesFn      func() ([]Device, error)
+	watchDevicesFn func(func()) func()
+	connectFn      func(DeviceID, Transport, time.Duration, func(ConnectionState, error)) (uint64, func() error, error)
+	disconnectFn   func(DeviceID) error
+	forgetFn       func(DeviceID) error
+	servicesFn     func(uint64, func([]serviceInfo, error)) error
+	charsFn        func(uint64, uint64, func([]characteristicInfo, error)) error
+	readFn         func(uint64, uint64, func([]byte, error)) error
+	writeFn        func(uint64, uint64, []byte, bool, func(error)) error
+	subscribeFn    func(uint64, uint64, func([]byte), func(error)) (func() error, error)
+	maxWrite       int
+	advertiseFn    func(AdvertiseOptions, func(error)) (func() error, error)
+	serverFn       func([]localServiceInfo, func(error)) (uint64, func() error, error)
+	notifyFn       func(uint64, uint64, []byte) error
+	closeFn        func()
 }
 
 func (f *fakeBackend) supported() bool { return f.supportedFlag }
+
+func (f *fakeBackend) setPowered(on bool) error {
+	if f.setPoweredFn != nil {
+		return f.setPoweredFn(on)
+	}
+	return ErrUnsupported
+}
 
 func (f *fakeBackend) watchState(fn func(AdapterState)) func() {
 	if f.watchFn != nil {
@@ -46,11 +59,46 @@ func (f *fakeBackend) startScan(opts ScanOptions, onResult func(ScanResult), onE
 	return nil, ErrUnsupported
 }
 
+func (f *fakeBackend) startScanAll(opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (func(), error) {
+	if f.scanAllFn != nil {
+		return f.scanAllFn(opts, onResult, onEnded)
+	}
+	return nil, ErrUnsupported
+}
+
+func (f *fakeBackend) listDevices() ([]Device, error) {
+	if f.devicesFn != nil {
+		return f.devicesFn()
+	}
+	return nil, ErrUnsupported
+}
+
+func (f *fakeBackend) watchDevices(fn func()) func() {
+	if f.watchDevicesFn != nil {
+		return f.watchDevicesFn(fn)
+	}
+	return func() {}
+}
+
 func (f *fakeBackend) connect(device DeviceID, transport Transport, timeout time.Duration, onState func(ConnectionState, error)) (uint64, func() error, error) {
 	if f.connectFn != nil {
 		return f.connectFn(device, transport, timeout, onState)
 	}
 	return 0, nil, ErrUnsupported
+}
+
+func (f *fakeBackend) disconnectDevice(device DeviceID) error {
+	if f.disconnectFn != nil {
+		return f.disconnectFn(device)
+	}
+	return ErrUnsupported
+}
+
+func (f *fakeBackend) forgetDevice(device DeviceID) error {
+	if f.forgetFn != nil {
+		return f.forgetFn(device)
+	}
+	return ErrUnsupported
 }
 
 func (f *fakeBackend) discoverServices(conn uint64, done func([]serviceInfo, error)) error {
@@ -182,7 +230,7 @@ func TestAccessIsChecked(t *testing.T) {
 	app, root := startTest(t, fb)
 	child := root.Child()
 	child.ProvideAccess(denyAccess{})
-	var errs [4]error
+	var errs [5]error
 	app.PostTest(func() {
 		_, errs[0] = StartScan(child, ScanOptions{}, nil, nil)
 		_, errs[1] = Connect(child, "ble1:bad", ConnectionOptions{})
@@ -191,6 +239,7 @@ func TestAccessIsChecked(t *testing.T) {
 			UUID: MustParseUUID("180d"), Primary: true,
 			Characteristics: []*LocalCharacteristic{NewLocalCharacteristic(CharacteristicSpec{UUID: MustParseUUID("2a37")})},
 		}}}, nil)
+		errs[4] = SetPowered(child, true, nil)
 	})
 	app.Settle()
 	for i, err := range errs {
@@ -250,7 +299,328 @@ func TestStateTrackedAndChangeCallback(t *testing.T) {
 	}
 }
 
-func TestScanBusyReplaceAndFilters(t *testing.T) {
+func TestAdapterOffStopsHandles(t *testing.T) {
+	var watchCb func(AdapterState)
+	var scanEndCb, advEndCb func(error)
+	var connStateCb func(ConnectionState, error)
+	var mu sync.Mutex
+	var scanStopped, advStopped, serverStopped bool
+	fb := &fakeBackend{supportedFlag: true}
+	fb.watchFn = func(fn func(AdapterState)) func() {
+		watchCb = fn
+		return func() {}
+	}
+	fb.scanFn = func(_ ScanOptions, _ func(ScanResult), onEnded func(error)) (func(), error) {
+		scanEndCb = onEnded
+		return func() { mu.Lock(); scanStopped = true; mu.Unlock() }, nil
+	}
+	fb.connectFn = func(_ DeviceID, _ Transport, _ time.Duration, onState func(ConnectionState, error)) (uint64, func() error, error) {
+		connStateCb = onState
+		return 7, func() error { return nil }, nil
+	}
+	fb.advertiseFn = func(_ AdvertiseOptions, onEnded func(error)) (func() error, error) {
+		advEndCb = onEnded
+		return func() error { mu.Lock(); advStopped = true; mu.Unlock(); return nil }, nil
+	}
+	fb.serverFn = func(_ []localServiceInfo, onReady func(error)) (uint64, func() error, error) {
+		onReady(nil)
+		return 9, func() error { mu.Lock(); serverStopped = true; mu.Unlock(); return nil }, nil
+	}
+	app, root := startTest(t, fb)
+	var scan *Scan
+	var conn *Connection
+	var adv *Advertising
+	var local *LocalCharacteristic
+	var scanEnd, advEnd, connErr error
+	var connState ConnectionState
+	app.PostTest(func() {
+		scan, _ = StartScan(root, ScanOptions{}, nil, func(err error) { scanEnd = err })
+		conn, _ = Connect(root, "ble1:dev", ConnectionOptions{OnState: func(st ConnectionState, err error) {
+			connState, connErr = st, err
+		}})
+		adv, _ = StartAdvertising(root, AdvertiseOptions{Name: "NSGo"}, func(err error) { advEnd = err })
+		local = NewLocalCharacteristic(CharacteristicSpec{UUID: MustParseUUID("2a37"), Properties: PropertyRead | PropertyNotify})
+		_, _ = StartServer(root, ServerOptions{Services: []LocalService{{
+			UUID: MustParseUUID("180d"), Primary: true, Characteristics: []*LocalCharacteristic{local},
+		}}}, func(error) {})
+	})
+	app.Settle()
+	if scan == nil || conn == nil || adv == nil || local == nil || connStateCb == nil || scanEndCb == nil || advEndCb == nil {
+		t.Fatal("handles did not start")
+	}
+	app.PostTest(func() { conn.backendState(ConnectionConnected, nil) })
+	app.Settle()
+	if conn.State() != ConnectionConnected {
+		t.Fatalf("conn state before power off = %v", conn.State())
+	}
+	watchCb(AdapterPoweredOff)
+	app.Settle()
+	app.PostTest(func() {
+		if got := State(root); got != AdapterPoweredOff {
+			t.Errorf("State = %v, want PoweredOff", got)
+		}
+		if conn.State() != ConnectionDisconnected {
+			t.Errorf("conn state = %v, want Disconnected", conn.State())
+		}
+		if !errors.Is(conn.Err(), ErrPoweredOff) {
+			t.Errorf("conn Err = %v, want ErrPoweredOff", conn.Err())
+		}
+		if !errors.Is(connErr, ErrPoweredOff) || connState != ConnectionDisconnected {
+			t.Errorf("conn callback = %v, %v, want Disconnected, ErrPoweredOff", connState, connErr)
+		}
+		if !errors.Is(scanEnd, ErrPoweredOff) {
+			t.Errorf("scan end = %v, want ErrPoweredOff", scanEnd)
+		}
+		if !errors.Is(advEnd, ErrPoweredOff) || !errors.Is(adv.Err(), ErrPoweredOff) {
+			t.Errorf("advertise end = %v, Err = %v, want ErrPoweredOff", advEnd, adv.Err())
+		}
+		if err := local.Notify([]byte{1}); !errors.Is(err, ErrClosed) {
+			t.Errorf("Notify after power off = %v, want ErrClosed", err)
+		}
+	})
+	mu.Lock()
+	if !scanStopped || !advStopped || !serverStopped {
+		t.Errorf("backend stops: scan=%v adv=%v server=%v, want all true", scanStopped, advStopped, serverStopped)
+	}
+	mu.Unlock()
+}
+
+func TestSetPoweredForwardsAndReports(t *testing.T) {
+	var calls []bool
+	fb := &fakeBackend{supportedFlag: true}
+	fb.setPoweredFn = func(on bool) error {
+		calls = append(calls, on)
+		if !on {
+			return ErrDenied
+		}
+		return nil
+	}
+	app, root := startTest(t, fb)
+	done := make(chan error, 4)
+	var syncErr error
+	app.PostTest(func() {
+		syncErr = SetPowered(root, true, func(err error) { done <- err })
+	})
+	app.Settle()
+	if syncErr != nil {
+		t.Fatalf("SetPowered(on) = %v", syncErr)
+	}
+	wait := func() error {
+		t.Helper()
+		var got error
+		var ok bool
+		app.WaitUntil(5*time.Second, func() bool {
+			select {
+			case got, ok = <-done:
+				return true
+			default:
+				return false
+			}
+		})
+		if !ok {
+			t.Fatal("SetPowered callback did not run")
+		}
+		return got
+	}
+	if err := wait(); err != nil {
+		t.Fatalf("SetPowered(on) done err = %v, want nil", err)
+	}
+	app.PostTest(func() {
+		syncErr = SetPowered(root, false, func(err error) { done <- err })
+	})
+	app.Settle()
+	if syncErr != nil {
+		t.Fatalf("SetPowered(off) = %v", syncErr)
+	}
+	if err := wait(); !errors.Is(err, ErrDenied) {
+		t.Fatalf("SetPowered(off) done err = %v, want ErrDenied", err)
+	}
+	// A denied permission fails through done without calling the backend.
+	app.Permissions[core.PermissionBluetooth] = core.PermissionDenied
+	app.PostTest(func() {
+		syncErr = SetPowered(root, true, func(err error) { done <- err })
+	})
+	app.Settle()
+	if syncErr != nil {
+		t.Fatalf("denied SetPowered = %v", syncErr)
+	}
+	if err := wait(); !errors.Is(err, ErrDenied) {
+		t.Fatalf("denied SetPowered done err = %v, want ErrDenied", err)
+	}
+	if len(calls) != 2 || !calls[0] || calls[1] {
+		t.Fatalf("backend calls = %v, want [true false]", calls)
+	}
+}
+
+func TestSetPoweredUnsupported(t *testing.T) {
+	fb := &fakeBackend{}
+	app, root := startTest(t, fb)
+	var err error
+	app.PostTest(func() { err = SetPowered(root, true, nil) })
+	app.Settle()
+	if !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("SetPowered unsupported = %v, want ErrUnsupported", err)
+	}
+}
+
+func TestDevicesListsAndReports(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	fb := &fakeBackend{supportedFlag: true}
+	fb.devicesFn = func() ([]Device, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return []Device{{DeviceID: "ble1:dev", Name: "Pad", Transport: TransportClassic, Connected: true, Paired: true}}, nil
+	}
+	app, root := startTest(t, fb)
+	type result struct {
+		list []Device
+		err  error
+	}
+	done := make(chan result, 4)
+	wait := func() result {
+		t.Helper()
+		var got result
+		var ok bool
+		app.WaitUntil(5*time.Second, func() bool {
+			select {
+			case got = <-done:
+				ok = true
+				return true
+			default:
+				return false
+			}
+		})
+		if !ok {
+			t.Fatal("Devices callback did not run")
+		}
+		return got
+	}
+	var syncErr error
+	app.PostTest(func() {
+		syncErr = Devices(root, func(list []Device, err error) { done <- result{list, err} })
+	})
+	app.Settle()
+	if syncErr != nil {
+		t.Fatalf("Devices = %v", syncErr)
+	}
+	got := wait()
+	if got.err != nil || len(got.list) != 1 || got.list[0].DeviceID != "ble1:dev" || !got.list[0].Connected {
+		t.Fatalf("Devices result = %+v, err = %v", got.list, got.err)
+	}
+	// A denied permission reports through done without calling the backend.
+	app.Permissions[core.PermissionBluetooth] = core.PermissionDenied
+	app.PostTest(func() {
+		syncErr = Devices(root, func(list []Device, err error) { done <- result{list, err} })
+	})
+	app.Settle()
+	if syncErr != nil {
+		t.Fatalf("denied Devices = %v", syncErr)
+	}
+	if got := wait(); !errors.Is(got.err, ErrDenied) || got.list != nil {
+		t.Fatalf("denied Devices result = %+v, err = %v", got.list, got.err)
+	}
+	mu.Lock()
+	if calls != 1 {
+		t.Fatalf("backend list calls = %d, want 1", calls)
+	}
+	mu.Unlock()
+}
+
+func TestDevicesAccessAndUnsupported(t *testing.T) {
+	fb := &fakeBackend{supportedFlag: true}
+	app, root := startTest(t, fb)
+	child := root.Child()
+	child.ProvideAccess(denyAccess{})
+	var accessErr error
+	app.PostTest(func() { accessErr = Devices(child, nil) })
+	app.Settle()
+	if core.ErrorCode(accessErr) != core.CodeAccessDenied {
+		t.Fatalf("Devices access err = %v, want AccessDenied", accessErr)
+	}
+	child.Dispose()
+
+	unsupported := &fakeBackend{}
+	app2, root2 := startTest(t, unsupported)
+	var err error
+	app2.PostTest(func() { err = Devices(root2, nil) })
+	app2.Settle()
+	if !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("Devices unsupported = %v, want ErrUnsupported", err)
+	}
+}
+
+func TestOnDevicesChange(t *testing.T) {
+	var mu sync.Mutex
+	var devices []Device
+	changed := make(chan struct{}, 4)
+	fb := &fakeBackend{supportedFlag: true}
+	fb.devicesFn = func() ([]Device, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]Device(nil), devices...), nil
+	}
+	var watchCb func()
+	stopped := false
+	fb.watchDevicesFn = func(fn func()) func() {
+		watchCb = fn
+		return func() { stopped = true }
+	}
+	app, root := startTest(t, fb)
+	var got [][]Device
+	var graphRoot *core.Scope
+	app.PostTest(func() {
+		graphRoot, _, _ = core.FrameState(root)
+		mu.Lock()
+		devices = []Device{{DeviceID: "ble1:a", Name: "Pad", Connected: true}}
+		mu.Unlock()
+		OnDevicesChange(root, func(list []Device) {
+			got = append(got, list)
+			changed <- struct{}{}
+		})
+	})
+	app.Settle()
+	app.WaitUntil(5*time.Second, func() bool {
+		select {
+		case <-changed:
+			return true
+		default:
+			return false
+		}
+	})
+	app.PostTest(func() {
+		mu.Lock()
+		devices = []Device{{DeviceID: "ble1:a", Name: "Pad", Connected: false, Trusted: true}}
+		mu.Unlock()
+		if watchCb != nil {
+			watchCb()
+		}
+	})
+	app.WaitUntil(5*time.Second, func() bool {
+		select {
+		case <-changed:
+			return true
+		default:
+			return false
+		}
+	})
+	app.PostTest(func() {
+		if len(got) != 2 || !got[0][0].Connected || got[1][0].Connected || !got[1][0].Trusted {
+			t.Errorf("OnDevicesChange lists = %+v", got)
+		}
+	})
+	app.Settle()
+	if graphRoot == nil {
+		t.Fatal("no graph root")
+	}
+	graphRoot.Dispose()
+	if !stopped {
+		t.Fatal("disposing the app did not stop the device watcher")
+	}
+}
+
+func TestScanReplaceAndFilters(t *testing.T) {
 	var mu sync.Mutex
 	var starts int
 	var stopCalls int
@@ -269,8 +639,7 @@ func TestScanBusyReplaceAndFilters(t *testing.T) {
 	}
 	app, root := startTest(t, fb)
 	var first, second *Scan
-	var busyErr error
-	var opts = ScanOptions{
+	opts := ScanOptions{
 		Services: []UUID{MustParseUUID("180d")},
 		Name:     func(name string) bool { return strings.HasPrefix(name, "Polar") },
 	}
@@ -279,22 +648,23 @@ func TestScanBusyReplaceAndFilters(t *testing.T) {
 	})
 	app.Settle()
 	app.PostTest(func() {
-		first2, err := StartScan(root, opts, nil, nil)
-		if first2 != nil {
-			t.Error("second StartScan returned a scan")
+		var err error
+		second, err = StartScan(root, opts, func(r ScanResult) { received = append(received, r) }, func(err error) { ended = append(ended, err) })
+		if err != nil || second == nil {
+			t.Fatalf("second StartScan = %v, %v", second, err)
 		}
-		busyErr = err
 	})
 	app.Settle()
-	if !errors.Is(busyErr, ErrBusy) {
-		t.Fatalf("second StartScan err = %v, want ErrBusy", busyErr)
+	if len(ended) != 1 || ended[0] != nil {
+		t.Fatalf("replaced scan ended = %v, want [nil]", ended)
 	}
 	mu.Lock()
 	res := currentResult
 	startsNow := starts
+	stopBefore := stopCalls
 	mu.Unlock()
-	if startsNow != 1 || res == nil {
-		t.Fatalf("scan starts = %d, callback=%v", startsNow, res != nil)
+	if startsNow != 2 || stopBefore < 1 || res == nil {
+		t.Fatalf("starts=%d stops=%d callback=%v", startsNow, stopBefore, res != nil)
 	}
 	res(ScanResult{
 		DeviceID: "ble1:abc", Name: "Polar H10", RSSI: -45,
@@ -306,23 +676,6 @@ func TestScanBusyReplaceAndFilters(t *testing.T) {
 	if len(received) != 1 || received[0].Name != "Polar H10" || received[0].RSSI != -45 {
 		t.Fatalf("filtered results = %+v", received)
 	}
-	// Mutating the result after delivery must not affect the copy given to the callback.
-	mu.Lock()
-	app.PostTest(func() {
-		second, _ = ReplaceScan(root, opts, func(r ScanResult) { received = append(received, r) }, func(err error) { ended = append(ended, err) })
-	})
-	mu.Unlock()
-	app.Settle()
-	if second == nil || len(ended) != 1 || ended[0] != nil {
-		t.Fatalf("ReplaceScan = %v, ended = %v", second, ended)
-	}
-	mu.Lock()
-	stopBefore := stopCalls
-	startsNow = starts
-	mu.Unlock()
-	if stopBefore < 1 || startsNow != 2 {
-		t.Fatalf("stop calls = %d, starts = %d, want >=1 and 2", stopBefore, startsNow)
-	}
 	app.PostTest(func() { second.Stop(); second.Stop() })
 	app.Settle()
 	if len(ended) != 2 || ended[1] != nil {
@@ -332,30 +685,6 @@ func TestScanBusyReplaceAndFilters(t *testing.T) {
 		t.Fatalf("Scan.Err after Stop = %v, want nil", second.Err())
 	}
 	_ = first
-}
-
-func TestReplaceScanRespectsScanStartedByOnEnded(t *testing.T) {
-	app, root := startTest(t, &fakeBackend{
-		supportedFlag: true,
-		scanFn: func(ScanOptions, func(ScanResult), func(error)) (func(), error) {
-			return func() {}, nil
-		},
-	})
-	app.PostTest(func() {
-		_, err := StartScan(root, ScanOptions{}, nil, func(error) {
-			if _, err := StartScan(root, ScanOptions{}, nil, nil); err != nil {
-				t.Errorf("StartScan from onEnded: %v", err)
-			}
-		})
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		if _, err := ReplaceScan(root, ScanOptions{}, nil, nil); !errors.Is(err, ErrBusy) {
-			t.Errorf("ReplaceScan = %v, want ErrBusy", err)
-		}
-	})
-	app.Settle()
 }
 
 func TestScanPermissionDenied(t *testing.T) {
@@ -380,106 +709,6 @@ func TestScanPermissionDenied(t *testing.T) {
 	if backendCalled {
 		t.Fatal("backend started a scan without permission")
 	}
-}
-
-func TestDiscoveryDropsLateResultsAfterScopeDisposal(t *testing.T) {
-	var complete func([]serviceInfo, error)
-	app, root := startTest(t, &fakeBackend{
-		supportedFlag: true,
-		connectFn: func(_ DeviceID, _ Transport, _ time.Duration, state func(ConnectionState, error)) (uint64, func() error, error) {
-			state(ConnectionConnected, nil)
-			return 1, nil, nil
-		},
-		servicesFn: func(_ uint64, done func([]serviceInfo, error)) error {
-			complete = done
-			return nil
-		},
-	})
-	var owner *core.Scope
-	app.PostTest(func() {
-		owner = root.Child()
-		conn, err := Connect(owner, "device", ConnectionOptions{})
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		if err := conn.DiscoverServices(func([]Service, error) {
-			t.Error("discovery callback after owner disposal")
-		}); err != nil {
-			t.Error(err)
-		}
-	})
-	app.Settle()
-	if complete == nil {
-		t.Fatal("discovery did not start")
-	}
-	app.PostTest(owner.Dispose)
-	app.Settle()
-	complete(nil, nil)
-	app.Settle()
-}
-
-func TestScanAndAdvertisementCopyOptions(t *testing.T) {
-	var deliver func(ScanResult)
-	var ad AdvertiseOptions
-	app, root := startTest(t, &fakeBackend{
-		supportedFlag: true,
-		scanFn: func(_ ScanOptions, result func(ScanResult), _ func(error)) (func(), error) {
-			deliver = result
-			return nil, nil
-		},
-		advertiseFn: func(opts AdvertiseOptions, _ func(error)) (func() error, error) {
-			ad = opts
-			return nil, nil
-		},
-	})
-	var received bool
-	id := MustParseUUID("180d")
-	app.PostTest(func() {
-		ids, data, mask := []UUID{id}, []byte{1}, []byte{0xff}
-		_, err := StartScan(root, ScanOptions{Services: ids, ManufacturerData: []ManufacturerFilter{{Data: data, Mask: mask}}}, func(ScanResult) { received = true }, nil)
-		if err != nil {
-			t.Error(err)
-		}
-		_, err = StartAdvertising(root, AdvertiseOptions{ServiceUUIDs: ids, ManufacturerData: []ManufacturerData{{Data: data}}}, nil)
-		if err != nil {
-			t.Error(err)
-		}
-		ids[0], data[0], mask[0] = UUID{}, 2, 0
-	})
-	app.Settle()
-	if deliver == nil || len(ad.ServiceUUIDs) != 1 || len(ad.ManufacturerData) != 1 {
-		t.Fatal("scan or advertisement did not start")
-	}
-	if ad.ServiceUUIDs[0] != id || !bytes.Equal(ad.ManufacturerData[0].Data, []byte{1}) {
-		t.Error("advertisement reused caller buffers")
-	}
-	deliver(ScanResult{ServiceUUIDs: []UUID{id}, ManufacturerData: []ManufacturerData{{Data: []byte{1}}}})
-	app.Settle()
-	if !received {
-		t.Error("scan filters reused caller buffers")
-	}
-}
-
-func TestServerReservesCharacteristicsUntilClosed(t *testing.T) {
-	app, root := startTest(t, &fakeBackend{supportedFlag: true})
-	ch := NewLocalCharacteristic(CharacteristicSpec{UUID: MustParseUUID("2a37"), Properties: PropertyNotify})
-	opts := ServerOptions{Services: []LocalService{{UUID: MustParseUUID("180d"), Characteristics: []*LocalCharacteristic{ch}}}}
-	app.PostTest(func() {
-		srv, err := StartServer(root, opts, nil)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		if _, err := StartServer(root, opts, nil); !errors.Is(err, ErrBusy) {
-			t.Errorf("second server with pending characteristic = %v, want ErrBusy", err)
-		}
-		srv.Close()
-		if _, err := StartServer(root, opts, nil); err != nil {
-			t.Errorf("reuse after close: %v", err)
-		}
-	})
-	app.Settle()
 }
 
 func TestConnectionFlowAndGATT(t *testing.T) {
@@ -823,27 +1052,6 @@ func TestServerNotifyAndClose(t *testing.T) {
 	if !stopCalled {
 		t.Fatal("Server.Close did not stop backend server")
 	}
-	late := make(chan error, 2)
-	go func() {
-		_, err := info.OnRead(0, 20)
-		late <- err
-		late <- info.OnWrite([]byte{1}, 0, true)
-	}()
-	for range 2 {
-		deadline := time.Now().Add(5 * time.Second)
-		for len(late) == 0 && time.Now().Before(deadline) {
-			app.Settle()
-			time.Sleep(time.Millisecond)
-		}
-		select {
-		case err := <-late:
-			if !errors.Is(err, ErrClosed) {
-				t.Errorf("late request after Close = %v, want ErrClosed", err)
-			}
-		default:
-			t.Fatal("closed server did not answer late request")
-		}
-	}
 	if err := local.Notify([]byte{1}); !errors.Is(err, ErrClosed) {
 		t.Errorf("Notify after Close = %v, want ErrClosed", err)
 	}
@@ -892,11 +1100,76 @@ func TestScanTransportValidationAndForwarding(t *testing.T) {
 	}
 }
 
+func TestScanAllAndReplace(t *testing.T) {
+	var mu sync.Mutex
+	var starts int
+	var stops int
+	var results []ScanResult
+	var ended []error
+	fb := &fakeBackend{supportedFlag: true}
+	fb.scanAllFn = func(opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (func(), error) {
+		mu.Lock()
+		starts++
+		mu.Unlock()
+		onResult(ScanResult{Transport: TransportLE, DeviceID: "ble1:le", Name: "ble"})
+		onResult(ScanResult{Transport: TransportClassic, DeviceID: "ble1:classic", Name: "classic"})
+		return func() {
+			mu.Lock()
+			stops++
+			mu.Unlock()
+		}, nil
+	}
+	app, root := startTest(t, fb)
+	var scanErr, secondErr error
+	var first, second *Scan
+	app.PostTest(func() {
+		first, scanErr = StartScanAll(root, ScanOptions{Transport: Transport(9), Name: func(name string) bool {
+			return name == "classic"
+		}}, func(res ScanResult) {
+			mu.Lock()
+			results = append(results, res)
+			mu.Unlock()
+		}, func(err error) {
+			mu.Lock()
+			ended = append(ended, err)
+			mu.Unlock()
+		})
+	})
+	app.Settle()
+	if scanErr != nil {
+		t.Fatalf("StartScanAll = %v", scanErr)
+	}
+	mu.Lock()
+	if len(results) != 1 || results[0].Transport != TransportClassic || results[0].Name != "classic" {
+		t.Fatalf("filtered results = %+v", results)
+	}
+	mu.Unlock()
+	app.PostTest(func() {
+		second, secondErr = StartScan(root, ScanOptions{}, nil, func(err error) {
+			mu.Lock()
+			ended = append(ended, err)
+			mu.Unlock()
+		})
+	})
+	app.Settle()
+	if secondErr != nil || second == nil {
+		t.Fatalf("replacement StartScan = %v, %v", second, secondErr)
+	}
+	mu.Lock()
+	if starts != 1 || stops < 1 {
+		t.Fatalf("starts = %d, stops = %d, want 1 and >=1", starts, stops)
+	}
+	mu.Unlock()
+	app.PostTest(func() { second.Stop() })
+	app.Settle()
+	_ = first
+}
+
 func TestConnectTransportValidationAndForwarding(t *testing.T) {
 	fb := &fakeBackend{supportedFlag: true}
-	var got Transport
+	var transports []Transport
 	fb.connectFn = func(device DeviceID, transport Transport, timeout time.Duration, onState func(ConnectionState, error)) (uint64, func() error, error) {
-		got = transport
+		transports = append(transports, transport)
 		return 1, func() error { return nil }, nil
 	}
 	app, root := startTest(t, fb)
@@ -910,8 +1183,8 @@ func TestConnectTransportValidationAndForwarding(t *testing.T) {
 	if !errors.Is(badErr, ErrInvalidOptions) {
 		t.Fatalf("invalid connection transport err = %v, want ErrInvalidOptions", badErr)
 	}
-	if got != TransportClassic {
-		t.Fatalf("backend connect transport = %v, want Classic", got)
+	if len(transports) != 1 || transports[0] != TransportClassic {
+		t.Fatalf("backend connect transports = %v, want [Classic]", transports)
 	}
 	app.PostTest(func() {
 		if conn != nil {

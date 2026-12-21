@@ -10,15 +10,16 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-type linuxScan struct {
+type linuxClassicScan struct {
 	b       *linuxBackend
+	all     bool
 	done    chan struct{}
 	once    sync.Once
 	mu      sync.Mutex
 	stopped bool
 }
 
-func (s *linuxScan) stop() {
+func (s *linuxClassicScan) stop() {
 	s.once.Do(func() {
 		s.mu.Lock()
 		s.stopped = true
@@ -27,7 +28,7 @@ func (s *linuxScan) stop() {
 	})
 }
 
-func (s *linuxScan) isStopped() bool {
+func (s *linuxClassicScan) isStopped() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.stopped
@@ -40,7 +41,11 @@ func isClassicDevice(props map[string]dbus.Variant) bool {
 	return false
 }
 
-func bluezScanResult(transport Transport, props map[string]dbus.Variant) (ScanResult, bool) {
+func classicScanResult(props map[string]dbus.Variant) (ScanResult, bool) {
+	return linuxScanResult(props, TransportClassic)
+}
+
+func linuxScanResult(props map[string]dbus.Variant, transport Transport) (ScanResult, bool) {
 	mac, ok := props["Address"].Value().(string)
 	if !ok || mac == "" {
 		return ScanResult{}, false
@@ -82,7 +87,7 @@ func bluezScanResult(transport Transport, props map[string]dbus.Variant) (ScanRe
 			}
 		}
 	}
-	connectable := true
+	connectable := transport == TransportClassic
 	connectableKnown := false
 	if v, ok := props["Connectable"].Value().(bool); ok {
 		connectable = v
@@ -100,25 +105,56 @@ func bluezScanResult(transport Transport, props map[string]dbus.Variant) (ScanRe
 	}, true
 }
 
+func hasLEAdvertisingData(props map[string]dbus.Variant) bool {
+	for _, key := range []string{"ManufacturerData", "ServiceData", "AdvertisingFlags"} {
+		v, ok := props[key]
+		if !ok || v.Value() == nil {
+			continue
+		}
+		switch x := v.Value().(type) {
+		case []byte:
+			if len(x) > 0 {
+				return true
+			}
+		case map[uint16]dbus.Variant:
+			if len(x) > 0 {
+				return true
+			}
+		case map[string]dbus.Variant:
+			if len(x) > 0 {
+				return true
+			}
+		default:
+			return true
+		}
+	}
+	return false
+}
+
 func cloneDeviceProps(props map[string]dbus.Variant) map[string]dbus.Variant {
 	out := make(map[string]dbus.Variant, len(props))
 	maps.Copy(out, props)
 	return out
 }
 
-func (b *linuxBackend) startScan(opts ScanOptions, onResult func(ScanResult), onEnded func(error)) (func(), error) {
-	s := &linuxScan{b: b, done: make(chan struct{})}
-	go s.run(opts.Transport, onResult, onEnded)
+func (b *linuxBackend) startClassicScan(onResult func(ScanResult), onEnded func(error)) (func(), error) {
+	s := &linuxClassicScan{b: b, done: make(chan struct{})}
+	go s.run(onResult, onEnded)
 	return s.stop, nil
 }
 
-func (s *linuxScan) run(transport Transport, onResult func(ScanResult), onEnded func(error)) {
-	// BlueZ associates one discovery filter with a bus client. Wait for the previous scan's StopDiscovery before replacing it.
-	s.b.scanMu.Lock()
-	defer s.b.scanMu.Unlock()
-	if s.isStopped() {
+func (b *linuxBackend) startScanAll(_ ScanOptions, onResult func(ScanResult), onEnded func(error)) (func(), error) {
+	s := &linuxClassicScan{b: b, all: true, done: make(chan struct{})}
+	go s.run(onResult, onEnded)
+	return s.stop, nil
+}
+
+func (s *linuxClassicScan) run(onResult func(ScanResult), onEnded func(error)) {
+	if !s.b.scanSlot.acquire(s.done) {
+		onEnded(nil)
 		return
 	}
+	defer s.b.scanSlot.release()
 	info, err := s.b.bluezAdapter()
 	if err != nil {
 		onEnded(err)
@@ -160,8 +196,21 @@ func (s *linuxScan) run(transport Transport, onResult func(ScanResult), onEnded 
 		}
 	}()
 	emit := func(props map[string]dbus.Variant) {
-		if res, ok := bluezScanResult(transport, props); ok {
-			onResult(res)
+		if isClassicDevice(props) {
+			if res, ok := linuxScanResult(props, TransportClassic); ok {
+				onResult(res)
+			}
+			if s.all && hasLEAdvertisingData(props) {
+				if res, ok := linuxScanResult(props, TransportLE); ok {
+					onResult(res)
+				}
+			}
+			return
+		}
+		if s.all {
+			if res, ok := linuxScanResult(props, TransportLE); ok {
+				onResult(res)
+			}
 		}
 	}
 	devices := map[dbus.ObjectPath]map[string]dbus.Variant{}
@@ -177,22 +226,17 @@ func (s *linuxScan) run(transport Transport, onResult func(ScanResult), onEnded 
 				continue
 			}
 			devices[path] = cloneDeviceProps(props)
-			connected, _ := props["Connected"].Value().(bool)
-			if transport == TransportClassic && isClassicDevice(props) || transport == TransportLE && connected && !isClassicDevice(props) {
+			if s.all || isClassicDevice(props) {
 				emit(props)
 			}
 		}
 	}
-	if s.isStopped() {
-		return
-	}
-	bearer := "le"
-	if transport == TransportClassic {
-		bearer = "bredr"
-	}
 	adapter := bus.Object("org.bluez", info.path)
-	if err := adapter.Call("org.bluez.Adapter1.SetDiscoveryFilter", 0,
-		map[string]dbus.Variant{"Transport": dbus.MakeVariant(bearer)}).Err; err != nil {
+	filter := map[string]dbus.Variant{"Transport": dbus.MakeVariant("bredr")}
+	if s.all {
+		filter = map[string]dbus.Variant{"Transport": dbus.MakeVariant("auto")}
+	}
+	if err := adapter.Call("org.bluez.Adapter1.SetDiscoveryFilter", 0, filter).Err; err != nil {
 		onEnded(mapBlueZErr(err))
 		return
 	}
@@ -200,18 +244,15 @@ func (s *linuxScan) run(transport Transport, onResult func(ScanResult), onEnded 
 		onEnded(mapBlueZErr(err))
 		return
 	}
-	defer func() {
-		_ = adapter.Call("org.bluez.Adapter1.StopDiscovery", 0).Err
-	}()
+	defer stopDiscovery(bus, info.path)
 	for {
 		select {
 		case <-s.done:
 			onEnded(nil)
 			return
-		case sig, ok := <-ch:
-			if !ok {
-				onEnded(ErrDisconnected)
-				return
+		case sig := <-ch:
+			if sig == nil {
+				continue
 			}
 			switch sig.Name {
 			case "org.freedesktop.DBus.ObjectManager.InterfacesAdded":
@@ -225,7 +266,7 @@ func (s *linuxScan) run(transport Transport, onResult func(ScanResult), onEnded 
 					continue
 				}
 				devices[path] = cloneDeviceProps(props)
-				if transport == TransportLE || isClassicDevice(props) {
+				if s.all || isClassicDevice(props) {
 					emit(props)
 				}
 			case "org.freedesktop.DBus.Properties.PropertiesChanged":
@@ -245,7 +286,7 @@ func (s *linuxScan) run(transport Transport, onResult func(ScanResult), onEnded 
 					continue
 				}
 				maps.Copy(props, changes)
-				if transport == TransportLE || isClassicDevice(props) {
+				if s.all || isClassicDevice(props) {
 					emit(props)
 				}
 			}

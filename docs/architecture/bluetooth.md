@@ -1,87 +1,253 @@
-# Bluetooth Low Energy
+# Bluetooth
 
-The experimental `ble` package implements [#5148](https://github.com/nsgo-dev/nsgo/issues/5148) on Linux. It supports Low Energy central and peripheral roles, plus Classic discovery and connections. Other targets return `ErrUnsupported`. See [Bluetooth on Linux](../public/en/permissions.md#bluetooth-on-linux) for the app API.
+`ble` is the public package for Bluetooth Low Energy (BLE) central and
+peripheral operations, Classic Bluetooth (BR/EDR) discovery and adapter power
+control. It is experimental: the API may change without a deprecation window.
 
-## Linux implementation
+## Contract
 
-`ble` owns one backend per engine. Scanning, connecting, advertising and serving check `core.AccessBluetooth` and request `core.PermissionBluetooth`. Scans, connections, advertisements and servers belong to the creating scope. Backend callbacks return through that scope's `Post` so disposal suppresses queued results. State is reactive. Scope disposal tears down active handles and closing the engine releases its D-Bus connection.
+`ble` owns the provider-neutral API, handles and lifecycle:
 
-BlueZ handles discovery over D-Bus. `StartScan` returns `ErrBusy` if a scan is active. `ReplaceScan` stops it explicitly. Each bus client has one discovery filter, so a replacement waits for the previous scan's cleanup before switching between LE and BR/EDR. The caller can filter results by service UUID, manufacturer data or name.
+- **Adapter**: `Supported`, `State`, `OnStateChange`, `SetPowered`.
+- **Known devices**: `Devices` lists `Device` entries the system knows,
+  connected devices first, with `Connected`, `Paired`, `Bonded`, `Trusted`,
+  `Transport` and `RSSI`. `OnDevicesChange` follows changes on the engine
+  goroutine.
+- **Scan**: `StartScan`, `StartScanAll`, `ScanOptions.Transport`
+  (`TransportLE` by default, `TransportClassic`), `ScanResult.Transport`,
+  `Scan.Stop`.
+- **Connection**: `Connect` (saves a device once connected), `Disconnect`,
+  `Forget`, `ConnectionOptions.Transport` and `ConnectionOptions.Timeout`
+  (20 s by default), `Connection.State`, `Connection.Close`,
+  `Connection.Cancel`, `Connection.MaxWriteLength`.
+- **GATT client**: `DiscoverServices`, `DiscoverCharacteristics`, `Read`,
+  `Write`, `Subscribe`.
+- **Peripheral**: `StartAdvertising`, `StartServer`, `NewLocalCharacteristic`
+  and `LocalCharacteristic.Notify`.
 
-The backend selects a bearer where supported, then uses TinyGo Bluetooth for connections and remote GATT operations. `Connect` defaults to a 20-second timeout. The connection queues discovery while connecting. Operation identifiers stay internal and each request has its own callback. `Connection.MaxWriteLength` defaults to 20 bytes on Linux and grows when characteristic discovery reports a larger MTU. An oversized write fails with `ErrPayloadTooLarge` without splitting the message. Classic connections do not provide a profile data channel.
+Only one scan is active across all scan calls. `StartScan` and `StartScanAll`
+stop an active scan before starting, and the backend waits for the previous
+scan's discovery teardown before starting the replacement. `StartScanAll`
+ignores `ScanOptions.Transport`, runs BLE and Classic discovery
+together and reports each result with its own `Transport`.
 
-The peripheral role uses BlueZ advertising and GATT managers. A local characteristic belongs to one server from registration until close. Registration, reads, writes and notification delivery require an adapter that supports the corresponding capabilities. Foreground operation has no restoration, background scanning or background notification guarantee.
+`SetPowered` validates the scope, access and platform support synchronously,
+asks for Bluetooth permission when needed and turns the adapter on or off
+asynchronously; its `done` callback runs on the engine goroutine. Adapter
+changes from any source arrive through `State` and `OnStateChange`. When the
+adapter becomes powered off, unauthorized or unsupported, active scans,
+connections, advertisements and local GATT servers stop, and their callbacks
+receive `ErrPoweredOff`, `ErrDenied` or `ErrUnsupported`.
 
-Headless tests exercise the public contract, including scope disposal and buffer ownership. Linux tests cover BlueZ property conversion and, when an adapter is present, adapter state and powered-off errors. Real central and peripheral interoperability still needs controlled hardware.
+Documented handles belong to the `*core.Scope` that created them. Disposing
+that scope stops scans and advertising, closes connections and servers and
+ends subscriptions; no callback runs after disposal. Callbacks run on the
+engine goroutine. Input bytes are copied before an operation returns and
+callbacks receive copies. Public methods are called on the engine goroutine;
+other goroutines reach them through `core.Scope.Post`.
 
-## Apple and Android design
+`DeviceID` is an opaque identifier. It must not be parsed or treated as a MAC
+address or as a secret. `Transport` identifies how a result was discovered;
+pass it to `Connect`.
 
-The rest of this document describes proposed backends for [#58](https://github.com/nsgo-dev/nsgo/issues/58). Background scanning and connections depend on the Android engine/view lifetime work in [#12](https://github.com/nsgo-dev/nsgo/issues/12).
+## Platform targets
 
-### Layers
-
-The proposed backends would use three layers.
-
-1. `ble` owns a provider-neutral session and the app-visible state machine. It exposes stable handles for a scan, connection, service, characteristic and subscription, runs callbacks on the engine goroutine and closes handles with their scope.
-2. `internal/driver` carries commands and events as Go values with numeric handles, opaque device IDs, UUIDs and byte payloads. It does not expose CoreBluetooth objects, Android `BluetoothGatt` instances or platform addresses.
-3. A backend owns the platform queue and translates state and errors into driver events. `internal/platform/apple`, which macOS and iOS share, uses `CBCentralManager` and `CBPeripheral`; Android uses `BluetoothLeScanner` and `BluetoothGatt` in the Java runtime, which serializes commands and events through the pipe's encoding (`internal/platform/android/protocol.go`).
-
-Every operation is asynchronous. A backend never blocks the engine goroutine while scanning, connecting, discovering, reading, writing or subscribing. `core` copies the bytes a write takes and gives each value event a slice of its own, so an app may reuse its input after a write returns and keep a value it received. Notifications preserve their arrival order per characteristic; events from different characteristics may interleave.
-
-### Targets
-
-| Target | First scope |
+| Target | Status |
 | --- | --- |
-| iOS, macOS | `internal/platform/apple`; the Info.plist declares `NSBluetoothAlwaysUsageDescription` (`apple.info`) |
-| Android | The Java runtime, with `classes.dex` rebuilt |
-| tvOS, watchOS, Windows, the web, mini programs | Unavailable, recorded in the [roadmap](../roadmap.md#finish-the-existing-platforms) |
+| Linux | Implemented for BLE central, Classic discovery/connect, LE advertising, a local GATT server and adapter state/power |
+| Windows | Implemented for BLE central/peripheral, Classic discovery and RFCOMM connect, and adapter state/power |
+| macOS, iOS, Android, web, tvOS, watchOS, HarmonyOS, mini programs | `Supported` is false and the backend reports `ErrUnsupported` |
 
-`ble.Supported` reports availability. Windows could use `Windows.Devices.Bluetooth`. The web's Web Bluetooth picks one device in the browser's own chooser after a user gesture rather than scanning with the app's filters, so it would need an API of its own; mini programs' Bluetooth is each host's.
+Linux and Windows are the implemented backends behind the `platformBackend`
+boundary in `ble/ble.go`; other targets use the unsupported stub in
+`ble/ble_other.go`.
 
-A Mac App Store build is sandboxed and needs `com.apple.security.device.bluetooth`. `sandboxEntitlements` (`cmd/nsgo/macstore.go`) adds only the microphone and camera entitlements from `apple.info`, so the tool should add Bluetooth's where the Info.plist declares `NSBluetoothAlwaysUsageDescription`; until then an app adds it through `macos.entitlements`.
+## Linux backend
 
-### Identity and handles
+The Linux backend is split by responsibility:
 
-The API cannot use a MAC address as its public identity: iOS does not expose one, and Android addresses can change or be restricted. A scan result therefore has a backend-generated device ID, an opaque string the app must not parse, and a display name, advertised service UUIDs, RSSI and connectability.
+- `ble_linux.go` owns the backend lifecycle, `Supported`, D-Bus access, adapter
+  state and power, BLE scanning, known-device enumeration and error mapping.
+- `ble_linux_connect.go` owns pairing and trust, connection bearer selection,
+  Classic profile connections, connection monitoring and the GATT client.
+- `ble_linux_classic.go` owns BR/EDR discovery and combined BLE + Classic
+  discovery.
+- `ble_linux_peripheral.go` owns LE advertising and the local GATT server.
+- `ble_deviceid.go` and `ble_platform.go` hold helpers shared by the Linux and
+  Windows backends and are excluded from other targets.
 
-The device ID lasts across the app's launches where the platform keeps one: on Apple it is `CBPeer.identifier`, which the system keeps for the app until it forgets the peripheral, and on Android it is derived from the address `BluetoothDevice` reports, stable for a bonded device and possibly not for an unbonded one using a private address. An app may store the ID and connect to it later without scanning, through `retrievePeripheralsWithIdentifiers:` and `BluetoothAdapter.getRemoteDevice`; when the platform no longer knows the device, the connection fails with an unknown-device error and the app scans again, matching its own identifier in manufacturer data or a characteristic. A connection the platform restores, later and in the background, carries the same ID, so the app can recognize its peripheral without reading it.
+Adapter state and power use BlueZ `Adapter1` over `github.com/godbus/dbus/v5`:
+`SetPowered` sets `Adapter1.Powered`, and D-Bus signals update `State`.
 
-Handles are opaque integers owned by one engine and last only for its process. A scan handle ends when stopped or its owner is disposed. A connection handle owns its discovered services and characteristics; closing it cancels pending operations, removes notification subscriptions and disconnects the peripheral. A stale event is ignored after the handle is closed. The backend may report a disconnect and a final error once, then all child handles become invalid.
+`ble_linux.go` uses `tinygo.org/x/bluetooth` for BLE central scans with
+`TransportLE`. `Devices` reads BlueZ's managed `Device1` objects for the
+adapter and returns connected or remembered devices (`Connected`, `Paired`,
+`Bonded` or `Trusted`), excluding scan-only temporary entries.
+`OnDevicesChange` watches BlueZ `InterfacesAdded`, `InterfacesRemoved` and
+relevant `Device1` property signals. Replacement scans wait for the previous
+scan's discovery teardown through the shared `scanSlot` before touching the
+adapter again.
 
-### Scanning
+`ble_linux_connect.go` resolves the BlueZ object path by the device's
+`Address` property, because BlueZ can keep a path named after a random address
+after the device resolves to its identity address. TinyGo receives the address
+from that path so its own `Device1` lookups reach the same object. Connections
+force the selected bearer when BlueZ exposes `org.bluez.Bearer.LE1` or
+`org.bluez.Bearer.BREDR1` (BlueZ 5.85 and later). On BlueZ 5.80–5.84 they set
+`Device1.PreferredBearer` before connecting; older BlueZ versions fall back to
+`Device1.Connect` with the connection timeout. This matters for dual-mode
+devices whose configuration service is reachable only over LE, and for Classic
+devices whose LE link hangs. After a bearer connects (or reports
+`AlreadyConnected`/`InProgress`), the backend waits for BlueZ's
+`Device1.Connected` before calling TinyGo, so TinyGo does not fall back to
+`Device1.Connect` and hang on the other bearer. Connection attempts are bounded
+by `ConnectionOptions.Timeout`; a timeout ends the connection with
+`ErrTimeout`.
 
-Results are coalesced by the backend's device ID and carry the latest RSSI and advertisement data. The core does not infer proximity, deduplicate by name or keep a device alive merely because it was seen. A scan can finish with a normal stop, an unavailable radio, a denied permission or a provider error.
+GATT services, characteristics, reads, writes and notification subscriptions
+use TinyGo's BlueZ objects. `Read` retries a short buffer, writes do not exceed
+the negotiated write limit reported by `MaxWriteLength`, and operations reject
+characteristic properties they do not allow. A connection is monitored for
+disconnects and cleans up its pending operations and subscriptions.
 
-On Apple, the radio's state exists only on a `CBCentralManager`, and creating the first one while the authorization is not determined shows the system's prompt. The backend therefore reads the permission from the class property `CBManager.authorization` without a manager, and creates its manager, with `CBCentralManagerOptionShowPowerAlertKey` false, only once the permission is granted or a scan, connection or permission request asks for it. A new manager starts in `unknown`, a temporary state in which CoreBluetooth ignores a scan, so the backend holds commands until the first state update; it then maps `poweredOff`, `unauthorized` and `unsupported` to stable core errors, and `resetting` fails the pending operations and closes the connections, as the system drops them. On Android, the backend checks the adapter and the runtime permissions before `BluetoothLeScanner.startScan`; it must not request a permission from a background callback.
+`ble_linux_classic.go` implements BR/EDR discovery over BlueZ D-Bus using
+`Adapter1.SetDiscoveryFilter` with transport `bredr`, `StartDiscovery` and
+`StopDiscovery`, and reports `org.bluez.Device1` objects that carry a `Class`
+property as `ScanResult` values with `TransportClassic`. Combined scans use one
+BlueZ discovery with transport `auto`; devices with a `Class` report as
+Classic, and devices with LE advertising data report as BLE as well. Classic
+services are not GATT services: a connection to a Classic device returns no
+GATT services. Classic connections on dual-mode devices call
+`Bearer.BREDR1.Connect` so BlueZ does not pick a hanging LE bearer; BR/EDR-only
+devices keep `Device1.Connect`, which tolerates partially connected profile
+sets. Both connect the device's profiles (including HIDP for HID devices)
+rather than treating the ACL bearer link as connected before its profiles are
+up. On Linux, `Connect` pairs an unpaired Classic device through a
+non-interactive BlueZ agent (so the device must be in pairing mode), waits for
+`Bonded`, connects its profiles, and marks a successful Classic or LE
+connection `Trusted` so BlueZ keeps it in the system list and reconnects it
+when it powers on. Pairing from the OS (`bluetoothctl` or desktop settings)
+also works. The connection monitor reads BlueZ's
+`Device1.Connected` through the backend's own D-Bus connection instead of
+TinyGo's device handle. `Connection.Cancel` cancels an in-flight attempt and
+releases any pending BlueZ pairing or bearer operation. `Disconnect` calls
+`Device1.Disconnect` for a device the app may not own, and `Forget` calls
+`Adapter1.RemoveDevice` to disconnect and remove its pairing, trust and stored
+state.
 
-### GATT operations
+`ble_linux_peripheral.go` implements the LE peripheral role over BlueZ D-Bus
+with `godbus`:
 
-After connecting, the app asks for service and characteristic discovery. The backend reports the UUID, service type and characteristic properties without exposing platform objects. Reads and writes carry the characteristic handle and bytes. A write says whether it requests a response; the backend rejects a request the characteristic's properties do not allow before calling the platform.
+- Advertising exports `org.bluez.LEAdvertisement1` and registers it through
+  `LEAdvertisingManager1`. `Connectable` selects the `peripheral` type rather
+  than `broadcast`, which TinyGo's Linux backend cannot express, and sets the
+  advertisement's `Discoverable` flag so BlueZ advertises LE General
+  Discoverable Mode even when the adapter is not globally discoverable.
+- A local GATT server exports an `ObjectManager` with `GattService1` and
+  `GattCharacteristic1` objects and registers it through `GattManager1`.
+  `OnRead` and `OnWrite` run on the engine goroutine, and `Notify` updates the
+  characteristic value.
+- BlueZ 5.88 does not expose the `PreferredBearer` property at runtime, so
+  the implementation relies on the bearer interfaces when available and
+  falls back to preferred-bearer selection on older versions.
 
-Subscriptions are explicit, and each backend enables them the platform's way. Android calls `setCharacteristicNotification` and writes the client characteristic configuration descriptor (0x2902), choosing indications or notifications as the characteristic allows. Apple cannot write that descriptor: `writeValue:forDescriptor:` refuses it, so the backend calls `setNotifyValue:forCharacteristic:`, which enables notifications whenever the characteristic allows both. The app therefore never requests indications: the core only reports which were enabled. Each value event carries the characteristic handle and a copied byte slice. Unsubscribing is idempotent and is also performed when the connection closes.
+`ble_linux.go` checks `/sys/class/bluetooth` and the system D-Bus socket in
+`Supported`. It requires BlueZ, D-Bus and system permissions to access the
+system bus; Flatpak/Snap sandboxes may deny that access and report
+`ErrDenied` or `AdapterUnauthorized`.
 
-Each backend should report its maximum write size through `Connection.MaxWriteLength` and keep MTU negotiation, retry behavior and descriptor ordering internal.
+## Windows backend
 
-### Permissions and lifecycle
+`ble_windows.go` implements the shared Windows backend and adapter state:
 
-The permission is `core.PermissionBluetooth` ([permissions](services.md#permissions)), so the service adds no permission API of its own: `Scope.PermissionStatus` reads it without asking, and `RequestPermission` asks without scanning, through the manager `internal/platform/privacy` already creates on Apple platforms with the power alert off, which the service shares. The API reports the radio's availability separately from the permission and from a scan or connection error. As the other services do, the first scan or connection asks with the system's prompt when the permission is not determined yet, as `TakePhoto` asks for the camera and a speech session for the microphone. A denied permission fails the scan or connection with a permission error and asks no more.
+- BLE central scans, connections and GATT operations use
+  `tinygo.org/x/bluetooth`.
+- Adapter state and `SetPowered` use WinRT
+  `Windows.Devices.Radios.Radio` (`GetRadiosAsync`, `RadioState`,
+  `SetStateAsync`, `StateChanged`). `Supported` requires a Bluetooth radio, and
+  `RadioAccessStatus` denials map to `ErrDenied`.
+- Combined scans run the TinyGo BLE scan and Win32 Classic discovery together
+  and stop both when either fails or the scan stops.
+- Windows error mapping covers WinRT `HRESULT`s, Winsock errors and common
+  Bluetooth status strings.
 
-Apple packages that use the service declare `NSBluetoothAlwaysUsageDescription` in their Info.plist; without it a request fails, since the system would end the app as it asks. Background central activity needs the `bluetooth-central` background mode, an array entry in `UIBackgroundModes` that `apple.info`, which holds strings only, cannot write yet, and remains subject to Apple's restoration and scheduling rules. The backend may restore a connection, but it cannot promise a scan or notification at an exact time while the app is suspended, and iOS scans in the background only with service-UUID filters, so manufacturer data and names find nothing there.
+`Devices` lists connected and remembered Classic devices through Win32
+Bluetooth device enumeration and `OnDevicesChange` polls it every two seconds;
+BLE device enumeration is not included yet.
 
-Android 12 and later require the `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` runtime permissions; advertising would additionally require `BLUETOOTH_ADVERTISE`. The runtime's `minSdkVersion` is 28, and on API 28 to 30 BLE needs the install-time `BLUETOOTH` and `BLUETOOTH_ADMIN`, declared with `android:maxSdkVersion="30"`, and scans need `ACCESS_FINE_LOCATION` granted and find nothing while location is off. An app whose scans never derive location marks `BLUETOOTH_SCAN` with `android:usesPermissionFlags="neverForLocation"` and caps `ACCESS_FINE_LOCATION` at `maxSdkVersion` 30; that is a package policy choice, not something the core can add silently. The declarations belong in `nsgo.yaml` and the generated manifest, while the user prompt belongs to the Android host and its answer comes back through `permissionResult`, as the camera's does. Today `android.permissions` (`cmd/nsgo/project.go`) takes names only and `cmd/nsgo/apk/axml.go` writes only `android:name`, with neither `maxSdkVersion` nor `usesPermissionFlags` in its attribute table, so the tool must take those attributes before an app can declare these.
+`ble_windows_classic.go` implements Classic discovery and connectivity with
+Win32 and Winsock:
 
-The first scope runs on today's Android lifetime: each `NsgoView` starts the app's process, and `stop` or the process's end ends it ([embedding](embedding.md)), so a connection lasts no longer than its view's process and the runtime closes its `BluetoothGatt` objects as the process ends. Background work waits for the process/view split of #12: a background owner may continue a connection only after the lifecycle design defines its execution budget, storage for pending events and app restart behavior. Until then the target reports background operation as unavailable rather than starting an unowned process.
+- Discovery uses `bthprops.cpl` (`BluetoothFindFirstDevice` and
+  `BluetoothFindNextDevice`) over authenticated, remembered, unknown and
+  connected devices with inquiry enabled, polling once a second and reporting
+  changed names. Windows returns no RSSI for Classic discovery, so results use
+  `RSSI: 0`.
+- Connections use Winsock `AF_BTH`/`BTHPROTO_RFCOMM` and try common RFCOMM
+  profiles in order: Serial Port (`1101`), Object Push (`1105`), Headset Audio
+  Gateway (`1112`), Phonebook Access PSE (`112f`) and SIM Access (`112d`).
+  Timeouts and disconnects map to the package errors, and a socket receive loop
+  monitors the link.
+- Classic HID-only devices, such as the Xbox Wireless Controller, are not
+  RFCOMM profiles and are not connectable through this backend yet.
 
-### Security and data
+`ble_windows_peripheral.go` implements LE advertising and a local GATT server
+with the winrt-go `BluetoothLEAdvertisementPublisher` and
+`GattServiceProvider` bindings, including characteristic read/write requests
+and notifications.
 
-Bluetooth bytes are untrusted input. The API does not decode a characteristic as text, JSON or an image, and it does not treat a device name as authentication. Apps verify their own protocol, pair or bond as the platform requires, enforce message size limits and clear sensitive buffers when their own policy needs it. The `core.AccessBluetooth` capability is distinct from network access.
+## Permissions and access
 
-### Verification
+The system permission is `core.PermissionBluetooth`; apps use
+`core.Scope.PermissionStatus` and `core.Scope.RequestPermission`. On Linux
+the system permission is normally `PermissionNotGated`, while D-Bus policy or
+the desktop may still deny access; Windows gates radio access through WinRT
+`RadioAccessStatus`. Apps gate package use with the `core.AccessBluetooth`
+capability; `core.Scope.CheckAccess` rejects a scan, connection, power change,
+advertisement or server with `AccessDenied` when the owner's `Access` does
+not allow it.
 
-The implementation is complete only when these checks exist:
+The first scan, connection or power change asks for permission when the
+platform has a prompt and permission is not determined. A denied permission
+ends the operation with `ErrDenied`.
 
-- headless `ble` tests cover handle ownership, scan filters, coalesced results, connection state, operation IDs, operation cancellation, stale events, subscription cleanup, empty values and byte preservation;
-- `nsgotest` answers from its model: availability, scan results, connections and their failures, read values and notifications, and it records writes, with the permission and its answer in `Permissions` and `PermissionAnswers` as every permission's are; and `examples/gallery` checks a Bluetooth part of its System page with it;
-- Apple tests use fake central and peripheral delegates to cover authorization read without a manager, the `unknown` state before the first update, powered-off state, discovery, read/write ordering, subscriptions through `setNotifyValue:forCharacteristic:` and disconnects;
-- Android tests cover the pipe's encoding of UUIDs, empty values and large payloads, `protocol_test.go` holds the new kinds in `Protocol.java` to the driver's, and a fake scanner and GATT client cover API 31 permissions, the install-time permissions and location-gated scans before it, adapter state, reconnect and cleanup without a device; and
-- target tests use a controlled peripheral or provider simulator, never a user's nearby device, and verify that no callback runs after its owning scope is disposed.
+## Background and data
+
+The current contract is foreground/process scoped and makes no background
+scanning, restored-connection or notification-delivery guarantee. Android
+background work remains coupled to the process/view lifetime work in #12;
+Linux and Windows connections survive while the process owns them. Bluetooth
+bytes are untrusted input: the API does not decode characteristic values, and
+apps verify their own protocol and enforce their own size and security policy.
+Names and `DeviceID` values are not authentication.
+
+## Verification
+
+Current headless tests cover UUID parsing, permission and access checks,
+reactive adapter state, `SetPowered` and `Devices` forwarding and permission
+denial, `OnDevicesChange`, adapter power-off stopping scans, connections,
+advertising and servers, scan filtering, automatic scan replacement and stop
+behavior for single and combined scans on Linux, connection state and
+queued operations, GATT reads/writes, copy isolation, subscriptions,
+advertising, GATT server callbacks/notification and lifecycle cleanup. Linux
+tests use synthetic device data and skip BlueZ or adapter checks when no
+adapter is available. Real-device checks performed manually:
+
+- BLE central discovery, connection and service/characteristic discovery
+  against a BLE peripheral on Linux and Windows.
+- Classic profile connection on Linux and Classic RFCOMM connection on Windows.
+- Combined BLE + Classic scanning on Windows.
+- Adapter power off/on and state updates on Windows, plus the
+  `examples/bleconfig` UI smoke and hardware flows.
+- Powered-off scan, advertising and GATT server errors against a local Linux
+  BlueZ adapter.
+
+Still needed before stabilizing:
+
+- Automated tests for the BlueZ bearer fallback matrix (5.80–5.84, 5.85+ and
+  older without bearer support), timeout/cancellation and race safety.
+- Real BLE peripheral advertising and local GATT server verification against
+  a second device on both platforms.
+- Interactive pairing UI, reconnect coverage, HID/L2CAP coverage and
+  per-operation serialization across concurrent GATT calls.
+- Other platform backends.

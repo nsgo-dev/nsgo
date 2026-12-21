@@ -44,7 +44,7 @@ nsgo
 │   ├── mobile                           What only phones have
 │   ├── web                              Browser document metadata
 │   ├── audio                            Sounds and players, on core's part
-│   ├── ble                              Bluetooth LE and Classic through BlueZ on Linux
+│   ├── ble                              Experimental Bluetooth Low Energy, Classic and adapter power
 │   ├── gamepad                          Game controllers in the W3C Standard Gamepad layout
 │   ├── attest                           Device attestation (App Attest / DeviceCheck, Play Integrity)
 │   │   └── appattest                    Stdlib-only Go server verifier for Apple App Attest
@@ -181,7 +181,7 @@ A line means "imports". `internal/moduletest/layering_test.go` checks the graph 
 - `audio` imports only `core`, as `mobile` does: `core` does the engine's part, so its sounds and players reach the platform through the batch.
 - `nsgotest` imports `widget` for the timeline and activity values its test backend records, `keyboard` for `StartKeyboard`, and `miniprogram` for `RequestPayment` values its headless payment hook records. `internal/driver` holds the hooks without importing `widget`, `keyboard` or `miniprogram`.
 - `nsgotest` imports `internal/shaderir/` for headless fragment translation checks. The `gpu` package keeps the separate pipeline translation API.
-- `ble` uses `core` for scope ownership, reactive state and permissions, and `internal/driver` for removable cleanup handlers. Its Linux backend reaches BlueZ through D-Bus and TinyGo Bluetooth.
+- `ble` uses `core` for scope ownership, reactive state and permissions, and `internal/driver` for removable cleanup handlers. Its Linux backend reaches BlueZ through D-Bus and TinyGo Bluetooth; its Windows backend reaches TinyGo Bluetooth, WinRT and Win32/Winsock.
 - `gamepad` imports `core`, `internal/driver` and `internal/platform/objcblock`, reaching GameController on Apple, XInput on Windows, evdev on Linux, `navigator.getGamepads` on the web, and `internal/driver`'s bridge on Android and in `nsgotest`.
 - `i18n` imports only `core`, `internal/cldr` and `internal/icumsg`; `base`'s packages import it for their catalogs, as `mobile/locales` and `ui/chat/locales` do for theirs.
 - `updater` imports only `core`, `i18n`, to match its notes to the app's language, and its catalogs; `internal/backend` imports it, to check as the app starts where the platform's updater keeps no schedule. `updater/updatekey`, the text form of update keys, imports nothing of NSGo's, so the tool and `project` link it; `internal/updatemanifest`, the release manifest's reader and writer, imports only it, and links no YAML library. `updater/updatehttp` imports only `core`, and is the one way an app's `net/http` reaches the updater.
