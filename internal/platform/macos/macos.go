@@ -1791,8 +1791,10 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		// The dictionary panel shows over the window the view is in.
 		CanLookUp: s.window != 0,
 		// The preview panel shows over the window too, where QuickLookUI loads; it takes its files from NSGo's app delegate (quickLookControl), which an embedding host's app does not have.
-		CanQuickLook:       canQuickLook,
-		CanDockPanels:      !s.hostEmbedded(),
+		CanQuickLook:  canQuickLook,
+		CanDockPanels: !s.hostEmbedded(),
+		// Overlay panels blend a material behind the window (overlaypanel.go).
+		PopupMaterials:     true,
 		WindowCapabilities: s.windowCapabilities(),
 
 		// A transparent window or panel draws nothing of its own wherever it is (look.go, newPanel).

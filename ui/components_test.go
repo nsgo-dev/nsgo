@@ -13,7 +13,7 @@ import (
 func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 var (
-	desktopEnv = core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US"}
+	desktopEnv = core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US", PopupMaterials: true}
 	phoneEnv   = core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en-US"}
 )
 

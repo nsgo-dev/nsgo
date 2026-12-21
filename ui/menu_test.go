@@ -97,10 +97,11 @@ func TestPopupSurfaceOpaqueElsewhereAndMenuGlassOnMacOS(t *testing.T) {
 		env   core.Environment
 		glass bool
 	}{
-		{"macos", core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US"}, true},
-		{"macos dark", core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US", Dark: true}, true},
-		{"macos simulated", core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US", Simulated: true}, false},
-		{"windows", core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "en-US"}, false},
+		{"macos", core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US", PopupMaterials: true}, true},
+		{"macos dark", core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US", Dark: true, PopupMaterials: true}, true},
+		{"macos simulated", core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en-US", Simulated: true, PopupMaterials: true}, false},
+		{"windows 11", core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "en-US", PopupMaterials: true}, true},
+		{"windows 10", core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, Locale: "en-US"}, false},
 		{"linux", core.Environment{OS: core.OSLinux, Idiom: core.IdiomDesktop, Locale: "en-US"}, false},
 		{"web", core.Environment{OS: core.OSWeb, Idiom: core.IdiomDesktop, Locale: "en-US"}, false},
 	}

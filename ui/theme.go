@@ -182,15 +182,15 @@ func (f Fins) Chip() Finish { return f.shown().chip }
 // Glass is a bar floating over content: translucent, blurred, rimmed.
 func (f Fins) Glass() Finish { return f.floating(f.shown().glass) }
 
-// Menu is a floating popup panel (menus, popovers, dropdowns): opaque on
-// the theme's surface elsewhere, and macOS's system menu material with a
-// translucent tint on macOS, where anchored overlays render in their own
-// panels outside the window.
+// Menu is a floating popup panel (menus, popovers, dropdowns): the
+// system's material with a translucent tint where popups draw one
+// (core.Env.PopupMaterials: macOS, Windows 11), and opaque on the theme's
+// surface elsewhere.
 func (f Fins) Menu() Finish {
 	p := f.cx.Palette()
 	fin := f.shown().menu
 	fin.Border = p.Border
-	if f.cx.Env().OS() == core.OSMacOS && !f.cx.Env().Simulated() {
+	if f.cx.Env().PopupMaterials() {
 		fin.Background = Alpha(p.Surface, 0.45)
 		fin.Backdrop = []core.Filter{core.Blur(24)}
 		fin.BackdropMaterial = core.BackdropRegular

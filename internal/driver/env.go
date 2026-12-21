@@ -127,6 +127,8 @@ type Environment struct {
 	CanQuickLook bool
 	// CanDockPanels says the backend can attach panels to a display's usable edge.
 	CanDockPanels bool
+	// PopupMaterials says a view with a backdrop blur and a BackdropMaterial in a popup shown past its window draws the system's material of what is behind the popup: macOS, and Windows 11 or later.
+	PopupMaterials bool
 	// WindowCapabilities describes what desktop windows and panels the app opens can do on this platform and session, known from startup even in the app's own hidden surface or a tray icon's.
 	WindowCapabilities WindowCapabilities
 	// CanSetWindowLevel says WindowSetLevel reaches the surface's window's stacking, and CanPlaceWindows that WindowSetFrame's position moves it: on macOS, Windows and Linux on X11 (CanPlaceWindows also for an Android overlay, which has no level). Both are false without a window of the surface's own (an embedded view, the app's own hidden surface, a tray icon) and on Wayland; CanSetWindowLevel is also false for an unmanaged X11 panel, and CanPlaceWindows for a docked panel.
@@ -571,6 +573,7 @@ func (e Environment) Equal(other Environment) bool {
 		e.CanLookUp == other.CanLookUp &&
 		e.CanQuickLook == other.CanQuickLook &&
 		e.CanDockPanels == other.CanDockPanels &&
+		e.PopupMaterials == other.PopupMaterials &&
 		e.WindowCapabilities == other.WindowCapabilities &&
 		e.CanSetWindowLevel == other.CanSetWindowLevel &&
 		e.CanPlaceWindows == other.CanPlaceWindows &&

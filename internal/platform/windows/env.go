@@ -276,6 +276,7 @@ func (w *window) buildEnvironment(lazy bool) driver.Environment {
 		WindowFrame:           w.windowFrame(),
 		NativeWindow:          w.nativeWindow(),
 		CanDockPanels:         !w.embedded,
+		PopupMaterials:        hostBackdrops(),
 		WindowCapabilities:    w.windowCapabilities(),
 		Lifecycle:             w.lifecycle(),
 		LowPowerMode:          lowPowerMode(),

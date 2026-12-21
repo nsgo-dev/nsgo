@@ -55,6 +55,7 @@ type Env struct {
 	canLookUp                                      *Signal[bool]
 	canQuickLook                                   *Signal[bool]
 	canDockPanels                                  *Signal[bool]
+	popupMaterials                                 *Signal[bool]
 	windowCapabilities                             *Signal[WindowCapabilities]
 	level, place                                   *Signal[bool]
 	workspaces                                     *Signal[bool]
@@ -210,6 +211,7 @@ func newEnv(cx *Scope, app *Env) *Env {
 		canLookUp:                 f(),
 		canQuickLook:              f(),
 		canDockPanels:             f(),
+		popupMaterials:            f(),
 		windowCapabilities:        NewSignal(cx, WindowCapabilities{}),
 		level:                     f(),
 		place:                     f(),
@@ -401,6 +403,7 @@ func (e *Env) set(v Environment) {
 		wc.DockPanels = v.CanDockPanels || v.WindowCapabilities.DockPanels
 	}
 	e.canDockPanels.Set(wc.DockPanels)
+	e.popupMaterials.Set(v.PopupMaterials && !v.Simulated)
 	e.windowCapabilities.Set(wc)
 	e.workspaces.Set(v.CanSetWindowWorkspaces)
 	e.configured = true
@@ -703,6 +706,9 @@ func (e *Env) CanPlaceWindows() bool { return e.place.Get() }
 
 // CanDockPanels reports whether desktop.PanelOptions.Dock can attach a panel to a display's usable edge. Wayland needs gtk4-layer-shell and a compositor implementing layer-shell; an explicit display must still be connected.
 func (e *Env) CanDockPanels() bool { return e.canDockPanels.Get() }
+
+// PopupMaterials reports whether a popup shown past its window, such as a menu or a popover, draws a view's Style.BackdropMaterial (with a backdrop blur) as the system's material of what is behind it: on macOS, and on Windows 11 or later. Elsewhere such a blur reads only the popup's own pixels, so a translucent popup should stay opaque.
+func (e *Env) PopupMaterials() bool { return e.popupMaterials.Get() }
 
 // WindowCapabilities reports what desktop windows and panels the app opens can do on this platform and session, known from startup even in the app's own scope or a tray icon's before any window opens: the core's part of desktop.Capabilities, which apps use.
 func (e *Env) WindowCapabilities() WindowCapabilities { return e.windowCapabilities.Get() }

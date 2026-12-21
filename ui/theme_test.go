@@ -110,7 +110,7 @@ func TestThemes(t *testing.T) {
 		darkDesktop := desktopEnv
 		darkDesktop.Dark = true
 		winDesktop := desktopEnv
-		winDesktop.OS = core.OSWindows
+		winDesktop.OS, winDesktop.PopupMaterials = core.OSWindows, false
 		simDesktop := desktopEnv
 		simDesktop.Simulated = true
 		start(t, desktopEnv, func(cx *core.Scope) core.Node {
@@ -146,7 +146,7 @@ func TestThemes(t *testing.T) {
 			pill.Background != theme.Light.Colors["raised"] {
 			t.Fatalf("macOS finishes %+v, %+v do not follow the theme", menu, pill)
 		}
-		for name, got := range map[string]Finish{"windows": winMenu, "simulated macOS": simMenu} {
+		for name, got := range map[string]Finish{"windows 10": winMenu, "simulated macOS": simMenu} {
 			if got.Background != theme.Light.Surface || got.Border != theme.Light.Border ||
 				got.BackdropMaterial != 0 || len(got.Backdrop) != 0 {
 				t.Fatalf("%s menu finish = %+v, want opaque Surface with no backdrop", name, got)
