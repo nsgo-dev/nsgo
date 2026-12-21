@@ -10,7 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
-// recordingContext returns a stand-in 2D context that records, at each fillText, strokeText and measureText, the language its text takes, and each language it is given. With withLang it has a lang of its own, which save and restore keep as a browser's does; without, it draws into a canvas element whose lang attribute it reads.
+// recordingContext returns a stand-in 2D context that records, at each fillText, strokeText and measureText, the language its text takes, and each language it is given. With withLang it has a lang of its own, which save and restore keep as a browser's does; without, it draws into a canvas element whose lang attribute, as a browser does, it resolves the font against only when the font is set to another than it holds, and save and restore keep that font.
 func recordingContext(t *testing.T, withLang bool) js.Value {
 	t.Helper()
 	return js.Global().Get("Function").New(`withLang`, `
@@ -21,14 +21,14 @@ func recordingContext(t *testing.T, withLang bool) js.Value {
 			setAttribute(k, v) { sets.push("attr " + v); this.attrs[k] = String(v) },
 			removeAttribute(k) { sets.push("remove"); delete this.attrs[k] },
 		};
-		let lang = "inherit", font = "10px sans-serif";
-		const current = () => withLang ? (lang === "inherit" ? "" : lang) : (canvas.getAttribute("lang") ?? "");
+		let lang = "inherit", font = "10px sans-serif", resolved = "";
+		const current = () => withLang ? (lang === "inherit" ? "" : lang) : resolved;
 		const ctx = {
 			canvas, log, sets, fonts, textRendering: "auto",
 			get font() { return font },
-			set font(v) { fonts.push(v); font = v },
-			save() { stack.push(lang) },
-			restore() { if (stack.length) lang = stack.pop() },
+			set font(v) { fonts.push(v); if (v !== font) { font = v; resolved = canvas.getAttribute("lang") ?? "" } },
+			save() { stack.push([lang, font, resolved]) },
+			restore() { if (stack.length) [lang, font, resolved] = stack.pop() },
 			transform() {},
 			fillText(text) { log.push("fill " + text + " " + current() + " " + ctx.font) },
 			strokeText(text) { log.push("stroke " + text + " " + current() + " " + ctx.font) },
@@ -117,7 +117,7 @@ func TestTextTakesItsFontsLanguage(t *testing.T) {
 	}
 }
 
-// A restore brings back the context's lang, so the next text in the language it held before sets it again; a canvas's attribute outlives a restore.
+// A restore brings back the context's lang, so the next text in the language it held before sets it again; a canvas's attribute outlives a restore, but the font it brings back was resolved against the attribute's earlier value, so the next text resolves its font again.
 func TestTextLanguageAfterRestore(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -132,6 +132,7 @@ func TestTextLanguageAfterRestore(t *testing.T) {
 			p := NewPlayer(ctx, 1, 100)
 			p.Font = func(driver.Font) string { return "40px sans-serif" }
 			ops := []driver.DrawOp{
+				textOp(driver.DrawFillText, "直", "", false),
 				{Kind: driver.DrawSave},
 				textOp(driver.DrawFillText, "直", "ja", false),
 				{Kind: driver.DrawRestore},
@@ -140,7 +141,7 @@ func TestTextLanguageAfterRestore(t *testing.T) {
 			for i := range ops {
 				p.Play(&ops[i])
 			}
-			want := []string{"fill 直 ja 40px sans-serif", "fill 直 ja 40px sans-serif"}
+			want := []string{"fill 直  40px sans-serif", "fill 直 ja 40px sans-serif", "fill 直 ja 40px sans-serif"}
 			if got := jsStrings(ctx.Get("log")); !slices.Equal(got, want) {
 				t.Errorf("drawn as %q, want %q", got, want)
 			}

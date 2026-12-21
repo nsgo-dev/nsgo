@@ -18,6 +18,8 @@ type Lang struct {
 	// lang is the language the context or its canvas holds, "" for the page's own; known is false until it is read, and after a restore, which may bring back the context's earlier one.
 	lang  string
 	known bool
+	// touched is whether Set changed the canvas's attribute, and refont whether a restore since may have brought back a font the browser resolved against the attribute's earlier value.
+	touched, refont bool
 }
 
 // Set gives ctx's text language, "" for the page's own, and reports whether it changed what the context or its canvas held.
@@ -66,12 +68,14 @@ func (l *Lang) Set(ctx js.Value, language string) bool {
 		return false
 	}
 	l.lang = language
+	l.touched = l.way == langAttribute
 	return true
 }
 
-// Font sets ctx's font after Set, given what Set reported. A browser resolves a font against its canvas's lang attribute only as the font is set, and skips setting the font it already holds, so after the attribute changed another font goes first.
+// Font sets ctx's font after Set, given what Set reported. A browser resolves a font against its canvas's lang attribute only as the font is set, and skips setting the font it already holds, so after the attribute changed, or a restore brought back a font set before it did, another font goes first.
 func (l *Lang) Font(ctx js.Value, font string, changed bool) {
-	if changed && l.way == langAttribute {
+	if (changed || l.refont) && l.way == langAttribute {
+		l.refont = false
 		other := "10px sans-serif"
 		if font == other {
 			other = "10px serif"
@@ -81,9 +85,12 @@ func (l *Lang) Font(ctx js.Value, font string, changed bool) {
 	ctx.Set("font", font)
 }
 
-// Restored tells l that ctx.restore ran: the context's lang is part of the state it brings back, its canvas's attribute is not.
+// Restored tells l that ctx.restore ran: the context's lang is part of the state it brings back, its canvas's attribute is not, though the font it brings back may have been resolved against another value of it.
 func (l *Lang) Restored() {
-	if l.way == langContext {
+	switch l.way {
+	case langContext:
 		l.known = false
+	case langAttribute:
+		l.refont = l.touched
 	}
 }
