@@ -181,6 +181,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         }
     });
     private boolean followsNativeFocus;
+    private final ViewTreeObserver.OnGlobalFocusChangeListener nativeFocusMoves = this::nativeFocusMoved;
     private int tabDirection;
     /**
      * The first view, which the engine serves, for an overlay's view: null for the first view itself. The first view receives every message and hands an overlay's batches and images on to its view, whose events name its surface.
@@ -893,6 +894,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         if (!effects.isEmpty()) getViewTreeObserver().addOnPreDrawListener(drawEffects);
         if (Build.VERSION.SDK_INT >= 31 && !backdropAncestors.isEmpty()) getViewTreeObserver().addOnPreDrawListener(backdropMoves);
         if (!unpainted.isEmpty()) getViewTreeObserver().addOnPreDrawListener(paintShown);
+        if (followsNativeFocus) getViewTreeObserver().addOnGlobalFocusChangeListener(nativeFocusMoves);
         displayManager = getContext().getSystemService(DisplayManager.class);
         if (displayManager != null) displayManager.registerDisplayListener(displayListener, ui);
         // Embedded hosts may already have a focused sibling; keep it there.
@@ -1063,6 +1065,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
         getViewTreeObserver().removeOnPreDrawListener(drawEffects);
         getViewTreeObserver().removeOnPreDrawListener(backdropMoves);
         getViewTreeObserver().removeOnPreDrawListener(paintShown);
+        getViewTreeObserver().removeOnGlobalFocusChangeListener(nativeFocusMoves);
         for (ShaderEffect effect : effects) effect.detach();
         if (displayManager != null) {
             displayManager.unregisterDisplayListener(displayListener);
@@ -6567,7 +6570,7 @@ public class NsgoView extends FrameLayout implements NsgoEngine.Listener {
                 n.children.addView(n.embedded.view, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
                 if (n.embedded.focuses() && !followsNativeFocus) {
                     followsNativeFocus = true;
-                    getViewTreeObserver().addOnGlobalFocusChangeListener(this::nativeFocusMoved);
+                    if (isAttachedToWindow()) getViewTreeObserver().addOnGlobalFocusChangeListener(nativeFocusMoves);
                 }
             }
         }
