@@ -13,7 +13,7 @@ import (
 
 // The regular command suite must exercise real browser pixels, not only a canvas's backing-store dimensions.
 func TestWebCanvasScrollZoom(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds and runs canvas zoom tests in a browser")
 	}

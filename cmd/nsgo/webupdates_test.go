@@ -17,7 +17,7 @@ import (
 
 // Use two actual published apps, not a fake registration: accepting the updater's alert must reload the page and start the newly deployed module.
 func TestPublishedWebUpdateReloadsNewRelease(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds two published web apps")
 	}

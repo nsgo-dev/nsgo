@@ -26,7 +26,7 @@ import (
 
 // TestTerminalBrowserSession runs a real local shell in a PTY and transports its mirror over a real WebSocket to the browser's own libghostty-vt module.
 func TestTerminalBrowserSession(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() || runtime.GOOS == "windows" {
 		t.Skip("runs /bin/sh and a browser")
 	}

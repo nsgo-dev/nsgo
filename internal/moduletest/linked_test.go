@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -716,17 +715,18 @@ func linkedPackagesOf(t *testing.T, dir, goos, goarch, tags string) map[string]b
 	return packages
 }
 
-// appTags are tags only the testdata apps' own files read: building with them recompiles no package of the module, so a local run builds them too.
+// appTags are tags only the testdata apps' own files read: building with them recompiles no package of the module, so a run builds them wherever it builds the app without them.
 var appTags = map[string]bool{"i18ndate": true, "i18nunit": true, "i18nrelative": true, "i18nlist": true}
 
-// linkedLocally reports whether a local run, without the full matrix, links the app for goos and goarch with tags: this machine's target, with no tags but appTags.
-func linkedLocally(goos, goarch, tags string) bool {
+// moduleTags returns tags, comma-separated, without appTags.
+func moduleTags(tags string) string {
+	var kept []string
 	for tag := range strings.SplitSeq(tags, ",") {
 		if tag != "" && !appTags[tag] {
-			return false
+			kept = append(kept, tag)
 		}
 	}
-	return fullmatrix.Local(goos, goarch, "")
+	return strings.Join(kept, ",")
 }
 
 type linkedBuildKey struct {
@@ -750,8 +750,8 @@ var (
 // linkedPackagesAndSymbolsOf also keeps concrete linker symbols for optional backend methods.
 func linkedPackagesAndSymbolsOf(t *testing.T, dir, goos, goarch, tags string) (map[string]bool, map[string]bool) {
 	t.Helper()
-	if !linkedLocally(goos, goarch, tags) {
-		fullmatrix.Skip(t, goos+"/"+goarch+" with tags "+strconv.Quote(tags))
+	if !fullmatrix.Builds(goos, goarch, moduleTags(tags)) {
+		t.Skipf("this run does not build %s/%s with tags %q; %s names what it builds", goos, goarch, tags, fullmatrix.Env)
 	}
 	key := linkedBuildKey{dir: dir, goos: goos, goarch: goarch, tags: tags}
 	linkedCacheMu.Lock()
@@ -1194,8 +1194,8 @@ func TestReleaseBuildsExcludeDevReloadHandoff(t *testing.T) {
 	for _, target := range [][2]string{{"darwin", "arm64"}, {"windows", "amd64"}, {"linux", "amd64"}} {
 		t.Run("binary_"+target[0]+"_"+target[1], func(t *testing.T) {
 			t.Parallel()
-			if !fullmatrix.Local(target[0], target[1], "") {
-				fullmatrix.Skip(t, target[0]+"/"+target[1])
+			if !fullmatrix.Builds(target[0], target[1], "") {
+				t.Skipf("this run does not build %s/%s; %s names what it builds", target[0], target[1], fullmatrix.Env)
 			}
 			outBin := filepath.Join(t.TempDir(), "minimal")
 			linkedBuildSem <- struct{}{}

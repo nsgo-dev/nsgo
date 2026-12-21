@@ -830,7 +830,7 @@ mount(null, "nsgo.json").catch((e) => { window.failure = String(e?.message ?? e)
 }
 
 func TestWebStaticHostBuildAndLoadTimings(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds a web app and runs it in headless Chrome")
 	}

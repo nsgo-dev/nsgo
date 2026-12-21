@@ -76,7 +76,7 @@ func commandFixture(t *testing.T) *project {
 
 // A command built from a Go package lands beside the app as an executable for the target, named for its system.
 func TestAddCommands(t *testing.T) {
-	fullmatrix.Skip(t, "for Linux")
+	fullmatrix.Needs(t, "linux/amd64", "darwin/arm64", "windows/amd64")
 	p := commandFixture(t)
 	p.Commands = []command{
 		{Name: "tool", Package: "./cmd/tool"},
@@ -184,7 +184,7 @@ func TestCommandLdflags(t *testing.T) {
 }
 
 func TestAddCommandsRefuses(t *testing.T) {
-	fullmatrix.Skip(t, "for Linux")
+	fullmatrix.Needs(t, "linux/amd64")
 	p := commandFixture(t)
 	for _, c := range []struct {
 		name   string

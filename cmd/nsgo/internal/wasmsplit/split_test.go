@@ -15,7 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
-// TestMain keeps the tests' builds to this machine's target unless the full matrix is on.
+// TestMain keeps the tests' builds to the targets the run builds (fullmatrix).
 func TestMain(m *testing.M) { os.Exit(fullmatrix.Guard()(m.Run())) }
 
 func TestDataBlobRoundTrip(t *testing.T) {
@@ -444,7 +444,7 @@ await go.run(primary);
 // Level 1 data-only), and executes every split output end-to-end in Bun (JSC)
 // with Go's real wasm_exec.js.
 func TestSplitRealGoWasm(t *testing.T) {
-	fullmatrix.Skip(t, "a js/wasm app")
+	fullmatrix.Needs(t, "js/wasm")
 	bunPath, err := exec.LookPath("bun")
 	if err != nil {
 		t.Skip("bun not installed; skipping real WebAssembly execution test")
@@ -711,7 +711,7 @@ func main() {
 //  3. Invoking a genuinely unloaded lazy function reports the missing symbol
 //     and chunk name through __nsgo.unloadedTrap instead of opaque unreachable.
 func TestSplitSoundnessRealGoWasm(t *testing.T) {
-	fullmatrix.Skip(t, "a js/wasm app")
+	fullmatrix.Needs(t, "js/wasm")
 	bunPath, err := exec.LookPath("bun")
 	if err != nil {
 		t.Skip("bun not installed; skipping real WebAssembly execution test")

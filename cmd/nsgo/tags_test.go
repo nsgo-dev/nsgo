@@ -164,7 +164,7 @@ func tagsApp(t *testing.T) *project {
 
 // TestBuildTagsReachEveryGoCommand: the app's build.tags reach the go commands the tool runs, with GOFLAGS's tags and the tool's own added rather than replacing them, and GOFLAGS's other flags kept.
 func TestBuildTagsReachEveryGoCommand(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("needs the go command")
 	}
@@ -289,7 +289,7 @@ func TestReleaseTagsSelectCompiledFiles(t *testing.T) {
 }
 
 func TestReleaseTagsVetBothVariants(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	t.Setenv("GOFLAGS", goFlagsWith("-tags=from_env", "-mod=mod"))
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{

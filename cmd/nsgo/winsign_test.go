@@ -47,7 +47,7 @@ var cachedTestPE = sync.OnceValues(func() ([]byte, string) {
 // buildTestPE builds a Windows executable, as the tool builds an app's.
 func buildTestPE(t *testing.T) []byte {
 	t.Helper()
-	fullmatrix.Skip(t, "for Windows")
+	fullmatrix.Needs(t, "windows/amd64")
 	data, skip := cachedTestPE()
 	if skip != "" {
 		t.Skip(skip)

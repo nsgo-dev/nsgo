@@ -413,7 +413,7 @@ func TestPublishPreflightCLIProcess(t *testing.T) {
 }
 
 func TestTemplateAppStoreAABPassesPreflight(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for Android")
+	fullmatrix.Needs(t, "android/arm64")
 	if testing.Short() {
 		t.Skip("builds an Android App Bundle with Go")
 	}

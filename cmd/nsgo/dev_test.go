@@ -181,7 +181,7 @@ func TestNativeSessionFollowsTheHost(t *testing.T) {
 }
 
 func TestWindowsDevBuildKeepsThePreviousExecutable(t *testing.T) {
-	fullmatrix.Skip(t, "for Windows")
+	fullmatrix.Needs(t, "windows/arm64")
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"go.mod":  "module windowsdevprobe\n\ngo 1.26\n",

@@ -17,7 +17,7 @@ import (
 
 // A release's resource map grows with the app, and wasm_exec.js allows argv and the environment only 8 KiB together: an app with hundreds of resources must start, read them by their published names, and do so for each of several apps on one page.
 func TestPublishedWebAppWithManyResourcesStarts(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds a published web app")
 	}

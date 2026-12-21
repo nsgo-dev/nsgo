@@ -98,7 +98,7 @@ func checkHost(ctx context.Context, p *project, jobs int) error {
 			warn("%s", w)
 		}
 	}
-	// The dev client builds only into nsgo dev's builds, which take the nsgodev tag, and the automation agent with nsgoautomation, so NSGo's own repository vets them as they build them: for this machine's system and, with the full matrix, for the others too.
+	// The dev client builds only into nsgo dev's builds, which take the nsgodev tag, and the automation agent with nsgoautomation, so NSGo's own repository vets them as they build them: for this machine's system and, when NSGO_FULL_MATRIX names any other target (fullmatrix), for the others too.
 	if path, err := importPathOf(p.Dir); err == nil && path == nsgoModule {
 		s = begin("vetting the dev client")
 		if err := runCheckTasks(ctx, jobs, devClientTasks(p, devClientVets(runtime.GOOS, fullmatrix.On()))); err != nil {

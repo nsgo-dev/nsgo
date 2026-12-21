@@ -319,7 +319,7 @@ func TestLicenseNoticesGoLayouts(t *testing.T) {
 }
 
 func TestLicenseNoticesWasmOverlay(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("runs small Wasm builds")
 	}
@@ -609,7 +609,7 @@ func TestLicenseNoticesExtraAssets(t *testing.T) {
 }
 
 func TestLicenseNoticesExtraAssetsInOverlayBuild(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("runs small Wasm build")
 	}

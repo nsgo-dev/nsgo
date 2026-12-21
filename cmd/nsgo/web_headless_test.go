@@ -16,7 +16,7 @@ import (
 
 // Library tests run the headless model inside the browser, without the platform host. Exercise both the model and a control through that path.
 func TestWebHeadlessLibrary(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds and runs library tests in a browser")
 	}
@@ -67,7 +67,7 @@ func TestWebHeadlessLibrary(t *testing.T) {
 
 // Rebuilding a package must not replace the files a live browser runner serves. Each runner keeps its own build until it closes.
 func TestWebTestBuildsAreIsolated(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds and runs two web test binaries")
 	}

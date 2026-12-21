@@ -786,7 +786,7 @@ func TestCheckDevAutomation(t *testing.T) {
 }
 
 func TestWindowsAutomationCrossBuilds(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for Windows")
+	fullmatrix.Needs(t, "windows/arm64")
 	if testing.Short() {
 		t.Skip("cross-builds a Windows automation binary")
 	}

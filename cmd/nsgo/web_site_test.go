@@ -17,7 +17,7 @@ import (
 )
 
 func TestPublishedSiteLoadsFromACDNAndOpensRealLinks(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds a published web app")
 	}

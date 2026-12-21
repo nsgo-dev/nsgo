@@ -308,7 +308,7 @@ func TestNSGoCatalogsShippedLanguagesZeroWarnings(t *testing.T) {
 // TestCatalogApp writes an app's catalogs, which supply base's, and runs
 // a test of the code in the app's module.
 func TestCatalogApp(t *testing.T) {
-	fullmatrix.Skip(t, "and tests an app's catalogs in a module of its own")
+	fullmatrix.Needs(t, fullmatrix.Modules)
 	if testing.Short() {
 		t.Skip("builds a module")
 	}

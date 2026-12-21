@@ -421,7 +421,7 @@ build:
 // nsgo check, vets android_arm64, reports app catalog supplies, and produces
 // its own THIRD_PARTY_NOTICES.txt section (#2467).
 func TestCopyFieldEndToEndAndNotices(t *testing.T) {
-	fullmatrix.Skip(t, "and tests a copied component in a module of its own")
+	fullmatrix.Needs(t, fullmatrix.Modules)
 	if testing.Short() {
 		t.Skip("runs go vet and nsgo check against real NSGo checkout")
 	}
@@ -656,7 +656,7 @@ func main() {}
 // app's existing version), marks it direct, lists the string literal notice,
 // and compiles cleanly (#2467).
 func TestCopyFormTransitiveAndDependencies(t *testing.T) {
-	fullmatrix.Skip(t, "and tests copied components in a module of its own")
+	fullmatrix.Needs(t, fullmatrix.Modules)
 	if testing.Short() {
 		t.Skip("runs go get and go vet")
 	}

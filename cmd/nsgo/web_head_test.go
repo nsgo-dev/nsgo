@@ -16,7 +16,7 @@ import (
 )
 
 func TestWebHeadBuildReleaseAndDev(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", goFlagsWith())
 	dir := t.TempDir()
@@ -89,7 +89,7 @@ web:
 // web.head runs before the web loader and its global (window.PokiSDK) already
 // exists when web.host's createHost(player) runs.
 func TestWebHeadPokiSDKAvailableInCreateHost(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds a web app and runs a headless browser")
 	}

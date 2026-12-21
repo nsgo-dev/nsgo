@@ -37,7 +37,7 @@ func TestWalkMobileResourcesLeavesOutExcludedPaths(t *testing.T) {
 }
 
 func TestPackagedResourceSafety(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", goFlagsWith())
 	files := map[string]string{

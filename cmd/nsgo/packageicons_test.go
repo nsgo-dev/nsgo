@@ -17,7 +17,7 @@ import (
 )
 
 func TestPackageIconsAreIndependent(t *testing.T) {
-	fullmatrix.Skip(t, "for Android")
+	fullmatrix.Needs(t, "android/arm64")
 	dir := t.TempDir()
 	palette := map[string]color.NRGBA{"shared": {R: 255, A: 255}, "windows": {B: 255, A: 255}, "linux": {G: 255, A: 255}, "android": {R: 255, G: 128, A: 255}}
 	for name, tint := range palette {

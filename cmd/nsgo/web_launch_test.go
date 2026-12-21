@@ -224,7 +224,7 @@ func TestWebLaunchPage(t *testing.T) {
 
 // A published web app shows its styled launch screen while WebAssembly loads, then mounts and lays out its views under a policy that disallows inline styles.
 func TestPublishedWebAppShowsLaunchScreen(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds a published web app")
 	}

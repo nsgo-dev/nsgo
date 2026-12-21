@@ -18,7 +18,7 @@ import (
 // Exercise the packaged loader in both standalone and embedded pages. The
 // same Chrome context stays open across navigations, but the Go store does not.
 func TestWebStoragePersistence(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds a web app")
 	}

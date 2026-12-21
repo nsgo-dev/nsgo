@@ -16,7 +16,7 @@ import (
 
 // TestInitTemplates writes each template's app, the built-in ones and the module templates of this checkout, and runs its tests against this checkout of NSGo.
 func TestInitTemplates(t *testing.T) {
-	fullmatrix.Skip(t, "and tests each template's app, a module of its own")
+	fullmatrix.Needs(t, fullmatrix.Modules)
 	if testing.Short() {
 		t.Skip("builds an app of each template")
 	}
@@ -114,7 +114,7 @@ func TestInitTemplates(t *testing.T) {
 
 // A module template written into a module that already builds NSGo apps imports its packages by their path there, and go get adds the modules it imports, so the app vets with no other command and the rest of the module is left untidied.
 func TestInitServerTemplateIntoAnEnclosingModule(t *testing.T) {
-	fullmatrix.Skip(t, "and tests the server template's app, a module of its own")
+	fullmatrix.Needs(t, fullmatrix.Modules)
 	if testing.Short() {
 		t.Skip("builds an app of the server template")
 	}
@@ -610,7 +610,7 @@ func TestInitModuleTemplateAddsItsPlugins(t *testing.T) {
 
 // From an empty directory, nsgo init hello writes an app that builds and passes its tests with no other command, against this checkout served as the running nsgo's version (#2420).
 func TestInitThenBuild(t *testing.T) {
-	fullmatrix.Skip(t, "an app against a copy of NSGo")
+	fullmatrix.Needs(t, fullmatrix.Modules)
 	if testing.Short() {
 		t.Skip("builds an app against a copy of NSGo")
 	}

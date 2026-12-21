@@ -299,7 +299,7 @@ func TestDesktopSessionOverlapPolicy(t *testing.T) {
 }
 
 func TestLinuxDevStageAtomicSwapAssetFastPathAndRollback(t *testing.T) {
-	fullmatrix.Skip(t, "for Linux")
+	fullmatrix.Needs(t, "linux/amd64")
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"go.mod":             "module linuxdevprobe\n\ngo 1.26\n",
@@ -433,7 +433,7 @@ func TestLinuxDevStageAtomicSwapAssetFastPathAndRollback(t *testing.T) {
 }
 
 func TestWindowsDevStageAssetAndGoFastPaths(t *testing.T) {
-	fullmatrix.Skip(t, "for Windows")
+	fullmatrix.Needs(t, "windows/amd64")
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"go.mod":             "module windevprobe\n\ngo 1.26\n",
@@ -596,7 +596,7 @@ func TestMacDevAssetOnlyFastPath(t *testing.T) {
 }
 
 func TestWebDevAssetOnlyFastPath(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"go.mod":              "module webassetprobe\n\ngo 1.26\n",

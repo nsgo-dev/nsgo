@@ -12,7 +12,7 @@ import (
 )
 
 func TestWebCanvasFontArrival(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds and runs a canvas font test in a browser")
 	}

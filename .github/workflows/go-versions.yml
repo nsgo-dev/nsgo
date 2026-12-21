@@ -81,6 +81,9 @@ jobs:
         run: go tool nsgo check
       - name: Test what a toolchain change reaches
         if: steps.stable.outputs.certify == 'yes'
+        # Every target and tag set the link tests build, as a toolchain change reaches them all.
+        env:
+          NSGO_FULL_MATRIX: '1'
         run: go tool nsgo test ./core/... ./internal/moduletest
       - name: Report nothing to certify
         if: steps.stable.outputs.certify == 'no'

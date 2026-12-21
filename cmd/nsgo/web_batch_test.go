@@ -14,7 +14,7 @@ import (
 // TestWebBatchesUnderStrictCSP exercises a real packaged app, then reuses
 // its Wasm to test two embedded surfaces and a host without the loader.
 func TestWebBatchesUnderStrictCSP(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds an app for the web")
 	}

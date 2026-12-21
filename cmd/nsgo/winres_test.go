@@ -334,7 +334,7 @@ func TestWindowsAppResourcesSplitSections(t *testing.T) {
 // Keep two different versions live in the same app between preparation and
 // linking. A transient object in the app would also turn up in host vet.
 func TestWindowsResourceIsolation(t *testing.T) {
-	fullmatrix.Skip(t, "for Windows")
+	fullmatrix.Needs(t, "windows/amd64")
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
 		"go.mod":            "module example.org/example/v2\n\ngo 1.27\n",
@@ -422,7 +422,7 @@ func checkWindowsObject(t *testing.T, exe string, object []byte) {
 }
 
 func TestWindowsResourceExternalTests(t *testing.T) {
-	fullmatrix.Skip(t, "for Windows")
+	fullmatrix.Needs(t, "windows/amd64")
 	t.Setenv("GOWORK", "off")
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
@@ -444,7 +444,7 @@ func TestWindowsResourceExternalTests(t *testing.T) {
 }
 
 func TestWindowsResourceConcurrentArchBuilds(t *testing.T) {
-	fullmatrix.Skip(t, "for Windows")
+	fullmatrix.Needs(t, "windows/amd64", "windows/arm64")
 	t.Setenv("GOWORK", "off")
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
@@ -486,7 +486,7 @@ func TestWindowsResourceConcurrentArchBuilds(t *testing.T) {
 
 // The command companion links the app's resource object, so it shows the same version.
 func TestBuildWindowsCommandResources(t *testing.T) {
-	fullmatrix.Skip(t, "for Windows")
+	fullmatrix.Needs(t, "windows/amd64")
 	dir := t.TempDir()
 	syso, err := windowsResource("amd64", nil, nil, testVersion())
 	if err != nil {

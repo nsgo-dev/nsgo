@@ -81,7 +81,7 @@ func main() {}
 }
 
 func TestMiniProgramSplitBundleLayoutAndSizes(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	t.Parallel()
 	// Compile a small real Go js/wasm module and split it under a tight budget
 	// to verify multi-subpackage layout, app.json preloadRule, co-located lazy

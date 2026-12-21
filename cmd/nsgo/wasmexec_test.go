@@ -26,7 +26,7 @@ func addTestMainCleanup(fn func()) {
 	testMainCleanupsMu.Unlock()
 }
 
-// TestMain has this test binary stand in for nsgo as the -exec of the js/wasm runs the tests start, and keeps the tests' builds to this machine's target unless the full matrix is on.
+// TestMain has this test binary stand in for nsgo as the -exec of the js/wasm runs the tests start, and keeps the tests' builds to the targets the run builds (fullmatrix).
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == wasmExecCommand {
 		os.Exit(runWasmExec(os.Args[2:]))

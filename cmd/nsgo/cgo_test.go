@@ -189,7 +189,7 @@ func assertSQLiteRefusal(t *testing.T, target string, err error) {
 }
 
 func TestCgoBuildAndCheckKeepPureGoFallback(t *testing.T) {
-	fullmatrix.Skip(t, "for Linux")
+	fullmatrix.Needs(t, "linux/amd64")
 	p := cgoAppFixture(t, "package main\nimport \""+fixtureOptionalCgo+"\"\nfunc main() { var _ [optional.Value-2]byte }\n")
 	writeFiles(t, p.Dir, map[string]string{
 		"go.mod":         "module " + fixtureApp + "\n\ngo 1.27.5\n\nrequire (\n" + fixtureOptionalCgo + " v1.0.0\n" + mattnSQLite + " v1.0.0 // indirect\n)\nreplace " + fixtureOptionalCgo + " => ./dep\nreplace " + mattnSQLite + " => ./sqlite\n",
@@ -535,7 +535,7 @@ func assertMachOMinos(t *testing.T, f *macho.File, want string) {
 }
 
 func TestMacOSCgoBuildCheckAndTest(t *testing.T) {
-	fullmatrix.Skip(t, "for Intel Macs")
+	fullmatrix.Needs(t, "darwin/amd64")
 	if runtime.GOOS != "darwin" {
 		t.Skip("real macOS cgo compilation needs macOS with Xcode")
 	}

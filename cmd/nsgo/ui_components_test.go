@@ -195,7 +195,7 @@ func cachedCheckoutReleaseProxy(t *testing.T) checkoutReleaseProxy {
 
 // TestUISubpackageComponentsCopyIntoScratchModule serves this checkout as a release through a file:// proxy (golang.org/x/mod/zip.CreateFromDir), copies all eight declared ui components into a scratch module with nsgo add -y (which enforces copy rules, rewrites imports, generates chat's catalogs, writes nsgo-copy.yaml, and vets each copy for the host), verifies chat's 16 files + LICENSE + NOTICE + nsgo-copy.yaml, and runs the copied chat tests with nsgo test (#2471).
 func TestUISubpackageComponentsCopyIntoScratchModule(t *testing.T) {
-	fullmatrix.Skip(t, "and tests copied components against NSGo as a module version")
+	fullmatrix.Needs(t, fullmatrix.Modules)
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not on PATH")
 	}

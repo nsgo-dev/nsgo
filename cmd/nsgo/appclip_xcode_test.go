@@ -99,7 +99,7 @@ func TestIOSAppClipSigningProject(t *testing.T) {
 // Xcode's generated target graph with signing disabled. Provisioning and device
 // installation require separate account-backed acceptance.
 func TestIOSAppClipXcodeBuild(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for iOS")
+	fullmatrix.Needs(t, "ios/arm64")
 	if runtime.GOOS != "darwin" {
 		t.Skip("needs Xcode")
 	}

@@ -61,12 +61,13 @@ To vet the platforms a change touches, name them all in one `go tool nsgo check 
 Many tasks share this machine's CPU and disk, so keep builds small:
 
 - While working, test only the packages you changed, such as `go tool nsgo test ./core/...`, and run `./...` once before opening the pull request; never start a full run while another is running.
-- Vet other targets with `check -target` only when the change touches platform code. A local run builds this machine's target alone; `NSGO_FULL_MATRIX=1` builds every target and tag combination, as CI does.
+- Vet other targets with `check -target` only when the change touches platform code. A local run builds this machine's target alone; `NSGO_FULL_MATRIX=1` builds every target and tag combination, as the merge queue does.
 - Rebase onto `main` before opening the pull request, not again mid-task: each newer `core` recompiles everything that depends on it.
 
 Keep the tool and the tests from undoing that:
 
-- Default `test` and `check` runs build this machine's target alone. Put any new build, vet or test for another target or tag set behind `internal/fullmatrix` (`fullmatrix.Skip` or `fullmatrix.On`) or in CI, never in the default path; `fullmatrix.Guard` fails a local run that builds for another system.
+- Default `test` and `check` runs, CI's platform jobs' `./...` included, build their own system's target alone. Declare a test's other targets, tag sets or modules with `fullmatrix.Needs`, first the one whose job covers it, and never put such a build in the default path; `fullmatrix.Guard` fails a run that builds a target it does not name.
+- In CI each target and tag combination is built once, where it fits: a new one joins the `NSGO_FULL_MATRIX` lists of the platform job that covers it in `test.yml` or `check.yml`'s `-target` lists, primary architectures on pull requests and the rest in the merge queue, which `all-jobs` and releases also run; `TestCrossTargetTestsRunInCI` fails when no job runs a test.
 - Never hand a go command or test binary a `GOTMPDIR`, temporary path or variable that changes from run to run: it is part of the test cache's key. `TestRunTestsCachesTempDirTests` fails when one does.
 - Append to `GOFLAGS` (`goFlagsWith` in tests), never replace it, which drops the user's flags such as `-trimpath`.
 - Set `GOEXPERIMENT`, such as `nojsonv2`, only for release artifacts (and mini programs, which need it to fit): `test`, `check` and `vet` build as the go command does.

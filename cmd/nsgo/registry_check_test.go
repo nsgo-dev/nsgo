@@ -1396,7 +1396,7 @@ func TestRegistryCheckRepoRedirects(t *testing.T) {
 }
 
 func TestRegistryCheckValidLibrary(t *testing.T) {
-	fullmatrix.Skip(t, "for Linux")
+	fullmatrix.Needs(t, "linux/amd64")
 	proxy := t.TempDir()
 	seedOfflineNSGoProxy(t, proxy, "")
 	goVer := repoGoVersion()
@@ -1620,7 +1620,7 @@ func TestRegistryCheckRefusesInvalidManifests(t *testing.T) {
 }
 
 func TestRegistryCheckLibraryCompileFailure(t *testing.T) {
-	fullmatrix.Skip(t, "for Linux")
+	fullmatrix.Needs(t, "linux/amd64")
 	proxy := t.TempDir()
 	seedOfflineNSGoProxy(t, proxy, "")
 	goVer := repoGoVersion()
@@ -1644,7 +1644,7 @@ func TestRegistryCheckLibraryCompileFailure(t *testing.T) {
 }
 
 func TestRegistryCheckComponents(t *testing.T) {
-	fullmatrix.Skip(t, "for Linux")
+	fullmatrix.Needs(t, "linux/amd64")
 	proxy := t.TempDir()
 	seedOfflineNSGoProxy(t, proxy, "version: 1\ncomponents:\n  chat: ui/chat\n")
 	goVer := repoGoVersion()

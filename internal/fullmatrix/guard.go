@@ -14,13 +14,16 @@ const (
 	refusedFile = "refused"
 )
 
-// Guard keeps the go commands a test binary and what it starts run to this machine's target unless the full matrix is on, so a test that builds for another system without asking fails a local run rather than filling its build cache. Call it in TestMain and pass m.Run's code to the function it returns, which also fails the run when a test swallowed a refused command's error:
+// Guard keeps the go commands a test binary and what it starts to the targets this run builds (Builds), so a test that builds for another system without asking fails the run rather than filling its build cache, and under OnlyEnv has the binary run only the tests that need what Env adds (Needs, Builds). Call it in TestMain and pass m.Run's code to the function it returns, which also fails the run when a test swallowed a refused command's error:
 //
 //	func TestMain(m *testing.M) { os.Exit(fullmatrix.Guard()(m.Run())) }
 //
-// It puts a go ahead of the real one on PATH, a shell script that refuses to build, vet or test for another GOOS or GOARCH and hands everything else to the real go. Windows, which runs no shell scripts, goes unguarded.
+// It puts a go ahead of the real one on PATH, a shell script that refuses to build, vet or test for a GOOS or GOARCH the run does not build and hands everything else to the real go. Windows, which runs no shell scripts, goes unguarded, as does a run that builds everything.
 func Guard() func(code int) int {
-	if On() {
+	if _, ok := only(); ok {
+		selectTests(".")
+	}
+	if matrix().all {
 		return func(code int) int { return code }
 	}
 	return install()
@@ -42,7 +45,7 @@ func install() func(code int) int {
 		return pass
 	}
 	refused := filepath.Join(dir, refusedFile)
-	if os.WriteFile(filepath.Join(dir, "go"), []byte(guardScript(real, refused, runtime.GOOS, runtime.GOARCH)), 0o755) != nil {
+	if os.WriteFile(filepath.Join(dir, "go"), []byte(guardScript(real, refused, allowedTargets())), 0o755) != nil {
 		os.RemoveAll(dir)
 		return pass
 	}
@@ -51,7 +54,7 @@ func install() func(code int) int {
 	return func(code int) int {
 		defer os.RemoveAll(dir)
 		if data, err := os.ReadFile(refused); err == nil && len(data) > 0 {
-			fmt.Fprintf(os.Stderr, "FAIL: tests built for other systems, which only the full matrix does (gate them with fullmatrix.Skip, or set %s=1):\n%s", Env, data)
+			fmt.Fprintf(os.Stderr, "FAIL: tests built for targets this run does not build (declare them with fullmatrix.Needs, or name them in %s):\n%s", Env, data)
 			return 1
 		}
 		return code
@@ -71,8 +74,27 @@ func nextGo() string {
 	return ""
 }
 
-// guardScript is the guard's go: it records and refuses a build, install, run, test, vet or compiling list for a GOOS or GOARCH other than goos and goarch, and runs real for everything else.
-func guardScript(real, refused, goos, goarch string) string {
+// allowedTargets returns the shell patterns of the GOOS/GOARCH pairs this run builds: this machine's and what Env names.
+func allowedTargets() []string {
+	allowed := []string{host}
+	for _, e := range matrix().entries {
+		switch {
+		case strings.Contains(e, "/"):
+			allowed = append(allowed, e)
+		case e != Tags && e != Modules:
+			allowed = append(allowed, e+"/*")
+		}
+	}
+	return allowed
+}
+
+// guardScript is the guard's go: it records and refuses a build, install, run, test, vet or compiling list for a GOOS/GOARCH that no pattern in allowed matches, this machine's first, and runs real for everything else.
+func guardScript(real, refused string, allowed []string) string {
+	goos, goarch, _ := strings.Cut(allowed[0], "/")
+	var patterns []string
+	for _, a := range allowed {
+		patterns = append(patterns, strings.ReplaceAll(shellQuote(a), "*", "'*'"))
+	}
 	return `#!/bin/sh
 sub=$1
 case $sub in
@@ -92,11 +114,14 @@ list)
 esac
 if [ -n "$check" ]; then
 	target=${GOOS:-` + goos + `}/${GOARCH:-` + goarch + `}
-	if [ "$target" != ` + goos + `/` + goarch + ` ]; then
+	case $target in
+	` + strings.Join(patterns, " | ") + `) ;;
+	*)
 		echo "go $* for $target" >>` + shellQuote(refused) + `
-		echo "fullmatrix: refused go $* for $target: only the full matrix builds for other systems; gate the test with fullmatrix.Skip, or set ` + Env + `=1" >&2
+		echo "fullmatrix: refused go $* for $target: this run builds only ` + strings.Join(allowed, ", ") + `; declare the test's targets with fullmatrix.Needs, or name them in ` + Env + `" >&2
 		exit 1
-	fi
+		;;
+	esac
 fi
 exec ` + shellQuote(real) + ` "$@"
 `

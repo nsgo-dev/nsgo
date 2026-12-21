@@ -25,7 +25,7 @@ import (
 // TestWebOfflineRelease exercises packaged apps with HTTP caching disabled.
 // A live old page can still load its assets while a new release installs.
 func TestWebOfflineRelease(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds two web releases")
 	}
@@ -364,7 +364,7 @@ func TestWriteOfflineWorkerSplit(t *testing.T) {
 }
 
 func TestWebOfflinePrecacheManifest(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", goFlagsWith())
 
@@ -452,7 +452,7 @@ func TestWebOfflinePrecacheManifest(t *testing.T) {
 // files plus the module and loader, and visiting level 2 online caches it so
 // level 2 loads offline (including Range requests).
 func TestWebOfflinePrecacheAndRuntimeCache(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds a web release and runs a headless browser")
 	}
@@ -635,7 +635,7 @@ func main() {
 }
 
 func TestWebOfflineSplitBrotliAndLazyPrecache(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", goFlagsWith())
 

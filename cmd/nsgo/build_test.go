@@ -232,7 +232,7 @@ func TestCause(t *testing.T) {
 	if err := runTests(ctx, p, testOptions{}); err != nil {
 		t.Errorf("headless test built with the release's JSON: %v", err)
 	}
-	fullmatrix.Skip(t, "the web and mini programs")
+	fullmatrix.Needs(t, "js/wasm")
 	if err := check(ctx, p, "web", 0); err != nil {
 		t.Errorf("a web check vetted with the release's JSON: %v", err)
 	}
@@ -348,7 +348,7 @@ func TestGoBuildCommandUsesBuildParallel(t *testing.T) {
 
 // The companion is a console program, which the shell waits for and whose streams and exit code it keeps; the app stays a GUI one.
 func TestBuildWindowsCommand(t *testing.T) {
-	fullmatrix.Skip(t, "for Windows")
+	fullmatrix.Needs(t, "windows/amd64")
 	t.Parallel()
 	dir := t.TempDir()
 	p := &project{Name: "tool"}

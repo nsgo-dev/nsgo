@@ -175,7 +175,7 @@ func TestCheckIndexFixKeysFollowDependencies(t *testing.T) {
 }
 
 func TestCheckTargetCatchesErrorsInNarrowedTagVariantAndSecondaryFix(t *testing.T) {
-	fullmatrix.Skip(t, "for Windows")
+	fullmatrix.Needs(t, "windows/amd64", "darwin/arm64")
 	if testing.Short() {
 		t.Skip("cross-checks real packages")
 	}

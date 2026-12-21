@@ -285,7 +285,7 @@ func TestResolveWebAssetURL(t *testing.T) {
 }
 
 func TestBuildWebWritesPageMetadataAndHashedImage(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("compiles a tiny wasm binary")
 	}
@@ -414,7 +414,7 @@ web:
 }
 
 func TestBuildWebTitleDoesNotRenamePackage(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("compiles a tiny wasm binary")
 	}

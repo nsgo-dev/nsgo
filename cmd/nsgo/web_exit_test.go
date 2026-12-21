@@ -41,7 +41,7 @@ func main() {
 
 // TestWebLoaderReportsExitAndPanic runs a real Go program through nsgo.js and Go's wasm_exec.js, and checks that onPanic and onExit, from the mount options or the host module, hear its panic and exit codes, and that without them the console and the launch screen behave as before.
 func TestWebLoaderReportsExitAndPanic(t *testing.T) {
-	fullmatrix.Skip(t, "for the web")
+	fullmatrix.Needs(t, "js/wasm")
 	if testing.Short() {
 		t.Skip("builds a js/wasm program")
 	}

@@ -193,7 +193,7 @@ func TestIOSSigningProjectDefinesEveryReferencedObject(t *testing.T) {
 }
 
 func TestIOSShareSourcesRemainAvailableWithVendoredTools(t *testing.T) {
-	fullmatrix.Skip(t, "for iOS")
+	fullmatrix.Needs(t, "ios/arm64")
 	t.Parallel()
 	root, err := filepath.Abs("../..")
 	if err != nil {

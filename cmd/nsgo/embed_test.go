@@ -117,7 +117,7 @@ func TestEmbedTVOSMinimumValidation(t *testing.T) {
 }
 
 func TestEmbedHeaderCompilesForAppleTargets(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for iOS and tvOS")
+	fullmatrix.Needs(t, "ios/arm64")
 	if runtime.GOOS != "darwin" {
 		t.Skip("requires macOS with Xcode SDKs")
 	}
@@ -171,7 +171,7 @@ func TestEmbedHeaderCompilesForAppleTargets(t *testing.T) {
 }
 
 func TestEmbedTVOSXCFramework(t *testing.T) {
-	fullmatrix.Skip(t, "NSGo for tvOS")
+	fullmatrix.Needs(t, "ios/arm64")
 	if testing.Short() {
 		t.Skip("builds real tvOS XCFrameworks with Go and Xcode")
 	}
