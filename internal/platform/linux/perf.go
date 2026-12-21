@@ -242,8 +242,7 @@ func (w *window) snapshotPerf(snap uintptr, width float32) {
 		return
 	}
 	const pw, m, pad, graph = engine.PerfWidth, engine.PerfMargin, engine.PerfPadding, engine.PerfGraphHeight
-	area := grapheneRect{m, m, width - 2*m, 400}
-	if area.w <= 0 {
+	if width-2*m <= 0 {
 		return
 	}
 	if h.node == 0 || h.nodeText != h.text || h.nodeWidth != width {
@@ -251,15 +250,20 @@ func (w *window) snapshotPerf(snap uintptr, width float32) {
 			gskRenderNodeUnref(h.node)
 			h.node = 0
 		}
+		// The Cairo node covers the panel alone: GSK rasterizes and
+		// composites the whole of a Cairo node's bounds every frame it
+		// draws, so bounds as wide as the window cost a software renderer
+		// the window's width in pixels a frame.
+		tw, th := perfTextSize(h.text)
+		panelW := min(max(pw, tw+2*pad), float64(width-2*m))
+		panelH := 3*pad + graph + th
+		x, y := float64(width)-m-panelW, float64(m)
+		area := grapheneRect{float32(x), float32(y), float32(panelW), float32(panelH)}
 		sub := gtkSnapshotNew()
 		cr := gtkSnapshotAppendCairo(sub, &area)
 		layout := perfLayout(cr, h.text)
-		var tw, th int32
-		pangoLayoutGetSize(layout, &tw, &th)
-		panelW := min(max(pw, float64(fromPango(tw))+2*pad), float64(area.w))
-		x, y := float64(width)-m-panelW, float64(m)
 		setColor(cr, engine.PerfPanelColor)
-		roundRect(cr, rect{x: x, y: y, w: panelW, h: 3*pad + graph + float64(fromPango(th)), r: engine.PerfRadius})
+		roundRect(cr, rect{x: x, y: y, w: panelW, h: panelH, r: engine.PerfRadius})
 		cairoFill(cr)
 		for _, b := range engine.PerfTrace(h.snapshot, panelW-2*pad, graph) {
 			setColor(cr, b.Color)
@@ -278,6 +282,21 @@ func (w *window) snapshotPerf(snap uintptr, width float32) {
 	if h.node != 0 {
 		gtkSnapshotAppendNode(snap, h.node)
 	}
+}
+
+// perfTextSize is the size in points of text laid out as the panel lays
+// it out, measured on a scratch Cairo context.
+func perfTextSize(text string) (w, h float64) {
+	const formatARGB32 = 0
+	surf := cairoImageSurfaceCreate(formatARGB32, 1, 1)
+	cr := cairoCreate(surf)
+	layout := perfLayout(cr, text)
+	var tw, th int32
+	pangoLayoutGetSize(layout, &tw, &th)
+	gObjectUnref(layout)
+	cairoDestroy(cr)
+	cairoSurfaceDestroy(surf)
+	return float64(fromPango(tw)), float64(fromPango(th))
 }
 
 // perfLayout lays the readings out for cr in a monospaced face.
