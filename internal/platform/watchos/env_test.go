@@ -45,3 +45,11 @@ func TestBuildEnvironmentWatchOSCapabilities(t *testing.T) {
 		t.Errorf("watchOS reported unsupported capabilities as true: %+v", env)
 	}
 }
+
+// watchOS has no system accent color a user picks, so the environment leaves it 0 and apps keep their own.
+func TestBuildEnvironmentWatchOSHasNoAccent(t *testing.T) {
+	env := buildEnvironment(2, driver.Edges{}, 1, "en-US", false, driver.LocaleSettings{}, driver.OSVersion{Major: 11}, driver.LifecycleActive)
+	if env.AccentColor != 0 {
+		t.Fatalf("AccentColor = %#x, want 0", uint32(env.AccentColor))
+	}
+}

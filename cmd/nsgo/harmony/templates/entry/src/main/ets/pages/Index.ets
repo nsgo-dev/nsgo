@@ -221,6 +221,8 @@ interface Device {
   OSMajor: number;
   OSMinor: number;
   Dark: boolean;
+  // Accent is the theme's brand color, sys.color.brand, as 0xAARRGGBB.
+  Accent: number;
   Tablet: boolean;
   RTL: boolean;
   ScreenReader: boolean;
@@ -2323,6 +2325,14 @@ struct Index {
     } catch (e) {
       console.error('NSGO harmony: launch failed: ' + e);
     }
+    let accent = 0;
+    try {
+      if (this.res) {
+        accent = this.res.getColorSync($r('sys.color.brand').id);
+      }
+    } catch (e) {
+      console.error('NSGO harmony: accent failed: ' + e);
+    }
     DENSITY = d.densityPixels;
     const dark = config?.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     this.systemDark = dark;
@@ -2335,7 +2345,7 @@ struct Index {
       Language: locale, OS: 'ohos',
       DeviceModel: deviceInfo.marketName || deviceInfo.productModel,
       OSMajor: deviceInfo.majorVersion, OSMinor: deviceInfo.seniorVersion,
-      Dark: dark,
+      Dark: dark, Accent: accent,
       Tablet: deviceInfo.deviceType === 'tablet',
       RTL: i18n.isRTL(locale), ScreenReader: screenReader,
       Lifecycle: AppStorage.get<number>('nsgoLifecycle') ?? 0,
