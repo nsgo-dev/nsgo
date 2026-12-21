@@ -9,7 +9,7 @@ import { camera, cameraPicker } from '@kit.CameraKit';
 import { fileIo as fs, fileUri, picker } from '@kit.CoreFileKit';
 import { accessibility } from '@kit.AccessibilityKit';
 import { formProvider, formBindingData } from '@kit.FormKit';
-import { display, window, typeNode, BuilderNode, NodeController, FrameNode, UIContext, FrameCallback, componentSnapshot, LengthMetricsUnit } from '@kit.ArkUI';
+import { display, window, typeNode, BuilderNode, NodeController, FrameNode, UIContext, FrameCallback, componentSnapshot, LengthMetricsUnit, PathShape } from '@kit.ArkUI';
 import { displaySync, text } from '@kit.ArkGraphics2D';
 import { common, ConfigurationConstant, abilityAccessCtrl, bundleManager } from '@kit.AbilityKit';
 import type { Permissions, PermissionRequestResult } from '@kit.AbilityKit';
@@ -25,7 +25,7 @@ import {
   checkFolderReadSize
 } from './FolderBridge';
 import { SpanBackgroundPaint, SpanRectangle, backgroundBand, spanLineRange, joinSpanBoxes } from './SpanBackground';
-import { CoalescingDispatcher, MeasureTextRequest, MeasureTextSize, measureTextJSON } from './HostBridge';
+import { CoalescingDispatcher, MeasureTextRequest, MeasureTextSize, clipPathCommands, measureTextJSON } from './HostBridge';
 import { canInsertInput, clampInputText, decideInputPaste } from './InputLimits';
 import {
   WebHeaderPair,
@@ -504,6 +504,14 @@ class VNode {
   scx: number = 1;
   scy: number = 1;
   rot: number = 0;
+  // blur blurs the view and its children by the widest of its blur
+  // filters; clipPath cuts them to a rounded rectangle in its box (x, y,
+  // width, height, then the top left, top right, bottom right and bottom
+  // left corners), none when empty.
+  blur: number = 0;
+  clipPath: number[] = [];
+  // indent starts each paragraph's first line in from its leading edge.
+  indent: number = 0;
   // A text's styled runs, when it has spans.
   runs: TextRun[] = [];
   press: boolean = false;
@@ -852,6 +860,14 @@ class Tree {
           v.scx = o[11] as number;
           v.scy = o[12] as number;
           v.rot = o[13] as number;
+          v.blur = o[14] as number;
+          const clipPath: number[] = [];
+          if (o[15] as boolean) {
+            for (let k = 16; k < 24; k++) {
+              clipPath.push(o[k] as number);
+            }
+          }
+          v.clipPath = clipPath;
         } else if (code === 't') {
           v.text = o[2] as string;
           v.fs = o[3] as number;
@@ -862,6 +878,7 @@ class Tree {
           v.lh = o[8] as number;
           v.align = o[9] as number;
           v.maxLines = o[10] as number;
+          v.indent = o[11] as number;
         } else if (code === 'e') {
           v.press = o[2] as boolean;
           v.long = o[3] as boolean;
@@ -1266,7 +1283,7 @@ class Bridge {
     }
   }
 
-  measure(text: string, size: number, weight: number, italic: boolean, family: string, width: number): string {
+  measure(text: string, size: number, weight: number, italic: boolean, family: string, width: number, indent: number): string {
     // Measure unwrapped first with fontFamily so text that already fits width
     // skips the second measureTextSize call; when it wraps, measureTextSize
     // answers the constraint's width rather than the text's own, so the
@@ -1278,6 +1295,7 @@ class Bridge {
       italic,
       family,
       width,
+      indent,
       (px: number): number => px2vp(px),
       (req: MeasureTextRequest): MeasureTextSize => {
         const mo = {
@@ -1291,6 +1309,9 @@ class Bridge {
         }
         if (req.constraintWidth !== undefined) {
           mo.constraintWidth = req.constraintWidth;
+        }
+        if (req.textIndent !== undefined) {
+          mo.textIndent = req.textIndent;
         }
         const sz = MeasureText.measureTextSize(mo);
         return { width: Number(sz.width), height: Number(sz.height) };
@@ -4185,7 +4206,7 @@ struct WebView {
 // The builders for the leaves typeNode cannot make: rich text (Span), an
 // image drawn from its bytes, and a canvas.
 @Builder function spanBuilder(v: VNode) {
-  SpanTextView({ runs: v.runs, textAlignment: v.align, maxLines: v.maxLines })
+  SpanTextView({ runs: v.runs, textAlignment: v.align, maxLines: v.maxLines, indent: v.indent })
 }
 
 // Native layout is available after the frame's layout task. Redraw once there rather than measuring the span again or moving its glyphs.
@@ -4208,6 +4229,7 @@ struct SpanTextView {
   @Prop @Watch('schedulePaint') runs: TextRun[] = [];
   @Prop @Watch('schedulePaint') textAlignment: number = 0;
   @Prop @Watch('schedulePaint') maxLines: number = 0;
+  @Prop @Watch('schedulePaint') indent: number = 0;
   private controller: TextController = new TextController();
   private ctx: CanvasRenderingContext2D = new CanvasRenderingContext2D(new RenderingContextSettings(true));
   private ready: boolean = false;
@@ -4319,6 +4341,7 @@ struct SpanTextView {
       }
       .textAlign(this.textAlignment === 1 ? TextAlign.Center :
         (this.textAlignment === 2 ? TextAlign.End : TextAlign.Start))
+      .textIndent(this.indent)
       .maxLines(this.maxLines > 0 ? this.maxLines : 100)
       .textOverflow({ overflow: TextOverflow.Ellipsis })
       .width('100%')
@@ -5413,6 +5436,15 @@ class Renderer {
       c.clip(v.clip);
       a.clip = v.clip;
     }
+    if (a.blur !== v.blur) {
+      c.blur(v.blur);
+      a.blur = v.blur;
+    }
+    const clipPath = v.clipPath.join(',');
+    if (a.clipPath !== clipPath) {
+      c.clipShape(new PathShape({ commands: clipPathCommands(v.clipPath, (n: number): number => vp2px(n)) }));
+      a.clipPath = clipPath;
+    }
     if (a.acc !== v.label) {
       c.accessibilityText(v.label);
       a.acc = v.label;
@@ -5467,7 +5499,7 @@ class Renderer {
       t.initialize(v.text);
       this.shown.set(v.id, v.text);
     }
-    const font = v.fs + '|' + v.fw + '|' + v.color + '|' + v.align + '|' + v.maxLines;
+    const font = v.fs + '|' + v.fw + '|' + v.color + '|' + v.align + '|' + v.maxLines + '|' + v.indent;
     const st = this.styled.get(v.id);
     if (st !== undefined && st.node === node && st.font === font) {
       return;
@@ -5482,6 +5514,7 @@ class Renderer {
     a.fontSize(v.fs).fontWeight(v.fw).fontColor(v.color)
       .textAlign(v.align === 1 ? TextAlign.Center :
         (v.align === 2 ? TextAlign.End : TextAlign.Start))
+      .textIndent(v.indent)
       .maxLines(v.maxLines > 0 ? v.maxLines : 100)
       .textOverflow({ overflow: TextOverflow.Ellipsis });
   }
@@ -5946,6 +5979,9 @@ class Styled {
   rot: number = NaN;
   hidden: boolean | undefined = undefined;
   clip: boolean | undefined = undefined;
+  blur: number = NaN;
+  // clipPath is the clip path last written, as one key.
+  clipPath: string = '';
   acc: string = '';
   accDesc: string = '';
   accLevel: string = 'auto';
@@ -5974,6 +6010,7 @@ class Styled {
     a.rot = 0;
     a.hidden = false;
     a.clip = false;
+    a.blur = 0;
     a.pointer = 0;
     return a;
   }

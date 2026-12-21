@@ -9,6 +9,7 @@ export interface MeasureTextRequest {
   italic: boolean;
   fontFamily?: string;
   constraintWidth?: number;
+  textIndent?: number;
 }
 
 export interface MeasureTextSize {
@@ -20,7 +21,8 @@ export interface MeasureTextSize {
 // matching @ohos.measure's MeasureText.measureTextSize) and formats "[w,h]"
 // in vp. It forwards fontFamily when non-empty and measures unwrapped first so
 // text that already fits within width (including explicit newlines) avoids a
-// redundant second measureTextSize call.
+// redundant second measureTextSize call. A positive indent starts the first
+// line that far in, as the Text draws it (textIndent).
 export function measureTextJSON(
   text: string,
   size: number,
@@ -28,6 +30,7 @@ export function measureTextJSON(
   italic: boolean,
   family: string,
   width: number,
+  indent: number,
   pxToVp: (px: number) => number,
   measureFn: (opts: MeasureTextRequest) => MeasureTextSize
 ): string {
@@ -39,6 +42,9 @@ export function measureTextJSON(
   };
   if (family !== '') {
     opts.fontFamily = family;
+  }
+  if (indent > 0) {
+    opts.textIndent = indent;
   }
   const own = measureFn(opts);
   const ownPxW = Number(own.width);
@@ -56,9 +62,37 @@ export function measureTextJSON(
   if (family !== '') {
     wrapped.fontFamily = family;
   }
+  if (indent > 0) {
+    wrapped.textIndent = indent;
+  }
   const sw = measureFn(wrapped);
   const w = Math.min(Number(sw.width), ownPxW);
   return '[' + pxToVp(w) + ',' + pxToVp(Number(sw.height)) + ']';
+}
+
+// clipPathCommands is the SVG path a PathShape clips a view to: the rounded
+// rectangle p holds in vp (x, y, width, height, then the top left, top
+// right, bottom right and bottom left corners), in px as PathShape takes
+// it; for none, a rectangle far past any view, which clips nothing.
+export function clipPathCommands(p: number[], vpToPx: (vp: number) => number): string {
+  if (p.length < 8) {
+    return 'M-100000 -100000 H100000 V100000 H-100000 Z';
+  }
+  const x = vpToPx(p[0]);
+  const y = vpToPx(p[1]);
+  const w = vpToPx(p[2]);
+  const h = vpToPx(p[3]);
+  const tl = vpToPx(p[4]);
+  const tr = vpToPx(p[5]);
+  const br = vpToPx(p[6]);
+  const bl = vpToPx(p[7]);
+  const arc = (r: number, ex: number, ey: number): string =>
+    r > 0 ? ' A' + r + ' ' + r + ' 0 0 1 ' + ex + ' ' + ey : '';
+  return 'M' + (x + tl) + ' ' + y +
+    ' H' + (x + w - tr) + arc(tr, x + w, y + tr) +
+    ' V' + (y + h - br) + arc(br, x + w - br, y + h) +
+    ' H' + (x + bl) + arc(bl, x, y + h - bl) +
+    ' V' + (y + tl) + arc(tl, x + tl, y) + ' Z';
 }
 
 interface DispatchEntry {
