@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/wasmsplit"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
@@ -80,6 +81,7 @@ func main() {}
 }
 
 func TestMiniProgramSplitBundleLayoutAndSizes(t *testing.T) {
+	fullmatrix.Skip(t, "for the web")
 	t.Parallel()
 	// Compile a small real Go js/wasm module and split it under a tight budget
 	// to verify multi-subpackage layout, app.json preloadRule, co-located lazy

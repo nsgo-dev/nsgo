@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestPackageSlugs(t *testing.T) {
@@ -81,6 +83,7 @@ func TestWindowsInstallerPlan(t *testing.T) {
 
 // The installer builds with Go alone, including configured icons and quoted names.
 func TestWindowsInstallerBuildsWithoutMakensis(t *testing.T) {
+	fullmatrix.Skip(t, "for Windows")
 	t.Parallel()
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{"App.exe": "exe", "fonts/a.ttf": "font"})

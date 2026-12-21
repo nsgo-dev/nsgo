@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func checkFixture(t *testing.T) *project {
@@ -31,6 +33,7 @@ func checkFixture(t *testing.T) *project {
 }
 
 func TestCheckTargetCompilesTheRepositoryTestHosts(t *testing.T) {
+	fullmatrix.Skip(t, "for the web")
 	p := checkFixture(t)
 	writeFiles(t, p.Dir, map[string]string{
 		"go.mod": "module " + nsgoModule + "\n\ngo 1.26\n",
@@ -61,6 +64,7 @@ var _ surface = (*testSurface)(nil)
 }
 
 func TestCheckTargetGuardsRepositoryWithGoFix(t *testing.T) {
+	fullmatrix.Skip(t, "for Linux")
 	if testing.Short() {
 		t.Skip("cross-checks with go fix")
 	}
@@ -101,6 +105,7 @@ var AnyValue any
 
 // A check of one directory of the repository, as a contributor runs it for the package they changed, still fails on what CI's check of the root does, including a test file only that target builds.
 func TestCheckTargetGuardsRepositorySubdirectoryWithGoFix(t *testing.T) {
+	fullmatrix.Skip(t, "for Linux")
 	if testing.Short() {
 		t.Skip("cross-checks with go fix")
 	}
@@ -202,6 +207,7 @@ func checkXcrun(t *testing.T, body string) {
 }
 
 func TestCheckAllWithMissingWatchSDK(t *testing.T) {
+	fullmatrix.Skip(t, "for every target")
 	if testing.Short() || runtime.GOOS != "darwin" {
 		t.Skip("cross-vets with real iOS and tvOS SDKs")
 	}
@@ -228,6 +234,7 @@ func TestCheckAllWithMissingWatchSDK(t *testing.T) {
 }
 
 func TestCheckAllWithoutXcode(t *testing.T) {
+	fullmatrix.Skip(t, "for every target")
 	if testing.Short() {
 		t.Skip("cross-vets a real package")
 	}
@@ -260,6 +267,9 @@ func TestCheckExplicitAppleWithoutXcode(t *testing.T) {
 	p := checkFixture(t)
 	for _, target := range []string{"ios", "ios_simulator", "tvos", "tvos_simulator", "watchos", "watchos_simulator", "ios,tvos", "all,ios", "ios,all"} {
 		t.Run(target, func(t *testing.T) {
+			if strings.Contains(target, "all") {
+				fullmatrix.Skip(t, "for every target")
+			}
 			var err error
 			out := captureStderr(t, func() { err = check(t.Context(), p, target, 0) })
 			if err == nil || !strings.Contains(err.Error(), "Xcode") {
@@ -285,6 +295,7 @@ func TestCheckTargetsCancellation(t *testing.T) {
 }
 
 func TestCheckTargetFailuresContinue(t *testing.T) {
+	fullmatrix.Skip(t, "for Windows and the web")
 	if testing.Short() {
 		t.Skip("cross-vets a real package")
 	}
@@ -306,9 +317,6 @@ func TestCheckTargetFailuresContinue(t *testing.T) {
 }
 
 func TestCheckTargetEmptyPackageSets(t *testing.T) {
-	// Use the runner for vet; the JSON policy needs no package scan when
-	// the user already picked an experiment.
-	t.Setenv("GOEXPERIMENT", "nojsonv2")
 	const noPackages = "go: warning: \"./...\" matched no packages\nno packages to vet\n"
 	tests := []struct {
 		name, targets        string
@@ -396,6 +404,7 @@ func TestCheckTargetEmptyPackageSets(t *testing.T) {
 }
 
 func TestCheckTargetSkipsRealBuildConstraints(t *testing.T) {
+	fullmatrix.Skip(t, "for Linux and the web")
 	if testing.Short() {
 		t.Skip("cross-vets a real package")
 	}
@@ -412,6 +421,7 @@ func TestCheckTargetSkipsRealBuildConstraints(t *testing.T) {
 
 // A bare OS name vets that OS, as nsgo test -target spells it (#589).
 func TestCheckBareOSTarget(t *testing.T) {
+	fullmatrix.Skip(t, "for Windows")
 	if testing.Short() {
 		t.Skip("cross-vets a real package")
 	}
@@ -432,6 +442,7 @@ func TestCheckBareOSTarget(t *testing.T) {
 
 // An explicit target vets that target alone: the host's vet, here failing, is the plain check's (#652).
 func TestCheckTargetSkipsTheHostVet(t *testing.T) {
+	fullmatrix.Skip(t, "for the web")
 	if testing.Short() {
 		t.Skip("vets a real package")
 	}
@@ -535,7 +546,6 @@ func TestCheckTargetsJobs(t *testing.T) {
 }
 
 func TestCheckTargetsDedupsGoFixAndCoversHostDev(t *testing.T) {
-	t.Setenv("GOEXPERIMENT", "nojsonv2")
 	p := checkFixture(t)
 	writeFiles(t, p.Dir, map[string]string{
 		"go.mod":                                "module " + nsgoModule + "\n\ngo 1.27\n",
@@ -694,6 +704,7 @@ func TestCheckLockOutlivesItsHolder(t *testing.T) {
 
 // nsgo check -target android_arm64 warns about a linked module whose nsgo-module.yaml targets lacks that target, and says nothing about a module without the file or when the target is listed (#2462).
 func TestCheckTargetWarnsOnUnsupportedLinkedModule(t *testing.T) {
+	fullmatrix.Skip(t, "for Android")
 	if testing.Short() {
 		t.Skip("cross-vets a real package")
 	}

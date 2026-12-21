@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/authenticode"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 var cachedTestPE = sync.OnceValues(func() ([]byte, string) {
@@ -46,6 +47,7 @@ var cachedTestPE = sync.OnceValues(func() ([]byte, string) {
 // buildTestPE builds a Windows executable, as the tool builds an app's.
 func buildTestPE(t *testing.T) []byte {
 	t.Helper()
+	fullmatrix.Skip(t, "for Windows")
 	data, skip := cachedTestPE()
 	if skip != "" {
 		t.Skip(skip)

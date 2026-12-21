@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
@@ -284,6 +285,7 @@ func TestResolveWebAssetURL(t *testing.T) {
 }
 
 func TestBuildWebWritesPageMetadataAndHashedImage(t *testing.T) {
+	fullmatrix.Skip(t, "for the web")
 	if testing.Short() {
 		t.Skip("compiles a tiny wasm binary")
 	}
@@ -412,6 +414,7 @@ web:
 }
 
 func TestBuildWebTitleDoesNotRenamePackage(t *testing.T) {
+	fullmatrix.Skip(t, "for the web")
 	if testing.Short() {
 		t.Skip("compiles a tiny wasm binary")
 	}

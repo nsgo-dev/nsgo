@@ -13,6 +13,8 @@ import (
 
 	licenseclassifier "github.com/google/licenseclassifier/v2"
 	"github.com/google/licenseclassifier/v2/assets"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestLicenseNoticesFollowBuildTags(t *testing.T) {
@@ -317,6 +319,7 @@ func TestLicenseNoticesGoLayouts(t *testing.T) {
 }
 
 func TestLicenseNoticesWasmOverlay(t *testing.T) {
+	fullmatrix.Skip(t, "for the web")
 	if testing.Short() {
 		t.Skip("runs small Wasm builds")
 	}
@@ -606,6 +609,7 @@ func TestLicenseNoticesExtraAssets(t *testing.T) {
 }
 
 func TestLicenseNoticesExtraAssetsInOverlayBuild(t *testing.T) {
+	fullmatrix.Skip(t, "for the web")
 	if testing.Short() {
 		t.Skip("runs small Wasm build")
 	}

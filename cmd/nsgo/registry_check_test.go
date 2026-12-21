@@ -33,6 +33,8 @@ import (
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 	modzip "golang.org/x/mod/zip"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // Online registry policy checks (#2472).
@@ -1394,6 +1396,7 @@ func TestRegistryCheckRepoRedirects(t *testing.T) {
 }
 
 func TestRegistryCheckValidLibrary(t *testing.T) {
+	fullmatrix.Skip(t, "for Linux")
 	proxy := t.TempDir()
 	seedOfflineNSGoProxy(t, proxy, "")
 	goVer := repoGoVersion()
@@ -1617,6 +1620,7 @@ func TestRegistryCheckRefusesInvalidManifests(t *testing.T) {
 }
 
 func TestRegistryCheckLibraryCompileFailure(t *testing.T) {
+	fullmatrix.Skip(t, "for Linux")
 	proxy := t.TempDir()
 	seedOfflineNSGoProxy(t, proxy, "")
 	goVer := repoGoVersion()
@@ -1640,6 +1644,7 @@ func TestRegistryCheckLibraryCompileFailure(t *testing.T) {
 }
 
 func TestRegistryCheckComponents(t *testing.T) {
+	fullmatrix.Skip(t, "for Linux")
 	proxy := t.TempDir()
 	seedOfflineNSGoProxy(t, proxy, "version: 1\ncomponents:\n  chat: ui/chat\n")
 	goVer := repoGoVersion()

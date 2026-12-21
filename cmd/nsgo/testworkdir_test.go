@@ -71,15 +71,31 @@ func TestTestWorkDirIsFixedPerWorkspace(t *testing.T) {
 	}
 }
 
-// A second run of a package whose tests call t.TempDir comes from go test's cache, as nsgo test gives it the same GOTMPDIR.
+// A second run of a package whose tests call t.TempDir comes from go test's cache, as nsgo test hands go test the same GOTMPDIR and environment each time.
 func TestRunTestsCachesTempDirTests(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go test")
 	}
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"go.mod":       "module tempdircache\n\ngo 1.26\n",
-		"temp_test.go": "package tempdircache\n\nimport \"testing\"\n\nfunc TestTemp(t *testing.T) { _ = t.TempDir() }\n",
+		"go.mod": "module tempdircache\n\ngo 1.26\n",
+		// The test reads every variable it gets, and so makes each an input of its cached result: one nsgo test changed from run to run, such as a fresh GOTMPDIR, would run it again.
+		"temp_test.go": `package tempdircache
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestTemp(t *testing.T) {
+	_ = t.TempDir()
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		_ = os.Getenv(name)
+	}
+}
+`,
 	})
 	p, err := loadForTest(dir, nil)
 	if err != nil {

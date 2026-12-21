@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/authenticode"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestCommandsConfig(t *testing.T) {
@@ -75,6 +76,7 @@ func commandFixture(t *testing.T) *project {
 
 // A command built from a Go package lands beside the app as an executable for the target, named for its system.
 func TestAddCommands(t *testing.T) {
+	fullmatrix.Skip(t, "for Linux")
 	p := commandFixture(t)
 	p.Commands = []command{
 		{Name: "tool", Package: "./cmd/tool"},
@@ -182,6 +184,7 @@ func TestCommandLdflags(t *testing.T) {
 }
 
 func TestAddCommandsRefuses(t *testing.T) {
+	fullmatrix.Skip(t, "for Linux")
 	p := commandFixture(t)
 	for _, c := range []struct {
 		name   string

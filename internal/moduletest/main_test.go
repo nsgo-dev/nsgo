@@ -6,9 +6,12 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestMain(m *testing.M) {
+	finish := fullmatrix.Guard()
 	// Test binaries built with -trimpath clear runtime.GOROOT(), leaving
 	// build.Default.GOROOT empty so go/importer's "source" importer cannot
 	// locate the standard library or module packages. Populate it before any
@@ -20,5 +23,5 @@ func TestMain(m *testing.M) {
 			}
 		}
 	}
-	os.Exit(m.Run())
+	os.Exit(finish(m.Run()))
 }

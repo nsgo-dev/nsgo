@@ -18,6 +18,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/authenticode"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/windowsinstaller"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func writeTestICO(t *testing.T, path string) {
@@ -63,6 +64,7 @@ func writePackageFixture(t *testing.T) (appDir, fromDir string) {
 }
 
 func TestPackageCommandWindowsInstaller(t *testing.T) {
+	fullmatrix.Skip(t, "for Windows")
 	appDir, fromDir := writePackageFixture(t)
 	// Packaging must work when outer Go tooling sets GOFLAGS=-mod=vendor and
 	// when -from is read-only.
@@ -141,6 +143,7 @@ func TestPackageCommandWindowsInstaller(t *testing.T) {
 }
 
 func TestPackageCommandWindowsArm64AndReproducible(t *testing.T) {
+	fullmatrix.Skip(t, "for Windows")
 	appDir, fromDir := writePackageFixture(t)
 	t.Setenv("SOURCE_DATE_EPOCH", "1700000000")
 	out1 := filepath.Join(t.TempDir(), "setup.exe")

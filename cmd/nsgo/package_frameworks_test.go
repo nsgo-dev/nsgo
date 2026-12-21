@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // frameworkMachO writes a thin arm64 Mach-O dynamic library as a framework's binary: its install name, an LC_BUILD_VERSION for platform and minos unless platform is 0, and an LC_LOAD_DYLIB for each of loads.
@@ -336,6 +338,7 @@ func signedMachO(data []byte) []byte {
 
 // The terminal targets read their desktop's entries, and a terminal build puts the libraries beside its executable: on a Mac signed ad hoc, and elsewhere, with no codesign or lipo, as published, an arm64 one only when it is signed already.
 func TestPackageNativesTerminalTargets(t *testing.T) {
+	fullmatrix.Skip(t, "for Intel Macs")
 	for target, want := range map[string]string{
 		"tui_macos_arm64": "macos_arm64", "tui_windows_x64": "windows_x64", "tui_linux_arm64": "linux_arm64",
 		"macos_x64": "macos_x64", "ios_simulator": "ios_simulator", "tvos": "tvos",

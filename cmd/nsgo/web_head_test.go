@@ -16,6 +16,7 @@ import (
 )
 
 func TestWebHeadBuildReleaseAndDev(t *testing.T) {
+	fullmatrix.Skip(t, "for the web")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", goFlagsWith())
 	dir := t.TempDir()

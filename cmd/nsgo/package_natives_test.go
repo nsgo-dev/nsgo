@@ -24,6 +24,7 @@ import (
 
 	"github.com/google/licenseclassifier/v2/assets"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/authenticode"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func nativeELF(arm bool) []byte {
@@ -114,6 +115,7 @@ func TestPackageNativesFollowBuildTagsAndLicenses(t *testing.T) {
 }
 
 func TestPackageNativesLinuxInstallerInputs(t *testing.T) {
+	fullmatrix.Skip(t, "for Linux")
 	data := nativeELF(false)
 	p := nativeFixture(t, "linux_x64", "libfixture.so.1", data)
 	out := t.TempDir()
@@ -151,6 +153,7 @@ func TestPackageNativesLinuxInstallerInputs(t *testing.T) {
 
 // A version 2 file's linux entries for an architecture join the Debian and Arch packages built for it, after NSGo's own and the app's and each once, from the packages that build links alone: media bundles a library on x64 and needs the system's FFmpeg on arm64, neon is linked only on arm64, and tagged only with its build tag.
 func TestPackageNativesLinuxPackageDependencies(t *testing.T) {
+	fullmatrix.Skip(t, "for Linux")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", goFlagsWith())
 	license, err := assets.ReadLicenseFile("License/MIT/pristine.txt")

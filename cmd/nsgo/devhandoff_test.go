@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestDevReloadMetricsAndEndpoint(t *testing.T) {
@@ -297,6 +299,7 @@ func TestDesktopSessionOverlapPolicy(t *testing.T) {
 }
 
 func TestLinuxDevStageAtomicSwapAssetFastPathAndRollback(t *testing.T) {
+	fullmatrix.Skip(t, "for Linux")
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"go.mod":             "module linuxdevprobe\n\ngo 1.26\n",
@@ -430,6 +433,7 @@ func TestLinuxDevStageAtomicSwapAssetFastPathAndRollback(t *testing.T) {
 }
 
 func TestWindowsDevStageAssetAndGoFastPaths(t *testing.T) {
+	fullmatrix.Skip(t, "for Windows")
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"go.mod":             "module windevprobe\n\ngo 1.26\n",
@@ -592,6 +596,7 @@ func TestMacDevAssetOnlyFastPath(t *testing.T) {
 }
 
 func TestWebDevAssetOnlyFastPath(t *testing.T) {
+	fullmatrix.Skip(t, "for the web")
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
 		"go.mod":              "module webassetprobe\n\ngo 1.26\n",

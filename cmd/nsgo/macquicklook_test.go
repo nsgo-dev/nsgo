@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 	projectcfg "github.com/nsgo-dev/nsgo/project"
 )
 
@@ -170,6 +171,7 @@ quicklook_thumbnail:
 }
 
 func TestBuildMacUniversalEmbedsUniversalQuickLookExtension(t *testing.T) {
+	fullmatrix.Skip(t, "for Intel Macs")
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS universal build needs darwin lipo and codesign")
 	}

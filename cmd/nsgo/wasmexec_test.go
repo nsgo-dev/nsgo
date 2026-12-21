@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/andybalholm/brotli"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 var (
@@ -24,11 +26,12 @@ func addTestMainCleanup(fn func()) {
 	testMainCleanupsMu.Unlock()
 }
 
-// TestMain has this test binary stand in for nsgo as the -exec of the js/wasm runs the tests start.
+// TestMain has this test binary stand in for nsgo as the -exec of the js/wasm runs the tests start, and keeps the tests' builds to this machine's target unless the full matrix is on.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == wasmExecCommand {
 		os.Exit(runWasmExec(os.Args[2:]))
 	}
+	finish := fullmatrix.Guard()
 	// Release web tests compress multi-megabyte Wasm modules to verify content
 	// encoding and asset serving, not compression ratio; fast levels keep valid
 	// streams while avoiding tens of seconds of pure-Go Brotli-9 CPU per test.
@@ -42,7 +45,7 @@ func TestMain(m *testing.M) {
 	for _, cleanup := range slices.Backward(cleanups) {
 		cleanup()
 	}
-	os.Exit(code)
+	os.Exit(finish(code))
 }
 
 func TestWasmEnvKeepsWhatGoAndTheRunNeed(t *testing.T) {

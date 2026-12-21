@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/apk"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 	androidruntime "github.com/nsgo-dev/nsgo/internal/platform/android/runtime"
 )
 
@@ -734,6 +735,7 @@ func TestPlayPublishUploadsNativeDebugSymbolsInSameEdit(t *testing.T) {
 }
 
 func TestReleaseAndroidBundleWritesMatchingNativeSymbols(t *testing.T) {
+	fullmatrix.Skip(t, "for Android")
 	if testing.Short() {
 		t.Skip("skips real Go Android cross-compilation in -short mode")
 	}

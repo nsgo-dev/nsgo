@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 func TestIOSShareTypes(t *testing.T) {
@@ -191,6 +193,7 @@ func TestIOSSigningProjectDefinesEveryReferencedObject(t *testing.T) {
 }
 
 func TestIOSShareSourcesRemainAvailableWithVendoredTools(t *testing.T) {
+	fullmatrix.Skip(t, "for iOS")
 	t.Parallel()
 	root, err := filepath.Abs("../..")
 	if err != nil {

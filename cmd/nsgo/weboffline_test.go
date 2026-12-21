@@ -364,6 +364,7 @@ func TestWriteOfflineWorkerSplit(t *testing.T) {
 }
 
 func TestWebOfflinePrecacheManifest(t *testing.T) {
+	fullmatrix.Skip(t, "for the web")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", goFlagsWith())
 
@@ -634,6 +635,7 @@ func main() {
 }
 
 func TestWebOfflineSplitBrotliAndLazyPrecache(t *testing.T) {
+	fullmatrix.Skip(t, "for the web")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", goFlagsWith())
 

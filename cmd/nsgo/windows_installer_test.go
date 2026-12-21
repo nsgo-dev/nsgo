@@ -12,10 +12,12 @@ import (
 
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/authenticode"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/windowsinstaller"
+	"github.com/nsgo-dev/nsgo/internal/fullmatrix"
 )
 
 // The payload reader must continue to locate the ZIP after Authenticode adds alignment padding and its certificate table. The uninstaller is signed before embedding; checking only the outer setup would miss an unsigned uninstall.
 func TestWindowsInstallerSignedPayload(t *testing.T) {
+	fullmatrix.Skip(t, "for Windows")
 	key := testWindowsKey(t)
 	certificate := filepath.Join(t.TempDir(), "test.pfx")
 	writeTestCertificate(t, certificate, key)
