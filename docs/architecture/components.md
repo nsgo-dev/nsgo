@@ -106,7 +106,7 @@ Popups are placed against what their trigger holds (`Overlay.AnchorContent`), th
 | A trigger's role and presses bound on the app's element | A view around it, `Class` and `Style` the view's | Go's `core.Node` cannot be changed from outside, so frames count from the view |
 | `value` as `null` or absent, `Date` an enum | `Value func() *string`, `DateValue` with `Range` and zero times unset | Go's zero values |
 | `searchable`, `filterable`, `separator` | `Command.NoSearch`, `NoFilter`, `NoSeparator`; `Combobox.NoFilter` | Go's zero value is the default |
-| `popupMacos`, `popupWindows` on popups | `PopupStyle.BackdropMaterial` | NSGo carries backdrop material on `core.Style` rather than per-OS view props; macOS applies it now and Windows popup windows track it in [#5207](https://github.com/nsgo-dev/nsgo/issues/5207) |
+| `popupMacos`, `popupWindows` on popups | `PopupStyle.BackdropMaterial` | NSGo carries backdrop material on `core.Style` rather than per-OS view props; macOS and Windows 11 popup windows apply it |
 | Menus and dropdowns as sheets on touch screens, a dock compact below 600 points | `Presentation` and `dock.Area.Compact`, a popup and docked panels unless the app asks | `base` changes nothing by device ([principles](../../AGENTS.md#principles)) |
 | A `DateMatcher` of days, bounds or a function | `DisabledMatcher func(time.Time) bool`, made by `DaysOfWeek`, `DatesOutside` and `DatesBetween` | A Go function says all of them |
 | A JS matcher asked in the next turn | Asked as a day is read, once per date | Handlers run synchronously here |

@@ -184,6 +184,10 @@ type painter struct {
 	// popup is the overlay a popup window's pass draws whole
 	// (overlaypopup.go), nil in the window's own.
 	popup *view
+	// backdrops, set in a popup's pass where Windows has the host backdrop
+	// brush, collects where the pass drew material views (hostbackdrop.go),
+	// whose own Direct2D blur it skips.
+	backdrops *[]backdropPlacement
 	// emojiBakeUsed/Budget bound main-thread COLRv1 atlas baking per frame;
 	// emojiScrolling defers cold bakes while scrolling, and emojiView is the
 	// view whose text is currently drawing.
@@ -970,6 +974,12 @@ func (p *painter) draw(v *view, parent matrix, x, y driver.Points) {
 		return
 	}
 	s, opacity, world := pl.s, pl.opacity, pl.world
+	if p.backdrops != nil && drawsMaterial(s) {
+		size := frameOf(v).Size
+		b := newBox(s, float32(size.Width), float32(size.Height))
+		radius, _ := b.simple()
+		*p.backdrops = append(*p.backdrops, placeBackdrop(world, float32(size.Width), float32(size.Height), radius, p.alpha*opacity, p.scale))
+	}
 	// Drawn above a web view reached before it, if any.
 	p.realize()
 	if e := p.w.effectOn(v); e != nil {
@@ -1075,7 +1085,7 @@ func (p *painter) drawContent(v *view, s *driver.ViewStyle, world matrix) {
 			p.drawShadow(v, s, width, height, radius)
 		}
 		p.drawBoxShadows(v, s, &b, e.Shadows, false)
-		if !glass {
+		if !glass && (p.backdrops == nil || !drawsMaterial(s)) {
 			p.drawBackdrop(e, &b, world)
 		}
 	}
