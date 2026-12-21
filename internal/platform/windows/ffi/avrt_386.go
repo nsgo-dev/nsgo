@@ -6,11 +6,11 @@ import (
 	"unsafe"
 )
 
-func AvRevertMmThreadCharacteristics(mmcssHandle uintptr) {
-	ProcAvRevertMmThreadCharacteristics.Call(mmcssHandle)
+func AvRevertMmThreadCharacteristics(avrtHandle uintptr) {
+	ProcAvRevertMmThreadCharacteristics.Call(avrtHandle)
 }
 
-func AvSetMmThreadCharacteristicsW(a0 *uint16, taskIndex *uint32) uintptr {
-	r, _, _ := ProcAvSetMmThreadCharacteristicsW.Call(uintptr(unsafe.Pointer(a0)), uintptr(unsafe.Pointer(taskIndex)))
+func AvSetMmThreadCharacteristicsW(taskName *uint16, taskIndex *uint32) uintptr {
+	r, _, _ := ProcAvSetMmThreadCharacteristicsW.Call(uintptr(unsafe.Pointer(taskName)), uintptr(unsafe.Pointer(taskIndex)))
 	return r
 }

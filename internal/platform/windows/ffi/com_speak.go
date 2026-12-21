@@ -13,31 +13,31 @@ type speakMethods interface {
 	//c0:slot 8
 	AsyncActionGetResults(self uintptr) uintptr
 	//c0:slot 8
-	AsyncGetResults(self uintptr, result unsafe.Pointer) uintptr
+	AsyncGetResults(self uintptr, results unsafe.Pointer) uintptr
 	//c0:slot 6
-	AsyncPutCompleted(self uintptr, completed uintptr) uintptr
+	AsyncPutCompleted(self uintptr, handler uintptr) uintptr
 	//c0:slot 11
-	MediaSourceFromStream(self uintptr, ras uintptr, contentType uintptr, source unsafe.Pointer) uintptr
+	MediaSourceFromStream(self uintptr, stream uintptr, contentType uintptr, result unsafe.Pointer) uintptr
 	//c0:slot 11
-	OptionsPutAudioPitch(self uintptr, a0 float64)
+	OptionsPutAudioPitch(self uintptr, value float64)
 	//c0:slot 9
-	OptionsPutSpeakingRate(self uintptr, a0 float64)
+	OptionsPutSpeakingRate(self uintptr, value float64)
 	//c0:slot 46
 	PlayerPause(self uintptr)
 	//c0:slot 45
 	PlayerPlay(self uintptr) uintptr
 	//c0:slot 7
-	PlayerPutAutoPlay(self uintptr, a0 uintptr)
+	PlayerPutAutoPlay(self uintptr, value uintptr)
 	//c0:slot 7
-	PlayerSource2PutSource(self uintptr, playable uintptr) uintptr
+	PlayerSource2PutSource(self uintptr, value uintptr) uintptr
 	//c0:slot 6
-	Synthesizer2Options(self uintptr, options unsafe.Pointer) uintptr
+	Synthesizer2Options(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 8
-	SynthesizerPutVoice(self uintptr, voice uintptr) uintptr
+	SynthesizerPutVoice(self uintptr, value uintptr) uintptr
 	//c0:slot 6
-	SynthesizerToStream(self uintptr, text uintptr, op unsafe.Pointer) uintptr
+	SynthesizerToStream(self uintptr, text uintptr, operation unsafe.Pointer) uintptr
 	//c0:slot 6
-	VoicesAll(self uintptr, all unsafe.Pointer) uintptr
+	VoicesAll(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 7
-	VoicesDefault(self uintptr, def unsafe.Pointer) uintptr
+	VoicesDefault(self uintptr, value unsafe.Pointer) uintptr
 }

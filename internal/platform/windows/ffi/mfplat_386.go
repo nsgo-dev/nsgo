@@ -6,38 +6,38 @@ import (
 	"unsafe"
 )
 
-func MFCreateAttributes(attributes unsafe.Pointer, a1 uintptr) uintptr {
-	r, _, _ := ProcMFCreateAttributes.Call(uintptr(attributes), a1)
+func MFCreateAttributes(ppMFAttributes unsafe.Pointer, cInitialSize uintptr) uintptr {
+	r, _, _ := ProcMFCreateAttributes.Call(uintptr(ppMFAttributes), cInitialSize)
 	return r
 }
 
-func MFCreateDXGIDeviceManager(mfManagerToken *uint32, mfManager unsafe.Pointer) uintptr {
-	r, _, _ := procMFCreateDXGIDeviceManager.Call(uintptr(unsafe.Pointer(mfManagerToken)), uintptr(mfManager))
+func MFCreateDXGIDeviceManager(resetToken *uint32, ppDeviceManager unsafe.Pointer) uintptr {
+	r, _, _ := procMFCreateDXGIDeviceManager.Call(uintptr(unsafe.Pointer(resetToken)), uintptr(ppDeviceManager))
 	return r
 }
 
-func MFCreateMFByteStreamOnStream(stream uintptr, bytes unsafe.Pointer) uintptr {
-	r, _, _ := ProcMFCreateMFByteStreamOnStream.Call(stream, uintptr(bytes))
+func MFCreateMFByteStreamOnStream(pStream uintptr, ppByteStream unsafe.Pointer) uintptr {
+	r, _, _ := ProcMFCreateMFByteStreamOnStream.Call(pStream, uintptr(ppByteStream))
 	return r
 }
 
-func MFCreateMediaType(mt unsafe.Pointer) uintptr {
-	r, _, _ := ProcMFCreateMediaType.Call(uintptr(mt))
+func MFCreateMediaType(ppMFType unsafe.Pointer) uintptr {
+	r, _, _ := ProcMFCreateMediaType.Call(uintptr(ppMFType))
 	return r
 }
 
-func MFCreateMemoryBuffer(size uintptr, buffer unsafe.Pointer) uintptr {
-	r, _, _ := procMFCreateMemoryBuffer.Call(size, uintptr(buffer))
+func MFCreateMemoryBuffer(cbMaxLength uintptr, ppBuffer unsafe.Pointer) uintptr {
+	r, _, _ := procMFCreateMemoryBuffer.Call(cbMaxLength, uintptr(ppBuffer))
 	return r
 }
 
-func MFCreateSample(sample unsafe.Pointer) uintptr {
-	r, _, _ := procMFCreateSample.Call(uintptr(sample))
+func MFCreateSample(ppIMFSample unsafe.Pointer) uintptr {
+	r, _, _ := procMFCreateSample.Call(uintptr(ppIMFSample))
 	return r
 }
 
-func MFStartup(mfVersion uintptr, mfStartupFull uintptr) uintptr {
-	r, _, _ := ProcMFStartup.Call(mfVersion, mfStartupFull)
+func MFStartup(version uintptr, dwFlags uintptr) uintptr {
+	r, _, _ := ProcMFStartup.Call(version, dwFlags)
 	return r
 }
 

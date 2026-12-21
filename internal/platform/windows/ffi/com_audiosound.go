@@ -11,27 +11,27 @@ import (
 //c0:com
 type audiosoundMethods interface {
 	//c0:slot 7
-	XACreateMasterVoice(self uintptr, master unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, xaGameEffects uintptr) uintptr
+	XACreateMasterVoice(self uintptr, ppMasteringVoice unsafe.Pointer, inputChannels uintptr, inputSampleRate uintptr, flags uintptr, szDeviceId uintptr, pEffectChain uintptr, streamCategory uintptr) uintptr
 	//c0:slot 5
-	XACreateSourceVoice(self uintptr, voice unsafe.Pointer, wave unsafe.Pointer, a2 uintptr, a3 float32, a4 uintptr, a5 uintptr, a6 uintptr) uintptr
+	XACreateSourceVoice(self uintptr, ppSourceVoice unsafe.Pointer, pSourceFormat unsafe.Pointer, flags uintptr, maxFrequencyRatio float32, pCallback uintptr, pSendList uintptr, pEffectChain uintptr) uintptr
 	//c0:slot 18
 	XAVoiceDestroy(self uintptr)
 	//c0:slot 0
-	XAVoiceDetails(self uintptr, details unsafe.Pointer)
+	XAVoiceDetails(self uintptr, pVoiceDetails unsafe.Pointer)
 	//c0:slot 17
-	XAVoiceGetMatrix(self uintptr, a0 uintptr, channels uintptr, channels2 uintptr, levels *float32)
+	XAVoiceGetMatrix(self uintptr, pDestinationVoice uintptr, sourceChannels uintptr, destinationChannels uintptr, pLevelMatrix *float32)
 	//c0:slot 26
-	XAVoiceRate(self uintptr, rate float32, a1 uintptr) uintptr
+	XAVoiceRate(self uintptr, ratio float32, operationSet uintptr) uintptr
 	//c0:slot 16
-	XAVoiceSetMatrix(self uintptr, a0 uintptr, in uintptr, channels uintptr, m *float32, a4 uintptr) uintptr
+	XAVoiceSetMatrix(self uintptr, pDestinationVoice uintptr, sourceChannels uintptr, destinationChannels uintptr, pLevelMatrix *float32, operationSet uintptr) uintptr
 	//c0:slot 19
-	XAVoiceStart(self uintptr, a0 uintptr, a1 uintptr) uintptr
+	XAVoiceStart(self uintptr, flags uintptr, operationSet uintptr) uintptr
 	//c0:slot 25
-	XAVoiceState(self uintptr, state unsafe.Pointer, xaNoSamplesPlayed uintptr)
+	XAVoiceState(self uintptr, pVoiceState unsafe.Pointer, flags uintptr)
 	//c0:slot 20
-	XAVoiceStop(self uintptr, a0 uintptr, a1 uintptr) uintptr
+	XAVoiceStop(self uintptr, flags uintptr, operationSet uintptr) uintptr
 	//c0:slot 21
-	XAVoiceSubmit(self uintptr, buffer unsafe.Pointer, a1 uintptr) uintptr
+	XAVoiceSubmit(self uintptr, pBuffer unsafe.Pointer, pBufferWMA uintptr) uintptr
 	//c0:slot 12
-	XAVoiceVolume(self uintptr, volume float32, a1 uintptr) uintptr
+	XAVoiceVolume(self uintptr, volume float32, operationSet uintptr) uintptr
 }

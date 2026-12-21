@@ -15,7 +15,7 @@ type biometricMethods interface {
 	//c0:slot 10
 	UCVAsyncClose(self uintptr)
 	//c0:slot 6
-	UCVCheckAvailabilityAsync(self uintptr, op unsafe.Pointer) uintptr
+	UCVCheckAvailabilityAsync(self uintptr, result unsafe.Pointer) uintptr
 	//c0:slot 6
-	UCVInteropRequestVerificationForWindowAsync(self uintptr, owner uintptr, msg uintptr, iidUCVVerificationOp unsafe.Pointer, op unsafe.Pointer) uintptr
+	UCVInteropRequestVerificationForWindowAsync(self uintptr, appWindow uintptr, message uintptr, riid unsafe.Pointer, asyncOperation unsafe.Pointer) uintptr
 }

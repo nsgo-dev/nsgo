@@ -11,27 +11,27 @@ import (
 //c0:c
 type shell32Calls interface {
 	//c0:fn procDragQueryFileW.Addr()
-	DragQueryFileW(h uintptr, i uintptr, buf *uint16, a3 uintptr) uintptr
+	DragQueryFileW(hDrop uintptr, iFile uintptr, lpszFile *uint16, cch uintptr) uintptr
 	//c0:fn procSHAddToRecentDocs.Addr()
-	SHAddToRecentDocs(shardPathW uintptr, a1 *uint16)
+	SHAddToRecentDocs(uFlags uintptr, pv *uint16)
 	//c0:fn procSHCreateItemFromParsingName.Addr()
-	SHCreateItemFromParsingName(a0 *uint16, a1 uintptr, iidShellItem unsafe.Pointer, item unsafe.Pointer) uintptr
+	SHCreateItemFromParsingName(pszPath *uint16, pbc uintptr, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr
 	//c0:fn procSHCreateShellItemArrayFromIDLists.Addr()
-	SHCreateShellItemArrayFromIDLists(a0 uintptr, ids *uintptr, items unsafe.Pointer) uintptr
+	SHCreateShellItemArrayFromIDLists(cidl uintptr, rgpidl *uintptr, ppsiItemArray unsafe.Pointer) uintptr
 	//c0:fn procSHDoDragDrop.Addr()
-	SHDoDragDrop(hwnd uintptr, data uintptr, a2 uintptr, allowed uintptr, effect *uint32) uintptr
+	SHDoDragDrop(hwnd uintptr, pdata uintptr, pdsrc uintptr, dwEffect uintptr, pdwEffect *uint32) uintptr
 	//c0:fn procSHGetPropertyStoreForWindow.Addr()
-	SHGetPropertyStoreForWindow(hwnd uintptr, iidPropertyStore unsafe.Pointer, store unsafe.Pointer) uintptr
+	SHGetPropertyStoreForWindow(hwnd uintptr, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr
 	//c0:fn procSHParseDisplayName.Addr()
-	SHParseDisplayName(name *uint16, a1 uintptr, id *uintptr, a3 uintptr, a4 uintptr) uintptr
+	SHParseDisplayName(pszName *uint16, pbc uintptr, ppidl *uintptr, sfgaoIn uintptr, psfgaoOut uintptr) uintptr
 	//c0:fn procSetCurrentProcessExplicitAppUserModelID.Addr()
-	SetCurrentProcessExplicitAppUserModelID(a0 *uint16) uintptr
+	SetCurrentProcessExplicitAppUserModelID(appID *uint16) uintptr
 	//c0:fn procShellNotifyIconGetRect.Addr()
-	ShellNotifyIconGetRect(identifier unsafe.Pointer, bounds unsafe.Pointer) uintptr
+	ShellNotifyIconGetRect(identifier unsafe.Pointer, iconLocation unsafe.Pointer) uintptr
 	//c0:fn procShellNotifyIconW.Addr()
-	ShellNotifyIconW(nimDelete uintptr, data unsafe.Pointer) uintptr
+	ShellNotifyIconW(dwMessage uintptr, lpData unsafe.Pointer) uintptr
 	//c0:fn procSHGetKnownFolderPath.Addr()
-	SHGetKnownFolderPath(folder unsafe.Pointer, flags uintptr, token uintptr, path **uint16) uintptr
+	SHGetKnownFolderPath(rfid unsafe.Pointer, dwFlags uintptr, hToken uintptr, ppszPath **uint16) uintptr
 }
 
 // The functions of shell32.dll reenter: they may run Go on the calling goroutine, or no one has shown they cannot. Their last error is returned after their result.
@@ -39,5 +39,5 @@ type shell32Calls interface {
 //c0:c errno
 type shell32CallsErrno interface {
 	//c0:fn procShellExecuteExW.Addr()
-	ShellExecuteExW(info unsafe.Pointer) uintptr
+	ShellExecuteExW(pExecInfo unsafe.Pointer) uintptr
 }

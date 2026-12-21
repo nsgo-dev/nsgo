@@ -7,20 +7,20 @@ import (
 	"unsafe"
 )
 
-func BrushSetColor(self uintptr, col unsafe.Pointer) {
-	comCall(self, 8, uintptr(col))
+func BrushSetColor(self uintptr, color unsafe.Pointer) {
+	comCall(self, 8, uintptr(color))
 }
 
-func CollectionFindFamilyName(self uintptr, name *uint16, index *uint32, exists *int32) {
-	comCall(self, 5, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(index)), uintptr(unsafe.Pointer(exists)))
+func CollectionFindFamilyName(self uintptr, familyName *uint16, index *uint32, exists *int32) {
+	comCall(self, 5, uintptr(unsafe.Pointer(familyName)), uintptr(unsafe.Pointer(index)), uintptr(unsafe.Pointer(exists)))
 }
 
-func CollectionGetFontFamily(self uintptr, i uintptr, family unsafe.Pointer) uintptr {
-	return comCall(self, 4, i, uintptr(family))
+func CollectionGetFontFamily(self uintptr, index uintptr, fontFamily unsafe.Pointer) uintptr {
+	return comCall(self, 4, index, uintptr(fontFamily))
 }
 
-func ColorEnumGetCurrentRun(self uintptr, run unsafe.Pointer) uintptr {
-	return comCall(self, 4, uintptr(run))
+func ColorEnumGetCurrentRun(self uintptr, colorGlyphRun unsafe.Pointer) uintptr {
+	return comCall(self, 4, uintptr(colorGlyphRun))
 }
 
 func ColorEnumMoveNext(self uintptr, hasRun *int32) uintptr {
@@ -31,324 +31,324 @@ func CommandListClose(self uintptr) uintptr {
 	return comCall(self, 5)
 }
 
-func D2DDeviceCreateDeviceContext(self uintptr, optionsNone uintptr, dc unsafe.Pointer) uintptr {
-	return comCall(self, 4, optionsNone, uintptr(dc))
+func D2DDeviceCreateDeviceContext(self uintptr, options uintptr, deviceContext unsafe.Pointer) uintptr {
+	return comCall(self, 4, options, uintptr(deviceContext))
 }
 
-func D2DFactoryCreateDevice(self uintptr, dxgi uintptr, device unsafe.Pointer) uintptr {
-	return comCall(self, 17, dxgi, uintptr(device))
+func D2DFactoryCreateDevice(self uintptr, dxgiDevice uintptr, d2dDevice unsafe.Pointer) uintptr {
+	return comCall(self, 17, dxgiDevice, uintptr(d2dDevice))
 }
 
-func D2DFactoryCreatePathGeometry(self uintptr, geometry unsafe.Pointer) uintptr {
-	return comCall(self, 10, uintptr(geometry))
+func D2DFactoryCreatePathGeometry(self uintptr, pathGeometry unsafe.Pointer) uintptr {
+	return comCall(self, 10, uintptr(pathGeometry))
 }
 
-func D2DFactoryCreateRoundedRectangleGeometry(self uintptr, rr unsafe.Pointer, g unsafe.Pointer) uintptr {
-	return comCall(self, 6, uintptr(rr), uintptr(g))
+func D2DFactoryCreateRoundedRectangleGeometry(self uintptr, roundedRectangle unsafe.Pointer, roundedRectangleGeometry unsafe.Pointer) uintptr {
+	return comCall(self, 6, uintptr(roundedRectangle), uintptr(roundedRectangleGeometry))
 }
 
-func D2DFactoryCreateStrokeStyle(self uintptr, props unsafe.Pointer, d unsafe.Pointer, a2 uintptr, dashStyles unsafe.Pointer) uintptr {
-	return comCall(self, 11, uintptr(props), uintptr(d), a2, uintptr(dashStyles))
+func D2DFactoryCreateStrokeStyle(self uintptr, strokeStyleProperties unsafe.Pointer, dashes unsafe.Pointer, dashesCount uintptr, strokeStyle unsafe.Pointer) uintptr {
+	return comCall(self, 11, uintptr(strokeStyleProperties), uintptr(dashes), dashesCount, uintptr(strokeStyle))
 }
 
-func D2DFactoryCreateTransformedGeometry(self uintptr, geometry uintptr, at unsafe.Pointer, moved unsafe.Pointer) uintptr {
-	return comCall(self, 9, geometry, uintptr(at), uintptr(moved))
+func D2DFactoryCreateTransformedGeometry(self uintptr, sourceGeometry uintptr, transform unsafe.Pointer, transformedGeometry unsafe.Pointer) uintptr {
+	return comCall(self, 9, sourceGeometry, uintptr(transform), uintptr(transformedGeometry))
 }
 
-func DCCreateBitmap(self uintptr, size SizeU, pix *byte, row uintptr, props unsafe.Pointer, target unsafe.Pointer) uintptr {
-	return comCall(self, 57, uintptr(size.Width), uintptr(size.Height), uintptr(unsafe.Pointer(pix)), row, uintptr(props), uintptr(target))
+func DCCreateBitmap(self uintptr, size SizeU, sourceData *byte, pitch uintptr, bitmapProperties unsafe.Pointer, bitmap unsafe.Pointer) uintptr {
+	return comCall(self, 57, uintptr(size.Width), uintptr(size.Height), uintptr(unsafe.Pointer(sourceData)), pitch, uintptr(bitmapProperties), uintptr(bitmap))
 }
 
-func DCCreateBitmapFromDxgiSurface(self uintptr, surface uintptr, props unsafe.Pointer, bitmap unsafe.Pointer) uintptr {
-	return comCall(self, 62, surface, uintptr(props), uintptr(bitmap))
+func DCCreateBitmapFromDxgiSurface(self uintptr, surface uintptr, bitmapProperties unsafe.Pointer, bitmap unsafe.Pointer) uintptr {
+	return comCall(self, 62, surface, uintptr(bitmapProperties), uintptr(bitmap))
 }
 
-func DCCreateColorContext(self uintptr, d2dColorSpaceCustom uintptr, icc *byte, a2 uintptr, cc unsafe.Pointer) uintptr {
-	return comCall(self, 59, d2dColorSpaceCustom, uintptr(unsafe.Pointer(icc)), a2, uintptr(cc))
+func DCCreateColorContext(self uintptr, space uintptr, profile *byte, profileSize uintptr, colorContext unsafe.Pointer) uintptr {
+	return comCall(self, 59, space, uintptr(unsafe.Pointer(profile)), profileSize, uintptr(colorContext))
 }
 
-func DCCreateCommandList(self uintptr, list unsafe.Pointer) uintptr {
-	return comCall(self, 67, uintptr(list))
+func DCCreateCommandList(self uintptr, commandList unsafe.Pointer) uintptr {
+	return comCall(self, 67, uintptr(commandList))
 }
 
-func DCCreateEffect(self uintptr, clsid unsafe.Pointer, e unsafe.Pointer) uintptr {
-	return comCall(self, 63, uintptr(clsid), uintptr(e))
+func DCCreateEffect(self uintptr, effectId unsafe.Pointer, effect unsafe.Pointer) uintptr {
+	return comCall(self, 63, uintptr(effectId), uintptr(effect))
 }
 
-func DCCreateSpriteBatch(self uintptr, batch unsafe.Pointer) uintptr {
-	return comCall(self, 106, uintptr(batch))
+func DCCreateSpriteBatch(self uintptr, spriteBatch unsafe.Pointer) uintptr {
+	return comCall(self, 106, uintptr(spriteBatch))
 }
 
-func DCDrawImage(self uintptr, out uintptr, at unsafe.Pointer, area unsafe.Pointer, d2dInterpolationLinear uintptr, compositeCopy uintptr) {
-	comCall(self, 83, out, uintptr(at), uintptr(area), d2dInterpolationLinear, compositeCopy)
+func DCDrawImage(self uintptr, image uintptr, targetOffset unsafe.Pointer, imageRectangle unsafe.Pointer, interpolationMode uintptr, compositeMode uintptr) {
+	comCall(self, 83, image, uintptr(targetOffset), uintptr(imageRectangle), interpolationMode, compositeMode)
 }
 
-func DCDrawSpriteBatch(self uintptr, batch uintptr, a1 uintptr, a2 uintptr, bitmap uintptr, a4 uintptr, a5 uintptr) {
-	comCall(self, 107, batch, a1, a2, bitmap, a4, a5)
+func DCDrawSpriteBatch(self uintptr, spriteBatch uintptr, startIndex uintptr, spriteCount uintptr, bitmap uintptr, interpolationMode uintptr, spriteOptions uintptr) {
+	comCall(self, 107, spriteBatch, startIndex, spriteCount, bitmap, interpolationMode, spriteOptions)
 }
 
-func DCPushLayer(self uintptr, params unsafe.Pointer, a1 uintptr) {
-	comCall(self, 86, uintptr(params), a1)
+func DCPushLayer(self uintptr, layerParameters unsafe.Pointer, layer uintptr) {
+	comCall(self, 86, uintptr(layerParameters), layer)
 }
 
-func DCSetTarget(self uintptr, target uintptr) {
-	comCall(self, 74, target)
+func DCSetTarget(self uintptr, image uintptr) {
+	comCall(self, 74, image)
 }
 
-func DW2CreateFontFallbackBuilder(self uintptr, builder unsafe.Pointer) uintptr {
-	return comCall(self, 27, uintptr(builder))
+func DW2CreateFontFallbackBuilder(self uintptr, fontFallbackBuilder unsafe.Pointer) uintptr {
+	return comCall(self, 27, uintptr(fontFallbackBuilder))
 }
 
-func DW2GetSystemFontFallback(self uintptr, system unsafe.Pointer) uintptr {
-	return comCall(self, 26, uintptr(system))
+func DW2GetSystemFontFallback(self uintptr, fontFallback unsafe.Pointer) uintptr {
+	return comCall(self, 26, uintptr(fontFallback))
 }
 
-func DW2TranslateColorGlyphRun(self uintptr, x float32, y float32, glyphRunPtr unsafe.Pointer, desc unsafe.Pointer, measuringMode uintptr, a5 uintptr, a6 uintptr, enum unsafe.Pointer) uintptr {
-	return comCall(self, 28, uintptr(math.Float32bits(x)), uintptr(math.Float32bits(y)), uintptr(glyphRunPtr), uintptr(desc), measuringMode, a5, a6, uintptr(enum))
+func DW2TranslateColorGlyphRun(self uintptr, baselineOriginX float32, baselineOriginY float32, glyphRun unsafe.Pointer, glyphRunDescription unsafe.Pointer, measuringMode uintptr, worldToDeviceTransform uintptr, colorPaletteIndex uintptr, colorLayers unsafe.Pointer) uintptr {
+	return comCall(self, 28, uintptr(math.Float32bits(baselineOriginX)), uintptr(math.Float32bits(baselineOriginY)), uintptr(glyphRun), uintptr(glyphRunDescription), measuringMode, worldToDeviceTransform, colorPaletteIndex, uintptr(colorLayers))
 }
 
-func DWCreateEllipsisTrimmingSign(self uintptr, format uintptr, sign unsafe.Pointer) {
-	comCall(self, 20, format, uintptr(sign))
+func DWCreateEllipsisTrimmingSign(self uintptr, textFormat uintptr, trimmingSign unsafe.Pointer) {
+	comCall(self, 20, textFormat, uintptr(trimmingSign))
 }
 
-func DWCreateTextFormat(self uintptr, a0 *uint16, fonts uintptr, a2 uintptr, a3 uintptr, dwStretchNormal uintptr, a5 float32, a6 *uint16, format unsafe.Pointer) uintptr {
-	return comCall(self, 15, uintptr(unsafe.Pointer(a0)), fonts, a2, a3, dwStretchNormal, uintptr(math.Float32bits(a5)), uintptr(unsafe.Pointer(a6)), uintptr(format))
+func DWCreateTextFormat(self uintptr, fontFamilyName *uint16, fontCollection uintptr, fontWeight uintptr, fontStyle uintptr, fontStretch uintptr, fontSize float32, localeName *uint16, textFormat unsafe.Pointer) uintptr {
+	return comCall(self, 15, uintptr(unsafe.Pointer(fontFamilyName)), fontCollection, fontWeight, fontStyle, fontStretch, uintptr(math.Float32bits(fontSize)), uintptr(unsafe.Pointer(localeName)), uintptr(textFormat))
 }
 
-func DWCreateTextLayout(self uintptr, units *uint16, n uintptr, format uintptr, unbounded float32, box float32, layout unsafe.Pointer) uintptr {
-	return comCall(self, 18, uintptr(unsafe.Pointer(units)), n, format, uintptr(math.Float32bits(unbounded)), uintptr(math.Float32bits(box)), uintptr(layout))
+func DWCreateTextLayout(self uintptr, stringArg *uint16, stringLength uintptr, textFormat uintptr, maxWidth float32, maxHeight float32, textLayout unsafe.Pointer) uintptr {
+	return comCall(self, 18, uintptr(unsafe.Pointer(stringArg)), stringLength, textFormat, uintptr(math.Float32bits(maxWidth)), uintptr(math.Float32bits(maxHeight)), uintptr(textLayout))
 }
 
-func DWCreateTypography(self uintptr, t unsafe.Pointer) uintptr {
-	return comCall(self, 16, uintptr(t))
+func DWCreateTypography(self uintptr, typography unsafe.Pointer) uintptr {
+	return comCall(self, 16, uintptr(typography))
 }
 
-func DWGetSystemFontCollection(self uintptr, c unsafe.Pointer, a1 uintptr) uintptr {
-	return comCall(self, 3, uintptr(c), a1)
+func DWGetSystemFontCollection(self uintptr, fontCollection unsafe.Pointer, checkForUpdates uintptr) uintptr {
+	return comCall(self, 3, uintptr(fontCollection), checkForUpdates)
 }
 
-func DXGIDeviceGetAdapter(self uintptr, adapter unsafe.Pointer) uintptr {
-	return comCall(self, 7, uintptr(adapter))
+func DXGIDeviceGetAdapter(self uintptr, pAdapter unsafe.Pointer) uintptr {
+	return comCall(self, 7, uintptr(pAdapter))
 }
 
-func DXGIDeviceSetMaxFrameLatency(self uintptr, a0 uintptr) {
-	comCall(self, 12, a0)
+func DXGIDeviceSetMaxFrameLatency(self uintptr, maxLatency uintptr) {
+	comCall(self, 12, maxLatency)
 }
 
-func DXGIFactoryCreateSwapChainForHwnd(self uintptr, d3d uintptr, hwnd uintptr, desc unsafe.Pointer, a3 uintptr, a4 uintptr, swap unsafe.Pointer) uintptr {
-	return comCall(self, 15, d3d, hwnd, uintptr(desc), a3, a4, uintptr(swap))
+func DXGIFactoryCreateSwapChainForHwnd(self uintptr, pDevice uintptr, hWnd uintptr, pDesc unsafe.Pointer, pFullscreenDesc uintptr, pRestrictToOutput uintptr, ppSwapChain unsafe.Pointer) uintptr {
+	return comCall(self, 15, pDevice, hWnd, uintptr(pDesc), pFullscreenDesc, pRestrictToOutput, uintptr(ppSwapChain))
 }
 
-func DXGIFactoryMakeWindowAssociation(self uintptr, hwnd uintptr, dxgiMWANoAltEnter uintptr) {
-	comCall(self, 8, hwnd, dxgiMWANoAltEnter)
+func DXGIFactoryMakeWindowAssociation(self uintptr, windowHandle uintptr, flags uintptr) {
+	comCall(self, 8, windowHandle, flags)
 }
 
-func DXGIGetParent(self uintptr, iidDXGIFactory2 unsafe.Pointer, factory unsafe.Pointer) uintptr {
-	return comCall(self, 6, uintptr(iidDXGIFactory2), uintptr(factory))
+func DXGIGetParent(self uintptr, riid unsafe.Pointer, ppParent unsafe.Pointer) uintptr {
+	return comCall(self, 6, uintptr(riid), uintptr(ppParent))
 }
 
-func EffectGetOutput(self uintptr, out unsafe.Pointer) {
-	comCall(self, 18, uintptr(out))
+func EffectGetOutput(self uintptr, outputImage unsafe.Pointer) {
+	comCall(self, 18, uintptr(outputImage))
 }
 
-func EffectSetInput(self uintptr, a0 uintptr, list uintptr, a2 uintptr) {
-	comCall(self, 14, a0, list, a2)
+func EffectSetInput(self uintptr, index uintptr, input uintptr, invalidate uintptr) {
+	comCall(self, 14, index, input, invalidate)
 }
 
-func EffectSetValue(self uintptr, standardDeviation uintptr, d2dPropertyFloat uintptr, sigma unsafe.Pointer, a3 uintptr) {
-	comCall(self, 9, standardDeviation, d2dPropertyFloat, uintptr(sigma), a3)
+func EffectSetValue(self uintptr, index uintptr, typ uintptr, data unsafe.Pointer, dataSize uintptr) {
+	comCall(self, 9, index, typ, uintptr(data), dataSize)
 }
 
-func FallbackAddMapping(self uintptr, all unsafe.Pointer, a1 uintptr, targets **uint16, a3 uintptr, fonts uintptr, a5 uintptr, a6 uintptr, a7 float32) uintptr {
-	return comCall(self, 3, uintptr(all), a1, uintptr(unsafe.Pointer(targets)), a3, fonts, a5, a6, uintptr(math.Float32bits(a7)))
+func FallbackAddMapping(self uintptr, ranges unsafe.Pointer, rangesCount uintptr, targetFamilyNames **uint16, targetFamilyNamesCount uintptr, fontCollection uintptr, localeName uintptr, baseFamilyName uintptr, scale float32) uintptr {
+	return comCall(self, 3, uintptr(ranges), rangesCount, uintptr(unsafe.Pointer(targetFamilyNames)), targetFamilyNamesCount, fontCollection, localeName, baseFamilyName, uintptr(math.Float32bits(scale)))
 }
 
-func FallbackAddMappings(self uintptr, system uintptr) {
-	comCall(self, 4, system)
+func FallbackAddMappings(self uintptr, fontFallback uintptr) {
+	comCall(self, 4, fontFallback)
 }
 
-func FallbackCreateFontFallback(self uintptr, fallback unsafe.Pointer) uintptr {
-	return comCall(self, 5, uintptr(fallback))
+func FallbackCreateFontFallback(self uintptr, fontFallback unsafe.Pointer) uintptr {
+	return comCall(self, 5, uintptr(fontFallback))
 }
 
-func FamilyGetFirstMatchingFont(self uintptr, a0 uintptr, dwStretchNormal uintptr, dwStyleNormal uintptr, f unsafe.Pointer) uintptr {
-	return comCall(self, 7, a0, dwStretchNormal, dwStyleNormal, uintptr(f))
+func FamilyGetFirstMatchingFont(self uintptr, weight uintptr, stretch uintptr, style uintptr, matchingFont unsafe.Pointer) uintptr {
+	return comCall(self, 7, weight, stretch, style, uintptr(matchingFont))
 }
 
-func FontGetMetrics(self uintptr, fm unsafe.Pointer) {
-	comCall(self, 11, uintptr(fm))
+func FontGetMetrics(self uintptr, fontMetrics unsafe.Pointer) {
+	comCall(self, 11, uintptr(fontMetrics))
 }
 
-func FormatSetFontAxisValues(self uintptr, vals unsafe.Pointer, a1 uintptr) {
-	comCall(self, 38, uintptr(vals), a1)
+func FormatSetFontAxisValues(self uintptr, fontAxisValues unsafe.Pointer, fontAxisValueCount uintptr) {
+	comCall(self, 38, uintptr(fontAxisValues), fontAxisValueCount)
 }
 
-func FormatSetFontFallback(self uintptr, fallback uintptr) {
-	comCall(self, 34, fallback)
+func FormatSetFontFallback(self uintptr, fontFallback uintptr) {
+	comCall(self, 34, fontFallback)
 }
 
-func FormatSetLineSpacing(self uintptr, dwLineSpacingUniform uintptr, lineHeight float32, baseline float32) {
-	comCall(self, 10, dwLineSpacingUniform, uintptr(math.Float32bits(lineHeight)), uintptr(math.Float32bits(baseline)))
+func FormatSetLineSpacing(self uintptr, lineSpacingMethod uintptr, lineSpacing float32, baseline float32) {
+	comCall(self, 10, lineSpacingMethod, uintptr(math.Float32bits(lineSpacing)), uintptr(math.Float32bits(baseline)))
 }
 
-func FormatSetParagraphAlignment(self uintptr, dwParagraphCenter uintptr) {
-	comCall(self, 4, dwParagraphCenter)
+func FormatSetParagraphAlignment(self uintptr, paragraphAlignment uintptr) {
+	comCall(self, 4, paragraphAlignment)
 }
 
-func FormatSetReadingDirection(self uintptr, dwReadingRTL uintptr) {
-	comCall(self, 6, dwReadingRTL)
+func FormatSetReadingDirection(self uintptr, readingDirection uintptr) {
+	comCall(self, 6, readingDirection)
 }
 
-func FormatSetTextAlignment(self uintptr, dwAlignCenter uintptr) {
-	comCall(self, 3, dwAlignCenter)
+func FormatSetTextAlignment(self uintptr, textAlignment uintptr) {
+	comCall(self, 3, textAlignment)
 }
 
-func FormatSetTrimming(self uintptr, trim unsafe.Pointer, sign uintptr) {
-	comCall(self, 9, uintptr(trim), sign)
+func FormatSetTrimming(self uintptr, trimmingOptions unsafe.Pointer, trimmingSign uintptr) {
+	comCall(self, 9, uintptr(trimmingOptions), trimmingSign)
 }
 
-func FormatSetWordWrapping(self uintptr, dwNoWrap uintptr) {
-	comCall(self, 5, dwNoWrap)
+func FormatSetWordWrapping(self uintptr, wordWrapping uintptr) {
+	comCall(self, 5, wordWrapping)
 }
 
-func LayoutGetLineMetrics(self uintptr, line unsafe.Pointer, count uintptr, count2 *uint32) {
-	comCall(self, 59, uintptr(line), count, uintptr(unsafe.Pointer(count2)))
+func LayoutGetLineMetrics(self uintptr, lineMetrics unsafe.Pointer, maxLineCount uintptr, actualLineCount *uint32) {
+	comCall(self, 59, uintptr(lineMetrics), maxLineCount, uintptr(unsafe.Pointer(actualLineCount)))
 }
 
-func LayoutGetMetrics(self uintptr, m unsafe.Pointer) {
-	comCall(self, 60, uintptr(m))
+func LayoutGetMetrics(self uintptr, textMetrics unsafe.Pointer) {
+	comCall(self, 60, uintptr(textMetrics))
 }
 
-func LayoutGetOverhangMetrics(self uintptr, emojiOverhang unsafe.Pointer) uintptr {
-	return comCall(self, 61, uintptr(emojiOverhang))
+func LayoutGetOverhangMetrics(self uintptr, overhangs unsafe.Pointer) uintptr {
+	return comCall(self, 61, uintptr(overhangs))
 }
 
-func LayoutHitTestPoint(self uintptr, x float32, a1 float32, trailing *int32, inside *int32, m unsafe.Pointer) {
-	comCall(self, 64, uintptr(math.Float32bits(x)), uintptr(math.Float32bits(a1)), uintptr(unsafe.Pointer(trailing)), uintptr(unsafe.Pointer(inside)), uintptr(m))
+func LayoutHitTestPoint(self uintptr, pointX float32, pointY float32, isTrailingHit *int32, isInside *int32, hitTestMetrics unsafe.Pointer) {
+	comCall(self, 64, uintptr(math.Float32bits(pointX)), uintptr(math.Float32bits(pointY)), uintptr(unsafe.Pointer(isTrailingHit)), uintptr(unsafe.Pointer(isInside)), uintptr(hitTestMetrics))
 }
 
-func LayoutHitTestTextPosition(self uintptr, pos uintptr, trailing uintptr, x *float32, y *float32, m unsafe.Pointer) {
-	comCall(self, 65, pos, trailing, uintptr(unsafe.Pointer(x)), uintptr(unsafe.Pointer(y)), uintptr(m))
+func LayoutHitTestTextPosition(self uintptr, textPosition uintptr, isTrailingHit uintptr, pointX *float32, pointY *float32, hitTestMetrics unsafe.Pointer) {
+	comCall(self, 65, textPosition, isTrailingHit, uintptr(unsafe.Pointer(pointX)), uintptr(unsafe.Pointer(pointY)), uintptr(hitTestMetrics))
 }
 
-func LayoutHitTestTextRange(self uintptr, from uintptr, n uintptr, ox float32, oy float32, buf unsafe.Pointer, a5 uintptr, count *uint32) uintptr {
-	return comCall(self, 66, from, n, uintptr(math.Float32bits(ox)), uintptr(math.Float32bits(oy)), uintptr(buf), a5, uintptr(unsafe.Pointer(count)))
+func LayoutHitTestTextRange(self uintptr, textPosition uintptr, textLength uintptr, originX float32, originY float32, hitTestMetrics unsafe.Pointer, maxHitTestMetricsCount uintptr, actualHitTestMetricsCount *uint32) uintptr {
+	return comCall(self, 66, textPosition, textLength, uintptr(math.Float32bits(originX)), uintptr(math.Float32bits(originY)), uintptr(hitTestMetrics), maxHitTestMetricsCount, uintptr(unsafe.Pointer(actualHitTestMetricsCount)))
 }
 
-func LayoutSetCharacterSpacing(self uintptr, indent float32, ls float32, a2 float32, textRange TextRange) {
-	comCall(self, 69, uintptr(math.Float32bits(indent)), uintptr(math.Float32bits(ls)), uintptr(math.Float32bits(a2)), uintptr(textRange.Start), uintptr(textRange.Length))
+func LayoutSetCharacterSpacing(self uintptr, leadingSpacing float32, trailingSpacing float32, minimumAdvanceWidth float32, textRange TextRange) {
+	comCall(self, 69, uintptr(math.Float32bits(leadingSpacing)), uintptr(math.Float32bits(trailingSpacing)), uintptr(math.Float32bits(minimumAdvanceWidth)), uintptr(textRange.Start), uintptr(textRange.Length))
 }
 
-func LayoutSetDrawingEffect(self uintptr, brush uintptr, textRange TextRange) {
-	comCall(self, 38, brush, uintptr(textRange.Start), uintptr(textRange.Length))
+func LayoutSetDrawingEffect(self uintptr, drawingEffect uintptr, textRange TextRange) {
+	comCall(self, 38, drawingEffect, uintptr(textRange.Start), uintptr(textRange.Length))
 }
 
-func LayoutSetFontAxisValues(self uintptr, ptr uintptr, a1 uintptr, textRange TextRange) {
-	comCall(self, 84, ptr, a1, uintptr(textRange.Start), uintptr(textRange.Length))
+func LayoutSetFontAxisValues(self uintptr, fontAxisValues uintptr, fontAxisValueCount uintptr, textRange TextRange) {
+	comCall(self, 84, fontAxisValues, fontAxisValueCount, uintptr(textRange.Start), uintptr(textRange.Length))
 }
 
-func LayoutSetFontFamilyName(self uintptr, name *uint16, textRange TextRange) {
-	comCall(self, 31, uintptr(unsafe.Pointer(name)), uintptr(textRange.Start), uintptr(textRange.Length))
+func LayoutSetFontFamilyName(self uintptr, fontFamilyName *uint16, textRange TextRange) {
+	comCall(self, 31, uintptr(unsafe.Pointer(fontFamilyName)), uintptr(textRange.Start), uintptr(textRange.Length))
 }
 
-func LayoutSetFontSize(self uintptr, sz float32, textRange TextRange) {
-	comCall(self, 35, uintptr(math.Float32bits(sz)), uintptr(textRange.Start), uintptr(textRange.Length))
+func LayoutSetFontSize(self uintptr, fontSize float32, textRange TextRange) {
+	comCall(self, 35, uintptr(math.Float32bits(fontSize)), uintptr(textRange.Start), uintptr(textRange.Length))
 }
 
-func LayoutSetFontStyle(self uintptr, a0 uintptr, textRange TextRange) {
-	comCall(self, 33, a0, uintptr(textRange.Start), uintptr(textRange.Length))
+func LayoutSetFontStyle(self uintptr, fontStyle uintptr, textRange TextRange) {
+	comCall(self, 33, fontStyle, uintptr(textRange.Start), uintptr(textRange.Length))
 }
 
-func LayoutSetFontWeight(self uintptr, a0 uintptr, textRange TextRange) {
-	comCall(self, 32, a0, uintptr(textRange.Start), uintptr(textRange.Length))
+func LayoutSetFontWeight(self uintptr, fontWeight uintptr, textRange TextRange) {
+	comCall(self, 32, fontWeight, uintptr(textRange.Start), uintptr(textRange.Length))
 }
 
-func LayoutSetInlineObject(self uintptr, inlines uintptr, textRange TextRange) {
-	comCall(self, 39, inlines, uintptr(textRange.Start), uintptr(textRange.Length))
+func LayoutSetInlineObject(self uintptr, inlineObject uintptr, textRange TextRange) {
+	comCall(self, 39, inlineObject, uintptr(textRange.Start), uintptr(textRange.Length))
 }
 
-func LayoutSetLocaleName(self uintptr, locale *uint16, textRange TextRange) {
-	comCall(self, 41, uintptr(unsafe.Pointer(locale)), uintptr(textRange.Start), uintptr(textRange.Length))
+func LayoutSetLocaleName(self uintptr, localeName *uint16, textRange TextRange) {
+	comCall(self, 41, uintptr(unsafe.Pointer(localeName)), uintptr(textRange.Start), uintptr(textRange.Length))
 }
 
-func LayoutSetMaxHeight(self uintptr, unboundedHeight float32) {
-	comCall(self, 29, uintptr(math.Float32bits(unboundedHeight)))
+func LayoutSetMaxHeight(self uintptr, maxHeight float32) {
+	comCall(self, 29, uintptr(math.Float32bits(maxHeight)))
 }
 
-func LayoutSetMaxWidth(self uintptr, limit float32) {
-	comCall(self, 28, uintptr(math.Float32bits(limit)))
+func LayoutSetMaxWidth(self uintptr, maxWidth float32) {
+	comCall(self, 28, uintptr(math.Float32bits(maxWidth)))
 }
 
-func LayoutSetTypography(self uintptr, t uintptr, textRange TextRange) {
-	comCall(self, 40, t, uintptr(textRange.Start), uintptr(textRange.Length))
+func LayoutSetTypography(self uintptr, typography uintptr, textRange TextRange) {
+	comCall(self, 40, typography, uintptr(textRange.Start), uintptr(textRange.Length))
 }
 
-func MultithreadSetProtected(self uintptr, a0 uintptr) {
-	comCall(self, 5, a0)
+func MultithreadSetProtected(self uintptr, bMTProtect uintptr) {
+	comCall(self, 5, bMTProtect)
 }
 
-func PathOpen(self uintptr, sink unsafe.Pointer) uintptr {
-	return comCall(self, 17, uintptr(sink))
+func PathOpen(self uintptr, geometrySink unsafe.Pointer) uintptr {
+	return comCall(self, 17, uintptr(geometrySink))
 }
 
 func RTBeginDraw(self uintptr) {
 	comCall(self, 48)
 }
 
-func RTClear(self uintptr, clear unsafe.Pointer) {
-	comCall(self, 47, uintptr(clear))
+func RTClear(self uintptr, clearColor unsafe.Pointer) {
+	comCall(self, 47, uintptr(clearColor))
 }
 
-func RTCreateSolidColorBrush(self uintptr, col unsafe.Pointer, a1 uintptr, brush unsafe.Pointer) {
-	comCall(self, 8, uintptr(col), a1, uintptr(brush))
+func RTCreateSolidColorBrush(self uintptr, color unsafe.Pointer, brushProperties uintptr, solidColorBrush unsafe.Pointer) {
+	comCall(self, 8, uintptr(color), brushProperties, uintptr(solidColorBrush))
 }
 
-func RTDrawBitmap(self uintptr, bmp uintptr, dst unsafe.Pointer, alpha float32, d2dInterpolationLinear uintptr, src unsafe.Pointer) {
-	comCall(self, 26, bmp, uintptr(dst), uintptr(math.Float32bits(alpha)), d2dInterpolationLinear, uintptr(src))
+func RTDrawBitmap(self uintptr, bitmap uintptr, destinationRectangle unsafe.Pointer, opacity float32, interpolationMode uintptr, sourceRectangle unsafe.Pointer) {
+	comCall(self, 26, bitmap, uintptr(destinationRectangle), uintptr(math.Float32bits(opacity)), interpolationMode, uintptr(sourceRectangle))
 }
 
-func RTDrawGeometry(self uintptr, g uintptr, b uintptr, width float32, style uintptr) {
-	comCall(self, 22, g, b, uintptr(math.Float32bits(width)), style)
+func RTDrawGeometry(self uintptr, geometry uintptr, brush uintptr, strokeWidth float32, strokeStyle uintptr) {
+	comCall(self, 22, geometry, brush, uintptr(math.Float32bits(strokeWidth)), strokeStyle)
 }
 
-func RTDrawGlyphRun(self uintptr, point Point2F, glyphRun unsafe.Pointer, brush uintptr, measuringMode uintptr) {
-	comCall(self, 29, uintptr(math.Float32bits(point.X)), uintptr(math.Float32bits(point.Y)), uintptr(glyphRun), brush, measuringMode)
+func RTDrawGlyphRun(self uintptr, baselineOrigin Point2F, glyphRun unsafe.Pointer, foregroundBrush uintptr, measuringMode uintptr) {
+	comCall(self, 29, uintptr(math.Float32bits(baselineOrigin.X)), uintptr(math.Float32bits(baselineOrigin.Y)), uintptr(glyphRun), foregroundBrush, measuringMode)
 }
 
-func RTDrawRectangle(self uintptr, line unsafe.Pointer, a1 uintptr, bw float32, a3 uintptr) {
-	comCall(self, 16, uintptr(line), a1, uintptr(math.Float32bits(bw)), a3)
+func RTDrawRectangle(self uintptr, rect unsafe.Pointer, brush uintptr, strokeWidth float32, strokeStyle uintptr) {
+	comCall(self, 16, uintptr(rect), brush, uintptr(math.Float32bits(strokeWidth)), strokeStyle)
 }
 
-func RTDrawRoundedRectangle(self uintptr, rr unsafe.Pointer, a1 uintptr, bw float32, a3 uintptr) {
-	comCall(self, 18, uintptr(rr), a1, uintptr(math.Float32bits(bw)), a3)
+func RTDrawRoundedRectangle(self uintptr, roundedRect unsafe.Pointer, brush uintptr, strokeWidth float32, strokeStyle uintptr) {
+	comCall(self, 18, uintptr(roundedRect), brush, uintptr(math.Float32bits(strokeWidth)), strokeStyle)
 }
 
-func RTDrawText(self uintptr, text *uint16, a1 uintptr, format uintptr, r unsafe.Pointer, a4 uintptr, a5 uintptr, a6 uintptr) {
-	comCall(self, 27, uintptr(unsafe.Pointer(text)), a1, format, uintptr(r), a4, a5, a6)
+func RTDrawText(self uintptr, stringArg *uint16, stringLength uintptr, textFormat uintptr, layoutRect unsafe.Pointer, defaultFillBrush uintptr, options uintptr, measuringMode uintptr) {
+	comCall(self, 27, uintptr(unsafe.Pointer(stringArg)), stringLength, textFormat, uintptr(layoutRect), defaultFillBrush, options, measuringMode)
 }
 
-func RTDrawTextLayout(self uintptr, point Point2F, layout uintptr, brush uintptr, d2dDrawTextEnableColorFont uintptr) {
-	comCall(self, 28, uintptr(math.Float32bits(point.X)), uintptr(math.Float32bits(point.Y)), layout, brush, d2dDrawTextEnableColorFont)
+func RTDrawTextLayout(self uintptr, origin Point2F, textLayout uintptr, defaultFillBrush uintptr, options uintptr) {
+	comCall(self, 28, uintptr(math.Float32bits(origin.X)), uintptr(math.Float32bits(origin.Y)), textLayout, defaultFillBrush, options)
 }
 
-func RTEndDraw(self uintptr, a0 uintptr, a1 uintptr) uintptr {
-	return comCall(self, 49, a0, a1)
+func RTEndDraw(self uintptr, tag1 uintptr, tag2 uintptr) uintptr {
+	return comCall(self, 49, tag1, tag2)
 }
 
-func RTFillEllipse(self uintptr, disc unsafe.Pointer, a1 uintptr) {
-	comCall(self, 21, uintptr(disc), a1)
+func RTFillEllipse(self uintptr, ellipse unsafe.Pointer, brush uintptr) {
+	comCall(self, 21, uintptr(ellipse), brush)
 }
 
-func RTFillGeometry(self uintptr, g uintptr, b uintptr, a2 uintptr) {
-	comCall(self, 23, g, b, a2)
+func RTFillGeometry(self uintptr, geometry uintptr, brush uintptr, opacityBrush uintptr) {
+	comCall(self, 23, geometry, brush, opacityBrush)
 }
 
-func RTFillRectangle(self uintptr, r unsafe.Pointer, brush uintptr) {
-	comCall(self, 17, uintptr(r), brush)
+func RTFillRectangle(self uintptr, rect unsafe.Pointer, brush uintptr) {
+	comCall(self, 17, uintptr(rect), brush)
 }
 
-func RTFillRoundedRectangle(self uintptr, rr unsafe.Pointer, brush uintptr) {
-	comCall(self, 19, uintptr(rr), brush)
+func RTFillRoundedRectangle(self uintptr, roundedRect unsafe.Pointer, brush uintptr) {
+	comCall(self, 19, uintptr(roundedRect), brush)
 }
 
 func RTGetAntialiasMode(self uintptr) uintptr {
@@ -363,74 +363,74 @@ func RTPopLayer(self uintptr) {
 	comCall(self, 41)
 }
 
-func RTPushAxisAlignedClip(self uintptr, r unsafe.Pointer, d2dAntialiasAliased uintptr) {
-	comCall(self, 45, uintptr(r), d2dAntialiasAliased)
+func RTPushAxisAlignedClip(self uintptr, clipRect unsafe.Pointer, antialiasMode uintptr) {
+	comCall(self, 45, uintptr(clipRect), antialiasMode)
 }
 
-func RTSetAntialiasMode(self uintptr, aa uintptr) {
-	comCall(self, 32, aa)
+func RTSetAntialiasMode(self uintptr, antialiasMode uintptr) {
+	comCall(self, 32, antialiasMode)
 }
 
-func RTSetDpi(self uintptr, a0 float32, a1 float32) {
-	comCall(self, 51, uintptr(math.Float32bits(a0)), uintptr(math.Float32bits(a1)))
+func RTSetDpi(self uintptr, dpiX float32, dpiY float32) {
+	comCall(self, 51, uintptr(math.Float32bits(dpiX)), uintptr(math.Float32bits(dpiY)))
 }
 
-func RTSetTransform(self uintptr, t unsafe.Pointer) {
-	comCall(self, 30, uintptr(t))
+func RTSetTransform(self uintptr, transform unsafe.Pointer) {
+	comCall(self, 30, uintptr(transform))
 }
 
-func SinkAddArc(self uintptr, a unsafe.Pointer) {
-	comCall(self, 14, uintptr(a))
+func SinkAddArc(self uintptr, arc unsafe.Pointer) {
+	comCall(self, 14, uintptr(arc))
 }
 
-func SinkAddBeziers(self uintptr, b unsafe.Pointer, a1 uintptr) {
-	comCall(self, 7, uintptr(b), a1)
+func SinkAddBeziers(self uintptr, beziers unsafe.Pointer, beziersCount uintptr) {
+	comCall(self, 7, uintptr(beziers), beziersCount)
 }
 
-func SinkAddLines(self uintptr, pts unsafe.Pointer, a1 uintptr) {
-	comCall(self, 6, uintptr(pts), a1)
+func SinkAddLines(self uintptr, points unsafe.Pointer, pointsCount uintptr) {
+	comCall(self, 6, uintptr(points), pointsCount)
 }
 
-func SinkBeginFigure(self uintptr, point Point2F, d2dFigureFilled uintptr) {
-	comCall(self, 5, uintptr(math.Float32bits(point.X)), uintptr(math.Float32bits(point.Y)), d2dFigureFilled)
+func SinkBeginFigure(self uintptr, startPoint Point2F, figureBegin uintptr) {
+	comCall(self, 5, uintptr(math.Float32bits(startPoint.X)), uintptr(math.Float32bits(startPoint.Y)), figureBegin)
 }
 
 func SinkClose(self uintptr) uintptr {
 	return comCall(self, 9)
 }
 
-func SinkEndFigure(self uintptr, d2dFigureClosed uintptr) {
-	comCall(self, 8, d2dFigureClosed)
+func SinkEndFigure(self uintptr, figureEnd uintptr) {
+	comCall(self, 8, figureEnd)
 }
 
-func SinkSetFillMode(self uintptr, mode uintptr) {
-	comCall(self, 3, mode)
+func SinkSetFillMode(self uintptr, fillMode uintptr) {
+	comCall(self, 3, fillMode)
 }
 
-func SpriteBatchAdd(self uintptr, a0 uintptr, dest unsafe.Pointer, source unsafe.Pointer, tint unsafe.Pointer, xform unsafe.Pointer, stride uintptr, stride2 uintptr, tintStride uintptr, xformStride uintptr) uintptr {
-	return comCall(self, 4, a0, uintptr(dest), uintptr(source), uintptr(tint), uintptr(xform), stride, stride2, tintStride, xformStride)
+func SpriteBatchAdd(self uintptr, spriteCount uintptr, destinationRectangles unsafe.Pointer, sourceRectangles unsafe.Pointer, colors unsafe.Pointer, transforms unsafe.Pointer, destinationRectanglesStride uintptr, sourceRectanglesStride uintptr, colorsStride uintptr, transformsStride uintptr) uintptr {
+	return comCall(self, 4, spriteCount, uintptr(destinationRectangles), uintptr(sourceRectangles), uintptr(colors), uintptr(transforms), destinationRectanglesStride, sourceRectanglesStride, colorsStride, transformsStride)
 }
 
-func SwapGetBuffer(self uintptr, a0 uintptr, iidDXGISurface unsafe.Pointer, surface unsafe.Pointer) uintptr {
-	return comCall(self, 9, a0, uintptr(iidDXGISurface), uintptr(surface))
+func SwapGetBuffer(self uintptr, buffer uintptr, riid unsafe.Pointer, ppSurface unsafe.Pointer) uintptr {
+	return comCall(self, 9, buffer, uintptr(riid), uintptr(ppSurface))
 }
 
-func SwapPresent(self uintptr, sync uintptr, a1 uintptr) uintptr {
-	return comCall(self, 8, sync, a1)
+func SwapPresent(self uintptr, syncInterval uintptr, flags uintptr) uintptr {
+	return comCall(self, 8, syncInterval, flags)
 }
 
-func SwapPresent1(self uintptr, sync uintptr, a1 uintptr, params unsafe.Pointer) uintptr {
-	return comCall(self, 22, sync, a1, uintptr(params))
+func SwapPresent1(self uintptr, syncInterval uintptr, presentFlags uintptr, pPresentParameters unsafe.Pointer) uintptr {
+	return comCall(self, 22, syncInterval, presentFlags, uintptr(pPresentParameters))
 }
 
-func SwapResizeBuffers(self uintptr, a0 uintptr, width uintptr, height uintptr, formatUnknown uintptr, a4 uintptr) uintptr {
-	return comCall(self, 13, a0, width, height, formatUnknown, a4)
+func SwapResizeBuffers(self uintptr, bufferCount uintptr, width uintptr, height uintptr, newFormat uintptr, swapChainFlags uintptr) uintptr {
+	return comCall(self, 13, bufferCount, width, height, newFormat, swapChainFlags)
 }
 
-func SwapSetBackgroundColor(self uintptr, color unsafe.Pointer) uintptr {
-	return comCall(self, 25, uintptr(color))
+func SwapSetBackgroundColor(self uintptr, pColor unsafe.Pointer) uintptr {
+	return comCall(self, 25, uintptr(pColor))
 }
 
-func TypographyAddFontFeature(self uintptr, textRange TextRange) {
-	comCall(self, 3, uintptr(textRange.Start), uintptr(textRange.Length))
+func TypographyAddFontFeature(self uintptr, fontFeature TextRange) {
+	comCall(self, 3, uintptr(fontFeature.Start), uintptr(fontFeature.Length))
 }

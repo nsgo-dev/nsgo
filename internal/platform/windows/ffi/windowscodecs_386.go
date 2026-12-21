@@ -6,7 +6,7 @@ import (
 	"unsafe"
 )
 
-func WICConvertBitmapSource(guidWICPixelFormat32bppPBGRA unsafe.Pointer, frame uintptr, source unsafe.Pointer) uintptr {
-	r, _, _ := procWICConvertBitmapSource.Call(uintptr(guidWICPixelFormat32bppPBGRA), frame, uintptr(source))
+func WICConvertBitmapSource(dstFormat unsafe.Pointer, pISrc uintptr, ppIDst unsafe.Pointer) uintptr {
+	r, _, _ := procWICConvertBitmapSource.Call(uintptr(dstFormat), pISrc, uintptr(ppIDst))
 	return r
 }

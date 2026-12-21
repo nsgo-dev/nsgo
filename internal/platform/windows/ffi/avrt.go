@@ -7,7 +7,7 @@ package ffi
 //c0:c
 type avrtCalls interface {
 	//c0:fn ProcAvRevertMmThreadCharacteristics.Addr()
-	AvRevertMmThreadCharacteristics(mmcssHandle uintptr)
+	AvRevertMmThreadCharacteristics(avrtHandle uintptr)
 	//c0:fn ProcAvSetMmThreadCharacteristicsW.Addr()
-	AvSetMmThreadCharacteristicsW(a0 *uint16, taskIndex *uint32) uintptr
+	AvSetMmThreadCharacteristicsW(taskName *uint16, taskIndex *uint32) uintptr
 }

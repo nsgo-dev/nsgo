@@ -7,55 +7,55 @@ import (
 	"unsafe"
 )
 
-func ActivateKeyboardLayout(hkl uintptr, klfSetForProcess uintptr) uintptr {
-	r, _, _ := procActivateKeyboardLayout.Call(hkl, klfSetForProcess)
+func ActivateKeyboardLayout(hkl uintptr, flags uintptr) uintptr {
+	r, _, _ := procActivateKeyboardLayout.Call(hkl, flags)
 	return r
 }
 
-func AdjustWindowRect(frame unsafe.Pointer, style uintptr, a2 uintptr) {
-	procAdjustWindowRect.Call(uintptr(frame), style, a2)
+func AdjustWindowRect(lpRect unsafe.Pointer, dwStyle uintptr, bMenu uintptr) {
+	procAdjustWindowRect.Call(uintptr(lpRect), dwStyle, bMenu)
 }
 
-func AdjustWindowRectEx(frame unsafe.Pointer, style uintptr, a2 uintptr, ex uintptr) {
-	procAdjustWindowRectEx.Call(uintptr(frame), style, a2, ex)
+func AdjustWindowRectEx(lpRect unsafe.Pointer, dwStyle uintptr, bMenu uintptr, dwExStyle uintptr) {
+	procAdjustWindowRectEx.Call(uintptr(lpRect), dwStyle, bMenu, dwExStyle)
 }
 
-func AdjustWindowRectExForDpi(frame unsafe.Pointer, style uintptr, a2 uintptr, ex uintptr, dpi uintptr) {
-	ProcAdjustWindowRectExForDpi.Call(uintptr(frame), style, a2, ex, dpi)
+func AdjustWindowRectExForDpi(lpRect unsafe.Pointer, dwStyle uintptr, bMenu uintptr, dwExStyle uintptr, dpi uintptr) {
+	ProcAdjustWindowRectExForDpi.Call(uintptr(lpRect), dwStyle, bMenu, dwExStyle, dpi)
 }
 
-func AllowSetForegroundWindow(pid uintptr) {
-	procAllowSetForegroundWindow.Call(pid)
+func AllowSetForegroundWindow(dwProcessId uintptr) {
+	procAllowSetForegroundWindow.Call(dwProcessId)
 }
 
-func AttachThreadInput(own uintptr, other uintptr, a2 uintptr) {
-	procAttachThreadInput.Call(own, other, a2)
+func AttachThreadInput(idAttach uintptr, idAttachTo uintptr, fAttach uintptr) {
+	procAttachThreadInput.Call(idAttach, idAttachTo, fAttach)
 }
 
-func BeginPaint(hwnd uintptr, ps unsafe.Pointer) {
-	procBeginPaint.Call(hwnd, uintptr(ps))
+func BeginPaint(hWnd uintptr, lpPaint unsafe.Pointer) {
+	procBeginPaint.Call(hWnd, uintptr(lpPaint))
 }
 
-func BringWindowToTop(hwnd uintptr) {
-	procBringWindowToTop.Call(hwnd)
+func BringWindowToTop(hWnd uintptr) {
+	procBringWindowToTop.Call(hWnd)
 }
 
-func CallNextHookEx(a0 uintptr, nCode uintptr, wParam uintptr, lParam uintptr) uintptr {
-	r, _, _ := procCallNextHookEx.Call(a0, nCode, wParam, lParam)
+func CallNextHookEx(hhk uintptr, nCode uintptr, wParam uintptr, lParam uintptr) uintptr {
+	r, _, _ := procCallNextHookEx.Call(hhk, nCode, wParam, lParam)
 	return r
 }
 
-func ChangeWindowMessageFilterEx(hwnd uintptr, taskbarButtonCreated uintptr, msgfltAllow uintptr, a3 uintptr) {
-	procChangeWindowMessageFilterEx.Call(hwnd, taskbarButtonCreated, msgfltAllow, a3)
+func ChangeWindowMessageFilterEx(hwnd uintptr, message uintptr, action uintptr, pChangeFilterStruct uintptr) {
+	procChangeWindowMessageFilterEx.Call(hwnd, message, action, pChangeFilterStruct)
 }
 
-func ClientToScreen(hwnd uintptr, at unsafe.Pointer) uintptr {
-	r, _, _ := procClientToScreen.Call(hwnd, uintptr(at))
+func ClientToScreen(hWnd uintptr, lpPoint unsafe.Pointer) uintptr {
+	r, _, _ := procClientToScreen.Call(hWnd, uintptr(lpPoint))
 	return r
 }
 
-func ClipCursor(box unsafe.Pointer) uintptr {
-	r, _, _ := procClipCursor.Call(uintptr(box))
+func ClipCursor(lpRect unsafe.Pointer) uintptr {
+	r, _, _ := procClipCursor.Call(uintptr(lpRect))
 	return r
 }
 
@@ -63,27 +63,27 @@ func CloseClipboard() {
 	procCloseClipboard.Call()
 }
 
-func CloseGestureInfoHandle(lParam uintptr) {
-	procCloseGestureInfoHandle.Call(lParam)
+func CloseGestureInfoHandle(hGestureInfo uintptr) {
+	procCloseGestureInfoHandle.Call(hGestureInfo)
 }
 
-func CopyAcceleratorTableW(accelerators uintptr, table unsafe.Pointer, a2 uintptr) uintptr {
-	r, _, _ := procCopyAcceleratorTableW.Call(accelerators, uintptr(table), a2)
+func CopyAcceleratorTableW(hAccelSrc uintptr, lpAccelDst unsafe.Pointer, cAccelEntries uintptr) uintptr {
+	r, _, _ := procCopyAcceleratorTableW.Call(hAccelSrc, uintptr(lpAccelDst), cAccelEntries)
 	return r
 }
 
-func CreateAcceleratorTableW(table unsafe.Pointer, a1 uintptr) uintptr {
-	r, _, _ := procCreateAcceleratorTableW.Call(uintptr(table), a1)
+func CreateAcceleratorTableW(paccel unsafe.Pointer, cAccel uintptr) uintptr {
+	r, _, _ := procCreateAcceleratorTableW.Call(uintptr(paccel), cAccel)
 	return r
 }
 
-func CreateDesktopW(a0 *uint16, a1 uintptr, a2 uintptr, a3 uintptr, genericAll uintptr, a5 uintptr) (uintptr, uintptr) {
-	r, _, err := procCreateDesktopW.Call(uintptr(unsafe.Pointer(a0)), a1, a2, a3, genericAll, a5)
+func CreateDesktopW(lpszDesktop *uint16, lpszDevice uintptr, pDevmode uintptr, dwFlags uintptr, dwDesiredAccess uintptr, lpsa uintptr) (uintptr, uintptr) {
+	r, _, err := procCreateDesktopW.Call(uintptr(unsafe.Pointer(lpszDesktop)), lpszDevice, pDevmode, dwFlags, dwDesiredAccess, lpsa)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func CreateIconIndirect(info unsafe.Pointer) uintptr {
-	r, _, _ := procCreateIconIndirect.Call(uintptr(info))
+func CreateIconIndirect(piconinfo unsafe.Pointer) uintptr {
+	r, _, _ := procCreateIconIndirect.Call(uintptr(piconinfo))
 	return r
 }
 
@@ -97,60 +97,60 @@ func CreatePopupMenu() uintptr {
 	return r
 }
 
-func CreateWindowExW(ex uintptr, className *uint16, a2 *uint16, style uintptr, cwUseDefault uintptr, cwUseDefault2 uintptr, width uintptr, height uintptr, hwnd uintptr, a9 uintptr, instance uintptr, a11 uintptr) (uintptr, uintptr) {
-	r, _, err := procCreateWindowExW.Call(ex, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(a2)), style, cwUseDefault, cwUseDefault2, width, height, hwnd, a9, instance, a11)
+func CreateWindowExW(dwExStyle uintptr, lpClassName *uint16, lpWindowName *uint16, dwStyle uintptr, x uintptr, y uintptr, nWidth uintptr, nHeight uintptr, hWndParent uintptr, hMenu uintptr, hInstance uintptr, lpParam uintptr) (uintptr, uintptr) {
+	r, _, err := procCreateWindowExW.Call(dwExStyle, uintptr(unsafe.Pointer(lpClassName)), uintptr(unsafe.Pointer(lpWindowName)), dwStyle, x, y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func CreateWindowStationW(name *uint16, a1 uintptr, genericAll uintptr, a3 uintptr) (uintptr, uintptr) {
-	r, _, err := procCreateWindowStationW.Call(uintptr(unsafe.Pointer(name)), a1, genericAll, a3)
+func CreateWindowStationW(lpwinsta *uint16, dwFlags uintptr, dwDesiredAccess uintptr, lpsa uintptr) (uintptr, uintptr) {
+	r, _, err := procCreateWindowStationW.Call(uintptr(unsafe.Pointer(lpwinsta)), dwFlags, dwDesiredAccess, lpsa)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func DefWindowProcW(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr) uintptr {
-	r, _, _ := ProcDefWindowProcW.Call(hwnd, message, wParam, lParam)
+func DefWindowProcW(hWnd uintptr, msg uintptr, wParam uintptr, lParam uintptr) uintptr {
+	r, _, _ := ProcDefWindowProcW.Call(hWnd, msg, wParam, lParam)
 	return r
 }
 
-func DeleteMenu(menu uintptr, pos uintptr, mfByPosition uintptr) {
-	procDeleteMenu.Call(menu, pos, mfByPosition)
+func DeleteMenu(hMenu uintptr, uPosition uintptr, uFlags uintptr) {
+	procDeleteMenu.Call(hMenu, uPosition, uFlags)
 }
 
-func DestroyAcceleratorTable(accelerators uintptr) {
-	procDestroyAcceleratorTable.Call(accelerators)
+func DestroyAcceleratorTable(hAccel uintptr) {
+	procDestroyAcceleratorTable.Call(hAccel)
 }
 
-func DestroyCursor(h uintptr) {
-	procDestroyCursor.Call(h)
+func DestroyCursor(hCursor uintptr) {
+	procDestroyCursor.Call(hCursor)
 }
 
-func DestroyIcon(icon uintptr) {
-	procDestroyIcon.Call(icon)
+func DestroyIcon(hIcon uintptr) {
+	procDestroyIcon.Call(hIcon)
 }
 
-func DestroyMenu(menu uintptr) {
-	procDestroyMenu.Call(menu)
+func DestroyMenu(hMenu uintptr) {
+	procDestroyMenu.Call(hMenu)
 }
 
-func DestroyWindow(hwnd uintptr) {
-	procDestroyWindow.Call(hwnd)
+func DestroyWindow(hWnd uintptr) {
+	procDestroyWindow.Call(hWnd)
 }
 
-func DispatchMessageW(m unsafe.Pointer) {
-	procDispatchMessageW.Call(uintptr(m))
+func DispatchMessageW(lpMsg unsafe.Pointer) {
+	procDispatchMessageW.Call(uintptr(lpMsg))
 }
 
-func DisplayConfigGetDeviceInfo(adv unsafe.Pointer) uintptr {
-	r, _, _ := ProcDisplayConfigGetDeviceInfo.Call(uintptr(adv))
+func DisplayConfigGetDeviceInfo(requestPacket unsafe.Pointer) uintptr {
+	r, _, _ := ProcDisplayConfigGetDeviceInfo.Call(uintptr(requestPacket))
 	return r
 }
 
-func DrawMenuBar(hwnd uintptr) {
-	procDrawMenuBar.Call(hwnd)
+func DrawMenuBar(hWnd uintptr) {
+	procDrawMenuBar.Call(hWnd)
 }
 
-func DrawTextW(dc uintptr, text *uint16, a2 uintptr, box unsafe.Pointer, a4 uintptr) {
-	procDrawTextW.Call(dc, uintptr(unsafe.Pointer(text)), a2, uintptr(box), a4)
+func DrawTextW(hdc uintptr, lpchText *uint16, cchText uintptr, lprc unsafe.Pointer, format uintptr) {
+	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(lpchText)), cchText, uintptr(lprc), format)
 }
 
 func EmptyClipboard() (uintptr, uintptr) {
@@ -162,12 +162,12 @@ func EndMenu() {
 	procEndMenu.Call()
 }
 
-func EndPaint(hwnd uintptr, ps unsafe.Pointer) {
-	procEndPaint.Call(hwnd, uintptr(ps))
+func EndPaint(hWnd uintptr, lpPaint unsafe.Pointer) {
+	procEndPaint.Call(hWnd, uintptr(lpPaint))
 }
 
-func EnumChildWindows(hwnd uintptr, frameChildCallback uintptr, query unsafe.Pointer) {
-	procEnumChildWindows.Call(hwnd, frameChildCallback, uintptr(query))
+func EnumChildWindows(hWndParent uintptr, lpEnumFunc uintptr, lParam unsafe.Pointer) {
+	procEnumChildWindows.Call(hWndParent, lpEnumFunc, uintptr(lParam))
 }
 
 func EnumClipboardFormats(format uintptr) (uintptr, uintptr) {
@@ -175,36 +175,36 @@ func EnumClipboardFormats(format uintptr) (uintptr, uintptr) {
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func EnumDisplayMonitors(a0 uintptr, a1 uintptr, monitorFound uintptr, a3 uintptr) {
-	procEnumDisplayMonitors.Call(a0, a1, monitorFound, a3)
+func EnumDisplayMonitors(hdc uintptr, lprcClip uintptr, lpfnEnum uintptr, dwData uintptr) {
+	procEnumDisplayMonitors.Call(hdc, lprcClip, lpfnEnum, dwData)
 }
 
-func EnumDisplaySettingsW(device *uint16, currentSettings uintptr, mode unsafe.Pointer) uintptr {
-	r, _, _ := procEnumDisplaySettingsW.Call(uintptr(unsafe.Pointer(device)), currentSettings, uintptr(mode))
+func EnumDisplaySettingsW(lpszDeviceName *uint16, iModeNum uintptr, lpDevMode unsafe.Pointer) uintptr {
+	r, _, _ := procEnumDisplaySettingsW.Call(uintptr(unsafe.Pointer(lpszDeviceName)), iModeNum, uintptr(lpDevMode))
 	return r
 }
 
-func EnumWindows(callback uintptr, a1 uintptr) {
-	procEnumWindows.Call(callback, a1)
+func EnumWindows(lpEnumFunc uintptr, lParam uintptr) {
+	procEnumWindows.Call(lpEnumFunc, lParam)
 }
 
-func FindWindowExW(parent uintptr, child uintptr, a2 *uint16, a3 uintptr) uintptr {
-	r, _, _ := procFindWindowExW.Call(parent, child, uintptr(unsafe.Pointer(a2)), a3)
+func FindWindowExW(hWndParent uintptr, hWndChildAfter uintptr, lpszClass *uint16, lpszWindow uintptr) uintptr {
+	r, _, _ := procFindWindowExW.Call(hWndParent, hWndChildAfter, uintptr(unsafe.Pointer(lpszClass)), lpszWindow)
 	return r
 }
 
-func FindWindowW(a0 *uint16, a1 *uint16) uintptr {
-	r, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(a0)), uintptr(unsafe.Pointer(a1)))
+func FindWindowW(lpClassName *uint16, lpWindowName *uint16) uintptr {
+	r, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(lpClassName)), uintptr(unsafe.Pointer(lpWindowName)))
 	return r
 }
 
-func GetAncestor(hwnd uintptr, gaRoot uintptr) uintptr {
-	r, _, _ := procGetAncestor.Call(hwnd, gaRoot)
+func GetAncestor(hwnd uintptr, gaFlags uintptr) uintptr {
+	r, _, _ := procGetAncestor.Call(hwnd, gaFlags)
 	return r
 }
 
-func GetAsyncKeyState(vk uintptr) uintptr {
-	r, _, _ := procGetAsyncKeyState.Call(vk)
+func GetAsyncKeyState(vKey uintptr) uintptr {
+	r, _, _ := procGetAsyncKeyState.Call(vKey)
 	return r
 }
 
@@ -218,28 +218,28 @@ func GetCaretBlinkTime() uintptr {
 	return r
 }
 
-func GetClassNameW(hwnd uintptr, class *uint16, a2 uintptr) uintptr {
-	r, _, _ := procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(class)), a2)
+func GetClassNameW(hWnd uintptr, lpClassName *uint16, nMaxCount uintptr) uintptr {
+	r, _, _ := procGetClassNameW.Call(hWnd, uintptr(unsafe.Pointer(lpClassName)), nMaxCount)
 	return r
 }
 
-func GetClientRect(hwnd uintptr, client unsafe.Pointer) uintptr {
-	r, _, _ := procGetClientRect.Call(hwnd, uintptr(client))
+func GetClientRect(hWnd uintptr, lpRect unsafe.Pointer) uintptr {
+	r, _, _ := procGetClientRect.Call(hWnd, uintptr(lpRect))
 	return r
 }
 
-func GetClipCursor(prior unsafe.Pointer) uintptr {
-	r, _, _ := procGetClipCursor.Call(uintptr(prior))
+func GetClipCursor(lpRect unsafe.Pointer) uintptr {
+	r, _, _ := procGetClipCursor.Call(uintptr(lpRect))
 	return r
 }
 
-func GetClipboardData(cfHDrop uintptr) uintptr {
-	r, _, _ := procGetClipboardData.Call(cfHDrop)
+func GetClipboardData(uFormat uintptr) uintptr {
+	r, _, _ := procGetClipboardData.Call(uFormat)
 	return r
 }
 
-func GetClipboardFormatNameW(format uintptr, name *uint16, a2 uintptr) uintptr {
-	r, _, _ := procGetClipboardFormatNameW.Call(format, uintptr(unsafe.Pointer(name)), a2)
+func GetClipboardFormatNameW(format uintptr, lpszFormatName *uint16, cchMaxCount uintptr) uintptr {
+	r, _, _ := procGetClipboardFormatNameW.Call(format, uintptr(unsafe.Pointer(lpszFormatName)), cchMaxCount)
 	return r
 }
 
@@ -248,23 +248,23 @@ func GetClipboardSequenceNumber() uintptr {
 	return r
 }
 
-func GetCursorPos(at unsafe.Pointer) uintptr {
-	r, _, _ := procGetCursorPos.Call(uintptr(at))
+func GetCursorPos(lpPoint unsafe.Pointer) uintptr {
+	r, _, _ := procGetCursorPos.Call(uintptr(lpPoint))
 	return r
 }
 
-func GetDC(hwnd uintptr) uintptr {
-	r, _, _ := ProcGetDC.Call(hwnd)
+func GetDC(hWnd uintptr) uintptr {
+	r, _, _ := ProcGetDC.Call(hWnd)
 	return r
 }
 
-func GetDisplayConfigBufferSizes(qdcOnlyActivePaths uintptr, numPaths *uint32, numModes *uint32) uintptr {
-	r, _, _ := ProcGetDisplayConfigBufferSizes.Call(qdcOnlyActivePaths, uintptr(unsafe.Pointer(numPaths)), uintptr(unsafe.Pointer(numModes)))
+func GetDisplayConfigBufferSizes(flags uintptr, numPathArrayElements *uint32, numModeInfoArrayElements *uint32) uintptr {
+	r, _, _ := ProcGetDisplayConfigBufferSizes.Call(flags, uintptr(unsafe.Pointer(numPathArrayElements)), uintptr(unsafe.Pointer(numModeInfoArrayElements)))
 	return r
 }
 
-func GetDlgItem(dlg uintptr, fileName uintptr) uintptr {
-	r, _, _ := procGetDlgItem.Call(dlg, fileName)
+func GetDlgItem(hDlg uintptr, nIDDlgItem uintptr) uintptr {
+	r, _, _ := procGetDlgItem.Call(hDlg, nIDDlgItem)
 	return r
 }
 
@@ -293,66 +293,66 @@ func GetForegroundWindow() uintptr {
 	return r
 }
 
-func GetGUIThreadInfo(thread uintptr, info unsafe.Pointer) {
-	procGetGUIThreadInfo.Call(thread, uintptr(info))
+func GetGUIThreadInfo(idThread uintptr, pgui unsafe.Pointer) {
+	procGetGUIThreadInfo.Call(idThread, uintptr(pgui))
 }
 
-func GetGestureInfo(lParam uintptr, gi unsafe.Pointer) uintptr {
-	r, _, _ := procGetGestureInfo.Call(lParam, uintptr(gi))
+func GetGestureInfo(hGestureInfo uintptr, pGestureInfo unsafe.Pointer) uintptr {
+	r, _, _ := procGetGestureInfo.Call(hGestureInfo, uintptr(pGestureInfo))
 	return r
 }
 
-func GetIconInfo(icon uintptr, info unsafe.Pointer) uintptr {
-	r, _, _ := procGetIconInfo.Call(icon, uintptr(info))
+func GetIconInfo(hIcon uintptr, piconinfo unsafe.Pointer) uintptr {
+	r, _, _ := procGetIconInfo.Call(hIcon, uintptr(piconinfo))
 	return r
 }
 
-func GetKeyState(vk uintptr) uintptr {
-	r, _, _ := procGetKeyState.Call(vk)
+func GetKeyState(nVirtKey uintptr) uintptr {
+	r, _, _ := procGetKeyState.Call(nVirtKey)
 	return r
 }
 
-func GetKeyboardLayout(a0 uintptr) uintptr {
-	r, _, _ := procGetKeyboardLayout.Call(a0)
+func GetKeyboardLayout(idThread uintptr) uintptr {
+	r, _, _ := procGetKeyboardLayout.Call(idThread)
 	return r
 }
 
-func GetKeyboardLayoutList(n uintptr, enabled *uintptr) uintptr {
-	r, _, _ := procGetKeyboardLayoutList.Call(n, uintptr(unsafe.Pointer(enabled)))
+func GetKeyboardLayoutList(nBuff uintptr, lpList *uintptr) uintptr {
+	r, _, _ := procGetKeyboardLayoutList.Call(nBuff, uintptr(unsafe.Pointer(lpList)))
 	return r
 }
 
-func GetKeyboardLayoutNameW(name *uint16) uintptr {
-	r, _, _ := procGetKeyboardLayoutNameW.Call(uintptr(unsafe.Pointer(name)))
+func GetKeyboardLayoutNameW(pwszKLID *uint16) uintptr {
+	r, _, _ := procGetKeyboardLayoutNameW.Call(uintptr(unsafe.Pointer(pwszKLID)))
 	return r
 }
 
-func GetKeyboardState(saved unsafe.Pointer) uintptr {
-	r, _, _ := procGetKeyboardState.Call(uintptr(saved))
+func GetKeyboardState(lpKeyState unsafe.Pointer) uintptr {
+	r, _, _ := procGetKeyboardState.Call(uintptr(lpKeyState))
 	return r
 }
 
-func GetLastInputInfo(info unsafe.Pointer) uintptr {
-	r, _, _ := procGetLastInputInfo.Call(uintptr(info))
+func GetLastInputInfo(plii unsafe.Pointer) uintptr {
+	r, _, _ := procGetLastInputInfo.Call(uintptr(plii))
 	return r
 }
 
-func GetMenu(hwnd uintptr) uintptr {
-	r, _, _ := procGetMenu.Call(hwnd)
+func GetMenu(hWnd uintptr) uintptr {
+	r, _, _ := procGetMenu.Call(hWnd)
 	return r
 }
 
-func GetMenuItemCount(bar2 uintptr) uintptr {
-	r, _, _ := procGetMenuItemCount.Call(bar2)
+func GetMenuItemCount(hMenu uintptr) uintptr {
+	r, _, _ := procGetMenuItemCount.Call(hMenu)
 	return r
 }
 
-func GetMenuItemInfoW(m uintptr, i uintptr, a2 uintptr, mi unsafe.Pointer) {
-	procGetMenuItemInfoW.Call(m, i, a2, uintptr(mi))
+func GetMenuItemInfoW(hmenu uintptr, item uintptr, fByPosition uintptr, lpmii unsafe.Pointer) {
+	procGetMenuItemInfoW.Call(hmenu, item, fByPosition, uintptr(lpmii))
 }
 
-func GetMenuStringW(menu uintptr, i uintptr, buf *uint16, a3 uintptr, mfByPosition uintptr) {
-	procGetMenuStringW.Call(menu, i, uintptr(unsafe.Pointer(buf)), a3, mfByPosition)
+func GetMenuStringW(hMenu uintptr, uIDItem uintptr, lpString *uint16, cchMax uintptr, flags uintptr) {
+	procGetMenuStringW.Call(hMenu, uIDItem, uintptr(unsafe.Pointer(lpString)), cchMax, flags)
 }
 
 func GetMessageExtraInfo() uintptr {
@@ -370,57 +370,57 @@ func GetMessageTime() uintptr {
 	return r
 }
 
-func GetMessageW(m unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
-	r, _, _ := procGetMessageW.Call(uintptr(m), a1, a2, a3)
+func GetMessageW(lpMsg unsafe.Pointer, hWnd uintptr, wMsgFilterMin uintptr, wMsgFilterMax uintptr) uintptr {
+	r, _, _ := procGetMessageW.Call(uintptr(lpMsg), hWnd, wMsgFilterMin, wMsgFilterMax)
 	return r
 }
 
-func GetMonitorInfoW(monitor uintptr, mi unsafe.Pointer) uintptr {
-	r, _, _ := procGetMonitorInfoW.Call(monitor, uintptr(mi))
+func GetMonitorInfoW(hMonitor uintptr, lpmi unsafe.Pointer) uintptr {
+	r, _, _ := procGetMonitorInfoW.Call(hMonitor, uintptr(lpmi))
 	return r
 }
 
-func GetParent(child uintptr) uintptr {
-	r, _, _ := procGetParent.Call(child)
+func GetParent(hWnd uintptr) uintptr {
+	r, _, _ := procGetParent.Call(hWnd)
 	return r
 }
 
-func GetPointerDeviceRects(sourceDevice uintptr, device unsafe.Pointer, display unsafe.Pointer) {
-	procGetPointerDeviceRects.Call(sourceDevice, uintptr(device), uintptr(display))
+func GetPointerDeviceRects(device uintptr, pointerDeviceRect unsafe.Pointer, displayRect unsafe.Pointer) {
+	procGetPointerDeviceRects.Call(device, uintptr(pointerDeviceRect), uintptr(displayRect))
 }
 
-func GetPointerInfo(id uintptr, pointerInfo unsafe.Pointer) uintptr {
-	r, _, _ := procGetPointerInfo.Call(id, uintptr(pointerInfo))
+func GetPointerInfo(pointerId uintptr, pointerInfo unsafe.Pointer) uintptr {
+	r, _, _ := procGetPointerInfo.Call(pointerId, uintptr(pointerInfo))
 	return r
 }
 
-func GetPointerPenInfo(id uintptr, pen unsafe.Pointer) uintptr {
-	r, _, _ := procGetPointerPenInfo.Call(id, uintptr(pen))
+func GetPointerPenInfo(pointerId uintptr, penInfo unsafe.Pointer) uintptr {
+	r, _, _ := procGetPointerPenInfo.Call(pointerId, uintptr(penInfo))
 	return r
 }
 
-func GetPointerPenInfoHistory(id uintptr, count *uint32, history unsafe.Pointer) uintptr {
-	r, _, _ := procGetPointerPenInfoHistory.Call(id, uintptr(unsafe.Pointer(count)), uintptr(history))
+func GetPointerPenInfoHistory(pointerId uintptr, entriesCount *uint32, penInfo unsafe.Pointer) uintptr {
+	r, _, _ := procGetPointerPenInfoHistory.Call(pointerId, uintptr(unsafe.Pointer(entriesCount)), uintptr(penInfo))
 	return r
 }
 
-func GetPointerTouchInfo(id uintptr, info unsafe.Pointer) uintptr {
-	r, _, _ := procGetPointerTouchInfo.Call(id, uintptr(info))
+func GetPointerTouchInfo(pointerId uintptr, touchInfo unsafe.Pointer) uintptr {
+	r, _, _ := procGetPointerTouchInfo.Call(pointerId, uintptr(touchInfo))
 	return r
 }
 
-func GetPointerType(id uintptr, kind *uint32) uintptr {
-	r, _, _ := procGetPointerType.Call(id, uintptr(unsafe.Pointer(kind)))
+func GetPointerType(pointerId uintptr, pointerType *uint32) uintptr {
+	r, _, _ := procGetPointerType.Call(pointerId, uintptr(unsafe.Pointer(pointerType)))
 	return r
 }
 
-func GetRawInputData(handle uintptr, input uintptr, raw unsafe.Pointer, size *uint32, a4 uintptr) uintptr {
-	r, _, _ := procGetRawInputData.Call(handle, input, uintptr(raw), uintptr(unsafe.Pointer(size)), a4)
+func GetRawInputData(hRawInput uintptr, uiCommand uintptr, pData unsafe.Pointer, pcbSize *uint32, cbSizeHeader uintptr) uintptr {
+	r, _, _ := procGetRawInputData.Call(hRawInput, uiCommand, uintptr(pData), uintptr(unsafe.Pointer(pcbSize)), cbSizeHeader)
 	return r
 }
 
-func GetRegisteredRawInputDevices(devices unsafe.Pointer, count *uint32, size uintptr) (uintptr, uintptr) {
-	r, _, err := procGetRegisteredRawInputDevices.Call(uintptr(devices), uintptr(unsafe.Pointer(count)), size)
+func GetRegisteredRawInputDevices(pRawInputDevices unsafe.Pointer, puiNumDevices *uint32, cbSize uintptr) (uintptr, uintptr) {
+	r, _, err := procGetRegisteredRawInputDevices.Call(uintptr(pRawInputDevices), uintptr(unsafe.Pointer(puiNumDevices)), cbSize)
 	return r, uintptr(err.(syscall.Errno))
 }
 
@@ -429,216 +429,216 @@ func GetSysColor(nIndex uintptr) uintptr {
 	return r
 }
 
-func GetSystemMetrics(smCXDoubleClk uintptr) uintptr {
-	r, _, _ := procGetSystemMetrics.Call(smCXDoubleClk)
+func GetSystemMetrics(nIndex uintptr) uintptr {
+	r, _, _ := procGetSystemMetrics.Call(nIndex)
 	return r
 }
 
-func GetSystemMetricsForDpi(smCxPaddedBorder uintptr, dpi uintptr) uintptr {
-	r, _, _ := ProcGetSystemMetricsForDpi.Call(smCxPaddedBorder, dpi)
+func GetSystemMetricsForDpi(nIndex uintptr, dpi uintptr) uintptr {
+	r, _, _ := ProcGetSystemMetricsForDpi.Call(nIndex, dpi)
 	return r
 }
 
-func GetWindow(at uintptr, gwOwner uintptr) uintptr {
-	r, _, _ := procGetWindow.Call(at, gwOwner)
+func GetWindow(hWnd uintptr, uCmd uintptr) uintptr {
+	r, _, _ := procGetWindow.Call(hWnd, uCmd)
 	return r
 }
 
-func GetWindowDisplayAffinity(hwnd uintptr, got *uint32) uintptr {
-	r, _, _ := procGetWindowDisplayAffinity.Call(hwnd, uintptr(unsafe.Pointer(got)))
+func GetWindowDisplayAffinity(hWnd uintptr, pdwAffinity *uint32) uintptr {
+	r, _, _ := procGetWindowDisplayAffinity.Call(hWnd, uintptr(unsafe.Pointer(pdwAffinity)))
 	return r
 }
 
-func GetWindowLongPtrW(hwnd uintptr, gwlStyle uintptr) uintptr {
-	r, _, _ := procGetWindowLongW.Call(hwnd, gwlStyle)
+func GetWindowLongPtrW(hWnd uintptr, nIndex uintptr) uintptr {
+	r, _, _ := procGetWindowLongW.Call(hWnd, nIndex)
 	return r
 }
 
-func GetWindowPlacement(hwnd uintptr, savedPlace unsafe.Pointer) uintptr {
-	r, _, _ := procGetWindowPlacement.Call(hwnd, uintptr(savedPlace))
+func GetWindowPlacement(hWnd uintptr, lpwndpl unsafe.Pointer) uintptr {
+	r, _, _ := procGetWindowPlacement.Call(hWnd, uintptr(lpwndpl))
 	return r
 }
 
-func GetWindowRect(hwnd uintptr, outer unsafe.Pointer) (uintptr, uintptr) {
-	r, _, err := procGetWindowRect.Call(hwnd, uintptr(outer))
+func GetWindowRect(hWnd uintptr, lpRect unsafe.Pointer) (uintptr, uintptr) {
+	r, _, err := procGetWindowRect.Call(hWnd, uintptr(lpRect))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func GetWindowRgnBox(child uintptr, region unsafe.Pointer) {
-	procGetWindowRgnBox.Call(child, uintptr(region))
+func GetWindowRgnBox(hWnd uintptr, lprc unsafe.Pointer) {
+	procGetWindowRgnBox.Call(hWnd, uintptr(lprc))
 }
 
-func GetWindowTextLengthW(hwnd uintptr) uintptr {
-	r, _, _ := procGetWindowTextLengthW.Call(hwnd)
+func GetWindowTextLengthW(hWnd uintptr) uintptr {
+	r, _, _ := procGetWindowTextLengthW.Call(hWnd)
 	return r
 }
 
-func GetWindowTextW(hwnd uintptr, buf *uint16, a2 uintptr) uintptr {
-	r, _, _ := procGetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(buf)), a2)
+func GetWindowTextW(hWnd uintptr, lpString *uint16, nMaxCount uintptr) uintptr {
+	r, _, _ := procGetWindowTextW.Call(hWnd, uintptr(unsafe.Pointer(lpString)), nMaxCount)
 	return r
 }
 
-func GetWindowThreadProcessId(fg uintptr, pid *uint32) uintptr {
-	r, _, _ := procGetWindowThreadProcessId.Call(fg, uintptr(unsafe.Pointer(pid)))
+func GetWindowThreadProcessId(hWnd uintptr, lpdwProcessId *uint32) uintptr {
+	r, _, _ := procGetWindowThreadProcessId.Call(hWnd, uintptr(unsafe.Pointer(lpdwProcessId)))
 	return r
 }
 
-func InsertMenuItemW(menu uintptr, pos uintptr, a2 uintptr, mi unsafe.Pointer) {
-	procInsertMenuItemW.Call(menu, pos, a2, uintptr(mi))
+func InsertMenuItemW(hmenu uintptr, item uintptr, fByPosition uintptr, lpmi unsafe.Pointer) {
+	procInsertMenuItemW.Call(hmenu, item, fByPosition, uintptr(lpmi))
 }
 
-func InvalidateRect(hwnd uintptr, a1 uintptr, a2 uintptr) {
-	procInvalidateRect.Call(hwnd, a1, a2)
+func InvalidateRect(hWnd uintptr, lpRect uintptr, bErase uintptr) {
+	procInvalidateRect.Call(hWnd, lpRect, bErase)
 }
 
-func IsChild(hwnd uintptr, hwnd2 uintptr) uintptr {
-	r, _, _ := procIsChild.Call(hwnd, hwnd2)
+func IsChild(hWndParent uintptr, hWnd uintptr) uintptr {
+	r, _, _ := procIsChild.Call(hWndParent, hWnd)
 	return r
 }
 
-func IsClipboardFormatAvailable(cf uintptr) uintptr {
-	r, _, _ := procIsClipboardFormatAvailable.Call(cf)
+func IsClipboardFormatAvailable(format uintptr) uintptr {
+	r, _, _ := procIsClipboardFormatAvailable.Call(format)
 	return r
 }
 
-func IsIconic(hwnd uintptr) uintptr {
-	r, _, _ := procIsIconic.Call(hwnd)
+func IsIconic(hWnd uintptr) uintptr {
+	r, _, _ := procIsIconic.Call(hWnd)
 	return r
 }
 
-func IsWindow(hwnd uintptr) uintptr {
-	r, _, _ := procIsWindow.Call(hwnd)
+func IsWindow(hWnd uintptr) uintptr {
+	r, _, _ := procIsWindow.Call(hWnd)
 	return r
 }
 
-func IsWindowVisible(hwnd uintptr) uintptr {
-	r, _, _ := procIsWindowVisible.Call(hwnd)
+func IsWindowVisible(hWnd uintptr) uintptr {
+	r, _, _ := procIsWindowVisible.Call(hWnd)
 	return r
 }
 
-func IsZoomed(hwnd uintptr) uintptr {
-	r, _, _ := procIsZoomed.Call(hwnd)
+func IsZoomed(hWnd uintptr) uintptr {
+	r, _, _ := procIsZoomed.Call(hWnd)
 	return r
 }
 
-func KillTimer(hwnd uintptr, longPressTimer uintptr) {
-	procKillTimer.Call(hwnd, longPressTimer)
+func KillTimer(hWnd uintptr, uIDEvent uintptr) {
+	procKillTimer.Call(hWnd, uIDEvent)
 }
 
-func LoadCursorW(a0 uintptr, idcArrow uintptr) uintptr {
-	r, _, _ := procLoadCursorW.Call(a0, idcArrow)
+func LoadCursorW(hInstance uintptr, lpCursorName uintptr) uintptr {
+	r, _, _ := procLoadCursorW.Call(hInstance, lpCursorName)
 	return r
 }
 
-func LoadIconW(instance uintptr, appIcon uintptr) uintptr {
-	r, _, _ := procLoadIconW.Call(instance, appIcon)
+func LoadIconW(hInstance uintptr, lpIconName uintptr) uintptr {
+	r, _, _ := procLoadIconW.Call(hInstance, lpIconName)
 	return r
 }
 
-func LoadImageW(instance uintptr, appIcon uintptr, imageIcon uintptr, a3 uintptr, a4 uintptr, a5 uintptr) uintptr {
-	r, _, _ := procLoadImageW.Call(instance, appIcon, imageIcon, a3, a4, a5)
+func LoadImageW(hInst uintptr, name uintptr, typ uintptr, cx uintptr, cy uintptr, fuLoad uintptr) uintptr {
+	r, _, _ := procLoadImageW.Call(hInst, name, typ, cx, cy, fuLoad)
 	return r
 }
 
-func LoadKeyboardLayoutW(klid *uint16, klfNoTellShell uintptr) uintptr {
-	r, _, _ := procLoadKeyboardLayoutW.Call(uintptr(unsafe.Pointer(klid)), klfNoTellShell)
+func LoadKeyboardLayoutW(pwszKLID *uint16, flags uintptr) uintptr {
+	r, _, _ := procLoadKeyboardLayoutW.Call(uintptr(unsafe.Pointer(pwszKLID)), flags)
 	return r
 }
 
-func MBGetString(a0 uintptr) uintptr {
-	r, _, _ := ProcMBGetString.Call(a0)
+func MBGetString(wBtn uintptr) uintptr {
+	r, _, _ := ProcMBGetString.Call(wBtn)
 	return r
 }
 
-func MapVirtualKeyExW(scan uintptr, scanToVirtualKey uintptr, layout uintptr) uintptr {
-	r, _, _ := procMapVirtualKeyExW.Call(scan, scanToVirtualKey, layout)
+func MapVirtualKeyExW(uCode uintptr, uMapType uintptr, dwhkl uintptr) uintptr {
+	r, _, _ := procMapVirtualKeyExW.Call(uCode, uMapType, dwhkl)
 	return r
 }
 
-func MapVirtualKeyW(k uintptr, mapvkVKToChar uintptr) uintptr {
-	r, _, _ := procMapVirtualKeyW.Call(k, mapvkVKToChar)
+func MapVirtualKeyW(uCode uintptr, uMapType uintptr) uintptr {
+	r, _, _ := procMapVirtualKeyW.Call(uCode, uMapType)
 	return r
 }
 
-func MapWindowPoints(hwnd uintptr, hwnd2 uintptr, at unsafe.Pointer, a3 uintptr) {
-	procMapWindowPoints.Call(hwnd, hwnd2, uintptr(at), a3)
+func MapWindowPoints(hWndFrom uintptr, hWndTo uintptr, lpPoints unsafe.Pointer, cPoints uintptr) {
+	procMapWindowPoints.Call(hWndFrom, hWndTo, uintptr(lpPoints), cPoints)
 }
 
-func MonitorFromRect(bounds unsafe.Pointer, monitorDefaultNear uintptr) uintptr {
-	r, _, _ := procMonitorFromRect.Call(uintptr(bounds), monitorDefaultNear)
+func MonitorFromRect(lprc unsafe.Pointer, dwFlags uintptr) uintptr {
+	r, _, _ := procMonitorFromRect.Call(uintptr(lprc), dwFlags)
 	return r
 }
 
-func MonitorFromWindow(hwnd uintptr, monitorDefaultNear uintptr) uintptr {
-	r, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultNear)
+func MonitorFromWindow(hwnd uintptr, dwFlags uintptr) uintptr {
+	r, _, _ := procMonitorFromWindow.Call(hwnd, dwFlags)
 	return r
 }
 
-func OpenClipboard(hwnd uintptr) (uintptr, uintptr) {
-	r, _, err := procOpenClipboard.Call(hwnd)
+func OpenClipboard(hWndNewOwner uintptr) (uintptr, uintptr) {
+	r, _, err := procOpenClipboard.Call(hWndNewOwner)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func PeekMessageW(m unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr, pmNoRemove uintptr) uintptr {
-	r, _, _ := procPeekMessageW.Call(uintptr(m), a1, a2, a3, pmNoRemove)
+func PeekMessageW(lpMsg unsafe.Pointer, hWnd uintptr, wMsgFilterMin uintptr, wMsgFilterMax uintptr, wRemoveMsg uintptr) uintptr {
+	r, _, _ := procPeekMessageW.Call(uintptr(lpMsg), hWnd, wMsgFilterMin, wMsgFilterMax, wRemoveMsg)
 	return r
 }
 
-func PostMessageW(hwnd uintptr, wmClose uintptr, mkLButton uintptr, at uintptr) (uintptr, uintptr) {
-	r, _, err := procPostMessageW.Call(hwnd, wmClose, mkLButton, at)
+func PostMessageW(hWnd uintptr, msg uintptr, wParam uintptr, lParam uintptr) (uintptr, uintptr) {
+	r, _, err := procPostMessageW.Call(hWnd, msg, wParam, lParam)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func PostQuitMessage(code uintptr) {
-	procPostQuitMessage.Call(code)
+func PostQuitMessage(nExitCode uintptr) {
+	procPostQuitMessage.Call(nExitCode)
 }
 
-func PostThreadMessageW(threadID uintptr, wmQuit uintptr, a2 uintptr, a3 uintptr) {
-	procPostThreadMessageW.Call(threadID, wmQuit, a2, a3)
+func PostThreadMessageW(idThread uintptr, msg uintptr, wParam uintptr, lParam uintptr) {
+	procPostThreadMessageW.Call(idThread, msg, wParam, lParam)
 }
 
-func PrintWindow(hwnd uintptr, mem uintptr, clientOnly uintptr) uintptr {
-	r, _, _ := procPrintWindow.Call(hwnd, mem, clientOnly)
+func PrintWindow(hwnd uintptr, hdcBlt uintptr, nFlags uintptr) uintptr {
+	r, _, _ := procPrintWindow.Call(hwnd, hdcBlt, nFlags)
 	return r
 }
 
-func QueryDisplayConfig(qdcOnlyActivePaths uintptr, numPaths *uint32, paths unsafe.Pointer, numModes *uint32, modes unsafe.Pointer, a5 uintptr) uintptr {
-	r, _, _ := ProcQueryDisplayConfig.Call(qdcOnlyActivePaths, uintptr(unsafe.Pointer(numPaths)), uintptr(paths), uintptr(unsafe.Pointer(numModes)), uintptr(modes), a5)
+func QueryDisplayConfig(flags uintptr, numPathArrayElements *uint32, pathArray unsafe.Pointer, numModeInfoArrayElements *uint32, modeInfoArray unsafe.Pointer, currentTopologyId uintptr) uintptr {
+	r, _, _ := ProcQueryDisplayConfig.Call(flags, uintptr(unsafe.Pointer(numPathArrayElements)), uintptr(pathArray), uintptr(unsafe.Pointer(numModeInfoArrayElements)), uintptr(modeInfoArray), currentTopologyId)
 	return r
 }
 
-func RegisterClassExW(wc unsafe.Pointer) (uintptr, uintptr) {
-	r, _, err := procRegisterClassExW.Call(uintptr(wc))
+func RegisterClassExW(param0 unsafe.Pointer) (uintptr, uintptr) {
+	r, _, err := procRegisterClassExW.Call(uintptr(param0))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func RegisterClipboardFormatW(name *uint16) (uintptr, uintptr) {
-	r, _, err := procRegisterClipboardFormatW.Call(uintptr(unsafe.Pointer(name)))
+func RegisterClipboardFormatW(lpszFormat *uint16) (uintptr, uintptr) {
+	r, _, err := procRegisterClipboardFormatW.Call(uintptr(unsafe.Pointer(lpszFormat)))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func RegisterHotKey(hwnd uintptr, probe uintptr, a2 uintptr, vk uintptr) (uintptr, uintptr) {
-	r, _, err := procRegisterHotKey.Call(hwnd, probe, a2, vk)
+func RegisterHotKey(hWnd uintptr, id uintptr, fsModifiers uintptr, vk uintptr) (uintptr, uintptr) {
+	r, _, err := procRegisterHotKey.Call(hWnd, id, fsModifiers, vk)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func RegisterPowerSettingNotification(hwnd uintptr, guidBatteryPercentage unsafe.Pointer, deviceNotifyWindowHandle uintptr) uintptr {
-	r, _, _ := procRegisterPowerSettingNotification.Call(hwnd, uintptr(guidBatteryPercentage), deviceNotifyWindowHandle)
+func RegisterPowerSettingNotification(hRecipient uintptr, powerSettingGuid unsafe.Pointer, flags uintptr) uintptr {
+	r, _, _ := procRegisterPowerSettingNotification.Call(hRecipient, uintptr(powerSettingGuid), flags)
 	return r
 }
 
-func RegisterRawInputDevices(registration unsafe.Pointer, a1 uintptr, a2 uintptr) uintptr {
-	r, _, _ := procRegisterRawInputDevices.Call(uintptr(registration), a1, a2)
+func RegisterRawInputDevices(pRawInputDevices unsafe.Pointer, uiNumDevices uintptr, cbSize uintptr) uintptr {
+	r, _, _ := procRegisterRawInputDevices.Call(uintptr(pRawInputDevices), uiNumDevices, cbSize)
 	return r
 }
 
-func RegisterSuspendResumeNotification(hwnd uintptr, deviceNotifyWindowHandle uintptr) uintptr {
-	r, _, _ := ProcRegisterSuspendResumeNotification.Call(hwnd, deviceNotifyWindowHandle)
+func RegisterSuspendResumeNotification(hRecipient uintptr, flags uintptr) uintptr {
+	r, _, _ := ProcRegisterSuspendResumeNotification.Call(hRecipient, flags)
 	return r
 }
 
-func RegisterWindowMessageW(a0 *uint16) uintptr {
-	r, _, _ := procRegisterWindowMessageW.Call(uintptr(unsafe.Pointer(a0)))
+func RegisterWindowMessageW(lpString *uint16) uintptr {
+	r, _, _ := procRegisterWindowMessageW.Call(uintptr(unsafe.Pointer(lpString)))
 	return r
 }
 
@@ -646,37 +646,37 @@ func ReleaseCapture() {
 	procReleaseCapture.Call()
 }
 
-func ReleaseDC(hwnd uintptr, dc uintptr) uintptr {
-	r, _, _ := procReleaseDC.Call(hwnd, dc)
+func ReleaseDC(hWnd uintptr, hDC uintptr) uintptr {
+	r, _, _ := procReleaseDC.Call(hWnd, hDC)
 	return r
 }
 
-func ScreenToClient(hwnd uintptr, at unsafe.Pointer) uintptr {
-	r, _, _ := procScreenToClient.Call(hwnd, uintptr(at))
+func ScreenToClient(hWnd uintptr, lpPoint unsafe.Pointer) uintptr {
+	r, _, _ := procScreenToClient.Call(hWnd, uintptr(lpPoint))
 	return r
 }
 
-func SendMessageTimeoutW(hwnd uintptr, a1 uintptr, a2 uintptr, buf *uint16, smtoAbortIfHung uintptr, a5 uintptr, result *uintptr) (uintptr, uintptr) {
-	r, _, err := procSendMessageTimeoutW.Call(hwnd, a1, a2, uintptr(unsafe.Pointer(buf)), smtoAbortIfHung, a5, uintptr(unsafe.Pointer(result)))
+func SendMessageTimeoutW(hWnd uintptr, msg uintptr, wParam uintptr, lParam *uint16, fuFlags uintptr, uTimeout uintptr, lpdwResult *uintptr) (uintptr, uintptr) {
+	r, _, err := procSendMessageTimeoutW.Call(hWnd, msg, wParam, uintptr(unsafe.Pointer(lParam)), fuFlags, uTimeout, uintptr(unsafe.Pointer(lpdwResult)))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func SendMessageW(hwnd uintptr, msg uintptr, wParam uintptr, lParam uintptr) uintptr {
-	r, _, _ := procSendMessageW.Call(hwnd, msg, wParam, lParam)
+func SendMessageW(hWnd uintptr, msg uintptr, wParam uintptr, lParam uintptr) uintptr {
+	r, _, _ := procSendMessageW.Call(hWnd, msg, wParam, lParam)
 	return r
 }
 
-func SetCapture(hwnd uintptr) {
-	procSetCapture.Call(hwnd)
+func SetCapture(hWnd uintptr) {
+	procSetCapture.Call(hWnd)
 }
 
-func SetClipboardData(format uintptr, h uintptr) (uintptr, uintptr) {
-	r, _, err := procSetClipboardData.Call(format, h)
+func SetClipboardData(uFormat uintptr, hMem uintptr) (uintptr, uintptr) {
+	r, _, err := procSetClipboardData.Call(uFormat, hMem)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func SetCursor(cursor uintptr) uintptr {
-	r, _, _ := procSetCursor.Call(cursor)
+func SetCursor(hCursor uintptr) uintptr {
+	r, _, _ := procSetCursor.Call(hCursor)
 	return r
 }
 
@@ -684,165 +684,165 @@ func SetCursorPos(x uintptr, y uintptr) {
 	procSetCursorPos.Call(x, y)
 }
 
-func SetFocus(hwnd uintptr) {
-	procSetFocus.Call(hwnd)
+func SetFocus(hWnd uintptr) {
+	procSetFocus.Call(hWnd)
 }
 
-func SetForegroundWindow(hwnd uintptr) {
-	procSetForegroundWindow.Call(hwnd)
+func SetForegroundWindow(hWnd uintptr) {
+	procSetForegroundWindow.Call(hWnd)
 }
 
-func SetGestureConfig(hwnd uintptr, a1 uintptr, a2 uintptr, configs unsafe.Pointer, a4 uintptr) {
-	procSetGestureConfig.Call(hwnd, a1, a2, uintptr(configs), a4)
+func SetGestureConfig(hwnd uintptr, dwReserved uintptr, cIDs uintptr, pGestureConfig unsafe.Pointer, cbSize uintptr) {
+	procSetGestureConfig.Call(hwnd, dwReserved, cIDs, uintptr(pGestureConfig), cbSize)
 }
 
-func SetKeyboardState(saved unsafe.Pointer) {
-	procSetKeyboardState.Call(uintptr(saved))
+func SetKeyboardState(lpKeyState unsafe.Pointer) {
+	procSetKeyboardState.Call(uintptr(lpKeyState))
 }
 
-func SetLayeredWindowAttributes(hwnd uintptr, a1 uintptr, a2 uintptr, lwaAlpha uintptr) {
-	procSetLayeredWindowAttributes.Call(hwnd, a1, a2, lwaAlpha)
+func SetLayeredWindowAttributes(hwnd uintptr, crKey uintptr, bAlpha uintptr, dwFlags uintptr) {
+	procSetLayeredWindowAttributes.Call(hwnd, crKey, bAlpha, dwFlags)
 }
 
-func SetMenu(hwnd uintptr, bar uintptr) {
-	procSetMenu.Call(hwnd, bar)
+func SetMenu(hWnd uintptr, hMenu uintptr) {
+	procSetMenu.Call(hWnd, hMenu)
 }
 
-func SetMenuItemInfoW(menu uintptr, pos uintptr, a2 uintptr, mi unsafe.Pointer) {
-	procSetMenuItemInfoW.Call(menu, pos, a2, uintptr(mi))
+func SetMenuItemInfoW(hmenu uintptr, item uintptr, fByPositon uintptr, lpmii unsafe.Pointer) {
+	procSetMenuItemInfoW.Call(hmenu, item, fByPositon, uintptr(lpmii))
 }
 
-func SetParent(hwnd uintptr, hwnd2 uintptr) (uintptr, uintptr) {
-	r, _, err := procSetParent.Call(hwnd, hwnd2)
+func SetParent(hWndChild uintptr, hWndNewParent uintptr) (uintptr, uintptr) {
+	r, _, err := procSetParent.Call(hWndChild, hWndNewParent)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func SetProcessDpiAwarenessContext(perMonitorAwareV2 uintptr) {
-	procSetProcessDpiAwarenessContext.Call(perMonitorAwareV2)
+func SetProcessDpiAwarenessContext(value uintptr) {
+	procSetProcessDpiAwarenessContext.Call(value)
 }
 
-func SetProcessWindowStation(station uintptr) (uintptr, uintptr) {
-	r, _, err := procSetProcessWindowStation.Call(station)
+func SetProcessWindowStation(hWinSta uintptr) (uintptr, uintptr) {
+	r, _, err := procSetProcessWindowStation.Call(hWinSta)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func SetThreadDesktop(desktop uintptr) (uintptr, uintptr) {
-	r, _, err := procSetThreadDesktop.Call(desktop)
+func SetThreadDesktop(hDesktop uintptr) (uintptr, uintptr) {
+	r, _, err := procSetThreadDesktop.Call(hDesktop)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func SetTimer(hwnd uintptr, caretTimer uintptr, passMillis uintptr, a3 uintptr) uintptr {
-	r, _, _ := procSetTimer.Call(hwnd, caretTimer, passMillis, a3)
+func SetTimer(hWnd uintptr, nIDEvent uintptr, uElapse uintptr, lpTimerFunc uintptr) uintptr {
+	r, _, _ := procSetTimer.Call(hWnd, nIDEvent, uElapse, lpTimerFunc)
 	return r
 }
 
-func SetWinEventHook(eventObjectLocationChange uintptr, eventObjectLocationChange2 uintptr, a2 uintptr, frontmostEvent uintptr, pid uintptr, a5 uintptr, winEventOutOfContext uintptr) uintptr {
-	r, _, _ := procSetWinEventHook.Call(eventObjectLocationChange, eventObjectLocationChange2, a2, frontmostEvent, pid, a5, winEventOutOfContext)
+func SetWinEventHook(eventMin uintptr, eventMax uintptr, hmodWinEventProc uintptr, pfnWinEventProc uintptr, idProcess uintptr, idThread uintptr, dwFlags uintptr) uintptr {
+	r, _, _ := procSetWinEventHook.Call(eventMin, eventMax, hmodWinEventProc, pfnWinEventProc, idProcess, idThread, dwFlags)
 	return r
 }
 
-func SetWindowDisplayAffinity(hwnd uintptr, affinity uintptr) uintptr {
-	r, _, _ := ProcSetWindowDisplayAffinity.Call(hwnd, affinity)
+func SetWindowDisplayAffinity(hWnd uintptr, dwAffinity uintptr) uintptr {
+	r, _, _ := ProcSetWindowDisplayAffinity.Call(hWnd, dwAffinity)
 	return r
 }
 
-func SetWindowLongPtrW(hwnd uintptr, gwlStyle uintptr, next uintptr) {
-	procSetWindowLongW.Call(hwnd, gwlStyle, next)
+func SetWindowLongPtrW(hWnd uintptr, nIndex uintptr, dwNewLong uintptr) {
+	procSetWindowLongW.Call(hWnd, nIndex, dwNewLong)
 }
 
-func SetWindowPlacement(hwnd uintptr, savedPlace unsafe.Pointer) {
-	procSetWindowPlacement.Call(hwnd, uintptr(savedPlace))
+func SetWindowPlacement(hWnd uintptr, lpwndpl unsafe.Pointer) {
+	procSetWindowPlacement.Call(hWnd, uintptr(lpwndpl))
 }
 
-func SetWindowPos(hwnd uintptr, hwndTopmost uintptr, left uintptr, top uintptr, cx uintptr, cy uintptr, flags uintptr) {
-	procSetWindowPos.Call(hwnd, hwndTopmost, left, top, cx, cy, flags)
+func SetWindowPos(hWnd uintptr, hWndInsertAfter uintptr, x uintptr, y uintptr, cx uintptr, cy uintptr, uFlags uintptr) {
+	procSetWindowPos.Call(hWnd, hWndInsertAfter, x, y, cx, cy, uFlags)
 }
 
-func SetWindowRgn(hwnd uintptr, region uintptr, a2 uintptr) uintptr {
-	r, _, _ := procSetWindowRgn.Call(hwnd, region, a2)
+func SetWindowRgn(hWnd uintptr, hRgn uintptr, bRedraw uintptr) uintptr {
+	r, _, _ := procSetWindowRgn.Call(hWnd, hRgn, bRedraw)
 	return r
 }
 
-func SetWindowTextW(hwnd uintptr, a1 *uint16) {
-	procSetWindowTextW.Call(hwnd, uintptr(unsafe.Pointer(a1)))
+func SetWindowTextW(hWnd uintptr, lpString *uint16) {
+	procSetWindowTextW.Call(hWnd, uintptr(unsafe.Pointer(lpString)))
 }
 
-func SetWindowsHookExW(whMouseLL uintptr, a1 uintptr, inst uintptr, a3 uintptr) uintptr {
-	r, _, _ := procSetWindowsHookExW.Call(whMouseLL, a1, inst, a3)
+func SetWindowsHookExW(idHook uintptr, lpfn uintptr, hmod uintptr, dwThreadId uintptr) uintptr {
+	r, _, _ := procSetWindowsHookExW.Call(idHook, lpfn, hmod, dwThreadId)
 	return r
 }
 
-func ShowCursor(a0 uintptr) uintptr {
-	r, _, _ := procShowCursor.Call(a0)
+func ShowCursor(bShow uintptr) uintptr {
+	r, _, _ := procShowCursor.Call(bShow)
 	return r
 }
 
-func ShowWindow(hwnd uintptr, swHide uintptr) {
-	procShowWindow.Call(hwnd, swHide)
+func ShowWindow(hWnd uintptr, nCmdShow uintptr) {
+	procShowWindow.Call(hWnd, nCmdShow)
 }
 
-func SystemParametersInfoW(action uintptr, size uintptr, animation unsafe.Pointer, a3 uintptr) uintptr {
-	r, _, _ := procSystemParametersInfoW.Call(action, size, uintptr(animation), a3)
+func SystemParametersInfoW(uiAction uintptr, uiParam uintptr, pvParam unsafe.Pointer, fWinIni uintptr) uintptr {
+	r, _, _ := procSystemParametersInfoW.Call(uiAction, uiParam, uintptr(pvParam), fWinIni)
 	return r
 }
 
-func ToUnicodeEx(vk uintptr, scan uintptr, state *byte, chars *uint16, a4 uintptr, keepKeyboardState uintptr, layout uintptr) uintptr {
-	r, _, _ := procToUnicodeEx.Call(vk, scan, uintptr(unsafe.Pointer(state)), uintptr(unsafe.Pointer(chars)), a4, keepKeyboardState, layout)
+func ToUnicodeEx(wVirtKey uintptr, wScanCode uintptr, lpKeyState *byte, pwszBuff *uint16, cchBuff uintptr, wFlags uintptr, dwhkl uintptr) uintptr {
+	r, _, _ := procToUnicodeEx.Call(wVirtKey, wScanCode, uintptr(unsafe.Pointer(lpKeyState)), uintptr(unsafe.Pointer(pwszBuff)), cchBuff, wFlags, dwhkl)
 	return r
 }
 
-func TrackMouseEvent(t unsafe.Pointer) {
-	procTrackMouseEvent.Call(uintptr(t))
+func TrackMouseEvent(lpEventTrack unsafe.Pointer) {
+	procTrackMouseEvent.Call(uintptr(lpEventTrack))
 }
 
-func TrackPopupMenuEx(menu uintptr, flags uintptr, x uintptr, y uintptr, hwnd uintptr, params uintptr) uintptr {
-	r, _, _ := procTrackPopupMenuEx.Call(menu, flags, x, y, hwnd, params)
+func TrackPopupMenuEx(hMenu uintptr, uFlags uintptr, x uintptr, y uintptr, hwnd uintptr, lptpm uintptr) uintptr {
+	r, _, _ := procTrackPopupMenuEx.Call(hMenu, uFlags, x, y, hwnd, lptpm)
 	return r
 }
 
-func TranslateMessage(m unsafe.Pointer) {
-	procTranslateMessage.Call(uintptr(m))
+func TranslateMessage(lpMsg unsafe.Pointer) {
+	procTranslateMessage.Call(uintptr(lpMsg))
 }
 
-func UnhookWinEvent(frontmostFront uintptr) {
-	procUnhookWinEvent.Call(frontmostFront)
+func UnhookWinEvent(hWinEventHook uintptr) {
+	procUnhookWinEvent.Call(hWinEventHook)
 }
 
-func UnhookWindowsHookEx(hook uintptr) {
-	procUnhookWindowsHookEx.Call(hook)
+func UnhookWindowsHookEx(hhk uintptr) {
+	procUnhookWindowsHookEx.Call(hhk)
 }
 
 func UnloadKeyboardLayout(hkl uintptr) {
 	procUnloadKeyboardLayout.Call(hkl)
 }
 
-func UnregisterClassW(name *uint16, instance uintptr) {
-	procUnregisterClassW.Call(uintptr(unsafe.Pointer(name)), instance)
+func UnregisterClassW(lpClassName *uint16, hInstance uintptr) {
+	procUnregisterClassW.Call(uintptr(unsafe.Pointer(lpClassName)), hInstance)
 }
 
-func UnregisterHotKey(hwnd uintptr, probe uintptr) {
-	procUnregisterHotKey.Call(hwnd, probe)
+func UnregisterHotKey(hWnd uintptr, id uintptr) {
+	procUnregisterHotKey.Call(hWnd, id)
 }
 
-func UnregisterPowerSettingNotification(batteryNotification uintptr) {
-	procUnregisterPowerSettingNotification.Call(batteryNotification)
+func UnregisterPowerSettingNotification(handle uintptr) {
+	procUnregisterPowerSettingNotification.Call(handle)
 }
 
-func UnregisterSuspendResumeNotification(suspendResumeNotification uintptr) {
-	ProcUnregisterSuspendResumeNotification.Call(suspendResumeNotification)
+func UnregisterSuspendResumeNotification(handle uintptr) {
+	ProcUnregisterSuspendResumeNotification.Call(handle)
 }
 
-func WindowFromPoint(pt Point) uintptr {
-	r, _, _ := procWindowFromPoint.Call(uintptr(pt.X), uintptr(pt.Y))
+func WindowFromPoint(point Point) uintptr {
+	r, _, _ := procWindowFromPoint.Call(uintptr(point.X), uintptr(point.Y))
 	return r
 }
 
-func KeybdEvent(vkEscape uintptr, scan uintptr, keyUp uintptr, a3 uintptr) {
-	procKeybdEvent.Call(vkEscape, scan, keyUp, a3)
+func KeybdEvent(bVk uintptr, bScan uintptr, dwFlags uintptr, dwExtraInfo uintptr) {
+	procKeybdEvent.Call(bVk, bScan, dwFlags, dwExtraInfo)
 }
 
-func MouseEvent(leftUp uintptr, a1 uintptr, a2 uintptr, data uintptr, a4 uintptr) {
-	procMouseEvent.Call(leftUp, a1, a2, data, a4)
+func MouseEvent(dwFlags uintptr, dx uintptr, dy uintptr, dwData uintptr, dwExtraInfo uintptr) {
+	procMouseEvent.Call(dwFlags, dx, dy, dwData, dwExtraInfo)
 }
 
 // 32-bit user32 has no GetWindowLongPtrW or SetWindowLongPtrW, which its
@@ -852,8 +852,8 @@ var (
 	procSetWindowLongW = ModUser32.NewProc("SetWindowLongW")
 )
 
-func EnumDisplayDevicesW(device *uint16, index uintptr, dd unsafe.Pointer, flags uintptr) uintptr {
-	r, _, _ := procEnumDisplayDevicesW.Call(uintptr(unsafe.Pointer(device)), index, uintptr(dd), flags)
+func EnumDisplayDevicesW(lpDevice *uint16, iDevNum uintptr, lpDisplayDevice unsafe.Pointer, dwFlags uintptr) uintptr {
+	r, _, _ := procEnumDisplayDevicesW.Call(uintptr(unsafe.Pointer(lpDevice)), iDevNum, uintptr(lpDisplayDevice), dwFlags)
 	return r
 }
 
@@ -867,12 +867,12 @@ func GetActiveWindow() uintptr {
 	return r
 }
 
-func GetRawInputDeviceList(list unsafe.Pointer, count *uint32, size uintptr) uintptr {
-	r, _, _ := procGetRawInputDeviceList.Call(uintptr(list), uintptr(unsafe.Pointer(count)), size)
+func GetRawInputDeviceList(pRawInputDeviceList unsafe.Pointer, puiNumDevices *uint32, cbSize uintptr) uintptr {
+	r, _, _ := procGetRawInputDeviceList.Call(uintptr(pRawInputDeviceList), uintptr(unsafe.Pointer(puiNumDevices)), cbSize)
 	return r
 }
 
-func GetRawInputDeviceInfoW(device uintptr, command uintptr, data unsafe.Pointer, size *uint32) uintptr {
-	r, _, _ := procGetRawInputDeviceInfoW.Call(device, command, uintptr(data), uintptr(unsafe.Pointer(size)))
+func GetRawInputDeviceInfoW(hDevice uintptr, uiCommand uintptr, pData unsafe.Pointer, pcbSize *uint32) uintptr {
+	r, _, _ := procGetRawInputDeviceInfoW.Call(hDevice, uiCommand, uintptr(pData), uintptr(unsafe.Pointer(pcbSize)))
 	return r
 }

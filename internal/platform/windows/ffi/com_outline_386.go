@@ -6,6 +6,6 @@ import (
 	"unsafe"
 )
 
-func FontFaceGetMetrics(self uintptr, fm unsafe.Pointer) {
-	comCall(self, 8, uintptr(fm))
+func FontFaceGetMetrics(self uintptr, fontFaceMetrics unsafe.Pointer) {
+	comCall(self, 8, uintptr(fontFaceMetrics))
 }

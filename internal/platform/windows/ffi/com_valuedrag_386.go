@@ -6,22 +6,22 @@ import (
 	"unsafe"
 )
 
-func DragSourceInitBitmap(self uintptr, sdi unsafe.Pointer, dataObj unsafe.Pointer) uintptr {
-	return comCall(self, 3, uintptr(sdi), uintptr(dataObj))
+func DragSourceInitBitmap(self uintptr, pshdi unsafe.Pointer, pDataObject unsafe.Pointer) uintptr {
+	return comCall(self, 3, uintptr(pshdi), uintptr(pDataObject))
 }
 
-func DropTargetHelperDrop(self uintptr, data uintptr, screenAt unsafe.Pointer, eff uintptr) {
-	comCall(self, 6, data, uintptr(screenAt), eff)
+func DropTargetHelperDrop(self uintptr, pDataObject uintptr, ppt unsafe.Pointer, dwEffect uintptr) {
+	comCall(self, 6, pDataObject, uintptr(ppt), dwEffect)
 }
 
-func DropTargetHelperEnter(self uintptr, hwnd uintptr, data uintptr, screenAt unsafe.Pointer, eff uintptr) {
-	comCall(self, 3, hwnd, data, uintptr(screenAt), eff)
+func DropTargetHelperEnter(self uintptr, hwndTarget uintptr, pDataObject uintptr, ppt unsafe.Pointer, dwEffect uintptr) {
+	comCall(self, 3, hwndTarget, pDataObject, uintptr(ppt), dwEffect)
 }
 
 func DropTargetHelperLeave(self uintptr) {
 	comCall(self, 4)
 }
 
-func DropTargetHelperOver(self uintptr, screenAt unsafe.Pointer, eff uintptr) {
-	comCall(self, 5, uintptr(screenAt), eff)
+func DropTargetHelperOver(self uintptr, ppt unsafe.Pointer, dwEffect uintptr) {
+	comCall(self, 5, uintptr(ppt), dwEffect)
 }

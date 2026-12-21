@@ -11,19 +11,19 @@ import (
 //c0:c
 type mfplatCalls interface {
 	//c0:fn ProcMFCreateAttributes.Addr()
-	MFCreateAttributes(attributes unsafe.Pointer, a1 uintptr) uintptr
+	MFCreateAttributes(ppMFAttributes unsafe.Pointer, cInitialSize uintptr) uintptr
 	//c0:fn procMFCreateDXGIDeviceManager.Addr()
-	MFCreateDXGIDeviceManager(mfManagerToken *uint32, mfManager unsafe.Pointer) uintptr
+	MFCreateDXGIDeviceManager(resetToken *uint32, ppDeviceManager unsafe.Pointer) uintptr
 	//c0:fn ProcMFCreateMFByteStreamOnStream.Addr()
-	MFCreateMFByteStreamOnStream(stream uintptr, bytes unsafe.Pointer) uintptr
+	MFCreateMFByteStreamOnStream(pStream uintptr, ppByteStream unsafe.Pointer) uintptr
 	//c0:fn ProcMFCreateMediaType.Addr()
-	MFCreateMediaType(mt unsafe.Pointer) uintptr
+	MFCreateMediaType(ppMFType unsafe.Pointer) uintptr
 	//c0:fn procMFCreateMemoryBuffer.Addr()
-	MFCreateMemoryBuffer(size uintptr, buffer unsafe.Pointer) uintptr
+	MFCreateMemoryBuffer(cbMaxLength uintptr, ppBuffer unsafe.Pointer) uintptr
 	//c0:fn procMFCreateSample.Addr()
-	MFCreateSample(sample unsafe.Pointer) uintptr
+	MFCreateSample(ppIMFSample unsafe.Pointer) uintptr
 	//c0:fn ProcMFStartup.Addr()
-	MFStartup(mfVersion uintptr, mfStartupFull uintptr) uintptr
+	MFStartup(version uintptr, dwFlags uintptr) uintptr
 	//c0:fn procMFShutdown.Addr()
 	MFShutdown() uintptr
 }

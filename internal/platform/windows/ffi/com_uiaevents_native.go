@@ -11,17 +11,17 @@ import (
 //c0:com
 type uiaeventsNativeMethods interface {
 	//c0:slot 68
-	UIAAddNotificationEventHandler(self uintptr, root uintptr, treeScopeSubtree uintptr, a2 uintptr, handler unsafe.Pointer) uintptr
+	UIAAddNotificationEventHandler(self uintptr, element uintptr, scope uintptr, cacheRequest uintptr, handler unsafe.Pointer) uintptr
 	//c0:slot 34
-	UIAAddPropertyChangedEventHandlerNativeArr(self uintptr, root uintptr, treeScopeSubtree uintptr, a2 uintptr, handler unsafe.Pointer, properties *int32, a5 uintptr) uintptr
+	UIAAddPropertyChangedEventHandlerNativeArr(self uintptr, element uintptr, scope uintptr, cacheRequest uintptr, handler unsafe.Pointer, propertyArray *int32, propertyCount uintptr) uintptr
 	//c0:slot 21
-	UIACreateTrueCondition(self uintptr, condition unsafe.Pointer) uintptr
+	UIACreateTrueCondition(self uintptr, newCondition unsafe.Pointer) uintptr
 	//c0:slot 6
-	UIAElementFindAll(self uintptr, treeScopeDescendants uintptr, condition uintptr, all unsafe.Pointer) uintptr
+	UIAElementFindAll(self uintptr, scope uintptr, condition uintptr, found unsafe.Pointer) uintptr
 	//c0:slot 6
-	UIAElementFromHandle(self uintptr, hwnd uintptr, root unsafe.Pointer) uintptr
+	UIAElementFromHandle(self uintptr, hwnd uintptr, element unsafe.Pointer) uintptr
 	//c0:slot 5
-	UIAGetRootElement(self uintptr, target unsafe.Pointer) uintptr
+	UIAGetRootElement(self uintptr, root unsafe.Pointer) uintptr
 	//c0:slot 41
 	UIARemoveAllEventHandlers(self uintptr)
 }

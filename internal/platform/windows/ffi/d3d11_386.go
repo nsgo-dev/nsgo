@@ -6,12 +6,12 @@ import (
 	"unsafe"
 )
 
-func CreateDirect3D11DeviceFromDXGIDevice(dxgi uintptr, winrt unsafe.Pointer) uintptr {
-	r, _, _ := ProcCreateDirect3D11DeviceFromDXGIDevice.Call(dxgi, uintptr(winrt))
+func CreateDirect3D11DeviceFromDXGIDevice(dxgiDevice uintptr, graphicsDevice unsafe.Pointer) uintptr {
+	r, _, _ := ProcCreateDirect3D11DeviceFromDXGIDevice.Call(dxgiDevice, uintptr(graphicsDevice))
 	return r
 }
 
-func D3D11CreateDevice(a0 uintptr, driver uintptr, a2 uintptr, flags uintptr, a4 uintptr, a5 uintptr, d3dSDKVersion uintptr, device unsafe.Pointer, a8 uintptr, a9 uintptr) uintptr {
-	r, _, _ := procD3D11CreateDevice.Call(a0, driver, a2, flags, a4, a5, d3dSDKVersion, uintptr(device), a8, a9)
+func D3D11CreateDevice(pAdapter uintptr, driverType uintptr, software uintptr, flags uintptr, pFeatureLevels uintptr, featureLevels uintptr, sDKVersion uintptr, ppDevice unsafe.Pointer, pFeatureLevel uintptr, ppImmediateContext uintptr) uintptr {
+	r, _, _ := procD3D11CreateDevice.Call(pAdapter, driverType, software, flags, pFeatureLevels, featureLevels, sDKVersion, uintptr(ppDevice), pFeatureLevel, ppImmediateContext)
 	return r
 }

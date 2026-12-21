@@ -11,13 +11,13 @@ import (
 //c0:com
 type hdrMethods interface {
 	//c0:slot 7
-	DXGIAdapterEnumOutputs(self uintptr, oi uintptr, output unsafe.Pointer) uintptr
+	DXGIAdapterEnumOutputs(self uintptr, output uintptr, ppOutput unsafe.Pointer) uintptr
 	//c0:slot 12
-	DXGIFactory1EnumAdapters1(self uintptr, ai uintptr, adapter unsafe.Pointer) uintptr
+	DXGIFactory1EnumAdapters1(self uintptr, adapter uintptr, ppAdapter unsafe.Pointer) uintptr
 	//c0:slot 27
-	DXGIOutput6GetDesc1(self uintptr, desc unsafe.Pointer) uintptr
+	DXGIOutput6GetDesc1(self uintptr, pDesc unsafe.Pointer) uintptr
 	//c0:slot 37
-	Swap3CheckColorSpaceSupport(self uintptr, dxgiCS uintptr, support *uint32) uintptr
+	Swap3CheckColorSpaceSupport(self uintptr, colorSpace uintptr, pColorSpaceSupport *uint32) uintptr
 	//c0:slot 38
-	Swap3SetColorSpace1(self uintptr, dxgiCS uintptr) uintptr
+	Swap3SetColorSpace1(self uintptr, colorSpace uintptr) uintptr
 }

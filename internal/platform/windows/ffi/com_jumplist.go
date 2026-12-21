@@ -13,27 +13,27 @@ type jumplistMethods interface {
 	//c0:slot 5
 	ApplicationDestinationsRemoveAll(self uintptr)
 	//c0:slot 3
-	ApplicationDestinationsSetAppID(self uintptr, a0 *uint16) uintptr
+	ApplicationDestinationsSetAppID(self uintptr, pszAppID *uint16) uintptr
 	//c0:slot 11
 	DestinationListAbortList(self uintptr)
 	//c0:slot 7
-	DestinationListAddUserTasks(self uintptr, collection uintptr) uintptr
+	DestinationListAddUserTasks(self uintptr, poa uintptr) uintptr
 	//c0:slot 6
-	DestinationListAppendKnownCategory(self uintptr, knownCategoryRecent uintptr)
+	DestinationListAppendKnownCategory(self uintptr, category uintptr)
 	//c0:slot 4
-	DestinationListBeginList(self uintptr, slots *uint32, iidObjectArray unsafe.Pointer, removed unsafe.Pointer) uintptr
+	DestinationListBeginList(self uintptr, pcMinSlots *uint32, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr
 	//c0:slot 8
 	DestinationListCommitList(self uintptr) uintptr
 	//c0:slot 10
-	DestinationListDeleteList(self uintptr, appID *uint16)
+	DestinationListDeleteList(self uintptr, pszAppID *uint16)
 	//c0:slot 3
-	DestinationListSetAppID(self uintptr, appID *uint16) uintptr
+	DestinationListSetAppID(self uintptr, pszAppID *uint16) uintptr
 	//c0:slot 5
-	ObjectCollectionAddObject(self uintptr, link uintptr)
+	ObjectCollectionAddObject(self uintptr, punk uintptr)
 	//c0:slot 11
-	ShellLinkSetArguments(self uintptr, args *uint16) uintptr
+	ShellLinkSetArguments(self uintptr, pszArgs *uint16) uintptr
 	//c0:slot 17
-	ShellLinkSetIconLocation(self uintptr, path *uint16, a1 uintptr) uintptr
+	ShellLinkSetIconLocation(self uintptr, pszIconPath *uint16, iIcon uintptr) uintptr
 	//c0:slot 20
-	ShellLinkSetPath(self uintptr, path *uint16) uintptr
+	ShellLinkSetPath(self uintptr, pszFile *uint16) uintptr
 }

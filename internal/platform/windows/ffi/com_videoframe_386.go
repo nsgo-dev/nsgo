@@ -6,34 +6,34 @@ import (
 	"unsafe"
 )
 
-func MF2DBufferLock(self uintptr, scan0 *unsafe.Pointer, pitch *int32) uintptr {
-	return comCall(self, 3, uintptr(unsafe.Pointer(scan0)), uintptr(unsafe.Pointer(pitch)))
+func MF2DBufferLock(self uintptr, ppbScanline0 *unsafe.Pointer, plPitch *int32) uintptr {
+	return comCall(self, 3, uintptr(unsafe.Pointer(ppbScanline0)), uintptr(unsafe.Pointer(plPitch)))
 }
 
 func MF2DBufferUnlock(self uintptr) {
 	comCall(self, 4)
 }
 
-func MFGetBlob(self uintptr, mfMinimumDisplayAperture unsafe.Pointer, area unsafe.Pointer, a2 uintptr, areaSize *uint32) uintptr {
-	return comCall(self, 15, uintptr(mfMinimumDisplayAperture), uintptr(area), a2, uintptr(unsafe.Pointer(areaSize)))
+func MFGetBlob(self uintptr, guidKey unsafe.Pointer, pBuf unsafe.Pointer, cbBufSize uintptr, pcbBlobSize *uint32) uintptr {
+	return comCall(self, 15, uintptr(guidKey), uintptr(pBuf), cbBufSize, uintptr(unsafe.Pointer(pcbBlobSize)))
 }
 
-func MFGetUINT64(self uintptr, mfFrameSize unsafe.Pointer, size *uint64) uintptr {
-	return comCall(self, 8, uintptr(mfFrameSize), uintptr(unsafe.Pointer(size)))
+func MFGetUINT64(self uintptr, guidKey unsafe.Pointer, punValue *uint64) uintptr {
+	return comCall(self, 8, uintptr(guidKey), uintptr(unsafe.Pointer(punValue)))
 }
 
-func MFReaderNativeType(self uintptr, mfFirstVideoStream uintptr, a1 uintptr, native unsafe.Pointer) uintptr {
-	return comCall(self, 5, mfFirstVideoStream, a1, uintptr(native))
+func MFReaderNativeType(self uintptr, dwStreamIndex uintptr, dwMediaTypeIndex uintptr, ppMediaType unsafe.Pointer) uintptr {
+	return comCall(self, 5, dwStreamIndex, dwMediaTypeIndex, uintptr(ppMediaType))
 }
 
-func MFReaderPresentationAttr(self uintptr, mfMediaSource uintptr, mfPresentationDuration unsafe.Pointer, length unsafe.Pointer) uintptr {
-	return comCall(self, 12, mfMediaSource, uintptr(mfPresentationDuration), uintptr(length))
+func MFReaderPresentationAttr(self uintptr, dwStreamIndex uintptr, guidAttribute unsafe.Pointer, pvarAttribute unsafe.Pointer) uintptr {
+	return comCall(self, 12, dwStreamIndex, uintptr(guidAttribute), uintptr(pvarAttribute))
 }
 
-func MFReaderSetPosition(self uintptr, a0 unsafe.Pointer, position unsafe.Pointer) {
-	comCall(self, 8, uintptr(a0), uintptr(position))
+func MFReaderSetPosition(self uintptr, guidTimeFormat unsafe.Pointer, varPosition unsafe.Pointer) {
+	comCall(self, 8, uintptr(guidTimeFormat), uintptr(varPosition))
 }
 
-func MFSetUINT32(self uintptr, mfReaderVideoProcessing unsafe.Pointer, a1 uintptr) {
-	comCall(self, 21, uintptr(mfReaderVideoProcessing), a1)
+func MFSetUINT32(self uintptr, guidKey unsafe.Pointer, unValue uintptr) {
+	comCall(self, 21, uintptr(guidKey), unValue)
 }

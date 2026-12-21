@@ -6,6 +6,6 @@ import (
 	"unsafe"
 )
 
-func DXGIResource1CreateSharedHandle(self uintptr, a0 uintptr, a1 uintptr, a2 uintptr, handle *uintptr) uintptr {
-	return comCall(self, 13, a0, a1, a2, uintptr(unsafe.Pointer(handle)))
+func DXGIResource1CreateSharedHandle(self uintptr, pAttributes uintptr, dwAccess uintptr, lpName uintptr, pHandle *uintptr) uintptr {
+	return comCall(self, 13, pAttributes, dwAccess, lpName, uintptr(unsafe.Pointer(pHandle)))
 }

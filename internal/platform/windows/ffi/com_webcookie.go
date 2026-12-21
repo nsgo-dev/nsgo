@@ -13,31 +13,31 @@ type webcookieMethods interface {
 	//c0:slot 8
 	CookieGetExpires(self uintptr, expires *float64) uintptr
 	//c0:slot 12
-	CookieGetSameSite(self uintptr, policy *int32) uintptr
+	CookieGetSameSite(self uintptr, sameSite *int32) uintptr
 	//c0:slot 3
-	CookieListGetCount(self uintptr, count *uint32) uintptr
+	CookieListGetCount(self uintptr, value *uint32) uintptr
 	//c0:slot 4
-	CookieListGetValueAtIndex(self uintptr, i uintptr, c unsafe.Pointer) uintptr
+	CookieListGetValueAtIndex(self uintptr, index uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 6
 	CookieManagerAddOrUpdateCookie(self uintptr, cookie uintptr) uintptr
 	//c0:slot 3
-	CookieManagerCreateCookie(self uintptr, a0 *uint16, a1 *uint16, a2 *uint16, a3 *uint16, cookie unsafe.Pointer) uintptr
+	CookieManagerCreateCookie(self uintptr, name *uint16, value *uint16, domain *uint16, path *uint16, cookie unsafe.Pointer) uintptr
 	//c0:slot 9
-	CookieManagerDeleteByKey(self uintptr, a0 *uint16, a1 *uint16, a2 *uint16) uintptr
+	CookieManagerDeleteByKey(self uintptr, name *uint16, domain *uint16, path *uint16) uintptr
 	//c0:slot 5
-	CookieManagerGetCookies(self uintptr, a0 *uint16, h uintptr) uintptr
+	CookieManagerGetCookies(self uintptr, uri *uint16, handler uintptr) uintptr
 	//c0:slot 9
-	CookiePutExpires(self uintptr, a0 float64) uintptr
+	CookiePutExpires(self uintptr, expires float64) uintptr
 	//c0:slot 11
-	CookiePutIsHttpOnly(self uintptr, a0 uintptr) uintptr
+	CookiePutIsHttpOnly(self uintptr, isHttpOnly uintptr) uintptr
 	//c0:slot 15
-	CookiePutIsSecure(self uintptr, a0 uintptr) uintptr
+	CookiePutIsSecure(self uintptr, isSecure uintptr) uintptr
 	//c0:slot 13
-	CookiePutSameSite(self uintptr, policy uintptr) uintptr
+	CookiePutSameSite(self uintptr, sameSite uintptr) uintptr
 	//c0:slot 12
-	ProfileClearBrowsingDataAll(self uintptr, h uintptr) uintptr
+	ProfileClearBrowsingDataAll(self uintptr, handler uintptr) uintptr
 	//c0:slot 105
-	Web13GetProfile(self uintptr, profile unsafe.Pointer) uintptr
+	Web13GetProfile(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 66
-	Web2GetCookieManager(self uintptr, manager unsafe.Pointer) uintptr
+	Web2GetCookieManager(self uintptr, cookieManager unsafe.Pointer) uintptr
 }

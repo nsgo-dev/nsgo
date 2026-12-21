@@ -7,34 +7,34 @@ import (
 	"unsafe"
 )
 
-func BitmapCopyFromBitmap(self uintptr, a0 uintptr, target uintptr, r unsafe.Pointer) uintptr {
-	return comCall(self, 8, a0, target, uintptr(r))
+func BitmapCopyFromBitmap(self uintptr, destPoint uintptr, bitmap uintptr, srcRect unsafe.Pointer) uintptr {
+	return comCall(self, 8, destPoint, bitmap, uintptr(srcRect))
 }
 
-func BitmapCopyFromMemory(self uintptr, a0 uintptr, pix *byte, a2 uintptr) uintptr {
-	return comCall(self, 10, a0, uintptr(unsafe.Pointer(pix)), a2)
+func BitmapCopyFromMemory(self uintptr, dstRect uintptr, srcData *byte, pitch uintptr) uintptr {
+	return comCall(self, 10, dstRect, uintptr(unsafe.Pointer(srcData)), pitch)
 }
 
-func DCGetImageLocalBounds(self uintptr, list uintptr, bounds unsafe.Pointer) {
-	comCall(self, 70, list, uintptr(bounds))
+func DCGetImageLocalBounds(self uintptr, image uintptr, localBounds unsafe.Pointer) {
+	comCall(self, 70, image, uintptr(localBounds))
 }
 
-func DCSetPrimitiveBlend(self uintptr, d2dBlendCopy uintptr) {
-	comCall(self, 78, d2dBlendCopy)
+func DCSetPrimitiveBlend(self uintptr, primitiveBlend uintptr) {
+	comCall(self, 78, primitiveBlend)
 }
 
-func FontFaceGlyphOutline(self uintptr, emSize float32, indices uintptr, advances uintptr, offsets uintptr, count uintptr, sideways uintptr, a6 uintptr, sink uintptr) {
-	comCall(self, 14, uintptr(math.Float32bits(emSize)), indices, advances, offsets, count, sideways, a6, sink)
+func FontFaceGlyphOutline(self uintptr, emSize float32, glyphIndices uintptr, glyphAdvances uintptr, glyphOffsets uintptr, glyphCount uintptr, isSideways uintptr, isRightToLeft uintptr, geometrySink uintptr) {
+	comCall(self, 14, uintptr(math.Float32bits(emSize)), glyphIndices, glyphAdvances, glyphOffsets, glyphCount, isSideways, isRightToLeft, geometrySink)
 }
 
-func LayoutDraw(self uintptr, ctx unsafe.Pointer, textRendererObj unsafe.Pointer, x float32, shift float32) {
-	comCall(self, 58, uintptr(ctx), uintptr(textRendererObj), uintptr(math.Float32bits(x)), uintptr(math.Float32bits(shift)))
+func LayoutDraw(self uintptr, clientDrawingContext unsafe.Pointer, renderer unsafe.Pointer, originX float32, originY float32) {
+	comCall(self, 58, uintptr(clientDrawingContext), uintptr(renderer), uintptr(math.Float32bits(originX)), uintptr(math.Float32bits(originY)))
 }
 
-func RTCreateBitmapBrush(self uintptr, bmp uintptr, bitmapProps unsafe.Pointer, brushProps unsafe.Pointer, b unsafe.Pointer) {
-	comCall(self, 7, bmp, uintptr(bitmapProps), uintptr(brushProps), uintptr(b))
+func RTCreateBitmapBrush(self uintptr, bitmap uintptr, bitmapBrushProperties unsafe.Pointer, brushProperties unsafe.Pointer, bitmapBrush unsafe.Pointer) {
+	comCall(self, 7, bitmap, uintptr(bitmapBrushProperties), uintptr(brushProperties), uintptr(bitmapBrush))
 }
 
-func RTFlush(self uintptr, a0 uintptr, a1 uintptr) {
-	comCall(self, 42, a0, a1)
+func RTFlush(self uintptr, tag1 uintptr, tag2 uintptr) {
+	comCall(self, 42, tag1, tag2)
 }

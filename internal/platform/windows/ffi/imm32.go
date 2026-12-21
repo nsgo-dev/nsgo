@@ -11,29 +11,29 @@ import (
 //c0:c
 type imm32Calls interface {
 	//c0:fn procImmAssociateContextEx.Addr()
-	ImmAssociateContextEx(hwnd uintptr, a1 uintptr, flags uintptr)
+	ImmAssociateContextEx(param0 uintptr, param1 uintptr, param2 uintptr)
 	//c0:fn procImmGetCompositionStringW.Addr()
-	ImmGetCompositionStringW(himc uintptr, which uintptr, buf *byte, a3 uintptr) uintptr
+	ImmGetCompositionStringW(param0 uintptr, param1 uintptr, lpBuf *byte, dwBufLen uintptr) uintptr
 	//c0:fn procImmGetCandidateWindow.Addr()
-	ImmGetCandidateWindow(himc uintptr, index uintptr, cand unsafe.Pointer) uintptr
+	ImmGetCandidateWindow(param0 uintptr, param1 uintptr, lpCandidate unsafe.Pointer) uintptr
 	//c0:fn procImmGetCompositionWindow.Addr()
-	ImmGetCompositionWindow(himc uintptr, comp unsafe.Pointer) uintptr
+	ImmGetCompositionWindow(param0 uintptr, lpCompForm unsafe.Pointer) uintptr
 	//c0:fn procImmGetContext.Addr()
-	ImmGetContext(hwnd uintptr) uintptr
+	ImmGetContext(param0 uintptr) uintptr
 	//c0:fn procImmGetOpenStatus.Addr()
-	ImmGetOpenStatus(himc uintptr) uintptr
+	ImmGetOpenStatus(param0 uintptr) uintptr
 	//c0:fn procImmIsIME.Addr()
-	ImmIsIME(hkl uintptr) uintptr
+	ImmIsIME(param0 uintptr) uintptr
 	//c0:fn procImmNotifyIME.Addr()
-	ImmNotifyIME(himc uintptr, niCompositionStr uintptr, action uintptr, a3 uintptr)
+	ImmNotifyIME(param0 uintptr, dwAction uintptr, dwIndex uintptr, dwValue uintptr)
 	//c0:fn procImmReleaseContext.Addr()
-	ImmReleaseContext(hwnd uintptr, himc uintptr)
+	ImmReleaseContext(param0 uintptr, param1 uintptr)
 	//c0:fn procImmSetCandidateWindow.Addr()
-	ImmSetCandidateWindow(himc uintptr, cand unsafe.Pointer)
+	ImmSetCandidateWindow(param0 uintptr, lpCandidate unsafe.Pointer)
 	//c0:fn procImmSetCompositionStringW.Addr()
-	ImmSetCompositionStringW(himc uintptr, index uintptr, comp unsafe.Pointer, compLen uintptr, read unsafe.Pointer, readLen uintptr) uintptr
+	ImmSetCompositionStringW(param0 uintptr, dwIndex uintptr, lpComp unsafe.Pointer, dwCompLen uintptr, lpRead unsafe.Pointer, dwReadLen uintptr) uintptr
 	//c0:fn procImmSetCompositionWindow.Addr()
-	ImmSetCompositionWindow(himc uintptr, comp unsafe.Pointer)
+	ImmSetCompositionWindow(param0 uintptr, lpCompForm unsafe.Pointer)
 	//c0:fn procImmSetOpenStatus.Addr()
-	ImmSetOpenStatus(himc uintptr, open uintptr) uintptr
+	ImmSetOpenStatus(param0 uintptr, param1 uintptr) uintptr
 }

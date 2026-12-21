@@ -6,18 +6,18 @@ import (
 	"unsafe"
 )
 
-func WICDecoderFrameCount(self uintptr, frames *uint32) uintptr {
-	return comCall(self, 12, uintptr(unsafe.Pointer(frames)))
+func WICDecoderFrameCount(self uintptr, pCount *uint32) uintptr {
+	return comCall(self, 12, uintptr(unsafe.Pointer(pCount)))
 }
 
-func WICDecoderMetadata(self uintptr, metadata unsafe.Pointer) uintptr {
-	return comCall(self, 8, uintptr(metadata))
+func WICDecoderMetadata(self uintptr, ppIMetadataQueryReader unsafe.Pointer) uintptr {
+	return comCall(self, 8, uintptr(ppIMetadataQueryReader))
 }
 
-func WICFrameMetadata(self uintptr, metadata unsafe.Pointer) uintptr {
-	return comCall(self, 8, uintptr(metadata))
+func WICFrameMetadata(self uintptr, ppIMetadataQueryReader unsafe.Pointer) uintptr {
+	return comCall(self, 8, uintptr(ppIMetadataQueryReader))
 }
 
-func WICMetadataByName(self uintptr, a0 *uint16, value unsafe.Pointer) uintptr {
-	return comCall(self, 5, uintptr(unsafe.Pointer(a0)), uintptr(value))
+func WICMetadataByName(self uintptr, wzName *uint16, pvarValue unsafe.Pointer) uintptr {
+	return comCall(self, 5, uintptr(unsafe.Pointer(wzName)), uintptr(pvarValue))
 }

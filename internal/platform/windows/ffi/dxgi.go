@@ -11,5 +11,5 @@ import (
 //c0:c
 type dxgiCalls interface {
 	//c0:fn ProcCreateDXGIFactory1.Addr()
-	CreateDXGIFactory1(iidIDXGIFactory1 unsafe.Pointer, factory unsafe.Pointer) uintptr
+	CreateDXGIFactory1(riid unsafe.Pointer, ppFactory unsafe.Pointer) uintptr
 }

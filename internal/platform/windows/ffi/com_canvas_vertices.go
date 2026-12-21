@@ -11,7 +11,7 @@ import (
 //c0:com noreenter
 type canvasVerticesDrawing interface {
 	//c0:slot 14
-	BitmapMap(self uintptr, d2dMapRead uintptr, mapped unsafe.Pointer) uintptr
+	BitmapMap(self uintptr, options uintptr, mappedRect unsafe.Pointer) uintptr
 	//c0:slot 15
 	BitmapUnmap(self uintptr)
 }

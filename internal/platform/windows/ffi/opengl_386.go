@@ -36,8 +36,8 @@ func GLBindFramebuffer(fn uintptr, target uintptr, id uintptr) {
 	syscall.SyscallN(fn, target, id)
 }
 
-func GLBindImageTexture(fn uintptr, unit uintptr, texture uintptr, level uintptr, a3 uintptr, layer uintptr, access uintptr, format uintptr) {
-	syscall.SyscallN(fn, unit, texture, level, a3, layer, access, format)
+func GLBindImageTexture(fn uintptr, unit uintptr, texture uintptr, level uintptr, layered uintptr, layer uintptr, access uintptr, format uintptr) {
+	syscall.SyscallN(fn, unit, texture, level, layered, layer, access, format)
 }
 
 func GLBindRenderbuffer(fn uintptr, target uintptr, id uintptr) {
@@ -72,12 +72,12 @@ func GLBlitFramebuffer(fn uintptr, srcX0 uintptr, srcY0 uintptr, srcX1 uintptr, 
 	syscall.SyscallN(fn, srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter)
 }
 
-func GLBufferData(fn uintptr, target uintptr, size uintptr, a2 uintptr, usage uintptr) {
-	syscall.SyscallN(fn, target, size, a2, usage)
+func GLBufferData(fn uintptr, target uintptr, size uintptr, data uintptr, usage uintptr) {
+	syscall.SyscallN(fn, target, size, data, usage)
 }
 
-func GLBufferSubData(fn uintptr, target uintptr, offset uintptr, a2 uintptr, a3 uintptr) {
-	syscall.SyscallN(fn, target, offset, a2, a3)
+func GLBufferSubData(fn uintptr, target uintptr, offset uintptr, size uintptr, data uintptr) {
+	syscall.SyscallN(fn, target, offset, size, data)
 }
 
 func GLCheckFramebufferStatus(fn uintptr, target uintptr) uintptr {
@@ -101,28 +101,28 @@ func GLClearStencil(fn uintptr, s uintptr) {
 	syscall.SyscallN(fn, s)
 }
 
-func GLColorMask(fn uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) {
-	syscall.SyscallN(fn, a0, a1, a2, a3)
+func GLColorMask(fn uintptr, red uintptr, green uintptr, blue uintptr, alpha uintptr) {
+	syscall.SyscallN(fn, red, green, blue, alpha)
 }
 
 func GLCompileShader(fn uintptr, shader uintptr) {
 	syscall.SyscallN(fn, shader)
 }
 
-func GLCompressedTexImage2D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, border uintptr, imageSize uintptr, a7 uintptr) {
-	syscall.SyscallN(fn, target, level, internalFormat, width, height, border, imageSize, a7)
+func GLCompressedTexImage2D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, border uintptr, imageSize uintptr, data uintptr) {
+	syscall.SyscallN(fn, target, level, internalFormat, width, height, border, imageSize, data)
 }
 
-func GLCompressedTexImage3D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, depth uintptr, border uintptr, imageSize uintptr, a8 uintptr) {
-	syscall.SyscallN(fn, target, level, internalFormat, width, height, depth, border, imageSize, a8)
+func GLCompressedTexImage3D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, depth uintptr, border uintptr, imageSize uintptr, data uintptr) {
+	syscall.SyscallN(fn, target, level, internalFormat, width, height, depth, border, imageSize, data)
 }
 
-func GLCompressedTexSubImage2D(fn uintptr, target uintptr, level uintptr, x uintptr, y uintptr, width uintptr, height uintptr, format uintptr, imageSize uintptr, a8 uintptr) {
-	syscall.SyscallN(fn, target, level, x, y, width, height, format, imageSize, a8)
+func GLCompressedTexSubImage2D(fn uintptr, target uintptr, level uintptr, x uintptr, y uintptr, width uintptr, height uintptr, format uintptr, imageSize uintptr, data uintptr) {
+	syscall.SyscallN(fn, target, level, x, y, width, height, format, imageSize, data)
 }
 
-func GLCompressedTexSubImage3D(fn uintptr, target uintptr, level uintptr, x uintptr, y uintptr, z uintptr, width uintptr, height uintptr, depth uintptr, format uintptr, imageSize uintptr, a10 uintptr) {
-	syscall.SyscallN(fn, target, level, x, y, z, width, height, depth, format, imageSize, a10)
+func GLCompressedTexSubImage3D(fn uintptr, target uintptr, level uintptr, x uintptr, y uintptr, z uintptr, width uintptr, height uintptr, depth uintptr, format uintptr, imageSize uintptr, data uintptr) {
+	syscall.SyscallN(fn, target, level, x, y, z, width, height, depth, format, imageSize, data)
 }
 
 func GLCopyBufferSubData(fn uintptr, readTarget uintptr, writeTarget uintptr, readOffset uintptr, writeOffset uintptr, size uintptr) {
@@ -143,56 +143,56 @@ func GLCullFace(fn uintptr, mode uintptr) {
 	syscall.SyscallN(fn, mode)
 }
 
-func GLDeleteBuffers(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteBuffers(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
-func GLDeleteFramebuffers(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteFramebuffers(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
 func GLDeleteProgram(fn uintptr, prog uintptr) {
 	syscall.SyscallN(fn, prog)
 }
 
-func GLDeleteQueries(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteQueries(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
-func GLDeleteRenderbuffers(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteRenderbuffers(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
-func GLDeleteSamplers(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteSamplers(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
 func GLDeleteShader(fn uintptr, shader uintptr) {
 	syscall.SyscallN(fn, shader)
 }
 
-func GLDeleteTextures(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteTextures(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
-func GLDeleteVertexArrays(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteVertexArrays(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
 func GLDepthFunc(fn uintptr, function uintptr) {
 	syscall.SyscallN(fn, function)
 }
 
-func GLDepthMask(fn uintptr, a0 uintptr) {
-	syscall.SyscallN(fn, a0)
+func GLDepthMask(fn uintptr, flag uintptr) {
+	syscall.SyscallN(fn, flag)
 }
 
 func GLDepthRangef(fn uintptr, near float32, far float32) {
 	syscall.SyscallN(fn, uintptr(math.Float32bits(near)), uintptr(math.Float32bits(far)))
 }
 
-func GLDisable(fn uintptr, a0 uintptr) {
-	syscall.SyscallN(fn, a0)
+func GLDisable(fn uintptr, capability uintptr) {
+	syscall.SyscallN(fn, capability)
 }
 
 func GLDisableVertexAttribArray(fn uintptr, index uintptr) {
@@ -219,8 +219,8 @@ func GLDrawArraysInstanced(fn uintptr, mode uintptr, first uintptr, count uintpt
 	syscall.SyscallN(fn, mode, first, count, instanceCount)
 }
 
-func GLDrawBuffers(fn uintptr, a0 uintptr, bufs *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(bufs)))
+func GLDrawBuffers(fn uintptr, n uintptr, bufs *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(bufs)))
 }
 
 func GLDrawElements(fn uintptr, mode uintptr, count uintptr, typ uintptr, offset uintptr) {
@@ -243,8 +243,8 @@ func GLDrawElementsInstancedBaseVert(fn uintptr, mode uintptr, count uintptr, ty
 	syscall.SyscallN(fn, mode, count, typ, offset, instanceCount, baseVertex)
 }
 
-func GLEnable(fn uintptr, a0 uintptr) {
-	syscall.SyscallN(fn, a0)
+func GLEnable(fn uintptr, capability uintptr) {
+	syscall.SyscallN(fn, capability)
 }
 
 func GLEnableVertexAttribArray(fn uintptr, index uintptr) {
@@ -275,32 +275,32 @@ func GLFrontFace(fn uintptr, mode uintptr) {
 	syscall.SyscallN(fn, mode)
 }
 
-func GLGenBuffers(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenBuffers(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
-func GLGenFramebuffers(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenFramebuffers(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
-func GLGenQueries(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenQueries(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
-func GLGenRenderbuffers(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenRenderbuffers(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
-func GLGenSamplers(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenSamplers(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
-func GLGenTextures(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenTextures(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
-func GLGenVertexArrays(fn uintptr, a0 uintptr, id *uint32) {
-	syscall.SyscallN(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenVertexArrays(fn uintptr, n uintptr, id *uint32) {
+	syscall.SyscallN(fn, n, uintptr(unsafe.Pointer(id)))
 }
 
 func GLGetError(fn uintptr) uintptr {
@@ -393,8 +393,8 @@ func GLPolygonOffset(fn uintptr, factor float32, units float32) {
 	syscall.SyscallN(fn, uintptr(math.Float32bits(factor)), uintptr(math.Float32bits(units)))
 }
 
-func GLProgramBinary(fn uintptr, prog uintptr, binaryFormat uintptr, data *byte, a3 uintptr) {
-	syscall.SyscallN(fn, prog, binaryFormat, uintptr(unsafe.Pointer(data)), a3)
+func GLProgramBinary(fn uintptr, prog uintptr, binaryFormat uintptr, data *byte, length uintptr) {
+	syscall.SyscallN(fn, prog, binaryFormat, uintptr(unsafe.Pointer(data)), length)
 }
 
 func GLProgramParameteri(fn uintptr, prog uintptr, gLProgramBinaryRetrievableHint uintptr, gLTrue uintptr) {
@@ -425,16 +425,16 @@ func GLScissor(fn uintptr, x uintptr, y uintptr, width uintptr, height uintptr) 
 	syscall.SyscallN(fn, x, y, width, height)
 }
 
-func GLShaderSource(fn uintptr, shader uintptr, a1 uintptr, ptr unsafe.Pointer, n *int32) {
-	syscall.SyscallN(fn, shader, a1, uintptr(ptr), uintptr(unsafe.Pointer(n)))
+func GLShaderSource(fn uintptr, shader uintptr, count uintptr, ptr unsafe.Pointer, n *int32) {
+	syscall.SyscallN(fn, shader, count, uintptr(ptr), uintptr(unsafe.Pointer(n)))
 }
 
-func GLTexImage2D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, border uintptr, format uintptr, typ uintptr, a8 uintptr) {
-	syscall.SyscallN(fn, target, level, internalFormat, width, height, border, format, typ, a8)
+func GLTexImage2D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, border uintptr, format uintptr, typ uintptr, pixels uintptr) {
+	syscall.SyscallN(fn, target, level, internalFormat, width, height, border, format, typ, pixels)
 }
 
-func GLTexImage3D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, depth uintptr, border uintptr, format uintptr, typ uintptr, a9 uintptr) {
-	syscall.SyscallN(fn, target, level, internalFormat, width, height, depth, border, format, typ, a9)
+func GLTexImage3D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, depth uintptr, border uintptr, format uintptr, typ uintptr, pixels uintptr) {
+	syscall.SyscallN(fn, target, level, internalFormat, width, height, depth, border, format, typ, pixels)
 }
 
 func GLTexParameteri(fn uintptr, target uintptr, pname uintptr, param uintptr) {
@@ -477,8 +477,8 @@ func GLVertexAttribIPointer(fn uintptr, index uintptr, size uintptr, typ uintptr
 	syscall.SyscallN(fn, index, size, typ, stride, offset)
 }
 
-func GLVertexAttribPointer(fn uintptr, index uintptr, size uintptr, typ uintptr, a3 uintptr, stride uintptr, offset uintptr) {
-	syscall.SyscallN(fn, index, size, typ, a3, stride, offset)
+func GLVertexAttribPointer(fn uintptr, index uintptr, size uintptr, typ uintptr, normalized uintptr, stride uintptr, offset uintptr) {
+	syscall.SyscallN(fn, index, size, typ, normalized, stride, offset)
 }
 
 func GLViewport(fn uintptr, x uintptr, y uintptr, width uintptr, height uintptr) {

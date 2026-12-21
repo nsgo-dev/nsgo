@@ -7,138 +7,138 @@ import (
 	"unsafe"
 )
 
-func CtxBegin(self uintptr, q uintptr) {
-	comCall(self, 27, q)
+func CtxBegin(self uintptr, pAsync uintptr) {
+	comCall(self, 27, pAsync)
 }
 
-func CtxClearDepthStencilView(self uintptr, dsvPtr uintptr, clearFlags uintptr, clearDepth float32, clearStencil uintptr) {
-	comCall(self, 53, dsvPtr, clearFlags, uintptr(math.Float32bits(clearDepth)), clearStencil)
+func CtxClearDepthStencilView(self uintptr, pDepthStencilView uintptr, clearFlags uintptr, depth float32, stencil uintptr) {
+	comCall(self, 53, pDepthStencilView, clearFlags, uintptr(math.Float32bits(depth)), stencil)
 }
 
-func CtxCopyResource(self uintptr, back uintptr, swapTex uintptr) {
-	comCall(self, 47, back, swapTex)
+func CtxCopyResource(self uintptr, pDstResource uintptr, pSrcResource uintptr) {
+	comCall(self, 47, pDstResource, pSrcResource)
 }
 
-func CtxCopySubresourceRegion(self uintptr, stage uintptr, mipLevel uintptr, originX uintptr, originY uintptr, originZ uintptr, buf uintptr, srcSub uintptr, box unsafe.Pointer) {
-	comCall(self, 46, stage, mipLevel, originX, originY, originZ, buf, srcSub, uintptr(box))
+func CtxCopySubresourceRegion(self uintptr, pDstResource uintptr, dstSubresource uintptr, dstX uintptr, dstY uintptr, dstZ uintptr, pSrcResource uintptr, srcSubresource uintptr, pSrcBox unsafe.Pointer) {
+	comCall(self, 46, pDstResource, dstSubresource, dstX, dstY, dstZ, pSrcResource, srcSubresource, uintptr(pSrcBox))
 }
 
-func CtxDrawIndexed(self uintptr, u0 uintptr, u1 uintptr, i0 uintptr) {
-	comCall(self, 12, u0, u1, i0)
+func CtxDrawIndexed(self uintptr, indexCount uintptr, startIndexLocation uintptr, baseVertexLocation uintptr) {
+	comCall(self, 12, indexCount, startIndexLocation, baseVertexLocation)
 }
 
-func CtxDrawIndexedInstanced(self uintptr, u0 uintptr, u1 uintptr, u2 uintptr, i0 uintptr, u3 uintptr) {
-	comCall(self, 20, u0, u1, u2, i0, u3)
+func CtxDrawIndexedInstanced(self uintptr, indexCountPerInstance uintptr, instanceCount uintptr, startIndexLocation uintptr, baseVertexLocation uintptr, startInstanceLocation uintptr) {
+	comCall(self, 20, indexCountPerInstance, instanceCount, startIndexLocation, baseVertexLocation, startInstanceLocation)
 }
 
-func CtxDrawIndexedInstancedIndirect(self uintptr, buf uintptr, offset uintptr) {
-	comCall(self, 39, buf, offset)
+func CtxDrawIndexedInstancedIndirect(self uintptr, pBufferForArgs uintptr, alignedByteOffsetForArgs uintptr) {
+	comCall(self, 39, pBufferForArgs, alignedByteOffsetForArgs)
 }
 
-func CtxDrawInstanced(self uintptr, u0 uintptr, u1 uintptr, u2 uintptr, u3 uintptr) {
-	comCall(self, 21, u0, u1, u2, u3)
+func CtxDrawInstanced(self uintptr, vertexCountPerInstance uintptr, instanceCount uintptr, startVertexLocation uintptr, startInstanceLocation uintptr) {
+	comCall(self, 21, vertexCountPerInstance, instanceCount, startVertexLocation, startInstanceLocation)
 }
 
-func CtxDrawInstancedIndirect(self uintptr, buf uintptr, offset uintptr) {
-	comCall(self, 40, buf, offset)
+func CtxDrawInstancedIndirect(self uintptr, pBufferForArgs uintptr, alignedByteOffsetForArgs uintptr) {
+	comCall(self, 40, pBufferForArgs, alignedByteOffsetForArgs)
 }
 
-func CtxEnd(self uintptr, q uintptr) {
-	comCall(self, 28, q)
+func CtxEnd(self uintptr, pAsync uintptr) {
+	comCall(self, 28, pAsync)
 }
 
 func CtxFlush(self uintptr) {
 	comCall(self, 111)
 }
 
-func CtxGetData(self uintptr, q uintptr, dst uintptr, size uintptr, d3d11AsyncGetDataDoNotFlush uintptr) uintptr {
-	return comCall(self, 29, q, dst, size, d3d11AsyncGetDataDoNotFlush)
+func CtxGetData(self uintptr, pAsync uintptr, pData uintptr, dataSize uintptr, getDataFlags uintptr) uintptr {
+	return comCall(self, 29, pAsync, pData, dataSize, getDataFlags)
 }
 
-func CtxIASetIndexBuffer(self uintptr, buf uintptr, dxgiFmtR16Uint uintptr, offset uintptr) {
-	comCall(self, 19, buf, dxgiFmtR16Uint, offset)
+func CtxIASetIndexBuffer(self uintptr, pIndexBuffer uintptr, format uintptr, offset uintptr) {
+	comCall(self, 19, pIndexBuffer, format, offset)
 }
 
-func CtxIASetVertexBuffers(self uintptr, slot uintptr, maxVB uintptr, ptr *uintptr, st *uint32, off *uint32) {
-	comCall(self, 18, slot, maxVB, uintptr(unsafe.Pointer(ptr)), uintptr(unsafe.Pointer(st)), uintptr(unsafe.Pointer(off)))
+func CtxIASetVertexBuffers(self uintptr, startSlot uintptr, numBuffers uintptr, ppVertexBuffers *uintptr, pStrides *uint32, pOffsets *uint32) {
+	comCall(self, 18, startSlot, numBuffers, uintptr(unsafe.Pointer(ppVertexBuffers)), uintptr(unsafe.Pointer(pStrides)), uintptr(unsafe.Pointer(pOffsets)))
 }
 
-func CtxMap(self uintptr, stage uintptr, a1 uintptr, d3d11MapRead uintptr, a3 uintptr, mapped unsafe.Pointer) uintptr {
-	return comCall(self, 14, stage, a1, d3d11MapRead, a3, uintptr(mapped))
+func CtxMap(self uintptr, pResource uintptr, subresource uintptr, mapType uintptr, mapFlags uintptr, pMappedResource unsafe.Pointer) uintptr {
+	return comCall(self, 14, pResource, subresource, mapType, mapFlags, uintptr(pMappedResource))
 }
 
-func CtxOMSetBlendState(self uintptr, bs uintptr, blendFactor *float32, a2 uintptr) {
-	comCall(self, 35, bs, uintptr(unsafe.Pointer(blendFactor)), a2)
+func CtxOMSetBlendState(self uintptr, pBlendState uintptr, blendFactor *float32, sampleMask uintptr) {
+	comCall(self, 35, pBlendState, uintptr(unsafe.Pointer(blendFactor)), sampleMask)
 }
 
-func CtxOMSetDepthStencilState(self uintptr, dss uintptr, stencilRef uintptr) {
-	comCall(self, 36, dss, stencilRef)
+func CtxOMSetDepthStencilState(self uintptr, pDepthStencilState uintptr, stencilRef uintptr) {
+	comCall(self, 36, pDepthStencilState, stencilRef)
 }
 
-func CtxPSSetSamplers(self uintptr, register uintptr, a1 uintptr, ptr *uintptr) {
-	comCall(self, 10, register, a1, uintptr(unsafe.Pointer(ptr)))
+func CtxPSSetSamplers(self uintptr, startSlot uintptr, numSamplers uintptr, ppSamplers *uintptr) {
+	comCall(self, 10, startSlot, numSamplers, uintptr(unsafe.Pointer(ppSamplers)))
 }
 
-func CtxRSSetScissorRects(self uintptr, a0 uintptr, r unsafe.Pointer) {
-	comCall(self, 45, a0, uintptr(r))
+func CtxRSSetScissorRects(self uintptr, numRects uintptr, pRects unsafe.Pointer) {
+	comCall(self, 45, numRects, uintptr(pRects))
 }
 
-func CtxRSSetState(self uintptr, rs uintptr) {
-	comCall(self, 43, rs)
+func CtxRSSetState(self uintptr, pRasterizerState uintptr) {
+	comCall(self, 43, pRasterizerState)
 }
 
-func CtxResolveSubresource(self uintptr, dst uintptr, dstSub uintptr, msaaTex uintptr, srcSub uintptr, dxgiFmt uintptr) {
-	comCall(self, 57, dst, dstSub, msaaTex, srcSub, dxgiFmt)
+func CtxResolveSubresource(self uintptr, pDstResource uintptr, dstSubresource uintptr, pSrcResource uintptr, srcSubresource uintptr, format uintptr) {
+	comCall(self, 57, pDstResource, dstSubresource, pSrcResource, srcSubresource, format)
 }
 
-func CtxUnmap(self uintptr, stage uintptr, a1 uintptr) {
-	comCall(self, 15, stage, a1)
+func CtxUnmap(self uintptr, pResource uintptr, subresource uintptr) {
+	comCall(self, 15, pResource, subresource)
 }
 
-func CtxVSSetSamplers(self uintptr, register uintptr, a1 uintptr, ptr *uintptr) {
-	comCall(self, 26, register, a1, uintptr(unsafe.Pointer(ptr)))
+func CtxVSSetSamplers(self uintptr, startSlot uintptr, numSamplers uintptr, ppSamplers *uintptr) {
+	comCall(self, 26, startSlot, numSamplers, uintptr(unsafe.Pointer(ppSamplers)))
 }
 
-func CtxVSSetShaderResources(self uintptr, register uintptr, maxVSSRV uintptr, ptr *uintptr) {
-	comCall(self, 25, register, maxVSSRV, uintptr(unsafe.Pointer(ptr)))
+func CtxVSSetShaderResources(self uintptr, startSlot uintptr, numViews uintptr, ppShaderResourceViews *uintptr) {
+	comCall(self, 25, startSlot, numViews, uintptr(unsafe.Pointer(ppShaderResourceViews)))
 }
 
-func D3DCreateBlendState(self uintptr, bs unsafe.Pointer, bs2 unsafe.Pointer) uintptr {
-	return comCall(self, 20, uintptr(bs), uintptr(bs2))
+func D3DCreateBlendState(self uintptr, pBlendStateDesc unsafe.Pointer, ppBlendState unsafe.Pointer) uintptr {
+	return comCall(self, 20, uintptr(pBlendStateDesc), uintptr(ppBlendState))
 }
 
-func D3DCreateDepthStencilState(self uintptr, dss unsafe.Pointer, dss2 unsafe.Pointer) uintptr {
-	return comCall(self, 21, uintptr(dss), uintptr(dss2))
+func D3DCreateDepthStencilState(self uintptr, pDepthStencilDesc unsafe.Pointer, ppDepthStencilState unsafe.Pointer) uintptr {
+	return comCall(self, 21, uintptr(pDepthStencilDesc), uintptr(ppDepthStencilState))
 }
 
-func D3DCreateDepthStencilView(self uintptr, depthTex uintptr, dsv unsafe.Pointer, depthDSV unsafe.Pointer) uintptr {
-	return comCall(self, 10, depthTex, uintptr(dsv), uintptr(depthDSV))
+func D3DCreateDepthStencilView(self uintptr, pResource uintptr, pDesc unsafe.Pointer, ppDepthStencilView unsafe.Pointer) uintptr {
+	return comCall(self, 10, pResource, uintptr(pDesc), uintptr(ppDepthStencilView))
 }
 
-func D3DCreateInputLayout(self uintptr, nativeElems unsafe.Pointer, a1 uintptr, vsBC *byte, a3 uintptr, inputLayout unsafe.Pointer) uintptr {
-	return comCall(self, 11, uintptr(nativeElems), a1, uintptr(unsafe.Pointer(vsBC)), a3, uintptr(inputLayout))
+func D3DCreateInputLayout(self uintptr, pInputElementDescs unsafe.Pointer, numElements uintptr, pShaderBytecodeWithInputSignature *byte, bytecodeLength uintptr, ppInputLayout unsafe.Pointer) uintptr {
+	return comCall(self, 11, uintptr(pInputElementDescs), numElements, uintptr(unsafe.Pointer(pShaderBytecodeWithInputSignature)), bytecodeLength, uintptr(ppInputLayout))
 }
 
-func D3DCreateQuery(self uintptr, desc unsafe.Pointer, q unsafe.Pointer) uintptr {
-	return comCall(self, 24, uintptr(desc), uintptr(q))
+func D3DCreateQuery(self uintptr, pQueryDesc unsafe.Pointer, ppQuery unsafe.Pointer) uintptr {
+	return comCall(self, 24, uintptr(pQueryDesc), uintptr(ppQuery))
 }
 
-func D3DCreateRasterizerState(self uintptr, rs unsafe.Pointer, rs2 unsafe.Pointer) uintptr {
-	return comCall(self, 22, uintptr(rs), uintptr(rs2))
+func D3DCreateRasterizerState(self uintptr, pRasterizerDesc unsafe.Pointer, ppRasterizerState unsafe.Pointer) uintptr {
+	return comCall(self, 22, uintptr(pRasterizerDesc), uintptr(ppRasterizerState))
 }
 
-func D3DCreateSamplerState(self uintptr, desc unsafe.Pointer, state unsafe.Pointer) uintptr {
-	return comCall(self, 23, uintptr(desc), uintptr(state))
+func D3DCreateSamplerState(self uintptr, pSamplerDesc unsafe.Pointer, ppSamplerState unsafe.Pointer) uintptr {
+	return comCall(self, 23, uintptr(pSamplerDesc), uintptr(ppSamplerState))
 }
 
-func D3DCreateTexture3D(self uintptr, stageDesc unsafe.Pointer, a1 uintptr, stage unsafe.Pointer) uintptr {
-	return comCall(self, 6, uintptr(stageDesc), a1, uintptr(stage))
+func D3DCreateTexture3D(self uintptr, pDesc unsafe.Pointer, pInitialData uintptr, ppTexture3D unsafe.Pointer) uintptr {
+	return comCall(self, 6, uintptr(pDesc), pInitialData, uintptr(ppTexture3D))
 }
 
 func D3DGetDeviceRemovedReason(self uintptr) uintptr {
 	return comCall(self, 39)
 }
 
-func DXGIAdapterGetDesc(self uintptr, desc unsafe.Pointer) uintptr {
-	return comCall(self, 8, uintptr(desc))
+func DXGIAdapterGetDesc(self uintptr, pDesc unsafe.Pointer) uintptr {
+	return comCall(self, 8, uintptr(pDesc))
 }

@@ -11,11 +11,11 @@ import (
 //c0:com noreenter
 type decorDrawing interface {
 	//c0:slot 75
-	DCGetTarget(self uintptr, target unsafe.Pointer)
+	DCGetTarget(self uintptr, image unsafe.Pointer)
 	//c0:slot 9
-	RTCreateGradientStopCollection(self uintptr, stops unsafe.Pointer, a1 uintptr, d2dGamma22 uintptr, d2dExtendClamp uintptr, collection unsafe.Pointer) uintptr
+	RTCreateGradientStopCollection(self uintptr, gradientStops unsafe.Pointer, gradientStopsCount uintptr, colorInterpolationGamma uintptr, extendMode uintptr, gradientStopCollection unsafe.Pointer) uintptr
 	//c0:slot 10
-	RTCreateLinearGradientBrush(self uintptr, linear unsafe.Pointer, props unsafe.Pointer, collection uintptr, b unsafe.Pointer) uintptr
+	RTCreateLinearGradientBrush(self uintptr, linearGradientBrushProperties unsafe.Pointer, brushProperties unsafe.Pointer, gradientStopCollection uintptr, linearGradientBrush unsafe.Pointer) uintptr
 	//c0:slot 11
-	RTCreateRadialGradientBrush(self uintptr, props unsafe.Pointer, props2 unsafe.Pointer, collection uintptr, b unsafe.Pointer) uintptr
+	RTCreateRadialGradientBrush(self uintptr, radialGradientBrushProperties unsafe.Pointer, brushProperties unsafe.Pointer, gradientStopCollection uintptr, radialGradientBrush unsafe.Pointer) uintptr
 }

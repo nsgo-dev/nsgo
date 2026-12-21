@@ -17,11 +17,11 @@ type systemfontsFonts interface {
 	//c0:slot 17
 	Font1IsMonospacedFont(self uintptr) uintptr
 	//c0:slot 4
-	LocalizedStringsFindLocaleName(self uintptr, enUS *uint16, idx *uint32, exists *int32) uintptr
+	LocalizedStringsFindLocaleName(self uintptr, localeName *uint16, index *uint32, exists *int32) uintptr
 	//c0:slot 3
 	LocalizedStringsGetCount(self uintptr) uintptr
 	//c0:slot 8
-	LocalizedStringsGetString(self uintptr, idx uintptr, buf *uint16, a2 uintptr) uintptr
+	LocalizedStringsGetString(self uintptr, index uintptr, stringBuffer *uint16, size uintptr) uintptr
 	//c0:slot 7
-	LocalizedStringsGetStringLength(self uintptr, idx uintptr, length *uint32) uintptr
+	LocalizedStringsGetStringLength(self uintptr, index uintptr, length *uint32) uintptr
 }

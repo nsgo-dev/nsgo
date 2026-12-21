@@ -11,23 +11,23 @@ import (
 //c0:com
 type audiodecodeMethods interface {
 	//c0:slot 3
-	MFBufferLock(self uintptr, data unsafe.Pointer, a1 uintptr, size *uint32) uintptr
+	MFBufferLock(self uintptr, ppbBuffer unsafe.Pointer, pcbMaxLength uintptr, pcbCurrentLength *uint32) uintptr
 	//c0:slot 4
 	MFBufferUnlock(self uintptr)
 	//c0:slot 7
-	MFGetUINT32(self uintptr, mfAudioRate unsafe.Pointer, channels *uint32) uintptr
+	MFGetUINT32(self uintptr, guidKey unsafe.Pointer, punValue *uint32) uintptr
 	//c0:slot 6
-	MFReaderCurrentType(self uintptr, mfFirstAudioStream uintptr, actual unsafe.Pointer) uintptr
+	MFReaderCurrentType(self uintptr, dwStreamIndex uintptr, ppMediaType unsafe.Pointer) uintptr
 	//c0:slot 9
-	MFReaderReadSample(self uintptr, mfFirstAudioStream uintptr, a1 uintptr, a2 uintptr, flags *uint32, ts *int64, next unsafe.Pointer) uintptr
+	MFReaderReadSample(self uintptr, dwStreamIndex uintptr, dwControlFlags uintptr, pdwActualStreamIndex uintptr, pdwStreamFlags *uint32, pllTimestamp *int64, ppSample unsafe.Pointer) uintptr
 	//c0:slot 4
-	MFReaderSelectStream(self uintptr, mfAllStreams uintptr, a1 uintptr) uintptr
+	MFReaderSelectStream(self uintptr, dwStreamIndex uintptr, fSelected uintptr) uintptr
 	//c0:slot 7
-	MFReaderSetType(self uintptr, mfFirstAudioStream uintptr, a1 uintptr, want uintptr) uintptr
+	MFReaderSetType(self uintptr, dwStreamIndex uintptr, pdwReserved uintptr, pMediaType uintptr) uintptr
 	//c0:slot 41
-	MFSampleBuffer(self uintptr, buffer unsafe.Pointer) uintptr
+	MFSampleBuffer(self uintptr, ppBuffer unsafe.Pointer) uintptr
 	//c0:slot 24
-	MFSetGUID(self uintptr, mfMajorType unsafe.Pointer, mfAudioType unsafe.Pointer) uintptr
+	MFSetGUID(self uintptr, guidKey unsafe.Pointer, guidValue unsafe.Pointer) uintptr
 	//c0:slot 25
-	MFSetString(self uintptr, mfByteStreamOriginName unsafe.Pointer, a1 *uint16)
+	MFSetString(self uintptr, guidKey unsafe.Pointer, wszValue *uint16)
 }

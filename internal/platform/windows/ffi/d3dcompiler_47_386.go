@@ -6,7 +6,7 @@ import (
 	"unsafe"
 )
 
-func D3DCompile(code *byte, a1 uintptr, name *byte, a3 uintptr, a4 uintptr, e *byte, t *byte, flags uintptr, a8 uintptr, blob unsafe.Pointer, errs unsafe.Pointer) uintptr {
-	r, _, _ := ProcD3DCompile.Call(uintptr(unsafe.Pointer(code)), a1, uintptr(unsafe.Pointer(name)), a3, a4, uintptr(unsafe.Pointer(e)), uintptr(unsafe.Pointer(t)), flags, a8, uintptr(blob), uintptr(errs))
+func D3DCompile(pSrcData *byte, srcDataSize uintptr, pSourceName *byte, pDefines uintptr, pInclude uintptr, pEntrypoint *byte, pTarget *byte, flags1 uintptr, flags2 uintptr, ppCode unsafe.Pointer, ppErrorMsgs unsafe.Pointer) uintptr {
+	r, _, _ := ProcD3DCompile.Call(uintptr(unsafe.Pointer(pSrcData)), srcDataSize, uintptr(unsafe.Pointer(pSourceName)), pDefines, pInclude, uintptr(unsafe.Pointer(pEntrypoint)), uintptr(unsafe.Pointer(pTarget)), flags1, flags2, uintptr(ppCode), uintptr(ppErrorMsgs))
 	return r
 }

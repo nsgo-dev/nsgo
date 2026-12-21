@@ -7,5 +7,5 @@ package ffi
 //c0:com
 type gpuExternalNativeMethods interface {
 	//c0:slot 13
-	DXGIResource1CreateSharedHandle(self uintptr, a0 uintptr, a1 uintptr, a2 uintptr, handle *uintptr) uintptr
+	DXGIResource1CreateSharedHandle(self uintptr, pAttributes uintptr, dwAccess uintptr, lpName uintptr, pHandle *uintptr) uintptr
 }

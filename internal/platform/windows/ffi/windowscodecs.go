@@ -11,5 +11,5 @@ import (
 //c0:c
 type windowscodecsCalls interface {
 	//c0:fn procWICConvertBitmapSource.Addr()
-	WICConvertBitmapSource(guidWICPixelFormat32bppPBGRA unsafe.Pointer, frame uintptr, source unsafe.Pointer) uintptr
+	WICConvertBitmapSource(dstFormat unsafe.Pointer, pISrc uintptr, ppIDst unsafe.Pointer) uintptr
 }

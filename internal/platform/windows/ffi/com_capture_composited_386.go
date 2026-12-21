@@ -10,58 +10,58 @@ func CaptureClose(self uintptr) {
 	comCall(self, 6)
 }
 
-func CaptureCopyResource(self uintptr, readable uintptr, texture uintptr) {
-	comCall(self, 47, readable, texture)
+func CaptureCopyResource(self uintptr, pDstResource uintptr, pSrcResource uintptr) {
+	comCall(self, 47, pDstResource, pSrcResource)
 }
 
-func CaptureCreateForWindow(self uintptr, hwnd uintptr, iidCaptureItem unsafe.Pointer, item unsafe.Pointer) uintptr {
-	return comCall(self, 3, hwnd, uintptr(iidCaptureItem), uintptr(item))
+func CaptureCreateForWindow(self uintptr, window uintptr, riid unsafe.Pointer, result unsafe.Pointer) uintptr {
+	return comCall(self, 3, window, uintptr(riid), uintptr(result))
 }
 
-func CaptureCreateFreeThread(self uintptr, winrt uintptr, dxgiFormatBGRA uintptr, a2 uintptr, extent uintptr, pool unsafe.Pointer) uintptr {
-	return comCall(self, 6, winrt, dxgiFormatBGRA, a2, extent, uintptr(pool))
+func CaptureCreateFreeThread(self uintptr, device uintptr, pixelFormat uintptr, numberOfBuffers uintptr, size uintptr, result unsafe.Pointer) uintptr {
+	return comCall(self, 6, device, pixelFormat, numberOfBuffers, size, uintptr(result))
 }
 
-func CaptureCreateSession(self uintptr, item uintptr, session unsafe.Pointer) uintptr {
-	return comCall(self, 10, item, uintptr(session))
+func CaptureCreateSession(self uintptr, item uintptr, result unsafe.Pointer) uintptr {
+	return comCall(self, 10, item, uintptr(result))
 }
 
-func CaptureGetContentSize(self uintptr, size unsafe.Pointer) uintptr {
-	return comCall(self, 8, uintptr(size))
+func CaptureGetContentSize(self uintptr, value unsafe.Pointer) uintptr {
+	return comCall(self, 8, uintptr(value))
 }
 
-func CaptureGetInterface(self uintptr, iidCaptureTexture unsafe.Pointer, texture unsafe.Pointer) uintptr {
-	return comCall(self, 3, uintptr(iidCaptureTexture), uintptr(texture))
+func CaptureGetInterface(self uintptr, iid unsafe.Pointer, p unsafe.Pointer) uintptr {
+	return comCall(self, 3, uintptr(iid), uintptr(p))
 }
 
-func CaptureGetSurface(self uintptr, surface unsafe.Pointer) uintptr {
-	return comCall(self, 6, uintptr(surface))
+func CaptureGetSurface(self uintptr, lplpSurface unsafe.Pointer) uintptr {
+	return comCall(self, 6, uintptr(lplpSurface))
 }
 
-func CaptureItemSize(self uintptr, size unsafe.Pointer) uintptr {
-	return comCall(self, 7, uintptr(size))
+func CaptureItemSize(self uintptr, value unsafe.Pointer) uintptr {
+	return comCall(self, 7, uintptr(value))
 }
 
-func CaptureMap(self uintptr, readable uintptr, a1 uintptr, mapRead uintptr, a3 uintptr, mapped unsafe.Pointer) uintptr {
-	return comCall(self, 14, readable, a1, mapRead, a3, uintptr(mapped))
+func CaptureMap(self uintptr, pResource uintptr, subresource uintptr, mapType uintptr, mapFlags uintptr, pMappedResource unsafe.Pointer) uintptr {
+	return comCall(self, 14, pResource, subresource, mapType, mapFlags, uintptr(pMappedResource))
 }
 
-func CaptureNextFrame(self uintptr, frame unsafe.Pointer) uintptr {
-	return comCall(self, 7, uintptr(frame))
+func CaptureNextFrame(self uintptr, result unsafe.Pointer) uintptr {
+	return comCall(self, 7, uintptr(result))
 }
 
-func CaptureSetCursor(self uintptr, a0 uintptr) {
-	comCall(self, 7, a0)
+func CaptureSetCursor(self uintptr, value uintptr) {
+	comCall(self, 7, value)
 }
 
 func CaptureStart(self uintptr) uintptr {
 	return comCall(self, 6)
 }
 
-func CaptureTextureDesc(self uintptr, desc unsafe.Pointer) {
-	comCall(self, 10, uintptr(desc))
+func CaptureTextureDesc(self uintptr, pDesc unsafe.Pointer) {
+	comCall(self, 10, uintptr(pDesc))
 }
 
-func CaptureUnmap(self uintptr, readable uintptr, a1 uintptr) {
-	comCall(self, 15, readable, a1)
+func CaptureUnmap(self uintptr, pResource uintptr, subresource uintptr) {
+	comCall(self, 15, pResource, subresource)
 }

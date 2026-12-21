@@ -11,35 +11,35 @@ import (
 //c0:c
 type ole32Calls interface {
 	//c0:fn procCoCreateInstance.Addr()
-	CoCreateInstance(clsidMMDeviceEnumerator unsafe.Pointer, a1 uintptr, clsctxInprocServer uintptr, iidMMDeviceEnumerator unsafe.Pointer, automation unsafe.Pointer) uintptr
+	CoCreateInstance(rclsid unsafe.Pointer, pUnkOuter uintptr, dwClsContext uintptr, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr
 	//c0:fn procCoGetApartmentType.Addr()
-	CoGetApartmentType(apartment *uint32, qualifier *uint32) uintptr
+	CoGetApartmentType(pAptType *uint32, pAptQualifier *uint32) uintptr
 	//c0:fn procCoInitializeEx.Addr()
-	CoInitializeEx(a0 uintptr, coinitMultithreaded uintptr) uintptr
+	CoInitializeEx(pvReserved uintptr, dwCoInit uintptr) uintptr
 	//c0:fn procCoRegisterClassObject.Addr()
-	CoRegisterClassObject(clsid unsafe.Pointer, factory uintptr, clsctxLocalServer uintptr, regclsMultipleUse uintptr, cookie *uint32) uintptr
+	CoRegisterClassObject(rclsid unsafe.Pointer, pUnk uintptr, dwClsContext uintptr, flags uintptr, lpdwRegister *uint32) uintptr
 	//c0:fn procCoRevokeClassObject.Addr()
-	CoRevokeClassObject(cookie uintptr)
+	CoRevokeClassObject(dwRegister uintptr)
 	//c0:fn procCoUninitialize.Addr()
 	CoUninitialize()
 	//c0:fn procDoDragDrop.Addr()
-	DoDragDrop(dataObj unsafe.Pointer, dropSrc unsafe.Pointer, allowed uintptr, effect *uint32) uintptr
+	DoDragDrop(pDataObj unsafe.Pointer, pDropSource unsafe.Pointer, dwOKEffects uintptr, pdwEffect *uint32) uintptr
 	//c0:fn procOleDuplicateData.Addr()
-	OleDuplicateData(handle uintptr, format uintptr, a2 uintptr) uintptr
+	OleDuplicateData(hSrc uintptr, cfFormat uintptr, uiFlags uintptr) uintptr
 	//c0:fn procOleInitialize.Addr()
-	OleInitialize(a0 uintptr) uintptr
+	OleInitialize(pvReserved uintptr) uintptr
 	//c0:fn procOleUninitialize.Addr()
 	OleUninitialize()
 	//c0:fn procPropVariantClear.Addr()
-	PropVariantClear(value unsafe.Pointer)
+	PropVariantClear(pvar unsafe.Pointer)
 	//c0:fn procRegisterDragDrop.Addr()
-	RegisterDragDrop(hwnd uintptr, target uintptr) uintptr
+	RegisterDragDrop(hwnd uintptr, pDropTarget uintptr) uintptr
 	//c0:fn procReleaseStgMedium.Addr()
-	ReleaseStgMedium(m unsafe.Pointer)
+	ReleaseStgMedium(param0 unsafe.Pointer)
 	//c0:fn procRevokeDragDrop.Addr()
 	RevokeDragDrop(hwnd uintptr) uintptr
 	//c0:fn ProcCoIncrementMTAUsage.Addr()
-	CoIncrementMTAUsage(cookie *uintptr) uintptr
+	CoIncrementMTAUsage(pCookie *uintptr) uintptr
 }
 
 // Leaves: allocating and freeing memory and strings releases no object.
@@ -47,9 +47,9 @@ type ole32Calls interface {
 //c0:c noreenter
 type ole32Strings interface {
 	//c0:fn procCLSIDFromString.Addr()
-	CLSIDFromString(class *uint16, want unsafe.Pointer) uintptr
+	CLSIDFromString(lpsz *uint16, pclsid unsafe.Pointer) uintptr
 	//c0:fn procCoTaskMemAlloc.Addr()
-	CoTaskMemAlloc(n uintptr) uintptr
+	CoTaskMemAlloc(cb uintptr) uintptr
 	//c0:fn procCoTaskMemFree.Addr()
-	CoTaskMemFree(idPtr unsafe.Pointer)
+	CoTaskMemFree(pv unsafe.Pointer)
 }

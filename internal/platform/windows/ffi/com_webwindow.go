@@ -11,7 +11,7 @@ import (
 //c0:com
 type webwindowMethods interface {
 	//c0:slot 44
-	WebAddNewWindowRequested(self uintptr, h uintptr, token unsafe.Pointer) uintptr
+	WebAddNewWindowRequested(self uintptr, handler uintptr, token unsafe.Pointer) uintptr
 	//c0:slot 6
-	WindowArgsPutHandled(self uintptr, a0 uintptr)
+	WindowArgsPutHandled(self uintptr, handled uintptr)
 }

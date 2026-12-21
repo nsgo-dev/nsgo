@@ -11,25 +11,25 @@ import (
 //c0:com noreenter
 type gpuComputeDirect3d interface {
 	//c0:slot 71
-	CtxCSSetConstantBuffers(self uintptr, numWorkgroupsRegister uintptr, maxCSCB uintptr, ptr *uintptr)
+	CtxCSSetConstantBuffers(self uintptr, startSlot uintptr, numBuffers uintptr, ppConstantBuffers *uintptr)
 	//c0:slot 70
-	CtxCSSetSamplers(self uintptr, register uintptr, maxCSSampler uintptr, ptr *uintptr)
+	CtxCSSetSamplers(self uintptr, startSlot uintptr, numSamplers uintptr, ppSamplers *uintptr)
 	//c0:slot 69
-	CtxCSSetShader(self uintptr, cs uintptr, a1 uintptr, a2 uintptr)
+	CtxCSSetShader(self uintptr, pComputeShader uintptr, ppClassInstances uintptr, numClassInstances uintptr)
 	//c0:slot 67
-	CtxCSSetShaderResources(self uintptr, register uintptr, maxCSSRV uintptr, ptr *uintptr)
+	CtxCSSetShaderResources(self uintptr, startSlot uintptr, numViews uintptr, ppShaderResourceViews *uintptr)
 	//c0:slot 68
-	CtxCSSetUnorderedAccessViews(self uintptr, register uintptr, maxCSUAV uintptr, ptr *uintptr, a3 uintptr)
+	CtxCSSetUnorderedAccessViews(self uintptr, startSlot uintptr, numUAVs uintptr, ppUnorderedAccessViews *uintptr, pUAVInitialCounts uintptr)
 	//c0:slot 51
-	CtxClearUnorderedAccessViewUint(self uintptr, uav uintptr, zeros *uint32)
+	CtxClearUnorderedAccessViewUint(self uintptr, pUnorderedAccessView uintptr, values *uint32)
 	//c0:slot 41
-	CtxDispatch(self uintptr, u0 uintptr, u1 uintptr, u2 uintptr)
+	CtxDispatch(self uintptr, threadGroupCountX uintptr, threadGroupCountY uintptr, threadGroupCountZ uintptr)
 	//c0:slot 42
-	CtxDispatchIndirect(self uintptr, buf uintptr, offset uintptr)
+	CtxDispatchIndirect(self uintptr, pBufferForArgs uintptr, alignedByteOffsetForArgs uintptr)
 	//c0:slot 18
-	D3DCreateComputeShader(self uintptr, csBC *byte, a1 uintptr, a2 uintptr, cs unsafe.Pointer) uintptr
+	D3DCreateComputeShader(self uintptr, pShaderBytecode *byte, bytecodeLength uintptr, pClassLinkage uintptr, ppComputeShader unsafe.Pointer) uintptr
 	//c0:slot 8
-	D3DCreateUnorderedAccessView(self uintptr, buf uintptr, desc unsafe.Pointer, uav unsafe.Pointer) uintptr
+	D3DCreateUnorderedAccessView(self uintptr, pResource uintptr, pDesc unsafe.Pointer, ppUAView unsafe.Pointer) uintptr
 	//c0:slot 37
 	D3DGetFeatureLevel(self uintptr) uintptr
 }
@@ -39,11 +39,11 @@ type gpuComputeDirect3d interface {
 //c0:com noreenter
 type constantBufferLeaves interface {
 	//c0:slot 7
-	CtxVSSetConstantBuffers(self uintptr, slot uintptr, n uintptr, buffers *uintptr)
+	CtxVSSetConstantBuffers(self uintptr, startSlot uintptr, numBuffers uintptr, ppConstantBuffers *uintptr)
 	//c0:slot 119
-	Ctx1VSSetConstantBuffers1(self uintptr, slot uintptr, n uintptr, buffers *uintptr, first *uint32, count *uint32)
+	Ctx1VSSetConstantBuffers1(self uintptr, startSlot uintptr, numBuffers uintptr, ppConstantBuffers *uintptr, pFirstConstant *uint32, pNumConstants *uint32)
 	//c0:slot 123
-	Ctx1PSSetConstantBuffers1(self uintptr, slot uintptr, n uintptr, buffers *uintptr, first *uint32, count *uint32)
+	Ctx1PSSetConstantBuffers1(self uintptr, startSlot uintptr, numBuffers uintptr, ppConstantBuffers *uintptr, pFirstConstant *uint32, pNumConstants *uint32)
 	//c0:slot 124
-	Ctx1CSSetConstantBuffers1(self uintptr, slot uintptr, n uintptr, buffers *uintptr, first *uint32, count *uint32)
+	Ctx1CSSetConstantBuffers1(self uintptr, startSlot uintptr, numBuffers uintptr, ppConstantBuffers *uintptr, pFirstConstant *uint32, pNumConstants *uint32)
 }

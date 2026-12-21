@@ -11,9 +11,9 @@ import (
 //c0:c
 type shlwapiCalls interface {
 	//c0:fn procAssocQueryStringW.Addr()
-	AssocQueryStringW(a0 uintptr, assocShellExtension uintptr, a2 *uint16, a3 *uint16, class *uint16, n *uint32) uintptr
+	AssocQueryStringW(flags uintptr, str uintptr, pszAssoc *uint16, pszExtra *uint16, pszOut *uint16, pcchOut *uint32) uintptr
 	//c0:fn ProcSHCreateMemStream.Addr()
-	SHCreateMemStream(data unsafe.Pointer, a1 uintptr) uintptr
+	SHCreateMemStream(pInit unsafe.Pointer, cbInit uintptr) uintptr
 	//c0:fn procSHCreateStreamOnFileEx.Addr()
-	SHCreateStreamOnFileEx(a0 *uint16, readShared uintptr, normalFile uintptr, a3 uintptr, a4 uintptr, stream unsafe.Pointer) uintptr
+	SHCreateStreamOnFileEx(pszFile *uint16, grfMode uintptr, dwAttributes uintptr, fCreate uintptr, pstmTemplate uintptr, ppstm unsafe.Pointer) uintptr
 }

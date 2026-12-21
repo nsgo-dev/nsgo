@@ -11,9 +11,9 @@ import (
 //c0:c
 type versionCalls interface {
 	//c0:fn procGetFileVersionInfoSizeW.Addr()
-	GetFileVersionInfoSizeW(file *uint16, a1 uintptr) uintptr
+	GetFileVersionInfoSizeW(lptstrFilename *uint16, lpdwHandle uintptr) uintptr
 	//c0:fn procGetFileVersionInfoW.Addr()
-	GetFileVersionInfoW(file *uint16, a1 uintptr, size uintptr, data *byte) uintptr
+	GetFileVersionInfoW(lptstrFilename *uint16, dwHandle uintptr, dwLen uintptr, lpData *byte) uintptr
 	//c0:fn procVerQueryValueW.Addr()
-	VerQueryValueW(data *byte, a1 *uint16, block *unsafe.Pointer, n *uint32) uintptr
+	VerQueryValueW(pBlock *byte, lpSubBlock *uint16, lplpBuffer *unsafe.Pointer, puLen *uint32) uintptr
 }

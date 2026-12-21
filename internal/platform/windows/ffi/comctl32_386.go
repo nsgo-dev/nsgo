@@ -6,16 +6,16 @@ import (
 	"syscall"
 )
 
-func DefSubclassProc(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr) uintptr {
-	r, _, _ := ProcDefSubclassProc.Call(hwnd, message, wParam, lParam)
+func DefSubclassProc(hWnd uintptr, uMsg uintptr, wParam uintptr, lParam uintptr) uintptr {
+	r, _, _ := ProcDefSubclassProc.Call(hWnd, uMsg, wParam, lParam)
 	return r
 }
 
-func RemoveWindowSubclass(hwnd uintptr, frameOverrideSubclass uintptr, embeddedRootSubclassID uintptr) {
-	ProcRemoveWindowSubclass.Call(hwnd, frameOverrideSubclass, embeddedRootSubclassID)
+func RemoveWindowSubclass(hWnd uintptr, pfnSubclass uintptr, uIdSubclass uintptr) {
+	ProcRemoveWindowSubclass.Call(hWnd, pfnSubclass, uIdSubclass)
 }
 
-func SetWindowSubclass(hwnd uintptr, frameOverrideSubclass uintptr, embeddedRootSubclassID uintptr, a3 uintptr) (uintptr, uintptr) {
-	r, _, err := ProcSetWindowSubclass.Call(hwnd, frameOverrideSubclass, embeddedRootSubclassID, a3)
+func SetWindowSubclass(hWnd uintptr, pfnSubclass uintptr, uIdSubclass uintptr, dwRefData uintptr) (uintptr, uintptr) {
+	r, _, err := ProcSetWindowSubclass.Call(hWnd, pfnSubclass, uIdSubclass, dwRefData)
 	return r, uintptr(err.(syscall.Errno))
 }

@@ -18,18 +18,18 @@ func Font1IsMonospacedFont(self uintptr) uintptr {
 	return comCall(self, 17)
 }
 
-func LocalizedStringsFindLocaleName(self uintptr, enUS *uint16, idx *uint32, exists *int32) uintptr {
-	return comCall(self, 4, uintptr(unsafe.Pointer(enUS)), uintptr(unsafe.Pointer(idx)), uintptr(unsafe.Pointer(exists)))
+func LocalizedStringsFindLocaleName(self uintptr, localeName *uint16, index *uint32, exists *int32) uintptr {
+	return comCall(self, 4, uintptr(unsafe.Pointer(localeName)), uintptr(unsafe.Pointer(index)), uintptr(unsafe.Pointer(exists)))
 }
 
 func LocalizedStringsGetCount(self uintptr) uintptr {
 	return comCall(self, 3)
 }
 
-func LocalizedStringsGetString(self uintptr, idx uintptr, buf *uint16, a2 uintptr) uintptr {
-	return comCall(self, 8, idx, uintptr(unsafe.Pointer(buf)), a2)
+func LocalizedStringsGetString(self uintptr, index uintptr, stringBuffer *uint16, size uintptr) uintptr {
+	return comCall(self, 8, index, uintptr(unsafe.Pointer(stringBuffer)), size)
 }
 
-func LocalizedStringsGetStringLength(self uintptr, idx uintptr, length *uint32) uintptr {
-	return comCall(self, 7, idx, uintptr(unsafe.Pointer(length)))
+func LocalizedStringsGetStringLength(self uintptr, index uintptr, length *uint32) uintptr {
+	return comCall(self, 7, index, uintptr(unsafe.Pointer(length)))
 }

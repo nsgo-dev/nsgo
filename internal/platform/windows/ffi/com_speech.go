@@ -11,45 +11,45 @@ import (
 //c0:com
 type speechMethods interface {
 	//c0:slot 8
-	AsyncInfoErrorCodeSlot(self uintptr, errHR *int32) uintptr
+	AsyncInfoErrorCodeSlot(self uintptr, errorCode *int32) uintptr
 	//c0:slot 6
 	ClosableCloseSlot(self uintptr)
 	//c0:slot 6
-	CompilationStatusSlot(self uintptr, compStatus *int32) uintptr
+	CompilationStatusSlot(self uintptr, value *int32) uintptr
 	//c0:slot 14
-	ContinuousAddCompleted(self uintptr, doneHandler uintptr, doneTok unsafe.Pointer) uintptr
+	ContinuousAddCompleted(self uintptr, handler uintptr, token unsafe.Pointer) uintptr
 	//c0:slot 16
-	ContinuousAddResult(self uintptr, resHandler uintptr, resTok unsafe.Pointer) uintptr
+	ContinuousAddResult(self uintptr, handler uintptr, token unsafe.Pointer) uintptr
 	//c0:slot 11
-	ContinuousCancelAsync(self uintptr, cancelOp unsafe.Pointer) uintptr
+	ContinuousCancelAsync(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 6
-	ContinuousCompletedStatusSlot(self uintptr, s *int32) uintptr
+	ContinuousCompletedStatusSlot(self uintptr, value *int32) uintptr
 	//c0:slot 15
-	ContinuousRemoveCompleted(self uintptr, value uint64)
+	ContinuousRemoveCompleted(self uintptr, token uint64)
 	//c0:slot 17
-	ContinuousRemoveResult(self uintptr, value uint64)
+	ContinuousRemoveResult(self uintptr, token uint64)
 	//c0:slot 6
-	ContinuousResultArgsSlot(self uintptr, result unsafe.Pointer) uintptr
+	ContinuousResultArgsSlot(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 8
-	ContinuousStartAsync(self uintptr, startOp unsafe.Pointer) uintptr
+	ContinuousStartAsync(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 10
-	ContinuousStopAsync(self uintptr, stopOp unsafe.Pointer) uintptr
+	ContinuousStopAsync(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 6
-	HypothesisArgsHypothesisSlot(self uintptr, hypothesis unsafe.Pointer) uintptr
+	HypothesisArgsHypothesisSlot(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 6
-	LanguageFactoryCreate(self uintptr, h uintptr, lang unsafe.Pointer) uintptr
+	LanguageFactoryCreate(self uintptr, language uintptr, recognizer unsafe.Pointer) uintptr
 	//c0:slot 6
-	ResultStatusSlot(self uintptr, status *int32) uintptr
+	ResultStatusSlot(self uintptr, value *int32) uintptr
 	//c0:slot 9
-	Speech2AddHypothesis(self uintptr, hyp uintptr, tok unsafe.Pointer) uintptr
+	Speech2AddHypothesis(self uintptr, handler uintptr, token unsafe.Pointer) uintptr
 	//c0:slot 6
-	Speech2ContinuousSession(self uintptr, session unsafe.Pointer) uintptr
+	Speech2ContinuousSession(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 10
-	Speech2RemoveHypothesis(self uintptr, value uint64)
+	Speech2RemoveHypothesis(self uintptr, token uint64)
 	//c0:slot 10
-	SpeechCompileConstraintsAsync(self uintptr, compileOp unsafe.Pointer) uintptr
+	SpeechCompileConstraintsAsync(self uintptr, allow unsafe.Pointer) uintptr
 	//c0:slot 6
-	SpeechFactoryCreate(self uintptr, langObj uintptr, rec unsafe.Pointer) uintptr
+	SpeechFactoryCreate(self uintptr, language uintptr, recognizer unsafe.Pointer) uintptr
 	//c0:slot 7
-	SpeechStaticsSupportedTopic(self uintptr, list unsafe.Pointer) uintptr
+	SpeechStaticsSupportedTopic(self uintptr, languages unsafe.Pointer) uintptr
 }

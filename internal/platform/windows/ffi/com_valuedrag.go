@@ -11,13 +11,13 @@ import (
 //c0:com
 type valuedragMethods interface {
 	//c0:slot 3
-	DragSourceInitBitmap(self uintptr, sdi unsafe.Pointer, dataObj unsafe.Pointer) uintptr
+	DragSourceInitBitmap(self uintptr, pshdi unsafe.Pointer, pDataObject unsafe.Pointer) uintptr
 	//c0:slot 6
-	DropTargetHelperDrop(self uintptr, data uintptr, screenAt unsafe.Pointer, eff uintptr)
+	DropTargetHelperDrop(self uintptr, pDataObject uintptr, ppt unsafe.Pointer, dwEffect uintptr)
 	//c0:slot 3
-	DropTargetHelperEnter(self uintptr, hwnd uintptr, data uintptr, screenAt unsafe.Pointer, eff uintptr)
+	DropTargetHelperEnter(self uintptr, hwndTarget uintptr, pDataObject uintptr, ppt unsafe.Pointer, dwEffect uintptr)
 	//c0:slot 4
 	DropTargetHelperLeave(self uintptr)
 	//c0:slot 5
-	DropTargetHelperOver(self uintptr, screenAt unsafe.Pointer, eff uintptr)
+	DropTargetHelperOver(self uintptr, ppt unsafe.Pointer, dwEffect uintptr)
 }

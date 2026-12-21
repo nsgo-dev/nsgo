@@ -11,5 +11,5 @@ import (
 //c0:com
 type filedragMethods interface {
 	//c0:slot 3
-	ShellItemArrayBindToHandler(self uintptr, a0 uintptr, bhidDataObject unsafe.Pointer, iidDataObject unsafe.Pointer, data unsafe.Pointer) uintptr
+	ShellItemArrayBindToHandler(self uintptr, pbc uintptr, bhid unsafe.Pointer, riid unsafe.Pointer, ppvOut unsafe.Pointer) uintptr
 }

@@ -7,5 +7,5 @@ package ffi
 //c0:com
 type webprocessNativeMethods interface {
 	//c0:slot 37
-	WebGetBrowserProcessID(self uintptr, browser *uint32)
+	WebGetBrowserProcessID(self uintptr, value *uint32)
 }

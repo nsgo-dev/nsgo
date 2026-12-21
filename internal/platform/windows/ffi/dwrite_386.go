@@ -6,7 +6,7 @@ import (
 	"unsafe"
 )
 
-func DWriteCreateFactory(dwFactoryShared uintptr, iidDWriteFactory unsafe.Pointer, f unsafe.Pointer) uintptr {
-	r, _, _ := procDWriteCreateFactory.Call(dwFactoryShared, uintptr(iidDWriteFactory), uintptr(f))
+func DWriteCreateFactory(factoryType uintptr, iid unsafe.Pointer, factory unsafe.Pointer) uintptr {
+	r, _, _ := procDWriteCreateFactory.Call(factoryType, uintptr(iid), uintptr(factory))
 	return r
 }

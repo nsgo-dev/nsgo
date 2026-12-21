@@ -6,86 +6,86 @@ import (
 	"unsafe"
 )
 
-func FileDialogAdvise(self uintptr, events unsafe.Pointer, cookie *uint32) uintptr {
-	return comCall(self, 7, uintptr(events), uintptr(unsafe.Pointer(cookie)))
+func FileDialogAdvise(self uintptr, pfde unsafe.Pointer, pdwCookie *uint32) uintptr {
+	return comCall(self, 7, uintptr(pfde), uintptr(unsafe.Pointer(pdwCookie)))
 }
 
-func FileDialogGetFolder(self uintptr, folder unsafe.Pointer) uintptr {
-	return comCall(self, 13, uintptr(folder))
+func FileDialogGetFolder(self uintptr, ppsi unsafe.Pointer) uintptr {
+	return comCall(self, 13, uintptr(ppsi))
 }
 
-func FileDialogGetOptions(self uintptr, options *uint32) {
-	comCall(self, 10, uintptr(unsafe.Pointer(options)))
+func FileDialogGetOptions(self uintptr, pfos *uint32) {
+	comCall(self, 10, uintptr(unsafe.Pointer(pfos)))
 }
 
-func FileDialogGetResult(self uintptr, item unsafe.Pointer) uintptr {
-	return comCall(self, 20, uintptr(item))
+func FileDialogGetResult(self uintptr, ppsi unsafe.Pointer) uintptr {
+	return comCall(self, 20, uintptr(ppsi))
 }
 
-func FileDialogGetResults(self uintptr, items unsafe.Pointer) uintptr {
-	return comCall(self, 27, uintptr(items))
+func FileDialogGetResults(self uintptr, ppenum unsafe.Pointer) uintptr {
+	return comCall(self, 27, uintptr(ppenum))
 }
 
-func FileDialogSetDefaultExtension(self uintptr, a0 *uint16) {
-	comCall(self, 22, uintptr(unsafe.Pointer(a0)))
+func FileDialogSetDefaultExtension(self uintptr, pszDefaultExtension *uint16) {
+	comCall(self, 22, uintptr(unsafe.Pointer(pszDefaultExtension)))
 }
 
-func FileDialogSetFileName(self uintptr, empty *uint16) uintptr {
-	return comCall(self, 15, uintptr(unsafe.Pointer(empty)))
+func FileDialogSetFileName(self uintptr, pszName *uint16) uintptr {
+	return comCall(self, 15, uintptr(unsafe.Pointer(pszName)))
 }
 
-func FileDialogSetFileTypes(self uintptr, a0 uintptr, filter unsafe.Pointer) uintptr {
-	return comCall(self, 4, a0, uintptr(filter))
+func FileDialogSetFileTypes(self uintptr, cFileTypes uintptr, rgFilterSpec unsafe.Pointer) uintptr {
+	return comCall(self, 4, cFileTypes, uintptr(rgFilterSpec))
 }
 
-func FileDialogSetFolder(self uintptr, item uintptr) {
-	comCall(self, 12, item)
+func FileDialogSetFolder(self uintptr, psi uintptr) {
+	comCall(self, 12, psi)
 }
 
-func FileDialogSetOkButtonLabel(self uintptr, a0 *uint16) {
-	comCall(self, 18, uintptr(unsafe.Pointer(a0)))
+func FileDialogSetOkButtonLabel(self uintptr, pszText *uint16) {
+	comCall(self, 18, uintptr(unsafe.Pointer(pszText)))
 }
 
-func FileDialogSetOptions(self uintptr, options uintptr) uintptr {
-	return comCall(self, 9, options)
+func FileDialogSetOptions(self uintptr, fos uintptr) uintptr {
+	return comCall(self, 9, fos)
 }
 
-func FileDialogSetTitle(self uintptr, a0 *uint16) {
-	comCall(self, 17, uintptr(unsafe.Pointer(a0)))
+func FileDialogSetTitle(self uintptr, pszTitle *uint16) {
+	comCall(self, 17, uintptr(unsafe.Pointer(pszTitle)))
 }
 
-func FileDialogShow(self uintptr, a0 uintptr) uintptr {
-	return comCall(self, 3, a0)
+func FileDialogShow(self uintptr, hwndOwner uintptr) uintptr {
+	return comCall(self, 3, hwndOwner)
 }
 
-func FileDialogUnadvise(self uintptr, cookie uintptr) {
-	comCall(self, 8, cookie)
+func FileDialogUnadvise(self uintptr, dwCookie uintptr) {
+	comCall(self, 8, dwCookie)
 }
 
-func FileOperationDeleteItem(self uintptr, item uintptr, sink unsafe.Pointer) uintptr {
-	return comCall(self, 18, item, uintptr(sink))
+func FileOperationDeleteItem(self uintptr, psiItem uintptr, pfopsItem unsafe.Pointer) uintptr {
+	return comCall(self, 18, psiItem, uintptr(pfopsItem))
 }
 
-func FileOperationGetAnyOperationsAborted(self uintptr, aborted *int32) {
-	comCall(self, 22, uintptr(unsafe.Pointer(aborted)))
+func FileOperationGetAnyOperationsAborted(self uintptr, pfAnyOperationsAborted *int32) {
+	comCall(self, 22, uintptr(unsafe.Pointer(pfAnyOperationsAborted)))
 }
 
 func FileOperationPerformOperations(self uintptr) uintptr {
 	return comCall(self, 21)
 }
 
-func FileOperationSetOperationFlags(self uintptr, a0 uintptr) uintptr {
-	return comCall(self, 5, a0)
+func FileOperationSetOperationFlags(self uintptr, dwOperationFlags uintptr) uintptr {
+	return comCall(self, 5, dwOperationFlags)
 }
 
-func ItemArrayGetCount(self uintptr, n *uint32) {
-	comCall(self, 7, uintptr(unsafe.Pointer(n)))
+func ItemArrayGetCount(self uintptr, pdwNumItems *uint32) {
+	comCall(self, 7, uintptr(unsafe.Pointer(pdwNumItems)))
 }
 
-func ItemArrayGetItemAt(self uintptr, i uintptr, item unsafe.Pointer) uintptr {
-	return comCall(self, 8, i, uintptr(item))
+func ItemArrayGetItemAt(self uintptr, dwIndex uintptr, ppsi unsafe.Pointer) uintptr {
+	return comCall(self, 8, dwIndex, uintptr(ppsi))
 }
 
-func ShellItemGetName(self uintptr, sigdnFileSysPath uintptr, name **uint16) uintptr {
-	return comCall(self, 5, sigdnFileSysPath, uintptr(unsafe.Pointer(name)))
+func ShellItemGetName(self uintptr, sigdnName uintptr, ppszName **uint16) uintptr {
+	return comCall(self, 5, sigdnName, uintptr(unsafe.Pointer(ppszName)))
 }

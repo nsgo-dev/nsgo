@@ -7,24 +7,24 @@ import (
 	"unsafe"
 )
 
-func AttributesSetUINT32(self uintptr, mfMediaEngineOutputFormat unsafe.Pointer, dxgiFormatBGRA uintptr) {
-	comCall(self, 21, uintptr(mfMediaEngineOutputFormat), dxgiFormatBGRA)
+func AttributesSetUINT32(self uintptr, guidKey unsafe.Pointer, unValue uintptr) {
+	comCall(self, 21, uintptr(guidKey), unValue)
 }
 
-func AttributesSetUnknown(self uintptr, mfMediaEngineCallback unsafe.Pointer, notify uintptr) uintptr {
-	return comCall(self, 27, uintptr(mfMediaEngineCallback), notify)
+func AttributesSetUnknown(self uintptr, guidKey unsafe.Pointer, pUnknown uintptr) uintptr {
+	return comCall(self, 27, uintptr(guidKey), pUnknown)
 }
 
-func D3DCreateTexture2D(self uintptr, desc unsafe.Pointer, data unsafe.Pointer, tex unsafe.Pointer) uintptr {
-	return comCall(self, 5, uintptr(desc), uintptr(data), uintptr(tex))
+func D3DCreateTexture2D(self uintptr, pDesc unsafe.Pointer, pInitialData unsafe.Pointer, ppTexture2D unsafe.Pointer) uintptr {
+	return comCall(self, 5, uintptr(pDesc), uintptr(pInitialData), uintptr(ppTexture2D))
 }
 
-func FactoryCreateInstance(self uintptr, flags uintptr, attributes uintptr, engine unsafe.Pointer) uintptr {
-	return comCall(self, 3, flags, attributes, uintptr(engine))
+func FactoryCreateInstance(self uintptr, dwFlags uintptr, pAttr uintptr, ppPlayer unsafe.Pointer) uintptr {
+	return comCall(self, 3, dwFlags, pAttr, uintptr(ppPlayer))
 }
 
-func ManagerResetDevice(self uintptr, d3d uintptr, mfManagerToken uintptr) uintptr {
-	return comCall(self, 7, d3d, mfManagerToken)
+func ManagerResetDevice(self uintptr, pUnkDevice uintptr, resetToken uintptr) uintptr {
+	return comCall(self, 7, pUnkDevice, resetToken)
 }
 
 func MeGetCurrentTime(self uintptr) float64 {
@@ -35,8 +35,8 @@ func MeGetDuration(self uintptr) float64 {
 	return comCallDouble(self, 19)
 }
 
-func MeGetNativeVideoSize(self uintptr, w *uint32, h *uint32) {
-	comCall(self, 40, uintptr(unsafe.Pointer(w)), uintptr(unsafe.Pointer(h)))
+func MeGetNativeVideoSize(self uintptr, cx *uint32, cy *uint32) {
+	comCall(self, 40, uintptr(unsafe.Pointer(cx)), uintptr(unsafe.Pointer(cy)))
 }
 
 func MeIsEnded(self uintptr) uintptr {
@@ -47,24 +47,24 @@ func MeIsPaused(self uintptr) uintptr {
 	return comCall(self, 20)
 }
 
-func MeOnVideoStreamTick(self uintptr, pts *int64) uintptr {
-	return comCall(self, 44, uintptr(unsafe.Pointer(pts)))
+func MeOnVideoStreamTick(self uintptr, pPts *int64) uintptr {
+	return comCall(self, 44, uintptr(unsafe.Pointer(pPts)))
 }
 
 func MePause(self uintptr) uintptr {
 	return comCall(self, 33)
 }
 
-func MeSetSource(self uintptr, bstr uintptr) uintptr {
-	return comCall(self, 6, bstr)
+func MeSetSource(self uintptr, pUrl uintptr) uintptr {
+	return comCall(self, 6, pUrl)
 }
 
 func MeShutdown(self uintptr) {
 	comCall(self, 42)
 }
 
-func MeTransferVideoFrame(self uintptr, texture uintptr, a1 uintptr, r unsafe.Pointer, black *uint32) uintptr {
-	return comCall(self, 43, texture, a1, uintptr(r), uintptr(unsafe.Pointer(black)))
+func MeTransferVideoFrame(self uintptr, pDstSurf uintptr, pSrc uintptr, pDst unsafe.Pointer, pBorderClr *uint32) uintptr {
+	return comCall(self, 43, pDstSurf, pSrc, uintptr(pDst), uintptr(unsafe.Pointer(pBorderClr)))
 }
 
 func MePlay(self uintptr) uintptr {
@@ -95,8 +95,8 @@ func MeSetDefaultPlaybackRate(self uintptr, rate float64) uintptr {
 	return comCall(self, 22, uintptr(uint32(math.Float64bits(rate))), uintptr(math.Float64bits(rate)>>32))
 }
 
-func MeSetCurrentTime(self uintptr, seconds float64) uintptr {
-	return comCall(self, 17, uintptr(uint32(math.Float64bits(seconds))), uintptr(math.Float64bits(seconds)>>32))
+func MeSetCurrentTime(self uintptr, seekTime float64) uintptr {
+	return comCall(self, 17, uintptr(uint32(math.Float64bits(seekTime))), uintptr(math.Float64bits(seekTime)>>32))
 }
 
 func MeSetPreload(self uintptr, preload uintptr) uintptr {

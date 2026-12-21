@@ -18,7 +18,7 @@ func MonoTransformQueryInterface(fn func(unsafe.Pointer, unsafe.Pointer, *unsafe
 }
 
 //c0:callback target=monoTransformGetInputStreamAttributes
-type monoTransformGetInputStreamAttributesCB func(a0 uintptr, a1 uintptr, a2 uintptr) uintptr
+type monoTransformGetInputStreamAttributesCB func(this uintptr, dwInputStreamID uintptr, pAttributes uintptr) uintptr
 
 // MonoTransformGetInputStreamAttributes makes fn what its callback calls and returns the callback's address.
 func MonoTransformGetInputStreamAttributes(fn func(unsafe.Pointer, uintptr, uintptr) uintptr) uintptr {
@@ -27,7 +27,7 @@ func MonoTransformGetInputStreamAttributes(fn func(unsafe.Pointer, uintptr, uint
 }
 
 //c0:callback target=monoTransformGetOutputStreamAttributes
-type monoTransformGetOutputStreamAttributesCB func(a0 uintptr, a1 uintptr, a2 uintptr) uintptr
+type monoTransformGetOutputStreamAttributesCB func(this uintptr, dwOutputStreamID uintptr, pAttributes uintptr) uintptr
 
 // MonoTransformGetOutputStreamAttributes makes fn what its callback calls and returns the callback's address.
 func MonoTransformGetOutputStreamAttributes(fn func(unsafe.Pointer, uintptr, uintptr) uintptr) uintptr {
@@ -36,7 +36,7 @@ func MonoTransformGetOutputStreamAttributes(fn func(unsafe.Pointer, uintptr, uin
 }
 
 //c0:callback target=monoTransformDeleteInputStream
-type monoTransformDeleteInputStreamCB func(a0 uintptr, a1 uintptr) uintptr
+type monoTransformDeleteInputStreamCB func(this uintptr, dwStreamID uintptr) uintptr
 
 // MonoTransformDeleteInputStream makes fn what its callback calls and returns the callback's address.
 func MonoTransformDeleteInputStream(fn func(unsafe.Pointer, uintptr) uintptr) uintptr {
@@ -45,7 +45,7 @@ func MonoTransformDeleteInputStream(fn func(unsafe.Pointer, uintptr) uintptr) ui
 }
 
 //c0:callback target=monoTransformAddInputStreams
-type monoTransformAddInputStreamsCB func(a0 uintptr, a1 uintptr, a2 uintptr) uintptr
+type monoTransformAddInputStreamsCB func(this uintptr, cStreams uintptr, adwStreamIDs uintptr) uintptr
 
 // MonoTransformAddInputStreams makes fn what its callback calls and returns the callback's address.
 func MonoTransformAddInputStreams(fn func(unsafe.Pointer, uintptr, uintptr) uintptr) uintptr {
@@ -135,7 +135,7 @@ func MonoTransformGetOutputStatus(fn func(unsafe.Pointer, *uint32) uintptr) uint
 }
 
 //c0:callback target=monoTransformProcessEvent
-type monoTransformProcessEventCB func(a0 uintptr, a1 uintptr, a2 uintptr) uintptr
+type monoTransformProcessEventCB func(this uintptr, dwInputStreamID uintptr, pEvent uintptr) uintptr
 
 // MonoTransformProcessEvent makes fn what its callback calls and returns the callback's address.
 func MonoTransformProcessEvent(fn func(unsafe.Pointer, uintptr, uintptr) uintptr) uintptr {
@@ -144,7 +144,7 @@ func MonoTransformProcessEvent(fn func(unsafe.Pointer, uintptr, uintptr) uintptr
 }
 
 //c0:callback target=monoTransformProcessMessage
-type monoTransformProcessMessageCB func(t uintptr, message uintptr, a2 uintptr) uintptr
+type monoTransformProcessMessageCB func(t uintptr, message uintptr, ulParam uintptr) uintptr
 
 // MonoTransformProcessMessage makes fn what its callback calls and returns the callback's address.
 func MonoTransformProcessMessage(fn func(unsafe.Pointer, uintptr, uintptr) uintptr) uintptr {
@@ -153,7 +153,7 @@ func MonoTransformProcessMessage(fn func(unsafe.Pointer, uintptr, uintptr) uintp
 }
 
 //c0:callback target=monoTransformProcessInput
-type monoTransformProcessInputCB func(t uintptr, id uint32, sample uintptr, a3 uint32) uintptr
+type monoTransformProcessInputCB func(t uintptr, id uint32, sample uintptr, dwFlags uint32) uintptr
 
 // MonoTransformProcessInput makes fn what its callback calls and returns the callback's address.
 func MonoTransformProcessInput(fn func(unsafe.Pointer, uint32, unsafe.Pointer, uint32) uintptr) uintptr {
@@ -162,7 +162,7 @@ func MonoTransformProcessInput(fn func(unsafe.Pointer, uint32, unsafe.Pointer, u
 }
 
 //c0:callback target=monoTransformProcessOutput
-type monoTransformProcessOutputCB func(t uintptr, a1 uint32, count uint32, buffers uintptr, status uintptr) uintptr
+type monoTransformProcessOutputCB func(t uintptr, dwFlags uint32, count uint32, buffers uintptr, status uintptr) uintptr
 
 // MonoTransformProcessOutput makes fn what its callback calls and returns the callback's address.
 func MonoTransformProcessOutput(fn func(unsafe.Pointer, uint32, uint32, unsafe.Pointer, *uint32) uintptr) uintptr {
@@ -180,7 +180,7 @@ func MonoTransformRelease(fn func(unsafe.Pointer) uintptr) uintptr {
 }
 
 //c0:callback target=monoTransformGetStreamLimits
-type monoTransformGetStreamLimitsCB func(a0 uintptr, inMin uintptr, inMax uintptr, outMin uintptr, outMax uintptr) uintptr
+type monoTransformGetStreamLimitsCB func(this uintptr, inMin uintptr, inMax uintptr, outMin uintptr, outMax uintptr) uintptr
 
 // MonoTransformGetStreamLimits makes fn what its callback calls and returns the callback's address.
 func MonoTransformGetStreamLimits(fn func(unsafe.Pointer, *uint32, *uint32, *uint32, *uint32) uintptr) uintptr {
@@ -189,7 +189,7 @@ func MonoTransformGetStreamLimits(fn func(unsafe.Pointer, *uint32, *uint32, *uin
 }
 
 //c0:callback target=monoTransformGetStreamCount
-type monoTransformGetStreamCountCB func(a0 uintptr, in uintptr, out uintptr) uintptr
+type monoTransformGetStreamCountCB func(this uintptr, in uintptr, out uintptr) uintptr
 
 // MonoTransformGetStreamCount makes fn what its callback calls and returns the callback's address.
 func MonoTransformGetStreamCount(fn func(unsafe.Pointer, *uint32, *uint32) uintptr) uintptr {
@@ -198,7 +198,7 @@ func MonoTransformGetStreamCount(fn func(unsafe.Pointer, *uint32, *uint32) uintp
 }
 
 //c0:callback target=monoTransformGetStreamIDs
-type monoTransformGetStreamIDsCB func(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr
+type monoTransformGetStreamIDsCB func(this uintptr, dwInputIDArraySize uintptr, pdwInputIDs uintptr, dwOutputIDArraySize uintptr, pdwOutputIDs uintptr) uintptr
 
 // MonoTransformGetStreamIDs makes fn what its callback calls and returns the callback's address.
 func MonoTransformGetStreamIDs(fn func(unsafe.Pointer, uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
@@ -207,7 +207,7 @@ func MonoTransformGetStreamIDs(fn func(unsafe.Pointer, uintptr, uintptr, uintptr
 }
 
 //c0:callback target=monoTransformGetInputStreamInfo
-type monoTransformGetInputStreamInfoCB func(a0 uintptr, id uint32, info uintptr) uintptr
+type monoTransformGetInputStreamInfoCB func(this uintptr, id uint32, info uintptr) uintptr
 
 // MonoTransformGetInputStreamInfo makes fn what its callback calls and returns the callback's address.
 func MonoTransformGetInputStreamInfo(fn func(unsafe.Pointer, uint32, unsafe.Pointer) uintptr) uintptr {
@@ -216,7 +216,7 @@ func MonoTransformGetInputStreamInfo(fn func(unsafe.Pointer, uint32, unsafe.Poin
 }
 
 //c0:callback target=monoTransformGetOutputStreamInfo
-type monoTransformGetOutputStreamInfoCB func(a0 uintptr, id uint32, info uintptr) uintptr
+type monoTransformGetOutputStreamInfoCB func(this uintptr, id uint32, info uintptr) uintptr
 
 // MonoTransformGetOutputStreamInfo makes fn what its callback calls and returns the callback's address.
 func MonoTransformGetOutputStreamInfo(fn func(unsafe.Pointer, uint32, unsafe.Pointer) uintptr) uintptr {
@@ -225,7 +225,7 @@ func MonoTransformGetOutputStreamInfo(fn func(unsafe.Pointer, uint32, unsafe.Poi
 }
 
 //c0:callback target=monoTransformGetAttributes
-type monoTransformGetAttributesCB func(a0 uintptr, a1 uintptr) uintptr
+type monoTransformGetAttributesCB func(this uintptr, pAttributes uintptr) uintptr
 
 // MonoTransformGetAttributes makes fn what its callback calls and returns the callback's address.
 func MonoTransformGetAttributes(fn func(unsafe.Pointer, uintptr) uintptr) uintptr {
@@ -256,7 +256,7 @@ func WasapiNotifyDefaultDeviceChanged(fn func(unsafe.Pointer, uintptr, uintptr, 
 }
 
 //c0:callback target=wasapiNotifyDeviceAdded
-type wasapiNotifyDeviceAddedCB func(n uintptr, a1 uintptr) uintptr
+type wasapiNotifyDeviceAddedCB func(n uintptr, pwstrDeviceId uintptr) uintptr
 
 // WasapiNotifyDeviceAdded makes fn what its callback calls and returns the callback's address.
 func WasapiNotifyDeviceAdded(fn func(unsafe.Pointer, *uint16) uintptr) uintptr {
@@ -383,7 +383,7 @@ func DropRelease(fn func(unsafe.Pointer) uintptr) uintptr {
 // The callbacks of embedded_lifecycle_windows.go.
 
 //c0:callback target=rootSubclassProc
-type rootSubclassProcCB func(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr, a4 uintptr, a5 uintptr) uintptr
+type rootSubclassProcCB func(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr, uIdSubclass uintptr, dwRefData uintptr) uintptr
 
 // RootSubclassProc makes fn what its callback calls and returns the callback's address.
 func RootSubclassProc(fn func(uintptr, uintptr, uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
@@ -394,7 +394,7 @@ func RootSubclassProc(fn func(uintptr, uintptr, uintptr, uintptr, uintptr, uintp
 // The callbacks of env.go.
 
 //c0:callback target=monitorFound
-type monitorFoundCB func(monitor uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr
+type monitorFoundCB func(monitor uintptr, hdcMonitor uintptr, lprcMonitor uintptr, dwData uintptr) uintptr
 
 // MonitorFound makes fn what its callback calls and returns the callback's address.
 func MonitorFound(fn func(uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
@@ -416,7 +416,7 @@ func ColorPickerWndProc(fn func(uintptr, uint32, uintptr, uintptr) uintptr) uint
 // The callbacks of frontmost.go.
 
 //c0:callback target=frontmostChanged
-type frontmostChangedCB func(a0 uintptr, event uintptr, hwnd uintptr, object uintptr, a4 uintptr, a5 uintptr, a6 uintptr) uintptr
+type frontmostChangedCB func(hWinEventHook uintptr, event uintptr, hwnd uintptr, object uintptr, idChild uintptr, idEventThread uintptr, dwmsEventTime uintptr) uintptr
 
 // FrontmostChanged makes fn what its callback calls and returns the callback's address.
 func FrontmostChanged(fn func(uintptr, uintptr, uintptr, uintptr, uintptr, uintptr, uintptr) uintptr) uintptr {
@@ -438,7 +438,7 @@ func FrontmostFrameChild(fn func(uintptr, unsafe.Pointer) uintptr) uintptr {
 // The callbacks of network.go.
 
 //c0:callback target=networkInterfaceChanged
-type networkInterfaceChangedCB func(id uintptr, a1 uintptr, a2 uintptr) uintptr
+type networkInterfaceChangedCB func(id uintptr, row uintptr, notificationType uintptr) uintptr
 
 // NetworkInterfaceChanged makes fn what its callback calls and returns the callback's address.
 func NetworkInterfaceChanged(fn func(uintptr, uintptr, uintptr) uintptr) uintptr {
@@ -449,7 +449,7 @@ func NetworkInterfaceChanged(fn func(uintptr, uintptr, uintptr) uintptr) uintptr
 // The callbacks of outline_x86.go.
 
 //c0:callback target=outlinerAddRef
-type outlinerAddRefCB func(a0 uintptr) uintptr
+type outlinerAddRefCB func(this uintptr) uintptr
 
 // OutlinerAddRef makes fn what its callback calls and returns the callback's address.
 func OutlinerAddRef(fn func(unsafe.Pointer) uintptr) uintptr {
@@ -458,7 +458,7 @@ func OutlinerAddRef(fn func(unsafe.Pointer) uintptr) uintptr {
 }
 
 //c0:callback target=outlinerPixelsPerDip
-type outlinerPixelsPerDipCB func(a0 uintptr, a1 uintptr, ppd uintptr) uintptr
+type outlinerPixelsPerDipCB func(this uintptr, clientDrawingContext uintptr, ppd uintptr) uintptr
 
 // OutlinerPixelsPerDip makes fn what its callback calls and returns the callback's address.
 func OutlinerPixelsPerDip(fn func(unsafe.Pointer, uintptr, *float32) uintptr) uintptr {
@@ -476,7 +476,7 @@ func OutlinerQueryInterface(fn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Poin
 }
 
 //c0:callback target=outlinerRelease
-type outlinerReleaseCB func(a0 uintptr) uintptr
+type outlinerReleaseCB func(this uintptr) uintptr
 
 // OutlinerRelease makes fn what its callback calls and returns the callback's address.
 func OutlinerRelease(fn func(unsafe.Pointer) uintptr) uintptr {
@@ -485,7 +485,7 @@ func OutlinerRelease(fn func(unsafe.Pointer) uintptr) uintptr {
 }
 
 //c0:callback target=outlinerSnapping
-type outlinerSnappingCB func(a0 uintptr, a1 uintptr, disabled uintptr) uintptr
+type outlinerSnappingCB func(this uintptr, clientDrawingContext uintptr, disabled uintptr) uintptr
 
 // OutlinerSnapping makes fn what its callback calls and returns the callback's address.
 func OutlinerSnapping(fn func(unsafe.Pointer, uintptr, *int32) uintptr) uintptr {
@@ -494,7 +494,7 @@ func OutlinerSnapping(fn func(unsafe.Pointer, uintptr, *int32) uintptr) uintptr 
 }
 
 //c0:callback target=outlinerTransform
-type outlinerTransformCB func(a0 uintptr, a1 uintptr, m uintptr) uintptr
+type outlinerTransformCB func(this uintptr, clientDrawingContext uintptr, m uintptr) uintptr
 
 // OutlinerTransform makes fn what its callback calls and returns the callback's address.
 func OutlinerTransform(fn func(unsafe.Pointer, uintptr, unsafe.Pointer) uintptr) uintptr {
@@ -1073,7 +1073,7 @@ func ReHostTxViewChange(fn func(unsafe.Pointer, uintptr) uintptr) uintptr {
 // The callbacks of share.go.
 
 //c0:callback target=inspectableGetIids
-type inspectableGetIidsCB func(a0 uintptr, count uintptr, iids uintptr) uintptr
+type inspectableGetIidsCB func(this uintptr, count uintptr, iids uintptr) uintptr
 
 // InspectableGetIids makes fn what its callback calls and returns the callback's address.
 func InspectableGetIids(fn func(uintptr, *uint32, *unsafe.Pointer) uintptr) uintptr {
@@ -1082,7 +1082,7 @@ func InspectableGetIids(fn func(uintptr, *uint32, *unsafe.Pointer) uintptr) uint
 }
 
 //c0:callback target=inspectableGetRuntimeClassName
-type inspectableGetRuntimeClassNameCB func(a0 uintptr, name uintptr) uintptr
+type inspectableGetRuntimeClassNameCB func(this uintptr, name uintptr) uintptr
 
 // InspectableGetRuntimeClassName makes fn what its callback calls and returns the callback's address.
 func InspectableGetRuntimeClassName(fn func(uintptr, *uintptr) uintptr) uintptr {
@@ -1091,7 +1091,7 @@ func InspectableGetRuntimeClassName(fn func(uintptr, *uintptr) uintptr) uintptr 
 }
 
 //c0:callback target=inspectableGetTrustLevel
-type inspectableGetTrustLevelCB func(a0 uintptr, level uintptr) uintptr
+type inspectableGetTrustLevelCB func(this uintptr, level uintptr) uintptr
 
 // InspectableGetTrustLevel makes fn what its callback calls and returns the callback's address.
 func InspectableGetTrustLevel(fn func(uintptr, *int32) uintptr) uintptr {
@@ -1210,7 +1210,7 @@ func FileDialogEventsAddRef(fn func(unsafe.Pointer) uintptr) uintptr {
 }
 
 //c0:callback target=fileDialogEventsDefaultResponse
-type fileDialogEventsDefaultResponseCB func(a0 uintptr, a1 uintptr, a2 uintptr, response uintptr) uintptr
+type fileDialogEventsDefaultResponseCB func(this uintptr, pfd uintptr, psi uintptr, response uintptr) uintptr
 
 // FileDialogEventsDefaultResponse makes fn what its callback calls and returns the callback's address.
 func FileDialogEventsDefaultResponse(fn func(unsafe.Pointer, uintptr, uintptr, *uint32) uintptr) uintptr {
@@ -1228,7 +1228,7 @@ func FileDialogEventsFileOK(fn func(unsafe.Pointer, unsafe.Pointer) uintptr) uin
 }
 
 //c0:callback target=fileDialogEventsFolderChange
-type fileDialogEventsFolderChangeCB func(e uintptr, a1 uintptr) uintptr
+type fileDialogEventsFolderChangeCB func(e uintptr, pfd uintptr) uintptr
 
 // FileDialogEventsFolderChange makes fn what its callback calls and returns the callback's address.
 func FileDialogEventsFolderChange(fn func(unsafe.Pointer, uintptr) uintptr) uintptr {
@@ -1237,7 +1237,7 @@ func FileDialogEventsFolderChange(fn func(unsafe.Pointer, uintptr) uintptr) uint
 }
 
 //c0:callback target=fileDialogEventsOverwrite
-type fileDialogEventsOverwriteCB func(e uintptr, a1 uintptr, item uintptr, response uintptr) uintptr
+type fileDialogEventsOverwriteCB func(e uintptr, pfd uintptr, item uintptr, response uintptr) uintptr
 
 // FileDialogEventsOverwrite makes fn what its callback calls and returns the callback's address.
 func FileDialogEventsOverwrite(fn func(unsafe.Pointer, uintptr, unsafe.Pointer, *uint32) uintptr) uintptr {
@@ -1529,7 +1529,7 @@ func InlineRelease(fn func(unsafe.Pointer) uintptr) uintptr {
 // The callbacks of textrenderer.go.
 
 //c0:callback target=hiddenEffectKeep
-type hiddenEffectKeepCB func(a0 uintptr) uintptr
+type hiddenEffectKeepCB func(this uintptr) uintptr
 
 // HiddenEffectKeep makes fn what its callback calls and returns the callback's address.
 func HiddenEffectKeep(fn func(unsafe.Pointer) uintptr) uintptr {
@@ -1556,7 +1556,7 @@ func TextRendererCurrentTransform(fn func(unsafe.Pointer, uintptr, unsafe.Pointe
 }
 
 //c0:callback target=textRendererKeep
-type textRendererKeepCB func(a0 uintptr) uintptr
+type textRendererKeepCB func(this uintptr) uintptr
 
 // TextRendererKeep makes fn what its callback calls and returns the callback's address.
 func TextRendererKeep(fn func(unsafe.Pointer) uintptr) uintptr {
@@ -1596,7 +1596,7 @@ func TextRendererQueryInterface(fn func(unsafe.Pointer, unsafe.Pointer, *unsafe.
 // The callbacks of toast_activation.go.
 
 //c0:callback target=toastActivationCallbackActivate
-type toastActivationCallbackActivateCB func(a0 uintptr, a1 uintptr, args uintptr, data uintptr, count uint32) uintptr
+type toastActivationCallbackActivateCB func(this uintptr, appUserModelId uintptr, args uintptr, data uintptr, count uint32) uintptr
 
 // ToastActivationCallbackActivate makes fn what its callback calls and returns the callback's address.
 func ToastActivationCallbackActivate(fn func(unsafe.Pointer, *uint16, *uint16, unsafe.Pointer, uint32) uintptr) uintptr {
@@ -1650,7 +1650,7 @@ func ToastClassFactoryCreate(fn func(unsafe.Pointer, uintptr, unsafe.Pointer, *u
 }
 
 //c0:callback target=toastClassFactoryLock
-type toastClassFactoryLockCB func(a0 uintptr, lock uintptr) uintptr
+type toastClassFactoryLockCB func(this uintptr, lock uintptr) uintptr
 
 // ToastClassFactoryLock makes fn what its callback calls and returns the callback's address.
 func ToastClassFactoryLock(fn func(unsafe.Pointer, uintptr) uintptr) uintptr {
@@ -2308,7 +2308,7 @@ func ValueDataAddRef(fn func(unsafe.Pointer) uintptr) uintptr {
 }
 
 //c0:callback target=valueDataDAdvise
-type valueDataDAdviseCB func(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr
+type valueDataDAdviseCB func(this uintptr, pformatetc uintptr, advf uintptr, pAdvSink uintptr, pdwConnection uintptr) uintptr
 
 // ValueDataDAdvise makes fn what its callback calls and returns the callback's address.
 func ValueDataDAdvise(fn func(unsafe.Pointer, unsafe.Pointer, uintptr, uintptr, *uint32) uintptr) uintptr {
@@ -2317,7 +2317,7 @@ func ValueDataDAdvise(fn func(unsafe.Pointer, unsafe.Pointer, uintptr, uintptr, 
 }
 
 //c0:callback target=valueDataDUnadvise
-type valueDataDUnadviseCB func(a0 uintptr, a1 uintptr) uintptr
+type valueDataDUnadviseCB func(this uintptr, dwConnection uintptr) uintptr
 
 // ValueDataDUnadvise makes fn what its callback calls and returns the callback's address.
 func ValueDataDUnadvise(fn func(unsafe.Pointer, uintptr) uintptr) uintptr {
@@ -2326,7 +2326,7 @@ func ValueDataDUnadvise(fn func(unsafe.Pointer, uintptr) uintptr) uintptr {
 }
 
 //c0:callback target=valueDataEnumDAdvise
-type valueDataEnumDAdviseCB func(a0 uintptr, out uintptr) uintptr
+type valueDataEnumDAdviseCB func(this uintptr, out uintptr) uintptr
 
 // ValueDataEnumDAdvise makes fn what its callback calls and returns the callback's address.
 func ValueDataEnumDAdvise(fn func(unsafe.Pointer, *unsafe.Pointer) uintptr) uintptr {
@@ -2344,7 +2344,7 @@ func ValueDataEnumFormatEtc(fn func(unsafe.Pointer, uintptr, *unsafe.Pointer) ui
 }
 
 //c0:callback target=valueDataGetCanonicalFormatEtc
-type valueDataGetCanonicalFormatEtcCB func(a0 uintptr, in uintptr, out uintptr) uintptr
+type valueDataGetCanonicalFormatEtcCB func(this uintptr, in uintptr, out uintptr) uintptr
 
 // ValueDataGetCanonicalFormatEtc makes fn what its callback calls and returns the callback's address.
 func ValueDataGetCanonicalFormatEtc(fn func(unsafe.Pointer, unsafe.Pointer, unsafe.Pointer) uintptr) uintptr {
@@ -2362,7 +2362,7 @@ func ValueDataGetData(fn func(unsafe.Pointer, unsafe.Pointer, unsafe.Pointer) ui
 }
 
 //c0:callback target=valueDataGetDataHere
-type valueDataGetDataHereCB func(a0 uintptr, a1 uintptr, a2 uintptr) uintptr
+type valueDataGetDataHereCB func(this uintptr, pformatetc uintptr, pmedium uintptr) uintptr
 
 // ValueDataGetDataHere makes fn what its callback calls and returns the callback's address.
 func ValueDataGetDataHere(fn func(unsafe.Pointer, unsafe.Pointer, unsafe.Pointer) uintptr) uintptr {
@@ -2416,7 +2416,7 @@ func ValueDropSourceAddRef(fn func(unsafe.Pointer) uintptr) uintptr {
 }
 
 //c0:callback target=valueDropSourceGiveFeedback
-type valueDropSourceGiveFeedbackCB func(a0 uintptr, a1 uintptr) uintptr
+type valueDropSourceGiveFeedbackCB func(this uintptr, dwEffect uintptr) uintptr
 
 // ValueDropSourceGiveFeedback makes fn what its callback calls and returns the callback's address.
 func ValueDropSourceGiveFeedback(fn func(unsafe.Pointer, uintptr) uintptr) uintptr {

@@ -6,12 +6,12 @@ import (
 	"unsafe"
 )
 
-func CreateRandomAccessStreamOverStream(stream uintptr, a1 uintptr, iidCoverStream unsafe.Pointer, random unsafe.Pointer) uintptr {
-	r, _, _ := ProcCreateRandomAccessStreamOverStream.Call(stream, a1, uintptr(iidCoverStream), uintptr(random))
+func CreateRandomAccessStreamOverStream(stream uintptr, options uintptr, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr {
+	r, _, _ := ProcCreateRandomAccessStreamOverStream.Call(stream, options, uintptr(riid), uintptr(ppv))
 	return r
 }
 
-func GetDpiForMonitor(monitor uintptr, a1 uintptr, dpi *uint32, dpiY *uint32) uintptr {
-	r, _, _ := ProcGetDpiForMonitor.Call(monitor, a1, uintptr(unsafe.Pointer(dpi)), uintptr(unsafe.Pointer(dpiY)))
+func GetDpiForMonitor(hmonitor uintptr, dpiType uintptr, dpiX *uint32, dpiY *uint32) uintptr {
+	r, _, _ := ProcGetDpiForMonitor.Call(hmonitor, dpiType, uintptr(unsafe.Pointer(dpiX)), uintptr(unsafe.Pointer(dpiY)))
 	return r
 }

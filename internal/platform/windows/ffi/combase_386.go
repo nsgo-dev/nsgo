@@ -6,18 +6,18 @@ import (
 	"unsafe"
 )
 
-func RoActivateInstance(class uintptr, inspectable unsafe.Pointer) uintptr {
-	r, _, _ := procRoActivateInstance.Call(class, uintptr(inspectable))
+func RoActivateInstance(activatableClassId uintptr, instance unsafe.Pointer) uintptr {
+	r, _, _ := procRoActivateInstance.Call(activatableClassId, uintptr(instance))
 	return r
 }
 
-func RoGetActivationFactory(h uintptr, iid unsafe.Pointer, f unsafe.Pointer) uintptr {
-	r, _, _ := ProcRoGetActivationFactory.Call(h, uintptr(iid), uintptr(f))
+func RoGetActivationFactory(activatableClassId uintptr, iid unsafe.Pointer, factory unsafe.Pointer) uintptr {
+	r, _, _ := ProcRoGetActivationFactory.Call(activatableClassId, uintptr(iid), uintptr(factory))
 	return r
 }
 
-func RoInitialize(multiThreaded uintptr) uintptr {
-	r, _, _ := ProcRoInitialize.Call(multiThreaded)
+func RoInitialize(initType uintptr) uintptr {
+	r, _, _ := ProcRoInitialize.Call(initType)
 	return r
 }
 
@@ -25,15 +25,15 @@ func RoUninitialize() {
 	procRoUninitialize.Call()
 }
 
-func WindowsCreateString(u *uint16, a1 uintptr, h *uintptr) {
-	ProcWindowsCreateString.Call(uintptr(unsafe.Pointer(u)), a1, uintptr(unsafe.Pointer(h)))
+func WindowsCreateString(sourceString *uint16, length uintptr, stringArg *uintptr) {
+	ProcWindowsCreateString.Call(uintptr(unsafe.Pointer(sourceString)), length, uintptr(unsafe.Pointer(stringArg)))
 }
 
-func WindowsDeleteString(h uintptr) {
-	ProcWindowsDeleteString.Call(h)
+func WindowsDeleteString(stringArg uintptr) {
+	ProcWindowsDeleteString.Call(stringArg)
 }
 
-func WindowsGetStringRawBuffer(h uintptr, n *uint32) uintptr {
-	r, _, _ := procWindowsGetStringRawBuffer.Call(h, uintptr(unsafe.Pointer(n)))
+func WindowsGetStringRawBuffer(stringArg uintptr, length *uint32) uintptr {
+	r, _, _ := procWindowsGetStringRawBuffer.Call(stringArg, uintptr(unsafe.Pointer(length)))
 	return r
 }

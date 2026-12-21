@@ -10,22 +10,22 @@ func StartupDisable(self uintptr) uintptr {
 	return comCall(self, 7)
 }
 
-func StartupGetAsync(self uintptr, id uintptr, op unsafe.Pointer) uintptr {
-	return comCall(self, 7, id, uintptr(op))
+func StartupGetAsync(self uintptr, taskId uintptr, operation unsafe.Pointer) uintptr {
+	return comCall(self, 7, taskId, uintptr(operation))
 }
 
-func StartupRequestEnable(self uintptr, op unsafe.Pointer) uintptr {
-	return comCall(self, 6, uintptr(op))
+func StartupRequestEnable(self uintptr, fEnable unsafe.Pointer) uintptr {
+	return comCall(self, 6, uintptr(fEnable))
 }
 
-func StartupState(self uintptr, state *int32) uintptr {
-	return comCall(self, 8, uintptr(unsafe.Pointer(state)))
+func StartupState(self uintptr, value *int32) uintptr {
+	return comCall(self, 8, uintptr(unsafe.Pointer(value)))
 }
 
-func AppInstanceStaticsGetActivatedEventArgs(self uintptr, args unsafe.Pointer) uintptr {
-	return comCall(self, 7, uintptr(args))
+func AppInstanceStaticsGetActivatedEventArgs(self uintptr, result unsafe.Pointer) uintptr {
+	return comCall(self, 7, uintptr(result))
 }
 
-func ActivatedEventArgsKind(self uintptr, kind unsafe.Pointer) uintptr {
-	return comCall(self, 6, uintptr(kind))
+func ActivatedEventArgsKind(self uintptr, value unsafe.Pointer) uintptr {
+	return comCall(self, 6, uintptr(value))
 }

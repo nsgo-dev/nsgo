@@ -2,6 +2,6 @@
 
 package ffi
 
-func MeSetByteStream(self uintptr, stream uintptr, name uintptr) uintptr {
-	return comCall(self, 45, stream, name)
+func MeSetByteStream(self uintptr, pByteStream uintptr, pURL uintptr) uintptr {
+	return comCall(self, 45, pByteStream, pURL)
 }

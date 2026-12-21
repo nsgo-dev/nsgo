@@ -11,7 +11,7 @@ import (
 //c0:com
 type frontmostIdentityMethods interface {
 	//c0:slot 5
-	PropertyStoreGetValue(self uintptr, pkeyAppUserModelID unsafe.Pointer, value unsafe.Pointer) uintptr
+	PropertyStoreGetValue(self uintptr, key unsafe.Pointer, pv unsafe.Pointer) uintptr
 	//c0:slot 5
-	ShellItemGetDisplayName(self uintptr, a0 uintptr, display **uint16) uintptr
+	ShellItemGetDisplayName(self uintptr, sigdnName uintptr, ppszName **uint16) uintptr
 }

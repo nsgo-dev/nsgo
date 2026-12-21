@@ -11,41 +11,41 @@ import (
 //c0:c noreenter
 type gdi32Gdi interface {
 	//c0:fn procBitBlt.Addr()
-	BitBlt(mem uintptr, a1 uintptr, a2 uintptr, width uintptr, height uintptr, screenDC uintptr, x uintptr, y uintptr, srcCopy uintptr) uintptr
+	BitBlt(hdc uintptr, x uintptr, y uintptr, cx uintptr, cy uintptr, hdcSrc uintptr, x1 uintptr, y1 uintptr, rop uintptr) uintptr
 	//c0:fn procChoosePixelFormat.Addr()
-	ChoosePixelFormat(hdc uintptr, pfd unsafe.Pointer) uintptr
+	ChoosePixelFormat(hdc uintptr, ppfd unsafe.Pointer) uintptr
 	//c0:fn procCombineRgn.Addr()
-	CombineRgn(region uintptr, region2 uintptr, cut uintptr, rgnAnd uintptr)
+	CombineRgn(hrgnDst uintptr, hrgnSrc1 uintptr, hrgnSrc2 uintptr, iMode uintptr)
 	//c0:fn procCreateBitmap.Addr()
-	CreateBitmap(size uintptr, h uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr
+	CreateBitmap(nWidth uintptr, nHeight uintptr, nPlanes uintptr, nBitCount uintptr, lpBits uintptr) uintptr
 	//c0:fn procCreateCompatibleBitmap.Addr()
-	CreateCompatibleBitmap(dc uintptr, width uintptr, height uintptr) uintptr
+	CreateCompatibleBitmap(hdc uintptr, cx uintptr, cy uintptr) uintptr
 	//c0:fn procCreateCompatibleDC.Addr()
-	CreateCompatibleDC(dc uintptr) uintptr
+	CreateCompatibleDC(hdc uintptr) uintptr
 	//c0:fn procCreateDIBSection.Addr()
-	CreateDIBSection(dc uintptr, bi unsafe.Pointer, a2 uintptr, bits *unsafe.Pointer, a4 uintptr, a5 uintptr) uintptr
+	CreateDIBSection(hdc uintptr, pbmi unsafe.Pointer, usage uintptr, ppvBits *unsafe.Pointer, hSection uintptr, offset uintptr) uintptr
 	//c0:fn procCreateFontW.Addr()
-	CreateFontW(height uintptr, a1 uintptr, a2 uintptr, a3 uintptr, fwBold uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, antialiased uintptr, a12 uintptr, a13 *uint16) uintptr
+	CreateFontW(cHeight uintptr, cWidth uintptr, cEscapement uintptr, cOrientation uintptr, cWeight uintptr, bItalic uintptr, bUnderline uintptr, bStrikeOut uintptr, iCharSet uintptr, iOutPrecision uintptr, iClipPrecision uintptr, iQuality uintptr, iPitchAndFamily uintptr, pszFaceName *uint16) uintptr
 	//c0:fn procCreateRectRgn.Addr()
-	CreateRectRgn(a0 uintptr, a1 uintptr, width uintptr, height uintptr) uintptr
+	CreateRectRgn(x1 uintptr, y1 uintptr, x2 uintptr, y2 uintptr) uintptr
 	//c0:fn procCreateRoundRectRgn.Addr()
-	CreateRoundRectRgn(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr) uintptr
+	CreateRoundRectRgn(x1 uintptr, y1 uintptr, x2 uintptr, y2 uintptr, w uintptr, h uintptr) uintptr
 	//c0:fn procDeleteDC.Addr()
-	DeleteDC(dc uintptr)
+	DeleteDC(hdc uintptr)
 	//c0:fn procDeleteObject.Addr()
-	DeleteObject(dib uintptr)
+	DeleteObject(ho uintptr)
 	//c0:fn procGetDIBits.Addr()
-	GetDIBits(mem uintptr, bmp uintptr, a2 uintptr, height uintptr, pix unsafe.Pointer, info unsafe.Pointer, a6 uintptr) uintptr
+	GetDIBits(hdc uintptr, hbm uintptr, start uintptr, cLines uintptr, lpvBits unsafe.Pointer, lpbmi unsafe.Pointer, usage uintptr) uintptr
 	//c0:fn procGetObjectW.Addr()
-	GetObjectW(color uintptr, a1 uintptr, bm unsafe.Pointer) uintptr
+	GetObjectW(h uintptr, c uintptr, pv unsafe.Pointer) uintptr
 	//c0:fn procGetPixel.Addr()
-	GetPixel(dc uintptr, x uintptr, y uintptr) uintptr
+	GetPixel(hdc uintptr, x uintptr, y uintptr) uintptr
 	//c0:fn procSelectObject.Addr()
-	SelectObject(mem uintptr, old uintptr) uintptr
+	SelectObject(hdc uintptr, h uintptr) uintptr
 	//c0:fn procSetBkMode.Addr()
-	SetBkMode(dc uintptr, transparent uintptr)
+	SetBkMode(hdc uintptr, mode uintptr)
 	//c0:fn procSetPixelFormat.Addr()
-	SetPixelFormat(hdc uintptr, pf uintptr, pfd unsafe.Pointer) uintptr
+	SetPixelFormat(hdc uintptr, format uintptr, ppfd unsafe.Pointer) uintptr
 	//c0:fn procSetTextColor.Addr()
-	SetTextColor(dc uintptr, a1 uintptr)
+	SetTextColor(hdc uintptr, color uintptr)
 }

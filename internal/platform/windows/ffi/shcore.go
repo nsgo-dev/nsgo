@@ -11,7 +11,7 @@ import (
 //c0:c
 type shcoreCalls interface {
 	//c0:fn ProcCreateRandomAccessStreamOverStream.Addr()
-	CreateRandomAccessStreamOverStream(stream uintptr, a1 uintptr, iidCoverStream unsafe.Pointer, random unsafe.Pointer) uintptr
+	CreateRandomAccessStreamOverStream(stream uintptr, options uintptr, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr
 }
 
 // Leaves: reading window, input, monitor and keyboard state sends no message to a window, so no window procedure runs.
@@ -19,5 +19,5 @@ type shcoreCalls interface {
 //c0:c noreenter
 type shcoreQueries interface {
 	//c0:fn ProcGetDpiForMonitor.Addr()
-	GetDpiForMonitor(monitor uintptr, a1 uintptr, dpi *uint32, dpiY *uint32) uintptr
+	GetDpiForMonitor(hmonitor uintptr, dpiType uintptr, dpiX *uint32, dpiY *uint32) uintptr
 }

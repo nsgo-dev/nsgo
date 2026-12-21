@@ -7,55 +7,55 @@ import (
 	"unsafe"
 )
 
-func ConvertSecurityDescriptorToStringSecurityDescriptorW(sd uintptr, instanceSDDLRevision1 uintptr, instanceDACLSecurityInfo uintptr, strPtr **uint16, strLen *uint32) (uintptr, uintptr) {
-	r, _, err := procConvertSecurityDescriptorToStringSecurityDescriptorW.Call(sd, instanceSDDLRevision1, instanceDACLSecurityInfo, uintptr(unsafe.Pointer(strPtr)), uintptr(unsafe.Pointer(strLen)))
+func ConvertSecurityDescriptorToStringSecurityDescriptorW(securityDescriptor uintptr, requestedStringSDRevision uintptr, securityInformation uintptr, stringSecurityDescriptor **uint16, stringSecurityDescriptorLen *uint32) (uintptr, uintptr) {
+	r, _, err := procConvertSecurityDescriptorToStringSecurityDescriptorW.Call(securityDescriptor, requestedStringSDRevision, securityInformation, uintptr(unsafe.Pointer(stringSecurityDescriptor)), uintptr(unsafe.Pointer(stringSecurityDescriptorLen)))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func ConvertStringSecurityDescriptorToSecurityDescriptorW(a0 *uint16, instanceSDDLRevision1 uintptr, sd *uintptr, a3 uintptr) (uintptr, uintptr) {
-	r, _, err := procConvertStringSecurityDescriptorToSecurityDescriptorW.Call(uintptr(unsafe.Pointer(a0)), instanceSDDLRevision1, uintptr(unsafe.Pointer(sd)), a3)
+func ConvertStringSecurityDescriptorToSecurityDescriptorW(stringSecurityDescriptor *uint16, stringSDRevision uintptr, securityDescriptor *uintptr, securityDescriptorSize uintptr) (uintptr, uintptr) {
+	r, _, err := procConvertStringSecurityDescriptorToSecurityDescriptorW.Call(uintptr(unsafe.Pointer(stringSecurityDescriptor)), stringSDRevision, uintptr(unsafe.Pointer(securityDescriptor)), securityDescriptorSize)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func CredDeleteW(target *uint16, credTypeGeneric uintptr, a2 uintptr) (uintptr, uintptr) {
-	r, _, err := procCredDeleteW.Call(uintptr(unsafe.Pointer(target)), credTypeGeneric, a2)
+func CredDeleteW(targetName *uint16, typ uintptr, flags uintptr) (uintptr, uintptr) {
+	r, _, err := procCredDeleteW.Call(uintptr(unsafe.Pointer(targetName)), typ, flags)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func CredFree(c unsafe.Pointer) {
-	procCredFree.Call(uintptr(c))
+func CredFree(buffer unsafe.Pointer) {
+	procCredFree.Call(uintptr(buffer))
 }
 
-func CredReadW(target *uint16, credTypeGeneric uintptr, a2 uintptr, c unsafe.Pointer) (uintptr, uintptr) {
-	r, _, err := procCredReadW.Call(uintptr(unsafe.Pointer(target)), credTypeGeneric, a2, uintptr(c))
+func CredReadW(targetName *uint16, typ uintptr, flags uintptr, credential unsafe.Pointer) (uintptr, uintptr) {
+	r, _, err := procCredReadW.Call(uintptr(unsafe.Pointer(targetName)), typ, flags, uintptr(credential))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func CredWriteW(c unsafe.Pointer, a1 uintptr) (uintptr, uintptr) {
-	r, _, err := procCredWriteW.Call(uintptr(c), a1)
+func CredWriteW(credential unsafe.Pointer, flags uintptr) (uintptr, uintptr) {
+	r, _, err := procCredWriteW.Call(uintptr(credential), flags)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func GetSecurityInfo(pipe uintptr, instanceSEKernelObject uintptr, instanceDACLSecurityInfo uintptr, a3 uintptr, a4 uintptr, dacl *uintptr, a6 uintptr, sd *uintptr) uintptr {
-	r, _, _ := procGetSecurityInfo.Call(pipe, instanceSEKernelObject, instanceDACLSecurityInfo, a3, a4, uintptr(unsafe.Pointer(dacl)), a6, uintptr(unsafe.Pointer(sd)))
+func GetSecurityInfo(handle uintptr, objectType uintptr, securityInfo uintptr, ppsidOwner uintptr, ppsidGroup uintptr, ppDacl *uintptr, ppSacl uintptr, ppSecurityDescriptor *uintptr) uintptr {
+	r, _, _ := procGetSecurityInfo.Call(handle, objectType, securityInfo, ppsidOwner, ppsidGroup, uintptr(unsafe.Pointer(ppDacl)), ppSacl, uintptr(unsafe.Pointer(ppSecurityDescriptor)))
 	return r
 }
 
-func RegCreateKeyExW(hKEY_CURRENT_USER uintptr, a1 *uint16, a2 uintptr, a3 uintptr, regOptionVolatile uintptr, kEY_WRITE uintptr, a6 uintptr, key unsafe.Pointer, a8 uintptr) uintptr {
-	r, _, _ := procRegCreateKeyExW.Call(hKEY_CURRENT_USER, uintptr(unsafe.Pointer(a1)), a2, a3, regOptionVolatile, kEY_WRITE, a6, uintptr(key), a8)
+func RegCreateKeyExW(hKey uintptr, lpSubKey *uint16, reserved uintptr, lpClass uintptr, dwOptions uintptr, samDesired uintptr, lpSecurityAttributes uintptr, phkResult unsafe.Pointer, lpdwDisposition uintptr) uintptr {
+	r, _, _ := procRegCreateKeyExW.Call(hKey, uintptr(unsafe.Pointer(lpSubKey)), reserved, lpClass, dwOptions, samDesired, lpSecurityAttributes, uintptr(phkResult), lpdwDisposition)
 	return r
 }
 
-func RegDeleteTreeW(hKEY_CURRENT_USER uintptr, a1 *uint16) {
-	procRegDeleteTreeW.Call(hKEY_CURRENT_USER, uintptr(unsafe.Pointer(a1)))
+func RegDeleteTreeW(hKey uintptr, lpSubKey *uint16) {
+	procRegDeleteTreeW.Call(hKey, uintptr(unsafe.Pointer(lpSubKey)))
 }
 
-func RegDeleteValueW(key uintptr, a1 *uint16) uintptr {
-	r, _, _ := procRegDeleteValueW.Call(key, uintptr(unsafe.Pointer(a1)))
+func RegDeleteValueW(hKey uintptr, lpValueName *uint16) uintptr {
+	r, _, _ := procRegDeleteValueW.Call(hKey, uintptr(unsafe.Pointer(lpValueName)))
 	return r
 }
 
-func RegSetValueExW(key uintptr, valueName *uint16, a2 uintptr, rEG_SZ uintptr, v unsafe.Pointer, a5 uintptr) uintptr {
-	r, _, _ := procRegSetValueExW.Call(key, uintptr(unsafe.Pointer(valueName)), a2, rEG_SZ, uintptr(v), a5)
+func RegSetValueExW(hKey uintptr, lpValueName *uint16, reserved uintptr, dwType uintptr, lpData unsafe.Pointer, cbData uintptr) uintptr {
+	r, _, _ := procRegSetValueExW.Call(hKey, uintptr(unsafe.Pointer(lpValueName)), reserved, dwType, uintptr(lpData), cbData)
 	return r
 }

@@ -11,9 +11,9 @@ import (
 //c0:c noreenter
 type xinputLeaves interface {
 	//c0:fn procXInputGetState.Addr()
-	XInputGetState(user uintptr, state unsafe.Pointer) uintptr
+	XInputGetState(dwUserIndex uintptr, pState unsafe.Pointer) uintptr
 	//c0:fn procXInputGetCapabilities.Addr()
-	XInputGetCapabilities(user uintptr, flags uintptr, caps unsafe.Pointer) uintptr
+	XInputGetCapabilities(dwUserIndex uintptr, dwFlags uintptr, pCapabilities unsafe.Pointer) uintptr
 	//c0:fn procXInputSetState.Addr()
-	XInputSetState(user uintptr, vibration unsafe.Pointer) uintptr
+	XInputSetState(dwUserIndex uintptr, pVibration unsafe.Pointer) uintptr
 }

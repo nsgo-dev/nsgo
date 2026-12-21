@@ -7,56 +7,56 @@ import (
 	"unsafe"
 )
 
-func CloseHandle(h uintptr) {
-	procCloseHandle.Call(h)
+func CloseHandle(hObject uintptr) {
+	procCloseHandle.Call(hObject)
 }
 
-func ConnectNamedPipe(pipe uintptr, a1 uintptr) (uintptr, uintptr) {
-	r, _, err := procConnectNamedPipe.Call(pipe, a1)
+func ConnectNamedPipe(hNamedPipe uintptr, lpOverlapped uintptr) (uintptr, uintptr) {
+	r, _, err := procConnectNamedPipe.Call(hNamedPipe, lpOverlapped)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func CreateEventW(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) (uintptr, uintptr) {
-	r, _, err := procCreateEventW.Call(a0, a1, a2, a3)
+func CreateEventW(lpEventAttributes uintptr, bManualReset uintptr, bInitialState uintptr, lpName uintptr) (uintptr, uintptr) {
+	r, _, err := procCreateEventW.Call(lpEventAttributes, bManualReset, bInitialState, lpName)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func CreateFileW(name *uint16, instanceGenericWrite uintptr, a2 uintptr, a3 uintptr, instanceOpenExisting uintptr, a5 uintptr, a6 uintptr) (uintptr, uintptr) {
-	r, _, err := procCreateFileW.Call(uintptr(unsafe.Pointer(name)), instanceGenericWrite, a2, a3, instanceOpenExisting, a5, a6)
+func CreateFileW(lpFileName *uint16, dwDesiredAccess uintptr, dwShareMode uintptr, lpSecurityAttributes uintptr, dwCreationDisposition uintptr, dwFlagsAndAttributes uintptr, hTemplateFile uintptr) (uintptr, uintptr) {
+	r, _, err := procCreateFileW.Call(uintptr(unsafe.Pointer(lpFileName)), dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func CreateMemoryResourceNotification(lowMemoryResourceNotification uintptr) uintptr {
-	r, _, _ := procCreateMemoryResourceNotification.Call(lowMemoryResourceNotification)
+func CreateMemoryResourceNotification(notificationType uintptr) uintptr {
+	r, _, _ := procCreateMemoryResourceNotification.Call(notificationType)
 	return r
 }
 
-func CreateMutexW(a0 uintptr, a1 uintptr, mutexName *uint16) (uintptr, uintptr) {
-	r, _, err := procCreateMutexW.Call(a0, a1, uintptr(unsafe.Pointer(mutexName)))
+func CreateMutexW(lpMutexAttributes uintptr, bInitialOwner uintptr, lpName *uint16) (uintptr, uintptr) {
+	r, _, err := procCreateMutexW.Call(lpMutexAttributes, bInitialOwner, uintptr(unsafe.Pointer(lpName)))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func CreateNamedPipeW(name *uint16, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, sa unsafe.Pointer) (uintptr, uintptr) {
-	r, _, err := procCreateNamedPipeW.Call(uintptr(unsafe.Pointer(name)), a1, a2, a3, a4, a5, a6, uintptr(sa))
+func CreateNamedPipeW(lpName *uint16, dwOpenMode uintptr, dwPipeMode uintptr, nMaxInstances uintptr, nOutBufferSize uintptr, nInBufferSize uintptr, nDefaultTimeOut uintptr, lpSecurityAttributes unsafe.Pointer) (uintptr, uintptr) {
+	r, _, err := procCreateNamedPipeW.Call(uintptr(unsafe.Pointer(lpName)), dwOpenMode, dwPipeMode, nMaxInstances, nOutBufferSize, nInBufferSize, nDefaultTimeOut, uintptr(lpSecurityAttributes))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func DisconnectNamedPipe(pipe uintptr) {
-	procDisconnectNamedPipe.Call(pipe)
+func DisconnectNamedPipe(hNamedPipe uintptr) {
+	procDisconnectNamedPipe.Call(hNamedPipe)
 }
 
-func GetApplicationUserModelId(process uintptr, size *uint32, buf *uint16) uintptr {
-	r, _, _ := ProcGetApplicationUserModelId.Call(process, uintptr(unsafe.Pointer(size)), uintptr(unsafe.Pointer(buf)))
+func GetApplicationUserModelId(hProcess uintptr, applicationUserModelIdLength *uint32, applicationUserModelId *uint16) uintptr {
+	r, _, _ := ProcGetApplicationUserModelId.Call(hProcess, uintptr(unsafe.Pointer(applicationUserModelIdLength)), uintptr(unsafe.Pointer(applicationUserModelId)))
 	return r
 }
 
-func GetCurrentPackageFamilyName(n *uint32, buf *uint16) uintptr {
-	r, _, _ := ProcGetCurrentPackageFamilyName.Call(uintptr(unsafe.Pointer(n)), uintptr(unsafe.Pointer(buf)))
+func GetCurrentPackageFamilyName(packageFamilyNameLength *uint32, packageFamilyName *uint16) uintptr {
+	r, _, _ := ProcGetCurrentPackageFamilyName.Call(uintptr(unsafe.Pointer(packageFamilyNameLength)), uintptr(unsafe.Pointer(packageFamilyName)))
 	return r
 }
 
-func GetCurrentPackageFullName(n *uint32, a1 uintptr) uintptr {
-	r, _, _ := procGetCurrentPackageFullName.Call(uintptr(unsafe.Pointer(n)), a1)
+func GetCurrentPackageFullName(packageFullNameLength *uint32, packageFullName uintptr) uintptr {
+	r, _, _ := procGetCurrentPackageFullName.Call(uintptr(unsafe.Pointer(packageFullNameLength)), packageFullName)
 	return r
 }
 
@@ -65,53 +65,53 @@ func GetCurrentThreadId() uintptr {
 	return r
 }
 
-func GetDiskFreeSpaceExW(dir *uint16, available *uint64, total *uint64, totalFree *uint64) (uintptr, uintptr) {
-	r, _, err := procGetDiskFreeSpaceExW.Call(uintptr(unsafe.Pointer(dir)), uintptr(unsafe.Pointer(available)), uintptr(unsafe.Pointer(total)), uintptr(unsafe.Pointer(totalFree)))
+func GetDiskFreeSpaceExW(lpDirectoryName *uint16, lpFreeBytesAvailableToCaller *uint64, lpTotalNumberOfBytes *uint64, lpTotalNumberOfFreeBytes *uint64) (uintptr, uintptr) {
+	r, _, err := procGetDiskFreeSpaceExW.Call(uintptr(unsafe.Pointer(lpDirectoryName)), uintptr(unsafe.Pointer(lpFreeBytesAvailableToCaller)), uintptr(unsafe.Pointer(lpTotalNumberOfBytes)), uintptr(unsafe.Pointer(lpTotalNumberOfFreeBytes)))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func GetDynamicTimeZoneInformation(info unsafe.Pointer) uintptr {
-	r, _, _ := procGetDynamicTimeZoneInformation.Call(uintptr(info))
+func GetDynamicTimeZoneInformation(pTimeZoneInformation unsafe.Pointer) uintptr {
+	r, _, _ := procGetDynamicTimeZoneInformation.Call(uintptr(pTimeZoneInformation))
 	return r
 }
 
-func GetFinalPathNameByHandleW(h uintptr, name *uint16, a2 uintptr, volumeNameGUID uintptr) uintptr {
-	r, _, _ := procGetFinalPathNameByHandleW.Call(h, uintptr(unsafe.Pointer(name)), a2, volumeNameGUID)
+func GetFinalPathNameByHandleW(hFile uintptr, lpszFilePath *uint16, cchFilePath uintptr, dwFlags uintptr) uintptr {
+	r, _, _ := procGetFinalPathNameByHandleW.Call(hFile, uintptr(unsafe.Pointer(lpszFilePath)), cchFilePath, dwFlags)
 	return r
 }
 
-func GetLocaleInfoEx(a0 *uint16, localeSShortDate uintptr, buf unsafe.Pointer, a3 uintptr) uintptr {
-	r, _, _ := procGetLocaleInfoEx.Call(uintptr(unsafe.Pointer(a0)), localeSShortDate, uintptr(buf), a3)
+func GetLocaleInfoEx(lpLocaleName *uint16, lCType uintptr, lpLCData unsafe.Pointer, cchData uintptr) uintptr {
+	r, _, _ := procGetLocaleInfoEx.Call(uintptr(unsafe.Pointer(lpLocaleName)), lCType, uintptr(lpLCData), cchData)
 	return r
 }
 
-func GetModuleHandleW(a0 uintptr) uintptr {
-	r, _, _ := procGetModuleHandleW.Call(a0)
+func GetModuleHandleW(lpModuleName uintptr) uintptr {
+	r, _, _ := procGetModuleHandleW.Call(lpModuleName)
 	return r
 }
 
-func GetNamedPipeServerProcessId(h uintptr, serverPID *uint32) (uintptr, uintptr) {
-	r, _, err := procGetNamedPipeServerProcessId.Call(h, uintptr(unsafe.Pointer(serverPID)))
+func GetNamedPipeServerProcessId(pipe uintptr, serverProcessId *uint32) (uintptr, uintptr) {
+	r, _, err := procGetNamedPipeServerProcessId.Call(pipe, uintptr(unsafe.Pointer(serverProcessId)))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func GetNamedPipeServerSessionId(h uintptr, serverSession *uint32) (uintptr, uintptr) {
-	r, _, err := procGetNamedPipeServerSessionId.Call(h, uintptr(unsafe.Pointer(serverSession)))
+func GetNamedPipeServerSessionId(pipe uintptr, serverSessionId *uint32) (uintptr, uintptr) {
+	r, _, err := procGetNamedPipeServerSessionId.Call(pipe, uintptr(unsafe.Pointer(serverSessionId)))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func GetProcAddress(module uintptr, ordinal uintptr) (uintptr, uintptr) {
-	r, _, err := procGetProcAddress.Call(module, ordinal)
+func GetProcAddress(hModule uintptr, lpProcName uintptr) (uintptr, uintptr) {
+	r, _, err := procGetProcAddress.Call(hModule, lpProcName)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func GetSystemPowerStatus(status unsafe.Pointer) uintptr {
-	r, _, _ := procGetSystemPowerStatus.Call(uintptr(status))
+func GetSystemPowerStatus(lpSystemPowerStatus unsafe.Pointer) uintptr {
+	r, _, _ := procGetSystemPowerStatus.Call(uintptr(lpSystemPowerStatus))
 	return r
 }
 
-func GetThreadPreferredUILanguages(a0 uintptr, count *uint32, buf *uint16, size *uint32) uintptr {
-	r, _, _ := procGetThreadPreferredUILanguages.Call(a0, uintptr(unsafe.Pointer(count)), uintptr(unsafe.Pointer(buf)), uintptr(unsafe.Pointer(size)))
+func GetThreadPreferredUILanguages(dwFlags uintptr, pulNumLanguages *uint32, pwszLanguagesBuffer *uint16, pcchLanguagesBuffer *uint32) uintptr {
+	r, _, _ := procGetThreadPreferredUILanguages.Call(dwFlags, uintptr(unsafe.Pointer(pulNumLanguages)), uintptr(unsafe.Pointer(pwszLanguagesBuffer)), uintptr(unsafe.Pointer(pcchLanguagesBuffer)))
 	return r
 }
 
@@ -120,189 +120,189 @@ func GetTickCount() uintptr {
 	return r
 }
 
-func GetUserDefaultLocaleName(buf *uint16, a1 uintptr) uintptr {
-	r, _, _ := procGetUserDefaultLocaleName.Call(uintptr(unsafe.Pointer(buf)), a1)
+func GetUserDefaultLocaleName(lpLocaleName *uint16, cchLocaleName uintptr) uintptr {
+	r, _, _ := procGetUserDefaultLocaleName.Call(uintptr(unsafe.Pointer(lpLocaleName)), cchLocaleName)
 	return r
 }
 
-func GlobalAlloc(gmemMoveable uintptr, size uintptr) (uintptr, uintptr) {
-	r, _, err := procGlobalAlloc.Call(gmemMoveable, size)
+func GlobalAlloc(uFlags uintptr, dwBytes uintptr) (uintptr, uintptr) {
+	r, _, err := procGlobalAlloc.Call(uFlags, dwBytes)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func GlobalFlags(h uintptr) uintptr {
-	r, _, _ := procGlobalFlags.Call(h)
+func GlobalFlags(hMem uintptr) uintptr {
+	r, _, _ := procGlobalFlags.Call(hMem)
 	return r
 }
 
-func GlobalFree(h uintptr) {
-	procGlobalFree.Call(h)
+func GlobalFree(hMem uintptr) {
+	procGlobalFree.Call(hMem)
 }
 
-func GlobalLock(h uintptr) (uintptr, uintptr) {
-	r, _, err := procGlobalLock.Call(h)
+func GlobalLock(hMem uintptr) (uintptr, uintptr) {
+	r, _, err := procGlobalLock.Call(hMem)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func GlobalMemoryStatusEx(st unsafe.Pointer) uintptr {
-	r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(st))
+func GlobalMemoryStatusEx(lpBuffer unsafe.Pointer) uintptr {
+	r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(lpBuffer))
 	return r
 }
 
-func GlobalSize(h uintptr) uintptr {
-	r, _, _ := procGlobalSize.Call(h)
+func GlobalSize(hMem uintptr) uintptr {
+	r, _, _ := procGlobalSize.Call(hMem)
 	return r
 }
 
-func GlobalUnlock(h uintptr) {
-	procGlobalUnlock.Call(h)
+func GlobalUnlock(hMem uintptr) {
+	procGlobalUnlock.Call(hMem)
 }
 
-func OpenProcess(processQueryLimitedInformation uintptr, a1 uintptr, pid uintptr) (uintptr, uintptr) {
-	r, _, err := procOpenProcess.Call(processQueryLimitedInformation, a1, pid)
+func OpenProcess(dwDesiredAccess uintptr, bInheritHandle uintptr, dwProcessId uintptr) (uintptr, uintptr) {
+	r, _, err := procOpenProcess.Call(dwDesiredAccess, bInheritHandle, dwProcessId)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func PowerClearRequest(request uintptr, kind uintptr) {
-	procPowerClearRequest.Call(request, kind)
+func PowerClearRequest(powerRequest uintptr, requestType uintptr) {
+	procPowerClearRequest.Call(powerRequest, requestType)
 }
 
-func PowerCreateRequest(ctx unsafe.Pointer) (uintptr, uintptr) {
-	r, _, err := procPowerCreateRequest.Call(uintptr(ctx))
+func PowerCreateRequest(context unsafe.Pointer) (uintptr, uintptr) {
+	r, _, err := procPowerCreateRequest.Call(uintptr(context))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func PowerSetRequest(h uintptr, kind uintptr) (uintptr, uintptr) {
-	r, _, err := procPowerSetRequest.Call(h, kind)
+func PowerSetRequest(powerRequest uintptr, requestType uintptr) (uintptr, uintptr) {
+	r, _, err := procPowerSetRequest.Call(powerRequest, requestType)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func ProcessIdToSessionId(a0 uintptr, session *uint32) (uintptr, uintptr) {
-	r, _, err := procProcessIdToSessionId.Call(a0, uintptr(unsafe.Pointer(session)))
+func ProcessIdToSessionId(dwProcessId uintptr, pSessionId *uint32) (uintptr, uintptr) {
+	r, _, err := procProcessIdToSessionId.Call(dwProcessId, uintptr(unsafe.Pointer(pSessionId)))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func QueryFullProcessImageNameW(h uintptr, a1 uintptr, buf *uint16, size *uint32) uintptr {
-	r, _, _ := procQueryFullProcessImageNameW.Call(h, a1, uintptr(unsafe.Pointer(buf)), uintptr(unsafe.Pointer(size)))
+func QueryFullProcessImageNameW(hProcess uintptr, dwFlags uintptr, lpExeName *uint16, lpdwSize *uint32) uintptr {
+	r, _, _ := procQueryFullProcessImageNameW.Call(hProcess, dwFlags, uintptr(unsafe.Pointer(lpExeName)), uintptr(unsafe.Pointer(lpdwSize)))
 	return r
 }
 
-func QueryMemoryResourceNotification(lowMem uintptr, low *int32) uintptr {
-	r, _, _ := procQueryMemoryResourceNotification.Call(lowMem, uintptr(unsafe.Pointer(low)))
+func QueryMemoryResourceNotification(resourceNotificationHandle uintptr, resourceState *int32) uintptr {
+	r, _, _ := procQueryMemoryResourceNotification.Call(resourceNotificationHandle, uintptr(unsafe.Pointer(resourceState)))
 	return r
 }
 
-func QueryPerformanceCounter(counter unsafe.Pointer) {
-	procQueryPerformanceCounter.Call(uintptr(counter))
+func QueryPerformanceCounter(lpPerformanceCount unsafe.Pointer) {
+	procQueryPerformanceCounter.Call(uintptr(lpPerformanceCount))
 }
 
-func QueryPerformanceFrequency(freq unsafe.Pointer) {
-	procQueryPerformanceFrequency.Call(uintptr(freq))
+func QueryPerformanceFrequency(lpFrequency unsafe.Pointer) {
+	procQueryPerformanceFrequency.Call(uintptr(lpFrequency))
 }
 
-func ReadFile(pipe uintptr, dst *byte, a2 uintptr, read *uint32, a4 uintptr) (uintptr, uintptr) {
-	r, _, err := procReadFile.Call(pipe, uintptr(unsafe.Pointer(dst)), a2, uintptr(unsafe.Pointer(read)), a4)
+func ReadFile(hFile uintptr, lpBuffer *byte, nNumberOfBytesToRead uintptr, lpNumberOfBytesRead *uint32, lpOverlapped uintptr) (uintptr, uintptr) {
+	r, _, err := procReadFile.Call(hFile, uintptr(unsafe.Pointer(lpBuffer)), nNumberOfBytesToRead, uintptr(unsafe.Pointer(lpNumberOfBytesRead)), lpOverlapped)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func ResetEvent(bufferEvent uintptr) {
-	procResetEvent.Call(bufferEvent)
+func ResetEvent(hEvent uintptr) {
+	procResetEvent.Call(hEvent)
 }
 
-func RtlMoveMemory(p unsafe.Pointer, p2 unsafe.Pointer, n uintptr) {
-	procRtlMoveMemory.Call(uintptr(p), uintptr(p2), n)
+func RtlMoveMemory(destination unsafe.Pointer, source unsafe.Pointer, length uintptr) {
+	procRtlMoveMemory.Call(uintptr(destination), uintptr(source), length)
 }
 
-func SetEvent(wakeEvent uintptr) {
-	procSetEvent.Call(wakeEvent)
+func SetEvent(hEvent uintptr) {
+	procSetEvent.Call(hEvent)
 }
 
-func SetLastError(a0 uintptr) {
-	procSetLastError.Call(a0)
+func SetLastError(dwErrCode uintptr) {
+	procSetLastError.Call(dwErrCode)
 }
 
-func SetProcessPreferredUILanguages(muiLanguageName uintptr, buf *uint16, count *uint32) {
-	procSetProcessPreferredUILanguages.Call(muiLanguageName, uintptr(unsafe.Pointer(buf)), uintptr(unsafe.Pointer(count)))
+func SetProcessPreferredUILanguages(dwFlags uintptr, pwszLanguagesBuffer *uint16, pulNumLanguages *uint32) {
+	procSetProcessPreferredUILanguages.Call(dwFlags, uintptr(unsafe.Pointer(pwszLanguagesBuffer)), uintptr(unsafe.Pointer(pulNumLanguages)))
 }
 
-func SetThreadPreferredUILanguages(muiLanguageName uintptr, buf *uint16, count *uint32) uintptr {
-	r, _, _ := procSetThreadPreferredUILanguages.Call(muiLanguageName, uintptr(unsafe.Pointer(buf)), uintptr(unsafe.Pointer(count)))
+func SetThreadPreferredUILanguages(dwFlags uintptr, pwszLanguagesBuffer *uint16, pulNumLanguages *uint32) uintptr {
+	r, _, _ := procSetThreadPreferredUILanguages.Call(dwFlags, uintptr(unsafe.Pointer(pwszLanguagesBuffer)), uintptr(unsafe.Pointer(pulNumLanguages)))
 	return r
 }
 
-func SetUnhandledExceptionFilter(current uintptr) uintptr {
-	r, _, _ := procSetUnhandledExceptionFilter.Call(current)
+func SetUnhandledExceptionFilter(lpTopLevelExceptionFilter uintptr) uintptr {
+	r, _, _ := procSetUnhandledExceptionFilter.Call(lpTopLevelExceptionFilter)
 	return r
 }
 
-func Sleep(a0 uintptr) {
-	procSleep.Call(a0)
+func Sleep(dwMilliseconds uintptr) {
+	procSleep.Call(dwMilliseconds)
 }
 
-func WaitForMultipleObjects(count uintptr, handles *uintptr, a2 uintptr, timeout uintptr) uintptr {
-	r, _, _ := procWaitForMultipleObjects.Call(count, uintptr(unsafe.Pointer(handles)), a2, timeout)
+func WaitForMultipleObjects(nCount uintptr, lpHandles *uintptr, bWaitAll uintptr, dwMilliseconds uintptr) uintptr {
+	r, _, _ := procWaitForMultipleObjects.Call(nCount, uintptr(unsafe.Pointer(lpHandles)), bWaitAll, dwMilliseconds)
 	return r
 }
 
-func WaitForSingleObject(stopEvt uintptr, pollMs uintptr) uintptr {
-	r, _, _ := procWaitForSingleObject.Call(stopEvt, pollMs)
+func WaitForSingleObject(hHandle uintptr, dwMilliseconds uintptr) uintptr {
+	r, _, _ := procWaitForSingleObject.Call(hHandle, dwMilliseconds)
 	return r
 }
 
-func WriteFile(h uintptr, data *byte, a2 uintptr, written *uint32, a4 uintptr) (uintptr, uintptr) {
-	r, _, err := procWriteFile.Call(h, uintptr(unsafe.Pointer(data)), a2, uintptr(unsafe.Pointer(written)), a4)
+func WriteFile(hFile uintptr, lpBuffer *byte, nNumberOfBytesToWrite uintptr, lpNumberOfBytesWritten *uint32, lpOverlapped uintptr) (uintptr, uintptr) {
+	r, _, err := procWriteFile.Call(hFile, uintptr(unsafe.Pointer(lpBuffer)), nNumberOfBytesToWrite, uintptr(unsafe.Pointer(lpNumberOfBytesWritten)), lpOverlapped)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func LstrlenW(lParam uintptr) uintptr {
-	r, _, _ := procLstrlenW.Call(lParam)
+func LstrlenW(lpString uintptr) uintptr {
+	r, _, _ := procLstrlenW.Call(lpString)
 	return r
 }
 
-func GetVolumePathNameW(path *uint16, root *uint16, size uintptr) uintptr {
-	r, _, _ := procGetVolumePathNameW.Call(uintptr(unsafe.Pointer(path)), uintptr(unsafe.Pointer(root)), size)
+func GetVolumePathNameW(lpszFileName *uint16, lpszVolumePathName *uint16, cchBufferLength uintptr) uintptr {
+	r, _, _ := procGetVolumePathNameW.Call(uintptr(unsafe.Pointer(lpszFileName)), uintptr(unsafe.Pointer(lpszVolumePathName)), cchBufferLength)
 	return r
 }
 
-func GetDriveTypeW(root *uint16) uintptr {
-	r, _, _ := procGetDriveTypeW.Call(uintptr(unsafe.Pointer(root)))
+func GetDriveTypeW(lpRootPathName *uint16) uintptr {
+	r, _, _ := procGetDriveTypeW.Call(uintptr(unsafe.Pointer(lpRootPathName)))
 	return r
 }
 
-func K32GetProcessMemoryInfo(process uintptr, counters unsafe.Pointer, size uintptr) uintptr {
-	r, _, _ := procK32GetProcessMemoryInfo.Call(process, uintptr(counters), size)
+func K32GetProcessMemoryInfo(process uintptr, ppsmemCounters unsafe.Pointer, cb uintptr) uintptr {
+	r, _, _ := procK32GetProcessMemoryInfo.Call(process, uintptr(ppsmemCounters), cb)
 	return r
 }
 
-func CreatePseudoConsole(size uintptr, in uintptr, out uintptr, flags uintptr, console *uintptr) uintptr {
-	r, _, _ := ProcCreatePseudoConsole.Call(size, in, out, flags, uintptr(unsafe.Pointer(console)))
+func CreatePseudoConsole(size uintptr, hInput uintptr, hOutput uintptr, dwFlags uintptr, phPC *uintptr) uintptr {
+	r, _, _ := ProcCreatePseudoConsole.Call(size, hInput, hOutput, dwFlags, uintptr(unsafe.Pointer(phPC)))
 	return r
 }
 
-func ResizePseudoConsole(console uintptr, size uintptr) uintptr {
-	r, _, _ := procResizePseudoConsole.Call(console, size)
+func ResizePseudoConsole(hPC uintptr, size uintptr) uintptr {
+	r, _, _ := procResizePseudoConsole.Call(hPC, size)
 	return r
 }
 
-func ClosePseudoConsole(console uintptr) {
-	procClosePseudoConsole.Call(console)
+func ClosePseudoConsole(hPC uintptr) {
+	procClosePseudoConsole.Call(hPC)
 }
 
-func InitializeProcThreadAttributeList(list *byte, count uintptr, flags uintptr, size *uintptr) (uintptr, uintptr) {
-	r, _, err := procInitializeProcThreadAttributeList.Call(uintptr(unsafe.Pointer(list)), count, flags, uintptr(unsafe.Pointer(size)))
+func InitializeProcThreadAttributeList(lpAttributeList *byte, dwAttributeCount uintptr, dwFlags uintptr, lpSize *uintptr) (uintptr, uintptr) {
+	r, _, err := procInitializeProcThreadAttributeList.Call(uintptr(unsafe.Pointer(lpAttributeList)), dwAttributeCount, dwFlags, uintptr(unsafe.Pointer(lpSize)))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func UpdateProcThreadAttribute(list *byte, flags uintptr, attribute uintptr, value uintptr, size uintptr, previous uintptr, returnSize uintptr) (uintptr, uintptr) {
-	r, _, err := procUpdateProcThreadAttribute.Call(uintptr(unsafe.Pointer(list)), flags, attribute, value, size, previous, returnSize)
+func UpdateProcThreadAttribute(lpAttributeList *byte, dwFlags uintptr, attribute uintptr, lpValue uintptr, cbSize uintptr, lpPreviousValue uintptr, lpReturnSize uintptr) (uintptr, uintptr) {
+	r, _, err := procUpdateProcThreadAttribute.Call(uintptr(unsafe.Pointer(lpAttributeList)), dwFlags, attribute, lpValue, cbSize, lpPreviousValue, lpReturnSize)
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func DeleteProcThreadAttributeList(list *byte) {
-	procDeleteProcThreadAttributeList.Call(uintptr(unsafe.Pointer(list)))
+func DeleteProcThreadAttributeList(lpAttributeList *byte) {
+	procDeleteProcThreadAttributeList.Call(uintptr(unsafe.Pointer(lpAttributeList)))
 }
 
-func LoadLibraryExW(name *uint16, file uintptr, flags uintptr) (uintptr, uintptr) {
-	r, _, err := procLoadLibraryExW.Call(uintptr(unsafe.Pointer(name)), file, flags)
+func LoadLibraryExW(lpLibFileName *uint16, hFile uintptr, dwFlags uintptr) (uintptr, uintptr) {
+	r, _, err := procLoadLibraryExW.Call(uintptr(unsafe.Pointer(lpLibFileName)), hFile, dwFlags)
 	return r, uintptr(err.(syscall.Errno))
 }

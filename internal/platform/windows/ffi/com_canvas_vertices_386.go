@@ -6,8 +6,8 @@ import (
 	"unsafe"
 )
 
-func BitmapMap(self uintptr, d2dMapRead uintptr, mapped unsafe.Pointer) uintptr {
-	return comCall(self, 14, d2dMapRead, uintptr(mapped))
+func BitmapMap(self uintptr, options uintptr, mappedRect unsafe.Pointer) uintptr {
+	return comCall(self, 14, options, uintptr(mappedRect))
 }
 
 func BitmapUnmap(self uintptr) {

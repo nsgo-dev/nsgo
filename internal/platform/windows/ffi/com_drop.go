@@ -11,7 +11,7 @@ import (
 //c0:com
 type dropMethods interface {
 	//c0:slot 3
-	DataGetData(self uintptr, f unsafe.Pointer, m unsafe.Pointer) uintptr
+	DataGetData(self uintptr, pformatetcIn unsafe.Pointer, pmedium unsafe.Pointer) uintptr
 	//c0:slot 5
-	DataQueryGetData(self uintptr, f unsafe.Pointer) uintptr
+	DataQueryGetData(self uintptr, pformatetc unsafe.Pointer) uintptr
 }

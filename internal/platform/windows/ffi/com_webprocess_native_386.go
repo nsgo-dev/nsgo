@@ -6,6 +6,6 @@ import (
 	"unsafe"
 )
 
-func WebGetBrowserProcessID(self uintptr, browser *uint32) {
-	comCall(self, 37, uintptr(unsafe.Pointer(browser)))
+func WebGetBrowserProcessID(self uintptr, value *uint32) {
+	comCall(self, 37, uintptr(unsafe.Pointer(value)))
 }

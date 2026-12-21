@@ -15,11 +15,11 @@ type quicklookMethods interface {
 	//c0:slot 7
 	PreviewSetFocus(self uintptr)
 	//c0:slot 4
-	PreviewSetRect(self uintptr, area unsafe.Pointer) uintptr
+	PreviewSetRect(self uintptr, prc unsafe.Pointer) uintptr
 	//c0:slot 3
-	PreviewSetWindow(self uintptr, hwnd uintptr, area unsafe.Pointer) uintptr
+	PreviewSetWindow(self uintptr, hwnd uintptr, prc unsafe.Pointer) uintptr
 	//c0:slot 9
-	PreviewTranslate(self uintptr, m unsafe.Pointer) uintptr
+	PreviewTranslate(self uintptr, pmsg unsafe.Pointer) uintptr
 	//c0:slot 6
 	PreviewUnload(self uintptr) uintptr
 }
@@ -29,11 +29,11 @@ type quicklookMethods interface {
 //c0:com
 type previewSites interface {
 	//c0:slot 3
-	ObjectWithSiteSetSite(self uintptr, site uintptr) uintptr
+	ObjectWithSiteSetSite(self uintptr, pUnkSite uintptr) uintptr
 	//c0:slot 3
-	InitializeWithStream(self uintptr, stream uintptr, mode uintptr) uintptr
+	InitializeWithStream(self uintptr, pstream uintptr, grfMode uintptr) uintptr
 	//c0:slot 3
-	InitializeWithItem(self uintptr, item uintptr, mode uintptr) uintptr
+	InitializeWithItem(self uintptr, psi uintptr, grfMode uintptr) uintptr
 	//c0:slot 3
-	InitializeWithFile(self uintptr, path *uint16, mode uintptr) uintptr
+	InitializeWithFile(self uintptr, pszFilePath *uint16, grfMode uintptr) uintptr
 }

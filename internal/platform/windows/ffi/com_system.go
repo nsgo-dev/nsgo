@@ -11,45 +11,45 @@ import (
 //c0:com
 type systemMethods interface {
 	//c0:slot 7
-	FileDialogAdvise(self uintptr, events unsafe.Pointer, cookie *uint32) uintptr
+	FileDialogAdvise(self uintptr, pfde unsafe.Pointer, pdwCookie *uint32) uintptr
 	//c0:slot 13
-	FileDialogGetFolder(self uintptr, folder unsafe.Pointer) uintptr
+	FileDialogGetFolder(self uintptr, ppsi unsafe.Pointer) uintptr
 	//c0:slot 10
-	FileDialogGetOptions(self uintptr, options *uint32)
+	FileDialogGetOptions(self uintptr, pfos *uint32)
 	//c0:slot 20
-	FileDialogGetResult(self uintptr, item unsafe.Pointer) uintptr
+	FileDialogGetResult(self uintptr, ppsi unsafe.Pointer) uintptr
 	//c0:slot 27
-	FileDialogGetResults(self uintptr, items unsafe.Pointer) uintptr
+	FileDialogGetResults(self uintptr, ppenum unsafe.Pointer) uintptr
 	//c0:slot 22
-	FileDialogSetDefaultExtension(self uintptr, a0 *uint16)
+	FileDialogSetDefaultExtension(self uintptr, pszDefaultExtension *uint16)
 	//c0:slot 15
-	FileDialogSetFileName(self uintptr, empty *uint16) uintptr
+	FileDialogSetFileName(self uintptr, pszName *uint16) uintptr
 	//c0:slot 4
-	FileDialogSetFileTypes(self uintptr, a0 uintptr, filter unsafe.Pointer) uintptr
+	FileDialogSetFileTypes(self uintptr, cFileTypes uintptr, rgFilterSpec unsafe.Pointer) uintptr
 	//c0:slot 12
-	FileDialogSetFolder(self uintptr, item uintptr)
+	FileDialogSetFolder(self uintptr, psi uintptr)
 	//c0:slot 18
-	FileDialogSetOkButtonLabel(self uintptr, a0 *uint16)
+	FileDialogSetOkButtonLabel(self uintptr, pszText *uint16)
 	//c0:slot 9
-	FileDialogSetOptions(self uintptr, options uintptr) uintptr
+	FileDialogSetOptions(self uintptr, fos uintptr) uintptr
 	//c0:slot 17
-	FileDialogSetTitle(self uintptr, a0 *uint16)
+	FileDialogSetTitle(self uintptr, pszTitle *uint16)
 	//c0:slot 3
-	FileDialogShow(self uintptr, a0 uintptr) uintptr
+	FileDialogShow(self uintptr, hwndOwner uintptr) uintptr
 	//c0:slot 8
-	FileDialogUnadvise(self uintptr, cookie uintptr)
+	FileDialogUnadvise(self uintptr, dwCookie uintptr)
 	//c0:slot 18
-	FileOperationDeleteItem(self uintptr, item uintptr, sink unsafe.Pointer) uintptr
+	FileOperationDeleteItem(self uintptr, psiItem uintptr, pfopsItem unsafe.Pointer) uintptr
 	//c0:slot 22
-	FileOperationGetAnyOperationsAborted(self uintptr, aborted *int32)
+	FileOperationGetAnyOperationsAborted(self uintptr, pfAnyOperationsAborted *int32)
 	//c0:slot 21
 	FileOperationPerformOperations(self uintptr) uintptr
 	//c0:slot 5
-	FileOperationSetOperationFlags(self uintptr, a0 uintptr) uintptr
+	FileOperationSetOperationFlags(self uintptr, dwOperationFlags uintptr) uintptr
 	//c0:slot 7
-	ItemArrayGetCount(self uintptr, n *uint32)
+	ItemArrayGetCount(self uintptr, pdwNumItems *uint32)
 	//c0:slot 8
-	ItemArrayGetItemAt(self uintptr, i uintptr, item unsafe.Pointer) uintptr
+	ItemArrayGetItemAt(self uintptr, dwIndex uintptr, ppsi unsafe.Pointer) uintptr
 	//c0:slot 5
-	ShellItemGetName(self uintptr, sigdnFileSysPath uintptr, name **uint16) uintptr
+	ShellItemGetName(self uintptr, sigdnName uintptr, ppszName **uint16) uintptr
 }

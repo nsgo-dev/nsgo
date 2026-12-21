@@ -11,5 +11,5 @@ import (
 //c0:c
 type dwriteCalls interface {
 	//c0:fn procDWriteCreateFactory.Addr()
-	DWriteCreateFactory(dwFactoryShared uintptr, iidDWriteFactory unsafe.Pointer, f unsafe.Pointer) uintptr
+	DWriteCreateFactory(factoryType uintptr, iid unsafe.Pointer, factory unsafe.Pointer) uintptr
 }

@@ -11,5 +11,5 @@ import (
 //c0:c
 type d3dcompiler47Calls interface {
 	//c0:fn ProcD3DCompile.Addr()
-	D3DCompile(code *byte, a1 uintptr, name *byte, a3 uintptr, a4 uintptr, e *byte, t *byte, flags uintptr, a8 uintptr, blob unsafe.Pointer, errs unsafe.Pointer) uintptr
+	D3DCompile(pSrcData *byte, srcDataSize uintptr, pSourceName *byte, pDefines uintptr, pInclude uintptr, pEntrypoint *byte, pTarget *byte, flags1 uintptr, flags2 uintptr, ppCode unsafe.Pointer, ppErrorMsgs unsafe.Pointer) uintptr
 }

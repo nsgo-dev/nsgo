@@ -11,25 +11,25 @@ import (
 //c0:com
 type audiomonoNativeMethods interface {
 	//c0:slot 21
-	MFAttributesSetUINT32(self uintptr, mfAudioBits unsafe.Pointer, bits uintptr)
+	MFAttributesSetUINT32(self uintptr, guidKey unsafe.Pointer, unValue uintptr)
 	//c0:slot 6
-	MFBufferSetLength(self uintptr, size uintptr)
+	MFBufferSetLength(self uintptr, cbCurrentLength uintptr)
 	//c0:slot 42
-	MFSampleAddBuffer(self uintptr, buffer uintptr)
+	MFSampleAddBuffer(self uintptr, pBuffer uintptr)
 	//c0:slot 19
-	MFTGetInputStatus(self uintptr, a0 uintptr, status *uint32)
+	MFTGetInputStatus(self uintptr, dwInputStreamID uintptr, pdwFlags *uint32)
 	//c0:slot 14
-	MFTGetOutputAvailableType(self uintptr, a0 uintptr, a1 uintptr, offered unsafe.Pointer) uintptr
+	MFTGetOutputAvailableType(self uintptr, dwOutputStreamID uintptr, dwTypeIndex uintptr, ppType unsafe.Pointer) uintptr
 	//c0:slot 7
-	MFTGetOutputStreamInfo(self uintptr, a0 uintptr, info unsafe.Pointer)
+	MFTGetOutputStreamInfo(self uintptr, dwOutputStreamID uintptr, pStreamInfo unsafe.Pointer)
 	//c0:slot 24
-	MFTProcessInput(self uintptr, a0 uintptr, sample uintptr, a2 uintptr) uintptr
+	MFTProcessInput(self uintptr, dwInputStreamID uintptr, pSample uintptr, dwFlags uintptr) uintptr
 	//c0:slot 23
-	MFTProcessMessage(self uintptr, mftMessageFlush uintptr, a1 uintptr)
+	MFTProcessMessage(self uintptr, eMessage uintptr, ulParam uintptr)
 	//c0:slot 25
-	MFTProcessOutput(self uintptr, a0 uintptr, a1 uintptr, out unsafe.Pointer, status *uint32) uintptr
+	MFTProcessOutput(self uintptr, dwFlags uintptr, cOutputBufferCount uintptr, pOutputSamples unsafe.Pointer, pdwStatus *uint32) uintptr
 	//c0:slot 15
-	MFTSetInputType(self uintptr, a0 uintptr, mp3 uintptr, mftSetTypeTestOnly uintptr) uintptr
+	MFTSetInputType(self uintptr, dwInputStreamID uintptr, pType uintptr, dwFlags uintptr) uintptr
 	//c0:slot 16
-	MFTSetOutputType(self uintptr, a0 uintptr, mono uintptr, a2 uintptr) uintptr
+	MFTSetOutputType(self uintptr, dwOutputStreamID uintptr, pType uintptr, dwFlags uintptr) uintptr
 }

@@ -6,46 +6,46 @@ import (
 	"unsafe"
 )
 
-func MFAttributesSetUINT32(self uintptr, mfAudioBits unsafe.Pointer, bits uintptr) {
-	comCall(self, 21, uintptr(mfAudioBits), bits)
+func MFAttributesSetUINT32(self uintptr, guidKey unsafe.Pointer, unValue uintptr) {
+	comCall(self, 21, uintptr(guidKey), unValue)
 }
 
-func MFBufferSetLength(self uintptr, size uintptr) {
-	comCall(self, 6, size)
+func MFBufferSetLength(self uintptr, cbCurrentLength uintptr) {
+	comCall(self, 6, cbCurrentLength)
 }
 
-func MFSampleAddBuffer(self uintptr, buffer uintptr) {
-	comCall(self, 42, buffer)
+func MFSampleAddBuffer(self uintptr, pBuffer uintptr) {
+	comCall(self, 42, pBuffer)
 }
 
-func MFTGetInputStatus(self uintptr, a0 uintptr, status *uint32) {
-	comCall(self, 19, a0, uintptr(unsafe.Pointer(status)))
+func MFTGetInputStatus(self uintptr, dwInputStreamID uintptr, pdwFlags *uint32) {
+	comCall(self, 19, dwInputStreamID, uintptr(unsafe.Pointer(pdwFlags)))
 }
 
-func MFTGetOutputAvailableType(self uintptr, a0 uintptr, a1 uintptr, offered unsafe.Pointer) uintptr {
-	return comCall(self, 14, a0, a1, uintptr(offered))
+func MFTGetOutputAvailableType(self uintptr, dwOutputStreamID uintptr, dwTypeIndex uintptr, ppType unsafe.Pointer) uintptr {
+	return comCall(self, 14, dwOutputStreamID, dwTypeIndex, uintptr(ppType))
 }
 
-func MFTGetOutputStreamInfo(self uintptr, a0 uintptr, info unsafe.Pointer) {
-	comCall(self, 7, a0, uintptr(info))
+func MFTGetOutputStreamInfo(self uintptr, dwOutputStreamID uintptr, pStreamInfo unsafe.Pointer) {
+	comCall(self, 7, dwOutputStreamID, uintptr(pStreamInfo))
 }
 
-func MFTProcessInput(self uintptr, a0 uintptr, sample uintptr, a2 uintptr) uintptr {
-	return comCall(self, 24, a0, sample, a2)
+func MFTProcessInput(self uintptr, dwInputStreamID uintptr, pSample uintptr, dwFlags uintptr) uintptr {
+	return comCall(self, 24, dwInputStreamID, pSample, dwFlags)
 }
 
-func MFTProcessMessage(self uintptr, mftMessageFlush uintptr, a1 uintptr) {
-	comCall(self, 23, mftMessageFlush, a1)
+func MFTProcessMessage(self uintptr, eMessage uintptr, ulParam uintptr) {
+	comCall(self, 23, eMessage, ulParam)
 }
 
-func MFTProcessOutput(self uintptr, a0 uintptr, a1 uintptr, out unsafe.Pointer, status *uint32) uintptr {
-	return comCall(self, 25, a0, a1, uintptr(out), uintptr(unsafe.Pointer(status)))
+func MFTProcessOutput(self uintptr, dwFlags uintptr, cOutputBufferCount uintptr, pOutputSamples unsafe.Pointer, pdwStatus *uint32) uintptr {
+	return comCall(self, 25, dwFlags, cOutputBufferCount, uintptr(pOutputSamples), uintptr(unsafe.Pointer(pdwStatus)))
 }
 
-func MFTSetInputType(self uintptr, a0 uintptr, mp3 uintptr, mftSetTypeTestOnly uintptr) uintptr {
-	return comCall(self, 15, a0, mp3, mftSetTypeTestOnly)
+func MFTSetInputType(self uintptr, dwInputStreamID uintptr, pType uintptr, dwFlags uintptr) uintptr {
+	return comCall(self, 15, dwInputStreamID, pType, dwFlags)
 }
 
-func MFTSetOutputType(self uintptr, a0 uintptr, mono uintptr, a2 uintptr) uintptr {
-	return comCall(self, 16, a0, mono, a2)
+func MFTSetOutputType(self uintptr, dwOutputStreamID uintptr, pType uintptr, dwFlags uintptr) uintptr {
+	return comCall(self, 16, dwOutputStreamID, pType, dwFlags)
 }

@@ -11,11 +11,11 @@ import (
 //c0:c
 type combaseCalls interface {
 	//c0:fn procRoActivateInstance.Addr()
-	RoActivateInstance(class uintptr, inspectable unsafe.Pointer) uintptr
+	RoActivateInstance(activatableClassId uintptr, instance unsafe.Pointer) uintptr
 	//c0:fn ProcRoGetActivationFactory.Addr()
-	RoGetActivationFactory(h uintptr, iid unsafe.Pointer, f unsafe.Pointer) uintptr
+	RoGetActivationFactory(activatableClassId uintptr, iid unsafe.Pointer, factory unsafe.Pointer) uintptr
 	//c0:fn ProcRoInitialize.Addr()
-	RoInitialize(multiThreaded uintptr) uintptr
+	RoInitialize(initType uintptr) uintptr
 	//c0:fn procRoUninitialize.Addr()
 	RoUninitialize()
 }
@@ -25,9 +25,9 @@ type combaseCalls interface {
 //c0:c noreenter
 type combaseStrings interface {
 	//c0:fn ProcWindowsCreateString.Addr()
-	WindowsCreateString(u *uint16, a1 uintptr, h *uintptr)
+	WindowsCreateString(sourceString *uint16, length uintptr, stringArg *uintptr)
 	//c0:fn ProcWindowsDeleteString.Addr()
-	WindowsDeleteString(h uintptr)
+	WindowsDeleteString(stringArg uintptr)
 	//c0:fn procWindowsGetStringRawBuffer.Addr()
-	WindowsGetStringRawBuffer(h uintptr, n *uint32) uintptr
+	WindowsGetStringRawBuffer(stringArg uintptr, length *uint32) uintptr
 }

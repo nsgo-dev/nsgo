@@ -14,20 +14,20 @@ import (
 	"unsafe"
 )
 
-func CredFree(c unsafe.Pointer) {
+func CredFree(buffer unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = c
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCredFree.Addr()), GP: [8]uintptr{uintptr(c)}}
+	_c0_hf.Pins[0] = buffer
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCredFree.Addr()), GP: [8]uintptr{uintptr(buffer)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func GetSecurityInfo(pipe uintptr, instanceSEKernelObject uintptr, instanceDACLSecurityInfo uintptr, a3 uintptr, a4 uintptr, dacl *uintptr, a6 uintptr, sd *uintptr) uintptr {
+func GetSecurityInfo(handle uintptr, objectType uintptr, securityInfo uintptr, ppsidOwner uintptr, ppsidGroup uintptr, ppDacl *uintptr, ppSacl uintptr, ppSecurityDescriptor *uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(dacl)
-		_c0_hf.Pins[1] = unsafe.Pointer(sd)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetSecurityInfo.Addr()), GP: [8]uintptr{pipe, instanceSEKernelObject, instanceDACLSecurityInfo, a3, a4, uintptr(unsafe.Pointer(dacl)), a6, uintptr(unsafe.Pointer(sd))}}
+		_c0_hf.Pins[0] = unsafe.Pointer(ppDacl)
+		_c0_hf.Pins[1] = unsafe.Pointer(ppSecurityDescriptor)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetSecurityInfo.Addr()), GP: [8]uintptr{handle, objectType, securityInfo, ppsidOwner, ppsidGroup, uintptr(unsafe.Pointer(ppDacl)), ppSacl, uintptr(unsafe.Pointer(ppSecurityDescriptor))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -35,13 +35,13 @@ func GetSecurityInfo(pipe uintptr, instanceSEKernelObject uintptr, instanceDACLS
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		_c0_hf.Pins[0] = unsafe.Pointer(dacl)
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(dacl))))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a6))
-		_c0_hf.Pins[1] = unsafe.Pointer(sd)
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(unsafe.Pointer(sd))))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetSecurityInfo.Addr()), GP: [8]uintptr{pipe, instanceSEKernelObject, instanceDACLSecurityInfo, a3}, Stack: _c0_bp, StackSz: 32}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(ppsidGroup))
+		_c0_hf.Pins[0] = unsafe.Pointer(ppDacl)
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(ppDacl))))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(ppSacl))
+		_c0_hf.Pins[1] = unsafe.Pointer(ppSecurityDescriptor)
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(unsafe.Pointer(ppSecurityDescriptor))))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetSecurityInfo.Addr()), GP: [8]uintptr{handle, objectType, securityInfo, ppsidOwner}, Stack: _c0_bp, StackSz: 32}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -49,14 +49,14 @@ func GetSecurityInfo(pipe uintptr, instanceSEKernelObject uintptr, instanceDACLS
 	}
 }
 
-func RegCreateKeyExW(hKEY_CURRENT_USER uintptr, a1 *uint16, a2 uintptr, a3 uintptr, regOptionVolatile uintptr, kEY_WRITE uintptr, a6 uintptr, key unsafe.Pointer, a8 uintptr) uintptr {
+func RegCreateKeyExW(hKey uintptr, lpSubKey *uint16, reserved uintptr, lpClass uintptr, dwOptions uintptr, samDesired uintptr, lpSecurityAttributes uintptr, phkResult unsafe.Pointer, lpdwDisposition uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(a1)
-		_c0_hf.Pins[1] = key
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a8))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegCreateKeyExW.Addr()), GP: [8]uintptr{hKEY_CURRENT_USER, uintptr(unsafe.Pointer(a1)), a2, a3, regOptionVolatile, kEY_WRITE, a6, uintptr(key)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = unsafe.Pointer(lpSubKey)
+		_c0_hf.Pins[1] = phkResult
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(lpdwDisposition))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegCreateKeyExW.Addr()), GP: [8]uintptr{hKey, uintptr(unsafe.Pointer(lpSubKey)), reserved, lpClass, dwOptions, samDesired, lpSecurityAttributes, uintptr(phkResult)}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -64,14 +64,14 @@ func RegCreateKeyExW(hKEY_CURRENT_USER uintptr, a1 *uint16, a2 uintptr, a3 uintp
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(a1)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(regOptionVolatile))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(kEY_WRITE))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a6))
-		_c0_hf.Pins[1] = key
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(key)))
-		c0rt.WriteU64(_c0_bp, 32, 8, uint64(a8))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegCreateKeyExW.Addr()), GP: [8]uintptr{hKEY_CURRENT_USER, uintptr(unsafe.Pointer(a1)), a2, a3}, Stack: _c0_bp, StackSz: 40}
+		_c0_hf.Pins[0] = unsafe.Pointer(lpSubKey)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(dwOptions))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(samDesired))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(lpSecurityAttributes))
+		_c0_hf.Pins[1] = phkResult
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(phkResult)))
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(lpdwDisposition))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegCreateKeyExW.Addr()), GP: [8]uintptr{hKey, uintptr(unsafe.Pointer(lpSubKey)), reserved, lpClass}, Stack: _c0_bp, StackSz: 40}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -79,30 +79,30 @@ func RegCreateKeyExW(hKEY_CURRENT_USER uintptr, a1 *uint16, a2 uintptr, a3 uintp
 	}
 }
 
-func RegDeleteTreeW(hKEY_CURRENT_USER uintptr, a1 *uint16) {
+func RegDeleteTreeW(hKey uintptr, lpSubKey *uint16) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a1)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegDeleteTreeW.Addr()), GP: [8]uintptr{hKEY_CURRENT_USER, uintptr(unsafe.Pointer(a1))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpSubKey)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegDeleteTreeW.Addr()), GP: [8]uintptr{hKey, uintptr(unsafe.Pointer(lpSubKey))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func RegDeleteValueW(key uintptr, a1 *uint16) uintptr {
+func RegDeleteValueW(hKey uintptr, lpValueName *uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a1)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegDeleteValueW.Addr()), GP: [8]uintptr{key, uintptr(unsafe.Pointer(a1))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpValueName)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegDeleteValueW.Addr()), GP: [8]uintptr{hKey, uintptr(unsafe.Pointer(lpValueName))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func RegSetValueExW(key uintptr, valueName *uint16, a2 uintptr, rEG_SZ uintptr, v unsafe.Pointer, a5 uintptr) uintptr {
+func RegSetValueExW(hKey uintptr, lpValueName *uint16, reserved uintptr, dwType uintptr, lpData unsafe.Pointer, cbData uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(valueName)
-		_c0_hf.Pins[1] = v
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegSetValueExW.Addr()), GP: [8]uintptr{key, uintptr(unsafe.Pointer(valueName)), a2, rEG_SZ, uintptr(v), a5}}
+		_c0_hf.Pins[0] = unsafe.Pointer(lpValueName)
+		_c0_hf.Pins[1] = lpData
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegSetValueExW.Addr()), GP: [8]uintptr{hKey, uintptr(unsafe.Pointer(lpValueName)), reserved, dwType, uintptr(lpData), cbData}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -110,11 +110,11 @@ func RegSetValueExW(key uintptr, valueName *uint16, a2 uintptr, rEG_SZ uintptr, 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(valueName)
-		_c0_hf.Pins[1] = v
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(v)))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegSetValueExW.Addr()), GP: [8]uintptr{key, uintptr(unsafe.Pointer(valueName)), a2, rEG_SZ}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(lpValueName)
+		_c0_hf.Pins[1] = lpData
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(lpData)))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(cbData))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegSetValueExW.Addr()), GP: [8]uintptr{hKey, uintptr(unsafe.Pointer(lpValueName)), reserved, dwType}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -122,12 +122,12 @@ func RegSetValueExW(key uintptr, valueName *uint16, a2 uintptr, rEG_SZ uintptr, 
 	}
 }
 
-func ConvertSecurityDescriptorToStringSecurityDescriptorW(sd uintptr, instanceSDDLRevision1 uintptr, instanceDACLSecurityInfo uintptr, strPtr **uint16, strLen *uint32) (uintptr, uintptr) {
+func ConvertSecurityDescriptorToStringSecurityDescriptorW(securityDescriptor uintptr, requestedStringSDRevision uintptr, securityInformation uintptr, stringSecurityDescriptor **uint16, stringSecurityDescriptorLen *uint32) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(strPtr)
-		_c0_hf.Pins[1] = unsafe.Pointer(strLen)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procConvertSecurityDescriptorToStringSecurityDescriptorW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{sd, instanceSDDLRevision1, instanceDACLSecurityInfo, uintptr(unsafe.Pointer(strPtr)), uintptr(unsafe.Pointer(strLen))}}
+		_c0_hf.Pins[0] = unsafe.Pointer(stringSecurityDescriptor)
+		_c0_hf.Pins[1] = unsafe.Pointer(stringSecurityDescriptorLen)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procConvertSecurityDescriptorToStringSecurityDescriptorW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{securityDescriptor, requestedStringSDRevision, securityInformation, uintptr(unsafe.Pointer(stringSecurityDescriptor)), uintptr(unsafe.Pointer(stringSecurityDescriptorLen))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -136,10 +136,10 @@ func ConvertSecurityDescriptorToStringSecurityDescriptorW(sd uintptr, instanceSD
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(strPtr)
-		_c0_hf.Pins[1] = unsafe.Pointer(strLen)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(strLen))))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procConvertSecurityDescriptorToStringSecurityDescriptorW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{sd, instanceSDDLRevision1, instanceDACLSecurityInfo, uintptr(unsafe.Pointer(strPtr))}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = unsafe.Pointer(stringSecurityDescriptor)
+		_c0_hf.Pins[1] = unsafe.Pointer(stringSecurityDescriptorLen)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(stringSecurityDescriptorLen))))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procConvertSecurityDescriptorToStringSecurityDescriptorW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{securityDescriptor, requestedStringSDRevision, securityInformation, uintptr(unsafe.Pointer(stringSecurityDescriptor))}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -148,11 +148,11 @@ func ConvertSecurityDescriptorToStringSecurityDescriptorW(sd uintptr, instanceSD
 	}
 }
 
-func ConvertStringSecurityDescriptorToSecurityDescriptorW(a0 *uint16, instanceSDDLRevision1 uintptr, sd *uintptr, a3 uintptr) (uintptr, uintptr) {
+func ConvertStringSecurityDescriptorToSecurityDescriptorW(stringSecurityDescriptor *uint16, stringSDRevision uintptr, securityDescriptor *uintptr, securityDescriptorSize uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Pins[1] = unsafe.Pointer(sd)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procConvertStringSecurityDescriptorToSecurityDescriptorW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(a0)), instanceSDDLRevision1, uintptr(unsafe.Pointer(sd)), a3}}
+	_c0_hf.Pins[0] = unsafe.Pointer(stringSecurityDescriptor)
+	_c0_hf.Pins[1] = unsafe.Pointer(securityDescriptor)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procConvertStringSecurityDescriptorToSecurityDescriptorW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(stringSecurityDescriptor)), stringSDRevision, uintptr(unsafe.Pointer(securityDescriptor)), securityDescriptorSize}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -160,10 +160,10 @@ func ConvertStringSecurityDescriptorToSecurityDescriptorW(a0 *uint16, instanceSD
 	return _c0_ret, _c0_errno
 }
 
-func CredDeleteW(target *uint16, credTypeGeneric uintptr, a2 uintptr) (uintptr, uintptr) {
+func CredDeleteW(targetName *uint16, typ uintptr, flags uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(target)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCredDeleteW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(target)), credTypeGeneric, a2}}
+	_c0_hf.Pins[0] = unsafe.Pointer(targetName)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCredDeleteW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(targetName)), typ, flags}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -171,11 +171,11 @@ func CredDeleteW(target *uint16, credTypeGeneric uintptr, a2 uintptr) (uintptr, 
 	return _c0_ret, _c0_errno
 }
 
-func CredReadW(target *uint16, credTypeGeneric uintptr, a2 uintptr, c unsafe.Pointer) (uintptr, uintptr) {
+func CredReadW(targetName *uint16, typ uintptr, flags uintptr, credential unsafe.Pointer) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(target)
-	_c0_hf.Pins[1] = c
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCredReadW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(target)), credTypeGeneric, a2, uintptr(c)}}
+	_c0_hf.Pins[0] = unsafe.Pointer(targetName)
+	_c0_hf.Pins[1] = credential
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCredReadW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(targetName)), typ, flags, uintptr(credential)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -183,10 +183,10 @@ func CredReadW(target *uint16, credTypeGeneric uintptr, a2 uintptr, c unsafe.Poi
 	return _c0_ret, _c0_errno
 }
 
-func CredWriteW(c unsafe.Pointer, a1 uintptr) (uintptr, uintptr) {
+func CredWriteW(credential unsafe.Pointer, flags uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = c
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCredWriteW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(c), a1}}
+	_c0_hf.Pins[0] = credential
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCredWriteW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(credential), flags}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -194,42 +194,42 @@ func CredWriteW(c unsafe.Pointer, a1 uintptr) (uintptr, uintptr) {
 	return _c0_ret, _c0_errno
 }
 
-func AvRevertMmThreadCharacteristics(mmcssHandle uintptr) {
-	c0rt.ReenterGP1(uintptr(ProcAvRevertMmThreadCharacteristics.Addr()), mmcssHandle)
+func AvRevertMmThreadCharacteristics(avrtHandle uintptr) {
+	c0rt.ReenterGP1(uintptr(ProcAvRevertMmThreadCharacteristics.Addr()), avrtHandle)
 }
 
-func AvSetMmThreadCharacteristicsW(a0 *uint16, taskIndex *uint32) uintptr {
+func AvSetMmThreadCharacteristicsW(taskName *uint16, taskIndex *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
+	_c0_hf.Pins[0] = unsafe.Pointer(taskName)
 	_c0_hf.Pins[1] = unsafe.Pointer(taskIndex)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcAvSetMmThreadCharacteristicsW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(a0)), uintptr(unsafe.Pointer(taskIndex))}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcAvSetMmThreadCharacteristicsW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(taskName)), uintptr(unsafe.Pointer(taskIndex))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GetRate(self uintptr, rate *float32) {
+func GetRate(self uintptr, pRatio *float32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(rate)
-	_c0_hf.Frame = c0rt.Frame{Fn: 216, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(rate))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pRatio)
+	_c0_hf.Frame = c0rt.Frame{Fn: 216, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pRatio))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func GetVolume(self uintptr, volume *float32) {
+func GetVolume(self uintptr, pVolume *float32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(volume)
-	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(volume))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pVolume)
+	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pVolume))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func MFBufferLock(self uintptr, data unsafe.Pointer, a1 uintptr, size *uint32) uintptr {
+func MFBufferLock(self uintptr, ppbBuffer unsafe.Pointer, pcbMaxLength uintptr, pcbCurrentLength *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = data
-	_c0_hf.Pins[1] = unsafe.Pointer(size)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(data), a1, uintptr(unsafe.Pointer(size))}}
+	_c0_hf.Pins[0] = ppbBuffer
+	_c0_hf.Pins[1] = unsafe.Pointer(pcbCurrentLength)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppbBuffer), pcbMaxLength, uintptr(unsafe.Pointer(pcbCurrentLength))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -238,34 +238,34 @@ func MFBufferLock(self uintptr, data unsafe.Pointer, a1 uintptr, size *uint32) u
 
 func MFBufferUnlock(self uintptr) { c0rt.ReenterCOMGP1(32, self) }
 
-func MFGetUINT32(self uintptr, mfAudioRate unsafe.Pointer, channels *uint32) uintptr {
+func MFGetUINT32(self uintptr, guidKey unsafe.Pointer, punValue *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mfAudioRate
-	_c0_hf.Pins[1] = unsafe.Pointer(channels)
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(mfAudioRate), uintptr(unsafe.Pointer(channels))}}
+	_c0_hf.Pins[0] = guidKey
+	_c0_hf.Pins[1] = unsafe.Pointer(punValue)
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidKey), uintptr(unsafe.Pointer(punValue))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFReaderCurrentType(self uintptr, mfFirstAudioStream uintptr, actual unsafe.Pointer) uintptr {
+func MFReaderCurrentType(self uintptr, dwStreamIndex uintptr, ppMediaType unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = actual
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, mfFirstAudioStream, uintptr(actual)}}
+	_c0_hf.Pins[0] = ppMediaType
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwStreamIndex, uintptr(ppMediaType)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFReaderReadSample(self uintptr, mfFirstAudioStream uintptr, a1 uintptr, a2 uintptr, flags *uint32, ts *int64, next unsafe.Pointer) uintptr {
+func MFReaderReadSample(self uintptr, dwStreamIndex uintptr, dwControlFlags uintptr, pdwActualStreamIndex uintptr, pdwStreamFlags *uint32, pllTimestamp *int64, ppSample unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(flags)
-		_c0_hf.Pins[1] = unsafe.Pointer(ts)
-		_c0_hf.Pins[2] = next
-		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, mfFirstAudioStream, a1, a2, uintptr(unsafe.Pointer(flags)), uintptr(unsafe.Pointer(ts)), uintptr(next)}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pdwStreamFlags)
+		_c0_hf.Pins[1] = unsafe.Pointer(pllTimestamp)
+		_c0_hf.Pins[2] = ppSample
+		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwStreamIndex, dwControlFlags, pdwActualStreamIndex, uintptr(unsafe.Pointer(pdwStreamFlags)), uintptr(unsafe.Pointer(pllTimestamp)), uintptr(ppSample)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -273,13 +273,13 @@ func MFReaderReadSample(self uintptr, mfFirstAudioStream uintptr, a1 uintptr, a2
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(flags)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(flags))))
-		_c0_hf.Pins[1] = unsafe.Pointer(ts)
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(ts))))
-		_c0_hf.Pins[2] = next
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(next)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, mfFirstAudioStream, a1, a2}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Pins[0] = unsafe.Pointer(pdwStreamFlags)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pdwStreamFlags))))
+		_c0_hf.Pins[1] = unsafe.Pointer(pllTimestamp)
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(pllTimestamp))))
+		_c0_hf.Pins[2] = ppSample
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(ppSample)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwStreamIndex, dwControlFlags, pdwActualStreamIndex}, Stack: _c0_bp, StackSz: 24}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -287,72 +287,72 @@ func MFReaderReadSample(self uintptr, mfFirstAudioStream uintptr, a1 uintptr, a2
 	}
 }
 
-func MFReaderSelectStream(self uintptr, mfAllStreams uintptr, a1 uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(32, self, mfAllStreams, a1)
+func MFReaderSelectStream(self uintptr, dwStreamIndex uintptr, fSelected uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(32, self, dwStreamIndex, fSelected)
 }
 
-func MFReaderSetType(self uintptr, mfFirstAudioStream uintptr, a1 uintptr, want uintptr) uintptr {
-	return c0rt.ReenterCOMGP4(56, self, mfFirstAudioStream, a1, want)
+func MFReaderSetType(self uintptr, dwStreamIndex uintptr, pdwReserved uintptr, pMediaType uintptr) uintptr {
+	return c0rt.ReenterCOMGP4(56, self, dwStreamIndex, pdwReserved, pMediaType)
 }
 
-func MFSampleBuffer(self uintptr, buffer unsafe.Pointer) uintptr {
+func MFSampleBuffer(self uintptr, ppBuffer unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = buffer
-	_c0_hf.Frame = c0rt.Frame{Fn: 328, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(buffer)}}
+	_c0_hf.Pins[0] = ppBuffer
+	_c0_hf.Frame = c0rt.Frame{Fn: 328, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppBuffer)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFSetGUID(self uintptr, mfMajorType unsafe.Pointer, mfAudioType unsafe.Pointer) uintptr {
+func MFSetGUID(self uintptr, guidKey unsafe.Pointer, guidValue unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mfMajorType
-	_c0_hf.Pins[1] = mfAudioType
-	_c0_hf.Frame = c0rt.Frame{Fn: 192, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(mfMajorType), uintptr(mfAudioType)}}
+	_c0_hf.Pins[0] = guidKey
+	_c0_hf.Pins[1] = guidValue
+	_c0_hf.Frame = c0rt.Frame{Fn: 192, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidKey), uintptr(guidValue)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFSetString(self uintptr, mfByteStreamOriginName unsafe.Pointer, a1 *uint16) {
+func MFSetString(self uintptr, guidKey unsafe.Pointer, wszValue *uint16) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mfByteStreamOriginName
-	_c0_hf.Pins[1] = unsafe.Pointer(a1)
-	_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(mfByteStreamOriginName), uintptr(unsafe.Pointer(a1))}}
+	_c0_hf.Pins[0] = guidKey
+	_c0_hf.Pins[1] = unsafe.Pointer(wszValue)
+	_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidKey), uintptr(unsafe.Pointer(wszValue))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func ACGetDevicePeriod(self uintptr, period *int64, minimum *int64) {
+func ACGetDevicePeriod(self uintptr, phnsDefaultDevicePeriod *int64, phnsMinimumDevicePeriod *int64) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(period)
-	_c0_hf.Pins[1] = unsafe.Pointer(minimum)
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(period)), uintptr(unsafe.Pointer(minimum))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(phnsDefaultDevicePeriod)
+	_c0_hf.Pins[1] = unsafe.Pointer(phnsMinimumDevicePeriod)
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(phnsDefaultDevicePeriod)), uintptr(unsafe.Pointer(phnsMinimumDevicePeriod))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func ACGetMixFormat(self uintptr, format *unsafe.Pointer) uintptr {
+func ACGetMixFormat(self uintptr, ppDeviceFormat *unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(format)
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(format))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(ppDeviceFormat)
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(ppDeviceFormat))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CCGetBuffer(self uintptr, data *unsafe.Pointer, frames *uint32, flags *uint32, position *uint64, qpc *uint64) uintptr {
+func CCGetBuffer(self uintptr, ppData *unsafe.Pointer, pNumFramesToRead *uint32, pdwFlags *uint32, pu64DevicePosition *uint64, pu64QPCPosition *uint64) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(data)
-		_c0_hf.Pins[1] = unsafe.Pointer(frames)
-		_c0_hf.Pins[2] = unsafe.Pointer(flags)
-		_c0_hf.Pins[3] = unsafe.Pointer(position)
-		_c0_hf.Pins[4] = unsafe.Pointer(qpc)
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(data)), uintptr(unsafe.Pointer(frames)), uintptr(unsafe.Pointer(flags)), uintptr(unsafe.Pointer(position)), uintptr(unsafe.Pointer(qpc))}}
+		_c0_hf.Pins[0] = unsafe.Pointer(ppData)
+		_c0_hf.Pins[1] = unsafe.Pointer(pNumFramesToRead)
+		_c0_hf.Pins[2] = unsafe.Pointer(pdwFlags)
+		_c0_hf.Pins[3] = unsafe.Pointer(pu64DevicePosition)
+		_c0_hf.Pins[4] = unsafe.Pointer(pu64QPCPosition)
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(ppData)), uintptr(unsafe.Pointer(pNumFramesToRead)), uintptr(unsafe.Pointer(pdwFlags)), uintptr(unsafe.Pointer(pu64DevicePosition)), uintptr(unsafe.Pointer(pu64QPCPosition))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -360,14 +360,14 @@ func CCGetBuffer(self uintptr, data *unsafe.Pointer, frames *uint32, flags *uint
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(data)
-		_c0_hf.Pins[1] = unsafe.Pointer(frames)
-		_c0_hf.Pins[2] = unsafe.Pointer(flags)
-		_c0_hf.Pins[3] = unsafe.Pointer(position)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(position))))
-		_c0_hf.Pins[4] = unsafe.Pointer(qpc)
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(qpc))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(data)), uintptr(unsafe.Pointer(frames)), uintptr(unsafe.Pointer(flags))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(ppData)
+		_c0_hf.Pins[1] = unsafe.Pointer(pNumFramesToRead)
+		_c0_hf.Pins[2] = unsafe.Pointer(pdwFlags)
+		_c0_hf.Pins[3] = unsafe.Pointer(pu64DevicePosition)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pu64DevicePosition))))
+		_c0_hf.Pins[4] = unsafe.Pointer(pu64QPCPosition)
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(pu64QPCPosition))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(ppData)), uintptr(unsafe.Pointer(pNumFramesToRead)), uintptr(unsafe.Pointer(pdwFlags))}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -375,85 +375,89 @@ func CCGetBuffer(self uintptr, data *unsafe.Pointer, frames *uint32, flags *uint
 	}
 }
 
-func CCGetNextPacketSize(self uintptr, size *uint32) uintptr {
+func CCGetNextPacketSize(self uintptr, pNumFramesInNextPacket *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(size)
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(size))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pNumFramesInNextPacket)
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pNumFramesInNextPacket))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CCReleaseBuffer(self uintptr, frames uintptr) { c0rt.ReenterCOMGP2(32, self, frames) }
+func CCReleaseBuffer(self uintptr, numFramesRead uintptr) {
+	c0rt.ReenterCOMGP2(32, self, numFramesRead)
+}
 
-func MFGetGUID(self uintptr, mfMajorType unsafe.Pointer, major unsafe.Pointer) uintptr {
+func MFGetGUID(self uintptr, guidKey unsafe.Pointer, pguidValue unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mfMajorType
-	_c0_hf.Pins[1] = major
-	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(mfMajorType), uintptr(major)}}
+	_c0_hf.Pins[0] = guidKey
+	_c0_hf.Pins[1] = pguidValue
+	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidKey), uintptr(pguidValue)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MeInsertAudioEffect(self uintptr, t uintptr, a1 uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(488, self, t, a1)
+func MeInsertAudioEffect(self uintptr, pEffect uintptr, fOptional uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(488, self, pEffect, fOptional)
 }
 
-func MFAttributesSetUINT32(self uintptr, mfAudioBits unsafe.Pointer, bits uintptr) {
+func MFAttributesSetUINT32(self uintptr, guidKey unsafe.Pointer, unValue uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mfAudioBits
-	_c0_hf.Frame = c0rt.Frame{Fn: 168, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(mfAudioBits), bits}}
+	_c0_hf.Pins[0] = guidKey
+	_c0_hf.Frame = c0rt.Frame{Fn: 168, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidKey), unValue}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func MFBufferSetLength(self uintptr, size uintptr) { c0rt.ReenterCOMGP2(48, self, size) }
+func MFBufferSetLength(self uintptr, cbCurrentLength uintptr) {
+	c0rt.ReenterCOMGP2(48, self, cbCurrentLength)
+}
 
-func MFSampleAddBuffer(self uintptr, buffer uintptr) { c0rt.ReenterCOMGP2(336, self, buffer) }
+func MFSampleAddBuffer(self uintptr, pBuffer uintptr) { c0rt.ReenterCOMGP2(336, self, pBuffer) }
 
-func MFTGetInputStatus(self uintptr, a0 uintptr, status *uint32) {
+func MFTGetInputStatus(self uintptr, dwInputStreamID uintptr, pdwFlags *uint32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(status)
-	_c0_hf.Frame = c0rt.Frame{Fn: 152, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(unsafe.Pointer(status))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pdwFlags)
+	_c0_hf.Frame = c0rt.Frame{Fn: 152, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwInputStreamID, uintptr(unsafe.Pointer(pdwFlags))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func MFTGetOutputAvailableType(self uintptr, a0 uintptr, a1 uintptr, offered unsafe.Pointer) uintptr {
+func MFTGetOutputAvailableType(self uintptr, dwOutputStreamID uintptr, dwTypeIndex uintptr, ppType unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = offered
-	_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, a1, uintptr(offered)}}
+	_c0_hf.Pins[0] = ppType
+	_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwOutputStreamID, dwTypeIndex, uintptr(ppType)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFTGetOutputStreamInfo(self uintptr, a0 uintptr, info unsafe.Pointer) {
+func MFTGetOutputStreamInfo(self uintptr, dwOutputStreamID uintptr, pStreamInfo unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = info
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(info)}}
+	_c0_hf.Pins[0] = pStreamInfo
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwOutputStreamID, uintptr(pStreamInfo)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func MFTProcessInput(self uintptr, a0 uintptr, sample uintptr, a2 uintptr) uintptr {
-	return c0rt.ReenterCOMGP4(192, self, a0, sample, a2)
+func MFTProcessInput(self uintptr, dwInputStreamID uintptr, pSample uintptr, dwFlags uintptr) uintptr {
+	return c0rt.ReenterCOMGP4(192, self, dwInputStreamID, pSample, dwFlags)
 }
 
-func MFTProcessMessage(self uintptr, mftMessageFlush uintptr, a1 uintptr) {
-	c0rt.ReenterCOMGP3(184, self, mftMessageFlush, a1)
+func MFTProcessMessage(self uintptr, eMessage uintptr, ulParam uintptr) {
+	c0rt.ReenterCOMGP3(184, self, eMessage, ulParam)
 }
 
-func MFTProcessOutput(self uintptr, a0 uintptr, a1 uintptr, out unsafe.Pointer, status *uint32) uintptr {
+func MFTProcessOutput(self uintptr, dwFlags uintptr, cOutputBufferCount uintptr, pOutputSamples unsafe.Pointer, pdwStatus *uint32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = out
-		_c0_hf.Pins[1] = unsafe.Pointer(status)
-		_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, a1, uintptr(out), uintptr(unsafe.Pointer(status))}}
+		_c0_hf.Pins[0] = pOutputSamples
+		_c0_hf.Pins[1] = unsafe.Pointer(pdwStatus)
+		_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwFlags, cOutputBufferCount, uintptr(pOutputSamples), uintptr(unsafe.Pointer(pdwStatus))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -461,10 +465,10 @@ func MFTProcessOutput(self uintptr, a0 uintptr, a1 uintptr, out unsafe.Pointer, 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = out
-		_c0_hf.Pins[1] = unsafe.Pointer(status)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(status))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, a1, uintptr(out)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = pOutputSamples
+		_c0_hf.Pins[1] = unsafe.Pointer(pdwStatus)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pdwStatus))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwFlags, cOutputBufferCount, uintptr(pOutputSamples)}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -472,31 +476,31 @@ func MFTProcessOutput(self uintptr, a0 uintptr, a1 uintptr, out unsafe.Pointer, 
 	}
 }
 
-func MFTSetInputType(self uintptr, a0 uintptr, mp3 uintptr, mftSetTypeTestOnly uintptr) uintptr {
-	return c0rt.ReenterCOMGP4(120, self, a0, mp3, mftSetTypeTestOnly)
+func MFTSetInputType(self uintptr, dwInputStreamID uintptr, pType uintptr, dwFlags uintptr) uintptr {
+	return c0rt.ReenterCOMGP4(120, self, dwInputStreamID, pType, dwFlags)
 }
 
-func MFTSetOutputType(self uintptr, a0 uintptr, mono uintptr, a2 uintptr) uintptr {
-	return c0rt.ReenterCOMGP4(128, self, a0, mono, a2)
+func MFTSetOutputType(self uintptr, dwOutputStreamID uintptr, pType uintptr, dwFlags uintptr) uintptr {
+	return c0rt.ReenterCOMGP4(128, self, dwOutputStreamID, pType, dwFlags)
 }
 
-func ACGetService(self uintptr, iidAudioClock unsafe.Pointer, capture unsafe.Pointer) uintptr {
+func ACGetService(self uintptr, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidAudioClock
-	_c0_hf.Pins[1] = capture
-	_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(iidAudioClock), uintptr(capture)}}
+	_c0_hf.Pins[0] = riid
+	_c0_hf.Pins[1] = ppv
+	_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(riid), uintptr(ppv)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ACInitialize(self uintptr, shareMode uint32, flags uint32, bufferDuration int64, periodicity int64, format unsafe.Pointer, session unsafe.Pointer) uintptr {
+func ACInitialize(self uintptr, shareMode uint32, streamFlags uint32, hnsBufferDuration int64, hnsPeriodicity int64, pFormat unsafe.Pointer, audioSessionGuid unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = format
-		_c0_hf.Pins[1] = session
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(shareMode), uintptr(flags), uintptr(bufferDuration), uintptr(periodicity), uintptr(format), uintptr(session)}}
+		_c0_hf.Pins[0] = pFormat
+		_c0_hf.Pins[1] = audioSessionGuid
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(shareMode), uintptr(streamFlags), uintptr(hnsBufferDuration), uintptr(hnsPeriodicity), uintptr(pFormat), uintptr(audioSessionGuid)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -504,12 +508,12 @@ func ACInitialize(self uintptr, shareMode uint32, flags uint32, bufferDuration i
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(periodicity)))
-		_c0_hf.Pins[0] = format
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(format)))
-		_c0_hf.Pins[1] = session
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(session)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(shareMode), uintptr(flags), uintptr(bufferDuration)}, Stack: _c0_bp, StackSz: 24}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(hnsPeriodicity)))
+		_c0_hf.Pins[0] = pFormat
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(pFormat)))
+		_c0_hf.Pins[1] = audioSessionGuid
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(audioSessionGuid)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(shareMode), uintptr(streamFlags), uintptr(hnsBufferDuration)}, Stack: _c0_bp, StackSz: 24}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -517,32 +521,32 @@ func ACInitialize(self uintptr, shareMode uint32, flags uint32, bufferDuration i
 	}
 }
 
-func MMCollGetCount(self uintptr, count *uint32) uintptr {
+func MMCollGetCount(self uintptr, pcDevices *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(count)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(count))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pcDevices)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pcDevices))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MMCollItem(self uintptr, i uintptr, dev unsafe.Pointer) uintptr {
+func MMCollItem(self uintptr, nDevice uintptr, ppDevice unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = dev
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, i, uintptr(dev)}}
+	_c0_hf.Pins[0] = ppDevice
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, nDevice, uintptr(ppDevice)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MMDeviceActivate(self uintptr, iidAudioClient unsafe.Pointer, clsctxAll uintptr, a2 uintptr, client unsafe.Pointer) uintptr {
+func MMDeviceActivate(self uintptr, iid unsafe.Pointer, dwClsCtx uintptr, pActivationParams uintptr, ppInterface unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = iidAudioClient
-		_c0_hf.Pins[1] = client
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(iidAudioClient), clsctxAll, a2, uintptr(client)}}
+		_c0_hf.Pins[0] = iid
+		_c0_hf.Pins[1] = ppInterface
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(iid), dwClsCtx, pActivationParams, uintptr(ppInterface)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -550,10 +554,10 @@ func MMDeviceActivate(self uintptr, iidAudioClient unsafe.Pointer, clsctxAll uin
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = iidAudioClient
-		_c0_hf.Pins[1] = client
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(client)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(iidAudioClient), clsctxAll, a2}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = iid
+		_c0_hf.Pins[1] = ppInterface
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(ppInterface)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(iid), dwClsCtx, pActivationParams}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -561,146 +565,146 @@ func MMDeviceActivate(self uintptr, iidAudioClient unsafe.Pointer, clsctxAll uin
 	}
 }
 
-func MMDeviceGetID(self uintptr, idPtr **uint16) uintptr {
+func MMDeviceGetID(self uintptr, ppstrId **uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(idPtr)
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(idPtr))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(ppstrId)
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(ppstrId))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MMDeviceGetState(self uintptr, state *uint32) uintptr {
+func MMDeviceGetState(self uintptr, pdwState *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(state)
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(state))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pdwState)
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pdwState))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MMDeviceOpenPropertyStore(self uintptr, a0 uintptr, store unsafe.Pointer) uintptr {
+func MMDeviceOpenPropertyStore(self uintptr, stgmAccess uintptr, ppProperties unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = store
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(store)}}
+	_c0_hf.Pins[0] = ppProperties
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, stgmAccess, uintptr(ppProperties)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MMEnumEnumAudioEndpoints(self uintptr, mmFlowRender uintptr, mmDeviceStateActive uintptr, coll unsafe.Pointer) uintptr {
+func MMEnumEnumAudioEndpoints(self uintptr, dataFlow uintptr, dwStateMask uintptr, ppDevices unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = coll
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, mmFlowRender, mmDeviceStateActive, uintptr(coll)}}
+	_c0_hf.Pins[0] = ppDevices
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dataFlow, dwStateMask, uintptr(ppDevices)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MMEnumGetDefaultAudioEndpoint(self uintptr, mmFlowRender uintptr, mmRoleConsole uintptr, dev unsafe.Pointer) uintptr {
+func MMEnumGetDefaultAudioEndpoint(self uintptr, dataFlow uintptr, role uintptr, ppEndpoint unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = dev
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, mmFlowRender, mmRoleConsole, uintptr(dev)}}
+	_c0_hf.Pins[0] = ppEndpoint
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dataFlow, role, uintptr(ppEndpoint)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MMEnumGetDevice(self uintptr, idWide *uint16, dev unsafe.Pointer) uintptr {
+func MMEnumGetDevice(self uintptr, pwstrId *uint16, ppDevice unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(idWide)
-	_c0_hf.Pins[1] = dev
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(idWide)), uintptr(dev)}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pwstrId)
+	_c0_hf.Pins[1] = ppDevice
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pwstrId)), uintptr(ppDevice)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MMEnumRegisterEndpointNotificationCallback(self uintptr, notifier uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(48, self, notifier)
+func MMEnumRegisterEndpointNotificationCallback(self uintptr, pClient uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(48, self, pClient)
 }
 
-func MMEnumUnregisterEndpointNotificationCallback(self uintptr, notifier uintptr) {
-	c0rt.ReenterCOMGP2(56, self, notifier)
+func MMEnumUnregisterEndpointNotificationCallback(self uintptr, pClient uintptr) {
+	c0rt.ReenterCOMGP2(56, self, pClient)
 }
 
-func MMPropStoreGetValue(self uintptr, pkeyWASAPIFriendlyName unsafe.Pointer, pv unsafe.Pointer) uintptr {
+func MMPropStoreGetValue(self uintptr, key unsafe.Pointer, pv unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = pkeyWASAPIFriendlyName
+	_c0_hf.Pins[0] = key
 	_c0_hf.Pins[1] = pv
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pkeyWASAPIFriendlyName), uintptr(pv)}}
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(key), uintptr(pv)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ACGetBufferSize(self uintptr, bufferFrames *uint32) uintptr {
-	_c0_r := c0rt.COMGP2(32, self, uintptr(unsafe.Pointer(bufferFrames)))
-	runtime.KeepAlive(bufferFrames)
+func ACGetBufferSize(self uintptr, pNumBufferFrames *uint32) uintptr {
+	_c0_r := c0rt.COMGP2(32, self, uintptr(unsafe.Pointer(pNumBufferFrames)))
+	runtime.KeepAlive(pNumBufferFrames)
 	return _c0_r
 }
 
-func ACGetCurrentPadding(self uintptr, padding *uint32) uintptr {
-	_c0_r := c0rt.COMGP2(48, self, uintptr(unsafe.Pointer(padding)))
-	runtime.KeepAlive(padding)
+func ACGetCurrentPadding(self uintptr, pNumPaddingFrames *uint32) uintptr {
+	_c0_r := c0rt.COMGP2(48, self, uintptr(unsafe.Pointer(pNumPaddingFrames)))
+	runtime.KeepAlive(pNumPaddingFrames)
 	return _c0_r
 }
 
-func ACGetStreamLatency(self uintptr, streamLat *int64) uintptr {
-	_c0_r := c0rt.COMGP2(40, self, uintptr(unsafe.Pointer(streamLat)))
-	runtime.KeepAlive(streamLat)
+func ACGetStreamLatency(self uintptr, phnsLatency *int64) uintptr {
+	_c0_r := c0rt.COMGP2(40, self, uintptr(unsafe.Pointer(phnsLatency)))
+	runtime.KeepAlive(phnsLatency)
 	return _c0_r
 }
 
 func ACReset(self uintptr) uintptr { return c0rt.COMGP1(96, self) }
 
-func ACSetEventHandle(self uintptr, bufferEvent uintptr) uintptr {
-	return c0rt.COMGP2(104, self, bufferEvent)
+func ACSetEventHandle(self uintptr, eventHandle uintptr) uintptr {
+	return c0rt.COMGP2(104, self, eventHandle)
 }
 
 func ACStart(self uintptr) uintptr { return c0rt.COMGP1(80, self) }
 
 func ACStop(self uintptr) { c0rt.COMGP1(88, self) }
 
-func ArcGetBuffer(self uintptr, available uintptr, dataPtr unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(24, self, available, uintptr(dataPtr))
-	runtime.KeepAlive(dataPtr)
+func ArcGetBuffer(self uintptr, numFramesRequested uintptr, ppData unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(24, self, numFramesRequested, uintptr(ppData))
+	runtime.KeepAlive(ppData)
 	return _c0_r
 }
 
-func ArcReleaseBuffer(self uintptr, available uintptr, a1 uintptr) uintptr {
-	return c0rt.COMGP3(32, self, available, a1)
+func ArcReleaseBuffer(self uintptr, numFramesWritten uintptr, dwFlags uintptr) uintptr {
+	return c0rt.COMGP3(32, self, numFramesWritten, dwFlags)
 }
 
-func ClkGetFrequency(self uintptr, freq *uint64) uintptr {
-	_c0_r := c0rt.COMGP2(24, self, uintptr(unsafe.Pointer(freq)))
-	runtime.KeepAlive(freq)
+func ClkGetFrequency(self uintptr, pu64Frequency *uint64) uintptr {
+	_c0_r := c0rt.COMGP2(24, self, uintptr(unsafe.Pointer(pu64Frequency)))
+	runtime.KeepAlive(pu64Frequency)
 	return _c0_r
 }
 
-func ClkGetPosition(self uintptr, devPos *uint64, qpcPos *uint64) uintptr {
-	_c0_r := c0rt.COMGP3(32, self, uintptr(unsafe.Pointer(devPos)), uintptr(unsafe.Pointer(qpcPos)))
-	runtime.KeepAlive(devPos)
-	runtime.KeepAlive(qpcPos)
+func ClkGetPosition(self uintptr, pu64Position *uint64, pu64QPCPosition *uint64) uintptr {
+	_c0_r := c0rt.COMGP3(32, self, uintptr(unsafe.Pointer(pu64Position)), uintptr(unsafe.Pointer(pu64QPCPosition)))
+	runtime.KeepAlive(pu64Position)
+	runtime.KeepAlive(pu64QPCPosition)
 	return _c0_r
 }
 
-func MeSetByteStream(self uintptr, stream uintptr, name uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(360, self, stream, name)
+func MeSetByteStream(self uintptr, pByteStream uintptr, pURL uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(360, self, pByteStream, pURL)
 }
 
-func XACreateMasterVoice(self uintptr, master unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, xaGameEffects uintptr) uintptr {
+func XACreateMasterVoice(self uintptr, ppMasteringVoice unsafe.Pointer, inputChannels uintptr, inputSampleRate uintptr, flags uintptr, szDeviceId uintptr, pEffectChain uintptr, streamCategory uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = master
-		_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(master), a1, a2, a3, a4, a5, xaGameEffects}}
+		_c0_hf.Pins[0] = ppMasteringVoice
+		_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppMasteringVoice), inputChannels, inputSampleRate, flags, szDeviceId, pEffectChain, streamCategory}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -708,12 +712,12 @@ func XACreateMasterVoice(self uintptr, master unsafe.Pointer, a1 uintptr, a2 uin
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = master
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a3))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a4))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a5))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(xaGameEffects))
-		_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(master), a1, a2}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Pins[0] = ppMasteringVoice
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(flags))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(szDeviceId))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(pEffectChain))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(streamCategory))
+		_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppMasteringVoice), inputChannels, inputSampleRate}, Stack: _c0_bp, StackSz: 32}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -721,12 +725,12 @@ func XACreateMasterVoice(self uintptr, master unsafe.Pointer, a1 uintptr, a2 uin
 	}
 }
 
-func XACreateSourceVoice(self uintptr, voice unsafe.Pointer, wave unsafe.Pointer, a2 uintptr, a3 float32, a4 uintptr, a5 uintptr, a6 uintptr) uintptr {
+func XACreateSourceVoice(self uintptr, ppSourceVoice unsafe.Pointer, pSourceFormat unsafe.Pointer, flags uintptr, maxFrequencyRatio float32, pCallback uintptr, pSendList uintptr, pEffectChain uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = voice
-		_c0_hf.Pins[1] = wave
-		_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(voice), uintptr(wave), a2, a4, a5, a6}, FP: [8]uint64{uint64(math.Float32bits(a3))}}
+		_c0_hf.Pins[0] = ppSourceVoice
+		_c0_hf.Pins[1] = pSourceFormat
+		_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppSourceVoice), uintptr(pSourceFormat), flags, pCallback, pSendList, pEffectChain}, FP: [8]uint64{uint64(math.Float32bits(maxFrequencyRatio))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -734,13 +738,13 @@ func XACreateSourceVoice(self uintptr, voice unsafe.Pointer, wave unsafe.Pointer
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = voice
-		_c0_hf.Pins[1] = wave
-		c0rt.WriteU64(_c0_bp, 0, 4, uint64(math.Float32bits(a3)))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a4))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a5))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a6))
-		_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(voice), uintptr(wave), a2}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Pins[0] = ppSourceVoice
+		_c0_hf.Pins[1] = pSourceFormat
+		c0rt.WriteU64(_c0_bp, 0, 4, uint64(math.Float32bits(maxFrequencyRatio)))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(pCallback))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(pSendList))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(pEffectChain))
+		_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppSourceVoice), uintptr(pSourceFormat), flags}, Stack: _c0_bp, StackSz: 32}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -750,43 +754,43 @@ func XACreateSourceVoice(self uintptr, voice unsafe.Pointer, wave unsafe.Pointer
 
 func XAVoiceDestroy(self uintptr) { c0rt.ReenterCOMGP1(144, self) }
 
-func XAVoiceDetails(self uintptr, details unsafe.Pointer) {
+func XAVoiceDetails(self uintptr, pVoiceDetails unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = details
-	_c0_hf.Frame = c0rt.Frame{Fn: 0, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(details)}}
+	_c0_hf.Pins[0] = pVoiceDetails
+	_c0_hf.Frame = c0rt.Frame{Fn: 0, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pVoiceDetails)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func XAVoiceGetMatrix(self uintptr, a0 uintptr, channels uintptr, channels2 uintptr, levels *float32) {
+func XAVoiceGetMatrix(self uintptr, pDestinationVoice uintptr, sourceChannels uintptr, destinationChannels uintptr, pLevelMatrix *float32) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(levels)
-		_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, channels, channels2, uintptr(unsafe.Pointer(levels))}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pLevelMatrix)
+		_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDestinationVoice, sourceChannels, destinationChannels, uintptr(unsafe.Pointer(pLevelMatrix))}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(levels)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(levels))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, channels, channels2}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = unsafe.Pointer(pLevelMatrix)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pLevelMatrix))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDestinationVoice, sourceChannels, destinationChannels}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func XAVoiceRate(self uintptr, rate float32, a1 uintptr) uintptr {
+func XAVoiceRate(self uintptr, ratio float32, operationSet uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 208, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a1}, FP: [8]uint64{uint64(math.Float32bits(rate))}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 208, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, operationSet}, FP: [8]uint64{uint64(math.Float32bits(ratio))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
 		return _c0_ret
 	} else {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 208, Flags: c0rt.FlagCOM, GP: [8]uintptr{0: self, 2: a1}, FP: [8]uint64{1: uint64(math.Float32bits(rate))}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 208, Flags: c0rt.FlagCOM, GP: [8]uintptr{0: self, 2: operationSet}, FP: [8]uint64{1: uint64(math.Float32bits(ratio))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -794,11 +798,11 @@ func XAVoiceRate(self uintptr, rate float32, a1 uintptr) uintptr {
 	}
 }
 
-func XAVoiceSetMatrix(self uintptr, a0 uintptr, in uintptr, channels uintptr, m *float32, a4 uintptr) uintptr {
+func XAVoiceSetMatrix(self uintptr, pDestinationVoice uintptr, sourceChannels uintptr, destinationChannels uintptr, pLevelMatrix *float32, operationSet uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(m)
-		_c0_hf.Frame = c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, in, channels, uintptr(unsafe.Pointer(m)), a4}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pLevelMatrix)
+		_c0_hf.Frame = c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDestinationVoice, sourceChannels, destinationChannels, uintptr(unsafe.Pointer(pLevelMatrix)), operationSet}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -806,10 +810,10 @@ func XAVoiceSetMatrix(self uintptr, a0 uintptr, in uintptr, channels uintptr, m 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(m)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(m))))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a4))
-		_c0_hf.Frame = c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, in, channels}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(pLevelMatrix)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pLevelMatrix))))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(operationSet))
+		_c0_hf.Frame = c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDestinationVoice, sourceChannels, destinationChannels}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -817,43 +821,43 @@ func XAVoiceSetMatrix(self uintptr, a0 uintptr, in uintptr, channels uintptr, m 
 	}
 }
 
-func XAVoiceStart(self uintptr, a0 uintptr, a1 uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(152, self, a0, a1)
+func XAVoiceStart(self uintptr, flags uintptr, operationSet uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(152, self, flags, operationSet)
 }
 
-func XAVoiceState(self uintptr, state unsafe.Pointer, xaNoSamplesPlayed uintptr) {
+func XAVoiceState(self uintptr, pVoiceState unsafe.Pointer, flags uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = state
-	_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(state), xaNoSamplesPlayed}}
+	_c0_hf.Pins[0] = pVoiceState
+	_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pVoiceState), flags}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func XAVoiceStop(self uintptr, a0 uintptr, a1 uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(160, self, a0, a1)
+func XAVoiceStop(self uintptr, flags uintptr, operationSet uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(160, self, flags, operationSet)
 }
 
-func XAVoiceSubmit(self uintptr, buffer unsafe.Pointer, a1 uintptr) uintptr {
+func XAVoiceSubmit(self uintptr, pBuffer unsafe.Pointer, pBufferWMA uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = buffer
-	_c0_hf.Frame = c0rt.Frame{Fn: 168, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(buffer), a1}}
+	_c0_hf.Pins[0] = pBuffer
+	_c0_hf.Frame = c0rt.Frame{Fn: 168, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pBuffer), pBufferWMA}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func XAVoiceVolume(self uintptr, volume float32, a1 uintptr) uintptr {
+func XAVoiceVolume(self uintptr, volume float32, operationSet uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a1}, FP: [8]uint64{uint64(math.Float32bits(volume))}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, operationSet}, FP: [8]uint64{uint64(math.Float32bits(volume))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
 		return _c0_ret
 	} else {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{0: self, 2: a1}, FP: [8]uint64{1: uint64(math.Float32bits(volume))}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{0: self, 2: operationSet}, FP: [8]uint64{1: uint64(math.Float32bits(volume))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -865,22 +869,22 @@ func UCVAsyncCancel(self uintptr) { c0rt.ReenterCOMGP1(72, self) }
 
 func UCVAsyncClose(self uintptr) { c0rt.ReenterCOMGP1(80, self) }
 
-func UCVCheckAvailabilityAsync(self uintptr, op unsafe.Pointer) uintptr {
+func UCVCheckAvailabilityAsync(self uintptr, result unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = op
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(op)}}
+	_c0_hf.Pins[0] = result
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(result)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func UCVInteropRequestVerificationForWindowAsync(self uintptr, owner uintptr, msg uintptr, iidUCVVerificationOp unsafe.Pointer, op unsafe.Pointer) uintptr {
+func UCVInteropRequestVerificationForWindowAsync(self uintptr, appWindow uintptr, message uintptr, riid unsafe.Pointer, asyncOperation unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = iidUCVVerificationOp
-		_c0_hf.Pins[1] = op
-		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, owner, msg, uintptr(iidUCVVerificationOp), uintptr(op)}}
+		_c0_hf.Pins[0] = riid
+		_c0_hf.Pins[1] = asyncOperation
+		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, appWindow, message, uintptr(riid), uintptr(asyncOperation)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -888,10 +892,10 @@ func UCVInteropRequestVerificationForWindowAsync(self uintptr, owner uintptr, ms
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = iidUCVVerificationOp
-		_c0_hf.Pins[1] = op
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(op)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, owner, msg, uintptr(iidUCVVerificationOp)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = riid
+		_c0_hf.Pins[1] = asyncOperation
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(asyncOperation)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, appWindow, message, uintptr(riid)}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -899,137 +903,141 @@ func UCVInteropRequestVerificationForWindowAsync(self uintptr, owner uintptr, ms
 	}
 }
 
-func LayoutDraw(self uintptr, ctx unsafe.Pointer, textRendererObj unsafe.Pointer, x float32, shift float32) {
+func LayoutDraw(self uintptr, clientDrawingContext unsafe.Pointer, renderer unsafe.Pointer, originX float32, originY float32) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = ctx
-		_c0_hf.Pins[1] = textRendererObj
-		_c0_hf.Frame = c0rt.Frame{Fn: 464, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ctx), uintptr(textRendererObj)}, FP: [8]uint64{uint64(math.Float32bits(x)), uint64(math.Float32bits(shift))}}
+		_c0_hf.Pins[0] = clientDrawingContext
+		_c0_hf.Pins[1] = renderer
+		_c0_hf.Frame = c0rt.Frame{Fn: 464, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(clientDrawingContext), uintptr(renderer)}, FP: [8]uint64{uint64(math.Float32bits(originX)), uint64(math.Float32bits(originY))}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = ctx
-		_c0_hf.Pins[1] = textRendererObj
-		c0rt.WriteU64(_c0_bp, 0, 4, uint64(math.Float32bits(shift)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 464, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ctx), uintptr(textRendererObj)}, FP: [8]uint64{3: uint64(math.Float32bits(x))}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = clientDrawingContext
+		_c0_hf.Pins[1] = renderer
+		c0rt.WriteU64(_c0_bp, 0, 4, uint64(math.Float32bits(originY)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 464, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(clientDrawingContext), uintptr(renderer)}, FP: [8]uint64{3: uint64(math.Float32bits(originX))}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func RTFlush(self uintptr, a0 uintptr, a1 uintptr) { c0rt.ReenterCOMGP3(336, self, a0, a1) }
+func RTFlush(self uintptr, tag1 uintptr, tag2 uintptr) { c0rt.ReenterCOMGP3(336, self, tag1, tag2) }
 
-func BitmapCopyFromBitmap(self uintptr, a0 uintptr, target uintptr, r unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP4(64, self, a0, target, uintptr(r))
-	runtime.KeepAlive(r)
+func BitmapCopyFromBitmap(self uintptr, destPoint uintptr, bitmap uintptr, srcRect unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(64, self, destPoint, bitmap, uintptr(srcRect))
+	runtime.KeepAlive(srcRect)
 	return _c0_r
 }
 
-func BitmapCopyFromMemory(self uintptr, a0 uintptr, pix *byte, a2 uintptr) uintptr {
-	_c0_r := c0rt.COMGP4(80, self, a0, uintptr(unsafe.Pointer(pix)), a2)
-	runtime.KeepAlive(pix)
+func BitmapCopyFromMemory(self uintptr, dstRect uintptr, srcData *byte, pitch uintptr) uintptr {
+	_c0_r := c0rt.COMGP4(80, self, dstRect, uintptr(unsafe.Pointer(srcData)), pitch)
+	runtime.KeepAlive(srcData)
 	return _c0_r
 }
 
-func DCGetImageLocalBounds(self uintptr, list uintptr, bounds unsafe.Pointer) {
-	c0rt.COMGP3(560, self, list, uintptr(bounds))
-	runtime.KeepAlive(bounds)
+func DCGetImageLocalBounds(self uintptr, image uintptr, localBounds unsafe.Pointer) {
+	c0rt.COMGP3(560, self, image, uintptr(localBounds))
+	runtime.KeepAlive(localBounds)
 }
 
-func DCSetPrimitiveBlend(self uintptr, d2dBlendCopy uintptr) { c0rt.COMGP2(624, self, d2dBlendCopy) }
-
-func RTCreateBitmapBrush(self uintptr, bmp uintptr, bitmapProps unsafe.Pointer, brushProps unsafe.Pointer, b unsafe.Pointer) {
-	c0rt.COMGP5(56, self, bmp, uintptr(bitmapProps), uintptr(brushProps), uintptr(b))
-	runtime.KeepAlive(bitmapProps)
-	runtime.KeepAlive(brushProps)
-	runtime.KeepAlive(b)
+func DCSetPrimitiveBlend(self uintptr, primitiveBlend uintptr) {
+	c0rt.COMGP2(624, self, primitiveBlend)
 }
 
-func FontFaceGlyphOutline(self uintptr, emSize float32, indices uintptr, advances uintptr, offsets uintptr, count uintptr, sideways uintptr, a6 uintptr, sink uintptr) {
+func RTCreateBitmapBrush(self uintptr, bitmap uintptr, bitmapBrushProperties unsafe.Pointer, brushProperties unsafe.Pointer, bitmapBrush unsafe.Pointer) {
+	c0rt.COMGP5(56, self, bitmap, uintptr(bitmapBrushProperties), uintptr(brushProperties), uintptr(bitmapBrush))
+	runtime.KeepAlive(bitmapBrushProperties)
+	runtime.KeepAlive(brushProperties)
+	runtime.KeepAlive(bitmapBrush)
+}
+
+func FontFaceGlyphOutline(self uintptr, emSize float32, glyphIndices uintptr, glyphAdvances uintptr, glyphOffsets uintptr, glyphCount uintptr, isSideways uintptr, isRightToLeft uintptr, geometrySink uintptr) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, indices, advances, offsets, count, sideways, a6, sink}, FP: [8]uint64{uint64(math.Float32bits(emSize))}}
+		_c0_f := c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, glyphIndices, glyphAdvances, glyphOffsets, glyphCount, isSideways, isRightToLeft, geometrySink}, FP: [8]uint64{uint64(math.Float32bits(emSize))}}
 		_c0_f.Exec()
 	} else {
 		var _c0_buf [40]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(offsets))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(count))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(sideways))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a6))
-		c0rt.WriteU64(_c0_bp, 32, 8, uint64(sink))
-		_c0_f := c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{0: self, 2: indices, 3: advances}, FP: [8]uint64{1: uint64(math.Float32bits(emSize))}, Stack: _c0_bp, StackSz: 40}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(glyphOffsets))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(glyphCount))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(isSideways))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(isRightToLeft))
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(geometrySink))
+		_c0_f := c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{0: self, 2: glyphIndices, 3: glyphAdvances}, FP: [8]uint64{1: uint64(math.Float32bits(emSize))}, Stack: _c0_bp, StackSz: 40}
 		_c0_f.Exec()
 	}
 }
 
-func BitmapMap(self uintptr, d2dMapRead uintptr, mapped unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(112, self, d2dMapRead, uintptr(mapped))
-	runtime.KeepAlive(mapped)
+func BitmapMap(self uintptr, options uintptr, mappedRect unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(112, self, options, uintptr(mappedRect))
+	runtime.KeepAlive(mappedRect)
 	return _c0_r
 }
 
 func BitmapUnmap(self uintptr) { c0rt.COMGP1(120, self) }
 
-func CtxIASetVertexBuffersCanvas(self uintptr, a0 uintptr, a1 uintptr, nullBuffer *uintptr, stride *uint32, offset *uint32) {
-	c0rt.COMGP6(144, self, a0, a1, uintptr(unsafe.Pointer(nullBuffer)), uintptr(unsafe.Pointer(stride)), uintptr(unsafe.Pointer(offset)))
-	runtime.KeepAlive(nullBuffer)
-	runtime.KeepAlive(stride)
-	runtime.KeepAlive(offset)
+func CtxIASetVertexBuffersCanvas(self uintptr, startSlot uintptr, numBuffers uintptr, ppVertexBuffers *uintptr, pStrides *uint32, pOffsets *uint32) {
+	c0rt.COMGP6(144, self, startSlot, numBuffers, uintptr(unsafe.Pointer(ppVertexBuffers)), uintptr(unsafe.Pointer(pStrides)), uintptr(unsafe.Pointer(pOffsets)))
+	runtime.KeepAlive(ppVertexBuffers)
+	runtime.KeepAlive(pStrides)
+	runtime.KeepAlive(pOffsets)
 }
 
-func CtxOMSetBlendStateCanvas(self uintptr, blend uintptr, blendFactor *float32, a2 uintptr) {
-	c0rt.COMGP4(280, self, blend, uintptr(unsafe.Pointer(blendFactor)), a2)
+func CtxOMSetBlendStateCanvas(self uintptr, pBlendState uintptr, blendFactor *float32, sampleMask uintptr) {
+	c0rt.COMGP4(280, self, pBlendState, uintptr(unsafe.Pointer(blendFactor)), sampleMask)
 	runtime.KeepAlive(blendFactor)
 }
 
-func CtxRSSetStateCanvas(self uintptr, raster uintptr) { c0rt.COMGP2(344, self, raster) }
+func CtxRSSetStateCanvas(self uintptr, pRasterizerState uintptr) {
+	c0rt.COMGP2(344, self, pRasterizerState)
+}
 
-func D3DCreateBlendStateCanvas(self uintptr, bd unsafe.Pointer, blend unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(160, self, uintptr(bd), uintptr(blend))
-	runtime.KeepAlive(bd)
-	runtime.KeepAlive(blend)
+func D3DCreateBlendStateCanvas(self uintptr, pBlendStateDesc unsafe.Pointer, ppBlendState unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(160, self, uintptr(pBlendStateDesc), uintptr(ppBlendState))
+	runtime.KeepAlive(pBlendStateDesc)
+	runtime.KeepAlive(ppBlendState)
 	return _c0_r
 }
 
-func D3DCreateInputLayoutCanvas(self uintptr, elems unsafe.Pointer, a1 uintptr, vs *byte, a3 uintptr, layout unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP6(88, self, uintptr(elems), a1, uintptr(unsafe.Pointer(vs)), a3, uintptr(layout))
-	runtime.KeepAlive(elems)
-	runtime.KeepAlive(vs)
-	runtime.KeepAlive(layout)
+func D3DCreateInputLayoutCanvas(self uintptr, pInputElementDescs unsafe.Pointer, numElements uintptr, pShaderBytecodeWithInputSignature *byte, bytecodeLength uintptr, ppInputLayout unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP6(88, self, uintptr(pInputElementDescs), numElements, uintptr(unsafe.Pointer(pShaderBytecodeWithInputSignature)), bytecodeLength, uintptr(ppInputLayout))
+	runtime.KeepAlive(pInputElementDescs)
+	runtime.KeepAlive(pShaderBytecodeWithInputSignature)
+	runtime.KeepAlive(ppInputLayout)
 	return _c0_r
 }
 
-func D3DCreateRasterizerCanvas(self uintptr, rd unsafe.Pointer, raster unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(176, self, uintptr(rd), uintptr(raster))
-	runtime.KeepAlive(rd)
-	runtime.KeepAlive(raster)
+func D3DCreateRasterizerCanvas(self uintptr, pRasterizerDesc unsafe.Pointer, ppRasterizerState unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(176, self, uintptr(pRasterizerDesc), uintptr(ppRasterizerState))
+	runtime.KeepAlive(pRasterizerDesc)
+	runtime.KeepAlive(ppRasterizerState)
 	return _c0_r
 }
 
 func CaptureClose(self uintptr) { c0rt.ReenterCOMGP1(48, self) }
 
-func CaptureCopyResource(self uintptr, readable uintptr, texture uintptr) {
-	c0rt.ReenterCOMGP3(376, self, readable, texture)
+func CaptureCopyResource(self uintptr, pDstResource uintptr, pSrcResource uintptr) {
+	c0rt.ReenterCOMGP3(376, self, pDstResource, pSrcResource)
 }
 
-func CaptureCreateForWindow(self uintptr, hwnd uintptr, iidCaptureItem unsafe.Pointer, item unsafe.Pointer) uintptr {
+func CaptureCreateForWindow(self uintptr, window uintptr, riid unsafe.Pointer, result unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidCaptureItem
-	_c0_hf.Pins[1] = item
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, uintptr(iidCaptureItem), uintptr(item)}}
+	_c0_hf.Pins[0] = riid
+	_c0_hf.Pins[1] = result
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, window, uintptr(riid), uintptr(result)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CaptureCreateFreeThread(self uintptr, winrt uintptr, dxgiFormatBGRA uintptr, a2 uintptr, extent uintptr, pool unsafe.Pointer) uintptr {
+func CaptureCreateFreeThread(self uintptr, device uintptr, pixelFormat uintptr, numberOfBuffers uintptr, size uintptr, result unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = pool
-		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, winrt, dxgiFormatBGRA, a2, extent, uintptr(pool)}}
+		_c0_hf.Pins[0] = result
+		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, device, pixelFormat, numberOfBuffers, size, uintptr(result)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -1037,10 +1045,10 @@ func CaptureCreateFreeThread(self uintptr, winrt uintptr, dxgiFormatBGRA uintptr
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(extent))
-		_c0_hf.Pins[0] = pool
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(pool)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, winrt, dxgiFormatBGRA, a2}, Stack: _c0_bp, StackSz: 16}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(size))
+		_c0_hf.Pins[0] = result
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(result)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, device, pixelFormat, numberOfBuffers}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -1048,62 +1056,62 @@ func CaptureCreateFreeThread(self uintptr, winrt uintptr, dxgiFormatBGRA uintptr
 	}
 }
 
-func CaptureCreateSession(self uintptr, item uintptr, session unsafe.Pointer) uintptr {
+func CaptureCreateSession(self uintptr, item uintptr, result unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = session
-	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, item, uintptr(session)}}
+	_c0_hf.Pins[0] = result
+	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, item, uintptr(result)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CaptureGetContentSize(self uintptr, size unsafe.Pointer) uintptr {
+func CaptureGetContentSize(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = size
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(size)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CaptureGetInterface(self uintptr, iidCaptureTexture unsafe.Pointer, texture unsafe.Pointer) uintptr {
+func CaptureGetInterface(self uintptr, iid unsafe.Pointer, p unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidCaptureTexture
-	_c0_hf.Pins[1] = texture
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(iidCaptureTexture), uintptr(texture)}}
+	_c0_hf.Pins[0] = iid
+	_c0_hf.Pins[1] = p
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(iid), uintptr(p)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CaptureGetSurface(self uintptr, surface unsafe.Pointer) uintptr {
+func CaptureGetSurface(self uintptr, lplpSurface unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = surface
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(surface)}}
+	_c0_hf.Pins[0] = lplpSurface
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(lplpSurface)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CaptureItemSize(self uintptr, size unsafe.Pointer) uintptr {
+func CaptureItemSize(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = size
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(size)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CaptureMap(self uintptr, readable uintptr, a1 uintptr, mapRead uintptr, a3 uintptr, mapped unsafe.Pointer) uintptr {
+func CaptureMap(self uintptr, pResource uintptr, subresource uintptr, mapType uintptr, mapFlags uintptr, pMappedResource unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = mapped
-		_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, readable, a1, mapRead, a3, uintptr(mapped)}}
+		_c0_hf.Pins[0] = pMappedResource
+		_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pResource, subresource, mapType, mapFlags, uintptr(pMappedResource)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -1111,10 +1119,10 @@ func CaptureMap(self uintptr, readable uintptr, a1 uintptr, mapRead uintptr, a3 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a3))
-		_c0_hf.Pins[0] = mapped
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(mapped)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, readable, a1, mapRead}, Stack: _c0_bp, StackSz: 16}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(mapFlags))
+		_c0_hf.Pins[0] = pMappedResource
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(pMappedResource)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pResource, subresource, mapType}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -1122,48 +1130,48 @@ func CaptureMap(self uintptr, readable uintptr, a1 uintptr, mapRead uintptr, a3 
 	}
 }
 
-func CaptureNextFrame(self uintptr, frame unsafe.Pointer) uintptr {
+func CaptureNextFrame(self uintptr, result unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = frame
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(frame)}}
+	_c0_hf.Pins[0] = result
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(result)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CaptureSetCursor(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(56, self, a0) }
+func CaptureSetCursor(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(56, self, value) }
 
 func CaptureStart(self uintptr) uintptr { return c0rt.ReenterCOMGP1(48, self) }
 
-func CaptureTextureDesc(self uintptr, desc unsafe.Pointer) {
+func CaptureTextureDesc(self uintptr, pDesc unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = desc
-	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(desc)}}
+	_c0_hf.Pins[0] = pDesc
+	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pDesc)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func CaptureUnmap(self uintptr, readable uintptr, a1 uintptr) {
-	c0rt.ReenterCOMGP3(120, self, readable, a1)
+func CaptureUnmap(self uintptr, pResource uintptr, subresource uintptr) {
+	c0rt.ReenterCOMGP3(120, self, pResource, subresource)
 }
 
-func DCOMPCreateTargetForHwnd(self uintptr, hwnd uintptr, behindChildren uintptr, target unsafe.Pointer) uintptr {
+func DCOMPCreateTargetForHwnd(self uintptr, hwnd uintptr, topmost uintptr, target unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = target
-	_c0_hf.Frame = c0rt.Frame{Fn: 192, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, behindChildren, uintptr(target)}}
+	_c0_hf.Frame = c0rt.Frame{Fn: 192, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, topmost, uintptr(target)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DXGIFactoryCreateSwapChainForComposition(self uintptr, d3d uintptr, desc unsafe.Pointer, a2 uintptr, swap unsafe.Pointer) uintptr {
+func DXGIFactoryCreateSwapChainForComposition(self uintptr, pDevice uintptr, pDesc unsafe.Pointer, pRestrictToOutput uintptr, ppSwapChain unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = desc
-		_c0_hf.Pins[1] = swap
-		_c0_hf.Frame = c0rt.Frame{Fn: 192, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, d3d, uintptr(desc), a2, uintptr(swap)}}
+		_c0_hf.Pins[0] = pDesc
+		_c0_hf.Pins[1] = ppSwapChain
+		_c0_hf.Frame = c0rt.Frame{Fn: 192, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDevice, uintptr(pDesc), pRestrictToOutput, uintptr(ppSwapChain)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -1171,10 +1179,10 @@ func DXGIFactoryCreateSwapChainForComposition(self uintptr, d3d uintptr, desc un
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = desc
-		_c0_hf.Pins[1] = swap
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(swap)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 192, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, d3d, uintptr(desc), a2}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = pDesc
+		_c0_hf.Pins[1] = ppSwapChain
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(ppSwapChain)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 192, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDevice, uintptr(pDesc), pRestrictToOutput}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -1184,9 +1192,9 @@ func DXGIFactoryCreateSwapChainForComposition(self uintptr, d3d uintptr, desc un
 
 func DCOMPCommit(self uintptr) { c0rt.COMGP1(24, self) }
 
-func DCOMPCreateRectangleClip(self uintptr, corners unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP2(176, self, uintptr(corners))
-	runtime.KeepAlive(corners)
+func DCOMPCreateRectangleClip(self uintptr, clip unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(176, self, uintptr(clip))
+	runtime.KeepAlive(clip)
 	return _c0_r
 }
 
@@ -1196,63 +1204,63 @@ func DCOMPCreateVisual(self uintptr, visual unsafe.Pointer) uintptr {
 	return _c0_r
 }
 
-func DCOMPTargetSetRoot(self uintptr, root uintptr) { c0rt.COMGP2(24, self, root) }
+func DCOMPTargetSetRoot(self uintptr, visual uintptr) { c0rt.COMGP2(24, self, visual) }
 
-func VisualAddVisual(self uintptr, inner uintptr, a1 uintptr, below uintptr) {
-	c0rt.COMGP4(128, self, inner, a1, below)
+func VisualAddVisual(self uintptr, visual uintptr, insertAbove uintptr, referenceVisual uintptr) {
+	c0rt.COMGP4(128, self, visual, insertAbove, referenceVisual)
 }
 
 func VisualRemoveAllVisuals(self uintptr) { c0rt.COMGP1(144, self) }
 
-func VisualRemoveVisual(self uintptr, outer uintptr) { c0rt.COMGP2(136, self, outer) }
+func VisualRemoveVisual(self uintptr, visual uintptr) { c0rt.COMGP2(136, self, visual) }
 
-func VisualSetClip(self uintptr, corners uintptr) { c0rt.COMGP2(104, self, corners) }
+func VisualSetClip(self uintptr, clip uintptr) { c0rt.COMGP2(104, self, clip) }
 
-func VisualSetClipRect(self uintptr, clip unsafe.Pointer) {
-	c0rt.COMGP2(112, self, uintptr(clip))
-	runtime.KeepAlive(clip)
+func VisualSetClipRect(self uintptr, rect unsafe.Pointer) {
+	c0rt.COMGP2(112, self, uintptr(rect))
+	runtime.KeepAlive(rect)
 }
 
-func VisualSetContent(self uintptr, swap uintptr) { c0rt.COMGP2(120, self, swap) }
+func VisualSetContent(self uintptr, content uintptr) { c0rt.COMGP2(120, self, content) }
 
-func VisualSetOpacity(self uintptr, a0 float32) {
+func VisualSetOpacity(self uintptr, opacity float32) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 240, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{uint64(math.Float32bits(a0))}}
+		_c0_f := c0rt.Frame{Fn: 240, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{uint64(math.Float32bits(opacity))}}
 		_c0_f.Exec()
 	} else {
-		_c0_f := c0rt.Frame{Fn: 240, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: uint64(math.Float32bits(a0))}}
+		_c0_f := c0rt.Frame{Fn: 240, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: uint64(math.Float32bits(opacity))}}
 		_c0_f.Exec()
 	}
 }
 
-func VisualSetTransformMatrix(self uintptr, t unsafe.Pointer) {
-	c0rt.COMGP2(64, self, uintptr(t))
-	runtime.KeepAlive(t)
+func VisualSetTransformMatrix(self uintptr, matrix unsafe.Pointer) {
+	c0rt.COMGP2(64, self, uintptr(matrix))
+	runtime.KeepAlive(matrix)
 }
 
-func GeometryGetBounds(self uintptr, t unsafe.Pointer, b unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(32, self, uintptr(t), uintptr(b))
-	runtime.KeepAlive(t)
-	runtime.KeepAlive(b)
+func GeometryGetBounds(self uintptr, worldTransform unsafe.Pointer, bounds unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(32, self, uintptr(worldTransform), uintptr(bounds))
+	runtime.KeepAlive(worldTransform)
+	runtime.KeepAlive(bounds)
 	return _c0_r
 }
 
-func D2DFactoryCreateDevice(self uintptr, dxgi uintptr, device unsafe.Pointer) uintptr {
+func D2DFactoryCreateDevice(self uintptr, dxgiDevice uintptr, d2dDevice unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = device
-	_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dxgi, uintptr(device)}}
+	_c0_hf.Pins[0] = d2dDevice
+	_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dxgiDevice, uintptr(d2dDevice)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DXGIFactoryCreateSwapChainForHwnd(self uintptr, d3d uintptr, hwnd uintptr, desc unsafe.Pointer, a3 uintptr, a4 uintptr, swap unsafe.Pointer) uintptr {
+func DXGIFactoryCreateSwapChainForHwnd(self uintptr, pDevice uintptr, hWnd uintptr, pDesc unsafe.Pointer, pFullscreenDesc uintptr, pRestrictToOutput uintptr, ppSwapChain unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = desc
-		_c0_hf.Pins[1] = swap
-		_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, d3d, hwnd, uintptr(desc), a3, a4, uintptr(swap)}}
+		_c0_hf.Pins[0] = pDesc
+		_c0_hf.Pins[1] = ppSwapChain
+		_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDevice, hWnd, uintptr(pDesc), pFullscreenDesc, pRestrictToOutput, uintptr(ppSwapChain)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -1260,12 +1268,12 @@ func DXGIFactoryCreateSwapChainForHwnd(self uintptr, d3d uintptr, hwnd uintptr, 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = desc
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a3))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a4))
-		_c0_hf.Pins[1] = swap
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(swap)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, d3d, hwnd, uintptr(desc)}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Pins[0] = pDesc
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(pFullscreenDesc))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(pRestrictToOutput))
+		_c0_hf.Pins[1] = ppSwapChain
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(ppSwapChain)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDevice, hWnd, uintptr(pDesc)}, Stack: _c0_bp, StackSz: 24}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -1273,89 +1281,89 @@ func DXGIFactoryCreateSwapChainForHwnd(self uintptr, d3d uintptr, hwnd uintptr, 
 	}
 }
 
-func DXGIFactoryMakeWindowAssociation(self uintptr, hwnd uintptr, dxgiMWANoAltEnter uintptr) {
-	c0rt.ReenterCOMGP3(64, self, hwnd, dxgiMWANoAltEnter)
+func DXGIFactoryMakeWindowAssociation(self uintptr, windowHandle uintptr, flags uintptr) {
+	c0rt.ReenterCOMGP3(64, self, windowHandle, flags)
 }
 
-func LayoutGetLineMetrics(self uintptr, line unsafe.Pointer, count uintptr, count2 *uint32) {
+func LayoutGetLineMetrics(self uintptr, lineMetrics unsafe.Pointer, maxLineCount uintptr, actualLineCount *uint32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = line
-	_c0_hf.Pins[1] = unsafe.Pointer(count2)
-	_c0_hf.Frame = c0rt.Frame{Fn: 472, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(line), count, uintptr(unsafe.Pointer(count2))}}
+	_c0_hf.Pins[0] = lineMetrics
+	_c0_hf.Pins[1] = unsafe.Pointer(actualLineCount)
+	_c0_hf.Frame = c0rt.Frame{Fn: 472, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(lineMetrics), maxLineCount, uintptr(unsafe.Pointer(actualLineCount))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func LayoutGetMetrics(self uintptr, m unsafe.Pointer) {
+func LayoutGetMetrics(self uintptr, textMetrics unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = m
-	_c0_hf.Frame = c0rt.Frame{Fn: 480, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(m)}}
+	_c0_hf.Pins[0] = textMetrics
+	_c0_hf.Frame = c0rt.Frame{Fn: 480, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(textMetrics)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func LayoutGetOverhangMetrics(self uintptr, emojiOverhang unsafe.Pointer) uintptr {
+func LayoutGetOverhangMetrics(self uintptr, overhangs unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = emojiOverhang
-	_c0_hf.Frame = c0rt.Frame{Fn: 488, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(emojiOverhang)}}
+	_c0_hf.Pins[0] = overhangs
+	_c0_hf.Frame = c0rt.Frame{Fn: 488, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(overhangs)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func LayoutHitTestPoint(self uintptr, x float32, a1 float32, trailing *int32, inside *int32, m unsafe.Pointer) {
+func LayoutHitTestPoint(self uintptr, pointX float32, pointY float32, isTrailingHit *int32, isInside *int32, hitTestMetrics unsafe.Pointer) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(trailing)
-		_c0_hf.Pins[1] = unsafe.Pointer(inside)
-		_c0_hf.Pins[2] = m
-		_c0_hf.Frame = c0rt.Frame{Fn: 512, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(trailing)), uintptr(unsafe.Pointer(inside)), uintptr(m)}, FP: [8]uint64{uint64(math.Float32bits(x)), uint64(math.Float32bits(a1))}}
+		_c0_hf.Pins[0] = unsafe.Pointer(isTrailingHit)
+		_c0_hf.Pins[1] = unsafe.Pointer(isInside)
+		_c0_hf.Pins[2] = hitTestMetrics
+		_c0_hf.Frame = c0rt.Frame{Fn: 512, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(isTrailingHit)), uintptr(unsafe.Pointer(isInside)), uintptr(hitTestMetrics)}, FP: [8]uint64{uint64(math.Float32bits(pointX)), uint64(math.Float32bits(pointY))}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(trailing)
-		_c0_hf.Pins[1] = unsafe.Pointer(inside)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(inside))))
-		_c0_hf.Pins[2] = m
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(m)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 512, Flags: c0rt.FlagCOM, GP: [8]uintptr{0: self, 3: uintptr(unsafe.Pointer(trailing))}, FP: [8]uint64{1: uint64(math.Float32bits(x)), 2: uint64(math.Float32bits(a1))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(isTrailingHit)
+		_c0_hf.Pins[1] = unsafe.Pointer(isInside)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(isInside))))
+		_c0_hf.Pins[2] = hitTestMetrics
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(hitTestMetrics)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 512, Flags: c0rt.FlagCOM, GP: [8]uintptr{0: self, 3: uintptr(unsafe.Pointer(isTrailingHit))}, FP: [8]uint64{1: uint64(math.Float32bits(pointX)), 2: uint64(math.Float32bits(pointY))}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func LayoutHitTestTextPosition(self uintptr, pos uintptr, trailing uintptr, x *float32, y *float32, m unsafe.Pointer) {
+func LayoutHitTestTextPosition(self uintptr, textPosition uintptr, isTrailingHit uintptr, pointX *float32, pointY *float32, hitTestMetrics unsafe.Pointer) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(x)
-		_c0_hf.Pins[1] = unsafe.Pointer(y)
-		_c0_hf.Pins[2] = m
-		_c0_hf.Frame = c0rt.Frame{Fn: 520, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pos, trailing, uintptr(unsafe.Pointer(x)), uintptr(unsafe.Pointer(y)), uintptr(m)}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pointX)
+		_c0_hf.Pins[1] = unsafe.Pointer(pointY)
+		_c0_hf.Pins[2] = hitTestMetrics
+		_c0_hf.Frame = c0rt.Frame{Fn: 520, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, textPosition, isTrailingHit, uintptr(unsafe.Pointer(pointX)), uintptr(unsafe.Pointer(pointY)), uintptr(hitTestMetrics)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(x)
-		_c0_hf.Pins[1] = unsafe.Pointer(y)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(y))))
-		_c0_hf.Pins[2] = m
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(m)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 520, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pos, trailing, uintptr(unsafe.Pointer(x))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(pointX)
+		_c0_hf.Pins[1] = unsafe.Pointer(pointY)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pointY))))
+		_c0_hf.Pins[2] = hitTestMetrics
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(hitTestMetrics)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 520, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, textPosition, isTrailingHit, uintptr(unsafe.Pointer(pointX))}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func LayoutHitTestTextRange(self uintptr, from uintptr, n uintptr, ox float32, oy float32, buf unsafe.Pointer, a5 uintptr, count *uint32) uintptr {
+func LayoutHitTestTextRange(self uintptr, textPosition uintptr, textLength uintptr, originX float32, originY float32, hitTestMetrics unsafe.Pointer, maxHitTestMetricsCount uintptr, actualHitTestMetricsCount *uint32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = buf
-		_c0_hf.Pins[1] = unsafe.Pointer(count)
-		_c0_hf.Frame = c0rt.Frame{Fn: 528, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, from, n, uintptr(buf), a5, uintptr(unsafe.Pointer(count))}, FP: [8]uint64{uint64(math.Float32bits(ox)), uint64(math.Float32bits(oy))}}
+		_c0_hf.Pins[0] = hitTestMetrics
+		_c0_hf.Pins[1] = unsafe.Pointer(actualHitTestMetricsCount)
+		_c0_hf.Frame = c0rt.Frame{Fn: 528, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, textPosition, textLength, uintptr(hitTestMetrics), maxHitTestMetricsCount, uintptr(unsafe.Pointer(actualHitTestMetricsCount))}, FP: [8]uint64{uint64(math.Float32bits(originX)), uint64(math.Float32bits(originY))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -1363,13 +1371,13 @@ func LayoutHitTestTextRange(self uintptr, from uintptr, n uintptr, ox float32, o
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 4, uint64(math.Float32bits(oy)))
-		_c0_hf.Pins[0] = buf
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(buf)))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a5))
-		_c0_hf.Pins[1] = unsafe.Pointer(count)
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(unsafe.Pointer(count))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 528, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, from, n}, FP: [8]uint64{3: uint64(math.Float32bits(ox))}, Stack: _c0_bp, StackSz: 32}
+		c0rt.WriteU64(_c0_bp, 0, 4, uint64(math.Float32bits(originY)))
+		_c0_hf.Pins[0] = hitTestMetrics
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(hitTestMetrics)))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(maxHitTestMetricsCount))
+		_c0_hf.Pins[1] = unsafe.Pointer(actualHitTestMetricsCount)
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(unsafe.Pointer(actualHitTestMetricsCount))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 528, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, textPosition, textLength}, FP: [8]uint64{3: uint64(math.Float32bits(originX))}, Stack: _c0_bp, StackSz: 32}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -1377,339 +1385,343 @@ func LayoutHitTestTextRange(self uintptr, from uintptr, n uintptr, ox float32, o
 	}
 }
 
-func LayoutSetDrawingEffect(self uintptr, brush uintptr, textRange TextRange) {
+func LayoutSetDrawingEffect(self uintptr, drawingEffect uintptr, textRange TextRange) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Frame = c0rt.Frame{Fn: 304, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, brush, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
+	_c0_hf.Frame = c0rt.Frame{Fn: 304, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, drawingEffect, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func LayoutSetInlineObject(self uintptr, inlines uintptr, textRange TextRange) {
+func LayoutSetInlineObject(self uintptr, inlineObject uintptr, textRange TextRange) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Frame = c0rt.Frame{Fn: 312, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, inlines, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
+	_c0_hf.Frame = c0rt.Frame{Fn: 312, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, inlineObject, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func RTDrawTextLayout(self uintptr, point Point2F, layout uintptr, brush uintptr, d2dDrawTextEnableColorFont uintptr) {
+func RTDrawTextLayout(self uintptr, origin Point2F, textLayout uintptr, defaultFillBrush uintptr, options uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, layout, brush, d2dDrawTextEnableColorFont}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&point), 0, 4), c0rt.ReadU64(unsafe.Pointer(&point), 4, 4)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, textLayout, defaultFillBrush, options}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&origin), 0, 4), c0rt.ReadU64(unsafe.Pointer(&origin), 4, 4)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(d2dDrawTextEnableColorFont))
-		_c0_hf.Frame = c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&point), 0, 8)), layout, brush}, Stack: _c0_bp, StackSz: 8}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(options))
+		_c0_hf.Frame = c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&origin), 0, 8)), textLayout, defaultFillBrush}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func RTEndDraw(self uintptr, a0 uintptr, a1 uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(392, self, a0, a1)
+func RTEndDraw(self uintptr, tag1 uintptr, tag2 uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(392, self, tag1, tag2)
 }
 
-func SwapGetBuffer(self uintptr, a0 uintptr, iidDXGISurface unsafe.Pointer, surface unsafe.Pointer) uintptr {
+func SwapGetBuffer(self uintptr, buffer uintptr, riid unsafe.Pointer, ppSurface unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidDXGISurface
-	_c0_hf.Pins[1] = surface
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(iidDXGISurface), uintptr(surface)}}
+	_c0_hf.Pins[0] = riid
+	_c0_hf.Pins[1] = ppSurface
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, buffer, uintptr(riid), uintptr(ppSurface)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SwapPresent(self uintptr, sync uintptr, a1 uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(64, self, sync, a1)
+func SwapPresent(self uintptr, syncInterval uintptr, flags uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(64, self, syncInterval, flags)
 }
 
-func SwapPresent1(self uintptr, sync uintptr, a1 uintptr, params unsafe.Pointer) uintptr {
+func SwapPresent1(self uintptr, syncInterval uintptr, presentFlags uintptr, pPresentParameters unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = params
-	_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, sync, a1, uintptr(params)}}
+	_c0_hf.Pins[0] = pPresentParameters
+	_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, syncInterval, presentFlags, uintptr(pPresentParameters)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SwapResizeBuffers(self uintptr, a0 uintptr, width uintptr, height uintptr, formatUnknown uintptr, a4 uintptr) uintptr {
-	return c0rt.ReenterCOMGP6(104, self, a0, width, height, formatUnknown, a4)
+func SwapResizeBuffers(self uintptr, bufferCount uintptr, width uintptr, height uintptr, newFormat uintptr, swapChainFlags uintptr) uintptr {
+	return c0rt.ReenterCOMGP6(104, self, bufferCount, width, height, newFormat, swapChainFlags)
 }
 
-func SwapSetBackgroundColor(self uintptr, color unsafe.Pointer) uintptr {
+func SwapSetBackgroundColor(self uintptr, pColor unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = color
-	_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(color)}}
+	_c0_hf.Pins[0] = pColor
+	_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pColor)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DXGIDeviceGetAdapter(self uintptr, adapter unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP2(56, self, uintptr(adapter))
-	runtime.KeepAlive(adapter)
+func DXGIDeviceGetAdapter(self uintptr, pAdapter unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(56, self, uintptr(pAdapter))
+	runtime.KeepAlive(pAdapter)
 	return _c0_r
 }
 
-func DXGIDeviceSetMaxFrameLatency(self uintptr, a0 uintptr) { c0rt.COMGP2(96, self, a0) }
+func DXGIDeviceSetMaxFrameLatency(self uintptr, maxLatency uintptr) {
+	c0rt.COMGP2(96, self, maxLatency)
+}
 
-func DXGIGetParent(self uintptr, iidDXGIFactory2 unsafe.Pointer, factory unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(48, self, uintptr(iidDXGIFactory2), uintptr(factory))
-	runtime.KeepAlive(iidDXGIFactory2)
-	runtime.KeepAlive(factory)
+func DXGIGetParent(self uintptr, riid unsafe.Pointer, ppParent unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(48, self, uintptr(riid), uintptr(ppParent))
+	runtime.KeepAlive(riid)
+	runtime.KeepAlive(ppParent)
 	return _c0_r
 }
 
-func MultithreadSetProtected(self uintptr, a0 uintptr) { c0rt.COMGP2(40, self, a0) }
+func MultithreadSetProtected(self uintptr, bMTProtect uintptr) { c0rt.COMGP2(40, self, bMTProtect) }
 
-func BrushSetColor(self uintptr, col unsafe.Pointer) {
-	c0rt.COMGP2(64, self, uintptr(col))
-	runtime.KeepAlive(col)
+func BrushSetColor(self uintptr, color unsafe.Pointer) {
+	c0rt.COMGP2(64, self, uintptr(color))
+	runtime.KeepAlive(color)
 }
 
 func CommandListClose(self uintptr) uintptr { return c0rt.COMGP1(40, self) }
 
-func D2DDeviceCreateDeviceContext(self uintptr, optionsNone uintptr, dc unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(32, self, optionsNone, uintptr(dc))
-	runtime.KeepAlive(dc)
+func D2DDeviceCreateDeviceContext(self uintptr, options uintptr, deviceContext unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(32, self, options, uintptr(deviceContext))
+	runtime.KeepAlive(deviceContext)
 	return _c0_r
 }
 
-func D2DFactoryCreatePathGeometry(self uintptr, geometry unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP2(80, self, uintptr(geometry))
-	runtime.KeepAlive(geometry)
+func D2DFactoryCreatePathGeometry(self uintptr, pathGeometry unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(80, self, uintptr(pathGeometry))
+	runtime.KeepAlive(pathGeometry)
 	return _c0_r
 }
 
-func D2DFactoryCreateRoundedRectangleGeometry(self uintptr, rr unsafe.Pointer, g unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(48, self, uintptr(rr), uintptr(g))
-	runtime.KeepAlive(rr)
-	runtime.KeepAlive(g)
+func D2DFactoryCreateRoundedRectangleGeometry(self uintptr, roundedRectangle unsafe.Pointer, roundedRectangleGeometry unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(48, self, uintptr(roundedRectangle), uintptr(roundedRectangleGeometry))
+	runtime.KeepAlive(roundedRectangle)
+	runtime.KeepAlive(roundedRectangleGeometry)
 	return _c0_r
 }
 
-func D2DFactoryCreateStrokeStyle(self uintptr, props unsafe.Pointer, d unsafe.Pointer, a2 uintptr, dashStyles unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP5(88, self, uintptr(props), uintptr(d), a2, uintptr(dashStyles))
-	runtime.KeepAlive(props)
-	runtime.KeepAlive(d)
-	runtime.KeepAlive(dashStyles)
+func D2DFactoryCreateStrokeStyle(self uintptr, strokeStyleProperties unsafe.Pointer, dashes unsafe.Pointer, dashesCount uintptr, strokeStyle unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP5(88, self, uintptr(strokeStyleProperties), uintptr(dashes), dashesCount, uintptr(strokeStyle))
+	runtime.KeepAlive(strokeStyleProperties)
+	runtime.KeepAlive(dashes)
+	runtime.KeepAlive(strokeStyle)
 	return _c0_r
 }
 
-func D2DFactoryCreateTransformedGeometry(self uintptr, geometry uintptr, at unsafe.Pointer, moved unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP4(72, self, geometry, uintptr(at), uintptr(moved))
-	runtime.KeepAlive(at)
-	runtime.KeepAlive(moved)
+func D2DFactoryCreateTransformedGeometry(self uintptr, sourceGeometry uintptr, transform unsafe.Pointer, transformedGeometry unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(72, self, sourceGeometry, uintptr(transform), uintptr(transformedGeometry))
+	runtime.KeepAlive(transform)
+	runtime.KeepAlive(transformedGeometry)
 	return _c0_r
 }
 
-func DCCreateBitmap(self uintptr, size SizeU, pix *byte, row uintptr, props unsafe.Pointer, target unsafe.Pointer) uintptr {
+func DCCreateBitmap(self uintptr, size SizeU, sourceData *byte, pitch uintptr, bitmapProperties unsafe.Pointer, bitmap unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 456, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&size), 0, 8)), uintptr(unsafe.Pointer(pix)), row, uintptr(props), uintptr(target)}}
+		_c0_f := c0rt.Frame{Fn: 456, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&size), 0, 8)), uintptr(unsafe.Pointer(sourceData)), pitch, uintptr(bitmapProperties), uintptr(bitmap)}}
 		_c0_f.Exec()
-		runtime.KeepAlive(pix)
-		runtime.KeepAlive(props)
-		runtime.KeepAlive(target)
+		runtime.KeepAlive(sourceData)
+		runtime.KeepAlive(bitmapProperties)
+		runtime.KeepAlive(bitmap)
 		return _c0_f.GR[0]
 	} else {
 		var _c0_buf [16]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(props)))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(target)))
-		_c0_f := c0rt.Frame{Fn: 456, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&size), 0, 8)), uintptr(unsafe.Pointer(pix)), row}, Stack: _c0_bp, StackSz: 16}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(bitmapProperties)))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(bitmap)))
+		_c0_f := c0rt.Frame{Fn: 456, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&size), 0, 8)), uintptr(unsafe.Pointer(sourceData)), pitch}, Stack: _c0_bp, StackSz: 16}
 		_c0_f.Exec()
-		runtime.KeepAlive(pix)
-		runtime.KeepAlive(props)
-		runtime.KeepAlive(target)
+		runtime.KeepAlive(sourceData)
+		runtime.KeepAlive(bitmapProperties)
+		runtime.KeepAlive(bitmap)
 		return _c0_f.GR[0]
 	}
 }
 
-func DCCreateBitmapFromDxgiSurface(self uintptr, surface uintptr, props unsafe.Pointer, bitmap unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP4(496, self, surface, uintptr(props), uintptr(bitmap))
-	runtime.KeepAlive(props)
+func DCCreateBitmapFromDxgiSurface(self uintptr, surface uintptr, bitmapProperties unsafe.Pointer, bitmap unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(496, self, surface, uintptr(bitmapProperties), uintptr(bitmap))
+	runtime.KeepAlive(bitmapProperties)
 	runtime.KeepAlive(bitmap)
 	return _c0_r
 }
 
-func DCCreateColorContext(self uintptr, d2dColorSpaceCustom uintptr, icc *byte, a2 uintptr, cc unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP5(472, self, d2dColorSpaceCustom, uintptr(unsafe.Pointer(icc)), a2, uintptr(cc))
-	runtime.KeepAlive(icc)
-	runtime.KeepAlive(cc)
+func DCCreateColorContext(self uintptr, space uintptr, profile *byte, profileSize uintptr, colorContext unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP5(472, self, space, uintptr(unsafe.Pointer(profile)), profileSize, uintptr(colorContext))
+	runtime.KeepAlive(profile)
+	runtime.KeepAlive(colorContext)
 	return _c0_r
 }
 
-func DCCreateCommandList(self uintptr, list unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP2(536, self, uintptr(list))
-	runtime.KeepAlive(list)
+func DCCreateCommandList(self uintptr, commandList unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(536, self, uintptr(commandList))
+	runtime.KeepAlive(commandList)
 	return _c0_r
 }
 
-func DCCreateEffect(self uintptr, clsid unsafe.Pointer, e unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(504, self, uintptr(clsid), uintptr(e))
-	runtime.KeepAlive(clsid)
-	runtime.KeepAlive(e)
+func DCCreateEffect(self uintptr, effectId unsafe.Pointer, effect unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(504, self, uintptr(effectId), uintptr(effect))
+	runtime.KeepAlive(effectId)
+	runtime.KeepAlive(effect)
 	return _c0_r
 }
 
-func DCCreateSpriteBatch(self uintptr, batch unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP2(848, self, uintptr(batch))
-	runtime.KeepAlive(batch)
+func DCCreateSpriteBatch(self uintptr, spriteBatch unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(848, self, uintptr(spriteBatch))
+	runtime.KeepAlive(spriteBatch)
 	return _c0_r
 }
 
-func DCDrawImage(self uintptr, out uintptr, at unsafe.Pointer, area unsafe.Pointer, d2dInterpolationLinear uintptr, compositeCopy uintptr) {
-	c0rt.COMGP6(664, self, out, uintptr(at), uintptr(area), d2dInterpolationLinear, compositeCopy)
-	runtime.KeepAlive(at)
-	runtime.KeepAlive(area)
+func DCDrawImage(self uintptr, image uintptr, targetOffset unsafe.Pointer, imageRectangle unsafe.Pointer, interpolationMode uintptr, compositeMode uintptr) {
+	c0rt.COMGP6(664, self, image, uintptr(targetOffset), uintptr(imageRectangle), interpolationMode, compositeMode)
+	runtime.KeepAlive(targetOffset)
+	runtime.KeepAlive(imageRectangle)
 }
 
-func DCDrawSpriteBatch(self uintptr, batch uintptr, a1 uintptr, a2 uintptr, bitmap uintptr, a4 uintptr, a5 uintptr) {
-	c0rt.COMGP7(856, self, batch, a1, a2, bitmap, a4, a5)
+func DCDrawSpriteBatch(self uintptr, spriteBatch uintptr, startIndex uintptr, spriteCount uintptr, bitmap uintptr, interpolationMode uintptr, spriteOptions uintptr) {
+	c0rt.COMGP7(856, self, spriteBatch, startIndex, spriteCount, bitmap, interpolationMode, spriteOptions)
 }
 
-func DCPushLayer(self uintptr, params unsafe.Pointer, a1 uintptr) {
-	c0rt.COMGP3(688, self, uintptr(params), a1)
-	runtime.KeepAlive(params)
+func DCPushLayer(self uintptr, layerParameters unsafe.Pointer, layer uintptr) {
+	c0rt.COMGP3(688, self, uintptr(layerParameters), layer)
+	runtime.KeepAlive(layerParameters)
 }
 
-func DCSetTarget(self uintptr, target uintptr) { c0rt.COMGP2(592, self, target) }
+func DCSetTarget(self uintptr, image uintptr) { c0rt.COMGP2(592, self, image) }
 
-func EffectGetOutput(self uintptr, out unsafe.Pointer) {
-	c0rt.COMGP2(144, self, uintptr(out))
-	runtime.KeepAlive(out)
+func EffectGetOutput(self uintptr, outputImage unsafe.Pointer) {
+	c0rt.COMGP2(144, self, uintptr(outputImage))
+	runtime.KeepAlive(outputImage)
 }
 
-func EffectSetInput(self uintptr, a0 uintptr, list uintptr, a2 uintptr) {
-	c0rt.COMGP4(112, self, a0, list, a2)
+func EffectSetInput(self uintptr, index uintptr, input uintptr, invalidate uintptr) {
+	c0rt.COMGP4(112, self, index, input, invalidate)
 }
 
-func EffectSetValue(self uintptr, standardDeviation uintptr, d2dPropertyFloat uintptr, sigma unsafe.Pointer, a3 uintptr) {
-	c0rt.COMGP5(72, self, standardDeviation, d2dPropertyFloat, uintptr(sigma), a3)
-	runtime.KeepAlive(sigma)
+func EffectSetValue(self uintptr, index uintptr, typ uintptr, data unsafe.Pointer, dataSize uintptr) {
+	c0rt.COMGP5(72, self, index, typ, uintptr(data), dataSize)
+	runtime.KeepAlive(data)
 }
 
-func PathOpen(self uintptr, sink unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP2(136, self, uintptr(sink))
-	runtime.KeepAlive(sink)
+func PathOpen(self uintptr, geometrySink unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(136, self, uintptr(geometrySink))
+	runtime.KeepAlive(geometrySink)
 	return _c0_r
 }
 
 func RTBeginDraw(self uintptr) { c0rt.COMGP1(384, self) }
 
-func RTClear(self uintptr, clear unsafe.Pointer) {
-	c0rt.COMGP2(376, self, uintptr(clear))
-	runtime.KeepAlive(clear)
+func RTClear(self uintptr, clearColor unsafe.Pointer) {
+	c0rt.COMGP2(376, self, uintptr(clearColor))
+	runtime.KeepAlive(clearColor)
 }
 
-func RTCreateSolidColorBrush(self uintptr, col unsafe.Pointer, a1 uintptr, brush unsafe.Pointer) {
-	c0rt.COMGP4(64, self, uintptr(col), a1, uintptr(brush))
-	runtime.KeepAlive(col)
-	runtime.KeepAlive(brush)
+func RTCreateSolidColorBrush(self uintptr, color unsafe.Pointer, brushProperties uintptr, solidColorBrush unsafe.Pointer) {
+	c0rt.COMGP4(64, self, uintptr(color), brushProperties, uintptr(solidColorBrush))
+	runtime.KeepAlive(color)
+	runtime.KeepAlive(solidColorBrush)
 }
 
-func RTDrawBitmap(self uintptr, bmp uintptr, dst unsafe.Pointer, alpha float32, d2dInterpolationLinear uintptr, src unsafe.Pointer) {
+func RTDrawBitmap(self uintptr, bitmap uintptr, destinationRectangle unsafe.Pointer, opacity float32, interpolationMode uintptr, sourceRectangle unsafe.Pointer) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 208, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, bmp, uintptr(dst), d2dInterpolationLinear, uintptr(src)}, FP: [8]uint64{uint64(math.Float32bits(alpha))}}
+		_c0_f := c0rt.Frame{Fn: 208, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, bitmap, uintptr(destinationRectangle), interpolationMode, uintptr(sourceRectangle)}, FP: [8]uint64{uint64(math.Float32bits(opacity))}}
 		_c0_f.Exec()
-		runtime.KeepAlive(dst)
-		runtime.KeepAlive(src)
+		runtime.KeepAlive(destinationRectangle)
+		runtime.KeepAlive(sourceRectangle)
 	} else {
 		var _c0_buf [16]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(d2dInterpolationLinear))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(src)))
-		_c0_f := c0rt.Frame{Fn: 208, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, bmp, uintptr(dst)}, FP: [8]uint64{3: uint64(math.Float32bits(alpha))}, Stack: _c0_bp, StackSz: 16}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(interpolationMode))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(sourceRectangle)))
+		_c0_f := c0rt.Frame{Fn: 208, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, bitmap, uintptr(destinationRectangle)}, FP: [8]uint64{3: uint64(math.Float32bits(opacity))}, Stack: _c0_bp, StackSz: 16}
 		_c0_f.Exec()
-		runtime.KeepAlive(dst)
-		runtime.KeepAlive(src)
+		runtime.KeepAlive(destinationRectangle)
+		runtime.KeepAlive(sourceRectangle)
 	}
 }
 
-func RTDrawGeometry(self uintptr, g uintptr, b uintptr, width float32, style uintptr) {
+func RTDrawGeometry(self uintptr, geometry uintptr, brush uintptr, strokeWidth float32, strokeStyle uintptr) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, g, b, style}, FP: [8]uint64{uint64(math.Float32bits(width))}}
+		_c0_f := c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, geometry, brush, strokeStyle}, FP: [8]uint64{uint64(math.Float32bits(strokeWidth))}}
 		_c0_f.Exec()
 	} else {
 		var _c0_buf [8]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(style))
-		_c0_f := c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, g, b}, FP: [8]uint64{3: uint64(math.Float32bits(width))}, Stack: _c0_bp, StackSz: 8}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(strokeStyle))
+		_c0_f := c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, geometry, brush}, FP: [8]uint64{3: uint64(math.Float32bits(strokeWidth))}, Stack: _c0_bp, StackSz: 8}
 		_c0_f.Exec()
 	}
 }
 
-func RTDrawGlyphRun(self uintptr, point Point2F, glyphRun unsafe.Pointer, brush uintptr, measuringMode uintptr) {
+func RTDrawGlyphRun(self uintptr, baselineOrigin Point2F, glyphRun unsafe.Pointer, foregroundBrush uintptr, measuringMode uintptr) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(glyphRun), brush, measuringMode}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&point), 0, 4), c0rt.ReadU64(unsafe.Pointer(&point), 4, 4)}}
+		_c0_f := c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(glyphRun), foregroundBrush, measuringMode}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&baselineOrigin), 0, 4), c0rt.ReadU64(unsafe.Pointer(&baselineOrigin), 4, 4)}}
 		_c0_f.Exec()
 		runtime.KeepAlive(glyphRun)
 	} else {
 		var _c0_buf [8]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
 		c0rt.WriteU64(_c0_bp, 0, 8, uint64(measuringMode))
-		_c0_f := c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&point), 0, 8)), uintptr(glyphRun), brush}, Stack: _c0_bp, StackSz: 8}
+		_c0_f := c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&baselineOrigin), 0, 8)), uintptr(glyphRun), foregroundBrush}, Stack: _c0_bp, StackSz: 8}
 		_c0_f.Exec()
 		runtime.KeepAlive(glyphRun)
 	}
 }
 
-func RTDrawRectangle(self uintptr, line unsafe.Pointer, a1 uintptr, bw float32, a3 uintptr) {
+func RTDrawRectangle(self uintptr, rect unsafe.Pointer, brush uintptr, strokeWidth float32, strokeStyle uintptr) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(line), a1, a3}, FP: [8]uint64{uint64(math.Float32bits(bw))}}
+		_c0_f := c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(rect), brush, strokeStyle}, FP: [8]uint64{uint64(math.Float32bits(strokeWidth))}}
 		_c0_f.Exec()
-		runtime.KeepAlive(line)
+		runtime.KeepAlive(rect)
 	} else {
 		var _c0_buf [8]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a3))
-		_c0_f := c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(line), a1}, FP: [8]uint64{3: uint64(math.Float32bits(bw))}, Stack: _c0_bp, StackSz: 8}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(strokeStyle))
+		_c0_f := c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(rect), brush}, FP: [8]uint64{3: uint64(math.Float32bits(strokeWidth))}, Stack: _c0_bp, StackSz: 8}
 		_c0_f.Exec()
-		runtime.KeepAlive(line)
+		runtime.KeepAlive(rect)
 	}
 }
 
-func RTDrawRoundedRectangle(self uintptr, rr unsafe.Pointer, a1 uintptr, bw float32, a3 uintptr) {
+func RTDrawRoundedRectangle(self uintptr, roundedRect unsafe.Pointer, brush uintptr, strokeWidth float32, strokeStyle uintptr) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(rr), a1, a3}, FP: [8]uint64{uint64(math.Float32bits(bw))}}
+		_c0_f := c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(roundedRect), brush, strokeStyle}, FP: [8]uint64{uint64(math.Float32bits(strokeWidth))}}
 		_c0_f.Exec()
-		runtime.KeepAlive(rr)
+		runtime.KeepAlive(roundedRect)
 	} else {
 		var _c0_buf [8]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a3))
-		_c0_f := c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(rr), a1}, FP: [8]uint64{3: uint64(math.Float32bits(bw))}, Stack: _c0_bp, StackSz: 8}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(strokeStyle))
+		_c0_f := c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(roundedRect), brush}, FP: [8]uint64{3: uint64(math.Float32bits(strokeWidth))}, Stack: _c0_bp, StackSz: 8}
 		_c0_f.Exec()
-		runtime.KeepAlive(rr)
+		runtime.KeepAlive(roundedRect)
 	}
 }
 
-func RTDrawText(self uintptr, text *uint16, a1 uintptr, format uintptr, r unsafe.Pointer, a4 uintptr, a5 uintptr, a6 uintptr) {
-	c0rt.COMGP8(216, self, uintptr(unsafe.Pointer(text)), a1, format, uintptr(r), a4, a5, a6)
-	runtime.KeepAlive(text)
-	runtime.KeepAlive(r)
+func RTDrawText(self uintptr, stringArg *uint16, stringLength uintptr, textFormat uintptr, layoutRect unsafe.Pointer, defaultFillBrush uintptr, options uintptr, measuringMode uintptr) {
+	c0rt.COMGP8(216, self, uintptr(unsafe.Pointer(stringArg)), stringLength, textFormat, uintptr(layoutRect), defaultFillBrush, options, measuringMode)
+	runtime.KeepAlive(stringArg)
+	runtime.KeepAlive(layoutRect)
 }
 
-func RTFillEllipse(self uintptr, disc unsafe.Pointer, a1 uintptr) {
-	c0rt.COMGP3(168, self, uintptr(disc), a1)
-	runtime.KeepAlive(disc)
+func RTFillEllipse(self uintptr, ellipse unsafe.Pointer, brush uintptr) {
+	c0rt.COMGP3(168, self, uintptr(ellipse), brush)
+	runtime.KeepAlive(ellipse)
 }
 
-func RTFillGeometry(self uintptr, g uintptr, b uintptr, a2 uintptr) { c0rt.COMGP4(184, self, g, b, a2) }
-
-func RTFillRectangle(self uintptr, r unsafe.Pointer, brush uintptr) {
-	c0rt.COMGP3(136, self, uintptr(r), brush)
-	runtime.KeepAlive(r)
+func RTFillGeometry(self uintptr, geometry uintptr, brush uintptr, opacityBrush uintptr) {
+	c0rt.COMGP4(184, self, geometry, brush, opacityBrush)
 }
 
-func RTFillRoundedRectangle(self uintptr, rr unsafe.Pointer, brush uintptr) {
-	c0rt.COMGP3(152, self, uintptr(rr), brush)
-	runtime.KeepAlive(rr)
+func RTFillRectangle(self uintptr, rect unsafe.Pointer, brush uintptr) {
+	c0rt.COMGP3(136, self, uintptr(rect), brush)
+	runtime.KeepAlive(rect)
+}
+
+func RTFillRoundedRectangle(self uintptr, roundedRect unsafe.Pointer, brush uintptr) {
+	c0rt.COMGP3(152, self, uintptr(roundedRect), brush)
+	runtime.KeepAlive(roundedRect)
 }
 
 func RTGetAntialiasMode(self uintptr) uintptr { return c0rt.COMGP1(264, self) }
@@ -1718,84 +1730,84 @@ func RTPopAxisAlignedClip(self uintptr) { c0rt.COMGP1(368, self) }
 
 func RTPopLayer(self uintptr) { c0rt.COMGP1(328, self) }
 
-func RTPushAxisAlignedClip(self uintptr, r unsafe.Pointer, d2dAntialiasAliased uintptr) {
-	c0rt.COMGP3(360, self, uintptr(r), d2dAntialiasAliased)
-	runtime.KeepAlive(r)
+func RTPushAxisAlignedClip(self uintptr, clipRect unsafe.Pointer, antialiasMode uintptr) {
+	c0rt.COMGP3(360, self, uintptr(clipRect), antialiasMode)
+	runtime.KeepAlive(clipRect)
 }
 
-func RTSetAntialiasMode(self uintptr, aa uintptr) { c0rt.COMGP2(256, self, aa) }
+func RTSetAntialiasMode(self uintptr, antialiasMode uintptr) { c0rt.COMGP2(256, self, antialiasMode) }
 
-func RTSetDpi(self uintptr, a0 float32, a1 float32) {
+func RTSetDpi(self uintptr, dpiX float32, dpiY float32) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 408, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{uint64(math.Float32bits(a0)), uint64(math.Float32bits(a1))}}
+		_c0_f := c0rt.Frame{Fn: 408, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{uint64(math.Float32bits(dpiX)), uint64(math.Float32bits(dpiY))}}
 		_c0_f.Exec()
 	} else {
-		_c0_f := c0rt.Frame{Fn: 408, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: uint64(math.Float32bits(a0)), 2: uint64(math.Float32bits(a1))}}
+		_c0_f := c0rt.Frame{Fn: 408, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: uint64(math.Float32bits(dpiX)), 2: uint64(math.Float32bits(dpiY))}}
 		_c0_f.Exec()
 	}
 }
 
-func RTSetTransform(self uintptr, t unsafe.Pointer) {
-	c0rt.COMGP2(240, self, uintptr(t))
-	runtime.KeepAlive(t)
+func RTSetTransform(self uintptr, transform unsafe.Pointer) {
+	c0rt.COMGP2(240, self, uintptr(transform))
+	runtime.KeepAlive(transform)
 }
 
-func SinkAddArc(self uintptr, a unsafe.Pointer) {
-	c0rt.COMGP2(112, self, uintptr(a))
-	runtime.KeepAlive(a)
+func SinkAddArc(self uintptr, arc unsafe.Pointer) {
+	c0rt.COMGP2(112, self, uintptr(arc))
+	runtime.KeepAlive(arc)
 }
 
-func SinkAddBeziers(self uintptr, b unsafe.Pointer, a1 uintptr) {
-	c0rt.COMGP3(56, self, uintptr(b), a1)
-	runtime.KeepAlive(b)
+func SinkAddBeziers(self uintptr, beziers unsafe.Pointer, beziersCount uintptr) {
+	c0rt.COMGP3(56, self, uintptr(beziers), beziersCount)
+	runtime.KeepAlive(beziers)
 }
 
-func SinkAddLines(self uintptr, pts unsafe.Pointer, a1 uintptr) {
-	c0rt.COMGP3(48, self, uintptr(pts), a1)
-	runtime.KeepAlive(pts)
+func SinkAddLines(self uintptr, points unsafe.Pointer, pointsCount uintptr) {
+	c0rt.COMGP3(48, self, uintptr(points), pointsCount)
+	runtime.KeepAlive(points)
 }
 
-func SinkBeginFigure(self uintptr, point Point2F, d2dFigureFilled uintptr) {
+func SinkBeginFigure(self uintptr, startPoint Point2F, figureBegin uintptr) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, d2dFigureFilled}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&point), 0, 4), c0rt.ReadU64(unsafe.Pointer(&point), 4, 4)}}
+		_c0_f := c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, figureBegin}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&startPoint), 0, 4), c0rt.ReadU64(unsafe.Pointer(&startPoint), 4, 4)}}
 		_c0_f.Exec()
 	} else {
-		_c0_f := c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&point), 0, 8)), d2dFigureFilled}}
+		_c0_f := c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&startPoint), 0, 8)), figureBegin}}
 		_c0_f.Exec()
 	}
 }
 
 func SinkClose(self uintptr) uintptr { return c0rt.COMGP1(72, self) }
 
-func SinkEndFigure(self uintptr, d2dFigureClosed uintptr) { c0rt.COMGP2(64, self, d2dFigureClosed) }
+func SinkEndFigure(self uintptr, figureEnd uintptr) { c0rt.COMGP2(64, self, figureEnd) }
 
-func SinkSetFillMode(self uintptr, mode uintptr) { c0rt.COMGP2(24, self, mode) }
+func SinkSetFillMode(self uintptr, fillMode uintptr) { c0rt.COMGP2(24, self, fillMode) }
 
-func SpriteBatchAdd(self uintptr, a0 uintptr, dest unsafe.Pointer, source unsafe.Pointer, tint unsafe.Pointer, xform unsafe.Pointer, stride uintptr, stride2 uintptr, tintStride uintptr, xformStride uintptr) uintptr {
-	_c0_r := c0rt.COMGP10(32, self, a0, uintptr(dest), uintptr(source), uintptr(tint), uintptr(xform), stride, stride2, tintStride, xformStride)
-	runtime.KeepAlive(dest)
-	runtime.KeepAlive(source)
-	runtime.KeepAlive(tint)
-	runtime.KeepAlive(xform)
+func SpriteBatchAdd(self uintptr, spriteCount uintptr, destinationRectangles unsafe.Pointer, sourceRectangles unsafe.Pointer, colors unsafe.Pointer, transforms unsafe.Pointer, destinationRectanglesStride uintptr, sourceRectanglesStride uintptr, colorsStride uintptr, transformsStride uintptr) uintptr {
+	_c0_r := c0rt.COMGP10(32, self, spriteCount, uintptr(destinationRectangles), uintptr(sourceRectangles), uintptr(colors), uintptr(transforms), destinationRectanglesStride, sourceRectanglesStride, colorsStride, transformsStride)
+	runtime.KeepAlive(destinationRectangles)
+	runtime.KeepAlive(sourceRectangles)
+	runtime.KeepAlive(colors)
+	runtime.KeepAlive(transforms)
 	return _c0_r
 }
 
-func CollectionFindFamilyName(self uintptr, name *uint16, index *uint32, exists *int32) {
-	c0rt.COMGP4(40, self, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(index)), uintptr(unsafe.Pointer(exists)))
-	runtime.KeepAlive(name)
+func CollectionFindFamilyName(self uintptr, familyName *uint16, index *uint32, exists *int32) {
+	c0rt.COMGP4(40, self, uintptr(unsafe.Pointer(familyName)), uintptr(unsafe.Pointer(index)), uintptr(unsafe.Pointer(exists)))
+	runtime.KeepAlive(familyName)
 	runtime.KeepAlive(index)
 	runtime.KeepAlive(exists)
 }
 
-func CollectionGetFontFamily(self uintptr, i uintptr, family unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(32, self, i, uintptr(family))
-	runtime.KeepAlive(family)
+func CollectionGetFontFamily(self uintptr, index uintptr, fontFamily unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(32, self, index, uintptr(fontFamily))
+	runtime.KeepAlive(fontFamily)
 	return _c0_r
 }
 
-func ColorEnumGetCurrentRun(self uintptr, run unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP2(32, self, uintptr(run))
-	runtime.KeepAlive(run)
+func ColorEnumGetCurrentRun(self uintptr, colorGlyphRun unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(32, self, uintptr(colorGlyphRun))
+	runtime.KeepAlive(colorGlyphRun)
 	return _c0_r
 }
 
@@ -1805,320 +1817,320 @@ func ColorEnumMoveNext(self uintptr, hasRun *int32) uintptr {
 	return _c0_r
 }
 
-func DW2CreateFontFallbackBuilder(self uintptr, builder unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP2(216, self, uintptr(builder))
-	runtime.KeepAlive(builder)
+func DW2CreateFontFallbackBuilder(self uintptr, fontFallbackBuilder unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(216, self, uintptr(fontFallbackBuilder))
+	runtime.KeepAlive(fontFallbackBuilder)
 	return _c0_r
 }
 
-func DW2GetSystemFontFallback(self uintptr, system unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP2(208, self, uintptr(system))
-	runtime.KeepAlive(system)
+func DW2GetSystemFontFallback(self uintptr, fontFallback unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(208, self, uintptr(fontFallback))
+	runtime.KeepAlive(fontFallback)
 	return _c0_r
 }
 
-func DW2TranslateColorGlyphRun(self uintptr, x float32, y float32, glyphRunPtr unsafe.Pointer, desc unsafe.Pointer, measuringMode uintptr, a5 uintptr, a6 uintptr, enum unsafe.Pointer) uintptr {
+func DW2TranslateColorGlyphRun(self uintptr, baselineOriginX float32, baselineOriginY float32, glyphRun unsafe.Pointer, glyphRunDescription unsafe.Pointer, measuringMode uintptr, worldToDeviceTransform uintptr, colorPaletteIndex uintptr, colorLayers unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(glyphRunPtr), uintptr(desc), measuringMode, a5, a6, uintptr(enum)}, FP: [8]uint64{uint64(math.Float32bits(x)), uint64(math.Float32bits(y))}}
+		_c0_f := c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(glyphRun), uintptr(glyphRunDescription), measuringMode, worldToDeviceTransform, colorPaletteIndex, uintptr(colorLayers)}, FP: [8]uint64{uint64(math.Float32bits(baselineOriginX)), uint64(math.Float32bits(baselineOriginY))}}
 		_c0_f.Exec()
-		runtime.KeepAlive(glyphRunPtr)
-		runtime.KeepAlive(desc)
-		runtime.KeepAlive(enum)
+		runtime.KeepAlive(glyphRun)
+		runtime.KeepAlive(glyphRunDescription)
+		runtime.KeepAlive(colorLayers)
 		return _c0_f.GR[0]
 	} else {
 		var _c0_buf [40]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(desc)))
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(glyphRunDescription)))
 		c0rt.WriteU64(_c0_bp, 8, 8, uint64(measuringMode))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a5))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a6))
-		c0rt.WriteU64(_c0_bp, 32, 8, uint64(uintptr(enum)))
-		_c0_f := c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{0: self, 3: uintptr(glyphRunPtr)}, FP: [8]uint64{1: uint64(math.Float32bits(x)), 2: uint64(math.Float32bits(y))}, Stack: _c0_bp, StackSz: 40}
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(worldToDeviceTransform))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(colorPaletteIndex))
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(uintptr(colorLayers)))
+		_c0_f := c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{0: self, 3: uintptr(glyphRun)}, FP: [8]uint64{1: uint64(math.Float32bits(baselineOriginX)), 2: uint64(math.Float32bits(baselineOriginY))}, Stack: _c0_bp, StackSz: 40}
 		_c0_f.Exec()
-		runtime.KeepAlive(glyphRunPtr)
-		runtime.KeepAlive(desc)
-		runtime.KeepAlive(enum)
+		runtime.KeepAlive(glyphRun)
+		runtime.KeepAlive(glyphRunDescription)
+		runtime.KeepAlive(colorLayers)
 		return _c0_f.GR[0]
 	}
 }
 
-func DWCreateEllipsisTrimmingSign(self uintptr, format uintptr, sign unsafe.Pointer) {
-	c0rt.COMGP3(160, self, format, uintptr(sign))
-	runtime.KeepAlive(sign)
+func DWCreateEllipsisTrimmingSign(self uintptr, textFormat uintptr, trimmingSign unsafe.Pointer) {
+	c0rt.COMGP3(160, self, textFormat, uintptr(trimmingSign))
+	runtime.KeepAlive(trimmingSign)
 }
 
-func DWCreateTextFormat(self uintptr, a0 *uint16, fonts uintptr, a2 uintptr, a3 uintptr, dwStretchNormal uintptr, a5 float32, a6 *uint16, format unsafe.Pointer) uintptr {
+func DWCreateTextFormat(self uintptr, fontFamilyName *uint16, fontCollection uintptr, fontWeight uintptr, fontStyle uintptr, fontStretch uintptr, fontSize float32, localeName *uint16, textFormat unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), fonts, a2, a3, dwStretchNormal, uintptr(unsafe.Pointer(a6)), uintptr(format)}, FP: [8]uint64{uint64(math.Float32bits(a5))}}
+		_c0_f := c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(fontFamilyName)), fontCollection, fontWeight, fontStyle, fontStretch, uintptr(unsafe.Pointer(localeName)), uintptr(textFormat)}, FP: [8]uint64{uint64(math.Float32bits(fontSize))}}
 		_c0_f.Exec()
-		runtime.KeepAlive(a0)
-		runtime.KeepAlive(a6)
-		runtime.KeepAlive(format)
+		runtime.KeepAlive(fontFamilyName)
+		runtime.KeepAlive(localeName)
+		runtime.KeepAlive(textFormat)
 		return _c0_f.GR[0]
 	} else {
 		var _c0_buf [40]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a3))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(dwStretchNormal))
-		c0rt.WriteU64(_c0_bp, 16, 4, uint64(math.Float32bits(a5)))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(unsafe.Pointer(a6))))
-		c0rt.WriteU64(_c0_bp, 32, 8, uint64(uintptr(format)))
-		_c0_f := c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), fonts, a2}, Stack: _c0_bp, StackSz: 40}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(fontStyle))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(fontStretch))
+		c0rt.WriteU64(_c0_bp, 16, 4, uint64(math.Float32bits(fontSize)))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(unsafe.Pointer(localeName))))
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(uintptr(textFormat)))
+		_c0_f := c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(fontFamilyName)), fontCollection, fontWeight}, Stack: _c0_bp, StackSz: 40}
 		_c0_f.Exec()
-		runtime.KeepAlive(a0)
-		runtime.KeepAlive(a6)
-		runtime.KeepAlive(format)
+		runtime.KeepAlive(fontFamilyName)
+		runtime.KeepAlive(localeName)
+		runtime.KeepAlive(textFormat)
 		return _c0_f.GR[0]
 	}
 }
 
-func DWCreateTextLayout(self uintptr, units *uint16, n uintptr, format uintptr, unbounded float32, box float32, layout unsafe.Pointer) uintptr {
+func DWCreateTextLayout(self uintptr, stringArg *uint16, stringLength uintptr, textFormat uintptr, maxWidth float32, maxHeight float32, textLayout unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(units)), n, format, uintptr(layout)}, FP: [8]uint64{uint64(math.Float32bits(unbounded)), uint64(math.Float32bits(box))}}
+		_c0_f := c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(stringArg)), stringLength, textFormat, uintptr(textLayout)}, FP: [8]uint64{uint64(math.Float32bits(maxWidth)), uint64(math.Float32bits(maxHeight))}}
 		_c0_f.Exec()
-		runtime.KeepAlive(units)
-		runtime.KeepAlive(layout)
+		runtime.KeepAlive(stringArg)
+		runtime.KeepAlive(textLayout)
 		return _c0_f.GR[0]
 	} else {
 		var _c0_buf [24]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 4, uint64(math.Float32bits(unbounded)))
-		c0rt.WriteU64(_c0_bp, 8, 4, uint64(math.Float32bits(box)))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(layout)))
-		_c0_f := c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(units)), n, format}, Stack: _c0_bp, StackSz: 24}
+		c0rt.WriteU64(_c0_bp, 0, 4, uint64(math.Float32bits(maxWidth)))
+		c0rt.WriteU64(_c0_bp, 8, 4, uint64(math.Float32bits(maxHeight)))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(textLayout)))
+		_c0_f := c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(stringArg)), stringLength, textFormat}, Stack: _c0_bp, StackSz: 24}
 		_c0_f.Exec()
-		runtime.KeepAlive(units)
-		runtime.KeepAlive(layout)
+		runtime.KeepAlive(stringArg)
+		runtime.KeepAlive(textLayout)
 		return _c0_f.GR[0]
 	}
 }
 
-func DWCreateTypography(self uintptr, t unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP2(128, self, uintptr(t))
-	runtime.KeepAlive(t)
+func DWCreateTypography(self uintptr, typography unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(128, self, uintptr(typography))
+	runtime.KeepAlive(typography)
 	return _c0_r
 }
 
-func DWGetSystemFontCollection(self uintptr, c unsafe.Pointer, a1 uintptr) uintptr {
-	_c0_r := c0rt.COMGP3(24, self, uintptr(c), a1)
-	runtime.KeepAlive(c)
+func DWGetSystemFontCollection(self uintptr, fontCollection unsafe.Pointer, checkForUpdates uintptr) uintptr {
+	_c0_r := c0rt.COMGP3(24, self, uintptr(fontCollection), checkForUpdates)
+	runtime.KeepAlive(fontCollection)
 	return _c0_r
 }
 
-func FallbackAddMapping(self uintptr, all unsafe.Pointer, a1 uintptr, targets **uint16, a3 uintptr, fonts uintptr, a5 uintptr, a6 uintptr, a7 float32) uintptr {
+func FallbackAddMapping(self uintptr, ranges unsafe.Pointer, rangesCount uintptr, targetFamilyNames **uint16, targetFamilyNamesCount uintptr, fontCollection uintptr, localeName uintptr, baseFamilyName uintptr, scale float32) uintptr {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(all), a1, uintptr(unsafe.Pointer(targets)), a3, fonts, a5, a6}, FP: [8]uint64{uint64(math.Float32bits(a7))}}
+		_c0_f := c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ranges), rangesCount, uintptr(unsafe.Pointer(targetFamilyNames)), targetFamilyNamesCount, fontCollection, localeName, baseFamilyName}, FP: [8]uint64{uint64(math.Float32bits(scale))}}
 		_c0_f.Exec()
-		runtime.KeepAlive(all)
-		runtime.KeepAlive(targets)
+		runtime.KeepAlive(ranges)
+		runtime.KeepAlive(targetFamilyNames)
 		return _c0_f.GR[0]
 	} else {
 		var _c0_buf [40]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a3))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(fonts))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a5))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a6))
-		c0rt.WriteU64(_c0_bp, 32, 4, uint64(math.Float32bits(a7)))
-		_c0_f := c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(all), a1, uintptr(unsafe.Pointer(targets))}, Stack: _c0_bp, StackSz: 40}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(targetFamilyNamesCount))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(fontCollection))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(localeName))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(baseFamilyName))
+		c0rt.WriteU64(_c0_bp, 32, 4, uint64(math.Float32bits(scale)))
+		_c0_f := c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ranges), rangesCount, uintptr(unsafe.Pointer(targetFamilyNames))}, Stack: _c0_bp, StackSz: 40}
 		_c0_f.Exec()
-		runtime.KeepAlive(all)
-		runtime.KeepAlive(targets)
+		runtime.KeepAlive(ranges)
+		runtime.KeepAlive(targetFamilyNames)
 		return _c0_f.GR[0]
 	}
 }
 
-func FallbackAddMappings(self uintptr, system uintptr) { c0rt.COMGP2(32, self, system) }
+func FallbackAddMappings(self uintptr, fontFallback uintptr) { c0rt.COMGP2(32, self, fontFallback) }
 
-func FallbackCreateFontFallback(self uintptr, fallback unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP2(40, self, uintptr(fallback))
-	runtime.KeepAlive(fallback)
+func FallbackCreateFontFallback(self uintptr, fontFallback unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(40, self, uintptr(fontFallback))
+	runtime.KeepAlive(fontFallback)
 	return _c0_r
 }
 
-func FamilyGetFirstMatchingFont(self uintptr, a0 uintptr, dwStretchNormal uintptr, dwStyleNormal uintptr, f unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP5(56, self, a0, dwStretchNormal, dwStyleNormal, uintptr(f))
-	runtime.KeepAlive(f)
+func FamilyGetFirstMatchingFont(self uintptr, weight uintptr, stretch uintptr, style uintptr, matchingFont unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP5(56, self, weight, stretch, style, uintptr(matchingFont))
+	runtime.KeepAlive(matchingFont)
 	return _c0_r
 }
 
-func FontGetMetrics(self uintptr, fm unsafe.Pointer) {
-	c0rt.COMGP2(88, self, uintptr(fm))
-	runtime.KeepAlive(fm)
+func FontGetMetrics(self uintptr, fontMetrics unsafe.Pointer) {
+	c0rt.COMGP2(88, self, uintptr(fontMetrics))
+	runtime.KeepAlive(fontMetrics)
 }
 
-func FormatSetFontAxisValues(self uintptr, vals unsafe.Pointer, a1 uintptr) {
-	c0rt.COMGP3(304, self, uintptr(vals), a1)
-	runtime.KeepAlive(vals)
+func FormatSetFontAxisValues(self uintptr, fontAxisValues unsafe.Pointer, fontAxisValueCount uintptr) {
+	c0rt.COMGP3(304, self, uintptr(fontAxisValues), fontAxisValueCount)
+	runtime.KeepAlive(fontAxisValues)
 }
 
-func FormatSetFontFallback(self uintptr, fallback uintptr) { c0rt.COMGP2(272, self, fallback) }
+func FormatSetFontFallback(self uintptr, fontFallback uintptr) { c0rt.COMGP2(272, self, fontFallback) }
 
-func FormatSetLineSpacing(self uintptr, dwLineSpacingUniform uintptr, lineHeight float32, baseline float32) {
+func FormatSetLineSpacing(self uintptr, lineSpacingMethod uintptr, lineSpacing float32, baseline float32) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwLineSpacingUniform}, FP: [8]uint64{uint64(math.Float32bits(lineHeight)), uint64(math.Float32bits(baseline))}}
+		_c0_f := c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, lineSpacingMethod}, FP: [8]uint64{uint64(math.Float32bits(lineSpacing)), uint64(math.Float32bits(baseline))}}
 		_c0_f.Exec()
 	} else {
-		_c0_f := c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwLineSpacingUniform}, FP: [8]uint64{2: uint64(math.Float32bits(lineHeight)), 3: uint64(math.Float32bits(baseline))}}
+		_c0_f := c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, lineSpacingMethod}, FP: [8]uint64{2: uint64(math.Float32bits(lineSpacing)), 3: uint64(math.Float32bits(baseline))}}
 		_c0_f.Exec()
 	}
 }
 
-func FormatSetParagraphAlignment(self uintptr, dwParagraphCenter uintptr) {
-	c0rt.COMGP2(32, self, dwParagraphCenter)
+func FormatSetParagraphAlignment(self uintptr, paragraphAlignment uintptr) {
+	c0rt.COMGP2(32, self, paragraphAlignment)
 }
 
-func FormatSetReadingDirection(self uintptr, dwReadingRTL uintptr) {
-	c0rt.COMGP2(48, self, dwReadingRTL)
+func FormatSetReadingDirection(self uintptr, readingDirection uintptr) {
+	c0rt.COMGP2(48, self, readingDirection)
 }
 
-func FormatSetTextAlignment(self uintptr, dwAlignCenter uintptr) {
-	c0rt.COMGP2(24, self, dwAlignCenter)
+func FormatSetTextAlignment(self uintptr, textAlignment uintptr) {
+	c0rt.COMGP2(24, self, textAlignment)
 }
 
-func FormatSetTrimming(self uintptr, trim unsafe.Pointer, sign uintptr) {
-	c0rt.COMGP3(72, self, uintptr(trim), sign)
-	runtime.KeepAlive(trim)
+func FormatSetTrimming(self uintptr, trimmingOptions unsafe.Pointer, trimmingSign uintptr) {
+	c0rt.COMGP3(72, self, uintptr(trimmingOptions), trimmingSign)
+	runtime.KeepAlive(trimmingOptions)
 }
 
-func FormatSetWordWrapping(self uintptr, dwNoWrap uintptr) { c0rt.COMGP2(40, self, dwNoWrap) }
+func FormatSetWordWrapping(self uintptr, wordWrapping uintptr) { c0rt.COMGP2(40, self, wordWrapping) }
 
-func TypographyAddFontFeature(self uintptr, textRange TextRange) {
-	_c0_f := c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
+func TypographyAddFontFeature(self uintptr, fontFeature TextRange) {
+	_c0_f := c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&fontFeature), 0, 8))}}
 	_c0_f.Exec()
 }
 
-func LayoutSetCharacterSpacing(self uintptr, indent float32, ls float32, a2 float32, textRange TextRange) {
+func LayoutSetCharacterSpacing(self uintptr, leadingSpacing float32, trailingSpacing float32, minimumAdvanceWidth float32, textRange TextRange) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 552, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}, FP: [8]uint64{uint64(math.Float32bits(indent)), uint64(math.Float32bits(ls)), uint64(math.Float32bits(a2))}}
+		_c0_f := c0rt.Frame{Fn: 552, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}, FP: [8]uint64{uint64(math.Float32bits(leadingSpacing)), uint64(math.Float32bits(trailingSpacing)), uint64(math.Float32bits(minimumAdvanceWidth))}}
 		_c0_f.Exec()
 	} else {
 		var _c0_buf [8]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
 		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&textRange), 0, 8)
-		_c0_f := c0rt.Frame{Fn: 552, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: uint64(math.Float32bits(indent)), 2: uint64(math.Float32bits(ls)), 3: uint64(math.Float32bits(a2))}, Stack: _c0_bp, StackSz: 8}
+		_c0_f := c0rt.Frame{Fn: 552, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: uint64(math.Float32bits(leadingSpacing)), 2: uint64(math.Float32bits(trailingSpacing)), 3: uint64(math.Float32bits(minimumAdvanceWidth))}, Stack: _c0_bp, StackSz: 8}
 		_c0_f.Exec()
 	}
 }
 
-func LayoutSetFontAxisValues(self uintptr, ptr uintptr, a1 uintptr, textRange TextRange) {
-	_c0_f := c0rt.Frame{Fn: 672, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ptr, a1, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
+func LayoutSetFontAxisValues(self uintptr, fontAxisValues uintptr, fontAxisValueCount uintptr, textRange TextRange) {
+	_c0_f := c0rt.Frame{Fn: 672, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, fontAxisValues, fontAxisValueCount, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
 	_c0_f.Exec()
 }
 
-func LayoutSetFontFamilyName(self uintptr, name *uint16, textRange TextRange) {
-	_c0_f := c0rt.Frame{Fn: 248, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(name)), uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
+func LayoutSetFontFamilyName(self uintptr, fontFamilyName *uint16, textRange TextRange) {
+	_c0_f := c0rt.Frame{Fn: 248, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(fontFamilyName)), uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
 	_c0_f.Exec()
-	runtime.KeepAlive(name)
+	runtime.KeepAlive(fontFamilyName)
 }
 
-func LayoutSetFontSize(self uintptr, sz float32, textRange TextRange) {
+func LayoutSetFontSize(self uintptr, fontSize float32, textRange TextRange) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 280, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}, FP: [8]uint64{uint64(math.Float32bits(sz))}}
+		_c0_f := c0rt.Frame{Fn: 280, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}, FP: [8]uint64{uint64(math.Float32bits(fontSize))}}
 		_c0_f.Exec()
 	} else {
-		_c0_f := c0rt.Frame{Fn: 280, Flags: c0rt.FlagCOM, GP: [8]uintptr{0: self, 2: uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}, FP: [8]uint64{1: uint64(math.Float32bits(sz))}}
+		_c0_f := c0rt.Frame{Fn: 280, Flags: c0rt.FlagCOM, GP: [8]uintptr{0: self, 2: uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}, FP: [8]uint64{1: uint64(math.Float32bits(fontSize))}}
 		_c0_f.Exec()
 	}
 }
 
-func LayoutSetFontStyle(self uintptr, a0 uintptr, textRange TextRange) {
-	_c0_f := c0rt.Frame{Fn: 264, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
+func LayoutSetFontStyle(self uintptr, fontStyle uintptr, textRange TextRange) {
+	_c0_f := c0rt.Frame{Fn: 264, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, fontStyle, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
 	_c0_f.Exec()
 }
 
-func LayoutSetFontWeight(self uintptr, a0 uintptr, textRange TextRange) {
-	_c0_f := c0rt.Frame{Fn: 256, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
+func LayoutSetFontWeight(self uintptr, fontWeight uintptr, textRange TextRange) {
+	_c0_f := c0rt.Frame{Fn: 256, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, fontWeight, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
 	_c0_f.Exec()
 }
 
-func LayoutSetLocaleName(self uintptr, locale *uint16, textRange TextRange) {
-	_c0_f := c0rt.Frame{Fn: 328, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(locale)), uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
+func LayoutSetLocaleName(self uintptr, localeName *uint16, textRange TextRange) {
+	_c0_f := c0rt.Frame{Fn: 328, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(localeName)), uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
 	_c0_f.Exec()
-	runtime.KeepAlive(locale)
+	runtime.KeepAlive(localeName)
 }
 
-func LayoutSetMaxHeight(self uintptr, unboundedHeight float32) {
+func LayoutSetMaxHeight(self uintptr, maxHeight float32) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{uint64(math.Float32bits(unboundedHeight))}}
+		_c0_f := c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{uint64(math.Float32bits(maxHeight))}}
 		_c0_f.Exec()
 	} else {
-		_c0_f := c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: uint64(math.Float32bits(unboundedHeight))}}
+		_c0_f := c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: uint64(math.Float32bits(maxHeight))}}
 		_c0_f.Exec()
 	}
 }
 
-func LayoutSetMaxWidth(self uintptr, limit float32) {
+func LayoutSetMaxWidth(self uintptr, maxWidth float32) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{uint64(math.Float32bits(limit))}}
+		_c0_f := c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{uint64(math.Float32bits(maxWidth))}}
 		_c0_f.Exec()
 	} else {
-		_c0_f := c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: uint64(math.Float32bits(limit))}}
+		_c0_f := c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: uint64(math.Float32bits(maxWidth))}}
 		_c0_f.Exec()
 	}
 }
 
-func LayoutSetTypography(self uintptr, t uintptr, textRange TextRange) {
-	_c0_f := c0rt.Frame{Fn: 320, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, t, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
+func LayoutSetTypography(self uintptr, typography uintptr, textRange TextRange) {
+	_c0_f := c0rt.Frame{Fn: 320, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, typography, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
 	_c0_f.Exec()
 }
 
-func DCGetTarget(self uintptr, target unsafe.Pointer) {
-	c0rt.COMGP2(600, self, uintptr(target))
-	runtime.KeepAlive(target)
+func DCGetTarget(self uintptr, image unsafe.Pointer) {
+	c0rt.COMGP2(600, self, uintptr(image))
+	runtime.KeepAlive(image)
 }
 
-func RTCreateGradientStopCollection(self uintptr, stops unsafe.Pointer, a1 uintptr, d2dGamma22 uintptr, d2dExtendClamp uintptr, collection unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP6(72, self, uintptr(stops), a1, d2dGamma22, d2dExtendClamp, uintptr(collection))
-	runtime.KeepAlive(stops)
-	runtime.KeepAlive(collection)
+func RTCreateGradientStopCollection(self uintptr, gradientStops unsafe.Pointer, gradientStopsCount uintptr, colorInterpolationGamma uintptr, extendMode uintptr, gradientStopCollection unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP6(72, self, uintptr(gradientStops), gradientStopsCount, colorInterpolationGamma, extendMode, uintptr(gradientStopCollection))
+	runtime.KeepAlive(gradientStops)
+	runtime.KeepAlive(gradientStopCollection)
 	return _c0_r
 }
 
-func RTCreateLinearGradientBrush(self uintptr, linear unsafe.Pointer, props unsafe.Pointer, collection uintptr, b unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP5(80, self, uintptr(linear), uintptr(props), collection, uintptr(b))
-	runtime.KeepAlive(linear)
-	runtime.KeepAlive(props)
-	runtime.KeepAlive(b)
+func RTCreateLinearGradientBrush(self uintptr, linearGradientBrushProperties unsafe.Pointer, brushProperties unsafe.Pointer, gradientStopCollection uintptr, linearGradientBrush unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP5(80, self, uintptr(linearGradientBrushProperties), uintptr(brushProperties), gradientStopCollection, uintptr(linearGradientBrush))
+	runtime.KeepAlive(linearGradientBrushProperties)
+	runtime.KeepAlive(brushProperties)
+	runtime.KeepAlive(linearGradientBrush)
 	return _c0_r
 }
 
-func RTCreateRadialGradientBrush(self uintptr, props unsafe.Pointer, props2 unsafe.Pointer, collection uintptr, b unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP5(88, self, uintptr(props), uintptr(props2), collection, uintptr(b))
-	runtime.KeepAlive(props)
-	runtime.KeepAlive(props2)
-	runtime.KeepAlive(b)
+func RTCreateRadialGradientBrush(self uintptr, radialGradientBrushProperties unsafe.Pointer, brushProperties unsafe.Pointer, gradientStopCollection uintptr, radialGradientBrush unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP5(88, self, uintptr(radialGradientBrushProperties), uintptr(brushProperties), gradientStopCollection, uintptr(radialGradientBrush))
+	runtime.KeepAlive(radialGradientBrushProperties)
+	runtime.KeepAlive(brushProperties)
+	runtime.KeepAlive(radialGradientBrush)
 	return _c0_r
 }
 
-func DataGetData(self uintptr, f unsafe.Pointer, m unsafe.Pointer) uintptr {
+func DataGetData(self uintptr, pformatetcIn unsafe.Pointer, pmedium unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = f
-	_c0_hf.Pins[1] = m
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(f), uintptr(m)}}
+	_c0_hf.Pins[0] = pformatetcIn
+	_c0_hf.Pins[1] = pmedium
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pformatetcIn), uintptr(pmedium)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DataQueryGetData(self uintptr, f unsafe.Pointer) uintptr {
+func DataQueryGetData(self uintptr, pformatetc unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = f
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(f)}}
+	_c0_hf.Pins[0] = pformatetc
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pformatetc)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ShellItemArrayBindToHandler(self uintptr, a0 uintptr, bhidDataObject unsafe.Pointer, iidDataObject unsafe.Pointer, data unsafe.Pointer) uintptr {
+func ShellItemArrayBindToHandler(self uintptr, pbc uintptr, bhid unsafe.Pointer, riid unsafe.Pointer, ppvOut unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = bhidDataObject
-		_c0_hf.Pins[1] = iidDataObject
-		_c0_hf.Pins[2] = data
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(bhidDataObject), uintptr(iidDataObject), uintptr(data)}}
+		_c0_hf.Pins[0] = bhid
+		_c0_hf.Pins[1] = riid
+		_c0_hf.Pins[2] = ppvOut
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pbc, uintptr(bhid), uintptr(riid), uintptr(ppvOut)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -2126,11 +2138,11 @@ func ShellItemArrayBindToHandler(self uintptr, a0 uintptr, bhidDataObject unsafe
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = bhidDataObject
-		_c0_hf.Pins[1] = iidDataObject
-		_c0_hf.Pins[2] = data
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(data)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(bhidDataObject), uintptr(iidDataObject)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = bhid
+		_c0_hf.Pins[1] = riid
+		_c0_hf.Pins[2] = ppvOut
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(ppvOut)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pbc, uintptr(bhid), uintptr(riid)}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -2138,70 +2150,72 @@ func ShellItemArrayBindToHandler(self uintptr, a0 uintptr, bhidDataObject unsafe
 	}
 }
 
-func DW3CreateFontCollectionFromSet(self uintptr, set uintptr, c unsafe.Pointer) uintptr {
+func DW3CreateFontCollectionFromSet(self uintptr, fontSet uintptr, fontCollection unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = c
-	_c0_hf.Frame = c0rt.Frame{Fn: 296, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, set, uintptr(c)}}
+	_c0_hf.Pins[0] = fontCollection
+	_c0_hf.Frame = c0rt.Frame{Fn: 296, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, fontSet, uintptr(fontCollection)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DW3GetSystemFontSet(self uintptr, system unsafe.Pointer) uintptr {
+func DW3GetSystemFontSet(self uintptr, fontSet unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = system
-	_c0_hf.Frame = c0rt.Frame{Fn: 280, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(system)}}
+	_c0_hf.Pins[0] = fontSet
+	_c0_hf.Frame = c0rt.Frame{Fn: 280, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(fontSet)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DW5CreateFontSetBuilder(self uintptr, builder unsafe.Pointer) uintptr {
+func DW5CreateFontSetBuilder(self uintptr, fontSetBuilder unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = builder
-	_c0_hf.Frame = c0rt.Frame{Fn: 344, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(builder)}}
+	_c0_hf.Pins[0] = fontSetBuilder
+	_c0_hf.Frame = c0rt.Frame{Fn: 344, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(fontSetBuilder)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DW5CreateInMemoryFontFileLoader(self uintptr, loader unsafe.Pointer) uintptr {
+func DW5CreateInMemoryFontFileLoader(self uintptr, newLoader unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = loader
-	_c0_hf.Frame = c0rt.Frame{Fn: 352, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(loader)}}
+	_c0_hf.Pins[0] = newLoader
+	_c0_hf.Frame = c0rt.Frame{Fn: 352, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(newLoader)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DWRegisterFontFileLoader(self uintptr, loader uintptr) { c0rt.ReenterCOMGP2(104, self, loader) }
-
-func FontSetBuilder1AddFontFile(self uintptr, file uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(56, self, file)
+func DWRegisterFontFileLoader(self uintptr, fontFileLoader uintptr) {
+	c0rt.ReenterCOMGP2(104, self, fontFileLoader)
 }
 
-func FontSetBuilderAddFontSet(self uintptr, system uintptr) { c0rt.ReenterCOMGP2(40, self, system) }
+func FontSetBuilder1AddFontFile(self uintptr, fontFile uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(56, self, fontFile)
+}
 
-func FontSetBuilderCreateFontSet(self uintptr, set unsafe.Pointer) uintptr {
+func FontSetBuilderAddFontSet(self uintptr, fontSet uintptr) { c0rt.ReenterCOMGP2(40, self, fontSet) }
+
+func FontSetBuilderCreateFontSet(self uintptr, fontSet unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = set
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(set)}}
+	_c0_hf.Pins[0] = fontSet
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(fontSet)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MemoryLoaderCreateReference(self uintptr, f5 uintptr, d *byte, a2 uintptr, a3 uintptr, file unsafe.Pointer) uintptr {
+func MemoryLoaderCreateReference(self uintptr, factory uintptr, fontData *byte, fontDataSize uintptr, ownerObject uintptr, fontFile unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(d)
-		_c0_hf.Pins[1] = file
-		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, f5, uintptr(unsafe.Pointer(d)), a2, a3, uintptr(file)}}
+		_c0_hf.Pins[0] = unsafe.Pointer(fontData)
+		_c0_hf.Pins[1] = fontFile
+		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, factory, uintptr(unsafe.Pointer(fontData)), fontDataSize, ownerObject, uintptr(fontFile)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -2209,11 +2223,11 @@ func MemoryLoaderCreateReference(self uintptr, f5 uintptr, d *byte, a2 uintptr, 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(d)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a3))
-		_c0_hf.Pins[1] = file
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(file)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, f5, uintptr(unsafe.Pointer(d)), a2}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(fontData)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(ownerObject))
+		_c0_hf.Pins[1] = fontFile
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(fontFile)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, factory, uintptr(unsafe.Pointer(fontData)), fontDataSize}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -2221,21 +2235,21 @@ func MemoryLoaderCreateReference(self uintptr, f5 uintptr, d *byte, a2 uintptr, 
 	}
 }
 
-func PropertyStoreGetValue(self uintptr, pkeyAppUserModelID unsafe.Pointer, value unsafe.Pointer) uintptr {
+func PropertyStoreGetValue(self uintptr, key unsafe.Pointer, pv unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = pkeyAppUserModelID
-	_c0_hf.Pins[1] = value
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pkeyAppUserModelID), uintptr(value)}}
+	_c0_hf.Pins[0] = key
+	_c0_hf.Pins[1] = pv
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(key), uintptr(pv)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ShellItemGetDisplayName(self uintptr, a0 uintptr, display **uint16) uintptr {
+func ShellItemGetDisplayName(self uintptr, sigdnName uintptr, ppszName **uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(display)
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(unsafe.Pointer(display))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(ppszName)
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, sigdnName, uintptr(unsafe.Pointer(ppszName))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -2256,412 +2270,414 @@ func GeoAsyncCancel(self uintptr) { c0rt.ReenterCOMGP1(72, self) }
 
 func GeoAsyncClose(self uintptr) { c0rt.ReenterCOMGP1(80, self) }
 
-func GeoAsyncGetResults(self uintptr, position unsafe.Pointer) uintptr {
+func GeoAsyncGetResults(self uintptr, results unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = position
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(position)}}
+	_c0_hf.Pins[0] = results
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(results)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GeoAsyncPutCompleted(self uintptr, completed uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(48, self, completed)
+func GeoAsyncPutCompleted(self uintptr, handler uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(48, self, handler)
 }
 
-func GeoChangedPosition(self uintptr, position unsafe.Pointer) uintptr {
+func GeoChangedPosition(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = position
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(position)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GeoCoordinateAccuracy(self uintptr, accuracy *float64) uintptr {
+func GeoCoordinateAccuracy(self uintptr, value *float64) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(accuracy)
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(accuracy))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GeoCoordinateLatitude(self uintptr, lat *float64) uintptr {
+func GeoCoordinateLatitude(self uintptr, value *float64) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(lat)
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(lat))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GeoCoordinateLongitude(self uintptr, lon *float64) uintptr {
+func GeoCoordinateLongitude(self uintptr, value *float64) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(lon)
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(lon))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GeoCoordinateTimestamp(self uintptr, rawTimestamp *int64) uintptr {
+func GeoCoordinateTimestamp(self uintptr, value *int64) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(rawTimestamp)
-	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(rawTimestamp))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GeoPositionCoordinate(self uintptr, coordinate unsafe.Pointer) uintptr {
+func GeoPositionCoordinate(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = coordinate
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(coordinate)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GeoRemovePositionChanged(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(128, self, value) }
+func GeoRemovePositionChanged(self uintptr, token uintptr) { c0rt.ReenterCOMGP2(128, self, token) }
 
-func GeoRequestAccess(self uintptr, operation unsafe.Pointer) uintptr {
+func GeoRequestAccess(self uintptr, result unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = operation
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(operation)}}
+	_c0_hf.Pins[0] = result
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(result)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GeolocatorGetPosition(self uintptr, operation unsafe.Pointer) uintptr {
+func GeolocatorGetPosition(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = operation
-	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(operation)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GeolocatorLocationStatus(self uintptr, status *int32) uintptr {
+func GeolocatorLocationStatus(self uintptr, value *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(status)
-	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(status))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GeolocatorPutAccuracy(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(56, self, a0) }
+func GeolocatorPutAccuracy(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(56, self, value) }
 
-func GeolocatorPutMovement(self uintptr, a0 float64) {
+func GeolocatorPutMovement(self uintptr, value float64) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(a0)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(value)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(a0)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(value)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func GeolocatorPutReportInterval(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(88, self, a0) }
+func GeolocatorPutReportInterval(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(88, self, value) }
 
-func CtxBegin(self uintptr, q uintptr) { c0rt.COMGP2(216, self, q) }
+func CtxBegin(self uintptr, pAsync uintptr) { c0rt.COMGP2(216, self, pAsync) }
 
-func CtxClearDepthStencilView(self uintptr, dsvPtr uintptr, clearFlags uintptr, clearDepth float32, clearStencil uintptr) {
+func CtxClearDepthStencilView(self uintptr, pDepthStencilView uintptr, clearFlags uintptr, depth float32, stencil uintptr) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: 424, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dsvPtr, clearFlags, clearStencil}, FP: [8]uint64{uint64(math.Float32bits(clearDepth))}}
+		_c0_f := c0rt.Frame{Fn: 424, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDepthStencilView, clearFlags, stencil}, FP: [8]uint64{uint64(math.Float32bits(depth))}}
 		_c0_f.Exec()
 	} else {
 		var _c0_buf [8]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(clearStencil))
-		_c0_f := c0rt.Frame{Fn: 424, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dsvPtr, clearFlags}, FP: [8]uint64{3: uint64(math.Float32bits(clearDepth))}, Stack: _c0_bp, StackSz: 8}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(stencil))
+		_c0_f := c0rt.Frame{Fn: 424, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDepthStencilView, clearFlags}, FP: [8]uint64{3: uint64(math.Float32bits(depth))}, Stack: _c0_bp, StackSz: 8}
 		_c0_f.Exec()
 	}
 }
 
-func CtxCopyResource(self uintptr, back uintptr, swapTex uintptr) {
-	c0rt.COMGP3(376, self, back, swapTex)
+func CtxCopyResource(self uintptr, pDstResource uintptr, pSrcResource uintptr) {
+	c0rt.COMGP3(376, self, pDstResource, pSrcResource)
 }
 
-func CtxCopySubresourceRegion(self uintptr, stage uintptr, mipLevel uintptr, originX uintptr, originY uintptr, originZ uintptr, buf uintptr, srcSub uintptr, box unsafe.Pointer) {
-	c0rt.COMGP9(368, self, stage, mipLevel, originX, originY, originZ, buf, srcSub, uintptr(box))
-	runtime.KeepAlive(box)
+func CtxCopySubresourceRegion(self uintptr, pDstResource uintptr, dstSubresource uintptr, dstX uintptr, dstY uintptr, dstZ uintptr, pSrcResource uintptr, srcSubresource uintptr, pSrcBox unsafe.Pointer) {
+	c0rt.COMGP9(368, self, pDstResource, dstSubresource, dstX, dstY, dstZ, pSrcResource, srcSubresource, uintptr(pSrcBox))
+	runtime.KeepAlive(pSrcBox)
 }
 
-func CtxDrawIndexed(self uintptr, u0 uintptr, u1 uintptr, i0 uintptr) {
-	c0rt.COMGP4(96, self, u0, u1, i0)
+func CtxDrawIndexed(self uintptr, indexCount uintptr, startIndexLocation uintptr, baseVertexLocation uintptr) {
+	c0rt.COMGP4(96, self, indexCount, startIndexLocation, baseVertexLocation)
 }
 
-func CtxDrawIndexedInstanced(self uintptr, u0 uintptr, u1 uintptr, u2 uintptr, i0 uintptr, u3 uintptr) {
-	c0rt.COMGP6(160, self, u0, u1, u2, i0, u3)
+func CtxDrawIndexedInstanced(self uintptr, indexCountPerInstance uintptr, instanceCount uintptr, startIndexLocation uintptr, baseVertexLocation uintptr, startInstanceLocation uintptr) {
+	c0rt.COMGP6(160, self, indexCountPerInstance, instanceCount, startIndexLocation, baseVertexLocation, startInstanceLocation)
 }
 
-func CtxDrawIndexedInstancedIndirect(self uintptr, buf uintptr, offset uintptr) {
-	c0rt.COMGP3(312, self, buf, offset)
+func CtxDrawIndexedInstancedIndirect(self uintptr, pBufferForArgs uintptr, alignedByteOffsetForArgs uintptr) {
+	c0rt.COMGP3(312, self, pBufferForArgs, alignedByteOffsetForArgs)
 }
 
-func CtxDrawInstanced(self uintptr, u0 uintptr, u1 uintptr, u2 uintptr, u3 uintptr) {
-	c0rt.COMGP5(168, self, u0, u1, u2, u3)
+func CtxDrawInstanced(self uintptr, vertexCountPerInstance uintptr, instanceCount uintptr, startVertexLocation uintptr, startInstanceLocation uintptr) {
+	c0rt.COMGP5(168, self, vertexCountPerInstance, instanceCount, startVertexLocation, startInstanceLocation)
 }
 
-func CtxDrawInstancedIndirect(self uintptr, buf uintptr, offset uintptr) {
-	c0rt.COMGP3(320, self, buf, offset)
+func CtxDrawInstancedIndirect(self uintptr, pBufferForArgs uintptr, alignedByteOffsetForArgs uintptr) {
+	c0rt.COMGP3(320, self, pBufferForArgs, alignedByteOffsetForArgs)
 }
 
-func CtxEnd(self uintptr, q uintptr) { c0rt.COMGP2(224, self, q) }
+func CtxEnd(self uintptr, pAsync uintptr) { c0rt.COMGP2(224, self, pAsync) }
 
 func CtxFlush(self uintptr) { c0rt.COMGP1(888, self) }
 
-func CtxGetData(self uintptr, q uintptr, dst uintptr, size uintptr, d3d11AsyncGetDataDoNotFlush uintptr) uintptr {
-	return c0rt.COMGP5(232, self, q, dst, size, d3d11AsyncGetDataDoNotFlush)
+func CtxGetData(self uintptr, pAsync uintptr, pData uintptr, dataSize uintptr, getDataFlags uintptr) uintptr {
+	return c0rt.COMGP5(232, self, pAsync, pData, dataSize, getDataFlags)
 }
 
-func CtxIASetIndexBuffer(self uintptr, buf uintptr, dxgiFmtR16Uint uintptr, offset uintptr) {
-	c0rt.COMGP4(152, self, buf, dxgiFmtR16Uint, offset)
+func CtxIASetIndexBuffer(self uintptr, pIndexBuffer uintptr, format uintptr, offset uintptr) {
+	c0rt.COMGP4(152, self, pIndexBuffer, format, offset)
 }
 
-func CtxIASetVertexBuffers(self uintptr, slot uintptr, maxVB uintptr, ptr *uintptr, st *uint32, off *uint32) {
-	c0rt.COMGP6(144, self, slot, maxVB, uintptr(unsafe.Pointer(ptr)), uintptr(unsafe.Pointer(st)), uintptr(unsafe.Pointer(off)))
-	runtime.KeepAlive(ptr)
-	runtime.KeepAlive(st)
-	runtime.KeepAlive(off)
+func CtxIASetVertexBuffers(self uintptr, startSlot uintptr, numBuffers uintptr, ppVertexBuffers *uintptr, pStrides *uint32, pOffsets *uint32) {
+	c0rt.COMGP6(144, self, startSlot, numBuffers, uintptr(unsafe.Pointer(ppVertexBuffers)), uintptr(unsafe.Pointer(pStrides)), uintptr(unsafe.Pointer(pOffsets)))
+	runtime.KeepAlive(ppVertexBuffers)
+	runtime.KeepAlive(pStrides)
+	runtime.KeepAlive(pOffsets)
 }
 
-func CtxMap(self uintptr, stage uintptr, a1 uintptr, d3d11MapRead uintptr, a3 uintptr, mapped unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP6(112, self, stage, a1, d3d11MapRead, a3, uintptr(mapped))
-	runtime.KeepAlive(mapped)
+func CtxMap(self uintptr, pResource uintptr, subresource uintptr, mapType uintptr, mapFlags uintptr, pMappedResource unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP6(112, self, pResource, subresource, mapType, mapFlags, uintptr(pMappedResource))
+	runtime.KeepAlive(pMappedResource)
 	return _c0_r
 }
 
-func CtxOMSetBlendState(self uintptr, bs uintptr, blendFactor *float32, a2 uintptr) {
-	c0rt.COMGP4(280, self, bs, uintptr(unsafe.Pointer(blendFactor)), a2)
+func CtxOMSetBlendState(self uintptr, pBlendState uintptr, blendFactor *float32, sampleMask uintptr) {
+	c0rt.COMGP4(280, self, pBlendState, uintptr(unsafe.Pointer(blendFactor)), sampleMask)
 	runtime.KeepAlive(blendFactor)
 }
 
-func CtxOMSetDepthStencilState(self uintptr, dss uintptr, stencilRef uintptr) {
-	c0rt.COMGP3(288, self, dss, stencilRef)
+func CtxOMSetDepthStencilState(self uintptr, pDepthStencilState uintptr, stencilRef uintptr) {
+	c0rt.COMGP3(288, self, pDepthStencilState, stencilRef)
 }
 
-func CtxPSSetSamplers(self uintptr, register uintptr, a1 uintptr, ptr *uintptr) {
-	c0rt.COMGP4(80, self, register, a1, uintptr(unsafe.Pointer(ptr)))
-	runtime.KeepAlive(ptr)
+func CtxPSSetSamplers(self uintptr, startSlot uintptr, numSamplers uintptr, ppSamplers *uintptr) {
+	c0rt.COMGP4(80, self, startSlot, numSamplers, uintptr(unsafe.Pointer(ppSamplers)))
+	runtime.KeepAlive(ppSamplers)
 }
 
-func CtxRSSetScissorRects(self uintptr, a0 uintptr, r unsafe.Pointer) {
-	c0rt.COMGP3(360, self, a0, uintptr(r))
-	runtime.KeepAlive(r)
+func CtxRSSetScissorRects(self uintptr, numRects uintptr, pRects unsafe.Pointer) {
+	c0rt.COMGP3(360, self, numRects, uintptr(pRects))
+	runtime.KeepAlive(pRects)
 }
 
-func CtxRSSetState(self uintptr, rs uintptr) { c0rt.COMGP2(344, self, rs) }
+func CtxRSSetState(self uintptr, pRasterizerState uintptr) { c0rt.COMGP2(344, self, pRasterizerState) }
 
-func CtxResolveSubresource(self uintptr, dst uintptr, dstSub uintptr, msaaTex uintptr, srcSub uintptr, dxgiFmt uintptr) {
-	c0rt.COMGP6(456, self, dst, dstSub, msaaTex, srcSub, dxgiFmt)
+func CtxResolveSubresource(self uintptr, pDstResource uintptr, dstSubresource uintptr, pSrcResource uintptr, srcSubresource uintptr, format uintptr) {
+	c0rt.COMGP6(456, self, pDstResource, dstSubresource, pSrcResource, srcSubresource, format)
 }
 
-func CtxUnmap(self uintptr, stage uintptr, a1 uintptr) { c0rt.COMGP3(120, self, stage, a1) }
-
-func CtxVSSetSamplers(self uintptr, register uintptr, a1 uintptr, ptr *uintptr) {
-	c0rt.COMGP4(208, self, register, a1, uintptr(unsafe.Pointer(ptr)))
-	runtime.KeepAlive(ptr)
+func CtxUnmap(self uintptr, pResource uintptr, subresource uintptr) {
+	c0rt.COMGP3(120, self, pResource, subresource)
 }
 
-func CtxVSSetShaderResources(self uintptr, register uintptr, maxVSSRV uintptr, ptr *uintptr) {
-	c0rt.COMGP4(200, self, register, maxVSSRV, uintptr(unsafe.Pointer(ptr)))
-	runtime.KeepAlive(ptr)
+func CtxVSSetSamplers(self uintptr, startSlot uintptr, numSamplers uintptr, ppSamplers *uintptr) {
+	c0rt.COMGP4(208, self, startSlot, numSamplers, uintptr(unsafe.Pointer(ppSamplers)))
+	runtime.KeepAlive(ppSamplers)
 }
 
-func D3DCreateBlendState(self uintptr, bs unsafe.Pointer, bs2 unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(160, self, uintptr(bs), uintptr(bs2))
-	runtime.KeepAlive(bs)
-	runtime.KeepAlive(bs2)
+func CtxVSSetShaderResources(self uintptr, startSlot uintptr, numViews uintptr, ppShaderResourceViews *uintptr) {
+	c0rt.COMGP4(200, self, startSlot, numViews, uintptr(unsafe.Pointer(ppShaderResourceViews)))
+	runtime.KeepAlive(ppShaderResourceViews)
+}
+
+func D3DCreateBlendState(self uintptr, pBlendStateDesc unsafe.Pointer, ppBlendState unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(160, self, uintptr(pBlendStateDesc), uintptr(ppBlendState))
+	runtime.KeepAlive(pBlendStateDesc)
+	runtime.KeepAlive(ppBlendState)
 	return _c0_r
 }
 
-func D3DCreateDepthStencilState(self uintptr, dss unsafe.Pointer, dss2 unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(168, self, uintptr(dss), uintptr(dss2))
-	runtime.KeepAlive(dss)
-	runtime.KeepAlive(dss2)
+func D3DCreateDepthStencilState(self uintptr, pDepthStencilDesc unsafe.Pointer, ppDepthStencilState unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(168, self, uintptr(pDepthStencilDesc), uintptr(ppDepthStencilState))
+	runtime.KeepAlive(pDepthStencilDesc)
+	runtime.KeepAlive(ppDepthStencilState)
 	return _c0_r
 }
 
-func D3DCreateDepthStencilView(self uintptr, depthTex uintptr, dsv unsafe.Pointer, depthDSV unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP4(80, self, depthTex, uintptr(dsv), uintptr(depthDSV))
-	runtime.KeepAlive(dsv)
-	runtime.KeepAlive(depthDSV)
+func D3DCreateDepthStencilView(self uintptr, pResource uintptr, pDesc unsafe.Pointer, ppDepthStencilView unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(80, self, pResource, uintptr(pDesc), uintptr(ppDepthStencilView))
+	runtime.KeepAlive(pDesc)
+	runtime.KeepAlive(ppDepthStencilView)
 	return _c0_r
 }
 
-func D3DCreateInputLayout(self uintptr, nativeElems unsafe.Pointer, a1 uintptr, vsBC *byte, a3 uintptr, inputLayout unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP6(88, self, uintptr(nativeElems), a1, uintptr(unsafe.Pointer(vsBC)), a3, uintptr(inputLayout))
-	runtime.KeepAlive(nativeElems)
-	runtime.KeepAlive(vsBC)
-	runtime.KeepAlive(inputLayout)
+func D3DCreateInputLayout(self uintptr, pInputElementDescs unsafe.Pointer, numElements uintptr, pShaderBytecodeWithInputSignature *byte, bytecodeLength uintptr, ppInputLayout unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP6(88, self, uintptr(pInputElementDescs), numElements, uintptr(unsafe.Pointer(pShaderBytecodeWithInputSignature)), bytecodeLength, uintptr(ppInputLayout))
+	runtime.KeepAlive(pInputElementDescs)
+	runtime.KeepAlive(pShaderBytecodeWithInputSignature)
+	runtime.KeepAlive(ppInputLayout)
 	return _c0_r
 }
 
-func D3DCreateQuery(self uintptr, desc unsafe.Pointer, q unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(192, self, uintptr(desc), uintptr(q))
-	runtime.KeepAlive(desc)
-	runtime.KeepAlive(q)
+func D3DCreateQuery(self uintptr, pQueryDesc unsafe.Pointer, ppQuery unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(192, self, uintptr(pQueryDesc), uintptr(ppQuery))
+	runtime.KeepAlive(pQueryDesc)
+	runtime.KeepAlive(ppQuery)
 	return _c0_r
 }
 
-func D3DCreateRasterizerState(self uintptr, rs unsafe.Pointer, rs2 unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(176, self, uintptr(rs), uintptr(rs2))
-	runtime.KeepAlive(rs)
-	runtime.KeepAlive(rs2)
+func D3DCreateRasterizerState(self uintptr, pRasterizerDesc unsafe.Pointer, ppRasterizerState unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(176, self, uintptr(pRasterizerDesc), uintptr(ppRasterizerState))
+	runtime.KeepAlive(pRasterizerDesc)
+	runtime.KeepAlive(ppRasterizerState)
 	return _c0_r
 }
 
-func D3DCreateSamplerState(self uintptr, desc unsafe.Pointer, state unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP3(184, self, uintptr(desc), uintptr(state))
-	runtime.KeepAlive(desc)
-	runtime.KeepAlive(state)
+func D3DCreateSamplerState(self uintptr, pSamplerDesc unsafe.Pointer, ppSamplerState unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP3(184, self, uintptr(pSamplerDesc), uintptr(ppSamplerState))
+	runtime.KeepAlive(pSamplerDesc)
+	runtime.KeepAlive(ppSamplerState)
 	return _c0_r
 }
 
-func D3DCreateTexture3D(self uintptr, stageDesc unsafe.Pointer, a1 uintptr, stage unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP4(48, self, uintptr(stageDesc), a1, uintptr(stage))
-	runtime.KeepAlive(stageDesc)
-	runtime.KeepAlive(stage)
+func D3DCreateTexture3D(self uintptr, pDesc unsafe.Pointer, pInitialData uintptr, ppTexture3D unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(48, self, uintptr(pDesc), pInitialData, uintptr(ppTexture3D))
+	runtime.KeepAlive(pDesc)
+	runtime.KeepAlive(ppTexture3D)
 	return _c0_r
 }
 
 func D3DGetDeviceRemovedReason(self uintptr) uintptr { return c0rt.COMGP1(312, self) }
 
-func DXGIAdapterGetDesc(self uintptr, desc unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP2(64, self, uintptr(desc))
-	runtime.KeepAlive(desc)
+func DXGIAdapterGetDesc(self uintptr, pDesc unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP2(64, self, uintptr(pDesc))
+	runtime.KeepAlive(pDesc)
 	return _c0_r
 }
 
-func CtxCSSetConstantBuffers(self uintptr, numWorkgroupsRegister uintptr, maxCSCB uintptr, ptr *uintptr) {
-	c0rt.COMGP4(568, self, numWorkgroupsRegister, maxCSCB, uintptr(unsafe.Pointer(ptr)))
-	runtime.KeepAlive(ptr)
+func CtxCSSetConstantBuffers(self uintptr, startSlot uintptr, numBuffers uintptr, ppConstantBuffers *uintptr) {
+	c0rt.COMGP4(568, self, startSlot, numBuffers, uintptr(unsafe.Pointer(ppConstantBuffers)))
+	runtime.KeepAlive(ppConstantBuffers)
 }
 
-func CtxCSSetSamplers(self uintptr, register uintptr, maxCSSampler uintptr, ptr *uintptr) {
-	c0rt.COMGP4(560, self, register, maxCSSampler, uintptr(unsafe.Pointer(ptr)))
-	runtime.KeepAlive(ptr)
+func CtxCSSetSamplers(self uintptr, startSlot uintptr, numSamplers uintptr, ppSamplers *uintptr) {
+	c0rt.COMGP4(560, self, startSlot, numSamplers, uintptr(unsafe.Pointer(ppSamplers)))
+	runtime.KeepAlive(ppSamplers)
 }
 
-func CtxCSSetShader(self uintptr, cs uintptr, a1 uintptr, a2 uintptr) {
-	c0rt.COMGP4(552, self, cs, a1, a2)
+func CtxCSSetShader(self uintptr, pComputeShader uintptr, ppClassInstances uintptr, numClassInstances uintptr) {
+	c0rt.COMGP4(552, self, pComputeShader, ppClassInstances, numClassInstances)
 }
 
-func CtxCSSetShaderResources(self uintptr, register uintptr, maxCSSRV uintptr, ptr *uintptr) {
-	c0rt.COMGP4(536, self, register, maxCSSRV, uintptr(unsafe.Pointer(ptr)))
-	runtime.KeepAlive(ptr)
+func CtxCSSetShaderResources(self uintptr, startSlot uintptr, numViews uintptr, ppShaderResourceViews *uintptr) {
+	c0rt.COMGP4(536, self, startSlot, numViews, uintptr(unsafe.Pointer(ppShaderResourceViews)))
+	runtime.KeepAlive(ppShaderResourceViews)
 }
 
-func CtxCSSetUnorderedAccessViews(self uintptr, register uintptr, maxCSUAV uintptr, ptr *uintptr, a3 uintptr) {
-	c0rt.COMGP5(544, self, register, maxCSUAV, uintptr(unsafe.Pointer(ptr)), a3)
-	runtime.KeepAlive(ptr)
+func CtxCSSetUnorderedAccessViews(self uintptr, startSlot uintptr, numUAVs uintptr, ppUnorderedAccessViews *uintptr, pUAVInitialCounts uintptr) {
+	c0rt.COMGP5(544, self, startSlot, numUAVs, uintptr(unsafe.Pointer(ppUnorderedAccessViews)), pUAVInitialCounts)
+	runtime.KeepAlive(ppUnorderedAccessViews)
 }
 
-func CtxClearUnorderedAccessViewUint(self uintptr, uav uintptr, zeros *uint32) {
-	c0rt.COMGP3(408, self, uav, uintptr(unsafe.Pointer(zeros)))
-	runtime.KeepAlive(zeros)
+func CtxClearUnorderedAccessViewUint(self uintptr, pUnorderedAccessView uintptr, values *uint32) {
+	c0rt.COMGP3(408, self, pUnorderedAccessView, uintptr(unsafe.Pointer(values)))
+	runtime.KeepAlive(values)
 }
 
-func CtxDispatch(self uintptr, u0 uintptr, u1 uintptr, u2 uintptr) {
-	c0rt.COMGP4(328, self, u0, u1, u2)
+func CtxDispatch(self uintptr, threadGroupCountX uintptr, threadGroupCountY uintptr, threadGroupCountZ uintptr) {
+	c0rt.COMGP4(328, self, threadGroupCountX, threadGroupCountY, threadGroupCountZ)
 }
 
-func CtxDispatchIndirect(self uintptr, buf uintptr, offset uintptr) {
-	c0rt.COMGP3(336, self, buf, offset)
+func CtxDispatchIndirect(self uintptr, pBufferForArgs uintptr, alignedByteOffsetForArgs uintptr) {
+	c0rt.COMGP3(336, self, pBufferForArgs, alignedByteOffsetForArgs)
 }
 
-func D3DCreateComputeShader(self uintptr, csBC *byte, a1 uintptr, a2 uintptr, cs unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP5(144, self, uintptr(unsafe.Pointer(csBC)), a1, a2, uintptr(cs))
-	runtime.KeepAlive(csBC)
-	runtime.KeepAlive(cs)
+func D3DCreateComputeShader(self uintptr, pShaderBytecode *byte, bytecodeLength uintptr, pClassLinkage uintptr, ppComputeShader unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP5(144, self, uintptr(unsafe.Pointer(pShaderBytecode)), bytecodeLength, pClassLinkage, uintptr(ppComputeShader))
+	runtime.KeepAlive(pShaderBytecode)
+	runtime.KeepAlive(ppComputeShader)
 	return _c0_r
 }
 
-func D3DCreateUnorderedAccessView(self uintptr, buf uintptr, desc unsafe.Pointer, uav unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP4(64, self, buf, uintptr(desc), uintptr(uav))
-	runtime.KeepAlive(desc)
-	runtime.KeepAlive(uav)
+func D3DCreateUnorderedAccessView(self uintptr, pResource uintptr, pDesc unsafe.Pointer, ppUAView unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(64, self, pResource, uintptr(pDesc), uintptr(ppUAView))
+	runtime.KeepAlive(pDesc)
+	runtime.KeepAlive(ppUAView)
 	return _c0_r
 }
 
 func D3DGetFeatureLevel(self uintptr) uintptr { return c0rt.COMGP1(296, self) }
 
-func CtxVSSetConstantBuffers(self uintptr, slot uintptr, n uintptr, buffers *uintptr) {
-	c0rt.COMGP4(56, self, slot, n, uintptr(unsafe.Pointer(buffers)))
-	runtime.KeepAlive(buffers)
+func CtxVSSetConstantBuffers(self uintptr, startSlot uintptr, numBuffers uintptr, ppConstantBuffers *uintptr) {
+	c0rt.COMGP4(56, self, startSlot, numBuffers, uintptr(unsafe.Pointer(ppConstantBuffers)))
+	runtime.KeepAlive(ppConstantBuffers)
 }
 
-func Ctx1VSSetConstantBuffers1(self uintptr, slot uintptr, n uintptr, buffers *uintptr, first *uint32, count *uint32) {
-	c0rt.COMGP6(952, self, slot, n, uintptr(unsafe.Pointer(buffers)), uintptr(unsafe.Pointer(first)), uintptr(unsafe.Pointer(count)))
-	runtime.KeepAlive(buffers)
-	runtime.KeepAlive(first)
-	runtime.KeepAlive(count)
+func Ctx1VSSetConstantBuffers1(self uintptr, startSlot uintptr, numBuffers uintptr, ppConstantBuffers *uintptr, pFirstConstant *uint32, pNumConstants *uint32) {
+	c0rt.COMGP6(952, self, startSlot, numBuffers, uintptr(unsafe.Pointer(ppConstantBuffers)), uintptr(unsafe.Pointer(pFirstConstant)), uintptr(unsafe.Pointer(pNumConstants)))
+	runtime.KeepAlive(ppConstantBuffers)
+	runtime.KeepAlive(pFirstConstant)
+	runtime.KeepAlive(pNumConstants)
 }
 
-func Ctx1PSSetConstantBuffers1(self uintptr, slot uintptr, n uintptr, buffers *uintptr, first *uint32, count *uint32) {
-	c0rt.COMGP6(984, self, slot, n, uintptr(unsafe.Pointer(buffers)), uintptr(unsafe.Pointer(first)), uintptr(unsafe.Pointer(count)))
-	runtime.KeepAlive(buffers)
-	runtime.KeepAlive(first)
-	runtime.KeepAlive(count)
+func Ctx1PSSetConstantBuffers1(self uintptr, startSlot uintptr, numBuffers uintptr, ppConstantBuffers *uintptr, pFirstConstant *uint32, pNumConstants *uint32) {
+	c0rt.COMGP6(984, self, startSlot, numBuffers, uintptr(unsafe.Pointer(ppConstantBuffers)), uintptr(unsafe.Pointer(pFirstConstant)), uintptr(unsafe.Pointer(pNumConstants)))
+	runtime.KeepAlive(ppConstantBuffers)
+	runtime.KeepAlive(pFirstConstant)
+	runtime.KeepAlive(pNumConstants)
 }
 
-func Ctx1CSSetConstantBuffers1(self uintptr, slot uintptr, n uintptr, buffers *uintptr, first *uint32, count *uint32) {
-	c0rt.COMGP6(992, self, slot, n, uintptr(unsafe.Pointer(buffers)), uintptr(unsafe.Pointer(first)), uintptr(unsafe.Pointer(count)))
-	runtime.KeepAlive(buffers)
-	runtime.KeepAlive(first)
-	runtime.KeepAlive(count)
+func Ctx1CSSetConstantBuffers1(self uintptr, startSlot uintptr, numBuffers uintptr, ppConstantBuffers *uintptr, pFirstConstant *uint32, pNumConstants *uint32) {
+	c0rt.COMGP6(992, self, startSlot, numBuffers, uintptr(unsafe.Pointer(ppConstantBuffers)), uintptr(unsafe.Pointer(pFirstConstant)), uintptr(unsafe.Pointer(pNumConstants)))
+	runtime.KeepAlive(ppConstantBuffers)
+	runtime.KeepAlive(pFirstConstant)
+	runtime.KeepAlive(pNumConstants)
 }
 
-func D3D1OpenSharedResource1(self uintptr, handle uintptr, iidD3D11Texture2D unsafe.Pointer, tex unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP4(384, self, handle, uintptr(iidD3D11Texture2D), uintptr(tex))
-	runtime.KeepAlive(iidD3D11Texture2D)
-	runtime.KeepAlive(tex)
+func D3D1OpenSharedResource1(self uintptr, hResource uintptr, returnedInterface unsafe.Pointer, ppResource unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(384, self, hResource, uintptr(returnedInterface), uintptr(ppResource))
+	runtime.KeepAlive(returnedInterface)
+	runtime.KeepAlive(ppResource)
 	return _c0_r
 }
 
-func D3D3CreateSRV1(self uintptr, tex uintptr, srv1 unsafe.Pointer, srv unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP4(456, self, tex, uintptr(srv1), uintptr(srv))
-	runtime.KeepAlive(srv1)
-	runtime.KeepAlive(srv)
+func D3D3CreateSRV1(self uintptr, pResource uintptr, pDesc1 unsafe.Pointer, ppSRView1 unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(456, self, pResource, uintptr(pDesc1), uintptr(ppSRView1))
+	runtime.KeepAlive(pDesc1)
+	runtime.KeepAlive(ppSRView1)
 	return _c0_r
 }
 
-func Tex2DGetDesc(self uintptr, td unsafe.Pointer) {
-	c0rt.COMGP2(80, self, uintptr(td))
-	runtime.KeepAlive(td)
+func Tex2DGetDesc(self uintptr, pDesc unsafe.Pointer) {
+	c0rt.COMGP2(80, self, uintptr(pDesc))
+	runtime.KeepAlive(pDesc)
 }
 
-func KeyedMutexAcquireSync(self uintptr, key uint64, milliseconds uint32) uintptr {
-	return c0rt.ReenterCOMGP3(64, self, uintptr(key), uintptr(milliseconds))
+func KeyedMutexAcquireSync(self uintptr, key uint64, dwMilliseconds uint32) uintptr {
+	return c0rt.ReenterCOMGP3(64, self, uintptr(key), uintptr(dwMilliseconds))
 }
 
 func KeyedMutexReleaseSync(self uintptr, key uint64) uintptr {
 	return c0rt.ReenterCOMGP2(72, self, uintptr(key))
 }
 
-func DXGIResource1CreateSharedHandle(self uintptr, a0 uintptr, a1 uintptr, a2 uintptr, handle *uintptr) uintptr {
+func DXGIResource1CreateSharedHandle(self uintptr, pAttributes uintptr, dwAccess uintptr, lpName uintptr, pHandle *uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(handle)
-		_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, a1, a2, uintptr(unsafe.Pointer(handle))}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pHandle)
+		_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pAttributes, dwAccess, lpName, uintptr(unsafe.Pointer(pHandle))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -2669,9 +2685,9 @@ func DXGIResource1CreateSharedHandle(self uintptr, a0 uintptr, a1 uintptr, a2 ui
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(handle)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(handle))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, a1, a2}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = unsafe.Pointer(pHandle)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pHandle))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pAttributes, dwAccess, lpName}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -2679,66 +2695,66 @@ func DXGIResource1CreateSharedHandle(self uintptr, a0 uintptr, a1 uintptr, a2 ui
 	}
 }
 
-func DXGIAdapterEnumOutputs(self uintptr, oi uintptr, output unsafe.Pointer) uintptr {
+func DXGIAdapterEnumOutputs(self uintptr, output uintptr, ppOutput unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = output
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, oi, uintptr(output)}}
+	_c0_hf.Pins[0] = ppOutput
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, output, uintptr(ppOutput)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DXGIFactory1EnumAdapters1(self uintptr, ai uintptr, adapter unsafe.Pointer) uintptr {
+func DXGIFactory1EnumAdapters1(self uintptr, adapter uintptr, ppAdapter unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = adapter
-	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ai, uintptr(adapter)}}
+	_c0_hf.Pins[0] = ppAdapter
+	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, adapter, uintptr(ppAdapter)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DXGIOutput6GetDesc1(self uintptr, desc unsafe.Pointer) uintptr {
+func DXGIOutput6GetDesc1(self uintptr, pDesc unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = desc
-	_c0_hf.Frame = c0rt.Frame{Fn: 216, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(desc)}}
+	_c0_hf.Pins[0] = pDesc
+	_c0_hf.Frame = c0rt.Frame{Fn: 216, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pDesc)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func Swap3CheckColorSpaceSupport(self uintptr, dxgiCS uintptr, support *uint32) uintptr {
+func Swap3CheckColorSpaceSupport(self uintptr, colorSpace uintptr, pColorSpaceSupport *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(support)
-	_c0_hf.Frame = c0rt.Frame{Fn: 296, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dxgiCS, uintptr(unsafe.Pointer(support))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pColorSpaceSupport)
+	_c0_hf.Frame = c0rt.Frame{Fn: 296, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, colorSpace, uintptr(unsafe.Pointer(pColorSpaceSupport))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func Swap3SetColorSpace1(self uintptr, dxgiCS uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(304, self, dxgiCS)
+func Swap3SetColorSpace1(self uintptr, colorSpace uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(304, self, colorSpace)
 }
 
-func LayoutSetStrikethrough(self uintptr, a0 uintptr, textRange TextRange) {
-	_c0_f := c0rt.Frame{Fn: 296, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
+func LayoutSetStrikethrough(self uintptr, hasStrikethrough uintptr, textRange TextRange) {
+	_c0_f := c0rt.Frame{Fn: 296, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hasStrikethrough, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
 	_c0_f.Exec()
 }
 
-func LayoutSetUnderline(self uintptr, a0 uintptr, textRange TextRange) {
-	_c0_f := c0rt.Frame{Fn: 288, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
+func LayoutSetUnderline(self uintptr, hasUnderline uintptr, textRange TextRange) {
+	_c0_f := c0rt.Frame{Fn: 288, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hasUnderline, uintptr(c0rt.ReadU64(unsafe.Pointer(&textRange), 0, 8))}}
 	_c0_f.Exec()
 }
 
 func ApplicationDestinationsRemoveAll(self uintptr) { c0rt.ReenterCOMGP1(40, self) }
 
-func ApplicationDestinationsSetAppID(self uintptr, a0 *uint16) uintptr {
+func ApplicationDestinationsSetAppID(self uintptr, pszAppID *uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszAppID)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszAppID))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -2747,20 +2763,20 @@ func ApplicationDestinationsSetAppID(self uintptr, a0 *uint16) uintptr {
 
 func DestinationListAbortList(self uintptr) { c0rt.ReenterCOMGP1(88, self) }
 
-func DestinationListAddUserTasks(self uintptr, collection uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(56, self, collection)
+func DestinationListAddUserTasks(self uintptr, poa uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(56, self, poa)
 }
 
-func DestinationListAppendKnownCategory(self uintptr, knownCategoryRecent uintptr) {
-	c0rt.ReenterCOMGP2(48, self, knownCategoryRecent)
+func DestinationListAppendKnownCategory(self uintptr, category uintptr) {
+	c0rt.ReenterCOMGP2(48, self, category)
 }
 
-func DestinationListBeginList(self uintptr, slots *uint32, iidObjectArray unsafe.Pointer, removed unsafe.Pointer) uintptr {
+func DestinationListBeginList(self uintptr, pcMinSlots *uint32, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(slots)
-	_c0_hf.Pins[1] = iidObjectArray
-	_c0_hf.Pins[2] = removed
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(slots)), uintptr(iidObjectArray), uintptr(removed)}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pcMinSlots)
+	_c0_hf.Pins[1] = riid
+	_c0_hf.Pins[2] = ppv
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pcMinSlots)), uintptr(riid), uintptr(ppv)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -2769,50 +2785,50 @@ func DestinationListBeginList(self uintptr, slots *uint32, iidObjectArray unsafe
 
 func DestinationListCommitList(self uintptr) uintptr { return c0rt.ReenterCOMGP1(64, self) }
 
-func DestinationListDeleteList(self uintptr, appID *uint16) {
+func DestinationListDeleteList(self uintptr, pszAppID *uint16) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(appID)
-	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(appID))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszAppID)
+	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszAppID))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func DestinationListSetAppID(self uintptr, appID *uint16) uintptr {
+func DestinationListSetAppID(self uintptr, pszAppID *uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(appID)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(appID))}}
-	_c0_hf.Exec()
-	_c0_ret := _c0_hf.GR[0]
-	c0rt.Release(_c0_hf)
-	return _c0_ret
-}
-
-func ObjectCollectionAddObject(self uintptr, link uintptr) { c0rt.ReenterCOMGP2(40, self, link) }
-
-func ShellLinkSetArguments(self uintptr, args *uint16) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(args)
-	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(args))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszAppID)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszAppID))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ShellLinkSetIconLocation(self uintptr, path *uint16, a1 uintptr) uintptr {
+func ObjectCollectionAddObject(self uintptr, punk uintptr) { c0rt.ReenterCOMGP2(40, self, punk) }
+
+func ShellLinkSetArguments(self uintptr, pszArgs *uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(path)
-	_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(path)), a1}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszArgs)
+	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszArgs))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ShellLinkSetPath(self uintptr, path *uint16) uintptr {
+func ShellLinkSetIconLocation(self uintptr, pszIconPath *uint16, iIcon uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(path)
-	_c0_hf.Frame = c0rt.Frame{Fn: 160, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(path))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszIconPath)
+	_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszIconPath)), iIcon}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func ShellLinkSetPath(self uintptr, pszFile *uint16) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(pszFile)
+	_c0_hf.Frame = c0rt.Frame{Fn: 160, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszFile))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -2825,60 +2841,60 @@ func TaskbarDeleteTab(self uintptr, hwnd uintptr) { c0rt.ReenterCOMGP2(40, self,
 
 func DragLeave(self uintptr) { c0rt.ReenterCOMGP1(40, self) }
 
-func GetConnectivity(self uintptr, flags *uint32) uintptr {
+func GetConnectivity(self uintptr, pConnectivity *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(flags)
-	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(flags))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pConnectivity)
+	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pConnectivity))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GetCost(self uintptr, amount *uint32, a1 uintptr) uintptr {
+func GetCost(self uintptr, pCost *uint32, pDestIPAddr uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(amount)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(amount)), a1}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pCost)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pCost)), pDestIPAddr}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MapLookup(self uintptr, k uintptr, v unsafe.Pointer) uintptr {
+func MapLookup(self uintptr, key uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = v
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, k, uintptr(v)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, key, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func PropertyValueGetString(self uintptr, h *uintptr) uintptr {
+func PropertyValueGetString(self uintptr, value *uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(h)
-	_c0_hf.Frame = c0rt.Frame{Fn: 152, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(h))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 152, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ScheduledToast2GetGroup(self uintptr, group *uintptr) uintptr {
+func ScheduledToast2GetGroup(self uintptr, value *uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(group)
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(group))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ScheduledToast2GetTag(self uintptr, tag *uintptr) uintptr {
+func ScheduledToast2GetTag(self uintptr, value *uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(tag)
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(tag))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -2887,84 +2903,82 @@ func ScheduledToast2GetTag(self uintptr, tag *uintptr) uintptr {
 
 func TaskbarHrInit(self uintptr) uintptr { return c0rt.ReenterCOMGP1(24, self) }
 
-func TaskbarSetOverlayIcon(self uintptr, hwnd uintptr, icon uintptr, desc *uint16) {
+func TaskbarSetOverlayIcon(self uintptr, hwnd uintptr, hIcon uintptr, pszDescription *uint16) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(desc)
-	_c0_hf.Frame = c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, icon, uintptr(unsafe.Pointer(desc))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszDescription)
+	_c0_hf.Frame = c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, hIcon, uintptr(unsafe.Pointer(pszDescription))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func TaskbarSetProgressState(self uintptr, hwnd uintptr, state uintptr) {
-	c0rt.ReenterCOMGP3(80, self, hwnd, state)
+func TaskbarSetProgressState(self uintptr, hwnd uintptr, tbpFlags uintptr) {
+	c0rt.ReenterCOMGP3(80, self, hwnd, tbpFlags)
 }
 
-func Toast2PutGroup(self uintptr, group uintptr) uintptr { return c0rt.ReenterCOMGP2(64, self, group) }
+func Toast2PutGroup(self uintptr, value uintptr) uintptr { return c0rt.ReenterCOMGP2(64, self, value) }
 
-func Toast2PutSuppressPopup(self uintptr, a0 uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(80, self, a0)
+func Toast2PutSuppressPopup(self uintptr, value uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(80, self, value)
 }
 
-func Toast2PutTag(self uintptr, tag uintptr) uintptr { return c0rt.ReenterCOMGP2(48, self, tag) }
+func Toast2PutTag(self uintptr, value uintptr) uintptr { return c0rt.ReenterCOMGP2(48, self, value) }
 
-func Toast3PutNotificationMirroring(self uintptr, notificationMirroringDisabled uintptr) {
-	c0rt.ReenterCOMGP2(56, self, notificationMirroringDisabled)
-}
+func Toast3PutNotificationMirroring(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(56, self, value) }
 
-func ToastAddActivated(self uintptr, pressed uintptr, activatedTok unsafe.Pointer) uintptr {
+func ToastAddActivated(self uintptr, handler uintptr, token unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = activatedTok
-	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pressed, uintptr(activatedTok)}}
+	_c0_hf.Pins[0] = token
+	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, handler, uintptr(token)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ToastAddDismissed(self uintptr, dismissed uintptr, dismissedTok unsafe.Pointer) uintptr {
+func ToastAddDismissed(self uintptr, handler uintptr, token unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = dismissedTok
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dismissed, uintptr(dismissedTok)}}
+	_c0_hf.Pins[0] = token
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, handler, uintptr(token)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ToastAddFailed(self uintptr, failedHandler uintptr, failedTok unsafe.Pointer) uintptr {
+func ToastAddFailed(self uintptr, handler uintptr, token unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = failedTok
-	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, failedHandler, uintptr(failedTok)}}
+	_c0_hf.Pins[0] = token
+	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, handler, uintptr(token)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ToastArgs2UserInput(self uintptr, set unsafe.Pointer) uintptr {
+func ToastArgs2UserInput(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = set
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(set)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ToastArgsArguments(self uintptr, h *uintptr) uintptr {
+func ToastArgsArguments(self uintptr, value *uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(h)
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(h))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ToastFactoryCreate(self uintptr, doc uintptr, toast unsafe.Pointer) uintptr {
+func ToastFactoryCreate(self uintptr, content uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = toast
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, doc, uintptr(toast)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, content, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -2973,92 +2987,94 @@ func ToastFactoryCreate(self uintptr, doc uintptr, toast unsafe.Pointer) uintptr
 
 func ToastHistoryRemoveGroup(self uintptr, group uintptr) { c0rt.ReenterCOMGP2(48, self, group) }
 
-func ToastHistoryRemoveGroupID(self uintptr, group uintptr, aumid uintptr) {
-	c0rt.ReenterCOMGP3(56, self, group, aumid)
+func ToastHistoryRemoveGroupID(self uintptr, group uintptr, applicationId uintptr) {
+	c0rt.ReenterCOMGP3(56, self, group, applicationId)
 }
 
 func ToastHistoryRemoveGroupedTag(self uintptr, tag uintptr, group uintptr) {
 	c0rt.ReenterCOMGP3(72, self, tag, group)
 }
 
-func ToastHistoryRemoveGroupedTagID(self uintptr, tag uintptr, group uintptr, aumid uintptr) {
-	c0rt.ReenterCOMGP4(64, self, tag, group, aumid)
+func ToastHistoryRemoveGroupedTagID(self uintptr, tag uintptr, group uintptr, applicationId uintptr) {
+	c0rt.ReenterCOMGP4(64, self, tag, group, applicationId)
 }
 
-func ToastNotifierAddToSchedule(self uintptr, toast uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(72, self, toast)
+func ToastNotifierAddToSchedule(self uintptr, scheduledToast uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(72, self, scheduledToast)
 }
 
-func ToastNotifierGetScheduled(self uintptr, list unsafe.Pointer) uintptr {
+func ToastNotifierGetScheduled(self uintptr, result unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = list
-	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(list)}}
+	_c0_hf.Pins[0] = result
+	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(result)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ToastNotifierHide(self uintptr, toast uintptr) { c0rt.ReenterCOMGP2(56, self, toast) }
-
-func ToastNotifierRemoveFromSchedule(self uintptr, toast uintptr) {
-	c0rt.ReenterCOMGP2(80, self, toast)
+func ToastNotifierHide(self uintptr, notification uintptr) {
+	c0rt.ReenterCOMGP2(56, self, notification)
 }
 
-func ToastNotifierSetting(self uintptr, initialSetting *int32) uintptr {
+func ToastNotifierRemoveFromSchedule(self uintptr, scheduledToast uintptr) {
+	c0rt.ReenterCOMGP2(80, self, scheduledToast)
+}
+
+func ToastNotifierSetting(self uintptr, value *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(initialSetting)
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(initialSetting))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ToastNotifierShow(self uintptr, toast uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(48, self, toast)
+func ToastNotifierShow(self uintptr, notification uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(48, self, notification)
 }
 
-func ToastRemoveActivated(self uintptr, value uint64) { c0rt.ReenterCOMGP2(96, self, uintptr(value)) }
+func ToastRemoveActivated(self uintptr, token uint64) { c0rt.ReenterCOMGP2(96, self, uintptr(token)) }
 
-func ToastRemoveDismissed(self uintptr, value uint64) { c0rt.ReenterCOMGP2(80, self, uintptr(value)) }
+func ToastRemoveDismissed(self uintptr, token uint64) { c0rt.ReenterCOMGP2(80, self, uintptr(token)) }
 
-func ToastRemoveFailed(self uintptr, value uint64) { c0rt.ReenterCOMGP2(112, self, uintptr(value)) }
+func ToastRemoveFailed(self uintptr, token uint64) { c0rt.ReenterCOMGP2(112, self, uintptr(token)) }
 
-func ToastStatics2History(self uintptr, history unsafe.Pointer) uintptr {
+func ToastStatics2History(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = history
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(history)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ToastStaticsCreateNotifier(self uintptr, notifier unsafe.Pointer) uintptr {
+func ToastStaticsCreateNotifier(self uintptr, result unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = notifier
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(notifier)}}
+	_c0_hf.Pins[0] = result
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(result)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ToastStaticsCreateNotifierWithID(self uintptr, idStr uintptr, notifier unsafe.Pointer) uintptr {
+func ToastStaticsCreateNotifierWithID(self uintptr, applicationId uintptr, result unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = notifier
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, idStr, uintptr(notifier)}}
+	_c0_hf.Pins[0] = result
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, applicationId, uintptr(result)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func VectorViewGetAt(self uintptr, i uintptr, toast unsafe.Pointer) uintptr {
+func VectorViewGetAt(self uintptr, userIndex uintptr, user unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = toast
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, i, uintptr(toast)}}
+	_c0_hf.Pins[0] = user
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, userIndex, uintptr(user)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -3075,100 +3091,102 @@ func VectorViewSize(self uintptr, size *uint32) uintptr {
 	return _c0_ret
 }
 
-func XmlDocumentIOLoadXML(self uintptr, content uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(48, self, content)
+func XmlDocumentIOLoadXML(self uintptr, xml uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(48, self, xml)
 }
 
-func TaskbarSetProgressValue(self uintptr, hwnd uintptr, completed uint64, total uint64) uintptr {
-	return c0rt.ReenterCOMGP4(72, self, hwnd, uintptr(completed), uintptr(total))
+func TaskbarSetProgressValue(self uintptr, hwnd uintptr, ullCompleted uint64, ullTotal uint64) uintptr {
+	return c0rt.ReenterCOMGP4(72, self, hwnd, uintptr(ullCompleted), uintptr(ullTotal))
 }
 
-func ScheduledToastFactoryCreate(self uintptr, content uintptr, deliveryTime int64, toast unsafe.Pointer) uintptr {
+func ScheduledToastFactoryCreate(self uintptr, content uintptr, deliveryTime int64, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = toast
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, content, uintptr(deliveryTime), uintptr(toast)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, content, uintptr(deliveryTime), uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func Toast2GetGroup(self uintptr, group *uintptr) uintptr {
+func Toast2GetGroup(self uintptr, value *uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(group)
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(group))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func Toast2GetTag(self uintptr, tag *uintptr) uintptr {
+func Toast2GetTag(self uintptr, value *uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(tag)
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(tag))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ToastGetContent(self uintptr, doc unsafe.Pointer) uintptr {
+func ToastGetContent(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = doc
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(doc)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ToastHistory2GetHistoryID(self uintptr, aumid uintptr, list unsafe.Pointer) uintptr {
+func ToastHistory2GetHistoryID(self uintptr, applicationId uintptr, result unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = list
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, aumid, uintptr(list)}}
+	_c0_hf.Pins[0] = result
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, applicationId, uintptr(result)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ToastHistoryClearID(self uintptr, aumid uintptr) { c0rt.ReenterCOMGP2(96, self, aumid) }
+func ToastHistoryClearID(self uintptr, applicationId uintptr) {
+	c0rt.ReenterCOMGP2(96, self, applicationId)
+}
 
-func XmlSerializerGetXml(self uintptr, raw *uintptr) uintptr {
+func XmlSerializerGetXml(self uintptr, outerXml *uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(raw)
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(raw))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(outerXml)
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(outerXml))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SMTCAddButton(self uintptr, buttons uintptr, buttons2 unsafe.Pointer) uintptr {
+func SMTCAddButton(self uintptr, handler uintptr, token unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = buttons2
-	_c0_hf.Frame = c0rt.Frame{Fn: 256, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, buttons, uintptr(buttons2)}}
+	_c0_hf.Pins[0] = token
+	_c0_hf.Frame = c0rt.Frame{Fn: 256, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, handler, uintptr(token)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SMTCAddSeek(self uintptr, seek uintptr, seek2 unsafe.Pointer) uintptr {
+func SMTCAddSeek(self uintptr, handler uintptr, token unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = seek2
-	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, seek, uintptr(seek2)}}
+	_c0_hf.Pins[0] = token
+	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, handler, uintptr(token)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SMTCCoverFromStream(self uintptr, random uintptr, thumb unsafe.Pointer) uintptr {
+func SMTCCoverFromStream(self uintptr, stream uintptr, streamReference unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = thumb
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, random, uintptr(thumb)}}
+	_c0_hf.Pins[0] = streamReference
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, stream, uintptr(streamReference)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -3177,68 +3195,68 @@ func SMTCCoverFromStream(self uintptr, random uintptr, thumb unsafe.Pointer) uin
 
 func SMTCDisplayClear(self uintptr) { c0rt.ReenterCOMGP1(128, self) }
 
-func SMTCDisplayGetMusic(self uintptr, music unsafe.Pointer) uintptr {
+func SMTCDisplayGetMusic(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = music
-	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(music)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SMTCDisplaySetThumbnail(self uintptr, thumb uintptr) { c0rt.ReenterCOMGP2(88, self, thumb) }
+func SMTCDisplaySetThumbnail(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(88, self, value) }
 
-func SMTCDisplaySetType(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(56, self, a0) }
+func SMTCDisplaySetType(self uintptr, guidType uintptr) { c0rt.ReenterCOMGP2(56, self, guidType) }
 
 func SMTCDisplayUpdate(self uintptr) { c0rt.ReenterCOMGP1(136, self) }
 
-func SMTCGetDisplayUpdater(self uintptr, display unsafe.Pointer) uintptr {
+func SMTCGetDisplayUpdater(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = display
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(display)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SMTCGetForWindow(self uintptr, hwnd uintptr, iidSMTC unsafe.Pointer, controls unsafe.Pointer) uintptr {
+func SMTCGetForWindow(self uintptr, appWindow uintptr, riid unsafe.Pointer, mediaTransportControl unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidSMTC
-	_c0_hf.Pins[1] = controls
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, uintptr(iidSMTC), uintptr(controls)}}
+	_c0_hf.Pins[0] = riid
+	_c0_hf.Pins[1] = mediaTransportControl
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, appWindow, uintptr(riid), uintptr(mediaTransportControl)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SMTCProperty(self uintptr, button unsafe.Pointer) uintptr {
+func SMTCProperty(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = button
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(button)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SMTCRemoveButton(self uintptr, value uint64) { c0rt.ReenterCOMGP2(264, self, uintptr(value)) }
+func SMTCRemoveButton(self uintptr, token uint64) { c0rt.ReenterCOMGP2(264, self, uintptr(token)) }
 
-func SMTCRemoveSeek(self uintptr, value uint64) { c0rt.ReenterCOMGP2(112, self, uintptr(value)) }
+func SMTCRemoveSeek(self uintptr, token uint64) { c0rt.ReenterCOMGP2(112, self, uintptr(token)) }
 
-func SMTCSetEnabled(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(88, self, a0) }
+func SMTCSetEnabled(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(88, self, value) }
 
-func SMTCSetRate(self uintptr, a0 float64) {
+func SMTCSetRate(self uintptr, value float64) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(a0)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(value)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(a0)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(value)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
@@ -3246,55 +3264,53 @@ func SMTCSetRate(self uintptr, a0 float64) {
 
 func SMTCSetStatus(self uintptr, status uintptr) { c0rt.ReenterCOMGP2(56, self, status) }
 
-func SMTCTimelineEnd(self uintptr, end uint64) { c0rt.ReenterCOMGP2(72, self, uintptr(end)) }
-
-func SMTCTimelineMaxSeek(self uintptr, maximum uint64) {
-	c0rt.ReenterCOMGP2(104, self, uintptr(maximum))
+func SMTCTimelineEnd(self uintptr, pIContentInfo uint64) {
+	c0rt.ReenterCOMGP2(72, self, uintptr(pIContentInfo))
 }
 
-func SMTCTimelineMinSeek(self uintptr, minimum uint64) {
-	c0rt.ReenterCOMGP2(88, self, uintptr(minimum))
+func SMTCTimelineMaxSeek(self uintptr, value uint64) { c0rt.ReenterCOMGP2(104, self, uintptr(value)) }
+
+func SMTCTimelineMinSeek(self uintptr, value uint64) { c0rt.ReenterCOMGP2(88, self, uintptr(value)) }
+
+func SMTCTimelinePosition(self uintptr, value uint64) { c0rt.ReenterCOMGP2(120, self, uintptr(value)) }
+
+func SMTCUpdateTimeline(self uintptr, timelineProperties uintptr) {
+	c0rt.ReenterCOMGP2(96, self, timelineProperties)
 }
 
-func SMTCTimelinePosition(self uintptr, position uint64) {
-	c0rt.ReenterCOMGP2(120, self, uintptr(position))
-}
-
-func SMTCUpdateTimeline(self uintptr, timeline uintptr) { c0rt.ReenterCOMGP2(96, self, timeline) }
-
-func FontFaceGetMetrics(self uintptr, fm unsafe.Pointer) {
-	c0rt.COMGP2(64, self, uintptr(fm))
-	runtime.KeepAlive(fm)
+func FontFaceGetMetrics(self uintptr, fontFaceMetrics unsafe.Pointer) {
+	c0rt.COMGP2(64, self, uintptr(fontFaceMetrics))
+	runtime.KeepAlive(fontFaceMetrics)
 }
 
 func PreviewRender(self uintptr) uintptr { return c0rt.ReenterCOMGP1(40, self) }
 
 func PreviewSetFocus(self uintptr) { c0rt.ReenterCOMGP1(56, self) }
 
-func PreviewSetRect(self uintptr, area unsafe.Pointer) uintptr {
+func PreviewSetRect(self uintptr, prc unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = area
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(area)}}
+	_c0_hf.Pins[0] = prc
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(prc)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func PreviewSetWindow(self uintptr, hwnd uintptr, area unsafe.Pointer) uintptr {
+func PreviewSetWindow(self uintptr, hwnd uintptr, prc unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = area
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, uintptr(area)}}
+	_c0_hf.Pins[0] = prc
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, uintptr(prc)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func PreviewTranslate(self uintptr, m unsafe.Pointer) uintptr {
+func PreviewTranslate(self uintptr, pmsg unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = m
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(m)}}
+	_c0_hf.Pins[0] = pmsg
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pmsg)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -3303,33 +3319,33 @@ func PreviewTranslate(self uintptr, m unsafe.Pointer) uintptr {
 
 func PreviewUnload(self uintptr) uintptr { return c0rt.ReenterCOMGP1(48, self) }
 
-func ObjectWithSiteSetSite(self uintptr, site uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(24, self, site)
+func ObjectWithSiteSetSite(self uintptr, pUnkSite uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(24, self, pUnkSite)
 }
 
-func InitializeWithStream(self uintptr, stream uintptr, mode uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(24, self, stream, mode)
+func InitializeWithStream(self uintptr, pstream uintptr, grfMode uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(24, self, pstream, grfMode)
 }
 
-func InitializeWithItem(self uintptr, item uintptr, mode uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(24, self, item, mode)
+func InitializeWithItem(self uintptr, psi uintptr, grfMode uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(24, self, psi, grfMode)
 }
 
-func InitializeWithFile(self uintptr, path *uint16, mode uintptr) uintptr {
+func InitializeWithFile(self uintptr, pszFilePath *uint16, grfMode uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(path)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(path)), mode}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszFilePath)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszFilePath)), grfMode}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func TS2TxDrawD2D(self uintptr, dc uintptr, bounds unsafe.Pointer, a2 uintptr, txtViewActive uintptr) uintptr {
+func TS2TxDrawD2D(self uintptr, pRenderTarget uintptr, lprcBounds unsafe.Pointer, lprcUpdate uintptr, lViewId uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = bounds
-		_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dc, uintptr(bounds), a2, txtViewActive}}
+		_c0_hf.Pins[0] = lprcBounds
+		_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pRenderTarget, uintptr(lprcBounds), lprcUpdate, lViewId}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -3337,9 +3353,9 @@ func TS2TxDrawD2D(self uintptr, dc uintptr, bounds unsafe.Pointer, a2 uintptr, t
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = bounds
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(txtViewActive))
-		_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dc, uintptr(bounds), a2}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = lprcBounds
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(lViewId))
+		_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pRenderTarget, uintptr(lprcBounds), lprcUpdate}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -3347,28 +3363,28 @@ func TS2TxDrawD2D(self uintptr, dc uintptr, bounds unsafe.Pointer, a2 uintptr, t
 	}
 }
 
-func TSOnTxInPlaceActivate(self uintptr, rc unsafe.Pointer) {
+func TSOnTxInPlaceActivate(self uintptr, prcClient unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = rc
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(rc)}}
+	_c0_hf.Pins[0] = prcClient
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(prcClient)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
 func TSOnTxInPlaceDeactivate(self uintptr) { c0rt.ReenterCOMGP1(80, self) }
 
-func TSOnTxPropertyBitsChange(self uintptr, mask uintptr, bits uintptr) {
-	c0rt.ReenterCOMGP3(152, self, mask, bits)
+func TSOnTxPropertyBitsChange(self uintptr, dwMask uintptr, dwBits uintptr) {
+	c0rt.ReenterCOMGP3(152, self, dwMask, dwBits)
 }
 
-func TSOnTxSetCursor(self uintptr, dvAspectContent uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, rc unsafe.Pointer, px uintptr, py uintptr) uintptr {
+func TSOnTxSetCursor(self uintptr, dwDrawAspect uintptr, lindex uintptr, pvAspect uintptr, ptd uintptr, hdcDraw uintptr, hicTargetDev uintptr, lprcClient unsafe.Pointer, x uintptr, y uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = rc
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(px))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(py))
-		_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dvAspectContent, a1, a2, a3, a4, a5, uintptr(rc)}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = lprcClient
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(x))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(y))
+		_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwDrawAspect, lindex, pvAspect, ptd, hdcDraw, hicTargetDev, uintptr(lprcClient)}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -3376,14 +3392,14 @@ func TSOnTxSetCursor(self uintptr, dvAspectContent uintptr, a1 uintptr, a2 uintp
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a3))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a4))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a5))
-		_c0_hf.Pins[0] = rc
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(rc)))
-		c0rt.WriteU64(_c0_bp, 32, 8, uint64(px))
-		c0rt.WriteU64(_c0_bp, 40, 8, uint64(py))
-		_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dvAspectContent, a1, a2}, Stack: _c0_bp, StackSz: 48}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(ptd))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(hdcDraw))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(hicTargetDev))
+		_c0_hf.Pins[0] = lprcClient
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(lprcClient)))
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(x))
+		c0rt.WriteU64(_c0_bp, 40, 8, uint64(y))
+		_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwDrawAspect, lindex, pvAspect}, Stack: _c0_bp, StackSz: 48}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -3395,25 +3411,25 @@ func TSOnTxUIActivate(self uintptr) { c0rt.ReenterCOMGP1(88, self) }
 
 func TSOnTxUIDeactivate(self uintptr) { c0rt.ReenterCOMGP1(96, self) }
 
-func TSTxGetText(self uintptr, bstr **uint16) uintptr {
+func TSTxGetText(self uintptr, pbstrText **uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(bstr)
-	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(bstr))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pbstrText)
+	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pbstrText))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func TSTxGetVScroll(self uintptr, minV *int32, maxV *int32, posV *int32, pageV *int32, enabled *int32) uintptr {
+func TSTxGetVScroll(self uintptr, plMin *int32, plMax *int32, plPos *int32, plPage *int32, pfEnabled *int32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(minV)
-		_c0_hf.Pins[1] = unsafe.Pointer(maxV)
-		_c0_hf.Pins[2] = unsafe.Pointer(posV)
-		_c0_hf.Pins[3] = unsafe.Pointer(pageV)
-		_c0_hf.Pins[4] = unsafe.Pointer(enabled)
-		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(minV)), uintptr(unsafe.Pointer(maxV)), uintptr(unsafe.Pointer(posV)), uintptr(unsafe.Pointer(pageV)), uintptr(unsafe.Pointer(enabled))}}
+		_c0_hf.Pins[0] = unsafe.Pointer(plMin)
+		_c0_hf.Pins[1] = unsafe.Pointer(plMax)
+		_c0_hf.Pins[2] = unsafe.Pointer(plPos)
+		_c0_hf.Pins[3] = unsafe.Pointer(plPage)
+		_c0_hf.Pins[4] = unsafe.Pointer(pfEnabled)
+		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(plMin)), uintptr(unsafe.Pointer(plMax)), uintptr(unsafe.Pointer(plPos)), uintptr(unsafe.Pointer(plPage)), uintptr(unsafe.Pointer(pfEnabled))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -3421,14 +3437,14 @@ func TSTxGetVScroll(self uintptr, minV *int32, maxV *int32, posV *int32, pageV *
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(minV)
-		_c0_hf.Pins[1] = unsafe.Pointer(maxV)
-		_c0_hf.Pins[2] = unsafe.Pointer(posV)
-		_c0_hf.Pins[3] = unsafe.Pointer(pageV)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pageV))))
-		_c0_hf.Pins[4] = unsafe.Pointer(enabled)
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(enabled))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(minV)), uintptr(unsafe.Pointer(maxV)), uintptr(unsafe.Pointer(posV))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(plMin)
+		_c0_hf.Pins[1] = unsafe.Pointer(plMax)
+		_c0_hf.Pins[2] = unsafe.Pointer(plPos)
+		_c0_hf.Pins[3] = unsafe.Pointer(plPage)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(plPage))))
+		_c0_hf.Pins[4] = unsafe.Pointer(pfEnabled)
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(pfEnabled))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(plMin)), uintptr(unsafe.Pointer(plMax)), uintptr(unsafe.Pointer(plPos))}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -3436,11 +3452,11 @@ func TSTxGetVScroll(self uintptr, minV *int32, maxV *int32, posV *int32, pageV *
 	}
 }
 
-func TSTxSendMessage(self uintptr, msg uintptr, wParam uintptr, lParam uintptr, res *uintptr) uintptr {
+func TSTxSendMessage(self uintptr, msg uintptr, wparam uintptr, lparam uintptr, plresult *uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(res)
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, msg, wParam, lParam, uintptr(unsafe.Pointer(res))}}
+		_c0_hf.Pins[0] = unsafe.Pointer(plresult)
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, msg, wparam, lparam, uintptr(unsafe.Pointer(plresult))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -3448,9 +3464,9 @@ func TSTxSendMessage(self uintptr, msg uintptr, wParam uintptr, lParam uintptr, 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(res)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(res))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, msg, wParam, lParam}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = unsafe.Pointer(plresult)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(plresult))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, msg, wparam, lparam}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -3458,71 +3474,71 @@ func TSTxSendMessage(self uintptr, msg uintptr, wParam uintptr, lParam uintptr, 
 	}
 }
 
-func FileDialogAddText(self uintptr, saveRefusalControl uintptr, a1 *uint16) uintptr {
+func FileDialogAddText(self uintptr, dwIDCtl uintptr, pszText *uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a1)
-	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, saveRefusalControl, uintptr(unsafe.Pointer(a1))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszText)
+	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwIDCtl, uintptr(unsafe.Pointer(pszText))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FileDialogGetFileName(self uintptr, fileName **uint16) uintptr {
+func FileDialogGetFileName(self uintptr, pszName **uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(fileName)
-	_c0_hf.Frame = c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(fileName))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszName)
+	_c0_hf.Frame = c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszName))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FileDialogSetLabel(self uintptr, saveRefusalControl uintptr, a1 *uint16) {
+func FileDialogSetLabel(self uintptr, dwIDCtl uintptr, pszLabel *uint16) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a1)
-	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, saveRefusalControl, uintptr(unsafe.Pointer(a1))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszLabel)
+	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwIDCtl, uintptr(unsafe.Pointer(pszLabel))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func FileDialogSetState(self uintptr, saveRefusalControl uintptr, dialogControlShown uintptr) {
-	c0rt.ReenterCOMGP3(112, self, saveRefusalControl, dialogControlShown)
+func FileDialogSetState(self uintptr, dwIDCtl uintptr, dwState uintptr) {
+	c0rt.ReenterCOMGP3(112, self, dwIDCtl, dwState)
 }
 
-func OleWindowGetWindow(self uintptr, hwnd *uintptr) uintptr {
+func OleWindowGetWindow(self uintptr, phwnd *uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(hwnd)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(hwnd))}}
-	_c0_hf.Exec()
-	_c0_ret := _c0_hf.GR[0]
-	c0rt.Release(_c0_hf)
-	return _c0_ret
-}
-
-func AsyncInfoErrCode(self uintptr, errHR *uint32) {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(errHR)
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(errHR))}}
-	_c0_hf.Exec()
-	c0rt.Release(_c0_hf)
-}
-
-func AttributesSetGUID(self uintptr, mfDevSourceAttrSourceType unsafe.Pointer, mfDevSourceAttrVidCapGUID unsafe.Pointer) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mfDevSourceAttrSourceType
-	_c0_hf.Pins[1] = mfDevSourceAttrVidCapGUID
-	_c0_hf.Frame = c0rt.Frame{Fn: 192, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(mfDevSourceAttrSourceType), uintptr(mfDevSourceAttrVidCapGUID)}}
+	_c0_hf.Pins[0] = unsafe.Pointer(phwnd)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(phwnd))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func BitmapBufPlaneDesc(self uintptr, a0 uintptr, plane unsafe.Pointer) uintptr {
+func AsyncInfoErrCode(self uintptr, errorCode *uint32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = plane
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(plane)}}
+	_c0_hf.Pins[0] = unsafe.Pointer(errorCode)
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(errorCode))}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func AttributesSetGUID(self uintptr, guidKey unsafe.Pointer, guidValue unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = guidKey
+	_c0_hf.Pins[1] = guidValue
+	_c0_hf.Frame = c0rt.Frame{Fn: 192, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidKey), uintptr(guidValue)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func BitmapBufPlaneDesc(self uintptr, index uintptr, value unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, index, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -3541,225 +3557,219 @@ func FrameReaderAddArrived(self uintptr, handler uintptr, token unsafe.Pointer) 
 	return _c0_ret
 }
 
-func FrameReaderRemoveArrived(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(56, self, value) }
+func FrameReaderRemoveArrived(self uintptr, token uintptr) { c0rt.ReenterCOMGP2(56, self, token) }
 
-func FrameReaderStartAsync(self uintptr, op unsafe.Pointer) uintptr {
+func FrameReaderStartAsync(self uintptr, operation unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = op
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(op)}}
+	_c0_hf.Pins[0] = operation
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(operation)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FrameReaderStopAsync(self uintptr, stopOp unsafe.Pointer) uintptr {
+func FrameReaderStopAsync(self uintptr, action unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = stopOp
-	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(stopOp)}}
+	_c0_hf.Pins[0] = action
+	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(action)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FrameReaderTryAcquire(self uintptr, frameRef unsafe.Pointer) uintptr {
+func FrameReaderTryAcquire(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = frameRef
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(frameRef)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FrameRefVideoFrame(self uintptr, videoFrame unsafe.Pointer) uintptr {
+func FrameRefVideoFrame(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = videoFrame
-	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(videoFrame)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FrameSourceInfo(self uintptr, info unsafe.Pointer) uintptr {
+func FrameSourceInfo(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = info
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(info)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FrameSourceInfoKind(self uintptr, kind *int32) uintptr {
+func FrameSourceInfoKind(self uintptr, value *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(kind)
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(kind))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func IterableFirst(self uintptr, iter unsafe.Pointer) uintptr {
+func IterableFirst(self uintptr, first unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iter
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(iter)}}
+	_c0_hf.Pins[0] = first
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(first)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func IteratorCurrent(self uintptr, pair unsafe.Pointer) uintptr {
+func IteratorCurrent(self uintptr, current unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = pair
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pair)}}
+	_c0_hf.Pins[0] = current
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(current)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func IteratorHasCur(self uintptr, has *byte) uintptr {
+func IteratorHasCur(self uintptr, hasCurrent *byte) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(has)
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(has))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(hasCurrent)
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(hasCurrent))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func IteratorMoveNext(self uintptr, moved *byte) uintptr {
+func IteratorMoveNext(self uintptr, hasCurrent *byte) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(moved)
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(moved))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(hasCurrent)
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(hasCurrent))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func KvpValue(self uintptr, src unsafe.Pointer) uintptr {
+func KvpValue(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = src
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(src)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MC5CreateFrameReaderSub(self uintptr, source uintptr, subtype uintptr, op unsafe.Pointer) uintptr {
+func MC5CreateFrameReaderSub(self uintptr, inputSource uintptr, outputSubtype uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = op
-	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, source, subtype, uintptr(op)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, inputSource, outputSubtype, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MC5FrameSources(self uintptr, sources unsafe.Pointer) uintptr {
+func MC5FrameSources(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = sources
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(sources)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MCInit5SetMemoryPref(self uintptr, memoryPreferenceCPU uintptr) {
-	c0rt.ReenterCOMGP2(88, self, memoryPreferenceCPU)
-}
+func MCInit5SetMemoryPref(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(88, self, value) }
 
-func MCInit5SetSharingMode(self uintptr, sharingModeSharedReadOnly uintptr) {
-	c0rt.ReenterCOMGP2(72, self, sharingModeSharedReadOnly)
-}
+func MCInit5SetSharingMode(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(72, self, value) }
 
-func MCInitSetStreamingMode(self uintptr, streamingCaptureModeVideo uintptr) {
-	c0rt.ReenterCOMGP2(80, self, streamingCaptureModeVideo)
-}
+func MCInitSetStreamingMode(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(80, self, value) }
 
-func MCInitWithSettings(self uintptr, settings uintptr, op unsafe.Pointer) uintptr {
+func MCInitWithSettings(self uintptr, mediaCaptureInitializationSettings uintptr, asyncInfo unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = op
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, settings, uintptr(op)}}
+	_c0_hf.Pins[0] = asyncInfo
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, mediaCaptureInitializationSettings, uintptr(asyncInfo)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MemBufByteAccessGet(self uintptr, dataPtr unsafe.Pointer, capacity *uint32) uintptr {
+func MemBufByteAccessGet(self uintptr, value unsafe.Pointer, capacity *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = dataPtr
+	_c0_hf.Pins[0] = value
 	_c0_hf.Pins[1] = unsafe.Pointer(capacity)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(dataPtr), uintptr(unsafe.Pointer(capacity))}}
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value), uintptr(unsafe.Pointer(capacity))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MemBufCreateRef(self uintptr, memRef unsafe.Pointer) uintptr {
+func MemBufCreateRef(self uintptr, reference unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = memRef
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(memRef)}}
+	_c0_hf.Pins[0] = reference
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(reference)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SoftBitmapLockBuffer(self uintptr, bitmapAccessRead uintptr, buf unsafe.Pointer) uintptr {
+func SoftBitmapLockBuffer(self uintptr, mode uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = buf
-	_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, bitmapAccessRead, uintptr(buf)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, mode, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SoftBitmapPixelFormat(self uintptr, format *int32) uintptr {
+func SoftBitmapPixelFormat(self uintptr, value *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(format)
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(format))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SoftBitmapPixelHeight(self uintptr, h *int32) uintptr {
+func SoftBitmapPixelHeight(self uintptr, value *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(h)
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(h))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SoftBitmapPixelWidth(self uintptr, w *int32) uintptr {
+func SoftBitmapPixelWidth(self uintptr, value *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(w)
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(w))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func VideoFrameSoftBitmap(self uintptr, bmp unsafe.Pointer) uintptr {
+func VideoFrameSoftBitmap(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = bmp
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(bmp)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -3770,175 +3780,175 @@ func BlobGetBufferPointer(self uintptr) uintptr { return c0rt.COMGP1(24, self) }
 
 func BlobGetBufferSize(self uintptr) uintptr { return c0rt.COMGP1(32, self) }
 
-func CtxClearRenderTargetView(self uintptr, r uintptr, clear *float32) {
-	c0rt.COMGP3(400, self, r, uintptr(unsafe.Pointer(clear)))
-	runtime.KeepAlive(clear)
+func CtxClearRenderTargetView(self uintptr, pRenderTargetView uintptr, colorRGBA *float32) {
+	c0rt.COMGP3(400, self, pRenderTargetView, uintptr(unsafe.Pointer(colorRGBA)))
+	runtime.KeepAlive(colorRGBA)
 }
 
-func CtxDraw(self uintptr, u0 uintptr, u1 uintptr) { c0rt.COMGP3(104, self, u0, u1) }
-
-func CtxIASetInputLayout(self uintptr, ilPtr uintptr) { c0rt.COMGP2(136, self, ilPtr) }
-
-func CtxIASetPrimitiveTopology(self uintptr, d3dTriangleList uintptr) {
-	c0rt.COMGP2(192, self, d3dTriangleList)
+func CtxDraw(self uintptr, vertexCount uintptr, startVertexLocation uintptr) {
+	c0rt.COMGP3(104, self, vertexCount, startVertexLocation)
 }
 
-func CtxOMSetRenderTargets(self uintptr, numRTVs uintptr, rtv *uintptr, dsvPtr uintptr) {
-	c0rt.COMGP4(264, self, numRTVs, uintptr(unsafe.Pointer(rtv)), dsvPtr)
-	runtime.KeepAlive(rtv)
+func CtxIASetInputLayout(self uintptr, pInputLayout uintptr) { c0rt.COMGP2(136, self, pInputLayout) }
+
+func CtxIASetPrimitiveTopology(self uintptr, topology uintptr) { c0rt.COMGP2(192, self, topology) }
+
+func CtxOMSetRenderTargets(self uintptr, numViews uintptr, ppRenderTargetViews *uintptr, pDepthStencilView uintptr) {
+	c0rt.COMGP4(264, self, numViews, uintptr(unsafe.Pointer(ppRenderTargetViews)), pDepthStencilView)
+	runtime.KeepAlive(ppRenderTargetViews)
 }
 
-func CtxPSSetConstantBuffers(self uintptr, a0 uintptr, a1 uintptr, cb *uintptr) {
-	c0rt.COMGP4(128, self, a0, a1, uintptr(unsafe.Pointer(cb)))
-	runtime.KeepAlive(cb)
+func CtxPSSetConstantBuffers(self uintptr, startSlot uintptr, numBuffers uintptr, ppConstantBuffers *uintptr) {
+	c0rt.COMGP4(128, self, startSlot, numBuffers, uintptr(unsafe.Pointer(ppConstantBuffers)))
+	runtime.KeepAlive(ppConstantBuffers)
 }
 
-func CtxPSSetShader(self uintptr, ps uintptr, a1 uintptr, a2 uintptr) {
-	c0rt.COMGP4(72, self, ps, a1, a2)
+func CtxPSSetShader(self uintptr, pPixelShader uintptr, ppClassInstances uintptr, numClassInstances uintptr) {
+	c0rt.COMGP4(72, self, pPixelShader, ppClassInstances, numClassInstances)
 }
 
-func CtxPSSetShaderResources(self uintptr, register uintptr, maxPSSRV uintptr, none *uintptr) {
-	c0rt.COMGP4(64, self, register, maxPSSRV, uintptr(unsafe.Pointer(none)))
-	runtime.KeepAlive(none)
+func CtxPSSetShaderResources(self uintptr, startSlot uintptr, numViews uintptr, ppShaderResourceViews *uintptr) {
+	c0rt.COMGP4(64, self, startSlot, numViews, uintptr(unsafe.Pointer(ppShaderResourceViews)))
+	runtime.KeepAlive(ppShaderResourceViews)
 }
 
-func CtxRSSetViewports(self uintptr, a0 uintptr, vp unsafe.Pointer) {
-	c0rt.COMGP3(352, self, a0, uintptr(vp))
-	runtime.KeepAlive(vp)
+func CtxRSSetViewports(self uintptr, numViewports uintptr, pViewports unsafe.Pointer) {
+	c0rt.COMGP3(352, self, numViewports, uintptr(pViewports))
+	runtime.KeepAlive(pViewports)
 }
 
-func CtxUpdateSubresource(self uintptr, tex uintptr, mipLevel uintptr, dboxPtr unsafe.Pointer, cbShadow unsafe.Pointer, rowPitch uintptr, sliceBytes uintptr) {
-	c0rt.COMGP7(384, self, tex, mipLevel, uintptr(dboxPtr), uintptr(cbShadow), rowPitch, sliceBytes)
-	runtime.KeepAlive(dboxPtr)
-	runtime.KeepAlive(cbShadow)
+func CtxUpdateSubresource(self uintptr, pDstResource uintptr, dstSubresource uintptr, pDstBox unsafe.Pointer, pSrcData unsafe.Pointer, srcRowPitch uintptr, srcDepthPitch uintptr) {
+	c0rt.COMGP7(384, self, pDstResource, dstSubresource, uintptr(pDstBox), uintptr(pSrcData), srcRowPitch, srcDepthPitch)
+	runtime.KeepAlive(pDstBox)
+	runtime.KeepAlive(pSrcData)
 }
 
-func CtxVSSetShader(self uintptr, vs uintptr, a1 uintptr, a2 uintptr) {
-	c0rt.COMGP4(88, self, vs, a1, a2)
+func CtxVSSetShader(self uintptr, pVertexShader uintptr, ppClassInstances uintptr, numClassInstances uintptr) {
+	c0rt.COMGP4(88, self, pVertexShader, ppClassInstances, numClassInstances)
 }
 
-func D3DCreateBuffer(self uintptr, desc unsafe.Pointer, subPtr unsafe.Pointer, cb unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP4(24, self, uintptr(desc), uintptr(subPtr), uintptr(cb))
-	runtime.KeepAlive(desc)
-	runtime.KeepAlive(subPtr)
-	runtime.KeepAlive(cb)
+func D3DCreateBuffer(self uintptr, pDesc unsafe.Pointer, pInitialData unsafe.Pointer, ppBuffer unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(24, self, uintptr(pDesc), uintptr(pInitialData), uintptr(ppBuffer))
+	runtime.KeepAlive(pDesc)
+	runtime.KeepAlive(pInitialData)
+	runtime.KeepAlive(ppBuffer)
 	return _c0_r
 }
 
-func D3DCreatePixelShader(self uintptr, ps *byte, a1 uintptr, a2 uintptr, ps2 unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP5(120, self, uintptr(unsafe.Pointer(ps)), a1, a2, uintptr(ps2))
-	runtime.KeepAlive(ps)
-	runtime.KeepAlive(ps2)
+func D3DCreatePixelShader(self uintptr, pShaderBytecode *byte, bytecodeLength uintptr, pClassLinkage uintptr, ppPixelShader unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP5(120, self, uintptr(unsafe.Pointer(pShaderBytecode)), bytecodeLength, pClassLinkage, uintptr(ppPixelShader))
+	runtime.KeepAlive(pShaderBytecode)
+	runtime.KeepAlive(ppPixelShader)
 	return _c0_r
 }
 
-func D3DCreateRenderTargetView(self uintptr, tex uintptr, rd unsafe.Pointer, rtv unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP4(72, self, tex, uintptr(rd), uintptr(rtv))
-	runtime.KeepAlive(rd)
-	runtime.KeepAlive(rtv)
+func D3DCreateRenderTargetView(self uintptr, pResource uintptr, pDesc unsafe.Pointer, ppRTView unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(72, self, pResource, uintptr(pDesc), uintptr(ppRTView))
+	runtime.KeepAlive(pDesc)
+	runtime.KeepAlive(ppRTView)
 	return _c0_r
 }
 
-func D3DCreateShaderResourceView(self uintptr, tex uintptr, srv unsafe.Pointer, srv2 unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP4(56, self, tex, uintptr(srv), uintptr(srv2))
-	runtime.KeepAlive(srv)
-	runtime.KeepAlive(srv2)
+func D3DCreateShaderResourceView(self uintptr, pResource uintptr, pDesc unsafe.Pointer, ppSRView unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(56, self, pResource, uintptr(pDesc), uintptr(ppSRView))
+	runtime.KeepAlive(pDesc)
+	runtime.KeepAlive(ppSRView)
 	return _c0_r
 }
 
-func D3DCreateVertexShader(self uintptr, vs *byte, a1 uintptr, a2 uintptr, vs2 unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP5(96, self, uintptr(unsafe.Pointer(vs)), a1, a2, uintptr(vs2))
-	runtime.KeepAlive(vs)
-	runtime.KeepAlive(vs2)
+func D3DCreateVertexShader(self uintptr, pShaderBytecode *byte, bytecodeLength uintptr, pClassLinkage uintptr, ppVertexShader unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP5(96, self, uintptr(unsafe.Pointer(pShaderBytecode)), bytecodeLength, pClassLinkage, uintptr(ppVertexShader))
+	runtime.KeepAlive(pShaderBytecode)
+	runtime.KeepAlive(ppVertexShader)
 	return _c0_r
 }
 
-func D3DGetImmediateContext(self uintptr, ctx unsafe.Pointer) {
-	c0rt.COMGP2(320, self, uintptr(ctx))
-	runtime.KeepAlive(ctx)
+func D3DGetImmediateContext(self uintptr, ppImmediateContext unsafe.Pointer) {
+	c0rt.COMGP2(320, self, uintptr(ppImmediateContext))
+	runtime.KeepAlive(ppImmediateContext)
 }
 
-func DTMAddDataRequested(self uintptr, h uintptr, token unsafe.Pointer) uintptr {
+func DTMAddDataRequested(self uintptr, handler uintptr, token unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = token
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, h, uintptr(token)}}
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, handler, uintptr(token)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DTMInteropGetForWindow(self uintptr, owner uintptr, iidDataTransferManager unsafe.Pointer, manager unsafe.Pointer) uintptr {
+func DTMInteropGetForWindow(self uintptr, appWindow uintptr, riid unsafe.Pointer, dataTransferManager unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidDataTransferManager
-	_c0_hf.Pins[1] = manager
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, owner, uintptr(iidDataTransferManager), uintptr(manager)}}
+	_c0_hf.Pins[0] = riid
+	_c0_hf.Pins[1] = dataTransferManager
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, appWindow, uintptr(riid), uintptr(dataTransferManager)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DTMInteropShowShareUIForWindow(self uintptr, owner uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(32, self, owner)
+func DTMInteropShowShareUIForWindow(self uintptr, appWindow uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(32, self, appWindow)
 }
 
-func DTMRemoveDataRequested(self uintptr, value uint64) { c0rt.ReenterCOMGP2(56, self, uintptr(value)) }
+func DTMRemoveDataRequested(self uintptr, token uint64) { c0rt.ReenterCOMGP2(56, self, uintptr(token)) }
 
-func DataPackage2SetWebLink(self uintptr, uri uintptr) { c0rt.ReenterCOMGP2(56, self, uri) }
+func DataPackage2SetWebLink(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(56, self, value) }
 
-func DataPackageGetProperties(self uintptr, props unsafe.Pointer) uintptr {
+func DataPackageGetProperties(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = props
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(props)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DataPackagePropsPutTitle(self uintptr, ht uintptr) { c0rt.ReenterCOMGP2(56, self, ht) }
+func DataPackagePropsPutTitle(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(56, self, value) }
 
-func DataPackageSetStorageItemsReadOnly(self uintptr, iterable uintptr) {
-	c0rt.ReenterCOMGP2(176, self, iterable)
+func DataPackageSetStorageItemsReadOnly(self uintptr, value uintptr) {
+	c0rt.ReenterCOMGP2(176, self, value)
 }
 
-func DataPackageSetText(self uintptr, ht uintptr) { c0rt.ReenterCOMGP2(128, self, ht) }
+func DataPackageSetText(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(128, self, value) }
 
-func DataRequestGetData(self uintptr, pkg unsafe.Pointer) uintptr {
+func DataRequestGetData(self uintptr, pbData unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = pkg
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pkg)}}
+	_c0_hf.Pins[0] = pbData
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pbData)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DataRequestedGetRequest(self uintptr, request unsafe.Pointer) uintptr {
+func DataRequestedGetRequest(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = request
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(request)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func StorageFileGetFileFromPathAsync(self uintptr, hp uintptr, op unsafe.Pointer) uintptr {
+func StorageFileGetFileFromPathAsync(self uintptr, path uintptr, operation unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = op
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hp, uintptr(op)}}
+	_c0_hf.Pins[0] = operation
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, path, uintptr(operation)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func UriFactoryCreateUri(self uintptr, hu uintptr, uri unsafe.Pointer) uintptr {
+func UriFactoryCreateUri(self uintptr, uri uintptr, instance unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = uri
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hu, uintptr(uri)}}
+	_c0_hf.Pins[0] = instance
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uri, uintptr(instance)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -4000,53 +4010,53 @@ func SlotWordOut(fn uintptr, self uintptr, v uintptr, out unsafe.Pointer) uintpt
 
 func AsyncActionGetResults(self uintptr) uintptr { return c0rt.ReenterCOMGP1(64, self) }
 
-func AsyncGetResults(self uintptr, result unsafe.Pointer) uintptr {
+func AsyncGetResults(self uintptr, results unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = results
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(results)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func AsyncPutCompleted(self uintptr, handler uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(48, self, handler)
+}
+
+func MediaSourceFromStream(self uintptr, stream uintptr, contentType uintptr, result unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = result
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(result)}}
+	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, stream, contentType, uintptr(result)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func AsyncPutCompleted(self uintptr, completed uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(48, self, completed)
-}
-
-func MediaSourceFromStream(self uintptr, ras uintptr, contentType uintptr, source unsafe.Pointer) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = source
-	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ras, contentType, uintptr(source)}}
-	_c0_hf.Exec()
-	_c0_ret := _c0_hf.GR[0]
-	c0rt.Release(_c0_hf)
-	return _c0_ret
-}
-
-func OptionsPutAudioPitch(self uintptr, a0 float64) {
+func OptionsPutAudioPitch(self uintptr, value float64) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(a0)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(value)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(a0)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(value)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func OptionsPutSpeakingRate(self uintptr, a0 float64) {
+func OptionsPutSpeakingRate(self uintptr, value float64) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(a0)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(value)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(a0)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(value)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
@@ -4056,60 +4066,60 @@ func PlayerPause(self uintptr) { c0rt.ReenterCOMGP1(368, self) }
 
 func PlayerPlay(self uintptr) uintptr { return c0rt.ReenterCOMGP1(360, self) }
 
-func PlayerPutAutoPlay(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(56, self, a0) }
+func PlayerPutAutoPlay(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(56, self, value) }
 
-func PlayerSource2PutSource(self uintptr, playable uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(56, self, playable)
+func PlayerSource2PutSource(self uintptr, value uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(56, self, value)
 }
 
-func Synthesizer2Options(self uintptr, options unsafe.Pointer) uintptr {
+func Synthesizer2Options(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = options
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(options)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SynthesizerPutVoice(self uintptr, voice uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(64, self, voice)
+func SynthesizerPutVoice(self uintptr, value uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(64, self, value)
 }
 
-func SynthesizerToStream(self uintptr, text uintptr, op unsafe.Pointer) uintptr {
+func SynthesizerToStream(self uintptr, text uintptr, operation unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = op
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, text, uintptr(op)}}
+	_c0_hf.Pins[0] = operation
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, text, uintptr(operation)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func VoicesAll(self uintptr, all unsafe.Pointer) uintptr {
+func VoicesAll(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = all
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(all)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func VoicesDefault(self uintptr, def unsafe.Pointer) uintptr {
+func VoicesDefault(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = def
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(def)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func AsyncInfoErrorCodeSlot(self uintptr, errHR *int32) uintptr {
+func AsyncInfoErrorCodeSlot(self uintptr, errorCode *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(errHR)
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(errHR))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(errorCode)
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(errorCode))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -4118,172 +4128,172 @@ func AsyncInfoErrorCodeSlot(self uintptr, errHR *int32) uintptr {
 
 func ClosableCloseSlot(self uintptr) { c0rt.ReenterCOMGP1(48, self) }
 
-func CompilationStatusSlot(self uintptr, compStatus *int32) uintptr {
+func CompilationStatusSlot(self uintptr, value *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(compStatus)
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(compStatus))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ContinuousAddCompleted(self uintptr, doneHandler uintptr, doneTok unsafe.Pointer) uintptr {
+func ContinuousAddCompleted(self uintptr, handler uintptr, token unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = doneTok
-	_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, doneHandler, uintptr(doneTok)}}
+	_c0_hf.Pins[0] = token
+	_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, handler, uintptr(token)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ContinuousAddResult(self uintptr, resHandler uintptr, resTok unsafe.Pointer) uintptr {
+func ContinuousAddResult(self uintptr, handler uintptr, token unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = resTok
-	_c0_hf.Frame = c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, resHandler, uintptr(resTok)}}
+	_c0_hf.Pins[0] = token
+	_c0_hf.Frame = c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, handler, uintptr(token)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ContinuousCancelAsync(self uintptr, cancelOp unsafe.Pointer) uintptr {
+func ContinuousCancelAsync(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = cancelOp
-	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(cancelOp)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ContinuousCompletedStatusSlot(self uintptr, s *int32) uintptr {
+func ContinuousCompletedStatusSlot(self uintptr, value *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(s)
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(s))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ContinuousRemoveCompleted(self uintptr, value uint64) {
-	c0rt.ReenterCOMGP2(120, self, uintptr(value))
+func ContinuousRemoveCompleted(self uintptr, token uint64) {
+	c0rt.ReenterCOMGP2(120, self, uintptr(token))
 }
 
-func ContinuousRemoveResult(self uintptr, value uint64) {
-	c0rt.ReenterCOMGP2(136, self, uintptr(value))
+func ContinuousRemoveResult(self uintptr, token uint64) {
+	c0rt.ReenterCOMGP2(136, self, uintptr(token))
 }
 
-func ContinuousResultArgsSlot(self uintptr, result unsafe.Pointer) uintptr {
+func ContinuousResultArgsSlot(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = result
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(result)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ContinuousStartAsync(self uintptr, startOp unsafe.Pointer) uintptr {
+func ContinuousStartAsync(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = startOp
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(startOp)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ContinuousStopAsync(self uintptr, stopOp unsafe.Pointer) uintptr {
+func ContinuousStopAsync(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = stopOp
-	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(stopOp)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func HypothesisArgsHypothesisSlot(self uintptr, hypothesis unsafe.Pointer) uintptr {
+func HypothesisArgsHypothesisSlot(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = hypothesis
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(hypothesis)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func LanguageFactoryCreate(self uintptr, h uintptr, lang unsafe.Pointer) uintptr {
+func LanguageFactoryCreate(self uintptr, language uintptr, recognizer unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = lang
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, h, uintptr(lang)}}
+	_c0_hf.Pins[0] = recognizer
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, language, uintptr(recognizer)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ResultStatusSlot(self uintptr, status *int32) uintptr {
+func ResultStatusSlot(self uintptr, value *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(status)
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(status))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func Speech2AddHypothesis(self uintptr, hyp uintptr, tok unsafe.Pointer) uintptr {
+func Speech2AddHypothesis(self uintptr, handler uintptr, token unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = tok
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hyp, uintptr(tok)}}
+	_c0_hf.Pins[0] = token
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, handler, uintptr(token)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func Speech2ContinuousSession(self uintptr, session unsafe.Pointer) uintptr {
+func Speech2ContinuousSession(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = session
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(session)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func Speech2RemoveHypothesis(self uintptr, value uint64) {
-	c0rt.ReenterCOMGP2(80, self, uintptr(value))
+func Speech2RemoveHypothesis(self uintptr, token uint64) {
+	c0rt.ReenterCOMGP2(80, self, uintptr(token))
 }
 
-func SpeechCompileConstraintsAsync(self uintptr, compileOp unsafe.Pointer) uintptr {
+func SpeechCompileConstraintsAsync(self uintptr, allow unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = compileOp
-	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(compileOp)}}
+	_c0_hf.Pins[0] = allow
+	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(allow)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SpeechFactoryCreate(self uintptr, langObj uintptr, rec unsafe.Pointer) uintptr {
+func SpeechFactoryCreate(self uintptr, language uintptr, recognizer unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = rec
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, langObj, uintptr(rec)}}
+	_c0_hf.Pins[0] = recognizer
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, language, uintptr(recognizer)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SpeechStaticsSupportedTopic(self uintptr, list unsafe.Pointer) uintptr {
+func SpeechStaticsSupportedTopic(self uintptr, languages unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = list
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(list)}}
+	_c0_hf.Pins[0] = languages
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(languages)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -4292,205 +4302,207 @@ func SpeechStaticsSupportedTopic(self uintptr, list unsafe.Pointer) uintptr {
 
 func StartupDisable(self uintptr) uintptr { return c0rt.ReenterCOMGP1(56, self) }
 
-func StartupGetAsync(self uintptr, id uintptr, op unsafe.Pointer) uintptr {
+func StartupGetAsync(self uintptr, taskId uintptr, operation unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = op
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, id, uintptr(op)}}
+	_c0_hf.Pins[0] = operation
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, taskId, uintptr(operation)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func StartupRequestEnable(self uintptr, op unsafe.Pointer) uintptr {
+func StartupRequestEnable(self uintptr, fEnable unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = op
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(op)}}
+	_c0_hf.Pins[0] = fEnable
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(fEnable)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func StartupState(self uintptr, state *int32) uintptr {
+func StartupState(self uintptr, value *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(state)
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(state))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func AppInstanceStaticsGetActivatedEventArgs(self uintptr, args unsafe.Pointer) uintptr {
+func AppInstanceStaticsGetActivatedEventArgs(self uintptr, result unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = args
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(args)}}
+	_c0_hf.Pins[0] = result
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(result)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ActivatedEventArgsKind(self uintptr, kind unsafe.Pointer) uintptr {
+func ActivatedEventArgsKind(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = kind
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(kind)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FileDialogAdvise(self uintptr, events unsafe.Pointer, cookie *uint32) uintptr {
+func FileDialogAdvise(self uintptr, pfde unsafe.Pointer, pdwCookie *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = events
-	_c0_hf.Pins[1] = unsafe.Pointer(cookie)
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(events), uintptr(unsafe.Pointer(cookie))}}
+	_c0_hf.Pins[0] = pfde
+	_c0_hf.Pins[1] = unsafe.Pointer(pdwCookie)
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pfde), uintptr(unsafe.Pointer(pdwCookie))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FileDialogGetFolder(self uintptr, folder unsafe.Pointer) uintptr {
+func FileDialogGetFolder(self uintptr, ppsi unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = folder
-	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(folder)}}
+	_c0_hf.Pins[0] = ppsi
+	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppsi)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FileDialogGetOptions(self uintptr, options *uint32) {
+func FileDialogGetOptions(self uintptr, pfos *uint32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(options)
-	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(options))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pfos)
+	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pfos))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func FileDialogGetResult(self uintptr, item unsafe.Pointer) uintptr {
+func FileDialogGetResult(self uintptr, ppsi unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = item
-	_c0_hf.Frame = c0rt.Frame{Fn: 160, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(item)}}
-	_c0_hf.Exec()
-	_c0_ret := _c0_hf.GR[0]
-	c0rt.Release(_c0_hf)
-	return _c0_ret
-}
-
-func FileDialogGetResults(self uintptr, items unsafe.Pointer) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = items
-	_c0_hf.Frame = c0rt.Frame{Fn: 216, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(items)}}
+	_c0_hf.Pins[0] = ppsi
+	_c0_hf.Frame = c0rt.Frame{Fn: 160, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppsi)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FileDialogSetDefaultExtension(self uintptr, a0 *uint16) {
+func FileDialogGetResults(self uintptr, ppenum unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0))}}
-	_c0_hf.Exec()
-	c0rt.Release(_c0_hf)
-}
-
-func FileDialogSetFileName(self uintptr, empty *uint16) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(empty)
-	_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(empty))}}
+	_c0_hf.Pins[0] = ppenum
+	_c0_hf.Frame = c0rt.Frame{Fn: 216, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppenum)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FileDialogSetFileTypes(self uintptr, a0 uintptr, filter unsafe.Pointer) uintptr {
+func FileDialogSetDefaultExtension(self uintptr, pszDefaultExtension *uint16) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = filter
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(filter)}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszDefaultExtension)
+	_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszDefaultExtension))}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func FileDialogSetFileName(self uintptr, pszName *uint16) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(pszName)
+	_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszName))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FileDialogSetFolder(self uintptr, item uintptr) { c0rt.ReenterCOMGP2(96, self, item) }
-
-func FileDialogSetOkButtonLabel(self uintptr, a0 *uint16) {
+func FileDialogSetFileTypes(self uintptr, cFileTypes uintptr, rgFilterSpec unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0))}}
-	_c0_hf.Exec()
-	c0rt.Release(_c0_hf)
-}
-
-func FileDialogSetOptions(self uintptr, options uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(72, self, options)
-}
-
-func FileDialogSetTitle(self uintptr, a0 *uint16) {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0))}}
-	_c0_hf.Exec()
-	c0rt.Release(_c0_hf)
-}
-
-func FileDialogShow(self uintptr, a0 uintptr) uintptr { return c0rt.ReenterCOMGP2(24, self, a0) }
-
-func FileDialogUnadvise(self uintptr, cookie uintptr) { c0rt.ReenterCOMGP2(64, self, cookie) }
-
-func FileOperationDeleteItem(self uintptr, item uintptr, sink unsafe.Pointer) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = sink
-	_c0_hf.Frame = c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, item, uintptr(sink)}}
+	_c0_hf.Pins[0] = rgFilterSpec
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, cFileTypes, uintptr(rgFilterSpec)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FileOperationGetAnyOperationsAborted(self uintptr, aborted *int32) {
+func FileDialogSetFolder(self uintptr, psi uintptr) { c0rt.ReenterCOMGP2(96, self, psi) }
+
+func FileDialogSetOkButtonLabel(self uintptr, pszText *uint16) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(aborted)
-	_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(aborted))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszText)
+	_c0_hf.Frame = c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszText))}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func FileDialogSetOptions(self uintptr, fos uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(72, self, fos)
+}
+
+func FileDialogSetTitle(self uintptr, pszTitle *uint16) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(pszTitle)
+	_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszTitle))}}
+	_c0_hf.Exec()
+	c0rt.Release(_c0_hf)
+}
+
+func FileDialogShow(self uintptr, hwndOwner uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(24, self, hwndOwner)
+}
+
+func FileDialogUnadvise(self uintptr, dwCookie uintptr) { c0rt.ReenterCOMGP2(64, self, dwCookie) }
+
+func FileOperationDeleteItem(self uintptr, psiItem uintptr, pfopsItem unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = pfopsItem
+	_c0_hf.Frame = c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, psiItem, uintptr(pfopsItem)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func FileOperationGetAnyOperationsAborted(self uintptr, pfAnyOperationsAborted *int32) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(pfAnyOperationsAborted)
+	_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pfAnyOperationsAborted))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
 func FileOperationPerformOperations(self uintptr) uintptr { return c0rt.ReenterCOMGP1(168, self) }
 
-func FileOperationSetOperationFlags(self uintptr, a0 uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(40, self, a0)
+func FileOperationSetOperationFlags(self uintptr, dwOperationFlags uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(40, self, dwOperationFlags)
 }
 
-func ItemArrayGetCount(self uintptr, n *uint32) {
+func ItemArrayGetCount(self uintptr, pdwNumItems *uint32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(n)
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(n))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pdwNumItems)
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pdwNumItems))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func ItemArrayGetItemAt(self uintptr, i uintptr, item unsafe.Pointer) uintptr {
+func ItemArrayGetItemAt(self uintptr, dwIndex uintptr, ppsi unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = item
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, i, uintptr(item)}}
+	_c0_hf.Pins[0] = ppsi
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwIndex, uintptr(ppsi)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ShellItemGetName(self uintptr, sigdnFileSysPath uintptr, name **uint16) uintptr {
+func ShellItemGetName(self uintptr, sigdnName uintptr, ppszName **uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(name)
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, sigdnFileSysPath, uintptr(unsafe.Pointer(name))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(ppszName)
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, sigdnName, uintptr(unsafe.Pointer(ppszName))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -4507,42 +4519,42 @@ func FamilyGetFamilyNames(self uintptr, names unsafe.Pointer) uintptr {
 
 func Font1IsMonospacedFont(self uintptr) uintptr { return c0rt.COMGP1(136, self) }
 
-func LocalizedStringsFindLocaleName(self uintptr, enUS *uint16, idx *uint32, exists *int32) uintptr {
-	_c0_r := c0rt.COMGP4(32, self, uintptr(unsafe.Pointer(enUS)), uintptr(unsafe.Pointer(idx)), uintptr(unsafe.Pointer(exists)))
-	runtime.KeepAlive(enUS)
-	runtime.KeepAlive(idx)
+func LocalizedStringsFindLocaleName(self uintptr, localeName *uint16, index *uint32, exists *int32) uintptr {
+	_c0_r := c0rt.COMGP4(32, self, uintptr(unsafe.Pointer(localeName)), uintptr(unsafe.Pointer(index)), uintptr(unsafe.Pointer(exists)))
+	runtime.KeepAlive(localeName)
+	runtime.KeepAlive(index)
 	runtime.KeepAlive(exists)
 	return _c0_r
 }
 
 func LocalizedStringsGetCount(self uintptr) uintptr { return c0rt.COMGP1(24, self) }
 
-func LocalizedStringsGetString(self uintptr, idx uintptr, buf *uint16, a2 uintptr) uintptr {
-	_c0_r := c0rt.COMGP4(64, self, idx, uintptr(unsafe.Pointer(buf)), a2)
-	runtime.KeepAlive(buf)
+func LocalizedStringsGetString(self uintptr, index uintptr, stringBuffer *uint16, size uintptr) uintptr {
+	_c0_r := c0rt.COMGP4(64, self, index, uintptr(unsafe.Pointer(stringBuffer)), size)
+	runtime.KeepAlive(stringBuffer)
 	return _c0_r
 }
 
-func LocalizedStringsGetStringLength(self uintptr, idx uintptr, length *uint32) uintptr {
-	_c0_r := c0rt.COMGP3(56, self, idx, uintptr(unsafe.Pointer(length)))
+func LocalizedStringsGetStringLength(self uintptr, index uintptr, length *uint32) uintptr {
+	_c0_r := c0rt.COMGP3(56, self, index, uintptr(unsafe.Pointer(length)))
 	runtime.KeepAlive(length)
 	return _c0_r
 }
 
-func PersistFileLoad(self uintptr, file *uint16, stgmReadWrite uintptr) uintptr {
+func PersistFileLoad(self uintptr, pszFileName *uint16, dwMode uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(file)
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(file)), stgmReadWrite}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszFileName)
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszFileName)), dwMode}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func PersistFileSave(self uintptr, file *uint16, a1 uintptr) uintptr {
+func PersistFileSave(self uintptr, pszFileName *uint16, fRemember uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(file)
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(file)), a1}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszFileName)
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pszFileName)), fRemember}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -4551,64 +4563,64 @@ func PersistFileSave(self uintptr, file *uint16, a1 uintptr) uintptr {
 
 func PropertyStoreCommit(self uintptr) uintptr { return c0rt.ReenterCOMGP1(56, self) }
 
-func PropertyStoreSetValue(self uintptr, pkeyAppUserModelID unsafe.Pointer, appIDVariant unsafe.Pointer) uintptr {
+func PropertyStoreSetValue(self uintptr, key unsafe.Pointer, propvar unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = pkeyAppUserModelID
-	_c0_hf.Pins[1] = appIDVariant
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pkeyAppUserModelID), uintptr(appIDVariant)}}
+	_c0_hf.Pins[0] = key
+	_c0_hf.Pins[1] = propvar
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(key), uintptr(propvar)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CategoryMgrGetGUID(self uintptr, atom uintptr, g unsafe.Pointer) uintptr {
+func CategoryMgrGetGUID(self uintptr, guidatom uintptr, pguid unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = g
-	_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, atom, uintptr(g)}}
+	_c0_hf.Pins[0] = pguid
+	_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, guidatom, uintptr(pguid)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CompositionViewGetRange(self uintptr, rng unsafe.Pointer) uintptr {
+func CompositionViewGetRange(self uintptr, ppRange unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = rng
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(rng)}}
+	_c0_hf.Pins[0] = ppRange
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppRange)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ContextEnumCompositions(self uintptr, enum unsafe.Pointer) uintptr {
+func ContextEnumCompositions(self uintptr, ppEnum unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = enum
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(enum)}}
+	_c0_hf.Pins[0] = ppEnum
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppEnum)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ContextGetProperty(self uintptr, guidPropAttribute unsafe.Pointer, prop unsafe.Pointer) uintptr {
+func ContextGetProperty(self uintptr, guidProp unsafe.Pointer, ppProp unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = guidPropAttribute
-	_c0_hf.Pins[1] = prop
-	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidPropAttribute), uintptr(prop)}}
+	_c0_hf.Pins[0] = guidProp
+	_c0_hf.Pins[1] = ppProp
+	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidProp), uintptr(ppProp)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ContextGetSelection(self uintptr, ec uintptr, tfDefaultSelection uintptr, a2 uintptr, sel unsafe.Pointer, fetched *uint32) uintptr {
+func ContextGetSelection(self uintptr, ec uintptr, ulIndex uintptr, ulCount uintptr, pSelection unsafe.Pointer, pcFetched *uint32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = sel
-		_c0_hf.Pins[1] = unsafe.Pointer(fetched)
-		_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, tfDefaultSelection, a2, uintptr(sel), uintptr(unsafe.Pointer(fetched))}}
+		_c0_hf.Pins[0] = pSelection
+		_c0_hf.Pins[1] = unsafe.Pointer(pcFetched)
+		_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, ulIndex, ulCount, uintptr(pSelection), uintptr(unsafe.Pointer(pcFetched))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4616,11 +4628,11 @@ func ContextGetSelection(self uintptr, ec uintptr, tfDefaultSelection uintptr, a
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = sel
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(sel)))
-		_c0_hf.Pins[1] = unsafe.Pointer(fetched)
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(fetched))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, tfDefaultSelection, a2}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = pSelection
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(pSelection)))
+		_c0_hf.Pins[1] = unsafe.Pointer(pcFetched)
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(pcFetched))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, ulIndex, ulCount}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4628,87 +4640,89 @@ func ContextGetSelection(self uintptr, ec uintptr, tfDefaultSelection uintptr, a
 	}
 }
 
-func ContextTerminateComposition(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(56, self, a0) }
+func ContextTerminateComposition(self uintptr, pComposition uintptr) {
+	c0rt.ReenterCOMGP2(56, self, pComposition)
+}
 
-func DisplayAttributeInfoGetAttrInf(self uintptr, da unsafe.Pointer) uintptr {
+func DisplayAttributeInfoGetAttrInf(self uintptr, pda unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = da
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(da)}}
+	_c0_hf.Pins[0] = pda
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pda)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DisplayAttributeMgrGetInfo(self uintptr, g unsafe.Pointer, info unsafe.Pointer, a2 uintptr) uintptr {
+func DisplayAttributeMgrGetInfo(self uintptr, guid unsafe.Pointer, ppInfo unsafe.Pointer, pclsidOwner uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = g
-	_c0_hf.Pins[1] = info
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(g), uintptr(info), a2}}
+	_c0_hf.Pins[0] = guid
+	_c0_hf.Pins[1] = ppInfo
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guid), uintptr(ppInfo), pclsidOwner}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DocumentMgrGetTop(self uintptr, context unsafe.Pointer) uintptr {
+func DocumentMgrGetTop(self uintptr, ppic unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = context
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(context)}}
+	_c0_hf.Pins[0] = ppic
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppic)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func EnumNext(self uintptr, a0 uintptr, rng unsafe.Pointer, fetched *uint32) uintptr {
+func EnumNext(self uintptr, ulCount uintptr, ppRange unsafe.Pointer, pcFetched *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = rng
-	_c0_hf.Pins[1] = unsafe.Pointer(fetched)
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(rng), uintptr(unsafe.Pointer(fetched))}}
+	_c0_hf.Pins[0] = ppRange
+	_c0_hf.Pins[1] = unsafe.Pointer(pcFetched)
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ulCount, uintptr(ppRange), uintptr(unsafe.Pointer(pcFetched))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func PropertyEnumRanges(self uintptr, ec uintptr, ranges unsafe.Pointer, composition uintptr) uintptr {
+func PropertyEnumRanges(self uintptr, ec uintptr, ppEnum unsafe.Pointer, pTargetRange uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = ranges
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, uintptr(ranges), composition}}
+	_c0_hf.Pins[0] = ppEnum
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, uintptr(ppEnum), pTargetRange}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func PropertyGetValue(self uintptr, ec uintptr, rng uintptr, v unsafe.Pointer) uintptr {
+func PropertyGetValue(self uintptr, ec uintptr, pRange uintptr, pvarValue unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = v
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, rng, uintptr(v)}}
+	_c0_hf.Pins[0] = pvarValue
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, pRange, uintptr(pvarValue)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func RangeACPGetExtent(self uintptr, s *int32, n *int32) uintptr {
+func RangeACPGetExtent(self uintptr, pacpAnchor *int32, pcch *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(s)
-	_c0_hf.Pins[1] = unsafe.Pointer(n)
-	_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(s)), uintptr(unsafe.Pointer(n))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pacpAnchor)
+	_c0_hf.Pins[1] = unsafe.Pointer(pcch)
+	_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pacpAnchor)), uintptr(unsafe.Pointer(pcch))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func RangeGetText(self uintptr, ec uintptr, a1 uintptr, buf *uint16, a3 uintptr, got *uint32) uintptr {
+func RangeGetText(self uintptr, ec uintptr, dwFlags uintptr, pchText *uint16, cchMax uintptr, pcch *uint32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(buf)
-		_c0_hf.Pins[1] = unsafe.Pointer(got)
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, a1, uintptr(unsafe.Pointer(buf)), a3, uintptr(unsafe.Pointer(got))}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pchText)
+		_c0_hf.Pins[1] = unsafe.Pointer(pcch)
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, dwFlags, uintptr(unsafe.Pointer(pchText)), cchMax, uintptr(unsafe.Pointer(pcch))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4716,11 +4730,11 @@ func RangeGetText(self uintptr, ec uintptr, a1 uintptr, buf *uint16, a3 uintptr,
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(buf)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a3))
-		_c0_hf.Pins[1] = unsafe.Pointer(got)
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(got))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, a1, uintptr(unsafe.Pointer(buf))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(pchText)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(cchMax))
+		_c0_hf.Pins[1] = unsafe.Pointer(pcch)
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(pcch))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, dwFlags, uintptr(unsafe.Pointer(pchText))}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4728,60 +4742,60 @@ func RangeGetText(self uintptr, ec uintptr, a1 uintptr, buf *uint16, a3 uintptr,
 	}
 }
 
-func SourceAdviseSink(self uintptr, iidTfTextEditSink unsafe.Pointer, s unsafe.Pointer, cookie *uint32) uintptr {
+func SourceAdviseSink(self uintptr, riid unsafe.Pointer, punk unsafe.Pointer, pdwCookie *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidTfTextEditSink
-	_c0_hf.Pins[1] = s
-	_c0_hf.Pins[2] = unsafe.Pointer(cookie)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(iidTfTextEditSink), uintptr(s), uintptr(unsafe.Pointer(cookie))}}
+	_c0_hf.Pins[0] = riid
+	_c0_hf.Pins[1] = punk
+	_c0_hf.Pins[2] = unsafe.Pointer(pdwCookie)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(riid), uintptr(punk), uintptr(unsafe.Pointer(pdwCookie))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SourceUnadviseSink(self uintptr, cookie uintptr) { c0rt.ReenterCOMGP2(32, self, cookie) }
+func SourceUnadviseSink(self uintptr, dwCookie uintptr) { c0rt.ReenterCOMGP2(32, self, dwCookie) }
 
-func ThreadMgrGetFocus(self uintptr, docMgr unsafe.Pointer) uintptr {
+func ThreadMgrGetFocus(self uintptr, ppdimFocus unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = docMgr
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(docMgr)}}
+	_c0_hf.Pins[0] = ppdimFocus
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppdimFocus)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CompositionEndComposition(self uintptr, ec uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(48, self, ec)
+func CompositionEndComposition(self uintptr, ecWrite uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(48, self, ecWrite)
 }
 
-func CompositionGetRange(self uintptr, rng unsafe.Pointer) uintptr {
+func CompositionGetRange(self uintptr, ppRange unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = rng
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(rng)}}
+	_c0_hf.Pins[0] = ppRange
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppRange)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ContextGetActiveView(self uintptr, view unsafe.Pointer) uintptr {
+func ContextGetActiveView(self uintptr, ppView unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = view
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(view)}}
+	_c0_hf.Pins[0] = ppView
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppView)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ContextRequestEditSession(self uintptr, client uintptr, session unsafe.Pointer, tfESSyncReadWrite uintptr, hrSession *uintptr) uintptr {
+func ContextRequestEditSession(self uintptr, tid uintptr, pes unsafe.Pointer, dwFlags uintptr, phrSession *uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = session
-		_c0_hf.Pins[1] = unsafe.Pointer(hrSession)
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, client, uintptr(session), tfESSyncReadWrite, uintptr(unsafe.Pointer(hrSession))}}
+		_c0_hf.Pins[0] = pes
+		_c0_hf.Pins[1] = unsafe.Pointer(phrSession)
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, tid, uintptr(pes), dwFlags, uintptr(unsafe.Pointer(phrSession))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4789,10 +4803,10 @@ func ContextRequestEditSession(self uintptr, client uintptr, session unsafe.Poin
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = session
-		_c0_hf.Pins[1] = unsafe.Pointer(hrSession)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(hrSession))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, client, uintptr(session), tfESSyncReadWrite}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = pes
+		_c0_hf.Pins[1] = unsafe.Pointer(phrSession)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(phrSession))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, tid, uintptr(pes), dwFlags}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4800,12 +4814,12 @@ func ContextRequestEditSession(self uintptr, client uintptr, session unsafe.Poin
 	}
 }
 
-func ContextStartComposition(self uintptr, ec uintptr, rng uintptr, sink unsafe.Pointer, composition unsafe.Pointer) uintptr {
+func ContextStartComposition(self uintptr, ecWrite uintptr, pCompositionRange uintptr, pSink unsafe.Pointer, ppComposition unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = sink
-		_c0_hf.Pins[1] = composition
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, rng, uintptr(sink), uintptr(composition)}}
+		_c0_hf.Pins[0] = pSink
+		_c0_hf.Pins[1] = ppComposition
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ecWrite, pCompositionRange, uintptr(pSink), uintptr(ppComposition)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4813,10 +4827,10 @@ func ContextStartComposition(self uintptr, ec uintptr, rng uintptr, sink unsafe.
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = sink
-		_c0_hf.Pins[1] = composition
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(composition)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, rng, uintptr(sink)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = pSink
+		_c0_hf.Pins[1] = ppComposition
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(ppComposition)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ecWrite, pCompositionRange, uintptr(pSink)}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4824,12 +4838,12 @@ func ContextStartComposition(self uintptr, ec uintptr, rng uintptr, sink unsafe.
 	}
 }
 
-func ContextViewGetTextExt(self uintptr, ec uintptr, rng uintptr, r unsafe.Pointer, clipped *int32) uintptr {
+func ContextViewGetTextExt(self uintptr, ec uintptr, pRange uintptr, prc unsafe.Pointer, pfClipped *int32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = r
-		_c0_hf.Pins[1] = unsafe.Pointer(clipped)
-		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, rng, uintptr(r), uintptr(unsafe.Pointer(clipped))}}
+		_c0_hf.Pins[0] = prc
+		_c0_hf.Pins[1] = unsafe.Pointer(pfClipped)
+		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, pRange, uintptr(prc), uintptr(unsafe.Pointer(pfClipped))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4837,10 +4851,10 @@ func ContextViewGetTextExt(self uintptr, ec uintptr, rng uintptr, r unsafe.Point
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = r
-		_c0_hf.Pins[1] = unsafe.Pointer(clipped)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(clipped))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, rng, uintptr(r)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = prc
+		_c0_hf.Pins[1] = unsafe.Pointer(pfClipped)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pfClipped))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, pRange, uintptr(prc)}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4848,11 +4862,11 @@ func ContextViewGetTextExt(self uintptr, ec uintptr, rng uintptr, r unsafe.Point
 	}
 }
 
-func RangeSetText(self uintptr, ec uintptr, a1 uintptr, units *uint16, a3 uintptr) uintptr {
+func RangeSetText(self uintptr, ec uintptr, dwFlags uintptr, pchText *uint16, cch uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(units)
-		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, a1, uintptr(unsafe.Pointer(units)), a3}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pchText)
+		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, dwFlags, uintptr(unsafe.Pointer(pchText)), cch}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4860,9 +4874,9 @@ func RangeSetText(self uintptr, ec uintptr, a1 uintptr, units *uint16, a3 uintpt
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(units)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a3))
-		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, a1, uintptr(unsafe.Pointer(units))}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = unsafe.Pointer(pchText)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(cch))
+		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, ec, dwFlags, uintptr(unsafe.Pointer(pchText))}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4870,10 +4884,10 @@ func RangeSetText(self uintptr, ec uintptr, a1 uintptr, units *uint16, a3 uintpt
 	}
 }
 
-func ThreadMgrActivate(self uintptr, client *uint32) uintptr {
+func ThreadMgrActivate(self uintptr, ptid *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(client)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(client))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(ptid)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(ptid))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -4882,11 +4896,11 @@ func ThreadMgrActivate(self uintptr, client *uint32) uintptr {
 
 func ThreadMgrDeactivate(self uintptr) { c0rt.ReenterCOMGP1(32, self) }
 
-func UIAAddNotificationEventHandler(self uintptr, root uintptr, treeScopeSubtree uintptr, a2 uintptr, handler unsafe.Pointer) uintptr {
+func UIAAddNotificationEventHandler(self uintptr, element uintptr, scope uintptr, cacheRequest uintptr, handler unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
 		_c0_hf.Pins[0] = handler
-		_c0_hf.Frame = c0rt.Frame{Fn: 544, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, root, treeScopeSubtree, a2, uintptr(handler)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 544, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, element, scope, cacheRequest, uintptr(handler)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4896,7 +4910,7 @@ func UIAAddNotificationEventHandler(self uintptr, root uintptr, treeScopeSubtree
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
 		_c0_hf.Pins[0] = handler
 		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(handler)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 544, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, root, treeScopeSubtree, a2}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Frame = c0rt.Frame{Fn: 544, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, element, scope, cacheRequest}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4904,12 +4918,12 @@ func UIAAddNotificationEventHandler(self uintptr, root uintptr, treeScopeSubtree
 	}
 }
 
-func UIAAddPropertyChangedEventHandlerNativeArr(self uintptr, root uintptr, treeScopeSubtree uintptr, a2 uintptr, handler unsafe.Pointer, properties *int32, a5 uintptr) uintptr {
+func UIAAddPropertyChangedEventHandlerNativeArr(self uintptr, element uintptr, scope uintptr, cacheRequest uintptr, handler unsafe.Pointer, propertyArray *int32, propertyCount uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
 		_c0_hf.Pins[0] = handler
-		_c0_hf.Pins[1] = unsafe.Pointer(properties)
-		_c0_hf.Frame = c0rt.Frame{Fn: 272, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, root, treeScopeSubtree, a2, uintptr(handler), uintptr(unsafe.Pointer(properties)), a5}}
+		_c0_hf.Pins[1] = unsafe.Pointer(propertyArray)
+		_c0_hf.Frame = c0rt.Frame{Fn: 272, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, element, scope, cacheRequest, uintptr(handler), uintptr(unsafe.Pointer(propertyArray)), propertyCount}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4919,10 +4933,10 @@ func UIAAddPropertyChangedEventHandlerNativeArr(self uintptr, root uintptr, tree
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
 		_c0_hf.Pins[0] = handler
 		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(handler)))
-		_c0_hf.Pins[1] = unsafe.Pointer(properties)
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(properties))))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a5))
-		_c0_hf.Frame = c0rt.Frame{Fn: 272, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, root, treeScopeSubtree, a2}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Pins[1] = unsafe.Pointer(propertyArray)
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(propertyArray))))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(propertyCount))
+		_c0_hf.Frame = c0rt.Frame{Fn: 272, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, element, scope, cacheRequest}, Stack: _c0_bp, StackSz: 24}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -4930,40 +4944,40 @@ func UIAAddPropertyChangedEventHandlerNativeArr(self uintptr, root uintptr, tree
 	}
 }
 
-func UIACreateTrueCondition(self uintptr, condition unsafe.Pointer) uintptr {
+func UIACreateTrueCondition(self uintptr, newCondition unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = condition
-	_c0_hf.Frame = c0rt.Frame{Fn: 168, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(condition)}}
+	_c0_hf.Pins[0] = newCondition
+	_c0_hf.Frame = c0rt.Frame{Fn: 168, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(newCondition)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func UIAElementFindAll(self uintptr, treeScopeDescendants uintptr, condition uintptr, all unsafe.Pointer) uintptr {
+func UIAElementFindAll(self uintptr, scope uintptr, condition uintptr, found unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = all
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, treeScopeDescendants, condition, uintptr(all)}}
+	_c0_hf.Pins[0] = found
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, scope, condition, uintptr(found)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func UIAElementFromHandle(self uintptr, hwnd uintptr, root unsafe.Pointer) uintptr {
+func UIAElementFromHandle(self uintptr, hwnd uintptr, element unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = element
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, uintptr(element)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func UIAGetRootElement(self uintptr, root unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = root
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, uintptr(root)}}
-	_c0_hf.Exec()
-	_c0_ret := _c0_hf.GR[0]
-	c0rt.Release(_c0_hf)
-	return _c0_ret
-}
-
-func UIAGetRootElement(self uintptr, target unsafe.Pointer) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = target
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(target)}}
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(root)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -4972,38 +4986,38 @@ func UIAGetRootElement(self uintptr, target unsafe.Pointer) uintptr {
 
 func UIARemoveAllEventHandlers(self uintptr) { c0rt.ReenterCOMGP1(328, self) }
 
-func DragSourceInitBitmap(self uintptr, sdi unsafe.Pointer, dataObj unsafe.Pointer) uintptr {
+func DragSourceInitBitmap(self uintptr, pshdi unsafe.Pointer, pDataObject unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = sdi
-	_c0_hf.Pins[1] = dataObj
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(sdi), uintptr(dataObj)}}
+	_c0_hf.Pins[0] = pshdi
+	_c0_hf.Pins[1] = pDataObject
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(pshdi), uintptr(pDataObject)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DropTargetHelperDrop(self uintptr, data uintptr, screenAt unsafe.Pointer, eff uintptr) {
+func DropTargetHelperDrop(self uintptr, pDataObject uintptr, ppt unsafe.Pointer, dwEffect uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = screenAt
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, data, uintptr(screenAt), eff}}
+	_c0_hf.Pins[0] = ppt
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDataObject, uintptr(ppt), dwEffect}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func DropTargetHelperEnter(self uintptr, hwnd uintptr, data uintptr, screenAt unsafe.Pointer, eff uintptr) {
+func DropTargetHelperEnter(self uintptr, hwndTarget uintptr, pDataObject uintptr, ppt unsafe.Pointer, dwEffect uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = screenAt
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, data, uintptr(screenAt), eff}}
+		_c0_hf.Pins[0] = ppt
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwndTarget, pDataObject, uintptr(ppt), dwEffect}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = screenAt
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(eff))
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, data, uintptr(screenAt)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = ppt
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(dwEffect))
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwndTarget, pDataObject, uintptr(ppt)}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
@@ -5011,44 +5025,44 @@ func DropTargetHelperEnter(self uintptr, hwnd uintptr, data uintptr, screenAt un
 
 func DropTargetHelperLeave(self uintptr) { c0rt.ReenterCOMGP1(32, self) }
 
-func DropTargetHelperOver(self uintptr, screenAt unsafe.Pointer, eff uintptr) {
+func DropTargetHelperOver(self uintptr, ppt unsafe.Pointer, dwEffect uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = screenAt
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(screenAt), eff}}
+	_c0_hf.Pins[0] = ppt
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppt), dwEffect}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func AttributesSetUINT32(self uintptr, mfMediaEngineOutputFormat unsafe.Pointer, dxgiFormatBGRA uintptr) {
+func AttributesSetUINT32(self uintptr, guidKey unsafe.Pointer, unValue uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mfMediaEngineOutputFormat
-	_c0_hf.Frame = c0rt.Frame{Fn: 168, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(mfMediaEngineOutputFormat), dxgiFormatBGRA}}
+	_c0_hf.Pins[0] = guidKey
+	_c0_hf.Frame = c0rt.Frame{Fn: 168, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidKey), unValue}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func AttributesSetUnknown(self uintptr, mfMediaEngineCallback unsafe.Pointer, notify uintptr) uintptr {
+func AttributesSetUnknown(self uintptr, guidKey unsafe.Pointer, pUnknown uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mfMediaEngineCallback
-	_c0_hf.Frame = c0rt.Frame{Fn: 216, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(mfMediaEngineCallback), notify}}
-	_c0_hf.Exec()
-	_c0_ret := _c0_hf.GR[0]
-	c0rt.Release(_c0_hf)
-	return _c0_ret
-}
-
-func FactoryCreateInstance(self uintptr, flags uintptr, attributes uintptr, engine unsafe.Pointer) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = engine
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, flags, attributes, uintptr(engine)}}
+	_c0_hf.Pins[0] = guidKey
+	_c0_hf.Frame = c0rt.Frame{Fn: 216, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidKey), pUnknown}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ManagerResetDevice(self uintptr, d3d uintptr, mfManagerToken uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(56, self, d3d, mfManagerToken)
+func FactoryCreateInstance(self uintptr, dwFlags uintptr, pAttr uintptr, ppPlayer unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = ppPlayer
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwFlags, pAttr, uintptr(ppPlayer)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func ManagerResetDevice(self uintptr, pUnkDevice uintptr, resetToken uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(56, self, pUnkDevice, resetToken)
 }
 
 func MeGetCurrentTime(self uintptr) float64 {
@@ -5069,11 +5083,11 @@ func MeGetDuration(self uintptr) float64 {
 	return _c0_ret
 }
 
-func MeGetNativeVideoSize(self uintptr, w *uint32, h *uint32) {
+func MeGetNativeVideoSize(self uintptr, cx *uint32, cy *uint32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(w)
-	_c0_hf.Pins[1] = unsafe.Pointer(h)
-	_c0_hf.Frame = c0rt.Frame{Fn: 320, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(w)), uintptr(unsafe.Pointer(h))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(cx)
+	_c0_hf.Pins[1] = unsafe.Pointer(cy)
+	_c0_hf.Frame = c0rt.Frame{Fn: 320, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(cx)), uintptr(unsafe.Pointer(cy))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
@@ -5082,10 +5096,10 @@ func MeIsEnded(self uintptr) uintptr { return c0rt.ReenterCOMGP1(216, self) }
 
 func MeIsPaused(self uintptr) uintptr { return c0rt.ReenterCOMGP1(160, self) }
 
-func MeOnVideoStreamTick(self uintptr, pts *int64) uintptr {
+func MeOnVideoStreamTick(self uintptr, pPts *int64) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(pts)
-	_c0_hf.Frame = c0rt.Frame{Fn: 352, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pts))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pPts)
+	_c0_hf.Frame = c0rt.Frame{Fn: 352, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pPts))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -5094,16 +5108,16 @@ func MeOnVideoStreamTick(self uintptr, pts *int64) uintptr {
 
 func MePause(self uintptr) uintptr { return c0rt.ReenterCOMGP1(264, self) }
 
-func MeSetSource(self uintptr, bstr uintptr) uintptr { return c0rt.ReenterCOMGP2(48, self, bstr) }
+func MeSetSource(self uintptr, pUrl uintptr) uintptr { return c0rt.ReenterCOMGP2(48, self, pUrl) }
 
 func MeShutdown(self uintptr) { c0rt.ReenterCOMGP1(336, self) }
 
-func MeTransferVideoFrame(self uintptr, texture uintptr, a1 uintptr, r unsafe.Pointer, black *uint32) uintptr {
+func MeTransferVideoFrame(self uintptr, pDstSurf uintptr, pSrc uintptr, pDst unsafe.Pointer, pBorderClr *uint32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = r
-		_c0_hf.Pins[1] = unsafe.Pointer(black)
-		_c0_hf.Frame = c0rt.Frame{Fn: 344, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, texture, a1, uintptr(r), uintptr(unsafe.Pointer(black))}}
+		_c0_hf.Pins[0] = pDst
+		_c0_hf.Pins[1] = unsafe.Pointer(pBorderClr)
+		_c0_hf.Frame = c0rt.Frame{Fn: 344, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDstSurf, pSrc, uintptr(pDst), uintptr(unsafe.Pointer(pBorderClr))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -5111,10 +5125,10 @@ func MeTransferVideoFrame(self uintptr, texture uintptr, a1 uintptr, r unsafe.Po
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = r
-		_c0_hf.Pins[1] = unsafe.Pointer(black)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(black))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 344, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, texture, a1, uintptr(r)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = pDst
+		_c0_hf.Pins[1] = unsafe.Pointer(pBorderClr)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pBorderClr))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 344, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pDstSurf, pSrc, uintptr(pDst)}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -5122,11 +5136,11 @@ func MeTransferVideoFrame(self uintptr, texture uintptr, a1 uintptr, r unsafe.Po
 	}
 }
 
-func D3DCreateTexture2D(self uintptr, desc unsafe.Pointer, data unsafe.Pointer, tex unsafe.Pointer) uintptr {
-	_c0_r := c0rt.COMGP4(40, self, uintptr(desc), uintptr(data), uintptr(tex))
-	runtime.KeepAlive(desc)
-	runtime.KeepAlive(data)
-	runtime.KeepAlive(tex)
+func D3DCreateTexture2D(self uintptr, pDesc unsafe.Pointer, pInitialData unsafe.Pointer, ppTexture2D unsafe.Pointer) uintptr {
+	_c0_r := c0rt.COMGP4(40, self, uintptr(pDesc), uintptr(pInitialData), uintptr(ppTexture2D))
+	runtime.KeepAlive(pDesc)
+	runtime.KeepAlive(pInitialData)
+	runtime.KeepAlive(ppTexture2D)
 	return _c0_r
 }
 
@@ -5199,17 +5213,17 @@ func MeSetDefaultPlaybackRate(self uintptr, rate float64) uintptr {
 	}
 }
 
-func MeSetCurrentTime(self uintptr, seconds float64) uintptr {
+func MeSetCurrentTime(self uintptr, seekTime float64) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(seconds)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(seekTime)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
 		return _c0_ret
 	} else {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(seconds)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(seekTime)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -5225,11 +5239,11 @@ func MeIsSeeking(self uintptr) uintptr { return c0rt.ReenterCOMGP1(120, self) }
 
 func MeHasAudio(self uintptr) uintptr { return c0rt.ReenterCOMGP1(312, self) }
 
-func MF2DBufferLock(self uintptr, scan0 *unsafe.Pointer, pitch *int32) uintptr {
+func MF2DBufferLock(self uintptr, ppbScanline0 *unsafe.Pointer, plPitch *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(scan0)
-	_c0_hf.Pins[1] = unsafe.Pointer(pitch)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(scan0)), uintptr(unsafe.Pointer(pitch))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(ppbScanline0)
+	_c0_hf.Pins[1] = unsafe.Pointer(plPitch)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(ppbScanline0)), uintptr(unsafe.Pointer(plPitch))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -5238,13 +5252,13 @@ func MF2DBufferLock(self uintptr, scan0 *unsafe.Pointer, pitch *int32) uintptr {
 
 func MF2DBufferUnlock(self uintptr) { c0rt.ReenterCOMGP1(32, self) }
 
-func MFGetBlob(self uintptr, mfMinimumDisplayAperture unsafe.Pointer, area unsafe.Pointer, a2 uintptr, areaSize *uint32) uintptr {
+func MFGetBlob(self uintptr, guidKey unsafe.Pointer, pBuf unsafe.Pointer, cbBufSize uintptr, pcbBlobSize *uint32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = mfMinimumDisplayAperture
-		_c0_hf.Pins[1] = area
-		_c0_hf.Pins[2] = unsafe.Pointer(areaSize)
-		_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(mfMinimumDisplayAperture), uintptr(area), a2, uintptr(unsafe.Pointer(areaSize))}}
+		_c0_hf.Pins[0] = guidKey
+		_c0_hf.Pins[1] = pBuf
+		_c0_hf.Pins[2] = unsafe.Pointer(pcbBlobSize)
+		_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidKey), uintptr(pBuf), cbBufSize, uintptr(unsafe.Pointer(pcbBlobSize))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -5252,11 +5266,11 @@ func MFGetBlob(self uintptr, mfMinimumDisplayAperture unsafe.Pointer, area unsaf
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = mfMinimumDisplayAperture
-		_c0_hf.Pins[1] = area
-		_c0_hf.Pins[2] = unsafe.Pointer(areaSize)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(areaSize))))
-		_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(mfMinimumDisplayAperture), uintptr(area), a2}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = guidKey
+		_c0_hf.Pins[1] = pBuf
+		_c0_hf.Pins[2] = unsafe.Pointer(pcbBlobSize)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pcbBlobSize))))
+		_c0_hf.Frame = c0rt.Frame{Fn: 120, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidKey), uintptr(pBuf), cbBufSize}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -5264,51 +5278,51 @@ func MFGetBlob(self uintptr, mfMinimumDisplayAperture unsafe.Pointer, area unsaf
 	}
 }
 
-func MFGetUINT64(self uintptr, mfFrameSize unsafe.Pointer, size *uint64) uintptr {
+func MFGetUINT64(self uintptr, guidKey unsafe.Pointer, punValue *uint64) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mfFrameSize
-	_c0_hf.Pins[1] = unsafe.Pointer(size)
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(mfFrameSize), uintptr(unsafe.Pointer(size))}}
+	_c0_hf.Pins[0] = guidKey
+	_c0_hf.Pins[1] = unsafe.Pointer(punValue)
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidKey), uintptr(unsafe.Pointer(punValue))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFReaderNativeType(self uintptr, mfFirstVideoStream uintptr, a1 uintptr, native unsafe.Pointer) uintptr {
+func MFReaderNativeType(self uintptr, dwStreamIndex uintptr, dwMediaTypeIndex uintptr, ppMediaType unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = native
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, mfFirstVideoStream, a1, uintptr(native)}}
+	_c0_hf.Pins[0] = ppMediaType
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwStreamIndex, dwMediaTypeIndex, uintptr(ppMediaType)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFReaderPresentationAttr(self uintptr, mfMediaSource uintptr, mfPresentationDuration unsafe.Pointer, length unsafe.Pointer) uintptr {
+func MFReaderPresentationAttr(self uintptr, dwStreamIndex uintptr, guidAttribute unsafe.Pointer, pvarAttribute unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mfPresentationDuration
-	_c0_hf.Pins[1] = length
-	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, mfMediaSource, uintptr(mfPresentationDuration), uintptr(length)}}
+	_c0_hf.Pins[0] = guidAttribute
+	_c0_hf.Pins[1] = pvarAttribute
+	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, dwStreamIndex, uintptr(guidAttribute), uintptr(pvarAttribute)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFReaderSetPosition(self uintptr, a0 unsafe.Pointer, position unsafe.Pointer) {
+func MFReaderSetPosition(self uintptr, guidTimeFormat unsafe.Pointer, varPosition unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = a0
-	_c0_hf.Pins[1] = position
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(a0), uintptr(position)}}
+	_c0_hf.Pins[0] = guidTimeFormat
+	_c0_hf.Pins[1] = varPosition
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidTimeFormat), uintptr(varPosition)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func MFSetUINT32(self uintptr, mfReaderVideoProcessing unsafe.Pointer, a1 uintptr) {
+func MFSetUINT32(self uintptr, guidKey unsafe.Pointer, unValue uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mfReaderVideoProcessing
-	_c0_hf.Frame = c0rt.Frame{Fn: 168, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(mfReaderVideoProcessing), a1}}
+	_c0_hf.Pins[0] = guidKey
+	_c0_hf.Frame = c0rt.Frame{Fn: 168, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(guidKey), unValue}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
@@ -5323,30 +5337,30 @@ func CookieGetExpires(self uintptr, expires *float64) uintptr {
 	return _c0_ret
 }
 
-func CookieGetSameSite(self uintptr, policy *int32) uintptr {
+func CookieGetSameSite(self uintptr, sameSite *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(policy)
-	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(policy))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(sameSite)
+	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(sameSite))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CookieListGetCount(self uintptr, count *uint32) uintptr {
+func CookieListGetCount(self uintptr, value *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(count)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(count))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CookieListGetValueAtIndex(self uintptr, i uintptr, c unsafe.Pointer) uintptr {
+func CookieListGetValueAtIndex(self uintptr, index uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = c
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, i, uintptr(c)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, index, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -5357,15 +5371,15 @@ func CookieManagerAddOrUpdateCookie(self uintptr, cookie uintptr) uintptr {
 	return c0rt.ReenterCOMGP2(48, self, cookie)
 }
 
-func CookieManagerCreateCookie(self uintptr, a0 *uint16, a1 *uint16, a2 *uint16, a3 *uint16, cookie unsafe.Pointer) uintptr {
+func CookieManagerCreateCookie(self uintptr, name *uint16, value *uint16, domain *uint16, path *uint16, cookie unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(a0)
-		_c0_hf.Pins[1] = unsafe.Pointer(a1)
-		_c0_hf.Pins[2] = unsafe.Pointer(a2)
-		_c0_hf.Pins[3] = unsafe.Pointer(a3)
+		_c0_hf.Pins[0] = unsafe.Pointer(name)
+		_c0_hf.Pins[1] = unsafe.Pointer(value)
+		_c0_hf.Pins[2] = unsafe.Pointer(domain)
+		_c0_hf.Pins[3] = unsafe.Pointer(path)
 		_c0_hf.Pins[4] = cookie
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), uintptr(unsafe.Pointer(a1)), uintptr(unsafe.Pointer(a2)), uintptr(unsafe.Pointer(a3)), uintptr(cookie)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(value)), uintptr(unsafe.Pointer(domain)), uintptr(unsafe.Pointer(path)), uintptr(cookie)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -5373,14 +5387,14 @@ func CookieManagerCreateCookie(self uintptr, a0 *uint16, a1 *uint16, a2 *uint16,
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(a0)
-		_c0_hf.Pins[1] = unsafe.Pointer(a1)
-		_c0_hf.Pins[2] = unsafe.Pointer(a2)
-		_c0_hf.Pins[3] = unsafe.Pointer(a3)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(a3))))
+		_c0_hf.Pins[0] = unsafe.Pointer(name)
+		_c0_hf.Pins[1] = unsafe.Pointer(value)
+		_c0_hf.Pins[2] = unsafe.Pointer(domain)
+		_c0_hf.Pins[3] = unsafe.Pointer(path)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(path))))
 		_c0_hf.Pins[4] = cookie
 		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(cookie)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), uintptr(unsafe.Pointer(a1)), uintptr(unsafe.Pointer(a2))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(value)), uintptr(unsafe.Pointer(domain))}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -5388,39 +5402,39 @@ func CookieManagerCreateCookie(self uintptr, a0 *uint16, a1 *uint16, a2 *uint16,
 	}
 }
 
-func CookieManagerDeleteByKey(self uintptr, a0 *uint16, a1 *uint16, a2 *uint16) uintptr {
+func CookieManagerDeleteByKey(self uintptr, name *uint16, domain *uint16, path *uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Pins[1] = unsafe.Pointer(a1)
-	_c0_hf.Pins[2] = unsafe.Pointer(a2)
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), uintptr(unsafe.Pointer(a1)), uintptr(unsafe.Pointer(a2))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(name)
+	_c0_hf.Pins[1] = unsafe.Pointer(domain)
+	_c0_hf.Pins[2] = unsafe.Pointer(path)
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(domain)), uintptr(unsafe.Pointer(path))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CookieManagerGetCookies(self uintptr, a0 *uint16, h uintptr) uintptr {
+func CookieManagerGetCookies(self uintptr, uri *uint16, handler uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), h}}
+	_c0_hf.Pins[0] = unsafe.Pointer(uri)
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(uri)), handler}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CookiePutExpires(self uintptr, a0 float64) uintptr {
+func CookiePutExpires(self uintptr, expires float64) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(a0)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(expires)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
 		return _c0_ret
 	} else {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(a0)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(expires)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -5428,42 +5442,46 @@ func CookiePutExpires(self uintptr, a0 float64) uintptr {
 	}
 }
 
-func CookiePutIsHttpOnly(self uintptr, a0 uintptr) uintptr { return c0rt.ReenterCOMGP2(88, self, a0) }
-
-func CookiePutIsSecure(self uintptr, a0 uintptr) uintptr { return c0rt.ReenterCOMGP2(120, self, a0) }
-
-func CookiePutSameSite(self uintptr, policy uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(104, self, policy)
+func CookiePutIsHttpOnly(self uintptr, isHttpOnly uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(88, self, isHttpOnly)
 }
 
-func ProfileClearBrowsingDataAll(self uintptr, h uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(96, self, h)
+func CookiePutIsSecure(self uintptr, isSecure uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(120, self, isSecure)
 }
 
-func Web13GetProfile(self uintptr, profile unsafe.Pointer) uintptr {
+func CookiePutSameSite(self uintptr, sameSite uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(104, self, sameSite)
+}
+
+func ProfileClearBrowsingDataAll(self uintptr, handler uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(96, self, handler)
+}
+
+func Web13GetProfile(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = profile
-	_c0_hf.Frame = c0rt.Frame{Fn: 840, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(profile)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 840, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func Web2GetCookieManager(self uintptr, manager unsafe.Pointer) uintptr {
+func Web2GetCookieManager(self uintptr, cookieManager unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = manager
-	_c0_hf.Frame = c0rt.Frame{Fn: 528, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(manager)}}
+	_c0_hf.Pins[0] = cookieManager
+	_c0_hf.Frame = c0rt.Frame{Fn: 528, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(cookieManager)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func Env8GetProcessInfos(self uintptr, infos unsafe.Pointer) uintptr {
+func Env8GetProcessInfos(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = infos
-	_c0_hf.Frame = c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(infos)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 144, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -5478,44 +5496,44 @@ func ProcessInfoGetKind(self uintptr, kind *int32) {
 	c0rt.Release(_c0_hf)
 }
 
-func ProcessInfoGetProcessID(self uintptr, pid *int32) {
+func ProcessInfoGetProcessID(self uintptr, value *int32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(pid)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pid))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func ProcessInfosGetCount(self uintptr, count *uint32) {
+func ProcessInfosGetCount(self uintptr, value *uint32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(count)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(count))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func ProcessInfosGetValueAt(self uintptr, i uintptr, info unsafe.Pointer) uintptr {
+func ProcessInfosGetValueAt(self uintptr, index uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = info
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, i, uintptr(info)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, index, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WebGetBrowserProcessID(self uintptr, browser *uint32) {
+func WebGetBrowserProcessID(self uintptr, value *uint32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(browser)
-	_c0_hf.Frame = c0rt.Frame{Fn: 296, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(browser))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 296, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func AcceleratorArgsGetKeyEventKind(self uintptr, kind *uint32) uintptr {
+func AcceleratorArgsGetKeyEventKind(self uintptr, keyEventKind *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(kind)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(kind))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(keyEventKind)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(keyEventKind))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -5532,25 +5550,25 @@ func AcceleratorArgsGetLParam(self uintptr, lParam *int32) uintptr {
 	return _c0_ret
 }
 
-func AcceleratorArgsGetVirtualKey(self uintptr, key *uint32) uintptr {
+func AcceleratorArgsGetVirtualKey(self uintptr, virtualKey *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(key)
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(key))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(virtualKey)
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(virtualKey))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func AcceleratorArgsPutHandled(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(64, self, a0) }
+func AcceleratorArgsPutHandled(self uintptr, handled uintptr) { c0rt.ReenterCOMGP2(64, self, handled) }
 
 func ComAddRef(self uintptr) { c0rt.ReenterCOMGP1(8, self) }
 
-func ComQueryInterface(self uintptr, iid unsafe.Pointer, info unsafe.Pointer) uintptr {
+func ComQueryInterface(self uintptr, riid unsafe.Pointer, ppvObject unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iid
-	_c0_hf.Pins[1] = info
-	_c0_hf.Frame = c0rt.Frame{Fn: 0, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(iid), uintptr(info)}}
+	_c0_hf.Pins[0] = riid
+	_c0_hf.Pins[1] = ppvObject
+	_c0_hf.Frame = c0rt.Frame{Fn: 0, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(riid), uintptr(ppvObject)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -5569,104 +5587,102 @@ func CompGetCursor(self uintptr, cursor *uintptr) uintptr {
 	return _c0_ret
 }
 
-func CompPutRootVisualTarget(self uintptr, inner uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(32, self, inner)
+func CompPutRootVisualTarget(self uintptr, target uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(32, self, target)
 }
 
-func CompSendPointerInput(self uintptr, kind uintptr, p uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(48, self, kind, p)
+func CompSendPointerInput(self uintptr, eventKind uintptr, pointerInfo uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(48, self, eventKind, pointerInfo)
 }
 
 func ControllerClose(self uintptr) { c0rt.ReenterCOMGP1(192, self) }
 
-func ControllerGetCoreWebView2(self uintptr, web unsafe.Pointer) {
+func ControllerGetCoreWebView2(self uintptr, coreWebView2 unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = web
-	_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(web)}}
+	_c0_hf.Pins[0] = coreWebView2
+	_c0_hf.Frame = c0rt.Frame{Fn: 200, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(coreWebView2)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func ControllerGetZoomFactor(self uintptr, zoom *float64) uintptr {
+func ControllerGetZoomFactor(self uintptr, zoomFactor *float64) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(zoom)
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(zoom))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(zoomFactor)
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(zoomFactor))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ControllerMoveFocus(self uintptr, programmatic uintptr) {
-	c0rt.ReenterCOMGP2(96, self, programmatic)
-}
+func ControllerMoveFocus(self uintptr, reason uintptr) { c0rt.ReenterCOMGP2(96, self, reason) }
 
 func ControllerNotifyParentPositionChanged(self uintptr) { c0rt.ReenterCOMGP1(184, self) }
 
-func ControllerOptionsPutIsInPrivateModeEnabled(self uintptr, a0 uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(48, self, a0)
+func ControllerOptionsPutIsInPrivateModeEnabled(self uintptr, bEnabled uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(48, self, bEnabled)
 }
 
-func ControllerPutBounds(self uintptr, rect Rect) {
+func ControllerPutBounds(self uintptr, bounds Rect) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&rect), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&rect), 8, 8))}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&bounds), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&bounds), 8, 8))}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&rect), 0, 16)
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&bounds), 0, 16)
 		_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(_c0_bp)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func ControllerPutDefaultBackgroundColor(self uintptr, color uintptr) {
-	c0rt.ReenterCOMGP2(216, self, color)
+func ControllerPutDefaultBackgroundColor(self uintptr, value uintptr) {
+	c0rt.ReenterCOMGP2(216, self, value)
 }
 
-func ControllerPutIsVisible(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(32, self, a0) }
+func ControllerPutIsVisible(self uintptr, isVisible uintptr) { c0rt.ReenterCOMGP2(32, self, isVisible) }
 
-func ControllerPutRasterizationScale(self uintptr, a0 float64) {
+func ControllerPutRasterizationScale(self uintptr, scale float64) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(a0)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{math.Float64bits(scale)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(a0)}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self}, FP: [8]uint64{1: math.Float64bits(scale)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func ControllerPutShouldDetectMonitorScaleChanges(self uintptr, a0 uintptr) {
-	c0rt.ReenterCOMGP2(248, self, a0)
+func ControllerPutShouldDetectMonitorScaleChanges(self uintptr, value uintptr) {
+	c0rt.ReenterCOMGP2(248, self, value)
 }
 
-func DownloadArgsGetOperation(self uintptr, op unsafe.Pointer) uintptr {
+func DownloadArgsGetOperation(self uintptr, downloadOperation unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = op
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(op)}}
+	_c0_hf.Pins[0] = downloadOperation
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(downloadOperation)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DownloadArgsPutCancel(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(40, self, a0) }
+func DownloadArgsPutCancel(self uintptr, pCallback uintptr) { c0rt.ReenterCOMGP2(40, self, pCallback) }
 
-func DownloadArgsPutHandled(self uintptr, a0 uintptr) uintptr {
-	return c0rt.ReenterCOMGP2(72, self, a0)
+func DownloadArgsPutHandled(self uintptr, handled uintptr) uintptr {
+	return c0rt.ReenterCOMGP2(72, self, handled)
 }
 
-func DownloadArgsPutResultPath(self uintptr, a0 *uint16) uintptr {
+func DownloadArgsPutResultPath(self uintptr, resultFilePath *uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(resultFilePath)
+	_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(resultFilePath))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -5675,64 +5691,64 @@ func DownloadArgsPutResultPath(self uintptr, a0 *uint16) uintptr {
 
 func DownloadCancel(self uintptr) { c0rt.ReenterCOMGP1(144, self) }
 
-func DownloadGetBytes(self uintptr, bytes *int64) uintptr {
+func DownloadGetBytes(self uintptr, bytesReceived *int64) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(bytes)
-	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(bytes))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(bytesReceived)
+	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(bytesReceived))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DownloadGetInterrupt(self uintptr, reason *int32) uintptr {
+func DownloadGetInterrupt(self uintptr, interruptReason *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(reason)
-	_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(reason))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(interruptReason)
+	_c0_hf.Frame = c0rt.Frame{Fn: 136, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(interruptReason))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DownloadGetState(self uintptr, state *int32) uintptr {
+func DownloadGetState(self uintptr, downloadState *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(state)
-	_c0_hf.Frame = c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(state))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(downloadState)
+	_c0_hf.Frame = c0rt.Frame{Fn: 128, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(downloadState))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func Env10CreateCompositionWithOpts(self uintptr, hwnd uintptr, options unsafe.Pointer, h uintptr) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = options
-	_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, hwnd, uintptr(options), h}}
-	_c0_hf.Exec()
-	_c0_ret := _c0_hf.GR[0]
-	c0rt.Release(_c0_hf)
-	return _c0_ret
-}
-
-func Env10CreateControllerOptions(self uintptr, options unsafe.Pointer) uintptr {
+func Env10CreateCompositionWithOpts(self uintptr, parentWindow uintptr, options unsafe.Pointer, handler uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = options
-	_c0_hf.Frame = c0rt.Frame{Fn: 160, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(options)}}
+	_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, parentWindow, uintptr(options), handler}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func Env2CreateWebResourceRequest(self uintptr, a0 *uint16, a1 *uint16, a2 uintptr, a3 *uint16, request unsafe.Pointer) uintptr {
+func Env10CreateControllerOptions(self uintptr, value unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 160, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func Env2CreateWebResourceRequest(self uintptr, uri *uint16, method *uint16, postData uintptr, headers *uint16, value unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(a0)
-		_c0_hf.Pins[1] = unsafe.Pointer(a1)
-		_c0_hf.Pins[2] = unsafe.Pointer(a3)
-		_c0_hf.Pins[3] = request
-		_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), uintptr(unsafe.Pointer(a1)), a2, uintptr(unsafe.Pointer(a3)), uintptr(request)}}
+		_c0_hf.Pins[0] = unsafe.Pointer(uri)
+		_c0_hf.Pins[1] = unsafe.Pointer(method)
+		_c0_hf.Pins[2] = unsafe.Pointer(headers)
+		_c0_hf.Pins[3] = value
+		_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(uri)), uintptr(unsafe.Pointer(method)), postData, uintptr(unsafe.Pointer(headers)), uintptr(value)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -5740,13 +5756,13 @@ func Env2CreateWebResourceRequest(self uintptr, a0 *uint16, a1 *uint16, a2 uintp
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(a0)
-		_c0_hf.Pins[1] = unsafe.Pointer(a1)
-		_c0_hf.Pins[2] = unsafe.Pointer(a3)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(a3))))
-		_c0_hf.Pins[3] = request
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(request)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), uintptr(unsafe.Pointer(a1)), a2}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(uri)
+		_c0_hf.Pins[1] = unsafe.Pointer(method)
+		_c0_hf.Pins[2] = unsafe.Pointer(headers)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(headers))))
+		_c0_hf.Pins[3] = value
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(value)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(uri)), uintptr(unsafe.Pointer(method)), postData}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -5754,27 +5770,27 @@ func Env2CreateWebResourceRequest(self uintptr, a0 *uint16, a1 *uint16, a2 uintp
 	}
 }
 
-func EnvCreateCompositionController(self uintptr, hwnd uintptr, h uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(72, self, hwnd, h)
+func EnvCreateCompositionController(self uintptr, parentWindow uintptr, handler uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(72, self, parentWindow, handler)
 }
 
-func EnvCreatePointerInfo(self uintptr, p unsafe.Pointer) uintptr {
+func EnvCreatePointerInfo(self uintptr, value unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = p
-	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(p)}}
+	_c0_hf.Pins[0] = value
+	_c0_hf.Frame = c0rt.Frame{Fn: 80, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(value)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func EnvCreateWebResourceResponse(self uintptr, s uintptr, status uintptr, a2 *uint16, a3 *uint16, resource unsafe.Pointer) uintptr {
+func EnvCreateWebResourceResponse(self uintptr, content uintptr, statusCode uintptr, reasonPhrase *uint16, headers *uint16, response unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(a2)
-		_c0_hf.Pins[1] = unsafe.Pointer(a3)
-		_c0_hf.Pins[2] = resource
-		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, s, status, uintptr(unsafe.Pointer(a2)), uintptr(unsafe.Pointer(a3)), uintptr(resource)}}
+		_c0_hf.Pins[0] = unsafe.Pointer(reasonPhrase)
+		_c0_hf.Pins[1] = unsafe.Pointer(headers)
+		_c0_hf.Pins[2] = response
+		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, content, statusCode, uintptr(unsafe.Pointer(reasonPhrase)), uintptr(unsafe.Pointer(headers)), uintptr(response)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -5782,12 +5798,12 @@ func EnvCreateWebResourceResponse(self uintptr, s uintptr, status uintptr, a2 *u
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(a2)
-		_c0_hf.Pins[1] = unsafe.Pointer(a3)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(a3))))
-		_c0_hf.Pins[2] = resource
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(resource)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, s, status, uintptr(unsafe.Pointer(a2))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(reasonPhrase)
+		_c0_hf.Pins[1] = unsafe.Pointer(headers)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(headers))))
+		_c0_hf.Pins[2] = response
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(response)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, content, statusCode, uintptr(unsafe.Pointer(reasonPhrase))}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -5795,53 +5811,53 @@ func EnvCreateWebResourceResponse(self uintptr, s uintptr, status uintptr, a2 *u
 	}
 }
 
-func MessageTryGetString(self uintptr, p **uint16) uintptr {
+func MessageTryGetString(self uintptr, value **uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(p)
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(p))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MoveFocusPutHandled(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(40, self, a0) }
+func MoveFocusPutHandled(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(40, self, value) }
 
-func NavigationGetNavigationId(self uintptr, id *uint64) {
+func NavigationGetNavigationId(self uintptr, navigationId *uint64) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(id)
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(id))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(navigationId)
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(navigationId))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func NavigationGetWebErrorStatus(self uintptr, status *int32) {
+func NavigationGetWebErrorStatus(self uintptr, webErrorStatus *int32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(status)
-	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(status))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(webErrorStatus)
+	_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(webErrorStatus))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func NavigationStartingGetKind(self uintptr, kind *int32) uintptr {
+func NavigationStartingGetKind(self uintptr, value *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(kind)
-	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(kind))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func NavigationStartingGetNavigationId(self uintptr, id *uint64) {
+func NavigationStartingGetNavigationId(self uintptr, navigationId *uint64) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(id)
-	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(id))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(navigationId)
+	_c0_hf.Frame = c0rt.Frame{Fn: 72, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(navigationId))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func NavigationStartingPutCancel(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(64, self, a0) }
+func NavigationStartingPutCancel(self uintptr, cancel uintptr) { c0rt.ReenterCOMGP2(64, self, cancel) }
 
 func PermissionGetKind(self uintptr, kind *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
@@ -5853,68 +5869,68 @@ func PermissionGetKind(self uintptr, kind *int32) uintptr {
 	return _c0_ret
 }
 
-func PermissionPutSavesInProfile(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(96, self, a0) }
+func PermissionPutSavesInProfile(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(96, self, value) }
 
 func PermissionPutState(self uintptr, state uintptr) { c0rt.ReenterCOMGP2(56, self, state) }
 
-func PointerPutDisplayRect(self uintptr, rect Rect) {
+func PointerPutDisplayRect(self uintptr, displayRect Rect) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&rect), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&rect), 8, 8))}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&displayRect), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&displayRect), 8, 8))}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&rect), 0, 16)
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&displayRect), 0, 16)
 		_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(_c0_bp)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func PointerPutPointerDeviceRect(self uintptr, rect Rect) {
+func PointerPutPointerDeviceRect(self uintptr, pointerDeviceRect Rect) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&rect), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&rect), 8, 8))}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&pointerDeviceRect), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&pointerDeviceRect), 8, 8))}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&rect), 0, 16)
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&pointerDeviceRect), 0, 16)
 		_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(_c0_bp)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func PointerPutTouchContact(self uintptr, rect Rect) {
+func PointerPutTouchContact(self uintptr, touchContact Rect) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 416, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&rect), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&rect), 8, 8))}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 416, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&touchContact), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&touchContact), 8, 8))}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&rect), 0, 16)
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&touchContact), 0, 16)
 		_c0_hf.Frame = c0rt.Frame{Fn: 416, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(_c0_bp)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func PointerPutTouchContactRaw(self uintptr, rect Rect) {
+func PointerPutTouchContactRaw(self uintptr, touchContactRaw Rect) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 432, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&rect), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&rect), 8, 8))}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 432, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(c0rt.ReadU64(unsafe.Pointer(&touchContactRaw), 0, 8)), uintptr(c0rt.ReadU64(unsafe.Pointer(&touchContactRaw), 8, 8))}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&rect), 0, 16)
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&touchContactRaw), 0, 16)
 		_c0_hf.Frame = c0rt.Frame{Fn: 432, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(_c0_bp)}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
@@ -5929,10 +5945,10 @@ func ProcessFailedGetExitCode(self uintptr, exitCode *int32) {
 	c0rt.Release(_c0_hf)
 }
 
-func ProcessFailedGetKind(self uintptr, kind *int32) {
+func ProcessFailedGetKind(self uintptr, value *int32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(kind)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(kind))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
@@ -5963,30 +5979,38 @@ func ResourceArgsGetRequest(self uintptr, request unsafe.Pointer) uintptr {
 	return _c0_ret
 }
 
-func ResourceArgsPutResponse(self uintptr, resource uintptr) { c0rt.ReenterCOMGP2(40, self, resource) }
+func ResourceArgsPutResponse(self uintptr, response uintptr) { c0rt.ReenterCOMGP2(40, self, response) }
 
-func SettingsPutIsPinchZoomEnabled(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(240, self, a0) }
+func SettingsPutIsPinchZoomEnabled(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(240, self, value) }
 
-func SettingsPutIsScriptEnabled(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(32, self, a0) }
+func SettingsPutIsScriptEnabled(self uintptr, isScriptEnabled uintptr) {
+	c0rt.ReenterCOMGP2(32, self, isScriptEnabled)
+}
 
-func SettingsPutIsStatusBarEnabled(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(80, self, a0) }
+func SettingsPutIsStatusBarEnabled(self uintptr, isStatusBarEnabled uintptr) {
+	c0rt.ReenterCOMGP2(80, self, isStatusBarEnabled)
+}
 
-func SettingsPutIsSwipeNavigationEnabled(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(256, self, a0) }
+func SettingsPutIsSwipeNavigationEnabled(self uintptr, value uintptr) {
+	c0rt.ReenterCOMGP2(256, self, value)
+}
 
-func SettingsPutIsZoomControlEnabled(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(144, self, a0) }
+func SettingsPutIsZoomControlEnabled(self uintptr, enabled uintptr) {
+	c0rt.ReenterCOMGP2(144, self, enabled)
+}
 
-func SettingsPutUserAgent(self uintptr, a0 *uint16) {
+func SettingsPutUserAgent(self uintptr, value *uint16) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func Web22AddWebResourceRequestedFilterWithRequestSourceKinds(self uintptr, a0 *uint16, webResourceContextAll uintptr, allSources uintptr) {
+func Web22AddWebResourceRequestedFilterWithRequestSourceKinds(self uintptr, uri *uint16, resourceContext uintptr, requestSourceKinds uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 984, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), webResourceContextAll, allSources}}
+	_c0_hf.Pins[0] = unsafe.Pointer(uri)
+	_c0_hf.Frame = c0rt.Frame{Fn: 984, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(uri)), resourceContext, requestSourceKinds}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
@@ -5995,51 +6019,51 @@ func Web2NavigateWithWebResourceRequest(self uintptr, request uintptr) uintptr {
 	return c0rt.ReenterCOMGP2(504, self, request)
 }
 
-func Web8GetIsMuted(self uintptr, muted *int32) uintptr {
+func Web8GetIsMuted(self uintptr, value *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(muted)
-	_c0_hf.Frame = c0rt.Frame{Fn: 664, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(muted))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(value)
+	_c0_hf.Frame = c0rt.Frame{Fn: 664, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(value))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func Web8PutIsMuted(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(672, self, a0) }
+func Web8PutIsMuted(self uintptr, value uintptr) { c0rt.ReenterCOMGP2(672, self, value) }
 
-func WebAddScriptOnDocumentCreated(self uintptr, a0 *uint16, h uintptr) uintptr {
+func WebAddScriptOnDocumentCreated(self uintptr, javaScript *uint16, handler uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 216, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), h}}
+	_c0_hf.Pins[0] = unsafe.Pointer(javaScript)
+	_c0_hf.Frame = c0rt.Frame{Fn: 216, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(javaScript)), handler}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WebAddWebResourceRequestedFilter(self uintptr, a0 *uint16, webResourceContextAll uintptr) {
+func WebAddWebResourceRequestedFilter(self uintptr, uri *uint16, resourceContext uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 456, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), webResourceContextAll}}
+	_c0_hf.Pins[0] = unsafe.Pointer(uri)
+	_c0_hf.Frame = c0rt.Frame{Fn: 456, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(uri)), resourceContext}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func WebCallDevTools(self uintptr, a0 *uint16, a1 *uint16, h uintptr) uintptr {
+func WebCallDevTools(self uintptr, methodName *uint16, parametersAsJson *uint16, handler uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Pins[1] = unsafe.Pointer(a1)
-	_c0_hf.Frame = c0rt.Frame{Fn: 288, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), uintptr(unsafe.Pointer(a1)), h}}
+	_c0_hf.Pins[0] = unsafe.Pointer(methodName)
+	_c0_hf.Pins[1] = unsafe.Pointer(parametersAsJson)
+	_c0_hf.Frame = c0rt.Frame{Fn: 288, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(methodName)), uintptr(unsafe.Pointer(parametersAsJson)), handler}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WebExecuteScript(self uintptr, a0 *uint16, executed uintptr) {
+func WebExecuteScript(self uintptr, javaScript *uint16, handler uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), executed}}
+	_c0_hf.Pins[0] = unsafe.Pointer(javaScript)
+	_c0_hf.Frame = c0rt.Frame{Fn: 232, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(javaScript)), handler}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
@@ -6052,20 +6076,20 @@ func WebGetSettings(self uintptr, settings unsafe.Pointer) {
 	c0rt.Release(_c0_hf)
 }
 
-func WebNavigate(self uintptr, a0 *uint16) uintptr {
+func WebNavigate(self uintptr, uri *uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(uri)
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(uri))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WebNavigateToString(self uintptr, a0 *uint16) uintptr {
+func WebNavigateToString(self uintptr, htmlContent *uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(htmlContent)
+	_c0_hf.Frame = c0rt.Frame{Fn: 48, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(htmlContent))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -6074,20 +6098,20 @@ func WebNavigateToString(self uintptr, a0 *uint16) uintptr {
 
 func WebReload(self uintptr) uintptr { return c0rt.ReenterCOMGP1(248, self) }
 
-func WebRemoveScriptOnDocumentCreated(self uintptr, a0 *uint16) {
+func WebRemoveScriptOnDocumentCreated(self uintptr, id *uint16) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(id)
+	_c0_hf.Frame = c0rt.Frame{Fn: 224, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(id))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
 func WebStop(self uintptr) { c0rt.ReenterCOMGP1(344, self) }
 
-func CompSendMouseInput(self uintptr, kind uintptr, keys uintptr, data uintptr, at Point) uintptr {
+func CompSendMouseInput(self uintptr, eventKind uintptr, virtualKeys uintptr, mouseData uintptr, point Point) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, kind, keys, data, uintptr(c0rt.ReadU64(unsafe.Pointer(&at), 0, 8))}}
+		_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, eventKind, virtualKeys, mouseData, uintptr(c0rt.ReadU64(unsafe.Pointer(&point), 0, 8))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6095,8 +6119,8 @@ func CompSendMouseInput(self uintptr, kind uintptr, keys uintptr, data uintptr, 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&at), 0, 8)
-		_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, kind, keys, data}, Stack: _c0_bp, StackSz: 8}
+		c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&point), 0, 8)
+		_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, eventKind, virtualKeys, mouseData}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6104,23 +6128,23 @@ func CompSendMouseInput(self uintptr, kind uintptr, keys uintptr, data uintptr, 
 	}
 }
 
-func WebAddNewWindowRequested(self uintptr, h uintptr, token unsafe.Pointer) uintptr {
+func WebAddNewWindowRequested(self uintptr, handler uintptr, token unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = token
-	_c0_hf.Frame = c0rt.Frame{Fn: 352, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, h, uintptr(token)}}
+	_c0_hf.Frame = c0rt.Frame{Fn: 352, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, handler, uintptr(token)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WindowArgsPutHandled(self uintptr, a0 uintptr) { c0rt.ReenterCOMGP2(48, self, a0) }
+func WindowArgsPutHandled(self uintptr, handled uintptr) { c0rt.ReenterCOMGP2(48, self, handled) }
 
-func WICCreateDecoderFromStream(self uintptr, stream uintptr, a1 uintptr, a2 uintptr, decoder unsafe.Pointer) uintptr {
+func WICCreateDecoderFromStream(self uintptr, pIStream uintptr, pguidVendor uintptr, metadataOptions uintptr, ppIDecoder unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = decoder
-		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, stream, a1, a2, uintptr(decoder)}}
+		_c0_hf.Pins[0] = ppIDecoder
+		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pIStream, pguidVendor, metadataOptions, uintptr(ppIDecoder)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6128,9 +6152,9 @@ func WICCreateDecoderFromStream(self uintptr, stream uintptr, a1 uintptr, a2 uin
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = decoder
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(decoder)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, stream, a1, a2}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = ppIDecoder
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(ppIDecoder)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 32, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, pIStream, pguidVendor, metadataOptions}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6138,52 +6162,52 @@ func WICCreateDecoderFromStream(self uintptr, stream uintptr, a1 uintptr, a2 uin
 	}
 }
 
-func WICCreateScaler(self uintptr, scaler unsafe.Pointer) uintptr {
+func WICCreateScaler(self uintptr, ppIBitmapScaler unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = scaler
-	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(scaler)}}
+	_c0_hf.Pins[0] = ppIBitmapScaler
+	_c0_hf.Frame = c0rt.Frame{Fn: 88, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppIBitmapScaler)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WICCreateStream(self uintptr, stream unsafe.Pointer) uintptr {
+func WICCreateStream(self uintptr, ppIWICStream unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = stream
-	_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(stream)}}
+	_c0_hf.Pins[0] = ppIWICStream
+	_c0_hf.Frame = c0rt.Frame{Fn: 112, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppIWICStream)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WICDecoderFrame(self uintptr, index uintptr, frame unsafe.Pointer) uintptr {
+func WICDecoderFrame(self uintptr, index uintptr, ppIBitmapFrame unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = frame
-	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, index, uintptr(frame)}}
+	_c0_hf.Pins[0] = ppIBitmapFrame
+	_c0_hf.Frame = c0rt.Frame{Fn: 104, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, index, uintptr(ppIBitmapFrame)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WICDecoderGetFrameCount(self uintptr, count *uint32) uintptr {
+func WICDecoderGetFrameCount(self uintptr, pCount *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(count)
-	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(count))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pCount)
+	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pCount))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WICFactoryCreateDecoderFromFilename(self uintptr, pathUTF16 *uint16, a1 uintptr, genericRead uintptr, wicDecodeMetadataCacheOnDemand uintptr, decoder unsafe.Pointer) uintptr {
+func WICFactoryCreateDecoderFromFilename(self uintptr, wzFilename *uint16, pguidVendor uintptr, dwDesiredAccess uintptr, metadataOptions uintptr, ppIDecoder unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(pathUTF16)
-		_c0_hf.Pins[1] = decoder
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pathUTF16)), a1, genericRead, wicDecodeMetadataCacheOnDemand, uintptr(decoder)}}
+		_c0_hf.Pins[0] = unsafe.Pointer(wzFilename)
+		_c0_hf.Pins[1] = ppIDecoder
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(wzFilename)), pguidVendor, dwDesiredAccess, metadataOptions, uintptr(ppIDecoder)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6191,11 +6215,11 @@ func WICFactoryCreateDecoderFromFilename(self uintptr, pathUTF16 *uint16, a1 uin
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(pathUTF16)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(wicDecodeMetadataCacheOnDemand))
-		_c0_hf.Pins[1] = decoder
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(decoder)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pathUTF16)), a1, genericRead}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(wzFilename)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(metadataOptions))
+		_c0_hf.Pins[1] = ppIDecoder
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(ppIDecoder)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(wzFilename)), pguidVendor, dwDesiredAccess}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6203,15 +6227,15 @@ func WICFactoryCreateDecoderFromFilename(self uintptr, pathUTF16 *uint16, a1 uin
 	}
 }
 
-func WICScalerInitialize(self uintptr, source uintptr, outW uintptr, outH uintptr, interpolationFant uintptr) uintptr {
-	return c0rt.ReenterCOMGP5(64, self, source, outW, outH, interpolationFant)
+func WICScalerInitialize(self uintptr, pISource uintptr, uiWidth uintptr, uiHeight uintptr, mode uintptr) uintptr {
+	return c0rt.ReenterCOMGP5(64, self, pISource, uiWidth, uiHeight, mode)
 }
 
-func WICSourceCopyPixels(self uintptr, a0 uintptr, a1 uintptr, a2 uintptr, mem unsafe.Pointer) uintptr {
+func WICSourceCopyPixels(self uintptr, prc uintptr, cbStride uintptr, cbBufferSize uintptr, pbBuffer unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = mem
-		_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, a1, a2, uintptr(mem)}}
+		_c0_hf.Pins[0] = pbBuffer
+		_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, prc, cbStride, cbBufferSize, uintptr(pbBuffer)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6219,9 +6243,9 @@ func WICSourceCopyPixels(self uintptr, a0 uintptr, a1 uintptr, a2 uintptr, mem u
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = mem
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(mem)))
-		_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, a1, a2}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = pbBuffer
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(pbBuffer)))
+		_c0_hf.Frame = c0rt.Frame{Fn: 56, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, prc, cbStride, cbBufferSize}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6229,145 +6253,147 @@ func WICSourceCopyPixels(self uintptr, a0 uintptr, a1 uintptr, a2 uintptr, mem u
 	}
 }
 
-func WICSourceSize(self uintptr, width *uint32, height *uint32) uintptr {
+func WICSourceSize(self uintptr, puiWidth *uint32, puiHeight *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(width)
-	_c0_hf.Pins[1] = unsafe.Pointer(height)
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(width)), uintptr(unsafe.Pointer(height))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(puiWidth)
+	_c0_hf.Pins[1] = unsafe.Pointer(puiHeight)
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(puiWidth)), uintptr(unsafe.Pointer(puiHeight))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WICStreamFromMemory(self uintptr, mem uintptr, n uintptr) uintptr {
-	return c0rt.ReenterCOMGP3(128, self, mem, n)
+func WICStreamFromMemory(self uintptr, pbBuffer uintptr, cbBufferSize uintptr) uintptr {
+	return c0rt.ReenterCOMGP3(128, self, pbBuffer, cbBufferSize)
 }
 
-func EnumUnknownNext(self uintptr, a0 uintptr, decoder unsafe.Pointer, a2 uintptr) uintptr {
+func EnumUnknownNext(self uintptr, celt uintptr, rgelt unsafe.Pointer, pceltFetched uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = decoder
-	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, a0, uintptr(decoder), a2}}
+	_c0_hf.Pins[0] = rgelt
+	_c0_hf.Frame = c0rt.Frame{Fn: 24, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, celt, uintptr(rgelt), pceltFetched}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WICCodecMatchesMimeType(self uintptr, name *uint16, matches *int32) uintptr {
+func WICCodecMatchesMimeType(self uintptr, wzMimeType *uint16, pfMatches *int32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(name)
-	_c0_hf.Pins[1] = unsafe.Pointer(matches)
-	_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(matches))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(wzMimeType)
+	_c0_hf.Pins[1] = unsafe.Pointer(pfMatches)
+	_c0_hf.Frame = c0rt.Frame{Fn: 176, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(wzMimeType)), uintptr(unsafe.Pointer(pfMatches))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WICCreateComponentEnumerator(self uintptr, wicDecoderComponent uintptr, wicEnumerateDefault uintptr, decoders unsafe.Pointer) uintptr {
+func WICCreateComponentEnumerator(self uintptr, componentTypes uintptr, options uintptr, ppIEnumUnknown unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = decoders
-	_c0_hf.Frame = c0rt.Frame{Fn: 184, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, wicDecoderComponent, wicEnumerateDefault, uintptr(decoders)}}
+	_c0_hf.Pins[0] = ppIEnumUnknown
+	_c0_hf.Frame = c0rt.Frame{Fn: 184, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, componentTypes, options, uintptr(ppIEnumUnknown)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WICDecoderFrameCount(self uintptr, frames *uint32) uintptr {
+func WICDecoderFrameCount(self uintptr, pCount *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(frames)
-	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(frames))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pCount)
+	_c0_hf.Frame = c0rt.Frame{Fn: 96, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(pCount))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WICDecoderMetadata(self uintptr, metadata unsafe.Pointer) uintptr {
+func WICDecoderMetadata(self uintptr, ppIMetadataQueryReader unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = metadata
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(metadata)}}
+	_c0_hf.Pins[0] = ppIMetadataQueryReader
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppIMetadataQueryReader)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WICFrameMetadata(self uintptr, metadata unsafe.Pointer) uintptr {
+func WICFrameMetadata(self uintptr, ppIMetadataQueryReader unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = metadata
-	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(metadata)}}
+	_c0_hf.Pins[0] = ppIMetadataQueryReader
+	_c0_hf.Frame = c0rt.Frame{Fn: 64, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(ppIMetadataQueryReader)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WICMetadataByName(self uintptr, a0 *uint16, value unsafe.Pointer) uintptr {
+func WICMetadataByName(self uintptr, wzName *uint16, pvarValue unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Pins[1] = value
-	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(a0)), uintptr(value)}}
+	_c0_hf.Pins[0] = unsafe.Pointer(wzName)
+	_c0_hf.Pins[1] = pvarValue
+	_c0_hf.Frame = c0rt.Frame{Fn: 40, Flags: c0rt.FlagCOM, GP: [8]uintptr{self, uintptr(unsafe.Pointer(wzName)), uintptr(pvarValue)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func RoActivateInstance(class uintptr, inspectable unsafe.Pointer) uintptr {
+func RoActivateInstance(activatableClassId uintptr, instance unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = inspectable
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRoActivateInstance.Addr()), GP: [8]uintptr{class, uintptr(inspectable)}}
+	_c0_hf.Pins[0] = instance
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRoActivateInstance.Addr()), GP: [8]uintptr{activatableClassId, uintptr(instance)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func RoGetActivationFactory(h uintptr, iid unsafe.Pointer, f unsafe.Pointer) uintptr {
+func RoGetActivationFactory(activatableClassId uintptr, iid unsafe.Pointer, factory unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = iid
-	_c0_hf.Pins[1] = f
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcRoGetActivationFactory.Addr()), GP: [8]uintptr{h, uintptr(iid), uintptr(f)}}
+	_c0_hf.Pins[1] = factory
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcRoGetActivationFactory.Addr()), GP: [8]uintptr{activatableClassId, uintptr(iid), uintptr(factory)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func RoInitialize(multiThreaded uintptr) uintptr {
-	return c0rt.ReenterGP1(uintptr(ProcRoInitialize.Addr()), multiThreaded)
+func RoInitialize(initType uintptr) uintptr {
+	return c0rt.ReenterGP1(uintptr(ProcRoInitialize.Addr()), initType)
 }
 
 func RoUninitialize() { c0rt.ReenterGP0(uintptr(procRoUninitialize.Addr())) }
 
-func WindowsCreateString(u *uint16, a1 uintptr, h *uintptr) {
-	c0rt.GP3(uintptr(ProcWindowsCreateString.Addr()), uintptr(unsafe.Pointer(u)), a1, uintptr(unsafe.Pointer(h)))
-	runtime.KeepAlive(u)
-	runtime.KeepAlive(h)
+func WindowsCreateString(sourceString *uint16, length uintptr, stringArg *uintptr) {
+	c0rt.GP3(uintptr(ProcWindowsCreateString.Addr()), uintptr(unsafe.Pointer(sourceString)), length, uintptr(unsafe.Pointer(stringArg)))
+	runtime.KeepAlive(sourceString)
+	runtime.KeepAlive(stringArg)
 }
 
-func WindowsDeleteString(h uintptr) { c0rt.GP1(uintptr(ProcWindowsDeleteString.Addr()), h) }
+func WindowsDeleteString(stringArg uintptr) {
+	c0rt.GP1(uintptr(ProcWindowsDeleteString.Addr()), stringArg)
+}
 
-func WindowsGetStringRawBuffer(h uintptr, n *uint32) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procWindowsGetStringRawBuffer.Addr()), h, uintptr(unsafe.Pointer(n)))
-	runtime.KeepAlive(n)
+func WindowsGetStringRawBuffer(stringArg uintptr, length *uint32) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procWindowsGetStringRawBuffer.Addr()), stringArg, uintptr(unsafe.Pointer(length)))
+	runtime.KeepAlive(length)
 	return _c0_r
 }
 
-func DefSubclassProc(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr) uintptr {
-	return c0rt.ReenterGP4(uintptr(ProcDefSubclassProc.Addr()), hwnd, message, wParam, lParam)
+func DefSubclassProc(hWnd uintptr, uMsg uintptr, wParam uintptr, lParam uintptr) uintptr {
+	return c0rt.ReenterGP4(uintptr(ProcDefSubclassProc.Addr()), hWnd, uMsg, wParam, lParam)
 }
 
-func RemoveWindowSubclass(hwnd uintptr, frameOverrideSubclass uintptr, embeddedRootSubclassID uintptr) {
-	c0rt.ReenterGP3(uintptr(ProcRemoveWindowSubclass.Addr()), hwnd, frameOverrideSubclass, embeddedRootSubclassID)
+func RemoveWindowSubclass(hWnd uintptr, pfnSubclass uintptr, uIdSubclass uintptr) {
+	c0rt.ReenterGP3(uintptr(ProcRemoveWindowSubclass.Addr()), hWnd, pfnSubclass, uIdSubclass)
 }
 
-func SetWindowSubclass(hwnd uintptr, frameOverrideSubclass uintptr, embeddedRootSubclassID uintptr, a3 uintptr) (uintptr, uintptr) {
+func SetWindowSubclass(hWnd uintptr, pfnSubclass uintptr, uIdSubclass uintptr, dwRefData uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcSetWindowSubclass.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hwnd, frameOverrideSubclass, embeddedRootSubclassID, a3}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcSetWindowSubclass.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hWnd, pfnSubclass, uIdSubclass, dwRefData}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -6377,45 +6403,45 @@ func SetWindowSubclass(hwnd uintptr, frameOverrideSubclass uintptr, embeddedRoot
 
 func CommDlgExtendedError() uintptr { return c0rt.ReenterGP0(uintptr(procCommDlgExtendedError.Addr())) }
 
-func GetOpenFileNameW(ofn unsafe.Pointer) uintptr {
+func GetOpenFileNameW(param0 unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = ofn
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetOpenFileNameW.Addr()), GP: [8]uintptr{uintptr(ofn)}}
+	_c0_hf.Pins[0] = param0
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetOpenFileNameW.Addr()), GP: [8]uintptr{uintptr(param0)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func D2D1CreateFactory(singleThreaded uintptr, iidD2D1Factory1 unsafe.Pointer, a2 uintptr, factory unsafe.Pointer) uintptr {
+func D2D1CreateFactory(factoryType uintptr, riid unsafe.Pointer, pFactoryOptions uintptr, ppIFactory unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidD2D1Factory1
-	_c0_hf.Pins[1] = factory
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procD2D1CreateFactory.Addr()), GP: [8]uintptr{singleThreaded, uintptr(iidD2D1Factory1), a2, uintptr(factory)}}
+	_c0_hf.Pins[0] = riid
+	_c0_hf.Pins[1] = ppIFactory
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procD2D1CreateFactory.Addr()), GP: [8]uintptr{factoryType, uintptr(riid), pFactoryOptions, uintptr(ppIFactory)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CreateDirect3D11DeviceFromDXGIDevice(dxgi uintptr, winrt unsafe.Pointer) uintptr {
+func CreateDirect3D11DeviceFromDXGIDevice(dxgiDevice uintptr, graphicsDevice unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = winrt
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcCreateDirect3D11DeviceFromDXGIDevice.Addr()), GP: [8]uintptr{dxgi, uintptr(winrt)}}
+	_c0_hf.Pins[0] = graphicsDevice
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcCreateDirect3D11DeviceFromDXGIDevice.Addr()), GP: [8]uintptr{dxgiDevice, uintptr(graphicsDevice)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func D3D11CreateDevice(a0 uintptr, driver uintptr, a2 uintptr, flags uintptr, a4 uintptr, a5 uintptr, d3dSDKVersion uintptr, device unsafe.Pointer, a8 uintptr, a9 uintptr) uintptr {
+func D3D11CreateDevice(pAdapter uintptr, driverType uintptr, software uintptr, flags uintptr, pFeatureLevels uintptr, featureLevels uintptr, sDKVersion uintptr, ppDevice unsafe.Pointer, pFeatureLevel uintptr, ppImmediateContext uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = device
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a8))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a9))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procD3D11CreateDevice.Addr()), GP: [8]uintptr{a0, driver, a2, flags, a4, a5, d3dSDKVersion, uintptr(device)}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = ppDevice
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(pFeatureLevel))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(ppImmediateContext))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procD3D11CreateDevice.Addr()), GP: [8]uintptr{pAdapter, driverType, software, flags, pFeatureLevels, featureLevels, sDKVersion, uintptr(ppDevice)}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6423,14 +6449,14 @@ func D3D11CreateDevice(a0 uintptr, driver uintptr, a2 uintptr, flags uintptr, a4
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(d3dSDKVersion))
-		_c0_hf.Pins[0] = device
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(device)))
-		c0rt.WriteU64(_c0_bp, 32, 8, uint64(a8))
-		c0rt.WriteU64(_c0_bp, 40, 8, uint64(a9))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procD3D11CreateDevice.Addr()), GP: [8]uintptr{a0, driver, a2, flags}, Stack: _c0_bp, StackSz: 48}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(pFeatureLevels))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(featureLevels))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(sDKVersion))
+		_c0_hf.Pins[0] = ppDevice
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(ppDevice)))
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(pFeatureLevel))
+		c0rt.WriteU64(_c0_bp, 40, 8, uint64(ppImmediateContext))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procD3D11CreateDevice.Addr()), GP: [8]uintptr{pAdapter, driverType, software, flags}, Stack: _c0_bp, StackSz: 48}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6438,20 +6464,20 @@ func D3D11CreateDevice(a0 uintptr, driver uintptr, a2 uintptr, flags uintptr, a4
 	}
 }
 
-func D3DCompile(code *byte, a1 uintptr, name *byte, a3 uintptr, a4 uintptr, e *byte, t *byte, flags uintptr, a8 uintptr, blob unsafe.Pointer, errs unsafe.Pointer) uintptr {
+func D3DCompile(pSrcData *byte, srcDataSize uintptr, pSourceName *byte, pDefines uintptr, pInclude uintptr, pEntrypoint *byte, pTarget *byte, flags1 uintptr, flags2 uintptr, ppCode unsafe.Pointer, ppErrorMsgs unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(code)
-		_c0_hf.Pins[1] = unsafe.Pointer(name)
-		_c0_hf.Pins[2] = unsafe.Pointer(e)
-		_c0_hf.Pins[3] = unsafe.Pointer(t)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a8))
-		_c0_hf.Pins[4] = blob
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(blob)))
-		_c0_hf.Pins[5] = errs
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(errs)))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcD3DCompile.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(code)), a1, uintptr(unsafe.Pointer(name)), a3, a4, uintptr(unsafe.Pointer(e)), uintptr(unsafe.Pointer(t)), flags}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Pins[0] = unsafe.Pointer(pSrcData)
+		_c0_hf.Pins[1] = unsafe.Pointer(pSourceName)
+		_c0_hf.Pins[2] = unsafe.Pointer(pEntrypoint)
+		_c0_hf.Pins[3] = unsafe.Pointer(pTarget)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(flags2))
+		_c0_hf.Pins[4] = ppCode
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(ppCode)))
+		_c0_hf.Pins[5] = ppErrorMsgs
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(ppErrorMsgs)))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcD3DCompile.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pSrcData)), srcDataSize, uintptr(unsafe.Pointer(pSourceName)), pDefines, pInclude, uintptr(unsafe.Pointer(pEntrypoint)), uintptr(unsafe.Pointer(pTarget)), flags1}, Stack: _c0_bp, StackSz: 24}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6459,20 +6485,20 @@ func D3DCompile(code *byte, a1 uintptr, name *byte, a3 uintptr, a4 uintptr, e *b
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(code)
-		_c0_hf.Pins[1] = unsafe.Pointer(name)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		_c0_hf.Pins[2] = unsafe.Pointer(e)
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(e))))
-		_c0_hf.Pins[3] = unsafe.Pointer(t)
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(unsafe.Pointer(t))))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(flags))
-		c0rt.WriteU64(_c0_bp, 32, 8, uint64(a8))
-		_c0_hf.Pins[4] = blob
-		c0rt.WriteU64(_c0_bp, 40, 8, uint64(uintptr(blob)))
-		_c0_hf.Pins[5] = errs
-		c0rt.WriteU64(_c0_bp, 48, 8, uint64(uintptr(errs)))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcD3DCompile.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(code)), a1, uintptr(unsafe.Pointer(name)), a3}, Stack: _c0_bp, StackSz: 56}
+		_c0_hf.Pins[0] = unsafe.Pointer(pSrcData)
+		_c0_hf.Pins[1] = unsafe.Pointer(pSourceName)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(pInclude))
+		_c0_hf.Pins[2] = unsafe.Pointer(pEntrypoint)
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(pEntrypoint))))
+		_c0_hf.Pins[3] = unsafe.Pointer(pTarget)
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(unsafe.Pointer(pTarget))))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(flags1))
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(flags2))
+		_c0_hf.Pins[4] = ppCode
+		c0rt.WriteU64(_c0_bp, 40, 8, uint64(uintptr(ppCode)))
+		_c0_hf.Pins[5] = ppErrorMsgs
+		c0rt.WriteU64(_c0_bp, 48, 8, uint64(uintptr(ppErrorMsgs)))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcD3DCompile.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pSrcData)), srcDataSize, uintptr(unsafe.Pointer(pSourceName)), pDefines}, Stack: _c0_bp, StackSz: 56}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6480,98 +6506,98 @@ func D3DCompile(code *byte, a1 uintptr, name *byte, a3 uintptr, a4 uintptr, e *b
 	}
 }
 
-func DCompositionCreateDevice2(a0 uintptr, iidDCompDesktopDevice unsafe.Pointer, device unsafe.Pointer) uintptr {
+func DCompositionCreateDevice2(renderingDevice uintptr, iid unsafe.Pointer, dcompositionDevice unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidDCompDesktopDevice
-	_c0_hf.Pins[1] = device
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDCompositionCreateDevice2.Addr()), GP: [8]uintptr{a0, uintptr(iidDCompDesktopDevice), uintptr(device)}}
+	_c0_hf.Pins[0] = iid
+	_c0_hf.Pins[1] = dcompositionDevice
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDCompositionCreateDevice2.Addr()), GP: [8]uintptr{renderingDevice, uintptr(iid), uintptr(dcompositionDevice)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DnsServiceBrowse(request unsafe.Pointer, cancel unsafe.Pointer) uintptr {
+func DnsServiceBrowse(pRequest unsafe.Pointer, pCancel unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = request
-	_c0_hf.Pins[1] = cancel
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceBrowse.Addr()), GP: [8]uintptr{uintptr(request), uintptr(cancel)}}
+	_c0_hf.Pins[0] = pRequest
+	_c0_hf.Pins[1] = pCancel
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceBrowse.Addr()), GP: [8]uintptr{uintptr(pRequest), uintptr(pCancel)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DnsServiceBrowseCancel(cancel unsafe.Pointer) uintptr {
+func DnsServiceBrowseCancel(pCancelHandle unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = cancel
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceBrowseCancel.Addr()), GP: [8]uintptr{uintptr(cancel)}}
+	_c0_hf.Pins[0] = pCancelHandle
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceBrowseCancel.Addr()), GP: [8]uintptr{uintptr(pCancelHandle)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DnsServiceDeRegister(request unsafe.Pointer, a1 uintptr) uintptr {
+func DnsServiceDeRegister(pRequest unsafe.Pointer, pCancel uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = request
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceDeRegister.Addr()), GP: [8]uintptr{uintptr(request), a1}}
+	_c0_hf.Pins[0] = pRequest
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceDeRegister.Addr()), GP: [8]uintptr{uintptr(pRequest), pCancel}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DnsServiceFreeInstance(instance unsafe.Pointer) {
+func DnsServiceFreeInstance(pInstance unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = instance
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceFreeInstance.Addr()), GP: [8]uintptr{uintptr(instance)}}
+	_c0_hf.Pins[0] = pInstance
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceFreeInstance.Addr()), GP: [8]uintptr{uintptr(pInstance)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func DnsServiceRegister(request unsafe.Pointer, a1 uintptr) uintptr {
+func DnsServiceRegister(pRequest unsafe.Pointer, pCancel uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = request
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceRegister.Addr()), GP: [8]uintptr{uintptr(request), a1}}
-	_c0_hf.Exec()
-	_c0_ret := _c0_hf.GR[0]
-	c0rt.Release(_c0_hf)
-	return _c0_ret
-}
-
-func DnsServiceResolve(request unsafe.Pointer, cancel unsafe.Pointer) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = request
-	_c0_hf.Pins[1] = cancel
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceResolve.Addr()), GP: [8]uintptr{uintptr(request), uintptr(cancel)}}
+	_c0_hf.Pins[0] = pRequest
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceRegister.Addr()), GP: [8]uintptr{uintptr(pRequest), pCancel}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DnsServiceResolveCancel(cancel unsafe.Pointer) uintptr {
+func DnsServiceResolve(pRequest unsafe.Pointer, pCancel unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = cancel
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceResolveCancel.Addr()), GP: [8]uintptr{uintptr(cancel)}}
+	_c0_hf.Pins[0] = pRequest
+	_c0_hf.Pins[1] = pCancel
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceResolve.Addr()), GP: [8]uintptr{uintptr(pRequest), uintptr(pCancel)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DnsServiceConstructInstance(name *uint16, hostname *uint16, a2 uintptr, a3 uintptr, port uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 **uint16, a9 **uint16) (uintptr, uintptr) {
+func DnsServiceResolveCancel(pCancelHandle unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = pCancelHandle
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceResolveCancel.Addr()), GP: [8]uintptr{uintptr(pCancelHandle)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func DnsServiceConstructInstance(pServiceName *uint16, pHostName *uint16, pIp4 uintptr, pIp6 uintptr, wPort uintptr, wPriority uintptr, wWeight uintptr, dwPropertiesCount uintptr, keys **uint16, values **uint16) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(name)
-		_c0_hf.Pins[1] = unsafe.Pointer(hostname)
-		_c0_hf.Pins[2] = unsafe.Pointer(a8)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(a8))))
-		_c0_hf.Pins[3] = unsafe.Pointer(a9)
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(a9))))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceConstructInstance.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(hostname)), a2, a3, port, a5, a6, a7}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(pServiceName)
+		_c0_hf.Pins[1] = unsafe.Pointer(pHostName)
+		_c0_hf.Pins[2] = unsafe.Pointer(keys)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(keys))))
+		_c0_hf.Pins[3] = unsafe.Pointer(values)
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(values))))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceConstructInstance.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(pServiceName)), uintptr(unsafe.Pointer(pHostName)), pIp4, pIp6, wPort, wPriority, wWeight, dwPropertiesCount}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -6580,17 +6606,17 @@ func DnsServiceConstructInstance(name *uint16, hostname *uint16, a2 uintptr, a3 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(name)
-		_c0_hf.Pins[1] = unsafe.Pointer(hostname)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(port))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a6))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a7))
-		_c0_hf.Pins[2] = unsafe.Pointer(a8)
-		c0rt.WriteU64(_c0_bp, 32, 8, uint64(uintptr(unsafe.Pointer(a8))))
-		_c0_hf.Pins[3] = unsafe.Pointer(a9)
-		c0rt.WriteU64(_c0_bp, 40, 8, uint64(uintptr(unsafe.Pointer(a9))))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceConstructInstance.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(hostname)), a2, a3}, Stack: _c0_bp, StackSz: 48}
+		_c0_hf.Pins[0] = unsafe.Pointer(pServiceName)
+		_c0_hf.Pins[1] = unsafe.Pointer(pHostName)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(wPort))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(wPriority))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(wWeight))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(dwPropertiesCount))
+		_c0_hf.Pins[2] = unsafe.Pointer(keys)
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(uintptr(unsafe.Pointer(keys))))
+		_c0_hf.Pins[3] = unsafe.Pointer(values)
+		c0rt.WriteU64(_c0_bp, 40, 8, uint64(uintptr(unsafe.Pointer(values))))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDnsServiceConstructInstance.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(pServiceName)), uintptr(unsafe.Pointer(pHostName)), pIp4, pIp6}, Stack: _c0_bp, StackSz: 48}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -6599,20 +6625,20 @@ func DnsServiceConstructInstance(name *uint16, hostname *uint16, a2 uintptr, a3 
 	}
 }
 
-func DwmExtendFrameIntoClientArea(hwnd uintptr, m unsafe.Pointer) uintptr {
+func DwmExtendFrameIntoClientArea(hWnd uintptr, pMarInset unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = m
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procDwmExtendFrameIntoClientArea.Addr()), GP: [8]uintptr{hwnd, uintptr(m)}}
+	_c0_hf.Pins[0] = pMarInset
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procDwmExtendFrameIntoClientArea.Addr()), GP: [8]uintptr{hWnd, uintptr(pMarInset)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DwmSetWindowAttribute(hwnd uintptr, dwmwaSystemBackdropType uintptr, backdrop unsafe.Pointer, a3 uintptr) uintptr {
+func DwmSetWindowAttribute(hwnd uintptr, dwAttribute uintptr, pvAttribute unsafe.Pointer, cbAttribute uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = backdrop
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDwmSetWindowAttribute.Addr()), GP: [8]uintptr{hwnd, dwmwaSystemBackdropType, uintptr(backdrop), a3}}
+	_c0_hf.Pins[0] = pvAttribute
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDwmSetWindowAttribute.Addr()), GP: [8]uintptr{hwnd, dwAttribute, uintptr(pvAttribute), cbAttribute}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -6621,34 +6647,34 @@ func DwmSetWindowAttribute(hwnd uintptr, dwmwaSystemBackdropType uintptr, backdr
 
 func DwmFlush() uintptr { return c0rt.GP0(uintptr(procDwmFlush.Addr())) }
 
-func DwmGetCompositionTimingInfo(a0 uintptr, info *byte) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procDwmGetCompositionTimingInfo.Addr()), a0, uintptr(unsafe.Pointer(info)))
-	runtime.KeepAlive(info)
+func DwmGetCompositionTimingInfo(hwnd uintptr, pTimingInfo *byte) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procDwmGetCompositionTimingInfo.Addr()), hwnd, uintptr(unsafe.Pointer(pTimingInfo)))
+	runtime.KeepAlive(pTimingInfo)
 	return _c0_r
 }
 
-func DwmGetWindowAttribute(hwnd uintptr, dwmwaNCRenderingEnabled uintptr, enabled unsafe.Pointer, a3 uintptr) uintptr {
-	_c0_r := c0rt.GP4(uintptr(ProcDwmGetWindowAttribute.Addr()), hwnd, dwmwaNCRenderingEnabled, uintptr(enabled), a3)
-	runtime.KeepAlive(enabled)
+func DwmGetWindowAttribute(hwnd uintptr, dwAttribute uintptr, pvAttribute unsafe.Pointer, cbAttribute uintptr) uintptr {
+	_c0_r := c0rt.GP4(uintptr(ProcDwmGetWindowAttribute.Addr()), hwnd, dwAttribute, uintptr(pvAttribute), cbAttribute)
+	runtime.KeepAlive(pvAttribute)
 	return _c0_r
 }
 
-func DWriteCreateFactory(dwFactoryShared uintptr, iidDWriteFactory unsafe.Pointer, f unsafe.Pointer) uintptr {
+func DWriteCreateFactory(factoryType uintptr, iid unsafe.Pointer, factory unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidDWriteFactory
-	_c0_hf.Pins[1] = f
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procDWriteCreateFactory.Addr()), GP: [8]uintptr{dwFactoryShared, uintptr(iidDWriteFactory), uintptr(f)}}
+	_c0_hf.Pins[0] = iid
+	_c0_hf.Pins[1] = factory
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procDWriteCreateFactory.Addr()), GP: [8]uintptr{factoryType, uintptr(iid), uintptr(factory)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CreateDXGIFactory1(iidIDXGIFactory1 unsafe.Pointer, factory unsafe.Pointer) uintptr {
+func CreateDXGIFactory1(riid unsafe.Pointer, ppFactory unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidIDXGIFactory1
-	_c0_hf.Pins[1] = factory
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcCreateDXGIFactory1.Addr()), GP: [8]uintptr{uintptr(iidIDXGIFactory1), uintptr(factory)}}
+	_c0_hf.Pins[0] = riid
+	_c0_hf.Pins[1] = ppFactory
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcCreateDXGIFactory1.Addr()), GP: [8]uintptr{uintptr(riid), uintptr(ppFactory)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -6669,193 +6695,191 @@ func SetPreferredAppMode(fn uintptr, mode uintptr) uintptr { return c0rt.Reenter
 
 func FlushMenuThemes(fn uintptr) { c0rt.ReenterGP0(fn) }
 
-func BitBlt(mem uintptr, a1 uintptr, a2 uintptr, width uintptr, height uintptr, screenDC uintptr, x uintptr, y uintptr, srcCopy uintptr) uintptr {
-	return c0rt.GP9(uintptr(procBitBlt.Addr()), mem, a1, a2, width, height, screenDC, x, y, srcCopy)
+func BitBlt(hdc uintptr, x uintptr, y uintptr, cx uintptr, cy uintptr, hdcSrc uintptr, x1 uintptr, y1 uintptr, rop uintptr) uintptr {
+	return c0rt.GP9(uintptr(procBitBlt.Addr()), hdc, x, y, cx, cy, hdcSrc, x1, y1, rop)
 }
 
-func ChoosePixelFormat(hdc uintptr, pfd unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procChoosePixelFormat.Addr()), hdc, uintptr(pfd))
-	runtime.KeepAlive(pfd)
+func ChoosePixelFormat(hdc uintptr, ppfd unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procChoosePixelFormat.Addr()), hdc, uintptr(ppfd))
+	runtime.KeepAlive(ppfd)
 	return _c0_r
 }
 
-func CombineRgn(region uintptr, region2 uintptr, cut uintptr, rgnAnd uintptr) {
-	c0rt.GP4(uintptr(procCombineRgn.Addr()), region, region2, cut, rgnAnd)
+func CombineRgn(hrgnDst uintptr, hrgnSrc1 uintptr, hrgnSrc2 uintptr, iMode uintptr) {
+	c0rt.GP4(uintptr(procCombineRgn.Addr()), hrgnDst, hrgnSrc1, hrgnSrc2, iMode)
 }
 
-func CreateBitmap(size uintptr, h uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr {
-	return c0rt.GP5(uintptr(procCreateBitmap.Addr()), size, h, a2, a3, a4)
+func CreateBitmap(nWidth uintptr, nHeight uintptr, nPlanes uintptr, nBitCount uintptr, lpBits uintptr) uintptr {
+	return c0rt.GP5(uintptr(procCreateBitmap.Addr()), nWidth, nHeight, nPlanes, nBitCount, lpBits)
 }
 
-func CreateCompatibleBitmap(dc uintptr, width uintptr, height uintptr) uintptr {
-	return c0rt.GP3(uintptr(procCreateCompatibleBitmap.Addr()), dc, width, height)
+func CreateCompatibleBitmap(hdc uintptr, cx uintptr, cy uintptr) uintptr {
+	return c0rt.GP3(uintptr(procCreateCompatibleBitmap.Addr()), hdc, cx, cy)
 }
 
-func CreateCompatibleDC(dc uintptr) uintptr {
-	return c0rt.GP1(uintptr(procCreateCompatibleDC.Addr()), dc)
+func CreateCompatibleDC(hdc uintptr) uintptr {
+	return c0rt.GP1(uintptr(procCreateCompatibleDC.Addr()), hdc)
 }
 
-func CreateDIBSection(dc uintptr, bi unsafe.Pointer, a2 uintptr, bits *unsafe.Pointer, a4 uintptr, a5 uintptr) uintptr {
-	_c0_r := c0rt.GP6(uintptr(procCreateDIBSection.Addr()), dc, uintptr(bi), a2, uintptr(unsafe.Pointer(bits)), a4, a5)
-	runtime.KeepAlive(bi)
-	runtime.KeepAlive(bits)
+func CreateDIBSection(hdc uintptr, pbmi unsafe.Pointer, usage uintptr, ppvBits *unsafe.Pointer, hSection uintptr, offset uintptr) uintptr {
+	_c0_r := c0rt.GP6(uintptr(procCreateDIBSection.Addr()), hdc, uintptr(pbmi), usage, uintptr(unsafe.Pointer(ppvBits)), hSection, offset)
+	runtime.KeepAlive(pbmi)
+	runtime.KeepAlive(ppvBits)
 	return _c0_r
 }
 
-func CreateFontW(height uintptr, a1 uintptr, a2 uintptr, a3 uintptr, fwBold uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, antialiased uintptr, a12 uintptr, a13 *uint16) uintptr {
+func CreateFontW(cHeight uintptr, cWidth uintptr, cEscapement uintptr, cOrientation uintptr, cWeight uintptr, bItalic uintptr, bUnderline uintptr, bStrikeOut uintptr, iCharSet uintptr, iOutPrecision uintptr, iClipPrecision uintptr, iQuality uintptr, iPitchAndFamily uintptr, pszFaceName *uint16) uintptr {
 	if runtime.GOARCH == "arm64" {
 		var _c0_buf [48]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a8))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a9))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a10))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(antialiased))
-		c0rt.WriteU64(_c0_bp, 32, 8, uint64(a12))
-		c0rt.WriteU64(_c0_bp, 40, 8, uint64(uintptr(unsafe.Pointer(a13))))
-		_c0_f := c0rt.Frame{Fn: uintptr(procCreateFontW.Addr()), GP: [8]uintptr{height, a1, a2, a3, fwBold, a5, a6, a7}, Stack: _c0_bp, StackSz: 48}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(iCharSet))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(iOutPrecision))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(iClipPrecision))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(iQuality))
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(iPitchAndFamily))
+		c0rt.WriteU64(_c0_bp, 40, 8, uint64(uintptr(unsafe.Pointer(pszFaceName))))
+		_c0_f := c0rt.Frame{Fn: uintptr(procCreateFontW.Addr()), GP: [8]uintptr{cHeight, cWidth, cEscapement, cOrientation, cWeight, bItalic, bUnderline, bStrikeOut}, Stack: _c0_bp, StackSz: 48}
 		_c0_f.Exec()
-		runtime.KeepAlive(a13)
+		runtime.KeepAlive(pszFaceName)
 		return _c0_f.GR[0]
 	} else {
 		var _c0_buf [80]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(fwBold))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a6))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a7))
-		c0rt.WriteU64(_c0_bp, 32, 8, uint64(a8))
-		c0rt.WriteU64(_c0_bp, 40, 8, uint64(a9))
-		c0rt.WriteU64(_c0_bp, 48, 8, uint64(a10))
-		c0rt.WriteU64(_c0_bp, 56, 8, uint64(antialiased))
-		c0rt.WriteU64(_c0_bp, 64, 8, uint64(a12))
-		c0rt.WriteU64(_c0_bp, 72, 8, uint64(uintptr(unsafe.Pointer(a13))))
-		_c0_f := c0rt.Frame{Fn: uintptr(procCreateFontW.Addr()), GP: [8]uintptr{height, a1, a2, a3}, Stack: _c0_bp, StackSz: 80}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(cWeight))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(bItalic))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(bUnderline))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(bStrikeOut))
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(iCharSet))
+		c0rt.WriteU64(_c0_bp, 40, 8, uint64(iOutPrecision))
+		c0rt.WriteU64(_c0_bp, 48, 8, uint64(iClipPrecision))
+		c0rt.WriteU64(_c0_bp, 56, 8, uint64(iQuality))
+		c0rt.WriteU64(_c0_bp, 64, 8, uint64(iPitchAndFamily))
+		c0rt.WriteU64(_c0_bp, 72, 8, uint64(uintptr(unsafe.Pointer(pszFaceName))))
+		_c0_f := c0rt.Frame{Fn: uintptr(procCreateFontW.Addr()), GP: [8]uintptr{cHeight, cWidth, cEscapement, cOrientation}, Stack: _c0_bp, StackSz: 80}
 		_c0_f.Exec()
-		runtime.KeepAlive(a13)
+		runtime.KeepAlive(pszFaceName)
 		return _c0_f.GR[0]
 	}
 }
 
-func CreateRectRgn(a0 uintptr, a1 uintptr, width uintptr, height uintptr) uintptr {
-	return c0rt.GP4(uintptr(procCreateRectRgn.Addr()), a0, a1, width, height)
+func CreateRectRgn(x1 uintptr, y1 uintptr, x2 uintptr, y2 uintptr) uintptr {
+	return c0rt.GP4(uintptr(procCreateRectRgn.Addr()), x1, y1, x2, y2)
 }
 
-func CreateRoundRectRgn(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr) uintptr {
-	return c0rt.GP6(uintptr(procCreateRoundRectRgn.Addr()), a0, a1, a2, a3, a4, a5)
+func CreateRoundRectRgn(x1 uintptr, y1 uintptr, x2 uintptr, y2 uintptr, w uintptr, h uintptr) uintptr {
+	return c0rt.GP6(uintptr(procCreateRoundRectRgn.Addr()), x1, y1, x2, y2, w, h)
 }
 
-func DeleteDC(dc uintptr) { c0rt.GP1(uintptr(procDeleteDC.Addr()), dc) }
+func DeleteDC(hdc uintptr) { c0rt.GP1(uintptr(procDeleteDC.Addr()), hdc) }
 
-func DeleteObject(dib uintptr) { c0rt.GP1(uintptr(procDeleteObject.Addr()), dib) }
+func DeleteObject(ho uintptr) { c0rt.GP1(uintptr(procDeleteObject.Addr()), ho) }
 
-func GetDIBits(mem uintptr, bmp uintptr, a2 uintptr, height uintptr, pix unsafe.Pointer, info unsafe.Pointer, a6 uintptr) uintptr {
-	_c0_r := c0rt.GP7(uintptr(procGetDIBits.Addr()), mem, bmp, a2, height, uintptr(pix), uintptr(info), a6)
-	runtime.KeepAlive(pix)
-	runtime.KeepAlive(info)
+func GetDIBits(hdc uintptr, hbm uintptr, start uintptr, cLines uintptr, lpvBits unsafe.Pointer, lpbmi unsafe.Pointer, usage uintptr) uintptr {
+	_c0_r := c0rt.GP7(uintptr(procGetDIBits.Addr()), hdc, hbm, start, cLines, uintptr(lpvBits), uintptr(lpbmi), usage)
+	runtime.KeepAlive(lpvBits)
+	runtime.KeepAlive(lpbmi)
 	return _c0_r
 }
 
-func GetObjectW(color uintptr, a1 uintptr, bm unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP3(uintptr(procGetObjectW.Addr()), color, a1, uintptr(bm))
-	runtime.KeepAlive(bm)
+func GetObjectW(h uintptr, c uintptr, pv unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procGetObjectW.Addr()), h, c, uintptr(pv))
+	runtime.KeepAlive(pv)
 	return _c0_r
 }
 
-func GetPixel(dc uintptr, x uintptr, y uintptr) uintptr {
-	return c0rt.GP3(uintptr(procGetPixel.Addr()), dc, x, y)
+func GetPixel(hdc uintptr, x uintptr, y uintptr) uintptr {
+	return c0rt.GP3(uintptr(procGetPixel.Addr()), hdc, x, y)
 }
 
-func SelectObject(mem uintptr, old uintptr) uintptr {
-	return c0rt.GP2(uintptr(procSelectObject.Addr()), mem, old)
+func SelectObject(hdc uintptr, h uintptr) uintptr {
+	return c0rt.GP2(uintptr(procSelectObject.Addr()), hdc, h)
 }
 
-func SetBkMode(dc uintptr, transparent uintptr) {
-	c0rt.GP2(uintptr(procSetBkMode.Addr()), dc, transparent)
-}
+func SetBkMode(hdc uintptr, mode uintptr) { c0rt.GP2(uintptr(procSetBkMode.Addr()), hdc, mode) }
 
-func SetPixelFormat(hdc uintptr, pf uintptr, pfd unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP3(uintptr(procSetPixelFormat.Addr()), hdc, pf, uintptr(pfd))
-	runtime.KeepAlive(pfd)
+func SetPixelFormat(hdc uintptr, format uintptr, ppfd unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procSetPixelFormat.Addr()), hdc, format, uintptr(ppfd))
+	runtime.KeepAlive(ppfd)
 	return _c0_r
 }
 
-func SetTextColor(dc uintptr, a1 uintptr) { c0rt.GP2(uintptr(procSetTextColor.Addr()), dc, a1) }
+func SetTextColor(hdc uintptr, color uintptr) { c0rt.GP2(uintptr(procSetTextColor.Addr()), hdc, color) }
 
-func HidD_GetProductString(h uintptr, buf unsafe.Pointer, size uintptr) uintptr {
+func HidD_GetProductString(hidDeviceObject uintptr, buffer unsafe.Pointer, bufferLength uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = buf
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcHidDGetProductString.Addr()), GP: [8]uintptr{h, uintptr(buf), size}}
+	_c0_hf.Pins[0] = buffer
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcHidDGetProductString.Addr()), GP: [8]uintptr{hidDeviceObject, uintptr(buffer), bufferLength}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func HidD_GetFeature(h uintptr, report unsafe.Pointer, size uintptr) uintptr {
+func HidD_GetFeature(hidDeviceObject uintptr, reportBuffer unsafe.Pointer, reportBufferLength uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = report
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procHidDGetFeature.Addr()), GP: [8]uintptr{h, uintptr(report), size}}
+	_c0_hf.Pins[0] = reportBuffer
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procHidDGetFeature.Addr()), GP: [8]uintptr{hidDeviceObject, uintptr(reportBuffer), reportBufferLength}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func HidP_GetCaps(preparsed unsafe.Pointer, caps unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(ProcHidPGetCaps.Addr()), uintptr(preparsed), uintptr(caps))
-	runtime.KeepAlive(preparsed)
-	runtime.KeepAlive(caps)
+func HidP_GetCaps(preparsedData unsafe.Pointer, capabilities unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(ProcHidPGetCaps.Addr()), uintptr(preparsedData), uintptr(capabilities))
+	runtime.KeepAlive(preparsedData)
+	runtime.KeepAlive(capabilities)
 	return _c0_r
 }
 
-func HidP_GetButtonCaps(reportType uintptr, caps unsafe.Pointer, n *uint16, preparsed unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP4(uintptr(procHidPGetButtonCaps.Addr()), reportType, uintptr(caps), uintptr(unsafe.Pointer(n)), uintptr(preparsed))
-	runtime.KeepAlive(caps)
-	runtime.KeepAlive(n)
-	runtime.KeepAlive(preparsed)
+func HidP_GetButtonCaps(reportType uintptr, buttonCaps unsafe.Pointer, buttonCapsLength *uint16, preparsedData unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP4(uintptr(procHidPGetButtonCaps.Addr()), reportType, uintptr(buttonCaps), uintptr(unsafe.Pointer(buttonCapsLength)), uintptr(preparsedData))
+	runtime.KeepAlive(buttonCaps)
+	runtime.KeepAlive(buttonCapsLength)
+	runtime.KeepAlive(preparsedData)
 	return _c0_r
 }
 
-func HidP_GetValueCaps(reportType uintptr, caps unsafe.Pointer, n *uint16, preparsed unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP4(uintptr(procHidPGetValueCaps.Addr()), reportType, uintptr(caps), uintptr(unsafe.Pointer(n)), uintptr(preparsed))
-	runtime.KeepAlive(caps)
-	runtime.KeepAlive(n)
-	runtime.KeepAlive(preparsed)
+func HidP_GetValueCaps(reportType uintptr, valueCaps unsafe.Pointer, valueCapsLength *uint16, preparsedData unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP4(uintptr(procHidPGetValueCaps.Addr()), reportType, uintptr(valueCaps), uintptr(unsafe.Pointer(valueCapsLength)), uintptr(preparsedData))
+	runtime.KeepAlive(valueCaps)
+	runtime.KeepAlive(valueCapsLength)
+	runtime.KeepAlive(preparsedData)
 	return _c0_r
 }
 
-func HidP_GetUsages(reportType uintptr, usagePage uintptr, collection uintptr, usages *uint16, n *uint32, preparsed unsafe.Pointer, report unsafe.Pointer, size uintptr) uintptr {
-	_c0_r := c0rt.GP8(uintptr(procHidPGetUsages.Addr()), reportType, usagePage, collection, uintptr(unsafe.Pointer(usages)), uintptr(unsafe.Pointer(n)), uintptr(preparsed), uintptr(report), size)
-	runtime.KeepAlive(usages)
-	runtime.KeepAlive(n)
-	runtime.KeepAlive(preparsed)
+func HidP_GetUsages(reportType uintptr, usagePage uintptr, linkCollection uintptr, usageList *uint16, usageLength *uint32, preparsedData unsafe.Pointer, report unsafe.Pointer, reportLength uintptr) uintptr {
+	_c0_r := c0rt.GP8(uintptr(procHidPGetUsages.Addr()), reportType, usagePage, linkCollection, uintptr(unsafe.Pointer(usageList)), uintptr(unsafe.Pointer(usageLength)), uintptr(preparsedData), uintptr(report), reportLength)
+	runtime.KeepAlive(usageList)
+	runtime.KeepAlive(usageLength)
+	runtime.KeepAlive(preparsedData)
 	runtime.KeepAlive(report)
 	return _c0_r
 }
 
-func HidP_GetUsageValue(reportType uintptr, usagePage uintptr, collection uintptr, usage uintptr, value *uint32, preparsed unsafe.Pointer, report unsafe.Pointer, size uintptr) uintptr {
-	_c0_r := c0rt.GP8(uintptr(procHidPGetUsageValue.Addr()), reportType, usagePage, collection, usage, uintptr(unsafe.Pointer(value)), uintptr(preparsed), uintptr(report), size)
-	runtime.KeepAlive(value)
-	runtime.KeepAlive(preparsed)
+func HidP_GetUsageValue(reportType uintptr, usagePage uintptr, linkCollection uintptr, usage uintptr, usageValue *uint32, preparsedData unsafe.Pointer, report unsafe.Pointer, reportLength uintptr) uintptr {
+	_c0_r := c0rt.GP8(uintptr(procHidPGetUsageValue.Addr()), reportType, usagePage, linkCollection, usage, uintptr(unsafe.Pointer(usageValue)), uintptr(preparsedData), uintptr(report), reportLength)
+	runtime.KeepAlive(usageValue)
+	runtime.KeepAlive(preparsedData)
 	runtime.KeepAlive(report)
 	return _c0_r
 }
 
-func HidP_GetScaledUsageValue(reportType uintptr, usagePage uintptr, collection uintptr, usage uintptr, value *int32, preparsed unsafe.Pointer, report unsafe.Pointer, size uintptr) uintptr {
-	_c0_r := c0rt.GP8(uintptr(ProcHidPGetScaledUsageValue.Addr()), reportType, usagePage, collection, usage, uintptr(unsafe.Pointer(value)), uintptr(preparsed), uintptr(report), size)
-	runtime.KeepAlive(value)
-	runtime.KeepAlive(preparsed)
+func HidP_GetScaledUsageValue(reportType uintptr, usagePage uintptr, linkCollection uintptr, usage uintptr, usageValue *int32, preparsedData unsafe.Pointer, report unsafe.Pointer, reportLength uintptr) uintptr {
+	_c0_r := c0rt.GP8(uintptr(ProcHidPGetScaledUsageValue.Addr()), reportType, usagePage, linkCollection, usage, uintptr(unsafe.Pointer(usageValue)), uintptr(preparsedData), uintptr(report), reportLength)
+	runtime.KeepAlive(usageValue)
+	runtime.KeepAlive(preparsedData)
 	runtime.KeepAlive(report)
 	return _c0_r
 }
 
-func UcalGetTimeZoneIDForWindowsID(in *uint16, a1 uintptr, regionPtr uintptr, out *uint16, a4 uintptr, status *int32) uintptr {
+func UcalGetTimeZoneIDForWindowsID(winid *uint16, lenArg uintptr, region uintptr, id *uint16, idCapacity uintptr, status *int32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(in)
-		_c0_hf.Pins[1] = unsafe.Pointer(out)
+		_c0_hf.Pins[0] = unsafe.Pointer(winid)
+		_c0_hf.Pins[1] = unsafe.Pointer(id)
 		_c0_hf.Pins[2] = unsafe.Pointer(status)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcUcalGetTimeZoneIDForWindowsID.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(in)), a1, regionPtr, uintptr(unsafe.Pointer(out)), a4, uintptr(unsafe.Pointer(status))}}
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcUcalGetTimeZoneIDForWindowsID.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(winid)), lenArg, region, uintptr(unsafe.Pointer(id)), idCapacity, uintptr(unsafe.Pointer(status))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6863,12 +6887,12 @@ func UcalGetTimeZoneIDForWindowsID(in *uint16, a1 uintptr, regionPtr uintptr, ou
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(in)
-		_c0_hf.Pins[1] = unsafe.Pointer(out)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
+		_c0_hf.Pins[0] = unsafe.Pointer(winid)
+		_c0_hf.Pins[1] = unsafe.Pointer(id)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(idCapacity))
 		_c0_hf.Pins[2] = unsafe.Pointer(status)
 		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(status))))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcUcalGetTimeZoneIDForWindowsID.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(in)), a1, regionPtr, uintptr(unsafe.Pointer(out))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcUcalGetTimeZoneIDForWindowsID.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(winid)), lenArg, region, uintptr(unsafe.Pointer(id))}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6876,8 +6900,8 @@ func UcalGetTimeZoneIDForWindowsID(in *uint16, a1 uintptr, regionPtr uintptr, ou
 	}
 }
 
-func UbrkOpen(kind int32, locale *byte, text *uint16, length int32, status *int32) uintptr {
-	_c0_r := c0rt.GP5(uintptr(ProcUbrkOpen.Addr()), uintptr(kind), uintptr(unsafe.Pointer(locale)), uintptr(unsafe.Pointer(text)), uintptr(length), uintptr(unsafe.Pointer(status)))
+func UbrkOpen(typ int32, locale *byte, text *uint16, textLength int32, status *int32) uintptr {
+	_c0_r := c0rt.GP5(uintptr(ProcUbrkOpen.Addr()), uintptr(typ), uintptr(unsafe.Pointer(locale)), uintptr(unsafe.Pointer(text)), uintptr(textLength), uintptr(unsafe.Pointer(status)))
 	runtime.KeepAlive(locale)
 	runtime.KeepAlive(text)
 	runtime.KeepAlive(status)
@@ -6898,72 +6922,72 @@ func UbrkPreceding(bi uintptr, offset int32) int32 {
 	return int32(c0rt.GP2(uintptr(ProcUbrkPreceding.Addr()), bi, uintptr(offset)))
 }
 
-func ImmAssociateContextEx(hwnd uintptr, a1 uintptr, flags uintptr) {
-	c0rt.ReenterGP3(uintptr(procImmAssociateContextEx.Addr()), hwnd, a1, flags)
+func ImmAssociateContextEx(param0 uintptr, param1 uintptr, param2 uintptr) {
+	c0rt.ReenterGP3(uintptr(procImmAssociateContextEx.Addr()), param0, param1, param2)
 }
 
-func ImmGetCompositionStringW(himc uintptr, which uintptr, buf *byte, a3 uintptr) uintptr {
+func ImmGetCompositionStringW(param0 uintptr, param1 uintptr, lpBuf *byte, dwBufLen uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(buf)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmGetCompositionStringW.Addr()), GP: [8]uintptr{himc, which, uintptr(unsafe.Pointer(buf)), a3}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpBuf)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmGetCompositionStringW.Addr()), GP: [8]uintptr{param0, param1, uintptr(unsafe.Pointer(lpBuf)), dwBufLen}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ImmGetCandidateWindow(himc uintptr, index uintptr, cand unsafe.Pointer) uintptr {
+func ImmGetCandidateWindow(param0 uintptr, param1 uintptr, lpCandidate unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = cand
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmGetCandidateWindow.Addr()), GP: [8]uintptr{himc, index, uintptr(cand)}}
+	_c0_hf.Pins[0] = lpCandidate
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmGetCandidateWindow.Addr()), GP: [8]uintptr{param0, param1, uintptr(lpCandidate)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ImmGetCompositionWindow(himc uintptr, comp unsafe.Pointer) uintptr {
+func ImmGetCompositionWindow(param0 uintptr, lpCompForm unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = comp
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmGetCompositionWindow.Addr()), GP: [8]uintptr{himc, uintptr(comp)}}
+	_c0_hf.Pins[0] = lpCompForm
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmGetCompositionWindow.Addr()), GP: [8]uintptr{param0, uintptr(lpCompForm)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ImmGetContext(hwnd uintptr) uintptr {
-	return c0rt.ReenterGP1(uintptr(procImmGetContext.Addr()), hwnd)
+func ImmGetContext(param0 uintptr) uintptr {
+	return c0rt.ReenterGP1(uintptr(procImmGetContext.Addr()), param0)
 }
 
-func ImmGetOpenStatus(himc uintptr) uintptr {
-	return c0rt.ReenterGP1(uintptr(procImmGetOpenStatus.Addr()), himc)
+func ImmGetOpenStatus(param0 uintptr) uintptr {
+	return c0rt.ReenterGP1(uintptr(procImmGetOpenStatus.Addr()), param0)
 }
 
-func ImmIsIME(hkl uintptr) uintptr { return c0rt.ReenterGP1(uintptr(procImmIsIME.Addr()), hkl) }
+func ImmIsIME(param0 uintptr) uintptr { return c0rt.ReenterGP1(uintptr(procImmIsIME.Addr()), param0) }
 
-func ImmNotifyIME(himc uintptr, niCompositionStr uintptr, action uintptr, a3 uintptr) {
-	c0rt.ReenterGP4(uintptr(procImmNotifyIME.Addr()), himc, niCompositionStr, action, a3)
+func ImmNotifyIME(param0 uintptr, dwAction uintptr, dwIndex uintptr, dwValue uintptr) {
+	c0rt.ReenterGP4(uintptr(procImmNotifyIME.Addr()), param0, dwAction, dwIndex, dwValue)
 }
 
-func ImmReleaseContext(hwnd uintptr, himc uintptr) {
-	c0rt.ReenterGP2(uintptr(procImmReleaseContext.Addr()), hwnd, himc)
+func ImmReleaseContext(param0 uintptr, param1 uintptr) {
+	c0rt.ReenterGP2(uintptr(procImmReleaseContext.Addr()), param0, param1)
 }
 
-func ImmSetCandidateWindow(himc uintptr, cand unsafe.Pointer) {
+func ImmSetCandidateWindow(param0 uintptr, lpCandidate unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = cand
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCandidateWindow.Addr()), GP: [8]uintptr{himc, uintptr(cand)}}
+	_c0_hf.Pins[0] = lpCandidate
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCandidateWindow.Addr()), GP: [8]uintptr{param0, uintptr(lpCandidate)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func ImmSetCompositionStringW(himc uintptr, index uintptr, comp unsafe.Pointer, compLen uintptr, read unsafe.Pointer, readLen uintptr) uintptr {
+func ImmSetCompositionStringW(param0 uintptr, dwIndex uintptr, lpComp unsafe.Pointer, dwCompLen uintptr, lpRead unsafe.Pointer, dwReadLen uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = comp
-		_c0_hf.Pins[1] = read
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCompositionStringW.Addr()), GP: [8]uintptr{himc, index, uintptr(comp), compLen, uintptr(read), readLen}}
+		_c0_hf.Pins[0] = lpComp
+		_c0_hf.Pins[1] = lpRead
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCompositionStringW.Addr()), GP: [8]uintptr{param0, dwIndex, uintptr(lpComp), dwCompLen, uintptr(lpRead), dwReadLen}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6971,11 +6995,11 @@ func ImmSetCompositionStringW(himc uintptr, index uintptr, comp unsafe.Pointer, 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = comp
-		_c0_hf.Pins[1] = read
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(read)))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(readLen))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCompositionStringW.Addr()), GP: [8]uintptr{himc, index, uintptr(comp), compLen}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = lpComp
+		_c0_hf.Pins[1] = lpRead
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(lpRead)))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(dwReadLen))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCompositionStringW.Addr()), GP: [8]uintptr{param0, dwIndex, uintptr(lpComp), dwCompLen}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -6983,27 +7007,27 @@ func ImmSetCompositionStringW(himc uintptr, index uintptr, comp unsafe.Pointer, 
 	}
 }
 
-func ImmSetCompositionWindow(himc uintptr, comp unsafe.Pointer) {
+func ImmSetCompositionWindow(param0 uintptr, lpCompForm unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = comp
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCompositionWindow.Addr()), GP: [8]uintptr{himc, uintptr(comp)}}
+	_c0_hf.Pins[0] = lpCompForm
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procImmSetCompositionWindow.Addr()), GP: [8]uintptr{param0, uintptr(lpCompForm)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func ImmSetOpenStatus(himc uintptr, open uintptr) uintptr {
-	return c0rt.ReenterGP2(uintptr(procImmSetOpenStatus.Addr()), himc, open)
+func ImmSetOpenStatus(param0 uintptr, param1 uintptr) uintptr {
+	return c0rt.ReenterGP2(uintptr(procImmSetOpenStatus.Addr()), param0, param1)
 }
 
-func CancelMibChangeNotify2(handle uintptr) uintptr {
-	return c0rt.ReenterGP1(uintptr(procCancelMibChangeNotify2.Addr()), handle)
+func CancelMibChangeNotify2(notificationHandle uintptr) uintptr {
+	return c0rt.ReenterGP1(uintptr(procCancelMibChangeNotify2.Addr()), notificationHandle)
 }
 
-func NotifyIpInterfaceChange(family uintptr, callback uintptr, context uintptr, initial uintptr, handle unsafe.Pointer) uintptr {
+func NotifyIpInterfaceChange(family uintptr, callback uintptr, callerContext uintptr, initialNotification uintptr, notificationHandle unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = handle
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procNotifyIpInterfaceChange.Addr()), GP: [8]uintptr{family, callback, context, initial, uintptr(handle)}}
+		_c0_hf.Pins[0] = notificationHandle
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procNotifyIpInterfaceChange.Addr()), GP: [8]uintptr{family, callback, callerContext, initialNotification, uintptr(notificationHandle)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -7011,9 +7035,9 @@ func NotifyIpInterfaceChange(family uintptr, callback uintptr, context uintptr, 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = handle
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(handle)))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procNotifyIpInterfaceChange.Addr()), GP: [8]uintptr{family, callback, context, initial}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = notificationHandle
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(notificationHandle)))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procNotifyIpInterfaceChange.Addr()), GP: [8]uintptr{family, callback, callerContext, initialNotification}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -7021,396 +7045,400 @@ func NotifyIpInterfaceChange(family uintptr, callback uintptr, context uintptr, 
 	}
 }
 
-func CloseHandle(h uintptr) { c0rt.GP1(uintptr(procCloseHandle.Addr()), h) }
+func CloseHandle(hObject uintptr) { c0rt.GP1(uintptr(procCloseHandle.Addr()), hObject) }
 
-func CreateMemoryResourceNotification(lowMemoryResourceNotification uintptr) uintptr {
-	return c0rt.GP1(uintptr(procCreateMemoryResourceNotification.Addr()), lowMemoryResourceNotification)
+func CreateMemoryResourceNotification(notificationType uintptr) uintptr {
+	return c0rt.GP1(uintptr(procCreateMemoryResourceNotification.Addr()), notificationType)
 }
 
-func DisconnectNamedPipe(pipe uintptr) { c0rt.GP1(uintptr(procDisconnectNamedPipe.Addr()), pipe) }
+func DisconnectNamedPipe(hNamedPipe uintptr) {
+	c0rt.GP1(uintptr(procDisconnectNamedPipe.Addr()), hNamedPipe)
+}
 
-func GetApplicationUserModelId(process uintptr, size *uint32, buf *uint16) uintptr {
-	_c0_r := c0rt.GP3(uintptr(ProcGetApplicationUserModelId.Addr()), process, uintptr(unsafe.Pointer(size)), uintptr(unsafe.Pointer(buf)))
-	runtime.KeepAlive(size)
-	runtime.KeepAlive(buf)
+func GetApplicationUserModelId(hProcess uintptr, applicationUserModelIdLength *uint32, applicationUserModelId *uint16) uintptr {
+	_c0_r := c0rt.GP3(uintptr(ProcGetApplicationUserModelId.Addr()), hProcess, uintptr(unsafe.Pointer(applicationUserModelIdLength)), uintptr(unsafe.Pointer(applicationUserModelId)))
+	runtime.KeepAlive(applicationUserModelIdLength)
+	runtime.KeepAlive(applicationUserModelId)
 	return _c0_r
 }
 
-func GetCurrentPackageFamilyName(n *uint32, buf *uint16) uintptr {
-	_c0_r := c0rt.GP2(uintptr(ProcGetCurrentPackageFamilyName.Addr()), uintptr(unsafe.Pointer(n)), uintptr(unsafe.Pointer(buf)))
-	runtime.KeepAlive(n)
-	runtime.KeepAlive(buf)
+func GetCurrentPackageFamilyName(packageFamilyNameLength *uint32, packageFamilyName *uint16) uintptr {
+	_c0_r := c0rt.GP2(uintptr(ProcGetCurrentPackageFamilyName.Addr()), uintptr(unsafe.Pointer(packageFamilyNameLength)), uintptr(unsafe.Pointer(packageFamilyName)))
+	runtime.KeepAlive(packageFamilyNameLength)
+	runtime.KeepAlive(packageFamilyName)
 	return _c0_r
 }
 
-func GetCurrentPackageFullName(n *uint32, a1 uintptr) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetCurrentPackageFullName.Addr()), uintptr(unsafe.Pointer(n)), a1)
-	runtime.KeepAlive(n)
+func GetCurrentPackageFullName(packageFullNameLength *uint32, packageFullName uintptr) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetCurrentPackageFullName.Addr()), uintptr(unsafe.Pointer(packageFullNameLength)), packageFullName)
+	runtime.KeepAlive(packageFullNameLength)
 	return _c0_r
 }
 
 func GetCurrentThreadId() uintptr { return c0rt.GP0(uintptr(procGetCurrentThreadId.Addr())) }
 
-func GetDynamicTimeZoneInformation(info unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procGetDynamicTimeZoneInformation.Addr()), uintptr(info))
-	runtime.KeepAlive(info)
+func GetDynamicTimeZoneInformation(pTimeZoneInformation unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procGetDynamicTimeZoneInformation.Addr()), uintptr(pTimeZoneInformation))
+	runtime.KeepAlive(pTimeZoneInformation)
 	return _c0_r
 }
 
-func GetFinalPathNameByHandleW(h uintptr, name *uint16, a2 uintptr, volumeNameGUID uintptr) uintptr {
-	_c0_r := c0rt.GP4(uintptr(procGetFinalPathNameByHandleW.Addr()), h, uintptr(unsafe.Pointer(name)), a2, volumeNameGUID)
-	runtime.KeepAlive(name)
+func GetFinalPathNameByHandleW(hFile uintptr, lpszFilePath *uint16, cchFilePath uintptr, dwFlags uintptr) uintptr {
+	_c0_r := c0rt.GP4(uintptr(procGetFinalPathNameByHandleW.Addr()), hFile, uintptr(unsafe.Pointer(lpszFilePath)), cchFilePath, dwFlags)
+	runtime.KeepAlive(lpszFilePath)
 	return _c0_r
 }
 
-func GetLocaleInfoEx(a0 *uint16, localeSShortDate uintptr, buf unsafe.Pointer, a3 uintptr) uintptr {
-	_c0_r := c0rt.GP4(uintptr(procGetLocaleInfoEx.Addr()), uintptr(unsafe.Pointer(a0)), localeSShortDate, uintptr(buf), a3)
-	runtime.KeepAlive(a0)
-	runtime.KeepAlive(buf)
+func GetLocaleInfoEx(lpLocaleName *uint16, lCType uintptr, lpLCData unsafe.Pointer, cchData uintptr) uintptr {
+	_c0_r := c0rt.GP4(uintptr(procGetLocaleInfoEx.Addr()), uintptr(unsafe.Pointer(lpLocaleName)), lCType, uintptr(lpLCData), cchData)
+	runtime.KeepAlive(lpLocaleName)
+	runtime.KeepAlive(lpLCData)
 	return _c0_r
 }
 
-func GetModuleHandleW(a0 uintptr) uintptr { return c0rt.GP1(uintptr(procGetModuleHandleW.Addr()), a0) }
+func GetModuleHandleW(lpModuleName uintptr) uintptr {
+	return c0rt.GP1(uintptr(procGetModuleHandleW.Addr()), lpModuleName)
+}
 
-func GetSystemPowerStatus(status unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procGetSystemPowerStatus.Addr()), uintptr(status))
-	runtime.KeepAlive(status)
+func GetSystemPowerStatus(lpSystemPowerStatus unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procGetSystemPowerStatus.Addr()), uintptr(lpSystemPowerStatus))
+	runtime.KeepAlive(lpSystemPowerStatus)
 	return _c0_r
 }
 
-func GetThreadPreferredUILanguages(a0 uintptr, count *uint32, buf *uint16, size *uint32) uintptr {
-	_c0_r := c0rt.GP4(uintptr(procGetThreadPreferredUILanguages.Addr()), a0, uintptr(unsafe.Pointer(count)), uintptr(unsafe.Pointer(buf)), uintptr(unsafe.Pointer(size)))
-	runtime.KeepAlive(count)
-	runtime.KeepAlive(buf)
-	runtime.KeepAlive(size)
+func GetThreadPreferredUILanguages(dwFlags uintptr, pulNumLanguages *uint32, pwszLanguagesBuffer *uint16, pcchLanguagesBuffer *uint32) uintptr {
+	_c0_r := c0rt.GP4(uintptr(procGetThreadPreferredUILanguages.Addr()), dwFlags, uintptr(unsafe.Pointer(pulNumLanguages)), uintptr(unsafe.Pointer(pwszLanguagesBuffer)), uintptr(unsafe.Pointer(pcchLanguagesBuffer)))
+	runtime.KeepAlive(pulNumLanguages)
+	runtime.KeepAlive(pwszLanguagesBuffer)
+	runtime.KeepAlive(pcchLanguagesBuffer)
 	return _c0_r
 }
 
 func GetTickCount() uintptr { return c0rt.GP0(uintptr(procGetTickCount.Addr())) }
 
-func GetUserDefaultLocaleName(buf *uint16, a1 uintptr) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetUserDefaultLocaleName.Addr()), uintptr(unsafe.Pointer(buf)), a1)
-	runtime.KeepAlive(buf)
+func GetUserDefaultLocaleName(lpLocaleName *uint16, cchLocaleName uintptr) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetUserDefaultLocaleName.Addr()), uintptr(unsafe.Pointer(lpLocaleName)), cchLocaleName)
+	runtime.KeepAlive(lpLocaleName)
 	return _c0_r
 }
 
-func GlobalFlags(h uintptr) uintptr { return c0rt.GP1(uintptr(procGlobalFlags.Addr()), h) }
+func GlobalFlags(hMem uintptr) uintptr { return c0rt.GP1(uintptr(procGlobalFlags.Addr()), hMem) }
 
-func GlobalFree(h uintptr) { c0rt.GP1(uintptr(procGlobalFree.Addr()), h) }
+func GlobalFree(hMem uintptr) { c0rt.GP1(uintptr(procGlobalFree.Addr()), hMem) }
 
-func GlobalMemoryStatusEx(st unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procGlobalMemoryStatusEx.Addr()), uintptr(st))
-	runtime.KeepAlive(st)
+func GlobalMemoryStatusEx(lpBuffer unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procGlobalMemoryStatusEx.Addr()), uintptr(lpBuffer))
+	runtime.KeepAlive(lpBuffer)
 	return _c0_r
 }
 
-func GlobalSize(h uintptr) uintptr { return c0rt.GP1(uintptr(procGlobalSize.Addr()), h) }
+func GlobalSize(hMem uintptr) uintptr { return c0rt.GP1(uintptr(procGlobalSize.Addr()), hMem) }
 
-func GlobalUnlock(h uintptr) { c0rt.GP1(uintptr(procGlobalUnlock.Addr()), h) }
+func GlobalUnlock(hMem uintptr) { c0rt.GP1(uintptr(procGlobalUnlock.Addr()), hMem) }
 
-func PowerClearRequest(request uintptr, kind uintptr) {
-	c0rt.GP2(uintptr(procPowerClearRequest.Addr()), request, kind)
+func PowerClearRequest(powerRequest uintptr, requestType uintptr) {
+	c0rt.GP2(uintptr(procPowerClearRequest.Addr()), powerRequest, requestType)
 }
 
-func QueryFullProcessImageNameW(h uintptr, a1 uintptr, buf *uint16, size *uint32) uintptr {
-	_c0_r := c0rt.GP4(uintptr(procQueryFullProcessImageNameW.Addr()), h, a1, uintptr(unsafe.Pointer(buf)), uintptr(unsafe.Pointer(size)))
-	runtime.KeepAlive(buf)
-	runtime.KeepAlive(size)
+func QueryFullProcessImageNameW(hProcess uintptr, dwFlags uintptr, lpExeName *uint16, lpdwSize *uint32) uintptr {
+	_c0_r := c0rt.GP4(uintptr(procQueryFullProcessImageNameW.Addr()), hProcess, dwFlags, uintptr(unsafe.Pointer(lpExeName)), uintptr(unsafe.Pointer(lpdwSize)))
+	runtime.KeepAlive(lpExeName)
+	runtime.KeepAlive(lpdwSize)
 	return _c0_r
 }
 
-func QueryMemoryResourceNotification(lowMem uintptr, low *int32) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procQueryMemoryResourceNotification.Addr()), lowMem, uintptr(unsafe.Pointer(low)))
-	runtime.KeepAlive(low)
+func QueryMemoryResourceNotification(resourceNotificationHandle uintptr, resourceState *int32) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procQueryMemoryResourceNotification.Addr()), resourceNotificationHandle, uintptr(unsafe.Pointer(resourceState)))
+	runtime.KeepAlive(resourceState)
 	return _c0_r
 }
 
-func QueryPerformanceCounter(counter unsafe.Pointer) {
-	c0rt.GP1(uintptr(procQueryPerformanceCounter.Addr()), uintptr(counter))
-	runtime.KeepAlive(counter)
+func QueryPerformanceCounter(lpPerformanceCount unsafe.Pointer) {
+	c0rt.GP1(uintptr(procQueryPerformanceCounter.Addr()), uintptr(lpPerformanceCount))
+	runtime.KeepAlive(lpPerformanceCount)
 }
 
-func QueryPerformanceFrequency(freq unsafe.Pointer) {
-	c0rt.GP1(uintptr(procQueryPerformanceFrequency.Addr()), uintptr(freq))
-	runtime.KeepAlive(freq)
+func QueryPerformanceFrequency(lpFrequency unsafe.Pointer) {
+	c0rt.GP1(uintptr(procQueryPerformanceFrequency.Addr()), uintptr(lpFrequency))
+	runtime.KeepAlive(lpFrequency)
 }
 
-func ResetEvent(bufferEvent uintptr) { c0rt.GP1(uintptr(procResetEvent.Addr()), bufferEvent) }
+func ResetEvent(hEvent uintptr) { c0rt.GP1(uintptr(procResetEvent.Addr()), hEvent) }
 
-func RtlMoveMemory(p unsafe.Pointer, p2 unsafe.Pointer, n uintptr) {
-	c0rt.GP3(uintptr(procRtlMoveMemory.Addr()), uintptr(p), uintptr(p2), n)
-	runtime.KeepAlive(p)
-	runtime.KeepAlive(p2)
+func RtlMoveMemory(destination unsafe.Pointer, source unsafe.Pointer, length uintptr) {
+	c0rt.GP3(uintptr(procRtlMoveMemory.Addr()), uintptr(destination), uintptr(source), length)
+	runtime.KeepAlive(destination)
+	runtime.KeepAlive(source)
 }
 
-func SetEvent(wakeEvent uintptr) { c0rt.GP1(uintptr(procSetEvent.Addr()), wakeEvent) }
+func SetEvent(hEvent uintptr) { c0rt.GP1(uintptr(procSetEvent.Addr()), hEvent) }
 
-func SetLastError(a0 uintptr) { c0rt.GP1(uintptr(procSetLastError.Addr()), a0) }
+func SetLastError(dwErrCode uintptr) { c0rt.GP1(uintptr(procSetLastError.Addr()), dwErrCode) }
 
-func SetProcessPreferredUILanguages(muiLanguageName uintptr, buf *uint16, count *uint32) {
-	c0rt.GP3(uintptr(procSetProcessPreferredUILanguages.Addr()), muiLanguageName, uintptr(unsafe.Pointer(buf)), uintptr(unsafe.Pointer(count)))
-	runtime.KeepAlive(buf)
-	runtime.KeepAlive(count)
+func SetProcessPreferredUILanguages(dwFlags uintptr, pwszLanguagesBuffer *uint16, pulNumLanguages *uint32) {
+	c0rt.GP3(uintptr(procSetProcessPreferredUILanguages.Addr()), dwFlags, uintptr(unsafe.Pointer(pwszLanguagesBuffer)), uintptr(unsafe.Pointer(pulNumLanguages)))
+	runtime.KeepAlive(pwszLanguagesBuffer)
+	runtime.KeepAlive(pulNumLanguages)
 }
 
-func SetThreadPreferredUILanguages(muiLanguageName uintptr, buf *uint16, count *uint32) uintptr {
-	_c0_r := c0rt.GP3(uintptr(procSetThreadPreferredUILanguages.Addr()), muiLanguageName, uintptr(unsafe.Pointer(buf)), uintptr(unsafe.Pointer(count)))
-	runtime.KeepAlive(buf)
-	runtime.KeepAlive(count)
+func SetThreadPreferredUILanguages(dwFlags uintptr, pwszLanguagesBuffer *uint16, pulNumLanguages *uint32) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procSetThreadPreferredUILanguages.Addr()), dwFlags, uintptr(unsafe.Pointer(pwszLanguagesBuffer)), uintptr(unsafe.Pointer(pulNumLanguages)))
+	runtime.KeepAlive(pwszLanguagesBuffer)
+	runtime.KeepAlive(pulNumLanguages)
 	return _c0_r
 }
 
-func SetUnhandledExceptionFilter(current uintptr) uintptr {
-	return c0rt.GP1(uintptr(procSetUnhandledExceptionFilter.Addr()), current)
+func SetUnhandledExceptionFilter(lpTopLevelExceptionFilter uintptr) uintptr {
+	return c0rt.GP1(uintptr(procSetUnhandledExceptionFilter.Addr()), lpTopLevelExceptionFilter)
 }
 
-func Sleep(a0 uintptr) { c0rt.GP1(uintptr(procSleep.Addr()), a0) }
+func Sleep(dwMilliseconds uintptr) { c0rt.GP1(uintptr(procSleep.Addr()), dwMilliseconds) }
 
-func WaitForMultipleObjects(count uintptr, handles *uintptr, a2 uintptr, timeout uintptr) uintptr {
-	_c0_r := c0rt.GP4(uintptr(procWaitForMultipleObjects.Addr()), count, uintptr(unsafe.Pointer(handles)), a2, timeout)
-	runtime.KeepAlive(handles)
+func WaitForMultipleObjects(nCount uintptr, lpHandles *uintptr, bWaitAll uintptr, dwMilliseconds uintptr) uintptr {
+	_c0_r := c0rt.GP4(uintptr(procWaitForMultipleObjects.Addr()), nCount, uintptr(unsafe.Pointer(lpHandles)), bWaitAll, dwMilliseconds)
+	runtime.KeepAlive(lpHandles)
 	return _c0_r
 }
 
-func WaitForSingleObject(stopEvt uintptr, pollMs uintptr) uintptr {
-	return c0rt.GP2(uintptr(procWaitForSingleObject.Addr()), stopEvt, pollMs)
+func WaitForSingleObject(hHandle uintptr, dwMilliseconds uintptr) uintptr {
+	return c0rt.GP2(uintptr(procWaitForSingleObject.Addr()), hHandle, dwMilliseconds)
 }
 
-func LstrlenW(lParam uintptr) uintptr { return c0rt.GP1(uintptr(procLstrlenW.Addr()), lParam) }
+func LstrlenW(lpString uintptr) uintptr { return c0rt.GP1(uintptr(procLstrlenW.Addr()), lpString) }
 
-func GetVolumePathNameW(path *uint16, root *uint16, size uintptr) uintptr {
-	_c0_r := c0rt.GP3(uintptr(procGetVolumePathNameW.Addr()), uintptr(unsafe.Pointer(path)), uintptr(unsafe.Pointer(root)), size)
-	runtime.KeepAlive(path)
-	runtime.KeepAlive(root)
+func GetVolumePathNameW(lpszFileName *uint16, lpszVolumePathName *uint16, cchBufferLength uintptr) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procGetVolumePathNameW.Addr()), uintptr(unsafe.Pointer(lpszFileName)), uintptr(unsafe.Pointer(lpszVolumePathName)), cchBufferLength)
+	runtime.KeepAlive(lpszFileName)
+	runtime.KeepAlive(lpszVolumePathName)
 	return _c0_r
 }
 
-func GetDriveTypeW(root *uint16) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procGetDriveTypeW.Addr()), uintptr(unsafe.Pointer(root)))
-	runtime.KeepAlive(root)
+func GetDriveTypeW(lpRootPathName *uint16) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procGetDriveTypeW.Addr()), uintptr(unsafe.Pointer(lpRootPathName)))
+	runtime.KeepAlive(lpRootPathName)
 	return _c0_r
 }
 
-func K32GetProcessMemoryInfo(process uintptr, counters unsafe.Pointer, size uintptr) uintptr {
-	_c0_r := c0rt.GP3(uintptr(procK32GetProcessMemoryInfo.Addr()), process, uintptr(counters), size)
-	runtime.KeepAlive(counters)
+func K32GetProcessMemoryInfo(process uintptr, ppsmemCounters unsafe.Pointer, cb uintptr) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procK32GetProcessMemoryInfo.Addr()), process, uintptr(ppsmemCounters), cb)
+	runtime.KeepAlive(ppsmemCounters)
 	return _c0_r
 }
 
-func CreatePseudoConsole(size uintptr, in uintptr, out uintptr, flags uintptr, console *uintptr) uintptr {
-	_c0_r := c0rt.GP5(uintptr(ProcCreatePseudoConsole.Addr()), size, in, out, flags, uintptr(unsafe.Pointer(console)))
-	runtime.KeepAlive(console)
+func CreatePseudoConsole(size uintptr, hInput uintptr, hOutput uintptr, dwFlags uintptr, phPC *uintptr) uintptr {
+	_c0_r := c0rt.GP5(uintptr(ProcCreatePseudoConsole.Addr()), size, hInput, hOutput, dwFlags, uintptr(unsafe.Pointer(phPC)))
+	runtime.KeepAlive(phPC)
 	return _c0_r
 }
 
-func ResizePseudoConsole(console uintptr, size uintptr) uintptr {
-	return c0rt.GP2(uintptr(procResizePseudoConsole.Addr()), console, size)
+func ResizePseudoConsole(hPC uintptr, size uintptr) uintptr {
+	return c0rt.GP2(uintptr(procResizePseudoConsole.Addr()), hPC, size)
 }
 
-func ClosePseudoConsole(console uintptr) { c0rt.GP1(uintptr(procClosePseudoConsole.Addr()), console) }
+func ClosePseudoConsole(hPC uintptr) { c0rt.GP1(uintptr(procClosePseudoConsole.Addr()), hPC) }
 
-func DeleteProcThreadAttributeList(list *byte) {
-	c0rt.GP1(uintptr(procDeleteProcThreadAttributeList.Addr()), uintptr(unsafe.Pointer(list)))
-	runtime.KeepAlive(list)
+func DeleteProcThreadAttributeList(lpAttributeList *byte) {
+	c0rt.GP1(uintptr(procDeleteProcThreadAttributeList.Addr()), uintptr(unsafe.Pointer(lpAttributeList)))
+	runtime.KeepAlive(lpAttributeList)
 }
 
-func ConnectNamedPipe(pipe uintptr, a1 uintptr) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procConnectNamedPipe.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{pipe, a1}}
+func ConnectNamedPipe(hNamedPipe uintptr, lpOverlapped uintptr) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procConnectNamedPipe.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hNamedPipe, lpOverlapped}}
 	_c0_f.Exec()
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func CreateEventW(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procCreateEventW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{a0, a1, a2, a3}}
+func CreateEventW(lpEventAttributes uintptr, bManualReset uintptr, bInitialState uintptr, lpName uintptr) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procCreateEventW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{lpEventAttributes, bManualReset, bInitialState, lpName}}
 	_c0_f.Exec()
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func CreateFileW(name *uint16, instanceGenericWrite uintptr, a2 uintptr, a3 uintptr, instanceOpenExisting uintptr, a5 uintptr, a6 uintptr) (uintptr, uintptr) {
+func CreateFileW(lpFileName *uint16, dwDesiredAccess uintptr, dwShareMode uintptr, lpSecurityAttributes uintptr, dwCreationDisposition uintptr, dwFlagsAndAttributes uintptr, hTemplateFile uintptr) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: uintptr(procCreateFileW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(name)), instanceGenericWrite, a2, a3, instanceOpenExisting, a5, a6}}
+		_c0_f := c0rt.Frame{Fn: uintptr(procCreateFileW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpFileName)), dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile}}
 		_c0_f.Exec()
-		runtime.KeepAlive(name)
+		runtime.KeepAlive(lpFileName)
 		return _c0_f.GR[0], _c0_f.Errno
 	} else {
 		var _c0_buf [24]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(instanceOpenExisting))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a6))
-		_c0_f := c0rt.Frame{Fn: uintptr(procCreateFileW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(name)), instanceGenericWrite, a2, a3}, Stack: _c0_bp, StackSz: 24}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(dwCreationDisposition))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(dwFlagsAndAttributes))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(hTemplateFile))
+		_c0_f := c0rt.Frame{Fn: uintptr(procCreateFileW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpFileName)), dwDesiredAccess, dwShareMode, lpSecurityAttributes}, Stack: _c0_bp, StackSz: 24}
 		_c0_f.Exec()
-		runtime.KeepAlive(name)
+		runtime.KeepAlive(lpFileName)
 		return _c0_f.GR[0], _c0_f.Errno
 	}
 }
 
-func CreateMutexW(a0 uintptr, a1 uintptr, mutexName *uint16) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procCreateMutexW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{a0, a1, uintptr(unsafe.Pointer(mutexName))}}
+func CreateMutexW(lpMutexAttributes uintptr, bInitialOwner uintptr, lpName *uint16) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procCreateMutexW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{lpMutexAttributes, bInitialOwner, uintptr(unsafe.Pointer(lpName))}}
 	_c0_f.Exec()
-	runtime.KeepAlive(mutexName)
+	runtime.KeepAlive(lpName)
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func CreateNamedPipeW(name *uint16, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, sa unsafe.Pointer) (uintptr, uintptr) {
+func CreateNamedPipeW(lpName *uint16, dwOpenMode uintptr, dwPipeMode uintptr, nMaxInstances uintptr, nOutBufferSize uintptr, nInBufferSize uintptr, nDefaultTimeOut uintptr, lpSecurityAttributes unsafe.Pointer) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: uintptr(procCreateNamedPipeW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(name)), a1, a2, a3, a4, a5, a6, uintptr(sa)}}
+		_c0_f := c0rt.Frame{Fn: uintptr(procCreateNamedPipeW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpName)), dwOpenMode, dwPipeMode, nMaxInstances, nOutBufferSize, nInBufferSize, nDefaultTimeOut, uintptr(lpSecurityAttributes)}}
 		_c0_f.Exec()
-		runtime.KeepAlive(name)
-		runtime.KeepAlive(sa)
+		runtime.KeepAlive(lpName)
+		runtime.KeepAlive(lpSecurityAttributes)
 		return _c0_f.GR[0], _c0_f.Errno
 	} else {
 		var _c0_buf [32]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a6))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(sa)))
-		_c0_f := c0rt.Frame{Fn: uintptr(procCreateNamedPipeW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(name)), a1, a2, a3}, Stack: _c0_bp, StackSz: 32}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(nOutBufferSize))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(nInBufferSize))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(nDefaultTimeOut))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(uintptr(lpSecurityAttributes)))
+		_c0_f := c0rt.Frame{Fn: uintptr(procCreateNamedPipeW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpName)), dwOpenMode, dwPipeMode, nMaxInstances}, Stack: _c0_bp, StackSz: 32}
 		_c0_f.Exec()
-		runtime.KeepAlive(name)
-		runtime.KeepAlive(sa)
+		runtime.KeepAlive(lpName)
+		runtime.KeepAlive(lpSecurityAttributes)
 		return _c0_f.GR[0], _c0_f.Errno
 	}
 }
 
-func GetDiskFreeSpaceExW(dir *uint16, available *uint64, total *uint64, totalFree *uint64) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procGetDiskFreeSpaceExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(dir)), uintptr(unsafe.Pointer(available)), uintptr(unsafe.Pointer(total)), uintptr(unsafe.Pointer(totalFree))}}
+func GetDiskFreeSpaceExW(lpDirectoryName *uint16, lpFreeBytesAvailableToCaller *uint64, lpTotalNumberOfBytes *uint64, lpTotalNumberOfFreeBytes *uint64) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procGetDiskFreeSpaceExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpDirectoryName)), uintptr(unsafe.Pointer(lpFreeBytesAvailableToCaller)), uintptr(unsafe.Pointer(lpTotalNumberOfBytes)), uintptr(unsafe.Pointer(lpTotalNumberOfFreeBytes))}}
 	_c0_f.Exec()
-	runtime.KeepAlive(dir)
-	runtime.KeepAlive(available)
-	runtime.KeepAlive(total)
-	runtime.KeepAlive(totalFree)
+	runtime.KeepAlive(lpDirectoryName)
+	runtime.KeepAlive(lpFreeBytesAvailableToCaller)
+	runtime.KeepAlive(lpTotalNumberOfBytes)
+	runtime.KeepAlive(lpTotalNumberOfFreeBytes)
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func GetNamedPipeServerProcessId(h uintptr, serverPID *uint32) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procGetNamedPipeServerProcessId.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{h, uintptr(unsafe.Pointer(serverPID))}}
+func GetNamedPipeServerProcessId(pipe uintptr, serverProcessId *uint32) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procGetNamedPipeServerProcessId.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{pipe, uintptr(unsafe.Pointer(serverProcessId))}}
 	_c0_f.Exec()
-	runtime.KeepAlive(serverPID)
+	runtime.KeepAlive(serverProcessId)
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func GetNamedPipeServerSessionId(h uintptr, serverSession *uint32) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procGetNamedPipeServerSessionId.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{h, uintptr(unsafe.Pointer(serverSession))}}
+func GetNamedPipeServerSessionId(pipe uintptr, serverSessionId *uint32) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procGetNamedPipeServerSessionId.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{pipe, uintptr(unsafe.Pointer(serverSessionId))}}
 	_c0_f.Exec()
-	runtime.KeepAlive(serverSession)
+	runtime.KeepAlive(serverSessionId)
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func GetProcAddress(module uintptr, ordinal uintptr) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procGetProcAddress.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{module, ordinal}}
-	_c0_f.Exec()
-	return _c0_f.GR[0], _c0_f.Errno
-}
-
-func GlobalAlloc(gmemMoveable uintptr, size uintptr) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procGlobalAlloc.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{gmemMoveable, size}}
+func GetProcAddress(hModule uintptr, lpProcName uintptr) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procGetProcAddress.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hModule, lpProcName}}
 	_c0_f.Exec()
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func GlobalLock(h uintptr) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procGlobalLock.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{h}}
+func GlobalAlloc(uFlags uintptr, dwBytes uintptr) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procGlobalAlloc.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uFlags, dwBytes}}
 	_c0_f.Exec()
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func OpenProcess(processQueryLimitedInformation uintptr, a1 uintptr, pid uintptr) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procOpenProcess.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{processQueryLimitedInformation, a1, pid}}
+func GlobalLock(hMem uintptr) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procGlobalLock.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hMem}}
 	_c0_f.Exec()
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func PowerCreateRequest(ctx unsafe.Pointer) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procPowerCreateRequest.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(ctx)}}
-	_c0_f.Exec()
-	runtime.KeepAlive(ctx)
-	return _c0_f.GR[0], _c0_f.Errno
-}
-
-func PowerSetRequest(h uintptr, kind uintptr) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procPowerSetRequest.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{h, kind}}
+func OpenProcess(dwDesiredAccess uintptr, bInheritHandle uintptr, dwProcessId uintptr) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procOpenProcess.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{dwDesiredAccess, bInheritHandle, dwProcessId}}
 	_c0_f.Exec()
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func ProcessIdToSessionId(a0 uintptr, session *uint32) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procProcessIdToSessionId.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{a0, uintptr(unsafe.Pointer(session))}}
+func PowerCreateRequest(context unsafe.Pointer) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procPowerCreateRequest.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(context)}}
 	_c0_f.Exec()
-	runtime.KeepAlive(session)
+	runtime.KeepAlive(context)
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func ReadFile(pipe uintptr, dst *byte, a2 uintptr, read *uint32, a4 uintptr) (uintptr, uintptr) {
+func PowerSetRequest(powerRequest uintptr, requestType uintptr) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procPowerSetRequest.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{powerRequest, requestType}}
+	_c0_f.Exec()
+	return _c0_f.GR[0], _c0_f.Errno
+}
+
+func ProcessIdToSessionId(dwProcessId uintptr, pSessionId *uint32) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procProcessIdToSessionId.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{dwProcessId, uintptr(unsafe.Pointer(pSessionId))}}
+	_c0_f.Exec()
+	runtime.KeepAlive(pSessionId)
+	return _c0_f.GR[0], _c0_f.Errno
+}
+
+func ReadFile(hFile uintptr, lpBuffer *byte, nNumberOfBytesToRead uintptr, lpNumberOfBytesRead *uint32, lpOverlapped uintptr) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: uintptr(procReadFile.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{pipe, uintptr(unsafe.Pointer(dst)), a2, uintptr(unsafe.Pointer(read)), a4}}
+		_c0_f := c0rt.Frame{Fn: uintptr(procReadFile.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hFile, uintptr(unsafe.Pointer(lpBuffer)), nNumberOfBytesToRead, uintptr(unsafe.Pointer(lpNumberOfBytesRead)), lpOverlapped}}
 		_c0_f.Exec()
-		runtime.KeepAlive(dst)
-		runtime.KeepAlive(read)
+		runtime.KeepAlive(lpBuffer)
+		runtime.KeepAlive(lpNumberOfBytesRead)
 		return _c0_f.GR[0], _c0_f.Errno
 	} else {
 		var _c0_buf [8]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		_c0_f := c0rt.Frame{Fn: uintptr(procReadFile.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{pipe, uintptr(unsafe.Pointer(dst)), a2, uintptr(unsafe.Pointer(read))}, Stack: _c0_bp, StackSz: 8}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(lpOverlapped))
+		_c0_f := c0rt.Frame{Fn: uintptr(procReadFile.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hFile, uintptr(unsafe.Pointer(lpBuffer)), nNumberOfBytesToRead, uintptr(unsafe.Pointer(lpNumberOfBytesRead))}, Stack: _c0_bp, StackSz: 8}
 		_c0_f.Exec()
-		runtime.KeepAlive(dst)
-		runtime.KeepAlive(read)
+		runtime.KeepAlive(lpBuffer)
+		runtime.KeepAlive(lpNumberOfBytesRead)
 		return _c0_f.GR[0], _c0_f.Errno
 	}
 }
 
-func WriteFile(h uintptr, data *byte, a2 uintptr, written *uint32, a4 uintptr) (uintptr, uintptr) {
+func WriteFile(hFile uintptr, lpBuffer *byte, nNumberOfBytesToWrite uintptr, lpNumberOfBytesWritten *uint32, lpOverlapped uintptr) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: uintptr(procWriteFile.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{h, uintptr(unsafe.Pointer(data)), a2, uintptr(unsafe.Pointer(written)), a4}}
+		_c0_f := c0rt.Frame{Fn: uintptr(procWriteFile.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hFile, uintptr(unsafe.Pointer(lpBuffer)), nNumberOfBytesToWrite, uintptr(unsafe.Pointer(lpNumberOfBytesWritten)), lpOverlapped}}
 		_c0_f.Exec()
-		runtime.KeepAlive(data)
-		runtime.KeepAlive(written)
+		runtime.KeepAlive(lpBuffer)
+		runtime.KeepAlive(lpNumberOfBytesWritten)
 		return _c0_f.GR[0], _c0_f.Errno
 	} else {
 		var _c0_buf [8]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		_c0_f := c0rt.Frame{Fn: uintptr(procWriteFile.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{h, uintptr(unsafe.Pointer(data)), a2, uintptr(unsafe.Pointer(written))}, Stack: _c0_bp, StackSz: 8}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(lpOverlapped))
+		_c0_f := c0rt.Frame{Fn: uintptr(procWriteFile.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hFile, uintptr(unsafe.Pointer(lpBuffer)), nNumberOfBytesToWrite, uintptr(unsafe.Pointer(lpNumberOfBytesWritten))}, Stack: _c0_bp, StackSz: 8}
 		_c0_f.Exec()
-		runtime.KeepAlive(data)
-		runtime.KeepAlive(written)
+		runtime.KeepAlive(lpBuffer)
+		runtime.KeepAlive(lpNumberOfBytesWritten)
 		return _c0_f.GR[0], _c0_f.Errno
 	}
 }
 
-func InitializeProcThreadAttributeList(list *byte, count uintptr, flags uintptr, size *uintptr) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procInitializeProcThreadAttributeList.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(list)), count, flags, uintptr(unsafe.Pointer(size))}}
+func InitializeProcThreadAttributeList(lpAttributeList *byte, dwAttributeCount uintptr, dwFlags uintptr, lpSize *uintptr) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procInitializeProcThreadAttributeList.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpAttributeList)), dwAttributeCount, dwFlags, uintptr(unsafe.Pointer(lpSize))}}
 	_c0_f.Exec()
-	runtime.KeepAlive(list)
-	runtime.KeepAlive(size)
+	runtime.KeepAlive(lpAttributeList)
+	runtime.KeepAlive(lpSize)
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func UpdateProcThreadAttribute(list *byte, flags uintptr, attribute uintptr, value uintptr, size uintptr, previous uintptr, returnSize uintptr) (uintptr, uintptr) {
+func UpdateProcThreadAttribute(lpAttributeList *byte, dwFlags uintptr, attribute uintptr, lpValue uintptr, cbSize uintptr, lpPreviousValue uintptr, lpReturnSize uintptr) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
-		_c0_f := c0rt.Frame{Fn: uintptr(procUpdateProcThreadAttribute.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(list)), flags, attribute, value, size, previous, returnSize}}
+		_c0_f := c0rt.Frame{Fn: uintptr(procUpdateProcThreadAttribute.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpAttributeList)), dwFlags, attribute, lpValue, cbSize, lpPreviousValue, lpReturnSize}}
 		_c0_f.Exec()
-		runtime.KeepAlive(list)
+		runtime.KeepAlive(lpAttributeList)
 		return _c0_f.GR[0], _c0_f.Errno
 	} else {
 		var _c0_buf [24]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(size))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(previous))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(returnSize))
-		_c0_f := c0rt.Frame{Fn: uintptr(procUpdateProcThreadAttribute.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(list)), flags, attribute, value}, Stack: _c0_bp, StackSz: 24}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(cbSize))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(lpPreviousValue))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(lpReturnSize))
+		_c0_f := c0rt.Frame{Fn: uintptr(procUpdateProcThreadAttribute.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpAttributeList)), dwFlags, attribute, lpValue}, Stack: _c0_bp, StackSz: 24}
 		_c0_f.Exec()
-		runtime.KeepAlive(list)
+		runtime.KeepAlive(lpAttributeList)
 		return _c0_f.GR[0], _c0_f.Errno
 	}
 }
 
-func LoadLibraryExW(name *uint16, file uintptr, flags uintptr) (uintptr, uintptr) {
+func LoadLibraryExW(lpLibFileName *uint16, hFile uintptr, dwFlags uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(name)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procLoadLibraryExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(name)), file, flags}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpLibFileName)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procLoadLibraryExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpLibFileName)), hFile, dwFlags}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -7418,128 +7446,128 @@ func LoadLibraryExW(name *uint16, file uintptr, flags uintptr) (uintptr, uintptr
 	return _c0_ret, _c0_errno
 }
 
-func MFEnumDeviceSources(attrs uintptr, devices unsafe.Pointer, count *uint32) uintptr {
+func MFEnumDeviceSources(pAttributes uintptr, pppSourceActivate unsafe.Pointer, pcSourceActivate *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = devices
-	_c0_hf.Pins[1] = unsafe.Pointer(count)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFEnumDeviceSources.Addr()), GP: [8]uintptr{attrs, uintptr(devices), uintptr(unsafe.Pointer(count))}}
+	_c0_hf.Pins[0] = pppSourceActivate
+	_c0_hf.Pins[1] = unsafe.Pointer(pcSourceActivate)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFEnumDeviceSources.Addr()), GP: [8]uintptr{pAttributes, uintptr(pppSourceActivate), uintptr(unsafe.Pointer(pcSourceActivate))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFCreateAttributes(attributes unsafe.Pointer, a1 uintptr) uintptr {
+func MFCreateAttributes(ppMFAttributes unsafe.Pointer, cInitialSize uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = attributes
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateAttributes.Addr()), GP: [8]uintptr{uintptr(attributes), a1}}
+	_c0_hf.Pins[0] = ppMFAttributes
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateAttributes.Addr()), GP: [8]uintptr{uintptr(ppMFAttributes), cInitialSize}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFCreateDXGIDeviceManager(mfManagerToken *uint32, mfManager unsafe.Pointer) uintptr {
+func MFCreateDXGIDeviceManager(resetToken *uint32, ppDeviceManager unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(mfManagerToken)
-	_c0_hf.Pins[1] = mfManager
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procMFCreateDXGIDeviceManager.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(mfManagerToken)), uintptr(mfManager)}}
+	_c0_hf.Pins[0] = unsafe.Pointer(resetToken)
+	_c0_hf.Pins[1] = ppDeviceManager
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procMFCreateDXGIDeviceManager.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(resetToken)), uintptr(ppDeviceManager)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFCreateMFByteStreamOnStream(stream uintptr, bytes unsafe.Pointer) uintptr {
+func MFCreateMFByteStreamOnStream(pStream uintptr, ppByteStream unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = bytes
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateMFByteStreamOnStream.Addr()), GP: [8]uintptr{stream, uintptr(bytes)}}
+	_c0_hf.Pins[0] = ppByteStream
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateMFByteStreamOnStream.Addr()), GP: [8]uintptr{pStream, uintptr(ppByteStream)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFCreateMediaType(mt unsafe.Pointer) uintptr {
+func MFCreateMediaType(ppMFType unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mt
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateMediaType.Addr()), GP: [8]uintptr{uintptr(mt)}}
+	_c0_hf.Pins[0] = ppMFType
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateMediaType.Addr()), GP: [8]uintptr{uintptr(ppMFType)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFCreateMemoryBuffer(size uintptr, buffer unsafe.Pointer) uintptr {
+func MFCreateMemoryBuffer(cbMaxLength uintptr, ppBuffer unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = buffer
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procMFCreateMemoryBuffer.Addr()), GP: [8]uintptr{size, uintptr(buffer)}}
+	_c0_hf.Pins[0] = ppBuffer
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procMFCreateMemoryBuffer.Addr()), GP: [8]uintptr{cbMaxLength, uintptr(ppBuffer)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFCreateSample(sample unsafe.Pointer) uintptr {
+func MFCreateSample(ppIMFSample unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = sample
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procMFCreateSample.Addr()), GP: [8]uintptr{uintptr(sample)}}
+	_c0_hf.Pins[0] = ppIMFSample
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procMFCreateSample.Addr()), GP: [8]uintptr{uintptr(ppIMFSample)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFStartup(mfVersion uintptr, mfStartupFull uintptr) uintptr {
-	return c0rt.ReenterGP2(uintptr(ProcMFStartup.Addr()), mfVersion, mfStartupFull)
+func MFStartup(version uintptr, dwFlags uintptr) uintptr {
+	return c0rt.ReenterGP2(uintptr(ProcMFStartup.Addr()), version, dwFlags)
 }
 
 func MFShutdown() uintptr { return c0rt.ReenterGP0(uintptr(procMFShutdown.Addr())) }
 
-func MFCreateSourceReaderFromByteStream(bytes uintptr, a1 uintptr, reader unsafe.Pointer) uintptr {
+func MFCreateSourceReaderFromByteStream(pByteStream uintptr, pAttributes uintptr, ppSourceReader unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = reader
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateSourceReaderFromByteStream.Addr()), GP: [8]uintptr{bytes, a1, uintptr(reader)}}
+	_c0_hf.Pins[0] = ppSourceReader
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateSourceReaderFromByteStream.Addr()), GP: [8]uintptr{pByteStream, pAttributes, uintptr(ppSourceReader)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFCreateSourceReaderFromURL(url *uint16, attributes uintptr, reader unsafe.Pointer) uintptr {
+func MFCreateSourceReaderFromURL(pwszURL *uint16, pAttributes uintptr, ppSourceReader unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(url)
-	_c0_hf.Pins[1] = reader
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateSourceReaderFromURL.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(url)), attributes, uintptr(reader)}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pwszURL)
+	_c0_hf.Pins[1] = ppSourceReader
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateSourceReaderFromURL.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pwszURL)), pAttributes, uintptr(ppSourceReader)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func MFCreateSourceReaderFromMediaSource(source uintptr, attributes uintptr, reader unsafe.Pointer) uintptr {
+func MFCreateSourceReaderFromMediaSource(pMediaSource uintptr, pAttributes uintptr, ppSourceReader unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = reader
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateSourceReaderFromMediaSource.Addr()), GP: [8]uintptr{source, attributes, uintptr(reader)}}
+	_c0_hf.Pins[0] = ppSourceReader
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcMFCreateSourceReaderFromMediaSource.Addr()), GP: [8]uintptr{pMediaSource, pAttributes, uintptr(ppSourceReader)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CreateTextServices(a0 uintptr, h unsafe.Pointer, unk unsafe.Pointer) uintptr {
+func CreateTextServices(punkOuter uintptr, pITextHost unsafe.Pointer, ppUnk unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = h
-	_c0_hf.Pins[1] = unk
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcCreateTextServices.Addr()), GP: [8]uintptr{a0, uintptr(h), uintptr(unk)}}
+	_c0_hf.Pins[0] = pITextHost
+	_c0_hf.Pins[1] = ppUnk
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcCreateTextServices.Addr()), GP: [8]uintptr{punkOuter, uintptr(pITextHost), uintptr(ppUnk)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ShutdownTextServices(unk uintptr) {
-	c0rt.ReenterGP1(uintptr(ProcShutdownTextServices.Addr()), unk)
+func ShutdownTextServices(pTextServices uintptr) {
+	c0rt.ReenterGP1(uintptr(ProcShutdownTextServices.Addr()), pTextServices)
 }
 
 func RtlGetVersion(v unsafe.Pointer) uintptr {
@@ -7552,13 +7580,13 @@ func RtlGetVersion(v unsafe.Pointer) uintptr {
 	return _c0_ret
 }
 
-func CoCreateInstance(clsidMMDeviceEnumerator unsafe.Pointer, a1 uintptr, clsctxInprocServer uintptr, iidMMDeviceEnumerator unsafe.Pointer, automation unsafe.Pointer) uintptr {
+func CoCreateInstance(rclsid unsafe.Pointer, pUnkOuter uintptr, dwClsContext uintptr, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = clsidMMDeviceEnumerator
-		_c0_hf.Pins[1] = iidMMDeviceEnumerator
-		_c0_hf.Pins[2] = automation
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCoCreateInstance.Addr()), GP: [8]uintptr{uintptr(clsidMMDeviceEnumerator), a1, clsctxInprocServer, uintptr(iidMMDeviceEnumerator), uintptr(automation)}}
+		_c0_hf.Pins[0] = rclsid
+		_c0_hf.Pins[1] = riid
+		_c0_hf.Pins[2] = ppv
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCoCreateInstance.Addr()), GP: [8]uintptr{uintptr(rclsid), pUnkOuter, dwClsContext, uintptr(riid), uintptr(ppv)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -7566,11 +7594,11 @@ func CoCreateInstance(clsidMMDeviceEnumerator unsafe.Pointer, a1 uintptr, clsctx
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = clsidMMDeviceEnumerator
-		_c0_hf.Pins[1] = iidMMDeviceEnumerator
-		_c0_hf.Pins[2] = automation
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(automation)))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCoCreateInstance.Addr()), GP: [8]uintptr{uintptr(clsidMMDeviceEnumerator), a1, clsctxInprocServer, uintptr(iidMMDeviceEnumerator)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = rclsid
+		_c0_hf.Pins[1] = riid
+		_c0_hf.Pins[2] = ppv
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(ppv)))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCoCreateInstance.Addr()), GP: [8]uintptr{uintptr(rclsid), pUnkOuter, dwClsContext, uintptr(riid)}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -7578,27 +7606,27 @@ func CoCreateInstance(clsidMMDeviceEnumerator unsafe.Pointer, a1 uintptr, clsctx
 	}
 }
 
-func CoGetApartmentType(apartment *uint32, qualifier *uint32) uintptr {
+func CoGetApartmentType(pAptType *uint32, pAptQualifier *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(apartment)
-	_c0_hf.Pins[1] = unsafe.Pointer(qualifier)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCoGetApartmentType.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(apartment)), uintptr(unsafe.Pointer(qualifier))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pAptType)
+	_c0_hf.Pins[1] = unsafe.Pointer(pAptQualifier)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCoGetApartmentType.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pAptType)), uintptr(unsafe.Pointer(pAptQualifier))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CoInitializeEx(a0 uintptr, coinitMultithreaded uintptr) uintptr {
-	return c0rt.ReenterGP2(uintptr(procCoInitializeEx.Addr()), a0, coinitMultithreaded)
+func CoInitializeEx(pvReserved uintptr, dwCoInit uintptr) uintptr {
+	return c0rt.ReenterGP2(uintptr(procCoInitializeEx.Addr()), pvReserved, dwCoInit)
 }
 
-func CoRegisterClassObject(clsid unsafe.Pointer, factory uintptr, clsctxLocalServer uintptr, regclsMultipleUse uintptr, cookie *uint32) uintptr {
+func CoRegisterClassObject(rclsid unsafe.Pointer, pUnk uintptr, dwClsContext uintptr, flags uintptr, lpdwRegister *uint32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = clsid
-		_c0_hf.Pins[1] = unsafe.Pointer(cookie)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCoRegisterClassObject.Addr()), GP: [8]uintptr{uintptr(clsid), factory, clsctxLocalServer, regclsMultipleUse, uintptr(unsafe.Pointer(cookie))}}
+		_c0_hf.Pins[0] = rclsid
+		_c0_hf.Pins[1] = unsafe.Pointer(lpdwRegister)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCoRegisterClassObject.Addr()), GP: [8]uintptr{uintptr(rclsid), pUnk, dwClsContext, flags, uintptr(unsafe.Pointer(lpdwRegister))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -7606,10 +7634,10 @@ func CoRegisterClassObject(clsid unsafe.Pointer, factory uintptr, clsctxLocalSer
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = clsid
-		_c0_hf.Pins[1] = unsafe.Pointer(cookie)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(cookie))))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCoRegisterClassObject.Addr()), GP: [8]uintptr{uintptr(clsid), factory, clsctxLocalServer, regclsMultipleUse}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = rclsid
+		_c0_hf.Pins[1] = unsafe.Pointer(lpdwRegister)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(lpdwRegister))))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCoRegisterClassObject.Addr()), GP: [8]uintptr{uintptr(rclsid), pUnk, dwClsContext, flags}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -7617,48 +7645,50 @@ func CoRegisterClassObject(clsid unsafe.Pointer, factory uintptr, clsctxLocalSer
 	}
 }
 
-func CoRevokeClassObject(cookie uintptr) {
-	c0rt.ReenterGP1(uintptr(procCoRevokeClassObject.Addr()), cookie)
+func CoRevokeClassObject(dwRegister uintptr) {
+	c0rt.ReenterGP1(uintptr(procCoRevokeClassObject.Addr()), dwRegister)
 }
 
 func CoUninitialize() { c0rt.ReenterGP0(uintptr(procCoUninitialize.Addr())) }
 
-func DoDragDrop(dataObj unsafe.Pointer, dropSrc unsafe.Pointer, allowed uintptr, effect *uint32) uintptr {
+func DoDragDrop(pDataObj unsafe.Pointer, pDropSource unsafe.Pointer, dwOKEffects uintptr, pdwEffect *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = dataObj
-	_c0_hf.Pins[1] = dropSrc
-	_c0_hf.Pins[2] = unsafe.Pointer(effect)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procDoDragDrop.Addr()), GP: [8]uintptr{uintptr(dataObj), uintptr(dropSrc), allowed, uintptr(unsafe.Pointer(effect))}}
+	_c0_hf.Pins[0] = pDataObj
+	_c0_hf.Pins[1] = pDropSource
+	_c0_hf.Pins[2] = unsafe.Pointer(pdwEffect)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procDoDragDrop.Addr()), GP: [8]uintptr{uintptr(pDataObj), uintptr(pDropSource), dwOKEffects, uintptr(unsafe.Pointer(pdwEffect))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func OleDuplicateData(handle uintptr, format uintptr, a2 uintptr) uintptr {
-	return c0rt.ReenterGP3(uintptr(procOleDuplicateData.Addr()), handle, format, a2)
+func OleDuplicateData(hSrc uintptr, cfFormat uintptr, uiFlags uintptr) uintptr {
+	return c0rt.ReenterGP3(uintptr(procOleDuplicateData.Addr()), hSrc, cfFormat, uiFlags)
 }
 
-func OleInitialize(a0 uintptr) uintptr { return c0rt.ReenterGP1(uintptr(procOleInitialize.Addr()), a0) }
+func OleInitialize(pvReserved uintptr) uintptr {
+	return c0rt.ReenterGP1(uintptr(procOleInitialize.Addr()), pvReserved)
+}
 
 func OleUninitialize() { c0rt.ReenterGP0(uintptr(procOleUninitialize.Addr())) }
 
-func PropVariantClear(value unsafe.Pointer) {
+func PropVariantClear(pvar unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = value
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procPropVariantClear.Addr()), GP: [8]uintptr{uintptr(value)}}
+	_c0_hf.Pins[0] = pvar
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procPropVariantClear.Addr()), GP: [8]uintptr{uintptr(pvar)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func RegisterDragDrop(hwnd uintptr, target uintptr) uintptr {
-	return c0rt.ReenterGP2(uintptr(procRegisterDragDrop.Addr()), hwnd, target)
+func RegisterDragDrop(hwnd uintptr, pDropTarget uintptr) uintptr {
+	return c0rt.ReenterGP2(uintptr(procRegisterDragDrop.Addr()), hwnd, pDropTarget)
 }
 
-func ReleaseStgMedium(m unsafe.Pointer) {
+func ReleaseStgMedium(param0 unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = m
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procReleaseStgMedium.Addr()), GP: [8]uintptr{uintptr(m)}}
+	_c0_hf.Pins[0] = param0
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procReleaseStgMedium.Addr()), GP: [8]uintptr{uintptr(param0)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
@@ -7667,71 +7697,71 @@ func RevokeDragDrop(hwnd uintptr) uintptr {
 	return c0rt.ReenterGP1(uintptr(procRevokeDragDrop.Addr()), hwnd)
 }
 
-func CoIncrementMTAUsage(cookie *uintptr) uintptr {
+func CoIncrementMTAUsage(pCookie *uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(cookie)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcCoIncrementMTAUsage.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(cookie))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pCookie)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcCoIncrementMTAUsage.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pCookie))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CLSIDFromString(class *uint16, want unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procCLSIDFromString.Addr()), uintptr(unsafe.Pointer(class)), uintptr(want))
-	runtime.KeepAlive(class)
-	runtime.KeepAlive(want)
+func CLSIDFromString(lpsz *uint16, pclsid unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procCLSIDFromString.Addr()), uintptr(unsafe.Pointer(lpsz)), uintptr(pclsid))
+	runtime.KeepAlive(lpsz)
+	runtime.KeepAlive(pclsid)
 	return _c0_r
 }
 
-func CoTaskMemAlloc(n uintptr) uintptr { return c0rt.GP1(uintptr(procCoTaskMemAlloc.Addr()), n) }
+func CoTaskMemAlloc(cb uintptr) uintptr { return c0rt.GP1(uintptr(procCoTaskMemAlloc.Addr()), cb) }
 
-func CoTaskMemFree(idPtr unsafe.Pointer) {
-	c0rt.GP1(uintptr(procCoTaskMemFree.Addr()), uintptr(idPtr))
-	runtime.KeepAlive(idPtr)
+func CoTaskMemFree(pv unsafe.Pointer) {
+	c0rt.GP1(uintptr(procCoTaskMemFree.Addr()), uintptr(pv))
+	runtime.KeepAlive(pv)
 }
 
-func SafeArrayDestroy(arr uintptr) { c0rt.ReenterGP1(uintptr(procSafeArrayDestroy.Addr()), arr) }
+func SafeArrayDestroy(psa uintptr) { c0rt.ReenterGP1(uintptr(procSafeArrayDestroy.Addr()), psa) }
 
-func VariantClear(v unsafe.Pointer) {
+func VariantClear(pvarg unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = v
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procVariantClear.Addr()), GP: [8]uintptr{uintptr(v)}}
+	_c0_hf.Pins[0] = pvarg
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procVariantClear.Addr()), GP: [8]uintptr{uintptr(pvarg)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func SafeArrayAccessData(arr uintptr, data unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procSafeArrayAccessData.Addr()), arr, uintptr(data))
-	runtime.KeepAlive(data)
+func SafeArrayAccessData(psa uintptr, ppvData unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procSafeArrayAccessData.Addr()), psa, uintptr(ppvData))
+	runtime.KeepAlive(ppvData)
 	return _c0_r
 }
 
-func SafeArrayCreateVector(vtUnknown uintptr, a1 uintptr, a2 uintptr) uintptr {
-	return c0rt.GP3(uintptr(procSafeArrayCreateVector.Addr()), vtUnknown, a1, a2)
+func SafeArrayCreateVector(vt uintptr, lLbound uintptr, cElements uintptr) uintptr {
+	return c0rt.GP3(uintptr(procSafeArrayCreateVector.Addr()), vt, lLbound, cElements)
 }
 
-func SafeArrayGetUBound(arr uintptr, a1 uintptr, upper *int32) {
-	c0rt.GP3(uintptr(procSafeArrayGetUBound.Addr()), arr, a1, uintptr(unsafe.Pointer(upper)))
-	runtime.KeepAlive(upper)
+func SafeArrayGetUBound(psa uintptr, nDim uintptr, plUbound *int32) {
+	c0rt.GP3(uintptr(procSafeArrayGetUBound.Addr()), psa, nDim, uintptr(unsafe.Pointer(plUbound)))
+	runtime.KeepAlive(plUbound)
 }
 
-func SafeArrayUnaccessData(arr uintptr) { c0rt.GP1(uintptr(procSafeArrayUnaccessData.Addr()), arr) }
+func SafeArrayUnaccessData(psa uintptr) { c0rt.GP1(uintptr(procSafeArrayUnaccessData.Addr()), psa) }
 
-func SysAllocString(a0 *uint16) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procSysAllocString.Addr()), uintptr(unsafe.Pointer(a0)))
-	runtime.KeepAlive(a0)
+func SysAllocString(psz *uint16) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procSysAllocString.Addr()), uintptr(unsafe.Pointer(psz)))
+	runtime.KeepAlive(psz)
 	return _c0_r
 }
 
-func SysFreeString(activity unsafe.Pointer) {
-	c0rt.GP1(uintptr(procSysFreeString.Addr()), uintptr(activity))
-	runtime.KeepAlive(activity)
+func SysFreeString(bstrString unsafe.Pointer) {
+	c0rt.GP1(uintptr(procSysFreeString.Addr()), uintptr(bstrString))
+	runtime.KeepAlive(bstrString)
 }
 
-func SysStringLen(bstr *uint16) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procSysStringLen.Addr()), uintptr(unsafe.Pointer(bstr)))
-	runtime.KeepAlive(bstr)
+func SysStringLen(pbstr *uint16) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procSysStringLen.Addr()), uintptr(unsafe.Pointer(pbstr)))
+	runtime.KeepAlive(pbstr)
 	return _c0_r
 }
 
@@ -7753,8 +7783,8 @@ func GLBindBufferRange(fn uintptr, target uintptr, index uintptr, id uintptr, of
 
 func GLBindFramebuffer(fn uintptr, target uintptr, id uintptr) { c0rt.GP2(fn, target, id) }
 
-func GLBindImageTexture(fn uintptr, unit uintptr, texture uintptr, level uintptr, a3 uintptr, layer uintptr, access uintptr, format uintptr) {
-	c0rt.GP7(fn, unit, texture, level, a3, layer, access, format)
+func GLBindImageTexture(fn uintptr, unit uintptr, texture uintptr, level uintptr, layered uintptr, layer uintptr, access uintptr, format uintptr) {
+	c0rt.GP7(fn, unit, texture, level, layered, layer, access, format)
 }
 
 func GLBindRenderbuffer(fn uintptr, target uintptr, id uintptr) { c0rt.GP2(fn, target, id) }
@@ -7782,12 +7812,12 @@ func GLBlitFramebuffer(fn uintptr, srcX0 uintptr, srcY0 uintptr, srcX1 uintptr, 
 	c0rt.GP10(fn, srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter)
 }
 
-func GLBufferData(fn uintptr, target uintptr, size uintptr, a2 uintptr, usage uintptr) {
-	c0rt.GP4(fn, target, size, a2, usage)
+func GLBufferData(fn uintptr, target uintptr, size uintptr, data uintptr, usage uintptr) {
+	c0rt.GP4(fn, target, size, data, usage)
 }
 
-func GLBufferSubData(fn uintptr, target uintptr, offset uintptr, a2 uintptr, a3 uintptr) {
-	c0rt.GP4(fn, target, offset, a2, a3)
+func GLBufferSubData(fn uintptr, target uintptr, offset uintptr, size uintptr, data uintptr) {
+	c0rt.GP4(fn, target, offset, size, data)
 }
 
 func GLCheckFramebufferStatus(fn uintptr, target uintptr) uintptr { return c0rt.GP1(fn, target) }
@@ -7806,31 +7836,31 @@ func GLClearDepthf(fn uintptr, d float32) {
 
 func GLClearStencil(fn uintptr, s uintptr) { c0rt.GP1(fn, s) }
 
-func GLColorMask(fn uintptr, a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) {
-	c0rt.GP4(fn, a0, a1, a2, a3)
+func GLColorMask(fn uintptr, red uintptr, green uintptr, blue uintptr, alpha uintptr) {
+	c0rt.GP4(fn, red, green, blue, alpha)
 }
 
 func GLCompileShader(fn uintptr, shader uintptr) { c0rt.GP1(fn, shader) }
 
-func GLCompressedTexImage2D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, border uintptr, imageSize uintptr, a7 uintptr) {
-	c0rt.GP8(fn, target, level, internalFormat, width, height, border, imageSize, a7)
+func GLCompressedTexImage2D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, border uintptr, imageSize uintptr, data uintptr) {
+	c0rt.GP8(fn, target, level, internalFormat, width, height, border, imageSize, data)
 }
 
-func GLCompressedTexImage3D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, depth uintptr, border uintptr, imageSize uintptr, a8 uintptr) {
-	c0rt.GP9(fn, target, level, internalFormat, width, height, depth, border, imageSize, a8)
+func GLCompressedTexImage3D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, depth uintptr, border uintptr, imageSize uintptr, data uintptr) {
+	c0rt.GP9(fn, target, level, internalFormat, width, height, depth, border, imageSize, data)
 }
 
-func GLCompressedTexSubImage2D(fn uintptr, target uintptr, level uintptr, x uintptr, y uintptr, width uintptr, height uintptr, format uintptr, imageSize uintptr, a8 uintptr) {
-	c0rt.GP9(fn, target, level, x, y, width, height, format, imageSize, a8)
+func GLCompressedTexSubImage2D(fn uintptr, target uintptr, level uintptr, x uintptr, y uintptr, width uintptr, height uintptr, format uintptr, imageSize uintptr, data uintptr) {
+	c0rt.GP9(fn, target, level, x, y, width, height, format, imageSize, data)
 }
 
-func GLCompressedTexSubImage3D(fn uintptr, target uintptr, level uintptr, x uintptr, y uintptr, z uintptr, width uintptr, height uintptr, depth uintptr, format uintptr, imageSize uintptr, a10 uintptr) {
+func GLCompressedTexSubImage3D(fn uintptr, target uintptr, level uintptr, x uintptr, y uintptr, z uintptr, width uintptr, height uintptr, depth uintptr, format uintptr, imageSize uintptr, data uintptr) {
 	if runtime.GOARCH == "arm64" {
 		var _c0_buf [24]byte
 		_c0_bp := unsafe.Pointer(&_c0_buf[0])
 		c0rt.WriteU64(_c0_bp, 0, 8, uint64(format))
 		c0rt.WriteU64(_c0_bp, 8, 8, uint64(imageSize))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a10))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(data))
 		_c0_f := c0rt.Frame{Fn: fn, GP: [8]uintptr{target, level, x, y, z, width, height, depth}, Stack: _c0_bp, StackSz: 24}
 		_c0_f.Exec()
 	} else {
@@ -7842,7 +7872,7 @@ func GLCompressedTexSubImage3D(fn uintptr, target uintptr, level uintptr, x uint
 		c0rt.WriteU64(_c0_bp, 24, 8, uint64(depth))
 		c0rt.WriteU64(_c0_bp, 32, 8, uint64(format))
 		c0rt.WriteU64(_c0_bp, 40, 8, uint64(imageSize))
-		c0rt.WriteU64(_c0_bp, 48, 8, uint64(a10))
+		c0rt.WriteU64(_c0_bp, 48, 8, uint64(data))
 		_c0_f := c0rt.Frame{Fn: fn, GP: [8]uintptr{target, level, x, y}, Stack: _c0_bp, StackSz: 56}
 		_c0_f.Exec()
 	}
@@ -7858,55 +7888,55 @@ func GLCreateShader(fn uintptr, kind uintptr) uintptr { return c0rt.GP1(fn, kind
 
 func GLCullFace(fn uintptr, mode uintptr) { c0rt.GP1(fn, mode) }
 
-func GLDeleteBuffers(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteBuffers(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
-func GLDeleteFramebuffers(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteFramebuffers(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
 func GLDeleteProgram(fn uintptr, prog uintptr) { c0rt.GP1(fn, prog) }
 
-func GLDeleteQueries(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteQueries(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
-func GLDeleteRenderbuffers(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteRenderbuffers(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
-func GLDeleteSamplers(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteSamplers(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
 func GLDeleteShader(fn uintptr, shader uintptr) { c0rt.GP1(fn, shader) }
 
-func GLDeleteTextures(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteTextures(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
-func GLDeleteVertexArrays(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLDeleteVertexArrays(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
 func GLDepthFunc(fn uintptr, function uintptr) { c0rt.GP1(fn, function) }
 
-func GLDepthMask(fn uintptr, a0 uintptr) { c0rt.GP1(fn, a0) }
+func GLDepthMask(fn uintptr, flag uintptr) { c0rt.GP1(fn, flag) }
 
 func GLDepthRangef(fn uintptr, near float32, far float32) {
 	_c0_f := c0rt.Frame{Fn: fn, FP: [8]uint64{uint64(math.Float32bits(near)), uint64(math.Float32bits(far))}}
 	_c0_f.Exec()
 }
 
-func GLDisable(fn uintptr, a0 uintptr) { c0rt.GP1(fn, a0) }
+func GLDisable(fn uintptr, capability uintptr) { c0rt.GP1(fn, capability) }
 
 func GLDisableVertexAttribArray(fn uintptr, index uintptr) { c0rt.GP1(fn, index) }
 
@@ -7924,8 +7954,8 @@ func GLDrawArraysInstanced(fn uintptr, mode uintptr, first uintptr, count uintpt
 	c0rt.GP4(fn, mode, first, count, instanceCount)
 }
 
-func GLDrawBuffers(fn uintptr, a0 uintptr, bufs *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(bufs)))
+func GLDrawBuffers(fn uintptr, n uintptr, bufs *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(bufs)))
 	runtime.KeepAlive(bufs)
 }
 
@@ -7949,7 +7979,7 @@ func GLDrawElementsInstancedBaseVert(fn uintptr, mode uintptr, count uintptr, ty
 	c0rt.GP6(fn, mode, count, typ, offset, instanceCount, baseVertex)
 }
 
-func GLEnable(fn uintptr, a0 uintptr) { c0rt.GP1(fn, a0) }
+func GLEnable(fn uintptr, capability uintptr) { c0rt.GP1(fn, capability) }
 
 func GLEnableVertexAttribArray(fn uintptr, index uintptr) { c0rt.GP1(fn, index) }
 
@@ -7971,38 +8001,38 @@ func GLFramebufferTextureLayer(fn uintptr, target uintptr, attachment uintptr, t
 
 func GLFrontFace(fn uintptr, mode uintptr) { c0rt.GP1(fn, mode) }
 
-func GLGenBuffers(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenBuffers(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
-func GLGenFramebuffers(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenFramebuffers(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
-func GLGenQueries(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenQueries(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
-func GLGenRenderbuffers(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenRenderbuffers(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
-func GLGenSamplers(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenSamplers(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
-func GLGenTextures(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenTextures(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
-func GLGenVertexArrays(fn uintptr, a0 uintptr, id *uint32) {
-	c0rt.GP2(fn, a0, uintptr(unsafe.Pointer(id)))
+func GLGenVertexArrays(fn uintptr, n uintptr, id *uint32) {
+	c0rt.GP2(fn, n, uintptr(unsafe.Pointer(id)))
 	runtime.KeepAlive(id)
 }
 
@@ -8100,8 +8130,8 @@ func GLPolygonOffset(fn uintptr, factor float32, units float32) {
 	_c0_f.Exec()
 }
 
-func GLProgramBinary(fn uintptr, prog uintptr, binaryFormat uintptr, data *byte, a3 uintptr) {
-	c0rt.GP4(fn, prog, binaryFormat, uintptr(unsafe.Pointer(data)), a3)
+func GLProgramBinary(fn uintptr, prog uintptr, binaryFormat uintptr, data *byte, length uintptr) {
+	c0rt.GP4(fn, prog, binaryFormat, uintptr(unsafe.Pointer(data)), length)
 	runtime.KeepAlive(data)
 }
 
@@ -8138,18 +8168,18 @@ func GLScissor(fn uintptr, x uintptr, y uintptr, width uintptr, height uintptr) 
 	c0rt.GP4(fn, x, y, width, height)
 }
 
-func GLShaderSource(fn uintptr, shader uintptr, a1 uintptr, ptr unsafe.Pointer, n *int32) {
-	c0rt.GP4(fn, shader, a1, uintptr(ptr), uintptr(unsafe.Pointer(n)))
+func GLShaderSource(fn uintptr, shader uintptr, count uintptr, ptr unsafe.Pointer, n *int32) {
+	c0rt.GP4(fn, shader, count, uintptr(ptr), uintptr(unsafe.Pointer(n)))
 	runtime.KeepAlive(ptr)
 	runtime.KeepAlive(n)
 }
 
-func GLTexImage2D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, border uintptr, format uintptr, typ uintptr, a8 uintptr) {
-	c0rt.GP9(fn, target, level, internalFormat, width, height, border, format, typ, a8)
+func GLTexImage2D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, border uintptr, format uintptr, typ uintptr, pixels uintptr) {
+	c0rt.GP9(fn, target, level, internalFormat, width, height, border, format, typ, pixels)
 }
 
-func GLTexImage3D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, depth uintptr, border uintptr, format uintptr, typ uintptr, a9 uintptr) {
-	c0rt.GP10(fn, target, level, internalFormat, width, height, depth, border, format, typ, a9)
+func GLTexImage3D(fn uintptr, target uintptr, level uintptr, internalFormat uintptr, width uintptr, height uintptr, depth uintptr, border uintptr, format uintptr, typ uintptr, pixels uintptr) {
+	c0rt.GP10(fn, target, level, internalFormat, width, height, depth, border, format, typ, pixels)
 }
 
 func GLTexParameteri(fn uintptr, target uintptr, pname uintptr, param uintptr) {
@@ -8204,8 +8234,8 @@ func GLVertexAttribIPointer(fn uintptr, index uintptr, size uintptr, typ uintptr
 	c0rt.GP5(fn, index, size, typ, stride, offset)
 }
 
-func GLVertexAttribPointer(fn uintptr, index uintptr, size uintptr, typ uintptr, a3 uintptr, stride uintptr, offset uintptr) {
-	c0rt.GP6(fn, index, size, typ, a3, stride, offset)
+func GLVertexAttribPointer(fn uintptr, index uintptr, size uintptr, typ uintptr, normalized uintptr, stride uintptr, offset uintptr) {
+	c0rt.GP6(fn, index, size, typ, normalized, stride, offset)
 }
 
 func GLViewport(fn uintptr, x uintptr, y uintptr, width uintptr, height uintptr) {
@@ -8218,90 +8248,90 @@ func WGLCreateContextAttribsARB(fn uintptr, hdc uintptr, share uintptr, attribs 
 	return _c0_r
 }
 
-func WGLCreateContext(hdc uintptr) uintptr {
-	return c0rt.ReenterGP1(uintptr(procWGLCreateContext.Addr()), hdc)
+func WGLCreateContext(param0 uintptr) uintptr {
+	return c0rt.ReenterGP1(uintptr(procWGLCreateContext.Addr()), param0)
 }
 
-func WGLDeleteContext(bootRC uintptr) { c0rt.ReenterGP1(uintptr(procWGLDeleteContext.Addr()), bootRC) }
+func WGLDeleteContext(param0 uintptr) { c0rt.ReenterGP1(uintptr(procWGLDeleteContext.Addr()), param0) }
 
-func WGLGetProcAddress(cname *byte) uintptr {
+func WGLGetProcAddress(param0 *byte) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(cname)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWGLGetProcAddress.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(cname))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(param0)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWGLGetProcAddress.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(param0))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WGLMakeCurrent(hdc uintptr, bootRC uintptr) uintptr {
-	return c0rt.ReenterGP2(uintptr(procWGLMakeCurrent.Addr()), hdc, bootRC)
+func WGLMakeCurrent(param0 uintptr, param1 uintptr) uintptr {
+	return c0rt.ReenterGP2(uintptr(procWGLMakeCurrent.Addr()), param0, param1)
 }
 
-func CreateRandomAccessStreamOverStream(stream uintptr, a1 uintptr, iidCoverStream unsafe.Pointer, random unsafe.Pointer) uintptr {
+func CreateRandomAccessStreamOverStream(stream uintptr, options uintptr, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidCoverStream
-	_c0_hf.Pins[1] = random
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcCreateRandomAccessStreamOverStream.Addr()), GP: [8]uintptr{stream, a1, uintptr(iidCoverStream), uintptr(random)}}
+	_c0_hf.Pins[0] = riid
+	_c0_hf.Pins[1] = ppv
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcCreateRandomAccessStreamOverStream.Addr()), GP: [8]uintptr{stream, options, uintptr(riid), uintptr(ppv)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GetDpiForMonitor(monitor uintptr, a1 uintptr, dpi *uint32, dpiY *uint32) uintptr {
-	_c0_r := c0rt.GP4(uintptr(ProcGetDpiForMonitor.Addr()), monitor, a1, uintptr(unsafe.Pointer(dpi)), uintptr(unsafe.Pointer(dpiY)))
-	runtime.KeepAlive(dpi)
+func GetDpiForMonitor(hmonitor uintptr, dpiType uintptr, dpiX *uint32, dpiY *uint32) uintptr {
+	_c0_r := c0rt.GP4(uintptr(ProcGetDpiForMonitor.Addr()), hmonitor, dpiType, uintptr(unsafe.Pointer(dpiX)), uintptr(unsafe.Pointer(dpiY)))
+	runtime.KeepAlive(dpiX)
 	runtime.KeepAlive(dpiY)
 	return _c0_r
 }
 
-func DragQueryFileW(h uintptr, i uintptr, buf *uint16, a3 uintptr) uintptr {
+func DragQueryFileW(hDrop uintptr, iFile uintptr, lpszFile *uint16, cch uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(buf)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procDragQueryFileW.Addr()), GP: [8]uintptr{h, i, uintptr(unsafe.Pointer(buf)), a3}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpszFile)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procDragQueryFileW.Addr()), GP: [8]uintptr{hDrop, iFile, uintptr(unsafe.Pointer(lpszFile)), cch}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SHAddToRecentDocs(shardPathW uintptr, a1 *uint16) {
+func SHAddToRecentDocs(uFlags uintptr, pv *uint16) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a1)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHAddToRecentDocs.Addr()), GP: [8]uintptr{shardPathW, uintptr(unsafe.Pointer(a1))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pv)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHAddToRecentDocs.Addr()), GP: [8]uintptr{uFlags, uintptr(unsafe.Pointer(pv))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func SHCreateItemFromParsingName(a0 *uint16, a1 uintptr, iidShellItem unsafe.Pointer, item unsafe.Pointer) uintptr {
+func SHCreateItemFromParsingName(pszPath *uint16, pbc uintptr, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Pins[1] = iidShellItem
-	_c0_hf.Pins[2] = item
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHCreateItemFromParsingName.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(a0)), a1, uintptr(iidShellItem), uintptr(item)}}
-	_c0_hf.Exec()
-	_c0_ret := _c0_hf.GR[0]
-	c0rt.Release(_c0_hf)
-	return _c0_ret
-}
-
-func SHCreateShellItemArrayFromIDLists(a0 uintptr, ids *uintptr, items unsafe.Pointer) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(ids)
-	_c0_hf.Pins[1] = items
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHCreateShellItemArrayFromIDLists.Addr()), GP: [8]uintptr{a0, uintptr(unsafe.Pointer(ids)), uintptr(items)}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pszPath)
+	_c0_hf.Pins[1] = riid
+	_c0_hf.Pins[2] = ppv
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHCreateItemFromParsingName.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pszPath)), pbc, uintptr(riid), uintptr(ppv)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SHDoDragDrop(hwnd uintptr, data uintptr, a2 uintptr, allowed uintptr, effect *uint32) uintptr {
+func SHCreateShellItemArrayFromIDLists(cidl uintptr, rgpidl *uintptr, ppsiItemArray unsafe.Pointer) uintptr {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = unsafe.Pointer(rgpidl)
+	_c0_hf.Pins[1] = ppsiItemArray
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHCreateShellItemArrayFromIDLists.Addr()), GP: [8]uintptr{cidl, uintptr(unsafe.Pointer(rgpidl)), uintptr(ppsiItemArray)}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func SHDoDragDrop(hwnd uintptr, pdata uintptr, pdsrc uintptr, dwEffect uintptr, pdwEffect *uint32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(effect)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHDoDragDrop.Addr()), GP: [8]uintptr{hwnd, data, a2, allowed, uintptr(unsafe.Pointer(effect))}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pdwEffect)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHDoDragDrop.Addr()), GP: [8]uintptr{hwnd, pdata, pdsrc, dwEffect, uintptr(unsafe.Pointer(pdwEffect))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -8309,9 +8339,9 @@ func SHDoDragDrop(hwnd uintptr, data uintptr, a2 uintptr, allowed uintptr, effec
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(effect)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(effect))))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHDoDragDrop.Addr()), GP: [8]uintptr{hwnd, data, a2, allowed}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = unsafe.Pointer(pdwEffect)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pdwEffect))))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHDoDragDrop.Addr()), GP: [8]uintptr{hwnd, pdata, pdsrc, dwEffect}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -8319,23 +8349,23 @@ func SHDoDragDrop(hwnd uintptr, data uintptr, a2 uintptr, allowed uintptr, effec
 	}
 }
 
-func SHGetPropertyStoreForWindow(hwnd uintptr, iidPropertyStore unsafe.Pointer, store unsafe.Pointer) uintptr {
+func SHGetPropertyStoreForWindow(hwnd uintptr, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = iidPropertyStore
-	_c0_hf.Pins[1] = store
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHGetPropertyStoreForWindow.Addr()), GP: [8]uintptr{hwnd, uintptr(iidPropertyStore), uintptr(store)}}
+	_c0_hf.Pins[0] = riid
+	_c0_hf.Pins[1] = ppv
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHGetPropertyStoreForWindow.Addr()), GP: [8]uintptr{hwnd, uintptr(riid), uintptr(ppv)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SHParseDisplayName(name *uint16, a1 uintptr, id *uintptr, a3 uintptr, a4 uintptr) uintptr {
+func SHParseDisplayName(pszName *uint16, pbc uintptr, ppidl *uintptr, sfgaoIn uintptr, psfgaoOut uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(name)
-		_c0_hf.Pins[1] = unsafe.Pointer(id)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHParseDisplayName.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(name)), a1, uintptr(unsafe.Pointer(id)), a3, a4}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pszName)
+		_c0_hf.Pins[1] = unsafe.Pointer(ppidl)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHParseDisplayName.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pszName)), pbc, uintptr(unsafe.Pointer(ppidl)), sfgaoIn, psfgaoOut}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -8343,10 +8373,10 @@ func SHParseDisplayName(name *uint16, a1 uintptr, id *uintptr, a3 uintptr, a4 ui
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(name)
-		_c0_hf.Pins[1] = unsafe.Pointer(id)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHParseDisplayName.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(name)), a1, uintptr(unsafe.Pointer(id)), a3}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = unsafe.Pointer(pszName)
+		_c0_hf.Pins[1] = unsafe.Pointer(ppidl)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(psfgaoOut))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHParseDisplayName.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pszName)), pbc, uintptr(unsafe.Pointer(ppidl)), sfgaoIn}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -8354,52 +8384,52 @@ func SHParseDisplayName(name *uint16, a1 uintptr, id *uintptr, a3 uintptr, a4 ui
 	}
 }
 
-func SetCurrentProcessExplicitAppUserModelID(a0 *uint16) uintptr {
+func SetCurrentProcessExplicitAppUserModelID(appID *uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetCurrentProcessExplicitAppUserModelID.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(a0))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(appID)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetCurrentProcessExplicitAppUserModelID.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(appID))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ShellNotifyIconGetRect(identifier unsafe.Pointer, bounds unsafe.Pointer) uintptr {
+func ShellNotifyIconGetRect(identifier unsafe.Pointer, iconLocation unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
 	_c0_hf.Pins[0] = identifier
-	_c0_hf.Pins[1] = bounds
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procShellNotifyIconGetRect.Addr()), GP: [8]uintptr{uintptr(identifier), uintptr(bounds)}}
+	_c0_hf.Pins[1] = iconLocation
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procShellNotifyIconGetRect.Addr()), GP: [8]uintptr{uintptr(identifier), uintptr(iconLocation)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ShellNotifyIconW(nimDelete uintptr, data unsafe.Pointer) uintptr {
+func ShellNotifyIconW(dwMessage uintptr, lpData unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = data
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procShellNotifyIconW.Addr()), GP: [8]uintptr{nimDelete, uintptr(data)}}
+	_c0_hf.Pins[0] = lpData
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procShellNotifyIconW.Addr()), GP: [8]uintptr{dwMessage, uintptr(lpData)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SHGetKnownFolderPath(folder unsafe.Pointer, flags uintptr, token uintptr, path **uint16) uintptr {
+func SHGetKnownFolderPath(rfid unsafe.Pointer, dwFlags uintptr, hToken uintptr, ppszPath **uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = folder
-	_c0_hf.Pins[1] = unsafe.Pointer(path)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHGetKnownFolderPath.Addr()), GP: [8]uintptr{uintptr(folder), flags, token, uintptr(unsafe.Pointer(path))}}
+	_c0_hf.Pins[0] = rfid
+	_c0_hf.Pins[1] = unsafe.Pointer(ppszPath)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHGetKnownFolderPath.Addr()), GP: [8]uintptr{uintptr(rfid), dwFlags, hToken, uintptr(unsafe.Pointer(ppszPath))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ShellExecuteExW(info unsafe.Pointer) (uintptr, uintptr) {
+func ShellExecuteExW(pExecInfo unsafe.Pointer) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = info
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procShellExecuteExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(info)}}
+	_c0_hf.Pins[0] = pExecInfo
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procShellExecuteExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(pExecInfo)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -8407,14 +8437,14 @@ func ShellExecuteExW(info unsafe.Pointer) (uintptr, uintptr) {
 	return _c0_ret, _c0_errno
 }
 
-func AssocQueryStringW(a0 uintptr, assocShellExtension uintptr, a2 *uint16, a3 *uint16, class *uint16, n *uint32) uintptr {
+func AssocQueryStringW(flags uintptr, str uintptr, pszAssoc *uint16, pszExtra *uint16, pszOut *uint16, pcchOut *uint32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(a2)
-		_c0_hf.Pins[1] = unsafe.Pointer(a3)
-		_c0_hf.Pins[2] = unsafe.Pointer(class)
-		_c0_hf.Pins[3] = unsafe.Pointer(n)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procAssocQueryStringW.Addr()), GP: [8]uintptr{a0, assocShellExtension, uintptr(unsafe.Pointer(a2)), uintptr(unsafe.Pointer(a3)), uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(n))}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pszAssoc)
+		_c0_hf.Pins[1] = unsafe.Pointer(pszExtra)
+		_c0_hf.Pins[2] = unsafe.Pointer(pszOut)
+		_c0_hf.Pins[3] = unsafe.Pointer(pcchOut)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procAssocQueryStringW.Addr()), GP: [8]uintptr{flags, str, uintptr(unsafe.Pointer(pszAssoc)), uintptr(unsafe.Pointer(pszExtra)), uintptr(unsafe.Pointer(pszOut)), uintptr(unsafe.Pointer(pcchOut))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -8422,13 +8452,13 @@ func AssocQueryStringW(a0 uintptr, assocShellExtension uintptr, a2 *uint16, a3 *
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(a2)
-		_c0_hf.Pins[1] = unsafe.Pointer(a3)
-		_c0_hf.Pins[2] = unsafe.Pointer(class)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(class))))
-		_c0_hf.Pins[3] = unsafe.Pointer(n)
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(n))))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procAssocQueryStringW.Addr()), GP: [8]uintptr{a0, assocShellExtension, uintptr(unsafe.Pointer(a2)), uintptr(unsafe.Pointer(a3))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(pszAssoc)
+		_c0_hf.Pins[1] = unsafe.Pointer(pszExtra)
+		_c0_hf.Pins[2] = unsafe.Pointer(pszOut)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pszOut))))
+		_c0_hf.Pins[3] = unsafe.Pointer(pcchOut)
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(unsafe.Pointer(pcchOut))))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procAssocQueryStringW.Addr()), GP: [8]uintptr{flags, str, uintptr(unsafe.Pointer(pszAssoc)), uintptr(unsafe.Pointer(pszExtra))}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -8436,22 +8466,22 @@ func AssocQueryStringW(a0 uintptr, assocShellExtension uintptr, a2 *uint16, a3 *
 	}
 }
 
-func SHCreateMemStream(data unsafe.Pointer, a1 uintptr) uintptr {
+func SHCreateMemStream(pInit unsafe.Pointer, cbInit uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = data
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcSHCreateMemStream.Addr()), GP: [8]uintptr{uintptr(data), a1}}
+	_c0_hf.Pins[0] = pInit
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcSHCreateMemStream.Addr()), GP: [8]uintptr{uintptr(pInit), cbInit}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func SHCreateStreamOnFileEx(a0 *uint16, readShared uintptr, normalFile uintptr, a3 uintptr, a4 uintptr, stream unsafe.Pointer) uintptr {
+func SHCreateStreamOnFileEx(pszFile *uint16, grfMode uintptr, dwAttributes uintptr, fCreate uintptr, pstmTemplate uintptr, ppstm unsafe.Pointer) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(a0)
-		_c0_hf.Pins[1] = stream
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHCreateStreamOnFileEx.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(a0)), readShared, normalFile, a3, a4, uintptr(stream)}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pszFile)
+		_c0_hf.Pins[1] = ppstm
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHCreateStreamOnFileEx.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pszFile)), grfMode, dwAttributes, fCreate, pstmTemplate, uintptr(ppstm)}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -8459,11 +8489,11 @@ func SHCreateStreamOnFileEx(a0 *uint16, readShared uintptr, normalFile uintptr, 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(a0)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		_c0_hf.Pins[1] = stream
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(stream)))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHCreateStreamOnFileEx.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(a0)), readShared, normalFile, a3}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(pszFile)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(pstmTemplate))
+		_c0_hf.Pins[1] = ppstm
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uintptr(ppstm)))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSHCreateStreamOnFileEx.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pszFile)), grfMode, dwAttributes, fCreate}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -8475,128 +8505,128 @@ func UiaClientsAreListening() uintptr {
 	return c0rt.ReenterGP0(uintptr(ProcUiaClientsAreListening.Addr()))
 }
 
-func UiaDisconnectProvider(simple unsafe.Pointer) {
+func UiaDisconnectProvider(pProvider unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = simple
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcUiaDisconnectProvider.Addr()), GP: [8]uintptr{uintptr(simple)}}
+	_c0_hf.Pins[0] = pProvider
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcUiaDisconnectProvider.Addr()), GP: [8]uintptr{uintptr(pProvider)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func UiaHostProviderFromHwnd(hwnd uintptr, out *uintptr) uintptr {
+func UiaHostProviderFromHwnd(hwnd uintptr, ppProvider *uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(out)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procUiaHostProviderFromHwnd.Addr()), GP: [8]uintptr{hwnd, uintptr(unsafe.Pointer(out))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(ppProvider)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procUiaHostProviderFromHwnd.Addr()), GP: [8]uintptr{hwnd, uintptr(unsafe.Pointer(ppProvider))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func UiaRaiseAutomationEvent(simple unsafe.Pointer, eventFocusChanged uintptr) {
+func UiaRaiseAutomationEvent(pProvider unsafe.Pointer, id uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = simple
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procUiaRaiseAutomationEvent.Addr()), GP: [8]uintptr{uintptr(simple), eventFocusChanged}}
+	_c0_hf.Pins[0] = pProvider
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procUiaRaiseAutomationEvent.Addr()), GP: [8]uintptr{uintptr(pProvider), id}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func UiaRaiseAutomationPropertyChangedEvent(provider uintptr, property int32, was unsafe.Pointer, now unsafe.Pointer) {
+func UiaRaiseAutomationPropertyChangedEvent(pProvider uintptr, id int32, oldValue unsafe.Pointer, newValue unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = was
-	_c0_hf.Pins[1] = now
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procUiaRaiseAutomationPropertyChangedEvent.Addr()), GP: [8]uintptr{provider, uintptr(property), uintptr(was), uintptr(now)}}
+	_c0_hf.Pins[0] = oldValue
+	_c0_hf.Pins[1] = newValue
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procUiaRaiseAutomationPropertyChangedEvent.Addr()), GP: [8]uintptr{pProvider, uintptr(id), uintptr(oldValue), uintptr(newValue)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func UiaRaiseNotificationEvent(simple unsafe.Pointer, kindItemCompleted uintptr, processingAll uintptr, msg uintptr, activity uintptr) {
+func UiaRaiseNotificationEvent(provider unsafe.Pointer, notificationKind uintptr, notificationProcessing uintptr, displayString uintptr, activityId uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = simple
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcUiaRaiseNotificationEvent.Addr()), GP: [8]uintptr{uintptr(simple), kindItemCompleted, processingAll, msg, activity}}
+		_c0_hf.Pins[0] = provider
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcUiaRaiseNotificationEvent.Addr()), GP: [8]uintptr{uintptr(provider), notificationKind, notificationProcessing, displayString, activityId}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = simple
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(activity))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcUiaRaiseNotificationEvent.Addr()), GP: [8]uintptr{uintptr(simple), kindItemCompleted, processingAll, msg}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = provider
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(activityId))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcUiaRaiseNotificationEvent.Addr()), GP: [8]uintptr{uintptr(provider), notificationKind, notificationProcessing, displayString}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func UiaRaiseStructureChangedEvent(simple unsafe.Pointer, structureInvalidated uintptr, id *int32, a3 uintptr) {
+func UiaRaiseStructureChangedEvent(pProvider unsafe.Pointer, structureChangeType uintptr, pRuntimeId *int32, cRuntimeIdLen uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = simple
-	_c0_hf.Pins[1] = unsafe.Pointer(id)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procUiaRaiseStructureChangedEvent.Addr()), GP: [8]uintptr{uintptr(simple), structureInvalidated, uintptr(unsafe.Pointer(id)), a3}}
+	_c0_hf.Pins[0] = pProvider
+	_c0_hf.Pins[1] = unsafe.Pointer(pRuntimeId)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procUiaRaiseStructureChangedEvent.Addr()), GP: [8]uintptr{uintptr(pProvider), structureChangeType, uintptr(unsafe.Pointer(pRuntimeId)), cRuntimeIdLen}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func UiaReturnRawElementProvider(hwnd uintptr, wParam uintptr, lParam uintptr, simple unsafe.Pointer) uintptr {
+func UiaReturnRawElementProvider(hwnd uintptr, wParam uintptr, lParam uintptr, el unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = simple
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcUiaReturnRawElementProvider.Addr()), GP: [8]uintptr{hwnd, wParam, lParam, uintptr(simple)}}
+	_c0_hf.Pins[0] = el
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcUiaReturnRawElementProvider.Addr()), GP: [8]uintptr{hwnd, wParam, lParam, uintptr(el)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func ActivateKeyboardLayout(hkl uintptr, klfSetForProcess uintptr) uintptr {
-	return c0rt.ReenterGP2(uintptr(procActivateKeyboardLayout.Addr()), hkl, klfSetForProcess)
+func ActivateKeyboardLayout(hkl uintptr, flags uintptr) uintptr {
+	return c0rt.ReenterGP2(uintptr(procActivateKeyboardLayout.Addr()), hkl, flags)
 }
 
-func AllowSetForegroundWindow(pid uintptr) {
-	c0rt.ReenterGP1(uintptr(procAllowSetForegroundWindow.Addr()), pid)
+func AllowSetForegroundWindow(dwProcessId uintptr) {
+	c0rt.ReenterGP1(uintptr(procAllowSetForegroundWindow.Addr()), dwProcessId)
 }
 
-func AttachThreadInput(own uintptr, other uintptr, a2 uintptr) {
-	c0rt.ReenterGP3(uintptr(procAttachThreadInput.Addr()), own, other, a2)
+func AttachThreadInput(idAttach uintptr, idAttachTo uintptr, fAttach uintptr) {
+	c0rt.ReenterGP3(uintptr(procAttachThreadInput.Addr()), idAttach, idAttachTo, fAttach)
 }
 
-func BeginPaint(hwnd uintptr, ps unsafe.Pointer) {
+func BeginPaint(hWnd uintptr, lpPaint unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = ps
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procBeginPaint.Addr()), GP: [8]uintptr{hwnd, uintptr(ps)}}
+	_c0_hf.Pins[0] = lpPaint
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procBeginPaint.Addr()), GP: [8]uintptr{hWnd, uintptr(lpPaint)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func BringWindowToTop(hwnd uintptr) { c0rt.ReenterGP1(uintptr(procBringWindowToTop.Addr()), hwnd) }
+func BringWindowToTop(hWnd uintptr) { c0rt.ReenterGP1(uintptr(procBringWindowToTop.Addr()), hWnd) }
 
-func CallNextHookEx(a0 uintptr, nCode uintptr, wParam uintptr, lParam uintptr) uintptr {
-	return c0rt.ReenterGP4(uintptr(procCallNextHookEx.Addr()), a0, nCode, wParam, lParam)
+func CallNextHookEx(hhk uintptr, nCode uintptr, wParam uintptr, lParam uintptr) uintptr {
+	return c0rt.ReenterGP4(uintptr(procCallNextHookEx.Addr()), hhk, nCode, wParam, lParam)
 }
 
-func ChangeWindowMessageFilterEx(hwnd uintptr, taskbarButtonCreated uintptr, msgfltAllow uintptr, a3 uintptr) {
-	c0rt.ReenterGP4(uintptr(procChangeWindowMessageFilterEx.Addr()), hwnd, taskbarButtonCreated, msgfltAllow, a3)
+func ChangeWindowMessageFilterEx(hwnd uintptr, message uintptr, action uintptr, pChangeFilterStruct uintptr) {
+	c0rt.ReenterGP4(uintptr(procChangeWindowMessageFilterEx.Addr()), hwnd, message, action, pChangeFilterStruct)
 }
 
 func CloseClipboard() { c0rt.ReenterGP0(uintptr(procCloseClipboard.Addr())) }
 
-func CloseGestureInfoHandle(lParam uintptr) {
-	c0rt.ReenterGP1(uintptr(procCloseGestureInfoHandle.Addr()), lParam)
+func CloseGestureInfoHandle(hGestureInfo uintptr) {
+	c0rt.ReenterGP1(uintptr(procCloseGestureInfoHandle.Addr()), hGestureInfo)
 }
 
-func CopyAcceleratorTableW(accelerators uintptr, table unsafe.Pointer, a2 uintptr) uintptr {
+func CopyAcceleratorTableW(hAccelSrc uintptr, lpAccelDst unsafe.Pointer, cAccelEntries uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = table
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCopyAcceleratorTableW.Addr()), GP: [8]uintptr{accelerators, uintptr(table), a2}}
+	_c0_hf.Pins[0] = lpAccelDst
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCopyAcceleratorTableW.Addr()), GP: [8]uintptr{hAccelSrc, uintptr(lpAccelDst), cAccelEntries}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CreateAcceleratorTableW(table unsafe.Pointer, a1 uintptr) uintptr {
+func CreateAcceleratorTableW(paccel unsafe.Pointer, cAccel uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = table
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateAcceleratorTableW.Addr()), GP: [8]uintptr{uintptr(table), a1}}
+	_c0_hf.Pins[0] = paccel
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateAcceleratorTableW.Addr()), GP: [8]uintptr{uintptr(paccel), cAccel}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
@@ -8607,227 +8637,198 @@ func CreateMenu() uintptr { return c0rt.ReenterGP0(uintptr(procCreateMenu.Addr()
 
 func CreatePopupMenu() uintptr { return c0rt.ReenterGP0(uintptr(procCreatePopupMenu.Addr())) }
 
-func DefWindowProcW(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr) uintptr {
-	return c0rt.ReenterGP4(uintptr(ProcDefWindowProcW.Addr()), hwnd, message, wParam, lParam)
+func DefWindowProcW(hWnd uintptr, msg uintptr, wParam uintptr, lParam uintptr) uintptr {
+	return c0rt.ReenterGP4(uintptr(ProcDefWindowProcW.Addr()), hWnd, msg, wParam, lParam)
 }
 
-func DeleteMenu(menu uintptr, pos uintptr, mfByPosition uintptr) {
-	c0rt.ReenterGP3(uintptr(procDeleteMenu.Addr()), menu, pos, mfByPosition)
+func DeleteMenu(hMenu uintptr, uPosition uintptr, uFlags uintptr) {
+	c0rt.ReenterGP3(uintptr(procDeleteMenu.Addr()), hMenu, uPosition, uFlags)
 }
 
-func DestroyAcceleratorTable(accelerators uintptr) {
-	c0rt.ReenterGP1(uintptr(procDestroyAcceleratorTable.Addr()), accelerators)
+func DestroyAcceleratorTable(hAccel uintptr) {
+	c0rt.ReenterGP1(uintptr(procDestroyAcceleratorTable.Addr()), hAccel)
 }
 
-func DestroyMenu(menu uintptr) { c0rt.ReenterGP1(uintptr(procDestroyMenu.Addr()), menu) }
+func DestroyMenu(hMenu uintptr) { c0rt.ReenterGP1(uintptr(procDestroyMenu.Addr()), hMenu) }
 
-func DestroyWindow(hwnd uintptr) { c0rt.ReenterGP1(uintptr(procDestroyWindow.Addr()), hwnd) }
+func DestroyWindow(hWnd uintptr) { c0rt.ReenterGP1(uintptr(procDestroyWindow.Addr()), hWnd) }
 
-func DispatchMessageW(m unsafe.Pointer) {
+func DispatchMessageW(lpMsg unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = m
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procDispatchMessageW.Addr()), GP: [8]uintptr{uintptr(m)}}
+	_c0_hf.Pins[0] = lpMsg
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procDispatchMessageW.Addr()), GP: [8]uintptr{uintptr(lpMsg)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func DisplayConfigGetDeviceInfo(adv unsafe.Pointer) uintptr {
+func DisplayConfigGetDeviceInfo(requestPacket unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = adv
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDisplayConfigGetDeviceInfo.Addr()), GP: [8]uintptr{uintptr(adv)}}
+	_c0_hf.Pins[0] = requestPacket
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcDisplayConfigGetDeviceInfo.Addr()), GP: [8]uintptr{uintptr(requestPacket)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func DrawMenuBar(hwnd uintptr) { c0rt.ReenterGP1(uintptr(procDrawMenuBar.Addr()), hwnd) }
+func DrawMenuBar(hWnd uintptr) { c0rt.ReenterGP1(uintptr(procDrawMenuBar.Addr()), hWnd) }
 
 func EndMenu() { c0rt.ReenterGP0(uintptr(procEndMenu.Addr())) }
 
-func EndPaint(hwnd uintptr, ps unsafe.Pointer) {
+func EndPaint(hWnd uintptr, lpPaint unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = ps
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procEndPaint.Addr()), GP: [8]uintptr{hwnd, uintptr(ps)}}
+	_c0_hf.Pins[0] = lpPaint
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procEndPaint.Addr()), GP: [8]uintptr{hWnd, uintptr(lpPaint)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func EnumChildWindows(hwnd uintptr, frameChildCallback uintptr, query unsafe.Pointer) {
+func EnumChildWindows(hWndParent uintptr, lpEnumFunc uintptr, lParam unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = query
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procEnumChildWindows.Addr()), GP: [8]uintptr{hwnd, frameChildCallback, uintptr(query)}}
+	_c0_hf.Pins[0] = lParam
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procEnumChildWindows.Addr()), GP: [8]uintptr{hWndParent, lpEnumFunc, uintptr(lParam)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func EnumDisplayMonitors(a0 uintptr, a1 uintptr, monitorFound uintptr, a3 uintptr) {
-	c0rt.ReenterGP4(uintptr(procEnumDisplayMonitors.Addr()), a0, a1, monitorFound, a3)
+func EnumDisplayMonitors(hdc uintptr, lprcClip uintptr, lpfnEnum uintptr, dwData uintptr) {
+	c0rt.ReenterGP4(uintptr(procEnumDisplayMonitors.Addr()), hdc, lprcClip, lpfnEnum, dwData)
 }
 
-func EnumDisplaySettingsW(device *uint16, currentSettings uintptr, mode unsafe.Pointer) uintptr {
+func EnumDisplaySettingsW(lpszDeviceName *uint16, iModeNum uintptr, lpDevMode unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(device)
-	_c0_hf.Pins[1] = mode
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procEnumDisplaySettingsW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(device)), currentSettings, uintptr(mode)}}
-	_c0_hf.Exec()
-	_c0_ret := _c0_hf.GR[0]
-	c0rt.Release(_c0_hf)
-	return _c0_ret
-}
-
-func EnumWindows(callback uintptr, a1 uintptr) {
-	c0rt.ReenterGP2(uintptr(procEnumWindows.Addr()), callback, a1)
-}
-
-func FindWindowExW(parent uintptr, child uintptr, a2 *uint16, a3 uintptr) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a2)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procFindWindowExW.Addr()), GP: [8]uintptr{parent, child, uintptr(unsafe.Pointer(a2)), a3}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpszDeviceName)
+	_c0_hf.Pins[1] = lpDevMode
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procEnumDisplaySettingsW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(lpszDeviceName)), iModeNum, uintptr(lpDevMode)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func FindWindowW(a0 *uint16, a1 *uint16) uintptr {
+func EnumWindows(lpEnumFunc uintptr, lParam uintptr) {
+	c0rt.ReenterGP2(uintptr(procEnumWindows.Addr()), lpEnumFunc, lParam)
+}
+
+func FindWindowExW(hWndParent uintptr, hWndChildAfter uintptr, lpszClass *uint16, lpszWindow uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a0)
-	_c0_hf.Pins[1] = unsafe.Pointer(a1)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procFindWindowW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(a0)), uintptr(unsafe.Pointer(a1))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpszClass)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procFindWindowExW.Addr()), GP: [8]uintptr{hWndParent, hWndChildAfter, uintptr(unsafe.Pointer(lpszClass)), lpszWindow}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GetClipboardData(cfHDrop uintptr) uintptr {
-	return c0rt.ReenterGP1(uintptr(procGetClipboardData.Addr()), cfHDrop)
-}
-
-func GetDisplayConfigBufferSizes(qdcOnlyActivePaths uintptr, numPaths *uint32, numModes *uint32) uintptr {
+func FindWindowW(lpClassName *uint16, lpWindowName *uint16) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(numPaths)
-	_c0_hf.Pins[1] = unsafe.Pointer(numModes)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcGetDisplayConfigBufferSizes.Addr()), GP: [8]uintptr{qdcOnlyActivePaths, uintptr(unsafe.Pointer(numPaths)), uintptr(unsafe.Pointer(numModes))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpClassName)
+	_c0_hf.Pins[1] = unsafe.Pointer(lpWindowName)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procFindWindowW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(lpClassName)), uintptr(unsafe.Pointer(lpWindowName))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GetDlgItem(dlg uintptr, fileName uintptr) uintptr {
-	return c0rt.ReenterGP2(uintptr(procGetDlgItem.Addr()), dlg, fileName)
+func GetClipboardData(uFormat uintptr) uintptr {
+	return c0rt.ReenterGP1(uintptr(procGetClipboardData.Addr()), uFormat)
 }
 
-func GetMenu(hwnd uintptr) uintptr { return c0rt.ReenterGP1(uintptr(procGetMenu.Addr()), hwnd) }
-
-func GetMenuItemCount(bar2 uintptr) uintptr {
-	return c0rt.ReenterGP1(uintptr(procGetMenuItemCount.Addr()), bar2)
-}
-
-func GetMenuItemInfoW(m uintptr, i uintptr, a2 uintptr, mi unsafe.Pointer) {
+func GetDisplayConfigBufferSizes(flags uintptr, numPathArrayElements *uint32, numModeInfoArrayElements *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mi
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetMenuItemInfoW.Addr()), GP: [8]uintptr{m, i, a2, uintptr(mi)}}
+	_c0_hf.Pins[0] = unsafe.Pointer(numPathArrayElements)
+	_c0_hf.Pins[1] = unsafe.Pointer(numModeInfoArrayElements)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcGetDisplayConfigBufferSizes.Addr()), GP: [8]uintptr{flags, uintptr(unsafe.Pointer(numPathArrayElements)), uintptr(unsafe.Pointer(numModeInfoArrayElements))}}
+	_c0_hf.Exec()
+	_c0_ret := _c0_hf.GR[0]
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
+func GetDlgItem(hDlg uintptr, nIDDlgItem uintptr) uintptr {
+	return c0rt.ReenterGP2(uintptr(procGetDlgItem.Addr()), hDlg, nIDDlgItem)
+}
+
+func GetMenu(hWnd uintptr) uintptr { return c0rt.ReenterGP1(uintptr(procGetMenu.Addr()), hWnd) }
+
+func GetMenuItemCount(hMenu uintptr) uintptr {
+	return c0rt.ReenterGP1(uintptr(procGetMenuItemCount.Addr()), hMenu)
+}
+
+func GetMenuItemInfoW(hmenu uintptr, item uintptr, fByPosition uintptr, lpmii unsafe.Pointer) {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = lpmii
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetMenuItemInfoW.Addr()), GP: [8]uintptr{hmenu, item, fByPosition, uintptr(lpmii)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func GetMenuStringW(menu uintptr, i uintptr, buf *uint16, a3 uintptr, mfByPosition uintptr) {
+func GetMenuStringW(hMenu uintptr, uIDItem uintptr, lpString *uint16, cchMax uintptr, flags uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(buf)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetMenuStringW.Addr()), GP: [8]uintptr{menu, i, uintptr(unsafe.Pointer(buf)), a3, mfByPosition}}
+		_c0_hf.Pins[0] = unsafe.Pointer(lpString)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetMenuStringW.Addr()), GP: [8]uintptr{hMenu, uIDItem, uintptr(unsafe.Pointer(lpString)), cchMax, flags}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(buf)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(mfByPosition))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetMenuStringW.Addr()), GP: [8]uintptr{menu, i, uintptr(unsafe.Pointer(buf)), a3}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = unsafe.Pointer(lpString)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(flags))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetMenuStringW.Addr()), GP: [8]uintptr{hMenu, uIDItem, uintptr(unsafe.Pointer(lpString)), cchMax}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func GetMessageW(m unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
+func GetMessageW(lpMsg unsafe.Pointer, hWnd uintptr, wMsgFilterMin uintptr, wMsgFilterMax uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = m
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetMessageW.Addr()), GP: [8]uintptr{uintptr(m), a1, a2, a3}}
+	_c0_hf.Pins[0] = lpMsg
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetMessageW.Addr()), GP: [8]uintptr{uintptr(lpMsg), hWnd, wMsgFilterMin, wMsgFilterMax}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GetWindowTextLengthW(hwnd uintptr) uintptr {
-	return c0rt.ReenterGP1(uintptr(procGetWindowTextLengthW.Addr()), hwnd)
+func GetWindowTextLengthW(hWnd uintptr) uintptr {
+	return c0rt.ReenterGP1(uintptr(procGetWindowTextLengthW.Addr()), hWnd)
 }
 
-func GetWindowTextW(hwnd uintptr, buf *uint16, a2 uintptr) uintptr {
+func GetWindowTextW(hWnd uintptr, lpString *uint16, nMaxCount uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(buf)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetWindowTextW.Addr()), GP: [8]uintptr{hwnd, uintptr(unsafe.Pointer(buf)), a2}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpString)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetWindowTextW.Addr()), GP: [8]uintptr{hWnd, uintptr(unsafe.Pointer(lpString)), nMaxCount}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func InsertMenuItemW(menu uintptr, pos uintptr, a2 uintptr, mi unsafe.Pointer) {
+func InsertMenuItemW(hmenu uintptr, item uintptr, fByPosition uintptr, lpmi unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mi
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procInsertMenuItemW.Addr()), GP: [8]uintptr{menu, pos, a2, uintptr(mi)}}
+	_c0_hf.Pins[0] = lpmi
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procInsertMenuItemW.Addr()), GP: [8]uintptr{hmenu, item, fByPosition, uintptr(lpmi)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func LoadKeyboardLayoutW(klid *uint16, klfNoTellShell uintptr) uintptr {
+func LoadKeyboardLayoutW(pwszKLID *uint16, flags uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(klid)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procLoadKeyboardLayoutW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(klid)), klfNoTellShell}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pwszKLID)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procLoadKeyboardLayoutW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pwszKLID)), flags}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func PeekMessageW(m unsafe.Pointer, a1 uintptr, a2 uintptr, a3 uintptr, pmNoRemove uintptr) uintptr {
+func PeekMessageW(lpMsg unsafe.Pointer, hWnd uintptr, wMsgFilterMin uintptr, wMsgFilterMax uintptr, wRemoveMsg uintptr) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = m
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procPeekMessageW.Addr()), GP: [8]uintptr{uintptr(m), a1, a2, a3, pmNoRemove}}
-		_c0_hf.Exec()
-		_c0_ret := _c0_hf.GR[0]
-		c0rt.Release(_c0_hf)
-		return _c0_ret
-	} else {
-		_c0_hf := c0rt.Acquire()
-		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = m
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(pmNoRemove))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procPeekMessageW.Addr()), GP: [8]uintptr{uintptr(m), a1, a2, a3}, Stack: _c0_bp, StackSz: 8}
-		_c0_hf.Exec()
-		_c0_ret := _c0_hf.GR[0]
-		c0rt.Release(_c0_hf)
-		return _c0_ret
-	}
-}
-
-func PrintWindow(hwnd uintptr, mem uintptr, clientOnly uintptr) uintptr {
-	return c0rt.ReenterGP3(uintptr(procPrintWindow.Addr()), hwnd, mem, clientOnly)
-}
-
-func QueryDisplayConfig(qdcOnlyActivePaths uintptr, numPaths *uint32, paths unsafe.Pointer, numModes *uint32, modes unsafe.Pointer, a5 uintptr) uintptr {
-	if runtime.GOARCH == "arm64" {
-		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(numPaths)
-		_c0_hf.Pins[1] = paths
-		_c0_hf.Pins[2] = unsafe.Pointer(numModes)
-		_c0_hf.Pins[3] = modes
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcQueryDisplayConfig.Addr()), GP: [8]uintptr{qdcOnlyActivePaths, uintptr(unsafe.Pointer(numPaths)), uintptr(paths), uintptr(unsafe.Pointer(numModes)), uintptr(modes), a5}}
+		_c0_hf.Pins[0] = lpMsg
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procPeekMessageW.Addr()), GP: [8]uintptr{uintptr(lpMsg), hWnd, wMsgFilterMin, wMsgFilterMax, wRemoveMsg}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -8835,13 +8836,9 @@ func QueryDisplayConfig(qdcOnlyActivePaths uintptr, numPaths *uint32, paths unsa
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(numPaths)
-		_c0_hf.Pins[1] = paths
-		_c0_hf.Pins[2] = unsafe.Pointer(numModes)
-		_c0_hf.Pins[3] = modes
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(modes)))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcQueryDisplayConfig.Addr()), GP: [8]uintptr{qdcOnlyActivePaths, uintptr(unsafe.Pointer(numPaths)), uintptr(paths), uintptr(unsafe.Pointer(numModes))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = lpMsg
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(wRemoveMsg))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procPeekMessageW.Addr()), GP: [8]uintptr{uintptr(lpMsg), hWnd, wMsgFilterMin, wMsgFilterMax}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -8849,212 +8846,243 @@ func QueryDisplayConfig(qdcOnlyActivePaths uintptr, numPaths *uint32, paths unsa
 	}
 }
 
-func RegisterPowerSettingNotification(hwnd uintptr, guidBatteryPercentage unsafe.Pointer, deviceNotifyWindowHandle uintptr) uintptr {
+func PrintWindow(hwnd uintptr, hdcBlt uintptr, nFlags uintptr) uintptr {
+	return c0rt.ReenterGP3(uintptr(procPrintWindow.Addr()), hwnd, hdcBlt, nFlags)
+}
+
+func QueryDisplayConfig(flags uintptr, numPathArrayElements *uint32, pathArray unsafe.Pointer, numModeInfoArrayElements *uint32, modeInfoArray unsafe.Pointer, currentTopologyId uintptr) uintptr {
+	if runtime.GOARCH == "arm64" {
+		_c0_hf := c0rt.Acquire()
+		_c0_hf.Pins[0] = unsafe.Pointer(numPathArrayElements)
+		_c0_hf.Pins[1] = pathArray
+		_c0_hf.Pins[2] = unsafe.Pointer(numModeInfoArrayElements)
+		_c0_hf.Pins[3] = modeInfoArray
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcQueryDisplayConfig.Addr()), GP: [8]uintptr{flags, uintptr(unsafe.Pointer(numPathArrayElements)), uintptr(pathArray), uintptr(unsafe.Pointer(numModeInfoArrayElements)), uintptr(modeInfoArray), currentTopologyId}}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	} else {
+		_c0_hf := c0rt.Acquire()
+		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
+		_c0_hf.Pins[0] = unsafe.Pointer(numPathArrayElements)
+		_c0_hf.Pins[1] = pathArray
+		_c0_hf.Pins[2] = unsafe.Pointer(numModeInfoArrayElements)
+		_c0_hf.Pins[3] = modeInfoArray
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(modeInfoArray)))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(currentTopologyId))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcQueryDisplayConfig.Addr()), GP: [8]uintptr{flags, uintptr(unsafe.Pointer(numPathArrayElements)), uintptr(pathArray), uintptr(unsafe.Pointer(numModeInfoArrayElements))}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Exec()
+		_c0_ret := _c0_hf.GR[0]
+		c0rt.Release(_c0_hf)
+		return _c0_ret
+	}
+}
+
+func RegisterPowerSettingNotification(hRecipient uintptr, powerSettingGuid unsafe.Pointer, flags uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = guidBatteryPercentage
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegisterPowerSettingNotification.Addr()), GP: [8]uintptr{hwnd, uintptr(guidBatteryPercentage), deviceNotifyWindowHandle}}
+	_c0_hf.Pins[0] = powerSettingGuid
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegisterPowerSettingNotification.Addr()), GP: [8]uintptr{hRecipient, uintptr(powerSettingGuid), flags}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func RegisterRawInputDevices(registration unsafe.Pointer, a1 uintptr, a2 uintptr) uintptr {
+func RegisterRawInputDevices(pRawInputDevices unsafe.Pointer, uiNumDevices uintptr, cbSize uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = registration
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegisterRawInputDevices.Addr()), GP: [8]uintptr{uintptr(registration), a1, a2}}
+	_c0_hf.Pins[0] = pRawInputDevices
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegisterRawInputDevices.Addr()), GP: [8]uintptr{uintptr(pRawInputDevices), uiNumDevices, cbSize}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func RegisterSuspendResumeNotification(hwnd uintptr, deviceNotifyWindowHandle uintptr) uintptr {
-	return c0rt.ReenterGP2(uintptr(ProcRegisterSuspendResumeNotification.Addr()), hwnd, deviceNotifyWindowHandle)
+func RegisterSuspendResumeNotification(hRecipient uintptr, flags uintptr) uintptr {
+	return c0rt.ReenterGP2(uintptr(ProcRegisterSuspendResumeNotification.Addr()), hRecipient, flags)
 }
 
 func ReleaseCapture() { c0rt.ReenterGP0(uintptr(procReleaseCapture.Addr())) }
 
-func SendMessageW(hwnd uintptr, msg uintptr, wParam uintptr, lParam uintptr) uintptr {
-	return c0rt.ReenterGP4(uintptr(procSendMessageW.Addr()), hwnd, msg, wParam, lParam)
+func SendMessageW(hWnd uintptr, msg uintptr, wParam uintptr, lParam uintptr) uintptr {
+	return c0rt.ReenterGP4(uintptr(procSendMessageW.Addr()), hWnd, msg, wParam, lParam)
 }
 
-func SetCapture(hwnd uintptr) { c0rt.ReenterGP1(uintptr(procSetCapture.Addr()), hwnd) }
+func SetCapture(hWnd uintptr) { c0rt.ReenterGP1(uintptr(procSetCapture.Addr()), hWnd) }
 
 func SetCursorPos(x uintptr, y uintptr) { c0rt.ReenterGP2(uintptr(procSetCursorPos.Addr()), x, y) }
 
-func SetFocus(hwnd uintptr) { c0rt.ReenterGP1(uintptr(procSetFocus.Addr()), hwnd) }
+func SetFocus(hWnd uintptr) { c0rt.ReenterGP1(uintptr(procSetFocus.Addr()), hWnd) }
 
-func SetForegroundWindow(hwnd uintptr) {
-	c0rt.ReenterGP1(uintptr(procSetForegroundWindow.Addr()), hwnd)
+func SetForegroundWindow(hWnd uintptr) {
+	c0rt.ReenterGP1(uintptr(procSetForegroundWindow.Addr()), hWnd)
 }
 
-func SetGestureConfig(hwnd uintptr, a1 uintptr, a2 uintptr, configs unsafe.Pointer, a4 uintptr) {
+func SetGestureConfig(hwnd uintptr, dwReserved uintptr, cIDs uintptr, pGestureConfig unsafe.Pointer, cbSize uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = configs
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetGestureConfig.Addr()), GP: [8]uintptr{hwnd, a1, a2, uintptr(configs), a4}}
+		_c0_hf.Pins[0] = pGestureConfig
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetGestureConfig.Addr()), GP: [8]uintptr{hwnd, dwReserved, cIDs, uintptr(pGestureConfig), cbSize}}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = configs
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetGestureConfig.Addr()), GP: [8]uintptr{hwnd, a1, a2, uintptr(configs)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = pGestureConfig
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(cbSize))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetGestureConfig.Addr()), GP: [8]uintptr{hwnd, dwReserved, cIDs, uintptr(pGestureConfig)}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		c0rt.Release(_c0_hf)
 	}
 }
 
-func SetKeyboardState(saved unsafe.Pointer) {
+func SetKeyboardState(lpKeyState unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = saved
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetKeyboardState.Addr()), GP: [8]uintptr{uintptr(saved)}}
+	_c0_hf.Pins[0] = lpKeyState
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetKeyboardState.Addr()), GP: [8]uintptr{uintptr(lpKeyState)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func SetLayeredWindowAttributes(hwnd uintptr, a1 uintptr, a2 uintptr, lwaAlpha uintptr) {
-	c0rt.ReenterGP4(uintptr(procSetLayeredWindowAttributes.Addr()), hwnd, a1, a2, lwaAlpha)
+func SetLayeredWindowAttributes(hwnd uintptr, crKey uintptr, bAlpha uintptr, dwFlags uintptr) {
+	c0rt.ReenterGP4(uintptr(procSetLayeredWindowAttributes.Addr()), hwnd, crKey, bAlpha, dwFlags)
 }
 
-func SetMenu(hwnd uintptr, bar uintptr) { c0rt.ReenterGP2(uintptr(procSetMenu.Addr()), hwnd, bar) }
+func SetMenu(hWnd uintptr, hMenu uintptr) { c0rt.ReenterGP2(uintptr(procSetMenu.Addr()), hWnd, hMenu) }
 
-func SetMenuItemInfoW(menu uintptr, pos uintptr, a2 uintptr, mi unsafe.Pointer) {
+func SetMenuItemInfoW(hmenu uintptr, item uintptr, fByPositon uintptr, lpmii unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = mi
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetMenuItemInfoW.Addr()), GP: [8]uintptr{menu, pos, a2, uintptr(mi)}}
+	_c0_hf.Pins[0] = lpmii
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetMenuItemInfoW.Addr()), GP: [8]uintptr{hmenu, item, fByPositon, uintptr(lpmii)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func SetProcessDpiAwarenessContext(perMonitorAwareV2 uintptr) {
-	c0rt.ReenterGP1(uintptr(procSetProcessDpiAwarenessContext.Addr()), perMonitorAwareV2)
+func SetProcessDpiAwarenessContext(value uintptr) {
+	c0rt.ReenterGP1(uintptr(procSetProcessDpiAwarenessContext.Addr()), value)
 }
 
-func SetWinEventHook(eventObjectLocationChange uintptr, eventObjectLocationChange2 uintptr, a2 uintptr, frontmostEvent uintptr, pid uintptr, a5 uintptr, winEventOutOfContext uintptr) uintptr {
-	return c0rt.ReenterGP7(uintptr(procSetWinEventHook.Addr()), eventObjectLocationChange, eventObjectLocationChange2, a2, frontmostEvent, pid, a5, winEventOutOfContext)
+func SetWinEventHook(eventMin uintptr, eventMax uintptr, hmodWinEventProc uintptr, pfnWinEventProc uintptr, idProcess uintptr, idThread uintptr, dwFlags uintptr) uintptr {
+	return c0rt.ReenterGP7(uintptr(procSetWinEventHook.Addr()), eventMin, eventMax, hmodWinEventProc, pfnWinEventProc, idProcess, idThread, dwFlags)
 }
 
-func SetWindowDisplayAffinity(hwnd uintptr, affinity uintptr) uintptr {
-	return c0rt.ReenterGP2(uintptr(ProcSetWindowDisplayAffinity.Addr()), hwnd, affinity)
+func SetWindowDisplayAffinity(hWnd uintptr, dwAffinity uintptr) uintptr {
+	return c0rt.ReenterGP2(uintptr(ProcSetWindowDisplayAffinity.Addr()), hWnd, dwAffinity)
 }
 
-func SetWindowLongPtrW(hwnd uintptr, gwlStyle uintptr, next uintptr) {
-	c0rt.ReenterGP3(uintptr(procSetWindowLongPtrW.Addr()), hwnd, gwlStyle, next)
+func SetWindowLongPtrW(hWnd uintptr, nIndex uintptr, dwNewLong uintptr) {
+	c0rt.ReenterGP3(uintptr(procSetWindowLongPtrW.Addr()), hWnd, nIndex, dwNewLong)
 }
 
-func SetWindowPlacement(hwnd uintptr, savedPlace unsafe.Pointer) {
+func SetWindowPlacement(hWnd uintptr, lpwndpl unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = savedPlace
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetWindowPlacement.Addr()), GP: [8]uintptr{hwnd, uintptr(savedPlace)}}
+	_c0_hf.Pins[0] = lpwndpl
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetWindowPlacement.Addr()), GP: [8]uintptr{hWnd, uintptr(lpwndpl)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func SetWindowPos(hwnd uintptr, hwndTopmost uintptr, left uintptr, top uintptr, cx uintptr, cy uintptr, flags uintptr) {
-	c0rt.ReenterGP7(uintptr(procSetWindowPos.Addr()), hwnd, hwndTopmost, left, top, cx, cy, flags)
+func SetWindowPos(hWnd uintptr, hWndInsertAfter uintptr, x uintptr, y uintptr, cx uintptr, cy uintptr, uFlags uintptr) {
+	c0rt.ReenterGP7(uintptr(procSetWindowPos.Addr()), hWnd, hWndInsertAfter, x, y, cx, cy, uFlags)
 }
 
-func SetWindowRgn(hwnd uintptr, region uintptr, a2 uintptr) uintptr {
-	return c0rt.ReenterGP3(uintptr(procSetWindowRgn.Addr()), hwnd, region, a2)
+func SetWindowRgn(hWnd uintptr, hRgn uintptr, bRedraw uintptr) uintptr {
+	return c0rt.ReenterGP3(uintptr(procSetWindowRgn.Addr()), hWnd, hRgn, bRedraw)
 }
 
-func SetWindowTextW(hwnd uintptr, a1 *uint16) {
+func SetWindowTextW(hWnd uintptr, lpString *uint16) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a1)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetWindowTextW.Addr()), GP: [8]uintptr{hwnd, uintptr(unsafe.Pointer(a1))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpString)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetWindowTextW.Addr()), GP: [8]uintptr{hWnd, uintptr(unsafe.Pointer(lpString))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func SetWindowsHookExW(whMouseLL uintptr, a1 uintptr, inst uintptr, a3 uintptr) uintptr {
-	return c0rt.ReenterGP4(uintptr(procSetWindowsHookExW.Addr()), whMouseLL, a1, inst, a3)
+func SetWindowsHookExW(idHook uintptr, lpfn uintptr, hmod uintptr, dwThreadId uintptr) uintptr {
+	return c0rt.ReenterGP4(uintptr(procSetWindowsHookExW.Addr()), idHook, lpfn, hmod, dwThreadId)
 }
 
-func ShowWindow(hwnd uintptr, swHide uintptr) {
-	c0rt.ReenterGP2(uintptr(procShowWindow.Addr()), hwnd, swHide)
+func ShowWindow(hWnd uintptr, nCmdShow uintptr) {
+	c0rt.ReenterGP2(uintptr(procShowWindow.Addr()), hWnd, nCmdShow)
 }
 
-func SystemParametersInfoW(action uintptr, size uintptr, animation unsafe.Pointer, a3 uintptr) uintptr {
+func SystemParametersInfoW(uiAction uintptr, uiParam uintptr, pvParam unsafe.Pointer, fWinIni uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = animation
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSystemParametersInfoW.Addr()), GP: [8]uintptr{action, size, uintptr(animation), a3}}
+	_c0_hf.Pins[0] = pvParam
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSystemParametersInfoW.Addr()), GP: [8]uintptr{uiAction, uiParam, uintptr(pvParam), fWinIni}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func TrackPopupMenuEx(menu uintptr, flags uintptr, x uintptr, y uintptr, hwnd uintptr, params uintptr) uintptr {
-	return c0rt.ReenterGP6(uintptr(procTrackPopupMenuEx.Addr()), menu, flags, x, y, hwnd, params)
+func TrackPopupMenuEx(hMenu uintptr, uFlags uintptr, x uintptr, y uintptr, hwnd uintptr, lptpm uintptr) uintptr {
+	return c0rt.ReenterGP6(uintptr(procTrackPopupMenuEx.Addr()), hMenu, uFlags, x, y, hwnd, lptpm)
 }
 
-func TranslateMessage(m unsafe.Pointer) {
+func TranslateMessage(lpMsg unsafe.Pointer) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = m
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procTranslateMessage.Addr()), GP: [8]uintptr{uintptr(m)}}
+	_c0_hf.Pins[0] = lpMsg
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procTranslateMessage.Addr()), GP: [8]uintptr{uintptr(lpMsg)}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func UnhookWinEvent(frontmostFront uintptr) {
-	c0rt.ReenterGP1(uintptr(procUnhookWinEvent.Addr()), frontmostFront)
+func UnhookWinEvent(hWinEventHook uintptr) {
+	c0rt.ReenterGP1(uintptr(procUnhookWinEvent.Addr()), hWinEventHook)
 }
 
-func UnhookWindowsHookEx(hook uintptr) {
-	c0rt.ReenterGP1(uintptr(procUnhookWindowsHookEx.Addr()), hook)
-}
+func UnhookWindowsHookEx(hhk uintptr) { c0rt.ReenterGP1(uintptr(procUnhookWindowsHookEx.Addr()), hhk) }
 
 func UnloadKeyboardLayout(hkl uintptr) {
 	c0rt.ReenterGP1(uintptr(procUnloadKeyboardLayout.Addr()), hkl)
 }
 
-func UnregisterClassW(name *uint16, instance uintptr) {
+func UnregisterClassW(lpClassName *uint16, hInstance uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(name)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procUnregisterClassW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(name)), instance}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpClassName)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procUnregisterClassW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(lpClassName)), hInstance}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func UnregisterHotKey(hwnd uintptr, probe uintptr) {
-	c0rt.ReenterGP2(uintptr(procUnregisterHotKey.Addr()), hwnd, probe)
+func UnregisterHotKey(hWnd uintptr, id uintptr) {
+	c0rt.ReenterGP2(uintptr(procUnregisterHotKey.Addr()), hWnd, id)
 }
 
-func UnregisterPowerSettingNotification(batteryNotification uintptr) {
-	c0rt.ReenterGP1(uintptr(procUnregisterPowerSettingNotification.Addr()), batteryNotification)
+func UnregisterPowerSettingNotification(handle uintptr) {
+	c0rt.ReenterGP1(uintptr(procUnregisterPowerSettingNotification.Addr()), handle)
 }
 
-func UnregisterSuspendResumeNotification(suspendResumeNotification uintptr) {
-	c0rt.ReenterGP1(uintptr(ProcUnregisterSuspendResumeNotification.Addr()), suspendResumeNotification)
+func UnregisterSuspendResumeNotification(handle uintptr) {
+	c0rt.ReenterGP1(uintptr(ProcUnregisterSuspendResumeNotification.Addr()), handle)
 }
 
-func KeybdEvent(vkEscape uintptr, scan uintptr, keyUp uintptr, a3 uintptr) {
-	c0rt.ReenterGP4(uintptr(procKeybdEvent.Addr()), vkEscape, scan, keyUp, a3)
+func KeybdEvent(bVk uintptr, bScan uintptr, dwFlags uintptr, dwExtraInfo uintptr) {
+	c0rt.ReenterGP4(uintptr(procKeybdEvent.Addr()), bVk, bScan, dwFlags, dwExtraInfo)
 }
 
-func MouseEvent(leftUp uintptr, a1 uintptr, a2 uintptr, data uintptr, a4 uintptr) {
-	c0rt.ReenterGP5(uintptr(procMouseEvent.Addr()), leftUp, a1, a2, data, a4)
+func MouseEvent(dwFlags uintptr, dx uintptr, dy uintptr, dwData uintptr, dwExtraInfo uintptr) {
+	c0rt.ReenterGP5(uintptr(procMouseEvent.Addr()), dwFlags, dx, dy, dwData, dwExtraInfo)
 }
 
-func EnumDisplayDevicesW(device *uint16, index uintptr, dd unsafe.Pointer, flags uintptr) uintptr {
+func EnumDisplayDevicesW(lpDevice *uint16, iDevNum uintptr, lpDisplayDevice unsafe.Pointer, dwFlags uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(device)
-	_c0_hf.Pins[1] = dd
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procEnumDisplayDevicesW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(device)), index, uintptr(dd), flags}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpDevice)
+	_c0_hf.Pins[1] = lpDisplayDevice
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procEnumDisplayDevicesW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(lpDevice)), iDevNum, uintptr(lpDisplayDevice), dwFlags}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func CreateDesktopW(a0 *uint16, a1 uintptr, a2 uintptr, a3 uintptr, genericAll uintptr, a5 uintptr) (uintptr, uintptr) {
+func CreateDesktopW(lpszDesktop *uint16, lpszDevice uintptr, pDevmode uintptr, dwFlags uintptr, dwDesiredAccess uintptr, lpsa uintptr) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(a0)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateDesktopW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(a0)), a1, a2, a3, genericAll, a5}}
+		_c0_hf.Pins[0] = unsafe.Pointer(lpszDesktop)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateDesktopW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpszDesktop)), lpszDevice, pDevmode, dwFlags, dwDesiredAccess, lpsa}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9063,10 +9091,10 @@ func CreateDesktopW(a0 *uint16, a1 uintptr, a2 uintptr, a3 uintptr, genericAll u
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(a0)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(genericAll))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateDesktopW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(a0)), a1, a2, a3}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = unsafe.Pointer(lpszDesktop)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(dwDesiredAccess))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(lpsa))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateDesktopW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpszDesktop)), lpszDevice, pDevmode, dwFlags}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9075,17 +9103,17 @@ func CreateDesktopW(a0 *uint16, a1 uintptr, a2 uintptr, a3 uintptr, genericAll u
 	}
 }
 
-func CreateWindowExW(ex uintptr, className *uint16, a2 *uint16, style uintptr, cwUseDefault uintptr, cwUseDefault2 uintptr, width uintptr, height uintptr, hwnd uintptr, a9 uintptr, instance uintptr, a11 uintptr) (uintptr, uintptr) {
+func CreateWindowExW(dwExStyle uintptr, lpClassName *uint16, lpWindowName *uint16, dwStyle uintptr, x uintptr, y uintptr, nWidth uintptr, nHeight uintptr, hWndParent uintptr, hMenu uintptr, hInstance uintptr, lpParam uintptr) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(className)
-		_c0_hf.Pins[1] = unsafe.Pointer(a2)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(hwnd))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a9))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(instance))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(a11))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateWindowExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{ex, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(a2)), style, cwUseDefault, cwUseDefault2, width, height}, Stack: _c0_bp, StackSz: 32}
+		_c0_hf.Pins[0] = unsafe.Pointer(lpClassName)
+		_c0_hf.Pins[1] = unsafe.Pointer(lpWindowName)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(hWndParent))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(hMenu))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(hInstance))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(lpParam))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateWindowExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{dwExStyle, uintptr(unsafe.Pointer(lpClassName)), uintptr(unsafe.Pointer(lpWindowName)), dwStyle, x, y, nWidth, nHeight}, Stack: _c0_bp, StackSz: 32}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9094,17 +9122,17 @@ func CreateWindowExW(ex uintptr, className *uint16, a2 *uint16, style uintptr, c
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(className)
-		_c0_hf.Pins[1] = unsafe.Pointer(a2)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(cwUseDefault))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(cwUseDefault2))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(width))
-		c0rt.WriteU64(_c0_bp, 24, 8, uint64(height))
-		c0rt.WriteU64(_c0_bp, 32, 8, uint64(hwnd))
-		c0rt.WriteU64(_c0_bp, 40, 8, uint64(a9))
-		c0rt.WriteU64(_c0_bp, 48, 8, uint64(instance))
-		c0rt.WriteU64(_c0_bp, 56, 8, uint64(a11))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateWindowExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{ex, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(a2)), style}, Stack: _c0_bp, StackSz: 64}
+		_c0_hf.Pins[0] = unsafe.Pointer(lpClassName)
+		_c0_hf.Pins[1] = unsafe.Pointer(lpWindowName)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(x))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(y))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(nWidth))
+		c0rt.WriteU64(_c0_bp, 24, 8, uint64(nHeight))
+		c0rt.WriteU64(_c0_bp, 32, 8, uint64(hWndParent))
+		c0rt.WriteU64(_c0_bp, 40, 8, uint64(hMenu))
+		c0rt.WriteU64(_c0_bp, 48, 8, uint64(hInstance))
+		c0rt.WriteU64(_c0_bp, 56, 8, uint64(lpParam))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateWindowExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{dwExStyle, uintptr(unsafe.Pointer(lpClassName)), uintptr(unsafe.Pointer(lpWindowName)), dwStyle}, Stack: _c0_bp, StackSz: 64}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9113,10 +9141,10 @@ func CreateWindowExW(ex uintptr, className *uint16, a2 *uint16, style uintptr, c
 	}
 }
 
-func CreateWindowStationW(name *uint16, a1 uintptr, genericAll uintptr, a3 uintptr) (uintptr, uintptr) {
+func CreateWindowStationW(lpwinsta *uint16, dwFlags uintptr, dwDesiredAccess uintptr, lpsa uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(name)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateWindowStationW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(name)), a1, genericAll, a3}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpwinsta)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procCreateWindowStationW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpwinsta)), dwFlags, dwDesiredAccess, lpsa}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -9144,9 +9172,9 @@ func EnumClipboardFormats(format uintptr) (uintptr, uintptr) {
 	return _c0_ret, _c0_errno
 }
 
-func OpenClipboard(hwnd uintptr) (uintptr, uintptr) {
+func OpenClipboard(hWndNewOwner uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procOpenClipboard.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hwnd}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procOpenClipboard.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hWndNewOwner}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -9154,10 +9182,10 @@ func OpenClipboard(hwnd uintptr) (uintptr, uintptr) {
 	return _c0_ret, _c0_errno
 }
 
-func RegisterClassExW(wc unsafe.Pointer) (uintptr, uintptr) {
+func RegisterClassExW(param0 unsafe.Pointer) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = wc
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegisterClassExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(wc)}}
+	_c0_hf.Pins[0] = param0
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegisterClassExW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(param0)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -9165,9 +9193,9 @@ func RegisterClassExW(wc unsafe.Pointer) (uintptr, uintptr) {
 	return _c0_ret, _c0_errno
 }
 
-func RegisterHotKey(hwnd uintptr, probe uintptr, a2 uintptr, vk uintptr) (uintptr, uintptr) {
+func RegisterHotKey(hWnd uintptr, id uintptr, fsModifiers uintptr, vk uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegisterHotKey.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hwnd, probe, a2, vk}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procRegisterHotKey.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hWnd, id, fsModifiers, vk}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -9175,12 +9203,12 @@ func RegisterHotKey(hwnd uintptr, probe uintptr, a2 uintptr, vk uintptr) (uintpt
 	return _c0_ret, _c0_errno
 }
 
-func SendMessageTimeoutW(hwnd uintptr, a1 uintptr, a2 uintptr, buf *uint16, smtoAbortIfHung uintptr, a5 uintptr, result *uintptr) (uintptr, uintptr) {
+func SendMessageTimeoutW(hWnd uintptr, msg uintptr, wParam uintptr, lParam *uint16, fuFlags uintptr, uTimeout uintptr, lpdwResult *uintptr) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(buf)
-		_c0_hf.Pins[1] = unsafe.Pointer(result)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSendMessageTimeoutW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hwnd, a1, a2, uintptr(unsafe.Pointer(buf)), smtoAbortIfHung, a5, uintptr(unsafe.Pointer(result))}}
+		_c0_hf.Pins[0] = unsafe.Pointer(lParam)
+		_c0_hf.Pins[1] = unsafe.Pointer(lpdwResult)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSendMessageTimeoutW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hWnd, msg, wParam, uintptr(unsafe.Pointer(lParam)), fuFlags, uTimeout, uintptr(unsafe.Pointer(lpdwResult))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9189,12 +9217,12 @@ func SendMessageTimeoutW(hwnd uintptr, a1 uintptr, a2 uintptr, buf *uint16, smto
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(buf)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(smtoAbortIfHung))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		_c0_hf.Pins[1] = unsafe.Pointer(result)
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(unsafe.Pointer(result))))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSendMessageTimeoutW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hwnd, a1, a2, uintptr(unsafe.Pointer(buf))}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Pins[0] = unsafe.Pointer(lParam)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(fuFlags))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(uTimeout))
+		_c0_hf.Pins[1] = unsafe.Pointer(lpdwResult)
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(uintptr(unsafe.Pointer(lpdwResult))))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSendMessageTimeoutW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hWnd, msg, wParam, uintptr(unsafe.Pointer(lParam))}, Stack: _c0_bp, StackSz: 24}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9203,9 +9231,9 @@ func SendMessageTimeoutW(hwnd uintptr, a1 uintptr, a2 uintptr, buf *uint16, smto
 	}
 }
 
-func SetClipboardData(format uintptr, h uintptr) (uintptr, uintptr) {
+func SetClipboardData(uFormat uintptr, hMem uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetClipboardData.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{format, h}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetClipboardData.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uFormat, hMem}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -9213,9 +9241,9 @@ func SetClipboardData(format uintptr, h uintptr) (uintptr, uintptr) {
 	return _c0_ret, _c0_errno
 }
 
-func SetParent(hwnd uintptr, hwnd2 uintptr) (uintptr, uintptr) {
+func SetParent(hWndChild uintptr, hWndNewParent uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetParent.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hwnd, hwnd2}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetParent.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hWndChild, hWndNewParent}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -9223,9 +9251,9 @@ func SetParent(hwnd uintptr, hwnd2 uintptr) (uintptr, uintptr) {
 	return _c0_ret, _c0_errno
 }
 
-func SetProcessWindowStation(station uintptr) (uintptr, uintptr) {
+func SetProcessWindowStation(hWinSta uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetProcessWindowStation.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{station}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetProcessWindowStation.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hWinSta}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -9233,9 +9261,9 @@ func SetProcessWindowStation(station uintptr) (uintptr, uintptr) {
 	return _c0_ret, _c0_errno
 }
 
-func SetThreadDesktop(desktop uintptr) (uintptr, uintptr) {
+func SetThreadDesktop(hDesktop uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetThreadDesktop.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{desktop}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procSetThreadDesktop.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hDesktop}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -9243,137 +9271,139 @@ func SetThreadDesktop(desktop uintptr) (uintptr, uintptr) {
 	return _c0_ret, _c0_errno
 }
 
-func ClipCursor(box unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procClipCursor.Addr()), uintptr(box))
-	runtime.KeepAlive(box)
+func ClipCursor(lpRect unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procClipCursor.Addr()), uintptr(lpRect))
+	runtime.KeepAlive(lpRect)
 	return _c0_r
 }
 
-func CreateIconIndirect(info unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procCreateIconIndirect.Addr()), uintptr(info))
-	runtime.KeepAlive(info)
+func CreateIconIndirect(piconinfo unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procCreateIconIndirect.Addr()), uintptr(piconinfo))
+	runtime.KeepAlive(piconinfo)
 	return _c0_r
 }
 
-func DestroyCursor(h uintptr) { c0rt.GP1(uintptr(procDestroyCursor.Addr()), h) }
+func DestroyCursor(hCursor uintptr) { c0rt.GP1(uintptr(procDestroyCursor.Addr()), hCursor) }
 
-func DestroyIcon(icon uintptr) { c0rt.GP1(uintptr(procDestroyIcon.Addr()), icon) }
+func DestroyIcon(hIcon uintptr) { c0rt.GP1(uintptr(procDestroyIcon.Addr()), hIcon) }
 
-func DrawTextW(dc uintptr, text *uint16, a2 uintptr, box unsafe.Pointer, a4 uintptr) {
-	c0rt.GP5(uintptr(procDrawTextW.Addr()), dc, uintptr(unsafe.Pointer(text)), a2, uintptr(box), a4)
-	runtime.KeepAlive(text)
-	runtime.KeepAlive(box)
+func DrawTextW(hdc uintptr, lpchText *uint16, cchText uintptr, lprc unsafe.Pointer, format uintptr) {
+	c0rt.GP5(uintptr(procDrawTextW.Addr()), hdc, uintptr(unsafe.Pointer(lpchText)), cchText, uintptr(lprc), format)
+	runtime.KeepAlive(lpchText)
+	runtime.KeepAlive(lprc)
 }
 
-func GetDC(hwnd uintptr) uintptr { return c0rt.GP1(uintptr(ProcGetDC.Addr()), hwnd) }
+func GetDC(hWnd uintptr) uintptr { return c0rt.GP1(uintptr(ProcGetDC.Addr()), hWnd) }
 
-func GetIconInfo(icon uintptr, info unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetIconInfo.Addr()), icon, uintptr(info))
-	runtime.KeepAlive(info)
+func GetIconInfo(hIcon uintptr, piconinfo unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetIconInfo.Addr()), hIcon, uintptr(piconinfo))
+	runtime.KeepAlive(piconinfo)
 	return _c0_r
 }
 
-func InvalidateRect(hwnd uintptr, a1 uintptr, a2 uintptr) {
-	c0rt.GP3(uintptr(procInvalidateRect.Addr()), hwnd, a1, a2)
+func InvalidateRect(hWnd uintptr, lpRect uintptr, bErase uintptr) {
+	c0rt.GP3(uintptr(procInvalidateRect.Addr()), hWnd, lpRect, bErase)
 }
 
-func KillTimer(hwnd uintptr, longPressTimer uintptr) {
-	c0rt.GP2(uintptr(procKillTimer.Addr()), hwnd, longPressTimer)
+func KillTimer(hWnd uintptr, uIDEvent uintptr) {
+	c0rt.GP2(uintptr(procKillTimer.Addr()), hWnd, uIDEvent)
 }
 
-func LoadCursorW(a0 uintptr, idcArrow uintptr) uintptr {
-	return c0rt.GP2(uintptr(procLoadCursorW.Addr()), a0, idcArrow)
+func LoadCursorW(hInstance uintptr, lpCursorName uintptr) uintptr {
+	return c0rt.GP2(uintptr(procLoadCursorW.Addr()), hInstance, lpCursorName)
 }
 
-func LoadIconW(instance uintptr, appIcon uintptr) uintptr {
-	return c0rt.GP2(uintptr(procLoadIconW.Addr()), instance, appIcon)
+func LoadIconW(hInstance uintptr, lpIconName uintptr) uintptr {
+	return c0rt.GP2(uintptr(procLoadIconW.Addr()), hInstance, lpIconName)
 }
 
-func LoadImageW(instance uintptr, appIcon uintptr, imageIcon uintptr, a3 uintptr, a4 uintptr, a5 uintptr) uintptr {
-	return c0rt.GP6(uintptr(procLoadImageW.Addr()), instance, appIcon, imageIcon, a3, a4, a5)
+func LoadImageW(hInst uintptr, name uintptr, typ uintptr, cx uintptr, cy uintptr, fuLoad uintptr) uintptr {
+	return c0rt.GP6(uintptr(procLoadImageW.Addr()), hInst, name, typ, cx, cy, fuLoad)
 }
 
-func PostQuitMessage(code uintptr) { c0rt.GP1(uintptr(procPostQuitMessage.Addr()), code) }
+func PostQuitMessage(nExitCode uintptr) { c0rt.GP1(uintptr(procPostQuitMessage.Addr()), nExitCode) }
 
-func PostThreadMessageW(threadID uintptr, wmQuit uintptr, a2 uintptr, a3 uintptr) {
-	c0rt.GP4(uintptr(procPostThreadMessageW.Addr()), threadID, wmQuit, a2, a3)
+func PostThreadMessageW(idThread uintptr, msg uintptr, wParam uintptr, lParam uintptr) {
+	c0rt.GP4(uintptr(procPostThreadMessageW.Addr()), idThread, msg, wParam, lParam)
 }
 
-func ReleaseDC(hwnd uintptr, dc uintptr) uintptr {
-	return c0rt.GP2(uintptr(procReleaseDC.Addr()), hwnd, dc)
+func ReleaseDC(hWnd uintptr, hDC uintptr) uintptr {
+	return c0rt.GP2(uintptr(procReleaseDC.Addr()), hWnd, hDC)
 }
 
-func SetCursor(cursor uintptr) uintptr { return c0rt.GP1(uintptr(procSetCursor.Addr()), cursor) }
+func SetCursor(hCursor uintptr) uintptr { return c0rt.GP1(uintptr(procSetCursor.Addr()), hCursor) }
 
-func SetTimer(hwnd uintptr, caretTimer uintptr, passMillis uintptr, a3 uintptr) uintptr {
-	return c0rt.GP4(uintptr(procSetTimer.Addr()), hwnd, caretTimer, passMillis, a3)
+func SetTimer(hWnd uintptr, nIDEvent uintptr, uElapse uintptr, lpTimerFunc uintptr) uintptr {
+	return c0rt.GP4(uintptr(procSetTimer.Addr()), hWnd, nIDEvent, uElapse, lpTimerFunc)
 }
 
-func ShowCursor(a0 uintptr) uintptr { return c0rt.GP1(uintptr(procShowCursor.Addr()), a0) }
+func ShowCursor(bShow uintptr) uintptr { return c0rt.GP1(uintptr(procShowCursor.Addr()), bShow) }
 
-func TrackMouseEvent(t unsafe.Pointer) {
-	c0rt.GP1(uintptr(procTrackMouseEvent.Addr()), uintptr(t))
-	runtime.KeepAlive(t)
+func TrackMouseEvent(lpEventTrack unsafe.Pointer) {
+	c0rt.GP1(uintptr(procTrackMouseEvent.Addr()), uintptr(lpEventTrack))
+	runtime.KeepAlive(lpEventTrack)
 }
 
-func PostMessageW(hwnd uintptr, wmClose uintptr, mkLButton uintptr, at uintptr) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procPostMessageW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hwnd, wmClose, mkLButton, at}}
+func PostMessageW(hWnd uintptr, msg uintptr, wParam uintptr, lParam uintptr) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procPostMessageW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hWnd, msg, wParam, lParam}}
 	_c0_f.Exec()
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func AdjustWindowRect(frame unsafe.Pointer, style uintptr, a2 uintptr) {
-	c0rt.GP3(uintptr(procAdjustWindowRect.Addr()), uintptr(frame), style, a2)
-	runtime.KeepAlive(frame)
+func AdjustWindowRect(lpRect unsafe.Pointer, dwStyle uintptr, bMenu uintptr) {
+	c0rt.GP3(uintptr(procAdjustWindowRect.Addr()), uintptr(lpRect), dwStyle, bMenu)
+	runtime.KeepAlive(lpRect)
 }
 
-func AdjustWindowRectEx(frame unsafe.Pointer, style uintptr, a2 uintptr, ex uintptr) {
-	c0rt.GP4(uintptr(procAdjustWindowRectEx.Addr()), uintptr(frame), style, a2, ex)
-	runtime.KeepAlive(frame)
+func AdjustWindowRectEx(lpRect unsafe.Pointer, dwStyle uintptr, bMenu uintptr, dwExStyle uintptr) {
+	c0rt.GP4(uintptr(procAdjustWindowRectEx.Addr()), uintptr(lpRect), dwStyle, bMenu, dwExStyle)
+	runtime.KeepAlive(lpRect)
 }
 
-func AdjustWindowRectExForDpi(frame unsafe.Pointer, style uintptr, a2 uintptr, ex uintptr, dpi uintptr) {
-	c0rt.GP5(uintptr(ProcAdjustWindowRectExForDpi.Addr()), uintptr(frame), style, a2, ex, dpi)
-	runtime.KeepAlive(frame)
+func AdjustWindowRectExForDpi(lpRect unsafe.Pointer, dwStyle uintptr, bMenu uintptr, dwExStyle uintptr, dpi uintptr) {
+	c0rt.GP5(uintptr(ProcAdjustWindowRectExForDpi.Addr()), uintptr(lpRect), dwStyle, bMenu, dwExStyle, dpi)
+	runtime.KeepAlive(lpRect)
 }
 
-func ClientToScreen(hwnd uintptr, at unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procClientToScreen.Addr()), hwnd, uintptr(at))
-	runtime.KeepAlive(at)
+func ClientToScreen(hWnd uintptr, lpPoint unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procClientToScreen.Addr()), hWnd, uintptr(lpPoint))
+	runtime.KeepAlive(lpPoint)
 	return _c0_r
 }
 
-func GetAncestor(hwnd uintptr, gaRoot uintptr) uintptr {
-	return c0rt.GP2(uintptr(procGetAncestor.Addr()), hwnd, gaRoot)
+func GetAncestor(hwnd uintptr, gaFlags uintptr) uintptr {
+	return c0rt.GP2(uintptr(procGetAncestor.Addr()), hwnd, gaFlags)
 }
 
-func GetAsyncKeyState(vk uintptr) uintptr { return c0rt.GP1(uintptr(procGetAsyncKeyState.Addr()), vk) }
+func GetAsyncKeyState(vKey uintptr) uintptr {
+	return c0rt.GP1(uintptr(procGetAsyncKeyState.Addr()), vKey)
+}
 
 func GetCapture() uintptr { return c0rt.GP0(uintptr(procGetCapture.Addr())) }
 
 func GetCaretBlinkTime() uintptr { return c0rt.GP0(uintptr(procGetCaretBlinkTime.Addr())) }
 
-func GetClassNameW(hwnd uintptr, class *uint16, a2 uintptr) uintptr {
-	_c0_r := c0rt.GP3(uintptr(procGetClassNameW.Addr()), hwnd, uintptr(unsafe.Pointer(class)), a2)
-	runtime.KeepAlive(class)
+func GetClassNameW(hWnd uintptr, lpClassName *uint16, nMaxCount uintptr) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procGetClassNameW.Addr()), hWnd, uintptr(unsafe.Pointer(lpClassName)), nMaxCount)
+	runtime.KeepAlive(lpClassName)
 	return _c0_r
 }
 
-func GetClientRect(hwnd uintptr, client unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetClientRect.Addr()), hwnd, uintptr(client))
-	runtime.KeepAlive(client)
+func GetClientRect(hWnd uintptr, lpRect unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetClientRect.Addr()), hWnd, uintptr(lpRect))
+	runtime.KeepAlive(lpRect)
 	return _c0_r
 }
 
-func GetClipCursor(prior unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procGetClipCursor.Addr()), uintptr(prior))
-	runtime.KeepAlive(prior)
+func GetClipCursor(lpRect unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procGetClipCursor.Addr()), uintptr(lpRect))
+	runtime.KeepAlive(lpRect)
 	return _c0_r
 }
 
-func GetClipboardFormatNameW(format uintptr, name *uint16, a2 uintptr) uintptr {
-	_c0_r := c0rt.GP3(uintptr(procGetClipboardFormatNameW.Addr()), format, uintptr(unsafe.Pointer(name)), a2)
-	runtime.KeepAlive(name)
+func GetClipboardFormatNameW(format uintptr, lpszFormatName *uint16, cchMaxCount uintptr) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procGetClipboardFormatNameW.Addr()), format, uintptr(unsafe.Pointer(lpszFormatName)), cchMaxCount)
+	runtime.KeepAlive(lpszFormatName)
 	return _c0_r
 }
 
@@ -9381,9 +9411,9 @@ func GetClipboardSequenceNumber() uintptr {
 	return c0rt.GP0(uintptr(procGetClipboardSequenceNumber.Addr()))
 }
 
-func GetCursorPos(at unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procGetCursorPos.Addr()), uintptr(at))
-	runtime.KeepAlive(at)
+func GetCursorPos(lpPoint unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procGetCursorPos.Addr()), uintptr(lpPoint))
+	runtime.KeepAlive(lpPoint)
 	return _c0_r
 }
 
@@ -9399,44 +9429,46 @@ func GetFocus() uintptr { return c0rt.GP0(uintptr(procGetFocus.Addr())) }
 
 func GetForegroundWindow() uintptr { return c0rt.GP0(uintptr(procGetForegroundWindow.Addr())) }
 
-func GetGUIThreadInfo(thread uintptr, info unsafe.Pointer) {
-	c0rt.GP2(uintptr(procGetGUIThreadInfo.Addr()), thread, uintptr(info))
-	runtime.KeepAlive(info)
+func GetGUIThreadInfo(idThread uintptr, pgui unsafe.Pointer) {
+	c0rt.GP2(uintptr(procGetGUIThreadInfo.Addr()), idThread, uintptr(pgui))
+	runtime.KeepAlive(pgui)
 }
 
-func GetGestureInfo(lParam uintptr, gi unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetGestureInfo.Addr()), lParam, uintptr(gi))
-	runtime.KeepAlive(gi)
+func GetGestureInfo(hGestureInfo uintptr, pGestureInfo unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetGestureInfo.Addr()), hGestureInfo, uintptr(pGestureInfo))
+	runtime.KeepAlive(pGestureInfo)
 	return _c0_r
 }
 
-func GetKeyState(vk uintptr) uintptr { return c0rt.GP1(uintptr(procGetKeyState.Addr()), vk) }
-
-func GetKeyboardLayout(a0 uintptr) uintptr {
-	return c0rt.GP1(uintptr(procGetKeyboardLayout.Addr()), a0)
+func GetKeyState(nVirtKey uintptr) uintptr {
+	return c0rt.GP1(uintptr(procGetKeyState.Addr()), nVirtKey)
 }
 
-func GetKeyboardLayoutList(n uintptr, enabled *uintptr) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetKeyboardLayoutList.Addr()), n, uintptr(unsafe.Pointer(enabled)))
-	runtime.KeepAlive(enabled)
+func GetKeyboardLayout(idThread uintptr) uintptr {
+	return c0rt.GP1(uintptr(procGetKeyboardLayout.Addr()), idThread)
+}
+
+func GetKeyboardLayoutList(nBuff uintptr, lpList *uintptr) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetKeyboardLayoutList.Addr()), nBuff, uintptr(unsafe.Pointer(lpList)))
+	runtime.KeepAlive(lpList)
 	return _c0_r
 }
 
-func GetKeyboardLayoutNameW(name *uint16) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procGetKeyboardLayoutNameW.Addr()), uintptr(unsafe.Pointer(name)))
-	runtime.KeepAlive(name)
+func GetKeyboardLayoutNameW(pwszKLID *uint16) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procGetKeyboardLayoutNameW.Addr()), uintptr(unsafe.Pointer(pwszKLID)))
+	runtime.KeepAlive(pwszKLID)
 	return _c0_r
 }
 
-func GetKeyboardState(saved unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procGetKeyboardState.Addr()), uintptr(saved))
-	runtime.KeepAlive(saved)
+func GetKeyboardState(lpKeyState unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procGetKeyboardState.Addr()), uintptr(lpKeyState))
+	runtime.KeepAlive(lpKeyState)
 	return _c0_r
 }
 
-func GetLastInputInfo(info unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procGetLastInputInfo.Addr()), uintptr(info))
-	runtime.KeepAlive(info)
+func GetLastInputInfo(plii unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procGetLastInputInfo.Addr()), uintptr(plii))
+	runtime.KeepAlive(plii)
 	return _c0_r
 }
 
@@ -9446,163 +9478,163 @@ func GetMessagePos() uintptr { return c0rt.GP0(uintptr(procGetMessagePos.Addr())
 
 func GetMessageTime() uintptr { return c0rt.GP0(uintptr(procGetMessageTime.Addr())) }
 
-func GetMonitorInfoW(monitor uintptr, mi unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetMonitorInfoW.Addr()), monitor, uintptr(mi))
-	runtime.KeepAlive(mi)
+func GetMonitorInfoW(hMonitor uintptr, lpmi unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetMonitorInfoW.Addr()), hMonitor, uintptr(lpmi))
+	runtime.KeepAlive(lpmi)
 	return _c0_r
 }
 
-func GetParent(child uintptr) uintptr { return c0rt.GP1(uintptr(procGetParent.Addr()), child) }
+func GetParent(hWnd uintptr) uintptr { return c0rt.GP1(uintptr(procGetParent.Addr()), hWnd) }
 
-func GetPointerDeviceRects(sourceDevice uintptr, device unsafe.Pointer, display unsafe.Pointer) {
-	c0rt.GP3(uintptr(procGetPointerDeviceRects.Addr()), sourceDevice, uintptr(device), uintptr(display))
-	runtime.KeepAlive(device)
-	runtime.KeepAlive(display)
+func GetPointerDeviceRects(device uintptr, pointerDeviceRect unsafe.Pointer, displayRect unsafe.Pointer) {
+	c0rt.GP3(uintptr(procGetPointerDeviceRects.Addr()), device, uintptr(pointerDeviceRect), uintptr(displayRect))
+	runtime.KeepAlive(pointerDeviceRect)
+	runtime.KeepAlive(displayRect)
 }
 
-func GetPointerInfo(id uintptr, pointerInfo unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetPointerInfo.Addr()), id, uintptr(pointerInfo))
+func GetPointerInfo(pointerId uintptr, pointerInfo unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetPointerInfo.Addr()), pointerId, uintptr(pointerInfo))
 	runtime.KeepAlive(pointerInfo)
 	return _c0_r
 }
 
-func GetPointerPenInfo(id uintptr, pen unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetPointerPenInfo.Addr()), id, uintptr(pen))
-	runtime.KeepAlive(pen)
+func GetPointerPenInfo(pointerId uintptr, penInfo unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetPointerPenInfo.Addr()), pointerId, uintptr(penInfo))
+	runtime.KeepAlive(penInfo)
 	return _c0_r
 }
 
-func GetPointerPenInfoHistory(id uintptr, count *uint32, history unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP3(uintptr(procGetPointerPenInfoHistory.Addr()), id, uintptr(unsafe.Pointer(count)), uintptr(history))
-	runtime.KeepAlive(count)
-	runtime.KeepAlive(history)
+func GetPointerPenInfoHistory(pointerId uintptr, entriesCount *uint32, penInfo unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procGetPointerPenInfoHistory.Addr()), pointerId, uintptr(unsafe.Pointer(entriesCount)), uintptr(penInfo))
+	runtime.KeepAlive(entriesCount)
+	runtime.KeepAlive(penInfo)
 	return _c0_r
 }
 
-func GetPointerTouchInfo(id uintptr, info unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetPointerTouchInfo.Addr()), id, uintptr(info))
-	runtime.KeepAlive(info)
+func GetPointerTouchInfo(pointerId uintptr, touchInfo unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetPointerTouchInfo.Addr()), pointerId, uintptr(touchInfo))
+	runtime.KeepAlive(touchInfo)
 	return _c0_r
 }
 
-func GetPointerType(id uintptr, kind *uint32) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetPointerType.Addr()), id, uintptr(unsafe.Pointer(kind)))
-	runtime.KeepAlive(kind)
+func GetPointerType(pointerId uintptr, pointerType *uint32) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetPointerType.Addr()), pointerId, uintptr(unsafe.Pointer(pointerType)))
+	runtime.KeepAlive(pointerType)
 	return _c0_r
 }
 
-func GetRawInputData(handle uintptr, input uintptr, raw unsafe.Pointer, size *uint32, a4 uintptr) uintptr {
-	_c0_r := c0rt.GP5(uintptr(procGetRawInputData.Addr()), handle, input, uintptr(raw), uintptr(unsafe.Pointer(size)), a4)
-	runtime.KeepAlive(raw)
-	runtime.KeepAlive(size)
+func GetRawInputData(hRawInput uintptr, uiCommand uintptr, pData unsafe.Pointer, pcbSize *uint32, cbSizeHeader uintptr) uintptr {
+	_c0_r := c0rt.GP5(uintptr(procGetRawInputData.Addr()), hRawInput, uiCommand, uintptr(pData), uintptr(unsafe.Pointer(pcbSize)), cbSizeHeader)
+	runtime.KeepAlive(pData)
+	runtime.KeepAlive(pcbSize)
 	return _c0_r
 }
 
 func GetSysColor(nIndex uintptr) uintptr { return c0rt.GP1(uintptr(procGetSysColor.Addr()), nIndex) }
 
-func GetSystemMetrics(smCXDoubleClk uintptr) uintptr {
-	return c0rt.GP1(uintptr(procGetSystemMetrics.Addr()), smCXDoubleClk)
+func GetSystemMetrics(nIndex uintptr) uintptr {
+	return c0rt.GP1(uintptr(procGetSystemMetrics.Addr()), nIndex)
 }
 
-func GetSystemMetricsForDpi(smCxPaddedBorder uintptr, dpi uintptr) uintptr {
-	return c0rt.GP2(uintptr(ProcGetSystemMetricsForDpi.Addr()), smCxPaddedBorder, dpi)
+func GetSystemMetricsForDpi(nIndex uintptr, dpi uintptr) uintptr {
+	return c0rt.GP2(uintptr(ProcGetSystemMetricsForDpi.Addr()), nIndex, dpi)
 }
 
-func GetWindow(at uintptr, gwOwner uintptr) uintptr {
-	return c0rt.GP2(uintptr(procGetWindow.Addr()), at, gwOwner)
+func GetWindow(hWnd uintptr, uCmd uintptr) uintptr {
+	return c0rt.GP2(uintptr(procGetWindow.Addr()), hWnd, uCmd)
 }
 
-func GetWindowDisplayAffinity(hwnd uintptr, got *uint32) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetWindowDisplayAffinity.Addr()), hwnd, uintptr(unsafe.Pointer(got)))
-	runtime.KeepAlive(got)
+func GetWindowDisplayAffinity(hWnd uintptr, pdwAffinity *uint32) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetWindowDisplayAffinity.Addr()), hWnd, uintptr(unsafe.Pointer(pdwAffinity)))
+	runtime.KeepAlive(pdwAffinity)
 	return _c0_r
 }
 
-func GetWindowLongPtrW(hwnd uintptr, gwlStyle uintptr) uintptr {
-	return c0rt.GP2(uintptr(procGetWindowLongPtrW.Addr()), hwnd, gwlStyle)
+func GetWindowLongPtrW(hWnd uintptr, nIndex uintptr) uintptr {
+	return c0rt.GP2(uintptr(procGetWindowLongPtrW.Addr()), hWnd, nIndex)
 }
 
-func GetWindowPlacement(hwnd uintptr, savedPlace unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetWindowPlacement.Addr()), hwnd, uintptr(savedPlace))
-	runtime.KeepAlive(savedPlace)
+func GetWindowPlacement(hWnd uintptr, lpwndpl unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetWindowPlacement.Addr()), hWnd, uintptr(lpwndpl))
+	runtime.KeepAlive(lpwndpl)
 	return _c0_r
 }
 
-func GetWindowRgnBox(child uintptr, region unsafe.Pointer) {
-	c0rt.GP2(uintptr(procGetWindowRgnBox.Addr()), child, uintptr(region))
-	runtime.KeepAlive(region)
+func GetWindowRgnBox(hWnd uintptr, lprc unsafe.Pointer) {
+	c0rt.GP2(uintptr(procGetWindowRgnBox.Addr()), hWnd, uintptr(lprc))
+	runtime.KeepAlive(lprc)
 }
 
-func GetWindowThreadProcessId(fg uintptr, pid *uint32) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procGetWindowThreadProcessId.Addr()), fg, uintptr(unsafe.Pointer(pid)))
-	runtime.KeepAlive(pid)
+func GetWindowThreadProcessId(hWnd uintptr, lpdwProcessId *uint32) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procGetWindowThreadProcessId.Addr()), hWnd, uintptr(unsafe.Pointer(lpdwProcessId)))
+	runtime.KeepAlive(lpdwProcessId)
 	return _c0_r
 }
 
-func IsChild(hwnd uintptr, hwnd2 uintptr) uintptr {
-	return c0rt.GP2(uintptr(procIsChild.Addr()), hwnd, hwnd2)
+func IsChild(hWndParent uintptr, hWnd uintptr) uintptr {
+	return c0rt.GP2(uintptr(procIsChild.Addr()), hWndParent, hWnd)
 }
 
-func IsClipboardFormatAvailable(cf uintptr) uintptr {
-	return c0rt.GP1(uintptr(procIsClipboardFormatAvailable.Addr()), cf)
+func IsClipboardFormatAvailable(format uintptr) uintptr {
+	return c0rt.GP1(uintptr(procIsClipboardFormatAvailable.Addr()), format)
 }
 
-func IsIconic(hwnd uintptr) uintptr { return c0rt.GP1(uintptr(procIsIconic.Addr()), hwnd) }
+func IsIconic(hWnd uintptr) uintptr { return c0rt.GP1(uintptr(procIsIconic.Addr()), hWnd) }
 
-func IsWindow(hwnd uintptr) uintptr { return c0rt.GP1(uintptr(procIsWindow.Addr()), hwnd) }
+func IsWindow(hWnd uintptr) uintptr { return c0rt.GP1(uintptr(procIsWindow.Addr()), hWnd) }
 
-func IsWindowVisible(hwnd uintptr) uintptr {
-	return c0rt.GP1(uintptr(procIsWindowVisible.Addr()), hwnd)
+func IsWindowVisible(hWnd uintptr) uintptr {
+	return c0rt.GP1(uintptr(procIsWindowVisible.Addr()), hWnd)
 }
 
-func IsZoomed(hwnd uintptr) uintptr { return c0rt.GP1(uintptr(procIsZoomed.Addr()), hwnd) }
+func IsZoomed(hWnd uintptr) uintptr { return c0rt.GP1(uintptr(procIsZoomed.Addr()), hWnd) }
 
-func MBGetString(a0 uintptr) uintptr { return c0rt.GP1(uintptr(ProcMBGetString.Addr()), a0) }
+func MBGetString(wBtn uintptr) uintptr { return c0rt.GP1(uintptr(ProcMBGetString.Addr()), wBtn) }
 
-func MapVirtualKeyExW(scan uintptr, scanToVirtualKey uintptr, layout uintptr) uintptr {
-	return c0rt.GP3(uintptr(procMapVirtualKeyExW.Addr()), scan, scanToVirtualKey, layout)
+func MapVirtualKeyExW(uCode uintptr, uMapType uintptr, dwhkl uintptr) uintptr {
+	return c0rt.GP3(uintptr(procMapVirtualKeyExW.Addr()), uCode, uMapType, dwhkl)
 }
 
-func MapVirtualKeyW(k uintptr, mapvkVKToChar uintptr) uintptr {
-	return c0rt.GP2(uintptr(procMapVirtualKeyW.Addr()), k, mapvkVKToChar)
+func MapVirtualKeyW(uCode uintptr, uMapType uintptr) uintptr {
+	return c0rt.GP2(uintptr(procMapVirtualKeyW.Addr()), uCode, uMapType)
 }
 
-func MapWindowPoints(hwnd uintptr, hwnd2 uintptr, at unsafe.Pointer, a3 uintptr) {
-	c0rt.GP4(uintptr(procMapWindowPoints.Addr()), hwnd, hwnd2, uintptr(at), a3)
-	runtime.KeepAlive(at)
+func MapWindowPoints(hWndFrom uintptr, hWndTo uintptr, lpPoints unsafe.Pointer, cPoints uintptr) {
+	c0rt.GP4(uintptr(procMapWindowPoints.Addr()), hWndFrom, hWndTo, uintptr(lpPoints), cPoints)
+	runtime.KeepAlive(lpPoints)
 }
 
-func MonitorFromRect(bounds unsafe.Pointer, monitorDefaultNear uintptr) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procMonitorFromRect.Addr()), uintptr(bounds), monitorDefaultNear)
-	runtime.KeepAlive(bounds)
+func MonitorFromRect(lprc unsafe.Pointer, dwFlags uintptr) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procMonitorFromRect.Addr()), uintptr(lprc), dwFlags)
+	runtime.KeepAlive(lprc)
 	return _c0_r
 }
 
-func MonitorFromWindow(hwnd uintptr, monitorDefaultNear uintptr) uintptr {
-	return c0rt.GP2(uintptr(procMonitorFromWindow.Addr()), hwnd, monitorDefaultNear)
+func MonitorFromWindow(hwnd uintptr, dwFlags uintptr) uintptr {
+	return c0rt.GP2(uintptr(procMonitorFromWindow.Addr()), hwnd, dwFlags)
 }
 
-func RegisterWindowMessageW(a0 *uint16) uintptr {
-	_c0_r := c0rt.GP1(uintptr(procRegisterWindowMessageW.Addr()), uintptr(unsafe.Pointer(a0)))
-	runtime.KeepAlive(a0)
+func RegisterWindowMessageW(lpString *uint16) uintptr {
+	_c0_r := c0rt.GP1(uintptr(procRegisterWindowMessageW.Addr()), uintptr(unsafe.Pointer(lpString)))
+	runtime.KeepAlive(lpString)
 	return _c0_r
 }
 
-func ScreenToClient(hwnd uintptr, at unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procScreenToClient.Addr()), hwnd, uintptr(at))
-	runtime.KeepAlive(at)
+func ScreenToClient(hWnd uintptr, lpPoint unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procScreenToClient.Addr()), hWnd, uintptr(lpPoint))
+	runtime.KeepAlive(lpPoint)
 	return _c0_r
 }
 
-func ToUnicodeEx(vk uintptr, scan uintptr, state *byte, chars *uint16, a4 uintptr, keepKeyboardState uintptr, layout uintptr) uintptr {
-	_c0_r := c0rt.GP7(uintptr(procToUnicodeEx.Addr()), vk, scan, uintptr(unsafe.Pointer(state)), uintptr(unsafe.Pointer(chars)), a4, keepKeyboardState, layout)
-	runtime.KeepAlive(state)
-	runtime.KeepAlive(chars)
+func ToUnicodeEx(wVirtKey uintptr, wScanCode uintptr, lpKeyState *byte, pwszBuff *uint16, cchBuff uintptr, wFlags uintptr, dwhkl uintptr) uintptr {
+	_c0_r := c0rt.GP7(uintptr(procToUnicodeEx.Addr()), wVirtKey, wScanCode, uintptr(unsafe.Pointer(lpKeyState)), uintptr(unsafe.Pointer(pwszBuff)), cchBuff, wFlags, dwhkl)
+	runtime.KeepAlive(lpKeyState)
+	runtime.KeepAlive(pwszBuff)
 	return _c0_r
 }
 
-func WindowFromPoint(pt Point) uintptr {
-	_c0_f := c0rt.Frame{Fn: uintptr(procWindowFromPoint.Addr()), GP: [8]uintptr{uintptr(c0rt.ReadU64(unsafe.Pointer(&pt), 0, 8))}}
+func WindowFromPoint(point Point) uintptr {
+	_c0_f := c0rt.Frame{Fn: uintptr(procWindowFromPoint.Addr()), GP: [8]uintptr{uintptr(c0rt.ReadU64(unsafe.Pointer(&point), 0, 8))}}
 	_c0_f.Exec()
 	return _c0_f.GR[0]
 }
@@ -9611,105 +9643,107 @@ func GetShellWindow() uintptr { return c0rt.GP0(uintptr(procGetShellWindow.Addr(
 
 func GetActiveWindow() uintptr { return c0rt.GP0(uintptr(procGetActiveWindow.Addr())) }
 
-func GetRawInputDeviceList(list unsafe.Pointer, count *uint32, size uintptr) uintptr {
-	_c0_r := c0rt.GP3(uintptr(procGetRawInputDeviceList.Addr()), uintptr(list), uintptr(unsafe.Pointer(count)), size)
-	runtime.KeepAlive(list)
-	runtime.KeepAlive(count)
+func GetRawInputDeviceList(pRawInputDeviceList unsafe.Pointer, puiNumDevices *uint32, cbSize uintptr) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procGetRawInputDeviceList.Addr()), uintptr(pRawInputDeviceList), uintptr(unsafe.Pointer(puiNumDevices)), cbSize)
+	runtime.KeepAlive(pRawInputDeviceList)
+	runtime.KeepAlive(puiNumDevices)
 	return _c0_r
 }
 
-func GetRawInputDeviceInfoW(device uintptr, command uintptr, data unsafe.Pointer, size *uint32) uintptr {
-	_c0_r := c0rt.GP4(uintptr(procGetRawInputDeviceInfoW.Addr()), device, command, uintptr(data), uintptr(unsafe.Pointer(size)))
-	runtime.KeepAlive(data)
-	runtime.KeepAlive(size)
+func GetRawInputDeviceInfoW(hDevice uintptr, uiCommand uintptr, pData unsafe.Pointer, pcbSize *uint32) uintptr {
+	_c0_r := c0rt.GP4(uintptr(procGetRawInputDeviceInfoW.Addr()), hDevice, uiCommand, uintptr(pData), uintptr(unsafe.Pointer(pcbSize)))
+	runtime.KeepAlive(pData)
+	runtime.KeepAlive(pcbSize)
 	return _c0_r
 }
 
-func GetRegisteredRawInputDevices(devices unsafe.Pointer, count *uint32, size uintptr) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procGetRegisteredRawInputDevices.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(devices), uintptr(unsafe.Pointer(count)), size}}
+func GetRegisteredRawInputDevices(pRawInputDevices unsafe.Pointer, puiNumDevices *uint32, cbSize uintptr) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procGetRegisteredRawInputDevices.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(pRawInputDevices), uintptr(unsafe.Pointer(puiNumDevices)), cbSize}}
 	_c0_f.Exec()
-	runtime.KeepAlive(devices)
-	runtime.KeepAlive(count)
+	runtime.KeepAlive(pRawInputDevices)
+	runtime.KeepAlive(puiNumDevices)
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func GetWindowRect(hwnd uintptr, outer unsafe.Pointer) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procGetWindowRect.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hwnd, uintptr(outer)}}
+func GetWindowRect(hWnd uintptr, lpRect unsafe.Pointer) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procGetWindowRect.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hWnd, uintptr(lpRect)}}
 	_c0_f.Exec()
-	runtime.KeepAlive(outer)
+	runtime.KeepAlive(lpRect)
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func RegisterClipboardFormatW(name *uint16) (uintptr, uintptr) {
-	_c0_f := c0rt.Frame{Fn: uintptr(procRegisterClipboardFormatW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(name))}}
+func RegisterClipboardFormatW(lpszFormat *uint16) (uintptr, uintptr) {
+	_c0_f := c0rt.Frame{Fn: uintptr(procRegisterClipboardFormatW.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(lpszFormat))}}
 	_c0_f.Exec()
-	runtime.KeepAlive(name)
+	runtime.KeepAlive(lpszFormat)
 	return _c0_f.GR[0], _c0_f.Errno
 }
 
-func GetFileVersionInfoSizeW(file *uint16, a1 uintptr) uintptr {
+func GetFileVersionInfoSizeW(lptstrFilename *uint16, lpdwHandle uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(file)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetFileVersionInfoSizeW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(file)), a1}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lptstrFilename)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetFileVersionInfoSizeW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(lptstrFilename)), lpdwHandle}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func GetFileVersionInfoW(file *uint16, a1 uintptr, size uintptr, data *byte) uintptr {
+func GetFileVersionInfoW(lptstrFilename *uint16, dwHandle uintptr, dwLen uintptr, lpData *byte) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(file)
-	_c0_hf.Pins[1] = unsafe.Pointer(data)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetFileVersionInfoW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(file)), a1, size, uintptr(unsafe.Pointer(data))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lptstrFilename)
+	_c0_hf.Pins[1] = unsafe.Pointer(lpData)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procGetFileVersionInfoW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(lptstrFilename)), dwHandle, dwLen, uintptr(unsafe.Pointer(lpData))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func VerQueryValueW(data *byte, a1 *uint16, block *unsafe.Pointer, n *uint32) uintptr {
+func VerQueryValueW(pBlock *byte, lpSubBlock *uint16, lplpBuffer *unsafe.Pointer, puLen *uint32) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(data)
-	_c0_hf.Pins[1] = unsafe.Pointer(a1)
-	_c0_hf.Pins[2] = unsafe.Pointer(block)
-	_c0_hf.Pins[3] = unsafe.Pointer(n)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procVerQueryValueW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(data)), uintptr(unsafe.Pointer(a1)), uintptr(unsafe.Pointer(block)), uintptr(unsafe.Pointer(n))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pBlock)
+	_c0_hf.Pins[1] = unsafe.Pointer(lpSubBlock)
+	_c0_hf.Pins[2] = unsafe.Pointer(lplpBuffer)
+	_c0_hf.Pins[3] = unsafe.Pointer(puLen)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procVerQueryValueW.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pBlock)), uintptr(unsafe.Pointer(lpSubBlock)), uintptr(unsafe.Pointer(lplpBuffer)), uintptr(unsafe.Pointer(puLen))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WICConvertBitmapSource(guidWICPixelFormat32bppPBGRA unsafe.Pointer, frame uintptr, source unsafe.Pointer) uintptr {
+func WICConvertBitmapSource(dstFormat unsafe.Pointer, pISrc uintptr, ppIDst unsafe.Pointer) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = guidWICPixelFormat32bppPBGRA
-	_c0_hf.Pins[1] = source
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWICConvertBitmapSource.Addr()), GP: [8]uintptr{uintptr(guidWICPixelFormat32bppPBGRA), frame, uintptr(source)}}
+	_c0_hf.Pins[0] = dstFormat
+	_c0_hf.Pins[1] = ppIDst
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWICConvertBitmapSource.Addr()), GP: [8]uintptr{uintptr(dstFormat), pISrc, uintptr(ppIDst)}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func WinHttpCloseHandle(conn uintptr) { c0rt.ReenterGP1(uintptr(procWinHttpCloseHandle.Addr()), conn) }
+func WinHttpCloseHandle(hInternet uintptr) {
+	c0rt.ReenterGP1(uintptr(procWinHttpCloseHandle.Addr()), hInternet)
+}
 
-func WinHttpSetOption(h uintptr, winHTTPOptDecompression uintptr, all *uint32, a3 uintptr) {
+func WinHttpSetOption(hInternet uintptr, dwOption uintptr, lpBuffer *uint32, dwBufferLength uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(all)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpSetOption.Addr()), GP: [8]uintptr{h, winHTTPOptDecompression, uintptr(unsafe.Pointer(all)), a3}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpBuffer)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpSetOption.Addr()), GP: [8]uintptr{hInternet, dwOption, uintptr(unsafe.Pointer(lpBuffer)), dwBufferLength}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func WinHttpSetTimeouts(h uintptr, resolveTimeoutMS uintptr, connectMS uintptr, readMS uintptr, readMS2 uintptr) {
-	c0rt.ReenterGP5(uintptr(procWinHttpSetTimeouts.Addr()), h, resolveTimeoutMS, connectMS, readMS, readMS2)
+func WinHttpSetTimeouts(hInternet uintptr, nResolveTimeout uintptr, nConnectTimeout uintptr, nSendTimeout uintptr, nReceiveTimeout uintptr) {
+	c0rt.ReenterGP5(uintptr(procWinHttpSetTimeouts.Addr()), hInternet, nResolveTimeout, nConnectTimeout, nSendTimeout, nReceiveTimeout)
 }
 
-func WinHttpConnect(s uintptr, a1 *uint16, port uintptr, a3 uintptr) (uintptr, uintptr) {
+func WinHttpConnect(hSession uintptr, pswzServerName *uint16, nServerPort uintptr, dwReserved uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(a1)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpConnect.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{s, uintptr(unsafe.Pointer(a1)), port, a3}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pswzServerName)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpConnect.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hSession, uintptr(unsafe.Pointer(pswzServerName)), nServerPort, dwReserved}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -9717,11 +9751,11 @@ func WinHttpConnect(s uintptr, a1 *uint16, port uintptr, a3 uintptr) (uintptr, u
 	return _c0_ret, _c0_errno
 }
 
-func WinHttpOpen(a0 *uint16, winHTTPAutomaticProxy uintptr, a2 uintptr, a3 uintptr, a4 uintptr) (uintptr, uintptr) {
+func WinHttpOpen(pszAgentW *uint16, dwAccessType uintptr, pszProxyW uintptr, pszProxyBypassW uintptr, dwFlags uintptr) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(a0)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpOpen.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(a0)), winHTTPAutomaticProxy, a2, a3, a4}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pszAgentW)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpOpen.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(pszAgentW)), dwAccessType, pszProxyW, pszProxyBypassW, dwFlags}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9730,9 +9764,9 @@ func WinHttpOpen(a0 *uint16, winHTTPAutomaticProxy uintptr, a2 uintptr, a3 uintp
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(a0)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpOpen.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(a0)), winHTTPAutomaticProxy, a2, a3}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = unsafe.Pointer(pszAgentW)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(dwFlags))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpOpen.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{uintptr(unsafe.Pointer(pszAgentW)), dwAccessType, pszProxyW, pszProxyBypassW}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9741,12 +9775,12 @@ func WinHttpOpen(a0 *uint16, winHTTPAutomaticProxy uintptr, a2 uintptr, a3 uintp
 	}
 }
 
-func WinHttpOpenRequest(conn uintptr, a1 *uint16, a2 *uint16, a3 uintptr, a4 uintptr, a5 uintptr, flags uintptr) (uintptr, uintptr) {
+func WinHttpOpenRequest(hConnect uintptr, pwszVerb *uint16, pwszObjectName *uint16, pwszVersion uintptr, pwszReferrer uintptr, ppwszAcceptTypes uintptr, dwFlags uintptr) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = unsafe.Pointer(a1)
-		_c0_hf.Pins[1] = unsafe.Pointer(a2)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpOpenRequest.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{conn, uintptr(unsafe.Pointer(a1)), uintptr(unsafe.Pointer(a2)), a3, a4, a5, flags}}
+		_c0_hf.Pins[0] = unsafe.Pointer(pwszVerb)
+		_c0_hf.Pins[1] = unsafe.Pointer(pwszObjectName)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpOpenRequest.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hConnect, uintptr(unsafe.Pointer(pwszVerb)), uintptr(unsafe.Pointer(pwszObjectName)), pwszVersion, pwszReferrer, ppwszAcceptTypes, dwFlags}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9755,12 +9789,12 @@ func WinHttpOpenRequest(conn uintptr, a1 *uint16, a2 *uint16, a3 uintptr, a4 uin
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = unsafe.Pointer(a1)
-		_c0_hf.Pins[1] = unsafe.Pointer(a2)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(flags))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpOpenRequest.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{conn, uintptr(unsafe.Pointer(a1)), uintptr(unsafe.Pointer(a2)), a3}, Stack: _c0_bp, StackSz: 24}
+		_c0_hf.Pins[0] = unsafe.Pointer(pwszVerb)
+		_c0_hf.Pins[1] = unsafe.Pointer(pwszObjectName)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(pwszReferrer))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(ppwszAcceptTypes))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(dwFlags))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpOpenRequest.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hConnect, uintptr(unsafe.Pointer(pwszVerb)), uintptr(unsafe.Pointer(pwszObjectName)), pwszVersion}, Stack: _c0_bp, StackSz: 24}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9769,12 +9803,12 @@ func WinHttpOpenRequest(conn uintptr, a1 *uint16, a2 *uint16, a3 uintptr, a4 uin
 	}
 }
 
-func WinHttpQueryHeaders(req uintptr, winHTTPRawHeaders uintptr, a2 uintptr, buf unsafe.Pointer, size *uint32, a5 uintptr) (uintptr, uintptr) {
+func WinHttpQueryHeaders(hRequest uintptr, dwInfoLevel uintptr, pwszName uintptr, lpBuffer unsafe.Pointer, lpdwBufferLength *uint32, lpdwIndex uintptr) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = buf
-		_c0_hf.Pins[1] = unsafe.Pointer(size)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpQueryHeaders.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{req, winHTTPRawHeaders, a2, uintptr(buf), uintptr(unsafe.Pointer(size)), a5}}
+		_c0_hf.Pins[0] = lpBuffer
+		_c0_hf.Pins[1] = unsafe.Pointer(lpdwBufferLength)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpQueryHeaders.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hRequest, dwInfoLevel, pwszName, uintptr(lpBuffer), uintptr(unsafe.Pointer(lpdwBufferLength)), lpdwIndex}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9783,11 +9817,11 @@ func WinHttpQueryHeaders(req uintptr, winHTTPRawHeaders uintptr, a2 uintptr, buf
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = buf
-		_c0_hf.Pins[1] = unsafe.Pointer(size)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(size))))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpQueryHeaders.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{req, winHTTPRawHeaders, a2, uintptr(buf)}, Stack: _c0_bp, StackSz: 16}
+		_c0_hf.Pins[0] = lpBuffer
+		_c0_hf.Pins[1] = unsafe.Pointer(lpdwBufferLength)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(lpdwBufferLength))))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(lpdwIndex))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpQueryHeaders.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hRequest, dwInfoLevel, pwszName, uintptr(lpBuffer)}, Stack: _c0_bp, StackSz: 16}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9796,11 +9830,11 @@ func WinHttpQueryHeaders(req uintptr, winHTTPRawHeaders uintptr, a2 uintptr, buf
 	}
 }
 
-func WinHttpReadData(h uintptr, p *byte, a2 uintptr, n *uint32) (uintptr, uintptr) {
+func WinHttpReadData(hRequest uintptr, lpBuffer *byte, dwNumberOfBytesToRead uintptr, lpdwNumberOfBytesRead *uint32) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(p)
-	_c0_hf.Pins[1] = unsafe.Pointer(n)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpReadData.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{h, uintptr(unsafe.Pointer(p)), a2, uintptr(unsafe.Pointer(n))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(lpBuffer)
+	_c0_hf.Pins[1] = unsafe.Pointer(lpdwNumberOfBytesRead)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpReadData.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hRequest, uintptr(unsafe.Pointer(lpBuffer)), dwNumberOfBytesToRead, uintptr(unsafe.Pointer(lpdwNumberOfBytesRead))}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -9808,9 +9842,9 @@ func WinHttpReadData(h uintptr, p *byte, a2 uintptr, n *uint32) (uintptr, uintpt
 	return _c0_ret, _c0_errno
 }
 
-func WinHttpReceiveResponse(req uintptr, a1 uintptr) (uintptr, uintptr) {
+func WinHttpReceiveResponse(hRequest uintptr, lpReserved uintptr) (uintptr, uintptr) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpReceiveResponse.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{req, a1}}
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpReceiveResponse.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hRequest, lpReserved}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	_c0_errno := _c0_hf.Errno
@@ -9818,10 +9852,10 @@ func WinHttpReceiveResponse(req uintptr, a1 uintptr) (uintptr, uintptr) {
 	return _c0_ret, _c0_errno
 }
 
-func WinHttpSendRequest(req uintptr, headers uintptr, headersLen uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr) (uintptr, uintptr) {
+func WinHttpSendRequest(hRequest uintptr, lpszHeaders uintptr, dwHeadersLength uintptr, lpOptional uintptr, dwOptionalLength uintptr, dwTotalLength uintptr, dwContext uintptr) (uintptr, uintptr) {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpSendRequest.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{req, headers, headersLen, a3, a4, a5, a6}}
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpSendRequest.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hRequest, lpszHeaders, dwHeadersLength, lpOptional, dwOptionalLength, dwTotalLength, dwContext}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9830,10 +9864,10 @@ func WinHttpSendRequest(req uintptr, headers uintptr, headersLen uintptr, a3 uin
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(a4))
-		c0rt.WriteU64(_c0_bp, 8, 8, uint64(a5))
-		c0rt.WriteU64(_c0_bp, 16, 8, uint64(a6))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpSendRequest.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{req, headers, headersLen, a3}, Stack: _c0_bp, StackSz: 24}
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(dwOptionalLength))
+		c0rt.WriteU64(_c0_bp, 8, 8, uint64(dwTotalLength))
+		c0rt.WriteU64(_c0_bp, 16, 8, uint64(dwContext))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWinHttpSendRequest.Addr()), Flags: c0rt.FlagErrno, GP: [8]uintptr{hRequest, lpszHeaders, dwHeadersLength, lpOptional}, Stack: _c0_bp, StackSz: 24}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		_c0_errno := _c0_hf.Errno
@@ -9842,20 +9876,20 @@ func WinHttpSendRequest(req uintptr, headers uintptr, headersLen uintptr, a3 uin
 	}
 }
 
-func WTSFreeMemory(buf *int32) {
+func WTSFreeMemory(pMemory *int32) {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = unsafe.Pointer(buf)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWTSFreeMemory.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(buf))}}
+	_c0_hf.Pins[0] = unsafe.Pointer(pMemory)
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWTSFreeMemory.Addr()), GP: [8]uintptr{uintptr(unsafe.Pointer(pMemory))}}
 	_c0_hf.Exec()
 	c0rt.Release(_c0_hf)
 }
 
-func WTSQuerySessionInformationW(currentServer uintptr, currentSession uintptr, connectState uintptr, buf unsafe.Pointer, size *uint32) uintptr {
+func WTSQuerySessionInformationW(hServer uintptr, sessionId uintptr, wTSInfoClass uintptr, ppBuffer unsafe.Pointer, pBytesReturned *uint32) uintptr {
 	if runtime.GOARCH == "arm64" {
 		_c0_hf := c0rt.Acquire()
-		_c0_hf.Pins[0] = buf
-		_c0_hf.Pins[1] = unsafe.Pointer(size)
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWTSQuerySessionInformationW.Addr()), GP: [8]uintptr{currentServer, currentSession, connectState, uintptr(buf), uintptr(unsafe.Pointer(size))}}
+		_c0_hf.Pins[0] = ppBuffer
+		_c0_hf.Pins[1] = unsafe.Pointer(pBytesReturned)
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWTSQuerySessionInformationW.Addr()), GP: [8]uintptr{hServer, sessionId, wTSInfoClass, uintptr(ppBuffer), uintptr(unsafe.Pointer(pBytesReturned))}}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -9863,10 +9897,10 @@ func WTSQuerySessionInformationW(currentServer uintptr, currentSession uintptr, 
 	} else {
 		_c0_hf := c0rt.Acquire()
 		_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-		_c0_hf.Pins[0] = buf
-		_c0_hf.Pins[1] = unsafe.Pointer(size)
-		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(size))))
-		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWTSQuerySessionInformationW.Addr()), GP: [8]uintptr{currentServer, currentSession, connectState, uintptr(buf)}, Stack: _c0_bp, StackSz: 8}
+		_c0_hf.Pins[0] = ppBuffer
+		_c0_hf.Pins[1] = unsafe.Pointer(pBytesReturned)
+		c0rt.WriteU64(_c0_bp, 0, 8, uint64(uintptr(unsafe.Pointer(pBytesReturned))))
+		_c0_hf.Frame = c0rt.Frame{Fn: uintptr(procWTSQuerySessionInformationW.Addr()), GP: [8]uintptr{hServer, sessionId, wTSInfoClass, uintptr(ppBuffer)}, Stack: _c0_bp, StackSz: 8}
 		_c0_hf.Exec()
 		_c0_ret := _c0_hf.GR[0]
 		c0rt.Release(_c0_hf)
@@ -9874,41 +9908,41 @@ func WTSQuerySessionInformationW(currentServer uintptr, currentSession uintptr, 
 	}
 }
 
-func XAudio2Create(engine unsafe.Pointer, a1 uintptr, processor1 uintptr) uintptr {
+func XAudio2Create(ppXAudio2 unsafe.Pointer, flags uintptr, xAudio2Processor uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = engine
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcXAudio2Create.Addr()), GP: [8]uintptr{uintptr(engine), a1, processor1}}
+	_c0_hf.Pins[0] = ppXAudio2
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcXAudio2Create.Addr()), GP: [8]uintptr{uintptr(ppXAudio2), flags, xAudio2Processor}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func XAudio2CreateWithVersionInfo(engine unsafe.Pointer, a1 uintptr, a2 uintptr, ntddiWin10 uintptr) uintptr {
+func XAudio2CreateWithVersionInfo(ppXAudio2 unsafe.Pointer, flags uintptr, xAudio2Processor uintptr, ntddiVersion uintptr) uintptr {
 	_c0_hf := c0rt.Acquire()
-	_c0_hf.Pins[0] = engine
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcXAudio2CreateWithVersionInfo.Addr()), GP: [8]uintptr{uintptr(engine), a1, a2, ntddiWin10}}
+	_c0_hf.Pins[0] = ppXAudio2
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(ProcXAudio2CreateWithVersionInfo.Addr()), GP: [8]uintptr{uintptr(ppXAudio2), flags, xAudio2Processor, ntddiVersion}}
 	_c0_hf.Exec()
 	_c0_ret := _c0_hf.GR[0]
 	c0rt.Release(_c0_hf)
 	return _c0_ret
 }
 
-func XInputGetState(user uintptr, state unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procXInputGetState.Addr()), user, uintptr(state))
-	runtime.KeepAlive(state)
+func XInputGetState(dwUserIndex uintptr, pState unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procXInputGetState.Addr()), dwUserIndex, uintptr(pState))
+	runtime.KeepAlive(pState)
 	return _c0_r
 }
 
-func XInputGetCapabilities(user uintptr, flags uintptr, caps unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP3(uintptr(procXInputGetCapabilities.Addr()), user, flags, uintptr(caps))
-	runtime.KeepAlive(caps)
+func XInputGetCapabilities(dwUserIndex uintptr, dwFlags uintptr, pCapabilities unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP3(uintptr(procXInputGetCapabilities.Addr()), dwUserIndex, dwFlags, uintptr(pCapabilities))
+	runtime.KeepAlive(pCapabilities)
 	return _c0_r
 }
 
-func XInputSetState(user uintptr, vibration unsafe.Pointer) uintptr {
-	_c0_r := c0rt.GP2(uintptr(procXInputSetState.Addr()), user, uintptr(vibration))
-	runtime.KeepAlive(vibration)
+func XInputSetState(dwUserIndex uintptr, pVibration unsafe.Pointer) uintptr {
+	_c0_r := c0rt.GP2(uintptr(procXInputSetState.Addr()), dwUserIndex, uintptr(pVibration))
+	runtime.KeepAlive(pVibration)
 	return _c0_r
 }
 

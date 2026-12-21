@@ -6,92 +6,92 @@ import (
 	"unsafe"
 )
 
-func BitBlt(mem uintptr, a1 uintptr, a2 uintptr, width uintptr, height uintptr, screenDC uintptr, x uintptr, y uintptr, srcCopy uintptr) uintptr {
-	r, _, _ := procBitBlt.Call(mem, a1, a2, width, height, screenDC, x, y, srcCopy)
+func BitBlt(hdc uintptr, x uintptr, y uintptr, cx uintptr, cy uintptr, hdcSrc uintptr, x1 uintptr, y1 uintptr, rop uintptr) uintptr {
+	r, _, _ := procBitBlt.Call(hdc, x, y, cx, cy, hdcSrc, x1, y1, rop)
 	return r
 }
 
-func ChoosePixelFormat(hdc uintptr, pfd unsafe.Pointer) uintptr {
-	r, _, _ := procChoosePixelFormat.Call(hdc, uintptr(pfd))
+func ChoosePixelFormat(hdc uintptr, ppfd unsafe.Pointer) uintptr {
+	r, _, _ := procChoosePixelFormat.Call(hdc, uintptr(ppfd))
 	return r
 }
 
-func CombineRgn(region uintptr, region2 uintptr, cut uintptr, rgnAnd uintptr) {
-	procCombineRgn.Call(region, region2, cut, rgnAnd)
+func CombineRgn(hrgnDst uintptr, hrgnSrc1 uintptr, hrgnSrc2 uintptr, iMode uintptr) {
+	procCombineRgn.Call(hrgnDst, hrgnSrc1, hrgnSrc2, iMode)
 }
 
-func CreateBitmap(size uintptr, h uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr {
-	r, _, _ := procCreateBitmap.Call(size, h, a2, a3, a4)
+func CreateBitmap(nWidth uintptr, nHeight uintptr, nPlanes uintptr, nBitCount uintptr, lpBits uintptr) uintptr {
+	r, _, _ := procCreateBitmap.Call(nWidth, nHeight, nPlanes, nBitCount, lpBits)
 	return r
 }
 
-func CreateCompatibleBitmap(dc uintptr, width uintptr, height uintptr) uintptr {
-	r, _, _ := procCreateCompatibleBitmap.Call(dc, width, height)
+func CreateCompatibleBitmap(hdc uintptr, cx uintptr, cy uintptr) uintptr {
+	r, _, _ := procCreateCompatibleBitmap.Call(hdc, cx, cy)
 	return r
 }
 
-func CreateCompatibleDC(dc uintptr) uintptr {
-	r, _, _ := procCreateCompatibleDC.Call(dc)
+func CreateCompatibleDC(hdc uintptr) uintptr {
+	r, _, _ := procCreateCompatibleDC.Call(hdc)
 	return r
 }
 
-func CreateDIBSection(dc uintptr, bi unsafe.Pointer, a2 uintptr, bits *unsafe.Pointer, a4 uintptr, a5 uintptr) uintptr {
-	r, _, _ := procCreateDIBSection.Call(dc, uintptr(bi), a2, uintptr(unsafe.Pointer(bits)), a4, a5)
+func CreateDIBSection(hdc uintptr, pbmi unsafe.Pointer, usage uintptr, ppvBits *unsafe.Pointer, hSection uintptr, offset uintptr) uintptr {
+	r, _, _ := procCreateDIBSection.Call(hdc, uintptr(pbmi), usage, uintptr(unsafe.Pointer(ppvBits)), hSection, offset)
 	return r
 }
 
-func CreateFontW(height uintptr, a1 uintptr, a2 uintptr, a3 uintptr, fwBold uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 uintptr, a9 uintptr, a10 uintptr, antialiased uintptr, a12 uintptr, a13 *uint16) uintptr {
-	r, _, _ := procCreateFontW.Call(height, a1, a2, a3, fwBold, a5, a6, a7, a8, a9, a10, antialiased, a12, uintptr(unsafe.Pointer(a13)))
+func CreateFontW(cHeight uintptr, cWidth uintptr, cEscapement uintptr, cOrientation uintptr, cWeight uintptr, bItalic uintptr, bUnderline uintptr, bStrikeOut uintptr, iCharSet uintptr, iOutPrecision uintptr, iClipPrecision uintptr, iQuality uintptr, iPitchAndFamily uintptr, pszFaceName *uint16) uintptr {
+	r, _, _ := procCreateFontW.Call(cHeight, cWidth, cEscapement, cOrientation, cWeight, bItalic, bUnderline, bStrikeOut, iCharSet, iOutPrecision, iClipPrecision, iQuality, iPitchAndFamily, uintptr(unsafe.Pointer(pszFaceName)))
 	return r
 }
 
-func CreateRectRgn(a0 uintptr, a1 uintptr, width uintptr, height uintptr) uintptr {
-	r, _, _ := procCreateRectRgn.Call(a0, a1, width, height)
+func CreateRectRgn(x1 uintptr, y1 uintptr, x2 uintptr, y2 uintptr) uintptr {
+	r, _, _ := procCreateRectRgn.Call(x1, y1, x2, y2)
 	return r
 }
 
-func CreateRoundRectRgn(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr) uintptr {
-	r, _, _ := procCreateRoundRectRgn.Call(a0, a1, a2, a3, a4, a5)
+func CreateRoundRectRgn(x1 uintptr, y1 uintptr, x2 uintptr, y2 uintptr, w uintptr, h uintptr) uintptr {
+	r, _, _ := procCreateRoundRectRgn.Call(x1, y1, x2, y2, w, h)
 	return r
 }
 
-func DeleteDC(dc uintptr) {
-	procDeleteDC.Call(dc)
+func DeleteDC(hdc uintptr) {
+	procDeleteDC.Call(hdc)
 }
 
-func DeleteObject(dib uintptr) {
-	procDeleteObject.Call(dib)
+func DeleteObject(ho uintptr) {
+	procDeleteObject.Call(ho)
 }
 
-func GetDIBits(mem uintptr, bmp uintptr, a2 uintptr, height uintptr, pix unsafe.Pointer, info unsafe.Pointer, a6 uintptr) uintptr {
-	r, _, _ := procGetDIBits.Call(mem, bmp, a2, height, uintptr(pix), uintptr(info), a6)
+func GetDIBits(hdc uintptr, hbm uintptr, start uintptr, cLines uintptr, lpvBits unsafe.Pointer, lpbmi unsafe.Pointer, usage uintptr) uintptr {
+	r, _, _ := procGetDIBits.Call(hdc, hbm, start, cLines, uintptr(lpvBits), uintptr(lpbmi), usage)
 	return r
 }
 
-func GetObjectW(color uintptr, a1 uintptr, bm unsafe.Pointer) uintptr {
-	r, _, _ := procGetObjectW.Call(color, a1, uintptr(bm))
+func GetObjectW(h uintptr, c uintptr, pv unsafe.Pointer) uintptr {
+	r, _, _ := procGetObjectW.Call(h, c, uintptr(pv))
 	return r
 }
 
-func GetPixel(dc uintptr, x uintptr, y uintptr) uintptr {
-	r, _, _ := procGetPixel.Call(dc, x, y)
+func GetPixel(hdc uintptr, x uintptr, y uintptr) uintptr {
+	r, _, _ := procGetPixel.Call(hdc, x, y)
 	return r
 }
 
-func SelectObject(mem uintptr, old uintptr) uintptr {
-	r, _, _ := procSelectObject.Call(mem, old)
+func SelectObject(hdc uintptr, h uintptr) uintptr {
+	r, _, _ := procSelectObject.Call(hdc, h)
 	return r
 }
 
-func SetBkMode(dc uintptr, transparent uintptr) {
-	procSetBkMode.Call(dc, transparent)
+func SetBkMode(hdc uintptr, mode uintptr) {
+	procSetBkMode.Call(hdc, mode)
 }
 
-func SetPixelFormat(hdc uintptr, pf uintptr, pfd unsafe.Pointer) uintptr {
-	r, _, _ := procSetPixelFormat.Call(hdc, pf, uintptr(pfd))
+func SetPixelFormat(hdc uintptr, format uintptr, ppfd unsafe.Pointer) uintptr {
+	r, _, _ := procSetPixelFormat.Call(hdc, format, uintptr(ppfd))
 	return r
 }
 
-func SetTextColor(dc uintptr, a1 uintptr) {
-	procSetTextColor.Call(dc, a1)
+func SetTextColor(hdc uintptr, color uintptr) {
+	procSetTextColor.Call(hdc, color)
 }

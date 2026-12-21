@@ -11,5 +11,5 @@ import (
 //c0:c
 type d2d1Calls interface {
 	//c0:fn procD2D1CreateFactory.Addr()
-	D2D1CreateFactory(singleThreaded uintptr, iidD2D1Factory1 unsafe.Pointer, a2 uintptr, factory unsafe.Pointer) uintptr
+	D2D1CreateFactory(factoryType uintptr, riid unsafe.Pointer, pFactoryOptions uintptr, ppIFactory unsafe.Pointer) uintptr
 }

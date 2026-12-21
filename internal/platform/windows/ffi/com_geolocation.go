@@ -17,33 +17,33 @@ type geolocationMethods interface {
 	//c0:slot 10
 	GeoAsyncClose(self uintptr)
 	//c0:slot 8
-	GeoAsyncGetResults(self uintptr, position unsafe.Pointer) uintptr
+	GeoAsyncGetResults(self uintptr, results unsafe.Pointer) uintptr
 	//c0:slot 6
-	GeoAsyncPutCompleted(self uintptr, completed uintptr) uintptr
+	GeoAsyncPutCompleted(self uintptr, handler uintptr) uintptr
 	//c0:slot 6
-	GeoChangedPosition(self uintptr, position unsafe.Pointer) uintptr
+	GeoChangedPosition(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 9
-	GeoCoordinateAccuracy(self uintptr, accuracy *float64) uintptr
+	GeoCoordinateAccuracy(self uintptr, value *float64) uintptr
 	//c0:slot 6
-	GeoCoordinateLatitude(self uintptr, lat *float64) uintptr
+	GeoCoordinateLatitude(self uintptr, value *float64) uintptr
 	//c0:slot 7
-	GeoCoordinateLongitude(self uintptr, lon *float64) uintptr
+	GeoCoordinateLongitude(self uintptr, value *float64) uintptr
 	//c0:slot 13
-	GeoCoordinateTimestamp(self uintptr, rawTimestamp *int64) uintptr
+	GeoCoordinateTimestamp(self uintptr, value *int64) uintptr
 	//c0:slot 6
-	GeoPositionCoordinate(self uintptr, coordinate unsafe.Pointer) uintptr
+	GeoPositionCoordinate(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 16
-	GeoRemovePositionChanged(self uintptr, value uintptr)
+	GeoRemovePositionChanged(self uintptr, token uintptr)
 	//c0:slot 6
-	GeoRequestAccess(self uintptr, operation unsafe.Pointer) uintptr
+	GeoRequestAccess(self uintptr, result unsafe.Pointer) uintptr
 	//c0:slot 13
-	GeolocatorGetPosition(self uintptr, operation unsafe.Pointer) uintptr
+	GeolocatorGetPosition(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 12
-	GeolocatorLocationStatus(self uintptr, status *int32) uintptr
+	GeolocatorLocationStatus(self uintptr, value *int32) uintptr
 	//c0:slot 7
-	GeolocatorPutAccuracy(self uintptr, a0 uintptr)
+	GeolocatorPutAccuracy(self uintptr, value uintptr)
 	//c0:slot 9
-	GeolocatorPutMovement(self uintptr, a0 float64)
+	GeolocatorPutMovement(self uintptr, value float64)
 	//c0:slot 11
-	GeolocatorPutReportInterval(self uintptr, a0 uintptr)
+	GeolocatorPutReportInterval(self uintptr, value uintptr)
 }

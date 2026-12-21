@@ -11,37 +11,37 @@ import (
 //c0:com
 type tsfMethods interface {
 	//c0:slot 15
-	CategoryMgrGetGUID(self uintptr, atom uintptr, g unsafe.Pointer) uintptr
+	CategoryMgrGetGUID(self uintptr, guidatom uintptr, pguid unsafe.Pointer) uintptr
 	//c0:slot 4
-	CompositionViewGetRange(self uintptr, rng unsafe.Pointer) uintptr
+	CompositionViewGetRange(self uintptr, ppRange unsafe.Pointer) uintptr
 	//c0:slot 4
-	ContextEnumCompositions(self uintptr, enum unsafe.Pointer) uintptr
+	ContextEnumCompositions(self uintptr, ppEnum unsafe.Pointer) uintptr
 	//c0:slot 12
-	ContextGetProperty(self uintptr, guidPropAttribute unsafe.Pointer, prop unsafe.Pointer) uintptr
+	ContextGetProperty(self uintptr, guidProp unsafe.Pointer, ppProp unsafe.Pointer) uintptr
 	//c0:slot 5
-	ContextGetSelection(self uintptr, ec uintptr, tfDefaultSelection uintptr, a2 uintptr, sel unsafe.Pointer, fetched *uint32) uintptr
+	ContextGetSelection(self uintptr, ec uintptr, ulIndex uintptr, ulCount uintptr, pSelection unsafe.Pointer, pcFetched *uint32) uintptr
 	//c0:slot 7
-	ContextTerminateComposition(self uintptr, a0 uintptr)
+	ContextTerminateComposition(self uintptr, pComposition uintptr)
 	//c0:slot 5
-	DisplayAttributeInfoGetAttrInf(self uintptr, da unsafe.Pointer) uintptr
+	DisplayAttributeInfoGetAttrInf(self uintptr, pda unsafe.Pointer) uintptr
 	//c0:slot 5
-	DisplayAttributeMgrGetInfo(self uintptr, g unsafe.Pointer, info unsafe.Pointer, a2 uintptr) uintptr
+	DisplayAttributeMgrGetInfo(self uintptr, guid unsafe.Pointer, ppInfo unsafe.Pointer, pclsidOwner uintptr) uintptr
 	//c0:slot 6
-	DocumentMgrGetTop(self uintptr, context unsafe.Pointer) uintptr
+	DocumentMgrGetTop(self uintptr, ppic unsafe.Pointer) uintptr
 	//c0:slot 4
-	EnumNext(self uintptr, a0 uintptr, rng unsafe.Pointer, fetched *uint32) uintptr
+	EnumNext(self uintptr, ulCount uintptr, ppRange unsafe.Pointer, pcFetched *uint32) uintptr
 	//c0:slot 4
-	PropertyEnumRanges(self uintptr, ec uintptr, ranges unsafe.Pointer, composition uintptr) uintptr
+	PropertyEnumRanges(self uintptr, ec uintptr, ppEnum unsafe.Pointer, pTargetRange uintptr) uintptr
 	//c0:slot 5
-	PropertyGetValue(self uintptr, ec uintptr, rng uintptr, v unsafe.Pointer) uintptr
+	PropertyGetValue(self uintptr, ec uintptr, pRange uintptr, pvarValue unsafe.Pointer) uintptr
 	//c0:slot 25
-	RangeACPGetExtent(self uintptr, s *int32, n *int32) uintptr
+	RangeACPGetExtent(self uintptr, pacpAnchor *int32, pcch *int32) uintptr
 	//c0:slot 3
-	RangeGetText(self uintptr, ec uintptr, a1 uintptr, buf *uint16, a3 uintptr, got *uint32) uintptr
+	RangeGetText(self uintptr, ec uintptr, dwFlags uintptr, pchText *uint16, cchMax uintptr, pcch *uint32) uintptr
 	//c0:slot 3
-	SourceAdviseSink(self uintptr, iidTfTextEditSink unsafe.Pointer, s unsafe.Pointer, cookie *uint32) uintptr
+	SourceAdviseSink(self uintptr, riid unsafe.Pointer, punk unsafe.Pointer, pdwCookie *uint32) uintptr
 	//c0:slot 4
-	SourceUnadviseSink(self uintptr, cookie uintptr)
+	SourceUnadviseSink(self uintptr, dwCookie uintptr)
 	//c0:slot 7
-	ThreadMgrGetFocus(self uintptr, docMgr unsafe.Pointer) uintptr
+	ThreadMgrGetFocus(self uintptr, ppdimFocus unsafe.Pointer) uintptr
 }

@@ -6,10 +6,10 @@ import (
 	"unsafe"
 )
 
-func GetRate(self uintptr, rate *float32) {
-	comCall(self, 27, uintptr(unsafe.Pointer(rate)))
+func GetRate(self uintptr, pRatio *float32) {
+	comCall(self, 27, uintptr(unsafe.Pointer(pRatio)))
 }
 
-func GetVolume(self uintptr, volume *float32) {
-	comCall(self, 13, uintptr(unsafe.Pointer(volume)))
+func GetVolume(self uintptr, pVolume *float32) {
+	comCall(self, 13, uintptr(unsafe.Pointer(pVolume)))
 }

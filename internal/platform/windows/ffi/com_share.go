@@ -11,29 +11,29 @@ import (
 //c0:com
 type shareMethods interface {
 	//c0:slot 6
-	DTMAddDataRequested(self uintptr, h uintptr, token unsafe.Pointer) uintptr
+	DTMAddDataRequested(self uintptr, handler uintptr, token unsafe.Pointer) uintptr
 	//c0:slot 3
-	DTMInteropGetForWindow(self uintptr, owner uintptr, iidDataTransferManager unsafe.Pointer, manager unsafe.Pointer) uintptr
+	DTMInteropGetForWindow(self uintptr, appWindow uintptr, riid unsafe.Pointer, dataTransferManager unsafe.Pointer) uintptr
 	//c0:slot 4
-	DTMInteropShowShareUIForWindow(self uintptr, owner uintptr) uintptr
+	DTMInteropShowShareUIForWindow(self uintptr, appWindow uintptr) uintptr
 	//c0:slot 7
-	DTMRemoveDataRequested(self uintptr, value uint64)
+	DTMRemoveDataRequested(self uintptr, token uint64)
 	//c0:slot 7
-	DataPackage2SetWebLink(self uintptr, uri uintptr)
+	DataPackage2SetWebLink(self uintptr, value uintptr)
 	//c0:slot 7
-	DataPackageGetProperties(self uintptr, props unsafe.Pointer) uintptr
+	DataPackageGetProperties(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 7
-	DataPackagePropsPutTitle(self uintptr, ht uintptr)
+	DataPackagePropsPutTitle(self uintptr, value uintptr)
 	//c0:slot 22
-	DataPackageSetStorageItemsReadOnly(self uintptr, iterable uintptr)
+	DataPackageSetStorageItemsReadOnly(self uintptr, value uintptr)
 	//c0:slot 16
-	DataPackageSetText(self uintptr, ht uintptr)
+	DataPackageSetText(self uintptr, value uintptr)
 	//c0:slot 6
-	DataRequestGetData(self uintptr, pkg unsafe.Pointer) uintptr
+	DataRequestGetData(self uintptr, pbData unsafe.Pointer) uintptr
 	//c0:slot 6
-	DataRequestedGetRequest(self uintptr, request unsafe.Pointer) uintptr
+	DataRequestedGetRequest(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 6
-	StorageFileGetFileFromPathAsync(self uintptr, hp uintptr, op unsafe.Pointer) uintptr
+	StorageFileGetFileFromPathAsync(self uintptr, path uintptr, operation unsafe.Pointer) uintptr
 	//c0:slot 6
-	UriFactoryCreateUri(self uintptr, hu uintptr, uri unsafe.Pointer) uintptr
+	UriFactoryCreateUri(self uintptr, uri uintptr, instance unsafe.Pointer) uintptr
 }

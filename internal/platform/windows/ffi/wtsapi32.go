@@ -11,7 +11,7 @@ import (
 //c0:c
 type wtsapi32Calls interface {
 	//c0:fn procWTSFreeMemory.Addr()
-	WTSFreeMemory(buf *int32)
+	WTSFreeMemory(pMemory *int32)
 	//c0:fn procWTSQuerySessionInformationW.Addr()
-	WTSQuerySessionInformationW(currentServer uintptr, currentSession uintptr, connectState uintptr, buf unsafe.Pointer, size *uint32) uintptr
+	WTSQuerySessionInformationW(hServer uintptr, sessionId uintptr, wTSInfoClass uintptr, ppBuffer unsafe.Pointer, pBytesReturned *uint32) uintptr
 }

@@ -11,63 +11,63 @@ import (
 //c0:com
 type scanMethods interface {
 	//c0:slot 8
-	AsyncInfoErrCode(self uintptr, errHR *uint32)
+	AsyncInfoErrCode(self uintptr, errorCode *uint32)
 	//c0:slot 24
-	AttributesSetGUID(self uintptr, mfDevSourceAttrSourceType unsafe.Pointer, mfDevSourceAttrVidCapGUID unsafe.Pointer) uintptr
+	AttributesSetGUID(self uintptr, guidKey unsafe.Pointer, guidValue unsafe.Pointer) uintptr
 	//c0:slot 7
-	BitmapBufPlaneDesc(self uintptr, a0 uintptr, plane unsafe.Pointer) uintptr
+	BitmapBufPlaneDesc(self uintptr, index uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 6
 	ClosableClose(self uintptr)
 	//c0:slot 6
 	FrameReaderAddArrived(self uintptr, handler uintptr, token unsafe.Pointer) uintptr
 	//c0:slot 7
-	FrameReaderRemoveArrived(self uintptr, value uintptr)
+	FrameReaderRemoveArrived(self uintptr, token uintptr)
 	//c0:slot 9
-	FrameReaderStartAsync(self uintptr, op unsafe.Pointer) uintptr
+	FrameReaderStartAsync(self uintptr, operation unsafe.Pointer) uintptr
 	//c0:slot 10
-	FrameReaderStopAsync(self uintptr, stopOp unsafe.Pointer) uintptr
+	FrameReaderStopAsync(self uintptr, action unsafe.Pointer) uintptr
 	//c0:slot 8
-	FrameReaderTryAcquire(self uintptr, frameRef unsafe.Pointer) uintptr
+	FrameReaderTryAcquire(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 12
-	FrameRefVideoFrame(self uintptr, videoFrame unsafe.Pointer) uintptr
+	FrameRefVideoFrame(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 6
-	FrameSourceInfo(self uintptr, info unsafe.Pointer) uintptr
+	FrameSourceInfo(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 8
-	FrameSourceInfoKind(self uintptr, kind *int32) uintptr
+	FrameSourceInfoKind(self uintptr, value *int32) uintptr
 	//c0:slot 6
-	IterableFirst(self uintptr, iter unsafe.Pointer) uintptr
+	IterableFirst(self uintptr, first unsafe.Pointer) uintptr
 	//c0:slot 6
-	IteratorCurrent(self uintptr, pair unsafe.Pointer) uintptr
+	IteratorCurrent(self uintptr, current unsafe.Pointer) uintptr
 	//c0:slot 7
-	IteratorHasCur(self uintptr, has *byte) uintptr
+	IteratorHasCur(self uintptr, hasCurrent *byte) uintptr
 	//c0:slot 8
-	IteratorMoveNext(self uintptr, moved *byte) uintptr
+	IteratorMoveNext(self uintptr, hasCurrent *byte) uintptr
 	//c0:slot 7
-	KvpValue(self uintptr, src unsafe.Pointer) uintptr
+	KvpValue(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 11
-	MC5CreateFrameReaderSub(self uintptr, source uintptr, subtype uintptr, op unsafe.Pointer) uintptr
+	MC5CreateFrameReaderSub(self uintptr, inputSource uintptr, outputSubtype uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 9
-	MC5FrameSources(self uintptr, sources unsafe.Pointer) uintptr
+	MC5FrameSources(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 11
-	MCInit5SetMemoryPref(self uintptr, memoryPreferenceCPU uintptr)
+	MCInit5SetMemoryPref(self uintptr, value uintptr)
 	//c0:slot 9
-	MCInit5SetSharingMode(self uintptr, sharingModeSharedReadOnly uintptr)
+	MCInit5SetSharingMode(self uintptr, value uintptr)
 	//c0:slot 10
-	MCInitSetStreamingMode(self uintptr, streamingCaptureModeVideo uintptr)
+	MCInitSetStreamingMode(self uintptr, value uintptr)
 	//c0:slot 7
-	MCInitWithSettings(self uintptr, settings uintptr, op unsafe.Pointer) uintptr
+	MCInitWithSettings(self uintptr, mediaCaptureInitializationSettings uintptr, asyncInfo unsafe.Pointer) uintptr
 	//c0:slot 3
-	MemBufByteAccessGet(self uintptr, dataPtr unsafe.Pointer, capacity *uint32) uintptr
+	MemBufByteAccessGet(self uintptr, value unsafe.Pointer, capacity *uint32) uintptr
 	//c0:slot 6
-	MemBufCreateRef(self uintptr, memRef unsafe.Pointer) uintptr
+	MemBufCreateRef(self uintptr, reference unsafe.Pointer) uintptr
 	//c0:slot 15
-	SoftBitmapLockBuffer(self uintptr, bitmapAccessRead uintptr, buf unsafe.Pointer) uintptr
+	SoftBitmapLockBuffer(self uintptr, mode uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 6
-	SoftBitmapPixelFormat(self uintptr, format *int32) uintptr
+	SoftBitmapPixelFormat(self uintptr, value *int32) uintptr
 	//c0:slot 9
-	SoftBitmapPixelHeight(self uintptr, h *int32) uintptr
+	SoftBitmapPixelHeight(self uintptr, value *int32) uintptr
 	//c0:slot 8
-	SoftBitmapPixelWidth(self uintptr, w *int32) uintptr
+	SoftBitmapPixelWidth(self uintptr, value *int32) uintptr
 	//c0:slot 8
-	VideoFrameSoftBitmap(self uintptr, bmp unsafe.Pointer) uintptr
+	VideoFrameSoftBitmap(self uintptr, value unsafe.Pointer) uintptr
 }

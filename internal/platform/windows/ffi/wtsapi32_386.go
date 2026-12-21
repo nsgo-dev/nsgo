@@ -6,11 +6,11 @@ import (
 	"unsafe"
 )
 
-func WTSFreeMemory(buf *int32) {
-	procWTSFreeMemory.Call(uintptr(unsafe.Pointer(buf)))
+func WTSFreeMemory(pMemory *int32) {
+	procWTSFreeMemory.Call(uintptr(unsafe.Pointer(pMemory)))
 }
 
-func WTSQuerySessionInformationW(currentServer uintptr, currentSession uintptr, connectState uintptr, buf unsafe.Pointer, size *uint32) uintptr {
-	r, _, _ := procWTSQuerySessionInformationW.Call(currentServer, currentSession, connectState, uintptr(buf), uintptr(unsafe.Pointer(size)))
+func WTSQuerySessionInformationW(hServer uintptr, sessionId uintptr, wTSInfoClass uintptr, ppBuffer unsafe.Pointer, pBytesReturned *uint32) uintptr {
+	r, _, _ := procWTSQuerySessionInformationW.Call(hServer, sessionId, wTSInfoClass, uintptr(ppBuffer), uintptr(unsafe.Pointer(pBytesReturned)))
 	return r
 }

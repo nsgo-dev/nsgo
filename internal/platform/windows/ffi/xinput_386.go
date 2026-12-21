@@ -6,17 +6,17 @@ import (
 	"unsafe"
 )
 
-func XInputGetState(user uintptr, state unsafe.Pointer) uintptr {
-	r, _, _ := procXInputGetState.Call(user, uintptr(state))
+func XInputGetState(dwUserIndex uintptr, pState unsafe.Pointer) uintptr {
+	r, _, _ := procXInputGetState.Call(dwUserIndex, uintptr(pState))
 	return r
 }
 
-func XInputGetCapabilities(user uintptr, flags uintptr, caps unsafe.Pointer) uintptr {
-	r, _, _ := procXInputGetCapabilities.Call(user, flags, uintptr(caps))
+func XInputGetCapabilities(dwUserIndex uintptr, dwFlags uintptr, pCapabilities unsafe.Pointer) uintptr {
+	r, _, _ := procXInputGetCapabilities.Call(dwUserIndex, dwFlags, uintptr(pCapabilities))
 	return r
 }
 
-func XInputSetState(user uintptr, vibration unsafe.Pointer) uintptr {
-	r, _, _ := procXInputSetState.Call(user, uintptr(vibration))
+func XInputSetState(dwUserIndex uintptr, pVibration unsafe.Pointer) uintptr {
+	r, _, _ := procXInputSetState.Call(dwUserIndex, uintptr(pVibration))
 	return r
 }

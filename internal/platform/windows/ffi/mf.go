@@ -11,5 +11,5 @@ import (
 //c0:c
 type mfCalls interface {
 	//c0:fn ProcMFEnumDeviceSources.Addr()
-	MFEnumDeviceSources(attrs uintptr, devices unsafe.Pointer, count *uint32) uintptr
+	MFEnumDeviceSources(pAttributes uintptr, pppSourceActivate unsafe.Pointer, pcSourceActivate *uint32) uintptr
 }

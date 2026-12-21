@@ -11,5 +11,5 @@ import (
 //c0:c
 type dcompCalls interface {
 	//c0:fn ProcDCompositionCreateDevice2.Addr()
-	DCompositionCreateDevice2(a0 uintptr, iidDCompDesktopDevice unsafe.Pointer, device unsafe.Pointer) uintptr
+	DCompositionCreateDevice2(renderingDevice uintptr, iid unsafe.Pointer, dcompositionDevice unsafe.Pointer) uintptr
 }

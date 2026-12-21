@@ -28,26 +28,26 @@ func monoTransformQueryInterface(t uintptr, iid uintptr, out uintptr) uintptr {
 
 var monoTransformGetInputStreamAttributesFn func(unsafe.Pointer, uintptr, uintptr) uintptr
 
-func monoTransformGetInputStreamAttributes(a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
-	return monoTransformGetInputStreamAttributesFn(ptr(a0), a1, a2)
+func monoTransformGetInputStreamAttributes(this uintptr, dwInputStreamID uintptr, pAttributes uintptr) uintptr {
+	return monoTransformGetInputStreamAttributesFn(ptr(this), dwInputStreamID, pAttributes)
 }
 
 var monoTransformGetOutputStreamAttributesFn func(unsafe.Pointer, uintptr, uintptr) uintptr
 
-func monoTransformGetOutputStreamAttributes(a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
-	return monoTransformGetOutputStreamAttributesFn(ptr(a0), a1, a2)
+func monoTransformGetOutputStreamAttributes(this uintptr, dwOutputStreamID uintptr, pAttributes uintptr) uintptr {
+	return monoTransformGetOutputStreamAttributesFn(ptr(this), dwOutputStreamID, pAttributes)
 }
 
 var monoTransformDeleteInputStreamFn func(unsafe.Pointer, uintptr) uintptr
 
-func monoTransformDeleteInputStream(a0 uintptr, a1 uintptr) uintptr {
-	return monoTransformDeleteInputStreamFn(ptr(a0), a1)
+func monoTransformDeleteInputStream(this uintptr, dwStreamID uintptr) uintptr {
+	return monoTransformDeleteInputStreamFn(ptr(this), dwStreamID)
 }
 
 var monoTransformAddInputStreamsFn func(unsafe.Pointer, uintptr, uintptr) uintptr
 
-func monoTransformAddInputStreams(a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
-	return monoTransformAddInputStreamsFn(ptr(a0), a1, a2)
+func monoTransformAddInputStreams(this uintptr, cStreams uintptr, adwStreamIDs uintptr) uintptr {
+	return monoTransformAddInputStreamsFn(ptr(this), cStreams, adwStreamIDs)
 }
 
 var monoTransformGetInputAvailableTypeFn func(unsafe.Pointer, uint32, uint32, unsafe.Pointer) uintptr
@@ -106,26 +106,26 @@ func monoTransformGetOutputStatus(t uintptr, status uintptr) uintptr {
 
 var monoTransformProcessEventFn func(unsafe.Pointer, uintptr, uintptr) uintptr
 
-func monoTransformProcessEvent(a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
-	return monoTransformProcessEventFn(ptr(a0), a1, a2)
+func monoTransformProcessEvent(this uintptr, dwInputStreamID uintptr, pEvent uintptr) uintptr {
+	return monoTransformProcessEventFn(ptr(this), dwInputStreamID, pEvent)
 }
 
 var monoTransformProcessMessageFn func(unsafe.Pointer, uintptr, uintptr) uintptr
 
-func monoTransformProcessMessage(t uintptr, message uintptr, a2 uintptr) uintptr {
-	return monoTransformProcessMessageFn(ptr(t), message, a2)
+func monoTransformProcessMessage(t uintptr, message uintptr, ulParam uintptr) uintptr {
+	return monoTransformProcessMessageFn(ptr(t), message, ulParam)
 }
 
 var monoTransformProcessInputFn func(unsafe.Pointer, uint32, unsafe.Pointer, uint32) uintptr
 
-func monoTransformProcessInput(t uintptr, id uint32, sample uintptr, a3 uint32) uintptr {
-	return monoTransformProcessInputFn(ptr(t), id, ptr(sample), a3)
+func monoTransformProcessInput(t uintptr, id uint32, sample uintptr, dwFlags uint32) uintptr {
+	return monoTransformProcessInputFn(ptr(t), id, ptr(sample), dwFlags)
 }
 
 var monoTransformProcessOutputFn func(unsafe.Pointer, uint32, uint32, unsafe.Pointer, *uint32) uintptr
 
-func monoTransformProcessOutput(t uintptr, a1 uint32, count uint32, buffers uintptr, status uintptr) uintptr {
-	return monoTransformProcessOutputFn(ptr(t), a1, count, ptr(buffers), (*uint32)(ptr(status)))
+func monoTransformProcessOutput(t uintptr, dwFlags uint32, count uint32, buffers uintptr, status uintptr) uintptr {
+	return monoTransformProcessOutputFn(ptr(t), dwFlags, count, ptr(buffers), (*uint32)(ptr(status)))
 }
 
 var monoTransformReleaseFn func(unsafe.Pointer) uintptr
@@ -136,38 +136,38 @@ func monoTransformRelease(t uintptr) uintptr {
 
 var monoTransformGetStreamLimitsFn func(unsafe.Pointer, *uint32, *uint32, *uint32, *uint32) uintptr
 
-func monoTransformGetStreamLimits(a0 uintptr, inMin uintptr, inMax uintptr, outMin uintptr, outMax uintptr) uintptr {
-	return monoTransformGetStreamLimitsFn(ptr(a0), (*uint32)(ptr(inMin)), (*uint32)(ptr(inMax)), (*uint32)(ptr(outMin)), (*uint32)(ptr(outMax)))
+func monoTransformGetStreamLimits(this uintptr, inMin uintptr, inMax uintptr, outMin uintptr, outMax uintptr) uintptr {
+	return monoTransformGetStreamLimitsFn(ptr(this), (*uint32)(ptr(inMin)), (*uint32)(ptr(inMax)), (*uint32)(ptr(outMin)), (*uint32)(ptr(outMax)))
 }
 
 var monoTransformGetStreamCountFn func(unsafe.Pointer, *uint32, *uint32) uintptr
 
-func monoTransformGetStreamCount(a0 uintptr, in uintptr, out uintptr) uintptr {
-	return monoTransformGetStreamCountFn(ptr(a0), (*uint32)(ptr(in)), (*uint32)(ptr(out)))
+func monoTransformGetStreamCount(this uintptr, in uintptr, out uintptr) uintptr {
+	return monoTransformGetStreamCountFn(ptr(this), (*uint32)(ptr(in)), (*uint32)(ptr(out)))
 }
 
 var monoTransformGetStreamIDsFn func(unsafe.Pointer, uintptr, uintptr, uintptr, uintptr) uintptr
 
-func monoTransformGetStreamIDs(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr {
-	return monoTransformGetStreamIDsFn(ptr(a0), a1, a2, a3, a4)
+func monoTransformGetStreamIDs(this uintptr, dwInputIDArraySize uintptr, pdwInputIDs uintptr, dwOutputIDArraySize uintptr, pdwOutputIDs uintptr) uintptr {
+	return monoTransformGetStreamIDsFn(ptr(this), dwInputIDArraySize, pdwInputIDs, dwOutputIDArraySize, pdwOutputIDs)
 }
 
 var monoTransformGetInputStreamInfoFn func(unsafe.Pointer, uint32, unsafe.Pointer) uintptr
 
-func monoTransformGetInputStreamInfo(a0 uintptr, id uint32, info uintptr) uintptr {
-	return monoTransformGetInputStreamInfoFn(ptr(a0), id, ptr(info))
+func monoTransformGetInputStreamInfo(this uintptr, id uint32, info uintptr) uintptr {
+	return monoTransformGetInputStreamInfoFn(ptr(this), id, ptr(info))
 }
 
 var monoTransformGetOutputStreamInfoFn func(unsafe.Pointer, uint32, unsafe.Pointer) uintptr
 
-func monoTransformGetOutputStreamInfo(a0 uintptr, id uint32, info uintptr) uintptr {
-	return monoTransformGetOutputStreamInfoFn(ptr(a0), id, ptr(info))
+func monoTransformGetOutputStreamInfo(this uintptr, id uint32, info uintptr) uintptr {
+	return monoTransformGetOutputStreamInfoFn(ptr(this), id, ptr(info))
 }
 
 var monoTransformGetAttributesFn func(unsafe.Pointer, uintptr) uintptr
 
-func monoTransformGetAttributes(a0 uintptr, a1 uintptr) uintptr {
-	return monoTransformGetAttributesFn(ptr(a0), a1)
+func monoTransformGetAttributes(this uintptr, pAttributes uintptr) uintptr {
+	return monoTransformGetAttributesFn(ptr(this), pAttributes)
 }
 
 // The callbacks of audiomono_64.go.
@@ -188,8 +188,8 @@ func wasapiNotifyDefaultDeviceChanged(n uintptr, flow uintptr, role uintptr, dev
 
 var wasapiNotifyDeviceAddedFn func(unsafe.Pointer, *uint16) uintptr
 
-func wasapiNotifyDeviceAdded(n uintptr, a1 uintptr) uintptr {
-	return wasapiNotifyDeviceAddedFn(ptr(n), (*uint16)(ptr(a1)))
+func wasapiNotifyDeviceAdded(n uintptr, pwstrDeviceId uintptr) uintptr {
+	return wasapiNotifyDeviceAddedFn(ptr(n), (*uint16)(ptr(pwstrDeviceId)))
 }
 
 var wasapiNotifyDeviceRemovedFn func(unsafe.Pointer, *uint16) uintptr
@@ -276,16 +276,16 @@ func dropRelease(t uintptr) uintptr {
 
 var rootSubclassProcFn func(uintptr, uintptr, uintptr, uintptr, uintptr, uintptr) uintptr
 
-func rootSubclassProc(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr, a4 uintptr, a5 uintptr) uintptr {
-	return rootSubclassProcFn(hwnd, message, wParam, lParam, a4, a5)
+func rootSubclassProc(hwnd uintptr, message uintptr, wParam uintptr, lParam uintptr, uIdSubclass uintptr, dwRefData uintptr) uintptr {
+	return rootSubclassProcFn(hwnd, message, wParam, lParam, uIdSubclass, dwRefData)
 }
 
 // The callbacks of env.go.
 
 var monitorFoundFn func(uintptr, uintptr, uintptr, uintptr) uintptr
 
-func monitorFound(monitor uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr {
-	return monitorFoundFn(monitor, a1, a2, a3)
+func monitorFound(monitor uintptr, hdcMonitor uintptr, lprcMonitor uintptr, dwData uintptr) uintptr {
+	return monitorFoundFn(monitor, hdcMonitor, lprcMonitor, dwData)
 }
 
 // The callbacks of eyedropper.go.
@@ -300,8 +300,8 @@ func colorPickerWndProc(hwnd uintptr, message uint32, wParam uintptr, lParam uin
 
 var frontmostChangedFn func(uintptr, uintptr, uintptr, uintptr, uintptr, uintptr, uintptr) uintptr
 
-func frontmostChanged(a0 uintptr, event uintptr, hwnd uintptr, object uintptr, a4 uintptr, a5 uintptr, a6 uintptr) uintptr {
-	return frontmostChangedFn(a0, event, hwnd, object, a4, a5, a6)
+func frontmostChanged(hWinEventHook uintptr, event uintptr, hwnd uintptr, object uintptr, idChild uintptr, idEventThread uintptr, dwmsEventTime uintptr) uintptr {
+	return frontmostChangedFn(hWinEventHook, event, hwnd, object, idChild, idEventThread, dwmsEventTime)
 }
 
 // The callbacks of frontmost_identity.go.
@@ -316,22 +316,22 @@ func frontmostFrameChild(hwnd uintptr, data uintptr) uintptr {
 
 var networkInterfaceChangedFn func(uintptr, uintptr, uintptr) uintptr
 
-func networkInterfaceChanged(id uintptr, a1 uintptr, a2 uintptr) uintptr {
-	return networkInterfaceChangedFn(id, a1, a2)
+func networkInterfaceChanged(id uintptr, row uintptr, notificationType uintptr) uintptr {
+	return networkInterfaceChangedFn(id, row, notificationType)
 }
 
 // The callbacks of outline_x86.go.
 
 var outlinerAddRefFn func(unsafe.Pointer) uintptr
 
-func outlinerAddRef(a0 uintptr) uintptr {
-	return outlinerAddRefFn(ptr(a0))
+func outlinerAddRef(this uintptr) uintptr {
+	return outlinerAddRefFn(ptr(this))
 }
 
 var outlinerPixelsPerDipFn func(unsafe.Pointer, uintptr, *float32) uintptr
 
-func outlinerPixelsPerDip(a0 uintptr, a1 uintptr, ppd uintptr) uintptr {
-	return outlinerPixelsPerDipFn(ptr(a0), a1, (*float32)(ptr(ppd)))
+func outlinerPixelsPerDip(this uintptr, clientDrawingContext uintptr, ppd uintptr) uintptr {
+	return outlinerPixelsPerDipFn(ptr(this), clientDrawingContext, (*float32)(ptr(ppd)))
 }
 
 var outlinerQueryInterfaceFn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr
@@ -342,20 +342,20 @@ func outlinerQueryInterface(o uintptr, iid uintptr, out uintptr) uintptr {
 
 var outlinerReleaseFn func(unsafe.Pointer) uintptr
 
-func outlinerRelease(a0 uintptr) uintptr {
-	return outlinerReleaseFn(ptr(a0))
+func outlinerRelease(this uintptr) uintptr {
+	return outlinerReleaseFn(ptr(this))
 }
 
 var outlinerSnappingFn func(unsafe.Pointer, uintptr, *int32) uintptr
 
-func outlinerSnapping(a0 uintptr, a1 uintptr, disabled uintptr) uintptr {
-	return outlinerSnappingFn(ptr(a0), a1, (*int32)(ptr(disabled)))
+func outlinerSnapping(this uintptr, clientDrawingContext uintptr, disabled uintptr) uintptr {
+	return outlinerSnappingFn(ptr(this), clientDrawingContext, (*int32)(ptr(disabled)))
 }
 
 var outlinerTransformFn func(unsafe.Pointer, uintptr, unsafe.Pointer) uintptr
 
-func outlinerTransform(a0 uintptr, a1 uintptr, m uintptr) uintptr {
-	return outlinerTransformFn(ptr(a0), a1, ptr(m))
+func outlinerTransform(this uintptr, clientDrawingContext uintptr, m uintptr) uintptr {
+	return outlinerTransformFn(ptr(this), clientDrawingContext, ptr(m))
 }
 
 // The callbacks of overlaypopup.go.
@@ -744,20 +744,20 @@ func reHostTxViewChange(h uintptr, fUpdate uintptr) uintptr {
 
 var inspectableGetIidsFn func(uintptr, *uint32, *unsafe.Pointer) uintptr
 
-func inspectableGetIids(a0 uintptr, count uintptr, iids uintptr) uintptr {
-	return inspectableGetIidsFn(a0, (*uint32)(ptr(count)), (*unsafe.Pointer)(ptr(iids)))
+func inspectableGetIids(this uintptr, count uintptr, iids uintptr) uintptr {
+	return inspectableGetIidsFn(this, (*uint32)(ptr(count)), (*unsafe.Pointer)(ptr(iids)))
 }
 
 var inspectableGetRuntimeClassNameFn func(uintptr, *uintptr) uintptr
 
-func inspectableGetRuntimeClassName(a0 uintptr, name uintptr) uintptr {
-	return inspectableGetRuntimeClassNameFn(a0, (*uintptr)(ptr(name)))
+func inspectableGetRuntimeClassName(this uintptr, name uintptr) uintptr {
+	return inspectableGetRuntimeClassNameFn(this, (*uintptr)(ptr(name)))
 }
 
 var inspectableGetTrustLevelFn func(uintptr, *int32) uintptr
 
-func inspectableGetTrustLevel(a0 uintptr, level uintptr) uintptr {
-	return inspectableGetTrustLevelFn(a0, (*int32)(ptr(level)))
+func inspectableGetTrustLevel(this uintptr, level uintptr) uintptr {
+	return inspectableGetTrustLevelFn(this, (*int32)(ptr(level)))
 }
 
 var storageIterableAddRefFn func(unsafe.Pointer) uintptr
@@ -836,8 +836,8 @@ func fileDialogEventsAddRef(e uintptr) uintptr {
 
 var fileDialogEventsDefaultResponseFn func(unsafe.Pointer, uintptr, uintptr, *uint32) uintptr
 
-func fileDialogEventsDefaultResponse(a0 uintptr, a1 uintptr, a2 uintptr, response uintptr) uintptr {
-	return fileDialogEventsDefaultResponseFn(ptr(a0), a1, a2, (*uint32)(ptr(response)))
+func fileDialogEventsDefaultResponse(this uintptr, pfd uintptr, psi uintptr, response uintptr) uintptr {
+	return fileDialogEventsDefaultResponseFn(ptr(this), pfd, psi, (*uint32)(ptr(response)))
 }
 
 var fileDialogEventsFileOKFn func(unsafe.Pointer, unsafe.Pointer) uintptr
@@ -848,14 +848,14 @@ func fileDialogEventsFileOK(e uintptr, dialog uintptr) uintptr {
 
 var fileDialogEventsFolderChangeFn func(unsafe.Pointer, uintptr) uintptr
 
-func fileDialogEventsFolderChange(e uintptr, a1 uintptr) uintptr {
-	return fileDialogEventsFolderChangeFn(ptr(e), a1)
+func fileDialogEventsFolderChange(e uintptr, pfd uintptr) uintptr {
+	return fileDialogEventsFolderChangeFn(ptr(e), pfd)
 }
 
 var fileDialogEventsOverwriteFn func(unsafe.Pointer, uintptr, unsafe.Pointer, *uint32) uintptr
 
-func fileDialogEventsOverwrite(e uintptr, a1 uintptr, item uintptr, response uintptr) uintptr {
-	return fileDialogEventsOverwriteFn(ptr(e), a1, ptr(item), (*uint32)(ptr(response)))
+func fileDialogEventsOverwrite(e uintptr, pfd uintptr, item uintptr, response uintptr) uintptr {
+	return fileDialogEventsOverwriteFn(ptr(e), pfd, ptr(item), (*uint32)(ptr(response)))
 }
 
 var fileDialogEventsQueryInterfaceFn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr
@@ -1050,8 +1050,8 @@ func inlineRelease(o uintptr) uintptr {
 
 var hiddenEffectKeepFn func(unsafe.Pointer) uintptr
 
-func hiddenEffectKeep(a0 uintptr) uintptr {
-	return hiddenEffectKeepFn(ptr(a0))
+func hiddenEffectKeep(this uintptr) uintptr {
+	return hiddenEffectKeepFn(ptr(this))
 }
 
 var hiddenEffectQueryInterfaceFn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr
@@ -1068,8 +1068,8 @@ func textRendererCurrentTransform(r uintptr, ctx uintptr, transform uintptr) uin
 
 var textRendererKeepFn func(unsafe.Pointer) uintptr
 
-func textRendererKeep(a0 uintptr) uintptr {
-	return textRendererKeepFn(ptr(a0))
+func textRendererKeep(this uintptr) uintptr {
+	return textRendererKeepFn(ptr(this))
 }
 
 var textRendererPixelSnappingDisabledFn func(unsafe.Pointer, uintptr, *int32) uintptr
@@ -1096,8 +1096,8 @@ func textRendererQueryInterface(r uintptr, iid uintptr, out uintptr) uintptr {
 
 var toastActivationCallbackActivateFn func(unsafe.Pointer, *uint16, *uint16, unsafe.Pointer, uint32) uintptr
 
-func toastActivationCallbackActivate(a0 uintptr, a1 uintptr, args uintptr, data uintptr, count uint32) uintptr {
-	return toastActivationCallbackActivateFn(ptr(a0), (*uint16)(ptr(a1)), (*uint16)(ptr(args)), ptr(data), count)
+func toastActivationCallbackActivate(this uintptr, appUserModelId uintptr, args uintptr, data uintptr, count uint32) uintptr {
+	return toastActivationCallbackActivateFn(ptr(this), (*uint16)(ptr(appUserModelId)), (*uint16)(ptr(args)), ptr(data), count)
 }
 
 var toastActivationCallbackAddRefFn func(unsafe.Pointer) uintptr
@@ -1132,8 +1132,8 @@ func toastClassFactoryCreate(f uintptr, outer uintptr, iid uintptr, out uintptr)
 
 var toastClassFactoryLockFn func(unsafe.Pointer, uintptr) uintptr
 
-func toastClassFactoryLock(a0 uintptr, lock uintptr) uintptr {
-	return toastClassFactoryLockFn(ptr(a0), lock)
+func toastClassFactoryLock(this uintptr, lock uintptr) uintptr {
+	return toastClassFactoryLockFn(ptr(this), lock)
 }
 
 var toastClassFactoryQueryInterfaceFn func(unsafe.Pointer, unsafe.Pointer, *unsafe.Pointer) uintptr
@@ -1574,20 +1574,20 @@ func valueDataAddRef(d uintptr) uintptr {
 
 var valueDataDAdviseFn func(unsafe.Pointer, unsafe.Pointer, uintptr, uintptr, *uint32) uintptr
 
-func valueDataDAdvise(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr {
-	return valueDataDAdviseFn(ptr(a0), ptr(a1), a2, a3, (*uint32)(ptr(a4)))
+func valueDataDAdvise(this uintptr, pformatetc uintptr, advf uintptr, pAdvSink uintptr, pdwConnection uintptr) uintptr {
+	return valueDataDAdviseFn(ptr(this), ptr(pformatetc), advf, pAdvSink, (*uint32)(ptr(pdwConnection)))
 }
 
 var valueDataDUnadviseFn func(unsafe.Pointer, uintptr) uintptr
 
-func valueDataDUnadvise(a0 uintptr, a1 uintptr) uintptr {
-	return valueDataDUnadviseFn(ptr(a0), a1)
+func valueDataDUnadvise(this uintptr, dwConnection uintptr) uintptr {
+	return valueDataDUnadviseFn(ptr(this), dwConnection)
 }
 
 var valueDataEnumDAdviseFn func(unsafe.Pointer, *unsafe.Pointer) uintptr
 
-func valueDataEnumDAdvise(a0 uintptr, out uintptr) uintptr {
-	return valueDataEnumDAdviseFn(ptr(a0), (*unsafe.Pointer)(ptr(out)))
+func valueDataEnumDAdvise(this uintptr, out uintptr) uintptr {
+	return valueDataEnumDAdviseFn(ptr(this), (*unsafe.Pointer)(ptr(out)))
 }
 
 var valueDataEnumFormatEtcFn func(unsafe.Pointer, uintptr, *unsafe.Pointer) uintptr
@@ -1598,8 +1598,8 @@ func valueDataEnumFormatEtc(d uintptr, dir uintptr, out uintptr) uintptr {
 
 var valueDataGetCanonicalFormatEtcFn func(unsafe.Pointer, unsafe.Pointer, unsafe.Pointer) uintptr
 
-func valueDataGetCanonicalFormatEtc(a0 uintptr, in uintptr, out uintptr) uintptr {
-	return valueDataGetCanonicalFormatEtcFn(ptr(a0), ptr(in), ptr(out))
+func valueDataGetCanonicalFormatEtc(this uintptr, in uintptr, out uintptr) uintptr {
+	return valueDataGetCanonicalFormatEtcFn(ptr(this), ptr(in), ptr(out))
 }
 
 var valueDataGetDataFn func(unsafe.Pointer, unsafe.Pointer, unsafe.Pointer) uintptr
@@ -1610,8 +1610,8 @@ func valueDataGetData(d uintptr, f uintptr, m uintptr) uintptr {
 
 var valueDataGetDataHereFn func(unsafe.Pointer, unsafe.Pointer, unsafe.Pointer) uintptr
 
-func valueDataGetDataHere(a0 uintptr, a1 uintptr, a2 uintptr) uintptr {
-	return valueDataGetDataHereFn(ptr(a0), ptr(a1), ptr(a2))
+func valueDataGetDataHere(this uintptr, pformatetc uintptr, pmedium uintptr) uintptr {
+	return valueDataGetDataHereFn(ptr(this), ptr(pformatetc), ptr(pmedium))
 }
 
 var valueDataQueryGetDataFn func(unsafe.Pointer, unsafe.Pointer) uintptr
@@ -1646,8 +1646,8 @@ func valueDropSourceAddRef(s uintptr) uintptr {
 
 var valueDropSourceGiveFeedbackFn func(unsafe.Pointer, uintptr) uintptr
 
-func valueDropSourceGiveFeedback(a0 uintptr, a1 uintptr) uintptr {
-	return valueDropSourceGiveFeedbackFn(ptr(a0), a1)
+func valueDropSourceGiveFeedback(this uintptr, dwEffect uintptr) uintptr {
+	return valueDropSourceGiveFeedbackFn(ptr(this), dwEffect)
 }
 
 var valueDropSourceQueryContinueDragFn func(unsafe.Pointer, uintptr, uintptr) uintptr

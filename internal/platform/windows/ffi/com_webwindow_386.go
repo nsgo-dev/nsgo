@@ -6,10 +6,10 @@ import (
 	"unsafe"
 )
 
-func WebAddNewWindowRequested(self uintptr, h uintptr, token unsafe.Pointer) uintptr {
-	return comCall(self, 44, h, uintptr(token))
+func WebAddNewWindowRequested(self uintptr, handler uintptr, token unsafe.Pointer) uintptr {
+	return comCall(self, 44, handler, uintptr(token))
 }
 
-func WindowArgsPutHandled(self uintptr, a0 uintptr) {
-	comCall(self, 6, a0)
+func WindowArgsPutHandled(self uintptr, handled uintptr) {
+	comCall(self, 6, handled)
 }

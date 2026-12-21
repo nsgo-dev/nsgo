@@ -6,70 +6,70 @@ import (
 	"unsafe"
 )
 
-func CategoryMgrGetGUID(self uintptr, atom uintptr, g unsafe.Pointer) uintptr {
-	return comCall(self, 15, atom, uintptr(g))
+func CategoryMgrGetGUID(self uintptr, guidatom uintptr, pguid unsafe.Pointer) uintptr {
+	return comCall(self, 15, guidatom, uintptr(pguid))
 }
 
-func CompositionViewGetRange(self uintptr, rng unsafe.Pointer) uintptr {
-	return comCall(self, 4, uintptr(rng))
+func CompositionViewGetRange(self uintptr, ppRange unsafe.Pointer) uintptr {
+	return comCall(self, 4, uintptr(ppRange))
 }
 
-func ContextEnumCompositions(self uintptr, enum unsafe.Pointer) uintptr {
-	return comCall(self, 4, uintptr(enum))
+func ContextEnumCompositions(self uintptr, ppEnum unsafe.Pointer) uintptr {
+	return comCall(self, 4, uintptr(ppEnum))
 }
 
-func ContextGetProperty(self uintptr, guidPropAttribute unsafe.Pointer, prop unsafe.Pointer) uintptr {
-	return comCall(self, 12, uintptr(guidPropAttribute), uintptr(prop))
+func ContextGetProperty(self uintptr, guidProp unsafe.Pointer, ppProp unsafe.Pointer) uintptr {
+	return comCall(self, 12, uintptr(guidProp), uintptr(ppProp))
 }
 
-func ContextGetSelection(self uintptr, ec uintptr, tfDefaultSelection uintptr, a2 uintptr, sel unsafe.Pointer, fetched *uint32) uintptr {
-	return comCall(self, 5, ec, tfDefaultSelection, a2, uintptr(sel), uintptr(unsafe.Pointer(fetched)))
+func ContextGetSelection(self uintptr, ec uintptr, ulIndex uintptr, ulCount uintptr, pSelection unsafe.Pointer, pcFetched *uint32) uintptr {
+	return comCall(self, 5, ec, ulIndex, ulCount, uintptr(pSelection), uintptr(unsafe.Pointer(pcFetched)))
 }
 
-func ContextTerminateComposition(self uintptr, a0 uintptr) {
-	comCall(self, 7, a0)
+func ContextTerminateComposition(self uintptr, pComposition uintptr) {
+	comCall(self, 7, pComposition)
 }
 
-func DisplayAttributeInfoGetAttrInf(self uintptr, da unsafe.Pointer) uintptr {
-	return comCall(self, 5, uintptr(da))
+func DisplayAttributeInfoGetAttrInf(self uintptr, pda unsafe.Pointer) uintptr {
+	return comCall(self, 5, uintptr(pda))
 }
 
-func DisplayAttributeMgrGetInfo(self uintptr, g unsafe.Pointer, info unsafe.Pointer, a2 uintptr) uintptr {
-	return comCall(self, 5, uintptr(g), uintptr(info), a2)
+func DisplayAttributeMgrGetInfo(self uintptr, guid unsafe.Pointer, ppInfo unsafe.Pointer, pclsidOwner uintptr) uintptr {
+	return comCall(self, 5, uintptr(guid), uintptr(ppInfo), pclsidOwner)
 }
 
-func DocumentMgrGetTop(self uintptr, context unsafe.Pointer) uintptr {
-	return comCall(self, 6, uintptr(context))
+func DocumentMgrGetTop(self uintptr, ppic unsafe.Pointer) uintptr {
+	return comCall(self, 6, uintptr(ppic))
 }
 
-func EnumNext(self uintptr, a0 uintptr, rng unsafe.Pointer, fetched *uint32) uintptr {
-	return comCall(self, 4, a0, uintptr(rng), uintptr(unsafe.Pointer(fetched)))
+func EnumNext(self uintptr, ulCount uintptr, ppRange unsafe.Pointer, pcFetched *uint32) uintptr {
+	return comCall(self, 4, ulCount, uintptr(ppRange), uintptr(unsafe.Pointer(pcFetched)))
 }
 
-func PropertyEnumRanges(self uintptr, ec uintptr, ranges unsafe.Pointer, composition uintptr) uintptr {
-	return comCall(self, 4, ec, uintptr(ranges), composition)
+func PropertyEnumRanges(self uintptr, ec uintptr, ppEnum unsafe.Pointer, pTargetRange uintptr) uintptr {
+	return comCall(self, 4, ec, uintptr(ppEnum), pTargetRange)
 }
 
-func PropertyGetValue(self uintptr, ec uintptr, rng uintptr, v unsafe.Pointer) uintptr {
-	return comCall(self, 5, ec, rng, uintptr(v))
+func PropertyGetValue(self uintptr, ec uintptr, pRange uintptr, pvarValue unsafe.Pointer) uintptr {
+	return comCall(self, 5, ec, pRange, uintptr(pvarValue))
 }
 
-func RangeACPGetExtent(self uintptr, s *int32, n *int32) uintptr {
-	return comCall(self, 25, uintptr(unsafe.Pointer(s)), uintptr(unsafe.Pointer(n)))
+func RangeACPGetExtent(self uintptr, pacpAnchor *int32, pcch *int32) uintptr {
+	return comCall(self, 25, uintptr(unsafe.Pointer(pacpAnchor)), uintptr(unsafe.Pointer(pcch)))
 }
 
-func RangeGetText(self uintptr, ec uintptr, a1 uintptr, buf *uint16, a3 uintptr, got *uint32) uintptr {
-	return comCall(self, 3, ec, a1, uintptr(unsafe.Pointer(buf)), a3, uintptr(unsafe.Pointer(got)))
+func RangeGetText(self uintptr, ec uintptr, dwFlags uintptr, pchText *uint16, cchMax uintptr, pcch *uint32) uintptr {
+	return comCall(self, 3, ec, dwFlags, uintptr(unsafe.Pointer(pchText)), cchMax, uintptr(unsafe.Pointer(pcch)))
 }
 
-func SourceAdviseSink(self uintptr, iidTfTextEditSink unsafe.Pointer, s unsafe.Pointer, cookie *uint32) uintptr {
-	return comCall(self, 3, uintptr(iidTfTextEditSink), uintptr(s), uintptr(unsafe.Pointer(cookie)))
+func SourceAdviseSink(self uintptr, riid unsafe.Pointer, punk unsafe.Pointer, pdwCookie *uint32) uintptr {
+	return comCall(self, 3, uintptr(riid), uintptr(punk), uintptr(unsafe.Pointer(pdwCookie)))
 }
 
-func SourceUnadviseSink(self uintptr, cookie uintptr) {
-	comCall(self, 4, cookie)
+func SourceUnadviseSink(self uintptr, dwCookie uintptr) {
+	comCall(self, 4, dwCookie)
 }
 
-func ThreadMgrGetFocus(self uintptr, docMgr unsafe.Pointer) uintptr {
-	return comCall(self, 7, uintptr(docMgr))
+func ThreadMgrGetFocus(self uintptr, ppdimFocus unsafe.Pointer) uintptr {
+	return comCall(self, 7, uintptr(ppdimFocus))
 }

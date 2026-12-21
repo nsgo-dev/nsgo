@@ -6,7 +6,7 @@ import (
 	"unsafe"
 )
 
-func MFEnumDeviceSources(attrs uintptr, devices unsafe.Pointer, count *uint32) uintptr {
-	r, _, _ := ProcMFEnumDeviceSources.Call(attrs, uintptr(devices), uintptr(unsafe.Pointer(count)))
+func MFEnumDeviceSources(pAttributes uintptr, pppSourceActivate unsafe.Pointer, pcSourceActivate *uint32) uintptr {
+	r, _, _ := ProcMFEnumDeviceSources.Call(pAttributes, uintptr(pppSourceActivate), uintptr(unsafe.Pointer(pcSourceActivate)))
 	return r
 }

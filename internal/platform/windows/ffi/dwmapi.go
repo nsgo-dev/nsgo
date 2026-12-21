@@ -11,9 +11,9 @@ import (
 //c0:c
 type dwmapiCalls interface {
 	//c0:fn procDwmExtendFrameIntoClientArea.Addr()
-	DwmExtendFrameIntoClientArea(hwnd uintptr, m unsafe.Pointer) uintptr
+	DwmExtendFrameIntoClientArea(hWnd uintptr, pMarInset unsafe.Pointer) uintptr
 	//c0:fn ProcDwmSetWindowAttribute.Addr()
-	DwmSetWindowAttribute(hwnd uintptr, dwmwaSystemBackdropType uintptr, backdrop unsafe.Pointer, a3 uintptr) uintptr
+	DwmSetWindowAttribute(hwnd uintptr, dwAttribute uintptr, pvAttribute unsafe.Pointer, cbAttribute uintptr) uintptr
 }
 
 // Leaves: the desktop window manager's reads and its wait for a composition send no message to a window.
@@ -23,7 +23,7 @@ type dwmapiTiming interface {
 	//c0:fn procDwmFlush.Addr()
 	DwmFlush() uintptr
 	//c0:fn procDwmGetCompositionTimingInfo.Addr()
-	DwmGetCompositionTimingInfo(a0 uintptr, info *byte) uintptr
+	DwmGetCompositionTimingInfo(hwnd uintptr, pTimingInfo *byte) uintptr
 	//c0:fn ProcDwmGetWindowAttribute.Addr()
-	DwmGetWindowAttribute(hwnd uintptr, dwmwaNCRenderingEnabled uintptr, enabled unsafe.Pointer, a3 uintptr) uintptr
+	DwmGetWindowAttribute(hwnd uintptr, dwAttribute uintptr, pvAttribute unsafe.Pointer, cbAttribute uintptr) uintptr
 }

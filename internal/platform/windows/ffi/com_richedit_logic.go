@@ -11,23 +11,23 @@ import (
 //c0:com
 type richeditLogicMethods interface {
 	//c0:slot 22
-	TS2TxDrawD2D(self uintptr, dc uintptr, bounds unsafe.Pointer, a2 uintptr, txtViewActive uintptr) uintptr
+	TS2TxDrawD2D(self uintptr, pRenderTarget uintptr, lprcBounds unsafe.Pointer, lprcUpdate uintptr, lViewId uintptr) uintptr
 	//c0:slot 9
-	TSOnTxInPlaceActivate(self uintptr, rc unsafe.Pointer)
+	TSOnTxInPlaceActivate(self uintptr, prcClient unsafe.Pointer)
 	//c0:slot 10
 	TSOnTxInPlaceDeactivate(self uintptr)
 	//c0:slot 19
-	TSOnTxPropertyBitsChange(self uintptr, mask uintptr, bits uintptr)
+	TSOnTxPropertyBitsChange(self uintptr, dwMask uintptr, dwBits uintptr)
 	//c0:slot 7
-	TSOnTxSetCursor(self uintptr, dvAspectContent uintptr, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, rc unsafe.Pointer, px uintptr, py uintptr) uintptr
+	TSOnTxSetCursor(self uintptr, dwDrawAspect uintptr, lindex uintptr, pvAspect uintptr, ptd uintptr, hdcDraw uintptr, hicTargetDev uintptr, lprcClient unsafe.Pointer, x uintptr, y uintptr) uintptr
 	//c0:slot 11
 	TSOnTxUIActivate(self uintptr)
 	//c0:slot 12
 	TSOnTxUIDeactivate(self uintptr)
 	//c0:slot 13
-	TSTxGetText(self uintptr, bstr **uint16) uintptr
+	TSTxGetText(self uintptr, pbstrText **uint16) uintptr
 	//c0:slot 6
-	TSTxGetVScroll(self uintptr, minV *int32, maxV *int32, posV *int32, pageV *int32, enabled *int32) uintptr
+	TSTxGetVScroll(self uintptr, plMin *int32, plMax *int32, plPos *int32, plPage *int32, pfEnabled *int32) uintptr
 	//c0:slot 3
-	TSTxSendMessage(self uintptr, msg uintptr, wParam uintptr, lParam uintptr, res *uintptr) uintptr
+	TSTxSendMessage(self uintptr, msg uintptr, wparam uintptr, lparam uintptr, plresult *uintptr) uintptr
 }

@@ -11,9 +11,9 @@ import (
 //c0:c
 type mfreadwriteCalls interface {
 	//c0:fn ProcMFCreateSourceReaderFromByteStream.Addr()
-	MFCreateSourceReaderFromByteStream(bytes uintptr, a1 uintptr, reader unsafe.Pointer) uintptr
+	MFCreateSourceReaderFromByteStream(pByteStream uintptr, pAttributes uintptr, ppSourceReader unsafe.Pointer) uintptr
 	//c0:fn ProcMFCreateSourceReaderFromURL.Addr()
-	MFCreateSourceReaderFromURL(url *uint16, attributes uintptr, reader unsafe.Pointer) uintptr
+	MFCreateSourceReaderFromURL(pwszURL *uint16, pAttributes uintptr, ppSourceReader unsafe.Pointer) uintptr
 	//c0:fn ProcMFCreateSourceReaderFromMediaSource.Addr()
-	MFCreateSourceReaderFromMediaSource(source uintptr, attributes uintptr, reader unsafe.Pointer) uintptr
+	MFCreateSourceReaderFromMediaSource(pMediaSource uintptr, pAttributes uintptr, ppSourceReader unsafe.Pointer) uintptr
 }

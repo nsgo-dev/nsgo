@@ -7,41 +7,41 @@ import (
 	"unsafe"
 )
 
-func DnsServiceConstructInstance(name *uint16, hostname *uint16, a2 uintptr, a3 uintptr, port uintptr, a5 uintptr, a6 uintptr, a7 uintptr, a8 **uint16, a9 **uint16) (uintptr, uintptr) {
-	r, _, err := ProcDnsServiceConstructInstance.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(hostname)), a2, a3, port, a5, a6, a7, uintptr(unsafe.Pointer(a8)), uintptr(unsafe.Pointer(a9)))
+func DnsServiceConstructInstance(pServiceName *uint16, pHostName *uint16, pIp4 uintptr, pIp6 uintptr, wPort uintptr, wPriority uintptr, wWeight uintptr, dwPropertiesCount uintptr, keys **uint16, values **uint16) (uintptr, uintptr) {
+	r, _, err := ProcDnsServiceConstructInstance.Call(uintptr(unsafe.Pointer(pServiceName)), uintptr(unsafe.Pointer(pHostName)), pIp4, pIp6, wPort, wPriority, wWeight, dwPropertiesCount, uintptr(unsafe.Pointer(keys)), uintptr(unsafe.Pointer(values)))
 	return r, uintptr(err.(syscall.Errno))
 }
 
-func DnsServiceDeRegister(request unsafe.Pointer, a1 uintptr) uintptr {
-	r, _, _ := ProcDnsServiceDeRegister.Call(uintptr(request), a1)
+func DnsServiceDeRegister(pRequest unsafe.Pointer, pCancel uintptr) uintptr {
+	r, _, _ := ProcDnsServiceDeRegister.Call(uintptr(pRequest), pCancel)
 	return r
 }
 
-func DnsServiceFreeInstance(instance unsafe.Pointer) {
-	ProcDnsServiceFreeInstance.Call(uintptr(instance))
+func DnsServiceFreeInstance(pInstance unsafe.Pointer) {
+	ProcDnsServiceFreeInstance.Call(uintptr(pInstance))
 }
 
-func DnsServiceRegister(request unsafe.Pointer, a1 uintptr) uintptr {
-	r, _, _ := ProcDnsServiceRegister.Call(uintptr(request), a1)
+func DnsServiceRegister(pRequest unsafe.Pointer, pCancel uintptr) uintptr {
+	r, _, _ := ProcDnsServiceRegister.Call(uintptr(pRequest), pCancel)
 	return r
 }
 
-func DnsServiceBrowse(request unsafe.Pointer, cancel unsafe.Pointer) uintptr {
-	r, _, _ := ProcDnsServiceBrowse.Call(uintptr(request), uintptr(cancel))
+func DnsServiceBrowse(pRequest unsafe.Pointer, pCancel unsafe.Pointer) uintptr {
+	r, _, _ := ProcDnsServiceBrowse.Call(uintptr(pRequest), uintptr(pCancel))
 	return r
 }
 
-func DnsServiceBrowseCancel(cancel unsafe.Pointer) uintptr {
-	r, _, _ := ProcDnsServiceBrowseCancel.Call(uintptr(cancel))
+func DnsServiceBrowseCancel(pCancelHandle unsafe.Pointer) uintptr {
+	r, _, _ := ProcDnsServiceBrowseCancel.Call(uintptr(pCancelHandle))
 	return r
 }
 
-func DnsServiceResolve(request unsafe.Pointer, cancel unsafe.Pointer) uintptr {
-	r, _, _ := ProcDnsServiceResolve.Call(uintptr(request), uintptr(cancel))
+func DnsServiceResolve(pRequest unsafe.Pointer, pCancel unsafe.Pointer) uintptr {
+	r, _, _ := ProcDnsServiceResolve.Call(uintptr(pRequest), uintptr(pCancel))
 	return r
 }
 
-func DnsServiceResolveCancel(cancel unsafe.Pointer) uintptr {
-	r, _, _ := ProcDnsServiceResolveCancel.Call(uintptr(cancel))
+func DnsServiceResolveCancel(pCancelHandle unsafe.Pointer) uintptr {
+	r, _, _ := ProcDnsServiceResolveCancel.Call(uintptr(pCancelHandle))
 	return r
 }

@@ -6,26 +6,26 @@ import (
 	"unsafe"
 )
 
-func CtxIASetVertexBuffersCanvas(self uintptr, a0 uintptr, a1 uintptr, nullBuffer *uintptr, stride *uint32, offset *uint32) {
-	comCall(self, 18, a0, a1, uintptr(unsafe.Pointer(nullBuffer)), uintptr(unsafe.Pointer(stride)), uintptr(unsafe.Pointer(offset)))
+func CtxIASetVertexBuffersCanvas(self uintptr, startSlot uintptr, numBuffers uintptr, ppVertexBuffers *uintptr, pStrides *uint32, pOffsets *uint32) {
+	comCall(self, 18, startSlot, numBuffers, uintptr(unsafe.Pointer(ppVertexBuffers)), uintptr(unsafe.Pointer(pStrides)), uintptr(unsafe.Pointer(pOffsets)))
 }
 
-func CtxOMSetBlendStateCanvas(self uintptr, blend uintptr, blendFactor *float32, a2 uintptr) {
-	comCall(self, 35, blend, uintptr(unsafe.Pointer(blendFactor)), a2)
+func CtxOMSetBlendStateCanvas(self uintptr, pBlendState uintptr, blendFactor *float32, sampleMask uintptr) {
+	comCall(self, 35, pBlendState, uintptr(unsafe.Pointer(blendFactor)), sampleMask)
 }
 
-func CtxRSSetStateCanvas(self uintptr, raster uintptr) {
-	comCall(self, 43, raster)
+func CtxRSSetStateCanvas(self uintptr, pRasterizerState uintptr) {
+	comCall(self, 43, pRasterizerState)
 }
 
-func D3DCreateBlendStateCanvas(self uintptr, bd unsafe.Pointer, blend unsafe.Pointer) uintptr {
-	return comCall(self, 20, uintptr(bd), uintptr(blend))
+func D3DCreateBlendStateCanvas(self uintptr, pBlendStateDesc unsafe.Pointer, ppBlendState unsafe.Pointer) uintptr {
+	return comCall(self, 20, uintptr(pBlendStateDesc), uintptr(ppBlendState))
 }
 
-func D3DCreateInputLayoutCanvas(self uintptr, elems unsafe.Pointer, a1 uintptr, vs *byte, a3 uintptr, layout unsafe.Pointer) uintptr {
-	return comCall(self, 11, uintptr(elems), a1, uintptr(unsafe.Pointer(vs)), a3, uintptr(layout))
+func D3DCreateInputLayoutCanvas(self uintptr, pInputElementDescs unsafe.Pointer, numElements uintptr, pShaderBytecodeWithInputSignature *byte, bytecodeLength uintptr, ppInputLayout unsafe.Pointer) uintptr {
+	return comCall(self, 11, uintptr(pInputElementDescs), numElements, uintptr(unsafe.Pointer(pShaderBytecodeWithInputSignature)), bytecodeLength, uintptr(ppInputLayout))
 }
 
-func D3DCreateRasterizerCanvas(self uintptr, rd unsafe.Pointer, raster unsafe.Pointer) uintptr {
-	return comCall(self, 22, uintptr(rd), uintptr(raster))
+func D3DCreateRasterizerCanvas(self uintptr, pRasterizerDesc unsafe.Pointer, ppRasterizerState unsafe.Pointer) uintptr {
+	return comCall(self, 22, uintptr(pRasterizerDesc), uintptr(ppRasterizerState))
 }

@@ -14,34 +14,34 @@ func PreviewSetFocus(self uintptr) {
 	comCall(self, 7)
 }
 
-func PreviewSetRect(self uintptr, area unsafe.Pointer) uintptr {
-	return comCall(self, 4, uintptr(area))
+func PreviewSetRect(self uintptr, prc unsafe.Pointer) uintptr {
+	return comCall(self, 4, uintptr(prc))
 }
 
-func PreviewSetWindow(self uintptr, hwnd uintptr, area unsafe.Pointer) uintptr {
-	return comCall(self, 3, hwnd, uintptr(area))
+func PreviewSetWindow(self uintptr, hwnd uintptr, prc unsafe.Pointer) uintptr {
+	return comCall(self, 3, hwnd, uintptr(prc))
 }
 
-func PreviewTranslate(self uintptr, m unsafe.Pointer) uintptr {
-	return comCall(self, 9, uintptr(m))
+func PreviewTranslate(self uintptr, pmsg unsafe.Pointer) uintptr {
+	return comCall(self, 9, uintptr(pmsg))
 }
 
 func PreviewUnload(self uintptr) uintptr {
 	return comCall(self, 6)
 }
 
-func ObjectWithSiteSetSite(self uintptr, site uintptr) uintptr {
-	return comCall(self, 3, site)
+func ObjectWithSiteSetSite(self uintptr, pUnkSite uintptr) uintptr {
+	return comCall(self, 3, pUnkSite)
 }
 
-func InitializeWithStream(self uintptr, stream uintptr, mode uintptr) uintptr {
-	return comCall(self, 3, stream, mode)
+func InitializeWithStream(self uintptr, pstream uintptr, grfMode uintptr) uintptr {
+	return comCall(self, 3, pstream, grfMode)
 }
 
-func InitializeWithItem(self uintptr, item uintptr, mode uintptr) uintptr {
-	return comCall(self, 3, item, mode)
+func InitializeWithItem(self uintptr, psi uintptr, grfMode uintptr) uintptr {
+	return comCall(self, 3, psi, grfMode)
 }
 
-func InitializeWithFile(self uintptr, path *uint16, mode uintptr) uintptr {
-	return comCall(self, 3, uintptr(unsafe.Pointer(path)), mode)
+func InitializeWithFile(self uintptr, pszFilePath *uint16, grfMode uintptr) uintptr {
+	return comCall(self, 3, uintptr(unsafe.Pointer(pszFilePath)), grfMode)
 }

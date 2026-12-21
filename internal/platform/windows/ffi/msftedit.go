@@ -11,7 +11,7 @@ import (
 //c0:c
 type msfteditCalls interface {
 	//c0:fn ProcCreateTextServices.Addr()
-	CreateTextServices(a0 uintptr, h unsafe.Pointer, unk unsafe.Pointer) uintptr
+	CreateTextServices(punkOuter uintptr, pITextHost unsafe.Pointer, ppUnk unsafe.Pointer) uintptr
 	//c0:fn ProcShutdownTextServices.Addr()
-	ShutdownTextServices(unk uintptr)
+	ShutdownTextServices(pTextServices uintptr)
 }

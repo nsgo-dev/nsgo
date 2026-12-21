@@ -6,8 +6,8 @@ import (
 	"unsafe"
 )
 
-func DwmExtendFrameIntoClientArea(hwnd uintptr, m unsafe.Pointer) uintptr {
-	r, _, _ := procDwmExtendFrameIntoClientArea.Call(hwnd, uintptr(m))
+func DwmExtendFrameIntoClientArea(hWnd uintptr, pMarInset unsafe.Pointer) uintptr {
+	r, _, _ := procDwmExtendFrameIntoClientArea.Call(hWnd, uintptr(pMarInset))
 	return r
 }
 
@@ -16,17 +16,17 @@ func DwmFlush() uintptr {
 	return r
 }
 
-func DwmGetCompositionTimingInfo(a0 uintptr, info *byte) uintptr {
-	r, _, _ := procDwmGetCompositionTimingInfo.Call(a0, uintptr(unsafe.Pointer(info)))
+func DwmGetCompositionTimingInfo(hwnd uintptr, pTimingInfo *byte) uintptr {
+	r, _, _ := procDwmGetCompositionTimingInfo.Call(hwnd, uintptr(unsafe.Pointer(pTimingInfo)))
 	return r
 }
 
-func DwmGetWindowAttribute(hwnd uintptr, dwmwaNCRenderingEnabled uintptr, enabled unsafe.Pointer, a3 uintptr) uintptr {
-	r, _, _ := ProcDwmGetWindowAttribute.Call(hwnd, dwmwaNCRenderingEnabled, uintptr(enabled), a3)
+func DwmGetWindowAttribute(hwnd uintptr, dwAttribute uintptr, pvAttribute unsafe.Pointer, cbAttribute uintptr) uintptr {
+	r, _, _ := ProcDwmGetWindowAttribute.Call(hwnd, dwAttribute, uintptr(pvAttribute), cbAttribute)
 	return r
 }
 
-func DwmSetWindowAttribute(hwnd uintptr, dwmwaSystemBackdropType uintptr, backdrop unsafe.Pointer, a3 uintptr) uintptr {
-	r, _, _ := ProcDwmSetWindowAttribute.Call(hwnd, dwmwaSystemBackdropType, uintptr(backdrop), a3)
+func DwmSetWindowAttribute(hwnd uintptr, dwAttribute uintptr, pvAttribute unsafe.Pointer, cbAttribute uintptr) uintptr {
+	r, _, _ := ProcDwmSetWindowAttribute.Call(hwnd, dwAttribute, uintptr(pvAttribute), cbAttribute)
 	return r
 }

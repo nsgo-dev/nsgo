@@ -6,10 +6,10 @@ import (
 	"unsafe"
 )
 
-func PropertyStoreGetValue(self uintptr, pkeyAppUserModelID unsafe.Pointer, value unsafe.Pointer) uintptr {
-	return comCall(self, 5, uintptr(pkeyAppUserModelID), uintptr(value))
+func PropertyStoreGetValue(self uintptr, key unsafe.Pointer, pv unsafe.Pointer) uintptr {
+	return comCall(self, 5, uintptr(key), uintptr(pv))
 }
 
-func ShellItemGetDisplayName(self uintptr, a0 uintptr, display **uint16) uintptr {
-	return comCall(self, 5, a0, uintptr(unsafe.Pointer(display)))
+func ShellItemGetDisplayName(self uintptr, sigdnName uintptr, ppszName **uint16) uintptr {
+	return comCall(self, 5, sigdnName, uintptr(unsafe.Pointer(ppszName)))
 }

@@ -6,12 +6,12 @@ import (
 	"unsafe"
 )
 
-func XAudio2Create(engine unsafe.Pointer, a1 uintptr, processor1 uintptr) uintptr {
-	r, _, _ := ProcXAudio2Create.Call(uintptr(engine), a1, processor1)
+func XAudio2Create(ppXAudio2 unsafe.Pointer, flags uintptr, xAudio2Processor uintptr) uintptr {
+	r, _, _ := ProcXAudio2Create.Call(uintptr(ppXAudio2), flags, xAudio2Processor)
 	return r
 }
 
-func XAudio2CreateWithVersionInfo(engine unsafe.Pointer, a1 uintptr, a2 uintptr, ntddiWin10 uintptr) uintptr {
-	r, _, _ := ProcXAudio2CreateWithVersionInfo.Call(uintptr(engine), a1, a2, ntddiWin10)
+func XAudio2CreateWithVersionInfo(ppXAudio2 unsafe.Pointer, flags uintptr, xAudio2Processor uintptr, ntddiVersion uintptr) uintptr {
+	r, _, _ := ProcXAudio2CreateWithVersionInfo.Call(uintptr(ppXAudio2), flags, xAudio2Processor, ntddiVersion)
 	return r
 }

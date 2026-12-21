@@ -6,10 +6,10 @@ import (
 	"unsafe"
 )
 
-func GetConnectivity(self uintptr, flags *uint32) uintptr {
-	return comCall(self, 13, uintptr(unsafe.Pointer(flags)))
+func GetConnectivity(self uintptr, pConnectivity *uint32) uintptr {
+	return comCall(self, 13, uintptr(unsafe.Pointer(pConnectivity)))
 }
 
-func GetCost(self uintptr, amount *uint32, a1 uintptr) uintptr {
-	return comCall(self, 3, uintptr(unsafe.Pointer(amount)), a1)
+func GetCost(self uintptr, pCost *uint32, pDestIPAddr uintptr) uintptr {
+	return comCall(self, 3, uintptr(unsafe.Pointer(pCost)), pDestIPAddr)
 }

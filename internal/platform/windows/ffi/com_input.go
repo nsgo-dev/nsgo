@@ -7,7 +7,7 @@ package ffi
 //c0:com noreenter
 type inputLayoutsetters interface {
 	//c0:slot 37
-	LayoutSetStrikethrough(self uintptr, a0 uintptr, textRange TextRange)
+	LayoutSetStrikethrough(self uintptr, hasStrikethrough uintptr, textRange TextRange)
 	//c0:slot 36
-	LayoutSetUnderline(self uintptr, a0 uintptr, textRange TextRange)
+	LayoutSetUnderline(self uintptr, hasUnderline uintptr, textRange TextRange)
 }

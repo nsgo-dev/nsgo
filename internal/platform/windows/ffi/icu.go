@@ -7,7 +7,7 @@ package ffi
 //c0:c
 type icuCalls interface {
 	//c0:fn ProcUcalGetTimeZoneIDForWindowsID.Addr()
-	UcalGetTimeZoneIDForWindowsID(in *uint16, a1 uintptr, regionPtr uintptr, out *uint16, a4 uintptr, status *int32) uintptr
+	UcalGetTimeZoneIDForWindowsID(winid *uint16, lenArg uintptr, region uintptr, id *uint16, idCapacity uintptr, status *int32) uintptr
 }
 
 // icuLeaves are leaves: ICU's break iterators compute on the text they
@@ -16,7 +16,7 @@ type icuCalls interface {
 //c0:c noreenter
 type icuLeaves interface {
 	//c0:fn ProcUbrkOpen.Addr()
-	UbrkOpen(kind int32, locale *byte, text *uint16, length int32, status *int32) uintptr
+	UbrkOpen(typ int32, locale *byte, text *uint16, textLength int32, status *int32) uintptr
 	//c0:fn ProcUbrkClose.Addr()
 	UbrkClose(bi uintptr)
 	//c0:fn ProcUbrkFirst.Addr()

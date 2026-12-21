@@ -11,21 +11,21 @@ import (
 //c0:com
 type tsfNativeMethods interface {
 	//c0:slot 6
-	CompositionEndComposition(self uintptr, ec uintptr) uintptr
+	CompositionEndComposition(self uintptr, ecWrite uintptr) uintptr
 	//c0:slot 3
-	CompositionGetRange(self uintptr, rng unsafe.Pointer) uintptr
+	CompositionGetRange(self uintptr, ppRange unsafe.Pointer) uintptr
 	//c0:slot 9
-	ContextGetActiveView(self uintptr, view unsafe.Pointer) uintptr
+	ContextGetActiveView(self uintptr, ppView unsafe.Pointer) uintptr
 	//c0:slot 3
-	ContextRequestEditSession(self uintptr, client uintptr, session unsafe.Pointer, tfESSyncReadWrite uintptr, hrSession *uintptr) uintptr
+	ContextRequestEditSession(self uintptr, tid uintptr, pes unsafe.Pointer, dwFlags uintptr, phrSession *uintptr) uintptr
 	//c0:slot 3
-	ContextStartComposition(self uintptr, ec uintptr, rng uintptr, sink unsafe.Pointer, composition unsafe.Pointer) uintptr
+	ContextStartComposition(self uintptr, ecWrite uintptr, pCompositionRange uintptr, pSink unsafe.Pointer, ppComposition unsafe.Pointer) uintptr
 	//c0:slot 4
-	ContextViewGetTextExt(self uintptr, ec uintptr, rng uintptr, r unsafe.Pointer, clipped *int32) uintptr
+	ContextViewGetTextExt(self uintptr, ec uintptr, pRange uintptr, prc unsafe.Pointer, pfClipped *int32) uintptr
 	//c0:slot 4
-	RangeSetText(self uintptr, ec uintptr, a1 uintptr, units *uint16, a3 uintptr) uintptr
+	RangeSetText(self uintptr, ec uintptr, dwFlags uintptr, pchText *uint16, cch uintptr) uintptr
 	//c0:slot 3
-	ThreadMgrActivate(self uintptr, client *uint32) uintptr
+	ThreadMgrActivate(self uintptr, ptid *uint32) uintptr
 	//c0:slot 4
 	ThreadMgrDeactivate(self uintptr)
 }

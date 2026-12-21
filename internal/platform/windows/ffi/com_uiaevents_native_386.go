@@ -6,28 +6,28 @@ import (
 	"unsafe"
 )
 
-func UIAAddNotificationEventHandler(self uintptr, root uintptr, treeScopeSubtree uintptr, a2 uintptr, handler unsafe.Pointer) uintptr {
-	return comCall(self, 68, root, treeScopeSubtree, a2, uintptr(handler))
+func UIAAddNotificationEventHandler(self uintptr, element uintptr, scope uintptr, cacheRequest uintptr, handler unsafe.Pointer) uintptr {
+	return comCall(self, 68, element, scope, cacheRequest, uintptr(handler))
 }
 
-func UIAAddPropertyChangedEventHandlerNativeArr(self uintptr, root uintptr, treeScopeSubtree uintptr, a2 uintptr, handler unsafe.Pointer, properties *int32, a5 uintptr) uintptr {
-	return comCall(self, 34, root, treeScopeSubtree, a2, uintptr(handler), uintptr(unsafe.Pointer(properties)), a5)
+func UIAAddPropertyChangedEventHandlerNativeArr(self uintptr, element uintptr, scope uintptr, cacheRequest uintptr, handler unsafe.Pointer, propertyArray *int32, propertyCount uintptr) uintptr {
+	return comCall(self, 34, element, scope, cacheRequest, uintptr(handler), uintptr(unsafe.Pointer(propertyArray)), propertyCount)
 }
 
-func UIACreateTrueCondition(self uintptr, condition unsafe.Pointer) uintptr {
-	return comCall(self, 21, uintptr(condition))
+func UIACreateTrueCondition(self uintptr, newCondition unsafe.Pointer) uintptr {
+	return comCall(self, 21, uintptr(newCondition))
 }
 
-func UIAElementFindAll(self uintptr, treeScopeDescendants uintptr, condition uintptr, all unsafe.Pointer) uintptr {
-	return comCall(self, 6, treeScopeDescendants, condition, uintptr(all))
+func UIAElementFindAll(self uintptr, scope uintptr, condition uintptr, found unsafe.Pointer) uintptr {
+	return comCall(self, 6, scope, condition, uintptr(found))
 }
 
-func UIAElementFromHandle(self uintptr, hwnd uintptr, root unsafe.Pointer) uintptr {
-	return comCall(self, 6, hwnd, uintptr(root))
+func UIAElementFromHandle(self uintptr, hwnd uintptr, element unsafe.Pointer) uintptr {
+	return comCall(self, 6, hwnd, uintptr(element))
 }
 
-func UIAGetRootElement(self uintptr, target unsafe.Pointer) uintptr {
-	return comCall(self, 5, uintptr(target))
+func UIAGetRootElement(self uintptr, root unsafe.Pointer) uintptr {
+	return comCall(self, 5, uintptr(root))
 }
 
 func UIARemoveAllEventHandlers(self uintptr) {

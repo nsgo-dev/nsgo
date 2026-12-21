@@ -11,23 +11,23 @@ import (
 //c0:com
 type wicMethods interface {
 	//c0:slot 4
-	WICCreateDecoderFromStream(self uintptr, stream uintptr, a1 uintptr, a2 uintptr, decoder unsafe.Pointer) uintptr
+	WICCreateDecoderFromStream(self uintptr, pIStream uintptr, pguidVendor uintptr, metadataOptions uintptr, ppIDecoder unsafe.Pointer) uintptr
 	//c0:slot 11
-	WICCreateScaler(self uintptr, scaler unsafe.Pointer) uintptr
+	WICCreateScaler(self uintptr, ppIBitmapScaler unsafe.Pointer) uintptr
 	//c0:slot 14
-	WICCreateStream(self uintptr, stream unsafe.Pointer) uintptr
+	WICCreateStream(self uintptr, ppIWICStream unsafe.Pointer) uintptr
 	//c0:slot 13
-	WICDecoderFrame(self uintptr, index uintptr, frame unsafe.Pointer) uintptr
+	WICDecoderFrame(self uintptr, index uintptr, ppIBitmapFrame unsafe.Pointer) uintptr
 	//c0:slot 12
-	WICDecoderGetFrameCount(self uintptr, count *uint32) uintptr
+	WICDecoderGetFrameCount(self uintptr, pCount *uint32) uintptr
 	//c0:slot 3
-	WICFactoryCreateDecoderFromFilename(self uintptr, pathUTF16 *uint16, a1 uintptr, genericRead uintptr, wicDecodeMetadataCacheOnDemand uintptr, decoder unsafe.Pointer) uintptr
+	WICFactoryCreateDecoderFromFilename(self uintptr, wzFilename *uint16, pguidVendor uintptr, dwDesiredAccess uintptr, metadataOptions uintptr, ppIDecoder unsafe.Pointer) uintptr
 	//c0:slot 8
-	WICScalerInitialize(self uintptr, source uintptr, outW uintptr, outH uintptr, interpolationFant uintptr) uintptr
+	WICScalerInitialize(self uintptr, pISource uintptr, uiWidth uintptr, uiHeight uintptr, mode uintptr) uintptr
 	//c0:slot 7
-	WICSourceCopyPixels(self uintptr, a0 uintptr, a1 uintptr, a2 uintptr, mem unsafe.Pointer) uintptr
+	WICSourceCopyPixels(self uintptr, prc uintptr, cbStride uintptr, cbBufferSize uintptr, pbBuffer unsafe.Pointer) uintptr
 	//c0:slot 3
-	WICSourceSize(self uintptr, width *uint32, height *uint32) uintptr
+	WICSourceSize(self uintptr, puiWidth *uint32, puiHeight *uint32) uintptr
 	//c0:slot 16
-	WICStreamFromMemory(self uintptr, mem uintptr, n uintptr) uintptr
+	WICStreamFromMemory(self uintptr, pbBuffer uintptr, cbBufferSize uintptr) uintptr
 }

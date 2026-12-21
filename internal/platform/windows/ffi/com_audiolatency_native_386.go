@@ -6,22 +6,22 @@ import (
 	"unsafe"
 )
 
-func ACGetDevicePeriod(self uintptr, period *int64, minimum *int64) {
-	comCall(self, 9, uintptr(unsafe.Pointer(period)), uintptr(unsafe.Pointer(minimum)))
+func ACGetDevicePeriod(self uintptr, phnsDefaultDevicePeriod *int64, phnsMinimumDevicePeriod *int64) {
+	comCall(self, 9, uintptr(unsafe.Pointer(phnsDefaultDevicePeriod)), uintptr(unsafe.Pointer(phnsMinimumDevicePeriod)))
 }
 
-func ACGetMixFormat(self uintptr, format *unsafe.Pointer) uintptr {
-	return comCall(self, 8, uintptr(unsafe.Pointer(format)))
+func ACGetMixFormat(self uintptr, ppDeviceFormat *unsafe.Pointer) uintptr {
+	return comCall(self, 8, uintptr(unsafe.Pointer(ppDeviceFormat)))
 }
 
-func CCGetBuffer(self uintptr, data *unsafe.Pointer, frames *uint32, flags *uint32, position *uint64, qpc *uint64) uintptr {
-	return comCall(self, 3, uintptr(unsafe.Pointer(data)), uintptr(unsafe.Pointer(frames)), uintptr(unsafe.Pointer(flags)), uintptr(unsafe.Pointer(position)), uintptr(unsafe.Pointer(qpc)))
+func CCGetBuffer(self uintptr, ppData *unsafe.Pointer, pNumFramesToRead *uint32, pdwFlags *uint32, pu64DevicePosition *uint64, pu64QPCPosition *uint64) uintptr {
+	return comCall(self, 3, uintptr(unsafe.Pointer(ppData)), uintptr(unsafe.Pointer(pNumFramesToRead)), uintptr(unsafe.Pointer(pdwFlags)), uintptr(unsafe.Pointer(pu64DevicePosition)), uintptr(unsafe.Pointer(pu64QPCPosition)))
 }
 
-func CCGetNextPacketSize(self uintptr, size *uint32) uintptr {
-	return comCall(self, 5, uintptr(unsafe.Pointer(size)))
+func CCGetNextPacketSize(self uintptr, pNumFramesInNextPacket *uint32) uintptr {
+	return comCall(self, 5, uintptr(unsafe.Pointer(pNumFramesInNextPacket)))
 }
 
-func CCReleaseBuffer(self uintptr, frames uintptr) {
-	comCall(self, 4, frames)
+func CCReleaseBuffer(self uintptr, numFramesRead uintptr) {
+	comCall(self, 4, numFramesRead)
 }

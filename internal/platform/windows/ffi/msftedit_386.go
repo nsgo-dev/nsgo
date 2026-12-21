@@ -6,11 +6,11 @@ import (
 	"unsafe"
 )
 
-func CreateTextServices(a0 uintptr, h unsafe.Pointer, unk unsafe.Pointer) uintptr {
-	r, _, _ := ProcCreateTextServices.Call(a0, uintptr(h), uintptr(unk))
+func CreateTextServices(punkOuter uintptr, pITextHost unsafe.Pointer, ppUnk unsafe.Pointer) uintptr {
+	r, _, _ := ProcCreateTextServices.Call(punkOuter, uintptr(pITextHost), uintptr(ppUnk))
 	return r
 }
 
-func ShutdownTextServices(unk uintptr) {
-	ProcShutdownTextServices.Call(unk)
+func ShutdownTextServices(pTextServices uintptr) {
+	ProcShutdownTextServices.Call(pTextServices)
 }

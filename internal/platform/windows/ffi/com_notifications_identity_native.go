@@ -11,15 +11,15 @@ import (
 //c0:com
 type notificationsIdentityNativeMethods interface {
 	//c0:slot 9
-	Toast2GetGroup(self uintptr, group *uintptr) uintptr
+	Toast2GetGroup(self uintptr, value *uintptr) uintptr
 	//c0:slot 7
-	Toast2GetTag(self uintptr, tag *uintptr) uintptr
+	Toast2GetTag(self uintptr, value *uintptr) uintptr
 	//c0:slot 6
-	ToastGetContent(self uintptr, doc unsafe.Pointer) uintptr
+	ToastGetContent(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 7
-	ToastHistory2GetHistoryID(self uintptr, aumid uintptr, list unsafe.Pointer) uintptr
+	ToastHistory2GetHistoryID(self uintptr, applicationId uintptr, result unsafe.Pointer) uintptr
 	//c0:slot 12
-	ToastHistoryClearID(self uintptr, aumid uintptr)
+	ToastHistoryClearID(self uintptr, applicationId uintptr)
 	//c0:slot 6
-	XmlSerializerGetXml(self uintptr, raw *uintptr) uintptr
+	XmlSerializerGetXml(self uintptr, outerXml *uintptr) uintptr
 }

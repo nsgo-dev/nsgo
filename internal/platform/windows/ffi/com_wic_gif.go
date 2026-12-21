@@ -11,11 +11,11 @@ import (
 //c0:com
 type wicGifMethods interface {
 	//c0:slot 12
-	WICDecoderFrameCount(self uintptr, frames *uint32) uintptr
+	WICDecoderFrameCount(self uintptr, pCount *uint32) uintptr
 	//c0:slot 8
-	WICDecoderMetadata(self uintptr, metadata unsafe.Pointer) uintptr
+	WICDecoderMetadata(self uintptr, ppIMetadataQueryReader unsafe.Pointer) uintptr
 	//c0:slot 8
-	WICFrameMetadata(self uintptr, metadata unsafe.Pointer) uintptr
+	WICFrameMetadata(self uintptr, ppIMetadataQueryReader unsafe.Pointer) uintptr
 	//c0:slot 5
-	WICMetadataByName(self uintptr, a0 *uint16, value unsafe.Pointer) uintptr
+	WICMetadataByName(self uintptr, wzName *uint16, pvarValue unsafe.Pointer) uintptr
 }

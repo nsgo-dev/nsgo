@@ -11,35 +11,35 @@ func UiaClientsAreListening() uintptr {
 	return r
 }
 
-func UiaDisconnectProvider(simple unsafe.Pointer) {
-	ProcUiaDisconnectProvider.Call(uintptr(simple))
+func UiaDisconnectProvider(pProvider unsafe.Pointer) {
+	ProcUiaDisconnectProvider.Call(uintptr(pProvider))
 }
 
-func UiaHostProviderFromHwnd(hwnd uintptr, out *uintptr) uintptr {
-	r, _, _ := procUiaHostProviderFromHwnd.Call(hwnd, uintptr(unsafe.Pointer(out)))
+func UiaHostProviderFromHwnd(hwnd uintptr, ppProvider *uintptr) uintptr {
+	r, _, _ := procUiaHostProviderFromHwnd.Call(hwnd, uintptr(unsafe.Pointer(ppProvider)))
 	return r
 }
 
-func UiaRaiseAutomationEvent(simple unsafe.Pointer, eventFocusChanged uintptr) {
-	procUiaRaiseAutomationEvent.Call(uintptr(simple), eventFocusChanged)
+func UiaRaiseAutomationEvent(pProvider unsafe.Pointer, id uintptr) {
+	procUiaRaiseAutomationEvent.Call(uintptr(pProvider), id)
 }
 
 // UiaRaiseAutomationPropertyChangedEvent pushes the VARIANTs was and now
 // point to, four words each, as 386 passes them by value.
-func UiaRaiseAutomationPropertyChangedEvent(provider uintptr, property int32, was unsafe.Pointer, now unsafe.Pointer) {
-	a, b := (*[4]uintptr)(was), (*[4]uintptr)(now)
-	procUiaRaiseAutomationPropertyChangedEvent.Call(provider, uintptr(property), a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3])
+func UiaRaiseAutomationPropertyChangedEvent(pProvider uintptr, id int32, oldValue unsafe.Pointer, newValue unsafe.Pointer) {
+	a, b := (*[4]uintptr)(oldValue), (*[4]uintptr)(newValue)
+	procUiaRaiseAutomationPropertyChangedEvent.Call(pProvider, uintptr(id), a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3])
 }
 
-func UiaRaiseNotificationEvent(simple unsafe.Pointer, kindItemCompleted uintptr, processingAll uintptr, msg uintptr, activity uintptr) {
-	ProcUiaRaiseNotificationEvent.Call(uintptr(simple), kindItemCompleted, processingAll, msg, activity)
+func UiaRaiseNotificationEvent(provider unsafe.Pointer, notificationKind uintptr, notificationProcessing uintptr, displayString uintptr, activityId uintptr) {
+	ProcUiaRaiseNotificationEvent.Call(uintptr(provider), notificationKind, notificationProcessing, displayString, activityId)
 }
 
-func UiaRaiseStructureChangedEvent(simple unsafe.Pointer, structureInvalidated uintptr, id *int32, a3 uintptr) {
-	procUiaRaiseStructureChangedEvent.Call(uintptr(simple), structureInvalidated, uintptr(unsafe.Pointer(id)), a3)
+func UiaRaiseStructureChangedEvent(pProvider unsafe.Pointer, structureChangeType uintptr, pRuntimeId *int32, cRuntimeIdLen uintptr) {
+	procUiaRaiseStructureChangedEvent.Call(uintptr(pProvider), structureChangeType, uintptr(unsafe.Pointer(pRuntimeId)), cRuntimeIdLen)
 }
 
-func UiaReturnRawElementProvider(hwnd uintptr, wParam uintptr, lParam uintptr, simple unsafe.Pointer) uintptr {
-	r, _, _ := ProcUiaReturnRawElementProvider.Call(hwnd, wParam, lParam, uintptr(simple))
+func UiaReturnRawElementProvider(hwnd uintptr, wParam uintptr, lParam uintptr, el unsafe.Pointer) uintptr {
+	r, _, _ := ProcUiaReturnRawElementProvider.Call(hwnd, wParam, lParam, uintptr(el))
 	return r
 }

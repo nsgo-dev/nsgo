@@ -11,77 +11,77 @@ import (
 //c0:com
 type notificationsMethods interface {
 	//c0:slot 6
-	MapLookup(self uintptr, k uintptr, v unsafe.Pointer) uintptr
+	MapLookup(self uintptr, key uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 19
-	PropertyValueGetString(self uintptr, h *uintptr) uintptr
+	PropertyValueGetString(self uintptr, value *uintptr) uintptr
 	//c0:slot 9
-	ScheduledToast2GetGroup(self uintptr, group *uintptr) uintptr
+	ScheduledToast2GetGroup(self uintptr, value *uintptr) uintptr
 	//c0:slot 7
-	ScheduledToast2GetTag(self uintptr, tag *uintptr) uintptr
+	ScheduledToast2GetTag(self uintptr, value *uintptr) uintptr
 	//c0:slot 3
 	TaskbarHrInit(self uintptr) uintptr
 	//c0:slot 18
-	TaskbarSetOverlayIcon(self uintptr, hwnd uintptr, icon uintptr, desc *uint16)
+	TaskbarSetOverlayIcon(self uintptr, hwnd uintptr, hIcon uintptr, pszDescription *uint16)
 	//c0:slot 10
-	TaskbarSetProgressState(self uintptr, hwnd uintptr, state uintptr)
+	TaskbarSetProgressState(self uintptr, hwnd uintptr, tbpFlags uintptr)
 	//c0:slot 8
-	Toast2PutGroup(self uintptr, group uintptr) uintptr
+	Toast2PutGroup(self uintptr, value uintptr) uintptr
 	//c0:slot 10
-	Toast2PutSuppressPopup(self uintptr, a0 uintptr) uintptr
+	Toast2PutSuppressPopup(self uintptr, value uintptr) uintptr
 	//c0:slot 6
-	Toast2PutTag(self uintptr, tag uintptr) uintptr
+	Toast2PutTag(self uintptr, value uintptr) uintptr
 	//c0:slot 7
-	Toast3PutNotificationMirroring(self uintptr, notificationMirroringDisabled uintptr)
+	Toast3PutNotificationMirroring(self uintptr, value uintptr)
 	//c0:slot 11
-	ToastAddActivated(self uintptr, pressed uintptr, activatedTok unsafe.Pointer) uintptr
+	ToastAddActivated(self uintptr, handler uintptr, token unsafe.Pointer) uintptr
 	//c0:slot 9
-	ToastAddDismissed(self uintptr, dismissed uintptr, dismissedTok unsafe.Pointer) uintptr
+	ToastAddDismissed(self uintptr, handler uintptr, token unsafe.Pointer) uintptr
 	//c0:slot 13
-	ToastAddFailed(self uintptr, failedHandler uintptr, failedTok unsafe.Pointer) uintptr
+	ToastAddFailed(self uintptr, handler uintptr, token unsafe.Pointer) uintptr
 	//c0:slot 6
-	ToastArgs2UserInput(self uintptr, set unsafe.Pointer) uintptr
+	ToastArgs2UserInput(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 6
-	ToastArgsArguments(self uintptr, h *uintptr) uintptr
+	ToastArgsArguments(self uintptr, value *uintptr) uintptr
 	//c0:slot 6
-	ToastFactoryCreate(self uintptr, doc uintptr, toast unsafe.Pointer) uintptr
+	ToastFactoryCreate(self uintptr, content uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 6
 	ToastHistoryRemoveGroup(self uintptr, group uintptr)
 	//c0:slot 7
-	ToastHistoryRemoveGroupID(self uintptr, group uintptr, aumid uintptr)
+	ToastHistoryRemoveGroupID(self uintptr, group uintptr, applicationId uintptr)
 	//c0:slot 9
 	ToastHistoryRemoveGroupedTag(self uintptr, tag uintptr, group uintptr)
 	//c0:slot 8
-	ToastHistoryRemoveGroupedTagID(self uintptr, tag uintptr, group uintptr, aumid uintptr)
+	ToastHistoryRemoveGroupedTagID(self uintptr, tag uintptr, group uintptr, applicationId uintptr)
 	//c0:slot 9
-	ToastNotifierAddToSchedule(self uintptr, toast uintptr) uintptr
+	ToastNotifierAddToSchedule(self uintptr, scheduledToast uintptr) uintptr
 	//c0:slot 11
-	ToastNotifierGetScheduled(self uintptr, list unsafe.Pointer) uintptr
+	ToastNotifierGetScheduled(self uintptr, result unsafe.Pointer) uintptr
 	//c0:slot 7
-	ToastNotifierHide(self uintptr, toast uintptr)
+	ToastNotifierHide(self uintptr, notification uintptr)
 	//c0:slot 10
-	ToastNotifierRemoveFromSchedule(self uintptr, toast uintptr)
+	ToastNotifierRemoveFromSchedule(self uintptr, scheduledToast uintptr)
 	//c0:slot 8
-	ToastNotifierSetting(self uintptr, initialSetting *int32) uintptr
+	ToastNotifierSetting(self uintptr, value *int32) uintptr
 	//c0:slot 6
-	ToastNotifierShow(self uintptr, toast uintptr) uintptr
+	ToastNotifierShow(self uintptr, notification uintptr) uintptr
 	//c0:slot 12
-	ToastRemoveActivated(self uintptr, value uint64)
+	ToastRemoveActivated(self uintptr, token uint64)
 	//c0:slot 10
-	ToastRemoveDismissed(self uintptr, value uint64)
+	ToastRemoveDismissed(self uintptr, token uint64)
 	//c0:slot 14
-	ToastRemoveFailed(self uintptr, value uint64)
+	ToastRemoveFailed(self uintptr, token uint64)
 	//c0:slot 6
-	ToastStatics2History(self uintptr, history unsafe.Pointer) uintptr
+	ToastStatics2History(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 6
-	ToastStaticsCreateNotifier(self uintptr, notifier unsafe.Pointer) uintptr
+	ToastStaticsCreateNotifier(self uintptr, result unsafe.Pointer) uintptr
 	//c0:slot 7
-	ToastStaticsCreateNotifierWithID(self uintptr, idStr uintptr, notifier unsafe.Pointer) uintptr
+	ToastStaticsCreateNotifierWithID(self uintptr, applicationId uintptr, result unsafe.Pointer) uintptr
 	//c0:slot 6
-	VectorViewGetAt(self uintptr, i uintptr, toast unsafe.Pointer) uintptr
+	VectorViewGetAt(self uintptr, userIndex uintptr, user unsafe.Pointer) uintptr
 	//c0:slot 7
 	VectorViewSize(self uintptr, size *uint32) uintptr
 	//c0:slot 6
-	XmlDocumentIOLoadXML(self uintptr, content uintptr) uintptr
+	XmlDocumentIOLoadXML(self uintptr, xml uintptr) uintptr
 }
 
 // These take 64-bit values, a word each on amd64 and arm64; they reenter as the shell's do.
@@ -89,7 +89,7 @@ type notificationsMethods interface {
 //c0:com
 type notificationValues interface {
 	//c0:slot 9
-	TaskbarSetProgressValue(self uintptr, hwnd uintptr, completed uint64, total uint64) uintptr
+	TaskbarSetProgressValue(self uintptr, hwnd uintptr, ullCompleted uint64, ullTotal uint64) uintptr
 	//c0:slot 6
-	ScheduledToastFactoryCreate(self uintptr, content uintptr, deliveryTime int64, toast unsafe.Pointer) uintptr
+	ScheduledToastFactoryCreate(self uintptr, content uintptr, deliveryTime int64, value unsafe.Pointer) uintptr
 }

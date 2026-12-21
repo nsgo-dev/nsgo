@@ -6,36 +6,36 @@ import (
 	"unsafe"
 )
 
-func CompositionEndComposition(self uintptr, ec uintptr) uintptr {
-	return comCall(self, 6, ec)
+func CompositionEndComposition(self uintptr, ecWrite uintptr) uintptr {
+	return comCall(self, 6, ecWrite)
 }
 
-func CompositionGetRange(self uintptr, rng unsafe.Pointer) uintptr {
-	return comCall(self, 3, uintptr(rng))
+func CompositionGetRange(self uintptr, ppRange unsafe.Pointer) uintptr {
+	return comCall(self, 3, uintptr(ppRange))
 }
 
-func ContextGetActiveView(self uintptr, view unsafe.Pointer) uintptr {
-	return comCall(self, 9, uintptr(view))
+func ContextGetActiveView(self uintptr, ppView unsafe.Pointer) uintptr {
+	return comCall(self, 9, uintptr(ppView))
 }
 
-func ContextRequestEditSession(self uintptr, client uintptr, session unsafe.Pointer, tfESSyncReadWrite uintptr, hrSession *uintptr) uintptr {
-	return comCall(self, 3, client, uintptr(session), tfESSyncReadWrite, uintptr(unsafe.Pointer(hrSession)))
+func ContextRequestEditSession(self uintptr, tid uintptr, pes unsafe.Pointer, dwFlags uintptr, phrSession *uintptr) uintptr {
+	return comCall(self, 3, tid, uintptr(pes), dwFlags, uintptr(unsafe.Pointer(phrSession)))
 }
 
-func ContextStartComposition(self uintptr, ec uintptr, rng uintptr, sink unsafe.Pointer, composition unsafe.Pointer) uintptr {
-	return comCall(self, 3, ec, rng, uintptr(sink), uintptr(composition))
+func ContextStartComposition(self uintptr, ecWrite uintptr, pCompositionRange uintptr, pSink unsafe.Pointer, ppComposition unsafe.Pointer) uintptr {
+	return comCall(self, 3, ecWrite, pCompositionRange, uintptr(pSink), uintptr(ppComposition))
 }
 
-func ContextViewGetTextExt(self uintptr, ec uintptr, rng uintptr, r unsafe.Pointer, clipped *int32) uintptr {
-	return comCall(self, 4, ec, rng, uintptr(r), uintptr(unsafe.Pointer(clipped)))
+func ContextViewGetTextExt(self uintptr, ec uintptr, pRange uintptr, prc unsafe.Pointer, pfClipped *int32) uintptr {
+	return comCall(self, 4, ec, pRange, uintptr(prc), uintptr(unsafe.Pointer(pfClipped)))
 }
 
-func RangeSetText(self uintptr, ec uintptr, a1 uintptr, units *uint16, a3 uintptr) uintptr {
-	return comCall(self, 4, ec, a1, uintptr(unsafe.Pointer(units)), a3)
+func RangeSetText(self uintptr, ec uintptr, dwFlags uintptr, pchText *uint16, cch uintptr) uintptr {
+	return comCall(self, 4, ec, dwFlags, uintptr(unsafe.Pointer(pchText)), cch)
 }
 
-func ThreadMgrActivate(self uintptr, client *uint32) uintptr {
-	return comCall(self, 3, uintptr(unsafe.Pointer(client)))
+func ThreadMgrActivate(self uintptr, ptid *uint32) uintptr {
+	return comCall(self, 3, uintptr(unsafe.Pointer(ptid)))
 }
 
 func ThreadMgrDeactivate(self uintptr) {

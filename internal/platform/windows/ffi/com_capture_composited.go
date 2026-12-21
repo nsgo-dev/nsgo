@@ -13,31 +13,31 @@ type captureCompositedMethods interface {
 	//c0:slot 6
 	CaptureClose(self uintptr)
 	//c0:slot 47
-	CaptureCopyResource(self uintptr, readable uintptr, texture uintptr)
+	CaptureCopyResource(self uintptr, pDstResource uintptr, pSrcResource uintptr)
 	//c0:slot 3
-	CaptureCreateForWindow(self uintptr, hwnd uintptr, iidCaptureItem unsafe.Pointer, item unsafe.Pointer) uintptr
+	CaptureCreateForWindow(self uintptr, window uintptr, riid unsafe.Pointer, result unsafe.Pointer) uintptr
 	//c0:slot 6
-	CaptureCreateFreeThread(self uintptr, winrt uintptr, dxgiFormatBGRA uintptr, a2 uintptr, extent uintptr, pool unsafe.Pointer) uintptr
+	CaptureCreateFreeThread(self uintptr, device uintptr, pixelFormat uintptr, numberOfBuffers uintptr, size uintptr, result unsafe.Pointer) uintptr
 	//c0:slot 10
-	CaptureCreateSession(self uintptr, item uintptr, session unsafe.Pointer) uintptr
+	CaptureCreateSession(self uintptr, item uintptr, result unsafe.Pointer) uintptr
 	//c0:slot 8
-	CaptureGetContentSize(self uintptr, size unsafe.Pointer) uintptr
+	CaptureGetContentSize(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 3
-	CaptureGetInterface(self uintptr, iidCaptureTexture unsafe.Pointer, texture unsafe.Pointer) uintptr
+	CaptureGetInterface(self uintptr, iid unsafe.Pointer, p unsafe.Pointer) uintptr
 	//c0:slot 6
-	CaptureGetSurface(self uintptr, surface unsafe.Pointer) uintptr
+	CaptureGetSurface(self uintptr, lplpSurface unsafe.Pointer) uintptr
 	//c0:slot 7
-	CaptureItemSize(self uintptr, size unsafe.Pointer) uintptr
+	CaptureItemSize(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 14
-	CaptureMap(self uintptr, readable uintptr, a1 uintptr, mapRead uintptr, a3 uintptr, mapped unsafe.Pointer) uintptr
+	CaptureMap(self uintptr, pResource uintptr, subresource uintptr, mapType uintptr, mapFlags uintptr, pMappedResource unsafe.Pointer) uintptr
 	//c0:slot 7
-	CaptureNextFrame(self uintptr, frame unsafe.Pointer) uintptr
+	CaptureNextFrame(self uintptr, result unsafe.Pointer) uintptr
 	//c0:slot 7
-	CaptureSetCursor(self uintptr, a0 uintptr)
+	CaptureSetCursor(self uintptr, value uintptr)
 	//c0:slot 6
 	CaptureStart(self uintptr) uintptr
 	//c0:slot 10
-	CaptureTextureDesc(self uintptr, desc unsafe.Pointer)
+	CaptureTextureDesc(self uintptr, pDesc unsafe.Pointer)
 	//c0:slot 15
-	CaptureUnmap(self uintptr, readable uintptr, a1 uintptr)
+	CaptureUnmap(self uintptr, pResource uintptr, subresource uintptr)
 }

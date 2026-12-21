@@ -11,11 +11,11 @@ import (
 //c0:c
 type winhttpCalls interface {
 	//c0:fn procWinHttpCloseHandle.Addr()
-	WinHttpCloseHandle(conn uintptr)
+	WinHttpCloseHandle(hInternet uintptr)
 	//c0:fn procWinHttpSetOption.Addr()
-	WinHttpSetOption(h uintptr, winHTTPOptDecompression uintptr, all *uint32, a3 uintptr)
+	WinHttpSetOption(hInternet uintptr, dwOption uintptr, lpBuffer *uint32, dwBufferLength uintptr)
 	//c0:fn procWinHttpSetTimeouts.Addr()
-	WinHttpSetTimeouts(h uintptr, resolveTimeoutMS uintptr, connectMS uintptr, readMS uintptr, readMS2 uintptr)
+	WinHttpSetTimeouts(hInternet uintptr, nResolveTimeout uintptr, nConnectTimeout uintptr, nSendTimeout uintptr, nReceiveTimeout uintptr)
 }
 
 // The functions of winhttp.dll reenter: they may run Go on the calling goroutine, or no one has shown they cannot. Their last error is returned after their result.
@@ -23,17 +23,17 @@ type winhttpCalls interface {
 //c0:c errno
 type winhttpCallsErrno interface {
 	//c0:fn procWinHttpConnect.Addr()
-	WinHttpConnect(s uintptr, a1 *uint16, port uintptr, a3 uintptr) uintptr
+	WinHttpConnect(hSession uintptr, pswzServerName *uint16, nServerPort uintptr, dwReserved uintptr) uintptr
 	//c0:fn procWinHttpOpen.Addr()
-	WinHttpOpen(a0 *uint16, winHTTPAutomaticProxy uintptr, a2 uintptr, a3 uintptr, a4 uintptr) uintptr
+	WinHttpOpen(pszAgentW *uint16, dwAccessType uintptr, pszProxyW uintptr, pszProxyBypassW uintptr, dwFlags uintptr) uintptr
 	//c0:fn procWinHttpOpenRequest.Addr()
-	WinHttpOpenRequest(conn uintptr, a1 *uint16, a2 *uint16, a3 uintptr, a4 uintptr, a5 uintptr, flags uintptr) uintptr
+	WinHttpOpenRequest(hConnect uintptr, pwszVerb *uint16, pwszObjectName *uint16, pwszVersion uintptr, pwszReferrer uintptr, ppwszAcceptTypes uintptr, dwFlags uintptr) uintptr
 	//c0:fn procWinHttpQueryHeaders.Addr()
-	WinHttpQueryHeaders(req uintptr, winHTTPRawHeaders uintptr, a2 uintptr, buf unsafe.Pointer, size *uint32, a5 uintptr) uintptr
+	WinHttpQueryHeaders(hRequest uintptr, dwInfoLevel uintptr, pwszName uintptr, lpBuffer unsafe.Pointer, lpdwBufferLength *uint32, lpdwIndex uintptr) uintptr
 	//c0:fn procWinHttpReadData.Addr()
-	WinHttpReadData(h uintptr, p *byte, a2 uintptr, n *uint32) uintptr
+	WinHttpReadData(hRequest uintptr, lpBuffer *byte, dwNumberOfBytesToRead uintptr, lpdwNumberOfBytesRead *uint32) uintptr
 	//c0:fn procWinHttpReceiveResponse.Addr()
-	WinHttpReceiveResponse(req uintptr, a1 uintptr) uintptr
+	WinHttpReceiveResponse(hRequest uintptr, lpReserved uintptr) uintptr
 	//c0:fn procWinHttpSendRequest.Addr()
-	WinHttpSendRequest(req uintptr, headers uintptr, headersLen uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr) uintptr
+	WinHttpSendRequest(hRequest uintptr, lpszHeaders uintptr, dwHeadersLength uintptr, lpOptional uintptr, dwOptionalLength uintptr, dwTotalLength uintptr, dwContext uintptr) uintptr
 }

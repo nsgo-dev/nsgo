@@ -6,42 +6,42 @@ import (
 	"unsafe"
 )
 
-func MFBufferLock(self uintptr, data unsafe.Pointer, a1 uintptr, size *uint32) uintptr {
-	return comCall(self, 3, uintptr(data), a1, uintptr(unsafe.Pointer(size)))
+func MFBufferLock(self uintptr, ppbBuffer unsafe.Pointer, pcbMaxLength uintptr, pcbCurrentLength *uint32) uintptr {
+	return comCall(self, 3, uintptr(ppbBuffer), pcbMaxLength, uintptr(unsafe.Pointer(pcbCurrentLength)))
 }
 
 func MFBufferUnlock(self uintptr) {
 	comCall(self, 4)
 }
 
-func MFGetUINT32(self uintptr, mfAudioRate unsafe.Pointer, channels *uint32) uintptr {
-	return comCall(self, 7, uintptr(mfAudioRate), uintptr(unsafe.Pointer(channels)))
+func MFGetUINT32(self uintptr, guidKey unsafe.Pointer, punValue *uint32) uintptr {
+	return comCall(self, 7, uintptr(guidKey), uintptr(unsafe.Pointer(punValue)))
 }
 
-func MFReaderCurrentType(self uintptr, mfFirstAudioStream uintptr, actual unsafe.Pointer) uintptr {
-	return comCall(self, 6, mfFirstAudioStream, uintptr(actual))
+func MFReaderCurrentType(self uintptr, dwStreamIndex uintptr, ppMediaType unsafe.Pointer) uintptr {
+	return comCall(self, 6, dwStreamIndex, uintptr(ppMediaType))
 }
 
-func MFReaderReadSample(self uintptr, mfFirstAudioStream uintptr, a1 uintptr, a2 uintptr, flags *uint32, ts *int64, next unsafe.Pointer) uintptr {
-	return comCall(self, 9, mfFirstAudioStream, a1, a2, uintptr(unsafe.Pointer(flags)), uintptr(unsafe.Pointer(ts)), uintptr(next))
+func MFReaderReadSample(self uintptr, dwStreamIndex uintptr, dwControlFlags uintptr, pdwActualStreamIndex uintptr, pdwStreamFlags *uint32, pllTimestamp *int64, ppSample unsafe.Pointer) uintptr {
+	return comCall(self, 9, dwStreamIndex, dwControlFlags, pdwActualStreamIndex, uintptr(unsafe.Pointer(pdwStreamFlags)), uintptr(unsafe.Pointer(pllTimestamp)), uintptr(ppSample))
 }
 
-func MFReaderSelectStream(self uintptr, mfAllStreams uintptr, a1 uintptr) uintptr {
-	return comCall(self, 4, mfAllStreams, a1)
+func MFReaderSelectStream(self uintptr, dwStreamIndex uintptr, fSelected uintptr) uintptr {
+	return comCall(self, 4, dwStreamIndex, fSelected)
 }
 
-func MFReaderSetType(self uintptr, mfFirstAudioStream uintptr, a1 uintptr, want uintptr) uintptr {
-	return comCall(self, 7, mfFirstAudioStream, a1, want)
+func MFReaderSetType(self uintptr, dwStreamIndex uintptr, pdwReserved uintptr, pMediaType uintptr) uintptr {
+	return comCall(self, 7, dwStreamIndex, pdwReserved, pMediaType)
 }
 
-func MFSampleBuffer(self uintptr, buffer unsafe.Pointer) uintptr {
-	return comCall(self, 41, uintptr(buffer))
+func MFSampleBuffer(self uintptr, ppBuffer unsafe.Pointer) uintptr {
+	return comCall(self, 41, uintptr(ppBuffer))
 }
 
-func MFSetGUID(self uintptr, mfMajorType unsafe.Pointer, mfAudioType unsafe.Pointer) uintptr {
-	return comCall(self, 24, uintptr(mfMajorType), uintptr(mfAudioType))
+func MFSetGUID(self uintptr, guidKey unsafe.Pointer, guidValue unsafe.Pointer) uintptr {
+	return comCall(self, 24, uintptr(guidKey), uintptr(guidValue))
 }
 
-func MFSetString(self uintptr, mfByteStreamOriginName unsafe.Pointer, a1 *uint16) {
-	comCall(self, 25, uintptr(mfByteStreamOriginName), uintptr(unsafe.Pointer(a1)))
+func MFSetString(self uintptr, guidKey unsafe.Pointer, wszValue *uint16) {
+	comCall(self, 25, uintptr(guidKey), uintptr(unsafe.Pointer(wszValue)))
 }

@@ -11,11 +11,11 @@ import (
 //c0:com
 type toastActivationMethods interface {
 	//c0:slot 5
-	PersistFileLoad(self uintptr, file *uint16, stgmReadWrite uintptr) uintptr
+	PersistFileLoad(self uintptr, pszFileName *uint16, dwMode uintptr) uintptr
 	//c0:slot 6
-	PersistFileSave(self uintptr, file *uint16, a1 uintptr) uintptr
+	PersistFileSave(self uintptr, pszFileName *uint16, fRemember uintptr) uintptr
 	//c0:slot 7
 	PropertyStoreCommit(self uintptr) uintptr
 	//c0:slot 6
-	PropertyStoreSetValue(self uintptr, pkeyAppUserModelID unsafe.Pointer, appIDVariant unsafe.Pointer) uintptr
+	PropertyStoreSetValue(self uintptr, key unsafe.Pointer, propvar unsafe.Pointer) uintptr
 }

@@ -7,7 +7,7 @@ package ffi
 //c0:com
 type networkMethods interface {
 	//c0:slot 13
-	GetConnectivity(self uintptr, flags *uint32) uintptr
+	GetConnectivity(self uintptr, pConnectivity *uint32) uintptr
 	//c0:slot 3
-	GetCost(self uintptr, amount *uint32, a1 uintptr) uintptr
+	GetCost(self uintptr, pCost *uint32, pDestIPAddr uintptr) uintptr
 }

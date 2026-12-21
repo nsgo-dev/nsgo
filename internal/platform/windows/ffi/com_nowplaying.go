@@ -11,45 +11,45 @@ import (
 //c0:com
 type nowplayingMethods interface {
 	//c0:slot 32
-	SMTCAddButton(self uintptr, buttons uintptr, buttons2 unsafe.Pointer) uintptr
+	SMTCAddButton(self uintptr, handler uintptr, token unsafe.Pointer) uintptr
 	//c0:slot 13
-	SMTCAddSeek(self uintptr, seek uintptr, seek2 unsafe.Pointer) uintptr
+	SMTCAddSeek(self uintptr, handler uintptr, token unsafe.Pointer) uintptr
 	//c0:slot 8
-	SMTCCoverFromStream(self uintptr, random uintptr, thumb unsafe.Pointer) uintptr
+	SMTCCoverFromStream(self uintptr, stream uintptr, streamReference unsafe.Pointer) uintptr
 	//c0:slot 16
 	SMTCDisplayClear(self uintptr)
 	//c0:slot 12
-	SMTCDisplayGetMusic(self uintptr, music unsafe.Pointer) uintptr
+	SMTCDisplayGetMusic(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 11
-	SMTCDisplaySetThumbnail(self uintptr, thumb uintptr)
+	SMTCDisplaySetThumbnail(self uintptr, value uintptr)
 	//c0:slot 7
-	SMTCDisplaySetType(self uintptr, a0 uintptr)
+	SMTCDisplaySetType(self uintptr, guidType uintptr)
 	//c0:slot 17
 	SMTCDisplayUpdate(self uintptr)
 	//c0:slot 8
-	SMTCGetDisplayUpdater(self uintptr, display unsafe.Pointer) uintptr
+	SMTCGetDisplayUpdater(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 6
-	SMTCGetForWindow(self uintptr, hwnd uintptr, iidSMTC unsafe.Pointer, controls unsafe.Pointer) uintptr
+	SMTCGetForWindow(self uintptr, appWindow uintptr, riid unsafe.Pointer, mediaTransportControl unsafe.Pointer) uintptr
 	//c0:slot 6
-	SMTCProperty(self uintptr, button unsafe.Pointer) uintptr
+	SMTCProperty(self uintptr, value unsafe.Pointer) uintptr
 	//c0:slot 33
-	SMTCRemoveButton(self uintptr, value uint64)
+	SMTCRemoveButton(self uintptr, token uint64)
 	//c0:slot 14
-	SMTCRemoveSeek(self uintptr, value uint64)
+	SMTCRemoveSeek(self uintptr, token uint64)
 	//c0:slot 11
-	SMTCSetEnabled(self uintptr, a0 uintptr)
+	SMTCSetEnabled(self uintptr, value uintptr)
 	//c0:slot 11
-	SMTCSetRate(self uintptr, a0 float64)
+	SMTCSetRate(self uintptr, value float64)
 	//c0:slot 7
 	SMTCSetStatus(self uintptr, status uintptr)
 	//c0:slot 9
-	SMTCTimelineEnd(self uintptr, end uint64)
+	SMTCTimelineEnd(self uintptr, pIContentInfo uint64)
 	//c0:slot 13
-	SMTCTimelineMaxSeek(self uintptr, maximum uint64)
+	SMTCTimelineMaxSeek(self uintptr, value uint64)
 	//c0:slot 11
-	SMTCTimelineMinSeek(self uintptr, minimum uint64)
+	SMTCTimelineMinSeek(self uintptr, value uint64)
 	//c0:slot 15
-	SMTCTimelinePosition(self uintptr, position uint64)
+	SMTCTimelinePosition(self uintptr, value uint64)
 	//c0:slot 12
-	SMTCUpdateTimeline(self uintptr, timeline uintptr)
+	SMTCUpdateTimeline(self uintptr, timelineProperties uintptr)
 }

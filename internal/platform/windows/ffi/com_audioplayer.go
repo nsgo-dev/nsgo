@@ -7,5 +7,5 @@ package ffi
 //c0:com
 type audioplayerMethods interface {
 	//c0:slot 45
-	MeSetByteStream(self uintptr, stream uintptr, name uintptr) uintptr
+	MeSetByteStream(self uintptr, pByteStream uintptr, pURL uintptr) uintptr
 }

@@ -11,5 +11,5 @@ import (
 //c0:com noreenter
 type outlineFonts interface {
 	//c0:slot 8
-	FontFaceGetMetrics(self uintptr, fm unsafe.Pointer)
+	FontFaceGetMetrics(self uintptr, fontFaceMetrics unsafe.Pointer)
 }

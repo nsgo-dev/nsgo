@@ -6,32 +6,32 @@ import (
 	"unsafe"
 )
 
-func ACGetBufferSize(self uintptr, bufferFrames *uint32) uintptr {
-	return comCall(self, 4, uintptr(unsafe.Pointer(bufferFrames)))
+func ACGetBufferSize(self uintptr, pNumBufferFrames *uint32) uintptr {
+	return comCall(self, 4, uintptr(unsafe.Pointer(pNumBufferFrames)))
 }
 
-func ACGetCurrentPadding(self uintptr, padding *uint32) uintptr {
-	return comCall(self, 6, uintptr(unsafe.Pointer(padding)))
+func ACGetCurrentPadding(self uintptr, pNumPaddingFrames *uint32) uintptr {
+	return comCall(self, 6, uintptr(unsafe.Pointer(pNumPaddingFrames)))
 }
 
-func ACGetService(self uintptr, iidAudioClock unsafe.Pointer, capture unsafe.Pointer) uintptr {
-	return comCall(self, 14, uintptr(iidAudioClock), uintptr(capture))
+func ACGetService(self uintptr, riid unsafe.Pointer, ppv unsafe.Pointer) uintptr {
+	return comCall(self, 14, uintptr(riid), uintptr(ppv))
 }
 
-func ACGetStreamLatency(self uintptr, streamLat *int64) uintptr {
-	return comCall(self, 5, uintptr(unsafe.Pointer(streamLat)))
+func ACGetStreamLatency(self uintptr, phnsLatency *int64) uintptr {
+	return comCall(self, 5, uintptr(unsafe.Pointer(phnsLatency)))
 }
 
-func ACInitialize(self uintptr, shareMode uint32, flags uint32, bufferDuration int64, periodicity int64, format unsafe.Pointer, session unsafe.Pointer) uintptr {
-	return comCall(self, 3, uintptr(shareMode), uintptr(flags), uintptr(uint32(bufferDuration)), uintptr(uint64(bufferDuration)>>32), uintptr(uint32(periodicity)), uintptr(uint64(periodicity)>>32), uintptr(format), uintptr(session))
+func ACInitialize(self uintptr, shareMode uint32, streamFlags uint32, hnsBufferDuration int64, hnsPeriodicity int64, pFormat unsafe.Pointer, audioSessionGuid unsafe.Pointer) uintptr {
+	return comCall(self, 3, uintptr(shareMode), uintptr(streamFlags), uintptr(uint32(hnsBufferDuration)), uintptr(uint64(hnsBufferDuration)>>32), uintptr(uint32(hnsPeriodicity)), uintptr(uint64(hnsPeriodicity)>>32), uintptr(pFormat), uintptr(audioSessionGuid))
 }
 
 func ACReset(self uintptr) uintptr {
 	return comCall(self, 12)
 }
 
-func ACSetEventHandle(self uintptr, bufferEvent uintptr) uintptr {
-	return comCall(self, 13, bufferEvent)
+func ACSetEventHandle(self uintptr, eventHandle uintptr) uintptr {
+	return comCall(self, 13, eventHandle)
 }
 
 func ACStart(self uintptr) uintptr {
@@ -42,66 +42,66 @@ func ACStop(self uintptr) {
 	comCall(self, 11)
 }
 
-func ArcGetBuffer(self uintptr, available uintptr, dataPtr unsafe.Pointer) uintptr {
-	return comCall(self, 3, available, uintptr(dataPtr))
+func ArcGetBuffer(self uintptr, numFramesRequested uintptr, ppData unsafe.Pointer) uintptr {
+	return comCall(self, 3, numFramesRequested, uintptr(ppData))
 }
 
-func ArcReleaseBuffer(self uintptr, available uintptr, a1 uintptr) uintptr {
-	return comCall(self, 4, available, a1)
+func ArcReleaseBuffer(self uintptr, numFramesWritten uintptr, dwFlags uintptr) uintptr {
+	return comCall(self, 4, numFramesWritten, dwFlags)
 }
 
-func ClkGetFrequency(self uintptr, freq *uint64) uintptr {
-	return comCall(self, 3, uintptr(unsafe.Pointer(freq)))
+func ClkGetFrequency(self uintptr, pu64Frequency *uint64) uintptr {
+	return comCall(self, 3, uintptr(unsafe.Pointer(pu64Frequency)))
 }
 
-func ClkGetPosition(self uintptr, devPos *uint64, qpcPos *uint64) uintptr {
-	return comCall(self, 4, uintptr(unsafe.Pointer(devPos)), uintptr(unsafe.Pointer(qpcPos)))
+func ClkGetPosition(self uintptr, pu64Position *uint64, pu64QPCPosition *uint64) uintptr {
+	return comCall(self, 4, uintptr(unsafe.Pointer(pu64Position)), uintptr(unsafe.Pointer(pu64QPCPosition)))
 }
 
-func MMCollGetCount(self uintptr, count *uint32) uintptr {
-	return comCall(self, 3, uintptr(unsafe.Pointer(count)))
+func MMCollGetCount(self uintptr, pcDevices *uint32) uintptr {
+	return comCall(self, 3, uintptr(unsafe.Pointer(pcDevices)))
 }
 
-func MMCollItem(self uintptr, i uintptr, dev unsafe.Pointer) uintptr {
-	return comCall(self, 4, i, uintptr(dev))
+func MMCollItem(self uintptr, nDevice uintptr, ppDevice unsafe.Pointer) uintptr {
+	return comCall(self, 4, nDevice, uintptr(ppDevice))
 }
 
-func MMDeviceActivate(self uintptr, iidAudioClient unsafe.Pointer, clsctxAll uintptr, a2 uintptr, client unsafe.Pointer) uintptr {
-	return comCall(self, 3, uintptr(iidAudioClient), clsctxAll, a2, uintptr(client))
+func MMDeviceActivate(self uintptr, iid unsafe.Pointer, dwClsCtx uintptr, pActivationParams uintptr, ppInterface unsafe.Pointer) uintptr {
+	return comCall(self, 3, uintptr(iid), dwClsCtx, pActivationParams, uintptr(ppInterface))
 }
 
-func MMDeviceGetID(self uintptr, idPtr **uint16) uintptr {
-	return comCall(self, 5, uintptr(unsafe.Pointer(idPtr)))
+func MMDeviceGetID(self uintptr, ppstrId **uint16) uintptr {
+	return comCall(self, 5, uintptr(unsafe.Pointer(ppstrId)))
 }
 
-func MMDeviceGetState(self uintptr, state *uint32) uintptr {
-	return comCall(self, 6, uintptr(unsafe.Pointer(state)))
+func MMDeviceGetState(self uintptr, pdwState *uint32) uintptr {
+	return comCall(self, 6, uintptr(unsafe.Pointer(pdwState)))
 }
 
-func MMDeviceOpenPropertyStore(self uintptr, a0 uintptr, store unsafe.Pointer) uintptr {
-	return comCall(self, 4, a0, uintptr(store))
+func MMDeviceOpenPropertyStore(self uintptr, stgmAccess uintptr, ppProperties unsafe.Pointer) uintptr {
+	return comCall(self, 4, stgmAccess, uintptr(ppProperties))
 }
 
-func MMEnumEnumAudioEndpoints(self uintptr, mmFlowRender uintptr, mmDeviceStateActive uintptr, coll unsafe.Pointer) uintptr {
-	return comCall(self, 3, mmFlowRender, mmDeviceStateActive, uintptr(coll))
+func MMEnumEnumAudioEndpoints(self uintptr, dataFlow uintptr, dwStateMask uintptr, ppDevices unsafe.Pointer) uintptr {
+	return comCall(self, 3, dataFlow, dwStateMask, uintptr(ppDevices))
 }
 
-func MMEnumGetDefaultAudioEndpoint(self uintptr, mmFlowRender uintptr, mmRoleConsole uintptr, dev unsafe.Pointer) uintptr {
-	return comCall(self, 4, mmFlowRender, mmRoleConsole, uintptr(dev))
+func MMEnumGetDefaultAudioEndpoint(self uintptr, dataFlow uintptr, role uintptr, ppEndpoint unsafe.Pointer) uintptr {
+	return comCall(self, 4, dataFlow, role, uintptr(ppEndpoint))
 }
 
-func MMEnumGetDevice(self uintptr, idWide *uint16, dev unsafe.Pointer) uintptr {
-	return comCall(self, 5, uintptr(unsafe.Pointer(idWide)), uintptr(dev))
+func MMEnumGetDevice(self uintptr, pwstrId *uint16, ppDevice unsafe.Pointer) uintptr {
+	return comCall(self, 5, uintptr(unsafe.Pointer(pwstrId)), uintptr(ppDevice))
 }
 
-func MMEnumRegisterEndpointNotificationCallback(self uintptr, notifier uintptr) uintptr {
-	return comCall(self, 6, notifier)
+func MMEnumRegisterEndpointNotificationCallback(self uintptr, pClient uintptr) uintptr {
+	return comCall(self, 6, pClient)
 }
 
-func MMEnumUnregisterEndpointNotificationCallback(self uintptr, notifier uintptr) {
-	comCall(self, 7, notifier)
+func MMEnumUnregisterEndpointNotificationCallback(self uintptr, pClient uintptr) {
+	comCall(self, 7, pClient)
 }
 
-func MMPropStoreGetValue(self uintptr, pkeyWASAPIFriendlyName unsafe.Pointer, pv unsafe.Pointer) uintptr {
-	return comCall(self, 5, uintptr(pkeyWASAPIFriendlyName), uintptr(pv))
+func MMPropStoreGetValue(self uintptr, key unsafe.Pointer, pv unsafe.Pointer) uintptr {
+	return comCall(self, 5, uintptr(key), uintptr(pv))
 }

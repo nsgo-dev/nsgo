@@ -11,91 +11,91 @@ import (
 //c0:c noreenter
 type kernel32Kernel interface {
 	//c0:fn procCloseHandle.Addr()
-	CloseHandle(h uintptr)
+	CloseHandle(hObject uintptr)
 	//c0:fn procCreateMemoryResourceNotification.Addr()
-	CreateMemoryResourceNotification(lowMemoryResourceNotification uintptr) uintptr
+	CreateMemoryResourceNotification(notificationType uintptr) uintptr
 	//c0:fn procDisconnectNamedPipe.Addr()
-	DisconnectNamedPipe(pipe uintptr)
+	DisconnectNamedPipe(hNamedPipe uintptr)
 	//c0:fn ProcGetApplicationUserModelId.Addr()
-	GetApplicationUserModelId(process uintptr, size *uint32, buf *uint16) uintptr
+	GetApplicationUserModelId(hProcess uintptr, applicationUserModelIdLength *uint32, applicationUserModelId *uint16) uintptr
 	//c0:fn ProcGetCurrentPackageFamilyName.Addr()
-	GetCurrentPackageFamilyName(n *uint32, buf *uint16) uintptr
+	GetCurrentPackageFamilyName(packageFamilyNameLength *uint32, packageFamilyName *uint16) uintptr
 	//c0:fn procGetCurrentPackageFullName.Addr()
-	GetCurrentPackageFullName(n *uint32, a1 uintptr) uintptr
+	GetCurrentPackageFullName(packageFullNameLength *uint32, packageFullName uintptr) uintptr
 	//c0:fn procGetCurrentThreadId.Addr()
 	GetCurrentThreadId() uintptr
 	//c0:fn procGetDynamicTimeZoneInformation.Addr()
-	GetDynamicTimeZoneInformation(info unsafe.Pointer) uintptr
+	GetDynamicTimeZoneInformation(pTimeZoneInformation unsafe.Pointer) uintptr
 	//c0:fn procGetFinalPathNameByHandleW.Addr()
-	GetFinalPathNameByHandleW(h uintptr, name *uint16, a2 uintptr, volumeNameGUID uintptr) uintptr
+	GetFinalPathNameByHandleW(hFile uintptr, lpszFilePath *uint16, cchFilePath uintptr, dwFlags uintptr) uintptr
 	//c0:fn procGetLocaleInfoEx.Addr()
-	GetLocaleInfoEx(a0 *uint16, localeSShortDate uintptr, buf unsafe.Pointer, a3 uintptr) uintptr
+	GetLocaleInfoEx(lpLocaleName *uint16, lCType uintptr, lpLCData unsafe.Pointer, cchData uintptr) uintptr
 	//c0:fn procGetModuleHandleW.Addr()
-	GetModuleHandleW(a0 uintptr) uintptr
+	GetModuleHandleW(lpModuleName uintptr) uintptr
 	//c0:fn procGetSystemPowerStatus.Addr()
-	GetSystemPowerStatus(status unsafe.Pointer) uintptr
+	GetSystemPowerStatus(lpSystemPowerStatus unsafe.Pointer) uintptr
 	//c0:fn procGetThreadPreferredUILanguages.Addr()
-	GetThreadPreferredUILanguages(a0 uintptr, count *uint32, buf *uint16, size *uint32) uintptr
+	GetThreadPreferredUILanguages(dwFlags uintptr, pulNumLanguages *uint32, pwszLanguagesBuffer *uint16, pcchLanguagesBuffer *uint32) uintptr
 	//c0:fn procGetTickCount.Addr()
 	GetTickCount() uintptr
 	//c0:fn procGetUserDefaultLocaleName.Addr()
-	GetUserDefaultLocaleName(buf *uint16, a1 uintptr) uintptr
+	GetUserDefaultLocaleName(lpLocaleName *uint16, cchLocaleName uintptr) uintptr
 	//c0:fn procGlobalFlags.Addr()
-	GlobalFlags(h uintptr) uintptr
+	GlobalFlags(hMem uintptr) uintptr
 	//c0:fn procGlobalFree.Addr()
-	GlobalFree(h uintptr)
+	GlobalFree(hMem uintptr)
 	//c0:fn procGlobalMemoryStatusEx.Addr()
-	GlobalMemoryStatusEx(st unsafe.Pointer) uintptr
+	GlobalMemoryStatusEx(lpBuffer unsafe.Pointer) uintptr
 	//c0:fn procGlobalSize.Addr()
-	GlobalSize(h uintptr) uintptr
+	GlobalSize(hMem uintptr) uintptr
 	//c0:fn procGlobalUnlock.Addr()
-	GlobalUnlock(h uintptr)
+	GlobalUnlock(hMem uintptr)
 	//c0:fn procPowerClearRequest.Addr()
-	PowerClearRequest(request uintptr, kind uintptr)
+	PowerClearRequest(powerRequest uintptr, requestType uintptr)
 	//c0:fn procQueryFullProcessImageNameW.Addr()
-	QueryFullProcessImageNameW(h uintptr, a1 uintptr, buf *uint16, size *uint32) uintptr
+	QueryFullProcessImageNameW(hProcess uintptr, dwFlags uintptr, lpExeName *uint16, lpdwSize *uint32) uintptr
 	//c0:fn procQueryMemoryResourceNotification.Addr()
-	QueryMemoryResourceNotification(lowMem uintptr, low *int32) uintptr
+	QueryMemoryResourceNotification(resourceNotificationHandle uintptr, resourceState *int32) uintptr
 	//c0:fn procQueryPerformanceCounter.Addr()
-	QueryPerformanceCounter(counter unsafe.Pointer)
+	QueryPerformanceCounter(lpPerformanceCount unsafe.Pointer)
 	//c0:fn procQueryPerformanceFrequency.Addr()
-	QueryPerformanceFrequency(freq unsafe.Pointer)
+	QueryPerformanceFrequency(lpFrequency unsafe.Pointer)
 	//c0:fn procResetEvent.Addr()
-	ResetEvent(bufferEvent uintptr)
+	ResetEvent(hEvent uintptr)
 	//c0:fn procRtlMoveMemory.Addr()
-	RtlMoveMemory(p unsafe.Pointer, p2 unsafe.Pointer, n uintptr)
+	RtlMoveMemory(destination unsafe.Pointer, source unsafe.Pointer, length uintptr)
 	//c0:fn procSetEvent.Addr()
-	SetEvent(wakeEvent uintptr)
+	SetEvent(hEvent uintptr)
 	//c0:fn procSetLastError.Addr()
-	SetLastError(a0 uintptr)
+	SetLastError(dwErrCode uintptr)
 	//c0:fn procSetProcessPreferredUILanguages.Addr()
-	SetProcessPreferredUILanguages(muiLanguageName uintptr, buf *uint16, count *uint32)
+	SetProcessPreferredUILanguages(dwFlags uintptr, pwszLanguagesBuffer *uint16, pulNumLanguages *uint32)
 	//c0:fn procSetThreadPreferredUILanguages.Addr()
-	SetThreadPreferredUILanguages(muiLanguageName uintptr, buf *uint16, count *uint32) uintptr
+	SetThreadPreferredUILanguages(dwFlags uintptr, pwszLanguagesBuffer *uint16, pulNumLanguages *uint32) uintptr
 	//c0:fn procSetUnhandledExceptionFilter.Addr()
-	SetUnhandledExceptionFilter(current uintptr) uintptr
+	SetUnhandledExceptionFilter(lpTopLevelExceptionFilter uintptr) uintptr
 	//c0:fn procSleep.Addr()
-	Sleep(a0 uintptr)
+	Sleep(dwMilliseconds uintptr)
 	//c0:fn procWaitForMultipleObjects.Addr()
-	WaitForMultipleObjects(count uintptr, handles *uintptr, a2 uintptr, timeout uintptr) uintptr
+	WaitForMultipleObjects(nCount uintptr, lpHandles *uintptr, bWaitAll uintptr, dwMilliseconds uintptr) uintptr
 	//c0:fn procWaitForSingleObject.Addr()
-	WaitForSingleObject(stopEvt uintptr, pollMs uintptr) uintptr
+	WaitForSingleObject(hHandle uintptr, dwMilliseconds uintptr) uintptr
 	//c0:fn procLstrlenW.Addr()
-	LstrlenW(lParam uintptr) uintptr
+	LstrlenW(lpString uintptr) uintptr
 	//c0:fn procGetVolumePathNameW.Addr()
-	GetVolumePathNameW(path *uint16, root *uint16, size uintptr) uintptr
+	GetVolumePathNameW(lpszFileName *uint16, lpszVolumePathName *uint16, cchBufferLength uintptr) uintptr
 	//c0:fn procGetDriveTypeW.Addr()
-	GetDriveTypeW(root *uint16) uintptr
+	GetDriveTypeW(lpRootPathName *uint16) uintptr
 	//c0:fn procK32GetProcessMemoryInfo.Addr()
-	K32GetProcessMemoryInfo(process uintptr, counters unsafe.Pointer, size uintptr) uintptr
+	K32GetProcessMemoryInfo(process uintptr, ppsmemCounters unsafe.Pointer, cb uintptr) uintptr
 	//c0:fn ProcCreatePseudoConsole.Addr()
-	CreatePseudoConsole(size uintptr, in uintptr, out uintptr, flags uintptr, console *uintptr) uintptr
+	CreatePseudoConsole(size uintptr, hInput uintptr, hOutput uintptr, dwFlags uintptr, phPC *uintptr) uintptr
 	//c0:fn procResizePseudoConsole.Addr()
-	ResizePseudoConsole(console uintptr, size uintptr) uintptr
+	ResizePseudoConsole(hPC uintptr, size uintptr) uintptr
 	//c0:fn procClosePseudoConsole.Addr()
-	ClosePseudoConsole(console uintptr)
+	ClosePseudoConsole(hPC uintptr)
 	//c0:fn procDeleteProcThreadAttributeList.Addr()
-	DeleteProcThreadAttributeList(list *byte)
+	DeleteProcThreadAttributeList(lpAttributeList *byte)
 }
 
 // Leaves: kernel32's synchronization, memory, time, file, pipe and process functions run no application code on the calling thread; a wait blocks it, which a frame on the stack survives. Their last error is returned after their result.
@@ -103,43 +103,43 @@ type kernel32Kernel interface {
 //c0:c noreenter errno
 type kernel32KernelErrno interface {
 	//c0:fn procConnectNamedPipe.Addr()
-	ConnectNamedPipe(pipe uintptr, a1 uintptr) uintptr
+	ConnectNamedPipe(hNamedPipe uintptr, lpOverlapped uintptr) uintptr
 	//c0:fn procCreateEventW.Addr()
-	CreateEventW(a0 uintptr, a1 uintptr, a2 uintptr, a3 uintptr) uintptr
+	CreateEventW(lpEventAttributes uintptr, bManualReset uintptr, bInitialState uintptr, lpName uintptr) uintptr
 	//c0:fn procCreateFileW.Addr()
-	CreateFileW(name *uint16, instanceGenericWrite uintptr, a2 uintptr, a3 uintptr, instanceOpenExisting uintptr, a5 uintptr, a6 uintptr) uintptr
+	CreateFileW(lpFileName *uint16, dwDesiredAccess uintptr, dwShareMode uintptr, lpSecurityAttributes uintptr, dwCreationDisposition uintptr, dwFlagsAndAttributes uintptr, hTemplateFile uintptr) uintptr
 	//c0:fn procCreateMutexW.Addr()
-	CreateMutexW(a0 uintptr, a1 uintptr, mutexName *uint16) uintptr
+	CreateMutexW(lpMutexAttributes uintptr, bInitialOwner uintptr, lpName *uint16) uintptr
 	//c0:fn procCreateNamedPipeW.Addr()
-	CreateNamedPipeW(name *uint16, a1 uintptr, a2 uintptr, a3 uintptr, a4 uintptr, a5 uintptr, a6 uintptr, sa unsafe.Pointer) uintptr
+	CreateNamedPipeW(lpName *uint16, dwOpenMode uintptr, dwPipeMode uintptr, nMaxInstances uintptr, nOutBufferSize uintptr, nInBufferSize uintptr, nDefaultTimeOut uintptr, lpSecurityAttributes unsafe.Pointer) uintptr
 	//c0:fn procGetDiskFreeSpaceExW.Addr()
-	GetDiskFreeSpaceExW(dir *uint16, available *uint64, total *uint64, totalFree *uint64) uintptr
+	GetDiskFreeSpaceExW(lpDirectoryName *uint16, lpFreeBytesAvailableToCaller *uint64, lpTotalNumberOfBytes *uint64, lpTotalNumberOfFreeBytes *uint64) uintptr
 	//c0:fn procGetNamedPipeServerProcessId.Addr()
-	GetNamedPipeServerProcessId(h uintptr, serverPID *uint32) uintptr
+	GetNamedPipeServerProcessId(pipe uintptr, serverProcessId *uint32) uintptr
 	//c0:fn procGetNamedPipeServerSessionId.Addr()
-	GetNamedPipeServerSessionId(h uintptr, serverSession *uint32) uintptr
+	GetNamedPipeServerSessionId(pipe uintptr, serverSessionId *uint32) uintptr
 	//c0:fn procGetProcAddress.Addr()
-	GetProcAddress(module uintptr, ordinal uintptr) uintptr
+	GetProcAddress(hModule uintptr, lpProcName uintptr) uintptr
 	//c0:fn procGlobalAlloc.Addr()
-	GlobalAlloc(gmemMoveable uintptr, size uintptr) uintptr
+	GlobalAlloc(uFlags uintptr, dwBytes uintptr) uintptr
 	//c0:fn procGlobalLock.Addr()
-	GlobalLock(h uintptr) uintptr
+	GlobalLock(hMem uintptr) uintptr
 	//c0:fn procOpenProcess.Addr()
-	OpenProcess(processQueryLimitedInformation uintptr, a1 uintptr, pid uintptr) uintptr
+	OpenProcess(dwDesiredAccess uintptr, bInheritHandle uintptr, dwProcessId uintptr) uintptr
 	//c0:fn procPowerCreateRequest.Addr()
-	PowerCreateRequest(ctx unsafe.Pointer) uintptr
+	PowerCreateRequest(context unsafe.Pointer) uintptr
 	//c0:fn procPowerSetRequest.Addr()
-	PowerSetRequest(h uintptr, kind uintptr) uintptr
+	PowerSetRequest(powerRequest uintptr, requestType uintptr) uintptr
 	//c0:fn procProcessIdToSessionId.Addr()
-	ProcessIdToSessionId(a0 uintptr, session *uint32) uintptr
+	ProcessIdToSessionId(dwProcessId uintptr, pSessionId *uint32) uintptr
 	//c0:fn procReadFile.Addr()
-	ReadFile(pipe uintptr, dst *byte, a2 uintptr, read *uint32, a4 uintptr) uintptr
+	ReadFile(hFile uintptr, lpBuffer *byte, nNumberOfBytesToRead uintptr, lpNumberOfBytesRead *uint32, lpOverlapped uintptr) uintptr
 	//c0:fn procWriteFile.Addr()
-	WriteFile(h uintptr, data *byte, a2 uintptr, written *uint32, a4 uintptr) uintptr
+	WriteFile(hFile uintptr, lpBuffer *byte, nNumberOfBytesToWrite uintptr, lpNumberOfBytesWritten *uint32, lpOverlapped uintptr) uintptr
 	//c0:fn procInitializeProcThreadAttributeList.Addr()
-	InitializeProcThreadAttributeList(list *byte, count uintptr, flags uintptr, size *uintptr) uintptr
+	InitializeProcThreadAttributeList(lpAttributeList *byte, dwAttributeCount uintptr, dwFlags uintptr, lpSize *uintptr) uintptr
 	//c0:fn procUpdateProcThreadAttribute.Addr()
-	UpdateProcThreadAttribute(list *byte, flags uintptr, attribute uintptr, value uintptr, size uintptr, previous uintptr, returnSize uintptr) uintptr
+	UpdateProcThreadAttribute(lpAttributeList *byte, dwFlags uintptr, attribute uintptr, lpValue uintptr, cbSize uintptr, lpPreviousValue uintptr, lpReturnSize uintptr) uintptr
 }
 
 // Loading a library reenters: it runs the library's DllMain, which may run
@@ -148,5 +148,5 @@ type kernel32KernelErrno interface {
 //c0:c errno
 type kernel32Loads interface {
 	//c0:fn procLoadLibraryExW.Addr()
-	LoadLibraryExW(name *uint16, file uintptr, flags uintptr) uintptr
+	LoadLibraryExW(lpLibFileName *uint16, hFile uintptr, dwFlags uintptr) uintptr
 }

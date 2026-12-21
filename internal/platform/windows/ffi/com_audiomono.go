@@ -11,7 +11,7 @@ import (
 //c0:com
 type audiomonoMethods interface {
 	//c0:slot 10
-	MFGetGUID(self uintptr, mfMajorType unsafe.Pointer, major unsafe.Pointer) uintptr
+	MFGetGUID(self uintptr, guidKey unsafe.Pointer, pguidValue unsafe.Pointer) uintptr
 	//c0:slot 61
-	MeInsertAudioEffect(self uintptr, t uintptr, a1 uintptr) uintptr
+	MeInsertAudioEffect(self uintptr, pEffect uintptr, fOptional uintptr) uintptr
 }

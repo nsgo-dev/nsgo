@@ -11,33 +11,33 @@ import (
 //c0:com
 type videoMethods interface {
 	//c0:slot 21
-	AttributesSetUINT32(self uintptr, mfMediaEngineOutputFormat unsafe.Pointer, dxgiFormatBGRA uintptr)
+	AttributesSetUINT32(self uintptr, guidKey unsafe.Pointer, unValue uintptr)
 	//c0:slot 27
-	AttributesSetUnknown(self uintptr, mfMediaEngineCallback unsafe.Pointer, notify uintptr) uintptr
+	AttributesSetUnknown(self uintptr, guidKey unsafe.Pointer, pUnknown uintptr) uintptr
 	//c0:slot 3
-	FactoryCreateInstance(self uintptr, flags uintptr, attributes uintptr, engine unsafe.Pointer) uintptr
+	FactoryCreateInstance(self uintptr, dwFlags uintptr, pAttr uintptr, ppPlayer unsafe.Pointer) uintptr
 	//c0:slot 7
-	ManagerResetDevice(self uintptr, d3d uintptr, mfManagerToken uintptr) uintptr
+	ManagerResetDevice(self uintptr, pUnkDevice uintptr, resetToken uintptr) uintptr
 	//c0:slot 16
 	MeGetCurrentTime(self uintptr) float64
 	//c0:slot 19
 	MeGetDuration(self uintptr) float64
 	//c0:slot 40
-	MeGetNativeVideoSize(self uintptr, w *uint32, h *uint32)
+	MeGetNativeVideoSize(self uintptr, cx *uint32, cy *uint32)
 	//c0:slot 27
 	MeIsEnded(self uintptr) uintptr
 	//c0:slot 20
 	MeIsPaused(self uintptr) uintptr
 	//c0:slot 44
-	MeOnVideoStreamTick(self uintptr, pts *int64) uintptr
+	MeOnVideoStreamTick(self uintptr, pPts *int64) uintptr
 	//c0:slot 33
 	MePause(self uintptr) uintptr
 	//c0:slot 6
-	MeSetSource(self uintptr, bstr uintptr) uintptr
+	MeSetSource(self uintptr, pUrl uintptr) uintptr
 	//c0:slot 42
 	MeShutdown(self uintptr)
 	//c0:slot 43
-	MeTransferVideoFrame(self uintptr, texture uintptr, a1 uintptr, r unsafe.Pointer, black *uint32) uintptr
+	MeTransferVideoFrame(self uintptr, pDstSurf uintptr, pSrc uintptr, pDst unsafe.Pointer, pBorderClr *uint32) uintptr
 }
 
 // Leaves: Direct3D 11's device, immediate context and DXGI's adapters run no application code.
@@ -45,7 +45,7 @@ type videoMethods interface {
 //c0:com noreenter
 type videoDirect3d interface {
 	//c0:slot 5
-	D3DCreateTexture2D(self uintptr, desc unsafe.Pointer, data unsafe.Pointer, tex unsafe.Pointer) uintptr
+	D3DCreateTexture2D(self uintptr, pDesc unsafe.Pointer, pInitialData unsafe.Pointer, ppTexture2D unsafe.Pointer) uintptr
 }
 
 // The media engine's playback methods reenter: the engine may ask the app's notify callback or marshal to another apartment.
@@ -67,7 +67,7 @@ type mediaEngineMethods interface {
 	//c0:slot 22
 	MeSetDefaultPlaybackRate(self uintptr, rate float64) uintptr
 	//c0:slot 17
-	MeSetCurrentTime(self uintptr, seconds float64) uintptr
+	MeSetCurrentTime(self uintptr, seekTime float64) uintptr
 	//c0:slot 10
 	MeSetPreload(self uintptr, preload uintptr) uintptr
 }

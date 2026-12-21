@@ -6,26 +6,26 @@ import (
 	"unsafe"
 )
 
-func Toast2GetGroup(self uintptr, group *uintptr) uintptr {
-	return comCall(self, 9, uintptr(unsafe.Pointer(group)))
+func Toast2GetGroup(self uintptr, value *uintptr) uintptr {
+	return comCall(self, 9, uintptr(unsafe.Pointer(value)))
 }
 
-func Toast2GetTag(self uintptr, tag *uintptr) uintptr {
-	return comCall(self, 7, uintptr(unsafe.Pointer(tag)))
+func Toast2GetTag(self uintptr, value *uintptr) uintptr {
+	return comCall(self, 7, uintptr(unsafe.Pointer(value)))
 }
 
-func ToastGetContent(self uintptr, doc unsafe.Pointer) uintptr {
-	return comCall(self, 6, uintptr(doc))
+func ToastGetContent(self uintptr, value unsafe.Pointer) uintptr {
+	return comCall(self, 6, uintptr(value))
 }
 
-func ToastHistory2GetHistoryID(self uintptr, aumid uintptr, list unsafe.Pointer) uintptr {
-	return comCall(self, 7, aumid, uintptr(list))
+func ToastHistory2GetHistoryID(self uintptr, applicationId uintptr, result unsafe.Pointer) uintptr {
+	return comCall(self, 7, applicationId, uintptr(result))
 }
 
-func ToastHistoryClearID(self uintptr, aumid uintptr) {
-	comCall(self, 12, aumid)
+func ToastHistoryClearID(self uintptr, applicationId uintptr) {
+	comCall(self, 12, applicationId)
 }
 
-func XmlSerializerGetXml(self uintptr, raw *uintptr) uintptr {
-	return comCall(self, 6, uintptr(unsafe.Pointer(raw)))
+func XmlSerializerGetXml(self uintptr, outerXml *uintptr) uintptr {
+	return comCall(self, 6, uintptr(unsafe.Pointer(outerXml)))
 }

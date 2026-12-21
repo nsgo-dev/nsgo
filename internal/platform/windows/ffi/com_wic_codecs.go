@@ -11,9 +11,9 @@ import (
 //c0:com
 type wicCodecsMethods interface {
 	//c0:slot 3
-	EnumUnknownNext(self uintptr, a0 uintptr, decoder unsafe.Pointer, a2 uintptr) uintptr
+	EnumUnknownNext(self uintptr, celt uintptr, rgelt unsafe.Pointer, pceltFetched uintptr) uintptr
 	//c0:slot 22
-	WICCodecMatchesMimeType(self uintptr, name *uint16, matches *int32) uintptr
+	WICCodecMatchesMimeType(self uintptr, wzMimeType *uint16, pfMatches *int32) uintptr
 	//c0:slot 23
-	WICCreateComponentEnumerator(self uintptr, wicDecoderComponent uintptr, wicEnumerateDefault uintptr, decoders unsafe.Pointer) uintptr
+	WICCreateComponentEnumerator(self uintptr, componentTypes uintptr, options uintptr, ppIEnumUnknown unsafe.Pointer) uintptr
 }

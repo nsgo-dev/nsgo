@@ -11,9 +11,9 @@ import (
 //c0:c
 type oleaut32Calls interface {
 	//c0:fn procSafeArrayDestroy.Addr()
-	SafeArrayDestroy(arr uintptr)
+	SafeArrayDestroy(psa uintptr)
 	//c0:fn procVariantClear.Addr()
-	VariantClear(v unsafe.Pointer)
+	VariantClear(pvarg unsafe.Pointer)
 }
 
 // Leaves: allocating and freeing memory and strings releases no object.
@@ -21,17 +21,17 @@ type oleaut32Calls interface {
 //c0:c noreenter
 type oleaut32Strings interface {
 	//c0:fn procSafeArrayAccessData.Addr()
-	SafeArrayAccessData(arr uintptr, data unsafe.Pointer) uintptr
+	SafeArrayAccessData(psa uintptr, ppvData unsafe.Pointer) uintptr
 	//c0:fn procSafeArrayCreateVector.Addr()
-	SafeArrayCreateVector(vtUnknown uintptr, a1 uintptr, a2 uintptr) uintptr
+	SafeArrayCreateVector(vt uintptr, lLbound uintptr, cElements uintptr) uintptr
 	//c0:fn procSafeArrayGetUBound.Addr()
-	SafeArrayGetUBound(arr uintptr, a1 uintptr, upper *int32)
+	SafeArrayGetUBound(psa uintptr, nDim uintptr, plUbound *int32)
 	//c0:fn procSafeArrayUnaccessData.Addr()
-	SafeArrayUnaccessData(arr uintptr)
+	SafeArrayUnaccessData(psa uintptr)
 	//c0:fn procSysAllocString.Addr()
-	SysAllocString(a0 *uint16) uintptr
+	SysAllocString(psz *uint16) uintptr
 	//c0:fn procSysFreeString.Addr()
-	SysFreeString(activity unsafe.Pointer)
+	SysFreeString(bstrString unsafe.Pointer)
 	//c0:fn procSysStringLen.Addr()
-	SysStringLen(bstr *uint16) uintptr
+	SysStringLen(pbstr *uint16) uintptr
 }

@@ -11,21 +11,21 @@ import (
 //c0:com
 type fontsMethods interface {
 	//c0:slot 37
-	DW3CreateFontCollectionFromSet(self uintptr, set uintptr, c unsafe.Pointer) uintptr
+	DW3CreateFontCollectionFromSet(self uintptr, fontSet uintptr, fontCollection unsafe.Pointer) uintptr
 	//c0:slot 35
-	DW3GetSystemFontSet(self uintptr, system unsafe.Pointer) uintptr
+	DW3GetSystemFontSet(self uintptr, fontSet unsafe.Pointer) uintptr
 	//c0:slot 43
-	DW5CreateFontSetBuilder(self uintptr, builder unsafe.Pointer) uintptr
+	DW5CreateFontSetBuilder(self uintptr, fontSetBuilder unsafe.Pointer) uintptr
 	//c0:slot 44
-	DW5CreateInMemoryFontFileLoader(self uintptr, loader unsafe.Pointer) uintptr
+	DW5CreateInMemoryFontFileLoader(self uintptr, newLoader unsafe.Pointer) uintptr
 	//c0:slot 13
-	DWRegisterFontFileLoader(self uintptr, loader uintptr)
+	DWRegisterFontFileLoader(self uintptr, fontFileLoader uintptr)
 	//c0:slot 7
-	FontSetBuilder1AddFontFile(self uintptr, file uintptr) uintptr
+	FontSetBuilder1AddFontFile(self uintptr, fontFile uintptr) uintptr
 	//c0:slot 5
-	FontSetBuilderAddFontSet(self uintptr, system uintptr)
+	FontSetBuilderAddFontSet(self uintptr, fontSet uintptr)
 	//c0:slot 6
-	FontSetBuilderCreateFontSet(self uintptr, set unsafe.Pointer) uintptr
+	FontSetBuilderCreateFontSet(self uintptr, fontSet unsafe.Pointer) uintptr
 	//c0:slot 4
-	MemoryLoaderCreateReference(self uintptr, f5 uintptr, d *byte, a2 uintptr, a3 uintptr, file unsafe.Pointer) uintptr
+	MemoryLoaderCreateReference(self uintptr, factory uintptr, fontData *byte, fontDataSize uintptr, ownerObject uintptr, fontFile unsafe.Pointer) uintptr
 }
