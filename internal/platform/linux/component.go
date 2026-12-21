@@ -71,7 +71,15 @@ func (w *window) makeComponent(v *view, name string) {
 			}
 		})
 	}
-	nc.comp = factory(driver.NewNativeContext(emit, size))
+	ctx := driver.NewNativeContext(emit, size)
+	driver.SetNativeFocusBeside(ctx, func(back bool) {
+		w.post(func() {
+			if alive() {
+				w.focusBeside(v, back)
+			}
+		})
+	})
+	nc.comp = factory(ctx)
 	if nc.comp == nil {
 		return
 	}
@@ -83,6 +91,9 @@ func (w *window) makeComponent(v *view, name string) {
 	if child != 0 {
 		w.host(v, &nc.hosted, child, true)
 		w.natives[child] = v
+		if _, ok := nc.comp.(driver.NativeFocuser); ok {
+			w.watchComponentFocus(v, child)
+		}
 	}
 }
 
@@ -92,6 +103,12 @@ func (w *window) closeNative(v *view) {
 	nc := v.native
 	if nc.child != 0 {
 		delete(w.natives, nc.child)
+	}
+	if w.nativeFocus == v {
+		w.nativeFocus = nil
+		if f := v.nativeFocuser(); f != nil {
+			f.Blur()
+		}
 	}
 	w.unhost(v, &nc.hosted)
 	v.native = nil

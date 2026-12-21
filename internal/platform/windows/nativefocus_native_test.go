@@ -63,7 +63,7 @@ func TestNativeComponentTakesPartInTab(t *testing.T) {
 			field("last"),
 		}}
 	}
-	hwnd := startWith(t, app, Options{Title: title + "|ready", Width: 260, Height: 180,
+	hwnd := startWith(t, app, Options{Title: title, Width: 260, Height: 180,
 		Components: driver.NativeComponents{"box": factory}})
 	waitForTitle(t, hwnd, title+"|ready", 5*time.Second)
 

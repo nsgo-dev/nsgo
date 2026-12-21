@@ -467,8 +467,12 @@ type window struct {
 	longPress uint64 // counts long presses waited for, to cancel the last
 	focus     *view  // the entry with keyboard focus
 	// treeOrders are the children's ids in the tree's order of the views whose children a ZIndex stacks in another (driver.ItemTreeOrder), kept off view, which most never need.
-	treeOrders      map[*view][]driver.NodeID
-	controlFocus    *view // the ordinary widget with keyboard focus
+	treeOrders   map[*view][]driver.NodeID
+	controlFocus *view // the ordinary widget with keyboard focus
+	// nativeFocus is the native view whose component holds the focus, focusDir the direction Tab moves the focus to a view in now, and adoptingFocus set while a component's widget took it by itself (nativefocus.go).
+	nativeFocus     *view
+	focusDir        driver.NativeFocusDirection
+	adoptingFocus   bool
 	focusScopeCache *view
 	focusScopeValid bool
 	modalCount      int // live KindModal views in this window
