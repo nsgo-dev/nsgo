@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -45,7 +44,6 @@ const (
 // keychainAPI is Security.framework's functions and keys, loaded with the first secret.
 type keychainAPI struct {
 	err                                  error
-	add, copy, update, del, message      uintptr
 	class, genericPassword               uintptr
 	service, account, label, accessGroup uintptr
 	accessible                           uintptr
@@ -71,14 +69,11 @@ func keychain() *keychainAPI {
 			if err != nil {
 				return &keychainAPI{err: fmt.Errorf("keychain: Security.framework: %w: %w", err, driver.ErrNoSecretStore)}
 			}
+			if !ffi.LoadSecurity() {
+				return &keychainAPI{err: fmt.Errorf("keychain: Security.framework did not load: %w", driver.ErrNoSecretStore)}
+			}
 			cf := load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 			k := &keychainAPI{
-				add:     symbol(lib, "SecItemAdd"),
-				copy:    symbol(lib, "SecItemCopyMatching"),
-				update:  symbol(lib, "SecItemUpdate"),
-				del:     symbol(lib, "SecItemDelete"),
-				message: symbol(lib, "SecCopyErrorMessageString"),
-
 				class:           constant(lib, "kSecClass"),
 				genericPassword: constant(lib, "kSecClassGenericPassword"),
 				service:         constant(lib, "kSecAttrService"),
@@ -653,13 +648,12 @@ func (k *keychainAPI) setAccessible(d objc.ID, accessible driver.SecretAccessibl
 }
 
 // status is an OSStatus as an error with the system's message, nil for success.
-func (k *keychainAPI) status(op string, r uintptr) error {
-	s := int32(uint32(r))
+func (k *keychainAPI) status(op string, s int32) error {
 	if s == 0 {
 		return nil
 	}
 	msg := ""
-	if str, _, _ := purego.SyscallN(k.message, uintptr(s), 0); str != 0 {
+	if str := ffi.SecCopyErrorMessageString(s, 0); str != 0 {
 		msg = GoString(objc.ID(str))
 		Release(str)
 	}
@@ -675,8 +669,8 @@ func (k *keychainAPI) read(service, account, accessGroup string, dataProtection 
 		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnData))
 		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.matchLimitOne), objc.ID(k.matchLimit))
 		var data uintptr
-		r, _, _ := purego.SyscallN(k.copy, uintptr(q), uintptr(unsafe.Pointer(&data)))
-		status = int32(uint32(r))
+		r := ffi.SecItemCopyMatching(q, &data)
+		status = r
 		if status == errSecItemNotFound {
 			return
 		}
@@ -720,8 +714,8 @@ func (k *keychainAPI) readRecord(service, account, accessGroup string, dataProte
 		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnData))
 		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.matchLimitOne), objc.ID(k.matchLimit))
 		var result uintptr
-		r, _, _ := purego.SyscallN(k.copy, uintptr(q), uintptr(unsafe.Pointer(&result)))
-		status = int32(uint32(r))
+		r := ffi.SecItemCopyMatching(q, &result)
+		status = r
 		if status != 0 {
 			if status != errSecItemNotFound {
 				err = k.status("read", r)
@@ -744,8 +738,8 @@ func (k *keychainAPI) list(service, accessGroup string, dataProtection bool) (re
 		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.cfTrue), objc.ID(k.returnData))
 		ffi.SendIDID(q, Sel("setObject:forKey:"), objc.ID(k.matchLimitAll), objc.ID(k.matchLimit))
 		var result uintptr
-		r, _, _ := purego.SyscallN(k.copy, uintptr(q), uintptr(unsafe.Pointer(&result)))
-		status = int32(uint32(r))
+		r := ffi.SecItemCopyMatching(q, &result)
+		status = r
 		if status != 0 {
 			if status != errSecItemNotFound {
 				err = k.status("list", r)
@@ -781,8 +775,8 @@ func (k *keychainAPI) write(service, account, accessGroup, label, value string, 
 			change := ffi.GetID(objc.ID(Class("NSMutableDictionary")), Sel("dictionary"))
 			ffi.SendIDID(change, Sel("setObject:forKey:"), data, objc.ID(k.valueData))
 			k.setAccessible(change, accessible, rawAccessible, dataProtection)
-			r, _, _ := purego.SyscallN(k.update, uintptr(k.query(service, account, accessGroup, dataProtection)), uintptr(change))
-			status = int32(uint32(r))
+			r := ffi.SecItemUpdate(k.query(service, account, accessGroup, dataProtection), change)
+			status = r
 			if status != errSecItemNotFound {
 				err = k.status("update", r)
 				return
@@ -794,15 +788,15 @@ func (k *keychainAPI) write(service, account, accessGroup, label, value string, 
 			ffi.SendIDID(add, Sel("setObject:forKey:"), NSString(label), objc.ID(k.label))
 		}
 		k.setAccessible(add, accessible, rawAccessible, dataProtection)
-		r, _, _ := purego.SyscallN(k.add, uintptr(add), 0)
-		status = int32(uint32(r))
+		r := ffi.SecItemAdd(add, nil)
+		status = r
 		if status == errSecDuplicateItem && !addOnly {
 			// Another thread or process added it since the update.
 			change := ffi.GetID(objc.ID(Class("NSMutableDictionary")), Sel("dictionary"))
 			ffi.SendIDID(change, Sel("setObject:forKey:"), data, objc.ID(k.valueData))
 			k.setAccessible(change, accessible, rawAccessible, dataProtection)
-			r, _, _ = purego.SyscallN(k.update, uintptr(k.query(service, account, accessGroup, dataProtection)), uintptr(change))
-			status = int32(uint32(r))
+			r = ffi.SecItemUpdate(k.query(service, account, accessGroup, dataProtection), change)
+			status = r
 			err = k.status("update", r)
 			return
 		}
@@ -815,8 +809,8 @@ func (k *keychainAPI) write(service, account, accessGroup, label, value string, 
 
 func (k *keychainAPI) remove(service, account, accessGroup string, dataProtection bool) (status int32, err error) {
 	withPool(func() {
-		r, _, _ := purego.SyscallN(k.del, uintptr(k.query(service, account, accessGroup, dataProtection)))
-		status = int32(uint32(r))
+		r := ffi.SecItemDelete(k.query(service, account, accessGroup, dataProtection))
+		status = r
 		if status != errSecItemNotFound {
 			err = k.status("delete", r)
 		}

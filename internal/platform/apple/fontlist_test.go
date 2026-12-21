@@ -10,13 +10,14 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestFontListTakesTheFirstFamilyInstalled(t *testing.T) {
 	family := func(list string) string {
 		font := Font(driver.Font{Family: list, Size: 12})
 		defer Release(font)
-		name := ctFontCopyFamilyName(font)
+		name := ffi.CTFontCopyFamilyName(font)
 		defer Release(name)
 		return GoString(objc.ID(name))
 	}
@@ -32,7 +33,7 @@ func TestStyledFacesOfNamedFamilies(t *testing.T) {
 	face := func(f driver.Font) string {
 		font := Font(f)
 		defer Release(font)
-		name := ctFontCopyPostScriptName(font)
+		name := ffi.CTFontCopyPostScriptName(font)
 		defer Release(name)
 		return GoString(objc.ID(name))
 	}
@@ -58,16 +59,16 @@ func TestStyledFacesOfNamedFamilies(t *testing.T) {
 func TestStyledFacesOfFallbackFamilies(t *testing.T) {
 	font := Font(driver.Font{Family: "Menlo, Times New Roman", Size: 12, Weight: 700, Italic: true})
 	defer Release(font)
-	desc := ctFontCopyFontDescriptor(font)
+	desc := ffi.CTFontCopyFontDescriptor(font)
 	defer Release(desc)
-	cascade := ctFontDescriptorCopyAttr(desc, attrCascadeList)
+	cascade := ffi.CTFontDescriptorCopyAttribute(desc, attrCascadeList)
 	defer Release(cascade)
-	if n := cfArrayGetCount(cascade); n != 1 {
+	if n := ffi.CFArrayGetCount(cascade); n != 1 {
 		t.Fatalf("cascade has %d entries, want Times New Roman", n)
 	}
-	fallback := ctFontCreateWithDescriptor(cfArrayGetValueAtIndex(cascade, 0), 12, 0)
+	fallback := ffi.CTFontCreateWithFontDescriptor(ffi.CFArrayGetValueAtIndex(cascade, 0), 12, 0)
 	defer Release(fallback)
-	name := ctFontCopyPostScriptName(fallback)
+	name := ffi.CTFontCopyPostScriptName(fallback)
 	defer Release(name)
 	if got := GoString(objc.ID(name)); !strings.Contains(got, "TimesNewRomanPS-BoldItalic") {
 		t.Fatalf("styled fallback face is %s, want Times New Roman bold italic", got)
@@ -92,7 +93,7 @@ func TestListsFallBackInTheStyledFace(t *testing.T) {
 			Release(f)
 		}
 		alone := Font(driver.Font{Family: c.fallback, Size: 12, Weight: c.weight, Italic: c.italic})
-		name := ctFontCopyPostScriptName(alone)
+		name := ffi.CTFontCopyPostScriptName(alone)
 		want := GoString(objc.ID(name))
 		Release(name)
 		Release(alone)
@@ -205,13 +206,13 @@ func TestEmojiOnlySkipsCJKFontCascadeKeepsParity(t *testing.T) {
 func runFaces(st driver.TextStyle, text string) []string {
 	str := attributed(&driver.AttributedText{Text: text, Style: st}, text, nil, nil)
 	defer Release(str)
-	line := ctLineCreateWithAttrString(str)
+	line := ffi.CTLineCreateWithAttributedString(str)
 	defer Release(line)
 	var out []string
-	runs := ctLineGetGlyphRuns(line)
-	for i := range cfArrayGetCount(runs) {
-		font := cfDictionaryGetValue(ctRunGetAttributes(cfArrayGetValueAtIndex(runs, i)), attrFont)
-		name := ctFontCopyPostScriptName(font)
+	runs := ffi.CTLineGetGlyphRuns(line)
+	for i := range ffi.CFArrayGetCount(runs) {
+		font := ffi.CFDictionaryGetValue(ffi.CTRunGetAttributes(ffi.CFArrayGetValueAtIndex(runs, i)), attrFont)
+		name := ffi.CTFontCopyPostScriptName(font)
 		out = append(out, GoString(objc.ID(name)))
 		Release(name)
 	}

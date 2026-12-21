@@ -84,10 +84,10 @@ func combineTracks(video, audio assetTrackResult) (objc.ID, error) {
 	}
 	picture := getCmTimeRange(video.track, sel("timeRange"))
 	sound := getCmTimeRange(audio.track, sel("timeRange"))
-	if picture.Duration.duration() <= 0 || sound.Duration.duration() <= 0 {
+	if cmDuration(picture.Duration) <= 0 || cmDuration(sound.Duration) <= 0 {
 		return 0, errors.New("separate audio needs tracks with finite durations")
 	}
-	if sound.Duration.duration() > picture.Duration.duration() {
+	if cmDuration(sound.Duration) > cmDuration(picture.Duration) {
 		sound.Duration = picture.Duration
 	}
 	composition := ffi.GetID(objc.ID(Class("AVMutableComposition")), sel("composition"))

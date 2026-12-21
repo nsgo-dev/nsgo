@@ -10,7 +10,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
@@ -89,13 +88,9 @@ func invokeExtraBlock(block objc.Block, data objc.ID, activity bool) {
 		Invoke          uintptr
 	})(extraBlockPointer(block))
 	if activity {
-		var f func(objc.Block, objc.ID)
-		purego.RegisterFunc(&f, header.Invoke)
-		f(block, data)
+		ffi.Call(header.Invoke, uintptr(block), uintptr(data))
 	} else {
-		var f func(objc.Block, objc.ID, objc.ID)
-		purego.RegisterFunc(&f, header.Invoke)
-		f(block, data, 0)
+		ffi.Call(header.Invoke, uintptr(block), uintptr(data), 0)
 	}
 }
 
@@ -334,9 +329,7 @@ func TestExtendedAppleAccuracyValidatesPurposeAndIgnoresDisposedAnswer(t *testin
 				Flags, Reserved int32
 				Invoke          uintptr
 			})(extraBlockPointer(retained))
-			var invoke func(objc.Block, objc.ID)
-			purego.RegisterFunc(&invoke, header.Invoke)
-			invoke(retained, 0)
+			ffi.Call(header.Invoke, uintptr(retained), 0)
 		})
 	})
 	onMain(func() {
@@ -349,9 +342,7 @@ func TestExtendedAppleAccuracyValidatesPurposeAndIgnoresDisposedAnswer(t *testin
 				Flags, Reserved int32
 				Invoke          uintptr
 			})(extraBlockPointer(retained))
-			var invoke func(objc.Block, objc.ID)
-			purego.RegisterFunc(&invoke, header.Invoke)
-			invoke(retained, 0)
+			ffi.Call(header.Invoke, uintptr(retained), 0)
 			ffi.BlockRelease(retained)
 		}
 	})
@@ -420,9 +411,7 @@ func TestExtendedAppleMotionLeaseExpiryAndDisposal(t *testing.T) {
 						Flags, Reserved int32
 						Invoke          uintptr
 					})(extraBlockPointer(b))
-					var invoke func(objc.Block)
-					purego.RegisterFunc(&invoke, header.Invoke)
-					invoke(b)
+					ffi.Call(header.Invoke, uintptr(b))
 					ffi.BlockRelease(b)
 				}
 				if mode == "dispose" {

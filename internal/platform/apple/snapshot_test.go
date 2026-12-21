@@ -20,19 +20,19 @@ func TestDrawImageFillingFillsTheContext(t *testing.T) {
 	}
 	src := bitmap(4)
 	red := ffi.ColorSRGB(1, 0, 0, 1)
-	cgContextSetFillColor(src, red)
+	ffi.CGContextSetFillColorWithColor(src, red)
 	Release(red)
-	cgContextFillRect(src, Rect(0, 0, 4, 4))
-	image := cgBitmapContextCreateImage(src)
+	ffi.CGContextFillRect(src, Rect(0, 0, 4, 4))
+	image := ffi.CGBitmapContextCreateImage(src)
 	Release(src)
 	defer Release(image)
 	// A context in pixels, as QuickLook hands a reply, and one in points
 	// of 2 pixels each.
 	for _, scale := range []float64{1, 2} {
 		ctx := bitmap(16)
-		cgContextScaleCTM(ctx, scale, scale)
+		ffi.CGContextScaleCTM(ctx, scale, scale)
 		DrawImageFilling(ctx, image)
-		out := cgBitmapContextCreateImage(ctx)
+		out := ffi.CGBitmapContextCreateImage(ctx)
 		Release(ctx)
 		img := readCGImageRGBA(out)
 		Release(out)
@@ -48,7 +48,7 @@ func TestDrawImageFillingWithoutShaderOrAtlasInit(t *testing.T) {
 	// cgContextGetClipBoundingBox must be registered by loadSharedCG during
 	// package init so QuickLook thumbnails work without initializing canvas
 	// shaders or atlases first (#4017).
-	if cgContextGetClipBoundingBox == nil {
+	if !ffi.HasCGContextGetClipBoundingBox() {
 		t.Fatal("cgContextGetClipBoundingBox is nil before canvas shader/atlas init")
 	}
 
@@ -63,10 +63,10 @@ func TestDrawImageFillingWithoutShaderOrAtlasInit(t *testing.T) {
 		t.Fatal("no source bitmap context")
 	}
 	blue := ffi.ColorSRGB(0, 0, 1, 1)
-	cgContextSetFillColor(src, blue)
+	ffi.CGContextSetFillColorWithColor(src, blue)
 	Release(blue)
-	cgContextFillRect(src, Rect(0, 0, 4, 4))
-	img := cgBitmapContextCreateImage(src)
+	ffi.CGContextFillRect(src, Rect(0, 0, 4, 4))
+	img := ffi.CGBitmapContextCreateImage(src)
 	Release(src)
 	defer Release(img)
 
@@ -82,7 +82,7 @@ func TestDrawImageFillingWithoutShaderOrAtlasInit(t *testing.T) {
 	DrawImage(dst, Rect(0, 0, 8, 8), 0)
 	DrawImageFilling(dst, img)
 
-	out := cgBitmapContextCreateImage(dst)
+	out := ffi.CGBitmapContextCreateImage(dst)
 	defer Release(out)
 	rgba := readCGImageRGBA(out)
 	if c := rgba.RGBAAt(4, 4); c.B < 0xf0 || c.A < 0xf0 {

@@ -277,8 +277,7 @@ func captureView(view objc.ID) image.Image {
 	if _, err := purego.Dlsym(cg, "CGWindowListCreateImage"); err != nil {
 		return nil
 	}
-	var windowImage func(bounds apple.CGRect, option, window, imageOption uint32) uintptr
-	purego.RegisterLibFunc(&windowImage, cg, "CGWindowListCreateImage")
+	ffi.LoadCoreGraphics()
 	inWindow := ffi.GetRectOfRectID(view, sel("convertRect:toView:"), ffi.GetRect(view, selBounds), objc.ID(0))
 	r := ffi.GetRectOfRect(window, sel("convertRectToScreen:"), inWindow)
 	screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
@@ -288,7 +287,7 @@ func captureView(view objc.ID) image.Image {
 		windowImageBoundsIgnoreFrame = 1 << 0
 		windowImageBestResolution    = 1 << 3
 	)
-	shot := windowImage(apple.Rect(r.Origin.X, h-r.Origin.Y-r.Size.Height, r.Size.Width, r.Size.Height),
+	shot := ffi.CGWindowListCreateImage(apple.Rect(r.Origin.X, h-r.Origin.Y-r.Size.Height, r.Size.Width, r.Size.Height),
 		windowListIncludingWindow, uint32(ffi.GetInt(window, sel("windowNumber"))), windowImageBoundsIgnoreFrame|windowImageBestResolution)
 	if shot == 0 {
 		return nil

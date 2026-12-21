@@ -97,7 +97,7 @@ var layers = []struct {
 	{"internal/engine", []string{"core", "internal/driver", "internal/filelock", "internal/logging", "internal/testhost"}},
 	{"internal/testhost", []string{"core", "internal/driver"}},
 	{"internal/platform/android/runtime", nil},
-	{"internal/platform/applelog", nil},
+	{"internal/platform/applelog", []string{"internal/platform/apple/ffi"}},
 	{"internal/platform/authscheme", []string{"internal/driver"}},
 	{"internal/platform/apple", append([]string{"internal/driver"}, platformShared...)},
 	{"internal/platform/apple/ffi", nil},

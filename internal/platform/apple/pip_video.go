@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
@@ -25,14 +24,12 @@ type pipVideo struct {
 var (
 	pipVideoOnce   sync.Once
 	pixelFormatKey uintptr
-	imageFromPixel func(uintptr, uintptr, *uintptr) int32
 )
 
 func loadPiPVideo() {
 	cv := load("/System/Library/Frameworks/CoreVideo.framework/CoreVideo")
-	vt := load("/System/Library/Frameworks/VideoToolbox.framework/VideoToolbox")
 	pixelFormatKey = constant(cv, "kCVPixelBufferPixelFormatTypeKey")
-	purego.RegisterLibFunc(&imageFromPixel, vt, "VTCreateCGImageFromCVPixelBuffer")
+	ffi.LoadVideoToolbox()
 }
 
 // SetPictureInPictureOwner selects the custom PiP tree that renders this video, or nil when the video returns to the ordinary view hierarchy.
@@ -136,7 +133,7 @@ func (v *Video) UpdatePictureInPictureFrame(background bool) bool {
 
 func (v *Video) showPiPVideoFrame(pixel uintptr) {
 	var image uintptr
-	if imageFromPixel(pixel, 0, &image) != 0 || image == 0 {
+	if ffi.VTCreateCGImageFromCVPixelBuffer(pixel, 0, &image) != 0 || image == 0 {
 		return
 	}
 	defer Release(image)
@@ -146,7 +143,7 @@ func (v *Video) showPiPVideoFrame(pixel uintptr) {
 		f.transform = pipVideoTransform(ffi.GetID(v.player, sel("currentItem")))
 		ffi.SendID(ffi.GetID(v.holder, sel("layer")), sel("addSublayer:"), f.layer)
 	}
-	size := CGSize{Width: float64(cgImageGetWidth(image)), Height: float64(cgImageGetHeight(image))}
+	size := CGSize{Width: float64(ffi.CGImageGetWidth(image)), Height: float64(ffi.CGImageGetHeight(image))}
 	if f.size != size {
 		f.size = size
 		v.layoutPiPVideo()

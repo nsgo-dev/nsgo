@@ -5,7 +5,6 @@ package ios
 import (
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -212,34 +211,23 @@ func inkBaselines(layer objc.ID, w, h float64) []float64 {
 
 // inkBitmap renders layer, w by h points, into an RGBA bitmap three pixels to the point on white, its rows going down from the top.
 func inkBitmap(layer objc.ID, w, h float64) (pix []byte, pw, ph int) {
-	cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_GLOBAL)
-	if err != nil {
+	if !ffi.LoadCoreGraphics() {
 		return nil, 0, 0
 	}
-	var (
-		colorSpace func() uintptr
-		bitmap     func(data unsafe.Pointer, w, h, bits, row, space uintptr, info uint32) uintptr
-		translate  func(ctx uintptr, x, y float64)
-		scale      func(ctx uintptr, x, y float64)
-	)
-	purego.RegisterLibFunc(&colorSpace, cg, "CGColorSpaceCreateDeviceRGB")
-	purego.RegisterLibFunc(&bitmap, cg, "CGBitmapContextCreate")
-	purego.RegisterLibFunc(&translate, cg, "CGContextTranslateCTM")
-	purego.RegisterLibFunc(&scale, cg, "CGContextScaleCTM")
 	const k = 3
 	pw, ph = int(w*k), int(h*k)
 	pix = make([]byte, pw*ph*4)
 	for i := range pix {
 		pix[i] = 0xff
 	}
-	space := colorSpace()
+	space := ffi.CGColorSpaceCreateDeviceRGB()
 	defer apple.Release(space)
 	const premultipliedLast = 1
-	ctx := bitmap(unsafe.Pointer(&pix[0]), uintptr(pw), uintptr(ph), 8, uintptr(pw*4), space, premultipliedLast)
+	ctx := ffi.CGBitmapContextCreate(uintptr(unsafe.Pointer(&pix[0])), uintptr(pw), uintptr(ph), 8, uintptr(pw*4), space, premultipliedLast)
 	defer apple.Release(ctx)
 	// Layers draw with y down from the top, as the bitmap's rows go.
-	translate(ctx, 0, float64(ph))
-	scale(ctx, k, -k)
+	ffi.CGContextTranslateCTM(ctx, 0, float64(ph))
+	ffi.CGContextScaleCTM(ctx, k, -k)
 	ffi.SendUintptr(layer, sel("renderInContext:"), ctx)
 	return pix, pw, ph
 }

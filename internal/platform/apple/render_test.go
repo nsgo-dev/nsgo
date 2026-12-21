@@ -12,9 +12,8 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
 )
 
@@ -68,8 +67,7 @@ func TestRenderDrawingAlternatingTintsAndCrops(t *testing.T) {
 
 // A render's cleanup gives back each tint and atlas crop its images cached, once (#2807).
 func TestDrawingRendererReleasesTintsAndCrops(t *testing.T) {
-	var retainCount func(uintptr) int
-	purego.RegisterLibFunc(&retainCount, load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"), "CFGetRetainCount")
+	ffi.LoadCoreFoundation()
 	prev := disableAtlasFast
 	disableAtlasFast = true
 	defer func() { disableAtlasFast = prev }()
@@ -100,7 +98,7 @@ func TestDrawingRendererReleasesTintsAndCrops(t *testing.T) {
 	}
 	r.release()
 	for _, ref := range held {
-		if n := retainCount(ref); n != 1 {
+		if n := ffi.CFGetRetainCount(ref); n != 1 {
 			t.Errorf("retain count after release = %d, want 1", n)
 		}
 		Release(ref)
@@ -178,8 +176,7 @@ func nearRGBA(a, b color.RGBA) bool {
 
 // Drawing the same frames of a sprite sheet again cuts no new CGImage, and the render's cleanup gives every cached crop back (#2814).
 func TestDrawImageFromReusesCrops(t *testing.T) {
-	var retainCount func(uintptr) int
-	purego.RegisterLibFunc(&retainCount, load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"), "CFGetRetainCount")
+	ffi.LoadCoreFoundation()
 	sheet := spriteSheet()
 	d := driver.NewDrawing(nil)
 	d.DrawImageFrom(sheet, 8, 0, 8, 8, 0, 0, 8, 8)
@@ -196,7 +193,7 @@ func TestDrawImageFromReusesCrops(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := image.NewRGBA(image.Rect(0, 0, 24, 8))
-		copy(got.Pix, unsafe.Slice((*byte)(cgOffscreenBitmapData(bitmap)), len(got.Pix)))
+		copy(got.Pix, unsafe.Slice((*byte)(unsafe.Pointer(ffi.CGBitmapContextGetData(bitmap))), len(got.Pix)))
 		Release(bitmap)
 		for i, want := range []color.RGBA{{0, 255, 0, 255}, {255, 255, 255, 255}, {255, 0, 0, 255}} {
 			if px := got.RGBAAt(i*8+4, 4); px != want {
@@ -224,7 +221,7 @@ func TestDrawImageFromReusesCrops(t *testing.T) {
 	}
 	r.release()
 	for _, ref := range held {
-		if c := retainCount(ref); c != 1 {
+		if c := ffi.CFGetRetainCount(ref); c != 1 {
 			t.Errorf("retain count after release = %d, want 1", c)
 		}
 		Release(ref)
@@ -253,7 +250,7 @@ func TestDrawImageFromManyTints(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := image.NewRGBA(image.Rect(0, 0, 8*len(spriteTints), 8))
-		copy(got.Pix, unsafe.Slice((*byte)(cgOffscreenBitmapData(bitmap)), len(got.Pix)))
+		copy(got.Pix, unsafe.Slice((*byte)(unsafe.Pointer(ffi.CGBitmapContextGetData(bitmap))), len(got.Pix)))
 		Release(bitmap)
 		for i, c := range spriteTints {
 			if px, want := got.RGBAAt(i*8+4, 4), rgba(c); !nearRGBA(px, want) {

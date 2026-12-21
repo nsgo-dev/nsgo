@@ -2,6 +2,8 @@
 
 package ffi
 
+import "unsafe"
+
 // A callback's target is a named function of this package, as c0 calls
 // it directly; it forwards to a hook the backend sets once, before it
 // hands the callback's address to the system, so the backend keeps the
@@ -18,3 +20,43 @@ func rootHitTest(self, cmd uintptr, p CGPoint) uintptr { return RootHitTest(self
 
 // RootHitTestIMP returns the hitTest: implementation calling RootHitTest.
 func RootHitTestIMP() uintptr { return rootHitTestCBAddr() }
+
+// AudioRouteChanged is a CoreAudio property listener following the default
+// devices, set by internal/platform/apple.
+var AudioRouteChanged func(object, n uint32, addresses unsafe.Pointer, client uintptr) int32
+
+//c0:callback conv=c target=audioRouteChanged
+type audioRouteChangedCB func(object, n uint32, addresses unsafe.Pointer, client uintptr) int32
+
+func audioRouteChanged(object, n uint32, addresses unsafe.Pointer, client uintptr) int32 {
+	return AudioRouteChanged(object, n, addresses, client)
+}
+
+// AudioRouteChangedCallback returns the C function calling AudioRouteChanged.
+func AudioRouteChangedCallback() uintptr { return audioRouteChangedCBAddr() }
+
+// AudioDeviceChanged is a CoreAudio property listener following an output
+// stream's device, set by internal/platform/apple.
+var AudioDeviceChanged func(object, n uint32, addresses unsafe.Pointer, client uintptr) int32
+
+//c0:callback conv=c target=audioDeviceChanged
+type audioDeviceChangedCB func(object, n uint32, addresses unsafe.Pointer, client uintptr) int32
+
+func audioDeviceChanged(object, n uint32, addresses unsafe.Pointer, client uintptr) int32 {
+	return AudioDeviceChanged(object, n, addresses, client)
+}
+
+// AudioDeviceChangedCallback returns the C function calling AudioDeviceChanged.
+func AudioDeviceChangedCallback() uintptr { return audioDeviceChangedCBAddr() }
+
+// HotKeyPressed is the Carbon event handler of global hot keys, set by
+// internal/platform/macos.
+var HotKeyPressed func(next, event, data uintptr) uintptr
+
+//c0:callback conv=c target=hotKeyPressed
+type hotKeyPressedCB func(next, event, data uintptr) uintptr
+
+func hotKeyPressed(next, event, data uintptr) uintptr { return HotKeyPressed(next, event, data) }
+
+// HotKeyPressedCallback returns the C function calling HotKeyPressed.
+func HotKeyPressedCallback() uintptr { return hotKeyPressedCBAddr() }

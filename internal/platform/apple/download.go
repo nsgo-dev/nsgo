@@ -15,11 +15,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
@@ -661,42 +659,6 @@ func (h *downloadHost) finishEvents() {
 	ffi.Send(completion, sel("release"))
 }
 
-type downloadSecurityAPI struct {
-	certificate, data uintptr
-	createCertificate func(uintptr, objc.ID) uintptr
-	createPolicy      func(bool, objc.ID) uintptr
-	createTrust       func(uintptr, uintptr, *uintptr) int32
-	setAnchors        func(uintptr, objc.ID) int32
-	setAnchorsOnly    func(uintptr, bool) int32
-	setNetwork        func(uintptr, bool) int32
-	setDate           func(uintptr, objc.ID) int32
-	evaluate          func(uintptr, uintptr) bool
-}
-
-var (
-	downloadSecurityOnce sync.Once
-	downloadSecurityVal  downloadSecurityAPI
-)
-
-func downloadSecurity() downloadSecurityAPI {
-	downloadSecurityOnce.Do(func() {
-		downloadSecurityVal = func() downloadSecurityAPI {
-			lib := load("/System/Library/Frameworks/Security.framework/Security")
-			api := downloadSecurityAPI{certificate: symbol(lib, "SecTrustGetCertificateAtIndex"), data: symbol(lib, "SecCertificateCopyData")}
-			purego.RegisterLibFunc(&api.createCertificate, lib, "SecCertificateCreateWithData")
-			purego.RegisterLibFunc(&api.createPolicy, lib, "SecPolicyCreateSSL")
-			purego.RegisterLibFunc(&api.createTrust, lib, "SecTrustCreateWithCertificates")
-			purego.RegisterLibFunc(&api.setAnchors, lib, "SecTrustSetAnchorCertificates")
-			purego.RegisterLibFunc(&api.setAnchorsOnly, lib, "SecTrustSetAnchorCertificatesOnly")
-			purego.RegisterLibFunc(&api.setNetwork, lib, "SecTrustSetNetworkFetchAllowed")
-			purego.RegisterLibFunc(&api.setDate, lib, "SecTrustSetVerifyDate")
-			purego.RegisterLibFunc(&api.evaluate, lib, "SecTrustEvaluateWithError")
-			return api
-		}()
-	})
-	return downloadSecurityVal
-}
-
 func downloadChallenge(self objc.ID, _ objc.SEL, _, native, challenge, completion objc.ID) {
 	h := downloadDelegates[self]
 	var task *downloadTask
@@ -714,13 +676,13 @@ func downloadChallenge(self objc.ID, _ objc.SEL, _, native, challenge, completio
 		return
 	}
 	trust := ffi.GetID(protection, sel("serverTrust"))
-	api := downloadSecurity()
-	certificate, _, _ := purego.SyscallN(api.certificate, uintptr(trust), 0)
+	ffi.LoadSecurity()
+	certificate := ffi.SecTrustGetCertificateAtIndex(uintptr(trust), 0)
 	if certificate == 0 {
 		CallBlock(completion, cancel, 0)
 		return
 	}
-	data, _, _ := purego.SyscallN(api.data, certificate)
+	data := ffi.SecCertificateCopyData(certificate)
 	if data == 0 {
 		CallBlock(completion, cancel, 0)
 		return
@@ -739,27 +701,27 @@ func downloadCertificateMatches(pin string, der []byte, host string, now time.Ti
 	if block == nil || block.Type != "CERTIFICATE" || !bytes.Equal(block.Bytes, der) {
 		return false
 	}
-	api := downloadSecurity()
-	certificate := api.createCertificate(0, NSData(der))
+	ffi.LoadSecurity()
+	certificate := ffi.SecCertificateCreateWithData(0, NSData(der))
 	if certificate == 0 {
 		return false
 	}
 	defer Release(certificate)
-	policy := api.createPolicy(true, NSString(host))
+	policy := ffi.SecPolicyCreateSSL(true, NSString(host))
 	if policy == 0 {
 		return false
 	}
 	defer Release(policy)
 	var trust uintptr
-	if api.createTrust(certificate, policy, &trust) != 0 || trust == 0 {
+	if ffi.SecTrustCreateWithCertificates(certificate, policy, &trust) != 0 || trust == 0 {
 		return false
 	}
 	defer Release(trust)
 	anchors := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), objc.ID(certificate))
 	date := ffi.GetIDOfFloat(objc.ID(Class("NSDate")), sel("dateWithTimeIntervalSince1970:"), float64(now.Unix())+float64(now.Nanosecond())/1e9)
 	// The exact leaf is the sole anchor. Keep the SSL hostname and date policies while avoiding intermediate downloads and Go's TLS stack.
-	return api.setAnchors(trust, anchors) == 0 && api.setAnchorsOnly(trust, true) == 0 &&
-		api.setNetwork(trust, false) == 0 && api.setDate(trust, date) == 0 && api.evaluate(trust, 0)
+	return ffi.SecTrustSetAnchorCertificates(trust, anchors) == 0 && ffi.SecTrustSetAnchorCertificatesOnly(trust, true) == 0 &&
+		ffi.SecTrustSetNetworkFetchAllowed(trust, false) == 0 && ffi.SecTrustSetVerifyDate(trust, date) == 0 && ffi.SecTrustEvaluateWithError(trust, 0)
 }
 
 // A malformed pinned URL is refused before any native network operation.

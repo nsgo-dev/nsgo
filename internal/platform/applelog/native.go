@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const publicFormat = "%{public}s\x00"
@@ -28,44 +29,15 @@ type dlInfo struct {
 }
 
 type systemAPI struct {
-	create       func(string, string) uintptr
-	emit         func(unsafe.Pointer, uintptr, uint8, *byte, *byte, uint32)
-	enabled      func(uintptr, uint8) bool
 	dso          unsafe.Pointer
 	format       *byte
 	objectString bool
-	makeString   func(uintptr, *byte, int, uint32, bool) uintptr
-	release      func(uintptr)
-	bundle       func() uintptr
-	bundleID     func(uintptr) uintptr
-	stringLength func(uintptr) int
-	copyString   func(uintptr, *byte, int, uint32) bool
 }
 
 var system = sync.OnceValues(func() (*systemAPI, error) {
-	lib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return nil, err
+	if !ffi.LoadSystem() || !ffi.LoadCoreFoundation() {
+		return nil, fmt.Errorf("libSystem or CoreFoundation did not load")
 	}
-	api := new(systemAPI)
-	for _, binding := range []struct {
-		name string
-		fn   any
-	}{
-		{"os_log_create", &api.create}, {"_os_log_impl", &api.emit}, {"os_log_type_enabled", &api.enabled},
-	} {
-		address, err := purego.Dlsym(lib, binding.name)
-		if err != nil {
-			return nil, err
-		}
-		purego.RegisterFunc(binding.fn, address)
-	}
-	address, err := purego.Dlsym(lib, "dladdr")
-	if err != nil {
-		return nil, err
-	}
-	var locate func(uintptr, *dlInfo) int32
-	purego.RegisterFunc(&locate, address)
 	foundation, err := purego.Dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
 	if err != nil {
 		return nil, err
@@ -75,33 +47,14 @@ var system = sync.OnceValues(func() (*systemAPI, error) {
 		return nil, err
 	}
 	var info dlInfo
-	if locate(logSymbol, &info) == 0 || info.base == nil {
+	if ffi.Dladdr(logSymbol, unsafe.Pointer(&info)) == 0 || info.base == nil {
 		return nil, fmt.Errorf("Foundation has no Mach-O image")
 	}
 	format, objectString, err := imageFormat(info.base)
 	if err != nil {
 		return nil, err
 	}
-	api.dso, api.format, api.objectString = info.base, format, objectString
-	cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return nil, err
-	}
-	for _, binding := range []struct {
-		name string
-		fn   any
-	}{
-		{"CFStringCreateWithBytes", &api.makeString}, {"CFRelease", &api.release},
-		{"CFBundleGetMainBundle", &api.bundle}, {"CFBundleGetIdentifier", &api.bundleID},
-		{"CFStringGetLength", &api.stringLength}, {"CFStringGetCString", &api.copyString},
-	} {
-		address, err := purego.Dlsym(cf, binding.name)
-		if err != nil {
-			return nil, err
-		}
-		purego.RegisterFunc(binding.fn, address)
-	}
-	return api, nil
+	return &systemAPI{dso: info.base, format: format, objectString: objectString}, nil
 })
 
 type nativeLog struct {
@@ -114,7 +67,7 @@ func newLog(subsystem, category string) (*nativeLog, error) {
 	if err != nil {
 		return nil, err
 	}
-	object := api.create(subsystem, category)
+	object := ffi.OsLogCreate(subsystem, category)
 	if object == 0 {
 		return nil, fmt.Errorf("could not create the unified log")
 	}
@@ -122,7 +75,7 @@ func newLog(subsystem, category string) (*nativeLog, error) {
 }
 
 func (l *nativeLog) write(kind uint8, text string) {
-	if !l.api.enabled(l.object, kind) {
+	if !ffi.OsLogTypeEnabled(l.object, kind) {
 		return
 	}
 	message := append([]byte(text), 0)
@@ -133,15 +86,15 @@ func (l *nativeLog) write(kind uint8, text string) {
 	buffer := [12]byte{2, 1, 0x22, 8}
 	pointer := uintptr(unsafe.Pointer(&message[0]))
 	if l.api.objectString {
-		pointer = l.api.makeString(0, &message[0], len(message)-1, 0x08000100, false)
+		pointer = ffi.String(&message[0], len(message)-1)
 		if pointer == 0 {
 			return
 		}
-		defer l.api.release(pointer)
+		defer ffi.Release(pointer)
 		buffer[2] = 0x42
 	}
 	binary.LittleEndian.PutUint64(buffer[4:], uint64(pointer))
-	l.api.emit(l.api.dso, l.object, kind, l.api.format, &buffer[0], uint32(len(buffer)))
+	ffi.OsLogImpl(l.api.dso, l.object, kind, l.api.format, &buffer[0], uint32(len(buffer)))
 	runtime.KeepAlive(message)
 }
 

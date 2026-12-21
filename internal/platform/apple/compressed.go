@@ -331,9 +331,9 @@ func (p *player) drawCompressedMetal(op *driver.DrawOp, im *loadedImage) bool {
 		return false
 	}
 	defer ffi.Send(state, selRelease)
-	ctm := cgContextGetCTM(p.ctx)
+	ctm := ffi.CGContextGetCTM(p.ctx)
 	m := canvasshade.Affine{A: ctm.A, B: ctm.B, C: ctm.C, D: ctm.D, E: ctm.X, F: ctm.Y}
-	clip := cgContextGetClipBoundingBox(p.ctx)
+	clip := ffi.CGContextGetClipBoundingBox(p.ctx)
 	x0, y0 := math.Inf(1), math.Inf(1)
 	x1, y1 := math.Inf(-1), math.Inf(-1)
 	for _, c := range [4][2]float64{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
@@ -372,10 +372,10 @@ func (p *player) drawCompressedMetal(op *driver.DrawOp, im *loadedImage) bool {
 		return true
 	}
 	defer Release(img)
-	cgContextSaveGState(p.ctx)
-	cgContextConcatCTM(p.ctx, ctm.invert())
+	ffi.CGContextSaveGState(p.ctx)
+	ffi.CGContextConcatCTM(p.ctx, invert(ctm))
 	p.drawImage(img, float64(pass.Bounds.Min.X), float64(pass.Bounds.Min.Y), float64(w), float64(h), driver.ImageSamplingNearest)
-	cgContextRestoreGState(p.ctx)
+	ffi.CGContextRestoreGState(p.ctx)
 	return true
 }
 

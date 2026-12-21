@@ -42,7 +42,7 @@ func TestNativeWindowHandle(t *testing.T) {
 		if !loadWindowList() {
 			t.Fatal("CoreGraphics' window list did not load")
 		}
-		info := cgWindowListCopyWindowInfo(listAll, 0)
+		info := ffi.CGWindowListCopyWindowInfo(listAll, 0)
 		if info == 0 {
 			t.Fatal("CGWindowListCopyWindowInfo lists no windows")
 		}

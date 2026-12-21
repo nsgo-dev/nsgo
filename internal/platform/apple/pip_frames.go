@@ -8,8 +8,8 @@ import (
 	"structs"
 	"sync"
 	"time"
+	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
@@ -19,19 +19,10 @@ import (
 // pending dirty flag rather than a queue of retained images. AVKit keeps
 // the last enqueued frame while the engine or app is suspended.
 var sampleOnce sync.Once
-var cmTimebaseCreate func(uintptr, uintptr, *uintptr) int32
-var cmHostClock func() uintptr
-var cmTimebaseSetTime func(uintptr, cmTime) int32
-var cmTimebaseSetRate func(uintptr, float64) int32
 var pixelSurfaceKey, pixelSpaceKey uintptr
-var cvBufferSetAttachment func(uintptr, uintptr, uintptr, uint32)
 
 var (
-	cvPixelBufferCreate func(uintptr, int, int, uint32, uintptr, *uintptr) int32
-	cmVideoDescription  func(uintptr, uintptr, *uintptr) int32
-	cmSampleCreate      func(uintptr, uintptr, bool, uintptr, uintptr, uintptr, *sampleTiming, *uintptr) int32
-	cmSampleAttachments func(uintptr, bool) uintptr
-	immediateKey        uintptr
+	immediateKey uintptr
 )
 
 type sampleTiming struct {
@@ -43,18 +34,10 @@ func loadSamples() {
 	pixelBuffersLoaded.Do(loadPixelBuffers)
 	cv := load("/System/Library/Frameworks/CoreVideo.framework/CoreVideo")
 	cm := load("/System/Library/Frameworks/CoreMedia.framework/CoreMedia")
-	reg := purego.RegisterLibFunc
-	reg(&cmTimebaseCreate, cm, "CMTimebaseCreateWithSourceClock")
-	reg(&cmHostClock, cm, "CMClockGetHostTimeClock")
-	reg(&cmTimebaseSetTime, cm, "CMTimebaseSetTime")
-	reg(&cmTimebaseSetRate, cm, "CMTimebaseSetRate")
-	reg(&cvBufferSetAttachment, cv, "CVBufferSetAttachment")
+	ffi.LoadCoreMedia()
+	ffi.LoadCoreVideo()
 	pixelSurfaceKey = constant(cv, "kCVPixelBufferIOSurfacePropertiesKey")
 	pixelSpaceKey = constant(cv, "kCVImageBufferCGColorSpaceKey")
-	reg(&cvPixelBufferCreate, cv, "CVPixelBufferCreate")
-	reg(&cmVideoDescription, cm, "CMVideoFormatDescriptionCreateForImageBuffer")
-	reg(&cmSampleCreate, cm, "CMSampleBufferCreateForImageBuffer")
-	reg(&cmSampleAttachments, cm, "CMSampleBufferGetSampleAttachmentsArray")
 	immediateKey = constant(cm, "kCMSampleAttachmentKey_DisplayImmediately")
 	bitmapsLoaded.Do(loadBitmaps)
 }
@@ -109,35 +92,35 @@ func sampleOfLayer(layer objc.ID, w, h int, pointsW, pointsH float64, position t
 	defer Release(empty)
 	attrs := dictionary([]uintptr{pixelSurfaceKey}, []uintptr{empty})
 	defer Release(attrs)
-	if status := cvPixelBufferCreate(0, w, h, pixelBGRA, attrs, &pixels); status != 0 {
+	if status := ffi.CVPixelBufferCreate(0, w, h, pixelBGRA, attrs, &pixels); status != 0 {
 		return 0, fmt.Errorf("PiP pixel buffer: %d", status)
 	}
 	defer Release(pixels)
-	cvBufferSetAttachment(pixels, pixelSpaceKey, srgb, 1)
-	if status := cvPixelBufferLock(pixels, 0); status != 0 {
+	ffi.CVBufferSetAttachment(pixels, pixelSpaceKey, srgb, 1)
+	if status := ffi.CVPixelBufferLockBaseAddress(pixels, 0); status != 0 {
 		return 0, fmt.Errorf("PiP pixel lock: %d", status)
 	}
-	defer cvPixelBufferUnlock(pixels, 0)
+	defer ffi.CVPixelBufferUnlockBaseAddress(pixels, 0)
 	const premultipliedFirst, byteOrder32Little = 2, 2 << 12
-	ctx := cgBitmapContextCreate(cvPixelBufferBase(pixels), uintptr(w), uintptr(h), 8, cvPixelBufferRow(pixels), srgb, premultipliedFirst|byteOrder32Little)
+	ctx := cgBitmapContextCreate(ffi.CVPixelBufferGetBaseAddress(pixels), uintptr(w), uintptr(h), 8, ffi.CVPixelBufferGetBytesPerRow(pixels), srgb, premultipliedFirst|byteOrder32Little)
 	if ctx == 0 {
 		return 0, fmt.Errorf("PiP bitmap context could not be created")
 	}
-	cgContextClearRect(ctx, Rect(0, 0, float64(w), float64(h)))
-	cgContextTranslateCTM(ctx, 0, float64(h))
-	cgContextScaleCTM(ctx, float64(w)/pointsW, -float64(h)/pointsH)
+	ffi.CGContextClearRect(ctx, Rect(0, 0, float64(w), float64(h)))
+	ffi.CGContextTranslateCTM(ctx, 0, float64(h))
+	ffi.CGContextScaleCTM(ctx, float64(w)/pointsW, -float64(h)/pointsH)
 	ffi.SendUintptr(layer, sel("renderInContext:"), ctx)
 	Release(ctx)
-	if status := cmVideoDescription(0, pixels, &format); status != 0 {
+	if status := ffi.CMVideoFormatDescriptionCreateForImageBuffer(0, pixels, &format); status != 0 {
 		return 0, fmt.Errorf("PiP video format: %d", status)
 	}
 	defer Release(format)
 	timing := sampleTiming{Presentation: cmTimeOf(position)}
-	if status := cmSampleCreate(0, pixels, true, 0, 0, format, &timing, &sample); status != 0 {
+	if status := ffi.CMSampleBufferCreateForImageBuffer(0, pixels, true, 0, 0, format, unsafe.Pointer(&timing), &sample); status != 0 {
 		return 0, fmt.Errorf("PiP video frame: %d", status)
 	}
-	if attachments := cmSampleAttachments(sample, true); attachments != 0 {
-		cfDictionarySet(cfArrayGetValueAtIndex(attachments, 0), immediateKey, cfTrue)
+	if attachments := ffi.CMSampleBufferGetSampleAttachmentsArray(sample, true); attachments != 0 {
+		ffi.CFDictionarySetValue(ffi.CFArrayGetValueAtIndex(attachments, 0), immediateKey, cfTrue)
 	}
 	return sample, nil
 }
@@ -157,16 +140,16 @@ func clampPiPPosition(position, duration time.Duration) time.Duration {
 func (p *PictureInPicture) configureTimebase(c driver.PictureInPictureConfig) {
 	sampleOnce.Do(loadSamples)
 	if p.timebase == 0 {
-		if cmTimebaseCreate(0, cmHostClock(), &p.timebase) != 0 {
+		if ffi.CMTimebaseCreateWithSourceClock(0, ffi.CMClockGetHostTimeClock(), &p.timebase) != 0 {
 			p.fail("PiP sample clock could not be created")
 			return
 		}
 		ffi.SendUintptr(p.layer, sel("setControlTimebase:"), p.timebase)
 	}
-	cmTimebaseSetTime(p.timebase, cmTimeOf(clampPiPPosition(c.Position, c.Duration)))
+	ffi.CMTimebaseSetTime(p.timebase, cmTimeOf(clampPiPPosition(c.Position, c.Duration)))
 	rate := float64(1)
 	if c.Paused {
 		rate = 0
 	}
-	cmTimebaseSetRate(p.timebase, rate)
+	ffi.CMTimebaseSetRate(p.timebase, rate)
 }

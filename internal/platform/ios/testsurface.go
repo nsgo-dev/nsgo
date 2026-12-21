@@ -15,7 +15,6 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -57,11 +56,11 @@ func scriptedTestInputAllowed(window, event objc.ID) bool {
 	var sender, ts uint64
 	hasHID := hidEvent != 0
 	if hasHID {
-		if hidGetSender != nil {
-			sender = hidGetSender(hidEvent)
+		if ffi.HasIOHIDEventGetSenderID() {
+			sender = ffi.IOHIDEventGetSenderID(hidEvent)
 		}
-		if hidGetTimeStamp != nil {
-			ts = hidGetTimeStamp(hidEvent)
+		if ffi.HasIOHIDEventGetTimeStamp() {
+			ts = ffi.IOHIDEventGetTimeStamp(hidEvent)
 		}
 	}
 	return scriptedInput.allowEvent(true, kind, uintptr(window), hasHID, sender, ts)
@@ -167,19 +166,8 @@ func (t *testSurface) window() (objc.ID, error) {
 // IOKit's digitizer and keyboard events and BackBoardServices' digitizer
 // info, from IOHIDEvent.h and BKSHIDEvent.h.
 var (
-	hidMu            sync.Mutex
-	hidLoaded        bool
-	hidDigitizer     func(alloc uintptr, time uint64, transducer, index, identity, mask, buttons uint32, x, y, z, tip, barrel float64, inRange, touching uint8, options uint32) uintptr
-	hidFinger        func(alloc uintptr, time uint64, index, identity, mask uint32, x, y, z, tip, twist float64, inRange, touching uint8, options uint32) uintptr
-	hidKeyboard      func(alloc uintptr, time uint64, page, usage uint32, down uint8, options uint32) uintptr
-	hidAppend        func(parent, child uintptr, options uint32)
-	hidSetInteger    func(event uintptr, field uint32, value int64)
-	hidSetFloat      func(event uintptr, field uint32, value float64)
-	hidSetSender     func(event uintptr, sender uint64)
-	hidGetSender     func(event uintptr) uint64
-	hidGetTimeStamp  func(event uintptr) uint64
-	bksDigitizerInfo func(event uintptr, context uint32, gesturePossible, gestureChange uint8, display uintptr, initial float64, force float32)
-	machAbsoluteTime func() uint64
+	hidMu     sync.Mutex
+	hidLoaded bool
 )
 
 func loadHID() error {
@@ -188,32 +176,9 @@ func loadHID() error {
 	if hidLoaded {
 		return nil
 	}
-	open := func(path string) (uintptr, error) {
-		return purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if !ffi.LoadIOKit() || !ffi.LoadBackBoardServices() || !ffi.LoadSystem() {
+		return errors.New("ios: IOKit or BackBoardServices did not load")
 	}
-	iokit, err := open("/System/Library/Frameworks/IOKit.framework/IOKit")
-	if err != nil {
-		return err
-	}
-	bbs, err := open("/System/Library/PrivateFrameworks/BackBoardServices.framework/BackBoardServices")
-	if err != nil {
-		return err
-	}
-	system, err := open("/usr/lib/libSystem.B.dylib")
-	if err != nil {
-		return err
-	}
-	purego.RegisterLibFunc(&hidDigitizer, iokit, "IOHIDEventCreateDigitizerEvent")
-	purego.RegisterLibFunc(&hidFinger, iokit, "IOHIDEventCreateDigitizerFingerEvent")
-	purego.RegisterLibFunc(&hidKeyboard, iokit, "IOHIDEventCreateKeyboardEvent")
-	purego.RegisterLibFunc(&hidAppend, iokit, "IOHIDEventAppendEvent")
-	purego.RegisterLibFunc(&hidSetInteger, iokit, "IOHIDEventSetIntegerValue")
-	purego.RegisterLibFunc(&hidSetFloat, iokit, "IOHIDEventSetFloatValue")
-	purego.RegisterLibFunc(&hidSetSender, iokit, "IOHIDEventSetSenderID")
-	purego.RegisterLibFunc(&hidGetSender, iokit, "IOHIDEventGetSenderID")
-	purego.RegisterLibFunc(&hidGetTimeStamp, iokit, "IOHIDEventGetTimeStamp")
-	purego.RegisterLibFunc(&bksDigitizerInfo, bbs, "BKSHIDEventSetDigitizerInfo")
-	purego.RegisterLibFunc(&machAbsoluteTime, system, "mach_absolute_time")
 	hidLoaded = true
 	return nil
 }
@@ -233,11 +198,11 @@ const (
 // enqueue hands event to UIKit as window w's, then releases it.
 func enqueue(w objc.ID, event uintptr) {
 	context := uint32(ffi.GetUint(w, sel("_contextId")))
-	hidSetSender(event, testSender)
-	if testInputFilter != nil && hidGetTimeStamp != nil {
-		scriptedInput.rememberHID(uintptr(w), hidGetTimeStamp(event))
+	ffi.IOHIDEventSetSenderID(event, testSender)
+	if testInputFilter != nil && ffi.HasIOHIDEventGetTimeStamp() {
+		scriptedInput.rememberHID(uintptr(w), ffi.IOHIDEventGetTimeStamp(event))
 	}
-	bksDigitizerInfo(event, context, 0, 0, 0, 0, 0)
+	ffi.BKSHIDEventSetDigitizerInfo(event, context, 0, 0, 0, 0, 0)
 	ffi.SendUintptr(ffi.GetID(objc.ID(apple.Class("UIApplication")), sel("sharedApplication")), sel("_enqueueHIDEvent:"), event)
 	apple.Release(event)
 }
@@ -275,19 +240,19 @@ func enqueueTouches(w objc.ID, ph phase, points ...driver.Point) {
 	if ph == move {
 		mask = maskPosition
 	}
-	now := machAbsoluteTime()
-	hand := hidDigitizer(0, now, transducerHand, 0, 0, mask, 0, 0, 0, 0, 0, 0, touching, touching, 0)
+	now := ffi.MachAbsoluteTime()
+	hand := ffi.IOHIDEventCreateDigitizerEvent(0, now, transducerHand, 0, 0, mask, 0, 0, 0, 0, 0, 0, touching, touching, 0)
 	if hand == 0 {
 		return
 	}
-	hidSetInteger(hand, fieldIntegrated, 1)
+	ffi.IOHIDEventSetIntegerValue(hand, fieldIntegrated, 1)
 	for i, p := range points {
-		finger := hidFinger(0, now, uint32(i+1), uint32(i+2), mask, float64(p.X), float64(p.Y), 0, float64(touching), 0, touching, touching, 0)
+		finger := ffi.IOHIDEventCreateDigitizerFingerEvent(0, now, uint32(i+1), uint32(i+2), mask, float64(p.X), float64(p.Y), 0, float64(touching), 0, touching, touching, 0)
 		if finger != 0 {
-			hidSetFloat(finger, fieldMajorRadius, 5)
-			hidSetFloat(finger, fieldMinorRadius, 5)
-			hidSetInteger(finger, fieldIntegrated, 1)
-			hidAppend(hand, finger, 0)
+			ffi.IOHIDEventSetFloatValue(finger, fieldMajorRadius, 5)
+			ffi.IOHIDEventSetFloatValue(finger, fieldMinorRadius, 5)
+			ffi.IOHIDEventSetIntegerValue(finger, fieldIntegrated, 1)
+			ffi.IOHIDEventAppendEvent(hand, finger, 0)
 			apple.Release(finger)
 		}
 	}
@@ -1150,7 +1115,7 @@ func hidKey(w objc.ID, usage uint32, isDown bool) {
 		if isDown {
 			d = 1
 		}
-		if ev := hidKeyboard(0, machAbsoluteTime(), keyboardUsagePage, usage, d, 0); ev != 0 {
+		if ev := ffi.IOHIDEventCreateKeyboardEvent(0, ffi.MachAbsoluteTime(), keyboardUsagePage, usage, d, 0); ev != 0 {
 			enqueue(w, ev)
 		}
 	})

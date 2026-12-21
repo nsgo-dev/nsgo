@@ -46,30 +46,16 @@ var system struct {
 
 func sel(name string) objc.SEL { return ffi.RegisterName(name) }
 
-var pool struct {
-	once sync.Once
-	push func() uintptr
-	pop  func(uintptr)
-}
-
 // withPool runs fn inside an autorelease pool of its own thread, which the goroutine deactivating has none of; without libobjc's functions it just runs fn.
 func withPool(fn func()) {
-	pool.once.Do(func() {
-		lib, err := purego.Dlopen("/usr/lib/libobjc.A.dylib", purego.RTLD_NOW)
-		if err != nil {
-			return
-		}
-		purego.RegisterLibFunc(&pool.push, lib, "objc_autoreleasePoolPush")
-		purego.RegisterLibFunc(&pool.pop, lib, "objc_autoreleasePoolPop")
-	})
-	if pool.push == nil {
+	if !ffi.LoadObjC() {
 		fn()
 		return
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	p := pool.push()
-	defer pool.pop(p)
+	p := ffi.ObjcAutoreleasePoolPush()
+	defer ffi.ObjcAutoreleasePoolPop(p)
 	fn()
 }
 

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
@@ -31,8 +30,7 @@ func TestRegisterClassRejectsDuplicateSelector(t *testing.T) {
 
 // TestRegisterClassAnswersNatively checks that a method whose Fn is an Answer returns it from a native function, with no Go callback behind it, whatever arguments it takes, as NSGo's views answer isFlipped.
 func TestRegisterClassAnswersNatively(t *testing.T) {
-	var methodImplementation func(objc.Class, objc.SEL) uintptr
-	purego.RegisterLibFunc(&methodImplementation, load("/usr/lib/libobjc.A.dylib"), "class_getMethodImplementation")
+	ffi.LoadObjC()
 	isProxy, conforms := ffi.RegisterName("isProxy"), ffi.RegisterName("conformsToProtocol:")
 	class := RegisterClass("NsgoTestAnswers", Class("NSObject"), nil, []objc.MethodDef{
 		{Cmd: isProxy, Fn: AnswerYes},
@@ -46,10 +44,10 @@ func TestRegisterClassAnswersNatively(t *testing.T) {
 	if ffi.GetBoolOfID(obj, conforms, objc.ID(0)) {
 		t.Error("conformsToProtocol: answers YES, want NO")
 	}
-	if got := methodImplementation(class, isProxy); got != answerYesIMP {
+	if got := ffi.ClassGetMethodImplementation(class, isProxy); got != answerYesIMP {
 		t.Errorf("isProxy's implementation is %#x, want the native YES at %#x", got, answerYesIMP)
 	}
-	if got := methodImplementation(class, conforms); got != answerNoIMP {
+	if got := ffi.ClassGetMethodImplementation(class, conforms); got != answerNoIMP {
 		t.Errorf("conformsToProtocol:'s implementation is %#x, want the native NO at %#x", got, answerNoIMP)
 	}
 }

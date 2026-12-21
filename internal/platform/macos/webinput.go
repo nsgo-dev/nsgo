@@ -5,10 +5,8 @@ package macos
 import (
 	"math"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -233,72 +231,26 @@ func webHover(web objc.ID, window int, at apple.CGPoint, flags uint) {
 	}
 }
 
-// eventCG is the CoreGraphics that makes mouse and scroll wheel events, nil where it did not load.
-var (
-	eventCGOnce sync.Once
-	eventCGVal  *struct {
-		mouse       func(source uintptr, kind uint32, at apple.CGPoint, button uint32) uintptr
-		scroll      func(source uintptr, units, count uint32, w1, w2, w3 int32) uintptr
-		setField    func(event uintptr, field uint32, value int64)
-		setLocation func(event uintptr, p apple.CGPoint)
-		setFlags    func(event uintptr, flags uint64)
-	}
-)
-
-func eventCG() *struct {
-	mouse       func(source uintptr, kind uint32, at apple.CGPoint, button uint32) uintptr
-	scroll      func(source uintptr, units, count uint32, w1, w2, w3 int32) uintptr
-	setField    func(event uintptr, field uint32, value int64)
-	setLocation func(event uintptr, p apple.CGPoint)
-	setFlags    func(event uintptr, flags uint64)
-} {
-	eventCGOnce.Do(func() {
-		eventCGVal = func() *struct {
-			mouse       func(source uintptr, kind uint32, at apple.CGPoint, button uint32) uintptr
-			scroll      func(source uintptr, units, count uint32, w1, w2, w3 int32) uintptr
-			setField    func(event uintptr, field uint32, value int64)
-			setLocation func(event uintptr, p apple.CGPoint)
-			setFlags    func(event uintptr, flags uint64)
-		} {
-			lib, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_LOCAL)
-			if err != nil {
-				return nil
-			}
-			cg := &struct {
-				mouse       func(source uintptr, kind uint32, at apple.CGPoint, button uint32) uintptr
-				scroll      func(source uintptr, units, count uint32, w1, w2, w3 int32) uintptr
-				setField    func(event uintptr, field uint32, value int64)
-				setLocation func(event uintptr, p apple.CGPoint)
-				setFlags    func(event uintptr, flags uint64)
-			}{}
-			purego.RegisterLibFunc(&cg.mouse, lib, "CGEventCreateMouseEvent")
-			purego.RegisterLibFunc(&cg.scroll, lib, "CGEventCreateScrollWheelEvent2")
-			purego.RegisterLibFunc(&cg.setField, lib, "CGEventSetIntegerValueField")
-			purego.RegisterLibFunc(&cg.setLocation, lib, "CGEventSetLocation")
-			purego.RegisterLibFunc(&cg.setFlags, lib, "CGEventSetFlags")
-			return cg
-		}()
-	})
-	return eventCGVal
-}
+// eventCG loads the CoreGraphics that makes mouse and scroll wheel
+// events, reporting whether it did.
+func eventCG() bool { return ffi.LoadCoreGraphics() }
 
 // eventFromCG is ev, a CoreGraphics event, as an NSEvent at at, a point in window. AppKit may give such an event no window, its location in the window then being its location on the screen, so it is put where the window's point is.
 func eventFromCG(ev uintptr, window objc.ID, at apple.CGPoint, flags uint) objc.ID {
-	cg := eventCG()
 	// kCGMouseEventWindowUnderMousePointer(ThatCanHandleThisEvent) from CGEventTypes.h.
 	const fieldWindow, fieldWindowHandling = 91, 92
 	number := int64(ffi.GetInt(window, sel("windowNumber")))
-	cg.setField(ev, fieldWindow, number)
-	cg.setField(ev, fieldWindowHandling, number)
-	cg.setFlags(ev, uint64(flags))
+	ffi.CGEventSetIntegerValueField(ev, fieldWindow, number)
+	ffi.CGEventSetIntegerValueField(ev, fieldWindowHandling, number)
+	ffi.CGEventSetFlags(ev, uint64(flags))
 	// CoreGraphics' screen points start at the top left of the main screen, AppKit's at its bottom left.
 	main := ffi.GetIDOfUint(ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens")), sel("objectAtIndex:"), uint(0))
 	height := ffi.GetRect(main, sel("frame")).Size.Height
 	screen := ffi.GetPointOfPoint(window, sel("convertPointToScreen:"), at)
-	cg.setLocation(ev, apple.CGPoint{X: screen.X, Y: height - screen.Y})
+	ffi.CGEventSetLocation(ev, apple.CGPoint{X: screen.X, Y: height - screen.Y})
 	ns := ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), ev)
 	if ffi.GetID(ns, sel("window")) == 0 {
-		cg.setLocation(ev, apple.CGPoint{X: at.X, Y: height - at.Y})
+		ffi.CGEventSetLocation(ev, apple.CGPoint{X: at.X, Y: height - at.Y})
 		ns = ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), ev)
 	}
 	return ns
@@ -306,35 +258,33 @@ func eventFromCG(ev uintptr, window objc.ID, at apple.CGPoint, flags uint) objc.
 
 // webOtherMouse hands web a middle button event of kind at at, a point in window, through method: only CoreGraphics names the button an NSEvent of another button has.
 func webOtherMouse(web, window objc.ID, at apple.CGPoint, kind uint, method string, flags uint, clicks int) {
-	cg := eventCG()
-	if cg == nil {
+	if !eventCG() {
 		return
 	}
 	// kCGMouseButtonCenter and kCGMouseEventClickState from CGEventTypes.h.
 	const buttonCenter, fieldClickState = 2, 1
-	ev := cg.mouse(0, uint32(kind), apple.CGPoint{}, buttonCenter)
+	ev := ffi.CGEventCreateMouseEvent(0, uint32(kind), apple.CGPoint{}, buttonCenter)
 	if ev == 0 {
 		return
 	}
 	defer apple.Release(ev)
-	cg.setField(ev, fieldClickState, int64(clicks))
+	ffi.CGEventSetIntegerValueField(ev, fieldClickState, int64(clicks))
 	ffi.SendID(web, sel(method), eventFromCG(ev, window, at, flags))
 }
 
 // webWheel hands web a continuous scroll of dx, dy points at at, a point in window, as a trackpad gives it: AppKit makes scroll wheel events only from CoreGraphics'.
 func webWheel(web, window objc.ID, at apple.CGPoint, dx, dy float64, flags uint) {
-	cg := eventCG()
-	if cg == nil {
+	if !eventCG() {
 		return
 	}
 	// kCGScrollEventUnitPixel, whose positive deltas scroll toward the top and left, and kCGScrollWheelEventIsContinuous from CGEventTypes.h.
 	const unitPixel, fieldContinuous = 0, 88
-	ev := cg.scroll(0, unitPixel, 2, int32(math.Round(-dy)), int32(math.Round(-dx)), 0)
+	ev := ffi.CGEventCreateScrollWheelEvent2(0, unitPixel, 2, int32(math.Round(-dy)), int32(math.Round(-dx)), 0)
 	if ev == 0 {
 		return
 	}
 	defer apple.Release(ev)
-	cg.setField(ev, fieldContinuous, 1)
+	ffi.CGEventSetIntegerValueField(ev, fieldContinuous, 1)
 	ffi.SendID(web, sel("scrollWheel:"), eventFromCG(ev, window, at, flags))
 }
 

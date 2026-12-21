@@ -5,9 +5,8 @@ package macos
 import (
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Global shortcuts are Carbon's hot keys, which fire whichever app has
@@ -16,12 +15,7 @@ import (
 // registered it.
 
 var carbon struct {
-	loaded                    bool
-	registerEventHotKey       func(code, modifiers uint32, id uint64, target uintptr, options uint32, ref *uintptr) int32
-	unregisterEventHotKey     func(ref uintptr) int32
-	getApplicationEventTarget func() uintptr
-	installEventHandler       func(target, handler uintptr, count uint32, types unsafe.Pointer, data uintptr, ref *uintptr) int32
-	getEventParameter         func(event uintptr, name, typ uint32, actual uintptr, size uintptr, actualSize uintptr, data unsafe.Pointer) int32
+	loaded bool
 }
 
 // hotKey is a registered global shortcut and the surface it reports to.
@@ -42,30 +36,25 @@ func fourCC(s string) uint32 {
 // of their presses, once; it reports whether they are there.
 func loadCarbon() bool {
 	if carbon.loaded {
-		return carbon.registerEventHotKey != nil
+		return ffi.HasRegisterEventHotKey()
 	}
 	carbon.loaded = true
-	lib, err := purego.Dlopen("/System/Library/Frameworks/Carbon.framework/Carbon", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
+	if !ffi.LoadCarbon() {
 		return false
 	}
-	purego.RegisterLibFunc(&carbon.registerEventHotKey, lib, "RegisterEventHotKey")
-	purego.RegisterLibFunc(&carbon.unregisterEventHotKey, lib, "UnregisterEventHotKey")
-	purego.RegisterLibFunc(&carbon.getApplicationEventTarget, lib, "GetApplicationEventTarget")
-	purego.RegisterLibFunc(&carbon.installEventHandler, lib, "InstallEventHandler")
-	purego.RegisterLibFunc(&carbon.getEventParameter, lib, "GetEventParameter")
-	handler := purego.NewCallback(func(next, event, data uintptr) uintptr {
+	ffi.HotKeyPressed = func(next, event, data uintptr) uintptr {
 		var id [2]uint32 // EventHotKeyID: its signature and ID
-		carbon.getEventParameter(event, fourCC("----"), fourCC("hkid"), 0, unsafe.Sizeof(id), 0, unsafe.Pointer(&id))
+		ffi.GetEventParameter(event, fourCC("----"), fourCC("hkid"), 0, unsafe.Sizeof(id), 0, unsafe.Pointer(&id))
 		if k, ok := registered[id[1]]; ok && k.owner.engine != nil && !k.owner.closed {
 			k.owner.engine.Dispatch(driver.Event{Kind: driver.EventHotKey, Count: id[1]})
 		}
 		return 0
-	})
+	}
+	handler := ffi.HotKeyPressedCallback()
 	const hotKeyPressed = 5
 	spec := [2]uint32{fourCC("keyb"), hotKeyPressed}
 	var ref uintptr
-	carbon.installEventHandler(carbon.getApplicationEventTarget(), handler, 1, unsafe.Pointer(&spec), 0, &ref)
+	ffi.InstallEventHandler(ffi.GetApplicationEventTarget(), handler, 1, unsafe.Pointer(&spec), 0, &ref)
 	return true
 }
 
@@ -92,7 +81,7 @@ func (s *surface) hotKeys(keys []driver.KeyBinding) {
 		var ref uintptr
 		// EventHotKeyID is its signature and the ID, passed in one register.
 		// Carbon refuses a combination this app has registered, or another has registered exclusively, with eventHotKeyExistsErr; it does not see other apps' ordinary registrations.
-		switch status := carbon.registerEventHotKey(code, mods, signature|uint64(k.ID)<<32, carbon.getApplicationEventTarget(), 0, &ref); status {
+		switch status := ffi.RegisterEventHotKey(code, mods, signature|uint64(k.ID)<<32, ffi.GetApplicationEventTarget(), 0, &ref); status {
 		case 0:
 			registered[k.ID] = hotKey{ref, s}
 			s.hotKeyState(k.ID, driver.HotKeyRegistered)
@@ -113,7 +102,7 @@ func (s *surface) hotKeyState(id uint32, state driver.HotKeyState) {
 // unregisterHotKeys unregisters every hot key.
 func unregisterHotKeys() {
 	for id, k := range registered {
-		carbon.unregisterEventHotKey(k.ref)
+		ffi.UnregisterEventHotKey(k.ref)
 		delete(registered, id)
 	}
 }

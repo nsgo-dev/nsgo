@@ -7,11 +7,9 @@ import (
 	"image"
 	"math"
 	"slices"
-	"structs"
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -20,78 +18,16 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
-var (
-	cgContextRotateCTM           func(ctx uintptr, a float64)
-	cgContextConcatCTM           func(ctx uintptr, m affine)
-	cgContextGetCTM              func(ctx uintptr) affine
-	cgContextBeginPath           func(ctx uintptr)
-	cgContextMoveToPoint         func(ctx uintptr, x, y float64)
-	cgContextAddLineToPoint      func(ctx uintptr, x, y float64)
-	cgContextAddQuadCurve        func(ctx uintptr, cx, cy, x, y float64)
-	cgContextAddCurve            func(ctx uintptr, x1, y1, x2, y2, x, y float64)
-	cgContextAddArc              func(ctx uintptr, x, y, r, a0, a1 float64, clockwise int32)
-	cgContextAddRect             func(ctx uintptr, r CGRect)
-	cgContextAddEllipseInRect    func(ctx uintptr, r CGRect)
-	cgContextAddPath             func(ctx, path uintptr)
-	cgContextCopyPath            func(ctx uintptr) uintptr
-	cgContextIsPathEmpty         func(ctx uintptr) bool
-	cgContextClosePath           func(ctx uintptr)
-	cgContextFillPath            func(ctx uintptr)
-	cgContextEOFillPath          func(ctx uintptr)
-	cgContextStrokePath          func(ctx uintptr)
-	cgContextClip                func(ctx uintptr)
-	cgContextEOClip              func(ctx uintptr)
-	cgContextReplacePathStroked  func(ctx uintptr)
-	cgContextSetFillColor        func(ctx, color uintptr)
-	cgContextSetStrokeColor      func(ctx, color uintptr)
-	cgContextSetLineWidth        func(ctx uintptr, w float64)
-	cgContextSetLineCap          func(ctx uintptr, c int32)
-	cgContextSetLineJoin         func(ctx uintptr, j int32)
-	cgContextSetMiterLimit       func(ctx uintptr, l float64)
-	cgContextSetAlpha            func(ctx uintptr, a float64)
-	cgContextSetBlendMode        func(ctx uintptr, mode int32)
-	cgContextClearRect           func(ctx uintptr, r CGRect)
-	cgContextFillRect            func(ctx uintptr, r CGRect)
-	cgContextSetTextMatrix       func(ctx uintptr, m affine)
-	cgContextSetTextDrawingMode  func(ctx uintptr, mode int32)
-	cgContextBeginTransparency   func(ctx, aux uintptr)
-	cgContextBeginTransparencyIn func(ctx uintptr, r CGRect, aux uintptr)
-	cgContextGetPathBoundingBox  func(ctx uintptr) CGRect
-	cgContextEndTransparency     func(ctx uintptr)
-	cgContextDrawImage           func(ctx uintptr, r CGRect, image uintptr)
-	cgContextGetClipBoundingBox  func(ctx uintptr) CGRect
-	cgContextClipToMask          func(ctx uintptr, r CGRect, mask uintptr)
-	cgGradientCreate             func(space uintptr, components, locations *float64, count uintptr) uintptr
-	cgImageCreateWithImageInRect func(image uintptr, r CGRect) uintptr
-	cgPathCreateWithRoundedRect  func(r CGRect, rw, rh float64, transform uintptr) uintptr
-
-	cgContextSetInterpolationQuality func(ctx uintptr, quality int32)
-)
-
 // Whether CoreGraphics may and should snap glyph positions: bools, 0 or 1.
-var (
-	cgContextSetAllowsFontSubpixelQuantization func(ctx uintptr, allows int32)
-	cgContextSetShouldSubpixelQuantizeFonts    func(ctx uintptr, should int32)
-)
 
 // Runs of points and rectangles go by pointer, in one call. The
 // gradients' CGPoints are their two fields, which arm64 and x86-64 pass
 // as two floats, without the cost of a struct argument.
-var (
-	cgContextAddLines           func(ctx uintptr, points []CGPoint)
-	cgContextAddRects           func(ctx uintptr, rects []CGRect)
-	cgContextDrawLinearGradient func(ctx, gradient uintptr, x0, y0, x1, y1 float64, options uint32)
-	cgContextDrawRadialGradient func(ctx, gradient uintptr, x0, y0, r0, x1, y1, r1 float64, options uint32)
-	cgContextDrawConicGradient  func(ctx, gradient uintptr, x, y, angle float64)
-)
 
 // affine is CGAffineTransform.
-type affine struct {
-	_                structs.HostLayout
-	A, B, C, D, X, Y float64
-}
+type affine = ffi.AffineTransform
 
-func (m affine) invert() affine {
+func invert(m affine) affine {
 	det := m.A*m.D - m.B*m.C
 	if det == 0 {
 		return affine{A: 1, D: 1}
@@ -100,82 +36,26 @@ func (m affine) invert() affine {
 		X: (m.C*m.Y - m.D*m.X) / det, Y: (m.B*m.X - m.A*m.Y) / det}
 }
 
+var canvasOnce sync.Once
+
+// cgImageCreateWithImageInRect and cgBitmapContextCreate are seams through
+// which tests count the crops and tinted copies a drawing makes.
 var (
-	canvasOnce sync.Once
+	cgImageCreateWithImageInRect = ffi.CGImageCreateWithImageInRect
+	cgBitmapContextCreate        = ffi.CGBitmapContextCreate
 )
 
-// loadSharedCG registers the minimal CoreGraphics context functions used by
-// text, inline backgrounds, picture snapshots and images so canvas.go's full
-// drawing machinery only links when an app uses canvases.
-func loadSharedCG(cg uintptr) {
-	reg := purego.RegisterLibFunc
-	registerSyscall(&cgContextBeginPath, cg, "CGContextBeginPath")
-	reg(&cgContextMoveToPoint, cg, "CGContextMoveToPoint")
-	reg(&cgContextAddLineToPoint, cg, "CGContextAddLineToPoint")
-	reg(&cgContextAddQuadCurve, cg, "CGContextAddQuadCurveToPoint")
-	reg(&cgContextAddRect, cg, "CGContextAddRect")
-	registerSyscall(&cgContextAddPath, cg, "CGContextAddPath")
-	registerSyscall(&cgContextFillPath, cg, "CGContextFillPath")
-	registerSyscall(&cgContextStrokePath, cg, "CGContextStrokePath")
-	registerSyscall(&cgContextClip, cg, "CGContextClip")
-	registerSyscall(&cgContextSetFillColor, cg, "CGContextSetFillColorWithColor")
-	registerSyscall(&cgContextSetStrokeColor, cg, "CGContextSetStrokeColorWithColor")
-	reg(&cgContextSetLineWidth, cg, "CGContextSetLineWidth")
-	reg(&cgContextClearRect, cg, "CGContextClearRect")
-	reg(&cgContextFillRect, cg, "CGContextFillRect")
-	reg(&cgContextDrawImage, cg, "CGContextDrawImage")
-	reg(&cgContextGetClipBoundingBox, cg, "CGContextGetClipBoundingBox")
-	reg(&cgContextSetInterpolationQuality, cg, "CGContextSetInterpolationQuality")
-	reg(&cgContextClipToMask, cg, "CGContextClipToMask")
-	reg(&cgImageCreateWithImageInRect, cg, "CGImageCreateWithImageInRect")
-	reg(&cgPathCreateWithRoundedRect, cg, "CGPathCreateWithRoundedRect")
-	reg(&cgBitmapContextCreateImage, cg, "CGBitmapContextCreateImage")
+func cgContextAddLines(ctx uintptr, points []CGPoint) {
+	ffi.CGContextAddLines(ctx, unsafe.SliceData(points), uintptr(len(points)))
+}
+
+func cgContextAddRects(ctx uintptr, rects []CGRect) {
+	ffi.CGContextAddRects(ctx, unsafe.SliceData(rects), uintptr(len(rects)))
 }
 
 func ensureCanvas() {
 	canvasOnce.Do(func() {
-		cg := cgLib
-		reg := purego.RegisterLibFunc
-		reg(&cgContextRotateCTM, cg, "CGContextRotateCTM")
-		reg(&cgContextConcatCTM, cg, "CGContextConcatCTM")
-		reg(&cgContextGetCTM, cg, "CGContextGetCTM")
-		reg(&cgContextAddCurve, cg, "CGContextAddCurveToPoint")
-		reg(&cgContextAddArc, cg, "CGContextAddArc")
-		reg(&cgContextAddEllipseInRect, cg, "CGContextAddEllipseInRect")
-		registerSyscall(&cgContextCopyPath, cg, "CGContextCopyPath")
-		registerSyscall(&cgContextIsPathEmpty, cg, "CGContextIsPathEmpty")
-		registerSyscall(&cgContextClosePath, cg, "CGContextClosePath")
-		registerSyscall(&cgContextEOFillPath, cg, "CGContextEOFillPath")
-		registerSyscall(&cgContextEOClip, cg, "CGContextEOClip")
-		registerSyscall(&cgContextReplacePathStroked, cg, "CGContextReplacePathWithStrokedPath")
-		registerSyscall(&cgContextSetLineCap, cg, "CGContextSetLineCap")
-		registerSyscall(&cgContextSetLineJoin, cg, "CGContextSetLineJoin")
-		reg(&cgContextSetMiterLimit, cg, "CGContextSetMiterLimit")
-		reg(&cgContextSetAlpha, cg, "CGContextSetAlpha")
-		registerSyscall(&cgContextSetBlendMode, cg, "CGContextSetBlendMode")
-		reg(&cgContextSetTextMatrix, cg, "CGContextSetTextMatrix")
-		registerSyscall(&cgContextSetTextDrawingMode, cg, "CGContextSetTextDrawingMode")
-		registerSyscall(&cgContextSetAllowsFontSubpixelQuantization, cg, "CGContextSetAllowsFontSubpixelQuantization")
-		registerSyscall(&cgContextSetShouldSubpixelQuantizeFonts, cg, "CGContextSetShouldSubpixelQuantizeFonts")
-		registerSyscall(&cgContextBeginTransparency, cg, "CGContextBeginTransparencyLayer")
-		reg(&cgContextBeginTransparencyIn, cg, "CGContextBeginTransparencyLayerWithRect")
-		reg(&cgContextGetPathBoundingBox, cg, "CGContextGetPathBoundingBox")
-		registerSyscall(&cgContextEndTransparency, cg, "CGContextEndTransparencyLayer")
-		addLines, addRects := symbol(cg, "CGContextAddLines"), symbol(cg, "CGContextAddRects")
-		cgContextAddLines = func(ctx uintptr, points []CGPoint) {
-			purego.SyscallN(addLines, ctx, uintptr(unsafe.Pointer(unsafe.SliceData(points))), uintptr(len(points)))
-		}
-		cgContextAddRects = func(ctx uintptr, rects []CGRect) {
-			purego.SyscallN(addRects, ctx, uintptr(unsafe.Pointer(unsafe.SliceData(rects))), uintptr(len(rects)))
-		}
-		reg(&cgContextDrawLinearGradient, cg, "CGContextDrawLinearGradient")
-		reg(&cgContextDrawRadialGradient, cg, "CGContextDrawRadialGradient")
-		// macOS 14 and iOS 17 draw conic gradients; earlier systems draw
-		// them as wedges.
-		if _, err := purego.Dlsym(cg, "CGContextDrawConicGradient"); err == nil {
-			reg(&cgContextDrawConicGradient, cg, "CGContextDrawConicGradient")
-		}
-		reg(&cgGradientCreate, cg, "CGGradientCreateWithColorComponents")
+		ffi.LoadCoreGraphics()
 		ensureOffscreen()
 	})
 }
@@ -187,11 +67,11 @@ func ensureCanvas() {
 // when Core Animation flipped the context and up when flip did: draw
 // learns which as baseUp.
 func DrawTopDown(ctx uintptr, height float64, flip bool, draw func(baseUp bool)) {
-	cgContextSaveGState(ctx)
-	defer cgContextRestoreGState(ctx)
+	ffi.CGContextSaveGState(ctx)
+	defer ffi.CGContextRestoreGState(ctx)
 	if flip {
-		cgContextTranslateCTM(ctx, 0, height)
-		cgContextScaleCTM(ctx, 1, -1)
+		ffi.CGContextTranslateCTM(ctx, 0, height)
+		ffi.CGContextScaleCTM(ctx, 1, -1)
 	}
 	draw(flip)
 }
@@ -290,18 +170,18 @@ func PlayOver(ctx uintptr, d *driver.Drawing, ops []driver.DrawOp, split driver.
 
 func newPlayer(ctx uintptr, d *driver.Drawing, ops []driver.DrawOp, split driver.CanvasSplit, host CanvasHost) *player {
 	ensureCanvas()
-	return &player{ctx: ctx, drawing: d, ops: ops, split: split, base: cgContextGetCTM(ctx), host: host,
+	return &player{ctx: ctx, drawing: d, ops: ops, split: split, base: ffi.CGContextGetCTM(ctx), host: host,
 		stack: []canvasState{{fill: 0x000000ff, stroke: 0x000000ff, alpha: 1}}}
 }
 
 func (p *player) run() {
 	ctx, ops := p.ctx, p.ops
-	cgContextSaveGState(ctx)
-	defer cgContextRestoreGState(ctx)
+	ffi.CGContextSaveGState(ctx)
+	defer ffi.CGContextRestoreGState(ctx)
 	defer p.releaseColors()
-	cgContextBeginPath(ctx)
-	p.color(cgContextSetFillColor, 0x000000ff)
-	p.color(cgContextSetStrokeColor, 0x000000ff)
+	ffi.CGContextBeginPath(ctx)
+	p.color(ffi.CGContextSetFillColorWithColor, 0x000000ff)
+	p.color(ffi.CGContextSetStrokeColorWithColor, 0x000000ff)
 	for i := 0; i < len(ops); i++ {
 		if p.split.Skips(i, &ops[i]) {
 			continue
@@ -314,7 +194,7 @@ func (p *player) run() {
 	}
 	// What the drawing saved and never restored.
 	for range len(p.stack) - 1 {
-		cgContextRestoreGState(ctx)
+		ffi.CGContextRestoreGState(ctx)
 	}
 }
 
@@ -356,7 +236,7 @@ const (
 func (p *player) open() bool {
 	if p.path == pathUnknown {
 		p.path = pathEmpty
-		if !cgContextIsPathEmpty(p.ctx) {
+		if !ffi.CGContextIsPathEmpty(p.ctx) {
 			p.path = pathOpen
 		}
 	}
@@ -405,9 +285,9 @@ func (p *player) keep(at int, fn func()) {
 		p.path = pathEmpty
 		return
 	}
-	path := cgContextCopyPath(p.ctx)
+	path := ffi.CGContextCopyPath(p.ctx)
 	fn()
-	cgContextAddPath(p.ctx, path)
+	ffi.CGContextAddPath(p.ctx, path)
 	Release(path)
 }
 
@@ -446,41 +326,41 @@ func (p *player) play(at int) {
 	f := func(v float32) float64 { return float64(v) }
 	switch op.Kind {
 	case driver.DrawSave:
-		cgContextSaveGState(ctx)
+		ffi.CGContextSaveGState(ctx)
 		p.stack = append(p.stack, *p.st())
 	case driver.DrawRestore:
 		if len(p.stack) > 1 {
-			cgContextRestoreGState(ctx)
+			ffi.CGContextRestoreGState(ctx)
 			p.stack = p.stack[:len(p.stack)-1]
 		}
 	case driver.DrawTranslate:
-		cgContextTranslateCTM(ctx, f(op.X), f(op.Y))
+		ffi.CGContextTranslateCTM(ctx, f(op.X), f(op.Y))
 	case driver.DrawScale:
-		cgContextScaleCTM(ctx, f(op.X), f(op.Y))
+		ffi.CGContextScaleCTM(ctx, f(op.X), f(op.Y))
 	case driver.DrawRotate:
-		cgContextRotateCTM(ctx, f(op.A))
+		ffi.CGContextRotateCTM(ctx, f(op.A))
 	case driver.DrawTransform:
-		cgContextConcatCTM(ctx, affine{A: f(op.X1), B: f(op.Y1), C: f(op.X2), D: f(op.Y2), X: f(op.X), Y: f(op.Y)})
+		ffi.CGContextConcatCTM(ctx, affine{A: f(op.X1), B: f(op.Y1), C: f(op.X2), D: f(op.Y2), X: f(op.X), Y: f(op.Y)})
 	case driver.DrawSetTransform:
-		cgContextConcatCTM(ctx, cgContextGetCTM(ctx).invert())
-		cgContextConcatCTM(ctx, p.base)
-		cgContextConcatCTM(ctx, affine{A: f(op.X1), B: f(op.Y1), C: f(op.X2), D: f(op.Y2), X: f(op.X), Y: f(op.Y)})
+		ffi.CGContextConcatCTM(ctx, invert(ffi.CGContextGetCTM(ctx)))
+		ffi.CGContextConcatCTM(ctx, p.base)
+		ffi.CGContextConcatCTM(ctx, affine{A: f(op.X1), B: f(op.Y1), C: f(op.X2), D: f(op.Y2), X: f(op.X), Y: f(op.Y)})
 	case driver.DrawBeginPath:
-		cgContextBeginPath(ctx)
+		ffi.CGContextBeginPath(ctx)
 		p.path = pathEmpty
 	case driver.DrawLineTo:
 		// The path holds points, or lines would have taken the op.
-		cgContextAddLineToPoint(ctx, f(op.X), f(op.Y))
+		ffi.CGContextAddLineToPoint(ctx, f(op.X), f(op.Y))
 	case driver.DrawQuadTo:
 		if !p.open() {
 			p.moveTo(f(op.X1), f(op.Y1))
 		}
-		cgContextAddQuadCurve(ctx, f(op.X1), f(op.Y1), f(op.X), f(op.Y))
+		ffi.CGContextAddQuadCurveToPoint(ctx, f(op.X1), f(op.Y1), f(op.X), f(op.Y))
 	case driver.DrawCubicTo:
 		if !p.open() {
 			p.moveTo(f(op.X1), f(op.Y1))
 		}
-		cgContextAddCurve(ctx, f(op.X1), f(op.Y1), f(op.X2), f(op.Y2), f(op.X), f(op.Y))
+		ffi.CGContextAddCurveToPoint(ctx, f(op.X1), f(op.Y1), f(op.X2), f(op.Y2), f(op.X), f(op.Y))
 	case driver.DrawArc:
 		// With y pointing down, CoreGraphics' clockwise is the
 		// canvas's counterclockwise.
@@ -488,7 +368,7 @@ func (p *player) play(at int) {
 		if op.CCW {
 			clockwise = 1
 		}
-		cgContextAddArc(ctx, f(op.X), f(op.Y), max(f(op.R), 0), f(op.A0), f(op.A1), clockwise)
+		ffi.CGContextAddArc(ctx, f(op.X), f(op.Y), max(f(op.R), 0), f(op.A0), f(op.A1), clockwise)
 		p.path = pathUnknown
 	case driver.DrawRect:
 		p.rects = append(p.rects[:0], Rect(f(op.X), f(op.Y), f(op.W), f(op.H)))
@@ -500,19 +380,19 @@ func (p *player) play(at int) {
 		x, y := f(op.X), f(op.Y)
 		w, h := max(f(op.W), 0), max(f(op.H), 0)
 		r := min(max(f(op.R), 0), w/2, h/2)
-		cgContextMoveToPoint(ctx, x+r, y)
-		cgContextAddArc(ctx, x+w-r, y+r, r, -math.Pi/2, 0, 0)
-		cgContextAddArc(ctx, x+w-r, y+h-r, r, 0, math.Pi/2, 0)
-		cgContextAddArc(ctx, x+r, y+h-r, r, math.Pi/2, math.Pi, 0)
-		cgContextAddArc(ctx, x+r, y+r, r, math.Pi, 3*math.Pi/2, 0)
-		cgContextClosePath(ctx)
+		ffi.CGContextMoveToPoint(ctx, x+r, y)
+		ffi.CGContextAddArc(ctx, x+w-r, y+r, r, -math.Pi/2, 0, 0)
+		ffi.CGContextAddArc(ctx, x+w-r, y+h-r, r, 0, math.Pi/2, 0)
+		ffi.CGContextAddArc(ctx, x+r, y+h-r, r, math.Pi/2, math.Pi, 0)
+		ffi.CGContextAddArc(ctx, x+r, y+r, r, math.Pi, 3*math.Pi/2, 0)
+		ffi.CGContextClosePath(ctx)
 		p.path = pathUnknown
 	case driver.DrawEllipse:
-		cgContextAddEllipseInRect(ctx, Rect(f(op.X-op.R), f(op.Y-op.RY), 2*f(op.R), 2*f(op.RY)))
+		ffi.CGContextAddEllipseInRect(ctx, Rect(f(op.X-op.R), f(op.Y-op.RY), 2*f(op.R), 2*f(op.RY)))
 		p.path = pathUnknown
 	case driver.DrawClosePath:
 		if p.open() {
-			cgContextClosePath(ctx)
+			ffi.CGContextClosePath(ctx)
 		}
 	case driver.DrawFill:
 		p.keep(at, func() { p.fillPath(op.EvenOdd) })
@@ -522,17 +402,17 @@ func (p *player) play(at int) {
 		p.st().clipped = true
 		p.keep(at, func() {
 			if op.EvenOdd {
-				cgContextEOClip(ctx)
+				ffi.CGContextEOClip(ctx)
 			} else {
-				cgContextClip(ctx)
+				ffi.CGContextClip(ctx)
 			}
 		})
 	case driver.DrawFillColor:
 		p.st().fill, p.st().fillGrad = op.Color, nil
-		p.color(cgContextSetFillColor, op.Color)
+		p.color(ffi.CGContextSetFillColorWithColor, op.Color)
 	case driver.DrawStrokeColor:
 		p.st().stroke, p.st().strokeGrad = op.Color, nil
-		p.color(cgContextSetStrokeColor, op.Color)
+		p.color(ffi.CGContextSetStrokeColorWithColor, op.Color)
 	case driver.DrawFillGradient:
 		if op.Gradient != nil && len(op.Gradient.Stops) > 0 {
 			p.st().fillGrad = op.Gradient
@@ -542,13 +422,13 @@ func (p *player) play(at int) {
 			p.st().strokeGrad = op.Gradient
 		}
 	case driver.DrawLineWidth:
-		cgContextSetLineWidth(ctx, f(op.W))
+		ffi.CGContextSetLineWidth(ctx, f(op.W))
 	case driver.DrawLineCap:
-		cgContextSetLineCap(ctx, int32(op.Cap))
+		ffi.CGContextSetLineCap(ctx, int32(op.Cap))
 	case driver.DrawLineJoin:
-		cgContextSetLineJoin(ctx, int32(op.Join))
+		ffi.CGContextSetLineJoin(ctx, int32(op.Join))
 	case driver.DrawMiterLimit:
-		cgContextSetMiterLimit(ctx, f(op.W))
+		ffi.CGContextSetMiterLimit(ctx, f(op.W))
 	case driver.DrawLineDash:
 		var dash []float64
 		if op.Dash != nil {
@@ -561,17 +441,17 @@ func (p *player) play(at int) {
 		p.setDash(nil, f(op.W))
 	case driver.DrawAlpha:
 		p.st().alpha = min(max(f(op.A), 0), 1)
-		cgContextSetAlpha(ctx, p.st().alpha)
+		ffi.CGContextSetAlpha(ctx, p.st().alpha)
 	case driver.DrawComposite:
 		if int(op.Composite) < len(blendModes) {
 			p.st().composite = op.Composite
-			cgContextSetBlendMode(ctx, blendModes[op.Composite])
+			ffi.CGContextSetBlendMode(ctx, blendModes[op.Composite])
 		}
 	case driver.DrawShadow:
-		cgContextSetShadowWithColor(ctx, shadowOffset(f(op.X), f(op.Y), p.host.BaseUp), f(op.R), p.cgColor(op.Color))
+		ffi.CGContextSetShadowWithColor(ctx, shadowOffset(f(op.X), f(op.Y), p.host.BaseUp), f(op.R), p.cgColor(op.Color))
 		p.st().shadow = op.Color&0xff != 0
 	case driver.DrawClear:
-		cgContextClearRect(ctx, Rect(f(op.X), f(op.Y), f(op.W), f(op.H)))
+		ffi.CGContextClearRect(ctx, Rect(f(op.X), f(op.Y), f(op.W), f(op.H)))
 	case driver.DrawFillText, driver.DrawStrokeText:
 		p.text(op)
 	case driver.DrawImage:
@@ -607,10 +487,10 @@ func (p *player) setDash(lengths []float64, phase float64) {
 		st.dash = lengths
 	}
 	if len(st.dash) == 0 {
-		cgContextSetLineDash(p.ctx, 0, nil, 0)
+		ffi.CGContextSetLineDash(p.ctx, 0, nil, 0)
 		return
 	}
-	cgContextSetLineDash(p.ctx, st.phase, &st.dash[0], uintptr(len(st.dash)))
+	ffi.CGContextSetLineDash(p.ctx, st.phase, &st.dash[0], uintptr(len(st.dash)))
 }
 
 // drawing lets one canvas at a time draw what takes state Core Graphics
@@ -680,24 +560,24 @@ func (p *player) layered(gradient bool, pt paint, inPath bool, draw func()) {
 	var box CGRect
 	inPath = inPath && !unbounded
 	if inPath {
-		box = cgContextGetPathBoundingBox(p.ctx)
+		box = ffi.CGContextGetPathBoundingBox(p.ctx)
 	}
 	// Inside, the draw is plain and shares only what it paints; ending the
 	// layer composites it under the shadow and operator.
 	p.draw(pt == paintShared, func() {
 		if inPath {
-			cgContextBeginTransparencyIn(p.ctx, box, 0)
+			ffi.CGContextBeginTransparencyLayerWithRect(p.ctx, box, 0)
 		} else {
-			cgContextBeginTransparency(p.ctx, 0)
+			ffi.CGContextBeginTransparencyLayer(p.ctx, 0)
 		}
-		cgContextSaveGState(p.ctx)
-		cgContextSetBlendMode(p.ctx, 0)
-		cgContextSetAlpha(p.ctx, 1)
-		cgContextSetShadowWithColor(p.ctx, CGSize{}, 0, 0)
+		ffi.CGContextSaveGState(p.ctx)
+		ffi.CGContextSetBlendMode(p.ctx, 0)
+		ffi.CGContextSetAlpha(p.ctx, 1)
+		ffi.CGContextSetShadowWithColor(p.ctx, CGSize{}, 0, 0)
 		draw()
-		cgContextRestoreGState(p.ctx)
+		ffi.CGContextRestoreGState(p.ctx)
 	})
-	p.draw(st.shadow || st.composite != driver.CompositeSourceOver, func() { cgContextEndTransparency(p.ctx) })
+	p.draw(st.shadow || st.composite != driver.CompositeSourceOver, func() { ffi.CGContextEndTransparencyLayer(p.ctx) })
 }
 
 // fillGlyphOutlines fills the glyphs of line, whose origin is x, y, as
@@ -708,41 +588,41 @@ func (p *player) layered(gradient bool, pt paint, inPath bool, draw func()) {
 // glyphs. The path being built survives the fill.
 func (p *player) fillGlyphOutlines(line uintptr, x, y float64, color driver.Color) {
 	var kept uintptr
-	if !cgContextIsPathEmpty(p.ctx) {
-		kept = cgContextCopyPath(p.ctx)
-		cgContextBeginPath(p.ctx)
+	if !ffi.CGContextIsPathEmpty(p.ctx) {
+		kept = ffi.CGContextCopyPath(p.ctx)
+		ffi.CGContextBeginPath(p.ctx)
 	}
-	p.color(cgContextSetFillColor, color)
-	runs := ctLineGetGlyphRuns(line)
+	p.color(ffi.CGContextSetFillColorWithColor, color)
+	runs := ffi.CTLineGetGlyphRuns(line)
 	var glyphs []uint16
 	var at []CGPoint
-	for i := range cfArrayGetCount(runs) {
-		run := cfArrayGetValueAtIndex(runs, i)
-		n := ctRunGetGlyphCount(run)
+	for i := range ffi.CFArrayGetCount(runs) {
+		run := ffi.CFArrayGetValueAtIndex(runs, i)
+		n := ffi.CTRunGetGlyphCount(run)
 		if n == 0 {
 			continue
 		}
 		glyphs, at = slices.Grow(glyphs[:0], n)[:n], slices.Grow(at[:0], n)[:n]
-		ctRunGetGlyphs(run, cfRange{}, &glyphs[0])
-		ctRunGetPositions(run, cfRange{}, &at[0])
-		font := cfDictionaryGetValue(ctRunGetAttributes(run), attrFont)
-		if font == 0 || ctFontGetSymbolicTraits(font)&ctFontColorGlyphsTrait != 0 {
-			ctRunDraw(run, p.ctx, 0, 0)
+		ffi.CTRunGetGlyphs(run, cfRange{}, &glyphs[0])
+		ffi.CTRunGetPositions(run, cfRange{}, &at[0])
+		font := ffi.CFDictionaryGetValue(ffi.CTRunGetAttributes(run), attrFont)
+		if font == 0 || ffi.CTFontGetSymbolicTraits(font)&ctFontColorGlyphsTrait != 0 {
+			ffi.CTRunDraw(run, p.ctx, 0, 0)
 			continue
 		}
 		for j := range n {
 			// Glyphs stand upright in a context whose y axis points down.
 			// A blank glyph, such as a space's, has no outline.
 			m := affine{A: 1, D: -1, X: x + at[j].X, Y: y - at[j].Y}
-			if path := ctFontCreatePathForGlyph(font, glyphs[j], &m); path != 0 {
-				cgContextAddPath(p.ctx, path)
-				cgPathRelease(path)
+			if path := ffi.CTFontCreatePathForGlyph(font, glyphs[j], &m); path != 0 {
+				ffi.CGContextAddPath(p.ctx, path)
+				ffi.CGPathRelease(path)
 			}
 		}
-		cgContextFillPath(p.ctx)
+		ffi.CGContextFillPath(p.ctx)
 	}
 	if kept != 0 {
-		cgContextAddPath(p.ctx, kept)
+		ffi.CGContextAddPath(p.ctx, kept)
 		Release(kept)
 	}
 }
@@ -752,7 +632,7 @@ func fillPaint(color driver.Color, g *driver.CanvasGradient) paint {
 	switch {
 	case g == nil:
 		return solid(color)
-	case g.Conic && cgContextDrawConicGradient == nil:
+	case g.Conic && !ffi.HasCGContextDrawConicGradient():
 		// conicWedges fills each wedge in a color of its own.
 		return paintShared
 	}
@@ -765,20 +645,20 @@ func (p *player) fillPath(evenOdd bool) {
 	p.layered(g != nil, fillPaint(st.fill, g), true, func() {
 		if g == nil {
 			if evenOdd {
-				cgContextEOFillPath(p.ctx)
+				ffi.CGContextEOFillPath(p.ctx)
 			} else {
-				cgContextFillPath(p.ctx)
+				ffi.CGContextFillPath(p.ctx)
 			}
 			return
 		}
-		cgContextSaveGState(p.ctx)
+		ffi.CGContextSaveGState(p.ctx)
 		if evenOdd {
-			cgContextEOClip(p.ctx)
+			ffi.CGContextEOClip(p.ctx)
 		} else {
-			cgContextClip(p.ctx)
+			ffi.CGContextClip(p.ctx)
 		}
 		p.gradient(g)
-		cgContextRestoreGState(p.ctx)
+		ffi.CGContextRestoreGState(p.ctx)
 	})
 }
 
@@ -787,14 +667,14 @@ func (p *player) strokePath() {
 	g := st.strokeGrad
 	p.layered(g != nil, fillPaint(st.stroke, g), false, func() {
 		if g == nil {
-			cgContextStrokePath(p.ctx)
+			ffi.CGContextStrokePath(p.ctx)
 			return
 		}
-		cgContextSaveGState(p.ctx)
-		cgContextReplacePathStroked(p.ctx)
-		cgContextClip(p.ctx)
+		ffi.CGContextSaveGState(p.ctx)
+		ffi.CGContextReplacePathWithStrokedPath(p.ctx)
+		ffi.CGContextClip(p.ctx)
 		p.gradient(g)
-		cgContextRestoreGState(p.ctx)
+		ffi.CGContextRestoreGState(p.ctx)
 	})
 }
 
@@ -805,7 +685,7 @@ const padEnds = 1 | 2
 // gradient paints g over the clip, in its own transform.
 func (p *player) gradient(g *driver.CanvasGradient) {
 	m := g.Matrix()
-	cgContextConcatCTM(p.ctx, affine{A: float64(m[0]), B: float64(m[1]), C: float64(m[2]), D: float64(m[3]),
+	ffi.CGContextConcatCTM(p.ctx, affine{A: float64(m[0]), B: float64(m[1]), C: float64(m[2]), D: float64(m[3]),
 		X: float64(m[4]), Y: float64(m[5])})
 	stops := g.Stops
 	x1, y1, x2, y2 := float64(g.X1), float64(g.Y1), float64(g.X2), float64(g.Y2)
@@ -831,15 +711,15 @@ func (p *player) gradient(g *driver.CanvasGradient) {
 	defer Release(grad)
 	switch {
 	case g.Conic:
-		if cgContextDrawConicGradient != nil {
-			cgContextDrawConicGradient(p.ctx, grad, x1, y1, float64(g.Angle))
+		if ffi.HasCGContextDrawConicGradient() {
+			ffi.CGContextDrawConicGradient(p.ctx, grad, x1, y1, float64(g.Angle))
 		} else {
 			p.conicWedges(g)
 		}
 	case g.Radial:
-		cgContextDrawRadialGradient(p.ctx, grad, x1, y1, r1, x2, y2, r2, padEnds)
+		ffi.CGContextDrawRadialGradient(p.ctx, grad, x1, y1, r1, x2, y2, r2, padEnds)
 	default:
-		cgContextDrawLinearGradient(p.ctx, grad, x1, y1, x2, y2, padEnds)
+		ffi.CGContextDrawLinearGradient(p.ctx, grad, x1, y1, x2, y2, padEnds)
 	}
 }
 
@@ -871,12 +751,12 @@ func (p *player) conicWedges(g *driver.CanvasGradient) {
 	for i := range n {
 		a0 := float64(g.Angle) + 2*math.Pi*float64(i)/n
 		a1 := float64(g.Angle) + 2*math.Pi*float64(i+1)/n + 0.01
-		p.color(cgContextSetFillColor, g.At((float64(i)+0.5)/n))
-		cgContextBeginPath(p.ctx)
-		cgContextMoveToPoint(p.ctx, cx, cy)
-		cgContextAddArc(p.ctx, cx, cy, r, a0, a1, 0)
-		cgContextClosePath(p.ctx)
-		cgContextFillPath(p.ctx)
+		p.color(ffi.CGContextSetFillColorWithColor, g.At((float64(i)+0.5)/n))
+		ffi.CGContextBeginPath(p.ctx)
+		ffi.CGContextMoveToPoint(p.ctx, cx, cy)
+		ffi.CGContextAddArc(p.ctx, cx, cy, r, a0, a1, 0)
+		ffi.CGContextClosePath(p.ctx)
+		ffi.CGContextFillPath(p.ctx)
 	}
 }
 
@@ -892,7 +772,7 @@ func cgGradient(stops []driver.GradientStop) uintptr {
 		comps = append(comps, r, g, b, a)
 		locs = append(locs, min(max(float64(s.Offset), 0), 1))
 	}
-	return cgGradientCreate(srgb, &comps[0], &locs[0], uintptr(len(stops)))
+	return ffi.CGGradientCreateWithColorComponents(srgb, &comps[0], &locs[0], uintptr(len(stops)))
 }
 
 // text draws one line of text at the op's point, moved by its alignment:
@@ -910,34 +790,34 @@ func (p *player) text(op *driver.DrawOp) {
 	}
 	t := driver.AttributedText{Text: op.Text, Style: driver.TextStyle{Font: op.Font, Color: color}}
 	str := attributed(&t, t.Text, nil, nil)
-	line := ctLineCreateWithAttrString(str)
+	line := ffi.CTLineCreateWithAttributedString(str)
 	Release(str)
 	defer Release(line)
 	precise := op.TextRendering == driver.TextRenderingGeometricPrecision
 	show := func() {
 		// Glyphs draw upright in a context whose y axis points down.
-		cgContextSetTextMatrix(p.ctx, affine{A: 1, D: -1})
-		cgContextSetTextPosition(p.ctx, float64(op.X+op.X1), float64(op.Y+op.Y1))
+		ffi.CGContextSetTextMatrix(p.ctx, affine{A: 1, D: -1})
+		ffi.CGContextSetTextPosition(p.ctx, float64(op.X+op.X1), float64(op.Y+op.Y1))
 		if stroke {
-			cgContextSetTextDrawingMode(p.ctx, textStroke)
+			ffi.CGContextSetTextDrawingMode(p.ctx, textStroke)
 		}
 		if precise {
 			// Filled glyphs otherwise snap to quarter pixels across and
 			// whole pixels down, where stroked ones never do. The
 			// settings are the graphics state's, which restoring resets.
-			cgContextSaveGState(p.ctx)
-			cgContextSetAllowsFontSubpixelQuantization(p.ctx, 0)
-			cgContextSetShouldSubpixelQuantizeFonts(p.ctx, 0)
+			ffi.CGContextSaveGState(p.ctx)
+			ffi.CGContextSetAllowsFontSubpixelQuantization(p.ctx, 0)
+			ffi.CGContextSetShouldSubpixelQuantizeFonts(p.ctx, 0)
 			if stroke {
-				ctLineDraw(line, p.ctx)
+				ffi.CTLineDraw(line, p.ctx)
 			} else {
 				p.fillGlyphOutlines(line, float64(op.X+op.X1), float64(op.Y+op.Y1), color)
 			}
-			cgContextRestoreGState(p.ctx)
+			ffi.CGContextRestoreGState(p.ctx)
 		} else {
-			ctLineDraw(line, p.ctx)
+			ffi.CTLineDraw(line, p.ctx)
 		}
-		cgContextSetTextDrawingMode(p.ctx, textFill)
+		ffi.CGContextSetTextDrawingMode(p.ctx, textFill)
 	}
 	// Glyphs under a gradient draw in the color, then the gradient blends
 	// over them source-in.
@@ -951,13 +831,13 @@ func (p *player) text(op *driver.DrawOp) {
 			return
 		}
 		// The glyphs drawn plain, then the gradient over them alone.
-		cgContextBeginTransparency(p.ctx, 0)
+		ffi.CGContextBeginTransparencyLayer(p.ctx, 0)
 		show()
-		cgContextSaveGState(p.ctx)
-		cgContextSetBlendMode(p.ctx, blendModes[driver.CompositeSourceIn])
+		ffi.CGContextSaveGState(p.ctx)
+		ffi.CGContextSetBlendMode(p.ctx, blendModes[driver.CompositeSourceIn])
 		p.gradient(grad)
-		cgContextRestoreGState(p.ctx)
-		cgContextEndTransparency(p.ctx)
+		ffi.CGContextRestoreGState(p.ctx)
+		ffi.CGContextEndTransparencyLayer(p.ctx)
 	})
 }
 
@@ -1050,13 +930,13 @@ func (p *player) image(op *driver.DrawOp) {
 
 func (p *player) drawImage(src uintptr, x, y, w, h float64, sampling driver.ImageSampling) {
 	p.layered(false, paintShaded, false, func() {
-		cgContextSaveGState(p.ctx)
+		ffi.CGContextSaveGState(p.ctx)
 		// Images draw bottom up: flip them into the top-down space.
-		cgContextTranslateCTM(p.ctx, x, y+h)
-		cgContextScaleCTM(p.ctx, 1, -1)
+		ffi.CGContextTranslateCTM(p.ctx, x, y+h)
+		ffi.CGContextScaleCTM(p.ctx, 1, -1)
 		setImageSampling(p.ctx, sampling)
-		cgContextDrawImage(p.ctx, Rect(0, 0, w, h), src)
-		cgContextRestoreGState(p.ctx)
+		ffi.CGContextDrawImage(p.ctx, Rect(0, 0, w, h), src)
+		ffi.CGContextRestoreGState(p.ctx)
 	})
 }
 
@@ -1121,7 +1001,7 @@ func (img *loadedImage) tinted(tint driver.Color) uintptr {
 	if tinted == 0 {
 		return 0
 	}
-	limit := min(maxImageTints, max(minImageTints, maxImageTintPixels/max(cgImageGetWidth(img.image)*cgImageGetHeight(img.image), 1)))
+	limit := min(maxImageTints, max(minImageTints, maxImageTintPixels/max(ffi.CGImageGetWidth(img.image)*ffi.CGImageGetHeight(img.image), 1)))
 	for len(img.tints) >= limit {
 		Release(img.tints[0].image)
 		img.dropCrops(img.tints[0].color)
@@ -1133,10 +1013,10 @@ func (img *loadedImage) tinted(tint driver.Color) uintptr {
 
 // tintedImage returns a new premultiplied copy of image in image's color space (falling back to sRGB) with its channels multiplied by tint, or 0; the caller releases it.
 func tintedImage(image uintptr, tint driver.Color) uintptr {
-	w, h := cgImageGetWidth(image), cgImageGetHeight(image)
+	w, h := ffi.CGImageGetWidth(image), ffi.CGImageGetHeight(image)
 	bitmapsLoaded.Do(loadBitmaps)
 	const premultipliedLast = 1
-	space := cgImageGetColorSpace(image)
+	space := ffi.CGImageGetColorSpace(image)
 	if space == 0 {
 		space = srgb
 	}
@@ -1149,8 +1029,8 @@ func tintedImage(image uintptr, tint driver.Color) uintptr {
 		return 0
 	}
 	defer Release(ctx)
-	cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), image)
-	data := cgBitmapContextGetData(ctx)
+	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), image)
+	data := ffi.CGBitmapContextGetData(ctx)
 	pix := unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&data))), w*h*4)
 	driver.TintImagePixels(pix, pix, tint, false, true)
 	return rgbaImageWithSpace(pix, w, h, space)
@@ -1529,13 +1409,13 @@ func trimCanvasFrames(frames, pixels int) {
 // Tint paints c over what ctx holds in r, where it holds anything: a
 // text's bound color over all of its glyphs.
 func Tint(ctx uintptr, r CGRect, c driver.Color) {
-	cgContextSaveGState(ctx)
-	cgContextSetBlendMode(ctx, blendModes[driver.CompositeSourceIn])
+	ffi.CGContextSaveGState(ctx)
+	ffi.CGContextSetBlendMode(ctx, blendModes[driver.CompositeSourceIn])
 	ref := CGColor(c)
-	cgContextSetFillColor(ctx, ref)
+	ffi.CGContextSetFillColorWithColor(ctx, ref)
 	Release(ref)
-	cgContextFillRect(ctx, r)
-	cgContextRestoreGState(ctx)
+	ffi.CGContextFillRect(ctx, r)
+	ffi.CGContextRestoreGState(ctx)
 }
 
 // Damaged is the area of a canvas to draw again after its animated

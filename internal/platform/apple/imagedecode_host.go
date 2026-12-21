@@ -8,6 +8,7 @@ import (
 	"math"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/raster"
 )
 
@@ -30,11 +31,11 @@ func readImageIO(ctx context.Context, r raster.Request) (driver.DecodedImage, er
 			return d, image.ErrFormat
 		}
 		defer Release(url)
-		src = cgImageSourceCreateWithURL(url, 0)
+		src = ffi.CGImageSourceCreateWithURL(url, 0)
 	} else {
-		data := cfDataCreate(0, &r.Data[0], len(r.Data))
+		data := ffi.CFDataCreate(0, &r.Data[0], len(r.Data))
 		defer Release(data)
-		src = cgImageSourceCreateWithData(data, 0)
+		src = ffi.CGImageSourceCreateWithData(data, 0)
 	}
 	if src == 0 {
 		return d, image.ErrFormat
@@ -57,7 +58,7 @@ func readImageIO(ctx context.Context, r raster.Request) (driver.DecodedImage, er
 	}
 	opts := thumbnailOptions(request{limit: r.MaxEdge}.maxPixels(w, h))
 	defer Release(opts)
-	img := cgImageSourceCreateThumbnail(src, 0, opts)
+	img := ffi.CGImageSourceCreateThumbnailAtIndex(src, 0, opts)
 	if img == 0 {
 		return driver.DecodedImage{}, image.ErrFormat
 	}

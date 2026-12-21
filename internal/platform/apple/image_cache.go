@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -187,13 +188,13 @@ func (c *decodedImageCache) putFile(key decodedCacheKey, d decoded, lf imageload
 }
 
 func decodedBytes(img uintptr) int64 {
-	w, h := cgImageGetWidth(img), cgImageGetHeight(img)
+	w, h := ffi.CGImageGetWidth(img), ffi.CGImageGetHeight(img)
 	if w <= 0 || h <= 0 {
 		return 0
 	}
 	sz := int64(w) * int64(h) * 4
-	if cgImageGetBytesPerRow != nil {
-		if bpr := int64(cgImageGetBytesPerRow(img)); bpr > 0 {
+	if ffi.HasCGImageGetBytesPerRow() {
+		if bpr := int64(ffi.CGImageGetBytesPerRow(img)); bpr > 0 {
 			if actual := bpr * int64(h); actual > sz {
 				sz = actual
 			}

@@ -23,7 +23,6 @@ const ageRangeLibrary = "NSGoDeclaredAgeRange.framework/NSGoDeclaredAgeRange"
 
 var ageRange struct {
 	mu    sync.Mutex
-	call  func(id uint32, request string)
 	calls map[uint32]ageRangeCall
 	next  uint32
 }
@@ -77,18 +76,12 @@ func loadAgeRange() bool {
 			}
 			return
 		}
-		var start func(answer uintptr)
-		for _, f := range []struct {
-			fn   any
-			name string
-		}{{&start, "nsgo_agerange_start"}, {&ageRange.call, "nsgo_agerange_call"}} {
-			if _, err := purego.Dlsym(lib, f.name); err != nil {
-				logging.Errorf("nsgo: declared age range is unavailable: the app's NSGoDeclaredAgeRange has no %s: build it again", f.name)
-				return
-			}
-			purego.RegisterLibFunc(f.fn, lib, f.name)
+		if missing := ffi.BindAgeRange(lib); missing != "" {
+			logging.Errorf("nsgo: declared age range is unavailable: the app's NSGoDeclaredAgeRange has no %s: build it again", missing)
+			return
 		}
-		start(purego.NewCallback(ageRangeAnswered))
+		ffi.AgeRangeAnswered = ageRangeAnswered
+		ffi.AgeRangeStart(ffi.AgeRangeAnsweredCallback())
 		loadAgeRangeOK = true
 	})
 	return loadAgeRangeOK
@@ -142,7 +135,7 @@ func HandleAgeRange(it *driver.MountItem, presentation objc.ID, dispatch func(dr
 	}
 	ageRange.calls[id] = ageRangeCall{count: it.Count, dispatch: dispatch}
 	ageRange.mu.Unlock()
-	ageRange.call(id, string(data))
+	ffi.AgeRangeCall(id, string(data))
 }
 
 type ageRangeRequest struct {

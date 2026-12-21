@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -15,8 +14,7 @@ import (
 
 // The from value must outlive the set that replaces and releases the layer's own (#995).
 func TestAnimateKeepsTheFromValueAliveAcrossSet(t *testing.T) {
-	var retainCount func(uintptr) int
-	purego.RegisterLibFunc(&retainCount, load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"), "CFGetRetainCount")
+	ffi.LoadCoreFoundation()
 	layer := ffi.GetID(objc.ID(ffi.GetClass("CAShapeLayer")), selNew)
 	defer ffi.Send(layer, selRelease)
 	path := cgPath(driver.RoundedRect(nil, 0, 0, 10, 10, driver.Corners{}, false, false))
@@ -28,7 +26,7 @@ func TestAnimateKeepsTheFromValueAliveAcrossSet(t *testing.T) {
 	tr := driver.Transition{Duration: time.Second}
 	var held int
 	animate(layer, "path", &tr, false, func() {
-		held = retainCount(old)
+		held = ffi.CFGetRetainCount(old)
 		ffi.SendUintptr(layer, sel("setPath:"), next)
 	})
 	if held < 2 {
@@ -63,8 +61,7 @@ func TestMoveBordersAboveBackdropLayer(t *testing.T) {
 }
 
 func TestForgetBordersReleasesSideLayers(t *testing.T) {
-	var retainCount func(objc.ID) int
-	purego.RegisterLibFunc(&retainCount, load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"), "CFGetRetainCount")
+	ffi.LoadCoreFoundation()
 	layer := ffi.GetID(objc.ID(ffi.GetClass("CALayer")), selNew)
 	defer ffi.Send(layer, selRelease)
 	setBorders(layer, &driver.ViewStyle{Borders: driver.Edges{Top: 1, Bottom: 2}, BorderColors: driver.EdgeColors{Top: driver.RGB(0xff0000), Bottom: driver.RGB(0x0000ff)}}, &driver.Transition{}, 0)
@@ -77,7 +74,7 @@ func TestForgetBordersReleasesSideLayers(t *testing.T) {
 	for i, side := range sides {
 		ffi.Send(side, sel("retain"))
 		defer ffi.Send(side, selRelease)
-		before[i] = retainCount(side)
+		before[i] = ffi.CFGetRetainCount(uintptr(side))
 	}
 	ForgetBorders(layer)
 	if rings[layer] != nil {
@@ -88,7 +85,7 @@ func TestForgetBordersReleasesSideLayers(t *testing.T) {
 			t.Errorf("side %d stayed in the layer tree", i)
 		}
 		// The layer tree's reference and the ring's are both gone.
-		if after := retainCount(side); after > before[i]-2 {
+		if after := ffi.CFGetRetainCount(uintptr(side)); after > before[i]-2 {
 			t.Errorf("side %d kept %d references, had %d with the ring's and the tree's", i, after, before[i])
 		}
 	}

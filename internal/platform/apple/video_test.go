@@ -50,10 +50,10 @@ func TestCMTime(t *testing.T) {
 	if got := cmTimeOf(1500 * time.Millisecond); got.Value != 900 || got.Timescale != 600 || got.Flags != 1 {
 		t.Errorf("cmTimeOf(1.5s) = %+v", got)
 	}
-	if d := cmTimeOf(2 * time.Second).duration(); d != 2*time.Second {
+	if d := cmDuration(cmTimeOf(2 * time.Second)); d != 2*time.Second {
 		t.Errorf("duration = %v, want 2s", d)
 	}
-	if d := (cmTime{Value: 0, Timescale: 0, Flags: 1 | 0x10}).duration(); d != 0 {
+	if d := cmDuration(cmTime{Value: 0, Timescale: 0, Flags: 1 | 0x10}); d != 0 {
 		t.Errorf("indefinite duration = %v, want 0", d)
 	}
 }

@@ -96,8 +96,8 @@ func playAtlasMode(t *testing.T, d *driver.Drawing, w, h int, flipped, fast bool
 	}
 	ffi.Send(layer, sel("display"))
 	if flipped {
-		cgContextTranslateCTM(ctx, 0, float64(h))
-		cgContextScaleCTM(ctx, 1, -1)
+		ffi.CGContextTranslateCTM(ctx, 0, float64(h))
+		ffi.CGContextScaleCTM(ctx, 1, -1)
 	}
 	ffi.SendUintptr(layer, sel("renderInContext:"), ctx)
 	return img
@@ -417,8 +417,8 @@ func TestAtlasBitmapTargetDirectAndDamageClip(t *testing.T) {
 	defer Release(ctxRef)
 
 	damage := Rect(16, 16, 32, 32)
-	cgContextClipToRect(ctx, damage)
-	cgContextClipToRect(ctxRef, damage)
+	ffi.CGContextClipToRect(ctx, damage)
+	ffi.CGContextClipToRect(ctxRef, damage)
 
 	Play(ctx, d, d.Ops, CanvasHost{Ratio: canvastest.Scale})
 	prev := disableAtlasFast

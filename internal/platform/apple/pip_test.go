@@ -9,7 +9,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
@@ -118,7 +117,7 @@ func TestPictureInPictureDelegateAndOwnership(t *testing.T) {
 		t.Fatal("delegate lost paused state")
 	}
 	r := getCmTimeRangeOfID(delegate, sel("pictureInPictureControllerTimeRangeForPlayback:"), p.controller)
-	if r.Duration.duration() != time.Minute {
+	if cmDuration(r.Duration) != time.Minute {
 		t.Fatalf("delegate range %+v", r)
 	}
 	var skipped bool
@@ -154,9 +153,7 @@ func TestPictureInPictureFramesContainUpdatedPixels(t *testing.T) {
 	layer := ffi.GetID(objc.ID(Class("CALayer")), sel("new"))
 	defer ffi.Send(layer, sel("release"))
 	ffi.SendRect(layer, sel("setBounds:"), Rect(0, 0, 4, 2))
-	cm := load("/System/Library/Frameworks/CoreMedia.framework/CoreMedia")
-	var getPixels func(uintptr) uintptr
-	purego.RegisterLibFunc(&getPixels, cm, "CMSampleBufferGetImageBuffer")
+	ffi.LoadCoreMedia()
 	for _, color := range []struct {
 		r, g, b float64
 		want    [3]byte
@@ -168,14 +165,14 @@ func TestPictureInPictureFramesContainUpdatedPixels(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		pixels := getPixels(sample)
-		if cvPixelBufferLock(pixels, 0) != 0 {
+		pixels := ffi.CMSampleBufferGetImageBuffer(sample)
+		if ffi.CVPixelBufferLockBaseAddress(pixels, 0) != 0 {
 			t.Fatal("cannot read sample pixels")
 		}
-		address := cvPixelBufferBase(pixels)
+		address := ffi.CVPixelBufferGetBaseAddress(pixels)
 		bytes := unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&address))), 3)
 		got := [3]byte{bytes[0], bytes[1], bytes[2]}
-		cvPixelBufferUnlock(pixels, 0)
+		ffi.CVPixelBufferUnlockBaseAddress(pixels, 0)
 		Release(sample)
 		if got != color.want {
 			t.Fatalf("BGRA frame %v, want %v", got, color.want)
@@ -192,9 +189,7 @@ func TestPictureInPictureImageRefreshesWithoutEngineCommit(t *testing.T) {
 	iv.Layout(CGSize{Width: 4, Height: 2})
 	p := &PictureInPicture{}
 	iv.Changed = p.Dirty
-	cm := load("/System/Library/Frameworks/CoreMedia.framework/CoreMedia")
-	var getPixels func(uintptr) uintptr
-	purego.RegisterLibFunc(&getPixels, cm, "CMSampleBufferGetImageBuffer")
+	ffi.LoadCoreMedia()
 	for _, color := range []struct {
 		fill string
 		want [3]byte
@@ -213,14 +208,14 @@ func TestPictureInPictureImageRefreshesWithoutEngineCommit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		pixels := getPixels(sample)
-		if cvPixelBufferLock(pixels, 0) != 0 {
+		pixels := ffi.CMSampleBufferGetImageBuffer(sample)
+		if ffi.CVPixelBufferLockBaseAddress(pixels, 0) != 0 {
 			t.Fatal("cannot read image sample pixels")
 		}
-		address := cvPixelBufferBase(pixels)
+		address := ffi.CVPixelBufferGetBaseAddress(pixels)
 		b := unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&address))), 3)
 		got := [3]byte{b[0], b[1], b[2]}
-		cvPixelBufferUnlock(pixels, 0)
+		ffi.CVPixelBufferUnlockBaseAddress(pixels, 0)
 		Release(sample)
 		if got != color.want {
 			t.Fatalf("loaded %s image frame %v, want %v", color.fill, got, color.want)
@@ -418,10 +413,8 @@ func TestPictureInPictureTimebaseClampsPositionToDuration(t *testing.T) {
 	if p.timebase == 0 {
 		t.Fatal("configureTimebase did not create a CMTimebase")
 	}
-	cm := load("/System/Library/Frameworks/CoreMedia.framework/CoreMedia")
-	var cmTimebaseGetTime func(uintptr) cmTime
-	purego.RegisterLibFunc(&cmTimebaseGetTime, cm, "CMTimebaseGetTime")
-	if got := cmTimebaseGetTime(p.timebase).duration(); got != 5*time.Second {
+	ffi.LoadCoreMedia()
+	if got := cmDuration(ffi.CMTimebaseGetTime(p.timebase)); got != 5*time.Second {
 		t.Fatalf("timebase time = %v, want clamped 5s", got)
 	}
 }

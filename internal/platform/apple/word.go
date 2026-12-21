@@ -3,28 +3,14 @@
 package apple
 
 import (
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const cfStringTokenizerUnitWordBoundary = 4
 
-var (
-	cfStringGetLength             func(str uintptr) int
-	cfStringTokenizerCreate       func(alloc, str uintptr, loc, length int, options, locale uintptr) uintptr
-	cfStringTokenizerGoToIndex    func(tok uintptr, index int) uintptr
-	cfStringTokenizerAdvance      func(tok uintptr) uintptr
-	cfStringTokenizerCurrentRange func(tok uintptr) cfRange
-)
-
 func loadWord(cf uintptr) {
-	reg := purego.RegisterLibFunc
-	reg(&cfStringGetLength, cf, "CFStringGetLength")
-	reg(&cfStringTokenizerCreate, cf, "CFStringTokenizerCreate")
-	reg(&cfStringTokenizerGoToIndex, cf, "CFStringTokenizerGoToTokenAtIndex")
-	reg(&cfStringTokenizerAdvance, cf, "CFStringTokenizerAdvanceToNextToken")
-	reg(&cfStringTokenizerCurrentRange, cf, "CFStringTokenizerGetCurrentTokenRange")
+	ffi.LoadCoreFoundation()
 }
 
 // WordRange returns the UTF-16 word range at offset in text using Apple's
@@ -64,17 +50,17 @@ func cfTokenAt(segment string, localUTF16 int) (start, end int, ok bool) {
 			return
 		}
 		defer Release(str)
-		n := cfStringGetLength(str)
+		n := ffi.CFStringGetLength(str)
 		if localUTF16 < 0 || localUTF16 >= n {
 			return
 		}
-		tok := cfStringTokenizerCreate(0, str, 0, n, cfStringTokenizerUnitWordBoundary, 0)
+		tok := ffi.CFStringTokenizerCreate(0, str, 0, n, cfStringTokenizerUnitWordBoundary, 0)
 		if tok == 0 {
 			return
 		}
 		defer Release(tok)
-		cfStringTokenizerGoToIndex(tok, localUTF16)
-		r := cfStringTokenizerCurrentRange(tok)
+		ffi.CFStringTokenizerGoToTokenAtIndex(tok, localUTF16)
+		r := ffi.CFStringTokenizerGetCurrentTokenRange(tok)
 		if r.Location < 0 || r.Length <= 0 || r.Location+r.Length > n {
 			return
 		}
@@ -94,17 +80,17 @@ func cfEachToken(segment string, yield func(start, end int) bool) bool {
 			return
 		}
 		defer Release(str)
-		n := cfStringGetLength(str)
+		n := ffi.CFStringGetLength(str)
 		if n <= 0 {
 			return
 		}
-		tok := cfStringTokenizerCreate(0, str, 0, n, cfStringTokenizerUnitWordBoundary, 0)
+		tok := ffi.CFStringTokenizerCreate(0, str, 0, n, cfStringTokenizerUnitWordBoundary, 0)
 		if tok == 0 {
 			return
 		}
 		defer Release(tok)
-		for cfStringTokenizerAdvance(tok) != 0 {
-			r := cfStringTokenizerCurrentRange(tok)
+		for ffi.CFStringTokenizerAdvanceToNextToken(tok) != 0 {
+			r := ffi.CFStringTokenizerGetCurrentTokenRange(tok)
 			if r.Location < 0 || r.Length <= 0 || r.Location+r.Length > n {
 				break
 			}

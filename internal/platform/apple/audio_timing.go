@@ -21,7 +21,7 @@ func scheduledAudioTime(start time.Time) objc.ID {
 	if delay <= 0 {
 		return 0
 	}
-	now := machTime()
+	now := ffi.MachAbsoluteTime()
 	offset := uint64(ffi.GetUintOfFloat(class, sel("hostTimeForSeconds:"), delay.Seconds()))
 	return ffi.GetIDOfUint(class, sel("timeWithHostTime:"), uint(now+offset))
 }

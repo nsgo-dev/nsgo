@@ -5,7 +5,6 @@ package apple
 import (
 	"encoding/json"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
@@ -45,8 +44,7 @@ func GoJSON(o objc.ID) any {
 
 // CallBlock calls a block another language made, such as a Swift closure
 // Objective-C passed NSGo, with up to six object, pointer or integer
-// arguments, and returns its result's register. purego's Block.Invoke
-// calls only the blocks it made.
+// arguments, and returns its result's register.
 func CallBlock(block objc.ID, args ...uintptr) uintptr {
 	if block == 0 {
 		return 0
@@ -54,8 +52,7 @@ func CallBlock(block objc.ID, args ...uintptr) uintptr {
 	// A block is an object whose self is the literal: its isa, flags,
 	// reserved, then its function.
 	lit := (*blockLiteral)(ffi.GetPtr(block, sel("self")))
-	r, _, _ := purego.SyscallN(lit.invoke, append([]uintptr{uintptr(block)}, args...)...)
-	return r
+	return ffi.Call(lit.invoke, append([]uintptr{uintptr(block)}, args...)...)
 }
 
 type blockLiteral struct {

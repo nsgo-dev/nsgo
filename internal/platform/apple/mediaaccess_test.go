@@ -6,7 +6,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
@@ -18,11 +17,11 @@ func TestMediaAccessibilitySymbolsAndNotifications(t *testing.T) {
 	_ = CaptionsEnabled()
 	_ = DimFlashingLightsEnabled()
 
-	loadMediaAccessibility()
-	if maCaptionDisplayType == nil {
+	ffi.LoadMediaAccessibility()
+	if !ffi.HasMACaptionAppearanceGetDisplayType() {
 		t.Fatal("MACaptionAppearanceGetDisplayType did not load")
 	}
-	if OSVersion().AtLeast(13, 3) && maDimFlashingLightsCheck == nil {
+	if OSVersion().AtLeast(13, 3) && !ffi.HasMADimFlashingLightsEnabled() {
 		t.Fatal("MADimFlashingLightsEnabled did not load on macOS 13.3+")
 	}
 
@@ -42,11 +41,7 @@ func TestMediaAccessibilitySymbolsAndNotifications(t *testing.T) {
 
 	// Verify CFNotificationCenterGetLocalCenter posts deliver to NSNotificationCenter.defaultCenter
 	// synchronously (queue=nil) without needing a main run loop.
-	cf := load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
-	var getLocalCenter func() uintptr
-	var postNote func(center uintptr, name objc.ID, object uintptr, userInfo uintptr, deliverImmediately bool)
-	purego.RegisterLibFunc(&getLocalCenter, cf, "CFNotificationCenterGetLocalCenter")
-	purego.RegisterLibFunc(&postNote, cf, "CFNotificationCenterPostNotification")
+	ffi.LoadCoreFoundation()
 
 	var calls atomic.Int32
 	block := objcblock.New(func(_ objc.Block, _ objc.ID) { calls.Add(1) })
@@ -66,10 +61,10 @@ func TestMediaAccessibilitySymbolsAndNotifications(t *testing.T) {
 		}()
 	}
 
-	localCenter := getLocalCenter()
-	postNote(localCenter, captionsNote, 0, 0, true)
+	localCenter := ffi.CFNotificationCenterGetLocalCenter()
+	ffi.CFNotificationCenterPostNotification(localCenter, captionsNote, 0, 0, true)
 	if flashingNote != 0 {
-		postNote(localCenter, flashingNote, 0, 0, true)
+		ffi.CFNotificationCenterPostNotification(localCenter, flashingNote, 0, 0, true)
 	}
 
 	want := int32(1)

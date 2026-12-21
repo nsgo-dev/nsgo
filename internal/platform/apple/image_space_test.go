@@ -8,23 +8,20 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // halfPixel reads the first pixel of an image of RGBA half floats.
 func halfPixel(t *testing.T, img uintptr) [4]float32 {
 	t.Helper()
-	var provider func(uintptr) uintptr
-	var copyData func(uintptr) uintptr
-	purego.RegisterLibFunc(&provider, cgLib, "CGImageGetDataProvider")
-	purego.RegisterLibFunc(&copyData, cgLib, "CGDataProviderCopyData")
+	ffi.LoadCoreGraphics()
 	encodeOnce.Do(loadEncode)
-	data := copyData(provider(img))
-	if data == 0 || cfDataGetLength(data) < 8 {
+	data := ffi.CGDataProviderCopyData(ffi.CGImageGetDataProvider(img))
+	if data == 0 || ffi.CFDataGetLength(data) < 8 {
 		t.Fatal("no pixels")
 	}
 	defer Release(data)
-	b := unsafe.Slice(cfDataGetBytePtr(data), 8)
+	b := unsafe.Slice(ffi.CFDataGetBytePtr(data), 8)
 	var px [4]float32
 	for i := range px {
 		px[i] = halfToFloat(binary.LittleEndian.Uint16(b[i*2:]))
@@ -62,7 +59,7 @@ func TestTouchScreenSpaceKeepsWideColors(t *testing.T) {
 	if got := TouchScreenSpace(false); got != srgb {
 		t.Fatalf("TouchScreenSpace(false) = %x, want sRGB", got)
 	}
-	spaceOnce.Do(func() { purego.RegisterLibFunc(&cgImageGetBitsPerComponent, cgLib, "CGImageGetBitsPerComponent") })
+	spaceOnce.Do(func() { ffi.LoadCoreGraphics() })
 	red := []byte{255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255}
 
 	img := rgbaImageWithSpace(red, 2, 2, srgb)
@@ -72,10 +69,10 @@ func TestTouchScreenSpaceKeepsWideColors(t *testing.T) {
 	}
 	Release(img)
 
-	gray := cgColorSpaceCreateWithName(constant(cgLib, "kCGColorSpaceGenericGrayGamma2_2"))
+	gray := ffi.CGColorSpaceCreateWithName(constant(cgLib, "kCGColorSpaceGenericGrayGamma2_2"))
 	defer Release(gray)
 	ctx := cgBitmapContextCreate(0, 2, 2, 8, 0, gray, 0)
-	img = cgBitmapContextCreateImage(ctx)
+	img = ffi.CGBitmapContextCreateImage(ctx)
 	Release(ctx)
 	if kept := inSpace(img, TouchScreenSpace(true)); kept != img {
 		Release(kept)
@@ -85,9 +82,9 @@ func TestTouchScreenSpaceKeepsWideColors(t *testing.T) {
 
 	wide := inSpace(rgbaImageWithSpace(red, 2, 2, cgDisplayP3), TouchScreenSpace(true))
 	defer Release(wide)
-	if !cfEqual(cgImageGetColorSpace(wide), cgExtendedSRGB) || cgImageGetBitsPerComponent(wide) != 16 {
+	if !ffi.CFEqual(ffi.CGImageGetColorSpace(wide), cgExtendedSRGB) || ffi.CGImageGetBitsPerComponent(wide) != 16 {
 		t.Fatalf("Display P3 red: space equal = %v, bits = %d, want extended sRGB half floats",
-			cfEqual(cgImageGetColorSpace(wide), cgExtendedSRGB), cgImageGetBitsPerComponent(wide))
+			ffi.CFEqual(ffi.CGImageGetColorSpace(wide), cgExtendedSRGB), ffi.CGImageGetBitsPerComponent(wide))
 	}
 	// Display P3's red lies outside sRGB: about (1.09, -0.23, -0.15).
 	if px := halfPixel(t, wide); px[0] < 1.05 || px[1] > -0.15 || px[2] > -0.1 || px[3] != 1 {
@@ -96,7 +93,7 @@ func TestTouchScreenSpaceKeepsWideColors(t *testing.T) {
 
 	narrow := inSpace(rgbaImageWithSpace(red, 2, 2, cgDisplayP3), TouchScreenSpace(false))
 	defer Release(narrow)
-	if !cfEqual(cgImageGetColorSpace(narrow), srgb) || cgImageGetBitsPerComponent(narrow) != 8 {
+	if !ffi.CFEqual(ffi.CGImageGetColorSpace(narrow), srgb) || ffi.CGImageGetBitsPerComponent(narrow) != 8 {
 		t.Fatal("Display P3 red was not redrawn into 8-bit sRGB for an sRGB screen")
 	}
 }

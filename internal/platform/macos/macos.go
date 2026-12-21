@@ -784,9 +784,8 @@ func loadAppKit() {
 }
 
 var (
-	objectSetClass func(obj objc.ID, class objc.Class) objc.Class
-	layerBase      objc.Class // the class of AppKit's backing layers
-	classLayer     objc.Class // layerBase, holding transforms
+	layerBase  objc.Class // the class of AppKit's backing layers
+	classLayer objc.Class // layerBase, holding transforms
 )
 
 // makeBackingLayer gives a view AppKit's own backing layer, which takes
@@ -815,21 +814,16 @@ func makeBackingLayer(self objc.ID, cmd objc.SEL) objc.ID {
 // transform.
 func holdTransforms(layer objc.ID) {
 	if apple.ClassOf(layer) == layerBase {
-		objectSetClass(layer, classLayer)
+		ffi.ObjectSetClass(layer, classLayer)
 	}
 }
 
 // loadSetClass loads object_setClass, which gives AppKit's objects
 // subclasses of NSGo's.
 func loadSetClass() {
-	if objectSetClass != nil {
-		return
+	if !ffi.LoadObjC() {
+		panic("macos: ObjC did not load")
 	}
-	libobjc, err := purego.Dlopen("/usr/lib/libobjc.A.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		panic(err)
-	}
-	purego.RegisterLibFunc(&objectSetClass, libobjc, "object_setClass")
 }
 
 func register(name string, super objc.Class, protocols []*objc.Protocol, methods []objc.MethodDef) objc.Class {

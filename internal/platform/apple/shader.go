@@ -160,9 +160,8 @@ func ensureMetalFrameworkLocked() bool {
 		return false
 	}
 	metalLib = lib
-	var create func() objc.ID
-	purego.RegisterLibFunc(&create, lib, "MTLCreateSystemDefaultDevice")
-	metalCreateFn = create
+	ffi.LoadMetal()
+	metalCreateFn = ffi.MTLCreateSystemDefaultDevice
 	return true
 }
 
@@ -295,15 +294,14 @@ func installMetalDeviceObservers() {
 			metalMu.Unlock()
 			if lib != 0 {
 				if _, err := purego.Dlsym(lib, "MTLCopyAllDevicesWithObserver"); err == nil {
-					var copyAll func(observer *objc.ID, handler objc.Block) objc.ID
-					purego.RegisterLibFunc(&copyAll, lib, "MTLCopyAllDevicesWithObserver")
+					ffi.LoadMetal()
 					handler := objcblock.New(func(_ objc.Block, dev, notifyName objc.ID) {
 						if notifyName != 0 && GoString(notifyName) == metalDeviceWasRemovedName {
 							onMetalDeviceWasRemoved(dev)
 						}
 					})
 					var obs objc.ID
-					devices := copyAll(&obs, handler)
+					devices := ffi.MTLCopyAllDevicesWithObserver(&obs, handler)
 					metalDeviceObserver = obs
 					if devices != 0 {
 						ffi.Send(devices, selRelease)
@@ -651,7 +649,7 @@ func (l *ShaderLayer) loadImage(i int, src driver.ImageSource) {
 			}
 			return
 		}
-		w, h := int(cgImageGetWidth(img.image)), int(cgImageGetHeight(img.image))
+		w, h := int(ffi.CGImageGetWidth(img.image)), int(ffi.CGImageGetHeight(img.image))
 		if t := textureOf(img.image, w, h); t != 0 {
 			l.textures[i], l.sizes[i] = t, [2]float64{float64(w), float64(h)}
 			if l.Ready != nil {
@@ -663,11 +661,9 @@ func (l *ShaderLayer) loadImage(i int, src driver.ImageSource) {
 }
 
 var (
-	cgBitmapContextCreate  func(data uintptr, w, h, bits, row uintptr, space uintptr, info uint32) uintptr
-	cgBitmapContextGetData func(ctx uintptr) uintptr
-	bitmapsLoaded          sync.Once
-	blankMu                sync.Mutex
-	blank                  objc.ID
+	bitmapsLoaded sync.Once
+	blankMu       sync.Mutex
+	blank         objc.ID
 )
 
 // mtlRegion is MTLRegion: an origin and a size, three each.
@@ -677,9 +673,7 @@ type mtlRegion struct {
 }
 
 func loadBitmaps() {
-	cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-	purego.RegisterLibFunc(&cgBitmapContextCreate, cg, "CGBitmapContextCreate")
-	purego.RegisterLibFunc(&cgBitmapContextGetData, cg, "CGBitmapContextGetData")
+	ffi.LoadCoreGraphics()
 }
 
 // textureOf returns image's pixels, w by h, as a Metal texture of
@@ -695,7 +689,7 @@ func textureOf(image uintptr, w, h int) objc.ID {
 		return 0
 	}
 	defer Release(ctx)
-	cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), image)
+	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), image)
 	dev, _ := retainMetalDevice()
 	if dev == 0 {
 		return 0
@@ -706,7 +700,7 @@ func textureOf(image uintptr, w, h int) objc.ID {
 	if t == 0 {
 		return 0
 	}
-	sendMtlRegionUintUintptrUint(t, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(w), H: uint(h), D: 1}, uint(0), cgBitmapContextGetData(ctx), uint(w*4))
+	sendMtlRegionUintUintptrUint(t, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(w), H: uint(h), D: 1}, uint(0), ffi.CGBitmapContextGetData(ctx), uint(w*4))
 	return t
 }
 

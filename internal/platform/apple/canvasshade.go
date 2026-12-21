@@ -118,9 +118,9 @@ func (p *player) shade(op *driver.DrawOp) bool {
 		size = canvasshade.Image{W: float64(first.points.Width), H: float64(first.points.Height),
 			PixelsW: float64(first.w), PixelsH: float64(first.h)}
 	}
-	ctm := cgContextGetCTM(p.ctx)
+	ctm := ffi.CGContextGetCTM(p.ctx)
 	m := canvasshade.Affine{A: ctm.A, B: ctm.B, C: ctm.C, D: ctm.D, E: ctm.X, F: ctm.Y}
-	clip := cgContextGetClipBoundingBox(p.ctx)
+	clip := ffi.CGContextGetClipBoundingBox(p.ctx)
 	x0, y0 := math.Inf(1), math.Inf(1)
 	x1, y1 := math.Inf(-1), math.Inf(-1)
 	for _, c := range [4][2]float64{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
@@ -156,10 +156,10 @@ func (p *player) shade(op *driver.DrawOp) bool {
 		return true
 	}
 	defer Release(img)
-	cgContextSaveGState(p.ctx)
-	cgContextConcatCTM(p.ctx, ctm.invert())
+	ffi.CGContextSaveGState(p.ctx)
+	ffi.CGContextConcatCTM(p.ctx, invert(ctm))
 	p.drawImage(img, float64(pass.Bounds.Min.X), float64(pass.Bounds.Min.Y), float64(w), float64(h), driver.ImageSamplingNearest)
-	cgContextRestoreGState(p.ctx)
+	ffi.CGContextRestoreGState(p.ctx)
 	return true
 }
 
@@ -207,7 +207,7 @@ func (p *player) shadeImage(src driver.ImageSource) *shadeImage {
 	}
 	var w, h int
 	if im.image != 0 {
-		w, h = int(cgImageGetWidth(im.image)), int(cgImageGetHeight(im.image))
+		w, h = int(ffi.CGImageGetWidth(im.image)), int(ffi.CGImageGetHeight(im.image))
 	} else {
 		w, h = int(im.width), int(im.height)
 	}

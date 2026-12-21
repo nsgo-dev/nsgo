@@ -80,7 +80,7 @@ func TestImageViewShowsPixelsInPlace(t *testing.T) {
 	iv.Layout(CGSize{Width: 80, Height: 40})
 	iv.Start(2)
 	first := contents()
-	if first == 0 || cgImageGetWidth(first) != 40 || cgImageGetHeight(first) != 20 {
+	if first == 0 || ffi.CGImageGetWidth(first) != 40 || ffi.CGImageGetHeight(first) != 20 {
 		t.Fatalf("contents = %#x, want a 40 by 20 image at once", first)
 	}
 	if fit := iv.fitted(); fit.Size.Width != 80 || fit.Size.Height != 40 {
@@ -602,7 +602,7 @@ func TestDecodeAnimatedFrameMemoryCap(t *testing.T) {
 				t.Fatalf("d.frames[%d] = 0", i)
 			}
 		}
-		totalBytes := int64(len(d.frames)) * int64(cgImageGetWidth(d.image)) * int64(cgImageGetHeight(d.image)) * 4
+		totalBytes := int64(len(d.frames)) * int64(ffi.CGImageGetWidth(d.image)) * int64(ffi.CGImageGetHeight(d.image)) * 4
 		if totalBytes > maxAnimationBytes {
 			t.Fatalf("total decoded bytes %d exceeds maxAnimationBytes %d", totalBytes, maxAnimationBytes)
 		}
@@ -633,8 +633,8 @@ func TestDecodeAnimatedFrameMemoryCap(t *testing.T) {
 		if len(d.frames) != 0 || len(d.delays) != 0 {
 			t.Fatalf("got %d frames and %d delays, want 0/0 (single still frame fallback)", len(d.frames), len(d.delays))
 		}
-		if cgImageGetWidth(d.image) != 2000 || cgImageGetHeight(d.image) != 2000 {
-			t.Fatalf("decoded size = %dx%d, want 2000x2000", cgImageGetWidth(d.image), cgImageGetHeight(d.image))
+		if ffi.CGImageGetWidth(d.image) != 2000 || ffi.CGImageGetHeight(d.image) != 2000 {
+			t.Fatalf("decoded size = %dx%d, want 2000x2000", ffi.CGImageGetWidth(d.image), ffi.CGImageGetHeight(d.image))
 		}
 
 		// Downscaled via request.limit so all 4 frames fit within 48 MiB.
@@ -662,8 +662,8 @@ func TestDecodeAnimatedFrameMemoryCap(t *testing.T) {
 		if len(d.frames) != 0 || len(d.delays) != 0 {
 			t.Fatalf("got %d frames and %d delays, want 0/0 (single still frame fallback)", len(d.frames), len(d.delays))
 		}
-		if cgImageGetWidth(d.image) != 4000 || cgImageGetHeight(d.image) != 4000 {
-			t.Fatalf("decoded size = %dx%d, want 4000x4000", cgImageGetWidth(d.image), cgImageGetHeight(d.image))
+		if ffi.CGImageGetWidth(d.image) != 4000 || ffi.CGImageGetHeight(d.image) != 4000 {
+			t.Fatalf("decoded size = %dx%d, want 4000x4000", ffi.CGImageGetWidth(d.image), ffi.CGImageGetHeight(d.image))
 		}
 	})
 }
@@ -814,8 +814,8 @@ func TestDecodeRejectsOversizedBitmapWhenMaxPixelsZero(t *testing.T) {
 		t.Fatalf("bounded decode of 9000x9000 PNG failed: %v", err)
 	}
 	defer scaled.release()
-	if cgImageGetWidth(scaled.image) != 100 || cgImageGetHeight(scaled.image) != 100 {
-		t.Fatalf("bounded decode size = %dx%d, want 100x100", cgImageGetWidth(scaled.image), cgImageGetHeight(scaled.image))
+	if ffi.CGImageGetWidth(scaled.image) != 100 || ffi.CGImageGetHeight(scaled.image) != 100 {
+		t.Fatalf("bounded decode size = %dx%d, want 100x100", ffi.CGImageGetWidth(scaled.image), ffi.CGImageGetHeight(scaled.image))
 	}
 }
 
@@ -1346,7 +1346,7 @@ func TestImageViewDecodesOneSizeAtATime(t *testing.T) {
 		if iv.image == 0 {
 			return 0
 		}
-		return cgImageGetWidth(iv.image)
+		return ffi.CGImageGetWidth(iv.image)
 	}
 	waitFor := func(want int) {
 		t.Helper()
@@ -1444,7 +1444,7 @@ func TestImageViewDecodesInTheScreensSpace(t *testing.T) {
 			runMain()
 			time.Sleep(time.Millisecond)
 		}
-		inP3 := cfEqual(cgImageGetColorSpace(iv.image), cgDisplayP3)
+		inP3 := ffi.CFEqual(ffi.CGImageGetColorSpace(iv.image), cgDisplayP3)
 		if inP3 != (c.space != 0) {
 			t.Errorf("%s: shown in Display P3 = %v", c.name, inP3)
 		}
@@ -1471,16 +1471,16 @@ func TestInSpaceGuardsAndScreenSpaceLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	converted := inSpace(d.image, cgDisplayP3)
-	if !cfEqual(cgImageGetColorSpace(converted), cgDisplayP3) {
+	if !ffi.CFEqual(ffi.CGImageGetColorSpace(converted), cgDisplayP3) {
 		Release(converted)
 		t.Fatal("alpha PNG was not converted to Display P3")
 	}
-	if alphaInfo := cgImageGetAlphaInfo(converted) & 0x1f; alphaInfo != 2 {
+	if alphaInfo := ffi.CGImageGetAlphaInfo(converted) & 0x1f; alphaInfo != 2 {
 		Release(converted)
 		t.Fatalf("converted alpha info = %d, want 2 (premultipliedFirst)", alphaInfo)
 	}
 	// Non-RGB target space leaves the image untouched.
-	gray := cgColorSpaceCreateWithName(constant(cgLib, "kCGColorSpaceGenericGrayGamma2_2"))
+	gray := ffi.CGColorSpaceCreateWithName(constant(cgLib, "kCGColorSpaceGenericGrayGamma2_2"))
 	defer Release(gray)
 	if kept := inSpace(converted, gray); kept != converted {
 		Release(kept)
@@ -1587,7 +1587,7 @@ func TestImageViewZeroBoundsProbe(t *testing.T) {
 	if loaded != (driver.Size{Width: 512, Height: 512}) {
 		t.Fatalf("OnLoad size at {0, 0} bounds = %v, want 512x512", loaded)
 	}
-	if gotW := cgImageGetWidth(iv.image); gotW != 1 {
+	if gotW := ffi.CGImageGetWidth(iv.image); gotW != 1 {
 		t.Fatalf("decoded width at {0, 0} bounds = %d, want the 1-pixel probe", gotW)
 	}
 
@@ -1597,7 +1597,7 @@ func TestImageViewZeroBoundsProbe(t *testing.T) {
 		t.Fatalf("Layout after the probe: pending=%v quiet=%v, want a quiet redecode", iv.pending, iv.quiet)
 	}
 	iv.Start(2)
-	waitFor("the redecode after Layout", func() bool { return cgImageGetWidth(iv.image) == 48 })
+	waitFor("the redecode after Layout", func() bool { return ffi.CGImageGetWidth(iv.image) == 48 })
 	if len(events) != 3 {
 		t.Fatalf("the redecode after Layout dispatched events: %v", events[3:])
 	}
@@ -1606,8 +1606,8 @@ func TestImageViewZeroBoundsProbe(t *testing.T) {
 	iv.Layout(CGSize{})
 	iv.pending, iv.quiet = true, true
 	iv.Start(2)
-	if !iv.pending || iv.cancel != nil || cgImageGetWidth(iv.image) != 48 {
-		t.Fatalf("quiet Start at {0, 0} bounds: pending=%v cancel=%v width=%d", iv.pending, iv.cancel != nil, cgImageGetWidth(iv.image))
+	if !iv.pending || iv.cancel != nil || ffi.CGImageGetWidth(iv.image) != 48 {
+		t.Fatalf("quiet Start at {0, 0} bounds: pending=%v cancel=%v width=%d", iv.pending, iv.cancel != nil, ffi.CGImageGetWidth(iv.image))
 	}
 
 	// Explicit MaxPixels > 0 still decodes immediately even at {0, 0} bounds, capped to MaxPixels.
@@ -1631,7 +1631,7 @@ func TestImageViewZeroBoundsProbe(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if gotW := cgImageGetWidth(ivCap.image); gotW != 64 {
+	if gotW := ffi.CGImageGetWidth(ivCap.image); gotW != 64 {
 		t.Fatalf("MaxPixels=64 decode at {0, 0} bounds width = %d, want 64", gotW)
 	}
 }
@@ -1654,13 +1654,13 @@ func TestImageViewInitialLoadOutgrownRedecode(t *testing.T) {
 		deadline := time.Now().Add(5 * time.Second)
 		for {
 			runMain()
-			if iv.image != 0 && cgImageGetWidth(iv.image) == want {
+			if iv.image != 0 && ffi.CGImageGetWidth(iv.image) == want {
 				return
 			}
 			if time.Now().After(deadline) {
 				got := 0
 				if iv.image != 0 {
-					got = cgImageGetWidth(iv.image)
+					got = ffi.CGImageGetWidth(iv.image)
 				}
 				t.Fatalf("decoded width = %d, want %d", got, want)
 			}
@@ -1748,7 +1748,7 @@ func TestImageViewDataSourceCacheDeduplication(t *testing.T) {
 	if first == 0 {
 		t.Fatal("views[0].image = 0")
 	}
-	if w := cgImageGetWidth(first); w != 48 {
+	if w := ffi.CGImageGetWidth(first); w != 48 {
 		t.Fatalf("decoded icon width = %d, want 48", w)
 	}
 	for i := 1; i < count; i++ {
@@ -1790,7 +1790,7 @@ func TestImageViewDataSourceCacheDeduplication(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if w := cgImageGetWidth(ivSmall.image); w != 28 {
+	if w := ffi.CGImageGetWidth(ivSmall.image); w != 28 {
 		t.Fatalf("14pt@2x icon decoded width = %d, want 28", w)
 	}
 	if ivSmall.image == first {

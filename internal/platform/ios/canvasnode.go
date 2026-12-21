@@ -109,7 +109,7 @@ func (v *view) setCanvasNodes(nodes []driver.CanvasNode) {
 		}
 	}
 	for _, a := range driver.CanvasLiveChanges(prev, nodes) {
-		uiAccessibilityPost(announcement, apple.NSString(a.Text))
+		ffi.UIAccessibilityPostNotification(announcement, apple.NSString(a.Text))
 	}
 }
 
@@ -169,7 +169,7 @@ func (v *view) focusAccessibilityNode(nodeID string) {
 	}
 	for _, el := range v.axNodes {
 		if an, ok := axNodes[el]; ok && an.node.NodeID() == nodeID {
-			uiAccessibilityPost(layoutChanged, el)
+			ffi.UIAccessibilityPostNotification(layoutChanged, el)
 			return
 		}
 	}

@@ -4,6 +4,301 @@
 
 #include "textflag.h"
 
+GLOBL ·_c0_cb_ageRangeAnsweredCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_ageRangeAnsweredCB_abi0(SB)/8, $_c0_cb_ageRangeAnsweredCB<>(SB)
+TEXT  _c0_cb_ageRangeAnsweredCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $64, RSP
+	STP (R27, R30), 32(RSP)
+	MOVD R29, 48(RSP)
+	MOVW R0, 0(RSP)
+	MOVD R1, 8(RSP)
+	MOVD R2, 16(RSP)
+	MOVD ·_c0_cb_ageRangeAnsweredCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 48(RSP), R29
+	LDP 32(RSP), (R27, R30)
+	ADD $64, RSP
+	RET
+
+GLOBL ·_c0_cb_storeKitAnsweredCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_storeKitAnsweredCB_abi0(SB)/8, $_c0_cb_storeKitAnsweredCB<>(SB)
+TEXT  _c0_cb_storeKitAnsweredCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $64, RSP
+	STP (R27, R30), 32(RSP)
+	MOVD R29, 48(RSP)
+	MOVW R0, 0(RSP)
+	MOVD R1, 8(RSP)
+	MOVD R2, 16(RSP)
+	MOVD ·_c0_cb_storeKitAnsweredCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 48(RSP), R29
+	LDP 32(RSP), (R27, R30)
+	ADD $64, RSP
+	RET
+
+GLOBL ·_c0_cb_monoAudioTapCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_monoAudioTapCB_abi0(SB)/8, $_c0_cb_monoAudioTapCB<>(SB)
+TEXT  _c0_cb_monoAudioTapCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $96, RSP
+	STP (R27, R30), 64(RSP)
+	MOVD R29, 80(RSP)
+	MOVD R0, 0(RSP)
+	MOVD R1, 8(RSP)
+	MOVW R2, 16(RSP)
+	MOVD R3, 24(RSP)
+	MOVD R4, 32(RSP)
+	MOVD R5, 40(RSP)
+	MOVD ·_c0_cb_monoAudioTapCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 48(RSP), R0
+	MOVD 80(RSP), R29
+	LDP 64(RSP), (R27, R30)
+	ADD $96, RSP
+	RET
+
+GLOBL ·_c0_cb_renderPCMCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_renderPCMCB_abi0(SB)/8, $_c0_cb_renderPCMCB<>(SB)
+TEXT  _c0_cb_renderPCMCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $96, RSP
+	STP (R27, R30), 64(RSP)
+	MOVD R29, 80(RSP)
+	MOVD R0, 0(RSP)
+	MOVD R1, 8(RSP)
+	MOVD R2, 16(RSP)
+	MOVW R3, 24(RSP)
+	MOVW R4, 28(RSP)
+	MOVD R5, 32(RSP)
+	MOVD ·_c0_cb_renderPCMCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVWU 40(RSP), R0
+	MOVD 80(RSP), R29
+	LDP 64(RSP), (R27, R30)
+	ADD $96, RSP
+	RET
+
+GLOBL ·_c0_cb_powerSourcesChangedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_powerSourcesChangedCB_abi0(SB)/8, $_c0_cb_powerSourcesChangedCB<>(SB)
+TEXT  _c0_cb_powerSourcesChangedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $48, RSP
+	STP (R27, R30), 16(RSP)
+	MOVD R29, 32(RSP)
+	MOVD R0, 0(RSP)
+	MOVD ·_c0_cb_powerSourcesChangedCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 32(RSP), R29
+	LDP 16(RSP), (R27, R30)
+	ADD $48, RSP
+	RET
+
+GLOBL ·_c0_cb_uncaughtExceptionCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_uncaughtExceptionCB_abi0(SB)/8, $_c0_cb_uncaughtExceptionCB<>(SB)
+TEXT  _c0_cb_uncaughtExceptionCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $48, RSP
+	STP (R27, R30), 16(RSP)
+	MOVD R29, 32(RSP)
+	MOVD R0, 0(RSP)
+	MOVD ·_c0_cb_uncaughtExceptionCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 32(RSP), R29
+	LDP 16(RSP), (R27, R30)
+	ADD $48, RSP
+	RET
+
+GLOBL ·_c0_cb_bonjourRegisteredCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_bonjourRegisteredCB_abi0(SB)/8, $_c0_cb_bonjourRegisteredCB<>(SB)
+TEXT  _c0_cb_bonjourRegisteredCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $96, RSP
+	STP (R27, R30), 64(RSP)
+	MOVD R29, 80(RSP)
+	MOVD R0, 0(RSP)
+	MOVW R1, 8(RSP)
+	MOVW R2, 12(RSP)
+	MOVD R3, 16(RSP)
+	MOVD R4, 24(RSP)
+	MOVD R5, 32(RSP)
+	MOVD R6, 40(RSP)
+	MOVD ·_c0_cb_bonjourRegisteredCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 80(RSP), R29
+	LDP 64(RSP), (R27, R30)
+	ADD $96, RSP
+	RET
+
+GLOBL ·_c0_cb_bonjourBrowsedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_bonjourBrowsedCB_abi0(SB)/8, $_c0_cb_bonjourBrowsedCB<>(SB)
+TEXT  _c0_cb_bonjourBrowsedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $96, RSP
+	STP (R27, R30), 64(RSP)
+	MOVD R29, 80(RSP)
+	MOVD R0, 0(RSP)
+	MOVW R1, 8(RSP)
+	MOVW R2, 12(RSP)
+	MOVW R3, 16(RSP)
+	MOVD R4, 24(RSP)
+	MOVD R5, 32(RSP)
+	MOVD R6, 40(RSP)
+	MOVD R7, 48(RSP)
+	MOVD ·_c0_cb_bonjourBrowsedCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 80(RSP), R29
+	LDP 64(RSP), (R27, R30)
+	ADD $96, RSP
+	RET
+
+GLOBL ·_c0_cb_bonjourResolvedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_bonjourResolvedCB_abi0(SB)/8, $_c0_cb_bonjourResolvedCB<>(SB)
+TEXT  _c0_cb_bonjourResolvedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $112, RSP
+	STP (R27, R30), 80(RSP)
+	MOVD R29, 96(RSP)
+	MOVD R0, 0(RSP)
+	MOVW R1, 8(RSP)
+	MOVW R2, 12(RSP)
+	MOVW R3, 16(RSP)
+	MOVD R4, 24(RSP)
+	MOVD R5, 32(RSP)
+	MOVH R6, 40(RSP)
+	MOVH R7, 42(RSP)
+	MOVD 112(RSP), R10
+	MOVD R10, 48(RSP)
+	MOVD 120(RSP), R10
+	MOVD R10, 56(RSP)
+	MOVD ·_c0_cb_bonjourResolvedCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 96(RSP), R29
+	LDP 80(RSP), (R27, R30)
+	ADD $112, RSP
+	RET
+
+GLOBL ·_c0_cb_probeRegisteredCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_probeRegisteredCB_abi0(SB)/8, $_c0_cb_probeRegisteredCB<>(SB)
+TEXT  _c0_cb_probeRegisteredCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $96, RSP
+	STP (R27, R30), 64(RSP)
+	MOVD R29, 80(RSP)
+	MOVD R0, 0(RSP)
+	MOVW R1, 8(RSP)
+	MOVW R2, 12(RSP)
+	MOVD R3, 16(RSP)
+	MOVD R4, 24(RSP)
+	MOVD R5, 32(RSP)
+	MOVD R6, 40(RSP)
+	MOVD ·_c0_cb_probeRegisteredCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 80(RSP), R29
+	LDP 64(RSP), (R27, R30)
+	ADD $96, RSP
+	RET
+
+GLOBL ·_c0_cb_probeBrowsedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_probeBrowsedCB_abi0(SB)/8, $_c0_cb_probeBrowsedCB<>(SB)
+TEXT  _c0_cb_probeBrowsedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $96, RSP
+	STP (R27, R30), 64(RSP)
+	MOVD R29, 80(RSP)
+	MOVD R0, 0(RSP)
+	MOVW R1, 8(RSP)
+	MOVW R2, 12(RSP)
+	MOVW R3, 16(RSP)
+	MOVD R4, 24(RSP)
+	MOVD R5, 32(RSP)
+	MOVD R6, 40(RSP)
+	MOVD R7, 48(RSP)
+	MOVD ·_c0_cb_probeBrowsedCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 80(RSP), R29
+	LDP 64(RSP), (R27, R30)
+	ADD $96, RSP
+	RET
+
+GLOBL ·_c0_cb_memoryPressureCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_memoryPressureCB_abi0(SB)/8, $_c0_cb_memoryPressureCB<>(SB)
+TEXT  _c0_cb_memoryPressureCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $48, RSP
+	STP (R27, R30), 16(RSP)
+	MOVD R29, 32(RSP)
+	MOVD R0, 0(RSP)
+	MOVD ·_c0_cb_memoryPressureCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 32(RSP), R29
+	LDP 16(RSP), (R27, R30)
+	ADD $48, RSP
+	RET
+
+GLOBL ·_c0_cb_memoryPressureCancelCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_memoryPressureCancelCB_abi0(SB)/8, $_c0_cb_memoryPressureCancelCB<>(SB)
+TEXT  _c0_cb_memoryPressureCancelCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $48, RSP
+	STP (R27, R30), 16(RSP)
+	MOVD R29, 32(RSP)
+	MOVD R0, 0(RSP)
+	MOVD ·_c0_cb_memoryPressureCancelCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 32(RSP), R29
+	LDP 16(RSP), (R27, R30)
+	ADD $48, RSP
+	RET
+
+GLOBL ·_c0_cb_darwinNotificationCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_darwinNotificationCB_abi0(SB)/8, $_c0_cb_darwinNotificationCB<>(SB)
+TEXT  _c0_cb_darwinNotificationCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $80, RSP
+	STP (R27, R30), 48(RSP)
+	MOVD R29, 64(RSP)
+	MOVD R0, 0(RSP)
+	MOVD R1, 8(RSP)
+	MOVD R2, 16(RSP)
+	MOVD R3, 24(RSP)
+	MOVD R4, 32(RSP)
+	MOVD ·_c0_cb_darwinNotificationCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 64(RSP), R29
+	LDP 48(RSP), (R27, R30)
+	ADD $80, RSP
+	RET
+
 GLOBL ·_c0_cb_rootHitTestCB_abi0(SB), NOPTR|RODATA, $8
 DATA  ·_c0_cb_rootHitTestCB_abi0(SB)/8, $_c0_cb_rootHitTestCB<>(SB)
 TEXT  _c0_cb_rootHitTestCB<>(SB), NOSPLIT|NOFRAME, $0
@@ -20,6 +315,68 @@ TEXT  _c0_cb_rootHitTestCB<>(SB), NOSPLIT|NOFRAME, $0
 	MOVD $0, R3
 	BL crosscall2(SB)
 	MOVD 32(RSP), R0
+	MOVD 64(RSP), R29
+	LDP 48(RSP), (R27, R30)
+	ADD $80, RSP
+	RET
+
+GLOBL ·_c0_cb_audioRouteChangedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_audioRouteChangedCB_abi0(SB)/8, $_c0_cb_audioRouteChangedCB<>(SB)
+TEXT  _c0_cb_audioRouteChangedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $80, RSP
+	STP (R27, R30), 48(RSP)
+	MOVD R29, 64(RSP)
+	MOVW R0, 0(RSP)
+	MOVW R1, 4(RSP)
+	MOVD R2, 8(RSP)
+	MOVD R3, 16(RSP)
+	MOVD ·_c0_cb_audioRouteChangedCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVWU 24(RSP), R0
+	MOVD 64(RSP), R29
+	LDP 48(RSP), (R27, R30)
+	ADD $80, RSP
+	RET
+
+GLOBL ·_c0_cb_audioDeviceChangedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_audioDeviceChangedCB_abi0(SB)/8, $_c0_cb_audioDeviceChangedCB<>(SB)
+TEXT  _c0_cb_audioDeviceChangedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $80, RSP
+	STP (R27, R30), 48(RSP)
+	MOVD R29, 64(RSP)
+	MOVW R0, 0(RSP)
+	MOVW R1, 4(RSP)
+	MOVD R2, 8(RSP)
+	MOVD R3, 16(RSP)
+	MOVD ·_c0_cb_audioDeviceChangedCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVWU 24(RSP), R0
+	MOVD 64(RSP), R29
+	LDP 48(RSP), (R27, R30)
+	ADD $80, RSP
+	RET
+
+GLOBL ·_c0_cb_hotKeyPressedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_hotKeyPressedCB_abi0(SB)/8, $_c0_cb_hotKeyPressedCB<>(SB)
+TEXT  _c0_cb_hotKeyPressedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUB $80, RSP
+	STP (R27, R30), 48(RSP)
+	MOVD R29, 64(RSP)
+	MOVD R0, 0(RSP)
+	MOVD R1, 8(RSP)
+	MOVD R2, 16(RSP)
+	MOVD ·_c0_cb_hotKeyPressedCB_call(SB), R0
+	MOVD (R0), R0
+	MOVD RSP, R1
+	MOVD $0, R3
+	BL crosscall2(SB)
+	MOVD 24(RSP), R0
 	MOVD 64(RSP), R29
 	LDP 48(RSP), (R27, R30)
 	ADD $80, RSP

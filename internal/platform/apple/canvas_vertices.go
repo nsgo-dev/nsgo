@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvasmesh"
 )
 
@@ -56,7 +57,7 @@ func (p *player) vertices(op *driver.DrawOp) {
 		return
 	}
 	// Without rotation or skew, the raster's pixels are the context's, so compositing it copies them rather than resampling them.
-	m := cgContextGetCTM(p.ctx)
+	m := ffi.CGContextGetCTM(p.ctx)
 	dst, aligned := canvasmesh.Bounds(p.drawing, op, texture, max(math.Hypot(m.A, m.B), math.Hypot(m.C, m.D))), false
 	if m.B == 0 && m.C == 0 {
 		dst, aligned = canvasmesh.Device(p.drawing, op, texture, m.A, m.D, m.X, m.Y)
@@ -84,12 +85,12 @@ func bgraImage(pix []byte, w, h int) uintptr {
 	if w <= 0 || h <= 0 || len(pix) < w*h*4 {
 		return 0
 	}
-	cfData := cfDataCreate(0, &pix[0], w*h*4)
+	cfData := ffi.CFDataCreate(0, &pix[0], w*h*4)
 	defer Release(cfData)
-	provider := cgDataProviderCreateWithData(cfData)
+	provider := ffi.CGDataProviderCreateWithCFData(cfData)
 	defer Release(provider)
 	const premultipliedFirst, byteOrder32Little = 2, 2 << 12
-	return cgImageCreate(w, h, 8, 32, w*4, srgb, premultipliedFirst|byteOrder32Little, provider, 0, true, 0)
+	return ffi.CGImageCreate(w, h, 8, 32, w*4, srgb, premultipliedFirst|byteOrder32Little, provider, 0, true, 0)
 }
 
 func (im *loadedImage) meshTexture() canvasmesh.Texture {
@@ -132,8 +133,8 @@ func imagePixels(img uintptr, w, h int) []byte {
 		return nil
 	}
 	defer Release(ctx)
-	cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), img)
-	data := cgBitmapContextGetData(ctx)
+	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), img)
+	data := ffi.CGBitmapContextGetData(ctx)
 	if data == 0 {
 		return nil
 	}

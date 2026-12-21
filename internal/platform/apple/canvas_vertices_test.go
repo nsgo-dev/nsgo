@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
 )
 
@@ -88,7 +89,7 @@ func BenchmarkPlayDeformingMesh(b *testing.B) {
 			const scale, premultipliedFirst, byteOrder32Little = canvastest.Scale, 2, 2 << 12
 			ctx := cgBitmapContextCreate(0, w*scale, h*scale, 8, w*scale*4, srgb, premultipliedFirst|byteOrder32Little)
 			defer Release(ctx)
-			cgContextScaleCTM(ctx, scale, scale)
+			ffi.CGContextScaleCTM(ctx, scale, scale)
 			vertices := make([]driver.CanvasVertex, 0, columns*rows*6)
 			var frame float64
 			cpu := processCPU()

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
@@ -177,7 +178,7 @@ func decodeFileViaURL(lf imageload.LocalFile, r request) (decoded, error) {
 		return decoded{}, fmt.Errorf("cfFileURL(%s) failed", lf.Path)
 	}
 	defer Release(u)
-	src := cgImageSourceCreateWithURL(u, 0)
+	src := ffi.CGImageSourceCreateWithURL(u, 0)
 	if src == 0 {
 		return decoded{}, fmt.Errorf("CGImageSourceCreateWithURL(%s) failed", lf.Path)
 	}

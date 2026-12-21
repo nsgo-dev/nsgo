@@ -7,7 +7,6 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -25,26 +24,21 @@ var (
 	macRoutes      sync.Map // uintptr -> *macAudioRouteWatcher
 	macRouteOnce   sync.Once
 	macRouteFuncs  struct {
-		add    func(uint32, *pcmHardwareProperty, uintptr, uintptr) int32
-		remove func(uint32, *pcmHardwareProperty, uintptr, uintptr) int32
-		get    func(uint32, *pcmHardwareProperty, uint32, unsafe.Pointer, *uint32, unsafe.Pointer) int32
-		cb     uintptr
+		cb uintptr
 	}
 	macPropDeviceAlive = pcmHardwareProperty{0x6c69766e, 0x676c6f62, 0} // 'livn', 'glob', main element
 )
 
 func loadMacRouteFuncs() {
 	macRouteOnce.Do(func() {
-		lib := load("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
-		purego.RegisterLibFunc(&macRouteFuncs.add, lib, "AudioObjectAddPropertyListener")
-		purego.RegisterLibFunc(&macRouteFuncs.remove, lib, "AudioObjectRemovePropertyListener")
-		purego.RegisterLibFunc(&macRouteFuncs.get, lib, "AudioObjectGetPropertyData")
-		macRouteFuncs.cb = purego.NewCallback(func(_ uint32, num uint32, prop *pcmHardwareProperty, id uintptr) int32 {
+		ffi.LoadCoreAudio()
+		ffi.AudioRouteChanged = func(_ uint32, num uint32, prop unsafe.Pointer, id uintptr) int32 {
 			if v, ok := macRoutes.Load(id); ok {
-				v.(*macAudioRouteWatcher).changed(num, prop)
+				v.(*macAudioRouteWatcher).changed(num, (*pcmHardwareProperty)(prop))
 			}
 			return 0
-		})
+		}
+		macRouteFuncs.cb = ffi.AudioRouteChangedCallback()
 	})
 }
 
@@ -52,7 +46,7 @@ func macDefaultOutputDevice() uint32 {
 	const systemObject = 1
 	var dev uint32
 	size := uint32(unsafe.Sizeof(dev))
-	if macRouteFuncs.get(systemObject, &pcmDefaultDevice, 0, nil, &size, unsafe.Pointer(&dev)) != 0 {
+	if ffi.AudioObjectGetPropertyData(systemObject, unsafe.Pointer(&pcmDefaultDevice), 0, nil, &size, unsafe.Pointer(&dev)) != 0 {
 		return 0
 	}
 	return dev
@@ -64,7 +58,7 @@ func macAudioDeviceAlive(dev uint32) bool {
 	}
 	var alive uint32
 	size := uint32(unsafe.Sizeof(alive))
-	if macRouteFuncs.get(dev, &macPropDeviceAlive, 0, nil, &size, unsafe.Pointer(&alive)) != 0 {
+	if ffi.AudioObjectGetPropertyData(dev, unsafe.Pointer(&macPropDeviceAlive), 0, nil, &size, unsafe.Pointer(&alive)) != 0 {
 		return false
 	}
 	return alive != 0
@@ -118,18 +112,18 @@ func (a *Audio) watchPlatformEvents() {
 	id := macRouteNextID.Add(1)
 	w := &macAudioRouteWatcher{audio: a, prev: macDefaultOutputDevice()}
 	macRoutes.Store(id, w)
-	addedDefault := macRouteFuncs.add(systemObject, &pcmDefaultDevice, macRouteFuncs.cb, id) == 0
-	addedDevices := macRouteFuncs.add(systemObject, &pcmAllDevices, macRouteFuncs.cb, id) == 0
+	addedDefault := ffi.AudioObjectAddPropertyListener(systemObject, unsafe.Pointer(&pcmDefaultDevice), macRouteFuncs.cb, id) == 0
+	addedDevices := ffi.AudioObjectAddPropertyListener(systemObject, unsafe.Pointer(&pcmAllDevices), macRouteFuncs.cb, id) == 0
 	if !addedDefault && !addedDevices {
 		macRoutes.Delete(id)
 		return
 	}
 	a.stopObservers = append(a.stopObservers, func() {
 		if addedDefault {
-			macRouteFuncs.remove(systemObject, &pcmDefaultDevice, macRouteFuncs.cb, id)
+			ffi.AudioObjectRemovePropertyListener(systemObject, unsafe.Pointer(&pcmDefaultDevice), macRouteFuncs.cb, id)
 		}
 		if addedDevices {
-			macRouteFuncs.remove(systemObject, &pcmAllDevices, macRouteFuncs.cb, id)
+			ffi.AudioObjectRemovePropertyListener(systemObject, unsafe.Pointer(&pcmAllDevices), macRouteFuncs.cb, id)
 		}
 		macRoutes.Delete(id)
 	})
@@ -168,7 +162,7 @@ func (a *Audio) applyEngineOutputDevice(uid string) {
 		devID = id
 	}
 	if devID != 0 {
-		pcmUnit.set(unit, auCurrentDevice, auScopeGlobal, 0, unsafe.Pointer(&devID), uint32(unsafe.Sizeof(devID)))
+		ffi.AudioUnitSetProperty(unit, auCurrentDevice, auScopeGlobal, 0, unsafe.Pointer(&devID), uint32(unsafe.Sizeof(devID)))
 	}
 }
 

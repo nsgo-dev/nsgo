@@ -2,7 +2,10 @@
 
 package apple
 
-import "math"
+import (
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
+	"math"
+)
 
 // strutSpec holds the primary font's strut metrics and paragraph line-height constraints so a line whose runs all come from fallback faces keeps at least the first family's ascent, descent and leading, matching CSS's strut.
 type strutSpec struct {
@@ -52,14 +55,14 @@ func applyLineHeight(rawA, rawD, minLH, maxLH float64) (a, d float64, clamped bo
 
 // rawLineBounds returns the maximum unadjusted ascent, descent and leading across line's glyph runs (including CTRunDelegate attachments), before CTParagraphStyle's minimum/maximum line height is applied.
 func rawLineBounds(line uintptr) (ascent, descent, leading float64, ok bool) {
-	runs := ctLineGetGlyphRuns(line)
-	n := cfArrayGetCount(runs)
+	runs := ffi.CTLineGetGlyphRuns(line)
+	n := ffi.CFArrayGetCount(runs)
 	if n == 0 {
 		return 0, 0, 0, false
 	}
 	for i := range n {
 		var ra, rd, rl float64
-		ctRunGetTypographicBounds(cfArrayGetValueAtIndex(runs, i), 0, 0, &ra, &rd, &rl)
+		ffi.CTRunGetTypographicBounds(ffi.CFArrayGetValueAtIndex(runs, i), 0, 0, &ra, &rd, &rl)
 		ascent = max(ascent, ra)
 		descent = max(descent, rd)
 		leading = max(leading, rl)
@@ -70,7 +73,7 @@ func rawLineBounds(line uintptr) (ascent, descent, leading float64, ok bool) {
 // lineMetricsFor returns line's effective vertical metrics with s's strut enforced, its typographic width, and whether the strut changed its metrics.
 func lineMetricsFor(line uintptr, s strutSpec) (eff lineMetrics, width float64, adjusted bool) {
 	var a, d, l float64
-	width = ctLineGetTypographicBounds(line, &a, &d, &l)
+	width = ffi.CTLineGetTypographicBounds(line, &a, &d, &l)
 	if s.minLineHeight == 0 && s.maxLineHeight == 0 {
 		effA := max(a, s.ascent)
 		effD := max(d, s.descent)
@@ -147,16 +150,16 @@ func stackFrameLines(frame, arr uintptr, n int, frameHeight float64, s strutSpec
 		return nil, nil, false, 0, 0
 	}
 	rawOrigins := make([]CGPoint, n)
-	ctFrameGetLineOrigins(frame, 0, n, &rawOrigins[0])
+	ffi.CTFrameGetLineOrigins(frame, 0, n, &rawOrigins[0])
 	ctY := make([]float64, n)
 	metrics = make([]lineMetrics, n)
 	adj := make([]bool, n)
 	for i := range n {
-		line := cfArrayGetValueAtIndex(arr, i)
+		line := ffi.CFArrayGetValueAtIndex(arr, i)
 		ctY[i] = frameHeight - rawOrigins[i].Y
 		var lw float64
 		metrics[i], lw, adj[i] = lineMetricsFor(line, s)
-		width = max(width, lw-ctLineTrailingWhitespace(line))
+		width = max(width, lw-ffi.CTLineGetTrailingWhitespaceWidth(line))
 	}
 	y, adjusted, height := stackLines(ctY, metrics, adj)
 	origins = make([]CGPoint, n)

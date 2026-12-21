@@ -3,10 +3,10 @@
 package apple
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
@@ -22,49 +22,18 @@ const (
 var (
 	ioSurfacesLoaded  sync.Once
 	ioSurfacesFailure error
-	cfTypeOf          func(uintptr) uintptr
 	ioSurfaceTypeID   uintptr
 	cvPixelBufferType uintptr
-	cvPixelBufferSurf func(uintptr) uintptr
-	ioSurfacePlanes   func(uintptr) uintptr
-	ioSurfaceWidth    func(uintptr) uintptr
-	ioSurfaceHeight   func(uintptr) uintptr
-	ioSurfacePlaneW   func(uintptr, uintptr) uintptr
-	ioSurfacePlaneH   func(uintptr, uintptr) uintptr
-	ioSurfaceFormat   func(uintptr) uint32
 )
 
 func loadIOSurfaces() error {
 	ioSurfacesLoaded.Do(func() {
-		cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
-			ioSurfacesFailure = err
+		if !ffi.LoadCoreFoundation() || !ffi.LoadIOSurface() || !ffi.LoadCoreVideo() {
+			ioSurfacesFailure = errors.New("CoreFoundation, IOSurface or CoreVideo did not load")
 			return
 		}
-		ios, err := purego.Dlopen("/System/Library/Frameworks/IOSurface.framework/IOSurface", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
-			ioSurfacesFailure = err
-			return
-		}
-		cv, err := purego.Dlopen("/System/Library/Frameworks/CoreVideo.framework/CoreVideo", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
-			ioSurfacesFailure = err
-			return
-		}
-		reg := purego.RegisterLibFunc
-		registerSyscall(&cfTypeOf, cf, "CFGetTypeID")
-		var typeID func() uintptr
-		reg(&typeID, ios, "IOSurfaceGetTypeID")
-		ioSurfaceTypeID = typeID()
-		reg(&typeID, cv, "CVPixelBufferGetTypeID")
-		cvPixelBufferType = typeID()
-		registerSyscall(&cvPixelBufferSurf, cv, "CVPixelBufferGetIOSurface")
-		registerSyscall(&ioSurfacePlanes, ios, "IOSurfaceGetPlaneCount")
-		registerSyscall(&ioSurfaceWidth, ios, "IOSurfaceGetWidth")
-		registerSyscall(&ioSurfaceHeight, ios, "IOSurfaceGetHeight")
-		reg(&ioSurfacePlaneW, ios, "IOSurfaceGetWidthOfPlane")
-		reg(&ioSurfacePlaneH, ios, "IOSurfaceGetHeightOfPlane")
-		reg(&ioSurfaceFormat, ios, "IOSurfaceGetPixelFormat")
+		ioSurfaceTypeID = ffi.IOSurfaceGetTypeID()
+		cvPixelBufferType = ffi.CVPixelBufferGetTypeID()
 	})
 	return ioSurfacesFailure
 }
@@ -111,23 +80,23 @@ func importTexture(dev objc.ID, ext *driver.GPUExternalTextureDesc) (objc.ID, er
 		return 0, fmt.Errorf("metal: IOSurfaces cannot be imported: %v", err)
 	}
 	surface := ext.Handle
-	switch cfTypeOf(surface) {
+	switch ffi.CFGetTypeID(surface) {
 	case ioSurfaceTypeID:
 	case cvPixelBufferType:
-		if surface = cvPixelBufferSurf(surface); surface == 0 {
+		if surface = ffi.CVPixelBufferGetIOSurface(surface); surface == 0 {
 			return 0, fmt.Errorf("metal: the imported CVPixelBuffer is not backed by an IOSurface")
 		}
 	default:
 		return 0, fmt.Errorf("metal: the imported handle is neither an IOSurface nor a CVPixelBuffer")
 	}
-	pixel := ioSurfaceFormat(surface)
-	planes := uint32(ioSurfacePlanes(surface))
-	w, h := uint32(ioSurfaceWidth(surface)), uint32(ioSurfaceHeight(surface))
+	pixel := ffi.IOSurfaceGetPixelFormat(surface)
+	planes := uint32(ffi.IOSurfaceGetPlaneCount(surface))
+	w, h := uint32(ffi.IOSurfaceGetWidth(surface)), uint32(ffi.IOSurfaceGetHeight(surface))
 	if planes > 0 {
 		if ext.Plane >= planes {
 			return 0, fmt.Errorf("metal: the imported IOSurface has %d planes, not plane %d", planes, ext.Plane)
 		}
-		w, h = uint32(ioSurfacePlaneW(surface, uintptr(ext.Plane))), uint32(ioSurfacePlaneH(surface, uintptr(ext.Plane)))
+		w, h = uint32(ffi.IOSurfaceGetWidthOfPlane(surface, uintptr(ext.Plane))), uint32(ffi.IOSurfaceGetHeightOfPlane(surface, uintptr(ext.Plane)))
 	} else if ext.Plane != 0 {
 		return 0, fmt.Errorf("metal: the imported IOSurface has one plane, not plane %d", ext.Plane)
 	}

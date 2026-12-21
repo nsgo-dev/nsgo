@@ -10,20 +10,18 @@ import (
 	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func makeTestCFDictionary(t *testing.T, entries map[string]any) uintptr {
 	t.Helper()
-	cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_LAZY)
+	if !ffi.LoadCoreFoundation() {
+		t.Fatal("CoreFoundation did not load")
+	}
+	cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW)
 	if err != nil {
 		t.Fatalf("dlopen CoreFoundation: %v", err)
 	}
-	var (
-		cfDictCreate   func(alloc uintptr, keys, vals *uintptr, n int, keyCB, valCB uintptr) uintptr
-		cfNumberCreate func(alloc uintptr, kind int, val unsafe.Pointer) uintptr
-	)
-	purego.RegisterLibFunc(&cfDictCreate, cf, "CFDictionaryCreate")
-	purego.RegisterLibFunc(&cfNumberCreate, cf, "CFNumberCreate")
 	keyCB, err := purego.Dlsym(cf, "kCFTypeDictionaryKeyCallBacks")
 	if err != nil {
 		t.Fatalf("kCFTypeDictionaryKeyCallBacks: %v", err)
@@ -53,7 +51,7 @@ func makeTestCFDictionary(t *testing.T, entries map[string]any) uintptr {
 		case int64:
 			const sint64Type = 4 // kCFNumberSInt64Type
 			val := v
-			cv = cfNumberCreate(0, sint64Type, unsafe.Pointer(&val))
+			cv = ffi.CFNumberCreate(0, sint64Type, unsafe.Pointer(&val))
 			owned = append(owned, cv)
 		case string:
 			cv = apple.CFString(v)
@@ -66,9 +64,9 @@ func makeTestCFDictionary(t *testing.T, entries map[string]any) uintptr {
 	}
 	var dict uintptr
 	if len(keys) == 0 {
-		dict = cfDictCreate(0, nil, nil, 0, keyCB, valCB)
+		dict = ffi.CFDictionaryCreate(0, nil, nil, 0, keyCB, valCB)
 	} else {
-		dict = cfDictCreate(0, &keys[0], &vals[0], len(keys), keyCB, valCB)
+		dict = ffi.CFDictionaryCreate(0, &keys[0], &vals[0], len(keys), keyCB, valCB)
 	}
 	for _, ref := range owned {
 		apple.Release(ref)

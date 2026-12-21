@@ -47,11 +47,7 @@ func installUnconstrainedFrame(class, super objc.Class) {
 	if err != nil {
 		panic(err)
 	}
-	var instanceMethod func(objc.Class, objc.SEL) uintptr
-	var methodEncoding func(uintptr) string
-	purego.RegisterLibFunc(&instanceMethod, lib, "class_getInstanceMethod")
-	purego.RegisterLibFunc(&methodEncoding, lib, "method_getTypeEncoding")
-	encoding := methodEncoding(instanceMethod(super, selConstrainFrameRect))
+	encoding, _ := ffi.InstanceMethodTypes(super, selConstrainFrameRect)
 	if !ffi.AddMethod(class, selConstrainFrameRect, uintptr(objc.IMP(imp)), encoding) {
 		panic("macos: cannot configure unconstrained window frame")
 	}

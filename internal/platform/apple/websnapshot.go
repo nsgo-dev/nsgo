@@ -7,7 +7,6 @@ import (
 	"math"
 	"sync"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -15,22 +14,11 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/objcblock"
 )
 
-var (
-	cgPDFDocumentCreateWithProvider func(provider uintptr) uintptr
-	cgPDFDocumentGetPage            func(doc uintptr, number uintptr) uintptr
-	cgPDFPageGetBoxRect             func(page uintptr, box int32) CGRect
-	cgContextDrawPDFPage            func(ctx, page uintptr)
-)
-
 var loadPDFOnce sync.Once
 
 func loadPDF() {
 	loadPDFOnce.Do(func() {
-		cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-		purego.RegisterLibFunc(&cgPDFDocumentCreateWithProvider, cg, "CGPDFDocumentCreateWithProvider")
-		purego.RegisterLibFunc(&cgPDFDocumentGetPage, cg, "CGPDFDocumentGetPage")
-		purego.RegisterLibFunc(&cgPDFPageGetBoxRect, cg, "CGPDFPageGetBoxRect")
-		purego.RegisterLibFunc(&cgContextDrawPDFPage, cg, "CGContextDrawPDFPage")
+		ffi.LoadCoreGraphics()
 	})
 }
 
@@ -114,21 +102,21 @@ func rasterizePDF(pdf []byte, scale float64) ([]byte, error) {
 		return nil, errors.New("apple: the web view rendered no page")
 	}
 	loadPDF()
-	cfData := cfDataCreate(0, &pdf[0], len(pdf))
+	cfData := ffi.CFDataCreate(0, &pdf[0], len(pdf))
 	defer Release(cfData)
-	provider := cgDataProviderCreateWithData(cfData)
+	provider := ffi.CGDataProviderCreateWithCFData(cfData)
 	defer Release(provider)
-	doc := cgPDFDocumentCreateWithProvider(provider)
+	doc := ffi.CGPDFDocumentCreateWithProvider(provider)
 	if doc == 0 {
 		return nil, errors.New("apple: the web view's page does not read as a PDF")
 	}
 	defer Release(doc)
-	page := cgPDFDocumentGetPage(doc, 1)
+	page := ffi.CGPDFDocumentGetPage(doc, 1)
 	if page == 0 {
 		return nil, errors.New("apple: the web view rendered no page")
 	}
 	const mediaBox = 0 // kCGPDFMediaBox
-	box := cgPDFPageGetBoxRect(page, mediaBox)
+	box := ffi.CGPDFPageGetBoxRect(page, mediaBox)
 	width, height := int(math.Ceil(box.Size.Width*scale)), int(math.Ceil(box.Size.Height*scale))
 	if width <= 0 || height <= 0 {
 		return nil, errors.New("apple: the web view's page has no size")
@@ -140,10 +128,10 @@ func rasterizePDF(pdf []byte, scale float64) ([]byte, error) {
 		return nil, errors.New("apple: the web view's page is too large to render")
 	}
 	defer Release(ctx)
-	cgContextScaleCTM(ctx, scale, scale)
-	cgContextTranslateCTM(ctx, -box.Origin.X, -box.Origin.Y)
-	cgContextDrawPDFPage(ctx, page)
-	image := cgBitmapContextCreateImage(ctx)
+	ffi.CGContextScaleCTM(ctx, scale, scale)
+	ffi.CGContextTranslateCTM(ctx, -box.Origin.X, -box.Origin.Y)
+	ffi.CGContextDrawPDFPage(ctx, page)
+	image := ffi.CGBitmapContextCreateImage(ctx)
 	defer Release(image)
 	return PNGImage(image)
 }

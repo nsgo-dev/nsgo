@@ -5,7 +5,6 @@ package ios
 import (
 	"sync"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -23,7 +22,6 @@ const sourceCamera = 1
 var (
 	cameraOnce     sync.Once
 	classCamera    objc.Class
-	uiImageJPEG    func(image objc.ID, quality float64) objc.ID
 	cameraRequests = map[objc.ID]pickRequest{}
 )
 
@@ -88,9 +86,7 @@ func withCamera(what string, fail func(why string), use func()) {
 // photo taken, prepared off the main thread, or with none for a cancel.
 func (s *surface) presentCamera(r driver.PickRequest, id uint32) {
 	cameraOnce.Do(func() {
-		if lib, err := purego.Dlopen(uikitPath, purego.RTLD_NOW); err == nil {
-			purego.RegisterLibFunc(&uiImageJPEG, lib, "UIImageJPEGRepresentation")
-		}
+		ffi.LoadUIKit()
 		var protocols []*objc.Protocol
 		for _, name := range []string{"UIImagePickerControllerDelegate", "UINavigationControllerDelegate"} {
 			if p := ffi.GetProtocol(name); p != nil {
@@ -106,11 +102,11 @@ func (s *surface) presentCamera(r driver.PickRequest, id uint32) {
 			delete(cameraRequests, self)
 			defer ffi.Send(self, selRelease)
 			var data []byte
-			if info != 0 && uiImageJPEG != nil {
+			if info != 0 && ffi.HasUIImageJPEGRepresentation() {
 				// The image's orientation goes into the JPEG, which
 				// PreparePicked turns upright as it encodes it again.
 				if img := ffi.GetIDOfID(info, sel("objectForKey:"), apple.NSString("UIImagePickerControllerOriginalImage")); img != 0 {
-					data = apple.Bytes(uiImageJPEG(img, 1))
+					data = apple.Bytes(ffi.UIImageJPEGRepresentation(img, 1))
 				}
 			}
 			if len(data) == 0 {

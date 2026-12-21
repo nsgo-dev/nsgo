@@ -8,7 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -62,17 +61,10 @@ func DetachHardwareKeyboardForTest() error {
 	if !runningOnSimulator() {
 		return nil
 	}
-	gs, err := purego.Dlopen("/System/Library/PrivateFrameworks/GraphicsServices.framework/GraphicsServices", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		return err
+	if !ffi.LoadGraphicsServices() || !ffi.HasGSEventSetHardwareKeyboardAttached() {
+		return errors.New("ios: GraphicsServices has no GSEventSetHardwareKeyboardAttached")
 	}
-	sym, err := purego.Dlsym(gs, "GSEventSetHardwareKeyboardAttached")
-	if err != nil {
-		return err
-	}
-	var setAttached func(attached bool, layout uint32)
-	purego.RegisterFunc(&setAttached, sym)
-	onMainSync(func() { setAttached(false, 0) })
+	onMainSync(func() { ffi.GSEventSetHardwareKeyboardAttached(false, 0) })
 	return nil
 }
 

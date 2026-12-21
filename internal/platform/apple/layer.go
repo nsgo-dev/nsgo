@@ -8,7 +8,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -598,7 +597,6 @@ func PointerMatrix(layer objc.ID) driver.Matrix3D {
 // allocation on both architectures.
 var (
 	selAnchorPoint, selSetTransform, selSetSublayerTransform objc.SEL
-	classGetMethodImplementation                             func(objc.Class, objc.SEL) uintptr
 	// setTransforms are the setTransform: implementations SetTransform
 	// calls, by the layer's class.
 	setTransforms = map[objc.Class]setTransformImp{}
@@ -614,12 +612,11 @@ type setTransformImp struct {
 }
 
 func bindTransforms() {
-	if classGetMethodImplementation != nil {
+	if selSetTransform != 0 {
 		return
 	}
-	lib := load("/usr/lib/libobjc.A.dylib")
 	selAnchorPoint, selSetTransform, selSetSublayerTransform = sel("anchorPoint"), sel("setTransform:"), sel("setSublayerTransform:")
-	purego.RegisterLibFunc(&classGetMethodImplementation, lib, "class_getMethodImplementation")
+	ffi.LoadObjC()
 }
 
 // setLayerOpacity sets layer's opacity without boxing float32 into
@@ -650,7 +647,7 @@ func setLayerTransform(layer objc.ID, m transform3D, geom *TransformGeometry) {
 			} else {
 				k = c
 			}
-			imp.imp = classGetMethodImplementation(k, selSetTransform)
+			imp.imp = ffi.ClassGetMethodImplementation(k, selSetTransform)
 			setTransforms[c] = imp
 		}
 		if geom != nil {

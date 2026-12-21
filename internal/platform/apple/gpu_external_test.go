@@ -16,6 +16,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/shader/wgsl"
 )
 
@@ -55,43 +56,28 @@ func testPixelBuffer(t *testing.T, pixel uint32, width, height int, fill func(pl
 	if err != nil {
 		t.Fatal(err)
 	}
-	var (
-		create   func(alloc uintptr, w, h int, format uint32, attrs uintptr, out *uintptr) int32
-		lock     func(uintptr, uint64) int32
-		unlock   func(uintptr, uint64) int32
-		planes   func(uintptr) int
-		base     func(uintptr, int) unsafe.Pointer
-		stride   func(uintptr, int) int
-		planeRow func(uintptr, int) int
-	)
-	purego.RegisterLibFunc(&create, cv, "CVPixelBufferCreate")
-	purego.RegisterLibFunc(&lock, cv, "CVPixelBufferLockBaseAddress")
-	purego.RegisterLibFunc(&unlock, cv, "CVPixelBufferUnlockBaseAddress")
-	purego.RegisterLibFunc(&planes, cv, "CVPixelBufferGetPlaneCount")
-	purego.RegisterLibFunc(&base, cv, "CVPixelBufferGetBaseAddressOfPlane")
-	purego.RegisterLibFunc(&stride, cv, "CVPixelBufferGetBytesPerRowOfPlane")
-	purego.RegisterLibFunc(&planeRow, cv, "CVPixelBufferGetHeightOfPlane")
-	empty := cfDictionaryCreate(0, nil, nil, 0, keyCallBacks, valueCBs)
+	ffi.LoadCoreVideo()
+	empty := ffi.CFDictionaryCreate(0, nil, nil, 0, keyCallBacks, valueCBs)
 	defer Release(empty)
 	key := constant(cv, "kCVPixelBufferIOSurfacePropertiesKey")
-	attrs := cfDictionaryCreate(0, &key, &empty, 1, keyCallBacks, valueCBs)
+	attrs := ffi.CFDictionaryCreate(0, &key, &empty, 1, keyCallBacks, valueCBs)
 	defer Release(attrs)
 	var pb uintptr
-	if rc := create(0, width, height, pixel, attrs, &pb); rc != 0 || pb == 0 {
+	if rc := ffi.CVPixelBufferCreate(0, width, height, pixel, attrs, &pb); rc != 0 || pb == 0 {
 		t.Skipf("CVPixelBufferCreate(%q) = %d", string(binary.BigEndian.AppendUint32(nil, pixel)), rc)
 	}
 	t.Cleanup(func() { Release(pb) })
-	if lock(pb, 0) != 0 {
+	if ffi.CVPixelBufferLockBaseAddress(pb, 0) != 0 {
 		t.Fatal("CVPixelBufferLockBaseAddress failed")
 	}
-	for p := range planes(pb) {
-		b, s := base(pb, p), stride(pb, p)
-		for y := range planeRow(pb, p) {
+	for p := range ffi.CVPixelBufferGetPlaneCount(pb) {
+		b, s := ffi.CVPixelBufferGetBaseAddressOfPlane(pb, p), ffi.CVPixelBufferGetBytesPerRowOfPlane(pb, p)
+		for y := range ffi.CVPixelBufferGetHeightOfPlane(pb, p) {
 			row := fill(p, y)
 			copy(unsafe.Slice((*byte)(unsafe.Add(b, y*s)), len(row)), row)
 		}
 	}
-	unlock(pb, 0)
+	ffi.CVPixelBufferUnlockBaseAddress(pb, 0)
 	return pb
 }
 

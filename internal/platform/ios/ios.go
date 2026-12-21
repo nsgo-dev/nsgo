@@ -437,13 +437,11 @@ var (
 	// surfaceMethods are the surface's, NsgoSurface's and NSGoView's.
 	surfaceMethods []objc.MethodDef
 
-	uiApplicationMain                           func(argc int, argv unsafe.Pointer, principal, delegate uintptr) int
-	uiReduceMotion, uiVoiceOver, uiDarkerColors func() bool
-	uiClosedCaptioning, uiMonoAudio             func() bool
-	uiDifferentiateWithoutColor, uiSwitchCtrl   func() bool
-	uiAccessibilityPost                         func(notification uint32, argument objc.ID)
-	announcement                                uint32 // UIAccessibilityAnnouncementNotification
-	traits                                      = map[string]uint64{}
+	uiReduceMotion              func() bool
+	uiClosedCaptioning          func() bool
+	uiDifferentiateWithoutColor func() bool
+	announcement                uint32 // UIAccessibilityAnnouncementNotification
+	traits                      = map[string]uint64{}
 )
 
 const uikitPath = "/System/Library/Frameworks/UIKit.framework/UIKit"
@@ -453,15 +451,7 @@ func loadUIKit() {
 	if err != nil {
 		panic(err)
 	}
-	purego.RegisterLibFunc(&uiApplicationMain, uikit, "UIApplicationMain")
-	purego.RegisterLibFunc(&uiReduceMotion, uikit, "UIAccessibilityIsReduceMotionEnabled")
-	purego.RegisterLibFunc(&uiVoiceOver, uikit, "UIAccessibilityIsVoiceOverRunning")
-	purego.RegisterLibFunc(&uiDarkerColors, uikit, "UIAccessibilityDarkerSystemColorsEnabled")
-	purego.RegisterLibFunc(&uiClosedCaptioning, uikit, "UIAccessibilityIsClosedCaptioningEnabled")
-	purego.RegisterLibFunc(&uiMonoAudio, uikit, "UIAccessibilityIsMonoAudioEnabled")
-	purego.RegisterLibFunc(&uiDifferentiateWithoutColor, uikit, "UIAccessibilityShouldDifferentiateWithoutColor")
-	purego.RegisterLibFunc(&uiSwitchCtrl, uikit, "UIAccessibilityIsSwitchControlRunning")
-	purego.RegisterLibFunc(&uiAccessibilityPost, uikit, "UIAccessibilityPostNotification")
+	ffi.LoadUIKit()
 	loadAccessibility(uikit)
 
 	uiView := apple.Class("UIView")
@@ -709,7 +699,7 @@ func runUIKit(opts Options) {
 	loadUIKit()
 	apple.RegisterFonts(opts.Fonts)
 	argv := []*byte{&[]byte("nsgo\x00")[0], nil}
-	uiApplicationMain(1, unsafe.Pointer(&argv[0]), 0, apple.CFString("NsgoAppDelegate"))
+	ffi.UIApplicationMain(1, unsafe.Pointer(&argv[0]), 0, apple.CFString("NsgoAppDelegate"))
 }
 
 // sceneWillConnect shows a scene UIKit connects in a surface of its own: the first in runner, which starts the engine; one that connects again after its disconnect (sceneDidDisconnect) in the surface it showed, its tree kept; and a further one, as iPadOS connects for each window the user opens, in a new surface whose tree the engine opens to show the main view (openScene). An app that declares no multiple scenes (UIApplicationSupportsMultipleScenes) has runner alone, which moves to a scene that connects while it shows in another.
@@ -1294,14 +1284,14 @@ func (s *surface) buildEnvironment(lazy bool) driver.Environment {
 		Dark:                      ffi.GetInt(traits, sel("userInterfaceStyle")) == dark,
 		AccentColor:               tintAccent(s.native, traits),
 		FontScale:                 float32(ffi.GetFloat(body, sel("pointSize")) / 17),
-		ReduceMotion:              uiReduceMotion(),
-		IncreaseContrast:          uiDarkerColors(),
-		ScreenReader:              uiVoiceOver(),
-		Captions:                  uiClosedCaptioning() || apple.CaptionsEnabled(),
-		MonoAudio:                 uiMonoAudio(),
-		DifferentiateWithoutColor: uiDifferentiateWithoutColor(),
+		ReduceMotion:              ffi.UIAccessibilityIsReduceMotionEnabled(),
+		IncreaseContrast:          ffi.UIAccessibilityDarkerSystemColorsEnabled(),
+		ScreenReader:              ffi.UIAccessibilityIsVoiceOverRunning(),
+		Captions:                  ffi.UIAccessibilityIsClosedCaptioningEnabled() || apple.CaptionsEnabled(),
+		MonoAudio:                 ffi.UIAccessibilityIsMonoAudioEnabled(),
+		DifferentiateWithoutColor: ffi.UIAccessibilityShouldDifferentiateWithoutColor(),
 		DimFlashingLights:         apple.DimFlashingLightsEnabled(),
-		SwitchControl:             uiSwitchCtrl(),
+		SwitchControl:             ffi.UIAccessibilityIsSwitchControlRunning(),
 		RTL:                       rtl,
 		PixelRatio:                float32(scale),
 		Locale:                    locale,
@@ -2133,7 +2123,7 @@ func (s *surface) apply(b *driver.MountBatch) {
 				}
 				s.batchAnnounced[it.Value] = true
 			}
-			uiAccessibilityPost(announcement, apple.NSString(it.Value))
+			ffi.UIAccessibilityPostNotification(announcement, apple.NSString(it.Value))
 			continue
 		case driver.ItemBlockNative:
 			var v *view

@@ -10,10 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/testhost"
 )
 
@@ -574,7 +573,7 @@ func (t *testSurface) Screenshot() ([]byte, error) {
 	var png []byte
 	onMainSync(func() {
 		snapshot = nil
-		purego.SyscallN(snapshotFn)
+		ffi.WatchSnapshot()
 		png, snapshot = snapshot, nil
 	})
 	if len(png) == 0 {

@@ -9,7 +9,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
@@ -68,9 +67,7 @@ func testPictureInPictureComposite(t *testing.T, separateAudio bool) {
 		ffi.Send(holder, sel("release"))
 		ffi.Send(root, sel("release"))
 	})
-	cm := load("/System/Library/Frameworks/CoreMedia.framework/CoreMedia")
-	var getPixels func(uintptr) uintptr
-	purego.RegisterLibFunc(&getPixels, cm, "CMSampleBufferGetImageBuffer")
+	ffi.LoadCoreMedia()
 
 	capture := func() (videoPixel, overlayPixel [4]byte) {
 		t.Helper()
@@ -89,12 +86,12 @@ func testPictureInPictureComposite(t *testing.T, separateAudio bool) {
 			return
 		}
 		defer Release(sample)
-		pixel := getPixels(sample)
-		if cvPixelBufferLock(pixel, 0) != 0 {
+		pixel := ffi.CMSampleBufferGetImageBuffer(sample)
+		if ffi.CVPixelBufferLockBaseAddress(pixel, 0) != 0 {
 			t.Fatal("cannot read composite frame")
 		}
-		defer cvPixelBufferUnlock(pixel, 0)
-		address, row := cvPixelBufferBase(pixel), int(cvPixelBufferRow(pixel))
+		defer ffi.CVPixelBufferUnlockBaseAddress(pixel, 0)
+		address, row := ffi.CVPixelBufferGetBaseAddress(pixel), int(ffi.CVPixelBufferGetBytesPerRow(pixel))
 		bytes := unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&address))), row*8)
 		return [4]byte(bytes[row+4 : row+8]), [4]byte(bytes[row*4+16 : row*4+20])
 	}

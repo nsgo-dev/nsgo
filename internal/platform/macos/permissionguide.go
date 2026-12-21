@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/desktop/locales"
@@ -99,34 +98,16 @@ var (
 	// guideDragging is set while the app is dragged from the panel, which lets the mouse through until the tracker sees the button up.
 	guideDragging atomic.Bool
 
-	guideOnce                  sync.Once
-	guideLoaded                bool
-	windowListOnce             sync.Once
-	windowListLoaded           bool
-	cgWindowListCopyWindowInfo func(option, relativeTo uint32) objc.ID
-	cgEventSourceButtonState   func(state int32, button uint32) bool
-	cfRelease                  func(objc.ID)
-	objcPoolPush               func() uintptr
-	objcPoolPop                func(uintptr)
-	msgSendFloat               func(objc.ID, objc.SEL) float64
+	guideOnce        sync.Once
+	guideLoaded      bool
+	windowListOnce   sync.Once
+	windowListLoaded bool
 )
 
-// loadWindowList registers the window-server calls used by the permission guide.
+// loadWindowList loads the window-server calls the permission guide uses.
 func loadWindowList() bool {
 	windowListOnce.Do(func() {
-		cg, err1 := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		cf, err2 := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		lib, err3 := purego.Dlopen("/usr/lib/libobjc.A.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err1 != nil || err2 != nil || err3 != nil {
-			return
-		}
-		purego.RegisterLibFunc(&cgWindowListCopyWindowInfo, cg, "CGWindowListCopyWindowInfo")
-		purego.RegisterLibFunc(&cgEventSourceButtonState, cg, "CGEventSourceButtonState")
-		purego.RegisterLibFunc(&cfRelease, cf, "CFRelease")
-		purego.RegisterLibFunc(&objcPoolPush, lib, "objc_autoreleasePoolPush")
-		purego.RegisterLibFunc(&objcPoolPop, lib, "objc_autoreleasePoolPop")
-		purego.RegisterLibFunc(&msgSendFloat, lib, "objc_msgSend")
-		windowListLoaded = true
+		windowListLoaded = ffi.LoadCoreGraphics() && ffi.LoadCoreFoundation()
 	})
 	return windowListLoaded
 }
@@ -301,8 +282,8 @@ func (g *permissionGuide) end() { g.stopOnce.Do(func() { close(g.stop) }) }
 func withPool(fn func()) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	pool := objcPoolPush()
-	defer objcPoolPop(pool)
+	pool := ffi.ObjcAutoreleasePoolPush()
+	defer ffi.ObjcAutoreleasePoolPop(pool)
 	fn()
 }
 
@@ -331,7 +312,7 @@ func (g *permissionGuide) track() {
 		} else if time.Since(started) > guideSettingsWait {
 			break
 		}
-		if guideDragging.Load() && !cgEventSourceButtonState(kCGEventSourceStateCombined, kCGMouseButtonLeft) {
+		if guideDragging.Load() && !ffi.CGEventSourceButtonState(kCGEventSourceStateCombined, kCGMouseButtonLeft) {
 			apple.OnMain(g.endDrag)
 		}
 		if g.draggable && pid != 0 {
@@ -384,18 +365,18 @@ func settingsProcess() (pid int32, frontmost bool) {
 // settingsFrame is the bounds of System Settings' window in the window server's coordinates.
 func settingsFrame(pid int32) (r guideRect, ok bool) {
 	withPool(func() {
-		list := cgWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly|kCGWindowListExcludeDesktopElements, 0)
+		list := ffi.CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly|kCGWindowListExcludeDesktopElements, 0)
 		if list == 0 {
 			return
 		}
-		defer cfRelease(list)
+		defer ffi.Release(uintptr(list))
 		kPID, kLayer, kAlpha, kBounds := apple.NSString("kCGWindowOwnerPID"), apple.NSString("kCGWindowLayer"), apple.NSString("kCGWindowAlpha"), apple.NSString("kCGWindowBounds")
 		number := func(d, key objc.ID) (float64, bool) {
 			v := ffi.GetIDOfID(d, sel("objectForKey:"), key)
 			if v == 0 {
 				return 0, false
 			}
-			return msgSendFloat(v, sel("doubleValue")), true
+			return ffi.GetFloat(v, sel("doubleValue")), true
 		}
 		var windows []settingsWindow
 		for i := range ffi.GetUintptr(list, sel("count")) {

@@ -4,6 +4,267 @@
 
 #include "textflag.h"
 
+GLOBL ·_c0_cb_ageRangeAnsweredCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_ageRangeAnsweredCB_abi0(SB)/8, $_c0_cb_ageRangeAnsweredCB<>(SB)
+TEXT  _c0_cb_ageRangeAnsweredCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVL DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ ·_c0_cb_ageRangeAnsweredCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_storeKitAnsweredCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_storeKitAnsweredCB_abi0(SB)/8, $_c0_cb_storeKitAnsweredCB<>(SB)
+TEXT  _c0_cb_storeKitAnsweredCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVL DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ ·_c0_cb_storeKitAnsweredCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_monoAudioTapCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_monoAudioTapCB_abi0(SB)/8, $_c0_cb_monoAudioTapCB<>(SB)
+TEXT  _c0_cb_monoAudioTapCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $72, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVL DX, 16(SP)
+	MOVQ CX, 24(SP)
+	MOVQ R8, 32(SP)
+	MOVQ R9, 40(SP)
+	MOVQ ·_c0_cb_monoAudioTapCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVQ 48(SP), AX
+	ADDQ $72, SP
+	RET
+
+GLOBL ·_c0_cb_renderPCMCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_renderPCMCB_abi0(SB)/8, $_c0_cb_renderPCMCB<>(SB)
+TEXT  _c0_cb_renderPCMCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $56, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVL CX, 24(SP)
+	MOVL R8, 28(SP)
+	MOVQ R9, 32(SP)
+	MOVQ ·_c0_cb_renderPCMCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVL 40(SP), AX
+	ADDQ $56, SP
+	RET
+
+GLOBL ·_c0_cb_powerSourcesChangedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_powerSourcesChangedCB_abi0(SB)/8, $_c0_cb_powerSourcesChangedCB<>(SB)
+TEXT  _c0_cb_powerSourcesChangedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $24, SP
+	MOVQ DI, 0(SP)
+	MOVQ ·_c0_cb_powerSourcesChangedCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $24, SP
+	RET
+
+GLOBL ·_c0_cb_uncaughtExceptionCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_uncaughtExceptionCB_abi0(SB)/8, $_c0_cb_uncaughtExceptionCB<>(SB)
+TEXT  _c0_cb_uncaughtExceptionCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $24, SP
+	MOVQ DI, 0(SP)
+	MOVQ ·_c0_cb_uncaughtExceptionCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $24, SP
+	RET
+
+GLOBL ·_c0_cb_bonjourRegisteredCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_bonjourRegisteredCB_abi0(SB)/8, $_c0_cb_bonjourRegisteredCB<>(SB)
+TEXT  _c0_cb_bonjourRegisteredCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $56, SP
+	MOVQ DI, 0(SP)
+	MOVL SI, 8(SP)
+	MOVL DX, 12(SP)
+	MOVQ CX, 16(SP)
+	MOVQ R8, 24(SP)
+	MOVQ R9, 32(SP)
+	MOVQ 64(SP), R10
+	MOVQ R10, 40(SP)
+	MOVQ ·_c0_cb_bonjourRegisteredCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $56, SP
+	RET
+
+GLOBL ·_c0_cb_bonjourBrowsedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_bonjourBrowsedCB_abi0(SB)/8, $_c0_cb_bonjourBrowsedCB<>(SB)
+TEXT  _c0_cb_bonjourBrowsedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $72, SP
+	MOVQ DI, 0(SP)
+	MOVL SI, 8(SP)
+	MOVL DX, 12(SP)
+	MOVL CX, 16(SP)
+	MOVQ R8, 24(SP)
+	MOVQ R9, 32(SP)
+	MOVQ 80(SP), R10
+	MOVQ R10, 40(SP)
+	MOVQ 88(SP), R10
+	MOVQ R10, 48(SP)
+	MOVQ ·_c0_cb_bonjourBrowsedCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $72, SP
+	RET
+
+GLOBL ·_c0_cb_bonjourResolvedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_bonjourResolvedCB_abi0(SB)/8, $_c0_cb_bonjourResolvedCB<>(SB)
+TEXT  _c0_cb_bonjourResolvedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $72, SP
+	MOVQ DI, 0(SP)
+	MOVL SI, 8(SP)
+	MOVL DX, 12(SP)
+	MOVL CX, 16(SP)
+	MOVQ R8, 24(SP)
+	MOVQ R9, 32(SP)
+	MOVWLZX 80(SP), R10
+	MOVW R10, 40(SP)
+	MOVWLZX 88(SP), R10
+	MOVW R10, 42(SP)
+	MOVQ 96(SP), R10
+	MOVQ R10, 48(SP)
+	MOVQ 104(SP), R10
+	MOVQ R10, 56(SP)
+	MOVQ ·_c0_cb_bonjourResolvedCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $72, SP
+	RET
+
+GLOBL ·_c0_cb_probeRegisteredCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_probeRegisteredCB_abi0(SB)/8, $_c0_cb_probeRegisteredCB<>(SB)
+TEXT  _c0_cb_probeRegisteredCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $56, SP
+	MOVQ DI, 0(SP)
+	MOVL SI, 8(SP)
+	MOVL DX, 12(SP)
+	MOVQ CX, 16(SP)
+	MOVQ R8, 24(SP)
+	MOVQ R9, 32(SP)
+	MOVQ 64(SP), R10
+	MOVQ R10, 40(SP)
+	MOVQ ·_c0_cb_probeRegisteredCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $56, SP
+	RET
+
+GLOBL ·_c0_cb_probeBrowsedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_probeBrowsedCB_abi0(SB)/8, $_c0_cb_probeBrowsedCB<>(SB)
+TEXT  _c0_cb_probeBrowsedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $72, SP
+	MOVQ DI, 0(SP)
+	MOVL SI, 8(SP)
+	MOVL DX, 12(SP)
+	MOVL CX, 16(SP)
+	MOVQ R8, 24(SP)
+	MOVQ R9, 32(SP)
+	MOVQ 80(SP), R10
+	MOVQ R10, 40(SP)
+	MOVQ 88(SP), R10
+	MOVQ R10, 48(SP)
+	MOVQ ·_c0_cb_probeBrowsedCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $72, SP
+	RET
+
+GLOBL ·_c0_cb_memoryPressureCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_memoryPressureCB_abi0(SB)/8, $_c0_cb_memoryPressureCB<>(SB)
+TEXT  _c0_cb_memoryPressureCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $24, SP
+	MOVQ DI, 0(SP)
+	MOVQ ·_c0_cb_memoryPressureCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $24, SP
+	RET
+
+GLOBL ·_c0_cb_memoryPressureCancelCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_memoryPressureCancelCB_abi0(SB)/8, $_c0_cb_memoryPressureCancelCB<>(SB)
+TEXT  _c0_cb_memoryPressureCancelCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $24, SP
+	MOVQ DI, 0(SP)
+	MOVQ ·_c0_cb_memoryPressureCancelCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $24, SP
+	RET
+
+GLOBL ·_c0_cb_darwinNotificationCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_darwinNotificationCB_abi0(SB)/8, $_c0_cb_darwinNotificationCB<>(SB)
+TEXT  _c0_cb_darwinNotificationCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $56, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ CX, 24(SP)
+	MOVQ R8, 32(SP)
+	MOVQ ·_c0_cb_darwinNotificationCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	ADDQ $56, SP
+	RET
+
 GLOBL ·_c0_cb_rootHitTestCB_abi0(SB), NOPTR|RODATA, $8
 DATA  ·_c0_cb_rootHitTestCB_abi0(SB)/8, $_c0_cb_rootHitTestCB<>(SB)
 TEXT  _c0_cb_rootHitTestCB<>(SB), NOSPLIT|NOFRAME, $0
@@ -20,6 +281,59 @@ TEXT  _c0_cb_rootHitTestCB<>(SB), NOSPLIT|NOFRAME, $0
 	CALL crosscall2(SB)
 	MOVQ 32(SP), AX
 	ADDQ $56, SP
+	RET
+
+GLOBL ·_c0_cb_audioRouteChangedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_audioRouteChangedCB_abi0(SB)/8, $_c0_cb_audioRouteChangedCB<>(SB)
+TEXT  _c0_cb_audioRouteChangedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVL DI, 0(SP)
+	MOVL SI, 4(SP)
+	MOVQ DX, 8(SP)
+	MOVQ CX, 16(SP)
+	MOVQ ·_c0_cb_audioRouteChangedCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVL 24(SP), AX
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_audioDeviceChangedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_audioDeviceChangedCB_abi0(SB)/8, $_c0_cb_audioDeviceChangedCB<>(SB)
+TEXT  _c0_cb_audioDeviceChangedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVL DI, 0(SP)
+	MOVL SI, 4(SP)
+	MOVQ DX, 8(SP)
+	MOVQ CX, 16(SP)
+	MOVQ ·_c0_cb_audioDeviceChangedCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVL 24(SP), AX
+	ADDQ $40, SP
+	RET
+
+GLOBL ·_c0_cb_hotKeyPressedCB_abi0(SB), NOPTR|RODATA, $8
+DATA  ·_c0_cb_hotKeyPressedCB_abi0(SB)/8, $_c0_cb_hotKeyPressedCB<>(SB)
+TEXT  _c0_cb_hotKeyPressedCB<>(SB), NOSPLIT|NOFRAME, $0
+	SUBQ $40, SP
+	MOVQ DI, 0(SP)
+	MOVQ SI, 8(SP)
+	MOVQ DX, 16(SP)
+	MOVQ ·_c0_cb_hotKeyPressedCB_call(SB), DI
+	MOVQ (DI), DI
+	MOVQ SP, SI
+	XORL DX, DX
+	XORL CX, CX
+	CALL crosscall2(SB)
+	MOVQ 24(SP), AX
+	ADDQ $40, SP
 	RET
 
 GLOBL ·_c0_cb_blockDisposeCB_abi0(SB), NOPTR|RODATA, $8

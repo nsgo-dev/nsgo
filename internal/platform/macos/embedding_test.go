@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -104,21 +103,14 @@ type embeddedScrollFixture struct {
 }
 
 var (
-	testScrollCGOnce         sync.Once
-	testCGCreateScrollWheel2 func(source uintptr, units uint32, count uint32, w1, w2, w3 int32) uintptr
-	testCGSetIntField        func(event uintptr, field uint32, value int64)
-	testCGSetLocation        func(event uintptr, p apple.CGPoint)
+	testScrollCGOnce sync.Once
 )
 
 func loadTestScrollCG() {
 	testScrollCGOnce.Do(func() {
-		cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW)
-		if err != nil {
-			panic(err)
+		if !ffi.LoadCoreGraphics() {
+			panic("macos: CoreGraphics did not load")
 		}
-		purego.RegisterLibFunc(&testCGCreateScrollWheel2, cg, "CGEventCreateScrollWheelEvent2")
-		purego.RegisterLibFunc(&testCGSetIntField, cg, "CGEventSetIntegerValueField")
-		purego.RegisterLibFunc(&testCGSetLocation, cg, "CGEventSetLocation")
 	})
 }
 
@@ -241,19 +233,19 @@ func (f *embeddedScrollFixture) makeScrollEvent(x, y float64, dx, dy int32, cont
 	if continuous {
 		unit = unitPixel
 	}
-	ev := testCGCreateScrollWheel2(0, unit, 2, dy, dx, 0)
+	ev := ffi.CGEventCreateScrollWheelEvent2(0, unit, 2, dy, dx, 0)
 	defer apple.Release(ev)
 	if continuous {
-		testCGSetIntField(ev, fieldContinuous, 1)
+		ffi.CGEventSetIntegerValueField(ev, fieldContinuous, 1)
 	}
 	if phase != 0 {
-		testCGSetIntField(ev, fieldScrollPhase, phase)
+		ffi.CGEventSetIntegerValueField(ev, fieldScrollPhase, phase)
 	}
 	if momentum != 0 {
-		testCGSetIntField(ev, fieldMomentumPhase, momentum)
+		ffi.CGEventSetIntegerValueField(ev, fieldMomentumPhase, momentum)
 	}
 	_, screenPt := f.screenPointInEmbedded(x, y)
-	testCGSetLocation(ev, screenPt)
+	ffi.CGEventSetLocation(ev, screenPt)
 	return ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), ev)
 }
 
@@ -636,21 +628,21 @@ func TestEmbeddedScrollCustomHostResponderAndMomentum(t *testing.T) {
 
 	makeEv := func(dx, dy int32, phase, mom int64) objc.ID {
 		const fieldContinuous, fieldScrollPhase, fieldMomentumPhase = 88, 99, 123
-		ev := testCGCreateScrollWheel2(0, 0, 2, dy, dx, 0)
+		ev := ffi.CGEventCreateScrollWheelEvent2(0, 0, 2, dy, dx, 0)
 		defer apple.Release(ev)
-		testCGSetIntField(ev, fieldContinuous, 1)
+		ffi.CGEventSetIntegerValueField(ev, fieldContinuous, 1)
 		if phase != 0 {
-			testCGSetIntField(ev, fieldScrollPhase, phase)
+			ffi.CGEventSetIntegerValueField(ev, fieldScrollPhase, phase)
 		}
 		if mom != 0 {
-			testCGSetIntField(ev, fieldMomentumPhase, mom)
+			ffi.CGEventSetIntegerValueField(ev, fieldMomentumPhase, mom)
 		}
 		winPt := ffi.GetPointOfPointID(s.native, sel("convertPoint:toView:"), apple.CGPoint{X: 100, Y: 100}, objc.ID(0))
 		sp := ffi.GetPointOfPoint(window, sel("convertPointToScreen:"), winPt)
 		screens := ffi.GetID(objc.ID(apple.Class("NSScreen")), sel("screens"))
 		main := ffi.GetIDOfUint(screens, sel("objectAtIndex:"), uint(0))
 		h := ffi.GetRect(main, sel("frame")).Size.Height
-		testCGSetLocation(ev, apple.CGPoint{X: sp.X, Y: h - sp.Y})
+		ffi.CGEventSetLocation(ev, apple.CGPoint{X: sp.X, Y: h - sp.Y})
 		return ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), ev)
 	}
 

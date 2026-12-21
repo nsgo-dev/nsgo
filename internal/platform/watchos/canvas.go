@@ -3,12 +3,9 @@
 package watchos
 
 import (
-	"sync"
-
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // CoreGraphics' interpolation qualities.
@@ -16,23 +13,6 @@ const (
 	interpolationNone    = 1
 	interpolationDefault = 0
 )
-
-var (
-	stretchOnce sync.Once
-	// The CoreGraphics functions a canvas drawn below the pixel ratio is
-	// stretched with, which the apple package loads.
-	cgContextSaveGState, cgContextRestoreGState, cgContextSetInterpolationQuality uintptr
-)
-
-func loadStretch() {
-	sym := func(name string) uintptr {
-		addr, _ := purego.Dlsym(purego.RTLD_DEFAULT, name)
-		return addr
-	}
-	cgContextSaveGState = sym("CGContextSaveGState")
-	cgContextRestoreGState = sym("CGContextRestoreGState")
-	cgContextSetInterpolationQuality = sym("CGContextSetInterpolationQuality")
-}
 
 // playCanvas plays v's drawing, size points, into ctx at host's pixel
 // ratio, or, at a ResolutionScale below 1, into a layer of that share of
@@ -50,19 +30,14 @@ func (s *surface) playCanvas(ctx uintptr, v *view, size driver.Size, host apple.
 		host.Ratio *= scale
 		if l := apple.NewCanvasLayer(ctx, v.drawing, ops, driver.CanvasSplit{At: len(ops)}, w, h, host.Ratio, host); l != nil {
 			defer l.Release()
-			stretchOnce.Do(loadStretch)
-			if cgContextSaveGState == 0 || cgContextRestoreGState == 0 || cgContextSetInterpolationQuality == 0 {
-				l.Draw(ctx, w, h)
-				return
-			}
-			purego.SyscallN(cgContextSaveGState, ctx)
+			ffi.CGContextSaveGState(ctx)
 			quality := interpolationDefault
 			if !v.drawing.Smooth() {
 				quality = interpolationNone
 			}
-			purego.SyscallN(cgContextSetInterpolationQuality, ctx, uintptr(quality))
+			ffi.CGContextSetInterpolationQuality(ctx, int32(quality))
 			l.Draw(ctx, w, h)
-			purego.SyscallN(cgContextRestoreGState, ctx)
+			ffi.CGContextRestoreGState(ctx)
 			return
 		}
 		host.Ratio /= scale

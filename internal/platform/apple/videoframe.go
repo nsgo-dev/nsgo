@@ -71,7 +71,7 @@ func generateVideoFrame(path string, at time.Duration, maxEdge int) (driver.Deco
 	track := ffi.GetIDOfUint(tracks, sel("objectAtIndex:"), uint(0))
 	natural := ffi.GetSize(track, sel("naturalSize"))
 	transform := getAffine(track, sel("preferredTransform"))
-	frame.Duration = getCmTime(asset, sel("duration")).duration()
+	frame.Duration = cmDuration(getCmTime(asset, sel("duration")))
 
 	generator := ffi.GetIDOfID(objc.ID(Class("AVAssetImageGenerator")), sel("assetImageGeneratorWithAsset:"), asset)
 	if generator == 0 {
@@ -116,8 +116,8 @@ func generateVideoFrame(path string, at time.Duration, maxEdge int) (driver.Deco
 		return frame, errors.New("video frame: cannot make an sRGB bitmap")
 	}
 	defer Release(ctx)
-	cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), picture)
-	data := cgBitmapContextGetData(ctx)
+	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), picture)
+	data := ffi.CGBitmapContextGetData(ctx)
 	if data == 0 {
 		return frame, errors.New("video frame: cannot read the sRGB bitmap")
 	}

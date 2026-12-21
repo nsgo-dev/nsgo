@@ -261,7 +261,7 @@ func (in *input) quietEditor() {
 	}
 	if ffi.GetID(e, sel("class")) == objc.ID(apple.Class("NSSecureTextView")) {
 		loadSetClass()
-		objectSetClass(e, classSecureEditor)
+		ffi.ObjectSetClass(e, classSecureEditor)
 		areas := ffi.GetID(e, sel("trackingAreas"))
 		for i := ffi.GetInt(areas, sel("count")) - 1; i >= 0; i-- {
 			ffi.SendID(e, sel("removeTrackingArea:"), ffi.GetIDOfInt(areas, sel("objectAtIndex:"), i))
@@ -357,7 +357,7 @@ func (v *view) setEditor(multiline, masked bool) {
 			cellClass = classSecureFieldCell
 		}
 		loadSetClass()
-		objectSetClass(ffi.GetID(f, sel("cell")), cellClass)
+		ffi.ObjectSetClass(ffi.GetID(f, sel("cell")), cellClass)
 		ffi.SendBool(f, sel("setBezeled:"), false)
 		ffi.SendBool(f, sel("setBordered:"), false)
 		ffi.SendBool(f, sel("setDrawsBackground:"), false)

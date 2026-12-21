@@ -12,9 +12,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const (
@@ -73,24 +72,12 @@ type audioBufferList struct {
 }
 
 var pcmUnit struct {
-	find    func(uintptr, *componentDescription) uintptr
-	create  func(uintptr, *uintptr) int32
-	dispose func(uintptr) int32
-	set     func(uintptr, uint32, uint32, uint32, unsafe.Pointer, uint32) int32
-	init    func(uintptr) int32
-	reset   func(uintptr, uint32, uint32) int32
-	start   func(uintptr) int32
-	stop    func(uintptr) int32
-	nowSym  uintptr
-	numer   uint32
-	denom   uint32
-	render  uintptr
+	numer  uint32
+	denom  uint32
+	render uintptr
 }
 
-func pcmNow() uint64 {
-	r, _, _ := purego.SyscallN(pcmUnit.nowSym)
-	return uint64(r)
-}
+func pcmNow() uint64 { return ffi.MachAbsoluteTime() }
 
 var (
 	loadPCMUnitOnce sync.Once
@@ -100,32 +87,21 @@ var (
 func loadPCMUnit() bool {
 	loadPCMUnitOnce.Do(func() {
 		loadPCMUnitVal = func() bool {
-			lib, err := purego.Dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-			if err != nil {
+			if !ffi.LoadAudioToolbox() {
 				return false
 			}
-			purego.RegisterLibFunc(&pcmUnit.find, lib, "AudioComponentFindNext")
-			purego.RegisterLibFunc(&pcmUnit.create, lib, "AudioComponentInstanceNew")
-			purego.RegisterLibFunc(&pcmUnit.dispose, lib, "AudioComponentInstanceDispose")
-			purego.RegisterLibFunc(&pcmUnit.set, lib, "AudioUnitSetProperty")
-			purego.RegisterLibFunc(&pcmUnit.init, lib, "AudioUnitInitialize")
-			purego.RegisterLibFunc(&pcmUnit.reset, lib, "AudioUnitReset")
-			purego.RegisterLibFunc(&pcmUnit.start, lib, "AudioOutputUnitStart")
-			purego.RegisterLibFunc(&pcmUnit.stop, lib, "AudioOutputUnitStop")
-			system := load("/usr/lib/libSystem.B.dylib")
-			nowSym, err := purego.Dlsym(system, "mach_absolute_time")
-			if err != nil || nowSym == 0 {
+			if !ffi.LoadSystem() {
 				return false
 			}
-			pcmUnit.nowSym = nowSym
-			var timebase func(*struct{ numer, denom uint32 }) int32
-			purego.RegisterLibFunc(&timebase, system, "mach_timebase_info")
 			var info struct{ numer, denom uint32 }
-			if timebase(&info) != 0 || info.denom == 0 {
+			if ffi.MachTimebaseInfo(unsafe.Pointer(&info)) != 0 || info.denom == 0 {
 				return false
 			}
 			pcmUnit.numer, pcmUnit.denom = info.numer, info.denom
-			pcmUnit.render = purego.NewCallback(renderPCM)
+			ffi.RenderPCM = func(id uintptr, flags *uint32, stamp unsafe.Pointer, bus, frames uint32, output unsafe.Pointer) int32 {
+				return renderPCM(id, flags, (*pcmTimestamp)(stamp), bus, frames, (*audioBufferList)(output))
+			}
+			pcmUnit.render = ffi.RenderPCMCallback()
 			return true
 		}()
 	})
@@ -231,22 +207,22 @@ func OpenAudioOutput(conf driver.AudioOutputConfig) (driver.AudioOutput, error) 
 	} else if deviceID != 0 {
 		kind = auHALOutput
 	}
-	component := pcmUnit.find(0, &componentDescription{kind: auOutput, subtype: kind, manufacturer: auApple})
+	component := ffi.AudioComponentFindNext(0, unsafe.Pointer(&componentDescription{kind: auOutput, subtype: kind, manufacturer: auApple}))
 	if component == 0 {
 		return nil, driver.ErrAudioOutputUnsupported
 	}
 	o := &audioOutput{conf: conf, deviceID: deviceID}
-	if err := pcmStatus("open output", pcmUnit.create(component, &o.unit)); err != nil {
+	if err := pcmStatus("open output", ffi.AudioComponentInstanceNew(component, &o.unit)); err != nil {
 		return nil, err
 	}
 	if deviceID != 0 {
-		if err := pcmStatus("select output device", pcmUnit.set(o.unit, auCurrentDevice, auScopeGlobal, 0, unsafe.Pointer(&deviceID), uint32(unsafe.Sizeof(deviceID)))); err != nil {
-			pcmUnit.dispose(o.unit)
+		if err := pcmStatus("select output device", ffi.AudioUnitSetProperty(o.unit, auCurrentDevice, auScopeGlobal, 0, unsafe.Pointer(&deviceID), uint32(unsafe.Sizeof(deviceID)))); err != nil {
+			ffi.AudioComponentInstanceDispose(o.unit)
 			return nil, fmt.Errorf("%w: %v", driver.ErrAudioNoDevice, err)
 		}
 	}
 	if _, err := pcmStreams.register(o); err != nil {
-		pcmUnit.dispose(o.unit)
+		ffi.AudioComponentInstanceDispose(o.unit)
 		return nil, err
 	}
 	if err := o.configure(); err != nil {
@@ -263,16 +239,16 @@ func (o *audioOutput) configure() error {
 		rate: float64(o.conf.SampleRate), channels: uint32(o.conf.Channels), format: auLinearPCM,
 		flags: auFloatPacked, bytesPacket: stride, framesPacket: 1, bytesFrame: stride, bits: 32,
 	}
-	status := pcmUnit.set(o.unit, auStreamFormat, auScopeInput, 0, unsafe.Pointer(&format), uint32(unsafe.Sizeof(format)))
+	status := ffi.AudioUnitSetProperty(o.unit, auStreamFormat, auScopeInput, 0, unsafe.Pointer(&format), uint32(unsafe.Sizeof(format)))
 	if err := pcmStatus("set PCM format", status); err != nil {
 		return err
 	}
 	cb := pcmRenderCallback{fun: pcmUnit.render, ctx: o.id}
-	status = pcmUnit.set(o.unit, auSetRenderCallback, auScopeInput, 0, unsafe.Pointer(&cb), uint32(unsafe.Sizeof(cb)))
+	status = ffi.AudioUnitSetProperty(o.unit, auSetRenderCallback, auScopeInput, 0, unsafe.Pointer(&cb), uint32(unsafe.Sizeof(cb)))
 	if err := pcmStatus("set PCM render callback", status); err != nil {
 		return err
 	}
-	return pcmStatus("initialize PCM output", pcmUnit.init(o.unit))
+	return pcmStatus("initialize PCM output", ffi.AudioUnitInitialize(o.unit))
 }
 
 func pcmStatus(op string, code int32) error {
@@ -332,7 +308,7 @@ func (o *audioOutput) start() error {
 		}
 		o.letGo = letGo
 	}
-	if err := pcmStatus("start PCM output", pcmUnit.start(o.unit)); err != nil {
+	if err := pcmStatus("start PCM output", ffi.AudioOutputUnitStart(o.unit)); err != nil {
 		o.releaseSession()
 		return err
 	}
@@ -353,9 +329,9 @@ func (o *audioOutput) stop() int {
 		return 0
 	}
 	now, at := hostNanos(pcmNow()), time.Now()
-	pcmUnit.stop(o.unit)
+	ffi.AudioOutputUnitStop(o.unit)
 	dropped := o.advance(now, at)
-	pcmUnit.reset(o.unit, auScopeGlobal, 0)
+	ffi.AudioUnitReset(o.unit, auScopeGlobal, 0)
 	o.timeline.reset()
 	o.base, o.active = o.frames, false
 	return dropped
@@ -393,7 +369,7 @@ func (o *audioOutput) Close() {
 	o.closed = true
 	o.stop()
 	o.releaseSession()
-	pcmUnit.dispose(o.unit)
+	ffi.AudioComponentInstanceDispose(o.unit)
 	pcmStreams.unregister(o)
 	unwatch := o.unwatch
 	o.unwatch = nil

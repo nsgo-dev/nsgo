@@ -5,11 +5,10 @@ package watchos
 import (
 	"os"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var bgRunner *watchBackgroundRunner
@@ -20,14 +19,10 @@ func (s *surface) connectBackgroundRefresh() {
 	}
 	bgRunner = newWatchBackgroundRunner(
 		func(delayMs int64) {
-			if scheduleRefreshFn != 0 {
-				purego.SyscallN(scheduleRefreshFn, uintptr(delayMs))
-			}
+			ffi.WatchScheduleRefresh(delayMs)
 		},
 		func(id uint64) {
-			if finishRefreshFn != 0 {
-				purego.SyscallN(finishRefreshFn, uintptr(id))
-			}
+			ffi.WatchFinishRefresh(id)
 		},
 		driver.RunBackgroundRefresh,
 	)

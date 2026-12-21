@@ -3,7 +3,6 @@
 package ios
 
 import (
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -11,17 +10,12 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
-var objectSetClass func(obj objc.ID, class objc.Class) objc.Class
-
+// loadSetClass loads object_setClass, which gives UIKit's views subclasses
+// of NSGo's.
 func loadSetClass() {
-	if objectSetClass != nil {
-		return
+	if !ffi.LoadObjC() {
+		panic("ios: libobjc did not load")
 	}
-	libobjc, err := purego.Dlopen("/usr/lib/libobjc.A.dylib", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		panic(err)
-	}
-	purego.RegisterLibFunc(&objectSetClass, libobjc, "object_setClass")
 }
 
 func hitTestMethod() []objc.MethodDef {
@@ -57,10 +51,10 @@ func (v *view) syncHitTestClass() {
 	}
 	if want {
 		loadSetClass()
-		objectSetClass(v.native, rule)
+		ffi.ObjectSetClass(v.native, rule)
 	} else {
 		loadSetClass()
-		objectSetClass(v.native, base)
+		ffi.ObjectSetClass(v.native, base)
 	}
 }
 

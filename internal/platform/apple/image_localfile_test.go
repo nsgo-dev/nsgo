@@ -172,7 +172,7 @@ func TestLocalFileDecodingLeavesTheGoHeapAlone(t *testing.T) {
 			if err != nil {
 				t.Fatalf("decodeFile(thumb %s): %v", f.uri, err)
 			}
-			if tw := cgImageGetWidth(dThumb.image); tw > 64 {
+			if tw := ffi.CGImageGetWidth(dThumb.image); tw > 64 {
 				dThumb.release()
 				t.Fatalf("thumbnail width = %d, want <= 64", tw)
 			}

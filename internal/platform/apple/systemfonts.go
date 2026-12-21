@@ -6,10 +6,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func init() { driver.SystemFontLister = SystemFonts }
@@ -17,28 +17,26 @@ func init() { driver.SystemFontLister = SystemFonts }
 const ctFontMonoSpaceTrait uint32 = 1 << 10
 
 var (
-	ctFontManagerCopyAvailableFontFamilyNames func() uintptr
-	loadSystemFonts                           sync.Once
+	loadSystemFonts sync.Once
 )
 
 // SystemFonts enumerates installed font families via CoreText.
 func SystemFonts() []driver.SystemFontFamily {
 	loadSystemFonts.Do(func() {
-		ct := load("/System/Library/Frameworks/CoreText.framework/CoreText")
-		purego.RegisterLibFunc(&ctFontManagerCopyAvailableFontFamilyNames, ct, "CTFontManagerCopyAvailableFontFamilyNames")
+		ffi.LoadCoreText()
 	})
 	var out []driver.SystemFontFamily
 	WithPool(func() {
-		arr := ctFontManagerCopyAvailableFontFamilyNames()
+		arr := ffi.CTFontManagerCopyAvailableFontFamilyNames()
 		if arr == 0 {
 			return
 		}
 		defer Release(arr)
 
-		n := cfArrayGetCount(arr)
+		n := ffi.CFArrayGetCount(arr)
 		out = make([]driver.SystemFontFamily, 0, n)
 		for i := range n {
-			cfName := cfArrayGetValueAtIndex(arr, i)
+			cfName := ffi.CFArrayGetValueAtIndex(arr, i)
 			if cfName == 0 {
 				continue
 			}
@@ -49,16 +47,16 @@ func SystemFonts() []driver.SystemFontFamily {
 			var mono bool
 			attrs := dictionary([]uintptr{attrFamilyName}, []uintptr{cfName})
 			if attrs != 0 {
-				desc := ctFontDescriptorCreateWithAttrs(attrs)
+				desc := ffi.CTFontDescriptorCreateWithAttributes(attrs)
 				Release(attrs)
 				if desc != 0 {
-					font := ctFontCreateWithDescriptor(desc, 12, 0)
+					font := ffi.CTFontCreateWithFontDescriptor(desc, 12, 0)
 					Release(desc)
 					if font != 0 {
-						have := ctFontCopyFamilyName(font)
+						have := ffi.CTFontCopyFamilyName(font)
 						if have != 0 {
 							if strings.TrimSpace(GoString(objc.ID(have))) == name {
-								mono = ctFontGetSymbolicTraits(font)&ctFontMonoSpaceTrait != 0
+								mono = ffi.CTFontGetSymbolicTraits(font)&ctFontMonoSpaceTrait != 0
 							}
 							Release(have)
 						}

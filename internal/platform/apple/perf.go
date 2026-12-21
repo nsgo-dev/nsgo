@@ -10,8 +10,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // The performance monitor's process readings, which macOS publishes without
@@ -20,37 +20,11 @@ import (
 
 var perfOnce sync.Once
 
-var (
-	cfGetTypeID           func(ref uintptr) uintptr
-	cfStringGetTypeID     func() uintptr
-	cfArrayGetTypeID      func() uintptr
-	cfNumberGetTypeID     func() uintptr
-	cfDictionaryGetTypeID func() uintptr
-	ioServiceMatching     func(name *byte) uintptr
-	ioGetMatching         func(port uint32, matching uintptr, existing *uint32) int32
-	ioIteratorNext        func(iterator uint32) uint32
-	ioObjectRelease       func(object uint32) int32
-	ioChildren            func(entry uint32, plane *byte, iterator *uint32) int32
-	ioCreateProperties    func(entry uint32, properties *uintptr, allocator uintptr, options uint32) int32
-)
-
 // loadPerf loads what process readings call, once.
 func loadPerf() {
 	perfOnce.Do(func() {
-		reg := purego.RegisterLibFunc
-		cf := load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
-		reg(&cfGetTypeID, cf, "CFGetTypeID")
-		reg(&cfStringGetTypeID, cf, "CFStringGetTypeID")
-		reg(&cfArrayGetTypeID, cf, "CFArrayGetTypeID")
-		reg(&cfNumberGetTypeID, cf, "CFNumberGetTypeID")
-		reg(&cfDictionaryGetTypeID, cf, "CFDictionaryGetTypeID")
-		iokit := load("/System/Library/Frameworks/IOKit.framework/IOKit")
-		reg(&ioServiceMatching, iokit, "IOServiceMatching")
-		reg(&ioGetMatching, iokit, "IOServiceGetMatchingServices")
-		reg(&ioIteratorNext, iokit, "IOIteratorNext")
-		reg(&ioObjectRelease, iokit, "IOObjectRelease")
-		reg(&ioChildren, iokit, "IORegistryEntryGetChildIterator")
-		reg(&ioCreateProperties, iokit, "IORegistryEntryCreateCFProperties")
+		ffi.LoadCoreFoundation()
+		ffi.LoadIOKit()
 	})
 }
 
@@ -74,7 +48,7 @@ func NewGPUProbe() *GPUProbe {
 		return nil
 	}
 	for _, accelerator := range accelerators {
-		ioObjectRelease(accelerator)
+		ffi.IOObjectRelease(accelerator)
 	}
 	return &GPUProbe{creator: fmt.Sprintf("pid %d,", os.Getpid())}
 }
@@ -115,13 +89,13 @@ func accumulated(creator string) (uint64, bool) {
 	found := false
 	for _, accelerator := range accelerators() {
 		var clients uint32
-		status := ioChildren(accelerator, &plane[0], &clients)
-		ioObjectRelease(accelerator)
+		status := ffi.IORegistryEntryGetChildIterator(accelerator, &plane[0], &clients)
+		ffi.IOObjectRelease(accelerator)
 		if status != 0 || clients == 0 {
 			continue
 		}
 		for {
-			client := ioIteratorNext(clients)
+			client := ffi.IOIteratorNext(clients)
 			if client == 0 {
 				break
 			}
@@ -129,9 +103,9 @@ func accumulated(creator string) (uint64, bool) {
 				total += used
 				found = true
 			}
-			ioObjectRelease(client)
+			ffi.IOObjectRelease(client)
 		}
-		ioObjectRelease(clients)
+		ffi.IOObjectRelease(clients)
 	}
 	return total, found
 }
@@ -145,26 +119,26 @@ func clientNanos(client uint32, creator string) (uint64, bool) {
 	}
 	defer Release(properties)
 	owner := dictValue(properties, "IOUserClientCreator")
-	if owner == 0 || cfGetTypeID(owner) != cfStringGetTypeID() || !strings.HasPrefix(GoString(objc.ID(owner)), creator) {
+	if owner == 0 || ffi.CFGetTypeID(owner) != ffi.CFStringGetTypeID() || !strings.HasPrefix(GoString(objc.ID(owner)), creator) {
 		return 0, false
 	}
 	usage := dictValue(properties, "AppUsage")
-	if usage == 0 || cfGetTypeID(usage) != cfArrayGetTypeID() {
+	if usage == 0 || ffi.CFGetTypeID(usage) != ffi.CFArrayGetTypeID() {
 		return 0, false
 	}
 	var total uint64
-	for i := range cfArrayGetCount(usage) {
-		queue := cfArrayGetValueAtIndex(usage, i)
-		if queue == 0 || cfGetTypeID(queue) != cfDictionaryGetTypeID() {
+	for i := range ffi.CFArrayGetCount(usage) {
+		queue := ffi.CFArrayGetValueAtIndex(usage, i)
+		if queue == 0 || ffi.CFGetTypeID(queue) != ffi.CFDictionaryGetTypeID() {
 			continue
 		}
 		number := dictValue(queue, "accumulatedGPUTime")
-		if number == 0 || cfGetTypeID(number) != cfNumberGetTypeID() {
+		if number == 0 || ffi.CFGetTypeID(number) != ffi.CFNumberGetTypeID() {
 			continue
 		}
 		var value int64
 		const sint64Type = 4
-		if cfNumberGetValue(number, sint64Type, unsafe.Pointer(&value)) && value > 0 {
+		if ffi.CFNumberGetValue(number, sint64Type, unsafe.Pointer(&value)) && value > 0 {
 			total += uint64(value)
 		}
 	}
@@ -175,24 +149,24 @@ func clientNanos(client uint32, creator string) (uint64, bool) {
 // them.
 func accelerators() []uint32 {
 	name := append([]byte("IOAccelerator"), 0)
-	matching := ioServiceMatching(&name[0])
+	matching := ffi.IOServiceMatching(&name[0])
 	if matching == 0 {
 		return nil
 	}
 	var iterator uint32
 	const mainPortDefault = 0
-	if ioGetMatching(mainPortDefault, matching, &iterator) != 0 || iterator == 0 {
+	if ffi.IOServiceGetMatchingServices(mainPortDefault, matching, &iterator) != 0 || iterator == 0 {
 		return nil
 	}
 	var found []uint32
 	for {
-		accelerator := ioIteratorNext(iterator)
+		accelerator := ffi.IOIteratorNext(iterator)
 		if accelerator == 0 {
 			break
 		}
 		found = append(found, accelerator)
 	}
-	ioObjectRelease(iterator)
+	ffi.IOObjectRelease(iterator)
 	return found
 }
 
@@ -200,7 +174,7 @@ func accelerators() []uint32 {
 // the caller releases it.
 func registryProperties(entry uint32) (uintptr, bool) {
 	var properties uintptr
-	if ioCreateProperties(entry, &properties, 0, 0) != 0 || properties == 0 {
+	if ffi.IORegistryEntryCreateCFProperties(entry, &properties, 0, 0) != 0 || properties == 0 {
 		return 0, false
 	}
 	return properties, true
@@ -210,5 +184,5 @@ func registryProperties(entry uint32) (uintptr, bool) {
 func dictValue(dictionary uintptr, key string) uintptr {
 	k := CFString(key)
 	defer Release(k)
-	return cfDictionaryGetValue(dictionary, k)
+	return ffi.CFDictionaryGetValue(dictionary, k)
 }

@@ -69,7 +69,7 @@ func (s *surface) screenPoint(at apple.CGPoint) (driver.Point, bool) {
 func (s *surface) eventScreenPoint(event objc.ID, at apple.CGPoint) (driver.Point, bool) {
 	if event != 0 {
 		if cg := ffi.GetUintptr(event, selCGEvent); cg != 0 {
-			if loc := loadPointerLock().location; loc != nil {
+			if loc := ffi.CGEventGetLocation; loc != nil {
 				p := loc(cg)
 				return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, true
 			}

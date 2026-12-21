@@ -208,10 +208,10 @@ func FadeImage(s driver.Side) uintptr {
 	if s == driver.SideLeft || s == driver.SideRight {
 		w, h = n, 1
 	}
-	data := cfDataCreate(0, &pix[0], len(pix))
+	data := ffi.CFDataCreate(0, &pix[0], len(pix))
 	defer Release(data)
-	provider := cgDataProviderCreateWithData(data)
+	provider := ffi.CGDataProviderCreateWithCFData(data)
 	defer Release(provider)
 	const premultipliedLast = 1
-	return cgImageCreate(w, h, 8, 32, w*4, srgb, premultipliedLast, provider, 0, true, 0)
+	return ffi.CGImageCreate(w, h, 8, 32, w*4, srgb, premultipliedLast, provider, 0, true, 0)
 }

@@ -8,7 +8,6 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
@@ -20,22 +19,18 @@ type mtAudioBuffer struct {
 }
 
 var mtTap struct {
-	once      sync.Once
-	ok        bool
-	create    func(uintptr, *[52]byte, uint32, *uintptr) int32
-	getSource func(uintptr, int64, unsafe.Pointer, *uint32, uintptr, *int64) int32
-	process   uintptr
+	once    sync.Once
+	ok      bool
+	process uintptr
 }
 
 func loadMonoAudioTap() bool {
 	mtTap.once.Do(func() {
-		lib, err := purego.Dlopen("/System/Library/Frameworks/MediaToolbox.framework/MediaToolbox", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
+		if !ffi.LoadMediaToolbox() {
 			return
 		}
-		purego.RegisterLibFunc(&mtTap.create, lib, "MTAudioProcessingTapCreate")
-		purego.RegisterLibFunc(&mtTap.getSource, lib, "MTAudioProcessingTapGetSourceAudio")
-		mtTap.process = purego.NewCallback(processMonoAudioTap)
+		ffi.MonoAudioTap = processMonoAudioTap
+		mtTap.process = ffi.MonoAudioTapCallback()
 		mtTap.ok = true
 	})
 	return mtTap.ok
@@ -43,7 +38,7 @@ func loadMonoAudioTap() bool {
 
 // processMonoAudioTap runs on AVFoundation's audio render thread and averages all channels equally in place.
 func processMonoAudioTap(tap uintptr, numberFrames int64, _ uint32, bufferList unsafe.Pointer, numberFramesOut *int64, flagsOut *uint32) uintptr {
-	if mtTap.getSource(tap, numberFrames, bufferList, flagsOut, 0, numberFramesOut) != 0 || bufferList == nil || numberFramesOut == nil {
+	if ffi.MTAudioProcessingTapGetSourceAudio(tap, numberFrames, bufferList, flagsOut, 0, numberFramesOut) != 0 || bufferList == nil || numberFramesOut == nil {
 		return 0
 	}
 	frames := int(*numberFramesOut)
@@ -143,7 +138,7 @@ func applyItemMono(item objc.ID, mono bool) {
 		binary.LittleEndian.PutUint64(cb[44:], uint64(mtTap.process))
 		const postEffects = 1 << 1 // kMTAudioProcessingTapCreationFlag_PostEffects
 		var tap uintptr
-		if mtTap.create(0, &cb, postEffects, &tap) != 0 || tap == 0 {
+		if ffi.MTAudioProcessingTapCreate(0, unsafe.Pointer(&cb), postEffects, &tap) != 0 || tap == 0 {
 			continue
 		}
 		ffi.SendID(params, sel("setAudioTapProcessor:"), objc.ID(tap))

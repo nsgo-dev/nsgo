@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
@@ -16,8 +15,7 @@ import (
 func TestOnMainNestedRunLoopDrainsPeersAndSync(t *testing.T) {
 	defer holdMainLoop()()
 
-	var cfRunLoopAddCommonMode func(rl, mode uintptr)
-	purego.RegisterLibFunc(&cfRunLoopAddCommonMode, cfLib, "CFRunLoopAddCommonMode")
+	ffi.LoadCoreFoundation()
 
 	defaultMode := objc.ID(constant(cfLib, "kCFRunLoopDefaultMode"))
 	trackingMode := Global("/System/Library/Frameworks/AppKit.framework/AppKit", "NSEventTrackingRunLoopMode")
@@ -27,7 +25,7 @@ func TestOnMainNestedRunLoopDrainsPeersAndSync(t *testing.T) {
 	// AppKit registers NSEventTrackingRunLoopMode as a common mode and attaches
 	// its event source when NSApplication initializes; mirror that here so the
 	// tracking mode is non-empty without needing a WindowServer connection.
-	cfRunLoopAddCommonMode(mainRunLoop, uintptr(trackingMode))
+	ffi.CFRunLoopAddCommonMode(mainRunLoop, uintptr(trackingMode))
 	var trackingPort objc.ID
 	onMain(func() {
 		trackingPort = ffi.GetID(ffi.GetID(objc.ID(Class("NSMachPort")), sel("port")), sel("retain"))

@@ -13,7 +13,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -25,24 +24,18 @@ import (
 // canvastest.Scale, which the caller releases. The image must stay
 // alive while the context draws.
 func bitmap(w, h int) (uintptr, *image.RGBA) {
-	cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-	var (
-		colorSpace func() uintptr
-		create     func(data unsafe.Pointer, w, h, bits, row, space uintptr, info uint32) uintptr
-	)
-	purego.RegisterLibFunc(&colorSpace, cg, "CGColorSpaceCreateDeviceRGB")
-	purego.RegisterLibFunc(&create, cg, "CGBitmapContextCreate")
+	ffi.LoadCoreGraphics()
 	const scale = canvastest.Scale
 	img := image.NewRGBA(image.Rect(0, 0, w*scale, h*scale))
 	for i := range img.Pix {
 		img.Pix[i] = 0xff
 	}
-	space := colorSpace()
+	space := ffi.CGColorSpaceCreateDeviceRGB()
 	defer Release(space)
 	const premultipliedLast = 1
-	ctx := create(unsafe.Pointer(&img.Pix[0]), uintptr(w*scale), uintptr(h*scale), 8, uintptr(img.Stride), space,
+	ctx := cgBitmapContextCreate(uintptr(unsafe.Pointer(&img.Pix[0])), uintptr(w*scale), uintptr(h*scale), 8, uintptr(img.Stride), space,
 		premultipliedLast)
-	cgContextScaleCTM(ctx, scale, scale)
+	ffi.CGContextScaleCTM(ctx, scale, scale)
 	return ctx, img
 }
 
@@ -82,8 +75,8 @@ func play(t *testing.T, name string, d *driver.Drawing, w, h int, flipped bool) 
 	ffi.Send(layer, sel("display"))
 	if flipped {
 		// As in a flipped view, whose layers' parents are flipped.
-		cgContextTranslateCTM(ctx, 0, float64(h))
-		cgContextScaleCTM(ctx, 1, -1)
+		ffi.CGContextTranslateCTM(ctx, 0, float64(h))
+		ffi.CGContextScaleCTM(ctx, 1, -1)
 	}
 	ffi.SendUintptr(layer, sel("renderInContext:"), ctx)
 	if dir := os.Getenv("NSGO_CANVAS_PNG"); dir != "" {
@@ -166,7 +159,7 @@ func BenchmarkPlayChart(b *testing.B) {
 	ctx, img := bitmap(w, h)
 	defer Release(ctx)
 	defer runtime.KeepAlive(img)
-	cgContextClipToRect(ctx, Rect(float64(x(n-1))-15, float64(y(n-1))-15, 31, 31))
+	ffi.CGContextClipToRect(ctx, Rect(float64(x(n-1))-15, float64(y(n-1))-15, 31, 31))
 	for b.Loop() {
 		Play(ctx, d, d.Ops, CanvasHost{Ratio: canvastest.Scale})
 	}

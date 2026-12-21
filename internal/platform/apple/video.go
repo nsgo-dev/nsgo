@@ -6,7 +6,6 @@ import (
 	"math"
 	"runtime"
 	"strings"
-	"structs"
 	"sync"
 	"time"
 	"unsafe"
@@ -75,20 +74,14 @@ const videoSettle = 500 * time.Millisecond
 func (st *videoStatus) asked() { st.settling = time.Now().Add(videoSettle) }
 
 // cmTime is CoreMedia's CMTime.
-type cmTime struct {
-	_         structs.HostLayout
-	Value     int64
-	Timescale int32
-	Flags     uint32
-	Epoch     int64
-}
+type cmTime = ffi.CMTime
 
 func cmTimeOf(d time.Duration) cmTime {
 	return cmTime{Value: int64(math.Round(d.Seconds() * 600)), Timescale: 600, Flags: 1}
 }
 
 // duration is t, or 0 when it is invalid or indefinite (live streams).
-func (t cmTime) duration() time.Duration {
+func cmDuration(t cmTime) time.Duration {
 	const valid, indefinite = 1, 0x10
 	if t.Flags&valid == 0 || t.Flags&indefinite != 0 || t.Timescale == 0 {
 		return 0
@@ -823,7 +816,7 @@ func (v *Video) observe() {
 			return
 		}
 		v.report()
-		at := max(getCmTime(v.player, sel("currentTime")).duration(), 0)
+		at := max(cmDuration(getCmTime(v.player, sel("currentTime"))), 0)
 		v.Dispatch(driver.Event{Kind: driver.EventProgress, Time: at, Duration: v.itemDuration()})
 	})
 	// A nil queue is the main queue.
@@ -960,7 +953,7 @@ func (v *Video) atEnd() bool {
 
 // position is the player's current time.
 func (v *Video) position() time.Duration {
-	return getCmTime(v.player, sel("currentTime")).duration()
+	return cmDuration(getCmTime(v.player, sel("currentTime")))
 }
 
 // followAudio holds the video's audio session while it plays, and lets it go when it does not: the session follows what plays, not what is mounted.
@@ -987,7 +980,7 @@ func (v *Video) itemDuration() time.Duration {
 	if item == 0 {
 		return 0
 	}
-	return getCmTime(item, sel("duration")).duration()
+	return cmDuration(getCmTime(item, sel("duration")))
 }
 
 // report reports a finished load and a failure, each once, and buffering

@@ -3,7 +3,6 @@
 package apple
 
 import (
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -17,21 +16,11 @@ import (
 // splits the corners.
 
 var (
-	cgPathCreateMutable    func() uintptr
-	cgPathMoveToPoint      func(path, m uintptr, x, y float64)
-	cgPathAddLineToPoint   func(path, m uintptr, x, y float64)
-	cgPathAddCurveToPoint  func(path, m uintptr, x1, y1, x2, y2, x, y float64)
-	cgPathCloseSubpath     func(path uintptr)
 	selSetPath, selSetFill = sel("setPath:"), sel("setFillColor:")
 )
 
 func loadBorders(cg uintptr) {
-	reg := purego.RegisterLibFunc
-	reg(&cgPathCreateMutable, cg, "CGPathCreateMutable")
-	reg(&cgPathMoveToPoint, cg, "CGPathMoveToPoint")
-	reg(&cgPathAddLineToPoint, cg, "CGPathAddLineToPoint")
-	reg(&cgPathAddCurveToPoint, cg, "CGPathAddCurveToPoint")
-	reg(&cgPathCloseSubpath, cg, "CGPathCloseSubpath")
+	ffi.LoadCoreGraphics()
 }
 
 // ring is the per-side border of one layer.
@@ -278,15 +267,15 @@ func (r *ring) wedgePath(i int, w, h float64) uintptr {
 	default:
 		pts = [4][2]float64{{0, h}, {0, 0}, tl, bl}
 	}
-	path := cgPathCreateMutable()
+	path := ffi.CGPathCreateMutable()
 	for j, p := range pts {
 		if j == 0 {
-			cgPathMoveToPoint(path, 0, p[0], p[1])
+			ffi.CGPathMoveToPoint(path, 0, p[0], p[1])
 		} else {
-			cgPathAddLineToPoint(path, 0, p[0], p[1])
+			ffi.CGPathAddLineToPoint(path, 0, p[0], p[1])
 		}
 	}
-	cgPathCloseSubpath(path)
+	ffi.CGPathCloseSubpath(path)
 	return path
 }
 

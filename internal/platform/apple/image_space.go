@@ -5,7 +5,7 @@ package apple
 import (
 	"sync"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Core Animation shows a layer's image in its screen's color space and
@@ -24,8 +24,7 @@ import (
 // which keep the colors outside sRGB a wide-gamut screen shows.
 
 var (
-	spaceOnce                  sync.Once
-	cgImageGetBitsPerComponent func(uintptr) int
+	spaceOnce sync.Once
 )
 
 // TouchScreenSpace returns the space iOS and tvOS image views decode
@@ -46,24 +45,23 @@ func inSpace(img, space uintptr) uintptr {
 	if img == 0 || space == 0 {
 		return img
 	}
-	ensureAtlas()  // cgColorSpaceModel, cfEqual
 	ensureCanvas() // cgContextSetBlendMode
 	bitmapsLoaded.Do(loadBitmaps)
-	spaceOnce.Do(func() { purego.RegisterLibFunc(&cgImageGetBitsPerComponent, cgLib, "CGImageGetBitsPerComponent") })
-	cs := cgImageGetColorSpace(img)
-	if cs == 0 || cs == space || cfEqual(cs, space) || cgImageGetBitsPerComponent(img) != 8 {
+	spaceOnce.Do(func() { ffi.LoadCoreGraphics() })
+	cs := ffi.CGImageGetColorSpace(img)
+	if cs == 0 || cs == space || ffi.CFEqual(cs, space) || ffi.CGImageGetBitsPerComponent(img) != 8 {
 		return img
 	}
-	if cgColorSpaceModel(space) != 1 { // target bitmap context is RGB
+	if ffi.CGColorSpaceGetModel(space) != 1 { // target bitmap context is RGB
 		return img
 	}
-	model := cgColorSpaceModel(cs)
+	model := ffi.CGColorSpaceGetModel(cs)
 	if model != 0 && model != 1 { // monochrome, RGB
 		return img
 	}
 	ensureHDRColorSpaces()
-	extended := cgExtendedSRGB != 0 && cfEqual(space, cgExtendedSRGB)
-	if extended && (model == 0 || cfEqual(cs, srgb)) {
+	extended := cgExtendedSRGB != 0 && ffi.CFEqual(space, cgExtendedSRGB)
+	if extended && (model == 0 || ffi.CFEqual(cs, srgb)) {
 		return img // Core Animation shows them in extended sRGB as they are
 	}
 	const (
@@ -72,7 +70,7 @@ func inSpace(img, space uintptr) uintptr {
 		blendCopy                         = 17
 	)
 	alpha := false
-	switch cgImageGetAlphaInfo(img) & 0x1f {
+	switch ffi.CGImageGetAlphaInfo(img) & 0x1f {
 	case 1, 2, 3, 4: // premultiplied or straight alpha, last or first
 		alpha = true
 	case 7: // a mask
@@ -90,7 +88,7 @@ func inSpace(img, space uintptr) uintptr {
 			info = premultipliedLast | byteOrder16Little | floats
 		}
 	}
-	w, h := cgImageGetWidth(img), cgImageGetHeight(img)
+	w, h := ffi.CGImageGetWidth(img), ffi.CGImageGetHeight(img)
 	if w <= 0 || h <= 0 {
 		return img
 	}
@@ -99,9 +97,9 @@ func inSpace(img, space uintptr) uintptr {
 		return img
 	}
 	defer Release(ctx)
-	cgContextSetBlendMode(ctx, blendCopy)
-	cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), img)
-	out := cgBitmapContextCreateImage(ctx)
+	ffi.CGContextSetBlendMode(ctx, blendCopy)
+	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), img)
+	out := ffi.CGBitmapContextCreateImage(ctx)
 	if out == 0 {
 		return img
 	}

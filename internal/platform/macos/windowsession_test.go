@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
@@ -109,17 +108,11 @@ func reportWindowServer(verdict string) {
 // windowIsOnScreen reports whether the window server lists window among the
 // windows it shows, the same list whose picture CGWindowListCreateImage reads.
 func windowIsOnScreen(window objc.ID) bool {
-	cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW)
-	if err != nil {
+	if !ffi.LoadCoreGraphics() {
 		return false
 	}
-	if _, err := purego.Dlsym(cg, "CGWindowListCopyWindowInfo"); err != nil {
-		return false
-	}
-	var windowList func(option, relativeToWindow uint32) uintptr
-	purego.RegisterLibFunc(&windowList, cg, "CGWindowListCopyWindowInfo")
 	const onScreenOnly = 1 << 0
-	info := windowList(onScreenOnly, 0)
+	info := uintptr(ffi.CGWindowListCopyWindowInfo(onScreenOnly, 0))
 	if info == 0 {
 		return false
 	}

@@ -16,14 +16,13 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestFramesetterUnboundedThreshold(t *testing.T) {
-	if ctFramesetterCreateWithTypesetter == nil || ctTypesetterCreateWithOptions == nil || unboundedTypesetterOptions == 0 {
+	if !ffi.HasCTFramesetterCreateWithTypesetter() || !ffi.HasCTTypesetterCreateWithAttributedStringAndOptions() || unboundedTypesetterOptions == 0 {
 		t.Fatal("CoreText unbounded typesetter is unavailable")
 	}
 	for _, units := range []int{0, 1, coreTextUnboundedThreshold - 1, coreTextUnboundedThreshold} {
@@ -49,13 +48,13 @@ func repeatedUTF16Prefix(phrase string, n int) string {
 
 func framesetterFrameAndRanges(fs uintptr, width, height float64) (uintptr, []cfRange) {
 	path := rectPath(CGSize{Width: width, Height: height})
-	defer cgPathRelease(path)
-	frame := ctFramesetterCreateFrame(fs, 0, 0, path, 0)
-	lines := ctFrameGetLines(frame)
-	n := cfArrayGetCount(lines)
+	defer ffi.CGPathRelease(path)
+	frame := ffi.CTFramesetterCreateFrame(fs, 0, 0, path, 0)
+	lines := ffi.CTFrameGetLines(frame)
+	n := ffi.CFArrayGetCount(lines)
 	ranges := make([]cfRange, n)
 	for i := range n {
-		ranges[i] = ctLineGetStringRange(cfArrayGetValueAtIndex(lines, i))
+		ranges[i] = ffi.CTLineGetStringRange(ffi.CFArrayGetValueAtIndex(lines, i))
 	}
 	return frame, ranges
 }
@@ -69,7 +68,7 @@ func TestLongParagraphLaysOutWithoutCoreTextLimit(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS CoreText regression")
 	}
-	if ctFramesetterCreateWithTypesetter == nil || ctTypesetterCreateWithOptions == nil || unboundedTypesetterOptions == 0 {
+	if !ffi.HasCTFramesetterCreateWithTypesetter() || !ffi.HasCTTypesetterCreateWithAttributedStringAndOptions() || unboundedTypesetterOptions == 0 {
 		t.Fatal("CoreText unbounded typesetter is unavailable")
 	}
 	const width driver.Points = 340
@@ -96,23 +95,23 @@ func TestLongParagraphLaysOutWithoutCoreTextLimit(t *testing.T) {
 					t.Fatalf("framesetterTakesUnbounded(%d) = %v, want %v", units, got, want)
 				}
 
-				unboundedTS := ctTypesetterCreateWithOptions(p.str, unboundedTypesetterOptions)
+				unboundedTS := ffi.CTTypesetterCreateWithAttributedStringAndOptions(p.str, unboundedTypesetterOptions)
 				if unboundedTS == 0 {
 					t.Fatal("CTTypesetterCreateWithAttributedStringAndOptions returned nil")
 				}
-				unboundedFS := ctFramesetterCreateWithTypesetter(unboundedTS)
+				unboundedFS := ffi.CTFramesetterCreateWithTypesetter(unboundedTS)
 				Release(unboundedTS)
 				if unboundedFS == 0 {
 					t.Fatal("CTFramesetterCreateWithTypesetter returned nil")
 				}
 				defer Release(unboundedFS)
-				defaultFS := ctFramesetterCreate(p.str)
+				defaultFS := ffi.CTFramesetterCreateWithAttributedString(p.str)
 				defer Release(defaultFS)
 
 				wrapWidth := float64(width) + wrapSlack
 				refFrame, refRanges := framesetterFrameAndRanges(unboundedFS, wrapWidth, tall)
 				defer Release(refFrame)
-				_, _, _, refHeight, refWidth := stackFrameLines(refFrame, ctFrameGetLines(refFrame), len(refRanges), tall, p.strut)
+				_, _, _, refHeight, refWidth := stackFrameLines(refFrame, ffi.CTFrameGetLines(refFrame), len(refRanges), tall, p.strut)
 				wantSize := driver.Size{Width: withinSlack(refWidth, width), Height: driver.Points(refHeight)}
 				size := p.Measure(width)
 				if size != wantSize {
@@ -248,17 +247,13 @@ func TestAttachmentUsesBaselineOfFallbackText(t *testing.T) {
 
 var (
 	cgBitmapOnce     sync.Once
-	cgDeviceRGB      func() uintptr
-	cgBitmapCtxNew   func(data unsafe.Pointer, w, h, bits, row, space uintptr, info uint32) uintptr
 	cgDeviceRGBSpace uintptr
 )
 
 func initCGBitmap() {
 	cgBitmapOnce.Do(func() {
-		cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-		purego.RegisterLibFunc(&cgDeviceRGB, cg, "CGColorSpaceCreateDeviceRGB")
-		purego.RegisterLibFunc(&cgBitmapCtxNew, cg, "CGBitmapContextCreate")
-		cgDeviceRGBSpace = cgDeviceRGB()
+		ffi.LoadCoreGraphics()
+		cgDeviceRGBSpace = ffi.CGColorSpaceCreateDeviceRGB()
 	})
 }
 
@@ -281,7 +276,7 @@ func renderWith(t *testing.T, p driver.PreparedText, size driver.Size) (*image.R
 		img.Pix[i] = 0xff
 	}
 	const premultipliedLast = 1
-	ctx := cgBitmapCtxNew(unsafe.Pointer(&img.Pix[0]), uintptr(w), uintptr(h), 8, uintptr(img.Stride), cgDeviceRGBSpace, premultipliedLast)
+	ctx := cgBitmapContextCreate(uintptr(unsafe.Pointer(&img.Pix[0])), uintptr(w), uintptr(h), 8, uintptr(img.Stride), cgDeviceRGBSpace, premultipliedLast)
 	defer Release(ctx)
 	return draw(t, ctx, img, p, size)
 }
@@ -293,8 +288,8 @@ func draw(t *testing.T, ctx uintptr, img *image.RGBA, p driver.PreparedText, siz
 	t.Cleanup(l.Release)
 	// The bitmap's rows go top down in memory but its space is y up:
 	// flip it as a flipped view's is.
-	cgContextTranslateCTM(ctx, 0, float64(h))
-	cgContextScaleCTM(ctx, 1, -1)
+	ffi.CGContextTranslateCTM(ctx, 0, float64(h))
+	ffi.CGContextScaleCTM(ctx, 1, -1)
 	l.DrawBackgrounds(ctx, Rect(0, 0, 0, 0))
 	l.Draw(ctx, float64(h), Rect(0, 0, float64(w), float64(h)), true)
 	if dir := os.Getenv("NSGO_TEXT_PNG"); dir != "" {
@@ -1231,7 +1226,7 @@ func TestDrawDirectMatchesDrawTopDown(t *testing.T) {
 			box := Rect(0, 0, tc.viewW, tc.viewH)
 			render := func(direct bool) []byte {
 				img := image.NewRGBA(image.Rect(0, 0, pw, ph))
-				ctx := cgBitmapCtxNew(unsafe.Pointer(&img.Pix[0]), uintptr(pw), uintptr(ph), 8, uintptr(img.Stride), cgDeviceRGBSpace, 1)
+				ctx := cgBitmapContextCreate(uintptr(unsafe.Pointer(&img.Pix[0])), uintptr(pw), uintptr(ph), 8, uintptr(img.Stride), cgDeviceRGBSpace, 1)
 				if ctx == 0 {
 					t.Fatal("CGBitmapContextCreate failed")
 				}
@@ -1426,8 +1421,7 @@ func TestAntialiasedTextDrawsWithoutFontSmoothing(t *testing.T) {
 		t.Skip("only macOS smooths fonts")
 	}
 	initCGBitmap()
-	var allows func(ctx uintptr, allow bool)
-	purego.RegisterLibFunc(&allows, load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"), "CGContextSetAllowsFontSmoothing")
+	ffi.LoadCoreGraphics()
 	const w, h = 420, 40
 	ink := func(text *driver.AttributedText) (left, right int) {
 		t.Helper()
@@ -1436,10 +1430,10 @@ func TestAntialiasedTextDrawsWithoutFontSmoothing(t *testing.T) {
 			img.Pix[i] = 0xff
 		}
 		const premultipliedLast = 1
-		ctx := cgBitmapCtxNew(unsafe.Pointer(&img.Pix[0]), w, h, 8, uintptr(img.Stride), cgDeviceRGBSpace, premultipliedLast)
+		ctx := cgBitmapContextCreate(uintptr(unsafe.Pointer(&img.Pix[0])), w, h, 8, uintptr(img.Stride), cgDeviceRGBSpace, premultipliedLast)
 		defer Release(ctx)
-		allows(ctx, true)
-		cgContextSetShouldSmoothFonts(ctx, true)
+		ffi.CGContextSetAllowsFontSmoothing(ctx, true)
+		ffi.CGContextSetShouldSmoothFonts(ctx, true)
 		p := TextEngine{}.Prepare(text)
 		defer p.Release()
 		draw(t, ctx, img, p, driver.Size{Width: w, Height: h})

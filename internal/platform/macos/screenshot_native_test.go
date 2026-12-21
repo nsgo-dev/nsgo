@@ -89,7 +89,7 @@ func TestScreenshotFailsWhenSurfaceCloses(t *testing.T) {
 		defer s.destroy()
 		s.window = window
 		loadSetClass()
-		objectSetClass(s.native, closeWhileCachingView())
+		ffi.ObjectSetClass(s.native, closeWhileCachingView())
 		ffi.SendID(window, sel("setContentView:"), s.native)
 
 		// Never order the window in: the real AppKit fallback redraws it

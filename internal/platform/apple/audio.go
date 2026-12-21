@@ -1456,11 +1456,11 @@ func (p *audioPlayer) duration() time.Duration {
 	if p.item == 0 {
 		return 0
 	}
-	return getCmTime(p.item, sel("duration")).duration()
+	return cmDuration(getCmTime(p.item, sel("duration")))
 }
 
 func (p *audioPlayer) now() time.Duration {
-	return max(getCmTime(p.player, sel("currentTime")).duration(), 0)
+	return max(cmDuration(getCmTime(p.player, sel("currentTime"))), 0)
 }
 
 // check reports the load, once, applying the seek asked for before it and starting a play that waited for it; a failure, once; and buffering changes.

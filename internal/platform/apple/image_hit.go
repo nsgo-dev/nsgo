@@ -30,10 +30,10 @@ func (d *decoded) prepareAlpha() {
 }
 
 func readImageAlpha(image uintptr) imageAlpha {
-	a := imageAlpha{width: cgImageGetWidth(image), height: cgImageGetHeight(image)}
+	a := imageAlpha{width: ffi.CGImageGetWidth(image), height: ffi.CGImageGetHeight(image)}
 	a.row, a.step = a.width, 1
 	const alphaNone, alphaNoneSkipLast, alphaNoneSkipFirst, alphaOnly = 0, 5, 6, 7
-	switch cgImageGetAlphaInfo(image) {
+	switch ffi.CGImageGetAlphaInfo(image) {
 	case alphaNone, alphaNoneSkipLast, alphaNoneSkipFirst:
 		return a
 	}
@@ -43,8 +43,8 @@ func readImageAlpha(image uintptr) imageAlpha {
 		return a
 	}
 	defer Release(ctx)
-	cgContextDrawImage(ctx, Rect(0, 0, float64(a.width), float64(a.height)), image)
-	data := cgBitmapContextGetData(ctx)
+	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(a.width), float64(a.height)), image)
+	data := ffi.CGBitmapContextGetData(ctx)
 	if data != 0 {
 		ptr := *(*unsafe.Pointer)(unsafe.Pointer(&data))
 		a.pixels = slices.Clone(unsafe.Slice((*byte)(ptr), a.row*a.height))

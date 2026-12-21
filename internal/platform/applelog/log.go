@@ -4,6 +4,7 @@ package applelog
 
 import (
 	"bytes"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"io"
 	"log"
 	"os"
@@ -48,11 +49,10 @@ func installState(standard *log.Logger, development bool) *installedState {
 	if standard.Writer() != os.Stderr {
 		return nil
 	}
-	api, err := system()
-	if err != nil {
+	if _, err := system(); err != nil {
 		return nil
 	}
-	sink, err := newLog(subsystem(api), "nsgo")
+	sink, err := newLog(subsystem(), "nsgo")
 	if err != nil {
 		return nil
 	}
@@ -92,13 +92,13 @@ func clean(text string) string {
 	return strings.ToValidUTF8(strings.ReplaceAll(text, "\x00", "\\0"), "\uFFFD")
 }
 
-func subsystem(api *systemAPI) string {
-	if bundle := api.bundle(); bundle != 0 {
-		if id := api.bundleID(bundle); id != 0 {
-			length := api.stringLength(id)
+func subsystem() string {
+	if bundle := ffi.CFBundleGetMainBundle(); bundle != 0 {
+		if id := ffi.CFBundleGetIdentifier(bundle); id != 0 {
+			length := ffi.CFStringGetLength(id)
 			if length > 0 && length <= 8192 {
 				buf := make([]byte, length*4+1)
-				if api.copyString(id, &buf[0], len(buf), 0x08000100) {
+				if ffi.CFStringGetCString(id, &buf[0], len(buf), 0x08000100) {
 					return string(bytes.TrimRight(buf, "\x00"))
 				}
 			}

@@ -5,28 +5,16 @@ package macos
 import (
 	"sync"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
-	cgDisplayCopyMode     func(uint32) uintptr
-	cgDisplayCopyAllModes func(uint32, uintptr) uintptr
-	cgDisplayModeRate     func(uintptr) float64
-	cgDisplayModeWidth    func(uintptr) uintptr
-	cgDisplayModeHeight   func(uintptr) uintptr
-	bindDisplayMode       = sync.OnceFunc(func() {
-		cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_LOCAL)
-		if err != nil {
+	bindDisplayMode = sync.OnceFunc(func() {
+		if !ffi.LoadCoreGraphics() {
 			return
 		}
-		purego.RegisterLibFunc(&cgDisplayCopyMode, cg, "CGDisplayCopyDisplayMode")
-		purego.RegisterLibFunc(&cgDisplayCopyAllModes, cg, "CGDisplayCopyAllDisplayModes")
-		purego.RegisterLibFunc(&cgDisplayModeRate, cg, "CGDisplayModeGetRefreshRate")
-		purego.RegisterLibFunc(&cgDisplayModeWidth, cg, "CGDisplayModeGetPixelWidth")
-		purego.RegisterLibFunc(&cgDisplayModeHeight, cg, "CGDisplayModeGetPixelHeight")
 	})
 )
 
@@ -47,10 +35,10 @@ func displayRates(screen objc.ID, number uint32) (rate, maximum float64) {
 		maximum = float64(max(0, ffi.GetInt(screen, selector)))
 	}
 	bindDisplayMode()
-	if cgDisplayCopyMode != nil && number != 0 {
-		if mode := cgDisplayCopyMode(number); mode != 0 {
-			rate = cgDisplayModeRate(mode)
-			maximum = max(maximum, fastestDisplayMode(displayModeKey{number, cgDisplayModeWidth(mode), cgDisplayModeHeight(mode)}))
+	if ffi.HasCGDisplayCopyDisplayMode() && number != 0 {
+		if mode := ffi.CGDisplayCopyDisplayMode(number); mode != 0 {
+			rate = ffi.CGDisplayModeGetRefreshRate(mode)
+			maximum = max(maximum, fastestDisplayMode(displayModeKey{number, ffi.CGDisplayModeGetPixelWidth(mode), ffi.CGDisplayModeGetPixelHeight(mode)}))
 			apple.Release(mode)
 		}
 	}
@@ -68,7 +56,7 @@ func fastestDisplayMode(key displayModeKey) float64 {
 		return maximum
 	}
 	options := ffi.GetIDOfIDID(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), ffi.GetIDOfBool(objc.ID(apple.Class("NSNumber")), sel("numberWithBool:"), true), apple.NSString("kCGDisplayShowDuplicateLowResolutionModes"))
-	modes := cgDisplayCopyAllModes(key.number, uintptr(options))
+	modes := ffi.CGDisplayCopyAllDisplayModes(key.number, uintptr(options))
 	if modes == 0 {
 		return 0
 	}
@@ -77,8 +65,8 @@ func fastestDisplayMode(key displayModeKey) float64 {
 	list := objc.ID(modes)
 	for i, count := uint(0), ffi.GetUint(list, sel("count")); i < count; i++ {
 		mode := uintptr(ffi.GetIDOfUint(list, sel("objectAtIndex:"), i))
-		if cgDisplayModeWidth(mode) == key.width && cgDisplayModeHeight(mode) == key.height {
-			maximum = max(maximum, cgDisplayModeRate(mode))
+		if ffi.CGDisplayModeGetPixelWidth(mode) == key.width && ffi.CGDisplayModeGetPixelHeight(mode) == key.height {
+			maximum = max(maximum, ffi.CGDisplayModeGetRefreshRate(mode))
 		}
 	}
 	if displayModes.maximum == nil {

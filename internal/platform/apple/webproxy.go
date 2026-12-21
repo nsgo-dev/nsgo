@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -16,15 +15,8 @@ import (
 )
 
 var webProxyAPI struct {
-	once         sync.Once
-	available    bool
-	endpointHost func(host, port string) objc.ID
-	httpConnect  func(endpoint, tlsOptions objc.ID) objc.ID
-	socksv5      func(endpoint objc.ID) objc.ID
-	tlsOptions   func() objc.ID
-	setAuth      func(cfg objc.ID, user, pass string)
-	addExcluded  func(cfg objc.ID, domain string)
-	release      func(objc.ID)
+	once      sync.Once
+	available bool
 }
 
 func bindWebProxyAPI() bool {
@@ -35,27 +27,9 @@ func bindWebProxyAPI() bool {
 }
 
 func loadWebProxyAPI() bool {
-	lib, err := purego.Dlopen("/System/Library/Frameworks/Network.framework/Network", purego.RTLD_NOW|purego.RTLD_LOCAL)
-	if err != nil {
-		return false
-	}
-	for name, into := range map[string]any{
-		"nw_endpoint_create_host":                   &webProxyAPI.endpointHost,
-		"nw_proxy_config_create_http_connect":       &webProxyAPI.httpConnect,
-		"nw_proxy_config_create_socksv5":            &webProxyAPI.socksv5,
-		"nw_tls_create_options":                     &webProxyAPI.tlsOptions,
-		"nw_proxy_config_set_username_and_password": &webProxyAPI.setAuth,
-		"nw_proxy_config_add_excluded_domain":       &webProxyAPI.addExcluded,
-		"nw_release":                                &webProxyAPI.release,
-	} {
-		sym, err := purego.Dlsym(lib, name)
-		if err != nil {
-			purego.Dlclose(lib)
-			return false
-		}
-		purego.RegisterFunc(into, sym)
-	}
-	return true
+	return ffi.LoadNetwork() && ffi.HasNwEndpointCreateHost() && ffi.HasNwProxyConfigCreateHttpConnect() &&
+		ffi.HasNwProxyConfigCreateSocksv5() && ffi.HasNwTlsCreateOptions() && ffi.HasNwProxyConfigSetUsernameAndPassword() &&
+		ffi.HasNwProxyConfigAddExcludedDomain() && ffi.HasNwRelease()
 }
 
 // nsUUID returns a retained NSUUID parsed from s, or 0 if invalid.
@@ -97,39 +71,39 @@ func applyWebProxy(store objc.ID, p driver.WebProxy) error {
 	if store == 0 || !responds(store, "setProxyConfigurations:") || !bindWebProxyAPI() {
 		return fmt.Errorf("nsgo: web view proxies require macOS 14 or iOS 17 or later: %w", errors.ErrUnsupported)
 	}
-	endpoint := webProxyAPI.endpointHost(parsed.Host, parsed.Port)
+	endpoint := ffi.NwEndpointCreateHost(parsed.Host, parsed.Port)
 	if endpoint == 0 {
 		return fmt.Errorf("nsgo: could not create proxy endpoint for %s:%s", parsed.Host, parsed.Port)
 	}
-	defer webProxyAPI.release(endpoint)
+	defer ffi.NwRelease(uintptr(endpoint))
 
 	var cfg objc.ID
 	switch parsed.Scheme {
 	case "http":
-		cfg = webProxyAPI.httpConnect(endpoint, 0)
+		cfg = ffi.NwProxyConfigCreateHttpConnect(endpoint, 0)
 	case "https":
-		tls := webProxyAPI.tlsOptions()
+		tls := ffi.NwTlsCreateOptions()
 		if tls == 0 {
 			return errors.New("nsgo: could not create TLS options for HTTPS proxy")
 		}
-		cfg = webProxyAPI.httpConnect(endpoint, tls)
-		webProxyAPI.release(tls)
+		cfg = ffi.NwProxyConfigCreateHttpConnect(endpoint, tls)
+		ffi.NwRelease(uintptr(tls))
 	case "socks5":
-		cfg = webProxyAPI.socksv5(endpoint)
+		cfg = ffi.NwProxyConfigCreateSocksv5(endpoint)
 	default:
 		return fmt.Errorf("nsgo: unsupported web view proxy scheme %q", parsed.Scheme)
 	}
 	if cfg == 0 {
 		return fmt.Errorf("nsgo: could not create proxy configuration for %s", parsed.ServerURL())
 	}
-	defer webProxyAPI.release(cfg)
+	defer ffi.NwRelease(uintptr(cfg))
 
 	if parsed.HasAuth {
-		webProxyAPI.setAuth(cfg, parsed.Username, parsed.Password)
+		ffi.NwProxyConfigSetUsernameAndPassword(cfg, parsed.Username, parsed.Password)
 	}
 	for _, entry := range parsed.Bypass {
 		if domain := appleProxyExcludedDomain(entry); domain != "" {
-			webProxyAPI.addExcluded(cfg, domain)
+			ffi.NwProxyConfigAddExcludedDomain(cfg, domain)
 		}
 	}
 	arr := ffi.GetIDOfID(objc.ID(Class("NSArray")), sel("arrayWithObject:"), cfg)

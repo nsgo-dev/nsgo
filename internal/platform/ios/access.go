@@ -211,7 +211,7 @@ func (v *view) textChanged(text string) {
 					text = strings.Join(parts, " ")
 				}
 			}
-			uiAccessibilityPost(announcement, apple.NSString(text))
+			ffi.UIAccessibilityPostNotification(announcement, apple.NSString(text))
 			return
 		}
 	}
@@ -232,7 +232,7 @@ func (v *view) parent() *view {
 
 func (v *view) announceLive(text string) {
 	if v.viewProps().LiveRegion != driver.LiveRegionNone && v.kind != driver.KindText && text != "" {
-		uiAccessibilityPost(announcement, apple.NSString(text))
+		ffi.UIAccessibilityPostNotification(announcement, apple.NSString(text))
 	}
 }
 
@@ -251,7 +251,7 @@ func (v *view) announceActiveDescendant(prevActive driver.NodeID) {
 		return
 	}
 	if text := activeDescendantAnnouncement(id, prevActive, target.spokenLabel(), v.surface.batchAnnounced); text != "" {
-		uiAccessibilityPost(announcement, apple.NSString(text))
+		ffi.UIAccessibilityPostNotification(announcement, apple.NSString(text))
 	}
 }
 
@@ -527,5 +527,5 @@ func (v *view) focusAccessibility() {
 	if v.input != nil {
 		target = v.input.field
 	}
-	uiAccessibilityPost(layoutChanged, target)
+	ffi.UIAccessibilityPostNotification(layoutChanged, target)
 }

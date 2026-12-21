@@ -35,6 +35,23 @@ type Doubles2 struct {
 	F1 float64
 }
 
+// Doubles3 is the layout of a struct of float64, float64, float64.
+type Doubles3 struct {
+	_  structs.HostLayout
+	F0 float64
+	F1 float64
+	F2 float64
+}
+
+// ShapeDDDI is the layout of a struct of float64, float64, float64, int32.
+type ShapeDDDI struct {
+	_  structs.HostLayout
+	F0 float64
+	F1 float64
+	F2 float64
+	F3 int32
+}
+
 // Doubles4 is the layout of a struct of float64, float64, float64, float64.
 type Doubles4 struct {
 	_  structs.HostLayout
@@ -463,6 +480,10 @@ type messages interface {
 	msgPoint_PointD(id, sel uintptr, a0 CGPoint, a1 float64) CGPoint
 	//c0:fn msgSend
 	msgW_ShapeIIDRect(id, sel uintptr, a0 ShapeII, a1 float64, a2 CGRect) uintptr
+	//c0:fn msgSendBig
+	msgDoubles3_(id, sel uintptr) Doubles3
+	//c0:fn msgSendBig
+	msgShapeDDDI_(id, sel uintptr) ShapeDDDI
 }
 
 func GetBool(id objc.ID, sel objc.SEL) bool { return byte(msgW_(uintptr(id), uintptr(sel))) != 0 }
@@ -1380,4 +1401,8 @@ func GetPointOfPointFloat(id objc.ID, sel objc.SEL, a0 CGPoint, a1 float64) CGPo
 }
 func GetIntOfShapeIIFloatRect(id objc.ID, sel objc.SEL, a0 ShapeII, a1 float64, a2 CGRect) int {
 	return int(msgW_ShapeIIDRect(uintptr(id), uintptr(sel), a0, a1, a2))
+}
+func GetDoubles3(id objc.ID, sel objc.SEL) Doubles3 { return msgDoubles3_(uintptr(id), uintptr(sel)) }
+func GetShapeDDDI(id objc.ID, sel objc.SEL) ShapeDDDI {
+	return msgShapeDDDI_(uintptr(id), uintptr(sel))
 }

@@ -25,12 +25,12 @@ func LayerImage(layer objc.ID, w, h, scale float64) uintptr {
 		return 0
 	}
 	defer Release(ctx)
-	cgContextClearRect(ctx, Rect(0, 0, float64(pw), float64(ph)))
+	ffi.CGContextClearRect(ctx, Rect(0, 0, float64(pw), float64(ph)))
 	// Layers draw with y down from the top, as the bitmap's rows go.
-	cgContextTranslateCTM(ctx, 0, float64(ph))
-	cgContextScaleCTM(ctx, scale, -scale)
+	ffi.CGContextTranslateCTM(ctx, 0, float64(ph))
+	ffi.CGContextScaleCTM(ctx, scale, -scale)
 	WithoutAnimation(func() { ffi.SendUintptr(layer, sel("renderInContext:"), ctx) })
-	return cgBitmapContextCreateImage(ctx)
+	return ffi.CGBitmapContextCreateImage(ctx)
 }
 
 // DrawImage draws image into ctx's rectangle r.
@@ -38,7 +38,7 @@ func DrawImage(ctx uintptr, r CGRect, image uintptr) {
 	if ctx == 0 || image == 0 {
 		return
 	}
-	cgContextDrawImage(ctx, r, image)
+	ffi.CGContextDrawImage(ctx, r, image)
 }
 
 // DrawImageFilling draws image over ctx's clip bounds, whether ctx's user
@@ -48,5 +48,5 @@ func DrawImageFilling(ctx uintptr, image uintptr) {
 		return
 	}
 	bitmapsLoaded.Do(loadBitmaps)
-	cgContextDrawImage(ctx, cgContextGetClipBoundingBox(ctx), image)
+	ffi.CGContextDrawImage(ctx, ffi.CGContextGetClipBoundingBox(ctx), image)
 }

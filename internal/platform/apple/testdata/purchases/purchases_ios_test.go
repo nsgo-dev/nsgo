@@ -16,6 +16,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -46,20 +47,10 @@ func localStoreKitConfiguration(t *testing.T) string {
 	return path
 }
 
-func nsString(value string) objc.ID {
-	return objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), value)
-}
-func nativeString(value objc.ID) string {
-	if value == 0 {
-		return ""
-	}
-	p := objc.Send[*byte](value, objc.RegisterName("UTF8String"))
-	n := objc.Send[uintptr](value, objc.RegisterName("lengthOfBytesUsingEncoding:"), uintptr(4))
-	if p == nil || n > 64*1024 {
-		return ""
-	}
-	return string(unsafe.Slice(p, int(n)))
-}
+func sel(name string) objc.SEL { return ffi.RegisterName(name) }
+
+func nsString(value string) objc.ID     { return ffi.NSString(value) }
+func nativeString(value objc.ID) string { return ffi.GoString(value) }
 
 func storeKitSession(t *testing.T) objc.ID {
 	t.Helper()
@@ -78,22 +69,22 @@ func storeKitSession(t *testing.T) objc.ID {
 			t.Fatalf("load %s: %v", path, err)
 		}
 	}
-	class := objc.GetClass("SKTestSession")
+	class := ffi.GetClass("SKTestSession")
 	if class == 0 {
 		t.Fatal("Xcode did not register SKTestSession")
 	}
-	url := objc.ID(objc.GetClass("NSURL")).Send(objc.RegisterName("fileURLWithPath:"), nsString(localStoreKitConfiguration(t)))
+	url := ffi.GetIDOfID(objc.ID(ffi.GetClass("NSURL")), sel("fileURLWithPath:"), nsString(localStoreKitConfiguration(t)))
 	var nativeError objc.ID
-	session := objc.ID(class).Send(objc.RegisterName("alloc")).Send(objc.RegisterName("initWithContentsOfURL:error:"), url, unsafe.Pointer(&nativeError))
+	session := ffi.GetIDOfIDPtr(ffi.GetID(objc.ID(class), sel("alloc")), sel("initWithContentsOfURL:error:"), url, unsafe.Pointer(&nativeError))
 	if session == 0 {
-		t.Fatalf("create local StoreKit session: %s", nativeString(nativeError.Send(objc.RegisterName("localizedDescription"))))
+		t.Fatalf("create local StoreKit session: %s", nativeString(ffi.GetID(nativeError, sel("localizedDescription"))))
 	}
-	session.Send(objc.RegisterName("setDisableDialogs:"), true)
-	session.Send(objc.RegisterName("clearTransactions"))
+	ffi.SendBool(session, sel("setDisableDialogs:"), true)
+	ffi.Send(session, sel("clearTransactions"))
 	t.Cleanup(func() {
-		session.Send(objc.RegisterName("clearTransactions"))
-		session.Send(objc.RegisterName("resetToDefaultState"))
-		session.Send(objc.RegisterName("release"))
+		ffi.Send(session, sel("clearTransactions"))
+		ffi.Send(session, sel("resetToDefaultState"))
+		ffi.Send(session, sel("release"))
 	})
 	return session
 }
@@ -137,8 +128,8 @@ func TestNativeFinishedTransactionStaysFinishedAfterEntitlements(t *testing.T) {
 	app.Settle()
 	// Inject a local transaction through StoreKit Testing. This exercises the real update and finish bridge without opening a sandbox payment sheet.
 	var nativeError objc.ID
-	if !objc.Send[bool](session, objc.RegisterName("buyProductWithIdentifier:error:"), nsString(fixtureProduct), unsafe.Pointer(&nativeError)) {
-		t.Fatalf("create local transaction: %s", nativeString(nativeError.Send(objc.RegisterName("localizedDescription"))))
+	if !ffi.GetBoolOfIDPtr(session, sel("buyProductWithIdentifier:error:"), nsString(fixtureProduct), unsafe.Pointer(&nativeError)) {
+		t.Fatalf("create local transaction: %s", nativeString(ffi.GetID(nativeError, sel("localizedDescription"))))
 	}
 	tr := awaitResult(t, purchase, "transaction update")
 	if !tr.Verified || !strings.EqualFold(tr.Environment, "Xcode") || strings.Count(tr.Signed, ".") != 2 {

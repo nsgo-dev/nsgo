@@ -18,17 +18,10 @@ import (
 )
 
 var (
-	machTime             func() uint64
-	poolPushAddr         uintptr
-	poolPopAddr          uintptr
 	mainQueue            uintptr
 	mainRunLoop          uintptr
 	cfCommonModes        uintptr
-	symCFRunLoopPerform  uintptr
-	symCFRunLoopWakeUp   uintptr
 	mainWork             objc.Block
-	msgSend              uintptr
-	setQOS               func(class uint32, priority int32) int32
 	mainMu               sync.Mutex
 	mainFuncs            []func()
 	mainScheduled        bool
@@ -45,20 +38,13 @@ var (
 
 func loadSystem(cf uintptr) {
 	lib := load("/usr/lib/libSystem.B.dylib")
-	purego.RegisterLibFunc(&machTime, lib, "mach_absolute_time")
+	ffi.LoadSystem()
 	mainQueue = symbol(lib, "_dispatch_main_q")
-	var cfRunLoopGetMain func() uintptr
-	purego.RegisterLibFunc(&cfRunLoopGetMain, cf, "CFRunLoopGetMain")
-	mainRunLoop = cfRunLoopGetMain()
+	ffi.LoadCoreFoundation()
+	mainRunLoop = ffi.CFRunLoopGetMain()
 	cfCommonModes = constant(cf, "kCFRunLoopCommonModes")
-	symCFRunLoopPerform = symbol(cf, "CFRunLoopPerformBlock")
-	symCFRunLoopWakeUp = symbol(cf, "CFRunLoopWakeUp")
 	mainWork = objcblock.New(func(objc.Block) { runMainStep() })
-	runtimeLib := load("/usr/lib/libobjc.A.dylib")
-	poolPushAddr = symbol(runtimeLib, "objc_autoreleasePoolPush")
-	poolPopAddr = symbol(runtimeLib, "objc_autoreleasePoolPop")
-	msgSend = symbol(runtimeLib, "objc_msgSend")
-	purego.RegisterLibFunc(&setQOS, lib, "pthread_set_qos_class_self_np")
+	ffi.LoadObjC()
 }
 
 // qosUserInteractive is QOS_CLASS_USER_INTERACTIVE, the main thread's.
@@ -69,11 +55,11 @@ const qosUserInteractive = 0x21
 // into frames; at the default class the system may run it on efficiency
 // cores, and the quotes benchmark's commits took about 15% longer and
 // varied with the machine's load.
-func RaiseThread() { setQOS(qosUserInteractive, 0) }
+func RaiseThread() { ffi.PthreadSetQosClassSelfNp(qosUserInteractive, 0) }
 
 func scheduleMain() {
-	purego.SyscallN(symCFRunLoopPerform, mainRunLoop, cfCommonModes, uintptr(mainWork))
-	purego.SyscallN(symCFRunLoopWakeUp, mainRunLoop)
+	ffi.CFRunLoopPerformBlock(mainRunLoop, cfCommonModes, mainWork)
+	ffi.CFRunLoopWakeUp(mainRunLoop)
 }
 
 // OnMain runs fn on the main thread after what is queued there already.
@@ -161,12 +147,11 @@ func withPool(fn func()) {
 }
 
 func poolPush() uintptr {
-	pool, _, _ := purego.SyscallN(poolPushAddr)
-	return pool
+	return ffi.ObjcAutoreleasePoolPush()
 }
 
 func poolPop(pool uintptr) {
-	purego.SyscallN(poolPopAddr, pool)
+	ffi.ObjcAutoreleasePoolPop(pool)
 }
 
 // WithPool runs fn on one OS thread inside an autorelease pool, for

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 func TestApplyLineHeight(t *testing.T) {
@@ -178,7 +179,7 @@ func requireInstalledFamily(t *testing.T, name string) {
 func primaryFontMetrics(f driver.Font) (ascent, descent, leading float64) {
 	ct := Font(f)
 	defer Release(ct)
-	return ctFontGetAscent(ct), ctFontGetDescent(ct), ctFontGetLeading(ct)
+	return ffi.CTFontGetAscent(ct), ffi.CTFontGetDescent(ct), ffi.CTFontGetLeading(ct)
 }
 
 func lineBaseline(line driver.TextLine) float64 {

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ebitengine/purego"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const (
@@ -24,13 +24,10 @@ var (
 func cgSecondsSinceLastEvent() func(int32, uint32) float64 {
 	cgSecondsSinceLastEventOnce.Do(func() {
 		cgSecondsSinceLastEventVal = func() func(int32, uint32) float64 {
-			lib, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_LOCAL)
-			if err != nil {
+			if !ffi.LoadCoreGraphics() {
 				return nil
 			}
-			var fn func(int32, uint32) float64
-			purego.RegisterLibFunc(&fn, lib, "CGEventSourceSecondsSinceLastEventType")
-			return fn
+			return ffi.CGEventSourceSecondsSinceLastEventType
 		}()
 	})
 	return cgSecondsSinceLastEventVal

@@ -2,7 +2,10 @@
 
 package apple
 
-import "errors"
+import (
+	"errors"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
+)
 
 // IntersectRects returns the overlap of a and b, which has no size when
 // neither extends inside the other.
@@ -36,8 +39,8 @@ func CroppedPNG(image uintptr, region CGRect) (data []byte, err error) {
 			return
 		}
 		defer Release(ctx)
-		cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), crop)
-		bitmap := cgBitmapContextCreateImage(ctx)
+		ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), crop)
+		bitmap := ffi.CGBitmapContextCreateImage(ctx)
 		defer Release(bitmap)
 		data, err = PNGImage(bitmap)
 	})

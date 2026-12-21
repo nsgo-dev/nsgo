@@ -5,7 +5,6 @@ package macos
 import (
 	"sync"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
@@ -19,20 +18,11 @@ const carbonPath = "/System/Library/Frameworks/Carbon.framework/Carbon"
 // restores what it replaced.
 var (
 	inputSources = sync.OnceValue(func() (tis struct {
-		current func() uintptr
-		find    func(filter uintptr, all bool) uintptr
-		sel     func(source uintptr) int32
-		name    func(source, key uintptr) uintptr
-		id      uintptr
+		id uintptr
 	}) {
-		lib, err := purego.Dlopen(carbonPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-		if err != nil {
-			panic(err)
+		if !ffi.LoadCarbon() {
+			panic("macos: Carbon did not load")
 		}
-		purego.RegisterLibFunc(&tis.current, lib, "TISCopyCurrentKeyboardInputSource")
-		purego.RegisterLibFunc(&tis.find, lib, "TISCreateInputSourceList")
-		purego.RegisterLibFunc(&tis.sel, lib, "TISSelectInputSource")
-		purego.RegisterLibFunc(&tis.name, lib, "TISGetInputSourceProperty")
 		tis.id = uintptr(apple.Global(carbonPath, "kTISPropertyInputSourceID"))
 		return tis
 	})
@@ -43,9 +33,9 @@ var (
 // currentInputSource is the ID of the selected input source.
 func currentInputSource() string {
 	tis := inputSources()
-	source := tis.current()
+	source := ffi.TISCopyCurrentKeyboardInputSource()
 	defer apple.Release(source)
-	return apple.GoString(objc.ID(tis.name(source, tis.id)))
+	return apple.GoString(objc.ID(ffi.TISGetInputSourceProperty(source, tis.id)))
 }
 
 // selectInputSource selects the enabled source of id, reporting whether
@@ -53,9 +43,9 @@ func currentInputSource() string {
 func selectInputSource(id string) bool {
 	tis := inputSources()
 	filter := ffi.GetIDOfIDUintptr(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), apple.NSString(id), tis.id)
-	found := objc.ID(tis.find(uintptr(filter), false))
+	found := objc.ID(ffi.TISCreateInputSourceList(uintptr(filter), false))
 	defer apple.Release(uintptr(found))
-	return found != 0 && ffi.GetID(found, sel("count")) != 0 && tis.sel(uintptr(ffi.GetID(found, sel("firstObject")))) == 0
+	return found != 0 && ffi.GetID(found, sel("count")) != 0 && ffi.TISSelectInputSource(uintptr(ffi.GetID(found, sel("firstObject")))) == 0
 }
 
 // setInputSource selects id, or with none goes back to what was selected

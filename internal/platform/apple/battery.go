@@ -9,7 +9,6 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -23,47 +22,24 @@ const (
 )
 
 var (
-	batteryOnce                         sync.Once
-	iopsCopyPowerSourcesInfo            func() uintptr
-	iopsCopyPowerSourcesList            func(uintptr) uintptr
-	iopsGetPowerSourceDescription       func(uintptr, uintptr) uintptr
-	iopsNotificationCreateRunLoopSource func(uintptr, uintptr) uintptr
-	cfArrayGetCountBattery              func(uintptr) int
-	cfArrayGetValueAtIndexBattery       func(uintptr, int) uintptr
-	cfDictionaryGetValueBattery         func(uintptr, uintptr) uintptr
-	cfNumberGetValueBattery             func(uintptr, int, unsafe.Pointer) bool
-	cfEqualBattery                      func(uintptr, uintptr) bool
-	cfRunLoopGetMainBattery             func() uintptr
-	cfRunLoopAddSourceBattery           func(uintptr, uintptr, uintptr)
-	keyBatteryCurrentCapacity           uintptr
-	keyBatteryMaxCapacity               uintptr
-	keyBatteryIsCharging                uintptr
-	keyBatteryIsCharged                 uintptr
-	keyBatteryIsPresent                 uintptr
-	keyBatteryPowerSourceState          uintptr
-	valBatteryACPower                   uintptr
-	keyBatteryType                      uintptr
-	valBatteryInternal                  uintptr
-	kCFBooleanTrueBattery               uintptr
-	kCFRunLoopCommonModesBattery        uintptr
+	batteryOnce                  sync.Once
+	keyBatteryCurrentCapacity    uintptr
+	keyBatteryMaxCapacity        uintptr
+	keyBatteryIsCharging         uintptr
+	keyBatteryIsCharged          uintptr
+	keyBatteryIsPresent          uintptr
+	keyBatteryPowerSourceState   uintptr
+	valBatteryACPower            uintptr
+	keyBatteryType               uintptr
+	valBatteryInternal           uintptr
+	kCFBooleanTrueBattery        uintptr
+	kCFRunLoopCommonModesBattery uintptr
 )
 
 func loadBattery() {
 	batteryOnce.Do(func() {
-		cf := load(batteryCoreFoundPath)
-		iokit := load(batteryIOKitPath)
-		reg := purego.RegisterLibFunc
-		reg(&cfArrayGetCountBattery, cf, "CFArrayGetCount")
-		reg(&cfArrayGetValueAtIndexBattery, cf, "CFArrayGetValueAtIndex")
-		reg(&cfDictionaryGetValueBattery, cf, "CFDictionaryGetValue")
-		reg(&cfNumberGetValueBattery, cf, "CFNumberGetValue")
-		reg(&cfEqualBattery, cf, "CFEqual")
-		reg(&cfRunLoopGetMainBattery, cf, "CFRunLoopGetMain")
-		reg(&cfRunLoopAddSourceBattery, cf, "CFRunLoopAddSource")
-		reg(&iopsCopyPowerSourcesInfo, iokit, "IOPSCopyPowerSourcesInfo")
-		reg(&iopsCopyPowerSourcesList, iokit, "IOPSCopyPowerSourcesList")
-		reg(&iopsGetPowerSourceDescription, iokit, "IOPSGetPowerSourceDescription")
-		reg(&iopsNotificationCreateRunLoopSource, iokit, "IOPSNotificationCreateRunLoopSource")
+		ffi.LoadCoreFoundation()
+		ffi.LoadIOKit()
 		// IOPSKeys.h defines kIOPS* keys as C string macros, not exported symbols.
 		keyBatteryCurrentCapacity = CFString("Current Capacity")
 		keyBatteryMaxCapacity = CFString("Max Capacity")
@@ -98,18 +74,18 @@ func ProcessBattery() driver.Battery {
 // macBattery reads the first present internal battery IOKit lists.
 func macBattery() driver.Battery {
 	loadBattery()
-	info := iopsCopyPowerSourcesInfo()
+	info := ffi.IOPSCopyPowerSourcesInfo()
 	if info == 0 {
 		return driver.Battery{}
 	}
 	defer Release(info)
-	list := iopsCopyPowerSourcesList(info)
+	list := ffi.IOPSCopyPowerSourcesList(info)
 	if list == 0 {
 		return driver.Battery{}
 	}
 	defer Release(list)
-	for i, n := 0, cfArrayGetCountBattery(list); i < n; i++ {
-		desc := iopsGetPowerSourceDescription(info, cfArrayGetValueAtIndexBattery(list, i))
+	for i, n := 0, ffi.CFArrayGetCount(list); i < n; i++ {
+		desc := ffi.IOPSGetPowerSourceDescription(info, ffi.CFArrayGetValueAtIndex(list, i))
 		if b, ok := macBatteryDesc(desc); ok {
 			return b
 		}
@@ -153,28 +129,28 @@ func batteryInt(dict, key uintptr) (int64, bool) {
 	if dict == 0 || key == 0 {
 		return 0, false
 	}
-	n := cfDictionaryGetValueBattery(dict, key)
+	n := ffi.CFDictionaryGetValue(dict, key)
 	if n == 0 {
 		return 0, false
 	}
 	const sint64Type = 4 // kCFNumberSInt64Type
 	var v int64
-	if !cfNumberGetValueBattery(n, sint64Type, unsafe.Pointer(&v)) {
+	if !ffi.CFNumberGetValue(n, sint64Type, unsafe.Pointer(&v)) {
 		return 0, false
 	}
 	return v, true
 }
 
 func batteryBool(dict, key uintptr) bool {
-	return dict != 0 && key != 0 && kCFBooleanTrueBattery != 0 && cfDictionaryGetValueBattery(dict, key) == kCFBooleanTrueBattery
+	return dict != 0 && key != 0 && kCFBooleanTrueBattery != 0 && ffi.CFDictionaryGetValue(dict, key) == kCFBooleanTrueBattery
 }
 
 func batteryStringEqual(dict, key, want uintptr) bool {
 	if dict == 0 || key == 0 || want == 0 {
 		return false
 	}
-	v := cfDictionaryGetValueBattery(dict, key)
-	return v != 0 && cfEqualBattery(v, want)
+	v := ffi.CFDictionaryGetValue(dict, key)
+	return v != 0 && ffi.CFEqual(v, want)
 }
 
 func normalizeBatteryLevel(level float32) float32 {
@@ -293,7 +269,7 @@ func observeMacBattery(changed func()) func() {
 	batteryHandlers = append(batteryHandlers, handler)
 	batteryHandlersMu.Unlock()
 	batterySourceOnce.Do(func() {
-		batteryCallback = purego.NewCallback(func(uintptr) {
+		ffi.PowerSourcesChanged = func(uintptr) {
 			batteryHandlersMu.Lock()
 			handlers := make([]func(), 0, len(batteryHandlers))
 			for _, h := range batteryHandlers {
@@ -305,10 +281,11 @@ func observeMacBattery(changed func()) func() {
 			for _, fn := range handlers {
 				fn()
 			}
-		})
-		batterySource = iopsNotificationCreateRunLoopSource(batteryCallback, 0)
+		}
+		batteryCallback = ffi.PowerSourcesChangedCallback()
+		batterySource = ffi.IOPSNotificationCreateRunLoopSource(batteryCallback, 0)
 		if batterySource != 0 && kCFRunLoopCommonModesBattery != 0 {
-			cfRunLoopAddSourceBattery(cfRunLoopGetMainBattery(), batterySource, kCFRunLoopCommonModesBattery)
+			ffi.CFRunLoopAddSource(ffi.CFRunLoopGetMain(), batterySource, kCFRunLoopCommonModesBattery)
 		}
 	})
 	return sync.OnceFunc(func() {

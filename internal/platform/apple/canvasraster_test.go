@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/canvastest"
 )
 
@@ -65,11 +66,11 @@ func TestStaticCanvasRasterSharedAcrossViews(t *testing.T) {
 	if !ok {
 		t.Fatal("no raster kept")
 	}
-	lc := cgLayerGetContext(l.ref)
+	lc := ffi.CGLayerGetContext(l.ref)
 	magenta := CGColor(0xff00ffff)
-	cgContextSetFillColor(lc, magenta)
+	ffi.CGContextSetFillColorWithColor(lc, magenta)
 	Release(magenta)
-	cgContextFillRect(lc, Rect(0, 0, w*canvastest.Scale, h*canvastest.Scale))
+	ffi.CGContextFillRect(lc, Rect(0, 0, w*canvastest.Scale, h*canvastest.Scale))
 	if c := paint().RGBAAt(w, h); c.R != 0xff || c.G != 0 || c.B != 0xff {
 		t.Errorf("a remounted view played the drawing: its middle is %v", c)
 	}

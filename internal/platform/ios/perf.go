@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/engine"
@@ -36,10 +35,9 @@ type hud struct {
 
 var (
 	// perfTraces are the HUDs by their trace views, for drawRect:.
-	perfTraces      = map[objc.ID]*hud{}
-	perfClassOnce   sync.Once
-	classPerfTrace  objc.Class
-	uiGraphicsGetCx func() uintptr
+	perfTraces     = map[objc.ID]*hud{}
+	perfClassOnce  sync.Once
+	classPerfTrace objc.Class
 )
 
 // measuring starts timing main-thread work when a monitor measures, and
@@ -55,9 +53,7 @@ func (s *surface) measuring(dirty bool) func() {
 
 func newHud(s *surface, monitor *engine.PerfMonitor) *hud {
 	perfClassOnce.Do(func() {
-		if uikit, err := purego.Dlopen(uikitPath, purego.RTLD_NOW); err == nil {
-			purego.RegisterLibFunc(&uiGraphicsGetCx, uikit, "UIGraphicsGetCurrentContext")
-		}
+		ffi.LoadUIKit()
 		classPerfTrace = register("NsgoPerfTrace", apple.Class("UIView"), nil, []objc.MethodDef{
 			{Cmd: sel("drawRect:"), Fn: drawPerfTrace},
 		})
@@ -140,10 +136,10 @@ func (h *hud) stop() {
 // drawPerfTrace draws a panel's trace; UIKit's context is y down.
 func drawPerfTrace(self objc.ID, _ objc.SEL, _ apple.CGRect) {
 	h := perfTraces[self]
-	if h == nil || uiGraphicsGetCx == nil {
+	if h == nil || !ffi.HasUIGraphicsGetCurrentContext() {
 		return
 	}
-	ctx := uiGraphicsGetCx()
+	ctx := ffi.UIGraphicsGetCurrentContext()
 	if ctx == 0 {
 		return
 	}

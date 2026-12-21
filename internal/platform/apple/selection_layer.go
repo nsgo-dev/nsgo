@@ -3,29 +3,19 @@
 package apple
 
 import (
-	"runtime"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
-var (
-	symCGPathAddRects uintptr
-	selSetActions     = sel("setActions:")
-)
-
-func loadSelectionLayer(cg uintptr) {
-	symCGPathAddRects = symbol(cg, "CGPathAddRects")
-}
+var selSetActions = sel("setActions:")
 
 func cgPathAddRects(path uintptr, rects []CGRect) {
 	if len(rects) == 0 {
 		return
 	}
-	purego.SyscallN(symCGPathAddRects, path, 0, uintptr(unsafe.Pointer(unsafe.SliceData(rects))), uintptr(len(rects)))
-	runtime.KeepAlive(rects)
+	ffi.CGPathAddRects(path, nil, unsafe.SliceData(rects), uintptr(len(rects)))
 }
 
 // SelectionRectsPath builds a CGPath containing all non-empty rects shifted
@@ -59,7 +49,7 @@ func SelectionRectsPath(rects []CGRect) (path uintptr, bounds CGRect) {
 		}
 		local = append(local, Rect(r.Origin.X-minX, r.Origin.Y-minY, r.Size.Width, r.Size.Height))
 	}
-	path = cgPathCreateMutable()
+	path = ffi.CGPathCreateMutable()
 	cgPathAddRects(path, local)
 	return path, Rect(minX, minY, maxX-minX, maxY-minY)
 }

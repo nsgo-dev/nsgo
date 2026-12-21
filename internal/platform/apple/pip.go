@@ -404,7 +404,7 @@ func registerPiPDelegate() {
 		}},
 		{Cmd: sel("pictureInPictureController:skipByInterval:completionHandler:"), Fn: func(self objc.ID, _ objc.SEL, _ objc.ID, interval cmTime, block objc.Block) {
 			if p := pipFor(self); p != nil {
-				p.action("skip", interval.duration(), 0)
+				p.action("skip", cmDuration(interval), 0)
 			}
 			callPiPBlock(block)
 		}},

@@ -117,7 +117,7 @@ var (
 
 // cgPath returns a new CGPath of segments; the caller releases it.
 func cgPath(segments []driver.Segment) uintptr {
-	path := cgPathCreateMutable()
+	path := ffi.CGPathCreateMutable()
 	appendPath(path, segments)
 	return path
 }
@@ -126,13 +126,13 @@ func appendPath(path uintptr, segments []driver.Segment) {
 	for _, s := range segments {
 		switch s.Kind {
 		case driver.SegmentMove:
-			cgPathMoveToPoint(path, 0, s.P[0][0], s.P[0][1])
+			ffi.CGPathMoveToPoint(path, 0, s.P[0][0], s.P[0][1])
 		case driver.SegmentLine:
-			cgPathAddLineToPoint(path, 0, s.P[0][0], s.P[0][1])
+			ffi.CGPathAddLineToPoint(path, 0, s.P[0][0], s.P[0][1])
 		case driver.SegmentCubic:
-			cgPathAddCurveToPoint(path, 0, s.P[0][0], s.P[0][1], s.P[1][0], s.P[1][1], s.P[2][0], s.P[2][1])
+			ffi.CGPathAddCurveToPoint(path, 0, s.P[0][0], s.P[0][1], s.P[1][0], s.P[1][1], s.P[2][0], s.P[2][1])
 		case driver.SegmentClose:
-			cgPathCloseSubpath(path)
+			ffi.CGPathCloseSubpath(path)
 		}
 	}
 }
@@ -616,12 +616,12 @@ func (d *decor) layoutShadows(layer objc.ID, shadows []driver.BoxShadow, w, h fl
 		far := float64(sh.Blur+abs32(sh.Spread)) + math.Abs(float64(sh.Offset.X)) + math.Abs(float64(sh.Offset.Y)) + 1
 		maskFrame := CGRect{Size: CGSize{Width: w, Height: h}}
 		var maskPath uintptr
-		shadowPath := cgPathCreateMutable()
+		shadowPath := ffi.CGPathCreateMutable()
 		if sh.Inset {
 			// The padding box casts the shadow inwards from a ring around
 			// a hole shrunk by the spread.
 			if !held {
-				maskPath = cgPathCreateMutable()
+				maskPath = ffi.CGPathCreateMutable()
 				appendPath(maskPath, driver.EllipticRect(nil, x, y, iw, ih, inner, vs.ContinuousCorners, false))
 			}
 			s := float64(sh.Spread)
@@ -632,7 +632,7 @@ func (d *decor) layoutShadows(layer objc.ID, shadows []driver.BoxShadow, w, h fl
 			// Under the box only where it is not: the box is a hole.
 			if !d.covered {
 				maskFrame = CGRect{Origin: CGPoint{X: -far, Y: -far}, Size: CGSize{Width: w + 2*far, Height: h + 2*far}}
-				maskPath = cgPathCreateMutable()
+				maskPath = ffi.CGPathCreateMutable()
 				appendPath(maskPath, driver.RoundedRect(nil, 0, 0, w+2*far, h+2*far, driver.Corners{}, false, false))
 				appendPath(maskPath, driver.RoundedRect(nil, far, far, w, h, radii, vs.ContinuousCorners, true))
 			}

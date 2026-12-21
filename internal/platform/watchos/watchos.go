@@ -19,12 +19,11 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	_ "github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/engine"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/field"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 	"github.com/nsgo-dev/nsgo/internal/platform/queue"
@@ -117,8 +116,6 @@ func init() {
 
 var (
 	s *surface
-	// nsgo_watch_apply, tick, snapshot, and background refresh hooks, Host.swift's.
-	applyFn, tickFn, snapshotFn, scheduleRefreshFn, finishRefreshFn uintptr
 	// snapshot is the PNG the host last rendered (hostSnapshot).
 	snapshot []byte
 	// referenceDate is Foundation's, which the host's dates count from.
@@ -168,36 +165,33 @@ func runHost() {
 			}
 		}
 	})
-	sym := func(name string) uintptr {
-		addr, err := purego.Dlsym(purego.RTLD_DEFAULT, name)
-		if err != nil {
-			panic("watchos: the host has no " + name + ": " + err.Error())
-		}
-		return addr
+	if missing := ffi.LoadWatchHost(); missing != "" {
+		panic("watchos: the host has no " + missing)
 	}
-	connect, main := sym("nsgo_watch_connect"), sym("nsgo_watch_main")
-	applyFn, tickFn, snapshotFn = sym("nsgo_watch_apply"), sym("nsgo_watch_tick"), sym("nsgo_watch_snapshot")
-	scheduleRefreshFn, finishRefreshFn = sym("nsgo_watch_schedule_refresh"), sym("nsgo_watch_finish_refresh")
 	s.connectBackgroundRefresh()
+	ffi.WatchSize, ffi.WatchTouch, ffi.WatchDraw, ffi.WatchScroll = hostSize, hostTouch, hostDraw, hostScroll
+	ffi.WatchFrame, ffi.WatchText, ffi.WatchAlert, ffi.WatchLifecycle = hostFrame, hostText, hostAlert, hostLifecycle
+	ffi.WatchSnapshotTaken, ffi.WatchAuth, ffi.WatchPermission, ffi.WatchCrown = hostSnapshot, hostAuth, hostPermission, hostCrown
+	ffi.WatchBackgroundRefresh, ffi.WatchBackgroundRefreshStop = hostBackgroundRefresh, hostBackgroundRefreshStop
 	table := []uintptr{
-		purego.NewCallback(hostSize),
-		purego.NewCallback(hostTouch),
-		purego.NewCallback(hostDraw),
-		purego.NewCallback(hostScroll),
-		purego.NewCallback(hostFrame),
-		purego.NewCallback(hostText),
-		purego.NewCallback(hostAlert),
-		purego.NewCallback(hostLifecycle),
-		purego.NewCallback(hostSnapshot),
-		purego.NewCallback(hostAuth),
-		purego.NewCallback(hostPermission),
-		purego.NewCallback(hostCrown),
-		purego.NewCallback(hostBackgroundRefresh),
-		purego.NewCallback(hostBackgroundRefreshStop),
+		ffi.WatchSizeCallback(),
+		ffi.WatchTouchCallback(),
+		ffi.WatchDrawCallback(),
+		ffi.WatchScrollCallback(),
+		ffi.WatchFrameCallback(),
+		ffi.WatchTextCallback(),
+		ffi.WatchAlertCallback(),
+		ffi.WatchLifecycleCallback(),
+		ffi.WatchSnapshotTakenCallback(),
+		ffi.WatchAuthCallback(),
+		ffi.WatchPermissionCallback(),
+		ffi.WatchCrownCallback(),
+		ffi.WatchBackgroundRefreshCallback(),
+		ffi.WatchBackgroundRefreshStopCallback(),
 	}
-	purego.SyscallN(connect, uintptr(unsafe.Pointer(&table[0])), uintptr(len(table)))
-	// The table is copied; the callbacks live as long as the process.
-	purego.SyscallN(main)
+	// The host copies the table; the callbacks live as long as the process.
+	ffi.WatchConnect(&table[0], len(table))
+	ffi.WatchMain()
 }
 
 func hostSize(w, h, scale, top, left, bottom, right float64, flags uint32) {
@@ -366,11 +360,7 @@ func (s *surface) tick(on bool) {
 	}
 	s.ticking = on
 	s.ticks.Store(on)
-	var v uintptr
-	if on {
-		v = 1
-	}
-	purego.SyscallN(tickFn, v)
+	ffi.WatchTick(on)
 }
 
 // hostFrame steps a frame of the host's TimelineView, whose date, when the frame shows, is shown seconds since 2001 on the wall clock.
@@ -810,7 +800,7 @@ func (s *surface) flush() {
 	if len(s.w.buf) == 0 {
 		return
 	}
-	purego.SyscallN(applyFn, uintptr(unsafe.Pointer(&s.w.buf[0])), uintptr(len(s.w.buf)))
+	ffi.WatchApply(&s.w.buf[0], len(s.w.buf))
 	s.w.buf = s.w.buf[:0]
 }
 

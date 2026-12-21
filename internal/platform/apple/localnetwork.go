@@ -10,11 +10,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/appstartup"
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/privacy"
 )
 
@@ -94,8 +93,9 @@ func probeLocalNetwork(answer func(int)) {
 func loadLocalNetworkProbe() {
 	loadBonjour()
 	if probeRegisterReply == 0 {
-		probeRegisterReply = purego.NewCallback(probeRegistered)
-		probeBrowseReply = purego.NewCallback(probeBrowsed)
+		ffi.ProbeRegistered, ffi.ProbeBrowsed = probeRegistered, probeBrowsed
+		probeRegisterReply = ffi.ProbeRegisteredCallback()
+		probeBrowseReply = ffi.ProbeBrowsedCallback()
 	}
 }
 
@@ -106,21 +106,21 @@ func (p *localNetworkProbe) start() {
 	const local = "local."
 	// Both Apple Go targets are little-endian; the ABI takes network byte order.
 	port := bits.ReverseBytes16(localNetworkPort)
-	if status := bonjourRegister(&p.register, 0, 0, p.name, appstartup.LocalNetworkProbeType, local, nil, port, 0, nil, probeRegisterReply, 0); status != 0 {
+	if status := ffi.DNSServiceRegister(&p.register, 0, 0, p.name, appstartup.LocalNetworkProbeType, local, nil, port, 0, nil, probeRegisterReply, 0); status != 0 {
 		p.register = 0
 		p.failed(status)
 		return
 	}
-	if status := bonjourQueue(p.register, mainQueue); status != 0 {
+	if status := ffi.DNSServiceSetDispatchQueue(p.register, mainQueue); status != 0 {
 		p.failed(status)
 		return
 	}
-	if status := bonjourBrowse(&p.browse, 0, 0, appstartup.LocalNetworkProbeType, local, probeBrowseReply, 0); status != 0 {
+	if status := ffi.DNSServiceBrowse(&p.browse, 0, 0, appstartup.LocalNetworkProbeType, local, probeBrowseReply, 0); status != 0 {
 		p.browse = 0
 		p.failed(status)
 		return
 	}
-	if status := bonjourQueue(p.browse, mainQueue); status != 0 {
+	if status := ffi.DNSServiceSetDispatchQueue(p.browse, mainQueue); status != 0 {
 		p.failed(status)
 	}
 }
@@ -128,11 +128,11 @@ func (p *localNetworkProbe) start() {
 // release ends the probe's DNS-SD operations.
 func (p *localNetworkProbe) release() {
 	if p.register != 0 {
-		bonjourRelease(p.register)
+		ffi.DNSServiceRefDeallocate(p.register)
 		p.register = 0
 	}
 	if p.browse != 0 {
-		bonjourRelease(p.browse)
+		ffi.DNSServiceRefDeallocate(p.browse)
 		p.browse = 0
 	}
 }

@@ -3,49 +3,10 @@
 package macos
 
 import (
-	"sync"
-
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
-
-type pointerLockAPI struct {
-	associate   func(uint32) int32
-	hide, show  func(uint32) int32
-	mainDisplay func() uint32
-	createEvent func(uintptr) uintptr
-	location    func(uintptr) apple.CGPoint
-	warp        func(apple.CGPoint) int32
-}
-
-var (
-	loadPointerLockOnce sync.Once
-	loadPointerLockVal  pointerLockAPI
-)
-
-func loadPointerLock() pointerLockAPI {
-	loadPointerLockOnce.Do(func() {
-		loadPointerLockVal = func() pointerLockAPI {
-			var p pointerLockAPI
-			lib, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW|purego.RTLD_LOCAL)
-			if err != nil {
-				return p
-			}
-			purego.RegisterLibFunc(&p.associate, lib, "CGAssociateMouseAndMouseCursorPosition")
-			purego.RegisterLibFunc(&p.hide, lib, "CGDisplayHideCursor")
-			purego.RegisterLibFunc(&p.show, lib, "CGDisplayShowCursor")
-			purego.RegisterLibFunc(&p.mainDisplay, lib, "CGMainDisplayID")
-			purego.RegisterLibFunc(&p.createEvent, lib, "CGEventCreate")
-			purego.RegisterLibFunc(&p.location, lib, "CGEventGetLocation")
-			purego.RegisterLibFunc(&p.warp, lib, "CGWarpMouseCursorPosition")
-			return p
-		}()
-	})
-	return loadPointerLockVal
-}
 
 // Quartz's cursor association is process-wide. AppKit's main thread
 // owns the one lock, shared by the app's own and embedded windows.
@@ -75,25 +36,25 @@ func (s *surface) pointerLock(it *driver.MountItem) {
 		}
 		owner.releasePointer(true)
 	}
-	p := loadPointerLock()
-	if p.associate == nil {
+	ffi.LoadCoreGraphics()
+	if !ffi.HasCGAssociateMouseAndMouseCursorPosition() {
 		s.engine.Dispatch(token.Unlocked())
 		return
 	}
-	event := p.createEvent(0)
+	event := ffi.CGEventCreate(0)
 	if event == 0 {
 		s.engine.Dispatch(token.Unlocked())
 		return
 	}
-	start := p.location(event)
+	start := ffi.CGEventGetLocation(event)
 	apple.Release(event)
-	if p.associate(0) != 0 {
+	if ffi.CGAssociateMouseAndMouseCursorPosition(0) != 0 {
 		s.engine.Dispatch(token.Unlocked())
 		return
 	}
-	display := p.mainDisplay()
-	if p.hide(display) != 0 {
-		p.associate(1)
+	display := ffi.CGMainDisplayID()
+	if ffi.CGDisplayHideCursor(display) != 0 {
+		ffi.CGAssociateMouseAndMouseCursorPosition(1)
 		s.engine.Dispatch(token.Unlocked())
 		return
 	}
@@ -109,12 +70,12 @@ func (s *surface) releasePointer(report bool) {
 	if lockedPointer.owner != s {
 		return
 	}
-	p := loadPointerLock()
+	ffi.LoadCoreGraphics()
 	lock := lockedPointer
 	lockedPointer.owner = nil
-	p.associate(1)
-	p.warp(lock.start)
-	p.show(lock.display)
+	ffi.CGAssociateMouseAndMouseCursorPosition(1)
+	ffi.CGWarpMouseCursorPosition(lock.start)
+	ffi.CGDisplayShowCursor(lock.display)
 	if report && s.engine != nil {
 		s.engine.Dispatch(lock.token.Unlocked())
 	}

@@ -210,7 +210,7 @@ func macEventScreenPoint(event objc.ID) (driver.Point, bool) {
 		return driver.Point{}, false
 	}
 	if cg := ffi.GetUintptr(event, selCGEvent); cg != 0 {
-		if loc := loadPointerLock().location; loc != nil {
+		if loc := ffi.CGEventGetLocation; loc != nil {
 			p := loc(cg)
 			return driver.Point{X: driver.Points(p.X), Y: driver.Points(p.Y)}, true
 		}

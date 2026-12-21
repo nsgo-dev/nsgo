@@ -29,12 +29,12 @@ func TestMaxRefreshRateReadsEveryMode(t *testing.T) {
 			if number == 0 {
 				continue
 			}
-			mode := cgDisplayCopyMode(number)
+			mode := ffi.CGDisplayCopyDisplayMode(number)
 			if mode == 0 {
 				continue
 			}
-			key := displayModeKey{number, cgDisplayModeWidth(mode), cgDisplayModeHeight(mode)}
-			current := cgDisplayModeRate(mode)
+			key := displayModeKey{number, ffi.CGDisplayModeGetPixelWidth(mode), ffi.CGDisplayModeGetPixelHeight(mode)}
+			current := ffi.CGDisplayModeGetRefreshRate(mode)
 			apple.Release(mode)
 			fastest := fastestDisplayMode(key)
 			if fastest > 0 && fastest < current {

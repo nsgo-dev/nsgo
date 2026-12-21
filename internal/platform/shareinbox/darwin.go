@@ -20,31 +20,23 @@ const NotificationKey = "NSGoShareNotification"
 const OpenURLKey = "NSGoShareOpenURL"
 
 var native = sync.OnceFunc(func() {
-	lib, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
+	if !ffi.LoadCoreFoundation() {
+		panic("shareinbox: CoreFoundation did not load")
+	}
+	if _, err := purego.Dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
 		panic(err)
 	}
-	if _, err = purego.Dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
-		panic(err)
-	}
-	purego.RegisterLibFunc(&darwinCenter, lib, "CFNotificationCenterGetDarwinNotifyCenter")
-	purego.RegisterLibFunc(&addObserver, lib, "CFNotificationCenterAddObserver")
-	purego.RegisterLibFunc(&removeObserver, lib, "CFNotificationCenterRemoveObserver")
-	purego.RegisterLibFunc(&postNotification, lib, "CFNotificationCenterPostNotification")
 })
 
-var darwinCenter func() uintptr
-var addObserver func(uintptr, uintptr, uintptr, objc.ID, uintptr, int)
-var removeObserver func(uintptr, uintptr, objc.ID, uintptr)
-var postNotification func(uintptr, objc.ID, uintptr, uintptr, bool)
 var observers sync.Map
 var nextObserver atomic.Uint64
 var notificationCallback = sync.OnceValue(func() uintptr {
-	return purego.NewCallback(func(_, observer uintptr, _ objc.ID, _, _ uintptr) {
+	ffi.DarwinNotification = func(_, observer uintptr, _ objc.ID, _, _ uintptr) {
 		if fn, ok := observers.Load(observer); ok {
 			fn.(func())()
 		}
-	})
+	}
+	return ffi.DarwinNotificationCallback()
 })
 
 func String(value string) objc.ID {
@@ -77,7 +69,7 @@ func GroupPath() string {
 func Notify() {
 	native()
 	if name := Info(NotificationKey); name != 0 {
-		postNotification(darwinCenter(), name, 0, 0, true)
+		ffi.CFNotificationCenterPostNotification(ffi.CFNotificationCenterGetDarwinNotifyCenter(), name, 0, 0, true)
 	}
 }
 
@@ -90,7 +82,10 @@ func Observe(fn func()) func() {
 	}
 	key := uintptr(nextObserver.Add(1))
 	observers.Store(key, fn)
-	addObserver(darwinCenter(), key, notificationCallback(), name, 0, 4)
+	ffi.CFNotificationCenterAddObserver(ffi.CFNotificationCenterGetDarwinNotifyCenter(), key, notificationCallback(), name, 0, 4)
 	// The registration retains the name; recreate it for removal rather than retaining an autoreleased Foundation object across activations.
-	return func() { removeObserver(darwinCenter(), key, Info(NotificationKey), 0); observers.Delete(key) }
+	return func() {
+		ffi.CFNotificationCenterRemoveObserver(ffi.CFNotificationCenterGetDarwinNotifyCenter(), key, Info(NotificationKey), 0)
+		observers.Delete(key)
+	}
 }

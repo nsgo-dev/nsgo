@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // A gradient under a shadow composited through a layer of its path's
@@ -22,24 +23,24 @@ func TestShadowedGradientLayerOfThePathsBounds(t *testing.T) {
 	render := func(scale, angle float64, shape CGRect, bounded bool) []byte {
 		const w, h = 160, 120
 		ensureOffscreen()
-		ctx := cgOffscreenBitmapCreate(0, w, h, 8, w*4, srgb, 1)
+		ctx := cgBitmapContextCreate(0, w, h, 8, w*4, srgb, 1)
 		defer Release(ctx)
-		cgContextScaleCTM(ctx, scale, scale)
-		cgContextTranslateCTM(ctx, 50.3, 40.7)
-		cgContextRotateCTM(ctx, angle)
-		cgContextSetShadowWithColor(ctx, CGSize{Width: 3, Height: -7}, 9, shadow)
-		cgContextBeginPath(ctx)
-		cgContextAddEllipseInRect(ctx, shape)
+		ffi.CGContextScaleCTM(ctx, scale, scale)
+		ffi.CGContextTranslateCTM(ctx, 50.3, 40.7)
+		ffi.CGContextRotateCTM(ctx, angle)
+		ffi.CGContextSetShadowWithColor(ctx, CGSize{Width: 3, Height: -7}, 9, shadow)
+		ffi.CGContextBeginPath(ctx)
+		ffi.CGContextAddEllipseInRect(ctx, shape)
 		if bounded {
-			cgContextBeginTransparencyIn(ctx, cgContextGetPathBoundingBox(ctx), 0)
+			ffi.CGContextBeginTransparencyLayerWithRect(ctx, ffi.CGContextGetPathBoundingBox(ctx), 0)
 		} else {
-			cgContextBeginTransparency(ctx, 0)
+			ffi.CGContextBeginTransparencyLayer(ctx, 0)
 		}
-		cgContextSetShadowWithColor(ctx, CGSize{}, 0, 0)
-		cgContextClip(ctx)
-		cgContextDrawLinearGradient(ctx, grad, shape.Origin.X, shape.Origin.Y, shape.Origin.X+shape.Size.Width, shape.Origin.Y+shape.Size.Height, padEnds)
-		cgContextEndTransparency(ctx)
-		return bytes.Clone(unsafe.Slice((*byte)(cgOffscreenBitmapData(ctx)), w*h*4))
+		ffi.CGContextSetShadowWithColor(ctx, CGSize{}, 0, 0)
+		ffi.CGContextClip(ctx)
+		ffi.CGContextDrawLinearGradient(ctx, grad, shape.Origin.X, shape.Origin.Y, shape.Origin.X+shape.Size.Width, shape.Origin.Y+shape.Size.Height, padEnds)
+		ffi.CGContextEndTransparencyLayer(ctx)
+		return bytes.Clone(unsafe.Slice((*byte)(unsafe.Pointer(ffi.CGBitmapContextGetData(ctx))), w*h*4))
 	}
 	for _, scale := range []float64{0.37, 1, 2} {
 		for _, angle := range []float64{0, 0.3} {

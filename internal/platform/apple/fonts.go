@@ -6,19 +6,14 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/logging"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 	"github.com/nsgo-dev/nsgo/internal/platform/imageload"
 )
 
 var (
-	cgFontCreateWithDataProvider               func(provider uintptr) uintptr
-	ctFontManagerRegisterGraphicsFont          func(font uintptr, err *uintptr) bool
-	ctFontManagerCreateFontDescriptorsFromData func(data uintptr) uintptr
-	ctFontCopyGraphicsFont                     func(font uintptr, attrs *uintptr) uintptr
-	loadFonts                                  sync.Once
+	loadFonts sync.Once
 )
 
 // RegisterFonts registers the app's font files, paths under its
@@ -48,41 +43,37 @@ func RegisterFont(data []byte) error {
 	var regErr error
 	WithPool(func() {
 		loadFonts.Do(func() {
-			cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-			ct := load("/System/Library/Frameworks/CoreText.framework/CoreText")
-			purego.RegisterLibFunc(&cgFontCreateWithDataProvider, cg, "CGFontCreateWithDataProvider")
-			purego.RegisterLibFunc(&ctFontManagerRegisterGraphicsFont, ct, "CTFontManagerRegisterGraphicsFont")
-			purego.RegisterLibFunc(&ctFontManagerCreateFontDescriptorsFromData, ct, "CTFontManagerCreateFontDescriptorsFromData")
-			purego.RegisterLibFunc(&ctFontCopyGraphicsFont, ct, "CTFontCopyGraphicsFont")
+			ffi.LoadCoreGraphics()
+			ffi.LoadCoreText()
 		})
-		cfData := cfDataCreate(0, &sfnt[0], len(sfnt))
+		cfData := ffi.CFDataCreate(0, &sfnt[0], len(sfnt))
 		if string(sfnt[:4]) == "ttcf" {
-			descs := ctFontManagerCreateFontDescriptorsFromData(cfData)
+			descs := ffi.CTFontManagerCreateFontDescriptorsFromData(cfData)
 			Release(cfData)
 			if descs == 0 {
 				regErr = errors.New("not a font collection CoreText reads")
 				return
 			}
 			defer Release(descs)
-			n := cfArrayGetCount(descs)
+			n := ffi.CFArrayGetCount(descs)
 			if n == 0 {
 				regErr = errors.New("font collection has no faces")
 				return
 			}
 			registered := 0
 			for i := range n {
-				desc := cfArrayGetValueAtIndex(descs, i)
-				ctFont := ctFontCreateWithDescriptor(desc, 0, 0)
+				desc := ffi.CFArrayGetValueAtIndex(descs, i)
+				ctFont := ffi.CTFontCreateWithFontDescriptor(desc, 0, 0)
 				if ctFont == 0 {
 					continue
 				}
-				cgFont := ctFontCopyGraphicsFont(ctFont, nil)
+				cgFont := ffi.CTFontCopyGraphicsFont(ctFont, nil)
 				Release(ctFont)
 				if cgFont == 0 {
 					continue
 				}
 				var cfErr uintptr
-				if !ctFontManagerRegisterGraphicsFont(cgFont, &cfErr) {
+				if !ffi.CTFontManagerRegisterGraphicsFont(cgFont, &cfErr) {
 					// Registered already, as when a dev reload runs Run again.
 					Release(cfErr)
 				}
@@ -94,8 +85,8 @@ func RegisterFont(data []byte) error {
 				return
 			}
 		} else {
-			provider := cgDataProviderCreateWithData(cfData)
-			font := cgFontCreateWithDataProvider(provider)
+			provider := ffi.CGDataProviderCreateWithCFData(cfData)
+			font := ffi.CGFontCreateWithDataProvider(provider)
 			Release(provider)
 			Release(cfData)
 			if font == 0 {
@@ -103,7 +94,7 @@ func RegisterFont(data []byte) error {
 				return
 			}
 			var cfErr uintptr
-			if !ctFontManagerRegisterGraphicsFont(font, &cfErr) {
+			if !ffi.CTFontManagerRegisterGraphicsFont(font, &cfErr) {
 				// Registered already, as when a dev reload runs Run again.
 				Release(cfErr)
 			}

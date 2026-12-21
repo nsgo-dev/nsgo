@@ -8,7 +8,6 @@
 package apple
 
 import (
-	"structs"
 	"sync"
 	"unsafe"
 
@@ -35,18 +34,11 @@ func Rect(x, y, w, h float64) CGRect {
 // NSRange is Foundation's range of UTF-16 units.
 type NSRange = ffi.NSRange
 
-type cfRange struct {
-	_                structs.HostLayout
-	Location, Length int
-}
+type cfRange = ffi.CFRange
 
 var (
 	zeroByte               byte
-	cfDictionaryCreate     func(alloc uintptr, keys, values *uintptr, n int, keyCB, valueCB uintptr) uintptr
-	cfNumberCreate         func(alloc uintptr, kind int, value unsafe.Pointer) uintptr
 	keyCallBacks, valueCBs uintptr
-	cfArrayCreate          func(alloc uintptr, values *uintptr, n int, cb uintptr) uintptr
-	cfDataCreate           func(alloc uintptr, bytes *byte, n int) uintptr
 	arrayCallBacks         uintptr
 	contentsFormatRGBA8    uintptr
 )
@@ -91,55 +83,6 @@ func symbol(lib uintptr, name string) uintptr {
 	return addr
 }
 
-// registerSyscall sets fn, a pointer to a func variable of one of the
-// types below, to call lib's function name, as purego.RegisterLibFunc
-// would through reflection. Only functions whose
-// arguments and result are pointers and integers can go this way;
-// RegisterLibFunc builds every call's arguments with reflection and
-// allocates, at twice the cost of the call or more, and canvases make
-// thousands of these calls a frame.
-func registerSyscall(fn any, lib uintptr, name string) {
-	registerSyscallAt(fn, symbol(lib, name))
-}
-
-// registerOptionalSyscall is registerSyscall when lib may not export name,
-// leaving fn nil if it does not.
-func registerOptionalSyscall(fn any, lib uintptr, name string) {
-	sym, err := purego.Dlsym(lib, name)
-	if err == nil && sym != 0 {
-		registerSyscallAt(fn, sym)
-	}
-}
-
-// registerSyscallAt binds fn to sym through ffi.Call, which neither
-// reflects nor allocates, and reenters, as any of these functions may
-// call back into Go (CFRelease freeing an object of an NSGo class, for
-// one).
-func registerSyscallAt(fn any, sym uintptr) {
-	switch fn := fn.(type) {
-	case *func(uintptr):
-		*fn = func(a uintptr) { ffi.Call(sym, a) }
-	case *func(uintptr) uintptr:
-		*fn = func(a uintptr) uintptr { return ffi.Call(sym, a) }
-	case *func(uintptr) bool:
-		*fn = func(a uintptr) bool { return byte(ffi.Call(sym, a)) != 0 }
-	case *func(uintptr) int:
-		*fn = func(a uintptr) int { return int(ffi.Call(sym, a)) }
-	case *func(uintptr, int) uintptr:
-		*fn = func(a uintptr, i int) uintptr { return ffi.Call(sym, a, uintptr(i)) }
-	case *func(uintptr, uintptr, uintptr) uintptr:
-		*fn = func(a, b, c uintptr) uintptr { return ffi.Call(sym, a, b, c) }
-	case *func(uintptr, uintptr) uintptr:
-		*fn = func(a, b uintptr) uintptr { return ffi.Call(sym, a, b) }
-	case *func(uintptr, uintptr):
-		*fn = func(a, b uintptr) { ffi.Call(sym, a, b) }
-	case *func(uintptr, int32):
-		*fn = func(a uintptr, v int32) { ffi.Call(sym, a, uintptr(uint32(v))) }
-	default:
-		panic("apple: registerSyscall of an unknown function type")
-	}
-}
-
 // constant reads a global CFStringRef constant of lib.
 func constant(lib uintptr, name string) uintptr {
 	addr := symbol(lib, name)
@@ -161,21 +104,16 @@ func init() {
 	cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
 	cfLib = cf
 	cgLib = cg
-	purego.RegisterLibFunc(&cfDictionaryCreate, cf, "CFDictionaryCreate")
-	purego.RegisterLibFunc(&cfNumberCreate, cf, "CFNumberCreate")
+	ffi.LoadCoreFoundation()
 	keyCallBacks = symbol(cf, "kCFTypeDictionaryKeyCallBacks")
 	valueCBs = symbol(cf, "kCFTypeDictionaryValueCallBacks")
-	purego.RegisterLibFunc(&cfArrayCreate, cf, "CFArrayCreate")
-	purego.RegisterLibFunc(&cfDataCreate, cf, "CFDataCreate")
 	arrayCallBacks = symbol(cf, "kCFTypeArrayCallBacks")
 	loadText(cf, cg)
 	loadWord(cf)
 	loadSystem(cf)
 	loadImage(cf, cg)
-	loadSharedCG(cg)
+	ffi.LoadCoreGraphics()
 	loadBorders(cg)
-	loadSelectionLayer(cg)
-	loadTextBackgroundLayer(cg)
 	qc := load("/System/Library/Frameworks/QuartzCore.framework/QuartzCore")
 	if addr, err := purego.Dlsym(qc, "kCAContentsFormatRGBA8Uint"); err == nil && addr != 0 {
 		contentsFormatRGBA8 = **(**uintptr)(unsafe.Pointer(&addr))
@@ -202,23 +140,23 @@ func Release(ref uintptr) {
 // caller releases it.
 func dictionary(keys, values []uintptr) uintptr {
 	if len(keys) == 0 {
-		return cfDictionaryCreate(0, nil, nil, 0, keyCallBacks, valueCBs)
+		return ffi.CFDictionaryCreate(0, nil, nil, 0, keyCallBacks, valueCBs)
 	}
-	return cfDictionaryCreate(0, &keys[0], &values[0], len(keys), keyCallBacks, valueCBs)
+	return ffi.CFDictionaryCreate(0, &keys[0], &values[0], len(keys), keyCallBacks, valueCBs)
 }
 
 // cfArray returns a new CFArray of CF values. The caller releases it.
 func cfArray(values []uintptr) uintptr {
 	if len(values) == 0 {
-		return cfArrayCreate(0, nil, 0, arrayCallBacks)
+		return ffi.CFArrayCreate(0, nil, 0, arrayCallBacks)
 	}
-	return cfArrayCreate(0, &values[0], len(values), arrayCallBacks)
+	return ffi.CFArrayCreate(0, &values[0], len(values), arrayCallBacks)
 }
 
 // float64Number and int32Number return new CFNumbers. The caller
 // releases them.
-func float64Number(v float64) uintptr { return cfNumberCreate(0, 6, unsafe.Pointer(&v)) }
-func int32Number(v int32) uintptr     { return cfNumberCreate(0, 3, unsafe.Pointer(&v)) }
+func float64Number(v float64) uintptr { return ffi.CFNumberCreate(0, 6, unsafe.Pointer(&v)) }
+func int32Number(v int32) uintptr     { return ffi.CFNumberCreate(0, 3, unsafe.Pointer(&v)) }
 
 // CFString returns a new CFString (an NSString) holding s. The caller
 // releases it.

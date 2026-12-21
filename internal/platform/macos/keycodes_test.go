@@ -28,12 +28,12 @@ func layoutCodeNamesFollowTheLayout(t *testing.T) {
 		t.Run(c.source, func(t *testing.T) {
 			tis := inputSources()
 			filter := ffi.GetIDOfIDUintptr(objc.ID(apple.Class("NSDictionary")), sel("dictionaryWithObject:forKey:"), apple.NSString(c.source), tis.id)
-			found := objc.ID(tis.find(uintptr(filter), true))
+			found := objc.ID(ffi.TISCreateInputSourceList(uintptr(filter), true))
 			if found == 0 || ffi.GetID(found, sel("count")) == 0 {
 				t.Skipf("the %s input source is not installed", c.source)
 			}
 			defer apple.Release(uintptr(found))
-			names := layoutCodeNames(uintptr(ffi.GetID(found, sel("firstObject"))), keyboardLayout().typeOf())
+			names := layoutCodeNames(uintptr(ffi.GetID(found, sel("firstObject"))), ffi.LMGetKbdType())
 			for code, want := range c.want {
 				if got := names[code]; got != want {
 					t.Errorf("%s names %s %q, want %q", c.source, code, got, want)

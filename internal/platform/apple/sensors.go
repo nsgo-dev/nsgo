@@ -576,58 +576,15 @@ func (r *appleSensorRun) pollMotionGrant() {
 	time.AfterFunc(100*time.Millisecond, func() { OnMain(r.pollMotionGrant) })
 }
 
-type cmVector struct {
-	_       structs.HostLayout
-	X, Y, Z float64
-}
-type cmQuaternion struct {
-	_          structs.HostLayout
-	X, Y, Z, W float64
-}
-type cmMagnetic struct {
-	_        structs.HostLayout
-	Field    cmVector
-	Accuracy int32
-}
+// cmVector is CMAcceleration, CMRotationRate and CMMagneticField alike:
+// three float64s, which a message returns through objc_msgSend_stret on
+// Intel simulators, as it does CMCalibratedMagneticField and
+// CMQuaternion.
+type cmVector struct{ X, Y, Z float64 }
 
-// These large return values use objc_msgSend_stret on Intel simulators.
-var (
-	motionReadersOnce sync.Once
-	motionReadersVal  struct {
-		vector     func(objc.ID, objc.SEL) cmVector
-		quaternion func(objc.ID, objc.SEL) cmQuaternion
-		magnetic   func(objc.ID, objc.SEL) cmMagnetic
-	}
-)
-
-func motionReaders() struct {
-	vector     func(objc.ID, objc.SEL) cmVector
-	quaternion func(objc.ID, objc.SEL) cmQuaternion
-	magnetic   func(objc.ID, objc.SEL) cmMagnetic
-} {
-	motionReadersOnce.Do(func() {
-		motionReadersVal = func() struct {
-			vector     func(objc.ID, objc.SEL) cmVector
-			quaternion func(objc.ID, objc.SEL) cmQuaternion
-			magnetic   func(objc.ID, objc.SEL) cmMagnetic
-		} {
-			var f struct {
-				vector     func(objc.ID, objc.SEL) cmVector
-				quaternion func(objc.ID, objc.SEL) cmQuaternion
-				magnetic   func(objc.ID, objc.SEL) cmMagnetic
-			}
-			symbol := "objc_msgSend"
-			if runtime.GOARCH == "amd64" {
-				symbol = "objc_msgSend_stret"
-			}
-			lib := load("/usr/lib/libobjc.A.dylib")
-			purego.RegisterLibFunc(&f.vector, lib, symbol)
-			purego.RegisterLibFunc(&f.quaternion, lib, symbol)
-			purego.RegisterLibFunc(&f.magnetic, lib, symbol)
-			return f
-		}()
-	})
-	return motionReadersVal
+func readVector(id objc.ID, s objc.SEL) cmVector {
+	v := ffi.GetDoubles3(id, s)
+	return cmVector{v.F0, v.F1, v.F2}
 }
 
 func motionVector(v cmVector, scale float64) driver.SensorVector {
@@ -635,23 +592,21 @@ func motionVector(v cmVector, scale float64) driver.SensorVector {
 }
 
 func readMotionSample(data objc.ID, sensor driver.MotionSensors, frame uint, interval time.Duration) driver.MotionSample {
-	f := motionReaders()
 	m := driver.MotionSample{Sensor: sensor, Timestamp: time.Duration(ffi.GetFloat(data, sel("timestamp")) * 1e9), Interval: interval, Accuracy: -1}
 	switch sensor {
 	case driver.SensorAccelerometer:
-		m.Vector = motionVector(f.vector(data, sel("acceleration")), -9.80665)
+		m.Vector = motionVector(readVector(data, sel("acceleration")), -9.80665)
 	case driver.SensorGyroscope:
-		m.Vector = motionVector(f.vector(data, sel("rotationRate")), 1)
+		m.Vector = motionVector(readVector(data, sel("rotationRate")), 1)
 	case driver.SensorMagnetometer:
-		m.Vector = motionVector(f.vector(data, sel("magneticField")), 1)
+		m.Vector = motionVector(readVector(data, sel("magneticField")), 1)
 	case driver.SensorDeviceMotion:
-		m.Gravity = motionVector(f.vector(data, sel("gravity")), -9.80665)
-		m.UserAcceleration = motionVector(f.vector(data, sel("userAcceleration")), -9.80665)
-		m.RotationRate = motionVector(f.vector(data, sel("rotationRate")), 1)
-		magnetic := f.magnetic(data, sel("magneticField"))
-		m.Accuracy = int(magnetic.Accuracy)
-		q := f.quaternion(ffi.GetID(data, sel("attitude")), sel("quaternion"))
-		m.Attitude = driver.SensorQuaternion{X: q.X, Y: q.Y, Z: q.Z, W: q.W}
+		m.Gravity = motionVector(readVector(data, sel("gravity")), -9.80665)
+		m.UserAcceleration = motionVector(readVector(data, sel("userAcceleration")), -9.80665)
+		m.RotationRate = motionVector(readVector(data, sel("rotationRate")), 1)
+		m.Accuracy = int(ffi.GetShapeDDDI(data, sel("magneticField")).F3)
+		q := ffi.GetDoubles4(ffi.GetID(data, sel("attitude")), sel("quaternion"))
+		m.Attitude = driver.SensorQuaternion{X: q.F0, Y: q.F1, Z: q.F2, W: q.F3}
 		m.HeadingReferenced = frame == 4 || frame == 8
 		if m.HeadingReferenced {
 			m.Attitude = northToENU(m.Attitude)

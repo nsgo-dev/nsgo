@@ -9,7 +9,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -70,10 +69,7 @@ func TestCanvasLayerDrawsWhatAFullReplayDoes(t *testing.T) {
 // interpolation rather than the layer's filter, which the window server
 // takes, so the context's follows the filter.
 func TestStretchCanvasUpscalesAHalfResolution(t *testing.T) {
-	cg := load("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-	var width, height func(ctx uintptr) uintptr
-	purego.RegisterLibFunc(&width, cg, "CGBitmapContextGetWidth")
-	purego.RegisterLibFunc(&height, cg, "CGBitmapContextGetHeight")
+	ffi.LoadCoreGraphics()
 	for _, sampling := range []driver.ImageSampling{driver.ImageSamplingSmooth, driver.ImageSamplingNearest} {
 		t.Run(fmt.Sprint(sampling), func(t *testing.T) {
 			const side = canvastest.ResolutionSize
@@ -92,7 +88,7 @@ func TestStretchCanvasUpscalesAHalfResolution(t *testing.T) {
 			ffi.SendID(layer, sel("setDelegate:"), layerDrawer)
 			var pw, ph uintptr
 			layerDraw = func(lctx uintptr) {
-				pw, ph = width(lctx), height(lctx)
+				pw, ph = ffi.CGBitmapContextGetWidth(lctx), ffi.CGBitmapContextGetHeight(lctx)
 				DrawTopDown(lctx, side, !ffi.GetBool(layer, sel("contentsAreFlipped")), func(baseUp bool) {
 					Play(lctx, d, d.Ops, CanvasHost{Ratio: scale, BaseUp: baseUp})
 				})
@@ -107,7 +103,7 @@ func TestStretchCanvasUpscalesAHalfResolution(t *testing.T) {
 			if filter != want {
 				t.Errorf("magnification filter %q, want %q", filter, want)
 			}
-			cgContextSetInterpolationQuality(ctx, quality)
+			ffi.CGContextSetInterpolationQuality(ctx, quality)
 			ffi.SendUintptr(layer, sel("renderInContext:"), ctx)
 			if pw != canvastest.ResolutionPixels || ph != canvastest.ResolutionPixels {
 				t.Errorf("backing store is %d × %d pixels, want %d a side", pw, ph, canvastest.ResolutionPixels)

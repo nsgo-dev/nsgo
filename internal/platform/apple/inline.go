@@ -6,8 +6,7 @@ import (
 	"slices"
 	"structs"
 	"sync"
-
-	"github.com/ebitengine/purego"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
@@ -16,26 +15,12 @@ import (
 // Run delegates size inline attachments. NSGo draws span backgrounds and decorations from the positioned CoreText lines.
 
 var (
-	ctRunDelegateCreate             func(callbacks *runDelegateCallbacks, refCon uintptr) uintptr
-	ctFontGetXHeight                func(uintptr) float64
-	ctFontGetUnderlineThick         func(uintptr) float64
-	ctFontGetUnderlinePos           func(uintptr) float64
-	ctFontGetGlyphsForCharacters    func(font uintptr, chars, glyphs *uint16, count int) bool
-	ctFontGetBoundingRectsForGlyphs func(font uintptr, orientation uint32, glyphs *uint16, rects *CGRect, count int) CGRect
-	cgContextSetLineDash            func(ctx uintptr, phase float64, lengths *float64, count uintptr)
-
 	attrRunDelegate uintptr
 )
 
 func loadInline(ct, cg uintptr) {
-	reg := purego.RegisterLibFunc
-	reg(&ctRunDelegateCreate, ct, "CTRunDelegateCreate")
-	reg(&ctFontGetXHeight, ct, "CTFontGetXHeight")
-	reg(&ctFontGetUnderlineThick, ct, "CTFontGetUnderlineThickness")
-	reg(&ctFontGetUnderlinePos, ct, "CTFontGetUnderlinePosition")
-	reg(&ctFontGetGlyphsForCharacters, ct, "CTFontGetGlyphsForCharacters")
-	reg(&ctFontGetBoundingRectsForGlyphs, ct, "CTFontGetBoundingRectsForGlyphs")
-	reg(&cgContextSetLineDash, cg, "CGContextSetLineDash")
+	ffi.LoadCoreText()
+	ffi.LoadCoreGraphics()
 	attrRunDelegate = constant(ct, "kCTRunDelegateAttributeName")
 	delegateCallbacks.version = 1 // kCTRunDelegateVersion1
 	delegateCallbacks.dealloc, delegateCallbacks.getAscent, delegateCallbacks.getDescent, delegateCallbacks.getWidth = ffi.RunDelegateCallbacks()
@@ -59,7 +44,7 @@ type extent = ffi.RunMetrics
 // runDelegate returns a new CTRunDelegate of e. The caller releases it.
 func runDelegate(e extent) uintptr {
 	ref := ffi.NewRunMetrics(e)
-	d := ctRunDelegateCreate(&delegateCallbacks, ref)
+	d := ffi.CTRunDelegateCreate(unsafe.Pointer(&delegateCallbacks), ref)
 	if d == 0 {
 		ffi.FreeRunMetrics(ref)
 	}
@@ -72,9 +57,9 @@ func fontExtent(st driver.TextStyle) driver.FontExtent {
 	f := Font(st.Font)
 	defer Release(f)
 	return driver.FontExtent{
-		Ascent:  driver.Points(ctFontGetAscent(f)),
-		Descent: driver.Points(ctFontGetDescent(f)),
-		XHeight: driver.Points(ctFontGetXHeight(f)),
+		Ascent:  driver.Points(ffi.CTFontGetAscent(f)),
+		Descent: driver.Points(ffi.CTFontGetDescent(f)),
+		XHeight: driver.Points(ffi.CTFontGetXHeight(f)),
 	}
 }
 
@@ -141,9 +126,9 @@ func measureLatinDescender(font uintptr) float64 {
 	chars := [5]uint16{'g', 'j', 'p', 'q', 'y'}
 	var glyphs [5]uint16
 	var rects [5]CGRect
-	ctFontGetGlyphsForCharacters(font, &chars[0], &glyphs[0], len(chars))
+	ffi.CTFontGetGlyphsForCharacters(font, &chars[0], &glyphs[0], len(chars))
 	// kCTFontOrientationHorizontal is 1.
-	ctFontGetBoundingRectsForGlyphs(font, 1, &glyphs[0], &rects[0], len(glyphs))
+	ffi.CTFontGetBoundingRectsForGlyphs(font, 1, &glyphs[0], &rects[0], len(glyphs))
 	deepest := 0.0
 	for i, g := range glyphs {
 		if g != 0 {
@@ -170,26 +155,26 @@ func underlineRuns(line uintptr, a, b, base int, d decoration) []underlineRunSpa
 	st := d.textStyle
 	_, explicitOffset := st.UnderlineOffset.Points()
 	defaultPos := !explicitOffset && st.DecorationThickness <= 0
-	runs := ctLineGetGlyphRuns(line)
+	runs := ffi.CTLineGetGlyphRuns(line)
 	var spans []underlineRunSpan
 	var joined []underlineRun
-	for k := range cfArrayGetCount(runs) {
-		run := cfArrayGetValueAtIndex(runs, k)
-		sr := ctRunGetStringRange(run)
+	for k := range ffi.CFArrayGetCount(runs) {
+		run := ffi.CFArrayGetValueAtIndex(runs, k)
+		sr := ffi.CTRunGetStringRange(run)
 		start, end := sr.Location+base, sr.Location+sr.Length+base
 		if end <= a || start >= b {
 			continue
 		}
 		start, end = max(start, a), min(end, b)
-		font := cfDictionaryGetValue(ctRunGetAttributes(run), attrFont)
+		font := ffi.CFDictionaryGetValue(ffi.CTRunGetAttributes(run), attrFont)
 		if font == 0 {
 			continue
 		}
-		t := max(ctFontGetUnderlineThick(font), 1)
+		t := max(ffi.CTFontGetUnderlineThickness(font), 1)
 		if st.DecorationThickness > 0 {
 			t = float64(st.DecorationThickness)
 		}
-		top := st.UnderlineTop(-ctFontGetUnderlinePos(font)-t/2, t, latinDescender(font))
+		top := st.UnderlineTop(-ffi.CTFontGetUnderlinePosition(font)-t/2, t, latinDescender(font))
 		spans = append(spans, underlineRunSpan{start: start, end: end, defaultPos: defaultPos})
 		joined = append(joined, underlineRun{top: top, thickness: t, style: int(st.DecorationStyle), defaultPos: defaultPos})
 	}
@@ -234,7 +219,7 @@ func decorations(t *driver.AttributedText, toUTF16 []int) []decoration {
 		}
 		f := Font(r.style.Font)
 		d := decoration{start: toUTF16[start], end: toUTF16[end],
-			ascent: ctFontGetAscent(f), descent: ctFontGetDescent(f)}
+			ascent: ffi.CTFontGetAscent(f), descent: ffi.CTFontGetDescent(f)}
 		if r.background.Color != 0 {
 			bg := d
 			bg.ascent += float64(r.style.BaselineShift)
@@ -247,18 +232,18 @@ func decorations(t *driver.AttributedText, toUTF16 []int) []decoration {
 			lineColor = r.style.DecorationColor
 		}
 		d.strike, d.color, d.style = true, lineColor, r.style.DecorationStyle
-		d.thickness = max(ctFontGetUnderlineThick(f), 1)
+		d.thickness = max(ffi.CTFontGetUnderlineThickness(f), 1)
 		if t := r.style.DecorationThickness; t > 0 {
 			d.thickness = float64(t)
 		}
 		if strike {
-			d.offset = ctFontGetXHeight(f)/2 + float64(r.style.BaselineShift)
+			d.offset = ffi.CTFontGetXHeight(f)/2 + float64(r.style.BaselineShift)
 			out = append(out, d)
 		}
 		if under {
 			d.underline = true
 			d.textStyle = r.style
-			top := r.style.UnderlineTop(-ctFontGetUnderlinePos(f)-d.thickness/2, d.thickness, latinDescender(f))
+			top := r.style.UnderlineTop(-ffi.CTFontGetUnderlinePosition(f)-d.thickness/2, d.thickness, latinDescender(f))
 			d.offset = float64(r.style.BaselineShift) - top - d.thickness/2
 			out = append(out, d)
 		}
@@ -280,7 +265,7 @@ func (l *Layout) place(decos []decoration, atts []driver.TextAttachment, fonts [
 	lines, baselines, bases := l.placed()
 	for _, d := range decos {
 		for i, line := range lines {
-			r := ctLineGetStringRange(line)
+			r := ffi.CTLineGetStringRange(line)
 			from, to := r.Location+bases[i], r.Location+r.Length+bases[i]
 			a, b := max(d.start, from), min(d.end, to)
 			// Hanging spaces and breaks at a line's end are not painted.
@@ -313,8 +298,8 @@ func (l *Layout) place(decos []decoration, atts []driver.TextAttachment, fonts [
 					if line == l.truncated && l.ellipsized {
 						segs = truncatedLineSegments(line, rs.start-bases[i], rs.end-bases[i])
 					} else {
-						x0 := ctLineOffsetForIndex(line, rs.start-bases[i], nil)
-						x1 := ctLineOffsetForIndex(line, rs.end-bases[i], nil)
+						x0 := ffi.CTLineGetOffsetForStringIndex(line, rs.start-bases[i], nil)
+						x1 := ffi.CTLineGetOffsetForStringIndex(line, rs.end-bases[i], nil)
 						if x1 < x0 {
 							x0, x1 = x1, x0
 						}
@@ -344,8 +329,8 @@ func (l *Layout) place(decos []decoration, atts []driver.TextAttachment, fonts [
 			if line == l.truncated && l.ellipsized {
 				segs = truncatedLineSegments(line, a-bases[i], b-bases[i])
 			} else {
-				x0 := ctLineOffsetForIndex(line, a-bases[i], nil)
-				x1 := ctLineOffsetForIndex(line, b-bases[i], nil)
+				x0 := ffi.CTLineGetOffsetForStringIndex(line, a-bases[i], nil)
+				x1 := ffi.CTLineGetOffsetForStringIndex(line, b-bases[i], nil)
 				if x1 < x0 {
 					x0, x1 = x1, x0
 				}
@@ -380,7 +365,7 @@ func (l *Layout) place(decos []decoration, atts []driver.TextAttachment, fonts [
 	for k, at := range atts {
 		idx := toUTF16[at.Offset]
 		for i, line := range lines {
-			r := ctLineGetStringRange(line)
+			r := ffi.CTLineGetStringRange(line)
 			if idx < r.Location+bases[i] || idx >= r.Location+r.Length+bases[i] {
 				continue
 			}
@@ -393,8 +378,8 @@ func (l *Layout) place(decos []decoration, atts []driver.TextAttachment, fonts [
 				x = segs[0][0]
 			} else {
 				var asc, desc, lead float64
-				width := ctLineGetTypographicBounds(line, &asc, &desc, &lead)
-				x = ctLineOffsetForIndex(line, idx-bases[i], nil)
+				width := ffi.CTLineGetTypographicBounds(line, &asc, &desc, &lead)
+				x = ffi.CTLineGetOffsetForStringIndex(line, idx-bases[i], nil)
 				if x+float64(at.Size.Width) > width+0.5 {
 					break // behind the ellipsis
 				}
@@ -415,28 +400,28 @@ func truncatedLineSegments(line uintptr, start, end int) [][2]float64 {
 	if start >= end {
 		return nil
 	}
-	runs := ctLineGetGlyphRuns(line)
+	runs := ffi.CTLineGetGlyphRuns(line)
 	var segs [][2]float64
-	for k := range cfArrayGetCount(runs) {
-		run := cfArrayGetValueAtIndex(runs, k)
-		if cfDictionaryGetValue(ctRunGetAttributes(run), attrTruncToken) != 0 {
+	for k := range ffi.CFArrayGetCount(runs) {
+		run := ffi.CFArrayGetValueAtIndex(runs, k)
+		if ffi.CFDictionaryGetValue(ffi.CTRunGetAttributes(run), attrTruncToken) != 0 {
 			continue
 		}
-		sr := ctRunGetStringRange(run)
+		sr := ffi.CTRunGetStringRange(run)
 		runStart, runEnd := sr.Location, sr.Location+sr.Length
 		if runEnd <= start || runStart >= end {
 			continue
 		}
-		n := ctRunGetGlyphCount(run)
+		n := ffi.CTRunGetGlyphCount(run)
 		if n == 0 {
 			continue
 		}
 		indices := make([]int, n)
 		positions := make([]CGPoint, n)
 		advances := make([]CGSize, n)
-		ctRunGetStringIndices(run, cfRange{}, &indices[0])
-		ctRunGetPositions(run, cfRange{}, &positions[0])
-		ctRunGetAdvances(run, cfRange{}, &advances[0])
+		ffi.CTRunGetStringIndices(run, cfRange{}, &indices[0])
+		ffi.CTRunGetPositions(run, cfRange{}, &positions[0])
+		ffi.CTRunGetAdvances(run, cfRange{}, &advances[0])
 		starts := slices.Clone(indices)
 		slices.Sort(starts)
 		starts = slices.Compact(starts)
@@ -522,42 +507,42 @@ func drawLines(ctx uintptr, lines []box, at CGRect) {
 		t := r.Size.Height
 		x0, x1, y := r.Origin.X, r.Origin.X+r.Size.Width, r.Origin.Y+t/2
 		color := CGColor(b.color)
-		cgContextSaveGState(ctx)
-		cgContextSetFillColor(ctx, color)
-		cgContextSetStrokeColor(ctx, color)
-		cgContextSetLineWidth(ctx, t)
+		ffi.CGContextSaveGState(ctx)
+		ffi.CGContextSetFillColorWithColor(ctx, color)
+		ffi.CGContextSetStrokeColorWithColor(ctx, color)
+		ffi.CGContextSetLineWidth(ctx, t)
 		switch b.style {
 		case driver.DecorationDouble:
-			cgContextAddRect(ctx, Rect(x0, y-1.5*t, x1-x0, t))
-			cgContextAddRect(ctx, Rect(x0, y+0.5*t, x1-x0, t))
-			cgContextFillPath(ctx)
+			ffi.CGContextAddRect(ctx, Rect(x0, y-1.5*t, x1-x0, t))
+			ffi.CGContextAddRect(ctx, Rect(x0, y+0.5*t, x1-x0, t))
+			ffi.CGContextFillPath(ctx)
 		case driver.DecorationDotted, driver.DecorationDashed:
 			dash := [2]float64{t, t}
 			if b.style == driver.DecorationDashed {
 				dash[0], dash[1] = driver.DecorationDashes(x1-x0, t)
 			}
-			cgContextSetLineDash(ctx, 0, &dash[0], 2)
-			cgContextMoveToPoint(ctx, x0, y)
-			cgContextAddLineToPoint(ctx, x1, y)
-			cgContextStrokePath(ctx)
+			ffi.CGContextSetLineDash(ctx, 0, &dash[0], 2)
+			ffi.CGContextMoveToPoint(ctx, x0, y)
+			ffi.CGContextAddLineToPoint(ctx, x1, y)
+			ffi.CGContextStrokePath(ctx)
 		case driver.DecorationWavy:
 			amp, step := max(t, 1), 2*max(t, 1)
-			cgContextMoveToPoint(ctx, x0, y)
+			ffi.CGContextMoveToPoint(ctx, x0, y)
 			up := true
 			for x := x0; x < x1; x += step {
 				dy := amp
 				if up {
 					dy = -amp
 				}
-				cgContextAddQuadCurve(ctx, x+step/2, y+2*dy, min(x+step, x1), y)
+				ffi.CGContextAddQuadCurveToPoint(ctx, x+step/2, y+2*dy, min(x+step, x1), y)
 				up = !up
 			}
-			cgContextStrokePath(ctx)
+			ffi.CGContextStrokePath(ctx)
 		default:
-			cgContextAddRect(ctx, r)
-			cgContextFillPath(ctx)
+			ffi.CGContextAddRect(ctx, r)
+			ffi.CGContextFillPath(ctx)
 		}
-		cgContextRestoreGState(ctx)
+		ffi.CGContextRestoreGState(ctx)
 		Release(color)
 	}
 }
@@ -568,17 +553,17 @@ func fillBoxes(ctx uintptr, boxes []box, at CGRect) {
 		r.Origin.X += at.Origin.X
 		r.Origin.Y += at.Origin.Y
 		color := CGColor(b.color)
-		cgContextSaveGState(ctx)
-		cgContextSetFillColor(ctx, color)
+		ffi.CGContextSaveGState(ctx)
+		ffi.CGContextSetFillColorWithColor(ctx, color)
 		if b.radius > 0 {
-			path := cgPathCreateWithRoundedRect(r, b.radius, b.radius, 0)
-			cgContextAddPath(ctx, path)
+			path := ffi.CGPathCreateWithRoundedRect(r, b.radius, b.radius, 0)
+			ffi.CGContextAddPath(ctx, path)
 			Release(path)
 		} else {
-			cgContextAddRect(ctx, r)
+			ffi.CGContextAddRect(ctx, r)
 		}
-		cgContextFillPath(ctx)
-		cgContextRestoreGState(ctx)
+		ffi.CGContextFillPath(ctx)
+		ffi.CGContextRestoreGState(ctx)
 		Release(color)
 	}
 }

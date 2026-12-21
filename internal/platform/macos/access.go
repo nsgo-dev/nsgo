@@ -8,7 +8,6 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -76,13 +75,10 @@ var (
 func loadAxPost() func(element, name, info objc.ID) {
 	axPostOnce.Do(func() {
 		axPostVal = func() func(element, name, info objc.ID) {
-			lib, err := purego.Dlopen(appKitPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-			if err != nil {
+			if !ffi.LoadAppKit() {
 				return func(_, _, _ objc.ID) {}
 			}
-			var post func(element, name, info objc.ID)
-			purego.RegisterLibFunc(&post, lib, "NSAccessibilityPostNotificationWithUserInfo")
-			return post
+			return ffi.NSAccessibilityPostNotificationWithUserInfo
 		}()
 	})
 	return axPostVal
@@ -540,13 +536,10 @@ var (
 func axRoleDescription() func(role, subrole objc.ID) objc.ID {
 	axRoleDescriptionOnce.Do(func() {
 		axRoleDescriptionVal = func() func(role, subrole objc.ID) objc.ID {
-			lib, err := purego.Dlopen(appKitPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-			if err != nil {
+			if !ffi.LoadAppKit() {
 				return func(_, _ objc.ID) objc.ID { return 0 }
 			}
-			var describe func(role, subrole objc.ID) objc.ID
-			purego.RegisterLibFunc(&describe, lib, "NSAccessibilityRoleDescription")
-			return describe
+			return ffi.NSAccessibilityRoleDescription
 		}()
 	})
 	return axRoleDescriptionVal

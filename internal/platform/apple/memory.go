@@ -8,14 +8,12 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
-	memoryOnce    sync.Once
-	procPidRusage func(pid, flavor int32, buffer unsafe.Pointer) int32
+	memoryOnce sync.Once
 )
 
 // rusageInfoV2 is libproc's rusage_info_v2, the flavor whose physical
@@ -48,11 +46,11 @@ type rusageInfoV2 struct {
 // leaves out the frameworks' clean pages every process maps).
 func ProcessMemory() (uint64, bool) {
 	memoryOnce.Do(func() {
-		purego.RegisterLibFunc(&procPidRusage, load("/usr/lib/libSystem.B.dylib"), "proc_pid_rusage")
+		ffi.LoadSystem()
 	})
 	const rusageInfoV2Flavor = 2
 	info := new(rusageInfoV2)
-	status := procPidRusage(int32(os.Getpid()), rusageInfoV2Flavor, unsafe.Pointer(info))
+	status := ffi.ProcPidRusage(int32(os.Getpid()), rusageInfoV2Flavor, unsafe.Pointer(info))
 	if status != 0 {
 		return 0, false
 	}
@@ -67,15 +65,6 @@ const (
 var (
 	memPressureOnce    sync.Once
 	memPressureType    uintptr
-	dispatchSourceNew  func(kind, handle, mask, queue uintptr) uintptr
-	dispatchSourceData func(source uintptr) uintptr
-	dispatchSetCtx     func(obj, ctx uintptr)
-	dispatchSetEvent   func(source, fn uintptr)
-	dispatchSetCancel  func(source, fn uintptr)
-	dispatchResume     func(obj uintptr)
-	dispatchCancel     func(source uintptr)
-	dispatchRelease    func(obj uintptr)
-	dispatchQueueNew   func(label string, attr uintptr) uintptr
 	memPressureEventCB uintptr
 	memPressureCancel  uintptr
 
@@ -95,36 +84,30 @@ func initMemoryPressure() {
 	memPressureOnce.Do(func() {
 		lib := load("/usr/lib/libSystem.B.dylib")
 		memPressureType = symbol(lib, "_dispatch_source_type_memorypressure")
-		purego.RegisterLibFunc(&dispatchSourceNew, lib, "dispatch_source_create")
-		purego.RegisterLibFunc(&dispatchSourceData, lib, "dispatch_source_get_data")
-		purego.RegisterLibFunc(&dispatchSetCtx, lib, "dispatch_set_context")
-		purego.RegisterLibFunc(&dispatchSetEvent, lib, "dispatch_source_set_event_handler_f")
-		purego.RegisterLibFunc(&dispatchSetCancel, lib, "dispatch_source_set_cancel_handler_f")
-		purego.RegisterLibFunc(&dispatchResume, lib, "dispatch_resume")
-		purego.RegisterLibFunc(&dispatchCancel, lib, "dispatch_source_cancel")
-		purego.RegisterLibFunc(&dispatchRelease, lib, "dispatch_release")
-		purego.RegisterLibFunc(&dispatchQueueNew, lib, "dispatch_queue_create")
-		memPressureEventCB = purego.NewCallback(func(ctx uintptr) {
+		ffi.LoadSystem()
+		ffi.MemoryPressure = func(ctx uintptr) {
 			memPressureMu.Lock()
 			w := memPressureWatchers[ctx]
 			memPressureMu.Unlock()
 			if w == nil || w.stopped.Load() {
 				return
 			}
-			if level, ok := memoryPressureFromDispatchFlags(dispatchSourceData(w.source)); ok {
+			if level, ok := memoryPressureFromDispatchFlags(ffi.DispatchSourceGetData(w.source)); ok {
 				w.fn(level)
 			}
-		})
-		memPressureCancel = purego.NewCallback(func(ctx uintptr) {
+		}
+		ffi.MemoryPressureCancel = func(ctx uintptr) {
 			memPressureMu.Lock()
 			w := memPressureWatchers[ctx]
 			delete(memPressureWatchers, ctx)
 			memPressureMu.Unlock()
 			if w != nil {
-				dispatchRelease(w.source)
-				dispatchRelease(w.queue)
+				ffi.DispatchRelease(w.source)
+				ffi.DispatchRelease(w.queue)
 			}
-		})
+		}
+		memPressureEventCB = ffi.MemoryPressureCallback()
+		memPressureCancel = ffi.MemoryPressureCancelCallback()
 	})
 }
 
@@ -148,13 +131,13 @@ func ObserveMemoryPressure(fn func(driver.MemoryPressure)) func() {
 		return func() {}
 	}
 	initMemoryPressure()
-	queue := dispatchQueueNew("dev.oneo.nsgo.memorypressure", 0)
+	queue := ffi.DispatchQueueCreate("dev.oneo.nsgo.memorypressure", 0)
 	if queue == 0 {
 		return func() {}
 	}
-	source := dispatchSourceNew(memPressureType, 0, dispatchMemoryPressureWarn|dispatchMemoryPressureCritical, queue)
+	source := ffi.DispatchSourceCreate(memPressureType, 0, dispatchMemoryPressureWarn|dispatchMemoryPressureCritical, queue)
 	if source == 0 {
-		dispatchRelease(queue)
+		ffi.DispatchRelease(queue)
 		return func() {}
 	}
 	w := &memPressureWatcher{source: source, queue: queue, fn: fn}
@@ -164,13 +147,13 @@ func ObserveMemoryPressure(fn func(driver.MemoryPressure)) func() {
 	memPressureWatchers[id] = w
 	memPressureMu.Unlock()
 
-	dispatchSetCtx(source, id)
-	dispatchSetEvent(source, memPressureEventCB)
-	dispatchSetCancel(source, memPressureCancel)
-	dispatchResume(source)
+	ffi.DispatchSetContext(source, id)
+	ffi.DispatchSourceSetEventHandlerF(source, memPressureEventCB)
+	ffi.DispatchSourceSetCancelHandlerF(source, memPressureCancel)
+	ffi.DispatchResume(source)
 
 	return sync.OnceFunc(func() {
 		w.stopped.Store(true)
-		dispatchCancel(source)
+		ffi.DispatchSourceCancel(source)
 	})
 }

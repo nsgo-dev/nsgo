@@ -8,10 +8,9 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/audiosession"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type pcmHardwareProperty struct {
@@ -38,48 +37,34 @@ var (
 )
 
 var pcmDevice struct {
-	add, remove  func(uint32, *pcmHardwareProperty, uintptr, uintptr) int32
-	size         func(uint32, *pcmHardwareProperty, uint32, unsafe.Pointer, *uint32) int32
-	get          func(uint32, *pcmHardwareProperty, uint32, unsafe.Pointer, *uint32, unsafe.Pointer) int32
-	stringLength func(uintptr) int
-	stringMax    func(int, uint32) int
-	copyString   func(uintptr, *byte, int, uint32) bool
-	release      func(uintptr)
-	changed      uintptr
+	changed uintptr
 }
 
 var loadPCMDeviceOnce sync.Once
 
 func loadPCMDevice() {
 	loadPCMDeviceOnce.Do(func() {
-		lib := load("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
-		cf := load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
-		purego.RegisterLibFunc(&pcmDevice.add, lib, "AudioObjectAddPropertyListener")
-		purego.RegisterLibFunc(&pcmDevice.remove, lib, "AudioObjectRemovePropertyListener")
-		purego.RegisterLibFunc(&pcmDevice.size, lib, "AudioObjectGetPropertyDataSize")
-		purego.RegisterLibFunc(&pcmDevice.get, lib, "AudioObjectGetPropertyData")
-		purego.RegisterLibFunc(&pcmDevice.stringLength, cf, "CFStringGetLength")
-		purego.RegisterLibFunc(&pcmDevice.stringMax, cf, "CFStringGetMaximumSizeForEncoding")
-		purego.RegisterLibFunc(&pcmDevice.copyString, cf, "CFStringGetCString")
-		purego.RegisterLibFunc(&pcmDevice.release, cf, "CFRelease")
-		pcmDevice.changed = purego.NewCallback(func(_, _ uint32, _ *pcmHardwareProperty, id uintptr) int32 {
+		ffi.LoadCoreAudio()
+		ffi.LoadCoreFoundation()
+		ffi.AudioDeviceChanged = func(_, _ uint32, _ unsafe.Pointer, id uintptr) int32 {
 			if o := pcmStreams.lookup(id); o != nil {
 				go o.interrupt(errPCMRoute)
 			}
 			return 0
-		})
+		}
+		pcmDevice.changed = ffi.AudioDeviceChangedCallback()
 	})
 }
 
 func macDeviceString(id, selector uint32) string {
 	var text uintptr
 	size := uint32(unsafe.Sizeof(text))
-	if pcmDevice.get(id, &pcmHardwareProperty{selector, macPropScopeGlobal, 0}, 0, nil, &size, unsafe.Pointer(&text)) != 0 || text == 0 {
+	if ffi.AudioObjectGetPropertyData(id, unsafe.Pointer(&pcmHardwareProperty{selector, macPropScopeGlobal, 0}), 0, nil, &size, unsafe.Pointer(&text)) != 0 || text == 0 {
 		return ""
 	}
-	defer pcmDevice.release(text)
-	buf := make([]byte, pcmDevice.stringMax(pcmDevice.stringLength(text), macCFStringEncodingUTF8)+1)
-	if !pcmDevice.copyString(text, &buf[0], len(buf), macCFStringEncodingUTF8) {
+	defer ffi.Release(text)
+	buf := make([]byte, ffi.CFStringGetMaximumSizeForEncoding(ffi.CFStringGetLength(text), macCFStringEncodingUTF8)+1)
+	if !ffi.CFStringGetCString(text, &buf[0], len(buf), macCFStringEncodingUTF8) {
 		return ""
 	}
 	if before, _, ok := bytes.Cut(buf, []byte{0}); ok {
@@ -92,21 +77,21 @@ func macDeviceString(id, selector uint32) string {
 func OutputDevices() []driver.AudioOutputDevice {
 	loadPCMDevice()
 	var size uint32
-	if pcmDevice.size(macAudioSystemObject, &pcmAllDevices, 0, nil, &size) != 0 || size == 0 {
+	if ffi.AudioObjectGetPropertyDataSize(macAudioSystemObject, unsafe.Pointer(&pcmAllDevices), 0, nil, &size) != 0 || size == 0 {
 		return nil
 	}
 	ids := make([]uint32, size/4)
-	if pcmDevice.get(macAudioSystemObject, &pcmAllDevices, 0, nil, &size, unsafe.Pointer(&ids[0])) != 0 {
+	if ffi.AudioObjectGetPropertyData(macAudioSystemObject, unsafe.Pointer(&pcmAllDevices), 0, nil, &size, unsafe.Pointer(&ids[0])) != 0 {
 		return nil
 	}
 	ids = ids[:size/4]
 	var defaultID uint32
 	size = 4
-	pcmDevice.get(macAudioSystemObject, &pcmDefaultDevice, 0, nil, &size, unsafe.Pointer(&defaultID))
+	ffi.AudioObjectGetPropertyData(macAudioSystemObject, unsafe.Pointer(&pcmDefaultDevice), 0, nil, &size, unsafe.Pointer(&defaultID))
 	var devices []driver.AudioOutputDevice
 	for _, id := range ids {
 		var streams uint32
-		if pcmDevice.size(id, &pcmHardwareProperty{macPropStreams, macPropScopeOutput, 0}, 0, nil, &streams) != 0 || streams == 0 {
+		if ffi.AudioObjectGetPropertyDataSize(id, unsafe.Pointer(&pcmHardwareProperty{macPropStreams, macPropScopeOutput, 0}), 0, nil, &streams) != 0 || streams == 0 {
 			continue
 		}
 		uid := macDeviceString(id, macPropDeviceUID)
@@ -125,16 +110,16 @@ func OutputDevices() []driver.AudioOutputDevice {
 func macOutputDeviceID(uid string) (uint32, bool) {
 	loadPCMDevice()
 	var size uint32
-	if pcmDevice.size(macAudioSystemObject, &pcmAllDevices, 0, nil, &size) != 0 || size == 0 {
+	if ffi.AudioObjectGetPropertyDataSize(macAudioSystemObject, unsafe.Pointer(&pcmAllDevices), 0, nil, &size) != 0 || size == 0 {
 		return 0, false
 	}
 	ids := make([]uint32, size/4)
-	if pcmDevice.get(macAudioSystemObject, &pcmAllDevices, 0, nil, &size, unsafe.Pointer(&ids[0])) != 0 {
+	if ffi.AudioObjectGetPropertyData(macAudioSystemObject, unsafe.Pointer(&pcmAllDevices), 0, nil, &size, unsafe.Pointer(&ids[0])) != 0 {
 		return 0, false
 	}
 	for _, id := range ids[:size/4] {
 		var streams uint32
-		if pcmDevice.size(id, &pcmHardwareProperty{macPropStreams, macPropScopeOutput, 0}, 0, nil, &streams) != 0 || streams == 0 {
+		if ffi.AudioObjectGetPropertyDataSize(id, unsafe.Pointer(&pcmHardwareProperty{macPropStreams, macPropScopeOutput, 0}), 0, nil, &streams) != 0 || streams == 0 {
 			continue
 		}
 		if macDeviceString(id, macPropDeviceUID) == uid {
@@ -164,15 +149,19 @@ func (o *audioOutput) watchRoute() func() {
 	loadPCMDevice()
 	if o.deviceID != 0 {
 		devID := o.deviceID
-		if pcmDevice.add(devID, &pcmDeviceAlive, pcmDevice.changed, o.id) != 0 {
+		if ffi.AudioObjectAddPropertyListener(devID, unsafe.Pointer(&pcmDeviceAlive), pcmDevice.changed, o.id) != 0 {
 			return nil
 		}
-		return func() { pcmDevice.remove(devID, &pcmDeviceAlive, pcmDevice.changed, o.id) }
+		return func() {
+			ffi.AudioObjectRemovePropertyListener(devID, unsafe.Pointer(&pcmDeviceAlive), pcmDevice.changed, o.id)
+		}
 	}
-	if pcmDevice.add(macAudioSystemObject, &pcmDefaultDevice, pcmDevice.changed, o.id) != 0 {
+	if ffi.AudioObjectAddPropertyListener(macAudioSystemObject, unsafe.Pointer(&pcmDefaultDevice), pcmDevice.changed, o.id) != 0 {
 		return nil
 	}
-	return func() { pcmDevice.remove(macAudioSystemObject, &pcmDefaultDevice, pcmDevice.changed, o.id) }
+	return func() {
+		ffi.AudioObjectRemovePropertyListener(macAudioSystemObject, unsafe.Pointer(&pcmDefaultDevice), pcmDevice.changed, o.id)
+	}
 }
 
 func (o *audioOutput) holdSession() (func(), error) {

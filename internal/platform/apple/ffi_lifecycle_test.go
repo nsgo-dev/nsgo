@@ -12,7 +12,6 @@ import (
 	"testing"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -103,12 +102,8 @@ func TestABIStructLayouts(t *testing.T) {
 // objc_autoreleasePoolPop even under heavy scheduler preemption, channel hops,
 // nested pools, and panic recovery.
 func TestPoolOSThreadAffinityUnderChurn(t *testing.T) {
-	libSys := load("/usr/lib/libSystem.B.dylib")
-	symPthreadSelf := symbol(libSys, "pthread_self")
-	pthreadSelf := func() uintptr {
-		r, _, _ := purego.SyscallN(symPthreadSelf)
-		return r
-	}
+	ffi.LoadSystem()
+	pthreadSelf := ffi.PthreadSelf
 
 	prevGC := debug.SetGCPercent(10)
 	defer debug.SetGCPercent(prevGC)
@@ -300,12 +295,9 @@ func TestFFIObjCBlockCallbackLifecycleUnderGC(t *testing.T) {
 
 // TestCommitPoolOSThreadAffinityAndDrain verifies that CommitPool locks the calling goroutine to one OS thread from Begin until End, supports nesting, ignores extra End calls, and drains autoreleased objects on End.
 func TestCommitPoolOSThreadAffinityAndDrain(t *testing.T) {
-	lib, err := purego.Dlopen("/usr/lib/libSystem.B.dylib", purego.RTLD_LAZY)
-	if err != nil {
-		t.Fatalf("dlopen libSystem: %v", err)
+	if !ffi.LoadSystem() {
+		t.Fatal("libSystem did not load")
 	}
-	var pthreadSelf func() uintptr
-	purego.RegisterLibFunc(&pthreadSelf, lib, "pthread_self")
 
 	var cp CommitPool
 	// Extra End on an empty pool is a safe no-op.
@@ -328,7 +320,7 @@ func TestCommitPoolOSThreadAffinityAndDrain(t *testing.T) {
 
 		for range 16 {
 			cp.Begin()
-			tid1 := pthreadSelf()
+			tid1 := ffi.PthreadSelf()
 			ack := make(chan struct{})
 			go func() { close(ack) }()
 			<-ack
@@ -337,11 +329,11 @@ func TestCommitPoolOSThreadAffinityAndDrain(t *testing.T) {
 
 			// Nested Begin/End stays on the same OS thread and drains its own scope.
 			cp.Begin()
-			tid2 := pthreadSelf()
+			tid2 := ffi.PthreadSelf()
 			_ = NSString("commit-pool-inner")
 			cp.End()
 
-			tid3 := pthreadSelf()
+			tid3 := ffi.PthreadSelf()
 			cp.End()
 			if tid1 != tid2 || tid1 != tid3 {
 				done <- fmt.Errorf("CommitPool migrated OS threads: %#x -> %#x -> %#x", tid1, tid2, tid3)

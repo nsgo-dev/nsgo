@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -20,68 +19,6 @@ import (
 )
 
 var (
-	cfAttributedStringCreate      func(alloc, str, attrs uintptr) uintptr
-	cfAttributedStringLength      func(uintptr) int
-	cfAttributedStringSubstr      func(alloc, str uintptr, loc, length int) uintptr
-	cfAttributedStringAttrsAt     func(str uintptr, loc int, effective *cfRange) uintptr
-	cfArrayGetCount               func(uintptr) int
-	cfArrayGetValueAtIndex        func(arr uintptr, i int) uintptr
-	cgPathCreateWithRect          func(rect CGRect, transform uintptr) uintptr
-	cgPathRelease                 func(uintptr)
-	cgContextSaveGState           func(uintptr)
-	cgContextRestoreGState        func(uintptr)
-	cgContextTranslateCTM         func(ctx uintptr, x, y float64)
-	cgContextScaleCTM             func(ctx uintptr, x, y float64)
-	cgContextSetTextPosition      func(ctx uintptr, x, y float64)
-	cgContextSetShouldSmoothFonts func(ctx uintptr, smooth bool)
-	ctFontCreateUIFont            func(kind uint32, size float64, lang uintptr) uintptr
-	ctFontCreateWithName          func(name uintptr, size float64, matrix uintptr) uintptr
-	ctFontCopyFontDescriptor      func(font uintptr) uintptr
-	ctFontCopyFamilyName          func(font uintptr) uintptr
-	ctFontCopyPostScriptName      func(font uintptr) uintptr
-	ctFontDescriptorCopyAttrs     func(desc, attrs uintptr) uintptr
-	ctFontCreateWithDescriptor    func(desc uintptr, size float64, matrix uintptr) uintptr
-	ctFontGetAscent               func(uintptr) float64
-	ctFontGetDescent              func(uintptr) float64
-	ctFontGetLeading              func(uintptr) float64
-	ctFontGetSymbolicTraits       func(uintptr) uint32
-	ctFontGetMatrix               func(uintptr) affine
-	ctParagraphStyleCreate        func(settings unsafe.Pointer, n uintptr) uintptr
-	ctFramesetterCreate           func(str uintptr) uintptr
-	ctFramesetterSuggestSize      func(fs uintptr, loc, length int, attrs uintptr, width, height float64, fit uintptr) CGSize
-	ctFramesetterCreateFrame      func(fs uintptr, loc, length int, path, attrs uintptr) uintptr
-	ctFrameGetLines               func(frame uintptr) uintptr
-	ctFrameGetLineOrigins         func(frame uintptr, loc, length int, origins *CGPoint)
-	ctFrameDraw                   func(frame, ctx uintptr)
-	ctLineGetTypographicBounds    func(line uintptr, ascent, descent, leading *float64) float64
-	ctLineGetStringRange          func(line uintptr) cfRange
-	ctLineCreateWithAttrString    func(str uintptr) uintptr
-	ctLineCreateTruncatedLine     func(line uintptr, width float64, kind uint32, token uintptr) uintptr
-	ctLineDraw                    func(line, ctx uintptr)
-	ctLinePenOffsetForFlush       func(line uintptr, flush, width float64) float64
-	ctLineTrailingWhitespace      func(line uintptr) float64
-	ctLineIndexForPosition        func(line uintptr, p CGPoint) int
-	ctLineOffsetForIndex          func(line uintptr, i int, secondary *float64) float64
-	cfAttributedStringMutable     func(alloc uintptr, max int, str uintptr) uintptr
-	cfAttributedStringSetAttrs    func(str uintptr, loc, length int, attrs uintptr, clear bool)
-	ctLineGetGlyphRuns            func(line uintptr) uintptr
-	ctRunGetGlyphCount            func(run uintptr) int
-	ctRunGetStringRange           func(run uintptr) cfRange
-	ctRunGetStringIndices         func(run uintptr, r cfRange, buffer *int)
-	ctRunGetPositions             func(run uintptr, r cfRange, buffer *CGPoint)
-	ctRunGetGlyphs                func(run uintptr, r cfRange, buffer *uint16)
-	ctFontCreatePathForGlyph      func(font uintptr, glyph uint16, m *affine) uintptr
-	ctRunGetAdvances              func(run uintptr, r cfRange, buffer *CGSize)
-	ctRunGetStatus                func(run uintptr) uint32
-	ctRunGetAttributes            func(run uintptr) uintptr
-	ctRunGetTypographicBounds     func(run uintptr, loc, length int, ascent, descent, leading *float64) float64
-	ctRunDraw                     func(run, ctx uintptr, loc, length int)
-	cfDictionaryCreateMutableCopy func(alloc uintptr, cap int, dict uintptr) uintptr
-	cfDictionarySet               func(dict, key, val uintptr)
-	ctFontGetCapHeight            func(uintptr) float64
-	cgContextSetShadowWithColor   func(ctx uintptr, offset CGSize, blur float64, color uintptr)
-	cgContextClipToRect           func(ctx uintptr, r CGRect)
-
 	attrFont, attrColor, attrKern, attrBaseline, attrParagraph uintptr
 	attrTraits, attrWeight, attrSymbolic                       uintptr
 	attrFeatureSettings, attrFeatureTag, attrFeatureValue      uintptr
@@ -91,19 +28,13 @@ var (
 	attrHidden, attrTruncToken, hiddenAttrVal                  uintptr
 	attrAntialiased                                            uintptr
 	syntheticObliqueData                                       uintptr
-
-	ctFontDescriptorCreateWithAttrs func(attrs uintptr) uintptr
-	ctFontDescriptorCopyAttr        func(desc, attr uintptr) uintptr
-	ctFontCreateCopyWithAttrs       func(font uintptr, size float64, matrix *affine, desc uintptr) uintptr
 )
 
 // The unbounded typesetter option and the CoreText calls that use it are
 // optional at load time so long text falls back to the default framesetter if
 // a symbol or constant is unavailable.
 var (
-	ctFramesetterCreateWithTypesetter func(uintptr) uintptr
-	ctTypesetterCreateWithOptions     func(uintptr, uintptr) uintptr
-	unboundedTypesetterOptions        uintptr
+	unboundedTypesetterOptions uintptr
 )
 
 // A CFRange or CGSize argument above is declared as its two fields: both
@@ -113,70 +44,9 @@ var (
 
 func loadText(cf, cg uintptr) {
 	ct := load("/System/Library/Frameworks/CoreText.framework/CoreText")
-	reg := purego.RegisterLibFunc
-	registerSyscall(&cfAttributedStringCreate, cf, "CFAttributedStringCreate")
-	registerSyscall(&cfAttributedStringLength, cf, "CFAttributedStringGetLength")
-	reg(&cfAttributedStringSubstr, cf, "CFAttributedStringCreateWithSubstring")
-	reg(&cfAttributedStringAttrsAt, cf, "CFAttributedStringGetAttributes")
-	registerSyscall(&cfArrayGetCount, cf, "CFArrayGetCount")
-	registerSyscall(&cfArrayGetValueAtIndex, cf, "CFArrayGetValueAtIndex")
-	reg(&cgPathCreateWithRect, cg, "CGPathCreateWithRect")
-	registerSyscall(&cgPathRelease, cg, "CGPathRelease")
-	registerSyscall(&cgContextSaveGState, cg, "CGContextSaveGState")
-	registerSyscall(&cgContextRestoreGState, cg, "CGContextRestoreGState")
-	reg(&cgContextTranslateCTM, cg, "CGContextTranslateCTM")
-	reg(&cgContextScaleCTM, cg, "CGContextScaleCTM")
-	reg(&cgContextSetTextPosition, cg, "CGContextSetTextPosition")
-	reg(&cgContextSetShouldSmoothFonts, cg, "CGContextSetShouldSmoothFonts")
-	reg(&ctFontCreateUIFont, ct, "CTFontCreateUIFontForLanguage")
-	reg(&ctFontCreateWithName, ct, "CTFontCreateWithName")
-	reg(&ctFontCopyFontDescriptor, ct, "CTFontCopyFontDescriptor")
-	reg(&ctFontCopyFamilyName, ct, "CTFontCopyFamilyName")
-	reg(&ctFontCopyPostScriptName, ct, "CTFontCopyPostScriptName")
-	reg(&ctFontDescriptorCopyAttrs, ct, "CTFontDescriptorCreateCopyWithAttributes")
-	reg(&ctFontCreateWithDescriptor, ct, "CTFontCreateWithFontDescriptor")
-	reg(&ctFontGetAscent, ct, "CTFontGetAscent")
-	reg(&ctFontGetDescent, ct, "CTFontGetDescent")
-	reg(&ctFontGetLeading, ct, "CTFontGetLeading")
-	reg(&ctFontGetSymbolicTraits, ct, "CTFontGetSymbolicTraits")
-	reg(&ctFontGetMatrix, ct, "CTFontGetMatrix")
-	reg(&ctParagraphStyleCreate, ct, "CTParagraphStyleCreate")
-	registerSyscall(&ctFramesetterCreate, ct, "CTFramesetterCreateWithAttributedString")
-	registerOptionalSyscall(&ctFramesetterCreateWithTypesetter, ct, "CTFramesetterCreateWithTypesetter")
-	registerOptionalSyscall(&ctTypesetterCreateWithOptions, ct, "CTTypesetterCreateWithAttributedStringAndOptions")
-	reg(&ctFramesetterSuggestSize, ct, "CTFramesetterSuggestFrameSizeWithConstraints")
-	reg(&ctFramesetterCreateFrame, ct, "CTFramesetterCreateFrame")
-	registerSyscall(&ctFrameGetLines, ct, "CTFrameGetLines")
-	reg(&ctFrameGetLineOrigins, ct, "CTFrameGetLineOrigins")
-	registerSyscall(&ctFrameDraw, ct, "CTFrameDraw")
-	reg(&ctLineGetTypographicBounds, ct, "CTLineGetTypographicBounds")
-	reg(&ctLineGetStringRange, ct, "CTLineGetStringRange")
-	registerSyscall(&ctLineCreateWithAttrString, ct, "CTLineCreateWithAttributedString")
-	reg(&ctLineCreateTruncatedLine, ct, "CTLineCreateTruncatedLine")
-	registerSyscall(&ctLineDraw, ct, "CTLineDraw")
-	reg(&ctLinePenOffsetForFlush, ct, "CTLineGetPenOffsetForFlush")
-	reg(&ctLineTrailingWhitespace, ct, "CTLineGetTrailingWhitespaceWidth")
-	reg(&ctLineIndexForPosition, ct, "CTLineGetStringIndexForPosition")
-	reg(&ctLineOffsetForIndex, ct, "CTLineGetOffsetForStringIndex")
-	reg(&cfAttributedStringMutable, cf, "CFAttributedStringCreateMutableCopy")
-	reg(&cfAttributedStringSetAttrs, cf, "CFAttributedStringSetAttributes")
-	registerSyscall(&ctLineGetGlyphRuns, ct, "CTLineGetGlyphRuns")
-	registerSyscall(&ctRunGetGlyphCount, ct, "CTRunGetGlyphCount")
-	reg(&ctRunGetStringRange, ct, "CTRunGetStringRange")
-	reg(&ctRunGetStringIndices, ct, "CTRunGetStringIndices")
-	reg(&ctRunGetPositions, ct, "CTRunGetPositions")
-	reg(&ctRunGetGlyphs, ct, "CTRunGetGlyphs")
-	reg(&ctFontCreatePathForGlyph, ct, "CTFontCreatePathForGlyph")
-	reg(&ctRunGetAdvances, ct, "CTRunGetAdvances")
-	reg(&ctRunGetStatus, ct, "CTRunGetStatus")
-	registerSyscall(&ctRunGetAttributes, ct, "CTRunGetAttributes")
-	reg(&ctRunGetTypographicBounds, ct, "CTRunGetTypographicBounds")
-	reg(&ctRunDraw, ct, "CTRunDraw")
-	reg(&cfDictionaryCreateMutableCopy, cf, "CFDictionaryCreateMutableCopy")
-	reg(&cfDictionarySet, cf, "CFDictionarySetValue")
-	reg(&ctFontGetCapHeight, ct, "CTFontGetCapHeight")
-	reg(&cgContextSetShadowWithColor, cg, "CGContextSetShadowWithColor")
-	reg(&cgContextClipToRect, cg, "CGContextClipToRect")
+	ffi.LoadCoreFoundation()
+	ffi.LoadCoreGraphics()
+	ffi.LoadCoreText()
 	attrFont = constant(ct, "kCTFontAttributeName")
 	attrColor = constant(ct, "kCTForegroundColorAttributeName")
 	attrKern = constant(ct, "kCTKernAttributeName")
@@ -204,10 +74,7 @@ func loadText(cf, cg uintptr) {
 	if unboundedOption != 0 && trueValue != 0 {
 		unboundedTypesetterOptions = dictionary([]uintptr{unboundedOption}, []uintptr{trueValue})
 	}
-	syntheticObliqueData = cfDataCreate(0, (*byte)(unsafe.Pointer(&syntheticObliqueMatrix)), int(unsafe.Sizeof(syntheticObliqueMatrix)))
-	reg(&ctFontDescriptorCreateWithAttrs, ct, "CTFontDescriptorCreateWithAttributes")
-	reg(&ctFontDescriptorCopyAttr, ct, "CTFontDescriptorCopyAttribute")
-	reg(&ctFontCreateCopyWithAttrs, ct, "CTFontCreateCopyWithAttributes")
+	syntheticObliqueData = ffi.CFDataCreate(0, (*byte)(unsafe.Pointer(&syntheticObliqueMatrix)), int(unsafe.Sizeof(syntheticObliqueMatrix)))
 	loadInline(ct, cg)
 }
 
@@ -287,9 +154,9 @@ func fontStrut(f driver.Font) strutSpec {
 	WithPool(func() {
 		ref := Font(f)
 		s = strutSpec{
-			ascent:  ctFontGetAscent(ref),
-			descent: ctFontGetDescent(ref),
-			leading: ctFontGetLeading(ref),
+			ascent:  ffi.CTFontGetAscent(ref),
+			descent: ffi.CTFontGetDescent(ref),
+			leading: ffi.CTFontGetLeading(ref),
 		}
 		Release(ref)
 	})
@@ -368,8 +235,8 @@ func withVariationsAndFeatures(font uintptr, axes []driver.FontAxis, features []
 		owned = append(owned, list)
 	}
 	attrs := dictionary(keys, values)
-	desc := ctFontDescriptorCreateWithAttrs(attrs)
-	out := ctFontCreateCopyWithAttrs(font, 0, nil, desc)
+	desc := ffi.CTFontDescriptorCreateWithAttributes(attrs)
+	out := ffi.CTFontCreateCopyWithAttributes(font, 0, nil, desc)
 	for _, ref := range append(owned, attrs, desc, font) {
 		Release(ref)
 	}
@@ -396,13 +263,13 @@ func listedFont(f driver.Font) uintptr {
 	first := fonts[0]
 	descriptors := make([]uintptr, len(fonts)-1)
 	for i, font := range fonts[1:] {
-		descriptors[i] = ctFontCopyFontDescriptor(font)
+		descriptors[i] = ffi.CTFontCopyFontDescriptor(font)
 		Release(font)
 	}
 	list := cfArray(descriptors)
 	attrs := dictionary([]uintptr{attrCascadeList}, []uintptr{list})
-	desc := ctFontDescriptorCreateWithAttrs(attrs)
-	out := ctFontCreateCopyWithAttrs(first, 0, nil, desc)
+	desc := ffi.CTFontDescriptorCreateWithAttributes(attrs)
+	out := ffi.CTFontCreateCopyWithAttributes(first, 0, nil, desc)
 	for _, ref := range append(descriptors, list, attrs, desc, first) {
 		Release(ref)
 	}
@@ -417,28 +284,28 @@ func listedFont(f driver.Font) uintptr {
 // entries lacking a native italic face take syntheticObliqueMatrix on their
 // descriptor.
 func styledCascade(cascade, traits uintptr, synthesizeOblique bool, size driver.Points) uintptr {
-	descriptors := make([]uintptr, cfArrayGetCount(cascade))
+	descriptors := make([]uintptr, ffi.CFArrayGetCount(cascade))
 	for i := range descriptors {
-		old := cfArrayGetValueAtIndex(cascade, i)
-		family := ctFontDescriptorCopyAttr(old, attrFamilyName)
+		old := ffi.CFArrayGetValueAtIndex(cascade, i)
+		family := ffi.CTFontDescriptorCopyAttribute(old, attrFamilyName)
 		var attrs, d uintptr
 		if family == 0 || strings.HasPrefix(GoString(objc.ID(family)), ".") {
 			// The system's UI fonts take the traits onto their own descriptor, as buildFace does.
 			attrs = dictionary([]uintptr{attrTraits}, []uintptr{traits})
-			d = ctFontDescriptorCopyAttrs(old, attrs)
+			d = ffi.CTFontDescriptorCreateCopyWithAttributes(old, attrs)
 		} else {
 			attrs = dictionary([]uintptr{attrFamilyName, attrTraits}, []uintptr{family, traits})
-			d = ctFontDescriptorCreateWithAttrs(attrs)
+			d = ffi.CTFontDescriptorCreateWithAttributes(attrs)
 		}
 		Release(attrs)
 		Release(family)
 		if synthesizeOblique && d != 0 {
-			probe := ctFontCreateWithDescriptor(d, float64(size), 0)
-			needsOblique := probe != 0 && (ctFontGetSymbolicTraits(probe)&ctFontItalicTrait) == 0
+			probe := ffi.CTFontCreateWithFontDescriptor(d, float64(size), 0)
+			needsOblique := probe != 0 && (ffi.CTFontGetSymbolicTraits(probe)&ctFontItalicTrait) == 0
 			Release(probe)
 			if needsOblique {
 				matAttrs := dictionary([]uintptr{attrMatrix}, []uintptr{syntheticObliqueData})
-				slanted := ctFontDescriptorCopyAttrs(d, matAttrs)
+				slanted := ffi.CTFontDescriptorCreateCopyWithAttributes(d, matAttrs)
 				Release(matAttrs)
 				Release(d)
 				d = slanted
@@ -467,12 +334,12 @@ func familyFont(family driver.Family, size driver.Points, language string) uintp
 	}
 	name := CFString(family.Name)
 	defer Release(name)
-	font := ctFontCreateWithName(name, float64(size), 0)
+	font := ffi.CTFontCreateWithName(name, float64(size), 0)
 	if font == 0 {
 		return 0
 	}
-	have := ctFontCopyFamilyName(font)
-	full := ctFontCopyPostScriptName(font)
+	have := ffi.CTFontCopyFamilyName(font)
+	full := ffi.CTFontCopyPostScriptName(font)
 	defer Release(have)
 	defer Release(full)
 	if GoString(objc.ID(have)) != family.Name && GoString(objc.ID(full)) != family.Name {
@@ -488,7 +355,7 @@ func uiFont(kind uint32, size driver.Points, language string) uintptr {
 		lang = CFString(language)
 		defer Release(lang)
 	}
-	return ctFontCreateUIFont(kind, float64(size), lang)
+	return ffi.CTFontCreateUIFontForLanguage(kind, float64(size), lang)
 }
 
 // buildFace returns a new CTFont of f's family, size, weight and slant.
@@ -515,24 +382,24 @@ func buildFace(f driver.Font) uintptr {
 	sym := int32Number(symbolic)
 	width := float64Number(0)
 	traits := dictionary([]uintptr{attrWeight, attrSymbolic, attrWidth}, []uintptr{weight, sym, width})
-	desc := ctFontCopyFontDescriptor(base)
-	family := ctFontCopyFamilyName(base)
+	desc := ffi.CTFontCopyFontDescriptor(base)
+	family := ffi.CTFontCopyFamilyName(base)
 	var primaryDesc, primaryAttrs uintptr
 	if strings.HasPrefix(GoString(objc.ID(family)), ".") {
 		// The system's UI fonts take the traits onto their own descriptor.
 		primaryAttrs = dictionary([]uintptr{attrTraits}, []uintptr{traits})
-		primaryDesc = ctFontDescriptorCopyAttrs(desc, primaryAttrs)
+		primaryDesc = ffi.CTFontDescriptorCreateCopyWithAttributes(desc, primaryAttrs)
 	} else {
 		// A named face's descriptor keeps its face over the traits, so the
 		// face is matched in its family.
 		primaryAttrs = dictionary([]uintptr{attrFamilyName, attrTraits}, []uintptr{family, traits})
-		primaryDesc = ctFontDescriptorCreateWithAttrs(primaryAttrs)
+		primaryDesc = ffi.CTFontDescriptorCreateWithAttributes(primaryAttrs)
 	}
-	font := ctFontCreateWithDescriptor(primaryDesc, float64(f.Size), 0)
-	primarySlanted := font != 0 && f.Italic && (ctFontGetSymbolicTraits(font)&ctFontItalicTrait) == 0
+	font := ffi.CTFontCreateWithFontDescriptor(primaryDesc, float64(f.Size), 0)
+	primarySlanted := font != 0 && f.Italic && (ffi.CTFontGetSymbolicTraits(font)&ctFontItalicTrait) == 0
 	// A list's later families take the weight and slant too.
 	var cascade, cascadeAttrs, cascadeDesc uintptr
-	if list := ctFontDescriptorCopyAttr(desc, attrCascadeList); list != 0 {
+	if list := ffi.CTFontDescriptorCopyAttribute(desc, attrCascadeList); list != 0 {
 		cascadeTraits := traits
 		var uprightSym, uprightTraits uintptr
 		if primarySlanted {
@@ -549,14 +416,14 @@ func buildFace(f driver.Font) uintptr {
 		Release(uprightTraits)
 		Release(uprightSym)
 		cascadeAttrs = dictionary([]uintptr{attrCascadeList}, []uintptr{cascade})
-		cascadeDesc = ctFontDescriptorCreateWithAttrs(cascadeAttrs)
+		cascadeDesc = ffi.CTFontDescriptorCreateWithAttributes(cascadeAttrs)
 	}
 	if font != 0 && (primarySlanted || cascadeDesc != 0) {
 		var matrix *affine
 		if primarySlanted {
 			matrix = &syntheticObliqueMatrix
 		}
-		styled := ctFontCreateCopyWithAttrs(font, 0, matrix, cascadeDesc)
+		styled := ffi.CTFontCreateCopyWithAttributes(font, 0, matrix, cascadeDesc)
 		Release(font)
 		font = styled
 	}
@@ -797,7 +664,7 @@ func buildAttributes(k attrsKey, st driver.TextStyle) uintptr {
 				settings = append(settings, paragraphSetting{spec: specMaxLineHeight, size: 8, value: unsafe.Pointer(&lineHeight)})
 			}
 		}
-		para := ctParagraphStyleCreate(unsafe.Pointer(&settings[0]), uintptr(len(settings)))
+		para := ffi.CTParagraphStyleCreate(unsafe.Pointer(&settings[0]), uintptr(len(settings)))
 		keys, values, owned = append(keys, attrParagraph), append(values, para), append(owned, para)
 	}
 	if k.hidden {
@@ -874,13 +741,13 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 	noLang := emojiOnly || !needsLanguageAttr(laid, t.Style.Font.Language)
 	attrs := attributes(attrsKey{st: driver.TextStyleKeyOf(t.Style), withAttachments: canGrow(t), paragraph: true, noLanguage: noLang, noFontLanguage: emojiOnly}, t.Style)
 	str := CFString(laid)
-	out := cfAttributedStringCreate(0, str, attrs)
+	out := ffi.CFAttributedStringCreate(0, str, attrs)
 	Release(str)
 	Release(attrs)
 	if len(t.Spans) == 0 && len(t.Attachments) == 0 {
 		return out
 	}
-	m := cfAttributedStringMutable(0, 0, out)
+	m := ffi.CFAttributedStringCreateMutableCopy(0, 0, out)
 	Release(out)
 	for _, sp := range t.Spans {
 		start, end := min(max(sp.Start, 0), len(t.Text)), min(max(sp.End, 0), len(t.Text))
@@ -891,7 +758,7 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 		spEmoji := sp.Style.Font.Family == "" && driver.IsEmojiOnly(sub)
 		a := attributes(attrsKey{st: driver.TextStyleKeyOf(sp.Style), hidden: sp.Hidden, noLanguage: spEmoji || !needsLanguageAttr(sub, sp.Style.Font.Language), noFontLanguage: spEmoji}, sp.Style)
 		r := cfRange{Location: toUTF16[start], Length: toUTF16[end] - toUTF16[start]}
-		cfAttributedStringSetAttrs(m, r.Location, r.Length, a, false)
+		ffi.CFAttributedStringSetAttributes(m, r.Location, r.Length, a, false)
 		Release(a)
 	}
 	// An attachment's placeholder is a run of its size that draws nothing.
@@ -905,7 +772,7 @@ func attributed(t *driver.AttributedText, laid string, toUTF16 []int, fonts []dr
 		st.Color = 0
 		a := runAttributes(st, []uintptr{attrRunDelegate}, []uintptr{d}, true, false)
 		r := cfRange{Location: toUTF16[at.Offset], Length: toUTF16[at.Offset+len(string(driver.AttachmentRune))] - toUTF16[at.Offset]}
-		cfAttributedStringSetAttrs(m, r.Location, r.Length, a, false)
+		ffi.CFAttributedStringSetAttributes(m, r.Location, r.Length, a, false)
 		Release(a)
 		Release(d)
 	}
@@ -958,7 +825,7 @@ func (TextEngine) Prepare(t *driver.AttributedText) driver.PreparedText {
 			decos = decorations(t, toUTF16)
 		}
 		str := attributed(t, laid, toUTF16, fonts)
-		utf16Len := cfAttributedStringLength(str)
+		utf16Len := ffi.CFAttributedStringGetLength(str)
 		strut := fontStrut(t.Style.Font)
 		if t.Style.LineHeight > 0 {
 			strut.minLineHeight = float64(t.Style.LineHeight)
@@ -1084,8 +951,8 @@ const coreTextUnboundedThreshold = 10240
 // code units uses the unbounded typesetter path and that path is available.
 func framesetterTakesUnbounded(utf16Len int) bool {
 	return utf16Len > coreTextUnboundedThreshold &&
-		ctFramesetterCreateWithTypesetter != nil &&
-		ctTypesetterCreateWithOptions != nil &&
+		ffi.HasCTFramesetterCreateWithTypesetter() &&
+		ffi.HasCTTypesetterCreateWithAttributedStringAndOptions() &&
 		unboundedTypesetterOptions != 0
 }
 
@@ -1096,16 +963,16 @@ func framesetterTakesUnbounded(utf16Len int) bool {
 // measure and draw with the same configuration.
 func createFramesetter(str uintptr, utf16Len int) uintptr {
 	if !framesetterTakesUnbounded(utf16Len) {
-		return ctFramesetterCreate(str)
+		return ffi.CTFramesetterCreateWithAttributedString(str)
 	}
-	ts := ctTypesetterCreateWithOptions(str, unboundedTypesetterOptions)
+	ts := ffi.CTTypesetterCreateWithAttributedStringAndOptions(str, unboundedTypesetterOptions)
 	if ts == 0 {
-		return ctFramesetterCreate(str)
+		return ffi.CTFramesetterCreateWithAttributedString(str)
 	}
-	fs := ctFramesetterCreateWithTypesetter(ts)
+	fs := ffi.CTFramesetterCreateWithTypesetter(ts)
 	ffi.Release(ts)
 	if fs == 0 {
-		return ctFramesetterCreate(str)
+		return ffi.CTFramesetterCreateWithAttributedString(str)
 	}
 	return fs
 }
@@ -1156,11 +1023,11 @@ func (p *prepared) fitsOneLine(width float64) bool {
 	}
 	if p.line == 0 {
 		var leading float64
-		p.line = ctLineCreateWithAttrString(p.str)
+		p.line = ffi.CTLineCreateWithAttributedString(p.str)
 		// As a frame measures it, without its trailing spaces.
-		w := ctLineGetTypographicBounds(p.line, &p.ascent, &p.descent, &leading)
+		w := ffi.CTLineGetTypographicBounds(p.line, &p.ascent, &p.descent, &leading)
 		if hasTrailingSpace(p.text) {
-			w -= ctLineTrailingWhitespace(p.line)
+			w -= ffi.CTLineGetTrailingWhitespaceWidth(p.line)
 		}
 		p.lineWidth = w
 		// A frame leaves a font's typographic leading out of its last line, or some of it, where the line's bounds add all of it: Hiragino Sans GB at 12 points is 19 points tall as a line and 13 in a frame. A text in such a font stays on the framesetter, for measuring and drawing alike.
@@ -1245,10 +1112,10 @@ func (p *prepared) measure(maxWidth driver.Points) driver.Size {
 	}
 	frame := p.frame(CGSize{Width: frameW, Height: tall})
 	defer Release(frame)
-	lines := ctFrameGetLines(frame)
-	n := cfArrayGetCount(lines)
+	lines := ffi.CTFrameGetLines(frame)
+	n := ffi.CFArrayGetCount(lines)
 	if n == 0 {
-		size := ctFramesetterSuggestSize(p.framesetter(), 0, 0, 0, w, unbounded, 0)
+		size := ffi.CTFramesetterSuggestFrameSizeWithConstraints(p.framesetter(), 0, 0, 0, w, unbounded, 0)
 		return driver.Size{Width: driver.Points(size.Width), Height: driver.Points(size.Height)}
 	}
 	if p.maxLines > 0 && n > p.maxLines {
@@ -1267,9 +1134,9 @@ func (p *prepared) indented(lines uintptr, n int, width float64) float64 {
 		return width
 	}
 	for i := range n {
-		line := cfArrayGetValueAtIndex(lines, i)
-		if p.startsParagraph(ctLineGetStringRange(line).Location) {
-			lw := ctLineGetTypographicBounds(line, nil, nil, nil) - ctLineTrailingWhitespace(line)
+		line := ffi.CFArrayGetValueAtIndex(lines, i)
+		if p.startsParagraph(ffi.CTLineGetStringRange(line).Location) {
+			lw := ffi.CTLineGetTypographicBounds(line, nil, nil, nil) - ffi.CTLineGetTrailingWhitespaceWidth(line)
 			width = max(width, lw+float64(p.style.Indent))
 		}
 	}
@@ -1292,11 +1159,11 @@ func framedHeight(h float64) float64 { return math.Ceil(h - 1e-3) }
 
 // limitedSize keeps the height of the first maxLines wrapped lines.
 func (p *prepared) limitedSize(frame, lines uintptr, maxWidth driver.Points) driver.Size {
-	last := cfArrayGetValueAtIndex(lines, p.maxLines-1)
+	last := ffi.CFArrayGetValueAtIndex(lines, p.maxLines-1)
 	_, _, _, height, _ := stackFrameLines(frame, lines, p.maxLines, tall, p.strut)
 	h := driver.Points(height)
 	if !maxWidth.IsAuto() && p.ellipsize != driver.EllipsizeClip {
-		r := ctLineGetStringRange(last)
+		r := ffi.CTLineGetStringRange(last)
 		p.ensureOffsets()
 		// A forced break alone does not make the text wider.
 		if c, _ := utf8.DecodeLastRuneInString(p.text[:p.toUTF8[r.Location+r.Length]]); !driver.MandatoryBreak(c) {
@@ -1306,7 +1173,7 @@ func (p *prepared) limitedSize(frame, lines uintptr, maxWidth driver.Points) dri
 	}
 	var w float64
 	for i := range p.maxLines {
-		w = max(w, ctLineGetTypographicBounds(cfArrayGetValueAtIndex(lines, i), nil, nil, nil))
+		w = max(w, ffi.CTLineGetTypographicBounds(ffi.CFArrayGetValueAtIndex(lines, i), nil, nil, nil))
 	}
 	w = p.indented(lines, p.maxLines, w)
 	return driver.Size{Width: driver.Points(w), Height: h}
@@ -1314,8 +1181,8 @@ func (p *prepared) limitedSize(frame, lines uintptr, maxWidth driver.Points) dri
 
 func (p *prepared) frame(size CGSize) uintptr {
 	path := rectPath(size)
-	defer cgPathRelease(path)
-	return ctFramesetterCreateFrame(p.framesetter(), 0, 0, path, 0)
+	defer ffi.CGPathRelease(path)
+	return ffi.CTFramesetterCreateFrame(p.framesetter(), 0, 0, path, 0)
 }
 
 // pathCacheLimit bounds the cache. Text boxes come in few sizes: a table's
@@ -1333,7 +1200,7 @@ func rectPath(size CGSize) uintptr {
 	if path := pathCache.get(size); path != 0 {
 		return path
 	}
-	return pathCache.put(size, cgPathCreateWithRect(Rect(0, 0, size.Width, size.Height), 0))
+	return pathCache.put(size, ffi.CGPathCreateWithRect(Rect(0, 0, size.Width, size.Height), 0))
 }
 
 // Layout implements core.PreparedText: the CTFrame the main thread draws.
@@ -1366,7 +1233,7 @@ func (p *prepared) layout(size driver.Size) *Layout {
 				penX = p.flush * (width - p.lineWidth)
 			}
 		} else {
-			penX = ctLinePenOffsetForFlush(p.line, p.flush, width)
+			penX = ffi.CTLineGetPenOffsetForFlush(p.line, p.flush, width)
 		}
 		l.origin0[0] = CGPoint{X: penX, Y: math.Round(p.ascent)}
 		l.metric0[0] = lineMetrics{ascent: p.ascent, descent: p.descent}
@@ -1388,16 +1255,16 @@ func (p *prepared) layout(size driver.Size) *Layout {
 	}
 	all := p.frame(CGSize{Width: box.Width, Height: tall})
 	defer Release(all)
-	lines := ctFrameGetLines(all)
-	if cfArrayGetCount(lines) <= p.maxLines {
+	lines := ffi.CTFrameGetLines(all)
+	if ffi.CFArrayGetCount(lines) <= p.maxLines {
 		l.frame = p.frame(box)
 		l.prepareFrame()
 		return l
 	}
 	// The last line shown takes the rest of the text, truncated.
-	r := ctLineGetStringRange(cfArrayGetValueAtIndex(lines, p.maxLines-1))
-	rest := cfAttributedStringSubstr(0, p.str, r.Location, cfAttributedStringLength(p.str)-r.Location)
-	line := ctLineCreateWithAttrString(rest)
+	r := ffi.CTLineGetStringRange(ffi.CFArrayGetValueAtIndex(lines, p.maxLines-1))
+	rest := ffi.CFAttributedStringCreateWithSubstring(0, p.str, r.Location, ffi.CFAttributedStringGetLength(p.str)-r.Location)
+	line := ffi.CTLineCreateWithAttributedString(rest)
 	// A line takes no paragraph indent, so one that starts a paragraph
 	// is cut that much shorter and moved in by it.
 	lead := 0.0
@@ -1416,7 +1283,7 @@ func (p *prepared) layout(size driver.Size) *Layout {
 			kind = truncateMiddle
 		}
 		token := ellipsisToken(rest, p.style)
-		l.truncated = ctLineCreateTruncatedLine(line, max(float64(size.Width)-lead, 0), kind, token)
+		l.truncated = ffi.CTLineCreateTruncatedLine(line, max(float64(size.Width)-lead, 0), kind, token)
 		l.ellipsized = l.truncated != 0
 		Release(token)
 		Release(line)
@@ -1425,7 +1292,7 @@ func (p *prepared) layout(size driver.Size) *Layout {
 	l.shown, l.restStart = p.maxLines, r.Location
 	l.origins, l.metrics, _, _, _ = stackFrameLines(all, lines, p.maxLines, tall, p.strut)
 	if l.truncated != 0 && p.ellipsize != driver.EllipsizeClip {
-		x := ctLinePenOffsetForFlush(l.truncated, p.flush, max(float64(size.Width)-lead, 0))
+		x := ffi.CTLineGetPenOffsetForFlush(l.truncated, p.flush, max(float64(size.Width)-lead, 0))
 		if !p.style.RTL {
 			x += lead
 		}
@@ -1433,7 +1300,7 @@ func (p *prepared) layout(size driver.Size) *Layout {
 	}
 	l.lines = make([]uintptr, p.maxLines-1)
 	for i := range l.lines {
-		l.lines[i] = ffi.Retain(cfArrayGetValueAtIndex(lines, i))
+		l.lines[i] = ffi.Retain(ffi.CFArrayGetValueAtIndex(lines, i))
 	}
 	if l.truncated == 0 {
 		l.shown = len(l.lines)
@@ -1452,18 +1319,18 @@ const (
 func ellipsisToken(str uintptr, base driver.TextStyle) uintptr {
 	text := CFString("…")
 	defer Release(text)
-	attrs := cfAttributedStringAttrsAt(str, 0, nil)
-	if cfDictionaryGetValue(attrs, attrHidden) != 0 {
+	attrs := ffi.CFAttributedStringGetAttributes(str, 0, nil)
+	if ffi.CFDictionaryGetValue(attrs, attrHidden) != 0 {
 		a := attributes(attrsKey{st: driver.TextStyleKeyOf(base)}, base)
 		defer Release(a)
 		attrs = a
 	}
-	tagged := cfDictionaryCreateMutableCopy(0, 0, attrs)
+	tagged := ffi.CFDictionaryCreateMutableCopy(0, 0, attrs)
 	defer Release(tagged)
-	cfDictionarySet(tagged, attrTruncToken, hiddenAttrVal)
-	ellipsis := cfAttributedStringCreate(0, text, tagged)
+	ffi.CFDictionarySetValue(tagged, attrTruncToken, hiddenAttrVal)
+	ellipsis := ffi.CFAttributedStringCreate(0, text, tagged)
 	defer Release(ellipsis)
-	return ctLineCreateWithAttrString(ellipsis)
+	return ffi.CTLineCreateWithAttributedString(ellipsis)
 }
 
 func (p *prepared) Release() {
@@ -1532,8 +1399,8 @@ func (l *Layout) laid() uintptr {
 				fs := createFramesetter(l.str, l.utf16Len)
 				defer Release(fs)
 				path := rectPath(l.box)
-				defer cgPathRelease(path)
-				l.frame = ctFramesetterCreateFrame(fs, 0, 0, path, 0)
+				defer ffi.CGPathRelease(path)
+				l.frame = ffi.CTFramesetterCreateFrame(fs, 0, 0, path, 0)
 				l.prepareFrame()
 			})
 		})
@@ -1546,8 +1413,8 @@ func (l *Layout) prepareFrame() {
 	if l.frame == 0 {
 		return
 	}
-	arr := ctFrameGetLines(l.frame)
-	n := cfArrayGetCount(arr)
+	arr := ffi.CTFrameGetLines(l.frame)
+	n := ffi.CFArrayGetCount(arr)
 	if n == 0 {
 		return
 	}
@@ -1586,20 +1453,20 @@ func (l *Layout) caretLines() driver.CaretLayout {
 		units := l.utf16Units()
 		out = make(driver.CaretLayout, 0, len(lines))
 		for i, line := range lines {
-			width := ctLineGetTypographicBounds(line, nil, nil, nil)
+			width := ffi.CTLineGetTypographicBounds(line, nil, nil, nil)
 			if line == l.truncated && l.clip > 0 {
 				width = min(width, l.clip)
 			}
 			m := metrics[i]
-			r := ctLineGetStringRange(line)
+			r := ffi.CTLineGetStringRange(line)
 			from, to := r.Location+bases[i], r.Location+r.Length+bases[i]
 			origin := baselines[i]
 			cl := driver.CaretLine{Start: from, End: min(to, units),
 				Box: driver.Bounds{Origin: driver.Point{X: driver.Points(origin.X), Y: driver.Points(origin.Y - m.ascent)},
 					Size: driver.Size{Width: driver.Points(width), Height: driver.Points(m.ascent + m.descent + m.leading)}}}
-			runs := ctLineGetGlyphRuns(line)
-			for k := range cfArrayGetCount(runs) {
-				cl.Clusters = runClusters(cfArrayGetValueAtIndex(runs, k), r, bases[i], origin.X, cl.Clusters)
+			runs := ffi.CTLineGetGlyphRuns(line)
+			for k := range ffi.CFArrayGetCount(runs) {
+				cl.Clusters = runClusters(ffi.CFArrayGetValueAtIndex(runs, k), r, bases[i], origin.X, cl.Clusters)
 			}
 			// Logical order, each run's last character reaching to the next
 			// run's first, without the line's break.
@@ -1629,18 +1496,18 @@ func (l *Layout) caretLines() driver.CaretLayout {
 // the first character each shows, every group reaching to the next
 // character a glyph of the run shows, the last to the line's end.
 func runClusters(run uintptr, line cfRange, base int, x float64, out []driver.CaretCluster) []driver.CaretCluster {
-	n := ctRunGetGlyphCount(run)
+	n := ffi.CTRunGetGlyphCount(run)
 	if n == 0 {
 		return out
 	}
 	indices := make([]int, n)
 	positions := make([]CGPoint, n)
 	advances := make([]CGSize, n)
-	ctRunGetStringIndices(run, cfRange{}, &indices[0])
-	ctRunGetPositions(run, cfRange{}, &positions[0])
-	ctRunGetAdvances(run, cfRange{}, &advances[0])
+	ffi.CTRunGetStringIndices(run, cfRange{}, &indices[0])
+	ffi.CTRunGetPositions(run, cfRange{}, &positions[0])
+	ffi.CTRunGetAdvances(run, cfRange{}, &advances[0])
 	const rightToLeft = 1 // kCTRunStatusRightToLeft
-	rtl := ctRunGetStatus(run)&rightToLeft != 0
+	rtl := ffi.CTRunGetStatus(run)&rightToLeft != 0
 	starts := slices.Clone(indices)
 	slices.Sort(starts)
 	starts = slices.Compact(starts)
@@ -1691,14 +1558,14 @@ func (l *Layout) Release() {
 // placedMetrics returns l's lines, their strut-adjusted baselines from the box's top, the UTF-16 offset each line's string range starts from (0, or the rest's start for the truncated last line), and each line's effective vertical metrics.
 func (l *Layout) placedMetrics() (lines []uintptr, baselines []CGPoint, bases []int, metrics []lineMetrics) {
 	if frame := l.laid(); frame != 0 {
-		arr := ctFrameGetLines(frame)
-		n := cfArrayGetCount(arr)
+		arr := ffi.CTFrameGetLines(frame)
+		n := ffi.CFArrayGetCount(arr)
 		if n == 0 {
 			return nil, nil, nil, nil
 		}
 		lines = make([]uintptr, n)
 		for i := range n {
-			lines[i] = cfArrayGetValueAtIndex(arr, i)
+			lines[i] = ffi.CFArrayGetValueAtIndex(arr, i)
 		}
 		return lines, l.frameOrigins, make([]int, n), l.frameMetrics
 	}
@@ -1731,12 +1598,12 @@ func (l *Layout) TextLines() []driver.TextLine {
 		lines, baselines, bases, metrics := l.placedMetrics()
 		out = make([]driver.TextLine, 0, len(lines))
 		for i, line := range lines {
-			width := ctLineGetTypographicBounds(line, nil, nil, nil)
+			width := ffi.CTLineGetTypographicBounds(line, nil, nil, nil)
 			if line == l.truncated && l.clip > 0 {
 				width = min(width, l.clip)
 			}
 			m := metrics[i]
-			r := ctLineGetStringRange(line)
+			r := ffi.CTLineGetStringRange(line)
 			start, end := r.Location+bases[i], r.Location+r.Length+bases[i]
 			if line == l.truncated {
 				end = l.utf16Units() // the rest, which the line stands for
@@ -1747,9 +1614,9 @@ func (l *Layout) TextLines() []driver.TextLine {
 			if n := l.utf16Units(); n >= 0 {
 				tl.Start, tl.End = l.byteAt(min(max(start, 0), n)), l.byteAt(min(max(end, 0), n))
 			}
-			if runs := ctLineGetGlyphRuns(line); cfArrayGetCount(runs) > 0 {
-				if font := cfDictionaryGetValue(ctRunGetAttributes(cfArrayGetValueAtIndex(runs, 0)), attrFont); font != 0 {
-					tl.CapHeight, tl.XHeight = driver.Points(ctFontGetCapHeight(font)), driver.Points(ctFontGetXHeight(font))
+			if runs := ffi.CTLineGetGlyphRuns(line); ffi.CFArrayGetCount(runs) > 0 {
+				if font := ffi.CFDictionaryGetValue(ffi.CTRunGetAttributes(ffi.CFArrayGetValueAtIndex(runs, 0)), attrFont); font != 0 {
+					tl.CapHeight, tl.XHeight = driver.Points(ffi.CTFontGetCapHeight(font)), driver.Points(ffi.CTFontGetXHeight(font))
 				}
 			}
 			out = append(out, tl)
@@ -1769,7 +1636,7 @@ func (l *Layout) IndexAt(p CGPoint, box CGRect) int {
 		x, y := p.X-box.Origin.X, p.Y-box.Origin.Y // from the box's top left
 		lines, baselines, bases, metrics := l.placedMetrics()
 		for i, line := range lines {
-			width := ctLineGetTypographicBounds(line, nil, nil, nil)
+			width := ffi.CTLineGetTypographicBounds(line, nil, nil, nil)
 			m := metrics[i]
 			o := baselines[i]
 			if y < o.Y-m.ascent-m.leading/2 || y > o.Y+m.descent+m.leading/2 {
@@ -1779,10 +1646,10 @@ func (l *Layout) IndexAt(p CGPoint, box CGRect) int {
 			if lx < 0 || lx > width {
 				return
 			}
-			r := ctLineGetStringRange(line)
-			idx := ctLineIndexForPosition(line, CGPoint{X: lx})
+			r := ffi.CTLineGetStringRange(line)
+			idx := ffi.CTLineGetStringIndexForPosition(line, CGPoint{X: lx})
 			// The index is the caret's: step back when it is past the point.
-			if idx > r.Location && ctLineOffsetForIndex(line, idx, nil) > lx {
+			if idx > r.Location && ffi.CTLineGetOffsetForStringIndex(line, idx, nil) > lx {
 				idx--
 			}
 			idx = min(max(idx, r.Location), r.Location+r.Length-1) + bases[i]
@@ -1852,13 +1719,13 @@ func FillRects(ctx uintptr, rects []CGRect, color uintptr) {
 	if ctx == 0 || len(rects) == 0 {
 		return
 	}
-	cgContextSaveGState(ctx)
-	cgContextSetFillColor(ctx, color)
+	ffi.CGContextSaveGState(ctx)
+	ffi.CGContextSetFillColorWithColor(ctx, color)
 	for _, r := range rects {
-		cgContextAddRect(ctx, r)
+		ffi.CGContextAddRect(ctx, r)
 	}
-	cgContextFillPath(ctx)
-	cgContextRestoreGState(ctx)
+	ffi.CGContextFillPath(ctx)
+	ffi.CGContextRestoreGState(ctx)
 }
 
 // DrawDirect draws a plain single-line layout directly into an unflipped
@@ -1875,8 +1742,8 @@ func (l *Layout) DrawDirect(ctx uintptr, layerHeight, originX, originY float64, 
 		return false
 	}
 	o := l.origins[0]
-	cgContextSetTextPosition(ctx, box.Origin.X+o.X-originX, layerHeight+originY-box.Origin.Y-o.Y)
-	ctLineDraw(l.truncated, ctx)
+	ffi.CGContextSetTextPosition(ctx, box.Origin.X+o.X-originX, layerHeight+originY-box.Origin.Y-o.Y)
+	ffi.CTLineDraw(l.truncated, ctx)
 	return true
 }
 
@@ -1886,11 +1753,11 @@ func (l *Layout) Draw(ctx uintptr, viewHeight float64, box CGRect, baseUp bool) 
 	if l == nil || ctx == 0 || l.empty() {
 		return
 	}
-	cgContextSaveGState(ctx)
-	defer cgContextRestoreGState(ctx)
+	ffi.CGContextSaveGState(ctx)
+	defer ffi.CGContextRestoreGState(ctx)
 	if s := l.shadow; s.Color != 0 {
 		c := CGColor(s.Color)
-		cgContextSetShadowWithColor(ctx, shadowOffset(float64(s.Offset.X), float64(s.Offset.Y), baseUp),
+		ffi.CGContextSetShadowWithColor(ctx, shadowOffset(float64(s.Offset.X), float64(s.Offset.Y), baseUp),
 			float64(s.Radius), c)
 		Release(c)
 	}
@@ -1945,29 +1812,29 @@ func KeptContent(laid, need CGRect) CGRect {
 }
 
 // TranslateCTM moves ctx's origin by x, y.
-func TranslateCTM(ctx uintptr, x, y float64) { cgContextTranslateCTM(ctx, x, y) }
+func TranslateCTM(ctx uintptr, x, y float64) { ffi.CGContextTranslateCTM(ctx, x, y) }
 
 func (l *Layout) drawGlyphs(ctx uintptr, viewHeight float64, box CGRect) {
-	cgContextSaveGState(ctx)
-	defer cgContextRestoreGState(ctx)
+	ffi.CGContextSaveGState(ctx)
+	defer ffi.CGContextRestoreGState(ctx)
 	// CoreText draws bottom-up; flip the view's top-down coordinates.
-	cgContextTranslateCTM(ctx, 0, viewHeight)
-	cgContextScaleCTM(ctx, 1, -1)
+	ffi.CGContextTranslateCTM(ctx, 0, viewHeight)
+	ffi.CGContextScaleCTM(ctx, 1, -1)
 	if l.hasHidden || l.antialiased {
 		l.drawRuns(ctx, viewHeight, box)
 		return
 	}
 	if frame := l.laid(); frame != 0 {
 		if !l.strutted {
-			cgContextTranslateCTM(ctx, box.Origin.X, viewHeight-box.Origin.Y-l.height-1)
-			ctFrameDraw(frame, ctx)
+			ffi.CGContextTranslateCTM(ctx, box.Origin.X, viewHeight-box.Origin.Y-l.height-1)
+			ffi.CTFrameDraw(frame, ctx)
 			return
 		}
 		top := viewHeight - box.Origin.Y
-		arr := ctFrameGetLines(frame)
+		arr := ffi.CTFrameGetLines(frame)
 		for i, o := range l.frameOrigins {
-			cgContextSetTextPosition(ctx, box.Origin.X+o.X, top-o.Y)
-			ctLineDraw(cfArrayGetValueAtIndex(arr, i), ctx)
+			ffi.CGContextSetTextPosition(ctx, box.Origin.X+o.X, top-o.Y)
+			ffi.CTLineDraw(ffi.CFArrayGetValueAtIndex(arr, i), ctx)
 		}
 		return
 	}
@@ -1979,13 +1846,13 @@ func (l *Layout) drawGlyphs(ctx uintptr, viewHeight float64, box CGRect) {
 		}
 		o := l.origins[i]
 		if line == l.truncated && l.clip > 0 {
-			cgContextSaveGState(ctx)
-			cgContextClipToRect(ctx, Rect(box.Origin.X, -tall, l.clip, 2*tall))
+			ffi.CGContextSaveGState(ctx)
+			ffi.CGContextClipToRect(ctx, Rect(box.Origin.X, -tall, l.clip, 2*tall))
 		}
-		cgContextSetTextPosition(ctx, box.Origin.X+o.X, top-o.Y)
-		ctLineDraw(line, ctx)
+		ffi.CGContextSetTextPosition(ctx, box.Origin.X+o.X, top-o.Y)
+		ffi.CTLineDraw(line, ctx)
 		if line == l.truncated && l.clip > 0 {
-			cgContextRestoreGState(ctx)
+			ffi.CGContextRestoreGState(ctx)
 		}
 	}
 }
@@ -2013,29 +1880,29 @@ func (l *Layout) drawRuns(ctx uintptr, viewHeight float64, box CGRect) {
 	for i, line := range lines {
 		o := baselines[i]
 		if line == l.truncated && l.clip > 0 {
-			cgContextSaveGState(ctx)
-			cgContextClipToRect(ctx, Rect(box.Origin.X, -tall, l.clip, 2*tall))
+			ffi.CGContextSaveGState(ctx)
+			ffi.CGContextClipToRect(ctx, Rect(box.Origin.X, -tall, l.clip, 2*tall))
 		}
-		runs := ctLineGetGlyphRuns(line)
-		for k := range cfArrayGetCount(runs) {
-			run := cfArrayGetValueAtIndex(runs, k)
-			attrs := ctRunGetAttributes(run)
-			if cfDictionaryGetValue(attrs, attrHidden) != 0 {
+		runs := ffi.CTLineGetGlyphRuns(line)
+		for k := range ffi.CFArrayGetCount(runs) {
+			run := ffi.CFArrayGetValueAtIndex(runs, k)
+			attrs := ffi.CTRunGetAttributes(run)
+			if ffi.CFDictionaryGetValue(attrs, attrHidden) != 0 {
 				continue
 			}
-			plain := cfDictionaryGetValue(attrs, attrAntialiased) != 0
+			plain := ffi.CFDictionaryGetValue(attrs, attrAntialiased) != 0
 			if plain {
-				cgContextSaveGState(ctx)
-				cgContextSetShouldSmoothFonts(ctx, false)
+				ffi.CGContextSaveGState(ctx)
+				ffi.CGContextSetShouldSmoothFonts(ctx, false)
 			}
-			cgContextSetTextPosition(ctx, box.Origin.X+o.X, top-o.Y)
-			ctRunDraw(run, ctx, 0, 0)
+			ffi.CGContextSetTextPosition(ctx, box.Origin.X+o.X, top-o.Y)
+			ffi.CTRunDraw(run, ctx, 0, 0)
 			if plain {
-				cgContextRestoreGState(ctx)
+				ffi.CGContextRestoreGState(ctx)
 			}
 		}
 		if line == l.truncated && l.clip > 0 {
-			cgContextRestoreGState(ctx)
+			ffi.CGContextRestoreGState(ctx)
 		}
 	}
 }

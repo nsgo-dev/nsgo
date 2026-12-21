@@ -6,26 +6,18 @@ import (
 	"math"
 	"sync"
 	"sync/atomic"
-	"unsafe"
-
-	"github.com/ebitengine/purego"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 var (
-	offscreenOnce              sync.Once
-	cgOffscreenBitmapCreate    func(data uintptr, w, h, bits, row uintptr, space uintptr, info uint32) uintptr
-	cgBitmapContextCreateImage func(ctx uintptr) uintptr
-	cgOffscreenBitmapData      func(ctx uintptr) unsafe.Pointer
+	offscreenOnce sync.Once
 )
 
 func ensureOffscreen() {
 	offscreenOnce.Do(func() {
-		cg := cgLib
-		purego.RegisterLibFunc(&cgOffscreenBitmapCreate, cg, "CGBitmapContextCreate")
-		purego.RegisterLibFunc(&cgOffscreenBitmapData, cg, "CGBitmapContextGetData")
+		ffi.LoadCoreGraphics()
 	})
 }
 
@@ -112,14 +104,14 @@ func offscreenImage(src driver.ImageSource, host CanvasHost) (img uintptr, width
 		return 0, 0, 0, driver.Size{}, false
 	}
 	const premultipliedFirst, byteOrder32Little = 2, 2 << 12
-	ctx := cgOffscreenBitmapCreate(0, uintptr(pw), uintptr(ph), 8, uintptr(pw*4), srgb, premultipliedFirst|byteOrder32Little)
+	ctx := cgBitmapContextCreate(0, uintptr(pw), uintptr(ph), 8, uintptr(pw*4), srgb, premultipliedFirst|byteOrder32Little)
 	if ctx == 0 {
 		return 0, 0, 0, driver.Size{}, false
 	}
 	scale := float64(off.EffectiveScale())
 	// Top down in logical points; the bitmap context's base space points up.
-	cgContextTranslateCTM(ctx, 0, float64(ph))
-	cgContextScaleCTM(ctx, scale, -scale)
+	ffi.CGContextTranslateCTM(ctx, 0, float64(ph))
+	ffi.CGContextScaleCTM(ctx, scale, -scale)
 	var ops []driver.DrawOp
 	if off.Drawing != nil {
 		ops = off.Drawing.Ops
@@ -128,7 +120,7 @@ func offscreenImage(src driver.ImageSource, host CanvasHost) (img uintptr, width
 	p := newPlayer(ctx, off.Drawing, ops, driver.CanvasSplit{}, subHost)
 	p.run()
 	offscreenRenders.Add(1)
-	img = cgBitmapContextCreateImage(ctx)
+	img = ffi.CGBitmapContextCreateImage(ctx)
 	Release(ctx)
 	if img == 0 {
 		return 0, 0, 0, driver.Size{}, p.waited
@@ -199,16 +191,16 @@ func RasterizeDrawing(d *driver.Drawing, width, height, scale float64) uintptr {
 	}
 	pw, ph := int(fw), int(fh)
 	const premultipliedFirst, byteOrder32Little = 2, 2 << 12
-	ctx := cgOffscreenBitmapCreate(0, uintptr(pw), uintptr(ph), 8, uintptr(pw*4), srgb, premultipliedFirst|byteOrder32Little)
+	ctx := cgBitmapContextCreate(0, uintptr(pw), uintptr(ph), 8, uintptr(pw*4), srgb, premultipliedFirst|byteOrder32Little)
 	if ctx == 0 {
 		return 0
 	}
 	// Top down in logical points; the bitmap context's base space points up.
-	cgContextTranslateCTM(ctx, 0, float64(ph))
-	cgContextScaleCTM(ctx, float64(pw)/width, -float64(ph)/height)
+	ffi.CGContextTranslateCTM(ctx, 0, float64(ph))
+	ffi.CGContextScaleCTM(ctx, float64(pw)/width, -float64(ph)/height)
 	p := newPlayer(ctx, d, d.Ops, driver.CanvasSplit{}, CanvasHost{Ratio: scale, BaseUp: true})
 	p.run()
-	img := cgBitmapContextCreateImage(ctx)
+	img := ffi.CGBitmapContextCreateImage(ctx)
 	Release(ctx)
 	return img
 }

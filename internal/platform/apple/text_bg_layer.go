@@ -3,25 +3,18 @@
 package apple
 
 import (
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
-var symCGPathAddPath uintptr
-
-func loadTextBackgroundLayer(cg uintptr) {
-	symCGPathAddPath = symbol(cg, "CGPathAddPath")
-}
-
 func cgPathAddPath(path, sub uintptr) {
 	if path != 0 && sub != 0 {
-		purego.SyscallN(symCGPathAddPath, path, 0, sub)
+		ffi.CGPathAddPath(path, nil, sub)
 	}
 }
 
 func textBackgroundPath(boxes []TextBgBox) uintptr {
-	path := cgPathCreateMutable()
+	path := ffi.CGPathCreateMutable()
 	var plain []CGRect
 	for _, b := range boxes {
 		r := Rect(b.OriginX, b.OriginY, b.Width, b.Height)
@@ -30,7 +23,7 @@ func textBackgroundPath(boxes []TextBgBox) uintptr {
 				cgPathAddRects(path, plain)
 				plain = plain[:0]
 			}
-			rr := cgPathCreateWithRoundedRect(r, b.Radius, b.Radius, 0)
+			rr := ffi.CGPathCreateWithRoundedRect(r, b.Radius, b.Radius, 0)
 			cgPathAddPath(path, rr)
 			Release(rr)
 		} else {

@@ -7,7 +7,6 @@ import (
 	"sync"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -19,26 +18,15 @@ import (
 // JPEG, HEIC included.
 
 var (
-	encodeOnce                 sync.Once
-	cfDataCreateMutable        func(alloc uintptr, capacity int) uintptr
-	cfDataGetLength            func(data uintptr) int
-	cfDataGetBytePtr           func(data uintptr) *byte
-	cgImageDestinationCreate   func(data, uti uintptr, count int, options uintptr) uintptr
-	cgImageDestinationAddImage func(dest, image, properties uintptr)
-	cgImageDestinationFinalize func(dest uintptr) bool
-	keyLossyQuality            uintptr
-	utiPNG, utiJPEG            uintptr
+	encodeOnce      sync.Once
+	keyLossyQuality uintptr
+	utiPNG, utiJPEG uintptr
 )
 
 func loadEncode() {
-	cf := load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
 	io := load("/System/Library/Frameworks/ImageIO.framework/ImageIO")
-	purego.RegisterLibFunc(&cfDataCreateMutable, cf, "CFDataCreateMutable")
-	purego.RegisterLibFunc(&cfDataGetLength, cf, "CFDataGetLength")
-	purego.RegisterLibFunc(&cfDataGetBytePtr, cf, "CFDataGetBytePtr")
-	purego.RegisterLibFunc(&cgImageDestinationCreate, io, "CGImageDestinationCreateWithData")
-	purego.RegisterLibFunc(&cgImageDestinationAddImage, io, "CGImageDestinationAddImage")
-	purego.RegisterLibFunc(&cgImageDestinationFinalize, io, "CGImageDestinationFinalize")
+	ffi.LoadCoreFoundation()
+	ffi.LoadImageIO()
 	keyLossyQuality = constant(io, "kCGImageDestinationLossyCompressionQuality")
 	utiPNG, utiJPEG = CFString("public.png"), CFString("public.jpeg")
 }
@@ -75,9 +63,9 @@ func Encode(data []byte, maxPixels int, jpeg bool, quality float32) (encoded []b
 	WithPool(func() {
 		ensureImageIO()
 		encodeOnce.Do(loadEncode)
-		cfData := cfDataCreate(0, &data[0], len(data))
+		cfData := ffi.CFDataCreate(0, &data[0], len(data))
 		defer Release(cfData)
-		src := cgImageSourceCreateWithData(cfData, 0)
+		src := ffi.CGImageSourceCreateWithData(cfData, 0)
 		if src == 0 {
 			err = errors.New("apple: unsupported image data")
 			return
@@ -98,19 +86,19 @@ func Encode(data []byte, maxPixels int, jpeg bool, quality float32) (encoded []b
 		}
 		opts := dictionary(keys, values)
 		defer Release(opts)
-		img := cgImageSourceCreateThumbnail(src, 0, opts)
+		img := ffi.CGImageSourceCreateThumbnailAtIndex(src, 0, opts)
 		if img == 0 {
 			err = errors.New("apple: cannot decode the image")
 			return
 		}
 		defer Release(img)
-		out := cfDataCreateMutable(0, 0)
+		out := ffi.CFDataCreateMutable(0, 0)
 		defer Release(out)
 		uti := utiPNG
 		if jpeg {
 			uti = utiJPEG
 		}
-		dest := cgImageDestinationCreate(out, uti, 1, 0)
+		dest := ffi.CGImageDestinationCreateWithData(out, uti, 1, 0)
 		if dest == 0 {
 			err = errors.New("apple: cannot encode the image")
 			return
@@ -123,18 +111,18 @@ func Encode(data []byte, maxPixels int, jpeg bool, quality float32) (encoded []b
 			props = dictionary([]uintptr{keyLossyQuality}, []uintptr{q})
 			defer Release(props)
 		}
-		cgImageDestinationAddImage(dest, img, props)
-		if !cgImageDestinationFinalize(dest) {
+		ffi.CGImageDestinationAddImage(dest, img, props)
+		if !ffi.CGImageDestinationFinalize(dest) {
 			err = errors.New("apple: cannot encode the image")
 			return
 		}
-		n := cfDataGetLength(out)
+		n := ffi.CFDataGetLength(out)
 		b := make([]byte, n)
 		if n > 0 {
-			copy(b, unsafe.Slice(cfDataGetBytePtr(out), n))
+			copy(b, unsafe.Slice(ffi.CFDataGetBytePtr(out), n))
 		}
 		encoded = b
-		outSize = driver.Size{Width: driver.Points(cgImageGetWidth(img)), Height: driver.Points(cgImageGetHeight(img))}
+		outSize = driver.Size{Width: driver.Points(ffi.CGImageGetWidth(img)), Height: driver.Points(ffi.CGImageGetHeight(img))}
 	})
 	return encoded, outSize, err
 }
@@ -151,7 +139,7 @@ func PNG(data []byte) ([]byte, driver.Size, error) {
 
 // ImageSize is a CGImage's width and height in pixels.
 func ImageSize(image uintptr) (width, height int) {
-	return cgImageGetWidth(image), cgImageGetHeight(image)
+	return ffi.CGImageGetWidth(image), ffi.CGImageGetHeight(image)
 }
 
 // PNGImage encodes an already composited CGImage as a PNG. The caller keeps ownership of image; this function does not retain or release it.
@@ -161,30 +149,30 @@ func PNGImage(image uintptr) (b []byte, err error) {
 	}
 	WithPool(func() {
 		encodeOnce.Do(loadEncode)
-		out := cfDataCreateMutable(0, 0)
+		out := ffi.CFDataCreateMutable(0, 0)
 		if out == 0 {
 			err = errors.New("apple: cannot create image data")
 			return
 		}
 		defer Release(out)
-		dest := cgImageDestinationCreate(out, utiPNG, 1, 0)
+		dest := ffi.CGImageDestinationCreateWithData(out, utiPNG, 1, 0)
 		if dest == 0 {
 			err = errors.New("apple: cannot encode the image")
 			return
 		}
 		defer Release(dest)
-		cgImageDestinationAddImage(dest, image, 0)
-		if !cgImageDestinationFinalize(dest) {
+		ffi.CGImageDestinationAddImage(dest, image, 0)
+		if !ffi.CGImageDestinationFinalize(dest) {
 			err = errors.New("apple: cannot encode the image")
 			return
 		}
-		n := cfDataGetLength(out)
+		n := ffi.CFDataGetLength(out)
 		if n == 0 {
 			err = errors.New("apple: cannot encode the image")
 			return
 		}
 		b = make([]byte, n)
-		copy(b, unsafe.Slice(cfDataGetBytePtr(out), n))
+		copy(b, unsafe.Slice(ffi.CFDataGetBytePtr(out), n))
 	})
 	return b, err
 }

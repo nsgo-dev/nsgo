@@ -24,14 +24,14 @@ func decodeStraightCGImage(data []byte) (uintptr, error) {
 		return 0, fmt.Errorf("apple: empty image data")
 	}
 	ensureImageIO()
-	cfData := cfDataCreate(0, &data[0], len(data))
+	cfData := ffi.CFDataCreate(0, &data[0], len(data))
 	defer Release(cfData)
-	src := cgImageSourceCreateWithData(cfData, 0)
+	src := ffi.CGImageSourceCreateWithData(cfData, 0)
 	if src == 0 {
 		return 0, fmt.Errorf("apple: unsupported image data")
 	}
 	defer Release(src)
-	img := cgImageSourceCreateImage(src, 0, 0)
+	img := ffi.CGImageSourceCreateImageAtIndex(src, 0, 0)
 	if img == 0 {
 		return 0, fmt.Errorf("apple: cannot decode the image")
 	}
@@ -57,9 +57,8 @@ type vImageCGImageFormat struct {
 }
 
 var (
-	vImageOnce            sync.Once
-	vImageInitWithCGImage func(buf *vImageBuffer, format *vImageCGImageFormat, bgColor uintptr, img uintptr, flags uint32) int
-	vImageAvailable       bool
+	vImageOnce      sync.Once
+	vImageAvailable bool
 )
 
 func ensureVImage() bool {
@@ -71,7 +70,7 @@ func ensureVImage() bool {
 		if _, err := purego.Dlsym(lib, "vImageBuffer_InitWithCGImage"); err != nil {
 			return
 		}
-		purego.RegisterLibFunc(&vImageInitWithCGImage, lib, "vImageBuffer_InitWithCGImage")
+		ffi.LoadAccelerate()
 		vImageAvailable = true
 	})
 	return vImageAvailable
@@ -156,7 +155,7 @@ func (r *gpuRender) loadTextureSource(srcCtx context.Context, dev objc.ID, gen u
 	}
 	defer Release(cgImg)
 
-	w, h := cgImageGetWidth(cgImg), cgImageGetHeight(cgImg)
+	w, h := ffi.CGImageGetWidth(cgImg), ffi.CGImageGetHeight(cgImg)
 	if w <= 0 || h <= 0 {
 		emitErr(driver.GPUErrorFailed, driver.ImageDecode, "apple: image has no pixels")
 		return
@@ -297,7 +296,7 @@ func rasterizeCGImageInto(cgImg uintptr, dst uintptr, w, h int, bgra, straight b
 			colorSpace:       srgb,
 			bitmapInfo:       bitmapInfo,
 		}
-		if errCode := vImageInitWithCGImage(&vbuf, &vfmt, 0, cgImg, kvImageNoAllocate); errCode == 0 {
+		if errCode := ffi.VImageBufferInitWithCGImage(unsafe.Pointer(&vbuf), unsafe.Pointer(&vfmt), 0, cgImg, kvImageNoAllocate); errCode == 0 {
 			return nil
 		}
 	}
@@ -312,7 +311,7 @@ func rasterizeCGImageInto(cgImg uintptr, dst uintptr, w, h int, bgra, straight b
 		return fmt.Errorf("apple: cannot create bitmap context for %dx%d image", w, h)
 	}
 	defer Release(ctx)
-	cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), cgImg)
+	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), cgImg)
 	if straight {
 		pix := unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&dst))), w*h*4)
 		for i := 0; i+3 < len(pix); i += 4 {

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // Discovery holds the live Bonjour operations of a surface. Its requests,
@@ -46,29 +46,20 @@ type bonjourEndpoint struct {
 }
 
 var (
-	bonjourRegister                          func(*uintptr, uint32, uint32, string, string, string, *byte, uint16, uint16, *byte, uintptr, uintptr) int32
-	bonjourBrowse                            func(*uintptr, uint32, uint32, string, string, uintptr, uintptr) int32
-	bonjourResolve                           func(*uintptr, uint32, uint32, string, string, string, uintptr, uintptr) int32
-	bonjourQueue                             func(uintptr, uintptr) int32
-	bonjourRelease                           func(uintptr)
 	registerReply, browseReply, resolveReply uintptr
 	bonjourOperations                        = map[uintptr]*bonjourOperation{}
 	bonjourResolutions                       = map[uintptr]*bonjourInstance{}
 )
 
 func loadBonjour() {
-	if bonjourBrowse != nil {
+	if registerReply != 0 {
 		return
 	}
-	lib := load("/usr/lib/libSystem.B.dylib")
-	purego.RegisterLibFunc(&bonjourRegister, lib, "DNSServiceRegister")
-	purego.RegisterLibFunc(&bonjourBrowse, lib, "DNSServiceBrowse")
-	purego.RegisterLibFunc(&bonjourResolve, lib, "DNSServiceResolve")
-	purego.RegisterLibFunc(&bonjourQueue, lib, "DNSServiceSetDispatchQueue")
-	purego.RegisterLibFunc(&bonjourRelease, lib, "DNSServiceRefDeallocate")
-	registerReply = purego.NewCallback(bonjourRegistered)
-	browseReply = purego.NewCallback(bonjourBrowsed)
-	resolveReply = purego.NewCallback(bonjourResolved)
+	ffi.LoadSystem()
+	ffi.BonjourRegistered, ffi.BonjourBrowsed, ffi.BonjourResolved = bonjourRegistered, bonjourBrowsed, bonjourResolved
+	registerReply = ffi.BonjourRegisteredCallback()
+	browseReply = ffi.BonjourBrowsedCallback()
+	resolveReply = ffi.BonjourResolvedCallback()
 }
 
 // Handle starts or stops the requested DNS-SD operation on the main queue.
@@ -94,18 +85,18 @@ func (d *Discovery) Handle(it *driver.MountItem, dispatch func(driver.Event)) {
 		}
 		// Both Apple Go targets are little-endian; the ABI takes network byte order.
 		port := bits.ReverseBytes16(uint16(req.Service.Port))
-		status = bonjourRegister(&op.ref, 0, 0, req.Service.Name, req.Service.Type, local, nil, port, uint16(len(txt)), unsafe.SliceData(txt), registerReply, 0)
+		status = ffi.DNSServiceRegister(&op.ref, 0, 0, req.Service.Name, req.Service.Type, local, nil, port, uint16(len(txt)), unsafe.SliceData(txt), registerReply, 0)
 	case driver.DiscoveryBrowse:
 		op.instances = map[bonjourInstanceKey]*bonjourInstance{}
 		op.visible = map[bonjourEndpoint]int{}
-		status = bonjourBrowse(&op.ref, 0, 0, req.Service.Type, local, browseReply, 0)
+		status = ffi.DNSServiceBrowse(&op.ref, 0, 0, req.Service.Type, local, browseReply, 0)
 	default:
 		return
 	}
 	if status == 0 {
-		status = bonjourQueue(op.ref, mainQueue)
+		status = ffi.DNSServiceSetDispatchQueue(op.ref, mainQueue)
 		if status != 0 {
-			bonjourRelease(op.ref)
+			ffi.DNSServiceRefDeallocate(op.ref)
 		}
 	}
 	if status != 0 {
@@ -128,7 +119,7 @@ func (d *Discovery) stop(id uint32) {
 	for _, service := range op.instances {
 		service.cancelResolution()
 	}
-	bonjourRelease(op.ref)
+	ffi.DNSServiceRefDeallocate(op.ref)
 }
 
 // Close releases the Bonjour registrations, browsers and resolvers of the surface.
@@ -185,11 +176,11 @@ func (op *bonjourOperation) resolve(key bonjourInstanceKey) {
 		return
 	}
 	inst := &bonjourInstance{browse: op, key: key}
-	if bonjourResolve(&inst.ref, 0, key.index, key.name, key.typ, key.domain, resolveReply, 0) != 0 {
+	if ffi.DNSServiceResolve(&inst.ref, 0, key.index, key.name, key.typ, key.domain, resolveReply, 0) != 0 {
 		return
 	}
-	if bonjourQueue(inst.ref, mainQueue) != 0 {
-		bonjourRelease(inst.ref)
+	if ffi.DNSServiceSetDispatchQueue(inst.ref, mainQueue) != 0 {
+		ffi.DNSServiceRefDeallocate(inst.ref)
 		return
 	}
 	op.instances[key], bonjourResolutions[inst.ref] = inst, inst
@@ -250,7 +241,7 @@ func (inst *bonjourInstance) endpoint() bonjourEndpoint {
 func (inst *bonjourInstance) cancelResolution() {
 	if inst.ref != 0 {
 		delete(bonjourResolutions, inst.ref)
-		bonjourRelease(inst.ref)
+		ffi.DNSServiceRefDeallocate(inst.ref)
 		inst.ref = 0
 	}
 }

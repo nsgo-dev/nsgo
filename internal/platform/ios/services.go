@@ -85,8 +85,6 @@ func setClipboardImage(data []byte) {
 	ffi.SendIDID(pasteboard, sel("setData:forPasteboardType:"), apple.NSData(png), apple.NSString("public.png"))
 }
 
-var uiImagePNG func(image objc.ID) objc.ID
-
 // readClipboard answers an ItemReadClipboard. Asking whether the
 // pasteboard holds text or images reads nothing, so iOS shows no paste
 // notice for it.
@@ -122,14 +120,9 @@ func (s *surface) readClipboard(it *driver.MountItem) {
 			}
 		}
 		if data == nil {
-			if uiImagePNG == nil {
-				lib, err := purego.Dlopen(uikitPath, purego.RTLD_NOW)
-				if err == nil {
-					purego.RegisterLibFunc(&uiImagePNG, lib, "UIImagePNGRepresentation")
-				}
-			}
-			if img := ffi.GetID(pb, sel("image")); img != 0 && uiImagePNG != nil {
-				data = apple.Bytes(uiImagePNG(img))
+			ffi.LoadUIKit()
+			if img := ffi.GetID(pb, sel("image")); img != 0 && ffi.HasUIImagePNGRepresentation() {
+				data = apple.Bytes(ffi.UIImagePNGRepresentation(img))
 			}
 		}
 		id := it.Count

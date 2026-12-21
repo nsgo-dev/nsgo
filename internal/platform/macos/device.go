@@ -6,9 +6,9 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 const systemConfigurationPath = "/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration"
@@ -22,13 +22,10 @@ var (
 func copyComputerName() func(store uintptr, encoding *uint32) uintptr {
 	copyComputerNameOnce.Do(func() {
 		copyComputerNameVal = func() func(store uintptr, encoding *uint32) uintptr {
-			lib, err := purego.Dlopen(systemConfigurationPath, purego.RTLD_NOW|purego.RTLD_GLOBAL)
-			if err != nil {
+			if !ffi.LoadSystemConfiguration() {
 				return nil
 			}
-			var fn func(store uintptr, encoding *uint32) uintptr
-			purego.RegisterLibFunc(&fn, lib, "SCDynamicStoreCopyComputerName")
-			return fn
+			return ffi.SCDynamicStoreCopyComputerName
 		}()
 	})
 	return copyComputerNameVal

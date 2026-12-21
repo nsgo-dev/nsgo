@@ -6,29 +6,17 @@ import (
 	"math"
 	"sync"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
-var (
-	// CGSize goes as its two fields, which arm64 and x86-64 pass as two
-	// floats.
-	cgLayerCreateWithContext func(ctx uintptr, w, h float64, aux uintptr) uintptr
-	cgLayerGetContext        func(layer uintptr) uintptr
-	cgContextDrawLayerInRect func(ctx uintptr, r CGRect, layer uintptr)
-)
-
 var canvasLayerOnce sync.Once
 
 func ensureCanvasLayer() {
 	canvasLayerOnce.Do(func() {
-		cg := cgLib
-		purego.RegisterLibFunc(&cgLayerCreateWithContext, cg, "CGLayerCreateWithContext")
-		registerSyscall(&cgLayerGetContext, cg, "CGLayerGetContext")
-		purego.RegisterLibFunc(&cgContextDrawLayerInRect, cg, "CGContextDrawLayerInRect")
+		ffi.LoadCoreGraphics()
 	})
 }
 
@@ -56,18 +44,18 @@ func NewCanvasLayer(ctx uintptr, d *driver.Drawing, ops []driver.DrawOp, split d
 	}
 	// The size is in the user space of the context it is made for, not
 	// its device's: in pixels.
-	ref := cgLayerCreateWithContext(ctx, float64(pw), float64(ph), 0)
+	ref := ffi.CGLayerCreateWithContext(ctx, float64(pw), float64(ph), 0)
 	if ref == 0 {
 		return nil
 	}
-	lc := cgLayerGetContext(ref)
+	lc := ffi.CGLayerGetContext(ref)
 	if lc == 0 {
 		Release(ref)
 		return nil
 	}
 	// Top down, in points; the layer's base space points up.
-	cgContextTranslateCTM(lc, 0, float64(ph))
-	cgContextScaleCTM(lc, scale, -scale)
+	ffi.CGContextTranslateCTM(lc, 0, float64(ph))
+	ffi.CGContextScaleCTM(lc, scale, -scale)
 	host.BaseUp = true
 	p := newPlayer(lc, d, ops[:split.At], driver.CanvasSplit{}, host)
 	p.run()
@@ -80,12 +68,12 @@ func NewCanvasLayer(ctx uintptr, d *driver.Drawing, ops []driver.DrawOp, split d
 
 // Draw draws the layer over ctx's top-down w × h points.
 func (l *CanvasLayer) Draw(ctx uintptr, w, h float64) {
-	cgContextSaveGState(ctx)
+	ffi.CGContextSaveGState(ctx)
 	// Layers draw bottom up.
-	cgContextTranslateCTM(ctx, 0, h)
-	cgContextScaleCTM(ctx, 1, -1)
-	cgContextDrawLayerInRect(ctx, Rect(0, 0, w, h), l.ref)
-	cgContextRestoreGState(ctx)
+	ffi.CGContextTranslateCTM(ctx, 0, h)
+	ffi.CGContextScaleCTM(ctx, 1, -1)
+	ffi.CGContextDrawLayerInRect(ctx, Rect(0, 0, w, h), l.ref)
+	ffi.CGContextRestoreGState(ctx)
 }
 
 // Release lets the layer go; l may be nil.

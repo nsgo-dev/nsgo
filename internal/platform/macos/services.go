@@ -10,7 +10,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/desktop/locales"
@@ -715,8 +714,6 @@ const (
 	ignoresCycle               = 1 << 6
 )
 
-var cgWindowLevelForKey func(key int32) int32
-
 // setLevel puts the window at level, on the spaces applySpaces keeps it on.
 func (s *surface) setLevel(level driver.WindowLevel) {
 	w := s.window
@@ -726,14 +723,10 @@ func (s *surface) setLevel(level driver.WindowLevel) {
 	case driver.WindowLevelScreenSaver:
 		ffi.SendInt(w, sel("setLevel:"), levelScreenSaver)
 	case driver.WindowLevelDesktop:
-		if cgWindowLevelForKey == nil {
-			cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW)
-			if err != nil {
-				return
-			}
-			purego.RegisterLibFunc(&cgWindowLevelForKey, cg, "CGWindowLevelForKey")
+		if !ffi.LoadCoreGraphics() {
+			return
 		}
-		ffi.SendInt(w, sel("setLevel:"), int(cgWindowLevelForKey(desktopIconLevelKey)))
+		ffi.SendInt(w, sel("setLevel:"), int(ffi.CGWindowLevelForKey(desktopIconLevelKey)))
 	default:
 		ffi.SendInt(w, sel("setLevel:"), levelNormal)
 	}

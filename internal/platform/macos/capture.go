@@ -21,18 +21,12 @@ func loadCapture() {
 	loadCaptureOnce.Do(func() {
 		// The current-process ScreenCaptureKit API needs no access to other apps.
 		purego.Dlopen("/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit", purego.RTLD_LAZY|purego.RTLD_LOCAL)
-		if cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_LAZY|purego.RTLD_LOCAL); err == nil {
-			if address, err := purego.Dlsym(cg, "CGWindowListCreateImage"); err == nil {
-				purego.RegisterFunc(&captureLegacyWindow, address)
-			}
-		}
+		ffi.LoadCoreGraphics()
 	})
 }
 
 // errExcludedFromCapture answers a capture of a window kept out of captures (desktop.SetWindowExcludedFromCapture).
 var errExcludedFromCapture = errors.New("macos: the window is excluded from capture")
-
-var captureLegacyWindow func(apple.CGRect, uint32, uint32, uint32) uintptr
 
 func (s *surface) capture(id driver.NodeID, count uint32) {
 	answer := func(data []byte, err error) {
@@ -123,7 +117,7 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 			return
 		}
 		go func() {
-			if captureLegacyWindow == nil {
+			if !ffi.HasCGWindowListCreateImage() {
 				fallback(errors.New("macos: window capture is unavailable"))
 				return
 			}
@@ -136,7 +130,7 @@ func (s *surface) capture(id driver.NodeID, count uint32) {
 				// A window number and IncludingWindow keep every other app out.
 				const includingWindow, ignoreFrame, bestResolution = 1 << 3, 1 << 0, 1 << 3
 				rect := apple.Rect(region.Origin.X, regionTop, region.Size.Width, region.Size.Height)
-				img = captureLegacyWindow(rect, includingWindow, uint32(number), ignoreFrame|bestResolution)
+				img = ffi.CGWindowListCreateImage(rect, includingWindow, uint32(number), ignoreFrame|bestResolution)
 				if img == 0 {
 					return
 				}

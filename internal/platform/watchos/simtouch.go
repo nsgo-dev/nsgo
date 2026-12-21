@@ -3,11 +3,11 @@
 package watchos
 
 import (
+	"errors"
 	"os"
 	"sync"
 	"sync/atomic"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -24,17 +24,9 @@ import (
 // unavailable, watchHIDReady returns false and testSurface falls back cleanly.
 
 var (
-	watchHIDMu        sync.Mutex
-	watchHIDLoaded    bool
-	watchHIDBroken    atomic.Bool
-	watchHIDDigitizer func(alloc uintptr, time uint64, transducer, index, identity, mask, buttons uint32, x, y, z, tip, barrel float64, inRange, touching uint8, options uint32) uintptr
-	watchHIDFinger    func(alloc uintptr, time uint64, index, identity, mask uint32, x, y, z, tip, twist float64, inRange, touching uint8, options uint32) uintptr
-	watchHIDAppend    func(parent, child uintptr, options uint32)
-	watchHIDSetInt    func(event uintptr, field uint32, value int64)
-	watchHIDSetFloat  func(event uintptr, field uint32, value float64)
-	watchHIDSetSender func(event uintptr, sender uint64)
-	watchBKSDigitizer func(event uintptr, context uint32, gesturePossible, gestureChange uint8, display uintptr, initial float64, force float32)
-	watchMachTime     func() uint64
+	watchHIDMu     sync.Mutex
+	watchHIDLoaded bool
+	watchHIDBroken atomic.Bool
 )
 
 func loadWatchHID() error {
@@ -43,29 +35,9 @@ func loadWatchHID() error {
 	if watchHIDLoaded {
 		return nil
 	}
-	open := func(path string) (uintptr, error) {
-		return purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if !ffi.LoadIOKit() || !ffi.LoadBackBoardServices() || !ffi.LoadSystem() {
+		return errors.New("watchos: IOKit or BackBoardServices did not load")
 	}
-	iokit, err := open("/System/Library/Frameworks/IOKit.framework/IOKit")
-	if err != nil {
-		return err
-	}
-	bbs, err := open("/System/Library/PrivateFrameworks/BackBoardServices.framework/BackBoardServices")
-	if err != nil {
-		return err
-	}
-	system, err := open("/usr/lib/libSystem.B.dylib")
-	if err != nil {
-		return err
-	}
-	purego.RegisterLibFunc(&watchHIDDigitizer, iokit, "IOHIDEventCreateDigitizerEvent")
-	purego.RegisterLibFunc(&watchHIDFinger, iokit, "IOHIDEventCreateDigitizerFingerEvent")
-	purego.RegisterLibFunc(&watchHIDAppend, iokit, "IOHIDEventAppendEvent")
-	purego.RegisterLibFunc(&watchHIDSetInt, iokit, "IOHIDEventSetIntegerValue")
-	purego.RegisterLibFunc(&watchHIDSetFloat, iokit, "IOHIDEventSetFloatValue")
-	purego.RegisterLibFunc(&watchHIDSetSender, iokit, "IOHIDEventSetSenderID")
-	purego.RegisterLibFunc(&watchBKSDigitizer, bbs, "BKSHIDEventSetDigitizerInfo")
-	purego.RegisterLibFunc(&watchMachTime, system, "mach_absolute_time")
 	watchHIDLoaded = true
 	return nil
 }
@@ -159,29 +131,29 @@ func watchHIDReady() bool {
 // HID allocator was unavailable.
 func postWatchHIDTouchOnMain(p driver.Point, ph watchHIDPhase) bool {
 	app, ctxID := watchHostWindowTarget()
-	if app == 0 || ctxID == 0 || watchHIDDigitizer == nil || watchHIDFinger == nil {
+	if app == 0 || ctxID == 0 || !ffi.HasIOHIDEventCreateDigitizerEvent() || !ffi.HasIOHIDEventCreateDigitizerFingerEvent() {
 		return false
 	}
 	touching, mask := watchTouchPhaseHID(ph)
-	now := watchMachTime()
-	hand := watchHIDDigitizer(0, now, watchHIDTransducerHand, 0, 0, mask, 0, 0, 0, 0, 0, 0, touching, touching, 0)
+	now := ffi.MachAbsoluteTime()
+	hand := ffi.IOHIDEventCreateDigitizerEvent(0, now, watchHIDTransducerHand, 0, 0, mask, 0, 0, 0, 0, 0, 0, touching, touching, 0)
 	if hand == 0 {
 		return false
 	}
-	watchHIDSetInt(hand, watchHIDFieldIntegrated, 1)
-	finger := watchHIDFinger(0, now, 1, 2, mask, float64(p.X), float64(p.Y), 0, float64(touching), 0, touching, touching, 0)
+	ffi.IOHIDEventSetIntegerValue(hand, watchHIDFieldIntegrated, 1)
+	finger := ffi.IOHIDEventCreateDigitizerFingerEvent(0, now, 1, 2, mask, float64(p.X), float64(p.Y), 0, float64(touching), 0, touching, touching, 0)
 	if finger == 0 {
 		apple.Release(hand)
 		return false
 	}
-	watchHIDSetFloat(finger, watchHIDFieldMajorRadius, 5)
-	watchHIDSetFloat(finger, watchHIDFieldMinorRadius, 5)
-	watchHIDSetInt(finger, watchHIDFieldIntegrated, 1)
-	watchHIDAppend(hand, finger, 0)
+	ffi.IOHIDEventSetFloatValue(finger, watchHIDFieldMajorRadius, 5)
+	ffi.IOHIDEventSetFloatValue(finger, watchHIDFieldMinorRadius, 5)
+	ffi.IOHIDEventSetIntegerValue(finger, watchHIDFieldIntegrated, 1)
+	ffi.IOHIDEventAppendEvent(hand, finger, 0)
 	apple.Release(finger)
 
-	watchHIDSetSender(hand, watchHIDTestSenderID)
-	watchBKSDigitizer(hand, ctxID, 0, 0, 0, 0, 0)
+	ffi.IOHIDEventSetSenderID(hand, watchHIDTestSenderID)
+	ffi.BKSHIDEventSetDigitizerInfo(hand, ctxID, 0, 0, 0, 0, 0)
 	ffi.SendUintptr(app, ffi.RegisterName("_enqueueHIDEvent:"), hand)
 	apple.Release(hand)
 	return true

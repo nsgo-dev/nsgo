@@ -12,6 +12,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 type runFontInfo struct {
@@ -23,18 +24,18 @@ type runFontInfo struct {
 func runFonts(st driver.TextStyle, text string) []runFontInfo {
 	str := attributed(&driver.AttributedText{Text: text, Style: st}, text, nil, nil)
 	defer Release(str)
-	line := ctLineCreateWithAttrString(str)
+	line := ffi.CTLineCreateWithAttributedString(str)
 	defer Release(line)
-	runs := ctLineGetGlyphRuns(line)
-	out := make([]runFontInfo, 0, cfArrayGetCount(runs))
-	for i := range cfArrayGetCount(runs) {
-		run := cfArrayGetValueAtIndex(runs, i)
-		font := cfDictionaryGetValue(ctRunGetAttributes(run), attrFont)
-		ps := ctFontCopyPostScriptName(font)
+	runs := ffi.CTLineGetGlyphRuns(line)
+	out := make([]runFontInfo, 0, ffi.CFArrayGetCount(runs))
+	for i := range ffi.CFArrayGetCount(runs) {
+		run := ffi.CFArrayGetValueAtIndex(runs, i)
+		font := ffi.CFDictionaryGetValue(ffi.CTRunGetAttributes(run), attrFont)
+		ps := ffi.CTFontCopyPostScriptName(font)
 		out = append(out, runFontInfo{
 			postScript:  GoString(objc.ID(ps)),
-			italicTrait: ctFontGetSymbolicTraits(font)&ctFontItalicTrait != 0,
-			matrix:      ctFontGetMatrix(font),
+			italicTrait: ffi.CTFontGetSymbolicTraits(font)&ctFontItalicTrait != 0,
+			matrix:      ffi.CTFontGetMatrix(font),
 		})
 		Release(ps)
 	}
@@ -50,7 +51,7 @@ func coreTextHonorsCascadeMatrix() bool {
 	defer Release(fbFamily)
 	fbAttrs := dictionary([]uintptr{attrFamilyName, attrMatrix}, []uintptr{fbFamily, syntheticObliqueData})
 	defer Release(fbAttrs)
-	fbDesc := ctFontDescriptorCreateWithAttrs(fbAttrs)
+	fbDesc := ffi.CTFontDescriptorCreateWithAttributes(fbAttrs)
 	defer Release(fbDesc)
 	list := cfArray([]uintptr{fbDesc})
 	defer Release(list)
@@ -59,26 +60,26 @@ func coreTextHonorsCascadeMatrix() bool {
 	defer Release(priFamily)
 	priAttrs := dictionary([]uintptr{attrFamilyName, attrCascadeList}, []uintptr{priFamily, list})
 	defer Release(priAttrs)
-	priDesc := ctFontDescriptorCreateWithAttrs(priAttrs)
+	priDesc := ffi.CTFontDescriptorCreateWithAttributes(priAttrs)
 	defer Release(priDesc)
-	pri := ctFontCreateWithDescriptor(priDesc, 16, 0)
+	pri := ffi.CTFontCreateWithFontDescriptor(priDesc, 16, 0)
 	defer Release(pri)
 
 	s := CFString("a中")
 	defer Release(s)
 	strAttrs := dictionary([]uintptr{attrFont}, []uintptr{pri})
 	defer Release(strAttrs)
-	as := cfAttributedStringCreate(0, s, strAttrs)
+	as := ffi.CFAttributedStringCreate(0, s, strAttrs)
 	defer Release(as)
-	line := ctLineCreateWithAttrString(as)
+	line := ffi.CTLineCreateWithAttributedString(as)
 	defer Release(line)
-	runs := ctLineGetGlyphRuns(line)
-	if cfArrayGetCount(runs) < 2 {
+	runs := ffi.CTLineGetGlyphRuns(line)
+	if ffi.CFArrayGetCount(runs) < 2 {
 		return false
 	}
-	run := cfArrayGetValueAtIndex(runs, 1)
-	font := cfDictionaryGetValue(ctRunGetAttributes(run), attrFont)
-	return math.Abs(ctFontGetMatrix(font).C-syntheticObliqueMatrix.C) < 1e-4
+	run := ffi.CFArrayGetValueAtIndex(runs, 1)
+	font := ffi.CFDictionaryGetValue(ffi.CTRunGetAttributes(run), attrFont)
+	return math.Abs(ffi.CTFontGetMatrix(font).C-syntheticObliqueMatrix.C) < 1e-4
 }
 
 func assertNear(t *testing.T, label string, got, want float64) {
@@ -131,14 +132,14 @@ func TestSyntheticObliqueForUprightOnlyFamilies(t *testing.T) {
 	// Upright-only registered font gets synthetic oblique when Italic is true and identity when false.
 	upright := Font(driver.Font{Family: testFamily, Size: 24, Weight: driver.FontWeightNormal, Italic: false})
 	defer Release(upright)
-	assertNear(t, "upright matrix.C", ctFontGetMatrix(upright).C, 0)
+	assertNear(t, "upright matrix.C", ffi.CTFontGetMatrix(upright).C, 0)
 
 	slanted := Font(driver.Font{Family: testFamily, Size: 24, Weight: driver.FontWeightNormal, Italic: true})
 	defer Release(slanted)
-	if ctFontGetSymbolicTraits(slanted)&ctFontItalicTrait != 0 {
+	if ffi.CTFontGetSymbolicTraits(slanted)&ctFontItalicTrait != 0 {
 		t.Fatalf("%s unexpectedly reports native italic trait", testFamily)
 	}
-	m := ctFontGetMatrix(slanted)
+	m := ffi.CTFontGetMatrix(slanted)
 	assertNear(t, "slanted matrix.A", m.A, 1)
 	assertNear(t, "slanted matrix.B", m.B, 0)
 	assertNear(t, "slanted matrix.C", m.C, wantC)
@@ -153,7 +154,7 @@ func TestSyntheticObliqueForUprightOnlyFamilies(t *testing.T) {
 		Features: map[string]int{"ss01": 1, "liga": 0, "calt": 0},
 	})
 	defer Release(featured)
-	assertNear(t, "featured slanted matrix.C", ctFontGetMatrix(featured).C, wantC)
+	assertNear(t, "featured slanted matrix.C", ffi.CTFontGetMatrix(featured).C, wantC)
 
 	// Rendered glyphs actually lean right (top ink centroid > bottom ink centroid) for both
 	// single-line (CTLineDraw) and multi-line (CTFrameDraw) paths.
@@ -217,8 +218,8 @@ func TestSyntheticObliqueForUprightOnlyFamilies(t *testing.T) {
 		}
 		for _, weight := range []driver.FontWeight{driver.FontWeightNormal, driver.FontWeightBold} {
 			f := Font(driver.Font{Family: fam, Size: 18, Weight: weight, Italic: true})
-			traits := ctFontGetSymbolicTraits(f)
-			mat := ctFontGetMatrix(f)
+			traits := ffi.CTFontGetSymbolicTraits(f)
+			mat := ffi.CTFontGetMatrix(f)
 			Release(f)
 			if traits&ctFontItalicTrait == 0 {
 				assertNear(t, fam+" oblique matrix.C", mat.C, wantC)
@@ -239,8 +240,8 @@ func TestNativeItalicFamiliesKeepIdentityMatrix(t *testing.T) {
 				Italic:   true,
 				Features: features,
 			})
-			traits := ctFontGetSymbolicTraits(f)
-			mat := ctFontGetMatrix(f)
+			traits := ffi.CTFontGetSymbolicTraits(f)
+			mat := ffi.CTFontGetMatrix(f)
 			Release(f)
 			if traits&ctFontItalicTrait == 0 {
 				t.Errorf("family %q (features=%v) missing native italic trait", fam, features)
@@ -320,18 +321,18 @@ func TestSyntheticObliqueCascadeAvoidsDoubleSlant(t *testing.T) {
 			// Hiragino Sans descriptor regardless of OS cascade propagation.
 			font := Font(st.Font)
 			defer Release(font)
-			fDesc := ctFontCopyFontDescriptor(font)
+			fDesc := ffi.CTFontCopyFontDescriptor(font)
 			defer Release(fDesc)
-			cascade := ctFontDescriptorCopyAttr(fDesc, attrCascadeList)
-			if cascade == 0 || cfArrayGetCount(cascade) == 0 {
+			cascade := ffi.CTFontDescriptorCopyAttribute(fDesc, attrCascadeList)
+			if cascade == 0 || ffi.CFArrayGetCount(cascade) == 0 {
 				t.Fatalf("Font(%q) has empty cascade list", st.Font.Family)
 			}
 			defer Release(cascade)
-			fbDesc := cfArrayGetValueAtIndex(cascade, 0)
-			fbFont := ctFontCreateWithDescriptor(fbDesc, float64(st.Font.Size), 0)
+			fbDesc := ffi.CFArrayGetValueAtIndex(cascade, 0)
+			fbFont := ffi.CTFontCreateWithFontDescriptor(fbDesc, float64(st.Font.Size), 0)
 			defer Release(fbFont)
-			if ctFontGetSymbolicTraits(fbFont)&ctFontItalicTrait == 0 {
-				assertNear(t, "cascade Hiragino Sans descriptor matrix.C", ctFontGetMatrix(fbFont).C, wantC)
+			if ffi.CTFontGetSymbolicTraits(fbFont)&ctFontItalicTrait == 0 {
+				assertNear(t, "cascade Hiragino Sans descriptor matrix.C", ffi.CTFontGetMatrix(fbFont).C, wantC)
 			}
 
 			runs := runFonts(st, "a中")

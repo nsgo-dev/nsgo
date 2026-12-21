@@ -48,12 +48,12 @@ func (p *Picture) Take(layer objc.ID, x, y, w, h, scale float64, hide objc.ID) b
 		p.w, p.h = pw, ph
 	}
 	ctx := p.ctx
-	cgContextClearRect(ctx, Rect(0, 0, float64(pw), float64(ph)))
-	cgContextSaveGState(ctx)
+	ffi.CGContextClearRect(ctx, Rect(0, 0, float64(pw), float64(ph)))
+	ffi.CGContextSaveGState(ctx)
 	// Layers draw with y down from the top, as the bitmap's rows go.
-	cgContextTranslateCTM(ctx, 0, float64(ph))
-	cgContextScaleCTM(ctx, scale, -scale)
-	cgContextTranslateCTM(ctx, -x, -y)
+	ffi.CGContextTranslateCTM(ctx, 0, float64(ph))
+	ffi.CGContextScaleCTM(ctx, scale, -scale)
+	ffi.CGContextTranslateCTM(ctx, -x, -y)
 	mask := ffi.GetID(layer, sel("mask"))
 	WithoutAnimation(func() {
 		if mask != 0 {
@@ -72,8 +72,8 @@ func (p *Picture) Take(layer objc.ID, x, y, w, h, scale float64, hide objc.ID) b
 			ffi.Send(mask, selRelease)
 		}
 	})
-	cgContextRestoreGState(ctx)
-	sendMtlRegionUintUintptrUint(p.tex, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(pw), H: uint(ph), D: 1}, uint(0), cgBitmapContextGetData(ctx), uint(pw*4))
+	ffi.CGContextRestoreGState(ctx)
+	sendMtlRegionUintUintptrUint(p.tex, sel("replaceRegion:mipmapLevel:withBytes:bytesPerRow:"), mtlRegion{W: uint(pw), H: uint(ph), D: 1}, uint(0), ffi.CGBitmapContextGetData(ctx), uint(pw*4))
 	return true
 }
 

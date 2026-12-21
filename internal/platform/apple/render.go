@@ -48,7 +48,7 @@ func RenderDrawing(d *driver.Drawing, size driver.Size, scale float64) (out *ima
 			return
 		}
 		defer Release(bitmap)
-		pixels := cgOffscreenBitmapData(bitmap)
+		pixels := unsafe.Pointer(ffi.CGBitmapContextGetData(bitmap))
 		if pixels == nil {
 			err = errors.New("apple: bitmap has no pixels")
 			return
@@ -89,13 +89,13 @@ func (r *drawingRenderer) bitmap(d *driver.Drawing, size driver.Size, scale floa
 	}
 	w, h := float64(width), float64(height)
 	const premultipliedLast = 1
-	bitmap := cgOffscreenBitmapCreate(0, uintptr(width), uintptr(height), 8, uintptr(width*4), srgb, premultipliedLast)
+	bitmap := cgBitmapContextCreate(0, uintptr(width), uintptr(height), 8, uintptr(width*4), srgb, premultipliedLast)
 	if bitmap == 0 {
 		return 0, 0, 0, errors.New("apple: cannot create the render bitmap")
 	}
-	cgContextClearRect(bitmap, Rect(0, 0, w, h))
-	cgContextTranslateCTM(bitmap, 0, h)
-	cgContextScaleCTM(bitmap, scale, -scale)
+	ffi.CGContextClearRect(bitmap, Rect(0, 0, w, h))
+	ffi.CGContextTranslateCTM(bitmap, 0, h)
+	ffi.CGContextScaleCTM(bitmap, scale, -scale)
 	Play(bitmap, d, d.Ops, CanvasHost{Ratio: scale, BaseUp: true, image: r.image})
 	if r.err != nil {
 		Release(bitmap)
@@ -160,7 +160,7 @@ func (r *drawingRenderer) image(src driver.ImageSource, ratio float64) *loadedIm
 			r.err = err
 			return nil
 		}
-		d = decoded{image: cgBitmapContextCreateImage(bitmap), width: float64(width), height: float64(height), points: off.Size}
+		d = decoded{image: ffi.CGBitmapContextCreateImage(bitmap), width: float64(width), height: float64(height), points: off.Size}
 		Release(bitmap)
 	} else if src.Pixels != nil {
 		d = pixelsImage(src, request{})

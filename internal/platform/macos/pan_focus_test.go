@@ -113,8 +113,7 @@ func TestCancelPanClearsPendingAndCancelsActive(t *testing.T) {
 }
 
 func TestPanScreenPositionDragsPanel(t *testing.T) {
-	cgAPI := eventCG()
-	if cgAPI == nil || cgAPI.mouse == nil {
+	if !eventCG() {
 		t.Skip("CoreGraphics mouse event API unavailable")
 	}
 	onMain(func() {
@@ -199,7 +198,7 @@ func TestPanScreenPositionDragsPanel(t *testing.T) {
 		}
 
 		makeCGMouse := func(cgType uint32, screenPt driver.Point) objc.ID {
-			cg := cgAPI.mouse(0, cgType, apple.CGPoint{X: float64(screenPt.X), Y: float64(screenPt.Y)}, 0)
+			cg := ffi.CGEventCreateMouseEvent(0, cgType, apple.CGPoint{X: float64(screenPt.X), Y: float64(screenPt.Y)}, 0)
 			defer apple.Release(cg)
 			return ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), cg)
 		}

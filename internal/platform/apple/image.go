@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,31 +25,13 @@ import (
 )
 
 var (
-	cfDictionaryGetValue                       func(dict, key uintptr) uintptr
-	cfNumberGetValue                           func(num uintptr, kind int, value unsafe.Pointer) bool
-	cgImageGetWidth                            func(uintptr) int
-	cgImageGetHeight                           func(uintptr) int
-	cgImageGetBytesPerRow                      func(uintptr) int
-	cgImageGetAlphaInfo                        func(uintptr) uint32
-	cgImageGetColorSpace                       func(uintptr) uintptr
-	cgImageCreateCopyWithColorSpace            func(image, space uintptr) uintptr
-	cgImageSourceCreateWithData                func(data, options uintptr) uintptr
-	cgImageSourceCreateWithURL                 func(url, options uintptr) uintptr
-	symCFURLCreateFromFileSystemRepresentation uintptr
-	cgImageSourceCopyProperties                func(src uintptr, i int, options uintptr) uintptr
-	cgImageSourceCreateImage                   func(src uintptr, i int, options uintptr) uintptr
-	cgImageSourceCreateThumbnail               func(src uintptr, i int, options uintptr) uintptr
-	cgImageSourceGetCount                      func(src uintptr) int
-	cgColorSpaceCreateWithName                 func(name uintptr) uintptr
-	cgDataProviderCreateWithData               func(data uintptr) uintptr
-	cgImageCreate                              func(w, h, bits, pixelBits, row int, space uintptr, info uint32, provider, decode uintptr, interpolate bool, intent int32) uintptr
-	srgb                                       uintptr
-	cgExtendedLinearSRGB                       uintptr
-	cgExtendedSRGB                             uintptr
-	cgITUR2100PQ                               uintptr
-	cgITUR2100HLG                              uintptr
-	cgDisplayP3                                uintptr
-	cfTrue                                     uintptr
+	srgb                 uintptr
+	cgExtendedLinearSRGB uintptr
+	cgExtendedSRGB       uintptr
+	cgITUR2100PQ         uintptr
+	cgITUR2100HLG        uintptr
+	cgDisplayP3          uintptr
+	cfTrue               uintptr
 	// The dictionaries of the animated formats, each with its delay keys
 	// (unclamped first) and loop count.
 	animatedKeys                  [][4]uintptr
@@ -75,19 +56,9 @@ var (
 )
 
 func loadImage(cf, cg uintptr) {
-	reg := purego.RegisterLibFunc
-	reg(&cfDictionaryGetValue, cf, "CFDictionaryGetValue")
-	reg(&cfNumberGetValue, cf, "CFNumberGetValue")
-	reg(&cgImageGetWidth, cg, "CGImageGetWidth")
-	reg(&cgImageGetHeight, cg, "CGImageGetHeight")
-	reg(&cgImageGetBytesPerRow, cg, "CGImageGetBytesPerRow")
-	reg(&cgImageGetAlphaInfo, cg, "CGImageGetAlphaInfo")
-	reg(&cgImageGetColorSpace, cg, "CGImageGetColorSpace")
-	reg(&cgImageCreateCopyWithColorSpace, cg, "CGImageCreateCopyWithColorSpace")
-	reg(&cgColorSpaceCreateWithName, cg, "CGColorSpaceCreateWithName")
-	reg(&cgDataProviderCreateWithData, cg, "CGDataProviderCreateWithCFData")
-	reg(&cgImageCreate, cg, "CGImageCreate")
-	srgb = cgColorSpaceCreateWithName(constant(cg, "kCGColorSpaceSRGB"))
+	ffi.LoadCoreFoundation()
+	ffi.LoadCoreGraphics()
+	srgb = ffi.CGColorSpaceCreateWithName(constant(cg, "kCGColorSpaceSRGB"))
 	cfTrue = constant(cf, "kCFBooleanTrue")
 }
 
@@ -96,14 +67,7 @@ func loadImage(cf, cg uintptr) {
 func ensureImageIO() {
 	imageIOOnce.Do(func() {
 		io := load("/System/Library/Frameworks/ImageIO.framework/ImageIO")
-		reg := purego.RegisterLibFunc
-		reg(&cgImageSourceCreateWithData, io, "CGImageSourceCreateWithData")
-		reg(&cgImageSourceCreateWithURL, io, "CGImageSourceCreateWithURL")
-		symCFURLCreateFromFileSystemRepresentation = symbol(cfLib, "CFURLCreateFromFileSystemRepresentation")
-		reg(&cgImageSourceCopyProperties, io, "CGImageSourceCopyPropertiesAtIndex")
-		reg(&cgImageSourceCreateImage, io, "CGImageSourceCreateImageAtIndex")
-		reg(&cgImageSourceCreateThumbnail, io, "CGImageSourceCreateThumbnailAtIndex")
-		reg(&cgImageSourceGetCount, io, "CGImageSourceGetCount")
+		ffi.LoadImageIO()
 		for _, k := range [][4]string{
 			{"kCGImagePropertyGIFDictionary", "kCGImagePropertyGIFUnclampedDelayTime", "kCGImagePropertyGIFDelayTime", "kCGImagePropertyGIFLoopCount"},
 			{"kCGImagePropertyWebPDictionary", "kCGImagePropertyWebPUnclampedDelayTime", "kCGImagePropertyWebPDelayTime", "kCGImagePropertyWebPLoopCount"},
@@ -136,7 +100,7 @@ func ensureHDRColorSpaces() {
 		loadColorSpace := func(name string) uintptr {
 			if sym, err := purego.Dlsym(cgLib, name); err == nil && sym != 0 {
 				if ref := **(**uintptr)(unsafe.Pointer(&sym)); ref != 0 {
-					return cgColorSpaceCreateWithName(ref)
+					return ffi.CGColorSpaceCreateWithName(ref)
 				}
 			}
 			return 0
@@ -291,13 +255,13 @@ func (d *decoded) release() {
 // animation reads the delays, loop count, and maximum frame dimensions of an
 // animated source's frames; ok is false for a still one.
 func animation(src uintptr) (delays []float64, loops int, maxW, maxH float64, ok bool) {
-	n := min(cgImageSourceGetCount(src), maxFrames)
+	n := min(ffi.CGImageSourceGetCount(src), maxFrames)
 	if n < 2 {
 		return nil, 0, 0, 0, false
 	}
 	for i := range n {
 		delay := 0.1
-		props := cgImageSourceCopyProperties(src, i, 0)
+		props := ffi.CGImageSourceCopyPropertiesAtIndex(src, i, 0)
 		if props != 0 {
 			fw, fh := number(props, keyWidth), number(props, keyHeight)
 			if number(props, keyTurn) >= 5 {
@@ -306,7 +270,7 @@ func animation(src uintptr) (delays []float64, loops int, maxW, maxH float64, ok
 			maxW = max(maxW, fw)
 			maxH = max(maxH, fh)
 			for _, k := range animatedKeys {
-				dict := cfDictionaryGetValue(props, k[0])
+				dict := ffi.CFDictionaryGetValue(props, k[0])
 				if dict == 0 {
 					continue
 				}
@@ -335,9 +299,7 @@ func cfFileURL(path string) uintptr {
 	if len(path) == 0 {
 		return 0
 	}
-	r, _, _ := purego.SyscallN(symCFURLCreateFromFileSystemRepresentation, 0, uintptr(unsafe.Pointer(unsafe.StringData(path))), uintptr(len(path)), 0)
-	runtime.KeepAlive(path)
-	return r
+	return ffi.CFURLCreateFromFileSystemRepresentation(0, unsafe.StringData(path), len(path), false)
 }
 
 // decode decodes data upright and at once, at the size r shows it, in
@@ -366,9 +328,9 @@ func decode(ctx context.Context, data []byte, r request) (d decoded, err error) 
 			return
 		}
 		ensureImageIO()
-		cfData := cfDataCreate(0, &data[0], len(data))
+		cfData := ffi.CFDataCreate(0, &data[0], len(data))
 		defer Release(cfData)
-		src := cgImageSourceCreateWithData(cfData, 0)
+		src := ffi.CGImageSourceCreateWithData(cfData, 0)
 		if src == 0 {
 			err = errors.New("apple: unsupported image data")
 			return
@@ -442,7 +404,7 @@ func decodeFile(ctx context.Context, lf imageload.LocalFile, r request, progress
 			return
 		}
 		defer Release(cfURL)
-		src := cgImageSourceCreateWithURL(cfURL, 0)
+		src := ffi.CGImageSourceCreateWithURL(cfURL, 0)
 		if src != 0 {
 			defer Release(src)
 			img, derr := decodeImageSource(src, r)
@@ -491,19 +453,19 @@ func decodeImageSource(src uintptr, r request) (decoded, error) {
 	}
 	opts := thumbnailOptions(m)
 	defer Release(opts)
-	img := cgImageSourceCreateThumbnail(src, 0, opts)
+	img := ffi.CGImageSourceCreateThumbnailAtIndex(src, 0, opts)
 	if img == 0 {
 		return decoded{}, errors.New("apple: cannot decode the image")
 	}
 	// An animated image plays unblurred, as NSH's does.
 	if !r.still && r.blur <= 0 {
-		n := min(cgImageSourceGetCount(src), maxFrames)
-		if animatedFrameLimit(n, cgImageGetWidth(img), cgImageGetHeight(img), maxAnimationBytes) > 1 {
+		n := min(ffi.CGImageSourceGetCount(src), maxFrames)
+		if animatedFrameLimit(n, ffi.CGImageGetWidth(img), ffi.CGImageGetHeight(img), maxAnimationBytes) > 1 {
 			if delays, loops, maxW, maxH, ok := animation(src); ok && animatedFramesFit(len(delays), maxW, maxH, m) {
 				d := decoded{image: img, width: w, height: h, scale: r.scale, points: pointsOf(w, h, r.scale), frames: make([]uintptr, 1, len(delays)), loops: loops}
 				d.frames[0] = img
 				for i := 1; i < len(delays); i++ {
-					f := cgImageSourceCreateThumbnail(src, i, opts)
+					f := ffi.CGImageSourceCreateThumbnailAtIndex(src, i, opts)
 					if f == 0 {
 						break
 					}
@@ -517,7 +479,7 @@ func decodeImageSource(src uintptr, r request) (decoded, error) {
 		}
 	}
 	if r.blur > 0 {
-		dw, dh := float64(cgImageGetWidth(img)), float64(cgImageGetHeight(img))
+		dw, dh := float64(ffi.CGImageGetWidth(img)), float64(ffi.CGImageGetHeight(img))
 		radius := r.blur * r.ratio
 		if ppp := (request{mode: r.mode, view: r.view, scale: r.scale * dw / w}).pointsPerPixel(dw, dh); ppp > 0 {
 			radius = r.blur / ppp
@@ -634,7 +596,7 @@ func DecodeStillRGBA(data []byte, cover int, scale float32) (res *StillRGBA, err
 }
 
 func copyStillRGBA(img uintptr) (*StillRGBA, error) {
-	w, h := int(cgImageGetWidth(img)), int(cgImageGetHeight(img))
+	w, h := int(ffi.CGImageGetWidth(img)), int(ffi.CGImageGetHeight(img))
 	if w <= 0 || h <= 0 {
 		return nil, errors.New("apple: image has no pixels")
 	}
@@ -648,8 +610,8 @@ func copyStillRGBA(img uintptr) (*StillRGBA, error) {
 		return nil, errors.New("apple: cannot allocate RGBA bitmap")
 	}
 	defer Release(ctx)
-	cgContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), img)
-	ptr := cgBitmapContextGetData(ctx)
+	ffi.CGContextDrawImage(ctx, Rect(0, 0, float64(w), float64(h)), img)
+	ptr := ffi.CGBitmapContextGetData(ctx)
 	pix := make([]byte, w*h*4)
 	copy(pix, unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&ptr))), w*h*4))
 	return &StillRGBA{
@@ -685,10 +647,10 @@ func retagColorSpace(img uintptr, cs driver.ImageColorSpace) uintptr {
 		return img
 	}
 	space := cgColorSpace(cs)
-	if space == 0 || cgImageGetColorSpace(img) == space {
+	if space == 0 || ffi.CGImageGetColorSpace(img) == space {
 		return img
 	}
-	if tagged := cgImageCreateCopyWithColorSpace(img, space); tagged != 0 {
+	if tagged := ffi.CGImageCreateCopyWithColorSpace(img, space); tagged != 0 {
 		Release(img)
 		return tagged
 	}
@@ -715,12 +677,12 @@ func rgbaImageWithSpace(pix []byte, w, h int, space uintptr) uintptr {
 	if space == 0 {
 		space = srgb
 	}
-	cfData := cfDataCreate(0, &pix[0], w*h*4)
+	cfData := ffi.CFDataCreate(0, &pix[0], w*h*4)
 	defer Release(cfData)
-	provider := cgDataProviderCreateWithData(cfData)
+	provider := ffi.CGDataProviderCreateWithCFData(cfData)
 	defer Release(provider)
 	const premultipliedLast = 1
-	return cgImageCreate(w, h, 8, 32, w*4, space, premultipliedLast, provider, 0, true, 0)
+	return ffi.CGImageCreate(w, h, 8, 32, w*4, space, premultipliedLast, provider, 0, true, 0)
 }
 
 // pixelsImage makes a CGImage of src's pixels, as the core copied them, blurred as r asks: at once, on the main thread, with no load or decode. Its natural size is the one src declares, else a point a pixel.
@@ -804,7 +766,7 @@ func imageSizeFile(lf imageload.LocalFile) (sz driver.Size, err error) {
 			return
 		}
 		defer Release(cfURL)
-		src := cgImageSourceCreateWithURL(cfURL, 0)
+		src := ffi.CGImageSourceCreateWithURL(cfURL, 0)
 		if src != 0 {
 			defer Release(src)
 			s, serr := cgImageSourceSize(src)
@@ -835,9 +797,9 @@ func cgImageSize(data []byte) (sz driver.Size, err error) {
 	}
 	WithPool(func() {
 		ensureImageIO()
-		cfData := cfDataCreate(0, &data[0], len(data))
+		cfData := ffi.CFDataCreate(0, &data[0], len(data))
 		defer Release(cfData)
-		src := cgImageSourceCreateWithData(cfData, 0)
+		src := ffi.CGImageSourceCreateWithData(cfData, 0)
 		if src == 0 {
 			err = errors.New("apple: unsupported image data")
 			return
@@ -854,7 +816,7 @@ func cgImageSourceSize(src uintptr) (driver.Size, error) {
 }
 
 func imageSourceDimensions(src uintptr) (float64, float64, error) {
-	props := cgImageSourceCopyProperties(src, 0, 0)
+	props := ffi.CGImageSourceCopyPropertiesAtIndex(src, 0, 0)
 	if props == 0 {
 		return 0, 0, errors.New("apple: unsupported image data")
 	}
@@ -883,9 +845,9 @@ func thumbnailOptions(m float64) uintptr {
 
 func number(dict, key uintptr) float64 {
 	var v float64
-	if n := cfDictionaryGetValue(dict, key); n != 0 {
+	if n := ffi.CFDictionaryGetValue(dict, key); n != 0 {
 		const float64Type = 6
-		cfNumberGetValue(n, float64Type, unsafe.Pointer(&v))
+		ffi.CFNumberGetValue(n, float64Type, unsafe.Pointer(&v))
 	}
 	return v
 }
@@ -1081,7 +1043,7 @@ func (iv *ImageView) outgrown() bool {
 		return false
 	}
 	// maxPixels is 0 when the view needs all of the source.
-	have := max(float64(cgImageGetWidth(iv.image)), float64(cgImageGetHeight(iv.image)))
+	have := max(float64(ffi.CGImageGetWidth(iv.image)), float64(ffi.CGImageGetHeight(iv.image)))
 	// A frame the app draws shows at its own size, so only a decoded
 	// source shrinks.
 	src := iv.config.Source
@@ -1346,7 +1308,7 @@ func (iv *ImageView) show(img decoded, source bool, fade time.Duration) {
 	}
 	iv.image, iv.shown, iv.source = img.image, img, source && img.image != 0
 	iv.shownID++
-	iv.reduced = img.image != 0 && float64(cgImageGetWidth(img.image)) < img.width
+	iv.reduced = img.image != 0 && float64(ffi.CGImageGetWidth(img.image)) < img.width
 	iv.render(fade)
 }
 
@@ -1435,39 +1397,39 @@ func (iv *ImageView) Draw(ctx uintptr) {
 		return
 	}
 	fit := iv.fitted()
-	cgContextSaveGState(ctx)
-	defer cgContextRestoreGState(ctx)
+	ffi.CGContextSaveGState(ctx)
+	defer ffi.CGContextRestoreGState(ctx)
 	w, h := iv.bounds.Width, iv.bounds.Height
 	if radii := iv.corners.Radii(driver.Size{Width: driver.Points(w), Height: driver.Points(h)}); radii != (driver.Corners{}) {
-		cgContextBeginPath(ctx)
+		ffi.CGContextBeginPath(ctx)
 		path := cgPath(driver.RoundedRect(nil, 0, 0, w, h, radii, iv.corners.ContinuousCorners, false))
-		cgContextAddPath(ctx, path)
+		ffi.CGContextAddPath(ctx, path)
 		Release(path)
-		cgContextClip(ctx)
+		ffi.CGContextClip(ctx)
 	} else {
-		cgContextClipToRect(ctx, Rect(0, 0, w, h))
+		ffi.CGContextClipToRect(ctx, Rect(0, 0, w, h))
 	}
 	// Images draw bottom up: flip them into the top-down space.
-	cgContextTranslateCTM(ctx, fit.Origin.X, fit.Origin.Y+fit.Size.Height)
-	cgContextScaleCTM(ctx, 1, -1)
+	ffi.CGContextTranslateCTM(ctx, fit.Origin.X, fit.Origin.Y+fit.Size.Height)
+	ffi.CGContextScaleCTM(ctx, 1, -1)
 	box := Rect(0, 0, fit.Size.Width, fit.Size.Height)
 	setImageSampling(ctx, iv.config.Sampling)
 	if iv.tint == 0 {
-		cgContextDrawImage(ctx, box, iv.image)
+		ffi.CGContextDrawImage(ctx, box, iv.image)
 		return
 	}
-	cgContextClipToMask(ctx, box, iv.image)
+	ffi.CGContextClipToMask(ctx, box, iv.image)
 	color := CGColor(iv.tint)
-	cgContextSetFillColor(ctx, color)
+	ffi.CGContextSetFillColorWithColor(ctx, color)
 	Release(color)
-	cgContextFillRect(ctx, box)
+	ffi.CGContextFillRect(ctx, box)
 }
 
 // setImageSampling changes interpolation in a saved graphics state.
 func setImageSampling(ctx uintptr, sampling driver.ImageSampling) {
 	if sampling == driver.ImageSamplingNearest {
 		const cgInterpolationNone = 1
-		cgContextSetInterpolationQuality(ctx, cgInterpolationNone)
+		ffi.CGContextSetInterpolationQuality(ctx, cgInterpolationNone)
 	}
 }
 

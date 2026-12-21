@@ -37,20 +37,17 @@ var (
 // NSExtensionMain. Each previewed file mounts an embedded NSGo View inside the
 // controller's root view.
 func RunQuickLook(makeApp func(path, url string) (engine.App, engine.HostOptions), opts Options) {
-	lib, err := purego.Dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", purego.RTLD_NOW|purego.RTLD_GLOBAL)
-	if err != nil {
-		panic(err)
+	if !ffi.LoadFoundation() {
+		panic("macos: Foundation did not load")
 	}
 	registerQuickLookController(makeApp, opts)
-	var extensionMain func(int, unsafe.Pointer) int
-	purego.RegisterLibFunc(&extensionMain, lib, "NSExtensionMain")
 	argv := make([]*byte, 0, len(os.Args)+1)
 	for _, arg := range os.Args {
 		b := append([]byte(arg), 0)
 		argv = append(argv, &b[0])
 	}
 	argv = append(argv, nil)
-	code := extensionMain(len(os.Args), unsafe.Pointer(&argv[0]))
+	code := ffi.NSExtensionMain(len(os.Args), unsafe.Pointer(&argv[0]))
 	runtime.KeepAlive(argv)
 	os.Exit(code)
 }

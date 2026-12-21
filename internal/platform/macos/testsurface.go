@@ -19,7 +19,6 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
@@ -368,17 +367,17 @@ func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton
 			if down {
 				cgType = evOtherDown
 			}
-			cg := cgEventCreateMouseEvent(0, cgType, t.screenPoint(at), uint32(btnNum))
+			cg := ffi.CGEventCreateMouseEvent(0, cgType, t.screenPoint(at), uint32(btnNum))
 			if cg == 0 {
 				return
 			}
 			defer apple.Release(cg)
 			const fieldClickState, fieldButtonNumber, fieldWindowUnder, fieldWindowHandle = 1, 3, 91, 92
 			winNum := int64(ffi.GetInt(t.s.window, sel("windowNumber")))
-			cgEventSetIntegerValueField(cg, fieldClickState, 1)
-			cgEventSetIntegerValueField(cg, fieldButtonNumber, int64(btnNum))
-			cgEventSetIntegerValueField(cg, fieldWindowUnder, winNum)
-			cgEventSetIntegerValueField(cg, fieldWindowHandle, winNum)
+			ffi.CGEventSetIntegerValueField(cg, fieldClickState, 1)
+			ffi.CGEventSetIntegerValueField(cg, fieldButtonNumber, int64(btnNum))
+			ffi.CGEventSetIntegerValueField(cg, fieldWindowUnder, winNum)
+			ffi.CGEventSetIntegerValueField(cg, fieldWindowHandle, winNum)
 			var flags uint64
 			if mods.Shift {
 				flags |= flagShift
@@ -392,7 +391,7 @@ func (t *testSurface) mouseButtonStep(at driver.Point, button driver.MouseButton
 			if mods.Platform {
 				flags |= flagCommand
 			}
-			cgEventSetFlags(cg, flags)
+			ffi.CGEventSetFlags(cg, flags)
 			ev := ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), cg)
 			if ev == 0 {
 				return
@@ -507,48 +506,23 @@ func steps(a, b driver.Point, step driver.Points) []driver.Point {
 }
 
 var (
-	cgEventCreateMouseEvent          func(source uintptr, mouseType uint32, pos apple.CGPoint, button uint32) uintptr
-	cgEventCreateScrollWheelEvent2   func(source uintptr, units uint32, count uint32, w1, w2, w3 int32) uintptr
-	cgEventSetIntegerValueField      func(event uintptr, field uint32, value int64)
-	cgEventSetFlags                  func(event uintptr, flags uint64)
-	cgEventSetLocation               func(event uintptr, p apple.CGPoint)
-	cgWindowListCreateImage          func(bounds apple.CGRect, option uint32, window uint32, imageOption uint32) uintptr
-	cgWindowListCreateImageFromArray func(bounds apple.CGRect, windows uintptr, imageOption uint32) uintptr
-	cfWindowIDArrayCreate            func(allocator uintptr, values *uintptr, count int, callbacks uintptr) uintptr
-	cgImageCreateWithImageInRect     func(image uintptr, r apple.CGRect) uintptr
-	cgPopupMenuLevel                 int32
-	screenshotFallbackOnce           sync.Once
+	cgLoaded               sync.Once
+	cgPopupMenuLevel       int32
+	screenshotFallbackOnce sync.Once
 )
 
+// loadCG loads CoreGraphics' window and event functions, once. A system
+// without CGWindowListCreateImage, deprecated since macOS 14, captures
+// through AppKit instead of failing to load.
 func loadCG() {
-	if cgEventSetLocation != nil {
-		return
-	}
-	cg, err := purego.Dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", purego.RTLD_NOW)
-	if err != nil {
-		panic(err)
-	}
-	purego.RegisterLibFunc(&cgEventCreateMouseEvent, cg, "CGEventCreateMouseEvent")
-	purego.RegisterLibFunc(&cgEventCreateScrollWheelEvent2, cg, "CGEventCreateScrollWheelEvent2")
-	purego.RegisterLibFunc(&cgEventSetIntegerValueField, cg, "CGEventSetIntegerValueField")
-	purego.RegisterLibFunc(&cgEventSetFlags, cg, "CGEventSetFlags")
-	purego.RegisterLibFunc(&cgEventSetLocation, cg, "CGEventSetLocation")
-	// Deprecated since macOS 14; a system without it captures through AppKit instead of failing to load.
-	if _, err := purego.Dlsym(cg, "CGWindowListCreateImage"); err == nil {
-		purego.RegisterLibFunc(&cgWindowListCreateImage, cg, "CGWindowListCreateImage")
-		purego.RegisterLibFunc(&cgImageCreateWithImageInRect, cg, "CGImageCreateWithImageInRect")
-	}
-	if addr, err := purego.Dlsym(cg, "CGWindowListCreateImageFromArray"); err == nil {
-		cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_NOW)
-		if err == nil {
-			purego.RegisterFunc(&cgWindowListCreateImageFromArray, addr)
-			purego.RegisterLibFunc(&cfWindowIDArrayCreate, cf, "CFArrayCreate")
-			if cgWindowLevelForKey == nil {
-				purego.RegisterLibFunc(&cgWindowLevelForKey, cg, "CGWindowLevelForKey")
-			}
-			cgPopupMenuLevel = cgWindowLevelForKey(11) // kCGPopUpMenuWindowLevelKey
+	cgLoaded.Do(func() {
+		if !ffi.LoadCoreGraphics() || !ffi.LoadCoreFoundation() {
+			panic("macos: CoreGraphics did not load")
 		}
-	}
+		if ffi.HasCGWindowListCreateImageFromArray() {
+			cgPopupMenuLevel = ffi.CGWindowLevelForKey(11) // kCGPopUpMenuWindowLevelKey
+		}
+	})
 }
 
 // Scroll is a trackpad gesture: it begins, moves 20 points at most every
@@ -571,11 +545,11 @@ func (t *testSurface) Scroll(at driver.Point, delta driver.Point) error {
 		onMainSync(func() {
 			// The wheel's deltas are the content's way: positive shows what
 			// is above or left.
-			ev := cgEventCreateScrollWheelEvent2(0, pixel, 2, int32(-dy), int32(-dx), 0)
+			ev := ffi.CGEventCreateScrollWheelEvent2(0, pixel, 2, int32(-dy), int32(-dx), 0)
 			defer apple.Release(ev)
-			cgEventSetIntegerValueField(ev, scrollPhase, phase)
-			cgEventSetIntegerValueField(ev, continuous, 1)
-			cgEventSetLocation(ev, t.screenPoint(at))
+			ffi.CGEventSetIntegerValueField(ev, scrollPhase, phase)
+			ffi.CGEventSetIntegerValueField(ev, continuous, 1)
+			ffi.CGEventSetLocation(ev, t.screenPoint(at))
 			ns := ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), ev)
 			rememberTestInput(ns)
 			// AppKit hands wheels to the window under the system's pointer,
@@ -626,12 +600,12 @@ func (t *testSurface) Wheel(at, delta driver.Point, mods driver.Modifiers) error
 			*t.s.testPointer = t.windowPoint(at)
 		}
 		t.s.commitPending()
-		ev := cgEventCreateScrollWheelEvent2(0, line, 2, linesY, linesX, 0)
+		ev := ffi.CGEventCreateScrollWheelEvent2(0, line, 2, linesY, linesX, 0)
 		defer apple.Release(ev)
 		if flags != 0 {
-			cgEventSetFlags(ev, flags)
+			ffi.CGEventSetFlags(ev, flags)
 		}
-		cgEventSetLocation(ev, t.screenPoint(at))
+		ffi.CGEventSetLocation(ev, t.screenPoint(at))
 		ns := ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), ev)
 		rememberTestInput(ns)
 		if hit := t.hit(at); hit != 0 {
@@ -1288,7 +1262,7 @@ func (s *surface) compositedAttempt(bounds apple.CGRect) (data []byte, retry boo
 	if number <= 0 {
 		return nil, true
 	}
-	if loadCG(); cgWindowListCreateImage == nil && cgWindowListCreateImageFromArray == nil {
+	if loadCG(); !ffi.HasCGWindowListCreateImage() && !ffi.HasCGWindowListCreateImageFromArray() {
 		return nil, false
 	}
 	wp := ffi.GetPointOfPointID(v, sel("convertPoint:toView:"), apple.CGPoint{}, objc.ID(0))
@@ -1301,7 +1275,7 @@ func (s *surface) compositedAttempt(bounds apple.CGRect) (data []byte, retry boo
 	rect := apple.Rect(origin.X, origin.Y, bounds.Size.Width, bounds.Size.Height)
 	const imageOptions = windowImageBoundsIgnoreFrame | windowImageBestResolution
 	image := s.popupImage(rect, uint32(number), imageOptions)
-	if image == 0 && cgWindowListCreateImage != nil {
+	if image == 0 && ffi.HasCGWindowListCreateImage() {
 		image = windowImage(w, rect, uint32(number), windowListIncludingWindow, imageOptions)
 	}
 	if image == 0 {
@@ -1444,7 +1418,7 @@ func imageIsAllTransparent(img image.Image) bool {
 
 // windowImage captures the whole window and crops it to rect, in the global top-left coordinates CGWindowListCreateImage takes. A capture of rect itself keeps only the part of the window that is on a screen and leaves the rest transparent, as when a window larger than its screen is centred on it; the whole window's composite does not depend on the screen. https://github.com/nsgo-dev/nsgo/issues/2788
 func windowImage(w objc.ID, rect apple.CGRect, number, option, imageOptions uint32) uintptr {
-	whole := cgWindowListCreateImage(apple.Rect(math.Inf(1), math.Inf(1), 0, 0), option, number, imageOptions)
+	whole := ffi.CGWindowListCreateImage(apple.Rect(math.Inf(1), math.Inf(1), 0, 0), option, number, imageOptions)
 	if whole == 0 {
 		return 0
 	}
@@ -1458,7 +1432,7 @@ func windowImage(w objc.ID, rect apple.CGRect, number, option, imageOptions uint
 	if width != int(math.Round(frame.Size.Width*scale)) || height != int(math.Round(frame.Size.Height*scale)) {
 		return 0
 	}
-	return cgImageCreateWithImageInRect(whole, apple.Rect(
+	return ffi.CGImageCreateWithImageInRect(whole, apple.Rect(
 		math.Round((rect.Origin.X-frame.Origin.X)*scale), math.Round((rect.Origin.Y-top)*scale),
 		math.Round(rect.Size.Width*scale), math.Round(rect.Size.Height*scale)))
 }
@@ -1466,11 +1440,11 @@ func windowImage(w objc.ID, rect apple.CGRect, number, option, imageOptions uint
 // popupImage uses only explicit window IDs: other apps' windows must never
 // appear in the capture, even if they overlap the window or its menu.
 func (s *surface) popupImage(bounds apple.CGRect, window, options uint32) uintptr {
-	if s.popup == 0 || !s.tracking || cgWindowListCreateImageFromArray == nil || !loadWindowList() {
+	if s.popup == 0 || !s.tracking || !ffi.HasCGWindowListCreateImageFromArray() || !loadWindowList() {
 		return 0
 	}
 	const windowListAboveWindow = 1 << 1
-	list := cgWindowListCopyWindowInfo(windowListAboveWindow, window)
+	list := ffi.CGWindowListCopyWindowInfo(windowListAboveWindow, window)
 	if list == 0 {
 		return 0
 	}
@@ -1499,12 +1473,12 @@ func (s *surface) popupImage(bounds apple.CGRect, window, options uint32) uintpt
 	windows = append(windows, uintptr(window))
 	// CGWindowIDs are packed into a CFArray as pointer-sized integers,
 	// not as CFNumbers. A nil callback table keeps them as raw values.
-	array := cfWindowIDArrayCreate(0, &windows[0], len(windows), 0)
+	array := ffi.CFArrayCreate(0, &windows[0], len(windows), 0)
 	if array == 0 {
 		return 0
 	}
 	defer apple.Release(array)
-	return cgWindowListCreateImageFromArray(bounds, array, options)
+	return ffi.CGWindowListCreateImageFromArray(bounds, array, options)
 }
 
 // pngFromBitmapRep encodes rep as a PNG in sRGB, converting it from the window's color space, which both the WindowServer composite and the AppKit fallback carry.

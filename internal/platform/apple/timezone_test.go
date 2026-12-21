@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
@@ -31,11 +30,7 @@ func TestTimeLocalStartsAsTheSystemsZone(t *testing.T) {
 
 // A change of the system's zone makes time.Local the new zone, with NSTimeZone's rules for its past and future offsets. The test changes the zone as NSTimeZone reads it, through the process's TZ.
 func TestTimeLocalFollowsAChangeOfZone(t *testing.T) {
-	libc := load("/usr/lib/libSystem.B.dylib")
-	var setenv func(name, value string, overwrite int32) int32
-	var unsetenv func(name string) int32
-	purego.RegisterLibFunc(&setenv, libc, "setenv")
-	purego.RegisterLibFunc(&unsetenv, libc, "unsetenv")
+	ffi.LoadSystem()
 	nsTimeZone := objc.ID(Class("NSTimeZone"))
 	center := ffi.GetID(objc.ID(Class("NSNotificationCenter")), sel("defaultCenter"))
 	changed := Global(foundationPath, "NSSystemTimeZoneDidChangeNotification")
@@ -43,9 +38,9 @@ func TestTimeLocalFollowsAChangeOfZone(t *testing.T) {
 	tz, hadTZ := os.LookupEnv("TZ")
 	t.Cleanup(func() {
 		if hadTZ {
-			setenv("TZ", tz, 1)
+			ffi.Setenv("TZ", tz, 1)
 		} else {
-			unsetenv("TZ")
+			ffi.Unsetenv("TZ")
 		}
 		withPool(func() { ffi.Send(nsTimeZone, sel("resetSystemTimeZone")) })
 		time.Local = local
@@ -58,7 +53,7 @@ func TestTimeLocalFollowsAChangeOfZone(t *testing.T) {
 	}
 	for _, name := range []string{"America/Nuuk", "Asia/Kathmandu", "Australia/Lord_Howe", "Europe/Dublin"} {
 		withPool(func() {
-			setenv("TZ", name, 1)
+			ffi.Setenv("TZ", name, 1)
 			ffi.Send(nsTimeZone, sel("resetSystemTimeZone"))
 			ffi.SendIDID(center, sel("postNotificationName:object:"), changed, objc.ID(0))
 			if time.Local.String() != name {

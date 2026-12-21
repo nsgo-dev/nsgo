@@ -48,7 +48,7 @@ func guardWebTracking(web objc.ID) {
 		}
 		if sub != 0 {
 			loadSetClass()
-			objectSetClass(owner, sub)
+			ffi.ObjectSetClass(owner, sub)
 		}
 	}
 }

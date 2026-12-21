@@ -49,10 +49,10 @@ func TestPhaselessMouseWheelMovesDirectly(t *testing.T) {
 			if continuous {
 				unit = unitPixel
 			}
-			cg := testCGCreateScrollWheel2(0, unit, 2, dy, 0, 0)
+			cg := ffi.CGEventCreateScrollWheelEvent2(0, unit, 2, dy, 0, 0)
 			defer apple.Release(cg)
 			if continuous {
-				testCGSetIntField(cg, fieldContinuous, 1)
+				ffi.CGEventSetIntegerValueField(cg, fieldContinuous, 1)
 			}
 			return ffi.GetIDOfUintptr(objc.ID(apple.Class("NSEvent")), sel("eventWithCGEvent:"), cg)
 		}

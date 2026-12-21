@@ -25,8 +25,7 @@ var storeKitLibraries = []string{"NSGoStoreKit.framework/NSGoStoreKit", "libNSGo
 
 // storeKit is the loaded library and the calls it has not answered yet.
 var storeKit struct {
-	mu   sync.Mutex
-	call func(id uint32, request string)
+	mu sync.Mutex
 	// calls are the requests waiting for an answer, by the library's call ID, which next numbers.
 	calls map[uint32]storeKitCall
 	next  uint32
@@ -88,18 +87,12 @@ func loadStoreKit() bool {
 		if lib == 0 {
 			return
 		}
-		var start func(answer uintptr)
-		for _, f := range []struct {
-			fn   any
-			name string
-		}{{&start, "nsgo_storekit_start"}, {&storeKit.call, "nsgo_storekit_call"}} {
-			if _, err := purego.Dlsym(lib, f.name); err != nil {
-				logging.Errorf("nsgo: in-app purchases are unavailable: the app's NSGoStoreKit has no %s: build it again", f.name)
-				return
-			}
-			purego.RegisterLibFunc(f.fn, lib, f.name)
+		if missing := ffi.BindStoreKit(lib); missing != "" {
+			logging.Errorf("nsgo: in-app purchases are unavailable: the app's NSGoStoreKit has no %s: build it again", missing)
+			return
 		}
-		start(purego.NewCallback(storeKitAnswered))
+		ffi.StoreKitAnswered = storeKitAnswered
+		ffi.StoreKitStart(ffi.StoreKitAnsweredCallback())
 		loadStoreKitOK = true
 	})
 	return loadStoreKitOK
@@ -175,7 +168,7 @@ func HandlePurchase(it *driver.MountItem, anchor objc.ID, dispatch func(driver.E
 	}
 	storeKit.calls[id] = storeKitCall{count: it.Count, dispatch: dispatch}
 	storeKit.mu.Unlock()
-	storeKit.call(id, string(data))
+	ffi.StoreKitCall(id, string(data))
 }
 
 // storeKitRequest is a request as the library reads it (cmd/nsgo/storekit's Request).

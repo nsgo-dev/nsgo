@@ -111,21 +111,23 @@ func String(p *byte, n int) uintptr {
 	return stringCreate(0, p, n, utf8, false)
 }
 
-// Call calls fn, a C function found at run time, with up to four
-// arguments and a result that are pointers or integers, through c0's
-// trampolines: it reenters, as nothing is known of fn.
+// Call calls fn, a C function found at run time, such as a block's
+// invoke or a handler another library installed, with up to ten arguments
+// and a result that are integers, through c0's trampolines: it reenters,
+// as nothing is known of fn. Unused argument registers are zero, which a
+// C function with fewer arguments ignores.
 func Call(fn uintptr, args ...uintptr) uintptr {
-	switch len(args) {
-	case 0:
-		return c0rt.ReenterGP0(fn)
-	case 1:
-		return c0rt.ReenterGP1(fn, args[0])
-	case 2:
-		return c0rt.ReenterGP2(fn, args[0], args[1])
-	case 3:
-		return c0rt.ReenterGP3(fn, args[0], args[1], args[2])
-	case 4:
-		return c0rt.ReenterGP4(fn, args[0], args[1], args[2], args[3])
+	var a [10]uintptr
+	copy(a[:], args)
+	switch {
+	case len(args) <= 4:
+		return c0rt.ReenterGP4(fn, a[0], a[1], a[2], a[3])
+	case len(args) <= 7:
+		return c0rt.ReenterGP7(fn, a[0], a[1], a[2], a[3], a[4], a[5], a[6])
+	case len(args) <= 8:
+		return c0rt.ReenterGP8(fn, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7])
+	case len(args) <= 10:
+		return c0rt.ReenterGP10(fn, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9])
 	}
 	panic("ffi: too many arguments to Call")
 }

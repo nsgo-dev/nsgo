@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
 // TestOneLineMatchesTheFramesetter lays texts on one line out both ways,
@@ -52,7 +53,7 @@ func TestTextsMeasureWhatTheFramesetterDoes(t *testing.T) {
 				if !width.IsAuto() {
 					w = float64(width)
 				}
-				fs := ctFramesetterSuggestSize(p.(*prepared).framesetter(), 0, 0, 0, w, unbounded, 0)
+				fs := ffi.CTFramesetterSuggestFrameSizeWithConstraints(p.(*prepared).framesetter(), 0, 0, 0, w, unbounded, 0)
 				want := driver.Size{Width: driver.Points(fs.Width), Height: driver.Points(fs.Height)}
 				if got := p.Measure(width); got != want {
 					t.Errorf("fast=%v: %q at %v measures %v, want the framesetter's %v", fast, text, width, got, want)

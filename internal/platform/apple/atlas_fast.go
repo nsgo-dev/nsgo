@@ -10,59 +10,23 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/ebitengine/purego"
-
 	"github.com/nsgo-dev/nsgo/internal/driver"
+	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
-// CoreGraphics bitmap and color-space inspection calls used by the fast
-// DrawAtlas blitter. Pointer/integer calls go through purego.SyscallN so
-// checking the context on every frame allocates nothing.
+// The color spaces the fast DrawAtlas blitter draws into unconverted.
 var (
-	cgBitmapData        func(ctx uintptr) uintptr
-	cgBitmapWidth       func(ctx uintptr) uintptr
-	cgBitmapHeight      func(ctx uintptr) uintptr
-	cgBitmapBytesPerRow func(ctx uintptr) uintptr
-	cgBitmapBPC         func(ctx uintptr) uintptr
-	cgBitmapBPP         func(ctx uintptr) uintptr
-	cgBitmapInfo        func(ctx uintptr) uint32
-	cgBitmapColorSpace  func(ctx uintptr) uintptr
-	cgColorSpaceName    func(cs uintptr) uintptr
-	cgColorSpaceModel   func(cs uintptr) int32
-	cfEqual             func(a, b uintptr) bool
-	cgSRGBName          uintptr
-	cgDeviceRGBName     uintptr
+	cgSRGBName      uintptr
+	cgDeviceRGBName uintptr
 )
 
 var atlasOnce sync.Once
 
 func ensureAtlas() {
 	atlasOnce.Do(func() {
-		cf, cg := cfLib, cgLib
-		registerSyscall(&cgBitmapData, cg, "CGBitmapContextGetData")
-		registerSyscall(&cgBitmapWidth, cg, "CGBitmapContextGetWidth")
-		registerSyscall(&cgBitmapHeight, cg, "CGBitmapContextGetHeight")
-		registerSyscall(&cgBitmapBytesPerRow, cg, "CGBitmapContextGetBytesPerRow")
-		registerSyscall(&cgBitmapBPC, cg, "CGBitmapContextGetBitsPerComponent")
-		registerSyscall(&cgBitmapBPP, cg, "CGBitmapContextGetBitsPerPixel")
-		registerSyscall(&cgBitmapColorSpace, cg, "CGBitmapContextGetColorSpace")
-		registerSyscall(&cgColorSpaceName, cg, "CGColorSpaceGetName")
+		cg := cgLib
+		ffi.LoadCoreGraphics()
 
-		infoSym := symbol(cg, "CGBitmapContextGetBitmapInfo")
-		cgBitmapInfo = func(ctx uintptr) uint32 {
-			r, _, _ := purego.SyscallN(infoSym, ctx)
-			return uint32(r)
-		}
-		modelSym := symbol(cg, "CGColorSpaceGetModel")
-		cgColorSpaceModel = func(cs uintptr) int32 {
-			r, _, _ := purego.SyscallN(modelSym, cs)
-			return int32(r)
-		}
-		equalSym := symbol(cf, "CFEqual")
-		cfEqual = func(a, b uintptr) bool {
-			r, _, _ := purego.SyscallN(equalSym, a, b)
-			return byte(r) != 0
-		}
 		cgSRGBName = constant(cg, "kCGColorSpaceSRGB")
 		cgDeviceRGBName = CFString("kCGColorSpaceDeviceRGB")
 	})
@@ -111,7 +75,7 @@ func (p *player) atlasFast(op *driver.DrawOp, imgSrc *driver.ImageSource, sprite
 		return true
 	}
 
-	ctm := cgContextGetCTM(p.ctx)
+	ctm := ffi.CGContextGetCTM(p.ctx)
 	det := ctm.A*ctm.D - ctm.B*ctm.C
 	if det == 0 || math.IsNaN(det) || math.IsInf(det, 0) {
 		return true
@@ -191,7 +155,7 @@ func (p *player) atlasScratch(op *driver.DrawOp, imgSrc *driver.ImageSource, spr
 	minDX, minDY, maxDX, maxDY = minDX-1, minDY-1, maxDX+1, maxDY+1
 
 	// Intersect with the context's clip bounding box when finite.
-	clip := cgContextGetClipBoundingBox(p.ctx)
+	clip := ffi.CGContextGetClipBoundingBox(p.ctx)
 	if clip.Size.Width <= 0 || clip.Size.Height <= 0 || math.IsNaN(clip.Size.Width) || math.IsNaN(clip.Size.Height) {
 		return true
 	}
@@ -223,12 +187,12 @@ func (p *player) atlasScratch(op *driver.DrawOp, imgSrc *driver.ImageSource, spr
 	}
 
 	const premultipliedFirst, byteOrder32Little = 2, 2 << 12
-	scratch := cgOffscreenBitmapCreate(0, uintptr(bw), uintptr(bh), 8, uintptr(bw*4), srgb, premultipliedFirst|byteOrder32Little)
+	scratch := cgBitmapContextCreate(0, uintptr(bw), uintptr(bh), 8, uintptr(bw*4), srgb, premultipliedFirst|byteOrder32Little)
 	if scratch == 0 {
 		return false
 	}
-	data := cgBitmapData(scratch)
-	bpr := int(cgBitmapBytesPerRow(scratch))
+	data := ffi.CGBitmapContextGetData(scratch)
+	bpr := int(ffi.CGBitmapContextGetBytesPerRow(scratch))
 	if data == 0 || bpr < bw*4 {
 		Release(scratch)
 		return false
@@ -241,33 +205,35 @@ func (p *player) atlasScratch(op *driver.DrawOp, imgSrc *driver.ImageSource, spr
 		Release(scratch)
 		return false
 	}
-	img := cgBitmapContextCreateImage(scratch)
+	img := ffi.CGBitmapContextCreateImage(scratch)
 	Release(scratch)
 	if img == 0 {
 		return false
 	}
 	defer Release(img)
 
-	cgContextSaveGState(p.ctx)
-	cgContextConcatCTM(p.ctx, ctm.invert())
-	cgContextSetAlpha(p.ctx, 1)
+	ffi.CGContextSaveGState(p.ctx)
+	ffi.CGContextConcatCTM(p.ctx, invert(ctm))
+	ffi.CGContextSetAlpha(p.ctx, 1)
 	setImageSampling(p.ctx, driver.ImageSamplingNearest)
-	p.draw(p.shares(paintShaded), func() { cgContextDrawImage(p.ctx, Rect(float64(dxMin), float64(dyMin), float64(bw), float64(bh)), img) })
-	cgContextRestoreGState(p.ctx)
+	p.draw(p.shares(paintShaded), func() {
+		ffi.CGContextDrawImage(p.ctx, Rect(float64(dxMin), float64(dyMin), float64(bw), float64(bh)), img)
+	})
+	ffi.CGContextRestoreGState(p.ctx)
 	return true
 }
 
 // atlasBitmapTarget inspects ctx and returns its pixel slice if it is a direct
 // 8-bit sRGB or DeviceRGB bitmap context in premultiplied BGRA or RGBA order.
 func atlasBitmapTarget(ctx uintptr) (pix []byte, w, h, stride int, dstBGRA, ok bool) {
-	data := cgBitmapData(ctx)
+	data := ffi.CGBitmapContextGetData(ctx)
 	if data == 0 {
 		return nil, 0, 0, 0, false, false
 	}
-	if cgBitmapBPC(ctx) != 8 || cgBitmapBPP(ctx) != 32 {
+	if ffi.CGBitmapContextGetBitsPerComponent(ctx) != 8 || ffi.CGBitmapContextGetBitsPerPixel(ctx) != 32 {
 		return nil, 0, 0, 0, false, false
 	}
-	info := cgBitmapInfo(ctx)
+	info := ffi.CGBitmapContextGetBitmapInfo(ctx)
 	const (
 		alphaPremulLast     = 1
 		alphaPremulFirst    = 2
@@ -290,22 +256,22 @@ func atlasBitmapTarget(ctx uintptr) (pix []byte, w, h, stride int, dstBGRA, ok b
 	default:
 		return nil, 0, 0, 0, false, false
 	}
-	cs := cgBitmapColorSpace(ctx)
+	cs := ffi.CGBitmapContextGetColorSpace(ctx)
 	if cs == 0 {
 		return nil, 0, 0, 0, false, false
 	}
 	if cs != srgb {
-		if name := cgColorSpaceName(cs); name != 0 {
-			if name != cgSRGBName && !cfEqual(name, cgSRGBName) && !cfEqual(name, cgDeviceRGBName) {
+		if name := ffi.CGColorSpaceGetName(cs); name != 0 {
+			if name != cgSRGBName && !ffi.CFEqual(name, cgSRGBName) && !ffi.CFEqual(name, cgDeviceRGBName) {
 				return nil, 0, 0, 0, false, false
 			}
-		} else if cgColorSpaceModel(cs) != 1 { // kCGColorSpaceModelRGB (unnamed DeviceRGB)
+		} else if ffi.CGColorSpaceGetModel(cs) != 1 { // kCGColorSpaceModelRGB (unnamed DeviceRGB)
 			return nil, 0, 0, 0, false, false
 		}
 	}
-	w = int(cgBitmapWidth(ctx))
-	h = int(cgBitmapHeight(ctx))
-	stride = int(cgBitmapBytesPerRow(ctx))
+	w = int(ffi.CGBitmapContextGetWidth(ctx))
+	h = int(ffi.CGBitmapContextGetHeight(ctx))
+	stride = int(ffi.CGBitmapContextGetBytesPerRow(ctx))
 	if w <= 0 || h <= 0 || stride < w*4 {
 		return nil, 0, 0, 0, false, false
 	}
@@ -316,7 +282,7 @@ func atlasBitmapTarget(ctx uintptr) (pix []byte, w, h, stride int, dstBGRA, ok b
 // atlasClipInTarget transforms ctx's clip bounding box into top-down target
 // pixel coordinates anchored at device (dxMin, dyMax) and clamps to [0, w) x [0, h).
 func atlasClipInTarget(ctx uintptr, ctm affine, dxMin, dyMax, w, h int) (x0, y0, x1, y1 int, empty bool) {
-	clip := cgContextGetClipBoundingBox(ctx)
+	clip := ffi.CGContextGetClipBoundingBox(ctx)
 	if clip.Size.Width <= 0 || clip.Size.Height <= 0 || math.IsNaN(clip.Size.Width) || math.IsNaN(clip.Size.Height) {
 		return 0, 0, 0, 0, true
 	}
@@ -357,7 +323,7 @@ func atlasSourcePixels(imgSrc *driver.ImageSource, im *loadedImage) (pix []byte,
 		}
 		return p.Pix, w, h, p.Stride, points, false
 	}
-	w, h = cgImageGetWidth(im.image), cgImageGetHeight(im.image)
+	w, h = ffi.CGImageGetWidth(im.image), ffi.CGImageGetHeight(im.image)
 	if w <= 0 || h <= 0 {
 		return nil, 0, 0, 0, driver.Size{}, false
 	}

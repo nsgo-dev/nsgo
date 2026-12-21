@@ -42,12 +42,12 @@ func (v *Video) SampleHitTestAlpha() bool {
 	}
 	defer Release(buffer)
 	const readOnly = 1 // kCVPixelBufferLock_ReadOnly
-	if cvPixelBufferFormat(buffer) != pixelBGRA || cvPixelBufferLock(buffer, readOnly) != 0 {
+	if ffi.CVPixelBufferGetPixelFormatType(buffer) != pixelBGRA || ffi.CVPixelBufferLockBaseAddress(buffer, readOnly) != 0 {
 		return false
 	}
-	defer cvPixelBufferUnlock(buffer, readOnly)
-	width, height := cvPixelBufferWidth(buffer), cvPixelBufferHeight(buffer)
-	address, stride := cvPixelBufferBase(buffer), int(cvPixelBufferRow(buffer))
+	defer ffi.CVPixelBufferUnlockBaseAddress(buffer, readOnly)
+	width, height := ffi.CVPixelBufferGetWidth(buffer), ffi.CVPixelBufferGetHeight(buffer)
+	address, stride := ffi.CVPixelBufferGetBaseAddress(buffer), int(ffi.CVPixelBufferGetBytesPerRow(buffer))
 	if address == 0 || width <= 0 || height <= 0 || stride < width*4 {
 		return false
 	}
