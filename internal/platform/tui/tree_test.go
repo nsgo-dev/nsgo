@@ -98,7 +98,7 @@ func TestCellInputUnicodeSelectionAndStaleValues(t *testing.T) {
 	if v.value != "x" {
 		t.Fatalf("replace selection: %q", v.value)
 	}
-	v.input.MaxLength = 3
+	v.ownInput().MaxLength = 3
 	tr.replace(v, "👩‍💻")
 	if v.value != "x👩" {
 		t.Fatalf("maxLength must preserve runes within UTF16 limit: %q", v.value)
@@ -140,12 +140,12 @@ func TestCellFocusKeymapAndDisabledControls(t *testing.T) {
 	if last := (*events)[len(*events)-1]; last.Kind != driver.EventKey || last.Count != 10 {
 		t.Fatalf("KeyAlways did not win: %+v", last)
 	}
-	tr.views[3].props.Disabled = true
+	tr.views[3].ownProps().Disabled = true
 	tr.tab(false)
 	if tr.focus != tr.views[2] {
 		t.Fatal("disabled button remained in Tab order")
 	}
-	tr.views[2].input.Readonly = true
+	tr.views[2].ownInput().Readonly = true
 	tr.replace(tr.views[2], "bad")
 	if tr.views[2].value != "" {
 		t.Fatal("readonly field changed")
@@ -172,7 +172,7 @@ func TestCellPointerClipsTransformsAndScrolls(t *testing.T) {
 	if last := (*events)[len(*events)-1]; last.Kind != driver.EventPress || last.ID != 3 {
 		t.Fatalf("mouse press: %+v", last)
 	}
-	tr.views[3].style.Transform.TranslateX = 80
+	tr.views[3].ownStyle().Transform.TranslateX = 80
 	if got := tr.hit(driver.Point{X: 8, Y: 56}, func(v *view) bool { return v.id == 3 }); got != nil {
 		t.Fatal("old transformed position still hits")
 	}
@@ -216,12 +216,12 @@ func TestCellPointerDoesNotStealEditorFocus(t *testing.T) {
 func TestCellMaskedEditorUsesOriginalUTF16AtScrolledCaret(t *testing.T) {
 	tr, _ := fixture()
 	v := tr.views[2]
-	v.input.Masked = true
-	v.input.Content.Size = driver.Size{Width: 16, Height: 16}
+	v.ownInput().Masked = true
+	v.ownInput().Content.Size = driver.Size{Width: 16, Height: 16}
 	v.value = "界👩‍💻x"
 	v.selection = driver.TextRange{Start: 7, End: 7}
 	tr.setFocus(v)
-	l := v.editLayout(v.value, v.input.Style)
+	l := v.editLayout(v.value, v.inputConfig().Style)
 	if len(l.glyphs) != 3 || l.glyphs[1].text != "•" || l.CaretLayout[0].Clusters[1].End != 6 {
 		t.Fatalf("masked grapheme geometry: %+v", l)
 	}
@@ -239,12 +239,12 @@ func TestCellPasteReportsBeforeEditingAndHonorsReportOnly(t *testing.T) {
 	tr, events := fixture()
 	v := tr.views[2]
 	v.events |= 1 << driver.EventPaste
-	v.input.PasteBehavior = driver.PasteReport
+	v.ownInput().PasteBehavior = driver.PasteReport
 	tr.pasteText(v, "literal pasted shortcut")
 	if v.value != "" || len(*events) != 1 || (*events)[0].Kind != driver.EventPaste {
 		t.Fatalf("report-only paste: value%q events%+v", v.value, *events)
 	}
-	v.input.PasteBehavior = driver.PasteInsert
+	v.ownInput().PasteBehavior = driver.PasteInsert
 	*events = nil
 	tr.pasteText(v, "hello")
 	if v.value != "hello" || len(*events) < 2 || (*events)[0].Kind != driver.EventPaste || (*events)[1].Kind != driver.EventChangeText {
@@ -256,7 +256,7 @@ func TestCellRenderWideClippingAndReordering(t *testing.T) {
 	tr, _ := fixture()
 	root := tr.views[1]
 	root.frame.Size = driver.Size{Width: 24, Height: 16}
-	root.style.Clip = true
+	root.ownStyle().Clip = true
 	text := (textEngine{}).Prepare(&driver.AttributedText{Text: "A界B", Style: driver.TextStyle{Color: 0xffffffff}}).Layout(driver.Size{Width: 80})
 	tr.apply(&driver.MountBatch{Root: 1, Items: []driver.MountItem{{Kind: driver.ItemCreate, ID: 4, View: driver.KindText}, {Kind: driver.ItemInsert, ID: 4, Parent: 1}, {Kind: driver.ItemFrame, ID: 4, Frame: driver.Bounds{Size: driver.Size{Width: 80, Height: 16}}}, {Kind: driver.ItemText, ID: 4, Text: &driver.TextContent{Layout: text}}}})
 	g := tr.render(5, 1)

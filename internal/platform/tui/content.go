@@ -169,7 +169,7 @@ func hosted(v *view) bool {
 // alternative is the text a hosted view shows in its box in place of its
 // content: its accessibility label.
 func alternative(v *view) string {
-	return safeLine(v.props.Label)
+	return safeLine(v.viewProps().Label)
 }
 
 // drawCanvasTexts prints a canvas's texts on whole cells above its dots,

@@ -11,9 +11,9 @@ import (
 // whole cells as it draws.
 func (t *tree) styleOf(v *view) driver.ViewStyle {
 	if vals, ok := t.animator.Values(v.id); ok {
-		return vals.Apply(v.style)
+		return vals.Apply(*v.viewStyle())
 	}
-	return v.style
+	return *v.viewStyle()
 }
 
 // textColor is the animated color of v's text, if any.
