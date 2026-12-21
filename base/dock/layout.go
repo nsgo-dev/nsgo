@@ -380,6 +380,98 @@ func (n *Node) detach(panel string) bool {
 	return true
 }
 
+// firstPanel returns the first panel of the first tab group under n, or "".
+func (n *Node) firstPanel() string {
+	if n.Tabs {
+		if len(n.Panels) > 0 {
+			return n.Panels[0]
+		}
+		return ""
+	}
+	for i := range n.Children {
+		if p := n.Children[i].firstPanel(); p != "" {
+			return p
+		}
+	}
+	return ""
+}
+
+// continues reports whether n continues prior: a tab group sharing a panel
+// with it, or a split of the same axis starting with the same panel.
+func (n *Node) continues(prior *Node) bool {
+	if n.Tabs != prior.Tabs {
+		return false
+	}
+	if n.Tabs {
+		for _, p := range n.Panels {
+			if slices.Contains(prior.Panels, p) {
+				return true
+			}
+		}
+		return false
+	}
+	if n.Axis != prior.Axis {
+		return false
+	}
+	first := n.firstPanel()
+	return first != "" && first == prior.firstPanel()
+}
+
+// adoptIDs gives each node in n without an ID the ID of the node in prior that
+// it continues, unless already in taken.
+func (n *Node) adoptIDs(prior *Node, taken map[uint64]bool) {
+	var was []*Node
+	prior.walk(func(c *Node) { was = append(was, c) })
+	n.walk(func(c *Node) {
+		if c.ID != 0 {
+			return
+		}
+		for _, old := range was {
+			if old.ID != 0 && !taken[old.ID] && c.continues(old) {
+				c.ID = old.ID
+				taken[old.ID] = true
+				break
+			}
+		}
+	})
+}
+
+// keepingIDsOf returns a clone of l where each node left without an ID takes
+// the ID of the node in prior (same region) that it continues, keeping
+// explicitly set IDs untouched.
+func keepingIDsOf(l, prior Layout) Layout {
+	l = l.Clone()
+	taken := map[uint64]bool{}
+	for _, p := range regions {
+		if t := l.tree(p); t != nil {
+			t.walk(func(c *Node) {
+				if c.ID != 0 {
+					taken[c.ID] = true
+				}
+			})
+		}
+	}
+	for _, p := range regions {
+		if t, was := l.tree(p), prior.tree(p); t != nil && was != nil {
+			t.adoptIDs(was, taken)
+		}
+	}
+	return l
+}
+
+// installDockFrom installs l, preserving the IDs of containers it continues
+// from prior when prior is non-nil.
+func installDockFrom(l Layout, prior *Layout, next *uint64) Layout {
+	if prior != nil {
+		if l.Center.Tabs && len(l.Center.Panels) > 0 {
+			l = l.Clone()
+			l.Center = Node{Axis: base.Horizontal, Children: []Node{l.Center}, Sizes: []core.Points{0}}
+		}
+		l = keepingIDsOf(l, *prior)
+	}
+	return installDock(l, next)
+}
+
 // install repairs a layout the app wrote: IDs assigned where it left
 // them out and replaced where repeated, a panel listed twice kept in its
 // first place, sizes fitted to the children and every tree normalized.

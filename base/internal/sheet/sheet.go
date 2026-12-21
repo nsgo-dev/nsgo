@@ -288,6 +288,10 @@ type Layer struct {
 	PanelRef *core.Ref
 	// Layer styles the overlay holding the backdrop and the panel.
 	Layer parts.Part
+	// Bounds, when set, confines the layer overlay (both backdrop and panel)
+	// to the returned frame in its overlay host, clipping the sliding panel
+	// to that frame and adjusting bottom keyboard lift for its bottom offset.
+	Bounds func() core.BoundsEvent
 }
 
 // Node is the layer.
@@ -375,13 +379,24 @@ func (l Layer) Node() core.Node {
 			}
 			if bottom {
 				kb := max(env.KeyboardHeight(), 0)
+				availH := env.Window().Height
+				safeTop := max(env.SafeArea().Top, 0)
+				if l.Bounds != nil {
+					e := l.Bounds()
+					if e.Frame.Size.Width > 0 && e.Frame.Size.Height > 0 {
+						bottomInset := max(e.Host.Height-(e.Frame.Origin.Y+e.Frame.Size.Height), 0)
+						kb = max(kb-bottomInset, 0)
+						availH = e.Frame.Size.Height
+						safeTop = max(safeTop-e.Frame.Origin.Y, 0)
+					}
+				}
 				if wasKB >= 0 && wasKB != kb {
 					d := core.Untracked(cx, env.KeyboardDuration)
 					cx.AnimateLayout(core.LayoutAnimation{Update: &core.LayoutTransition{Curve: core.LayoutKeyboard, Duration: d}})
 				}
 				wasKB = kb
 				if kb > 0 {
-					applyBottomKeyboard(&s, l.Panel.Style, env.Window().Height, max(env.SafeArea().Top, 0), kb)
+					applyBottomKeyboard(&s, l.Panel.Style, availH, safeTop, kb)
 				}
 			}
 			return s
@@ -456,7 +471,37 @@ func (l Layer) Node() core.Node {
 				}
 			}
 		}
-		return core.Overlay{Class: l.Layer.Class, Style: parts.Cover.Merge(l.Layer.Style), StyleFunc: l.Layer.Fn,
+		layerStyle := parts.Cover.Merge(l.Layer.Style)
+		layerStyleFn := l.Layer.Fn
+		if l.Bounds != nil {
+			layerStyle = core.Style{}
+			layerStyleFn = func() core.Style {
+				e := l.Bounds()
+				var s core.Style
+				if e.Frame.Size.Width > 0 && e.Frame.Size.Height > 0 {
+					s = core.Style{
+						Position: core.Absolute,
+						Top:      core.Pt(e.Frame.Origin.Y),
+						Width:    core.Pt(e.Frame.Size.Width),
+						Height:   core.Pt(e.Frame.Size.Height),
+						Overflow: core.Hidden,
+					}
+					if env.RTL() {
+						s.Right = core.Pt(e.Frame.Origin.X)
+					} else {
+						s.Left = core.Pt(e.Frame.Origin.X)
+					}
+				} else {
+					s = parts.Cover
+				}
+				s = s.Merge(l.Layer.Style)
+				if l.Layer.Fn != nil {
+					s = s.Merge(l.Layer.Fn())
+				}
+				return s
+			}
+		}
+		return core.Overlay{Class: l.Layer.Class, Style: layerStyle, StyleFunc: layerStyleFn,
 			PointerEvents: core.PointerEventsBoxNone, OnCancel: l.Cancel, Closing: m.closing.Get, Children: []core.Node{backdrop, panel}}
 	}}
 }

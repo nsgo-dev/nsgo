@@ -107,6 +107,17 @@ type Area struct {
 	// GestureEnded on release or GestureCancelled on Escape or
 	// cancellation, even when sizes return to where the drag began.
 	OnDividerDrag func(DividerDrag)
+	// OnPanelDropOutside reports, on desktops (macOS, Windows and Linux),
+	// a tab dragged past the window's edges and released there with no
+	// drop target. The layout does not change; the app tears the panel
+	// off itself (for example with desktop.OpenWindow and RemovePanel).
+	// screenPoint is where the pointer lifted in desktop screen
+	// coordinates, with ok true when the platform reports the window's
+	// screen position (macOS, Windows and Linux on X11) and false
+	// otherwise (such as Linux on Wayland or embedded views). An area
+	// inside a core.Modal (such as base.Dialog), a locked area and
+	// non-desktop or terminal targets report nothing.
+	OnPanelDropOutside func(key string, screenPoint core.Point, ok bool)
 	// Ref, when set, is bound to the area's methods.
 	Ref    *AreaRef
 	TestID string
@@ -339,14 +350,19 @@ type dockArea struct {
 	app  *core.Memo[*Layout]
 	next uint64
 	ref  *core.Ref
-	// size is the area's size as last laid out.
-	size *core.Signal[core.Size]
+	// size is the area's size as last laid out; areaBounds tracks the
+	// area's frame in its overlay host, its host's size and modal nesting.
+	size       *core.Signal[core.Size]
+	areaBounds *core.Signal[core.BoundsEvent]
 	// zoom is the zoomed group, 0 none.
 	zoom *core.Signal[uint64]
 	// current is the compact presentation's center group; presented its
-	// dock, Center for none.
+	// dock, Center for none; opened carries a dock opened in the full
+	// presentation across a same-turn switch into compact.
 	current   *core.Signal[uint64]
 	presented *core.Signal[Placement]
+	opened    Placement
+	openedGen uint64
 	// live is a dock's size while its edge is dragged, 0 otherwise.
 	live [4]*core.Signal[core.Points]
 	// groups are the mounted tab groups, by ID, for a drag to measure.
@@ -381,15 +397,19 @@ func layoutEqual(a, b *Layout) bool { return reflect.DeepEqual(a, b) }
 // Render implements core.Node.
 func (d Area) Render(cx *core.Scope) core.Node {
 	a := &dockArea{cx: cx, p: d, ref: new(core.Ref), groups: map[uint64]*dockGroup{}, held: map[string]*core.Holder{},
-		size: core.NewSignal(cx, core.Size{}), zoom: core.NewSignal(cx, uint64(0)),
+		size: core.NewSignal(cx, core.Size{}), areaBounds: core.NewSignal(cx, core.BoundsEvent{}),
+		zoom:    core.NewSignal(cx, uint64(0)),
 		current: core.NewSignal(cx, uint64(0)), presented: core.NewSignal(cx, Center),
 		drag: core.NewSignalFunc[*dockDrag](cx, nil, func(a, b *dockDrag) bool { return a == b })}
 	for i := range a.live {
 		a.live[i] = core.NewSignal(cx, core.Points(0))
 	}
 	if d.Layout != nil {
+		var prior *Layout
 		a.app = core.NewMemoFunc(cx, func() *Layout {
-			return new(installDock(d.Layout(), &a.next))
+			l := installDockFrom(d.Layout(), prior, &a.next)
+			prior = &l
+			return &l
 		}, layoutEqual)
 	} else {
 		a.own = core.NewSignalFunc(cx, installDock(d.DefaultLayout, &a.next), func(x, y Layout) bool { return layoutEqual(&x, &y) })
@@ -397,6 +417,9 @@ func (d Area) Render(cx *core.Scope) core.Node {
 	if d.Ref != nil {
 		d.Ref.a = a
 	}
+	cx.WatchBounds(func() *core.Ref { return a.ref }, func(e core.BoundsEvent) {
+		a.areaBounds.Set(e)
+	})
 	a.follow()
 
 	root := func() core.Style {
@@ -432,6 +455,10 @@ func (d Area) Render(cx *core.Scope) core.Node {
 			core.Show{When: a.compact, Then: func(cx *core.Scope) core.Node {
 				return core.Group{a.drawer(cx, Left), a.drawer(cx, Right), a.drawer(cx, Bottom)}
 			}},
+			core.Show{When: func() bool { return a.drag.Get() != nil }, Then: func(cx *core.Scope) core.Node {
+				cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, a.cancelDrag)
+				return nil
+			}},
 			a.indicator(),
 		}}
 }
@@ -453,13 +480,13 @@ func (a *dockArea) options(key string) PanelOptions { return a.p.Panels[key] }
 // compact reports, tracked, whether the area presents compactly.
 func (a *dockArea) compact() bool { return a.p.Compact != nil && a.p.Compact() }
 
-// edit applies fn to a copy of the layout and reports the result when it
-// changed anything.
-func (a *dockArea) edit(fn func(l *Layout) bool) {
+// edit applies fn to a copy of the layout and reports whether it changed
+// anything, notifying OnLayoutChange when it did.
+func (a *dockArea) edit(fn func(l *Layout) bool) bool {
 	old := a.untracked()
 	l := old.Clone()
 	if !fn(&l) {
-		return
+		return false
 	}
 	for _, p := range regions {
 		if t := l.tree(p); t != nil {
@@ -467,7 +494,7 @@ func (a *dockArea) edit(fn func(l *Layout) bool) {
 		}
 	}
 	if layoutEqual(&l, &old) {
-		return
+		return false
 	}
 	if a.own != nil {
 		a.own.Set(l)
@@ -475,6 +502,7 @@ func (a *dockArea) edit(fn func(l *Layout) bool) {
 	if a.p.OnLayoutChange != nil {
 		a.p.OnLayoutChange(l.Clone())
 	}
+	return true
 }
 
 func (a *dockArea) alloc() uint64 {
@@ -522,6 +550,9 @@ func (a *dockArea) follow() {
 			if z := a.zoom.GetUntracked(); z != 0 && findGroup(&l, z) == nil {
 				a.setZoom(0)
 			}
+			if p := a.presented.GetUntracked(); p != Center && l.Region(p) == nil {
+				a.presented.Set(Center)
+			}
 			present := allPanels(&l)
 			for k, h := range a.held {
 				if !present[k] {
@@ -552,6 +583,24 @@ func (a *dockArea) follow() {
 				}
 			}
 			was = &l
+		})
+	})
+	// Entering or leaving the compact presentation presents no dock,
+	// except a dock opened in the same turn the area becomes compact.
+	var wasCompact, haveCompact bool
+	cx.Effect(func() {
+		compact := a.compact()
+		cx.Untrack(func() {
+			if haveCompact && wasCompact != compact {
+				carried := a.opened
+				a.opened = Center
+				l := a.untracked()
+				if !compact || carried == Center || l.Region(carried) == nil {
+					carried = Center
+				}
+				a.presented.Set(carried)
+			}
+			wasCompact, haveCompact = compact, true
 		})
 	})
 	shown := map[Placement]bool{}
@@ -622,13 +671,22 @@ func (a *dockArea) setDockOpen(p Placement, open bool) {
 	if core.Untracked(a.cx, a.compact) {
 		switch {
 		case open:
-			a.presented.Set(p)
+			if l := a.untracked(); l.Region(p) != nil {
+				a.presented.Set(p)
+			}
 		case a.presented.GetUntracked() == p:
 			a.presented.Set(Center)
 		}
 		return
 	}
-	a.edit(func(l *Layout) bool {
+	// Record an open before editing so an app whose Compact flips
+	// synchronously during OnLayoutChange carries this dock into compact.
+	if open {
+		a.opened = p
+	} else {
+		a.opened = Center
+	}
+	changed := a.edit(func(l *Layout) bool {
 		r := l.Region(p)
 		if r == nil || r.Closed == !open {
 			return false
@@ -636,6 +694,21 @@ func (a *dockArea) setDockOpen(p Placement, open bool) {
 		r.Closed = !open
 		return true
 	})
+	if !changed {
+		if open && a.opened == p {
+			a.opened = Center
+		}
+		return
+	}
+	if open && a.opened == p {
+		a.openedGen++
+		gen := a.openedGen
+		a.cx.Post(func() {
+			if a.openedGen == gen {
+				a.opened = Center
+			}
+		})
+	}
 }
 
 func (a *dockArea) setZoom(id uint64) {
@@ -1132,8 +1205,8 @@ func (a *dockArea) tab(cx *core.Scope, g *dockGroup, group uint64, key string, i
 			Keep:        true,
 			OnGrant:     func(e core.ResponderEvent) { a.startDrag(key, e.PagePosition) },
 			OnMove:      func(e core.ResponderEvent) { a.moveDrag(e.PagePosition) },
-			OnRelease:   func(core.ResponderEvent) { a.endDrag(true) },
-			OnTerminate: func(core.ResponderEvent) { a.endDrag(false) },
+			OnRelease:   func(e core.ResponderEvent) { a.endDrag(true, e.PagePosition) },
+			OnTerminate: func(core.ResponderEvent) { a.endDrag(false, core.Point{}) },
 		},
 		Children: []core.Node{label}}
 }
@@ -1170,10 +1243,23 @@ func (a *dockArea) moveDrag(at core.Point) {
 	a.drag.Set(&d)
 }
 
-func (a *dockArea) endDrag(drop bool) {
+func (a *dockArea) cancelDrag() {
+	if a.drag.GetUntracked() != nil {
+		a.drag.Set(nil)
+	}
+}
+
+func (a *dockArea) endDrag(drop bool, at core.Point) {
 	d := a.drag.GetUntracked()
 	a.drag.Set(nil)
-	if d == nil || !drop || d.target == nil {
+	if d == nil || !drop {
+		return
+	}
+	if d.target == nil {
+		if a.p.OnPanelDropOutside != nil && a.outsideWindow(at) {
+			pt, ok := a.screenPoint(at)
+			a.p.OnPanelDropOutside(d.panel, pt, ok)
+		}
 		return
 	}
 	t := *d.target
@@ -1193,6 +1279,58 @@ func (a *dockArea) endDrag(drop bool) {
 	if t.region == Center && !t.split {
 		a.current.Set(t.node)
 	}
+}
+
+// outsideWindow reports whether a tab released at page point at left the
+// area's desktop window: macOS, Windows or Linux (not a terminal or web
+// simulation), not inside a Modal, and past the window's content edges.
+func (a *dockArea) outsideWindow(at core.Point) bool {
+	env := a.cx.Env()
+	if env.Simulated() {
+		return false
+	}
+	switch core.Untracked(a.cx, env.OS) {
+	case core.OSMacOS, core.OSWindows, core.OSLinux:
+	default:
+		return false
+	}
+	if a.areaBounds.GetUntracked().InModal {
+		return false
+	}
+	win := core.Untracked(a.cx, env.Window)
+	if win.Width <= 0 || win.Height <= 0 {
+		return false
+	}
+	return at.X < 0 || at.Y < 0 || at.X >= win.Width || at.Y >= win.Height
+}
+
+// screenPoint converts page point at into desktop screen coordinates using
+// the window's reported frame when available (Move is true on macOS, Windows
+// and Linux X11; false on Linux Wayland and embedded views).
+func (a *dockArea) screenPoint(at core.Point) (core.Point, bool) {
+	env := a.cx.Env()
+	frame := core.Untracked(a.cx, env.WindowFrame)
+	if !frame.Move {
+		return core.Point{}, false
+	}
+	win := core.Untracked(a.cx, env.Window)
+	ox, oy := frame.X, frame.Y
+	switch core.Untracked(a.cx, env.OS) {
+	case core.OSMacOS:
+		if frame.Height > win.Height && win.Height > 0 {
+			oy += frame.Height - win.Height
+		}
+	case core.OSWindows, core.OSLinux:
+		var dx core.Points
+		if frame.Width > win.Width && win.Width > 0 {
+			dx = (frame.Width - win.Width) / 2
+		}
+		ox += dx
+		if frame.Height > win.Height+dx && win.Height > 0 {
+			oy += frame.Height - win.Height - dx
+		}
+	}
+	return core.Point{X: ox + at.X, Y: oy + at.Y}, true
 }
 
 func contains(b core.Bounds, p core.Point) bool {
@@ -1590,12 +1728,20 @@ func (a *dockArea) drawer(cx *core.Scope, p Placement) core.Node {
 			a.presented.Set(Center)
 		}
 	}
+	cancel := func() {
+		if a.drag.GetUntracked() != nil {
+			a.cancelDrag()
+			return
+		}
+		dismiss()
+	}
 	var chrome core.Node
 	if a.p.RenderDock != nil {
 		chrome = a.p.RenderDock(cx, a.dockInfo(p))
 	}
-	return sheet.Layer{Motion: m, Side: side, Backdrop: parts.Of(a.p.BackdropClass, a.p.BackdropStyle, a.p.BackdropStyleFunc),
-		BackdropPress: dismiss, Cancel: dismiss, Panel: panel, Role: core.RoleDialog,
+	return sheet.Layer{Motion: m, Side: side, Bounds: a.areaBounds.Get,
+		Backdrop:      parts.Of(a.p.BackdropClass, a.p.BackdropStyle, a.p.BackdropStyleFunc),
+		BackdropPress: dismiss, Cancel: cancel, Panel: panel, Role: core.RoleDialog,
 		Content: []core.Node{chrome, core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 			Children: []core.Node{a.root(p)}}}}.Node()
 }

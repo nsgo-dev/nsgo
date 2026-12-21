@@ -148,7 +148,7 @@ var exempt = map[string][]string{
 		"ProvideHost", "HasHost", "HostParams", "OnHostEvent", "ProvideStorage", "Storage", "ProvideSecrets", "Confine"},
 	"the view the code shows and the user's input to it, which no capability holds": {"StartAnimation", "AnimateLayout",
 		"MeasureText", "WordRange", "NextWord", "NewOffscreenImage", "SetPreferredFrameRate", "RequestAnimationFrame", "RunFrame", "RunFrameAt", "Animate", "Tween", "PlayHaptic", "PlayHapticPattern", "DeferSystemGestures", "OnKey", "OnKeyWith", "Keymap", "OnAction", "OnKeySequence", "OnKeySequenceWith", "OnBackPress", "OnBackPressWith",
-		"SetTitle", "DismissKeyboard", "ClearTextSelection", "Announce", "SetScrollbars", "WatchScroll", "PopupMenu", "ShowAlert", "RegisterFont",
+		"SetTitle", "DismissKeyboard", "ClearTextSelection", "Announce", "SetScrollbars", "WatchScroll", "WatchBounds", "PopupMenu", "ShowAlert", "RegisterFont",
 		"CanStartDrag", "StartDrag",
 		"SetTheme", "SetSubtreeAppearance", "SetAppearance", "SetLocale", "SetFontScale", "SelectInputSource", "RestoreInputSource",
 		"ServeScheme", "ServeSchemeRequest", "SetImageCacheLimit"},

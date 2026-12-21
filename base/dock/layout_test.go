@@ -150,3 +150,76 @@ func TestDockLayoutsRoundTripGpuiBaseFiles(t *testing.T) {
 		t.Errorf("round trip lost %s", data)
 	}
 }
+
+func TestDockKeepingIDsPreservesContinuingContainers(t *testing.T) {
+	var next uint64
+	first := installDockFrom(Layout{
+		Center: Split(base.Horizontal, Tabs("a", "b"), Tabs("c")),
+		Left:   &Region{Root: Tabs("files"), Size: 200},
+	}, nil, &next)
+	centerID := first.Center.ID
+	leftGroupID := first.Center.Children[0].ID
+	rightGroupID := first.Center.Children[1].ID
+	dockGroupID := first.Left.Root.ID
+
+	// A freshly written layout without IDs resizing the first group and
+	// adding a panel keeps the IDs of every container it continues.
+	second := installDockFrom(Layout{
+		Center: Node{
+			Axis:     base.Horizontal,
+			Sizes:    []core.Points{300, 0},
+			Children: []Node{Tabs("a", "b"), Tabs("c", "d")},
+		},
+		Left: &Region{Root: Tabs("files", "outline"), Size: 240},
+	}, &first, &next)
+	if second.Center.ID != centerID {
+		t.Errorf("center split ID = %d, want %d", second.Center.ID, centerID)
+	}
+	if second.Center.Children[0].ID != leftGroupID {
+		t.Errorf("first group ID = %d, want %d", second.Center.Children[0].ID, leftGroupID)
+	}
+	if second.Center.Children[1].ID != rightGroupID {
+		t.Errorf("second group ID = %d, want %d", second.Center.Children[1].ID, rightGroupID)
+	}
+	if second.Left.Root.ID != dockGroupID {
+		t.Errorf("left dock group ID = %d, want %d", second.Left.Root.ID, dockGroupID)
+	}
+
+	// Reordering tabs inside a group still preserves that group's ID.
+	reordered := installDockFrom(Layout{
+		Center: Node{
+			Axis:     base.Horizontal,
+			Children: []Node{Tabs("b", "a"), Tabs("c", "d")},
+		},
+	}, &second, &next)
+	if reordered.Center.Children[0].ID != leftGroupID {
+		t.Errorf("reordered first group ID = %d, want %d", reordered.Center.Children[0].ID, leftGroupID)
+	}
+
+	// Explicit IDs are kept untouched and not stolen by continuing nodes.
+	explicit := Layout{
+		Center: Node{
+			Axis: base.Horizontal,
+			Children: []Node{
+				{ID: leftGroupID, Tabs: true, Panels: []string{"x"}},
+				Tabs("a", "b"),
+			},
+		},
+	}
+	third := installDockFrom(explicit, &second, &next)
+	if third.Center.Children[0].ID != leftGroupID {
+		t.Errorf("explicit ID = %d, want %d", third.Center.Children[0].ID, leftGroupID)
+	}
+	if third.Center.Children[1].ID == leftGroupID || third.Center.Children[1].ID == 0 {
+		t.Errorf("second group stole explicit ID or got 0: %d", third.Center.Children[1].ID)
+	}
+
+	// A single Tabs center wrapped into a split keeps both the wrapper split
+	// ID and the tab group ID across passes.
+	var nextSingle uint64
+	single1 := installDockFrom(Layout{Center: Tabs("only")}, nil, &nextSingle)
+	single2 := installDockFrom(Layout{Center: Tabs("only", "extra")}, &single1, &nextSingle)
+	if single2.Center.ID != single1.Center.ID || single2.Center.Children[0].ID != single1.Center.Children[0].ID {
+		t.Errorf("single Tabs center IDs changed: %+v -> %+v", single1.Center, single2.Center)
+	}
+}

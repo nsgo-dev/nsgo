@@ -284,9 +284,11 @@ type Tree struct {
 	relationScopes      map[*node][]*node // relationSources by scope, nil until needed
 	refreshingRelations bool
 	// bars draws the bars of scroll views that have none of their own,
-	// and watches hear scroll views move (scrollbars.go).
-	bars    ScrollbarMaker
-	watches []*scrollWatch
+	// watches hear scroll views move (scrollbars.go), and boundsWatches
+	// hear views move in their overlay host (hoist.go).
+	bars          ScrollbarMaker
+	watches       []*scrollWatch
+	boundsWatches []*boundsWatch
 	// focus is the node with the keyboard focus, whatever tracks it,
 	// blurredHidden is the hidden focused editor whose blur was already sent
 	// while waiting for the platform's EventBlur, and focusChain is the focus
@@ -3994,7 +3996,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			if t.auditRead != nil && t.auditRead() {
 				t.framesMoved, t.changed = true, true
 			}
-			if len(t.watches) > 0 {
+			if len(t.watches) > 0 || len(t.boundsWatches) > 0 {
 				t.changed = true
 			}
 		} else if in := n.input; in != nil && in.config.Multiline {
@@ -4002,7 +4004,7 @@ func (t *Tree) Dispatch(ev driver.Event) {
 			if in.value != "" && ev.Size.Height > 0 {
 				in.platformScroll = ev.Size
 			}
-			if len(t.watches) > 0 {
+			if len(t.watches) > 0 || len(t.boundsWatches) > 0 {
 				t.changed = true
 			}
 			if in.onScroll != nil {

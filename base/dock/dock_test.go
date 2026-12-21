@@ -612,3 +612,569 @@ func TestDockAreaCancelsActiveDividerDragOnUnmount(t *testing.T) {
 		t.Fatalf("after unmount: drags = %+v, want GestureCancelled at [200]", drags)
 	}
 }
+
+func TestDockOpenedInTheTurnAreaBecomesCompactIsPresented(t *testing.T) {
+	var events []string
+	var narrow *core.Signal[bool]
+	var layout *core.Signal[dock.Layout]
+	ref := new(dock.AreaRef)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		narrow = core.NewSignal(cx, false)
+		layout = core.NewSignalFunc(cx, dock.Layout{
+			Center: dock.Split(base.Horizontal, dock.Tabs("a", "b"), dock.Tabs("c")),
+			Left:   &dock.Region{Root: dock.Tabs("files"), Size: 200, Closed: true},
+		}, nil)
+		leftOpen := func() bool {
+			l := layout.Get()
+			return l.Left != nil && !l.Left.Closed
+		}
+		return core.View{
+			Style: core.Style{Width: core.Pt(800), Height: core.Pt(600)},
+			Children: []core.Node{
+				dock.Area{
+					Ref:            ref,
+					TestID:         "dock",
+					Style:          core.Style{FlexGrow: 1},
+					Layout:         layout.Get,
+					Compact:        func() bool { return narrow.Get() || leftOpen() },
+					OnLayoutChange: func(next dock.Layout) { layout.Set(next) },
+					OnDockOpenChange: func(p dock.Placement, open bool) {
+						events = append(events, p.String()+map[bool]string{true: " open", false: " closed"}[open])
+					},
+					RenderPanel: func(cx *core.Scope, key string) core.Node {
+						return core.View{TestID: "panel-" + key, Style: core.Style{FlexGrow: 1},
+							Children: []core.Node{core.Text{Content: "Panel " + key}}}
+					},
+				},
+				core.View{
+					TestID:  "open-left",
+					Style:   core.Style{Width: core.Pt(20), Height: core.Pt(20)},
+					OnPress: func(core.PressEvent) { ref.SetDockOpen(dock.Left, true) },
+				},
+			},
+		}
+	}, nsgotest.Size(800, 600), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	if app.Exists("id:panel-files") {
+		t.Fatal("closed left dock should not show initially")
+	}
+	// Opening the left dock makes Compact true in the same turn: the drawer
+	// presents immediately on the first press.
+	app.Press("id:open-left")
+	app.Advance(300 * time.Millisecond)
+	if !app.Exists("id:panel-files") {
+		t.Fatal("dock opened in the turn the area became compact did not present")
+	}
+	if !slices.Contains(events, "left open") {
+		t.Errorf("events = %q, want left open", events)
+	}
+}
+
+func TestDockBecomingCompactWithoutSameTurnOpenPresentsNothing(t *testing.T) {
+	var narrow *core.Signal[bool]
+	ref := new(dock.AreaRef)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		narrow = core.NewSignal(cx, false)
+		return dock.Area{
+			Ref:     ref,
+			TestID:  "dock",
+			Style:   core.Style{Width: core.Pt(800), Height: core.Pt(600)},
+			Compact: narrow.Get,
+			DefaultLayout: dock.Layout{
+				Center: dock.Split(base.Horizontal, dock.Tabs("a", "b"), dock.Tabs("c")),
+				Left:   &dock.Region{Root: dock.Tabs("files"), Size: 200, Closed: true},
+			},
+			RenderPanel: func(cx *core.Scope, key string) core.Node {
+				return core.View{TestID: "panel-" + key, Style: core.Style{FlexGrow: 1}}
+			},
+		}
+	}, nsgotest.Size(800, 600), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	// Open the left dock in full presentation in turn 1 (compact stays false).
+	ref.SetDockOpen(dock.Left, true)
+	app.Settle()
+	if !app.Exists("id:panel-files") {
+		t.Fatal("left dock should show in full presentation")
+	}
+	// Becoming compact on a later turn presents no dock.
+	narrow.Set(true)
+	app.Settle()
+	app.Advance(300 * time.Millisecond)
+	if app.Exists("id:panel-files") || app.Exists("id:panel-c") {
+		t.Fatal("entering compact on a later turn should hide the dock and collapse center")
+	}
+	// Present the drawer in compact, leave compact, then re-enter compact:
+	// leaving compact resets presented so re-entering presents nothing.
+	ref.SetDockOpen(dock.Left, true)
+	app.Settle()
+	app.Advance(300 * time.Millisecond)
+	if !app.Exists("id:panel-files") {
+		t.Fatal("drawer should open in compact")
+	}
+	narrow.Set(false)
+	app.Settle()
+	narrow.Set(true)
+	app.Settle()
+	app.Advance(300 * time.Millisecond)
+	if app.Exists("id:panel-files") {
+		t.Fatal("re-entering compact should not re-present a previously open drawer")
+	}
+}
+
+func TestDockEscapeCancelsTabDrag(t *testing.T) {
+	var layouts []dock.Layout
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return dock.Area{
+			TestID: "dock",
+			Style:  core.Style{Width: core.Pt(1000), Height: core.Pt(600)},
+			DefaultLayout: dock.Layout{
+				Center: dock.Split(base.Horizontal, dock.Tabs("a", "b"), dock.Tabs("c")),
+			},
+			RenderTab: func(cx *core.Scope, tab dock.Tab) core.Node {
+				return core.View{TestID: "tab-" + tab.Key, Style: core.Style{Width: core.Pt(80), Height: core.Pt(24)},
+					Children: []core.Node{core.Text{Content: tab.Key}}}
+			},
+			RenderPanel: func(cx *core.Scope, key string) core.Node {
+				return core.View{TestID: "panel-" + key, Style: core.Style{FlexGrow: 1},
+					Children: []core.Node{base.Input{TestID: "input-" + key}}}
+			},
+			RenderDropIndicator: func(cx *core.Scope, d dock.DropIndicator) core.Node {
+				return core.View{TestID: "drop-indicator", Style: core.Style{FlexGrow: 1}}
+			},
+			OnLayoutChange: func(l dock.Layout) { layouts = append(layouts, l) },
+		}
+	}, nsgotest.Size(1000, 600), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	// Focus a text input to verify Escape still cancels a tab drag (KeyAlways).
+	app.Focus("id:input-a")
+
+	tabA := center(surface(app.Find("id:tab-a")))
+	panelC := center(surface(app.Find("id:panel-c")))
+	f := app.Touch("id:dock", tabA)
+	f.Move(core.Point{X: tabA.X + 10, Y: tabA.Y})
+	f.Move(panelC)
+	if !app.Exists("id:drop-indicator") {
+		t.Fatal("drop indicator did not appear during tab drag")
+	}
+
+	app.Key("escape")
+	if app.Exists("id:drop-indicator") {
+		t.Fatal("Escape did not clear the drop indicator")
+	}
+	// Further pointer moves and release move nothing.
+	f.Move(core.Point{X: panelC.X + 10, Y: panelC.Y})
+	f.Lift()
+	if len(layouts) != 0 {
+		t.Fatalf("cancelled tab drag changed layout %d times, want 0", len(layouts))
+	}
+
+	// A subsequent drag drops as usual.
+	app.Drag("id:tab-a", core.Point{X: 10}, core.Point{X: panelC.X - tabA.X, Y: panelC.Y - tabA.Y})
+	if len(layouts) != 1 || !slices.Equal(layouts[0].Center.Children[1].Panels, []string{"c", "a"}) {
+		t.Fatalf("subsequent drag failed: layouts = %+v", layouts)
+	}
+}
+
+func TestDockEscapeInCompactDrawerCancelsDragBeforeDismissing(t *testing.T) {
+	var layouts []dock.Layout
+	ref := new(dock.AreaRef)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return dock.Area{
+			Ref:     ref,
+			TestID:  "dock",
+			Style:   core.Style{Width: core.Pt(400), Height: core.Pt(600)},
+			Compact: func() bool { return true },
+			DefaultLayout: dock.Layout{
+				Center: dock.Split(base.Horizontal, dock.Tabs("a", "b"), dock.Tabs("c")),
+				Left:   &dock.Region{Root: dock.Tabs("files", "search"), Size: 240},
+			},
+			DrawerStyle: core.Style{Width: core.Pt(240)},
+			RenderTab: func(cx *core.Scope, tab dock.Tab) core.Node {
+				return core.View{TestID: "tab-" + tab.Key, Style: core.Style{Width: core.Pt(80), Height: core.Pt(24)},
+					Children: []core.Node{core.Text{Content: tab.Key}}}
+			},
+			RenderPanel: func(cx *core.Scope, key string) core.Node {
+				return core.View{TestID: "panel-" + key, Style: core.Style{FlexGrow: 1}}
+			},
+			RenderDropIndicator: func(cx *core.Scope, d dock.DropIndicator) core.Node {
+				return core.View{TestID: "drop-indicator", Style: core.Style{FlexGrow: 1}}
+			},
+			OnLayoutChange: func(l dock.Layout) { layouts = append(layouts, l) },
+		}
+	}, nsgotest.Size(400, 600), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	// Without a drag, Escape dismisses the drawer.
+	ref.ToggleDock(dock.Left)
+	app.Settle()
+	app.Advance(300 * time.Millisecond)
+	if !app.Exists("id:panel-files") {
+		t.Fatal("left drawer did not open")
+	}
+	app.Key("escape")
+	app.Advance(300 * time.Millisecond)
+	if app.Exists("id:panel-files") {
+		t.Fatal("Escape without a drag did not dismiss the drawer")
+	}
+
+	// Reopen drawer; during a drag of its tab, Escape cancels the drag and keeps the drawer open.
+	ref.ToggleDock(dock.Left)
+	app.Settle()
+	app.Advance(300 * time.Millisecond)
+	tabFiles := center(surface(app.Find("id:tab-files")))
+	tabSearch := center(surface(app.Find("id:tab-search")))
+	f := app.Touch("id:dock", tabFiles)
+	f.Move(core.Point{X: tabFiles.X + 10, Y: tabFiles.Y})
+	f.Move(core.Point{X: tabSearch.X + 20, Y: tabSearch.Y})
+	if !app.Exists("id:drop-indicator") {
+		t.Fatal("drop indicator did not appear while dragging drawer tab")
+	}
+	app.Key("escape")
+	app.Advance(300 * time.Millisecond)
+	f.Lift()
+	if app.Exists("id:drop-indicator") {
+		t.Fatal("Escape did not cancel the drawer tab drag")
+	}
+	if !app.Exists("id:panel-files") {
+		t.Fatal("Escape during a tab drag dismissed the compact drawer")
+	}
+	if len(layouts) != 0 {
+		t.Fatalf("cancelled drawer tab drag mutated layout: %+v", layouts)
+	}
+
+	// Back during a drawer tab drag also cancels the drag and keeps the drawer open.
+	f = app.Touch("id:dock", tabFiles)
+	f.Move(core.Point{X: tabFiles.X + 10, Y: tabFiles.Y})
+	f.Move(core.Point{X: tabSearch.X + 20, Y: tabSearch.Y})
+	app.Back()
+	app.Advance(300 * time.Millisecond)
+	f.Lift()
+	if !app.Exists("id:panel-files") || len(layouts) != 0 {
+		t.Fatal("Back during a tab drag dismissed the drawer or mutated layout")
+	}
+
+	// Now with no drag running, Escape dismisses the drawer again.
+	app.Key("escape")
+	app.Advance(300 * time.Millisecond)
+	if app.Exists("id:panel-files") {
+		t.Fatal("Escape after cancelled drag did not dismiss the drawer")
+	}
+}
+
+func TestDockTabReleasedOutsideWindowIsReported(t *testing.T) {
+	type outsideReport struct {
+		key string
+		pt  core.Point
+		ok  bool
+	}
+	startWith := func(env core.Environment, inModal bool) (*nsgotest.App, *[]outsideReport, *[]dock.Layout) {
+		var reports []outsideReport
+		var layouts []dock.Layout
+		area := func(cx *core.Scope) core.Node {
+			return dock.Area{
+				TestID: "dock",
+				Style:  core.Style{Width: core.Pt(800), Height: core.Pt(400)},
+				DefaultLayout: dock.Layout{
+					Center: dock.Split(base.Horizontal, dock.Tabs("a", "b"), dock.Tabs("c")),
+				},
+				RenderTab: func(cx *core.Scope, tab dock.Tab) core.Node {
+					return core.View{TestID: "tab-" + tab.Key, Style: core.Style{Width: core.Pt(80), Height: core.Pt(24)},
+						Children: []core.Node{core.Text{Content: tab.Key}}}
+				},
+				RenderPanel: func(cx *core.Scope, key string) core.Node {
+					return core.View{TestID: "panel-" + key, Style: core.Style{FlexGrow: 1}}
+				},
+				OnLayoutChange: func(l dock.Layout) { layouts = append(layouts, l) },
+				OnPanelDropOutside: func(key string, pt core.Point, ok bool) {
+					reports = append(reports, outsideReport{key: key, pt: pt, ok: ok})
+				},
+			}
+		}
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			if inModal {
+				return core.View{
+					Style: core.Style{Width: core.Pt(1000), Height: core.Pt(600)},
+					Children: []core.Node{
+						core.Modal{Children: []core.Node{area(cx)}},
+					},
+				}
+			}
+			return core.View{
+				Style:    core.Style{Width: core.Pt(1000), Height: core.Pt(600)},
+				Children: []core.Node{area(cx)},
+			}
+		}, nsgotest.Size(1000, 600), nsgotest.Environment(env))
+		return app, &reports, &layouts
+	}
+
+	// macOS with a 28pt title bar over 1000x600 content at window origin (100, 50).
+	macApp, macReports, macLayouts := startWith(core.Environment{
+		OS:          core.OSMacOS,
+		Idiom:       core.IdiomDesktop,
+		WindowFrame: core.WindowFrame{X: 100, Y: 50, Width: 1000, Height: 628, Move: true},
+	}, false)
+	tabA := center(surface(macApp.Find("id:tab-a")))
+	// Release past left edge (-20, 120): screenPoint = (100 - 20, 50 + 28 + 120) = (80, 198).
+	macApp.Drag("id:tab-a", core.Point{X: 10}, core.Point{X: -20 - tabA.X, Y: 120 - tabA.Y})
+	// Release past bottom edge (500, 640): screenPoint = (600, 718).
+	tabB := center(surface(macApp.Find("id:tab-b")))
+	macApp.Drag("id:tab-b", core.Point{X: 10}, core.Point{X: 500 - tabB.X, Y: 640 - tabB.Y})
+	// Release inside window below the 400pt-tall area (500, 520): silent.
+	macApp.Drag("id:tab-a", core.Point{X: 10}, core.Point{X: 500 - tabA.X, Y: 520 - tabA.Y})
+	// Drag outside, cancel with Escape, then lift: silent.
+	f := macApp.Touch("id:dock", tabA)
+	f.Move(core.Point{X: tabA.X + 10, Y: tabA.Y})
+	f.Move(core.Point{X: -30, Y: 100})
+	macApp.Key("escape")
+	f.Lift()
+
+	if len(*macLayouts) != 0 {
+		t.Fatalf("outside drops mutated layout: %+v", *macLayouts)
+	}
+	wantMac := []outsideReport{
+		{key: "a", pt: core.Point{X: 80, Y: 198}, ok: true},
+		{key: "b", pt: core.Point{X: 600, Y: 718}, ok: true},
+	}
+	if !slices.Equal(*macReports, wantMac) {
+		t.Fatalf("macOS outside reports = %+v, want %+v", *macReports, wantMac)
+	}
+
+	// Windows with 8pt side/bottom borders and 31pt title bar: origin offset (+8, +31).
+	winApp, winReports, _ := startWith(core.Environment{
+		OS:          core.OSWindows,
+		Idiom:       core.IdiomDesktop,
+		WindowFrame: core.WindowFrame{X: 200, Y: 100, Width: 1016, Height: 639, Move: true},
+	}, false)
+	tabA = center(surface(winApp.Find("id:tab-a")))
+	winApp.Drag("id:tab-a", core.Point{X: 10}, core.Point{X: -10 - tabA.X, Y: 200 - tabA.Y})
+	wantWin := []outsideReport{{key: "a", pt: core.Point{X: 198, Y: 331}, ok: true}}
+	if !slices.Equal(*winReports, wantWin) {
+		t.Fatalf("Windows outside reports = %+v, want %+v", *winReports, wantWin)
+	}
+
+	// Linux Wayland (Move == false) reports the drop with ok == false.
+	waylandApp, waylandReports, _ := startWith(core.Environment{
+		OS:    core.OSLinux,
+		Idiom: core.IdiomDesktop,
+	}, false)
+	tabA = center(surface(waylandApp.Find("id:tab-a")))
+	waylandApp.Drag("id:tab-a", core.Point{X: 10}, core.Point{X: -10 - tabA.X, Y: 100 - tabA.Y})
+	wantWayland := []outsideReport{{key: "a", ok: false}}
+	if !slices.Equal(*waylandReports, wantWayland) {
+		t.Fatalf("Linux Wayland outside reports = %+v, want %+v", *waylandReports, wantWayland)
+	}
+
+	// Linux X11 (Move == true) reports screen coordinates.
+	x11App, x11Reports, _ := startWith(core.Environment{
+		OS:          core.OSLinux,
+		Idiom:       core.IdiomDesktop,
+		WindowFrame: core.WindowFrame{X: 40, Y: 60, Width: 1000, Height: 600, Move: true},
+	}, false)
+	tabA = center(surface(x11App.Find("id:tab-a")))
+	x11App.Drag("id:tab-a", core.Point{X: 10}, core.Point{X: -15 - tabA.X, Y: 80 - tabA.Y})
+	wantX11 := []outsideReport{{key: "a", pt: core.Point{X: 25, Y: 140}, ok: true}}
+	if !slices.Equal(*x11Reports, wantX11) {
+		t.Fatalf("Linux X11 outside reports = %+v, want %+v", *x11Reports, wantX11)
+	}
+
+	// Terminal (Simulated == true) and Web report nothing.
+	for _, tc := range []struct {
+		name string
+		env  core.Environment
+	}{
+		{"terminal", core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Simulated: true}},
+		{"web", core.Environment{OS: core.OSWeb, Idiom: core.IdiomDesktop}},
+	} {
+		a, rep, _ := startWith(tc.env, false)
+		pt := center(surface(a.Find("id:tab-a")))
+		a.Drag("id:tab-a", core.Point{X: 10}, core.Point{X: -20 - pt.X, Y: 100 - pt.Y})
+		if len(*rep) != 0 {
+			t.Errorf("%s reported outside drop %+v, want none", tc.name, *rep)
+		}
+	}
+
+	// Inside a Modal reports nothing.
+	modalApp, modalReports, _ := startWith(core.Environment{
+		OS:          core.OSMacOS,
+		Idiom:       core.IdiomDesktop,
+		WindowFrame: core.WindowFrame{X: 100, Y: 50, Width: 1000, Height: 600, Move: true},
+	}, true)
+	tabA = center(surface(modalApp.Find("id:tab-a")))
+	modalApp.Drag("id:tab-a", core.Point{X: 10}, core.Point{X: -20 - tabA.X, Y: 100 - tabA.Y})
+	if len(*modalReports) != 0 {
+		t.Fatalf("modal area reported outside drop %+v, want none", *modalReports)
+	}
+}
+
+func TestDockCompactDrawerAndBackdropStayInsideAreaFrame(t *testing.T) {
+	sidebarPresses := 0
+	var sidebarW *core.Signal[core.Points]
+	ref := new(dock.AreaRef)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		sidebarW = core.NewSignal(cx, core.Points(200))
+		return core.View{
+			Style: core.Style{Width: core.Pt(600), Height: core.Pt(500)},
+			Children: []core.Node{
+				core.View{Style: core.Style{Height: core.Pt(40)}},
+				core.View{
+					Style: core.Style{Direction: core.Row, Height: core.Pt(300)},
+					Children: []core.Node{
+						core.View{
+							TestID:    "sidebar",
+							StyleFunc: func() core.Style { return core.Style{Width: core.Pt(sidebarW.Get()), Height: core.Pt(300)} },
+							OnPress:   func(core.PressEvent) { sidebarPresses++ },
+						},
+						core.View{
+							Style: core.Style{Width: core.Pt(300), Height: core.Pt(300)},
+							Children: []core.Node{
+								dock.Area{
+									Ref:         ref,
+									TestID:      "dock",
+									Style:       core.Style{Width: core.Pt(300), Height: core.Pt(300)},
+									Compact:     func() bool { return true },
+									DrawerStyle: core.Style{Width: core.Pt(160)},
+									SheetStyle:  core.Style{Height: core.Pt(120)},
+									DefaultLayout: dock.Layout{
+										Center: dock.Tabs("editor"),
+										Left:   &dock.Region{Root: dock.Tabs("files"), Size: 160},
+										Bottom: &dock.Region{Root: dock.Tabs("terminal"), Size: 120},
+									},
+									RenderPanel: func(cx *core.Scope, key string) core.Node {
+										return core.View{TestID: "panel-" + key, Style: core.Style{FlexGrow: 1}}
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+	}, nsgotest.Size(600, 500), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	ref.ToggleDock(dock.Left)
+	app.Settle()
+	app.Advance(300 * time.Millisecond)
+
+	filesBox := surface(app.Find("id:panel-files"))
+	if filesBox.Origin.X < 200 || filesBox.Origin.Y < 40 || filesBox.Origin.X+filesBox.Size.Width > 500 || filesBox.Origin.Y+filesBox.Size.Height > 340 {
+		t.Fatalf("drawer panel bounds = %+v, want inside area frame [200..500, 40..340]", filesBox)
+	}
+
+	// Pressing the sidebar reaches it and does not dismiss the drawer.
+	app.Press("id:sidebar")
+	app.Advance(300 * time.Millisecond)
+	if sidebarPresses != 1 {
+		t.Fatalf("sidebar presses = %d, want 1", sidebarPresses)
+	}
+	if !app.Exists("id:panel-files") {
+		t.Fatal("pressing sidebar outside the area dismissed the drawer")
+	}
+
+	// Moving the area via its ancestor updates the drawer's frame in the same commit.
+	sidebarW.Set(120)
+	app.Settle()
+	movedBox := surface(app.Find("id:panel-files"))
+	if movedBox.Origin.X < 120 || movedBox.Origin.X >= 140 {
+		t.Fatalf("moved drawer panel bounds = %+v, want Origin.X at area's new left edge 120", movedBox)
+	}
+
+	// Pressing the backdrop inside the area (to the right of the 160pt drawer) dismisses it.
+	app.PressAt("id:dock", core.Point{X: 260, Y: 150})
+	app.Advance(300 * time.Millisecond)
+	if app.Exists("id:panel-files") {
+		t.Fatal("pressing the backdrop inside the area did not dismiss the drawer")
+	}
+
+	// Bottom sheet stays inside the area frame and accounts for the area's 160pt bottom offset on keyboard lift.
+	ref.ToggleDock(dock.Bottom)
+	app.Settle()
+	app.Advance(300 * time.Millisecond)
+	termBox := surface(app.Find("id:panel-terminal"))
+	if termBox.Origin.X < 120 || termBox.Origin.Y+termBox.Size.Height > 340 {
+		t.Fatalf("bottom sheet panel bounds = %+v, want inside area frame [120..420, 40..340]", termBox)
+	}
+	// A 100pt keyboard is below the area's bottom edge (160pt above window bottom), so sheet does not move.
+	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, KeyboardHeight: 100})
+	app.Settle()
+	if got := surface(app.Find("id:panel-terminal")); got != termBox {
+		t.Fatalf("sheet moved under non-overlapping 100pt keyboard: got %+v, want %+v", got, termBox)
+	}
+	// A 260pt keyboard overlaps the area by 100pt (260 - 160), lifting the sheet by 100pt.
+	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, KeyboardHeight: 260})
+	app.Settle()
+	lifted := surface(app.Find("id:panel-terminal"))
+	if lifted.Origin.Y != termBox.Origin.Y-100 {
+		t.Fatalf("sheet Y with 260pt keyboard = %v, want %v (lifted by 100pt)", lifted.Origin.Y, termBox.Origin.Y-100)
+	}
+}
+
+func TestDockControlledLayoutKeepsContainerIDsAndRefillsEmptyCenter(t *testing.T) {
+	var layout *core.Signal[dock.Layout]
+	ref := new(dock.AreaRef)
+	written := func(firstWidth core.Points) dock.Layout {
+		center := dock.Split(base.Horizontal, dock.Tabs("a", "b"), dock.Tabs("c"))
+		center.Sizes = []core.Points{firstWidth, 0}
+		return dock.Layout{Center: center}
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		layout = core.NewSignalFunc(cx, written(400), nil)
+		return dock.Area{
+			Ref:            ref,
+			TestID:         "dock",
+			Style:          core.Style{Width: core.Pt(1000), Height: core.Pt(600)},
+			Layout:         layout.Get,
+			OnLayoutChange: func(next dock.Layout) { layout.Set(next) },
+			RenderPanel: func(cx *core.Scope, key string) core.Node {
+				return core.View{TestID: "panel-" + key, Style: core.Style{FlexGrow: 1},
+					Children: []core.Node{base.Input{TestID: "input-" + key}}}
+			},
+			RenderEmpty: func(cx *core.Scope) core.Node {
+				return core.Text{TestID: "empty-center", Content: "Empty Center"}
+			},
+		}
+	}, nsgotest.Size(1000, 600), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+
+	app.Type("id:input-a", "kept")
+	groupA := group(ref, "a")
+	groupC := group(ref, "c")
+	if groupA == 0 || groupC == 0 || groupA == groupC {
+		t.Fatalf("initial groups = %d, %d", groupA, groupC)
+	}
+	ref.ToggleZoom(groupA)
+	app.Settle()
+
+	// App passes a freshly written layout with no IDs and a new slot width.
+	layout.Set(written(300))
+	app.Settle()
+	if got := group(ref, "a"); got != groupA {
+		t.Errorf("GroupOf(a) = %d, want %d preserved", got, groupA)
+	}
+	if got := group(ref, "c"); got != groupC {
+		t.Errorf("GroupOf(c) = %d, want %d preserved", got, groupC)
+	}
+	if got := zoomed(ref); got != groupA {
+		t.Errorf("zoomed group = %d, want %d preserved", got, groupA)
+	}
+	if got := app.Find("id:input-a").Text; got != "kept" {
+		t.Errorf("input-a text = %q, want kept", got)
+	}
+
+	// Emptying the center shows RenderEmpty, and writing panels back renders them again.
+	ref.ToggleZoom(0)
+	ref.RemovePanel("a")
+	ref.RemovePanel("b")
+	ref.RemovePanel("c")
+	app.Settle()
+	if !app.Exists("id:empty-center") {
+		t.Fatal("empty center did not render RenderEmpty")
+	}
+	layout.Set(written(300))
+	app.Settle()
+	if app.Exists("id:empty-center") || !app.Exists("id:panel-a") {
+		t.Fatal("refilled center did not render panels again")
+	}
+	app.Press("label:b")
+	app.Type("id:input-b", "typed")
+	if got := app.Find("id:input-b").Text; got != "typed" {
+		t.Errorf("input-b text = %q, want typed", got)
+	}
+}

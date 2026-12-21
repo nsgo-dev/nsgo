@@ -262,6 +262,90 @@ func (t *Tree) hostOf(n *node) *node {
 	return t.view
 }
 
+// overlayHostFor returns the host an Overlay built inside view n would mount
+// onto: the nearest modal at or above n, or for a confined owner its frame if
+// nearer, else the root view.
+func (t *Tree) overlayHostFor(n *node) *node {
+	c := confinement(n.owner)
+	if c == nil {
+		return t.modalHost(n)
+	}
+	for p := n; p != nil; p = p.parent {
+		if p.kind == driver.KindModal || p.kind != 0 && !owns(c, p.owner) {
+			return p
+		}
+	}
+	return t.view
+}
+
+// BoundsEvent is what Scope.WatchBounds reports of a view after layout:
+// Frame is its bounds in its overlay host (the root view, the nearest Modal,
+// or a Scope.Confine frame), Host is that host's size, and InModal reports
+// whether the view lives inside a Modal.
+type BoundsEvent struct {
+	Frame   Bounds
+	Host    Size
+	InModal bool
+}
+
+type boundsWatch struct {
+	owner  *Scope
+	target func() *Ref
+	fn     func(BoundsEvent)
+	last   BoundsEvent
+	said   bool
+}
+
+// WatchBounds has fn hear where the view target returns lies in its overlay
+// host whenever that box, its host's size or its modal nesting changes, from
+// the first time it is laid out, as long as cx lives. target is read in each
+// commit, so a ref bound later in the same render is found once it is mounted.
+// Changes fn makes go into the same commit batch.
+func (cx *Scope) WatchBounds(target func() *Ref, fn func(BoundsEvent)) {
+	t := cx.tree()
+	if t == nil || target == nil || fn == nil {
+		return
+	}
+	w := &boundsWatch{owner: cx, target: target, fn: fn}
+	t.boundsWatches = append(t.boundsWatches, w)
+	t.changed = true
+	cx.Cleanup(func() {
+		t.boundsWatches = slices.DeleteFunc(t.boundsWatches, func(o *boundsWatch) bool { return o == w })
+	})
+}
+
+// reportBoundsWatches runs the bounds watches whose view moved or resized in
+// its overlay host, or whose host resized.
+func (t *Tree) reportBoundsWatches() {
+	if len(t.boundsWatches) == 0 {
+		return
+	}
+	for _, w := range slices.Clone(t.boundsWatches) {
+		r := Untracked(w.owner, w.target)
+		if r == nil || r.n == nil || r.n.deleted || t.detached(r.n) {
+			continue
+		}
+		n := r.n
+		host := t.overlayHostFor(n)
+		frame := t.surfaceBounds(n)
+		if host != t.view {
+			hb := t.surfaceBounds(host)
+			frame.Origin.X -= hb.Origin.X
+			frame.Origin.Y -= hb.Origin.Y
+		}
+		ev := BoundsEvent{
+			Frame:   frame,
+			Host:    host.frame.Size,
+			InModal: t.modalHost(n) != t.view,
+		}
+		if w.said && ev == w.last {
+			continue
+		}
+		w.said, w.last = true, ev
+		t.within(w.owner, func() { w.fn(ev) })
+	}
+}
+
 // confines reports whether n holds a view, or hosts an overlay, of an owner Confine confined that does not own n, whose frame it is then. A modal is the platform's to present and no frame's to clip.
 func confines(n *node) bool {
 	for _, k := range n.nativeChildren() {
