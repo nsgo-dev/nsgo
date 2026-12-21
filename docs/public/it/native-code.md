@@ -38,7 +38,7 @@ core.Native{
 }
 ```
 
-Un componente i cui controlli prendono il focus della tastiera, come un campo di testo, implementa `core.NativeFocuser`. Con `Focusable`, Tab raggiunge l'elemento, e `Focus` riceve `core.NativeFocusForward`, `NativeFocusBackward` o `NativeFocusProgrammatic` e indica se ha dato il focus a un controllo suo. L'elemento mantiene `OnFocus` finché il focus non lascia le viste del componente, quando viene eseguito `Blur`; il primo e l'ultimo controllo passano il focus con `NativeContext.FocusNext` e `FocusPrevious`. Per ora lo instradano macOS, Windows, Linux e iOS.
+Un componente i cui controlli prendono il focus della tastiera, come un campo di testo, implementa `core.NativeFocuser`. Con `Focusable`, Tab raggiunge l'elemento, e `Focus` riceve `core.NativeFocusForward`, `NativeFocusBackward` o `NativeFocusProgrammatic` e indica se ha dato il focus a un controllo suo. L'elemento mantiene `OnFocus` finché il focus non lascia le viste del componente, quando viene eseguito `Blur`; il primo e l'ultimo controllo passano il focus con `NativeContext.FocusNext` e `FocusPrevious`. Per ora lo instradano macOS, Windows, Linux, iOS e Android.
 
 ### L'handle di una finestra
 
@@ -152,6 +152,7 @@ func (castView) Close()              {}
 - Una prop chiama il setter corrispondente: `renderer` chiama `setRenderer`.
 - `ref.Command("search", []any{5.0})` chiama `search`.
 - Ogni `setOn…Listener` consegna i suoi callback a `OnEvent`.
+- Con `Focusable` impostato, una view i cui controlli prendono il focus della tastiera implementa `dev.oneo.nsgo.NsgoFocusable` al posto di `NativeFocuser`: `focus(int)` riceve `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` o 0 e restituisce se un suo controllo ha preso il focus, `blur()` viene eseguito quando il focus lascia le sue view, e il primo e l’ultimo controllo passano il focus con `NsgoView.focusPrevious(this)` e `NsgoView.focusNext(this)`.
 
 Compila la classe in un `.dex` o JAR DEX con D8 ed elencala in `nsgo.yaml`:
 

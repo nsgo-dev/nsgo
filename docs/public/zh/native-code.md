@@ -38,7 +38,7 @@ core.Native{
 }
 ```
 
-自身控件会获得键盘焦点的组件（如文本框）实现 `core.NativeFocuser`。设置 `Focusable` 后，Tab 会到达该元素，`Focus` 收到 `core.NativeFocusForward`、`NativeFocusBackward` 或 `NativeFocusProgrammatic`，并返回是否把焦点交给了自己的控件。焦点离开组件的视图前，元素一直保持 `OnFocus`，离开时运行 `Blur`；首尾控件用 `NativeContext.FocusNext` 和 `FocusPrevious` 把焦点交出去。目前由 macOS、Windows、Linux 和 iOS 路由。
+自身控件会获得键盘焦点的组件（如文本框）实现 `core.NativeFocuser`。设置 `Focusable` 后，Tab 会到达该元素，`Focus` 收到 `core.NativeFocusForward`、`NativeFocusBackward` 或 `NativeFocusProgrammatic`，并返回是否把焦点交给了自己的控件。焦点离开组件的视图前，元素一直保持 `OnFocus`，离开时运行 `Blur`；首尾控件用 `NativeContext.FocusNext` 和 `FocusPrevious` 把焦点交出去。目前由 macOS、Windows、Linux、iOS 和 Android 路由。
 
 ### 窗口句柄
 
@@ -153,6 +153,7 @@ func (castView) Close()              {}
 - 属性调用对应的 setter：`renderer` 调用 `setRenderer`。
 - `ref.Command("search", []any{5.0})` 调用 `search`。
 - 每个 `setOn…Listener` 把回调送到 `OnEvent`。
+- 设置了 `Focusable` 且自身控件会取得键盘焦点的视图，实现 `dev.oneo.nsgo.NsgoFocusable` 而非 `NativeFocuser`：`focus(int)` 收到 `View.FOCUS_FORWARD`、`FOCUS_BACKWARD` 或 0，返回是否由自身控件取得了焦点；焦点离开它的视图时运行 `blur()`；首尾控件用 `NsgoView.focusPrevious(this)` 和 `NsgoView.focusNext(this)` 把焦点交出去。
 
 用 D8 把类编译成 `.dex` 或 DEX JAR，并在 `nsgo.yaml` 中列出：
 

@@ -38,7 +38,7 @@ core.Native{
 }
 ```
 
-Komponen yang kontrolnya sendiri mengambil fokus keyboard, seperti kolom teks, mengimplementasikan `core.NativeFocuser`. Dengan `Focusable`, Tab mencapai elemen, dan `Focus` menerima `core.NativeFocusForward`, `NativeFocusBackward`, atau `NativeFocusProgrammatic` serta melaporkan apakah ia memfokuskan kontrolnya sendiri. Elemen tetap memegang `OnFocus` sampai fokus meninggalkan view komponen, saat `Blur` berjalan; kontrol pertama dan terakhirnya meneruskan fokus dengan `NativeContext.FocusNext` dan `FocusPrevious`. Sejauh ini macOS, Windows, Linux, dan iOS yang merutekannya.
+Komponen yang kontrolnya sendiri mengambil fokus keyboard, seperti kolom teks, mengimplementasikan `core.NativeFocuser`. Dengan `Focusable`, Tab mencapai elemen, dan `Focus` menerima `core.NativeFocusForward`, `NativeFocusBackward`, atau `NativeFocusProgrammatic` serta melaporkan apakah ia memfokuskan kontrolnya sendiri. Elemen tetap memegang `OnFocus` sampai fokus meninggalkan view komponen, saat `Blur` berjalan; kontrol pertama dan terakhirnya meneruskan fokus dengan `NativeContext.FocusNext` dan `FocusPrevious`. Sejauh ini macOS, Windows, Linux, iOS, dan Android yang merutekannya.
 
 ### Handle jendela
 
@@ -152,6 +152,7 @@ func (castView) Close()              {}
 - Prop memanggil setter yang sesuai: `renderer` memanggil `setRenderer`.
 - `ref.Command("search", []any{5.0})` memanggil `search`.
 - Setiap `setOn…Listener` mengirim callback-nya ke `OnEvent`.
+- Dengan `Focusable` diatur, view yang kontrolnya sendiri mengambil fokus keyboard mengimplementasikan `dev.oneo.nsgo.NsgoFocusable` alih-alih `NativeFocuser`: `focus(int)` menerima `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` atau 0 dan mengembalikan apakah kontrolnya sendiri mengambil fokus, `blur()` berjalan saat fokus meninggalkan view-nya, dan kontrol pertama serta terakhirnya meneruskan fokus dengan `NsgoView.focusPrevious(this)` dan `NsgoView.focusNext(this)`.
 
 Kompilasi kelas menjadi `.dex` atau JAR DEX dengan D8 dan daftarkan di `nsgo.yaml`:
 

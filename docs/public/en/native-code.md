@@ -38,7 +38,7 @@ core.Native{
 }
 ```
 
-A component whose own controls take the keyboard focus, such as a text field, implements `core.NativeFocuser`. With `Focusable` set, Tab reaches the element, and `Focus` hears `core.NativeFocusForward`, `NativeFocusBackward` or `NativeFocusProgrammatic` and reports whether it focused a control of its own. The element keeps `OnFocus` until the focus leaves the component's views, when `Blur` runs; its first and last controls hand the focus on with `NativeContext.FocusNext` and `FocusPrevious`. macOS, Windows, Linux and iOS route it so far.
+A component whose own controls take the keyboard focus, such as a text field, implements `core.NativeFocuser`. With `Focusable` set, Tab reaches the element, and `Focus` hears `core.NativeFocusForward`, `NativeFocusBackward` or `NativeFocusProgrammatic` and reports whether it focused a control of its own. The element keeps `OnFocus` until the focus leaves the component's views, when `Blur` runs; its first and last controls hand the focus on with `NativeContext.FocusNext` and `FocusPrevious`. macOS, Windows, Linux, iOS and Android route it so far.
 
 ### A window's handle
 
@@ -153,6 +153,7 @@ func (castView) Close()              {}
 - A prop calls the matching setter: `renderer` calls `setRenderer`.
 - `ref.Command("search", []any{5.0})` calls `search`.
 - Each `setOn…Listener` delivers its callbacks to `OnEvent`.
+- With `Focusable` set, a view whose own controls take the keyboard focus implements `dev.oneo.nsgo.NsgoFocusable` in place of `NativeFocuser`: `focus(int)` hears `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` or 0 and returns whether a control of its own took the focus, `blur()` runs when the focus leaves its views, and its first and last controls hand the focus on with `NsgoView.focusPrevious(this)` and `NsgoView.focusNext(this)`.
 
 Compile the class to a `.dex` or DEX JAR with D8 and list it in `nsgo.yaml`:
 

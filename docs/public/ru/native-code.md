@@ -38,7 +38,7 @@ core.Native{
 }
 ```
 
-Компонент, собственные элементы управления которого принимают фокус клавиатуры, например текстовое поле, реализует `core.NativeFocuser`. С `Focusable` Tab доходит до элемента, а `Focus` получает `core.NativeFocusForward`, `NativeFocusBackward` или `NativeFocusProgrammatic` и сообщает, передал ли он фокус своему элементу управления. Элемент сохраняет `OnFocus`, пока фокус не покинет представления компонента; тогда вызывается `Blur`. Первый и последний элементы управления передают фокус дальше через `NativeContext.FocusNext` и `FocusPrevious`. Пока это поддерживают macOS, Windows, Linux и iOS.
+Компонент, собственные элементы управления которого принимают фокус клавиатуры, например текстовое поле, реализует `core.NativeFocuser`. С `Focusable` Tab доходит до элемента, а `Focus` получает `core.NativeFocusForward`, `NativeFocusBackward` или `NativeFocusProgrammatic` и сообщает, передал ли он фокус своему элементу управления. Элемент сохраняет `OnFocus`, пока фокус не покинет представления компонента; тогда вызывается `Blur`. Первый и последний элементы управления передают фокус дальше через `NativeContext.FocusNext` и `FocusPrevious`. Пока это поддерживают macOS, Windows, Linux, iOS и Android.
 
 ### Дескриптор окна
 
@@ -152,6 +152,7 @@ func (castView) Close()              {}
 - Свойство вызывает соответствующий сеттер: `renderer` вызывает `setRenderer`.
 - `ref.Command("search", []any{5.0})` вызывает `search`.
 - Каждый `setOn…Listener` передаёт свои колбэки в `OnEvent`.
+- Если задан `Focusable`, view, чьи элементы управления принимают фокус клавиатуры, реализует `dev.oneo.nsgo.NsgoFocusable` вместо `NativeFocuser`: `focus(int)` получает `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` или 0 и возвращает, взял ли фокус её собственный элемент, `blur()` вызывается, когда фокус покидает её view, а первый и последний элементы передают фокус через `NsgoView.focusPrevious(this)` и `NsgoView.focusNext(this)`.
 
 Скомпилируйте класс в `.dex` или DEX JAR через D8 и укажите его в `nsgo.yaml`:
 

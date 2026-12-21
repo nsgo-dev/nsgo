@@ -38,7 +38,7 @@ core.Native{
 }
 ```
 
-Eine Komponente, deren eigene Steuerelemente den Tastaturfokus nehmen, etwa ein Textfeld, implementiert `core.NativeFocuser`. Mit gesetztem `Focusable` erreicht Tab das Element, und `Focus` erhält `core.NativeFocusForward`, `NativeFocusBackward` oder `NativeFocusProgrammatic` und meldet, ob es ein eigenes Steuerelement fokussiert hat. Das Element behält `OnFocus`, bis der Fokus die Views der Komponente verlässt; dann läuft `Blur`. Ihr erstes und letztes Steuerelement geben den Fokus mit `NativeContext.FocusNext` und `FocusPrevious` weiter. Bisher leiten macOS, Windows, Linux und iOS ihn so.
+Eine Komponente, deren eigene Steuerelemente den Tastaturfokus nehmen, etwa ein Textfeld, implementiert `core.NativeFocuser`. Mit gesetztem `Focusable` erreicht Tab das Element, und `Focus` erhält `core.NativeFocusForward`, `NativeFocusBackward` oder `NativeFocusProgrammatic` und meldet, ob es ein eigenes Steuerelement fokussiert hat. Das Element behält `OnFocus`, bis der Fokus die Views der Komponente verlässt; dann läuft `Blur`. Ihr erstes und letztes Steuerelement geben den Fokus mit `NativeContext.FocusNext` und `FocusPrevious` weiter. Bisher leiten macOS, Windows, Linux, iOS und Android ihn so.
 
 ### Das Handle eines Fensters
 
@@ -152,6 +152,7 @@ func (castView) Close()              {}
 - Eine Prop ruft den passenden Setter auf: `renderer` ruft `setRenderer`.
 - `ref.Command("search", []any{5.0})` ruft `search`.
 - Jeder `setOn…Listener` liefert seine Callbacks an `OnEvent`.
+- Mit gesetztem `Focusable` implementiert eine View, deren eigene Steuerelemente den Tastaturfokus nehmen, `dev.oneo.nsgo.NsgoFocusable` statt `NativeFocuser`: `focus(int)` erhält `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` oder 0 und gibt zurück, ob ein eigenes Steuerelement den Fokus nahm, `blur()` läuft, wenn der Fokus ihre Views verlässt, und ihr erstes und letztes Steuerelement geben den Fokus mit `NsgoView.focusPrevious(this)` und `NsgoView.focusNext(this)` weiter.
 
 Kompiliere die Klasse mit D8 zu einer `.dex` oder einem DEX-JAR und liste sie in `nsgo.yaml`:
 

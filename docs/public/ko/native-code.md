@@ -38,7 +38,7 @@ core.Native{
 }
 ```
 
-텍스트 필드처럼 자체 컨트롤이 키보드 포커스를 받는 컴포넌트는 `core.NativeFocuser`를 구현합니다. `Focusable`을 설정하면 Tab이 요소에 도달하고, `Focus`는 `core.NativeFocusForward`, `NativeFocusBackward`, `NativeFocusProgrammatic` 중 하나를 받아 자체 컨트롤에 포커스를 주었는지 반환합니다. 포커스가 컴포넌트의 뷰를 떠날 때까지 요소는 `OnFocus` 상태를 유지하고, 떠나면 `Blur`가 실행됩니다. 첫 번째와 마지막 컨트롤은 `NativeContext.FocusNext`와 `FocusPrevious`로 포커스를 넘깁니다. 현재는 macOS, Windows, Linux, iOS가 지원합니다.
+텍스트 필드처럼 자체 컨트롤이 키보드 포커스를 받는 컴포넌트는 `core.NativeFocuser`를 구현합니다. `Focusable`을 설정하면 Tab이 요소에 도달하고, `Focus`는 `core.NativeFocusForward`, `NativeFocusBackward`, `NativeFocusProgrammatic` 중 하나를 받아 자체 컨트롤에 포커스를 주었는지 반환합니다. 포커스가 컴포넌트의 뷰를 떠날 때까지 요소는 `OnFocus` 상태를 유지하고, 떠나면 `Blur`가 실행됩니다. 첫 번째와 마지막 컨트롤은 `NativeContext.FocusNext`와 `FocusPrevious`로 포커스를 넘깁니다. 현재는 macOS, Windows, Linux, iOS, Android가 지원합니다.
 
 ### 창 핸들
 
@@ -152,6 +152,7 @@ func (castView) Close()              {}
 - 속성은 대응하는 setter를 호출합니다: `renderer`는 `setRenderer`를 호출합니다.
 - `ref.Command("search", []any{5.0})`은 `search`를 호출합니다.
 - 각 `setOn…Listener`는 콜백을 `OnEvent`로 보냅니다.
+- `Focusable`을 설정하고 자체 컨트롤이 키보드 포커스를 받는 뷰는 `NativeFocuser` 대신 `dev.oneo.nsgo.NsgoFocusable`을 구현합니다. `focus(int)`는 `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` 또는 0을 받고 자체 컨트롤이 포커스를 받았는지 반환하며, 포커스가 뷰를 떠나면 `blur()`가 실행되고, 첫 컨트롤과 마지막 컨트롤은 `NsgoView.focusPrevious(this)`와 `NsgoView.focusNext(this)`로 포커스를 넘깁니다.
 
 클래스를 D8로 `.dex`나 DEX JAR로 컴파일하고 `nsgo.yaml`에 적습니다.
 

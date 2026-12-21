@@ -38,7 +38,7 @@ core.Native{
 }
 ```
 
-テキストフィールドなど、独自のコントロールがキーボードフォーカスを受け取るコンポーネントは `core.NativeFocuser` を実装します。`Focusable` を設定すると Tab が要素に届き、`Focus` は `core.NativeFocusForward`、`NativeFocusBackward`、`NativeFocusProgrammatic` のいずれかを受け取り、自分のコントロールにフォーカスしたかを返します。フォーカスがコンポーネントのビューを離れるまで要素は `OnFocus` の状態を保ち、離れると `Blur` が呼ばれます。最初と最後のコントロールは `NativeContext.FocusNext` と `FocusPrevious` でフォーカスを渡します。現在は macOS、Windows、Linux、iOS が対応しています。
+テキストフィールドなど、独自のコントロールがキーボードフォーカスを受け取るコンポーネントは `core.NativeFocuser` を実装します。`Focusable` を設定すると Tab が要素に届き、`Focus` は `core.NativeFocusForward`、`NativeFocusBackward`、`NativeFocusProgrammatic` のいずれかを受け取り、自分のコントロールにフォーカスしたかを返します。フォーカスがコンポーネントのビューを離れるまで要素は `OnFocus` の状態を保ち、離れると `Blur` が呼ばれます。最初と最後のコントロールは `NativeContext.FocusNext` と `FocusPrevious` でフォーカスを渡します。現在は macOS、Windows、Linux、iOS、Android が対応しています。
 
 ### ウィンドウのハンドル
 
@@ -152,6 +152,7 @@ func (castView) Close()              {}
 - プロパティは対応する setter を呼びます：`renderer` は `setRenderer` を呼びます。
 - `ref.Command("search", []any{5.0})` は `search` を呼びます。
 - 各 `setOn…Listener` はコールバックを `OnEvent` に届けます。
+- `Focusable` を設定し、自分のコントロールがキーボードフォーカスを取るビューは `NativeFocuser` の代わりに `dev.oneo.nsgo.NsgoFocusable` を実装します。`focus(int)` は `View.FOCUS_FORWARD`、`FOCUS_BACKWARD` または 0 を受け取り、自分のコントロールがフォーカスを取ったかを返します。フォーカスがそのビューを離れると `blur()` が呼ばれ、最初と最後のコントロールは `NsgoView.focusPrevious(this)` と `NsgoView.focusNext(this)` でフォーカスを渡します。
 
 クラスを D8 で `.dex` か DEX JAR にコンパイルし、`nsgo.yaml` に書きます。
 

@@ -38,7 +38,7 @@ core.Native{
 }
 ```
 
-Một component có các control riêng nhận tiêu điểm bàn phím, như ô nhập văn bản, triển khai `core.NativeFocuser`. Khi đặt `Focusable`, Tab đến được phần tử, và `Focus` nhận `core.NativeFocusForward`, `NativeFocusBackward` hoặc `NativeFocusProgrammatic` rồi báo liệu nó đã đặt tiêu điểm vào control của mình chưa. Phần tử giữ `OnFocus` cho đến khi tiêu điểm rời các view của component, lúc đó `Blur` chạy; control đầu và cuối chuyển tiêu điểm đi bằng `NativeContext.FocusNext` và `FocusPrevious`. Hiện macOS, Windows, Linux và iOS hỗ trợ.
+Một component có các control riêng nhận tiêu điểm bàn phím, như ô nhập văn bản, triển khai `core.NativeFocuser`. Khi đặt `Focusable`, Tab đến được phần tử, và `Focus` nhận `core.NativeFocusForward`, `NativeFocusBackward` hoặc `NativeFocusProgrammatic` rồi báo liệu nó đã đặt tiêu điểm vào control của mình chưa. Phần tử giữ `OnFocus` cho đến khi tiêu điểm rời các view của component, lúc đó `Blur` chạy; control đầu và cuối chuyển tiêu điểm đi bằng `NativeContext.FocusNext` và `FocusPrevious`. Hiện macOS, Windows, Linux, iOS và Android hỗ trợ.
 
 ### Handle của cửa sổ
 
@@ -152,6 +152,7 @@ func (castView) Close()              {}
 - Một prop gọi setter tương ứng: `renderer` gọi `setRenderer`.
 - `ref.Command("search", []any{5.0})` gọi `search`.
 - Mỗi `setOn…Listener` chuyển callback của nó tới `OnEvent`.
+- Khi đặt `Focusable`, view có các điều khiển riêng nhận tiêu điểm bàn phím sẽ triển khai `dev.oneo.nsgo.NsgoFocusable` thay cho `NativeFocuser`: `focus(int)` nhận `View.FOCUS_FORWARD`, `FOCUS_BACKWARD` hoặc 0 và trả về việc một điều khiển của nó có nhận tiêu điểm hay không, `blur()` chạy khi tiêu điểm rời các view của nó, còn điều khiển đầu và cuối chuyển tiêu điểm đi bằng `NsgoView.focusPrevious(this)` và `NsgoView.focusNext(this)`.
 
 Biên dịch lớp thành `.dex` hoặc JAR DEX bằng D8 và liệt kê nó trong `nsgo.yaml`:
 
