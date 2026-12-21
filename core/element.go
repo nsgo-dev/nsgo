@@ -668,7 +668,7 @@ type Input struct {
 	// AccessibilityValue, AccessibilityActions and OnAccessibilityAction
 	// are as a View's, for a field that is a spin button.
 	AccessibilityValue func() AccessibilityValue
-	// AccessibilityDocument reports a custom editor's displayed text, selection and where its text shows to macOS, iOS, Windows, Linux and Android screen readers, where Env.ReadsAccessibilityDocuments is true. Masked inputs ignore it.
+	// AccessibilityDocument reports a custom editor's displayed text, selection and where its text shows to macOS, iOS, Windows, Linux, Android and web screen readers, where Env.ReadsAccessibilityDocuments is true. Masked inputs ignore it.
 	AccessibilityDocument    func() AccessibilityDocument
 	AccessibilityActions     []AccessibilityAction
 	AccessibilityActionsFunc func() []AccessibilityAction

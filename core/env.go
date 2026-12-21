@@ -1011,7 +1011,7 @@ func (e *Env) WideColor() bool { return e.wideColor.Get() }
 // HasSecureRandom reports whether crypto/rand, and everything seeded from it (keys, nonces, tokens, math/rand/v2's default source), reads cryptographically secure bytes here. It is true on every target but a mini program or mini game on a host without a secure random source: Alipay, Douyin's sandbox, a Douyin base library before 2.87.0, and Douyin mini games, whose API documents none. There the app still starts, but crypto/rand serves ChaCha20 seeded from weak entropy (the time, performance.now and Math.random), which an attacker who can guess when the app started may reproduce; an app that makes secrets should make them on its server, or refuse the feature, when this is false.
 func (e *Env) HasSecureRandom() bool { return e.secureRandom.Get() }
 
-// ReadsAccessibilityDocuments reports whether screen readers here read Input.AccessibilityDocument, so a custom editor builds its document only where it is read: true on macOS, iOS, Windows, Linux and Android.
+// ReadsAccessibilityDocuments reports whether screen readers here read Input.AccessibilityDocument, so a custom editor builds its document only where it is read: true on macOS, iOS, Windows, Linux, Android and the web.
 func (e *Env) ReadsAccessibilityDocuments() bool { return e.documents.Get() }
 
 // CanStartDrag reports whether desktop.StartDrag can begin an explicit native

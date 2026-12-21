@@ -244,7 +244,7 @@ type Environment struct {
 	CanStartDrag bool
 	// CustomCursor says the platform shows image-based custom cursors (Style.CursorImage): true on macOS, Windows, Linux and the web; false on touch platforms.
 	CustomCursor bool
-	// AccessibilityDocuments says screen readers here read a custom editor's document (ItemViewProps' Document): on macOS, iOS, Windows, Linux and Android.
+	// AccessibilityDocuments says screen readers here read a custom editor's document (ItemViewProps' Document): on macOS, iOS, Windows, Linux, Android and the web.
 	AccessibilityDocuments bool
 	// CanRenderDrawings says ItemRenderDrawing plays a drawing into pixels off the screen here.
 	CanRenderDrawings bool
