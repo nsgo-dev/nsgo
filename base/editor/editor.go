@@ -143,6 +143,7 @@ type ed struct {
 	viewport             *core.Signal[core.Size]
 	focused              *core.Signal[bool]
 	composing            *core.Signal[string]
+	resettingComposition bool
 	sink                 *core.Signal[string]
 	typed                string // the sink's text the editor has
 	link                 *core.Signal[span]
@@ -522,10 +523,7 @@ func (e *ed) echoKey(text string) echoKey {
 	return echoKey{length: len(text), hash: maphash.String(e.echoSeed, text)}
 }
 
-// replaceText applies a programmatic full-text replacement (controlled Value,
-// Ref.SetValue or Ref.SetValueOutsideHistory). When the text changes, it ends
-// active completion, inline completion and snippet sessions, empties the sink,
-// publishes updated revisions and reports derived state.
+// replaceText applies a programmatic full-text replacement (controlled Value, Ref.SetValue or Ref.SetValueOutsideHistory). When the text changes, it ends active input and completion sessions, empties the sink, publishes updated revisions and reports derived state.
 func (e *ed) replaceText(text string, recorded, report bool) {
 	changes := e.st.replaceText(text, recorded)
 	if len(changes) == 0 {
@@ -533,6 +531,12 @@ func (e *ed) replaceText(text string, recorded, report bool) {
 	}
 	e.endCompletion()
 	e.endSnippet()
+	if e.composing.GetUntracked() != "" {
+		// The platform can still send a pending edit before acknowledging the composition's end. It belongs to the old document.
+		e.resettingComposition = true
+		e.composing.Set("")
+		e.sinkRef.CommitComposition()
+	}
 	e.clearSink()
 	if e.hoverStop != nil {
 		e.hoverStop()
@@ -815,9 +819,11 @@ func (e *ed) typeText(text string) {
 
 func firstRune(s string) rune { r, _ := utf8.DecodeRuneInString(s); return r }
 
-// sinkChanged takes what the sink holds now. Platforms report the text an
-// input method commits before the composition's end, which types it.
+// sinkChanged takes what the sink holds now. Platforms report the text an input method commits before the composition's end, which types it.
 func (e *ed) sinkChanged(text string) {
+	if e.resettingComposition {
+		return
+	}
 	e.sink.Set(text)
 	if e.composing.GetUntracked() == "" {
 		e.flushSink()

@@ -1023,6 +1023,7 @@ func (e *ed) sinkView() core.Node {
 			}
 		},
 		OnCompositionChange: func(c core.Composition) {
+			e.resettingComposition = false
 			if c.Composing {
 				e.composing.Set(c.Text)
 				return

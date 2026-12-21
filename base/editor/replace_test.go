@@ -162,6 +162,48 @@ func TestProgrammaticReplacementReportsClearedFolds(t *testing.T) {
 	}
 }
 
+func TestProgrammaticReplacementEndsComposition(t *testing.T) {
+	for _, mode := range []string{"SetValue", "SetValueOutsideHistory", "ControlledValue"} {
+		t.Run(mode, func(t *testing.T) {
+			var ref editor.Ref
+			var value *core.Signal[string]
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				ed := editor.Editor{Label: "Code", Ref: &ref, AutoFocus: true, DefaultValue: "draft", Style: core.Style{Width: core.Pt(400), Height: core.Pt(300)}}
+				if mode == "ControlledValue" {
+					value = core.NewSignal(cx, "draft")
+					ed.Value = value.Get
+					ed.OnChange = value.Set
+				}
+				return ed
+			})
+			const field = "label:Code"
+			app.Compose(field, "x")
+			if mode != "SetValue" {
+				// Some input methods write the commit before reporting that composition ended.
+				app.Type(field, "字")
+			}
+			app.Post(func() {
+				switch mode {
+				case "SetValue":
+					ref.SetValue("")
+				case "SetValueOutsideHistory":
+					ref.SetValueOutsideHistory("")
+				case "ControlledValue":
+					value.Set("")
+				}
+			})
+			app.Settle()
+			if v := app.Find(field); v.Composing != "" || v.Text != "" || ref.Value() != "" {
+				t.Fatalf("replacement left composition %q, sink %q, document %q", v.Composing, v.Text, ref.Value())
+			}
+			app.Type(field, "x")
+			if got := ref.Value(); got != "x" {
+				t.Fatalf("fresh input gave %q, want x", got)
+			}
+		})
+	}
+}
+
 func TestProgrammaticReplacementDismissesCompletionAndEmptiesSink(t *testing.T) {
 	for _, controlled := range []bool{false, true} {
 		name := "SetValue"
