@@ -4730,8 +4730,10 @@ func (t *Tree) wheel(n *node, ev driver.Event) bool {
 // first) and, whenever a handler calls ContextMenuEvent.Decline, continues out
 // through enabled enclosing views with OnContextMenu up to any hoist boundary.
 func (t *Tree) dispatchContextMenu(n *node, ev driver.Event) {
+	var anchor Bounds
 	if in := n.input; in != nil {
 		in.edits = EditAction(ev.Count)
+		anchor = inputContextMenuAnchor(t.surfaceBounds(n), ev.Page, ev.Bounds)
 	}
 	if n.disabledInTree() {
 		return
@@ -4751,7 +4753,7 @@ func (t *Tree) dispatchContextMenu(n *node, ev driver.Event) {
 	}
 	if fn := n.h.contextMenu; fn != nil {
 		declined = false
-		e := ContextMenuEvent{Position: ev.Point, PagePosition: ev.Page, Modifiers: ev.Modifiers, declined: &declined}
+		e := ContextMenuEvent{Position: ev.Point, PagePosition: ev.Page, Modifiers: ev.Modifiers, Anchor: anchor, declined: &declined}
 		t.within(n.owner, func() { fn(e) })
 		if !declined {
 			return
@@ -4768,7 +4770,7 @@ func (t *Tree) dispatchContextMenu(n *node, ev driver.Event) {
 		}
 		if !p.disabledInTree() && p.h.contextMenu != nil {
 			declined = false
-			e := ContextMenuEvent{Position: p.surfacePoint(ev.Page), PagePosition: ev.Page, Modifiers: ev.Modifiers, declined: &declined}
+			e := ContextMenuEvent{Position: p.surfacePoint(ev.Page), PagePosition: ev.Page, Modifiers: ev.Modifiers, Anchor: anchor, declined: &declined}
 			fn := p.h.contextMenu
 			t.within(p.owner, func() { fn(e) })
 			if !declined {

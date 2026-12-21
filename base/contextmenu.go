@@ -161,7 +161,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 	}
 	st := newPopup(cx, m.Open, false, m.OnOpenChange, m.OnOpen, m.OnClose)
 	st.onCancel = m.OnCancel
-	point := core.NewSignal(cx, core.Point{})
+	anchorBounds := core.NewSignal(cx, core.Bounds{})
 	reset := core.NewSignal(cx, 0)
 	triggerRef := new(core.Ref)
 	env := cx.Env()
@@ -175,7 +175,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 		}
 	})
 	cx.Cleanup(func() { releaseActiveContextMenu(env, token) })
-	open := func(at core.Point, r Reason) {
+	open := func(at core.Bounds, r Reason) {
 		if m.Disabled {
 			return
 		}
@@ -184,7 +184,7 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 			triggerRef.CancelPress()
 		}
 		wasOpen := core.Untracked(cx, st.open)
-		point.Set(at)
+		anchorBounds.Set(at)
 		if wasOpen {
 			reset.Set(reset.GetUntracked() + 1)
 		}
@@ -193,23 +193,29 @@ func (m ContextMenu) Render(cx *core.Scope) core.Node {
 	var hold touchHold
 	return core.Group{
 		core.View{Ref: triggerRef, Class: m.Class, Style: m.Style, StyleFunc: m.StyleFunc, TestID: m.TestID, OnLayout: m.OnLayout, OnFocusIn: m.OnFocusIn, OnFocusOut: m.OnFocusOut, Tooltip: m.Tooltip,
-			OnContextMenu: func(e core.ContextMenuEvent) { open(e.PagePosition, ReasonContextMenu) },
+			OnContextMenu: func(e core.ContextMenuEvent) { open(core.Bounds{Origin: e.PagePosition}, ReasonContextMenu) },
 			// Observed, never claimed: shorter taps and scroll views go on,
 			// while a hold that opens the menu cancels the trigger's press.
 			OnTouch: func(e core.TouchEvent) {
 				if core.Untracked(cx, env.Desktop) {
 					return
 				}
-				hold.handle(cx, e, func(at core.Point) { open(at, ReasonLongPress) })
+				hold.handle(cx, e, func(at core.Point) { open(core.Bounds{Origin: at}, ReasonLongPress) })
 			},
 			Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 				// The inputs in the trigger open this menu in place of the platform's.
 				if !m.Disabled {
-					core.ProvideInputContextMenu(cx, func(e core.ContextMenuEvent) { open(e.PagePosition, ReasonContextMenu) })
+					core.ProvideInputContextMenu(cx, func(e core.ContextMenuEvent) {
+						at := e.Anchor
+						if at.Size.Width == 0 && at.Size.Height == 0 {
+							at = core.Bounds{Origin: e.PagePosition}
+						}
+						open(at, ReasonContextMenu)
+					})
 				}
 				return m.Trigger
 			})}},
-		menuSurface(cx, st, nil, point, menuParts{placement: core.PlaceBottom, align: core.AlignStart, onPosition: m.OnPosition,
+		menuSurface(cx, st, nil, anchorBounds.Get, menuParts{placement: core.PlaceBottom, align: core.AlignStart, onPosition: m.OnPosition,
 			presentation:          m.Presentation,
 			noCloseOnPressOutside: m.NoCloseOnPressOutside,
 			reset:                 reset,
