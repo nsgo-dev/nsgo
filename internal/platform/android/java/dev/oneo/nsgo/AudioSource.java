@@ -2,10 +2,12 @@ package dev.oneo.nsgo;
 
 import android.content.Context;
 import android.content.res.AssetFileDescriptor;
+import android.media.MediaExtractor;
 import android.media.MediaPlayer;
 import android.net.Uri;
 
 import java.io.File;
+import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
@@ -29,10 +31,37 @@ final class AudioSource {
         return source.substring("asset:".length()).replaceFirst("^/+", "");
     }
 
-    /** Gives an uncompressed asset's descriptor to MediaPlayer. An APK-compressed asset needs a seekable copy. */
+    /** What takes a source: MediaPlayer or MediaExtractor. */
+    private interface Sink {
+        void uri(Uri uri) throws IOException;
+
+        void asset(AssetFileDescriptor file) throws IOException;
+
+        void descriptor(FileDescriptor fd) throws IOException;
+    }
+
+    /** Gives the source to MediaPlayer. */
     static void player(Context context, MediaPlayer player, String source) throws IOException {
+        open(context, source, new Sink() {
+            public void uri(Uri uri) throws IOException { player.setDataSource(context, uri); }
+            public void asset(AssetFileDescriptor file) throws IOException { player.setDataSource(file); }
+            public void descriptor(FileDescriptor fd) throws IOException { player.setDataSource(fd); }
+        });
+    }
+
+    /** Gives the source to MediaExtractor. */
+    static void extractor(Context context, MediaExtractor extractor, String source) throws IOException {
+        open(context, source, new Sink() {
+            public void uri(Uri uri) throws IOException { extractor.setDataSource(context, uri, null); }
+            public void asset(AssetFileDescriptor file) throws IOException { extractor.setDataSource(file); }
+            public void descriptor(FileDescriptor fd) throws IOException { extractor.setDataSource(fd); }
+        });
+    }
+
+    /** Gives an uncompressed asset's descriptor to the sink. An APK-compressed asset needs a seekable copy. */
+    private static void open(Context context, String source, Sink sink) throws IOException {
         if (!source.startsWith("asset:")) {
-            player.setDataSource(context, Uri.parse(source));
+            sink.uri(Uri.parse(source));
             return;
         }
         String path = asset(source);
@@ -42,14 +71,14 @@ final class AudioSource {
         } catch (FileNotFoundException compressed) {
             File copy = soundFile(context, source, Long.MAX_VALUE);
             try (FileInputStream in = new FileInputStream(copy)) {
-                player.setDataSource(in.getFD());
+                sink.descriptor(in.getFD());
             } finally {
                 copy.delete();
             }
             return;
         }
         try (AssetFileDescriptor fd = file) {
-            player.setDataSource(fd);
+            sink.asset(fd);
         }
     }
 
