@@ -3163,6 +3163,16 @@ func msgShapeDDDI_(id uintptr, sel uintptr) ShapeDDDI {
 	return _c0_ret
 }
 
+func msgRect_WP(id uintptr, sel uintptr, a0 uintptr, a1 unsafe.Pointer) CGRect {
+	_c0_hf := c0rt.Acquire()
+	_c0_hf.Pins[0] = a1
+	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSendBig), GP: [8]uintptr{id, sel, a0, uintptr(a1)}}
+	_c0_hf.Exec()
+	_c0_ret := *(*CGRect)(unsafe.Pointer(&_c0_hf.FR[0]))
+	c0rt.Release(_c0_hf)
+	return _c0_ret
+}
+
 func selRegisterName(name *byte) uintptr {
 	_c0_r := c0rt.GP1(uintptr(selRegisterNameFn), uintptr(unsafe.Pointer(name)))
 	runtime.KeepAlive(name)

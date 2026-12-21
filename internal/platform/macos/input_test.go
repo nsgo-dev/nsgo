@@ -985,7 +985,7 @@ func TestInputLanguageAndKoreanLineBreaking(t *testing.T) {
 		str := ffi.GetID(tv, selString)
 		for g := uint(0); g < glyphCount; {
 			var eff apple.NSRange
-			ffi.SendUintUintptr(lm, sel("lineFragmentRectForGlyphAtIndex:effectiveRange:"), g, uintptr(unsafe.Pointer(&eff)))
+			ffi.GetRectOfUintPtr(lm, sel("lineFragmentRectForGlyphAtIndex:effectiveRange:"), g, unsafe.Pointer(&eff))
 			cr := ffi.GetRangeOfRangeUintptr(lm, sel("characterRangeForGlyphRange:actualGlyphRange:"), eff, uintptr(0))
 			lines = append(lines, apple.GoString(ffi.GetIDOfRange(str, sel("substringWithRange:"), cr)))
 			g = eff.Location + eff.Length

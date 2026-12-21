@@ -484,6 +484,8 @@ type messages interface {
 	msgDoubles3_(id, sel uintptr) Doubles3
 	//c0:fn msgSendBig
 	msgShapeDDDI_(id, sel uintptr) ShapeDDDI
+	//c0:fn msgSendBig
+	msgRect_WP(id, sel uintptr, a0 uintptr, a1 unsafe.Pointer) CGRect
 }
 
 func GetBool(id objc.ID, sel objc.SEL) bool { return byte(msgW_(uintptr(id), uintptr(sel))) != 0 }
@@ -1279,9 +1281,6 @@ func SendUintUintUintUint(id objc.ID, sel objc.SEL, a0 uint, a1 uint, a2 uint, a
 func SendUintUintUintUintUint(id objc.ID, sel objc.SEL, a0 uint, a1 uint, a2 uint, a3 uint, a4 uint) {
 	msgV_WWWWW(uintptr(id), uintptr(sel), uintptr(a0), uintptr(a1), uintptr(a2), uintptr(a3), uintptr(a4))
 }
-func SendUintUintptr(id objc.ID, sel objc.SEL, a0 uint, a1 uintptr) {
-	msgV_WW(uintptr(id), uintptr(sel), uintptr(a0), a1)
-}
 func SendUintptr(id objc.ID, sel objc.SEL, a0 uintptr) { msgV_W(uintptr(id), uintptr(sel), a0) }
 func SendWords3Words3(id objc.ID, sel objc.SEL, a0 Words3, a1 Words3) {
 	msgV_Words3Words3(uintptr(id), uintptr(sel), a0, a1)
@@ -1405,4 +1404,7 @@ func GetIntOfShapeIIFloatRect(id objc.ID, sel objc.SEL, a0 ShapeII, a1 float64, 
 func GetDoubles3(id objc.ID, sel objc.SEL) Doubles3 { return msgDoubles3_(uintptr(id), uintptr(sel)) }
 func GetShapeDDDI(id objc.ID, sel objc.SEL) ShapeDDDI {
 	return msgShapeDDDI_(uintptr(id), uintptr(sel))
+}
+func GetRectOfUintPtr(id objc.ID, sel objc.SEL, a0 uint, a1 unsafe.Pointer) CGRect {
+	return msgRect_WP(uintptr(id), uintptr(sel), uintptr(a0), a1)
 }
