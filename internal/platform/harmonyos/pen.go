@@ -6,9 +6,7 @@ import "github.com/nsgo-dev/nsgo/internal/driver"
 // id, position and whether the event is about it, and for a touch the
 // event is about, the device of ArkUI's TouchEvent: Kind as
 // driver.PointerKind numbers it from the event's sourceTool (0 when the
-// host did not say), its pressure and its tilt in degrees. The committed
-// host does not send the device yet, which waits for a host rebuilt with
-// the SDK (#5132), so its touches stay the core's fingers.
+// host did not say), its pressure and its tilt in degrees.
 type reportedTouch struct {
 	ID      int     `json:"i"`
 	X       float64 `json:"x"`

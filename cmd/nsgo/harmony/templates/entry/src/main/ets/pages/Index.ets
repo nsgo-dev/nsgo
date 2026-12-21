@@ -25,7 +25,9 @@ import {
   checkFolderReadSize
 } from './FolderBridge';
 import { SpanBackgroundPaint, SpanRectangle, backgroundBand, spanLineRange, joinSpanBoxes } from './SpanBackground';
-import { CoalescingDispatcher, MeasureTextRequest, MeasureTextSize, clipPathCommands, measureTextJSON } from './HostBridge';
+import {
+  CoalescingDispatcher, MeasureTextRequest, MeasureTextSize, clipPathCommands, measureTextJSON, POINTER_PEN, POINTER_TOUCH, textShear, touchDeviceJSON
+} from './HostBridge';
 import { canInsertInput, clampInputText, decideInputPaste } from './InputLimits';
 import {
   WebHeaderPair,
@@ -271,6 +273,8 @@ interface CanvasOp {
   pw?: number;
   ph?: number;
   tint?: number;
+  // gp says a text op places its glyphs with geometric precision.
+  gp?: boolean;
   x?: number;
   y?: number;
   x1?: number;
@@ -2392,7 +2396,9 @@ struct Index {
   // touch reports the fingers on the surface, which the engine hit-tests
   // against its frames and hands to the views that listen for them. A
   // finger that lifted may be in the changed ones alone, so both lists
-  // make up the event.
+  // make up the event. The event's source tool, pressure and tilt are the
+  // device of the touches it is about; the engine remembers them for the
+  // others.
   touch(e: TouchEvent): void {
     if (this.pinchTouch(e)) {
       return;
@@ -2411,12 +2417,19 @@ struct Index {
     for (let i = 0; i < changed.length; i++) {
       moved.set(changed[i].id, true);
     }
+    let kind = 0;
+    if (e.sourceTool === SourceTool.Pen) {
+      kind = POINTER_PEN;
+    } else if (e.sourceTool === SourceTool.Finger) {
+      kind = POINTER_TOUCH;
+    }
+    const device = touchDeviceJSON(kind, e.pressure, e.tiltX, e.tiltY);
     const parts: string[] = [];
     const down = e.touches;
     for (let i = 0; i < down.length; i++) {
       const t = down[i];
       parts.push('{"i":' + t.id + ',"x":' + t.x + ',"y":' + t.y +
-        ',"c":' + (moved.get(t.id) === true ? 'true' : 'false') + '}');
+        (moved.get(t.id) === true ? ',"c":true' + device : ',"c":false') + '}');
     }
     for (let i = 0; i < changed.length; i++) {
       const t = changed[i];
@@ -2428,7 +2441,7 @@ struct Index {
         }
       }
       if (!seen) {
-        parts.push('{"i":' + t.id + ',"x":' + t.x + ',"y":' + t.y + ',"c":true}');
+        parts.push('{"i":' + t.id + ',"x":' + t.x + ',"y":' + t.y + ',"c":true' + device + '}');
       }
     }
     const script = `nsgoTouches(${phase},${Date.now()},'[` + parts.join(',') + `]')`;
@@ -3417,12 +3430,35 @@ struct CanvasView {
         case 36:
           ctx.font = (o.fi === true ? 'italic ' : '') + (o.fw ?? 400) + ' ' +
             (o.fs ?? 16) + 'px ' + (o.ff !== undefined && o.ff !== '' ? o.ff : 'sans-serif');
-          if (o.k === 25) {
-            ctx.fillStyle = fill;
-            ctx.fillText(o.t ?? '', (o.x ?? 0) + (o.x1 ?? 0), (o.y ?? 0) + (o.y1 ?? 0));
-          } else {
-            ctx.strokeStyle = stroke;
-            ctx.strokeText(o.t ?? '', (o.x ?? 0) + (o.x1 ?? 0), (o.y ?? 0) + (o.y1 ?? 0));
+          {
+            const text = o.t ?? '';
+            const tx = (o.x ?? 0) + (o.x1 ?? 0);
+            const ty = (o.y ?? 0) + (o.y1 ?? 0);
+            if (o.k === 25) {
+              ctx.fillStyle = fill;
+            } else {
+              ctx.strokeStyle = stroke;
+            }
+            // Geometric-precision text is sheared, as the web's player
+            // shears it, since ArkUI's context has no textRendering.
+            if (o.gp === true) {
+              ctx.save();
+              const m = ctx.getTransform();
+              const ink = ctx.measureText(text);
+              const shear = textShear(m.scaleX ?? 1, m.rotateY ?? 0, m.rotateX ?? 0, m.scaleY ?? 1, vp2px(1),
+                tx, ink.actualBoundingBoxLeft, ink.actualBoundingBoxRight);
+              if (shear.length === 2) {
+                ctx.transform(1, shear[0], 0, 1, 0, shear[1]);
+              }
+            }
+            if (o.k === 25) {
+              ctx.fillText(text, tx, ty);
+            } else {
+              ctx.strokeText(text, tx, ty);
+            }
+            if (o.gp === true) {
+              ctx.restore();
+            }
           }
           break;
         case 26:

@@ -170,3 +170,48 @@ export class CoalescingDispatcher {
     }
   }
 }
+
+// The pointer kinds as NSGo's driver numbers them (driver.PointerKind);
+// 0 leaves a touch's device to the engine, a finger at the default
+// pressure.
+export const POINTER_TOUCH = 2;
+export const POINTER_PEN = 3;
+
+// touchDeviceJSON is the fields nsgoTouches reads for a touch a TouchEvent
+// is about: its device's kind, pressure and tilt in degrees, each written
+// as a finite number so the list stays JSON.
+export function touchDeviceJSON(kind: number, pressure: number, tiltX: number, tiltY: number): string {
+  return ',"k":' + kind + ',"p":' + finiteOrZero(pressure) + ',"tx":' + finiteOrZero(tiltX) +
+    ',"ty":' + finiteOrZero(tiltY);
+}
+
+function finiteOrZero(n: number): number {
+  return Number.isFinite(n) ? n : 0;
+}
+
+// TEXT_SHEAR is the device-space shear textShear gives geometric-precision
+// text: four times the 1/4096 under which Skia counts a transform
+// axis-aligned and rounds glyphs to whole pixels down, while a run 500
+// pixels wide tilts by under half a pixel end to end, as the web's player
+// does (canvas2d's textShear).
+export const TEXT_SHEAR = 1 / 1024;
+
+// textShear is the transform(1, e, 0, 1, 0, f) that shears a run's y by x
+// around its middle, so ArkUI's canvas, which has no textRendering, places
+// its glyphs at fractional pixels on both axes: [e, f] for a context whose
+// transform is a, b, c, d in units of density pixels and text drawn at x
+// whose ink measures left and right of it; [] when the transform is
+// degenerate.
+export function textShear(a: number, b: number, c: number, d: number, density: number,
+  x: number, left: number, right: number): number[] {
+  const scale = Math.sqrt(Math.abs(a * d - b * c)) * density;
+  if (!(scale > 0) || !Number.isFinite(scale)) {
+    return [];
+  }
+  let mid = x;
+  if (Number.isFinite(left) && Number.isFinite(right)) {
+    mid += (right - left) / 2;
+  }
+  const e = TEXT_SHEAR / scale;
+  return [e, -e * mid];
+}

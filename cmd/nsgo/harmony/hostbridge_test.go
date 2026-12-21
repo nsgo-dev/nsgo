@@ -1,11 +1,15 @@
 package harmony
 
 import (
+	"encoding/json"
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/nsgo-dev/nsgo/cmd/nsgo/internal/jsvm"
+	"github.com/nsgo-dev/nsgo/internal/driver"
 )
 
 func loadHostBridge(t *testing.T) *jsvm.Runtime {
@@ -140,6 +144,71 @@ func TestHostClipPathCommands(t *testing.T) {
 	want := "M32 8 H200 V76 A4 4 0 0 1 196 80 H20 V20 A12 12 0 0 1 32 8 Z|M-100000 -100000 H100000 V100000 H-100000 Z"
 	if got := res.String(); got != want {
 		t.Fatalf("clipPathCommands = %q, want %q", got, want)
+	}
+}
+
+// TestHostTextShear runs the actual ArkTS textShear helper: 1/1024 of a
+// device pixel across, around the ink's middle, whatever the context's
+// scale and the screen's density, and nothing for a degenerate transform.
+func TestHostTextShear(t *testing.T) {
+	vm := loadHostBridge(t)
+	res, err := vm.RunString(`JSON.stringify([
+		hostbridge.textShear(1, 0, 0, 1, 2, 10, 0, 100),
+		hostbridge.textShear(2, 0, 0, 2, 1, 10, -4, 96),
+		hostbridge.textShear(1, 0, 0, 1, 2, 10, NaN, NaN),
+		hostbridge.textShear(0, 0, 0, 1, 2, 10, 0, 100),
+		hostbridge.TEXT_SHEAR])`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got [][]float64
+	var shear float64
+	var raw []json.RawMessage
+	if err := json.Unmarshal([]byte(res.String()), &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range raw[:4] {
+		var v []float64
+		if err := json.Unmarshal(r, &v); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, v)
+	}
+	if err := json.Unmarshal(raw[4], &shear); err != nil {
+		t.Fatal(err)
+	}
+	if shear != 1.0/1024 {
+		t.Errorf("TEXT_SHEAR = %v, want 1/1024", shear)
+	}
+	e := 1.0 / 2048
+	want := [][]float64{{e, -e * 60}, {e, -e * 60}, {e, -e * 10}, {}}
+	for i := range want {
+		if len(got[i]) != len(want[i]) {
+			t.Errorf("case %d: textShear = %v, want %v", i, got[i], want[i])
+			continue
+		}
+		for j := range want[i] {
+			if math.Abs(got[i][j]-want[i][j]) > 1e-12 {
+				t.Errorf("case %d: textShear = %v, want %v", i, got[i], want[i])
+			}
+		}
+	}
+}
+
+// TestHostTouchDeviceJSON runs the actual ArkTS touchDeviceJSON helper and
+// checks that the host numbers pointer kinds as the driver does.
+func TestHostTouchDeviceJSON(t *testing.T) {
+	vm := loadHostBridge(t)
+	res, err := vm.RunString(`hostbridge.touchDeviceJSON(hostbridge.POINTER_PEN, 0.75, -20, 35) + '|' +
+		hostbridge.touchDeviceJSON(hostbridge.POINTER_TOUCH, NaN, Infinity, 0) + '|' +
+		hostbridge.POINTER_TOUCH + ',' + hostbridge.POINTER_PEN`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `,"k":3,"p":0.75,"tx":-20,"ty":35|,"k":2,"p":0,"tx":0,"ty":0|` +
+		strconv.Itoa(int(driver.PointerTouch)) + "," + strconv.Itoa(int(driver.PointerPen))
+	if got := res.String(); got != want {
+		t.Fatalf("touchDeviceJSON = %q, want %q", got, want)
 	}
 }
 
@@ -382,6 +451,8 @@ func TestHostWiresMeasureAndCoalescing(t *testing.T) {
 		"mo.constraintWidth = req.constraintWidth;",
 		"mo.textIndent = req.textIndent;",
 		"clipPathCommands(v.clipPath,",
+		"textShear(m.scaleX ?? 1, m.rotateY ?? 0, m.rotateX ?? 0, m.scaleY ?? 1, vp2px(1),",
+		"touchDeviceJSON(kind, e.pressure, e.tiltX, e.tiltY)",
 		"new CoalescingDispatcher(",
 		"this.dispatcher().enqueueCoalesced('touchmove', script);",
 		"this.dispatcher().enqueue(script);",
