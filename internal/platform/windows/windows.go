@@ -2842,7 +2842,13 @@ func (w *window) wheelTaken(p driver.Point, delta int16, tilt bool, wParam uintp
 		return true
 	}
 	var taker *view
+	asked, passed := false, false
 	for _, v := range under {
+		if !v.viewProps().WheelActivation.Matches(precise, float64(evDelta.X), float64(evDelta.Y)) {
+			passed = true
+			continue
+		}
+		asked = true
 		ev := driver.Event{Kind: driver.EventWheel, Phase: driver.GestureChanged, Point: v.surfacePoint(p),
 			Page: p, Delta: evDelta, Modifiers: mods, Precise: precise}
 		if w.wheelAnswer(v, ev) {
@@ -2850,7 +2856,7 @@ func (w *window) wheelTaken(p driver.Point, delta int16, tilt bool, wParam uintp
 			break
 		}
 	}
-	if precise {
+	if precise && (asked || !passed) {
 		*l = wheelLatch{under: first, v: taker, at: time.Now(), asked: true}
 	}
 	return taker != nil
@@ -2978,6 +2984,8 @@ type preciseScroll struct {
 	scroll   *view // latched native scroll view
 	fallback bool  // lone horizontal scroll view took a vertical delta
 	web      bool  // scrollable WebView2 under the pointer took the gesture
+	// undecided is a gesture over a view whose WheelActivation tells by the way it moves: its first move asks.
+	undecided bool
 }
 
 // beginPreciseScroll starts a precise touchpad-style scroll gesture at at. An OnWheel view under at (not covered by a scroll view or scrollable WebView) that takes its GestureBegan, with Precise set, claims the gesture.
@@ -2993,13 +3001,27 @@ func (w *window) beginPreciseScroll(at driver.Point) preciseScroll {
 		return preciseScroll{}
 	}
 	// The gesture's first event asks: the view that takes it keeps the rest, and one that declines leaves it to those around it.
-	for _, v := range wheelTargets(root, at, true) {
-		if w.wheelAnswer(v, preciseWheelEvent(v.id, driver.GestureBegan, v.surfacePoint(at), at, driver.Point{}, modifiers())) {
-			return preciseScroll{wheel: v}
-		}
+	targets := wheelTargets(root, at, true)
+	if slices.ContainsFunc(targets, func(v *view) bool { return v.viewProps().WheelActivation.MinHorizontalRatio > 0 }) {
+		w.stopWheelScrolls(scrollsAt(root, at, nil), nil)
+		return preciseScroll{undecided: true}
+	}
+	if v := w.askPreciseScroll(targets, at, driver.Point{}); v != nil {
+		return preciseScroll{wheel: v}
 	}
 	w.stopWheelScrolls(scrollsAt(root, at, nil), nil)
 	return preciseScroll{}
+}
+
+// askPreciseScroll asks the targets a gesture moving by delta matches, innermost first, and returns the one that takes its GestureBegan, nil when none does.
+func (w *window) askPreciseScroll(targets []*view, at, delta driver.Point) *view {
+	for _, v := range targets {
+		if v.viewProps().WheelActivation.Matches(true, float64(delta.X), float64(delta.Y)) &&
+			w.wheelAnswer(v, preciseWheelEvent(v.id, driver.GestureBegan, v.surfacePoint(at), at, driver.Point{}, modifiers())) {
+			return v
+		}
+	}
+	return nil
 }
 
 // stepPreciseScroll delivers one precise scroll step of offset delta (positive right and down) at at to the latched target of g.
@@ -3013,6 +3035,12 @@ func (w *window) stepPreciseScroll(g *preciseScroll, at, delta driver.Point) {
 			w.hostedWheel(px, py, wheelPointsToUnits(delta.X), true)
 		}
 		return
+	}
+	if g.undecided && (delta.X != 0 || delta.Y != 0) {
+		g.undecided = false
+		if root := w.view(w.root); root != nil {
+			g.wheel = w.askPreciseScroll(wheelTargets(root, at, true), at, delta)
+		}
 	}
 	if g.wheel != nil {
 		if !g.wheel.deleted && w.view(g.wheel.id) == g.wheel {
@@ -3067,6 +3095,7 @@ func (w *window) endPreciseScroll(g *preciseScroll, at driver.Point) {
 	g.scroll = nil
 	g.fallback = false
 	g.web = false
+	g.undecided = false
 }
 
 // barDrag is the pointer dragging a scroll bar: origin is the scroll

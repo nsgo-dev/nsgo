@@ -2337,6 +2337,54 @@ func TestBackdropTransformAndTarget(t *testing.T) {
 	}
 }
 
+// TestPreciseScrollAsksWheelActivationOnItsFirstMove checks that a gesture
+// over a view whose WheelActivation tells by direction waits for its first
+// move: one across goes to the view from GestureBegan on, one down to the
+// scroll view around it.
+func TestPreciseScrollAsksWheelActivationOnItsFirstMove(t *testing.T) {
+	var events []driver.Event
+	eng, wheelID := startWheelEngine(t, engine.Options{
+		Event: func(_ uint32, ev driver.Event) { events = append(events, ev) },
+	})
+	visible := driver.ViewStyle{Opacity: 1}
+	size := driver.Size{Width: 300, Height: 300}
+	root := &view{id: wheelID + 1, kind: driver.KindView, style: new(visible), frame: driver.Bounds{Size: size}}
+	list := &view{id: wheelID + 2, kind: driver.KindScroll, parent: root, style: new(visible),
+		frame: driver.Bounds{Size: size}, size: driver.Size{Width: 300, Height: 1000}}
+	row := &view{id: wheelID, kind: driver.KindView, parent: list, style: new(visible),
+		frame: driver.Bounds{Size: size}, events: 1 << driver.EventWheel,
+		props: &driver.ViewProps{WheelActivation: driver.WheelActivation{TouchpadOnly: true, MinHorizontalRatio: 2.5}}}
+	list.children, root.children = []*view{row}, []*view{list}
+	w := &window{engine: eng, root: root.id, views: placeViews(root, list, row), scale: 1,
+		animator: driver.NewAnimator(func(driver.Event) {}), ticking: true}
+	at := driver.Point{X: 50, Y: 60}
+	turn := func(deltas ...driver.Point) (wheel []driver.Event) {
+		events = nil
+		g := w.beginPreciseScroll(at)
+		for _, d := range deltas {
+			w.stepPreciseScroll(&g, at, d)
+		}
+		w.endPreciseScroll(&g, at)
+		for _, ev := range events {
+			if ev.Kind == driver.EventWheel {
+				wheel = append(wheel, ev)
+			}
+		}
+		return wheel
+	}
+	if got := turn(driver.Point{Y: 30}, driver.Point{X: 40}); len(got) != 0 || list.offset.Y != 30 {
+		t.Fatalf("down: the row got %+v and the list is at %v, want nothing and 30", got, list.offset.Y)
+	}
+	got := turn(driver.Point{}, driver.Point{X: -20, Y: 2}, driver.Point{X: -3, Y: 9})
+	if len(got) != 4 || got[0].Phase != driver.GestureBegan || got[1].Phase != driver.GestureChanged || got[1].Delta.X != 20 ||
+		got[2].Phase != driver.GestureChanged || got[3].Phase != driver.GestureEnded {
+		t.Fatalf("across: the row got %+v, want began, the two moves and ended", got)
+	}
+	if list.offset.Y != 30 {
+		t.Fatalf("across: the list moved to %v", list.offset.Y)
+	}
+}
+
 func TestPreciseScrollDeliversTouchpadPhasesToOnWheel(t *testing.T) {
 	var events []driver.Event
 	eng, wheelID := startWheelEngine(t, engine.Options{

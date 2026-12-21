@@ -66,6 +66,9 @@ type wheels struct {
 	chain []*view
 	// taker is the view with OnWheel a gesture and its momentum go to.
 	taker *view
+	// undecided is a gesture that began without moving, over a view whose
+	// WheelActivation tells by the way it moves: its first move asks.
+	undecided bool
 }
 
 // alive reports whether v is a scroll view still mounted.
@@ -627,13 +630,21 @@ func (s *surface) wheelTaken(event objc.ID) bool {
 	phase, momentum := objc.Send[uint](event, sel("phase")), objc.Send[uint](event, sel("momentumPhase"))
 	w := &s.wheels
 	precise := phase != 0 || momentum != 0
-	if momentum == 0 && (phase == 0 || phase&(phaseBegan|phaseMayBegin) != 0) {
-		w.taker = nil
+	if momentum != 0 || phase&(phaseEnded|phaseCancelled) != 0 {
+		w.undecided = false
+	}
+	if momentum == 0 && (phase == 0 || phase&(phaseBegan|phaseMayBegin) != 0 || w.undecided) {
+		w.taker, w.undecided = nil, false
 		for _, v := range s.viewsAt(event) {
 			if v.sc != nil {
 				break
 			}
 			if !driver.TakesWheel(v.events, v.viewProps(), precise) {
+				continue
+			}
+			activation := v.viewProps().WheelActivation
+			if phase&phaseMayBegin != 0 && activation.MinHorizontalRatio > 0 {
+				// The scroll views around it hear the fingers rest, which stops their glide.
 				continue
 			}
 			if phase&phaseMayBegin != 0 {
@@ -643,6 +654,13 @@ func (s *surface) wheelTaken(event objc.ID) bool {
 			}
 			ev := s.wheelEventOf(v, event, phase, momentum)
 			ev.ID = v.id
+			if !activation.Matches(precise, float64(ev.Delta.X), float64(ev.Delta.Y)) {
+				w.undecided = w.undecided || precise && ev.Delta == driver.Point{}
+				continue
+			}
+			if phase != 0 {
+				ev.Phase = driver.GestureBegan
+			}
 			if s.engine.DispatchWheel(ev, apple.KeyDownWait) {
 				if phase != 0 {
 					w.taker = v

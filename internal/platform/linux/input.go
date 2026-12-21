@@ -883,8 +883,14 @@ func (w *window) wheelTaken(state uint32, p driver.Point, dx, dy float64, touchp
 		under, _ := viewsAt(root, p, func(v *view) bool {
 			return v.kind == driver.KindScroll || driver.TakesWheel(v.events, v.viewProps(), touchpad)
 		}, nil)
+		asked, passed := false, false
 		for i := len(under) - 1; i >= 0 && under[i].kind != driver.KindScroll; i-- {
 			c := under[i]
+			if !c.viewProps().WheelActivation.Matches(touchpad, dx, dy) {
+				passed = true
+				continue
+			}
+			asked = true
 			ev := w.wheelEventAt(c, p, state)
 			ev.Phase, ev.Precise, ev.Delta = wheelPhase(touchpad, true), touchpad, driver.Point{X: driver.Points(-dx), Y: driver.Points(-dy)}
 			if !w.wheelAnswer(ev) {
@@ -899,8 +905,8 @@ func (w *window) wheelTaken(state uint32, p driver.Point, dx, dy float64, touchp
 			}
 			return true
 		}
-		// A touchpad's scroll stays with the scroll views until its fingers lift.
-		w.wheelDeclined = touchpad
+		// A touchpad's scroll stays with the scroll views until its fingers lift. One that only did not match a WheelActivation yet, as its first events are short, may still, until a scroll view moves with it.
+		w.wheelDeclined = touchpad && (asked || !passed)
 		return false
 	}
 	ev := w.wheelEventAt(v, p, state)
