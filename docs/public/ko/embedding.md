@@ -172,6 +172,7 @@ web:
 
 - `appearance`, `locale`, `fontScale`은 브라우저의 설정을 대신하며, 플레이어의 setter로 나중에 바꿉니다.
 - `onProgress`는 로딩 막대를 대신합니다.
+- `onPanic({ message, stack, code })`는 런타임의 `panic:` 또는 `fatal error:` 줄과 고루틴 트레이스와 함께 앱의 패닉을 받고, `onExit(code)`는 `onPanic` 다음에 Go 프로그램의 종료를 받습니다. `web.host` 모듈도 둘 다 내보낼 수 있습니다.
 - 저장소는 페이지의 출처에 속하며, 앱은 페이지의 기록과 제목을 건드리지 않습니다.
 
 ## 호스트 채널

@@ -172,6 +172,7 @@ web:
 
 - `appearance`, `locale`, dan `fontScale` menggantikan milik browser; setter pemutar mengubahnya kemudian.
 - `onProgress` menggantikan bilah pemuatan.
+- `onPanic({ message, stack, code })` menerima panic aplikasi, dengan baris `panic:` atau `fatal error:` dari runtime dan jejak goroutine, dan `onExit(code)` menerima keluarnya program Go-nya, setelah `onPanic`. Modul `web.host` dapat mengekspor keduanya.
 - Penyimpanan milik origin halaman. Aplikasi tidak menyentuh riwayat dan judul halaman.
 
 ## Kanal host

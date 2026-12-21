@@ -172,6 +172,7 @@ web:
 
 - `appearance`, `locale` và `fontScale` thay giá trị của trình duyệt; setter của player đổi chúng sau đó.
 - `onProgress` thay thanh tải.
+- `onPanic({ message, stack, code })` nhận panic của ứng dụng, kèm dòng `panic:` hoặc `fatal error:` của runtime và vết goroutine, còn `onExit(code)` nhận việc chương trình Go của nó thoát, sau `onPanic`. Mô-đun của `web.host` cũng có thể xuất một trong hai.
 - Lưu trữ thuộc về origin của trang. Ứng dụng không động tới lịch sử và tiêu đề của trang.
 
 ## Kênh host

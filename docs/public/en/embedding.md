@@ -176,6 +176,7 @@ web:
 
 - `appearance`, `locale` and `fontScale` replace the browser's; the player's setters change them later.
 - `onProgress` replaces the loading bar.
+- `onPanic({ message, stack, code })` hears the app panic, with the runtime's `panic:` or `fatal error:` line and the goroutine trace, and `onExit(code)` hears its Go program exit, after `onPanic`. The `web.host` module can export either.
 - `player.unmount()` stops the app, releases its listeners, observers, timers and storage handles, removes its realm iframe, and deletes its loader globals.
 - Storage belongs to the page's origin. The app leaves the page's history and title alone.
 

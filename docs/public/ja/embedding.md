@@ -172,6 +172,7 @@ web:
 
 - `appearance`、`locale`、`fontScale` はブラウザの設定の代わりになり、プレーヤーの setter であとから変えられます。
 - `onProgress` は読み込みのバーを置き換えます。
+- `onPanic({ message, stack, code })` はアプリのパニックを、ランタイムの `panic:` または `fatal error:` の行とゴルーチンのトレースとともに受け取り、`onExit(code)` は `onPanic` の後に Go プログラムの終了を受け取ります。`web.host` のモジュールもどちらもエクスポートできます。
 - ストレージはページのオリジンに属し、アプリはページの履歴とタイトルに触れません。
 
 ## ホストチャネル

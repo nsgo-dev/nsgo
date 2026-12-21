@@ -173,6 +173,7 @@ web:
 
 - `appearance`、`locale` 和 `fontScale` 替代浏览器的设置；播放器的 setter 之后可以修改它们。
 - `onProgress` 替换加载进度条。
+- `onPanic({ message, stack, code })` 接收应用的 panic，附带运行时的 `panic:` 或 `fatal error:` 那一行和 goroutine 跟踪；`onExit(code)` 在 `onPanic` 之后接收其 Go 程序的退出。`web.host` 模块也可以导出两者。
 - 存储属于页面所在的源。应用不会改动页面的历史记录和标题。
 
 ## 宿主通道

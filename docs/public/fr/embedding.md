@@ -172,6 +172,7 @@ web:
 
 - `appearance`, `locale` et `fontScale` remplacent ceux du navigateur ; les setters du lecteur les changent ensuite.
 - `onProgress` remplace la barre de chargement.
+- `onPanic({ message, stack, code })` apprend la panique de l'application, avec la ligne `panic:` ou `fatal error:` du runtime et la trace des goroutines, et `onExit(code)` la sortie de son programme Go, après `onPanic`. Le module de `web.host` peut exporter l'un ou l'autre.
 - Le stockage appartient à l'origine de la page. L'application ne touche ni à l'historique ni au titre de la page.
 
 ## Le canal de l'hôte

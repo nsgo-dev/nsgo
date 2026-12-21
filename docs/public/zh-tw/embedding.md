@@ -172,6 +172,7 @@ web:
 
 - `appearance`、`locale` 和 `fontScale` 替代瀏覽器的設定；播放器的 setter 之後可以修改它們。
 - `onProgress` 替換載入進度條。
+- `onPanic({ message, stack, code })` 接收應用的 panic，附上執行時的 `panic:` 或 `fatal error:` 那一行和 goroutine 追蹤；`onExit(code)` 在 `onPanic` 之後接收其 Go 程式的結束。`web.host` 模組也可以匯出兩者。
 - 儲存屬於頁面所在的源。應用程式不會變更頁面的歷史記錄和標題。
 
 ## 宿主通道

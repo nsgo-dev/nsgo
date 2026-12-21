@@ -172,6 +172,7 @@ web:
 
 - `appearance`, `locale` ve `fontScale` tarayıcınınkilerin yerine geçer; oynatıcının ayarlayıcıları onları sonra değiştirir.
 - `onProgress` yükleme çubuğunun yerine geçer.
+- `onPanic({ message, stack, code })` uygulamanın panic'ini, çalışma zamanının `panic:` ya da `fatal error:` satırı ve goroutine izleriyle alır, `onExit(code)` ise `onPanic`'ten sonra Go programının çıkışını alır. `web.host` modülü ikisini de dışa aktarabilir.
 - Depolama sayfanın kökenine aittir. Uygulama sayfanın geçmişine ve başlığına dokunmaz.
 
 ## Ana makine kanalı

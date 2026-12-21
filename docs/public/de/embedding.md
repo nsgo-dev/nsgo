@@ -172,6 +172,7 @@ web:
 
 - `appearance`, `locale` und `fontScale` ersetzen die des Browsers; die Setter des Players ändern sie später.
 - `onProgress` ersetzt den Ladebalken.
+- `onPanic({ message, stack, code })` erfährt von einer Panik der App, mit der Zeile `panic:` oder `fatal error:` der Laufzeit und dem Goroutine-Trace, und `onExit(code)` vom Ende ihres Go-Programms, nach `onPanic`. Das Modul von `web.host` kann beide exportieren.
 - Der Speicher gehört zum Ursprung der Seite. Die App lässt Verlauf und Titel der Seite in Ruhe.
 
 ## Der Host-Kanal
