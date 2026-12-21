@@ -1168,12 +1168,22 @@ func (w *window) tabTo(in *textInput) {
 // FocusScope when focus is inside one), and reports whether there was
 // one.
 func (w *window) tab(back bool) bool {
+	dir := driver.NativeFocusForward
+	if back {
+		dir = driver.NativeFocusBackward
+	}
+	return w.tabFrom(w.focusedView(), back, dir)
+}
+
+// tabFrom is tab from cur, a component's view handing the focus on
+// included, moving the focus in direction dir.
+func (w *window) tabFrom(cur *view, back bool, dir driver.NativeFocusDirection) bool {
 	modalScope := w.focusScope()
 	if modalScope == nil {
 		return false
 	}
 	scope := modalScope
-	if cur := w.focusedView(); cur != nil && !cur.deleted && isAncestor(modalScope, cur) {
+	if cur != nil && !cur.deleted && isAncestor(modalScope, cur) {
 		var found *view
 		for p := cur; p != nil; p = p.parent {
 			if p.deleted || p.viewStyle().Hidden {
@@ -1212,7 +1222,7 @@ func (w *window) tab(back bool) bool {
 	if back {
 		next = len(stops) - 1
 	}
-	if i := slices.Index(stops, w.focusedView()); i >= 0 {
+	if i := slices.Index(stops, cur); i >= 0 {
 		if back {
 			next = (i + len(stops) - 1) % len(stops)
 		} else {
@@ -1222,7 +1232,9 @@ func (w *window) tab(back bool) bool {
 	if in := stops[next].field; in != nil {
 		w.tabTo(in)
 	} else {
+		w.focusDir = dir
 		w.focusView(stops[next])
+		w.focusDir = driver.NativeFocusProgrammatic
 	}
 	return true
 }

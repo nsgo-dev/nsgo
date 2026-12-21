@@ -732,6 +732,10 @@ type window struct {
 	nextReTimer                  uintptr
 	imeState                     imeContextTracker
 	controlFocus, restoreControl *view
+	// nativeFocus is the native view whose component was asked to take the focus, focusDir the direction Tab moves the focus to a view in now, and adoptingFocus set while a component's window took it by itself (nativefocus.go).
+	nativeFocus   *view
+	focusDir      driver.NativeFocusDirection
+	adoptingFocus bool
 	// textSelection is the selection of an area, and selected the texts
 	// that highlight a part of it (selection.go).
 	textSelection       *textselect.Selection
@@ -4052,6 +4056,8 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmSetFocus, wmKillFocus:
 		if message == wmKillFocus {
+			// wParam is the window taking the focus.
+			w.componentTookFocus(wParam)
 			if fn, ok := winPointerRelease.Get(); ok {
 				fn(w, true)
 			}
