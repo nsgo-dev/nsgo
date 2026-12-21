@@ -149,14 +149,27 @@ func (s Select) Render(cx *core.Scope) core.Node {
 		anchor = new(core.Ref)
 	}
 	panel := new(core.Ref)
-	st.focusBack(cx, anchor, panel)
 	width := core.NewSignal[core.Points](cx, -1)
 	focused := core.NewSignal(cx, false)
 	how := openedByPress
 	disabled := func() bool { return is(s.Disabled) }
+	shown := func() bool { return st.open() && !disabled() }
+	shownUntracked := func() bool { return core.Untracked(cx, shown) }
+	st.focusBackWhen(cx, shown, disabled, anchor, panel)
+	cx.Effect(func() {
+		if disabled() {
+			cx.Untrack(func() {
+				st.resetOwn()
+				if focused.GetUntracked() {
+					focused.Set(false)
+					anchor.Blur()
+				}
+			})
+		}
+	})
 	// The report comes before the state, so OnOpen and OnClose follow it.
 	change := func(next bool, r Reason) {
-		if next && core.Untracked(cx, disabled) || core.Untracked(cx, st.open) == next {
+		if core.Untracked(cx, disabled) || core.Untracked(cx, st.open) == next {
 			return
 		}
 		st.asked = r
@@ -168,7 +181,7 @@ func (s Select) Render(cx *core.Scope) core.Node {
 		}
 	}
 	choose := func(next *string) {
-		if sameValue(core.Untracked(cx, value), next) {
+		if core.Untracked(cx, disabled) || sameValue(core.Untracked(cx, value), next) {
 			return
 		}
 		if s.Value == nil {
@@ -185,12 +198,18 @@ func (s Select) Render(cx *core.Scope) core.Node {
 		return nil
 	}
 	pick := func(item int) {
+		if core.Untracked(cx, disabled) {
+			return
+		}
 		if next := choosable(item); next != nil {
 			choose(next)
 			change(false, ReasonSelect)
 		}
 	}
 	dismiss := func(r Reason) {
+		if core.Untracked(cx, disabled) {
+			return
+		}
 		if s.OnCancel != nil {
 			s.OnCancel()
 		}
@@ -199,7 +218,7 @@ func (s Select) Render(cx *core.Scope) core.Node {
 	// Each opening starts on the chosen item, else as it was asked for.
 	was := false
 	cx.Effect(func() {
-		now := st.open()
+		now := shown()
 		if now == was {
 			return
 		}
@@ -228,19 +247,22 @@ func (s Select) Render(cx *core.Scope) core.Node {
 			change(true, ReasonTriggerPress)
 		}
 	}
-	closedKeys := bindWhile(func() bool { return focused.Get() && !st.open() && !disabled() }, core.KeyNotEditing, false,
+	closedKeys := bindWhile(func() bool { return focused.Get() && !shown() && !disabled() }, core.KeyNotEditing, false,
 		controlKey{key: "down", run: opener(openedByDown)}, controlKey{key: "up", run: opener(openedByUp)},
 		controlKey{key: "enter", run: opener(openedByDown)}, controlKey{key: "space", run: opener(openedByDown)})
 	// Typeahead: on the focused trigger it chooses, in the open list
 	// without a search field it highlights.
 	ahead := core.NewMemo(cx, func() bool {
-		if st.open() {
+		if shown() {
 			return !searchable()
 		}
 		return focused.Get() && !disabled()
 	})
 	typed := typeaheadKeys(ahead.Get, func(r rune) {
-		if core.Untracked(cx, st.open) {
+		if core.Untracked(cx, disabled) {
+			return
+		}
+		if shownUntracked() {
 			lb.typeAhead(r)
 			return
 		}
@@ -252,7 +274,7 @@ func (s Select) Render(cx *core.Scope) core.Node {
 			choose(next)
 		}
 	})
-	hooks := listHooks{open: st.open, choose: pick, dismiss: dismiss, queryChanged: s.OnQueryChange,
+	hooks := listHooks{open: shown, choose: pick, dismiss: dismiss, queryChanged: s.OnQueryChange,
 		selected: func(v string) bool { c := current.Get(); return c != nil && *c == v },
 		shown: func(shown bool) {
 			if shown {
@@ -286,7 +308,7 @@ func (s Select) Render(cx *core.Scope) core.Node {
 		}
 	}
 	trigger := core.View{Ref: anchor, Class: s.Class, Style: s.Style, StyleFunc: s.StyleFunc, Label: s.Label, LabelFunc: s.LabelFunc, LabelledBy: s.LabelledBy, TestID: s.TestID, Role: core.RoleCombobox, Invalid: s.Invalid,
-		Disabled: s.Disabled, Focusable: func() bool { return !disabled() }, Expanded: st.open, ShowsExpanded: true,
+		Disabled: s.Disabled, Focusable: func() bool { return !disabled() }, Expanded: shown, ShowsExpanded: true,
 		ActiveDescendantFunc: func() *core.Ref {
 			if searchable() {
 				return nil
@@ -301,21 +323,36 @@ func (s Select) Render(cx *core.Scope) core.Node {
 			return core.AccessibilityValue{}
 		},
 		OnLayout: func(core.Bounds) { measure() },
-		OnFocus:  func() { focused.Set(true) }, OnBlur: func() { focused.Set(false) },
+		OnFocus: func() {
+			if core.Untracked(cx, disabled) {
+				anchor.Blur()
+				return
+			}
+			focused.Set(true)
+		},
+		OnBlur: func() { focused.Set(false) },
 		OnPress: func(core.PressEvent) {
+			if core.Untracked(cx, disabled) {
+				return
+			}
 			how = openedByPress
-			change(!core.Untracked(cx, st.open), ReasonTriggerPress)
+			change(!shownUntracked(), ReasonTriggerPress)
 		},
 		Children: []core.Node{s.Trigger}}
 	// A sibling of the trigger, so a press on it never opens the list.
 	clear := core.Show{When: func() bool { return s.Cleanable && current.Get() != nil }, Then: func(*core.Scope) core.Node {
 		return core.View{Role: core.RoleButton, Label: s.ClearButtonLabel, NoFocus: true, Disabled: s.Disabled,
 			Class: s.ClearButtonClass, Style: s.ClearButtonStyle,
-			OnPress:  func(core.PressEvent) { choose(nil) },
+			OnPress: func(core.PressEvent) {
+				if core.Untracked(cx, disabled) {
+					return
+				}
+				choose(nil)
+			},
 			Children: []core.Node{s.ClearButton}}
 	}}
-	return core.View{Class: s.RootClass, Style: s.RootStyle, Invalid: s.Invalid, OnLayout: s.OnLayout, Tooltip: s.Tooltip, Children: []core.Node{trigger, clear,
-		lb.keys(st.open, pick), closedKeys, typed, lb.present(cx, anchor, panel, width, true, true, list, hooks)}}
+	return core.View{Class: s.RootClass, Style: s.RootStyle, Disabled: s.Disabled, Invalid: s.Invalid, OnLayout: s.OnLayout, Tooltip: s.Tooltip, Children: []core.Node{trigger, clear,
+		lb.keys(shown, pick), closedKeys, typed, lb.present(cx, anchor, panel, width, true, true, list, hooks)}}
 }
 
 // ownValue is the value a select starts with, nil for none.

@@ -524,14 +524,32 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 		}
 		spec := handleBandSpec{horizontal: horizontal, thickness: parts.HandleBand, line: parts.Of(g.HandleClass, g.HandleStyle, g.HandleStyleFunc),
 			thumb: parts.Of(g.HandleThumbClass, g.HandleThumbStyle, g.HandleThumbStyleFunc), label: g.HandleLabel, testID: testID,
-			disabled: g.Disabled, onPan: pan, onStep: step, value: value, touch: !core.Untracked(cx, cx.Env().Desktop),
+			disabled: g.Disabled, onPan: pan, onStep: step, onDisableDrag: cancel, value: value, touch: !core.Untracked(cx, cx.Env().Desktop),
 			onDoublePress: func() { reset(at()) }, state: state, content: content}
 		if !desktopKeys {
-			return handleBandNode(spec)
+			return handleBandNode(cx, spec)
 		}
 		focused := core.NewSignal(cx, false)
+		handleRef := new(core.Ref)
+		cx.Effect(func() {
+			if disabled() {
+				cx.Untrack(func() {
+					if focused.GetUntracked() {
+						focused.Set(false)
+						handleRef.Blur()
+					}
+				})
+			}
+		})
+		spec.ref = handleRef
 		spec.focusable = func() bool { return !disabled() }
-		spec.onFocus = func() { focused.Set(true) }
+		spec.onFocus = func() {
+			if core.Untracked(cx, disabled) {
+				handleRef.Blur()
+				return
+			}
+			focused.Set(true)
+		}
 		spec.onBlur = func() { focused.Set(false) }
 		active := func() bool { return focused.Get() && !disabled() && !state.Get().Active() }
 		var keys core.Node
@@ -544,7 +562,7 @@ func (g ResizablePanelGroup) Render(cx *core.Scope) core.Node {
 				controlKey{"up", true, func() { stepBy(-handleStep) }},
 				controlKey{"down", true, func() { stepBy(handleStep) }})
 		}
-		return core.Group{handleBandNode(spec), keys}
+		return core.Group{handleBandNode(cx, spec), keys}
 	}
 
 	children := make([]core.Node, 0, 2*n+1)

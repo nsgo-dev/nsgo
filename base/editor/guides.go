@@ -189,7 +189,7 @@ func (e *ed) glyphs() core.Node {
 // line from the caret over the rest of the row, its others on the rows
 // below.
 func (e *ed) inlineView() core.Node {
-	return core.Show{When: func() bool { return e.inline.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return e.inline.Get() != "" && !e.isReadOnly() }, Then: func(cx *core.Scope) core.Node {
 		return core.Dynamic(func(cx *core.Scope) core.Node {
 			text := e.inline.Get()
 			e.selRev.Get()
@@ -228,6 +228,10 @@ func (e *ed) inlineView() core.Node {
 func (r *Ref) PresentInlineCompletion(id int, text string) {
 	e := r.e
 	if e == nil || e.inlineID != id || e.comp.shown && e.comp.id != 0 {
+		return
+	}
+	if e.readOnly() {
+		e.hideInline()
 		return
 	}
 	e.inline.Set(normalize(text))

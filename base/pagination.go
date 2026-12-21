@@ -253,6 +253,7 @@ func (p Pagination) place(cx *core.Scope, at int, items *core.Memo[[]PaginationI
 		return i
 	}
 	ellipsis := core.View{Class: p.ItemClass, Style: p.ItemStyle, StyleFunc: hide(ellipsisShown),
+		PartStates: func() core.PartStates { return core.PartStates{Disabled: is(p.Disabled)} },
 		Children: []core.Node{p.content(ellipsisShown, gap, func() string {
 			if ellipsisShown() {
 				return "…"

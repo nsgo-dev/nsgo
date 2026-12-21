@@ -42,9 +42,25 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 	var drag *core.Point
 	dragging := core.NewSignal(cx, false)
 	focused := core.NewSignal(cx, false)
+	thumbRef := new(core.Ref)
 	env := cx.Env()
+	cancelDrag := func() {
+		drag = nil
+		dragging.Set(false)
+	}
+	cx.Effect(func() {
+		if disabled() {
+			cx.Untrack(func() {
+				cancelDrag()
+				if focused.GetUntracked() {
+					focused.Set(false)
+					thumbRef.Blur()
+				}
+			})
+		}
+	})
 	place := func(at core.Point) {
-		if size.Width <= 0 || size.Height <= 0 {
+		if size.Width <= 0 || size.Height <= 0 || core.Untracked(cx, disabled) {
 			return
 		}
 		x, y := float64(at.X), float64(at.Y)
@@ -76,6 +92,10 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 		picker.end()
 	}
 	release := func(core.ResponderEvent) {
+		if core.Untracked(cx, disabled) {
+			cancelDrag()
+			return
+		}
 		if drag != nil {
 			drag = nil
 			dragging.Set(false)
@@ -84,7 +104,7 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 	}
 	panel := core.View{Class: a.PanelClass, Style: colorFill.Merge(core.Style{OverflowX: core.Hidden, OverflowY: core.Hidden, PointerEvents: core.PointerEventsNone}).Merge(a.PanelStyle),
 		NoFocus: true, PartStates: func() core.PartStates {
-			return core.PartStates{Disabled: is(a.Disabled), Invalid: invalid(), Focused: focused.Get()}
+			return core.PartStates{Disabled: disabled(), Invalid: invalid(), Focused: focused.Get()}
 		},
 		StyleFunc: func() core.Style {
 			s := core.Style{Background: picker.model.Get().hueColor()}
@@ -104,7 +124,7 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 			}},
 			core.View{Style: colorFill.Merge(core.Style{Gradients: []core.Gradient{core.LinearGradient(180, core.Transparent, 0x000000ff)}})},
 		}}
-	thumb := core.View{Class: a.ThumbClass, Style: colorThumb.Merge(core.Style{PointerEvents: core.PointerEventsNone}).Merge(a.ThumbStyle),
+	thumb := core.View{Ref: thumbRef, Class: a.ThumbClass, Style: colorThumb.Merge(core.Style{PointerEvents: core.PointerEventsNone}).Merge(a.ThumbStyle),
 		StyleFunc: func() core.Style {
 			m := picker.model.Get()
 			x := m.channel(ColorHSB, ChannelSaturation) / 100
@@ -138,7 +158,14 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 		// A press makes it a stop of the keyboard focus; the drag is the
 		// area's.
 		OnPress: func(core.PressEvent) {},
-		OnFocus: func() { focused.Set(true) }, OnBlur: func() { focused.Set(false) }}
+		OnFocus: func() {
+			if core.Untracked(cx, disabled) {
+				thumbRef.Blur()
+				return
+			}
+			focused.Set(true)
+		},
+		OnBlur: func() { focused.Set(false) }}
 	return core.View{Class: a.Class, Style: a.Style, TestID: a.TestID, Tooltip: a.Tooltip, Disabled: disabled, Invalid: invalid, NoFocus: true,
 		OnLayout: func(b core.Bounds) {
 			size = b.Size
@@ -149,17 +176,24 @@ func (a ColorArea) Render(cx *core.Scope) core.Node {
 		Responder: &core.Responder{Keep: true,
 			Claims: []core.TouchClaim{{Ask: func(core.ResponderEvent) bool { return !core.Untracked(cx, disabled) }}},
 			OnGrant: func(e core.ResponderEvent) {
+				if core.Untracked(cx, disabled) {
+					return
+				}
 				at := e.Position
 				drag = &at
 				dragging.Set(true)
 				place(at)
 			},
 			OnMove: func(e core.ResponderEvent) {
+				if core.Untracked(cx, disabled) {
+					cancelDrag()
+					return
+				}
 				if drag != nil {
 					d := e.Gesture.Delta
 					place(core.Point{X: drag.X + d.X, Y: drag.Y + d.Y})
 				}
 			},
 			OnRelease: release, OnTerminate: release},
-		Children: []core.Node{panel, thumb, colorKeys(focused.Get, env.RTL, areaKeys, nudge)}}
+		Children: []core.Node{panel, thumb, colorKeys(func() bool { return focused.Get() && !disabled() }, env.RTL, areaKeys, nudge)}}
 }

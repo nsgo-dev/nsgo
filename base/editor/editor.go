@@ -259,8 +259,36 @@ func (e *ed) setLanguage(name string, notify bool) {
 	}
 }
 
+// isReadOnly reports whether the editor is read-only (tracked).
+func (e *ed) isReadOnly() bool {
+	if e.p.ReadOnlyFunc != nil {
+		return e.p.ReadOnlyFunc()
+	}
+	return e.p.ReadOnly
+}
+
+// readOnly reports whether the editor is read-only without subscribing.
+func (e *ed) readOnly() bool {
+	if e.p.ReadOnlyFunc != nil {
+		return core.Untracked(e.cx, e.p.ReadOnlyFunc)
+	}
+	return e.p.ReadOnly
+}
+
 // follow keeps the editor following its props.
 func (e *ed) follow() {
+	if e.p.ReadOnlyFunc != nil {
+		e.cx.Effect(func() {
+			ro := e.p.ReadOnlyFunc()
+			e.cx.Untrack(func() {
+				if ro {
+					e.endCompletion()
+					e.hideInline()
+					e.endSnippet()
+				}
+			})
+		})
+	}
 	if e.p.OnScroll != nil {
 		var last core.ScrollEvent
 		e.cx.Effect(func() {
@@ -644,7 +672,7 @@ func (e *ed) measureChanged(changes []change) bool {
 
 // edit runs a command that edits, unless the editor is read-only.
 func (e *ed) edit(f func() []change) {
-	if e.p.ReadOnly {
+	if e.readOnly() {
 		return
 	}
 	e.clearSink()
@@ -655,7 +683,7 @@ func (e *ed) edit(f func() []change) {
 
 // type types text from the sink or a key: brackets close, completion asks.
 func (e *ed) typeText(text string) {
-	if e.p.ReadOnly || text == "" {
+	if e.readOnly() || text == "" {
 		return
 	}
 	e.changed(e.st.insert(text, true), true)
@@ -869,7 +897,7 @@ func (e *ed) run(c Command) {
 	case TransposeCharacters:
 		e.edit(s.transpose)
 	case Undo, Redo:
-		if e.p.ReadOnly {
+		if e.readOnly() {
 			return
 		}
 		take := s.buf.takeUndo
@@ -1527,7 +1555,7 @@ func (e *ed) replace(with string) {
 // replaceAll replaces every match as one edit.
 func (e *ed) replaceAll(with string) int {
 	e.ensureMatchesSync()
-	if len(e.matches) == 0 || e.p.ReadOnly {
+	if len(e.matches) == 0 || e.readOnly() {
 		return 0
 	}
 	edits := make([]edit, len(e.matches))
@@ -1802,7 +1830,8 @@ func (e *ed) typedTrigger() string {
 
 // requestCompletion asks the app for completions at the primary caret.
 func (e *ed) requestCompletion(trigger CompletionTrigger, char string) {
-	if e.p.OnCompletionRequest == nil {
+	if e.p.OnCompletionRequest == nil || e.readOnly() {
+		e.endCompletion()
 		return
 	}
 	h := e.st.primary().head
@@ -1820,6 +1849,10 @@ func (e *ed) requestCompletion(trigger CompletionTrigger, char string) {
 // checkCompletion ends the session when the caret left its word.
 func (e *ed) checkCompletion() {
 	if e.comp.id == 0 {
+		return
+	}
+	if e.readOnly() {
+		e.endCompletion()
 		return
 	}
 	p := e.st.primary()
@@ -1981,6 +2014,11 @@ func subsequence(text, q string) ([]int, int, bool) {
 // accept puts item in place of its range, at the primary caret and every
 // caret after the same text, as one undo step.
 func (e *ed) accept(item CompletionItem) {
+	if e.readOnly() {
+		e.endCompletion()
+		e.endSnippet()
+		return
+	}
 	text := item.InsertText
 	if text == "" {
 		text = item.Label
@@ -2036,7 +2074,8 @@ func (e *ed) accept(item CompletionItem) {
 // startSnippet walks the placeholders of s, inserted at at: the first
 // stop is selected.
 func (e *ed) startSnippet(at pos, s snippet) {
-	if e.p.ReadOnly {
+	if e.readOnly() {
+		e.endSnippet()
 		return
 	}
 	var stops [][]span
@@ -2058,6 +2097,10 @@ func (e *ed) startSnippet(at pos, s snippet) {
 // snippetTab takes the selections to the next stop, or with back the one
 // before.
 func (e *ed) snippetTab(back bool) {
+	if e.readOnly() {
+		e.endSnippet()
+		return
+	}
 	w := e.snip
 	if w == nil {
 		return
@@ -2347,7 +2390,8 @@ func itoa(n int) string {
 // waitInline asks for an inline completion once typing pauses: one wait,
 // whatever the number of keystrokes.
 func (e *ed) waitInline() {
-	if e.p.OnInlineCompletionRequest == nil || !e.p.Completion {
+	if e.p.OnInlineCompletionRequest == nil || !e.p.Completion || e.readOnly() {
+		e.hideInline()
 		return
 	}
 	if e.inlineStop != nil {
@@ -2359,7 +2403,7 @@ func (e *ed) waitInline() {
 	}
 	e.inlineStop = e.cx.AfterFunc(d, func() {
 		e.inlineStop = nil
-		if e.comp.shown && e.comp.id != 0 {
+		if e.readOnly() || e.comp.shown && e.comp.id != 0 {
 			return
 		}
 		// Inline requests count apart from the list's, as NSH's.
@@ -2387,7 +2431,7 @@ func (e *ed) hideInline() {
 func (e *ed) acceptInline() {
 	text := e.inline.GetUntracked()
 	e.hideInline()
-	if text == "" || e.p.ReadOnly {
+	if text == "" || e.readOnly() {
 		return
 	}
 	e.st.buf.open = false

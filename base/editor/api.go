@@ -509,6 +509,10 @@ type Editor struct {
 	LanguageFunc func() string
 	Placeholder  string
 	ReadOnly     bool
+	// ReadOnlyFunc replaces ReadOnly and updates editability in place when
+	// the signals it reads change, dismissing active completions, inline
+	// completions and snippet sessions while read-only.
+	ReadOnlyFunc func() bool
 	AutoFocus    bool
 	// NoLineNumbers hides the numbers; SoftWrap wraps long lines at the
 	// editor's width.

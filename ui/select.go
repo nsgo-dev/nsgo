@@ -111,6 +111,14 @@ func (s Select[T]) render(cx *core.Scope, compact bool) core.Node {
 		return s.Options
 	}
 	open := core.NewSignal(cx, false)
+	if s.Disabled != nil {
+		cx.Effect(func() {
+			if s.Disabled() {
+				cx.Untrack(func() { open.Set(false) })
+			}
+		})
+	}
+	shown := func() bool { return open.Get() && (s.Disabled == nil || !s.Disabled()) }
 	chosen := core.NewMemo(cx, func() int {
 		options := options()
 		if s.Value != nil {
@@ -134,7 +142,7 @@ func (s Select[T]) render(cx *core.Scope, compact bool) core.Node {
 		return ""
 	}
 	root, field := pickerStyle(s.Style)
-	face := pickerField(cx, field, leading, pickerText(cx, field, title, s.Placeholder, s.PlaceholderFunc), lucide.ChevronDown, open.Get)
+	face := pickerField(cx, field, leading, pickerText(cx, field, title, s.Placeholder, s.PlaceholderFunc), lucide.ChevronDown, shown)
 	present := presentation(compact)
 	row, look := listRowStyle(cx, present)
 	group, groupLook := listGroupStyle(cx)

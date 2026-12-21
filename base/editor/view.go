@@ -112,7 +112,7 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 			// Tab and Shift+Tab walk a snippet's placeholders and Escape
 			// ends the walk, over the editor's keys; the list and an inline
 			// completion shown since win over them.
-			core.Show{When: func() bool { return e.focused.Get() && e.composing.Get() == "" && e.snipOn.Get() }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return e.focused.Get() && e.composing.Get() == "" && e.snipOn.Get() && !e.isReadOnly() }, Then: func(cx *core.Scope) core.Node {
 				cx.OnKeyWith("tab", core.KeyOptions{When: core.KeyAlways}, func() { e.snippetTab(false) })
 				cx.OnKeyWith("shift+tab", core.KeyOptions{When: core.KeyAlways}, func() { e.snippetTab(true) })
 				cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, e.endSnippet)
@@ -120,7 +120,7 @@ func (p Editor) Render(cx *core.Scope) core.Node {
 			}},
 			// Tab takes an inline completion and Escape drops it, over the
 			// editor's keys.
-			core.Show{When: func() bool { return e.focused.Get() && e.inline.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return e.focused.Get() && e.inline.Get() != "" && !e.isReadOnly() }, Then: func(cx *core.Scope) core.Node {
 				cx.OnKeyWith("tab", core.KeyOptions{When: core.KeyAlways}, e.acceptInline)
 				cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, e.hideInline)
 				return core.Group{}
@@ -994,6 +994,7 @@ func (e *ed) sinkView() core.Node {
 		AccessibilityDocument: document,
 		Label:                 e.p.Label,
 		Readonly:              e.p.ReadOnly,
+		ReadonlyFunc:          e.p.ReadOnlyFunc,
 		AutoFocus:             e.p.AutoFocus,
 		Value:                 e.sink.Get,
 		HideCaret:             true,
@@ -1069,7 +1070,7 @@ func (e *ed) completionList() core.Node {
 	shown := func() bool {
 		e.compRev.Get()
 		e.selRev.Get()
-		if e.comp.id == 0 || !e.comp.shown {
+		if e.isReadOnly() || e.comp.id == 0 || !e.comp.shown {
 			return false
 		}
 		items, _ := e.filtered()
@@ -1515,6 +1516,10 @@ func (r *Ref) ShowCompletions() {
 // what is typed since; with incomplete, typing on asks again.
 func (r *Ref) PresentCompletions(id int, items []CompletionItem, incomplete bool) {
 	if r.e == nil || r.e.comp.id != id {
+		return
+	}
+	if r.e.readOnly() {
+		r.e.endCompletion()
 		return
 	}
 	r.e.comp.items, r.e.comp.shown, r.e.comp.partial = items, len(items) > 0, incomplete

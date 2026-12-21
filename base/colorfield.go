@@ -66,23 +66,47 @@ func (f ColorField) Render(cx *core.Scope) core.Node {
 		}
 		return next, ok
 	}
-	commit := func() {
-		text := draft.GetUntracked()
-		if text == nil {
-			return
-		}
-		draft.Set(nil)
-		if next, ok := read(*text); ok {
-			picker.set(next)
-		}
-		picker.end()
-	}
 	disabled := func() bool { return is(f.Disabled) || picker.isDisabled() }
 	invalid := func() bool { return is(f.Invalid) || picker.isInvalid() }
 	if channel != ChannelNone {
 		return f.channel(cx, picker, channel, disabled, invalid)
 	}
-	return drawnField(f.Field, core.Input{Placeholder: f.Placeholder, NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
+	field := new(core.Ref)
+	focused := false
+	live := false
+	take := func() (*string, bool) {
+		wasLive := live
+		live = false
+		text := draft.GetUntracked()
+		if text != nil {
+			draft.Set(nil)
+		}
+		return text, wasLive
+	}
+	cx.Effect(func() {
+		if disabled() {
+			cx.Untrack(func() {
+				if text, wasLive := take(); text != nil && wasLive {
+					picker.end()
+				}
+				if focused {
+					focused = false
+					field.Blur()
+				}
+			})
+		}
+	})
+	commit := func() {
+		text, _ := take()
+		if text == nil || core.Untracked(cx, disabled) {
+			return
+		}
+		if next, ok := read(*text); ok {
+			picker.set(next)
+		}
+		picker.end()
+	}
+	return drawnField(f.Field, core.Input{Ref: field, Placeholder: f.Placeholder, NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone,
 		ReadonlyFunc: disabled, Disabled: disabled, Invalid: invalid, Label: f.Label, TestID: f.TestID, Class: f.Class, Style: f.Style,
 		Value: func() string {
 			if d := draft.Get(); d != nil {
@@ -90,14 +114,32 @@ func (f ColorField) Render(cx *core.Scope) core.Node {
 			}
 			return written()
 		},
+		OnFocus: func() {
+			if core.Untracked(cx, disabled) {
+				field.Blur()
+				return
+			}
+			focused = true
+		},
 		OnChange: func(text string) {
+			if core.Untracked(cx, disabled) {
+				return
+			}
 			draft.Set(&text)
 			digits := strings.TrimPrefix(strings.TrimSpace(text), "#")
 			if next, ok := read(text); ok && f.Digits && (len(digits) == 6 || len(digits) == 8) {
+				before := picker.now()
 				picker.set(next)
+				if picker.now() != before {
+					live = true
+				}
 			}
 		},
-		OnBlur: commit, OnSubmit: func(string) { commit() }})
+		OnBlur: func() {
+			focused = false
+			commit()
+		},
+		OnSubmit: func(string) { commit() }})
 }
 
 // channel is the field of a channel, in percents, degrees or bytes as it
@@ -138,7 +180,7 @@ func (f ColorField) channel(cx *core.Scope, picker *colorState, channel ColorCha
 			return new(roundTo(picker.model.Get().channel(f.ColorSpace, channel), colorNumberDigits))
 		},
 		OnChange: func(v *float64) {
-			if v != nil {
+			if v != nil && !core.Untracked(cx, disabled) {
 				picker.set(picker.now().withChannel(f.ColorSpace, channel, *v))
 			}
 		}}

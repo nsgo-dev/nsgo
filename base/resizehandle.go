@@ -30,11 +30,13 @@ type handleBandSpec struct {
 	touch       bool
 	// state follows the pointer's progression with the band; content is
 	// the app's, inside the line.
-	state     *core.Signal[ResizeHandleState]
-	content   core.Node
-	focusable func() bool
-	onFocus   func()
-	onBlur    func()
+	state         *core.Signal[ResizeHandleState]
+	content       core.Node
+	ref           *core.Ref
+	onDisableDrag func()
+	focusable     func() bool
+	onFocus       func()
+	onBlur        func()
 }
 
 // HandleEdge is where a ResizeHandle sits on its container.
@@ -56,7 +58,7 @@ const (
 // margins give back its thickness, so the band lies over the boundary
 // within its parent's bounds, where the platforms give it its cursor and
 // track the pointer over it.
-func handleBandNode(h handleBandSpec) core.Node {
+func handleBandNode(cx *core.Scope, h handleBandSpec) core.Node {
 	// Screen readers hear the axis the band moves along, as a slider's.
 	orientation := core.AccessibilityVertical
 	if h.horizontal {
@@ -139,22 +141,43 @@ func handleBandNode(h handleBandSpec) core.Node {
 		}
 	}
 	off := func() bool { return h.disabled != nil && h.disabled() }
+	cx.Effect(func() {
+		if off() {
+			cx.Untrack(func() {
+				cur := h.state.GetUntracked()
+				if cur != HandleIdle {
+					set(HandleIdle)
+				}
+				if cur == HandleDragging && h.onDisableDrag != nil {
+					h.onDisableDrag()
+				}
+			})
+		}
+	})
 	pan := func(e core.PanEvent) {
+		if core.Untracked(cx, off) {
+			if h.state.GetUntracked() == HandleDragging {
+				set(HandleIdle)
+				if h.onDisableDrag != nil {
+					h.onDisableDrag()
+				}
+			}
+			return
+		}
 		switch e.Phase {
 		case core.GestureBegan:
-			if !off() {
-				set(HandleDragging)
-			}
+			set(HandleDragging)
 		case core.GestureEnded, core.GestureCancelled:
 			set(HandleIdle)
 		}
 		h.onPan(e)
 	}
 	v := core.View{
+		Ref:   h.ref,
 		Style: band, Disabled: h.disabled, HitSlop: slop,
 		OnPan: pan, PanActivation: activation,
 		OnMouseEnter: func(core.MouseEvent) {
-			if h.state.GetUntracked() == HandleIdle {
+			if !core.Untracked(cx, off) && h.state.GetUntracked() == HandleIdle {
 				set(HandleHovered)
 			}
 		},
@@ -168,7 +191,7 @@ func handleBandNode(h handleBandSpec) core.Node {
 		OnTouch: func(e core.TouchEvent) {
 			switch e.Phase {
 			case core.TouchStart:
-				if !off() && h.state.GetUntracked() != HandleDragging {
+				if !core.Untracked(cx, off) && h.state.GetUntracked() != HandleDragging {
 					set(HandlePressed)
 				}
 			case core.TouchEnd, core.TouchCancel:
@@ -181,7 +204,7 @@ func handleBandNode(h handleBandSpec) core.Node {
 		// did not move, as NSH's handle reports one from the pointer going
 		// down: a DataTable fits a column on two of them.
 		OnPress: func(e core.PressEvent) {
-			if off() {
+			if core.Untracked(cx, off) {
 				return
 			}
 			if h.pressAsDrag {
@@ -261,27 +284,45 @@ func (r ResizeHandle) Render(cx *core.Scope) core.Node {
 		return e.Translation.X
 	}
 	off := func() bool { return r.Disabled != nil && r.Disabled() }
+	var lastOffset core.Points
+	dragging := false
+	endDrag := func(by core.Points) {
+		if !dragging {
+			return
+		}
+		dragging = false
+		lastOffset = 0
+		if r.OnDragEnd != nil {
+			r.OnDragEnd(by)
+		}
+	}
 	pan := func(e core.PanEvent) {
-		if off() {
+		if core.Untracked(cx, off) {
+			endDrag(lastOffset)
 			return
 		}
 		switch e.Phase {
 		case core.GestureBegan:
+			dragging = true
+			lastOffset = offset(e)
 			if r.OnDragStart != nil {
 				r.OnDragStart()
 			}
 		case core.GestureEnded, core.GestureCancelled:
-			if r.OnDragEnd != nil {
-				r.OnDragEnd(offset(e))
-			}
+			endDrag(offset(e))
 			return
+		default:
+			if !dragging {
+				return
+			}
+			lastOffset = offset(e)
 		}
 		if r.OnDragMove != nil {
-			r.OnDragMove(offset(e))
+			r.OnDragMove(lastOffset)
 		}
 	}
 	step := func(name string) {
-		if off() {
+		if core.Untracked(cx, off) {
 			return
 		}
 		d := handleStep
@@ -306,8 +347,9 @@ func (r ResizeHandle) Render(cx *core.Scope) core.Node {
 	if thickness <= 0 {
 		thickness = parts.HandleBand
 	}
-	return handleBandNode(handleBandSpec{horizontal: horizontal, edge: r.Edge, thickness: thickness, line: parts.Of(r.Class, r.Style, r.StyleFunc),
+	return handleBandNode(cx, handleBandSpec{horizontal: horizontal, edge: r.Edge, thickness: thickness, line: parts.Of(r.Class, r.Style, r.StyleFunc),
 		thumb: parts.Of(r.ThumbClass, r.ThumbStyle, r.ThumbStyleFunc), label: r.Label, testID: r.TestID, disabled: r.Disabled, onPan: pan, onStep: step,
+		onDisableDrag: func() { endDrag(lastOffset) },
 		onDoublePress: r.OnDoublePress, pressAsDrag: true, value: r.Value, touch: !core.Untracked(cx, cx.Env().Desktop), state: state, content: r.content()})
 }
 

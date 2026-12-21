@@ -135,20 +135,33 @@ func (p *popup) request(open bool, r Reason, action func()) {
 	}
 }
 
+// resetOwn clears an uncontrolled popup's open state without reporting
+// OnOpenChange, so disabling a control never ghost-reopens it on re-enable.
+func (p *popup) resetOwn() {
+	if p.own != nil && p.own.GetUntracked() {
+		p.own.Set(false)
+	}
+}
+
 // focusBack gives the keyboard focus inside the popup back to the
 // trigger as the popup starts to close, not once it is gone, so a key
 // pressed while it goes is the trigger's: Return opens it again. A press
 // outside leaves the focus where it went.
 func (p *popup) focusBack(cx *core.Scope, trigger, popup *core.Ref) {
+	p.focusBackWhen(cx, p.open, nil, trigger, popup)
+}
+
+// focusBackWhen is focusBack following open and skipping disabled triggers.
+func (p *popup) focusBackWhen(cx *core.Scope, open, disabled func() bool, trigger, popup *core.Ref) {
 	var was bool
 	cx.Effect(func() {
-		is := p.open()
-		if was && !is {
-			if p.asked != ReasonPressOutside && popup.HoldsFocus() {
+		isOpen := open()
+		if was && !isOpen {
+			if p.asked != ReasonPressOutside && !core.Untracked(cx, func() bool { return is(disabled) }) && popup.HoldsFocus() {
 				trigger.Focus()
 			}
 		}
-		was, p.asked = is, 0
+		was, p.asked = isOpen, 0
 	})
 }
 

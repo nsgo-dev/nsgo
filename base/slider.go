@@ -252,6 +252,9 @@ func (c *sliderCtl) offset(e core.ResponderEvent) float64 {
 // pressTrack has the nearer thumb jump to the value under the pointer,
 // and a drag go on from there.
 func (c *sliderCtl) pressTrack(e core.ResponderEvent) {
+	if core.Untracked(c.cx, func() bool { return is(c.s.Disabled) }) {
+		return
+	}
 	now := c.current()
 	at := c.along(e.Position)
 	start := false
@@ -267,14 +270,27 @@ func (c *sliderCtl) pressTrack(e core.ResponderEvent) {
 // pressThumb starts a drag that moves a thumb by the pointer's offset, so
 // it does not jump under it.
 func (c *sliderCtl) pressThumb(start bool) {
+	if core.Untracked(c.cx, func() bool { return is(c.s.Disabled) }) {
+		return
+	}
 	now := c.current()
 	from := core.Untracked(c.cx, func() float64 { return c.fraction(start) }) * c.length()
 	c.drag = &sliderDrag{start: start, from: from, value: now, undecided: now.Range && now.Start == now.End}
 	c.dragging.Set(true)
 }
 
+// cancelDrag clears an active drag without emitting OnChangeEnd.
+func (c *sliderCtl) cancelDrag() {
+	c.drag = nil
+	c.dragging.Set(false)
+}
+
 // dragTo moves the drag offset points toward max since it started.
 func (c *sliderCtl) dragTo(offset float64) {
+	if core.Untracked(c.cx, func() bool { return is(c.s.Disabled) }) {
+		c.cancelDrag()
+		return
+	}
 	d := c.drag
 	if d == nil || c.length() <= 0 {
 		return
@@ -297,6 +313,10 @@ func (c *sliderCtl) dragTo(offset float64) {
 
 // release ends the drag.
 func (c *sliderCtl) release(core.ResponderEvent) {
+	if core.Untracked(c.cx, func() bool { return is(c.s.Disabled) }) {
+		c.cancelDrag()
+		return
+	}
 	d := c.drag
 	c.drag = nil
 	if d != nil && d.moved {
@@ -332,11 +352,11 @@ func (c *sliderCtl) a11yValue(start bool) core.AccessibilityValue {
 }
 
 // thumb is a thumb, centered on its value on the indicator.
-func (c *sliderCtl) thumb(start bool, focused *core.Signal[int]) core.Node {
+func (c *sliderCtl) thumb(start bool, focused *core.Signal[int], ref *core.Ref) core.Node {
 	s := c.s
-	label, labelFunc, id, ref := s.Label, s.LabelFunc, s.ThumbTestID, s.ThumbRef
+	label, labelFunc, id := s.Label, s.LabelFunc, s.ThumbTestID
 	if start {
-		id, ref = s.StartThumbTestID, s.StartThumbRef
+		id = s.StartThumbTestID
 		switch {
 		case s.StartLabelFunc != nil:
 			label, labelFunc = "", func() string {
@@ -412,7 +432,13 @@ func (c *sliderCtl) thumb(start bool, focused *core.Signal[int]) core.Node {
 		},
 		// A press makes it a Tab stop; the drag is the responder's.
 		OnPress: func(core.PressEvent) {},
-		OnFocus: func() { focused.Set(which) },
+		OnFocus: func() {
+			if core.Untracked(c.cx, func() bool { return is(s.Disabled) }) {
+				ref.Blur()
+				return
+			}
+			focused.Set(which)
+		},
 		OnBlur: func() {
 			if focused.GetUntracked() == which {
 				focused.Set(0)
@@ -432,6 +458,28 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 			return env.RTL() != s.Inverted
 		}}
 	focused := core.NewSignal(cx, 0)
+	endRef, startRef := s.ThumbRef, s.StartThumbRef
+	if endRef == nil {
+		endRef = new(core.Ref)
+	}
+	if startRef == nil {
+		startRef = new(core.Ref)
+	}
+	cx.Effect(func() {
+		if is(s.Disabled) {
+			cx.Untrack(func() {
+				c.cancelDrag()
+				if f := focused.GetUntracked(); f != 0 {
+					focused.Set(0)
+					if f == 2 {
+						startRef.Blur()
+					} else {
+						endRef.Blur()
+					}
+				}
+			})
+		}
+	})
 	nudge := func(move func(numberRange, float64) float64) func() {
 		return func() {
 			if f := focused.GetUntracked(); f != 0 {
@@ -451,7 +499,7 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 	} else if s.Inverted {
 		right = -1
 	}
-	keys := bindWhile(func() bool { return focused.Get() != 0 }, core.KeyNotEditing, s.Axis == Horizontal,
+	keys := bindWhile(func() bool { return focused.Get() != 0 && !is(s.Disabled) }, core.KeyNotEditing, s.Axis == Horizontal,
 		controlKey{"right", true, by(right)}, controlKey{"up", true, by(up)}, controlKey{"left", true, by(-right)}, controlKey{"down", true, by(-up)},
 		controlKey{"shift+right", true, page(right)}, controlKey{"shift+up", true, page(up)},
 		controlKey{"shift+left", true, page(-right)}, controlKey{"shift+down", true, page(-up)},
@@ -489,8 +537,8 @@ func (s Slider) Render(cx *core.Scope) core.Node {
 			return look
 		}}
 	parts := append(append([]core.Node(nil), s.Marks...), rangeView,
-		core.Show{When: func() bool { return c.shown().Range }, Then: func(*core.Scope) core.Node { return c.thumb(true, focused) }},
-		c.thumb(false, focused))
+		core.Show{When: func() bool { return c.shown().Range }, Then: func(*core.Scope) core.Node { return c.thumb(true, focused, startRef) }},
+		c.thumb(false, focused, endRef))
 	indicator := core.View{Class: s.IndicatorClass, Style: s.IndicatorStyle, StyleFunc: s.IndicatorStyleFunc, PointerEvents: core.PointerEventsBoxNone, PartStates: part,
 		OnLayout: func(b core.Bounds) { c.rail = b },
 		Children: parts}

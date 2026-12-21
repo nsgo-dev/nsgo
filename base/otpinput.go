@@ -86,12 +86,13 @@ const (
 )
 
 // OtpInputRef is an OtpInput's ref.
-type OtpInputRef struct{ field *core.Ref }
+type OtpInputRef struct{ focus func() }
 
-// Focus takes the keyboard focus, showing the software keyboard.
+// Focus takes the keyboard focus, showing the software keyboard. A disabled
+// input is left as it is.
 func (r *OtpInputRef) Focus() {
-	if r.field != nil {
-		r.field.Focus()
+	if r != nil && r.focus != nil {
+		r.focus()
 	}
 }
 
@@ -185,9 +186,30 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 	focused := core.NewSignal(cx, false)
 	blink := newOtpBlink(cx)
 	ref := new(core.Ref)
+	disabled := func() bool { return is(o.Disabled) }
 	if o.Ref != nil {
-		o.Ref.field = ref
+		o.Ref.focus = func() {
+			if core.Untracked(cx, disabled) {
+				return
+			}
+			ref.Focus()
+		}
+		cx.Cleanup(func() { o.Ref.focus = nil })
 	}
+	cx.Effect(func() {
+		if disabled() {
+			cx.Untrack(func() {
+				blink.stop()
+				if focused.GetUntracked() {
+					focused.Set(false)
+					ref.Blur()
+					if o.OnBlur != nil {
+						o.OnBlur()
+					}
+				}
+			})
+		}
+	})
 	cx.Effect(func() {
 		value := code()
 		cx.Untrack(func() {
@@ -200,6 +222,13 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 		})
 	})
 	changed := func(text string) {
+		if core.Untracked(cx, disabled) {
+			if text != typed {
+				field.Set(text)
+				cx.Post(func() { field.Set(typed) })
+			}
+			return
+		}
 		before := field.GetUntracked()
 		deleted, inserted := otpDiff(before, text)
 		next := otpEdit(typed, deleted, inserted, o.Length, o.Validation)
@@ -222,7 +251,11 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 				o.OnComplete(next)
 			}
 		}
-		end := func() { ref.SetSelection(utf16Len(next), utf16Len(next)) }
+		end := func() {
+			if !core.Untracked(cx, disabled) {
+				ref.SetSelection(utf16Len(next), utf16Len(next))
+			}
+		}
 		switch {
 		case next == text:
 			field.Set(next)
@@ -239,7 +272,6 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 			})
 		}
 	}
-	disabled := func() bool { return is(o.Disabled) }
 	cell := func(ix int) core.Node {
 		digit := func() (string, bool) {
 			chars := []rune(code())
@@ -259,7 +291,7 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 				return d
 			}}
 		}, Else: func(*core.Scope) core.Node {
-			return core.Show{When: func() bool { return focused.Get() && active() }, Then: func(*core.Scope) core.Node {
+			return core.Show{When: func() bool { return focused.Get() && !disabled() && active() }, Then: func(*core.Scope) core.Node {
 				return core.View{Class: o.CaretClass, Style: core.Style{Animated: &core.AnimatedStyle{Opacity: blink.opacity}}.Merge(o.CaretStyle), StyleFunc: o.CaretStyleFunc}
 			}}
 		}}
@@ -291,12 +323,15 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 	if o.Validation == OtpInputAlphanumeric {
 		keyboard, capitalize = core.KeyboardDefault, core.AutoCapitalizeCharacters
 	}
-	input := core.Input{Ref: ref, Label: o.Label, LabelFunc: o.LabelFunc, Value: field.Get, Masked: o.Masked, Disabled: o.Disabled, Invalid: o.Invalid, HideCaret: true,
+	input := core.Input{Ref: ref, Label: o.Label, LabelFunc: o.LabelFunc, Value: field.Get, Masked: o.Masked, ReadonlyFunc: disabled, Disabled: o.Disabled, Invalid: o.Invalid, HideCaret: true,
 		KeyboardType: keyboard, AutoComplete: core.AutoCompleteOneTimeCode, NoAutoCorrect: true, AutoCapitalize: capitalize,
 		Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Padding: core.All(0),
 			BorderWidth: 0, Background: core.Transparent, Color: core.Transparent, SelectionColor: core.Transparent},
 		OnChange: changed,
 		OnSelectionChange: func(r core.TextRange) {
+			if core.Untracked(cx, disabled) {
+				return
+			}
 			// Past the end is a key on its way: platforms report the caret
 			// before the text.
 			if end := utf16Len(field.GetUntracked()); r.Start < end {
@@ -304,6 +339,13 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 			}
 		},
 		OnFocus: func() {
+			if core.Untracked(cx, disabled) {
+				ref.Blur()
+				return
+			}
+			if focused.GetUntracked() {
+				return
+			}
 			focused.Set(true)
 			blink.start(otpBlink)
 			if o.OnFocus != nil {
@@ -311,6 +353,9 @@ func (o OtpInput) Render(cx *core.Scope) core.Node {
 			}
 		},
 		OnBlur: func() {
+			if !focused.GetUntracked() {
+				return
+			}
 			focused.Set(false)
 			blink.stop()
 			if o.OnBlur != nil {

@@ -59,6 +59,22 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 	var drag *float64
 	dragging := core.NewSignal(cx, false)
 	focused := core.NewSignal(cx, false)
+	thumbRef := new(core.Ref)
+	cancelDrag := func() {
+		drag = nil
+		dragging.Set(false)
+	}
+	cx.Effect(func() {
+		if disabled() {
+			cx.Untrack(func() {
+				cancelDrag()
+				if focused.GetUntracked() {
+					focused.Set(false)
+					thumbRef.Blur()
+				}
+			})
+		}
+	})
 	value := func() float64 { return picker.model.Get().channel(space, channel) }
 	fraction := func() float64 { return spec.fraction(value()) }
 	set := func(v float64) { picker.set(picker.now().withChannel(space, channel, spec.snap(v))) }
@@ -95,11 +111,19 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 		return float64(d.X)
 	}
 	dragTo := func(e core.ResponderEvent) {
+		if core.Untracked(cx, disabled) {
+			cancelDrag()
+			return
+		}
 		if drag != nil {
 			setAt(*drag + offset(e))
 		}
 	}
 	release := func(core.ResponderEvent) {
+		if core.Untracked(cx, disabled) {
+			cancelDrag()
+			return
+		}
 		if drag != nil {
 			drag = nil
 			dragging.Set(false)
@@ -172,10 +196,10 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 	}
 	track := core.View{Class: c.TrackClass, NoFocus: true,
 		Style:      core.Style{OverflowX: core.Hidden, OverflowY: core.Hidden, PointerEvents: core.PointerEventsNone}.Merge(c.TrackStyle),
-		PartStates: func() core.PartStates { return core.PartStates{Disabled: is(c.Disabled), Invalid: invalid()} },
+		PartStates: func() core.PartStates { return core.PartStates{Disabled: disabled(), Invalid: invalid()} },
 		OnLayout:   func(b core.Bounds) { rail.Set(b) },
 		Children:   []core.Node{Checkerboard(c.CheckerboardColor, cmpPoints(c.CheckerboardSize, 4)), colors}}
-	thumb := core.View{Class: c.ThumbClass, Style: colorThumb.Merge(c.ThumbStyle),
+	thumb := core.View{Ref: thumbRef, Class: c.ThumbClass, Style: colorThumb.Merge(c.ThumbStyle),
 		StyleFunc: func() core.Style {
 			r, f := rail.Get(), float32(fraction())
 			if mirrored() {
@@ -215,9 +239,19 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 			}
 		},
 		OnPress: func(core.PressEvent) {},
-		OnFocus: func() { focused.Set(true) }, OnBlur: func() { focused.Set(false) },
+		OnFocus: func() {
+			if core.Untracked(cx, disabled) {
+				thumbRef.Blur()
+				return
+			}
+			focused.Set(true)
+		},
+		OnBlur: func() { focused.Set(false) },
 		Responder: &core.Responder{Keep: true, Claims: claim,
 			OnGrant: func(core.ResponderEvent) {
+				if core.Untracked(cx, disabled) {
+					return
+				}
 				from := core.Untracked(cx, fraction) * length()
 				drag = &from
 				dragging.Set(true)
@@ -226,13 +260,16 @@ func (c ColorSlider) Render(cx *core.Scope) core.Node {
 	return core.View{Class: c.Class, Style: c.Style, Disabled: disabled, Invalid: invalid, NoFocus: true, TestID: c.TestID, OnLayout: c.OnLayout, Tooltip: c.Tooltip,
 		Responder: &core.Responder{Keep: true, Claims: claim,
 			OnGrant: func(e core.ResponderEvent) {
+				if core.Untracked(cx, disabled) {
+					return
+				}
 				at := along(e.Position)
 				drag = &at
 				dragging.Set(true)
 				setAt(at)
 			},
 			OnMove: dragTo, OnRelease: release, OnTerminate: release},
-		Children: []core.Node{track, thumb, colorKeys(focused.Get, mirrored, sliderKeys, nudge)}}
+		Children: []core.Node{track, thumb, colorKeys(func() bool { return focused.Get() && !disabled() }, mirrored, sliderKeys, nudge)}}
 }
 
 // cmpPoints is p, or def when 0.

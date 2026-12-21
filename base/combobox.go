@@ -139,7 +139,6 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 	lb.announce = true
 	lb.noFilter = c.NoFilter
 	anchor, field, panel := new(core.Ref), new(core.Ref), new(core.Ref)
-	st.focusBack(cx, field, panel)
 	// typed: something was typed since the list opened, so the input shows
 	// the query, else one value's title. pending is what was typed while
 	// closed, and replaced the chosen title the first characters followed.
@@ -149,7 +148,24 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 	focused := core.NewSignal(cx, false)
 	how := openedByPress
 	disabled := func() bool { return is(c.Disabled) }
+	shown := func() bool { return st.open() && !disabled() }
+	shownUntracked := func() bool { return core.Untracked(cx, shown) }
+	st.focusBackWhen(cx, shown, disabled, field, panel)
 	var byApp bool
+	cx.Effect(func() {
+		if disabled() {
+			cx.Untrack(func() {
+				st.resetOwn()
+				pending = nil
+				replaced = nil
+				byApp = false
+				if focused.GetUntracked() {
+					focused.Set(false)
+					field.Blur()
+				}
+			})
+		}
+	})
 	if c.Ref != nil {
 		c.Ref.focus = func() {
 			if core.Untracked(cx, disabled) || focused.GetUntracked() {
@@ -161,7 +177,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		cx.Cleanup(func() { c.Ref.focus = nil })
 	}
 	change := func(next bool, r Reason) {
-		if next && core.Untracked(cx, disabled) || core.Untracked(cx, st.open) == next {
+		if core.Untracked(cx, disabled) || core.Untracked(cx, st.open) == next {
 			return
 		}
 		st.asked = r
@@ -173,7 +189,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		}
 	}
 	report := func(next []string) {
-		if slices.Equal(latest, next) {
+		if core.Untracked(cx, disabled) || slices.Equal(latest, next) {
 			return
 		}
 		latest = next
@@ -185,6 +201,9 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		}
 	}
 	pick := func(item int) {
+		if core.Untracked(cx, disabled) {
+			return
+		}
 		items := lb.index.GetUntracked().items
 		if item < 0 || item >= len(items) || items[item].Disabled {
 			return
@@ -204,6 +223,9 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		report(next)
 	}
 	dismiss := func(r Reason) {
+		if core.Untracked(cx, disabled) {
+			return
+		}
 		if c.OnCancel != nil {
 			c.OnCancel()
 		}
@@ -213,7 +235,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 	// asked for; each close confirms the value.
 	was := false
 	cx.Effect(func() {
-		now := st.open()
+		now := shown()
 		if now == was {
 			return
 		}
@@ -256,10 +278,10 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		}
 	}
 	// The input's arrows open the list; Return and Space are the input's.
-	closedKeys := bindWhile(func() bool { return focused.Get() && !st.open() && !disabled() }, core.KeyAlways, false,
+	closedKeys := bindWhile(func() bool { return focused.Get() && !shown() && !disabled() }, core.KeyAlways, false,
 		controlKey{key: "down", run: opener(openedByDown)}, controlKey{key: "up", run: opener(openedByUp)})
-	confirmKey := bindWhile(st.open, core.KeyAlways, false, controlKey{key: "mod+enter", run: func() { change(false, ReasonSelect) }})
-	hooks := listHooks{open: st.open, choose: pick, dismiss: dismiss,
+	confirmKey := bindWhile(shown, core.KeyAlways, false, controlKey{key: "mod+enter", run: func() { change(false, ReasonSelect) }})
+	hooks := listHooks{open: shown, choose: pick, dismiss: dismiss,
 		selected: func(v string) bool { return slices.Contains(current.Get(), v) },
 		shown: func(shown bool) {
 			if shown {
@@ -294,7 +316,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		return ""
 	}
 	text := core.Input{Ref: field, Placeholder: c.Placeholder, AutoFocus: c.AutoFocus, NoAutoCorrect: true, ReadonlyFunc: disabled, Disabled: c.Disabled,
-		Role: core.RoleCombobox, Invalid: c.Invalid, Label: c.Label, Expanded: st.open, Class: c.InputClass, Style: c.InputStyle,
+		Role: core.RoleCombobox, Invalid: c.Invalid, Label: c.Label, Expanded: shown, Class: c.InputClass, Style: c.InputStyle,
 		ActiveDescendantFunc: lb.activeDescendant, Controls: []*core.Ref{lb.listboxRef},
 		Value: func() string {
 			if typed.Get() || c.Multiple {
@@ -304,13 +326,18 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		},
 		AccessibilityValue: func() core.AccessibilityValue { return selectedTitles(c.Items(), current.Get()) },
 		OnFocus: func() {
+			if core.Untracked(cx, disabled) {
+				byApp = false
+				field.Blur()
+				return
+			}
 			focused.Set(true)
 			programmatic := byApp
 			byApp = false
 			// Without a hardware keyboard, focusing the input opens the list
 			// so a tap reveals choices; programmatic Focus and hardware keyboards
 			// leave the list closed.
-			if !programmatic && !core.Untracked(cx, cx.Env().HardwareKeyboard) && !core.Untracked(cx, st.open) && !core.Untracked(cx, disabled) {
+			if !programmatic && !core.Untracked(cx, cx.Env().HardwareKeyboard) && !shownUntracked() && !core.Untracked(cx, disabled) {
 				how = openedByPress
 				change(true, ReasonTriggerPress)
 			}
@@ -326,6 +353,9 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 			focused.Set(false)
 		},
 		OnChange: func(text string) {
+			if core.Untracked(cx, disabled) {
+				return
+			}
 			// Typed after the chosen title, the caret at its end: what was
 			// typed replaces it, as it would the selection.
 			title := ""
@@ -345,7 +375,7 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 				replaced = nil
 			}
 			typed.Set(true)
-			if core.Untracked(cx, st.open) {
+			if shownUntracked() {
 				lb.edited(text)
 			} else {
 				pending = &text
@@ -358,12 +388,15 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 		}}
 	children := []core.Node{}
 	if c.Prefix != nil {
-		children = append(children, c.Prefix)
+		children = append(children, withDisabled(c.Prefix, c.Disabled))
 	}
 	children = append(children, drawnField(c.Field, text), core.Show{When: func() bool { return c.Cleanable && len(current.Get()) > 0 }, Then: func(*core.Scope) core.Node {
 		return core.View{Role: core.RoleButton, Label: c.ClearButtonLabel, NoFocus: true, Disabled: c.Disabled,
 			Class: c.ClearButtonClass, Style: c.ClearButtonStyle,
 			OnPress: func(core.PressEvent) {
+				if core.Untracked(cx, disabled) {
+					return
+				}
 				report(nil)
 				if core.Untracked(cx, cx.Env().HardwareKeyboard) {
 					field.Focus()
@@ -378,8 +411,11 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 			Class: c.TriggerButtonClass, Style: c.TriggerButtonStyle,
 			AccessibilityElementsHidden: func() bool { return true },
 			OnPress: func(core.PressEvent) {
+				if core.Untracked(cx, disabled) {
+					return
+				}
 				how = openedByPress
-				change(!core.Untracked(cx, st.open), ReasonTriggerPress)
+				change(!shownUntracked(), ReasonTriggerPress)
 				if core.Untracked(cx, cx.Env().HardwareKeyboard) {
 					field.Focus()
 				}
@@ -387,11 +423,11 @@ func (c Combobox) Render(cx *core.Scope) core.Node {
 			Children: []core.Node{c.TriggerButton}})
 	}
 	if c.Suffix != nil {
-		children = append(children, c.Suffix)
+		children = append(children, withDisabled(c.Suffix, c.Disabled))
 	}
-	children = append(children, lb.keys(st.open, pick), closedKeys, confirmKey, lb.present(cx, anchor, panel, width, false, false, list, hooks))
+	children = append(children, lb.keys(shown, pick), closedKeys, confirmKey, lb.present(cx, anchor, panel, width, false, false, list, hooks))
 	return core.View{Ref: anchor, Class: c.Class, Style: core.Style{Direction: core.Row}.Merge(c.Style), StyleFunc: c.StyleFunc,
-		TestID: c.TestID, Tooltip: c.Tooltip, Invalid: c.Invalid,
+		Disabled: c.Disabled, TestID: c.TestID, Tooltip: c.Tooltip, Invalid: c.Invalid,
 		OnLayout: func(b core.Bounds) {
 			width.Set(b.Size.Width)
 			if c.OnLayout != nil {

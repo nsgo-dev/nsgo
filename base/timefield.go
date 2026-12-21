@@ -417,6 +417,21 @@ func timeField(cx *core.Scope, c timeConfig, value func() TimeOfDay, changed fun
 	var echoes []string
 	focused := core.NewSignal(cx, false)
 	field := new(core.Ref)
+	disabled := func() bool { return is(c.disabled) }
+	cx.Effect(func() {
+		if disabled() {
+			cx.Untrack(func() {
+				if e := editor.GetUntracked(); e.pending >= 0 {
+					e.pending = -1
+					editor.Set(e)
+				}
+				if focused.GetUntracked() {
+					focused.Set(false)
+					field.Blur()
+				}
+			})
+		}
+	})
 	// A time the app sets shows unless it is the user's own coming back.
 	cx.Effect(func() {
 		t := value()
@@ -435,6 +450,9 @@ func timeField(cx *core.Scope, c timeConfig, value func() TimeOfDay, changed fun
 		cx.Untrack(func() { text.Set(now) })
 	})
 	edit := func(f func(e *segmentEditor) bool) {
+		if core.Untracked(cx, disabled) {
+			return
+		}
 		e := editor.GetUntracked()
 		did := f(&e)
 		editor.Set(e)
@@ -454,6 +472,14 @@ func timeField(cx *core.Scope, c timeConfig, value func() TimeOfDay, changed fun
 		}
 	}
 	typed := func(typed string) {
+		if core.Untracked(cx, disabled) {
+			now := editor.GetUntracked().text()
+			if typed != now {
+				text.Set(typed)
+				cx.Post(func() { text.Set(now) })
+			}
+			return
+		}
 		deleted, inserted := otpDiff(text.GetUntracked(), typed)
 		if inserted == "" && deleted > 0 {
 			edit((*segmentEditor).clearSegment)
@@ -471,10 +497,12 @@ func timeField(cx *core.Scope, c timeConfig, value func() TimeOfDay, changed fun
 		text.Set(typed)
 		cx.Post(func() {
 			text.Set(now)
-			field.SetSelection(utf16Len(now), utf16Len(now))
+			if !core.Untracked(cx, disabled) {
+				field.SetSelection(utf16Len(now), utf16Len(now))
+			}
 		})
 	}
-	enabled := func() bool { return focused.Get() && !is(c.disabled) }
+	enabled := func() bool { return focused.Get() && !disabled() }
 	keys := bindWhile(enabled, core.KeyAlways, false,
 		controlKey{"up", true, func() { edit(func(e *segmentEditor) bool { return e.step(1) }) }},
 		controlKey{"down", true, func() { edit(func(e *segmentEditor) bool { return e.step(-1) }) }},
@@ -493,18 +521,34 @@ func timeField(cx *core.Scope, c timeConfig, value func() TimeOfDay, changed fun
 	}
 	tab := bindWhile(atEnd(true), core.KeyAlways, false, controlKey{"tab", false, move(1)})
 	shiftTab := bindWhile(atEnd(false), core.KeyAlways, false, controlKey{"shift+tab", false, move(-1)})
-	native := core.Input{Ref: field, Label: c.label, Disabled: c.disabled, Invalid: c.invalid, KeyboardType: core.KeyboardNumber, NoAutoCorrect: true,
+	native := core.Input{Ref: field, Label: c.label, ReadonlyFunc: c.disabled, Disabled: c.disabled, Invalid: c.invalid, KeyboardType: core.KeyboardNumber, NoAutoCorrect: true,
 		AutoCapitalize: core.AutoCapitalizeNone, HideCaret: true,
 		Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0),
 			Padding: core.All(0), BorderWidth: 0, Background: core.Transparent, Color: core.Transparent,
 			SelectionColor: core.Transparent},
 		Value: text.Get, OnChange: typed,
 		OnSelectionChange: func(r core.TextRange) {
+			if core.Untracked(cx, disabled) {
+				return
+			}
 			if end := utf16Len(text.GetUntracked()); r.Start != end || r.End != end {
 				field.SetSelection(end, end)
 			}
 		},
-		OnFocus: func() { focused.Set(true) }, OnBlur: func() { focused.Set(false) }}
+		OnFocus: func() {
+			if core.Untracked(cx, disabled) {
+				field.Blur()
+				return
+			}
+			focused.Set(true)
+		},
+		OnBlur: func() {
+			was := focused.GetUntracked()
+			focused.Set(false)
+			if !was || core.Untracked(cx, disabled) {
+				return
+			}
+		}}
 	nodes := []core.Node{native, keys, tab, shiftTab}
 	segments := editor.GetUntracked().segments()
 	disabledPart := func() core.PartStates { return core.PartStates{Disabled: is(c.disabled), Invalid: is(c.invalid)} }

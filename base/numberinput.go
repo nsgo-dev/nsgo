@@ -256,6 +256,10 @@ func numberOf(text string) *float64 {
 // edit takes the field's new text when it is a number or on the way to
 // one, else the field goes back to its text.
 func (c *numberCtl) edit(typed string) {
+	if core.Untracked(c.cx, c.locked) {
+		c.show(typed, c.text.GetUntracked())
+		return
+	}
 	if c.n.OnCommit {
 		c.text.Set(typed)
 		if n := c.numberOf(typed); c.n.Live && n != nil && core.Untracked(c.cx, func() bool { return c.inRange(*n) }) {
@@ -322,6 +326,9 @@ func (c *numberCtl) nudge(up bool, steps float64) {
 // commit holds the field's number to the range, and shows the app's value;
 // a text that reads as no number stays.
 func (c *numberCtl) commit() *float64 {
+	if core.Untracked(c.cx, c.locked) {
+		return c.numberOf(c.text.GetUntracked())
+	}
 	typed := c.numberOf(c.text.GetUntracked())
 	var held *float64
 	if typed != nil {
@@ -421,13 +428,30 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 		})
 	}
 	nudge := func(up bool, steps float64) func() { return func() { c.nudge(up, steps) } }
-	keys := bindWhile(focused.Get, core.KeyAlways, false,
+	keys := bindWhile(func() bool { return focused.Get() && !c.locked() }, core.KeyAlways, false,
 		controlKey{"up", true, nudge(true, 1)}, controlKey{"down", true, nudge(false, 1)},
 		controlKey{"pageup", true, nudge(true, pageSteps)}, controlKey{"pagedown", true, nudge(false, pageSteps)})
 	field := n.Ref
 	if field == nil {
 		field = new(core.Ref)
 	}
+	cx.Effect(func() {
+		if is(n.Disabled) {
+			cx.Untrack(func() {
+				if c.n.OnCommit && c.controlled {
+					c.text.Set(c.textOf(c.held))
+					c.settle()
+				}
+				if focused.GetUntracked() {
+					focused.Set(false)
+					field.Blur()
+					if n.OnBlur != nil {
+						n.OnBlur()
+					}
+				}
+			})
+		}
+	})
 	input := core.Input{Ref: field, Class: n.InputClass, Style: n.InputStyle, StyleFunc: n.InputStyleFunc, Value: c.text.Get, PlaceholderFunc: n.Placeholder,
 		Label: n.Label, LabelFunc: n.LabelFunc, LabelledBy: n.LabelledBy, Role: core.RoleSpinButton, NoAutoCorrect: true, Disabled: n.Disabled, Invalid: n.Invalid,
 		ReadonlyFunc: func() bool { return is(n.Readonly) || is(n.Disabled) },
@@ -450,6 +474,10 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 		},
 		OnChange: c.edit,
 		OnFocus: func() {
+			if core.Untracked(cx, func() bool { return is(n.Disabled) }) {
+				field.Blur()
+				return
+			}
 			if focused.GetUntracked() {
 				return
 			}
@@ -459,13 +487,22 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 			}
 		},
 		OnBlur: func() {
+			was := focused.GetUntracked()
 			focused.Set(false)
-			c.commit()
+			if !was {
+				return
+			}
+			if !core.Untracked(cx, func() bool { return is(n.Disabled) }) {
+				c.commit()
+			}
 			if n.OnBlur != nil {
 				n.OnBlur()
 			}
 		},
 		OnSubmit: func(string) {
+			if core.Untracked(cx, func() bool { return is(n.Disabled) }) {
+				return
+			}
 			v := c.commit()
 			if n.OnSubmit != nil {
 				n.OnSubmit(v)
@@ -503,25 +540,36 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 	}
 	inc := button(true, n.IncrementLabel, n.IncrementButtonClass, n.IncrementButtonStyle, n.IncrementButton)
 	dec := button(false, n.DecrementLabel, n.DecrementButtonClass, n.DecrementButtonStyle, n.DecrementButton)
+	prefix := withDisabled(n.Prefix, n.Disabled)
+	suffix := withDisabled(n.Suffix, n.Disabled)
 	if n.Scrub != nil {
 		var from float64
+		scrubbing := false
 		distance := float64(cmp.Or(n.ScrubDistance, 4))
-		n.Prefix = core.Group{n.Prefix, core.View{TestID: n.ScrubTestID, Class: n.ScrubClass, Style: n.ScrubStyle, StyleFunc: n.ScrubStyleFunc,
-			ImportantForAccessibility: core.ImportantNoHideDescendants, PartStates: invalidPart, PanActivation: core.PanActivation{ActiveOffsetX: 2, FailOffsetY: 12},
+		prefix = core.Group{prefix, core.View{TestID: n.ScrubTestID, Class: n.ScrubClass, Style: n.ScrubStyle, StyleFunc: n.ScrubStyleFunc,
+			ImportantForAccessibility: core.ImportantNoHideDescendants,
+			PartStates:                func() core.PartStates { return core.PartStates{Disabled: is(n.Disabled), Invalid: is(n.Invalid)} },
+			PanActivation:             core.PanActivation{ActiveOffsetX: 2, FailOffsetY: 12},
 			OnPan: func(e core.PanEvent) {
-				if is(n.Disabled) || is(n.Readonly) {
+				if core.Untracked(cx, c.locked) {
+					scrubbing = false
 					return
 				}
 				switch e.Phase {
 				case core.GestureBegan:
+					scrubbing = true
 					from = 0
 					if c.held != nil {
 						from = *c.held
 					}
 				case core.GestureChanged, core.GestureEnded:
+					if !scrubbing {
+						return
+					}
 					c.scrub(from, math.Round(float64(e.Translation.X)/distance))
 				}
 				if e.Phase != core.GestureBegan && e.Phase != core.GestureChanged {
+					scrubbing = false
 					c.settle()
 				}
 			},
@@ -531,9 +579,9 @@ func (n NumberInput) Render(cx *core.Scope) core.Node {
 	if n.ControlsRight {
 		controls := core.View{Class: n.ControlsClass, Style: n.ControlsStyle, Children: []core.Node{inc, dec},
 			PartStates: func() core.PartStates { return core.PartStates{Disabled: is(n.Disabled), Invalid: is(n.Invalid)} }}
-		children = []core.Node{n.Prefix, input, n.Suffix, controls}
+		children = []core.Node{prefix, input, suffix, controls}
 	} else {
-		children = []core.Node{dec, n.Prefix, input, n.Suffix, inc}
+		children = []core.Node{dec, prefix, input, suffix, inc}
 	}
 	return core.View{Class: n.Class, Style: n.Style, StyleFunc: n.StyleFunc, Disabled: n.Disabled, Invalid: n.Invalid, TestID: n.TestID, OnLayout: n.OnLayout, Tooltip: n.Tooltip,
 		PartStates: func() core.PartStates { return core.PartStates{Focused: focused.Get()} },

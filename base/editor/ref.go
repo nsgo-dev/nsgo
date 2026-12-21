@@ -16,7 +16,7 @@ import (
 // with the text around them. Code actions and formatting edits go here.
 func (r *Ref) Edit(edits []Edit) {
 	e := r.e
-	if e == nil || e.p.ReadOnly || len(edits) == 0 {
+	if e == nil || e.readOnly() || len(edits) == 0 {
 		return
 	}
 	e.applyEdits(edits, true)

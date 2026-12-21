@@ -68,7 +68,15 @@ func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 	open := d.Open
 	if open == nil {
 		open = ownOpen.Get
+		if d.Disabled != nil {
+			cx.Effect(func() {
+				if d.Disabled() {
+					cx.Untrack(func() { ownOpen.Set(false) })
+				}
+			})
+		}
 	}
+	shown := func() bool { return open() && (d.Disabled == nil || !d.Disabled()) }
 	format := d.DateFormat
 	if format == "" {
 		format = "%Y-%m-%d"
@@ -109,7 +117,7 @@ func (d DatePicker) render(cx *core.Scope, compact bool) core.Node {
 		},
 		Offset: 4, Margin: 8, Label: label, TestID: d.TestID, RootStyle: root,
 		Style: core.Style{Group: "button", CornerRadius: RadiusControl}, StyleFunc: func() core.Style { return core.Style{FocusVisible: FocusRing(cx, 2)} },
-		Trigger:        pickerField(cx, field, nil, pickerText(cx, field, text, d.Placeholder, nil), lucide.Calendar, open),
+		Trigger:        pickerField(cx, field, nil, pickerText(cx, field, text, d.Placeholder, nil), lucide.Calendar, shown),
 		PopupStyle:     core.Style{Padding: core.All(12), Gap: 8},
 		PopupStyleFunc: popup, BackdropStyle: backdrop, EndingStyle: end, ContentStyle: core.Style{Direction: core.Row, Gap: 12},
 		PresetsStyle: core.Style{Gap: 2, MinWidth: core.Pt(96)},
