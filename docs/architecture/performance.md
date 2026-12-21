@@ -131,7 +131,16 @@ Every frame runs the commit on the engine goroutine and, on the main thread, the
   | Windows 11 VM (Ryzen 9 6900HX, Basic Display Adapter, 1280×800): ticking; scrolling; the stack | 12–25%; 34–36%; 5–11% | 19–25%; 35–38%; 14–17% |
   | Android emulator (x86-64, Android 15, 2 cores): ticking; scrolling | 52–54%, of which Go 16–18%; 84–85%, of which Go 15% | 74–80%; 82–85% |
 
-  The scroll's 36,000 points took NSGo 53 s on Windows against NSH's 58–59 s, and 59 s on the emulator against NSH's 53–55 s, so there NSGo spends about a tenth more CPU in all. NSGo's desktop stack pops to its index with To the index, NSH's backs out five times; per second the slides cost NSGo less either way. The iOS simulator and headless Chrome wait for a quiet machine and NSH's web build.
+  The scroll's 36,000 points took NSGo 53 s on Windows against NSH's 58–59 s, and 59 s on the emulator against NSH's 53–55 s. NSGo's desktop stack pops to its index with To the index, NSH's backs out five times; per second the slides cost NSGo less either way. The iOS simulator and headless Chrome wait for a quiet machine and NSH's web build.
+
+  The length is the agents' gesture, not the frames: NSGo's moves a finger 10 points every 16 ms, 58.8 s for the 36,000 points with its rests, which its frames kept up with; NSH's moves 20 points a frame and then waits up to 2 s for the ticking app to settle after each scroll. Again on 2026-12-22, on the same emulator with the runtime built from the branch's Java, three rounds interleaved, the emulator's processes read every second from `/proc` over `adb` with no monitor:
+
+  | DataTable | NSGo (Java + Go) | NSH 0.10.0 |
+  | --- | --- | --- |
+  | Ticking: CPU | 24–27%, of which Go 14% | 72–92% |
+  | Scrolling: length; CPU; core-seconds | 61 s; 63–64%, of which Go 11%; 35–37 | 61.5–62.3 s; 94–95%; 50–54 |
+
+  Scrolling, NSGo's Java process took 46% and SurfaceFlinger 28%, against NSH's process 85% and SurfaceFlinger 47%.
 
   Against NSH 0.10.0's release build (2026-12-18), on Ubuntu 26.04 with 4 cores of a Ryzen 9 6900HX and no GPU, so GTK 4.22 draws with Mesa's llvmpipe: a hidden 1200×800 window of a headless sway at 60 Hz, NSH's steps run by `nsh test --target linux --release`, and the app process' CPU read every second between the marks, the median of 3 alternating runs. NSH waits up to 2 s for its app to settle after each scroll, so the scroll compares core-seconds, and the two Animations pages show different demos:
 
@@ -143,6 +152,18 @@ Every frame runs the commit on the engine goroutine and, on the main thread, the
   | The Animations page: process CPU; items a commit | 49%; no commits | 42%; 16 |
 
   While ticking, NSGo's Go threads took 28% and llvmpipe's 19%, against NSH's GTK thread 22%, its engine 8% and llvmpipe's 19%. A Go profile of the Animations page found 11% of a core on Go's threads, mostly in GTK's calls, the rest of the process drawing in llvmpipe.
+
+  Both apps above ran with their monitors, and NSGo's cost more: its panel was a Cairo node as wide as the window and 400 points tall, which GSK rasterized and composited every frame. It now covers the panel alone, and the Animations page with `-fps` went from 48–53% to 35–40% (four interleaved rounds, 2026-12-22). Read process CPU without either monitor. On the same machine that day, the median of 3 alternating runs with no monitor:
+
+  | The Animations page | NSGo | NSH 0.10.0 |
+  | --- | --- | --- |
+  | The whole page | 30% | 39% |
+  | The cards both show at the top: Native motion, Motion presets, Staggered entrance, Keyframes | 30% | 36% |
+  | Native motion alone | 28% | 33% |
+
+  The two pages differ below those cards. NSH's live list ticks every 900 ms, which is its 16 items a commit. NSH 0.10.0 leaves Aurora's four blurred gradients still on GTK, and does not draw their blend modes. NSGo animates and blends them: with Aurora in view, its page falls to 1 fps in llvmpipe, which blurs four 250-point views every frame on the CPU, and NSH's stays at 10%. With Native motion alone, NSGo's own threads take 11–14% of a core, nearly all of it in GTK's calls, against NSH's GTK thread at 10%, and llvmpipe's threads take 27% for both.
+
+  On macOS (2026-12-22), on an M1 Max with macOS 27.3, interleaved with NSH 0.10.0's release build on a 60 Hz display, as this Mac has no 120 Hz one: the Animations page in a 1200×800 window, three rounds each. The main thread a frame was 0.21–0.23 ms for NSGo (p95 0.26–0.30 ms) and 0.23–0.31 ms for NSH (p95 0.34–0.68 ms). Process CPU without the monitor was 4–6% and 3.5–5%, medians 4.0% and 5.0%. The load average rose from 2 to 12–20 during the rounds with the monitor.
 
   On the same machine (2026-12-19, the median of 3 runs with `-fps` and `NSGO_GTK_VFUNC_PERF=1`, which logs `vfuncPerf`'s counts of the `NsgoView` `size_allocate` and `snapshot` callbacks), GTK's crossings into Go are not where a frame goes. Main thread is from the frame clock's `layout`, or a paint-only frame's first callback, to `after-paint`. Go is the callbacks' bodies less the callbacks nested in them, the GTK calls they make included. Dispatch is the callbacks times purego's cost of a crossing beyond a C callback's, 316–322 ns, timed through GLib calling a no-op of `size_allocate`'s signature (#4922):
 

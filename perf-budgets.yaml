@@ -185,6 +185,21 @@ budgets:
     gc: { pause_p95_ms: 1.5, pause_p99_ms: 3.5, cycles_per_sec: 2.5 }
     commit: { items_mean: 80.0, items_p95: 220.0, bytes_mean: 49152 }
 
+  - profile: linux-gtk-60hz
+    workload: animations
+    baseline_status: pending_hardware_capture
+    historical_note: "performance.md (2026-12-22, Ubuntu llvmpipe, headless sway): 30% CPU without the monitor (36% with it) vs NSH 0.10.0's 39%."
+    frame_time_ms: { p50: 3.5, p95: 13.0, p99: 16.0 }
+    frame_interval_ms: { p50: 17.0, p95: 25.0, p99: 30.0, jitter_p95: 9.0 }
+    dropped_frames_pct: 2.0
+    jank_pct: 2.0
+    input_to_display_ms: { p50: 16.7, p95: 25.0, p99: 33.4 }
+    cpu_pct: { total: 45.0, engine: 2.0, ipc: 1.0, native_render: 30.0, gpu: 10.0, go_gc: 1.0 }
+    stage_time_ms: { engine: 0.2, ipc: 0.1, native_render: 4.0, gpu: 2.0, go_gc: 0.2 }
+    rss_mb: 400.0
+    gc: { pause_p95_ms: 0.5, pause_p99_ms: 1.0, cycles_per_sec: 0.5 }
+    commit: { items_mean: 2.0, items_p95: 20.0, bytes_mean: 4096 }
+
   # --- Windows DWM (60 Hz & 260 Hz) ---
   - profile: windows-dwm-60hz
     workload: datatable-scroll
@@ -250,13 +265,13 @@ budgets:
   - profile: android-emulator-60hz
     workload: datatable-tick
     baseline_status: pending_hardware_capture
-    historical_note: "docs/roadmap.md (2026-11-24, emulator Java+Go): 137-142% CPU vs NSH 0.5.0's 78-80%."
+    historical_note: "performance.md (2026-12-22, API 35 x86-64 emulator, 2 cores, Java+Go, no monitor): 24-27% CPU vs NSH 0.10.0's 72-92%."
     frame_time_ms: { p50: 8.0, p95: 15.0, p99: 24.0 }
     frame_interval_ms: { p50: 18.0, p95: 24.0, p99: 36.0, jitter_p95: 8.0 }
     dropped_frames_pct: 5.0
     jank_pct: 5.0
     input_to_display_ms: { p50: 25.0, p95: 42.0, p99: 60.0 }
-    cpu_pct: { total: 145.0, engine: 55.0, ipc: 18.0, native_render: 95.0, gpu: 20.0, go_gc: 8.0 }
+    cpu_pct: { total: 60.0, engine: 20.0, ipc: 6.0, native_render: 30.0, gpu: 10.0, go_gc: 4.0 }
     stage_time_ms: { engine: 3.5, ipc: 2.0, native_render: 9.0, gpu: 4.0, go_gc: 1.5 }
     rss_mb: 260.0
     gc: { pause_p95_ms: 2.5, pause_p99_ms: 6.0, cycles_per_sec: 3.0 }
@@ -265,13 +280,13 @@ budgets:
   - profile: android-emulator-60hz
     workload: datatable-scroll
     baseline_status: pending_hardware_capture
-    historical_note: "docs/roadmap.md (2026-11-24, emulator Java+Go): 223% CPU (Java 124%) vs NSH 0.5.0's 114-128%."
+    historical_note: "performance.md (2026-12-22, API 35 x86-64 emulator, 2 cores, Java+Go, no monitor): 63-64% CPU, 35-37 core-seconds for 36,000 points vs NSH 0.10.0's 94-95%, 50-54."
     frame_time_ms: { p50: 11.0, p95: 20.0, p99: 32.0 }
     frame_interval_ms: { p50: 18.5, p95: 28.0, p99: 42.0, jitter_p95: 12.0 }
     dropped_frames_pct: 8.0
     jank_pct: 8.0
     input_to_display_ms: { p50: 30.0, p95: 50.0, p99: 75.0 }
-    cpu_pct: { total: 225.0, engine: 85.0, ipc: 30.0, native_render: 130.0, gpu: 30.0, go_gc: 12.0 }
+    cpu_pct: { total: 100.0, engine: 25.0, ipc: 10.0, native_render: 60.0, gpu: 15.0, go_gc: 5.0 }
     stage_time_ms: { engine: 5.0, ipc: 3.5, native_render: 12.0, gpu: 5.0, go_gc: 2.0 }
     rss_mb: 300.0
     gc: { pause_p95_ms: 3.0, pause_p99_ms: 8.0, cycles_per_sec: 4.5 }
