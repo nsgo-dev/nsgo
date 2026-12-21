@@ -14,19 +14,35 @@ import (
 	"github.com/nsgo-dev/nsgo/internal/platform/apple/ffi"
 )
 
-// reflectAdapt adapts a function of a signature adapters.go lacks, such
-// as an app's block through apple.NewBlock, with reflection at each call:
-// what adapters.go does for NSGo's own signatures without it.
-func reflectAdapt(fn any, cmd objc.SEL) (ffi.Kind, string, ffi.Hook, error) {
+// NewReflected is NewWithCleanup for an app's block through the public
+// apple.NewBlock, whose signature NSGo cannot know: one adapters.go takes
+// runs as New's does, and any other with reflection at each call. NSGo's
+// own blocks and methods never come here (TestObjectiveCBlocksUseTheBridge).
+func NewReflected(fn any, cleanup func()) objc.Block {
+	if !isFunc(fn) {
+		panic("objcblock: expected a non-nil function")
+	}
+	kind, signature, hook, ok := adapt(fn, 0)
+	if !ok {
+		var err error
+		if kind, signature, hook, err = reflectAdapt(fn); err != nil {
+			panic(fmt.Sprintf("objcblock: %v", err))
+		}
+	}
+	return ffi.NewBlock(kind, signature, hook, cleanup)
+}
+
+// reflectAdapt adapts a block of a signature adapters.go lacks with
+// reflection at each call: what adapters.go does for NSGo's own
+// signatures without it.
+func reflectAdapt(fn any) (ffi.Kind, string, ffi.Hook, error) {
 	v := reflect.ValueOf(fn)
 	t := v.Type()
 	if t.NumOut() > 1 {
 		return 0, "", nil, fmt.Errorf("%s returns more than one value", t)
 	}
-	block := t.NumIn() > 0 && t.In(0) == reflect.TypeFor[objc.Block]()
-	method := t.NumIn() > 1 && t.In(0) == reflect.TypeFor[objc.ID]() && t.In(1) == reflect.TypeFor[objc.SEL]()
-	if !block && !method {
-		return 0, "", nil, fmt.Errorf("%s takes neither objc.Block nor objc.ID and objc.SEL first", t)
+	if t.NumIn() == 0 || t.In(0) != reflect.TypeFor[objc.Block]() {
+		return 0, "", nil, fmt.Errorf("%s does not take objc.Block first", t)
 	}
 	var enc strings.Builder
 	kind, readResult := ffi.KindWord, func([]reflect.Value) ffi.Result { return ffi.Result{} }
@@ -45,15 +61,8 @@ func reflectAdapt(fn any, cmd objc.SEL) (ffi.Kind, string, ffi.Hook, error) {
 	} else {
 		enc.WriteString("v")
 	}
-	for i := range t.NumIn() {
-		switch {
-		case i == 0 && block:
-			enc.WriteString("@?")
-			continue
-		case i == 1 && method:
-			enc.WriteString(":")
-			continue
-		}
+	enc.WriteString("@?")
+	for i := 1; i < t.NumIn(); i++ {
 		if !readable(t.In(i)) {
 			return 0, "", nil, fmt.Errorf("%s takes a %s", t, t.In(i))
 		}
@@ -65,15 +74,9 @@ func reflectAdapt(fn any, cmd objc.SEL) (ffi.Kind, string, ffi.Hook, error) {
 	}
 	hook := func(a ffi.Args) ffi.Result {
 		in := make([]reflect.Value, t.NumIn())
-		for i := range in {
-			switch {
-			case i == 0 && block:
-				in[i] = reflect.ValueOf(objc.Block(a.Block()))
-			case i == 1 && method:
-				in[i] = reflect.ValueOf(cmd)
-			default:
-				in[i] = read(&a, t.In(i))
-			}
+		in[0] = reflect.ValueOf(objc.Block(a.Block()))
+		for i := 1; i < len(in); i++ {
+			in[i] = read(&a, t.In(i))
 		}
 		return readResult(v.Call(in))
 	}

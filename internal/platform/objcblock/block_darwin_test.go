@@ -22,13 +22,13 @@ func invokeOf(block objc.Block) uintptr {
 func TestBlockCopyRetainsItsCallbackAcrossGC(t *testing.T) {
 	offset := new(int64)
 	*offset = 7
-	block := New(func(_ objc.Block, a, b int64) int64 { return a + b + *offset })
+	block := New(func(_ objc.Block, a objc.ID) objc.ID { return a + objc.ID(*offset) })
 	retained := ffi.BlockCopy(block)
 	ffi.BlockRelease(block)
 	defer ffi.BlockRelease(retained)
 	runtime.GC()
 	debug.FreeOSMemory()
-	if got := int64(ffi.Call(invokeOf(retained), uintptr(retained), 11, 13)); got != 31 {
+	if got := int64(ffi.Call(invokeOf(retained), uintptr(retained), 24)); got != 31 {
 		t.Fatalf("native block invocation = %d, want 31", got)
 	}
 }
@@ -50,21 +50,36 @@ func TestBlockReleaseRunsItsCleanupOnce(t *testing.T) {
 // TestBlockArguments invokes a block of a signature adapters.go knows
 // through its native invoke function.
 func TestBlockArguments(t *testing.T) {
-	block := New(func(_ objc.Block, a objc.ID, b bool) objc.ID {
+	var got objc.ID
+	block := New(func(_ objc.Block, b bool, a objc.ID) {
 		if b {
-			return a + 1
+			got = a + 1
 		}
-		return a
 	})
 	defer ffi.BlockRelease(block)
-	if got := ffi.Call(invokeOf(block), uintptr(block), 41, 1); got != 42 {
-		t.Errorf("block returned %d, want 42", got)
+	ffi.Call(invokeOf(block), uintptr(block), 1, 41)
+	if got != 42 {
+		t.Errorf("block saw %d, want 42", got)
+	}
+}
+
+// TestReflectedBlock invokes an app's block of a signature adapters.go
+// lacks, which only NewReflected takes.
+func TestReflectedBlock(t *testing.T) {
+	fn := func(_ objc.Block, a, b int64) int64 { return a + b }
+	if _, _, _, ok := adapt(fn, 0); ok {
+		t.Fatal("adapters.go takes the signature this test needs it to lack")
+	}
+	block := NewReflected(fn, nil)
+	defer ffi.BlockRelease(block)
+	if got := int64(ffi.Call(invokeOf(block), uintptr(block), 11, 13)); got != 24 {
+		t.Errorf("reflected block returned %d, want 24", got)
 	}
 }
 
 // TestMethodIMP sends messages to methods implemented in Go, with
-// floating-point and struct arguments and results, one of a signature
-// only reflection takes.
+// floating-point and struct arguments and results, and refuses one of a
+// signature adapters.go lacks.
 func TestMethodIMP(t *testing.T) {
 	cls := ffi.AllocateClassPair(ffi.GetClass("NSObject"), "NsgoObjcblockTestMethods")
 	add := func(name string, fn any) {
@@ -73,37 +88,37 @@ func TestMethodIMP(t *testing.T) {
 			t.Fatalf("cannot add %s", name)
 		}
 	}
-	add("scale:by:", func(_ objc.ID, _ objc.SEL, p ffi.CGPoint, by float64) ffi.CGPoint {
-		return ffi.CGPoint{X: p.X * by, Y: p.Y * by}
+	add("scaled:", func(_ objc.ID, _ objc.SEL, s ffi.CGSize) ffi.CGSize {
+		return ffi.CGSize{Width: s.Width * 2, Height: s.Height * 2}
 	})
-	add("frameOf:", func(_ objc.ID, _ objc.SEL, r ffi.CGRect) ffi.CGRect {
-		r.Origin.X++
-		return r
+	add("rectOf:at:", func(_ objc.ID, _ objc.SEL, r ffi.NSRange, p unsafe.Pointer) ffi.CGRect {
+		return ffi.CGRect{Origin: ffi.CGPoint{X: float64(r.Location), Y: *(*float64)(p)}, Size: ffi.CGSize{Width: float64(r.Length)}}
 	})
-	add("double:", func(_ objc.ID, _ objc.SEL, v float64) float64 { return 2 * v })
-	add("isYes:", func(_ objc.ID, cmd objc.SEL, b bool) bool { return b && cmd == ffi.RegisterName("isYes:") })
+	var scale float64
+	add("setScale:", func(_ objc.ID, _ objc.SEL, v float64) { scale = v })
+	add("scale", func(objc.ID, objc.SEL) float64 { return 2 * scale })
+	add("isEven:", func(_ objc.ID, cmd objc.SEL, v int64) bool { return v%2 == 0 && cmd == ffi.RegisterName("isEven:") })
 	type pair struct{ A, B int32 }
-	add("sum:scale:frame:", func(_ objc.ID, _ objc.SEL, p pair, f float64, r ffi.CGRect) int {
-		return int(float64(p.A+p.B)*f + r.Size.Width)
-	})
+	var unadapted any = func(_ objc.ID, _ objc.SEL, p pair) int { return int(p.A + p.B) }
+	if _, _, ok := NewIMP(ffi.RegisterName("sum:"), unadapted); ok {
+		t.Error("NewIMP took a signature adapters.go lacks")
+	}
 	ffi.RegisterClassPair(cls)
 	obj := ffi.GetID(objc.ID(cls), ffi.RegisterName("new"))
 	defer ffi.Send(obj, ffi.RegisterName("release"))
-	if got := ffi.GetPointOfPointFloat(obj, ffi.RegisterName("scale:by:"), ffi.CGPoint{X: 1.5, Y: -2}, 2); got != (ffi.CGPoint{X: 3, Y: -4}) {
-		t.Errorf("scale:by: = %+v", got)
+	if got := ffi.GetSizeOfSize(obj, ffi.RegisterName("scaled:"), ffi.CGSize{Width: 1.5, Height: -2}); got != (ffi.CGSize{Width: 3, Height: -4}) {
+		t.Errorf("scaled: = %+v", got)
 	}
-	r := ffi.CGRect{Origin: ffi.CGPoint{X: 1, Y: 2}, Size: ffi.CGSize{Width: 3, Height: 4}}
-	if got := ffi.GetRectOfRect(obj, ffi.RegisterName("frameOf:"), r); got.Origin.X != 2 || got.Size != r.Size {
-		t.Errorf("frameOf: = %+v", got)
+	y := 2.5
+	if got := ffi.GetRectOfRangePtr(obj, ffi.RegisterName("rectOf:at:"), ffi.NSRange{Location: 3, Length: 4}, unsafe.Pointer(&y)); got != (ffi.CGRect{Origin: ffi.CGPoint{X: 3, Y: 2.5}, Size: ffi.CGSize{Width: 4}}) {
+		t.Errorf("rectOf:at: = %+v", got)
 	}
-	if got := ffi.GetFloatOfFloat(obj, ffi.RegisterName("double:"), 1.25); got != 2.5 {
-		t.Errorf("double: = %v", got)
+	ffi.SendFloat(obj, ffi.RegisterName("setScale:"), 1.25)
+	if got := ffi.GetFloat(obj, ffi.RegisterName("scale")); got != 2.5 {
+		t.Errorf("scale = %v", got)
 	}
-	if !ffi.GetBoolOfBool(obj, ffi.RegisterName("isYes:"), true) || ffi.GetBoolOfBool(obj, ffi.RegisterName("isYes:"), false) {
-		t.Error("isYes: answers wrong")
-	}
-	if got := ffi.GetIntOfShapeIIFloatRect(obj, ffi.RegisterName("sum:scale:frame:"), ffi.ShapeII{F0: 2, F1: 3}, 2, r); got != 13 {
-		t.Errorf("sum:scale:frame: = %d, want 13", got)
+	if !ffi.GetBoolOfInt(obj, ffi.RegisterName("isEven:"), 4) || ffi.GetBoolOfInt(obj, ffi.RegisterName("isEven:"), 3) {
+		t.Error("isEven: answers wrong")
 	}
 }
 
@@ -145,7 +160,7 @@ func TestBlockConcurrentCreationUnderGC(t *testing.T) {
 					defer close(done)
 					want := int64(worker*256 + i)
 					// Start each creation on a fresh small stack, while the other workers allocate, collect and reuse old stacks.
-					block := New(func(_ objc.Block, value int64) int64 { return value + want })
+					block := New(func(_ objc.Block, value objc.ID) objc.ID { return value + objc.ID(want) })
 					if i%64 == 0 {
 						runtime.GC()
 					}
@@ -162,7 +177,7 @@ func TestBlockConcurrentCreationUnderGC(t *testing.T) {
 }
 
 func TestBlockRejectsInvalidCallbacks(t *testing.T) {
-	for _, callback := range []any{nil, 1, (func(objc.Block))(nil), func() {}, func(objc.Block, string) {}, func(objc.ID) {}} {
+	for _, callback := range []any{nil, 1, (func(objc.Block))(nil), func() {}, func(objc.Block, string) {}, func(objc.ID) {}, func(objc.Block, int64, int64) {}} {
 		t.Run("invalid", func(t *testing.T) {
 			defer func() {
 				if recover() == nil {

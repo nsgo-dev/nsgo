@@ -3532,31 +3532,6 @@ func msgWords3_(id uintptr, sel uintptr) Words3 {
 	return _c0_ret
 }
 
-func msgD_D(id uintptr, sel uintptr, a0 float64) float64 {
-	_, _c0_fr := c0rt.ReenterGPFP(uintptr(msgSend), [6]uintptr{id, sel}, [8]uint64{math.Float64bits(a0)})
-	return math.Float64frombits(_c0_fr)
-}
-
-func msgPoint_PointD(id uintptr, sel uintptr, a0 CGPoint, a1 float64) CGPoint {
-	_c0_hf := c0rt.Acquire()
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(3), GP: [8]uintptr{id, sel}, FP: [8]uint64{c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8), c0rt.ReadU64(unsafe.Pointer(&a0), 8, 8), math.Float64bits(a1)}}
-	_c0_hf.Exec()
-	_c0_ret := *(*CGPoint)(unsafe.Pointer(&_c0_hf.FR[0]))
-	c0rt.Release(_c0_hf)
-	return _c0_ret
-}
-
-func msgW_ShapeIIDRect(id uintptr, sel uintptr, a0 ShapeII, a1 float64, a2 CGRect) uintptr {
-	_c0_hf := c0rt.Acquire()
-	_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])
-	c0rt.Copy(_c0_bp, 0, unsafe.Pointer(&a2), 0, 32)
-	_c0_hf.Frame = c0rt.Frame{Fn: uintptr(msgSend), Flags: c0rt.FlagsXMM(1), GP: [8]uintptr{id, sel, uintptr(c0rt.ReadU64(unsafe.Pointer(&a0), 0, 8))}, FP: [8]uint64{math.Float64bits(a1)}, Stack: _c0_bp, StackSz: 32}
-	_c0_hf.Exec()
-	_c0_ret := _c0_hf.GR[0]
-	c0rt.Release(_c0_hf)
-	return _c0_ret
-}
-
 func msgDoubles3_(id uintptr, sel uintptr) Doubles3 {
 	_c0_hf := c0rt.Acquire()
 	_c0_bp := unsafe.Pointer(&_c0_hf.Buf[0])

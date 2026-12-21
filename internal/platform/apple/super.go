@@ -25,7 +25,8 @@ var (
 // RegisterClass registers an Objective-C class whose methods may call the
 // Super functions. A method's Fn is an Answer or a Native, native
 // implementations (answer.go), or a Go function of a signature objcblock
-// or methods.go adapts, which runs as a block (objcblock.NewIMP). A
+// or methods.go adapts, which runs as a block (objcblock.NewIMP); any
+// other signature panics naming the method. A
 // selector defined twice panics naming it: the runtime refuses the second
 // method with only its index, and the class is registered at launch, so
 // every app would fail to start.
@@ -90,15 +91,15 @@ func methodIMP(name string, super objc.Class, m objc.MethodDef) (uintptr, string
 }
 
 // NewIMP returns the implementation of the method cmd of the class named
-// name running fn, and its type encoding; what is no method's function
-// panics, as the class is registered at launch.
+// name running fn, and its type encoding; a function of a signature no
+// adapter takes panics, as the class is registered at launch.
 func NewIMP(name string, cmd objc.SEL, fn any) (uintptr, string) {
 	if kind, types, hook, ok := adaptMethod(fn, cmd); ok {
 		return ffi.MethodIMP(kind, hook), types
 	}
 	imp, types, ok := objcblock.NewIMP(cmd, fn)
 	if !ok {
-		panic(fmt.Sprintf("apple: class %s implements %s with a %T, which is no method's function", name, ffi.SelName(cmd), fn))
+		panic(fmt.Sprintf("apple: class %s implements %s with a %T, which no adapter takes; add a case to objcblock's adapters.go", name, ffi.SelName(cmd), fn))
 	}
 	return imp, types
 }
