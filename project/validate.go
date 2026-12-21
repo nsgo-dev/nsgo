@@ -884,8 +884,8 @@ func (c *Config) validateDevServices() error {
 	return c.validateDevHeaders()
 }
 
-// devServerHeaders are the headers the dev server decides for each response itself, which dev.headers may not set.
-var devServerHeaders = []string{"Cache-Control", "Connection", "Content-Encoding", "Content-Length", "Content-Range", "Content-Type", "Transfer-Encoding"}
+// devServerHeaders are the headers the dev server decides for each response itself, which dev.headers may not set: an ETag would also be the validator net/http compares with If-None-Match, so every file would answer 304 after a rebuild.
+var devServerHeaders = []string{"Accept-Ranges", "Cache-Control", "Connection", "Content-Encoding", "Content-Length", "Content-Range", "Content-Type", "Etag", "Last-Modified", "Transfer-Encoding"}
 
 // validateDevHeaders checks dev.headers: HTTP header names and values, each name once whatever its case, and none the dev server sets itself.
 func (c *Config) validateDevHeaders() error {

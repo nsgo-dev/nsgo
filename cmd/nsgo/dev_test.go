@@ -345,6 +345,24 @@ func TestDevServerStrictPortRefusesATakenPort(t *testing.T) {
 	}
 }
 
+func TestDevServerStrictPortOnEveryInterfaceRefusesATakenLoopback(t *testing.T) {
+	busy, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	port := busy.Addr().(*net.TCPAddr).Port
+
+	s, err := startDevServer("", port, true)
+	if err == nil {
+		s.close()
+		t.Fatalf("a strict dev server listened on %s while another listener held 127.0.0.1:%d", s.addr, port)
+	}
+	if !strings.Contains(err.Error(), "port "+strconv.Itoa(port)) || !strings.Contains(err.Error(), "-strict-port") {
+		t.Errorf("error = %q, want it to name port %d and -strict-port", err, port)
+	}
+}
+
 func TestDevStrictPortFlagReplacesNSGoYAML(t *testing.T) {
 	for _, tc := range []struct {
 		args       []string

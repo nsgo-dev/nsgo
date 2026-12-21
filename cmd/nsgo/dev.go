@@ -691,9 +691,15 @@ func startDevServer(host string, port int, strict bool) (*devServer, error) {
 		return nil, err
 	}
 	var ln *net.TCPListener
-	for ; addr.Port <= min(port+100, 65535); addr.Port++ {
-		if ln, err = net.ListenTCP("tcp", addr); err == nil || port == 0 || strict {
-			break
+	// On macOS and the BSDs a listener on every interface binds beside one on a loopback address, since Go sets SO_REUSEADDR, and the URL nsgo dev prints, 127.0.0.1, would then reach the other server; so a strict server on every interface first checks loopback is free. It checks before it listens, as on Linux its own listener would hold loopback.
+	if strict && port != 0 && (addr.IP == nil || addr.IP.IsUnspecified()) {
+		err = loopbackInUse(port)
+	}
+	if err == nil {
+		for ; addr.Port <= min(port+100, 65535); addr.Port++ {
+			if ln, err = net.ListenTCP("tcp", addr); err == nil || port == 0 || strict {
+				break
+			}
 		}
 	}
 	if err != nil && strict && port != 0 {

@@ -481,6 +481,7 @@ func TestDevServicesValidation(t *testing.T) {
 		{"header name with a space", "  headers: {'X Frame': x}\n", `"X Frame" is not an HTTP header's name`},
 		{"header value with a line break", "  headers: {X-Test: \"a\\r\\nSet-Cookie: b\"}\n", "X-Test's value"},
 		{"header the server sets", "  headers: {cache-control: no-store}\n", "Cache-Control is the dev server's own"},
+		{"validator the server sets", "  headers: {ETag: '\"dev\"'}\n", "Etag is the dev server's own"},
 		{"header named twice", "  headers: {X-Test: a, x-test: b}\n", "X-Test and x-test name the same header"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

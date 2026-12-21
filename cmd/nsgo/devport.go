@@ -5,12 +5,28 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"errors"
+	"net"
 	"os/exec"
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
+
+// loopbackInUse returns the error of listening on port at 127.0.0.1 or ::1 when another socket holds it there, or nil; a machine without IPv6 fails the second for another reason, which does not count.
+func loopbackInUse(port int) error {
+	for _, a := range []struct{ network, host string }{{"tcp4", "127.0.0.1"}, {"tcp6", "::1"}} {
+		ln, err := net.Listen(a.network, net.JoinHostPort(a.host, strconv.Itoa(port)))
+		if err == nil {
+			ln.Close()
+		} else if errors.Is(err, syscall.EADDRINUSE) {
+			return err
+		}
+	}
+	return nil
+}
 
 // portHolder names the process listening on TCP port on this machine, as "name (pid N)", for -strict-port's error, or "" when the platform cannot tell: lsof on macOS and Linux, which on Linux may miss another user's processes, and netstat with tasklist on Windows.
 func portHolder(port int) string {
